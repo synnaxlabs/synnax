@@ -57,15 +57,15 @@ var _ = Describe("UUID defaults", func() {
 		},
 		Entry("on a uuid field", `
 			Cfg struct { id uuid = "abc" }
-		`, `default of field "id" in "Cfg" holds "abc", which is not a UUID`),
+		`, `has the text "abc" for "id", whose type is uuid`),
 		Entry("an empty text on an alias of a uuid", `
 			Cfg struct { id Key = "" }
-		`, `default of field "id" in "Cfg" holds "", which is not a UUID`),
+		`, `has the text "" for "id", whose type is uuid`),
 		Entry("in a union literal", `
 			Cfg struct { ref Ref = { type = "named", key = "abc" } }
-		`, `default of field "ref" in "Cfg" holds "abc", which is not a UUID`),
+		`, `has the text "abc" for "key", whose type is uuid`),
 		Entry("in an element of an array", `
 			Cfg struct { ids Key[] = ["abc"] }
-		`, `default of field "ids" in "Cfg" holds "abc", which is not a UUID`),
+		`, `has the text "abc" for "ids", whose type is uuid`),
 	)
 })

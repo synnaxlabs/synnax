@@ -160,6 +160,41 @@ var _ = Describe("ImEx", func() {
 			Expect(res.Lines).To(HaveLen(1))
 		})
 
+		It("Should raise a small tick spacing in an older file", func(
+			ctx SpecContext,
+		) {
+			res := importAndRetrieve(ctx, envelope(`{
+				"version": 10,
+				"type": "lineplot",
+				"name": "Dense",
+				"axes": {
+					"x1": {"key": "x1", "tick_spacing": 10},
+					"y1": {"key": "y1", "tick_spacing": 1}
+				}
+			}`), imex.ImportOptions{Parent: proj.ResourceID()})
+			Expect(res.Axes.X1.TickSpacing).To(Equal(50.0))
+			Expect(res.Axes.Y1.TickSpacing).To(Equal(15.0))
+		})
+
+		It("Should refuse a small tick spacing in a current file", func(
+			ctx SpecContext,
+		) {
+			env := envelope(fmt.Sprintf(`{
+				"version": %d,
+				"type": "lineplot",
+				"name": "Dense",
+				"axes": {"y1": {"key": "y1", "tick_spacing": 1}}
+			}`, versions.Latest))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := imexSvc.Import(ctx, tx, env, imex.ImportOptions{
+					Parent: proj.ResourceID(),
+				})
+				return err
+			})).To(MatchError(ContainSubstring(
+				"axes.y1.tick_spacing: must be greater than or equal to 15",
+			)))
+		})
+
 		It(
 			"Should import a v0 Console state through the legacy chain",
 			func(ctx SpecContext) {

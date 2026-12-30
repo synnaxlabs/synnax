@@ -12,10 +12,12 @@
 
 use std::fmt;
 
-use aws_lc_rs::digest::{SHA512, digest};
-use aws_lc_rs::signature::{ML_DSA_87, UnparsedPublicKey};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use openssl::error::ErrorStack;
+use openssl::hash::{MessageDigest, hash};
+use openssl::pkey::{KeyType, PKey};
+use openssl::sign::Verifier;
 use serde::Deserialize;
 
 /// The ML-DSA-87 public keys that sign releases, by key id.
@@ -76,10 +78,10 @@ struct Payload {
 /// in keys and names the file, its version, and its SHA-512 hash. Statements with an
 /// unknown key id are skipped.
 pub fn verify(statements: &str, keys: &[(&str, &[u8])], file: &File) -> Result<(), Error> {
-    let sha512 = digest(&SHA512, file.bytes);
+    let sha512 = hash(MessageDigest::sha512(), file.bytes).expect("OpenSSL has SHA-512");
     let mut closest = Error::Missing;
     for statement in statements.lines().map(str::trim).filter(|s| !s.is_empty()) {
-        match check(statement, keys, file, sha512.as_ref()) {
+        match check(statement, keys, file, &sha512) {
             Ok(()) => return Ok(()),
             Err(err) => closest = closest.max(err),
         }
@@ -105,9 +107,9 @@ fn check(statement: &str, keys: &[(&str, &[u8])], file: &File, sha512: &[u8]) ->
     let signature = URL_SAFE_NO_PAD
         .decode(signature)
         .map_err(|_| Error::Invalid)?;
-    UnparsedPublicKey::new(&ML_DSA_87, key)
-        .verify(signed.as_bytes(), &signature)
-        .map_err(|_| Error::Invalid)?;
+    if !signed_by(key, signed.as_bytes(), &signature).map_err(|_| Error::Invalid)? {
+        return Err(Error::Invalid);
+    }
     let payload: Payload = decode_json(payload).ok_or(Error::Invalid)?;
     let hash = URL_SAFE_NO_PAD
         .decode(payload.sha512)
@@ -118,12 +120,21 @@ fn check(statement: &str, keys: &[(&str, &[u8])], file: &File, sha512: &[u8]) ->
     Ok(())
 }
 
+/// Returns true when signature is the ML-DSA-87 signature of message with the raw
+/// public key.
+fn signed_by(key: &[u8], message: &[u8], signature: &[u8]) -> Result<bool, ErrorStack> {
+    let key = PKey::public_key_from_raw_bytes_ex(None, KeyType::ML_DSA_87, None, key)?;
+    Verifier::new_without_digest(&key)?.verify_oneshot(signature, message)
+}
+
 fn decode_json<T: for<'de> Deserialize<'de>>(part: &str) -> Option<T> {
     serde_json::from_slice(&URL_SAFE_NO_PAD.decode(part).ok()?).ok()
 }
 
 #[cfg(test)]
 mod tests {
+    // Another library than the one that checks makes the signatures.
+    use aws_lc_rs::digest::{SHA512, digest};
     use aws_lc_rs::signature::{KeyPair, ML_DSA_87_SIGNING, PqdsaKeyPair};
     use serde_json::json;
 
@@ -197,6 +208,24 @@ mod tests {
             verify(&statement, &keys.trusted("1"), &FILE),
             Err(Error::Invalid)
         );
+    }
+
+    #[test]
+    fn rejects_a_signature_of_another_length() {
+        let keys = Keys::new();
+        let statement = valid(&keys.pair, "1");
+        let (signed, signature) = statement.rsplit_once('.').unwrap();
+        let signature = URL_SAFE_NO_PAD.decode(signature).unwrap();
+        let longer = [signature.as_slice(), &[0]].concat();
+        for signature in [&[], &signature[..signature.len() - 1], &longer] {
+            let statement = format!("{signed}.{}", URL_SAFE_NO_PAD.encode(signature));
+            assert_eq!(
+                verify(&statement, &keys.trusted("1"), &FILE),
+                Err(Error::Invalid),
+                "{}",
+                signature.len()
+            );
+        }
     }
 
     #[test]
@@ -381,6 +410,37 @@ mod tests {
         assert_eq!(
             verify(&valid(&keys.pair, "1"), KEYS, &FILE),
             Err(Error::Invalid)
+        );
+    }
+
+    #[test]
+    fn uses_the_openssl_of_this_repository() {
+        // Cargo can take the openssl-src of crates.io in its place without a word.
+        assert!(openssl::version::version().starts_with("OpenSSL 3.5.10 "));
+    }
+
+    /// Runs a spec again in a process whose OPENSSL_CONF removes every algorithm.
+    #[test]
+    fn ignores_the_openssl_settings_of_the_system() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = dir.path().join("openssl.cnf");
+        std::fs::write(
+            &config,
+            "openssl_conf = a\n[a]\nalg_section = b\n[b]\ndefault_properties = provider=none\n",
+        )
+        .unwrap();
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "release::statement::tests::passes_a_valid_statement",
+            ])
+            .env("OPENSSL_CONF", config)
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && text.contains("1 passed"),
+            "{text}"
         );
     }
 }

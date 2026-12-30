@@ -10,6 +10,7 @@
 package v11_test
 
 import (
+	"math"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -213,5 +214,25 @@ var _ = Describe("MigrateAxes", func() {
 			v10.ManualBounds{Upper: true},
 			&spatial.ClosedBounds{Lower: -3, Upper: -2},
 			v11.ManualBounds{Upper: true}),
+	)
+
+	DescribeTable("Should raise a tick spacing below the least of its axis",
+		func(ctx SpecContext, old, wantX, wantY float64) {
+			axis := v10.Axis{TickSpacing: old}
+			a := MustSucceed(v11.MigrateAxes(ctx, v10.Axes{
+				X1: axis, Y1: axis, Y2: axis, Y3: axis, Y4: axis,
+			}))
+			Expect(a.X1.TickSpacing).To(Equal(wantX))
+			for _, y := range []v11.YAxis{a.Y1, a.Y2, a.Y3, a.Y4} {
+				Expect(y.TickSpacing).To(Equal(wantY))
+			}
+		},
+		Entry("raising a zero", 0.0, 50.0, 15.0),
+		Entry("raising a negative value", -5.0, 50.0, 15.0),
+		Entry("raising a value below both", 14.9, 50.0, 15.0),
+		Entry("raising only x between the two", 30.0, 50.0, 30.0),
+		Entry("raising NaN", math.NaN(), 50.0, 15.0),
+		Entry("raising an infinite value", math.Inf(1), 50.0, 15.0),
+		Entry("keeping a value above both", 300.0, 300.0, 300.0),
 	)
 })

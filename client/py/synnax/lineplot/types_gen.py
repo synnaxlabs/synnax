@@ -350,7 +350,7 @@ class YAxis(BaseModel):
     label_color: color_.Ref | None = None
     bounds: spatial.ClosedBounds | None = None
     manual_bounds: ManualBounds = Field(default_factory=lambda: ManualBounds())
-    tick_spacing: float = 75
+    tick_spacing: float = Field(default=75, ge=15, allow_inf_nan=False)
 
 
 class XAxis(BaseModel):
@@ -382,7 +382,7 @@ class XAxis(BaseModel):
     label_color: color_.Ref | None = None
     bounds: spatial.ClosedBounds | None = None
     manual_bounds: ManualBounds = Field(default_factory=lambda: ManualBounds())
-    tick_spacing: float = 75
+    tick_spacing: float = Field(default=75, ge=50, allow_inf_nan=False)
     kind: XAxisKind = Field(default_factory=lambda: TimeXAxisKind(type="time"))
 
 

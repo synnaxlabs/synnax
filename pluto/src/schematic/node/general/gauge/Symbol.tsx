@@ -41,7 +41,7 @@ export const Symbol = (props: NodeProps<schematic.GaugeNodeConfig>): ReactElemen
     nodeKey,
     position,
     config: {
-      level = "p",
+      level,
       strokeColor,
       channel,
       rollingAverage,

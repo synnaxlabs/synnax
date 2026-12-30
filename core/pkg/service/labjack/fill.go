@@ -125,7 +125,7 @@ func (f portFiller) take(
 	return true
 }
 
-// disableReplaced calls taskversions.DisableReplaced for the stored write tasks.
+// disableReplaced calls DisableReplaced for the stored write tasks.
 func disableReplaced(
 	ctx context.Context,
 	tx gorp.Tx,

@@ -9,26 +9,13 @@
  * included in the file licenses/APL.txt.
  */
 
-.pluto-value-location {
-    display: grid;
-    width: fit-content;
-    grid-template-columns: repeat(3, 4.5rem);
-    gap: 0.25rem;
-}
-
-.pluto-value-location__spot {
-    height: 3.25rem;
-    padding: 0;
+.pluto-problem-badge {
     justify-content: center;
-}
+    min-width: 3rem;
+    padding: 0 0.5rem;
 
-.pluto-value-location__mark {
-    width: 0.667rem;
-    height: 0.667rem;
-    background: currentcolor;
-    border-radius: 0.333rem;
-
-    .lyra--selected > & {
-        width: 1.667rem;
+    & .pluto-problem-badge__icon {
+        width: 2rem;
+        height: 2rem;
     }
 }
