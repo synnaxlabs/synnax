@@ -205,6 +205,23 @@ describe("updateInOrder", () => {
       expect(core.requests).toEqual(["resume"]);
     });
 
+    it("should not take the update before it for progress", async () => {
+      const core = new ScriptedCore("Core A", OLD);
+      core.work("install", "running", OLD);
+      core.finish();
+      core.answerUpdate = () => {
+        throw new Error("the answer was lost");
+      };
+      core.onUpdate = [];
+      const progress = await updateOne(core, IMPATIENT);
+      expect(progress).toMatchObject({
+        stage: "stopped",
+        stop: "not_started",
+        detail: "the answer was lost",
+      });
+      expect(progress?.step).toBeUndefined();
+    });
+
     it("should keep its error when a later read fails once", async () => {
       const core = new ScriptedCore("Core A", OLD);
       core.answerUpdate = () => {
@@ -455,6 +472,13 @@ describe("updateInOrder", () => {
     it("should stop the order when a Driver does not come back", async () => {
       const { progress } = await updateDriver((core) => {
         core.driver.offReads = Infinity;
+      }, IMPATIENT);
+      expect(progress).toMatchObject({ stage: "stopped", stop: "driver" });
+    });
+
+    it("should stop the order when a Driver stops for it and is gone", async () => {
+      const { progress } = await updateDriver((core) => {
+        core.driver.isLost = true;
       }, IMPATIENT);
       expect(progress).toMatchObject({ stage: "stopped", stop: "driver" });
     });

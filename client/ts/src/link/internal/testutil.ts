@@ -27,6 +27,8 @@ class ScriptedDriver {
   isUpdatable = true;
   /** How many reads from now do not show the Driver. */
   offReads = 0;
+  /** Whether the Driver stops for a request and never comes back. */
+  isLost = false;
   /** Fails each read. */
   error?: Error;
   /** Why the Driver does not do what a person asks for. */
@@ -54,6 +56,8 @@ class ScriptedDriver {
     };
     if (this.requested == null) return { version, waiting: false, check };
     const request = { key: REQUEST, ...this.requested };
+    // The Core keeps a request that the Driver works on, also when the Driver is gone.
+    if (this.isLost) return { version, waiting: false, requested: request };
     if (!this.isShown) {
       this.isShown = true;
       return { version, waiting: false, check, requested: request };
@@ -140,7 +144,7 @@ export class ScriptedCore implements OwnCaller, LinkedCaller {
       step,
       undo: false,
       started:
-        this.update == null || this.update.phase === "failed"
+        this.update == null || ["failed", "done"].includes(this.update.phase)
           ? new TimeStamp(++this.updates)
           : this.update.started,
     };
@@ -152,10 +156,12 @@ export class ScriptedCore implements OwnCaller, LinkedCaller {
     if (this.update != null) this.update = { ...this.update, phase: "failed", error };
   }
 
-  /** Comes back with the release that the update installs. */
+  /** Comes back with the release of the update, and still shows the update. */
   finish(): void {
-    this.version = this.update?.to ?? "0.65.0";
-    this.update = undefined;
+    if (this.update == null || this.update.phase === "done") this.work("start");
+    if (this.update == null) return;
+    this.version = this.update.to ?? "0.65.0";
+    this.update = { ...this.update, phase: "done", step: "start" };
   }
 
   private answer(target: string): unknown {
@@ -177,9 +183,6 @@ export class ScriptedCore implements OwnCaller, LinkedCaller {
     const request = target.endsWith("/resume") ? "resume" : "update";
     this.requests.push(request);
     this.log.push(`${this.name}: ${request}`);
-    // The process of a new update has a start of its own.
-    if (request === "update" && this.update?.phase !== "failed")
-      this.update = undefined;
     this.steps = [...this.onUpdate];
     this.answerUpdate();
     return {};

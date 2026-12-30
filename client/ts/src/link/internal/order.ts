@@ -213,11 +213,12 @@ const updateCore = async (
     change({ stage: "updating" });
     requestError = await request(client, before, version);
   }
-  // A Core shows the last update that failed until another one starts.
+  // A Core shows its last update until another one starts.
   const isEarlier = ({ phase, started }: NonNullable<typeof before.update>): boolean =>
-    phase === "failed" &&
-    before.update?.phase === "failed" &&
-    started.equals(before.update.started);
+    phase === "done" ||
+    (phase === "failed" &&
+      before.update?.phase === "failed" &&
+      started.equals(before.update.started));
 
   let answersOld = true;
   let readError: string | undefined;
@@ -280,7 +281,8 @@ const updateDriver = async (
     const { version, check, requested, ended } = state;
     if (version == null) return "Its Core serves no release of the Driver.";
     if (requested != null) {
-      watch.reset();
+      // The Core keeps the request of a Driver that stopped for it and is gone.
+      if (check != null) watch.reset();
       continue;
     }
     if (check == null) continue;
