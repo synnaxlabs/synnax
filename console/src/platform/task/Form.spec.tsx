@@ -652,9 +652,14 @@ describe("wrapForm", () => {
 
     it("should clear a fixed deploy error on the next deploy", async () => {
       const client = createTestClient();
-      const draft = await client.tasks.create(INITIAL_VALUES, undefined, {
-        renameIfTaken: true,
-      });
+      const draft = await client.tasks.create(
+        {
+          ...INITIAL_VALUES,
+          config: { ...INITIAL_VALUES.config, device: DEVICES.valid },
+        },
+        undefined,
+        { renameIfTaken: true },
+      );
       let offline = true;
       let configured = false;
       const Renderer = createRenderer({
@@ -1043,8 +1048,14 @@ describe("wrapForm", () => {
             details: { running },
           });
         await setDriver(false);
+        const server = uuid.create();
+        await createServers(client, rackKey, [server]);
         const draft = await client.tasks.create(
-          { ...INITIAL_VALUES, rack: coreMakesChannels ? rackKey : undefined },
+          {
+            ...INITIAL_VALUES,
+            rack: coreMakesChannels ? rackKey : undefined,
+            config: { ...INITIAL_VALUES.config, device: server },
+          },
           undefined,
           { renameIfTaken: true },
         );
