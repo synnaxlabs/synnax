@@ -42,10 +42,7 @@ type request struct {
 // and checks against its Ed25519 and ML-DSA signatures. See File for the update.
 func (u Updater) Release(ctx context.Context, to string, whenIdle bool) error {
 	if !version.Valid(to) {
-		return errors.Mark(
-			errors.Newf("%s is not a Core version, such as 0.61.0.", to),
-			validate.ErrValidation,
-		)
+		return validate.Errorf("%s is not a Core version, such as 0.61.0.", to)
 	}
 	return u.update(ctx, request{to: to, whenIdle: whenIdle, stage: func(
 		ctx context.Context,
@@ -100,11 +97,8 @@ func (u Updater) File(ctx context.Context, f File, whenIdle bool) error {
 
 func (u Updater) update(ctx context.Context, r request) (err error) {
 	if r.whenIdle && u.cfg.StateDir == "" {
-		return errors.Mark(
-			errors.New(
-				"Only the Core service of Windows and macOS can wait with an update.",
-			),
-			validate.ErrValidation,
+		return validate.Errorf(
+			"Only the Core service of Windows and macOS can wait with an update.",
 		)
 	}
 	lock, err := u.lock()

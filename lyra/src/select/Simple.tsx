@@ -33,7 +33,9 @@ type FrameOmitted =
   | "onFetchMore"
   | "selectedFirst"
   | "pinned"
-  | "cursor";
+  | "cursor"
+  | "searchText"
+  | "searchVariant";
 
 interface BaseSimpleProps
   extends

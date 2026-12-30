@@ -14,7 +14,6 @@ import (
 	"strconv"
 
 	cmdstart "github.com/synnaxlabs/synnax/cmd/start"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -47,8 +46,7 @@ func checkRestart() error {
 	case "always", "on-failure":
 		return nil
 	default:
-		return errors.Wrapf(
-			validate.ErrValidation,
+		return validate.Errorf(
 			"systemd does not start the Core again, because the unit %s has Restart=%s",
 			name,
 			policy,

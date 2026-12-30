@@ -35,8 +35,8 @@ BAZEL = {
     "openssl": ("https://github.com/openssl/openssl.git", "openssl-{}"),
 }
 WASMTIME_VERSION = re.compile(r'^WASMTIME_VERSION = "([^"]+)"', re.MULTILINE)
-FIPS = ".github/scripts/build_openssl_fips.sh"
-FIPS_VERSION = re.compile(r"^OPENSSL_FIPS_VERSION=(\S+)$", re.MULTILINE)
+FIPS = "vendor/openssl_fips.bzl"
+FIPS_VERSION = re.compile(r'^VERSION = "([^"]+)"', re.MULTILINE)
 OPEN62541 = "vendor/open62541/open62541"
 # The vulnerabilities that cannot affect what the repository ships, by the location of
 # the dependency. Each value says why.
@@ -95,7 +95,7 @@ def queries(
     query = {"package": crate, "version": wasmtime[1]}
     found.append(("MODULE.bazel", f"wasmtime {wasmtime[1]}", query))
     if not (openssl := FIPS_VERSION.search(fips)):
-        raise ValueError(f"{FIPS} has no OPENSSL_FIPS_VERSION")
+        raise ValueError(f"{FIPS} has no VERSION")
     package = {"name": BAZEL["openssl"][0], "ecosystem": "GIT"}
     query = {"package": package, "version": tag("openssl", openssl[1])}
     found.append((FIPS, f"openssl-fips {openssl[1]}", query))

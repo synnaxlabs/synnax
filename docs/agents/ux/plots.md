@@ -27,6 +27,14 @@
   the plot shows that zoom, the item reads "Zoom out". The tooltip hides while the menu
   is open.
 
+## Plot zoom on live data
+
+- A zoomed or panned plot follows the newest data if and only if the newest data is in
+  view. Otherwise it keeps its exact times while new data records, until the user resets
+  the zoom or moves back to the newest data. There is no pixel allowance near the edge,
+  only slack for float rounding. A view that follows keeps its span and the place of the
+  newest sample. A view of the future waits until the data fills it, then follows.
+
 ## Plot breaks
 
 - On an absolute time x1 axis, each gap between ranges, past a margin on each side,
@@ -154,6 +162,9 @@
 
 ## Plot legend
 
+- A legend that no one moved starts inside the plot area, 12 px right of the left axis.
+  It follows the edge of the plot when an axis is added or grows, so it covers no axis
+  label. After a drag it keeps its place in the frame.
 - A padded Lyra `Divider` separates the axis groups: the shared border, with 0.5rem
   above and below. A 1 px line with no space was too heavy.
 - In relative time, each range name sits above its channels. The range name is weight

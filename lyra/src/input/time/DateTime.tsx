@@ -21,7 +21,12 @@ import type { Component } from "@/component";
 import { CSS } from "@/css";
 import { useNow } from "@/hooks";
 import { Icon } from "@/icon";
-import { type Action, type BaseProps, Editor } from "@/input/time/Editor";
+import {
+  type Action,
+  type BaseProps,
+  Editor,
+  type EditorProps,
+} from "@/input/time/Editor";
 import {
   type Anchors,
   nudge,
@@ -30,7 +35,6 @@ import {
   zoneName,
 } from "@/input/time/grammar";
 import { type Bound, type Suggestion, suggestTimeStamps } from "@/input/time/suggest";
-import { useLanguage } from "@/input/time/useLanguage";
 import type { Control } from "@/input/types";
 import { Text as TelemText } from "@/telem/text";
 import { Text } from "@/text";
@@ -45,7 +49,10 @@ export interface DateTimeAnchors {
 }
 
 export interface DateTimeProps
-  extends Control<StringTimeStamp | undefined, StringTimeStamp>, BaseProps {
+  extends
+    Control<StringTimeStamp | undefined, StringTimeStamp>,
+    BaseProps,
+    Pick<EditorProps<TimeStamp>, "check"> {
   anchors?: DateTimeAnchors;
   /**
    * An instant whose day is already shown beside this input; the label drops its own
@@ -157,7 +164,6 @@ export const DateTime = ({
   const nameDay = (day: TimeStamp, now: TimeStamp): string =>
     wholeDays ? TelemText.formatDate(day) : TelemText.describeDay(day, now);
   const parentStart = parent?.start;
-  const language = useLanguage();
   const today = useNow(TelemText.nextMidnight);
 
   // Editor memoizes the readings on this function. Anchors resolve on each call, so
@@ -165,7 +171,6 @@ export const DateTime = ({
   const suggest = (text: string): Suggestion<TimeStamp>[] => {
     const suggestions = suggestTimeStamps(text, {
       anchors: resolveAnchors(start, end, parentStart),
-      language,
       current: stamp ?? undefined,
       bound,
     });

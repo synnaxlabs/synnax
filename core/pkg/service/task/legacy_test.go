@@ -852,7 +852,6 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 					Serial:     serial,
 					Connection: ljdevice.ConnectionUSB,
 					Model:      ljdevice.ModelT7,
-					Ports:      ljdevice.Ports{Variant: ljdevice.T7Ports{}},
 				}
 				if err := w.Create(ctx, &dev); err != nil {
 					return err

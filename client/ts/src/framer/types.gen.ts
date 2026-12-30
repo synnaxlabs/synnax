@@ -69,7 +69,7 @@ const deleteRequestZSchema = z.object({
     .default(() => []),
   /**
    * project is the project to read each of names in, from the top of the project and of
-   * the Core-wide part. An absent project reads them in every project.
+   * the Global tier. An absent project reads them in every project.
    */
   project: project.keyZ.optional(),
   /** bounds is the time range to delete. */
@@ -103,7 +103,7 @@ const diskUsageRequestZSchema = z.object({
     .default(() => []),
   /**
    * project is the project to read each of names in, from the top of the project and of
-   * the Core-wide part. An absent project reads them in every project.
+   * the Global tier. An absent project reads them in every project.
    */
   project: project.keyZ.optional(),
   /** timeRanges are the time ranges to measure. With none, it measures all time. */

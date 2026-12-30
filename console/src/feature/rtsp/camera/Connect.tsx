@@ -37,7 +37,7 @@ import { SCANNER } from "@/feature/rtsp/camera/scan";
 import { PREFIX, READ_TYPE } from "@/feature/rtsp/types";
 import { Address } from "@/platform/address";
 import { CSS } from "@/platform/css";
-import { Device as PlatformDevice } from "@/platform/device";
+import { Device } from "@/platform/device";
 import { Modals } from "@/platform/modals";
 import { Secret } from "@/platform/secret";
 import { Task } from "@/platform/task";
@@ -171,7 +171,7 @@ const ConnectionFields = (): ReactElement => {
           path={formPath.address}
           defaultPort={transport === "tls" ? TLS_PORT : PLAINTEXT_PORT}
         />
-        <PlatformDevice.RackField integration={PREFIX} />
+        <Device.RackField integration={PREFIX} />
       </Form.Section>
       <Form.Section title="Security">
         <TLS.TransportField path={formPath.transport} rack={rack} name={name} />
@@ -205,7 +205,7 @@ const beforeValidate = ({
   set(formPath.address.host, get(formPath.address.host).value.trim());
 };
 
-const useConnectForm = PlatformDevice.createUseConnectForm({
+const useConnectForm = Device.createUseConnectForm({
   useForm,
   integration: PREFIX,
   name: "RTSP",
@@ -214,10 +214,10 @@ const useConnectForm = PlatformDevice.createUseConnectForm({
 });
 
 /** The connect form of an RTSP camera. Closes with the key of the camera. */
-const Connect = (props: PlatformDevice.ConnectProps): ReactElement => {
+const Connect = (props: Device.ConnectProps): ReactElement => {
   const result = useConnectForm(props);
   return (
-    <PlatformDevice.ConnectForm
+    <Device.ConnectForm
       {...result}
       icon={<Icon.Video />}
       header={HEADER}
@@ -227,15 +227,15 @@ const Connect = (props: PlatformDevice.ConnectProps): ReactElement => {
     >
       <ConnectionFields />
       <Streams />
-    </PlatformDevice.ConnectForm>
+    </Device.ConnectForm>
   );
 };
 
 const HEADER = ["Device", "Connect", TITLE];
 
-export const useConnectModal = PlatformDevice.createConnectModal(Connect, PREFIX);
+export const useConnectModal = Device.createConnectModal(Connect, PREFIX);
 
-export const NETWORK: PlatformDevice.Network = {
+export const NETWORK: Device.Network = {
   key: PREFIX,
   name: "RTSP",
   title: TITLE,

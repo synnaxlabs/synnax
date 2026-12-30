@@ -11,9 +11,11 @@ import "@/scale/Fields.css";
 
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
+import { useNow } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
+import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
 import { type curve, deep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { type ReactElement, type ReactNode, useState } from "react";
@@ -78,7 +80,7 @@ const TwoPoints = ({ stacked = false }: CurveProps): ReactElement => {
       <Flex.Box
         y
         gap="small"
-        className={CSS.cls(stacked && CSS.BEM(CLASS, "points", "stacked"))}
+        className={CSS.cls(stacked && CSS.BEM(CLASS, "pairs", "stacked"))}
       >
         {points.map((point, i) => (
           <Flex.Box key={i} x align="center" gap="small" wrap={stacked}>
@@ -293,61 +295,115 @@ const SelectKind = (): ReactElement => {
 export interface FieldsProps extends Pick<CurveProps, "tableActions"> {}
 
 export interface InlineFieldsProps extends FieldsProps {
-  /** Focuses the unit first, for a scale that the user just created. */
+  /** Focuses the first unit, for a scale that the user just created. */
   autoFocus?: boolean;
+  /** Nobody knows the unit of the input, so the fields ask for the raw unit too. */
+  rawUnitUnknown?: boolean;
 }
+
+interface UnitFieldProps extends Pick<Input.TextProps, "autoFocus" | "className"> {
+  path: typeof formPath.rawUnit;
+  label: string;
+}
+
+const UnitField = ({ path, label, ...rest }: UnitFieldProps): ReactElement => (
+  <Form.TextField
+    path={path}
+    showLabel={false}
+    showHelpText={false}
+    grow={false}
+    inputProps={{ "aria-label": label, placeholder: "None", ...rest }}
+  />
+);
+
+const To = (): ReactElement => (
+  <Text.Text color={9} className={CSS.BE(CLASS, "joiner")}>
+    to
+  </Text.Text>
+);
+
+interface UnitPairProps
+  extends Pick<CurveProps, "stacked">, Pick<InlineFieldsProps, "autoFocus"> {}
+
+/** The raw unit and the scaled unit, on one line: "V to psi". */
+const UnitPair = ({ stacked = false, autoFocus }: UnitPairProps): ReactElement => (
+  <Input.Item label="Units" padHelpText={false}>
+    <Flex.Box
+      x
+      align="center"
+      gap="small"
+      wrap={stacked}
+      className={CSS.cls(stacked && CSS.BEM(CLASS, "pairs", "stacked"))}
+    >
+      <UnitField
+        path={formPath.rawUnit}
+        label="Raw unit"
+        autoFocus={autoFocus}
+        className={CSS.BE(CLASS, "number")}
+      />
+      <To />
+      <UnitField
+        path={formPath.scaledUnit}
+        label="Scaled unit"
+        className={CSS.BE(CLASS, "number")}
+      />
+    </Flex.Box>
+  </Input.Item>
+);
+
+const KindDropdown = (): ReactElement => {
+  const { kind, preview, onChange } = useKind();
+  return (
+    <Select.Simple<curve.Type>
+      resourceName="scale by"
+      searchHidden
+      value={kind}
+      onChange={onChange}
+      preview={preview}
+      allowNone={false}
+      grow
+    >
+      {KINDS}
+    </Select.Simple>
+  );
+};
 
 /** The kind of curve and the unit it gives, on one line: "Two points to psi". */
 const KindAndUnit = ({
   autoFocus,
-}: Pick<InlineFieldsProps, "autoFocus">): ReactElement => {
-  const { kind, preview, onChange } = useKind();
-  return (
-    <Input.Item label="Scale by" padHelpText={false}>
-      <Flex.Box x align="center" gap="small" wrap className={CSS.BE(CLASS, "kind")}>
-        <Select.Simple<curve.Type>
-          resourceName="scale by"
-          searchHidden
-          value={kind}
-          onChange={onChange}
-          preview={preview}
-          allowNone={false}
-          grow
-        >
-          {KINDS}
-        </Select.Simple>
-        <Text.Text color={9} className={CSS.BE(CLASS, "joiner")}>
-          to
-        </Text.Text>
-        <Form.TextField
-          path={formPath.scaledUnit}
-          showLabel={false}
-          showHelpText={false}
-          grow={false}
-          inputProps={{
-            "aria-label": "Scaled unit",
-            placeholder: "None",
-            autoFocus,
-            className: CSS.BE(CLASS, "unit"),
-          }}
-        />
-      </Flex.Box>
-    </Input.Item>
-  );
-};
+}: Pick<InlineFieldsProps, "autoFocus">): ReactElement => (
+  <Input.Item label="Scale by" padHelpText={false}>
+    <Flex.Box x align="center" gap="small" wrap className={CSS.BE(CLASS, "kind")}>
+      <KindDropdown />
+      <To />
+      <UnitField
+        path={formPath.scaledUnit}
+        label="Scaled unit"
+        autoFocus={autoFocus}
+        className={CSS.BE(CLASS, "unit")}
+      />
+    </Flex.Box>
+  </Input.Item>
+);
 
 const NO_DATE = "0";
 
 interface DateFieldProps {
   path: typeof formPath.calibrated;
   label: string;
+  warning?: string;
 }
 
-const DateField = ({ path, label }: DateFieldProps): ReactElement => {
+const DateField = ({ path, label, warning }: DateFieldProps): ReactElement => {
   const { set, remove, mode } = Form.useContext();
   const value = Form.useFieldValue(path, { optional: true });
   return (
-    <Input.Item label={label} padHelpText={false}>
+    <Input.Item
+      label={label}
+      showHelpText={false}
+      helpText={warning}
+      status={warning == null ? undefined : "warning"}
+    >
       <Input.DateTime
         value={value == null ? NO_DATE : value.valueOf().toString()}
         onChange={(next) =>
@@ -366,6 +422,33 @@ const DateField = ({ path, label }: DateFieldProps): ReactElement => {
 };
 
 /**
+ * The dates of the last and the next calibration. A date that cannot be right warns and
+ * still saves, because each edit saves alone: a new calibration date is often after the
+ * old due date until the user changes that one too.
+ */
+const Dates = (): ReactElement => {
+  const calibrated = Form.useFieldValue(formPath.calibrated, { optional: true });
+  const due = Form.useFieldValue(formPath.due, { optional: true });
+  const now = useNow((now) => Telem.Text.nextMidnight(now));
+  const future = calibrated?.after(Telem.Text.toUTCDay(now)) === true;
+  const early = calibrated != null && due?.before(calibrated) === true;
+  return (
+    <>
+      <DateField
+        path={formPath.calibrated}
+        label="Calibrated"
+        warning={future ? "Date is in the future" : undefined}
+      />
+      <DateField
+        path={formPath.due}
+        label="Due"
+        warning={early ? "Date is before the calibration" : undefined}
+      />
+    </>
+  );
+};
+
+/**
  * The fields of a scale, over the form around them: its units, its curve, and the facts
  * from the calibration sheet of the sensor.
  */
@@ -374,35 +457,7 @@ export const Fields = ({ tableActions }: FieldsProps): ReactElement => {
   const Params = CURVES[type];
   return (
     <Flex.Box y className={CSS.B(CLASS)} gap="large">
-      <Input.Item label="Units" padHelpText={false}>
-        <Flex.Box x align="center" gap="small">
-          <Form.TextField
-            path={formPath.rawUnit}
-            showLabel={false}
-            showHelpText={false}
-            grow={false}
-            inputProps={{
-              "aria-label": "Raw unit",
-              placeholder: "None",
-              className: CSS.BE(CLASS, "number"),
-            }}
-          />
-          <Text.Text color={9} className={CSS.BE(CLASS, "joiner")}>
-            to
-          </Text.Text>
-          <Form.TextField
-            path={formPath.scaledUnit}
-            showLabel={false}
-            showHelpText={false}
-            grow={false}
-            inputProps={{
-              "aria-label": "Scaled unit",
-              placeholder: "None",
-              className: CSS.BE(CLASS, "number"),
-            }}
-          />
-        </Flex.Box>
-      </Input.Item>
+      <UnitPair />
       <SelectKind />
       <Params tableActions={tableActions} />
       <Flex.Box x gap="large" wrap>
@@ -412,8 +467,7 @@ export const Fields = ({ tableActions }: FieldsProps): ReactElement => {
           padHelpText={false}
           inputProps={{ placeholder: "None", className: CSS.BE(CLASS, "serial") }}
         />
-        <DateField path={formPath.calibrated} label="Calibrated" />
-        <DateField path={formPath.due} label="Due" />
+        <Dates />
       </Flex.Box>
     </Flex.Box>
   );
@@ -421,18 +475,28 @@ export const Fields = ({ tableActions }: FieldsProps): ReactElement => {
 
 /**
  * The fields that turn a raw reading into a scaled value, one on each line of the
- * stacked sections around them: the scaled unit and the curve. The input gives the raw
- * unit.
+ * stacked sections around them: the units and the curve. The raw unit shows only when
+ * the input does not give it.
  */
 export const InlineFields = ({
   autoFocus = false,
+  rawUnitUnknown = false,
   tableActions,
 }: InlineFieldsProps): ReactElement => {
   const { type } = Form.useFieldValue(formPath.curve);
   const Params = CURVES[type];
   return (
     <>
-      <KindAndUnit autoFocus={autoFocus} />
+      {rawUnitUnknown ? (
+        <>
+          <Input.Item label="Scale by" padHelpText={false}>
+            <KindDropdown />
+          </Input.Item>
+          <UnitPair stacked autoFocus={autoFocus} />
+        </>
+      ) : (
+        <KindAndUnit autoFocus={autoFocus} />
+      )}
       <Params stacked tableActions={tableActions} />
     </>
   );

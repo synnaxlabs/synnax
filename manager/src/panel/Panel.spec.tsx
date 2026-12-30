@@ -12,7 +12,12 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { Core } from "@/core";
 import { Native } from "@/native";
-import { pretend, pretendSnapshot, pretendUpdate } from "@/native/testutil";
+import {
+  pretend,
+  pretendMove,
+  pretendSnapshot,
+  pretendUpdate,
+} from "@/native/testutil";
 import { Panel } from "@/panel";
 
 const renderPanel = (
@@ -56,6 +61,7 @@ describe("Panel", () => {
     ["starting", ["Open Core Manager", "Remove from Menu Bar"]],
     ["stopping", ["Open Core Manager", "Remove from Menu Bar"]],
     ["updating", ["Open Core Manager", "Remove from Menu Bar"]],
+    ["moving", ["Open Core Manager", "Remove from Menu Bar"]],
     ["held", ["Start Core", "Open Core Manager", "Remove from Menu Bar"]],
     ["stopped", ["Start Core", "Open Core Manager", "Remove from Menu Bar"]],
     ["crashed", ["Start Core", "Open Core Manager", "Remove from Menu Bar"]],
@@ -243,6 +249,36 @@ describe("Panel", () => {
       renderPanel(pretendSnapshot("running", { snapshot: { update } }));
       expect(screen.getByText("Failed to update to 0.64.0")).toBeTruthy();
       expect(screen.queryByText(/raw/i)).toBeNull();
+    });
+  });
+
+  describe("a move of the data", () => {
+    it("should show how far it is while the Core works, and allow no restart", () => {
+      renderPanel(pretendSnapshot("running", { snapshot: { move: pretendMove() } }));
+      expect(screen.getByText("Running")).toBeTruthy();
+      expect(screen.getByText(/^12 GB of 48 GB copied/)).toBeTruthy();
+      expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("25");
+      expect(item("Restart Core").getAttribute("aria-disabled")).toBe("true");
+      expect(item("Stop Core").getAttribute("aria-disabled")).not.toBe("true");
+    });
+
+    it("should offer to start a Core that stopped during the copy", () => {
+      renderPanel(pretendSnapshot("stopped", { snapshot: { move: pretendMove() } }));
+      expect(item("Start Core").getAttribute("aria-disabled")).not.toBe("true");
+      expect(screen.getByText(/^12 GB of 48 GB copied/)).toBeTruthy();
+    });
+
+    it("should say that it failed, with no detail, and nothing once it is done", () => {
+      const withMove = (phase: "failed" | "done"): Core.Snapshot =>
+        pretendSnapshot("running", {
+          snapshot: { move: pretendMove({ phase, error: "raw" }) },
+        });
+      renderPanel(withMove("failed"));
+      expect(screen.getByText("Failed to move the data")).toBeTruthy();
+      expect(screen.queryByText(/raw/i)).toBeNull();
+      cleanup();
+      renderPanel(withMove("done"));
+      expect(screen.queryByText(/data/i)).toBeNull();
     });
   });
 

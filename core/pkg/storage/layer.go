@@ -168,11 +168,11 @@ type LayerConfig struct {
 	//
 	// [OPTIONAL] - Defaults to none.
 	ClearHandler func(error)
-	// SpaceHandler gets how the disk is used after each measure of the telemetry, as
-	// TSSize describes them. A Layer with InMemory true never calls it.
+	// SpaceHandler gets the TSSize after each measure, and the DiskSpace. A Layer with
+	// no DiskSpace never calls it.
 	//
 	// [OPTIONAL] - Defaults to none.
-	SpaceHandler func(Space)
+	SpaceHandler func(telemetry telem.Size, disk DiskSpace)
 }
 
 var _ config.Config[LayerConfig] = LayerConfig{}
@@ -365,9 +365,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	// Neither store syncs the path to the storage directory, nor Cesium's entry in it.
 	syncStorageDir(cfg, tsFS)
 	l.Update = update
-	tsDir := path.Join(cfg.Dirname, cesiumDir)
-	l.disk = openDisk(cfg, kvFS, tsDir)
-	l.tsSize.cfg, l.tsSize.fs, l.tsSize.dir = cfg, kvFS, tsDir
+	l.disk = openDisk(cfg, kvFS, path.Join(cfg.Dirname, cesiumDir))
+	l.tsSize.cfg, l.tsSize.disk = cfg, l.disk
 	return l, nil
 }
 
@@ -794,6 +793,9 @@ func openTS(
 		return ctx.Err()
 	}))
 	if backups != nil {
+		opts = append(opts, cesium.WithRewriteRoom(func() telem.Size {
+			return copyRoom(cfg, backups.cfg.KVFS, path.Join(cfg.Dirname, cesiumDir))
+		}))
 		if needed, err := backups.needOldFiles(); err != nil {
 			cfg.L.Warn(
 				"failed to check whether a backup needs the old time-series files, so "+
@@ -801,13 +803,7 @@ func openTS(
 				zap.Error(err),
 			)
 		} else if !needed {
-			opts = append(opts, cesium.WithVersion0Rewritable(func() telem.Size {
-				return copyRoom(
-					cfg,
-					backups.cfg.KVFS,
-					path.Join(cfg.Dirname, cesiumDir),
-				)
-			}))
+			opts = append(opts, cesium.WithVersion0Rewritable())
 		}
 	}
 	ts, err := cesium.Open(ctx, path.Join(cfg.Dirname, cesiumDir), opts...)

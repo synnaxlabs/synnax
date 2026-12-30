@@ -10,6 +10,8 @@
 import { type color, table } from "@synnaxlabs/client";
 import { deep, type location } from "@synnaxlabs/x";
 
+import { readRows, type RowsReader } from "@/table/readRows";
+
 /** The fill and the lines of a cell. */
 export interface CellFormat extends Pick<table.Cell, "key" | "fillColor" | "borders"> {}
 
@@ -19,11 +21,10 @@ export interface RowFormat extends Pick<table.Row, "key"> {
 }
 
 /** @returns the format of each cell, without the cell configs. */
-export const formatOf = ({ rows }: Pick<table.Table, "rows">): RowFormat[] =>
-  rows.map(({ key, cells }) => ({
-    key,
-    cells: cells.map(({ key, fillColor, borders }) => ({ key, fillColor, borders })),
-  }));
+export const formatOf: RowsReader<RowFormat> = readRows(({ key, cells }) => ({
+  key,
+  cells: cells.map(({ key, fillColor, borders }) => ({ key, fillColor, borders })),
+}));
 
 const write = (path: string[], key: string, value: unknown): table.Action =>
   value === undefined
