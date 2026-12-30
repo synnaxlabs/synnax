@@ -28,6 +28,7 @@ const documentZ = z.object({
   networkName: z.string(),
   slaves: z.uuid().array(),
   group: zod.nullToUndefined(z.string()),
+  project: zod.nullToUndefined(z.string()),
 });
 
 const applyPath = (state: Draft<Master>, action: patch.Action): HandlerResult =>

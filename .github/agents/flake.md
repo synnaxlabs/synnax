@@ -87,7 +87,7 @@ you read, the loop you ran, and what you ruled out. Never close the issue.
 
 When you end with no PR that has `Fixes` for an issue, start your comment on that issue
 with the line `<!-- agent:flake-done -->`. No agent then starts on the issue again until
-a maintainer comments on it.
+a person with write access comments on it.
 
 ## Security issues
 

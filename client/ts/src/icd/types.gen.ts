@@ -14,7 +14,9 @@ import * as z from "zod";
 
 import { channel } from "@/channel";
 import { enumeration } from "@/enumeration";
+import { project } from "@/project";
 import { resource } from "@/resource";
+import { scale } from "@/scale";
 
 export const HTTP_PARAMETER_LOCATIONS = ["header", "query", "path"] as const;
 const httpParameterLocationZSchema = z.enum(HTTP_PARAMETER_LOCATIONS);
@@ -735,11 +737,14 @@ export type Where = {
   or?: Where[];
   not?: Where;
   key?: filter.Set<typeof keyZ>;
+  projects?: project.Key[];
 };
 export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   {
     /** key selects by key. */
     key: filter.setZ(keyZ).optional(),
+    /** projects matches the ICDs in any of the given projects. */
+    projects: zod.nullToUndefined(project.keyZ.array()),
   },
   () => whereZ,
 );
@@ -817,6 +822,13 @@ const readBindingZSchema = z.object({
    * exists.
    */
   dataType: zod.nullToUndefined(z.string()),
+  /**
+   * scale is the key of the scale that turns the reading into the value of the channel,
+   * if any.
+   */
+  scale: zod.nullToUndefined(scale.keyZ),
+  /** raw says where the task saves the readings, if it does. */
+  raw: zod.nullToUndefined(scale.rawReadingsZ),
 });
 type ReadBindingZSchema = typeof readBindingZSchema;
 export interface ReadBindingZ extends ReadBindingZSchema {}
@@ -953,8 +965,8 @@ const httpRequestZSchema = z.object({
   parameters: httpParameterZ.array().default(() => []),
   /**
    * idempotent is true when the server takes a request sent twice as one, so a task may
-   * send it again after the server may have acted on it. A GET, HEAD, PUT, or DELETE
-   * request is idempotent whatever this value is.
+   * send it again after the server may have acted on it. A request of any method but
+   * POST and PATCH is idempotent whatever this value is.
    */
   idempotent: z.boolean().default(false),
 });
@@ -973,6 +985,11 @@ const readMessageZSchema = z.object({
   time: zod.nullToUndefined(fieldKeyZ),
   /** bindings are the fields the task reads. A field with no binding is not read. */
   bindings: readBindingZ.array().default(() => []),
+  /**
+   * disabledBindings are the fields that a person switched off. The task does not read
+   * them. Each keeps its channel and its other settings for when it is switched on.
+   */
+  disabledBindings: readBindingZ.array().default(() => []),
 });
 type ReadMessageZSchema = typeof readMessageZSchema;
 export interface ReadMessageZ extends ReadMessageZSchema {}
@@ -1335,6 +1352,11 @@ const writeMessageZSchema = z.object({
    * field sends its default.
    */
   bindings: writeBindingZ.array().default(() => []),
+  /**
+   * disabledBindings are the fields that a person switched off. Each sends its default,
+   * and keeps its channel or fixed value for when it is switched on.
+   */
+  disabledBindings: writeBindingZ.array().default(() => []),
 });
 type WriteMessageZSchema = typeof writeMessageZSchema;
 export interface WriteMessageZ extends WriteMessageZSchema {}
@@ -1462,6 +1484,8 @@ const icdZSchema = z.object({
    * a retrieve request asks for them.
    */
   uses: zod.nullToUndefined(resource.idZ.array()),
+  /** project is the project that holds the ICD. Absent when global. */
+  project: project.keyZ.optional(),
 });
 type ICDZSchema = typeof icdZSchema;
 export interface ICDZ extends ICDZSchema {}

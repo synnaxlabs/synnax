@@ -36,18 +36,6 @@ type Offer struct {
 	Kills []Kill
 }
 
-type pickRequest struct {
-	groups [][]uint32
-	taken  []uint32
-	offers []Offer
-	start  telem.TimeStamp
-	idle   bool
-	clocks []uint32
-	done   chan error
-}
-
-func (r *pickRequest) fail(err error) { r.done <- err }
-
 // PickClocks selects a clock per group in one view, or zero for a group that needs a
 // lease. Include explicit clocks and skipped directories in taken. For an idle writer,
 // pass the open time as start and set idle: its first stamp can come before the open
@@ -63,18 +51,13 @@ func (s *State) PickClocks(
 	start telem.TimeStamp,
 	idle bool,
 ) ([]uint32, error) {
-	r := &pickRequest{
-		groups: groups,
-		taken:  taken,
-		offers: offers,
-		start:  start,
-		idle:   idle,
-		done:   make(chan error, 1),
-	}
-	if err := waitFor(ctx, s, r, r.done); err != nil {
-		return nil, err
-	}
-	return r.clocks, nil
+	var clocks []uint32
+	done := make(chan error, 1)
+	err := waitFor(ctx, s, &askRequest{done: done, f: func() (err error) {
+		clocks, err = s.core.pickClocks(groups, taken, offers, start, idle)
+		return err
+	}}, done)
+	return clocks, err
 }
 
 type candidate struct {
@@ -84,39 +67,43 @@ type candidate struct {
 	last  telem.TimeStamp
 }
 
-func (r *pickRequest) run(s *State) {
-	for _, group := range r.groups {
+// pickClocks picks as State.PickClocks does, in one step of the owner.
+func (c *core) pickClocks(
+	groups [][]uint32,
+	taken []uint32,
+	offers []Offer,
+	start telem.TimeStamp,
+	idle bool,
+) ([]uint32, error) {
+	for _, group := range groups {
 		if slices.ContainsFunc(group, func(key uint32) bool {
-			return s.core.staleOffers(key, r.offers)
+			return c.staleOffers(key, offers)
 		}) {
-			r.fail(
-				errors.Wrap(
-					ErrClockTaken,
-					"the parts of a key changed after its offers",
-				),
+			return nil, errors.Wrap(
+				ErrClockTaken,
+				"the parts of a key changed after its offers",
 			)
-			return
 		}
 	}
-	taken := set.New(r.taken...)
+	used := set.New(taken...)
 	var choices []candidate
-	for i, group := range r.groups {
+	for i, group := range groups {
 		keys := set.New(group...)
 		votes := make(map[uint32]int)
 		for key := range keys {
-			clock, _ := s.core.candidate(key, r.offers)
-			if clock != 0 && !keys.Contains(clock) && !taken.Contains(clock) {
+			clock, _ := c.candidate(key, offers)
+			if clock != 0 && !keys.Contains(clock) && !used.Contains(clock) {
 				votes[clock]++
 			}
 		}
 		for clock, n := range votes {
-			if s.core.canContinue(clock, r.start) &&
-				(!r.idle || s.core.endsWithKeys(clock, group, r.offers)) {
+			if c.canContinue(clock, start) &&
+				(!idle || c.endsWithKeys(clock, group, offers)) {
 				choices = append(choices, candidate{
 					group: i,
 					clock: clock,
 					votes: n,
-					last:  s.core.channels[clock].last(),
+					last:  c.channels[clock].last(),
 				})
 			}
 		}
@@ -127,14 +114,14 @@ func (r *pickRequest) run(s *State) {
 		return cmp.Or(cmp.Compare(b.votes, a.votes), cmp.Compare(a.group, b.group),
 			cmp.Compare(b.last, a.last), cmp.Compare(a.clock, b.clock))
 	})
-	r.clocks = make([]uint32, len(r.groups))
-	for _, c := range choices {
-		if r.clocks[c.group] == 0 && !taken.Contains(c.clock) {
-			r.clocks[c.group] = c.clock
-			taken.Add(c.clock)
+	clocks := make([]uint32, len(groups))
+	for _, choice := range choices {
+		if clocks[choice.group] == 0 && !used.Contains(choice.clock) {
+			clocks[choice.group] = choice.clock
+			used.Add(choice.clock)
 		}
 	}
-	r.done <- nil
+	return clocks, nil
 }
 
 // candidate returns the clock that key offers to a pick, and the last stamp of key
@@ -185,20 +172,18 @@ func (c *core) endsWithKeys(clock uint32, keys []uint32, offers []Offer) bool {
 }
 
 func (c *core) clockHeld(clock uint32) bool {
-	if ch := c.channels[clock]; ch != nil {
-		for _, claim := range ch.claims {
-			if claim.w != nil && !claim.pinned {
-				return true
-			}
-		}
-	}
-	return false
+	ch := c.channels[clock]
+	return ch != nil && slices.ContainsFunc(ch.claims, func(cl *claim) bool {
+		return cl.w != nil && !cl.pinned
+	})
 }
 
 func (c *core) canContinue(clock uint32, start telem.TimeStamp) bool {
 	ch := c.channels[clock]
-	return ch != nil && (len(ch.segs) > 0 || ch.oldest != 0) && ch.last() < start &&
-		!c.intents.Contains(clock) && !c.clockHeld(clock)
+	return ch != nil && (len(ch.segs) > 0 || ch.next.Oldest != 0) &&
+		ch.last() < start &&
+		!c.intents.Contains(clock) &&
+		!c.clockHeld(clock)
 }
 
 // staleOffers reports whether the parts or kills of key changed after the caller read
@@ -213,10 +198,10 @@ func (c *core) staleOffers(key uint32, offers []Offer) bool {
 		func(o Offer, key uint32) int { return cmp.Compare(o.Key, key) },
 	)
 	if !found {
-		return ch != nil && ch.oldest != 0
+		return ch != nil && ch.next.Oldest != 0
 	}
-	return ch == nil || !same(offers[i].Parts, ch.parts) ||
-		!same(offers[i].Kills, ch.kills)
+	return ch == nil || !same(offers[i].Parts, ch.next.Parts) ||
+		!same(offers[i].Kills, ch.next.Kills)
 }
 
 // offer returns the offer of offers for c, when its parts and kills are still those of
@@ -224,10 +209,11 @@ func (c *core) staleOffers(key uint32, offers []Offer) bool {
 func (c *keyEntry) offer(offers []Offer) (Offer, bool) {
 	i, found := slices.BinarySearchFunc(
 		offers,
-		c.key,
+		c.next.Key,
 		func(o Offer, key uint32) int { return cmp.Compare(o.Key, key) },
 	)
-	if !found || !same(offers[i].Parts, c.parts) || !same(offers[i].Kills, c.kills) {
+	if !found || !same(offers[i].Parts, c.next.Parts) ||
+		!same(offers[i].Kills, c.next.Kills) {
 		return Offer{}, false
 	}
 	return offers[i], true

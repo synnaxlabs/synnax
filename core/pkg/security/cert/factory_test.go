@@ -10,6 +10,10 @@
 package cert_test
 
 import (
+	"crypto"
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -29,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/synnax/pkg/security/testutil"
 	xpem "github.com/synnaxlabs/x/encoding/pem"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -176,6 +181,49 @@ var _ = Describe("Factory", func() {
 			}
 		})
 	})
+	Describe("Validity", func() {
+		var (
+			now time.Time
+			f   *cert.Factory
+		)
+		BeforeEach(func() {
+			now = time.Date(2030, time.March, 1, 12, 0, 0, 0, time.UTC)
+			f = MustSucceed(cert.NewFactory(cert.FactoryConfig{
+				FS:      fs,
+				KeySize: testutil.SmallKeySize,
+				Hosts:   []string{"localhost"},
+				Now:     func() time.Time { return now },
+			}))
+		})
+		DescribeTable("Should make a CA that is valid for 20 years",
+			func(create func() error) {
+				Expect(create()).To(Succeed())
+				ca, _ := MustSucceed2(f.Loader.LoadCAPair())
+				Expect(ca.NotBefore).To(Equal(now.AddDate(0, 0, -1)))
+				Expect(ca.NotAfter).To(Equal(now.AddDate(20, 0, 0)))
+			},
+			Entry("for a person", func() error { return f.CreateCAPair() }),
+			Entry("for the Core", func() error { return f.CreateCAPairIfMissing() }),
+		)
+		It("Should make a node certificate that is valid for a year", func() {
+			Expect(f.CreateAll()).To(Succeed())
+			onDisk, _ := MustSucceed2(f.Loader.LoadNodePair())
+			inMemory := MustSucceed(f.SignNodeCert([]string{"localhost"})).Leaf
+			for _, c := range []*x509.Certificate{onDisk, inMemory} {
+				Expect(c.NotBefore).To(Equal(now.AddDate(0, 0, -1)))
+				Expect(c.NotAfter).To(Equal(now.AddDate(1, 0, 0)))
+			}
+		})
+		It("Should keep the date of a CA that exists", func() {
+			Expect(f.CreateCAPairIfMissing()).To(Succeed())
+			first, _ := MustSucceed2(f.Loader.LoadCAPair())
+			now = now.AddDate(10, 0, 0)
+			Expect(f.CreateCAPairIfMissing()).To(Succeed())
+			ca, _ := MustSucceed2(f.Loader.LoadCAPair())
+			Expect(ca.Raw).To(Equal(first.Raw))
+		})
+	})
+
 	Describe("CreateCAPairIfMissing", func() {
 		DescribeTable("Should create the pair when the certificate is missing",
 			func(reuse bool) {
@@ -251,6 +299,23 @@ var _ = Describe("Factory", func() {
 			tlsC := MustSucceed(f.Loader.LoadNodeTLS())
 			Expect(tlsC).ToNot(BeNil())
 		})
+		DescribeTable("Should write the CA after the node certificate",
+			func(create func(*cert.Factory) error) {
+				f := MustSucceed(cert.NewFactory(cert.FactoryConfig{
+					FS:      fs,
+					Hosts:   []string{"synnaxlabs.com"},
+					KeySize: testutil.SmallKeySize,
+				}))
+				Expect(f.CreateCAPairIfMissing()).To(Succeed())
+				Expect(create(f)).To(Succeed())
+				node, _ := MustSucceed2(f.Loader.LoadNodePair())
+				ca, _ := MustSucceed2(f.Loader.LoadCAPair())
+				Expect(MustSucceed(f.Loader.LoadNodeTLS()).Certificate).
+					To(Equal([][]byte{node.Raw, ca.Raw}))
+			},
+			Entry("for a person", (*cert.Factory).CreateNodePair),
+			Entry("for the Core", (*cert.Factory).CreateNodePairIfStale),
+		)
 		It("Should write an IP SAN for each IPv4 and IPv6 host", func() {
 			f := MustSucceed(cert.NewFactory(cert.FactoryConfig{
 				FS:      fs,
@@ -284,6 +349,65 @@ var _ = Describe("Factory", func() {
 				Error().To(MatchError(ContainSubstring("no hosts provided")))
 		})
 	})
+	Describe("CreateMissing", func() {
+		var dir string
+		BeforeEach(func() { dir = GinkgoT().TempDir() })
+		newFactory := func(dir string, hosts ...string) *cert.Factory {
+			GinkgoHelper()
+			return MustSucceed(cert.NewFactory(cert.FactoryConfig{
+				CertsDir: dir,
+				Hosts:    hosts,
+				KeySize:  testutil.SmallKeySize,
+			}))
+		}
+		It("Should create both pairs when no file exists", func() {
+			f := newFactory(dir, "localhost")
+			Expect(f.CreateMissing()).To(Succeed())
+			Expect(testutil.ReadDir(dir)).To(HaveLen(4))
+			node, _ := MustSucceed2(f.Loader.LoadNodePair())
+			ca, _ := MustSucceed2(f.Loader.LoadCAPair())
+			Expect(node.CheckSignatureFrom(ca)).To(Succeed())
+			Expect(node.VerifyHostname("localhost")).To(Succeed())
+		})
+		It("Should leave both pairs untouched when each file exists", func() {
+			Expect(newFactory(dir, "core.example.com").CreateAll()).To(Succeed())
+			before := testutil.ReadDir(dir)
+			Expect(newFactory(dir, "localhost").CreateMissing()).To(Succeed())
+			Expect(testutil.ReadDir(dir)).To(Equal(before))
+		})
+		It("Should create only the CA pair beside a node pair", func() {
+			testutil.WriteForeignNodePair(dir)
+			before := testutil.ReadDir(dir)
+			f := newFactory(dir, "localhost")
+			Expect(f.CreateMissing()).To(Succeed())
+			after := testutil.ReadDir(dir)
+			Expect(after).To(HaveLen(4))
+			Expect(after).To(HaveKeyWithValue("node.crt", before["node.crt"]))
+			Expect(after).To(HaveKeyWithValue("node.key", before["node.key"]))
+			MustSucceed2(f.Loader.LoadCAPair())
+		})
+		DescribeTable("Should change nothing when a pair has only one file",
+			func(gone, left string) {
+				f := newFactory(dir, "localhost")
+				Expect(f.CreateMissing()).To(Succeed())
+				Expect(os.Remove(filepath.Join(dir, gone))).To(Succeed())
+				before := testutil.ReadDir(dir)
+				Expect(f.CreateMissing()).To(And(
+					MatchError(
+						func(err error) bool { return errors.Is(err, cert.ErrInvalid) },
+						"cert.ErrInvalid",
+					),
+					MatchError(ContainSubstring("has "+left+" but not "+gone)),
+				))
+				Expect(testutil.ReadDir(dir)).To(Equal(before))
+			},
+			Entry("the CA certificate", "ca.key", "ca.crt"),
+			Entry("the CA key", "ca.crt", "ca.key"),
+			Entry("the node certificate", "node.key", "node.crt"),
+			Entry("the node key", "node.crt", "node.key"),
+		)
+	})
+
 	Describe("CreateNodePairIfStale", func() {
 		newFactory := func(hosts ...string) *cert.Factory {
 			GinkgoHelper()
@@ -515,6 +639,67 @@ var _ = Describe("Factory", func() {
 			tlsC := MustSucceed(f.SignNodeCert([]string{"synnaxlabs.com"}))
 			expectChainsToCA(f, MustSucceed(x509.ParseCertificate(tlsC.Certificate[0])))
 		})
+		// Each node key is RSA, so these entries also show that the CA key decides.
+		DescribeTable("Should sign with the algorithm that fits an existing CA key",
+			func(
+				newKey func() (crypto.Signer, error),
+				caAlgo, expected x509.SignatureAlgorithm,
+			) {
+				f := MustSucceed(cert.NewFactory(cert.FactoryConfig{
+					FS:      fs,
+					Hosts:   []string{"synnaxlabs.com"},
+					KeySize: testutil.SmallKeySize,
+				}))
+				key := MustSucceed(newKey())
+				tmpl := &x509.Certificate{
+					SerialNumber:          big.NewInt(1),
+					Subject:               pkix.Name{CommonName: "Synnax CA"},
+					NotBefore:             time.Now().Add(-time.Hour),
+					NotAfter:              time.Now().Add(time.Hour),
+					KeyUsage:              x509.KeyUsageCertSign,
+					BasicConstraintsValid: true,
+					IsCA:                  true,
+					SignatureAlgorithm:    caAlgo,
+				}
+				ca := MustSucceed(
+					x509.CreateCertificate(rand.Reader, tmpl, tmpl, key.Public(), key),
+				)
+				cfg := f.Config()
+				writePEM(cfg.FS, cfg.CACertPath, xpem.FromCertBytes(ca))
+				writePEM(
+					cfg.FS,
+					cfg.CAKeyPath,
+					MustSucceed(xpem.FromPrivateKey(key)),
+				)
+				Expect(f.CreateAll()).To(Succeed())
+				after, _ := MustSucceed2(f.Loader.LoadCAPair())
+				Expect(after.Raw).To(Equal(ca))
+				onDisk, _ := MustSucceed2(f.Loader.LoadNodePair())
+				inMemory := MustSucceed(f.SignNodeCert([]string{"synnaxlabs.com"})).Leaf
+				for _, c := range []*x509.Certificate{onDisk, inMemory} {
+					Expect(c.PublicKeyAlgorithm).To(Equal(x509.RSA))
+					Expect(c.SignatureAlgorithm).To(Equal(expected))
+					expectChainsToCA(f, c)
+				}
+			},
+			Entry("RSA, signed with SHA-256 by an earlier version",
+				func() (crypto.Signer, error) {
+					return rsa.GenerateKey(rand.Reader, 2048)
+				}, x509.SHA256WithRSA, x509.SHA384WithRSA),
+			Entry("ECDSA P-256", func() (crypto.Signer, error) {
+				return ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+			}, x509.ECDSAWithSHA256, x509.ECDSAWithSHA256),
+			Entry("ECDSA P-384", func() (crypto.Signer, error) {
+				return ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+			}, x509.ECDSAWithSHA384, x509.ECDSAWithSHA384),
+			Entry("ECDSA P-521", func() (crypto.Signer, error) {
+				return ecdsa.GenerateKey(elliptic.P521(), rand.Reader)
+			}, x509.ECDSAWithSHA512, x509.ECDSAWithSHA512),
+			Entry("Ed25519", func() (crypto.Signer, error) {
+				_, key, err := ed25519.GenerateKey(rand.Reader)
+				return key, err
+			}, x509.PureEd25519, x509.PureEd25519),
+		)
 	})
 })
 

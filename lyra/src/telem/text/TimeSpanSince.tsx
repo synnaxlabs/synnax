@@ -11,7 +11,7 @@ import {
   type CrudeTimeStamp,
   TimeSpan as XTimeSpan,
   type TimeSpanStringFormat,
-  type TimeStamp as XTimeStamp,
+  type TimeStamp,
 } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
@@ -27,7 +27,7 @@ export type TimeSpanSinceProps<E extends Generic.ElementType = "p"> = Omit<
   format?: TimeSpanStringFormat;
 };
 
-const nextSecond = (now: XTimeStamp): XTimeStamp => now.add(XTimeSpan.SECOND);
+const nextSecond = (now: TimeStamp): TimeStamp => now.add(XTimeSpan.SECOND);
 
 /** @returns the time elapsed since the stamp, refreshed every second. */
 export const useTimeSpanSince = (stamp: CrudeTimeStamp): XTimeSpan =>

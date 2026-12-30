@@ -10,20 +10,22 @@
 import reactRenderer from "@astrojs/react/server.js";
 import {
   type ContainerRenderOptions,
-  experimental_AstroContainer as AstroContainer,
+  experimental_AstroContainer,
 } from "astro/container";
 import { JSDOM } from "jsdom";
 
 import config from "../../astro.config";
 
-type Component = Parameters<AstroContainer["renderToString"]>[0];
+type Component = Parameters<experimental_AstroContainer["renderToString"]>[0];
 
 /** Renders an Astro component on the server, as the build does, and parses it. */
 export const renderAstro = async (
   component: Component,
   options?: ContainerRenderOptions,
 ): Promise<Document> => {
-  const container = await AstroContainer.create({ astroConfig: { site: config.site } });
+  const container = await experimental_AstroContainer.create({
+    astroConfig: { site: config.site },
+  });
   container.addServerRenderer({ name: "@astrojs/react", renderer: reactRenderer });
   const html = await container.renderToString(component, options);
   return new JSDOM(html).window.document;

@@ -217,7 +217,7 @@ func encodeWorkbook(sheets ...[][]string) ([]byte, error) {
 		return nil, err
 	}
 	buf, err := f.WriteToBuffer()
-	if err = errors.Join(err, f.Close()); err != nil {
+	if err := errors.Join(err, f.Close()); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil
@@ -245,7 +245,7 @@ func mapSheet(data []byte, fn func(sheet []byte) []byte) ([]byte, error) {
 			return nil, err
 		}
 		content, err := io.ReadAll(src)
-		if err = errors.Join(err, src.Close()); err != nil {
+		if err := errors.Join(err, src.Close()); err != nil {
 			return nil, err
 		}
 		if f.Name == firstSheet {
@@ -259,7 +259,7 @@ func mapSheet(data []byte, fn func(sheet []byte) []byte) ([]byte, error) {
 			return nil, err
 		}
 	}
-	if err = w.Close(); err != nil {
+	if err := w.Close(); err != nil {
 		return nil, err
 	}
 	return out.Bytes(), nil

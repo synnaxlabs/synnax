@@ -244,20 +244,21 @@ export const createUsers = async (
         role: roleKey(role),
       })),
     );
-    const passwords = await Promise.allSettled(
-      specs.map(
-        async ({ username, password = "seldon-demo" }, i) =>
-          await client.auth.passwords.create({
-            subject: user.resourceID(users[i].key),
-            username,
-            password,
-          }),
-      ),
-    );
-    const failed = passwords.find((r) => r.status === "rejected");
-    if (failed != null) {
+    try {
+      // A small Core hashes one password at a time, and refuses a hash that waits too
+      // long.
+      for (const [
+        i,
+        { username, password = "synnax-demo-password" },
+      ] of specs.entries())
+        await client.auth.passwords.create({
+          subject: user.resourceID(users[i].key),
+          username,
+          password,
+        });
+    } catch (err) {
       await client.users.delete(users.map((u) => u.key));
-      throw errors.fromUnknown(failed.reason);
+      throw errors.fromUnknown(err);
     }
   } finally {
     await client.close();
@@ -302,12 +303,12 @@ export const createStaticTelemetry = async ({
       string,
       BigInt64Array<ArrayBuffer> | Float32Array<ArrayBuffer>
     > = { time: times };
-    data.forEach((ch, c) => {
+    for (const [c, ch] of data.entries()) {
       const wave = new Float32Array(samples);
       for (let i = 0; i < samples; i++)
         wave[i] = 60 + 25 * Math.sin(i / (25 + 10 * c) + c) + 2 * Math.sin(i / (3 + c));
       frame[ch.key] = wave;
-    });
+    }
     await client.write(start, frame);
     return data.map((ch) => ch.name);
   } finally {

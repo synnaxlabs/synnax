@@ -65,14 +65,19 @@ inline void clear_err(SynnaxError *err) {
     err->message[0] = '\0';
 }
 
-/// @brief runs set on options, and turns a NULL options or a thrown exception into an
-/// error on err.
-template<typename Options, typename F>
-int32_t set_option(Options *options, SynnaxError *err, const F &set) {
-    clear_err(err);
-    if (options == nullptr) return validation_err(err, "null options");
+/// @brief fills err (when non-NULL) with the error that the client returned.
+/// @returns CODE_ERROR.
+inline int32_t client_err(SynnaxError *err, const x::errors::Error &e) {
+    set_err(err, CODE_ERROR, e.type(), e.data());
+    return CODE_ERROR;
+}
+
+/// @brief runs f, and turns a thrown exception into an internal error on err.
+/// @returns the code that f returns, or CODE_INTERNAL.
+template<typename F>
+int32_t guard(SynnaxError *err, const F &f) {
     try {
-        return set(*options);
+        return f();
     } catch (const std::exception &e) {
         set_err(err, CODE_INTERNAL, "sy.internal", e.what());
         return CODE_INTERNAL;
@@ -80,6 +85,15 @@ int32_t set_option(Options *options, SynnaxError *err, const F &set) {
         set_err(err, CODE_INTERNAL, "sy.internal", "unknown exception");
         return CODE_INTERNAL;
     }
+}
+
+/// @brief runs set on options, and turns a NULL options or a thrown exception into an
+/// error on err.
+template<typename Options, typename F>
+int32_t set_option(Options *options, SynnaxError *err, const F &set) {
+    clear_err(err);
+    if (options == nullptr) return validation_err(err, "null options");
+    return guard(err, [&] { return set(*options); });
 }
 
 /// @brief returns s as a std::string, or fallback when s is NULL.

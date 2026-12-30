@@ -19,6 +19,7 @@ cc_library(
     deps = [
         "//client/cpp/channel",
         "//client/cpp/labjack/device",
+        "//client/cpp/scale",
         "//client/cpp/task",
         "//x/cpp/json",
         "//x/cpp/telem",

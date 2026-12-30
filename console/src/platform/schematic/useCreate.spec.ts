@@ -30,7 +30,6 @@ describeUseCreate("schematic useCreate", {
   retrieve: async (client, key) => await client.schematics.retrieve(key),
   resourceID: schematic.resourceID,
   defaultName: "Schematic",
-  selectsProject: true,
 });
 
 describe("schematic useCreate session seeding", () => {

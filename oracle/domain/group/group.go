@@ -11,7 +11,8 @@
 // A record marks the field that holds its group with @group. scope names the scope of
 // the groups that can hold the record, and pinned says that the top parent of the group
 // must be the record's holder, or none when the record has no holder. namespaced says
-// that the names of the records and the groups in one group are unique.
+// that the names of the records and the groups in one group are unique. tiered says
+// that a group of the scope can sit directly under a project.
 package group
 
 import (
@@ -46,6 +47,8 @@ type Member struct {
 	// Namespaced is true when the names of the records and the groups in one group are
 	// unique.
 	Namespaced bool
+	// Tiered is true when a group of the scope can sit directly under a project.
+	Tiered bool
 	// Record is the record type, and Field is its field that holds its group.
 	Record resolution.Type
 	Field  resolution.Field
@@ -100,6 +103,9 @@ func Extract(table *resolution.Table) (*Data, error) {
 	if err := checkNamespaced(data.Members); err != nil {
 		return nil, err
 	}
+	if err := checkTiered(data.Members); err != nil {
+		return nil, err
+	}
 	return data, nil
 }
 
@@ -125,6 +131,37 @@ func checkNamespaced(members []Member) error {
 			return errors.Newf(
 				"@group namespaced must mark every member of scope %s or none: %s "+
 					"and %s differ",
+				scope,
+				first.Record.QualifiedName,
+				m.Record.QualifiedName,
+			)
+		}
+	}
+	return nil
+}
+
+// checkTiered returns an error when the members of one scope differ on tiered, since
+// the mark says where the groups of the scope can sit, or when a tiered member is
+// pinned, since its groups then sit under its holder.
+func checkTiered(members []Member) error {
+	tiered := make(map[string]Member)
+	for _, m := range members {
+		if m.Tiered && m.Pinned {
+			return errors.Newf(
+				"%s: @group tiered cannot go with pinned",
+				m.Record.QualifiedName,
+			)
+		}
+		scope := m.Scope.StringValue()
+		first, ok := tiered[scope]
+		if !ok {
+			tiered[scope] = m
+			continue
+		}
+		if first.Tiered != m.Tiered {
+			return errors.Newf(
+				"@group tiered must mark every member of scope %s or none: %s and %s "+
+					"differ",
 				scope,
 				first.Record.QualifiedName,
 				m.Record.QualifiedName,
@@ -203,6 +240,11 @@ func newMember(
 				)
 			}
 			m.Namespaced = true
+		case "tiered":
+			if len(expr.Values) > 0 {
+				return Member{}, errors.New("@group needs no value for tiered")
+			}
+			m.Tiered = true
 		default:
 			return Member{}, errors.Newf("@group has unknown expression %s", expr.Name)
 		}

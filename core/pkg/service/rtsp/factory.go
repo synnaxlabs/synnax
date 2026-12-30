@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -61,6 +62,9 @@ type FactoryConfig struct {
 	//
 	// [REQUIRED]
 	Status *status.Service
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 	// Timeout bounds each request to a camera, and the time that a stream may send
 	// nothing before the task connects again.
@@ -76,6 +80,10 @@ type FactoryConfig struct {
 	//
 	// [OPTIONAL] - Defaults to driver.SkipHold.
 	SkipHold time.Duration
+	// Now returns the wall clock that read tasks stamp their frames from.
+	//
+	// [OPTIONAL] - Defaults to telem.Now.
+	Now func() telem.TimeStamp
 }
 
 var (
@@ -84,6 +92,7 @@ var (
 		Timeout:         10 * time.Second,
 		KeyframeTimeout: 10 * time.Second,
 		SkipHold:        driver.SkipHold,
+		Now:             telem.Now,
 	}
 )
 
@@ -100,6 +109,7 @@ func (c FactoryConfig) Override(other FactoryConfig) FactoryConfig {
 	c.Timeout = override.Numeric(c.Timeout, other.Timeout)
 	c.KeyframeTimeout = override.Numeric(c.KeyframeTimeout, other.KeyframeTimeout)
 	c.SkipHold = override.Numeric(c.SkipHold, other.SkipHold)
+	c.Now = override.Nil(c.Now, other.Now)
 	return c
 }
 
@@ -116,6 +126,7 @@ func (c FactoryConfig) Validate() error {
 	v.Positive("timeout", c.Timeout)
 	v.Positive("keyframe_timeout", c.KeyframeTimeout)
 	v.Positive("skip_hold", c.SkipHold)
+	v.NotNil("now", c.Now)
 	return v.Error()
 }
 
@@ -232,13 +243,14 @@ func (f *factory) configureRead(
 	if err := t.Config.Unmarshal(&cfg); err != nil {
 		return nil, false, err
 	}
-	var ch channel.Key
 	if err := f.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		var err error
-		ch, err = f.boundChannel(ctx, snap, t, cfg)
-		return err
+		return f.checkRead(ctx, snap, t, cfg)
 	}); err != nil {
 		return nil, false, err
+	}
+	mode := framer.WriterModePersistStream
+	if cfg.DataSavingDisabled {
+		mode = framer.WriterModeStreamOnly
 	}
 	rt, err := driver.NewReadTask(driver.ReadTaskConfig{
 		Instrumentation: f.cfg.Child(t.Key.String()),
@@ -246,18 +258,22 @@ func (f *factory) configureRead(
 			cameras:         f.cameras,
 			camera:          *cfg.Device,
 			path:            cfg.Path,
-			channel:         ch,
+			channel:         cfg.Channel,
 			timeout:         f.cfg.Timeout,
 			keyframeTimeout: f.cfg.KeyframeTimeout,
 			skipHold:        f.cfg.SkipHold,
+			framer:          f.cfg.Framer,
+			saves:           !cfg.DataSavingDisabled,
+			clock:           telem.MonoClock{Source: f.cfg.Now},
 		},
-		DB:       f.cfg.DB,
-		Status:   f.cfg.Status,
-		Framer:   f.cfg.Framer,
-		Channel:  f.cfg.Channel,
-		Channels: channel.Keys{ch},
-		Task:     t,
-		Mode:     framer.WriterModeStreamOnly,
+		DB:         f.cfg.DB,
+		Status:     f.cfg.Status,
+		Framer:     f.cfg.Framer,
+		Channel:    f.cfg.Channel,
+		Channels:   channel.Keys{cfg.Channel},
+		TimeGroups: []channel.Keys{{cfg.Channel}},
+		Task:       t,
+		Mode:       mode,
 	})
 	if err != nil {
 		return nil, false, err
@@ -265,15 +281,16 @@ func (f *factory) configureRead(
 	return rt, cfg.AutoStart, nil
 }
 
-// camera returns the camera with key, which t reads.
-func (f *factory) camera(
+// checkCamera returns a validation error when the camera with key, which t reads, is
+// missing or on another rack than t.
+func (f *factory) checkCamera(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	t task.Task,
 	key *camera.Key,
-) (camera.Camera, error) {
+) error {
 	if key == nil {
-		return camera.Camera{}, validate.Errorf("the task names no camera")
+		return validate.Errorf("the task names no camera")
 	}
 	var cam camera.Camera
 	err := f.cfg.Cameras.NewRetrieve().
@@ -281,53 +298,36 @@ func (f *factory) camera(
 		Entry(&cam).
 		Exec(ctx, snap)
 	if errors.Is(err, query.ErrNotFound) {
-		return camera.Camera{}, validate.Errorf("camera %s does not exist", *key)
+		return validate.Errorf("camera %s does not exist", *key)
 	}
 	if err != nil {
-		return camera.Camera{}, err
+		return err
 	}
 	if cam.Rack != *t.Rack {
-		return camera.Camera{}, validate.Errorf(
-			"camera %s is on another rack", cam.Name,
-		)
+		return validate.Errorf("camera %s is on another rack", cam.Name)
 	}
-	return cam, nil
+	return nil
 }
 
-// boundChannel returns the channel that the camera of cfg binds its path to. It returns
-// a validation error when the camera is missing or on another rack than t, when it does
-// not bind the path, or when the channel does not hold video.
-func (f *factory) boundChannel(
+// checkRead returns a validation error when the camera of cfg is missing or on another
+// rack than t, when cfg names no stream or no channel, or when checkVideo refuses the
+// channel.
+func (f *factory) checkRead(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	t task.Task,
 	cfg ReadConfig,
-) (channel.Key, error) {
-	cam, err := f.camera(ctx, snap, t, cfg.Device)
-	if err != nil {
-		return 0, validate.PathedError(err, "device")
+) error {
+	if err := f.checkCamera(ctx, snap, t, cfg.Device); err != nil {
+		return validate.PathedError(err, "device")
 	}
 	if cfg.Path == "" {
-		return 0, validate.PathedError(
-			validate.Errorf("the task names no stream"), "path",
+		return validate.PathedError(validate.Errorf("the task names no stream"), "path")
+	}
+	if cfg.Channel == 0 {
+		return validate.PathedError(
+			validate.Errorf("the task names no channel"), "channel",
 		)
 	}
-	key := streamChannel(cam, cfg.Path)
-	if key == 0 {
-		return 0, validate.PathedError(
-			validate.Errorf("camera %s has no channel for %s", cam.Name, cfg.Path),
-			"path",
-		)
-	}
-	var ch channel.Channel
-	if err := f.cfg.Channel.NewRetrieve().
-		Where(channel.MatchKeys(key)).
-		Entry(&ch).
-		Exec(ctx, snap); err != nil {
-		return 0, err
-	}
-	if err := checkVideo(ch); err != nil {
-		return 0, err
-	}
-	return key, nil
+	return checkChannel(ctx, snap, f.cfg.Channel, cfg.Channel)
 }

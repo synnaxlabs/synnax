@@ -23,12 +23,11 @@ import (
 var _ = Describe("Named", func() {
 	var (
 		key   uuid.UUID
-		light xcolor.Color
 		named v0.Named
 	)
 	BeforeEach(func() {
 		key = uuid.New()
-		light = MustSucceed(xcolor.Parse("#ff0000"))
+		light := MustSucceed(xcolor.Parse("#ff0000"))
 		dark := MustSucceed(xcolor.Parse("#00ff00"))
 		named = v0.Named{Key: key, Name: "Breaker", Light: light, Dark: &dark}
 	})
@@ -45,12 +44,6 @@ var _ = Describe("Named", func() {
 				Type: resource.TypeColor,
 				Key:  key.String(),
 			}))
-		})
-	})
-
-	Describe("Inline", func() {
-		It("Should return a fixed color with the light value", func() {
-			Expect(named.Inline()).To(Equal(v0.FixedRef{Value: light}))
 		})
 	})
 })

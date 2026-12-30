@@ -21,7 +21,7 @@ var _ = Describe("KindOf", func() {
 	DescribeTable(
 		"should map a data type to its read field kind",
 		func(dt telem.DataType, expected payload.Kind) {
-			Expect(MustBeOk(payload.KindOf(dt))).To(Equal(expected))
+			Expect(MustBeOK(payload.KindOf(dt))).To(Equal(expected))
 		},
 		Entry("float32", telem.Float32T, payload.KindFloat),
 		Entry("float64", telem.Float64T, payload.KindFloat),

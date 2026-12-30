@@ -1288,6 +1288,20 @@ var _ = Describe("TDMS", func() {
 			Expect(buf.Len()).To(BeZero())
 		})
 
+		It("Should fail a read of a video channel before the first byte", func(
+			ctx SpecContext,
+		) {
+			channels := createChannels(ctx, telem.Float32T, telem.VideoT)
+			var buf bytes.Buffer
+			Expect(tdmsEncoder.EncodeStream(ctx, &buf, read(ctx, channels...))).To(And(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"cannot hold video: remove channel "+channels[1].Name,
+				)),
+			))
+			Expect(buf.Len()).To(BeZero())
+		})
+
 		It("Should encode the newest rows of a latest read", func(ctx SpecContext) {
 			channels := createChannels(ctx, telem.Float64T)
 			write(

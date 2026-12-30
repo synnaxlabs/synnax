@@ -8,10 +8,16 @@
 #  included in the file licenses/APL.txt.
 
 import traceback
-from typing import Any
+from typing import Annotated, Any, Literal, Self
 
 import pytest
-from pydantic import BaseModel, Field, ValidationError, field_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 from pydantic_core import PydanticCustomError
 
 from x.sensitive import SensitiveModel
@@ -41,6 +47,30 @@ class Request(SensitiveModel):
 
 class Plain(BaseModel):
     login: Login
+
+
+class NewPassword(Login):
+    repeated: str = Field(repr=False)
+
+    @model_validator(mode="after")
+    def _check_repeated(self) -> Self:
+        if self.password != self.repeated:
+            raise ValueError("passwords differ")
+        return self
+
+
+class Tree(SensitiveModel):
+    type: Literal["tree"] = "tree"
+    password: str = Field(repr=False)
+    child: Self | None = None
+
+
+class Leaf(BaseModel):
+    type: Literal["leaf"] = "leaf"
+
+
+class Union(SensitiveModel):
+    node: Annotated[Tree | Leaf, Field(discriminator="type")]
 
 
 def fail(model: type[BaseModel], data: Any) -> ValidationError:
@@ -73,6 +103,10 @@ class TestSensitiveModel:
             (Request, {"login": {"password": SECRET}}),
             (Request, {"logn": {"username": "ada", "password": SECRET}}),
             (Plain, {"login": {"password": SECRET}}),
+            (NewPassword, {"username": "ada", "password": SECRET, "repeated": "b"}),
+            (Tree, {"password": "a", "child": {"password": [SECRET]}}),
+            (Union, {"node": {"type": "tree", "password": [SECRET]}}),
+            (Union, {"node": {"type": "unknown", "password": SECRET}}),
         ],
     )
     def test_should_hide_the_input(self, model: type[BaseModel], data: Any) -> None:
@@ -80,6 +114,11 @@ class TestSensitiveModel:
         assert SECRET not in text_of(err)
         assert err.errors()[0]["input"] == "[hidden]"
         assert err.__context__ is None
+
+    def test_should_hide_the_input_of_the_constructor(self) -> None:
+        with pytest.raises(ValidationError) as exc:
+            NewPassword(username="ada", password=SECRET, repeated="b")
+        assert SECRET not in text_of(exc.value)
 
     @pytest.mark.parametrize(
         ("username", "kind", "message"),

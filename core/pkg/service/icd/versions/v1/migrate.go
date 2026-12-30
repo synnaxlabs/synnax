@@ -16,6 +16,7 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	payload "github.com/synnaxlabs/x/payload/versions/v0"
 	"github.com/synnaxlabs/x/set"
@@ -156,6 +157,38 @@ func MigrateJSONField(ctx context.Context, old v0.JSONField) (JSONField, error) 
 // MigrateJSONMatch lifts a v0 JSON match rule to v1.
 func MigrateJSONMatch(ctx context.Context, old v0.JSONMatch) (JSONMatch, error) {
 	return autoMigrateJSONMatch(ctx, old)
+}
+
+// LiftReadMessage lifts old, the read of a message that v0.LiftMessage lifted with
+// found, to v1, with off as its disabled bindings. The field of a channel that found
+// marks as removed binds no channel, and one of off gets no binding. Nor does a field
+// of off with an index channel, which would keep the update from removing the index.
+func LiftReadMessage(
+	ctx context.Context,
+	old v0.ReadMessage,
+	off []v0.ReadBinding,
+	found map[channel.Key]v0.Channel,
+) (ReadMessage, error) {
+	old.Bindings = lo.Map(old.Bindings, func(b v0.ReadBinding, _ int) v0.ReadBinding {
+		if found[b.Channel].Removed {
+			b.Channel = 0
+		}
+		return b
+	})
+	read, err := MigrateReadMessage(ctx, old)
+	if err != nil {
+		return ReadMessage{}, err
+	}
+	for _, b := range off {
+		if ch := found[b.Channel]; ch.Removed || ch.Index {
+			continue
+		}
+		read.DisabledBindings = append(
+			read.DisabledBindings,
+			ReadBinding{Field: b.Field, Channel: b.Channel},
+		)
+	}
+	return read, nil
 }
 
 // MigrateReadMessage lifts a v0 read message to v1. Its index field becomes its time

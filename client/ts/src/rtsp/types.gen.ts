@@ -12,6 +12,7 @@
 import { zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
+import { channel } from "@/channel";
 import { rtspCamera } from "@/rtsp/camera";
 import { task } from "@/task";
 
@@ -21,9 +22,16 @@ export interface ScanConfigZ extends ScanConfigZSchema {}
 export const scanConfigZ: ScanConfigZ = scanConfigZSchema;
 export interface ScanConfig extends z.infer<typeof scanConfigZ> {}
 
-const readConfigZSchema = task.startConfigZ.extend({
+const readConfigZSchema = task.persistConfigZ.extend({
   device: zod.nullToUndefined(rtspCamera.keyZ),
-  path: z.string().default(""),
+  path: z
+    .string()
+    .regex(
+      /^(\/[!$-~]*)?$/u,
+      "Path must start with / and hold only ASCII characters, with no space, double quote, or #",
+    )
+    .default(""),
+  channel: channel.keyZ.default(0),
 });
 type ReadConfigZSchema = typeof readConfigZSchema;
 export interface ReadConfigZ extends ReadConfigZSchema {}

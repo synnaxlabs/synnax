@@ -12,5 +12,5 @@
 package start
 
 // defaultServiceConfigPath is empty, because only the Linux service runs synnax start.
-// The Windows service passes its own config file to GetCoreConfigFromViper.
+// The other services pass their own config file to GetCoreConfigFromViper.
 const defaultServiceConfigPath = ""

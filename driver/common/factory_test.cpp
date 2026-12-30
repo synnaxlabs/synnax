@@ -62,15 +62,20 @@ protected:
     std::shared_ptr<driver::task::MockContext> ctx;
     MockFactory factory;
 
-    /// @returns a task of type named name on the rack, which it does not create.
+    /// @returns a task of type on the rack, which it does not create, with a unique
+    /// name that starts with name.
     [[nodiscard]] synnax::task::Task task_of(
         const std::string &name,
         const std::string &type = SYNTHETIC_TASK_TYPE
     ) const {
-        return {.rack = this->rack.key, .name = name, .type = type};
+        return {
+            .rack = this->rack.key,
+            .name = make_unique_channel_name(name),
+            .type = type
+        };
     }
 
-    /// @brief creates a task of type named name on the rack.
+    /// @brief creates a task on the rack with a unique name that starts with name.
     void create_task(const std::string &name) {
         auto task = this->task_of(name);
         ASSERT_NIL(this->rack.tasks.create(task));
@@ -107,7 +112,7 @@ TEST_F(TestFactory, TestCreateIfTypeNotExistsOnRack_NewTask) {
     ASSERT_TRUE(created);
     ASSERT_FALSE(task.key.is_nil());
     ASSERT_EQ(task.rack, this->rack.key);
-    ASSERT_EQ(task.name, "test_task");
+    ASSERT_TRUE(task.name.starts_with("test_task"));
     ASSERT_EQ(task.type, SYNTHETIC_TASK_TYPE);
 }
 

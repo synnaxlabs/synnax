@@ -126,6 +126,19 @@ TEST(Decoder, ConvertsFloat32) {
     ASSERT_EQ(decode({.data_type = telem::FLOAT32_T}, "0.25").at<float>(0), 0.25F);
 }
 
+/// @brief it should convert a number past the largest float32 that rounds to it.
+TEST(Decoder, ConvertsRoundedFloat32Max) {
+    constexpr auto max = std::numeric_limits<float>::max();
+    ASSERT_EQ(
+        decode({.data_type = telem::FLOAT32_T}, "3.4028235e38").at<float>(0),
+        max
+    );
+    ASSERT_EQ(
+        decode({.data_type = telem::FLOAT32_T}, R"("-3.4028235e+38")").at<float>(0),
+        -max
+    );
+}
+
 /// @brief it should convert an int64 past the precision of a double.
 TEST(Decoder, ConvertsInt64PastFloatPrecision) {
     ASSERT_EQ(
@@ -805,6 +818,16 @@ TEST(Decoder, RejectsFloatPastFloat32) {
     ASSERT_EQ(err.data(), "1e39 overflows float32");
 }
 
+/// @brief it should reject a number halfway past the largest float32.
+TEST(Decoder, RejectsFloatHalfwayPastFloat32) {
+    const auto err = decode_error(
+        {.data_type = telem::FLOAT32_T},
+        "3.4028235677973366e38"
+    );
+    ASSERT_OCCURRED_AS(err, errors::VALIDATION);
+    ASSERT_EQ(err.data(), "3.4028235677973366e38 overflows float32");
+}
+
 /// @brief it should reject an object for a UUID.
 TEST(Decoder, RejectsObjectForUUID) {
     const auto err = decode_error({.data_type = telem::UUID_T}, "{}");
@@ -1174,6 +1197,14 @@ TEST(DecoderAppendFloat, ConvertsFloat64) {
 /// @brief it should convert a double into a float32.
 TEST(DecoderAppendFloat, ConvertsFloat32) {
     ASSERT_EQ(decode_float({.data_type = telem::FLOAT32_T}, 0.25).at<float>(0), 0.25F);
+}
+
+/// @brief it should convert a double past the largest float32 that rounds to it.
+TEST(DecoderAppendFloat, ConvertsRoundedFloat32Max) {
+    ASSERT_EQ(
+        decode_float({.data_type = telem::FLOAT32_T}, 3.4028235e38).at<float>(0),
+        std::numeric_limits<float>::max()
+    );
 }
 
 /// @brief it should convert a whole double into an integer.

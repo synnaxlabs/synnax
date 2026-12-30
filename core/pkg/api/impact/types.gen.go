@@ -94,8 +94,8 @@ func (UngroupGroupsChange) isChangeVariant() {}
 type MoveChannelsChange struct {
 	// Channels are the channels to move.
 	Channels []channel.Key `json:"channels" msgpack:"channels"`
-	// Group is the channel folder to move the channels to. Absent moves them out of any
-	// folder.
+	// Group is the channel folder to move the channels to. Absent moves each to the top
+	// of the project that holds it, or of the Global tier.
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
 }
 
@@ -132,8 +132,8 @@ func (RenameGroupChange) isChangeVariant() {}
 type MoveGroupsChange struct {
 	// Groups are the channel folders to move.
 	Groups []group.Key `json:"groups" msgpack:"groups"`
-	// Parent is the channel folder to move the folders into. Absent moves them to the
-	// top.
+	// Parent is the channel folder to move the folders into. Absent moves each to the
+	// top of the project that holds it, or of the Global tier.
 	Parent *group.Key `json:"parent,omitzero" msgpack:"parent,omitempty"`
 }
 
@@ -721,6 +721,9 @@ type ImportPlanParams struct {
 	Parent *resource.ID `json:"parent,omitzero" msgpack:"parent,omitempty"`
 	// Group is the group to put the imported record in.
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
+	// RenameIfTaken gives the imported record the first free number, such as "Overview
+	// (1)", when its name is taken. Without it, a taken name fails the import.
+	RenameIfTaken bool `json:"rename_if_taken" msgpack:"rename_if_taken"`
 	// Picks maps the text form of the record of an entry to the pick for it.
 	Picks map[string]serviceimpact.Effect `json:"picks" msgpack:"picks"`
 }

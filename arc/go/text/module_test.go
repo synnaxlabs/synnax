@@ -340,10 +340,10 @@ export waiter := starter(` + argument + `)
 			)
 			_, diag := text.Analyze(
 				ctx,
-				parse("import pumps\nfunc g() u8 { return pumps.trog }"),
+				parse("import pumps\nfunc g() u8 { return pumps.trip }"),
 				root,
 			)
-			Expect(diag.String()).To(SatisfyAll(ContainSubstring("trog"), hint))
+			Expect(diag.String()).To(SatisfyAll(ContainSubstring("trip"), hint))
 		},
 		Entry("with the similar channel on a root that shows channel names",
 			false,
@@ -936,8 +936,7 @@ sequence t() { stage b { trig -> out8 } }
 			Expect(diag).To(HaveNoDiagnostics())
 			Expect(functionKeys(i)).To(ConsistOf("m.f"))
 			Expect(nodeTypes(i)).To(ContainElement("m.f"))
-			f, found := i.Functions.Find("m.f")
-			Expect(found).To(BeTrue())
+			f := MustBeOK(i.Functions.Find("m.f"))
 			Expect(f.Symbol.Root()).ToNot(Equal(i.Symbols))
 		})
 
@@ -1094,6 +1093,10 @@ trig > 0 => m.s()
 			Expect(diag.String()).To(ContainSubstring(
 				"cannot write to 'm.b': it belongs to an imported module",
 			))
+			diag = analyze(ctx, "import m\n\ntrig > 1 -> select() -> {true: m.b}")
+			Expect(diag.String()).To(ContainSubstring(
+				"cannot write to 'm.b': it belongs to an imported module",
+			))
 			diag = analyze(ctx, "import m\n\ntrig -> m.k")
 			Expect(diag.String()).To(ContainSubstring(
 				"cannot reassign top-level variable 'm.k'",
@@ -1206,7 +1209,7 @@ export sequence s() {
 func read(ch chan u8) u8 { return ch }
 read(ch=m.c) -> out8`)
 				Expect(diag).To(HaveNoDiagnostics())
-				n := MustBeOk(i.Nodes.Find("read_0"))
+				n := MustBeOK(i.Nodes.Find("read_0"))
 				Expect(n.Inputs[0].Value).To(Equal(uint32(100)))
 				Expect(triggerKeys(i, "read")).To(ConsistOf(uint32(100)))
 			})

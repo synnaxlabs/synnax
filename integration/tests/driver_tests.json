@@ -67,6 +67,7 @@
     {
       "sequence_name": "Bus",
       "tests": [
+        { "case": "driver/serial_list_ports" },
         { "case": "driver/serial_read" },
         { "case": "driver/serial_write" },
         { "case": "driver/tcp_read" },

@@ -13,6 +13,7 @@ package port
 
 import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/serial/port/versions"
 	"github.com/synnaxlabs/x/filter"
@@ -64,12 +65,6 @@ const (
 // Line is the framing and speed of the characters on a serial port.
 type Line = versions.Line
 
-// ReadChannels holds the channels that a deploy made for one message.
-type ReadChannels = versions.ReadChannels
-
-// WriteChannel holds the command channel that a deploy made for one bound field.
-type WriteChannel = versions.WriteChannel
-
 // StatusDetails identifies the port and rack that a status pertains to.
 type StatusDetails = versions.StatusDetails
 
@@ -97,4 +92,6 @@ type Where struct {
 	Groups []group.Key `json:"groups,omitzero" msgpack:"groups,omitempty"`
 	// Grouped matches the ports in a group, or in no group when false.
 	Grouped *bool `json:"grouped,omitzero" msgpack:"grouped,omitempty"`
+	// Projects matches the ports in any of the given projects.
+	Projects []project.Key `json:"projects,omitzero" msgpack:"projects,omitempty"`
 }

@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { Icon } from "@synnaxlabs/lyra/icon";
+import { Menu } from "@synnaxlabs/lyra/menu";
 import type { ReactElement } from "react";
 
 import { Group } from "@/schematic/group";
@@ -25,14 +27,24 @@ export const GroupItems = (): ReactElement | null => {
   const parentOf = useParentOf();
   if (!editable || locked) return null;
   const canGroup = target === "symbols" && Group.canGroup(keys, nodes, parentOf);
-  const canUngroup = Group.canUngroup(keys, configs);
-  if (!canGroup && !canUngroup) return null;
   return (
-    <Diagram.Menu.GroupItems
-      group={group}
-      ungroup={ungroup}
-      canGroup={canGroup}
-      canUngroup={canUngroup}
-    />
+    <>
+      {canGroup && (
+        <Menu.Item itemKey="group" onClick={group} shortcut={Diagram.GROUP_COMMAND}>
+          <Icon.Group />
+          Group
+        </Menu.Item>
+      )}
+      {Group.canUngroup(keys, configs) && (
+        <Menu.Item
+          itemKey="ungroup"
+          onClick={ungroup}
+          shortcut={Diagram.UNGROUP_COMMAND}
+        >
+          <Icon.Ungroup />
+          Ungroup
+        </Menu.Item>
+      )}
+    </>
   );
 };

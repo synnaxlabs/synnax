@@ -14,7 +14,6 @@ import type { Bus } from "@/platform/bus";
 
 /** What the bus task forms need from the CAN bus module. */
 export const DEVICE: Bus.DeviceModule<ReturnType<typeof CANBus.useConfigured>> = {
-  channels: CANBus.CHANNELS,
   use: CANBus.useConfigured,
   resourceID: can.bus.resourceID,
   useConnectModal: CANBus.useConnectModal,

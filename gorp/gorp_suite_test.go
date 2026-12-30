@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/kv"
@@ -40,3 +41,8 @@ func TestGorp(t *testing.T) {
 }
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
+
+// matchIndexInvalid matches the error of a read of an index that failed to populate.
+func matchIndexInvalid() types.GomegaMatcher {
+	return MatchError(ContainSubstring("index failed to populate"))
+}

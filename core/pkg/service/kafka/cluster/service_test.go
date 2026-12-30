@@ -17,13 +17,10 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -49,19 +46,9 @@ var _ = Describe("Service", func() {
 		tx      gorp.Tx
 	)
 	BeforeEach(func(ctx SpecContext) {
-		MustOpen(group.OpenService(
-			ctx,
-			group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
-		))
-		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
-		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
-		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
-		rackSvc = MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
-			DB:         db,
-			HostKey:    1,
-			Status:     stat,
-			DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, db, roleSvc)),
-		}))
+		env := racktestutil.OpenServicesOn(ctx, db, 1)
+		stat = env.Status
+		rackSvc = env.Rack
 		secrets = secrettestutil.OpenService(
 			ctx,
 			db,
@@ -102,23 +89,14 @@ var _ = Describe("Service", func() {
 		var c cluster.Cluster
 		c.SetDefaults()
 		c.Rack = rackSvc.EmbeddedKey
-		c.Name = "Plant Cluster"
+		c.Name = "Plant Cluster " + uuid.New().String()
 		c.Brokers = []net.Address{{Host: "kafka.example.com"}}
 		return c
-	}
-	read := func(topic string, recordKey *string, pointer string, message uuid.UUID) cluster.Read {
-		return cluster.Read{
-			Topic:     topic,
-			RecordKey: recordKey,
-			Message:   message,
-			Pointer:   pointer,
-			Channel:   2,
-		}
 	}
 	createSecret := func(ctx context.Context) secret.Key {
 		GinkgoHelper()
 		s := secret.Secret{Variant: secret.StoredSecret{
-			Base: secret.Base{Name: "Cluster password"},
+			Base: secret.Base{Name: uuid.New().String()},
 		}}
 		Expect(secrets.NewWriter(tx).Create(ctx, &s, []byte("hunter2"))).To(Succeed())
 		return s.Base().Key
@@ -126,7 +104,7 @@ var _ = Describe("Service", func() {
 	createFileSecret := func(ctx context.Context, r rack.Key) secret.Key {
 		GinkgoHelper()
 		s := secret.Secret{Variant: secret.FileSecret{
-			Base:     secret.Base{Name: "Cluster password file"},
+			Base:     secret.Base{Name: uuid.New().String()},
 			Filename: "password.txt",
 			Rack:     r,
 		}}
@@ -145,7 +123,7 @@ var _ = Describe("Service", func() {
 	) certificate.Key {
 		GinkgoHelper()
 		f := certificate.FileCertificate{
-			Name: "Cluster CA",
+			Name: uuid.New().String(),
 			Path: "/certs/ca.pem",
 			Rack: r,
 		}
@@ -160,7 +138,7 @@ var _ = Describe("Service", func() {
 		GinkgoHelper()
 		pemText, keyText := certtestutil.NewPair()
 		c := certificate.Certificate{Variant: certificate.StoredCertificate{
-			Base: certificate.Base{Name: "Cluster client"},
+			Base: certificate.Base{Name: uuid.New().String()},
 			Pem:  pemText,
 		}}
 		var key []byte
@@ -304,7 +282,7 @@ var _ = Describe("Service", func() {
 			Expect(retrieve(ctx, c.Key)).To(Equal(c))
 		})
 
-		It("Should accept brokers and reads that differ in one part of their key", func(
+		It("Should accept brokers that differ in one part of their key", func(
 			ctx SpecContext,
 		) {
 			c := newCluster()
@@ -312,14 +290,6 @@ var _ = Describe("Service", func() {
 				{Host: "kafka.example.com"},
 				{Host: "kafka.example.com", Port: new(uint16(9093))},
 				{Host: "kafka-2.example.com"},
-			}
-			message := uuid.New()
-			c.Reads = []cluster.Read{
-				read("plant", nil, "/t", message),
-				read("plant", new("pump"), "/t", message),
-				read("plant", nil, "/p", message),
-				read("plant", nil, "/t", uuid.New()),
-				read("other", nil, "/t", message),
 			}
 			Expect(svc.NewWriter(tx).Create(ctx, &c)).To(Succeed())
 			Expect(retrieve(ctx, c.Key)).To(Equal(c))
@@ -372,23 +342,6 @@ var _ = Describe("Service", func() {
 			Entry("a broker that repeats another IPv6 form", func(c *cluster.Cluster) {
 				c.Brokers = []net.Address{{Host: "::1"}, {Host: "0:0:0:0:0:0:0:1"}}
 			}, "brokers.1"),
-			Entry("a duplicate read", func(c *cluster.Cluster) {
-				m := uuid.New()
-				c.Reads = []cluster.Read{
-					read("plant", new("pump"), "/t", m),
-					read("plant", new("pump"), "/t", m),
-				}
-			}, "reads.1"),
-			Entry("a duplicate read with no record key", func(c *cluster.Cluster) {
-				m := uuid.New()
-				c.Reads = []cluster.Read{
-					read("plant", nil, "", m),
-					read("plant", nil, "", m),
-				}
-			}, "reads.1"),
-			Entry("an empty record key", func(c *cluster.Cluster) {
-				c.Reads = []cluster.Read{read("plant", new(""), "", uuid.New())}
-			}, "record_key"),
 		)
 
 		It("Should reject a rack that does not run Kafka", func(ctx SpecContext) {
@@ -675,16 +628,6 @@ var _ = Describe("Service", func() {
 			Expect(retrieveStatus(ctx, c.Key).Name).To(Equal("Mixer"))
 		})
 
-		It("Should write the reads and keep the brokers", func(ctx SpecContext) {
-			c := create(ctx)
-			reads := []cluster.Read{read("plant", nil, "/t", uuid.New())}
-			Expect(svc.NewWriter(tx).Apply(ctx, c.Key, set("reads", reads))).
-				To(Succeed())
-			got := retrieve(ctx, c.Key)
-			Expect(got.Reads).To(Equal(reads))
-			Expect(got.Brokers).To(Equal(c.Brokers))
-		})
-
 		It("Should move the status with the rack", func(ctx SpecContext) {
 			c := create(ctx)
 			r := createRack(ctx, cluster.Integration)
@@ -752,18 +695,6 @@ var _ = Describe("Service", func() {
 		It("Should reject an empty name", func(ctx SpecContext) {
 			c := create(ctx)
 			Expect(svc.NewWriter(tx).Apply(ctx, c.Key, set("name", ""))).
-				To(MatchError(validate.ErrValidation))
-			Expect(retrieve(ctx, c.Key)).To(Equal(c))
-		})
-
-		It("Should reject a duplicate read", func(ctx SpecContext) {
-			c := create(ctx)
-			m := uuid.New()
-			reads := []cluster.Read{
-				read("plant", nil, "", m),
-				read("plant", nil, "", m),
-			}
-			Expect(svc.NewWriter(tx).Apply(ctx, c.Key, set("reads", reads))).
 				To(MatchError(validate.ErrValidation))
 			Expect(retrieve(ctx, c.Key)).To(Equal(c))
 		})

@@ -8,14 +8,13 @@
 // included in the file licenses/APL.txt.
 
 import { mqtt, TimeSpan } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createRunningRack, createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { MQTT } from "@/feature/mqtt";
 import { createTypedBroker } from "@/feature/mqtt/testutil";
-import { createRunningRack } from "@/platform/device/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { findOption } from "@/platform/picker/testutil";
 import { createSecret } from "@/platform/secret/testutil";
@@ -312,6 +311,18 @@ describe("MQTT.Broker.useConnectModal", () => {
       fireEvent.change(input, { target: { value: "1.5s" } });
       expect(
         await screen.findByText("Keep alive must be a whole number of seconds"),
+      ).toBeTruthy();
+    });
+
+    it("should refuse a keep alive longer than MQTT allows", async () => {
+      const rack = await createRack();
+      const broker = await createTypedBroker(client, rack.key);
+      await openAdvanced(broker.key, broker.name);
+      const input = await screen.findByDisplayValue<HTMLInputElement>("30s");
+      fireEvent.focus(input);
+      fireEvent.change(input, { target: { value: "65536s" } });
+      expect(
+        await screen.findByText("Keep alive must be 18h 12min 15s or less"),
       ).toBeTruthy();
     });
 

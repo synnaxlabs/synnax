@@ -10,6 +10,7 @@
 import { DataType, Series, TimeRange } from "@synnaxlabs/x";
 import { describe, expect, it, test } from "vitest";
 
+import type { channel } from "@/channel";
 import { framer } from "@/framer";
 
 // More series than a call takes as arguments.
@@ -33,67 +34,29 @@ const frameOf = (entries: [number, number[], [number, number]][]): framer.Frame 
     new Map(entries.map(([key, data, range]) => [key, [seriesOf(data, range)]])),
   );
 
+/** Builds a frame of channels 12 and 13 with the same samples over two time ranges. */
+const createTwo = (): framer.Frame =>
+  frameOf([
+    [12, [1, 2, 3], [40, 50000]],
+    [13, [1, 2, 3], [500, 50001]],
+  ]);
+
 describe("framer.Frame", () => {
   describe("construction", () => {
     describe("valid", () => {
-      test("from an array of channel names and an array of arrays", () => {
-        const f = new framer.Frame(
-          ["a", "b", "c"],
-          [
-            new Series({ data: new Float32Array([1, 2, 3]) }),
-            new Series({ data: new Float32Array([1, 2, 3]) }),
-            new Series({ data: new Float32Array([1, 2, 3]) }),
-          ],
-        );
-        expect(f.length).toEqual(9);
-        expect(f.colType).toEqual("name");
-      });
+      const SERIES = new Series({ data: new Float32Array([1, 2, 3]) });
 
-      test("from an array of channel keys and an array of arrays", () => {
-        const f = new framer.Frame(
-          [12, 13, 14],
-          [
-            new Series({ data: new Float32Array([1, 2, 3]) }),
-            new Series({ data: new Float32Array([1, 2, 3]) }),
-            new Series({ data: new Float32Array([1, 2, 3]) }),
-          ],
-        );
-        expect(f.length).toEqual(9);
-        expect(f.colType).toEqual("key");
-      });
-
-      test("from a single name and an array of arrays", () => {
-        const f = new framer.Frame("a", [
-          new Series({ data: new Float32Array([1, 2, 3]) }),
-        ]);
-        expect(f.length).toEqual(3);
-        expect(f.colType).toEqual("name");
-      });
-
-      test("from a single key and an array of arrays", () => {
-        const f = new framer.Frame(12, [
-          new Series({ data: new Float32Array([1, 2, 3]) }),
-        ]);
-        expect(f.length).toEqual(3);
-        expect(f.colType).toEqual("key");
-      });
-
-      test("from a single key and a single array", () => {
-        const f = new framer.Frame(
-          12,
-          new Series({ data: new Float32Array([1, 2, 3]) }),
-        );
-        expect(f.length).toEqual(3);
-        expect(f.colType).toEqual("key");
-      });
-
-      test("from a single name and a single array", () => {
-        const f = new framer.Frame(
-          "a",
-          new Series({ data: new Float32Array([1, 2, 3]) }),
-        );
-        expect(f.length).toEqual(3);
-        expect(f.colType).toEqual("name");
+      test.each<[string, channel.PrimitiveParams, Series | Series[], number, string]>([
+        ["names", ["a", "b"], [SERIES, SERIES], 6, "name"],
+        ["keys", [12, 13], [SERIES, SERIES], 6, "key"],
+        ["a name and a list", "a", [SERIES], 3, "name"],
+        ["a key and a list", 12, [SERIES], 3, "key"],
+        ["a name and one series", "a", SERIES, 3, "name"],
+        ["a key and one series", 12, SERIES, 3, "key"],
+      ])("from %s", (_, columns, series, length, colType) => {
+        const f = new framer.Frame(columns, series);
+        expect(f.length).toEqual(length);
+        expect(f.colType).toEqual(colType);
       });
 
       describe("payload parsing", () => {
@@ -246,10 +209,7 @@ describe("framer.Frame", () => {
   describe("timeRange", () => {
     describe("no key provided", () => {
       it("should return the maximum time range of the frame", () => {
-        const f = frameOf([
-          [12, [1, 2, 3], [40, 50000]],
-          [13, [1, 2, 3], [500, 50001]],
-        ]);
+        const f = createTwo();
         expect(f.timeRange()).toEqual(new TimeRange(40, 50001));
       });
 
@@ -271,10 +231,7 @@ describe("framer.Frame", () => {
 
     describe("filter", () => {
       it("should return a frame filtered on a particular condition", () => {
-        const f = frameOf([
-          [12, [1, 2, 3], [40, 50000]],
-          [13, [1, 2, 3], [500, 50001]],
-        ]);
+        const f = createTwo();
         expect(f.filter((k) => k === 12).columns).toEqual([12]);
       });
     });
@@ -282,10 +239,7 @@ describe("framer.Frame", () => {
 
   describe("toPayload", () => {
     it("should return the frame as framer.FramePayload", () => {
-      const f = frameOf([
-        [12, [1, 2, 3], [40, 50000]],
-        [13, [1, 2, 3], [500, 50001]],
-      ]);
+      const f = createTwo();
       const pld = f.toPayload();
       expect(pld.keys).toEqual([12, 13]);
       expect(pld.series?.[0].data.byteLength).toEqual(12);
@@ -310,10 +264,7 @@ describe("framer.Frame", () => {
 
   describe("latest", () => {
     it("should return the latest sample from each column in the frame", () => {
-      const f = frameOf([
-        [12, [1, 2, 3], [40, 50000]],
-        [13, [1, 2, 3], [500, 50001]],
-      ]);
+      const f = createTwo();
       expect(f.latest()).toEqual({ 12: 3, 13: 3 });
     });
     it("should return the latest sample for each col in the frame - even with multiple series per col", () => {
@@ -340,27 +291,18 @@ describe("framer.Frame", () => {
 
   describe("sample access", () => {
     it("should return the sample at the given index", () => {
-      const f = frameOf([
-        [12, [1, 2, 3], [40, 50000]],
-        [13, [1, 2, 3], [500, 50001]],
-      ]);
+      const f = createTwo();
       expect(f.get(12).at(0)).toEqual(1);
     });
   });
 
   describe("at", () => {
     it("should return the sample at the given index", () => {
-      const f = frameOf([
-        [12, [1, 2, 3], [40, 50000]],
-        [13, [1, 2, 3], [500, 50001]],
-      ]);
+      const f = createTwo();
       expect(f.at(0)).toEqual({ 12: 1, 13: 1 });
     });
     it("should throw an error if required is true and the index is out of bounds", () => {
-      const f = frameOf([
-        [12, [1, 2, 3], [40, 50000]],
-        [13, [1, 2, 3], [500, 50001]],
-      ]);
+      const f = createTwo();
       expect(() => f.at(3, true)).toThrow();
     });
     it("should return undefined if required is false and the index is out of bounds", () => {
@@ -450,28 +392,28 @@ describe("framer.Frame", () => {
     });
   });
   describe("mapFilter", () => {
-    it("should filter out items based on the keep boolean", () => {
+    type MapFn = Parameters<framer.Frame["mapFilter"]>[0];
+
+    it.each<[string, MapFn, number[]]>([
+      ["drop the items it does not keep", (k, s) => [k, s, k !== 13], [12, 14]],
+      ["drop every item", (k, s) => [k, s, false], []],
+      ["keep every item", (k, s) => [k, s, true], [12, 13, 14]],
+      ["pass the index", (k, s, i) => [k, s, i === 1], [13]],
+      ["map keys", (k, s) => [Number(k) + 100, s, true], [112, 113, 114]],
+      [
+        "map and drop at once",
+        (k, s) => [Number(k) + 1, s, Number(k) % 2 === 0],
+        [13, 15],
+      ],
+    ])("should %s", (_, map, columns) => {
       const f = frameOf([
         [12, [1, 2, 3], [40, 50000]],
         [13, [4, 5, 6], [500, 50001]],
         [14, [7, 8, 9], [600, 60000]],
       ]);
-      const filtered = f.mapFilter((k, arr) => [k, arr, k !== 13]);
-      expect(filtered.columns).toEqual([12, 14]);
-      expect(filtered.series.length).toEqual(2);
-    });
-
-    it("should map keys to new values", () => {
-      const f = frameOf([
-        [12, [1, 2, 3], [40, 50000]],
-        [13, [4, 5, 6], [500, 50001]],
-      ]);
-      const mapped = f.mapFilter((k, arr) => {
-        const newKey = typeof k === "number" ? k + 100 : k;
-        return [newKey, arr, true];
-      });
-      expect(mapped.columns).toEqual([112, 113]);
-      expect(mapped.series.length).toEqual(2);
+      const result = f.mapFilter(map);
+      expect(result.columns).toEqual(columns);
+      expect(result.series).toHaveLength(columns.length);
     });
 
     it("should map series to new series", () => {
@@ -490,57 +432,11 @@ describe("framer.Frame", () => {
       expect(mapped.get(12).at(2)).toEqual(6);
     });
 
-    it("should both map and filter simultaneously", () => {
-      const f = frameOf([
-        [12, [1, 2, 3], [40, 50000]],
-        [13, [4, 5, 6], [500, 50001]],
-        [14, [7, 8, 9], [600, 60000]],
-      ]);
-      const result = f.mapFilter((k, arr) => {
-        const keep = typeof k === "number" && k % 2 === 0;
-        const newKey = typeof k === "number" ? k + 1 : k;
-        return [newKey, arr, keep];
-      });
-      expect(result.columns).toEqual([13, 15]);
-      expect(result.series.length).toEqual(2);
-    });
-
     it("should handle empty frames", () => {
       const f = new framer.Frame();
       const result = f.mapFilter((k, arr) => [k, arr, true]);
       expect(result.columns).toEqual([]);
       expect(result.series.length).toEqual(0);
-    });
-
-    it("should handle filtering out all items", () => {
-      const f = frameOf([
-        [12, [1, 2, 3], [40, 50000]],
-        [13, [4, 5, 6], [500, 50001]],
-      ]);
-      const result = f.mapFilter((k, arr) => [k, arr, false]);
-      expect(result.columns).toEqual([]);
-      expect(result.series.length).toEqual(0);
-    });
-
-    it("should keep all items when keep is always true", () => {
-      const f = frameOf([
-        [12, [1, 2, 3], [40, 50000]],
-        [13, [4, 5, 6], [500, 50001]],
-      ]);
-      const result = f.mapFilter((k, arr) => [k, arr, true]);
-      expect(result.columns).toEqual([12, 13]);
-      expect(result.series.length).toEqual(2);
-    });
-
-    it("should use the index parameter correctly", () => {
-      const f = frameOf([
-        [12, [1, 2, 3], [40, 50000]],
-        [13, [4, 5, 6], [500, 50001]],
-        [14, [7, 8, 9], [600, 60000]],
-      ]);
-      const result = f.mapFilter((k, arr, i) => [k, arr, i % 2 === 0]);
-      expect(result.columns).toEqual([12, 14]);
-      expect(result.series.length).toEqual(2);
     });
 
     it("should work with string keys", () => {

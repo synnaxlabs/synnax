@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 // Declarations of the exports below name the color schema types of the client.
-import type { color as _color } from "@synnaxlabs/client";
+import type { color as _color, Synnax } from "@synnaxlabs/client";
 import { type bounds, box, deep, type destructor, xy } from "@synnaxlabs/x";
 import * as z from "zod";
 
@@ -16,12 +16,18 @@ import { aether } from "@/aether/aether";
 import { AXES, type AxisLayoutContext, BREAKS } from "@/lineplot/aether/axis";
 import { place, type Placement, type Tracks, tracksZ } from "@/lineplot/aether/frame";
 import {
+  openZ,
+  type PersistedView,
+  persistedViewZ,
+} from "@/lineplot/aether/persistedView";
+import {
   type BreaksChange,
   breaksChangeZ,
   type BreaksRequest,
   breaksRequestZ,
   type CoordinatesProps,
   pickedBreakZ,
+  positionOf,
   XAxis,
   type XAxisLayout,
 } from "@/lineplot/aether/XAxis";
@@ -31,10 +37,12 @@ import { range } from "@/lineplot/range/aether";
 import { rule } from "@/lineplot/rule/aether";
 import { tooltip } from "@/lineplot/tooltip/aether";
 import { status } from "@/status/aether";
+import { synnax } from "@/synnax/aether";
 import { draw2d } from "@/vis/draw2d";
 import { grid } from "@/vis/grid";
 import { line } from "@/vis/line/aether";
 import { render } from "@/vis/render";
+import { staleness } from "@/vis/staleness/aether";
 
 export type AxesBounds = Record<string, bounds.Bounds>;
 
@@ -45,7 +53,26 @@ const numericBoundsZ = z.object({ lower: z.number(), upper: z.number() });
 
 export const linePlotStateZ = z.object({
   container: box.box,
+  /**
+   * The view, in decimal space across the home view at the last reset. The space moves
+   * with a view that follows live data, and stays with one that does not.
+   */
   viewport: box.box,
+  /**
+   * Counts the resets of the viewport. After each one, the viewport is a box across the
+   * current home view.
+   */
+  resets: z.number().default(0),
+  /**
+   * The held view that the last reset opens on, which takes all of the viewport, or
+   * null for a viewport across the home view.
+   */
+  open: openZ,
+  /**
+   * Names the y bounds that the viewport counts from in a held view. A zoom to the full
+   * y range sets a new number, and the old number returns to the old bounds.
+   */
+  yFrame: z.number().default(0),
   hold: z.boolean().default(false),
   /** Set when x1 shows its gaps at their true width, with no breaks. */
   breaksHidden: z.boolean().default(false),
@@ -93,6 +120,11 @@ export const linePlotMethodsZ = {
     input: z.tuple([breaksRequestZ]),
     output: breaksChangeZ.nullable(),
   }),
+  /**
+   * Returns what a later mount needs to show a viewport of the plot. A view that
+   * follows the newest data gives a position, and a held view its times and values.
+   */
+  getPersistedView: z.function({ input: z.tuple([box.box]), output: persistedViewZ }),
   /** Returns the decimal positions across the home view of the seams of x1. */
   getSeams: z.function({ input: z.tuple([]), output: z.array(z.number()) }),
   /**
@@ -108,6 +140,8 @@ interface InternalState {
   pointer: render.PointerContext;
   stopListeningRestore?: destructor.Destructor;
   stopListeningPointer?: destructor.Destructor;
+  client: Synnax | null;
+  stopSweeping?: destructor.Destructor;
   // The pointer was over the plot or one of its parts when it last moved.
   pointed?: boolean;
   // The entries of the last frame, which a pick asks.
@@ -125,7 +159,7 @@ const isX1 = (a: XAxis): boolean => (a.state.axisKey ?? a.key) === "x1";
 
 // axisProps returns the props that the x axis a lays out with.
 const axisProps = <P extends CoordinatesProps>(a: XAxis, props: P): P =>
-  isX1(a) ? props : { ...props, breaksHidden: true };
+  isX1(a) ? props : { ...props, breaksHidden: true, open: null };
 
 // The passes of the plot, bottom to top. Raised lines draw over the lines of every
 // axis, and the range tooltip over the bands of the breaks.
@@ -213,6 +247,12 @@ export class LinePlot
       this.internal.pointed = pointed;
       if (this.state.visible) this.requestRender("tool");
     });
+    this.internal.client = synnax.use(ctx);
+    this.internal.stopSweeping = staleness.useSweep(
+      ctx,
+      this.internal.stopSweeping,
+      () => this.checkLost(),
+    );
     if (!this.state.visible) {
       this.internal.renderCtx.loop.remove(this.renderKey);
       this.syncLoading();
@@ -224,6 +264,7 @@ export class LinePlot
   override afterDelete(ctx: aether.Context): void {
     this.internal.stopListeningRestore?.();
     this.internal.stopListeningPointer?.();
+    this.internal.stopSweeping?.();
     render.Context.use(ctx).loop.remove(this.renderKey);
   }
 
@@ -258,6 +299,13 @@ export class LinePlot
       this.setState((p) => ({ ...p, loading, fetching }));
   }
 
+  // A plot that does not show asks nothing, and keeps what its lines lost before.
+  private checkLost(): void {
+    if (!this.state.visible) return;
+    const now = synnax.now(this.internal.client);
+    this.axes.forEach((a) => a.checkLost(now));
+  }
+
   private syncBreaks(x1: Axis | undefined): void {
     const gaps = x1?.layout.gaps ?? [];
     const open = gaps.filter((g) => g.open).length;
@@ -280,6 +328,11 @@ export class LinePlot
     const x1 = this.axes.find(isX1);
     if (x1 == null) return null;
     return x1.breaks(this.state, req);
+  }
+
+  getPersistedView(viewport: box.Box): PersistedView {
+    const x1 = this.axes.find(isX1);
+    return x1?.persistedView({ ...this.state, viewport }) ?? positionOf(viewport);
   }
 
   getXBounds(positions: bounds.Bounds): AxesBounds {

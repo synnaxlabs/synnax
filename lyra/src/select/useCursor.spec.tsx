@@ -117,6 +117,16 @@ describe("Select keyboard hover", () => {
     expect(onSelect).toHaveBeenCalledWith("bravo");
   });
 
+  it.each([{ isComposing: true }, { keyCode: 229 }])(
+    "should select nothing on an Enter that an input method takes (%o)",
+    (init) => {
+      const onSelect = vi.fn();
+      renderHover(DATA, onSelect, { initialHover: 1 });
+      fireEvent.keyDown(window, { key: "Enter", ...init });
+      expect(onSelect).not.toHaveBeenCalled();
+    },
+  );
+
   it("should move the hover index to 0 when the initial hover is beyond the length of the list", () => {
     const { hover } = renderHover(DATA, vi.fn(), { initialHover: 10 });
     expect(hover()).toBe("alpha");
@@ -555,6 +565,32 @@ describe("Select.useCursor", () => {
     const button = focusButton(true);
     expect(fireEvent.keyDown(button, { key: "Enter", code: "Enter" })).toBe(false);
     expect(click).toHaveBeenCalledExactlyOnceWith("alpha");
+  });
+
+  it("should put a hover back on its start only when the search text changes", () => {
+    let options = OPTIONS;
+    const { result, rerender } = renderHook(
+      ({ searchText }: { searchText: string }) =>
+        Select.useCursor({
+          order: {
+            getOrder: () => options,
+            subscribe,
+            scrollTo: vi.fn(),
+            click: vi.fn(),
+          },
+          initialHover: 0,
+          searchText,
+          keysActive: true,
+        }),
+      { initialProps: { searchText: "" } },
+    );
+    fireEvent.keyDown(window, { key: "ArrowDown", code: "ArrowDown" });
+    fireEvent.keyUp(window, { key: "ArrowDown", code: "ArrowDown" });
+    options = ["zulu", ...OPTIONS];
+    rerender({ searchText: "" });
+    expect(result.current.hover).toBe("bravo");
+    rerender({ searchText: "a" });
+    expect(result.current.hover).toBe("zulu");
   });
 
   it("should forget a pointer move after it stops tracking the pointer", () => {

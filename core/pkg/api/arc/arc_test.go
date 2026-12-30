@@ -12,6 +12,7 @@ package arc_test
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"time"
 	"uuid"
 
@@ -40,13 +41,28 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/filter"
+	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/spatial"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
+
+var errRead = errors.New("the disk is gone")
+
+// failingDB is a database whose reads fail.
+type failingDB struct{ kv.DB }
+
+func (failingDB) Get([]byte, ...any) ([]byte, io.Closer, error) {
+	return nil, nil, errRead
+}
+
+func (failingDB) OpenIterator(kv.IteratorOptions) (kv.Iterator, error) {
+	return nil, errRead
+}
 
 // scopedAction is a short local alias for the Arc action envelope.
 type scopedAction = actions.Scoped[arc.Key, arc.Action]
@@ -340,8 +356,7 @@ var _ = Describe("Service", func() {
 				Expect(res.Arcs).To(HaveLen(1))
 				a, ok := res.Arcs[0].Variant.(arc.AutomationArc)
 				Expect(ok).To(BeTrue())
-				_, found := a.Program.Functions.Find("um_api_m.f")
-				Expect(found).To(BeTrue())
+				MustBeOK(a.Program.Functions.Find("um_api_m.f"))
 				Expect(a.Program.WASM).ToNot(BeEmpty())
 			},
 		)
@@ -638,15 +653,12 @@ var _ = Describe("Service", func() {
 			GinkgoHelper()
 			return createNested(ctx, prefix, "return "+prefix+"_base + 1")
 		}
-		// grantChannels grants the author retrieve on each channel and its index.
+		// grantChannels grants the author retrieve on each channel.
 		grantChannels := func(ctx SpecContext, channels ...channel.Channel) {
 			GinkgoHelper()
-			var ids []resource.ID
-			for _, ch := range channels {
-				ids = append(ids, channel.ResourceID(ch.Key()))
-				if ch.Index() != 0 {
-					ids = append(ids, channel.ResourceID(ch.Index()))
-				}
+			ids := make([]resource.ID, len(channels))
+			for i, ch := range channels {
+				ids[i] = channel.ResourceID(ch.Key())
 			}
 			grantOn(ctx, author.ResourceID(), access.ActionRetrieve, ids...)
 		}
@@ -655,7 +667,7 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			index := channel.Channel{
-				Name: "calc_clock_time", DataType: telem.TimestampT, IsIndex: true,
+				Name: "calc_clock_time", DataType: telem.TimestampT,
 			}
 			base := channel.Channel{Name: "calc_clock_base", DataType: telem.Int64T}
 			inner := channel.Channel{Name: "calc_clock_inner"}
@@ -665,7 +677,6 @@ var _ = Describe("Service", func() {
 				if err := w.Create(ctx, &index); err != nil {
 					return err
 				}
-				base.LocalIndex = index.LocalKey
 				if err := w.Create(ctx, &base); err != nil {
 					return err
 				}
@@ -810,6 +821,22 @@ var _ = Describe("Service", func() {
 				))
 			},
 		)
+
+		It("Should fail when it cannot read the channels", func(ctx SpecContext) {
+			_, _, outer := createCalculated(ctx, "calc_unread")
+			unread := MustSucceed(apiarc.NewService(apiConfig, apiarc.ServiceConfig{
+				DB: gorp.Wrap(failingDB{DB: db.DB}, gorp.WithCodec(db.Codec)),
+			})).Calculations(func(
+				context.Context,
+				apiarc.CalculationsRequest,
+			) (struct{}, error) {
+				return struct{}{}, nil
+			})
+			Expect(unread(
+				ctx,
+				apiarc.CalculationsRequest{Channels: channel.Keys{outer.Key()}},
+			)).Error().To(MatchError(errRead))
+		})
 
 		It(
 			"Should return empty lists for channels that read no calculation",

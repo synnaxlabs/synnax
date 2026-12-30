@@ -150,7 +150,7 @@ jobs:
 
       # lld shuffles the input sections of each link.
       - name: Install packages
-        timeout-minutes: 10
+        timeout-minutes: 20
         run: head/.github/scripts/apt_install.sh lld
 
       # Each build copies its binaries out and stops its Bazel server, so only one
