@@ -11,10 +11,9 @@ package task
 
 import (
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/stringer"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -61,14 +60,5 @@ func Sentences(err error) string {
 		// The text that wraps p, such as the target it names, stays.
 		text = strings.Replace(text, strings.Join(p.Path, ".")+": ", "", 1)
 	}
-	return sentence(text)
-}
-
-// sentence returns s with an upper case first letter and a period at its end.
-func sentence(s string) string {
-	r, n := utf8.DecodeRuneInString(s)
-	if n == 0 {
-		return s
-	}
-	return string(unicode.ToUpper(r)) + strings.TrimSuffix(s[n:], ".") + "."
+	return stringer.Sentence(text)
 }

@@ -242,6 +242,7 @@ const showDetails = async (): Promise<void> => {
 const openDownload = async (): Promise<void> => {
   await showDetails();
   fireEvent.click(getIconButton(document.body, "download"));
+  await screen.findByRole("dialog", { name: "Download certificate" });
 };
 
 const summaryOf = (c: certificate.Certificate): string => {
@@ -261,6 +262,9 @@ describe("Certificate.Field", () => {
     await renderField();
     await open("Select a certificate");
     const option = await findOption("certificate", c.name);
+    const name = "Options for Certificate";
+    expect(screen.getByRole("dialog", { name })).toBeTruthy();
+    expect(screen.getByRole("listbox", { name })).toBeTruthy();
     within(option).getByText(
       Secret.Validity.describeCertificate(c, TimeStamp.now()).text,
     );
