@@ -63,7 +63,11 @@ var _ = Describe("UntypeChannelReads", func() {
 			"x := f64 kPa((raw *\n    1psi))\ny := x\n",
 		),
 		Entry("after a comment with characters outside the first plane",
-			"/* 😀 é */ x f64 := raw * 2\n", "/* 😀 é */ x := raw * 2\n",
+			"/* 😀😀 é */ x f64 := raw * 2\n", "/* 😀😀 é */ x := raw * 2\n",
+		),
+		Entry("with a cast after such a comment",
+			"y := 1 // 😀\n/* 😀😀 */ x f64 kPa := raw * 1psi\n",
+			"y := 1 // 😀\n/* 😀😀 */ x := f64 kPa(raw * 1psi)\n",
 		),
 	)
 

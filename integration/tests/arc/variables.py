@@ -197,7 +197,7 @@ sequence reassign_main() {
     // read, wa channel-read/write write, rc literal, rs stateful. Each stage mutates
     // its vars (first block) then emits the readable ones (second block); wa is
     // write-only.
-    rx str := "init: " + rx_src
+    rx := "init: " + rx_src
     ra := ch_init
     wa := wa_init
     rc str := "init"

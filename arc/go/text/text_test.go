@@ -357,7 +357,7 @@ var _ = Describe("Text", func() {
 			func(ctx SpecContext) {
 				source := `
 			sequence main() {
-				r i64 := count_ch + 1
+				r := count_ch + 1
 				stage s1 {
 					count_ch -> r
 				}
@@ -2998,7 +2998,7 @@ var _ = Describe("Text", func() {
 				"sequence main() {\nstage a {\ny := 1 + 2\ncount_ch -> y\n}\n}"+runMain,
 			),
 			Entry("derived from a reactive variable",
-				"sequence main() {\na i64 := count_ch + 1\ny i64 := a + 2\n"+
+				"sequence main() {\na := count_ch + 1\ny := a + 2\n"+
 					"stage s {\ny -> sink_ch\n}\n}"+runMain),
 			Entry("written and read in a sequence",
 				"sequence main() {\ny := 1 + 2\nstage a {\ncount_ch -> y\n"+
@@ -3012,7 +3012,7 @@ var _ = Describe("Text", func() {
 			},
 			Entry("reactive variable reassigned to a new expression", `
 				sequence main() {
-					r i64 := count_ch + 1
+					r := count_ch + 1
 					stage s1 {
 						r = count_ch + 2
 					}
@@ -3045,7 +3045,7 @@ var _ = Describe("Text", func() {
 				}`),
 			Entry("reactive variable reassigned across two stages", `
 				sequence main() {
-					r i64 := count_ch + 1
+					r := count_ch + 1
 					stage s1 {
 						count_ch > 5 => s2
 						r = count_ch + 2
@@ -3073,7 +3073,7 @@ var _ = Describe("Text", func() {
 				}`),
 			Entry("reactive variable feeds a flow and is reassigned", `
 				sequence main() {
-					r i64 := count_ch + 1
+					r := count_ch + 1
 					stage s1 {
 						r -> out_ch
 						r = count_ch + 2
@@ -3119,7 +3119,7 @@ var _ = Describe("Text", func() {
 				}`),
 			Entry("reactive variable reassigned across three stages", `
 				sequence main() {
-					r i64 := count_ch + 1
+					r := count_ch + 1
 					stage s1 {
 						count_ch > 1 => s2
 						r = count_ch + 2
@@ -3188,7 +3188,7 @@ var _ = Describe("Text", func() {
 				}`),
 			Entry("reactive variable copied to a value variable", `
 				sequence main() {
-					r i64 := count_ch + 1
+					r := count_ch + 1
 					m i64 := 0
 					stage s1 {
 						m = r

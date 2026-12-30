@@ -10,11 +10,11 @@
 package v1
 
 import (
+	"strings"
 	"unicode/utf8"
 
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/text"
-	"github.com/synnaxlabs/x/lsp"
 	"go.lsp.dev/protocol"
 )
 
@@ -23,8 +23,11 @@ import (
 // Core let such a variable follow the channel. a is the analysis of src. It returns no
 // edit for a variable that has no fix.
 func UntypeChannelReads(src Source, a Analysis) []text.Edit {
+	lines := strings.SplitAfter(src.Text, "\n")
+	// A position of a diagnostic counts runes, not UTF-16 units.
 	offset := func(p protocol.Position) int {
-		return utf8.RuneCountInString(src.Text[:lsp.PositionToOffset(src.Text, p)])
+		before := strings.Join(lines[:p.Line], "")
+		return utf8.RuneCountInString(before) + int(p.Character)
 	}
 	var edits []text.Edit
 	for _, d := range *a.Diagnostics {
