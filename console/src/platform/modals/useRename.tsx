@@ -54,11 +54,12 @@ const Rename = ({
 }: Session.Modals.ContentProps<RenameParams, string>) => {
   const [name, setName] = useState(initialValue);
   const [error, setError] = useState<string | undefined>(undefined);
-  const blank = name.trim() === "";
+  const trimmed = strings.trimSpace(name);
+  const blank = trimmed === "";
   const handleClick = () => {
     if (!blank) {
-      const reason = validate?.(name);
-      if (reason == null) return close(strings.trimSpace(name));
+      const reason = validate?.(trimmed);
+      if (reason == null) return close(trimmed);
       return setError(reason);
     }
     if (allowEmpty) return close();
