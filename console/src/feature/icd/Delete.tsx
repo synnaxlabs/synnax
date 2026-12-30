@@ -23,7 +23,8 @@ const Delete = ({
   icds,
   close,
 }: Modals.ContentProps<DeleteParams, void>): ReactElement => {
-  const tasks = Task.useResultMultiple({ where: { icds: icds.map(({ key }) => key) } });
+  const keys = icds.map(({ key }) => key);
+  const tasks = Task.useResultMultiple({ where: { icds: keys } });
   const { update: remove, variant } = ICD.useDelete({ afterSuccess: () => close() });
   return (
     <UsedBy.DeleteLayout
@@ -35,7 +36,7 @@ const Delete = ({
       read={tasks}
       remedy={`Remove ${icds.length === 1 ? "it" : "them"} from these tasks first.`}
       busy={variant === "loading"}
-      onDelete={() => remove(icds.map(({ key }) => key))}
+      onDelete={() => remove(keys)}
       onClose={() => close()}
     />
   );

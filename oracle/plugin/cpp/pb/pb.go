@@ -169,7 +169,7 @@ func isArrayWrapper(entry resolution.Type, table *resolution.Table) bool {
 	if omit.IsSkipped(entry, "cpp") || omit.IsSkipped(entry, "pb") {
 		return false
 	}
-	if !hasPBFlag(entry) || !hasExplicitPBName(entry) {
+	if !hasExplicitPBName(entry) {
 		return false
 	}
 	form, ok := entry.Form.(resolution.DistinctForm)
@@ -418,7 +418,7 @@ func (p *Plugin) addArrayWrappers(
 		if omit.IsSkipped(dt, "cpp") || omit.IsSkipped(dt, "pb") {
 			continue
 		}
-		if !hasPBFlag(dt) || !hasExplicitPBName(dt) {
+		if !hasExplicitPBName(dt) {
 			continue
 		}
 		form, ok := dt.Form.(resolution.DistinctForm)
@@ -1933,10 +1933,11 @@ func (p *Plugin) checkMapKeys(
 	if members, ok := stringEnumMembers(keyRef, data); ok {
 		return checkMapKey(backward, members)
 	}
-	if key.ResolvePrimitive(keyRef, data.table) == "uuid" {
+	primitive := key.ResolvePrimitive(keyRef, data.table)
+	if primitive == "uuid" {
 		return parseMapKey(backward)
 	}
-	if narrow := narrowType(key.ResolvePrimitive(keyRef, data.table)); narrow != "" {
+	if narrow := narrowType(primitive); narrow != "" {
 		return narrowMapKey(backward, narrow)
 	}
 	return backward
@@ -2021,10 +2022,10 @@ func (p *Plugin) generateMapLoops(
 	if inst, ok := instance.Of(valueType, data.rawNs, data.table); ok {
 		return instanceMapLoops(src, dst, accessorName, p.addInstance(inst, data))
 	}
-	if key.ResolvePrimitive(valueType, data.table) == "uuid" {
+	primitive := key.ResolvePrimitive(valueType, data.table)
+	switch primitive {
+	case "uuid":
 		return uuidMapLoops(src, dst, accessorName)
-	}
-	switch key.ResolvePrimitive(valueType, data.table) {
 	case "record":
 		data.AddInternal("x/cpp/json/struct.h")
 		return recordMapLoops(src, dst, accessorName)
@@ -2046,7 +2047,6 @@ func (p *Plugin) generateMapLoops(
 		}
 	}
 
-	primitive := key.ResolvePrimitive(valueType, data.table)
 	return primitiveMapLoops(src, dst, accessorName, primitive)
 }
 

@@ -23,6 +23,28 @@ type Key = versions.Key
 // Style is a size, a weight, and an optional color for text, with a name.
 type Style = versions.Style
 
+// Ref is the size and weight of an item's text: a text style or fixed values.
+type Ref = versions.Ref
+
+// RefVariant is implemented by every Ref variant.
+type RefVariant = versions.RefVariant
+
+// RefType is the "type" value that selects a variant of Ref.
+type RefType = versions.RefType
+
+const (
+	// NamedRefType is a reference to a text style.
+	NamedRefType RefType = versions.NamedRefType
+	// FixedRefType is a size and a weight with no name.
+	FixedRefType RefType = versions.FixedRefType
+)
+
+// NamedRef is a reference to a text style.
+type NamedRef = versions.NamedRef
+
+// FixedRef is a size and a weight with no name.
+type FixedRef = versions.FixedRef
+
 // Where is a filter that selects text styles.
 type Where struct {
 	// And matches when every child matches.

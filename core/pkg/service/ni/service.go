@@ -267,8 +267,8 @@ func (s *Service) analogReadServiceConfig(
 			),
 			scaledAnalogInputs,
 		),
-		HashedTables:    append(device.HashedTables(), scale.HashedTables()...),
-		CheckReferences: s.scales.CheckReferences(scaledAnalogInputs),
+		HashedTables: append(device.HashedTables(), scale.HashedTables()...),
+		CheckUnits:   s.scales.CheckUnitsOf(scaledAnalogInputs),
 		ResolveEntry: func(
 			ctx context.Context,
 			snap gorp.Snapshot,
@@ -331,8 +331,8 @@ func (s *Service) analogWriteServiceConfig(
 			),
 			scaledAnalogOutputs,
 		),
-		HashedTables:    append(device.HashedTables(), scale.HashedTables()...),
-		CheckReferences: s.scales.CheckReferences(scaledAnalogOutputs),
+		HashedTables: append(device.HashedTables(), scale.HashedTables()...),
+		CheckUnits:   s.scales.CheckUnitsOf(scaledAnalogOutputs),
 		ResolveEntry: func(
 			ctx context.Context,
 			snap gorp.Snapshot,
@@ -393,8 +393,8 @@ func (s *Service) counterReadServiceConfig(
 			),
 			scaledCounterInputs,
 		),
-		HashedTables:    append(device.HashedTables(), scale.HashedTables()...),
-		CheckReferences: s.scales.CheckReferences(scaledCounterInputs),
+		HashedTables: append(device.HashedTables(), scale.HashedTables()...),
+		CheckUnits:   s.scales.CheckUnitsOf(scaledCounterInputs),
 		ResolveEntry: func(
 			ctx context.Context,
 			snap gorp.Snapshot,
