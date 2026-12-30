@@ -113,10 +113,24 @@ private:
     static std::pair<Response, x::errors::Error>
     build_result(CURL *handle, CURLcode result_code, ActiveTransfer &t);
 
+    /// @brief notes in t the origin that its transfer goes to next, when a redirect
+    /// leads to another origin than that of the request.
+    /// @returns whether the transfer stays on the origin of the request.
+    static bool keeps_origin(ActiveTransfer &t);
+
+    /// @brief curl callback before a host name is looked up. Ends the transfer on a
+    /// redirect to another origin before the lookup.
+    static int resolver_callback(void *, void *, void *data);
+
+    /// @brief curl callback between the creation of a socket and its connection. Ends
+    /// the transfer on a redirect to another origin that needs no lookup, such as an IP
+    /// address or a name that curl has in its cache.
+    static int sockopt_callback(void *data, curl_socket_t, curlsocktype);
+
     /// @brief curl callback before each request is sent. Ends the transfer on a
-    /// redirect to another origin, as curl sends custom headers, such as an API key,
-    /// to any redirect target. Also ends a request that is not idempotent on a 301,
-    /// unless an earlier 302 or 303 turned it into a GET.
+    /// redirect to another origin that has an open connection, as curl sends custom
+    /// headers, such as an API key, to any redirect target. Also ends a request that is
+    /// not idempotent on a 301, unless an earlier 302 or 303 turned it into a GET.
     static int prereq_callback(void *data, char *, char *, int, int);
 
     /// @brief creates a curl easy handle from a Request and ActiveTransfer.

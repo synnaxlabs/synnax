@@ -826,6 +826,57 @@ TEST(ProcessorTest, RedirectToAnotherOriginDoesNotSendAPIKey) {
     EXPECT_TRUE(target->received_requests().empty());
 }
 
+/// @brief it should refuse a redirect to another origin before it looks up the name or
+/// connects, so a target that does not resolve or listen gives the same error.
+TEST(ProcessorTest, RedirectToAnotherOriginDoesNotConnect) {
+    // Port 9 of the loopback addresses has no listener.
+    const std::vector<std::string> targets = {
+        "http://device.invalid:80",
+        "http://127.0.0.1:9",
+        "http://[::1]:9",
+    };
+    std::vector<testutil::Route> routes;
+    routes.reserve(targets.size());
+    for (std::size_t i = 0; i < targets.size(); i++)
+        routes.push_back({
+            .path = "/old" + std::to_string(i),
+            .status_code = 302,
+            .redirect_to = targets[i] + "/new",
+        });
+    const auto server = serve(routes);
+
+    Processor proc;
+    for (std::size_t i = 0; i < targets.size(); i++) {
+        const auto req = make_request(server->base_url(), "/old" + std::to_string(i));
+        const auto err = proc.execute(req).second;
+        ASSERT_OCCURRED_AS(err, errors::CRITICAL_ERROR);
+        EXPECT_EQ(
+            err.data(),
+            "refused redirect to " + targets[i] +
+                ", a different scheme, host, or port than " + server->base_url()
+        );
+    }
+}
+
+/// @brief it should refuse a redirect to another origin that it has an open connection
+/// to.
+TEST(ProcessorTest, RedirectToAnotherOriginDoesNotReuseConnection) {
+    const auto target = serve({route("/ok"), route("/new")});
+    const auto server = serve({{
+        .path = "/old",
+        .status_code = 302,
+        .redirect_to = target->base_url() + "/new",
+    }});
+
+    Processor proc;
+    ASSERT_NIL_P(proc.execute(make_request(target->base_url(), "/ok")));
+    ASSERT_OCCURRED_AS_P(
+        proc.execute(make_request(server->base_url(), "/old")),
+        errors::CRITICAL_ERROR
+    );
+    EXPECT_EQ(target->received_requests().size(), 1);
+}
+
 /// @brief it should serve single and batch calls from many threads at once.
 TEST(ProcessorTest, ConcurrentExecuteFromManyThreads) {
     const auto server = serve({

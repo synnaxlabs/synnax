@@ -78,6 +78,13 @@ std::string path(const std::string &url) {
     return result;
 }
 
+/// @returns the URL that the transfer of handle goes to next, after any redirect.
+std::string effective_url(CURL *handle) {
+    char *url = nullptr;
+    curl_easy_getinfo(handle, CURLINFO_EFFECTIVE_URL, &url);
+    return url == nullptr ? "" : url;
+}
+
 /// @param tls whether the transfer used TLS.
 x::errors::Error parse_curl_error(const CURLcode code, const bool tls) {
     if (code == CURLE_OK) return x::errors::NIL;
@@ -123,16 +130,25 @@ x::errors::Error parse_curl_error(const CURLcode code, const bool tls) {
 
 }
 
+bool Processor::keeps_origin(ActiveTransfer &t) {
+    const auto target = origin(effective_url(t.handle));
+    if (target == t.origin) return true;
+    t.refused_origin = target.empty() ? "an unparsable URL" : target;
+    return false;
+}
+
+int Processor::resolver_callback(void *, void *, void *data) {
+    return keeps_origin(*static_cast<ActiveTransfer *>(data)) ? 0 : 1;
+}
+
+int Processor::sockopt_callback(void *data, curl_socket_t, curlsocktype) {
+    auto *t = static_cast<ActiveTransfer *>(data);
+    return keeps_origin(*t) ? CURL_SOCKOPT_OK : CURL_SOCKOPT_ERROR;
+}
+
 int Processor::prereq_callback(void *data, char *, char *, int, int) {
     auto *t = static_cast<ActiveTransfer *>(data);
-    char *url = nullptr;
-    curl_easy_getinfo(t->handle, CURLINFO_EFFECTIVE_URL, &url);
-    const std::string target_url = url == nullptr ? "" : url;
-    const auto target = origin(target_url);
-    if (target != t->origin) {
-        t->refused_origin = target.empty() ? "an unparsable URL" : target;
-        return CURL_PREREQFUNC_ABORT;
-    }
+    if (!keeps_origin(*t)) return CURL_PREREQFUNC_ABORT;
     if (t->idempotent) return CURL_PREREQFUNC_OK;
     // Holds the status of the previous response, or 0 before the first request.
     long status_code = 0;
@@ -140,7 +156,7 @@ int Processor::prereq_callback(void *data, char *, char *, int, int) {
     // curl sends a GET after a 302 or 303, and keeps it for every later hop.
     if (status_code == 302 || status_code == 303) t->sends_get = true;
     if (status_code != 301 || t->sends_get) return CURL_PREREQFUNC_OK;
-    t->moved_to = path(target_url);
+    t->moved_to = path(effective_url(t->handle));
     return CURL_PREREQFUNC_ABORT;
 }
 
@@ -216,6 +232,8 @@ CURL *Processor::create_handle(const Request &req, ActiveTransfer &t) {
     // The callback data is set after the transfer is in its final location (see
     // dispatch()) to avoid a dangling pointer from std::move.
     curl_easy_setopt(handle, CURLOPT_WRITEFUNCTION, write_callback);
+    curl_easy_setopt(handle, CURLOPT_RESOLVER_START_FUNCTION, resolver_callback);
+    curl_easy_setopt(handle, CURLOPT_SOCKOPTFUNCTION, sockopt_callback);
     curl_easy_setopt(handle, CURLOPT_PREREQFUNCTION, prereq_callback);
     t.handle = handle;
     t.origin = origin(req.url);
@@ -290,6 +308,8 @@ bool Processor::dispatch(PendingRequest &&p, Gate &gate) {
     // Set the callback data after emplace so it points to the transfer at its final
     // address in the map.
     curl_easy_setopt(handle, CURLOPT_WRITEDATA, &it->second.response_body);
+    curl_easy_setopt(handle, CURLOPT_RESOLVER_START_DATA, &it->second);
+    curl_easy_setopt(handle, CURLOPT_SOCKOPTDATA, &it->second);
     curl_easy_setopt(handle, CURLOPT_PREREQDATA, &it->second);
     curl_multi_add_handle(this->multi, handle);
     gate.in_flight++;
