@@ -91,6 +91,20 @@ func slot(
 	return s
 }
 
+// heldTypes returns the data type of each channel that an entry of c holds.
+func heldTypes(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	channels *channel.Service,
+	c *ReadConfig,
+) (map[channel.Key]telem.DataType, error) {
+	keys := make(set.Set[channel.Key], len(c.Channels))
+	for _, ch := range c.Channels {
+		keys.Add(ch.Channel)
+	}
+	return config.ChannelTypes(ctx, snap, channels, keys)
+}
+
 // readSlots returns a function that returns the channel of each input of a config, and
 // after it the channel of its raw readings when the input saves them.
 func readSlots(channels *channel.Service) config.SlotsFunc[*ReadConfig] {
@@ -102,11 +116,7 @@ func readSlots(channels *channel.Service) config.SlotsFunc[*ReadConfig] {
 		if err := checkServer(c.Device); err != nil {
 			return nil, err
 		}
-		keys := make(set.Set[channel.Key], len(c.Channels))
-		for _, ch := range c.Channels {
-			keys.Add(ch.Channel)
-		}
-		held, err := config.ChannelTypes(ctx, snap, channels, keys)
+		held, err := heldTypes(ctx, snap, channels, c)
 		if err != nil {
 			return nil, err
 		}

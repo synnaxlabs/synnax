@@ -99,8 +99,8 @@ func (s Selection) Mixed(ch channel.Channel, keys []uint16) ([]string, error) {
 }
 
 // source returns ch in the unit that s names, or in the one that it has now.
-func (s Selection) source(ch channel.Channel) (*source, error) {
-	src := &source{
+func (s Selection) source(ch channel.Channel) (source, error) {
+	src := source{
 		name:  ch.Name,
 		units: ch.Units,
 		text:  ch.Units[ch.Unit],
@@ -113,7 +113,7 @@ func (s Selection) source(ch channel.Channel) (*source, error) {
 		}
 	} else if named, ok := s.Keys[ch.Key()]; ok {
 		if _, has := ch.Units[named]; !has && named != 0 {
-			return nil, validate.PathedError(
+			return source{}, validate.PathedError(
 				validate.Errorf("channel %q has no unit %d", ch.Name, named),
 				"units.keys."+strconv.FormatUint(uint64(ch.Key()), 10),
 			)
@@ -158,6 +158,9 @@ func (r *Reader) Set(s Selection, channels map[channel.Key]channel.Channel) erro
 		clear(r.keys)
 		return nil
 	}
+	if len(r.channels) == 0 {
+		r.channels = make(map[channel.Key]*source, len(channels))
+	}
 	for key, ch := range channels {
 		if err := r.set(s, key, ch); err != nil {
 			return err
@@ -176,9 +179,12 @@ func (r *Reader) set(s Selection, key channel.Key, ch channel.Channel) error {
 		r.keys[key] = src.key
 	}
 	if src.key == 0 && len(src.units) == 0 {
-		src = nil
+		r.channels[key] = nil
+		return nil
 	}
-	r.channels[key] = src
+	// The copy allocates only for a channel that has a unit.
+	held := src
+	r.channels[key] = &held
 	return nil
 }
 

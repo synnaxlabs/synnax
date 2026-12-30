@@ -164,7 +164,6 @@ const Form: FC = () => {
         Channel.createNextAO(channels, { copy }, devices)
       }
       contextMenuItems={contextMenuItems}
-      resolve={null}
       ports={ports}
     />
   );

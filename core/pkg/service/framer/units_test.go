@@ -124,7 +124,7 @@ var _ = Describe("Units", func() {
 	}
 	values := func(series []telem.Series) []float64 {
 		GinkgoHelper()
-		var all []float64
+		all := make([]float64, 0, len(series))
 		for _, s := range series {
 			all = append(all, s.Unmarshal[float64]()...)
 		}
@@ -296,11 +296,12 @@ var _ = Describe("Units", func() {
 		) {
 			write(ctx, 3, 5, "V")
 			out := calculate(ctx, fmt.Sprintf("return %s * 2", ch.Name))
-			_, err := read(ctx, out, framer.UnitSelection{})
-			Expect(err).To(MatchError(ContainSubstring(
-				"channel %s (%d) has samples in V, which do not convert to psi",
-				ch.Name, ch.Key(),
-			)))
+			Expect(read(ctx, out, framer.UnitSelection{})).Error().To(MatchError(
+				ContainSubstring(
+					"channel %s (%d) has samples in V, which do not convert to psi",
+					ch.Name, ch.Key(),
+				),
+			))
 		})
 	})
 
