@@ -30,7 +30,7 @@ import (
 
 var _ = Describe("Units", func() {
 	const ignored = channel.UnitKey(telem.UnknownUnit)
-	var bar, out channel.Channel
+	var bar, plain, out channel.Channel
 	BeforeEach(func(ctx SpecContext) {
 		chs := []channel.Channel{
 			{Name: "au_bar", Units: map[channel.UnitKey]string{0: "bar"}},
@@ -43,7 +43,7 @@ var _ = Describe("Units", func() {
 		}
 		chs[3].DataType = telem.Uint8T
 		createChannels(ctx, chs)
-		bar, out = chs[0], chs[3]
+		bar, plain, out = chs[0], chs[2], chs[3]
 	})
 	create := func(ctx SpecContext, t arc.Type, name, raw string) arc.Key {
 		GinkgoHelper()
