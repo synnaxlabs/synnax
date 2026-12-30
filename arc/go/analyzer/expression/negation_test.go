@@ -142,7 +142,9 @@ var _ = Describe("Negation of an unsigned series", func() {
 	It("Should report a negated literal out of its type as one overflow", func(
 		bCtx SpecContext,
 	) {
-		Expect(analyze(bCtx, "func f() {\ny u8 := -5\n}").String()).To(HavePrefix(
+		diags := analyze(bCtx, "func f() {\ny u8 := -5\n}")
+		Expect(diags).To(HaveLen(1), diags.String())
+		Expect(diags.String()).To(HavePrefix(
 			"2:8 error [E2007]: constant overflow: -5 overflows u8",
 		))
 	})
