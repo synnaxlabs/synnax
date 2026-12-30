@@ -104,7 +104,7 @@ describe("Form.Rows", () => {
     fail(path.lines.c.line, "Late");
     fail(path.lines.a.line, "Early");
     const text = screen.getByText("port0/line1: Early");
-    expect(text.parentElement?.textContent).toContain("and 1 more");
+    expect(text.parentElement?.textContent).toContain("(1 more error)");
   });
 
   it("should show the error of a row that is out of view", () => {
