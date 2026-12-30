@@ -162,6 +162,7 @@ const Content = ({
     startFile === "" ? null : startFile,
   );
   const [hiddenShown, setHiddenShown] = useState(() => hidden(basenameOf(startFile)));
+  const toggleHidden = (): void => setHiddenShown((shown) => !shown);
   // Each navigation clears the filter, so it never hides the entry that opens selected.
   const [query, setQuery] = useState("");
   const [type, setType] = useState<TypeFilter>("certificates");
@@ -485,7 +486,7 @@ const Content = ({
           onUp={up}
           onEditPath={() => setEditing(withSeparator(path))}
           onFilter={() => filterRef.current?.focus()}
-          onToggleHidden={() => setHiddenShown((shown) => !shown)}
+          onToggleHidden={toggleHidden}
         />
       )}
       <Modal.Header icon={<Icon.Folder />}>
@@ -590,7 +591,7 @@ const Content = ({
                   }
                   aria-label="Hidden files"
                   aria-pressed={hiddenShown}
-                  onClick={() => setHiddenShown((shown) => !shown)}
+                  onClick={toggleHidden}
                 >
                   {hiddenShown ? <Icon.Visible /> : <Icon.Hidden />}
                 </Button.Button>

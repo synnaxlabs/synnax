@@ -34,9 +34,6 @@ type Tombstone = v3.Tombstone
 // server; clients should use APIChannel instead.
 type Channel = v3.Channel
 
-// CommandStatePair is the pair of channels that writes to one port.
-type CommandStatePair = v3.CommandStatePair
-
 // Where is a filter that selects channels.
 type Where = v3.Where
 

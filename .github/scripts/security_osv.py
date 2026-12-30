@@ -13,9 +13,9 @@ prints the vulnerabilities as SARIF.
 Usage: security_osv.py, from the repository root.
 
 Checks each Git submodule by its commit, each Bazel module in BAZEL by its release
-tag, the prebuilt wasmtime by its crate version, and the OpenSSL FIPS module by the
-release tag of its frozen source. OSV has no Git data for the other Bazel modules. It
-leaves out the vulnerabilities in UNAFFECTED.
+tag, the prebuilt wasmtime by its crate version, and the OpenSSL FIPS module and the
+OpenSSL of the Console by the release tag of their source. OSV has no Git data for the
+other Bazel modules. It leaves out the vulnerabilities in UNAFFECTED.
 """
 
 import json
@@ -37,6 +37,8 @@ BAZEL = {
 WASMTIME_VERSION = re.compile(r'^WASMTIME_VERSION = "([^"]+)"', re.MULTILINE)
 FIPS = "vendor/openssl_fips.bzl"
 FIPS_VERSION = re.compile(r'^VERSION = "([^"]+)"', re.MULTILINE)
+CONSOLE_OPENSSL = "console/src-tauri/openssl-src/src/lib.rs"
+CONSOLE_OPENSSL_VERSION = re.compile(r'^const VERSION: &str = "([^"]+)"', re.MULTILINE)
 OPEN62541 = "vendor/open62541/open62541"
 # The vulnerabilities that cannot affect what the repository ships, by the location of
 # the dependency. Each value says why.
@@ -78,7 +80,7 @@ def tag(name: str, version: str) -> str:
 
 
 def queries(
-    module: str, fips: str, gitlinks: str
+    module: str, fips: str, console: str, gitlinks: str
 ) -> list[tuple[str, str, dict[str, Any]]]:
     """Returns (location, dependency, OSV query) for each dependency to check."""
     found = []
@@ -99,6 +101,10 @@ def queries(
     package = {"name": BAZEL["openssl"][0], "ecosystem": "GIT"}
     query = {"package": package, "version": tag("openssl", openssl[1])}
     found.append((FIPS, f"openssl-fips {openssl[1]}", query))
+    if not (openssl := CONSOLE_OPENSSL_VERSION.search(console)):
+        raise ValueError(f"{CONSOLE_OPENSSL} has no VERSION")
+    query = {"package": package, "version": tag("openssl", openssl[1])}
+    found.append((CONSOLE_OPENSSL, f"openssl {openssl[1]}", query))
     for line in gitlinks.splitlines():
         mode, commit, _, path = line.split(maxsplit=3)
         if mode == "160000":
@@ -143,10 +149,11 @@ def sarif(found: list[tuple[str, str, list[dict[str, Any]]]]) -> dict[str, Any]:
 def main(url: str = OSV_URL) -> int:
     module = Path("MODULE.bazel").read_text()
     fips = Path(FIPS).read_text()
+    console = Path(CONSOLE_OPENSSL).read_text()
     gitlinks = subprocess.check_output(["git", "ls-files", "-s"], text=True)
     found = [
         (p, d, affecting(p, query_osv(q, url)))
-        for p, d, q in queries(module, fips, gitlinks)
+        for p, d, q in queries(module, fips, console, gitlinks)
     ]
     print(json.dumps(sarif(found)))
     return 0

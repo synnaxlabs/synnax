@@ -69,6 +69,11 @@ x::errors::Error windows_error(const std::string &action) {
 /// @brief a service manager handle that closes itself.
 struct Handle {
     SC_HANDLE h = nullptr;
+
+    Handle() = default;
+    Handle(const Handle &) = delete;
+    Handle &operator=(const Handle &) = delete;
+
     ~Handle() {
         if (this->h != nullptr) CloseServiceHandle(this->h);
     }
@@ -106,6 +111,11 @@ const auto NOT_INSTALLED = x::errors::Error(
 /// @brief a process handle that closes itself.
 struct Process {
     HANDLE h = nullptr;
+
+    Process() = default;
+    Process(const Process &) = delete;
+    Process &operator=(const Process &) = delete;
+
     ~Process() {
         if (this->h != nullptr) CloseHandle(this->h);
     }
