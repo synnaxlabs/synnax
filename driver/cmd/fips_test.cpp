@@ -52,9 +52,7 @@ protected:
         );
         x::process::Config cfg{.program = program, .args = args};
         if (!env.empty()) cfg.env["SYNNAX_DRIVER_FIPS"] = env;
-        auto [result, err] = x::process::run(cfg);
-        EXPECT_NIL(err);
-        return result;
+        return ASSERT_NIL_P(x::process::run(cfg));
     }
 
     /// @returns the fipsmodule.cnf of the module that the Driver set up, or an empty
