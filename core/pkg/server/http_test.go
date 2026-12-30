@@ -114,7 +114,7 @@ var _ = Describe("HTTP", func() {
 			serve(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 				_, err := io.ReadAll(r.Body)
 				readErr <- err
-			}), false, func(b *server.SecureHTTPBranch) {
+			}), func(b *server.SecureHTTPBranch) {
 				b.ReadTimeout = 50 * time.Millisecond
 			})
 			conn := MustSucceed(net.Dial("tcp", strings.TrimPrefix(base, "http://")))
