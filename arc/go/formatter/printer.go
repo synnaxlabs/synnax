@@ -1192,8 +1192,11 @@ func (p *printer) isEmptyParenList(idx int, tokens []antlr.Token) bool {
 }
 
 func (p *printer) handleOpenBracket() {
-	if p.needsSpace ||
-		(p.prevToken != nil && p.isBinaryOperator(p.lastTokenType)) {
+	switch {
+	case p.atLineStart:
+		p.writeIndent()
+	case p.needsSpace ||
+		(p.prevToken != nil && p.isBinaryOperator(p.lastTokenType)):
 		p.writeSpace()
 	}
 	p.needsSpace = false

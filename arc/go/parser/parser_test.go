@@ -1194,21 +1194,28 @@ any(ox_pt_1, ox_pt_2) -> average() -> ox_pt_avg`)
 					To(MatchError(ContainSubstring("this value has no effect")))
 			})
 
-			// Old programs hold these, so they keep their meaning.
-			DescribeTable("Should not split a flow outside a function",
-				func(open string) {
+			// Old programs hold these, so they keep their meaning. A channel name ends
+			// a
+			// flow, and a call does not.
+			DescribeTable("Should read a flow outside a function as before",
+				func(open, above string, flows ...string) {
 					program := MustSucceed(parser.Parse(
 						"func f() {v f64} f64 {\nreturn v\n}\n" + open +
-							"x -> a\n-1 -> b\n" +
+							above + "\n-1 -> b\n" +
 							strings.Repeat("}\n", strings.Count(open, "{")),
 					))
-					Expect(program.GetText()).To(ContainSubstring("x->a-1->b"))
-					Expect(countFlows(program)).To(Equal(1))
+					Expect(flowTexts(program)).To(Equal(flows))
 				},
-				Entry("at the top level", ""),
-				Entry("in a stage", "stage s() {\n"),
-				Entry("in a sequence", "sequence s() {\n"),
-				Entry("in a stage of a sequence", "sequence s() {\nstage t {\n"),
+				Entry("at the top level under a flow", "", "x -> a", "x->a", "-1->b"),
+				Entry("in a stage under a flow",
+					"stage s() {\n", "x -> a", "x->a", "-1->b"),
+				Entry("in a sequence under a flow",
+					"sequence s() {\n", "x -> a", "x->a", "-1->b"),
+				Entry("in a stage under a flow to a call",
+					"stage s() {\n", "x -> f()", "x->f()", "-1->b"),
+				Entry("in a stage under a call", "stage s() {\n", "f()", "f()-1->b"),
+				Entry("in a sequence under a call",
+					"sequence s() {\n", "f()", "f()-1->b"),
 			)
 
 			DescribeTable("Should give no write for another statement",
@@ -3365,15 +3372,14 @@ var _ = Describe("Limits", func() {
 	})
 })
 
-func countFlows(node antlr.Tree) int {
-	n := 0
-	if _, ok := node.(parser.IFlowStatementContext); ok {
-		n++
+// flowTexts returns the text of each flow under node.
+func flowTexts(node antlr.Tree) []string {
+	if flow, ok := node.(parser.IFlowStatementContext); ok {
+		return []string{flow.GetText()}
 	}
-	for _, child := range node.GetChildren() {
-		n += countFlows(child)
-	}
-	return n
+	return lo.FlatMap(node.GetChildren(), func(c antlr.Tree, _ int) []string {
+		return flowTexts(c)
+	})
 }
 
 func BenchmarkParse(b *testing.B) {

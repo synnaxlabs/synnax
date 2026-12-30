@@ -20,6 +20,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -253,11 +254,13 @@ func endsOperand(back [2]int) bool {
 
 // exactParse parses src with plain SLL prediction, and again with LL prediction when
 // SLL reports an error: the parse before the fast parse. It returns the tree and the
-// syntax errors.
-func exactParse(src string, rule func(*parser.ArcParser) antlr.ParseTree) (
-	antlr.ParseTree,
-	[]string,
-) {
+// syntax errors. Without breaks, each line that starts with '-' or '[' continues the
+// line above where it can.
+func exactParse(
+	src string,
+	rule func(*parser.ArcParser) antlr.ParseTree,
+	breaks bool,
+) (antlr.ParseTree, []string) {
 	errs := &syntaxErrors{}
 	lexer := parser.NewLexer(src, parser.Config{})
 	lexer.RemoveErrorListeners()
@@ -266,6 +269,9 @@ func exactParse(src string, rule func(*parser.ArcParser) antlr.ParseTree) (
 	stream.Fill()
 	markCallParens(stream.GetAllTokens())
 	parser.MarkStructBraces(stream.GetAllTokens())
+	if breaks {
+		parser.MarkWriteBreaks(stream.GetAllTokens())
+	}
 	sll := &syntaxErrors{}
 	p := parser.NewArcParser(stream)
 	p.RemoveErrorListeners()
@@ -339,13 +345,17 @@ func diagnosticStrings(diag *diagnostics.Diagnostics) []string {
 // exact parse.
 func expectSameAsExact(e entry, src string) {
 	GinkgoHelper()
-	want, wantErrs := exactParse(src, e.parser)
+	want, wantErrs := exactParse(src, e.parser, true)
 	tree, diag := e.parse(src)
 	// A space before a paren ends the parse before the fast parse and the exact one.
 	if diag != nil && (*diag)[0].Code == codes.ParenSpacing.Code {
 		return
 	}
 	if diag != nil && (*diag)[0].Code == codes.BraceSpacing.Code {
+		return
+	}
+	// The parser reports this after the parse.
+	if diag != nil && strings.Contains((*diag)[0].Message, "this value has no effect") {
 		return
 	}
 	if diag != nil {
@@ -385,6 +395,35 @@ func specSources() []string {
 	}
 	return sources
 }
+
+// holdsWrite reports whether tree holds a write in a function body.
+func holdsWrite(tree antlr.Tree) bool {
+	if stmt, ok := tree.(parser.IStatementContext); ok && stmt.ARROW() != nil {
+		return true
+	}
+	return slices.ContainsFunc(tree.GetChildren(), holdsWrite)
+}
+
+var _ = Describe("Write breaks", func() {
+	It("Should change the tree of no source that holds no write in a function", func() {
+		compared := 0
+		for _, src := range specSources() {
+			for _, e := range entries {
+				want, errs := exactParse(src, e.parser, false)
+				if len(errs) > 0 || holdsWrite(want) {
+					continue
+				}
+				compared++
+				got, errs := exactParse(src, e.parser, true)
+				Expect(errs).To(BeEmpty(), "%s: %q", e.name, src)
+				Expect(
+					treeString(got),
+				).To(Equal(treeString(want)), "%s: %q", e.name, src)
+			}
+		}
+		Expect(compared).To(BeNumerically(">", 500))
+	})
+})
 
 var _ = Describe("Fast parse differential", func() {
 	It(

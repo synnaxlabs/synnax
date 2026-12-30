@@ -237,6 +237,21 @@ trig -> f()
 		Expect(readAll[int32](fr, count)).To(Equal([]int32{8}))
 	})
 
+	// Old programs hold this, so a stage keeps its reading.
+	It("Should continue a call with the next line in a stage", func(ctx SpecContext) {
+		h := newRuntimeHarness(
+			ctx,
+			"func five() f64 {\nreturn 5.0\n}\n"+
+				"trig -> main()\nstage main() {\nfive()\n-1.0 -> out\n}\n",
+			resolver, digests...,
+		)
+		defer h.Close(ctx)
+		h.Ingest(trig, telem.NewSeriesV[uint8](1))
+		h.Tick(ctx, telem.Millisecond)
+		fr, _ := h.Flush()
+		Expect(readAll[float64](fr, out)).To(Equal([]float64{4}))
+	})
+
 	It("Should end a statement before a write that starts with '-' or '['", func(
 		ctx SpecContext,
 	) {
