@@ -204,7 +204,7 @@ const causeChain = (err: Error): string | undefined => {
 
 // The path of a field, such as "data_type" or "records.0.name", at the start of the
 // message of a path error. A path of one plain word reads as a word.
-const FIELD_PATH_REGEX = /^\w+(?:[_.][\w-]+)+(?=: )/;
+const FIELD_PATH_REGEX = /^(?=[^\W_]+[_.])[\w-]+(?:\.[\w-]+)*(?=: )/;
 
 /** The message of err and of its cause chain as a sentence with a capital. */
 const sentenceOf = (err: Error): string => {
