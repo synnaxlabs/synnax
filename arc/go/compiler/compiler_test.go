@@ -1115,16 +1115,11 @@ var _ = Describe("Compiler", func() {
 			Expect(MustBeOK(mem.ReadUint64Le(0x1010))).To(Equal(uint64(14)))
 		})
 
-		It("Should reject a named output that holds a series", func(ctx SpecContext) {
-			prog := MustSucceed(text.Parse(text.Text{
-				Raw: "func f() (out series i64) {\n\tout = [1, 2]\n}",
-			}))
-			inter, diag := text.Analyze(ctx, prog, NewRoot(nil))
-			Expect(diag).To(HaveNoDiagnostics())
-			Expect(compiler.Compile(ctx, inter)).Error().To(MatchError(ContainSubstring(
-				`function f has output "out" of type series i64, which a named output ` +
-					"cannot hold",
-			)))
+		It("Should compile a named output that holds a series", func(ctx SpecContext) {
+			output := MustSucceed(compile(
+				ctx, "func f() (out series i64) {\n\tout = [1, 2]\n}",
+			))
+			Expect(output.OutputMemoryBases).To(HaveKey("f"))
 		})
 
 		It("Should route a compound assignment to a named output", func(

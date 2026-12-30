@@ -63,9 +63,8 @@ type nodeImpl struct {
 	// data type for each other input.
 	elements []telem.DataType
 	// samples views each sample of each streamed handle input in this cycle, and the
-	// one
-	// sample of each variable reference to a series. A view past the length is nil, so
-	// it holds no earlier input.
+	// one sample of each variable reference to a series. A view past the length is nil,
+	// so it holds no earlier input.
 	samples    [][][]byte
 	chanInputs []bool
 	varInputs  []bool
