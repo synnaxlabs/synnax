@@ -100,23 +100,19 @@ func (s *session) serveSyncs(ctx context.Context) (stop func()) {
 }
 
 // syncOn syncs the Cesium writer at each receive from due or wake until ctx ends. It
-// keeps the first error that the session did not return yet. It keeps a loss even after
-// ctx ended, since the sync took the loss from its member. It drops the end of ctx, and
-// the error of a closed writer, which the session already returned.
+// keeps the first error that the session did not return yet. It drops the end of ctx,
+// and the error of a closed writer, which the session already returned.
 func (s *session) syncOn(ctx context.Context, due <-chan struct{}) {
 	for {
-		var err error
 		select {
 		case <-ctx.Done():
 			return
 		case <-due:
-			err = s.w.Sync(ctx)
 		case <-s.syncer.wake:
-			err = s.syncWriter(ctx)
 		}
+		err := s.w.Sync(ctx)
 		ended := ctx.Err() != nil && errors.Is(err, ctx.Err())
-		if errors.Is(err, errLost) ||
-			(err != nil && !ended && !errors.Is(err, cesium.ErrWriterClosed)) {
+		if err != nil && !ended && !errors.Is(err, cesium.ErrWriterClosed) {
 			s.syncer.err.CompareAndSwap(nil, &err)
 		}
 	}
@@ -135,24 +131,5 @@ func (s *session) maybeSync(ctx context.Context) error {
 		s.syncer.schedule(s.cfg.AutoIndexPersistInterval.Duration())
 		return nil
 	}
-	return s.syncWriter(ctx)
-}
-
-// syncWriter syncs the Cesium writer, and returns the loss of samples of the session
-// that another session recorded.
-func (s *session) syncWriter(ctx context.Context) error {
-	if err := s.w.Sync(ctx); err != nil {
-		return err
-	}
-	return s.takeLost()
-}
-
-// takeLost returns the loss of samples of the session on each of its groups, and clears
-// it.
-func (s *session) takeLost() error {
-	var err error
-	for _, c := range s.ws {
-		err = errors.Join(err, c.member.takeLost())
-	}
-	return err
+	return s.w.Sync(ctx)
 }

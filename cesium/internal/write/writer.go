@@ -145,7 +145,8 @@ const syncWidth = files.SyncWidth / 2
 // ErrDBClosed, and the sync takes those commits back. It syncs every group, also after
 // one that fails, and joins their errors. Its file and log syncs run with the writer
 // free, so a Write, Commit, or EndDomain runs beside them, and one Sync of a group runs
-// at a time. After a Close that runs meanwhile, it syncs no other group.
+// at a time. After a Close that runs meanwhile, it syncs no other group. It returns the
+// error of a call that breaks the writer meanwhile.
 func (w *Writer) Sync(ctx context.Context) error {
 	w.skips.guard.Check()
 	w.lock.Lock()
@@ -195,7 +196,9 @@ func (w *Writer) Sync(ctx context.Context) error {
 	if err != nil {
 		return w.fail(errors.Join(failed, ended))
 	}
-	return ended
+	// A takeover can take back the commits of a group and break the writer meanwhile. A
+	// Close after it ends this sync before it reaches that group.
+	return errors.Join(w.err, ended)
 }
 
 // SyncClock makes the commits of the writer on clock durable, as Sync does for every

@@ -64,31 +64,11 @@ type groupMember struct {
 	// the open ends.
 	w     *cesium.Writer
 	ready chan struct{}
-	// lost holds the error of the close of a writer that refused to give its keys. The
-	// next commit, sync, or close of its session returns it once.
-	lost atomic.Pointer[error]
 	// relaying holds the channel that closes once the running write of the session
 	// relays, while that write stored samples of the group and did not relay them. The
 	// write sets it under the entry's lock to read, and clears it at its end with no
 	// lock held, so a move that reads it late waits on a closed channel.
 	relaying atomic.Pointer[chan struct{}]
-}
-
-// errLost marks each loss that lose records.
-var errLost = errors.New("lost the samples of a writer")
-
-// lose records err as the loss of the samples that m wrote.
-func (m *groupMember) lose(err error) {
-	err = errors.Mark(err, errLost)
-	m.lost.Store(&err)
-}
-
-// takeLost returns the loss of m and clears it, or nil when m lost no samples.
-func (m *groupMember) takeLost() error {
-	if err := m.lost.Swap(nil); err != nil {
-		return *err
-	}
-	return nil
 }
 
 // join adds m to the members of e before its writer opens.
@@ -98,13 +78,11 @@ func (e *groupEntry) join(m *groupMember) {
 	e.members[m.subject.Key] = m
 }
 
-// leave removes m, whose writer closed, from e, and returns the loss of m. The caller
-// holds mu.
-func (e *groupEntry) leave(m *groupMember) error {
+// leave removes m, whose writer closed, from e. The caller holds mu.
+func (e *groupEntry) leave(m *groupMember) {
 	if e.members[m.subject.Key] == m {
 		delete(e.members, m.subject.Key)
 	}
-	return m.takeLost()
 }
 
 // closeRefused closes the writer of from, which refused with err to give keys, so that
@@ -113,11 +91,8 @@ func (e *groupEntry) closeRefused(ctx context.Context, from *groupMember, err er
 	e.ins.L.Warn(
 		"closed a writer that refused to give its keys",
 		zap.Uint32("channel", e.first),
-		zap.Error(err),
+		zap.Error(errors.Combine(err, from.w.Close(ctx))),
 	)
-	if cErr := from.w.Close(ctx); cErr != nil {
-		from.lose(cErr)
-	}
 }
 
 // takeOver moves to the Cesium writer of to each of keys that the claims of held, a

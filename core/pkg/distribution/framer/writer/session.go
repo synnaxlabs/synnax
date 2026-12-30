@@ -435,13 +435,10 @@ func (s *session) commit(ctx context.Context) (telem.TimeStamp, bool, error) {
 }
 
 // commitRead commits the channels that the session controlled at the last read of its
-// control. It returns the loss of samples of the session that another session recorded.
+// control.
 func (s *session) commitRead(ctx context.Context) (telem.TimeStamp, bool, error) {
 	s.readLockEntries()
 	defer s.readUnlockEntries()
-	if err := s.takeLost(); err != nil {
-		return 0, false, err
-	}
 	if s.live != nil {
 		// live holds the samples that the session streamed on a full disk.
 		if _, _, err := s.live.Commit(ctx, s.skipLacked); err != nil {

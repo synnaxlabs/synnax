@@ -136,7 +136,7 @@ func (s *Service) openWriter(
 		c.entry.mu.Lock()
 		c.member.w = w
 		if err != nil {
-			err = errors.Join(err, c.entry.leave(c.member))
+			c.entry.leave(c.member)
 		}
 		close(c.member.ready)
 		c.entry.mu.Unlock()
@@ -341,7 +341,7 @@ func (cs *controls) closeWriter(
 ) error {
 	err := w.Close(ctx)
 	for _, c := range ws {
-		err = errors.Join(err, c.entry.leave(c.member))
+		c.entry.leave(c.member)
 	}
 	cs.left.Add(1)
 	return err
