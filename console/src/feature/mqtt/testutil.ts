@@ -15,12 +15,9 @@ import { screen, within } from "@testing-library/react";
 import { onTestFinished } from "vitest";
 
 import { Broker } from "@/feature/mqtt/broker";
-import { bindingsOf, type StoredProperties } from "@/feature/mqtt/task/stored";
 import { awaitCommand, clickListButton } from "@/platform/task/testutil";
 
 export interface CreateBrokerOptions {
-  /** The channels that the broker binds, as the task forms read them. */
-  properties?: Partial<StoredProperties>;
   /** Defaults to a new rack. */
   rack?: rack.Key;
 }
@@ -28,13 +25,12 @@ export interface CreateBrokerOptions {
 /** Creates an MQTT broker on the live Core. */
 export const createBroker = async (
   client: Synnax,
-  { properties, rack: rackKey }: CreateBrokerOptions = {},
+  { rack: rackKey }: CreateBrokerOptions = {},
 ): Promise<mqtt.broker.Broker> =>
   await client.mqtt.brokers.create({
     rack: rackKey ?? (await createRack(client)).key,
     name: uniqueName("mqtt_broker"),
     address: { host: "localhost", port: 1883 },
-    ...bindingsOf({ read: {}, write: {}, edge: {}, ...properties }),
   });
 
 export interface ScannerReply {

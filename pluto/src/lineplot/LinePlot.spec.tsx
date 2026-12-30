@@ -12,10 +12,16 @@ import {
   connection,
   DataType,
   lineplot as lineplotClient,
+  project as projectClient,
   query,
   type ranger,
+  text,
 } from "@synnaxlabs/client";
-import { createTestClient, newStoredChannel } from "@synnaxlabs/client/testutil";
+import {
+  createTestClient,
+  createTestClientWithPolicy,
+  newStoredChannel,
+} from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import {
   bounds,
@@ -31,6 +37,7 @@ import {
   type Window,
   xy,
 } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
   fireEvent,
@@ -302,6 +309,74 @@ describe("LinePlot", () => {
       act(() => result.current.toggleZoom("range", { lower: 0.2, upper: 0.6 }));
       expect(onViewport.mock.calls.at(-1)?.[0].box).toEqual(zoomed);
       expect(resets(onViewportChange)).toEqual(0);
+    });
+  });
+
+  describe("text styles", () => {
+    // createTextPlot creates a plot that shows its title and the label of its y axis.
+    const createTextPlot = async (textStyle?: text.Ref): Promise<string> => {
+      const project = await client.projects.create({ name: uniqueName("lineplot") });
+      const { key } = await client.linePlots.create({
+        project: project.key,
+        name: "plot",
+        title: { visible: true, textStyle },
+        axes: { y1: { key: "y1", label: "Temperature", labelStyle: textStyle } },
+      });
+      return key;
+    };
+
+    const renderText = async (key: string, as: FC<PropsWithChildren> = wrapper) => {
+      await renderHookSuspended(() => LinePlot.use({ key }), { wrapper: as });
+      render(plot(key, false, undefined), { wrapper: as });
+    };
+
+    const expectLook = async (value: string, fontSize: string, fontWeight: string) =>
+      await waitFor(() =>
+        expect(screen.getByText(value).style).toMatchObject({ fontSize, fontWeight }),
+      );
+
+    it("should draw the text of a new plot in the built-in styles", async () => {
+      await renderText(await createTextPlot());
+      await expectLook("plot", "16px", "600");
+      await expectLook("Temperature", "12px", "400");
+    });
+
+    it("should follow an edit of the style that its text points at", async () => {
+      const style = await client.textStyles.create({
+        name: uniqueName("style"),
+        size: 20,
+        weight: 700,
+      });
+      await renderText(await createTextPlot({ type: "named", key: style.key }));
+      await expectLook("plot", "20px", "700");
+      await act(
+        async () =>
+          await client.textStyles.dispatch(
+            style.key,
+            text.set({ path: ["size"], value: 31 }),
+          ),
+      );
+      await expectLook("plot", "31px", "700");
+      await expectLook("Temperature", "31px", "700");
+    });
+
+    it("should draw the built-in styles for a role with no right on them", async () => {
+      const key = await createTextPlot();
+      const restricted = await createTestClientWithPolicy(client, {
+        name: "plots",
+        objects: [lineplotClient.TYPE_RESOURCE_ID, projectClient.TYPE_RESOURCE_ID],
+        actions: ["retrieve"],
+      });
+      await renderText(
+        key,
+        await createAsyncSynnaxWrapper({
+          client: restricted,
+          additionalRegistry: { ...lineplot.REGISTRY, ...range.REGISTRY },
+          renderContext: canvasTest.record(),
+        }),
+      );
+      await expectLook("plot", "16px", "600");
+      await expectLook("Temperature", "12px", "400");
     });
   });
 

@@ -72,6 +72,14 @@ class TestCertificate:
         assert c.details.issuer == c.details.subject
         assert c.details.not_after > sy.Timestamp.now()
 
+    def test_create_with_handle(self, client: sy.Synnax) -> None:
+        """Should keep the handle that the caller gives."""
+        handle = f"plant_{uuid4().hex}"
+        c = client.certificates.create(
+            certificate.NewStored(name=f"CA {uuid4()}", handle=handle, pem=PEM)
+        )
+        assert c.handle == handle
+
     def test_create_with_private_key(self, client: sy.Synnax) -> None:
         """Should save a private key as a secret."""
         c = client.certificates.create(

@@ -172,6 +172,17 @@ class TestEtherCATSlaveClient:
             client.ethercat.slaves.retrieve(slave.key)
         assert client.ethercat.masters.retrieve(master.key).key == master.key
 
+    def test_replace(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should move the module of a slave into another and delete the first."""
+        master = _create_master(client, rack)
+        old = _create_slave(client, master, serial=1)
+        new = _create_slave(client, master, serial=2)
+        client.ethercat.slaves.replace(old.key, new.key)
+        got = client.ethercat.slaves.retrieve(old.key)
+        assert (got.name, got.serial) == (old.name, 2)
+        with pytest.raises(sy.NotFoundError):
+            client.ethercat.slaves.retrieve(new.key)
+
     def test_dispatch(self, client: sy.Synnax) -> None:
         """Should apply the actions and keep the other fields."""
         rack = client.racks.create(name="ethercat_slave_rack")

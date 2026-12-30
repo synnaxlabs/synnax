@@ -116,12 +116,12 @@ func (s Service) RestartAfterError() error {
 }
 
 // Uninstall removes the service, the management tool, and from the state folder
-// stateDir a hold and the last update of inst. cleanUp removes what else the service
-// has on this computer, and comes only when the service is gone, so a service that
-// stays keeps it. Windows keeps a service that runs until it stops. Uninstall writes
-// each warning to out. After a failure, another Uninstall finishes the work, because it
-// also removes a tool whose service is gone. It returns ErrNotInstalled when there is
-// neither.
+// stateDir a hold, the last update of inst, and the last move of the data. cleanUp
+// removes what else the service has on this computer, and comes only when the service
+// is gone, so a service that stays keeps it. Windows keeps a service that runs until it
+// stops. Uninstall writes each warning to out. After a failure, another Uninstall
+// finishes the work, because it also removes a tool whose service is gone. It returns
+// ErrNotInstalled when there is neither.
 func (s Service) Uninstall(
 	ctx context.Context,
 	out io.Writer,

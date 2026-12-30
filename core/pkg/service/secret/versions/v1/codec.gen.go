@@ -15,7 +15,39 @@ import (
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
+	telem "github.com/synnaxlabs/x/telem/versions/v0"
 )
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (bv Base) EncodeOrc(w *orc.Writer) error {
+	w.Write(bv.Key[:])
+	w.String(bv.Handle)
+	w.String(bv.Name)
+	w.Int64(int64(bv.Updated))
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (bv *Base) DecodeOrc(r *orc.Reader) error {
+	var err error
+	if _, err := r.Read(bv.Key[:]); err != nil {
+		return err
+	}
+	if bv.Handle, err = r.String(); err != nil {
+		return err
+	}
+	if bv.Name, err = r.String(); err != nil {
+		return err
+	}
+	{
+		rawV, err := r.Int64()
+		if err != nil {
+			return err
+		}
+		bv.Updated = telem.TimeStamp(rawV)
+	}
+	return nil
+}
 
 // EncodeOrc writes the value to w in the Orc binary format.
 func (s Secret) EncodeOrc(w *orc.Writer) error {

@@ -90,13 +90,16 @@ class Job:
         return "https://comment\n"
 
     def change(self, name: str, *, title: str = "[pluto] Draw\nthe plot\n") -> None:
-        """Leaves a title and a patch that writes the file name, as the agent job packs
-        it."""
-        (self.handoff / "title.txt").write_text(title)
+        """Leaves a title and a patch that writes the file name."""
         file = self.checkout / name
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text("new\n")
         git(self.checkout, "add", ".")
+        self.pack(title=title)
+
+    def pack(self, *, title: str = "[pluto] Draw\nthe plot\n") -> None:
+        """Leaves a title and a patch of the index, as the agent job packs it."""
+        (self.handoff / "title.txt").write_text(title)
         patch = git(self.checkout, "diff", "--binary", "--cached")
         (self.handoff / "change.patch").write_text(patch)
         git(self.checkout, "reset", "-q", "--hard")
@@ -215,6 +218,28 @@ class TestComment:
             ".github/agents/setup.sh",
             ".github/scripts/fork_approved.sh",
             ".github/actions/setup-uv/action.yaml",
+            ".github/labeler.yml",
+            ".github/flakes.json",
+            ".github/exports-go/CLAUDE.md",
+            ".github/exports-go/x/list.json",
+            ".github/exports-go/run.sh",
+            ".github/exports-py.json.sh",
+            ".GitHub/workflows/ci.yaml",
+            ".GitHub/exports-py.json",
+            ".Claude/settings.json",
+            "x/go/agents.md",
+            ".gitmodules",
+            ".sedosaur/rules/go.md",
+            ".githooks/pre-commit",
+            ".claude/settings.json",
+            "console/.claude/skills/x/SKILL.md",
+            ".agents/skills/x/SKILL.md",
+            ".codex/config.toml",
+            ".mcp.json",
+            "AGENTS.md",
+            "x/go/AGENTS.md",
+            "pluto/CLAUDE.md",
+            "docs/agents/testing.md",
             "infra/agent-cli/package.json",
         ],
     )
@@ -226,6 +251,53 @@ class TestComment:
         assert f"`{name}`" in job.comments[0]
         assert job.pulls == []
         assert job.branches == []
+
+    def test_should_open_no_pull_request_for_a_symlink(self, job: Job) -> None:
+        (job.checkout / "notes").symlink_to(".claude")
+        git(job.checkout, "add", ".")
+        job.pack()
+        job.run()
+        assert "`notes`" in job.comments[0]
+        assert job.pulls == []
+
+    def test_should_open_no_pull_request_for_a_submodule(self, job: Job) -> None:
+        commit = git(job.checkout, "rev-parse", "HEAD").strip()
+        entry = f"160000,{commit},vendor/lib"
+        git(job.checkout, "update-index", "--add", "--cacheinfo", entry)
+        job.pack()
+        job.run()
+        assert "`vendor/lib`" in job.comments[0]
+        assert job.pulls == []
+
+    def test_should_open_no_pull_request_for_a_rename_of_a_protected_file(
+        self, job: Job
+    ) -> None:
+        (job.checkout / "AGENTS.md").write_text("rules\n" * 20)
+        git(job.checkout, "add", ".")
+        git(job.checkout, "commit", "-q", "-m", "rules")
+        git(job.checkout, "mv", "AGENTS.md", "notes.md")
+        job.pack()
+        assert "rename from AGENTS.md" in (job.handoff / "change.patch").read_text()
+        job.run()
+        assert "`AGENTS.md`" in job.comments[0]
+        assert job.pulls == []
+
+    @pytest.mark.parametrize(
+        "name",
+        [
+            ".github/dead-code-py.json",
+            ".github/exports-go.json",
+            ".github/exports-go/sy-1-plot.json",
+            ".github/exports-py.json",
+            "docs/tech/rfc/0001-agents.md",
+            "scripts/tests/test_fix.py",
+        ],
+    )
+    def test_should_open_a_pull_request_for_a_file_that_steers_no_agent(
+        self, job: Job, name: str
+    ) -> None:
+        job.change(name)
+        assert job.run() == "https://pull"
 
 
 class TestWorkflow:

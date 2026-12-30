@@ -16,7 +16,6 @@ import {
   location,
   notation,
   type scale,
-  text,
   type TimeSpan,
   TimeStamp,
   xy,
@@ -25,12 +24,14 @@ import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { telem } from "@/telem/aether";
+import { text } from "@/text/aether";
 import type { draw2d } from "@/vis/draw2d";
 import { fade } from "@/vis/fade/aether";
 import { live } from "@/vis/live/aether";
 import { render } from "@/vis/render";
 import { sparkline } from "@/vis/sparkline/aether";
 import { RecentWidth } from "@/vis/value/aether/recentWidth";
+import { unitsLook } from "@/vis/value/aether/sizes";
 
 const FILL_TEXT_OPTIONS: draw2d.FillTextOptions = { useAtlas: true };
 // How far left of the digits the negative sign draws, as a multiple of the font height.
@@ -56,8 +57,8 @@ const valueState = live.stateZ.extend({
   stalenessColor: color.colorZ.optional(),
   box: box.box,
   telem: telem.numberSourceSpecZ,
-  level: text.levelZ.default("p"),
-  color: color.colorZ.optional(),
+  // look is how the number draws. With no color, it takes one that reads on the fill.
+  look: text.lookZ.default(text.UNLOADED),
   // fill is the color that the host draws behind the text. Absent, the text draws on
   // the theme's background.
   fill: color.colorZ.optional(),
@@ -121,8 +122,6 @@ interface Group {
 }
 
 const PASSES = [render.UPPER_2D];
-
-const UNITS_WEIGHT = 400;
 
 // How many digits a group with no width and no range holds, decimals included.
 const DIGITS = 4;
@@ -304,10 +303,8 @@ export class Value
       },
     });
     i.textColor = this.pickTextColor();
-    i.fontString = theme.fontString(i.live.theme, {
-      level: this.state.level,
-      variant: "numeric",
-    });
+    const { size, weight } = this.state.look;
+    i.fontString = theme.fontString(i.live.theme, { size, weight, variant: "numeric" });
     const { group } = this.state;
     i.unitsWidth = this.measureUnits(group?.units ?? "");
     i.widest = widestOf(this.state.precision, this.state.notation, group?.range);
@@ -333,6 +330,15 @@ export class Value
     return this.state.box;
   }
 
+  /**
+   * The last value with all its decimals, or an empty string before one arrives. Other
+   * programs read it as a number, so an exponent has a plain E.
+   */
+  get text(): string {
+    const value = this.internal.live.source.value().data;
+    return Number.isNaN(value) ? "" : this.format(value).replace("ᴇ", "E");
+  }
+
   private get missing(): Missing | undefined {
     if (!this.internal.sparkline?.empty) return undefined;
     return this.state.received ? "numbers" : "samples";
@@ -343,8 +349,7 @@ export class Value
   }
 
   private get fontHeight(): number {
-    const { theme } = this.internal.live;
-    return theme.typography[this.state.level].size * theme.sizes.base;
+    return this.state.look.size;
   }
 
   private get textColor(): color.Color {
@@ -364,7 +369,10 @@ export class Value
   private pickTextColor(): color.Color {
     const { theme: t } = this.internal.live;
     const { l0, l11 } = t.colors.gray;
-    const { fill = color.TRANSPARENT, color: c } = this.state;
+    const {
+      fill = color.TRANSPARENT,
+      look: { color: c },
+    } = this.state;
     if (c == null) return theme.textOn(t, l11, fill);
     const opacity = color.opacity(fill);
     const background = color.over(fill, l0, opacity);
@@ -385,8 +393,7 @@ export class Value
   private measureUnits(units: string): number {
     if (units.length === 0) return 0;
     const { renderCtx, theme: t } = this.internal.live;
-    const level = text.downLevel(this.state.level);
-    const font = theme.fontString(t, { level, weight: UNITS_WEIGHT });
+    const font = theme.fontString(t, unitsLook(this.state.look.size));
     return renderCtx.text.width(units, font) + t.sizes.base;
   }
 

@@ -1,0 +1,89 @@
+[
+  { "name": "one unit", "a": "psi", "b": "psi", "differ": false },
+  { "name": "two ways to write one unit", "a": "degC", "b": "°C", "differ": false },
+  { "name": "a unit with space around it", "a": " bar ", "b": "bar", "differ": false },
+  {
+    "name": "the two characters for micro",
+    "a": "\u03bcm",
+    "b": "µm",
+    "differ": false
+  },
+  { "name": "the two characters for ohm", "a": "\u2126", "b": "Ω", "differ": false },
+  { "name": "a power with a caret", "a": "m/s^2", "b": "m/s²", "differ": false },
+  {
+    "name": "capitals, as a PLC writes them",
+    "a": "PSIG",
+    "b": "psig",
+    "differ": false
+  },
+  { "name": "capitals that two units share", "a": "MPA", "b": "psi", "differ": false },
+  { "name": "two units of one size", "a": "hPa", "b": "mbar", "differ": false },
+  { "name": "two sizes", "a": "psi", "b": "bar", "differ": true },
+  {
+    "name": "two sizes that only case tells apart",
+    "a": "mPa",
+    "b": "MPa",
+    "differ": true
+  },
+  { "name": "one size from two zeros", "a": "°C", "b": "K", "differ": true },
+  {
+    "name": "a temperature and a difference of temperature",
+    "a": "°C",
+    "b": "Δ°C",
+    "differ": true
+  },
+  { "name": "one factor of two kinds", "a": "psia", "b": "psig", "differ": true },
+  {
+    "name": "an absolute and a gauge pressure",
+    "a": "kPaa",
+    "b": "kPag",
+    "differ": true
+  },
+  {
+    "name": "a pressure that does not say its zero, and an absolute pressure",
+    "a": "bar",
+    "b": "bara",
+    "differ": false
+  },
+  {
+    "name": "a unit and text that names none",
+    "a": "V",
+    "b": "counts of the bridge",
+    "differ": false
+  },
+  {
+    "name": "a unit and a letter that can mean two",
+    "a": "V",
+    "b": "C",
+    "differ": false
+  },
+  { "name": "a unit and empty text", "a": "V", "b": "", "differ": false },
+  { "name": "a pound and a pound of force", "a": "lb", "b": "lbf", "differ": false },
+  { "name": "a pound and a newton", "a": "lb", "b": "N", "differ": true },
+  {
+    "name": "a kilogram and a kilogram of force",
+    "a": "kg",
+    "b": "kgf",
+    "differ": false
+  },
+  { "name": "a gram and a standard gravity", "a": "g", "b": "g₀", "differ": false },
+  { "name": "a gram and a volt", "a": "g", "b": "V", "differ": true },
+  {
+    "name": "a pressure that does not say its zero, and a gauge pressure",
+    "a": "psi",
+    "b": "psig",
+    "differ": false
+  },
+  {
+    "name": "a gauge pressure and another size",
+    "a": "psig",
+    "b": "bar",
+    "differ": true
+  },
+  {
+    "name": "a torr and a millimeter of mercury",
+    "a": "torr",
+    "b": "mmHg",
+    "differ": false
+  }
+]

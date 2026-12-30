@@ -64,11 +64,7 @@ const RangeAnnotationContextMenu = ({
         </Menu.Item>
       }
       onDownload={(ranges) =>
-        download({
-          timeRanges: ranges.map((r) => r.timeRange),
-          lines,
-          name: range.name,
-        })
+        download({ ranges: ranges.map((r) => r.key), lines, name: range.name })
       }
       extraMenuItems={
         <Sift.Range.UploadMenuItem rangeKey={range.key} rangeName={range.name} />

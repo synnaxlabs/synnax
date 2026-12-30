@@ -266,7 +266,8 @@ export const toLines = (
         picked: on ? "all" : "none",
         chosen: on ? 1 : 0,
         total: 1,
-        size: sizes?.get(channel.key),
+        // A calculated channel saves nothing, but it still has data.
+        size: channel.calculated ? undefined : sizes?.get(channel.key),
       };
       lines.set(leaf.key, leaf);
       add(leaf);

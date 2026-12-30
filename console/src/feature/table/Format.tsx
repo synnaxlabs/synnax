@@ -119,19 +119,21 @@ const WIDTH_BOUNDS = { lower: 1, upper: 8 };
 /** Edits the lines on the edges of the cells. */
 export const BordersSection = ({ cellKeys }: SelectionProps): ReactElement => {
   const rows = Table.useFormats();
+  const merges = Table.Merge.use();
   const dispatch = Table.useSingleDispatch();
   const theme = Theming.use();
   // The fields hold the line to draw next while the cells have none.
   const [next, setNext] = useState(DEFAULT_LINE);
-  const { has, none, lines } = Table.Borders.summarize(rows, cellKeys);
+  const { has, none, lines } = Table.Borders.summarize(rows, merges, cellKeys);
   const shown = lines.length > 0 ? lines.map(({ line }) => line) : [next];
   // A new side takes the line that the cells already have.
   const [line] = shown;
   const set = (group: Table.Borders.Group, line?: table.Line): void =>
-    dispatch(Table.Borders.set(rows, cellKeys, group, line));
+    dispatch(Table.Borders.set(rows, merges, cellKeys, group, line));
   const change = (change: Partial<table.Line>): void => {
     setNext({ ...line, ...change });
-    if (lines.length > 0) dispatch(Table.Borders.restyle(rows, cellKeys, change));
+    if (lines.length > 0)
+      dispatch(Table.Borders.restyle(rows, merges, cellKeys, change));
   };
   return (
     <Form.Section title="Borders">
@@ -203,27 +205,44 @@ export const BordersSection = ({ cellKeys }: SelectionProps): ReactElement => {
 /** Edits the settings of the whole table, for when no cell is selected. */
 export const TableForm = (): ReactElement => {
   const gridlines = Table.useGridlines();
+  const { count, most, freeze } = Table.useFreeze();
   const dispatch = Table.useSingleDispatch();
   return (
-    <Flex.Box y full>
-      <Form.Sections x>
-        <Form.Section title="Table">
-          <Input.Item label="Gridlines" padHelpText={false}>
-            <Select.Buttons<table.Gridlines>
-              value={gridlines}
-              onChange={(value: table.Gridlines) => dispatch(Table.setGridlines(value))}
-            >
-              <Select.Item itemKey="always">Always</Select.Item>
-              <Select.Item itemKey="editing">While editing</Select.Item>
-              <Select.Item itemKey="never">Never</Select.Item>
-            </Select.Buttons>
-          </Input.Item>
-        </Form.Section>
-      </Form.Sections>
-      <Text.Text status="disabled" center>
+    <Form.Sections x>
+      <Form.Section title="Table">
+        <Input.Item label="Gridlines" padHelpText={false}>
+          <Select.Buttons<table.Gridlines>
+            value={gridlines}
+            onChange={(value: table.Gridlines) => dispatch(Table.setGridlines(value))}
+          >
+            <Select.Item itemKey="always">Always</Select.Item>
+            <Select.Item itemKey="editing">While editing</Select.Item>
+            <Select.Item itemKey="never">Never</Select.Item>
+          </Select.Buttons>
+        </Input.Item>
+        <Input.Item label="Frozen rows" padHelpText={false}>
+          <Input.Numeric
+            aria-label="Frozen rows"
+            value={count.y}
+            onChange={(value) => freeze("y", value)}
+            integer
+            bounds={{ lower: 0, upper: most.y }}
+          />
+        </Input.Item>
+        <Input.Item label="Frozen columns" padHelpText={false}>
+          <Input.Numeric
+            aria-label="Frozen columns"
+            value={count.x}
+            onChange={(value) => freeze("x", value)}
+            integer
+            bounds={{ lower: 0, upper: most.x }}
+          />
+        </Input.Item>
+      </Form.Section>
+      <Text.Text status="disabled" center grow>
         No cell selected. Select a cell to view its properties.
       </Text.Text>
-    </Flex.Box>
+    </Form.Sections>
   );
 };
 
@@ -234,9 +253,10 @@ const LINE = "cell.borders";
 /** @returns the colors of the fills and the lines of the cells. */
 export const colorRefs = (
   rows: Table.RowFormat[],
+  merges: Table.Merge.Merges,
   cellKeys: string[],
 ): MultiEdit.ColorRef[] => {
-  const keys = new Set(cellKeys);
+  const keys = new Set(Table.Merge.shownOf(merges, cellKeys));
   const fills = rows
     .flatMap(({ cells }) => cells)
     .flatMap(({ key, fillColor }) =>
@@ -244,7 +264,7 @@ export const colorRefs = (
         ? []
         : [{ key, path: FILL, value: fillColor }],
     );
-  const lines = Table.Borders.summarize(rows, cellKeys).lines.flatMap(
+  const lines = Table.Borders.summarize(rows, merges, cellKeys).lines.flatMap(
     ({ edge, line }) =>
       line.color == null ? [] : [{ key: edge, path: LINE, value: line.color }],
   );
@@ -254,6 +274,7 @@ export const colorRefs = (
 /** @returns the actions that change colors from {@link colorRefs}. Skips the others. */
 export const setColors = (
   rows: Table.RowFormat[],
+  merges: Table.Merge.Merges,
   cellKeys: string[],
   refs: MultiEdit.ColorRef[],
   value: color.Ref,
@@ -262,6 +283,12 @@ export const setColors = (
     refs.filter((r) => r.path === path).map(({ key }) => key);
   return [
     ...Table.setFillColor(rows, keysAt(FILL), value),
-    ...Table.Borders.restyle(rows, cellKeys, { color: value }, new Set(keysAt(LINE))),
+    ...Table.Borders.restyle(
+      rows,
+      merges,
+      cellKeys,
+      { color: value },
+      new Set(keysAt(LINE)),
+    ),
   ];
 };

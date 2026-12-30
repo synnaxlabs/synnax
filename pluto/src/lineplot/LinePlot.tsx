@@ -444,18 +444,13 @@ interface TitleProps {
 }
 
 const Title = ({ pKey: key, editable }: TitleProps): ReactElement | null => {
-  const { visible, level } = useTitle({ key });
+  const { visible, ...rest } = useTitle({ key });
   const name = useName({ key });
   const { update: rn } = useRename({});
   const handleChange = (name: string) => rn({ key, name });
   if (!visible) return null;
   return (
-    <BaseTitle
-      value={name}
-      onChange={handleChange}
-      disabled={!editable}
-      level={level}
-    />
+    <BaseTitle value={name} onChange={handleChange} disabled={!editable} {...rest} />
   );
 };
 
