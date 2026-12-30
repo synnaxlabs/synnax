@@ -118,6 +118,7 @@ const Trigger = <E extends Entry>({
     );
   return (
     <Dialog.Trigger
+      field
       variant="outlined"
       gap="small"
       grow

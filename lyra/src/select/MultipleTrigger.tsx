@@ -240,9 +240,10 @@ export const MultipleTrigger = <
     if (preview === true) return null;
     return (
       <Dialog.Trigger
+        field
         variant={variant}
         aria-label={ariaLabel}
-        className={CSS.cls(CSS.BEM("dialog", "trigger", "field"), className)}
+        className={className}
         onKeyDown={handleKeyDown}
         {...dropProps}
         {...itemStatus}

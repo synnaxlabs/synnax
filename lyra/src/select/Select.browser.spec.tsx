@@ -1905,6 +1905,20 @@ describe("trigger with a status", () => {
       expect(marked).not.toBe(plain);
     });
 
+    it("should keep the text color of a custom trigger that is a field", async () => {
+      const trigger = await renderTrigger(
+        <Dialog.Frame>
+          <Dialog.Trigger field status={status}>
+            Port 1
+          </Dialog.Trigger>
+        </Dialog.Frame>,
+      );
+      expect(computed(trigger, "color")).toBe(resolve("var(--pluto-text-color)"));
+      expect(computed(trigger, "border-top-color")).toBe(
+        resolve(`var(--pluto-${status}-z)`),
+      );
+    });
+
     it("should color a trigger that is only a button", async () => {
       const trigger = await renderTrigger(
         <Dialog.Frame>
