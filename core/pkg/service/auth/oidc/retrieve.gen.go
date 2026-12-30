@@ -13,6 +13,7 @@ package oidc
 
 import (
 	"context"
+	"uuid"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
@@ -210,9 +211,9 @@ func (r Retrieve) Exists(ctx context.Context, snap gorp.Snapshot) (bool, error) 
 }
 
 // unlinkedAccountReferences returns the references of UnlinkedAccount.
-func unlinkedAccountReferences() []gorp.Reference[string, *UnlinkedAccount] {
-	return []gorp.Reference[string, *UnlinkedAccount]{
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[string, *UnlinkedAccount, user.Key]{
+func unlinkedAccountReferences() []gorp.Reference[uuid.UUID, *UnlinkedAccount] {
+	return []gorp.Reference[uuid.UUID, *UnlinkedAccount]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *UnlinkedAccount, user.Key]{
 			Name:     "user",
 			Table:    "user",
 			OnDelete: gorp.Cascade,

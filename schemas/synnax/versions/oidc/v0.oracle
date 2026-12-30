@@ -47,11 +47,17 @@ Link struct {
 }
 
 UnlinkedAccount struct {
-    key  string   {
-        @doc value "is the issuer and the account of the provider account."
+    key     uuid = create {
+        @doc value "is the unique identifier for this record."
         @key
     }
-    user user.Key {
+    issuer  string   {
+        @doc value "is the issuer URL of the provider that proved the account."
+    }
+    account string   {
+        @doc value "is the provider's permanent ID for the account."
+    }
+    user    user.Key {
         @doc value "is the user the provider account was linked to."
     }
 

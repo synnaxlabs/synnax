@@ -67,10 +67,17 @@ var _ = Describe("Codec", func() {
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("fully populated", v0.UnlinkedAccount{
-				Key:  "test_1",
-				User: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
+				Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				Issuer:  "test_2",
+				Account: "test_3",
+				User:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
 			}),
-			Entry("zero values", v0.UnlinkedAccount{Key: "", User: uuid.Nil()}),
+			Entry("zero values", v0.UnlinkedAccount{
+				Key:     uuid.Nil(),
+				Issuer:  "",
+				Account: "",
+				User:    uuid.Nil(),
+			}),
 		)
 		It("should keep the stored name", func() {
 			Expect(types.Name[v0.UnlinkedAccount]()).To(Equal("UnlinkedAccount"))
@@ -104,8 +111,10 @@ func BenchmarkEncodeDecodeLink(b *testing.B) {
 
 func BenchmarkEncodeDecodeUnlinkedAccount(b *testing.B) {
 	seed := v0.UnlinkedAccount{
-		Key:  "test_1",
-		User: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
+		Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+		Issuer:  "test_2",
+		Account: "test_3",
+		User:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -176,8 +185,10 @@ func FuzzDecodeLink(f *testing.F) {
 func FuzzDecodeUnlinkedAccount(f *testing.F) {
 	{
 		seed := v0.UnlinkedAccount{
-			Key:  "test_1",
-			User: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
+			Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			Issuer:  "test_2",
+			Account: "test_3",
+			User:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -186,7 +197,12 @@ func FuzzDecodeUnlinkedAccount(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v0.UnlinkedAccount{Key: "", User: uuid.Nil()}
+		seed := v0.UnlinkedAccount{
+			Key:     uuid.Nil(),
+			Issuer:  "",
+			Account: "",
+			User:    uuid.Nil(),
+		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)

@@ -46,7 +46,9 @@ func (lv *Link) DecodeOrc(r *orc.Reader) error {
 
 // EncodeOrc writes the value to w in the Orc binary format.
 func (ua UnlinkedAccount) EncodeOrc(w *orc.Writer) error {
-	w.String(ua.Key)
+	w.Write(ua.Key[:])
+	w.String(ua.Issuer)
+	w.String(ua.Account)
 	w.Write(ua.User[:])
 	return nil
 }
@@ -54,7 +56,13 @@ func (ua UnlinkedAccount) EncodeOrc(w *orc.Writer) error {
 // DecodeOrc reads the value from r in the Orc binary format.
 func (ua *UnlinkedAccount) DecodeOrc(r *orc.Reader) error {
 	var err error
-	if ua.Key, err = r.String(); err != nil {
+	if _, err := r.Read(ua.Key[:]); err != nil {
+		return err
+	}
+	if ua.Issuer, err = r.String(); err != nil {
+		return err
+	}
+	if ua.Account, err = r.String(); err != nil {
 		return err
 	}
 	if _, err := r.Read(ua.User[:]); err != nil {

@@ -129,12 +129,14 @@ func (c ServiceConfig) Validate() error {
 
 // Service stores links and checks proofs of provider accounts.
 type Service struct {
-	cfg       ServiceConfig
-	table     *gorp.Table[LinkKey, *Link]
-	unlinked  *gorp.Table[string, *UnlinkedAccount]
-	indexes   indexes
-	providers map[string]*provider
-	issuers   set.Set[string]
+	cfg      ServiceConfig
+	table    *gorp.Table[LinkKey, *Link]
+	unlinked *gorp.Table[uuid.UUID, *UnlinkedAccount]
+	// unlinkedAccounts holds the provider's ID of each unlinked account.
+	unlinkedAccounts *gorp.LookupIndex[uuid.UUID, *UnlinkedAccount, string]
+	indexes          indexes
+	providers        map[string]*provider
+	issuers          set.Set[string]
 	// reads holds the providers whose discovery documents Run reads next.
 	reads chan *provider
 	mu    struct {
@@ -287,7 +289,11 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 		return nil, err
 	}
 	s := &Service{
-		cfg:       cfg,
+		cfg: cfg,
+		unlinkedAccounts: gorp.NewLookupIndex[uuid.UUID, *UnlinkedAccount, string](
+			"account",
+			func(u *UnlinkedAccount) string { return u.Account },
+		),
 		indexes:   newIndexes(),
 		providers: make(map[string]*provider, len(cfg.Providers)),
 		issuers:   make(set.Set[string], len(cfg.Providers)),
@@ -301,11 +307,17 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 	}); err != nil {
 		return nil, err
 	}
-	if s.unlinked, err = gorp.OpenTable(ctx, gorp.TableConfig[string, *UnlinkedAccount]{
-		DB:              cfg.DB,
-		References:      unlinkedAccountReferences(),
-		Instrumentation: cfg.Instrumentation,
-	}); err != nil {
+	if s.unlinked, err = gorp.OpenTable(
+		ctx,
+		gorp.TableConfig[uuid.UUID, *UnlinkedAccount]{
+			DB: cfg.DB,
+			Indexes: []gorp.Index[uuid.UUID, *UnlinkedAccount]{
+				s.unlinkedAccounts,
+			},
+			References:      unlinkedAccountReferences(),
+			Instrumentation: cfg.Instrumentation,
+		},
+	); err != nil {
 		return nil, errors.Combine(err, s.table.Close())
 	}
 	s.reads = make(chan *provider, len(cfg.Providers))
@@ -611,10 +623,18 @@ func (s *Service) heldForUser(
 	account Account,
 ) (bool, error) {
 	return s.unlinked.NewRetrieve().
-		Where(gorp.MatchKeys[string, *UnlinkedAccount](
-			accountKey(account.Issuer, account.ID),
-		)).
+		Where(s.unlinkedAccounts.Filter(account.ID)).
+		Where(matchIssuer(account.Issuer)).
 		Exists(ctx, tx)
+}
+
+// matchIssuer returns a filter for the unlinked accounts of the provider at issuer.
+func matchIssuer(issuer string) gorp.Filter[uuid.UUID, *UnlinkedAccount] {
+	return gorp.Match[uuid.UUID](
+		func(_ gorp.Context, u *UnlinkedAccount) (bool, error) {
+			return u.Issuer == issuer, nil
+		},
+	)
 }
 
 func (s *Service) createUser(
