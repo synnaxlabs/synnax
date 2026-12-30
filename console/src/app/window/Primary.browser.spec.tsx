@@ -151,13 +151,15 @@ const REGISTRY = { [VideoStub.TYPE]: VideoStub, ...POINTER_REGISTRY };
 
 const WindowInPointer = inPointer(Window.Window);
 
-const useChannelModal = Modals.create(
-  ({ channelKey }: Modals.ContentProps<{ channelKey: channel.Key }>) => (
-    <Modal.Frame aria-label="Pick a channel">
-      <Channel.SelectSingle value={channelKey} onChange={vi.fn()} />
-    </Modal.Frame>
-  ),
+const ChannelModal: Modals.Content<{ channelKey: channel.Key }, void> = ({
+  channelKey,
+}) => (
+  <Modal.Frame aria-label="Pick a channel">
+    <Channel.SelectSingle value={channelKey} onChange={vi.fn()} />
+  </Modal.Frame>
 );
+
+const useChannelModal = Modals.create(ChannelModal);
 
 const OpenChannelModal = ({ channelKey }: { channelKey: channel.Key }): ReactNode => {
   const open = useChannelModal();
