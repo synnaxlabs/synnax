@@ -392,11 +392,15 @@ describe("Scale.Section", () => {
     };
 
     it("should save the raw readings only while the box is checked", async () => {
+      const as = createTestClient();
       const tsk = await createTask({});
-      await renderSection(tsk, { rawPath });
+      planChannelNames(as, [[deep.present(channels.input0.raw).channel, "inlet_raw"]], {
+        key: tsk.key,
+      });
+      await renderSection(tsk, { as, rawPath });
       await awaitEditableForm();
       const rawOf = async () => {
-        await client.tasks.settled(tsk.key);
+        await as.tasks.settled(tsk.key);
         const { config } = await createTestClient().tasks.retrieve({
           key: tsk.key,
           schemas,
@@ -431,11 +435,15 @@ describe("Scale.Section", () => {
       expect(config.channels[0].raw).toEqual({ channel: raw.key });
     });
 
-    it("should name the channel of the readings after the channel of the values", async () => {
+    it("should show the planned name of the channel of the readings", async () => {
+      const as = createTestClient();
       const [main] = await createPair(false);
       const tsk = await createTask({ channel: main.key, raw: { channel: 0 } });
-      await renderSection(tsk, { rawPath });
-      expect(await screen.findByText(`${main.name}_raw`)).toBeTruthy();
+      planChannelNames(as, [[deep.present(channels.input0.raw).channel, "inlet_raw"]], {
+        key: tsk.key,
+      });
+      await renderSection(tsk, { as, rawPath });
+      expect(await screen.findByText("inlet_raw")).toBeTruthy();
     });
 
     it("should offer no raw readings where the task has no place for them", async () => {
@@ -448,6 +456,13 @@ describe("Scale.Section", () => {
     it("should show them read-only to a user who cannot edit the task", async () => {
       const tsk = await createTask({ raw: { channel: 0 } });
       const viewer = await createTaskReadOnlyClient(client, [scale.TYPE_RESOURCE_ID]);
+      planChannelNames(
+        viewer,
+        [[deep.present(channels.input0.raw).channel, "inlet_raw"]],
+        {
+          key: tsk.key,
+        },
+      );
       await renderSection(tsk, { as: viewer, rawPath });
       expect(await screen.findByText("inlet_raw")).toBeTruthy();
       expect(screen.queryByRole("checkbox")).toBeNull();
