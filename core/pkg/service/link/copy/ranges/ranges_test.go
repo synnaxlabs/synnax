@@ -828,7 +828,9 @@ var _ = Describe("Ranges", func() {
 				WithTimeout(arrival).
 				Should(Equal(1))
 			deleteRange(ctx, b.here, bad.Key)
-			Expect(b.registry.Refused(b.there.ClusterKey)).To(BeZero())
+			Eventually(b.registry.Refused).WithArguments(b.there.ClusterKey).
+				WithTimeout(arrival).
+				Should(BeZero())
 			b.settled(ctx)
 			Expect(b.progress(ctx)).To(HaveField("Variant", status.VariantInfo))
 		})
