@@ -480,7 +480,7 @@ func (p *progress) save(ctx context.Context) {
 	}
 	keep := false
 	if err := p.cfg.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
-		if keep, err = p.store(ctx, tx, m, s); err != nil || keep || !stored {
+		if keep, err = p.write(ctx, tx, m, s); err != nil || keep || !stored {
 			return err
 		}
 		if err = p.memories.NewDelete().
@@ -508,9 +508,9 @@ func (p *progress) save(ctx context.Context) {
 	}
 }
 
-// store stores m, and s with the names of its task and of the other Core. It stores
+// write stores m, and s with the names of its task and of the other Core. It stores
 // nothing and returns false when the task is gone.
-func (p *progress) store(
+func (p *progress) write(
 	ctx context.Context,
 	tx gorp.Tx,
 	m Memory,
