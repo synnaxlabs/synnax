@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
 	pagerdutyv1 "github.com/synnaxlabs/synnax/pkg/service/pagerduty/versions/v1"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -228,7 +229,7 @@ var _ = Describe("Names with spaces at an end of an older release", func() {
 		) {
 			dev := newDevice()
 			dev.Key, dev.Name = "1a2b3c4d-0000-4000-8000-000000000000", name
-			n, _ := newLegacyDeviceNode(ctx, dev)
+			n, _ := newCoreRackNode(ctx, rack.Integration(dev.Make), dev)
 			forgetApplied(ctx, n.DB, "Device", "v63_trim_names")
 			l := MustOpenContext(layer.Open(ctx, n))
 
