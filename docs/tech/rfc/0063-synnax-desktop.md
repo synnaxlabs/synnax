@@ -274,7 +274,6 @@ enter the app at eight wiring sites, and each one picks its entries with the con
 | `toolbars/toolbars.ts`   | `User.TOOLBAR`                         | None                     |
 | `tree/Context.tsx`       | `Access.TREE_ITEMS`, `User.TREE_ITEMS` | None                     |
 | `notifications/Feed.tsx` | `Core.NOTIFICATIONS`                   | None                     |
-| `link/useDeep.ts`        | The link handlers, in a browser only   | None                     |
 | `pluto/Context.tsx`      | The selected Core record               | `Embedded.useConnParams` |
 | `App.tsx`                | None                                   | The Desktop providers    |
 
