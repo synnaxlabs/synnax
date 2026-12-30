@@ -10,6 +10,8 @@
 package op
 
 import (
+	"fmt"
+
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
@@ -32,11 +34,11 @@ func binaryOp(name, sign string, inputs, outputs types.Params) *symbol.Symbol {
 	}
 }
 
-func comparison(name, sign string) *symbol.Symbol {
+func comparison(name string) *symbol.Symbol {
 	constraint := types.NumericConstraint()
 	return binaryOp(
 		name,
-		sign,
+		signs[name],
 		types.Params{
 			{Name: ir.LHSInputParam, Type: types.Variable("T", &constraint)},
 			{Name: ir.RHSInputParam, Type: types.Variable("T", &constraint)},
@@ -84,16 +86,45 @@ const (
 	notSymbolName = "not"
 )
 
+// signs maps the name of each comparison to its operator.
+var signs = map[string]string{
+	geSymbolName: ">=",
+	gtSymbolName: ">",
+	leSymbolName: "<=",
+	ltSymbolName: "<",
+	eqSymbolName: "==",
+	neSymbolName: "!=",
+}
+
+// IsComparison reports whether name is the name of a function that compares a with b.
+func IsComparison(name string) bool {
+	_, ok := signs[name]
+	return ok
+}
+
+// Declaration returns a function of Arc text, named as, that gives the result of the
+// comparison name for each sample of its trigger, which holds values of type typ. The
+// operator in a flow would read only the newest sample of a batch.
+func Declaration(name, as string, typ types.Type) string {
+	return fmt.Sprintf(
+		"func %s(%s %s) {%s %s} bool {\n\treturn %s %s %s\n}",
+		as,
+		ir.RHSInputParam, typ,
+		ir.LHSInputParam, typ,
+		ir.LHSInputParam, signs[name], ir.RHSInputParam,
+	)
+}
+
 // NewSymbols returns a fresh slice of the ambient symbols of the operators. They are
 // Internal: a graph makes a node of one, and source writes the operator.
 func NewSymbols() []*symbol.Symbol {
 	return []*symbol.Symbol{
-		comparison(geSymbolName, ">="),
-		comparison(gtSymbolName, ">"),
-		comparison(leSymbolName, "<="),
-		comparison(ltSymbolName, "<"),
-		comparison(eqSymbolName, "=="),
-		comparison(neSymbolName, "!="),
+		comparison(geSymbolName),
+		comparison(gtSymbolName),
+		comparison(leSymbolName),
+		comparison(ltSymbolName),
+		comparison(eqSymbolName),
+		comparison(neSymbolName),
 		logical(andSymbolName),
 		logical(orSymbolName),
 		not(notSymbolName),

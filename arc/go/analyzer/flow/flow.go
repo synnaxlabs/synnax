@@ -41,6 +41,20 @@ func freshenKey(node antlr.ParserRuleContext, name string) string {
 	return fmt.Sprintf("%s_%d_%d", name, tok.GetLine(), tok.GetColumn())
 }
 
+// CallInputType returns the type that the analysis of a program gave the input param of
+// fn, a flow node that calls the function sym. It is a type variable when nothing in
+// the program sets it.
+func CallInputType[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	fn parser.IFunctionContext,
+	sym *symbol.Symbol,
+	param string,
+) types.Type {
+	fresh := types.Freshen(sym.Type, freshenKey(fn, parser.FunctionName(fn)))
+	p, _ := fresh.Inputs.Get(param)
+	return ctx.Constraints.ApplySubstitutions(p.Type)
+}
+
 func AnalyzeSingleFunction(ctx context.Context[parser.IFunctionContext]) {
 	if analyzeBodyCall(ctx) {
 		return

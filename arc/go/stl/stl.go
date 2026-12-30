@@ -51,3 +51,16 @@ func NewSymbols() []*symbol.Symbol {
 		time.NewSymbols(),
 	)
 }
+
+// NewStoredSymbols returns NewSymbols for the reads of text that a release before v0.63
+// stored. A flow of that text can call the functions that only the compiler uses now,
+// such as `on` and `gt`.
+func NewStoredSymbols() []*symbol.Symbol {
+	syms := NewSymbols()
+	for _, s := range syms {
+		if s.Instead != "" {
+			s.Internal = false
+		}
+	}
+	return syms
+}
