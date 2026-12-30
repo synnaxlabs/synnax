@@ -441,28 +441,34 @@ var _ = Describe("Codec", func() {
 						},
 					},
 				},
-				Columns:   []v7.Column{{Key: "test_24", Size: 25.5}},
-				Group:     new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781a"))),
-				Project:   new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781b"))),
-				Gridlines: v7.Gridlines("always"),
+				Columns:      []v7.Column{{Key: "test_24", Size: 25.5}},
+				Group:        new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781a"))),
+				Project:      new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781b"))),
+				Gridlines:    v7.Gridlines("always"),
+				FrozenRow:    new(string("test_29")),
+				FrozenColumn: new(string("test_30")),
 			}),
 			Entry("zero values", v7.Table{
-				Key:       uuid.Nil(),
-				Name:      "",
-				Rows:      []v7.Row{},
-				Columns:   []v7.Column{},
-				Group:     nil,
-				Project:   nil,
-				Gridlines: v7.Gridlines(""),
+				Key:          uuid.Nil(),
+				Name:         "",
+				Rows:         []v7.Row{},
+				Columns:      []v7.Column{},
+				Group:        nil,
+				Project:      nil,
+				Gridlines:    v7.Gridlines(""),
+				FrozenRow:    nil,
+				FrozenColumn: nil,
 			}),
 			Entry("empty collections", v7.Table{
-				Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Name:      "test_2",
-				Rows:      []v7.Row{},
-				Columns:   []v7.Column{},
-				Group:     new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"))),
-				Project:   new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
-				Gridlines: v7.Gridlines("always"),
+				Key:          uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				Name:         "test_2",
+				Rows:         []v7.Row{},
+				Columns:      []v7.Column{},
+				Group:        new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"))),
+				Project:      new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
+				Gridlines:    v7.Gridlines("always"),
+				FrozenRow:    new(string("test_8")),
+				FrozenColumn: new(string("test_9")),
 			}),
 		)
 		It("should keep the stored name", func() {
@@ -749,10 +755,12 @@ func BenchmarkEncodeDecodeTable(b *testing.B) {
 				},
 			},
 		},
-		Columns:   []v7.Column{{Key: "test_24", Size: 25.5}},
-		Group:     new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781a"))),
-		Project:   new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781b"))),
-		Gridlines: v7.Gridlines("always"),
+		Columns:      []v7.Column{{Key: "test_24", Size: 25.5}},
+		Group:        new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781a"))),
+		Project:      new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781b"))),
+		Gridlines:    v7.Gridlines("always"),
+		FrozenRow:    new(string("test_29")),
+		FrozenColumn: new(string("test_30")),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -1288,10 +1296,12 @@ func FuzzDecodeTable(f *testing.F) {
 					},
 				},
 			},
-			Columns:   []v7.Column{{Key: "test_24", Size: 25.5}},
-			Group:     new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781a"))),
-			Project:   new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781b"))),
-			Gridlines: v7.Gridlines("always"),
+			Columns:      []v7.Column{{Key: "test_24", Size: 25.5}},
+			Group:        new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781a"))),
+			Project:      new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781b"))),
+			Gridlines:    v7.Gridlines("always"),
+			FrozenRow:    new(string("test_29")),
+			FrozenColumn: new(string("test_30")),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1301,13 +1311,15 @@ func FuzzDecodeTable(f *testing.F) {
 	}
 	{
 		seed := v7.Table{
-			Key:       uuid.Nil(),
-			Name:      "",
-			Rows:      []v7.Row{},
-			Columns:   []v7.Column{},
-			Group:     nil,
-			Project:   nil,
-			Gridlines: v7.Gridlines(""),
+			Key:          uuid.Nil(),
+			Name:         "",
+			Rows:         []v7.Row{},
+			Columns:      []v7.Column{},
+			Group:        nil,
+			Project:      nil,
+			Gridlines:    v7.Gridlines(""),
+			FrozenRow:    nil,
+			FrozenColumn: nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1317,13 +1329,15 @@ func FuzzDecodeTable(f *testing.F) {
 	}
 	{
 		seed := v7.Table{
-			Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Name:      "test_2",
-			Rows:      []v7.Row{},
-			Columns:   []v7.Column{},
-			Group:     new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"))),
-			Project:   new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
-			Gridlines: v7.Gridlines("always"),
+			Key:          uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			Name:         "test_2",
+			Rows:         []v7.Row{},
+			Columns:      []v7.Column{},
+			Group:        new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"))),
+			Project:      new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
+			Gridlines:    v7.Gridlines("always"),
+			FrozenRow:    new(string("test_8")),
+			FrozenColumn: new(string("test_9")),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

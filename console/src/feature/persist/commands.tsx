@@ -16,7 +16,7 @@ const ClearCommand = Command.create({
   key: "local_storage_clear",
   name: "Clear local storage",
   aliases: ["reset", "cache"],
-  icon: <Icon.Close />,
+  icon: <Icon.Eraser />,
   useOnSelect: useClear,
 });
 

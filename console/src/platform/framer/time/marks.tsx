@@ -7,36 +7,46 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "@/platform/framer/time/Timeline.css";
+
 import { type ReactElement, useId } from "react";
 
 import { CSS } from "@/platform/css";
 import { SavedData } from "@/platform/saved-data";
 
-const B = "delete-data";
+const B = "framer-timeline";
 
 /** The kind of the pieces that the ranges cover. */
 export const IN_RANGES = "ranges";
 
-/** The colors of what the delete takes and what it leaves. */
-export const COLORS = {
-  stays: "var(--pluto-primary-z)",
-  goes: "var(--pluto-error-z)",
-} as const;
+/** How the bars of one kind of data look, and what the legend calls it. */
+export interface Mark {
+  color: string;
+  name: string;
+}
+
+/** The marks of the data at the chosen time, and of the rest. */
+export interface Marks {
+  chosen: Mark;
+  rest: Mark;
+}
 
 const MAX_LINES = 60;
 
 export interface RangeMarksProps {
   timeline: SavedData.TimelineState;
   hovered?: string;
-  /** The stretches of time that the delete takes, when they get a fill. */
+  /** The stretches of chosen time, when they get a fill. */
   taken: SavedData.View[];
+  marks: Marks;
 }
 
-/** Draws the ranges behind the bars, with what the delete takes over them. */
+/** Draws the ranges behind the bars, with the chosen time over them. */
 export const RangeMarks = ({
   timeline: { layout, drawn },
   hovered,
   taken,
+  marks,
 }: RangeMarksProps): ReactElement => {
   const { view, top, bottom } = layout;
   // More lines than this read as noise, and the strip still shows each range.
@@ -63,7 +73,7 @@ export const RangeMarks = ({
           key={view.start}
           layout={layout}
           view={view}
-          color={COLORS.goes}
+          color={marks.chosen.color}
         />
       ))}
       {lined.map(({ range: { key, start, end, color } }) => (
@@ -91,13 +101,15 @@ export interface BarMarksProps {
   timeline: SavedData.TimelineState;
   taken: SavedData.View[];
   keepRanges: boolean;
+  marks: Marks;
 }
 
-/** Draws the bars, with the part that the delete takes in its own color. */
+/** Draws the bars, with the part at the chosen time in its own color. */
 export const BarMarks = ({
   timeline,
   taken,
   keepRanges,
+  marks,
 }: BarMarksProps): ReactElement => {
   const clip = useId();
   const { layout } = timeline;
@@ -116,13 +128,13 @@ export const BarMarks = ({
       </defs>
       <SavedData.Bars
         timeline={timeline}
-        color={COLORS.stays}
+        color={marks.rest.color}
         partOf={({ size }) => [0, size]}
       />
       <g clipPath={`url(#${clip})`}>
         <SavedData.Bars
           timeline={timeline}
-          color={COLORS.goes}
+          color={marks.chosen.color}
           partOf={({ size, parts }) => [
             keepRanges ? (parts.get(IN_RANGES) ?? 0) : 0,
             size,
