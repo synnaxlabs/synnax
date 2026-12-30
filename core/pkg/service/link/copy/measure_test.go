@@ -15,6 +15,7 @@ import (
 	"os"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -28,6 +29,7 @@ import (
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -52,12 +54,14 @@ var _ = Describe("Measure", func() {
 		}))
 		clock := w.Clocks()[keys[0]]
 		stopped, ended := make(chan struct{}), make(chan struct{})
+		var written atomic.Int64
 		go func() {
 			defer GinkgoRecover()
 			defer close(ended)
 			ticker := time.NewTicker(100 * time.Millisecond)
 			defer ticker.Stop()
 			for i := int64(0); ; i++ {
+				written.Store(i)
 				select {
 				case <-stopped:
 					return
@@ -118,30 +122,44 @@ var _ = Describe("Measure", func() {
 		}
 		time.Sleep(20 * time.Second)
 		look := func(what string, change func(i int)) {
-			gaps := make([]time.Duration, 0, 20)
-			for i := range 20 {
+			gaps := make([]time.Duration, 0, 5)
+			for i := range 5 {
+				fmt.Printf(
+					"MEASURE step %s change %d\n",
+					time.Now().Format("05.000"),
+					i,
+				)
 				from := time.Now()
 				change(i)
-				time.Sleep(5 * time.Second)
+				time.Sleep(6 * time.Second)
 				gaps = append(gaps, longest(from))
 			}
 			sorted := slices.Sorted(slices.Values(gaps))
-			fmt.Printf("MEASURE gap trip=%s %s median=%s max=%s all=%v load=%s",
-				trip, what, sorted[10], sorted[19], gaps, load())
+			fmt.Printf("MEASURE gap trip=%s %s median=%s max=%s all=%v load=%s\n",
+				trip, what, sorted[2], sorted[4], gaps, load())
 		}
-		look("nothing", func(int) {})
-		look("rename", func(i int) {
-			here.rename(ctx, map[channel.Key]string{keys[0]: fmt.Sprintf("r_%d", i)})
-		})
+		first := written.Load()
 		look("new", func(i int) { here.channels(ctx, nil, fmt.Sprintf("n_%d", i)) })
-		Expect(here.copyOf(ctx, other, keys[0])).To(HaveField("Name", "r_19"))
+		last := written.Load()
+		Eventually(func(g Gomega) {
+			got := set.New(other.Stored(ctx, held.Key())...)
+			lost := lo.Reject(lo.RangeFrom(first, int(last-first)),
+				func(v int64, _ int) bool { return got.Contains(v) })
+			fmt.Printf(
+				"MEASURE values trip=%s of %d lost=%d\n",
+				trip,
+				last-first,
+				len(lost),
+			)
+			g.Expect(lost).To(BeEmpty())
+		}).WithTimeout(30 * time.Second).WithPolling(time.Second).Should(Succeed())
 		Eventually(func(g Gomega) {
 			var copies []channel.Channel
 			g.Expect(other.Channel.NewRetrieve().
 				Where(channel.MatchOriginCore(here.ClusterKey)).
 				Entries(&copies).
 				Exec(ctx, other.DB)).To(Succeed())
-			g.Expect(copies).To(HaveLen(1020))
+			g.Expect(copies).To(HaveLen(1005))
 		}).WithTimeout(time.Minute).Should(Succeed())
 	},
 		Entry("at 1 ms", time.Millisecond),

@@ -176,6 +176,7 @@ type target struct {
 
 // copyTo copies to the Core with name until ctx ends, or returns errChanged.
 func (t *copyTask) copyTo(ctx context.Context, there *there, name string) error {
+	fmt.Printf("MEASURE step %s reach begins\n", time.Now().Format("05.000"))
 	to, err := t.reach(ctx, there, name)
 	if err != nil || ctx.Err() != nil {
 		return err
@@ -217,7 +218,9 @@ func (t *copyTask) copyTo(ctx context.Context, there *there, name string) error 
 		}
 		return nil
 	}, signal.RecoverWithErrOnPanic())
+	fmt.Printf("MEASURE step %s engine begins\n", time.Now().Format("05.000"))
 	err = e.Run(ctx)
+	fmt.Printf("MEASURE step %s engine ended\n", time.Now().Format("05.000"))
 	end()
 	err = errors.Combine(err, reports.Wait())
 	if errors.Is(err, engine.ErrRefused) {
@@ -269,6 +272,7 @@ func (t *copyTask) prepare(
 	there *there,
 	name string,
 ) (target, error) {
+	fmt.Printf("MEASURE step %s prepare begins\n", time.Now().Format("05.000"))
 	cluster, err := there.ClusterKey(ctx)
 	if err != nil {
 		return target{}, err
@@ -286,10 +290,12 @@ func (t *copyTask) prepare(
 	if err != nil {
 		return target{}, err
 	}
+	fmt.Printf("MEASURE step %s asks for the copies\n", time.Now().Format("05.000"))
 	copies, err := there.copies(ctx)
 	if err != nil {
 		return target{}, err
 	}
+	fmt.Printf("MEASURE step %s has the copies\n", time.Now().Format("05.000"))
 	p.paired = to.progress.pairs()
 	unknown := to.progress.know(p.here, p.stored)
 	if err = there.plan(ctx, p, copies, unknown); err != nil {
@@ -298,9 +304,11 @@ func (t *copyTask) prepare(
 	if err = there.update(ctx, p, copies); err != nil {
 		return target{}, err
 	}
+	fmt.Printf("MEASURE step %s creates\n", time.Now().Format("05.000"))
 	if err = there.create(ctx, p); err != nil {
 		return target{}, err
 	}
+	fmt.Printf("MEASURE step %s created\n", time.Now().Format("05.000"))
 	to.progress.pair(p.pairs())
 	to.placement, p.layout = p, nil
 	// The copies come first: a channel of the progress with no copy counts as deleted.
@@ -321,6 +329,10 @@ func (t *copyTask) copiesOf(
 	there *there,
 	to target,
 ) (map[channel.Key]writer.Copy, error) {
+	fmt.Printf(
+		"MEASURE step %s engine asks for the copies\n",
+		time.Now().Format("05.000"),
+	)
 	cluster, err := there.ClusterKey(ctx)
 	if err != nil {
 		return nil, err

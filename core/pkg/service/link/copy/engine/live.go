@@ -11,6 +11,7 @@ package engine
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"slices"
 	"time"
@@ -56,13 +57,16 @@ func (s *liveSender) run(ctx context.Context) (err error) {
 	defer stop()
 	s.dropped = make(map[channel.Key]telem.TimeRange)
 	s.cfg.Deletes.restart()
+	fmt.Printf("MEASURE step %s engine scans\n", time.Now().Format("05.000"))
 	if err = s.scan(ctx); err != nil {
 		return err
 	}
+	fmt.Printf("MEASURE step %s engine opens the writer\n", time.Now().Format("05.000"))
 	if err = s.open(wCtx, s.State().Positions); err != nil {
 		return err
 	}
 	defer func() { err = errors.Combine(err, s.close()) }()
+	fmt.Printf("MEASURE step %s writer is open\n", time.Now().Format("05.000"))
 	s.skipStored()
 	s.update(func(st *State) { st.Counted = true })
 	return s.serve(ctx, wCtx)
