@@ -45,7 +45,9 @@ step).
 - **Stage flows run concurrently.** Every flow executes asynchronously each cycle —
   never rely on line order within a stage for a value to be ready.
 - **No same-tick read-after-write.** A flow cannot observe a variable written on the
-  same tick. Latch on one tick, read on a later one.
+  same tick. Latch on one tick, read on a later one. The exception is `=` on a channel
+  read/write variable in a stage: every item of the stage uses the new channel on the
+  same tick, wherever the `=` line is.
 - **Stage entry ignores pre-activation writes.** Channel values written before a stage
   is active are dropped. Emit a readiness marker on entry (`1 -> a_ready`) and
   `wait_for_eq("a_ready", 1)` before driving that stage.
