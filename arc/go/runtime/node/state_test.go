@@ -2202,7 +2202,7 @@ var _ = Describe("ProgramState", func() {
 		)
 
 		It(
-			"Should report an unedged reference input as unsourced",
+			"Should report a reference input with no edge as having no source",
 			func() {
 				inter := ir.IR{Nodes: ir.Nodes{{
 					Key:  "reader",

@@ -685,31 +685,13 @@ describe("channels", () => {
       expect([moved.name, kept.name]).toEqual([`${name}_2`, pickedName]);
     });
 
-    it("should replace a deleted channel of the target with a new one", async () => {
-      const name = uniqueName("cmd");
-      const write: Record<string, number> = {};
-      const old = await client.channels.retrieve(
-        await Task.configureCommandChannel(client, write, {
-          propertiesKey: "/cmd",
-          channel: 0,
-          name,
-          dataType: "float64",
-        }),
-      );
-      await client.channels.delete(old.key);
-      const key = await Task.configureCommandChannel(client, write, {
-        propertiesKey: "/cmd",
-        channel: old.key,
-        name,
-        dataType: "float64",
+    it.each<{ target: string; dataTypes?: string[] }>([
+      {
+        target: "a target that takes some data types",
         dataTypes: ["float32", "float64"],
-      });
-      expect(key).not.toBe(old.key);
-      expect(write).toEqual({ "/cmd": key });
-      expect((await client.channels.retrieve(key)).name).toBe(name);
-    });
-
-    it("should replace a deleted channel of a target that takes any data type", async () => {
+      },
+      { target: "a target that takes any data type" },
+    ])("should replace a deleted channel of $target", async ({ dataTypes }) => {
       const name = uniqueName("cmd");
       const write: Record<string, number> = {};
       const old = await client.channels.retrieve(
@@ -726,6 +708,7 @@ describe("channels", () => {
         channel: old.key,
         name,
         dataType: "float64",
+        dataTypes,
       });
       expect(key).not.toBe(old.key);
       expect(write).toEqual({ "/cmd": key });
@@ -767,37 +750,5 @@ describe("channels", () => {
       const ch = await client.channels.retrieve(key);
       expect(ch.virtual).toBe(true);
     });
-  });
-});
-
-describe("withNewChannels", () => {
-  it("should create the channels and return the result of the deploy", async () => {
-    const name = uniqueName("deploy");
-    const key = await Task.withNewChannels(client, async (create) => {
-      const [ch] = await create([{ name, dataType: "float32" }]);
-      return ch.key;
-    });
-    const created = await client.channels.retrieve(key);
-    expect([created.name, created.virtual]).toEqual([name, false]);
-  });
-
-  it("should delete every channel that it created when the deploy fails", async () => {
-    const [first, second] = [uniqueName("deploy"), uniqueName("deploy")];
-    await expect(
-      Task.withNewChannels(client, async (create) => {
-        await create([{ name: first, dataType: "float32" }]);
-        await create([{ name: second, dataType: "float32" }]);
-        throw new Error("connection lost");
-      }),
-    ).rejects.toThrow("connection lost");
-    expect(
-      await client.channels.retrieve({ where: { name: { in: [first, second] } } }),
-    ).toEqual([]);
-  });
-
-  it("should create nothing for an empty list", async () => {
-    expect(
-      await Task.withNewChannels(client, async (create) => await create([])),
-    ).toEqual([]);
   });
 });

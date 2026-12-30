@@ -309,7 +309,7 @@ Transport::Transport(
         grpc::opcua_server::OPCUAServerRetrieveService>(pool, base_target, versions);
     this->opcua_server_dispatch = unary<
         grpc::opcua_server::DispatchRequest,
-        grpc::opcua_server::DispatchResponse,
+        google::protobuf::Empty,
         grpc::opcua_server::OPCUAServerDispatchService>(pool, base_target, versions);
     this->opcua_server_delete = unary<
         grpc::opcua_server::DeleteRequest,

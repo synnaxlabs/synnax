@@ -77,17 +77,17 @@ describe("app/nav/bar/Top", () => {
       expect(bottom(store).hover).toBe(false);
     });
 
-    it("should toggle the bottom drawer on V", async () => {
+    it("should toggle the bottom drawer on Alt+B", async () => {
       const { store } = await renderBar(<Bar.Top secondary />, withActiveProject());
       await screen.findByText("Controls", {});
-      fireEvent.keyDown(document.body, { key: "v", code: "KeyV" });
+      fireEvent.keyDown(document.body, { key: "b", code: "KeyB", altKey: true });
       await waitFor(() => expect(bottom(store).visible).toBe(true));
     });
 
-    it("should show V on the controls button", async () => {
+    it("should show Alt+B on the controls button", async () => {
       await renderBar(<Bar.Top secondary />, withActiveProject());
       const button = await screen.findByRole("button", { name: /Controls/ });
-      expect(button.textContent).toContain("V");
+      expect(button.textContent).toContain("B");
     });
 
     it("should close the drawer on a second click", async () => {

@@ -16,10 +16,8 @@ import (
 	"encoding/json/v2"
 	"reflect"
 	"regexp"
-	"strconv"
 	"uuid"
 
-	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
@@ -35,9 +33,7 @@ import (
 
 var validatePattern0 = regexp.MustCompile("^[^:[:cntrl:]]+$")
 
-var validatePattern1 = regexp.MustCompile("^/[!$-~]*$")
-
-var validatePattern2 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
+var validatePattern1 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
 
 // Key uniquely identifies an RTSP camera.
 type Key = uuid.UUID
@@ -180,30 +176,6 @@ func (u Auth) Validate() error {
 	return v.Error()
 }
 
-// Read binds a stream of a camera to a channel.
-type Read struct {
-	// Key uniquely identifies the binding within the camera.
-	Key string `json:"key" msgpack:"key"`
-	// Path is the path of one stream of the camera, with its query, such as
-	// /Streaming/Channels/101.
-	Path string `json:"path" msgpack:"path"`
-	// Channel is the channel that holds the frames of the stream.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
-}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (r Read) Validate() error {
-	v := validate.New()
-	v.NotEmptyString("key", r.Key)
-	v.NotEmptyString("path", r.Path)
-	if r.Path != "" {
-		v.Ternary("path", !validatePattern1.MatchString(string(r.Path)), "Path must start with / and hold only ASCII characters, with no space, double quote, or #")
-	}
-	v.NonZero("channel", r.Channel)
-	return v.Error()
-}
-
 // StatusDetails identifies the camera and rack that a status pertains to.
 type StatusDetails struct {
 	// Rack is the key of the rack the camera belongs to.
@@ -232,8 +204,6 @@ type Camera struct {
 	Transport tls.Transport `json:"transport" msgpack:"transport"`
 	// Auth holds the credentials that the Core connects to the camera with.
 	Auth Auth `json:"auth" msgpack:"auth"`
-	// Reads bind the streams that read tasks receive to channels.
-	Reads []Read `json:"reads" msgpack:"reads"`
 	// Status is the current connection status of the camera.
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
 	// Group is the group the camera sits in, if any.
@@ -273,13 +243,10 @@ func (c Camera) Validate() error {
 	v := validate.New()
 	v.NotEmptyString("name", c.Name)
 	if c.Name != "" {
-		v.Ternary("name", !validatePattern2.MatchString(string(c.Name)), "Name must contain text and must not start or end with a space")
+		v.Ternary("name", !validatePattern1.MatchString(string(c.Name)), "Name must contain text and must not start or end with a space")
 	}
 	v.Exec(func() error { return validate.PathedError(c.Address.Validate(), "address") })
 	v.Exec(func() error { return validate.PathedError(c.Transport.Validate(), "transport") })
 	v.Exec(func() error { return validate.PathedError(c.Auth.Validate(), "auth") })
-	for i := range c.Reads {
-		v.Exec(func() error { return validate.PathedError(c.Reads[i].Validate(), "reads", strconv.Itoa(i)) })
-	}
 	return v.Error()
 }

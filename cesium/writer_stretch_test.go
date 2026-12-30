@@ -901,9 +901,9 @@ var _ = Describe("Writer stretches", func() {
 				})).Error().To(SatisfyAll(
 					MatchError(state.ErrWriteConflict),
 					MatchError(ContainSubstring(
-						"writer of key %d starts at %d, inside its stored data",
+						"channel <%d>: writer starts at 1970-01-01T00:00:27Z, "+
+							"inside its stored data",
 						wide,
-						second(27),
 					)),
 				))
 				expectStretches(ctx, seconds(10, 20, 34, 44))

@@ -31,10 +31,10 @@ const Body = ({ rangeKey: key }: BodyProps): ReactElement => {
   const range = Ranger.use({ key });
   const pairs = Ranger.useResultMetadata({ rangeKey: key }).data ?? NO_PAIRS;
   const [adding, setAdding] = useState(false);
-  const openCreate = Range.useCreateModal();
+  const openCreateChild = Range.useCreateChildModal();
   const canCreate = Access.useCreateGranted(ranger.TYPE_RESOURCE_ID);
   const canEdit = Access.useUpdateGranted(ranger.resourceID(key));
-  const handleCreate = canCreate ? () => void openCreate({ parent: key }) : undefined;
+  const handleCreate = canCreate ? () => void openCreateChild(range) : undefined;
   const showMetadata = pairs.length > 0 || adding;
   return (
     <RecordPage.Page>

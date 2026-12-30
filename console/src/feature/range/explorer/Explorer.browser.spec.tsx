@@ -17,11 +17,14 @@ import {
   view,
 } from "@synnaxlabs/client";
 import { createTestClient, rejectRequests } from "@synnaxlabs/client/testutil";
+import { CSS } from "@synnaxlabs/lyra/css";
 import { ClockProvider } from "@synnaxlabs/lyra/hooks";
 import { List } from "@synnaxlabs/lyra/list";
-import { treatment } from "@synnaxlabs/lyra/styletest";
+import { computed, resolve, treatment } from "@synnaxlabs/lyra/styletest";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
+import { theme } from "@synnaxlabs/lyra/theme";
+import { Theming } from "@synnaxlabs/lyra/theming";
 import { color, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -32,6 +35,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { describe, expect, it, onTestFinished } from "vitest";
+import { userEvent } from "vitest/browser";
 
 import { Range } from "@/feature/range";
 import { createSiftEnvironment } from "@/feature/sift/testutil";
@@ -1068,6 +1072,34 @@ describe("range/explorer/Explorer", () => {
       expect(tip.textContent).toContain(rng.name);
       expect(tip.textContent).not.toContain("Running for");
     });
+
+    it.each([
+      ["light", theme.SYNNAX_LIGHT],
+      ["dark", theme.SYNNAX_DARK],
+    ])(
+      "should frame the bar of a range with no color as clearly as text in the %s theme",
+      async (_, spec) => {
+        const token = uniqueToken();
+        const rng = await createRange(`${token} plain`);
+        await renderExplorer();
+        await search(token);
+        fireEvent.click(await screen.findByRole("button", { name: /Timeline/ }));
+        const bar = await screen.findByLabelText(`Zoom to ${rng.name}`);
+        const parsed = theme.themeZ.parse(spec);
+        CSS.applyVars(bar, Theming.toCSSVars(parsed));
+        const { gray } = parsed.colors;
+        const fill = () => computed(bar, "background-color");
+        const tint = (percent: number) =>
+          resolve(`color-mix(in srgb, ${color.hex(gray.l9)} ${percent}%, transparent)`);
+        expect(
+          color.contrast(computed(bar, "border-top-color"), gray.l0),
+        ).toBeGreaterThanOrEqual(4.5);
+        expect(fill()).toBe(tint(22));
+        // The tooltip opens on a timer, which can fire before a slow hover returns.
+        await act(async () => await userEvent.hover(bar));
+        expect(fill()).toBe(tint(38));
+      },
+    );
 
     it("should zoom to a range on a click of its bar", async () => {
       const token = uniqueToken();
