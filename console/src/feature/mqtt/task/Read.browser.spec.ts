@@ -250,6 +250,7 @@ const awaitSavedEntries = async (
       query.isLive(cached) &&
       matches(MQTT.Task.READ_SCHEMAS.config.parse(cached.config).entries),
   );
+  // The 10 s limit of settled starts only once the Core answered the save.
   await client.tasks.settled(key);
   return await retrieveEntries(key);
 };
