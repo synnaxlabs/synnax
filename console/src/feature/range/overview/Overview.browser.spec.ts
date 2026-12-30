@@ -18,7 +18,11 @@ import { assert, describe, expect, it } from "vitest";
 import { Range } from "@/feature/range";
 import { preloadOverview, renderOverview } from "@/feature/range/overview/testutil";
 import { createTestLabel } from "@/platform/label/testutil";
-import { createTestRange, rangeColorBeside } from "@/platform/range/testutil";
+import {
+  createTestRange,
+  createTestRangeName,
+  rangeColorBeside,
+} from "@/platform/range/testutil";
 import {
   createTestClientWithGrants,
   findTagCloseButton,
@@ -383,6 +387,44 @@ describe("range/overview", () => {
       await renderOverview(parent.key, createTestClient());
       await screen.findByRole("listitem", { name: child.name });
       expect(screen.getByRole("button", { name: "Now" })).toBeTruthy();
+    });
+
+    it("should create the child of an ended range with the time of its parent", async () => {
+      const parent = await createTestRange(client);
+      await renderOverview(parent.key);
+      fireEvent.click(await screen.findByRole("button", { name: "Child range" }));
+      const name = createTestRangeName(client, "child");
+      fireEvent.change(await screen.findByLabelText("Range name"), {
+        target: { value: name },
+      });
+      fireEvent.click(await screen.findByRole("button", { name: "Create" }));
+      const child = await waitFor(async () => await client.ranges.retrieve(name));
+      expect(child.parent).toBe(parent.key);
+      expect(child.timeRange).toEqual(parent.timeRange);
+    });
+
+    it("should create the next child after the last child of an ended range", async () => {
+      const start = new TimeStamp(new Date(2026, 2, 2, 13));
+      const middle = start.add(TimeSpan.HOUR);
+      const timeRange = start.spanRange(TimeSpan.hours(2));
+      const { key } = await createTestRange(client, { timeRange });
+      await createTestRange(client, {
+        parent: key,
+        timeRange: new TimeRange(start, middle),
+      });
+      await renderOverview(key);
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Create child range" }),
+      );
+      const name = createTestRangeName(client, "child");
+      fireEvent.change(await screen.findByLabelText("Range name"), {
+        target: { value: name },
+      });
+      await screen.findByRole("button", { name: /^Start, .*14:00$/ });
+      fireEvent.click(await screen.findByRole("button", { name: "Create" }));
+      const child = await waitFor(async () => await client.ranges.retrieve(name));
+      expect(child.parent).toBe(key);
+      expect(child.timeRange).toEqual(new TimeRange(middle, timeRange.end));
     });
 
     it("should list the children of an open child newest first in the tree", async () => {
