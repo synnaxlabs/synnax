@@ -11,14 +11,17 @@
     "unused variable 'grouped'",
     "unused variable 'grouped'",
     "unused variable 'grouped'",
+    "unused variable 'grouped'",
     "unused variable 'grouped'"
   ],
   "client/py/synnax/lineplot/client.py": [
     "unused variable 'grouped'",
     "unused variable 'grouped'",
+    "unused variable 'grouped'",
     "unused variable 'grouped'"
   ],
   "client/py/synnax/log/client.py": [
+    "unused variable 'grouped'",
     "unused variable 'grouped'",
     "unused variable 'grouped'",
     "unused variable 'grouped'"
@@ -37,9 +40,11 @@
   "client/py/synnax/schematic/client.py": [
     "unused variable 'grouped'",
     "unused variable 'grouped'",
+    "unused variable 'grouped'",
     "unused variable 'grouped'"
   ],
   "client/py/synnax/schematic/symbol/client.py": [
+    "unused variable 'grouped'",
     "unused variable 'grouped'",
     "unused variable 'grouped'",
     "unused variable 'grouped'"
@@ -47,9 +52,11 @@
   "client/py/synnax/table/client.py": [
     "unused variable 'grouped'",
     "unused variable 'grouped'",
+    "unused variable 'grouped'",
     "unused variable 'grouped'"
   ],
   "client/py/synnax/video/client.py": [
+    "unused variable 'grouped'",
     "unused variable 'grouped'",
     "unused variable 'grouped'",
     "unused variable 'grouped'"
