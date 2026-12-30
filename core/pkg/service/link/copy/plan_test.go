@@ -12,6 +12,7 @@ package copy_test
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -486,6 +487,38 @@ var _ = Describe("Plan", func() {
 			Entries(&copies).
 			Exec(ctx, other.DB)).To(Succeed())
 		Expect(copies).To(HaveExactElements(HaveField("Name", "p_01")))
+	})
+
+	It("Should leave out a metric that a user moved out of its folder", func(
+		ctx SpecContext,
+	) {
+		var metrics []channel.Channel
+		Expect(here.Channel.NewRetrieve().
+			Where(channel.MatchGroups(here.Metrics.Folder())).
+			Entries(&metrics).
+			Exec(ctx, here.DB)).To(Succeed())
+		// A calculation reads the two sizes, so they cannot move into a project.
+		moved := MustBeOK(lo.Find(metrics, func(ch channel.Channel) bool {
+			return strings.HasSuffix(ch.Name, "_cpu_percentage")
+		}))
+		move := func(ctx context.Context, to *group.Key) {
+			GinkgoHelper()
+			Expect(here.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return here.Channel.NewWriter(tx).SetGroup(ctx, to, moved.Key())
+			})).To(Succeed())
+		}
+		DeferCleanup(move, moved.Group)
+		move(ctx, &tanks)
+		DeferCleanup(here.start(ctx, here.newTask(ctx, "Copy", wholeCore(line))))
+		here.arrive(ctx, other, channel.Keys{p01}, 1, 2, 3)
+		Expect(here.copyOf(ctx, other, moved.Key())).Error().
+			To(MatchError(query.ErrNotFound))
+		cfg := wholeCore(line)
+		cfg.Sources = append(cfg.Sources, linkcopy.Source{
+			Item: item(moved.Key()), Every: 1,
+		})
+		Expect(here.factory.Plan(ctx, cfg)).Error().
+			To(invalid(moved.Name + " is a metric of this Core"))
 	})
 
 	It("Should refuse a source of the metrics, folder and channel", func(

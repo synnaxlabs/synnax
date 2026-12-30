@@ -110,6 +110,7 @@ func (s *sender) reopen(ctx context.Context) {
 		Task:       s.Task,
 		// The folder is that of the running Core.
 		MetricsFolder: s.Metrics.Folder,
+		IsMetric:      s.Metrics.IsMetric,
 		SaveInterval:  s.saveInterval,
 		Retry:         breaker.Config{BaseInterval: 10 * time.Millisecond},
 	}))
@@ -756,11 +757,13 @@ var _ = Describe("Copy", func() {
 				Where(link.MatchKeys(down)).
 				Entry(&l).
 				Exec(ctx, here.DB)).To(Succeed())
+			dial, ok := l.Route.Variant.(link.DialRoute)
+			Expect(ok).To(BeTrue())
 			Expect(here.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return here.Link.NewWriter(tx).Apply(ctx, line, link.NewSetAction(
 					link.SetPayload{
 						Path:  []string{"route", "address"},
-						Value: l.Route.Variant.(link.DialRoute).Address,
+						Value: dial.Address,
 					},
 				))
 			})).To(Succeed())
