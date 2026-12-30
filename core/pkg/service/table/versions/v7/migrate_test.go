@@ -19,6 +19,7 @@ import (
 	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
 	v6 "github.com/synnaxlabs/synnax/pkg/service/table/versions/v6"
 	v7 "github.com/synnaxlabs/synnax/pkg/service/table/versions/v7"
+	servicetext "github.com/synnaxlabs/synnax/pkg/service/text/versions/v0"
 	color "github.com/synnaxlabs/x/color/versions/v2"
 	colorv3 "github.com/synnaxlabs/x/color/versions/v3"
 	"github.com/synnaxlabs/x/defaults"
@@ -36,16 +37,25 @@ var _ = Describe("MigrateCellConfig", func() {
 	noBands := colorv3.Scale{Bands: []colorv3.Band{}}
 	var sparkline v7.Sparkline
 	sparkline.SetDefaults()
+	style := func(size uint8, weight uint16) servicetext.Ref {
+		return servicetext.Ref{
+			Variant: servicetext.FixedRef{Size: size, Weight: weight},
+		}
+	}
 	DescribeTable("Should store each cell color as a fixed color",
 		func(ctx SpecContext, old v6.CellConfig, expected v7.CellConfig) {
 			Expect(v7.MigrateCellConfig(ctx, old)).To(Equal(expected))
 		},
 		Entry("text with colors",
 			v6.CellConfig{Variant: v6.TextCellConfig{
-				Value: "Pressure", FillColor: &c, TextColor: &c,
+				Value:     "Pressure",
+				Level:     text.LevelH1,
+				Weight:    250,
+				FillColor: &c,
+				TextColor: &c,
 			}},
 			v7.CellConfig{Variant: v7.TextCellConfig{
-				Value: "Pressure", TextColor: fixed,
+				Value: "Pressure", TextColor: fixed, TextStyle: style(33, 250),
 			}},
 		),
 		Entry("value with colors",
@@ -70,7 +80,7 @@ var _ = Describe("MigrateCellConfig", func() {
 				Units:            "psi",
 				Redline:          noBands,
 				TextColor:        fixed,
-				Level:            text.LevelH2,
+				TextStyle:        style(27, 400),
 				Sparkline:        sparkline,
 			}},
 		),
@@ -90,12 +100,15 @@ var _ = Describe("MigrateCellConfig", func() {
 				Redline: colorv3.Scale{Bands: []colorv3.Band{
 					{Key: "b", Threshold: 7, Color: c},
 				}},
+				TextStyle: style(13, 400),
 				Sparkline: sparkline,
 			}},
 		),
 		Entry("text with absent colors",
 			v6.CellConfig{Variant: v6.TextCellConfig{Value: "Pressure"}},
-			v7.CellConfig{Variant: v7.TextCellConfig{Value: "Pressure"}},
+			v7.CellConfig{Variant: v7.TextCellConfig{
+				Value: "Pressure", TextStyle: style(13, 400),
+			}},
 		),
 		Entry("value with absent colors",
 			v6.CellConfig{Variant: v6.ValueCellConfig{Channel: 1, StalenessTimeout: 5}},
@@ -104,9 +117,55 @@ var _ = Describe("MigrateCellConfig", func() {
 				RollingAverage:   1,
 				StalenessTimeout: 30 * telem.Second,
 				Redline:          noBands,
+				TextStyle:        style(13, 400),
 				Sparkline:        sparkline,
 			}},
 		),
+	)
+	DescribeTable("Should store the level and the weight of a text as they drew",
+		func(
+			ctx SpecContext,
+			level text.Level,
+			weight float64,
+			expected servicetext.Ref,
+		) {
+			got := MustSucceed(v7.MigrateCellConfig(ctx, v6.CellConfig{
+				Variant: v6.TextCellConfig{Level: level, Weight: weight},
+			}))
+			Expect(got.Variant).To(Equal(v7.TextCellConfig{TextStyle: expected}))
+		},
+		Entry("h1", text.LevelH1, 400.0, style(33, 400)),
+		Entry("h2", text.LevelH2, 500.0, style(27, 500)),
+		Entry("h3", text.LevelH3, 600.0, style(21, 600)),
+		Entry("h4", text.LevelH4, 700.0, style(16, 700)),
+		Entry("h5", text.LevelH5, 400.0, style(14, 400)),
+		Entry("p", text.LevelP, 400.0, style(13, 400)),
+		Entry("small", text.LevelSmall, 400.0, style(12, 400)),
+		Entry("tiny", text.LevelTiny, 400.0, style(11, 400)),
+		Entry("a level that is not valid", text.Level("h9"), 600.0, style(13, 600)),
+		Entry("the least weight", text.LevelH5, 1.0, style(14, 1)),
+		Entry("the largest weight", text.LevelH5, 1000.0, style(14, 1000)),
+		Entry("a fraction of a weight", text.LevelH5, 449.6, style(14, 450)),
+		Entry("no weight", text.LevelH5, 0.0, style(14, 400)),
+		Entry("a weight that is too large", text.LevelH5, 1e6, style(14, 400)),
+		Entry("NaN", text.LevelH5, math.NaN(), style(14, 400)),
+	)
+	DescribeTable("Should store the level of a value with the weight that it drew in",
+		func(ctx SpecContext, level text.Level, expected servicetext.Ref) {
+			got := MustSucceed(v7.MigrateCellConfig(ctx, v6.CellConfig{
+				Variant: v6.ValueCellConfig{Level: level},
+			}))
+			Expect(got.Variant).To(HaveField("TextStyle", Equal(expected)))
+		},
+		Entry("h1", text.LevelH1, style(33, 400)),
+		Entry("h2", text.LevelH2, style(27, 400)),
+		Entry("h3", text.LevelH3, style(21, 400)),
+		Entry("h4", text.LevelH4, style(16, 400)),
+		Entry("h5", text.LevelH5, style(14, 400)),
+		Entry("p", text.LevelP, style(13, 400)),
+		Entry("small", text.LevelSmall, style(12, 400)),
+		Entry("tiny", text.LevelTiny, style(11, 400)),
+		Entry("a level that is not valid", text.Level("h9"), style(13, 400)),
 	)
 	DescribeTable("Should store the staleness timeout in seconds as a span",
 		func(ctx SpecContext, seconds float64, expected telem.TimeSpan) {
