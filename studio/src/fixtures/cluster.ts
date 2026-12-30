@@ -15,6 +15,7 @@ import {
   TimeStamp,
   user,
 } from "@synnaxlabs/client";
+import { errors } from "@synnaxlabs/x";
 
 import { connect, type ConnectionOptions } from "@/fixtures/client";
 
@@ -257,7 +258,7 @@ export const createUsers = async (
         });
     } catch (err) {
       await client.users.delete(users.map((u) => u.key));
-      throw err;
+      throw errors.fromUnknown(err);
     }
   } finally {
     await client.close();
