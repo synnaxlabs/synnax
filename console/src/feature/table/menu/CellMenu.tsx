@@ -11,6 +11,7 @@ import { Menu } from "@synnaxlabs/lyra/menu";
 import { Table } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
+import { AlignItems } from "@/feature/table/menu/AlignItems";
 import { ArrangeItems } from "@/feature/table/menu/ArrangeItems";
 import { ChangeVariantItem } from "@/feature/table/menu/ChangeVariantItem";
 import { OpenLinePlotItem } from "@/feature/table/menu/OpenLinePlotItem";
@@ -35,7 +36,9 @@ export const CellMenu = (): ReactElement => {
       <Table.Menu.SelectAllItem />
       <Menu.Divider />
       <Table.Menu.InsertItems />
+      <Table.Menu.FreezeItems />
       <Menu.Divider />
+      <AlignItems />
       <ArrangeItems />
       <Table.Menu.EditTextItem />
       <ChangeVariantItem />

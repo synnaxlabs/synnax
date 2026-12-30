@@ -355,7 +355,7 @@ func (s *Service) openShared(
 		if err == nil {
 			c.member.w = w
 		} else {
-			delete(c.entry.members, c.member.subject.Key)
+			c.entry.members.Remove(c.member)
 		}
 		close(c.member.ready)
 		c.entry.mu.Unlock()

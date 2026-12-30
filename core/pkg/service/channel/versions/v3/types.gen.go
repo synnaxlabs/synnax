@@ -36,9 +36,6 @@ type LocalKey = v2.LocalKey
 // and no invisible character. A name is unique in its group.
 type Name = v2.Name
 
-// CommandStatePair is the pair of channels that writes to one port.
-type CommandStatePair = v2.CommandStatePair
-
 // Tombstone keeps the path of a deleted channel that a display still holds, so a
 // channel made at the path later can take its place.
 type Tombstone = v2.Tombstone

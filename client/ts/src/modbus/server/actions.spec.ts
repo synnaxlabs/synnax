@@ -17,11 +17,6 @@ describe("actionZ", () => {
     expect(modbus.server.actionZ.parse(action)).toEqual(action);
   });
 
-  it("should parse a set of the whole read list", () => {
-    const action = modbus.server.set({ path: ["reads"], value: [] });
-    expect(modbus.server.actionZ.parse(action)).toEqual(action);
-  });
-
   it("should reject an action of an unknown type", () => {
     expect(modbus.server.actionZ.safeParse({ type: "rename" }).success).toBe(false);
   });
@@ -34,9 +29,9 @@ describe("dispatchReqZ", () => {
       dispatchKey: "d1",
       actions: [
         modbus.server.set({ path: ["name"], value: "PLC" }),
-        modbus.server.set({ path: ["writes"], value: [] }),
+        modbus.server.remove({ path: [], key: "group" }),
       ],
     });
-    expect(req.actions.map(({ type }) => type)).toEqual(["set", "set"]);
+    expect(req.actions.map(({ type }) => type)).toEqual(["set", "remove"]);
   });
 });

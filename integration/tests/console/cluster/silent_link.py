@@ -25,7 +25,12 @@ class SilentLink(ConsoleCase):
         states = self.create_enumeration(f"states_of_{state}", ["Open", "Closed"])
         schematic = self.console.pages.create(Schematic, f"silent_link_{state}")
         self._cleanup_pages.append(schematic.page_name)
-        readout = Readout(label="State", channel_name=state, enumeration=states.name)
+        readout = Readout(
+            label="State",
+            channel_name=state,
+            stale_timeout=5,
+            enumeration=states.name,
+        )
         schematic.create_symbol(readout)
         readout.move(delta_x=200, delta_y=0)
         select = Select(label="Command", channel_name=command, enumeration=states.name)
@@ -42,8 +47,7 @@ class SilentLink(ConsoleCase):
         link = self.proxies[0]
         link.stall()
         self.write(state, 2)
-        # An operator must see that the state on the screen is not live. The default
-        # stale timeout is 5 s.
+        # An operator must see that the state on the screen is not live.
         readout.stale_indicator.wait_for(state="visible", timeout=10000)
         assert readout.get_name() == "Open", "No new state can cross a silent link"
 

@@ -351,7 +351,7 @@ describe("Sample project", () => {
     }
   });
 
-  it("should move the schematic out of its group on a reset", async () => {
+  it("should move the schematic out of its folder on a reset", async () => {
     const { sample, open, waitForOpened } = await openFromPalette();
     const folder = await client.groups.create({
       parent: project.resourceID(sample.project),

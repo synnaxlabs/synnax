@@ -502,44 +502,6 @@ public:
         int32 lineGrouping
     ) override;
 
-    int32 CreateLinScale(
-        const char name[],
-        float64 slope,
-        float64 yIntercept,
-        int32 preScaledUnits,
-        const char scaledUnits[]
-    ) override;
-
-    int32 CreateMapScale(
-        const char name[],
-        float64 prescaledMin,
-        float64 prescaledMax,
-        float64 scaledMin,
-        float64 scaledMax,
-        int32 preScaledUnits,
-        const char scaledUnits[]
-    ) override;
-
-    int32 CreatePolynomialScale(
-        const char name[],
-        const float64 forwardCoeffs[],
-        uInt32 numForwardCoeffsIn,
-        const float64 reverseCoeffs[],
-        uInt32 numReverseCoeffsIn,
-        int32 preScaledUnits,
-        const char scaledUnits[]
-    ) override;
-
-    int32 CreateTableScale(
-        const char name[],
-        const float64 prescaledVals[],
-        uInt32 numPrescaledValsIn,
-        const float64 scaledVals[],
-        uInt32 numScaledValsIn,
-        int32 preScaledUnits,
-        const char scaledUnits[]
-    ) override;
-
     int32 CreateTask(const char sessionName[], TaskHandle *task) override;
 
     int32 GetChanAttributeInt32(
@@ -721,10 +683,6 @@ private:
     using CreateCITwoEdgeSepChanPtr = decltype(&DAQmxCreateCITwoEdgeSepChan);
     using CreateDIChanPtr = decltype(&DAQmxCreateDIChan);
     using CreateDOChanPtr = decltype(&DAQmxCreateDOChan);
-    using CreateLinScalePtr = decltype(&DAQmxCreateLinScale);
-    using CreateMapScalePtr = decltype(&DAQmxCreateMapScale);
-    using CreatePolynomialScalePtr = decltype(&DAQmxCreatePolynomialScale);
-    using CreateTableScalePtr = decltype(&DAQmxCreateTableScale);
     using CreateTaskPtr = decltype(&DAQmxCreateTask);
     using GetChanAttributeInt32Ptr = decltype(&DAQmxGetChanAttribute);
     using GetDeviceAttributeDoublePtr = decltype(&DAQmxGetDeviceAttribute);
@@ -793,10 +751,6 @@ private:
         CreateCITwoEdgeSepChanPtr CreateCITwoEdgeSepChan;
         CreateDIChanPtr CreateDIChan;
         CreateDOChanPtr CreateDOChan;
-        CreateLinScalePtr CreateLinScale;
-        CreateMapScalePtr CreateMapScale;
-        CreatePolynomialScalePtr CreatePolynomialScale;
-        CreateTableScalePtr CreateTableScale;
         CreateTaskPtr CreateTask;
         GetChanAttributeInt32Ptr GetChanAttributeInt32;
         GetDeviceAttributeDoublePtr GetDeviceAttributeDouble;
