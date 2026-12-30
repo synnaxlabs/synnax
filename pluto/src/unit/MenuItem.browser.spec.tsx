@@ -111,7 +111,9 @@ describe("Unit.MenuItem", () => {
       b: { channel: bar, units: "" },
     });
     await userEvent.click(units(c));
-    await expect.element(c.getByRole("option", { name: /^kPa/ })).toBeVisible();
+    await expect
+      .element(c.getByRole("option", { name: /^Unit of each channel/ }))
+      .toBeVisible();
     expect(c.getByRole("option", { selected: true }).query()).toBeNull();
   });
 

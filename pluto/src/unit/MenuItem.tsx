@@ -105,7 +105,7 @@ export const MenuItem = <K extends string, T extends Target>({
             footer={
               <Select.Item itemKey="" textValue="Auto" {...CLOSES}>
                 <Icon.Auto />
-                {sharedOf(sources)}
+                {sharedOf(sources) ?? "Unit of each channel"}
                 <Input.AutoBadge />
               </Select.Item>
             }
