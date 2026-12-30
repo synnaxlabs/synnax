@@ -14,6 +14,7 @@ import (
 
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
+	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/cesium/internal/store"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
@@ -36,37 +37,42 @@ func TimesWithData(
 	// The registered count keeps each part that the read of parts uses.
 	count := e.Register()
 	defer e.Unregister(count)
-	return timesWithDataOf(e, key, tr)
+	var ranges []telem.TimeRange
+	err := eachRange(e, key, tr, func(_ state.Range, next telem.TimeRange) {
+		if n := len(ranges); n > 0 && next.Start <= ranges[n-1].End {
+			ranges[n-1].End = next.End
+			return
+		}
+		ranges = append(ranges, next)
+	})
+	return ranges, err
 }
 
-func timesWithDataOf(
+// eachRange calls f with each committed range of key in tr, in time order, and the part
+// of its time range in tr. It calls f for no range when it cannot read a part.
+func eachRange(
 	e *store.Engine,
 	key channel.Key,
 	tr telem.TimeRange,
-) ([]telem.TimeRange, error) {
+	f func(r state.Range, tr telem.TimeRange),
+) error {
 	m := checkpoint.Merge{Channel: e.LoadChannel(key)}
 	if m.Channel == nil {
-		return nil, nil
+		return nil
 	}
 	if m.Channel.Oldest != 0 {
 		var err error
 		m.Window, err = e.Ckpt.Cache().Window(m.Channel, tr.Start, tr.End-1)
 		if err != nil {
-			return nil, errors.Wrapf(
+			return errors.Wrapf(
 				err,
 				"failed to read the time ranges of channel %d in parts",
 				key,
 			)
 		}
 	}
-	var ranges []telem.TimeRange
 	for r, ok := m.SeekGE(tr.Start); ok && r.Start < tr.End; r, ok = m.Next(r) {
-		next := r.TimeRange().Intersection(tr)
-		if n := len(ranges); n > 0 && next.Start <= ranges[n-1].End {
-			ranges[n-1].End = next.End
-			continue
-		}
-		ranges = append(ranges, next)
+		f(r, r.TimeRange().Intersection(tr))
 	}
-	return ranges, nil
+	return nil
 }

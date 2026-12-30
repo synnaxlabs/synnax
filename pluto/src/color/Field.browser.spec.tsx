@@ -558,11 +558,17 @@ describe("Color.Field", () => {
         const { result } = await renderField();
         openPicker(result);
         fireEvent.click(await screen.findByRole("button", { name: "Create palette" }));
+        const field = screen.getByLabelText("Palette name");
+        const cancel = screen.getByRole("button", { name: "Cancel" });
+        const offset = (): number =>
+          cancel.getBoundingClientRect().top - field.getBoundingClientRect().top;
+        const before = offset();
         enterPaletteName(palette.name);
         expect(
           await screen.findByText(`A palette named ${palette.name} already exists`),
         ).toBeTruthy();
-        expect(screen.getByLabelText("Palette name")).toBeTruthy();
+        expect(field.isConnected).toBe(true);
+        expect(offset()).toBe(before);
       });
 
       it("should keep the picker open and focus Create palette on Escape", async () => {

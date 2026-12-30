@@ -23,7 +23,7 @@ export interface FieldsProps extends Pick<Input.TextProps, "autoFocus"> {}
  */
 export const Fields = (props: FieldsProps): ReactElement => (
   <Flex.Box x align="end" gap="medium">
-    <Form.Field path={createFormPath.color} showLabel={false} padHelpText={false}>
+    <Form.Field path={createFormPath.color} showLabel={false}>
       {(p) => <Color.Swatch aria-label="Label color" {...p} />}
     </Form.Field>
     <Form.TextField path={createFormPath.name} grow inputProps={props} />

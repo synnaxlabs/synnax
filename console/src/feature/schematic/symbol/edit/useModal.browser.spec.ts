@@ -30,7 +30,6 @@ import {
   getListItem,
   getListOf,
   getOverlayHandles,
-  getPaintDialog,
   getPaintHex,
   getPreviewHitBoxes,
   getPreviewShape,
@@ -271,7 +270,7 @@ const getPaint = (label: string): HTMLElement =>
 // openPaint opens the paint of label, and returns its dialog.
 const openPaint = async (label: string) => {
   fireEvent.click(getPaint(label));
-  return within(await waitFor(getPaintDialog));
+  return within(await screen.findByRole("dialog", { name: `Options for ${label}` }));
 };
 
 const getCheckbox = (label: string): HTMLInputElement =>
@@ -281,7 +280,8 @@ const getCheckbox = (label: string): HTMLInputElement =>
 // the item of name.
 const findPartAction = async (name: string): Promise<HTMLElement> => {
   fireEvent.click(within(getInspector()).getByRole("button", { name: "More" }));
-  return await screen.findByRole("menuitem", { name });
+  const menu = await screen.findByRole("dialog", { name: "Part actions" });
+  return await within(menu).findByRole("menuitem", { name });
 };
 
 describe("Schematic.Symbol.Edit.useModal", () => {

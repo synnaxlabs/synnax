@@ -81,6 +81,9 @@ export const derive = (
     alignment,
     alignmentMultiple: s.alignmentMultiple,
     clock: s.clock,
+    unitKey: s.unitKey,
+    unit: s.unit,
+    targetUnit: s.targetUnit,
     trusted: true,
   });
 

@@ -236,7 +236,7 @@ describe("Sift.Range.useUploadModal", () => {
     const tr = new TimeRange(TimeStamp.seconds(1), TimeStamp.seconds(2));
     await openModal("Hotfire plot", tr.numeric);
     expect(await screen.findByText("Upload Hotfire plot to Sift")).toBeTruthy();
-    const start = tr.start.toString("dateTime", "local");
+    const start = tr.start.toString("dateTime", "local", TimeStamp.now());
     expect(screen.getByText(start, { exact: false })).toBeTruthy();
     const cmd = await (await fillAndUpload(scan, dev, data)).answered;
     expect(cmd.args).toEqual({
