@@ -68,7 +68,7 @@ var _ = svctestutil.DescribeNames(func(
 			return err
 		},
 		NumberDuplicateNames: svc.NumberDuplicateNames,
-		NameMigration:        v5.NameMigration,
+		NameMigration:        v5.NewNameMigration(env.Status),
 		EmptyName:            "Task",
 	}
 })

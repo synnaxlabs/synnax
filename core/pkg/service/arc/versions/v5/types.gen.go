@@ -14,6 +14,7 @@ package v5
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"regexp"
 	"strconv"
 	"uuid"
 
@@ -21,10 +22,13 @@ import (
 	v4 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v4"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
 )
+
+var validatePattern0 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
 
 // Key is a unique identifier for an Arc module.
 type Key = v4.Key
@@ -65,11 +69,7 @@ type Base struct {
 	// Key is the unique identifier for this module.
 	Key Key `json:"key" msgpack:"key"`
 	// Name is a human-readable name for the module.
-	Name string `json:"name" msgpack:"name"`
-	// Source is the Arc's source code, written as text or drawn as a graph.
-	Source Source `json:"source" msgpack:"source"`
-	// Directory is the key of the directory that holds the Arc.
-	Directory *uuid.UUID `json:"directory,omitzero" msgpack:"directory,omitempty"`
+	Name resource.Name `json:"name" msgpack:"name"`
 	// Reads are the channels that the Arc reads, as the last compile of its source that
 	// succeeded found them. A graph holds only the channels its functions read, since
 	// each node config holds its own.
@@ -80,6 +80,10 @@ type Base struct {
 	Writes []channel.Key `json:"writes" msgpack:"writes"`
 	// Project is the project that holds the Arc. Absent when the Arc is global.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
+	// Source is the Arc's source code, written as text or drawn as a graph.
+	Source Source `json:"source" msgpack:"source"`
+	// Directory is the key of the directory that holds the Arc.
+	Directory *uuid.UUID `json:"directory,omitzero" msgpack:"directory,omitempty"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -92,6 +96,9 @@ func (b *Base) SetDefaults() {
 func (b Base) Validate() error {
 	v := validate.New()
 	v.NotEmptyString("name", b.Name)
+	if b.Name != "" {
+		v.Ternary("name", !validatePattern0.MatchString(string(b.Name)), "Name must contain text and must not start or end with a space")
+	}
 	v.Exec(func() error { return validate.PathedError(b.Source.Validate(), "source") })
 	return v.Error()
 }

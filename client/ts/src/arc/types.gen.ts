@@ -163,7 +163,7 @@ const cursorZSchema = z.object({
   /** key is the key of the arc at the position. */
   key: keyZ,
   /** name is the name of the arc at the position, when the order sorts by it. */
-  name: z.string().optional(),
+  name: resource.nameZ.optional(),
 });
 type CursorZSchema = typeof cursorZSchema;
 export interface CursorZ extends CursorZSchema {}
@@ -174,11 +174,7 @@ const baseZSchema = z.object({
   /** key is the unique identifier for this module. */
   key: keyZ.default(uuid.create),
   /** name is a human-readable name for the module. */
-  name: z.string().min(1, "Name is required"),
-  /** source is the Arc's source code, written as text or drawn as a graph. */
-  source: sourceZ.prefault({ mode: "text" }),
-  /** directory is the key of the directory that holds the Arc. */
-  directory: z.uuid().optional(),
+  name: resource.nameZ.min(1, "Name is required"),
   /**
    * reads are the channels that the Arc reads, as the last compile of its source that
    * succeeded found them. A graph holds only the channels its functions read, since
@@ -193,6 +189,10 @@ const baseZSchema = z.object({
   writes: channel.keyZ.array().default(() => []),
   /** project is the project that holds the Arc. Absent when the Arc is global. */
   project: project.keyZ.optional(),
+  /** source is the Arc's source code, written as text or drawn as a graph. */
+  source: sourceZ.prefault({ mode: "text" }),
+  /** directory is the key of the directory that holds the Arc. */
+  directory: z.uuid().optional(),
 });
 type BaseZSchema = typeof baseZSchema;
 export interface BaseZ extends BaseZSchema {}

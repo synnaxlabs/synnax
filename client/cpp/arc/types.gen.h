@@ -20,6 +20,7 @@
 
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/resource/id.h"
+#include "client/cpp/resource/types.gen.h"
 #include "client/cpp/status/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
@@ -162,7 +163,7 @@ struct Cursor {
     /// @brief key is the key of the arc at the position.
     Key key;
     /// @brief name is the name of the arc at the position, when the order sorts by it.
-    std::optional<std::string> name;
+    std::optional<::synnax::resource::Name> name;
 
     static Cursor parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -257,11 +258,7 @@ struct Base {
     /// @brief key is the unique identifier for this module.
     Key key;
     /// @brief name is a human-readable name for the module.
-    std::string name;
-    /// @brief source is the Arc's source code, written as text or drawn as a graph.
-    Source source = Source{std::in_place_type<TextSource>};
-    /// @brief directory is the key of the directory that holds the Arc.
-    std::optional<x::uuid::UUID> directory;
+    ::synnax::resource::Name name;
     /// @brief reads are the channels that the Arc reads, as the last compile of its
     /// source that succeeded found them. A graph holds only the channels its functions
     /// read, since each node config holds its own.
@@ -270,6 +267,10 @@ struct Base {
     /// source that succeeded found them. A graph holds only the channels its functions
     /// write, since each node config holds its own.
     std::vector<::synnax::channel::Key> writes = {};
+    /// @brief source is the Arc's source code, written as text or drawn as a graph.
+    Source source = Source{std::in_place_type<TextSource>};
+    /// @brief directory is the key of the directory that holds the Arc.
+    std::optional<x::uuid::UUID> directory;
 
     static Base parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
