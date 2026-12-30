@@ -320,14 +320,14 @@ describe("Tooltip.Panel", () => {
       expect(within(tooltip).getByText("On click delay")).not.toBeNull();
       expect(within(tooltip).getByText("250ms")).not.toBeNull();
       expect(within(tooltip).getByText("Stale timeout")).not.toBeNull();
-      expect(within(tooltip).getByText("5s")).not.toBeNull();
+      expect(within(tooltip).getByText("30s")).not.toBeNull();
     });
 
     it("should draw channels, data types, and settings in the text font", async () => {
       const ch = await createChannel();
       renderTooltip(Node.createConfig({ variant: "readout", channel: ch.key }));
       const tooltip = await findTooltip();
-      for (const text of [ch.name, "f32", "5s"])
+      for (const text of [ch.name, "f32", "30s"])
         expect(treatment(within(tooltip).getByText(text)), text).toBe("prose");
     });
 

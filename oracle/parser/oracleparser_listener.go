@@ -169,6 +169,9 @@ type OracleParserListener interface {
 	// EnterFilterBody is called when entering the filterBody production.
 	EnterFilterBody(c *FilterBodyContext)
 
+	// EnterConstDef is called when entering the constDef production.
+	EnterConstDef(c *ConstDefContext)
+
 	// ExitSchema is called when exiting the schema production.
 	ExitSchema(c *SchemaContext)
 
@@ -321,4 +324,7 @@ type OracleParserListener interface {
 
 	// ExitFilterBody is called when exiting the filterBody production.
 	ExitFilterBody(c *FilterBodyContext)
+
+	// ExitConstDef is called when exiting the constDef production.
+	ExitConstDef(c *ConstDefContext)
 }

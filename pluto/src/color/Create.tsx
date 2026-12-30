@@ -231,7 +231,7 @@ const Add = (): ReactElement => {
       tooltip="Create color"
       aria-label={`Create a color in ${palette.name}`}
       onClick={(e) =>
-        open("New color", <CreateView palette={palette.key} />, e.currentTarget)
+        open("Create color", <CreateView palette={palette.key} />, e.currentTarget)
       }
     >
       <Icon.Add />
@@ -265,7 +265,7 @@ export const SaveToLibrary = (): ReactElement => {
   return (
     <Button.CreateListItem
       size="small"
-      onClick={(e) => open("New color", <CreateView />, e.currentTarget)}
+      onClick={(e) => open("Create color", <CreateView />, e.currentTarget)}
     >
       Save to library
     </Button.CreateListItem>

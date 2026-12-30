@@ -2,8 +2,8 @@
 
 ## Shared items
 
-- A shared item is a record that many places use: a named color, an enumeration, a
-  scale, a label, or an ICD message.
+- A shared item is a record that many places use: a named color, a text style, an
+  enumeration, a scale, a label, or an ICD message.
 - A user never needs to leave the field to create or edit a shared item. The Library is
   still a full editor for every type: create, edit, find, and delete, and, where the
   type supports them, see what uses an item and Replace with.
@@ -20,7 +20,7 @@
   The draft stays in the picker when the picker already edits that kind of value, as the
   color picker does. Otherwise it opens the create modal, as for a label or an
   enumeration. The modal asks before Esc or a click outside discards a changed draft.
-- A scale is the exception: **New scale** in an input makes the record at once, named
+- A scale is the exception: **Create scale** in an input makes the record at once, named
   after the channel, and its fields show in the form under the picker and save as the
   user types. Most scales belong to one sensor, so a draft would put a dialog between
   the user and a few numbers. When the user picks another scale or none before an edit

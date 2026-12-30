@@ -86,7 +86,9 @@ export const useValues = (
   const keys = unique
     .unique(refs.flatMap((ref) => (ref?.type === "named" ? [ref.key] : [])))
     .sort();
-  const named = new Map((useResultAmong({ keys }).data ?? []).map((c) => [c.key, c]));
+  // With no named color, a query would render the caller again when the list loads.
+  const { data } = useResultAmong(keys.length === 0 ? null : { keys });
+  const named = new Map((data ?? []).map((c) => [c.key, c]));
   return refs.map((ref) =>
     ref == null ? undefined : aetherColor.resolve(ref, named, t),
   );

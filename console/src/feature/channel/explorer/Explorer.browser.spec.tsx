@@ -32,7 +32,7 @@ import { Haul } from "@synnaxlabs/lyra/haul";
 import { Synnax } from "@synnaxlabs/pluto";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Channel } from "@/feature/channel";
 import {
@@ -43,8 +43,9 @@ import {
   readProgram,
 } from "@/feature/channel/testutil";
 import { Group } from "@/feature/group";
+import { findDownloadDialog } from "@/platform/framer/testutil";
 import { Modals } from "@/platform/modals";
-import { findLastButton } from "@/platform/modals/testutil";
+import { findButton, findLastButton } from "@/platform/modals/testutil";
 import { Task } from "@/platform/task";
 import { createRegistry } from "@/platform/task/testutil";
 import { Tree } from "@/platform/tree";
@@ -52,6 +53,7 @@ import { View } from "@/platform/view";
 import { createTabWrapper } from "@/platform/view/testutil";
 import {
   awaitTextEditingElement,
+  captureBrowserDownloads,
   commitTextEdit,
   createTestClientWithGrants,
   openSubmenu,
@@ -476,16 +478,28 @@ describe("channel explorer", () => {
         return { a, b, live, apart, folder };
       };
 
-      /** Picks the item of the group, and expects the dialog on its channels. */
+      afterEach(() => {
+        vi.restoreAllMocks();
+      });
+
+      /** Picks the item of the group, and expects a file of its channels. */
       const expectDownload = async (
         heading: HTMLElement,
         name: string,
         selected: number,
       ): Promise<void> => {
+        const downloads = captureBrowserDownloads();
         fireEvent.contextMenu(heading);
         fireEvent.click(await screen.findByText("Download data"));
-        await screen.findByText(`Download data for ${name}`);
+        await findDownloadDialog();
         await screen.findByText(`${selected} selected`);
+        const button = findButton("Download");
+        await waitFor(() =>
+          expect(button.getAttribute("aria-disabled")).not.toBe("true"),
+        );
+        fireEvent.click(button);
+        await waitFor(() => expect(downloads.anchors).toHaveLength(1));
+        expect(downloads.anchors[0].download).toBe(`${name}.csv`);
       };
 
       it("should download the channels of a folder", async () => {
@@ -972,7 +986,7 @@ describe("channel explorer", () => {
       const { release, sent } = holdRequests(viewer, "/group/retrieve");
       await renderExplorer(shown, { viewer });
       await waitFor(() => expect(sent()).toBeGreaterThan(0));
-      expect(screen.queryByText("Deleted group")).toBeNull();
+      expect(screen.queryByText("Deleted folder")).toBeNull();
       release();
       expect(await screen.findByText(inner.name)).toBeTruthy();
     });
@@ -987,8 +1001,8 @@ describe("channel explorer", () => {
       // unreachable.
       failRequests(viewer, "/group/retrieve", new Unreachable());
       await renderExplorer(shown, { viewer });
-      expect(await screen.findByText("Unavailable group")).toBeTruthy();
-      expect(screen.queryByText("Deleted group")).toBeNull();
+      expect(await screen.findByText("Unavailable folder")).toBeTruthy();
+      expect(screen.queryByText("Deleted folder")).toBeNull();
     });
 
     it("should say that no channels match a filter of a deleted group, and clear it", async () => {
@@ -997,10 +1011,10 @@ describe("channel explorer", () => {
       const shown = await createView("folder", { within: [gone.key] });
       await client.groups.delete(gone.key);
       await renderExplorer(shown);
-      expect(await screen.findByText("Deleted group")).toBeTruthy();
+      expect(await screen.findByText("Deleted folder")).toBeTruthy();
       await screen.findByText("No channels match the filter");
       fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
-      await waitFor(() => expect(screen.queryByText("Deleted group")).toBeNull());
+      await waitFor(() => expect(screen.queryByText("Deleted folder")).toBeNull());
       await waitFor(() => expect(screen.queryByText(/^No channels/)).toBeNull());
       await waitFor(async () => {
         const stored = await createTestClient().views.retrieve(shown.key);
@@ -1012,9 +1026,9 @@ describe("channel explorer", () => {
       const { outer, zulu, alpha } = await createGrouped();
       await renderExplorer(await createView("none"));
       fireEvent.click(await screen.findByRole("button", { name: "Filter" }));
-      fireEvent.click(await screen.findByRole("menuitem", { name: "Group" }));
-      const picker = await screen.findByRole("dialog", { name: "Groups" });
-      fireEvent.change(within(picker).getByPlaceholderText("Search groups..."), {
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Folder" }));
+      const picker = await screen.findByRole("dialog", { name: "Folders" });
+      fireEvent.change(within(picker).getByPlaceholderText("Search folders..."), {
         target: { value: outer.name },
       });
       fireEvent.click(await within(picker).findByText(outer.name));
