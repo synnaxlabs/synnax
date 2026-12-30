@@ -49,7 +49,8 @@ type Taken struct {
 // memory.
 type Fills struct {
 	mu sync.Mutex
-	// started is false until Start. Data stored before then is no part of the stream.
+	// started is false until Start or SetStart. Data stored before then is no part of
+	// the stream.
 	started bool
 	// start is the time before which the stream sends nothing.
 	start telem.TimeStamp
@@ -80,6 +81,19 @@ func NewFills(most int) *Fills {
 func (f *Fills) Start(start telem.TimeStamp, owed ...Fill) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.begin(start, owed)
+}
+
+// SetStart sets the time before which the stream sends nothing, and keeps the part of
+// each fill from then on. It makes each of them pending again, as Restart does.
+func (f *Fills) SetStart(start telem.TimeStamp) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.begin(start, toFills(f.all()))
+}
+
+// begin starts the stream at start with the fills owed. f.mu must be held.
+func (f *Fills) begin(start telem.TimeStamp, owed []Fill) {
 	f.started, f.start = true, start
 	clear(f.pending)
 	clear(f.taken)
@@ -88,7 +102,7 @@ func (f *Fills) Start(start telem.TimeStamp, owed ...Fill) {
 	}
 }
 
-// Started reports whether Start was called.
+// Started reports whether Start or SetStart was called.
 func (f *Fills) Started() bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()

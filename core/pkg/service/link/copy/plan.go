@@ -228,12 +228,9 @@ func (c FactoryConfig) newPlacement(
 // apart from their names and descriptions. A copy keeps its place, so another path here
 // only matters while a path there is taken: it can free that one.
 func (p *placement) isSame(before *placement) bool {
-	return slices.Equal(p.gone, before.gone) &&
-		slices.Equal(p.refused, before.refused) &&
-		slices.EqualFunc(p.here, before.here, func(a, b copied) bool {
-			return a.Key() == b.Key() && a.every == b.every && a.DataType == b.DataType
-		}) &&
-		(len(before.taken) == 0 || slices.Equal(p.paths(), before.paths()))
+	return slices.EqualFunc(p.here, before.here, func(a, b copied) bool {
+		return a.Key() == b.Key() && a.every == b.every && a.DataType == b.DataType
+	}) && (len(before.taken) == 0 || slices.Equal(p.paths(), before.paths()))
 }
 
 // isNamed reports whether each channel of p has the name and the description that it

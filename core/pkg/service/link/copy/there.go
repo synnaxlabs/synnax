@@ -364,8 +364,9 @@ func halve[T any](
 }
 
 // update gives the copies the names that p plans, and the data type and the description
-// of their channels. A copy that does not differ gets no call. A name that the other
-// Core refuses goes to the taken paths of p.
+// of their channels. A copy that does not differ gets no call. A name or a description
+// that the other Core refuses goes to the taken paths of p. A data type that it refuses
+// is an error, since the copy cannot hold the samples then.
 func (t *there) update(
 	ctx context.Context,
 	p *placement,
@@ -400,8 +401,14 @@ func (t *there) update(
 		if len(edits) == 0 {
 			continue
 		}
-		if err := t.edit(ctx, held.Key, edits...); err != nil {
+		err := t.edit(ctx, held.Key, edits...)
+		if err != nil && (held.DataType != ch.DataType ||
+			!errors.IsAny(err, validate.ErrValidation, access.ErrDenied)) {
 			return err
+		}
+		if err != nil {
+			refusal := p.refusal(p.layout.path(held.place()), err)
+			p.take(refusal.Path, ch.Key(), refusal.Reason)
 		}
 	}
 	return nil

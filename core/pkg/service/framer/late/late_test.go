@@ -56,6 +56,36 @@ var _ = Describe("Fills", func() {
 		})
 	})
 
+	Describe("SetStart", func() {
+		It("Should start a stream that owes nothing", func() {
+			fills.SetStart(at(10))
+			Expect(fills.Started()).To(BeTrue())
+			Expect(fills.Add(fill(a, 5, 15))).To(BeTrue())
+			Expect(fills.All()).To(Equal([]late.Fill{fill(a, 10, 15)}))
+		})
+
+		It("Should keep the part of each fill from the new start on", func() {
+			fills.Start(at(0), fill(a, 1, 2), fill(a, 5, 15), fill(b, 20, 30))
+			fills.SetStart(at(10))
+			Expect(fills.All()).To(Equal([]late.Fill{fill(a, 10, 15), fill(b, 20, 30)}))
+		})
+
+		It("Should take fills from before the old start after an earlier one", func() {
+			fills.Start(at(10), fill(a, 10, 20))
+			fills.SetStart(at(0))
+			Expect(fills.Add(fill(a, 5, 6))).To(BeTrue())
+			Expect(fills.All()).To(Equal([]late.Fill{fill(a, 5, 6), fill(a, 10, 20)}))
+		})
+
+		It("Should make a taken fill pending again", func() {
+			fills.Start(at(0), fill(a, 10, 20))
+			fills.Take(nil)
+			fills.SetStart(at(0))
+			_, again := fills.Take(nil)
+			Expect(fillsOf(again)).To(ConsistOf(fill(a, 10, 20)))
+		})
+	})
+
 	Describe("Add", func() {
 		It("Should ignore a fill before Start", func() {
 			Expect(fills.Add(fill(a, 1, 2))).To(BeFalse())
