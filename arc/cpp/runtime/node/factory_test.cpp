@@ -285,10 +285,10 @@ std::vector<int> run_with_argument(const std::string &source_type) {
     );
     Context ctx{};
     std::vector<int> runs;
-    EXPECT_FALSE(node->next(ctx));
+    EXPECT_NIL(node->next(ctx));
     runs.push_back(*factory->runs);
     *source_state.output(0) = x::telem::Series(std::vector<int32_t>{5});
-    EXPECT_FALSE(node->next(ctx));
+    EXPECT_NIL(node->next(ctx));
     runs.push_back(*factory->runs);
     return runs;
 }
