@@ -11,6 +11,8 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
+#include <string_view>
 
 #include "wasmtime.hh"
 
@@ -46,6 +48,21 @@ template<>
 struct WasmType<bool> {
     using type = uint32_t;
 };
+
+/// @brief returns the len bytes at ptr in the memory of a program. A host function
+/// reads a pointer from a program only through this. The next call into the program can
+/// move the bytes.
+/// @returns std::nullopt when a byte is out of the bounds of the memory.
+[[nodiscard]] inline std::optional<std::string_view> read_memory(
+    const wasmtime::Memory &memory,
+    wasmtime::Store &store,
+    const uint32_t ptr,
+    const uint32_t len
+) {
+    const auto data = memory.data(store);
+    if (ptr > data.size() || len > data.size() - ptr) return std::nullopt;
+    return std::string_view(reinterpret_cast<const char *>(data.data()) + ptr, len);
+}
 
 /// Module is the unit of STL organization. Each module groups related host
 /// functions and optionally provides a node factory. Modules that create nodes

@@ -96,12 +96,12 @@ func moveDevice(
 	key, err := uuid.Parse(d.Key)
 	if err != nil {
 		return device.Drop(
-			ctx, tx, ins, cfg.Status, d, "the device key is not a UUID",
+			ctx, tx, ins, cfg.Status, d, errors.New("the device key is not a UUID"),
 		)
 	}
 	p := newLegacyProperties()
 	if err = device.Decode(d, &p); err != nil {
-		return device.Drop(ctx, tx, ins, cfg.Status, d, err.Error())
+		return device.Drop(ctx, tx, ins, cfg.Status, d, err)
 	}
 	next := newBus(key, d, p)
 	if err = buses.NewWriter(tx).
@@ -110,7 +110,7 @@ func moveDevice(
 		if !errors.Is(err, validate.ErrValidation) {
 			return err
 		}
-		return device.Drop(ctx, tx, ins, cfg.Status, d, err.Error())
+		return device.Drop(ctx, tx, ins, cfg.Status, d, err)
 	}
 	renames.Add(next.ResourceID(), d.Name, next.Name)
 	if d.Group != nil {

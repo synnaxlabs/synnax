@@ -311,22 +311,30 @@ func parseWithContext[T any](
 	if exceeded != nil {
 		return zeroT, &diagnostics.Diagnostics{exceeded.diagnostic()}
 	}
-	// Only the program rule ends at EOF, so the parse of any other rule can stop before
-	// the end of source.
-	if next := stream.LT(1); diag.Ok() && next.GetTokenType() != antlr.TokenEOF {
-		errLis.SyntaxError(
-			nil,
-			next,
-			next.GetLine(),
-			next.GetColumn(),
-			"extraneous input '"+next.GetText()+"' expecting <EOF>",
-			nil,
-		)
+	if diag.Ok() {
+		checkEnd(stream, errLis)
 	}
 	if !diag.Ok() {
 		return zeroT, diag
 	}
 	return result, nil
+}
+
+// checkEnd reports a syntax error to errLis when a parse of stream stopped before EOF.
+// Only the program rule ends at EOF, so the parse of any other rule can stop early.
+func checkEnd(stream *antlr.CommonTokenStream, errLis antlr.ErrorListener) {
+	next := stream.LT(1)
+	if next.GetTokenType() == antlr.TokenEOF {
+		return
+	}
+	errLis.SyntaxError(
+		nil,
+		next,
+		next.GetLine(),
+		next.GetColumn(),
+		"extraneous input '"+next.GetText()+"' expecting <EOF>",
+		nil,
+	)
 }
 
 // parseExact parses stream with SLL prediction. SLL prediction is much faster than LL,

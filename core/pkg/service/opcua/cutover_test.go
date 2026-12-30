@@ -115,7 +115,7 @@ var _ = Describe("Cutover", func() {
 		Expect(s.Connection.ClientTimeout).To(Equal(100 * telem.Millisecond))
 		Expect(s.Connection.SecureChannelLifetime).To(Equal(10 * telem.Minute))
 		Expect(s.Connection.SessionTimeout).To(Equal(30 * telem.Second))
-		Expect(s.Connection.ReadNodeTimeout).To(BeNil())
+		Expect(s.Connection.ReadNodeTimeout).To(Equal(20 * telem.Second))
 		Expect(s.Connection.Auth.Variant).To(Equal(server.AnonymousAuth{}))
 		Expect(s.Connection.Security.Variant).To(Equal(server.NoneSecurity{}))
 	})

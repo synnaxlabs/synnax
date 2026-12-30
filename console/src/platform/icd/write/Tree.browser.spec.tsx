@@ -37,7 +37,6 @@ const messageOf = (target: mqtt.WriteTarget): ICD.Write.TargetMessage | null =>
         icd: target.icd,
         message: target.message.message,
         path: deep.variant(path.config.targets[target.key], "type", "plain").message,
-        channelName: ({ name }) => `${name}_cmd`,
       }
     : null;
 

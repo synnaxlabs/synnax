@@ -428,7 +428,7 @@ var _ = Describe("Sparkplug B write targets", func() {
 				expectRejected(
 					ctx, writeConfig(dev, target),
 					"target speed: command channel speed_cmd does not exist. "+
-						"Create it, then set its key",
+						"Create it, then set its key.",
 				)
 			},
 		)

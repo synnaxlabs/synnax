@@ -7,7 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type actions, query, type rack, task } from "@synnaxlabs/client";
+import {
+  type actions,
+  DisconnectedError,
+  query,
+  type rack,
+  task,
+} from "@synnaxlabs/client";
 import {
   createTestClient,
   dispatchesTo,
@@ -17,7 +23,7 @@ import {
 import { Form } from "@synnaxlabs/lyra/form";
 import { Status } from "@synnaxlabs/lyra/status";
 import { array, deep, id, type patch, uuid } from "@synnaxlabs/x";
-import { act, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren } from "react";
 import {
   afterEach,
@@ -32,7 +38,11 @@ import {
 import * as z from "zod";
 
 import { Flux } from "@/flux";
-import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
+import {
+  createAsyncSynnaxWrapper,
+  createSynnaxWrapper,
+  renderHookSuspended,
+} from "@/testutil";
 
 const alertZ = z.object({ key: z.string(), status: z.string() });
 
@@ -971,6 +981,25 @@ describe("createDocumentForm", () => {
     await act(async () => expect(await result.current.flush()).toBe(true));
     expect(countDispatches(send, t.key)).toBe(0);
     expect(result.current.form.value()).toEqual(values);
+  });
+
+  it("should throw when no client is connected", () => {
+    const useDisconnectedForm = Flux.createDocumentForm<
+      task.Key,
+      task.Task,
+      typeof schema
+    >({
+      name: "Task",
+      schema,
+      domain: (client) => client.tasks,
+      useEnsure: () => {},
+      toValues: ({ payload: { name, config } }) => ({ name, config }) as Values,
+    });
+    expect(() =>
+      renderHook(() => useDisconnectedForm({ query: { key: id.create() } }), {
+        wrapper: createSynnaxWrapper({ client: null }),
+      }),
+    ).toThrow(new DisconnectedError("Cannot edit Task: no Core connected"));
   });
 
   describe("pathOf", () => {
