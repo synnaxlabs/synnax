@@ -371,6 +371,8 @@ export class Client extends query.Retriever<
       });
     cache.listen({
       ...listener,
+      // onChange below reads the actions of every range.
+      skim: undefined,
       onChange: (frames) => {
         listener.onChange(frames);
         let moved = false;

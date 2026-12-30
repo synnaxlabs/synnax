@@ -201,16 +201,18 @@ TEST(ConvertTest, StringAndJSON) {
     EXPECT_EQ(str.strings(), s.strings());
 }
 
-/// @brief it should keep the alignment, time range, and clock of the series.
+/// @brief it should keep the alignment, time range, clock, and unit of the series.
 TEST(ConvertTest, KeepsFields) {
     auto s = series_of<std::int16_t>({1, 2});
     s.alignment = Alignment(10);
     s.clock = 7;
+    s.unit_key = 3;
     s.time_range = TimeRange(Timestamp(1), Timestamp(3));
     const auto converted = ASSERT_NIL_P(convert(s, FLOAT32_T));
     EXPECT_EQ(converted.values<float>(), (std::vector{1.0F, 2.0F}));
     EXPECT_EQ(converted.alignment, Alignment(10));
     EXPECT_EQ(converted.clock, 7);
+    EXPECT_EQ(converted.unit_key, 3);
     EXPECT_EQ(converted.time_range, s.time_range);
 }
 

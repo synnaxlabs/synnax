@@ -139,14 +139,22 @@ export const useItemClass = (key: record.Key): string =>
     use(FreshContext).has(key) && CSS.BE("collection-table", "fresh"),
   );
 
+/**
+ * The columns of a new item. An error under a field grows the item down, and each
+ * control keeps its line.
+ */
+export const CreateCells = ({ children }: PropsWithChildren): ReactElement => (
+  <List.Cells className={CSS.BE("collection-table", "create-cells")}>
+    {children}
+  </List.Cells>
+);
+
 /** Lays out the fields of a new item on the columns of its {@link Table}. */
 export const CreateFrame = ({ children }: PropsWithChildren): ReactElement => (
   // Live, so a screen reader speaks an error when it shows under a field.
   <div className={CSS.BE("collection-table", "create")} aria-live="polite">
     <span className={CSS.BE("collection-table", "create-check")} />
-    <List.Cells className={CSS.BE("collection-table", "create-cells")}>
-      {children}
-    </List.Cells>
+    <CreateCells>{children}</CreateCells>
   </div>
 );
 

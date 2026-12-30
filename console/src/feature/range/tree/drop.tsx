@@ -14,6 +14,7 @@ import { context } from "@synnaxlabs/lyra/context";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Access, Color, Ranger, Synnax } from "@synnaxlabs/pluto";
+import { TimeStamp } from "@synnaxlabs/x";
 import type { DragEvent, PropsWithChildren, ReactElement, RefObject } from "react";
 
 import { CSS } from "@/platform/css";
@@ -129,6 +130,7 @@ export const useDragAndDrop = (key: ranger.Key): UseDragAndDropReturn => {
       preview: (
         <Ranger.HaulPreview
           range={range.payload}
+          now={TimeStamp.now()}
           color={resolveColorRef.current(range.color)}
         />
       ),

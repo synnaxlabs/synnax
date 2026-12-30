@@ -27,6 +27,7 @@ import {
   asTLSFailure,
   HTTPStatusError,
   NoTLS,
+  ReceiveOverflow,
   registerErrors,
   RequestTooLarge,
   RequiresTLS,
@@ -188,6 +189,13 @@ const HTTP_STATUS_CONTENT_TOO_LARGE = 413;
  */
 export const REQUEST_SIZE_LIMIT = 4 * 1024 * 1024;
 
+/**
+ * The largest response body in bytes that an {@link HTTPClient} reads into memory by
+ * default. It is about the longest string of V8, so Node.js and Chromium could not
+ * decode a larger ASCII body as JSON. A download has no limit, since it streams.
+ */
+export const RESPONSE_SIZE_LIMIT = 512 * 1024 * 1024;
+
 // sizeOf returns the size in bytes of body, or null for a stream.
 const sizeOf = (body: FetchInit["body"]): number | null => {
   if (body == null) return 0;
@@ -297,6 +305,8 @@ const responseStreams = (): boolean =>
 
 const readAll = async (
   stream: ReadableStream<Uint8Array>,
+  // Returns the error for a size that is too large.
+  check?: (size: number) => Error | null,
 ): Promise<Uint8Array<ArrayBuffer>> => {
   const reader = stream.getReader();
   const chunks: Uint8Array[] = [];
@@ -304,8 +314,14 @@ const readAll = async (
   while (true) {
     const { done, value } = await reader.read();
     if (done) break;
-    chunks.push(value);
     size += value.byteLength;
+    const tooLarge = check?.(size);
+    if (tooLarge != null) {
+      // Stops the rest of the body. A failure here would hide the size error.
+      void reader.cancel(tooLarge).catch(() => {});
+      throw tooLarge;
+    }
+    chunks.push(value);
   }
   const out = new Uint8Array(size);
   let offset = 0;
@@ -344,6 +360,13 @@ export interface HTTPClientConfig {
   timeout?: CrudeTimeSpan;
   /** Sends the requests. Defaults to {@link defaultConnector}. */
   connector?: Connector;
+  /**
+   * The largest response body in bytes that the client reads into memory, after
+   * decompression. A larger one fails the request. Defaults to
+   * {@link RESPONSE_SIZE_LIMIT}. A download has no limit, and neither does a response
+   * in a runtime that cannot stream it, such as React Native without Expo.
+   */
+  responseSizeLimit?: number;
 }
 
 /** HTTPClient provides a POST implementation of the Unary protocol. */
@@ -355,6 +378,7 @@ export class HTTPClient
   encoder: binary.Codec;
   private readonly timeout: TimeSpan | null;
   private readonly connector: Connector;
+  private readonly responseSizeLimit: number;
 
   constructor({
     endpoint,
@@ -362,6 +386,7 @@ export class HTTPClient
     secure = false,
     timeout = DEFAULT_TIMEOUT,
     connector = defaultConnector(),
+    responseSizeLimit = RESPONSE_SIZE_LIMIT,
   }: HTTPClientConfig) {
     super();
     registerErrors();
@@ -369,6 +394,7 @@ export class HTTPClient
     this.encoder = codec;
     this.timeout = limitOf(timeout);
     this.connector = connector;
+    this.responseSizeLimit = responseSizeLimit;
 
     return new Proxy(this, {
       get: (target, prop, receiver) => {
@@ -398,6 +424,7 @@ export class HTTPClient
    * mode refuses the handshake.
    * @throws {RequestTooLarge} if the body is larger than {@link REQUEST_SIZE_LIMIT},
    * before it sends the request, or if the target answers HTTP 413.
+   * @throws {ReceiveOverflow} if the response is larger than the client reads.
    */
   async send<RQ extends z.ZodType, RS extends z.ZodType = RQ>(
     target: string,
@@ -581,6 +608,14 @@ export class HTTPClient
     };
     refuseOversize(sizeOf(request.body), url);
     const res = await send(!isStream(request.body));
+    const limit = this.responseSizeLimit;
+    const checkResponse = (size: number): Error | null =>
+      size <= limit
+        ? null
+        : new ReceiveOverflow(
+            `[freighter] the response from ${url.toString()} has more than ${limit} ` +
+              "bytes, the most that the client reads",
+          );
     // The connection can fail after the headers arrive, while the body is read.
     return {
       ok: res.ok,
@@ -589,8 +624,10 @@ export class HTTPClient
       body: res.body,
       arrayBuffer: async () => {
         try {
-          return await res.arrayBuffer();
+          if (res.body == null) return await res.arrayBuffer();
+          return (await readAll(res.body, checkResponse)).buffer;
         } catch (e) {
+          if (e instanceof ReceiveOverflow) throw e;
           throw await cast(e, true);
         }
       },
