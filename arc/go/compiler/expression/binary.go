@@ -124,23 +124,19 @@ func emitWideOperand[N antlr.ParserRuleContext](
 ) error {
 	switch {
 	case !types.UnitsConvertible(t.Unit, unit):
-		return emitKindCast(ctx, t, calc)
+		emitNumericCast(ctx, t, calc)
 	case t.Kind == calc.Kind:
 		return emitUnitScale(ctx, t, unit)
 	case calc.IsFloat():
-		if err := emitFloatScale(ctx, t, unit); err != nil {
-			return err
-		}
+		emitFloatScale(ctx, t, unit)
 		ctx.Writer.WriteOpcode(wasm.OpF64Trunc)
-		return nil
 	case divisor && t.Unit.Scale > unit.Scale:
-		if err := emitFloatScale(ctx, t, unit); err != nil {
-			return err
-		}
-		return emitKindCast(ctx, types.F64(), calc)
+		emitFloatScale(ctx, t, unit)
+		emitNumericCast(ctx, types.F64(), calc)
 	default:
-		return emitIntegerScale(ctx, t, unit)
+		emitIntegerScale(ctx, t, unit)
 	}
+	return nil
 }
 
 // Operand is the right operand of an operator that CompileOperand compiled.
@@ -216,9 +212,7 @@ func CompileRemainder(
 	if !wide {
 		return calc, false, nil
 	}
-	if err = emitKindCast(ctx, left, calc); err != nil {
-		return types.Type{}, false, err
-	}
+	emitNumericCast(ctx, left, calc)
 	t, err := Compile(ctx.Child(operand).WithHint(left))
 	if err != nil {
 		return types.Type{}, false, err
@@ -244,7 +238,8 @@ func EmitScalarArithmetic[N antlr.ParserRuleContext](
 	); err != nil {
 		return err
 	}
-	return emitKindCast(ctx, calc, t)
+	emitNumericCast(ctx, calc, t)
+	return nil
 }
 
 // arithmeticOperators maps the token of each arithmetic operator to its text.

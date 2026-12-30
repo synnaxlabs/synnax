@@ -2993,6 +2993,11 @@ var _ = Describe("Binary Operations", func() {
 					types.Series(types.Bool()),
 					OpLocalGet, 0, OpF64Const, float64(10.0), OpCall, uint32(0),
 				),
+				Entry("f64 scalar > f64 series", "10.0 > data",
+					[]symbol.Symbol{seriesSymbol("data", types.F64(), 0)},
+					types.Series(types.Bool()),
+					OpLocalGet, 0, OpF64Const, float64(10.0), OpCall, uint32(0),
+				),
 				Entry("i32 series > i32 scalar", "data > i32(10)",
 					[]symbol.Symbol{seriesSymbol("data", types.I32(), 0)},
 					types.Series(types.Bool()),
@@ -3157,6 +3162,9 @@ var _ = Describe("CompileOperand", func() {
 			"%", narrow(s), narrow(ms), types.I64(),
 			OpI64ExtendI32S, OpI64Const, int64(1000), OpI64Mul,
 			OpLocalGet, 0, OpI64ExtendI32S),
+		Entry("a quotient by a 64-bit value in i64",
+			"/", narrow(ms), in(s), types.I64(),
+			OpI64ExtendI32S, OpLocalGet, 0, OpI64Const, int64(1000), OpI64Mul),
 		Entry("a comparison in one unit",
 			">", narrow(s), narrow(s), types.I32(), OpLocalGet, 0),
 		Entry("a comparison of a 64-bit type",
@@ -3181,6 +3189,22 @@ var _ = Describe("CompileOperand", func() {
 					MatchError(ContainSubstring("cannot convert a series of")),
 				)
 		})
+
+	It("should reject an integer series operand by a factor that is not whole",
+		func(bCtx SpecContext) {
+			operand := types.Series(in(psi))
+			Expect(compile(bCtx, "+", in(pa), operand, operand)).Error().To(
+				MatchError(ContainSubstring("cannot convert a series of")),
+			)
+		})
+
+	It("should return the error of the operand", func(bCtx SpecContext) {
+		ctx := NewContext(bCtx)
+		operand := MustSucceed(parser.ParseExpression("x"))
+		Expect(expression.CompileOperand(
+			ctx, "+", in(s), operand, expression.Compile,
+		)).Error().To(MatchError(ContainSubstring("x")))
+	})
 })
 
 var _ = Describe("CompileRemainder", func() {
@@ -3212,6 +3236,17 @@ var _ = Describe("CompileRemainder", func() {
 		Expect(bytes).To(MatchOpcodes(
 			OpI64ExtendI32S, OpI32Const, int32(2), OpI64ExtendI32S,
 		))
+	})
+
+	It("should return the error of the operand", func(bCtx SpecContext) {
+		ctx := NewContext(bCtx)
+		assignment := MustSucceed(parser.ParseStatement("x %= y")).Assignment()
+		expr := assignment.Expression()
+		ctx.TypeMap[expr] = types.WithUnit(types.I32(), s)
+		_, _, err := expression.CompileRemainder(
+			ctx.Child(assignment), types.WithUnit(types.I32(), ms), expr,
+		)
+		Expect(err).To(MatchError(ContainSubstring("y")))
 	})
 
 	DescribeTable("should compile nothing when the type is wide enough",

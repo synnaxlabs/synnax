@@ -55,10 +55,9 @@ func EmitCast[ASTNode antlr.ParserRuleContext](
 		return emitKindCast(ctx, from, to)
 	}
 	if isNarrowInteger(from) && isNarrowInteger(to) {
-		if err := emitIntegerScale(ctx, from, to.Unit); err != nil {
-			return err
-		}
-		return emitKindCast(ctx, types.I64(), to)
+		emitIntegerScale(ctx, from, to.Unit)
+		emitNumericCast(ctx, types.I64(), to)
+		return nil
 	}
 	// The wider of the two types holds the value while it converts. On a tie, the
 	// source type keeps the sign that the value was read with. A signed source scales
@@ -89,28 +88,20 @@ func emitIntegerScale[ASTNode antlr.ParserRuleContext](
 	ctx context.Context[ASTNode],
 	t types.Type,
 	to *types.Unit,
-) error {
+) {
 	up, down := types.UnitFactor(t.Unit, to), types.UnitFactor(to, t.Unit)
 	switch {
 	case up == math.Trunc(up):
-		if err := emitKindCast(ctx, t, types.I64()); err != nil {
-			return err
-		}
+		emitNumericCast(ctx, t, types.I64())
 		ctx.Writer.WriteI64Const(lowBits(up))
 		ctx.Writer.WriteBinaryOp(wasm.OpI64Mul)
-		return nil
 	case down == math.Trunc(down) && down < math.MaxInt64:
-		if err := emitKindCast(ctx, t, types.I64()); err != nil {
-			return err
-		}
+		emitNumericCast(ctx, t, types.I64())
 		ctx.Writer.WriteI64Const(int64(down))
 		ctx.Writer.WriteBinaryOp(wasm.OpI64DivS)
-		return nil
 	default:
-		if err := emitFloatScale(ctx, t, to); err != nil {
-			return err
-		}
-		return emitKindCast(ctx, types.F64(), types.I64())
+		emitFloatScale(ctx, t, to)
+		emitNumericCast(ctx, types.F64(), types.I64())
 	}
 }
 
@@ -119,13 +110,10 @@ func emitFloatScale[ASTNode antlr.ParserRuleContext](
 	ctx context.Context[ASTNode],
 	t types.Type,
 	to *types.Unit,
-) error {
-	if err := emitKindCast(ctx, t, types.F64()); err != nil {
-		return err
-	}
+) {
+	emitNumericCast(ctx, t, types.F64())
 	ctx.Writer.WriteF64Const(types.UnitFactor(t.Unit, to))
 	ctx.Writer.WriteBinaryOp(wasm.OpF64Mul)
-	return nil
 }
 
 // lowBits returns the low 64 bits of the whole number v.
@@ -176,9 +164,7 @@ func emitUnitScale[ASTNode antlr.ParserRuleContext](
 ) error {
 	elem := t.Unwrap()
 	if t.Kind != types.KindSeries && isNarrowInteger(elem) {
-		if err := emitIntegerScale(ctx, elem, to); err != nil {
-			return err
-		}
+		emitIntegerScale(ctx, elem, to)
 		ctx.Writer.WriteOpcode(wasm.OpI32WrapI64)
 		return nil
 	}
@@ -242,6 +228,15 @@ func emitKindCast[ASTNode antlr.ParserRuleContext](
 	if to.Kind == types.KindString {
 		return emitStringCast(ctx, from)
 	}
+	emitNumericCast(ctx, from, to)
+	return nil
+}
+
+// emitNumericCast converts the number of type from on the stack to the numeric type to.
+func emitNumericCast[ASTNode antlr.ParserRuleContext](
+	ctx context.Context[ASTNode],
+	from, to types.Type,
+) {
 	var (
 		fromWasm = wasm.ConvertType(from)
 		toWasm   = wasm.ConvertType(to)
@@ -250,11 +245,11 @@ func emitKindCast[ASTNode antlr.ParserRuleContext](
 		if !fitsIn(from, to) {
 			ctx.Writer.WriteNarrow(to)
 		}
-		return nil
+		return
 	}
 	if from.IsFloat() && (toWasm == wasm.I32 || toWasm == wasm.I64) {
 		emitFloatToInt(ctx, fromWasm, toWasm, to)
-		return nil
+		return
 	}
 	ctx.Writer.WriteOpcode(convertOpcode(conversion{
 		from:   fromWasm,
@@ -262,7 +257,6 @@ func emitKindCast[ASTNode antlr.ParserRuleContext](
 		signed: from.IsSignedInteger(),
 	}))
 	ctx.Writer.WriteNarrow(to)
-	return nil
 }
 
 func emitStringCast[ASTNode antlr.ParserRuleContext](
