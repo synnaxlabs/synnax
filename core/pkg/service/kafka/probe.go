@@ -177,10 +177,8 @@ func clusterFailure(conn probeConnection, auth *authHook, err error) error {
 		(saslFailure(err) || auth.dropped.Load()) {
 		return driver.Failure{
 			Message: "Authentication failed",
-			Description: fmt.Sprintf(
-				"%s Check the username, the password, and the SASL mechanism.",
-				stringer.Sentence(err.Error()),
-			),
+			Description: stringer.Sentence(err.Error()) +
+				" Check the username, the password, and the SASL mechanism.",
 		}
 	}
 	return metadataFailure(err, conn.stageTimeout)
@@ -213,10 +211,8 @@ func metadataFailure(err error, timeout time.Duration) error {
 		errors.Is(err, kerr.TopicAuthorizationFailed):
 		return driver.Failure{
 			Message: "Not authorized to read metadata",
-			Description: fmt.Sprintf(
-				"%s Grant the user the Describe operation on the cluster.",
-				stringer.Sentence(err.Error()),
-			),
+			Description: stringer.Sentence(err.Error()) +
+				" Grant the user the Describe operation on the cluster.",
 		}
 	case errors.Is(err, context.DeadlineExceeded):
 		return driver.Failure{
