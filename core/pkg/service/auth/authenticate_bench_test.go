@@ -120,7 +120,7 @@ func BenchmarkAuthenticate(b *testing.B) {
 	ctx := b.Context()
 	_, token, err := svc.LogIn(ctx, auth.Proof{Variant: auth.PasswordProof{
 		Credentials: auth.Credentials{Username: "bench", Password: "synnax-password"},
-	}}, auth.Origin{})
+	}}, auth.Origin{Client: "Console on macOS", Address: "192.0.2.7"})
 	if err != nil {
 		b.Fatal(err)
 	}

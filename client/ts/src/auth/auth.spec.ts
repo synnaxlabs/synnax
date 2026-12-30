@@ -371,7 +371,7 @@ describe("auth", () => {
         { method: "password", ...TEST_CREDENTIALS },
         "Test bench",
       );
-      expect(session.client).toEqual("Test bench");
+      expect(session.origin?.client).toEqual("Test bench");
     });
 
     it("should reject a wrong password", async () => {
@@ -390,16 +390,19 @@ describe("auth", () => {
       // The test Core accepts no provider, so the spec stops at the request.
       const send = vi.fn().mockRejectedValue(new Error("stop"));
       await expect(
-        auth.redeemInvite({ send, use: vi.fn() } as unknown as UnaryClient, {
-          token: "syi_token",
-          credentials: {
-            provider: "idp",
-            code: "code",
-            verifier: "verifier",
-            redirectUri: "http://127.0.0.1:4242/callback",
+        auth.redeemInvite(
+          { send, use: vi.fn() },
+          {
+            token: "syi_token",
+            credentials: {
+              provider: "idp",
+              code: "code",
+              verifier: "verifier",
+              redirectUri: "http://127.0.0.1:4242/callback",
+            },
+            name: "Test bench",
           },
-          name: "Test bench",
-        }),
+        ),
       ).rejects.toThrow("stop");
       expect(send.mock.calls[0][1]).toMatchObject({ client: "Test bench" });
     });
@@ -444,7 +447,7 @@ describe("auth", () => {
           name: "Test bench",
         },
       );
-      expect(session.client).toEqual("Test bench");
+      expect(session.origin?.client).toEqual("Test bench");
     });
 
     it("should refuse a short password before it sends the invite", async () => {

@@ -31,10 +31,10 @@ describe("session", () => {
       const client = createTestClient({ clientName: "Test bench" });
       const sessions = await client.auth.sessions.retrieve();
       const own = sessions.find((s) => s.key === client.auth.session?.key);
-      expect(own?.client).toEqual("Test bench");
+      expect(own?.origin?.client).toEqual("Test bench");
       // the exact address depends on the network between the client and the Core
-      expect(own?.address).toMatch(/^[\da-f.:]+$/);
-      expect(own?.created.after(before)).toBe(true);
+      expect(own?.origin?.address).toMatch(/^[\da-f.:]+$/);
+      expect(own?.origin?.created.after(before)).toBe(true);
     });
 
     it("should list the sessions of another subject", async () => {

@@ -606,11 +606,12 @@ class TestSessions:
 
     def test_session_origin(self, fresh_client: sy.Synnax) -> None:
         """Should say when, from where, and with which client the session opened."""
-        session = fresh_client.auth.renew()
-        assert session.client == f"Python client {sy.__version__}"
+        origin = fresh_client.auth.renew().origin
+        assert origin is not None
+        assert origin.client == f"Python client {sy.__version__}"
         # The address depends on the network between the client and the Core.
-        assert str(ipaddress.ip_address(session.address)) == session.address
-        assert session.created > sy.Timestamp.now() - sy.TimeSpan.MINUTE
+        assert str(ipaddress.ip_address(origin.address)) == origin.address
+        assert origin.created > sy.Timestamp.now() - sy.TimeSpan.MINUTE
 
     def test_session_client_name(self, login_info: tuple[str, int, str, str]) -> None:
         """Should name the session as the caller asks."""
@@ -623,7 +624,9 @@ class TestSessions:
             insecure=True,
             client_name="Test bench",
         )
-        assert client.auth.renew().client == "Test bench"
+        origin = client.auth.renew().origin
+        assert origin is not None
+        assert origin.client == "Test bench"
         client.close()
 
     def test_logout_after_session_ended(
