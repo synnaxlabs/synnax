@@ -23,7 +23,10 @@ export interface AnimatedProps extends Icon.IconProps {
   enabled: boolean;
 }
 
-/** A caret that turns between two directions. Use it on anything that opens. */
+/**
+ * A caret that turns between two directions, for a control that opens a menu. A part
+ * that opens in place takes `Caret.Disclosure`.
+ */
 export const Animated = ({
   className,
   enabledLoc,

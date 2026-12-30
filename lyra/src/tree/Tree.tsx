@@ -27,7 +27,7 @@ import { Select } from "@/select";
 import { state } from "@/state";
 import { findNode, flatten, type Node, type Shape } from "@/tree/base";
 import { Context } from "@/tree/Context";
-import { RULED } from "@/tree/Rules";
+import { RULED_CLASS } from "@/tree/Rules";
 
 export const HAUL_TYPE = "tree_item";
 
@@ -301,7 +301,7 @@ export const Tree = <K extends record.Key, E extends record.Keyed<K>>({
         <Scroll
           full="y"
           role="tree"
-          className={CSS.cls(CSS.B("tree"), RULED, className)}
+          className={CSS.cls(CSS.B("tree"), RULED_CLASS, className)}
           {...rest}
         >
           <List.Items<K, E> emptyContent={emptyContent}>{children}</List.Items>

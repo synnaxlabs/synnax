@@ -20,6 +20,7 @@ import { color as xcolor, sleep, TimeRange, TimeSpan, TimeStamp } from "@synnaxl
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, onTestFinished } from "vitest";
+import { userEvent } from "vitest/browser";
 
 import { renderLinePlot } from "@/feature/lineplot/testutil";
 import { Toolbar } from "@/feature/lineplot/toolbar";
@@ -36,6 +37,7 @@ import {
   getCaret,
   type Grants,
   guideLineOf,
+  guideLinesShown,
   HaulProvider,
   openContextMenu,
   resolveFocusedTab,
@@ -379,7 +381,11 @@ describe("range/Toolbar", () => {
       near(centerOf(getCaret(title)), caret);
       near(textLeftOf(title), textLeftOf(within(line).getByText(parent.name)));
       fireEvent.click(within(line).getByRole("button", { name: "Expand" }));
-      near(guideLineOf(await findLine("Recent", child.name)), caret);
+      const childLine = await findLine("Recent", child.name);
+      near(guideLineOf(childLine), caret);
+      expect(guideLinesShown(childLine)).toBe(false);
+      await userEvent.hover(childLine);
+      expect(guideLinesShown(childLine)).toBe(true);
     });
 
     it("should keep a collapsed group collapsed after a remount", async () => {

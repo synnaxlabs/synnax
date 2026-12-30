@@ -17,7 +17,7 @@ import { CSS } from "@/css";
  * Goes on the element that holds the items of a list. The {@link Rules} in it show
  * while the pointer or the keyboard focus is in the list.
  */
-export const RULED = CSS.B("tree-ruled");
+export const RULED_CLASS = CSS.B("tree-ruled");
 
 const DEPTH_VARIABLE = CSS.variable("tree-rules-depth");
 
@@ -28,10 +28,11 @@ export interface RulesProps {
 }
 
 /**
- * The lines that tie an item to its ancestors. {@link Item} draws its own. A nested
- * list with its own items puts one in each item, sets `--pluto-tree-rules-step` to its
- * indent and `--pluto-tree-rules-center` to the middle of a caret in it, and takes
- * {@link RULED}.
+ * The lines that tie an item to its ancestors, as tall as the nearest positioned
+ * element. {@link Item} draws its own. A nested list with its own items puts one where
+ * the indent of each item starts, or sets `--pluto-tree-rules-left` to that place. It
+ * sets `--pluto-tree-rules-step` to its indent and `--pluto-tree-rules-center` to the
+ * middle of a caret in it, and takes {@link RULED_CLASS}.
  */
 export const Rules = ({ depth }: RulesProps): ReactElement | null =>
   depth === 0 ? null : (

@@ -76,7 +76,7 @@ export const List = ({ disk, tree, lit, onLight }: ListProps): ReactElement => {
       <div
         role="treegrid"
         aria-label="Folders by size"
-        className={Tree.RULED}
+        className={Tree.RULED_CLASS}
         onContextMenu={menuProps.open}
       >
         <Line head>

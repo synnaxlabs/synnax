@@ -36,7 +36,9 @@ export interface GroupProps extends Omit<
 
 /**
  * The heading of a group that opens and closes, such as one palette in a list of
- * colors. A click anywhere on it, except on its actions, opens or closes the group.
+ * colors. A click anywhere on it, except on its actions, opens or closes the group. Its
+ * caret takes the width of a checkbox. A list with another first column sets
+ * `--pluto-header-group-caret-width` to the width of that column.
  *
  * @example
  * <Header.Group open={open} onOpenChange={setOpen} actions={<Button.Button />}>

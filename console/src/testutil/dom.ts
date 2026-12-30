@@ -133,10 +133,19 @@ export const getCaret = (el: Element): Element => {
   return caret;
 };
 
-/** @returns the x of the middle of the first guide line of the item. */
-export const guideLineOf = (item: Element): number => {
+const getRules = (item: Element): Element => {
   const rules = item.querySelector(".lyra-tree-rules");
   assertDefined(rules, "no guide lines");
+  return rules;
+};
+
+/** @returns whether the guide lines of the item show. */
+export const guideLinesShown = (item: Element): boolean =>
+  getComputedStyle(getRules(item)).opacity === "1";
+
+/** @returns the x of the middle of the first guide line of the item. */
+export const guideLineOf = (item: Element): number => {
+  const rules = getRules(item);
   const start = document.createElement("span");
   start.style.cssText = "display: block; width: var(--pluto-tree-rule-start)";
   rules.append(start);

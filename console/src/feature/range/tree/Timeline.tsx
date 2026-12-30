@@ -456,7 +456,7 @@ const Frame = ({
       <List.Scroll
         ref={scrollRef}
         grow
-        className={CSS.cls(CSS.B("range-timeline"), Tree.RULED)}
+        className={CSS.cls(CSS.B("range-timeline"), Tree.RULED_CLASS)}
         style={style}
         onContextMenu={onContextMenu}
       >

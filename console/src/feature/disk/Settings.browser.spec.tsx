@@ -41,6 +41,7 @@ import {
 } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { userEvent } from "vitest/browser";
 
 import { Disk } from "@/feature/disk";
 import { Modals } from "@/platform/modals";
@@ -52,6 +53,7 @@ import {
   getBySelector,
   getCaret,
   guideLineOf,
+  guideLinesShown,
   openContextMenu,
   queryIcon,
   readMenuLabels,
@@ -327,13 +329,17 @@ describe("Disk.Settings", () => {
     await waitFor(() => expect(namesOf()).toHaveLength(1 + 21));
   });
 
-  it("should draw a guide line under the caret of an open folder", async () => {
+  it("should draw a guide line under the caret of an open folder on hover", async () => {
     const folder = await createFolder();
     const [ch] = await createWrittenTogether([[folder.key, 1]]);
     await renderDisk(await createReader([ch]));
     const caret = centerOf(getCaret(await findLine(folder.name)));
     await press(folder.name);
-    expect(Math.abs(guideLineOf(await findLine(ch.name)) - caret)).toBeLessThan(1);
+    const line = await findLine(ch.name);
+    expect(Math.abs(guideLineOf(line) - caret)).toBeLessThan(1);
+    expect(guideLinesShown(line)).toBe(false);
+    await userEvent.hover(line);
+    expect(guideLinesShown(line)).toBe(true);
   });
 
   it("should show the rule that applies, and follow each change to it", async () => {

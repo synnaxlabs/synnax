@@ -675,7 +675,7 @@ const Body = ({ groups }: { groups: Groups }): ReactElement => {
       />
       <div className={CSS.BE(B, "frame")} onContextMenu={menuProps.open}>
         <div
-          className={CSS.cls(CSS.B(B), BaseTree.RULED)}
+          className={CSS.cls(CSS.B(B), BaseTree.RULED_CLASS)}
           role="list"
           aria-busy={groups.reading}
         >

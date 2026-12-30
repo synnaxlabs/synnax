@@ -152,7 +152,7 @@ export const Layout = ({
       <List.Scroll
         ref={listRef}
         grow
-        className={CSS.cls(CSS.BE("range-tree", "list"), Tree.RULED)}
+        className={CSS.cls(CSS.BE("range-tree", "list"), Tree.RULED_CLASS)}
         onContextMenu={menuProps.open}
         role="list"
         aria-label="Ranges"
