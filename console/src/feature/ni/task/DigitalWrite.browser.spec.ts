@@ -251,6 +251,38 @@ describe("DigitalWrite channel names", () => {
     expect(described?.textContent).toBe("twin_cmd");
   });
 
+  it("should name the device of a line that another device also has", async () => {
+    const a = await createNIDevice(client);
+    const b = await createNIDevice(client, { rack: a.rack });
+    const { container } = await renderDigitalWrite(
+      createConfig(
+        [a, b].map(({ key }) =>
+          createChannel(0, 2, { device: key, cmdChannelName: "twin_cmd" }),
+        ),
+      ),
+    );
+    await clickDeploy(container);
+    await screen.findByText(
+      `${a.name} port0/line2 command name: Name twin_cmd is used for multiple channels`,
+    );
+  });
+
+  it("should not name the device of a line that no other device has", async () => {
+    const a = await createNIDevice(client);
+    const b = await createNIDevice(client, { rack: a.rack });
+    const { container } = await renderDigitalWrite(
+      createConfig(
+        [a, b].map(({ key }, i) =>
+          createChannel(0, 2 + i, { device: key, cmdChannelName: "twin_cmd" }),
+        ),
+      ),
+    );
+    await clickDeploy(container);
+    await screen.findByText(
+      "port0/line2 command name: Name twin_cmd is used for multiple channels",
+    );
+  });
+
   it("should let a disabled channel be renamed", async () => {
     const dev = await createNIDevice(client);
     const ch = createChannel(0, 2, { disabled: true });

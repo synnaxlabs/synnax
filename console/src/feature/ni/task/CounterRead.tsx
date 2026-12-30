@@ -130,6 +130,7 @@ const Form: FC = () => {
     <Task.Views.ListAndDetails<CIChannel>
       path={root.config.channels}
       rowName={({ port }) => `ctr${port}`}
+      devices={devices}
       listItem={listItem}
       details={channelDetails}
       detailsTitle={detailsTitle}

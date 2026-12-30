@@ -31,13 +31,12 @@ const RETRIEVE = "/channel/retrieve";
 
 const ListItem = ({ itemKey, tareable, ...rest }: Task.ChannelListItemProps) => {
   const row = path.config.channels[itemKey];
+  const { channel, disabled } = Form.useFieldValue(row);
   return (
     <Select.Item itemKey={itemKey} {...rest}>
-      <Task.ChannelName
-        channel={Form.useFieldValue(row.channel)}
-        path={row.channel}
-        namePath={row.name}
-      />
+      {!disabled && (
+        <Task.ChannelName channel={channel} path={row.channel} namePath={row.name} />
+      )}
     </Select.Item>
   );
 };
@@ -68,7 +67,7 @@ const createChannels = async (count: number): Promise<channel.Channel[]> =>
     })),
   );
 
-const toRows = (channels: channel.Channel[]): Row[] =>
+const toRows = (channels: Pick<channel.Channel, "key">[]): Row[] =>
   channels.map(({ key }, i) => ({
     key: String(i),
     disabled: false,
@@ -91,7 +90,7 @@ const createFailingClient = (error: Error) => {
   return { client, state };
 };
 
-const renderList = async (client: Synnax, channels: channel.Channel[]) =>
+const renderList = async (client: Synnax, channels: Pick<channel.Channel, "key">[]) =>
   await renderInTaskFormWithClient(<List />, {
     client,
     values: { config: { channels: toRows(channels) } },
@@ -119,7 +118,9 @@ describe("the reads of the channels of a list", () => {
     const channels = await createChannels(2);
     const { client } = createFailingClient(new Error("the disk is gone"));
     await renderList(client, channels);
-    const line = await screen.findByText("port0 channel: The disk is gone");
+    const line = await screen.findByText(
+      "port0 channel: Could not read the channel. The disk is gone.",
+    );
     expect(screen.getByText("(1 more error)")).toBeTruthy();
     const names = await screen.findAllByText("No channel");
     expect(names[0].getAttribute("aria-describedby")).toBe(line.id);
@@ -130,12 +131,32 @@ describe("the reads of the channels of a list", () => {
     const channels = await createChannels(2);
     const { client, state } = createFailingClient(new Error("the disk is gone"));
     await renderList(client, channels);
-    await screen.findByText("port0 channel: The disk is gone");
+    await screen.findByText(
+      "port0 channel: Could not read the channel. The disk is gone.",
+    );
     state.failing = false;
     await act(async () => await client.channels.retrieve(channels[0].key));
     await screen.findByText(channels[0].name);
-    expect(await screen.findByText("port1 channel: The disk is gone")).toBeTruthy();
+    expect(
+      await screen.findByText(
+        "port1 channel: Could not read the channel. The disk is gone.",
+      ),
+    ).toBeTruthy();
     expect(screen.queryByText("(1 more error)")).toBeNull();
+  });
+
+  it("should read again when a row mounts after a failed read", async () => {
+    const channels = await createChannels(2);
+    const { client, state } = createFailingClient(new Error("the disk is gone"));
+    const { form } = await renderList(client, channels);
+    const { disabled } = path.config.channels["1"];
+    await screen.findByText(/^port0 channel: /);
+    act(() => form.current?.set(disabled, true));
+    state.failing = false;
+    expect(screen.getByText(/^port0 channel: /)).toBeTruthy();
+    act(() => form.current?.set(disabled, false));
+    for (const { name } of channels) await screen.findByText(name);
+    expect(screen.queryByText(/^port0 channel: /)).toBeNull();
   });
 
   it("should not call a channel that is gone a failed read", async () => {
@@ -147,11 +168,22 @@ describe("the reads of the channels of a list", () => {
     expect(screen.queryByText(/^port1 channel/)).toBeNull();
   });
 
+  it("should read no channel for a row that has none", async () => {
+    const [ch] = await createChannels(1);
+    const client = createTestClient();
+    await renderList(client, [ch, { key: 0 }]);
+    await screen.findByText(ch.name);
+    expect(await screen.findByText("New channel")).toBeTruthy();
+    expect(screen.queryByText(/^port1 channel/)).toBeNull();
+  });
+
   it("should show the error of the form in place of a failed read", async () => {
     const channels = await createChannels(1);
     const { client } = createFailingClient(new Error("the disk is gone"));
     const { form } = await renderList(client, channels);
-    await screen.findByText("port0 channel: The disk is gone");
+    await screen.findByText(
+      "port0 channel: Could not read the channel. The disk is gone.",
+    );
     act(() =>
       form.current?.setStatus(path.config.channels["0"].channel, {
         variant: "error",
@@ -188,7 +220,9 @@ describe("the read of the channel of a field", () => {
       client,
       values: { config: { channel: ch.key, channels: toRows([ch]) } },
     });
-    expect(await screen.findByText("The disk is gone")).toBeTruthy();
+    expect(
+      await screen.findByText("Could not read the channel. The disk is gone."),
+    ).toBeTruthy();
   });
 
   it("should show nothing under a channel that is gone", async () => {

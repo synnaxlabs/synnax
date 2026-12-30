@@ -19,7 +19,7 @@ import { Note } from "@synnaxlabs/lyra/note";
 import { Select } from "@synnaxlabs/lyra/select";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { array, deep } from "@synnaxlabs/x";
+import { array, deep, map } from "@synnaxlabs/x";
 import {
   type PropsWithChildren,
   type ReactElement,
@@ -136,6 +136,16 @@ export interface RowErrors<C extends Channel> extends Pick<
    * `Task.Views.CHANNEL_FIELDS`.
    */
   channelFields?: string[];
+  /**
+   * The devices that the channels name. When rows on different devices have the same
+   * name, the name of the device leads it: "Module 2 port0/line2".
+   */
+  devices?: NamedDevice[];
+}
+
+interface NamedDevice {
+  key: string;
+  name: string;
 }
 
 const CHANNEL_FIELDS = ["channel", "cmdChannel", "stateChannel"];
@@ -144,13 +154,37 @@ interface RowsProps<C extends Channel> extends RowErrors<C>, PropsWithChildren {
   path: deep.Path<C[]>;
 }
 
+const deviceOf = (entry: Channel): unknown => deep.get(entry, "device");
+
+/** @returns rowName, led by the device for a name that rows on two devices share. */
+const nameByDevice = <C extends Channel>(
+  entries: C[],
+  { rowName, devices = [] }: Pick<RowErrors<C>, "rowName" | "devices">,
+): RowErrors<C>["rowName"] => {
+  if (devices.length < 2) return rowName;
+  const holders = new Map<string, Set<unknown>>();
+  entries.forEach((entry, i) =>
+    map.getOrInsert(holders, rowName(entry, i), () => new Set()).add(deviceOf(entry)),
+  );
+  return (entry, i) => {
+    const name = rowName(entry, i);
+    if ((holders.get(name)?.size ?? 0) < 2) return name;
+    const key = deviceOf(entry);
+    const device = devices.find((d) => d.key === key);
+    return device == null ? name : `${device.name} ${name}`;
+  };
+};
+
 /** Reads the channels of all rows with one request, and shows why it failed. */
 const Rows = <C extends Channel>({
   path,
   channelFields = CHANNEL_FIELDS,
+  rowName,
+  devices,
   ...rest
 }: RowsProps<C>): ReactElement => {
-  const bound = Form.useFieldValue(path).flatMap((entry) =>
+  const entries = Form.useFieldValue(path);
+  const bound = entries.flatMap((entry) =>
     channelFields.flatMap((field) => {
       const channel = deep.get(entry, field);
       return typeof channel === "number" && channel !== 0
@@ -168,7 +202,12 @@ const Rows = <C extends Channel>({
           .map(({ key }) => ({ key, variant: "error", message: failure }));
   return (
     <ChannelReadsContext value={reads}>
-      <Form.Rows<C> {...rest} path={path} statuses={statuses} />
+      <Form.Rows<C>
+        {...rest}
+        path={path}
+        rowName={nameByDevice(entries, { rowName, devices })}
+        statuses={statuses}
+      />
     </ChannelReadsContext>
   );
 };

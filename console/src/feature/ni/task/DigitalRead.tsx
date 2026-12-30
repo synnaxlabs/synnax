@@ -85,7 +85,7 @@ const Form: FC = () => {
       }
       listItem={listItem}
       columns={LINE_COLUMNS}
-      rowErrors={LINE_ERRORS}
+      rowErrors={{ ...LINE_ERRORS, devices }}
       checkable
       contextMenuItems={Task.readChannelContextMenuItem}
       map={map}

@@ -25,7 +25,7 @@ export const readFailure = <Data extends state.State>(
   if (result.variant !== "error" || isMissing(result)) return undefined;
   const { error } = result.status.details;
   const { message } = error.cause instanceof Error ? error.cause : error;
-  return strings.startSentence(message);
+  return `Could not read the channel. ${strings.completeSentence(message)}`;
 };
 
 /** @returns why the read of the channel failed. A key of 0 stands for no channel. */
@@ -36,6 +36,8 @@ export const useReadFailure = (key: channel.Key): string | undefined =>
 export interface ChannelReads {
   /** The channels that the client does not hold yet. */
   unread: channel.Key[];
+  /** The request. */
+  request?: ReturnType<typeof query.keysRequest<channel.Key>>;
   /** Why the request failed. */
   failure?: string;
 }
@@ -68,23 +70,25 @@ const useUnread = (keys: channel.Key[]): channel.Key[] => {
 /** Reads the channels with one request, or with none when the client holds them. */
 export const useChannelReads = (channels: channel.Key[]): ChannelReads => {
   const keys = Array.from(new Set(channels));
-  const result = Channel.useResultMultiple(
-    keys.length === 0 ? null : query.keysRequest(keys),
-  );
+  const request = query.keysRequest(keys);
+  const result = Channel.useResultMultiple(keys.length === 0 ? null : request);
   const unread = useUnread(keys);
   if (result.variant !== "loading" && result.variant !== "error") return NONE;
-  return { unread, failure: readFailure(result) };
+  return { unread, request, failure: readFailure(result) };
 };
 
 /**
  * Reads the name of a channel. In a list that reads its channels together, it waits for
- * that request and shares its failure.
+ * that request and shares its failure. A key of 0 stands for no channel.
  */
 export const useChannelRead = (
   key: channel.Key,
 ): { result: Flux.Result<string>; failure?: string } => {
-  const { unread, failure } = useReads();
+  const { unread, request, failure } = useReads();
   const isShared = unread.includes(key);
-  const result = Channel.useResultName(isShared ? null : { key });
+  // Each new mount asks again for a request that failed, so a row that scrolls into
+  // view tries again.
+  Channel.useResultMultiple(isShared && request != null ? request : null);
+  const result = Channel.useResultName(isShared || key === 0 ? null : { key });
   return { result, failure: isShared ? failure : readFailure(result) };
 };

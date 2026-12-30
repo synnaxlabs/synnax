@@ -430,7 +430,7 @@ describe("Scale.Section", () => {
         new Error("the disk is gone"),
       );
       await renderSection(tsk, { as, rawPath });
-      expect(await screen.findByText("The disk is gone")).toBeTruthy();
+      expect(await screen.findByText(/The disk is gone/)).toBeTruthy();
     });
 
     it("should give the channel back when the box is checked again", async () => {

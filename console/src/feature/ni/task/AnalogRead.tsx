@@ -148,6 +148,7 @@ const Form: FC = () => {
     <Task.Views.ListAndDetails<AIChannel>
       path={root.config.channels}
       rowName={aiName}
+      devices={devices}
       listItem={listItem}
       details={channelDetails}
       detailsTitle={detailsTitle}
