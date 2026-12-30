@@ -31,6 +31,8 @@ export interface Report extends Lost {
   name: string;
   /** Whether a channel of the part no longer exists. */
   deleted: boolean;
+  /** Whether the part needs a channel and has none. */
+  unset?: boolean;
   /** Parts that count as one share it, as the lines of a pipe do. */
   group?: string;
 }

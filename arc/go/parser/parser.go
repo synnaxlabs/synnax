@@ -341,11 +341,30 @@ func parseOnce[T any](
 	if exceeded != nil {
 		return zeroT, failure{}, &diagnostics.Diagnostics{exceeded.diagnostic()}
 	}
-	errLis.checkEnd(stream)
+	if diag.Ok() {
+		checkEnd(stream, errLis)
+	}
 	if !diag.Ok() {
 		return zeroT, failure{token: errLis.first, tokens: stream.GetAllTokens()}, diag
 	}
 	return result, failure{}, nil
+}
+
+// checkEnd reports a syntax error to errLis when a parse of stream stopped before EOF.
+// Only the program rule ends at EOF, so the parse of any other rule can stop early.
+func checkEnd(stream *antlr.CommonTokenStream, errLis antlr.ErrorListener) {
+	next := stream.LT(1)
+	if next.GetTokenType() == antlr.TokenEOF {
+		return
+	}
+	errLis.SyntaxError(
+		nil,
+		next,
+		next.GetLine(),
+		next.GetColumn(),
+		"extraneous input '"+next.GetText()+"' expecting <EOF>",
+		nil,
+	)
 }
 
 // parseExact parses stream with SLL prediction. SLL prediction is much faster than LL,
@@ -481,23 +500,6 @@ func lexerPosition(source []rune, position Position) func(line, column int) (int
 		}
 		return position(index + column)
 	}
-}
-
-// checkEnd adds an error when a parse with no error stops before the end of stream.
-// Only the program rule ends at EOF, so the parse of any other rule can stop early.
-func (e *errorListener) checkEnd(stream antlr.TokenStream) {
-	next := stream.LT(1)
-	if !e.Ok() || next.GetTokenType() == antlr.TokenEOF {
-		return
-	}
-	e.SyntaxError(
-		nil,
-		next,
-		next.GetLine(),
-		next.GetColumn(),
-		"extraneous input '"+next.GetText()+"' expecting <EOF>",
-		nil,
-	)
 }
 
 // SyntaxError is called by ANTLR when a syntax error is encountered.

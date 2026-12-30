@@ -47,11 +47,16 @@ type Record struct {
 // PublishReferenceChanges created. The caller must not modify the map.
 func (p *Provider) Records() map[channel.Key]Record { return p.records }
 
-// Publishes reports whether PublishTable, PublishActions, or PublishReferenceChanges
-// created the channel.
+// Publishes reports whether the Provider writes the channel, so that no other writer
+// may. A channel stays published once the io.Closer of its pipeline closes. Publishes
+// is safe to call concurrently with PublishFromObservable.
 func (p *Provider) Publishes(key channel.Key) bool {
-	_, ok := p.records[key]
-	return ok
+	if _, ok := p.records[key]; ok {
+		return true
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.mu.observedKeys.Contains(key)
 }
 
 // UnmarshalEntryKey returns the key of the entry that a JSON sample holds. Use it as

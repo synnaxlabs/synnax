@@ -35,7 +35,13 @@ const createStreamedClient = async (send: Mock) => {
   const arcs = new arc.Client({
     unary,
     stream,
-    tasks: new task.Client({ unary, framer: frames, cache, statuses }),
+    tasks: new task.Client({
+      unary,
+      framer: frames,
+      cache,
+      channels: cache.createTable({ name: "channels" }),
+      statuses,
+    }),
     cache,
     statuses,
     batch: new batch.Client(unary),

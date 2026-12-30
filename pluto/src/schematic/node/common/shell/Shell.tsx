@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import type { channel, schematic } from "@synnaxlabs/client";
-import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
 import type { location } from "@synnaxlabs/x";
 import type { ReactElement, ReactNode } from "react";
 
@@ -38,6 +37,8 @@ export interface ShellProps
   >;
   /** deleted is true when the Core deleted a channel of the symbol. */
   deleted?: boolean;
+  /** unset is true when the symbol needs a channel and has none. */
+  unset?: boolean;
   /** Where the label sits until a person moves it. */
   labelLocation?: location.Location;
   /** leading holds the items that come before the label on a side that has both. */
@@ -62,22 +63,21 @@ export const Shell = ({
   unmatched = NONE,
   unreadable = NONE,
   deleted = false,
+  unset = false,
   labelLocation = "top",
   leading,
   children,
 }: ShellProps): ReactElement => {
-  // A symbol draws again on each live value, so its report stays the same until a
-  // problem changes.
-  const report = useMemoDeepEqual<Problem.Report>({
+  const report = Problem.useReport(nodeKey, {
     name: Label.drawnText(label, name),
     stale,
     missing: Problem.useMissing(missing),
     unmatched,
     unreadable,
     deleted,
+    unset,
   });
-  const indicated = Problem.isShown(report);
-  Problem.useReport(nodeKey, indicated || deleted ? report : null);
+  const indicated = unset || Problem.isShown(report);
   const named = report.name !== "";
   const inside = Places.isLabelInside(places, labelLocation, grid?.allowCenter);
   return (

@@ -71,7 +71,12 @@ var _ = Describe("Pace", func() {
 
 	Describe("GCConfig", func() {
 		whole := rewrite.GCConfig{
-			TryInterval: time.Second, Threshold: 0.2, Rate: 100, Waiting: 10,
+			TryInterval:      time.Second,
+			Threshold:        0.2,
+			Rate:             100,
+			MaxRate:          400,
+			Waiting:          10,
+			EncodingDisabled: new(true),
 		}
 
 		It("Should take each field that the override sets", func() {

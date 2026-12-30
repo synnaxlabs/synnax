@@ -1365,6 +1365,20 @@ describe("use", () => {
 });
 
 describe("useEnsure", () => {
+  it("throws when no client is connected", () => {
+    const retrieve = vi.fn(async () => 5);
+    const { useEnsure } = Flux.createRetrieve<{ key: string }, number>({
+      name: "Number",
+      retrieve,
+    });
+    expect(() =>
+      renderHook(() => useEnsure({ key: "ensure-disconnected" }), {
+        wrapper: createSynnaxWrapper({ client: null }),
+      }),
+    ).toThrow(new DisconnectedError("Cannot retrieve Number: no Core connected"));
+    expect(retrieve).not.toHaveBeenCalled();
+  });
+
   it("does not suspend when the cache hits", async () => {
     const retrieve = vi.fn(async () => 5);
     const { useEnsure } = Flux.createRetrieve<{ key: string }, number>({

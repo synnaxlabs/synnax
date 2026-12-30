@@ -1228,6 +1228,16 @@ var _ = Describe("Cutover", func() {
 		}),
 	)
 
+	It("Should report why it drops a device", func(ctx SpecContext) {
+		createLegacy(ctx, legacy.Device{Key: "470010001", Model: "LJM_dtT9"})
+		openLabJack(ctx)
+		var all []status.Status[any]
+		Expect(stat.NewRetrieve[any]().Entries(&all).Exec(ctx, node.DB)).To(Succeed())
+		Expect(all).To(ContainElement(HaveField("Description", ContainSubstring(
+			"device: unknown model \"LJM_dtT9\". Add the device again",
+		))))
+	})
+
 	// The 0.62.1 Console stored the port of a task before the Driver checked it.
 	DescribeTable("Should move a device whatever its port map holds", func(
 		ctx SpecContext, model string, ports func(channel.Keys) map[string]any,

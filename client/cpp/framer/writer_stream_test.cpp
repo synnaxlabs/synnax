@@ -10,6 +10,7 @@
 #include <condition_variable>
 #include <deque>
 #include <future>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -257,6 +258,26 @@ Client time_of_client(const std::shared_ptr<Script> &script) {
         )
     );
 }
+}
+
+/// @brief it should name the unit of each channel that the config names, by its key,
+/// key 0 included.
+TEST(WriterStream, NamesTheUnitsOfTheConfig) {
+    const auto script = clock_script({9});
+    const auto client = time_of_client(script);
+    auto writer = ASSERT_NIL_P(client.open_writer(
+        WriterConfig{
+            .channels = {1},
+            .time_of = 2,
+            .units = {{1, {.key = 0, .text = "psi"}}},
+        }
+    ));
+    const auto &keys = script->requests.at(0).config().unit_keys();
+    EXPECT_EQ(
+        (std::map<std::uint32_t, std::uint32_t>{keys.begin(), keys.end()}),
+        (std::map<std::uint32_t, std::uint32_t>{{1, 0}})
+    );
+    ASSERT_NIL(writer.close());
 }
 
 /// @brief it should send the time of a time_of writer under the one clock that the Core

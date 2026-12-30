@@ -18,6 +18,7 @@ import { type ReactElement, useRef } from "react";
 
 import { equalize, useExtent } from "@/feature/table/extent";
 import type { SelectionProps } from "@/feature/table/Format";
+import { useMergeCells } from "@/feature/table/useMergeCells";
 import { MultiEdit } from "@/platform/multiedit";
 
 // A twentieth of the default drag speed sideways, and a quarter of it up or down.
@@ -100,7 +101,35 @@ const SizeField = ({
   );
 };
 
-/** Edits the sizes of the rows and columns that hold the cells. */
+const MergeField = ({ cellKeys }: SelectionProps): ReactElement => {
+  const { canMerge, canUnmerge, merge, unmerge } = useMergeCells(cellKeys);
+  return (
+    <Input.Item label="Cells" padHelpText={false}>
+      <Flex.Box pack>
+        <Button.Button
+          tooltip={canMerge ? "Merge cells" : "Select a block of cells to merge"}
+          aria-label="Merge cells"
+          disabled={!canMerge}
+          onClick={merge}
+        >
+          <Icon.MergeCells />
+        </Button.Button>
+        <Button.Button
+          tooltip={canUnmerge ? "Unmerge cells" : "Select a merged cell to unmerge"}
+          aria-label="Unmerge cells"
+          disabled={!canUnmerge}
+          onClick={unmerge}
+        >
+          <Icon.UnmergeCells />
+        </Button.Button>
+      </Flex.Box>
+    </Input.Item>
+  );
+};
+
+/**
+ * Edits the sizes of the rows and columns that hold the cells, and merges the cells.
+ */
 export const SizeSection = ({ cellKeys }: SelectionProps): ReactElement => {
   const { rows, columns } = useExtent(cellKeys);
   const dispatch = Table.useSingleDispatch();
@@ -123,6 +152,7 @@ export const SizeSection = ({ cellKeys }: SelectionProps): ReactElement => {
         items={rows}
         onChange={(sizes) => dispatch(sizes.map(table.resizeRow))}
       />
+      <MergeField cellKeys={cellKeys} />
     </Form.Section>
   );
 };

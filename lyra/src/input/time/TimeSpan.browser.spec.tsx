@@ -58,6 +58,12 @@ describe("Input.TimeSpan", () => {
     return screen.getByRole<HTMLInputElement>("textbox");
   };
 
+  it("should name its dialog", () => {
+    const { container } = render(<Input.TimeSpan value={HOUR} onChange={vi.fn()} />);
+    const field = open(container);
+    expect(screen.getByRole("dialog", { name: "Edit time" })).toContainElement(field);
+  });
+
   it("should not commit an unedited value finer than a microsecond", () => {
     const onChange = vi.fn();
     const { container } = render(

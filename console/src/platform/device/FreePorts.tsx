@@ -15,7 +15,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Text } from "@synnaxlabs/lyra/text";
 import { stopPropagation } from "@synnaxlabs/lyra/util";
 import { Access, Task } from "@synnaxlabs/pluto";
-import type { ReactElement } from "react";
+import { type ReactElement, useId } from "react";
 
 import { CSS } from "@/platform/css";
 import { countPorts, formatBank, freePorts, type Ports } from "@/platform/device/ports";
@@ -36,6 +36,7 @@ export interface FreePortsProps {
  * free ones. Hidden while the answer is unknown.
  */
 export const FreePorts = ({ device, portsOf }: FreePortsProps): ReactElement | null => {
+  const titleID = useId();
   // The Core leaves out the tasks that the user cannot see, whose ports would show as
   // free.
   const seesTasks = Access.useRetrieveGranted(task.TYPE_RESOURCE_ID);
@@ -66,8 +67,13 @@ export const FreePorts = ({ device, portsOf }: FreePortsProps): ReactElement | n
         >
           {`${used}/${total}`}
         </Dialog.Trigger>
-        <Dialog.Dialog background={1} rounded="medium" className={CSS.BE(B, "dialog")}>
-          <Text.Text level="small" color={9}>
+        <Dialog.Dialog
+          aria-labelledby={titleID}
+          background={1}
+          rounded="medium"
+          className={CSS.BE(B, "dialog")}
+        >
+          <Text.Text id={titleID} level="small" color={9}>
             {free.length === 0 ? "No free ports" : "Free ports"}
           </Text.Text>
           {free.map((bank) => (
