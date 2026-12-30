@@ -271,6 +271,8 @@ class Payload(BaseModel):
         units: Is the text of each unit that the channel has had. Key 0 is for the
             samples from before the channel had a unit, and key 65535 for the ones whose
             unit a repair lost.
+        unit_key: Is the entry of units that new samples are in. Its text is unit. Two
+            entries can have one text, so the text alone does not name the entry.
     """
 
     key: Key = Field(default=Key(0), ge=0, le=4294967295)
@@ -288,6 +290,7 @@ class Payload(BaseModel):
     project: project_.Key | None = None
     unit: str = ""
     units: dict[Annotated[UnitKey, Field(ge=0, le=65535)], str] | None = None
+    unit_key: UnitKey = Field(default=UnitKey(0), ge=0, le=65535)
 
     @_override
     def __hash__(self) -> int:
@@ -308,6 +311,8 @@ class New(Payload):
         units: Is the text of each unit that the channel has had. Key 0 is for the
             samples from before the channel had a unit, and key 65535 for the ones whose
             unit a repair lost.
+        unit_key: Is the entry of units that new samples are in. Its text is unit. Two
+            entries can have one text, so the text alone does not name the entry.
     """
 
     uses: list[Use] | None = Field(default=None, exclude=True)
@@ -316,6 +321,7 @@ class New(Payload):
     units: dict[Annotated[UnitKey, Field(ge=0, le=65535)], str] | None = Field(
         default=None, exclude=True
     )
+    unit_key: UnitKey = Field(default=UnitKey(0), ge=0, le=65535, exclude=True)
 
     @_override
     def __hash__(self) -> int:

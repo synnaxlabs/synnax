@@ -42,6 +42,7 @@ func ChannelToPB(r channel.Channel) (*Channel, error) {
 		Unit:        r.Unit,
 		Leaseholder: uint32(r.Leaseholder),
 		Concurrency: concurrencyVal,
+		UnitKey:     uint32(r.UnitKey),
 	}
 	if r.Group != nil {
 		v := r.Group.String()
@@ -83,6 +84,10 @@ func ChannelFromPB(pb *Channel) (channel.Channel, error) {
 		return channel.Channel{}, err
 	}
 	r.Concurrency, err = controlpb.ConcurrencyFromPB(pb.Concurrency)
+	if err != nil {
+		return channel.Channel{}, err
+	}
+	r.UnitKey, err = xpb.Narrow[servicechannel.UnitKey](pb.UnitKey)
 	if err != nil {
 		return channel.Channel{}, err
 	}

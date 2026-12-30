@@ -435,7 +435,9 @@ var _ = Describe("Service", func() {
 					Keys:           channel.Keys{v},
 					Start:          10 * telem.SecondTS,
 				}))
-				Expect(svc.ClaimUnit(v)).Error().To(MatchError(control.ErrHeld))
+				Expect(svc.ClaimUnit(v)).Error().To(MatchError(ContainSubstring(
+					"cannot change the unit while writer [Low]<low> has the channel open",
+				)))
 				Expect(w.Close()).To(Succeed())
 				release := MustSucceed(svc.ClaimUnit(v))
 				release()

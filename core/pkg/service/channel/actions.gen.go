@@ -60,8 +60,8 @@ type RenamePayload struct {
 	Name Name `json:"name" msgpack:"name"`
 }
 
-// SetUnitPayload gives the channel another unit for its new samples. The samples that
-// it has keep theirs.
+// SetUnitPayload gives a channel that has no unit one for its new samples. The samples
+// that it has keep theirs. To correct a wrong unit, use LabelUnit.
 type SetUnitPayload struct {
 	Unit string `json:"unit" msgpack:"unit"`
 }

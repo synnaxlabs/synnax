@@ -73,6 +73,9 @@ type Channel struct {
 	// from before the channel had a unit, and key 65535 for the ones whose unit a
 	// repair lost.
 	Units map[servicechannel.UnitKey]string `json:"units,omitzero" msgpack:"units,omitempty"`
+	// UnitKey is the entry of units that new samples are in. Its text is unit. Two
+	// entries can have one text, so the text alone does not name the entry.
+	UnitKey servicechannel.UnitKey `json:"unit_key" msgpack:"unit_key"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

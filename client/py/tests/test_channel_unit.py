@@ -72,3 +72,4 @@ class TestChannelUnit:
         retrieved = client.channels.retrieve(ch.key)
         assert retrieved.unit == "bar"
         assert retrieved.units == {0: "V", 1: "bar"}
+        assert retrieved.unit_key == 1

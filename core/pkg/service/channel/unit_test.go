@@ -238,7 +238,7 @@ var _ = Describe("Unit", func() {
 			ch := create(ctx)
 			Expect(apply(ctx, ch.Key(), set("psi"))).To(BeEmpty())
 			w := MustSucceed(frames.OpenWriter(ctx, distframer.WriterConfig{
-				ControlSubject: control.Subject{Key: "read"},
+				ControlSubject: control.Subject{Key: "read", Name: "PT Read"},
 				Keys:           channel.Keys{ch.Key()},
 				Start:          20 * telem.SecondTS,
 				ArrivalTimed:   new(true),

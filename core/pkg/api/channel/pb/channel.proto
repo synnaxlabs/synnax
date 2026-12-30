@@ -69,6 +69,9 @@ message Channel {
   // from before the channel had a unit, and key 65535 for the ones whose unit a repair
   // lost.
   map<uint32, string> units = 18;
+  // unit_key is the entry of units that new samples are in. Its text is unit. Two
+  // entries can have one text, so the text alone does not name the entry.
+  uint32 unit_key = 19;
 }
 
 // Cursor is a position in an order of channels: the sort value and the key of a

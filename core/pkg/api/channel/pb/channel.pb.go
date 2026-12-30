@@ -125,7 +125,10 @@ type Channel struct {
 	// units is the text of each unit that the channel has had. Key 0 is for the samples
 	// from before the channel had a unit, and key 65535 for the ones whose unit a repair
 	// lost.
-	Units         map[uint32]string `protobuf:"bytes,18,rep,name=units,proto3" json:"units,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	Units map[uint32]string `protobuf:"bytes,18,rep,name=units,proto3" json:"units,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// unit_key is the entry of units that new samples are in. Its text is unit. Two
+	// entries can have one text, so the text alone does not name the entry.
+	UnitKey       uint32 `protobuf:"varint,19,opt,name=unit_key,json=unitKey,proto3" json:"unit_key,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -263,6 +266,13 @@ func (x *Channel) GetUnits() map[uint32]string {
 		return x.Units
 	}
 	return nil
+}
+
+func (x *Channel) GetUnitKey() uint32 {
+	if x != nil {
+		return x.UnitKey
+	}
+	return 0
 }
 
 // Cursor is a position in an order of channels: the sort value and the key of a
@@ -551,7 +561,7 @@ var File_core_pkg_api_channel_pb_channel_proto protoreflect.FileDescriptor
 
 const file_core_pkg_api_channel_pb_channel_proto_rawDesc = "" +
 	"\n" +
-	"%core/pkg/api/channel/pb/channel.proto\x12\x0eapi.channel.pb\x1a)core/pkg/service/channel/pb/channel.proto\x1a\x1dx/go/control/pb/control.proto\"\xe4\x04\n" +
+	"%core/pkg/api/channel/pb/channel.proto\x12\x0eapi.channel.pb\x1a)core/pkg/service/channel/pb/channel.proto\x1a\x1dx/go/control/pb/control.proto\"\xff\x04\n" +
 	"\aChannel\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\rR\x03key\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12 \n" +
@@ -570,7 +580,8 @@ const file_core_pkg_api_channel_pb_channel_proto_rawDesc = "" +
 	"\vcalculation\x18\x0f \x01(\tH\x02R\vcalculation\x88\x01\x01\x12\x1d\n" +
 	"\aproject\x18\x10 \x01(\tH\x03R\aproject\x88\x01\x01\x12\x12\n" +
 	"\x04unit\x18\x11 \x01(\tR\x04unit\x128\n" +
-	"\x05units\x18\x12 \x03(\v2\".api.channel.pb.Channel.UnitsEntryR\x05units\x1a8\n" +
+	"\x05units\x18\x12 \x03(\v2\".api.channel.pb.Channel.UnitsEntryR\x05units\x12\x19\n" +
+	"\bunit_key\x18\x13 \x01(\rR\aunitKey\x1a8\n" +
 	"\n" +
 	"UnitsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\rR\x03key\x12\x14\n" +

@@ -46,6 +46,7 @@ const RENAMED: channel.Payload = {
   concurrency: control.Concurrency.exclusive,
   description: "",
   unit: "",
+  unitKey: channel.UNLABELED_UNIT,
 };
 const OTHER: channel.Payload = { ...RENAMED, key: 2, name: "other" };
 const SENTINEL: channel.Payload = { ...RENAMED, key: 3, name: "sentinel" };

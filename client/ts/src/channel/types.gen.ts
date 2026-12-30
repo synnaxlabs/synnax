@@ -266,6 +266,11 @@ const payloadZSchema = z.object({
    * lost.
    */
   units: zod.nullToUndefined(z.record(unitKeyZ, z.string())),
+  /**
+   * unitKey is the entry of units that new samples are in. Its text is unit. Two
+   * entries can have one text, so the text alone does not name the entry.
+   */
+  unitKey: unitKeyZ.default(0),
 });
 type PayloadZSchema = typeof payloadZSchema;
 export interface PayloadZ extends PayloadZSchema {}

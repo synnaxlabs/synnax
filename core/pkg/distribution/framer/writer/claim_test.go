@@ -101,7 +101,6 @@ var _ = Describe("Claim", func() {
 		refusal := func(holder string) OmegaMatcher {
 			return SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(control.ErrHeld),
 				MatchError(ContainSubstring(
 					"cannot change the unit while writer "+holder+
 						" has the channel open: stop it, change the unit, then "+

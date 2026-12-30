@@ -384,7 +384,7 @@ func (s *Service) ClaimDelete(keys channel.Keys) (release func(), err error) {
 // and returns the function that releases the claim, which the caller calls once. While
 // the claim holds, a writer open on key waits. A writer that key has now would store
 // its next samples in the old unit, so ClaimUnit then fails with an error that wraps
-// validate.ErrValidation and control.ErrHeld and names the writer.
+// validate.ErrValidation and names the writer.
 func (s *Service) ClaimUnit(key channel.Key) (release func(), err error) {
 	if release, err = s.claims.claim(channel.Keys{key}); err == nil {
 		return release, nil
@@ -393,12 +393,12 @@ func (s *Service) ClaimUnit(key channel.Key) (release func(), err error) {
 	if subject, ok := s.claims.holder(key); ok {
 		holder = "writer " + subject.String()
 	}
-	return nil, errors.Mark(errors.Wrapf(
+	return nil, errors.Wrapf(
 		validate.ErrValidation,
 		"cannot change the unit while %s has the channel open: stop it, change the "+
 			"unit, then start it again",
 		holder,
-	), control.ErrHeld)
+	)
 }
 
 // NameHolder returns err with a refusal of a time range that a writer holds rewritten

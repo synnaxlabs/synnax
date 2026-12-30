@@ -900,6 +900,7 @@ func translateChannelsForward(
 			Project:     ch.Project,
 			Unit:        ch.UnitText(),
 			Units:       ch.Units,
+			UnitKey:     ch.Unit,
 		}
 	}
 	return translated

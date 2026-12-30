@@ -118,12 +118,28 @@ describe("unit", () => {
         channel.labelUnit({ key: 1, unit: "bar" }),
       ],
     ],
+    [
+      "a new text of the current entry when a later one has its text",
+      undefined,
+      [
+        channel.setUnit({ unit: "psi" }),
+        channel.labelUnit({ key: channel.UNLABELED_UNIT, unit: "V" }),
+        channel.labelUnit({ key: 1, unit: "" }),
+        channel.setUnit({ unit: "V" }),
+        channel.labelUnit({ key: 1, unit: "V" }),
+        channel.labelUnit({ key: channel.UNLABELED_UNIT, unit: "bar" }),
+      ],
+    ],
   ])("should reduce %s as the Core does", async (_, unit, actions) => {
     const ch = await create(unit);
     await client.channels.dispatch(ch.key, actions);
     const cached = client.channels.store.get(ch.key);
     const stored = await createTestClient({ cache: false }).channels.retrieve(ch.key);
-    expect([cached?.unit, cached?.units]).toEqual([stored.unit, stored.units]);
+    expect([cached?.unit, cached?.unitKey, cached?.units]).toEqual([
+      stored.unit,
+      stored.unitKey,
+      stored.units,
+    ]);
   });
 
   it("should read the unit that a create action carries", () => {

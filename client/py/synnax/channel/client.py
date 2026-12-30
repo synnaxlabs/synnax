@@ -74,6 +74,7 @@ class Channel(Payload):
         project: project_.Key | None = None,
         unit: str = "",
         units: dict[UnitKey, str] | None = None,
+        unit_key: UnitKey = 0,
         _frame_client: framer.Client | None = None,
         _client: Client | None = None,
     ) -> None:
@@ -101,6 +102,7 @@ class Channel(Payload):
             no unit.
         :param units: The text of each unit that the channel has had, by its key. The
             Core sets it.
+        :param unit_key: The key in `units` that new samples are in. The Core sets it.
         :returns: The created channel.
         :param _frame_client: The backing client for reading and writing data to and
         from the channel. This is provided by the Synnax py during calls to
@@ -121,6 +123,7 @@ class Channel(Payload):
             project=project,
             unit=unit,
             units=units,
+            unit_key=unit_key,
         )
         self._cached_frame_client = _frame_client
         self._client = _client

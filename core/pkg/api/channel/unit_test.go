@@ -110,13 +110,14 @@ var _ = Describe("Unit", func() {
 		Expect(retrieve(ctx, key)).To(SatisfyAll(
 			HaveField("Unit", "psi"),
 			HaveField("Units", units{channel.UnlabeledUnit: "V", 1: "psi"}),
+			HaveField("UnitKey", channel.UnitKey(1)),
 		))
 	})
 
 	It("Should keep the unit through a protobuf round trip", func(ctx SpecContext) {
 		ch := apichannel.Channel{
 			Key: 7, Name: "pt_01", DataType: telem.Float32T,
-			Unit: "psi", Units: units{0: "V", 1: "psi"},
+			Unit: "psi", Units: units{0: "V", 1: "psi"}, UnitKey: 1,
 		}
 		msg := MustSucceed(pb.ChannelToPB(ch))
 		var decoded pb.Channel
@@ -124,6 +125,7 @@ var _ = Describe("Unit", func() {
 		back := MustSucceed(pb.ChannelFromPB(&decoded))
 		Expect(back.Unit).To(Equal(ch.Unit))
 		Expect(back.Units).To(Equal(ch.Units))
+		Expect(back.UnitKey).To(Equal(ch.UnitKey))
 	})
 
 	It("Should read a channel of an older client as one with no unit", func() {
