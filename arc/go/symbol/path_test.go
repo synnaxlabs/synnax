@@ -873,6 +873,11 @@ var _ = Describe("Struct fields", func() {
 		Expect(pt.Field("pt")).To(BeNil())
 	})
 
+	It("Should return the symbols that hold the value of a variable", func() {
+		Expect(variable.Values()).To(Equal([]*symbol.Symbol{pt, variable.Field("vlv")}))
+		Expect(pt.Values()).To(Equal([]*symbol.Symbol{pt}))
+	})
+
 	It("Should resolve a dotted name to the variable of the field", func(
 		ctx SpecContext,
 	) {
