@@ -37,6 +37,11 @@ type Selection struct {
 	Keys map[channel.Key]uint16 `json:"keys"`
 }
 
+// IsZero reports whether s names no unit.
+func (s Selection) IsZero() bool {
+	return !s.Stored && len(s.Texts) == 0 && len(s.Keys) == 0
+}
+
 // Validate returns an error wrapping validate.ErrValidation when s names a unit with
 // no text, or names two units for one channel.
 func (s Selection) Validate() error {
@@ -179,10 +184,6 @@ func (r *Reader) Selection() Selection {
 	}
 	return s
 }
-
-// Keys returns the unit that the reader gets each channel in, without the channels in
-// key 0. A unit that a channel never had is telem.NamedUnit.
-func (r *Reader) Keys() map[channel.Key]uint16 { return maps.Clone(r.keys) }
 
 // Convert returns fr with each series in the unit of the reader, and that unit in its
 // Unit. A series that does not convert, such as one in volts for a reader in psi,

@@ -228,14 +228,17 @@ func (s *Service) storedRecords(
 	ctx context.Context,
 	keys channel.Keys,
 ) ([]channel.Channel, error) {
-	stored, virtual, err := s.resolve(ctx, keys)
+	r, err := s.resolve(ctx, keys)
 	if err != nil {
 		return nil, err
 	}
-	if len(virtual) > 0 {
-		return nil, channel.Error{Key: virtual[0].Key(), Err: cesium.ErrChannelNotFound}
+	if len(r.virtual) > 0 {
+		return nil, channel.Error{
+			Key: r.virtual[0].Key(),
+			Err: cesium.ErrChannelNotFound,
+		}
 	}
-	return stored, nil
+	return r.stored, nil
 }
 
 // groupsOf maps each of channels to the first channel of its group. Each time group of

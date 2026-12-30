@@ -232,12 +232,13 @@ func (s *Service) NewStreamer(cfg StreamerConfig) (Streamer, error) {
 	return s.relay.NewStreamer(cfg)
 }
 
-// SetChannelResolver injects the resolver that iterators, writers, and deletes use to
-// look up the records of channels. It must be called before opening iterators or
-// writers, or deleting time ranges of channels that are not free.
+// SetChannelResolver injects the resolver that iterators, streamers, writers, and
+// deletes use to look up the records of channels. It must be called before opening one
+// of them, or deleting time ranges of channels that are not free.
 func (s *Service) SetChannelResolver(resolver channel.Resolver) {
 	s.iterator.SetChannelResolver(resolver)
 	s.writer.SetChannelResolver(resolver)
+	s.relay.SetChannelResolver(resolver)
 	s.resolver.Store(&resolver)
 }
 

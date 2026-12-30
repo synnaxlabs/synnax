@@ -117,7 +117,7 @@ var _ = Describe("Conversion", func() {
 		Entry("boolean", telem.BooleanT, false),
 		Entry("timestamp", telem.TimestampT, false),
 		Entry("string", telem.StringT, false),
-		Entry("no type", telem.UnknownT, false),
+		Entry("no type", telem.DataType(""), false),
 	)
 
 	Describe("Series", func() {

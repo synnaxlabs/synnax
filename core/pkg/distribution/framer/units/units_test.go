@@ -91,6 +91,18 @@ var _ = Describe("Units", func() {
 	}
 
 	Describe("Selection", func() {
+		DescribeTable("IsZero",
+			func(s units.Selection, expected bool) {
+				Expect(s.IsZero()).To(Equal(expected))
+			},
+			Entry("no unit", units.Selection{Texts: map[channel.Key]string{}}, true),
+			Entry("the stored units", units.Selection{Stored: true}, false),
+			Entry("a unit by text",
+				units.Selection{Texts: map[channel.Key]string{pt1: "psi"}}, false),
+			Entry("a unit by key",
+				units.Selection{Keys: map[channel.Key]uint16{pt1: 0}}, false),
+		)
+
 		Describe("Validate", func() {
 			It("Should accept a unit for each of two channels", func() {
 				Expect(units.Selection{
@@ -362,7 +374,9 @@ var _ = Describe("Units", func() {
 				}
 				Expect(reader.Update(ctx, units.Selection{}, channel.Keys{pt1, pt2})).
 					To(Succeed())
-				Expect(reader.Keys()).To(Equal(map[channel.Key]uint16{pt2: 1}))
+				Expect(
+					reader.Selection().Keys,
+				).To(Equal(map[channel.Key]uint16{pt1: 0, pt2: 1}))
 				Expect(r.resolved).To(Equal(map[channel.Key]int{pt1: 1, pt2: 1}))
 			})
 
@@ -377,7 +391,9 @@ var _ = Describe("Units", func() {
 					units.Selection{Keys: map[channel.Key]uint16{pt1: 1}},
 					channel.Keys{pt1},
 				)).To(Succeed())
-				Expect(reader.Keys()).To(Equal(map[channel.Key]uint16{pt1: 1}))
+				Expect(
+					reader.Selection().Keys,
+				).To(Equal(map[channel.Key]uint16{pt1: 1}))
 			})
 
 			It("Should give a channel that comes back its unit of that time", func(
@@ -389,7 +405,9 @@ var _ = Describe("Units", func() {
 				Expect(reader.Update(ctx, units.Selection{}, nil)).To(Succeed())
 				Expect(reader.Update(ctx, units.Selection{}, channel.Keys{pt1})).
 					To(Succeed())
-				Expect(reader.Keys()).To(Equal(map[channel.Key]uint16{pt1: 1}))
+				Expect(
+					reader.Selection().Keys,
+				).To(Equal(map[channel.Key]uint16{pt1: 1}))
 			})
 
 			It("Should go from the stored units to the ones of the channels", func(
@@ -397,11 +415,13 @@ var _ = Describe("Units", func() {
 			) {
 				r := newRecords(channelWith(1, map[uint16]string{0: "kPa", 1: "MPa"}))
 				reader := open(ctx, r, units.Selection{Stored: true}, pt1)
-				Expect(reader.Keys()).To(BeEmpty())
+				Expect(reader.Selection().Keys).To(BeEmpty())
 				Expect(r.resolved).To(BeEmpty())
 				Expect(reader.Update(ctx, units.Selection{}, channel.Keys{pt1})).
 					To(Succeed())
-				Expect(reader.Keys()).To(Equal(map[channel.Key]uint16{pt1: 1}))
+				Expect(
+					reader.Selection().Keys,
+				).To(Equal(map[channel.Key]uint16{pt1: 1}))
 			})
 
 			It("Should return the error of the resolver", func(ctx SpecContext) {
@@ -465,10 +485,7 @@ var _ = Describe("Units", func() {
 					RawKey: 3, Unit: 1, Units: map[uint16]string{1: "psi"},
 				}
 				second := open(ctx, r, first.Selection(), pt1, pt2, 3)
-				Expect(second.Keys()).To(Equal(first.Keys()))
-				Expect(second.Keys()).To(Equal(
-					map[channel.Key]uint16{pt1: 1, pt2: telem.NamedUnit},
-				))
+				Expect(second.Selection()).To(Equal(first.Selection()))
 			})
 
 			It("Should keep the stored units", func(ctx SpecContext) {

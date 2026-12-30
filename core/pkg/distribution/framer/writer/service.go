@@ -479,15 +479,15 @@ func (s *Service) NewTimedStream(
 		return nil, nil, err
 	}
 
-	stored, virtual, err := s.resolve(ctx, cfg.Keys)
+	r, err := s.resolve(ctx, cfg.Keys)
 	if err != nil {
 		return nil, nil, err
 	}
-	virtualKeys := keysOf(virtual)
-	if err = s.checkTime(ctx, cfg, stored, virtualKeys); err != nil {
+	virtualKeys := keysOf(r.virtual)
+	if err = s.checkTime(ctx, cfg, r.stored, virtualKeys); err != nil {
 		return nil, nil, err
 	}
-	p := streamParts{cfg: cfg, virtual: virtual}
+	p := streamParts{cfg: cfg, virtual: r.virtual, free: r.free}
 	p.storedCfg, p.leased, p.freeKeys = cfg.split(virtualKeys)
 
 	// Reserve the write alignments before any pipeline resources are opened, so a
@@ -512,6 +512,7 @@ type streamParts struct {
 	storedCfg  Config
 	leased     Config
 	virtual    []channel.Channel
+	free       []channel.Channel
 	freeKeys   channel.Keys
 	alignments map[channel.Key]telem.Alignment
 	// releaseLeased releases the hold on the channels of leased.
@@ -524,7 +525,7 @@ func (p streamParts) leasedChannels() leasedChannels {
 	return leasedChannels{
 		keys:     p.leased.Keys,
 		channels: p.virtual,
-		aligner:  newAligner(p.leased.Keys, p.alignments),
+		aligner:  newAligner(p.virtual, p.alignments),
 		release:  p.releaseLeased,
 	}
 }
@@ -599,46 +600,48 @@ func (s *Service) holdLeased(ctx context.Context, leased Config) (func(), error)
 	if err != nil {
 		return nil, err
 	}
-	if _, _, err = s.resolve(ctx, leased.Keys); err != nil {
+	if _, err = s.resolve(ctx, leased.Keys); err != nil {
 		release()
 		return nil, err
 	}
 	return release, nil
 }
 
-// resolve returns the records of the stored keys of keys, and the records of the leased
-// virtual keys. A key with no record fails as not found.
-func (s *Service) resolve(
-	ctx context.Context,
-	keys channel.Keys,
-) (
-	stored, virtual []channel.Channel,
-	err error,
-) {
+// resolved holds the records of the channels of a writer, by where their samples go.
+type resolved struct {
+	stored []channel.Channel
+	// virtual holds the leased virtual channels.
+	virtual []channel.Channel
+	free    []channel.Channel
+}
+
+// resolve returns the records of keys. A key with no record fails as not found.
+func (s *Service) resolve(ctx context.Context, keys channel.Keys) (resolved, error) {
 	rp := s.resolver.Load()
 	if rp == nil || *rp == nil {
-		return nil, nil, errors.New(
+		return resolved{}, errors.New(
 			"cannot open a writer: no channel resolver configured",
 		)
 	}
 	records, err := (*rp).Resolve(ctx, keys)
 	if err != nil {
-		return nil, nil, err
+		return resolved{}, err
 	}
-	stored = make([]channel.Channel, 0, len(keys))
+	r := resolved{stored: make([]channel.Channel, 0, len(keys))}
 	for _, k := range keys {
-		r, ok := records[k]
+		ch, ok := records[k]
 		switch {
 		case !ok:
-			return nil, nil, channel.Error{Key: k, Err: cesium.ErrChannelNotFound}
+			return resolved{}, channel.Error{Key: k, Err: cesium.ErrChannelNotFound}
 		case k.Free():
-		case r.Virtual:
-			virtual = append(virtual, r)
+			r.free = append(r.free, ch)
+		case ch.Virtual:
+			r.virtual = append(r.virtual, ch)
 		default:
-			stored = append(stored, r)
+			r.stored = append(r.stored, ch)
 		}
 	}
-	return stored, virtual, nil
+	return r, nil
 }
 
 // keysOf returns the keys of channels, or nil when there are none.
@@ -669,12 +672,12 @@ func (s *Service) reserveFree(
 // the hold on them when the gates fail to open.
 func (s *Service) openFree(p streamParts, withLeased bool) (StreamWriter, error) {
 	var (
-		keys    = p.freeKeys
-		g       *gates
-		release func()
+		channels = p.free
+		g        *gates
+		release  func()
 	)
 	if withLeased {
-		keys = slices.Concat(p.freeKeys, p.leased.Keys)
+		channels = slices.Concat(p.free, p.virtual)
 		gs, transfers, err := s.controls.openGates(p.leased, p.virtual)
 		if err != nil {
 			p.releaseLeased()
@@ -683,7 +686,7 @@ func (s *Service) openFree(p streamParts, withLeased bool) (StreamWriter, error)
 		s.controls.notify(transfers)
 		g, release = gs, p.releaseLeased
 	}
-	a := newAligner(keys, p.alignments)
+	a := newAligner(channels, p.alignments)
 	a.kept = *p.cfg.Aligned
 	group := p.cfg.ControlSubject.Group
 	return s.newFree(p.cfg.Mode, *p.cfg.Sync, a, group, g, release), nil
