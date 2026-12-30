@@ -183,6 +183,22 @@ TEST_F(TypesTest, testReportsTypeThatDoesNotBuild) {
     );
 }
 
+/// @brief it should reject a type that has two members with the same name.
+TEST_F(TypesTest, testRejectsRepeatedMemberName) {
+    auto cfg = testutil::ServerConfig::create_default();
+    cfg.motor_running_name = "Speed";
+    testutil::Server repeated(cfg);
+    ASSERT_TRUE(repeated.start_and_wait());
+    connection::Config conn_cfg;
+    conn_cfg.endpoint = repeated.endpoint();
+    const auto client = ASSERT_NIL_P(this->pool->acquire(conn_cfg, "[test] "));
+    const auto types = ASSERT_NIL_P(Types::read(client, {this->motor_type}));
+    EXPECT_EQ(types.find(this->motor_type), nullptr);
+    const auto err = types.field(this->motor_type, {"Speed"}).second;
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    EXPECT_EQ(err.data(), "cannot decode Motor: it has two members named Speed");
+}
+
 /// @brief it should reject a field of a type that the server gives no definition of.
 TEST_F(TypesTest, testRejectsUndefinedType) {
     const auto opaque = type_id(testutil::OPAQUE_TYPE_ID);

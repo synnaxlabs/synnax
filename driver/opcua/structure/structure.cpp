@@ -7,8 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <algorithm>
 #include <memory>
 #include <new>
+#include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -51,9 +54,21 @@ find_member(const UA_DataType &type, const std::string &name) {
             &place.is_array
         ))
         return {{}, invalid(std::string(type.typeName) + " has no member " + name)};
-    for (std::size_t i = 0; i < type.membersSize; ++i)
-        if (name == type.members[i].memberName) place.member = &type.members[i];
+    // Takes the first match, as the lookup of the offset does.
+    place.member = std::find_if(
+        type.members,
+        type.members + type.membersSize,
+        [&name](const UA_DataTypeMember &m) { return name == m.memberName; }
+    );
     return {place, x::errors::NIL};
+}
+
+/// @returns the first name that two members of a structure type share, or nullopt.
+std::optional<std::string> repeated_member(const UA_DataType &type) {
+    std::set<std::string> names;
+    for (const auto &member: Types::members(type))
+        if (!names.insert(member.name).second) return member.name;
+    return std::nullopt;
 }
 
 /// @returns one value of a type as JSON text.
@@ -282,6 +297,10 @@ std::pair<Types, x::errors::Error> Types::read(
             done[i] = true;
             if (status != UA_STATUSCODE_GOOD) {
                 fail(d, UA_StatusCode_name(status));
+                continue;
+            }
+            if (const auto name = repeated_member(entry->type); name.has_value()) {
+                fail(d, "it has two members named " + *name);
                 continue;
             }
             entry->array = {
