@@ -115,14 +115,19 @@ const useAxesUnitsBase = (params: KeyParams): Record<lineplot.AxisKey, string> =
 /** @returns the unit that each axis of the plot draws in. Empty for no unit. */
 export const useAxesUnits = Scope.bindHook(useAxesUnitsBase);
 
-const useAxisUnitsBase = (params: AxisParams): AxisUnits => {
-  const { units: picked } = useAxis(params);
-  const recorded = useRecordedUnits(params);
+// axisUnitsOf returns the units of an axis from the one that a person picked and those
+// of its channels.
+const axisUnitsOf = (picked: string, recorded: string[]): AxisUnits => {
   const units = picked === "" ? firstOf(recorded) : picked;
   if (units === "") return { units, others: [] };
   const drawn = new Set(recorded.map((u) => lineUnits(u, units)));
   drawn.delete(units);
   return { units, others: Array.from(drawn) };
+};
+
+const useAxisUnitsBase = (params: AxisParams): AxisUnits => {
+  const { units } = useAxis(params);
+  return axisUnitsOf(units, useRecordedUnits(params));
 };
 
 /** @returns the units that an axis and its lines draw in. */
@@ -184,8 +189,9 @@ const useAxisUnitsSelectBase = (params: AxisParams): AxisUnitsSelectProps => {
   const client = Synnax.use();
   const { dispatch } = useDispatch();
   const { units: picked, manualBounds } = useAxis(params);
-  const { units, others } = useAxisUnits(params);
-  const auto = firstOf(useRecordedUnits(params));
+  const recorded = useRecordedUnits(params);
+  const { units, others } = axisUnitsOf(picked, recorded);
+  const auto = firstOf(recorded);
   const ruleKeys = useAxisRuleKeys(params);
   // An axis with a limit or a rule keeps its unit, so its numbers mean the same after
   // its first channel goes away.

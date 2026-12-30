@@ -379,11 +379,7 @@ abstract class ChannelValue<V, P extends z.ZodType<StreamChannelValueProps>>
     }
     const prev = this.converted;
     if (prev?.series === last && prev.length === last.length) return;
-    this.converted = {
-      series: last,
-      length: last.length,
-      value: this.convert(last),
-    };
+    this.converted = { series: last, length: last.length, value: this.convert(last) };
   }
 }
 

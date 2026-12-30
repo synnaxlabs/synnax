@@ -31,8 +31,6 @@ import { Value } from "@/vis/value";
 // READOUT_INSET is the readout's margin, border, and padding.
 const READOUT_INSET = 10;
 
-// useReadback draws the actual value on the canvas, so samples never re-render React.
-// The offset moves the canvas text inset onto the readout's padding, under the field.
 interface UseReadbackProps extends BasePrimitive.UseReadoutProps {
   /** The unit of the field, which the number shows in when it converts. */
   units: string;
@@ -43,6 +41,8 @@ interface UseReadbackReturn extends BasePrimitive.UseReadoutReturn {
   units: string;
 }
 
+// useReadback draws the actual value on the canvas, so samples never re-render React.
+// The offset moves the canvas text inset onto the readout's padding, under the field.
 const useReadback = ({
   nodeKey,
   position,
