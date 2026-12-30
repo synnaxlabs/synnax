@@ -718,6 +718,7 @@ testpackage
 testpass
 testpaths
 testutil
+testuser
 testuuidentry
 textutil
 thans
