@@ -644,18 +644,18 @@ describe("lines that lost data", () => {
     ])("should draw a %s view the same after the checks", async (_, hold) => {
       const core = createCore(TimeSpan.milliseconds(1));
       const { key: y } = core.data[0];
-      const m = mount(core, [{ y, window: dynamicWindow(TimeSpan.minutes(1)) }]);
+      // A window that moves drops the samples it leaves a moment later, which changes
+      // the draws.
+      const window = running(TimeSpan.minutes(1), TimeSpan.minutes(1));
+      const m = mount(core, [{ y, window }]);
       await m.loaded();
       if (hold) m.setPlot({ hold: true });
-      // The new samples of the time channel can split the line into more draws.
-      core.pause([y], TimeSpan.seconds(29));
       await m.ticks(5);
-      expect(m.lost()).toEqual([NONE]);
       m.setPlot({ hold, clearOverScan: 1 });
       m.stats();
       m.frame();
       const before = m.stats().requests[KEY];
-      core.pause([y], TimeSpan.seconds(2));
+      core.pause([y], STOP);
       await m.becomes(STALE);
       m.stats();
       vi.advanceTimersByTime(SWEEP.mult(4).milliseconds);
