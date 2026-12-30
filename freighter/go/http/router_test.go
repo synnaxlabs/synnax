@@ -39,6 +39,14 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
+// pause reads as empty after a wait.
+type pause time.Duration
+
+func (p pause) Read([]byte) (int, error) {
+	time.Sleep(time.Duration(p))
+	return 0, io.EOF
+}
+
 // reportingBody reports its first read on read.
 type reportingBody struct {
 	io.Reader
@@ -351,10 +359,11 @@ var _ = Describe("Router", func() {
 				router.ServeHTTP(rec, req)
 				return rec.Code
 			}
-			// start posts in the background and returns where the status arrives.
-			start := func(ctx context.Context, path string, size int) <-chan int {
+			// start posts a large body to a server that holds it, and returns where the
+			// status arrives.
+			start := func(ctx context.Context) <-chan int {
 				status := make(chan int, 1)
-				go func() { status <- post(ctx, path, size) }()
+				go func() { status <- post(ctx, "/hold", 128) }()
 				return status
 			}
 			BeforeEach(func() {
@@ -417,26 +426,24 @@ var _ = Describe("Router", func() {
 				slow := func(size int) (int, error) {
 					GinkgoHelper()
 					const msg = `{"id":1}`
-					r, w := io.Pipe()
-					go func() {
-						_, _ = io.WriteString(w, msg)
-						time.Sleep(150 * time.Millisecond)
-						_, _ = io.WriteString(w, strings.Repeat(" ", size-len(msg)))
-						_ = w.Close()
-					}()
+					body := io.MultiReader(
+						strings.NewReader(msg),
+						pause(150*time.Millisecond),
+						strings.NewReader(strings.Repeat(" ", size-len(msg))),
+					)
 					req := MustSucceed(http.NewRequestWithContext(
 						ctx,
 						http.MethodPost,
 						server.URL+"/large",
-						r,
+						body,
 					))
 					req.ContentLength = int64(size)
 					req.Header.Set("Content-Type", "application/json")
-					res, err := http.DefaultClient.Do(req)
+					res, err := httptestutil.Send(http.DefaultClient.Do, req)
 					if err != nil {
 						return 0, err
 					}
-					return res.StatusCode, res.Body.Close()
+					return res.StatusCode, nil
 				}
 				Expect(slow(128)).To(Equal(http.StatusOK))
 				status, err := slow(64)
@@ -444,10 +451,10 @@ var _ = Describe("Router", func() {
 			})
 
 			It("should handle one large request at a time", func(ctx SpecContext) {
-				first := start(ctx, "/hold", 128)
+				first := start(ctx)
 				Eventually(started).Should(Receive())
-				second := start(ctx, "/hold", 128)
-				Consistently(started, "50ms").ShouldNot(Receive())
+				second := start(ctx)
+				Consistently(started, time.Millisecond*50).ShouldNot(Receive())
 				release <- struct{}{}
 				Eventually(first).Should(Receive(Equal(http.StatusOK)))
 				Eventually(started).Should(Receive())
@@ -472,7 +479,8 @@ var _ = Describe("Router", func() {
 			})
 
 			It("should hold at most four large bodies", func(ctx SpecContext) {
-				statuses := []<-chan int{start(ctx, "/hold", 128)}
+				statuses := make([]<-chan int, 0, 5)
+				statuses = append(statuses, start(ctx))
 				Eventually(started).Should(Receive())
 				bodies := make(chan struct{}, 8)
 				// tracked posts a body that reports its first read.
@@ -501,9 +509,9 @@ var _ = Describe("Router", func() {
 					Eventually(bodies).Should(Receive())
 				}
 				gone, leave := context.WithCancel(ctx)
-				left := start(gone, "/hold", 128)
+				left := start(gone)
 				statuses = append(statuses, tracked())
-				Consistently(bodies, "50ms").ShouldNot(Receive())
+				Consistently(bodies, time.Millisecond*50).ShouldNot(Receive())
 				leave()
 				Eventually(left).Should(Receive(Not(Equal(http.StatusOK))))
 				release <- struct{}{}
@@ -517,7 +525,7 @@ var _ = Describe("Router", func() {
 			It("should not hold a small request behind a large one", func(
 				ctx SpecContext,
 			) {
-				first := start(ctx, "/hold", 128)
+				first := start(ctx)
 				Eventually(started).Should(Receive())
 				Expect(post(ctx, "/large", 64)).To(Equal(http.StatusOK))
 				close(release)
@@ -527,10 +535,10 @@ var _ = Describe("Router", func() {
 			It("should drop a large request whose client leaves", func(
 				ctx SpecContext,
 			) {
-				first := start(ctx, "/hold", 128)
+				first := start(ctx)
 				Eventually(started).Should(Receive())
 				gone, leave := context.WithCancel(ctx)
-				second := start(gone, "/hold", 128)
+				second := start(gone)
 				leave()
 				Eventually(second).Should(Receive(Not(Equal(http.StatusOK))))
 				close(release)
