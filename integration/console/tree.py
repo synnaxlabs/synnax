@@ -404,8 +404,8 @@ class Tree:
             item.click(modifiers=["ControlOrMeta"])
         last_item = items[-1]
         self.ctx_menu.action(last_item, "Move to new folder")
-        # "Move to new folder" creates a group but doesn't enter name edit mode. The newly
-        # created group gets the "selected" class.
+        # "Move to new folder" creates a group but doesn't enter name edit mode. The new
+        # group gets the "selected" class.
         new_group = self.page.locator("div.lyra--selected[id^='group:']").first
         new_group.wait_for(state="visible", timeout=5000)
         key = self.key_of(new_group)
