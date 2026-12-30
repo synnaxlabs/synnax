@@ -10,6 +10,8 @@
 package units
 
 import (
+	"maps"
+
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/unit"
@@ -54,7 +56,7 @@ var own = map[string]types.Unit{
 var registry = newRegistry()
 
 func newRegistry() map[string]types.Unit {
-	units := lo.Assign(own)
+	units := maps.Clone(own)
 	for dimensions, names := range shared {
 		for _, name := range names {
 			units[name] = newUnit(lo.Must(unit.Find(name)), dimensions, name)
@@ -80,26 +82,31 @@ func newUnit(u unit.Unit, dimensions types.Dimensions, name string) types.Unit {
 var bySymbol = newSymbols()
 
 func newSymbols() map[string]types.Unit {
+	type scale struct {
+		dimensions types.Dimensions
+		zero       float64
+	}
+	// zeroOf returns where u is zero, in the base unit of its kind.
+	zeroOf := func(u unit.Unit) float64 { return u.Zero * u.Factor / u.Divisor }
 	symbols := make(map[string]types.Unit)
-	byKind := make(map[unit.Kind]types.Dimensions)
+	byKind := make(map[unit.Kind]scale)
 	for dimensions, names := range shared {
 		for _, name := range names {
 			u := lo.Must(unit.Find(name))
-			byKind[u.Kind] = dimensions
+			byKind[u.Kind] = scale{dimensions: dimensions, zero: zeroOf(u)}
 			if _, ok := symbols[u.Symbol]; !ok {
 				symbols[u.Symbol] = registry[name]
 			}
 		}
 	}
-	// The other temperatures have another zero than K.
-	delete(byKind, unit.KindTemperature)
 	for _, u := range unit.Units() {
 		if _, ok := symbols[u.Symbol]; ok {
 			continue
 		}
 		symbols[u.Symbol] = types.Unit{Name: u.Symbol}
-		if dimensions, ok := byKind[u.Kind]; ok {
-			symbols[u.Symbol] = newUnit(u, dimensions, u.Symbol)
+		// °R is zero where K is, and °C is not.
+		if s, ok := byKind[u.Kind]; ok && s.zero == zeroOf(u) {
+			symbols[u.Symbol] = newUnit(u, s.dimensions, u.Symbol)
 		}
 	}
 	return symbols

@@ -824,7 +824,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			})
 		},
 		// No writer with units, no heal, and no API call runs before the schematics,
-		// the tables, and the line plots are open.
+		// the tables, the line plots, the calculations, and the Arcs are open.
 		UnitsLabeled: func(
 			ctx context.Context,
 			tx gorp.Tx,

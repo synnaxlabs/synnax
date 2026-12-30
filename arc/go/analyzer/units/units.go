@@ -103,8 +103,5 @@ func ScaleFactor(from, to *types.Unit) (float64, error) {
 			ErrIncompatibleDimensions, "cannot convert %s to %s", f, t,
 		))
 	}
-	if from.Equal(*to) {
-		return 1.0, nil
-	}
 	return types.UnitFactor(from, to), nil
 }

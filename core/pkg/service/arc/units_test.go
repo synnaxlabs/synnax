@@ -22,9 +22,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Units", func() {
@@ -195,6 +195,36 @@ var _ = Describe("Units", func() {
 				))
 			})
 
+		It("Should make a graph ignore the first units of the channels of its nodes",
+			func(ctx SpecContext) {
+				source, sink := late(ctx, "au_source"), late(ctx, "au_sink")
+				graph := createDeleted(ctx, newAutomation(
+					pipeBase("au_graph", source.Key(), sink.Key()),
+				)).Base().Key
+				MustSucceed(svc.CompileProgram(ctx, graph))
+				label(ctx, &source, "K")
+				label(ctx, &sink, "psi")
+				Expect(svc.CompileProgram(ctx, graph)).Error().
+					To(MatchError(ContainSubstring("psi")))
+				adopt(ctx, first(source, sink), nil)
+				Expect(units(ctx, graph)).To(ConsistOf(
+					channel.UnitUse{Channel: source.Key(), Unit: ignored},
+					channel.UnitUse{Channel: sink.Key(), Unit: ignored},
+				))
+				MustSucceed(svc.CompileProgram(ctx, graph))
+				By("Dropping the unit of a channel that no node holds")
+				Expect(dispatch(ctx, graph, "au", []arc.Action{
+					arc.NewSetNodeInputsAction(arc.SetNodeInputsPayload{
+						Key:    "source",
+						Inputs: msgpack.EncodedJSON{"channel": float64(plain.Key())},
+					}),
+				})).To(Succeed())
+				Eventually(func() []channel.UnitUse { return units(ctx, graph) }).
+					Should(ConsistOf(
+						channel.UnitUse{Channel: sink.Key(), Unit: ignored},
+					))
+			})
+
 		It("Should name each channel once", func(ctx SpecContext) {
 			adopt(ctx, first(ch), nil)
 			adopt(ctx, first(ch, bar), nil)
@@ -246,17 +276,19 @@ var _ = Describe("Units", func() {
 	})
 
 	Describe("Create", func() {
-		It("Should refuse the units of a client", func(ctx SpecContext) {
-			a := newArc(arc.TypeAutomation, arc.Base{
-				Name:   "au_client",
-				Source: arc.Source{Variant: arc.TextSource{}},
-				Units:  []channel.UnitUse{{Channel: bar.Key()}},
-			})
-			Expect(write(ctx, func(w arc.Writer) error { return w.Create(ctx, &a) })).
-				To(SatisfyAll(
-					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring("units: set by the Core")),
-				))
+		It("Should keep the units of a restored Arc", func(ctx SpecContext) {
+			kept := channel.UnitUse{Channel: bar.Key(), Unit: ignored}
+			key := createDeleted(ctx, newArc(arc.TypeAutomation, arc.Base{
+				Name: "au_restored",
+				Source: arc.Source{Variant: arc.TextSource{
+					Text: text.Text{Raw: "au_bar > 50K -> au_out"},
+				}},
+				Units: []channel.UnitUse{kept, {Channel: plain.Key(), Unit: ignored}},
+			})).Base().Key
+			MustSucceed(svc.CompileProgram(ctx, key))
+			By("Dropping the unit of a channel that the text does not name")
+			Eventually(func() []channel.UnitUse { return units(ctx, key) }).
+				Should(ConsistOf(kept))
 		})
 	})
 

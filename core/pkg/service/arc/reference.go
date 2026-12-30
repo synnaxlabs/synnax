@@ -186,6 +186,19 @@ func (c heldChannels) reads(a *Arc) []channel.Key {
 
 func (heldChannels) writes(a *Arc) []channel.Key { return a.Base().Writes }
 
+// all returns every channel that an Arc with base b holds: its lists and, in a graph
+// Arc, the channel of each node input.
+func (c heldChannels) all(b Base) []channel.Key {
+	lists := slices.Concat(b.Reads, b.Writes)
+	src, ok := b.Source.Variant.(GraphSource)
+	if !ok {
+		return lists
+	}
+	return c.params().nodeKeys(lists, src.Graph, func(types.Param, channel.Key) bool {
+		return true
+	})
+}
+
 // writeInputs returns the channel of each node input of a graph Arc whose param can
 // write.
 func (c heldChannels) writeInputs(a *Arc) []channel.Key {

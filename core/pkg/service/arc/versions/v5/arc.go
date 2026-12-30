@@ -30,8 +30,8 @@ type FileUnit struct {
 
 // FileUnits are the units in the file of an Arc.
 type FileUnits struct {
-	// Units holds at most one unit for each channel.
-	Units []FileUnit `json:"units"`
+	// Units holds at most one unit for each channel, or nil for none.
+	Units []FileUnit `json:"units,omitzero"`
 }
 
 // unitsBody is the body of v4 with the units of the Arc.
@@ -55,9 +55,6 @@ func (a Arc) ExportBody() any {
 		if u.Unit == channel.UnitKey(telem.UnknownUnit) {
 			body.Units = append(body.Units, FileUnit{Channel: u.Channel})
 		}
-	}
-	if len(body.Units) == 0 {
-		return body.FileBody
 	}
 	return body
 }

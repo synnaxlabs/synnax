@@ -102,8 +102,10 @@ var _ = Describe("Units of channels", func() {
 		Entry("a channel with a unit in a field with none",
 			"struct tank {\n    pt chan f64,\n}\n"+
 				"ox := tank{pt = p_psi}\nox.pt * 2.0 -> out"),
-		Entry("a channel with a unit for a sequence parameter with none",
-			"sequence fill(pt chan f64) {\n    pt -> out\n}\nplain > 1.0 => fill(p_psi)"),
+		Entry(
+			"a channel with a unit for a sequence parameter with none",
+			"sequence fill(pt chan f64) {\n    pt -> out\n}\nplain > 1.0 => fill(p_psi)",
+		),
 	)
 
 	DescribeTable("Should refuse",

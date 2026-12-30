@@ -117,7 +117,8 @@ var _ = Describe("Analysis", func() {
 			Expect(units.ValidatePowerOp(makeType("pct"))).To(Succeed())
 		})
 
-		DescribeTable("Should refuse an exponent with a unit",
+		DescribeTable(
+			"Should refuse an exponent with a unit",
 			func(unit *types.Unit, message string) {
 				Expect(units.ValidatePowerOp(types.WithUnit(types.F64(), unit))).
 					To(SatisfyAll(
@@ -126,7 +127,11 @@ var _ = Describe("Analysis", func() {
 					))
 			},
 			Entry("with a size", MustBeOK(units.Resolve("s")), "dimensionless, got s"),
-			Entry("with no size", units.In(types.F64(), "°C").Unit, "dimensionless, got °C"),
+			Entry(
+				"with no size",
+				units.In(types.F64(), "°C").Unit,
+				"dimensionless, got °C",
+			),
 		)
 	})
 
