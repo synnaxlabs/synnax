@@ -108,7 +108,7 @@ const DefaultEntry = ({
       label="Default"
       padHelpText={false}
       status={unmatched ? "warning" : undefined}
-      helpText={unmatched ? `No entry has the value ${value}.` : undefined}
+      helpText={unmatched ? `No entry has the value ${value}` : undefined}
     >
       <NodeForm.EntrySelect
         enumeration={key}

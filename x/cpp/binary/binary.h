@@ -45,6 +45,16 @@ public:
         return 1;
     }
 
+    /// @brief Writes a 16-bit unsigned integer to the buffer (little-endian)
+    /// @param value The uint16 to write
+    /// @return The number of bytes written (0-2)
+    size_t uint16(const uint16_t value) {
+        size_t written = 0;
+        written += this->uint8(static_cast<uint8_t>(value));
+        written += this->uint8(static_cast<uint8_t>(value >> 8));
+        return written;
+    }
+
     /// @brief Writes a 32-bit unsigned integer to the buffer (little-endian)
     /// @param value The uint32 to write
     /// @return The number of bytes written (0-4)
