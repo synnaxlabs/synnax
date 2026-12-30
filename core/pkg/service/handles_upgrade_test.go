@@ -145,23 +145,25 @@ var _ = Describe("Handles of an older release", func() {
 			}
 		}
 		start(ctx, func(l *service.Layer) {
-			w := l.Arc.NewWriter(nil)
 			var root directory.Directory
 			Expect(l.Arc.NewDirectoryRetrieve().Entry(&root).Exec(ctx, n.DB)).
 				To(Succeed())
 			lib := directory.Directory{Name: "Tank_Lib", Handle: "other"}
-			Expect(w.CreateDirectory(ctx, &lib, root.Key)).To(Succeed())
 			text := arc.Source{Variant: arc.TextSource{}}
-			for _, a := range []arc.Arc{
-				{Variant: arc.ModuleArc{Base: arc.Base{
+			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				w := l.Arc.NewWriter(tx)
+				if err := w.CreateDirectory(ctx, &lib, root.Key); err != nil {
+					return err
+				}
+				if err := w.Create(ctx, &arc.Arc{Variant: arc.ModuleArc{Base: arc.Base{
 					Name: "Tank", Handle: "a", Directory: &lib.Key, Source: text,
-				}}},
-				{Variant: arc.AutomationArc{Base: arc.Base{
+				}}}); err != nil {
+					return err
+				}
+				return w.Create(ctx, &arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
 					Name: "Fill the tank", Handle: "b", Source: text,
-				}}},
-			} {
-				Expect(w.Create(ctx, &a)).To(Succeed())
-			}
+				}}})
+			})).To(Succeed())
 		})
 		// An older release stored no handle.
 		for _, a := range retrieveAll[arc.Key, *arc.Arc](ctx, n.DB) {
