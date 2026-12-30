@@ -688,7 +688,7 @@ describe("queries", () => {
     });
 
     it.each([
-      ["a word", "operator", "Operator already exists"],
+      ["a word", "operator", "operator already exists"],
       ["a name with its own case", "pH", "pH already exists"],
       ["a name with an underscore", "vehicle_id", "vehicle_id already exists"],
     ])("should refuse an existing key that is %s", async (_, key, message) => {

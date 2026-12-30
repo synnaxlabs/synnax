@@ -19,7 +19,6 @@ import {
   deep,
   destructor,
   primitive,
-  strings,
   stringTimeRangeZ,
   TimeRange,
   unique,
@@ -266,10 +265,10 @@ export const useCreateMetadataForm = Flux.createForm<null, typeof metadataFormSc
   name: METADATA_RESOURCE_NAME,
   schema: metadataFormSchema,
   initialValues: ZERO_METADATA_FORM_VALUES,
-  // The refusal of a taken key names the key itself, so it needs no field name.
+  // The refusal of a taken key starts with the key, which shows as the user typed it.
   refusalText: (path, message) =>
     path === String(metadataFormPath.key) && message.endsWith(" already exists")
-      ? strings.startSentence(message)
+      ? message
       : null,
   update: async ({ client, value: getPair }) => {
     // The form holds the text as typed, so the schema trims it.
