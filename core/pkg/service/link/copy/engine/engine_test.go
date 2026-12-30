@@ -367,6 +367,20 @@ var _ = Describe("Engine", func() {
 		})).To(Succeed())
 	}
 
+	It("Should go back to the end of what is stored when its position is past it", func(
+		ctx SpecContext,
+	) {
+		store(ctx, svcframer.WriterModePersistStream, 1)
+		// A sample that this Core lost took the positions there.
+		cfg.Positions = map[channel.Key]telem.TimeStamp{keys[0]: at(7), keys[1]: at(7)}
+		e, _ := start(ctx)
+		Eventually(func() map[channel.Key]telem.TimeStamp {
+			return e.State().Positions
+		}).WithTimeout(10 * time.Second).Should(HaveEach(at(1) + 1))
+		store(ctx, svcframer.WriterModePersistOnly, 3)
+		arrive(ctx, 3)
+	})
+
 	It("Should send what is stored before the start, then the live samples", func(
 		ctx SpecContext,
 	) {

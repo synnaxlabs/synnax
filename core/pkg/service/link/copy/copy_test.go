@@ -402,8 +402,7 @@ func item(key channel.Key) *linkcopy.Item {
 }
 
 // expireNewest stores samples of keys at 5 s and 6 s on s, waits for their copies on
-// to,
-// and deletes them on s as a retention rule does.
+// to, and deletes them on s as a retention rule does.
 func expireNewest(
 	ctx context.Context,
 	s *sender,
@@ -1933,6 +1932,30 @@ var _ = Describe("Copy", func() {
 				true,
 			),
 		)
+
+		It("Should let samples cross that an import stores after a crash took the "+
+			"newest, and before the copy starts", func(ctx SpecContext) {
+			keys := here.channels(ctx, nil, "p_01")
+			here.store(ctx, keys, 1, 5, 6)
+			t := here.newTask(ctx, "Copy", wholeCore(here.LinkTo(ctx, other, "Lab")))
+			stop := here.start(ctx, t)
+			here.arrive(ctx, other, keys, 1, 5, 6)
+			stop()
+			here.close()
+			// No factory hears of this loss, as in a crash.
+			Expect(here.Framer.ExpireTimeRange(
+				ctx, keys, (5 * telem.SecondTS).Range(9*telem.SecondTS),
+			)).To(Succeed())
+			here.reopen(ctx)
+			w := MustOpen(here.Framer.OpenWriter(ctx, framer.WriterConfig{
+				Keys: keys, Mode: framer.WriterModePersistOnly,
+				ControlSubject: control.Subject{Name: "Recorder"},
+			}))
+			MustSucceed(w.Write(secondsFrame(w, keys, 3)))
+			Expect(w.Close()).To(Succeed())
+			DeferCleanup(here.start(ctx, t))
+			here.arrive(ctx, other, keys, 1, 3, 5, 6)
+		})
 
 		It("Should not cross when the copy keeps deleted samples", func(
 			ctx SpecContext,
