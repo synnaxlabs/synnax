@@ -45,6 +45,9 @@ var _ = Describe("Units of channels", func() {
 			)
 			defer h.Close(ctx)
 			h.Step(ctx, psiKey, telem.NewSeriesV(50.0))
+			h.Flush()
+			// A stage ignores the sample that starts it.
+			h.Step(ctx, psiKey, telem.NewSeriesV(50.0))
 			out, _ := h.Flush()
 			written := out.Get(barKey)
 			Expect(written.Series).To(HaveLen(1))
