@@ -457,7 +457,7 @@ var _ = Describe("Text", func() {
 				source := `
 			sequence main() {
 				p := count_ch
-				r i64 := p + 1
+				r := p + 1
 				stage s1 {
 					p = out_ch
 				}
