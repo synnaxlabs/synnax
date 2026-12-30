@@ -83,7 +83,7 @@ export const Devices = ({ machines, now }: DevicesProps): ReactElement => {
               <Text.Text level="p" color={9}>
                 {clock.date(a.lastSeen)}
               </Text.Text>
-              <Flex.Box x justify="end" gap="small">
+              <Flex.Box x justify="end" gap="small" className="portal-list__actions">
                 <Licenses.RenameDialog
                   activation={a}
                   trigger={

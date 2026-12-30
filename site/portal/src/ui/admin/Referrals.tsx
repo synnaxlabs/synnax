@@ -129,7 +129,12 @@ const ReferralRow = ({
       <Text.Text level="p" color={9}>
         {clock.date(ref.createdAt)}
       </Text.Text>
-      <Flex.Box x justify="end" gap="tiny">
+      <Flex.Box
+        x
+        justify="end"
+        gap="tiny"
+        className="portal-list__actions portal-list__actions--icons"
+      >
         <Button.Copy
           variant="text"
           size="small"

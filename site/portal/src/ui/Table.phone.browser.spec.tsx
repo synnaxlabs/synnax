@@ -88,7 +88,7 @@ describe("Table", () => {
               <Text.Text>2026-01-02</Text.Text>
               <Text.Text className="portal-list__self-evident">Active</Text.Text>
               {href == null && (
-                <Flex.Box justify="end">
+                <Flex.Box justify="end" className="portal-list__actions">
                   <Button.Button variant="text" size="small">
                     Log out
                   </Button.Button>

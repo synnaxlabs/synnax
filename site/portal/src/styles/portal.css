@@ -289,14 +289,6 @@ section.portal {
     }
 
     .portal-list__row {
-        /* A long value wraps, because a phone has no hover to read a cut one. */
-        overflow-wrap: anywhere;
-        white-space: normal;
-
-        .lyra-text--overflow-fade {
-            white-space: inherit;
-        }
-
         /* Room for the caret, so no value runs under it. */
         &:has(> .portal-list__caret) {
             padding-right: 8rem;
@@ -307,23 +299,31 @@ section.portal {
             top: calc(50% - 0.5em);
             right: 4rem;
         }
+    }
 
-        > :empty,
-        .lyra-dialog__frame:empty {
-            display: none;
-        }
+    /* A long value wraps, because a phone has no hover to read a cut one. */
+    .portal-list__row > *,
+    .portal-list__stack > *,
+    .portal-list__cell > * {
+        overflow-wrap: anywhere;
+        white-space: normal;
+    }
 
-        /* A text button has no visible box, so its label meets the edge, not its
-           padding. */
-        > :last-child:has(.lyra-btn--text) {
-            justify-self: end;
-            margin-right: -1.5rem;
-            margin-bottom: -0.5rem;
-        }
+    /* The second selector is for the dialogs of a menu, which are empty until they open. */
+    .portal-list__row > :empty,
+    .portal-list__actions > :empty {
+        display: none;
+    }
 
-        > :last-child:has(.lyra-btn--text.lyra--square) {
-            margin-right: -1rem;
-        }
+    /* A text button has no visible box, so its label meets the edge, not its padding. */
+    .portal-list__actions {
+        justify-self: end;
+        margin-right: -1.5rem;
+        margin-bottom: -0.5rem;
+    }
+
+    .portal-list__actions--icons {
+        margin-right: -1rem;
     }
 
     .portal-list__cell {
