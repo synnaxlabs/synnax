@@ -292,14 +292,8 @@ func (s *unaryServer[RQ, RS]) write(
 	encoder Encoder,
 	v any,
 ) {
-	buf, ok := bufferPool.Get().(*bytes.Buffer)
-	if !ok {
-		panic("buffer pool holds a value that is not a *bytes.Buffer")
-	}
-	defer func() {
-		buf.Reset()
-		bufferPool.Put(buf)
-	}()
+	buf := takeBuffer()
+	defer releaseBuffer(buf)
 	if err := encoder.EncodeStream(r.Context(), buf, v); err != nil {
 		writeHTTPError(s.Instrumentation, w, s.errs.Encode(err, false))
 		return
@@ -317,6 +311,20 @@ func (s *unaryServer[RQ, RS]) write(
 var jsonEncoder = NewEncoder(json.Codec)
 
 var bufferPool = sync.Pool{New: func() any { return new(bytes.Buffer) }}
+
+// takeBuffer returns an empty buffer, which releaseBuffer takes back.
+func takeBuffer() *bytes.Buffer {
+	buf, ok := bufferPool.Get().(*bytes.Buffer)
+	if !ok {
+		panic("buffer pool holds a value that is not a *bytes.Buffer")
+	}
+	return buf
+}
+
+func releaseBuffer(buf *bytes.Buffer) {
+	buf.Reset()
+	bufferPool.Put(buf)
+}
 
 // stream writes v as a chunked body, gzipping it when the route names encoder as
 // compressed and the request accepts gzip. An encoder that fails before it writes gets
