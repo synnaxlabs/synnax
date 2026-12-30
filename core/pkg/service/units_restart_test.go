@@ -14,13 +14,16 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
-	"github.com/synnaxlabs/synnax/pkg/service/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	"github.com/synnaxlabs/synnax/pkg/storage"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/telem"
@@ -30,7 +33,22 @@ import (
 var _ = Describe("Units over a restart", func() {
 	It("Should give a reader the same numbers after a corrected label and a restart",
 		func(ctx SpecContext) {
-			store := DeferClose(storagetestutil.OpenLayer(GinkgoT().Context()))
+			next := cesium.ChannelKey(distchannel.NewKey(1, 1_000_000))
+			store := DeferClose(storagetestutil.OpenLayer(
+				GinkgoT().Context(),
+				storage.LayerConfig{
+					ClockKeys: func(
+						_ context.Context, n int,
+					) ([]cesium.ChannelKey, error) {
+						keys := make([]cesium.ChannelKey, n)
+						for i := range keys {
+							keys[i] = next
+							next++
+						}
+						return keys, nil
+					},
+				},
+			))
 			onStore := distribution.LayerConfig{Storage: store.Layer}
 			n := testutil.OpenNode(GinkgoT().Context(), onStore)
 			l := MustSucceed(layer.Open(ctx, n))

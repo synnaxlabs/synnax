@@ -43,7 +43,7 @@ func (s *Service) newStorage(
 	gated Config,
 	leased leasedChannels,
 ) (StreamWriter, PickedClocks, error) {
-	releaseStored, err := s.claims.hold(ctx, hold{cfg.ControlSubject, cfg.Keys})
+	releaseStored, err := s.claims.hold(ctx, holdOf(cfg))
 	if err != nil {
 		return nil, nil, err
 	}
