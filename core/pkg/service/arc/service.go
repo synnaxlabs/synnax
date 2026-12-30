@@ -265,16 +265,24 @@ func (s *Service) checkedRoot(
 	snap gorp.Snapshot,
 	lookups *resolver.Lookups,
 	base Base,
-	opts ...symbol.RootOption,
+	view unitView,
 ) (*symbol.Symbol, *resolver.BareGuard, error) {
 	channels := func(units []channel.UnitUse) symbol.Resolver {
+		r := resolver.NewChecked(
+			s.cfg.Channel, snap, base.Project, lookups, units...,
+		)
+		if view.relabeled != nil {
+			r = resolver.Relabeled(r, *view.relabeled, units...)
+		}
 		return readOnlyTimes{
-			Resolver: resolver.NewChecked(
-				s.cfg.Channel, snap, base.Project, lookups, units...,
-			),
+			Resolver:     r,
 			calculations: s.cfg.Calculation,
 			snap:         snap,
 		}
+	}
+	var opts []symbol.RootOption
+	if view.reported {
+		opts = append(opts, symbol.WithConversionsReported())
 	}
 	guard, err := resolver.NewBareGuard(
 		ctx,
@@ -862,8 +870,9 @@ type Build struct {
 	err error
 	// reads and writes hold the channels that a compile that passed found, sorted.
 	reads, writes []channel.Key
-	// settled is true when the Arc ignores the unit of a channel and does the same with
-	// the unit. Only a resync finds it.
+	// settled is true when the Arc must stop ignoring units: a resync found that it
+	// does
+	// the same with them, or the build is from BuildWithUnits.
 	settled bool
 	// entry is the Arc that the build compiled.
 	entry Arc
@@ -903,6 +912,34 @@ func (s *Service) build(
 	})
 }
 
+// BuildWithUnits builds the Arc with key as Build does, but as if it read each channel
+// in the unit of the channel. Writer.UpdateTask with the build makes the Arc do so from
+// then on. BuildWithUnits returns an error wrapping validate.ErrValidation when the Arc
+// does not compile with the units, and one wrapping query.ErrNotFound when it does not
+// exist.
+func (s *Service) BuildWithUnits(ctx context.Context, key Key) (Build, error) {
+	return resolver.CompileConsistent(ctx, s.cfg.DB, func(
+		snap gorp.Snapshot,
+		lookups *resolver.Lookups,
+	) (Build, error) {
+		b, err := s.buildArc(ctx, snap, lookups, key, true)
+		if err != nil {
+			return Build{}, err
+		}
+		if b.err == nil {
+			return b, nil
+		}
+		if err = s.buildFailed(ctx, snap, &b); err != nil {
+			return Build{}, err
+		}
+		return Build{}, errors.Wrapf(
+			validate.ErrValidation,
+			"does not compile with the units of its channels: %s",
+			b.err.Error(),
+		)
+	})
+}
+
 // buildIn builds the Arc with key against a root that reads snap and records each
 // lookup in lookups.
 func (s *Service) buildIn(
@@ -911,14 +948,33 @@ func (s *Service) buildIn(
 	lookups *resolver.Lookups,
 	key Key,
 ) (Build, error) {
+	return s.buildArc(ctx, snap, lookups, key, false)
+}
+
+// buildArc builds the Arc with key as buildIn does. With followed, it builds the Arc as
+// if it ignored no unit.
+func (s *Service) buildArc(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	lookups *resolver.Lookups,
+	key Key,
+	followed bool,
+) (Build, error) {
 	a, hash, err := s.retrieveHashed(ctx, snap, key)
 	if err != nil {
 		return Build{}, err
 	}
 	base := a.Base()
 	s.recordArc(lookups, key, hash, base)
-	b := Build{lookups: lookups, entry: a}
-	root, guard, err := s.checkedRoot(ctx, snap, lookups, base)
+	b := Build{lookups: lookups}
+	if followed {
+		units := channel.FollowUnits(base.Units)
+		b.settled = len(units) < len(base.Units)
+		base.Units = units
+		a.SetBase(base)
+	}
+	b.entry = a
+	root, guard, err := s.checkedRoot(ctx, snap, lookups, base, unitView{})
 	if err != nil {
 		return Build{}, err
 	}

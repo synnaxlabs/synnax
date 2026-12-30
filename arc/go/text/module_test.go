@@ -380,6 +380,45 @@ export waiter := starter(` + argument + `)
 		})
 	})
 
+	DescribeTable(
+		"Should read a module's name for a channel in the unit of the importer",
+		func(ctx SpecContext, program, message string) {
+			pressure := func(unit string) symbol.Resolver {
+				return StaticResolver{
+					{
+						Name: "p",
+						Kind: symbol.KindChannel,
+						Type: types.Chan(units.In(types.F64(), unit)),
+						ID:   105,
+					},
+					chans[0],
+				}
+			}
+			loader := text.NewLoader(text.LoaderConfig{
+				Source: func(context.Context, string) (text.Module, error) {
+					return text.Module{
+						Text:     text.Text{Raw: "export limit := p"},
+						Channels: pressure("psi"),
+					}, nil
+				},
+			})
+			_, diag := text.Analyze(ctx, parse("import m\n"+program), symbol.NewRoot(
+				pressure("K"), stl.NewSymbols(), symbol.WithModules(loader),
+			))
+			if message == "" {
+				Expect(diag).To(HaveNoDiagnostics())
+				return
+			}
+			Expect(diag.String()).To(ContainSubstring(message))
+		},
+		Entry("in a comparison that fits", "func f() bool { return m.limit > 5K }", ""),
+		Entry(
+			"in a comparison that fits only the module",
+			"func f() bool { return m.limit > 5psi }",
+			"incompatible dimensions",
+		),
+	)
+
 	DescribeTable("Should give the hint of a member that a module does not hold",
 		func(ctx SpecContext, hidden bool, hint gomegatypes.GomegaMatcher) {
 			sources["pumps"] = `export func f() i64 { return 1 }`

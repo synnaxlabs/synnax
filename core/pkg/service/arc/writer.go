@@ -247,9 +247,11 @@ type TaskUpdate struct {
 	Performance *taskversions.Performance
 	// AutoStart sets whether the task starts when its Driver starts.
 	AutoStart *bool
-	// Build is the arc's compile from Service.Build. UpdateTask compiles the arc in its
-	// transaction instead when Build is zero. When a write changed what Build read,
-	// UpdateTask still uses Build and schedules a resync that compiles it again.
+	// Build is the arc's compile from Service.Build or Service.BuildWithUnits.
+	// UpdateTask
+	// compiles the arc in its transaction instead when Build is zero. When a write
+	// changed what Build read, UpdateTask still uses Build and schedules a resync that
+	// compiles it again.
 	Build Build
 }
 
@@ -312,7 +314,7 @@ func (w Writer) UpdateTask(
 	if err != nil {
 		return nil, err
 	}
-	if err = w.syncKeys(ctx, a.Base(), b); err != nil {
+	if err = w.syncUnits(ctx, a.Base(), b); err != nil {
 		return nil, err
 	}
 	rec.Task = written.Key
@@ -425,25 +427,28 @@ func (w Writer) hash(
 	return hash, hashes, nil
 }
 
-// sync stores the channel lists of b, a build of a's content, and drops the units that
-// a
-// ignores for nothing. It then rewrites an automation's task config or a module's
-// compile status from b.
+// sync stores the channel lists of b, a build of a's content, and drops the entries of
+// its units that change nothing. It then rewrites an automation's task config or a
+// module's compile status from b.
 func (w Writer) sync(ctx context.Context, a Arc, b Build) error {
-	if err := w.syncKeys(ctx, a.Base(), b); err != nil {
+	if err := w.syncUnits(ctx, a.Base(), b); err != nil {
 		return err
-	}
-	if b.settled {
-		if err := w.storeBase(ctx, a.Base().Key, func(b *Base) {
-			b.Units = channel.FollowUnits(b.Units)
-		}); err != nil {
-			return err
-		}
 	}
 	if module, ok := a.Variant.(ModuleArc); ok {
 		return w.syncStatus(ctx, module, b)
 	}
 	return w.syncTask(ctx, a, b)
+}
+
+// syncUnits stores the channels that b found, as syncKeys does. When b is settled, it
+// also makes the Arc with base stop ignoring units.
+func (w Writer) syncUnits(ctx context.Context, base Base, b Build) error {
+	if err := w.syncKeys(ctx, base, b); err != nil || !b.settled {
+		return err
+	}
+	return w.storeBase(ctx, base.Key, func(b *Base) {
+		b.Units = channel.FollowUnits(b.Units)
+	})
 }
 
 // syncKeys stores the channels that b found as the lists of the Arc with base, without

@@ -10,21 +10,32 @@
 package arc
 
 import (
+	"cmp"
 	"context"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/graph"
-	"github.com/synnaxlabs/arc/symbol"
 	arctext "github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/diagnostics"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
 	"go.lsp.dev/protocol"
+)
+
+const (
+	// programChange is the message of a change that the analysis of an Arc does not
+	// show, such as one in a module that it imports.
+	programChange = "the program, or a module that it imports, converts other numbers"
+	// programRefusal is the message of such a refusal.
+	programRefusal = "a module that the program imports does not compile"
 )
 
 // AdoptUnits makes each Arc that uses a channel of labels which gets its first unit
@@ -41,15 +52,8 @@ func (s *Service) AdoptUnits(
 	if len(first) == 0 {
 		return nil
 	}
-	keys := slices.Collect(maps.Keys(first))
-	var arcs []Arc
-	if err := gorp.BindValues(s.table.NewRetrieve().
-		Where(gorp.Or(
-			s.channelRefs.reads.Filter(keys...),
-			s.channelRefs.writes.Filter(keys...),
-			s.channelRefs.writeInputs.Filter(keys...),
-		)), &arcs).
-		Exec(ctx, tx); err != nil {
+	arcs, err := s.users(ctx, tx, slices.Collect(maps.Keys(first))...)
+	if err != nil {
 		return err
 	}
 	w := s.NewWriter(tx)
@@ -83,29 +87,54 @@ func (s *Service) settle(ctx context.Context, snap gorp.Snapshot, b *Build) erro
 	followed.Units = units
 	switch v := b.entry.Variant.(type) {
 	case AutomationArc:
-		root, _, err := s.checkedRoot(ctx, snap, b.lookups, followed)
-		if err != nil {
+		program, compiled, err := s.compileUnits(
+			ctx, snap, b.lookups, v, followed, unitView{},
+		)
+		if err != nil || !compiled {
 			return err
-		}
-		program, err := s.compileWith(ctx, root, v)
-		if err != nil {
-			// The Arc does not compile with the units, so it keeps ignoring them.
-			return nil
 		}
 		b.settled, err = sameProgram(b.program, program)
 		return err
 	case ModuleArc:
-		before, err := s.analyzeUnits(ctx, snap, b.lookups, b.entry, base)
+		before, err := s.analyzeUnits(ctx, snap, b.lookups, b.entry, base, unitView{})
 		if err != nil {
 			return err
 		}
-		after, err := s.analyzeUnits(ctx, snap, b.lookups, b.entry, followed)
+		after, err := s.analyzeUnits(
+			ctx, snap, b.lookups, b.entry, followed, unitView{},
+		)
 		if err != nil {
 			return err
 		}
 		b.settled = len(unitChanges(before, after)) == 0
 	}
 	return nil
+}
+
+// unitView is how an analysis reads the units of channels.
+type unitView struct {
+	// relabeled is a channel with other texts of its units than the store has, or nil.
+	relabeled *channel.Channel
+	// reported is true when the analysis reports each conversion between units.
+	reported bool
+}
+
+// compileUnits compiles a as if base were its base, with the units of view. It returns
+// false when a does not compile.
+func (s *Service) compileUnits(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	lookups *resolver.Lookups,
+	a AutomationArc,
+	base Base,
+	view unitView,
+) (program arc.Program, compiled bool, err error) {
+	root, _, err := s.checkedRoot(ctx, snap, lookups, base, view)
+	if err != nil {
+		return arc.Program{}, false, err
+	}
+	program, compileErr := s.compileWith(ctx, root, a)
+	return program, compileErr == nil, nil
 }
 
 // sameProgram returns whether a and b do the same.
@@ -119,19 +148,19 @@ func sameProgram(a, b arc.Program) (bool, error) {
 }
 
 // analyzeUnits returns the diagnostics of the source of a as if base were its base,
-// with
-// each conversion between units. It reads through snap and records each lookup in
-// lookups.
+// with each conversion between units, which it reads as view does. It reads through
+// snap
+// and records each lookup in lookups.
 func (s *Service) analyzeUnits(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	lookups *resolver.Lookups,
 	a Arc,
 	base Base,
+	view unitView,
 ) (diagnostics.Diagnostics, error) {
-	root, _, err := s.checkedRoot(
-		ctx, snap, lookups, base, symbol.WithConversionsReported(),
-	)
+	view.reported = true
+	root, _, err := s.checkedRoot(ctx, snap, lookups, base, view)
 	if err != nil {
 		return nil, err
 	}
@@ -156,15 +185,188 @@ func (s *Service) analyzeUnits(
 	return *found, nil
 }
 
-// unitChanges returns each error and each conversion between units of after that before
-// does not have.
-func unitChanges(before, after diagnostics.Diagnostics) []diagnostics.Diagnostic {
-	return slices.DeleteFunc(slices.Clone(after), func(d diagnostics.Diagnostic) bool {
-		return d.Severity != protocol.DiagnosticSeverityError &&
-			d.Code != codes.UnitConverted.Code &&
-			d.Code != codes.UnitConvertedTwice.Code ||
-			slices.ContainsFunc(before, func(b diagnostics.Diagnostic) bool {
-				return b.Code == d.Code && b.Range == d.Range && b.Message == d.Message
-			})
+// unitChanges returns what differs in after, the diagnostics of a source with other
+// units than those of before: each new error, each new conversion between units, and
+// each conversion that is gone. A line is from 1.
+func unitChanges(before, after diagnostics.Diagnostics) []channel.UnitChange {
+	var changes []channel.UnitChange
+	add := func(d diagnostics.Diagnostic, prefix string) {
+		changes = append(changes, channel.UnitChange{
+			Line: d.Range.Start.Line + 1,
+			Message: prefix +
+				strings.TrimPrefix(d.Message, codes.UnitConverted.Message+": "),
+			Refused: d.Severity == protocol.DiagnosticSeverityError,
+		})
+	}
+	for _, d := range after {
+		if !slices.ContainsFunc(before, func(b diagnostics.Diagnostic) bool {
+			return b.Code == d.Code && b.Range == d.Range && b.Message == d.Message
+		}) && (d.Severity == protocol.DiagnosticSeverityError || isConversion(d)) {
+			add(d, "")
+		}
+	}
+	for _, b := range before {
+		if b.Code == codes.UnitConverted.Code &&
+			!slices.ContainsFunc(after, func(d diagnostics.Diagnostic) bool {
+				return d.Range == b.Range &&
+					(d.Code == b.Code || d.Severity == protocol.DiagnosticSeverityError)
+			}) {
+			add(b, "no longer: ")
+		}
+	}
+	slices.SortStableFunc(changes, func(a, b channel.UnitChange) int {
+		return cmp.Compare(a.Line, b.Line)
 	})
+	return changes
+}
+
+// isConversion returns whether d reports a conversion between units.
+func isConversion(d diagnostics.Diagnostic) bool {
+	return d.Code == codes.UnitConverted.Code || d.Code == codes.UnitConvertedTwice.Code
+}
+
+// UnitChanges returns the Arc with key and what changes in it once it reads each of its
+// channels in the unit of the channel. It returns nothing when the Arc then does the
+// same, or ignores no unit. It returns query.ErrNotFound when the Arc does not exist.
+func (s *Service) UnitChanges(
+	ctx context.Context,
+	key Key,
+) ([]channel.UnitEffect, error) {
+	return s.changesOf(ctx, key, nil)
+}
+
+// LabelChanges returns the Arcs that take other numbers when the units of ch have the
+// texts that ch holds, in place of the ones that the channel has.
+func (s *Service) LabelChanges(
+	ctx context.Context,
+	ch channel.Channel,
+) ([]channel.UnitEffect, error) {
+	arcs, err := s.users(ctx, s.cfg.DB, ch.Key())
+	if err != nil {
+		return nil, err
+	}
+	var effects []channel.UnitEffect
+	for _, a := range arcs {
+		effect, err := s.changesOf(ctx, a.Base().Key, &ch)
+		if err != nil && !errors.Is(err, query.ErrNotFound) {
+			return nil, err
+		}
+		effects = append(effects, effect...)
+	}
+	return effects, nil
+}
+
+// users returns the Arcs that read or write a channel of keys.
+func (s *Service) users(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	keys ...channel.Key,
+) ([]Arc, error) {
+	var arcs []Arc
+	err := gorp.BindValues(s.table.NewRetrieve().
+		Where(gorp.Or(
+			s.channelRefs.reads.Filter(keys...),
+			s.channelRefs.writes.Filter(keys...),
+			s.channelRefs.writeInputs.Filter(keys...),
+		)), &arcs).
+		Exec(ctx, snap)
+	return arcs, err
+}
+
+// changesOf returns the Arc with key and what changes in it with the units of
+// relabeled,
+// or, when relabeled is nil, with the unit of each channel that it ignores. It returns
+// nothing for an Arc that then does the same.
+func (s *Service) changesOf(
+	ctx context.Context,
+	key Key,
+	relabeled *channel.Channel,
+) ([]channel.UnitEffect, error) {
+	return resolver.CompileConsistent(ctx, s.cfg.DB, func(
+		snap gorp.Snapshot,
+		lookups *resolver.Lookups,
+	) ([]channel.UnitEffect, error) {
+		a, hash, err := s.retrieveHashed(ctx, snap, key)
+		if err != nil {
+			return nil, err
+		}
+		base := a.Base()
+		s.recordArc(lookups, key, hash, base)
+		next := base
+		if relabeled == nil {
+			next.Units = channel.FollowUnits(base.Units)
+			if len(next.Units) == len(base.Units) {
+				return nil, nil
+			}
+		}
+		changes, err := s.compareUnits(
+			ctx, snap, lookups, a, next, unitView{relabeled: relabeled},
+		)
+		if err != nil || len(changes) == 0 {
+			return nil, err
+		}
+		return []channel.UnitEffect{{
+			Record: ResourceID(key), Name: base.Name, Changes: changes,
+		}}, nil
+	})
+}
+
+// compareUnits returns what changes in a as if next were its base, with the units of
+// view.
+func (s *Service) compareUnits(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	lookups *resolver.Lookups,
+	a Arc,
+	next Base,
+	view unitView,
+) ([]channel.UnitChange, error) {
+	before, err := s.analyzeUnits(ctx, snap, lookups, a, a.Base(), unitView{})
+	if err != nil {
+		return nil, err
+	}
+	after, err := s.analyzeUnits(ctx, snap, lookups, a, next, view)
+	if err != nil {
+		return nil, err
+	}
+	changes := unitChanges(before, after)
+	if automation, ok := a.Variant.(AutomationArc); ok && len(changes) == 0 {
+		return s.programChanges(ctx, snap, lookups, automation, next, view)
+	}
+	if _, isGraph := next.Source.Variant.(GraphSource); isGraph {
+		for i := range changes {
+			changes[i].Line = 0
+		}
+	}
+	return changes, nil
+}
+
+// programChanges returns one change when a does something else with base and view, such
+// as a change in a module that it imports. The analysis of a does not report those.
+func (s *Service) programChanges(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	lookups *resolver.Lookups,
+	a AutomationArc,
+	base Base,
+	view unitView,
+) ([]channel.UnitChange, error) {
+	before, compiled, err := s.compileUnits(
+		ctx, snap, lookups, a, a.Base, unitView{},
+	)
+	if err != nil || !compiled {
+		return nil, err
+	}
+	after, compiled, err := s.compileUnits(ctx, snap, lookups, a, base, view)
+	if err != nil {
+		return nil, err
+	}
+	if !compiled {
+		return []channel.UnitChange{{Message: programRefusal, Refused: true}}, nil
+	}
+	same, err := sameProgram(before, after)
+	if err != nil || same {
+		return nil, err
+	}
+	return []channel.UnitChange{{Message: programChange}}, nil
 }

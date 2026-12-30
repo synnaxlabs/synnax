@@ -55,6 +55,25 @@ export interface UnitUseZ extends UnitUseZSchema {}
 /** UnitUse is the unit that a program reads and writes a channel in. */
 export const unitUseZ: UnitUseZ = unitUseZSchema;
 export interface UnitUse extends z.infer<typeof unitUseZ> {}
+const unitChangeZSchema = z.object({
+  /**
+   * line is the line of the text of the Arc that changes, from 1. Zero for a graph, a
+   * calculation, or the program as a whole.
+   */
+  line: z.uint32().default(0),
+  /** message is what changes, such as that 50psi is 3.44738 bar. */
+  message: z.string(),
+  /** refused is true when the program does not compile with the change. */
+  refused: z.boolean().default(false),
+});
+type UnitChangeZSchema = typeof unitChangeZSchema;
+export interface UnitChangeZ extends UnitChangeZSchema {}
+/**
+ * UnitChange is one place where a program takes other numbers when the unit of a
+ * channel changes.
+ */
+export const unitChangeZ: UnitChangeZ = unitChangeZSchema;
+export interface UnitChange extends z.infer<typeof unitChangeZ> {}
 const pointZSchema = z.object({
   /**
    * device is the device. Absent when the task names none, or when the caller cannot
@@ -168,6 +187,22 @@ export interface Order extends z.infer<typeof orderZ> {}
 
 export const nameZ = z.string().min(1, "Name is required");
 export type Name = z.infer<typeof nameZ>;
+const unitEffectZSchema = z.object({
+  /** record is the Arc, or the channel that the calculation writes. */
+  record: resource.idZ,
+  /** name is the name of the record. */
+  name: z.string(),
+  /** changes is each change in the program of the record, in the order of its text. */
+  changes: unitChangeZ.array().default(() => []),
+});
+type UnitEffectZSchema = typeof unitEffectZSchema;
+export interface UnitEffectZ extends UnitEffectZSchema {}
+/**
+ * UnitEffect is a record whose program takes other numbers when the unit of a channel
+ * changes.
+ */
+export const unitEffectZ: UnitEffectZ = unitEffectZSchema;
+export interface UnitEffect extends z.infer<typeof unitEffectZ> {}
 const useZSchema = z.object({
   /** id is the record that uses the channel. */
   id: resource.idZ,

@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
@@ -769,6 +770,74 @@ var _ = Describe("Writer", func() {
 				return err
 			})
 		}
+
+		Describe("LabelChanges", func() {
+			// changes returns what changes once the unit of ch has the label text.
+			changes := func(
+				ctx SpecContext, ch channel.Key, text string,
+			) []channel.UnitEffect {
+				GinkgoHelper()
+				var stored channel.Channel
+				Expect(channels.NewRetrieve().
+					Where(channel.MatchKeys(ch)).
+					Entry(&stored).
+					Exec(ctx, node.DB)).To(Succeed())
+				return MustSucceed(svc.LabelChanges(
+					ctx,
+					node.DB,
+					MustSucceed(channel.LabelUnit(stored, stored.Unit, text)),
+				))
+			}
+			effect := func(name string, matcher types.GomegaMatcher) types.GomegaMatcher {
+				return ConsistOf(SatisfyAll(
+					HaveField("Name", name),
+					HaveField("Changes", ConsistOf(matcher)),
+				))
+			}
+			otherNumbers := Equal(channel.UnitChange{
+				Message: "the calculation gives other numbers",
+			})
+
+			It("Should name a calculation that gives other numbers", func(
+				ctx SpecContext,
+			) {
+				label(ctx, in, "", "psi", nil)
+				c := MustSucceed(output(ctx, "converts", "return in + 50psi"))
+				MustSucceed(output(ctx, "plain", "return in * 2.0"))
+				effects := changes(ctx, in.Key(), "bar")
+				Expect(effects).To(effect("converts", otherNumbers))
+				Expect(effects[0].Record).To(Equal(channel.ResourceID(c.Output)))
+			})
+
+			It("Should name a calculation that does not compile with the label", func(
+				ctx SpecContext,
+			) {
+				label(ctx, in, "", "psi", nil)
+				MustSucceed(output(ctx, "refused", "return in + 50psi"))
+				Expect(changes(ctx, in.Key(), "K")).To(effect("refused", SatisfyAll(
+					HaveField("Refused", BeTrue()),
+					HaveField("Message", ContainSubstring("incompatible dimensions")),
+				)))
+			})
+
+			It("Should name the calculation that writes the channel", func(
+				ctx SpecContext,
+			) {
+				label(ctx, in, "", "psi", nil)
+				c := MustSucceed(output(ctx, "written", "return in"))
+				Expect(
+					changes(ctx, c.Output, "bar"),
+				).To(effect("written", otherNumbers))
+			})
+
+			It("Should leave out a calculation that ignores the unit", func(
+				ctx SpecContext,
+			) {
+				MustSucceed(output(ctx, "ignores", "return in + 50psi"))
+				label(ctx, in, "", "bar", nil)
+				Expect(changes(ctx, in.Key(), "kPa")).To(BeEmpty())
+			})
+		})
 
 		It("Should read a channel in its unit", func(ctx SpecContext) {
 			label(ctx, in, "", "K", nil)

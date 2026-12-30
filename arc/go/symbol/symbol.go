@@ -999,8 +999,7 @@ func (s *Symbol) resolvePath(
 
 // importedName returns member, a member of an imported module. When member is a name
 // for a channel, it has the type that the resolver of s gives the channel, since a
-// module and
-// a program that imports it can read one channel in two units.
+// module and a program that imports it can read one channel in two units.
 func (s *Symbol) importedName(ctx context.Context, member *Symbol) (*Symbol, error) {
 	if member.Type.Kind != types.KindChan || member.SourceID == nil {
 		return member, nil

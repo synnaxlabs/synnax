@@ -295,6 +295,9 @@ type (
 		Performance *arctask.Performance `json:"performance,omitempty"`
 		// AutoStart sets whether the task starts when its Driver starts.
 		AutoStart *bool `json:"auto_start,omitempty"`
+		// UseUnits makes the arc read each channel in the unit of the channel, also one
+		// that got its unit after the arc first used it.
+		UseUnits bool `json:"use_units,omitempty"`
 	}
 	// UpdateTaskResponse carries the arc's task, or a null Task after an unbind.
 	UpdateTaskResponse struct {
@@ -306,7 +309,9 @@ type (
 // resolver.RetryChanged does. An unbind compiles nothing. It returns the error of
 // arc.TaskUpdate.Validate, and compiles nothing, when req is malformed. It returns
 // access.ErrDenied, and compiles nothing, when the subject cannot retrieve the arc. It
-// returns query.ErrNotFound when the arc to compile does not exist.
+// returns query.ErrNotFound when the arc to compile does not exist, and an error
+// wrapping validate.ErrValidation when the arc must use units with which it does not
+// compile.
 func (s *Service) PrepareUpdateTask(
 	ctx context.Context,
 	req UpdateTaskRequest,
@@ -324,6 +329,9 @@ func (s *Service) PrepareUpdateTask(
 		return arc.Build{}, err
 	}
 	return resolver.RetryChanged(ctx, func() (arc.Build, error) {
+		if req.UseUnits {
+			return s.internal.BuildWithUnits(ctx, req.Key)
+		}
 		return s.internal.Build(ctx, req.Key)
 	})
 }

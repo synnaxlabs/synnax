@@ -11,10 +11,13 @@ package arc_test
 
 import (
 	"context"
+	"slices"
+	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
@@ -22,9 +25,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Units", func() {
@@ -422,6 +428,220 @@ var _ = Describe("Units", func() {
 			})).To(Succeed())
 			Expect(units(ctx, MustSucceed(uuid.Parse(id.Key)))).
 				To(ConsistOf(channel.UnitUse{Channel: ch.Key(), Unit: ignored}))
+		})
+	})
+
+	// labeled returns ch with text as its unit, as a person proposes it.
+	labeled := func(ch channel.Channel, text string) channel.Channel {
+		GinkgoHelper()
+		return MustSucceed(channel.LabelUnit(ch, ch.Unit, text))
+	}
+
+	// ignoring creates an Arc of source that ignores the unit bar of its channel,
+	// which source names %s.
+	ignoring := func(
+		ctx SpecContext, t arc.Type, name, source string,
+	) (arc.Key, channel.Channel) {
+		GinkgoHelper()
+		ch := late(ctx, name)
+		key := create(ctx, t, name+"_arc", strings.ReplaceAll(source, "%s", name))
+		Eventually(func() []channel.Key {
+			b := retrieveArc(ctx, key).Base()
+			return slices.Concat(b.Reads, b.Writes)
+		}).Should(ContainElement(ch.Key()))
+		label(ctx, &ch, "bar")
+		adopt(ctx, first(ch), nil)
+		return key, ch
+	}
+
+	Describe("BuildWithUnits", func() {
+		// redeploy updates the task of the Arc with key with a build that uses units.
+		redeploy := func(ctx SpecContext, key arc.Key) *task.Task {
+			GinkgoHelper()
+			b := MustSucceed(svc.BuildWithUnits(ctx, key))
+			var tsk *task.Task
+			Expect(write(ctx, func(w arc.Writer) (err error) {
+				tsk, err = w.UpdateTask(
+					ctx, key, arc.TaskUpdate{Rack: new(testRack.Key), Build: b},
+				)
+				return err
+			})).To(Succeed())
+			return tsk
+		}
+
+		It("Should make the Arc read its channels in their units", func(
+			ctx SpecContext,
+		) {
+			key, _ := ignoring(
+				ctx, arc.TypeAutomation, "bu_uses", "%s > 50psi -> au_out",
+			)
+			before := MustSucceed(svc.CompileProgram(ctx, key)).Program.WASM
+			tsk := redeploy(ctx, key)
+			Expect(units(ctx, key)).To(BeEmpty())
+			after := MustSucceed(svc.CompileProgram(ctx, key)).Program
+			Expect(after.WASM).ToNot(Equal(before))
+			By("Building the Arc again, now that it reads the units")
+			var again *task.Task
+			build := MustSucceed(svc.Build(ctx, key))
+			Expect(write(ctx, func(w arc.Writer) (err error) {
+				again, err = w.UpdateTask(
+					ctx, key, arc.TaskUpdate{Rack: new(testRack.Key), Build: build},
+				)
+				return err
+			})).To(Succeed())
+			Expect(again.ConfigHash).To(Equal(tsk.ConfigHash))
+		})
+
+		It("Should refuse an Arc that does not compile with the units", func(
+			ctx SpecContext,
+		) {
+			key, ch := ignoring(
+				ctx, arc.TypeAutomation, "bu_refused", "%s > 50s -> au_out",
+			)
+			Expect(svc.BuildWithUnits(ctx, key)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("incompatible dimensions")),
+			))
+			Expect(units(ctx, key)).To(ConsistOf(
+				channel.UnitUse{Channel: ch.Key(), Unit: ignored},
+			))
+		})
+
+		It("Should fail for an Arc that does not exist", func(ctx SpecContext) {
+			Expect(svc.BuildWithUnits(ctx, uuid.New())).Error().
+				To(MatchError(query.ErrNotFound))
+		})
+	})
+
+	Describe("UnitChanges", func() {
+		It("Should name each number that changes, with its line", func(
+			ctx SpecContext,
+		) {
+			key, _ := ignoring(ctx, arc.TypeAutomation, "uc_lines",
+				"uc_lines > 50psi -> au_out\n\nuc_lines * 2 -> au_bar\n"+
+					"uc_lines + 1psi -> au_plain")
+			Expect(svc.UnitChanges(ctx, key)).To(Equal([]channel.UnitEffect{{
+				Record: arc.ResourceID(key),
+				Name:   "uc_lines_arc",
+				Changes: []channel.UnitChange{
+					{Line: 1, Message: "50psi is 3.44738 bar"},
+					{Line: 4, Message: "1psi is 0.0689476 bar"},
+				},
+			}}))
+		})
+
+		It("Should name each number that changes in a module", func(ctx SpecContext) {
+			key, _ := ignoring(ctx, arc.TypeModule, "uc_module",
+				"export func hot() bool { return %s > 50psi }")
+			Expect(svc.UnitChanges(ctx, key)).To(ConsistOf(HaveField(
+				"Changes",
+				ConsistOf(channel.UnitChange{Line: 1, Message: "50psi is 3.44738 bar"}),
+			)))
+		})
+
+		It("Should tell that the program does not compile with the unit", func(
+			ctx SpecContext,
+		) {
+			key, _ := ignoring(
+				ctx, arc.TypeAutomation, "uc_refused", "%s > 50s -> au_out",
+			)
+			Expect(svc.UnitChanges(ctx, key)).To(ConsistOf(HaveField(
+				"Changes",
+				ConsistOf(SatisfyAll(
+					HaveField("Line", BeEquivalentTo(1)),
+					HaveField("Refused", BeTrue()),
+					HaveField("Message", ContainSubstring("incompatible")),
+				)),
+			)))
+		})
+
+		It("Should return nothing for an Arc that ignores no unit", func(
+			ctx SpecContext,
+		) {
+			key := create(
+				ctx, arc.TypeAutomation, "uc_follows", "au_bar > 50psi -> au_out",
+			)
+			Expect(svc.UnitChanges(ctx, key)).To(BeEmpty())
+		})
+
+		It("Should fail for an Arc that does not exist", func(ctx SpecContext) {
+			Expect(svc.UnitChanges(ctx, uuid.New())).Error().
+				To(MatchError(query.ErrNotFound))
+		})
+	})
+
+	Describe("LabelChanges", func() {
+		DescribeTable("Should name what the new label changes",
+			func(ctx SpecContext, source, text string, matcher types.GomegaMatcher) {
+				ch := late(ctx, "lc_input")
+				label(ctx, &ch, "psi")
+				key := create(ctx, arc.TypeAutomation, "lc_arc", source)
+				used(ctx, key, ch.Key())
+				effects := MustSucceed(svc.LabelChanges(ctx, labeled(ch, text)))
+				Expect(effects).To(matcher)
+			},
+			Entry("a number in a unit", "lc_input > 50psi -> au_out", "bar",
+				ConsistOf(HaveField("Changes", ConsistOf(
+					channel.UnitChange{Line: 1, Message: "50psi is 3.44738 bar"},
+				)))),
+			Entry("a write", "lc_input -> au_bar", "kPa",
+				ConsistOf(HaveField("Changes", ConsistOf(
+					channel.UnitChange{
+						Line: 1, Message: "lc_input converts from kPa to bar",
+					},
+				)))),
+			Entry("a conversion that is gone", "lc_input -> au_bar", "bar",
+				ConsistOf(HaveField("Changes", ConsistOf(
+					channel.UnitChange{
+						Line:    1,
+						Message: "no longer: lc_input converts from psi to bar",
+					},
+				)))),
+			Entry("a number with no unit", "lc_input > 50 -> au_out", "bar", BeEmpty()),
+			Entry("the text that the unit has", "lc_input > 50psi -> au_out", "psi",
+				BeEmpty()),
+		)
+
+		It("Should find a change in a module that the program imports", func(
+			ctx SpecContext,
+		) {
+			ch := late(ctx, "lc_shared")
+			label(ctx, &ch, "psi")
+			module := create(ctx, arc.TypeModule, "lc_module",
+				"export func hot() bool { return lc_shared > 50psi }")
+			used(ctx, module, ch.Key())
+			key := create(ctx, arc.TypeAutomation, "lc_importer",
+				"import time\nimport lc_module\n\n"+
+					"time.interval(1s) -> lc_module.hot() -> au_out")
+			used(ctx, key, ch.Key())
+			Expect(svc.LabelChanges(ctx, labeled(ch, "bar"))).To(ConsistOf(
+				channel.UnitEffect{
+					Record: arc.ResourceID(module),
+					Name:   "lc_module",
+					Changes: []channel.UnitChange{
+						{Line: 1, Message: "50psi is 3.44738 bar"},
+					},
+				},
+				channel.UnitEffect{
+					Record: arc.ResourceID(key),
+					Name:   "lc_importer",
+					Changes: []channel.UnitChange{{
+						Message: "the program, or a module that it imports, " +
+							"converts other numbers",
+					}},
+				},
+			))
+		})
+
+		It("Should leave out an Arc that ignores the unit", func(ctx SpecContext) {
+			ch := late(ctx, "lc_ignored")
+			key := create(
+				ctx, arc.TypeAutomation, "lc_ignoring", "lc_ignored > 50psi -> au_out",
+			)
+			used(ctx, key, ch.Key())
+			label(ctx, &ch, "bar")
+			adopt(ctx, first(ch), nil)
+			Expect(svc.LabelChanges(ctx, labeled(ch, "kPa"))).To(BeEmpty())
 		})
 	})
 })

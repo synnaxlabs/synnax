@@ -60,6 +60,7 @@ class _UpdateTaskRequest(BaseModel):
     unbind: bool = False
     performance: Performance | None = None
     auto_start: bool | None = None
+    use_units: bool = False
 
 
 class _UpdateTaskResponse(BaseModel):
@@ -403,6 +404,7 @@ class Client:
         unbind: bool = False,
         performance: Performance | None = None,
         auto_start: bool | None = None,
+        use_units: bool = False,
     ) -> task_.Task | None:
         """Changes the task of the automation with key. A field left as None stays as
         it is.
@@ -414,10 +416,13 @@ class Client:
             the other fields as None when you set it.
         :param performance: Sets how closely the task's runtime holds timer deadlines.
         :param auto_start: Sets whether the task starts when its Driver starts.
+        :param use_units: Makes the automation read each channel in the unit of the
+            channel, also one that got its unit after the automation first used it.
         :returns: The task, or None after an unbind.
         :raises ValidationError: When unbinding while the task is running, when
-            unbinding and setting another field, or when setting a task setting of an
-            automation with no rack.
+            unbinding and setting another field, when setting a task setting of an
+            automation with no rack, or when the automation does not compile with the
+            units that it must use.
         """
         res = self._client.send(
             "/arc/update-task",
@@ -427,6 +432,7 @@ class Client:
                 unbind=unbind,
                 performance=performance,
                 auto_start=auto_start,
+                use_units=use_units,
             ),
             _UpdateTaskResponse,
         )
