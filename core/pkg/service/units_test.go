@@ -92,9 +92,8 @@ var _ = Describe("Units on screens", func() {
 		GinkgoHelper()
 		Expect(node.DB.WithTx(ctx, f)).To(Succeed())
 	}
-	// pickBar gives each number on the schematic and the table the unit bar, as a
-	// person
-	// who picks it does.
+	// pickBar gives each number on the schematic and the table the unit bar, as a pick
+	// by a person does.
 	pickBar := func(ctx context.Context) {
 		GinkgoHelper()
 		inTx(ctx, func(tx gorp.Tx) error {
