@@ -78,7 +78,9 @@ func ignoreUnits(
 			return u.Channel == k
 		})
 		if _, ok := first[k]; ok && !named {
-			units = append(units, channel.UnitUse{Channel: k, Unit: telem.UnknownUnit})
+			units = append(units, channel.UnitUse{
+				Channel: k, Unit: channel.UnitKey(telem.UnknownUnit),
+			})
 		}
 	}
 	return units
