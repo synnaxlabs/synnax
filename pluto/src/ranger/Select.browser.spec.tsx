@@ -88,14 +88,14 @@ describe("Ranger.Select", () => {
 
   it("should fold the labels, then cut the name, and never cut the time", async () => {
     const labels = await client.labels.create(
-      ["nominal", "cryogenic"].map((name) => ({
-        name: `${name}-${id.create()}`,
-        color: { type: "fixed" as const, value: "#3774D0" },
+      ["#3774D0", "#22A06B"].map((value) => ({
+        name: id.create(),
+        color: { type: "fixed" as const, value },
       })),
     );
     const start = new TimeStamp(new Date(2020, 11, 30, 18));
     const rng = await client.ranges.create({
-      name: `soak-${id.create()}-of-the-oxidizer-tank`,
+      name: `soak-${id.create()}-tank`,
       timeRange: { start, end: start.add(TimeSpan.days(2)) },
     });
     await client.ranges.editLabels(rng.key, { added: labels.map(({ key }) => key) });
@@ -132,6 +132,10 @@ describe("Ranger.Select", () => {
 
     await page.viewport(620, 600);
     await settled(0);
+    const count = option.element().querySelector("[data-count='2']");
+    expect(boxOf(time).left - (count?.getBoundingClientRect().right ?? 0)).toBeLessThan(
+      boxOf(time).height * 2,
+    );
     expect(boxOf(name).width).toBeCloseTo(fullName.width);
     expect(boxOf(time).width).toBeCloseTo(fullTime.width);
 
