@@ -1302,7 +1302,8 @@ var _ = Describe("Copy", func() {
 			ctx SpecContext,
 		) {
 			keys := here.channels(ctx, nil, "all", "mean", "ends")
-			here.store(ctx, keys, 1, 2, 3, 4, 5, 6, 7, 8)
+			// Sample 9 starts the third group, so the second one goes out.
+			here.store(ctx, keys, 1, 2, 3, 4, 5, 6, 7, 8, 9)
 			cfg := everything()
 			cfg.Sources = append(cfg.Sources, linkcopy.Source{
 				Item: item(keys[1]), Every: 4, Aggregation: telem.AggregationAverage,
@@ -1310,7 +1311,7 @@ var _ = Describe("Copy", func() {
 				Item: item(keys[2]), Every: 4, Aggregation: telem.AggregationMinMax,
 			})
 			DeferCleanup(here.start(ctx, here.newTask(ctx, "Copy", cfg)))
-			here.arrive(ctx, other, keys[:1], 1, 2, 3, 4, 5, 6, 7, 8)
+			here.arrive(ctx, other, keys[:1], 1, 2, 3, 4, 5, 6, 7, 8, 9)
 			here.arrive(ctx, other, keys[1:2], 2, 6)
 			here.arrive(ctx, other, keys[2:], 1, 4, 5, 8)
 			for i, reduced := range []bool{false, true, true} {
@@ -1336,7 +1337,7 @@ var _ = Describe("Copy", func() {
 			t.Config = encode(averages)
 			here.setTask(ctx, t)
 			stop = here.start(ctx, t)
-			here.store(ctx, keys, 11, 13)
+			here.store(ctx, keys, 11, 13, 14)
 			here.arrive(ctx, other, keys, 1, 2, 12)
 			Expect(here.copyOf(ctx, other, keys[0])).To(HaveField("Reduced", true))
 			stop()
@@ -1344,7 +1345,7 @@ var _ = Describe("Copy", func() {
 			here.setTask(ctx, t)
 			DeferCleanup(here.start(ctx, t))
 			here.store(ctx, keys, 21, 22)
-			here.arrive(ctx, other, keys, 1, 2, 12, 21, 22)
+			here.arrive(ctx, other, keys, 1, 2, 12, 14, 21, 22)
 			Expect(here.copyOf(ctx, other, keys[0])).To(HaveField("Reduced", true))
 		})
 

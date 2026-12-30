@@ -56,15 +56,29 @@ func New(aggregation telem.Aggregation, size uint32) *Reducer {
 // An average has the time of the first sample of its group, and extremes have those of
 // the first and the last, so each point has the time of a sample. Extremes of one
 // sample are one point. The points of a clock are aligned one after another, with a gap
-// where a group is missing. Add leaves out samples of a type that has no such values,
-// and when the type changes inside a group, those of the old type.
+// where a group is missing, and a point of a clock can come twice. Add leaves out
+// samples of a type that has no such values, and when the type changes inside a group,
+// those of the old type.
 func (r *Reducer) Add(fr framer.Frame) (points framer.Frame) {
+	// left holds each clock that a channel moved away from, with the start of the last
+	// group of the channel on it.
+	left := make(map[channel.Key]telem.Alignment)
 	for key, s := range fr.Entries() {
 		if s.Len() == 0 || !Supports(r.aggregation, s.DataType) {
 			continue
 		}
+		if p, ok := r.open[key]; ok && p.points.Clock != s.Clock {
+			left[channel.Key(p.points.Clock)] = p.group.Start()
+		}
 		for _, ended := range r.add(key, s) {
 			points = points.Append(key, r.place(ended))
+		}
+	}
+	for clock, start := range left {
+		// The point that ended needs its time now. The group of the clock stays open,
+		// because another channel can go on in it.
+		if p, ok := r.open[clock]; ok && p.group.Start() == start {
+			points = points.Append(clock, r.place(p.end()))
 		}
 	}
 	return points

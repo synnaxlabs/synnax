@@ -178,8 +178,7 @@ func (s *groupSender) settle() error {
 }
 
 // scan returns, for each channel, the time of the samples after its head whose groups
-// go
-// out: those of the groups that another one follows, and of the last one of a quiet
+// go out: those of the groups that another one follows, and of the last one of a quiet
 // channel.
 func (s *groupSender) scan(
 	ctx context.Context,
@@ -355,8 +354,7 @@ func (s *groupSender) sendNew(ctx, wCtx context.Context) error {
 }
 
 // batch is a part of the time of some channels which all have samples for the same
-// times
-// in it, so one read gives whole groups with the same times for each.
+// times in it, so one read gives whole groups with the same times for each.
 type batch struct {
 	keys channel.Keys
 	// held holds the parts with samples, in time order. There is at least one.
@@ -678,8 +676,7 @@ func join(ranges []telem.TimeRange) []telem.TimeRange {
 }
 
 // makeAgain writes the values of batches, which the copies do not hold. It returns
-// false
-// when the other Core did not store all of them.
+// false when the other Core did not store all of them.
 func (s *groupSender) makeAgain(
 	ctx context.Context,
 	batches []batch,

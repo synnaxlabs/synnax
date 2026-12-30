@@ -1481,9 +1481,13 @@ var _ = Describe("Engine", func() {
 					WithTimeout(5 * time.Second).Should(BeNumerically(">", before))
 			}
 			StartRun(e.Run)
-			Eventually(func() telem.TimeStamp { return e.State().Positions[keys[0]] }).
-				WithTimeout(20 * time.Second).Should(Equal(at(14)))
-			arriveOn(ctx, 0, point{10, 11})
+			Eventually(func(g Gomega) {
+				g.Expect(stored(ctx, copies[0])).To(Equal([]point{{10, 11}}))
+				// The refused samples of the other channel stay owed.
+				g.Expect(fills.All()).
+					ToNot(ContainElement(HaveField("Channel", keys[0])))
+			}).WithTimeout(20 * time.Second).Should(Succeed())
+			Expect(e.State().Positions).To(HaveKeyWithValue(keys[0], at(14)))
 			Expect(sends.Load()).To(BeEquivalentTo(1))
 		})
 

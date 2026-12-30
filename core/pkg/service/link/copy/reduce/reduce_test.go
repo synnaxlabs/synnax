@@ -26,6 +26,8 @@ const (
 	clock  channel.Key = 1
 	first  channel.Key = 2
 	second channel.Key = 3
+	// other is a second clock.
+	other channel.Key = 4
 )
 
 // epoch is the time of sample 0 of each domain.
@@ -46,6 +48,12 @@ func place(s telem.Series, domain, from uint32) telem.Series {
 	return s
 }
 
+// on gives s another clock.
+func on(clock channel.Key, s telem.Series) telem.Series {
+	s.Clock = uint32(clock)
+	return s
+}
+
 // values returns the samples of key in fr, and their alignments.
 func values[T telem.FixedSample](
 	fr framer.Frame, key channel.Key,
@@ -59,13 +67,14 @@ func values[T telem.FixedSample](
 	return all, at
 }
 
-// expectTimed asserts that one series of the clock in fr holds the time of each sample
-// of every other series, as writer.Writer needs.
+// expectTimed asserts that fr holds the times of each series in one series of its
+// clock, as writer.Writer needs.
 func expectTimed(fr framer.Frame) {
 	GinkgoHelper()
 	for key, s := range fr.Entries() {
 		at := s.AlignmentBounds()
-		Expect(lo.SomeBy(fr.Get(clock).Series, func(c telem.Series) bool {
+		times := fr.Get(channel.Key(s.Clock)).Series
+		Expect(lo.SomeBy(times, func(c telem.Series) bool {
 			held := c.AlignmentBounds()
 			return held.Lower <= at.Lower && held.Upper >= at.Upper
 		})).To(BeTrue(), "channel %v has points with no times", key)
@@ -243,6 +252,45 @@ var _ = Describe("Reducer", func() {
 			telem.NewAlignment(1, 1), telem.NewAlignment(2, 1),
 		}))
 		Expect(r.End().Empty()).To(BeTrue())
+	})
+
+	It("Should give the times of a group whose channel moves to another clock", func() {
+		r := reduce.New(telem.AggregationAverage, 4)
+		ended := r.Add(frame.NewUnary(first,
+			on(other, place(telem.NewSeriesV[int32](1, 3), 1, 0))).
+			Append(first, place(telem.NewSeriesV[int32](4, 6), 2, 0)).
+			Append(first, on(other, place(telem.NewSeriesV[int32](7, 9), 3, 0))).
+			Append(other, on(other, stamps(1, 0, 2))).
+			Append(clock, stamps(2, 0, 2)).
+			Append(other, on(other, stamps(3, 0, 2))),
+		)
+		expectTimed(ended)
+		got, _ := values[int32](ended, first)
+		Expect(got).To(Equal([]int32{2, 5}))
+		Expect(ended.Get(clock).Len()).To(BeEquivalentTo(1))
+		By("Going on with the group on the clock that came back")
+		ended = r.End()
+		expectTimed(ended)
+		got, _ = values[int32](ended, first)
+		Expect(got).To(Equal([]int32{8}))
+	})
+
+	It("Should go on with a group that one of its channels left", func() {
+		fr := reduced(reduce.New(telem.AggregationAverage, 4),
+			frame.NewUnary(first, place(telem.NewSeriesV[int32](4, 6), 2, 0)).
+				Append(first, on(other, place(telem.NewSeriesV[int32](7), 3, 0))).
+				Append(second, place(telem.NewSeriesV[int32](1, 2, 3), 2, 0)).
+				Append(clock, stamps(2, 0, 3)).
+				Append(other, on(other, stamps(3, 0, 1))),
+			frame.NewUnary(second, place(telem.NewSeriesV[int32](6), 2, 3)).
+				Append(clock, stamps(2, 3, 4)),
+		)
+		got, _ := values[int32](fr, first)
+		Expect(got).To(Equal([]int32{5, 7}))
+		got, _ = values[int32](fr, second)
+		Expect(got).To(Equal([]int32{3}))
+		times, _ := values[telem.TimeStamp](fr, clock)
+		Expect(times).To(HaveEach(at(0)))
 	})
 
 	It("Should forget the open groups once it ended them", func() {
