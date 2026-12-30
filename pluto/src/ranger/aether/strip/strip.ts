@@ -516,15 +516,15 @@ export const drawTooltip = (
     const ran = new TimeSpan(now.valueOf() - timeRange.start.valueOf());
     const format = ran.valueOf() > DAY ? "dateTime" : "preciseTime";
     details = [
-      `Started ${timeRange.start.toString(format, "local")}`,
+      `Started ${timeRange.start.toString(format, "local", now)}`,
       `Running for ${ran.toString("semantic")}`,
     ];
     if (timeRange.end.before(TimeStamp.MAX))
-      details.push(`Ends ${timeRange.end.toString("dateTime", "local")}`);
+      details.push(`Ends ${timeRange.end.toString("dateTime", "local", now)}`);
   } else {
     const format = timeRange.span.valueOf() > DAY ? "dateTime" : "preciseTime";
-    const start = timeRange.start.toString(format, "local");
-    const end = timeRange.end.toString(format, "local");
+    const start = timeRange.start.toString(format, "local", now);
+    const end = timeRange.end.toString(format, "local", now);
     details = [`${start} to ${end}`, timeRange.span.toString()];
   }
   const detailFont = theme.fontString(t, {

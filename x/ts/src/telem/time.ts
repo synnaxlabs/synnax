@@ -176,12 +176,19 @@ export class TimeStamp
     return milliseconds ? iso.slice(11, 23) : iso.slice(11, 19);
   }
 
-  private dateString(timeZone: TimeZone): string {
+  private yearIn(timeZone: TimeZone): number {
+    return timeZone === "UTC" ? this.year : this.localYear;
+  }
+
+  private dateString(timeZone: TimeZone, now?: CrudeTimeStamp): string {
     const date = this.date();
     const zone = timeZone === "UTC" ? "UTC" : undefined;
     const month = date.toLocaleString("default", { month: "short", timeZone: zone });
     const day = date.toLocaleString("default", { day: "numeric", timeZone: zone });
-    return `${month} ${day}`;
+    const year = this.yearIn(timeZone);
+    if (now == null || year === new TimeStamp(now).yearIn(timeZone))
+      return `${month} ${day}`;
+    return `${month} ${day}, ${year}`;
   }
 
   /** @returns The UTC offset for the time zone of the machine. */
@@ -473,10 +480,17 @@ export class TimeStamp
     return this.withSubMillisecond(d);
   }
 
-  /** @returns the timestamp formatted per format, defaulting to ISO in UTC. */
+  /**
+   * @returns the timestamp formatted per format, defaulting to ISO in UTC. When `now` is
+   * given, "date", "dateTime", and "preciseDate" show the year of a timestamp in another
+   * year than `now`.
+   *
+   * @example ts.toString("dateTime", "local", TimeStamp.now()) // => "Dec 9, 2025 10:00:00"
+   */
   override toString(
     format: TimestampFormat = "ISO",
     timeZone: TimeZone = "UTC",
+    now?: CrudeTimeStamp,
   ): string {
     switch (format) {
       case "ISODate":
@@ -486,11 +500,11 @@ export class TimeStamp
       case "preciseTime":
         return this.timeString(true, timeZone);
       case "date":
-        return this.dateString(timeZone);
+        return this.dateString(timeZone, now);
       case "preciseDate":
-        return `${this.dateString(timeZone)} ${this.timeString(true, timeZone)}`;
+        return `${this.dateString(timeZone, now)} ${this.timeString(true, timeZone)}`;
       case "dateTime":
-        return `${this.dateString(timeZone)} ${this.timeString(false, timeZone)}`;
+        return `${this.dateString(timeZone, now)} ${this.timeString(false, timeZone)}`;
       default:
         return this.toISOString(timeZone);
     }

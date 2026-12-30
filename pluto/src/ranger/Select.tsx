@@ -121,8 +121,9 @@ const ListItem = ({
         parent={parent}
         showParent={showParent}
         timeRange={timeRange}
+        grow
       />
-      <Flex.Box x>
+      <Flex.Box x shrink={0}>
         {showLabels && <Label.Tags keys={item.labels} />}
         <Telem.Text.TimeRange level="tiny">{timeRange}</Telem.Text.TimeRange>
       </Flex.Box>
