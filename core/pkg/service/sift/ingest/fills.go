@@ -120,9 +120,9 @@ func (f *Fills) Track(keys channel.Keys) {
 }
 
 // MoveBack makes the stream send again the samples of the channel with key from end on,
-// and none from before its start. Call it when a delete leaves end as the end of what
-// storage holds: storage does not report a sample from there on as late. It returns
-// false, and does nothing, for a channel that is not tracked and before Start.
+// and none from before its start. Call it when a delete or a loss leaves end as the end
+// of what storage holds: storage does not report a sample from there on as late. It
+// returns false, and does nothing, for a channel that is not tracked and before Start.
 func (f *Fills) MoveBack(key channel.Key, end telem.TimeStamp) (noted bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -347,7 +347,9 @@ type queuedFill struct {
 	next telem.TimeStamp
 }
 
-// moveBack moves back the positions that a delete made wrong, and those of the sender.
+// moveBack moves back the positions that a delete or a loss made wrong, and those of
+// the
+// sender.
 func (r *reader) moveBack(ctx context.Context) error {
 	back, ids := r.engine.cfg.Fills.takeBack()
 	if len(back) == 0 {

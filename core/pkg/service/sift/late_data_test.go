@@ -12,6 +12,8 @@ package sift_test
 import (
 	"context"
 	"fmt"
+	"path"
+	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -122,6 +124,26 @@ var _ = Describe("Late data", func() {
 		Expect(framerSvc.DeleteTimeRange(
 			ctx, channel.Keys{ch.Key()}, at(from).Range(at(to)),
 		)).To(Succeed())
+	}
+
+	// segmentFiles returns each segment file, relative to the folder of Cesium.
+	segmentFiles := func() []string {
+		GinkgoHelper()
+		var files []string
+		for _, dir := range MustSucceed(tsFS.List("cesium")) {
+			if !dir.IsDir() {
+				continue
+			}
+			for _, info := range MustSucceed(
+				tsFS.List(path.Join("cesium", dir.Name())),
+			) {
+				if strings.HasSuffix(info.Name(), ".seg") {
+					files = append(files, path.Join(dir.Name(), info.Name()))
+				}
+			}
+		}
+		Expect(files).ToNot(BeEmpty())
+		return files
 	}
 
 	values := func() []any {
@@ -452,6 +474,29 @@ var _ = Describe("Late data", func() {
 		store(ctx, 8, 9)
 		expectOnce(8.0, 9.0, 10.0, 11.0)
 	})
+
+	It("Should send samples that an import stores after a failed sync lost the newest",
+		func(ctx SpecContext) {
+			Expect(startLive(ctx).Close()).To(Succeed())
+			// This writer commits at once, and syncs only when it closes.
+			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				Keys:                     channels,
+				Start:                    at(20),
+				ControlSubject:           testSubject,
+				EnableAutoCommit:         new(true),
+				AutoIndexPersistInterval: telem.Hour,
+				Sync:                     new(true),
+			}))
+			put(w, 20, 21)
+			expectOnce(10.0, 11.0, 20.0, 21.0)
+			DeferCleanup(func() { tsFS.SetOptions() })
+			tsFS.SetOptions(WithFailSync(segmentFiles()...))
+			Expect(w.Close()).To(MatchError(ErrFault))
+			tsFS.SetOptions()
+			Expect(channelSvc.End(ch.Key())).To(Equal(at(11) + 1))
+			store(ctx, 15)
+			expectOnce(10.0, 11.0, 15.0, 20.0, 21.0)
+		})
 
 	DescribeTable("Should send samples that an import stores after a delete while the "+
 		"task is stopped",

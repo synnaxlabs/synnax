@@ -117,15 +117,16 @@ func (r *progressRegistry) drop(key task.Key) {
 // compare the change with the position of a task, which can move past the change at any
 // time: the reader of the task leaves out what its position still covers.
 //
-// A delete of the newest samples also moves positions back, to the end of what storage
-// still holds, since storage reports no write after that end. The end is read here, as
-// a later read can see a write that came after the delete.
+// A delete or a loss of the newest samples also moves positions back, to the end of
+// what
+// storage still holds, since storage reports no write after that end. The end is read
+// here, as a later read can see a write that came after the change.
 func (r *progressRegistry) onHistoryChange(
 	_ context.Context,
 	c framer.HistoryChange,
 ) {
 	end := telem.TimeStampMax
-	if c.Kind == framer.HistoryDeleted {
+	if c.Kind != framer.HistoryAdded {
 		end = r.cfg.Channel.End(c.Key)
 	}
 	r.mu.RLock()
@@ -209,14 +210,14 @@ func (p *progress) open(
 	return &taskProgress{progress: p, task: t, asset: asset}, nil
 }
 
-// lower returns positions with each channel that a delete moved back.
+// lower returns positions with each channel that a delete or a loss moved back.
 func (p *progress) lower(positions []Position) []Position {
 	return toPositions(p.fills.Lower(fromPositions(positions)))
 }
 
-// saveFills saves the late data and the positions that a delete moved back into the
-// stored status, if they are unsaved. It never creates the status, as a user can delete
-// it to start again from the current time.
+// saveFills saves the late data and the positions that a delete or a loss moved back
+// into the stored status, if they are unsaved. It never creates the status, as a user
+// can delete it to start again from the current time.
 func (p *progress) saveFills(ctx context.Context) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
