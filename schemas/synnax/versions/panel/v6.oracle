@@ -14,6 +14,7 @@ import "schemas/synnax/versions/project/v3"
 import "schemas/synnax/versions/ranger/v1"
 import "schemas/synnax/versions/user/v1"
 import "schemas/x/versions/color/v2"
+import "schemas/x/versions/spatial/v0"
 
 TabKey = v0.TabKey
 
@@ -33,7 +34,15 @@ Tab union on variant extends v1.Tab {
     }
 }
 
-Node = v1.Node
+Node union on variant extends v1.Node {
+    leaf {
+        tabs
+    }
+    split {
+        first
+        last
+    }
+}
 
 Key = v0.Key
 

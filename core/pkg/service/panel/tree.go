@@ -67,7 +67,7 @@ var resourceTabTypes = set.New(
 // before any tree is persisted, both for caller-provided trees on create and for
 // reduced trees on dispatch.
 func validateTree(root Node) error {
-	return validateNode(root, set.New[uuid.UUID](), set.New[resource.ID]())
+	return validateNode(root, set.New[uuid.UUID](), set.New[tabTarget]())
 }
 
 func validateNode(

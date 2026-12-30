@@ -129,6 +129,7 @@ class ResourceTab(TabBase):
 
     variant: Literal["resource"] = "resource"
     resource: resource_.ID
+    core: UUID | None = None
 
 
 class ViewTab(TabBase, View):

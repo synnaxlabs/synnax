@@ -23,11 +23,61 @@ import (
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	user "github.com/synnaxlabs/synnax/pkg/service/user/versions/v1"
 	"github.com/synnaxlabs/x/encoding/orc"
+	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/types"
 )
 
+var (
+	fullyPopulatedTabBase = v6.TabBase{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801")}
+	fullyPopulatedView    = v6.View{Type: "test_1"}
+)
+
 var _ = Describe("Codec", func() {
+	Describe("Node", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v6.Node) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v6.Node
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("leaf variant", v6.Node{Variant: v6.LeafNode{
+				Tabs: []v6.Tab{
+					{Variant: v6.ResourceTab{
+						TabBase:  fullyPopulatedTabBase,
+						Resource: resource.ID{Type: resource.Type("arc"), Key: "test_4"},
+						Core:     new(uuid.UUID(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"))),
+					}},
+				},
+			}}),
+			Entry("split variant", v6.Node{Variant: v6.SplitNode{
+				Direction: spatial.Direction("x"),
+				Size:      2.5,
+				First: v6.Node{Variant: v6.LeafNode{
+					Tabs: []v6.Tab{
+						{Variant: v6.ResourceTab{
+							TabBase:  fullyPopulatedTabBase,
+							Resource: resource.ID{},
+							Core:     new(uuid.UUID(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
+						}},
+					},
+				}},
+				Last: v6.Node{Variant: v6.LeafNode{
+					Tabs: []v6.Tab{
+						{Variant: v6.ResourceTab{
+							TabBase:  fullyPopulatedTabBase,
+							Resource: resource.ID{},
+							Core:     new(uuid.UUID(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"))),
+						}},
+					},
+				}},
+			}}),
+		)
+	})
 	Describe("Panel", func() {
 		DescribeTable("should round-trip encode and decode",
 			func(original v6.Panel) {
@@ -45,8 +95,9 @@ var _ = Describe("Codec", func() {
 				Root: v6.Node{Variant: v6.LeafNode{
 					Tabs: []v6.Tab{
 						{Variant: v6.ResourceTab{
-							TabBase:  v6.TabBase{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805")},
-							Resource: resource.ID{Type: resource.Type("arc"), Key: "test_8"},
+							TabBase:  fullyPopulatedTabBase,
+							Resource: resource.ID{Type: resource.Type("arc"), Key: "test_7"},
+							Core:     new(uuid.UUID(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
 						}},
 					},
 				}},
@@ -70,7 +121,51 @@ var _ = Describe("Codec", func() {
 			Expect(types.Name[*v6.Panel]()).To(Equal("Panel"))
 		})
 	})
+	Describe("Tab", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v6.Tab) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v6.Tab
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("resource variant", v6.Tab{Variant: v6.ResourceTab{
+				TabBase:  fullyPopulatedTabBase,
+				Resource: resource.ID{Type: resource.Type("arc"), Key: "test_3"},
+				Core:     new(uuid.UUID(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
+			}}),
+			Entry("view variant", v6.Tab{Variant: v6.ViewTab{TabBase: fullyPopulatedTabBase, View: fullyPopulatedView}}),
+		)
+	})
 })
+
+func BenchmarkEncodeDecodeNode(b *testing.B) {
+	seed := v6.Node{Variant: v6.LeafNode{
+		Tabs: []v6.Tab{
+			{Variant: v6.ResourceTab{
+				TabBase:  fullyPopulatedTabBase,
+				Resource: resource.ID{Type: resource.Type("arc"), Key: "test_4"},
+				Core:     new(uuid.UUID(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"))),
+			}},
+		},
+	}}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v6.Node
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
 
 func BenchmarkEncodeDecodePanel(b *testing.B) {
 	seed := v6.Panel{
@@ -79,8 +174,9 @@ func BenchmarkEncodeDecodePanel(b *testing.B) {
 		Root: v6.Node{Variant: v6.LeafNode{
 			Tabs: []v6.Tab{
 				{Variant: v6.ResourceTab{
-					TabBase:  v6.TabBase{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805")},
-					Resource: resource.ID{Type: resource.Type("arc"), Key: "test_8"},
+					TabBase:  fullyPopulatedTabBase,
+					Resource: resource.ID{Type: resource.Type("arc"), Key: "test_7"},
+					Core:     new(uuid.UUID(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
 				}},
 			},
 		}},
@@ -104,6 +200,95 @@ func BenchmarkEncodeDecodePanel(b *testing.B) {
 	}
 }
 
+func BenchmarkEncodeDecodeTab(b *testing.B) {
+	seed := v6.Tab{Variant: v6.ResourceTab{
+		TabBase:  fullyPopulatedTabBase,
+		Resource: resource.ID{Type: resource.Type("arc"), Key: "test_3"},
+		Core:     new(uuid.UUID(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
+	}}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v6.Tab
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func FuzzDecodeNode(f *testing.F) {
+	{
+		seed := v6.Node{Variant: v6.LeafNode{
+			Tabs: []v6.Tab{
+				{Variant: v6.ResourceTab{
+					TabBase:  fullyPopulatedTabBase,
+					Resource: resource.ID{Type: resource.Type("arc"), Key: "test_4"},
+					Core:     new(uuid.UUID(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"))),
+				}},
+			},
+		}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v6.Node{Variant: v6.SplitNode{
+			Direction: spatial.Direction("x"),
+			Size:      2.5,
+			First: v6.Node{Variant: v6.LeafNode{
+				Tabs: []v6.Tab{
+					{Variant: v6.ResourceTab{
+						TabBase:  fullyPopulatedTabBase,
+						Resource: resource.ID{},
+						Core:     new(uuid.UUID(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
+					}},
+				},
+			}},
+			Last: v6.Node{Variant: v6.LeafNode{
+				Tabs: []v6.Tab{
+					{Variant: v6.ResourceTab{
+						TabBase:  fullyPopulatedTabBase,
+						Resource: resource.ID{},
+						Core:     new(uuid.UUID(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"))),
+					}},
+				},
+			}},
+		}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v6.Node
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v6.Node
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
 func FuzzDecodePanel(f *testing.F) {
 	{
 		seed := v6.Panel{
@@ -112,8 +297,9 @@ func FuzzDecodePanel(f *testing.F) {
 			Root: v6.Node{Variant: v6.LeafNode{
 				Tabs: []v6.Tab{
 					{Variant: v6.ResourceTab{
-						TabBase:  v6.TabBase{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805")},
-						Resource: resource.ID{Type: resource.Type("arc"), Key: "test_8"},
+						TabBase:  fullyPopulatedTabBase,
+						Resource: resource.ID{Type: resource.Type("arc"), Key: "test_7"},
+						Core:     new(uuid.UUID(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
 					}},
 				},
 			}},
@@ -156,6 +342,49 @@ func FuzzDecodePanel(f *testing.F) {
 			t.Fatalf("encode after successful decode failed: %v", err)
 		}
 		var redecoded v6.Panel
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
+func FuzzDecodeTab(f *testing.F) {
+	{
+		seed := v6.Tab{Variant: v6.ResourceTab{
+			TabBase:  fullyPopulatedTabBase,
+			Resource: resource.ID{Type: resource.Type("arc"), Key: "test_3"},
+			Core:     new(uuid.UUID(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
+		}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v6.Tab{Variant: v6.ViewTab{TabBase: fullyPopulatedTabBase, View: fullyPopulatedView}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v6.Tab
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v6.Tab
 		r.ResetBytes(w1.Bytes())
 		if err := redecoded.DecodeOrc(r); err != nil {
 			t.Fatalf("re-decode failed: %v", err)

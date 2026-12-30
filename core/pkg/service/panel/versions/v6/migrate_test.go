@@ -19,6 +19,7 @@ import (
 	v1 "github.com/synnaxlabs/synnax/pkg/service/panel/versions/v1"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/panel/versions/v5"
 	v6 "github.com/synnaxlabs/synnax/pkg/service/panel/versions/v6"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	color "github.com/synnaxlabs/x/color/versions/v2"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -83,9 +84,52 @@ var _ = Describe("Migration", func() {
 			Expect(migrate(ctx, old)).To(Equal(v6.Panel{
 				Key:     old.Key,
 				Name:    "grouped",
-				Root:    root(),
+				Root:    v6.Node{Variant: v6.LeafNode{Tabs: []v6.Tab{}}},
 				Project: &proj,
 			}))
+		},
+	)
+
+	It("Should keep the tabs of a split panel, with no other Core on them",
+		func(ctx SpecContext) {
+			id := resource.ID{Type: resource.TypeSchematic, Key: uuid.New().String()}
+			shown, blank := uuid.New(), uuid.New()
+			got := migrate(ctx, v5.Panel{
+				Key:  uuid.New(),
+				Name: "split",
+				Root: v1.Node{Variant: v1.SplitNode{
+					Direction: "x",
+					Size:      0.25,
+					First: v1.Node{Variant: v1.LeafNode{Tabs: []v1.Tab{{
+						Variant: v1.ResourceTab{
+							TabBase:  v1.TabBase{Key: shown},
+							Resource: id,
+						},
+					}}}},
+					Last: v1.Node{Variant: v1.LeafNode{Tabs: []v1.Tab{{
+						Variant: v1.ViewTab{
+							TabBase: v1.TabBase{Key: blank},
+							View:    v1.View{Type: "docs"},
+						},
+					}}}},
+				}},
+			})
+			Expect(got.Root).To(Equal(v6.Node{Variant: v6.SplitNode{
+				Direction: "x",
+				Size:      0.25,
+				First: v6.Node{Variant: v6.LeafNode{Tabs: []v6.Tab{{
+					Variant: v6.ResourceTab{
+						TabBase:  v6.TabBase{Key: shown},
+						Resource: id,
+					},
+				}}}},
+				Last: v6.Node{Variant: v6.LeafNode{Tabs: []v6.Tab{{
+					Variant: v6.ViewTab{
+						TabBase: v6.TabBase{Key: blank},
+						View:    v6.View{Type: "docs"},
+					},
+				}}}},
+			}}))
 		},
 	)
 })

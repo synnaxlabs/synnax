@@ -18,7 +18,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/panel/versions"
-	v3 "github.com/synnaxlabs/synnax/pkg/service/panel/versions/v3"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/panel/versions/v5"
 	v6 "github.com/synnaxlabs/synnax/pkg/service/panel/versions/v6"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -121,7 +120,10 @@ func DecodeBundle(
 	if err := json.Unmarshal(data, &root); err != nil {
 		return Panel{}, errors.Wrap(validate.ErrValidation, err.Error())
 	}
-	v3.StripArcExplorerTabs(&root)
+	v6.StripTabs(&root, func(t Tab) bool {
+		view, ok := t.Variant.(ViewTab)
+		return ok && view.Type == "arc_explorer"
+	})
 	return Panel{Name: env.Name, Root: root, Icon: body.Icon, Color: body.Color}, nil
 }
 
