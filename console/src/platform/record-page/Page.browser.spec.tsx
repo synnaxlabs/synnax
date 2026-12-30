@@ -11,7 +11,6 @@ import { sideGaps } from "@synnaxlabs/lyra/styletest";
 import { render, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
-import { server } from "vitest/browser";
 
 import { RecordPage } from "@/platform/record-page";
 
@@ -47,8 +46,7 @@ describe("RecordPage.Page", () => {
       const { rerender } = render(<Pane width={width} content={20} />);
       const short = measure();
       expect(short).toMatchObject({ scrolls: false, overflows: false });
-      // Only WebKit shows a scroll bar here.
-      if (server.browser === "webkit") expect(short.right).toBe(short.left);
+      expect(short.right).toBe(short.left);
       rerender(<Pane width={width} content={2000} />);
       expect(measure()).toEqual({ ...short, scrolls: true });
     },

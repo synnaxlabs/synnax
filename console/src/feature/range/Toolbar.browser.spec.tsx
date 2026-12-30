@@ -21,7 +21,6 @@ import { color as xcolor, sleep, TimeRange, TimeSpan, TimeStamp } from "@synnaxl
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { assert, describe, expect, it, onTestFinished } from "vitest";
-import { server } from "vitest/browser";
 
 import { renderLinePlot } from "@/feature/lineplot/testutil";
 import { Toolbar } from "@/feature/lineplot/toolbar";
@@ -715,8 +714,7 @@ describe("range/Toolbar", () => {
     for (const el of [header, line]) {
       const { fits, scrolls } = scrollGaps(el, frame);
       expect(scrolls).toEqual(fits);
-      // Only WebKit shows a scroll bar here.
-      if (server.browser === "webkit") expect(fits.right).toBe(fits.left);
+      expect(fits.right).toBe(fits.left);
     }
   });
 

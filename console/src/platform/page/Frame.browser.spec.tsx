@@ -12,7 +12,6 @@ import { sideGaps } from "@synnaxlabs/lyra/styletest";
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { type FC, lazy } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { server } from "vitest/browser";
 
 import { Page } from "@/platform/page";
 import { Session } from "@/session";
@@ -300,8 +299,7 @@ describe("Page.Frame scroll bar", () => {
     };
     const short = measure("Short");
     expect(short).toMatchObject({ scrolls: false, overflows: false });
-    // Only WebKit shows a scroll bar here.
-    if (server.browser === "webkit") expect(short.right).toBe(short.left);
+    expect(short.right).toBe(short.left);
     fireEvent.click(screen.getByRole("menuitem", { name: "Tall" }));
     expect(measure("Tall")).toEqual({ ...short, scrolls: true });
   });

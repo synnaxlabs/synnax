@@ -11,7 +11,7 @@ import type { auth } from "@synnaxlabs/client";
 import { sideGaps } from "@synnaxlabs/lyra/styletest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { assert, describe, expect, it, onTestFinished, vi } from "vitest";
-import { page, server, userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 // A serving Core skips the Core step, and detection reports one for every browser
 // build. The module is the only seam.
@@ -134,8 +134,7 @@ describe("auth/Login", () => {
     const list = scrollParent(last);
     expect(list.scrollHeight).toBeGreaterThan(list.clientHeight);
     const { left, right } = sideGaps(last, list);
-    // Only WebKit shows a scroll bar here.
-    if (server.browser === "webkit") expect(right).toBe(left);
+    expect(right).toBe(left);
   });
 
   it("should scroll many providers in a window of three whole buttons", async () => {
