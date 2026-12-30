@@ -101,6 +101,24 @@ var _ = Describe("ImEx paths", func() {
 		Expect(rawOf(b)).To(Equal(expected))
 	})
 
+	It("Should put a value with no effect in a comment when it imports an older file",
+		func(ctx SpecContext) {
+			b := importText(ctx, 4, "arc", "lone_"+rand.Text(),
+				"func f(x f64) {\n    x * 2\n}")
+			Expect(rawOf(b)).To(Equal("func f(x f64) {\n    /* x * 2 */\n}"))
+			Expect(warnings(ctx, b.Name)).To(BeEmpty())
+		})
+
+	It("Should keep a value that can stop the program when it imports an older file, "+
+		"and warn", func(ctx SpecContext) {
+		raw := "func f(x i64) {\n    1 / x\n}"
+		b := importText(ctx, 4, "arc", "lone_"+rand.Text(), raw)
+		Expect(rawOf(b)).To(Equal(raw))
+		Expect(warnings(ctx, b.Name)).To(ConsistOf(
+			ContainSubstring("this value has no effect, at line 2, column 5"),
+		))
+	})
+
 	It("Should read a bare name past a channel of a project, since an import is "+
 		"global", func(ctx SpecContext) {
 		folder, name := "plant_"+rand.Text(), channeltestutil.UniqueChannelName()

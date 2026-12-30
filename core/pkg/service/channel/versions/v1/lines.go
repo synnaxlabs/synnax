@@ -16,19 +16,15 @@ import (
 	"github.com/synnaxlabs/gorp/migrate"
 )
 
-// FixBodyLines returns src, a function body that a v0.62 Core stored, with its lines as
-// parser.FixBodyLines puts them. A src that does not parse stays as it is.
-func FixBodyLines(src string) string {
-	fixed, _ := parser.FixBodyLines(src, StoredConfig(src))
-	return fixed
-}
-
-// LineMigration runs FixBodyLines on each calculation. It runs after ParenMigration,
-// since a space before a paren does not parse.
+// LineMigration puts the lines of each calculation as parser.FixBodyLines does. A
+// calculation that does not parse stays as it is. It runs after ParenMigration, since a
+// space before a paren does not parse.
 var LineMigration = migrate.NewEntry(
 	"v63_calculation_lines",
 	func(_ context.Context, c Channel) (Channel, error) {
-		c.Expression = FixBodyLines(c.Expression)
+		c.Expression, _ = parser.FixBodyLines(
+			c.Expression, StoredConfig(c.Expression),
+		)
 		return c, nil
 	},
 )

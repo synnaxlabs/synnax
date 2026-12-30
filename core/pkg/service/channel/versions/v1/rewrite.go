@@ -194,16 +194,9 @@ type Result struct {
 	// parse or bind, they are each bare identifier and quoted name that holds the old
 	// name of a renamed channel.
 	References []Reference
-	// Rejected is the first line of the text that Arc now rejects, or nil (LoneValues).
-	Rejected *Rejection
-}
-
-// Rejection is a line that a v0.62 Core accepted and Arc now rejects.
-type Rejection struct {
-	// Line counts from 1, and Column counts characters from 0.
-	Line, Column int
-	// Message is the error of Arc.
-	Message string
+	// Rejected is the error of the first line of the text that Arc now rejects, or nil
+	// (LoneValues).
+	Rejected *diagnostics.Diagnostic
 }
 
 // TextRewriter rewrites the texts of one holder, such as the bodies of one graph.
@@ -1114,8 +1107,8 @@ func (res Result) TextSites(holder resource.ID, function string) []TextSite {
 		sites = append(sites, TextSite{
 			Holder:   holder,
 			Function: function,
-			Line:     r.Line,
-			Column:   r.Column,
+			Line:     int(r.Range.Start.Line) + 1,
+			Column:   int(r.Range.Start.Character),
 			Rejected: r.Message,
 		})
 	}

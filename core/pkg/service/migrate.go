@@ -424,8 +424,7 @@ func reportRenames(
 // reportTextSites writes a warning status for each reference in stored text that the
 // text passes left on the old name of a renamed channel or without the quotes that its
 // name needs, for each name with a '-' that has a second reading, and for each line
-// that
-// Arc now rejects (channelv1.StagedTextSites).
+// that Arc now rejects (channelv1.StagedTextSites).
 func reportTextSites(
 	ctx context.Context,
 	tx gorp.Tx,

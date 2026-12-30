@@ -16,10 +16,12 @@ import (
 	. "github.com/onsi/gomega"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
+	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/set"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	"go.lsp.dev/protocol"
 )
 
 var _ = Describe("Text sites", func() {
@@ -99,6 +101,34 @@ var _ = Describe("Text sites", func() {
 			"Kept a name with a dash in text",
 			"Rename it in the graph without the dash"),
 	)
+
+	It("Should report a line that Arc now rejects", func() {
+		message, description := v1.TextSite{
+			Holder:   calc,
+			Line:     2,
+			Column:   4,
+			Rejected: "this value has no effect",
+		}.Report("doubled")
+		Expect(message).To(Equal("Kept a line that Arc no longer accepts"))
+		Expect(description).To(Equal(`The text of calculated channel "doubled" does ` +
+			"not compile: this value has no effect, at line 2, column 5. The upgrade " +
+			"kept the line, because a change could alter what the text does. Edit " +
+			"the line."))
+	})
+
+	It("Should return a site for the line that Arc now rejects", func() {
+		res := v1.Result{Rejected: &diagnostics.Diagnostic{
+			Message: "this value has no effect",
+			Range:   protocol.Range{Start: protocol.Position{Line: 1, Character: 4}},
+		}}
+		Expect(res.TextSites(calc, "f")).To(Equal([]v1.TextSite{{
+			Holder:   calc,
+			Function: "f",
+			Line:     2,
+			Column:   4,
+			Rejected: "this value has no effect",
+		}}))
+	})
 
 	It("Should return a site for each reference that is kept or has a dash", func() {
 		dashed := v1.Reference{

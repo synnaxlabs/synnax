@@ -52,8 +52,17 @@ func (l LoneValues) RewriteAll(ctx context.Context, srcs []Source) ([]Result, er
 			results[i].Parsed = false
 			continue
 		}
-		var edits []text.Edit
+		var (
+			runes = []rune(src.Text)
+			edits []text.Edit
+		)
 		for _, value := range parser.LoneValues(a.AST) {
+			start := value.GetStart().GetStart() - a.Shift
+			end := value.GetStop().GetStop() + 1 - a.Shift
+			// The "*/" of a comment or a string in the value would end the new comment.
+			if strings.Contains(string(runes[start:end]), "*/") {
+				continue
+			}
 			unused, err := hasNoEffect(ctx, a.Scope, value)
 			if err != nil {
 				return nil, err
@@ -61,8 +70,6 @@ func (l LoneValues) RewriteAll(ctx context.Context, srcs []Source) ([]Result, er
 			if !unused {
 				continue
 			}
-			start := value.GetStart().GetStart() - a.Shift
-			end := value.GetStop().GetStop() + 1 - a.Shift
 			edits = append(edits,
 				text.Edit{Start: start, End: start, Text: "/* "},
 				text.Edit{Start: end, End: end, Text: " */"},
@@ -70,12 +77,7 @@ func (l LoneValues) RewriteAll(ctx context.Context, srcs []Source) ([]Result, er
 		}
 		results[i].Text = text.Rewrite(src.Text, edits)
 		if diag := parseErrors(src.Form, results[i].Text); diag != nil {
-			d := (*diag)[0]
-			results[i].Rejected = &Rejection{
-				Line:    int(d.Range.Start.Line) + 1,
-				Column:  int(d.Range.Start.Character),
-				Message: d.Message,
-			}
+			results[i].Rejected = &(*diag)[0]
 		}
 	}
 	return results, nil
@@ -100,8 +102,10 @@ func parseErrors(form Form, raw string) *diagnostics.Diagnostics {
 }
 
 // hasNoEffect reports whether the text under scope does the same without node, a part
-// of a value. It allows only what is known to be safe: literals, variables that name no
-// channel, and operators that cannot stop the program.
+// of a value. It allows only what is known to be safe: literals, variables that hold
+// one
+// number, bool, or string, and operators that cannot stop the program with them. An
+// operator on two series of different lengths stops it.
 func hasNoEffect(
 	ctx context.Context,
 	scope *symbol.Symbol,
@@ -127,9 +131,8 @@ func hasNoEffect(
 		parser.ArcLexerLPAREN, parser.ArcLexerRPAREN:
 		return true, nil
 	case parser.ArcLexerSTR_LITERAL:
-		// A format string can read a channel, and a "*/" would end the comment.
-		return !strings.Contains(token.GetText(), "{") &&
-			!strings.Contains(token.GetText(), "*/"), nil
+		// A format string can read a channel.
+		return !strings.Contains(token.GetText(), "{"), nil
 	case parser.ArcLexerIDENTIFIER:
 	default:
 		return false, nil
@@ -145,7 +148,11 @@ func hasNoEffect(
 	switch sym.Kind {
 	case symbol.KindVariable, symbol.KindStatefulVariable, symbol.KindInput,
 		symbol.KindOutput, symbol.KindConstant, symbol.KindLoopVariable:
-		return sym.Type.Kind != types.KindChan, nil
+		t := sym.Type
+		if t.Kind == types.KindChan || t.Kind == types.KindSeries {
+			return false, nil
+		}
+		return t.IsNumeric() || t.IsBool() || t.Kind == types.KindString, nil
 	}
 	return false, nil
 }

@@ -13,9 +13,12 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/stl"
+	"github.com/synnaxlabs/gorp"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/testutil/memkv"
+	"go.lsp.dev/protocol"
 )
 
 var _ = Describe("LoneValues", func() {
@@ -63,9 +66,12 @@ var _ = Describe("LoneValues", func() {
 		func(ctx SpecContext, form v1.Form, text string, line, column int) {
 			res := rewrite(ctx, form, text)
 			Expect(res.Text).To(Equal(text))
-			Expect(res.Rejected).To(HaveValue(Equal(v1.Rejection{
-				Line: line, Column: column, Message: "this value has no effect",
-			})))
+			Expect(res.Rejected).To(HaveValue(And(
+				HaveField("Message", "this value has no effect"),
+				HaveField("Range.Start", protocol.Position{
+					Line: uint32(line - 1), Character: uint32(column),
+				}),
+			)))
 		},
 		Entry("that reads a channel", v1.FormProgram,
 			"func f() {\n    pt * 2\n}", 2, 4),
@@ -77,6 +83,14 @@ var _ = Describe("LoneValues", func() {
 			"func f(x i64) {\n    1 / x\n}", 2, 4),
 		Entry("with an index", v1.FormProgram,
 			"func f(x series i64) {\n    x[9]\n}", 2, 4),
+		Entry("with two series, which can differ in length", v1.FormProgram,
+			"func f(a series f64, b series f64) {\n    a + b\n}", 2, 4),
+		Entry("with a comment in it", v1.FormProgram,
+			"func f(x f64) {\n    x /* gain */ * 2\n}", 2, 4),
+		Entry("with the end of a comment in a line comment", v1.FormProgram,
+			"func f(x f64) {\n    (x * // a */ b\n        2)\n}", 2, 4),
+		Entry("with the end of a comment in a string", v1.FormProgram,
+			"func f() {\n    \"*/\"\n}", 2, 4),
 		Entry("with a name that names nothing", v1.FormProgram,
 			"func f() {\n    gone\n}", 2, 4),
 		Entry("in the first line of a calculation", v1.FormCalculation,
@@ -93,4 +107,51 @@ var _ = Describe("LoneValues", func() {
 		Entry("a value alone in a stage", "stage s {\n    pt > 1\n}", true),
 		Entry("a text that did not parse before", "func f( {", false),
 	)
+
+	It("Should rewrite each stored calculation, and stage a site for a kept line", func(
+		ctx SpecContext,
+	) {
+		db := DeferClose(gorp.Wrap(memkv.New()))
+		pt := v1.Channel{
+			Name: "pt", Leaseholder: 1, LocalKey: 1, DataType: telem.Float32T,
+		}
+		unused := v1.Channel{
+			Name:        "unused",
+			Leaseholder: 1,
+			LocalKey:    2,
+			DataType:    telem.Float32T,
+			Expression:  "y := 2\ny + 1\nreturn pt * y",
+		}
+		kept := v1.Channel{
+			Name:        "kept",
+			Leaseholder: 1,
+			LocalKey:    3,
+			DataType:    telem.Float32T,
+			Expression:  "y := 2\npt * 2\nreturn pt * y",
+		}
+		Expect(gorp.WrapWriter[v1.Key, *v1.Channel](db).Set(ctx, &pt, &unused, &kept)).
+			To(Succeed())
+		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+			DB:         db,
+			Namespace:  "Channel",
+			Migrations: []gorp.Migration{v1.CalculationTextMigration},
+		})).To(Succeed())
+		expression := func(key v1.Key) string {
+			GinkgoHelper()
+			var c v1.Channel
+			Expect(gorp.BindValue(gorp.NewRetrieve[v1.Key, *v1.Channel]().
+				Where(gorp.MatchKeys[v1.Key, *v1.Channel](key)), &c).
+				Exec(ctx, db)).To(Succeed())
+			return c.Expression
+		}
+		Expect(expression(unused.Key())).
+			To(Equal("y := 2\n/* y + 1 */\nreturn pt * y"))
+		Expect(expression(kept.Key())).To(Equal(kept.Expression))
+		Expect(v1.StagedTextSites(db)).To(Equal([]v1.TextSite{{
+			Holder:   kept.ResourceID(),
+			Line:     2,
+			Column:   0,
+			Rejected: "this value has no effect",
+		}}))
+	})
 })

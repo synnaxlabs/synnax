@@ -56,10 +56,33 @@ type violation struct {
 	next antlr.Token
 }
 
+// lineStarts holds the offset of the first rune of each line of a source, in order.
+type lineStarts []int
+
+func newLineStarts(source []rune) lineStarts {
+	starts := lineStarts{0}
+	for i, r := range source {
+		if r == '\n' {
+			starts = append(starts, i+1)
+		}
+	}
+	return starts
+}
+
+// at returns the line and the column of the offset i. Both count from 0.
+func (s lineStarts) at(i int) (line, column int) {
+	line, found := slices.BinarySearch(s, i)
+	if !found {
+		line--
+	}
+	return line, i - s[line]
+}
+
 // layout checks the lines of a tree that was read with no regard to line ends.
 type layout struct {
 	source []rune
 	tokens []antlr.Token
+	lines  lineStarts
 	// wrapper is the '{' that WrapBlock puts before a body, which no edit can move.
 	wrapper antlr.Token
 	found   []violation
@@ -74,7 +97,7 @@ func checkLayout(
 	tokens []antlr.Token,
 	held, wrapped bool,
 ) []violation {
-	l := &layout{source: source, tokens: tokens}
+	l := &layout{source: source, tokens: tokens, lines: newLineStarts(source)}
 	switch n := tree.(type) {
 	case IProgramContext, IBlockContext:
 		if block, ok := n.(IBlockContext); ok && wrapped {
@@ -98,17 +121,23 @@ func joined(found, free []violation) []violation {
 	if len(found) == 0 {
 		return free
 	}
+	// leading holds the edits for each line that starts with an operator, by offset.
+	leading := make(map[int][]edit)
+	for _, f := range free {
+		if f.rule == ruleLeading {
+			leading[f.at.GetStart()] = f.edits
+		}
+	}
 	for i, v := range found {
 		if v.rule != ruleValue {
 			continue
 		}
-		for _, f := range free {
-			at := f.at.GetStart()
-			if f.rule == ruleLeading &&
-				(at == v.at.GetStart() || v.next != nil && at == v.next.GetStart()) {
-				found[i].edits = f.edits
-				break
-			}
+		edits, ok := leading[v.at.GetStart()]
+		if !ok && v.next != nil {
+			edits, ok = leading[v.next.GetStart()]
+		}
+		if ok {
+			found[i].edits = edits
 		}
 	}
 	return found
@@ -120,17 +149,14 @@ func layoutDiagnostics(
 	source []rune,
 	position Position,
 ) *diagnostics.Diagnostics {
+	lines := newLineStarts(source)
 	place := func(i int) protocol.Position {
-		line, column := 1, 0
-		for _, r := range source[:i] {
-			if column++; r == '\n' {
-				line, column = line+1, 0
-			}
-		}
+		line, column := lines.at(i)
 		if position != nil {
 			line, column = position(i)
+			line--
 		}
-		return protocol.Position{Line: uint32(line - 1), Character: uint32(column)}
+		return protocol.Position{Line: uint32(line), Character: uint32(column)}
 	}
 	diags := make(diagnostics.Diagnostics, 0, len(found))
 	for _, v := range found {
@@ -204,6 +230,9 @@ func (l *layout) container(node antlr.Tree) {
 		open, last antlr.Token
 		// value is the index in found of the lone value above a LINE_END, or -1.
 		value = -1
+		// split is the index in found of the second item, when it shares a line with
+		// the first, or -1.
+		split = -1
 	)
 	_, block := node.(IBlockContext)
 	for _, child := range node.GetChildren() {
@@ -232,6 +261,9 @@ func (l *layout) container(node antlr.Tree) {
 			value = -1
 		}
 		if last != nil && item.GetStart().GetLine() == endLine(last) {
+			if len(items) == 1 {
+				split = len(l.found)
+			}
 			l.add(ruleItems, item.GetStart(), l.breakAt(
 				item.GetStart().GetStart(), l.indent(items[0].GetStart(), open),
 			))
@@ -247,17 +279,10 @@ func (l *layout) container(node antlr.Tree) {
 		}
 	}
 	// Items that move to lines of their own leave the line of the braces too.
-	if open == nil || len(items) < 2 || !slices.ContainsFunc(
-		l.found, func(v violation) bool {
-			return v.rule == ruleItems && v.at == items[1].GetStart()
-		},
-	) || items[0].GetStart().GetLine() != open.GetLine() {
+	if open == nil || split < 0 || items[0].GetStart().GetLine() != open.GetLine() {
 		return
 	}
-	i := slices.IndexFunc(l.found, func(v violation) bool {
-		return v.rule == ruleItems && v.at == items[1].GetStart()
-	})
-	v := &l.found[i]
+	v := &l.found[split]
 	first := open.GetStop() + 1
 	for l.isSpace(first) {
 		first++
@@ -293,10 +318,8 @@ func (l *layout) indent(first, open antlr.Token) string {
 
 // lineIndent returns the whitespace that starts the line of t.
 func (l *layout) lineIndent(t antlr.Token) string {
-	start := t.GetStart()
-	for start > 0 && l.source[start-1] != '\n' {
-		start--
-	}
+	line, _ := l.lines.at(t.GetStart())
+	start := l.lines[line]
 	end := start
 	for l.isSpace(end) {
 		end++
