@@ -103,7 +103,7 @@ class Client:
 
         :param key: The key of the certificate to rename.
         :param name: The new name for the certificate.
-        :raises PathError: If the name is empty.
+        :raises PathError: If the name is empty or has whitespace at an end.
         :raises NotFoundError: If no certificate has the given key.
         :raises AccessDenied: If the caller may not update the certificate, or the
             secret of its private key, which takes the new name.

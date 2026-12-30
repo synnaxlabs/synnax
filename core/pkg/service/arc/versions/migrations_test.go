@@ -20,7 +20,7 @@ import (
 var _ = Describe("NewMigrations", func() {
 	It("Should end the chain with the migrations from the root to the trimmed names",
 		func() {
-			chain := versions.NewMigrations(uuid.New())
+			chain := versions.NewMigrations(uuid.New(), nil)
 			Expect(chain[0].Key()).To(Equal("normalize_keys"))
 			Expect(chain[len(chain)-8].Key()).To(Equal("v61_arcs_root_directory"))
 			Expect(chain[len(chain)-7].Key()).To(Equal("v62_require_name"))

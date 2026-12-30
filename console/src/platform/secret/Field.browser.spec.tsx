@@ -106,13 +106,19 @@ interface RenderOptions {
   mode?: Form.Mode;
   rack?: rack.Key;
   allowNone?: boolean;
+  defaultName?: string;
 }
 
 const renderField = async (
   value: string = "",
-  { as = client, mode, rack = 0, allowNone }: RenderOptions = {},
+  {
+    as = client,
+    mode,
+    rack = 0,
+    allowNone,
+    defaultName = uniqueName("default"),
+  }: RenderOptions = {},
 ): Promise<RenderedField> => {
-  const defaultName = uniqueName("default");
   const onChange = vi.fn<(key: string) => void>();
   const { wrapper } = await createConsoleWrapper({ client: as });
   const content = (fieldRack: rack.Key): ReactElement => (
@@ -255,6 +261,15 @@ describe("Secret.Field", () => {
     expect(name).toHaveProperty("value", defaultName);
     await waitFor(() =>
       expect(document.activeElement).toBe(screen.getByPlaceholderText("Value")),
+    );
+  });
+
+  it("removes the space that a blank device name leaves in the default name", async () => {
+    await renderField("", { defaultName: " password" });
+    await openCreate("Select a secret");
+    expect(await screen.findByLabelText("Secret name")).toHaveProperty(
+      "value",
+      "password",
     );
   });
 
