@@ -55,6 +55,8 @@ type remote struct {
 	asked int
 	// askedBefore holds what asked was at each delete.
 	askedBefore []int
+	// lastDelete is the time of the newest delete that the Engine asked for.
+	lastDelete telem.TimeRange
 	// onAnswer is called once to has an answer, before the Engine gets it.
 	onAnswer func(held []telem.TimeRange) []telem.TimeRange
 }
@@ -92,7 +94,10 @@ func (r *remote) DeleteTimeRange(
 	keys channel.Keys,
 	tr telem.TimeRange,
 ) error {
-	r.set(func() { r.askedBefore = append(r.askedBefore, r.asked) })
+	r.set(func() {
+		r.askedBefore = append(r.askedBefore, r.asked)
+		r.lastDelete = tr
+	})
 	return r.to.Framer.DeleteTimeRange(ctx, keys, tr)
 }
 
@@ -1008,7 +1013,8 @@ var _ = Describe("Engine", func() {
 
 	It("Should report the writer that a late sample waits for while live ones go on",
 		func(ctx SpecContext) {
-			store(ctx, svcframer.WriterModePersistStream, 10, 30)
+			store(ctx, svcframer.WriterModePersistStream, 10)
+			store(ctx, svcframer.WriterModePersistStream, 30)
 			e, _ := start(ctx)
 			arrive(ctx, 10, 30)
 			there := openOn(ctx, to, copies, svcframer.WriterModePersistOnly)
@@ -1592,9 +1598,23 @@ var _ = Describe("Engine", func() {
 					// early.
 					Eventually(func(g Gomega) {
 						remove(ctx, keys, hole, hole+1)
-						g.Expect(from.Stored(ctx, keys[0])).
-							To(HaveExactElements(lo.Without(ticks(10, 16), hole)))
+						left := HaveExactElements(lo.Without(ticks(10, 16), hole))
+						for _, key := range keys {
+							g.Expect(from.Stored(ctx, key)).To(left)
+						}
 					}).WithTimeout(10 * time.Second).Should(Succeed())
+					// A try that found the samples before the delete takes the value in
+					// the hole as one that it makes again.
+					Eventually(func() telem.TimeRange {
+						var last telem.TimeRange
+						line.set(func() { last = line.lastDelete })
+						return last
+					}).WithTimeout(10 * time.Second).Should(SatisfyAll(
+						Not(BeZero()),
+						Not(Satisfy(func(tr telem.TimeRange) bool {
+							return tr.ContainsStamp(at(hole))
+						})),
+					))
 					Expect(there.Close()).To(Succeed())
 					write(w, ticks(16, 23)...)
 				}
