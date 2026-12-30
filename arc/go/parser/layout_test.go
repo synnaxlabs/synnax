@@ -155,6 +155,19 @@ var _ = Describe("Lines", func() {
 		Expect((*diag)[0].Fixes).To(BeEmpty())
 	})
 
+	It("Should return the tree with the errors of the lines", func() {
+		program, diag := parser.Parse("func f() {\nti\n}")
+		Expect(*diag).To(HaveLen(1))
+		Expect(program.GetText()).To(HavePrefix("funcf(){ti}"))
+	})
+
+	It("Should split the statements of a body with no edit at its wrapper", func() {
+		body := "x := 1 return x"
+		_, diag := parser.ParseBody(body)
+		unwrapped := *parser.UnwrapDiagnostics(diag, body)
+		Expect(fix(body, unwrapped[0])).To(Equal("x := 1\nreturn x"))
+	})
+
 	DescribeTable(
 		"Should read a line end as a space with free lines",
 		func(source, text string) {

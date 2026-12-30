@@ -106,7 +106,10 @@ func newLexer(source string, cfg Config, bodyStart int) *ArcLexer {
 //
 // Returns an IProgramContext representing the parsed program's abstract syntax tree,
 // or an error if the source contains syntax errors. The error will contain detailed
-// position information for all syntax errors encountered.
+// position information for all syntax errors encountered. When the only errors are in
+// the
+// lines of the source, such as two statements on one line, it returns the tree too. The
+// other parse functions do the same.
 //
 // Example:
 //
@@ -273,7 +276,6 @@ func parseWithContext[T antlr.Tree](
 	bodyStart int,
 	parseFn func(*ArcParser) T,
 ) (T, *diagnostics.Diagnostics) {
-	var zeroT T
 	result, stream, diag := parseSource(source, cfg, position, bodyStart, parseFn)
 	if stream == nil || cfg.FreeLines {
 		return result, diag
@@ -283,7 +285,9 @@ func parseWithContext[T antlr.Tree](
 		found []violation
 	)
 	if diag == nil {
-		found = checkLayout(result, runes, stream.GetAllTokens(), position != nil)
+		found = checkLayout(
+			result, runes, stream.GetAllTokens(), position != nil, bodyStart > 0,
+		)
 	}
 	// A line that starts with '-' or '[' can be meant to continue the line above. The
 	// parse with free lines tells, and gives the edits that join the two.
@@ -292,12 +296,12 @@ func parseWithContext[T antlr.Tree](
 		free, tokens, freeDiag := parseSource(source, cfg, position, bodyStart, parseFn)
 		if freeDiag == nil {
 			found = joined(found, checkLayout(
-				free, runes, tokens.GetAllTokens(), position != nil,
+				free, runes, tokens.GetAllTokens(), position != nil, bodyStart > 0,
 			))
 		}
 	}
 	if len(found) > 0 {
-		return zeroT, layoutDiagnostics(found, runes, position)
+		return result, layoutDiagnostics(found, runes, position)
 	}
 	return result, diag
 }

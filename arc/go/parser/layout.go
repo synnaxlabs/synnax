@@ -60,20 +60,27 @@ type violation struct {
 type layout struct {
 	source []rune
 	tokens []antlr.Token
-	found  []violation
+	// wrapper is the '{' that WrapBlock puts before a body, which no edit can move.
+	wrapper antlr.Token
+	found   []violation
 }
 
 // checkLayout returns each break of a layout rule in tree, in order. held is true for
-// an expression that brackets hold, such as a placeholder of a format string.
+// an expression that brackets hold, such as a placeholder of a format string. wrapped
+// is
+// true for a block that WrapBlock made.
 func checkLayout(
 	tree antlr.Tree,
 	source []rune,
 	tokens []antlr.Token,
-	held bool,
+	held, wrapped bool,
 ) []violation {
 	l := &layout{source: source, tokens: tokens}
 	switch n := tree.(type) {
 	case IProgramContext, IBlockContext:
+		if block, ok := n.(IBlockContext); ok && wrapped {
+			l.wrapper = block.GetStart()
+		}
 		l.container(tree)
 	case antlr.ParserRuleContext:
 		w := walker{layout: l, item: n}
@@ -204,7 +211,9 @@ func (l *layout) container(node antlr.Tree) {
 		if leaf, ok := child.(antlr.TerminalNode); ok {
 			switch t := leaf.GetSymbol(); t.GetTokenType() {
 			case ArcLexerLBRACE:
-				open = t
+				if t != l.wrapper {
+					open = t
+				}
 			case ArcParserLINE_END:
 				continue
 			case ArcLexerCOMMA:
