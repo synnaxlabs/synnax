@@ -42,6 +42,18 @@ var _ = Describe("Node", func() {
 				ir.Node{Key: "n", Channels: reads(1)}, ir.Edges{edgeInto("n")}, false),
 			Entry("an edge that targets a different node",
 				ir.Node{Key: "n"}, ir.Edges{edgeInto("other")}, true),
+			Entry("an edge that names the channel of an input",
+				ir.Node{Key: "n", Inputs: types.Params{
+					{Name: "input", Type: types.Chan(types.U8())},
+				}}, ir.Edges{edgeInto("n")}, true),
+			Entry("an edge that names the channel of an input that it reads",
+				ir.Node{Key: "n", Channels: reads(1), Inputs: types.Params{
+					{Name: "input", Type: types.Chan(types.U8())},
+				}}, ir.Edges{edgeInto("n")}, false),
+			Entry("an edge into a value input",
+				ir.Node{Key: "n", Inputs: types.Params{
+					{Name: "input", Type: types.U8()},
+				}}, ir.Edges{edgeInto("n")}, false),
 			Entry("a channel write only",
 				ir.Node{Key: "n", Channels: writes(2)}, ir.Edges{}, true),
 		)

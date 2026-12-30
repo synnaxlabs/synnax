@@ -1674,6 +1674,62 @@ INSTANTIATE_TEST_SUITE_P(
             {2}
         },
         alias_rebind::Case{
+            "FromACallWithNoTrigger",
+            R"(
+    func put(target chan u8) {
+        target = 2
+    }
+    stage hold() {
+        o := %a_out%
+        put(o)
+        o = %b_out%
+    }
+    %start% => hold())",
+            {"start"},
+            {},
+            {2}
+        },
+        alias_rebind::Case{
+            "FromACallBeforeAConditionChangesTheAlias",
+            R"(
+    func put(target chan u8) {
+        target = 2
+    }
+    stage hold() {
+        o := %a_out%
+        put(o)
+        %sensor% => stage {
+            o = %b_out%
+        }
+    }
+    %start% => hold())",
+            {"start", "sensor"},
+            {2},
+            {}
+        },
+        alias_rebind::Case{
+            "FromACallOnEachEntryOfTheStage",
+            R"(
+    func put(target chan u8) {
+        target = 2
+    }
+    sequence main() {
+        o := %a_out%
+        stage hold {
+            put(o)
+            %again% => next
+        }
+        stage rest {
+            o = %b_out%
+            %sensor% => hold
+        }
+    }
+    %start% => main())",
+            {"start", "again", "sensor"},
+            {2},
+            {2}
+        },
+        alias_rebind::Case{
             "FromAFunctionWithAChannelParameter",
             R"(
     func put(target chan u8) {

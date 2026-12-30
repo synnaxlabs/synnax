@@ -225,10 +225,11 @@ var _ = Describe("Channel alias that a stage points at another channel", func() 
 			[]uint32{start}, nil, []uint8{2}, nil),
 	)
 
-	It("Should write to the new channel from a call with no trigger", func(
-		ctx SpecContext,
-	) {
-		written := run(ctx, `
+	DescribeTable("Should run a call with no trigger once each time its stage starts",
+		func(ctx SpecContext, source string, steps []uint32, a, b []uint8) {
+			Expect(run(ctx, source, steps...)).To(Equal([][]uint8{a, b, nil}))
+		},
+		Entry("when the stage changes the alias", `
 			func put(target chan u8) {
 				target = 2
 			}
@@ -237,9 +238,80 @@ var _ = Describe("Channel alias that a stage points at another channel", func() 
 				put(o)
 				o = b_out
 			}
-			start_cmd => hold()`, start)
-		Expect(written[0]).To(BeEmpty())
-		Expect(written[1]).To(And(Not(BeEmpty()), HaveEach(uint8(2))))
+			start_cmd => hold()`,
+			[]uint32{start}, nil, []uint8{2}),
+		Entry("when an earlier step changes the alias", `
+			func put(target chan u8) {
+				target = 2
+			}
+			sequence main() {
+				o := a_out
+				o = b_out
+				stage hold {
+					put(o)
+				}
+			}
+			start_cmd => main()`,
+			[]uint32{start}, nil, []uint8{2}),
+		Entry("when a condition changes the alias later", `
+			func put(target chan u8) {
+				target = 2
+			}
+			stage hold() {
+				o := a_out
+				put(o)
+				sensor => stage {
+					o = b_out
+				}
+			}
+			start_cmd => hold()`,
+			[]uint32{start, sensor}, []uint8{2}, nil),
+		Entry("on each entry of the stage", `
+			func put(target chan u8) {
+				target = 2
+			}
+			sequence main() {
+				o := a_out
+				stage hold {
+					put(o)
+					again => next
+				}
+				stage rest {
+					o = b_out
+					sensor => hold
+				}
+			}
+			start_cmd => main()`,
+			[]uint32{start, again, sensor}, []uint8{2}, []uint8{2}),
+		Entry("when the channel is a field of a struct", `
+			struct valves {
+				out chan u8,
+			}
+			v := valves{out = a_out}
+			func put(target chan u8) {
+				target = 2
+			}
+			stage hold() {
+				put(v.out)
+			}
+			start_cmd => hold()`,
+			[]uint32{start}, []uint8{2}, nil),
+	)
+
+	It("Should run a call that reads an alias on each sample of the new channel", func(
+		ctx SpecContext,
+	) {
+		Expect(run(ctx, `
+			func copy(from chan u8, to chan u8) {
+				to = from + 1
+			}
+			stage hold() {
+				i := sensor
+				copy(i, a_out)
+				i = sensor_b
+			}
+			start_cmd => hold()`, start, sensB, sensor, sensB)).
+			To(Equal([][]uint8{{2, 2}, nil, nil}))
 	})
 
 	It("Should read from the new channel", func(ctx SpecContext) {

@@ -17,10 +17,26 @@ import (
 	"github.com/synnaxlabs/x/tree"
 )
 
-// IsEntryNode reports whether n is an entry node: it has no incoming edges and
-// reads no channels. Entry nodes fire once per activation.
+// IsEntryNode reports whether n is an entry node: it reads no channels and has no
+// incoming edges, except the ones that name the channel of an input. Entry nodes fire
+// once per activation.
 func (n Node) IsEntryNode(edges Edges) bool {
-	return len(edges.GetInputs(n.Key)) == 0 && len(n.Channels.Read) == 0
+	if len(n.Channels.Read) > 0 {
+		return false
+	}
+	for _, e := range edges {
+		if e.Target.Node == n.Key && !n.TakesChannel(e.Target.Param) {
+			return false
+		}
+	}
+	return true
+}
+
+// TakesChannel reports whether the input param of n names a channel. An edge into it
+// gives the channel to n and never runs n.
+func (n Node) TakesChannel(param string) bool {
+	input, ok := n.Inputs.Get(param)
+	return ok && input.Type.Kind == types.KindChan
 }
 
 // HoldsChannel reports whether n is the variable node of a channel alias, which holds
