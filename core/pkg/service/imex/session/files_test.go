@@ -488,7 +488,7 @@ var _ = Describe("Tree", func() {
 			"color":{"type":"named","key":"Status A/B.Open"}
 		}`))
 		Expect(wide["policies/edit pumps.json"]).To(MatchJSON(`{
-			"version":2,"type":"policy","name":"Edit pumps","role":"Shift lead",
+			"version":3,"type":"policy","name":"Edit pumps","role":"Shift lead",
 			"objects":[
 				{"type":"label","key":""},
 				{"type":"enumeration","key":"Vent"},
@@ -689,7 +689,7 @@ var _ = Describe("Tree", func() {
 			})
 			Expect(session.PlanImport(
 				ctx, c.ImEx, c.Channel, c.Resource, c.db, session.File{
-					Text: `{"version":2,"type":"policy","name":"Read",` +
+					Text: `{"version":3,"type":"policy","name":"Read",` +
 						`"role":"Shift lead","actions":["retrieve"],` +
 						`"objects":[` + object + `]}`,
 					Tree: true,
