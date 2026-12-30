@@ -10,134 +10,67 @@
 package units
 
 import (
-	"math"
-
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/types"
+	"github.com/synnaxlabs/x/unit"
 )
 
-// registry maps each unit name to its dimensions, its scale to the base unit of its
-// dimension, and its display name. The base unit of each dimension is in the comment
-// above its group. schemas/x/unit.oracle holds the same sizes for the rest of Synnax.
-var registry = map[string]types.Unit{
-	// Time units (base: nanoseconds - matches Synnax's canonical representation)
-	"ns":  {Dimensions: types.DimTime, Scale: 1, Name: "ns"},
-	"us":  {Dimensions: types.DimTime, Scale: 1e3, Name: "us"},
-	"ms":  {Dimensions: types.DimTime, Scale: 1e6, Name: "ms"},
-	"s":   {Dimensions: types.DimTime, Scale: 1e9, Name: "s"},
-	"min": {Dimensions: types.DimTime, Scale: 60e9, Name: "min"},
-	"h":   {Dimensions: types.DimTime, Scale: 3600e9, Name: "h"},
-	"d":   {Dimensions: types.DimTime, Scale: 86400e9, Name: "d"},
-
-	// Length units (base: meters)
-	"fm":    {Dimensions: types.DimLength, Scale: 1e-15, Name: "fm"},
-	"pm":    {Dimensions: types.DimLength, Scale: 1e-12, Name: "pm"},
-	"nm":    {Dimensions: types.DimLength, Scale: 1e-9, Name: "nm"},
-	"um":    {Dimensions: types.DimLength, Scale: 1e-6, Name: "um"},
-	"mm":    {Dimensions: types.DimLength, Scale: 1e-3, Name: "mm"},
-	"cm":    {Dimensions: types.DimLength, Scale: 1e-2, Name: "cm"},
-	"dm":    {Dimensions: types.DimLength, Scale: 1e-1, Name: "dm"},
-	"m":     {Dimensions: types.DimLength, Scale: 1, Name: "m"},
-	"km":    {Dimensions: types.DimLength, Scale: 1e3, Name: "km"},
-	"in":    {Dimensions: types.DimLength, Scale: 0.0254, Name: "in"},
-	"ft":    {Dimensions: types.DimLength, Scale: 0.3048, Name: "ft"},
-	"yd":    {Dimensions: types.DimLength, Scale: 0.9144, Name: "yd"},
-	"mi":    {Dimensions: types.DimLength, Scale: 1609.344, Name: "mi"},
-	"nmi":   {Dimensions: types.DimLength, Scale: 1852, Name: "nmi"},
-	"meter": {Dimensions: types.DimLength, Scale: 1, Name: "meter"},
-
-	// Mass units (base: kilograms)
-	"fg":  {Dimensions: types.DimMass, Scale: 1e-18, Name: "fg"},
-	"pg":  {Dimensions: types.DimMass, Scale: 1e-15, Name: "pg"},
-	"ng":  {Dimensions: types.DimMass, Scale: 1e-12, Name: "ng"},
-	"ug":  {Dimensions: types.DimMass, Scale: 1e-9, Name: "ug"},
-	"mg":  {Dimensions: types.DimMass, Scale: 1e-6, Name: "mg"},
-	"g":   {Dimensions: types.DimMass, Scale: 1e-3, Name: "g"},
-	"kg":  {Dimensions: types.DimMass, Scale: 1, Name: "kg"},
-	"lb":  {Dimensions: types.DimMass, Scale: 0.45359237, Name: "lb"},
-	"oz":  {Dimensions: types.DimMass, Scale: 0.45359237 / 16, Name: "oz"},
-	"ton": {Dimensions: types.DimMass, Scale: 1000, Name: "ton"},
-
-	// Pressure units (base: Pascals)
-	"pPa":  {Dimensions: types.DimPressure, Scale: 1e-12, Name: "pPa"},
-	"nPa":  {Dimensions: types.DimPressure, Scale: 1e-9, Name: "nPa"},
-	"uPa":  {Dimensions: types.DimPressure, Scale: 1e-6, Name: "uPa"},
-	"mPa":  {Dimensions: types.DimPressure, Scale: 1e-3, Name: "mPa"},
-	"Pa":   {Dimensions: types.DimPressure, Scale: 1, Name: "Pa"},
-	"kPa":  {Dimensions: types.DimPressure, Scale: 1e3, Name: "kPa"},
-	"MPa":  {Dimensions: types.DimPressure, Scale: 1e6, Name: "MPa"},
-	"GPa":  {Dimensions: types.DimPressure, Scale: 1e9, Name: "GPa"},
-	"bar":  {Dimensions: types.DimPressure, Scale: 1e5, Name: "bar"},
-	"mbar": {Dimensions: types.DimPressure, Scale: 100, Name: "mbar"},
-	"psi": {
-		Dimensions: types.DimPressure,
-		Scale:      0.45359237 * 9.80665 / (0.0254 * 0.0254),
-		Name:       "psi",
+// shared lists the units whose sizes come from the units of the rest of Synnax, by
+// dimensions. Temperature holds only units that start at absolute zero, since a unit of
+// Arc has no offset.
+var shared = map[types.Dimensions][]string{
+	types.DimTime: {"ns", "us", "ms", "s", "min", "h", "d"},
+	types.DimLength: {
+		"fm", "pm", "nm", "um", "mm", "cm", "dm", "m", "km", "in", "ft", "yd", "mi",
+		"nmi", "meter",
 	},
-	"atm":  {Dimensions: types.DimPressure, Scale: 101325, Name: "atm"},
-	"torr": {Dimensions: types.DimPressure, Scale: 101325.0 / 760, Name: "torr"},
+	types.DimMass: {"fg", "pg", "ng", "ug", "mg", "g", "kg", "lb", "oz"},
+	types.DimPressure: {
+		"pPa", "nPa", "uPa", "mPa", "Pa", "kPa", "MPa", "GPa", "bar", "mbar", "psi",
+		"atm", "torr",
+	},
+	types.DimFrequency:   {"Hz", "hz", "kHz", "khz", "MHz", "mhz", "GHz", "ghz"},
+	types.DimVoltage:     {"fV", "pV", "nV", "uV", "mV", "V", "kV", "MV"},
+	types.DimCurrent:     {"fA", "pA", "nA", "uA", "mA", "A", "kA", "MA"},
+	types.DimTemperature: {"fK", "pK", "nK", "uK", "mK", "K", "kK"},
+	types.DimAngle:       {"rad", "deg", "rev"},
+	types.DimData:        {"bit", "byte", "KiB", "MiB", "GiB"},
+	types.DimCount:       {"count", "samples"},
+	types.DimNone:        {"pct", "percent"},
+}
 
-	// Frequency units (base: Hertz)
-	"Hz":  {Dimensions: types.DimFrequency, Scale: 1, Name: "Hz"},
-	"hz":  {Dimensions: types.DimFrequency, Scale: 1, Name: "hz"},
-	"kHz": {Dimensions: types.DimFrequency, Scale: 1e3, Name: "kHz"},
-	"khz": {Dimensions: types.DimFrequency, Scale: 1e3, Name: "khz"},
-	"MHz": {Dimensions: types.DimFrequency, Scale: 1e6, Name: "MHz"},
-	"mhz": {Dimensions: types.DimFrequency, Scale: 1e6, Name: "mhz"},
-	"GHz": {Dimensions: types.DimFrequency, Scale: 1e9, Name: "GHz"},
-	"ghz": {Dimensions: types.DimFrequency, Scale: 1e9, Name: "ghz"},
+// own holds the units that the rest of Synnax refuses, because their names also mean
+// another size: ton is 1,000 kg and not 2,000 lb, and the others count 1,024 bytes and
+// not 1,000.
+var own = map[string]types.Unit{
+	"ton": {Dimensions: types.DimMass, Scale: 1000, Name: "ton"},
+	"KB":  {Dimensions: types.DimData, Scale: 8 * 1024, Name: "KB"},
+	"MB":  {Dimensions: types.DimData, Scale: 8 * 1024 * 1024, Name: "MB"},
+	"GB":  {Dimensions: types.DimData, Scale: 8 * 1024 * 1024 * 1024, Name: "GB"},
+}
 
-	// Voltage units (base: Volts)
-	"fV": {Dimensions: types.DimVoltage, Scale: 1e-15, Name: "fV"},
-	"pV": {Dimensions: types.DimVoltage, Scale: 1e-12, Name: "pV"},
-	"nV": {Dimensions: types.DimVoltage, Scale: 1e-9, Name: "nV"},
-	"uV": {Dimensions: types.DimVoltage, Scale: 1e-6, Name: "uV"},
-	"mV": {Dimensions: types.DimVoltage, Scale: 1e-3, Name: "mV"},
-	"V":  {Dimensions: types.DimVoltage, Scale: 1, Name: "V"},
-	"kV": {Dimensions: types.DimVoltage, Scale: 1e3, Name: "kV"},
-	"MV": {Dimensions: types.DimVoltage, Scale: 1e6, Name: "MV"},
+// registry maps each unit name to its dimensions, its scale to the base unit of its
+// dimensions, and its display name.
+var registry = newRegistry()
 
-	// Current units (base: Amperes)
-	"fA": {Dimensions: types.DimCurrent, Scale: 1e-15, Name: "fA"},
-	"pA": {Dimensions: types.DimCurrent, Scale: 1e-12, Name: "pA"},
-	"nA": {Dimensions: types.DimCurrent, Scale: 1e-9, Name: "nA"},
-	"uA": {Dimensions: types.DimCurrent, Scale: 1e-6, Name: "uA"},
-	"mA": {Dimensions: types.DimCurrent, Scale: 1e-3, Name: "mA"},
-	"A":  {Dimensions: types.DimCurrent, Scale: 1, Name: "A"},
-	"kA": {Dimensions: types.DimCurrent, Scale: 1e3, Name: "kA"},
-	"MA": {Dimensions: types.DimCurrent, Scale: 1e6, Name: "MA"},
-
-	// Temperature units (base: Kelvin)
-	// Only Kelvin is supported - it's the SI unit and has a true zero (absolute zero).
-	// Celsius and Fahrenheit require affine conversions (offset + scale) which
-	// are not yet supported. Users needing C/F should convert externally.
-	"fK": {Dimensions: types.DimTemperature, Scale: 1e-15, Name: "fK"},
-	"pK": {Dimensions: types.DimTemperature, Scale: 1e-12, Name: "pK"},
-	"nK": {Dimensions: types.DimTemperature, Scale: 1e-9, Name: "nK"},
-	"uK": {Dimensions: types.DimTemperature, Scale: 1e-6, Name: "uK"},
-	"mK": {Dimensions: types.DimTemperature, Scale: 1e-3, Name: "mK"},
-	"K":  {Dimensions: types.DimTemperature, Scale: 1, Name: "K"},
-	"kK": {Dimensions: types.DimTemperature, Scale: 1e3, Name: "kK"},
-
-	// Angle units (base: radians)
-	"rad": {Dimensions: types.DimAngle, Scale: 1, Name: "rad"},
-	"deg": {Dimensions: types.DimAngle, Scale: math.Pi / 180, Name: "deg"},
-	"rev": {Dimensions: types.DimAngle, Scale: 2 * math.Pi, Name: "rev"},
-
-	// Data units (base: bits)
-	"bit":  {Dimensions: types.DimData, Scale: 1, Name: "bit"},
-	"byte": {Dimensions: types.DimData, Scale: 8, Name: "byte"},
-	"KB":   {Dimensions: types.DimData, Scale: 8 * 1024, Name: "KB"},
-	"MB":   {Dimensions: types.DimData, Scale: 8 * 1024 * 1024, Name: "MB"},
-	"GB":   {Dimensions: types.DimData, Scale: 8 * 1024 * 1024 * 1024, Name: "GB"},
-	"KiB":  {Dimensions: types.DimData, Scale: 8 * 1024, Name: "KiB"},
-	"MiB":  {Dimensions: types.DimData, Scale: 8 * 1024 * 1024, Name: "MiB"},
-	"GiB":  {Dimensions: types.DimData, Scale: 8 * 1024 * 1024 * 1024, Name: "GiB"},
-
-	// Count units (dimensionless count)
-	"count":   {Dimensions: types.DimCount, Scale: 1, Name: "count"},
-	"samples": {Dimensions: types.DimCount, Scale: 1, Name: "samples"},
-	"pct":     {Dimensions: types.DimNone, Scale: 0.01, Name: "pct"},
-	"percent": {Dimensions: types.DimNone, Scale: 0.01, Name: "percent"},
+func newRegistry() map[string]types.Unit {
+	units := lo.Assign(own)
+	for dimensions, names := range shared {
+		// The time of Arc counts nanoseconds, and the shared list counts seconds.
+		perBase := 1.0
+		if dimensions == types.DimTime {
+			perBase = 1e9
+		}
+		for _, name := range names {
+			u := lo.Must(unit.Find(name))
+			units[name] = types.Unit{
+				Dimensions: dimensions,
+				Scale:      u.Factor * perBase / u.Divisor,
+				Name:       name,
+			}
+		}
+	}
+	return units
 }
 
 // Resolve finds a unit by name. It returns the unit and true if found, or a pointer to
