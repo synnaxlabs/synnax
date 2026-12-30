@@ -185,6 +185,9 @@ type ProgramState struct {
 	mostAdded uint64
 	// joins is true from JoinSeries to the next ClearReads.
 	joins bool
+	// held is true when a source left a series for the next cycle since the last
+	// TakeHeld.
+	held bool
 }
 
 // NewProgramState creates a new ProgramState from channel digests and the groups of the
@@ -274,8 +277,16 @@ func (ps *ProgramState) MostAdded() uint64 { return ps.mostAdded }
 // ClearReads: one series with exactly the samples that it would give if each series had
 // a cycle of its own. A frame has several series of a channel when their alignments do
 // not follow each other, as the outputs of a calculation with no leading input do not.
-// Series with no clock still get one cycle each.
+// Series with no clock still get one cycle each, and TakeHeld reports them.
 func (ps *ProgramState) JoinSeries() { ps.joins = true }
+
+// TakeHeld reports whether a source left a series for the next cycle since the last
+// call. Run that cycle before ClearReads, which drops the series.
+func (ps *ProgramState) TakeHeld() bool {
+	held := ps.held
+	ps.held = false
+	return held
+}
 
 // SetReserveStamps sets the function that takes timestamps from the clock of the cycle
 // for the arrival stamps that ReadStamp makes. Call it before each call of a function

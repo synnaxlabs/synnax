@@ -273,17 +273,21 @@ func (h *runtimeHarness) Close(ctx context.Context) {
 	}
 }
 
+// Tick runs one cycle, and one more for each series that a source holds.
 func (h *runtimeHarness) Tick(ctx context.Context, elapsed telem.TimeSpan) {
-	cycle := node.Cycle{
-		Now:     h.clock.Now(),
-		Elapsed: elapsed,
-		Reason:  node.ReasonTimerTick,
+	cycle := node.Cycle{Elapsed: elapsed, Reason: node.ReasonTimerTick}
+	for {
+		cycle.Now = h.clock.Now()
+		h.cycleNow = cycle.Now
+		h.timeMod.SetNow(cycle.Now)
+		reserved := h.scheduler.Next(ctx, cycle)
+		h.clock.Advance(reserved)
+		h.channelState.SetReserved(reserved)
+		if !h.channelState.TakeHeld() {
+			return
+		}
+		cycle.Reason = node.ReasonChannelInput
 	}
-	h.cycleNow = cycle.Now
-	h.timeMod.SetNow(cycle.Now)
-	reserved := h.scheduler.Next(ctx, cycle)
-	h.clock.Advance(reserved)
-	h.channelState.SetReserved(reserved)
 }
 
 func (h *runtimeHarness) Ingest(channelKey uint32, data telem.Series) {

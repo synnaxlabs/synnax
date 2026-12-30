@@ -1946,6 +1946,40 @@ var _ = Describe("Task", func() {
 		},
 	)
 
+	It("Should read each series with no clock of a frame", func(ctx SpecContext) {
+		in := createVirtualCh(ctx, "parts_in", telem.Uint8T)
+		out := createVirtualCh(ctx, "parts_out", telem.Uint8T)
+		responses, closeStreamer := openTestStreamer(ctx, channel.Keys{out.Key()}, 10)
+		defer closeStreamer()
+		t := newTask(ctx, newTextFactory(ctx, arc.Text{
+			Raw: fmt.Sprintf("%s -> %s", in.Name, out.Name),
+		}))
+		Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
+		defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
+		w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+			ControlSubject: testSubject,
+			Keys:           []channel.Key{in.Key()},
+			Start:          telem.Now(),
+		}))
+		DeferClose(w)
+		var fr framer.Frame
+		for _, v := range []uint8{1, 2, 3, 4} {
+			fr = fr.Append(in.Key(), telem.NewSeriesV(v))
+		}
+		Expect(w.Write(fr)).To(BeTrue())
+		var values []uint8
+		Eventually(func() []uint8 {
+			select {
+			case res := <-responses:
+				for _, s := range res.Frame.Get(out.Key()).Series {
+					values = append(values, s.Unmarshal[uint8]()...)
+				}
+			default:
+			}
+			return values
+		}).Should(Equal([]uint8{1, 2, 3, 4}))
+	})
+
 	Describe("Alarm Flow", func() {
 		It("Should update alarm statuses based on telemetry", func(ctx SpecContext) {
 			ch := &channel.Channel{

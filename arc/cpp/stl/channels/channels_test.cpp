@@ -4682,7 +4682,8 @@ TEST(JoinSeriesTest, GivesEachSampleItsOwnTime) {
     );
 }
 
-/// @brief it should give one series with no clock each cycle.
+/// @brief it should give one series with no clock each cycle, and report the ones that
+/// it holds.
 TEST(JoinSeriesTest, LeavesSeriesWithNoClockApart) {
     const OnUnderTest on(10, {{10, ::x::telem::FLOAT32_T}});
     ::x::telem::Frame frame(2);
@@ -4692,7 +4693,10 @@ TEST(JoinSeriesTest, LeavesSeriesWithNoClockApart) {
     on.channels->join_series();
     bool changed = false;
     EXPECT_EQ(on.next(changed), (std::pair<size_t, size_t>{1, 1}));
+    EXPECT_TRUE(on.channels->take_held());
+    EXPECT_FALSE(on.channels->take_held());
     EXPECT_EQ(on.next(changed), (std::pair<size_t, size_t>{1, 1}));
+    EXPECT_FALSE(on.channels->take_held());
 }
 
 }

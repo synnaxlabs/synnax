@@ -1204,9 +1204,9 @@ TEST(RuntimeComputeTest, LoopBudgetDiscardsWrites) {
     EXPECT_EQ(node->runs, 2);
 }
 
-/// @brief it should pass on every output of a calculation of two slow inputs, which
-/// come in one frame as series whose alignments step by 2.
-TEST(RuntimeSeriesTest, ReadsEachOutputOfACalculationOfTwoSlowInputs) {
+/// @brief runs a program that copies channel 1 to channel 3 on frames, and sets copied
+/// to the values that it writes.
+void copy_frames(std::vector<x::telem::Frame> frames, std::vector<double> &copied) {
     const auto param =
         [](const std::string &name, const types::Kind kind, const nlohmann::json &v) {
             types::Param p;
@@ -1262,7 +1262,24 @@ TEST(RuntimeSeriesTest, ReadsEachOutputOfACalculationOfTwoSlowInputs) {
     );
     ASSERT_TRUE(runtime.start());
     x::defer::defer stop([&] { runtime.stop(); });
-    const auto send = [&](const std::vector<int> &sums) {
+    for (auto &frame: frames)
+        ASSERT_NIL(runtime.write(std::move(frame)));
+    // The runtime waits only when it has taken all of its input.
+    const auto before = waits.load();
+    ASSERT_EVENTUALLY_GE(waits.load(), before + 2);
+    ASSERT_TRUE(runtime.stop());
+    Output out;
+    while (runtime.read(out))
+        for (const auto &[key, series]: out.frame)
+            if (key == 3)
+                for (const auto v: series.values<double>())
+                    copied.push_back(v);
+}
+
+/// @brief it should pass on every output of a calculation of two slow inputs, which
+/// come in one frame as series whose alignments step by 2.
+TEST(RuntimeSeriesTest, ReadsEachOutputOfACalculationOfTwoSlowInputs) {
+    const auto frame_of = [&](const std::vector<int> &sums) {
         x::telem::Frame frame(sums.size());
         for (const auto i: sums) {
             x::telem::Series data(11.0 * i);
@@ -1274,22 +1291,28 @@ TEST(RuntimeSeriesTest, ReadsEachOutputOfACalculationOfTwoSlowInputs) {
             frame.emplace(1, std::move(data));
             frame.emplace_time(x::telem::NO_GROUP, std::move(time));
         }
-        ASSERT_NIL(runtime.write(std::move(frame)));
+        return frame;
     };
-    send({1, 2, 3});
-    send({4, 5, 6});
-    send({7});
-    // The runtime waits only when it has taken all of its input.
-    const auto before = waits.load();
-    ASSERT_EVENTUALLY_GE(waits.load(), before + 2);
-    ASSERT_TRUE(runtime.stop());
-    std::vector<double> values;
-    Output out;
-    while (runtime.read(out))
-        for (const auto &[key, series]: out.frame)
-            if (key == 3)
-                for (const auto v: series.values<double>())
-                    values.push_back(v);
-    EXPECT_EQ(values, std::vector<double>({11, 22, 33, 44, 55, 66, 77}));
+    std::vector<x::telem::Frame> frames;
+    frames.push_back(frame_of({1, 2, 3}));
+    frames.push_back(frame_of({4, 5, 6}));
+    frames.push_back(frame_of({7}));
+    std::vector<double> copied;
+    copy_frames(std::move(frames), copied);
+    EXPECT_EQ(copied, std::vector<double>({11, 22, 33, 44, 55, 66, 77}));
+}
+
+/// @brief it should pass on every series of a frame that has no clock.
+TEST(RuntimeSeriesTest, ReadsEachSeriesWithNoClock) {
+    std::vector<x::telem::Frame> frames;
+    for (const auto &values: {std::vector{1.0, 2.0, 3.0, 4.0}, std::vector{5.0}}) {
+        x::telem::Frame frame(values.size());
+        for (const auto v: values)
+            frame.emplace(1, x::telem::Series(v));
+        frames.push_back(std::move(frame));
+    }
+    std::vector<double> copied;
+    copy_frames(std::move(frames), copied);
+    EXPECT_EQ(copied, std::vector<double>({1, 2, 3, 4, 5}));
 }
 }

@@ -302,6 +302,9 @@ class State {
     std::uint64_t most = 0;
     /// @brief true from join_series to the next clear_reads.
     bool joins = false;
+    /// @brief true when a source left a series for the next cycle since the last
+    /// take_held.
+    bool held = false;
     /// @brief the last timestamp that the clock of this cycle gave to a node.
     x::telem::Timestamp reserved = x::telem::Timestamp(0);
     /// @brief the first body write error since the last take_write_error.
@@ -555,10 +558,16 @@ public:
     /// clear_reads: one series with exactly the samples that it would give if each
     /// series had a cycle of its own. A frame has several series of a channel when
     /// their alignments do not follow each other, as the outputs of a calculation with
-    /// no leading input do not. Series with no clock still get one cycle each.
+    /// no leading input do not. Series with no clock still get one cycle each, and
+    /// take_held reports them.
     void join_series() { this->joins = true; }
     /// @brief reports whether join_series holds in this cycle.
     [[nodiscard]] bool joins_series() const { return this->joins; }
+    /// @brief records that a source leaves a series for the next cycle.
+    void hold_series() { this->held = true; }
+    /// @brief reports whether a source left a series for the next cycle since the last
+    /// call. Run that cycle before clear_reads, which drops the series.
+    [[nodiscard]] bool take_held() { return std::exchange(this->held, false); }
 
     void reset();
 };

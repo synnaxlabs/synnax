@@ -249,14 +249,18 @@ public:
                  wake_reason == loop::WakeReason::Timeout);
             x::telem::Frame frame;
             bool first = true;
-            while (this->inputs.try_pop(frame) || first) {
+            // True while a source holds a series of the last frame for one more cycle.
+            bool held = false;
+            while (held || this->inputs.try_pop(frame) || first) {
                 const auto elapsed = this->stopwatch.elapsed();
                 // A due timer fires on any cycle, so steady input cannot starve it.
                 const bool timer_tick = (first && is_timer) || elapsed >= deadline.at;
                 first = false;
-                this->channels->ingest(frame);
-                this->channels->join_series();
-                this->report_truncations();
+                if (!held) {
+                    this->channels->ingest(frame);
+                    this->channels->join_series();
+                    this->report_truncations();
+                }
                 const node::Cycle cycle{
                     .now = this->clock.now(),
                     .elapsed = elapsed,
@@ -274,10 +278,11 @@ public:
                     return;
                 }
                 deadline = this->scheduler->next_deadline();
+                held = this->channels->take_held();
                 Output out;
                 if (this->used.try_pop(out.frame)) out.frame.clear();
                 out.authority_changes = this->state->flush_authority_changes();
-                this->channels->clear_reads(cycle.now);
+                if (!held) this->channels->clear_reads(cycle.now);
                 this->clock.advance(this->flush(out.frame, cycle.now));
                 this->report_skips();
                 if ((!out.frame.empty() || !out.authority_changes.empty()) &&

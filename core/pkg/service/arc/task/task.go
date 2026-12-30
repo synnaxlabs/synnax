@@ -1155,6 +1155,23 @@ func (d *dataRuntime) next(
 	for _, tr := range d.state.channel.TakeTruncations() {
 		d.warnTruncated(ctx, tr)
 	}
+	// A source gives one series with no clock each cycle, so a frame with several gets
+	// more cycles.
+	for {
+		held, err := d.cycle(ctx, reason)
+		if err != nil || !held {
+			return err
+		}
+		if _, ok := d.state.exit.Requested(); ok {
+			return nil
+		}
+		reason = node.ReasonChannelInput
+	}
+}
+
+// cycle runs one cycle on the reads and sends its writes. It reports whether a source
+// holds a series for one more cycle. If not, it clears the reads.
+func (d *dataRuntime) cycle(ctx context.Context, reason node.RunReason) (bool, error) {
 	cycle := node.Cycle{
 		Now:     d.clock.Now(),
 		Elapsed: d.elapsed(),
@@ -1167,15 +1184,18 @@ func (d *dataRuntime) next(
 	d.clock.Advance(reserved)
 	d.state.channel.SetReserved(reserved)
 	if err := d.budget.Err(); err != nil {
-		return err
+		return false, err
 	}
-	d.state.channel.ClearReads()
+	held := d.state.channel.TakeHeld()
+	if !held {
+		d.state.channel.ClearReads()
+	}
 	for _, skip := range d.state.channel.TakeSkips() {
 		d.warnSkipped(ctx, skip)
 	}
 	if d.Out != nil {
 		if err := d.flushAuthorityChanges(ctx); err != nil {
-			return err
+			return false, err
 		}
 	}
 	d.state.series.Clear()
@@ -1187,9 +1207,9 @@ func (d *dataRuntime) next(
 			Frame:   frame.NewFromStorage(fr),
 			Command: framer.WriterCommandWrite,
 		}
-		return signal.SendUnderContext(ctx, d.Out.Inlet(), req)
+		return held, signal.SendUnderContext(ctx, d.Out.Inlet(), req)
 	}
-	return nil
+	return held, nil
 }
 
 // elapsed returns the time since the runtime started.

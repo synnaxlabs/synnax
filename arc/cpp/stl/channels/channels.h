@@ -245,8 +245,11 @@ public:
             const auto number = read.first + i;
             const auto writer = read.writers[i];
             if (number < this->cursor) continue;
-            if (given != nullptr && (!this->channels->joins_series() || ser.clock == 0))
+            if (given != nullptr &&
+                (!this->channels->joins_series() || ser.clock == 0)) {
+                this->channels->hold_series();
                 break;
+            }
             // The samples of ser that fired before.
             std::uint64_t fired = 0;
             if (this->marked(ser, writer)) {

@@ -648,6 +648,15 @@ var _ = Describe("ProgramState", func() {
 			data, _ := readSeries(s, 1, types.F32())
 			Expect(data).To(HaveLen(2))
 		})
+
+		It("Should report the series with no clock that a source holds", func() {
+			fr := telem.UnaryFrame[uint32](1, floats(1))
+			s.Ingest(fr.Append(1, aligned(floats(2), 5)))
+			s.JoinSeries()
+			readSeries(s, 1, types.F32())
+			Expect(s.TakeHeld()).To(BeTrue())
+			Expect(s.TakeHeld()).To(BeFalse())
+		})
 	})
 
 	Describe("Ingest", func() {
