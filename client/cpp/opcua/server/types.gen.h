@@ -458,8 +458,8 @@ struct Connection {
     /// @brief session_timeout is the timeout of the session.
     ::x::telem::TimeSpan session_timeout = ::x::telem::TimeSpan(1200000000000);
     /// @brief read_node_timeout is the longest time that reading the details of one
-    /// node may take. Absent for the Driver default of 20 seconds.
-    std::optional<::x::telem::TimeSpan> read_node_timeout;
+    /// node may take.
+    ::x::telem::TimeSpan read_node_timeout = ::x::telem::TimeSpan(20000000000);
 
     static Connection parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

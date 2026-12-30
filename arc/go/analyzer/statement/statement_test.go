@@ -3511,7 +3511,7 @@ var _ = Describe("A variable that names a member of a copy of a body", func() {
 			Expect(d.Notes).To(HaveLen(1))
 			Expect(d.Notes[0].Message).To(Equal(
 				"a variable names a whole stage or sequence. Use " + name +
-					" in the line",
+					" in the line.",
 			))
 			Expect(d.Range.Start.Line).To(BeEquivalentTo(line))
 		},
@@ -3844,7 +3844,7 @@ var _ = Describe("A variable that declares its stage or sequence", func() {
 			Expect(d.Notes).To(HaveLen(1))
 			Expect(d.Notes[0].Message).To(Equal(
 				"to run it in this stage, write " + use + ". To go to it by name, " +
-					"declare 'v' at the top level",
+					"declare 'v' at the top level.",
 			))
 		},
 		Entry("a call of a stage", "v := vent()", "stage",

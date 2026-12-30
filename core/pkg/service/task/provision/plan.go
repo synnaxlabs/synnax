@@ -202,10 +202,9 @@ func checkKeys(steps []step) error {
 			if slices.Equal(other.slot.Position[:i+1], s.Position[:i+1]) {
 				continue
 			}
-			err := errors.Wrapf(
-				validate.ErrValidation,
+			err := validate.Errorf(
 				"%s and %s have the same key, so neither can get a new channel. Remove "+
-					"both, add them again with the channels they had, then deploy the task",
+					"both, add them again with the channels they had, then deploy the task.",
 				entryName(other),
 				entryName(st),
 			)
@@ -246,10 +245,9 @@ func checkShared(steps []step) error {
 			first[u] = s
 			continue
 		}
-		err := errors.Wrapf(
-			validate.ErrValidation,
+		err := validate.Errorf(
 			"%s and %s both use channel %s. Give each its own channel, or switch one "+
-				"off, then deploy the task",
+				"off, then deploy the task.",
 			other.Entry,
 			s.Entry,
 			st.channel.Name,
@@ -279,10 +277,9 @@ func checkTypes(steps []step) error {
 		if st.slot.Disabled || fits(st) {
 			continue
 		}
-		errs = append(errs, slotError(errors.Wrapf(
-			validate.ErrValidation,
+		errs = append(errs, slotError(validate.Errorf(
 			"channel %s holds %s, but %s needs %s. Pick another channel or Create channel, "+
-				"then deploy the task",
+				"then deploy the task.",
 			st.channel.Name,
 			st.channel.DataType,
 			st.slot.Entry,
