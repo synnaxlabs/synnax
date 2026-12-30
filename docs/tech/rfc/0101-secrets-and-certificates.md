@@ -131,7 +131,8 @@ and resolve, and add `certificate/refresh` (§3.5).
 The Core encrypts each value with AES-256-GCM under a random data key, with the secret's
 key as associated data so a value cannot move to another record. The Core stores the
 data key encrypted under the secrets key. A new secrets key, or one that a key service
-such as Vault holds later, needs only the data key encrypted again, not every value.
+such as Vault holds later, can encrypt the data key again and leave the values as they
+are. §3.2.0 gives the full steps.
 
 At first start, the Core writes a random secrets key to `<data>/secrets.key` with mode
 0600, beside the embedded Driver key (`core/pkg/driver/driver.go:59`).
@@ -148,20 +149,35 @@ a new secrets key must encrypt both data keys again.
 **Proposed, not built.** SY-8676 builds it after the owner approves this section.
 
 - **Command**: `synnax secrets-key rotate` runs while the Core is stopped, and holds the
-  lock of the data folder. No running Core then holds the old key in memory.
-- **Crash in the middle**: The command writes the new key to `secrets.key.new`, encrypts
-  both data keys again in one transaction, and renames the new file over `secrets.key`.
-  Before the transaction commits, only the old key opens the data, and after it, only
-  the new one. When both files exist, the next start or the next rotation keeps the one
-  that opens the data and deletes the other. So no crash leaves a Core that cannot
-  start.
+  lock of the data folder. No running Core then holds the old key in memory. The command
+  finds the current key as a start does: `SYNNAX_SECRETS_KEY`, then
+  `--secrets-key-file`, then `<data>/secrets.key`.
+- **Pending update**: The command refuses to run while an update has not committed or a
+  restore has not finished. The next start could put back a backup whose data keys are
+  under the old key.
+- **Crash in the middle**: The command writes the new key to `secrets.key.new`, and
+  syncs the file and its folder to disk. It then encrypts both data keys again in one
+  transaction, renames the new file over `secrets.key`, and syncs the folder. Before the
+  transaction commits, only the old key opens the data, and after it, only the new one.
+  When both files exist, the next start or the next rotation keeps the one that opens
+  the data and deletes the other. So no crash leaves a Core without its key.
+- **Key file setting**: A `--secrets-key-file` key rotates in the same way, with the new
+  file beside it.
+- **Key that the Core cannot change**: This is `SYNNAX_SECRETS_KEY`, or a key file in a
+  folder that the Core cannot write. The operator makes the new key first, and names its
+  file to the command. After the command commits, the operator changes the setting. Only
+  the new key starts the Core then.
+- **Rotated or lost**: The same transaction stores a fingerprint of the old key, and the
+  path of the file that held the new one. When a start gets a key with that fingerprint,
+  its error says that the key was rotated, and names that file. It does not suggest
+  `--reset-secrets-key`. With that flag, the start also refuses, so a setting that is
+  out of date cannot clear the secrets and passwords. When the new key is really lost,
+  the operator resets with any other key.
 - **Nodes**: One Core has one data folder and one secrets key, so there is one rotation.
   Cores do not form a cluster, and linked Cores each have their own key.
-- **Retiring the old key**: The rename removes the old key only after the new key opens
-  both data keys. When a setting gives the key, the Core cannot change it. The command
-  then reads the new key from a file that the operator names, and the operator changes
-  the setting. The old key opens the data until the command commits, so the operator
-  keeps both keys until the Core starts.
+- **Retiring the old key**: After the commit, the old key opens only the backups from
+  before it. The rename removes the old key file. The operator removes an old key that a
+  setting gave.
 - **Backup from before the rotation**: It opens only with the old key. A backup of the
   whole data folder holds that key by default. When the key is in another place, the
   operator keeps the old key with the backup. The backups that updates make in
