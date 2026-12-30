@@ -12,3 +12,11 @@
 .pluto-table-add-count-input {
     width: 7rem;
 }
+
+.pluto-table-add-count-message {
+    padding: 1rem 1.5rem;
+}
+
+.pluto-table-add-count-message__text {
+    margin-left: 0;
+}

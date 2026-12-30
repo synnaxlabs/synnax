@@ -10,7 +10,7 @@ section: feature
   no Synnax account.
 - When the Core stops by itself or cannot start, the icon changes, and the tool tells
   you the cause and how to fix it. For example, when another program uses the port, you
-  can give the Core another one with one click.
+  can give the Core another one there.
 - Before a stop or a restart, the tool lists what it interrupts and which tasks you must
   start again yourself. Every user of the computer can start or restart the Core, read
   its log, and save a support file. Only an administrator can stop it.

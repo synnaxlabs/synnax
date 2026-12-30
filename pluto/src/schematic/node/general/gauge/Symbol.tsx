@@ -80,6 +80,7 @@ export const Symbol = (props: NodeProps<schematic.GaugeNodeConfig>): ReactElemen
       {...props}
       grid={{ allowRotate: false }}
       stale={stale ? [channel] : []}
+      missing={received || deleted ? [] : [channel]}
       deleted={deleted}
     >
       <div style={dims} className={CSS.B("symbol-primitive")} />

@@ -399,7 +399,9 @@ var _ = Describe("Caller and Listener", func() {
 
 	It("Should shut down at once when no Core is connected", func(ctx SpecContext) {
 		c := startCore(http.HandlerFunc(echo))
+		Expect(c.lis.IsLeaving()).To(BeFalse())
 		c.lis.Leave()
+		Expect(c.lis.IsLeaving()).To(BeTrue())
 		dialed, accepted, _ := open(ctx, conn.DialConfig{})
 		Expect(accepted.Close()).To(Succeed())
 		Expect(c.lis.Serve(accepted, unchanged)).To(MatchError(net.ErrClosed))

@@ -255,7 +255,10 @@ export const Section = ({
   // Until a redeploy, the value can come from another scale, in another unit.
   const units = isDrifted
     ? { unit: "" }
-    : { unit: current?.scaledUnit ?? unit, rawUnit: unit };
+    : {
+        unit: current?.scaledUnit ?? unit,
+        rawUnit: unit === "" ? current?.rawUnit : unit,
+      };
   let next: NextScale | undefined;
   if (isDrifted && picked == null) next = { unit };
   else if (isDrifted && current != null && !isMismatched) {
@@ -306,6 +309,7 @@ export const Section = ({
           key={current.key}
           scale={current.key}
           autoFocus={current.key === created?.key}
+          rawUnitUnknown={unit === ""}
         />
       )}
       {tareable && main?.dataType.isFloat === true && (

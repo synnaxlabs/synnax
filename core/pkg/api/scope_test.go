@@ -40,7 +40,10 @@ var _ = Describe("A narrowed session", func() {
 		var res session.CreateResponse
 		Expect(post("", "/api/v1/auth/session/create", session.CreateRequest{
 			Proof: auth.Proof{Variant: auth.PasswordProof{
-				Credentials: auth.Credentials{Username: "root", Password: "root"},
+				Credentials: auth.Credentials{
+					Username: "root",
+					Password: "synnax-password",
+				},
 			}},
 			Scope: &auth.Scope{
 				Name:        "root, through Core B",
@@ -155,14 +158,14 @@ var _ = Describe("A narrowed session", func() {
 				return map[string]any{
 					"subject":  other.ResourceID(),
 					"username": uuid.New().String(),
-					"password": "wider",
+					"password": "wider-password",
 				}
 			}),
 			Entry("the password of its user", "/auth/password/set", func() any {
 				return map[string]any{
 					"subject":          root.ResourceID(),
-					"password":         "wider",
-					"current_password": "root",
+					"password":         "wider-password",
+					"current_password": "synnax-password",
 				}
 			}),
 			Entry("the logins of its user", "/auth/oidc/retrieve", func() any {

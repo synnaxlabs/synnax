@@ -11,6 +11,7 @@
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Text } from "@synnaxlabs/lyra/text";
+import "@/components/releases/labels.css";
 import "@/styles/release-diagrams.css";
 import {
     type Release,
@@ -43,7 +44,9 @@ const links = releaseLinks({ ...Astro.props, date });
                         Desktop {majorMinor(desktopVersion)}
                     </Text.Text>
                 )}
-                <Text.Text color={8}>{date ?? "Unreleased"}</Text.Text>
+                <Text.Text color="var(--site-muted-color)">
+                    {date ?? "Unreleased"}
+                </Text.Text>
                 {breakingChanges ? (
                     <Text.Text className="breaking-changes" level="small">
                         Breaking changes
@@ -117,14 +120,6 @@ const links = releaseLinks({ ...Astro.props, date });
             &:hover {
                 color: var(--pluto-gray-l11);
             }
-        }
-
-        .breaking-changes {
-            color: var(--pluto-error-z);
-        }
-
-        .no-breaking-changes {
-            color: var(--pluto-success-z);
         }
 
         .link {

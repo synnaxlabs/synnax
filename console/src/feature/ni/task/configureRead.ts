@@ -38,7 +38,7 @@ export interface ReadSpec<C extends ReadChannel> {
   name: (channel: C, device: Device.View) => string;
 }
 
-const exists = async (client: Synnax, key: channel.Key): Promise<boolean> => {
+export const exists = async (client: Synnax, key: channel.Key): Promise<boolean> => {
   if (primitive.isZero(key)) return false;
   try {
     await client.channels.retrieve(key);

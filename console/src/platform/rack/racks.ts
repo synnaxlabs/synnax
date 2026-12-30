@@ -16,6 +16,9 @@ const isRunning = (r: rack.Payload): boolean => r.status?.details.running === tr
 export const isReady = (r: rack.Payload): boolean =>
   isRunning(r) && r.status?.variant !== "error";
 
+/** Whether the rack's Driver is starting, so it takes no commands yet. */
+export const isStarting = (r: rack.Payload): boolean => r.status?.variant === "loading";
+
 export interface BlockedReasonArgs {
   /** The integration the rack must run, such as "opc". */
   integration: rack.Integration;
@@ -94,6 +97,14 @@ export const getBlockedReason = (
     if (racks.some((r) => canConnect(r, integration))) return null;
     if (unreachable && racks.some((r) => r.integrations.includes(integration)))
       return UNKNOWN_REASON;
+    const starting = racks.find(
+      (r) => isStarting(r) && r.integrations.includes(integration),
+    );
+    if (starting?.status != null)
+      return {
+        message: starting.status.message,
+        description: starting.status.description,
+      };
     const start = `Start a Driver with ${name} enabled.`;
     return {
       message: `No running Driver has ${name} enabled`,
@@ -108,9 +119,13 @@ export const getBlockedReason = (
     };
   if (!isReady(r)) {
     if (unreachable) return UNKNOWN_REASON;
-    // An error of the Driver, or "Driver disabled" on a Core without its Driver, says
-    // more than that the Driver is not running.
-    if (r.status?.variant === "error" || r.status?.variant === "disabled")
+    // An error of the Driver, "Driver is starting", or "Driver disabled" on a Core
+    // without its Driver says more than that the Driver is not running.
+    if (
+      r.status?.variant === "error" ||
+      r.status?.variant === "disabled" ||
+      r.status?.variant === "loading"
+    )
       return { message: r.status.message, description: r.status.description };
     return {
       message: "Driver not running",
@@ -144,9 +159,12 @@ export const getOffReason = (
   if (unreachable) return { message: `No Driver has ${name} enabled`, description };
   if (racks.some(isReady))
     return { message: `Your Driver is running, but ${name} is off`, description };
+  const starting = racks.find(isStarting)?.status;
   return {
-    message: "No Driver is running",
-    description: "Start the Synnax Driver on the computer the hardware connects to.",
+    message: starting?.message ?? "No Driver is running",
+    description:
+      starting?.description ??
+      "Start the Synnax Driver on the computer the hardware connects to.",
   };
 };
 

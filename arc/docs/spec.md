@@ -75,7 +75,9 @@ mask := data > 2.0 // [false, false, true] (series bool)
 - A slice bound can be left out: `data[:2]` starts at 0, `data[1:]` runs to the end, and
   `data[:]` copies the whole series
 - `data[-1]` is the last element. Out-of-bounds access = runtime error
-- Binary ops require equal-length series
+- Binary ops require equal-length series. When literals fix both lengths, a mismatch is
+  a compile error (`E2012`), such as `[1, 2] + [1]` or `[] + [1]`. Any other mismatch,
+  such as one with the length of a variable, a slice, or a call, is a runtime error
 - Comparisons return `series bool` elementwise
 - `and` and `or` apply elementwise to `series bool` operands. A `bool` operand on either
   side applies to each element. When any operand is a series, every operand runs: there
@@ -205,6 +207,16 @@ distance f64 m := 10.0
 time f64 s := 2.0
 speed := distance / time // f64 with no unit
 area := distance ^ 2 // f64 with no unit (literal exponent required)
+```
+
+A number written alone takes the unit of the variable that it is written to. In a sum, a
+number with no unit takes the unit of the other operand. As a factor, it has no unit.
+The write converts the result one time:
+
+```arc
+timeout i64 ms := 5 // holds 5
+timeout = 1s * 2 // holds 2000
+timeout = 1s + 5 // holds 6000
 ```
 
 ## Variables
@@ -764,6 +776,63 @@ parentheses in each call. The list can be empty.
   on the argument.
 - A variable can alias a `stage` or `sequence` parameter, such as `t := target`.
 
+## Structs
+
+A struct is a named group of fields. It gives a function, a stage, or a sequence the
+channels and the values of one system as one argument. A struct exists only at compile
+time, so the compiled program holds only its fields.
+
+```
+StructDeclaration ::= 'export'? 'struct' Identifier
+                      '{' StructField (',' StructField)* ','? '}'
+StructField       ::= Identifier Type
+StructValue       ::= Identifier ('.' Identifier)?
+                      '{' FieldValue (',' FieldValue)* ','? '}'
+FieldValue        ::= Identifier '=' Expression
+```
+
+```arc
+struct tank {
+    pt    chan f32,
+    vlv   chan bool,
+    limit f32,
+}
+
+tank_a := tank{pt = a_pt, vlv = a_vlv, limit = 300}
+
+func shut(t tank) {
+    t.vlv = false
+}
+
+sequence fill(t tank) {
+    stage open {
+        true -> t.vlv
+        t.pt > t.limit => next
+    }
+    stage done {
+        shut(t)
+    }
+}
+
+a_run := fill(tank_a)
+b_run := fill(tank{pt = b_pt, vlv = b_vlv, limit = 400})
+
+start_a => a_run
+start_b => b_run
+```
+
+- A struct declaration and a struct variable are valid only at the top level, and a
+  struct variable cannot be reassigned.
+- A field has a channel type or a value type, and it has no default. A `chan` field can
+  be read and written. A value field can only be read, and in a struct variable its
+  value is a constant.
+- A struct value gives each field one time, by name, and its `{` touches the struct
+  name. It is the whole value of a top-level variable or the argument for a struct
+  parameter.
+- A function, a stage, and a sequence can take a struct parameter, such as `t tank` or
+  `t lib.tank`. A struct is not a return value, a stateful variable, or a value in a
+  flow.
+
 ## Sequences
 
 Sequences extend Arc's reactive model to support sequential automation workflows like
@@ -993,17 +1062,21 @@ These simplify implementation while maintaining expressiveness:
 - **Flow graph**: Cycles in non-transition flows, unconnected triggers, type mismatches
 - **Dimensional**: Unknown unit names (`E2002`), incompatible units in operations,
   non-literal exponent with dimensioned base
-- **Operands**: Non-`bool` logical operands
+- **Operands**: Non-`bool` logical operands, series literals of different lengths
+  (`E2012`)
 - **Constants**: An expression made only of integer literals that overflows its type
   (`E2007`), such as `x i8 := 100 + 100`, or that divides or takes a modulo by zero
   (`E2000`), such as `x := 1 / 0`. A negated literal is one signed value, so
   `x i8 := -128` fits. A cast passes a constant through only when the target type holds
-  it. Float arithmetic follows IEEE 754 and is never a constant error.
+  it. Each element of a series literal follows the same rules, so
+  `s series i8 := [100] + 100` is an error. Float arithmetic follows IEEE 754 and is
+  never a constant error.
 
 ### Runtime errors
 
 - **Arithmetic**: Integer division/modulo by a zero that is not constant
-- **Array/String**: Out-of-bounds access, length mismatch in series operations
+- **Array/String**: Out-of-bounds access, length mismatch in series operations that
+  literals do not show
 - **Channel**: Type mismatches (if not statically verified)
 
 A runtime error traps the node. The runtime reports the error and ends that node's
