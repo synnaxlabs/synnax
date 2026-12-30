@@ -24,7 +24,7 @@ export interface Toolbar extends Pick<Resize.SingleProps, "sizeBounds"> {
    * name. The palette names the toolbar's command with it.
    */
   name: string;
-  /** The keys that toggle the toolbar, such as "C". A quick second press pins it. */
+  /** The keys that toggle the toolbar, such as "Alt+C". A quick second press pins it. */
   keys: string[];
   useVisible?: () => boolean;
 }
