@@ -389,7 +389,7 @@ var _ = Describe("Redirected secrets", func() {
 		Entry("the folder of a Git remote", "git", []string{"folder"}, "synnax"),
 		Entry("the name of a Sift environment", "sift", []string{"name"}, "Flight"),
 		Entry("the name of a Kafka cluster", "kafka", []string{"name"}, "Plant"),
-		Entry("the name of an MQTT broker", "mqtt", []string{"name"}, "Plant"),
+		Entry("the name of an MQTT broker", "mqtt", []string{"name"}, "Broker"),
 		Entry("the keep alive of an MQTT broker",
 			"mqtt", []string{"keep_alive"}, 60*telem.Second),
 		Entry("the client ID of an MQTT broker",
