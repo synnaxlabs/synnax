@@ -85,7 +85,15 @@ func compileNegate(
 	case types.KindF64:
 		ctx.Writer.WriteOpcode(wasm.OpF64Neg)
 	case types.KindSeries:
-		ctx.Resolver.EmitSeriesNegate(ctx.Writer, ctx.WriterID, innerType.Unwrap())
+		elemType := innerType.Unwrap()
+		if elemType.IsSigned() {
+			ctx.Resolver.EmitSeriesNegate(ctx.Writer, ctx.WriterID, elemType)
+		} else {
+			return types.Type{}, errors.Newf(
+				"cannot negate series of unsigned type %s",
+				elemType,
+			)
+		}
 	case types.KindInvalid, types.KindString, types.KindChan, types.KindVariable,
 		types.KindNumericConstant, types.KindIntegerConstant,
 		types.KindFloatConstant, types.KindExactIntegerFloatConstant,

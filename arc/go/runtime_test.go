@@ -11,7 +11,6 @@ package arc_test
 
 import (
 	"context"
-	"math"
 	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -399,35 +398,4 @@ var _ = Describe("Runtime harness", func() {
 		out, _ := h.Flush()
 		Expect(out.Get(200).Series).To(HaveLen(1))
 	})
-})
-
-var _ = Describe("Negation of an unsigned type", func() {
-	DescribeTable("Should wrap a scalar and a series the same", func(
-		ctx SpecContext,
-		element string,
-		expected float64,
-	) {
-		h := newFlowHarness(ctx, `
-		func scalar() {v f64} f64 {
-			return f64(-`+element+`(v))
-		}
-		func elements() {v f64} f64 {
-			data series `+element+` := [`+element+`(v)]
-			negated := -data
-			return f64(negated[0])
-		}
-		x -> scalar() -> out
-		x -> elements() -> out`, telem.Float64T, telem.Float64T)
-		defer h.Close(ctx)
-		h.Ingest(100, telem.NewSeriesV(5.0))
-		h.Tick(ctx, telem.Millisecond)
-		out, _ := h.Flush()
-		Expect(out.Get(200).Series[0].Unmarshal[float64]()).
-			To(Equal([]float64{expected, expected}))
-	},
-		Entry("u8", "u8", float64(1<<8-5)),
-		Entry("u16", "u16", float64(1<<16-5)),
-		Entry("u32", "u32", float64(1<<32-5)),
-		Entry("u64", "u64", float64(math.MaxUint64-4)),
-	)
 })

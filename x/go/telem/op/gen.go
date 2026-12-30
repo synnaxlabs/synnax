@@ -549,12 +549,15 @@ func main() {
 		"Operations": boolScalarLogicalOperations,
 	}))
 
+	// Generate Negate operation for signed and float types only
 	negateOp := []UnaryOperation{{Name: "Negate", Op: "-"}}
 	for _, typ := range types {
-		lo.Must0(unaryTmpl.Execute(&buf, map[string]any{
-			"Type":     typ,
-			"UnaryOps": negateOp,
-		}))
+		if typ.IsSigned || typ.IsFloat {
+			lo.Must0(unaryTmpl.Execute(&buf, map[string]any{
+				"Type":     typ,
+				"UnaryOps": negateOp,
+			}))
+		}
 	}
 
 	for _, typ := range types {

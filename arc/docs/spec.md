@@ -148,10 +148,8 @@ TypeCast ::= Type '(' Expression ')'
 - Narrowing (e.g., `i8(i64_val)`) truncates
 - Signed ↔ Unsigned keeps the bits, so `u8(i8(-1))` is `255`
 - Float → Integer truncates toward zero, saturates on overflow
-- Integer overflow uses two's-complement wrapping. Negation of an unsigned value also
-  wraps, for a scalar and for each element of a series: `-x` is `251` for a `u8` of 5.
-  An expression made only of integer literals that overflows its type is a compile error
-  (`E2007`).
+- Integer overflow uses two's-complement wrapping. An expression made only of integer
+  literals that overflows its type is a compile error (`E2007`).
 - Numeric → `bool` is `x != 0`; `bool` → numeric is `1` or `0`
 - Numeric or `bool` → `str` renders text (`"3.14"`, `"true"`); no casts from `str`
 

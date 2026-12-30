@@ -5426,54 +5426,6 @@ func NegateI8(input telem.Series, output *telem.Series) {
 	}
 }
 
-func NegateU64(input telem.Series, output *telem.Series) {
-	inputLen := input.Len()
-	*output = output.Resized(inputLen)
-
-	inData := unsafe.CastSlice[uint8, uint64](input.Data)
-	outData := unsafe.CastSlice[uint8, uint64](output.Data)
-
-	for i := int64(0); i < inputLen; i++ {
-		outData[i] = -inData[i]
-	}
-}
-
-func NegateU32(input telem.Series, output *telem.Series) {
-	inputLen := input.Len()
-	*output = output.Resized(inputLen)
-
-	inData := unsafe.CastSlice[uint8, uint32](input.Data)
-	outData := unsafe.CastSlice[uint8, uint32](output.Data)
-
-	for i := int64(0); i < inputLen; i++ {
-		outData[i] = -inData[i]
-	}
-}
-
-func NegateU16(input telem.Series, output *telem.Series) {
-	inputLen := input.Len()
-	*output = output.Resized(inputLen)
-
-	inData := unsafe.CastSlice[uint8, uint16](input.Data)
-	outData := unsafe.CastSlice[uint8, uint16](output.Data)
-
-	for i := int64(0); i < inputLen; i++ {
-		outData[i] = -inData[i]
-	}
-}
-
-func NegateU8(input telem.Series, output *telem.Series) {
-	inputLen := input.Len()
-	*output = output.Resized(inputLen)
-
-	inData := unsafe.CastSlice[uint8, uint8](input.Data)
-	outData := unsafe.CastSlice[uint8, uint8](output.Data)
-
-	for i := int64(0); i < inputLen; i++ {
-		outData[i] = -inData[i]
-	}
-}
-
 func AvgF64(input telem.Series, prevCount int64, mean *Mean, output *telem.Series) int64 {
 	inputLen := input.Len()
 	if inputLen == 0 {

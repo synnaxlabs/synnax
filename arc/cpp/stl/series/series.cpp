@@ -644,10 +644,6 @@ void Module::bind_to(wasmtime::Linker &linker, wasmtime::Store::Context cx) {
         )                                                                              \
         .unwrap();
 
-    BIND_NEGATE(u8)
-    BIND_NEGATE(u16)
-    BIND_NEGATE(u32)
-    BIND_NEGATE(u64)
     BIND_NEGATE(i8)
     BIND_NEGATE(i16)
     BIND_NEGATE(i32)

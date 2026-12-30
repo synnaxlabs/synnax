@@ -210,12 +210,6 @@ var _ = Describe("Unary Operations", func() {
 			types.Series(types.I32()),
 			OpLocalGet, 0, OpCall, uint32(0),
 		),
-
-		Entry("negate unsigned series", "-a",
-			[]symbol.Symbol{seriesSymbol("a", types.U8(), 0)},
-			types.Series(types.U8()),
-			OpLocalGet, 0, OpCall, uint32(0),
-		),
 	)
 
 	DescribeTable(
