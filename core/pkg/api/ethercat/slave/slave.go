@@ -289,16 +289,18 @@ func (s *Service) ReplaceHandler(
 				return busTasks{}, err
 			}
 			var tasks []task.Task
-			err = s.cfg.Task.NewRetrieve().
+			if err = s.cfg.Task.NewRetrieve().
 				Where(task.MatchDevices(slaves...)).
 				Entries(&tasks).
-				Exec(ctx, snap)
+				Exec(ctx, snap); err != nil {
+				return busTasks{}, err
+			}
 			return busTasks{
 				names: lo.SliceToMap(tasks, func(t task.Task) (task.Key, string) {
 					return t.Key, t.Name
 				}),
 				rights: snap.Rights(),
-			}, err
+			}, nil
 		})
 	)
 	return func(ctx context.Context, req ReplaceRequest) (struct{}, error) {
