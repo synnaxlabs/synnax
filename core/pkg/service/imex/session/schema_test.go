@@ -149,6 +149,8 @@ var _ = Describe("Schema", Ordered, func() {
 		Entry("a record that is a union", "secret", `"name":"a","source":"file"`),
 		Entry("a list with no calculation and no version for one", "channel",
 			`"channels":[{"name":"a","data_type":"float32"}]`),
+		Entry("a channel with a unit", "channel",
+			`"channels":[{"name":"a","data_type":"float32","unit":"psi"}]`),
 		Entry("a panel with a tab of another project", "panel",
 			`"name":"Operations","root":{"variant":"leaf","tabs":[{`+
 				`"variant":"resource","resource":{"type":"log","key":"Events",`+
@@ -229,6 +231,12 @@ var _ = Describe("Schema", Ordered, func() {
 				`"data_type":"float32","calculation":{"expression":"return 1",`+
 				`"output":"double"}}]`,
 			"additional properties 'output' not allowed"),
+		Entry("the number of a unit", "channel",
+			`"channels":[{"name":"a","data_type":"float32","unit":1}]`,
+			"at '/channels/0/unit'"),
+		Entry("the units that a channel has had", "channel",
+			`"channels":[{"name":"a","data_type":"float32","units":{"1":"psi"}}]`,
+			"additional properties 'units' not allowed"),
 		Entry("the data type of a calculation", "channel",
 			`"calculation_version":0,"channels":[{"name":"double",`+
 				`"data_type":"float32","calculation":{"expression":"return 1",`+
