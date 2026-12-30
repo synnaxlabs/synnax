@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type actions, query, type rack, task } from "@synnaxlabs/client";
+import { type actions, PathError, query, type rack, task } from "@synnaxlabs/client";
 import {
   createTestClient,
   dispatchesTo,
@@ -862,6 +862,22 @@ describe("createDocumentForm", () => {
       await act(async () => expect(await result.current.flush()).toBe(true));
       expect(countDispatches(send, t.key)).toBe(2);
       expect((await fetchStored(t.key)).name).toBe("second");
+    });
+
+    it("should keep the case of a name at the start of a refusal", async () => {
+      const t = await createTask();
+      const { result } = await renderWithToasts(t.key, async () => {
+        throw new PathError(["config"], new Error("ctr0 is in V"));
+      });
+      act(() =>
+        result.current.form.batch(() => result.current.form.set(path.name, "x")),
+      );
+      await act(async () => expect(await result.current.flush()).toBe(false));
+      await waitFor(() =>
+        expect(result.current.failures[0]?.description).toMatch(
+          /^ctr0 is in V\. Fix it/,
+        ),
+      );
     });
 
     it("should drop an edit when beforeSend rejects", async () => {
