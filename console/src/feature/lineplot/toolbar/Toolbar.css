@@ -122,6 +122,11 @@
         }
     }
 
+    /* The error of a bound wraps before it widens the bound. */
+    .console-line-plot__toolbar-axes .lyra-input-help-text {
+        contain: inline-size;
+    }
+
     .console-line-plot__toolbar-axes-label-direction {
         min-width: 90px;
     }
