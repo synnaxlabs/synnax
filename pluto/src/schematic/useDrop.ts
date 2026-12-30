@@ -150,7 +150,7 @@ export const useDrop = ({
     onDrop();
     return dropped;
   };
-  const { items } = Haul.useDraggingState();
+  const dragging = Haul.useDraggingState();
   // In view mode, a drop could rebind the channel of a symbol that runs hardware.
   const props = Haul.useDropTarget({
     type: "Schematic",
@@ -159,7 +159,7 @@ export const useDrop = ({
       editable && (canDropHaulItem(props) || Channel.canDropHaulItem(props)),
     onDrop: handleDrop,
   });
-  if (filterHaulItems(items).length === 0) return props;
-  // A symbol lands at the pointer, so a highlight would only gray out the drawing.
+  if (!canDropHaulItem(dragging)) return props;
+  // A symbol drags as its own drawing, which already shows where the drop places it.
   return { ...props, "data-droppable": undefined, "data-drag-over": undefined };
 };
