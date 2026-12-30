@@ -20,3 +20,20 @@
     height: 6rem;
     flex-shrink: 0;
 }
+
+/* A header with tabs gives the title only the room the tabs leave, then the tabs
+   scroll. */
+.console-toolbar__header:has(> * > [role="tablist"]) {
+    > :first-child {
+        flex: 1 1 0;
+        min-width: 0;
+    }
+
+    > :has(> [role="tablist"]) {
+        min-width: 0;
+
+        > :not([role="tablist"]) {
+            flex-shrink: 0;
+        }
+    }
+}

@@ -78,7 +78,12 @@ func createUser(ctx context.Context, username string, root bool) user.User {
 			}
 		}
 		return passwordSvc.NewWriter(tx).
-			Set(ctx, u.ResourceID(), username, hash(passwordSvc, "synnax-password"))
+			Set(
+				ctx,
+				u.ResourceID(),
+				username,
+				hash(ctx, passwordSvc, "synnax-password"),
+			)
 	})).To(Succeed())
 	return u
 }
@@ -250,6 +255,20 @@ var _ = Describe("ProvisionRoot", Serial, func() {
 		))
 		Expect(rootUsers(ctx)).To(BeEmpty())
 	})
+	It("Should refuse a common password on a fresh Core and create no user", func(
+		ctx SpecContext,
+	) {
+		Expect(user.ProvisionRoot(
+			ctx,
+			svc,
+			passwordSvc,
+			auth.Credentials{Username: "alpha", Password: "manchesterunited"},
+			owner,
+		)).Error().To(MatchError(ContainSubstring(
+			"set the password of the root user: password: is too common",
+		)))
+		Expect(rootUsers(ctx)).To(BeEmpty())
+	})
 	It("Should refuse to change the password to a short one", func(ctx SpecContext) {
 		provision(ctx, "alpha", "first-password-1")
 		Expect(user.ProvisionRoot(
@@ -410,7 +429,12 @@ var _ = Describe("ProvisionRoot", Serial, func() {
 		})).To(Succeed())
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return passwordSvc.NewWriter(tx).
-				Set(ctx, owner.ResourceID(), "delta", hash(passwordSvc, "first-password-1"))
+				Set(
+					ctx,
+					owner.ResourceID(),
+					"delta",
+					hash(ctx, passwordSvc, "first-password-1"),
+				)
 		})).To(Succeed())
 		root := provision(ctx, "delta", "first-password-1")
 		Expect(root.Key).To(Equal(owner.Key))

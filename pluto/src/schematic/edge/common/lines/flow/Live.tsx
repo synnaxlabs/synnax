@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
 import { type ReactElement, useLayoutEffect, useRef, useState } from "react";
 
 import { Channel } from "@/channel";
@@ -17,8 +16,8 @@ import { tubular } from "@/schematic/edge/spec";
 import { Flow } from "@/schematic/flow";
 import { Lens } from "@/schematic/lens";
 import { Custom } from "@/schematic/node/common/custom";
-import { Indicator } from "@/schematic/node/common/indicator";
 import { Bind } from "@/schematic/node/symbol/bind";
+import { Problem } from "@/vis/problem";
 
 export interface LiveProps {
   id: string;
@@ -66,13 +65,11 @@ export const Live = ({
   const stale = Bind.stale(readings);
   const unreadable = loaded === "error" && !deleted;
   const valueOf = (state: string): number => readings.get(state)?.value ?? NaN;
-  // A line draws again on each live value, so its report stays the same until a problem
-  // changes.
-  const report = useMemoDeepEqual<Indicator.Report>({
+  Problem.useReport(line.key, {
     name: "",
-    pipe: line.pipeGroup,
+    group: line.pipeGroup,
     stale: Bind.channelsWhere(states, (s) => readings.get(s)?.stale === true),
-    missing: Indicator.useMissing(
+    missing: Problem.useMissing(
       Bind.channelsWhere(
         states,
         (s) =>
@@ -90,7 +87,6 @@ export const Live = ({
     unreadable: unreadable && channel != null ? [channel] : [],
     deleted,
   });
-  Indicator.useReport(line.key, Indicator.isShown(report) || deleted ? report : null);
   const { draw } = line;
   const vacuum = draw === "vacuum";
   const empty = contents === 0;

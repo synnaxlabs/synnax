@@ -134,6 +134,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			ReadDevice:      func(c *ReadConfig) *port.Key { return c.Device },
 			WriteDevice:     func(c *WriteConfig) *port.Key { return c.Device },
 			DeviceID:        port.ResourceID,
+			DeviceName:      s.portName,
 			HashDevice:      s.Ports.Hash,
 			DeviceTables:    port.HashedTables(),
 			Instrumentation: cfg.Instrumentation,
@@ -158,6 +159,17 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	return s, nil
+}
+
+// portName returns the name of the serial port with key.
+func (s *Service) portName(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	key port.Key,
+) (string, error) {
+	var p port.Port
+	err := s.Ports.NewRetrieve().Where(port.MatchKeys(key)).Entry(&p).Exec(ctx, snap)
+	return p.Name, err
 }
 
 // Stores returns the config stores the service owns, for registry assembly.

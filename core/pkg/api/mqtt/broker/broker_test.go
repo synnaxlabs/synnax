@@ -20,7 +20,6 @@ import (
 	apibroker "github.com/synnaxlabs/synnax/pkg/api/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -380,21 +379,14 @@ var _ = Describe("Service", func() {
 			}
 		}
 
-		It("Should rename the broker and keep its bindings", func(ctx SpecContext) {
-			ch := MustSucceed(channeltestutil.CreateVirtual(ctx, db, svc.Channel, 2))
-			s := createBroker(ctx, func(s *broker.Broker) {
-				s.Reads = []broker.Read{{Variant: broker.SparkplugRead{
-					Group:    "Plant",
-					EdgeNode: "Line1",
-					Tag:      "Pressure",
-					Channel:  ch[1],
-				}}}
-			})
+		It("Should rename the broker and keep its other fields", func(ctx SpecContext) {
+			s := createBroker(ctx)
 			grantWrites(ctx, s.Rack)
 			MustSucceed(dispatch(testutil.AuthedCtx(ctx, u), set(s, "name", "Renamed")))
 			got := retrieveBroker(ctx, s.Key)
 			Expect(got.Name).To(Equal("Renamed"))
-			Expect(got.Reads).To(Equal(s.Reads))
+			Expect(got.Address).To(Equal(s.Address))
+			Expect(got.Auth).To(Equal(s.Auth))
 		})
 
 		It("Should move a broker only with update access on the new rack", func(

@@ -79,7 +79,6 @@ var _ = Describe("PolicyMigration", func() {
 			Serial:     470010001,
 			Connection: labjack.ConnectionUSB,
 			Model:      labjack.ModelT7,
-			Ports:      labjack.Ports{Variant: labjack.T7Ports{}},
 		}
 		Expect(pdb.WithTx(ctx, func(tx gorp.Tx) error {
 			return devices.NewWriter(tx).Create(ctx, &d)
@@ -93,7 +92,6 @@ var _ = Describe("PolicyMigration", func() {
 			Serial:     440010001,
 			Connection: labjack.ConnectionUSB,
 			Model:      labjack.ModelT7,
-			Ports:      labjack.Ports{Variant: labjack.T7Ports{}},
 		}
 		Expect(pdb.WithTx(ctx, func(tx gorp.Tx) error {
 			return devices.NewWriter(tx).Create(ctx, &rawDevice)

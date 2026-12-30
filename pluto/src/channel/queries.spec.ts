@@ -341,6 +341,16 @@ describe("queries", () => {
       expect(stored.description).toEqual("Old text");
     });
 
+    it("should set a unit and correct it", async () => {
+      const ch = await createVirtual();
+      const set = await edit(ch, { unit: "psi" });
+      expect(set.variant).toEqual("success");
+      expect(set.stored.unit).toEqual("psi");
+      const { stored } = await edit(ch, { unitLabels: [{ key: 1, unit: "bar" }] });
+      expect(stored.unit).toEqual("bar");
+      expect(stored.description).toEqual("Old text");
+    });
+
     it("should change the data type and leave the description", async () => {
       const { variant, stored } = await edit(await createVirtual(), {
         dataType: DataType.STRING.toString(),
@@ -436,6 +446,33 @@ describe("queries", () => {
           [first.key, second.key].sort(),
         ),
       );
+    });
+  });
+
+  describe("retrieveList", () => {
+    it("should make the first answer of useResultList current", async () => {
+      const prefix = `rl${id.create()}`;
+      const query = { where: { name: { startsWith: prefix } } };
+      const viewer = createTestClient();
+      const create = async (suffix: string): Promise<channel.Key> => {
+        const { key } = await client.channels.create({
+          name: `${prefix}_${suffix}`,
+          dataType: DataType.FLOAT32,
+          virtual: true,
+        });
+        return key;
+      };
+      const keysOf = (channels: channel.Channel[] = []): channel.Key[] =>
+        channels.map(({ key }) => key).sort((a, b) => a - b);
+      const first = await create("a");
+      expect(keysOf(await Channel.retrieveList(viewer, query))).toEqual([first]);
+      // No reader watches the list of the viewer, so it misses this channel.
+      const second = await create("b");
+      await Channel.retrieveList(viewer, query);
+      const { result } = renderHook(() => Channel.useResultList(query), {
+        wrapper: await createAsyncSynnaxWrapper({ client: viewer }),
+      });
+      expect(keysOf(result.current.data)).toEqual([first, second]);
     });
   });
 

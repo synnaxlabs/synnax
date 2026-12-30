@@ -61,6 +61,8 @@ export const useCurrent = Scope.bindHook(createSelector((t) => t));
 
 export const useName = Scope.bindHook(createSelector(({ name }) => name));
 
+export const useProject = Scope.bindHook(createSelector(({ project }) => project));
+
 // Value equality keeps the layout's reference stable across edits that change only a
 // cell config.
 export const useRows = Scope.bindHook(createSelector(layoutOf, deep.equal));
@@ -255,6 +257,10 @@ export const {
   useSingleDispatch: useSingleDispatchBase,
 } = Flux.createDispatch<table.Key, table.Table, table.Action>({
   domain: (client) => client.tables,
+  tooLarge: {
+    message: "Too many cells to change at once",
+    description: "Add or change fewer rows or columns at once.",
+  },
 });
 
 export const useSingleDispatch = Scope.bindHook(useSingleDispatchBase);

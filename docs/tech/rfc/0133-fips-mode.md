@@ -211,10 +211,14 @@ so the Driver runs it as a second process, with absolute paths and with `OPENSSL
 set to an empty file.
 
 - **Unpacking**: In FIPS mode, the Driver writes the module to disk and runs the setup.
-  Several Drivers can share the folder, so file names hold a hash of the module, and
-  each file is written under a temporary name and renamed, as `extractBinary` does
-  (`core/pkg/driver/driver.go:1106`). The setup runs again when the checksum does not
-  match. The cleanup of old binaries treats the files as one set.
+  Several Drivers can share the folder. OpenSSL finds a provider by its file name, so
+  the module and its `fipsmodule.cnf` get a folder of their own, and the folder name
+  holds a hash of the module. On Windows, the folder also holds the `vcruntime140.dll`
+  that the module needs. Each file is written under a temporary name and renamed, as
+  `extractBinary` does (`core/pkg/driver/driver.go:1106`). The setup runs again when the
+  checksum does not match. The cleanup of old binaries removes the folder as one.
+- **Loading on Windows**: Windows does not search the folder of `fips.dll` for the DLLs
+  that it needs, so phase 18 must load `vcruntime140.dll` by its full path first.
 - **Standalone Driver**: `install_service` runs the setup (`driver/daemon/daemon.h`).
 - **Open question for an assessor**: The policy names the `openssl` program. It does not
   say whether another program with the same code may run the setup, or whether that code
@@ -227,29 +231,35 @@ fails its self-test.
 
 ### 2.8 The Console
 
-The Console's Rust side already does TLS, hashing, and random through aws-lc-rs
-(`console/src-tauri/src/tls_proxy.rs:79`). Its webview does the rest with WebCrypto, and
-reaches a Core through the webview's TLS unless the Core uses `cnsa2`
-(`console/src/session/core/params.ts:33`). On Windows that TLS is Chromium's BoringSSL,
-which does not run in FIPS mode.
+Before phase 27, the Console's Rust side did TLS, hashing, and random through aws-lc-rs
+(`console/src-tauri/src/tls_proxy.rs`). Its webview does the rest with WebCrypto, and
+reaches a Core through the webview's TLS unless the Core uses `cnsa2` or a CA that a
+person accepted (`tlsProxyOf` in `console/src/session/core/params.ts`). On Windows that
+TLS is Chromium's BoringSSL, which does not run in FIPS mode.
 
 - **Module**: Every Console build uses the OpenSSL FIPS provider 3.5.9 of phase 17 in
-  both modes and drops aws-lc-rs. TLS goes through `rustls-openssl`. The SHA-512 and
+  both modes and drops aws-lc-rs. TLS goes through `rustls-openssl`, which has no ML-DSA
+  certificates, so `console/src-tauri/src/crypto.rs` adds them. The SHA-512 and
   ML-DSA-87 check of update statements (`console/src-tauri/src/release/statement.rs`)
   moves to the `openssl` crate, since the module has both. NIST tested the module on
   Windows, macOS, Ubuntu, and Debian. On other Linux, Red Hat included, the Console logs
   the same line as the Driver. The AWS-LC FIPS module (certificates 5595 and 5596) was
   tested only on Amazon Linux 2023. The provider has ML-KEM-1024, so `cnsa2` still
-  works. The Console bundles the module and the setup tool, and runs the setup into its
-  app data folder when the checksum does not match. The proxy starts before the
-  single-instance check (`console/src-tauri/src/main.rs:45`), so two Console processes
-  can run the setup at once: as in the Driver, file names hold a hash of the module, and
-  each file is written under a temporary name and renamed. Like the Driver, the Console
-  links its own OpenSSL 3.5 statically (the `vendored` feature of `openssl-sys`), loads
-  the provider from its app data folder, and ignores system OpenSSL settings, so a
-  system OpenSSL 3.0 or Red Hat's module never takes its place.
+  works. As in the Driver (§2.7), the program holds the module and the unchanged code of
+  `openssl fipsinstall`, as the hidden command `synnax-console openssl fipsinstall`. The
+  Console runs that command as a second process into its app data folder when the
+  checksum does not match. A module in the bundle would not work on macOS, because the
+  bundler signs each library again, which changes the frozen file. The proxy starts
+  before the single-instance check (`open_tls_proxy` in
+  `console/src-tauri/src/main.rs`), so two Console processes can run the setup at once:
+  as in the Driver, a folder name holds a hash of the module, and each file is written
+  under a temporary name and renamed. Like the Driver, the Console links its own OpenSSL
+  3.5 statically, loads the provider from its app data folder, and ignores system
+  OpenSSL settings, so a system OpenSSL 3.0 or Red Hat's module never takes its place.
+  `openssl-sys` now builds OpenSSL 4, so the crate `console/src-tauri/openssl-src`
+  builds 3.5 in its place.
 - **Webview crypto**: The login challenge and its random values
-  (`console/src/platform/core/oidc.ts:28`) move to a Rust command in both modes. The
+  (`console/src/platform/core/oidc.ts`) move to a Rust command in both modes. The
   desktop Console keeps tokens in the system keychain, so it has no other WebCrypto use.
   The dev server and a Console in a plain browser keep WebCrypto.
 - **Core traffic**: The desktop Console sends all TLS traffic to a Core through its TLS
@@ -257,18 +267,18 @@ which does not run in FIPS mode.
   direct connection. Phase 30 measures streaming through the proxy, with analytics
   running, against a direct connection before it merges.
 - **Proxy modes**: Today the proxy has one connector, for `cnsa2`
-  (`tls_proxy::provider`). The request path gets the mode,
+  (`crypto::cnsa2_provider`). The request path gets the mode,
   `/<secret>/<mode>/<host>/<port>/<path>`, and the proxy builds a second connector with
   the module's default groups and suites. The mode is part of `Target`. Today a webview
-  connection holds one upstream and replaces it when the target changes
-  (`tls_proxy.rs:423`). The proxy instead keeps a pool of upstreams for each target, so
-  Core and analytics requests on one webview connection do not reopen TLS.
+  connection holds one upstream and replaces it when the target changes (`handle` in
+  `tls_proxy.rs`). The proxy instead keeps a pool of upstreams for each target, so Core
+  and analytics requests on one webview connection do not reopen TLS.
 - **Proxy failure**: When the proxy does not start, `proxyStatusOf` blocks every TLS
   Core in both modes and shows the proxy's reason
-  (`console/src/session/core/params.ts:95`). No Core traffic falls back to the webview's
+  (`console/src/session/core/params.ts`). No Core traffic falls back to the webview's
   TLS, so the Console needs no per-Core FIPS flag.
 - **Analytics**: Events go through the proxy too, in both modes, so they never use the
-  webview's TLS (`console/src/app/analytics/start.ts:26`).
+  webview's TLS (`start` in `console/src/app/analytics/start.ts`).
 - **Other crypto**: The Linux keychain uses the plain Secret Service session, which has
   no 1024-bit DH. The build drops `ring`. The updater checks the Ed25519 and ML-DSA-87
   signatures of phase 8 (`console/src-tauri/src/release.rs`) before the plugin's
@@ -333,8 +343,8 @@ phase 16 removes BoringSSL, and phase 17 adds the FIPS module.
 | 14    | Move gRPC, curl, and cpp-httplib to OpenSSL                  | `MODULE.bazel`, `.bazelrc`, `patches`, `freighter/cpp`, `vendor/registry/modules/cpp-httplib`, `.github/scripts/security_osv.py`, `.github/scripts/tests/test_security_osv.py`                                                                                                               | -             |
 | 15    | Move open62541 in the Driver to OpenSSL, and remove Mbed TLS | `vendor/open62541`, `x/cpp/x509`, `MODULE.bazel`, `.bazelrc`                                                                                                                                                                                                                                 | 14            |
 | 16    | Remove BoringSSL from the Driver                             | `MODULE.bazel`, `.bazelrc`, `patches`, `.github/scripts/security_osv.py`, `.github/scripts/tests/test_security_osv.py`                                                                                                                                                                       | 14, 15        |
-| 17    | Build and ship the OpenSSL FIPS module                       | `MODULE.bazel`, `.github/workflows/build.synnax.yaml`, `.github/scripts/security_osv.py`, `.github/scripts/tests/test_security_osv.py`                                                                                                                                                       | 16            |
-| 18    | Start the Driver in FIPS mode                                | `driver/cmd`, `driver/daemon`, `freighter/cpp/grpc`                                                                                                                                                                                                                                          | 7, 17         |
+| 17    | Build and ship the OpenSSL FIPS module                       | `MODULE.bazel`, `vendor/openssl_fips.bzl`, `driver/fips`, `x/cpp/process`, `.github/workflows/build.openssl-fips.yaml`, `.github/workflows/release.openssl-fips.yaml`, `.github/scripts/security_osv.py`, `.github/scripts/tests/test_security_osv.py`                                       | 16            |
+| 18    | Start the Driver in FIPS mode                                | `driver/fips`, `driver/cmd`, `driver/daemon`, `freighter/cpp/grpc`                                                                                                                                                                                                                           | 7, 17         |
 | 19    | Run the embedded Driver in FIPS mode                         | `core/pkg/driver`                                                                                                                                                                                                                                                                            | 11, 18        |
 | 20    | Use the module of Red Hat Enterprise Linux 9                 | `driver/cmd`, `driver/daemon`                                                                                                                                                                                                                                                                | 18            |
 | 21    | Refuse old OPC UA policies and MD5 in FIPS mode              | `driver/opcua`, `driver/http`                                                                                                                                                                                                                                                                | 18            |

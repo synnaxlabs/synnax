@@ -17,9 +17,9 @@
   connection, and Disconnect. The copy button of the address shows on hover or focus.
 - The left bar holds toolbars only. Settings and the Library are tabs, not toolbars, so
   their buttons never go in the left bar.
-- The Library holds what users make to use again: labels, colors, enumerations, scales,
-  and ICDs. Settings holds who gets in and with what: preferences, users, secrets,
-  certificates, and the license.
+- The Library holds what users make to use again: labels, colors, text styles,
+  enumerations, scales, and ICDs. Settings holds who gets in and with what: preferences,
+  users, secrets, certificates, and the license.
 - A pre-workspace surface, such as login or the project splash, has one island in the
   look of the top bar: the theme toggle, the Settings gear on the project splash, then
   the Core badge at the far right. Before a login, the badge is only the status icon,
@@ -30,6 +30,23 @@
 - Picking a Core always shows the login form. A logout keeps no login details.
 - Settings opened on the project splash puts its "Projects" back button at the top of
   its section list, above the collapse button, never in the islands.
+
+## Tab widths
+
+- Panel tabs and component tabs have different rules. A panel tab is a filled box in the
+  one strip of the window, so equal widths look tidy. A component tab has no box until
+  it is selected, and each pane has its own strip, so equal widths leave gaps beside
+  short names and cut long ones.
+- Each panel tab is 180 px wide, whatever its name. The tabs of a full strip shrink
+  together to 120 px, then the strip scrolls. At 120 px, a tab still shows its icon and
+  the start of its name, also beside a "Draft" badge.
+- Each component tab fits its name, from 100 to 200 px. A full strip cuts the longest
+  names first, down to 100 px, then the strip scrolls. Rejected: one width for every
+  component tab, and tabs that all shrink in proportion, which cuts short names too.
+- A click changes no width: not of a tab, and not of a name. The start of a rename
+  changes none either. So the selected tab has the limits and the text weight of the
+  others, and the close button lies over the icon. Rejected: a wider floor or a bolder
+  name for the selected tab.
 
 ## Window controls
 
@@ -55,11 +72,11 @@
 - A search action in a resource toolbar header turns the title into a field. The search
   glyph sits where the title icon was, and the term starts at the title text.
 - While the field is open, the header holds a toggle that shows the results in their
-  groups, and a close button. Esc or the close button ends the search, and the tree
+  folders, and a close button. Esc or the close button ends the search, and the tree
   comes back as it was.
-- In the flat layout, each match shows the name of its group at gray step 8. The part of
-  each word that the term matches takes the primary color: its start for a prefix, and
-  the whole word for a match within one edit.
+- In the flat layout, each match shows the name of its folder at gray step 8. The part
+  of each word that the term matches takes the primary color: its start for a prefix,
+  and the whole word for a match within one edit.
 - At most 100 matches show. A closing line says when more exist.
 
 ## Ranges toolbar
@@ -105,15 +122,37 @@
 ## Visualizations toolbar
 
 - The toolbar lists the open project only, never every project. It holds the project's
-  groups, then its visualizations in no group. It never lists panels: the panel strip
+  folders, then its visualizations in no folder. It never lists panels: the panel strip
   does.
 - Its "+" opens a picker of visualizations only, "Create visualization".
-- A drop on empty space moves the visualizations out of their groups, to the top of the
+- A drop on empty space moves the visualizations out of their folders, to the top of the
   project. "Move to project" in a visualization's menu moves it to another project.
 - Projects are created, switched, renamed, and deleted in the project selector, not in
   this toolbar.
-- "By kind" sections (schematics, plots, logs) were rejected: the user's groups order
+- "By kind" sections (schematics, plots, logs) were rejected: the user's folders order
   the list.
+
+## Channels toolbar
+
+- The open project's channel folders and channels fill the toolbar, with no heading. One
+  section, "Global", is docked at the bottom and holds the channels in no project. No
+  other project's channels show.
+- "Global" starts closed. The Console remembers whether it is open. Open, it takes 40%
+  of the toolbar's height, and each part scrolls on its own. No divider goes above it.
+- A drag of a top-level channel or folder from one part to the other moves it between
+  the project and Global. A closed "Global" opens after the drag rests on it for 0.5 s.
+- The menu has the same moves: "Move to Global", and "Move to <project>" for the open
+  project. The items show only when each selected item sits at the top level, or in a
+  selected folder that takes it along.
+- A move goes through the change dialog (`confirms.md`). One that breaks a link does not
+  happen, and the dialog says "A global record can use only global records." or "A
+  project cannot use another project's records."
+- A channel or folder that a user creates with no folder picked goes at the top of the
+  open project. One created in a folder goes in the folder's tier. A task's channels
+  stay global.
+- The search covers the open project and Global. While it is open, the results fill the
+  toolbar and the section hides.
+- One tree with a project folder and a Global folder at its top was rejected.
 
 ## Search palette
 
@@ -126,6 +165,13 @@
   `menus.md`, and fades before the facts, which keep their place at the trailing edge.
   The pane shows the description first among the facts, with the line breaks its author
   typed, up to three lines.
+- A command MAY have up to three other words that find it, such as "preferences" for
+  "Open settings". A person chooses them one command at a time, from what people type,
+  and never by a rule that gives each verb its synonyms. A match on the name comes
+  first, then a match on another word, then a guess, such as a typo or only a part of
+  the term. A match that needs another word shows that word right after the name, in
+  small, muted text. Another word MAY be one that `words.md` keeps out of the UI, such
+  as "rack" for "Create Driver", since it shows only to a person who types it.
 - The pane beside the list shows the highlighted result: its name and type, the facts
   that describe it, then its actions at the foot.
 - A channel that opens in a plot shows its reading first, edge to edge under the name:
@@ -154,9 +200,9 @@
   go to a plot. Enter adds any channel except video to a focused log that the user can
   edit: "Add to log". Else Enter adds a plot channel to a focused plot: "Add to plot".
   Else Enter makes a new plot or log: "Plot" or "Log". Cmd+Enter always makes a new one:
-  "New plot" or "New log". A video channel always opens in a new video view: "Video" or
-  "New video". A channel of another project always opens in a new view of its own
-  project.
+  "Create plot" or "Create log". A video channel always opens in a new video view:
+  "Video" or "Create video". A channel of another project always opens in a new view of
+  its own project.
 - The palette is 81.5rem tall under its search field for every type of result, so it
   never changes size as a person types a name. The command list is as tall when it shows
   every command, and shrinks to the ones that match.

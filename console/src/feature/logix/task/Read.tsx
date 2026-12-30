@@ -12,7 +12,6 @@ import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { deep } from "@synnaxlabs/x";
 
 import { Controller } from "@/feature/logix/controller";
-import { configure } from "@/feature/logix/task/configure";
 import { createReadChannel } from "@/feature/logix/task/create";
 import { createForm } from "@/feature/logix/task/Form";
 import { READS } from "@/feature/logix/task/side";
@@ -33,6 +32,7 @@ const Properties = () => (
       <Task.Fields.SampleRate />
       <Task.Fields.StreamRate />
       <Task.Fields.NaNFill />
+      <Task.FolderField />
     </Flex.Box>
   </>
 );
@@ -56,7 +56,5 @@ export const Read = Task.wrapForm({
   schemas: READ_SCHEMAS,
   deployConfigZ: deployReadConfigZ,
   type: "logix_read",
-  onConfigure: async (client, config) => await configure(client, config, READS),
-  inputs: ({ channels }) => Task.readInputs(channels),
   useRedeployTooltip,
 });

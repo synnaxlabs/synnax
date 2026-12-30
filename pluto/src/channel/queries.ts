@@ -16,6 +16,7 @@ import {
   DataType,
   group,
   PathError,
+  project,
   query,
   type status as _status,
   type Synnax as Client,
@@ -62,6 +63,7 @@ export const formSchema = channel.payloadZ
     virtual: true,
     concurrency: true,
     group: true,
+    project: true,
     description: true,
   })
   .extend({
@@ -92,6 +94,7 @@ export const calculatedFormSchema = z.object({
   calculation: calculation.keyZ.optional(),
   name: channel.nameZ,
   group: group.keyZ.optional(),
+  project: project.keyZ.optional(),
   description: descriptionZ,
   expression: z
     .string()
@@ -120,6 +123,7 @@ const channelToFormValues = ({
   virtual,
   concurrency,
   group,
+  project,
   description,
 }: channel.Channel): z.infer<typeof formSchema> => ({
   key,
@@ -129,6 +133,7 @@ const channelToFormValues = ({
   virtual,
   concurrency,
   group,
+  project,
   description,
 });
 
@@ -236,6 +241,13 @@ const getCachedFormValues = ({
 /** A channel that the Core has not created has the zero key. */
 const isNew = ({ key }: { key: channel.Key }): boolean => primitive.isZero(key);
 
+/** The project that a create names. A channel in a folder takes its project. */
+const projectOfNew = ({
+  group,
+  project,
+}: Pick<channel.New, "group" | "project">): project.Key | undefined =>
+  group == null ? project : undefined;
+
 const updateForm = async ({
   client,
   set,
@@ -247,7 +259,10 @@ const updateForm = async ({
   values.description = descriptionZ.parse(values.description);
   if (isNew(values)) {
     const { key: _, ...created } = values;
-    const ch = await client.channels.create(created);
+    const ch = await client.channels.create({
+      ...created,
+      project: projectOfNew(values),
+    });
     set(formPath.key, ch.key);
     return;
   }
@@ -399,6 +414,7 @@ const createCalculation = async (
     return await client.calculations.create({
       name: values.name,
       group: values.group,
+      project: projectOfNew(values),
       description: values.description,
       expression: values.expression,
       operations: fromFormOperations(values.operations),
@@ -583,6 +599,17 @@ export const { useResult: useResultList } = Flux.createRetrieve<
   ...flux.listReads(({ client, query }) => client.channels.watch(query)),
 });
 
+/**
+ * Reads the channels that {@link useResultList} gives for the query. The hook can start
+ * with an old answer, from when its list was last watched. This read gets such a list
+ * from the Core again.
+ */
+export const retrieveList = async (
+  client: Client,
+  query: ListQuery,
+): Promise<channel.Channel[]> =>
+  (await client.channels.watch(normalizeListQuery(query)).retrieve()).records;
+
 export interface RenameParams extends Pick<channel.Payload, "key" | "name"> {}
 
 export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({
@@ -603,6 +630,10 @@ export interface EditParams {
   description?: string;
   /** The new data type. Absent, the data type stays. Stored samples keep theirs. */
   dataType?: string;
+  /** The unit of new samples, for a channel that has none. Absent, the unit stays. */
+  unit?: string;
+  /** The right text of units that the channel has had, for every sample in them. */
+  unitLabels?: channel.LabelUnitPayload[];
 }
 
 /** Edits the properties of one channel together, so a refused edit changes none. */
@@ -610,7 +641,7 @@ export const { useUpdate: useEdit } = Flux.createUpdate<EditParams>({
   name: RESOURCE_NAME,
   verbs: verbs.UPDATE,
   update: async ({ client, data }) => {
-    const { key, description, dataType } = data;
+    const { key, description, dataType, unit, unitLabels } = data;
     const edits: channel.Action[] = [];
     if (description != null)
       edits.push(
@@ -618,6 +649,8 @@ export const { useUpdate: useEdit } = Flux.createUpdate<EditParams>({
       );
     if (dataType != null)
       edits.push(channel.set({ path: ["data_type"], value: dataType }));
+    if (unit != null) edits.push(channel.setUnit({ unit }));
+    if (unitLabels != null) edits.push(...unitLabels.map(channel.labelUnit));
     if (edits.length > 0) await client.channels.dispatch(key, edits);
     return data;
   },

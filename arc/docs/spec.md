@@ -79,6 +79,8 @@ mask := data > 2.0 // [false, false, true] (series bool)
   a compile error (`E2012`), such as `[1, 2] + [1]` or `[] + [1]`. Any other mismatch,
   such as one with the length of a variable, a slice, or a call, is a runtime error
 - Comparisons return `series bool` elementwise
+- A `series str` has `+`, `==`, and `!=`, with a series or a `str` on either side. It
+  has no other operators
 - `and` and `or` apply elementwise to `series bool` operands. A `bool` operand on either
   side applies to each element. When any operand is a series, every operand runs: there
   is no short-circuit
@@ -219,6 +221,12 @@ timeout = 1s * 2 // holds 2000
 timeout = 1s + 5 // holds 6000
 ```
 
+An integer that converts to a unit in which it does not fit its type wraps, as integer
+math does: `s i8 s := a` with `a i8 min` of 3 holds -76, not 180. An operator on two
+units uses the values before they wrap, and its arithmetic result wraps. A factor above
+the `i32` range, such as `min` to `ns`, converts an integer of 32 bits or less through a
+float, so the value stops at the limit of the type.
+
 ## Variables
 
 A variable names a value. `:=` declares a variable; `$=` declares a stateful variable.
@@ -257,6 +265,10 @@ A variable's kind is inferred from its initializer:
 - **Stage or sequence**: the name or a call of a top-level sequence or stage
   (`fill_a := fill(10, valve_a)`). The variable
   [names one copy of it](#members-of-a-stage-or-sequence).
+
+When more than one flow writes a variable in one cycle, the variable takes the write
+that runs last and drops the others. Items of a stage in the same stratum run in source
+order.
 
 ```arc
 count := 0 // local
@@ -305,6 +317,9 @@ LogicalOp ::= 'and' | 'or'
    runs)
 8. `or` (short-circuit on `bool` operands; with a `series bool` operand, every operand
    runs)
+
+`%` takes integers and floats, and its result has the sign of the left operand. A float
+`%` by zero is NaN. An integer `%` by zero is a runtime error.
 
 Comparisons do not chain. `1.0 < x < 3.0` and `a == 1 == 5` fail to compile: join each
 comparison with `and`, as in `1.0 < x and x < 3.0`.
@@ -678,6 +693,9 @@ sequence with no name. The routed output feeds a sink or a func at the head of a
 and starts a stage, sequence, or `next` only on a true value. Otherwise it only runs the
 entry.
 
+A node of a flow cannot give a series. A func that returns a series runs only in the
+body of another func.
+
 ### Simple pipelines
 
 ```arc
@@ -775,6 +793,63 @@ parentheses in each call. The list can be empty.
   sequence can also pass a step of that sequence. A line that names the parameter acts
   on the argument.
 - A variable can alias a `stage` or `sequence` parameter, such as `t := target`.
+
+## Structs
+
+A struct is a named group of fields. It gives a function, a stage, or a sequence the
+channels and the values of one system as one argument. A struct exists only at compile
+time, so the compiled program holds only its fields.
+
+```
+StructDeclaration ::= 'export'? 'struct' Identifier
+                      '{' StructField (',' StructField)* ','? '}'
+StructField       ::= Identifier Type
+StructValue       ::= Identifier ('.' Identifier)?
+                      '{' FieldValue (',' FieldValue)* ','? '}'
+FieldValue        ::= Identifier '=' Expression
+```
+
+```arc
+struct tank {
+    pt    chan f32,
+    vlv   chan bool,
+    limit f32,
+}
+
+tank_a := tank{pt = a_pt, vlv = a_vlv, limit = 300}
+
+func shut(t tank) {
+    t.vlv = false
+}
+
+sequence fill(t tank) {
+    stage open {
+        true -> t.vlv
+        t.pt > t.limit => next
+    }
+    stage done {
+        shut(t)
+    }
+}
+
+a_run := fill(tank_a)
+b_run := fill(tank{pt = b_pt, vlv = b_vlv, limit = 400})
+
+start_a => a_run
+start_b => b_run
+```
+
+- A struct declaration and a struct variable are valid only at the top level, and a
+  struct variable cannot be reassigned.
+- A field has a channel type or a value type, and it has no default. A `chan` field can
+  be read and written. A value field can only be read, and in a struct variable its
+  value is a constant.
+- A struct value gives each field one time, by name, and its `{` touches the struct
+  name. It is the whole value of a top-level variable or the argument for a struct
+  parameter.
+- A function, a stage, and a sequence can take a struct parameter, such as `t tank` or
+  `t lib.tank`. A struct is not a return value, a stateful variable, or a value in a
+  flow.
 
 ## Sequences
 
@@ -1024,10 +1099,11 @@ These simplify implementation while maintaining expressiveness:
 
 A runtime error traps the node. The runtime reports the error and ends that node's
 cycle: the node emits no samples and marks no output changed, so nodes downstream of it
-do not run. A node processing a series discards the samples before the trap along with
-the rest, so output never depends on where in the series the trap occurred. Stateful
-variables keep what the body wrote before the trap, and the node runs again from that
-state on the next cycle.
+do not run. That includes a call that takes the result of the node as an argument: it
+does not run on an earlier value. A node processing a series discards the samples before
+the trap along with the rest, so output never depends on where in the series the trap
+occurred. Stateful variables keep what the body wrote before the trap, and the node runs
+again from that state on the next cycle.
 
 ## Compilation target
 

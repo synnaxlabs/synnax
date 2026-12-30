@@ -11,9 +11,11 @@ import "@/scale/Fields.css";
 
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
+import { useNow } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
+import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
 import { type curve, deep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { type ReactElement, type ReactNode, useState } from "react";
@@ -389,13 +391,19 @@ const NO_DATE = "0";
 interface DateFieldProps {
   path: typeof formPath.calibrated;
   label: string;
+  warning?: string;
 }
 
-const DateField = ({ path, label }: DateFieldProps): ReactElement => {
+const DateField = ({ path, label, warning }: DateFieldProps): ReactElement => {
   const { set, remove, mode } = Form.useContext();
   const value = Form.useFieldValue(path, { optional: true });
   return (
-    <Input.Item label={label} padHelpText={false}>
+    <Input.Item
+      label={label}
+      showHelpText={false}
+      helpText={warning}
+      status={warning == null ? undefined : "warning"}
+    >
       <Input.DateTime
         value={value == null ? NO_DATE : value.valueOf().toString()}
         onChange={(next) =>
@@ -410,6 +418,33 @@ const DateField = ({ path, label }: DateFieldProps): ReactElement => {
         className={CSS.BE(CLASS, "date")}
       />
     </Input.Item>
+  );
+};
+
+/**
+ * The dates of the last and the next calibration. A date that cannot be right warns and
+ * still saves, because each edit saves alone: a new calibration date is often after the
+ * old due date until the user changes that one too.
+ */
+const Dates = (): ReactElement => {
+  const calibrated = Form.useFieldValue(formPath.calibrated, { optional: true });
+  const due = Form.useFieldValue(formPath.due, { optional: true });
+  const now = useNow((now) => Telem.Text.nextMidnight(now));
+  const future = calibrated?.after(Telem.Text.toUTCDay(now)) === true;
+  const early = calibrated != null && due?.before(calibrated) === true;
+  return (
+    <>
+      <DateField
+        path={formPath.calibrated}
+        label="Calibrated"
+        warning={future ? "Date is in the future" : undefined}
+      />
+      <DateField
+        path={formPath.due}
+        label="Due"
+        warning={early ? "Date is before the calibration" : undefined}
+      />
+    </>
   );
 };
 
@@ -432,8 +467,7 @@ export const Fields = ({ tableActions }: FieldsProps): ReactElement => {
           padHelpText={false}
           inputProps={{ placeholder: "None", className: CSS.BE(CLASS, "serial") }}
         />
-        <DateField path={formPath.calibrated} label="Calibrated" />
-        <DateField path={formPath.due} label="Due" />
+        <Dates />
       </Flex.Box>
     </Flex.Box>
   );

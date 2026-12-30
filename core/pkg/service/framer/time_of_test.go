@@ -16,7 +16,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -31,9 +30,7 @@ var _ = Describe("Values at the stamps of a source", func() {
 	create := func(ctx SpecContext, dt telem.DataType) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{Name: UniqueChannelName(), DataType: dt}
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		Create(ctx, node.DB, channelSvc, &ch)
 		return ch
 	}
 	at := func(i int) telem.TimeStamp { return telem.TimeStamp(i+1) * telem.SecondTS }

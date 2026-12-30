@@ -1994,6 +1994,206 @@ describe("remote", () => {
     );
   });
 
+  describe("channel spacing", () => {
+    const createSpacing = (
+      client: telem.Client | null,
+      ch: channel.Key,
+    ): telem.NumberSource => {
+      const source = new telem.RemoteFactory(client, BREAKER).create(
+        telem.channelSpacing({ channel: ch }),
+      ) as telem.NumberSource;
+      closers.push(() => source.cleanup?.());
+      return source;
+    };
+
+    const landed = async (source: telem.NumberSource): Promise<TimeSpan> => {
+      await expect.poll(() => source.value().status.variant, POLL).toBe("success");
+      return new TimeSpan(source.value().data);
+    };
+
+    const PERIOD = RATE.period;
+
+    interface Case {
+      name: string;
+      /** The pauses of the channel, each after a count of samples. */
+      pauses: Array<{ after: number; pause: TimeSpan }>;
+      /** The count of samples after the last pause. */
+      tail: number;
+      expected: TimeSpan;
+    }
+
+    it.each<Case>([
+      { name: "even stamps", pauses: [], tail: 50, expected: PERIOD },
+      {
+        name: "one outage",
+        pauses: [{ after: 50, pause: TimeSpan.minutes(1) }],
+        tail: 10,
+        expected: PERIOD,
+      },
+      {
+        name: "two outages",
+        pauses: [
+          { after: 20, pause: TimeSpan.minutes(1) },
+          { after: 20, pause: TimeSpan.minutes(2) },
+        ],
+        tail: 10,
+        expected: TimeSpan.minutes(1).add(PERIOD),
+      },
+      {
+        name: "an outage before the newest 100 samples",
+        pauses: [
+          { after: 20, pause: TimeSpan.minutes(1) },
+          { after: 20, pause: TimeSpan.minutes(2) },
+        ],
+        tail: 100,
+        expected: PERIOD,
+      },
+    ])("should read the usual gap of $name", async ({ pauses, tail, expected }) => {
+      const core = createCore();
+      const { key } = core.data[0];
+      pauses.forEach(({ after, pause }) => {
+        core.advance(PERIOD.mult(after));
+        core.pause([key], pause);
+      });
+      core.advance(PERIOD.mult(tail));
+      const spacing = await landed(createSpacing(connect(core), key));
+      expect(spacing).toEqual(expected);
+    });
+
+    it.each([
+      ["no sample", 0, TimeSpan.ZERO],
+      ["one sample", 1, TimeSpan.ZERO],
+      ["two samples", 2, TimeSpan.hours(1)],
+      ["three samples", 3, TimeSpan.hours(1)],
+    ])("should read a channel with %s", async (_, count, expected) => {
+      const period = TimeSpan.hours(1);
+      const core = createCore({
+        rate: 1 / period.seconds,
+        // The first sample is at the start, and the end leaves out the sample at it.
+        end: START.add(period.mult(count)),
+        now: START.add(period.mult(10)),
+      });
+      const source = createSpacing(connect(core), core.data[0].key);
+      expect(await landed(source)).toEqual(expected);
+      if (count === 0) expect(source.value().end).toBeUndefined();
+      else expect(source.value().end).toBeDefined();
+    });
+
+    it("should load until the stamps of the samples land", async () => {
+      const core = createCore();
+      const source = createSpacing(connect(core), core.data[0].key);
+      expect(source.value().status.variant).toBe("loading");
+      expect(await landed(source)).toEqual(PERIOD);
+    });
+
+    it("should follow the newest samples as they stream", async () => {
+      const core = createCore();
+      const { key } = core.data[0];
+      const source = createSpacing(connect(core), key);
+      await landed(source);
+      core.pause([key], TimeSpan.seconds(10));
+      core.advance(PERIOD);
+      core.pause([key], TimeSpan.seconds(10));
+      core.advance(PERIOD);
+      await expect
+        .poll(() => new TimeSpan(source.value().data), POLL)
+        .toEqual(TimeSpan.seconds(10).add(PERIOD));
+      expect(source.value().end).toEqual(newest(core, key).timeRange.end);
+    });
+
+    it("should read a calculated channel by its own samples", async () => {
+      const core = createCore({ derived: true });
+      const key = core.calculated?.key;
+      assert(key != null);
+      expect(await landed(createSpacing(connect(core), key))).toEqual(PERIOD);
+    });
+
+    it("should say that a read failed, then give the gap once one works", async () => {
+      const core = createCore();
+      let isDown = true;
+      const client = connect(core, {
+        readLatest: async (keys, count, tr) => {
+          if (isDown) throw new Error("history unavailable");
+          return await core.readLatestTimed(keys, count, tr);
+        },
+      });
+      const source = createSpacing(client, core.data[0].key);
+      source.value();
+      await expect.poll(() => source.value().status.variant, POLL).toBe("error");
+      isDown = false;
+      expect(await landed(source)).toEqual(PERIOD);
+    });
+
+    it("should read again after a cleanup", async () => {
+      const core = createCore();
+      const { key } = core.data[0];
+      const source = createSpacing(connect(core), key);
+      await landed(source);
+      source.cleanup?.();
+      expect(source.value().status.variant).toBe("loading");
+      expect(await landed(source)).toEqual(PERIOD);
+    });
+  });
+
+  describe("streaming", () => {
+    const createLine = (
+      core: SyntheticCore,
+      window: telem.ChannelDataProps["window"],
+    ): telem.ChannelData => {
+      const source = new telem.ChannelData(connect(core), {
+        channel: core.data[0].key,
+        window,
+      });
+      closers.push(() => source.cleanup());
+      return source;
+    };
+
+    const rolling = dynamicWindow(TimeSpan.seconds(30));
+    const past = staticWindow(HOME);
+
+    it.each([
+      ["a rolling window", rolling, true],
+      ["a range that still runs", staticWindow(new TimeRange(START, NOW.add(1))), true],
+      ["a past range", past, false],
+      ["a range that ends now", staticWindow(new TimeRange(START, NOW)), false],
+    ])("should tell whether %s takes samples", async (_, window, expected) => {
+      const source = createLine(createCore(), window);
+      expect(source.value().streaming).toBe(expected);
+      await expect.poll(() => source.value().status.variant, POLL).toBe("success");
+      expect(source.value().streaming).toBe(expected);
+    });
+
+    it("should stop taking samples once the range ends", async () => {
+      const core = createCore();
+      const end = NOW.add(TimeSpan.seconds(1));
+      const source = createLine(core, staticWindow(new TimeRange(START, end)));
+      expect(source.value().streaming).toBe(true);
+      core.advance(TimeSpan.seconds(1));
+      expect(source.value().streaming).toBe(false);
+    });
+
+    it.each([
+      ["a rolling window", rolling, true],
+      ["a past range", past, false],
+    ])("should tell it for a deleted channel in %s", async (_, window, expected) => {
+      const core = createCore();
+      const source = createLine(core, window);
+      source.value();
+      core.delete(core.data[0].key);
+      await expect.poll(() => source.value().status, POLL).toBe(telem.DELETED_STATUS);
+      expect(source.value().streaming).toBe(expected);
+    });
+
+    it("should give the end of the newest sample of a rolling window", async () => {
+      const core = createCore({ end: NOW.sub(TimeSpan.minutes(5)) });
+      const source = createLine(core, rolling);
+      expect(source.value().end).toBeUndefined();
+      await expect.poll(() => source.value().status.variant, POLL).toBe("success");
+      const { end } = newest(core, core.data[0].key).timeRange;
+      expect(source.value().end).toEqual(end);
+    });
+  });
+
   describe("disconnected", () => {
     it("should still create remote sources from a null-client factory", () => {
       const factory = telem.createFactory(null);

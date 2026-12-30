@@ -47,6 +47,41 @@ var _ = Describe("Unit literals in arithmetic", func() {
 	}
 
 	DescribeTable(
+		"Should wrap a conversion that does not fit a narrow integer",
+		expectI64,
+		Entry("i8 declaration", "a i8 min := 3\ns i8 s := a\nreturn i64(s)", -76),
+		Entry("negative i8", "a i8 min := -3\ns i8 s := a\nreturn i64(s)", 76),
+		Entry("u8", "a u8 min := 5\ns u8 s := a\nreturn i64(s)", 44),
+		Entry("i16", "a i16 min := 3\ns i16 ms := a\nreturn i64(s)", -16608),
+		Entry("u16", "a u16 min := 3\ns u16 ms := a\nreturn i64(s)", 48928),
+		Entry("u8 to i8", "a u8 min := 3\ns := i8 s(a)\nreturn i64(s)", -76),
+		Entry("i16 to i8", "a i16 min := 3\ns := i8 s(a)\nreturn i64(s)", -76),
+		Entry(
+			"a reassignment",
+			"a i8 min := 3\ns i8 s := 0s\ns = a\nreturn i64(s)",
+			-76,
+		),
+		Entry("the same as math", "a i8 := 3\ns := a * 60\nreturn i64(s)", -76),
+		Entry("a value in range", "a i8 min := 2\ns i8 s := a\nreturn i64(s)", 120),
+		Entry("a wider type", "a i8 min := 3\ns := i64 s(a)\nreturn i64(s)", 180),
+		Entry(
+			"not for a factor above the i32 range",
+			"a i8 min := 3\ns i8 ns := a\nreturn i64(s)",
+			127,
+		),
+		Entry(
+			"not for an operand of a quotient",
+			"a i8 min := 3\ns i8 s := 2\nreturn i64(a / s)",
+			90,
+		),
+		Entry(
+			"not in a comparison",
+			"a i8 min := 3\ns i8 s := 100\nif a > s {\nreturn 1\n}\nreturn 0",
+			1,
+		),
+	)
+
+	DescribeTable(
 		"Should scale an integer expression one time",
 		expectI64,
 		Entry("a literal times a number", "s i64 ms := 1s * 2\nreturn i64(s)", 2000),

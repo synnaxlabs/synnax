@@ -14,7 +14,7 @@ import {
   DataType,
   group,
   impact,
-  type project,
+  project,
   type resource,
   status,
   TimeSpan,
@@ -41,12 +41,16 @@ import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
 import { Impact } from "@/platform/impact";
 import { Modals } from "@/platform/modals";
+import { Session } from "@/session";
 
 const path = Channel.calculatedFormPath;
 
 export interface CalculatedModalParams {
   channelKey?: channel.Key;
-  /** The folder that a new channel sits in. Absent, it sits at the top. */
+  /**
+   * The folder that a new channel sits in. Absent, it sits at the top of the open
+   * project.
+   */
   group?: group.Key;
 }
 
@@ -152,9 +156,11 @@ const ExpressionEditor = ({
 const editorResource = (
   channelKey?: channel.Key,
   folder?: group.Key | null,
+  open?: project.Key,
 ): resource.ID | undefined => {
   if (primitive.isNonZero(channelKey)) return channel.resourceID(channelKey);
-  return folder == null ? undefined : group.resourceID(folder);
+  if (folder != null) return group.resourceID(folder);
+  return open == null ? undefined : project.resourceID(open);
 };
 
 interface UseProjectReturn {
@@ -163,20 +169,27 @@ interface UseProjectReturn {
   loading: boolean;
 }
 
-/** @returns the project of a stored channel, or the one that holds the folder. */
+/**
+ * @returns the project of a stored channel. For a new channel, the project that holds
+ * the folder, or the open project if there is no folder.
+ */
 const useProject = (
   channelKey?: channel.Key,
   folder?: group.Key | null,
+  open?: project.Key,
 ): UseProjectReturn => {
   const isEdit = primitive.isNonZero(channelKey);
   const stored = Channel.useResult(isEdit ? { key: channelKey } : null);
   const folders = Group.useResultAncestors(
     isEdit || folder == null ? null : { keys: [folder] },
   );
+  let project = open;
+  if (isEdit) project = stored.data?.project;
+  else if (folder != null)
+    project = folders.data?.find(({ parent }) => parent?.type === "project")?.parent
+      ?.key;
   return {
-    project:
-      stored.data?.project ??
-      folders.data?.find(({ parent }) => parent?.type === "project")?.parent?.key,
+    project,
     loading: stored.variant === "loading" || folders.variant === "loading",
   };
 };
@@ -192,6 +205,8 @@ const Calculated = ({
   const client = Synnax.use();
   const planRename = Impact.useDialog();
   const handleError = Status.useErrorHandler();
+  const open = Session.Project.useSelectOptionalSelected();
+  const initialValues = { ...Channel.ZERO_CALCULATED_FORM_VALUES, project: open };
   const {
     form,
     variant,
@@ -200,7 +215,7 @@ const Calculated = ({
     status: stat,
   } = Channel.useCalculatedForm({
     query: primitive.isZero(channelKey) ? null : { key: channelKey },
-    initialValues: { ...Channel.ZERO_CALCULATED_FORM_VALUES, group: initialFolder },
+    initialValues: { ...initialValues, group: initialFolder },
     afterSave: ({ reset, get }) => {
       // handleSave closes the editor of an edit, which can wait for a rename to apply.
       if (isEdit) return;
@@ -210,7 +225,7 @@ const Calculated = ({
         return;
       }
       // The next channel goes into the same folder.
-      reset({ ...Channel.ZERO_CALCULATED_FORM_VALUES, group: get(path.group).value });
+      reset({ ...initialValues, group: get(path.group).value });
       nameRef.current?.focus();
     },
   });
@@ -226,8 +241,8 @@ const Calculated = ({
   // types. Until its first answer, the picker lists the reads of the stored expression.
   const [typedReads, setTypedReads] = useState<string[] | null>(null);
   const folder = Form.useFieldValue(path.group, { optional: true, ctx: form });
-  const resource = editorResource(channelKey, folder);
-  const { project, loading: projectLoading } = useProject(channelKey, folder);
+  const resource = editorResource(channelKey, folder, open);
+  const { project, loading: projectLoading } = useProject(channelKey, folder, open);
   let primaryQuery: Channel.ListQuery | null = null;
   if (typedReads != null)
     primaryQuery = projectLoading ? null : readsQuery(typedReads, project);
@@ -289,7 +304,7 @@ const Calculated = ({
           {!isEdit && (
             <Form.Field path={path.group} label="Folder">
               {({ value, onChange }) => (
-                <FolderSelect value={value} onChange={onChange} />
+                <FolderSelect value={value} onChange={onChange} project={open} />
               )}
             </Form.Field>
           )}
@@ -337,7 +352,7 @@ const Calculated = ({
                 <Form.Field
                   path={path.operations[0].reset}
                   label="Reset channel"
-                  helpText="Resets the calculation when this boolean channel is triggered."
+                  helpText="Resets the calculation when this boolean channel is triggered"
                   grow
                 >
                   {({ value, onChange }) => (

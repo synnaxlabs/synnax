@@ -17,6 +17,7 @@
 #include "x/cpp/thread/rt/rt.h"
 
 #include "driver/common/common.h"
+#include "driver/common/holders.h"
 #include "driver/ethercat/engine/pool.h"
 #include "driver/task/task.h"
 
@@ -34,6 +35,8 @@ const std::string SCAN_TASK_TYPE = "ethercat_scan";
 
 class Factory final : public task::Factory {
     std::shared_ptr<engine::Pool> pool;
+    /// @brief the claims of the write tasks on their outputs.
+    common::OutputClaims outputs;
 
     [[nodiscard]] std::pair<common::ConfigureResult, x::errors::Error> configure_read(
         const std::shared_ptr<task::Context> &ctx,

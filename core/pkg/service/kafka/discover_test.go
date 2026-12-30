@@ -955,7 +955,7 @@ var _ = Describe("Discover", func() {
 			Expect(stat.Variant).To(Equal(status.VariantError))
 			Expect(
 				stat.Description,
-			).To(Equal("topics: must be non-empty: validation error"))
+			).To(Equal("topics: must be non-empty"))
 		})
 
 		It("Should name the broker of a cluster that it cannot reach",
@@ -991,7 +991,7 @@ var _ = Describe("Discover", func() {
 			}, &struct{}{})
 			Expect(stat.Variant).To(Equal(status.VariantError))
 			Expect(stat.Description).
-				To(Equal(fmt.Sprintf("topics: must not repeat %q: validation error", topic)))
+				To(Equal(fmt.Sprintf("topics: must not repeat %q", topic)))
 		})
 
 		It("Should report a topic that does not exist and read the rest",

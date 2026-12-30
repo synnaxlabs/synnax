@@ -32,6 +32,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/auth/oidc"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/session"
+	"github.com/synnaxlabs/synnax/pkg/api/auth/throttle"
 	"github.com/synnaxlabs/synnax/pkg/api/avatar"
 	"github.com/synnaxlabs/synnax/pkg/api/batch"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
@@ -85,6 +86,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/table"
 	"github.com/synnaxlabs/synnax/pkg/api/task"
 	tcpserver "github.com/synnaxlabs/synnax/pkg/api/tcp/server"
+	"github.com/synnaxlabs/synnax/pkg/api/text"
 	udpsocket "github.com/synnaxlabs/synnax/pkg/api/udp/socket"
 	"github.com/synnaxlabs/synnax/pkg/api/user"
 	"github.com/synnaxlabs/synnax/pkg/api/video"
@@ -356,6 +358,14 @@ type Transport struct {
 	ScaleDelete   freighter.UnaryServer[scale.DeleteRequest, struct{}]
 	// ScaleDispatch applies path actions to a scale.
 	ScaleDispatch freighter.UnaryServer[scale.DispatchRequest, scale.DispatchResponse]
+	// TEXT STYLE
+	TextStyleCreate   freighter.UnaryServer[text.CreateRequest, text.CreateResponse]
+	TextStyleRetrieve freighter.UnaryServer[text.RetrieveRequest, text.RetrieveResponse]
+	TextStyleDelete   freighter.UnaryServer[text.DeleteRequest, struct{}]
+	// TextStyleDispatch applies path actions to a text style.
+	TextStyleDispatch freighter.UnaryServer[text.DispatchRequest, text.DispatchResponse]
+	// TextStyleRetrieveBuiltins returns the shipped values of the built-in text styles.
+	TextStyleRetrieveBuiltins freighter.UnaryServer[struct{}, text.RetrieveBuiltinsResponse]
 	// RACK
 	RackCreate   freighter.UnaryServer[rack.CreateRequest, rack.CreateResponse]
 	RackRetrieve freighter.UnaryServer[rack.RetrieveRequest, rack.RetrieveResponse]
@@ -368,6 +378,8 @@ type Transport struct {
 	TaskDelete   freighter.UnaryServer[task.DeleteRequest, struct{}]
 	// TaskDispatch applies path actions to a task.
 	TaskDispatch freighter.UnaryServer[task.DispatchRequest, task.DispatchResponse]
+	// TaskProvision creates or edits a task and makes the channels that it leaves out.
+	TaskProvision freighter.UnaryServer[task.ProvisionRequest, task.ProvisionResponse]
 	// TaskTare stores and removes the tares of a task.
 	TaskTare freighter.UnaryServer[task.TareRequest, struct{}]
 	// NI DEVICE
@@ -375,6 +387,7 @@ type Transport struct {
 	NIDeviceRetrieve freighter.UnaryServer[nidevice.RetrieveRequest, nidevice.RetrieveResponse]
 	NIDeviceDispatch freighter.UnaryServer[nidevice.DispatchRequest, nidevice.DispatchResponse]
 	NIDeviceDelete   freighter.UnaryServer[nidevice.DeleteRequest, struct{}]
+	NIDeviceReplace  freighter.UnaryServer[nidevice.ReplaceRequest, struct{}]
 
 	// NI CHASSIS
 	NIChassisCreate   freighter.UnaryServer[nichassis.CreateRequest, nichassis.CreateResponse]
@@ -385,7 +398,7 @@ type Transport struct {
 	// OPC UA SERVER
 	OPCUAServerCreate   freighter.UnaryServer[server.CreateRequest, server.CreateResponse]
 	OPCUAServerRetrieve freighter.UnaryServer[server.RetrieveRequest, server.RetrieveResponse]
-	OPCUAServerDispatch freighter.UnaryServer[server.DispatchRequest, server.DispatchResponse]
+	OPCUAServerDispatch freighter.UnaryServer[server.DispatchRequest, struct{}]
 	OPCUAServerDelete   freighter.UnaryServer[server.DeleteRequest, struct{}]
 
 	// HTTP SERVER
@@ -397,17 +410,15 @@ type Transport struct {
 		httpserver.RetrieveRequest,
 		httpserver.RetrieveResponse,
 	]
-	HTTPServerDispatch freighter.UnaryServer[
-		httpserver.DispatchRequest,
-		httpserver.DispatchResponse,
-	]
-	HTTPServerDelete freighter.UnaryServer[httpserver.DeleteRequest, struct{}]
+	HTTPServerDispatch freighter.UnaryServer[httpserver.DispatchRequest, struct{}]
+	HTTPServerDelete   freighter.UnaryServer[httpserver.DeleteRequest, struct{}]
 
 	// LABJACK DEVICE
 	LabJackDeviceCreate   freighter.UnaryServer[labjackdevice.CreateRequest, labjackdevice.CreateResponse]
 	LabJackDeviceRetrieve freighter.UnaryServer[labjackdevice.RetrieveRequest, labjackdevice.RetrieveResponse]
 	LabJackDeviceDispatch freighter.UnaryServer[labjackdevice.DispatchRequest, labjackdevice.DispatchResponse]
 	LabJackDeviceDelete   freighter.UnaryServer[labjackdevice.DeleteRequest, struct{}]
+	LabJackDeviceReplace  freighter.UnaryServer[labjackdevice.ReplaceRequest, struct{}]
 
 	// ETHERCAT MASTER
 	EtherCATMasterCreate   freighter.UnaryServer[ethercatmaster.CreateRequest, ethercatmaster.CreateResponse]
@@ -420,6 +431,7 @@ type Transport struct {
 	EtherCATSlaveRetrieve freighter.UnaryServer[ethercatslave.RetrieveRequest, ethercatslave.RetrieveResponse]
 	EtherCATSlaveDispatch freighter.UnaryServer[ethercatslave.DispatchRequest, ethercatslave.DispatchResponse]
 	EtherCATSlaveDelete   freighter.UnaryServer[ethercatslave.DeleteRequest, struct{}]
+	EtherCATSlaveReplace  freighter.UnaryServer[ethercatslave.ReplaceRequest, struct{}]
 
 	// MQTT BROKER
 	MQTTBrokerCreate freighter.UnaryServer[
@@ -667,6 +679,7 @@ type Layer struct {
 	Color           *color.Service
 	Enumeration     *enumeration.Service
 	Scale           *scale.Service
+	Text            *text.Service
 	Calculation     *calculation.Service
 	Rack            *rack.Service
 	Task            *task.Service
@@ -956,6 +969,13 @@ func (l *Layer) BindTo(t Transport) {
 		t.ScaleDelete,
 		t.ScaleDispatch,
 
+		// TEXT STYLE
+		t.TextStyleCreate,
+		t.TextStyleRetrieve,
+		t.TextStyleDelete,
+		t.TextStyleDispatch,
+		t.TextStyleRetrieveBuiltins,
+
 		// RACK
 		t.RackCreate,
 		t.RackRetrieve,
@@ -967,6 +987,7 @@ func (l *Layer) BindTo(t Transport) {
 		t.TaskRetrieve,
 		t.TaskDelete,
 		t.TaskDispatch,
+		t.TaskProvision,
 		t.TaskTare,
 
 		// NI DEVICE
@@ -974,6 +995,7 @@ func (l *Layer) BindTo(t Transport) {
 		t.NIDeviceRetrieve,
 		t.NIDeviceDispatch,
 		t.NIDeviceDelete,
+		t.NIDeviceReplace,
 
 		// NI CHASSIS
 		t.NIChassisCreate,
@@ -1015,6 +1037,7 @@ func (l *Layer) BindTo(t Transport) {
 		t.LabJackDeviceRetrieve,
 		t.LabJackDeviceDispatch,
 		t.LabJackDeviceDelete,
+		t.LabJackDeviceReplace,
 		// MQTT BROKER
 		t.MQTTBrokerCreate,
 		t.MQTTBrokerRetrieve,
@@ -1031,6 +1054,7 @@ func (l *Layer) BindTo(t Transport) {
 		t.EtherCATSlaveRetrieve,
 		t.EtherCATSlaveDispatch,
 		t.EtherCATSlaveDelete,
+		t.EtherCATSlaveReplace,
 
 		// GIT REMOTE
 		t.GitRemoteCreate,
@@ -1448,6 +1472,13 @@ func (l *Layer) BindTo(t Transport) {
 	t.ScaleDelete.BindHandler(bind.Write(l.binder, l.Scale.Delete))
 	t.ScaleDispatch.BindHandler(bind.Write(l.binder, l.Scale.Dispatch))
 
+	// TEXT STYLE
+	bind.Create(l.binder, t.TextStyleCreate, l.Text.Create, l.Text.Replay())
+	bind.Retrieve(l.binder, t.TextStyleRetrieve, l.Text.Retrieve)
+	t.TextStyleDelete.BindHandler(bind.Write(l.binder, l.Text.Delete))
+	t.TextStyleDispatch.BindHandler(bind.Write(l.binder, l.Text.Dispatch))
+	t.TextStyleRetrieveBuiltins.BindHandler(l.Text.RetrieveBuiltins)
+
 	// RACK
 	bind.Create(l.binder, t.RackCreate, l.Rack.Create, l.Rack.Replay())
 	bind.Retrieve(l.binder, t.RackRetrieve, l.Rack.Retrieve)
@@ -1461,6 +1492,7 @@ func (l *Layer) BindTo(t Transport) {
 		bind.WritePrepared(l.binder, l.Task.PrepareDelete, l.Task.Delete),
 	)
 	t.TaskDispatch.BindHandler(bind.Write(l.binder, l.Task.Dispatch))
+	t.TaskProvision.BindHandler(bind.Write(l.binder, l.Task.Provision))
 	t.TaskTare.BindHandler(bind.Write(l.binder, l.Task.Tare))
 
 	// NI DEVICE
@@ -1468,6 +1500,7 @@ func (l *Layer) BindTo(t Transport) {
 	bind.Retrieve(l.binder, t.NIDeviceRetrieve, l.NIDevice.Retrieve)
 	t.NIDeviceDispatch.BindHandler(bind.Write(l.binder, l.NIDevice.Dispatch))
 	t.NIDeviceDelete.BindHandler(bind.Write(l.binder, l.NIDevice.Delete))
+	t.NIDeviceReplace.BindHandler(bind.Write(l.binder, l.NIDevice.Replace))
 
 	// NI CHASSIS
 	bind.Create(l.binder, t.NIChassisCreate, l.NIChassis.Create, l.NIChassis.Replay())
@@ -1543,6 +1576,7 @@ func (l *Layer) BindTo(t Transport) {
 		bind.Write(l.binder, l.LabJackDevice.Dispatch),
 	)
 	t.LabJackDeviceDelete.BindHandler(bind.Write(l.binder, l.LabJackDevice.Delete))
+	t.LabJackDeviceReplace.BindHandler(bind.Write(l.binder, l.LabJackDevice.Replace))
 	// MQTT BROKER
 	bind.Create(
 		l.binder,
@@ -1576,6 +1610,7 @@ func (l *Layer) BindTo(t Transport) {
 	bind.Retrieve(l.binder, t.EtherCATSlaveRetrieve, l.EtherCATSlave.Retrieve)
 	t.EtherCATSlaveDispatch.BindHandler(bind.Write(l.binder, l.EtherCATSlave.Dispatch))
 	t.EtherCATSlaveDelete.BindHandler(bind.Write(l.binder, l.EtherCATSlave.Delete))
+	t.EtherCATSlaveReplace.BindHandler(l.EtherCATSlave.ReplaceHandler(l.binder))
 
 	// GIT REMOTE
 	bind.Create(l.binder, t.GitRemoteCreate, l.GitRemote.Create, l.GitRemote.Replay())
@@ -1672,7 +1707,9 @@ func (l *Layer) BindTo(t Transport) {
 	bind.Retrieve(l.binder, t.StatusRetrieve, l.Status.Retrieve)
 	t.StatusDelete.BindHandler(bind.Write(l.binder, l.Status.Delete))
 	t.StatusDispatch.BindHandler(bind.Write(l.binder, l.Status.Dispatch))
-	t.StatusSetByKeyOrName.BindHandler(bind.Write(l.binder, l.Status.SetByKeyOrName))
+	t.StatusSetByKeyOrName.BindHandler(
+		bind.WriteRights(l.binder, l.Status.SetByKeyOrName),
+	)
 
 	// VIEW
 	bind.Create(l.binder, t.ViewCreate, l.View.Create, l.View.Replay())
@@ -1758,10 +1795,15 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Owned:             append(panel.OwnedTables(), certificate.OwnedTables()...),
 		OwnedPlaces:       panel.OwnedPlaces(),
 		Carriers:          project.Carriers(),
-		Mirrors:           append(svcchannel.MirrorTables(), git.MirrorTables()...),
-		Compound:          calculation.CompoundTables(),
-		Vouched:           secret.Vouched(cfg.Service.Certificate),
-		Holders:           cfg.Service.TaskHolders,
+		Mirrors: slices.Concat(
+			svcchannel.MirrorTables(),
+			git.MirrorTables(),
+			auth.MirrorTables(),
+		),
+		Compound: calculation.CompoundTables(),
+		Shipped:  text.ShippedRecords(),
+		Vouched:  secret.Vouched(cfg.Service.Certificate),
+		Holders:  cfg.Service.TaskHolders,
 	}); err != nil {
 		return nil, err
 	}
@@ -1772,11 +1814,16 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	}); err != nil {
 		return nil, err
 	}
+	passwordThrottle, err := throttle.New()
+	if err != nil {
+		return nil, err
+	}
 	if l.Session, err = session.NewService(session.ServiceConfig{
 		DB:       cfg.Distribution.DB,
 		Auth:     cfg.Service.Auth,
 		Password: cfg.Service.Password,
 		User:     cfg.Service.User,
+		Throttle: passwordThrottle,
 	}); err != nil {
 		return nil, err
 	}
@@ -1793,6 +1840,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Password:     cfg.Service.Password,
 		User:         cfg.Service.User,
 		RBAC:         cfg.Service.RBAC,
+		Throttle:     passwordThrottle,
 		RootUsername: cfg.RootUsername,
 	}); err != nil {
 		return nil, err
@@ -1847,6 +1895,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Calculation:     cfg.Service.Calculation,
 		RBAC:            cfg.Service.RBAC,
 		Records:         cfg.Service.Signals.Records(),
+		Shipped:         text.ShippedRecords(),
 		Errors:          cfg.Errors,
 		User:            cfg.Service.User,
 		APIKey:          cfg.Service.APIKey,
@@ -1996,6 +2045,11 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	}); err != nil {
 		return nil, err
 	}
+	if l.Text, err = text.NewService(text.ServiceConfig{
+		Text: cfg.Service.Text,
+	}); err != nil {
+		return nil, err
+	}
 	if l.Calculation, err = calculation.NewService(calculation.ServiceConfig{
 		Calculation: cfg.Service.Calculation,
 		Status:      cfg.Service.Status,
@@ -2012,11 +2066,12 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		return nil, err
 	}
 	if l.Task, err = task.NewService(task.ServiceConfig{
-		DB:      cfg.Distribution.DB,
-		Task:    cfg.Service.Task,
-		Status:  cfg.Service.Status,
-		RBAC:    cfg.Service.RBAC,
-		Stopper: cfg.Service.TaskStopper,
+		DB:        cfg.Distribution.DB,
+		Task:      cfg.Service.Task,
+		Status:    cfg.Service.Status,
+		RBAC:      cfg.Service.RBAC,
+		Stopper:   cfg.Service.TaskStopper,
+		Provision: cfg.Service.TaskProvision,
 	}); err != nil {
 		return nil, err
 	}
@@ -2033,8 +2088,10 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		return nil, err
 	}
 	if l.EtherCATSlave, err = ethercatslave.NewService(ethercatslave.ServiceConfig{
-		Slave:  cfg.Service.EtherCAT.Slaves,
-		Status: cfg.Service.Status,
+		EtherCAT: cfg.Service.EtherCAT,
+		Task:     cfg.Service.Task,
+		Status:   cfg.Service.Status,
+		Stopper:  cfg.Service.TaskStopper,
 	}); err != nil {
 		return nil, err
 	}

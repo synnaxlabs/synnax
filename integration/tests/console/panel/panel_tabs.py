@@ -52,7 +52,7 @@ class PanelTabs(ConsoleCase):
         self.console.layout.wait_for_tab(self.table_name)
 
     def test_move_tab_to_new_panel(self) -> None:
-        """The picker's "New panel" entry mints a panel named after the tab."""
+        """The picker's "Create panel" entry mints a panel named after the tab."""
         self.log("Moving a tab to a minted panel")
         self.console.panels.move_tab_to_panel(self.table_name, None)
 

@@ -63,6 +63,9 @@ export interface KeyParams {
 
 export const useAllNodes = Scope.bindHook(createSelector(({ nodes }) => nodes));
 
+/** @returns the project of the schematic, if it has one. */
+export const useProject = Scope.bindHook(createSelector(({ project }) => project));
+
 export const useAllEdges = Scope.bindHook(createSelector(({ edges }) => edges));
 
 // Entry equality keeps the record's reference stable across edits that change no

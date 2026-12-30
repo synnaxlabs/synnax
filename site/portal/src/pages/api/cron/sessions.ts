@@ -9,6 +9,7 @@
 
 import type { APIRoute } from "astro";
 
+import { authorized } from "@/bearer";
 import { IDLE_MS } from "@/server/analytics";
 import { isInternal } from "@/server/directory";
 import { recap } from "@/server/slack";
@@ -27,7 +28,7 @@ const CLERK_USER = "user_";
  */
 export const GET: APIRoute = async (context) => {
   const { portal } = context.locals;
-  if (context.request.headers.get("authorization") !== `Bearer ${portal.cronSecret}`)
+  if (!authorized(context.request, portal.cronSecret))
     return new Response("Unauthorized", { status: 401 });
   const slot = Math.floor(portal.now().getTime() / PERIOD_MS) * PERIOD_MS;
   const to = new Date(slot - IDLE_MS);

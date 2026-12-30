@@ -52,10 +52,8 @@ type Content =
 const CATEGORIES: Record<Exclude<Field, Content>, Key> = {
   textColor: "style",
   fillColor: "style",
+  textStyle: "style",
   level: "style",
-  weight: "style",
-  align: "style",
-  location: "style",
   sparkline: "style",
   precision: "telemetry",
   notation: "telemetry",

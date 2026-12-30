@@ -24,6 +24,8 @@ type Table struct {
 	Imports   set.Set[string]
 	redirects map[string]string
 	Types     []Type
+	// Constants are the constants that the schemas declare, in order.
+	Constants []Constant
 }
 
 func NewTable() *Table {

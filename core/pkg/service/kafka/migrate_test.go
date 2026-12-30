@@ -16,9 +16,11 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	icdtestutil "github.com/synnaxlabs/synnax/pkg/service/icd/testutil"
@@ -53,9 +55,13 @@ var _ = Describe("ICDMigration", func() {
 		}
 	})
 
-	// stage stores a config that the task named name owns, with its records staged as
-	// v1.ReadMigration stages them. Its field has enums as its enum values.
-	stage := func(ctx SpecContext, name string, enums ...payload.EnumEntry) uuid.UUID {
+	// stageRecords stores a config that the task named name owns, with records staged
+	// as v1.ReadMigration stages them.
+	stageRecords := func(
+		ctx SpecContext,
+		name string,
+		records ...v1.InlineRecord,
+	) uuid.UUID {
 		GinkgoHelper()
 		key := uuid.New()
 		Expect(gorp.WrapWriter[uuid.UUID, *kafka.ReadConfig](db).Set(
@@ -66,23 +72,25 @@ var _ = Describe("ICDMigration", func() {
 				Records: []kafka.ReadRecord{},
 			}}},
 		)).To(Succeed())
-		b := MustSucceed(json.Marshal(v1.InlineRead{
-			Topic: "plant",
-			Records: []v1.InlineRecord{{
-				Key:       "r1",
-				RecordKey: "pump",
-				Fields: []v1.ReadField{{
-					Key:        "level",
-					Name:       "level",
-					Pointer:    "/level",
-					DataType:   telem.Float64T,
-					EnumValues: enums,
-				}},
-			}},
-		}))
+		b := MustSucceed(json.Marshal(v1.InlineRead{Topic: "plant", Records: records}))
 		Expect(db.Set(ctx, v1.StagedRecordsKVKey(key), b)).To(Succeed())
 		names[key] = name
 		return key
+	}
+	// stage stages one record whose field has enums as its enum values.
+	stage := func(ctx SpecContext, name string, enums ...payload.EnumEntry) uuid.UUID {
+		GinkgoHelper()
+		return stageRecords(ctx, name, v1.InlineRecord{
+			Key:       "r1",
+			RecordKey: "pump",
+			Fields: []v1.ReadField{{
+				Key:        "level",
+				Name:       "level",
+				Pointer:    "/level",
+				DataType:   telem.Float64T,
+				EnumValues: enums,
+			}},
+		})
 	}
 	run := func(ctx SpecContext) error {
 		return db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -147,6 +155,76 @@ var _ = Describe("ICDMigration", func() {
 			enumeration.Entry{Value: 1, Name: "LOW"},
 			enumeration.Entry{Value: 2, Name: "HIGH"},
 		)
+	})
+
+	Describe("Disabled fields", func() {
+		var on, off channel.Channel
+		BeforeEach(func(ctx SpecContext) {
+			on = createChannel(ctx, telem.Float64T)
+			off = createChannel(ctx, telem.Float64T)
+		})
+		field := func(pointer string, ch channel.Key, disabled bool) v1.ReadField {
+			return v1.ReadField{
+				Key:      pointer,
+				Name:     pointer,
+				Pointer:  pointer,
+				DataType: telem.Float64T,
+				Channel:  ch,
+				Disabled: disabled,
+			}
+		}
+		channelsOf := func(bindings []icd.ReadBinding) []channel.Key {
+			return lo.Map(bindings, func(b icd.ReadBinding, _ int) channel.Key {
+				return b.Channel
+			})
+		}
+		// lift moves records into an ICD, and returns the records of the config.
+		lift := func(ctx SpecContext, records ...v1.InlineRecord) []kafka.ReadRecord {
+			GinkgoHelper()
+			key := stageRecords(ctx, uuid.New().String(), records...)
+			Expect(run(ctx)).To(Succeed())
+			return read(ctx, key).Topics[0].Records
+		}
+
+		It("Should keep the channel of a disabled field beside an enabled one", func(
+			ctx SpecContext,
+		) {
+			rm := lift(ctx, v1.InlineRecord{Key: "r1", Fields: []v1.ReadField{
+				field("/on", on.Key(), false), field("/off", off.Key(), true),
+			}})[0].Messages[0]
+			Expect(channelsOf(rm.Bindings)).To(Equal([]channel.Key{on.Key()}))
+			Expect(channelsOf(rm.DisabledBindings)).To(Equal([]channel.Key{off.Key()}))
+		})
+
+		It("Should keep the channel of the only field of a record, which it disables",
+			func(ctx SpecContext) {
+				records := lift(
+					ctx,
+					v1.InlineRecord{Key: "r1", Fields: []v1.ReadField{
+						field("/on", on.Key(), false),
+					}},
+					v1.InlineRecord{
+						Key:       "r2",
+						RecordKey: "pump",
+						Fields:    []v1.ReadField{field("/off", off.Key(), true)},
+					},
+				)
+				Expect(records[0].Disabled).To(BeFalse())
+				Expect(records[1].Disabled).To(BeTrue())
+				rm := records[1].Messages[0]
+				Expect(rm.Bindings).To(BeEmpty())
+				Expect(channelsOf(rm.DisabledBindings)).
+					To(Equal([]channel.Key{off.Key()}))
+			},
+		)
+
+		It("Should drop a channel that does not exist", func(ctx SpecContext) {
+			rm := lift(ctx, v1.InlineRecord{Key: "r1", Fields: []v1.ReadField{
+				field("/on", on.Key(), false), field("/gone", 999999, true),
+			}})[0].Messages[0]
+			Expect(channelsOf(rm.Bindings)).To(Equal([]channel.Key{on.Key()}))
+			Expect(rm.DisabledBindings).To(BeEmpty())
+		})
 	})
 })
 

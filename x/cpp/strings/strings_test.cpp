@@ -167,6 +167,21 @@ TEST(Trim, ViewIntoArgument) {
     EXPECT_EQ(trimmed.size(), 3);
 }
 
+/// @brief it should remove each Unicode whitespace character from both ends.
+TEST(TrimUnicode, RemovesWhitespaceAtTheEnds) {
+    for (const auto c: x::strings::UNICODE_WHITESPACE) {
+        const std::string pad(c);
+        EXPECT_EQ(x::strings::trim_unicode(pad + pad + "a b" + pad + "\t"), "a b");
+        EXPECT_EQ(x::strings::trim_unicode(pad), "");
+    }
+}
+
+/// @brief it should keep inner whitespace and other characters of more than one byte.
+TEST(TrimUnicode, KeepsOtherCharacters) {
+    for (const std::string s: {"", "a", "a\xC2\xA0z", "\xC3\xA0", "\xE2\x80\x8B"})
+        EXPECT_EQ(x::strings::trim_unicode(s), s);
+}
+
 /// @brief it should remove a trailing line feed.
 TEST(TrimTrailingLineBreaks, RemovesLineFeed) {
     EXPECT_EQ(x::strings::trim_trailing_line_breaks("value\n"), "value");
@@ -308,4 +323,29 @@ TEST(FormatFloat, RoundTrip) {
             ASSERT_EQ(std::bit_cast<std::uint32_t>(p32), bits32) << t32;
         }
     }
+}
+
+/// @brief it should capitalize the first word, with or without punctuation after it.
+TEST(StartSentence, CapitalizesWord) {
+    EXPECT_EQ(x::strings::start_sentence("failed to open"), "Failed to open");
+    EXPECT_EQ(x::strings::start_sentence("timeout"), "Timeout");
+    EXPECT_EQ(x::strings::start_sentence("timeout."), "Timeout.");
+    EXPECT_EQ(x::strings::start_sentence("name: required"), "Name: required");
+    EXPECT_EQ(x::strings::start_sentence("can't reach it"), "Can't reach it");
+}
+
+/// @brief it should keep text that starts with a value or already has a capital.
+TEST(StartSentence, KeepsOtherText) {
+    for (const std::string text:
+         {"",
+          "Already",
+          "\"pump\" is taken",
+          "can0 is down",
+          "/etc does not exist",
+          "https://core:9090 did not answer",
+          "nginx.exe holds the port",
+          "channels.0: required",
+          "iOS is not supported",
+          "5 is out of range"})
+        EXPECT_EQ(x::strings::start_sentence(text), text);
 }

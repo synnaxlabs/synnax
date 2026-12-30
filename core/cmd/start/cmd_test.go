@@ -377,6 +377,51 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 		})
 	})
 
+	Describe("Background disk work", func() {
+		DescribeTable("Should give the storage layer the settings",
+			func(ctx SpecContext, set func(), disabled bool, rate telem.Size) {
+				configureCore()
+				set()
+				core, logs := observer.New(zapcore.DebugLevel)
+				c := newCore(start.CoreConfig{
+					Instrumentation: alamos.New("start", alamos.WithLogger(MustSucceed(
+						alamos.NewLogger(alamos.LoggerConfig{ZapLogger: zap.New(core)}),
+					))),
+				})
+				errs := runCore(ctx, c)
+				Eventually(c.Ready()).WithTimeout(startTimeout).Should(BeClosed())
+				configs := logs.FilterFieldKey("compression_disabled").All()
+				Expect(configs).To(HaveLen(1))
+				Expect(configs[0].ContextMap()).To(And(
+					HaveKeyWithValue("compression_disabled", disabled),
+					HaveKeyWithValue("background_disk_rate", rate.String()),
+				))
+				c.Stop()
+				Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
+			},
+			Entry("by default", func() {}, false, 64*telem.Megabyte),
+			Entry("that the flags set", func() {
+				viper.Set(start.FlagNoCompression, true)
+				viper.Set(start.FlagBackgroundDiskRate, 20)
+			}, true, 20*telem.Megabyte),
+		)
+
+		DescribeTable("Should reject a rate that is not positive", func(rate int) {
+			viper.Set(start.FlagInsecure, true)
+			viper.Set(start.FlagBackgroundDiskRate, rate)
+			cfg := MustSucceed(
+				start.GetCoreConfigFromViper(alamos.Instrumentation{}, ""),
+			)
+			Expect(cfg.Validate()).To(And(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("background_disk_rate: must be positive")),
+			))
+		},
+			Entry("zero", 0),
+			Entry("negative", -1),
+		)
+	})
+
 	Describe("Disk reserve", func() {
 		It(
 			"Should leave the reserve to the storage layer when the flag is unset",

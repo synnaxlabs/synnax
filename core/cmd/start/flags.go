@@ -22,6 +22,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/security"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/idempotency"
+	"github.com/synnaxlabs/synnax/pkg/storage"
+	"github.com/synnaxlabs/x/telem"
 )
 
 // DefaultUsername is the username of the root user when no setting gives another.
@@ -65,6 +67,8 @@ const (
 	FlagNoUpdateBackup               = "no-update-backup"
 	FlagCheckReads                   = "check-reads"
 	FlagDiskReserve                  = "disk-reserve"
+	FlagNoCompression                = "no-compression"
+	FlagBackgroundDiskRate           = "background-disk-rate"
 )
 
 const (
@@ -149,6 +153,20 @@ func AddFlags(cmd *cobra.Command) {
 			"values and control go on, and saving starts again once the disk has room. "+
 			"Zero never stops it and never warns. The default on a disk under 20 GB is "+
 			"5 % of the disk",
+	)
+	cmd.Flags().Bool(
+		FlagNoCompression,
+		false,
+		"Leave new telemetry uncompressed on the disk. Compressed telemetry still "+
+			"reads. A later start without the flag compresses what this one left. When "+
+			"very much telemetry waits, some of it stays uncompressed for good",
+	)
+	cmd.Flags().Int64(
+		FlagBackgroundDiskRate,
+		int64(storage.DefaultBackgroundDiskRate/telem.Megabyte),
+		"Most megabytes a second that the background work on stored telemetry reads: "+
+			"the compression, and the copies that free the space of deleted "+
+			"telemetry. It writes no more than it reads",
 	)
 	cmd.Flags().Bool(
 		FlagStopOnStdinClose,

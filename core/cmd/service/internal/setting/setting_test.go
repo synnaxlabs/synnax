@@ -105,6 +105,14 @@ var _ = Describe("Parse", func() {
 			"disk-reserve", "2GB"),
 		Entry("a reserve that is too large", "disk-reserve is a number of megabytes",
 			"disk-reserve", "4294967296"),
+		Entry("compression that is true", "compression is on or off",
+			"compression", "true"),
+		Entry("a background rate of 0",
+			"background-disk-rate is a number of megabytes from 1, or default",
+			"background-disk-rate", "0"),
+		Entry("a background rate with a unit",
+			"background-disk-rate is a number of megabytes",
+			"background-disk-rate", "20MB"),
 		Entry("a Driver in capital letters", "driver is on or off", "driver", "ON"),
 		Entry("a log that is true", "verbose is on or off", "verbose", "true"),
 		Entry("updates from the Console that are true",
@@ -119,6 +127,8 @@ var _ = Describe("Parse", func() {
 		Entry("encryption", true, "encryption", "on"),
 		Entry("the networks", true, "networks", "none"),
 		Entry("the reserve", true, "disk-reserve", "2000"),
+		Entry("compression", true, "compression", "off"),
+		Entry("the background rate", true, "background-disk-rate", "20"),
 		Entry("the Driver", true, "driver", "off"),
 		Entry("the log", true, "verbose", "on"),
 		Entry("updates from the Console", false, "console-updates", "on"),
@@ -494,6 +504,13 @@ var _ = Describe("Changes", func() {
 				"disk-reserve: \"500\"\n", "disk-reserve: 0\n"),
 			Entry("the reserve that the Core picks", "disk-reserve", "default",
 				"disk-reserve: 500\n", ""),
+			Entry("no compression", "compression", "off", "", "no-compression: true\n"),
+			Entry("compression", "compression", "on",
+				"no-compression: true\n", "no-compression: false\n"),
+			Entry("a background rate", "background-disk-rate", "20",
+				"background-disk-rate: 64\n", "background-disk-rate: 20\n"),
+			Entry("the background rate that the Core picks", "background-disk-rate",
+				"default", "background-disk-rate: 20\n", ""),
 		)
 
 		It("Should say when only the last state has the old value", func(
@@ -522,6 +539,9 @@ var _ = Describe("Changes", func() {
 			Entry("a short log", "verbose", "off", ""),
 			Entry("a reserve", "disk-reserve", "500", "disk-reserve: 500\n"),
 			Entry("the reserve that the Core picks", "disk-reserve", "default", ""),
+			Entry("compression", "compression", "on", ""),
+			Entry("the background rate that the Core picks",
+				"background-disk-rate", "default", ""),
 		)
 
 		It("Should name the reserve that the Core picks after a failed start", func(

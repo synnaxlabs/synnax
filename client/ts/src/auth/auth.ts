@@ -252,7 +252,8 @@ export interface RedeemInviteWithPasswordParams extends Omit<
  * @throws {RepeatedUsernameError} when another user or the Core's root user has the
  * username.
  * @throws {PasswordExistsError} when the user already has a password.
- * @throws {ValidationError} when the Core does not accept the password method.
+ * @throws {ValidationError} when the Core does not accept the password method, or the
+ * password is too common.
  * @throws {Error} when the username is empty or the password does not have 15 to 256
  * characters. The client checks both before it sends the request.
  * @throws {Unreachable} if the Core cannot be reached.

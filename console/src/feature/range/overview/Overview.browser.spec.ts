@@ -17,8 +17,13 @@ import { assert, describe, expect, it } from "vitest";
 
 import { Range } from "@/feature/range";
 import { preloadOverview, renderOverview } from "@/feature/range/overview/testutil";
+import { findDownloadDialog } from "@/platform/framer/testutil";
 import { createTestLabel } from "@/platform/label/testutil";
-import { createTestRange, rangeColorBeside } from "@/platform/range/testutil";
+import {
+  createTestRange,
+  createTestRangeName,
+  rangeColorBeside,
+} from "@/platform/range/testutil";
 import {
   createTestClientWithGrants,
   findTagCloseButton,
@@ -180,7 +185,8 @@ describe("range/overview", () => {
       const rng = await createTestRange(client);
       await renderOverview(rng.key);
       fireEvent.click(await screen.findByRole("button", { name: "Download data" }));
-      await screen.findByText(`Download data for ${rng.name}`);
+      const dialog = await findDownloadDialog();
+      await within(dialog).findByRole("button", { name: `Range ${rng.name}` });
     });
 
     it("should offer the exports in the more menu and close it on a pick", async () => {
@@ -196,7 +202,8 @@ describe("range/overview", () => {
         );
       const pick = async (name: string): Promise<void> => {
         fireEvent.click(await screen.findByRole("button", { name: "More" }));
-        fireEvent.click(await screen.findByRole("menuitem", { name }));
+        const menu = await screen.findByRole("dialog", { name: "Range actions" });
+        fireEvent.click(await within(menu).findByRole("menuitem", { name }));
         await waitFor(() => expect(screen.queryByRole("menuitem")).toBeNull());
       };
       await pick("Copy Python code");
@@ -220,7 +227,8 @@ describe("range/overview", () => {
         ),
       );
       await pick("Download data");
-      await screen.findByText(`Download data for ${rng.name}`);
+      const dialog = await findDownloadDialog();
+      await within(dialog).findByRole("button", { name: `Range ${rng.name}` });
     });
 
     it("should set the color of the range from its swatch", async () => {
@@ -383,6 +391,44 @@ describe("range/overview", () => {
       await renderOverview(parent.key, createTestClient());
       await screen.findByRole("listitem", { name: child.name });
       expect(screen.getByRole("button", { name: "Now" })).toBeTruthy();
+    });
+
+    it("should create the child of an ended range with the time of its parent", async () => {
+      const parent = await createTestRange(client);
+      await renderOverview(parent.key);
+      fireEvent.click(await screen.findByRole("button", { name: "Child range" }));
+      const name = createTestRangeName(client, "child");
+      fireEvent.change(await screen.findByLabelText("Range name"), {
+        target: { value: name },
+      });
+      fireEvent.click(await screen.findByRole("button", { name: "Create" }));
+      const child = await waitFor(async () => await client.ranges.retrieve(name));
+      expect(child.parent).toBe(parent.key);
+      expect(child.timeRange).toEqual(parent.timeRange);
+    });
+
+    it("should create the next child after the last child of an ended range", async () => {
+      const start = new TimeStamp(new Date(2026, 2, 2, 13));
+      const middle = start.add(TimeSpan.HOUR);
+      const timeRange = start.spanRange(TimeSpan.hours(2));
+      const { key } = await createTestRange(client, { timeRange });
+      await createTestRange(client, {
+        parent: key,
+        timeRange: new TimeRange(start, middle),
+      });
+      await renderOverview(key);
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Create child range" }),
+      );
+      const name = createTestRangeName(client, "child");
+      fireEvent.change(await screen.findByLabelText("Range name"), {
+        target: { value: name },
+      });
+      await screen.findByRole("button", { name: /^Start, .*14:00$/ });
+      fireEvent.click(await screen.findByRole("button", { name: "Create" }));
+      const child = await waitFor(async () => await client.ranges.retrieve(name));
+      expect(child.parent).toBe(key);
+      expect(child.timeRange).toEqual(new TimeRange(middle, timeRange.end));
     });
 
     it("should list the children of an open child newest first in the tree", async () => {

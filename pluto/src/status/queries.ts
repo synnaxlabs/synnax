@@ -7,10 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { query, status, TimeStamp } from "@synnaxlabs/client";
+// Declarations of the exports below name the resource schema types of the client.
+import {
+  query,
+  type resource as _resource,
+  status,
+  TimeStamp,
+} from "@synnaxlabs/client";
 import { deep, primitive, uuid, verbs } from "@synnaxlabs/x";
 import { useEffect } from "react";
-import type { z } from "zod";
+import * as z from "zod";
 
 import { Flux } from "@/flux";
 import { Synnax } from "@/synnax";
@@ -77,7 +83,9 @@ export const useDeleteSynchronizer = (onDelete: (key: status.Key) => void): void
   useEffect(() => client?.statuses.onDelete(onDelete), [client, onDelete]);
 };
 
-export const formSchema = status.statusZ();
+export const formSchema = status
+  .statusZ()
+  .extend({ name: z.string().trim().min(1, "Name is required") });
 
 export const formPath = deep.path<z.infer<typeof formSchema>>();
 

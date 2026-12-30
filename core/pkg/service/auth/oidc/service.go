@@ -17,6 +17,7 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 	"uuid"
@@ -594,7 +595,7 @@ func (s *Service) createUser(
 	account Account,
 ) (Link, error) {
 	// a provider need not send a name claim
-	name := lo.Ternary(account.Name != "", account.Name, "Unnamed user")
+	name := lo.CoalesceOrEmpty(strings.TrimSpace(account.Name), "Unnamed user")
 	u, err := s.cfg.User.NewWriter(tx).Create(
 		ctx,
 		user.User{Name: name, Role: s.cfg.NewUserRole},

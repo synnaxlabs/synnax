@@ -372,6 +372,31 @@ describe("NI device", async () => {
     });
   });
 
+  describe("replace", () => {
+    it("should move the hardware of the replacement and delete it", async () => {
+      const [old, next] = [await create(), await create()];
+      await client.ni.devices.replace(old.key, next.key);
+      const replaced = await client.ni.devices.retrieve({ key: old.key });
+      expect(replaced.name).toBe(old.name);
+      expect(replaced.resourceName).toBe(next.resourceName);
+      await expect(client.ni.devices.retrieve({ key: next.key })).rejects.toThrow(
+        NotFoundError,
+      );
+    });
+
+    it("should reach another client", async () => {
+      await waitForStreamLive(other.connection);
+      const [old, next] = [await create(), await create()];
+      await other.ni.devices.retrieve({ key: old.key });
+      await client.ni.devices.replace(old.key, next.key);
+      await expect
+        .poll(
+          async () => (await other.ni.devices.retrieve({ key: old.key })).resourceName,
+        )
+        .toBe(next.resourceName);
+    });
+  });
+
   describe("delete", () => {
     it("should delete the device", async () => {
       const d = await create();

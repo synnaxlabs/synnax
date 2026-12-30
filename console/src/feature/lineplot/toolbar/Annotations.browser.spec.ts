@@ -30,13 +30,13 @@ const renderRulesTab = async () => {
     preloadedState: (key) => createPreloadedState(key),
   });
   fireEvent.click(await screen.findByText("Rules"));
-  await screen.findByText("No annotations");
+  await screen.findByText("No rules");
   return handle;
 };
 
 const createRule = async () => {
   const handle = await renderRulesTab();
-  fireEvent.click(screen.getByText("Create annotation"));
+  fireEvent.click(screen.getByText("Create rule"));
   await screen.findByText("Rule 1");
   await waitFor(async () => {
     const plot = await client.linePlots.retrieve(handle.key);
@@ -189,14 +189,14 @@ describe("lineplot/toolbar/Annotations", () => {
     });
     fireEvent.click(await screen.findByText("Rules"));
     expect(await screen.findByDisplayValue("Stored rule")).toBeDefined();
-    expect(screen.queryByText("No annotations")).toBeNull();
+    expect(screen.queryByText("No rules")).toBeNull();
   });
 
   it("removes rules through the list context menu", async () => {
     const { key, store } = await createRule();
     fireEvent.contextMenu(screen.getByText("Rule 1"));
     fireEvent.click(await screen.findByText("Delete"));
-    expect(await screen.findByText("No annotations")).toBeDefined();
+    expect(await screen.findByText("No rules")).toBeDefined();
     await waitFor(async () => {
       const plot = await client.linePlots.retrieve(key);
       expect(plot.rules).toHaveLength(0);

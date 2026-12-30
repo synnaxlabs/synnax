@@ -60,6 +60,9 @@ func (s *Server) pathHover(
 	if member := copyMember(ctx, scope, name); member != nil {
 		return markdownHover(s.symbolHover(member, name.String())), true
 	}
+	if member := structMember(ctx, scope, name); member != nil {
+		return markdownHover(s.symbolHover(member, name.String())), true
+	}
 	// Only a call knows the member, so each segment hovers the parameter.
 	if param := scope.BodyInput(p.name); param != nil {
 		return markdownHover(s.symbolHover(param, "")), true
@@ -82,6 +85,16 @@ func (s *Server) Hover(
 	}
 
 	at := d.toRunes(params.Position)
+	if d.inText(at) {
+		return nil, nil
+	}
+	if decl, field := d.valueField(ctx, at); decl != nil {
+		param, _ := decl.Type.Inputs.Get(field)
+		return markdownHover(doc.New(
+			doc.TitleWithKind(field, "Field"),
+			doc.Detail("Type", param.Type.String(), true),
+		).Render()), nil
+	}
 	if p, ok := d.pathAt(at); ok {
 		scope, err := s.hoverScope(ctx, d, at)
 		if err != nil {
@@ -479,26 +492,30 @@ func (s *Server) extractDocComment(sym *symbol.Symbol) string {
 		source.GetText(0, source.Size()-1),
 		parser.Config{},
 	)
-	if len(tokens) == 0 {
-		return ""
-	}
-
 	var commentTokens []string
 	for i, t := range slices.Backward(tokens) {
 		tokenType := t.GetTokenType()
 		tokenLine := t.GetLine()
 
+		comment := tokenType == parser.ArcLexerSINGLE_LINE_COMMENT ||
+			tokenType == parser.ArcLexerMULTI_LINE_COMMENT
+		code := !comment && tokenType != parser.ArcLexerWS &&
+			tokenType != antlr.TokenEOF
 		if tokenLine >= symLine {
+			// The comments above a line document only the declaration that starts it.
+			if code && tokenType != parser.ArcLexerEXPORT && tokenLine == symLine &&
+				t.GetStop() < start.GetStart() {
+				return ""
+			}
 			continue
 		}
 
-		if tokenType == parser.ArcLexerSINGLE_LINE_COMMENT ||
-			tokenType == parser.ArcLexerMULTI_LINE_COMMENT {
+		if comment {
 			if hasCodeBetween(tokens, i, symLine) || trailsCode(tokens, i) {
 				break
 			}
 			commentTokens = append([]string{t.GetText()}, commentTokens...)
-		} else if tokenType != parser.ArcLexerWS && tokenType != antlr.TokenEOF {
+		} else if code {
 			break
 		}
 	}
@@ -527,12 +544,7 @@ func trailsCode(tokens []antlr.Token, i int) bool {
 func hasCodeBetween(tokens []antlr.Token, fromIndex, targetLine int) bool {
 	startLine := tokens[fromIndex].GetLine()
 	commentText := tokens[fromIndex].GetText()
-	endLine := startLine
-	for _, ch := range commentText {
-		if ch == '\n' {
-			endLine++
-		}
-	}
+	endLine := startLine + strings.Count(commentText, "\n")
 
 	for i := fromIndex + 1; i < len(tokens); i++ {
 		t := tokens[i]
@@ -688,6 +700,22 @@ func (s *Server) symbolHover(sym *symbol.Symbol, name string) string {
 // kindDoc returns the hover of sym for its kind, titled displayName.
 func kindDoc(sym *symbol.Symbol, displayName string) doc.Doc {
 	var d doc.Doc
+	if sym.HoldsStruct() {
+		kind := "Struct Variable"
+		if sym.Kind == symbol.KindInput {
+			kind = "Struct Parameter"
+		}
+		return doc.New(
+			doc.TitleWithKind(displayName, kind),
+			doc.Code("arc", structSource(sym.Struct)),
+		)
+	}
+	if sym.IsField() {
+		return doc.New(
+			doc.TitleWithKind(displayName, "Field"),
+			doc.Detail("Type", variableTypeDetail(sym), true),
+		)
+	}
 	switch sym.Kind {
 	case symbol.KindFunction:
 		d = functionDoc(sym, displayName)
@@ -717,6 +745,11 @@ func kindDoc(sym *symbol.Symbol, displayName string) doc.Doc {
 		d = d.With(doc.Detail("Type", sym.Type.String(), true))
 	case symbol.KindSequence, symbol.KindStage:
 		d = bodyDoc(sym, displayName)
+	case symbol.KindStruct:
+		d = doc.New(
+			doc.TitleWithKind(displayName, "Struct"),
+			doc.Code("arc", structSource(sym)),
+		)
 	case symbol.KindBlock, symbol.KindLoop, symbol.KindLoopVariable, symbol.KindAmbient:
 		d = doc.New(doc.Title(displayName))
 		d = d.With(doc.Detail("Type", sym.Type.String(), true))
@@ -857,6 +890,15 @@ func (s *Server) symbolToLocation(
 ) *protocol.Location {
 	if sym.AST == nil {
 		return nil
+	}
+	if sym.IsField() {
+		field := fieldDeclaration(sym)
+		if field == nil {
+			return nil
+		}
+		return &protocol.Location{
+			URI: docURI, Range: tokenRange(field.IDENTIFIER().GetSymbol()),
+		}
 	}
 	tok := nameToken(sym.AST, sym.Name)
 	if tok == nil {

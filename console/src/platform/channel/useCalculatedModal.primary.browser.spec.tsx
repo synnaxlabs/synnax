@@ -18,6 +18,7 @@ import { userEvent } from "vitest/browser";
 
 import { Channel } from "@/platform/channel";
 import { findButton, renderModalOpener } from "@/platform/modals/testutil";
+import { createActiveState } from "@/platform/project/testutil";
 import {
   createConsoleWrapper,
   findDialogTriggerByText,
@@ -48,10 +49,12 @@ const createArcConsoleWrapper: typeof createConsoleWrapper = async (params) => {
 const openModal = async (
   channelKey?: channel.Key,
   folder?: group.Key,
+  open?: project.Project,
 ): Promise<void> => {
   await renderModalOpener(Channel.useCalculatedModal, [{ channelKey, group: folder }], {
     client,
     createWrapper: createArcConsoleWrapper,
+    preloadedState: open == null ? undefined : { project: createActiveState(open) },
   });
 };
 
@@ -252,11 +255,11 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
     describe("two projects with a channel at one path", () => {
       /** Creates a project with a channel folder that holds a channel called leaf. */
       const createStand = async (folderName: string, leaf: string) => {
-        const { key } = await client.projects.create({ name: uniqueName("project") });
+        const stand = await client.projects.create({ name: uniqueName("project") });
         const folder = await client.groups.create({
           name: folderName,
           scope: "channel",
-          parent: project.resourceID(key),
+          parent: project.resourceID(stand.key),
         });
         const input = await client.channels.create({
           name: leaf,
@@ -264,7 +267,7 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
           virtual: true,
           group: folder.key,
         });
-        return { folder, input };
+        return { folder, input, stand };
       };
 
       const expectOnlyOption = async (
@@ -287,6 +290,16 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
         const { folder, input } = await createStand(folderName, leaf);
         await createStand(folderName, leaf);
         await openModal(undefined, folder.key);
+        await userEvent.click(await findEditor());
+        await userEvent.keyboard(`return ${folderName}.${leaf}`);
+        await expectOnlyOption(leaf, input);
+      });
+
+      it("should list only the channel in the open project for a new channel with no folder", async () => {
+        const [folderName, leaf] = [uniqueName("stand"), uniqueName("pt")];
+        const { input, stand } = await createStand(folderName, leaf);
+        await createStand(folderName, leaf);
+        await openModal(undefined, undefined, stand);
         await userEvent.click(await findEditor());
         await userEvent.keyboard(`return ${folderName}.${leaf}`);
         await expectOnlyOption(leaf, input);

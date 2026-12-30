@@ -1549,6 +1549,41 @@ TEST_F(RackConfigTest, UpgradeSavedSecure) {
     ASSERT_TRUE(ASSERT_NIL_P(cfg.connection.tls()).enabled);
 }
 
+/// @brief it should use the default max_retries in place of the 5 that each Driver
+/// before 0.63 saved, with or without the secure flag.
+TEST_F(RackConfigTest, UpgradeSavedMaxRetries) {
+    save_raw_conn_params(R"({"secure":true,"max_retries":5})");
+    auto cfg = ASSERT_NIL_P(Config::resolve(state_args, brk));
+    ASSERT_EQ(cfg.connection.max_retries, 3);
+    save_raw_conn_params(R"({"ca_cert":"/etc/synnax/ca.pem","max_retries":5})");
+    cfg = ASSERT_NIL_P(Config::resolve(state_args, brk));
+    ASSERT_EQ(cfg.connection.max_retries, 3);
+    ASSERT_EQ(cfg.connection.ca_cert, "/etc/synnax/ca.pem");
+}
+
+/// @brief it should keep a saved max_retries that a person chose: any value but 5, and
+/// a 5 beside insecure, which only a Driver from 0.63 on saves.
+TEST_F(RackConfigTest, KeepSavedMaxRetries) {
+    save_raw_conn_params(R"({"secure":true,"max_retries":7})");
+    auto cfg = ASSERT_NIL_P(Config::resolve(state_args, brk));
+    ASSERT_EQ(cfg.connection.max_retries, 7);
+    ASSERT_NIL(Config::save_conn_params(args, {.insecure = false, .max_retries = 5}));
+    cfg = ASSERT_NIL_P(Config::resolve(state_args, brk));
+    ASSERT_EQ(cfg.connection.max_retries, 5);
+}
+
+/// @brief it should use a max_retries of 5 from the config file over a saved 5.
+TEST_F(RackConfigTest, ConfigFileMaxRetriesOverridesSaved) {
+    save_raw_conn_params(R"({"secure":true,"max_retries":5})");
+    const auto config_path = write_config(
+        "max-retries-config.json",
+        R"({"connection": {"max_retries": 5}})"
+    );
+    auto config_args = file_args(config_path);
+    const auto cfg = ASSERT_NIL_P(Config::resolve(config_args, brk));
+    ASSERT_EQ(cfg.connection.max_retries, 5);
+}
+
 /// @brief it should let command line arguments turn TLS off over a config file.
 TEST_F(RackConfigTest, ArgsOverrideInsecureFromFile) {
     const auto config_path = write_config(

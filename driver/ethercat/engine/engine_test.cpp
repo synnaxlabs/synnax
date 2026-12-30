@@ -4462,7 +4462,7 @@ TEST_F(EngineTest, ConfigureRefusesASlaveThatIsNotOnTheBus) {
     gone.serial = 9;
     const auto err = this->engine->configure(gone, standalone);
     ASSERT_OCCURRED_AS(err, errors::SLAVE_CONFIG_ERROR);
-    EXPECT_EQ(err.data(), "Slave0 is not on eth0. Check its power and cabling.");
+    EXPECT_EQ(err.data(), "Module Slave0 is not on eth0. Check its power and cabling.");
     EXPECT_EQ(this->master->call_count("write"), 0);
 }
 
@@ -4643,5 +4643,94 @@ TEST_F(PoolTest, SlaveSettingsLoaderGetsTheNameOfTheNetwork) {
             {NPF_INTERFACE, "Ethernet 2"},
         })
     );
+}
+
+/// @brief it should drop each engine of an interface that the manager does not list,
+/// and return the error of its scan.
+TEST_F(PoolTest, KeepsNoEngineForAnUnlistedInterface) {
+    auto master = std::make_shared<testutil::Master>();
+    master->inject_scan_error(
+        x::errors::Error(errors::MASTER_INIT_ERROR, "no interface")
+    );
+    auto manager = std::make_unique<testutil::Manager>();
+    constexpr int COUNT = 100;
+    for (int i = 0; i < COUNT; ++i) {
+        const auto key = "missing" + std::to_string(i);
+        manager->configure(key, master);
+        manager->unlist(key);
+    }
+    Pool pool(std::move(manager), NO_SLAVE_CONFIGS);
+    const auto unused = master.use_count();
+    for (int i = 0; i < COUNT; ++i) {
+        const auto key = "missing" + std::to_string(i);
+        const auto err = pool.discover(key).second;
+        ASSERT_OCCURRED_AS(err, errors::MASTER_INIT_ERROR);
+        EXPECT_EQ(err.data(), "no interface");
+    }
+    // Each engine holds its master.
+    EXPECT_EQ(master.use_count(), unused);
+}
+
+/// @brief it should keep the engine of a listed interface when no caller holds it.
+TEST_F(PoolTest, KeepsTheEngineOfAListedInterface) {
+    auto manager = std::make_unique<testutil::Manager>();
+    manager->configure("eth0", std::make_shared<testutil::Master>());
+    Pool pool(std::move(manager), NO_SLAVE_CONFIGS);
+    const std::weak_ptr engine = ASSERT_NIL_P(pool.acquire("eth0"));
+    ASSERT_FALSE(engine.expired());
+    EXPECT_EQ(ASSERT_NIL_P(pool.acquire("eth0")), engine.lock());
+}
+
+/// @brief it should share the engine of an unlisted interface while a caller holds it.
+TEST_F(PoolTest, SharesTheEngineOfAnUnlistedInterface) {
+    auto manager = std::make_unique<testutil::Manager>();
+    manager->configure("eth0", std::make_shared<testutil::Master>());
+    manager->configure("eth1", std::make_shared<testutil::Master>());
+    manager->unlist("eth0");
+    Pool pool(std::move(manager), NO_SLAVE_CONFIGS);
+    const auto engine = ASSERT_NIL_P(pool.acquire("eth0"));
+    // A new engine makes the pool forget the engines that no caller holds.
+    ASSERT_NIL_P(pool.acquire("eth1"));
+    EXPECT_EQ(ASSERT_NIL_P(pool.acquire("eth0")), engine);
+}
+
+/// @brief it should keep the engine that a task holds once its interface comes back.
+TEST_F(PoolTest, KeepsTheEngineOfAnInterfaceThatComesBack) {
+    auto master = std::make_shared<testutil::Master>();
+    master->inject_scan_error(
+        x::errors::Error(errors::MASTER_INIT_ERROR, "no interface")
+    );
+    auto owned = std::make_unique<testutil::Manager>();
+    auto *manager = owned.get();
+    manager->configure("eth0", master);
+    manager->unlist("eth0");
+    Pool pool(std::move(owned), NO_SLAVE_CONFIGS);
+    auto held = ASSERT_NIL_P(pool.acquire("eth0"));
+    ASSERT_OCCURRED_AS_P(pool.discover("eth0"), errors::MASTER_INIT_ERROR);
+    master->clear_injected_errors();
+    master->add_slave(io_slave(0));
+    manager->configure("eth0", master);
+    EXPECT_EQ(ASSERT_NIL_P(pool.discover("eth0")).size(), 1);
+    const std::weak_ptr engine = held;
+    held.reset();
+    EXPECT_FALSE(engine.expired());
+}
+
+/// @brief it should keep the engine of an interface that goes away and comes back, with
+/// the restart times of its slaves.
+TEST_F(PoolTest, KeepsTheEngineOfAnInterfaceThatGoesAway) {
+    auto owned = std::make_unique<testutil::Manager>();
+    auto *manager = owned.get();
+    auto master = std::make_shared<testutil::Master>();
+    master->add_slave(io_slave(0));
+    manager->configure("eth0", master);
+    Pool pool(std::move(owned), NO_SLAVE_CONFIGS);
+    const auto before = ASSERT_NIL_P(pool.discover("eth0"));
+    manager->unlist("eth0");
+    ASSERT_NIL_P(pool.discover("eth0"));
+    manager->configure("eth0", master);
+    const auto after = ASSERT_NIL_P(pool.discover("eth0"));
+    ASSERT_EQ(after.size(), 1);
+    EXPECT_EQ(after[0].restarted_at, before[0].restarted_at);
 }
 }

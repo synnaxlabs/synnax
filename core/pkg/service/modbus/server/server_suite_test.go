@@ -10,15 +10,12 @@
 package server_test
 
 import (
-	"context"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/telem"
@@ -76,75 +73,4 @@ func requestPolicy() server.RequestPolicy {
 		MaxGap:            125,
 		WriteFunction:     server.WriteFunctionMultiple,
 	}
-}
-
-// read binds a float32 holding register at address to channel.
-func read(address uint16, ch channel.Key) server.Read {
-	return server.Read{
-		Key: ch.String(),
-		Location: server.Location{Variant: server.HoldingRegisterLocation{
-			Address: address,
-			Value: server.Value{
-				Variant: server.WholeValue{DataType: telem.NumericDataTypeFloat32},
-			},
-		}},
-		Channel: ch,
-	}
-}
-
-// write binds the coil at address to channel.
-func write(address uint16, ch channel.Key) server.Write {
-	return server.Write{
-		Key: ch.String(),
-		Location: server.WriteLocation{
-			Variant: server.CoilWriteLocation{Address: address},
-		},
-		Channel: ch,
-	}
-}
-
-// holdingWrite binds the value of the holding register at address to channel.
-func holdingWrite(
-	address uint16,
-	value server.WriteValueVariant,
-	ch channel.Key,
-) server.Write {
-	return server.Write{
-		Key: ch.String(),
-		Location: server.WriteLocation{Variant: server.HoldingRegisterWriteLocation{
-			Address: address,
-			Value:   server.WriteValue{Variant: value},
-		}},
-		Channel: ch,
-	}
-}
-
-// whole returns a write of a number of the data type.
-func whole(dt telem.NumericDataType) server.WholeWriteValue {
-	return server.WholeWriteValue{DataType: dt}
-}
-
-// bit returns a write of one bit of a register.
-func bit(b uint8) server.BitWriteValue {
-	return server.BitWriteValue{Bit: b}
-}
-
-// createChannels creates count virtual float64 channels in tx and returns their keys.
-func createChannels(
-	ctx context.Context,
-	svc *channel.Service,
-	tx gorp.Tx,
-	count int,
-) channel.Keys {
-	GinkgoHelper()
-	channels := make([]channel.Channel, count)
-	for i := range channels {
-		channels[i] = channel.Channel{
-			Name:     channeltestutil.UniqueChannelName(),
-			DataType: telem.Float64T,
-			Virtual:  true,
-		}
-	}
-	Expect(svc.NewWriter(tx).CreateMany(ctx, &channels)).To(Succeed())
-	return channel.KeysFromChannels(channels)
 }

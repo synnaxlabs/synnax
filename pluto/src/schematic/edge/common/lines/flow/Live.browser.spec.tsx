@@ -34,9 +34,9 @@ import { render } from "vitest-browser-react";
 import { CSS } from "@/css";
 import { Edge } from "@/schematic/edge";
 import { Flow } from "@/schematic/flow";
-import { Node } from "@/schematic/node";
 import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
+import { Problem } from "@/vis/problem";
 import { symbolNode } from "@/vis/symbolNode/aether";
 
 const client = createTestClient();
@@ -105,13 +105,9 @@ const line = (e: schematic.Edge, x = 0, length = 180): Edge.Lines.Line => {
 
 /** Shows what each line reports, as the indicator of its pipe does. */
 const Reported = (): ReactElement[] =>
-  [...Node.Indicator.useReports()].map(([key, report]) => (
+  [...Problem.useReports()].map(([key, report]) => (
     <div key={key} data-testid={`${key} report`}>
-      {report.deleted ? (
-        "Deleted"
-      ) : (
-        <Node.Indicator.Badges {...Node.Indicator.badgesOf(report)} />
-      )}
+      {report.deleted ? "Deleted" : <Problem.Badges {...Problem.badgesOf(report)} />}
     </div>
   ));
 
@@ -133,7 +129,7 @@ const draw = async (
   });
   const drawing = (lines: Edge.Lines.Line[]) => (
     <Wrapper>
-      <Node.Indicator.Provider visible>
+      <Problem.Provider visible editable={false}>
         <div style={{ width: 600, height: 400 }}>
           <ReactFlow>
             <svg>
@@ -142,7 +138,7 @@ const draw = async (
           </ReactFlow>
         </div>
         <Reported />
-      </Node.Indicator.Provider>
+      </Problem.Provider>
     </Wrapper>
   );
   const { container, rerender } = await render(drawing(lines));
@@ -171,7 +167,7 @@ describe("Live lines", () => {
             text: "LOX",
             at: { x: 290, y: 10 },
             angle: 0,
-            size: 12,
+            look: { size: 12, weight: 400 },
             along: 0.5,
             below: false,
             index: -1,

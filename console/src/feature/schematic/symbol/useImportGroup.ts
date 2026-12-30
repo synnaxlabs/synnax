@@ -24,7 +24,7 @@ const useOnImport = () => {
 
 /** A modal that imports a symbol group from a .zip export or its extracted folder. */
 export const useImportGroup = Import.createModal({
-  header: "Schematic.Symbols.Group.Import",
-  resourceName: "symbol group",
+  header: "Schematic.Symbols.Folder.Import",
+  resourceName: "symbol folder",
   useOnImport,
 });

@@ -17,9 +17,9 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Channel } from "@/channel";
 import { Grid } from "@/schematic/node/common/grid";
-import { Indicator } from "@/schematic/node/common/indicator";
 import { Shell } from "@/schematic/node/common/shell";
 import { render } from "@/testutil";
+import { Problem } from "@/vis/problem";
 
 const CONFIG = schematic.labeledConfigZ.parse({
   places: { items: [{ item: "control", side: "top" }] },
@@ -111,9 +111,9 @@ describe("Shell", () => {
       vi.useRealTimers();
     });
     const { queryByRole } = render(
-      <Indicator.Provider visible>
+      <Problem.Provider visible editable={false}>
         <Shelled missing={[1]} />
-      </Indicator.Provider>,
+      </Problem.Provider>,
     );
     const wait = (ms: number): void =>
       act(() => {
@@ -133,12 +133,12 @@ describe("Shell", () => {
     }
 
     const Pair = ({ named, unnamed }: PairProps): ReactElement => (
-      <Indicator.Provider visible>
+      <Problem.Provider visible editable={false}>
         {named != null && <Shelled nodeKey="named" {...named} />}
         <div data-testid="unnamed">
           <Shelled nodeKey="unnamed" name="" {...unnamed} />
         </div>
-      </Indicator.Provider>
+      </Problem.Provider>
     );
 
     const shownOn = (el: HTMLElement): Array<string | null> =>

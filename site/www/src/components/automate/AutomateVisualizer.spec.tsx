@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AutomateVisualizer } from "@/components/automate/AutomateVisualizer";
@@ -38,6 +38,10 @@ const play = (example: number, from: number, to: number): void => {
 const iconColor = (label: string): string =>
   screen.getAllByText(label)[0].closest("g")!.querySelector<SVGElement>("div svg")!
     .style.color;
+
+// The specs read the wide layout. A narrow one with the same content is next to it.
+const diagram = (): ReturnType<typeof within> =>
+  within(document.querySelector<HTMLElement>(".flow-diagram__svg--wide")!);
 
 describe("AutomateVisualizer", () => {
   beforeEach(() => {
@@ -90,25 +94,25 @@ describe("AutomateVisualizer", () => {
     it("should show the flow diagram in place of the tank", () => {
       open();
       expect(screen.queryByText(/psi$/)).toBeNull();
-      expect(screen.getByText("400 PSI")).toBeTruthy();
+      expect(diagram().getByText("400 PSI")).toBeTruthy();
     });
 
     it("should report a reading under the limit as nominal", () => {
       open();
       play(1, 0, 2);
-      expect(screen.getByText("< 750")).toBeTruthy();
+      expect(diagram().getByText("< 750")).toBeTruthy();
       play(1, 2, 4);
-      expect(screen.getAllByText("nominal")).toHaveLength(2);
+      expect(diagram().getAllByText("nominal")).toHaveLength(2);
       expect(iconColor("warning")).toBe(DIM);
     });
 
     it("should raise the warning in red for a reading over the limit", () => {
       open();
       play(1, 0, 6);
-      expect(screen.getByText("760 PSI")).toBeTruthy();
-      expect(screen.getByText("> 750")).toBeTruthy();
+      expect(diagram().getByText("760 PSI")).toBeTruthy();
+      expect(diagram().getByText("> 750")).toBeTruthy();
       play(1, 6, 8);
-      expect(screen.getAllByText("warning")).toHaveLength(2);
+      expect(diagram().getAllByText("warning")).toHaveLength(2);
       expect(iconColor("warning")).toBe(ERROR);
     });
 

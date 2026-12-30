@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/panel"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/text"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -50,6 +51,7 @@ var (
 		node := testutil.NewNode(ctx)
 		db = node.DB
 		groupSvc = channeltestutil.OpenGroups(ctx, db)
+		MustOpen(text.OpenService(ctx, text.ServiceConfig{DB: db}))
 		panelSvc = MustOpen(panel.OpenService(ctx, panel.ServiceConfig{
 			DB: db,
 		}))

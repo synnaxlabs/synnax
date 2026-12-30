@@ -303,6 +303,8 @@ std::unique_ptr<Output> make_output(
     if (!entry) return nullptr;
     auto out = std::make_unique<Output>(Output{
         .entry = *entry,
+        .slave = c.device,
+        .slave_name = slave.name,
         .command_key = c.cmd_channel,
         .state_key = c.state_channel,
         .stop_value = c.stop_value,

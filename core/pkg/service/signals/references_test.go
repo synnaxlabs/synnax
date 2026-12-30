@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -163,9 +164,7 @@ var _ = Describe("PublishReferenceChanges", Ordered, func() {
 	createChannel := func(ctx SpecContext) channel.Key {
 		GinkgoHelper()
 		ch := channel.Channel{Name: nextName(), DataType: telem.Float32T, Virtual: true}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, db, channelSvc, &ch)
 		return ch.Key()
 	}
 	createLabel := func(ctx SpecContext) uuid.UUID {
@@ -397,9 +396,7 @@ var _ = Describe("PublishReferenceChanges beside a table", func() {
 		ref := retrieveChannel(ctx, "sy_reference_change")
 		responses := openStreamer(ctx, set.Key(), ref.Key())
 		c := channel.Channel{Name: nextName(), DataType: telem.Float32T, Virtual: true}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &c)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, db, channelSvc, &c)
 		h := refHolder{Key: nextName(), Channels: []channel.Key{c.Key()}}
 		Expect(holders.NewCreate().Entry(&h).Exec(ctx, db)).To(Succeed())
 		var res framer.StreamerResponse
@@ -474,9 +471,7 @@ var _ = Describe("PublishReferenceChanges after a bulk commit", func() {
 		bulk := refHolder{Key: nextName(), Labels: keys}
 		Expect(holders.NewCreate().Entry(&bulk).Exec(ctx, db)).To(Succeed())
 		c := channel.Channel{Name: nextName(), DataType: telem.Float32T, Virtual: true}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &c)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, db, channelSvc, &c)
 		sigs := MustSucceed(signals.New(signals.Config{
 			DB:      db,
 			Channel: channelSvc,

@@ -17,11 +17,13 @@ SCRIPT = Path(__file__).resolve().parents[1] / "runner_core_source.sh"
 
 RUNS = "https://github.com/synnaxlabs/synnax/actions/runs"
 LINK = "https://artifacts.example.com/core.zip?sig=abc%3D&se=1"
-TEST = "synnax-core-windows 9"
-RELEASED = "synnax-core-tag-v0.62.0-windows 10"
-DESKTOP = "synnax-core-v0.62.0-windows 11"
+DIGEST = "sha256:abc123"
+TEST = f"synnax-core-windows 9 {DIGEST}"
+RELEASED = "synnax-core-tag-v0.62.0-windows 10 sha256:def456"
+DESKTOP = f"synnax-core-v0.62.0-windows 11 {DIGEST}"
 
-# Prints the artifacts that the test gives, as the jq filter of the script would.
+# Prints the artifacts or the digest that the test gives, as the jq filters of the
+# script would.
 GH = """#!/usr/bin/env bash
 echo "gh $1 $2 $3" >> "$LOG"
 cat "$CORES"
@@ -65,14 +67,17 @@ class TestRunnerCoreSource:
     def test_should_give_the_binary_of_a_release(
         self, tmp_path: Path, version: str
     ) -> None:
-        result, calls = source(tmp_path, version)
+        result, calls = source(tmp_path, version, cores=(DIGEST,))
         assert result.returncode == 0
         assert result.stdout.splitlines() == [
             "Url=https://github.com/synnaxlabs/synnax/releases/download/"
             f"core/v{version}/synnax-v{version}-windows.exe",
             f"Version={version}",
+            "Sha256=abc123",
         ]
-        assert calls == []
+        assert calls == [
+            f"gh api repos/synnaxlabs/synnax/releases/tags/core/v{version} --jq"
+        ]
 
     @pytest.mark.parametrize("url", [f"{RUNS}/123", f"{RUNS}/123/job/456?pr=7"])
     def test_should_give_the_artifact_of_a_run_or_a_job(
@@ -80,7 +85,11 @@ class TestRunnerCoreSource:
     ) -> None:
         result, calls = source(tmp_path, url, cores=(TEST,))
         assert result.returncode == 0
-        assert result.stdout.splitlines() == [f"Url={LINK}", "Version="]
+        assert result.stdout.splitlines() == [
+            f"Url={LINK}",
+            "Version=",
+            "Sha256=abc123",
+        ]
         assert calls == [
             "gh api --paginate repos/synnaxlabs/synnax/actions/runs/123/artifacts",
             "curl https://api.github.com/repos/synnaxlabs/synnax/actions/artifacts/9"
@@ -93,6 +102,23 @@ class TestRunnerCoreSource:
         result, calls = source(tmp_path, f"{RUNS}/123", cores=(TEST, RELEASED))
         assert result.returncode == 0
         assert calls[-1].endswith("/artifacts/10/zip")
+        assert result.stdout.splitlines()[-1] == "Sha256=def456"
+
+    @pytest.mark.parametrize(
+        ("core", "cores"),
+        [
+            ("0.61.0", ()),
+            ("0.61.0", ("null",)),
+            (f"{RUNS}/123", ("synnax-core-windows 9 null",)),
+        ],
+    )
+    def test_should_fail_without_a_digest(
+        self, tmp_path: Path, core: str, cores: tuple[str, ...]
+    ) -> None:
+        result, _ = source(tmp_path, core, cores=cores)
+        assert result.returncode == 1
+        assert "gave no SHA-256" in result.stderr
+        assert result.stdout == ""
 
     @pytest.mark.parametrize("cores", [(), (TEST, DESKTOP)])
     def test_should_fail_unless_the_run_has_one_artifact(
