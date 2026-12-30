@@ -25,8 +25,8 @@ import { Modals } from "@/platform/modals";
 
 const COLUMNS: List.Column[] = [
   { name: "Name", width: "minmax(24rem, 1fr)" },
-  { name: "Created", width: "28rem" },
-  { name: "Last used", width: "28rem" },
+  { name: "Created", width: "22rem" },
+  { name: "Last used", width: "22rem" },
   { name: "Expires", width: "24rem" },
   { name: "Live sessions", width: "14rem" },
 ];
