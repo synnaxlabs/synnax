@@ -40,13 +40,13 @@ import (
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	"github.com/synnaxlabs/synnax/pkg/service/http/auth"
+	httpserver "github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	kafkav0 "github.com/synnaxlabs/synnax/pkg/service/kafka/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	logversions "github.com/synnaxlabs/synnax/pkg/service/log/versions"
-	modbus "github.com/synnaxlabs/synnax/pkg/service/modbus/server"
-	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	schematicversions "github.com/synnaxlabs/synnax/pkg/service/schematic/versions"
@@ -54,6 +54,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	taskv4 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -604,18 +605,25 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 	It("Should drop the index from a device that binds it, with no warning", func(
 		ctx SpecContext,
 	) {
-		dev := modbustestutil.NewServer(rack.NewKey(1, 1))
-		dev.Reads = []modbus.Read{{
-			Location: modbus.Location{Variant: modbus.CoilLocation{Address: 1}},
-			Channel:  daqTime.Key(),
-		}}
-		Expect(gorp.WrapWriter[modbus.Key, *modbus.Server](n.DB).
+		dev := httpserver.Server{
+			Key:       uuid.New(),
+			Rack:      rack.NewKey(1, 1),
+			Name:      "daq",
+			Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
+			Auth:      auth.Auth{Variant: auth.NoneAuth{}},
+			Reads: []httpserver.Read{{
+				Key:     "time",
+				Request: httpserver.ReadRequest{Path: "/time"},
+				Channel: daqTime.Key(),
+			}},
+		}
+		Expect(gorp.WrapWriter[httpserver.Key, *httpserver.Server](n.DB).
 			Set(ctx, &dev)).To(Succeed())
 		l := MustOpenContext(layer.Open(ctx, n))
 		Expect(told(ctx, l, "Time channels")).To(BeEmpty())
-		var got modbus.Server
-		Expect(l.Modbus.Servers.NewRetrieve().
-			Where(modbus.MatchKeys(dev.Key)).
+		var got httpserver.Server
+		Expect(l.HTTP.Servers.NewRetrieve().
+			Where(httpserver.MatchKeys(dev.Key)).
 			Entry(&got).
 			Exec(ctx, n.DB)).To(Succeed())
 		Expect(got.Reads).To(BeEmpty())

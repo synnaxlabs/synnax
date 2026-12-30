@@ -431,7 +431,8 @@
   entry shows as its number. With no data it shows the dashes of a readout, and so does
   the state beside a setpoint or a select.
 - A table cell shows the stale badge as a 14 px tab in its top left corner, on a solid
-  background, and the text keeps its color and place. It is smaller than the badge of a
+  background, and the text keeps its color and place. The badge moves to the top right
+  corner in a cell whose reading starts at the left. It is smaller than the badge of a
   symbol and stays inside the cell, because the cell beside it is another value. A cell
   with a deleted channel says so and has no stale badge. Rejected: a staleness color,
   because it looks the same as a color that a person picks or a redline.
@@ -1044,8 +1045,9 @@
   Select same kind adds each symbol that draws the same symbol and each pipe of the same
   variant. Neither adds a group box.
 - The editing keys act only in edit mode. R, ⇧R, the ⌥ keys, ⌘D, ⌥⌘A, ⌥⌘C, ⌥⌘V, and the
-  menu keys act only while the canvas has the focus, so R opens the Ranges toolbar
-  everywhere else. ⌘A, Esc, ⌘G, ⇧⌘G, ⌘Z, ⇧⌘Z, and ⌘' act anywhere in the focused tab.
+  menu keys act only while the canvas has the focus, so ⌥A, ⌥D, ⌥S, and ⌥W open the
+  Arcs, devices, statuses, and visualizations toolbars everywhere else. ⌘A, Esc, ⌘G,
+  ⇧⌘G, ⌘Z, ⇧⌘Z, and ⌘' act anywhere in the focused tab.
 - Keys: R and ⇧R rotate. ⌥A, ⌥H, and ⌥D align left, center, and right. ⌥W, ⌥V, and ⌥S
   align top, middle, and bottom. ⌥⇧H and ⌥⇧V space evenly. ⇧⌘G ungroups. ⇧F10 and the
   Menu key open the menu at the selection, or at the center of the canvas when nothing

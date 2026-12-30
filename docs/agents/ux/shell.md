@@ -17,9 +17,9 @@
   connection, and Disconnect. The copy button of the address shows on hover or focus.
 - The left bar holds toolbars only. Settings and the Library are tabs, not toolbars, so
   their buttons never go in the left bar.
-- The Library holds what users make to use again: labels, colors, enumerations, scales,
-  and ICDs. Settings holds who gets in and with what: preferences, users, secrets,
-  certificates, and the license.
+- The Library holds what users make to use again: labels, colors, text styles,
+  enumerations, scales, and ICDs. Settings holds who gets in and with what: preferences,
+  users, secrets, certificates, and the license.
 - A pre-workspace surface, such as login or the project splash, has one island in the
   look of the top bar: the theme toggle, the Settings gear on the project splash, then
   the Core badge at the far right. Before a login, the badge is only the status icon,
@@ -139,6 +139,13 @@
   `menus.md`, and fades before the facts, which keep their place at the trailing edge.
   The pane shows the description first among the facts, with the line breaks its author
   typed, up to three lines.
+- A command MAY have up to three other words that find it, such as "preferences" for
+  "Open settings". A person chooses them one command at a time, from what people type,
+  and never by a rule that gives each verb its synonyms. A match on the name comes
+  first, then a match on another word, then a guess, such as a typo or only a part of
+  the term. A match that needs another word shows that word right after the name, in
+  small, muted text. Another word MAY be one that `words.md` keeps out of the UI, such
+  as "rack" for "Create Driver", since it shows only to a person who types it.
 - The pane beside the list shows the highlighted result: its name and type, the facts
   that describe it, then its actions at the foot.
 - A channel that opens in a plot shows its reading first, edge to edge under the name:

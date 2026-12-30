@@ -22,6 +22,7 @@ import (
 	v6 "github.com/synnaxlabs/synnax/pkg/service/table/versions/v6"
 	oldcolor "github.com/synnaxlabs/x/color/versions/v2"
 	xcolor "github.com/synnaxlabs/x/color/versions/v3"
+	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 )
 
@@ -44,9 +45,9 @@ func MigrateRow(ctx context.Context, old v6.Row) (Row, error) {
 	return autoMigrateRow(ctx, old)
 }
 
-// MigrateCell lifts a v6 cell to v7, which holds the fill on the cell and not in its
-// config. A value cell with redline bands loses its fill: v6 painted it only below the
-// lowest band, and v7 paints a fill behind the whole cell.
+// MigrateCell lifts a v6 cell to v7, which holds the fill and the alignment on the cell
+// and not in its config. A value cell with redline bands loses its fill: v6 painted it
+// only below the lowest band, and v7 paints a fill behind the whole cell.
 func MigrateCell(ctx context.Context, old v6.Cell) (Cell, error) {
 	c, err := autoMigrateCell(ctx, old)
 	if err != nil {
@@ -55,12 +56,30 @@ func MigrateCell(ctx context.Context, old v6.Cell) (Cell, error) {
 	switch o := old.Config.Variant.(type) {
 	case v6.TextCellConfig:
 		c.FillColor = fixed(o.FillColor)
+		c.Align = migrateAlign(o.Align)
 	case v6.ValueCellConfig:
 		if len(o.Redline.Bands) == 0 {
 			c.FillColor = fixed(o.FillColor)
 		}
 	}
 	return c, nil
+}
+
+// migrateAlign returns the place of a text that v6 aligned with a. Stretched text drew
+// at the left, and an absent place centers it.
+func migrateAlign(a v6.FlexAlignment) *spatial.LocationXY {
+	at := spatial.LocationXY{Y: spatial.YCenterLocationCenter}
+	switch a {
+	case v6.FlexAlignmentStart, v6.FlexAlignmentStretch:
+		at.X = spatial.XCenterLocationLeft
+	case v6.FlexAlignmentEnd:
+		at.X = spatial.XCenterLocationRight
+	case v6.FlexAlignmentCenter:
+		fallthrough
+	default:
+		return nil
+	}
+	return &at
 }
 
 // MigrateCellConfig lifts a v6 cell config to v7. Each color becomes a fixed color, and

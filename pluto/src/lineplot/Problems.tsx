@@ -14,17 +14,16 @@ import { location } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/css";
+import { Legend } from "@/vis/legend";
 import { Problem } from "@/vis/problem";
 
-const ENTRY_SELECTOR = `.${CSS.B("legend-entry")}`;
+const ENTRY_SELECTOR = `.${Legend.ENTRY_CLASS}`;
 
 const PREFER: Tooltip.FrameProps["prefer"] = [
   { targetCorner: location.CENTER_RIGHT, dialogCorner: location.CENTER_LEFT },
   { targetCorner: location.CENTER_LEFT, dialogCorner: location.CENTER_RIGHT },
   { targetCorner: location.BOTTOM_LEFT, dialogCorner: location.TOP_LEFT },
 ];
-
-const keyOf = ({ dataset }: HTMLElement): string => dataset.menuKey ?? "";
 
 export interface EntryProblemProps {
   /** The key of the legend entry. */
@@ -52,7 +51,7 @@ export const EntryReason = ({ legend }: EntryReasonProps): ReactElement => (
   <Problem.HoverReason
     root={legend}
     selector={ENTRY_SELECTOR}
-    keyOf={keyOf}
+    keyOf={Legend.entryKeyOf}
     prefer={PREFER}
   />
 );

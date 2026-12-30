@@ -764,19 +764,9 @@ const picksOf = (picks: Picks): impact.Pick[] =>
 const blockedOf = (count: number, { noun }: ChangeSpec): string =>
   count === 1 ? `1 record blocks the ${noun}` : `${count} records block the ${noun}`;
 
-/**
- * Returns what to do about count blockers, of which the dialog can clear pickable. The
- * user removes the channel from each other one.
- */
-const blockedNextOf = (count: number, pickable: number, plural: boolean): string => {
-  const channel = plural ? "channels" : "channel";
-  if (pickable === 0)
-    return count === 1
-      ? `Remove the ${channel} from it, or cancel.`
-      : `Remove the ${channel} from each one, or cancel.`;
+/** Returns what to do about count blockers. Each is a task, which the user can pick. */
+const blockedNextOf = (count: number): string => {
   const pick = `Select "${CHOICE_NAMES.drop}" or "${CHOICE_NAMES.delete}"`;
-  if (pickable < count)
-    return `${pick} where it shows, remove the ${channel} from the rest, or cancel.`;
   return count === 1 ? `${pick}, or cancel.` : `${pick} on each one, or cancel.`;
 };
 
@@ -1698,11 +1688,7 @@ const Dialog = ({
       setFooter({
         variant: "error",
         message: blockedOf(blockers.length, spec),
-        description: blockedNextOf(
-          blockers.length,
-          blockers.filter(isPickable).length,
-          plural,
-        ),
+        description: blockedNextOf(blockers.length),
       });
       return;
     }

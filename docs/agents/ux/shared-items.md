@@ -2,8 +2,8 @@
 
 ## Shared items
 
-- A shared item is a record that many places use: a named color, an enumeration, a
-  scale, a label, or an ICD message.
+- A shared item is a record that many places use: a named color, a text style, an
+  enumeration, a scale, a label, or an ICD message.
 - A user never needs to leave the field to create or edit a shared item. The Library is
   still a full editor for every type: create, edit, find, and delete, and, where the
   type supports them, see what uses an item and Replace with.
