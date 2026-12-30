@@ -459,7 +459,6 @@ const ChannelList = <C extends Channel>({
       }
       selected={selected}
       listItem={listItem}
-      resolve={null}
       grow
       {...rest}
       {...(isPreview ? {} : haulProps)}

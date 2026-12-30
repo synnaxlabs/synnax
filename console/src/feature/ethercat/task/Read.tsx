@@ -121,7 +121,6 @@ const Form: FC = () => {
         detailsTitle={detailsTitle}
         createChannel={createReadChannel}
         contextMenuItems={contextMenuItems}
-        resolve={null}
         tareable
       />
       <ChannelUsage path={path.config.channels} />

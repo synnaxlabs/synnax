@@ -107,7 +107,6 @@ func autoMigrateReadEntry(ctx context.Context, old v2.ReadEntry) (ReadEntry, err
 			Tag:           variant.Tag,
 			Channel:       variant.Channel,
 			Name:          variant.Name,
-			DataType:      variant.DataType,
 		}}, nil
 	default:
 		return ReadEntry{}, errors.Newf("unknown ReadEntry variant %T", variant)

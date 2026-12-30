@@ -16,7 +16,7 @@ import pytest
 from pydantic import BaseModel
 
 import synnax
-from synnax import arc, task
+from synnax import arc, link, task
 
 
 def _task_types(base: type[Any]) -> list[type[Any]]:
@@ -40,7 +40,11 @@ TASK_TYPES = sorted(
 )
 assert len(TASK_TYPES) > 0, "found no task types"
 
-REQUIRED: dict[type[Any], dict[str, Any]] = {arc.task.Task: {"arc_key": uuid4()}}
+REQUIRED: dict[type[Any], dict[str, Any]] = {
+    arc.task.Task: {"arc_key": uuid4()},
+    link.backup.Task: {"link": uuid4()},
+    link.copy.Task: {"link": uuid4()},
+}
 """The arguments that a new task cannot be made without."""
 
 

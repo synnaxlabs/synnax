@@ -43,6 +43,8 @@ import (
 // of its task, and deleting the task deletes the record.
 type Store interface {
 	channelReader
+	fitChecker
+	rewriter
 	// Type returns the task type whose records the store owns.
 	Type() string
 	// Prepare decodes data into the store's record type under key and validates it
@@ -88,11 +90,6 @@ type Store interface {
 	// the referenced records that ServiceConfig.HashReferences reads through snap. It
 	// returns an error wrapping query.ErrNotFound when no record exists.
 	Hash(ctx context.Context, snap gorp.Snapshot, key uuid.UUID) (string, error)
-	// Check returns the error of ServiceConfig.CheckReferences for the record stored
-	// under key, read through snap, or nil when the store sets none. It returns an
-	// error wrapping query.ErrNotFound when no record exists.
-	Check(ctx context.Context, snap gorp.Snapshot, key uuid.UUID) error
-	rewriter
 	// Delete removes the records stored under keys. Delete is idempotent.
 	Delete(ctx context.Context, tx gorp.Tx, keys ...uuid.UUID) error
 	// Decode converts a config blob at the given version, decoded with opts, to the
@@ -136,6 +133,18 @@ type channelReader interface {
 	// deploy order, or an error wrapping query.ErrNotFound when no record exists. It
 	// returns none for a type that sets no ServiceConfig.Slots.
 	Slots(ctx context.Context, snap gorp.Snapshot, key uuid.UUID) ([]Slot, error)
+}
+
+// fitChecker is the part of Store that checks a stored record against the records that
+// it references.
+type fitChecker interface {
+	// CheckStart returns the error of ServiceConfig.CheckReferences for the record
+	// stored under key, read through snap, or nil when the store sets none. It returns
+	// an error wrapping query.ErrNotFound when no record exists.
+	CheckStart(ctx context.Context, snap gorp.Snapshot, key uuid.UUID) error
+	// Check returns the error of CheckStart, and with none, the error of
+	// ServiceConfig.CheckUnits.
+	Check(ctx context.Context, snap gorp.Snapshot, key uuid.UUID) error
 }
 
 // Hooks holds the functions that a Store runs in the transactions that affect its
@@ -254,6 +263,13 @@ type ServiceConfig[T any, E entry[T]] struct {
 	//
 	// [OPTIONAL] - nil when e fits any record that it references.
 	CheckReferences func(ctx context.Context, snap gorp.Snapshot, e E) error
+	// CheckUnits returns an error wrapping validate.ErrValidation when a scale that e
+	// references, read through snap, takes another unit than e gives it. A task starts
+	// with such a scale all the same, but its values are wrong. It writes nothing, and
+	// its error names what it is about, as that of CheckReferences does.
+	//
+	// [OPTIONAL] - nil when e gives no scale a unit.
+	CheckUnits func(ctx context.Context, snap gorp.Snapshot, e E) error
 	// DetachReferences removes from e each part that references a part of a record of
 	// HashedTables that no longer exists, read through snap. It reports whether it
 	// changed e. Edit runs it before ResolveEntry, so it must keep a reference to a
@@ -385,6 +401,7 @@ func (c ServiceConfig[T, E]) Override(other ServiceConfig[T, E]) ServiceConfig[T
 	c.HashReferences = override.Nil(c.HashReferences, other.HashReferences)
 	c.HashedTables = override.Slice(c.HashedTables, other.HashedTables)
 	c.CheckReferences = override.Nil(c.CheckReferences, other.CheckReferences)
+	c.CheckUnits = override.Nil(c.CheckUnits, other.CheckUnits)
 	c.DetachReferences = override.Nil(c.DetachReferences, other.DetachReferences)
 	c.Migrations = override.Slice(c.Migrations, other.Migrations)
 	c.References = override.Slice(c.References, other.References)
@@ -421,6 +438,11 @@ func (c ServiceConfig[T, E]) Validate() error {
 	v.Ternary(
 		"check_references",
 		c.CheckReferences != nil && len(c.HashedTables) == 0,
+		"requires hashed_tables",
+	)
+	v.Ternary(
+		"check_units",
+		c.CheckUnits != nil && len(c.HashedTables) == 0,
 		"requires hashed_tables",
 	)
 	v.Ternary(
@@ -716,17 +738,44 @@ func (s *Service[T, E]) Hash(
 	return h.Sum(), nil
 }
 
+// CheckStart implements Store.
+func (s *Service[T, E]) CheckStart(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	key uuid.UUID,
+) error {
+	return s.check(ctx, snap, key, s.cfg.CheckReferences)
+}
+
 // Check implements Store.
 func (s *Service[T, E]) Check(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	key uuid.UUID,
 ) error {
+	return s.check(ctx, snap, key, s.cfg.CheckReferences, s.cfg.CheckUnits)
+}
+
+// check returns the first error of checks for the record stored under key.
+func (s *Service[T, E]) check(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	key uuid.UUID,
+	checks ...func(context.Context, gorp.Snapshot, E) error,
+) error {
 	e, err := s.retrieve(ctx, snap, key)
-	if err != nil || s.cfg.CheckReferences == nil {
+	if err != nil {
 		return err
 	}
-	return s.cfg.CheckReferences(ctx, snap, e)
+	for _, check := range checks {
+		if check == nil {
+			continue
+		}
+		if err = check(ctx, snap, e); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Detach implements Store.
