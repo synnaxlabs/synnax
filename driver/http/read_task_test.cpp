@@ -2395,7 +2395,7 @@ TEST(HTTPReadTask, StoresResponsesThatAreTooLargeTogether) {
         }));
         if (ASSERT_NIL_P(iter.seek_ge(start)) && ASSERT_NIL_P(iter.next()))
             for (const auto &[key, series]: iter.value)
-                if (key == ch.key && series.size() > 0) text = series.strings()[0];
+                if (key == ch.key && !series.empty()) text = series.strings()[0];
         EXPECT_NIL(iter.close());
         return text;
     };
