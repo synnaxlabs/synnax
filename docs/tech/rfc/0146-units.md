@@ -230,10 +230,11 @@ These rules hold for every reader and writer:
   picked on a screen converts at draw time, so the cache holds each channel once.
 - **A writer names its unit when it opens**, or takes the channel's. It keeps that unit
   until it closes, as it keeps its data types (§3.4). A missing unit never takes the
-  unit off a channel: a device can fail to give it for a moment. The Driver names it on
-  each open, beside the data type (`driver/common/data_types.h`), so a restart cannot
-  label psi as bar. A unit that the channel never had gets an entry from
-  `core/pkg/service/framer/writer`. It does not change the channel's unit.
+  unit off a channel: a device can fail to give it for a moment. The Driver names its
+  key on each open, beside the data type (`driver/common/data_types.h`), so a restart
+  cannot label psi as bar, and a label fix cannot bring the wrong text back. A unit that
+  the channel never had gets an entry from `core/pkg/service/framer/writer`. It does not
+  change the channel's unit.
 - **An integer channel in another unit gives `float64`**: The codec sends the type of a
   series that differs from its channel's, also on a live stream, and every client reads
   it. From phase 6 on, an automation or calculation that reads such a channel compiles
@@ -254,9 +255,9 @@ These rules hold for every reader and writer:
   unit has both under a reader with none, and that is the case above.
 - **Wire**: `IteratorRequest` and `StreamerRequest` in `framer.proto` get the units of
   the reader: a text or a key for each channel, or all as stored. `WriterConfig` gets a
-  map from channel to text. The codec sends the unit of a series as it sends its clock:
-  once, and again only when it changes. A client from before this phase refuses a frame
-  that holds a unit.
+  map from channel to text, and one to key. The codec sends the unit of a series as it
+  sends its clock: once, and again only when it changes. A client from before this phase
+  refuses a frame that holds a unit.
 
 ```python
 client.read(tr, "ox_tank_pressure")                # all in the channel's unit, bar

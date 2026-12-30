@@ -96,6 +96,10 @@ message WriterConfig {
   // units names the unit of the samples that the writer writes to a channel, by key. A
   // channel with no entry takes its unit at the open.
   map<uint32, string> units = 16;
+  // unit_keys names the unit as units does, by its key in the units of the channel. A
+  // label that is corrected keeps its key, so a writer that opens again with a key
+  // writes the unit that it wrote before.
+  map<uint32, uint32> unit_keys = 17;
 }
 
 // TimeGroup is a group of channels that take one time.

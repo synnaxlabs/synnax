@@ -469,8 +469,9 @@ var _ = Describe("gRPC Framer Transport", func() {
 				&grpcframer.WriterRequest{
 					Command: int32(framer.WriterCommandOpen),
 					Config: &grpcframer.WriterConfig{
-						Keys:  keys.Uint32(),
-						Units: map[uint32]string{uint32(keys[0]): "psi"},
+						Keys:     keys.Uint32(),
+						Units:    map[uint32]string{uint32(keys[0]): "psi"},
+						UnitKeys: map[uint32]uint32{7: 2, 8: 65538},
 					},
 				},
 			)
@@ -478,6 +479,8 @@ var _ = Describe("gRPC Framer Transport", func() {
 			Eventually(requests).Should(Receive(&open))
 			Expect(open.Config.Units).
 				To(Equal(map[channel.Key]string{keys[0]: "psi"}))
+			Expect(open.Config.UnitKeys).
+				To(Equal(map[channel.Key]uint16{7: 2, 8: telem.UnknownUnit}))
 		})
 
 		It("Should send the clocks of the open reply", func(ctx SpecContext) {

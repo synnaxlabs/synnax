@@ -129,6 +129,7 @@ func (t frameWriterRequestTranslator) Backward(
 				r.Config.Units[channel.Key(k)] = u
 			}
 		}
+		r.Config.UnitKeys = unitKeysFromPB(msg.Config.UnitKeys)
 		// The keys of a set authority command name a subset of the writer's channels,
 		// and clients keep the codec state of the open command.
 		if r.Command == framer.WriterCommandOpen {
@@ -313,13 +314,22 @@ func unitsFromPB(pb *UnitSelection) framer.UnitSelection {
 			s.Texts[channel.Key(k)] = text
 		}
 	}
-	if keys := pb.GetKeys(); len(keys) > 0 {
-		s.Keys = make(map[channel.Key]uint16, len(keys))
-		for k, key := range keys {
-			s.Keys[channel.Key(k)] = uint16(key)
-		}
-	}
+	s.Keys = unitKeysFromPB(pb.GetKeys())
 	return s
+}
+
+// unitKeysFromPB returns nil when keys names no unit. A key that does not fit in 16
+// bits
+// gives telem.UnknownUnit, which no channel has.
+func unitKeysFromPB(keys map[uint32]uint32) map[channel.Key]uint16 {
+	if len(keys) == 0 {
+		return nil
+	}
+	units := make(map[channel.Key]uint16, len(keys))
+	for k, key := range keys {
+		units[channel.Key(k)] = uint16(min(key, uint32(telem.UnknownUnit)))
+	}
+	return units
 }
 
 // unitsToPB returns nil for a selection that names no unit.
