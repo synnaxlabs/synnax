@@ -12,10 +12,18 @@ from pathlib import Path
 import pytest
 import synnax as sy
 
-from common import Channels, channel_name
-from conftest import ChannelStore, Client, Streamer
-from dispatch import READ_TIMEOUT, REFRESH, Handlers, Listener
-from log import Log
+from aws import AWS
+from common import channel_name
+from conftest import (
+    ChannelStore,
+    Client,
+    Clock,
+    Server,
+    Streamer,
+    disabled_log,
+    github,
+)
+from dispatch import READ_TIMEOUT, REFRESH, Handlers, Listener, handlers
 from registry import RunnerRegistry
 
 FIRST = "ubuntu-build-bot-i-0f44"
@@ -57,21 +65,9 @@ def listener(client: Core, *, registry: Path, commands: Handlers) -> Listener:
     return Listener(
         client=client,
         commands=commands,
-        log=Log(
-            client=client,
-            channels=Channels(client=client, enabled=False),
-            channel="log",
-        ),
+        log=disabled_log(client),
         registry=registry,
     )
-
-
-@pytest.fixture
-def sleeps(monkeypatch: pytest.MonkeyPatch) -> list[sy.TimeSpan]:
-    """The spans the listener sleeps for, which take no time."""
-    spans: list[sy.TimeSpan] = []
-    monkeypatch.setattr(sy, "sleep", spans.append)
-    return spans
 
 
 class TestListener:
@@ -82,7 +78,7 @@ class TestListener:
     ) -> None:
         client = Core()
         registry = RunnerRegistry(tmp_path / "registry.json")
-        registry.add({FIRST: set()})
+        registry.add({FIRST: set()}, found={})
         first = create_command_channel(client, FIRST)
         stopped: list[str] = []
         listening = listener(
@@ -92,7 +88,7 @@ class TestListener:
         )
         listening.step(0.0)
         assert client.opened == [[first]]
-        registry.add({SECOND: set()})
+        registry.add({SECOND: set()}, found={})
         second = create_command_channel(client, SECOND)
         client.streamed.append({second: [False]})
         listening.step(REFRESH)
@@ -104,9 +100,52 @@ class TestListener:
     ) -> None:
         client = Core()
         registry = RunnerRegistry(tmp_path / "registry.json")
-        registry.add({FIRST: set()})
+        registry.add({FIRST: set()}, found={})
         listening = listener(client, registry=registry.path, commands={"ec2_cmd": {}})
         listening.step(0.0)
         assert client.written("log") == [["listening on 0/1 channels"]]
         assert client.opened == []
         assert sleeps == [READ_TIMEOUT]
+
+
+class Instances(AWS):
+    """Stands in for AWS with two stopped instances that match FIRST."""
+
+    def instances(self) -> dict[str, dict]:
+        return {
+            iid: {
+                "region": "us-east-2",
+                "state": "stopped",
+                "tags": {"RunnerOS": "ubuntu"},
+            }
+            for iid in ("i-0f44aa", "i-0f44bb")
+        }
+
+
+class TestHandlers:
+    """Tests for the instance that a command goes to."""
+
+    def test_should_pass_over_an_instance_a_runner_registered_since_claims(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        aws = Instances()
+        sent: list[tuple[str, list[str]]] = []
+        for call in ("start_instances", "stop_instances"):
+            monkeypatch.setattr(
+                aws.ec2["us-east-2"],
+                call,
+                lambda *, InstanceIds, call=call: sent.append((call, InstanceIds)),
+            )
+        registry = RunnerRegistry(tmp_path / "registry.json")
+        commands = handlers(
+            aws=aws, github=github(Server(Clock())), registry=registry.path
+        )["ec2_cmd"]
+        with pytest.raises(LookupError):
+            commands[True](FIRST)
+        registry.add({FIRST: set(), f"{FIRST}bb": set()}, found={})
+        commands[True](FIRST)
+        commands[False](FIRST)
+        assert sent == [
+            ("start_instances", ["i-0f44aa"]),
+            ("stop_instances", ["i-0f44aa"]),
+        ]

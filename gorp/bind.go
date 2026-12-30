@@ -199,9 +199,14 @@ func nextIn[T any](s *[]T) *T {
 // keepIn extends s over the element that nextIn returned.
 func keepIn[T any](s *[]T) { *s = (*s)[:len(*s)+1] }
 
-// resetIn empties s and makes room for n elements.
+// resetIn empties s and makes room for n elements when n is over one.
 func resetIn[T any](s *[]T, n int) {
 	if cap(*s) < n {
+		// The first append makes the room for one element, so a read of one key that
+		// finds nothing allocates nothing.
+		if n == 1 {
+			n = 0
+		}
 		*s = make([]T, 0, n)
 		return
 	}
@@ -311,16 +316,7 @@ func (s *sink[K, E]) pointee() E {
 // is full.
 func (s *sink[K, E]) nextSlot() reflect.Value {
 	if !s.block.IsValid() || s.used == s.block.Len() {
-		n := 1
-		if s.entries != nil {
-			n = blockSize
-			if s.owned && s.block.IsValid() {
-				n = max(n, 2*s.block.Len())
-			}
-			if s.left > 0 {
-				n = min(n, s.left)
-			}
-		}
+		n := s.nextBlockLen()
 		if n == 1 {
 			return reflect.New(reflect.TypeFor[E]().Elem()).Elem()
 		}
@@ -329,6 +325,22 @@ func (s *sink[K, E]) nextSlot() reflect.Value {
 	}
 	s.used++
 	return s.block.Index(s.used - 1)
+}
+
+// nextBlockLen returns the length of the next block. A length of 1 means a lone value
+// instead of a block.
+func (s *sink[K, E]) nextBlockLen() int {
+	if s.entries == nil {
+		return 1
+	}
+	n := blockSize
+	if s.owned && s.block.IsValid() {
+		n = max(n, 2*s.block.Len())
+	}
+	if s.left > 0 {
+		n = min(n, s.left)
+	}
+	return n
 }
 
 // keep keeps the last candidate in the binding.

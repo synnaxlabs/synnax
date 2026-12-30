@@ -11,10 +11,10 @@ import "@/feature/schematic/symbol/edit/Edit.css";
 
 import type { schematic } from "@synnaxlabs/client";
 import { Cursor } from "@synnaxlabs/lyra/cursor";
-import { Icon } from "@synnaxlabs/lyra/icon";
 import { box, location, scale, xy } from "@synnaxlabs/x";
 import { useRef } from "react";
 
+import { SIDE_ICONS } from "@/feature/schematic/symbol/edit/HandleInspector";
 import { CSS } from "@/platform/css";
 
 export interface HandleProps {
@@ -43,26 +43,7 @@ const Handle = ({ handle, selectedHandle, svg, onSelect, onDrag }: HandleProps) 
     },
   });
 
-  const getArrowIcon = () => {
-    const orientation = handle.orientation || "left";
-    switch (orientation) {
-      case "left":
-        return Icon.Arrow.Left;
-      case "right":
-        return Icon.Arrow.Right;
-      case "top":
-        return Icon.Arrow.Up;
-      case "bottom":
-        return Icon.Arrow.Down;
-      default:
-        return Icon.Arrow.Left;
-    }
-  };
-
-  const ArrowIcon = getArrowIcon();
-
-  const orientation = handle.orientation || "left";
-
+  const Side = SIDE_ICONS[handle.orientation];
   const style = { left: `${pos.x}%`, top: `${pos.y}%` };
 
   return (
@@ -76,14 +57,14 @@ const Handle = ({ handle, selectedHandle, svg, onSelect, onDrag }: HandleProps) 
         Cursor.DRAG_CLASS,
       )}
       style={style}
-      data-orientation={orientation}
+      data-orientation={handle.orientation}
       onMouseDown={(e) => {
         e.stopPropagation();
         onSelect(handle.key);
       }}
     >
       <div className={CSS.BE("schematic", "handle", "dot")} />
-      <ArrowIcon className={CSS.BE("schematic", "handle", "arrow")} />
+      <Side className={CSS.BE("schematic", "handle", "arrow")} />
     </div>
   );
 };

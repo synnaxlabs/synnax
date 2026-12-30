@@ -1,0 +1,30 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* A drawing stands on the bottom of its box, kept clear of the edge by the inset. */
+.console-schematic-preview__box {
+    flex: 1 1 0;
+    min-height: 0;
+    width: 100%;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    padding-bottom: 3px;
+}
+
+/* A drawing keeps its canvas size in the layout, and the scale shows it smaller. */
+.console-schematic-preview__drawing {
+    --pluto-symbol-fit: 0;
+
+    flex: none;
+    transform: scale(var(--pluto-symbol-fit));
+    transform-origin: 50% 100%;
+}

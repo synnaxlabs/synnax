@@ -9,24 +9,10 @@
 
 package wasm
 
-import (
-	"strings"
-
-	"github.com/samber/lo"
-)
-
 // Opcode represents a WASM instruction opcode
 //
 //go:generate go tool stringer -type=Opcode
 type Opcode byte
-
-type OPCodes []Opcode
-
-func (o OPCodes) String() string {
-	return strings.Join(lo.Map(o, func(op Opcode, _ int) string {
-		return op.String()
-	}), " ")
-}
 
 // Control flow instructions.
 const (

@@ -29,6 +29,7 @@ cc_library(
         "//driver/errors",
         "//x/cpp/errors",
         "//x/cpp/payload",
+        "//x/cpp/strings",
         "//x/cpp/telem",
     ],
 )
@@ -59,7 +60,9 @@ cc_library(
         "//client/cpp/enumeration",
         "//client/cpp/icd",
         "//driver/codec",
+        "//driver/common:input",
         "//x/cpp/errors",
+        "//x/cpp/json",
     ],
 )
 
@@ -69,19 +72,23 @@ cc_test(
         "reader_test.cpp",
         "writer_test.cpp",
     ],
+    data = ["//core/pkg/service/icd:read_fixtures"],
     deps = [
         ":icd",
         "//client/cpp/channel",
         "//client/cpp/enumeration",
         "//client/cpp/icd",
         "//driver/codec",
+        "//driver/codec/testutil",
         "//driver/errors",
         "//x/cpp/errors",
+        "//x/cpp/json",
         "//x/cpp/payload",
         "//x/cpp/telem",
         "//x/cpp/testutil",
         "//x/cpp/uuid",
         "@googletest//:gtest_main",
+        "@nlohmann_json//:json",
     ],
 )
 
@@ -94,10 +101,12 @@ cc_test(
     ],
     deps = [
         ":retrieve",
+        "//client/cpp/bus",
         "//client/cpp/channel",
         "//client/cpp/enumeration",
         "//client/cpp/icd",
         "//client/cpp/testutil",
+        "//x/cpp/json",
         "//x/cpp/telem",
         "//x/cpp/testutil",
         "//x/cpp/uuid",

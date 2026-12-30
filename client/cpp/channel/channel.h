@@ -16,8 +16,15 @@
 #include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/telem.h"
 
-#include "core/pkg/api/channel/pb/channel.pb.h"
-#include "core/pkg/transport/grpc/channel/channel.pb.h"
+namespace api::channel::pb {
+class RetrieveResponse;
+}
+
+namespace grpc::channel {
+class CreateRequest;
+class CreateResponse;
+class RetrieveRequest;
+}
 
 namespace synnax::channel {
 const std::string SET_CHANNEL = "sy_channel_set";
@@ -87,11 +94,11 @@ public:
     /// type.
     [[nodiscard]] x::errors::Error create(std::vector<Channel> &channels) const;
 
-    /// @brief creates a new index or indexed channel.
+    /// @brief creates a channel.
     /// @param name a human-readable name for the channel.
     /// @param data_type the data type of the channel.
-    /// @param index the index of the channel.
-    /// @param is_index whether the channel is an index channel.
+    /// @param is_virtual whether the Core streams the samples of the channel without
+    /// storing them.
     /// @returns a pair containing the created channel and an error where ok() is
     /// false if the channel could not be created. In the case of an error, the
     /// returned channel will be invalid. Use err.message() to get the error message
@@ -99,15 +106,16 @@ public:
     [[nodiscard]] std::pair<Channel, x::errors::Error> create(
         const std::string &name,
         const x::telem::DataType &data_type,
-        Key index,
-        bool is_index = false
+        bool is_virtual = false
     ) const;
 
+    /// @brief deleted, because a key in the third position would convert to a true
+    /// is_virtual.
     [[nodiscard]] std::pair<Channel, x::errors::Error> create(
         const std::string &name,
         const x::telem::DataType &data_type,
-        bool is_virtual = true
-    ) const;
+        Key key
+    ) const = delete;
 
     /// @brief retrieves the channel with the given key.
     /// @param key the key of the channel.
@@ -118,14 +126,16 @@ public:
     retrieve(Key key, const RetrieveOptions &options = {}) const;
 
     /// @brief looks up the channel at the given path in the Core. A path with no '.' is
-    /// the channel of that name at the top level, and a path that holds only digits is
-    /// a key.
+    /// the channel of that name at the top level, digits included. To look up a key,
+    /// pass a Key. To read the path in one project, set the project of options.
     /// @param path the path of the channel. The path matches exactly.
     /// @param options the options of the retrieve.
     /// @returns the channel, and an error that matches NOT_FOUND when no channel is at
     /// the path, naming the paths of the channels of its name that the caller can see,
-    /// auth::ERR_ACCESS_DENIED when the caller cannot retrieve the channel, or
-    /// VALIDATION when options set a search term, an order, a cursor, or a limit.
+    /// MULTIPLE_RESULTS when several projects hold a channel at the path and options
+    /// set no project, auth::ERR_ACCESS_DENIED when the caller cannot retrieve the
+    /// channel, or VALIDATION when options set a search term, an order, a cursor, or a
+    /// limit.
     [[nodiscard]] std::pair<Channel, x::errors::Error>
     retrieve(const std::string &path, const RetrieveOptions &options = {}) const;
 
@@ -145,6 +155,8 @@ public:
     /// the single-path retrieve does, and a path with no channel is left out.
     /// @param paths the paths of the channels.
     /// @param options the options of the retrieve.
+    /// @returns the channels, and an error that matches MULTIPLE_RESULTS when several
+    /// projects hold a channel at a path and options set no project.
     [[nodiscard]] std::pair<std::vector<Channel>, x::errors::Error> retrieve(
         const std::vector<std::string> &paths,
         const RetrieveOptions &options = {}

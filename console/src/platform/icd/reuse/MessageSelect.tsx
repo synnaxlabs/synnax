@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { icd } from "@synnaxlabs/client";
+import { Icon } from "@synnaxlabs/lyra/icon";
 import { Select } from "@synnaxlabs/lyra/select";
 import type { ReactElement } from "react";
 
@@ -46,13 +47,22 @@ export const MessageSelect = ({
       onReselect={choose}
       variant="floating"
       triggerProps={{ variant: "shadow", "aria-label": `Message of ${title}` }}
+      footer={
+        <Select.Item<string>
+          itemKey={NEW_MESSAGE}
+          textValue="Create message"
+          label="New message"
+        >
+          <Icon.Add />
+          Create message
+        </Select.Item>
+      }
     >
       {options.map(({ name, fit: { message } }) => (
         <Select.Item<string> key={message.key} itemKey={message.key}>
           {`${message.name} of ${name}`}
         </Select.Item>
       ))}
-      <Select.Item<string> itemKey={NEW_MESSAGE}>New message</Select.Item>
     </Select.Simple>
   );
 };

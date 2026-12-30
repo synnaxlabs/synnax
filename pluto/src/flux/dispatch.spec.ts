@@ -7,13 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { actions, query, schematic } from "@synnaxlabs/client";
+import { actions, query, schematic, TooLargeError } from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestClientWithRole,
 } from "@synnaxlabs/client/testutil";
 import { Status } from "@synnaxlabs/lyra/status";
-import { array, destructor, uuid } from "@synnaxlabs/x";
+import { array, destructor, TimeStamp, uuid } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, type Mock, vi } from "vitest";
 
@@ -47,12 +47,15 @@ const createHarness = (send: SendFn): Harness => {
     name: "schematics",
     onError,
   });
+  // The clock stands still, so a slow machine cannot outlast the coalesce window.
+  const now = TimeStamp.now();
   const controller = new actions.Controller<
     schematic.Key,
     schematic.Schematic,
     schematic.Action
   >({
     store: docs,
+    now: () => now,
     onError,
     onEpoch: () => destructor.NOOP,
     onStreamDown: () => destructor.NOOP,
@@ -266,6 +269,74 @@ describe("Flux.createDispatch", () => {
           }),
         ),
       );
+    });
+
+    describe("a change that is too large to send", () => {
+      const move = schematic.setNodePosition({ key: "n1", position: { x: 4, y: 4 } });
+      const refuse = async () => {
+        throw new TooLargeError("5349087 bytes");
+      };
+
+      const renderRefused = (tooLarge?: { message: string; description: string }) => {
+        const { domain } = createHarness(async () => {});
+        const refused = { ...domain, dispatch: refuse, undo: refuse, redo: refuse };
+        const td = Flux.createDispatch<
+          schematic.Key,
+          schematic.Schematic,
+          schematic.Action
+        >({ domain: () => refused, tooLarge });
+        const key = uuid.create();
+        const { result } = renderHook(
+          () => ({
+            dispatch: td.useDispatch(),
+            undo: td.useUndo({ key }),
+            redo: td.useRedo({ key }),
+            statuses: Status.useNotifications().statuses,
+          }),
+          { wrapper },
+        );
+        return { result, key };
+      };
+
+      it("tells the user what to do, without the sizes", async () => {
+        const { result, key } = renderRefused();
+        act(() => result.current.dispatch.dispatch({ key, actions: move }));
+        await waitFor(() =>
+          expect(result.current.statuses).toContainEqual(
+            expect.objectContaining({
+              variant: "error",
+              message: "Change is too large to save",
+              description: "Make the change in smaller steps.",
+            }),
+          ),
+        );
+      });
+
+      it("uses the text of the document type", async () => {
+        const text = { message: "Too many nodes", description: "Move fewer nodes." };
+        const { result, key } = renderRefused(text);
+        await act(async () => {
+          await result.current.dispatch.dispatchAsync({ key, actions: move });
+        });
+        await waitFor(() =>
+          expect(result.current.statuses).toContainEqual(expect.objectContaining(text)),
+        );
+      });
+
+      it.each(["undo", "redo"] as const)("names a refused %s", async (side) => {
+        const { result } = renderRefused();
+        act(() =>
+          side === "undo" ? result.current.undo.undo() : result.current.redo.redo(),
+        );
+        await waitFor(() =>
+          expect(result.current.statuses).toContainEqual(
+            expect.objectContaining({
+              message: `Failed to ${side} change`,
+              description: `The change is too large to ${side} in one step.`,
+            }),
+          ),
+        );
+      });
     });
 
     it("dispatch (sync) fires the action without awaiting", async () => {
@@ -527,8 +598,8 @@ describe("Flux.createDispatch", () => {
         dispatch: td.useDispatch(),
         undo: td.useUndo({ key: k }),
       }));
-      const tank = (label: string): schematic.NodeConfig =>
-        schematic.nodeConfigZ.parse({ variant: "tank", label: { label } });
+      const tank = (text: string): schematic.NodeConfig =>
+        schematic.nodeConfigZ.parse({ variant: "tank", label: { text } });
       // setNode is not a config edit, so it does not coalesce with the edits below.
       await act(async () => {
         await result.current.dispatch.dispatchAsync({

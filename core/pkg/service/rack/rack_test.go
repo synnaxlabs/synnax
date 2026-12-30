@@ -236,7 +236,7 @@ var _ = Describe("Dependents", func() {
 			if err := w.Create(ctx, empty); err != nil {
 				return err
 			}
-			t.Rack = used.Key
+			t.Rack = new(used.Key)
 			return gorp.WrapWriter[task.Key, *task.Task](tx).Set(ctx, &t)
 		})).To(Succeed())
 		isStatus := HaveField("Type", resource.TypeStatus)
@@ -705,6 +705,7 @@ var _ = Describe("Rack", Ordered, func() {
 					created[i] = r.Key
 				}
 				page := func(q rack.Retrieve) []rack.Key {
+					GinkgoHelper()
 					var res []rack.Rack
 					Expect(q.Where(rack.MatchNames(names...)).Limit(3).Entries(&res).
 						Exec(ctx, tx)).To(Succeed())
@@ -1507,6 +1508,103 @@ var _ = Describe("Rack", Ordered, func() {
 			Entry("a success without a running Driver", status.VariantSuccess, false),
 		)
 
+		It("Should write an outage again when a Driver stops while it starts",
+			func(ctx SpecContext) {
+				now := telem.Now()
+				frozenNow.Store(int64(now))
+				r := rack.Rack{Name: "stuck start test rack"}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Create(ctx, &r)
+				})).To(Succeed())
+				expectMessage := func(message string) {
+					GinkgoHelper()
+					Eventually(func(g Gomega) {
+						s := MustSucceed(retrieveStatusTx(ctx, stat, db, r.Key))
+						g.Expect(s.Message).To(Equal(message))
+					}).Should(Succeed())
+				}
+				now = now.Add(svc.HealthCheckInterval)
+				frozenNow.Store(int64(now))
+				expectMessage("Driver not running")
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return stat.NewWriter(tx).Set(ctx, &rack.Status{
+						Owner:   new(r.ResourceID()),
+						Name:    r.Name,
+						Time:    now.Add(telem.Millisecond),
+						Variant: status.VariantLoading,
+						Message: "Driver is starting",
+					})
+				})).To(Succeed())
+				expectMessage("Driver is starting")
+				frozenNow.Store(int64(now.Add(svc.HealthCheckInterval / 2)))
+				Consistently(func(g Gomega) {
+					s := MustSucceed(retrieveStatusTx(ctx, stat, db, r.Key))
+					g.Expect(s.Message).To(Equal("Driver is starting"))
+				}, 50*time.Millisecond, 5*time.Millisecond).Should(Succeed())
+				frozenNow.Store(int64(now.Add(svc.HealthCheckInterval)))
+				expectMessage("Driver not running")
+			},
+		)
+
+		It("Should write one outage for a Driver that crashes on each start",
+			func(ctx SpecContext) {
+				const name = "crash loop test rack"
+				var alerts atomic.Int32
+				DeferCleanup(
+					svc.OnSuspect(func(_ context.Context, s rack.Outage) error {
+						if s.Name == name {
+							alerts.Add(1)
+						}
+						return nil
+					}),
+				)
+				now := telem.Now()
+				frozenNow.Store(int64(now))
+				r := rack.Rack{Name: name}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Create(ctx, &r)
+				})).To(Succeed())
+				start := func() {
+					GinkgoHelper()
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return stat.NewWriter(tx).Set(ctx, &rack.Status{
+							Owner:   new(r.ResourceID()),
+							Name:    r.Name,
+							Time:    now,
+							Variant: status.VariantLoading,
+							Message: "Driver is starting",
+						})
+					})).To(Succeed())
+				}
+				advance := func() {
+					now = now.Add(svc.HealthCheckInterval / 2)
+					frozenNow.Store(int64(now))
+				}
+				expectMessage := func(message string) {
+					GinkgoHelper()
+					Eventually(func(g Gomega) {
+						s := MustSucceed(retrieveStatusTx(ctx, stat, db, r.Key))
+						g.Expect(s.Message).To(Equal(message))
+					}).Should(Succeed())
+				}
+				// Each start comes half an interval after the last one.
+				for range 4 {
+					advance()
+					start()
+				}
+				Eventually(alerts.Load).Should(BeEquivalentTo(1))
+				advance()
+				start()
+				expectMessage("Driver is starting")
+				advance()
+				advance()
+				expectMessage("Driver not running")
+				Consistently(
+					alerts.Load, 100*time.Millisecond, 5*time.Millisecond,
+				).Should(BeEquivalentTo(1))
+			},
+		)
+
 		It("Should write each outage once", func(ctx SpecContext) {
 			const name = "outage test rack"
 			var writes, alerts atomic.Int32
@@ -1627,7 +1725,7 @@ var _ = Describe("Rack", Ordered, func() {
 		Describe("Task status", func() {
 			createTask := func(ctx context.Context, r rack.Key) task.Task {
 				GinkgoHelper()
-				t := task.Task{Key: uuid.New(), Rack: r, Name: "reported task"}
+				t := task.Task{Key: uuid.New(), Rack: new(r), Name: "reported task"}
 				Expect(gorp.NewCreate[task.Key, *task.Task]().Entry(&t).Exec(ctx, db)).
 					To(Succeed())
 				return t
@@ -1859,7 +1957,11 @@ var _ = Describe("Rack", Ordered, func() {
 					Expect(restartDB.WithTx(ctx, func(tx gorp.Tx) error {
 						return before.rack.NewWriter(tx).Create(ctx, &r)
 					})).To(Succeed())
-					t := task.Task{Key: uuid.New(), Rack: r.Key, Name: "restarted task"}
+					t := task.Task{
+						Key:  uuid.New(),
+						Rack: new(r.Key),
+						Name: "restarted task",
+					}
 					Expect(gorp.NewCreate[task.Key, *task.Task]().
 						Entry(&t).
 						Exec(ctx, restartDB)).To(Succeed())
@@ -2267,7 +2369,7 @@ var _ = Describe("Writer in concurrent transactions", func() {
 		func(ctx SpecContext) {
 			for range 30 {
 				g := createGroup(ctx, group.Group{
-					Name:  "Moving",
+					Name:  uuid.New().String(),
 					Scope: resource.TypeDevice,
 				})
 				r := rack.Rack{Name: "joining"}

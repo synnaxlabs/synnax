@@ -26,6 +26,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/text"
+	texttestutil "github.com/synnaxlabs/synnax/pkg/service/text/testutil"
 	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/query"
@@ -158,6 +160,41 @@ var _ = Describe("ImEx", func() {
 			Expect(res.Lines).To(HaveLen(1))
 		})
 
+		It("Should raise a small tick spacing in an older file", func(
+			ctx SpecContext,
+		) {
+			res := importAndRetrieve(ctx, envelope(`{
+				"version": 10,
+				"type": "lineplot",
+				"name": "Dense",
+				"axes": {
+					"x1": {"key": "x1", "tick_spacing": 10},
+					"y1": {"key": "y1", "tick_spacing": 1}
+				}
+			}`), imex.ImportOptions{Parent: proj.ResourceID()})
+			Expect(res.Axes.X1.TickSpacing).To(Equal(50.0))
+			Expect(res.Axes.Y1.TickSpacing).To(Equal(15.0))
+		})
+
+		It("Should refuse a small tick spacing in a current file", func(
+			ctx SpecContext,
+		) {
+			env := envelope(fmt.Sprintf(`{
+				"version": %d,
+				"type": "lineplot",
+				"name": "Dense",
+				"axes": {"y1": {"key": "y1", "tick_spacing": 1}}
+			}`, versions.Latest))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := imexSvc.Import(ctx, tx, env, imex.ImportOptions{
+					Parent: proj.ResourceID(),
+				})
+				return err
+			})).To(MatchError(ContainSubstring(
+				"axes.y1.tick_spacing: must be greater than or equal to 15",
+			)))
+		})
+
 		It(
 			"Should import a v0 Console state through the legacy chain",
 			func(ctx SpecContext) {
@@ -220,38 +257,15 @@ var _ = Describe("ImEx", func() {
 			},
 		)
 
-		It("Should reject a zero parent", func(ctx SpecContext) {
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				_, err := imexSvc.Import(
-					ctx,
-					tx,
-					LoadEnvelope("versions/testdata/import_v5.json"),
-					imex.ImportOptions{},
-				)
-				return err
-			})).To(SatisfyAll(
-				MatchError(ContainSubstring(`parent: must be a project, got ""`)),
-				MatchError(ContainSubstring("validation error")),
-			))
+		ItImports(func() Imports {
+			return Imports{
+				DB:      db,
+				Service: imexSvc,
+				Type:    "lineplot",
+				Path:    "versions/testdata/import_v5.json",
+				Parent:  proj.ResourceID(),
+			}
 		})
-
-		It(
-			"Should reject an envelope newer than the supported version",
-			func(ctx SpecContext) {
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					_, err := imexSvc.Import(
-						ctx,
-						tx,
-						LoadEnvelope("versions/testdata/import_bad_version.json"),
-						imex.ImportOptions{Parent: proj.ResourceID()},
-					)
-					return err
-				})).To(SatisfyAll(
-					MatchError(ContainSubstring("lineplot version 99")),
-					MatchError(ContainSubstring("newer than this Core supports")),
-				))
-			},
-		)
 
 		It(
 			"Should refuse a group that is not in the parent project",
@@ -276,21 +290,6 @@ var _ = Describe("ImEx", func() {
 					Count(ctx, db)).To(BeZero())
 			},
 		)
-
-		It(
-			"Should generate a fresh key, discarding the key on the wire",
-			func(ctx SpecContext) {
-				var id resource.ID
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-					id, err = imexSvc.Import(ctx, tx, LoadEnvelope(
-						"versions/testdata/import_v5.json",
-					),
-						imex.ImportOptions{Parent: proj.ResourceID()})
-					return err
-				})).To(Succeed())
-				Expect(id.Key).ToNot(Equal("11111111-2222-3333-4444-555555555555"))
-			},
-		)
 	})
 
 	Describe("Round trip", func() {
@@ -312,7 +311,10 @@ var _ = Describe("ImEx", func() {
 				var id resource.ID
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 					id, err = imexSvc.Import(ctx, tx, WireRoundTrip(env),
-						imex.ImportOptions{Parent: proj.ResourceID()})
+						imex.ImportOptions{
+							Parent:        proj.ResourceID(),
+							RenameIfTaken: true,
+						})
 					return err
 				})).To(Succeed())
 				key := MustSucceed(uuid.Parse(id.Key))
@@ -322,7 +324,7 @@ var _ = Describe("ImEx", func() {
 					Where(lineplot.MatchKeys(key)).
 					Entry(&res).
 					Exec(ctx, db)).To(Succeed())
-				Expect(res.Name).To(Equal("round-trip"))
+				Expect(res.Name).To(Equal("round-trip (1)"))
 				// A required collection always serializes, so an axis left nil comes
 				// back allocated and empty rather than nil.
 				Expect(res.Channels).To(Equal(lineplot.Channels{
@@ -339,8 +341,9 @@ var _ = Describe("ImEx", func() {
 			"Should give a line whose named color is missing a series color",
 			func(ctx SpecContext) {
 				custom := color.Named{
-					Name:  "Custom",
-					Light: MustSucceed(xcolor.Parse("#123456")),
+					Name:    "Custom",
+					Project: &proj.Key,
+					Light:   MustSucceed(xcolor.Parse("#123456")),
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return colorSvc.NewWriter(tx).Create(ctx, &custom)
@@ -367,7 +370,10 @@ var _ = Describe("ImEx", func() {
 				var id resource.ID
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 					id, err = imexSvc.Import(ctx, tx, WireRoundTrip(env),
-						imex.ImportOptions{Parent: proj.ResourceID()})
+						imex.ImportOptions{
+							Parent:        proj.ResourceID(),
+							RenameIfTaken: true,
+						})
 					return err
 				})).To(Succeed())
 				var res lineplot.LinePlot
@@ -379,6 +385,46 @@ var _ = Describe("ImEx", func() {
 				Expect(res.Lines[0].Color).To(Equal(
 					&color.Ref{Variant: color.NamedRef{Key: series[0]}},
 				))
+			},
+		)
+
+		It(
+			"Should give text whose style is missing the default of its place",
+			func(ctx SpecContext) {
+				style := texttestutil.Create(ctx, db, textSvc, text.Style{
+					Name: "Alarm", Size: 20, Weight: 700, Project: &proj.Key,
+				})
+				original := defaults.Fill(lineplot.LinePlot{
+					Project: &proj.Key,
+					Name:    "styled",
+					Title:   lineplot.Title{TextStyle: texttestutil.Ref(style)},
+					Axes: lineplot.Axes{
+						Y3: lineplot.YAxis{LabelStyle: texttestutil.Ref(style)},
+					},
+				})
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Create(ctx, &original)
+				})).To(Succeed())
+				env := MustSucceed(svc.Export(ctx, db, original.ResourceID()))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return textSvc.NewWriter(tx).Delete(ctx, style.Key)
+				})).To(Succeed())
+				var id resource.ID
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+					id, err = imexSvc.Import(ctx, tx, WireRoundTrip(env),
+						imex.ImportOptions{
+							Parent:        proj.ResourceID(),
+							RenameIfTaken: true,
+						})
+					return err
+				})).To(Succeed())
+				var res lineplot.LinePlot
+				Expect(svc.NewRetrieve().
+					Where(lineplot.MatchKeys(MustSucceed(uuid.Parse(id.Key)))).
+					Entry(&res).
+					Exec(ctx, db)).To(Succeed())
+				Expect(res.Title.TextStyle).To(Equal(texttestutil.Builtin("Heading")))
+				Expect(res.Axes.Y3.LabelStyle).To(Equal(texttestutil.Builtin("Note")))
 			},
 		)
 	})

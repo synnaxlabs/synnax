@@ -10,7 +10,7 @@
 import { type destructor, observe, xy } from "@synnaxlabs/x";
 import * as z from "zod";
 
-import type { aether } from "@/aether/aether";
+import { aether } from "@/aether/aether";
 import { CSS } from "@/css";
 
 export const pointerStateZ = z.object({
@@ -32,7 +32,9 @@ const startsWith = (path: readonly string[], prefix: readonly string[]): boolean
  * frame.
  */
 export class PointerContext implements observe.Observable<PointerState> {
-  private static readonly CONTEXT_KEY = CSS.B("canvas-pointer");
+  private static readonly CONTEXT_KEY = aether.createContextKey<PointerContext>(
+    CSS.B("canvas-pointer"),
+  );
   private readonly observer = new observe.Observer<PointerState>();
   private state: PointerState = ZERO_POINTER_STATE;
 
@@ -45,7 +47,7 @@ export class PointerContext implements observe.Observable<PointerState> {
 
   /** @throws {Error} if no parent published a pointer. */
   static use(ctx: aether.Context): PointerContext {
-    return ctx.get<PointerContext>(PointerContext.CONTEXT_KEY);
+    return ctx.get(PointerContext.CONTEXT_KEY);
   }
 
   get value(): PointerState {

@@ -20,7 +20,10 @@
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/json.gen.h"
 
-#include "core/pkg/api/enumeration/pb/enumeration.pb.h"
+namespace api::enumeration::pb {
+class RetrieveRequest;
+class RetrieveResponse;
+}
 
 namespace synnax::enumeration {
 /// @brief the transport used to retrieve enumerations.

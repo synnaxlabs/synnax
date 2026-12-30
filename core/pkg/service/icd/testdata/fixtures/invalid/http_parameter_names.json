@@ -1,0 +1,95 @@
+{
+  "description": "The parameters of a request have no name, a duplicate header name, a header name that is not a token, and a path parameter that the path does not hold, and the path names a parameter that does not exist.",
+  "codec_rejects": false,
+  "problems": [
+    {
+      "path": "messages.0.http.parameters.0.name",
+      "message": "name is required"
+    },
+    {
+      "path": "messages.0.http.parameters.2.name",
+      "message": "duplicate header \"X-Key\""
+    },
+    {
+      "path": "messages.0.http.parameters.3.name",
+      "message": "header name \"X Key\" must be a token, with no spaces or separators"
+    },
+    {
+      "path": "messages.0.http.parameters.4.name",
+      "message": "the path does not hold {id}"
+    },
+    {
+      "path": "messages.0.http.path",
+      "message": "{unit} names no path parameter"
+    }
+  ],
+  "icd": {
+    "key": "00000000-0000-4000-8000-000000000fff",
+    "name": "Fixture",
+    "messages": [
+      {
+        "key": "00000000-0000-4000-8000-000000000001",
+        "name": "GET /units/{unit}",
+        "payload": {
+          "format": "text",
+          "delimiter": ",",
+          "prefix": "",
+          "fields": []
+        },
+        "http": {
+          "method": "GET",
+          "path": "/units/{unit}",
+          "parameters": [
+            {
+              "key": "00000000-0000-4000-8000-000000000010",
+              "name": "",
+              "location": "query"
+            },
+            {
+              "key": "00000000-0000-4000-8000-000000000011",
+              "name": "X-Key",
+              "location": "header"
+            },
+            {
+              "key": "00000000-0000-4000-8000-000000000012",
+              "name": "X-Key",
+              "location": "header"
+            },
+            {
+              "key": "00000000-0000-4000-8000-000000000013",
+              "name": "X Key",
+              "location": "header"
+            },
+            {
+              "key": "00000000-0000-4000-8000-000000000014",
+              "name": "id",
+              "location": "path"
+            }
+          ],
+          "idempotent": false
+        },
+        "replies": ["00000000-0000-4000-8000-000000000002"]
+      },
+      {
+        "key": "00000000-0000-4000-8000-000000000002",
+        "name": "GET /units/{unit} response",
+        "payload": {
+          "format": "text",
+          "delimiter": ",",
+          "prefix": "R",
+          "fields": [
+            {
+              "key": "00000000-0000-4000-8000-00000000000b",
+              "name": "value",
+              "scale": 1,
+              "offset": 0,
+              "units": "",
+              "encoding": "delimited",
+              "position": 1
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

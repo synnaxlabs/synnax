@@ -33,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/service"
 	servicetest "github.com/synnaxlabs/synnax/cmd/service/testutil"
 	cmdstart "github.com/synnaxlabs/synnax/cmd/start"
+	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 	"golang.org/x/sync/errgroup"
@@ -83,7 +84,7 @@ var _ = Describe("Service", func() {
 				systemctl.Install("/var/lib/synnax", "/usr/local/bin/synnax", args...)
 				inst, installed := MustSucceed2(service.Lookup())
 				Expect(installed).To(BeTrue())
-				Expect(inst).To(Equal(service.Installation{
+				Expect(inst).To(Equal(installation.Installation{
 					Binary: "/usr/local/bin/synnax",
 					Data:   data,
 				}))
@@ -154,8 +155,8 @@ log-file-max-size: 50
 		})
 	})
 
-	It("Should start and stop the service", func() {
-		Expect(service.Start()).To(Succeed())
+	It("Should start and stop the service", func(ctx SpecContext) {
+		Expect(service.Launch(ctx, GinkgoWriter)).To(Succeed())
 		Expect(service.Stop()).To(Succeed())
 		Expect(systemctl.Calls()).To(Equal([]string{"start synnax", "stop synnax"}))
 	})
@@ -197,6 +198,17 @@ log-file-max-size: 50
 			ids := func(get func() (int, int, int)) []int {
 				r, e, s := get()
 				return []int{r, e, s}
+			}
+
+			// unlockThread unlocks the thread when err, the result of its reset, is
+			// nil, and returns err. A thread whose goroutine ends locked exits, and a
+			// switch of ids misses an exiting thread, so the AsOwner of the next spec
+			// can find its capabilities.
+			unlockThread := func(err error) error {
+				if err == nil {
+					runtime.UnlockOSThread()
+				}
+				return err
 			}
 
 			It("Should give the owner of the directory each file that the function "+
@@ -316,10 +328,10 @@ log-file-max-size: 50
 						)
 					}()
 					held.Wait()
-					cleared <- errors.Join(
+					cleared <- unlockThread(errors.Join(
 						unix.Prctl(unix.PR_CAP_AMBIENT, unix.PR_CAP_AMBIENT_CLEAR_ALL, 0, 0, 0),
 						unix.Capset(&header, &before[0]),
-					)
+					))
 				}()
 				DeferCleanup(func() {
 					held.Done()
@@ -348,7 +360,9 @@ log-file-max-size: 50
 					runtime.LockOSThread()
 					set <- unix.Prctl(unix.PR_SET_SECUREBITS, keepOnSwitch, 0, 0, 0)
 					held.Wait()
-					cleared <- unix.Prctl(unix.PR_SET_SECUREBITS, 0, 0, 0, 0)
+					cleared <- unlockThread(
+						unix.Prctl(unix.PR_SET_SECUREBITS, 0, 0, 0, 0),
+					)
 				}()
 				DeferCleanup(func() {
 					held.Done()
@@ -998,6 +1012,7 @@ log-file-max-size: 50
 				for range 256 {
 					threads.Go(func() {
 						runtime.LockOSThread()
+						defer runtime.UnlockOSThread()
 						held.Wait()
 					})
 				}
@@ -1052,9 +1067,8 @@ log-file-max-size: 50
 				base := GinkgoT().TempDir()
 				Expect(os.Chmod(base, 0o755)).To(Succeed())
 				open := filepath.Join(base, "open")
-				mkdirOf(open, 0)
+				mkdirMode(open, 0, 0o770|os.ModeSticky)
 				Expect(os.Chown(open, 0, nobody)).To(Succeed())
-				Expect(os.Chmod(open, 0o770|os.ModeSticky)).To(Succeed())
 				disk := filepath.Join(base, "disk")
 				mkdirOf(disk, 0)
 				data := filepath.Join(open, "data")
@@ -1193,6 +1207,45 @@ log-file-max-size: 50
 		)
 	})
 
+	Describe("CertsDir", func() {
+		It("Should return no directory when there is no service", func() {
+			Expect(service.CertsDir()).To(BeEmpty())
+		})
+
+		It("Should return the directory in the config file of the service", func() {
+			path := filepath.Join(GinkgoT().TempDir(), "config.yaml")
+			Expect(os.WriteFile(path, []byte("certs-dir: /mnt/certs\n"), 0o600)).
+				To(Succeed())
+			systemctl.Install(
+				"/var/lib/synnax",
+				"/usr/local/bin/synnax",
+				"start",
+				"--config="+path,
+			)
+			Expect(service.CertsDir()).To(Equal("/mnt/certs"))
+		})
+
+		It("Should return the directory in the command of the service", func() {
+			systemctl.Install(
+				"/var/lib/synnax",
+				"/usr/local/bin/synnax",
+				"start",
+				"--certs-dir=certs",
+			)
+			Expect(service.CertsDir()).To(Equal("/var/lib/synnax/certs"))
+		})
+
+		It("Should fail when it cannot read the config file", func() {
+			systemctl.Install(
+				"/var/lib/synnax",
+				"/usr/local/bin/synnax",
+				"start",
+				"--config="+filepath.Join(GinkgoT().TempDir(), "config.yaml"),
+			)
+			Expect(service.CertsDir()).Error().To(MatchError(fs.ErrNotExist))
+		})
+	})
+
 	Describe("FormatStatus", func() {
 		format := func(info service.StatusInfo) string {
 			cmd := &cobra.Command{}
@@ -1221,7 +1274,38 @@ log-file-max-size: 50
 				State:      "failed (failed)",
 				ExitStatus: 1,
 				ConfigPath: "/etc/synnax/config.yaml",
+				LogFile:    filepath.Join(GinkgoT().TempDir(), "synnax.log"),
 			})).To(ContainSubstring("Exit:    Status 1"))
+		})
+
+		Describe("Without a log file", func() {
+			journalctl := func(script string) {
+				GinkgoHelper()
+				dir := GinkgoT().TempDir()
+				Expect(os.WriteFile(
+					filepath.Join(dir, "journalctl"),
+					[]byte("#!/bin/sh\n"+script),
+					0o755,
+				)).To(Succeed())
+				GinkgoT().Setenv("PATH", dir)
+			}
+			stopped := service.StatusInfo{
+				Installed:  true,
+				State:      "failed (failed)",
+				ConfigPath: "/etc/synnax/config.yaml",
+			}
+
+			It("Should show the recent warnings and errors from journald", func() {
+				journalctl(`[ "$2" = synnax ] && printf 'WARN slow\nERROR failed\n'`)
+				Expect(format(stopped)).To(ContainSubstring(
+					"Recent warnings/errors:\n  WARN slow\n  ERROR failed\n",
+				))
+			})
+
+			It("Should show no recent logs when journald fails", func() {
+				journalctl("exit 1")
+				Expect(format(stopped)).ToNot(ContainSubstring("Recent"))
+			})
 		})
 
 		It("Should show a service that is not installed", func() {

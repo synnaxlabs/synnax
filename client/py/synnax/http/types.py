@@ -7,11 +7,8 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from typing import override
-
-from freighter import UnaryClient
 from synnax import task
-from synnax.http import bindings, server
+from synnax.http import server
 from synnax.http.types_gen import (
     ReadConfig,
     ReadEndpoint,
@@ -22,7 +19,10 @@ from synnax.telem import CrudeRate, Rate
 
 
 class ReadTask(
-    task.StarterStopperMixin, task.JSONConfigMixin[ReadConfig], task.Protocol
+    task.StarterStopperMixin,
+    task.TareMixin,
+    task.JSONConfigMixin[ReadConfig],
+    task.Protocol,
 ):
     """A read task for polling HTTP endpoints and writing data to Synnax.
 
@@ -35,7 +35,7 @@ class ReadTask(
     :param endpoints: The endpoints to poll.
     :param nan_fill_enabled: Whether to write NaN for a float field that is
         missing or fails to convert, instead of skipping every field that shares its
-        endpoint and index channel.
+        endpoint and time.
     """
 
     TYPE = "http_read"
@@ -64,11 +64,6 @@ class ReadTask(
             nan_fill_enabled=nan_fill_enabled,
         )
         task.assign_keys(self.config.endpoints)
-
-    @override
-    def write_bindings(self, client: UnaryClient) -> None:
-        if self.config.device is not None:
-            bindings.write(client, self.config.device, reads=self.config.endpoints)
 
 
 class WriteTask(
@@ -102,8 +97,3 @@ class WriteTask(
             endpoints=endpoints if endpoints is not None else [],
         )
         task.assign_keys(self.config.endpoints)
-
-    @override
-    def write_bindings(self, client: UnaryClient) -> None:
-        if self.config.device is not None:
-            bindings.write(client, self.config.device, writes=self.config.endpoints)

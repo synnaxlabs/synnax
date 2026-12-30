@@ -22,6 +22,7 @@ import (
 	v2 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v3"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
+	v5 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v5"
 )
 
 // MigrationsConfig configures the stored-task migration chain.
@@ -32,25 +33,14 @@ type MigrationsConfig struct {
 	Configs config.Registry
 }
 
-// NewInlineMigrations returns the head of the chain that NewMigrations returns. It
-// brings stored tasks to the v2 shape, which still holds each config inline. It needs
-// only the Status of cfg.
-func NewInlineMigrations(cfg MigrationsConfig) []gorp.Migration {
+// NewMigrations returns the ordered migration chain for stored tasks.
+func NewMigrations(cfg MigrationsConfig) []gorp.Migration {
 	return slices.Concat(
 		[]gorp.Migration{v0.NormalizeKeys},
 		v0.NewMigrations(v0.MigrationConfig{Status: cfg.Status}),
 		[]gorp.Migration{
 			v1.Migration,
 			v2.NewMigration(v2.MigrationConfig{Status: cfg.Status}),
-		},
-	)
-}
-
-// NewMigrations returns the ordered migration chain for stored tasks.
-func NewMigrations(cfg MigrationsConfig) []gorp.Migration {
-	return slices.Concat(
-		NewInlineMigrations(cfg),
-		[]gorp.Migration{
 			v3.NewMigration(v3.MigrationConfig{
 				Status:  cfg.Status,
 				Configs: cfg.Configs,
@@ -63,6 +53,7 @@ func NewMigrations(cfg MigrationsConfig) []gorp.Migration {
 				Configs: cfg.Configs,
 			}),
 			v4.Migration,
+			v5.Migration,
 		},
 	)
 }

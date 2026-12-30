@@ -15,11 +15,9 @@ import {
   type task,
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import type { Status } from "@synnaxlabs/lyra/status";
-import { deep } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { assert, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import type { z } from "zod";
 
 import { EtherCAT } from "@/feature/ethercat";
@@ -30,6 +28,7 @@ import {
   createIdentifier,
   createMaster,
   createPDOs,
+  createRackSlaveFactory,
   createRepeatedNamePDOs,
   createUnresolvedWriteChannel,
 } from "@/feature/ethercat/testutil";
@@ -39,28 +38,17 @@ import {
   createWithHook,
   deployAndAwaitTask,
   findChannelListItem,
+  findSectionSelect,
   getAddChannelButton,
   getChannelItemStatus,
+  pickChannel,
   preloadForms,
   renderTaskFormTab,
 } from "@/platform/task/testutil";
 
 const client = createTestClient();
 
-const masters = new Map<rack.Key, Promise<ethercat.master.Master>>();
-
-/** Creates a slave at the end of the bus of the one master of the rack. */
-const createRackSlave = async (
-  rackKey: rack.Key,
-  overrides: Partial<ethercat.slave.New> = {},
-): Promise<ethercat.slave.Slave> => {
-  let master = masters.get(rackKey);
-  if (master == null) {
-    master = createMaster(client, rackKey);
-    masters.set(rackKey, master);
-  }
-  return await createBusSlave(client, await master, overrides);
-};
+const createRackSlave = createRackSlaveFactory(client);
 
 await preloadForms(EtherCAT.Task.FORMS);
 
@@ -80,7 +68,10 @@ const ZERO_DRAFT: task.New<EtherCAT.Task.WriteSchemas> = {
 const createDraft = async (
   client: Synnax,
   config: z.infer<EtherCAT.Task.WriteSchemas["config"]>,
-) => await client.tasks.create({ ...ZERO_DRAFT, config }, EtherCAT.Task.WRITE_SCHEMAS);
+) =>
+  await client.tasks.create({ ...ZERO_DRAFT, config }, EtherCAT.Task.WRITE_SCHEMAS, {
+    renameIfTaken: true,
+  });
 
 const writeConfig = (
   channels: EtherCAT.Task.WriteChannel[],
@@ -93,50 +84,12 @@ const writeConfig = (
 // no input, so wait for it to become editable before querying fields.
 const renderWrite = async (config: z.infer<EtherCAT.Task.WriteSchemas["config"]>) => {
   const draft = await createDraft(client, config);
-  const statuses: Status.NotificationSpec[] = [];
   const rendered = await renderTaskFormTab(
     EtherCAT.Task.FORMS[EtherCAT.Task.WRITE_TYPE],
-    {
-      client,
-      taskKey: draft.key,
-      onStatuses: (next) => {
-        statuses.length = 0;
-        statuses.push(...next);
-      },
-    },
+    { client, taskKey: draft.key },
   );
   await awaitEditableForm();
-  return { ...rendered, draft, statuses };
-};
-
-const awaitStatus = async (
-  statuses: Status.NotificationSpec[],
-  pattern: RegExp,
-): Promise<void> => {
-  await waitFor(() => {
-    const matched = statuses.some(
-      (s) => pattern.test(s.description ?? "") || pattern.test(s.message),
-    );
-    expect(matched).toBe(true);
-  });
-};
-
-// The Core refuses to delete a channel that a slave holds, so this drops the state
-// bindings first. An upgrade leaves the same slave when a user deleted its state index.
-const deleteStateIndex = async (slave: string, task: string) => {
-  const deployed = await client.ethercat.slaves.retrieve({ key: slave });
-  const cleared = deep.copy(deployed);
-  delete cleared.writeStateIndex;
-  for (const binding of cleared.writeBindings) delete binding.state;
-  await client.tasks.delete(task);
-  await client.ethercat.slaves.dispatch(
-    slave,
-    EtherCAT.Slave.diff(deployed, cleared, ["writeStateIndex", "writeBindings"]),
-  );
-  const states = deployed.writeBindings.flatMap(({ state }) => state ?? []);
-  await client.channels.delete(states);
-  if (deployed.writeStateIndex != null)
-    await client.channels.delete(deployed.writeStateIndex);
+  return { ...rendered, draft };
 };
 
 // Deploys the rendered draft and waits for the Core to create its task.
@@ -225,15 +178,6 @@ describe("Write", () => {
     expect(cmds.map(({ name }) => name).sort()).toEqual(
       outputs.map((_, i) => `${identifier}_Channel_${i + 1}_Output_cmd`).sort(),
     );
-    const updated = await client.ethercat.slaves.retrieve({ key: slave.key });
-    outputs.forEach((e, i) =>
-      expect(updated.writeBindings).toContainEqual({
-        index: e.index,
-        subIndex: 1,
-        command: cmdKeys[i],
-        state: stateKeys[i],
-      }),
-    );
   });
 
   it("should show why an unresolved output channel cannot run", async () => {
@@ -320,7 +264,7 @@ describe("Write", () => {
     expect(screen.getAllByRole("option", { name: /0x7000:01/ })).toHaveLength(1);
   });
 
-  it("should create command and state channels, update the slave, and save the task", async () => {
+  it("should create command and state channels and save the task", async () => {
     const identifier = createIdentifier();
     const slave = await createRackSlave(testRack.key, {
       identifier,
@@ -339,20 +283,8 @@ describe("Write", () => {
     const cmd = await client.channels.retrieve(ch.cmdChannel);
     expect(cmd.name).toBe(`${identifier}_Control_cmd`);
     expect(cmd.dataType.toString()).toBe("uint16");
-    const cmdIndex = await client.channels.retrieve(cmd.index);
-    expect(cmdIndex.name).toBe(`${identifier}_Control_cmd_time`);
-    expect(cmdIndex.isIndex).toBe(true);
     const state = await client.channels.retrieve(ch.stateChannel);
     expect(state.name).toBe(`${identifier}_Control_state`);
-
-    const updated = await client.ethercat.slaves.retrieve({ key: slave.key });
-    expect(updated.writeStateIndex).toBeDefined();
-    expect(updated.writeBindings).toEqual([
-      { index: 0x7000, subIndex: 1, command: ch.cmdChannel, state: ch.stateChannel },
-    ]);
-    assert(updated.writeStateIndex != null);
-    const stateIndex = await client.channels.retrieve(updated.writeStateIndex);
-    expect(stateIndex.name).toBe(`${identifier}_state_time`);
   });
 
   it("should save the stop value typed for a selected channel", async () => {
@@ -373,6 +305,28 @@ describe("Write", () => {
         schemas: EtherCAT.Task.WRITE_SCHEMAS,
       });
       expect(saved.config.channels[0]).toMatchObject({ stopValue: 5 });
+    });
+  });
+
+  it("should command and report on the channels that the user picks", async () => {
+    const [cmd, state] = await client.channels.create([
+      { name: uniqueName("ecat_pick_cmd"), dataType: "uint16" },
+      { name: uniqueName("ecat_pick_state"), dataType: "uint16" },
+    ]);
+    const slave = await createRackSlave(testRack.key, {
+      identifier: createIdentifier(),
+      pdos: createPDOs(),
+    });
+    const { container, draft } = await renderWrite(
+      writeConfig([EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY)]),
+    );
+    fireEvent.click(await screen.findByRole("option", { name: /0x7000:01/ }));
+    await pickChannel(await findSectionSelect("Command channel"), cmd.name);
+    await pickChannel(await findSectionSelect("State channel"), state.name);
+    const { config } = await deployDraft(container, draft);
+    expect(config.channels[0]).toMatchObject({
+      cmdChannel: cmd.key,
+      stateChannel: state.key,
     });
   });
 
@@ -400,165 +354,7 @@ describe("Write", () => {
     expect(state.name).toBe(stateName);
   });
 
-  it("should bind a new entry to the channel the device already maps", async () => {
-    const slave = await createRackSlave(testRack.key, {
-      identifier: createIdentifier(),
-      pdos: createPDOs(),
-    });
-    const config = writeConfig([
-      EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY),
-    ]);
-    const first = await renderWrite(config);
-    const firstTask = await deployDraft(first.container, first.draft);
-    first.unmount();
-    const [bound] = firstTask.config.channels;
-    const cmd = await client.channels.retrieve(bound.cmdChannel);
-    const second = await renderWrite(config);
-    await screen.findByText(cmd.name);
-    await waitFor(async () => {
-      const saved = await client.tasks.retrieve({
-        key: second.draft.key,
-        schemas: EtherCAT.Task.WRITE_SCHEMAS,
-      });
-      expect(saved.config.channels[0].cmdChannel).toBe(bound.cmdChannel);
-      expect(saved.config.channels[0].stateChannel).toBe(bound.stateChannel);
-    });
-  });
-
   // A custom command name is not reused by name, so it fails on the name it holds.
-  it("should keep a custom command channel when the state index is recreated", async () => {
-    const slave = await createRackSlave(testRack.key, {
-      identifier: createIdentifier(),
-      pdos: createPDOs(),
-    });
-    const config = writeConfig([
-      {
-        ...EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY),
-        cmdChannelName: uniqueName("ecat_cmd"),
-      },
-    ]);
-    const first = await renderWrite(config);
-    const firstTask = await deployDraft(first.container, first.draft);
-    first.unmount();
-    const [bound] = firstTask.config.channels;
-    await deleteStateIndex(slave.key, firstTask.key);
-
-    const second = await renderWrite(config);
-    const secondTask = await deployDraft(second.container, second.draft);
-    const [rebound] = secondTask.config.channels;
-    expect(rebound.cmdChannel).toBe(bound.cmdChannel);
-    expect(rebound.stateChannel).not.toBe(bound.stateChannel);
-    expect(rebound.stateChannel).not.toBe(0);
-  });
-
-  const deploySlave = async (identifier: string) => {
-    const slave = await createRackSlave(testRack.key, {
-      identifier,
-      pdos: createPDOs(),
-    });
-    const { container, draft, unmount } = await renderWrite(
-      writeConfig([EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY)]),
-    );
-    const deployed = await deployDraft(container, draft);
-    unmount();
-    const updated = await client.ethercat.slaves.retrieve({ key: slave.key });
-    return { slave: updated, channel: deployed.config.channels[0], task: deployed.key };
-  };
-
-  // The Core refuses to delete a slave that a task uses.
-  const deleteSlave = async (slave: string, task: string) => {
-    await client.tasks.delete(task);
-    await client.ethercat.slaves.delete(slave);
-  };
-
-  it("should reuse the channels of a deleted slave with the same identifier", async () => {
-    const identifier = createIdentifier();
-    const first = await deploySlave(identifier);
-    await deleteSlave(first.slave.key, first.task);
-    const second = await deploySlave(identifier);
-    expect(second.channel.cmdChannel).toBe(first.channel.cmdChannel);
-    expect(second.channel.stateChannel).toBe(first.channel.stateChannel);
-    expect(second.slave.writeStateIndex).toBe(first.slave.writeStateIndex);
-  });
-
-  it("should count none of the channels that Start reuses from a deleted slave", async () => {
-    const identifier = createIdentifier();
-    const first = await deploySlave(identifier);
-    await deleteSlave(first.slave.key, first.task);
-    const slave = await createRackSlave(testRack.key, {
-      identifier,
-      pdos: createPDOs(),
-    });
-    await renderWrite(
-      writeConfig([EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY)]),
-    );
-    expect(
-      await screen.findByText(/^Start creates no channels, \d+ channels? in use\.$/),
-    ).toBeTruthy();
-  });
-
-  it("should reject a custom command name that a live slave's channel holds", async () => {
-    const cmdChannelName = uniqueName("ecat_cmd");
-    const renderSlave = async () => {
-      const slave = await createRackSlave(testRack.key, {
-        identifier: createIdentifier(),
-        pdos: createPDOs(),
-      });
-      return await renderWrite(
-        writeConfig([
-          {
-            ...EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY),
-            cmdChannelName,
-          },
-        ]),
-      );
-    };
-    const owner = await renderSlave();
-    await deployDraft(owner.container, owner.draft);
-    owner.unmount();
-    const { container, statuses } = await renderSlave();
-    await clickDeploy(container);
-    await awaitStatus(
-      statuses,
-      new RegExp(
-        `A channel named ${cmdChannelName} already exists\\. Give the channel ` +
-          "another name\\.",
-      ),
-    );
-  });
-
-  it("should reject a default command name that a live slave's channel holds", async () => {
-    const base = createIdentifier().slice(0, 10);
-    const deploy = async (
-      identifier: string,
-      entry: ethercat.slave.OutputEntry,
-      overrides: Partial<ethercat.EntryWriteChannel> = {},
-    ) => {
-      const slave = await createRackSlave(testRack.key, {
-        identifier,
-        pdos: { inputs: [], outputs: [entry] },
-      });
-      return await renderWrite(
-        writeConfig([
-          { ...EtherCAT.Task.createEntryWriteChannel(slave.key, entry), ...overrides },
-        ]),
-      );
-    };
-    const owner = await deploy(base, { ...CONTROL_ENTRY, name: "x Control" });
-    await deployDraft(owner.container, owner.draft);
-    owner.unmount();
-    const { container, statuses } = await deploy(`${base}_x`, CONTROL_ENTRY, {
-      stateChannelName: uniqueName("ecat_state"),
-    });
-    await clickDeploy(container);
-    await awaitStatus(
-      statuses,
-      new RegExp(
-        `A channel named ${base}_x_Control_cmd already exists\\. Give the channel ` +
-          "another name\\.",
-      ),
-    );
-  });
 
   it("should show that the slaves of the task are on different networks", async () => {
     const slaveA = await createRackSlave(testRack.key, {
@@ -657,7 +453,7 @@ describe("Write channel names", () => {
 });
 
 describe("Write channel usage", () => {
-  it("should count the state index and each channel and command index", async () => {
+  it("should count the command channel and the state channel", async () => {
     const slave = await createRackSlave(testRack.key, {
       identifier: createIdentifier(),
       pdos: createPDOs(),
@@ -666,38 +462,32 @@ describe("Write channel usage", () => {
       writeConfig([EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY)]),
     );
     expect(
-      await screen.findByText(
-        /^Start creates 2 channels and 2 time channels, \d+ channels? in use\.$/,
-      ),
+      await screen.findByText(/^Start creates 2 channels, \d+ channels? in use\.$/),
     ).toBeTruthy();
   });
 
-  // A renamed command channel holds no name that Start looks for, so only its key shows
-  // that Start keeps it.
-  it("should count only the state channel and index when the state index is gone", async () => {
+  it("should count only the state channel of an output that has a command", async () => {
+    const command = await client.channels.create({
+      name: uniqueName("ecat_cmd"),
+      dataType: "uint16",
+    });
     const slave = await createRackSlave(testRack.key, {
       identifier: createIdentifier(),
       pdos: createPDOs(),
     });
-    const config = writeConfig([
-      EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY),
-    ]);
-    const first = await renderWrite(config);
-    const firstTask = await deployDraft(first.container, first.draft);
-    first.unmount();
-    const [bound] = firstTask.config.channels;
-    await client.channels.rename(bound.cmdChannel, uniqueName("ecat_renamed_cmd"));
-    await deleteStateIndex(slave.key, firstTask.key);
-
-    await renderWrite(config);
+    await renderWrite(
+      writeConfig([
+        {
+          ...EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY),
+          cmdChannel: command.key,
+        },
+      ]),
+    );
     expect(
-      await screen.findByText(
-        /^Start creates 1 channel and 1 time channel, \d+ channels? in use\.$/,
-      ),
+      await screen.findByText(/^Start creates 1 channel, \d+ channels? in use\.$/),
     ).toBeTruthy();
   });
 
-  // The footer plans what Start creates apart from Start, so this ties the two.
   it("should create as many channels at Start as it counts", async () => {
     const slave = await createRackSlave(testRack.key, {
       identifier: createIdentifier(),
@@ -706,10 +496,9 @@ describe("Write channel usage", () => {
     const { container, draft } = await renderWrite(
       writeConfig([EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY)]),
     );
-    const creates = /^Start creates (\d+) channels? and (\d+) time channels?, /;
+    const creates = /^Start creates (\d+) channels?, /;
     const footer = await screen.findByText(creates);
-    const [, data, indexes] = creates.exec(footer.textContent ?? "") ?? [];
-    const counted = Number(data) + Number(indexes);
+    const counted = Number(creates.exec(footer.textContent ?? "")?.[1]);
     await deployAndAwaitTask(client, container, draft.key, EtherCAT.Task.WRITE_SCHEMAS);
     const created = await client.channels.retrieve({
       where: { name: { startsWith: slave.identifier } },

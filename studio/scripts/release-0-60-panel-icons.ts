@@ -74,11 +74,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await session.click(menu.getByText("Change icon", { exact: true }).first());
     await session.waitFor(page.locator(".console-appearance-dialog").first());
 
-    await session.moveTo(capture.NAV_PARK);
-    // Canvas content draws on wall time, which virtual ticks outrun.
-    await session.settleWall(1500);
-    await session.settle(1200);
-    await session.still("window");
+    await capture.stillWindow(session);
   } finally {
     await client.close();
     await world.stop();

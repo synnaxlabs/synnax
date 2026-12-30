@@ -24,10 +24,13 @@ import { Flux } from "@/flux";
 /** @returns the filter that matches the ranges `getStage` puts in `stage` at `now`. */
 export const stageWhere = (stage: ranger.Stage, now: TimeStamp): ranger.Where => {
   const next = now.add(TimeSpan.nanoseconds(1));
-  if (stage === "to_do")
-    return { not: { overlaps: new TimeRange(TimeStamp.MIN, next) } };
+  const started: ranger.Where = { overlaps: new TimeRange(TimeStamp.MIN, next) };
+  if (stage === "to_do") return { not: started };
   if (stage === "in_progress") return { overlaps: new TimeRange(now, next) };
-  return { not: { overlaps: new TimeRange(now, TimeStamp.MAX) } };
+  // An unscheduled range ends at TimeStamp.MAX, where no range overlaps it.
+  return {
+    and: [started, { not: { overlaps: new TimeRange(now, TimeStamp.MAX) } }],
+  };
 };
 
 /** @returns the stage `timeRange` is in at `now`. */

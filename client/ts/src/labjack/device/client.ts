@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { group } from "@/group";
 import { createOf, reduceAll } from "@/labjack/device/actions";
 import {
   type Action,
@@ -57,7 +56,7 @@ export interface ClientConfig extends statused.Config {}
  * create gives each new device a pending status. It throws a ValidationError if a
  * device is invalid, its key exists, or its rack does not exist.
  */
-export class Client extends statused.Client<
+export class Client extends statused.GroupedClient<
   typeof schemas.multiZ,
   Stored,
   Status,
@@ -65,16 +64,6 @@ export class Client extends statused.Client<
   New,
   "devices"
 > {
-  /**
-   * Builds requests that move devices between groups. The group must sit under the rack
-   * of each one.
-   */
-  readonly setGroupRequest: group.MoveRequest<Key> = group.createMoveRequest(
-    (key, acts) => this.dispatchRequest(key, acts),
-  );
-  /** Moves records into a group, or out of their group when the group is null. */
-  readonly setGroup: group.SetGroup<Key>;
-
   constructor(cfg: ClientConfig) {
     super(cfg, schemas, {
       type: "labjack_device",
@@ -93,7 +82,6 @@ export class Client extends statused.Client<
       listFields: LIST_FIELDS,
       actions: { dispatchReqZ, dispatchResZ, scopedActionZ, reduceAll, createOf },
     });
-    this.setGroup = group.createSetGroup(cfg.unary, this.setGroupRequest);
   }
 
   /**
@@ -103,5 +91,17 @@ export class Client extends statused.Client<
    */
   async rename(key: Key, name: string): Promise<void> {
     await this.dispatch(key, set({ path: ["name"], value: name }));
+  }
+
+  /**
+   * Gives the device the hardware of another device of the same model, such as the unit
+   * that takes the place of a broken one, then deletes the other device. The device
+   * keeps its name, tasks, and channels. Start its tasks again to use the new hardware.
+   * @throws {NotFoundError} if either device does not exist.
+   * @throws {PathError} if the devices differ in model or rack.
+   * @throws {ValidationError} if a task uses the replacement.
+   */
+  async replace(key: Key, replacement: Key): Promise<void> {
+    await this.replaceRequest(key, replacement);
   }
 }

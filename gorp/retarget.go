@@ -35,7 +35,7 @@ import (
 // fails its write check. It fails with the error of a reference's Retarget, and with
 // query.ErrNotFound when a target does not exist, or a moved key does not exist without
 // RetargetFromMissing. It waits for each reference's index to populate, or for ctx to
-// end, and fails with ErrIndexInvalid if one failed to populate.
+// end, and fails if one failed to populate.
 func (t *Table[K, E]) Retarget(
 	ctx context.Context,
 	tx Tx,
@@ -88,6 +88,64 @@ func (t *Table[K, E]) Retarget(
 		}
 		return t.db.registry.retarget(ctx, tx, froms, targets, o, t.db.MaxDeleteSize)
 	})
+}
+
+// MoveFunc returns the target that each target of held moves to. One reference with tag
+// holds them. A target that maps to the zero Target leaves the entry, and one that the
+// map does not hold stays.
+type MoveFunc func(
+	ctx context.Context,
+	tx Tx,
+	tag uint8,
+	held []Target,
+) (map[Target]Target, error)
+
+// MoveTargets moves the targets of e as move says, through the Retarget and the Detach
+// of each reference. It writes nothing, so call it before a create of e. It skips each
+// reference with no Retarget, and does nothing when move is nil. It fails with the
+// error of move or of a Retarget, and when a target must leave a reference with no
+// Detach.
+func (t *Table[K, E]) MoveTargets(
+	ctx context.Context,
+	tx Tx,
+	e E,
+	move MoveFunc,
+) error {
+	if move == nil {
+		return nil
+	}
+	for _, ref := range t.references {
+		held := ref.targets(e)
+		if len(held) == 0 || !ref.canRetarget() {
+			continue
+		}
+		to, err := move(ctx, tx, ref.referenceTag(), held)
+		if err != nil {
+			return err
+		}
+		moves := make(map[Target]Target, len(to))
+		for from, target := range to {
+			if target != (Target{}) {
+				moves[from] = target
+				continue
+			}
+			if !ref.canDetach() {
+				id := ref.referenceID()
+				return errors.Newf(
+					"%s of %s cannot drop %s: it has no Detach",
+					id.Name, id.Table, from.Key,
+				)
+			}
+			ref.detachTarget(e, from)
+		}
+		if len(moves) == 0 {
+			continue
+		}
+		if err = ref.retargetTargets(ctx, tx, e, moves); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // retarget implements registeredTable.
@@ -208,10 +266,7 @@ func (r *registry) retargetHolders(
 	o retargetOptions,
 	limit int,
 ) ([]retargetHolder, error) {
-	var (
-		holders []retargetHolder
-		indexOf = make(map[Target]int)
-	)
+	holders := holderSet{indexOf: make(map[Target]int)}
 	for _, from := range froms {
 		for _, ref := range r.referencesTo(from.Table) {
 			id := ref.referenceID()
@@ -239,13 +294,7 @@ func (r *registry) retargetHolders(
 						id.Name,
 					)
 				}
-				i, ok := indexOf[dep]
-				if !ok {
-					i = len(holders)
-					indexOf[dep] = i
-					holders = append(holders, retargetHolder{entry: dep, from: from})
-				}
-				if len(holders) > limit {
+				if holders.add(dep, from, ref.index()) > limit {
 					return nil, errors.Wrapf(
 						validate.ErrValidation,
 						"retargeting %s %s would change more than %d entries",
@@ -254,13 +303,31 @@ func (r *registry) retargetHolders(
 						limit,
 					)
 				}
-				if !slices.Contains(holders[i].refs, ref.index()) {
-					holders[i].refs = append(holders[i].refs, ref.index())
-				}
 			}
 		}
 	}
-	return holders, nil
+	return holders.holders, nil
+}
+
+// holderSet holds each holder of a retarget once, in the order that it was found.
+type holderSet struct {
+	holders []retargetHolder
+	indexOf map[Target]int
+}
+
+// add records that entry holds from through the reference at index ref, and returns the
+// number of holders.
+func (s *holderSet) add(entry, from Target, ref int) int {
+	i, ok := s.indexOf[entry]
+	if !ok {
+		i = len(s.holders)
+		s.indexOf[entry] = i
+		s.holders = append(s.holders, retargetHolder{entry: entry, from: from})
+	}
+	if !slices.Contains(s.holders[i].refs, ref) {
+		s.holders[i].refs = append(s.holders[i].refs, ref)
+	}
+	return len(s.holders)
 }
 
 // RetargetOption configures a call of Table.Retarget.

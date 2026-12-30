@@ -7,12 +7,12 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import os
 import subprocess
 import time
 from pathlib import Path
 
 import pytest
+from scripts_common import stub_env, write_stubs
 
 SCRIPT = Path(__file__).resolve().parents[1] / "review_mark.sh"
 
@@ -20,19 +20,14 @@ SCRIPT = Path(__file__).resolve().parents[1] / "review_mark.sh"
 def run(
     tmp_path: Path, labels: list[str], fails: bool = False
 ) -> subprocess.CompletedProcess[str]:
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    gh = bin_dir / "gh"
     body = "exit 1" if fails else "printf '%s' \"$LABELS\""
-    gh.write_text(f"#!/bin/sh\n{body}\n")
-    gh.chmod(0o755)
-    env = {
-        **os.environ,
-        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
-        "PR": "12",
-        "GITHUB_REPOSITORY": "synnaxlabs/synnax",
-        "LABELS": "".join(f"{label}\n" for label in labels),
-    }
+    bin_dir = write_stubs(tmp_path / "bin", {"gh": f"#!/bin/sh\n{body}\n"})
+    env = stub_env(
+        bin_dir,
+        PR="12",
+        GITHUB_REPOSITORY="synnaxlabs/synnax",
+        LABELS="".join(f"{label}\n" for label in labels),
+    )
     return subprocess.run([str(SCRIPT)], env=env, capture_output=True, text=True)
 
 

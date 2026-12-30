@@ -25,6 +25,7 @@ import {
 import { type color, errors, primitive, TimeRange, TimeSpan } from "@synnaxlabs/x";
 import { Fragment, type ReactElement, type ReactNode } from "react";
 
+import { Connection } from "@/platform/connection";
 import { CSS } from "@/platform/css";
 import { Palette } from "@/platform/palette";
 
@@ -67,7 +68,7 @@ export const Detail = ({ icon, title, aside, children }: DetailProps): ReactElem
         {title}
       </Text.Text>
       {aside != null && (
-        <Text.Text level="small" color={9}>
+        <Text.Text level="small" color={9} gap="medium">
           {aside}
         </Text.Text>
       )}
@@ -88,34 +89,34 @@ export interface Field {
   value: ReactNode;
 }
 
-/** The facts of a result, one under the next. A fact with no value is left out. */
-export const Fields = ({ fields }: { fields: Field[] }): ReactElement | null => {
-  const shown = fields.filter(({ value }) => value != null && value !== "");
-  if (shown.length === 0) return null;
-  return (
-    <Flex.Box y gap="medium">
-      {shown.map(({ label, value }, i) => {
-        const body =
-          typeof value === "string" ? (
-            <Text.Text level="small" color={10}>
-              {value}
-            </Text.Text>
-          ) : (
-            value
-          );
-        if (label == null) return <Fragment key={i}>{body}</Fragment>;
-        return (
-          <Flex.Box key={i} y gap="tiny">
-            <Text.Text level="small" color={9}>
-              {label}
-            </Text.Text>
-            {body}
-          </Flex.Box>
+/**
+ * The facts of a result, one under the next. A fact with no value is left out. Each is
+ * an item of the {@link Detail} itself, so one that can shrink does in a short pane.
+ */
+export const Fields = ({ fields }: { fields: Field[] }): ReactElement => (
+  <>
+    {fields.map(({ label, value }, i) => {
+      if (value == null || value === "") return null;
+      const body =
+        typeof value === "string" ? (
+          <Text.Text level="small" color={10}>
+            {value}
+          </Text.Text>
+        ) : (
+          value
         );
-      })}
-    </Flex.Box>
-  );
-};
+      if (label == null) return <Fragment key={i}>{body}</Fragment>;
+      return (
+        <Flex.Box key={i} y gap="tiny">
+          <Text.Text level="small" color={9}>
+            {label}
+          </Text.Text>
+          {body}
+        </Flex.Box>
+      );
+    })}
+  </>
+);
 
 /**
  * The description of a result, first among its facts: the line breaks its author typed,
@@ -338,6 +339,7 @@ export interface TaskStateProps {
 /**
  * The state of a task: a problem first, as its row shows it, then running or stopped.
  */
-export const TaskState = ({ status: s, running }: TaskStateProps): ReactElement => (
-  <State status={taskState(s, running)} />
-);
+export const TaskState = ({ status: s, running }: TaskStateProps): ReactElement => {
+  const known = Connection.useKnownStatus(s);
+  return <State status={known === s ? taskState(s, running) : known} />;
+};

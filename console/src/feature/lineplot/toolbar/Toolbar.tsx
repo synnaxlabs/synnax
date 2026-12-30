@@ -14,10 +14,10 @@ import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
-import { Access, LinePlot, Panel as PlutoPanel } from "@synnaxlabs/pluto";
+import { Access, LinePlot, Panel, Text } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
-import { CSV } from "@/feature/lineplot/csv";
+import { Download } from "@/feature/lineplot/download";
 import { Annotations } from "@/feature/lineplot/toolbar/Annotations";
 import { Axes } from "@/feature/lineplot/toolbar/Axes";
 import { Data } from "@/feature/lineplot/toolbar/Data";
@@ -33,6 +33,7 @@ import { Session } from "@/session";
 const Internal = (): ReactElement => {
   const key = LinePlot.useKey();
   const name = LinePlot.useName();
+  const project = LinePlot.useProject();
   const dispatch = Session.useDispatch();
   const activeTab = Session.LinePlot.useSelectActiveToolbarTab();
   const hasUpdatePermission = Access.useUpdateGranted(lineplot.resourceID(key));
@@ -44,7 +45,7 @@ const Internal = (): ReactElement => {
       }),
     );
   };
-  const downloadAsCSV = CSV.useDownloadPlot(key);
+  const download = Download.usePlot(key);
   const x1 = LinePlot.useXAxis({ axisKey: "x1" });
   const relative = LinePlot.isRelative(x1);
   return (
@@ -63,12 +64,12 @@ const Internal = (): ReactElement => {
             >
               {!relative && (
                 <Button.Button
-                  tooltip="Download as CSV"
+                  tooltip="Download data"
                   size="medium"
                   variant="text"
-                  onClick={downloadAsCSV}
+                  onClick={download}
                 >
-                  <Icon.CSV />
+                  <Icon.DownloadData />
                 </Button.Button>
               )}
               <Export.ToolbarButton id={lineplot.resourceID(key)} />
@@ -78,7 +79,7 @@ const Internal = (): ReactElement => {
               />
             </Flex.Box>
             {hasUpdatePermission && (
-              <Tabs.Selector>
+              <Tabs.Selector sizing="content">
                 <Tabs.Tab itemKey="data">Data</Tabs.Tab>
                 <Tabs.Tab itemKey="lines">Lines</Tabs.Tab>
                 <Tabs.Tab itemKey="axes">Axes</Tabs.Tab>
@@ -89,7 +90,7 @@ const Internal = (): ReactElement => {
           </Flex.Box>
         </Base.Header>
         {hasUpdatePermission ? (
-          <>
+          <Text.ProjectProvider value={project}>
             <Tabs.Content itemKey="data">
               <Data />
             </Tabs.Content>
@@ -105,7 +106,7 @@ const Internal = (): ReactElement => {
             <Tabs.Content itemKey="annotations">
               <Annotations />
             </Tabs.Content>
-          </>
+          </Text.ProjectProvider>
         ) : (
           <Empty.Action message={`${name} is not editable`} />
         )}
@@ -115,7 +116,7 @@ const Internal = (): ReactElement => {
 };
 
 export const Toolbar = (): ReactElement => {
-  const { key } = PlutoPanel.useTabResource();
+  const { key } = Panel.useTabResource();
   return (
     <LinePlot.Suspended linePlotKey={key}>
       <Internal />

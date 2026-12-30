@@ -403,9 +403,9 @@ class Tree:
         for item in items[1:]:
             item.click(modifiers=["ControlOrMeta"])
         last_item = items[-1]
-        self.ctx_menu.action(last_item, "Group selection")
-        # "Group selection" creates a group but doesn't enter name edit mode. The newly
-        # created group gets the "selected" class.
+        self.ctx_menu.action(last_item, "Move to new folder")
+        # "Move to new folder" creates a group but doesn't enter name edit mode. The new
+        # group gets the "selected" class.
         new_group = self.page.locator("div.lyra--selected[id^='group:']").first
         new_group.wait_for(state="visible", timeout=5000)
         key = self.key_of(new_group)
@@ -428,18 +428,19 @@ class Tree:
         return item_id.split(":", 1)[1]
 
     def delete_group(self, item: Locator | str, *, only_if_empty: bool = False) -> None:
-        """Delete/ungroup a group via context menu.
+        """Delete a group via context menu.
 
         Accepts either a Locator or a group name string. The context menu shows
-        "Delete" for empty groups and "Ungroup" for non-empty groups. A channel group
-        that holds deleted channels opens a dialog that lists them, and the helper
-        presses its button. Any other group changes with no dialog.
+        "Delete" for empty groups and "Delete folder only" for the others, which moves
+        what the group holds to its parent. A channel group that holds deleted channels
+        opens a dialog that lists them, and the helper presses its button. Any other
+        group changes with no dialog.
 
         :param item: The Locator for the group, or the group name as a string.
-        :param only_if_empty: If True, only delete the group when the context
-            menu shows "Delete" (empty group). Skips groups that show "Ungroup"
-            (still have children). The caller should leave the group expanded so
-            the context menu accurately reflects emptiness.
+        :param only_if_empty: If True, only delete the group when the context menu
+            shows "Delete" (empty group). Skips groups that show "Delete folder only"
+            (still have children). The caller should leave the group expanded so the
+            context menu accurately reflects emptiness.
         """
         if isinstance(item, str):
             item = self.get_group(item)
@@ -447,14 +448,14 @@ class Tree:
             self.collapse(item)
         self.ctx_menu.open_on(item)
         if self.ctx_menu.has_option("Delete"):
-            verb = "Delete"
-        elif not only_if_empty and self.ctx_menu.has_option("Ungroup"):
-            verb = "Ungroup"
+            option = "Delete"
+        elif not only_if_empty and self.ctx_menu.has_option("Delete folder only"):
+            option = "Delete folder only"
         else:
             self.ctx_menu.close()
             return
-        self.ctx_menu.click_option(verb)
-        self.layout.confirm_change(verb, lambda: item.count() == 0)
+        self.ctx_menu.click_option(option)
+        self.layout.confirm_change("Delete", lambda: item.count() == 0)
 
     def move_to_group(self, source: Locator, group_name: str) -> str:
         """Move a tree item into a group via drag-and-drop.
@@ -501,15 +502,6 @@ class Tree:
         except PlaywrightTimeoutError:
             return False
 
-    def has_expand_arrow(self, item: Locator) -> bool:
-        """Check if a tree item has an expand arrow (i.e. can have children).
-
-        :param item: The Locator for the tree item.
-        :returns: True if the item has an expansion indicator.
-        """
-        indicator = item.locator("svg.lyra-tree__expansion-indicator")
-        return indicator.count() > 0
-
     def list_nested_names(self, parent: Locator, *, prefix: str) -> list[str]:
         """List the names of the items nested under ``parent``.
 
@@ -523,25 +515,12 @@ class Tree:
         """
         parent.evaluate(_SCROLL_TO_TOP_JS)
         self.page.wait_for_timeout(_SCROLL_SETTLE_MS)
-        names: list[str]
-        complete: bool
-        names, complete = parent.evaluate(_NESTED_NAMES_JS, prefix)
+        nested = parent.evaluate(_NESTED_NAMES_JS, prefix)
+        names: list[str] = nested[0]
+        complete: bool = nested[1]
         if not complete:
             raise ValueError(
                 f"Items under {parent.get_attribute('id')} do not fit in the tree's "
                 "window"
             )
         return names
-
-    def set_editable_text(self, item: Locator, text: str) -> None:
-        """Set the editable text content of a tree item.
-
-        Assumes the item is already in edit mode (e.g., after clicking Rename).
-
-        :param item: The Locator for the tree item.
-        :param text: The new text to set.
-        """
-        text_element = item.locator("p.lyra-text--editable")
-        text_element.click()
-        text_element.fill(text)
-        self.layout.press_enter()

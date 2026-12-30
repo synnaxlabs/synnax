@@ -13,7 +13,9 @@ package marshal
 
 import (
 	"fmt"
+	"maps"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -195,7 +197,7 @@ func groupFlexCodecs(
 }
 
 // checkVersioned fails when a codec package is not a versions/vN package. A codec pins
-// a persisted wire format to a type shape, so every marshalled type must live where
+// a persisted wire format to a type shape, so every marshaled type must live where
 // that shape is immutable. A codec target outside versions/vN means the type (or one it
 // persists) is not a member of its resource's current version file.
 func checkVersioned(
@@ -311,13 +313,8 @@ type codecEntry struct {
 func buildCodecEntries(
 	typeMap map[string]resolution.Type,
 ) []codecEntry {
-	keys := make([]string, 0, len(typeMap))
-	for k := range typeMap {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	entries := make([]codecEntry, 0, len(keys))
-	for _, k := range keys {
+	entries := make([]codecEntry, 0, len(typeMap))
+	for _, k := range slices.Sorted(maps.Keys(typeMap)) {
 		t := typeMap[k]
 		goName := naming.GetGoName(t)
 		entries = append(entries, codecEntry{GoName: goName, Type: t})
@@ -331,13 +328,8 @@ type importEntry struct {
 }
 
 func sortedImports(m map[string]string) []importEntry {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	entries := make([]importEntry, 0, len(keys))
-	for _, k := range keys {
+	entries := make([]importEntry, 0, len(m))
+	for _, k := range slices.Sorted(maps.Keys(m)) {
 		alias := m[k]
 		if alias == naming.AssumedImportName(k) {
 			alias = ""

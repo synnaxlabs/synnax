@@ -43,22 +43,22 @@ func checkSpec(s Spec) error {
 		}
 	}
 	for i, st := range s.States {
-		if err = checkState(i, st); err != nil {
+		if err := checkState(i, st); err != nil {
 			return err
 		}
 	}
 	for i, cmd := range s.Commands {
-		if err = c.checkCommand(i, cmd); err != nil {
+		if err := c.checkCommand(i, cmd); err != nil {
 			return err
 		}
 	}
 	for i, l := range s.Looks {
-		if err = c.checkLook(i, l); err != nil {
+		if err := c.checkLook(i, l); err != nil {
 			return err
 		}
 	}
 	for i, in := range s.Interactions {
-		if err = c.checkInteraction(i, in); err != nil {
+		if err := c.checkInteraction(i, in); err != nil {
 			return err
 		}
 	}

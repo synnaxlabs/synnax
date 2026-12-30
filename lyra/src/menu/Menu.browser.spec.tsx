@@ -7,15 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { runtime } from "@synnaxlabs/x";
 import { type ReactElement, Suspense, use, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { page, server, userEvent } from "vitest/browser";
+import { type Locator, page, server, userEvent } from "vitest/browser";
 
 import { Menu } from "@/menu";
 import { ChooseMenu, Labels, MoveSub } from "@/menu/testutil";
 import { Select } from "@/select";
 import { Shortcut } from "@/shortcut";
-import { computed, renderThemed, resolve } from "@/styletest";
+import { computed, renderThemed, resolve, withMotionAsync } from "@/styletest";
 
 const ITEMS = (
   <Menu.Menu value="copy">
@@ -92,6 +93,11 @@ const openFromKeyboard = (element: Element): HTMLElement => {
   );
   return element;
 };
+
+// A context menu takes its place before it shows, and WebKit can draw no frame for
+// seconds after a pointer move, so a click on its item does not wait for a frame.
+const clickItem = (item: Locator): Promise<void> =>
+  userEvent.click(item, { force: true });
 
 interface TargetMenuProps {
   onOpen: (focused: Element | null) => void;
@@ -238,6 +244,31 @@ describe("Menu", () => {
     expect(item.getBoundingClientRect().width).toBe(300);
   });
 
+  describe("shortcut keys", () => {
+    const keyGap = async (os: runtime.OS): Promise<string> => {
+      await renderThemed(
+        <Shortcut.Provider bindings={{ save: ["Alt+S"] }} os={os}>
+          <Menu.Menu>
+            <Menu.Item itemKey="save" shortcut="save">
+              Save
+            </Menu.Item>
+          </Menu.Menu>
+        </Shortcut.Provider>,
+      );
+      const keys = document.querySelector(".lyra-shortcut__keys");
+      if (keys == null) throw new Error("the item shows no keys");
+      return computed(keys, "column-gap");
+    };
+
+    it("should keep spelled out keys apart on Windows", async () => {
+      expect(await keyGap("Windows")).toBe(resolve("0.5rem", "column-gap"));
+    });
+
+    it("should show glyphs as one unit on macOS", async () => {
+      expect(await keyGap("macOS")).toBe("0px");
+    });
+  });
+
   describe("context menu", () => {
     it("should float over the page on the overlay surface", async () => {
       const { getByText } = await renderThemed(<ContextMenu />);
@@ -328,7 +359,7 @@ describe("Menu", () => {
       expect(document.activeElement).toBe(field);
     });
 
-    it("should keep the top of a menu taller than the window in the window", async () => {
+    it("should fit a menu taller than the window and scroll to its last item", async () => {
       const count = Math.ceil((window.innerHeight * 1.3) / 28);
       const { getByText } = await renderThemed(<AreaMenu count={count} />);
       const y = window.innerHeight / 2;
@@ -336,10 +367,30 @@ describe("Menu", () => {
         button: "right",
         position: { x: 20, y },
       });
-      await expect
-        .poll(() => menuBox()?.height ?? 0)
-        .toBeGreaterThan(window.innerHeight);
+      await expect.poll(() => menuBox()?.height).toBe(window.innerHeight);
       expect(menuBox()?.top).toBe(0);
+      const last = [...document.querySelectorAll("[role=menuitem]")].at(-1);
+      const bottom = () => last?.getBoundingClientRect().bottom;
+      expect(bottom()).toBeGreaterThan(window.innerHeight);
+      await userEvent.keyboard("{ArrowUp}");
+      expect(document.activeElement).toBe(last);
+      await expect.poll(bottom).toBeLessThanOrEqual(window.innerHeight);
+    });
+
+    it("should stay in the window once its opening animation ends", async () => {
+      // Too high to fit above or below the cursor, so it slides into the window.
+      const count = Math.floor((window.innerHeight * 0.85) / 28);
+      const { getByText } = await renderThemed(<AreaMenu count={count} />);
+      const { promise: ended, resolve: end } = Promise.withResolvers<void>();
+      document.addEventListener("animationend", () => end(), { once: true });
+      await withMotionAsync(async () => {
+        await userEvent.click(getByText("Area"), {
+          button: "right",
+          position: { x: 20, y: window.innerHeight * 0.6 },
+        });
+        await ended;
+      });
+      expect(menuBox()?.bottom).toBeCloseTo(window.innerHeight, 0);
     });
 
     it("should fit the window again when it opens a second time at one spot", async () => {
@@ -394,7 +445,7 @@ describe("Menu", () => {
     it("should focus the right-clicked target before an item acts", async () => {
       const onChoose = vi.fn();
       const { target, getByText } = await rightClick(onChoose);
-      await userEvent.click(getByText("Edit"));
+      await clickItem(getByText("Edit"));
       await expect.poll(() => document.querySelector('[role="menu"]')).toBeNull();
       expect(onChoose).toHaveBeenCalledExactlyOnceWith(target);
       expect(document.activeElement).toBe(target);
@@ -418,7 +469,7 @@ describe("Menu", () => {
       await expect
         .poll(() => document.activeElement?.getAttribute("role"))
         .toBe("menu");
-      await userEvent.click(getByText("Edit"));
+      await clickItem(getByText("Edit"));
       await expect.poll(() => document.querySelector('[role="menu"]')).toBeNull();
       return { box, target, onChoose };
     };
@@ -464,7 +515,7 @@ describe("Menu", () => {
         );
         const target = getByText("Target").element();
         await userEvent.click(target, { button: "right" });
-        await userEvent.click(getByText(name));
+        await clickItem(getByText(name));
         return { target, onChoose, onCreate, getByText };
       };
 
@@ -485,7 +536,7 @@ describe("Menu", () => {
 
       it("should run a create option of a selection in a submenu", async () => {
         const { onCreate, getByText } = await openSub("Labels");
-        await userEvent.click(getByText("New label"));
+        await userEvent.click(getByText("Create label"));
         await expect.poll(() => document.querySelector('[role="menu"]')).toBeNull();
         expect(onCreate).toHaveBeenCalledExactlyOnceWith("");
       });

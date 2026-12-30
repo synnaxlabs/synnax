@@ -12,7 +12,7 @@
 # Core embeds. Build it from the repository root after the Console build and the bundle
 # in console/scripts/vite.config.ts.
 
-FROM node:26.14.0-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389
+FROM node:26.15.1-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e
 
 WORKDIR /app
 COPY console/scripts/dist dist

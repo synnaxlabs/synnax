@@ -125,7 +125,6 @@ x::json::json voltage_channel(const double min_val) {
         {"terminal_config", "Cfg_Default"},
         {"range", {{"lower", min_val}, {"upper", 10}}},
         {"units", "Volts"},
-        {"custom_scale", {{"type", "none"}}},
     };
 }
 
@@ -148,7 +147,7 @@ std::vector<std::unique_ptr<Input>> parse_channels(const x::json::json &configs)
     );
     EXPECT_NIL(parser.error());
     for (const auto &ch: channels)
-        ch->bind_remote_info(synnax::channel::Channel(), "Dev1");
+        ch->dev_loc = "Dev1";
     return channels;
 }
 
@@ -324,7 +323,6 @@ TEST(VerifyTest, PrefixesErrorOnFieldTheChannelLacks) {
         {"type", "ai_microphone"},
         {"port", 0},
         {"terminal_config", "Cfg_Default"},
-        {"custom_scale", {{"type", "none"}}},
     };
     const auto error = RANGE_ERROR + "Channel Name: channels_0\n";
     const auto [err, _] = run_verify(

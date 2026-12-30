@@ -46,6 +46,15 @@ const tooLargeOf = (subject: Subject, { size, limit }: RequestTooLarge): string 
 };
 
 /**
+ * Turns the refusal of a request because of its size into a {@link TooLargeError}.
+ * @returns any other error as it is.
+ */
+export const asTooLarge = (e: unknown, subject: Subject): Error =>
+  e instanceof RequestTooLarge
+    ? new TooLargeError(tooLargeOf(subject, e), { cause: e })
+    : errors.fromUnknown(e);
+
+/**
  * Throws a {@link TooLargeError} if the client, the Core or a proxy refuses the
  * request because of its size.
  */
@@ -56,9 +65,7 @@ export const sizeChecked = async <T>(
   try {
     return await send();
   } catch (e) {
-    if (e instanceof RequestTooLarge)
-      throw new TooLargeError(tooLargeOf(subject, e), { cause: e });
-    throw errors.fromUnknown(e);
+    throw asTooLarge(e, subject);
   }
 };
 
@@ -149,6 +156,13 @@ export class UploadRejectedError
 
 /** Raised by a keyed create while an earlier create with the same key still runs. */
 export class InProgressError extends SynnaxError.sub("idempotency.in_progress") {}
+
+/**
+ * Raised by a write that only stores samples while the disk of the Core is full. Write
+ * the samples again later. A writer that also streams goes on, and its `commitResult`
+ * says that samples were not saved.
+ */
+export class DiskFullError extends SynnaxError.sub("storage.full") {}
 
 /** AuthError is raised when an authentication error occurs. */
 export class AuthError extends /* @__PURE__ */ SynnaxError.sub("auth") {}
@@ -483,6 +497,7 @@ const decode = (payload: errors.Payload): Error | null => {
     return new UploadRejectedError(message, description);
   }
   if (payload.type === InProgressError.TYPE) return new InProgressError(payload.data);
+  if (payload.type === DiskFullError.TYPE) return new DiskFullError(payload.data);
   if (payload.type.startsWith(NotCachedError.TYPE))
     return new NotCachedError(payload.data);
 

@@ -44,9 +44,6 @@ func (d Doc) Blocks() []Block { return d.blocks }
 
 // Render joins all blocks with double newlines and returns the result.
 func (d Doc) Render() string {
-	if len(d.blocks) == 0 {
-		return ""
-	}
 	parts := make([]string, 0, len(d.blocks))
 	for _, b := range d.blocks {
 		if rendered := b.Render(); rendered != "" {

@@ -13,7 +13,6 @@ syntax = "proto3";
 
 package service.ni_device.pb;
 
-import "core/pkg/service/channel/pb/channel.proto";
 import "core/pkg/service/status/pb/status.proto";
 import "x/go/filter/pb/filter.proto";
 import "x/go/spatial/pb/spatial.proto";
@@ -37,32 +36,23 @@ enum AIChannelType {
   AI_CHANNEL_TYPE_AI_ACCEL = 2;
   AI_CHANNEL_TYPE_AI_BRIDGE = 3;
   AI_CHANNEL_TYPE_AI_CURRENT = 4;
-  AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TABLE = 5;
-  AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TWO_POINT_LIN = 6;
-  AI_CHANNEL_TYPE_AI_FORCE_IEPE = 7;
-  AI_CHANNEL_TYPE_AI_MICROPHONE = 8;
-  AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TABLE = 9;
-  AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TWO_POINT_LIN = 10;
-  AI_CHANNEL_TYPE_AI_RESISTANCE = 11;
-  AI_CHANNEL_TYPE_AI_RTD = 12;
-  AI_CHANNEL_TYPE_AI_STRAIN_GAUGE = 13;
-  AI_CHANNEL_TYPE_AI_TEMP_BUILTIN = 14;
-  AI_CHANNEL_TYPE_AI_THERMOCOUPLE = 15;
-  AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TABLE = 16;
-  AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TWO_POINT_LIN = 17;
-  AI_CHANNEL_TYPE_AI_VELOCITY_IEPE = 18;
-  AI_CHANNEL_TYPE_AI_ACCEL_4_WIRE_DC_VOLTAGE = 19;
-  AI_CHANNEL_TYPE_AI_ACCEL_CHARGE = 20;
-  AI_CHANNEL_TYPE_AI_CHARGE = 21;
-  AI_CHANNEL_TYPE_AI_CURRENT_RMS = 22;
-  AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_POLYNOMIAL = 23;
-  AI_CHANNEL_TYPE_AI_FREQ_VOLTAGE = 24;
-  AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_POLYNOMIAL = 25;
-  AI_CHANNEL_TYPE_AI_THERMISTOR_IEX = 26;
-  AI_CHANNEL_TYPE_AI_THERMISTOR_VEX = 27;
-  AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_POLYNOMIAL = 28;
-  AI_CHANNEL_TYPE_AI_VOLTAGE_RMS = 29;
-  AI_CHANNEL_TYPE_AI_VOLTAGE_WITH_EXCIT = 30;
+  AI_CHANNEL_TYPE_AI_FORCE_IEPE = 5;
+  AI_CHANNEL_TYPE_AI_MICROPHONE = 6;
+  AI_CHANNEL_TYPE_AI_RESISTANCE = 7;
+  AI_CHANNEL_TYPE_AI_RTD = 8;
+  AI_CHANNEL_TYPE_AI_STRAIN_GAUGE = 9;
+  AI_CHANNEL_TYPE_AI_TEMP_BUILTIN = 10;
+  AI_CHANNEL_TYPE_AI_THERMOCOUPLE = 11;
+  AI_CHANNEL_TYPE_AI_VELOCITY_IEPE = 12;
+  AI_CHANNEL_TYPE_AI_ACCEL_4_WIRE_DC_VOLTAGE = 13;
+  AI_CHANNEL_TYPE_AI_ACCEL_CHARGE = 14;
+  AI_CHANNEL_TYPE_AI_CHARGE = 15;
+  AI_CHANNEL_TYPE_AI_CURRENT_RMS = 16;
+  AI_CHANNEL_TYPE_AI_FREQ_VOLTAGE = 17;
+  AI_CHANNEL_TYPE_AI_THERMISTOR_IEX = 18;
+  AI_CHANNEL_TYPE_AI_THERMISTOR_VEX = 19;
+  AI_CHANNEL_TYPE_AI_VOLTAGE_RMS = 20;
+  AI_CHANNEL_TYPE_AI_VOLTAGE_WITH_EXCIT = 21;
 }
 
 // AOChannelType is the type of an analog output channel.
@@ -91,6 +81,7 @@ enum CIChannelType {
 
 // Device is an NI module in a chassis, or a standalone USB or PCIe device.
 message Device {
+  reserved 13;
   // key uniquely identifies the device.
   string key = 1;
   // rack is the key of the rack the device is connected to.
@@ -115,20 +106,10 @@ message Device {
   // identifier is the prefix of the device's channel names. Absent while the device is
   // unconfigured.
   optional string identifier = 10;
-  // analog_input are the channels of the analog input ports.
-  AnalogInputPorts analog_input = 11;
-  // analog_output maps an analog output port number to its channels.
-  map<uint32, AnalogOutputChannels> analog_output = 12;
-  // counter_input maps a counter number to its channels.
-  map<uint32, CounterInputChannels> counter_input = 13;
-  // digital_input maps a digital port number to its input channels.
-  map<uint32, DigitalInputChannels> digital_input = 14;
-  // digital_output maps a digital port number to its output channels.
-  map<uint32, DigitalOutputChannels> digital_output = 15;
   // status is the current operational status of the device.
-  optional .service.status.pb.Status status = 16;
+  optional .service.status.pb.Status status = 11;
   // group is the group the device sits in, if any.
-  optional string group = 17;
+  optional string group = 12;
 }
 message WhereList {
   repeated Where values = 1;
@@ -163,6 +144,7 @@ message GroupKeyList {
 
 // Where is a filter that selects NI devices.
 message Where {
+  reserved 15;
   // and matches when every child matches.
   WhereList and = 1;
   // or matches when any child matches.
@@ -191,50 +173,6 @@ message Where {
   GroupKeyList groups = 13;
   // grouped matches the devices in a group, or in no group when false.
   optional bool grouped = 14;
-}
-
-// AnalogInputPorts holds the channels that a device reads analog input into.
-message AnalogInputPorts {
-  // index is the index channel of the analog input channels.
-  optional uint32 index = 1;
-  // temperature is the channel that holds the built-in temperature of the device.
-  optional uint32 temperature = 2;
-  // channels maps a port number to the channel that holds its samples.
-  map<uint32, uint32> channels = 3;
-}
-
-// AnalogOutputChannels holds the channels of one analog output port.
-message AnalogOutputChannels {
-  // state_index is the index channel of the state channel.
-  optional uint32 state_index = 1;
-  // command is the channel that commands the port.
-  optional uint32 command = 2;
-  // state is the channel that holds the state of the port.
-  optional uint32 state = 3;
-}
-
-// CounterInputChannels holds the channels of one counter input.
-message CounterInputChannels {
-  // index is the index channel of the counter.
-  optional uint32 index = 1;
-  // channel is the channel that holds the samples of the counter.
-  optional uint32 channel = 2;
-}
-
-// DigitalInputChannels holds the channels of one digital input port.
-message DigitalInputChannels {
-  // index is the index channel of the port.
-  optional uint32 index = 1;
-  // lines maps a line number to the channel that holds its samples.
-  map<uint32, uint32> lines = 2;
-}
-
-// DigitalOutputChannels holds the channels of one digital output port.
-message DigitalOutputChannels {
-  // state_index is the index channel of the state channels.
-  optional uint32 state_index = 1;
-  // lines maps a line number to the channels that write to it.
-  map<uint32, .service.channel.pb.CommandStatePair> lines = 2;
 }
 
 // StatusDetails identifies the device and rack that a status pertains to.
@@ -273,16 +211,6 @@ message Configuration {
   // identifier is the prefix of the device's channel names. Absent while the device is
   // unconfigured.
   optional string identifier = 2;
-  // analog_input are the channels of the analog input ports.
-  AnalogInputPorts analog_input = 3;
-  // analog_output maps an analog output port number to its channels.
-  map<uint32, AnalogOutputChannels> analog_output = 4;
-  // counter_input maps a counter number to its channels.
-  map<uint32, CounterInputChannels> counter_input = 5;
-  // digital_input maps a digital port number to its input channels.
-  map<uint32, DigitalInputChannels> digital_input = 6;
-  // digital_output maps a digital port number to its output channels.
-  map<uint32, DigitalOutputChannels> digital_output = 7;
 }
 
 // AnalogInputPort is an analog input port of an NI device.

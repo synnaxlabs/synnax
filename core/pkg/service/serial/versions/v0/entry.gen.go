@@ -24,3 +24,9 @@ func (WriteConfig) CustomTypeName() string { return "serial_write_config" }
 
 // GorpKey implements gorp.Entry.
 func (w WriteConfig) GorpKey() uuid.UUID { return w.Key }
+
+// CustomTypeName returns the name of the Gorp table that stores ScanConfig.
+func (ScanConfig) CustomTypeName() string { return "serial_scan_config" }
+
+// GorpKey implements gorp.Entry.
+func (s ScanConfig) GorpKey() uuid.UUID { return s.Key }

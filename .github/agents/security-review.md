@@ -100,12 +100,15 @@ certificate trust.
 
 ### `console`: Console IPC and deep links
 
-Paths: `console/src-tauri`, `console/src/platform`, `console/src/session/link`, and the
-Console code that renders user content or opens URLs.
+Paths: `console/src-tauri`, `console/src/platform`, `console/src/session/link`, the
+Console code that renders user content or opens URLs, `manager/src-tauri`, and the
+`core/cmd/service` commands that the management tool uses.
 
 Look at Tauri capabilities and plugin scopes, the IPC commands in `src-tauri/src`, deep
 link handling, the CSP, updater signature checks, user text rendered as HTML, and URLs
-opened outside the app.
+opened outside the app. For the management tool, look at what a user with no
+administrator rights can make the service do through the control socket on macOS and
+through UAC on Windows.
 
 ### `ci`: workflows, agents, and cloud infrastructure
 

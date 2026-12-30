@@ -9,6 +9,7 @@
 
 import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
+import type { Status } from "@synnaxlabs/lyra/status";
 import type { deep } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
@@ -24,17 +25,23 @@ interface Refused {
   error: string;
 }
 
-export interface FormattedFieldProps<V> {
-  path: deep.Target<V | undefined>;
+export interface FormattedInputProps<V> {
   label: string;
+  /** Whether the label shows above the input. A hidden label names the input. */
+  showLabel?: boolean;
+  /** The value, or undefined for none. */
+  value?: V;
+  /** Called with a value that the text parses to, or undefined when it is cleared. */
+  onChange: (value: V | undefined) => void;
   /** Shown while the text is empty. */
   placeholder?: string;
   /** Shown after the text, such as "ms". */
   unit?: string;
-  /** Whether clearing the text removes the value. */
+  /** Whether clearing the text clears the value. */
   optional?: boolean;
-  /** Called in place of removing the value when an optional field is cleared. */
-  onClear?: () => void;
+  /** The status of the value, shown while the text parses. */
+  status?: Status.Crude;
+  preview?: boolean;
   format: (value: V) => string;
   parse: (text: string) => Parsed<V>;
 }
@@ -45,36 +52,37 @@ export interface FormattedFieldProps<V> {
  * the input with its error until the next edit, and the value stays as it was. The
  * input shows an error, and hover shows its message.
  */
-export const FormattedField = <V,>({
-  path,
+export const FormattedInput = <V,>({
   label,
+  showLabel = true,
+  value,
+  onChange,
   placeholder,
   unit,
   optional = false,
-  onClear,
+  status,
+  preview = false,
   format,
   parse,
-}: FormattedFieldProps<V>): ReactElement => {
-  const { set, mode } = Form.useContext();
-  const state = Form.useFieldState(path, { optional });
+}: FormattedInputProps<V>): ReactElement => {
   const [refused, setRefused] = useState<Refused | null>(null);
-  const value = state?.value;
   const handleChange = (text: string) => {
     setRefused(null);
-    if (optional && text.trim() === "")
-      return onClear == null ? set(path, undefined) : onClear();
+    if (optional && text.trim() === "") return onChange(undefined);
     const parsed = parse(text);
     if ("error" in parsed) setRefused({ text, error: parsed.error });
-    else set(path, parsed.value);
+    else onChange(parsed.value);
   };
   return (
     <Input.Item
       label={label}
+      showLabel={showLabel}
       showHelpText={false}
-      helpText={refused?.error ?? state?.status.message}
-      status={refused == null ? state?.status.variant : "error"}
+      helpText={refused?.error ?? status?.message}
+      status={refused == null ? status?.variant : "error"}
     >
       <Input.Text
+        aria-label={showLabel ? undefined : label}
         value={refused?.text ?? (value == null ? "" : format(value))}
         onChange={handleChange}
         onKeyDown={(e) => {
@@ -83,9 +91,43 @@ export const FormattedField = <V,>({
         placeholder={placeholder}
         endContent={unit}
         onlyChangeOnBlur
-        preview={mode === "preview"}
+        preview={preview}
       />
     </Input.Item>
+  );
+};
+
+export interface FormattedFieldProps<V> extends Omit<
+  FormattedInputProps<V>,
+  "value" | "onChange" | "status" | "preview"
+> {
+  path: deep.Target<V | undefined>;
+  /** Called in place of removing the value when an optional field is cleared. */
+  onClear?: () => void;
+}
+
+/** A {@link FormattedInput} for the value at path of the enclosing form. */
+export const FormattedField = <V,>({
+  path,
+  optional = false,
+  onClear,
+  ...rest
+}: FormattedFieldProps<V>): ReactElement => {
+  const { set, mode } = Form.useContext();
+  const state = Form.useFieldState(path, { optional });
+  return (
+    <FormattedInput<V>
+      {...rest}
+      optional={optional}
+      value={state?.value}
+      status={state?.status}
+      preview={mode === "preview"}
+      onChange={(value) => {
+        if (value != null) return set(path, value);
+        if (onClear == null) set(path, undefined);
+        else onClear();
+      }}
+    />
   );
 };
 

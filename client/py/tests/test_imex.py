@@ -108,7 +108,10 @@ class TestImex:
         path.write_text(
             json.dumps({"version": 1, "type": "not_a_real_type", "name": "bad"})
         )
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(
+            sy.ValidationError,
+            match='no importer registered for type "not_a_real_type"',
+        ):
             client.imex.import_(path, parent=parent)
 
     def test_import_names_from_file(

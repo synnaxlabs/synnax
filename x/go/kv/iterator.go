@@ -48,8 +48,8 @@ type Iterator interface {
 	Close() error
 }
 
-// IterPrefix returns IteratorOptions, that when passed to writer.NewStreamIterator,
-// will return an Iterator that only iterates over keys with the given prefix.
+// IterPrefix returns IteratorOptions, that when passed to Reader.OpenIterator, will
+// return an Iterator that only iterates over keys with the given prefix.
 func IterPrefix(prefix []byte) IteratorOptions {
 	return IteratorOptions{LowerBound: prefix, UpperBound: prefixUpperBound(prefix)}
 }

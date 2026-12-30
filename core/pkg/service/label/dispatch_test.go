@@ -82,9 +82,10 @@ var _ = Describe("Dispatch", func() {
 			set([]string{"color"}, map[string]any{"type": "fixed", "value": "#ff0000"}),
 		})).To(Succeed())
 		Expect(retrieve(ctx)).To(Equal(label.Label{
-			Key:   nominal.Key,
-			Name:  "Anomaly",
-			Color: fixed("#ff0000"),
+			Key:    nominal.Key,
+			Handle: nominal.Handle,
+			Name:   "Anomaly",
+			Color:  fixed("#ff0000"),
 		}))
 	})
 

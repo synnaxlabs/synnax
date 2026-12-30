@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
@@ -56,6 +57,64 @@ func goExec(f func()) {
 		defer GinkgoRecover()
 		f()
 	}()
+}
+
+// startGroup prepares log 1 of logSize and head 1 of snap on fs, opens a state with
+// bounds, a checkpoint owner, and the log, and runs them as runGroup does. ready
+// receives each generation that the owner prepares.
+func startGroup(
+	fs xfs.FS,
+	logSize int64,
+	bounds state.Bounds,
+	snap state.Snapshot,
+) (st *state.State, l *log.Log, ready chan uint64) {
+	GinkgoHelper()
+	head, opened := snap, snap
+	Expect(log.Prepare(fs, 1, logSize)).To(Succeed())
+	Expect(checkpoint.Write(fs, db, 1, &head)).To(Succeed())
+	var cp *checkpoint.Owner
+	ready = make(chan uint64, 8)
+	logDone := make(chan struct{})
+	st = MustSucceed(state.Open(state.Config{
+		Versions: set.New[uint16](1),
+		Version:  testutil.Version(1),
+		Append:   func(e *log.Entry) { l.Append(e) },
+		Executor: goExec,
+		OnHead:   func(g uint64, s *state.Snapshot) { cp.Head(g, s) },
+		Bounds:   bounds,
+		Now:      func() telem.TimeStamp { return 0 },
+		After:    logDone,
+	}, &opened))
+	cp = MustSucceed(checkpoint.New(checkpoint.Config{
+		FS:      fs,
+		DB:      db,
+		LogSize: logSize,
+		OnPrepared: func(next uint64, err error) {
+			l.Prepared(next, err)
+			ready <- next
+		},
+		OnFailed: noFailure,
+		Executor: goExec,
+		After:    logDone,
+	}))
+	l = MustSucceed(log.Start(log.Config{
+		FS:       fs,
+		Executor: goExec,
+		OnDurable: func(seq uint64, records []log.Record) {
+			Expect(st.Durable(seq, records)).To(Succeed())
+		},
+		OnRefused: func(records []log.Record, err error) {
+			Expect(st.Refused(records, err)).To(Succeed())
+		},
+		Prepare:       cp.Prepare,
+		OnSwitched:    func(g uint64) { Expect(st.Switch(g)).To(Succeed()) },
+		DB:            db,
+		Generation:    1,
+		Sequence:      1,
+		DeleteReserve: reserve,
+	}))
+	runGroup(st, l, cp, logDone)
+	return st, l, ready
 }
 
 // calls records the calls of an owner hook that gets a generation and an error.
@@ -161,10 +220,16 @@ var _ = Describe("Owner", func() {
 			func(c *checkpoint.Config) { c.OnFailed = nil },
 			"on_failed",
 		),
-		Entry("executor", func(c *checkpoint.Config) { c.Executor = nil }, "executor"),
+		Entry(
+			"a negative cache size",
+			func(c *checkpoint.Config) { c.CacheSize = -1 },
+			"cache_size",
+		),
 	)
 
-	It("Should run the queued work when ctx ends before Run takes it", func() {
+	DescribeTable("Should run the queued work when ctx ends before Run takes it", func(
+		exec func(func()),
+	) {
 		fs := xfs.NewMem()
 		prepared, failed := &calls{}, &calls{}
 		c := MustSucceed(checkpoint.New(checkpoint.Config{
@@ -172,7 +237,7 @@ var _ = Describe("Owner", func() {
 			LogSize:    logSize,
 			OnPrepared: prepared.on,
 			OnFailed:   failed.on,
-			Executor:   goExec,
+			Executor:   exec,
 		}))
 		c.Prepare(4)
 		c.Head(3, sample(2))
@@ -184,7 +249,10 @@ var _ = Describe("Owner", func() {
 		Expect(failed.generations).To(BeEmpty())
 		Expect(readErr(fs, 3)).To(Succeed())
 		Expect(fs.Exists(log.Name(4))).To(BeTrue())
-	})
+	},
+		Entry("on the executor", goExec),
+		Entry("on the goroutine of Run without an executor", nil),
+	)
 
 	It("Should run the work that comes after ctx ends until After closes", func() {
 		fs := xfs.NewMem()
@@ -214,6 +282,40 @@ var _ = Describe("Owner", func() {
 		Expect(prepared.generations).To(Equal([]uint64{4, 5}))
 		Expect(prepared.errs).To(HaveExactElements(BeNil(), BeNil()))
 	})
+
+	DescribeTable("Should keep the older heads and logs only with the clean disabled",
+		func(disabled bool) {
+			fs := xfs.NewMem()
+			for _, g := range []uint64{1, 2, 3} {
+				Expect(log.Prepare(fs, g, logSize)).To(Succeed())
+			}
+			Expect(
+				checkpoint.Write(fs, db, 1, &state.Snapshot{Sequence: 1}),
+			).To(Succeed())
+			c := MustSucceed(checkpoint.New(checkpoint.Config{
+				FS:            fs,
+				DB:            db,
+				LogSize:       logSize,
+				OnPrepared:    func(uint64, error) {},
+				OnFailed:      noFailure,
+				Executor:      goExec,
+				CleanDisabled: disabled,
+			}))
+			stop := start(c)
+			c.Head(2, sample(2))
+			c.Head(3, sample(2))
+			Eventually(func() error {
+				return readErr(fs, 3)
+			}).WithTimeout(fileTimeout).Should(Succeed())
+			// Run ends only after the write of the head and its clean.
+			stop()
+			for _, name := range []string{checkpoint.Name(1), log.Name(1)} {
+				Expect(fs.Exists(name)).To(Equal(disabled), name)
+			}
+		},
+		Entry("when the clean is disabled", true),
+		Entry("when the clean runs", false),
+	)
 
 	for fsName, makeFS := range fstestutil.FileSystems {
 		Context(fsName, func() {
@@ -400,56 +502,9 @@ var _ = Describe("Owner", func() {
 				"state, on "+fsName,
 			func() {
 				fs := makeFS()
-				Expect(log.Prepare(fs, 1, logSize)).To(Succeed())
-				Expect(checkpoint.Write(fs, db, 1, &state.Snapshot{
+				st, l, ready := startGroup(fs, logSize, state.Bounds{}, state.Snapshot{
 					Limits: state.Limits{Segments: 1, Alignments: 1},
-				})).To(Succeed())
-				var (
-					l       *log.Log
-					cp      *checkpoint.Owner
-					ready   = make(chan uint64, 4)
-					logDone = make(chan struct{})
-				)
-				st := MustSucceed(state.Open(state.Config{
-					Versions: set.New[uint16](1),
-					Version:  1,
-					Append:   func(e *log.Entry) { l.Append(e) },
-					Executor: goExec,
-					OnHead:   func(g uint64, s *state.Snapshot) { cp.Head(g, s) },
-					Now:      func() telem.TimeStamp { return 0 },
-					After:    logDone,
-				}, &state.Snapshot{Limits: state.Limits{Segments: 1, Alignments: 1}}))
-				cp = MustSucceed(checkpoint.New(checkpoint.Config{
-					FS:      fs,
-					DB:      db,
-					LogSize: logSize,
-					OnPrepared: func(next uint64, err error) {
-						l.Prepared(next, err)
-						ready <- next
-					},
-					OnFailed: noFailure,
-					Executor: goExec,
-					After:    logDone,
-				}))
-				l = MustSucceed(log.Start(log.Config{
-					FS:       fs,
-					Executor: goExec,
-					OnDurable: func(seq uint64, records []log.Record) {
-						Expect(st.Durable(seq, records)).To(Succeed())
-					},
-					OnRefused: func(records []log.Record, err error) {
-						Expect(st.Refused(records, err)).To(Succeed())
-					},
-					Prepare: cp.Prepare,
-					OnSwitched: func(g uint64) {
-						Expect(st.Switch(g)).To(Succeed())
-					},
-					DB:            db,
-					Generation:    1,
-					Sequence:      1,
-					DeleteReserve: reserve,
-				}))
-				runGroup(st, l, cp, logDone)
+				})
 
 				w := MustSucceed(st.OpenWriter(context.Background(), state.WriterConfig{
 					Keys:  []state.WriterKey{{Key: 5, DataType: 4}},
@@ -558,6 +613,9 @@ var _ = Describe("Switch timer", func() {
 		stop := start(c)
 		Eventually(clock.Pending).Should(Equal(1))
 		stop()
+		// A state that still runs can hand over a head.
+		c.Head(2, sample(2))
+		Expect(clock.Pending()).To(BeZero())
 		clock.Advance(24 * time.Hour)
 		Consistently(asks.Load).Should(BeZero())
 	})

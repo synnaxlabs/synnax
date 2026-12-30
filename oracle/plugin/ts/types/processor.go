@@ -63,6 +63,12 @@ func (fp *FieldProcessor) CollectTypeImports(ref *resolution.TypeRef) {
 	if !ok {
 		return
 	}
+	if form, isAlias := resolved.Form.(resolution.AliasForm); isAlias &&
+		form.IsGeneric() {
+		target := aliasTarget(form, ref.TypeArgs)
+		fp.CollectTypeImports(&target)
+		return
+	}
 	if outputOf(resolved, fp.Request.Resolutions) == fp.OutputPath {
 		zodName := casing.CamelAcronym(domain.GetName(resolved, "ts")) + "Z"
 		importPath := paths.CalculateImport(fp.OutputPath, fp.OutputPath) + "/types.gen"

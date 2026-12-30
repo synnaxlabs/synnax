@@ -9,6 +9,9 @@
 
 #pragma once
 
+#include <string>
+#include <utility>
+
 #include "x/cpp/errors/errors.h"
 
 #ifdef _WIN32
@@ -32,6 +35,9 @@ class Shared {
 
 public:
     explicit Shared(const std::string &name): name(name) {}
+
+    Shared(const Shared &) = delete;
+    Shared &operator=(const Shared &) = delete;
 
     ~Shared() { this->unload(); }
 
@@ -62,6 +68,9 @@ class Shared {
 public:
     explicit Shared(std::string name): name(std::move(name)) {}
 
+    Shared(const Shared &) = delete;
+    Shared &operator=(const Shared &) = delete;
+
     ~Shared() { this->unload(); }
 
     bool load() {
@@ -84,4 +93,13 @@ public:
     }
 };
 #endif
+
+/// @brief points fn at the function of the library with the given name, or at nullptr
+/// when the library has no such function.
+/// @returns false when the library has no such function.
+template<typename Function>
+bool resolve(const Shared &lib, Function *&fn, const std::string &name) {
+    fn = reinterpret_cast<Function *>(const_cast<void *>(lib.get_func_ptr(name)));
+    return fn != nullptr;
+}
 }

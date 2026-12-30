@@ -672,6 +672,8 @@ runtime implementation as possible.
 Here is a simple pressurization sequence expressed as an Arc program:
 
 ```arc channels="press_valve_cmd, vent_valve_cmd, pressure"
+import time
+
 sequence main() {
     stage pressurizing {
         1 -> press_valve_cmd
@@ -680,7 +682,7 @@ sequence main() {
     }
     stage waiting {
         0 -> press_valve_cmd
-        wait{duration=5s} => next
+        time.wait(duration=5s) => next
     }
     stage venting {
         1 -> vent_valve_cmd
@@ -721,16 +723,18 @@ this time:
 Now here's the Arc code for this sequence:
 
 ```arc channels="press_valve_cmd, vent_valve_cmd, pressure, temp"
+import time
+
 sequence main() {
     stage pressurizing {
         1 -> press_valve_cmd
         0 -> vent_valve_cmd
-        temp > 35C => abort
+        temp > 35 => abort
         pressure > 100psi => next
     }
     stage waiting {
         0 -> press_valve_cmd
-        wait{duration=5s} => next
+        time.wait(duration=5s) => next
     }
     stage venting {
         1 -> vent_valve_cmd

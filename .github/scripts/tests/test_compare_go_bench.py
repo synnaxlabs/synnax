@@ -8,12 +8,11 @@
 #  included in the file licenses/APL.txt.
 
 import json
-import os
 import re
-import stat
 from pathlib import Path
 
 import pytest
+from scripts_common import stub_env, write_stubs
 
 from compare_go_bench import (
     Measure,
@@ -224,14 +223,15 @@ class Bench:
         self.csv = tmp / "report.csv"
         self.csv.write_text(EQUAL)
         self.summary = tmp / "summary.md"
-        tools = tmp / "tools"
-        tools.mkdir()
         self.build_log = tmp / "builds.log"
-        self.script(tools / "go", GO.format(log=self.build_log))
-        self.script(
-            tools / "benchstat", BENCHSTAT.format(log=self.stat_log, csv=self.csv)
+        tools = write_stubs(
+            tmp / "tools",
+            {
+                "go": GO.format(log=self.build_log),
+                "benchstat": BENCHSTAT.format(log=self.stat_log, csv=self.csv),
+            },
         )
-        monkeypatch.setenv("PATH", f"{tools}{os.pathsep}{os.environ['PATH']}")
+        monkeypatch.setenv("PATH", stub_env(tools)["PATH"])
         monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(self.summary))
         self.manifest = tmp / "manifest.json"
         self.manifest.write_text(
@@ -241,17 +241,12 @@ class Bench:
             self.module(checkout).mkdir(parents=True)
             self.binary(checkout, 0)
 
-    @staticmethod
-    def script(path: Path, text: str) -> None:
-        path.write_text(text)
-        path.chmod(path.stat().st_mode | stat.S_IEXEC)
-
     def module(self, checkout: str) -> Path:
         return self.tmp / checkout / "m"
 
     def binary(self, checkout: str, code: int) -> None:
         text = BENCH.format(checkout=checkout, log=self.log, code=code)
-        self.script(self.module(checkout) / "bench.sh", text)
+        write_stubs(self.module(checkout), {"bench.sh": text})
 
     def run(self, *flags: str) -> int:
         dirs = [str(self.tmp / d) for d in ("base", "head", "out")]
@@ -362,7 +357,7 @@ class TestMain:
         self, bench: Bench
     ) -> None:
         for checkout in ("base", "head"):
-            bench.script(bench.module(checkout) / "bench.sh", "#!/bin/sh\n")
+            write_stubs(bench.module(checkout), {"bench.sh": "#!/bin/sh\n"})
         assert bench.run() == 1
 
     def test_should_fail_when_the_head_measures_nothing(self, bench: Bench) -> None:

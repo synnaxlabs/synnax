@@ -26,9 +26,9 @@ const _ResponseVariant_name = "ResponseVariantAckResponseVariantData"
 var _ResponseVariant_index = [...]uint8{0, 18, 37}
 
 func (i ResponseVariant) String() string {
-	idx := int(i) - 1
-	if i < 1 || idx >= len(_ResponseVariant_index)-1 {
+	if i < 1 || i > 2 {
 		return "ResponseVariant(" + strconv.FormatInt(int64(i), 10) + ")"
 	}
+	idx := uint64(i) - 1
 	return _ResponseVariant_name[_ResponseVariant_index[idx]:_ResponseVariant_index[idx+1]]
 }

@@ -8,13 +8,12 @@
 #  included in the file licenses/APL.txt.
 
 import json
-import os
 import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
-from scripts_common import FakeGH
+from scripts_common import FakeGH, stub_env
 
 SCRIPT = Path(__file__).resolve().parents[1] / "verify_rulesets.sh"
 
@@ -44,11 +43,7 @@ class Harness:
         self.files = path / ".github" / "rulesets"
         self.files.mkdir(parents=True)
         self.gh = FakeGH(path)
-        self.env = {
-            **os.environ,
-            "PATH": f"{self.gh.bin_dir}:{os.environ['PATH']}",
-            "GITHUB_REPOSITORY": "synnaxlabs/synnax",
-        }
+        self.env = stub_env(self.gh.bin_dir, GITHUB_REPOSITORY="synnaxlabs/synnax")
 
     def file(self, rules: dict[str, Any]) -> None:
         (self.files / f"{rules['name']}.json").write_text(json.dumps(rules))

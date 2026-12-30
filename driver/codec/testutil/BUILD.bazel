@@ -19,6 +19,8 @@ cc_library(
     visibility = [
         "//driver/bus:__pkg__",
         "//driver/codec:__pkg__",
+        "//driver/http:__pkg__",
+        "//driver/icd:__pkg__",
     ],
     deps = [
         "//client/cpp/enumeration",

@@ -8,9 +8,9 @@
 // included in the file licenses/APL.txt.
 
 #include <bit>
-#include <charconv>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <limits>
 #include <random>
 #include <string>
@@ -167,6 +167,21 @@ TEST(Trim, ViewIntoArgument) {
     EXPECT_EQ(trimmed.size(), 3);
 }
 
+/// @brief it should remove each Unicode whitespace character from both ends.
+TEST(TrimUnicode, RemovesWhitespaceAtTheEnds) {
+    for (const auto c: x::strings::UNICODE_WHITESPACE) {
+        const std::string pad(c);
+        EXPECT_EQ(x::strings::trim_unicode(pad + pad + "a b" + pad + "\t"), "a b");
+        EXPECT_EQ(x::strings::trim_unicode(pad), "");
+    }
+}
+
+/// @brief it should keep inner whitespace and other characters of more than one byte.
+TEST(TrimUnicode, KeepsOtherCharacters) {
+    for (const std::string s: {"", "a", "a\xC2\xA0z", "\xC3\xA0", "\xE2\x80\x8B"})
+        EXPECT_EQ(x::strings::trim_unicode(s), s);
+}
+
 /// @brief it should remove a trailing line feed.
 TEST(TrimTrailingLineBreaks, RemovesLineFeed) {
     EXPECT_EQ(x::strings::trim_trailing_line_breaks("value\n"), "value");
@@ -298,14 +313,12 @@ TEST(FormatFloat, RoundTrip) {
         const auto v32 = std::bit_cast<float>(bits32);
         if (std::isnan(v64) || std::isnan(v32)) continue;
         const std::string t64 = x::strings::format_float(v64);
-        double p64 = 0;
-        std::from_chars(t64.data(), t64.data() + t64.size(), p64);
+        const double p64 = std::strtod(t64.c_str(), nullptr);
         if (!std::isinf(v64)) {
             ASSERT_EQ(std::bit_cast<std::uint64_t>(p64), bits64) << t64;
         }
         const std::string t32 = x::strings::format_float(v32);
-        float p32 = 0;
-        std::from_chars(t32.data(), t32.data() + t32.size(), p32);
+        const float p32 = std::strtof(t32.c_str(), nullptr);
         if (!std::isinf(v32)) {
             ASSERT_EQ(std::bit_cast<std::uint32_t>(p32), bits32) << t32;
         }

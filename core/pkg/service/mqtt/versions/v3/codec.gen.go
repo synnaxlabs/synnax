@@ -15,6 +15,7 @@ import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	broker "github.com/synnaxlabs/synnax/pkg/service/mqtt/broker/versions/v0"
+	scale "github.com/synnaxlabs/synnax/pkg/service/scale/versions/v0"
 	control "github.com/synnaxlabs/x/control/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
@@ -297,7 +298,26 @@ func (re ReadEntry) EncodeOrc(w *orc.Writer) error {
 		w.String(v.Tag)
 		w.Uint32(uint32(v.Channel))
 		w.String(v.Name)
-		w.String(string(v.DataType))
+		if v.DataType != nil {
+			w.Bool(true)
+			w.String(string(*v.DataType))
+		} else {
+			w.Bool(false)
+		}
+		if v.Scale != nil {
+			w.Bool(true)
+			w.Write((*v.Scale)[:])
+		} else {
+			w.Bool(false)
+		}
+		if v.Raw != nil {
+			w.Bool(true)
+			if err := v.Raw.EncodeOrc(w); err != nil {
+				return err
+			}
+		} else {
+			w.Bool(false)
+		}
 	default:
 		return errors.Newf("ReadEntry: nil or unknown variant %T", re.Variant)
 	}
@@ -379,15 +399,100 @@ func (re *ReadEntry) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 		{
-			rawV, err := r.String()
+			present, err := r.Bool()
 			if err != nil {
 				return err
 			}
-			v.DataType = telem.DataType(rawV)
+			if present {
+				var hv telem.DataType
+				{
+					rawV, err := r.String()
+					if err != nil {
+						return err
+					}
+					hv = telem.DataType(rawV)
+				}
+				v.DataType = &hv
+			}
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv scale.Key
+				if _, err := r.Read(hv[:]); err != nil {
+					return err
+				}
+				v.Scale = &hv
+			}
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv scale.RawReadings
+				if err = hv.DecodeOrc(r); err != nil {
+					return err
+				}
+				v.Raw = &hv
+			}
 		}
 		re.Variant = v
 	default:
 		return errors.Newf("ReadEntry: unknown variant %q", tag)
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (wc WriteCommand) EncodeOrc(w *orc.Writer) error {
+	switch v := wc.Variant.(type) {
+	case NoneWriteCommand:
+		w.String("none")
+	case ChannelWriteCommand:
+		w.String("channel")
+		w.Uint32(uint32(v.Channel))
+	case CreateWriteCommand:
+		w.String("create")
+		w.String(v.Name)
+	default:
+		return errors.Newf("WriteCommand: nil or unknown variant %T", wc.Variant)
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (wc *WriteCommand) DecodeOrc(r *orc.Reader) error {
+	tag, err := r.StringBytes()
+	if err != nil {
+		return err
+	}
+	switch string(tag) {
+	case "none":
+		var v NoneWriteCommand
+		wc.Variant = v
+	case "channel":
+		var v ChannelWriteCommand
+		{
+			rawV, err := r.Uint32()
+			if err != nil {
+				return err
+			}
+			v.Channel = channel.Key(rawV)
+		}
+		wc.Variant = v
+	case "create":
+		var v CreateWriteCommand
+		if v.Name, err = r.String(); err != nil {
+			return err
+		}
+		wc.Variant = v
+	default:
+		return errors.Newf("WriteCommand: unknown variant %q", tag)
 	}
 	return nil
 }
@@ -482,8 +587,9 @@ func (wt WriteTarget) EncodeOrc(w *orc.Writer) error {
 		w.String(v.Device)
 		w.String(v.Tag)
 		w.String(string(v.TagType))
-		w.Uint32(uint32(v.Channel))
-		w.String(v.Name)
+		if err := v.Command.EncodeOrc(w); err != nil {
+			return err
+		}
 	default:
 		return errors.Newf("WriteTarget: nil or unknown variant %T", wt.Variant)
 	}
@@ -546,14 +652,7 @@ func (wt *WriteTarget) DecodeOrc(r *orc.Reader) error {
 			}
 			v.TagType = SparkplugDataType(rawV)
 		}
-		{
-			rawV, err := r.Uint32()
-			if err != nil {
-				return err
-			}
-			v.Channel = channel.Key(rawV)
-		}
-		if v.Name, err = r.String(); err != nil {
+		if err = v.Command.DecodeOrc(r); err != nil {
 			return err
 		}
 		wt.Variant = v

@@ -50,42 +50,19 @@ const SENSE = 14 * S;
  * scale of 1. A valve sizes to its pipe, so it is one share of L at every width. */
 const PIPE = L / (2 * REACH);
 
-const { round: n } = Sketch;
-
-interface Box {
-  x0: number;
-  x1: number;
-  y0: number;
-  y1: number;
-}
-
-const union = (a: Box, b: Box): Box => ({
-  x0: Math.min(a.x0, b.x0),
-  x1: Math.max(a.x1, b.x1),
-  y0: Math.min(a.y0, b.y0),
-  y1: Math.max(a.y1, b.y1),
-});
+const { round: n, rounded, union } = Sketch;
+type Box = Sketch.Box;
 
 const ring = (r: number, cx = 0, cy = 0): string =>
   `M${n(cx - r)} ${n(cy)}A${n(r)} ${n(r)} 0 1 1 ${n(cx + r)} ${n(cy)}` +
   `A${n(r)} ${n(r)} 0 1 1 ${n(cx - r)} ${n(cy)}Z`;
-
-const rounded = (cx: number, cy: number, w: number, h: number, r: number): string => {
-  const [x0, x1, y0, y1] = [cx - w / 2, cx + w / 2, cy - h / 2, cy + h / 2];
-  const a = `A${n(r)} ${n(r)} 0 0 1`;
-  return (
-    `M${n(x0 + r)} ${n(y0)}H${n(x1 - r)}${a} ${n(x1)} ${n(y0 + r)}V${n(y1 - r)}` +
-    `${a} ${n(x1 - r)} ${n(y1)}H${n(x0 + r)}${a} ${n(x0)} ${n(y1 - r)}V${n(y0 + r)}` +
-    `${a} ${n(x0 + r)} ${n(y0)}Z`
-  );
-};
 
 /** arm is one triangle of the bowtie: its tip at the center, its base l along angle a,
  * in degrees. */
 const arm = (l: number, a: number): string => {
   const [h, t, k] = [l * SLOPE, l * 0.118, 0.45];
   const len = Math.hypot(l, h);
-  const [c, s] = [Math.cos((a * Math.PI) / 180), Math.sin((a * Math.PI) / 180)];
+  const [c, s] = [Math.cos(Sketch.rad(a)), Math.sin(Sketch.rad(a))];
   const p = (x: number, y: number): string => `${n(x * c - y * s)} ${n(x * s + y * c)}`;
   const [ux, uy] = [-l / len, h / len];
   return (
@@ -119,17 +96,17 @@ const ACTUATOR = "pluto-valve__actuator";
 const OPEN_CLASS = "pluto-valve__open";
 const SHUT_CLASS = "pluto-valve__shut";
 
-/** OPEN is how strong a valve's fill draws while it is open: 1.35 times the tint of a
- * liquid's bore, so a driven part stands out from the line it sits on. */
-const OPEN = 0.4;
-
-/** Markup builds the shapes of a valve by their role. */
-const body = (d: string, seated = false): string =>
-  `<path class="${BODY}" d="${d}" fill-opacity="${OPEN}"${
+/** opened fills d at opacity while the valve is open. */
+const opened = (d: string, opacity: number, seated: boolean): string =>
+  `<path class="${BODY}" d="${d}" fill-opacity="${opacity}"${
     seated ? ' stroke-linejoin="round" />' : " />"
   }`;
+
+/** body tints d with the medium, and fills it over that while the valve is open. */
+const body = (d: string, seated = false): string =>
+  Sketch.tint(d) + opened(d, Sketch.overTint(Sketch.ACTIVE_FILL), seated);
 const actuated = (d: string): string =>
-  `<path class="${ACTUATOR}" d="${d}" fill-opacity="${OPEN}" />`;
+  `<path class="${ACTUATOR}" d="${d}" fill-opacity="${Sketch.ACTIVE_FILL}" />`;
 const line = (d: string): string => `<path d="${d}" fill="none" />`;
 const ink = (d: string, className?: string): string =>
   Sketch.fill(
@@ -368,7 +345,7 @@ const ACTUATORS = {
       lines: `M0 ${n(y0)}V${n(bottom)}`,
       marks:
         inset(barrel + caps) +
-        tint(air, OPEN) +
+        tint(air, Sketch.ACTIVE_FILL) +
         ink(head(shut), SHUT_CLASS) +
         ink(head(open), OPEN_CLASS),
       box: { x0: -w / 2 - LIP, x1: w / 2 + LIP, y0: top, y1: y0 },
@@ -542,9 +519,6 @@ const SENSED: ReadonlySet<ActuatorKind> = new Set([
   "electronic",
 ]);
 
-/** DRAWN is how many drawings of one valve a sized valve keeps, newest first. */
-const DRAWN = 8;
-
 /** Keys sets the key of a valve's handles, by where each sits. A valve whose handles
  * had other keys before it was drawn from a body and actuator keeps them. */
 export type Keys = Partial<Record<"left" | "top" | "right" | "in" | "out", string>>;
@@ -564,37 +538,10 @@ export interface Valve {
   extra?: Record<string, ActuatorHandle>;
 }
 
-const BODY_PART: schematic.symbol.Part = {
-  key: "body",
-  name: "Body",
-  selectors: [`.${BODY}`],
-};
-
-const ACTUATOR_PART: schematic.symbol.Part = {
-  key: "actuator",
-  name: "Actuator",
-  selectors: [`.${ACTUATOR}`],
-};
-
-const SOLID_PART: schematic.symbol.Part = {
-  key: "solid",
-  name: "Solid",
-  selectors: [`.${Custom.SOLID}`],
-};
-
-const OPEN_PART: schematic.symbol.Part = {
-  key: "open",
-  name: "Open",
-  selectors: [`.${OPEN_CLASS}`],
-};
-
-const SHUT_PART: schematic.symbol.Part = {
-  key: "shut",
-  name: "Shut",
-  selectors: [`.${SHUT_CLASS}`],
-};
-
-const ACTIVE = "active";
+const BODY_PART = Sketch.part("body", "Body", BODY);
+const ACTUATOR_PART = Sketch.part("actuator", "Actuator", ACTUATOR);
+const OPEN_PART = Sketch.part("open", "Open", OPEN_CLASS);
+const SHUT_PART = Sketch.part("shut", "Shut", SHUT_CLASS);
 
 /**
  * travelLooks shows one of the two parts that mark the ends of an actuator's travel,
@@ -602,7 +549,7 @@ const ACTIVE = "active";
  * and driven while it is driven.
  */
 const travelLooks = (rest: string, driven: string): schematic.symbol.Look[] => {
-  const driving = { type: "equals" as const, state: ACTIVE, values: [1] };
+  const driving = Custom.whenActive(1);
   return [
     { key: driven, part: driven, hidden: true },
     { key: `${driven}_driven`, part: driven, when: driving, hidden: false },
@@ -621,12 +568,11 @@ const looksOf = (
   markup: string,
 ): Pick<schematic.symbol.Spec, "parts" | "looks"> => {
   const actuator = markup.includes(ACTUATOR);
-  const solid = markup.includes(Custom.SOLID);
   const travel = markup.includes(OPEN_CLASS);
   const parts = [
     BODY_PART,
     ...(actuator ? [ACTUATOR_PART] : []),
-    ...(solid ? [SOLID_PART] : []),
+    Custom.SOLID_PART,
     ...(travel ? [OPEN_PART, SHUT_PART] : []),
   ];
   if (family == null)
@@ -634,7 +580,7 @@ const looksOf = (
       parts,
       looks: [
         Custom.NODE_STROKE_LOOK,
-        ...(solid ? [{ key: "solid", part: SOLID_PART.key, fill: Custom.NODE }] : []),
+        Custom.createSolidLook(Custom.NODE),
         ...(travel ? [{ key: OPEN_PART.key, part: OPEN_PART.key, hidden: true }] : []),
       ],
     };
@@ -645,15 +591,7 @@ const looksOf = (
       Custom.STROKE_LOOK,
       Custom.createFillLook(open, BODY_PART.key),
       ...(actuator ? [Custom.createFillLook(1, ACTUATOR_PART.key)] : []),
-      ...(solid
-        ? [
-            {
-              key: "solid",
-              part: SOLID_PART.key,
-              fill: Custom.ENTRY,
-            },
-          ]
-        : []),
+      Custom.createSolidLook(Custom.ENTRY),
       ...(travel
         ? open === 1
           ? travelLooks(SHUT_PART.key, OPEN_PART.key)
@@ -698,9 +636,13 @@ const layout = (
     box = union(box, part);
     visible = union(visible, outline);
   };
-  let shapes = angles.map((a) => body(arm(l, a), b.seat != null)).join("");
+  const housed = b.housing === true;
+  // The housing holds the medium for the arms inside it.
+  const drawArm = (d: string): string =>
+    housed ? opened(d, Sketch.ACTIVE_FILL, b.seat != null) : body(d, b.seat != null);
+  let shapes = angles.map((a) => drawArm(arm(l, a))).join("");
   if (b.seat != null) shapes += line(`M0 ${n(-H)}V${n(H)}`);
-  if (b.housing === true) {
+  if (housed) {
     const h = H + 2.5;
     shapes = body(rounded(0, 0, 2 * L, 2 * h, 3)) + shapes;
     include({ x0: -L, x1: L, y0: -h, y1: h });
@@ -729,13 +671,10 @@ const layout = (
   };
   const [x0, x1] = fit(box.x0, box.x1);
   const [y0, y1] = fit(box.y0, box.y1);
-  const [w, h] = [x1 - x0, y1 - y0];
-  const at = (x: number, y: number) => ({
-    x: n(((x * k - x0) / w) * 1e6) / 1e6,
-    y: n(((y * k - y0) / h) * 1e6) / 1e6,
-  });
+  const frame: Box = { x0, x1, y0, y1 };
+  const at = (x: number, y: number) => Sketch.shareOf(frame, [x * k, y * k]);
   const handles: schematic.symbol.Handle[] = b.ports.map(([a, key]) => {
-    const rad = (a * Math.PI) / 180;
+    const rad = Sketch.rad(a);
     const role = a === 180 ? "in" : a === 0 && b.ports.length === 2 ? "out" : undefined;
     return {
       key: (role != null ? keys[role] : undefined) ?? key,
@@ -767,13 +706,9 @@ const layout = (
         });
     }
   }
-  const scaled = k === 1 ? "" : ` scale(${n(k * 1e4) / 1e4})`;
-  const svg =
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n(w)} ${n(h)}">` +
-    `<g transform="translate(${n(-x0)} ${n(-y0)})${scaled}">${shapes}</g></svg>`;
   return {
     spec: Custom.createBuiltin({
-      svg,
+      svg: Sketch.svgOf(frame, shapes, k),
       handles,
       family,
       padding: {
@@ -785,7 +720,7 @@ const layout = (
       },
       ...looksOf(family, shapes),
     }),
-    dimensions: { width: n(w), height: n(h) },
+    dimensions: { width: n(x1 - x0), height: n(y1 - y0) },
     anchor: at(0, 0),
   };
 };
@@ -809,26 +744,18 @@ export const sized = (valve: Valve): Custom.Sized => {
   const full = layout(valve, 1);
   const least = DRIVEN.has(valve.actuator) ? LEAST.driven : LEAST.other;
   const sensed = SENSED.has(valve.actuator);
-  // A valve draws for few pipe widths, so it keeps its last few drawings. A resize
-  // drag changes the scale on each step, and only a sense line draws for the scale.
-  const drawn = new Map<string, schematic.symbol.Spec>();
+  const cached = Custom.createSpecCache();
+  const draw: Custom.Sized["draw"] = (tubes, scale = 1) => {
+    const tube = Custom.widest(tubes) ?? Tube.DEFAULT_WIDTH;
+    const k = scaleFor(tube, least);
+    // A sense line drops to the wall of the pipe, which keeps its width at any scale.
+    const px = k * Primitive.BASE_SCALE * Primitive.resolveScale(scale);
+    const pipe = sensed ? n(tube / (2 * px)) : PIPE;
+    return cached(`${tube} ${pipe}`, () => layout(valve, k, pipe).spec);
+  };
   return {
+    spec: draw(),
     frame: { dimensions: full.dimensions, anchor: full.anchor },
-    draw: (tubes, scale = 1) => {
-      const tube = Custom.widest(tubes) ?? Tube.DEFAULT_WIDTH;
-      const k = scaleFor(tube, least);
-      // A sense line drops to the wall of the pipe, which keeps its width at any scale.
-      const px = k * Primitive.BASE_SCALE * Primitive.resolveScale(scale);
-      const pipe = sensed ? n(tube / (2 * px)) : PIPE;
-      const key = `${tube} ${pipe}`;
-      let spec = drawn.get(key);
-      if (spec == null) {
-        spec = layout(valve, k, pipe).spec;
-        const oldest = drawn.keys().next();
-        if (drawn.size >= DRAWN && oldest.done !== true) drawn.delete(oldest.value);
-      } else drawn.delete(key);
-      drawn.set(key, spec);
-      return spec;
-    },
+    draw,
   };
 };

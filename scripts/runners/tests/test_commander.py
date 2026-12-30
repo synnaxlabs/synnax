@@ -10,20 +10,15 @@
 import synnax as sy
 
 from commander import Commander
-from common import Channels, channel_name
-from conftest import Client
-from log import Log
+from common import channel_name
+from conftest import Client, disabled_log
 
 RUNNER = "ubuntu-build-bot-i-0f44"
 CHANNEL = channel_name("ec2_cmd", runner=RUNNER)
 
 
 def commander(client: Client) -> Commander:
-    log = Log(
-        client=client,
-        channels=Channels(client=client, enabled=False),
-        channel="log",
-    )
+    log = disabled_log(client)
     c = Commander(client=client, command="ec2_cmd", name="test", log=log)
     c.refresh_writer({RUNNER})
     return c

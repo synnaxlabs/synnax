@@ -197,36 +197,28 @@ class TestUploadStatus:
 
 
 class TestKeepAliveAfterAnError:
+    @pytest.mark.parametrize(
+        ("status", "error"),
+        [(413, freighter.RequestTooLarge), (502, freighter.HTTPStatusError)],
+        ids=["413", "502"],
+    )
     @pytest.mark.parametrize("body", ["", "too large"], ids=["empty", "text"])
-    def test_send_after_a_413_on_a_download(
-        self, make_server: type[_Server], tmp_path: Path, body: str
+    def test_send_after_an_error_on_a_download(
+        self,
+        make_server: type[_Server],
+        tmp_path: Path,
+        status: int,
+        error: type[Exception],
+        body: str,
     ) -> None:
-        """Should send the next request on the same client after a 413 on a download
-        from a target that keeps the connection open."""
+        """Should send the next request on the same client after a 413 or a 502 on a
+        download from a target that keeps the connection open."""
         s = make_server(
-            (413, {"Content-Type": "text/plain"}, body),
+            (status, {"Content-Type": "text/plain"}, body),
             (200, JSON, OK_BODY),
         )
         client = create_http_client(s.url)
-        with pytest.raises(freighter.RequestTooLarge):
-            client.download(
-                "/download", Message(id=1, message="a"), dest=tmp_path / "out.json"
-            )
-        assert client.send("/echo", Message(id=1, message="a"), Message).id == 1
-        assert len(s.sizes) == 2
-
-    @pytest.mark.parametrize("body", ["", "too large"], ids=["empty", "text"])
-    def test_send_after_a_502_on_a_download(
-        self, make_server: type[_Server], tmp_path: Path, body: str
-    ) -> None:
-        """Should send the next request on the same client after a 502 on a download
-        from a target that keeps the connection open."""
-        s = make_server(
-            (502, {"Content-Type": "text/plain"}, body),
-            (200, JSON, OK_BODY),
-        )
-        client = create_http_client(s.url)
-        with pytest.raises(freighter.HTTPStatusError):
+        with pytest.raises(error):
             client.download(
                 "/download", Message(id=1, message="a"), dest=tmp_path / "out.json"
             )

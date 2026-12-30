@@ -43,28 +43,15 @@ ao_1_cmd = client.channels.create(
     virtual=True,
 )
 
-# Create an index channel that will be used to store the timestamps
-# for the analog output state data.
-ao_state_time = client.channels.create(
-    name="ao_state_time",
-    is_index=True,
-    data_type=sy.DataType.TIMESTAMP,
-    retrieve_if_name_exists=True,
-)
-
 # Create channels that will store the state of the analog outputs
 # after they have been commanded.
 ao_0_state = client.channels.create(
     name="ao_0_state",
-    # Pass in the index key here to associate the channel with the index channel.
-    index=ao_state_time.key,
     data_type=sy.DataType.FLOAT32,
     retrieve_if_name_exists=True,
 )
 ao_1_state = client.channels.create(
     name="ao_1_state",
-    # Pass in the index key here to associate the channel with the index channel.
-    index=ao_state_time.key,
     data_type=sy.DataType.FLOAT32,
     retrieve_if_name_exists=True,
 )

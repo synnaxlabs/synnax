@@ -11,9 +11,10 @@ import { DataType, enumeration, type group, schematic } from "@synnaxlabs/client
 import { createTestClient, holdRequests } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import type { Status } from "@synnaxlabs/lyra/status";
+import { dropHighlight } from "@synnaxlabs/lyra/styletest";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { theming } from "@synnaxlabs/pluto/ether";
-import { color, uuid } from "@synnaxlabs/x";
+import { color } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { createElement, type PropsWithChildren, type ReactElement } from "react";
@@ -55,7 +56,6 @@ import {
   pressSubmit,
   renderModalOpener,
 } from "@/platform/modals/testutil";
-import { Vis } from "@/platform/vis";
 import {
   awaitTextEditingElement,
   CaptureStatuses,
@@ -103,19 +103,25 @@ const createParentGroup = async (): Promise<group.Group> =>
   });
 
 // The keys of the editor's commands: the diagram's zoom, and group to make a part.
-const BINDINGS = Command.createBindings(Vis.DIAGRAM_COMMANDS);
+const BINDINGS = Command.createBindings(Schematic.CANVAS_COMMANDS);
+
+// The one symbol that a spec saved in its group.
+const retrieveCreated = async (grp: group.Group): Promise<schematic.symbol.Symbol> => {
+  const [created] = await client.schematics.symbols.retrieve({ groups: [grp.key] });
+  assertDefined(created);
+  return created;
+};
 
 interface OpenCreateModalParams {
-  createKey?: string;
   extra?: ReactElement;
 }
 
-const openCreateModal = async ({ createKey, extra }: OpenCreateModalParams = {}) => {
+const openCreateModal = async ({ extra }: OpenCreateModalParams = {}) => {
   const grp = await createParentGroup();
   const picker = interceptFilePicker();
   const handle = await renderModalOpener(
     Schematic.Symbol.Edit.useModal,
-    [{ group: grp.key, createKey }],
+    [{ group: grp.key }],
     { client, additionalRegistry: theming.REGISTRY, extra, bindings: BINDINGS },
   );
   return { grp, picker, handle };
@@ -337,22 +343,8 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       await waitFor(async () => expect(await symbolNames(grp.key)).toContain(name));
     });
 
-    it("persists the symbol under a forced key when createKey is provided", async () => {
-      const createKey = uuid.create();
-      const { picker } = await openCreateModal({ createKey });
-      await loadSVG(picker);
-      const name = uniqueName("healed_symbol");
-      fireEvent.change(findNameInput(), { target: { value: name } });
-      fireEvent.click(findButton("Create"));
-      await waitFor(async () => {
-        const created = await client.schematics.symbols.retrieve(createKey);
-        expect(created.name).toBe(name);
-      });
-    });
-
     it("saves a scale drag at a whole percent", async () => {
-      const createKey = uuid.create();
-      const { picker } = await openCreateModal({ createKey });
+      const { grp, picker } = await openCreateModal();
       await loadSVG(picker);
       fireEvent.change(findNameInput(), {
         target: { value: uniqueName("scaled_symbol") },
@@ -364,7 +356,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       release();
       fireEvent.click(findButton("Create"));
       await waitFor(async () => {
-        const created = await client.schematics.symbols.retrieve(createKey);
+        const created = await retrieveCreated(grp);
         expect(created.data.scale).toBe(1.04);
       });
     });
@@ -380,8 +372,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
     });
 
     it("saves a part stroke picked in the inspector", async () => {
-      const createKey = uuid.create();
-      const { picker } = await openCreateModal({ createKey });
+      const { grp, picker } = await openCreateModal();
       await loadSVG(picker);
       fireEvent.change(findNameInput(), {
         target: { value: uniqueName("colored_symbol") },
@@ -397,7 +388,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       });
       fireEvent.click(findButton("Create"));
       await waitFor(async () => {
-        const created = await client.schematics.symbols.retrieve(createKey);
+        const created = await retrieveCreated(grp);
         const part = created.data.parts[0].key;
         const look = created.data.looks.find((l) => l.part === part);
         expect(look?.when).toBeUndefined();
@@ -409,8 +400,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
     });
 
     it("saves the node color as the fill of the whole drawing", async () => {
-      const createKey = uuid.create();
-      const { picker } = await openCreateModal({ createKey });
+      const { grp, picker } = await openCreateModal();
       await loadSVG(picker);
       expect(
         await within(getInspector()).findByText("Whole drawing · Every shape"),
@@ -426,7 +416,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       });
       fireEvent.click(findButton("Create"));
       await waitFor(async () => {
-        const created = await client.schematics.symbols.retrieve(createKey);
+        const created = await retrieveCreated(grp);
         expect(created.data.looks).toEqual([
           { key: expect.any(String), fill: { type: "node" } },
         ]);
@@ -434,8 +424,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
     });
 
     it("saves a gray of the theme as the stroke of the whole drawing", async () => {
-      const createKey = uuid.create();
-      const { picker } = await openCreateModal({ createKey });
+      const { grp, picker } = await openCreateModal();
       await loadSVG(picker);
       expect(
         await within(getInspector()).findByText("Whole drawing · Every shape"),
@@ -449,7 +438,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       });
       fireEvent.click(findButton("Create"));
       await waitFor(async () => {
-        const created = await client.schematics.symbols.retrieve(createKey);
+        const created = await retrieveCreated(grp);
         expect(created.data.looks).toEqual([
           { key: expect.any(String), stroke: { type: "theme", role: "rest" } },
         ]);
@@ -459,8 +448,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
     // createWithPart opens the editor on a new drawing with one new part, Part 1. The
     // name of the symbol sits in the inspector of the whole drawing, so it goes first.
     const createWithPart = async () => {
-      const createKey = uuid.create();
-      const { picker } = await openCreateModal({ createKey });
+      const { grp, picker } = await openCreateModal();
       await loadSVG(picker);
       fireEvent.change(findNameInput(), {
         target: { value: uniqueName("moving_symbol") },
@@ -468,29 +456,29 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       addItem("part");
       await keepNewName();
       await expectPart("Part 1");
-      return createKey;
+      return grp;
     };
 
-    const savedLooks = async (createKey: string) => {
-      const created = await client.schematics.symbols.retrieve(createKey);
+    const savedLooks = async (grp: group.Group) => {
+      const created = await retrieveCreated(grp);
       const part = created.data.parts[0].key;
       return created.data.looks.filter((l) => l.part === part);
     };
 
     it("saves a hidden part that blinks", async () => {
-      const createKey = await createWithPart();
+      const grp = await createWithPart();
       fireEvent.click(getCheckbox("Visible"));
       fireEvent.click(getCheckbox("Blink"));
       fireEvent.click(findButton("Create"));
       await waitFor(async () =>
-        expect(await savedLooks(createKey)).toEqual([
+        expect(await savedLooks(grp)).toEqual([
           expect.objectContaining({ hidden: true, blink: { period: 1e9 } }),
         ]),
       );
     });
 
     it("saves a spin at the rate that its field shows whole", async () => {
-      const createKey = await createWithPart();
+      const grp = await createWithPart();
       fireEvent.click(getChoice("Motion", "Spin"));
       const rate = await screen.findByLabelText<HTMLInputElement>("Motion rate");
       expect(rate.value).toBe("0.5");
@@ -499,14 +487,14 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       fireEvent.blur(rate);
       fireEvent.click(findButton("Create"));
       await waitFor(async () =>
-        expect(await savedLooks(createKey)).toEqual([
+        expect(await savedLooks(grp)).toEqual([
           expect.objectContaining({ motion: { type: "spin", rate: 2 } }),
         ]),
       );
     });
 
     it("keeps the rate when a spin turns into a flow", async () => {
-      const createKey = await createWithPart();
+      const grp = await createWithPart();
       fireEvent.click(getChoice("Motion", "Spin"));
       const rate = await screen.findByLabelText<HTMLInputElement>("Motion rate");
       fireEvent.change(rate, { target: { value: "2" } });
@@ -514,21 +502,21 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       fireEvent.click(getChoice("Motion", "Flow"));
       fireEvent.click(findButton("Create"));
       await waitFor(async () =>
-        expect(await savedLooks(createKey)).toEqual([
+        expect(await savedLooks(grp)).toEqual([
           expect.objectContaining({ motion: { type: "flow", rate: 2 } }),
         ]),
       );
     });
 
     it("saves a spin at a negative rate", async () => {
-      const createKey = await createWithPart();
+      const grp = await createWithPart();
       fireEvent.click(getChoice("Motion", "Spin"));
       const rate = await screen.findByLabelText<HTMLInputElement>("Motion rate");
       fireEvent.change(rate, { target: { value: "-1" } });
       fireEvent.blur(rate);
       fireEvent.click(findButton("Create"));
       await waitFor(async () =>
-        expect(await savedLooks(createKey)).toEqual([
+        expect(await savedLooks(grp)).toEqual([
           expect.objectContaining({ motion: { type: "spin", rate: -1 } }),
         ]),
       );
@@ -634,6 +622,20 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       expect(await screen.findByText(percent(fit * 0.9 * 1.1))).toBeDefined();
     });
 
+    it("does not zoom the preview with a horizontal scroll", async () => {
+      await fitViewport();
+      const { picker, handle } = await openCreateModal();
+      await loadSVG(picker);
+      const fit = await fitZoom(handle.baseElement);
+      const wrapper = getPreviewTransformWrapper(handle.baseElement);
+      const container = wrapper.parentElement;
+      if (container == null) throw new Error("preview container not found");
+      fireEvent.wheel(container, { deltaX: 40, deltaY: 0 });
+      fireEvent.wheel(container, { deltaX: 40, deltaY: 1 });
+      fireEvent.wheel(container, { deltaY: 1 });
+      expect(await screen.findByText(percent(fit * 0.9))).toBeDefined();
+    });
+
     it("selects a handle from the preview overlay and re-orients it", async () => {
       const { picker, handle } = await openCreateModal();
       await loadSVG(picker);
@@ -670,6 +672,29 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       await loadSVG(picker);
       fireEvent.click(screen.getByRole("button", { name: "Close" }));
       expect(await screen.findByText("Discard unsaved edits?")).toBeDefined();
+    });
+
+    it("should import nothing while the discard prompt keeps the editor open", async () => {
+      const { picker } = await openCreateModal();
+      await loadSVG(picker);
+      fireEvent.click(screen.getByRole("button", { name: "Import symbol" }));
+      expect(await screen.findByText("Discard unsaved edits?")).toBeDefined();
+      fireEvent.click(findButton("Keep editing"));
+      await waitFor(() =>
+        expect(screen.queryByText("Discard unsaved edits?")).toBeNull(),
+      );
+      expect(screen.getByText("Parts")).toBeDefined();
+      // The import picks JSON files, and the loaded drawing came from an SVG pick.
+      expect(picker.lastInput().accept).not.toBe(".json");
+    });
+
+    it("should start the import once the discard prompt drops the edits", async () => {
+      const { picker } = await openCreateModal();
+      await loadSVG(picker);
+      fireEvent.click(screen.getByRole("button", { name: "Import symbol" }));
+      fireEvent.click(await waitFor(() => findButton("Discard")));
+      await waitFor(() => expect(picker.lastInput().accept).toBe(".json"));
+      expect(screen.queryByText("Parts")).toBeNull();
     });
 
     it("rejects a non-SVG file without opening the editor", async () => {
@@ -764,14 +789,14 @@ describe("Schematic.Symbol.Edit.useModal", () => {
         virtual: true,
       });
       const project = await client.projects.create({ name: uniqueName("project") });
-      const createNode = (key: string, label: string, bound: boolean) => ({
+      const createNode = (key: string, name: string, bound: boolean) => ({
         key,
+        name,
         position: { x: 0, y: 0 },
         zIndex: 0,
         config: schematic.nodeConfigZ.parse({
           variant: "symbol",
           spec: { type: "custom", key: symbol.key },
-          label: { label },
           commands: bound ? [{ key: "vent", channel: ch.key }] : [],
         }),
       });
@@ -780,7 +805,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
         name: uniqueName("plant"),
         nodes: [
           createNode("vessel", "Vessel 1", true),
-          createNode("unlabeled", "", true),
+          createNode("unnamed", "", true),
         ],
       });
       const unbound = await client.schematics.create({
@@ -889,7 +914,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       fireEvent.click(findButton("Save"));
       await screen.findByText(used.name);
       await screen.findByText("Vessel 1 loses the Vent binding.");
-      await screen.findByText("A node with no label loses the Vent binding.");
+      await screen.findByText("Custom symbol loses the Vent binding.");
       await screen.findByText(unbound.name);
       await screen.findByText("Each node keeps its bindings.");
       fireEvent.click(findLastButton("Save"));
@@ -989,23 +1014,24 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       expect(screen.queryByText("Discard unsaved edits?")).toBeNull();
     };
 
-    it("closes at once when nothing changed", async () => {
-      await openStored();
-      closeEditor();
-      await expectClosed();
-    });
-
-    it("closes at once when an edit is undone", async () => {
-      const symbol = await openStored();
-      fireEvent.change(findNameInput(), { target: { value: uniqueName("renamed") } });
-      fireEvent.change(findNameInput(), { target: { value: symbol.name } });
-      closeEditor();
-      await expectClosed();
-    });
-
-    it("closes at once on Cancel with no edits", async () => {
-      await openStored();
-      fireEvent.click(findButton("Cancel"));
+    it.each([
+      { name: "when nothing changed", close: closeEditor },
+      {
+        name: "on Cancel with no edits",
+        close: () => fireEvent.click(findButton("Cancel")),
+      },
+      {
+        name: "when an edit is undone",
+        close: ({ name }: schematic.symbol.Symbol) => {
+          fireEvent.change(findNameInput(), {
+            target: { value: uniqueName("renamed") },
+          });
+          fireEvent.change(findNameInput(), { target: { value: name } });
+          closeEditor();
+        },
+      },
+    ])("closes at once $name", async ({ close }) => {
+      close(await openStored());
       await expectClosed();
     });
 
@@ -1411,7 +1437,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       );
     });
 
-    it("draws a valve in its color at All states, and shut at Closed", async () => {
+    it("draws a valve in its color at All states and at Closed", async () => {
       // The Core's built-in valve enumeration, whose Closed entry has no color.
       const valve = "0fdb5bf9-8929-4839-84f4-5bc0cda63344";
       await openPainted({
@@ -1422,11 +1448,13 @@ describe("Schematic.Symbol.Edit.useModal", () => {
         ],
       });
       // The preview takes the app theme, which is light here.
-      const { primary, gray } = Theming.themeZ.parse(Theming.SYNNAX_LIGHT).colors;
+      const { primary } = Theming.themeZ.parse(Theming.SYNNAX_LIGHT).colors;
       expect(pressed(await getStripValue("All states"))).toBe(true);
       await waitFor(() => expect(drawnStroke()).toBe(color.hex(primary.z)));
       await pickValue("Closed");
-      await waitFor(() => expect(drawnStroke()).toBe(color.hex(gray.l8)));
+      expect(pressed(await getStripValue("Closed"))).toBe(true);
+      // A shut valve keeps its color.
+      await waitFor(() => expect(drawnStroke()).toBe(color.hex(primary.z)));
     });
 
     it("saves a contrast paint on the state", async () => {
@@ -1900,6 +1928,58 @@ describe("Schematic.Symbol.Edit.useModal", () => {
           { type: "fire", key: "w", command: "on" },
         ]);
       });
+    });
+
+    // fileDragOver starts a file drag over the drop zone of the editor and returns it.
+    const fileDragOver = async (): Promise<HTMLElement> => {
+      const zone = await waitFor(() => {
+        const z = document.querySelector<HTMLElement>(".console-schematic-file-drop");
+        assertDefined(z, "the editor has no drop zone");
+        return z;
+      });
+      startFileDrag();
+      fireEvent.dragEnter(zone, { dataTransfer: new DataTransfer() });
+      return zone;
+    };
+
+    // The opaque canvas and card paint at level 0 of the zone, under the overlay.
+    const overlayLevel = (zone: Element): number =>
+      Number(getComputedStyle(zone, "::before").zIndex);
+
+    it("draws the file drop highlight over the empty card", async () => {
+      const grp = await createParentGroup();
+      await renderModalOpener(Schematic.Symbol.Edit.useModal, [{ group: grp.key }], {
+        client,
+        additionalRegistry: theming.REGISTRY,
+        bindings: BINDINGS,
+        createWrapper: withFileDrag,
+      });
+      await screen.findByText(SYMBOL_FILE_DROP_PROMPT);
+      const zone = await fileDragOver();
+      expect(dropHighlight(zone)).toBe("strong");
+      expect(overlayLevel(zone)).toBeGreaterThan(0);
+    });
+
+    it("draws the file drop highlight over the drawing", async () => {
+      const grp = await createParentGroup();
+      const symbol = await client.schematics.symbols.create({
+        ...createSymbolPayload(uniqueName("highlight")),
+        group: grp.key,
+      });
+      await renderModalOpener(
+        Schematic.Symbol.Edit.useModal,
+        [{ symbolKey: symbol.key, group: grp.key }],
+        {
+          client,
+          additionalRegistry: theming.REGISTRY,
+          bindings: BINDINGS,
+          createWrapper: withFileDrag,
+        },
+      );
+      await screen.findByText("Parts");
+      const zone = await fileDragOver();
+      expect(dropHighlight(zone)).toBe("strong");
+      expect(overlayLevel(zone)).toBeGreaterThan(0);
     });
 
     const GO: schematic.symbol.Command = {
@@ -2712,12 +2792,12 @@ describe("Schematic.Symbol.Edit.useModal", () => {
         nodes: [
           {
             key: "tank",
+            name: "Tank 1",
             position: { x: 0, y: 0 },
             zIndex: 0,
             config: schematic.nodeConfigZ.parse({
               variant: "symbol",
               spec: { type: "custom", key: symbol.key },
-              label: { label: "Tank 1" },
             }),
           },
         ],
@@ -3263,21 +3343,6 @@ describe("Schematic.Symbol.Edit.useModal", () => {
     it("turns off Select parent group for a part in no group", async () => {
       await openPainted({ drawing: { type: "svg", markup: TWO_RECTS } });
       expect(disabled(await findPartAction("Select parent group"))).toBe(true);
-    });
-
-    it("selects the nearest group around shapes at two depths", async () => {
-      await openPainted({
-        drawing: {
-          type: "svg",
-          markup:
-            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 10">' +
-            '<g id="g"><rect id="c" width="10" height="10"/>' +
-            '<g id="h"><rect id="d" x="10" width="10" height="10"/></g></g></svg>',
-        },
-        parts: [{ ...BODY, selectors: ["#c", "#d"] }],
-      });
-      fireEvent.click(await findPartAction("Select parent group"));
-      expect(await expectHeading("Group 1")).toBeDefined();
     });
 
     it("selects the whole drawing again when the selected part is removed", async () => {

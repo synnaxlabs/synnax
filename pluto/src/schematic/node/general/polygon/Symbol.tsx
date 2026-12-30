@@ -11,41 +11,42 @@ import type { schematic } from "@synnaxlabs/client";
 import type { ReactElement } from "react";
 
 import { Color } from "@/color";
-import { Grid } from "@/schematic/node/common/grid";
-import { Label } from "@/schematic/node/common/label";
+import { Shell } from "@/schematic/node/common/shell";
 import { Polygon, sideLengthOfWidth } from "@/schematic/node/general/polygon/Primitive";
 import type { NodeProps } from "@/schematic/node/spec";
 
-export const Symbol = ({
-  nodeKey,
-  onConfigChange,
-  selected,
-  config,
-}: NodeProps<schematic.PolygonNodeConfig>): ReactElement => {
+export const Symbol = (props: NodeProps<schematic.PolygonNodeConfig>): ReactElement => {
+  const { onConfigChange, config } = props;
   const resolve = Color.useResolve();
-  const { label, orientation = "left", strokeColor, fillColor, ...rest } = config;
+  const {
+    label: _label,
+    places: _places,
+    orientation = "left",
+    strokeColor,
+    fillColor,
+    ...rest
+  } = config;
   return (
-    <Grid.Grid
-      keepAspectRatio
-      editable={selected}
-      nodeKey={nodeKey}
-      orientation={orientation}
-      onRotate={onConfigChange}
-      resizeValue={{ label: "Side length", value: config.sideLength }}
-      onResize={({ width }) =>
-        onConfigChange({
-          sideLength: sideLengthOfWidth(width, config.numSides, config.strokeWidth),
-        })
-      }
+    <Shell.Shell
+      {...props}
+      grid={{
+        keepAspectRatio: true,
+        orientation,
+        onRotate: onConfigChange,
+        resizeValue: { label: "Side length", value: config.sideLength },
+        onResize: ({ width }) =>
+          onConfigChange({
+            sideLength: sideLengthOfWidth(width, config.numSides, config.strokeWidth),
+          }),
+      }}
     >
-      <Label.Label config={label} onChange={onConfigChange} />
       <Polygon
         orientation={orientation}
         strokeColor={resolve(strokeColor)}
         fillColor={resolve(fillColor)}
         {...rest}
       />
-    </Grid.Grid>
+    </Shell.Shell>
   );
 };
 

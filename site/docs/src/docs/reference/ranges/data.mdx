@@ -67,8 +67,7 @@ const frame = await myRange.read(["my_precise_tc", "my_precise_pt"]);
 
 ## Write to a range
 
-Data lands at the timestamps of its index channel. Include the index channel in the
-write, with timestamps inside the range.
+Give the timestamps of the samples as `time` in the write, inside the range.
 
 <Client.Tabs unavailable={{ console: "The Console cannot import samples." }}>
 
@@ -81,7 +80,7 @@ my_range = client.ranges.retrieve(name="My Interesting Test")
 start = my_range.time_range.start
 my_range.write(
     {
-        "my_time": [start + sy.TimeSpan.SECOND * i for i in range(3)],
+        "time": [start + sy.TimeSpan.SECOND * i for i in range(3)],
         "my_precise_tc": [301.2, 301.5, 301.9],
     }
 )
@@ -97,7 +96,7 @@ import { TimeSpan } from "@synnaxlabs/client";
 const myRange = await client.ranges.retrieve("My Interesting Test");
 const start = myRange.timeRange.start;
 await client.write(start, {
-  my_time: [0, 1, 2].map((i) => start.add(TimeSpan.seconds(i))),
+  time: [0, 1, 2].map((i) => start.add(TimeSpan.seconds(i))),
   my_precise_tc: [301.2, 301.5, 301.9],
 });
 ```

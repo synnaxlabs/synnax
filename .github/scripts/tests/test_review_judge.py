@@ -29,6 +29,7 @@ from test_review_run import config, git
 from review import (
     Dismissal,
     Judgment,
+    LoginRejected,
     authority,
     dismissals,
     judge,
@@ -184,6 +185,7 @@ class TestJudge:
             [comment(2, "Fixed in abc1234.")],
             [comment(2, "It is meant. @sedosaur dismiss")],
             [comment(2, REBUTTAL, kind="Bot", login="dependabot")],
+            [comment(2, REBUTTAL, login="synnax-codex")],
         ],
     )
     def test_should_not_judge_a_thread_without_a_rebuttal(
@@ -509,7 +511,7 @@ class TestMain:
             lambda args, stdin, cwd: iter(json.dumps(m) for m in stream),
         )
         before = int(time.time())
-        with pytest.raises(ExceptionGroup, match="could not be judged"):
+        with pytest.RaisesGroup(LoginRejected, match="could not be judged"):
             main(["judge", str(tmp_path / "judgments.json")])
         name, at = output.read_text().strip().split("=")
         assert name == "login-broken"
@@ -535,7 +537,8 @@ class TestMain:
             lambda args, stdin, cwd: iter(claude(args, stdin, cwd)),
         )
         out = tmp_path / "judgments.json"
-        with pytest.raises(ExceptionGroup, match="could not be judged"):
+        turns = pytest.RaisesExc(RuntimeError, match="error_max_turns")
+        with pytest.RaisesGroup(turns, match="could not be judged"):
             main(["judge", str(out)])
         [(_, _, system)] = [c for c in claude.calls if "`a.go`" in c[1]]
         assert "+two" in system

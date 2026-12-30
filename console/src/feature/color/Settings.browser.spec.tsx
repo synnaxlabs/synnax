@@ -127,7 +127,43 @@ describe("Color.Settings", () => {
     });
     expect(await screen.findByText(name)).toBeTruthy();
     expect(await screen.findByPlaceholderText("Color name")).toBeTruthy();
-    expect(screen.getAllByText("Auto").map(treatment)).not.toContain("code");
+    // Each color on the shared Core also shows Auto, and each treatment read restyles
+    // the page, so a search hides them and leaves the Auto of the form.
+    fireEvent.change(screen.getByPlaceholderText("Search colors"), {
+      target: { value: name },
+    });
+    await waitFor(() => expect(screen.queryAllByRole("option")).toHaveLength(0));
+    expect(screen.getAllByText("Auto").map(treatment)).toEqual(["prose"]);
+  });
+
+  it("should say under the name field that a palette needs a name", async () => {
+    await renderColors();
+    await clickAndSettle("Create palette");
+    const field = await screen.findByLabelText("Palette name");
+    const top = field.getBoundingClientRect().top;
+    fireEvent.change(field, { target: { value: "  " } });
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    await screen.findByText("Name is required");
+    expect(field.getBoundingClientRect().top).toBe(top);
+  });
+
+  it("should show a taken palette name under the name field until it changes", async () => {
+    const { name } = await createPalette();
+    await renderColors();
+    await clickAndSettle("Create palette");
+    const field = await screen.findByLabelText("Palette name");
+    fireEvent.change(field, { target: { value: name } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    });
+    const text = `A palette named ${name} already exists`;
+    const help = await screen.findByText(text);
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(field.getAttribute("aria-describedby")).toBe(help.id);
+    expect(help.closest("[aria-live=polite]")).not.toBeNull();
+    fireEvent.change(field, { target: { value: uniqueName("palette") } });
+    expect(screen.queryByText(text)).toBeNull();
+    expect(field.getAttribute("aria-invalid")).toBeNull();
   });
 
   it("should put new colors at the start of a palette in the order typed", async () => {

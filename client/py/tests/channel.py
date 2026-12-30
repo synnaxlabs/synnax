@@ -14,23 +14,20 @@ from x.testutil import assert_eventually
 
 
 def assert_eventually_channels_are_found(
-    client: sy.Synnax, keys: list[sy.channel.Key]
+    client: sy.Synnax, keys: list[sy.channel.Key], *, timeout: float = 5.0
 ) -> None:
-    assert_eventually(lambda: client.channels.retrieve(keys))
+    """Waits until client retrieves a channel for each key. A missing key leaves the
+    retrieved list short, since a list retrieve does not raise for it."""
+
+    def found() -> None:
+        assert len(client.channels.retrieve(keys)) == len(keys)
+
+    assert_eventually(found, timeout=timeout)
 
 
-def create_indexed(
-    client: sy.Synnax, data_type: sy.CrudeDataType
-) -> tuple[sy.Channel, sy.Channel]:
-    """Creates an index channel and a channel of data_type on it, both with random
-    names."""
-    idx = client.channels.create(
-        name=random_name(), is_index=True, data_type=sy.DataType.TIMESTAMP
-    )
-    data = client.channels.create(
-        name=random_name(), index=idx.key, data_type=data_type
-    )
-    return idx, data
+def create_stored(client: sy.Synnax, data_type: sy.CrudeDataType) -> sy.Channel:
+    """Creates a channel of data_type that stores its samples, with a random name."""
+    return client.channels.create(name=random_name(), data_type=data_type)
 
 
 class RetrieveCounter:

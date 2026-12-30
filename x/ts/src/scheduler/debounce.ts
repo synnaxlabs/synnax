@@ -7,7 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type CrudeTimeSpan, TimeSpan } from "@/telem";
+import { createTimed } from "@/scheduler/timer";
+import type { CrudeTimeSpan } from "@/telem";
 
 // DebouncedFn is the function returned by debounce. It carries cancel and flush handles
 // so callers (e.g., React cleanup paths) can drop pending invocations or force them to
@@ -18,44 +19,7 @@ export interface DebouncedFn<Args extends unknown[]> {
   flush: () => void;
 }
 
-const noop = (): void => {};
-
 export const debounce = <Args extends unknown[]>(
   func: (...args: Args) => void,
   waitFor: CrudeTimeSpan,
-): DebouncedFn<Args> => {
-  const debouncePeriod = new TimeSpan(waitFor);
-  if (debouncePeriod.valueOf() <= 0)
-    return Object.assign((...args: Args) => func(...args), {
-      cancel: noop,
-      flush: noop,
-    });
-  let timeout: ReturnType<typeof setTimeout> | undefined;
-  let latestArgs: Args | null = null;
-  const invoke = (): void => {
-    if (latestArgs === null) return;
-    const args = latestArgs;
-    latestArgs = null;
-    func(...args);
-  };
-  const debounced = (...args: Args): void => {
-    latestArgs = args;
-    clearTimeout(timeout);
-    timeout = setTimeout(() => {
-      timeout = undefined;
-      invoke();
-    }, debouncePeriod.milliseconds);
-  };
-  const cancel = (): void => {
-    clearTimeout(timeout);
-    timeout = undefined;
-    latestArgs = null;
-  };
-  const flush = (): void => {
-    if (timeout === undefined) return;
-    clearTimeout(timeout);
-    timeout = undefined;
-    invoke();
-  };
-  return Object.assign(debounced, { cancel, flush });
-};
+): DebouncedFn<Args> => createTimed(func, waitFor, (period) => period.milliseconds);

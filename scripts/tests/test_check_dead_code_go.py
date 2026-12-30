@@ -19,11 +19,9 @@ from check_dead_code_go import (
     Function,
     Run,
     combine,
-    compare,
     main,
     parse_compiled,
     parse_dead,
-    to_baseline,
 )
 
 FAKE_DEADCODE = """#!/usr/bin/env bash
@@ -105,27 +103,6 @@ class TestCombine:
         assert combine(runs) == []
 
 
-class TestCompare:
-    """Tests comparing the findings with the baseline."""
-
-    def test_should_return_new_findings_and_stale_entries(self) -> None:
-        found = [fn("ex.com/x", "F"), fn("ex.com/x", "G")]
-        baseline = {"ex.com/x": ["F", "Gone"]}
-        assert compare(found, baseline) == ([fn("ex.com/x", "G")], ["ex.com/x.Gone"])
-
-    def test_should_pass_when_the_baseline_matches(self) -> None:
-        found = [fn("ex.com/x", "F")]
-        assert compare(found, to_baseline(found)) == ([], [])
-
-
-class TestToBaseline:
-    """Tests building a baseline from the findings."""
-
-    def test_should_group_sorted_names_by_package(self) -> None:
-        found = [fn("ex.com/y", "B"), fn("ex.com/x", "Z"), fn("ex.com/x", "A")]
-        assert to_baseline(found) == {"ex.com/x": ["A", "Z"], "ex.com/y": ["B"]}
-
-
 class Repo:
     """A repository of two modules, with a fake `go` that installs a fake `deadcode`.
     Each module's `dead.json` and `compiled.txt` hold what the tools print in it, and
@@ -135,8 +112,6 @@ class Repo:
     def __init__(self, root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         self.root = root
         bin_dir = write_stubs(root / "bin", {"go": FAKE_GO})
-        (root / ".github").mkdir()
-        (root / "scripts").mkdir()
         monkeypatch.setenv("PATH", f"{bin_dir}:/usr/bin:/bin")
         self.module("x", {"ex.com/x": ["F", "G"]}, {"x/a.go"})
         self.module("core", {"ex.com/x": ["F"]}, {"x/a.go", "core/b.go"})
@@ -175,14 +150,9 @@ class Repo:
             "".join(f"{self.root / f}\n" for f in sorted(compiled))
         )
 
-    @property
-    def baseline(self) -> Path:
-        return self.root / ".github" / "dead-code-go.json"
 
-
-def run(root: Path, *args: str) -> None:
+def run(root: Path) -> None:
     main(
-        list(args),
         root=root,
         modules=("x", "core"),
         builds=(Build(goos="linux"), Build(goos="windows", tags="invariants")),
@@ -192,35 +162,31 @@ def run(root: Path, *args: str) -> None:
 class TestMain:
     """Tests the check end to end with fake Go tools."""
 
-    def test_should_write_the_functions_no_module_reaches(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    def test_should_fail_on_the_functions_no_module_reaches(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
     ) -> None:
-        repo = Repo(tmp_path, monkeypatch)
-        run(tmp_path, "--write")
-        assert json.loads(repo.baseline.read_text()) == {"ex.com/x": ["F"]}
+        Repo(tmp_path, monkeypatch)
+        with pytest.raises(SystemExit) as raised:
+            run(tmp_path)
+        assert raised.value.code == 1
+        assert capsys.readouterr().out.splitlines() == [
+            "x/a.go:2: ex.com/x.F is unreachable",
+        ]
 
-    def test_should_pass_when_the_baseline_lists_every_finding(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        repo = Repo(tmp_path, monkeypatch)
-        repo.baseline.write_text('{"ex.com/x": ["F"]}')
-        run(tmp_path)
-
-    def test_should_fail_on_new_and_stale_entries(
+    def test_should_pass_when_no_function_is_dead(
         self,
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
         repo = Repo(tmp_path, monkeypatch)
-        repo.baseline.write_text('{"ex.com/x": ["Gone"]}')
-        with pytest.raises(SystemExit) as raised:
-            run(tmp_path)
-        assert raised.value.code == 1
-        assert capsys.readouterr().out.splitlines() == [
-            "x/a.go:2: ex.com/x.F is unreachable",
-            ".github/dead-code-go.json: ex.com/x.Gone is no longer dead; remove it",
-        ]
+        repo.module("x", {}, {"x/a.go"})
+        repo.module("core", {}, {"x/a.go", "core/b.go"})
+        run(tmp_path)
+        assert capsys.readouterr().out == ""
 
     def test_should_keep_a_function_another_build_reaches(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -228,8 +194,7 @@ class TestMain:
         repo = Repo(tmp_path, monkeypatch)
         repo.module("x", {"ex.com/x": ["G"]}, {"x/a.go"}, goos="windows")
         repo.module("core", {}, {"x/a.go", "core/b.go"}, goos="windows")
-        run(tmp_path, "--write")
-        assert json.loads(repo.baseline.read_text()) == {}
+        run(tmp_path)
         calls = (tmp_path / "calls.txt").read_text().splitlines()
         assert calls[:4] == [
             "linux deadcode -test -json -tags= -filter ^github\\.com/synnaxlabs/ ./...",
@@ -240,10 +205,16 @@ class TestMain:
         ]
 
     def test_should_report_a_function_in_a_file_another_build_leaves_out(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
     ) -> None:
         repo = Repo(tmp_path, monkeypatch)
         repo.module("x", {}, set(), goos="windows")
         repo.module("core", {}, {"core/b.go"}, goos="windows")
-        run(tmp_path, "--write")
-        assert json.loads(repo.baseline.read_text()) == {"ex.com/x": ["F"]}
+        with pytest.raises(SystemExit):
+            run(tmp_path)
+        assert capsys.readouterr().out.splitlines() == [
+            "x/a.go:2: ex.com/x.F is unreachable",
+        ]

@@ -30,6 +30,15 @@ class TestArcDirectory:
         assert d.name == name
         client.arcs.directories.delete(d.key)
 
+    def test_create_in_project(self, client: sy.Synnax) -> None:
+        """Should give a directory in a project's directory the same project."""
+        dirs = client.arcs.directories
+        project = client.projects.create(name=str(uuid4()))
+        top = dirs.create(f"dir_{uuid4().hex}", parent=dirs.root(), project=project.key)
+        assert top.project == project.key
+        nested = dirs.create("nested", parent=top.key)
+        assert nested.project == project.key
+
     def test_rename(self, client: sy.Synnax) -> None:
         """Should rename a directory so its old name is free and its new one taken."""
         dirs = client.arcs.directories
@@ -38,7 +47,9 @@ class TestArcDirectory:
         d = dirs.create(name, parent=root)
         renamed = f"dir_{uuid4().hex}"
         dirs.rename(d.key, renamed)
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(
+            sy.ValidationError, match="is already used in this directory"
+        ):
             dirs.create(renamed, parent=root)
         freed = dirs.create(name, parent=root)
         dirs.delete([d.key, freed.key])

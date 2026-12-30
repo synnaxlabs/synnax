@@ -12,14 +12,19 @@
 #include <chrono>
 #include <functional>
 #include <optional>
+#include <variant>
 
 #include "gtest/gtest.h"
 
+#include "client/cpp/scale/testutil/testutil.h"
 #include "client/cpp/testutil/testutil.h"
+#include "x/cpp/curve/curve.h"
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "driver/common/tare.h"
+#include "driver/common/testutil.h"
 #include "driver/ethercat/coe/coe.h"
 #include "driver/ethercat/ethercat.h"
 #include "driver/ethercat/read_task.h"
@@ -47,7 +52,7 @@ protected:
     ) const {
         synnax::ethercat::slave::Slave s{
             .rack = this->rack.key,
-            .name = "EL3102",
+            .name = make_unique_name("EL3102"),
             .serial = serial,
             .vendor_id = 0x1,
             .product_code = 0x2,
@@ -89,6 +94,14 @@ protected:
         });
     }
 
+    /// @returns a source on the fixture's engine for the read task that cfg configures.
+    ReadTaskSource create_source(const x::json::json &cfg) {
+        auto parser = x::json::Parser(cfg);
+        ReadTaskConfig task_cfg(this->client, parser);
+        EXPECT_NIL(parser.error());
+        return ReadTaskSource(this->engine, std::move(task_cfg));
+    }
+
     /// @brief returns the properties of a slave of the saved model on the bus.
     [[nodiscard]] static slave::Properties
     slave_properties(const uint16_t position, const uint32_t serial) {
@@ -127,13 +140,18 @@ protected:
     }
 
     /// @brief returns the base config with one input channel that reads the int16 at
-    /// 0x6000:1 into a new data channel.
-    x::json::json create_int16_config() {
+    /// 0x6000:1 into a new data channel. A non-null parameters becomes the startup
+    /// parameters of the channel's device.
+    x::json::json create_int16_config(const x::json::json &parameters = nullptr) {
         const auto data_ch = this->create_data_channel("analog", x::telem::INT16_T);
         auto cfg = this->create_base_config();
-        cfg["channels"].push_back(
-            this->create_input_channel_config(data_ch, 0x6000, 1, "int16")
-        );
+        const auto ch = this->create_input_channel_config(data_ch, 0x6000, 1, "int16");
+        cfg["channels"].push_back(ch);
+        if (!parameters.is_null())
+            cfg["startup_parameters"] = {{
+                {"device", ch["device"]},
+                {"parameters", parameters},
+            }};
         return cfg;
     }
 
@@ -168,15 +186,21 @@ protected:
         };
     }
 
-    /// @brief starts a source that reads the int16 entry at 0x6000:01 into a float64
-    /// channel with the given scale.
-    std::unique_ptr<ReadTaskSource> start_scaled_source(const x::json::json &scale) {
-        const auto data_ch = create_data_channel("scaled", x::telem::FLOAT64_T);
+    /// @brief starts a source that reads the int16 entry at 0x6000:01 into a channel of
+    /// data_type, through scale when it is given.
+    std::unique_ptr<ReadTaskSource> start_int16_source(
+        const x::telem::DataType &data_type,
+        const std::optional<synnax::scale::Scale> &scale = std::nullopt
+    ) {
+        const auto data_ch = create_data_channel("int16", data_type);
         auto cfg = this->create_base_config();
         cfg["sample_rate"] = 10;
         cfg["stream_rate"] = 10;
         auto ch = create_input_channel_config(data_ch, 0x6000, 1, "int16");
-        ch["scale"] = scale;
+        if (scale.has_value()) {
+            this->client->scales = synnax::scale::testutil::client({*scale});
+            ch["scale"] = scale->key.to_string();
+        }
         cfg["channels"].push_back(ch);
         auto parser = x::json::Parser(cfg);
         ReadTaskConfig task_cfg(client, parser);
@@ -188,7 +212,7 @@ protected:
 
     /// @brief saves a catalog for the slave that calibrates its int32 entry at
     /// 0x6000:02 with the gain at 0x8040:15 and the offset at 0x8040:14.
-    void calibrate_slave() const {
+    void calibrate_slave(const int divisor = 1) const {
         const x::json::json settings = {
             {"channels",
              {{{"entries",
@@ -199,7 +223,7 @@ protected:
                     {"index", 0x8040},
                     {"gain_sub_index", 0x15},
                     {"offset_sub_index", 0x14},
-                    {"divisor", 1}}}}}}}}},
+                    {"divisor", divisor}}}}}}}}},
         };
         this->set_saved(
             "settings",
@@ -222,23 +246,15 @@ protected:
 
     synnax::channel::Channel
     create_data_channel(const std::string &name, const x::telem::DataType &data_type) {
-        return ASSERT_NIL_P(client->channels.create(
-            make_unique_channel_name(name),
-            data_type,
-            index_channel.key,
-            false
-        ));
+        return ASSERT_NIL_P(
+            client->channels.create(make_unique_channel_name(name), data_type)
+        );
     }
 
     /// @brief configures a read task of one int16 input channel through a factory over
     /// the mock master, starts it, runs check while it runs, and stops it.
     void run_int16_read(const std::function<void()> &check) {
-        const auto data_ch = this->create_data_channel("analog", x::telem::INT16_T);
-        auto cfg = this->create_base_config();
-        cfg["channels"].push_back(
-            this->create_input_channel_config(data_ch, 0x6000, 1, "int16")
-        );
-        auto read_task = this->configure_read(cfg);
+        auto read_task = this->configure_read(this->create_int16_config());
         ASSERT_NE(read_task, nullptr);
         synnax::task::Command start{.type = "start"};
         read_task->exec(start, this->cancel);
@@ -317,7 +333,8 @@ TEST_F(EtherCATReadTest, ParseConfigReportsAChannelWithNoEntry) {
     EXPECT_EQ(errors[0]["path"], "channels.0.pdo");
     EXPECT_EQ(
         errors[0]["message"],
-        "'Missing' matches no input entry on module Test Module. Pick an entry."
+        "'Missing' matches no input entry on module " + this->saved_slave.name +
+            ". Pick an entry."
     );
 }
 
@@ -336,7 +353,8 @@ TEST_F(EtherCATReadTest, ParseConfigRejectsTwoChannelsOnOneEntry) {
     EXPECT_EQ(errors[0]["path"], "channels.1.index");
     EXPECT_EQ(
         errors[0]["message"],
-        "another channel already uses entry 0x6000:01 on module Test Module"
+        "another channel already uses entry 0x6000:01 on module " +
+            this->saved_slave.name
     );
 }
 
@@ -351,7 +369,25 @@ TEST_F(EtherCATReadTest, ParseConfigRejectsTwoEntriesOnOneChannel) {
     const auto errors = this->config_errors<ReadTaskConfig>(cfg);
     ASSERT_EQ(errors.size(), 1);
     EXPECT_EQ(errors[0]["path"], "channels.1.channel");
-    EXPECT_EQ(errors[0]["message"], "another channel in the task reads into it");
+    const std::string module = " on module " + this->saved_slave.name;
+    EXPECT_EQ(
+        errors[0]["message"],
+        "0x6000:01" + module + " and 0x6000:02" + module + " both use channel " +
+            data_ch.name +
+            ". Give each its own channel, or switch one off, then deploy the task."
+    );
+}
+
+/// @brief it should accept the channel of another entry that is disabled.
+TEST_F(EtherCATReadTest, ParseConfigAcceptsADisabledEntryOnASharedChannel) {
+    const auto data_ch = create_data_channel("shared", x::telem::INT32_T);
+    auto cfg = this->create_base_config();
+    cfg["channels"].push_back(create_input_channel_config(data_ch, 0x6000, 1, "int16"));
+    cfg["channels"].push_back(create_input_channel_config(data_ch, 0x6000, 2, "int32"));
+    cfg["channels"][1]["disabled"] = true;
+    auto p = x::json::Parser(cfg);
+    const ReadTaskConfig task_cfg(this->client, p);
+    ASSERT_NIL(p.error());
 }
 
 /// @brief it should reject a read channel with no Synnax channel set.
@@ -410,30 +446,25 @@ TEST_F(EtherCATReadTest, StartIgnoresTheSlaveOfADisabledChannel) {
     ASSERT_NIL(source.stop());
 }
 
-/// @brief it should reject a scaled read channel whose Synnax channel is not a float
-/// type.
-TEST_F(EtherCATReadTest, ParseConfigRejectsAScaledIntegerChannel) {
-    const auto data_ch = create_data_channel("analog", x::telem::INT16_T);
+/// @brief it should reject a read channel whose scale the Core does not hold.
+TEST_F(EtherCATReadTest, ParseConfigRejectsAMissingScale) {
+    this->client->scales = synnax::scale::testutil::client({});
+    const auto data_ch = create_data_channel("analog", x::telem::FLOAT64_T);
 
     auto cfg = this->create_base_config();
     auto ch = create_input_channel_config(data_ch, 0x6000, 1, "int16");
-    ch["scale"] = {{"type", "linear"}, {"slope", 2}, {"offset", 1}};
+    ch["scale"] = x::uuid::create().to_string();
     cfg["channels"].push_back(ch);
 
     const auto errors = this->config_errors<ReadTaskConfig>(cfg);
     ASSERT_EQ(errors.size(), 1);
     EXPECT_EQ(errors[0]["path"], "channels");
-    EXPECT_EQ(
-        errors[0]["message"],
-        "channel " + data_ch.name +
-            " is int16, but a scaled channel must be float32 or float64. Pick a float "
-            "channel."
-    );
 }
 
-/// @brief it should write the data channels and their index channel.
-TEST_F(EtherCATReadTest, WriterConfigIncludesAllChannels) {
-    auto ch1 = this->create_data_channel("ch1", x::telem::INT16_T);
+/// @brief it should open the writer on the data channels, and put them in one time
+/// group.
+TEST_F(EtherCATReadTest, WriterConfigGroupsTheDataChannels) {
+    const auto ch1 = create_stored_channel(*this->client, x::telem::INT16_T);
 
     auto cfg = this->create_base_config();
     cfg["channels"].push_back(create_input_channel_config(ch1, 0x6000, 1, "int16"));
@@ -442,8 +473,91 @@ TEST_F(EtherCATReadTest, WriterConfigIncludesAllChannels) {
     ReadTaskConfig task_cfg(client, parser);
     ASSERT_NIL(parser.error());
 
-    auto writer_cfg = task_cfg.writer_config();
-    EXPECT_EQ(writer_cfg.channels.size(), 2);
+    const auto writer_cfg = task_cfg.writer_config();
+    EXPECT_EQ(writer_cfg.channels, std::vector<synnax::channel::Key>{ch1.key});
+    ASSERT_EQ(writer_cfg.time_groups.size(), 1);
+    EXPECT_EQ(writer_cfg.time_groups[0], std::vector<synnax::channel::Key>{ch1.key});
+}
+
+/// @brief it should put all channels in one time group, and give each read one time.
+TEST_F(EtherCATReadTest, ChannelsShareOneGroup) {
+    const auto ch1 = create_stored_channel(*this->client, x::telem::INT16_T);
+    const auto ch2 = create_stored_channel(*this->client, x::telem::INT32_T);
+    auto cfg = this->create_base_config();
+    cfg["channels"].push_back(create_input_channel_config(ch1, 0x6000, 1, "int16"));
+    cfg["channels"].push_back(create_input_channel_config(ch2, 0x6000, 2, "int32"));
+    auto parser = x::json::Parser(cfg);
+    ReadTaskConfig task_cfg(this->client, parser);
+    ASSERT_NIL(parser.error());
+
+    const auto writer_cfg = task_cfg.writer_config();
+    EXPECT_EQ(
+        writer_cfg.channels,
+        (std::vector<synnax::channel::Key>{ch1.key, ch2.key})
+    );
+    ASSERT_EQ(writer_cfg.time_groups.size(), 1);
+    EXPECT_EQ(
+        writer_cfg.time_groups[0],
+        (std::vector<synnax::channel::Key>{ch1.key, ch2.key})
+    );
+
+    auto source = ReadTaskSource(this->engine, std::move(task_cfg));
+    ASSERT_NIL(source.start("start_cmd", this->cancel));
+    x::breaker::Breaker brk;
+    brk.start();
+    x::telem::Frame frame;
+    ASSERT_NIL(source.read(brk, frame).error);
+    ASSERT_EQ(frame.size(), 2);
+    ASSERT_NE(frame.times, nullptr);
+    ASSERT_EQ(frame.times->size(), 1);
+    EXPECT_EQ(frame.times->at(0).group, 0);
+    EXPECT_EQ(frame.times->at(0).series.size(), frame.series->at(0).size());
+    brk.stop();
+    ASSERT_NIL(source.stop());
+}
+
+/// @brief it should leave a virtual channel out of the time group, and declare no
+/// group for a task with only virtual channels.
+TEST_F(EtherCATReadTest, VirtualChannelHasNoGroup) {
+    const auto stored = this->create_data_channel("status", x::telem::INT16_T);
+    const auto virt = ASSERT_NIL_P(this->client->channels.create(
+        make_unique_channel_name("virtual"),
+        x::telem::INT32_T,
+        true
+    ));
+    auto cfg = this->create_base_config();
+    cfg["channels"].push_back(create_input_channel_config(stored, 0x6000, 1, "int16"));
+    cfg["channels"].push_back(create_input_channel_config(virt, 0x6000, 2, "int32"));
+    auto parser = x::json::Parser(cfg);
+    ReadTaskConfig task_cfg(this->client, parser);
+    ASSERT_NIL(parser.error());
+    const auto writer_cfg = task_cfg.writer_config();
+    EXPECT_EQ(
+        writer_cfg.channels,
+        (std::vector<synnax::channel::Key>{stored.key, virt.key})
+    );
+    ASSERT_EQ(writer_cfg.time_groups.size(), 1);
+    EXPECT_EQ(writer_cfg.time_groups[0], std::vector<synnax::channel::Key>{stored.key});
+
+    auto only_cfg = this->create_base_config();
+    only_cfg["channels"].push_back(
+        create_input_channel_config(virt, 0x6000, 2, "int32")
+    );
+    auto only_parser = x::json::Parser(only_cfg);
+    ReadTaskConfig only(this->client, only_parser);
+    ASSERT_NIL(only_parser.error());
+    EXPECT_EQ(only.writer_config().channels, std::vector{virt.key});
+    EXPECT_TRUE(only.writer_config().time_groups.empty());
+    auto source = ReadTaskSource(this->engine, std::move(only));
+    ASSERT_NIL(source.start("start_cmd", this->cancel));
+    x::breaker::Breaker brk;
+    brk.start();
+    x::telem::Frame frame;
+    ASSERT_NIL(source.read(brk, frame).error);
+    ASSERT_EQ(frame.size(), 1);
+    EXPECT_EQ(frame.times, nullptr);
+    brk.stop();
+    ASSERT_NIL(source.stop());
 }
 
 /// @brief it should report a read channel on a slave device that does not exist.
@@ -549,7 +663,10 @@ TEST_F(EtherCATReadTest, StartWaitsForASlaveOffTheBusOfItsMaster) {
     );
     const auto err = source.start("start_cmd", this->cancel);
     ASSERT_OCCURRED_AS(err, errors::TOPOLOGY_MISMATCH);
-    EXPECT_EQ(err.data(), "Test Module (serial 12345) is not on the bus.");
+    EXPECT_EQ(
+        err.data(),
+        this->saved_slave.name + " (serial 12345) is not on the bus."
+    );
     bus->add_slave(slave_properties(1, SLAVE_SERIAL));
     ASSERT_NIL(source.start("start_cmd", this->cancel));
     ASSERT_NIL(source.stop());
@@ -575,7 +692,13 @@ TEST_F(EtherCATReadTest, ParseConfigRejectsASlaveWithNoSerialOffTheBusOfItsMaste
     const auto errors = this->config_errors<ReadTaskConfig>(cfg);
     ASSERT_EQ(errors.size(), 1);
     EXPECT_EQ(errors[0]["path"], "channels.0.device");
-    EXPECT_EQ(errors[0]["message"], "module Test Module is not on the bus of eth0");
+    const auto master = ASSERT_NIL_P(
+        this->client->ethercat.masters.retrieve(no_serial.master)
+    );
+    EXPECT_EQ(
+        errors[0]["message"],
+        "module " + no_serial.name + " is not on the bus of " + master.name
+    );
 }
 
 /// @brief it should reject a task whose channels are all disabled.
@@ -618,22 +741,19 @@ TEST_F(EtherCATReadTest, ParseConfigBoundsTheReadSizeAcrossEnabledChannels) {
     ASSERT_NIL(under.error());
 }
 
-/// @brief it should write the cycle time of each sample to the index channel of the
-/// frame.
-TEST_F(EtherCATReadTest, SourceWritesTheSampleTimesToTheIndexChannel) {
+/// @brief it should write the cycle time of each sample as the time of the group.
+TEST_F(EtherCATReadTest, SourceWritesTheSampleTimesAsTheGroupTime) {
     auto cfg = this->create_int16_config();
-    auto parser = x::json::Parser(cfg);
-    ReadTaskConfig task_cfg(this->client, parser);
-    ASSERT_NIL(parser.error());
-    auto source = ReadTaskSource(this->engine, std::move(task_cfg));
+    auto source = this->create_source(cfg);
     ASSERT_NIL(source.start("start_cmd", this->cancel));
     x::breaker::Breaker brk;
     brk.start();
     x::telem::Frame frame;
     ASSERT_NIL(source.read(brk, frame).error);
-    const auto index = std::ranges::find(*frame.channels, this->index_channel.key);
-    ASSERT_NE(index, frame.channels->end());
-    const auto &times = frame.series->at(index - frame.channels->begin());
+    ASSERT_EQ(frame.size(), 1);
+    ASSERT_NE(frame.times, nullptr);
+    ASSERT_EQ(frame.times->size(), 1);
+    const auto &times = frame.times->at(0).series;
     ASSERT_EQ(times.size(), 10);
     EXPECT_EQ(frame.series->at(0).size(), 10);
     for (size_t i = 1; i < times.size(); ++i)
@@ -646,34 +766,7 @@ TEST_F(EtherCATReadTest, SourceWritesTheSampleTimesToTheIndexChannel) {
 /// slaves to OP.
 TEST_F(EtherCATReadTest, SourceStartBehindAnotherStartWaitsWhileTheSlavesReachOP) {
     auto cfg = this->create_int16_config();
-    engine::Config engine_cfg;
-    engine_cfg.start_timeout = x::telem::MILLISECOND * 100;
-    this->engine = std::make_shared<engine::Engine>(
-        NETWORK_INTERFACE,
-        this->mock_master,
-        engine_cfg
-    );
-    const auto source = [&] {
-        auto parser = x::json::Parser(cfg);
-        ReadTaskConfig task_cfg(this->client, parser);
-        EXPECT_NIL(parser.error());
-        return std::make_unique<ReadTaskSource>(this->engine, std::move(task_cfg));
-    };
-    const auto first = source();
-    const auto second = source();
-    this->mock_master->hold_activate();
-    std::thread starter([&] { ASSERT_NIL(first->start("first", this->cancel)); });
-    this->mock_master->wait_until_activating();
-    std::thread releaser([this] {
-        std::this_thread::sleep_for(std::chrono::milliseconds(300));
-        this->mock_master->release_activate();
-    });
-    const auto err = second->start("second", this->cancel);
-    releaser.join();
-    starter.join();
-    ASSERT_NIL(err);
-    ASSERT_NIL(second->stop());
-    ASSERT_NIL(first->stop());
+    this->expect_start_behind_another_start<ReadTaskSource, ReadTaskConfig>(cfg);
 }
 
 /// @brief it should reject a stream rate that does not divide the sample rate.
@@ -697,10 +790,7 @@ TEST_F(EtherCATReadTest, StreamRateThatDoesNotDivideSampleRateIsInvalid) {
 /// message and a description.
 TEST_F(EtherCATReadTest, SourceReportsDroppedSamplesAsAWarning) {
     auto cfg = this->create_int16_config();
-    auto parser = x::json::Parser(cfg);
-    ReadTaskConfig task_cfg(this->client, parser);
-    ASSERT_NIL(parser.error());
-    auto source = ReadTaskSource(this->engine, std::move(task_cfg));
+    auto source = this->create_source(cfg);
     ASSERT_NIL(source.start("start_cmd", this->cancel));
 
     const auto receives = this->mock_master->call_count("receive");
@@ -728,22 +818,10 @@ TEST_F(EtherCATReadTest, SourceWarnsOfSkippedStartupSettings) {
         1,
         {{"mode", {{"shared", true}, {"shared_with", "DewesoftX"}}}}
     );
-    const auto data_ch = this->create_data_channel("analog", x::telem::INT16_T);
-    auto cfg = this->create_base_config();
-    const auto ch = this->create_input_channel_config(data_ch, 0x6000, 1, "int16");
-    cfg["channels"].push_back(ch);
-    cfg["startup_parameters"] = {{
-        {"device", ch["device"]},
-        {"parameters",
-         {{{"index", 0x8040},
-           {"sub_index", 1},
-           {"data_type", "uint16"},
-           {"value", 6}}}},
-    }};
-    auto parser = x::json::Parser(cfg);
-    ReadTaskConfig task_cfg(this->client, parser);
-    ASSERT_NIL(parser.error());
-    auto source = ReadTaskSource(this->engine, std::move(task_cfg));
+    auto cfg = this->create_int16_config(
+        {{{"index", 0x8040}, {"sub_index", 1}, {"data_type", "uint16"}, {"value", 6}}}
+    );
+    auto source = this->create_source(cfg);
     ASSERT_NIL(source.start("start_cmd", this->cancel));
 
     x::breaker::Breaker brk;
@@ -768,10 +846,7 @@ TEST_F(EtherCATReadTest, SourceWarnsOfSkippedStartupSettings) {
 /// bus lost the only slave of the task.
 TEST_F(EtherCATReadTest, SourceWarnsWithAnEmptyFrameWhileItsSlaveIsLost) {
     auto cfg = this->create_int16_config();
-    auto parser = x::json::Parser(cfg);
-    ReadTaskConfig task_cfg(this->client, parser);
-    ASSERT_NIL(parser.error());
-    auto source = ReadTaskSource(this->engine, std::move(task_cfg));
+    auto source = this->create_source(cfg);
     ASSERT_NIL(source.start("start_cmd", this->cancel));
     this->mock_master->set_slave_lost(1, true);
     ASSERT_EVENTUALLY_TRUE(
@@ -796,37 +871,44 @@ TEST_F(EtherCATReadTest, SourceWarnsWithAnEmptyFrameWhileItsSlaveIsLost) {
     ASSERT_NIL(source.stop());
 }
 
-/// @brief it should skip the map scale check on a disabled channel.
-TEST_F(EtherCATReadTest, ParseConfigSkipsTheMapScaleCheckOnADisabledChannel) {
-    const auto valid_ch = create_data_channel("valid", x::telem::INT16_T);
-    const auto disabled_ch = create_data_channel("disabled", x::telem::FLOAT64_T);
-
-    auto cfg = this->create_base_config();
-    cfg["channels"].push_back(
-        create_input_channel_config(valid_ch, 0x6000, 1, "int16")
+/// @brief it should return no series when every bus cycle fails, so the pipeline
+/// writes no empty frame before it backs off.
+TEST_F(EtherCATReadTest, SourceClearsTheFrameWhenEveryCycleFails) {
+    auto cfg = this->create_int16_config();
+    auto source = this->create_source(cfg);
+    ASSERT_NIL(source.start("start_cmd", this->cancel));
+    this->mock_master->inject_receive_error(
+        x::errors::Error(errors::WORKING_COUNTER_ERROR, "expected 3, got 1")
     );
-    auto disabled = create_input_channel_config(disabled_ch, 0x6000, 2, "int32", true);
-    disabled["scale"] = {
-        {"type", "map"},
-        {"pre_scaled_min", 4},
-        {"pre_scaled_max", 4},
-        {"scaled_min", 0},
-        {"scaled_max", 10},
-    };
-    cfg["channels"].push_back(disabled);
 
-    auto parser = x::json::Parser(cfg);
-    ReadTaskConfig task_cfg(client, parser);
-    ASSERT_NIL(parser.error());
-    ASSERT_EQ(task_cfg.channels.size(), 1);
-    EXPECT_EQ(task_cfg.channels[0]->synnax_key, valid_ch.key);
+    x::breaker::Breaker brk;
+    brk.start();
+    x::defer::defer stop([&] { brk.stop(); });
+    x::telem::Frame frame;
+    common::ReadResult result;
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        (result = source.read(brk, frame), static_cast<bool>(result.error)),
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(1)
+    );
+    EXPECT_TRUE(frame.empty());
+    this->mock_master->clear_injected_errors();
+    brk.stop();
+    ASSERT_NIL(source.stop());
 }
 
-/// @brief it should apply a linear scale to each sample it reads.
-TEST_F(EtherCATReadTest, SourceAppliesALinearScale) {
-    const auto source = start_scaled_source(
-        {{"type", "linear"}, {"slope", 2.5}, {"offset", -10}}
+/// @brief it should read a scaled channel as float64 and give its curve to the task,
+/// for a channel of any number type.
+TEST_F(EtherCATReadTest, SourceReadsAScaledChannelAsFloat64) {
+    const auto source = start_int16_source(
+        x::telem::INT16_T,
+        synnax::scale::testutil::line(2.5, -10)
     );
+    const auto inputs = source->inputs();
+    ASSERT_EQ(inputs.size(), 1);
+    const auto curve = std::get<x::curve::LinearCurve>(inputs[0].curve.value());
+    EXPECT_EQ(curve.slope, 2.5);
+    EXPECT_EQ(curve.offset, -10);
     this->mock_master->set_input<int16_t>(0, -40);
     x::breaker::Breaker brk;
     brk.start();
@@ -838,10 +920,51 @@ TEST_F(EtherCATReadTest, SourceAppliesALinearScale) {
             if (frame.empty()) return 0.0;
             return frame.series->at(0).at<double>(0);
         }(),
-        -110.0
+        -40.0
     );
     brk.stop();
     ASSERT_NIL(source->stop());
+}
+
+/// @brief it should end the tare of a channel when its entry, a startup parameter, or
+/// the calibration of its slave changes, and keep it for a new name.
+TEST_F(EtherCATReadTest, TareEndsWithTheSettings) {
+    this->calibrate_slave();
+    const auto data_ch = this->create_data_channel("sensor", x::telem::FLOAT64_T);
+    auto config = this->create_sensor_config(data_ch);
+    config["channels"][0]["calibrated"] = false;
+    config["startup_parameters"] = {{
+        {"device", this->saved_slave.key.to_string()},
+        {"parameters",
+         {{{"index", 0x8040},
+           {"sub_index", 1},
+           {"data_type", "uint16"},
+           {"value", 6}}}},
+    }};
+    auto other = this->create_input_channel_config(data_ch, 0x6000, 1, "int16");
+    other["calibrated"] = false;
+    const auto input_of = [&](const x::json::json &j) {
+        x::json::Parser parser(j);
+        const ReadTaskConfig cfg(this->client, parser);
+        EXPECT_NIL(parser.error());
+        return cfg.inputs.at(0);
+    };
+    common::expect_tare_ends(
+        config,
+        input_of,
+        {
+            {"/channels/0", other},
+            {"/channels/0/calibrated", true},
+            {"/startup_parameters/0/parameters/0/value", 7},
+        },
+        {{"/channels/0/key", "other"},
+         {"/channels/0/name", "PT-1"},
+         {"/sample_rate", 20}}
+    );
+    config["channels"][0]["calibrated"] = true;
+    const auto before = common::hash(input_of(config));
+    this->calibrate_slave(2);
+    EXPECT_NE(common::hash(input_of(config)), before);
 }
 
 /// @brief it should turn each raw sample into a physical value with the gain and offset
@@ -851,10 +974,7 @@ TEST_F(EtherCATReadTest, SourceAppliesTheCalibrationOfTheSlave) {
     this->mock_master->set_object(1, 0x8040, 0x15, std::bit_cast<uint32_t>(2.0F));
     this->mock_master->set_object(1, 0x8040, 0x14, std::bit_cast<uint32_t>(0.5F));
     const auto data_ch = this->create_data_channel("sensor", x::telem::FLOAT64_T);
-    auto parser = x::json::Parser(this->create_sensor_config(data_ch));
-    ReadTaskConfig task_cfg(this->client, parser);
-    ASSERT_NIL(parser.error());
-    auto source = ReadTaskSource(this->engine, std::move(task_cfg));
+    auto source = this->create_source(this->create_sensor_config(data_ch));
     ASSERT_NIL(source.start("start_cmd", this->cancel));
     this->mock_master->set_input<int32_t>(2, -100);
     x::breaker::Breaker brk;
@@ -873,18 +993,23 @@ TEST_F(EtherCATReadTest, SourceAppliesTheCalibrationOfTheSlave) {
     ASSERT_NIL(source.stop());
 }
 
-/// @brief it should apply the scale of a calibrated channel to the physical values.
-TEST_F(EtherCATReadTest, SourceScalesACalibratedChannelAfterItsCalibration) {
+/// @brief it should give the physical values of a scaled, calibrated channel to the
+/// task as float64, so the scale applies to them and they are the raw readings, for a
+/// channel of any number type.
+TEST_F(EtherCATReadTest, SourceCalibratesAScaledChannelBeforeItsScale) {
     this->calibrate_slave();
     this->mock_master->set_object(1, 0x8040, 0x15, std::bit_cast<uint32_t>(2.0F));
     this->mock_master->set_object(1, 0x8040, 0x14, std::bit_cast<uint32_t>(0.5F));
-    const auto data_ch = this->create_data_channel("sensor", x::telem::FLOAT64_T);
+    const auto scale = synnax::scale::testutil::line(10, 1);
+    this->client->scales = synnax::scale::testutil::client({scale});
+    const auto data_ch = this->create_data_channel("sensor", x::telem::INT32_T);
     auto cfg = this->create_sensor_config(data_ch);
-    cfg["channels"][0]["scale"] = {{"type", "linear"}, {"slope", 10}, {"offset", 1}};
-    auto parser = x::json::Parser(cfg);
-    ReadTaskConfig task_cfg(this->client, parser);
-    ASSERT_NIL(parser.error());
-    auto source = ReadTaskSource(this->engine, std::move(task_cfg));
+    cfg["channels"][0]["scale"] = scale.key.to_string();
+    const auto raw = this->create_data_channel("raw", x::telem::FLOAT64_T);
+    cfg["channels"][0]["raw"] = {{"channel", raw.key}};
+    auto source = this->create_source(cfg);
+    EXPECT_TRUE(source.inputs().at(0).curve.has_value());
+    EXPECT_EQ(source.inputs().at(0).raw_ch.value().key, raw.key);
     ASSERT_NIL(source.start("start_cmd", this->cancel));
     this->mock_master->set_input<int32_t>(2, -100);
     x::breaker::Breaker brk;
@@ -897,7 +1022,7 @@ TEST_F(EtherCATReadTest, SourceScalesACalibratedChannelAfterItsCalibration) {
             if (frame.empty()) return 0.0;
             return frame.series->at(0).at<double>(0);
         }(),
-        -1994.0
+        -199.5
     );
     brk.stop();
     ASSERT_NIL(source.stop());
@@ -908,10 +1033,7 @@ TEST_F(EtherCATReadTest, SourceScalesACalibratedChannelAfterItsCalibration) {
 TEST_F(EtherCATReadTest, StartFailsWhenTheCalibrationCannotBeRead) {
     this->calibrate_slave();
     const auto data_ch = this->create_data_channel("sensor", x::telem::FLOAT32_T);
-    auto parser = x::json::Parser(this->create_sensor_config(data_ch));
-    ReadTaskConfig task_cfg(this->client, parser);
-    ASSERT_NIL(parser.error());
-    auto source = ReadTaskSource(this->engine, std::move(task_cfg));
+    auto source = this->create_source(this->create_sensor_config(data_ch));
     const auto err = source.start("start_cmd", this->cancel);
     ASSERT_OCCURRED_AS(err, coe::OBJECT_MISSING);
     EXPECT_EQ(
@@ -951,11 +1073,7 @@ TEST_F(EtherCATReadTest, SourceReadsMultipleChannelValues) {
     cfg["channels"].push_back(create_input_channel_config(ch1, 0x6000, 1, "int16"));
     cfg["channels"].push_back(create_input_channel_config(ch2, 0x6000, 2, "int32"));
 
-    auto parser = x::json::Parser(cfg);
-    ReadTaskConfig task_cfg(this->client, parser);
-    ASSERT_NIL(parser.error());
-
-    auto source = ReadTaskSource(this->engine, std::move(task_cfg));
+    auto source = this->create_source(cfg);
     ASSERT_NIL(source.start("start_cmd", this->cancel));
 
     this->mock_master->set_input<int16_t>(0, static_cast<int16_t>(0xABCD));
@@ -1076,19 +1194,7 @@ TEST_F(EtherCATReadTest, FactoryStartSendsTheStepsItReachedThenStarted) {
         all.begin() + static_cast<std::ptrdiff_t>(before),
         all.end()
     );
-    std::vector<std::string> messages;
-    for (const auto &status: statuses) {
-        messages.push_back(status.message);
-        EXPECT_EQ(status.details.cmd, "start_cmd");
-    }
-    // Only the latest step waits to be sent, so the sender can skip the scan.
-    const std::vector<std::string> every{
-        "Scanning eth0",
-        "Starting eth0",
-        "Started task"
-    };
-    const std::vector<std::string> latest{"Starting eth0", "Started task"};
-    ASSERT_TRUE(messages == every || messages == latest) << messages.size();
+    ASSERT_NO_FATAL_FAILURE(expect_start_steps(statuses));
     const auto &step = statuses[statuses.size() - 2];
     EXPECT_EQ(step.description, "Bringing 1 module to OP.");
     EXPECT_EQ(step.variant, synnax::status::VARIANT_LOADING);
@@ -1211,25 +1317,12 @@ TEST_F(EtherCATReadTest, StopDuringAStartSendsNoStatusForTheStart) {
     };
     auto [first, first_task] = configure("first");
     auto [second, second_task] = configure("second");
-    this->mock_master->hold_activate();
-    std::thread starter([&] {
-        synnax::task::Command start{.task = first.key, .type = "start", .key = "a"};
-        first_task->exec(start, this->cancel);
-    });
-    this->mock_master->wait_until_activating();
-    x::breaker::Breaker canceled;
-    synnax::task::Command start{.task = second.key, .type = "start", .key = "b"};
-    second_task->exec(start, canceled);
-    this->mock_master->release_activate();
-    starter.join();
-    for (const auto &status: this->ctx->snapshot()) {
-        if (status.details.cmd == "b") {
-            EXPECT_EQ(status.variant, synnax::status::VARIANT_LOADING)
-                << status.message;
-        }
-    }
-    synnax::task::Command stop{.task = first.key, .type = "stop"};
-    first_task->exec(stop, this->cancel);
+    this->expect_stopped_start_sends_no_status(
+        first,
+        *first_task,
+        second,
+        *second_task
+    );
 }
 
 /// @brief it should apply the settings saved for each slave on the task's network when
@@ -1264,24 +1357,13 @@ TEST_F(EtherCATReadTest, StartAppliesSavedSlaveSettingsOnTheNetwork) {
 /// @brief it should write the startup parameters of each slave to it, in order, when
 /// the task starts the bus.
 TEST_F(EtherCATReadTest, StartWritesTheStartupParameters) {
-    const auto data_ch = this->create_data_channel("analog", x::telem::INT16_T);
-    auto cfg = this->create_base_config();
-    const auto ch = this->create_input_channel_config(data_ch, 0x6000, 1, "int16");
-    cfg["channels"].push_back(ch);
-    cfg["startup_parameters"] = {{
-        {"device", ch["device"]},
-        {"parameters",
-         {
-             {{"index", 0x8040},
-              {"sub_index", 0x1C},
-              {"data_type", "float32"},
-              {"value", 5}},
-             {{"index", 0x8040},
-              {"sub_index", 1},
-              {"data_type", "uint16"},
-              {"value", 6}},
-         }},
-    }};
+    auto cfg = this->create_int16_config({
+        {{"index", 0x8040},
+         {"sub_index", 0x1C},
+         {"data_type", "float32"},
+         {"value", 5}},
+        {{"index", 0x8040}, {"sub_index", 1}, {"data_type", "uint16"}, {"value", 6}},
+    });
     auto read_task = this->configure_read(cfg);
     ASSERT_NE(read_task, nullptr);
     synnax::task::Command start{.type = "start"};
@@ -1300,18 +1382,9 @@ TEST_F(EtherCATReadTest, StartWritesTheStartupParameters) {
 
 /// @brief it should reject a startup parameter whose value does not fit its data type.
 TEST_F(EtherCATReadTest, ParseConfigRejectsAParameterThatDoesNotFitItsType) {
-    const auto data_ch = this->create_data_channel("analog", x::telem::INT16_T);
-    auto cfg = this->create_base_config();
-    const auto ch = this->create_input_channel_config(data_ch, 0x6000, 1, "int16");
-    cfg["channels"].push_back(ch);
-    cfg["startup_parameters"] = {{
-        {"device", ch["device"]},
-        {"parameters",
-         {{{"index", 0x8040},
-           {"sub_index", 1},
-           {"data_type", "uint16"},
-           {"value", -1}}}},
-    }};
+    auto cfg = this->create_int16_config(
+        {{{"index", 0x8040}, {"sub_index", 1}, {"data_type", "uint16"}, {"value", -1}}}
+    );
     const auto errors = this->config_errors<ReadTaskConfig>(cfg);
     ASSERT_EQ(errors.size(), 1);
     EXPECT_EQ(errors[0]["path"], "startup_parameters.0.parameters.0.value");
@@ -1422,11 +1495,7 @@ TEST_F(EtherCATReadTest, SourceReturnsEmptyFrameWhenBreakerStopped) {
     auto cfg = this->create_base_config();
     cfg["channels"].push_back(create_input_channel_config(data_ch, 0x6000, 1, "int16"));
 
-    auto parser = x::json::Parser(cfg);
-    ReadTaskConfig task_cfg(this->client, parser);
-    ASSERT_NIL(parser.error());
-
-    auto source = ReadTaskSource(this->engine, std::move(task_cfg));
+    auto source = this->create_source(cfg);
     ASSERT_NIL(source.start("start_cmd", this->cancel));
 
     x::breaker::Breaker brk;
@@ -1444,9 +1513,7 @@ TEST_F(EtherCATReadTest, SourceReturnsEmptyFrameWhenBreakerStopped) {
 TEST_F(EtherCATReadTest, SourceReadsASlaveThatMoved) {
     this->mock_master->replace_slave(1, slave_properties(1, 999));
     this->mock_master->add_slave(slave_properties(2, SLAVE_SERIAL));
-    const auto source = start_scaled_source(
-        {{"type", "linear"}, {"slope", 1}, {"offset", 0}}
-    );
+    const auto source = start_int16_source(x::telem::FLOAT64_T);
     this->mock_master->set_input<int16_t>(0, 11);
     this->mock_master->set_input<int16_t>(6, 22);
     x::breaker::Breaker brk;
@@ -1470,22 +1537,10 @@ TEST_F(EtherCATReadTest, SourceReadsASlaveThatMoved) {
 TEST_F(EtherCATReadTest, StartWritesTheStartupParametersOfASlaveThatMoved) {
     this->mock_master->replace_slave(1, slave_properties(1, 999));
     this->mock_master->add_slave(slave_properties(2, SLAVE_SERIAL));
-    const auto data_ch = this->create_data_channel("analog", x::telem::INT16_T);
-    auto cfg = this->create_base_config();
-    const auto ch = this->create_input_channel_config(data_ch, 0x6000, 1, "int16");
-    cfg["channels"].push_back(ch);
-    cfg["startup_parameters"] = {{
-        {"device", ch["device"]},
-        {"parameters",
-         {{{"index", 0x8040},
-           {"sub_index", 1},
-           {"data_type", "uint16"},
-           {"value", 6}}}},
-    }};
-    auto parser = x::json::Parser(cfg);
-    ReadTaskConfig task_cfg(this->client, parser);
-    ASSERT_NIL(parser.error());
-    auto source = ReadTaskSource(this->engine, std::move(task_cfg));
+    auto cfg = this->create_int16_config(
+        {{{"index", 0x8040}, {"sub_index", 1}, {"data_type", "uint16"}, {"value", 6}}}
+    );
+    auto source = this->create_source(cfg);
     ASSERT_NIL(source.start("start_cmd", this->cancel));
     EXPECT_TRUE(this->mock_master->config(1).startup_parameters.empty());
     const auto params = this->mock_master->config(2).startup_parameters;
@@ -1506,25 +1561,13 @@ TEST_F(EtherCATReadTest, SourceStartFailsOnTopologyMismatch) {
     ReadTaskConfig task_cfg(this->client, parser);
     ASSERT_NIL(parser.error());
 
-    auto mismatched_master = std::make_shared<testutil::Master>();
-    mismatched_master->add_slave(
-        slave::Properties{
-            .position = 1,
-            .vendor_id = 0x99,
-            .product_code = 0x2,
-            .serial = SLAVE_SERIAL,
-            .name = "Test Module",
-        }
-    );
-    auto mismatched_engine = std::make_shared<engine::Engine>(
-        NETWORK_INTERFACE,
-        mismatched_master
-    );
-
-    auto source = ReadTaskSource(mismatched_engine, std::move(task_cfg));
+    auto source = ReadTaskSource(create_mismatched_engine(), std::move(task_cfg));
     const auto err = source.start("start_cmd", this->cancel);
     ASSERT_OCCURRED_AS(err, errors::TOPOLOGY_MISMATCH);
-    EXPECT_EQ(err.data(), "Test Module (serial 12345) is not on the bus.");
+    EXPECT_EQ(
+        err.data(),
+        this->saved_slave.name + " (serial 12345) is not on the bus."
+    );
 }
 
 }

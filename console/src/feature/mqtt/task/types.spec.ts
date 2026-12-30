@@ -324,7 +324,10 @@ describe("MQTT Task Types", () => {
 
     it("should default a Sparkplug B target to the double type", () => {
       const result = MQTT.Task.deployWriteConfigZ.parse(writeConfig(tagTarget));
-      expect(result.targets[0]).toMatchObject({ tagType: "double", channel: 0 });
+      expect(result.targets[0]).toMatchObject({
+        tagType: "double",
+        command: { type: "none" },
+      });
     });
 
     it("should reject a Sparkplug B type that the Core does not send", () => {

@@ -12,7 +12,7 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import type { record } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -20,6 +20,7 @@ import { NI } from "@/feature/ni";
 import { Task } from "@/feature/task";
 import { createBoundArc } from "@/platform/arc/testutil";
 import { renderResourceMenu } from "@/platform/tree/testutil";
+import { openSubmenu } from "@/testutil";
 
 const client = createTestClient();
 
@@ -46,7 +47,7 @@ describe("Task.ContextMenu", () => {
     await renderMenu(<Task.ContextMenu keys={[t.key]} onRename={onRename} />);
     fireEvent.click(await screen.findByText("Rename"));
     expect(onRename).toHaveBeenCalledWith(expect.objectContaining({ key: t.key }));
-    for (const item of ["Edit configuration", "Export", "Copy link", "Delete"])
+    for (const item of ["Edit configuration", "Export", "Copy", "Delete"])
       expect(screen.getByText(item)).toBeTruthy();
   });
 
@@ -55,7 +56,8 @@ describe("Task.ContextMenu", () => {
     const config = { sampleRate: 10, channels: [] };
     const t = await createTask(config);
     await renderMenu(<Task.ContextMenu keys={[t.key]} />);
-    fireEvent.click(await screen.findByText("Copy configuration as JSON"));
+    const copy = await openSubmenu("Copy");
+    fireEvent.click(within(copy).getByRole("menuitem", { name: "Configuration JSON" }));
     await waitFor(() => expect(writeText).toHaveBeenCalledOnce());
     expect(JSON.parse(writeText.mock.calls[0][0])).toMatchObject({
       sample_rate: 10,
@@ -67,7 +69,8 @@ describe("Task.ContextMenu", () => {
     const writeText = stubClipboardWriteText();
     const t = await createTask({ sampleRate: 10, channels: [] });
     await renderMenu(<Task.ContextMenu keys={[t.key]} />);
-    fireEvent.click(await screen.findByText("Copy as JSON"));
+    const copy = await openSubmenu("Copy");
+    fireEvent.click(within(copy).getByRole("menuitem", { name: "JSON" }));
     await waitFor(() => expect(writeText).toHaveBeenCalledOnce());
     expect(JSON.parse(writeText.mock.calls[0][0])).toMatchObject({
       key: t.key,

@@ -90,8 +90,7 @@ func runDerivative(ctx SpecContext, program string) *runtimeHarness {
 		"rate_out":  {types.F64(), 200},
 	})
 	h := newRuntimeHarness(ctx, program, resolver,
-		channels.Digest{Key: 99, DataType: telem.TimestampT},
-		channels.Digest{Key: 100, DataType: telem.Float64T, Index: 99},
+		channels.Digest{Key: 100, DataType: telem.Float64T},
 		channels.Digest{Key: 200, DataType: telem.Float64T},
 	)
 	DeferCleanup(h.Close)
@@ -373,6 +372,26 @@ my_sensor -> math.derivative() -> rate_out`)
 				Expect(vals[2]).To(BeNumerically("~", 10.0, 0.01))
 			},
 		)
+
+		It("Should take the derivative of a timestamp channel", func(ctx SpecContext) {
+			h := newRuntimeHarness(ctx, `import math
+clock -> math.derivative() -> rate_out`,
+				channelSymbols(map[string]channelDef{
+					"clock":    {types.TimeStamp(), 100},
+					"rate_out": {types.F64(), 200},
+				}),
+				channels.Digest{Key: 100, DataType: telem.TimestampT},
+				channels.Digest{Key: 200, DataType: telem.Float64T},
+			)
+			DeferCleanup(h.Close)
+			stamps := telem.NewSeriesSecondsTSV(1, 2, 4)
+			h.IngestIndexed(99, stamps, 100, stamps)
+			h.Tick(ctx, telem.Millisecond)
+			out, changed := h.Flush()
+			Expect(changed).To(BeTrue())
+			Expect(out.Get(200).Series[0].Unmarshal[float64]()).
+				To(Equal([]float64{0, 1e9, 1e9}))
+		})
 	})
 
 	Describe("abs", func() {

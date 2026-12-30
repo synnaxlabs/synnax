@@ -7,15 +7,21 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <string>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
 #include "client/cpp/channel/channel.h"
 #include "client/cpp/channel/json.gen.h"
 #include "client/cpp/channel/proto.gen.h"
+#include "client/cpp/common/common.h"
 #include "client/cpp/errors/errors.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/strings/strings.h"
+
+#include "core/pkg/api/channel/pb/channel.pb.h"
+#include "core/pkg/transport/grpc/channel/channel.pb.h"
 
 namespace synnax::channel {
 x::errors::Error Client::create(Channel &channel) const {
@@ -35,22 +41,6 @@ x::errors::Error Client::create(Channel &channel) const {
 std::pair<Channel, x::errors::Error> Client::create(
     const std::string &name,
     const x::telem::DataType &data_type,
-    const Key index,
-    const bool is_index
-) const {
-    auto ch = Channel{
-        .name = name,
-        .data_type = data_type,
-        .is_index = is_index,
-        .index = index,
-    };
-    auto err = create(ch);
-    return {ch, err};
-}
-
-std::pair<Channel, x::errors::Error> Client::create(
-    const std::string &name,
-    const x::telem::DataType &data_type,
     const bool is_virtual
 ) const {
     auto ch = Channel{
@@ -65,11 +55,8 @@ std::pair<Channel, x::errors::Error> Client::create(
 x::errors::Error Client::create(std::vector<Channel> &channels) const {
     auto req = grpc::channel::CreateRequest();
     req.mutable_channels()->Reserve(static_cast<int>(channels.size()));
-    for (const auto &ch: channels) {
-        auto [pb, pb_err] = ch.to_proto();
-        if (pb_err) return pb_err;
-        *req.add_channels() = pb;
-    }
+    if (const auto err = common::add_protos(*req.mutable_channels(), channels))
+        return err;
     auto [res, exc] = create_client->send("/channel/create", req);
     if (exc) return exc;
     for (auto i = 0; i < res.channels_size(); i++) {
@@ -125,7 +112,23 @@ std::pair<std::vector<Channel>, x::errors::Error> Client::retrieve(
     const std::vector<std::string> &paths,
     const RetrieveOptions &options
 ) const {
-    return this->retrieve(Where{.path = paths}, options);
+    // In one project, a path finds at most one channel.
+    if (options.project.has_value())
+        return this->retrieve(Where{.path = paths}, options);
+    RetrieveOptions with_path = options;
+    with_path.include_path = true;
+    auto [channels, err] = this->retrieve(Where{.path = paths}, with_path);
+    if (err) return {{}, err};
+    std::unordered_set<std::string> seen;
+    for (auto &ch: channels) {
+        if (ch.path.has_value() && !seen.insert(ch.path.value()).second) {
+            // The Core writes the error, since it names the project of each channel.
+            const auto path_err = this->retrieve(ch.path.value()).second;
+            if (path_err) return {{}, path_err};
+        }
+        if (!options.include_path) ch.path.reset();
+    }
+    return {std::move(channels), x::errors::NIL};
 }
 
 std::pair<std::vector<Channel>, x::errors::Error> Client::retrieve(

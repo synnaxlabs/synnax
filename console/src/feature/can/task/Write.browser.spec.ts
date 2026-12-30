@@ -9,6 +9,7 @@
 
 import { icd } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { id } from "@synnaxlabs/x";
 import { waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -48,7 +49,7 @@ describe("CAN write task form", () => {
     });
     const draft = await client.tasks.create(
       {
-        name: "write task",
+        name: `write task ${id.create()}`,
         type: CAN.Task.WRITE_TYPE,
         config: CAN.Task.WRITE_SCHEMAS.config.parse({
           device: dev.key,

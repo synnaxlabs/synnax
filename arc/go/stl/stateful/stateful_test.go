@@ -39,11 +39,11 @@ var _ = Describe("Vars", func() {
 	callU64 := func(ctx SpecContext, fn string, args ...uint64) uint64 {
 		return call(ctx, fn, args...)[0]
 	}
-	callF32 := func(ctx SpecContext, fn string, args ...uint64) float32 {
-		return testutil.AsF32(call(ctx, fn, args...)[0])
+	loadF32 := func(ctx SpecContext, args ...uint64) float32 {
+		return testutil.AsF32(call(ctx, "load_f32", args...)[0])
 	}
-	callF64 := func(ctx SpecContext, fn string, args ...uint64) float64 {
-		return testutil.AsF64(call(ctx, fn, args...)[0])
+	loadF64 := func(ctx SpecContext, args ...uint64) float64 {
+		return testutil.AsF64(call(ctx, "load_f64", args...)[0])
 	}
 
 	BeforeEach(func(ctx SpecContext) {
@@ -162,7 +162,7 @@ var _ = Describe("Vars", func() {
 		It("Should load and store f32", func(ctx SpecContext) {
 			mod.SetNodeKey("node1")
 			Expect(
-				callF32(ctx, "load_f32", testutil.U32(0), testutil.F32(3.14)),
+				loadF32(ctx, testutil.U32(0), testutil.F32(3.14)),
 			).To(Equal(float32(3.14)))
 			rt.CallVoid(
 				ctx,
@@ -172,7 +172,7 @@ var _ = Describe("Vars", func() {
 				testutil.F32(2.718),
 			)
 			Expect(
-				callF32(ctx, "load_f32", testutil.U32(0), testutil.F32(0)),
+				loadF32(ctx, testutil.U32(0), testutil.F32(0)),
 			).To(Equal(float32(2.718)))
 		})
 
@@ -188,7 +188,7 @@ var _ = Describe("Vars", func() {
 					testutil.F32(1.5),
 				)
 				Expect(
-					callF32(ctx, "load_f32", testutil.U32(0), testutil.F32(0)),
+					loadF32(ctx, testutil.U32(0), testutil.F32(0)),
 				).To(Equal(float32(1.5)))
 			},
 		)
@@ -196,7 +196,7 @@ var _ = Describe("Vars", func() {
 		It("Should load and store f64", func(ctx SpecContext) {
 			mod.SetNodeKey("node1")
 			Expect(
-				callF64(ctx, "load_f64", testutil.U32(0), testutil.F64(3.14159)),
+				loadF64(ctx, testutil.U32(0), testutil.F64(3.14159)),
 			).To(Equal(3.14159))
 			rt.CallVoid(
 				ctx,
@@ -206,7 +206,7 @@ var _ = Describe("Vars", func() {
 				testutil.F64(2.71828),
 			)
 			Expect(
-				callF64(ctx, "load_f64", testutil.U32(0), testutil.F64(0)),
+				loadF64(ctx, testutil.U32(0), testutil.F64(0)),
 			).To(Equal(2.71828))
 		})
 
@@ -222,7 +222,7 @@ var _ = Describe("Vars", func() {
 					testutil.F64(9.99),
 				)
 				Expect(
-					callF64(ctx, "load_f64", testutil.U32(0), testutil.F64(0)),
+					loadF64(ctx, testutil.U32(0), testutil.F64(0)),
 				).To(Equal(9.99))
 			},
 		)
@@ -279,7 +279,7 @@ var _ = Describe("Vars", func() {
 			initH := strS.Create("initial")
 			rh := callU32(ctx, "load_str", testutil.U32(0), testutil.U32(initH))
 			Expect(rh).To(Equal(initH))
-			Expect(MustBeOk(strS.Get(rh))).To(Equal("initial"))
+			Expect(MustBeOK(strS.Get(rh))).To(Equal("initial"))
 			newH := strS.Create("updated")
 			rt.CallVoid(
 				ctx,
@@ -289,7 +289,7 @@ var _ = Describe("Vars", func() {
 				testutil.U32(newH),
 			)
 			rh2 := callU32(ctx, "load_str", testutil.U32(0), testutil.U32(0))
-			Expect(MustBeOk(strS.Get(rh2))).To(Equal("updated"))
+			Expect(MustBeOK(strS.Get(rh2))).To(Equal("updated"))
 		})
 
 		It("Should load a stored string for each of 100,000 samples", func(
@@ -316,7 +316,7 @@ var _ = Describe("Vars", func() {
 					testutil.U32(h),
 				)
 				rh := callU32(ctx, "load_str", testutil.U32(0), testutil.U32(0))
-				Expect(MustBeOk(strS.Get(rh))).To(Equal("persisted"))
+				Expect(MustBeOK(strS.Get(rh))).To(Equal("persisted"))
 			},
 		)
 
@@ -331,7 +331,7 @@ var _ = Describe("Vars", func() {
 			)
 			fallbackH := strS.Create("fallback")
 			Expect(
-				MustBeOk(
+				MustBeOK(
 					strS.Get(
 						callU32(
 							ctx,
@@ -383,7 +383,7 @@ var _ = Describe("Vars", func() {
 			initH := seriesS.Store(telem.NewSeriesV(1.0, 2.0, 3.0))
 			rh := callU32(ctx, "load_series_f64", testutil.U32(0), testutil.U32(initH))
 			Expect(rh).To(Equal(initH))
-			Expect(MustBeOk(seriesS.Get(rh)).Len()).To(Equal(int64(3)))
+			Expect(MustBeOK(seriesS.Get(rh)).Len()).To(Equal(int64(3)))
 			rt.CallVoid(
 				ctx,
 				"stateful",
@@ -391,7 +391,7 @@ var _ = Describe("Vars", func() {
 				testutil.U32(0),
 				testutil.U32(seriesS.Store(telem.NewSeriesV(10.0, 20.0))),
 			)
-			ser2 := MustBeOk(
+			ser2 := MustBeOK(
 				seriesS.Get(
 					callU32(ctx, "load_series_f64", testutil.U32(0), testutil.U32(0)),
 				),
@@ -405,7 +405,7 @@ var _ = Describe("Vars", func() {
 			initH := seriesS.Store(telem.NewSeriesV(true, false, true))
 			rh := callU32(ctx, "load_series_bool", testutil.U32(0), testutil.U32(initH))
 			Expect(rh).To(Equal(initH))
-			Expect(MustBeOk(seriesS.Get(rh)).Len()).To(Equal(int64(3)))
+			Expect(MustBeOK(seriesS.Get(rh)).Len()).To(Equal(int64(3)))
 			rt.CallVoid(
 				ctx,
 				"stateful",
@@ -413,7 +413,7 @@ var _ = Describe("Vars", func() {
 				testutil.U32(0),
 				testutil.U32(seriesS.Store(telem.NewSeriesV(false, true))),
 			)
-			ser2 := MustBeOk(
+			ser2 := MustBeOK(
 				seriesS.Get(
 					callU32(ctx, "load_series_bool", testutil.U32(0), testutil.U32(0)),
 				),
@@ -437,9 +437,9 @@ var _ = Describe("Vars", func() {
 					testutil.I64(7),
 				)).To(Equal(initH))
 				Expect(
-					MustBeOk(seriesS.Get(initH)).ValueAt[int64](2),
+					MustBeOK(seriesS.Get(initH)).ValueAt[int64](2),
 				).To(Equal(int64(7)))
-				stored := MustBeOk(seriesS.Get(
+				stored := MustBeOK(seriesS.Get(
 					callU32(ctx, "load_series_i64", testutil.U32(0), testutil.U32(0)),
 				))
 				Expect(stored.ValueAt[int64](2)).To(Equal(int64(7)))
@@ -459,11 +459,49 @@ var _ = Describe("Vars", func() {
 				testutil.I32(0),
 				testutil.U32(42),
 			)
-			stored := MustBeOk(seriesS.Get(
+			stored := MustBeOK(seriesS.Get(
 				callU32(ctx, "load_series_bool", testutil.U32(0), testutil.U32(0)),
 			))
 			Expect(stored.ValueAt[bool](0)).To(BeTrue())
 			Expect(stored.ValueAt[bool](1)).To(BeFalse())
+		})
+
+		It("Should set an element of a str series", func(ctx SpecContext) {
+			mod.SetNodeKey("node1")
+			set := func(handle uint32, index int32, value uint32) {
+				GinkgoHelper()
+				Expect(callU32(
+					ctx,
+					"set_series_element_str",
+					testutil.U32(0),
+					testutil.U32(handle),
+					testutil.I32(index),
+					testutil.U32(value),
+				)).To(Equal(handle))
+			}
+			load := func(init uint32) uint32 {
+				return callU32(
+					ctx, "load_series_str", testutil.U32(0), testutil.U32(init),
+				)
+			}
+			read := func(handle uint32) []string {
+				GinkgoHelper()
+				return MustBeOK(seriesS.Get(handle)).Unmarshal[string]()
+			}
+			initH := seriesS.Store(telem.NewSeriesV("a", "b"))
+			load(initH)
+			set(initH, -1, strS.Create("long"))
+			Expect(read(initH)).To(Equal([]string{"a", "long"}))
+
+			By("Writing through a view of the state")
+			view := load(0)
+			set(view, 0, 0)
+			Expect(read(view)).To(Equal([]string{"", "long"}))
+			Expect(read(load(0))).To(Equal([]string{"", "long"}))
+
+			By("Ignoring an unknown string")
+			set(view, 0, 9999)
+			Expect(read(load(0))).To(Equal([]string{"", "long"}))
 		})
 
 		It("Should panic on an element outside the series", func(ctx SpecContext) {
@@ -492,7 +530,7 @@ var _ = Describe("Vars", func() {
 				initH := seriesS.Store(initSer)
 				callU32(ctx, "load_series_i32", testutil.U32(0), testutil.U32(initH))
 				initSer.Data[0] = 0xFF
-				stored := MustBeOk(
+				stored := MustBeOK(
 					seriesS.Get(
 						callU32(
 							ctx,
@@ -519,7 +557,7 @@ var _ = Describe("Vars", func() {
 					testutil.U32(seriesS.Store(ser)),
 				)
 				ser.Data[0] = 0xFF
-				stored := MustBeOk(
+				stored := MustBeOK(
 					seriesS.Get(
 						callU32(
 							ctx,
@@ -554,7 +592,7 @@ var _ = Describe("Vars", func() {
 				)
 				mod.SetNodeKey("node1")
 				Expect(
-					MustBeOk(
+					MustBeOK(
 						seriesS.Get(
 							callU32(
 								ctx,
@@ -567,7 +605,7 @@ var _ = Describe("Vars", func() {
 				).To(Equal(int64(2)))
 				mod.SetNodeKey("node2")
 				Expect(
-					MustBeOk(
+					MustBeOK(
 						seriesS.Get(
 							callU32(
 								ctx,
@@ -657,10 +695,10 @@ var _ = Describe("Vars", func() {
 				callU64(ctx, "load_i64", testutil.U32(0), testutil.I64(207)),
 			).To(Equal(uint64(207)))
 			Expect(
-				callF32(ctx, "load_f32", testutil.U32(0), testutil.F32(20.5)),
+				loadF32(ctx, testutil.U32(0), testutil.F32(20.5)),
 			).To(Equal(float32(20.5)))
 			Expect(
-				callF64(ctx, "load_f64", testutil.U32(0), testutil.F64(21.5)),
+				loadF64(ctx, testutil.U32(0), testutil.F64(21.5)),
 			).To(Equal(21.5))
 			Expect(
 				callU32(ctx, "load_bool", testutil.U32(0), testutil.U32(0)),
@@ -727,7 +765,7 @@ var _ = Describe("Vars", func() {
 				testutil.U32(strS.Create("persisted")),
 			)
 			Expect(
-				MustBeOk(
+				MustBeOK(
 					strS.Get(
 						callU32(
 							ctx,
@@ -740,7 +778,7 @@ var _ = Describe("Vars", func() {
 			).To(Equal("persisted"))
 			mod.ClearNode("node1")
 			Expect(
-				MustBeOk(
+				MustBeOK(
 					strS.Get(
 						callU32(
 							ctx,
@@ -763,7 +801,7 @@ var _ = Describe("Vars", func() {
 				testutil.U32(seriesS.Store(telem.NewSeriesV(1.0, 2.0, 3.0))),
 			)
 			Expect(
-				MustBeOk(
+				MustBeOK(
 					seriesS.Get(
 						callU32(
 							ctx,

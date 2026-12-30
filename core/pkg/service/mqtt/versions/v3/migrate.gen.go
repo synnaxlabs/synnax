@@ -42,7 +42,7 @@ func autoMigrateEdgeConfig(ctx context.Context, old v2.EdgeConfig) (EdgeConfig, 
 func autoMigrateReadConfig(ctx context.Context, old v2.ReadConfig) (ReadConfig, error) {
 	device := migrateReadConfigDevice(ctx, old.Device)
 	entries, err := lo.MapErr(old.Entries, func(v v2.ReadEntry, _ int) (ReadEntry, error) {
-		return autoMigrateReadEntry(ctx, v)
+		return MigrateReadEntry(ctx, v)
 	})
 	if err != nil {
 		return ReadConfig{}, err
@@ -107,7 +107,6 @@ func autoMigrateReadEntry(ctx context.Context, old v2.ReadEntry) (ReadEntry, err
 			Tag:           variant.Tag,
 			Channel:       variant.Channel,
 			Name:          variant.Name,
-			DataType:      variant.DataType,
 		}}, nil
 	default:
 		return ReadEntry{}, errors.Newf("unknown ReadEntry variant %T", variant)
@@ -133,8 +132,6 @@ func autoMigrateWriteTarget(_ context.Context, old v2.WriteTarget) (WriteTarget,
 			Device:          variant.Device,
 			Tag:             variant.Tag,
 			TagType:         variant.TagType,
-			Channel:         variant.Channel,
-			Name:            variant.Name,
 		}}, nil
 	default:
 		return WriteTarget{}, errors.Newf("unknown WriteTarget variant %T", variant)

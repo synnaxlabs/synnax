@@ -194,16 +194,31 @@ export const NominalField = ({ value, onChange }: NominalFieldProps): ReactEleme
   </Input.Item>
 );
 
+/** Returns a number state to its default nominal rate. Shows only when the binding
+ * sets one. */
+export const ResetNominal = ({
+  binding: { bounds },
+  onChange,
+}: BindingProps): ReactElement | null => {
+  if (bounds == null) return null;
+  return (
+    <Button.Button
+      variant="text"
+      size="small"
+      onClick={() => onChange({ bounds: undefined })}
+      tooltip="Use the default nominal rate"
+    >
+      <Icon.Reset /> Reset
+    </Button.Button>
+  );
+};
+
 interface MotionSourcesProps {
   state: schematic.symbol.EnumerationState;
-  requiresState: boolean;
 }
 
 /** Keep the two sources together ahead of settings for either one. */
-export const MotionSources = ({
-  state,
-  requiresState,
-}: MotionSourcesProps): ReactElement => {
+export const MotionSources = ({ state }: MotionSourcesProps): ReactElement => {
   const [active, setActive] = useBinding(state.key);
   const [rate, setRate] = useBinding(Flow.RATE.key);
   const cls = CSS.BE("binding", "motion");
@@ -215,52 +230,20 @@ export const MotionSources = ({
           onChange={setActive}
           enumeration={active.enumeration ?? state.enumeration}
           localDefault={state.default}
-          placeholder={requiresState ? "Select state to animate" : "Optional with rate"}
+          placeholder="Select state to animate"
         />
       </Form.Section>
       <Form.Section
         title={Flow.RATE.name}
         className={cls}
-        actions={
-          rate.bounds != null && (
-            <Button.Button
-              variant="text"
-              size="small"
-              onClick={() => setRate({ bounds: undefined })}
-              tooltip="Use the default nominal rate"
-            >
-              <Icon.Reset /> Reset
-            </Button.Button>
-          )
-        }
+        actions={<ResetNominal binding={rate} onChange={setRate} />}
       >
-        <RateFields
-          state={Flow.RATE}
-          binding={rate}
-          onChange={setRate}
-          placeholder={requiresState ? "Optional" : "Optional with state"}
+        <SourceField binding={rate} onChange={setRate} placeholder="Optional" />
+        <NominalField
+          value={rate.bounds?.upper ?? Flow.RATE.bounds.upper}
+          onChange={(bounds) => setRate({ bounds })}
         />
       </Form.Section>
     </>
   );
 };
-
-interface RateFieldsProps extends BindingProps {
-  placeholder?: string;
-  state: schematic.symbol.NumberState;
-}
-
-export const RateFields = ({
-  state,
-  binding,
-  onChange,
-  placeholder,
-}: RateFieldsProps): ReactElement => (
-  <>
-    <SourceField binding={binding} onChange={onChange} placeholder={placeholder} />
-    <NominalField
-      value={binding.bounds?.upper ?? state.bounds.upper}
-      onChange={(bounds) => onChange({ bounds })}
-    />
-  </>
-);

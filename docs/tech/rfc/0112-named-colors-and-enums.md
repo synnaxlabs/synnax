@@ -118,13 +118,14 @@ difference goes through the named colors that the entries reference.
 Each enumeration state of a symbol (RFC 0114) has an optional default `enumeration`, and
 each state binding on a node an optional `enumeration` that replaces it. `select` and
 `state_indicator`, which keep their variants (RFC 0114 §4.0), each get an optional
-`enumeration`. Each of these fields uses `@ref on_delete restrict`. A node draws its own
-`enumeration`, then its default: the symbol's default enumeration, or the `options` of a
-`select` or `state_indicator`. The delete dialog lists the users from
-`resource.Dependents` (`core/pkg/service/resource/resource.go:59-68`) and offers
-"Replace with...", which moves every user to another enumeration and then deletes. A
-built-in enumeration cannot be deleted, so a default enumeration that only a Pluto file
-names always exists.
+`enumeration`. Since 2026-12-20, `readout` takes the place of `state_indicator` (RFC
+0131 decision 14) and holds the same field. Each of these fields uses
+`@ref on_delete restrict`. A node draws its own `enumeration`, then its default: the
+symbol's default enumeration, or the `options` of a `select` or `state_indicator`. The
+delete dialog lists the users from `resource.Dependents`
+(`core/pkg/service/resource/resource.go:59-68`) and offers "Replace with...", which
+moves every user to another enumeration and then deletes. A built-in enumeration cannot
+be deleted, so a default enumeration that only a Pluto file names always exists.
 
 A schematic export keeps the `enumeration` key of each node, as it keeps channel keys
 (RFC 0039 §6.3). An import keeps a key that the Core has and clears a key that it lacks,
@@ -170,7 +171,8 @@ symbol color.
 A `select` or `state_indicator` has no symbol state, so it has no default entry. A value
 that matches no entry keeps today's look and gets the unknown indicator: a
 `state_indicator` shows its symbol color and the "Unknown" label, and a select shows
-`-`.
+`-`. Since 2026-12-20, a `readout` takes the place of a `state_indicator`, and it shows
+the number with the unknown indicator, not a label (RFC 0131 decision 14).
 
 ### 4.4 Series colors
 

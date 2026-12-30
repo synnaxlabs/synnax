@@ -8,11 +8,11 @@
 // included in the file licenses/APL.txt.
 
 #include <cerrno>
-#include <cstring>
 #include <fstream>
 #include <mutex>
 #include <set>
 #include <string>
+#include <system_error>
 #include <thread>
 
 #include "absl/log/log.h"
@@ -70,7 +70,6 @@ bool test_sched_deadline() {
     attr.sched_period = 1000000;
     if (sched_setattr(0, &attr, 0) == 0) {
         struct sched_param param{};
-        param.sched_priority = 0;
         sched_setscheduler(0, SCHED_OTHER, &param);
         return true;
     }
@@ -97,7 +96,8 @@ bool apply_deadline_scheduler(const Config &cfg) {
                 << " computation=" << cfg.computation << " deadline=" << cfg.deadline;
         return true;
     }
-    LOG(WARNING) << "[xthread] Failed to set SCHED_DEADLINE: " << strerror(errno)
+    LOG(WARNING) << "[xthread] Failed to set SCHED_DEADLINE: "
+                 << std::generic_category().message(errno)
                  << " (falling back to SCHED_FIFO)";
     return false;
 }
@@ -164,7 +164,8 @@ void apply_sched_fifo(int priority) {
     param.sched_priority = priority;
     if (sched_setscheduler(0, SCHED_FIFO, &param) == -1)
         LOG(WARNING) << "[xthread] Failed to set SCHED_FIFO priority " << priority
-                     << ": " << strerror(errno) << " (requires CAP_SYS_NICE or root)";
+                     << ": " << std::generic_category().message(errno)
+                     << " (requires CAP_SYS_NICE or root)";
     else
         VLOG(1) << "[xthread] Set RT priority to " << priority;
 }
@@ -199,6 +200,9 @@ std::string Capabilities::permissions_guidance() const {
     }
     if (!guidance.empty()) {
         guidance = "To enable real-time features:\n" + guidance;
+        guidance +=
+            "  setcap replaces the capabilities of the binary, so name in one\n";
+        guidance += "  command every capability that `getcap <binary>` lists.\n";
         guidance += "  After editing limits.conf, log out and back in.";
     }
     return guidance;
@@ -223,7 +227,8 @@ void apply_config(const Config &cfg) {
         CPU_SET(target_cpu, &cpuset);
         if (sched_setaffinity(0, sizeof(cpuset), &cpuset) == -1)
             LOG(WARNING) << "[xthread] Failed to set CPU affinity to core "
-                         << target_cpu << ": " << strerror(errno);
+                         << target_cpu << ": "
+                         << std::generic_category().message(errno);
         else {
             VLOG(1) << "[xthread] Pinned to CPU " << target_cpu;
             std::unique_lock lock(migrated_cores_mu());
@@ -242,7 +247,8 @@ void apply_config(const Config &cfg) {
             used_deadline = apply_deadline_scheduler(cfg);
         if (!used_deadline) apply_sched_fifo(cfg.priority);
         if (prctl(PR_SET_TIMERSLACK, 1) == -1)
-            LOG(WARNING) << "[xthread] failed to set timer slack: " << strerror(errno);
+            LOG(WARNING) << "[xthread] failed to set timer slack: "
+                         << std::generic_category().message(errno);
         else
             VLOG(1) << "[xthread] set timer slack to 1ns";
     }
@@ -258,7 +264,8 @@ void apply_config(const Config &cfg) {
     // without pinning future allocations) plus targeted mlock() on RT-specific buffers.
     if (cfg.lock_memory) {
         if (mlockall(MCL_CURRENT | MCL_FUTURE) == -1)
-            LOG(WARNING) << "[xthread] Failed to lock memory: " << strerror(errno)
+            LOG(WARNING) << "[xthread] Failed to lock memory: "
+                         << std::generic_category().message(errno)
                          << " (requires CAP_IPC_LOCK)";
         else
             VLOG(1) << "[xthread] Locked memory pages";

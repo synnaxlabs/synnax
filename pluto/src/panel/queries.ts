@@ -45,12 +45,6 @@ export const {
   awaitCreation: true,
 });
 
-/** Compared by value: a change to the panel's layout is silenced. */
-export const useResultAppearance = createResultSelector(
-  ({ icon, color }) => ({ icon, color }),
-  (a, b) => a.icon === b.icon && deep.equal(a.color, b.color),
-);
-
 export type RetrieveKeysByProjectQuery = { project: project.Key; user: user.Key };
 
 const keysOf = (panels: panel.Panel[]): panel.Key[] => panels.map(({ key }) => key);
@@ -274,6 +268,7 @@ export const { useUpdate: useCreate } = Flux.createUpdate<CreateParams, panel.Pa
   verbs: verbs.CREATE,
   update: async ({ client, data, onOptimisticComplete }) =>
     await client.panels.create(data, {
+      renameIfTaken: true,
       onOptimistic: async ([optimistic]) => await onOptimisticComplete(optimistic),
     }),
 });

@@ -32,16 +32,17 @@ func _() {
 	_ = x[KindModule-12]
 	_ = x[KindModuleAlias-13]
 	_ = x[KindAmbient-14]
+	_ = x[KindStruct-15]
 }
 
-const _Kind_name = "KindVariableKindStatefulVariableKindChannelKindFunctionKindBlockKindInputKindOutputKindSequenceKindStageKindConstantKindLoopKindLoopVariableKindModuleKindModuleAliasKindAmbient"
+const _Kind_name = "KindVariableKindStatefulVariableKindChannelKindFunctionKindBlockKindInputKindOutputKindSequenceKindStageKindConstantKindLoopKindLoopVariableKindModuleKindModuleAliasKindAmbientKindStruct"
 
-var _Kind_index = [...]uint8{0, 12, 32, 43, 55, 64, 73, 83, 95, 104, 116, 124, 140, 150, 165, 176}
+var _Kind_index = [...]uint8{0, 12, 32, 43, 55, 64, 73, 83, 95, 104, 116, 124, 140, 150, 165, 176, 186}
 
 func (i Kind) String() string {
-	idx := int(i) - 0
-	if i < 0 || idx >= len(_Kind_index)-1 {
+	if i < 0 || i > 15 {
 		return "Kind(" + strconv.FormatInt(int64(i), 10) + ")"
 	}
+	idx := int64(i) - 0
 	return _Kind_name[_Kind_index[idx]:_Kind_index[idx+1]]
 }

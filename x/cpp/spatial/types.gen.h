@@ -18,7 +18,11 @@
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
 
-#include "x/go/spatial/pb/spatial.pb.h"
+namespace x::spatial::pb {
+class ClosedBounds;
+class Endpoints;
+class XY;
+}
 
 namespace x::spatial {
 
@@ -158,6 +162,12 @@ struct Endpoints {
 
     static Endpoints parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::x::spatial::pb::Endpoints;
+    [[nodiscard]] std::pair<::x::spatial::pb::Endpoints, x::errors::Error>
+    to_proto() const;
+    static std::pair<Endpoints, x::errors::Error>
+    from_proto(const ::x::spatial::pb::Endpoints &pb);
 };
 
 /// @brief ClosedBounds is a nonempty closed interval [lower, upper] over an ordered

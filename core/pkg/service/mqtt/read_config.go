@@ -14,16 +14,18 @@ import (
 	"fmt"
 	"strconv"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	icdv1 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
+	"github.com/synnaxlabs/synnax/pkg/service/mqtt/sparkplug"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/mqtt/versions/v2"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/mqtt/versions/v3"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/content"
 )
@@ -47,7 +49,7 @@ func createICD(
 			if err != nil {
 				return err
 			}
-			if err = icdv1.InternStates(
+			if err := icdv1.InternStates(
 				ctx,
 				&ic,
 				old,
@@ -57,7 +59,7 @@ func createICD(
 			); err != nil {
 				return err
 			}
-			return icds.NewWriter(tx).Create(ctx, &ic)
+			return icds.NewWriter(tx).WithRenameIfTaken(true).Create(ctx, &ic)
 		}
 	}
 }
@@ -67,8 +69,10 @@ type readResolver struct {
 	icds         *icd.Service
 	enumerations *enumeration.Service
 	channels     icdv0.Channels
-	reads        read.Resolver
-	ins          alamos.Instrumentation
+	// imported is what converts the inline records of a v0.62 config.
+	imported icdv0.Channels
+	reads    read.Resolver
+	ins      alamos.Instrumentation
 }
 
 // resolve moves the inline entries of cfg into a new ICD named name, then checks each
@@ -94,7 +98,7 @@ func (r readResolver) resolve(
 	}
 	in := enumeration.NewPendingInterner()
 	ic, ok, err := v3.ResolveReadConfig(
-		ctx, snap, r.channels, name, cfg, in.Intern, v2.NoteLift(r.ins, cfg.Key),
+		ctx, snap, r.imported, name, cfg, in.Intern, v2.NoteLift(r.ins, cfg.Key),
 	)
 	if err != nil {
 		return nil, err
@@ -108,23 +112,34 @@ func (r readResolver) resolve(
 		return nil, err
 	}
 	return func(ctx context.Context, tx gorp.Tx) error {
-		err := r.enumerations.NewWriter(tx).CreateMany(ctx, in.Pending())
+		err := r.enumerations.NewWriter(tx).
+			WithRenameIfTaken(true).
+			CreateMany(ctx, in.Pending())
 		if err != nil {
 			return err
 		}
-		return r.icds.NewWriter(tx).Create(ctx, &ic)
+		return r.icds.NewWriter(tx).WithRenameIfTaken(true).Create(ctx, &ic)
 	}, nil
 }
 
 // hash writes to h the payload of each ICD message that an enabled plain entry of cfg
-// reads, so an edit to the format of one changes the config hash of the task.
+// reads, the data type of each channel that it binds, and what each scale of a
+// Sparkplug B entry does to a reading, so an edit to any of them changes the config
+// hash of the task.
 func (r readResolver) hash(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	cfg *ReadConfig,
 	h *content.Hash,
 ) error {
-	return r.reads.Hash(ctx, snap, h, readsOf(cfg))
+	reads := readsOf(cfg)
+	if err := r.reads.Hash(ctx, snap, h, reads); err != nil {
+		return err
+	}
+	if err := r.reads.HashChannels(ctx, snap, h, reads); err != nil {
+		return err
+	}
+	return r.icds.Scales().Hash(ctx, snap, h, tagScalesOf(cfg)...)
 }
 
 // checkReferences checks each enabled entry of cfg against its ICD and its channels,
@@ -138,7 +153,17 @@ func (r readResolver) checkReferences(
 	if _, err := check(ctx, snap, r.reads, cfg, nil, nil, nil); err != nil {
 		return err
 	}
-	return r.reads.CheckBound(ctx, snap, readsOf(cfg))
+	return r.reads.CheckStart(ctx, snap, readsOf(cfg))
+}
+
+// checkUnits checks that each scale of cfg, read through snap, takes the unit of its
+// field.
+func (r readResolver) checkUnits(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	cfg *ReadConfig,
+) error {
+	return r.reads.CheckUnits(ctx, snap, readsOf(cfg))
 }
 
 // detachReferences removes from the plain entries of cfg each binding of a field that
@@ -197,13 +222,7 @@ func check(
 			}
 		case SparkplugReadEntry:
 			if !entry.Disabled && entry.Channel != 0 {
-				path := []string{"entries", strconv.Itoa(i), "channel"}
-				if err = c.Tag(
-					entry.Channel,
-					path,
-					takesTags,
-				); keep != nil &&
-					keep(err) {
+				if err = c.Tag(tagOf(i, entry), takesTags); keep != nil && keep(err) {
 					err = nil
 				}
 			}
@@ -226,16 +245,38 @@ func readsOf(cfg *ReadConfig) []read.Read {
 	return reads
 }
 
-// tagsOf returns the channel of each enabled Sparkplug B entry of cfg.
-func tagsOf(cfg *ReadConfig) []channel.Key {
-	var tags []channel.Key
-	for _, e := range cfg.Entries {
-		if entry, ok := e.Variant.(SparkplugReadEntry); ok && !entry.Disabled &&
-			entry.Channel != 0 {
-			tags = append(tags, entry.Channel)
+// tagsOf returns the tag of each enabled Sparkplug B entry of cfg.
+func tagsOf(cfg *ReadConfig) []read.Tag {
+	var tags []read.Tag
+	for i, e := range cfg.Entries {
+		if entry, ok := e.Variant.(SparkplugReadEntry); ok && !entry.Disabled {
+			tags = append(tags, tagOf(i, entry))
 		}
 	}
 	return tags
+}
+
+// tagOf returns the tag of e, the Sparkplug B entry at i of a config.
+func tagOf(i int, e SparkplugReadEntry) read.Tag {
+	id := tagID{
+		node:   sparkplug.NodeID{Group: e.Group, EdgeNode: e.EdgeNode},
+		device: e.Device,
+		name:   e.Tag,
+	}
+	return read.Tag{
+		Path:    []string{"entries", strconv.Itoa(i)},
+		Name:    id.String(),
+		Channel: e.Channel,
+		Scale:   e.Scale,
+		Raw:     e.Raw,
+	}
+}
+
+// tagScalesOf returns the scale of each enabled Sparkplug B entry of cfg that uses one.
+func tagScalesOf(cfg *ReadConfig) []scale.Key {
+	return lo.FilterMap(tagsOf(cfg), func(t read.Tag, _ int) (scale.Key, bool) {
+		return lo.FromPtr(t.Scale), t.Scale != nil
+	})
 }
 
 // readOf returns the read of e, the plain entry at i of a config.

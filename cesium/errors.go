@@ -10,7 +10,8 @@
 package cesium
 
 import (
-	"github.com/synnaxlabs/cesium/internal/domain"
+	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/cesium/internal/write"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -24,11 +25,15 @@ type overlapError struct{ msg string }
 func (e overlapError) Error() string { return e.msg }
 
 func (overlapError) Is(target error) bool {
-	return target == domain.ErrWriteConflict || target == validate.ErrValidation
+	return target == state.ErrWriteConflict || target == validate.ErrValidation
 }
 
+// LateError is the refusal, by a writer with WriterConfig.SkipsLate, of a write whose
+// time does not fit.
+type LateError = write.LateError
+
 func encode(_ *errors.Codec, err error) (errors.Payload, bool) {
-	if !errors.CheapIs(err, domain.ErrWriteConflict) {
+	if !errors.CheapIs(err, state.ErrWriteConflict) {
 		return errors.Payload{}, false
 	}
 	return errors.Payload{

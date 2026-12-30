@@ -9,6 +9,7 @@
 
 import synnax as sy
 from framework.test_case import TestCase, param
+from framework.utils import create_virtual_channel
 
 
 class SetpointPressAuto(TestCase):
@@ -34,11 +35,8 @@ class SetpointPressAuto(TestCase):
     def run(self) -> None:
         client: sy.Synnax = self.client
 
-        client.channels.create(
-            name="press_setpoint_cmd",
-            data_type=sy.DataType.FLOAT32,
-            retrieve_if_name_exists=True,
-            virtual=True,
+        create_virtual_channel(
+            client, "press_setpoint_cmd", data_type=sy.DataType.FLOAT32
         )
 
         ctrl_valves = ["press_vlv_cmd", "vent_vlv_cmd"]

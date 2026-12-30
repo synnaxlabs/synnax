@@ -22,7 +22,6 @@ from console.channels import ChannelClient
 from console.layout import LayoutClient
 from console.page import ConsolePage, PageType, page_label
 from console.plot import Plot
-from console.project import ProjectClient
 from framework.utils import read_json_object, resolve_channel_placeholders
 
 T = TypeVar("T", bound=ConsolePage)
@@ -37,11 +36,9 @@ class PagesClient(ResourceClient):
         *,
         layout: LayoutClient,
         client: sy.Synnax,
-        project: ProjectClient,
     ):
         super().__init__(layout)
         self.client = client
-        self.project = project
 
     def create(self, page_class: type[T], name: str) -> T:
         """Create a page of ``page_class`` in the UI and return a typed wrapper.
@@ -61,7 +58,7 @@ class PagesClient(ResourceClient):
         return page
 
     def open(self, page_class: type[T], name: str) -> T:
-        """Open a page by double-clicking it in the project resources toolbar.
+        """Open a page by double-clicking it in the Visualizations toolbar.
 
         :param page_class: The page class to wrap the opened page with.
         :param name: Name of the page to open.
@@ -73,7 +70,7 @@ class PagesClient(ResourceClient):
         )
 
     def open_by_name(self, name: str) -> None:
-        """Open a page by double-clicking it in the project resources toolbar,
+        """Open a page by double-clicking it in the Visualizations toolbar,
         without wrapping it in a page class.
 
         :param name: Name of the page to open.
@@ -83,13 +80,13 @@ class PagesClient(ResourceClient):
         self.layout.close_left_toolbar()
 
     def drag_to_mosaic(self, page_class: type[T], name: str) -> T:
-        """Drag a page from the project resources toolbar onto the mosaic.
+        """Drag a page from the Visualizations toolbar onto the mosaic.
 
         :param page_class: The page class to wrap the opened page with.
         :param name: Name of the page to drag.
         :returns: Instance of ``page_class`` wrapping the opened page.
         """
-        self.layout.show_resource_toolbar("Projects")
+        self.show_toolbar()
         page_item = self._find(name)
         self.layout.drag(page_item, self.layout.page.locator(".console-mosaic").first)
         self.layout.close_left_toolbar()
@@ -118,6 +115,18 @@ class PagesClient(ResourceClient):
             client=self.client,
             page_name=name,
             pane_locator=pane.first,
+        )
+
+    def show(self, page_class: type[T], name: str) -> T:
+        """Select a tab that another Console opened on the same panel, and wrap it.
+
+        :param page_class: The page class to wrap the page with.
+        :param name: Name of the open tab.
+        :returns: Instance of ``page_class`` wrapping the page.
+        """
+        self.layout.select_tab(name)
+        return page_class.from_open_page(
+            layout=self.layout, client=self.client, name=name
         )
 
     def open_from_search(self, page_class: type[T], name: str) -> T:
@@ -276,28 +285,12 @@ class PagesClient(ResourceClient):
 
         return pane, page_tab, page_id
 
-    def expand_active(self) -> None:
-        """Expand the active project in the resources toolbar to show its
-        contents.
-
-        Targets the active project by name. Concurrently-running tests each add
-        their own project to the shared tree, so expanding whichever node sorts
-        first (expand_root) would expand the wrong project and the test's pages
-        would never be revealed. Falls back to expand_root if no project has
-        been activated yet.
-        """
-        self.layout.show_resource_toolbar("Projects")
-        active = self.project.active
-        if active is not None:
-            self.tree.expand_named(ProjectClient.ITEM_PREFIX, active)
-        else:
-            self.tree.expand_root(ProjectClient.ITEM_PREFIX)
-        self.layout.page.get_by_role("treeitem").first.wait_for(
-            state="visible", timeout=5000
-        )
+    def show_toolbar(self) -> None:
+        """Show the Visualizations toolbar, which lists the active project's pages."""
+        self.layout.show_resource_toolbar("Visualizations")
 
     def get(self, name: str) -> Locator:
-        """Get a page item locator from the project resources toolbar.
+        """Get a page item locator from the Visualizations toolbar.
 
         Matches the page label exactly; substring matches are ignored so a
         rename to a superstring (e.g. ``foo`` → ``foo_renamed``) does not
@@ -351,7 +344,7 @@ class PagesClient(ResourceClient):
 
     def exists(self, name: str) -> bool:
         """Check if a page (schematic, line plot, etc.) exists in the project."""
-        self.expand_active()
+        self.show_toolbar()
         if self._scroll_to(name):
             page_item = self.get(name)
             try:
@@ -374,7 +367,7 @@ class PagesClient(ResourceClient):
 
         :raises PlaywrightTimeoutError: If the page cannot be found.
         """
-        self.expand_active()
+        self.show_toolbar()
         page_item = self.get(name)
         try:
             page_item.wait_for(state="visible", timeout=5000)
@@ -388,7 +381,7 @@ class PagesClient(ResourceClient):
         return page_item
 
     def rename(self, old_name: str, new_name: str) -> None:
-        """Rename a page via context menu in the project resources toolbar.
+        """Rename a page via context menu in the Visualizations toolbar.
 
         :param old_name: Current name of the page.
         :param new_name: New name for the page.
@@ -402,7 +395,7 @@ class PagesClient(ResourceClient):
         self.layout.close_left_toolbar()
 
     def delete(self, name: str) -> None:
-        """Delete a page via context menu in the project resources toolbar.
+        """Delete a page via context menu in the Visualizations toolbar.
 
         :param name: Name of the page to delete.
         """
@@ -420,7 +413,7 @@ class PagesClient(ResourceClient):
             not nested inside the group div), so they must be found by name.
         """
         if child_names:
-            self.expand_active()
+            self.show_toolbar()
             group = self.tree.get_group(name)
             self.tree.expand(group)
             for child_name in child_names:
@@ -434,7 +427,7 @@ class PagesClient(ResourceClient):
                 delete_btn.wait_for(state="visible", timeout=5000)
                 delete_btn.click(timeout=5000)
                 self.wait_for_removed(child_name)
-        self.expand_active()
+        self.show_toolbar()
         self.tree.delete_group(name)
         self.layout.close_left_toolbar()
 
@@ -453,7 +446,7 @@ class PagesClient(ResourceClient):
             return
         remaining = list(names)
         try:
-            self.expand_active()
+            self.show_toolbar()
         except PlaywrightTimeoutError:
             self.layout.close_left_toolbar()
             return
@@ -510,7 +503,7 @@ class PagesClient(ResourceClient):
     def group(self, *, names: list[str], group_name: str) -> None:
         """Group multiple pages into a folder via multi-select and context
         menu."""
-        self.expand_active()
+        self.show_toolbar()
         items = []
         for n in names:
             self._scroll_to(n)
@@ -520,13 +513,13 @@ class PagesClient(ResourceClient):
 
     def rename_group(self, old_name: str, new_name: str) -> None:
         """Rename a group via context menu."""
-        self.expand_active()
+        self.show_toolbar()
         self.tree.rename_group(old_name, new_name)
         self.layout.close_left_toolbar()
 
     def move_to_group(self, item_name: str, group_name: str) -> None:
         """Move a page or group into a target group via drag-and-drop."""
-        self.expand_active()
+        self.show_toolbar()
         self.tree.move_to_group(self.get(item_name), group_name)
         self.layout.close_left_toolbar()
 

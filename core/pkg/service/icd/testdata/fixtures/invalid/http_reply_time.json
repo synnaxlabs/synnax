@@ -1,0 +1,54 @@
+{
+  "description": "A message with an HTTP request has a reply time, which an HTTP task does not read.",
+  "codec_rejects": false,
+  "problems": [
+    {
+      "path": "messages.0.reply_time",
+      "message": "an HTTP request waits for its response, so its message must have no reply time"
+    }
+  ],
+  "icd": {
+    "key": "00000000-0000-4000-8000-000000000fff",
+    "name": "Fixture",
+    "messages": [
+      {
+        "key": "00000000-0000-4000-8000-000000000001",
+        "name": "GET /status",
+        "payload": {
+          "format": "text",
+          "delimiter": ",",
+          "prefix": "",
+          "fields": []
+        },
+        "http": {
+          "method": "GET",
+          "path": "/status",
+          "parameters": [],
+          "idempotent": false
+        },
+        "replies": ["00000000-0000-4000-8000-000000000002"],
+        "reply_time": 500000000
+      },
+      {
+        "key": "00000000-0000-4000-8000-000000000002",
+        "name": "GET /units/{unit} response",
+        "payload": {
+          "format": "text",
+          "delimiter": ",",
+          "prefix": "R",
+          "fields": [
+            {
+              "key": "00000000-0000-4000-8000-00000000000b",
+              "name": "value",
+              "scale": 1,
+              "offset": 0,
+              "units": "",
+              "encoding": "delimited",
+              "position": 1
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

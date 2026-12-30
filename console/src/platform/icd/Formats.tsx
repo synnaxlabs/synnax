@@ -8,8 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import { icd, type Synnax } from "@synnaxlabs/client";
-import { Form as PForm } from "@synnaxlabs/lyra/form";
-import { Access, ICD as PICD, Synnax as PSynnax } from "@synnaxlabs/pluto";
+import { Form } from "@synnaxlabs/lyra/form";
+import { Access, ICD, Synnax as PSynnax } from "@synnaxlabs/pluto";
 import { unique } from "@synnaxlabs/x";
 import {
   createContext,
@@ -26,7 +26,7 @@ import { fieldsPath, jsonFields, type Messages, mostRead } from "@/platform/icd/
 import { Task } from "@/platform/task";
 
 /** The form that edits an ICD. */
-export type FormatForm = ReturnType<typeof PICD.useForm>["form"];
+export type FormatForm = ReturnType<typeof ICD.useForm>["form"];
 
 /** The open forms of the ICDs that a read task reads, by ICD key. */
 export type Formats = ReadonlyMap<icd.Key, FormatForm>;
@@ -83,7 +83,7 @@ export const useMessage = (
   icdKey: icd.Key,
   message: icd.MessageKey,
 ): icd.Message | null =>
-  PForm.useFieldValue(PICD.formPath.messages[message], {
+  Form.useFieldValue(ICD.formPath.messages[message], {
     optional: true,
     ctx: useFormats().get(icdKey),
   });
@@ -111,8 +111,6 @@ export interface Edit {
 
 export interface AddDisabledReasonParams extends Omit<EditParams, "icd"> {
   edits: Edit[];
-  /** The ICDs of edits that no form opens. */
-  holders?: icd.ICD[];
 }
 
 /**
@@ -123,12 +121,10 @@ export const addDisabledReason = ({
   client,
   formats,
   edits,
-  holders = [],
 }: AddDisabledReasonParams): string | undefined => {
   const edit = edits.find(({ icd: key }) => !editable({ client, formats, icd: key }));
   if (edit == null) return undefined;
-  const held =
-    formats.get(edit.icd)?.value() ?? holders.find(({ key }) => key === edit.icd);
+  const held = formats.get(edit.icd)?.value();
   if (held == null) throw new Error(`No ICD has the key ${edit.icd}`);
   if (edit.appendsTo == null)
     return `New messages go to ${held.name}, which you cannot edit`;
@@ -163,6 +159,23 @@ export const heldMessage = (
     .get(icdKey)
     ?.value()
     .messages.find(({ key }) => key === message);
+
+/**
+ * Removes each of keys from the replies of the messages of an ICD, through its form, so
+ * that no message names a reply that a removal of the messages of keys takes out.
+ */
+export const removeReplies = (
+  form: Pick<FormatForm, "get" | "set">,
+  keys: icd.MessageKey[],
+): void => {
+  const removed = new Set(keys);
+  for (const { key, replies } of form.get<icd.Message[]>(ICD.formPath.messages).value)
+    if (replies.some((reply) => removed.has(reply)))
+      form.set(
+        ICD.formPath.messages[key].replies,
+        replies.filter((reply) => !removed.has(reply)),
+      );
+};
 
 /** Inserts entries into the lists of one ICD. */
 export type Inserter = Pick<FormatForm, "insert">;
@@ -201,18 +214,18 @@ export const appendFields = (
 /**
  * @returns the key that a read binds in place of key once appendFields appends planned
  * to a message, or undefined for none. A planned field that it skips is not bound, but
- * the index binds the held field of its pointer, as a read binds its index.
+ * the time field binds the held field of its pointer, as a read binds its time field.
  * @param fields - The fields of the message after the append.
  */
 export const boundKey = (
   fields: icd.JSONField[],
   planned: icd.JSONField[],
-  index: icd.FieldKey | undefined,
+  time: icd.FieldKey | undefined,
   key: icd.FieldKey,
 ): icd.FieldKey | undefined => {
   const field = planned.find((f) => f.key === key);
   if (field == null || fields.some((f) => f.key === key)) return key;
-  if (key !== index) return undefined;
+  if (key !== time) return undefined;
   return fields.find((f) => f.pointer === field.pointer)?.key;
 };
 
@@ -225,11 +238,11 @@ interface OpenFormatProps {
 const OpenFormat = ({ icdKey, onChange }: OpenFormatProps): null => {
   const isPreview = Task.useIsPreview();
   const canEdit = Access.useUpdateGranted(icd.resourceID(icdKey));
-  const { form, flush, settled } = PICD.useForm({
+  const { form, flush, settled } = ICD.useForm({
     query: { key: icdKey },
     mode: isPreview || !canEdit ? "preview" : "normal",
   });
-  PICD.useCheck({ key: icdKey, form });
+  ICD.useCheck({ key: icdKey, form });
   // An ICD edit changes the config hash of each task that uses it, and a deploy pins
   // its start to the hash that the cache holds.
   Task.useFlushFirst(async () => {

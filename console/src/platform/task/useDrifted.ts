@@ -22,19 +22,24 @@ export const useDrifted = <Schema extends z.ZodType>(
   ctx?: Form.ContextValue<Schema>,
 ): boolean => {
   const configHash = Form.useFieldValue(formPath.configHash, { ctx });
-  const rack = Form.useFieldValue(formPath.rack, { ctx });
+  const rack = Form.useFieldValue(formPath.rack, { ctx, optional: true }) ?? undefined;
   const status = useStatus(ctx);
   return task.drifted({ configHash, rack, status });
 };
 
 /**
- * Whether a start deploys the config and rack that the form holds, because the task
- * has no instance built from them.
+ * @returns whether a start must deploy the stored config and rack of the task first,
+ * because the task has no instance built from them.
  */
+export const undeployed = ({ configHash, rack, status }: task.DriftedParams): boolean =>
+  status == null ||
+  status.details.configHash !== configHash ||
+  status.details.rack !== rack;
+
+/** {@link undeployed} against the values the form holds. */
 export const useUndeployed = (): boolean => {
   const configHash = Form.useFieldValue(formPath.configHash);
-  const rack = Form.useFieldValue(formPath.rack);
+  const rack = Form.useFieldValue(formPath.rack, { optional: true }) ?? undefined;
   const status = useStatus();
-  if (status == null) return true;
-  return status.details.configHash !== configHash || status.details.rack !== rack;
+  return undeployed({ configHash, rack, status });
 };

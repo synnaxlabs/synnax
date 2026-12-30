@@ -199,6 +199,10 @@ describe("diff", () => {
         { type: "set", set: { path: ["ports"], value: ports, guards: GUARDS } },
       ]);
     });
+
+    it("should turn base into a list with an entry that has an empty key", () => {
+      expectRoundTrip(at([...base.ports, port("")]));
+    });
   });
 
   describe("record", () => {
@@ -245,6 +249,13 @@ describe("diff", () => {
     expect(patch.diff(schema, base, next)).toEqual([
       { type: "set", set: { path: [], value: next, guards: [] } },
     ]);
+  });
+
+  it("should skip an equal object that is outside the schema", () => {
+    const base = { variant: "valve", size: 1, extra: { a: 1 } };
+    expect(patch.diff(schema, base, { ...base, size: 2, extra: { a: 1 } })).toEqual(
+      patch.diff(schema, { variant: "valve", size: 1 }, { variant: "valve", size: 2 }),
+    );
   });
 
   it("should throw when a path that differs is outside the schema", () => {

@@ -52,24 +52,24 @@ var _ = Describe("Alignment", func() {
 	Describe("MarshalJSONTo", func() {
 		It("Should marshal the alignment as a JSON string", func() {
 			a := telem.NewAlignment(2, 1)
-			marshalled := MustSucceed(json.Marshal(a))
-			Expect(string(marshalled)).To(Equal(fmt.Sprintf(`"%v"`, uint64(a))))
+			marshaled := MustSucceed(json.Marshal(a))
+			Expect(string(marshaled)).To(Equal(fmt.Sprintf(`"%v"`, uint64(a))))
 		})
 	})
 
 	Describe("UnmarshalJSONFrom", func() {
 		It("Should unmarshal the alignment from a JSON string", func() {
 			a := telem.NewAlignment(2, 1)
-			marshalled := MustSucceed(json.Marshal(a))
-			var unmarshalled telem.Alignment
-			Expect(json.Unmarshal(marshalled, &unmarshalled)).To(Succeed())
-			Expect(unmarshalled).To(Equal(a))
+			marshaled := MustSucceed(json.Marshal(a))
+			var unmarshaled telem.Alignment
+			Expect(json.Unmarshal(marshaled, &unmarshaled)).To(Succeed())
+			Expect(unmarshaled).To(Equal(a))
 		})
 
 		It("Should unmarshal the alignment from a number", func() {
-			var unmarshalled telem.Alignment
-			Expect(json.Unmarshal([]byte("123"), &unmarshalled)).To(Succeed())
-			Expect(unmarshalled).To(Equal(telem.Alignment(123)))
+			var unmarshaled telem.Alignment
+			Expect(json.Unmarshal([]byte("123"), &unmarshaled)).To(Succeed())
+			Expect(unmarshaled).To(Equal(telem.Alignment(123)))
 		})
 
 		It(
@@ -100,6 +100,39 @@ var _ = Describe("Alignment", func() {
 })
 
 var _ = Describe("Leading alignments", func() {
+	const epoch = 1767225600 * telem.SecondTS // 2026-01-01T00:00:00Z
+	DescribeTable("LeadingDomainAt", func(ts telem.TimeStamp, seconds int) {
+		Expect(telem.LeadingDomainAt(ts)).
+			To(Equal(telem.LeadingDomain + uint32(seconds)))
+	},
+		Entry("Should add no second at the least timestamp", telem.TimeStampMin, 0),
+		Entry("Should add no second in 1970", telem.TimeStamp(0), 0),
+		Entry("Should add no second just before 2026", epoch-1, 0),
+		Entry("Should add no second at the start of 2026", epoch, 0),
+		Entry("Should leave out a part of a second", epoch+2*telem.SecondTS-1, 1),
+		Entry("Should add each second since 2026", epoch+90*telem.SecondTS, 90),
+		Entry(
+			"Should reach the middle of the leading domains",
+			epoch+(1<<30-1)*telem.SecondTS,
+			1<<30-1,
+		),
+		Entry(
+			"Should start over past the middle",
+			epoch+(1<<30+5)*telem.SecondTS,
+			5,
+		),
+	)
+
+	It("Should leave domains for a counter that starts at the last timestamp", func() {
+		start := telem.LeadingDomainAt(telem.TimeStampMax)
+		Expect(start).To(And(
+			BeNumerically(">=", telem.LeadingDomain),
+			BeNumerically("<", telem.LeadingDomain+1<<30),
+		))
+		Expect(telem.NewAlignmentCounter(start).Next()).
+			To(Equal(telem.NewAlignment(start+1, 0)))
+	})
+
 	Describe("AlignmentCounter", func() {
 		It("Should start at the domain after start", func() {
 			c := telem.NewAlignmentCounter(telem.LeadingDomain)

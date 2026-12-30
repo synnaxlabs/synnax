@@ -21,8 +21,8 @@ from tests.driver.outage_counter import (
     STATUS_TIMEOUT,
     CounterCase,
     check_run,
-    running,
 )
+from tests.driver.task import is_running
 
 COUNTER = "outage_new_minor"
 NEEDS_UPDATE = "Driver needs an update"
@@ -91,7 +91,6 @@ class _OutageNewMinor(CounterCase):
         proxy.replace(self._core_version.encode(), self._driver_version.encode())
 
     def setup(self) -> None:
-        self.set_manual_timeout(300)
         if self.options.driver_binary is None:
             self.skip("needs --driver-binary")
         super().setup()
@@ -141,7 +140,7 @@ class _OutageNewMinor(CounterCase):
             timeout=STATUS_TIMEOUT,
         )
         again = wait.task(
-            self.core, task.key, running, since=restarted, timeout=STATUS_TIMEOUT
+            self.core, task.key, is_running, since=restarted, timeout=STATUS_TIMEOUT
         )
         wait.samples(
             self.core, COUNTER, AFTER_SAMPLES, since=restarted, timeout=STATUS_TIMEOUT

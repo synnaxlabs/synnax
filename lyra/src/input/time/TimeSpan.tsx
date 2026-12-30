@@ -17,7 +17,6 @@ import { useNow } from "@/hooks";
 import { type BaseProps, Editor, type EditorProps } from "@/input/time/Editor";
 import { roundNumeric } from "@/input/time/grammar";
 import { suggestTimeSpans } from "@/input/time/suggest";
-import { useLanguage } from "@/input/time/useLanguage";
 import type { Control } from "@/input/types";
 import { Text } from "@/text";
 
@@ -44,10 +43,6 @@ export interface TimeSpanProps
   placeholder?: string;
 }
 
-/** Formats a span for the label; zero reads as `0s`. */
-export const formatTimeSpan = (span: XTimeSpan): string =>
-  span.toString("full") || "0s";
-
 const HINT = "Try 2h 30min, 1:30:00, 90, or an hour and a half";
 const SHORT_HINT = "Try 500ms, 2.5s, or 1min 30s";
 
@@ -56,7 +51,7 @@ const SHORT_HINT = "Try 500ms, 2.5s, or 1min 30s";
 const useElapsed = (since: number | undefined): string | null => {
   const now = useNow((now) => (since == null ? null : now.add(XTimeSpan.SECOND)));
   if (since == null) return null;
-  return formatTimeSpan(now.span(since).truncate(XTimeSpan.SECOND));
+  return now.span(since).truncate(XTimeSpan.SECOND).toString();
 };
 
 /**
@@ -80,17 +75,16 @@ export const TimeSpan = ({
   const elapsed = useElapsed(elapsedSince);
 
   const exact = value == null ? null : new XTimeSpan(roundNumeric(value, precision));
-  const formatted = exact == null ? "" : formatTimeSpan(exact);
+  const formatted = exact == null ? "" : exact.toString();
   const shown =
     exact == null || resolution == null
       ? formatted
-      : formatTimeSpan(exact.truncate(resolution));
+      : exact.truncate(resolution).toString();
   const exactTooltip = elapsed == null && shown !== formatted ? formatted : undefined;
   // A unit finer than a second sets short spans, so the examples start short.
   const short = unit.lessThan(XTimeSpan.SECOND);
 
-  const language = useLanguage();
-  const suggest = (text: string) => suggestTimeSpans(text, language, unit);
+  const suggest = (text: string) => suggestTimeSpans(text, unit);
 
   const handleCommit = (span: XTimeSpan): void => {
     const next = Number(span.valueOf());
@@ -127,7 +121,7 @@ export const TimeSpan = ({
     >
       {({ value: span, reading }) => (
         <>
-          <span>{formatTimeSpan(span)}</span>
+          <span>{span.toString()}</span>
           <Text.Text
             level="small"
             color={9}

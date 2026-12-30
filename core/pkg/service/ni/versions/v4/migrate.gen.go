@@ -22,7 +22,7 @@ import (
 
 func autoMigrateAnalogReadConfig(ctx context.Context, old v3.AnalogReadConfig) (AnalogReadConfig, error) {
 	channels, err := lo.MapErr(old.Channels, func(v v3.AIChannel, _ int) (AIChannel, error) {
-		return autoMigrateAIChannel(ctx, v)
+		return MigrateAIChannel(ctx, v)
 	})
 	if err != nil {
 		return AnalogReadConfig{}, err
@@ -39,7 +39,7 @@ func autoMigrateAnalogWriteConfig(ctx context.Context, old v3.AnalogWriteConfig)
 		return AnalogWriteConfig{}, err
 	}
 	channels, err := lo.MapErr(old.Channels, func(v v3.AOChannel, _ int) (AOChannel, error) {
-		return autoMigrateAOChannel(ctx, v)
+		return MigrateAOChannel(ctx, v)
 	})
 	if err != nil {
 		return AnalogWriteConfig{}, err
@@ -114,7 +114,6 @@ func autoMigrateAIChannel(ctx context.Context, old v3.AIChannel) (AIChannel, err
 			BaseAIChannel: baseAIChannel,
 			MinMaxVal:     minMaxVal,
 			Terminal:      terminal,
-			CustomScale:   variant.CustomScale,
 		}}, nil
 	case v3.AIAccelChannel:
 		baseAIChannel, err := MigrateBaseAIChannel(ctx, variant.BaseAIChannel)
@@ -135,7 +134,6 @@ func autoMigrateAIChannel(ctx context.Context, old v3.AIChannel) (AIChannel, err
 			Terminal:          terminal,
 			Sensitivity:       variant.Sensitivity,
 			CurrentExcitation: variant.CurrentExcitation,
-			CustomScale:       variant.CustomScale,
 			Units:             variant.Units,
 			SensitivityUnits:  variant.SensitivityUnits,
 		}}, nil
@@ -153,7 +151,6 @@ func autoMigrateAIChannel(ctx context.Context, old v3.AIChannel) (AIChannel, err
 			MinMaxVal:         minMaxVal,
 			Bridge:            variant.Bridge,
 			VoltageExcitation: variant.VoltageExcitation,
-			CustomScale:       variant.CustomScale,
 			Units:             variant.Units,
 		}}, nil
 	case v3.AICurrentChannel:
@@ -173,47 +170,8 @@ func autoMigrateAIChannel(ctx context.Context, old v3.AIChannel) (AIChannel, err
 			BaseAIChannel:       baseAIChannel,
 			MinMaxVal:           minMaxVal,
 			Terminal:            terminal,
-			CustomScale:         variant.CustomScale,
 			ShuntResistorLoc:    variant.ShuntResistorLoc,
 			ExtShuntResistorVal: variant.ExtShuntResistorVal,
-		}}, nil
-	case v3.AIForceBridgeTableChannel:
-		baseAIChannel, err := MigrateBaseAIChannel(ctx, variant.BaseAIChannel)
-		if err != nil {
-			return AIChannel{}, err
-		}
-		minMaxVal, err := MigrateMinMaxVal(ctx, variant.MinMaxVal)
-		if err != nil {
-			return AIChannel{}, err
-		}
-		return AIChannel{Variant: AIForceBridgeTableChannel{
-			BaseAIChannel:     baseAIChannel,
-			MinMaxVal:         minMaxVal,
-			Bridge:            variant.Bridge,
-			VoltageExcitation: variant.VoltageExcitation,
-			Table:             variant.Table,
-			CustomScale:       variant.CustomScale,
-			Units:             variant.Units,
-			PhysicalUnits:     variant.PhysicalUnits,
-		}}, nil
-	case v3.AIForceBridgeTwoPointLinChannel:
-		baseAIChannel, err := MigrateBaseAIChannel(ctx, variant.BaseAIChannel)
-		if err != nil {
-			return AIChannel{}, err
-		}
-		minMaxVal, err := MigrateMinMaxVal(ctx, variant.MinMaxVal)
-		if err != nil {
-			return AIChannel{}, err
-		}
-		return AIChannel{Variant: AIForceBridgeTwoPointLinChannel{
-			BaseAIChannel:     baseAIChannel,
-			MinMaxVal:         minMaxVal,
-			Bridge:            variant.Bridge,
-			VoltageExcitation: variant.VoltageExcitation,
-			TwoPointLin:       variant.TwoPointLin,
-			CustomScale:       variant.CustomScale,
-			Units:             variant.Units,
-			PhysicalUnits:     variant.PhysicalUnits,
 		}}, nil
 	case v3.AIForceIEPEChannel:
 		baseAIChannel, err := MigrateBaseAIChannel(ctx, variant.BaseAIChannel)
@@ -234,7 +192,6 @@ func autoMigrateAIChannel(ctx context.Context, old v3.AIChannel) (AIChannel, err
 			Terminal:          terminal,
 			Sensitivity:       variant.Sensitivity,
 			CurrentExcitation: variant.CurrentExcitation,
-			CustomScale:       variant.CustomScale,
 			Units:             variant.Units,
 			SensitivityUnits:  variant.SensitivityUnits,
 		}}, nil
@@ -251,47 +208,8 @@ func autoMigrateAIChannel(ctx context.Context, old v3.AIChannel) (AIChannel, err
 			BaseAIChannel:     baseAIChannel,
 			Terminal:          terminal,
 			CurrentExcitation: variant.CurrentExcitation,
-			CustomScale:       variant.CustomScale,
 			MicSensitivity:    variant.MicSensitivity,
 			MaxSndPressLevel:  variant.MaxSndPressLevel,
-		}}, nil
-	case v3.AIPressureBridgeTableChannel:
-		baseAIChannel, err := MigrateBaseAIChannel(ctx, variant.BaseAIChannel)
-		if err != nil {
-			return AIChannel{}, err
-		}
-		minMaxVal, err := MigrateMinMaxVal(ctx, variant.MinMaxVal)
-		if err != nil {
-			return AIChannel{}, err
-		}
-		return AIChannel{Variant: AIPressureBridgeTableChannel{
-			BaseAIChannel:     baseAIChannel,
-			MinMaxVal:         minMaxVal,
-			Bridge:            variant.Bridge,
-			VoltageExcitation: variant.VoltageExcitation,
-			Table:             variant.Table,
-			CustomScale:       variant.CustomScale,
-			Units:             variant.Units,
-			PhysicalUnits:     variant.PhysicalUnits,
-		}}, nil
-	case v3.AIPressureBridgeTwoPointLinChannel:
-		baseAIChannel, err := MigrateBaseAIChannel(ctx, variant.BaseAIChannel)
-		if err != nil {
-			return AIChannel{}, err
-		}
-		minMaxVal, err := MigrateMinMaxVal(ctx, variant.MinMaxVal)
-		if err != nil {
-			return AIChannel{}, err
-		}
-		return AIChannel{Variant: AIPressureBridgeTwoPointLinChannel{
-			BaseAIChannel:     baseAIChannel,
-			MinMaxVal:         minMaxVal,
-			Bridge:            variant.Bridge,
-			VoltageExcitation: variant.VoltageExcitation,
-			TwoPointLin:       variant.TwoPointLin,
-			CustomScale:       variant.CustomScale,
-			Units:             variant.Units,
-			PhysicalUnits:     variant.PhysicalUnits,
 		}}, nil
 	case v3.AIResistanceChannel:
 		baseAIChannel, err := MigrateBaseAIChannel(ctx, variant.BaseAIChannel)
@@ -307,7 +225,6 @@ func autoMigrateAIChannel(ctx context.Context, old v3.AIChannel) (AIChannel, err
 			MinMaxVal:         minMaxVal,
 			Resistance:        variant.Resistance,
 			CurrentExcitation: variant.CurrentExcitation,
-			CustomScale:       variant.CustomScale,
 		}}, nil
 	case v3.AIRTDChannel:
 		baseAIChannel, err := MigrateBaseAIChannel(ctx, variant.BaseAIChannel)
@@ -340,7 +257,6 @@ func autoMigrateAIChannel(ctx context.Context, old v3.AIChannel) (AIChannel, err
 			BaseAIChannel:         baseAIChannel,
 			MinMaxVal:             minMaxVal,
 			VoltageExcitation:     variant.VoltageExcitation,
-			CustomScale:           variant.CustomScale,
 			StrainConfig:          variant.StrainConfig,
 			GageFactor:            variant.GageFactor,
 			InitialBridgeVoltage:  variant.InitialBridgeVoltage,
@@ -378,44 +294,6 @@ func autoMigrateAIChannel(ctx context.Context, old v3.AIChannel) (AIChannel, err
 			ThermocoupleType: variant.ThermocoupleType,
 			CJC:              cjc,
 		}}, nil
-	case v3.AITorqueBridgeTableChannel:
-		baseAIChannel, err := MigrateBaseAIChannel(ctx, variant.BaseAIChannel)
-		if err != nil {
-			return AIChannel{}, err
-		}
-		minMaxVal, err := MigrateMinMaxVal(ctx, variant.MinMaxVal)
-		if err != nil {
-			return AIChannel{}, err
-		}
-		return AIChannel{Variant: AITorqueBridgeTableChannel{
-			BaseAIChannel:     baseAIChannel,
-			MinMaxVal:         minMaxVal,
-			Bridge:            variant.Bridge,
-			VoltageExcitation: variant.VoltageExcitation,
-			Table:             variant.Table,
-			CustomScale:       variant.CustomScale,
-			Units:             variant.Units,
-			PhysicalUnits:     variant.PhysicalUnits,
-		}}, nil
-	case v3.AITorqueBridgeTwoPointLinChannel:
-		baseAIChannel, err := MigrateBaseAIChannel(ctx, variant.BaseAIChannel)
-		if err != nil {
-			return AIChannel{}, err
-		}
-		minMaxVal, err := MigrateMinMaxVal(ctx, variant.MinMaxVal)
-		if err != nil {
-			return AIChannel{}, err
-		}
-		return AIChannel{Variant: AITorqueBridgeTwoPointLinChannel{
-			BaseAIChannel:     baseAIChannel,
-			MinMaxVal:         minMaxVal,
-			Bridge:            variant.Bridge,
-			VoltageExcitation: variant.VoltageExcitation,
-			TwoPointLin:       variant.TwoPointLin,
-			CustomScale:       variant.CustomScale,
-			Units:             variant.Units,
-			PhysicalUnits:     variant.PhysicalUnits,
-		}}, nil
 	case v3.AIVelocityIEPEChannel:
 		baseAIChannel, err := MigrateBaseAIChannel(ctx, variant.BaseAIChannel)
 		if err != nil {
@@ -435,7 +313,6 @@ func autoMigrateAIChannel(ctx context.Context, old v3.AIChannel) (AIChannel, err
 			Terminal:          terminal,
 			Sensitivity:       variant.Sensitivity,
 			CurrentExcitation: variant.CurrentExcitation,
-			CustomScale:       variant.CustomScale,
 			Units:             variant.Units,
 			SensitivityUnits:  variant.SensitivityUnits,
 		}}, nil
@@ -458,7 +335,6 @@ func autoMigrateAIChannel(ctx context.Context, old v3.AIChannel) (AIChannel, err
 			Terminal:           terminal,
 			Sensitivity:        variant.Sensitivity,
 			VoltageExcitation:  variant.VoltageExcitation,
-			CustomScale:        variant.CustomScale,
 			Units:              variant.Units,
 			SensitivityUnits:   variant.SensitivityUnits,
 			ScaledByExcitation: variant.ScaledByExcitation,
@@ -481,7 +357,6 @@ func autoMigrateAIChannel(ctx context.Context, old v3.AIChannel) (AIChannel, err
 			MinMaxVal:        minMaxVal,
 			Terminal:         terminal,
 			Sensitivity:      variant.Sensitivity,
-			CustomScale:      variant.CustomScale,
 			Units:            variant.Units,
 			SensitivityUnits: variant.SensitivityUnits,
 		}}, nil
@@ -502,7 +377,6 @@ func autoMigrateAIChannel(ctx context.Context, old v3.AIChannel) (AIChannel, err
 			BaseAIChannel: baseAIChannel,
 			MinMaxVal:     minMaxVal,
 			Terminal:      terminal,
-			CustomScale:   variant.CustomScale,
 			Units:         variant.Units,
 		}}, nil
 	case v3.AICurrentRMSChannel:
@@ -522,28 +396,8 @@ func autoMigrateAIChannel(ctx context.Context, old v3.AIChannel) (AIChannel, err
 			BaseAIChannel:       baseAIChannel,
 			MinMaxVal:           minMaxVal,
 			Terminal:            terminal,
-			CustomScale:         variant.CustomScale,
 			ShuntResistorLoc:    variant.ShuntResistorLoc,
 			ExtShuntResistorVal: variant.ExtShuntResistorVal,
-		}}, nil
-	case v3.AIForceBridgePolynomialChannel:
-		baseAIChannel, err := MigrateBaseAIChannel(ctx, variant.BaseAIChannel)
-		if err != nil {
-			return AIChannel{}, err
-		}
-		minMaxVal, err := MigrateMinMaxVal(ctx, variant.MinMaxVal)
-		if err != nil {
-			return AIChannel{}, err
-		}
-		return AIChannel{Variant: AIForceBridgePolynomialChannel{
-			BaseAIChannel:     baseAIChannel,
-			MinMaxVal:         minMaxVal,
-			Bridge:            variant.Bridge,
-			VoltageExcitation: variant.VoltageExcitation,
-			BridgePolynomial:  variant.BridgePolynomial,
-			CustomScale:       variant.CustomScale,
-			Units:             variant.Units,
-			PhysicalUnits:     variant.PhysicalUnits,
 		}}, nil
 	case v3.AIFreqVoltageChannel:
 		baseAIChannel, err := MigrateBaseAIChannel(ctx, variant.BaseAIChannel)
@@ -557,28 +411,8 @@ func autoMigrateAIChannel(ctx context.Context, old v3.AIChannel) (AIChannel, err
 		return AIChannel{Variant: AIFreqVoltageChannel{
 			BaseAIChannel:  baseAIChannel,
 			MinMaxVal:      minMaxVal,
-			CustomScale:    variant.CustomScale,
 			ThresholdLevel: variant.ThresholdLevel,
 			Hysteresis:     variant.Hysteresis,
-		}}, nil
-	case v3.AIPressureBridgePolynomialChannel:
-		baseAIChannel, err := MigrateBaseAIChannel(ctx, variant.BaseAIChannel)
-		if err != nil {
-			return AIChannel{}, err
-		}
-		minMaxVal, err := MigrateMinMaxVal(ctx, variant.MinMaxVal)
-		if err != nil {
-			return AIChannel{}, err
-		}
-		return AIChannel{Variant: AIPressureBridgePolynomialChannel{
-			BaseAIChannel:     baseAIChannel,
-			MinMaxVal:         minMaxVal,
-			Bridge:            variant.Bridge,
-			VoltageExcitation: variant.VoltageExcitation,
-			BridgePolynomial:  variant.BridgePolynomial,
-			CustomScale:       variant.CustomScale,
-			Units:             variant.Units,
-			PhysicalUnits:     variant.PhysicalUnits,
 		}}, nil
 	case v3.AIThermistorIExChannel:
 		baseAIChannel, err := MigrateBaseAIChannel(ctx, variant.BaseAIChannel)
@@ -619,25 +453,6 @@ func autoMigrateAIChannel(ctx context.Context, old v3.AIChannel) (AIChannel, err
 			C:                 variant.C,
 			R1:                variant.R1,
 		}}, nil
-	case v3.AITorqueBridgePolynomialChannel:
-		baseAIChannel, err := MigrateBaseAIChannel(ctx, variant.BaseAIChannel)
-		if err != nil {
-			return AIChannel{}, err
-		}
-		minMaxVal, err := MigrateMinMaxVal(ctx, variant.MinMaxVal)
-		if err != nil {
-			return AIChannel{}, err
-		}
-		return AIChannel{Variant: AITorqueBridgePolynomialChannel{
-			BaseAIChannel:     baseAIChannel,
-			MinMaxVal:         minMaxVal,
-			Bridge:            variant.Bridge,
-			VoltageExcitation: variant.VoltageExcitation,
-			BridgePolynomial:  variant.BridgePolynomial,
-			CustomScale:       variant.CustomScale,
-			Units:             variant.Units,
-			PhysicalUnits:     variant.PhysicalUnits,
-		}}, nil
 	case v3.AIVoltageRMSChannel:
 		baseAIChannel, err := MigrateBaseAIChannel(ctx, variant.BaseAIChannel)
 		if err != nil {
@@ -655,7 +470,6 @@ func autoMigrateAIChannel(ctx context.Context, old v3.AIChannel) (AIChannel, err
 			BaseAIChannel: baseAIChannel,
 			MinMaxVal:     minMaxVal,
 			Terminal:      terminal,
-			CustomScale:   variant.CustomScale,
 		}}, nil
 	case v3.AIVoltageWithExcitChannel:
 		baseAIChannel, err := MigrateBaseAIChannel(ctx, variant.BaseAIChannel)
@@ -675,7 +489,6 @@ func autoMigrateAIChannel(ctx context.Context, old v3.AIChannel) (AIChannel, err
 			MinMaxVal:          minMaxVal,
 			Terminal:           terminal,
 			VoltageExcitation:  variant.VoltageExcitation,
-			CustomScale:        variant.CustomScale,
 			BridgeConfig:       variant.BridgeConfig,
 			ScaledByExcitation: variant.ScaledByExcitation,
 		}}, nil
@@ -703,11 +516,14 @@ func autoMigrateAOChannel(ctx context.Context, old v3.AOChannel) (AOChannel, err
 		if err != nil {
 			return AOChannel{}, err
 		}
+		commandedAOChannel, err := MigrateCommandedAOChannel(ctx, variant.CommandedAOChannel)
+		if err != nil {
+			return AOChannel{}, err
+		}
 		return AOChannel{Variant: AOCurrentChannel{
 			BaseAOChannel:      baseAOChannel,
 			MinMaxVal:          minMaxVal,
-			CustomScale:        variant.CustomScale,
-			CommandedAOChannel: variant.CommandedAOChannel,
+			CommandedAOChannel: commandedAOChannel,
 		}}, nil
 	case v3.AOFuncGenChannel:
 		baseAOChannel, err := MigrateBaseAOChannel(ctx, variant.BaseAOChannel)
@@ -730,11 +546,14 @@ func autoMigrateAOChannel(ctx context.Context, old v3.AOChannel) (AOChannel, err
 		if err != nil {
 			return AOChannel{}, err
 		}
+		commandedAOChannel, err := MigrateCommandedAOChannel(ctx, variant.CommandedAOChannel)
+		if err != nil {
+			return AOChannel{}, err
+		}
 		return AOChannel{Variant: AOVoltageChannel{
 			BaseAOChannel:      baseAOChannel,
 			MinMaxVal:          minMaxVal,
-			CustomScale:        variant.CustomScale,
-			CommandedAOChannel: variant.CommandedAOChannel,
+			CommandedAOChannel: commandedAOChannel,
 		}}, nil
 	default:
 		return AOChannel{}, errors.Newf("unknown AOChannel variant %T", variant)
@@ -756,7 +575,6 @@ func autoMigrateCIChannel(ctx context.Context, old v3.CIChannel) (CIChannel, err
 		}
 		return CIChannel{Variant: CIFrequencyChannel{
 			BaseCIChannel: baseCIChannel,
-			CustomScale:   variant.CustomScale,
 			MinMaxVal:     minMaxVal,
 			Units:         variant.Units,
 			Edge:          variant.Edge,
@@ -787,7 +605,6 @@ func autoMigrateCIChannel(ctx context.Context, old v3.CIChannel) (CIChannel, err
 		}
 		return CIChannel{Variant: CIPeriodChannel{
 			BaseCIChannel: baseCIChannel,
-			CustomScale:   variant.CustomScale,
 			MinMaxVal:     minMaxVal,
 			Units:         variant.Units,
 			StartingEdge:  variant.StartingEdge,
@@ -806,7 +623,6 @@ func autoMigrateCIChannel(ctx context.Context, old v3.CIChannel) (CIChannel, err
 		}
 		return CIChannel{Variant: CIPulseWidthChannel{
 			BaseCIChannel: baseCIChannel,
-			CustomScale:   variant.CustomScale,
 			MinMaxVal:     minMaxVal,
 			Units:         variant.Units,
 			StartingEdge:  variant.StartingEdge,
@@ -823,7 +639,6 @@ func autoMigrateCIChannel(ctx context.Context, old v3.CIChannel) (CIChannel, err
 		}
 		return CIChannel{Variant: CISemiPeriodChannel{
 			BaseCIChannel: baseCIChannel,
-			CustomScale:   variant.CustomScale,
 			MinMaxVal:     minMaxVal,
 			Units:         variant.Units,
 			Terminal:      variant.Terminal,
@@ -839,7 +654,6 @@ func autoMigrateCIChannel(ctx context.Context, old v3.CIChannel) (CIChannel, err
 		}
 		return CIChannel{Variant: CITwoEdgeSepChannel{
 			BaseCIChannel:  baseCIChannel,
-			CustomScale:    variant.CustomScale,
 			MinMaxVal:      minMaxVal,
 			Units:          variant.Units,
 			FirstEdge:      variant.FirstEdge,
@@ -858,7 +672,6 @@ func autoMigrateCIChannel(ctx context.Context, old v3.CIChannel) (CIChannel, err
 		}
 		return CIChannel{Variant: CIVelocityLinearChannel{
 			BaseCIChannel: baseCIChannel,
-			CustomScale:   variant.CustomScale,
 			MinMaxVal:     minMaxVal,
 			Units:         variant.Units,
 			DecodingType:  variant.DecodingType,
@@ -877,7 +690,6 @@ func autoMigrateCIChannel(ctx context.Context, old v3.CIChannel) (CIChannel, err
 		}
 		return CIChannel{Variant: CIVelocityAngularChannel{
 			BaseCIChannel: baseCIChannel,
-			CustomScale:   variant.CustomScale,
 			MinMaxVal:     minMaxVal,
 			Units:         variant.Units,
 			DecodingType:  variant.DecodingType,
@@ -892,7 +704,6 @@ func autoMigrateCIChannel(ctx context.Context, old v3.CIChannel) (CIChannel, err
 		}
 		return CIChannel{Variant: CIPositionLinearChannel{
 			BaseCIChannel: baseCIChannel,
-			CustomScale:   variant.CustomScale,
 			ZIndex:        variant.ZIndex,
 			Units:         variant.Units,
 			DecodingType:  variant.DecodingType,
@@ -908,7 +719,6 @@ func autoMigrateCIChannel(ctx context.Context, old v3.CIChannel) (CIChannel, err
 		}
 		return CIChannel{Variant: CIPositionAngularChannel{
 			BaseCIChannel: baseCIChannel,
-			CustomScale:   variant.CustomScale,
 			ZIndex:        variant.ZIndex,
 			Units:         variant.Units,
 			DecodingType:  variant.DecodingType,
@@ -928,7 +738,6 @@ func autoMigrateCIChannel(ctx context.Context, old v3.CIChannel) (CIChannel, err
 		}
 		return CIChannel{Variant: CIDutyCycleChannel{
 			BaseCIChannel: baseCIChannel,
-			CustomScale:   variant.CustomScale,
 			MinMaxVal:     minMaxVal,
 			ActiveEdge:    variant.ActiveEdge,
 			Terminal:      variant.Terminal,
@@ -1000,6 +809,15 @@ func autoMigrateBaseAOChannel(_ context.Context, old v3.BaseAOChannel) (BaseAOCh
 	return BaseAOChannel{
 		Key:      old.Key,
 		Disabled: old.Disabled,
+	}, nil
+}
+
+func autoMigrateCommandedAOChannel(_ context.Context, old v3.CommandedAOChannel) (CommandedAOChannel, error) {
+	return CommandedAOChannel{
+		CmdChannel:       old.CmdChannel,
+		StateChannel:     old.StateChannel,
+		CmdChannelName:   old.CmdChannelName,
+		StateChannelName: old.StateChannelName,
 	}, nil
 }
 

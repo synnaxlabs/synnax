@@ -92,11 +92,42 @@ type PlainReadEntry = v3.PlainReadEntry
 type SparkplugReadEntry = v3.SparkplugReadEntry
 
 // ReadConfig configures an MQTT read task, which subscribes to topics and Sparkplug B
-// tags on a broker device and writes their values to Synnax channels.
+// tags on a broker and writes their values to Synnax channels.
 type ReadConfig = v3.ReadConfig
 
 // BaseWriteTarget carries the fields every write target shares.
 type BaseWriteTarget = v3.BaseWriteTarget
+
+// WriteCommand is the command channel of a Sparkplug B write target.
+type WriteCommand = v3.WriteCommand
+
+// WriteCommandVariant is implemented by every WriteCommand variant.
+type WriteCommandVariant = v3.WriteCommandVariant
+
+// WriteCommandType is the "type" value that selects a variant of WriteCommand.
+type WriteCommandType = v3.WriteCommandType
+
+const (
+	// NoneWriteCommandType has no command channel. A deploy creates one with a default
+	// name and stores its key in a channel command.
+	NoneWriteCommandType WriteCommandType = v3.NoneWriteCommandType
+	// ChannelWriteCommandType sends the writes to an existing channel as commands.
+	ChannelWriteCommandType WriteCommandType = v3.ChannelWriteCommandType
+	// CreateWriteCommandType names a command channel that does not exist yet. A deploy
+	// creates it and stores its key in a channel command.
+	CreateWriteCommandType WriteCommandType = v3.CreateWriteCommandType
+)
+
+// NoneWriteCommand has no command channel. A deploy creates one with a default name and
+// stores its key in a channel command.
+type NoneWriteCommand = v3.NoneWriteCommand
+
+// ChannelWriteCommand sends the writes to an existing channel as commands.
+type ChannelWriteCommand = v3.ChannelWriteCommand
+
+// CreateWriteCommand names a command channel that does not exist yet. A deploy creates
+// it and stores its key in a channel command.
+type CreateWriteCommand = v3.CreateWriteCommand
 
 // WriteTarget is a single destination of an MQTT write task. The type field selects a
 // plain topic that publishes an ICD message or a Sparkplug B tag command.
@@ -144,9 +175,8 @@ const (
 	NoneEdgeCommandType EdgeCommandType = v3.NoneEdgeCommandType
 	// ChannelEdgeCommandType writes values written to the tag to an existing channel.
 	ChannelEdgeCommandType EdgeCommandType = v3.ChannelEdgeCommandType
-	// CreateEdgeCommandType names a command channel that does not exist yet. The
-	// Console creates it at configure and stores its key in a channel command. The Core
-	// refuses to configure a tag that still holds this command.
+	// CreateEdgeCommandType names a command channel that does not exist yet. A deploy
+	// creates it and stores its key in a channel command.
 	CreateEdgeCommandType EdgeCommandType = v3.CreateEdgeCommandType
 )
 
@@ -156,9 +186,8 @@ type NoneEdgeCommand = v3.NoneEdgeCommand
 // ChannelEdgeCommand writes values written to the tag to an existing channel.
 type ChannelEdgeCommand = v3.ChannelEdgeCommand
 
-// CreateEdgeCommand names a command channel that does not exist yet. The Console
-// creates it at configure and stores its key in a channel command. The Core refuses to
-// configure a tag that still holds this command.
+// CreateEdgeCommand names a command channel that does not exist yet. A deploy creates
+// it and stores its key in a channel command.
 type CreateEdgeCommand = v3.CreateEdgeCommand
 
 // EdgeTag is a single tag published by a Sparkplug B edge node task.

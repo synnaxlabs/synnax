@@ -110,7 +110,9 @@ var _ = Describe("Format String Compilation", func() {
 					},
 				)
 				Expect(exprType).To(Equal(types.String()))
-				Expect(bytecode).ToNot(BeEmpty())
+				Expect(bytecode).To(MatchOpcodes(
+					OpLocalGet, 0,
+				))
 			},
 		)
 
@@ -125,7 +127,11 @@ var _ = Describe("Format String Compilation", func() {
 					},
 				)
 				Expect(exprType).To(Equal(types.String()))
-				Expect(bytecode).ToNot(BeEmpty())
+				Expect(bytecode).To(MatchOpcodes(
+					OpLocalGet, 0,
+					OpI32Const, int32(0), OpI32Const, int32(1),
+					OpCall, uint32(0),
+				))
 			},
 		)
 	})
@@ -134,13 +140,25 @@ var _ = Describe("Format String Compilation", func() {
 		It("compiles literal + placeholder with concat", func(bCtx SpecContext) {
 			bytecode, exprType := compileWithAnalyzer(bCtx, `f"x={42}"`, nil)
 			Expect(exprType).To(Equal(types.String()))
-			Expect(bytecode).ToNot(BeEmpty())
+			Expect(bytecode).To(MatchOpcodes(
+				OpI32Const, int32(0), OpI32Const, int32(2),
+				OpCall, uint32(0),
+				OpI64Const, int64(42),
+				OpCall, uint32(1),
+				OpCall, uint32(2),
+			))
 		})
 
 		It("compiles placeholder + literal with concat", func(bCtx SpecContext) {
 			bytecode, exprType := compileWithAnalyzer(bCtx, `f"{42} done"`, nil)
 			Expect(exprType).To(Equal(types.String()))
-			Expect(bytecode).ToNot(BeEmpty())
+			Expect(bytecode).To(MatchOpcodes(
+				OpI64Const, int64(42),
+				OpCall, uint32(0),
+				OpI32Const, int32(0), OpI32Const, int32(5),
+				OpCall, uint32(1),
+				OpCall, uint32(2),
+			))
 		})
 
 		It(
@@ -148,7 +166,16 @@ var _ = Describe("Format String Compilation", func() {
 			func(bCtx SpecContext) {
 				bytecode, exprType := compileWithAnalyzer(bCtx, `f"{1} and {2}"`, nil)
 				Expect(exprType).To(Equal(types.String()))
-				Expect(bytecode).ToNot(BeEmpty())
+				Expect(bytecode).To(MatchOpcodes(
+					OpI64Const, int64(1),
+					OpCall, uint32(0),
+					OpI32Const, int32(0), OpI32Const, int32(5),
+					OpCall, uint32(1),
+					OpCall, uint32(2),
+					OpI64Const, int64(2),
+					OpCall, uint32(0),
+					OpCall, uint32(2),
+				))
 			},
 		)
 
@@ -159,13 +186,36 @@ var _ = Describe("Format String Compilation", func() {
 				nil,
 			)
 			Expect(exprType).To(Equal(types.String()))
-			Expect(bytecode).ToNot(BeEmpty())
+			Expect(bytecode).To(MatchOpcodes(
+				OpI64Const, int64(1),
+				OpCall, uint32(0),
+				OpI32Const, int32(0), OpI32Const, int32(2),
+				OpCall, uint32(1),
+				OpCall, uint32(2),
+				OpI32Const, int32(2),
+				OpI32Const, int32(2), OpI32Const, int32(3),
+				OpCall, uint32(3),
+				OpCall, uint32(2),
+				OpI32Const, int32(5), OpI32Const, int32(2),
+				OpCall, uint32(1),
+				OpCall, uint32(2),
+				OpF64Const, float64(3.14),
+				OpI32Const, int32(7), OpI32Const, int32(3),
+				OpCall, uint32(4),
+				OpCall, uint32(2),
+			))
 		})
 
 		It("compiles adjacent placeholders with no separator", func(bCtx SpecContext) {
 			bytecode, exprType := compileWithAnalyzer(bCtx, `f"{1}{2}"`, nil)
 			Expect(exprType).To(Equal(types.String()))
-			Expect(bytecode).ToNot(BeEmpty())
+			Expect(bytecode).To(MatchOpcodes(
+				OpI64Const, int64(1),
+				OpCall, uint32(0),
+				OpI64Const, int64(2),
+				OpCall, uint32(0),
+				OpCall, uint32(1),
+			))
 		})
 
 		It(
@@ -177,7 +227,16 @@ var _ = Describe("Format String Compilation", func() {
 					nil,
 				)
 				Expect(exprType).To(Equal(types.String()))
-				Expect(bytecode).ToNot(BeEmpty())
+				Expect(bytecode).To(MatchOpcodes(
+					OpI32Const, int32(0), OpI32Const, int32(6),
+					OpCall, uint32(0),
+					OpI64Const, int64(42),
+					OpCall, uint32(1),
+					OpCall, uint32(2),
+					OpI32Const, int32(6), OpI32Const, int32(6),
+					OpCall, uint32(0),
+					OpCall, uint32(2),
+				))
 			},
 		)
 
@@ -186,7 +245,19 @@ var _ = Describe("Format String Compilation", func() {
 			func(bCtx SpecContext) {
 				bytecode, exprType := compileWithAnalyzer(bCtx, "f`a={1}\nb={2}`", nil)
 				Expect(exprType).To(Equal(types.String()))
-				Expect(bytecode).ToNot(BeEmpty())
+				Expect(bytecode).To(MatchOpcodes(
+					OpI32Const, int32(0), OpI32Const, int32(2),
+					OpCall, uint32(0),
+					OpI64Const, int64(1),
+					OpCall, uint32(1),
+					OpCall, uint32(2),
+					OpI32Const, int32(2), OpI32Const, int32(3),
+					OpCall, uint32(0),
+					OpCall, uint32(2),
+					OpI64Const, int64(2),
+					OpCall, uint32(1),
+					OpCall, uint32(2),
+				))
 			},
 		)
 
@@ -195,7 +266,13 @@ var _ = Describe("Format String Compilation", func() {
 			func(bCtx SpecContext) {
 				bytecode, exprType := compileWithAnalyzer(bCtx, `rf"path\to\{42}"`, nil)
 				Expect(exprType).To(Equal(types.String()))
-				Expect(bytecode).ToNot(BeEmpty())
+				Expect(bytecode).To(MatchOpcodes(
+					OpI32Const, int32(0), OpI32Const, int32(8),
+					OpCall, uint32(0),
+					OpI64Const, int64(42),
+					OpCall, uint32(1),
+					OpCall, uint32(2),
+				))
 			},
 		)
 
@@ -208,7 +285,13 @@ var _ = Describe("Format String Compilation", func() {
 					nil,
 				)
 				Expect(exprType).To(Equal(types.String()))
-				Expect(bytecode).ToNot(BeEmpty())
+				Expect(bytecode).To(MatchOpcodes(
+					OpI32Const, int32(0), OpI32Const, int32(8),
+					OpCall, uint32(0),
+					OpI64Const, int64(42),
+					OpCall, uint32(1),
+					OpCall, uint32(2),
+				))
 			},
 		)
 	})

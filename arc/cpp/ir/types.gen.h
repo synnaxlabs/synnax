@@ -25,7 +25,25 @@
 #include "x/cpp/mem/indirect.h"
 
 #include "arc/cpp/types/types.gen.h"
-#include "arc/go/ir/pb/ir.pb.h"
+
+namespace arc::ir::pb {
+class Activation;
+class Authorities;
+class Body;
+class Edge;
+class Function;
+class Handle;
+class IR;
+class Member;
+class Node;
+class Scope;
+class Target;
+class TargetExitPayload;
+class TargetScopePayload;
+class TargetStepPayload;
+class TimeGroup;
+class Transition;
+}
 
 namespace arc::ir {
 
@@ -33,6 +51,7 @@ struct Handle;
 struct Body;
 struct Node;
 struct Authorities;
+struct TimeGroup;
 struct Function;
 struct Edge;
 struct Activation;
@@ -134,6 +153,22 @@ struct Authorities {
     to_proto() const;
     static std::pair<Authorities, x::errors::Error>
     from_proto(const ::arc::ir::pb::Authorities &pb);
+};
+
+/// @brief TimeGroup is a set of two or more channels that a program always writes
+/// together, so they share one time series.
+struct TimeGroup {
+    /// @brief channels are the keys of the channels of the group, in ascending order.
+    std::vector<std::uint32_t> channels;
+
+    static TimeGroup parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::arc::ir::pb::TimeGroup;
+    [[nodiscard]] std::pair<::arc::ir::pb::TimeGroup, x::errors::Error>
+    to_proto() const;
+    static std::pair<TimeGroup, x::errors::Error>
+    from_proto(const ::arc::ir::pb::TimeGroup &pb);
 };
 
 /// @brief ExitTarget leaves the scope and yields to its parent.
@@ -529,6 +564,10 @@ struct IR {
     /// always-live Scope whose strata mix module-scope reactive flow with top-level
     /// gated scopes.
     Scope root;
+    /// @brief time_groups contains the groups of channels that the program always
+    /// writes together, in ascending order of their first channel. A channel in no
+    /// group has a group of its own.
+    std::optional<std::vector<TimeGroup>> time_groups;
 
     static IR parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

@@ -9,14 +9,15 @@
 
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from freighter import Empty, UnaryClient
 from synnax.license.types_gen import Info
+from x.sensitive import SensitiveModel
 
 
-class _ActivateRequest(BaseModel):
-    key: str
+class _ActivateRequest(SensitiveModel):
+    key: str = Field(repr=False)
 
 
 class _DeactivateRequest(BaseModel):

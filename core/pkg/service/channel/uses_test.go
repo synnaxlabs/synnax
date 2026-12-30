@@ -33,6 +33,7 @@ var _ = Describe("Uses", func() {
 	// usesWithTag returns the uses of a channel that one record holds through a
 	// reference with the given tag.
 	usesWithTag := func(ctx SpecContext, tag uint8) ([][]channel.Use, error) {
+		GinkgoHelper()
 		// The holder has no generated codec, so the store encodes with msgpack.
 		db := DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
 		StartRun(db.Run)

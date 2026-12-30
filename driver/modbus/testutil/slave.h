@@ -18,6 +18,8 @@
 #include <mutex>
 #include <random>
 #include <set>
+#include <string>
+#include <system_error>
 #include <thread>
 #include <unordered_map>
 #include <vector>
@@ -116,6 +118,8 @@ class Slave {
     std::size_t accepted_connections = 0;
     /// @brief set to ask the server loop to close every client connection.
     std::atomic<bool> drop_requested{false};
+    /// @brief whether server_loop runs. It ends before stop when select fails.
+    std::atomic<bool> serving{false};
     /// @brief the line of a serial slave. Held open so that it outlives each client.
     PseudoTerminal terminal;
 
@@ -155,6 +159,29 @@ class Slave {
             if (pair.first > max_addr) { max_addr = pair.first; }
         }
         return max_addr;
+    }
+
+    /// @brief formats each of values below count into the registers of table that
+    /// start at its address.
+    static void fill_registers(
+        const std::string &label,
+        const std::unordered_map<int, x::telem::SampleValue> &values,
+        const int count,
+        uint16_t *table
+    ) {
+        for (const auto &[addr, value]: values) {
+            if (addr >= count) continue;
+            auto dt = x::telem::DataType::infer(value);
+            LOG(INFO) << label << "[" << addr << "]: inferred type=" << dt.name()
+                      << " density=" << dt.density()
+                      << " dest_size=" << ((dt.density() + 1) / 2);
+            std::vector<uint16_t> dest((dt.density() + 1) / 2);
+            if (const auto
+                    err = util::format_register(value, dest.data(), dt, false, false))
+                LOG(FATAL) << err;
+            for (size_t i = 0; i < dest.size(); i++)
+                table[addr + i] = dest[i];
+        }
     }
 
     /// @returns a mapping that holds the configured values, or nullptr on failure.
@@ -221,45 +248,18 @@ class Slave {
         for (const auto &[addr, value]: this->config.discrete_inputs)
             if (addr < nb_input_bits) mb_mapping->tab_input_bits[addr] = value ? 1 : 0;
 
-        for (const auto &[addr, value]: this->config.holding_registers)
-            if (addr < nb_registers) {
-                auto dt = x::telem::DataType::infer(value);
-                LOG(INFO) << "Holding register[" << addr
-                          << "]: inferred type=" << dt.name()
-                          << " density=" << dt.density()
-                          << " dest_size=" << ((dt.density() + 1) / 2);
-                std::vector<uint16_t> dest((dt.density() + 1) / 2);
-                if (const auto err = util::format_register(
-                        value,
-                        dest.data(),
-                        dt,
-                        false,
-                        false
-                    ))
-                    LOG(FATAL) << err;
-                for (size_t i = 0; i < dest.size(); i++)
-                    mb_mapping->tab_registers[addr + i] = dest[i];
-            }
-
-        for (const auto &[addr, value]: this->config.input_registers)
-            if (addr < nb_input_registers) {
-                auto dt = x::telem::DataType::infer(value);
-                LOG(INFO) << "Input register[" << addr
-                          << "]: inferred type=" << dt.name()
-                          << " density=" << dt.density()
-                          << " dest_size=" << ((dt.density() + 1) / 2);
-                std::vector<uint16_t> dest((dt.density() + 1) / 2);
-                if (const auto err = util::format_register(
-                        value,
-                        dest.data(),
-                        dt,
-                        false,
-                        false
-                    ))
-                    LOG(FATAL) << err;
-                for (size_t i = 0; i < dest.size(); i++)
-                    mb_mapping->tab_input_registers[addr + i] = dest[i];
-            }
+        fill_registers(
+            "Holding register",
+            this->config.holding_registers,
+            nb_registers,
+            mb_mapping->tab_registers
+        );
+        fill_registers(
+            "Input register",
+            this->config.input_registers,
+            nb_input_registers,
+            mb_mapping->tab_input_registers
+        );
         return mb_mapping;
     }
 
@@ -397,7 +397,8 @@ class Slave {
             const int ready = select(fd_max + 1, &rd_set, nullptr, nullptr, &timeout);
             if (ready == -1) {
                 if (errno == EINTR) continue;
-                LOG(ERROR) << "Select error: " << strerror(errno);
+                LOG(ERROR) << "Select error: "
+                           << std::generic_category().message(errno);
                 break;
             }
 
@@ -419,7 +420,8 @@ class Slave {
                     );
 
                     if (new_fd == -1) {
-                        LOG(ERROR) << "Accept error: " << strerror(errno);
+                        LOG(ERROR) << "Accept error: "
+                                   << std::generic_category().message(errno);
                         continue;
                     }
 
@@ -453,13 +455,14 @@ class Slave {
             }
         }
 
+        serving = false;
         LOG(INFO) << "Server loop exiting";
     }
 
 public:
     /// @brief Create a new Modbus TCP or RTU slave with the given configuration
     /// @param config The slave configuration
-    explicit Slave(const SlaveConfig &config):
+    explicit Slave(const SlaveConfig &config = {}):
         running(false), host(config.host), port_number(config.port), config(config) {
         // A serial slave reads and writes the pseudo-terminal it opens at start, so the
         // device name and line settings of its context go unused.
@@ -516,6 +519,7 @@ public:
             this->released = false;
         }
         running = true;
+        serving = !this->config.serial;
 
         server_thread = std::thread([this] {
             if (this->config.serial)
@@ -666,7 +670,7 @@ public:
     void drop_connections() {
         if (this->config.serial) return;
         drop_requested = true;
-        while (drop_requested && running)
+        while (drop_requested && serving)
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
 };

@@ -24,6 +24,7 @@ import {
   ContiguityError,
   ControlError,
   DisconnectedError,
+  DiskFullError,
   ExpiredLicenseError,
   InProgressError,
   InternalError,
@@ -212,6 +213,15 @@ describe("error", () => {
       expect(decoded?.message).toEqual(
         "a request with this idempotency key is in progress",
       );
+    });
+
+    test("decodes a write that the Core refused for its full disk", () => {
+      const decoded = errors.decode({
+        type: "sy.storage.full",
+        data: "the disk is full: no space left on device",
+      });
+      expect(decoded?.constructor).toBe(DiskFullError);
+      expect(decoded?.message).toEqual("the disk is full: no space left on device");
     });
 
     test("decodes a unique violation of the Core as a plain query error", () => {

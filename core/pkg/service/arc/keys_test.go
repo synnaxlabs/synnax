@@ -27,11 +27,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	"github.com/synnaxlabs/x/crdt"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -51,19 +51,10 @@ var _ = Describe("Compile keys", Ordered, func() {
 			Source: arc.Source{Variant: arc.TextSource{Text: text.Text{Raw: raw}}},
 		}
 	}
-	retrieve := func(ctx SpecContext, key arc.Key) arc.Base {
-		GinkgoHelper()
-		var a arc.Arc
-		Expect(svc.NewRetrieve().
-			Where(arc.MatchKeys(key)).
-			Entry(&a).
-			Exec(ctx, db)).To(Succeed())
-		return a.Base()
-	}
 	// lists returns the stored reads and writes of the Arc with key.
 	lists := func(ctx SpecContext, key arc.Key) func() [2][]channel.Key {
 		return func() [2][]channel.Key {
-			b := retrieve(ctx, key)
+			b := retrieveArc(ctx, key).Base()
 			return [2][]channel.Key{b.Reads, b.Writes}
 		}
 	}
@@ -78,25 +69,8 @@ var _ = Describe("Compile keys", Ordered, func() {
 	// overwrite replaces the text of the Arc with key by raw.
 	overwrite := func(ctx SpecContext, key arc.Key, raw string) {
 		GinkgoHelper()
-		doc := textOf(retrieve(ctx, key)).Doc
 		editor++
-		client := crdt.New(editor)
-		client.Load(doc.Inserts, doc.Deletes)
-		deletes := client.Delete(0, client.Len())
-		inserts := client.Insert(0, raw)
-		acts := make([]arc.Action, 0, len(deletes)+len(inserts))
-		for _, op := range deletes {
-			acts = append(
-				acts,
-				arc.NewDeleteCharAction(arc.DeleteCharPayload{ID: op.ID}),
-			)
-		}
-		for _, op := range inserts {
-			acts = append(acts, arc.NewInsertCharAction(arc.InsertCharPayload{
-				ID: op.ID, Origin: op.Origin, Side: op.Side, Char: op.Char,
-			}))
-		}
-		Expect(dispatch(ctx, key, "ck", acts)).To(Succeed())
+		replaceText(ctx, retrieveArc(ctx, key).Base(), editor, "ck", raw)
 	}
 	configHash := func(ctx SpecContext, key task.Key) func() string {
 		return func() string {
@@ -477,9 +451,7 @@ sequence main() {
 	It("Should name an Arc and its task as uses of a channel and keep both after the "+
 		"channel is deleted", func(ctx SpecContext) {
 		ch := channel.Channel{Name: "ck_gone", Virtual: true, DataType: telem.Float64T}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, db, channelSvc, &ch)
 		a := createArc(
 			ctx,
 			arc.TypeAutomation,
@@ -502,9 +474,7 @@ sequence main() {
 		"made again under its name and the Core restarts", func(ctx SpecContext) {
 		gone := channel.Channel{Name: "ck_again", DataType: telem.Float64T}
 		gone.Virtual = true
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &gone)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, db, channelSvc, &gone)
 		a := createArc(
 			ctx,
 			arc.TypeAutomation,
@@ -566,9 +536,7 @@ sequence main() {
 				DataType: telem.Float64T,
 				Group:    &plant.Key,
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, &held)
-			})).To(Succeed())
+			channeltestutil.Create(ctx, db, channelSvc, &held)
 			m := createArc(ctx, arc.TypeModule, textBase(
 				p+"_pumps",
 				"export func f() f64 { return "+p+"_pt }",
@@ -611,9 +579,7 @@ sequence main() {
 				DataType: telem.Float64T,
 				Group:    &plant.Key,
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, &held)
-			})).To(Succeed())
+			channeltestutil.Create(ctx, db, channelSvc, &held)
 			m := createArc(ctx, arc.TypeModule, textBase(
 				"cm_pumps",
 				"export func f() f64 { return cm_plant.cm_pt }",

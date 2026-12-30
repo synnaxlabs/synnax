@@ -35,6 +35,7 @@ var _ = Describe("DataType", func() {
 		Entry("bytes", v0.BytesT, v0.UnknownDensity),
 		Entry("json", v0.JSONT, v0.UnknownDensity),
 		Entry("boolean", v0.BooleanT, v0.Bit8),
+		Entry("video", v0.VideoT, v0.UnknownDensity),
 	)
 
 	DescribeTable("IsVariable", func(dataType v0.DataType, expected bool) {
@@ -56,5 +57,16 @@ var _ = Describe("DataType", func() {
 		Entry("bytes", v0.BytesT, true),
 		Entry("json", v0.JSONT, true),
 		Entry("boolean", v0.BooleanT, false),
+		Entry("video", v0.VideoT, true),
+	)
+
+	DescribeTable("HasKeyframes", func(dataType v0.DataType, expected bool) {
+		Expect(dataType.HasKeyframes()).To(Equal(expected))
+	},
+		Entry("float64", v0.Float64T, false),
+		Entry("string", v0.StringT, false),
+		Entry("bytes", v0.BytesT, false),
+		Entry("json", v0.JSONT, false),
+		Entry("video", v0.VideoT, true),
 	)
 })

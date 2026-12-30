@@ -32,12 +32,12 @@ export const CLEAR_SELECTION_COMMAND = "log_clear_selection";
 /** Pauses or resumes the scrolling of the log. */
 export const HOLD_COMMAND = "log_toggle_hold";
 
-// Holds the count of lines that streamed in since the enclosing log paused.
-const [NewLinesContext, useNewLines] = context.create({
-  defaultValue: 0,
-  displayName: "Log.NewLines",
+// Holds whether lines streamed in that the enclosing paused log has not shown.
+const [UnseenContext, useUnseen] = context.create({
+  defaultValue: false,
+  displayName: "Log.Unseen",
 });
-export { useNewLines };
+export { useUnseen };
 
 const toText = (lines: log.Line[]): string => lines.map((l) => l.text).join("\n");
 
@@ -76,7 +76,7 @@ export interface BaseProps extends UseProps, Omit<Flex.BoxProps, "color"> {
 
 export const Base = ({
   aetherKey,
-  font,
+  look,
   className,
   visible,
   channelNamesHidden,
@@ -85,7 +85,6 @@ export const Base = ({
   timeZone,
   channels,
   emptyContent = EMPTY_CONTENT,
-  color,
   telem,
   extraContextMenuItems,
   undoRedo,
@@ -98,14 +97,13 @@ export const Base = ({
 }: BaseProps): ReactElement | null => {
   const { state, setState, methods } = use({
     aetherKey,
-    font,
+    look,
     visible,
     channelNamesHidden,
     timestampsHidden,
     timestampPrecision,
     timeZone,
     channels,
-    color,
     telem,
     hold,
     onHold,
@@ -113,7 +111,7 @@ export const Base = ({
     onLeave,
   });
 
-  const { scrolling, empty, loading, blank, selectionStart, selectionEnd, newLines } =
+  const { scrolling, empty, loading, blank, selectionStart, selectionEnd, unseen } =
     state;
 
   const resizeRef = Canvas.useRegion((b) => setState((s) => ({ ...s, region: b })));
@@ -281,9 +279,7 @@ export const Base = ({
         {loading && !blank && (
           <Icon.Loading aria-label="Loading" className={CSS.BE("log", "loading")} />
         )}
-        <NewLinesContext value={newLines}>
-          {empty ? emptyContent : children}
-        </NewLinesContext>
+        <UnseenContext value={unseen}>{empty ? emptyContent : children}</UnseenContext>
       </div>
     </Menu.ContextMenu>
   );

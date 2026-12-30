@@ -102,6 +102,7 @@ var _ = Describe("Fields", func() {
 		}},
 	}}}
 	names := func(t *resolution.Table) []string {
+		GinkgoHelper()
 		form, ok := t.MustGet("auth.Session").Form.(resolution.StructForm)
 		Expect(ok).To(BeTrue())
 		names := make([]string, len(form.Fields))
@@ -115,6 +116,12 @@ var _ = Describe("Fields", func() {
 		Expect(names(omit.Fields(table, "ts"))).To(Equal([]string{"key", "secret"}))
 		Expect(names(omit.Fields(table, "cpp", "pb"))).
 			To(Equal([]string{"key", "hash"}))
+	})
+
+	It("Should keep the constants", func() {
+		constants := []resolution.Constant{{Name: "Units"}}
+		stripped := omit.Fields(&resolution.Table{Constants: constants}, "ts")
+		Expect(stripped.Constants).To(Equal(constants))
 	})
 
 	It("Should not modify the source table", func() {

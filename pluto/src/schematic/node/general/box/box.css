@@ -15,10 +15,31 @@
        pointer-events React Flow sets inline on nodes */
     pointer-events: none !important;
 
-    .react-flow__resize-control,
-    .pluto-grid__item[data-droppable] {
+    .react-flow__resize-control {
         pointer-events: auto;
     }
+}
+
+/* The child selector outranks the bounds a thumbnail puts on a whole drawing. */
+.pluto-box > .pluto-box__drawing {
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    pointer-events: none;
+}
+
+.pluto-box path {
+    stroke: none;
+}
+
+.pluto-box__ring {
+    fill: var(--pluto-symbol-display);
+}
+
+/* The schematic fills the tint while the box is selected. */
+.pluto-box__tint {
+    fill: none;
 }
 
 .pluto-box-frame {

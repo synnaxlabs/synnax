@@ -44,7 +44,7 @@ class AuthoritySchematicOverride(ArcCase, ConsoleCase):
     authority 255 overrides the Arc's per-channel claim at 210, and the Arc
     resumes when the schematic releases. A schematic holding control at the
     default authority 1 must NOT block the Arc's per-channel claim, since the
-    claim must cover the command channel's index, which the schematic holds."""
+    claim must cover the time of the command channel, which the schematic holds."""
 
     arc_source = ARC_PER_CHANNEL_PRESS_SOURCE
     arc_name_prefix = "ArcSchematic"
@@ -82,8 +82,8 @@ class AuthoritySchematicOverride(ArcCase, ConsoleCase):
 
         # Phase 2: Acquire at the untouched default authority 1. The Arc's
         # per-channel claim at 210 must keep commanding the valve while the
-        # schematic holds control, including the command channel's index, which
-        # the schematic holds too.
+        # schematic holds control, including the time of the command channel,
+        # which the schematic holds too.
         self.log("Acquiring schematic control at the default authority")
         schematic.acquire_control()
         self._schematic_controlled = True

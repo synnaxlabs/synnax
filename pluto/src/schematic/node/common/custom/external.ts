@@ -8,26 +8,25 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/schematic/node/common/custom/builtin";
+export * from "@/schematic/node/common/custom/definition";
 export * from "@/schematic/node/common/custom/Drawing";
-export type { Reading } from "@/schematic/node/common/custom/motion";
 export {
   MotionProvider,
   useMotionContext,
 } from "@/schematic/node/common/custom/MotionProvider";
 export {
-  applies,
-  drawn,
+  type Found,
   GRAY_ROLE_NAMES,
   grayOf,
   isStateless,
-  matched,
   type Paint,
   type StatelessParams,
-  type StateValues,
   UNNAMED_VALUES,
+  useEntries,
   usePaints,
   type UsePaintsParams,
-  useUnmatched,
   type Value,
 } from "@/schematic/node/common/custom/paint";
 export * from "@/schematic/node/common/custom/render";
+export * from "@/schematic/node/common/custom/specCache";
+export * from "@/schematic/node/common/custom/state";

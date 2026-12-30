@@ -159,6 +159,18 @@ func main() {
 			// Line 1: x i32 := 42
 		})
 
+		It("should jump to the declaration of a second name for a parameter", func(
+			ctx SpecContext,
+		) {
+			OpenArcDocument(server, ctx, uri, `stage watch(run sequence) {
+    r := run
+    r
+}`)
+			locations := Definition(server, ctx, uri, 2, 4)
+			Expect(locations).To(HaveLen(1))
+			Expect(locations[0].Range.Start.Line).To(Equal(uint32(1)))
+		})
+
 		It("should jump to stateful variable declaration", func(ctx SpecContext) {
 			content := `func counter() u32 {
     count u32 $= 0
@@ -193,21 +205,6 @@ func main() {
 				Expect(locations[0].Range.End.Character).To(Equal(uint32(12)))
 			},
 		)
-
-		It("should jump to a dashed variable declaration", func(ctx SpecContext) {
-			server = MustSucceed(lsp.New(lsp.Config{
-				NewRoot:          func() *symbol.Symbol { return NewRoot(nil) },
-				AllowDashedNames: true,
-			}))
-			server.SetClient(&MockClient{})
-			OpenArcDocument(server, ctx, uri, "func test() {\n"+
-				"    ox-pt-1 f64 := 1.0\n"+
-				"    y := ox-pt-1 + 1.0\n"+
-				"}")
-			locations := Definition(server, ctx, uri, 2, 13)
-			Expect(locations).To(HaveLen(1))
-			Expect(locations[0].Range.Start.Line).To(Equal(uint32(1)))
-		})
 	})
 
 	Describe("Parameter Definitions", func() {
@@ -270,6 +267,39 @@ func main() {
 			locations := Definition(server, ctx, uri, 1, 0) // Empty line
 			Expect(locations).To(BeNil())
 		})
+
+		DescribeTable("should return nil in a comment or the text of a string",
+			func(ctx SpecContext, content string, line, char uint32) {
+				OpenArcDocument(server, ctx, uri, content)
+				Expect(Definition(server, ctx, uri, line, char)).To(BeNil())
+			},
+			Entry(
+				"a variable in a string",
+				"func test() {\n    x := 1\n    s := \"x\"\n}",
+				uint32(2), uint32(10),
+			),
+			Entry(
+				"a variable in a comment",
+				"func test() {\n    x := 1\n    // x\n}",
+				uint32(2), uint32(7),
+			),
+			Entry(
+				"a variable at the end of a comment",
+				"func test() {\n    x := 1\n    // x\n}",
+				uint32(2), uint32(8),
+			),
+		)
+
+		It("should jump to a variable from just after its name in a placeholder",
+			func(ctx SpecContext) {
+				OpenArcDocument(
+					server, ctx, uri, "func f() {\n    x := 1\n    s := f\"{x} x\"\n}",
+				)
+				locations := Definition(server, ctx, uri, 2, 13)
+				Expect(locations).To(HaveLen(1))
+				Expect(locations[0].Range.Start.Line).To(Equal(uint32(1)))
+			},
+		)
 	})
 
 	Describe("GlobalResolver", func() {

@@ -7,11 +7,11 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import os
 import subprocess
 from pathlib import Path
 
 import pytest
+from scripts_common import stub_env, write_stubs
 
 SCRIPT = Path(__file__).resolve().parents[1] / "push_preview_images.sh"
 
@@ -20,10 +20,18 @@ SHA = "a" * 40
 IMAGE = f"{REGISTRY}/synnax-preview:pr-12-{SHA}-99-2"
 COMMIT = "b" * 40
 
-# Logs each call, and fails a load while the file "load_fails" exists.
+# Logs each call, and fails a load while the file "load_fails" exists. The file
+# "push_fails" holds the number of pushes that fail before one passes.
 FAKE_DOCKER = """#!/usr/bin/env bash
 echo "docker $*" >> "$FAKE_DIR/calls"
 if [[ $1 == load && -f "$FAKE_DIR/load_fails" ]]; then exit 1; fi
+if [[ $1 == push && -f "$FAKE_DIR/push_fails" ]]; then
+    left=$(< "$FAKE_DIR/push_fails")
+    if ((left > 0)); then
+        echo $((left - 1)) > "$FAKE_DIR/push_fails"
+        exit 1
+    fi
+fi
 """
 
 
@@ -32,26 +40,23 @@ class Runner:
 
     def __init__(self, path: Path) -> None:
         self.path = path
-        bin_dir = path / "bin"
-        bin_dir.mkdir()
-        fake = bin_dir / "docker"
-        fake.write_text(FAKE_DOCKER)
-        fake.chmod(0o755)
+        bin_dir = write_stubs(
+            path / "bin", {"docker": FAKE_DOCKER, "sleep": "#!/bin/sh\n"}
+        )
         (path / "calls").touch()
         self.output = path / "output"
         self.output.touch()
-        self.env = {
-            **os.environ,
-            "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
-            "FAKE_DIR": str(path),
-            "GITHUB_OUTPUT": str(self.output),
-            "REGISTRY": REGISTRY,
-            "IMAGES": str(path / "images"),
-            "PR": "12",
-            "SHA": SHA,
-            "GITHUB_RUN_ID": "99",
-            "GITHUB_RUN_ATTEMPT": "2",
-        }
+        self.env = stub_env(
+            bin_dir,
+            FAKE_DIR=str(path),
+            GITHUB_OUTPUT=str(self.output),
+            REGISTRY=REGISTRY,
+            IMAGES=str(path / "images"),
+            PR="12",
+            SHA=SHA,
+            GITHUB_RUN_ID="99",
+            GITHUB_RUN_ATTEMPT="2",
+        )
 
     def run(self, **env: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
@@ -126,6 +131,24 @@ class TestPushPreviewImages:
         (runner.path / "load_fails").touch()
         assert runner.run().returncode != 0
         assert runner.pushes() == []
+
+    def test_should_push_again_after_the_registry_fails(self, runner: Runner) -> None:
+        (runner.path / "push_fails").write_text("2")
+        result = runner.run()
+        assert result.returncode == 0, result.stderr
+        assert runner.pushes() == [
+            *[f"docker push --quiet {IMAGE}"] * 3,
+            f"docker push --quiet {IMAGE}-sample",
+        ]
+        assert runner.outputs()["image"] == IMAGE
+
+    def test_should_fail_after_three_failed_pushes(self, runner: Runner) -> None:
+        (runner.path / "push_fails").write_text("3")
+        result = runner.run()
+        assert result.returncode != 0
+        assert f"Could not push {IMAGE} after 3 attempts" in result.stderr
+        assert runner.pushes() == [f"docker push --quiet {IMAGE}"] * 3
+        assert runner.outputs() == {}
 
     def test_should_push_the_devices_image_when_the_driver_was_found(
         self, runner: Runner

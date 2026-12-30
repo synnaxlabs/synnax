@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/oracle/domain/key"
 	"github.com/synnaxlabs/oracle/domain/omit"
 	"github.com/synnaxlabs/oracle/domain/resource"
+	"github.com/synnaxlabs/oracle/domain/sensitive"
 	"github.com/synnaxlabs/oracle/domain/validation"
 	"github.com/synnaxlabs/oracle/internal/casing"
 	"github.com/synnaxlabs/oracle/plugin"
@@ -343,18 +344,9 @@ func (p *Plugin) renderFile(
 
 	p.addSortedDecls(data, structs, dependentTypeDefs, unions)
 
-	var buf bytes.Buffer
-	if err := fileTemplate.Execute(&buf, data); err != nil {
+	content, err := executeFile(data)
+	if err != nil {
 		return nil, nil, err
-	}
-	// A shared Where helper holds the and, or, and not schemas, so the file can lose
-	// the last use of the x zod import that their schemas added.
-	if data.sharedWhere && !usesZodNamespace.Match(stripImports(buf.Bytes())) {
-		data.RemoveImport(xImportPath(data, "zod"), "zod")
-		buf.Reset()
-		if err := fileTemplate.Execute(&buf, data); err != nil {
-			return nil, nil, err
-		}
 	}
 	if len(data.missingIncludes) > 0 {
 		missing := data.missingIncludes.Slice()
@@ -365,7 +357,25 @@ func (p *Plugin) renderFile(
 			strings.Join(missing, ", "),
 		)
 	}
-	return buf.Bytes(), data.Conflicts(), nil
+	return content, data.Conflicts(), nil
+}
+
+// executeFile renders data with the file template.
+func executeFile(data *templateData) ([]byte, error) {
+	var buf bytes.Buffer
+	if err := fileTemplate.Execute(&buf, data); err != nil {
+		return nil, err
+	}
+	// A shared Where helper holds the and, or, and not schemas, so the file can lose
+	// the last use of the x zod import that their schemas added.
+	if data.sharedWhere && !usesZodNamespace.Match(stripImports(buf.Bytes())) {
+		data.RemoveImport(xImportPath(data, "zod"), "zod")
+		buf.Reset()
+		if err := fileTemplate.Execute(&buf, data); err != nil {
+			return nil, err
+		}
+	}
+	return buf.Bytes(), nil
 }
 
 // addSortedDecls adds the declarations of structs, typeDefs, and unions to data, sorted
@@ -759,6 +769,28 @@ func isExtendBase(entry resolution.Type, table *resolution.Table) bool {
 	return false
 }
 
+// processStructTypeParams sets the type parameters of sd from form and adds the
+// import that a primitive constraint needs.
+func (p *Plugin) processStructTypeParams(
+	sd *structData,
+	form resolution.StructForm,
+	table *resolution.Table,
+	data *templateData,
+) {
+	p.processTypeParams(sd, form.TypeParams, table, data)
+	for _, tp := range sd.TypeParams {
+		if tp.IsPrimitiveConstrained {
+			addXImport(data, xImport{name: "numeric", submodule: "numeric"})
+			break
+		}
+	}
+	if sd.IsGeneric {
+		sd.IsPrimitiveConstrainedGeneric = allPrimitiveConstrainedWithDefaults(
+			sd.TypeParams,
+		)
+	}
+}
+
 func (p *Plugin) processStruct(
 	entry resolution.Type,
 	table *resolution.Table,
@@ -795,18 +827,7 @@ func (p *Plugin) processStruct(
 	if extendsUnion(&sd, form, table, data) {
 		return sd
 	}
-	p.processTypeParams(&sd, form.TypeParams, table, data)
-	for _, tp := range sd.TypeParams {
-		if tp.IsPrimitiveConstrained {
-			addXImport(data, xImport{name: "numeric", submodule: "numeric"})
-			break
-		}
-	}
-	if sd.IsGeneric {
-		sd.IsPrimitiveConstrainedGeneric = allPrimitiveConstrainedWithDefaults(
-			sd.TypeParams,
-		)
-	}
+	p.processStructTypeParams(&sd, form, table, data)
 
 	// A domain removal (-@domain) cannot be expressed through Zod extend/omit chaining
 	// — the parent schema still carries the domain — so flatten via UnifiedFields, as
@@ -851,7 +872,7 @@ func lessThanRefines(t resolution.Type, table *resolution.Table) string {
 		name := FieldName(f.Name)
 		fmt.Fprintf(
 			&b,
-			".refine((v) => v.%s < v.%s, { path: [%q], message: %s })",
+			".refine((v) => v.%s < v.%s, { path: [%q], error: %s })",
 			name, FieldName(lt.Field), name, strconv.Quote(message),
 		)
 	}
@@ -876,7 +897,7 @@ func samplesPerReadRefine(t resolution.Type) string {
 	sampleRate, streamRate := FieldName(rule.SampleRate), FieldName(rule.StreamRate)
 	return fmt.Sprintf(
 		".refine((v) => v.%s <= 0 || Math.floor(v.%s / v.%s) * "+
-			"Math.max(%s.length, 1) <= %d, { path: [%q], message: %s })",
+			"Math.max(%s.length, 1) <= %d, { path: [%q], error: %s })",
 		streamRate, sampleRate, streamRate, items, rule.Max, sampleRate,
 		strconv.Quote(rule.Message()),
 	)
@@ -1092,11 +1113,16 @@ func (p *Plugin) processExtendingFields(
 		sd.OmittedFields = append(sd.OmittedFields, FieldName(f))
 	}
 	parentFields := make(map[string]resolution.Field)
+	// parentClears holds the fields whose schema in the parent parses null as absent.
+	parentClears := make(set.Set[string])
 	for _, extendsRef := range form.Extends {
 		parentType, _, _ := resolution.Dealias(extendsRef, table)
 		for _, pf := range resolution.UnifiedFields(parentType, table) {
 			if _, exists := parentFields[pf.Name]; !exists {
 				parentFields[pf.Name] = pf // First parent wins
+				if pf.Optional && data.patched.clears(pf, parentType) {
+					parentClears.Add(pf.Name)
+				}
 			}
 		}
 	}
@@ -1106,10 +1132,13 @@ func (p *Plugin) processExtendingFields(
 			// The omit below drops the parent's rules, so restate them.
 			field = resolution.MergeOverrideField(parentField, field)
 		}
-		if existsInParent && isFieldUnchanged(parentField, field) {
+		// The parent's schema refuses the null of a field that only this struct clears.
+		inheritable := existsInParent && (!field.Optional ||
+			!data.patched.clears(field, entry) || parentClears.Contains(field.Name))
+		if inheritable && isFieldUnchanged(parentField, field) {
 			continue
 		}
-		if existsInParent && isOnlyOptionalityChange(parentField, field) {
+		if inheritable && isOnlyOptionalityChange(parentField, field) {
 			sd.PartialFields = append(
 				sd.PartialFields,
 				fieldData{TSName: FieldName(field.Name)},
@@ -1265,6 +1294,9 @@ func isFieldUnchanged(parent, child resolution.Field) bool {
 	if hasPreserveKeys(parent) != hasPreserveKeys(child) {
 		return false
 	}
+	if sensitive.IsField(parent) != sensitive.IsField(child) {
+		return false
+	}
 	if domain.GetStringFromField(parent, "ts", "pick") !=
 		domain.GetStringFromField(child, "ts", "pick") {
 		return false
@@ -1349,6 +1381,9 @@ func isOnlyOptionalityChange(parent, child resolution.Field) bool {
 		return false
 	}
 	if hasPreserveKeys(parent) != hasPreserveKeys(child) {
+		return false
+	}
+	if sensitive.IsField(parent) != sensitive.IsField(child) {
 		return false
 	}
 	return sameRules(parent, child) && sameBaseType(parent.Type, child.Type)
@@ -1679,17 +1714,15 @@ func (p *Plugin) processTypeParam(
 			tpd.DefaultValue = defaultValueToTS(tp.Default.Name)
 		}
 		if tpd.IsPrimitiveConstrained {
-			tpd.BareDefault = primitiveToBareTS(tp.Default.Name)
+			tpd.BareDefault = Primitive(tp.Default.Name)
 		}
 	}
 	return tpd
 }
 
-// primitiveToBareTS maps an Oracle primitive name to its bare TypeScript type
-// (e.g. number, bigint, string, boolean) for use in interface signatures of
-// primitive-constrained generics. Returns the empty string for primitives with
-// no bare-TS mapping.
-func primitiveToBareTS(name string) string {
+// Primitive returns the TypeScript type of the values of the Oracle primitive name,
+// such as number for uint8, or "" for a primitive with no plain TypeScript type.
+func Primitive(name string) string {
 	switch name {
 	case "string", "uuid":
 		return "string"
@@ -1717,7 +1750,9 @@ var typeParamMappings = map[string]typeParamMapping{
 	"int32":     {zodType: "z.ZodNumber", zodValue: "z.number()"},
 	"int64":     {zodType: "z.ZodNumber", zodValue: "z.number()"},
 	"uint8":     {zodType: "z.ZodNumber", zodValue: "z.number()"},
+	"uint12":    {zodType: "z.ZodNumber", zodValue: "z.number()"},
 	"uint16":    {zodType: "z.ZodNumber", zodValue: "z.number()"},
+	"uint20":    {zodType: "z.ZodNumber", zodValue: "z.number()"},
 	"uint32":    {zodType: "z.ZodNumber", zodValue: "z.number()"},
 	"uint64":    {zodType: "z.ZodNumber", zodValue: "z.number()"},
 	"float32":   {zodType: "z.ZodNumber", zodValue: "z.number()"},
@@ -1856,8 +1891,9 @@ func isForwardReference(
 	return checkRef(t)
 }
 
-// overrideSchema sets the schemas of a field with a `@ts type` override.
-func (p *Plugin) overrideSchema(
+// overrideTypes sets the Zod, TypeScript, and Zod schema types of fd to the type that
+// the @ts type override of field names.
+func (p *Plugin) overrideTypes(
 	fd *fieldData,
 	field resolution.Field,
 	parentType resolution.Type,
@@ -1892,6 +1928,19 @@ func (p *Plugin) overrideSchema(
 		fd.TSType = primitiveToTS(primitive)
 		fd.ZodSchemaType = primitiveToZodSchemaType(primitive)
 	}
+}
+
+// overrideSchema sets the schemas of a field with a `@ts type` override.
+func (p *Plugin) overrideSchema(
+	fd *fieldData,
+	field resolution.Field,
+	parentType resolution.Type,
+	typeOverride string,
+	table *resolution.Table,
+	data *templateData,
+	needsTypeImports bool,
+) {
+	p.overrideTypes(fd, field, parentType, typeOverride, table, data, needsTypeImports)
 	// The override replaces the schema of every type in the chain, so the field applies
 	// all of their rules. The override names the element type of an array field, so the
 	// rules apply to the element. A fixed-size array then takes its tuple here, and its
@@ -1996,28 +2045,27 @@ func (p *Plugin) fieldSchema(
 	}
 }
 
-// wrapArray wraps the element schemas of an array field in an array schema.
-func (p *Plugin) wrapArray(
-	fd *fieldData,
-	field resolution.Field,
-	table *resolution.Table,
+// arrayChecks returns the .array() call of a list of tsType with the checks of rules.
+// label names the list in an error message.
+func arrayChecks(
+	tsType string,
+	rules *validation.Rules,
+	label string,
 	data *templateData,
-) {
+) string {
 	var b strings.Builder
 	b.WriteString(".array()")
-	rules := validation.Parse(field.Domains["validate"])
-	label := casing.Label(field.Name)
 	switch {
 	case rules.MinLength == nil:
 	case *rules.MinLength == 1:
 		// A minimum length of 1 refuses only an empty list, so it reads as required.
-		fmt.Fprintf(&b, ".min(1, %s)", tsStringLiteral(label+" is required"))
+		fmt.Fprintf(&b, ".min(1, %s)", literal.TSString(label+" is required"))
 	default:
 		fmt.Fprintf(
 			&b,
 			".min(%d, %s)",
 			*rules.MinLength,
-			tsStringLiteral(fmt.Sprintf(
+			literal.TSString(fmt.Sprintf(
 				"%s must hold at least %d items",
 				label,
 				*rules.MinLength,
@@ -2029,7 +2077,7 @@ func (p *Plugin) wrapArray(
 		fmt.Fprintf(
 			&b,
 			`.check(zod.uniqueBy<%s, "%s">("%s", () => "must be unique"))`,
-			fd.TSType,
+			tsType,
 			FieldName(key),
 			FieldName(key),
 		)
@@ -2037,18 +2085,30 @@ func (p *Plugin) wrapArray(
 	if rules.Increasing != nil {
 		addXImport(data, xImport{name: "zod", submodule: "zod"})
 		if key := *rules.Increasing; key == "" {
-			fmt.Fprintf(&b, `.check(zod.increasing((item: %s) => item))`, fd.TSType)
+			fmt.Fprintf(&b, `.check(zod.increasing((item: %s) => item))`, tsType)
 		} else {
 			fmt.Fprintf(
 				&b,
 				`.check(zod.increasing((item: %s) => item.%s, "%s"))`,
-				fd.TSType,
+				tsType,
 				FieldName(key),
 				FieldName(key),
 			)
 		}
 	}
-	array := b.String()
+	return b.String()
+}
+
+// wrapArray wraps the element schemas of an array field in an array schema.
+func (p *Plugin) wrapArray(
+	fd *fieldData,
+	field resolution.Field,
+	table *resolution.Table,
+	data *templateData,
+) {
+	rules := validation.Parse(field.Domains["validate"])
+	label := casing.Label(field.Name)
+	array := arrayChecks(fd.TSType, rules, label, data)
 	arraySchema := fmt.Sprintf("z.ZodArray<%s>", fd.ZodSchemaType)
 	if _, drops := resolution.DropUnknownElem(field.Type, table); drops {
 		// dropUnknown builds the array itself, so only the checks after .array() stay.
@@ -2071,7 +2131,7 @@ func (p *Plugin) wrapArray(
 		if rules.MinLength == nil {
 			fd.ZodType += fmt.Sprintf(
 				".min(1, %s)",
-				tsStringLiteral(label+" is required"),
+				literal.TSString(label+" is required"),
 			)
 		}
 		fd.ZodSchemaType = arraySchema
@@ -2233,32 +2293,33 @@ func (p *Plugin) processField(
 		fd.ZodType = fmt.Sprintf("%s.pick({ %s: true })", fd.ZodType, camel)
 		fd.TSType = fmt.Sprintf("Pick<%s, %q>", fd.TSType, camel)
 	}
-	// A type-param field takes its case markers on the fallback alone, before an
+	// A type-param field takes its marks on the fallback alone, before an
 	// optional wrap covers the caller's schema too.
 	clears := data.patched.clears(field, parentType)
 	if field.Type.IsTypeParam() {
-		wrapCase(&fd, field, data)
+		wrapMarks(&fd, field, data)
 		p.wrapCollection(&fd, field, clears, table, data)
 	} else {
 		p.wrapCollection(&fd, field, clears, table, data)
-		wrapCase(&fd, field, data)
+		wrapMarks(&fd, field, data)
 	}
 	return fd
 }
 
-// wrapCase applies the case markers of field to the fallback of fd's schema.
-func wrapCase(fd *fieldData, field resolution.Field, data *templateData) {
+// wrapMarks applies the schema marks of field to the fallback of fd's schema.
+func wrapMarks(fd *fieldData, field resolution.Field, data *templateData) {
 	for _, m := range []struct {
-		on     bool
-		format string
+		on          bool
+		pkg, format string
 	}{
-		{hasPreserveCase(field), "caseconv.preserveCase(%s)"},
-		{hasPreserveKeys(field), "caseconv.preserveKeys(%s)"},
+		{hasPreserveCase(field), "caseconv", "caseconv.preserveCase(%s)"},
+		{hasPreserveKeys(field), "caseconv", "caseconv.preserveKeys(%s)"},
+		{sensitive.IsField(field), "zod", "zod.sensitive(%s)"},
 	} {
 		if !m.on {
 			continue
 		}
-		addXImport(data, xImport{name: "caseconv", submodule: "caseconv"})
+		addXImport(data, xImport{name: m.pkg, submodule: m.pkg})
 		param, fallback := splitTypeParam(fd.ZodType)
 		fd.ZodType = param + fmt.Sprintf(m.format, fallback)
 	}
@@ -3207,7 +3268,7 @@ func applyBytesRules(
 // names the field in the message. On a required field the check skips an empty value,
 // which reports only that it is required.
 func lengthParams(fieldName string, required bool) string {
-	label := tsStringLiteral(casing.Label(fieldName))
+	label := literal.TSString(casing.Label(fieldName))
 	if required {
 		return fmt.Sprintf(", { label: %s, when: zod.filled }", label)
 	}
@@ -3291,8 +3352,20 @@ func applyStringRules(
 			params,
 		)
 	}
+	return applyPattern(zodType, rules, required, data)
+}
+
+// applyPattern adds the pattern rule of rules to zodType. A required string checks the
+// pattern only when it is filled.
+func applyPattern(
+	zodType string,
+	rules *validation.Rules,
+	required bool,
+	data *templateData,
+) string {
 	switch {
 	case rules.Pattern == nil:
+		return zodType
 	case required:
 		// Zod's .regex takes no when, so the check is a refine.
 		message := "must match " + *rules.Pattern
@@ -3300,23 +3373,22 @@ func applyStringRules(
 			message = *rules.PatternMessage
 		}
 		addXImport(data, xImport{name: "zod", submodule: "zod"})
-		zodType = fmt.Sprintf(
+		return fmt.Sprintf(
 			"%s.refine((v) => %s.test(v), { error: %s, when: zod.filled })",
 			zodType,
 			regexLiteral(*rules.Pattern),
-			tsStringLiteral(message),
+			literal.TSString(message),
 		)
 	case rules.PatternMessage != nil:
-		zodType = fmt.Sprintf(
+		return fmt.Sprintf(
 			"%s.regex(%s, %s)",
 			zodType,
 			regexLiteral(*rules.Pattern),
-			tsStringLiteral(*rules.PatternMessage),
+			literal.TSString(*rules.PatternMessage),
 		)
 	default:
-		zodType = fmt.Sprintf("%s.regex(%s)", zodType, regexLiteral(*rules.Pattern))
+		return fmt.Sprintf("%s.regex(%s)", zodType, regexLiteral(*rules.Pattern))
 	}
-	return zodType
 }
 
 // regexLiteral renders pattern as a JavaScript regex literal with the u flag, so it
@@ -3531,28 +3603,14 @@ func (p *Plugin) applyDefault(
 		return fmt.Sprintf(
 			"%s.default(%s)",
 			zodType,
-			tsStringLiteral(defaultVal.StringValue),
+			literal.TSString(defaultVal.StringValue),
 		), false
-	case resolution.ValueKindInt:
-		return intDefault(
-				zodType,
-				defaultVal.IntValue,
-				typeRef,
-				table,
-				data,
-				tsTypeOverride,
-			),
-			false
-	case resolution.ValueKindFloat:
-		return floatDefault(
-				zodType,
-				defaultVal.FloatValue,
-				typeRef,
-				table,
-				data,
-				tsTypeOverride,
-			),
-			false
+	case resolution.ValueKindInt, resolution.ValueKindFloat:
+		return fmt.Sprintf(
+			"%s.default(%s)",
+			zodType,
+			p.tsDefaultLiteral(typeRef, defaultVal, table, data, tsTypeOverride),
+		), false
 	case resolution.ValueKindBool:
 		return fmt.Sprintf("%s.default(%t)", zodType, defaultVal.BoolValue), false
 	case resolution.ValueKindIdent:
@@ -3564,53 +3622,74 @@ func (p *Plugin) applyDefault(
 			data,
 			isString,
 		)
-	case resolution.ValueKindArray:
-		method := arrayDefaultMethod(defaultVal)
-		return fmt.Sprintf(
-			"%s.%s(%s)",
-			zodType,
-			method,
-			p.tsDefaultLiteral(typeRef, defaultVal, table, data, tsTypeOverride),
-		), method == "prefault"
-	case resolution.ValueKindStruct:
-		// .prefault re-parses the literal, so a partial value a caller supplies is
-		// merged with each field's own default rather than rejected.
-		return fmt.Sprintf(
-			"%s.prefault(%s)",
-			zodType,
-			p.tsDefaultLiteral(typeRef, defaultVal, table, data, tsTypeOverride),
-		), true
+	case resolution.ValueKindArray, resolution.ValueKindStruct:
+		literal := p.tsDefaultLiteral(typeRef, defaultVal, table, data, tsTypeOverride)
+		return literalDefault(zodType, defaultVal, literal)
 	default:
 		panic(fmt.Sprintf("unknown value kind %d", defaultVal.Kind))
 	}
 }
 
-func intDefault(
+// literalDefault adds literal, the rendered array or struct defaultVal, to zodType as
+// a default, and reports whether the default is a prefault.
+func literalDefault(
 	zodType string,
+	defaultVal resolution.ExpressionValue,
+	literal string,
+) (string, bool) {
+	if defaultVal.Kind == resolution.ValueKindArray {
+		method := arrayDefaultMethod(defaultVal)
+		return fmt.Sprintf("%s.%s(%s)", zodType, method, literal), method == "prefault"
+	}
+	// .prefault re-parses the literal, so a partial value a caller supplies is merged
+	// with each field's own default rather than rejected.
+	return fmt.Sprintf("%s.prefault(%s)", zodType, literal), true
+}
+
+// intDefaultLiteral renders the integer default value as a value of the TypeScript
+// type that the schema of typeRef outputs.
+func intDefaultLiteral(
 	value int64,
 	typeRef resolution.TypeRef,
 	table *resolution.Table,
 	data *templateData,
 	tsTypeOverride string,
 ) string {
-	expr, ok := "", false
 	if tsTypeOverride == "" && !isStringTyped(typeRef, table, tsTypeOverride) {
-		expr, ok = tsTelemNumericDefault(
+		if expr, ok := tsTelemNumericDefault(
 			typeRef,
 			table,
 			data,
 			strconv.FormatInt(value, 10),
 			value == 0,
-		)
+		); ok {
+			return expr
+		}
 	}
-	if ok {
-		return fmt.Sprintf("%s.default(%s)", zodType, expr)
+	return intLiteral(value, typeRef, table, tsTypeOverride)
+}
+
+// floatDefaultLiteral renders the float default value as a value of the TypeScript
+// type that the schema of typeRef outputs.
+func floatDefaultLiteral(
+	value float64,
+	typeRef resolution.TypeRef,
+	table *resolution.Table,
+	data *templateData,
+	tsTypeOverride string,
+) string {
+	if tsTypeOverride == "" {
+		if expr, ok := tsTelemNumericDefault(
+			typeRef,
+			table,
+			data,
+			fmt.Sprintf("%g", value),
+			value == 0,
+		); ok {
+			return expr
+		}
 	}
-	return fmt.Sprintf(
-		"%s.default(%s)",
-		zodType,
-		intLiteral(value, typeRef, table, tsTypeOverride),
-	)
+	return literal.Float(value)
 }
 
 // intLiteral renders value as a literal of the TypeScript type that the schema of
@@ -3624,36 +3703,12 @@ func intLiteral(
 	// A uint64 surfaced as a string (e.g. Key uint64 { @ts type string }) takes string
 	// input, so an integer default must be emitted as a string literal.
 	if isStringTyped(typeRef, table, tsTypeOverride) {
-		return tsStringLiteral(strconv.FormatInt(value, 10))
+		return literal.TSString(strconv.FormatInt(value, 10))
 	}
 	if isBigInt(typeRef, table, tsTypeOverride) {
 		return strconv.FormatInt(value, 10) + "n"
 	}
 	return strconv.FormatInt(value, 10)
-}
-
-func floatDefault(
-	zodType string,
-	value float64,
-	typeRef resolution.TypeRef,
-	table *resolution.Table,
-	data *templateData,
-	tsTypeOverride string,
-) string {
-	expr, ok := "", false
-	if tsTypeOverride == "" {
-		expr, ok = tsTelemNumericDefault(
-			typeRef,
-			table,
-			data,
-			fmt.Sprintf("%g", value),
-			value == 0,
-		)
-	}
-	if ok {
-		return fmt.Sprintf("%s.default(%s)", zodType, expr)
-	}
-	return fmt.Sprintf("%s.default(%s)", zodType, literal.Float(value))
 }
 
 // identDefault appends an identifier default such as now, create, an enum member, or a
@@ -3733,41 +3788,6 @@ func tsTelemNumericDefault(
 	return fmt.Sprintf("new %s(%s)", name, literal), true
 }
 
-// tsStringLiteral renders a Go string as a double-quoted TypeScript string
-// literal. Unlike Go's %q verb, supplementary-plane code points (> U+FFFF) are
-// emitted as a surrogate pair (\uD8xx\uDCxx) rather than \U0001XXXX, which is
-// not valid JavaScript/TypeScript syntax.
-func tsStringLiteral(s string) string {
-	var b strings.Builder
-	b.WriteByte('"')
-	for _, r := range s {
-		switch r {
-		case '"':
-			b.WriteString(`\"`)
-		case '\\':
-			b.WriteString(`\\`)
-		case '\n':
-			b.WriteString(`\n`)
-		case '\r':
-			b.WriteString(`\r`)
-		case '\t':
-			b.WriteString(`\t`)
-		default:
-			switch {
-			case r < 0x20:
-				fmt.Fprintf(&b, `\u%04X`, r)
-			case r > 0xFFFF:
-				v := r - 0x10000
-				fmt.Fprintf(&b, `\u%04X\u%04X`, 0xD800+(v>>10), 0xDC00+(v&0x3FF))
-			default:
-				b.WriteRune(r)
-			}
-		}
-	}
-	b.WriteByte('"')
-	return b.String()
-}
-
 // tsDefaultLiteral renders a default value as a TypeScript literal. typeRef is the
 // declared type of the value, used to resolve enum variants, array element types, and
 // nested struct field types. Arrays and structs recurse.
@@ -3780,11 +3800,11 @@ func (p *Plugin) tsDefaultLiteral(
 ) string {
 	switch val.Kind {
 	case resolution.ValueKindString:
-		return tsStringLiteral(val.StringValue)
+		return literal.TSString(val.StringValue)
 	case resolution.ValueKindInt:
-		return intLiteral(val.IntValue, typeRef, table, tsTypeOverride)
+		return intDefaultLiteral(val.IntValue, typeRef, table, data, tsTypeOverride)
 	case resolution.ValueKindFloat:
-		return literal.Float(val.FloatValue)
+		return floatDefaultLiteral(val.FloatValue, typeRef, table, data, tsTypeOverride)
 	case resolution.ValueKindBool:
 		return strconv.FormatBool(val.BoolValue)
 	case resolution.ValueKindIdent:
@@ -3870,18 +3890,23 @@ func arrayElementType(
 }
 
 // structFieldsByName resolves typeRef to a struct type and maps its unified
-// fields by unqualified name. It returns an empty map when typeRef does not
-// resolve to a struct.
+// fields, with the type arguments of typeRef bound, by unqualified name. It returns an
+// empty map when typeRef does not resolve to a struct.
 func structFieldsByName(
 	typeRef resolution.TypeRef,
 	table *resolution.Table,
 ) map[string]resolution.Field {
 	out := map[string]resolution.Field{}
-	resolved, _, ok := resolution.Dealias(typeRef, table)
+	resolved, structRef, ok := resolution.Dealias(typeRef, table)
 	if !ok {
 		return out
 	}
+	args := resolution.TypeArgMap(
+		resolution.TypeParams(resolved.Form),
+		structRef.TypeArgs,
+	)
 	for _, f := range resolution.UnifiedFields(resolved, table) {
+		f.Type = resolution.SubstituteTypeRef(f.Type, args)
 		out[f.Name] = f
 	}
 	return out
@@ -3892,7 +3917,7 @@ func (p *Plugin) enumVariantToTS(ev validation.EnumVariant, data *templateData) 
 	// runtime object to dot into. Emit the raw string literal instead; only numeric
 	// enums get the `Type.variant` form, since those emit as TS runtime enums.
 	if form, ok := ev.Type.Form.(resolution.EnumForm); ok && !form.IsIntEnum {
-		return tsStringLiteral(ev.Variant.StringValue())
+		return literal.TSString(ev.Variant.StringValue())
 	}
 	enumName := domain.GetName(ev.Type, "ts")
 	variantRef := fmt.Sprintf("%s.%s", enumName, ev.Variant.Name)
@@ -3961,22 +3986,11 @@ type resourceData struct {
 }
 
 func primitiveZeroValue(primitive string) string {
-	switch primitive {
-	case "uuid", "string":
-		return `""`
-	case "bool":
-		return "false"
-	case "int8",
-		"int16",
-		"int32",
-		"int64",
-		"uint8",
-		"uint16",
-		"uint32",
-		"uint64",
-		"float32",
-		"float64":
+	switch primitiveToTS(primitive) {
+	case "number":
 		return "0"
+	case "boolean":
+		return "false"
 	default:
 		return `""`
 	}
@@ -4101,8 +4115,6 @@ type enumValueData struct {
 
 var templateFuncs = template.FuncMap{
 	"camelCase": casing.CamelAcronym,
-	"title":     lo.Capitalize,
-	"lower":     strings.ToLower,
 	"pluralUpper": func(name string) string {
 		s := strings.ToUpper(lo.SnakeCase(name))
 		if strings.HasSuffix(s, "S") {
