@@ -180,13 +180,11 @@ var _ = Describe("MultiListener", func() {
 		// A first server holds the port on every interface, the same way the second
 		// binds it.
 		occupier := run(server.Config{
-			Debug:     new(false),
 			Security:  server.SecurityConfig{Insecure: new(true)},
 			Listeners: []server.Listener{{Address: localhost}},
 		})
 		occupiedAddr := occupier.Addresses()[0]
 		Expect(server.Open(ctx, server.Config{
-			Debug:    new(false),
 			Security: server.SecurityConfig{Insecure: new(true)},
 			Listeners: []server.Listener{
 				{Address: localhost},
@@ -219,7 +217,6 @@ var _ = Describe("MultiListener", func() {
 					Skip("no non-loopback IPv4 interface")
 				}
 				s := run(server.Config{
-					Debug:    new(false),
 					Security: server.SecurityConfig{Insecure: new(true)},
 					Listeners: []server.Listener{
 						{Address: localhost, Loopback: loopback},
@@ -236,7 +233,6 @@ var _ = Describe("MultiListener", func() {
 		serveLoopback := func(addr xnet.Address, rec *listenRecorder) *server.Server {
 			GinkgoHelper()
 			return run(server.Config{
-				Debug:    new(false),
 				Security: server.SecurityConfig{Insecure: new(true)},
 				Listeners: []server.Listener{
 					{Address: addr, Loopback: true},
@@ -268,7 +264,6 @@ var _ = Describe("MultiListener", func() {
 					return req + 1, nil
 				})
 			s := run(server.Config{
-				Debug:    new(false),
 				Security: server.SecurityConfig{Insecure: new(false)},
 				Listeners: []server.Listener{{
 					Address:  localhost,

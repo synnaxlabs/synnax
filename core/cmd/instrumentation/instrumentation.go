@@ -45,20 +45,16 @@ func Configure(copies ...io.Writer) (
 
 func configureLogger(copies []io.Writer) (*alamos.Logger, func() error, error) {
 	var (
-		verbose = viper.GetBool(FlagVerbose)
-		debug   = viper.GetBool(FlagDebug)
-		opts    = []zap.Option{
+		debug = viper.GetBool(FlagVerbose) || viper.GetBool(FlagDebug)
+		opts  = []zap.Option{
 			zap.AddStacktrace(zap.ErrorLevel),
 			zap.AddCaller(),
 		}
 		consoleEncoderConfig = zap.NewProductionEncoderConfig()
-		level                = lo.Ternary(verbose, zap.DebugLevel, zap.InfoLevel)
+		level                = lo.Ternary(debug, zap.DebugLevel, zap.InfoLevel)
 		errs                 = api.NewErrorCodec()
 		closeLog             = func() error { return nil }
 	)
-	if debug {
-		opts = append(opts, zap.Development())
-	}
 
 	consoleEncoderConfig.EncodeLevel = zapcore.CapitalColorLevelEncoder
 	consoleEncoderConfig.EncodeTime = zapcore.TimeEncoderOfLayout("01-02 15:04:05.000")

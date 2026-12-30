@@ -245,8 +245,16 @@ The folder that holds the file secrets of the Core and its embedded Driver.
 
 <Field.Item name="--debug" env="SYNNAX_DEBUG">
 
-Serves a metrics page and profiling routes to every network with no login, and turns on
-development logging. Do not use it in production. For debug logs, use `--verbose`.
+Sets the log level of the Core and its embedded Driver to debug. For debug logs from the
+Core only, use `--verbose`.
+
+</Field.Item>
+
+<Field.Item name="--profiler-port" type="int" default="0" env="SYNNAX_PROFILER_PORT">
+
+The port on `127.0.0.1` where the Core serves Go profiles under `/debug/pprof/`. The
+profiler has no login, so every program on the computer of the Core can read it, and
+other computers cannot. Zero serves no profiler.
 
 </Field.Item>
 

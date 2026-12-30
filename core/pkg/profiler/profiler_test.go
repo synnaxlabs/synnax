@@ -1,0 +1,99 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package profiler_test
+
+import (
+	"context"
+	"net"
+	"net/http"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/synnax/pkg/profiler"
+	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
+)
+
+var _ = Describe("Server", func() {
+	open := func(ctx context.Context) *profiler.Server {
+		GinkgoHelper()
+		s := MustSucceed(profiler.Open(ctx, profiler.Config{Port: new(uint16(0))}))
+		DeferCleanup(func(ctx context.Context) { Expect(s.Close(ctx)).To(Succeed()) })
+		return s
+	}
+	// run runs s until the spec ends or the caller calls stop, which waits for Run.
+	run := func(ctx context.Context, s *profiler.Server) (stop func()) {
+		runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+		done := make(chan error, 1)
+		go func() { done <- s.Run(runCtx) }()
+		stopped := false
+		stop = func() {
+			GinkgoHelper()
+			if stopped {
+				return
+			}
+			stopped = true
+			cancel()
+			Eventually(done).Should(Receive(BeNil()))
+		}
+		DeferCleanup(stop)
+		return stop
+	}
+	get := func(ctx context.Context, url string) int {
+		GinkgoHelper()
+		req := MustSucceed(http.NewRequestWithContext(ctx, http.MethodGet, url, nil))
+		client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
+		res := MustSucceed(client.Do(req))
+		Expect(res.Body.Close()).To(Succeed())
+		return res.StatusCode
+	}
+
+	DescribeTable("Should serve the profiles but not the arguments of the process",
+		func(ctx SpecContext, path string, status int) {
+			s := open(ctx)
+			run(ctx, s)
+			Expect(get(ctx, "http://"+s.Address()+path)).To(Equal(status))
+		},
+		Entry("the index", "/debug/pprof/", http.StatusOK),
+		Entry("a named profile", "/debug/pprof/goroutine", http.StatusOK),
+		Entry("the symbols", "/debug/pprof/symbol", http.StatusOK),
+		Entry("the arguments", "/debug/pprof/cmdline", http.StatusNotFound),
+		Entry("another path", "/", http.StatusNotFound),
+	)
+
+	It("Should bind only the loopback interface", func(ctx SpecContext) {
+		host, _, err := net.SplitHostPort(open(ctx).Address())
+		Expect(err).ToNot(HaveOccurred())
+		Expect(net.ParseIP(host).IsLoopback()).To(BeTrue())
+	})
+
+	It("Should not open without a port", func(ctx SpecContext) {
+		Expect(profiler.Open(ctx)).Error().To(MatchError(validate.ErrValidation))
+	})
+
+	It("Should not open on a port that another program holds", func(ctx SpecContext) {
+		held := MustSucceed(net.Listen("tcp", "127.0.0.1:0"))
+		DeferCleanup(held.Close)
+		addr := MustBeOK(held.Addr().(*net.TCPAddr))
+		Expect(profiler.Open(
+			ctx,
+			profiler.Config{Port: new(uint16(addr.Port))},
+		)).Error().To(MatchError(ContainSubstring("the port of the profiler")))
+	})
+
+	It("Should run once, and not close while it runs", func(ctx SpecContext) {
+		s := open(ctx)
+		stop := run(ctx, s)
+		Expect(get(ctx, "http://"+s.Address()+"/debug/pprof/")).To(Equal(http.StatusOK))
+		Expect(s.Close(ctx)).To(MatchError(ContainSubstring("while Run runs")))
+		stop()
+		Expect(s.Run(ctx)).To(MatchError(ContainSubstring("run called twice")))
+	})
+})
