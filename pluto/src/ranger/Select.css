@@ -11,12 +11,13 @@
 
 /* The labels take only the space that the name leaves. A label that does not fit wraps
    onto a second line, out of view. The empty box keeps the first line for itself, and
-   the margin takes back its gap. */
+   the left margin takes back its gap. The padding shows the shadow of the labels. */
 .pluto-range__labels {
     flex: 1 1 0;
     min-width: 0;
-    height: var(--pluto-height-small);
-    margin-inline-start: -1.5rem;
+    height: calc(var(--pluto-height-small) + 1rem);
+    margin: 0 -1rem -1rem -1.5rem;
+    padding: 0 1rem 1rem 0;
     overflow: hidden;
 
     &::before {
