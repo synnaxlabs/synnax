@@ -15,6 +15,7 @@ import {
   panel,
   project,
   schematic,
+  type text,
 } from "@synnaxlabs/client";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -868,6 +869,32 @@ describe("Schematic tab content", () => {
             { strokeColor: RED },
             { strokeColor: RED },
           ]);
+        });
+      });
+
+      it("should paste the size and weight of a copied style that is deleted", async () => {
+        const style = await client.textStyles.create({
+          name: uniqueName("style"),
+          size: 31,
+          weight: 650,
+        });
+        const textStyle: text.Ref = { type: "named", key: style.key };
+        const { key, store } = await renderMenu(["a"], {
+          nodes: [tank("a", 0, { label: { textStyle } }), tank("b", 200)],
+          edges: [],
+        });
+        await copyFromA(key, store, ["b"]);
+        await client.textStyles.delete(style.key);
+        await open(getElement("b"));
+        clickItem("Paste properties");
+        fireEvent.click(
+          await screen.findByRole("menuitem", { name: "Label", hidden: true }),
+        );
+        await waitFor(async () => {
+          const { b } = await retrieveConfigs(key);
+          expect(b).toMatchObject({
+            label: { textStyle: { type: "fixed", size: 31, weight: 650 } },
+          });
         });
       });
 
