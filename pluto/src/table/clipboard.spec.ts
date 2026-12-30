@@ -129,7 +129,7 @@ describe("table clipboard", () => {
     return hook.result;
   };
 
-  const pasteEvent = (cells: unknown[], version = 2) =>
+  const pasteEvent = (cells: unknown[], version = 3) =>
     makeClipboardEvent({ [MIME]: JSON.stringify({ version, cells }) });
 
   describe("copy", () => {
@@ -142,7 +142,7 @@ describe("table clipboard", () => {
         version: number;
         cells: Array<{ row: number; col: number; config: table.CellConfig }>;
       };
-      expect(payload.version).toEqual(2);
+      expect(payload.version).toEqual(3);
       const positions = new Map(
         payload.cells.map((c) => [`${c.row},${c.col}`, c.config.variant]),
       );
@@ -422,6 +422,35 @@ describe("table clipboard", () => {
       );
       expect(cellOf(result.current.retrieve, "d")?.borders.bottom).toEqual(THICK);
       expect(cellOf(result.current.retrieve, "e")?.fillColor).toBeUndefined();
+    });
+
+    it("copies and pastes the alignment, and clears one that it does not bring", async () => {
+      const result = await renderClipboard(["d"]);
+      const { key = "", rows = [] } = result.current.retrieve ?? {};
+      const align = { x: "right", y: "top" };
+      await client.tables.dispatch(
+        key,
+        ["d", "e"].map((cell) =>
+          table.set({
+            path: ["rows", rows[1].key, "cells", cell, "align"],
+            value: align,
+          }),
+        ),
+      );
+      const alignOf = (cell: string) => cellOf(result.current.retrieve, cell)?.align;
+      await waitFor(() => expect(alignOf("e")).toEqual(align));
+      const copied = makeClipboardEvent();
+      act(() => result.current.clipboard.onCopy(copied));
+      const [cell] = JSON.parse(copied._data[MIME]).cells;
+      expect(cell.align).toEqual(align);
+      const plain = { row: 0, col: 0, config: textCfg("X"), borders: {} };
+      const ev = pasteEvent([
+        plain,
+        { ...cell, col: 1, align: { x: "left", y: "top" } },
+      ]);
+      await act(async () => result.current.clipboard.onPaste(ev));
+      await waitFor(() => expect(alignOf("d")).toBeUndefined());
+      expect(alignOf("e")).toEqual({ x: "left", y: "top" });
     });
 
     it("keeps the outer line of the table on a cell that it covers", async () => {

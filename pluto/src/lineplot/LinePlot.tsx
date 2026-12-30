@@ -21,7 +21,6 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import {
-  box,
   color,
   deep,
   type location,
@@ -79,7 +78,7 @@ import { useKey } from "@/lineplot/Suspended";
 import { Title as BaseTitle } from "@/lineplot/Title";
 import { Tooltip } from "@/lineplot/tooltip";
 import type { tooltip } from "@/lineplot/tooltip/aether";
-import { Viewport as BaseViewport } from "@/lineplot/Viewport";
+import { Viewport as BaseViewport, type ViewportProps } from "@/lineplot/Viewport";
 import { Ranger } from "@/ranger";
 import { Synnax } from "@/synnax";
 import { telem } from "@/telem/aether";
@@ -828,7 +827,8 @@ export interface LinePlotProps extends FrameProps {
   enableMeasure?: boolean;
   measureMode?: measure.Mode;
   onMeasureModeChange?: (mode: measure.Mode) => void;
-  initialViewport?: Viewport.UseProps["initial"];
+  /** The view when the plot mounts. A new one resets the plot to it. */
+  initialView?: ViewportProps["initial"];
   viewportGestures?: Viewport.Gestures;
   rangeProviderProps?: Range.ProviderProps;
   onSelectRule?: (key: string) => void;
@@ -937,7 +937,7 @@ export const LinePlot = ({
   enableMeasure = false,
   measureMode,
   onMeasureModeChange,
-  initialViewport = box.DECIMAL,
+  initialView,
   onViewportChange,
   viewportGestures,
   rangeProviderProps,
@@ -1019,7 +1019,7 @@ export const LinePlot = ({
       <Title pKey={key} editable={editable} />
       {editable && <UndoRedo pKey={key} />}
       <BaseViewport
-        initial={initialViewport}
+        initial={initialView}
         gestures={viewportGestures}
         ref={viewportRef}
         {...plotDropProps}
