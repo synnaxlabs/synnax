@@ -107,6 +107,21 @@ describe("queries", () => {
       await act(async () => expect(await result.current.flush()).toBe(true));
       expect(await readStored(style.key)).toEqual({ ...style, size: 36 });
     });
+
+    it("should refuse a blank name, and keep the stored one", async () => {
+      const style = await createStyle();
+      const { result } = await renderHookSuspended(
+        () => Text.useForm({ query: { key: style.key } }),
+        { wrapper },
+      );
+      act(() => result.current.form.set(Text.formPath.name, "  "));
+      await act(async () => expect(await result.current.flush()).toBe(false));
+      expect(result.current.form.get(Text.formPath.name).status).toMatchObject({
+        variant: "error",
+        message: "Name is required",
+      });
+      expect((await readStored(style.key)).name).toBe(style.name);
+    });
   });
 
   describe("useDelete", () => {

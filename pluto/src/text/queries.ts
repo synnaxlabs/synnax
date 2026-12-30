@@ -9,7 +9,7 @@
 
 import { color, text } from "@synnaxlabs/client";
 import { deep, verbs } from "@synnaxlabs/x";
-import type { z } from "zod";
+import * as z from "zod";
 
 import { Flux } from "@/flux";
 import { flux } from "@/flux/aether";
@@ -19,17 +19,18 @@ const PLURAL_RESOURCE_NAME = "text styles";
 
 export type RetrieveQuery = text.RetrieveSingleParams;
 
-/** `useTombstone` returns the tombstone of a deleted style, or null while present. */
-export const { useEnsure, useTombstone } = Flux.createRetrieve<
-  RetrieveQuery,
-  text.Style
->({
+const retrieveSingle = Flux.createRetrieve<RetrieveQuery, text.Style>({
   name: RESOURCE_NAME,
   retrieve: async ({ client, query: { key } }) => await client.textStyles.retrieve(key),
   onChange: ({ client, query: { key } }, handler) =>
     client.textStyles.watch(key).onChange(handler),
   getCached: ({ client, query: { key } }) => client.textStyles.watch(key).getCached(),
 });
+
+const { useEnsure } = retrieveSingle;
+
+/** Returns the tombstone of a deleted text style, or null while it is present. */
+export const { useTombstone } = retrieveSingle;
 
 export type ListQuery = text.RetrieveMultipleParams;
 
@@ -51,12 +52,11 @@ export const { useResult: useResultBuiltins } = Flux.createRetrieve<
   retrieve: async ({ client }) => await client.textStyles.retrieveBuiltins(),
 });
 
+const nameZ = z.string().refine((name) => name.trim() !== "", "Name is required");
+
 export const createFormSchema = text.styleZ
   .partial({ key: true })
-  .refine(({ name }) => name.trim() !== "", {
-    path: ["name"],
-    error: "Name is required",
-  });
+  .extend({ name: nameZ });
 
 export const createFormPath = deep.path<z.infer<typeof createFormSchema>>();
 
@@ -77,8 +77,8 @@ export const useCreateForm = Flux.createForm<null, typeof createFormSchema>({
 });
 
 export const formSchema = text.styleZ
-  .pick({ name: true, size: true, weight: true })
-  .extend({ color: color.refZ.optional() });
+  .pick({ size: true, weight: true })
+  .extend({ name: nameZ, color: color.refZ.optional() });
 
 export const formPath = deep.path<z.infer<typeof formSchema>>();
 
