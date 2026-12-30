@@ -34,21 +34,19 @@ import (
 	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/validate"
 )
 
-// errKeyRead is the error of each read of the key of an unreadableKey.
-var errKeyRead = errors.New("the store cannot read the key")
+// errTaskRead is the error of each read of a task in a store with unreadableTasks.
+var errTaskRead = errors.New("the store cannot read the task")
 
-// unreadableKey is a store that fails each read of a key that holds key.
-type unreadableKey struct {
-	kv.DB
-	key []byte
-}
+// unreadableTasks is a store that fails each read of a task by its key.
+type unreadableTasks struct{ kv.DB }
 
-func (u unreadableKey) Get(key []byte, opts ...any) ([]byte, io.Closer, error) {
-	if bytes.Contains(key, u.key) {
-		return nil, nil, errKeyRead
+func (u unreadableTasks) Get(key []byte, opts ...any) ([]byte, io.Closer, error) {
+	if bytes.Contains(key, []byte("gorp."+types.Name[task.Task]())) {
+		return nil, nil, errTaskRead
 	}
 	return u.DB.Get(key, opts...)
 }
@@ -393,11 +391,11 @@ var _ = Describe("Task commands", func() {
 	It("Should return the error of a failed task read", func(ctx SpecContext) {
 		t := createTask(ctx, "kafka_scan")
 		api := openService(svc, db, apiframer.ServiceConfig{
-			DB: gorp.Wrap(unreadableKey{DB: db.DB, key: t.Key[:]}),
+			DB: gorp.Wrap(unreadableTasks{DB: db.DB}),
 		})
 		subject := operator(ctx, access.ActionUpdate, t.ResourceID())
 		Expect(sendTo(ctx, api, subject, command(t, "test_connection", nil))).
-			To(MatchError(errKeyRead))
+			To(MatchError(errTaskRead))
 	})
 
 	DescribeTable("Samples that only read a stored record",
