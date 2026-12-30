@@ -12,7 +12,7 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { dropHighlight } from "@synnaxlabs/lyra/styletest";
 import { Text } from "@synnaxlabs/lyra/text";
-import { uniqueName } from "@synnaxlabs/x/testutil";
+import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { createElement, Fragment } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -788,6 +788,21 @@ describe("Read", () => {
         },
       ]),
     );
+  });
+
+  it("should mark only a variable that a deploy makes a channel for as new", async () => {
+    const { device } = await createScannedDevice(client);
+    const [on, off] = [createReadChannel(), createReadChannel({ disabled: true })];
+    const draft = await createDraft(client, createReadConfig(device.key, [on, off]));
+    await renderRead({ client, taskKey: draft.key });
+    const markOf = async ({ nodeName }: OPCUA.Task.ReadChannel) => {
+      const [name] = await screen.findAllByText(nodeName);
+      const row = name.closest<HTMLElement>('[role="option"]');
+      assertDefined(row);
+      return within(row).queryByRole("img", { name: "New channel" });
+    };
+    expect(await markOf(on)).not.toBeNull();
+    expect(await markOf(off)).toBeNull();
   });
 
   it("should number the new channels of folder variables that share a name", async () => {

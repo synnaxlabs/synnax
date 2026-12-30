@@ -104,6 +104,7 @@ const ChannelListItem = <C extends Channel>({
           id={id}
           path={channelPath}
           namePath={fields.name}
+          skipped={item.disabled}
         />
         <Flex.Box x align="center" gap="tiny">
           <Icon.Variable color={9} />
