@@ -401,41 +401,68 @@ describe("auth guard", () => {
     });
   });
 
-  it("should clear the reason of a failed login once a session opens", async () => {
+  describe("a login the person cancelled", () => {
     const UNFINISHED = /^You cancelled the login, or the provider refused it\./;
-    sessionStorage.setItem(
-      "synnax-oidc-login",
-      JSON.stringify({
-        purpose: "login",
-        core: CORE_KEY,
-        provider: "company-sso",
-        verifier: "verifier",
-        state: "state",
-        redirectUri: "https://core.example.com/",
-      }),
-    );
-    window.history.replaceState(null, "", "/?error=access_denied&state=state");
-    onTestFinished(() => {
-      sessionStorage.clear();
-      window.history.replaceState(null, "", "/");
-    });
-    const { setStatus } = await renderWithStatus(
-      <Auth.Guard>
-        <span>authenticated content</span>
-      </Auth.Guard>,
-      {
-        client: null,
-        status: connection.DEFAULT_STATUS,
-        preloadedState: {
-          [Session.Core.SLICE_NAME]: { ...CoreState(), selected: CORE_KEY },
+
+    const renderReturn = async (status: connection.Status, core = LOCAL) => {
+      sessionStorage.setItem(
+        "synnax-oidc-login",
+        JSON.stringify({
+          purpose: "login",
+          core: CORE_KEY,
+          provider: "company-sso",
+          verifier: "verifier",
+          state: "state",
+          redirectUri: "https://core.example.com/",
+        }),
+      );
+      window.history.replaceState(null, "", "/?error=access_denied&state=state");
+      onTestFinished(() => {
+        sessionStorage.clear();
+        window.history.replaceState(null, "", "/");
+      });
+      let statuses: Status.NotificationSpec[] = [];
+      const { setStatus } = await renderWithStatus(
+        <>
+          <CaptureStatuses onStatuses={(next) => (statuses = next)} />
+          <Auth.Guard>
+            <span>authenticated content</span>
+          </Auth.Guard>
+        </>,
+        {
+          client: null,
+          status,
+          preloadedState: {
+            [Session.Core.SLICE_NAME]: { ...CoreState(core), selected: CORE_KEY },
+          },
         },
-      },
-    );
-    expect(await screen.findByText(UNFINISHED)).toBeTruthy();
-    act(() => setStatus({ ...connection.DEFAULT_STATUS, variant: "success" }));
-    act(() => setStatus(connection.DEFAULT_STATUS));
-    expect(await screen.findByLabelText("Password")).toBeTruthy();
-    expect(screen.queryByText(UNFINISHED)).toBeNull();
+      );
+      return { setStatus, statuses: () => statuses };
+    };
+
+    const CONNECTED = { ...connection.DEFAULT_STATUS, variant: "success" as const };
+
+    it("should clear the reason on the card once a session opens", async () => {
+      const { setStatus } = await renderReturn(connection.DEFAULT_STATUS);
+      expect(await screen.findByText(UNFINISHED)).toBeTruthy();
+      act(() => setStatus(CONNECTED));
+      act(() => setStatus(connection.DEFAULT_STATUS));
+      expect(await screen.findByLabelText("Password")).toBeTruthy();
+      expect(screen.queryByText(UNFINISHED)).toBeNull();
+    });
+
+    it("should give the reason in a status over an open session", async () => {
+      const { statuses } = await renderReturn(CONNECTED, TYPED);
+      await waitFor(() =>
+        expect(statuses()).toEqual([
+          expect.objectContaining({
+            variant: "info",
+            message: "Login not finished",
+            description: expect.stringMatching(UNFINISHED),
+          }),
+        ]),
+      );
+    });
   });
 
   describe("an invite's return", () => {
