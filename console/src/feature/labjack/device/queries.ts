@@ -11,6 +11,8 @@ import { labjack } from "@synnaxlabs/client";
 import { Flux } from "@synnaxlabs/pluto";
 import { verbs } from "@synnaxlabs/x";
 
+import { Device } from "@/platform/device";
+
 const RESOURCE_NAME = "LabJack device";
 
 const BASE_QUERY = { includeStatus: true } as const;
@@ -97,6 +99,13 @@ export const { useUpdate: useChangeIdentifier } =
       return data;
     },
   });
+
+export const useReplace = Device.createUseReplace({
+  name: RESOURCE_NAME,
+  replace: async (client, { key, replacement }) =>
+    await client.labjack.devices.replace(key, replacement),
+  affected: (_, key) => [labjack.device.resourceID(key)],
+});
 
 export type DeleteParams = labjack.device.Key | labjack.device.Key[];
 

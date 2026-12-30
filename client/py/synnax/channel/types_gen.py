@@ -23,6 +23,8 @@ from x.filter import shorthand
 
 Key: TypeAlias = int
 
+UnitKey: TypeAlias = int
+
 DIRECTION_READ: Literal["read"] = "read"
 
 DIRECTION_WRITE: Literal["write"] = "write"
@@ -48,18 +50,6 @@ class Origin(BaseModel):
 
     core: Annotated[UUID, AfterValidator(validate.non_nil_uuid)]
     channel: Key = Field(gt=0, le=4294967295)
-
-
-class CommandStatePair(BaseModel):
-    """Is the pair of channels that writes to one port.
-
-    Attributes:
-        command: Is the channel that commands the port.
-        state: Is the channel that holds the state of the port.
-    """
-
-    command: Key = Field(gt=0, le=4294967295)
-    state: Key | None = Field(default=None, ge=0, le=4294967295)
 
 
 class Point(BaseModel):
@@ -281,8 +271,16 @@ class Payload(BaseModel):
         calculated: Is true if a calculation writes the channel, whether or not the
             caller can retrieve the calculation.
         project: Is the project that holds the channel. Absent when global.
+        unit: Is the unit of new samples and of reads, such as psi. Empty means no unit.
+        units: Is the text of each unit that the channel has had. Key 0 is for the
+            samples from before the channel had a unit. Samples whose unit a repair lost
+            have key 65535, which never has an entry.
+        unit_key: Is the entry of units that new samples are in. Its text is unit. Two
+            entries can have one text, so the text alone does not name the entry.
         origin: Is the channel on another Core that this channel is a copy of. Absent
             for a channel that was made on this Core. Only a create sets it.
+        reduced: Is true for a copy that holds, or once held, averages, minimums, or
+            maximums of the samples of its origin. Nothing takes it back.
     """
 
     key: Key = Field(default=Key(0), ge=0, le=4294967295)
@@ -298,7 +296,11 @@ class Payload(BaseModel):
     description: str = Field(max_length=1024, default="")
     calculated: bool = False
     project: project_.Key | None = None
+    unit: str = ""
+    units: dict[Annotated[UnitKey, Field(ge=0, le=65535)], str] | None = None
+    unit_key: UnitKey = Field(default=UnitKey(0), ge=0, le=65535)
     origin: Origin | None = None
+    reduced: bool = False
 
     @_override
     def __hash__(self) -> int:
@@ -318,12 +320,24 @@ class New(Payload):
             the caller can retrieve every folder on it.
         origin: Is the channel on another Core that this channel is a copy of. Absent
             for a channel that was made on this Core. Only a create sets it.
+        reduced: Is true for a copy that holds, or once held, averages, minimums, or
+            maximums of the samples of its origin. Nothing takes it back.
+        units: Is the text of each unit that the channel has had. Key 0 is for the
+            samples from before the channel had a unit. Samples whose unit a repair lost
+            have key 65535, which never has an entry.
+        unit_key: Is the entry of units that new samples are in. Its text is unit. Two
+            entries can have one text, so the text alone does not name the entry.
     """
 
     uses: list[Use] | None = Field(default=None, exclude=True)
     builtin: bool = Field(default=False, exclude=True)
     path: str | None = Field(default=None, exclude=True)
     origin: Origin | None = Field(default=None, exclude=True)
+    reduced: bool = Field(default=False, exclude=True)
+    units: dict[Annotated[UnitKey, Field(ge=0, le=65535)], str] | None = Field(
+        default=None, exclude=True
+    )
+    unit_key: UnitKey = Field(default=UnitKey(0), ge=0, le=65535, exclude=True)
 
     @_override
     def __hash__(self) -> int:

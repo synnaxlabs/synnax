@@ -88,10 +88,10 @@ func newLegacyProperties() legacyProperties {
 }
 
 // legacyMigration moves each Modbus device of the legacy device table into the server
-// table, under device.TypedKey of its key, and its channels into bindings. Each moved
-// device keeps its status. A limit that is out of its range takes the nearest value,
-// with a report. A device whose properties do not decode or whose server is invalid is
-// dropped. Every Modbus device leaves the legacy table.
+// table, under device.TypedKey of its key. Its channels fill the entries of its tasks.
+// Each moved device keeps its status. A limit that is out of its range takes the
+// nearest value, with a report. A device whose properties do not decode or whose server
+// is invalid is dropped. Every Modbus device leaves the legacy table.
 func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 	return migrate.New(
 		"v63_modbus_typed_servers",
@@ -109,19 +109,11 @@ func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 			).Exec(ctx, tx); err != nil {
 				return err
 			}
-			overrides, err := taskOverrides(ctx, tx)
-			if err != nil {
+			if err := fillFromLocations(ctx, tx, cfg.Channel, rows); err != nil {
 				return err
 			}
 			var renames device.Renames
-			m := move{
-				cfg:       cfg,
-				svc:       s,
-				tx:        tx,
-				ins:       ins,
-				overrides: overrides,
-				renames:   &renames,
-			}
+			m := move{cfg: cfg, svc: s, tx: tx, ins: ins, renames: &renames}
 			for _, d := range rows {
 				if err := m.run(ctx, d); err != nil {
 					return err
@@ -136,12 +128,11 @@ func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 }
 
 type move struct {
-	cfg       ServiceConfig
-	svc       *Service
-	tx        gorp.Tx
-	ins       alamos.Instrumentation
-	overrides map[server.Key]map[location]overrideSet
-	renames   *device.Renames
+	cfg     ServiceConfig
+	svc     *Service
+	tx      gorp.Tx
+	ins     alamos.Instrumentation
+	renames *device.Renames
 }
 
 func (m move) run(ctx context.Context, d device.Device) error {
@@ -183,12 +174,9 @@ func (m move) run(ctx context.Context, d device.Device) error {
 			return err
 		}
 	}
-	if err := device.CarryStatus[server.StatusDetails](
+	return device.CarryStatus[server.StatusDetails](
 		ctx, m.tx, m.cfg.Status, d.Key, server.ResourceID(next.Key),
-	); err != nil {
-		return err
-	}
-	return m.bind(ctx, d, p, next.Key)
+	)
 }
 
 // clampLimits sets each timeout, retry, and request limit of p that is out of its range

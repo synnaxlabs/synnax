@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
@@ -41,6 +42,7 @@ var _ = Describe("ServiceConfig", func() {
 			Calculation:     &calculation.Service{},
 			RBAC:            &rbac.Service{},
 			Records:         map[channel.Key]signals.Record{1: {}},
+			Shipped:         []resource.ID{{Type: resource.TypeColor, Key: "1"}},
 			Errors:          errors.NewCodec(),
 			User:            &user.Service{},
 			APIKey:          &apikey.Service{},

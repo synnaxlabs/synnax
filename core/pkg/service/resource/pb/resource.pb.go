@@ -90,6 +90,7 @@ const (
 	Type_TYPE_GIT_REMOTE       Type = 52
 	Type_TYPE_RETENTION_RULE   Type = 53
 	Type_TYPE_CORE_LINK        Type = 54
+	Type_TYPE_TEXT_STYLE       Type = 55
 )
 
 // Enum value maps for Type.
@@ -149,6 +150,7 @@ var (
 		52: "TYPE_GIT_REMOTE",
 		53: "TYPE_RETENTION_RULE",
 		54: "TYPE_CORE_LINK",
+		55: "TYPE_TEXT_STYLE",
 	}
 	Type_value = map[string]int32{
 		"TYPE_ARC":              0,
@@ -205,6 +207,7 @@ var (
 		"TYPE_GIT_REMOTE":       52,
 		"TYPE_RETENTION_RULE":   53,
 		"TYPE_CORE_LINK":        54,
+		"TYPE_TEXT_STYLE":       55,
 	}
 )
 
@@ -305,7 +308,7 @@ const file_core_pkg_service_resource_pb_resource_proto_rawDesc = "" +
 	"+core/pkg/service/resource/pb/resource.proto\x12\x13service.resource.pb\"E\n" +
 	"\x02ID\x12-\n" +
 	"\x04type\x18\x01 \x01(\x0e2\x19.service.resource.pb.TypeR\x04type\x12\x10\n" +
-	"\x03key\x18\x02 \x01(\tR\x03key*\xab\b\n" +
+	"\x03key\x18\x02 \x01(\tR\x03key*\xc0\b\n" +
 	"\x04Type\x12\f\n" +
 	"\bTYPE_ARC\x10\x00\x12\x10\n" +
 	"\fTYPE_BUILTIN\x10\x01\x12\x10\n" +
@@ -369,7 +372,8 @@ const file_core_pkg_service_resource_pb_resource_proto_rawDesc = "" +
 	"TYPE_SCALE\x103\x12\x13\n" +
 	"\x0fTYPE_GIT_REMOTE\x104\x12\x17\n" +
 	"\x13TYPE_RETENTION_RULE\x105\x12\x12\n" +
-	"\x0eTYPE_CORE_LINK\x106\"\x04\b\x0f\x10\x0fB\xcc\x01\n" +
+	"\x0eTYPE_CORE_LINK\x106\x12\x13\n" +
+	"\x0fTYPE_TEXT_STYLE\x107\"\x04\b\x0f\x10\x0fB\xcc\x01\n" +
 	"\x17com.service.resource.pbB\rResourceProtoP\x01Z4github.com/synnaxlabs/synnax/pkg/service/resource/pb\xa2\x02\x03SRP\xaa\x02\x13Service.Resource.Pb\xca\x02\x13Service\\Resource\\Pb\xe2\x02\x1fService\\Resource\\Pb\\GPBMetadata\xea\x02\x15Service::Resource::Pbb\x06proto3"
 
 var (

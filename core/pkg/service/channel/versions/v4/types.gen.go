@@ -33,9 +33,6 @@ type LocalKey = v3.LocalKey
 // and no invisible character. A name is unique in its group.
 type Name = v3.Name
 
-// CommandStatePair is the pair of channels that writes to one port.
-type CommandStatePair = v3.CommandStatePair
-
 // Tombstone keeps the path of a deleted channel that a display still holds, so a
 // channel made at the path later can take its place.
 type Tombstone = v3.Tombstone
@@ -53,6 +50,9 @@ type PendingDrop = v3.PendingDrop
 // storage holds no sample of the key, no copy to extra is left to do, and no channel of
 // users has a record.
 type RetiredClock = v3.RetiredClock
+
+// UnitKey is the number of a unit in the units of its channel.
+type UnitKey = v3.UnitKey
 
 // Where is a filter that selects channels.
 type Where = v3.Where
@@ -92,9 +92,20 @@ type Channel struct {
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
 	// Project is the project that holds the channel. Absent when global.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
+	// Unit is the entry of units that new samples are in and that reads return.
+	Unit UnitKey `json:"unit" msgpack:"unit"`
+	// Units is the text of each unit that the channel has had, such as psi. The Core
+	// never deletes an entry, because stored samples point at it. Key 0 is for the
+	// samples from before the channel had a unit, and has no entry until a person
+	// labels them. Samples whose unit a repair lost have key 65535, which never has an
+	// entry.
+	Units map[UnitKey]string `json:"units" msgpack:"units"`
 	// Origin is the channel on another Core that this channel is a copy of. Absent for
 	// a channel that was made on this Core. Only a create sets it.
 	Origin *Origin `json:"origin,omitzero" msgpack:"origin,omitempty"`
+	// Reduced is true for a copy that holds, or once held, averages, minimums, or
+	// maximums of the samples of its origin.
+	Reduced bool `json:"reduced" msgpack:"reduced"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

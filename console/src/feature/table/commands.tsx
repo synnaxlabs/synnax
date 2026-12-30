@@ -17,6 +17,7 @@ import { Table as PlatformTable } from "@/platform/table";
 const CreateCommand = Command.create({
   key: "table_create",
   name: "Create table",
+  aliases: ["new", "grid"],
   icon: <Table.CreateIcon />,
   useOnSelect: PlatformTable.useCreate,
   useVisible: () => Access.useCreateGranted(table.TYPE_RESOURCE_ID),
@@ -26,6 +27,7 @@ const CreateCommand = Command.create({
 const EraseCommand = Command.create({
   key: Table.ERASE_COMMAND,
   name: "Erase selected cells",
+  aliases: ["clear", "delete", "empty"],
   icon: <Icon.Eraser />,
   keys: ["Delete", "Backspace"],
 });
@@ -41,7 +43,8 @@ const EditTextCommand = Command.create({
 const ClearSelectionCommand = Command.create({
   key: Table.CLEAR_SELECTION_COMMAND,
   name: "Clear selection",
-  icon: <Icon.Close />,
+  aliases: ["deselect", "unselect"],
+  icon: <Icon.ClearSelection />,
   keys: ["Escape"],
 });
 
@@ -55,6 +58,7 @@ const SelectAllCommand = Command.create({
 const SelectVariantCommand = Command.create({
   key: Table.SELECT_VARIANT_COMMAND,
   name: "Select cells of the same type",
+  aliases: ["similar", "kind"],
   icon: <Icon.Selection />,
   keys: ["Mod+Alt+A"],
 });
@@ -62,6 +66,7 @@ const SelectVariantCommand = Command.create({
 const BoldCommand = Command.create({
   key: Table.BOLD_COMMAND,
   name: "Make text bold",
+  aliases: ["format"],
   icon: <Icon.Text />,
   keys: ["Mod+B"],
 });
@@ -75,12 +80,14 @@ export const PROPERTIES_COMMANDS = {
   copy: Command.create({
     key: "table_copy_properties",
     name: "Copy cell properties",
+    aliases: ["style", "format"],
     icon: <Icon.Copy />,
     keys: ["Mod+Alt+C"],
   }),
   paste: Command.create({
     key: "table_paste_properties",
     name: "Paste cell properties",
+    aliases: ["style", "format"],
     icon: <Icon.Paste />,
     keys: ["Mod+Alt+V"],
   }),

@@ -89,7 +89,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Gr
   constructor(cfg: ClientConfig) {
     const { cache } = cfg;
     const store = cache.createTable<Key, Group>({
-      name: "groups",
+      name: "folders",
       fetch: async (keys) => await this.execRetrieve(query.keysRequest(keys)),
       listen: [query.createDeleteListener(DELETE_CHANNEL_NAME, keyZ)],
     });

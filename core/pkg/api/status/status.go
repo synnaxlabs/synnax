@@ -114,6 +114,7 @@ func resolveDetails(s *status.Status[any]) error {
 		resource.TypeGitRemote, resource.TypeRetentionRule,
 		resource.TypeColor, resource.TypeICD, resource.TypeEnumeration,
 		resource.TypeScale,
+		resource.TypeTextStyle,
 		resource.TypeMqttBroker,
 		resource.TypeKafkaCluster,
 		resource.TypeTCPServer,

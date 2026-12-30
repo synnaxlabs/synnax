@@ -12,9 +12,11 @@ package engine
 import (
 	"context"
 	"io"
+	"maps"
 	"slices"
 	"time"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/late"
@@ -34,6 +36,7 @@ const joinWithin = 30 * telem.Second
 // liveSender sends the live samples of an Engine, and makes its deletes.
 type liveSender struct {
 	*Engine
+	*plain
 	frames *queue
 	writer *writer.Writer
 	// stored holds, for each channel, the end of what this Core stored at the last
@@ -59,12 +62,12 @@ func (s *liveSender) run(ctx context.Context) (err error) {
 	if err = s.scan(ctx); err != nil {
 		return err
 	}
-	if err = s.open(wCtx, s.State().Positions); err != nil {
+	if err = s.open(wCtx, lo.PickByKeys(s.State().Positions, s.keys)); err != nil {
 		return err
 	}
 	defer func() { err = errors.Combine(err, s.close()) }()
 	s.skipStored()
-	s.update(func(st *State) { st.Counted = true })
+	s.counted()
 	return s.serve(ctx, wCtx)
 }
 
@@ -146,7 +149,7 @@ func (s *liveSender) open(
 	if err != nil {
 		return err
 	}
-	cfg := s.writerConfig(framer.WriterModePersistStream, groups)
+	cfg := s.writerConfig(framer.WriterModePersistStream, s.copies, groups)
 	cfg.OnSkip = s.onSkip
 	cfg.OnStore = s.onStore
 	cfg.OnHold = s.hold
@@ -171,7 +174,7 @@ func (s *liveSender) close() error {
 	err := s.writer.Close()
 	s.owe(s.writer.Unanswered())
 	positions := s.writer.Positions()
-	s.update(func(st *State) { st.Positions = positions })
+	s.update(func(st *State) { maps.Copy(st.Positions, positions) })
 	return err
 }
 
@@ -179,6 +182,9 @@ func (s *liveSender) close() error {
 // sample of its channels, so it closes the writer first, once that wrote the samples
 // from before the deletes.
 func (s *liveSender) deleteThere(ctx, wCtx context.Context) error {
+	if _, ok := s.cfg.Deletes.first(s.owns); !ok {
+		return nil
+	}
 	for range s.frames.len() {
 		fr, ok := s.frames.take()
 		if !ok {
@@ -208,7 +214,7 @@ func (s *liveSender) makeDeletes(
 	defer s.parts.Unlock()
 	s.deleting = make(chan struct{})
 	for {
-		d, ok := s.cfg.Deletes.first()
+		d, ok := s.cfg.Deletes.first(s.owns)
 		if !ok {
 			return nil
 		}
@@ -217,11 +223,11 @@ func (s *liveSender) makeDeletes(
 			since []late.Fill
 		)
 		for _, key := range d.Channels {
-			copied, ok := s.copies[key]
-			if !ok {
+			positions[key] = s.back(key, positions[key])
+			if s.cfg.KeepsDeleted {
 				continue
 			}
-			there = append(there, copied.Key)
+			there = append(there, s.copies[key].Key)
 			tr := d.TimeRange
 			tr.End = min(tr.End, positions[key])
 			if tr.Start < tr.End {
@@ -238,6 +244,7 @@ func (s *liveSender) makeDeletes(
 			}
 			s.owe(since)
 		}
+		s.update(func(st *State) { maps.Copy(st.Positions, positions) })
 		s.cfg.Deletes.made(d)
 	}
 }
@@ -273,11 +280,10 @@ func (s *liveSender) onSkip(fills []late.Fill) {
 }
 
 func (s *liveSender) onStore(fills []late.Fill) {
-	works := len(fills) > 0 || len(s.cfg.Fills.All()) == 0
+	if len(fills) > 0 || len(s.cfg.Fills.All()) == 0 {
+		s.works()
+	}
 	s.update(func(st *State) {
-		if works {
-			st.Err = nil
-		}
 		for _, f := range fills {
 			st.Positions[f.Channel] = max(st.Positions[f.Channel], f.TimeRange.End)
 		}

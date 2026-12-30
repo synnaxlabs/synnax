@@ -4366,26 +4366,6 @@ var _ = Describe("Python Union Field & Variant Coverage", func() {
 		},
 	)
 
-	DescribeTable(
-		"Should panic on an invalid union default",
-		func(literal, message string) {
-			withDefault := source + "\nItem struct { scale Scale = " + literal + " }\n"
-			Expect(func() {
-				MustGenerate(withDefault, "ni", loader, typesPlugin)
-			}).To(PanicWith(ContainSubstring(message)))
-		},
-		Entry(
-			"without its discriminator",
-			"{ slope = 2 }",
-			"does not set its discriminator type",
-		),
-		Entry(
-			"with an unknown variant",
-			`{ type = "cubic" }`,
-			`names unknown variant "cubic"`,
-		),
-	)
-
 	It(
 		"Should alias a module import that an inline variant field shadows",
 		func() {

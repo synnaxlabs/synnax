@@ -10,6 +10,7 @@
 package password_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/cipher"
 	"crypto/pbkdf2"
@@ -17,6 +18,7 @@ import (
 	"crypto/sha512"
 	"encoding/base64"
 	"fmt"
+	"runtime"
 	"strings"
 	"time"
 	"uuid"
@@ -68,12 +70,12 @@ func pbkdf2SHA256(plaintext string) []byte {
 	)
 }
 
-// pbkdf2SHA512 returns the PBKDF2 hash with HMAC-SHA-512 of plaintext.
-func pbkdf2SHA512(plaintext string, iterations int) []byte {
+// pbkdf2SHA512 returns the PBKDF2 hash with HMAC-SHA-512 of "p".
+func pbkdf2SHA512(iterations int) []byte {
 	GinkgoHelper()
 	salt := []byte("0123456789abcdef")
 	key := MustSucceed(
-		pbkdf2.Key(sha512.New, plaintext, salt, iterations, sha512.Size),
+		pbkdf2.Key(sha512.New, "p", salt, iterations, sha512.Size),
 	)
 	return fmt.Appendf(nil,
 		"$pbkdf2-sha512$i=%d$%s$%s",
@@ -233,7 +235,7 @@ var _ = Describe("Service", func() {
 		username = uuid.New().String()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).
-				Set(ctx, alice, username, hash(svc, "synnax-password"))
+				Set(ctx, alice, username, hash(ctx, svc, "synnax-password"))
 		})).To(Succeed())
 	})
 	Describe("Observe", func() {
@@ -249,7 +251,7 @@ var _ = Describe("Service", func() {
 			}))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).
-					SetHash(ctx, alice, hash(svc, "another-password"))
+					SetHash(ctx, alice, hash(ctx, svc, "another-password"))
 			})).To(Succeed())
 			var p password.Password
 			Expect(svc.NewRetrieve().Where(password.MatchSubjects(alice)).Entry(&p).
@@ -327,6 +329,91 @@ var _ = Describe("Service", func() {
 			Entry("pbkdf2 with bad parameters", "$pbkdf2-sha256$i=x$AAAA$AAAA"),
 			Entry("bcrypt with a bad body", "$2a$garbage"),
 		)
+		// Each entry is one step outside its bound, so a check that ignores the bound
+		// fails the spec and does not exhaust the machine.
+		DescribeTable("Should refuse a hash with parameters outside the bounds",
+			func(ctx SpecContext, prefix string, keyLen int) {
+				name := uuid.New().String()
+				createHash(ctx, db, subject(), name, fmt.Appendf(nil,
+					"%s$%s$%s",
+					prefix,
+					base64.RawStdEncoding.EncodeToString(make([]byte, 16)),
+					base64.RawStdEncoding.EncodeToString(make([]byte, keyLen)),
+				))
+				Expect(svc.Authenticate(ctx, proof(name, "p"))).Error().To(SatisfyAll(
+					MatchError(ContainSubstring("malformed")),
+					Not(MatchError(auth.ErrInvalidCredentials)),
+				))
+			},
+			Entry("argon2id with no memory", "$argon2id$v=19$m=0,t=1,p=1", 32),
+			Entry(
+				"argon2id with too little memory for its threads",
+				"$argon2id$v=19$m=15,t=1,p=2",
+				32,
+			),
+			Entry(
+				"argon2id with too much memory",
+				"$argon2id$v=19$m=65537,t=1,p=1",
+				32,
+			),
+			Entry("argon2id with no passes", "$argon2id$v=19$m=8,t=0,p=1", 32),
+			Entry("argon2id with too many passes", "$argon2id$v=19$m=8,t=5,p=1", 32),
+			Entry("argon2id with no threads", "$argon2id$v=19$m=8,t=1,p=0", 32),
+			Entry("argon2id with too many threads", "$argon2id$v=19$m=64,t=1,p=5", 32),
+			Entry("argon2id with an empty key", "$argon2id$v=19$m=8,t=1,p=1", 0),
+			Entry("argon2id with a short key", "$argon2id$v=19$m=8,t=1,p=1", 31),
+			Entry("argon2id with a long key", "$argon2id$v=19$m=8,t=1,p=1", 65),
+			Entry("pbkdf2 with no iterations", "$pbkdf2-sha512$i=0", 64),
+			Entry("pbkdf2 with negative iterations", "$pbkdf2-sha512$i=-1", 64),
+			Entry("pbkdf2 with too many iterations", "$pbkdf2-sha512$i=1000001", 64),
+			Entry("pbkdf2 with an empty key", "$pbkdf2-sha256$i=1", 0),
+			Entry("pbkdf2 with a short key", "$pbkdf2-sha256$i=1", 31),
+			Entry("pbkdf2 with a long key", "$pbkdf2-sha256$i=1", 65),
+		)
+		It("Should refuse a bcrypt hash with too high a cost", func(ctx SpecContext) {
+			name := uuid.New().String()
+			hash := MustSucceed(
+				bcrypt.GenerateFromPassword([]byte("p"), bcrypt.MinCost),
+			)
+			createHash(ctx, db, subject(), name, bytes.Replace(
+				hash,
+				[]byte("$04$"),
+				[]byte("$13$"),
+				1,
+			))
+			Expect(svc.Authenticate(ctx, proof(name, "p"))).Error().To(SatisfyAll(
+				MatchError(ContainSubstring("malformed")),
+				Not(MatchError(auth.ErrInvalidCredentials)),
+			))
+		})
+		DescribeTable("Should accept the parameters that each version stores",
+			func(ctx SpecContext, stored func() []byte) {
+				name := uuid.New().String()
+				createHash(ctx, db, subject(), name, stored())
+				MustSucceed(svc.Authenticate(ctx, proof(name, "p")))
+			},
+			Entry("bcrypt, before 0.60", func() []byte {
+				return MustSucceed(
+					bcrypt.GenerateFromPassword([]byte("p"), bcrypt.DefaultCost),
+				)
+			}),
+			Entry("Argon2id, from 0.60", func() []byte {
+				return argon2idHash(19*1024, 2)
+			}),
+			Entry("PBKDF2 with HMAC-SHA-256, from 0.60 with FIPS", func() []byte {
+				salt := []byte("0123456789abcdef")
+				return fmt.Appendf(nil,
+					"$pbkdf2-sha256$i=600000$%s$%s",
+					base64.RawStdEncoding.EncodeToString(salt),
+					base64.RawStdEncoding.EncodeToString(MustSucceed(
+						pbkdf2.Key(sha256.New, "p", salt, 600_000, sha256.Size),
+					)),
+				)
+			}),
+			Entry("PBKDF2 with HMAC-SHA-512, now", func() []byte {
+				return pbkdf2SHA512(220_000)
+			}),
+		)
 		DescribeTable(
 			"Should reject the plaintext of the dummy hashes as a wrong password",
 			func(ctx SpecContext, user func(context.Context) string) {
@@ -371,7 +458,7 @@ var _ = Describe("Service", func() {
 				Expect(storedHash(ctx, svc, bob)).To(Equal(hash))
 			},
 			Entry("PBKDF2 with HMAC-SHA-512", func() []byte {
-				return pbkdf2SHA512("p", 1)
+				return pbkdf2SHA512(1)
 			}),
 			Entry(
 				"PBKDF2 with HMAC-SHA-256",
@@ -397,7 +484,8 @@ var _ = Describe("Service", func() {
 			WeakHashes: new(true),
 		}))
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Set(ctx, bob, name, hash(fips, "synnax-password"))
+			return svc.NewWriter(tx).
+				Set(ctx, bob, name, hash(ctx, fips, "synnax-password"))
 		})).To(Succeed())
 		stored := storedHash(ctx, svc, bob)
 		Expect(stored).To(HavePrefix("$pbkdf2-sha512$"))
@@ -414,10 +502,23 @@ var _ = Describe("Service", func() {
 			Expect(storedHash(ctx, svc, bob)).To(HavePrefix("$pbkdf2-sha512$"))
 		},
 	)
+	It("Should log in with a common password that is already stored", func(
+		ctx SpecContext,
+	) {
+		bob := subject()
+		name := uuid.New().String()
+		createHash(ctx, db, bob, name, pbkdf2SHA256("manchesterunited"))
+		Expect(MustSucceed(
+			svc.Authenticate(ctx, proof(name, "manchesterunited")),
+		).Subject).To(Equal(bob))
+		// the login stored the same password again with the current hash
+		Expect(storedHash(ctx, svc, bob)).To(HavePrefix("$pbkdf2-sha512$"))
+		MustSucceed(svc.Authenticate(ctx, proof(name, "manchesterunited")))
+	})
 	Describe("Hash", func() {
 		DescribeTable("Should refuse a password outside the limits",
-			func(plaintext, limit string) {
-				Expect(svc.Hash(plaintext)).Error().To(SatisfyAll(
+			func(ctx SpecContext, plaintext, limit string) {
+				Expect(svc.Hash(ctx, plaintext)).Error().To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring("password: must be "+limit)),
 				))
@@ -432,12 +533,35 @@ var _ = Describe("Service", func() {
 			Entry("257 characters", strings.Repeat("a", 257), "at most 256 characters"),
 		)
 		DescribeTable("Should hash a password at the limits",
-			func(plaintext string) { MustSucceed(svc.Hash(plaintext)) },
-			Entry("15 characters", strings.Repeat("a", 15)),
+			func(ctx SpecContext, plaintext string) {
+				MustSucceed(svc.Hash(ctx, plaintext))
+			},
+			Entry("15 characters", strings.Repeat("a", 14)+"b"),
 			Entry("15 characters of 4 bytes each", strings.Repeat("🔑", 15)),
 			Entry("256 characters", strings.Repeat("a", 256)),
 			Entry("256 characters of 4 bytes each", strings.Repeat("🔑", 256)),
 			Entry("15 spaces", strings.Repeat(" ", 15)),
+		)
+		DescribeTable("Should refuse a common password",
+			func(ctx SpecContext, plaintext string) {
+				Expect(svc.Hash(ctx, plaintext)).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("password: is too common")),
+				))
+			},
+			Entry("lowercase", "manchesterunited"),
+			Entry("mixed case", "ManchesterUnited"),
+			Entry("uppercase", "1Q2W3E4R5T6Y7U8I"),
+			Entry("first on the list", "***************"),
+			Entry("last on the list", "zzzzzzzzzzzzzzz"),
+		)
+		DescribeTable("Should hash a password that is not common",
+			func(ctx SpecContext, plaintext string) {
+				MustSucceed(svc.Hash(ctx, plaintext))
+			},
+			Entry("not on the list", "synnax-test-password"),
+			Entry("one more character than a common one", "manchesterunited-"),
+			Entry("two common ones in a row", "zzzzzzzzzzzzzzz\nzzzzzzzzzzzzzzz"),
 		)
 	})
 	Describe("HashProven", func() {
@@ -460,6 +584,16 @@ var _ = Describe("Service", func() {
 				To(MatchError(ContainSubstring("must be at least 15 characters")))
 			MustSucceed(svc.HashProven(ctx, proven, "the-new-password"))
 		})
+		It("Should refuse a common new password after a common stored one proves", func(
+			ctx SpecContext,
+		) {
+			name := uuid.New().String()
+			createHash(ctx, db, subject(), name, pbkdf2SHA256("manchesterunited"))
+			proven := auth.PasswordProof{Username: name, Password: "manchesterunited"}
+			Expect(svc.HashProven(ctx, proven, "passwordpassword")).Error().
+				To(MatchError(ContainSubstring("password: is too common")))
+			MustSucceed(svc.HashProven(ctx, proven, "the-new-password"))
+		})
 		It("Should return a zero hash for an empty new password", func(
 			ctx SpecContext,
 		) {
@@ -473,7 +607,12 @@ var _ = Describe("Service", func() {
 			bob = subject()
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).
-					Set(ctx, bob, uuid.New().String(), hash(svc, "synnax-password"))
+					Set(
+						ctx,
+						bob,
+						uuid.New().String(),
+						hash(ctx, svc, "synnax-password"),
+					)
 			})).To(Succeed())
 		})
 		It("Should find a password by key", func(ctx SpecContext) {
@@ -524,13 +663,13 @@ var _ = Describe("Service", func() {
 			)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).
-					SetHash(ctx, alice, hash(svc, "changed-password"))
+					SetHash(ctx, alice, hash(ctx, svc, "changed-password"))
 			})).To(Succeed())
 			changed := MustSucceed(svc.Version(ctx, db, identity.Credential))
 			Expect(changed).To(BeNumerically(">", identity.Version))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).
-					Set(ctx, alice, username, hash(svc, "another-password"))
+					Set(ctx, alice, username, hash(ctx, svc, "another-password"))
 			})).To(Succeed())
 			Expect(svc.Version(ctx, db, identity.Credential)).
 				To(BeNumerically(">", changed))
@@ -579,7 +718,7 @@ var _ = Describe("Service", func() {
 				createHash(ctx, ownDB, owner(), name, hash())
 				Expect(ownSvc.Unapproved(ctx, ownDB)).ToNot(ContainElement(name))
 			},
-			Entry("HMAC-SHA-512", func() []byte { return pbkdf2SHA512("p", 1) }),
+			Entry("HMAC-SHA-512", func() []byte { return pbkdf2SHA512(1) }),
 			Entry("HMAC-SHA-256", func() []byte { return pbkdf2SHA256("p") }),
 		)
 		It("Should skip a cleared hash without an error", func(ctx SpecContext) {
@@ -620,7 +759,7 @@ var _ = Describe("Service", func() {
 			name := uuid.New().String()
 			Expect(ownDB.WithTx(ctx, func(tx gorp.Tx) error {
 				return ownSvc.NewWriter(tx).
-					Set(ctx, u.ResourceID(), name, hash(ownSvc, "synnax-password"))
+					Set(ctx, u.ResourceID(), name, hash(ctx, ownSvc, "synnax-password"))
 			})).To(Succeed())
 			Expect(ownSvc.Unapproved(ctx, ownDB)).ToNot(ContainElement(name))
 		})
@@ -657,7 +796,8 @@ var _ = Describe("Hash slots", func() {
 		known = uuid.New().String()
 		bob := subject()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Set(ctx, bob, known, hash(svc, "synnax-password"))
+			return svc.NewWriter(tx).
+				Set(ctx, bob, known, hash(ctx, svc, "synnax-password"))
 		})).To(Succeed())
 	})
 	DescribeTable(
@@ -705,6 +845,52 @@ var _ = Describe("Hash slots", func() {
 			auth.ErrBusy,
 		),
 		Entry(
+			"with ErrBusy for a new hash",
+			func(ctx context.Context) error {
+				_, err := svc.Hash(ctx, "the-new-password")
+				return err
+			},
+			auth.ErrBusy,
+		),
+		Entry(
+			"with the context error for a queued hash when the context ends",
+			func(ctx context.Context) error {
+				cancelled, cancel := context.WithCancel(ctx)
+				cancel()
+				_, err := svc.HashQueued(cancelled, "the-new-password")
+				return err
+			},
+			context.Canceled,
+		),
+		Entry(
+			"with the limit for a queued hash of a password that breaks it",
+			func(ctx context.Context) error {
+				_, err := svc.HashQueued(ctx, "short")
+				return err
+			},
+			validate.ErrValidation,
+		),
+		Entry(
+			"with the limit for a new password that breaks it",
+			func(ctx context.Context) error {
+				_, err := svc.Hash(ctx, "short")
+				return err
+			},
+			validate.ErrValidation,
+		),
+		Entry(
+			"with the limit for a proof before a new password that breaks it",
+			func(ctx context.Context) error {
+				creds := auth.PasswordProof{
+					Username: known,
+					Password: "synnax-password",
+				}
+				_, err := svc.HashProven(ctx, creds, "short")
+				return err
+			},
+			validate.ErrValidation,
+		),
+		Entry(
 			"with the context error when the context ends first",
 			func(ctx context.Context) error {
 				cancelled, cancel := context.WithCancel(ctx)
@@ -722,6 +908,152 @@ var _ = Describe("Hash slots", func() {
 		Expect(MustSucceed(svc.Authenticate(ctx, proof(name, "p"))).Subject).
 			To(Equal(alice))
 		Expect(storedHash(ctx, svc, alice)).To(HavePrefix("$pbkdf2-sha512$"))
+	})
+})
+
+// blockingAEAD reports each Open to entered, then holds it until release closes.
+type blockingAEAD struct {
+	cipher.AEAD
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (a blockingAEAD) Open(dst, nonce, ciphertext, data []byte) ([]byte, error) {
+	a.entered <- struct{}{}
+	<-a.release
+	return a.AEAD.Open(dst, nonce, ciphertext, data)
+}
+
+var _ = Describe("Default hash slots", func() {
+	It("Should leave half of the CPUs free, with at least one slot", func(
+		ctx SpecContext,
+	) {
+		cpus := runtime.GOMAXPROCS(0)
+		slots := max(1, cpus/2)
+		blocking := blockingAEAD{
+			AEAD:    aead,
+			entered: make(chan struct{}, cpus),
+			release: make(chan struct{}),
+		}
+		svc := MustOpen(password.OpenService(ctx, password.ServiceConfig{
+			Cipher:     blocking,
+			DB:         db,
+			WeakHashes: new(true),
+			HashWait:   time.Millisecond,
+		}))
+		name := uuid.New().String()
+		createHash(ctx, db, subject(), name, argon2idHash(8, 1))
+		results := make(chan error, cpus)
+		for range cpus {
+			go func() {
+				defer GinkgoRecover()
+				_, err := svc.Authenticate(ctx, proof(name, "wrong"))
+				results <- err
+			}()
+		}
+		for range cpus - slots {
+			Eventually(results).Should(Receive(MatchError(auth.ErrBusy)))
+		}
+		Eventually(blocking.entered).Should(HaveLen(slots))
+		close(blocking.release)
+		for range slots {
+			Eventually(results).Should(Receive(MatchError(auth.ErrInvalidCredentials)))
+		}
+	})
+})
+
+// waitingContext reports to waits each time a call starts to wait on it.
+type waitingContext struct {
+	context.Context
+	waits chan struct{}
+}
+
+func (c waitingContext) Done() <-chan struct{} {
+	c.waits <- struct{}{}
+	return c.Context.Done()
+}
+
+var _ = Describe("Queued hashes", func() {
+	var (
+		blocking blockingAEAD
+		svc      *password.Service
+		name     string
+		logins   chan error
+		hashes   chan error
+	)
+	login := func(ctx context.Context) {
+		go func() {
+			defer GinkgoRecover()
+			_, err := svc.Authenticate(ctx, proof(name, "synnax-password"))
+			logins <- err
+		}()
+	}
+	open := func(ctx context.Context, wait time.Duration) {
+		GinkgoHelper()
+		blocking = blockingAEAD{
+			AEAD:    aead,
+			entered: make(chan struct{}),
+			release: make(chan struct{}),
+		}
+		svc = MustOpen(password.OpenService(ctx, password.ServiceConfig{
+			Cipher:              blocking,
+			DB:                  db,
+			WeakHashes:          new(true),
+			MaxConcurrentHashes: 1,
+			HashWait:            wait,
+		}))
+		name = uuid.New().String()
+		alice := subject()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).
+				Set(ctx, alice, name, hash(ctx, svc, "synnax-password"))
+		})).To(Succeed())
+		logins, hashes = make(chan error, 2), make(chan error, 20)
+	}
+	hashAll := func(ctx context.Context) {
+		for range cap(hashes) {
+			go func() {
+				defer GinkgoRecover()
+				_, err := svc.HashQueued(ctx, "the-new-password")
+				hashes <- err
+			}()
+		}
+	}
+	It("Should wait longer than a login does", func(ctx SpecContext) {
+		open(ctx, time.Millisecond)
+		login(ctx)
+		Eventually(blocking.entered).Should(Receive())
+		hashAll(ctx)
+		login(ctx)
+		Eventually(logins).Should(Receive(MatchError(auth.ErrBusy)))
+		Expect(hashes).To(BeEmpty())
+		close(blocking.release)
+		Eventually(logins).Should(Receive(BeNil()))
+		for range cap(hashes) {
+			Eventually(hashes).Should(Receive(BeNil()))
+		}
+	})
+	It("Should let a login pass the hashes that wait", func(ctx SpecContext) {
+		open(ctx, time.Hour)
+		login(ctx)
+		Eventually(blocking.entered).Should(Receive())
+		waiting := waitingContext{Context: ctx, waits: make(chan struct{}, 100)}
+		hashAll(waiting)
+		// The first hash waits for its turn and then for the slot.
+		for range cap(hashes) + 1 {
+			Eventually(waiting.waits).Should(Receive())
+		}
+		login(waiting)
+		Eventually(waiting.waits).Should(Receive())
+		blocking.release <- struct{}{}
+		Eventually(logins).Should(Receive(BeNil()))
+		Eventually(blocking.entered).Should(Receive())
+		Expect(len(hashes)).To(BeNumerically("<=", 1))
+		close(blocking.release)
+		Eventually(logins).Should(Receive(BeNil()))
+		for range cap(hashes) {
+			Eventually(hashes).Should(Receive(BeNil()))
+		}
 	})
 })
 
@@ -770,7 +1102,7 @@ var _ = Describe("Hash strength", func() {
 			name := uuid.New().String()
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).
-					Set(ctx, alice, name, hash(svc, "synnax-password"))
+					Set(ctx, alice, name, hash(ctx, svc, "synnax-password"))
 			})).To(Succeed())
 			parts := strings.Split(string(storedHash(ctx, svc, alice)), "$")
 			Expect(parts[len(parts)-3]).To(Equal(params))
@@ -802,7 +1134,8 @@ var _ = Describe("Weak hashes", func() {
 		alice := subject()
 		name := uuid.New().String()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Set(ctx, alice, name, hash(svc, "synnax-password"))
+			return svc.NewWriter(tx).
+				Set(ctx, alice, name, hash(ctx, svc, "synnax-password"))
 		})).To(Succeed())
 		Expect(svc.Close()).To(Succeed())
 		return alice, name
@@ -838,7 +1171,7 @@ var _ = Describe("Weak hashes", func() {
 			}))
 			alice := subject()
 			name := uuid.New().String()
-			createHash(ctx, db, alice, name, pbkdf2SHA512("p", 210_000))
+			createHash(ctx, db, alice, name, pbkdf2SHA512(210_000))
 			MustSucceed(svc.Authenticate(ctx, proof(name, "p")))
 			Expect(storedHash(ctx, svc, alice)).
 				To(HavePrefix("$pbkdf2-sha512$i=220000$"))
@@ -912,7 +1245,8 @@ var _ = Describe("Service with FIPS", func() {
 		alice := subject()
 		name := uuid.New().String()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Set(ctx, alice, name, hash(svc, "synnax-password"))
+			return svc.NewWriter(tx).
+				Set(ctx, alice, name, hash(ctx, svc, "synnax-password"))
 		})).To(Succeed())
 		stored := storedHash(ctx, svc, alice)
 		Expect(stored).To(HavePrefix("$pbkdf2-sha512$"))
@@ -1076,11 +1410,12 @@ var _ = Describe("Rehash", func() {
 			WeakHashes: new(true),
 		}))
 		createHash(ctx, db, alice, name, old)
+		// the login can hold the only hash slot while change runs
+		changed := hash(ctx, svc, "changed-password")
 		changing.change = func() {
 			defer GinkgoRecover()
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).
-					SetHash(ctx, alice, hash(svc, "changed-password"))
+				return svc.NewWriter(tx).SetHash(ctx, alice, changed)
 			})).To(Succeed())
 		}
 		MustSucceed(svc.Authenticate(ctx, proof(name, "p")))

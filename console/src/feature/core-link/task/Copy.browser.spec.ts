@@ -47,6 +47,11 @@ const client = createTestClient();
 
 await preloadForms(CoreLink.Task.FORMS);
 
+const EVERY_SAMPLE = { every: 1, aggregation: "decimate", excluded: false } as const;
+
+/** The whole Core, with every sample. */
+const WHOLE: link.copy.Source[] = [EVERY_SAMPLE];
+
 describe("Copy form", () => {
   let target: link.Link;
 
@@ -132,7 +137,7 @@ describe("Copy form", () => {
   };
 
   it("should show the Core that gets the copy, what to copy, and the start", async () => {
-    const { key } = await createTask([{ every: 1, excluded: false }]);
+    const { key } = await createTask(WHOLE);
     await renderCopy(key);
     expect(await findDialogTriggerByText(target.name)).toBeTruthy();
     expect(await screen.findByRole("tree", { name: "What to copy" })).toBeTruthy();
@@ -143,7 +148,12 @@ describe("Copy form", () => {
   it("should store the choices and start", async () => {
     const ch = await newStoredChannel(client);
     const { key } = await createTask([
-      { item: { type: "channel", channel: ch.key }, every: 10, excluded: false },
+      {
+        item: { type: "channel", channel: ch.key },
+        every: 10,
+        aggregation: "decimate",
+        excluded: false,
+      },
     ]);
     const { container } = await renderCopy(key);
     const before = TimeStamp.now();
@@ -161,27 +171,32 @@ describe("Copy form", () => {
     expect(config.keepsDeleted).toBe(true);
     expect(config.from.span(before).lessThan(TimeSpan.minutes(1))).toBe(true);
     expect(config.sources).toEqual([
-      { item: { type: "channel", channel: ch.key }, every: 10, excluded: false },
+      {
+        item: { type: "channel", channel: ch.key },
+        every: 10,
+        aggregation: "decimate",
+        excluded: false,
+      },
     ]);
   });
 
   it("should show the stored start time", async () => {
     const from = new TimeStamp([2026, 3, 14], "UTC").add(TimeSpan.hours(12));
-    const { key } = await createTask([{ every: 1, excluded: false }], target.key, from);
+    const { key } = await createTask(WHOLE, target.key, from);
     await renderCopy(key);
     expect(await screen.findByText(/Mar 14/)).toBeTruthy();
   });
 
   it("should not start while nothing is selected", async () => {
-    const { key } = await createTask([{ every: 1, excluded: true }]);
+    const { key } = await createTask([
+      { every: 1, aggregation: "decimate", excluded: true },
+    ]);
     const { container } = await renderCopy(key);
     await clickDeploy(container);
     expect(await screen.findByText("Choose something to copy")).toBeTruthy();
   });
 
   describe("projects", () => {
-    const WHOLE: link.copy.Source[] = [{ every: 1, excluded: false }];
-
     it("should show a new project, and take another one that a person picks", async () => {
       const here = await client.projects.create({ name: uniqueName("Engine tests") });
       const there = await client.projects.create({ name: uniqueName("Archive") });
@@ -221,7 +236,12 @@ describe("Copy form", () => {
       await waitFor(() => expect(screen.queryByText(/taken there/)).toBeNull());
       expect(plan.mock.lastCall?.[0].sources).toEqual([
         ...WHOLE,
-        { item: { type: "channel", channel: ch.key }, every: 1, excluded: true },
+        {
+          item: { type: "channel", channel: ch.key },
+          every: 1,
+          aggregation: "decimate",
+          excluded: true,
+        },
       ]);
     });
 
@@ -331,7 +351,7 @@ describe("Copy form", () => {
 
   describe("progress", () => {
     it("should show how far the copy is", async () => {
-      const { key } = await createTask([{ every: 1, excluded: false }]);
+      const { key } = await createTask(WHOLE);
       await report(key, TimeStamp.now().sub(TimeSpan.minutes(5)));
       await renderCopy(key);
       expect(
@@ -343,7 +363,7 @@ describe("Copy form", () => {
     });
 
     it("should show the progress before the settings", async () => {
-      const { key } = await createTask([{ every: 1, excluded: false }]);
+      const { key } = await createTask(WHOLE);
       await report(key, TimeStamp.now());
       await renderCopy(key);
       const progress = await screen.findByText("Progress");
@@ -354,14 +374,14 @@ describe("Copy form", () => {
     });
 
     it("should give no age to a newest value of the last 30 seconds", async () => {
-      const { key } = await createTask([{ every: 1, excluded: false }]);
+      const { key } = await createTask(WHOLE);
       await report(key, TimeStamp.now().sub(TimeSpan.seconds(5)));
       await renderCopy(key);
       await screen.findByText("Newest value copied less than 30s ago");
     });
 
     it("should give the age of a newest value above 30 seconds", async () => {
-      const { key } = await createTask([{ every: 1, excluded: false }]);
+      const { key } = await createTask(WHOLE);
       await report(key, TimeStamp.now().sub(TimeSpan.seconds(31)));
       await renderCopy(key);
       const newest = await screen.findByText(/Newest value copied/);
@@ -369,7 +389,7 @@ describe("Copy form", () => {
     });
 
     it("should name no newest value while nothing is copied from the start on", async () => {
-      const { key } = await createTask([{ every: 1, excluded: false }]);
+      const { key } = await createTask(WHOLE);
       const start = TimeStamp.now().sub(TimeSpan.minutes(5));
       await report(key, start, start);
       await renderCopy(key);
@@ -378,7 +398,7 @@ describe("Copy form", () => {
     });
 
     it("should open the other Core in the browser when it is not in the list", async () => {
-      const { key } = await createTask([{ every: 1, excluded: false }]);
+      const { key } = await createTask(WHOLE);
       await report(key, TimeStamp.now());
       await renderCopy(key);
       const open = await screen.findByRole("link", { name: `Open ${target.name}` });
@@ -387,7 +407,7 @@ describe("Copy form", () => {
     });
 
     it("should open the other Core here when it is in the list", async () => {
-      const { key } = await createTask([{ every: 1, excluded: false }]);
+      const { key } = await createTask(WHOLE);
       await report(key, TimeStamp.now());
       const { store } = await renderCopy(key);
       const there = createCore("Central");
@@ -405,7 +425,7 @@ describe("Copy form", () => {
 
     it("should show how far the copy is while the link is down", async () => {
       const own = await createLinkToItself(client, uniqueName("Central"));
-      const { key } = await createTask([{ every: 1, excluded: false }], own.key);
+      const { key } = await createTask(WHOLE, own.key);
       await report(key, TimeStamp.now());
       await renderCopy(key);
       const name = `Open ${own.name}`;
@@ -426,8 +446,8 @@ describe("Copy form", () => {
     });
 
     it("should not show how far another task was", async () => {
-      const other = await createTask([{ every: 1, excluded: false }]);
-      const { key } = await createTask([{ every: 1, excluded: false }]);
+      const other = await createTask(WHOLE);
+      const { key } = await createTask(WHOLE);
       await report(other.key, TimeStamp.now());
       await renderCopy(key);
       await screen.findByRole("tree", { name: "What to copy" });
@@ -435,8 +455,8 @@ describe("Copy form", () => {
     });
 
     it("should name the task that already copies to the Core, and open it", async () => {
-      const first = await createTask([{ every: 1, excluded: false }]);
-      const { key } = await createTask([{ every: 1, excluded: false }]);
+      const first = await createTask(WHOLE);
+      const { key } = await createTask(WHOLE);
       await report(first.key, TimeStamp.now());
       const { panelKey } = await renderCopy(key);
       await screen.findByText(`${first.name} already copies to ${target.name}`);
@@ -449,8 +469,8 @@ describe("Copy form", () => {
     });
 
     it("should name no other task once that one is deleted", async () => {
-      const first = await createTask([{ every: 1, excluded: false }]);
-      const { key } = await createTask([{ every: 1, excluded: false }]);
+      const first = await createTask(WHOLE);
+      const { key } = await createTask(WHOLE);
       await report(first.key, TimeStamp.now());
       await renderCopy(key);
       const message = `${first.name} already copies to ${target.name}`;
@@ -461,8 +481,8 @@ describe("Copy form", () => {
 
     it("should name no other task that uses another link now", async () => {
       const own = await createIdleLink(client, uniqueName("Other"));
-      const first = await createTask([{ every: 1, excluded: false }], own.key);
-      const { key } = await createTask([{ every: 1, excluded: false }]);
+      const first = await createTask(WHOLE, own.key);
+      const { key } = await createTask(WHOLE);
       await report(first.key, TimeStamp.now());
       await renderCopy(key);
       await screen.findByRole("tree", { name: "What to copy" });
@@ -474,7 +494,7 @@ describe("Copy form", () => {
     const type = "read_back";
 
     const renderRunning = async (readBack?: TimeRange) => {
-      const tsk = await createTask([{ every: 1, excluded: false }]);
+      const tsk = await createTask(WHOLE);
       await report(tsk.key, TimeStamp.now(), TimeStamp.ZERO, [], readBack);
       await reportTaskRunning(client, tsk);
       await renderCopy(tsk.key);
@@ -518,7 +538,7 @@ describe("Copy form", () => {
     });
 
     it("should not offer it to a person who may not edit the task", async () => {
-      const tsk = await createTask([{ every: 1, excluded: false }]);
+      const tsk = await createTask(WHOLE);
       await report(tsk.key, TimeStamp.now());
       await reportTaskRunning(client, tsk);
       await renderTaskFormTab(CoreLink.Task.FORMS[CoreLink.Task.COPY_TYPE], {
@@ -534,7 +554,7 @@ describe("Copy form", () => {
     });
 
     it("should not offer it while the task is stopped", async () => {
-      const { key } = await createTask([{ every: 1, excluded: false }]);
+      const { key } = await createTask(WHOLE);
       await report(key, TimeStamp.now());
       await renderCopy(key);
       await screen.findByRole("link", { name: `Open ${target.name}` });

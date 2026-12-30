@@ -15,7 +15,6 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"regexp"
-	"strconv"
 	"strings"
 	"uuid"
 
@@ -26,12 +25,10 @@ import (
 	legacy "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
-	devicev2 "github.com/synnaxlabs/synnax/pkg/service/ni/device/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/set"
-	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
 
@@ -41,7 +38,8 @@ import (
 // the first in port number order keeps it. A device with no resource name takes its key
 // as one. A device whose properties do not decode, whose rack does not exist, whose
 // typed row is invalid, or that is simulated and shares its resource name on its rack
-// is dropped. Every NI device leaves the legacy table.
+// is dropped. Every NI device leaves the legacy table. Before the move, each task entry
+// with no channel takes the one that the port map of its device holds.
 func (s *Service) legacyMigration(
 	devices *legacy.Service,
 	statuses *status.Service,
@@ -129,6 +127,12 @@ func (c cutover) run(ctx context.Context, devices *legacy.Service) error {
 			})),
 		&rows,
 	).Exec(ctx, c.tx); err != nil || len(rows) == 0 {
+		return err
+	}
+	if err := disableReplaced(ctx, c.tx, c.ins); err != nil {
+		return err
+	}
+	if err := fillFromPorts(ctx, c.tx, c.svc.channels, rows); err != nil {
 		return err
 	}
 	props := make([]legacyProperties, len(rows))
@@ -340,28 +344,14 @@ func (c cutover) moveDevice(
 	d legacy.Device,
 	p legacyProperties,
 ) error {
-	next, unknown := typedDevice(d, p)
+	next := typedDevice(d, p)
 	next.Hardware = c.hardware(d, p.Hardware)
 	if d.Parent != nil {
 		if key, ok := c.chassis[*d.Parent]; ok {
 			next.Chassis = &key
 		}
 	}
-	dropped, err := c.svc.Devices.DropDangling(ctx, c.tx, &next)
-	if err != nil {
-		return err
-	}
-	if dropped {
-		c.ins.L.Warn(
-			"dropped channels that no longer exist from an NI device",
-			zap.String("key", d.Key),
-			zap.String("name", d.Name),
-		)
-	}
-	for _, pc := range devicev2.DropRepeats(&next) {
-		devicev2.LogDroppedRepeat(c.ins, d.Key, d.Name, pc)
-	}
-	if err = next.Validate(); err != nil {
+	if err := next.Validate(); err != nil {
 		return c.drop(ctx, d, err.Error())
 	}
 	w := c.svc.Devices.NewWriter(c.tx).WithRenameIfTaken(true)
@@ -388,9 +378,6 @@ func (c cutover) moveDevice(
 	c.moved.Add(next.Key)
 	c.renames.Add(next.ResourceID(), d.Name, next.Name)
 	d.Name = next.Name
-	if err := legacy.ReportPorts(ctx, c.tx, c.statuses, d, unknown); err != nil {
-		return err
-	}
 	return legacy.CarryStatus[device.StatusDetails](
 		ctx, c.tx, c.statuses, d.Key, next.ResourceID(),
 	)
@@ -438,53 +425,15 @@ func sameHardware(d device.Device) device.Filter {
 	)
 }
 
-func optional(k channel.Key) *channel.Key {
-	if k == 0 {
-		return nil
-	}
-	return &k
-}
-
-func port(key string) (uint16, error) {
-	n, err := strconv.ParseUint(key, 10, 16)
-	if err != nil {
-		return 0, validate.Errorf("a port is not a number")
-	}
-	return uint16(n), nil
-}
-
-func line(key string) (uint16, uint8, error) {
-	p, l, ok := strings.Cut(key, "l")
-	if !ok {
-		return 0, 0, validate.Errorf("a digital line has no port")
-	}
-	pn, err := port(p)
-	if err != nil {
-		return 0, 0, err
-	}
-	ln, err := strconv.ParseUint(l, 10, 8)
-	if err != nil {
-		return 0, 0, validate.Errorf("a digital line is not a number")
-	}
-	return pn, uint8(ln), nil
-}
-
 // typedDevice converts the legacy device d with properties p into an NI device with no
-// key. An identifier that a 0.62 Core would refuse is cleared. It also returns the
-// ports that it leaves out because their keys are not port numbers.
-func typedDevice(d legacy.Device, p legacyProperties) (device.Device, []string) {
-	var unknown []string
+// key. An identifier that a 0.62 Core would refuse is cleared.
+func typedDevice(d legacy.Device, p legacyProperties) device.Device {
 	next := device.Device{
-		Rack:          d.Rack,
-		Name:          d.Name,
-		ResourceName:  p.ResourceName,
-		Alias:         d.Location,
-		Model:         d.Model,
-		AnalogInput:   device.AnalogInputPorts{},
-		AnalogOutput:  make(map[uint16]device.AnalogOutputChannels),
-		CounterInput:  make(map[uint16]device.CounterInputChannels),
-		DigitalInput:  make(map[uint16]device.DigitalInputChannels),
-		DigitalOutput: make(map[uint16]device.DigitalOutputChannels),
+		Rack:         d.Rack,
+		Name:         d.Name,
+		ResourceName: p.ResourceName,
+		Alias:        d.Location,
+		Model:        d.Model,
 	}
 	if !p.IsSimulated {
 		next.Serial = new(d.Key)
@@ -492,79 +441,5 @@ func typedDevice(d legacy.Device, p legacyProperties) (device.Device, []string) 
 	if legacyIdentifier.MatchString(p.Identifier) {
 		next.Identifier = new(p.Identifier)
 	}
-	next.AnalogInput.Channels = make(map[uint16]channel.Key)
-	for k, ch := range p.AnalogInput.Channels {
-		if k == legacyTemperatureKey {
-			next.AnalogInput.Temperature = optional(ch)
-			continue
-		}
-		n, err := port(k)
-		if err != nil {
-			unknown = append(unknown, k)
-			continue
-		}
-		next.AnalogInput.Channels[n] = ch
-	}
-	for k, pair := range p.AnalogOutput.Channels {
-		n, err := port(k)
-		if err != nil {
-			unknown = append(unknown, k)
-			continue
-		}
-		next.AnalogOutput[n] = device.AnalogOutputChannels{
-			Command: optional(pair.Command),
-			State:   optional(pair.State),
-		}
-	}
-	for k, ch := range p.CounterInput.Channels {
-		n, err := port(k)
-		if err != nil {
-			unknown = append(unknown, k)
-			continue
-		}
-		next.CounterInput[n] = device.CounterInputChannels{Channel: optional(ch)}
-	}
-	return next, append(unknown, digitalPorts(&next, p)...)
-}
-
-// digitalPorts converts the digital lines of p onto next. Each legacy key is
-// <port>l<line>. It returns the keys that it leaves out because they have another form.
-func digitalPorts(next *device.Device, p legacyProperties) []string {
-	var unknown []string
-	for k, ch := range p.DigitalInput.Channels {
-		pn, ln, err := line(k)
-		if err != nil {
-			unknown = append(unknown, k)
-			continue
-		}
-		in, ok := next.DigitalInput[pn]
-		if !ok {
-			in = device.DigitalInputChannels{Lines: make(map[uint8]channel.Key)}
-		}
-		in.Lines[ln] = ch
-		next.DigitalInput[pn] = in
-	}
-	for k, pair := range p.DigitalOutput.Channels {
-		// No write reaches a line with no command channel.
-		if pair.Command == 0 {
-			continue
-		}
-		pn, ln, err := line(k)
-		if err != nil {
-			unknown = append(unknown, k)
-			continue
-		}
-		out, ok := next.DigitalOutput[pn]
-		if !ok {
-			out = device.DigitalOutputChannels{
-				Lines: make(map[uint8]channel.CommandStatePair),
-			}
-		}
-		out.Lines[ln] = channel.CommandStatePair{
-			Command: pair.Command,
-			State:   optional(pair.State),
-		}
-		next.DigitalOutput[pn] = out
-	}
-	return unknown
+	return next
 }

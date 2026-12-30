@@ -12,6 +12,7 @@ import { describe, expect, it } from "vitest";
 
 import type { color } from "@/color";
 import { log } from "@/log";
+import type { text } from "@/text";
 
 const createChannelEntry = (
   channel: number,
@@ -291,6 +292,35 @@ describe("log reducer", () => {
       const action = log.setChannelPrecision({ channel: 5 });
       expect(apply(state, action).channels[0].precision).toBeUndefined();
       expect(roundTrip(state, action).channels[0].precision).toEqual(2);
+    });
+  });
+
+  describe("setTextStyle", () => {
+    const large: text.Ref = { type: "fixed", size: 27, weight: 600 };
+    it("should set the text style", () => {
+      expect(
+        apply(createEmpty(), log.setTextStyle({ textStyle: large })).textStyle,
+      ).toEqual(large);
+    });
+    it("should round-trip the previous text style", () => {
+      const state = createEmpty();
+      expect(
+        roundTrip(state, log.setTextStyle({ textStyle: large })).textStyle,
+      ).toEqual(state.textStyle);
+    });
+  });
+
+  describe("setTextColor", () => {
+    const red: color.Ref = { type: "fixed", value: xcolor.construct("#ff0000") };
+    it("should set the color", () => {
+      expect(
+        apply(createEmpty(), log.setTextColor({ textColor: red })).textColor,
+      ).toEqual(red);
+    });
+    it("should round-trip a log with no color", () => {
+      expect(
+        roundTrip(createEmpty(), log.setTextColor({ textColor: red })).textColor,
+      ).toBeUndefined();
     });
   });
 

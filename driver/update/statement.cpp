@@ -16,12 +16,13 @@
 #include <string_view>
 #include <type_traits>
 
+#include "openssl/err.h"
+#include "openssl/evp.h"
+
 #include "x/cpp/base64/base64.h"
 #include "x/cpp/json/json.h"
 
 #include "driver/update/statement.h"
-#include "openssl/err.h"
-#include "openssl/evp.h"
 
 namespace driver::update {
 namespace {

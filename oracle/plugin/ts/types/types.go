@@ -1714,17 +1714,15 @@ func (p *Plugin) processTypeParam(
 			tpd.DefaultValue = defaultValueToTS(tp.Default.Name)
 		}
 		if tpd.IsPrimitiveConstrained {
-			tpd.BareDefault = primitiveToBareTS(tp.Default.Name)
+			tpd.BareDefault = Primitive(tp.Default.Name)
 		}
 	}
 	return tpd
 }
 
-// primitiveToBareTS maps an Oracle primitive name to its bare TypeScript type
-// (e.g. number, bigint, string, boolean) for use in interface signatures of
-// primitive-constrained generics. Returns the empty string for primitives with
-// no bare-TS mapping.
-func primitiveToBareTS(name string) string {
+// Primitive returns the TypeScript type of the values of the Oracle primitive name,
+// such as number for uint8, or "" for a primitive with no plain TypeScript type.
+func Primitive(name string) string {
 	switch name {
 	case "string", "uuid":
 		return "string"
@@ -2061,13 +2059,13 @@ func arrayChecks(
 	case rules.MinLength == nil:
 	case *rules.MinLength == 1:
 		// A minimum length of 1 refuses only an empty list, so it reads as required.
-		fmt.Fprintf(&b, ".min(1, %s)", tsStringLiteral(label+" is required"))
+		fmt.Fprintf(&b, ".min(1, %s)", literal.TSString(label+" is required"))
 	default:
 		fmt.Fprintf(
 			&b,
 			".min(%d, %s)",
 			*rules.MinLength,
-			tsStringLiteral(fmt.Sprintf(
+			literal.TSString(fmt.Sprintf(
 				"%s must hold at least %d items",
 				label,
 				*rules.MinLength,
@@ -2133,7 +2131,7 @@ func (p *Plugin) wrapArray(
 		if rules.MinLength == nil {
 			fd.ZodType += fmt.Sprintf(
 				".min(1, %s)",
-				tsStringLiteral(label+" is required"),
+				literal.TSString(label+" is required"),
 			)
 		}
 		fd.ZodSchemaType = arraySchema
@@ -3270,7 +3268,7 @@ func applyBytesRules(
 // names the field in the message. On a required field the check skips an empty value,
 // which reports only that it is required.
 func lengthParams(fieldName string, required bool) string {
-	label := tsStringLiteral(casing.Label(fieldName))
+	label := literal.TSString(casing.Label(fieldName))
 	if required {
 		return fmt.Sprintf(", { label: %s, when: zod.filled }", label)
 	}
@@ -3379,14 +3377,14 @@ func applyPattern(
 			"%s.refine((v) => %s.test(v), { error: %s, when: zod.filled })",
 			zodType,
 			regexLiteral(*rules.Pattern),
-			tsStringLiteral(message),
+			literal.TSString(message),
 		)
 	case rules.PatternMessage != nil:
 		return fmt.Sprintf(
 			"%s.regex(%s, %s)",
 			zodType,
 			regexLiteral(*rules.Pattern),
-			tsStringLiteral(*rules.PatternMessage),
+			literal.TSString(*rules.PatternMessage),
 		)
 	default:
 		return fmt.Sprintf("%s.regex(%s)", zodType, regexLiteral(*rules.Pattern))
@@ -3605,7 +3603,7 @@ func (p *Plugin) applyDefault(
 		return fmt.Sprintf(
 			"%s.default(%s)",
 			zodType,
-			tsStringLiteral(defaultVal.StringValue),
+			literal.TSString(defaultVal.StringValue),
 		), false
 	case resolution.ValueKindInt, resolution.ValueKindFloat:
 		return fmt.Sprintf(
@@ -3705,7 +3703,7 @@ func intLiteral(
 	// A uint64 surfaced as a string (e.g. Key uint64 { @ts type string }) takes string
 	// input, so an integer default must be emitted as a string literal.
 	if isStringTyped(typeRef, table, tsTypeOverride) {
-		return tsStringLiteral(strconv.FormatInt(value, 10))
+		return literal.TSString(strconv.FormatInt(value, 10))
 	}
 	if isBigInt(typeRef, table, tsTypeOverride) {
 		return strconv.FormatInt(value, 10) + "n"
@@ -3790,41 +3788,6 @@ func tsTelemNumericDefault(
 	return fmt.Sprintf("new %s(%s)", name, literal), true
 }
 
-// tsStringLiteral renders a Go string as a double-quoted TypeScript string
-// literal. Unlike Go's %q verb, supplementary-plane code points (> U+FFFF) are
-// emitted as a surrogate pair (\uD8xx\uDCxx) rather than \U0001XXXX, which is
-// not valid JavaScript/TypeScript syntax.
-func tsStringLiteral(s string) string {
-	var b strings.Builder
-	b.WriteByte('"')
-	for _, r := range s {
-		switch r {
-		case '"':
-			b.WriteString(`\"`)
-		case '\\':
-			b.WriteString(`\\`)
-		case '\n':
-			b.WriteString(`\n`)
-		case '\r':
-			b.WriteString(`\r`)
-		case '\t':
-			b.WriteString(`\t`)
-		default:
-			switch {
-			case r < 0x20:
-				fmt.Fprintf(&b, `\u%04X`, r)
-			case r > 0xFFFF:
-				v := r - 0x10000
-				fmt.Fprintf(&b, `\u%04X\u%04X`, 0xD800+(v>>10), 0xDC00+(v&0x3FF))
-			default:
-				b.WriteRune(r)
-			}
-		}
-	}
-	b.WriteByte('"')
-	return b.String()
-}
-
 // tsDefaultLiteral renders a default value as a TypeScript literal. typeRef is the
 // declared type of the value, used to resolve enum variants, array element types, and
 // nested struct field types. Arrays and structs recurse.
@@ -3837,7 +3800,7 @@ func (p *Plugin) tsDefaultLiteral(
 ) string {
 	switch val.Kind {
 	case resolution.ValueKindString:
-		return tsStringLiteral(val.StringValue)
+		return literal.TSString(val.StringValue)
 	case resolution.ValueKindInt:
 		return intDefaultLiteral(val.IntValue, typeRef, table, data, tsTypeOverride)
 	case resolution.ValueKindFloat:
@@ -3954,7 +3917,7 @@ func (p *Plugin) enumVariantToTS(ev validation.EnumVariant, data *templateData) 
 	// runtime object to dot into. Emit the raw string literal instead; only numeric
 	// enums get the `Type.variant` form, since those emit as TS runtime enums.
 	if form, ok := ev.Type.Form.(resolution.EnumForm); ok && !form.IsIntEnum {
-		return tsStringLiteral(ev.Variant.StringValue())
+		return literal.TSString(ev.Variant.StringValue())
 	}
 	enumName := domain.GetName(ev.Type, "ts")
 	variantRef := fmt.Sprintf("%s.%s", enumName, ev.Variant.Name)

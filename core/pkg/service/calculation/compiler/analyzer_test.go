@@ -21,7 +21,6 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
-	"github.com/synnaxlabs/gorp"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
@@ -106,9 +105,7 @@ var _ = Describe("Kept channels", func() {
 			g := MustSucceed(groups.CreateOrRetrieve(ctx, place, resource.TypeChannel))
 			ch.Group = &g.Key
 		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, db, channelSvc, &ch)
 		return ch.Key()
 	}
 	// newAnalyzer returns an analyzer that reads the channels of the suite.

@@ -52,7 +52,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		Name:       tableName,
 		Indexes:    s.indexes.all(),
 		References: s.indexes.references(),
-		// A channel delete rewrites the cluster outside any cluster write, so the
+		// The delete of a folder rewrites the cluster outside any cluster write, so the
 		// service sends it as a create.
 		OnRewrite: func(_ context.Context, tx gorp.Tx, c *Cluster) error {
 			s.state.Dispatcher().

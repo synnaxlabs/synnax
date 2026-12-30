@@ -173,9 +173,12 @@ export const fieldListUtils = <E extends record.Keyed<string>>(
   const removeWhere = (drop: (key: K) => boolean) => {
     const entries = deep.widen<unknown[]>(path);
     ctx.batch(() => {
-      const current = keys();
-      for (let i = current.length - 1; i >= 0; i--)
-        if (drop(current[i])) ctx.remove(entries[i]);
+      for (let i = keys().length - 1; i >= 0; i--) {
+        // A store can drop every entry that repeats a key at once, so read the list
+        // again.
+        const entry = value().at(i);
+        if (entry != null && drop(entry.key)) ctx.remove(entries[i]);
+      }
     });
     return keys();
   };

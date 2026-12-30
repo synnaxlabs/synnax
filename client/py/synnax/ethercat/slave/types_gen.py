@@ -16,27 +16,11 @@ from uuid import UUID, uuid4
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
-from synnax import (
-    channel as channel_,
-    project as project_,
-    rack as rack_,
-    status as status_,
-)
+from synnax import project as project_, rack as rack_, status as status_
 from synnax.ethercat import master as master_
 from synnax.resource import ID
 from x import filter, telem, validate
 from x.filter import shorthand
-
-SAMPLES_RAW: Literal["raw"] = "raw"
-
-SAMPLES_CALIBRATED: Literal["calibrated"] = "calibrated"
-
-SAMPLES_SCALED: Literal["scaled"] = "scaled"
-
-SAMPLES_CALIBRATED_SCALED: Literal["calibrated_scaled"] = "calibrated_scaled"
-
-
-Samples = Literal["raw", "calibrated", "scaled", "calibrated_scaled"]
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
 
@@ -113,22 +97,6 @@ class PDOEntry(BaseModel):
     data_type: telem.DataType
 
 
-class ReadBinding(BaseModel):
-    """Is the channel that a slave maps for one input entry.
-
-    Attributes:
-        index: Is the CoE object dictionary index of the input entry.
-        sub_index: Is the CoE object dictionary sub-index of the input entry.
-        samples: Is which samples of the entry the channel holds.
-        channel: Is the channel that holds the samples of the entry.
-    """
-
-    index: int = Field(ge=0, le=65535)
-    sub_index: int = Field(ge=0, le=255)
-    samples: Samples = "raw"
-    channel: channel_.Key = Field(gt=0, le=4294967295)
-
-
 class StartupParameterBase(BaseModel):
     """Carries the fields that every startup parameter shares.
 
@@ -141,22 +109,6 @@ class StartupParameterBase(BaseModel):
     index: int = Field(ge=0, le=65535)
     sub_index: int = Field(ge=0, le=255)
     name: str = ""
-
-
-class WriteBinding(BaseModel):
-    """Is the pair of channels that a slave maps for one output entry.
-
-    Attributes:
-        index: Is the CoE object dictionary index of the output entry.
-        sub_index: Is the CoE object dictionary sub-index of the output entry.
-        command: Is the channel that commands the entry.
-        state: Is the channel that holds the state of the entry.
-    """
-
-    index: int = Field(ge=0, le=65535)
-    sub_index: int = Field(ge=0, le=255)
-    command: channel_.Key = Field(gt=0, le=4294967295)
-    state: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
 
 
 class Address(BaseModel):
@@ -588,8 +540,6 @@ class Slave(BaseModel):
             pick it.
         startup_parameters: Are the CoE objects the Driver writes to the slave in
             PRE-OP.
-        read_bindings: Are the channels of the input entries.
-        write_bindings: Are the channels of the output entries.
         status: Is the current operational status of the slave.
         project: Is the project that holds the slave. Absent when the slave is global. A
             slave of a master in a project is always in that project.
@@ -613,8 +563,6 @@ class Slave(BaseModel):
     disabled: bool = False
     op_mode: OpModeChoice | None = None
     startup_parameters: list[StartupParameter] = Field(default_factory=list)
-    read_bindings: list[ReadBinding] = Field(default_factory=list)
-    write_bindings: list[WriteBinding] = Field(default_factory=list)
     status: Status | None = None
     project: project_.Key | None = None
 

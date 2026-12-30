@@ -12,15 +12,14 @@ import { lineplot } from "@synnaxlabs/client";
 import type { Drift } from "@synnaxlabs/drift";
 import { Viewport } from "@synnaxlabs/pluto";
 import { lineplot as etherLineplot } from "@synnaxlabs/pluto/ether";
-import { array, box, deep, dimensions, xy } from "@synnaxlabs/x";
+import { array, box, deep, dimensions, narrow, xy } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { Window } from "@/session/window";
 
 const viewportZ = z.object({
   renderTrigger: z.number().default(0),
-  zoom: dimensions.dimensionsZ.default(dimensions.DECIMAL),
-  pan: xy.xyZ.default(xy.ZERO),
+  view: etherLineplot.persistedViewZ.default(etherLineplot.HOME_VIEW),
 });
 export interface ViewportState extends z.infer<typeof viewportZ> {}
 
@@ -93,7 +92,25 @@ export interface State extends z.infer<typeof stateZ> {}
 
 export const ZERO_STATE = stateZ.parse({});
 
-const windowStateZ = z.record(z.string(), stateZ).default({});
+// Records saved before 0.63 hold the viewport as a pan and a zoom across the home view.
+const storedViewportZ = z.object({ pan: xy.xyZ, zoom: dimensions.dimensionsZ });
+
+const fromStored = (raw: unknown): unknown => {
+  if (!narrow.isObject(raw)) return raw;
+  const { data } = storedViewportZ.safeParse(raw.viewport);
+  if (data == null) return raw;
+  const { pan, zoom } = data;
+  const viewport: z.input<typeof viewportZ> = {
+    view: {
+      variant: "position",
+      x: { lower: pan.x, upper: pan.x + zoom.width },
+      y: { lower: pan.y, upper: pan.y + zoom.height },
+    },
+  };
+  return { ...raw, viewport };
+};
+
+const windowStateZ = z.record(z.string(), z.preprocess(fromStored, stateZ)).default({});
 
 export const sliceStateZ = z.object({
   version: z.literal(0).default(0),
@@ -209,8 +226,7 @@ export const { actions, reducer } = createSlice({
     ),
     storeViewport: withSelectedState<StoreViewportPayload, SliceState>(
       (state, { payload }) => {
-        const { key: _key, windowKey: _windowKey, ...rest } = payload;
-        state.viewport = { ...state.viewport, ...rest };
+        state.viewport.view = payload.view;
         state.selection = deep.copy(ZERO_STATE.selection);
       },
     ),
@@ -221,9 +237,9 @@ export const { actions, reducer } = createSlice({
       },
     ),
     storeBreaks: withSelectedState<StoreBreaksPayload, SliceState>(
-      (state, { payload: { open, pan, zoom, selection } }) => {
+      (state, { payload: { open, view, selection } }) => {
         state.breaks.open = open;
-        state.viewport = { ...state.viewport, pan, zoom };
+        state.viewport.view = view;
         state.selection = { box: selection };
       },
     ),

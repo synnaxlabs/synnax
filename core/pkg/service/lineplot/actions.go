@@ -21,11 +21,11 @@ import (
 	v11 "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/v11"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
+	"github.com/synnaxlabs/synnax/pkg/service/text"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/spatial"
 	"github.com/synnaxlabs/x/telem"
-	"github.com/synnaxlabs/x/text"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -86,9 +86,15 @@ func (p SetTitleVisiblePayload) Handle(state LinePlot) (LinePlot, error) {
 	return state, nil
 }
 
-// Handle sets the typography level of the plot title.
-func (p SetTitleLevelPayload) Handle(state LinePlot) (LinePlot, error) {
-	state.Title.Level = p.Level
+// Handle sets the size and weight of the plot title.
+func (p SetTitleStylePayload) Handle(state LinePlot) (LinePlot, error) {
+	state.Title.TextStyle = p.TextStyle
+	return state, nil
+}
+
+// Handle sets the color of the plot title. A nil color resets it.
+func (p SetTitleColorPayload) Handle(state LinePlot) (LinePlot, error) {
+	state.Title.TextColor = p.TextColor
 	return state, nil
 }
 
@@ -361,13 +367,23 @@ func (p SetAxisLabelDirectionPayload) Handle(state LinePlot) (LinePlot, error) {
 	return state, nil
 }
 
-// Handle sets the typography level of the axis label.
-func (p SetAxisLabelLevelPayload) Handle(state LinePlot) (LinePlot, error) {
+// Handle sets the size and weight of the axis label.
+func (p SetAxisLabelStylePayload) Handle(state LinePlot) (LinePlot, error) {
 	axis, ok := axisPointer(&state.Axes, p.Key)
 	if !ok {
 		return LinePlot{}, unknownAxisKey(p.Key)
 	}
-	*axis.labelLevel = p.LabelLevel
+	*axis.labelStyle = p.LabelStyle
+	return state, nil
+}
+
+// Handle sets the color of the axis label. A nil color resets it.
+func (p SetAxisLabelColorPayload) Handle(state LinePlot) (LinePlot, error) {
+	axis, ok := axisPointer(&state.Axes, p.Key)
+	if !ok {
+		return LinePlot{}, unknownAxisKey(p.Key)
+	}
+	*axis.labelColor = p.LabelColor
 	return state, nil
 }
 
@@ -407,7 +423,8 @@ func unknownAxisKey(k AxisKey) error {
 type axisFields struct {
 	label          *string
 	labelDirection *spatial.Direction
-	labelLevel     *text.Level
+	labelStyle     *text.Ref
+	labelColor     **color.Ref
 	bounds         **spatial.ClosedBounds
 	manualBounds   *ManualBounds
 	tickSpacing    *float64
@@ -421,7 +438,7 @@ func axisPointer(a *Axes, k AxisKey) (axisFields, bool) {
 	case AxisKeyX1:
 		x := &a.X1
 		return axisFields{
-			&x.Label, &x.LabelDirection, &x.LabelLevel,
+			&x.Label, &x.LabelDirection, &x.LabelStyle, &x.LabelColor,
 			&x.Bounds, &x.ManualBounds, &x.TickSpacing,
 		}, true
 	case AxisKeyY1:
@@ -436,7 +453,7 @@ func axisPointer(a *Axes, k AxisKey) (axisFields, bool) {
 		return axisFields{}, false
 	}
 	return axisFields{
-		&y.Label, &y.LabelDirection, &y.LabelLevel,
+		&y.Label, &y.LabelDirection, &y.LabelStyle, &y.LabelColor,
 		&y.Bounds, &y.ManualBounds, &y.TickSpacing,
 	}, true
 }

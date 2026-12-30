@@ -57,7 +57,7 @@ describe("Log toolbar properties tab", () => {
   it("disables the timestamp precision while timestamps are hidden", async () => {
     const { showTimestamps } = await renderProperties({ timestampsHidden: true });
     await waitFor(() => expect(showTimestamps().disabled).toBe(false));
-    const precision = screen.getByRole<HTMLInputElement>("textbox");
+    const precision = screen.getByLabelText<HTMLInputElement>("Timestamp precision");
     expect(precision.disabled).toBe(true);
     fireEvent.click(showTimestamps());
     await waitFor(() => expect(precision.disabled).toBe(false));

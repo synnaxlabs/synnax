@@ -1,0 +1,334 @@
+# 148 Linked Cores
+
+- **Author**: Emiliano Bonilla
+- **Date**: 2026-12-30
+- **Related**: [RFC 0102 - Deployment updates](0102-deployment-updates.md),
+  [RFC 0135 - Configuration as code](0135-configuration-as-code.md),
+  [RFC 0144 - Retention rules](0144-retention-rules.md)
+
+## 0 Summary
+
+Several Synnax Cores work as one. A person at one Core sees, changes, and operates the
+Cores that it links to. A Core can keep a copy of the data of another Core, and a backup
+of its records. Each Core keeps working when it is cut off.
+
+Another Core is one more thing outside this Core. So the links stand at doors that a
+Core already has: a pass-through at the edge of the network, and two tasks among the
+integrations. No other service knows of them.
+
+## 1 Motivation
+
+People run one Core beside each machine, such as a test rig or a plant line, so that the
+machine works with no network. Its data then stays beside it. To compare two machines, a
+person exports files. To look at a machine from the office, a person needs an address
+and a login for each Core. When the computer beside a machine is lost, its records and
+its data are lost with it.
+
+## 2 Principles
+
+It relies on principles 1, 2, 5, 6, 10, and 11 of `docs/agents`. It adds five rules:
+
+1. **One data space**: A person looks for a channel, a test, or a schematic, not for the
+   Core that holds it. A Core shows in Settings, and where something is broken or out of
+   date. No list has a column, a filter, or a group for a Core.
+2. **A Core stores only its own records**: A copy belongs to the Core that received it.
+3. **Links stay at the edge**: A change to the Core for links must make sense in a Core
+   with no links. `depguard` refuses an import of `core/pkg/service/link` anywhere but
+   in the layer root, its API package, the API error codec, and its own packages
+   (`.golangci.yaml`).
+4. **Nothing waits for a link**: Nothing that crosses a link starts, stops, or deploys
+   anything by itself. A person does.
+5. **A late command fails**: Nothing stores it or sends it again.
+
+## 3 Design
+
+### 3.0 Letting another Core in
+
+An admin of Core A makes a user for Core B, gives it a role, and gives its API key to
+the admin of Core B. That role is the limit of the link. Two things are new, and both
+make sense with no links.
+
+**A narrowed session.** A login can carry a scope, and the session then does only what
+both its user's role and the scope allow.
+
+```oracle
+Scope struct {
+    name        string        // Who uses the session, for control and for logs.
+    permissions Permission[]  // Types of records, and the actions on them.
+}
+```
+
+- `access.Subject` holds the user and the scope, and each check of a policy takes it.
+- A narrowed session is not its user. It owns none of the user's records. It reads and
+  changes no password, API key, or session, and it changes no user, role, or policy.
+  Without this rule it could widen itself.
+- A permission names types of records, never one record, because keys mean nothing on
+  another Core.
+
+**A name.** An admin gives a Core a name. It is a record of its own
+(`schemas/synnax/core.oracle`). The connectivity check returns it before a login. A Core
+needs a name before it holds a link, because the other Core shows it: "Alice, through
+Core B".
+
+### 3.1 The link record
+
+```oracle
+Link struct {
+    key    Key = create
+    name   string       // What people here call the other Core. Unique.
+    route  Route
+    secret secret.Key   // The other Core's API key for this one.
+}
+
+Route union on type {
+    dial {              // This Core connects to the other one.
+        address   net.Address
+        transport tls.Transport = tls
+        user      user.Key?     // Set when the other Core may also call this one.
+    }
+    answer { user user.Key }    // The other Core connects here, as this user.
+}
+```
+
+- Its stored type is `core_link`. A user is in one link at most. A user and a secret
+  refuse a delete while a link names them.
+- `answer` is for a Core behind a firewall, which nobody can dial. That Core dials out
+  with a link of its own that names a user.
+- Of the built-in roles, only Owner creates, changes, or deletes a link, because it
+  names a user and a key. A person needs `retrieve` on a link to go through it, which
+  Engineer, Operator, and Viewer have.
+- The status of a link is `connecting`, `connected`, `disconnected`, or `shut_down`,
+  with the version at the last contact. A Core that stops in good order says goodbye, so
+  its link shows no warning.
+
+### 3.2 The connection
+
+`core/pkg/service/link/conn` makes one kind of connection, which either side can dial.
+The Core that dials uses the port that serves the Console, logs in, and keeps the
+connection by an HTTP upgrade. The connection then carries HTTP/2. Calls and copies
+share it, and neither side knows who dialed.
+
+- **Age of data**: A byte that comes out left the other Core at most 1 s ago, or the
+  connection ends. Each side sends a beat every 50 ms, and the other side returns it in
+  line with its data. So the proof needs no shared clock. The pings of HTTP/2 pass on a
+  link that is slow but never silent.
+- **Data on the way**: At most 64 KiB, or a full line looks late. With 128 KiB, a line
+  of 2 Mbit/s that was full both ways was cut in 10 of 20 tries, and with 64 KiB in
+  none.
+- **Speed**: The bound also limits the speed to 64 KiB for each round trip, which is
+  0.65 MB/s at 100 ms. 200 channels of `float32` at 1 kHz need 0.8 MB/s, so they fit a
+  local network, and a far line needs fewer samples.
+- **One connection for each user and direction**: A link over which both Cores call has
+  two. A new one waits up to 2 s for the old one to end. A second Core with the same key
+  is refused.
+- **Releases**: Two Cores on different minor releases do not connect, and the status
+  names both releases. Three things then still work: which Core this is, which release
+  it has, and an update request with its login (Phase 20). Open: whether a request to
+  update a Driver, and a read of its state, cross too.
+
+### 3.3 The pass-through
+
+`/api/v1/link/{key}/...` on Core B is the API of Core A. Core B hands over the bytes and
+holds no type of Core A.
+
+- Core B checks the session of the person as on any route. It then opens a narrowed
+  session on Core A for that person, with the policies that the person has on Core B for
+  whole types of records. A policy on single records does not cross. It opens a new
+  session when they change.
+- The token of the person never leaves Core B. Only a short list of headers crosses each
+  way.
+- An answer of Core A reaches the browser from the address of Core B, where the person
+  is logged in. So it is always data, never a page: Core B sets `nosniff` and a content
+  policy that allows nothing.
+- A path can name up to 8 links, and each Core on the way narrows the session by its own
+  role.
+- A call that never left Core B fails with `sy.link.down`, or with `sy.link.release`
+  when the releases do not work together. A call that Core A may have acted on fails
+  with `freighter.interrupted`. The Console never says that such a command failed.
+- In TypeScript and Python, `client.links.open(...)` returns an ordinary client of the
+  other Core.
+
+### 3.4 Copy task: channels and samples
+
+The task runs in the Core that owns the data. Each receiving Core has one copy task at
+most, so one place says what goes there.
+
+```oracle
+Config struct extends task.StartConfig {
+    link          link.Key
+    sources       Source[]
+    projects      ProjectPair[]       // Where a person picked another project there.
+    from          telem.TimeStamp = 0
+    keeps_deleted bool = false        // Keep there what a person deletes here.
+}
+
+Source struct {
+    item     Item?       // A project, a folder, or a channel. Absent for all.
+    every    uint32 = 1  // Copies one value for each N samples.
+    // Phase 17 adds: aggregation telem.Aggregation = decimate
+    // (first sample, average, or extremes).
+    excluded bool = false
+}
+```
+
+- **What it copies**: The nearest source applies to a channel, as in RFC 0144 §3.1. A
+  new channel in a copied folder is copied by itself.
+- **What it leaves out**: Virtual channels, the metrics of the Core, and copies. So data
+  never goes in a loop, and data from Core A reaches Core C only over a link between the
+  two. A calculated channel stays on its Core, and a person can stream it through the
+  link.
+- **Origin**: A copy stores the cluster key of the Core that made it and the key there.
+  The pair is unique, so the task finds its copies by it, and people can move them.
+- **Place**: A channel goes to the project with the same name, which the task makes when
+  it is missing, at its own path. A Global channel goes to Global. The pair then holds
+  by key. A path that something else holds is not copied, and the task names it. It
+  never mixes two sources in one channel. Open: the default place is the project of the
+  same name, at the same path.
+- **One writer for each field**: The Core that made a channel writes its name, data
+  type, and description. The task follows changes while it works, about each 5 s.
+- **Live first**: New samples go as this Core commits them, in one writer. What a cut or
+  a slow line held back becomes a late span, and a second writer sends it behind the
+  live samples. A live sample waits 2 s at most.
+- **Never twice**: The other Core refuses a time that it holds. The task then asks which
+  times it holds, and sends the rest.
+- **Same gaps**: The copy ends a domain where the original ends one. Without that,
+  samples written later into an old gap would never arrive.
+- **Deletes**: A delete by a person crosses, unless `keeps_deleted` is set. A delete by
+  a retention rule does not cross, and neither does a loss in storage. For this,
+  `framer.HistoryChange` says why samples went. A channel that a person deleted there
+  stays deleted.
+- **Hold**: A retention rule keeps what a copy still has to send. A full disk does not,
+  and the status names the time that the copy lacks.
+- **Averages and extremes** (Phase 17): A source can send the average, or the minimum
+  and maximum, of each N samples. They come from stored samples, in whole groups, so
+  they arrive some seconds later. A group is made again when its samples change. The
+  copy notes that it held such values, so they never come back as samples (§3.7).
+
+### 3.5 Copy task: ranges
+
+The same task copies each range that was made on its Core and ends after `from`, under
+the same key. There is no setting: a forgotten label must not lose a test.
+
+- What is added or changed here crosses. What is removed here does not, so a machine
+  that empties its disk keeps its ranges on the central Core.
+- The Core that made a range writes its name, times, color, and metadata. People on the
+  other Core write the rest, such as more labels and more ranges in it.
+- A label goes by name. A parent goes before its children.
+- A range that a person deleted there is not made again. The task keeps the ranges that
+  it sent, so it can tell.
+
+### 3.6 Backups
+
+- **Make one**: `POST /api/v1/core/backup` streams a backup of the metadata of a running
+  Core, from a checkpoint. It holds hashes of passwords and encrypted secrets, but not
+  the key that opens them. It holds no samples. It needs `create` on backups, and a
+  narrowed session cannot make one. So the user of a link needs that right for the
+  backup task.
+- **Keep them elsewhere**: The backup task runs on the Core that keeps the files. It has
+  a link, an interval (24 h), and a number to keep (7).
+
+### 3.7 Rebuilding a lost Core
+
+`synnax restore <file> --secrets-key-file <file>` puts the records in an empty data
+folder.
+
+- It asks a person to confirm that the old Core is off and stays off, because the
+  rebuilt Core has its identity.
+- It moves the counters of channel keys forward. Else a new channel could take the key
+  of a lost one, and its samples would go to the wrong copy.
+- The first start turns off the auto start of every task.
+- **Samples come back**: On the rebuilt Core, a person tells the copy task to read them
+  back, for all time or from a time on. They go into the original channels. A copy that
+  holds averages or extremes (Phase 17) gives nothing back. The task asks once what the
+  other Core holds, takes away what is here, and reads the rest, newest part first.
+- **A receiving Core that was rebuilt**: The connectivity check returns the key of its
+  data store. A copy task that finds another store there sends again what that Core
+  lost.
+
+### 3.8 Drivers
+
+A Driver belongs to one Core and never knows of links. Through its Core, a person can
+read its recent log, restart it, and update it. A Core serves the Driver releases. A
+Core with no internet takes them from files with `synnax driver add`, which checks both
+signatures (RFC 0102 §3.5).
+
+### 3.9 The Console
+
+- **Settings**: Link two Cores, set up a copy and a backup, and see the state of each
+  link.
+- **One list of Cores**: Settings, About lists every linked Core with its name, its
+  worst problem in words, and a release that differs. A linked Core opens the same part
+  that shows this Core, through the client of its link. That part shows the free disk
+  and the age of the backup where the user of the link may read them, and else leaves
+  them out.
+- **One tree and one search**: Copied channels and ranges are ordinary items.
+  Schematics, tables, plots, Arc programs, and tasks are not copied. They show in the
+  paired project and open on the Core that owns them. Open: two folders with the same
+  path show as one, and an item changes on its owner.
+- **A valve on a far Core**: Open: the control indicator of a schematic says that its
+  commands cross a link.
+- **Update in order**: The Console updates the chosen Cores one at a time, each with its
+  Drivers, and stops at the first that is not healthy. The Cores behind a Core go first,
+  and the Core where the person works goes last.
+
+## 4 Compatibility
+
+The name of a Core, the link, the configs of the two tasks, and the progress of a copy
+are new shapes. A session gets the optional scope, a channel gets `origin` (and
+`reduced` in Phase 17), and a range gets `origin`, each through a migration. The
+built-in roles get new policies for links, which the Core creates at its start.
+
+## 5 Limits
+
+- Two connected Cores run the same minor release.
+- The slowest line is 2 Mbit/s, and 3 Mbit/s when both Cores call each other. A
+  satellite line, with a round trip of about 600 ms, leaves little room under 1 s.
+- While the disk of a Core is full, its new samples reach only the copy.
+- Changes made after the last backup are lost.
+- A store that lost samples but kept its identity, such as an old image of a disk, is
+  not seen. A person deletes the progress to send everything again.
+
+## 6 Out of scope
+
+- One plot with channels of two projects. One Core with two machines has the same limit,
+  so it is not about links. Channels that both Cores copy into one project share a plot.
+- One schematic that commands two Cores. A control must name its Core first.
+- A second Core that takes over by itself.
+- One login for many Cores.
+
+## 7 Checks
+
+- `integration/tests/client/linked_cores.py` links three real Cores and cuts, slows, and
+  hangs their lines. A command that waits in a line that hangs never comes out late.
+- The specs of the copy compare both Cores after cuts, restarts, deletes, and late
+  writes: no sample is missing, and none is there twice.
+- Before the copy ships, ten Cores that each send 200 channels at 1 kHz to one Core are
+  measured: the delay of a live sample, and the CPU and memory of that Core.
+
+## 8 Implementation phases
+
+The work builds on the branch `linked-cores`, and it goes to `main` after 0.63. Phases 1
+to 16 are on the branch. Phases 9, 12, and 16 took more than one PR each.
+
+| Phase | Scope                                                 | Touches                                                                  | Depends on |
+| ----- | ----------------------------------------------------- | ------------------------------------------------------------------------ | ---------- |
+| 1     | Give a Core a name                                    | `core/pkg/service/core`, `schemas/synnax`                                | -          |
+| 2     | Narrow a session to a list of permissions             | `core/pkg/service/access`, `core/pkg/service/auth`, `core/pkg/api`       | -          |
+| 3     | Add a raw route and serve a given connection          | `core/pkg/server`, `freighter/go/http`                                   | -          |
+| 4     | Store links and connect to a linked Core              | `core/pkg/service/link`, `core/pkg/api/link`, `schemas/synnax`, `client` | 1, 3       |
+| 5     | Pass calls of people to a linked Core                 | `core/pkg/service/link`, `core/pkg/transport/http`, `client`             | 2, 4       |
+| 6     | Test three linked Cores with network faults           | `integration`                                                            | 5          |
+| 7     | Manage links in the Console                           | `console/src`                                                            | 5          |
+| 8     | Share the late data list and report deletes           | `core/pkg/service/sift`, `core/pkg/distribution/framer`, `cesium`        | -          |
+| 9     | Copy channels, samples, and ranges to a linked Core   | `core/pkg/service/link/copy`, `schemas/synnax`                           | 4, 8       |
+| 10    | Set up a copy task in the Console                     | `console/src`                                                            | 7, 9       |
+| 11    | Back up a running Core                                | `core/pkg/storage`, `core/pkg/api/core`, `client`, `console/src`         | -          |
+| 12    | Keep backups of a linked Core                         | `core/pkg/service/link/backup`, `console/src`                            | 4, 11      |
+| 13    | Read the recent log of a Driver from its Core         | `driver/log`, `core/pkg/service/rack`, `console/src`                     | -          |
+| 14    | Serve Driver releases from the Core                   | `core/pkg/driver`, `core/pkg/release`                                    | -          |
+| 15    | Update or restart a Driver from its Core              | `driver/update`, `core/pkg/service/rack`, `console/src`                  | 14         |
+| 16    | Rebuild a lost Core from its backup and its copies    | `core/pkg/storage`, `core/cmd/restore`, `core/pkg/service/link/copy`     | 10, 11     |
+| 17    | Copy averages and extremes                            | `core/pkg/service/link/copy`, `schemas/synnax`, `console/src`            | 9          |
+| 18    | Show the state of every linked Core in Settings       | `console/src`                                                            | 7, 12      |
+| 19    | Show items of linked Cores in one tree and one search | `console/src`, `pluto/src`                                               | 7, 9       |
+| 20    | Update linked Cores in order                          | `core/pkg/service/link`, `console/src`, `site/docs`                      | 15, 16, 18 |

@@ -24,6 +24,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <system_error>
 #include <thread>
 #include <utility>
 #include <variant>
@@ -114,7 +115,8 @@ TEST(SocketCAN, LinkOfMissingInterfaceIsEmpty) {
 /// the host does not have.
 TEST(SocketCAN, RestartOfMissingInterfaceFails) {
     const int code = restart(std::numeric_limits<int>::max());
-    EXPECT_TRUE(code == EPERM || code == ENODEV) << std::strerror(code);
+    EXPECT_TRUE(code == EPERM || code == ENODEV)
+        << std::generic_category().message(code);
 }
 
 /// @brief it should refuse an interface that the kernel does not report as CAN.
@@ -1140,10 +1142,12 @@ TEST(SocketCAN, SetupOfMissingInterfaceFails) {
     for (const bool fd: {false, true}) {
         if (fd) bus.fd = synnax::can::bus::FD{};
         const int code = configure(std::numeric_limits<int>::max(), false, bus);
-        EXPECT_TRUE(code == EPERM || code == ENODEV) << std::strerror(code);
+        EXPECT_TRUE(code == EPERM || code == ENODEV)
+            << std::generic_category().message(code);
     }
     const int code = start(std::numeric_limits<int>::max());
-    EXPECT_TRUE(code == EPERM || code == ENODEV) << std::strerror(code);
+    EXPECT_TRUE(code == EPERM || code == ENODEV)
+        << std::generic_category().message(code);
 }
 
 namespace {

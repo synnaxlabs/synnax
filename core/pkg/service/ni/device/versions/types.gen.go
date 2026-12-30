@@ -19,21 +19,6 @@ type Device = v2.Device
 // Key uniquely identifies an NI device.
 type Key = v2.Key
 
-// AnalogInputPorts holds the channels that a device reads analog input into.
-type AnalogInputPorts = v2.AnalogInputPorts
-
-// AnalogOutputChannels holds the channels of one analog output port.
-type AnalogOutputChannels = v2.AnalogOutputChannels
-
-// CounterInputChannels holds the channels of one counter input.
-type CounterInputChannels = v2.CounterInputChannels
-
-// DigitalInputChannels holds the channels of one digital input port.
-type DigitalInputChannels = v2.DigitalInputChannels
-
-// DigitalOutputChannels holds the channels of one digital output port.
-type DigitalOutputChannels = v2.DigitalOutputChannels
-
 // StatusDetails identifies the device and rack that a status pertains to.
 type StatusDetails = v2.StatusDetails
 

@@ -12,6 +12,7 @@ package task_test
 import (
 	"context"
 	"time"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -169,7 +170,10 @@ var _ = Describe("Stopper", func() {
 		createTask := func(ctx SpecContext, running bool) task.Task {
 			GinkgoHelper()
 			r := rack.Rack{Name: "Driver"}
-			t := task.Task{Type: pagerduty.AlertTaskType, Name: "Stopper"}
+			t := task.Task{
+				Type: pagerduty.AlertTaskType,
+				Name: "Stopper " + uuid.New().String(),
+			}
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				if err := svc.Rack.NewWriter(tx).Create(ctx, &r); err != nil {
 					return err
@@ -180,6 +184,13 @@ var _ = Describe("Stopper", func() {
 			setRunning(ctx, t, running)
 			return t
 		}
+		It("Should name only the tasks that report running", func(ctx SpecContext) {
+			on, off := createTask(ctx, true), createTask(ctx, false)
+			s := withClock(&timetestutil.Clock{})
+			Expect(s.Running(ctx, []task.Key{on.Key, off.Key, uuid.New()})).
+				To(Equal([]task.Key{on.Key}))
+			Expect(s.Running(ctx, []task.Key{off.Key})).To(BeEmpty())
+		})
 		It("Should return when a running task reports that it stopped", func(
 			ctx SpecContext,
 		) {

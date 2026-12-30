@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { channel, table } from "@synnaxlabs/client";
+import { location } from "@synnaxlabs/x";
 
 import { capture, fixtures } from "@/index";
 
@@ -119,17 +120,23 @@ type CellConfig = Cell["config"];
 /** sensorTable lays out every reading with its label, live value, and units. */
 const sensorTable = (keys: Map<string, channel.Key>): table.New => {
   let count = 0;
-  const add = (config: CellConfig, fillColor?: Cell["fillColor"]): Cell => ({
+  const add = (
+    config: CellConfig,
+    format?: Pick<Cell, "align" | "fillColor">,
+  ): Cell => ({
     key: `cell-${count++}`,
     config,
-    fillColor,
+    ...format,
   });
   const reading = ([label, name, kind]: Reading): Cell[] => {
     const key = keys.get(name);
     if (key == null) throw new Error(`the stand has no channel "${name}"`);
     const { units, bands } = KINDS[kind];
     return [
-      add({ variant: "text", value: label, level: "h4", align: "start" }),
+      add(
+        { variant: "text", value: label, level: "h4" },
+        { align: location.CENTER_LEFT },
+      ),
       add({
         variant: "readout",
         channel: key,
@@ -153,9 +160,8 @@ const sensorTable = (keys: Map<string, channel.Key>): table.New => {
               value,
               level: "h5",
               weight: 600,
-              align: "start",
             },
-            SECTION_FILL,
+            { align: location.CENTER_LEFT, fillColor: SECTION_FILL },
           ),
         ),
       ),

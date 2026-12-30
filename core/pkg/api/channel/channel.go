@@ -903,6 +903,10 @@ func translateChannelsForward(
 			Description: ch.Description,
 			Project:     ch.Project,
 			Origin:      ch.Origin,
+			Reduced:     ch.Reduced,
+			Unit:        ch.UnitText(),
+			Units:       ch.Units,
+			UnitKey:     ch.Unit,
 		}
 	}
 	return translated
@@ -921,7 +925,7 @@ func (s *Service) translateBackward(channels []Channel) ([]channel.Channel, erro
 		if err = validateConcurrency(ch); err != nil {
 			return nil, validate.PathedError(err, strconv.Itoa(i), "concurrency")
 		}
-		translated[i] = channel.Channel{
+		translated[i], err = channel.LabelUnit(channel.Channel{
 			RawKey:      key,
 			Name:        ch.Name,
 			DataType:    ch.DataType,
@@ -930,6 +934,10 @@ func (s *Service) translateBackward(channels []Channel) ([]channel.Channel, erro
 			Description: ch.Description,
 			Project:     ch.Project,
 			Origin:      ch.Origin,
+			Reduced:     ch.Reduced,
+		}, channel.UnlabeledUnit, ch.Unit)
+		if err != nil {
+			return nil, validate.PathedError(err, strconv.Itoa(i))
 		}
 	}
 	return translated, nil

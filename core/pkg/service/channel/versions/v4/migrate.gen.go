@@ -26,5 +26,7 @@ func autoMigrateChannel(_ context.Context, old v3.Channel) (Channel, error) {
 		Description: old.Description,
 		Group:       old.Group,
 		Project:     old.Project,
+		Unit:        old.Unit,
+		Units:       old.Units,
 	}, nil
 }

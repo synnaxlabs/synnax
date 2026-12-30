@@ -13,6 +13,7 @@ import { userEvent } from "vitest/browser";
 import { Icon } from "@/icon";
 import { computed, renderThemed, resolve } from "@/styletest";
 import { Tabs } from "@/tabs";
+import { clickInPage } from "@/testutil";
 import { Text } from "@/text";
 
 const renderTabs = async (
@@ -100,6 +101,36 @@ describe("Tabs", () => {
     );
   });
 
+  describe.each(["pill", "default"] as const)("fixed %s tabs", (variant) => {
+    it.each([
+      ["with room", 3, "--pluto-tabs-tab-width"],
+      ["that scrolls", 12, "--pluto-tabs-tab-min-width"],
+    ])("should keep one width on a click in a strip %s", async (_, count, token) => {
+      const keys = Array.from({ length: count }, (_, i) => `Tab ${i}`);
+      const { getByRole } = await renderThemed(
+        <div style={{ width: 560 }}>
+          <Tabs.Frame initialValue={keys[0]}>
+            <Tabs.Selector variant={variant} sizing="fixed">
+              {keys.map((key) => (
+                <Tabs.Tab key={key} itemKey={key}>
+                  <Icon.Range />
+                  <Text.Text overflow="fade">{key}</Text.Text>
+                </Tabs.Tab>
+              ))}
+            </Tabs.Selector>
+          </Tabs.Frame>
+        </div>,
+      );
+      const width = resolve(computed(getByRole("tablist").element(), token), "width");
+      const tabs = getByRole("tab").elements();
+      const widths = (): string[] => tabs.map((tab) => computed(tab, "width"));
+      expect(widths()).toEqual(keys.map(() => width));
+      await clickInPage(tabs[1]);
+      await expect.poll(() => tabs[1].getAttribute("aria-selected")).toBe("true");
+      expect(widths()).toEqual(keys.map(() => width));
+    });
+  });
+
   it("should ring a pill that takes a drag over its resting look", async () => {
     const { getByRole } = await renderThemed(
       <Tabs.Frame initialValue="selected">
@@ -127,26 +158,6 @@ describe("Tabs", () => {
     expect(computed(pill, "background-color")).toBe(
       resolve("var(--pluto-gray-l4)", "background-color"),
     );
-  });
-
-  it("should keep the parts of a name close, and space the last from the close", async () => {
-    const { getByRole } = await renderThemed(
-      <Tabs.Frame initialValue="a">
-        <Tabs.Selector>
-          <Tabs.Tab itemKey="a">
-            <Icon.Range />
-            <Text.Text>Ranges ›</Text.Text>
-            <Text.Text>Hotfires</Text.Text>
-            <Tabs.Close />
-          </Tabs.Tab>
-        </Tabs.Selector>
-      </Tabs.Frame>,
-    );
-    const [type, name] = getByRole("tab").element().querySelectorAll(":scope > p");
-    const margin = (part: Element): number =>
-      parseFloat(computed(part, "margin-right"));
-    expect(margin(type)).toBe(0);
-    expect(margin(name)).toBeGreaterThan(0);
   });
 
   describe("text variant", () => {

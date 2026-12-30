@@ -56,14 +56,20 @@ var _ = Describe("Channel", func() {
 		}, control.ConcurrencyShared, false),
 	)
 
-	It("Should give the distribution layer its key, name, type, and storage", func() {
-		Expect(virtual.Distribution()).To(Equal(channel.Channel{
-			RawKey:   virtual.RawKey,
-			Name:     "doubled",
-			DataType: telem.Float32T,
-			Virtual:  true,
-		}))
-	})
+	It(
+		"Should give the distribution layer its key, name, type, storage, and unit",
+		func() {
+			ch := virtual
+			ch.Unit, ch.Units = 2, map[v4.UnitKey]string{0: "psi", 2: "bar"}
+			Expect(ch.Distribution()).To(Equal(channel.Channel{
+				RawKey:   virtual.RawKey,
+				Name:     "doubled",
+				DataType: telem.Float32T,
+				Virtual:  true,
+				Unit:     2,
+			}))
+		},
+	)
 
 	DescribeTable("Should differ in each field that Equals compares, unless excluded",
 		func(field string, edit func(*v4.Channel)) {
@@ -88,6 +94,13 @@ var _ = Describe("Channel", func() {
 		Expect(stored.ToPayload()).ToNot(HaveKey("origin"))
 	})
 
+	It("Should give signals that a copy held averages, minimums, or maximums", func() {
+		ch := stored
+		ch.Reduced = true
+		Expect(ch.ToPayload()).To(HaveKeyWithValue("reduced", true))
+		Expect(stored.ToPayload()).ToNot(HaveKey("reduced"))
+	})
+
 	DescribeTable(
 		"Should refuse an origin that does not name a channel of a Core",
 		func(origin v4.Origin, message string) {
@@ -107,6 +120,7 @@ var _ = Describe("Channel", func() {
 		g := uuid.New()
 		ch := stored
 		ch.Group, ch.Description = &g, "of the tank"
+		ch.Unit, ch.Units = 1, map[v4.UnitKey]string{0: "V", 1: "psi"}
 		Expect(ch.ToPayload()).To(Equal(map[string]any{
 			"key":         ch.RawKey,
 			"name":        ch.Name,
@@ -115,7 +129,9 @@ var _ = Describe("Channel", func() {
 			"description": "of the tank",
 			"concurrency": control.ConcurrencyExclusive,
 			"group":       g,
+			"unit":        "psi",
 		}))
 		Expect(stored.ToPayload()).ToNot(HaveKey("group"))
+		Expect(stored.ToPayload()).To(HaveKeyWithValue("unit", ""))
 	})
 })

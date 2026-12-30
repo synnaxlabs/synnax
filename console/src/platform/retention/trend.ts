@@ -48,10 +48,12 @@ const NEGLIGIBLE = 0.02;
 export interface Trend {
   /** The age of the oldest data, in days. */
   days: number;
-  /** The bytes of new data in a day. */
+  /** The bytes of new data in a day, without the data that is too new for a rate. */
   growth: number;
-  /** The bytes of new data in a day that rules delete later. */
+  /** The part of the growth that rules delete later. */
   removed: number;
+  /** Whether the growth leaves out channels with less than a day of data. */
+  partial: boolean;
   /** Whether rules already delete data, or do within a day. */
   removing: boolean;
   /** The bytes that the data grows by until each of {@link DAYS}. */
@@ -152,6 +154,8 @@ interface Rate {
   /** The bytes in a day. */
   size: number;
   keep: number;
+  /** Whether the data is old enough to tell what a day adds. */
+  known: boolean;
 }
 
 interface FlowTrend {
@@ -186,7 +190,8 @@ const loadFlow = async (
   ranges: SavedData.LabeledRange[],
   now: number,
 ): Promise<FlowTrend> => {
-  const age = Math.min(Math.max((now - stored.start) / DAY, 1), RECENT_DAYS);
+  const saved = (now - stored.start) / DAY;
+  const age = Math.min(Math.max(saved, 1), RECENT_DAYS);
   // New data stays as long as the exception that takes it does, or else as the rule.
   const exceptions = longerIn(draft);
   const recent = split(
@@ -236,10 +241,18 @@ const loadFlow = async (
   });
   let gone = 0;
   return {
-    rates: fresh.map(({ days, keep }, i) => ({ size: sizes[i] / days, keep })),
+    rates: fresh.map(({ days, keep }, i) => ({
+      size: sizes[i] / days,
+      keep,
+      // A rule that keeps less than a day never leaves a day of data. After it deletes,
+      // the oldest sample is a little newer than the time that it keeps.
+      known: saved >= Math.min(1, keep * 0.9),
+    })),
     gone: sizes.slice(fresh.length).map((size) => (gone += size)),
   };
 };
+
+const sizeOf = (rates: Rate[]): number => math.sum(rates.map(({ size }) => size));
 
 const loadTrend = async (
   client: Client,
@@ -259,15 +272,16 @@ const loadTrend = async (
     ),
   );
   const rates = loaded.flatMap(({ rates }) => rates);
-  const growth = math.sum(rates.map(({ size }) => size));
   const limited = rates.filter(({ keep }) => Number.isFinite(keep));
-  const removed = math.sum(limited.map(({ size }) => size));
+  const total = sizeOf(rates);
+  const known = rates.filter(({ known }) => known);
   const goneBy = (step: number): number =>
     math.sum(loaded.map(({ gone }) => gone[step]));
   return {
     days: (at - Math.min(at, ...flows.map(({ stored }) => stored.start))) / DAY,
-    growth,
-    removed,
+    growth: sizeOf(known),
+    removed: sizeOf(known.filter(({ keep }) => Number.isFinite(keep))),
+    partial: rates.some(({ known, size }) => !known && size > 0),
     removing: goneBy(0) > 0,
     net: DAYS.map(
       (days, i) =>
@@ -275,7 +289,7 @@ const loadTrend = async (
         goneBy(i),
     ),
     final:
-      growth - removed > growth * NEGLIGIBLE
+      total - sizeOf(limited) > total * NEGLIGIBLE
         ? Infinity
         : math.sum(limited.map(({ size, keep }) => size * keep)) - goneBy(DAYS.length),
   };
@@ -344,11 +358,18 @@ export const nameFill = (trend: Trend, room: Size): string => {
 };
 
 /** Says how much new data comes in a day, and how much of it rules delete. */
-export const nameGrowth = ({ growth, removed, removing }: Trend): string => {
-  if (Math.round(growth) === 0)
+export const nameGrowth = (trend: Trend): string => {
+  const { days, growth, removed, partial, removing } = trend;
+  if (Math.round(growth) === 0) {
+    if (partial)
+      return `The ${days < 1 ? "saved" : "new"} data covers less than a day.`;
     return `No new data in the last ${pluralize("day", RECENT_DAYS, true)}.`;
-  const grows = `About ${SavedData.nameSize(growth)} of new data a day.`;
-  if (Math.round(removed) === 0) return grows;
-  const verb = removing ? "delete" : "will delete";
-  return `${grows} Retention rules ${verb} ${SavedData.nameSize(removed)} a day.`;
+  }
+  const parts = [`About ${SavedData.nameSize(growth)} of new data a day.`];
+  if (Math.round(removed) !== 0) {
+    const verb = removing ? "delete" : "will delete";
+    parts.push(`Retention rules ${verb} ${SavedData.nameSize(removed)} a day.`);
+  }
+  if (partial) parts.push("Channels with less than a day of data do not count.");
+  return parts.join(" ");
 };

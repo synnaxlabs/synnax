@@ -32,6 +32,16 @@ const setName = (name: string): arc.Action => arc.set({ path: ["name"], value: n
 const insertText = (text: string): arc.Action[] =>
   new crdt.Text(2).insert(0, text).map((op) => arc.insertChar(op));
 
+interface Dispatcher {
+  current: { dispatch: ReturnType<typeof Arc.useDispatch> };
+}
+
+/** Applies the actions to the Arc through the dispatch of a rendered hook. */
+const dispatch = async (hook: Dispatcher, key: arc.Key, actions: arc.Action[]) =>
+  await act(async () => {
+    await hook.current.dispatch.dispatchAsync({ key, actions });
+  });
+
 describe("Arc queries", () => {
   const client = createTestClient();
   let wrapper: FC<PropsWithChildren>;
@@ -55,6 +65,12 @@ describe("Arc queries", () => {
   ): Promise<void> => {
     await renderResolved(() => Arc.useEnsure({ key }), Wrapper);
   };
+
+  /** Renders the name of the Arc and a dispatch. */
+  const renderNamed = (key: arc.Key) =>
+    renderHook(() => ({ name: Arc.useName({ key }), dispatch: Arc.useDispatch() }), {
+      wrapper,
+    });
 
   const createAndLoadArc = async (
     overrides: Partial<arc.New> = {},
@@ -631,21 +647,10 @@ describe("Arc queries", () => {
   describe("selector memoization & stability", () => {
     it("useName keeps its value when an unrelated change occurs", async () => {
       const isolated = await createAndLoadArc();
-      const { result } = renderHook(
-        () => ({
-          name: Arc.useName({ key: isolated.key }),
-          dispatch: Arc.useDispatch(),
-        }),
-        { wrapper },
-      );
+      const { result } = renderNamed(isolated.key);
       const initial = result.current.name;
       expect(initial).toBe(isolated.name);
-      await act(async () => {
-        await result.current.dispatch.dispatchAsync({
-          key: isolated.key,
-          actions: insertText("a -> b"),
-        });
-      });
+      await dispatch(result, isolated.key, insertText("a -> b"));
       expect(result.current.name).toBe(initial);
     });
 
@@ -670,39 +675,20 @@ describe("Arc queries", () => {
   describe("useDispatch", () => {
     it("applies an action and updates the cache", async () => {
       const isolated = await createAndLoadArc();
-      const { result } = renderHook(
-        () => ({
-          name: Arc.useName({ key: isolated.key }),
-          dispatch: Arc.useDispatch(),
-        }),
-        { wrapper },
-      );
+      const { result } = renderNamed(isolated.key);
       const name = `dispatched_${id.create()}`;
-      await act(async () => {
-        await result.current.dispatch.dispatchAsync({
-          key: isolated.key,
-          actions: [setName(name)],
-        });
-      });
+      await dispatch(result, isolated.key, [setName(name)]);
       await waitFor(() => expect(result.current.name).toBe(name));
     });
 
     it("applies multiple actions in a single dispatch", async () => {
       const isolated = await createAndLoadArc();
-      const { result } = renderHook(
-        () => ({
-          name: Arc.useName({ key: isolated.key }),
-          dispatch: Arc.useDispatch(),
-        }),
-        { wrapper },
-      );
+      const { result } = renderNamed(isolated.key);
       const name = `dispatched_${id.create()}`;
-      await act(async () => {
-        await result.current.dispatch.dispatchAsync({
-          key: isolated.key,
-          actions: [setName(`first_${id.create()}`), setName(name)],
-        });
-      });
+      await dispatch(result, isolated.key, [
+        setName(`first_${id.create()}`),
+        setName(name),
+      ]);
       await waitFor(() => expect(result.current.name).toBe(name));
     });
 
@@ -743,12 +729,7 @@ describe("Arc queries", () => {
       const isolated = await createAndLoadArc();
       const { result } = renderUndo(isolated.key);
       const name = `undone_${id.create()}`;
-      await act(async () => {
-        await result.current.dispatch.dispatchAsync({
-          key: isolated.key,
-          actions: [setName(name)],
-        });
-      });
+      await dispatch(result, isolated.key, [setName(name)]);
       await waitFor(() => expect(result.current.name).toBe(name));
       await act(async () => {
         result.current.undo.undo();
@@ -760,12 +741,7 @@ describe("Arc queries", () => {
       const isolated = await createAndLoadArc();
       const { result } = renderUndo(isolated.key);
       const name = `redone_${id.create()}`;
-      await act(async () => {
-        await result.current.dispatch.dispatchAsync({
-          key: isolated.key,
-          actions: [setName(name)],
-        });
-      });
+      await dispatch(result, isolated.key, [setName(name)]);
       await act(async () => {
         result.current.undo.undo();
       });
@@ -781,12 +757,7 @@ describe("Arc queries", () => {
       const { result } = renderUndo(isolated.key);
       expect(result.current.undo.canUndo).toBe(false);
       expect(result.current.redo.canRedo).toBe(false);
-      await act(async () => {
-        await result.current.dispatch.dispatchAsync({
-          key: isolated.key,
-          actions: [setName(`undone_${id.create()}`)],
-        });
-      });
+      await dispatch(result, isolated.key, [setName(`undone_${id.create()}`)]);
       await waitFor(() => expect(result.current.undo.canUndo).toBe(true));
       await act(async () => {
         result.current.undo.undo();

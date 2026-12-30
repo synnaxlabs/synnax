@@ -88,7 +88,8 @@ export interface EditorProps<V> extends BaseProps {
   after?: ReactNode;
   /**
    * Returns why a value cannot be committed, or null when it can. The editor drops
-   * readings that fail, and shows the first one's reason when none is left.
+   * readings that fail, and shows the first one's reason when none is left. An
+   * action that fails is disabled, with its reason in a tooltip.
    */
   check?: (value: V) => string | null;
 }
@@ -230,7 +231,10 @@ export const Editor = <V,>({
 
   const handleAction = (key: string): void => {
     const hit = actions?.find((a) => a.key === key);
-    if (hit != null) commit(hit.value());
+    if (hit == null) return;
+    const value = hit.value();
+    // A value like now can start to fail after the last render.
+    if (check?.(value) == null) commit(value);
   };
 
   const itemStatus = useItemStatus({
@@ -242,7 +246,9 @@ export const Editor = <V,>({
   });
 
   const action = actions?.find((a) => a.key === draft?.hoveredAction);
-  const candidate = action != null ? action.value() : chosen?.value;
+  const actionValue = action?.value();
+  const candidate =
+    actionValue != null && check?.(actionValue) == null ? actionValue : chosen?.value;
 
   return (
     <Dialog.Frame
@@ -294,7 +300,8 @@ export const Editor = <V,>({
         <Dialog.Trigger
           hideCaret
           variant={variant === "outlined" ? "outlined" : "text"}
-          tooltipLocation="bottom"
+          // Below the field, the tooltip would cover the help text of its item.
+          tooltipLocation={itemStatus["aria-describedby"] == null ? "bottom" : "top"}
           textVariant="numeric"
           className={CSS.BE("time-editor", "trigger")}
           {...rest}
@@ -378,28 +385,33 @@ export const Editor = <V,>({
             {actions != null && actions.length > 0 && (
               <Flex.Box y gap="tiny" className={CSS.BE("time-editor", "actions")}>
                 <Menu.Menu onChange={handleAction}>
-                  {actions.map(({ key, icon, label, hint }) => (
-                    <Menu.Item
-                      key={key}
-                      itemKey={key}
-                      className={CSS.BE("time-editor", "action")}
-                      onMouseEnter={() => update({ hoveredAction: key })}
-                      onMouseLeave={() => update({ hoveredAction: null })}
-                      onFocus={() => update({ hoveredAction: key })}
-                      onBlur={() => update({ hoveredAction: null })}
-                    >
-                      {icon}
-                      {label}
-                      {hint != null && (
-                        <BaseText.Text
-                          color={9}
-                          className={CSS.BE("time-editor", "hint")}
-                        >
-                          {hint}
-                        </BaseText.Text>
-                      )}
-                    </Menu.Item>
-                  ))}
+                  {actions.map(({ key, icon, label, hint, value }) => {
+                    const refusal = check?.(value()) ?? undefined;
+                    return (
+                      <Menu.Item
+                        key={key}
+                        itemKey={key}
+                        disabled={refusal != null}
+                        tooltip={refusal}
+                        className={CSS.BE("time-editor", "action")}
+                        onMouseEnter={() => update({ hoveredAction: key })}
+                        onMouseLeave={() => update({ hoveredAction: null })}
+                        onFocus={() => update({ hoveredAction: key })}
+                        onBlur={() => update({ hoveredAction: null })}
+                      >
+                        {icon}
+                        {label}
+                        {hint != null && (
+                          <BaseText.Text
+                            color={9}
+                            className={CSS.BE("time-editor", "hint")}
+                          >
+                            {hint}
+                          </BaseText.Text>
+                        )}
+                      </Menu.Item>
+                    );
+                  })}
                 </Menu.Menu>
               </Flex.Box>
             )}

@@ -181,6 +181,8 @@ func TypeToPB(v resource.Type) (Type, error) {
 		return Type_TYPE_RETENTION_RULE, nil
 	case resource.TypeCoreLink:
 		return Type_TYPE_CORE_LINK, nil
+	case resource.TypeTextStyle:
+		return Type_TYPE_TEXT_STYLE, nil
 	default:
 		return 0, errors.Newf("unrecognized resource.Type value: %v", v)
 	}
@@ -297,6 +299,8 @@ func TypeFromPB(v Type) (resource.Type, error) {
 		return resource.TypeRetentionRule, nil
 	case Type_TYPE_CORE_LINK:
 		return resource.TypeCoreLink, nil
+	case Type_TYPE_TEXT_STYLE:
+		return resource.TypeTextStyle, nil
 	default:
 		return resource.Type(""), errors.Newf("unrecognized Type value: %v", v)
 	}

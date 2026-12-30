@@ -130,7 +130,6 @@ const createLabJack = async (on: rack.Rack): Promise<labjack.device.Device> =>
     serial: Math.floor(Math.random() * 0xfffffffe) + 1,
     connection: "LJM_ctUSB",
     model: "t7",
-    ports: { model: "t7" },
   });
 
 const createOPCUAServer = async (on: rack.Rack): Promise<opcua.server.Server> =>
@@ -668,7 +667,6 @@ describe("channels of a device", () => {
         serial,
         connection: "LJM_ctUSB",
         model: "t7",
-        ports: { model: "t7" },
       });
       await renderRecords(toResource(device));
       await open(device.name);
@@ -690,7 +688,6 @@ describe("channels of a device", () => {
         serial,
         connection: "LJM_ctUSB",
         model: "t7",
-        ports: { model: "t7" },
       });
       await renderRecords(toResource(device));
       const line = await findTreeRow(device.name);

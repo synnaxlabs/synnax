@@ -10,6 +10,8 @@
 package channel
 
 import (
+	"slices"
+
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -23,22 +25,26 @@ func (CreatePayload) Handle(Channel) (Channel, error) {
 	return Channel{}, actions.CoreOnlyError("a channel create")
 }
 
-// Handle applies the set to the channel's group, project, description, or data type.
+// Handle applies the set to the channel's group, project, description, data type, or
+// reduced flag.
 func (p SetPayload) Handle(c Channel) (Channel, error) {
 	return edit(c, patch.Set(p))
 }
 
-// Handle applies the remove to the channel's group, project, description, or data type.
+// Handle applies the remove to the channel's group, project, description, data type, or
+// reduced flag.
 func (p RemovePayload) Handle(c Channel) (Channel, error) {
 	return edit(c, patch.Remove(p))
 }
 
-// Handle applies the insert to the channel's group, project, description, or data type.
+// Handle applies the insert to the channel's group, project, description, data type, or
+// reduced flag.
 func (p InsertPayload) Handle(c Channel) (Channel, error) {
 	return edit(c, patch.Insert(p))
 }
 
-// Handle applies the move to the channel's group, project, description, or data type.
+// Handle applies the move to the channel's group, project, description, data type, or
+// reduced flag.
 func (p MovePayload) Handle(c Channel) (Channel, error) {
 	return edit(c, patch.Move(p))
 }
@@ -49,12 +55,24 @@ func (p RenamePayload) Handle(c Channel) (Channel, error) {
 	return c, nil
 }
 
+// Handle gives new samples of the channel the unit of p. It returns an error
+// wrapping validate.ErrValidation when the channel has another unit.
+func (p SetUnitPayload) Handle(c Channel) (Channel, error) {
+	return setUnit(c, p.Unit)
+}
+
+// Handle corrects the text of the unit of the channel that p names.
+func (p LabelUnitPayload) Handle(c Channel) (Channel, error) {
+	return LabelUnit(c, p.Key, p.Unit)
+}
+
 // document is the part of a channel that path actions edit.
 type document struct {
 	Group       *group.Key     `json:"group,omitzero"`
 	Project     *project.Key   `json:"project,omitzero"`
 	Description string         `json:"description"`
 	DataType    telem.DataType `json:"data_type"`
+	Reduced     bool           `json:"reduced"`
 }
 
 // edit applies a path action to a copy of the channel's document. An action outside the
@@ -66,6 +84,7 @@ func edit(c Channel, a patch.Action) (Channel, error) {
 			Project:     c.Project,
 			Description: c.Description,
 			DataType:    c.DataType,
+			Reduced:     c.Reduced,
 		},
 		a,
 	)
@@ -73,10 +92,31 @@ func edit(c Channel, a patch.Action) (Channel, error) {
 		return Channel{}, err
 	}
 	c.Group, c.Project = d.Group, d.Project
-	c.Description, c.DataType = d.Description, d.DataType
+	c.Description, c.DataType, c.Reduced = d.Description, d.DataType, d.Reduced
 	return c, nil
 }
 
 func newSetAction(s patch.Set) Action { return NewSetAction(SetPayload(s)) }
+
+// normalizeActions returns acts with each name in NFC and each unit as normalizeUnit
+// gives it, so the Core stores and broadcasts one form. Each action keeps its Type.
+func normalizeActions(acts []Action) []Action {
+	out := slices.Clone(acts)
+	for i, a := range out {
+		if a.Rename != nil {
+			out[i].Rename = &RenamePayload{Name: normalizeName(a.Rename.Name)}
+		}
+		if a.SetUnit != nil {
+			out[i].SetUnit = &SetUnitPayload{Unit: normalizeUnit(a.SetUnit.Unit)}
+		}
+		if a.LabelUnit != nil {
+			out[i].LabelUnit = &LabelUnitPayload{
+				Key:  a.LabelUnit.Key,
+				Unit: normalizeUnit(a.LabelUnit.Unit),
+			}
+		}
+	}
+	return out
+}
 
 func newRemoveAction(r patch.Remove) Action { return NewRemoveAction(RemovePayload(r)) }

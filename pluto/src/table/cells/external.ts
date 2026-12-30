@@ -13,6 +13,8 @@ export * from "@/table/cells/Controls";
 export { Editable } from "@/table/cells/editable";
 export * from "@/table/cells/Forms";
 export * from "@/table/cells/haul";
+export { defaultPlace, SIDE } from "@/table/cells/place";
 export * from "@/table/cells/Preview";
 export * from "@/table/cells/Readout";
 export * from "@/table/cells/registry";
+export { type PublishText, ShownText } from "@/table/cells/shownText";

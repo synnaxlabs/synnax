@@ -158,7 +158,7 @@ describe("Command.Keyboard", () => {
   it("should ask before an area command takes the key that toggles a toolbar", async () => {
     const store = await renderKeyboard();
     record("Pause or resume live plotting");
-    press({ key: "r", code: "KeyR" });
+    press({ key: "r", code: "KeyR", altKey: true });
     expect(keysOf(store)).toEqual({});
     expect(screen.getByText(/runs Toggle ranges toolbar/)).toBeTruthy();
   });

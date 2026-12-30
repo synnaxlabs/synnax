@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type rack, secret, type Synnax } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createTestClient, holdRequests } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
 import { deep, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -138,7 +138,7 @@ const open = async (shown: string): Promise<void> => {
 
 const openCreate = async (shown: string): Promise<void> => {
   await open(shown);
-  fireEvent.click(await screen.findByText("New secret"));
+  fireEvent.click(await screen.findByText("Create secret"));
 };
 
 describe("Secret.Field", () => {
@@ -218,7 +218,7 @@ describe("Secret.Field", () => {
   it("marks No secret under the create option while it holds no secret", async () => {
     await renderField("", { allowNone: true });
     await open("No secret");
-    const create = await screen.findByRole("option", { name: "New secret" });
+    const create = await screen.findByRole("option", { name: "Create secret" });
     const none = screen.getByRole("option", { name: "No secret" });
     expect(none.getAttribute("aria-selected")).toBe("true");
     expect(
@@ -229,7 +229,7 @@ describe("Secret.Field", () => {
   it("offers no No secret option when it does not allow none", async () => {
     await renderField();
     await open("Select a secret");
-    await screen.findByRole("option", { name: "New secret" });
+    await screen.findByRole("option", { name: "Create secret" });
     expect(screen.queryByRole("option", { name: "No secret" })).toBeNull();
   });
 
@@ -267,6 +267,21 @@ describe("Secret.Field", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
+  it("shows a taken name under the name field of the create dialog", async () => {
+    const existing = await createSecret(client, created);
+    const { onChange } = await renderField();
+    await openCreate("Select a secret");
+    fireEvent.change(await screen.findByLabelText("Secret name"), {
+      target: { value: existing.name },
+    });
+    fireEvent.change(screen.getByPlaceholderText("Value"), {
+      target: { value: "hunter2" },
+    });
+    fireEvent.click(findButton("Create"));
+    await screen.findByText(`A secret named ${existing.name} already exists`);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it("opens the create dialog named after the search", async () => {
     await renderField();
     await open("Select a secret");
@@ -301,7 +316,7 @@ describe("Secret.Field", () => {
     await renderField("", { as: reader });
     await open("Select a secret");
     await findOption("secret", s.name);
-    expect(screen.queryByText("New secret")).toBeNull();
+    expect(screen.queryByText("Create secret")).toBeNull();
   });
 
   it("creates the secret on save and selects it", async () => {
@@ -325,12 +340,17 @@ describe("Secret.Field", () => {
 
   it("holds Cancel while the secret saves", async () => {
     const { onChange } = await renderField();
+    const { release } = holdRequests(client, "/secret/create");
     await openCreate("Select a secret");
     fireEvent.change(await screen.findByPlaceholderText("Value"), {
       target: { value: "hunter2" },
     });
     fireEvent.click(findButton("Create"));
+    await waitFor(() =>
+      expect(findButton("Cancel").getAttribute("aria-disabled")).toBe("true"),
+    );
     fireEvent.click(findButton("Cancel"));
+    release();
     const key = await waitFor(() => {
       const [last] = onChange.mock.lastCall ?? [];
       if (last == null) throw new Error("the field did not change");

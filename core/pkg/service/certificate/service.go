@@ -248,6 +248,7 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		tx:         tx,
 		table:      s.table,
 		named:      s.indexes.named(s.table),
+		handled:    s.indexes.handled(s.table),
 		secrets:    s.cfg.Secret.NewWriter(tx).WithRenameIfTaken(true),
 		statuses:   s.cfg.Status.NewWriter(tx),
 		now:        s.cfg.Now,
@@ -262,6 +263,11 @@ func (s *Service) NumberDuplicateNames(
 	tx gorp.Tx,
 ) ([]group.Rename, error) {
 	return s.indexes.named(s.table).NumberDuplicates(ctx, tx)
+}
+
+// FillHandles gives each stored certificate with no handle one from its name.
+func (s *Service) FillHandles(ctx context.Context, tx gorp.Tx) error {
+	return s.indexes.handled(s.table).Fill(ctx, tx, nil)
 }
 
 // Idempotency returns the idempotency index of certificates.

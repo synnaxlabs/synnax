@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, log as clientLog } from "@synnaxlabs/client";
+import { DataType, log as clientLog, text } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { dropHighlight, renderThemed } from "@synnaxlabs/lyra/styletest";
@@ -44,6 +44,18 @@ describe("Log", () => {
     );
   });
 
+  const renderKey = async (key: clientLog.Key) =>
+    await act(async () => {
+      render(
+        <Suspense>
+          <Log.Suspended logKey={key}>
+            <Log.Log />
+          </Log.Suspended>
+        </Suspense>,
+        { wrapper },
+      );
+    });
+
   it("should send the stored display settings to the log", async () => {
     const project = await client.projects.create({ name: `log_${uuid.create()}` });
     const created = await client.logs.create({
@@ -53,16 +65,7 @@ describe("Log", () => {
       channelNamesHidden: true,
       timestampPrecision: 2,
     });
-    await act(async () => {
-      render(
-        <Suspense>
-          <Log.Suspended logKey={created.key}>
-            <Log.Log />
-          </Log.Suspended>
-        </Suspense>,
-        { wrapper },
-      );
-    });
+    await renderKey(created.key);
     await waitFor(() =>
       expect(recorder.last()).toMatchObject({
         timestampsHidden: true,
@@ -70,6 +73,34 @@ describe("Log", () => {
         timestampPrecision: 2,
         channels: [],
       }),
+    );
+  });
+
+  it("should draw its lines in its text style and follow an edit of it", async () => {
+    const project = await client.projects.create({ name: `log_${uuid.create()}` });
+    const style = await client.textStyles.create({
+      name: `log_${uuid.create()}`,
+      size: 20,
+      weight: 600,
+    });
+    const created = await client.logs.create({
+      project: project.key,
+      name: "styled",
+      textStyle: { type: "named", key: style.key },
+    });
+    await renderKey(created.key);
+    await waitFor(() =>
+      expect(recorder.last()?.look).toEqual({ size: 20, weight: 600 }),
+    );
+    await act(
+      async () =>
+        await client.textStyles.dispatch(
+          style.key,
+          text.set({ path: ["size"], value: 31 }),
+        ),
+    );
+    await waitFor(() =>
+      expect(recorder.last()?.look).toEqual({ size: 31, weight: 600 }),
     );
   });
 

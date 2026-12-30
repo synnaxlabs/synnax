@@ -20,14 +20,6 @@ import (
 	xunsafe "github.com/synnaxlabs/x/unsafe"
 )
 
-// PointsPerGroup returns the number of points a reduction emits for each group.
-func (a Aggregation) PointsPerGroup() int64 {
-	if a == AggregationMinMax {
-		return 2
-	}
-	return 1
-}
-
 // maxGroupSize caps group sizes, because a group never spans an alignment domain.
 const maxGroupSize = math.MaxUint32 - 1
 
@@ -89,6 +81,7 @@ func (s Series) ReduceCut(
 		Alignment:         GroupStart(s.Alignment, groupSize),
 		AlignmentMultiple: multiple,
 		Clock:             s.Clock,
+		Unit:              s.Unit,
 	}, head, tail
 }
 
@@ -125,6 +118,7 @@ func (s Series) ReduceCutAt(
 		Alignment:         groupStart(at[0].First, groupSize, shift),
 		AlignmentMultiple: multiple,
 		Clock:             s.Clock,
+		Unit:              s.Unit,
 	}, count, head, tail
 }
 

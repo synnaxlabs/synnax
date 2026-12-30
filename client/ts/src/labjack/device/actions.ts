@@ -18,7 +18,7 @@ import {
   type HandlerResult,
   type Handlers,
 } from "@/labjack/device/actions.gen";
-import { connectionZ, type Device, modelZ, portsZ } from "@/labjack/device/types.gen";
+import { connectionZ, type Device, modelZ } from "@/labjack/device/types.gen";
 import { rack } from "@/rack";
 
 const documentZ = z.object({
@@ -28,7 +28,6 @@ const documentZ = z.object({
   connection: connectionZ,
   identifier: z.string(),
   model: modelZ,
-  ports: portsZ,
   group: zod.nullToUndefined(z.string()),
   project: zod.nullToUndefined(z.string()),
 });

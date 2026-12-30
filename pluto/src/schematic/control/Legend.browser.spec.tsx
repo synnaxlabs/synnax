@@ -25,6 +25,7 @@ import {
   type TestControl,
 } from "@/telem/control/parts/testutil";
 import { render, type RenderResult } from "@/testutil";
+import { Problem } from "@/vis/problem";
 
 const PURGE: Omit<Held, "channel"> = { key: "purge", name: "Purge sequence" };
 
@@ -61,6 +62,21 @@ const Part = ({
   );
 };
 
+const UNFED = new Set(["xv1"]);
+
+/** Stands in for a line of the list of problems, which touches the first part. */
+const ProblemLine = (): ReactElement => {
+  const [pointed, setPointed] = useState(false);
+  Problem.useFocus(pointed ? UNFED : null);
+  return (
+    <div
+      data-testid="problem"
+      onPointerEnter={() => setPointed(true)}
+      onPointerLeave={() => setPointed(false)}
+    />
+  );
+};
+
 describe("schematic/control/Legend", () => {
   let control: TestControl;
   beforeEach(() => {
@@ -82,12 +98,15 @@ describe("schematic/control/Legend", () => {
     const result = render(
       <Menu.Menu>
         <TestProvider disabled={disabled}>
-          <Lens.Provider lens="all">
-            <Control.Focus />
-            <Part part="xv1" channel={1} />
-            <Part part="xv2" channel={2} />
-            <Part part="xv3" channel={3} {...third} />
-          </Lens.Provider>
+          <Problem.Provider visible editable={false}>
+            <Lens.Provider lens="all">
+              <Lens.Focus />
+              <Part part="xv1" channel={1} />
+              <Part part="xv2" channel={2} />
+              <Part part="xv3" channel={3} {...third} />
+            </Lens.Provider>
+            <ProblemLine />
+          </Problem.Provider>
           <Control.Legend {...props} />
         </TestProvider>
       </Menu.Menu>,
@@ -178,6 +197,25 @@ describe("schematic/control/Legend", () => {
     fireEvent.pointerEnter(lines()[0]);
     expect(getByTestId("xv2").dataset.faded).toEqual("true");
     expect(getByTestId("xv3").dataset.faded).toEqual("false");
+  });
+
+  it("should fade the rest for a line of the problems and one of its own in turn", async () => {
+    const { lines, getByTestId } = mount({}, false, { lost: true });
+    await control.hold({ ...PURGE, channel: 2 });
+    const faded = (): string[] =>
+      ["xv1", "xv2", "xv3"].filter((id) => getByTestId(id).dataset.faded === "true");
+    const problem = getByTestId("problem");
+    for (let i = 0; i < 2; i++) {
+      fireEvent.pointerEnter(problem);
+      // The other lost parts fade too, as the line is about one cause.
+      expect(faded()).toEqual(["xv2", "xv3"]);
+      fireEvent.pointerLeave(problem);
+      expect(faded()).toEqual([]);
+      fireEvent.pointerEnter(lines()[0]);
+      expect(faded()).toEqual(["xv1"]);
+      fireEvent.pointerLeave(lines()[0]);
+      expect(faded()).toEqual([]);
+    }
   });
 
   it("should name no symbol in the line of one with no name", async () => {

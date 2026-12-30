@@ -75,7 +75,6 @@ type Service struct {
 	table   *gorp.Table[Key, *Range]
 	indexes indexes
 	state   *actions.State[Key, Action]
-	cfg     ServiceConfig
 }
 
 // OpenService opens a new ranger.Service with the provided configuration. If error is
@@ -87,7 +86,6 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	s = &Service{
-		cfg:     cfg,
 		indexes: newIndexes(),
 		state:   actions.NewState[Key, Action](cfg.DB),
 	}

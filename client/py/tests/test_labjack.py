@@ -32,7 +32,6 @@ def _create_device(client: sy.Synnax, task_targets: TaskTargets) -> UUID:
             serial=random.randint(1, 2**32 - 1),
             connection=sy.labjack.device.CONNECTION_USB,
             model=sy.labjack.device.MODEL_T7,
-            ports=sy.labjack.device.T7Ports(),
         )
     ).key
 
@@ -444,59 +443,34 @@ class TestLabJackDeviceResource:
         "serial": 470010001,
         "connection": "LJM_ctUSB",
         "model": "t7",
-        "ports": {"model": "t7"},
     }
 
-    def test_parses_the_ports_of_the_model(self) -> None:
-        """Should parse the ports that the model names and leave it unconfigured."""
+    def test_parses_a_device_with_no_identifier(self) -> None:
+        """Should leave a device with no identifier unconfigured."""
         device = TypeAdapter(sy.labjack.device.Device).validate_python(self.DEVICE)
-        assert isinstance(device.ports, sy.labjack.device.T7Ports)
-        assert not device.ports.mux80_attached
-        assert device.ports.analog_input == {}
-        assert device.ports.digital_output == {}
         assert device.identifier == ""
-
-    def test_parses_the_port_maps(self) -> None:
-        """Should parse the port maps of a device."""
-        device = TypeAdapter(sy.labjack.device.Device).validate_python(
-            {
-                **self.DEVICE,
-                "ports": {
-                    "model": "t7",
-                    "analog_input": {"AIN0": 1, "AIN48": 2},
-                    "digital_output": {"DIO22": {"command": 3, "state": 4}},
-                },
-            }
-        )
-        assert isinstance(device.ports, sy.labjack.device.T7Ports)
-        assert device.ports.analog_input == {"AIN0": 1, "AIN48": 2}
-        assert device.ports.digital_output["DIO22"].state == 4
 
     @pytest.mark.parametrize(
         "change",
         [
             {"model": "t9"},
-            {"ports": {"model": "t9"}},
-            {"ports": {"model": "t4", "digital_input": {"DIO0": 5}}},
             {"connection": "LJM_ctTCP"},
             {"serial": None},
         ],
     )
     def test_rejects_an_invalid_device(self, change: dict[str, object]) -> None:
-        """Should reject an unknown model, ports, or connection, a missing serial, and a
-        port of another model.
-        """
+        """Should reject an unknown model or connection, and a missing serial."""
         data = {k: v for k, v in {**self.DEVICE, **change}.items() if v is not None}
         with pytest.raises(ValidationError):
             TypeAdapter(sy.labjack.device.Device).validate_python(data)
 
     def test_parses_a_set_action(self) -> None:
-        """Should parse a set action on the ports of a device."""
+        """Should parse a set action on a device."""
         action = TypeAdapter(sy.labjack.device.Action).validate_python(
-            {"type": "set", "set": {"path": ["ports", "mux80_attached"], "value": True}}
+            {"type": "set", "set": {"path": ["identifier"], "value": "bench"}}
         )
         assert isinstance(action, sy.labjack.device.SetAction)
-        assert action.set.path == ["ports", "mux80_attached"]
+        assert action.set.path == ["identifier"]
 
     def test_round_trips_a_where(self) -> None:
         """Should keep a nested where through JSON with its operator aliases."""

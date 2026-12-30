@@ -23,8 +23,8 @@ import {
   useState,
 } from "react";
 
-import { type Disk, type Item, OTHER_COLOR, type Top } from "@/feature/disk/data";
-import { colored, indented, type LightProps, OTHER } from "@/feature/disk/marks";
+import { DELETED, type Disk, type Item, type Top } from "@/feature/disk/data";
+import { colored, indented, type LightProps } from "@/feature/disk/marks";
 import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
 import { Framer } from "@/platform/framer";
@@ -49,9 +49,9 @@ export interface ListProps extends LightProps {
   tree: Retention.Tree;
 }
 
-/** Lists what fills the disk, the largest first, with when its data is deleted. */
+/** Lists what holds the saved data, the largest first, with when it is deleted. */
 export const List = ({ disk, tree, lit, onLight }: ListProps): ReactElement => {
-  const { tops, total, deleted, space } = disk;
+  const { tops, total, deleted } = disk;
   const most = Math.max(...tops.map(({ size }) => size));
   const menuProps = Menu.useContextMenu();
   const menu = ({ keys: [key] }: Menu.ContextMenuMenuProps): ReactElement | null => {
@@ -110,13 +110,10 @@ export const List = ({ disk, tree, lit, onLight }: ListProps): ReactElement => {
           />
         ))}
         {deleted > 0 && (
-          <Extra name="Deleted data, space not free yet" size={deleted} />
-        )}
-        {space != null && (
-          <Extra
-            name="Other files on this disk"
-            size={space.other}
-            onLight={(on) => onLight(on ? OTHER : undefined)}
+          <Deleted
+            size={deleted}
+            lit={lit === DELETED.key}
+            onLight={(on) => onLight(on ? DELETED.key : undefined)}
           />
         )}
       </div>
@@ -253,15 +250,13 @@ const Branch = ({ item, depth, ...rest }: BranchProps): ReactElement => {
   );
 };
 
-interface ExtraProps {
-  name: string;
+interface DeletedProps extends Pick<LineProps, "lit" | "onLight"> {
   size: number;
-  onLight?: (on: boolean) => void;
 }
 
-/** A line for what uses the disk and is in no folder. */
-const Extra = ({ name, size, onLight }: ExtraProps): ReactElement => (
-  <Line style={colored(OTHER_COLOR)} onLight={onLight}>
+/** The line of the deleted samples, which are in no folder. */
+const Deleted = ({ size, ...rest }: DeletedProps): ReactElement => (
+  <Line style={colored(DELETED.color)} {...rest}>
     <Flex.Box
       x
       align="center"
@@ -272,7 +267,7 @@ const Extra = ({ name, size, onLight }: ExtraProps): ReactElement => (
       <span className={CSS.BE(B, "caret")} />
       <i className={CSS.BE(B, "swatch")} />
       <Text.Text color={9} overflow="fade">
-        {name}
+        {DELETED.name}
       </Text.Text>
     </Flex.Box>
     <Text.Text role="gridcell" color={9} className={CSS.BE(B, "size")}>

@@ -163,6 +163,7 @@ describe("Table", () => {
                   top: { style: "dashed", width: 3 },
                   left: { style: "none" },
                 },
+                align: { x: "right", y: "top" },
               },
             ],
           },
@@ -178,6 +179,7 @@ describe("Table", () => {
         top: { style: "dashed", width: 3 },
         left: { style: "none", width: 1 },
       });
+      expect(cell.align).toEqual({ x: "right", y: "top" });
       const cfg = configOf(retrieved, "a");
       expect(cfg?.variant).toEqual("readout");
       if (cfg?.variant !== "readout") return;

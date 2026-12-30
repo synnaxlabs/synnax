@@ -21,6 +21,9 @@ type Key = v4.Key
 // it is the number of the channel on the node in the first 12 bits.
 type LocalKey = v4.LocalKey
 
+// UnitKey is the number of a unit in the units of its channel.
+type UnitKey = v4.UnitKey
+
 // Name is a human-readable name for a channel. It can hold any visible text, but no '.'
 // and no invisible character. A name is unique in its group.
 type Name = v4.Name
@@ -35,9 +38,6 @@ type Origin = v4.Origin
 // Channel is a channel as the Core stores it. This type is used internally by the
 // server; clients should use APIChannel instead.
 type Channel = v4.Channel
-
-// CommandStatePair is the pair of channels that writes to one port.
-type CommandStatePair = v4.CommandStatePair
 
 // Where is a filter that selects channels.
 type Where = v4.Where

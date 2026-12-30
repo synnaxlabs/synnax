@@ -18,23 +18,13 @@ import {
   type HandlerResult,
   type Handlers,
 } from "@/opcua/server/actions.gen";
-import {
-  connectionZ,
-  readZ,
-  type Server,
-  type Trust,
-  unresolvedZ,
-  writeZ,
-} from "@/opcua/server/types.gen";
+import { connectionZ, type Server, type Trust } from "@/opcua/server/types.gen";
 import { rack } from "@/rack";
 
 const documentZ = z.object({
   rack: rack.keyZ,
   name: z.string(),
   connection: connectionZ,
-  reads: readZ.array(),
-  writes: writeZ.array(),
-  unresolved: unresolvedZ.array(),
   group: zod.nullToUndefined(z.string()),
   project: zod.nullToUndefined(z.string()),
 });
@@ -68,24 +58,6 @@ const handlers: Handlers = {
   },
   disableValidation: (state) => setTrust(state, { type: "validation_disabled" }),
   resetTrust: (state) => setTrust(state, { type: "first_use" }),
-  resolve: (state, { key, from, node, endpoint }) => {
-    const i = state.unresolved.findIndex((u) => u.key === key);
-    if (
-      i < 0 ||
-      state.unresolved[i].node !== from ||
-      state.connection.endpoint !== endpoint
-    )
-      return actions.NO_OP_RESULT;
-    const [binding] = state.unresolved.splice(i, 1);
-    if (binding.kind === "read") {
-      const { kind: _, ...read } = binding;
-      state.reads.push({ ...read, node });
-      return { inverse: [], targets: ["unresolved", "reads"] };
-    }
-    const { kind: _, ...write } = binding;
-    state.writes.push({ ...write, node });
-    return { inverse: [], targets: ["unresolved", "writes"] };
-  },
   ...actions.createPathHandlers(applyPath),
 };
 

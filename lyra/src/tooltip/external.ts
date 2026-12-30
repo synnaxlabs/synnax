@@ -11,3 +11,4 @@ export * from "@/tooltip/Config";
 export * from "@/tooltip/Dialog";
 export * from "@/tooltip/Frame";
 export * from "@/tooltip/Overflow";
+export * from "@/tooltip/useVisibility";

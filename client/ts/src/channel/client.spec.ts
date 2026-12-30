@@ -45,6 +45,9 @@ const RENAMED: channel.Payload = {
   calculated: false,
   concurrency: control.Concurrency.exclusive,
   description: "",
+  reduced: false,
+  unit: "",
+  unitKey: channel.UNLABELED_UNIT,
 };
 const OTHER: channel.Payload = { ...RENAMED, key: 2, name: "other" };
 const SENTINEL: channel.Payload = { ...RENAMED, key: 3, name: "sentinel" };
@@ -58,7 +61,10 @@ const CREATED: channel.Stored = {
   dataType: "float32",
   virtual: false,
   description: "",
+  reduced: false,
   group: undefined,
+  unit: 0,
+  units: {},
 };
 
 /** Returns a frame of another client's create of the channel. */
@@ -1425,6 +1431,27 @@ describe("channel.Client", () => {
       stream.push(createdFrame(1, { ...CREATED, origin }));
       await expect.poll(() => channels.store.get(CREATED_KEY)?.origin).toEqual(origin);
       expect(channels.store.get(CREATED_KEY)?.payload.origin).toEqual(origin);
+    });
+
+    it("should cache that a copy holds averages, once a change says so", async () => {
+      const { stream, channels } = await createStreamedClient();
+      const origin = { core: G1, channel: 7 };
+      stream.push(createdFrame(1, { ...CREATED, origin }));
+      await expect.poll(() => channels.store.get(CREATED_KEY)?.reduced).toBe(false);
+      stream.push(
+        new framer.Frame({
+          [channel.ACTION_CHANNEL_NAME]: new Series([
+            {
+              key: CREATED_KEY,
+              dispatchKey: "reduce",
+              seq: 2,
+              actions: [channel.set({ path: ["reduced"], value: true })],
+            },
+          ]),
+        }),
+      );
+      await expect.poll(() => channels.store.get(CREATED_KEY)?.reduced).toBe(true);
+      expect(channels.store.get(CREATED_KEY)?.payload.reduced).toBe(true);
     });
 
     it("should add only the copies from a Core to a list of its copies", async () => {

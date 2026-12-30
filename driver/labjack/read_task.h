@@ -39,9 +39,7 @@
 #include "driver/errors/errors.h"
 #include "driver/labjack/device/restart.h"
 #include "driver/labjack/labjack.h"
-#include "driver/labjack/ljm/LJM_Utilities.h"
 #include "driver/labjack/ljm/LabJackM.h"
-#include "driver/labjack/ljm/LabJackMModbusMap.h"
 
 namespace driver::labjack {
 const std::map<std::string, int> TC_TYPE_LUT = {
@@ -863,7 +861,7 @@ class StreamSource final : public common::Source {
     /// @brief buffer containing interleaved data directly from device, with one value
     /// per register in each scan.
     std::vector<double> interleaved_buf;
-    /// @brief buffer containing channel-grouped data after deinterleaving
+    /// @brief buffer containing data grouped by channel
     std::vector<double> channel_grouped_buf;
     /// @brief the indices of the scans that the last read kept.
     std::vector<size_t> kept_scans;
@@ -910,8 +908,8 @@ class StreamSource final : public common::Source {
         return x::errors::NIL;
     }
 
-    /// @brief deinterleaves the channel values of the first n_scans scans of
-    /// interleaved_buf into channel_grouped_buf.
+    /// @brief groups the values of the first n_scans scans of interleaved_buf by
+    /// channel into channel_grouped_buf.
     std::vector<double> &deinterleave(const size_t n_scans) {
         const size_t n_registers = this->cfg.registers.size();
         if (n_registers == 1) return this->interleaved_buf;

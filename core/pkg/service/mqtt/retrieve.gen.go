@@ -418,6 +418,296 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, *ReadConfig] {
 			},
 		}),
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *ReadConfig, channel.Key]{
+			Name:     "entries.messages.disabled_bindings.channel",
+			Table:    "channel",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Tag:      2, // direction write
+			Targets: func(e *ReadConfig) []channel.Key {
+				var targets []channel.Key
+				for _, v1 := range e.Entries {
+					switch v2 := v1.Variant.(type) {
+					case PlainReadEntry:
+						for _, v3 := range v2.Messages {
+							for _, v4 := range v3.DisabledBindings {
+								if v4.Channel != 0 {
+									if targets == nil {
+										targets = make([]channel.Key, 0, len(e.Entries))
+									}
+									targets = append(targets, v4.Channel)
+								}
+							}
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *ReadConfig, t channel.Key) []string {
+				for i13, v14 := range e.Entries {
+					switch v15 := v14.Variant.(type) {
+					case PlainReadEntry:
+						for i16, v17 := range v15.Messages {
+							for i18, v19 := range v17.DisabledBindings {
+								if v19.Channel == t {
+									return []string{"entries", strconv.Itoa(i13), "messages", strconv.Itoa(i16), "disabled_bindings", strconv.Itoa(i18), "channel"}
+								}
+							}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *ReadConfig, t channel.Key) {
+				for i5 := range e.Entries {
+					switch v6 := e.Entries[i5].Variant.(type) {
+					case PlainReadEntry:
+						for i7 := range v6.Messages {
+							for i8 := range v6.Messages[i7].DisabledBindings {
+								if v6.Messages[i7].DisabledBindings[i8].Channel == t {
+									v6.Messages[i7].DisabledBindings[i8].Channel = 0
+								}
+							}
+						}
+						e.Entries[i5].Variant = v6
+					}
+				}
+			},
+			Drop: func(e *ReadConfig, t channel.Key) {
+				for i20 := range e.Entries {
+					switch v21 := e.Entries[i20].Variant.(type) {
+					case PlainReadEntry:
+						for i22 := range v21.Messages {
+							v21.Messages[i22].DisabledBindings = slices.DeleteFunc(v21.Messages[i22].DisabledBindings, func(v23 icd.ReadBinding) bool {
+								if v23.Channel == t {
+									return true
+								}
+								return false
+							})
+						}
+						e.Entries[i20].Variant = v21
+					}
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *ReadConfig,
+				to map[channel.Key]channel.Key,
+			) error {
+				for i9 := range e.Entries {
+					switch v10 := e.Entries[i9].Variant.(type) {
+					case PlainReadEntry:
+						for i11 := range v10.Messages {
+							for i12 := range v10.Messages[i11].DisabledBindings {
+								if t, ok := to[v10.Messages[i11].DisabledBindings[i12].Channel]; ok {
+									v10.Messages[i11].DisabledBindings[i12].Channel = t
+								}
+							}
+						}
+						e.Entries[i9].Variant = v10
+					}
+				}
+				return nil
+			},
+		}),
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *ReadConfig, scale.Key]{
+			Name:     "entries.messages.disabled_bindings.scale",
+			Table:    "scale",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Targets: func(e *ReadConfig) []scale.Key {
+				var targets []scale.Key
+				for _, v1 := range e.Entries {
+					switch v2 := v1.Variant.(type) {
+					case PlainReadEntry:
+						for _, v3 := range v2.Messages {
+							for _, v4 := range v3.DisabledBindings {
+								if v4.Scale != nil {
+									if targets == nil {
+										targets = make([]scale.Key, 0, len(e.Entries))
+									}
+									targets = append(targets, *v4.Scale)
+								}
+							}
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *ReadConfig, t scale.Key) []string {
+				for i13, v14 := range e.Entries {
+					switch v15 := v14.Variant.(type) {
+					case PlainReadEntry:
+						for i16, v17 := range v15.Messages {
+							for i18, v19 := range v17.DisabledBindings {
+								if v19.Scale != nil && *v19.Scale == t {
+									return []string{"entries", strconv.Itoa(i13), "messages", strconv.Itoa(i16), "disabled_bindings", strconv.Itoa(i18), "scale"}
+								}
+							}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *ReadConfig, t scale.Key) {
+				for i5 := range e.Entries {
+					switch v6 := e.Entries[i5].Variant.(type) {
+					case PlainReadEntry:
+						for i7 := range v6.Messages {
+							for i8 := range v6.Messages[i7].DisabledBindings {
+								if v6.Messages[i7].DisabledBindings[i8].Scale != nil && *v6.Messages[i7].DisabledBindings[i8].Scale == t {
+									v6.Messages[i7].DisabledBindings[i8].Scale = nil
+								}
+							}
+						}
+						e.Entries[i5].Variant = v6
+					}
+				}
+			},
+			Drop: func(e *ReadConfig, t scale.Key) {
+				for i20 := range e.Entries {
+					switch v21 := e.Entries[i20].Variant.(type) {
+					case PlainReadEntry:
+						for i22 := range v21.Messages {
+							v21.Messages[i22].DisabledBindings = slices.DeleteFunc(v21.Messages[i22].DisabledBindings, func(v23 icd.ReadBinding) bool {
+								if v23.Scale != nil && *v23.Scale == t {
+									return true
+								}
+								return false
+							})
+						}
+						e.Entries[i20].Variant = v21
+					}
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *ReadConfig,
+				to map[scale.Key]scale.Key,
+			) error {
+				for i9 := range e.Entries {
+					switch v10 := e.Entries[i9].Variant.(type) {
+					case PlainReadEntry:
+						for i11 := range v10.Messages {
+							for i12 := range v10.Messages[i11].DisabledBindings {
+								if v10.Messages[i11].DisabledBindings[i12].Scale != nil {
+									if t, ok := to[*v10.Messages[i11].DisabledBindings[i12].Scale]; ok {
+										*v10.Messages[i11].DisabledBindings[i12].Scale = t
+									}
+								}
+							}
+						}
+						e.Entries[i9].Variant = v10
+					}
+				}
+				return nil
+			},
+		}),
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *ReadConfig, channel.Key]{
+			Name:     "entries.messages.disabled_bindings.raw.channel",
+			Table:    "channel",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Tag:      2, // direction write
+			Targets: func(e *ReadConfig) []channel.Key {
+				var targets []channel.Key
+				for _, v1 := range e.Entries {
+					switch v2 := v1.Variant.(type) {
+					case PlainReadEntry:
+						for _, v3 := range v2.Messages {
+							for _, v4 := range v3.DisabledBindings {
+								if v4.Raw != nil {
+									if v4.Raw.Channel != 0 {
+										if targets == nil {
+											targets = make([]channel.Key, 0, len(e.Entries))
+										}
+										targets = append(targets, v4.Raw.Channel)
+									}
+								}
+							}
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *ReadConfig, t channel.Key) []string {
+				for i13, v14 := range e.Entries {
+					switch v15 := v14.Variant.(type) {
+					case PlainReadEntry:
+						for i16, v17 := range v15.Messages {
+							for i18, v19 := range v17.DisabledBindings {
+								if v19.Raw != nil {
+									if v19.Raw.Channel == t {
+										return []string{"entries", strconv.Itoa(i13), "messages", strconv.Itoa(i16), "disabled_bindings", strconv.Itoa(i18), "raw", "channel"}
+									}
+								}
+							}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *ReadConfig, t channel.Key) {
+				for i5 := range e.Entries {
+					switch v6 := e.Entries[i5].Variant.(type) {
+					case PlainReadEntry:
+						for i7 := range v6.Messages {
+							for i8 := range v6.Messages[i7].DisabledBindings {
+								if v6.Messages[i7].DisabledBindings[i8].Raw != nil {
+									if v6.Messages[i7].DisabledBindings[i8].Raw.Channel == t {
+										v6.Messages[i7].DisabledBindings[i8].Raw.Channel = 0
+									}
+								}
+							}
+						}
+						e.Entries[i5].Variant = v6
+					}
+				}
+			},
+			Drop: func(e *ReadConfig, t channel.Key) {
+				for i20 := range e.Entries {
+					switch v21 := e.Entries[i20].Variant.(type) {
+					case PlainReadEntry:
+						for i22 := range v21.Messages {
+							v21.Messages[i22].DisabledBindings = slices.DeleteFunc(v21.Messages[i22].DisabledBindings, func(v23 icd.ReadBinding) bool {
+								if v23.Raw != nil {
+									if v23.Raw.Channel == t {
+										return true
+									}
+								}
+								return false
+							})
+						}
+						e.Entries[i20].Variant = v21
+					}
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *ReadConfig,
+				to map[channel.Key]channel.Key,
+			) error {
+				for i9 := range e.Entries {
+					switch v10 := e.Entries[i9].Variant.(type) {
+					case PlainReadEntry:
+						for i11 := range v10.Messages {
+							for i12 := range v10.Messages[i11].DisabledBindings {
+								if v10.Messages[i11].DisabledBindings[i12].Raw != nil {
+									if t, ok := to[v10.Messages[i11].DisabledBindings[i12].Raw.Channel]; ok {
+										v10.Messages[i11].DisabledBindings[i12].Raw.Channel = t
+									}
+								}
+							}
+						}
+						e.Entries[i9].Variant = v10
+					}
+				}
+				return nil
+			},
+		}),
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *ReadConfig, channel.Key]{
 			Name:     "entries.channel",
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
@@ -842,6 +1132,106 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, *WriteConfig] {
 									v12.Channel = t
 								}
 								v10.Message.Bindings[i11].Variant = v12
+							}
+						}
+						e.Targets[i9].Variant = v10
+					}
+				}
+				return nil
+			},
+		}),
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *WriteConfig, channel.Key]{
+			Name:     "targets.message.disabled_bindings.channel",
+			Table:    "channel",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Tag:      1, // direction read
+			Targets: func(e *WriteConfig) []channel.Key {
+				var targets []channel.Key
+				for _, v1 := range e.Targets {
+					switch v2 := v1.Variant.(type) {
+					case PlainWriteTarget:
+						for _, v3 := range v2.Message.DisabledBindings {
+							switch v4 := v3.Variant.(type) {
+							case icd.ChannelWriteBinding:
+								if v4.Channel != 0 {
+									if targets == nil {
+										targets = make([]channel.Key, 0, len(e.Targets))
+									}
+									targets = append(targets, v4.Channel)
+								}
+							}
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *WriteConfig, t channel.Key) []string {
+				for i13, v14 := range e.Targets {
+					switch v15 := v14.Variant.(type) {
+					case PlainWriteTarget:
+						for i16, v17 := range v15.Message.DisabledBindings {
+							switch v18 := v17.Variant.(type) {
+							case icd.ChannelWriteBinding:
+								if v18.Channel == t {
+									return []string{"targets", strconv.Itoa(i13), "message", "disabled_bindings", strconv.Itoa(i16), "channel"}
+								}
+							}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *WriteConfig, t channel.Key) {
+				for i5 := range e.Targets {
+					switch v6 := e.Targets[i5].Variant.(type) {
+					case PlainWriteTarget:
+						for i7 := range v6.Message.DisabledBindings {
+							switch v8 := v6.Message.DisabledBindings[i7].Variant.(type) {
+							case icd.ChannelWriteBinding:
+								if v8.Channel == t {
+									v8.Channel = 0
+								}
+								v6.Message.DisabledBindings[i7].Variant = v8
+							}
+						}
+						e.Targets[i5].Variant = v6
+					}
+				}
+			},
+			Drop: func(e *WriteConfig, t channel.Key) {
+				for i19 := range e.Targets {
+					switch v20 := e.Targets[i19].Variant.(type) {
+					case PlainWriteTarget:
+						v20.Message.DisabledBindings = slices.DeleteFunc(v20.Message.DisabledBindings, func(v21 icd.WriteBinding) bool {
+							switch v22 := v21.Variant.(type) {
+							case icd.ChannelWriteBinding:
+								if v22.Channel == t {
+									return true
+								}
+							}
+							return false
+						})
+						e.Targets[i19].Variant = v20
+					}
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *WriteConfig,
+				to map[channel.Key]channel.Key,
+			) error {
+				for i9 := range e.Targets {
+					switch v10 := e.Targets[i9].Variant.(type) {
+					case PlainWriteTarget:
+						for i11 := range v10.Message.DisabledBindings {
+							switch v12 := v10.Message.DisabledBindings[i11].Variant.(type) {
+							case icd.ChannelWriteBinding:
+								if t, ok := to[v12.Channel]; ok {
+									v12.Channel = t
+								}
+								v10.Message.DisabledBindings[i11].Variant = v12
 							}
 						}
 						e.Targets[i9].Variant = v10

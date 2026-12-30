@@ -15,7 +15,6 @@ import type { ReactElement, ReactNode } from "react";
 
 import { Empty } from "@/platform/empty";
 import { Section } from "@/platform/section";
-import type { BindChannelsProps } from "@/platform/task/BindChannels";
 import {
   ChannelList as Base,
   type ChannelListProps as BaseProps,
@@ -49,11 +48,7 @@ interface FooterProps {
 const Footer = ({ label, onAdd }: FooterProps) => {
   const isPreview = useIsPreview();
   if (isPreview) return null;
-  return (
-    <Button.CreateListItem size="small" onClick={onAdd}>
-      {label}
-    </Button.CreateListItem>
-  );
+  return <Button.CreateListItem onClick={onAdd}>{label}</Button.CreateListItem>;
 };
 
 export interface UseAddProps<C extends Channel> {
@@ -90,7 +85,7 @@ export const useAdd = <C extends Channel>({
 
 export interface ChannelListProps<C extends Channel> extends Omit<
   BaseProps<C>,
-  "data" | "header" | "emptyContent" | "footer" | "remove" | "onDuplicate" | "resolve"
+  "data" | "header" | "emptyContent" | "footer" | "remove" | "onDuplicate"
 > {
   /** Defaults to a "Channels" title; null when the enclosing frame titles the list. */
   header?: ReactNode;
@@ -100,7 +95,6 @@ export interface ChannelListProps<C extends Channel> extends Omit<
   addLabel?: string;
   /** Replaces the add action, for a list that adds through its own flow. */
   footer?: ReactNode;
-  resolve: BindChannelsProps<C>["resolve"] | null;
   /**
    * Creates what the add action adds, or returns null to add nothing. copy is the key
    * of the first selected channel.

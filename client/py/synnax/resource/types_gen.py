@@ -121,6 +121,8 @@ TYPE_RETENTION_RULE: Literal["retention_rule"] = "retention_rule"
 
 TYPE_CORE_LINK: Literal["core_link"] = "core_link"
 
+TYPE_TEXT_STYLE: Literal["text_style"] = "text_style"
+
 
 Type = Literal[
     "arc",
@@ -177,4 +179,5 @@ Type = Literal[
     "git_remote",
     "retention_rule",
     "core_link",
+    "text_style",
 ]

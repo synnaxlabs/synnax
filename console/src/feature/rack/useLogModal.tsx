@@ -9,7 +9,7 @@
 
 import "@/feature/rack/useLogModal.css";
 
-import type { rack, Synnax as Client } from "@synnaxlabs/client";
+import type { rack, Synnax } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Modal } from "@synnaxlabs/lyra/modal";
@@ -31,7 +31,7 @@ export interface LogModalParams {
 
 const Log = ({ rackKey }: Modals.ContentProps<LogModalParams, void>): ReactElement => {
   const driver = Rack.useResult({ key: rackKey }).data;
-  const read = async (client: Client): Promise<CoreLog.Entry[]> =>
+  const read = async (client: Synnax): Promise<CoreLog.Entry[]> =>
     (await client.racks.retrieveLog(rackKey)).map(CoreLog.fromInstallation);
   const { data, error } = Core.usePoll(read);
   const entries = data ?? [];

@@ -24,9 +24,9 @@ var _ = Describe("TimeSplit", func() {
 		state.Pointer{First: 10, Last: 19, Length: 80, Samples: 10},
 		state.Pointer{First: 30, Last: 39, Offset: 80, Length: 80, Samples: 10},
 	)
-	DescribeTable("Left should return the offset after the last sample not counted",
+	DescribeTable("LeftEnd should return the offset after the last sample not counted",
 		func(want int64, counted ...telem.TimeRange) {
-			Expect(read.NewTimeSplit(counted, nil).Left(pointers)).To(Equal(want))
+			Expect(read.NewTimeSplit(counted, nil).LeftEnd(pointers)).To(Equal(want))
 		},
 		Entry("with none counted", int64(160)),
 		Entry("with the end counted", int64(120), telem.TimeRange{Start: 35, End: 40}),
@@ -39,7 +39,7 @@ var _ = Describe("TimeSplit", func() {
 		Entry("with all counted", int64(0), telem.TimeRange{Start: 0, End: 50}),
 	)
 
-	It("Left should return zero for no pointers", func() {
-		Expect(read.NewTimeSplit(nil, nil).Left(state.Pointers{})).To(BeZero())
+	It("LeftEnd should return zero for no pointers", func() {
+		Expect(read.NewTimeSplit(nil, nil).LeftEnd(state.Pointers{})).To(BeZero())
 	})
 })

@@ -45,9 +45,11 @@ type candidacy struct {
 	pointers int
 }
 
-// records returns the bytes that the record of the segment takes in a head: 32, and 36
-// for each pointer.
-func (c candidacy) records() int64 { return 32 + 36*int64(c.pointers) }
+// records returns the bytes that the records of the segment and its pointers take in a
+// head.
+func (c candidacy) records() int64 {
+	return segmentRecord + pointerRecord*int64(c.pointers)
+}
 
 // candidateSet holds the segments that pass the candidate test, by identity.
 type candidateSet struct {

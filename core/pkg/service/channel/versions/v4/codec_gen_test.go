@@ -46,10 +46,13 @@ var _ = Describe("Codec", func() {
 				Description: "test_5",
 				Group:       new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
 				Project:     new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+				Unit:        v4.UnitKey(9),
+				Units:       map[v4.UnitKey]string{v4.UnitKey(10): "test_9"},
 				Origin: new(v4.Origin{
-					Core:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"),
-					Channel: v4.Key(11),
+					Core:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"),
+					Channel: v4.Key(13),
 				}),
+				Reduced: true,
 			}),
 			Entry("zero values", v4.Channel{
 				RawKey:      v4.Key(0),
@@ -59,7 +62,26 @@ var _ = Describe("Codec", func() {
 				Description: "",
 				Group:       nil,
 				Project:     nil,
+				Unit:        v4.UnitKey(0),
+				Units:       map[v4.UnitKey]string{},
 				Origin:      nil,
+				Reduced:     false,
+			}),
+			Entry("empty collections", v4.Channel{
+				RawKey:      v4.Key(2),
+				Name:        "test_2",
+				DataType:    telem.DataType("test_3"),
+				Virtual:     false,
+				Description: "test_5",
+				Group:       new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
+				Project:     new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+				Unit:        v4.UnitKey(9),
+				Units:       map[v4.UnitKey]string{},
+				Origin: new(v4.Origin{
+					Core:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"),
+					Channel: v4.Key(13),
+				}),
+				Reduced: true,
 			}),
 		)
 		It("should keep the stored name", func() {
@@ -96,10 +118,13 @@ func BenchmarkEncodeDecodeChannel(b *testing.B) {
 		Description: "test_5",
 		Group:       new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
 		Project:     new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+		Unit:        v4.UnitKey(9),
+		Units:       map[v4.UnitKey]string{v4.UnitKey(10): "test_9"},
 		Origin: new(v4.Origin{
-			Core:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"),
-			Channel: v4.Key(11),
+			Core:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"),
+			Channel: v4.Key(13),
 		}),
+		Reduced: true,
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -146,10 +171,13 @@ func FuzzDecodeChannel(f *testing.F) {
 			Description: "test_5",
 			Group:       new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
 			Project:     new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+			Unit:        v4.UnitKey(9),
+			Units:       map[v4.UnitKey]string{v4.UnitKey(10): "test_9"},
 			Origin: new(v4.Origin{
-				Core:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"),
-				Channel: v4.Key(11),
+				Core:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"),
+				Channel: v4.Key(13),
 			}),
+			Reduced: true,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -166,7 +194,33 @@ func FuzzDecodeChannel(f *testing.F) {
 			Description: "",
 			Group:       nil,
 			Project:     nil,
+			Unit:        v4.UnitKey(0),
+			Units:       map[v4.UnitKey]string{},
 			Origin:      nil,
+			Reduced:     false,
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v4.Channel{
+			RawKey:      v4.Key(2),
+			Name:        "test_2",
+			DataType:    telem.DataType("test_3"),
+			Virtual:     false,
+			Description: "test_5",
+			Group:       new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
+			Project:     new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+			Unit:        v4.UnitKey(9),
+			Units:       map[v4.UnitKey]string{},
+			Origin: new(v4.Origin{
+				Core:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"),
+				Channel: v4.Key(13),
+			}),
+			Reduced: true,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

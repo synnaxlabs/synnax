@@ -16,7 +16,7 @@ import {
   notation,
   spatial,
   telem,
-  text,
+  text as xtext,
   uuid,
   zod,
 } from "@synnaxlabs/x";
@@ -29,6 +29,7 @@ import { group } from "@/group";
 import { project } from "@/project";
 import { resource } from "@/resource";
 import { symbol } from "@/schematic/symbol";
+import { text } from "@/text";
 import { vis } from "@/vis";
 
 export const FLEX_ALIGNMENTS = ["start", "center", "end", "stretch"] as const;
@@ -141,8 +142,6 @@ export interface SegmentZ extends SegmentZSchema {}
 export const segmentZ: SegmentZ = segmentZSchema;
 export interface Segment extends z.infer<typeof segmentZ> {}
 const labelConfigZSchema = z.object({
-  /** level is the typography level of the label text. */
-  level: text.levelZ.default("h5"),
   /** direction is the axis along which the label text flows. */
   direction: spatial.directionZ.default("x"),
   /**
@@ -156,6 +155,16 @@ const labelConfigZSchema = z.object({
    * name.
    */
   text: z.string().default(""),
+  /** textStyle is the size and weight of the label text. */
+  textStyle: text.refZ.prefault({
+    type: "named",
+    key: "53b88f4a-efdf-4134-8473-fe70bbf77182",
+  }),
+  /**
+   * textColor is the color of the label text, a named color or a fixed color. Absent
+   * uses the color of the text style, or else the text color of the theme.
+   */
+  textColor: zod.nullToUndefined(color.refZ),
   /** hidden hides the label. */
   hidden: z.boolean().default(false),
 });
@@ -202,7 +211,10 @@ const scaleIndicatorConfigZSchema = vis.numericTelemConfigZ
     scaleHidden: z.boolean().default(false),
     side: spatial.outerLocationZ.default("right"),
     caretSide: spatial.outerLocationZ.default("right"),
-    level: text.levelZ.default("small"),
+    textStyle: text.refZ.prefault({
+      type: "named",
+      key: "6e63e43e-025b-432c-97ff-b6c4ec14578a",
+    }),
   });
 type ScaleIndicatorConfigZSchema = typeof scaleIndicatorConfigZSchema;
 export interface ScaleIndicatorConfigZ extends ScaleIndicatorConfigZSchema {}
@@ -402,8 +414,16 @@ const edgeLabelZSchema = z.object({
   text: z.string().default(""),
   /** hidden hides the label. */
   hidden: z.boolean().default(false),
-  /** level is the typography level, and so the size, of the label text. */
-  level: text.levelZ.default("small"),
+  /** textStyle is the size and weight of the label text. */
+  textStyle: text.refZ.prefault({
+    type: "named",
+    key: "6e63e43e-025b-432c-97ff-b6c4ec14578a",
+  }),
+  /**
+   * textColor is the color of the label text, a named color or a fixed color. Absent
+   * uses the color of the text style, or else the color of the line.
+   */
+  textColor: zod.nullToUndefined(color.refZ),
   /**
    * positions are the copies of the label that a person placed. Empty places one copy
    * automatically.
@@ -590,7 +610,7 @@ const gaugeSymbolConfigZSchema = labeledConfigZ
     bounds: spatial.endpointsZ.prefault({ lower: 0, upper: 100 }),
     barWidth: zod.uint16.min(1).default(10),
     units: z.string().default(""),
-    level: text.levelZ.default("h5"),
+    level: xtext.levelZ.default("h5"),
   });
 type GaugeSymbolConfigZSchema = typeof gaugeSymbolConfigZSchema;
 export interface GaugeSymbolConfigZ extends GaugeSymbolConfigZSchema {}
@@ -942,7 +962,10 @@ export interface SetpointNodeConfig extends z.infer<typeof setpointNodeConfigZ> 
 
 const textBoxNodeConfigZSchema = labeledConfigZ.extend({
   variant: z.literal("text_box"),
-  /** textColor is the text color, a named color or a fixed color. */
+  /**
+   * textColor is the text color, a named color or a fixed color. Absent uses the color
+   * of the text style, or else the text color of the theme.
+   */
   textColor: zod.nullToUndefined(color.refZ),
   /** inlineSize is the rendered inline size of the text box in pixels. */
   inlineSize: zod.uint16.min(1).default(75),
@@ -950,10 +973,13 @@ const textBoxNodeConfigZSchema = labeledConfigZ.extend({
   align: flexAlignmentZ.default("center"),
   /** autoFitDisabled stops the box from resizing to fit its content. */
   autoFitDisabled: z.boolean().default(false),
-  /** level is the typography level of the text. */
-  level: text.levelZ.default("p"),
   /** value is the text content of the box. */
   value: z.string().default(""),
+  /** textStyle is the size and weight of the text. */
+  textStyle: text.refZ.prefault({
+    type: "named",
+    key: "53b88f4a-efdf-4134-8473-fe70bbf77182",
+  }),
 });
 type TextBoxNodeConfigZSchema = typeof textBoxNodeConfigZSchema;
 export interface TextBoxNodeConfigZ extends TextBoxNodeConfigZSchema {}
@@ -980,8 +1006,11 @@ const readoutNodeConfigZSchema = labeledConfigZ
      * the width from the content and its format.
      */
     inlineSize: zod.nullToUndefined(zod.uint16.min(1)),
-    /** level is the typography level of the displayed content. */
-    level: text.levelZ.default("h4"),
+    /** textStyle is the size and weight of the displayed content. */
+    textStyle: text.refZ.prefault({
+      type: "named",
+      key: "6872c917-96da-4ec1-9353-f997de10c101",
+    }),
   });
 type ReadoutNodeConfigZSchema = typeof readoutNodeConfigZSchema;
 export interface ReadoutNodeConfigZ extends ReadoutNodeConfigZSchema {}

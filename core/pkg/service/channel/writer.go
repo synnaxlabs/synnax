@@ -109,7 +109,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 		Exec(ctx, w.tx); err != nil {
 		return nil, err
 	}
-	acts = normalizeNameActions(acts)
+	acts = normalizeActions(acts)
 	next, err := Reduce(prev, acts...)
 	if err != nil {
 		return nil, err
@@ -130,6 +130,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 	if err = validateDescription(next); err != nil {
 		return nil, err
 	}
+	if err = checkReduced(prev, next); err != nil {
+		return nil, err
+	}
 	if next.Name != prev.Name {
 		if err = w.svc.checkRename(prev, next.Name, false); err != nil {
 			return nil, validate.PathedError(err, "0")
@@ -144,6 +147,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 	if err = w.svc.table.NewCreate().Entry(&next).Exec(ctx, w.tx); err != nil {
 		return nil, nameTaken(err, siblings([]Channel{next}))
 	}
+	if next.Unit != prev.Unit {
+		w.claimUnit(next)
+	}
 	if typed && !setsDataType(acts) {
 		computed = append(computed, dataTypeAction(next.DataType))
 	}
@@ -154,6 +160,26 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 		}
 	}
 	return computed, nil
+}
+
+// claimUnit makes the commit of w fail while a writer has c open, since that writer
+// stores its next samples in the old unit. A writer that opens during the commit waits
+// for it.
+func (w Writer) claimUnit(c Channel) {
+	if !isStored(c) {
+		return
+	}
+	var release func()
+	gorp.BeforeCommit(w.tx, func(context.Context) error {
+		var err error
+		release, err = w.svc.cfg.Framer.ClaimUnit(c.Key())
+		return validate.PathedError(err, "unit")
+	})
+	gorp.AfterEnd(w.tx, func(bool) {
+		if release != nil {
+			release()
+		}
+	})
 }
 
 // checkDataType checks that the data type of prev may change to dt, as checkTypeChange
@@ -535,6 +561,29 @@ func validateDescription(ch Channel) error {
 	return validate.PathedError(validate.Errorf("must be valid UTF-8"), "description")
 }
 
+// checkReduced returns a validation error when next takes reduced of prev back, or when
+// next is reduced and no copy.
+func checkReduced(prev, next Channel) error {
+	if prev.Reduced && !next.Reduced {
+		return validate.PathedError(
+			validate.Errorf("cannot be taken back, since the channel held other "+
+				"values than the samples of its origin"),
+			"reduced",
+		)
+	}
+	return validateReduced(next)
+}
+
+// validateReduced returns a validation error when ch is reduced and no copy.
+func validateReduced(ch Channel) error {
+	if !ch.Reduced || ch.Origin != nil {
+		return nil
+	}
+	return validate.PathedError(
+		validate.Errorf("must be false for a channel that is no copy"), "reduced",
+	)
+}
+
 // validateCreate validates each channel and its group, and gives a channel in a group
 // the project of the group. checkCreatedNames checks the names once the create knows
 // which channels exist.
@@ -544,7 +593,10 @@ func (w Writer) validateCreate(ctx context.Context, channels []Channel) error {
 		if err := ch.Validate(); err != nil {
 			return validate.PathedError(err, strconv.Itoa(i))
 		}
-		if err := validateDescription(ch); err != nil {
+		if err := errors.Join(
+			validateDescription(ch),
+			validateReduced(ch),
+		); err != nil {
 			return validate.PathedError(err, strconv.Itoa(i))
 		}
 		if err := w.takeProject(ctx, &channels[i], projects); err != nil {

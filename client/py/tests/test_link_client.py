@@ -330,10 +330,16 @@ class TestOpenLink:
             client.links.copies.plan(config)
 
     def test_copy_task(self, client: sy.Synnax, key: link.Key) -> None:
-        """Should store a task that copies the whole Core unless told otherwise."""
+        """Should store a task that copies the whole Core."""
         pair = link.copy.ProjectPair(there=uuid4())
         task = client.tasks.configure(
-            link.copy.Task(name=f"Copy {uuid4()}", link=key, projects=[pair], start=5)
+            link.copy.Task(
+                name=f"Copy {uuid4()}",
+                link=key,
+                sources=[link.copy.Source()],
+                projects=[pair],
+                start=5,
+            )
         )
         try:
             stored = link.copy.Task(client.tasks.retrieve(key=task.key))

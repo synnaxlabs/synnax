@@ -18,7 +18,7 @@ import {
   type HandlerResult,
   type Handlers,
 } from "@/logix/controller/actions.gen";
-import { type Controller, readZ, writeZ } from "@/logix/controller/types.gen";
+import type { Controller } from "@/logix/controller/types.gen";
 import { rack } from "@/rack";
 
 const documentZ = z.object({
@@ -26,8 +26,6 @@ const documentZ = z.object({
   name: z.string(),
   address: net.addressZ,
   path: z.string(),
-  reads: readZ.array(),
-  writes: writeZ.array(),
   group: zod.nullToUndefined(z.string()),
   project: zod.nullToUndefined(z.string()),
 });

@@ -370,6 +370,7 @@ func (m *monitor) handleChange(
 			resource.TypeGitRemote, resource.TypeRetentionRule,
 			resource.TypeEnumeration,
 			resource.TypeScale,
+			resource.TypeTextStyle,
 			resource.TypeMqttBroker,
 			resource.TypeKafkaCluster,
 			resource.TypeTCPServer,

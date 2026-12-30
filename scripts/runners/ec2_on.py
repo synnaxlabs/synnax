@@ -15,19 +15,21 @@ dispatch.py calls run() when 1 is written to <runner>_ec2_cmd.
 """
 
 import argparse
+from collections.abc import Collection
 
 from aws import AWS
+from registry import known_runners
 
 
-def run(runner: str, *, aws: AWS) -> None:
-    iid, info = aws.instance(runner)
+def run(runner: str, *, aws: AWS, known: Collection[str]) -> None:
+    iid, info = aws.instance(runner, known=known)
     aws.ec2[info["region"]].start_instances(InstanceIds=[iid])
 
 
 def main() -> None:
     p = argparse.ArgumentParser(description=(__doc__ or "").split("\n", 1)[0])
     p.add_argument("runner", help="runner name, e.g. windows-build-bot-i-0f44")
-    run(p.parse_args().runner, aws=AWS())
+    run(p.parse_args().runner, aws=AWS(), known=known_runners())
 
 
 if __name__ == "__main__":

@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { channel, table } from "@synnaxlabs/client";
+import { location } from "@synnaxlabs/x";
 import type { Locator } from "playwright";
 
 import { capture, fixtures } from "@/index";
@@ -75,10 +76,13 @@ type CellConfig = Cell["config"];
 /** readings lays out a header and each reading's label, units, and live value. */
 const readings = (keys: Map<string, channel.Key>): table.New => {
   let count = 0;
-  const add = (config: CellConfig, fillColor?: Cell["fillColor"]): Cell => ({
+  const add = (
+    config: CellConfig,
+    format?: Pick<Cell, "align" | "fillColor">,
+  ): Cell => ({
     key: `cell-${count++}`,
     config,
-    fillColor,
+    ...format,
   });
   const header = {
     key: "header",
@@ -90,9 +94,8 @@ const readings = (keys: Map<string, channel.Key>): table.New => {
           value,
           level: "h5",
           weight: 600,
-          align: "start",
         },
-        HEADER_FILL,
+        { align: location.CENTER_LEFT, fillColor: HEADER_FILL },
       ),
     ),
   };
@@ -104,7 +107,10 @@ const readings = (keys: Map<string, channel.Key>): table.New => {
       key: name,
       size: ROW_HEIGHT,
       cells: [
-        add({ variant: "text", value: label, level: "h4", align: "start" }),
+        add(
+          { variant: "text", value: label, level: "h4" },
+          { align: location.CENTER_LEFT },
+        ),
         add({ variant: "text", value: units, level: "h4", textColor: UNITS_COLOR }),
         add({
           variant: "readout",
