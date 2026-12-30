@@ -218,12 +218,14 @@ var _ = Describe("Throttle", func() {
 			}()
 			return entered, result
 		}
-		// drop sends a wrong password, and drops the request once the check ran.
-		drop := func(ctx context.Context, username, remote string) {
+		// drop sends a wrong password from the local network, and drops the request
+		// once
+		// the check ran.
+		drop := func(ctx context.Context, username string) {
 			GinkgoHelper()
 			dropped, cancel := context.WithCancel(ctx)
 			defer cancel()
-			Expect(t.Check(from(dropped, remote), username, func() error {
+			Expect(t.Check(from(dropped, local+":1"), username, func() error {
 				cancel()
 				return auth.ErrInvalidCredentials
 			})).To(MatchError(auth.ErrInvalidCredentials))
@@ -233,7 +235,7 @@ var _ = Describe("Throttle", func() {
 			GinkgoHelper()
 			failures(ctx, 5, "alice")
 			for range 4 {
-				drop(ctx, "alice", local+":1")
+				drop(ctx, "alice")
 			}
 			Expect(clock.Pending()).To(Equal(4))
 		}
@@ -314,7 +316,7 @@ var _ = Describe("Throttle", func() {
 				fail(ctx, fmt.Sprint("user", i), local+":1")
 			}
 			for i := range 16 {
-				drop(ctx, fmt.Sprint("other", i), local+":1")
+				drop(ctx, fmt.Sprint("other", i))
 			}
 			Expect(clock.Pending()).To(Equal(16))
 			Expect(t.Check(from(ctx, "10.0.0.2:1"), "bob", func() error {
