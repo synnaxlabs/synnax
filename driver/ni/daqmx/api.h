@@ -454,40 +454,6 @@ public:
         const char nameToAssignToLines[],
         int32 lineGrouping
     ) = 0;
-    virtual int32 CreateLinScale(
-        const char name[],
-        float64 slope,
-        float64 yIntercept,
-        int32 preScaledUnits,
-        const char scaledUnits[]
-    ) = 0;
-    virtual int32 CreateMapScale(
-        const char name[],
-        float64 prescaledMin,
-        float64 prescaledMax,
-        float64 scaledMin,
-        float64 scaledMax,
-        int32 preScaledUnits,
-        const char scaledUnits[]
-    ) = 0;
-    virtual int32 CreatePolynomialScale(
-        const char name[],
-        const float64 forwardCoeffs[],
-        uInt32 numForwardCoeffsIn,
-        const float64 reverseCoeffs[],
-        uInt32 numReverseCoeffsIn,
-        int32 preScaledUnits,
-        const char scaledUnits[]
-    ) = 0;
-    virtual int32 CreateTableScale(
-        const char name[],
-        const float64 prescaledVals[],
-        uInt32 numPrescaledValsIn,
-        const float64 scaledVals[],
-        uInt32 numScaledValsIn,
-        int32 preScaledUnits,
-        const char scaledUnits[]
-    ) = 0;
     virtual int32 CreateTask(const char sessionName[], TaskHandle *task) = 0;
     virtual int32 GetChanAttributeInt32(
         TaskHandle task,
