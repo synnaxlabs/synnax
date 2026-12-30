@@ -10,11 +10,14 @@
 package resource_test
 
 import (
+	"slices"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/kv"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
@@ -27,12 +30,15 @@ type named struct {
 func (n *named) GorpKey() string { return n.Key }
 
 var _ = Describe("NewNameMigration", func() {
-	migrate := func(ctx SpecContext, stored ...*named) []named {
+	open := func(ctx SpecContext, stored ...*named) *gorp.DB {
 		GinkgoHelper()
 		db := DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
 		StartRun(db.Run)
 		Expect(gorp.WrapWriter[string, *named](db).Set(ctx, stored...)).To(Succeed())
-		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+		return db
+	}
+	run := func(ctx SpecContext, db *gorp.DB) error {
+		return gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:        db,
 			Namespace: "named",
 			Migrations: []gorp.Migration{resource.NewNameMigration[string](
@@ -40,7 +46,12 @@ var _ = Describe("NewNameMigration", func() {
 				func(n *named) string { return n.Name },
 				func(n *named, name string) { n.Name = name },
 			)},
-		})).To(Succeed())
+		})
+	}
+	migrate := func(ctx SpecContext, stored ...*named) []named {
+		GinkgoHelper()
+		db := open(ctx, stored...)
+		Expect(run(ctx, db)).To(Succeed())
 		var got []named
 		Expect(gorp.BindValues(gorp.NewRetrieve[string, *named](), &got).
 			Exec(ctx, db)).To(Succeed())
@@ -85,5 +96,16 @@ var _ = Describe("NewNameMigration", func() {
 			named{Key: "2", Name: "Tank"},
 			named{Key: "3", Name: "Pump"},
 		))
+	})
+
+	It("Should fail on a record that it cannot read", func(ctx SpecContext) {
+		db := open(ctx, &named{Key: "1", Name: "Tank "})
+		iter := MustSucceed(db.OpenIterator(kv.IterPrefix(nil)))
+		Expect(iter.First()).To(BeTrue())
+		key := slices.Clone(iter.Key())
+		Expect(iter.Close()).To(Succeed())
+		Expect(db.Set(ctx, key, []byte{0xc1})).To(Succeed())
+		Expect(run(ctx, db)).
+			To(MatchError(ContainSubstring("read the names of Range records")))
 	})
 })
