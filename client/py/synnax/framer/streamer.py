@@ -107,6 +107,8 @@ class Streamer:
 
     _stream: Stream[_Request, _Response]
     _adapter: ReadFrameAdapter
+    # _dropped is True once a close gave up on the Core and dropped the connection.
+    _dropped: bool
 
     def __init__(
         self,
@@ -121,6 +123,7 @@ class Streamer:
         validate_downsample_factor(downsample_factor)
         self._on_missed = on_missed
         self._adapter = adapter
+        self._dropped = False
         client = client.with_codec(_WSStreamerCodec(self._adapter.codec))
         self._stream = client.stream(_ENDPOINT, _Request, _Response)
         self._request = partial(
@@ -172,6 +175,10 @@ class Streamer:
                 res = self._stream.receive(timeout=remaining)
             except TimeoutError:
                 return None
+            except Exception as e:
+                if self._dropped:
+                    raise EOF from e
+                raise
             if not res.missed:
                 return self._adapter.adapt(Frame(res.frame))
             _report_missed(self._on_missed)
@@ -193,6 +200,8 @@ class Streamer:
         the closure before raising a TimeoutError, as a number of seconds or a synnax
         TimeSpan. With no timeout, the close blocks until the server acknowledges it.
         """
+        if self._dropped:
+            return
         try:
             self._stream.close_send()
             while True:
@@ -201,6 +210,7 @@ class Streamer:
                 except EOF:
                     return
         except BaseException:
+            self._dropped = True
             self._stream.close()
             raise
 

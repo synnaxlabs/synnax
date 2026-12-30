@@ -546,6 +546,7 @@ class SyncWebsocketStream(Stream[RQ, RS]):
     @override
     def close(self) -> None:
         """Implements the Stream protocol."""
+        self._internal.close_socket()
         self._connection.close()
 
     def _close_server(self, exc_pld: ExceptionPayload | None) -> Exception:
