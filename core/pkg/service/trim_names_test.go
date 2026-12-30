@@ -16,10 +16,13 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/can/bus"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
+	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	xcolor "github.com/synnaxlabs/x/color"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -43,4 +46,33 @@ var _ = Describe("Names with spaces at an end of an older release", func() {
 			HaveField("Name", "Tank (1)"),
 		))
 	})
+
+	DescribeTable(
+		"Should copy the corrected name of a device to its typed device",
+		func(
+			ctx SpecContext, name, expected string,
+		) {
+			key := uuid.MustParse("1a2b3c4d-0000-4000-8000-000000000000")
+			n, _ := newLegacyDeviceNode(ctx, device.Device{
+				Key:      key.String(),
+				Name:     name,
+				Make:     "can",
+				Model:    "can",
+				Location: "can1",
+				Properties: msgpack.EncodedJSON{
+					"backend": "socketcan", "port": "can1", "bitrate": 250000,
+				},
+			})
+			forgetApplied(ctx, n.DB, "Device", "v63_trim_names")
+			l := MustOpenContext(layer.Open(ctx, n))
+			var b bus.Bus
+			Expect(l.CAN.Buses.NewRetrieve().
+				Where(bus.MatchKeys(key)).
+				Entry(&b).
+				Exec(ctx, n.DB)).To(Succeed())
+			Expect(b.Name).To(Equal(expected))
+		},
+		Entry("with only spaces", "  ", "Device 1a2b3c4d"),
+		Entry("with a space at the end", "Engine bus ", "Engine bus"),
+	)
 })
