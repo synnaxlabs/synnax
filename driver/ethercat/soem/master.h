@@ -261,6 +261,10 @@ private:
         return this->record(pos).name;
     }
 
+    /// @brief opens the network interface. Its error tells whether the computer has no
+    /// such interface.
+    x::errors::Error open();
+
     /// @brief writes parameters to the slave at pos in order, returning
     /// STARTUP_PARAMETER_ERROR with why the slave rejected the first one that fails.
     x::errors::Error write_parameters(
