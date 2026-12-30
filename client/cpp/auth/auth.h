@@ -137,6 +137,9 @@ class Middleware final : public freighter::PassthroughMiddleware {
     std::mutex mu;
     /// Guards logging_in, so that one thread logs in at a time.
     std::mutex login_mu;
+    /// @brief held for a whole rotation, so that a second one never sends a token that
+    /// the first one replaces.
+    std::mutex rotate_mu;
     std::condition_variable login_cv;
     bool logging_in = false;
 
@@ -242,7 +245,8 @@ public:
     /// @brief gives the API key that the client logged in with a new secret, and
     /// returns the key with its new token. The session stays open, and later logins
     /// use the new token. The old token logs in until the new token does. The key
-    /// lasts as long as before, at most the Core's maximum key lifetime.
+    /// lasts as long as before, at most the Core's maximum key lifetime. Waits for a
+    /// rotation that another thread runs, so save must not rotate the key.
     /// @param save runs with the new token before the client uses it. When it returns
     /// an error, later logins keep the old token, and rotate_api_key returns the new
     /// key and token with that error. Null means nothing runs.

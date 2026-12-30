@@ -461,20 +461,20 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
     const auto client = cfg.new_client({gate}, closing->auth);
     auto outbox = open_outbox(cfg, closing);
     // A Driver that logs in with a password has no key to renew.
-    std::shared_ptr<key::Renewer> renewer;
+    std::shared_ptr<synnax::auth::renewer::Renewer> renewer;
     if (!cfg.connection.api_key.empty()) {
-        key::Save save;
+        synnax::auth::renewer::Save save;
         if (cfg.api_key_persisted)
             save = [&args, conn = cfg.connection](const std::string &token) mutable {
                 conn.api_key = token;
                 return Config::save_api_key(args, conn);
             };
         // The gate can hold calls for days, so the renewer uses the client without it.
-        renewer = std::make_shared<key::Renewer>(
+        renewer = std::make_shared<synnax::auth::renewer::Renewer>(
             cfg.key_renewal,
             cfg.hold.client,
             std::move(save),
-            cfg.api_key_alert
+            key::raise_on(cfg.api_key_alert)
         );
     }
     x::defer::defer stop_renewer([renewer] {

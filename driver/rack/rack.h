@@ -359,7 +359,7 @@ struct Config {
     /// the Driver can save the key that replaces it.
     bool api_key_persisted = false;
     /// @brief settings for the renewal of the API key.
-    key::Config key_renewal;
+    synnax::auth::renewer::Config key_renewal;
     /// @brief the list of integrations enabled for the driver.
     std::vector<std::string> integrations;
     /// @brief the state directory of the Driver. Integrations keep their own files,
