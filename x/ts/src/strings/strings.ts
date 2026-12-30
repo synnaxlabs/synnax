@@ -95,6 +95,15 @@ export const trimPrefix = (str: string, prefix: string): string => {
   return str;
 };
 
+const SPACE_AT_END = /^[\t-\r\u0085\p{Z}]+|[\t-\r\u0085\p{Z}]+$/gu;
+
+/**
+ * Removes the whitespace at both ends of a string, as `strings.TrimSpace` does in Go. It
+ * removes U+0085, which `String.trim` keeps, and keeps U+FEFF, which `String.trim`
+ * removes.
+ */
+export const trimSpace = (str: string): string => str.replace(SPACE_AT_END, "");
+
 /**
  * Escapes HTML special characters in a string to prevent XSS and ensure correct
  * rendering in HTML contexts.

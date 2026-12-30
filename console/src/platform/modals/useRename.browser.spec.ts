@@ -39,6 +39,16 @@ describe("Rename", () => {
     await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
   });
 
+  it.each(["  renamed ", "\trenamed", "renamed\u00A0"])(
+    "should resolve with %j without the spaces at its ends",
+    async (value) => {
+      const handle = await openRename({ initialValue: "original" });
+      fireEvent.change(await screen.findByRole("textbox"), { target: { value } });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await expect(handle.result()).resolves.toEqual("renamed");
+    },
+  );
+
   it.each([
     ["an empty name", ""],
     ["a name of only spaces", "   "],

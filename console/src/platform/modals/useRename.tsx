@@ -13,6 +13,7 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { strings } from "@synnaxlabs/x";
 import { useState } from "react";
 
 import { createPrompt } from "@/platform/modals/factory";
@@ -57,7 +58,7 @@ const Rename = ({
   const handleClick = () => {
     if (!blank) {
       const reason = validate?.(name);
-      if (reason == null) return close(name);
+      if (reason == null) return close(strings.trimSpace(name));
       return setError(reason);
     }
     if (allowEmpty) return close();
