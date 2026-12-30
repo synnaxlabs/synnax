@@ -7,14 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { Input } from "@synnaxlabs/lyra/input";
-import { Select } from "@synnaxlabs/lyra/select";
 import type { text } from "@synnaxlabs/x";
-import type { ReactElement } from "react";
 
-export const SelectTextLevel = ({
-  value,
-  onChange,
-}: Input.Control<text.Level>): ReactElement => (
-  <Select.Text.Level value={value} onChange={onChange} />
-);
+import type { ThemeSpec } from "@/theme/theme";
+
+/** @returns the font size of the level in pixels. */
+export const fontSize = (
+  { typography, sizes: { base } }: ThemeSpec,
+  level: text.Level,
+): number => typography[level].size * base;

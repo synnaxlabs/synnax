@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
+	"github.com/synnaxlabs/synnax/pkg/service/text"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/spatial"
@@ -69,6 +70,7 @@ func openBench(b *testing.B) (*gorp.DB, *schematic.Service, project.Key) {
 		DB: db,
 	}))
 	projects := MustSucceed(project.OpenService(ctx, project.ServiceConfig{DB: db}))
+	styles := MustSucceed(text.OpenService(ctx, text.ServiceConfig{DB: db}))
 	svc := MustSucceed(schematic.OpenService(ctx, schematic.ServiceConfig{
 		DB:          db,
 		Group:       groups,
@@ -76,7 +78,7 @@ func openBench(b *testing.B) (*gorp.DB, *schematic.Service, project.Key) {
 		Enumeration: enums,
 	}))
 	b.Cleanup(func() {
-		services := io.MultiCloser{groups, enums, projects, svc}
+		services := io.MultiCloser{groups, enums, projects, styles, svc}
 		if err := errors.Join(services.Close(), stop(), db.Close()); err != nil {
 			b.Error(err)
 		}
