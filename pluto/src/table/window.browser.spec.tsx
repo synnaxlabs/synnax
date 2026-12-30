@@ -384,6 +384,30 @@ describe("Table window", () => {
     expect(cellAt(49, 50)).toBeNull();
   });
 
+  it("should show a selected row that a move brings from out of view", async () => {
+    const { view } = await setup();
+    const labelOf = (y: number): Element =>
+      document.querySelector(`#resizer-y-r${y} .pluto-table__label`)!;
+    await userEvent.click(labelOf(3));
+    view.scrollTo(0, 25 * HEIGHT);
+    await expect.poll(() => cellAt(2, 30)).not.toBeNull();
+    await userEvent.click(labelOf(30), { modifiers: ["ControlOrMeta"] });
+    expect(cellAt(2, 3)).toBeNull();
+    const { left: clientX, top } = labelOf(30).getBoundingClientRect();
+    const pointer = { pointerId: 1, button: 0, buttons: 1, isPrimary: true, clientX };
+    const end = { ...pointer, clientY: top - 2 * HEIGHT };
+    fireEvent.pointerDown(labelOf(30), { ...pointer, clientY: top + 5 });
+    fireEvent.pointerMove(window, end);
+    const isInView = (): boolean => {
+      const cell = cellAt(2, 3)?.getBoundingClientRect();
+      const { top, bottom } = view.getBoundingClientRect();
+      return cell != null && cell.top > top && cell.bottom < bottom;
+    };
+    await expect.poll(isInView).toBe(true);
+    fireEvent.pointerUp(window, { ...end, buttons: 0 });
+    await expect.poll(isInView).toBe(true);
+  });
+
   describe("with frozen headings", () => {
     const FROZEN = { frozenRow: "r1", frozenColumn: "k0" };
     const POINTER = { pointerId: 1, button: 0, buttons: 1, isPrimary: true };
@@ -418,7 +442,7 @@ describe("Table window", () => {
     });
 
     it("should draw the lines of the headings wherever the view is", async () => {
-      const { view } = await setup(FROZEN);
+      const { view } = await setup({ ...FROZEN, showIndicators: false });
       await userEvent.click(cellAt(0, 0)!);
       await expect.poll(() => isSelected(0, 0)).toBe(true);
       view.scrollTo(30 * WIDTH, 30 * HEIGHT);
@@ -426,13 +450,14 @@ describe("Table window", () => {
       const corner = ".pluto-table-part--corner .pluto-table-borders";
       expect(linesOf(`${corner}:not(.pluto-table-borders--selection)`)).not.toEqual([]);
       expect(linesOf(`${corner}--selection`)).toHaveLength(4);
-      // The one line that tells that cells are out of view, along the whole view.
-      const edges = linesOf(".pluto-table-part--frozen .pluto-table-borders").filter(
-        ({ y1, y2 }) => y1 === y2 && y1 === 2 * HEIGHT - 1,
-      );
-      expect(edges.some(({ x1, x2 }) => x1 <= 30 * WIDTH && x2 >= 36 * WIDTH)).toBe(
-        true,
-      );
+      // The line that tells that cells are out of view, and the outer one of the table.
+      const holds = (edge: number): boolean =>
+        linesOf(".pluto-table-part--frozen .pluto-table-borders").some(
+          ({ x1, x2, y1, y2 }) =>
+            y1 === y2 && y1 === edge && x1 <= 30 * WIDTH && x2 >= 36 * WIDTH,
+        );
+      expect(holds(2 * HEIGHT - 1)).toBe(true);
+      expect(holds(0.5)).toBe(true);
     });
 
     it("should show a cell off the page that a key selects beside the headings", async () => {
@@ -455,8 +480,16 @@ describe("Table window", () => {
       const x = INSET + 2 * WIDTH + 10;
       fireEvent.pointerDown(cellAt(2, 25)!, pointIn(view, x, INSET + 5 * HEIGHT + 10));
       const end = pointIn(view, x, INSET + 10);
-      fireEvent.pointerMove(window, end);
-      await expect.poll(() => view.scrollTop, { timeout: 5000 }).toBe(0);
+      // Again on each try, as WebKit sends moves of the real pointer in between.
+      await expect
+        .poll(
+          () => {
+            fireEvent.pointerMove(window, end);
+            return view.scrollTop;
+          },
+          { timeout: 5000 },
+        )
+        .toBe(0);
       fireEvent.pointerMove(window, end);
       fireEvent.pointerUp(window, { ...end, buttons: 0 });
       await expect.poll(() => isSelected(2, 0)).toBe(true);
@@ -512,7 +545,7 @@ describe("Table window", () => {
         .toBe(61);
       const { rows } = await client.tables.retrieve({ key });
       const added = rows[60].cells[2].key;
-      await expect.poll(() => document.getElementById(added)?.textContent).toBe("2 59");
+      await expect.poll(() => document.getElementById(added)?.textContent).toBe("2 60");
       expect(placeOf(view, 2, 0).y).toBe(INSET);
       expect(holdsBelow(gridlines(), 2, 60)).toBe(true);
     });
