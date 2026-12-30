@@ -122,8 +122,9 @@ describe("fields.Rate", () => {
   });
 
   it("should show an error in place of the help text", async () => {
+    const path = deep.path<{ config: { authority: number } }>().config.authority;
     await renderInTaskForm(
-      <Numeric label="Authority" path="config.authority" helpText="Who wins" />,
+      <Numeric label="Authority" path={path} helpText="Who wins" />,
       {
         values: { config: { authority: 5 } },
         schema: z.object({ config: z.object({ authority: numberZ.max(255) }) }),
