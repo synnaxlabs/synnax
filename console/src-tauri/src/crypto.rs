@@ -136,6 +136,10 @@ pub fn verify_ml_dsa(
 
 #[cfg(test)]
 mod tests {
+    use ::aws_lc_rs::signature::{
+        KeyPair, ML_DSA_44_SIGNING, ML_DSA_65_SIGNING, ML_DSA_87_SIGNING, PqdsaKeyPair,
+        PqdsaSigningAlgorithm,
+    };
     use rustls::crypto::aws_lc_rs;
 
     use super::*;
@@ -154,12 +158,106 @@ mod tests {
         }
     }
 
+    /// A signature of [`MESSAGE`] by AWS-LC, with the public key of its signer.
+    struct Signed {
+        public_key: Vec<u8>,
+        signature: Vec<u8>,
+    }
+
+    const MESSAGE: &[u8] = b"message";
+
+    fn sign(level: &'static PqdsaSigningAlgorithm) -> Signed {
+        let pair = PqdsaKeyPair::generate(level).unwrap();
+        let mut signature = vec![0; level.signature_len()];
+        pair.sign(MESSAGE, &mut signature).unwrap();
+        Signed {
+            public_key: pair.public_key().as_ref().to_vec(),
+            signature,
+        }
+    }
+
+    const LEVELS: [(SignatureScheme, &PqdsaSigningAlgorithm); 3] = [
+        (SignatureScheme::ML_DSA_44, &ML_DSA_44_SIGNING),
+        (SignatureScheme::ML_DSA_65, &ML_DSA_65_SIGNING),
+        (SignatureScheme::ML_DSA_87, &ML_DSA_87_SIGNING),
+    ];
+
+    /// Returns the algorithm that the provider uses for the scheme.
+    fn algorithm(scheme: SignatureScheme) -> Algorithm {
+        let algorithms = default_provider().signature_verification_algorithms;
+        let mapping = algorithms.mapping.iter().find(|(s, _)| *s == scheme);
+        let [algorithm] = mapping.unwrap().1 else {
+            panic!("{scheme:?} has more than one algorithm");
+        };
+        *algorithm
+    }
+
     #[test]
-    fn refuses_a_malformed_ml_dsa_key_and_signature() {
-        for (_, algorithms) in ML_DSA {
-            for algorithm in *algorithms {
-                assert!(algorithm.verify_signature(b"key", b"m", b"sig").is_err());
+    fn takes_an_ml_dsa_signature_of_the_message_only() {
+        for (scheme, level) in LEVELS {
+            let Signed {
+                public_key,
+                signature,
+            } = sign(level);
+            let verify = |message: &[u8], signature: &[u8]| {
+                algorithm(scheme).verify_signature(&public_key, message, signature)
+            };
+            assert!(verify(MESSAGE, &signature).is_ok(), "{scheme:?}");
+            assert!(verify(b"massage", &signature).is_err(), "{scheme:?}");
+            for changed in [0, signature.len() / 2, signature.len() - 1] {
+                let mut signature = signature.clone();
+                signature[changed] ^= 1;
+                assert!(verify(MESSAGE, &signature).is_err(), "{scheme:?} {changed}");
             }
+            let short = &signature[..signature.len() - 1];
+            assert!(verify(MESSAGE, short).is_err(), "{scheme:?}");
+            assert!(verify(MESSAGE, &[]).is_err(), "{scheme:?}");
+        }
+    }
+
+    #[test]
+    fn refuses_an_ml_dsa_signature_of_another_key() {
+        for (scheme, level) in LEVELS {
+            let (signed, other) = (sign(level), sign(level));
+            let verify =
+                |key: &[u8]| algorithm(scheme).verify_signature(key, MESSAGE, &signed.signature);
+            assert!(verify(&other.public_key).is_err(), "{scheme:?}");
+            assert!(verify(&signed.public_key[1..]).is_err(), "{scheme:?}");
+            assert!(verify(&[]).is_err(), "{scheme:?}");
+        }
+    }
+
+    #[test]
+    fn refuses_an_ml_dsa_key_and_signature_of_another_level() {
+        for (scheme, level) in LEVELS {
+            let own = sign(level);
+            for (other_scheme, other_level) in LEVELS {
+                if other_scheme == scheme {
+                    continue;
+                }
+                let other = sign(other_level);
+                for (key, signature) in [
+                    (&other.public_key, &other.signature),
+                    (&own.public_key, &other.signature),
+                    (&other.public_key, &own.signature),
+                ] {
+                    let verified = algorithm(scheme).verify_signature(key, MESSAGE, signature);
+                    assert!(verified.is_err(), "{scheme:?} took {other_scheme:?}");
+                }
+            }
+        }
+    }
+
+    // webpki picks the algorithm of a certificate by these identifiers.
+    #[test]
+    fn names_the_level_of_each_ml_dsa_algorithm() {
+        for (scheme, id) in [
+            (SignatureScheme::ML_DSA_44, alg_id::ML_DSA_44),
+            (SignatureScheme::ML_DSA_65, alg_id::ML_DSA_65),
+            (SignatureScheme::ML_DSA_87, alg_id::ML_DSA_87),
+        ] {
+            assert_eq!(algorithm(scheme).public_key_alg_id(), id);
+            assert_eq!(algorithm(scheme).signature_alg_id(), id);
         }
     }
 }
