@@ -19,3 +19,7 @@ type LinkKey = v0.LinkKey
 // Link links an OpenID Connect provider account to a user. A user holds one link per
 // issuer.
 type Link = v0.Link
+
+// UnlinkedAccount is a provider account that a reset of the credentials of its user
+// unlinked. While that user exists, a login with the account creates no other user.
+type UnlinkedAccount = v0.UnlinkedAccount

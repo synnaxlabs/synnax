@@ -13,3 +13,6 @@ package v0
 
 // GorpKey implements gorp.Entry.
 func (l Link) GorpKey() LinkKey { return l.Key }
+
+// GorpKey implements gorp.Entry.
+func (u UnlinkedAccount) GorpKey() string { return u.Key }

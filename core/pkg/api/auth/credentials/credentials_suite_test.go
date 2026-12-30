@@ -45,6 +45,7 @@ var (
 	oidcSvc   *oidc.Service
 	inviteSvc *invite.Service
 	provider  *testutil.Provider
+	apiSvc    *credentials.Service
 	// reset runs the route as the API layer binds it.
 	reset freighter.UnaryHandler[credentials.ResetRequest, struct{}]
 	creds = auth.Credentials{
@@ -65,15 +66,14 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		User:        services.User,
 		NewUserRole: services.RBAC.Builtin.ViewerKey,
 		Providers: []oidc.Provider{{
-			Name:                 "idp",
-			Issuer:               provider.Issuer(),
-			ClientID:             testutil.ClientID,
-			UserCreationDisabled: true,
+			Name:     "idp",
+			Issuer:   provider.Issuer(),
+			ClientID: testutil.ClientID,
 		}},
 	}))
 	StartRun(oidcSvc.Run)
 	authSvc = services.OpenAuth(ctx, oidcSvc)
-	svc := MustSucceed(credentials.NewService(credentials.ServiceConfig{
+	apiSvc = MustSucceed(credentials.NewService(credentials.ServiceConfig{
 		DB:       db,
 		Auth:     authSvc,
 		Password: services.Password,
@@ -83,7 +83,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		User:     services.User,
 		RBAC:     services.RBAC,
 	}))
-	reset = bind.WritePrepared(services.NewBinder(), svc.PrepareReset, svc.Reset)
+	reset = bind.WritePrepared(services.NewBinder(), apiSvc.PrepareReset, apiSvc.Reset)
 })
 
 func passwordProof(username, pwd string) auth.Proof {

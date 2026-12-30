@@ -203,6 +203,10 @@ copy, and stores no provider token.
    there.
 3. A logged-in user links their own provider account. With rule 1 off, this is the only
    way in.
+4. A reset of a user's credentials unlinks their provider accounts. While that user
+   exists, rule 1 does not apply to such an account: its login fails until the user or
+   an invite links it again. Otherwise the next login would create a second user for the
+   same person.
 
 ### 4.3 The interface
 

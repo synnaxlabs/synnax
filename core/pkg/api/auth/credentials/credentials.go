@@ -209,8 +209,9 @@ func (s *Service) PrepareReset(
 
 // Reset replaces the password of the user with the one that PrepareReset hashed,
 // deletes the API keys, provider links, and invite of the user, and ends every session
-// of the user. It returns a validation error when the user got or lost a password since
-// PrepareReset.
+// of the user. A login with an unlinked provider account creates no second user: it
+// fails until an invite or the user links the account again. Reset returns a validation
+// error when the user got or lost a password since PrepareReset.
 func (s *Service) Reset(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -245,7 +246,7 @@ func (s *Service) Reset(
 	if err := s.deleteKeys(ctx, tx, subject); err != nil {
 		return struct{}{}, err
 	}
-	if err := s.deleteLinks(ctx, tx, req.User); err != nil {
+	if err := s.cfg.OIDC.NewWriter(tx).Reset(ctx, req.User); err != nil {
 		return struct{}{}, err
 	}
 	return struct{}{}, s.deleteInvites(ctx, tx, req.User)
@@ -287,20 +288,6 @@ func (s *Service) deleteKeys(
 	return s.cfg.APIKey.NewWriter(tx).Delete(
 		ctx,
 		lo.Map(keys, func(k apikey.APIKey, _ int) apikey.Key { return k.Key })...,
-	)
-}
-
-func (s *Service) deleteLinks(ctx context.Context, tx gorp.Tx, u user.Key) error {
-	var links []oidc.Link
-	if err := s.cfg.OIDC.NewRetrieve().
-		Where(oidc.MatchUsers(u)).
-		Entries(&links).
-		Exec(ctx, tx); err != nil {
-		return err
-	}
-	return s.cfg.OIDC.NewWriter(tx).Delete(
-		ctx,
-		lo.Map(links, func(l oidc.Link, _ int) oidc.LinkKey { return l.Key })...,
 	)
 }
 
