@@ -37,9 +37,8 @@ var MembersMigration = groupv1.NewMembersMigration(groupv1.MembersConfig[Key, *R
 })
 
 // NewNameMigration returns the migration that corrects the name of each stored rack
-// that
-// breaks the rule of resource.Name. It gives the corrected name to the status that the
-// rack owns in statuses.
+// that breaks the rule of resource.Name. It gives the corrected name to the status that
+// the rack owns in statuses.
 func NewNameMigration(statuses *status.Service) gorp.Migration {
 	return resource.NewNameMigration[Key](
 		"Rack",
