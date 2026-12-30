@@ -151,11 +151,10 @@
         }
 
         &.lyra--status-warning {
-            /* The light theme's own text color on warning fails on the darker fills. */
-            color: var(--pluto-black);
+            color: var(--pluto-text-on-warning);
 
             :where(.lyra-text) {
-                color: var(--pluto-black);
+                color: var(--pluto-text-on-warning);
             }
 
             --pluto-bg: var(--pluto-warning-z);

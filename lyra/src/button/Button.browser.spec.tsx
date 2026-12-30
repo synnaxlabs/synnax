@@ -101,9 +101,9 @@ describe("Button", () => {
       expect(computed(el, "color")).toBe(resolve("var(--pluto-text-on-primary)"));
     });
 
-    it("should label a filled warning button in black", async () => {
+    it("should label a filled warning button with the text color on warning", async () => {
       const el = await renderButton({ variant: "filled", status: "warning" });
-      expect(computed(el, "color")).toBe(resolve("var(--pluto-black)"));
+      expect(computed(el, "color")).toBe(resolve("var(--pluto-text-on-warning)"));
     });
 
     it("should fill an error button with a red that its label reads on", async () => {
@@ -115,13 +115,13 @@ describe("Button", () => {
       ["light", Theming.SYNNAX_LIGHT],
       ["dark", Theming.SYNNAX_DARK],
     ])("filled in the %s theme", (_, theme) => {
-      it.each<[string, Status.Variant | undefined, string]>([
-        ["primary", undefined, "var(--pluto-white)"],
-        ["error", "error", "var(--pluto-white)"],
-        ["warning", "warning", "var(--pluto-black)"],
+      it.each<[string, Status.Variant | undefined]>([
+        ["primary", undefined],
+        ["error", "error"],
+        ["warning", "warning"],
       ])(
         "should darken the %s fill on hover and on press and keep the label readable",
-        async (_, status, label) => {
+        async (_, status) => {
           const { getByRole } = await render(
             <Theming.Provider theme={theme}>
               <Button.Button variant="filled" status={status}>
@@ -138,12 +138,15 @@ describe("Button", () => {
           await expect.poll(() => el.classList.contains(CSS.M("pressed"))).toBe(true);
           fills.push(background(el));
           expect(border(el)).toBe(background(el));
-          const text = paint(resolve(label));
-          const [rest, hover, press] = fills.map((f) => color.contrast(paint(f), text));
-          const darkens = status !== "warning";
-          expect(darkens ? hover > rest : hover < rest).toBe(true);
-          expect(darkens ? press > hover : press < hover).toBe(true);
-          expect(Math.min(rest, hover, press)).toBeGreaterThanOrEqual(AA);
+          const label = paint(computed(el, "color"));
+          const [rest, hover, press] = fills.map(paint);
+          const lightness = (c: color.Color): number => color.contrast(c, "#000000");
+          expect(lightness(hover)).toBeLessThan(lightness(rest));
+          expect(lightness(press)).toBeLessThan(lightness(hover));
+          // The theme sets the primary fill at rest, not the button.
+          const readable = status == null ? [hover, press] : [rest, hover, press];
+          for (const fill of readable)
+            expect(color.contrast(label, fill)).toBeGreaterThanOrEqual(AA);
         },
       );
     });

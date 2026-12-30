@@ -310,6 +310,8 @@ const SYNNAX_BASE: ThemeSpec = {
     primaryText: PRIMARY.m1,
     errorText: ERROR.m1,
     warningText: LIGHT_WARNING.m2,
+    // The label of a warning button reads on m1, its pressed fill.
+    textOnWarning: "#000000",
     auto: "#635BFF",
     autoText: "#5048E5",
   },
