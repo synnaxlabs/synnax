@@ -125,7 +125,7 @@ keeps the select.
   row that creates a record, such as a secret, shows its errors under its fields; grid
   cells and field rows in dialogs keep the hover.
 - A line under a pair of fields can explain the pair as a whole, such as "The task sends
-  (value − offset) ÷ scale." under the Scale and Offset of a commanded write field. It
+  (value − offset) ÷ scale" under the Scale and Offset of a commanded write field. It
   starts at the first control.
 - An error about the whole form, such as a refused login, shows in an error note under
   the submit button. The note keeps its space while empty, so nothing moves when it
