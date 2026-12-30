@@ -1018,22 +1018,22 @@ describe("table/Toolbar", () => {
   });
 
   it("counts a merged cell as one, and edits only the cell that shows", async () => {
-    const row = createCellRow({
-      a: { variant: "readout", redline: { bands: [createBand("x", 10)] } },
-      b: { variant: "text", value: "" },
-      c: { variant: "readout", redline: { bands: [createBand("y", 10)] } },
-    });
-    const [a, b, c] = row.rows[0].cells;
+    const redline = { bands: [createBand("x", 10)] };
     const { key, result } = await renderTable(TabToolbar, {
       table: {
         name: uniqueName("table"),
-        ...row,
         rows: [
           {
-            ...row.rows[0],
-            cells: [{ ...a, merge: "m" }, { ...b, merge: "m" }, c],
+            key: ROW_KEY,
+            size: 36,
+            cells: [
+              { key: "a", config: { variant: "readout", redline }, merge: "m" },
+              { key: "b", config: { variant: "text", value: "" }, merge: "m" },
+              { key: "c", config: { variant: "readout", redline } },
+            ],
           },
         ],
+        columns: [{ size: 72 }, { size: 72 }, { size: 72 }],
       },
       preloadedState: (key) =>
         createPreloadedState(key, {
