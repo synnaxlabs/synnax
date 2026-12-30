@@ -26,22 +26,18 @@ interface DataTypeFieldProps {
   hideDataTypes: DataType[];
 }
 
-const DataTypeField = ({
-  path,
-  hideDataTypes,
-}: DataTypeFieldProps): ReactElement | null => {
-  const field = Form.useField(path);
-  return (
-    <Telem.SelectDataType
-      value={field.value}
-      onChange={field.onChange}
-      preview={field.preview}
-      hideDataTypes={hideDataTypes}
-      location="bottom"
-      triggerProps={Device.SHADOW_TRIGGER_PROPS}
-    />
-  );
-};
+const DataTypeField = ({ path, hideDataTypes }: DataTypeFieldProps): ReactElement => (
+  <Form.Field path={path} showLabel={false} showHelpText={false}>
+    {(p) => (
+      <Telem.SelectDataType
+        {...p}
+        hideDataTypes={hideDataTypes}
+        location="bottom"
+        triggerProps={Device.SHADOW_TRIGGER_PROPS}
+      />
+    )}
+  </Form.Field>
+);
 
 interface NumberFieldProps {
   path: deep.Target<number>;

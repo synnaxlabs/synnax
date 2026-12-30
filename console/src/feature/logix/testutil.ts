@@ -11,8 +11,7 @@ import { type logix, type rack, type Synnax, task } from "@synnaxlabs/client";
 import { createRunningRack } from "@synnaxlabs/client/testutil";
 import { caseconv } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { expect, onTestFinished } from "vitest";
+import { onTestFinished } from "vitest";
 
 import { answerCommand } from "@/platform/task/testutil";
 
@@ -34,16 +33,6 @@ export const createController = async (
     address: { host: "127.0.0.1", port: 44818 },
     ...fields,
   });
-
-/** Waits until a tag field is marked, and expects message in its tooltip. */
-export const expectTagError = async (
-  field: HTMLInputElement,
-  message: string,
-): Promise<void> => {
-  await waitFor(() => expect(field.getAttribute("aria-invalid")).toBe("true"));
-  fireEvent.pointerOver(field, { pointerType: "mouse" });
-  expect((await screen.findByRole("tooltip")).textContent).toBe(message);
-};
 
 /** What the Driver lists for one tag or one member of a structure. */
 export interface ListedItem {

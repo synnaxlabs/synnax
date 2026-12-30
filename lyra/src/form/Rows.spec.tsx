@@ -71,7 +71,9 @@ const Harness = ({ mounted }: HarnessProps): ReactElement => {
     <Form.Form<typeof schema> {...form}>
       <Form.Rows
         path={path.lines}
-        rowName={({ port, line }) => `port${port}/line${line}`}
+        rowName={({ port, line }, i) =>
+          line === 0 ? `Row ${i + 1}` : `port${port}/line${line}`
+        }
         fields={{ port: "", line: "", device: "device" }}
       >
         {mounted.map((key) => (
@@ -97,6 +99,13 @@ describe("Form.Rows", () => {
     expect(screen.getByLabelText("Line a").hasAttribute("aria-describedby")).toBe(
       false,
     );
+  });
+
+  it("should give the name of a row its position", () => {
+    render(<Harness mounted={["b"]} />);
+    act(() => form.set(path.lines.b.line, 0));
+    fail(path.lines.b.line, "Required");
+    expect(screen.getByText("Row 2: Required")).toBeTruthy();
   });
 
   it("should show the first error in the order of the rows", () => {

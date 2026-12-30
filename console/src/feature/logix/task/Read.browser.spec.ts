@@ -33,7 +33,6 @@ import {
   createController,
   createItem,
   createStructure,
-  expectTagError,
 } from "@/feature/logix/testutil";
 import {
   createScale,
@@ -57,6 +56,7 @@ import {
   reportTaskRunning,
   reportTaskStopped,
   selectFromDropdown,
+  expectRowError,
 } from "@/platform/task/testutil";
 import {
   dragOnto,
@@ -319,7 +319,7 @@ describe("Logix read task form", () => {
     const draft = await createDraft(client, controller.key, [createChannel("")]);
     const { container } = await renderRead(draft.key);
     await clickFailedDeploy(container);
-    await expectTagError(screen.getByLabelText("Tag"), "Tag is required");
+    await expectRowError(screen.getByLabelText("Tag"), "Row 1: Tag is required");
   });
 
   it("should save the scale of a number tag, and offer none for a boolean", async () => {

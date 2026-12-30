@@ -40,6 +40,7 @@ import {
   reportTaskStopped,
   selectFromDropdown,
   START_FAILURE,
+  expectRowError,
 } from "@/platform/task/testutil";
 import { findIconButton, getBySelector, getIconButton, resizePage } from "@/testutil";
 
@@ -684,7 +685,10 @@ describe("Read", () => {
     await renderRead({ client, taskKey: draft.key });
     const address = await screen.findByLabelText<HTMLInputElement>("Address");
     commitFieldInput(address, "400004");
-    await waitFor(() => expect(address.getAttribute("aria-invalid")).toBe("true"));
+    await expectRowError(
+      address,
+      "Input register 0: 400004 is a holding register address",
+    );
     expect(screen.getByText("300001")).toBeTruthy();
     commitFieldInput(address, "300004");
     await screen.findByText("300004");
@@ -709,7 +713,10 @@ describe("Read", () => {
     const { container } = await renderRead({ client, taskKey: draft.key, onStatuses });
     await clickFailedDeploy(container);
     const addresses = screen.getAllByLabelText("Address");
-    expect(addresses[1].getAttribute("aria-invalid")).toBe("true");
+    await expectRowError(
+      addresses[1],
+      "Holding register 10: Another channel reads the same address and data type",
+    );
     expect(onStatuses.mock.calls.flat(2)).not.toContainEqual(START_FAILURE);
   });
 

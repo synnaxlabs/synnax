@@ -16,6 +16,7 @@ import type { z } from "zod";
 import { Device } from "@/feature/modbus/device";
 import type { Channel, ReadChannelType } from "@/feature/modbus/task/types";
 import { CSS } from "@/platform/css";
+import type { Task } from "@/platform/task";
 
 /** The name and description of each register type. */
 export const REGISTERS: Record<ReadChannelType, { name: string; description: string }> =
@@ -43,6 +44,18 @@ export const REGISTERS: Record<ReadChannelType, { name: string; description: str
   };
 
 export const REGISTER_TYPES = record.keys(REGISTERS);
+
+/** Names the fields of a channel's cells by its register, such as "Coil 5". */
+export const REGISTER_ERRORS: Task.RowErrors<Channel> = {
+  rowName: ({ type, address }) => `${REGISTERS[type].name} ${address}`,
+  fields: {
+    type: "type",
+    address: "",
+    bit: "bit",
+    length: "length",
+    dataType: "data type",
+  },
+};
 
 // A bit is one cell and a word two, and a bit of a word is one cell. The outline cut
 // from the inside marks read only.

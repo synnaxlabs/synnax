@@ -21,7 +21,7 @@ import { AddressField } from "@/feature/modbus/task/AddressField";
 import { ByteOrderField } from "@/feature/modbus/task/ByteOrder";
 import { getOpenReadChannel } from "@/feature/modbus/task/create";
 import { DataTypeCell } from "@/feature/modbus/task/DataTypeCell";
-import { RegisterField } from "@/feature/modbus/task/Register";
+import { REGISTER_ERRORS, RegisterField } from "@/feature/modbus/task/Register";
 import {
   RegisterMap,
   RegisterMapProvider,
@@ -163,6 +163,7 @@ const Form: FC = () => (
       listItem={listItem}
       map={map}
       columns={COLUMNS}
+      rowErrors={REGISTER_ERRORS}
       checkable
     />
   </RegisterMapProvider>

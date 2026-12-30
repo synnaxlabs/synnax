@@ -34,6 +34,7 @@ import {
   type RenderTaskFormTabOptions,
   reportTaskRunning,
   START_FAILURE,
+  expectRowError,
 } from "@/platform/task/testutil";
 import { findDialogTriggerByText } from "@/testutil";
 
@@ -406,9 +407,27 @@ describe("Write", () => {
         expect(trigger(text)?.getAttribute("aria-invalid")).toBe("true");
     });
     expect(trigger(screen.getByText("DAC1"))?.getAttribute("aria-invalid")).toBeNull();
-    fireEvent.pointerOver(screen.getAllByText("DAC0")[0], { pointerType: "mouse" });
-    const tooltip = await screen.findByRole("tooltip");
-    expect(tooltip.textContent).toBe("Another channel uses DAC0");
+    await expectRowError(
+      trigger(screen.getAllByText("DAC0")[0]),
+      "DAC0: Another channel uses DAC0",
+    );
+  });
+
+  it("should name the output whose command name the Core refuses", async () => {
+    const dev = await createLabJackDevice(client);
+    const draft = await createDraft(
+      client,
+      createConfig(dev.key, [
+        { ...createAnalogWriteChannel("DAC1"), cmdChannelName: "tank.pressure" },
+      ]),
+    );
+    const { container } = await renderWrite({ client, taskKey: draft.key });
+    await clickFailedDeploy(container);
+    const text = await screen.findByText(
+      /^DAC1 command name: .*must hold a visible character/,
+    );
+    const name = await screen.findByText("tank.pressure");
+    expect(name.getAttribute("aria-describedby")).toBe(text.id);
   });
 
   it("should create command and state channels, and save the task", async () => {

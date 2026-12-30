@@ -37,6 +37,7 @@ export const AddressField = ({
   const channel = Form.useFieldValue(path);
   const field = Form.useField(path.address);
   Form.useStatusDisplay(path.address);
+  const messageID = Form.useRowMessageID(path.address);
   const invalid = field.status.variant !== "success";
   const [lo, hi] = addressSpan(channel);
   return (
@@ -45,6 +46,7 @@ export const AddressField = ({
       showHelpText={false}
       status={field.status.variant}
       helpText={field.status.message}
+      messageID={messageID}
     >
       <div
         className={CSS.cls(

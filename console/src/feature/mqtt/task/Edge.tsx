@@ -96,7 +96,7 @@ const TagListItem = (props: Task.ChannelListItemProps) => {
       <PForm.Field
         path={path.channel}
         showLabel={false}
-        padHelpText={false}
+        showHelpText={false}
         onChange={handleChannelChange}
       >
         {renderSelectChannel}
@@ -104,7 +104,7 @@ const TagListItem = (props: Task.ChannelListItemProps) => {
       <PForm.TextField
         path={path.name}
         showLabel={false}
-        padHelpText={false}
+        showHelpText={false}
         inputProps={NAME_INPUT_PROPS}
         grow
       />
@@ -225,6 +225,19 @@ const HEADER = <Task.Views.Header title="Tags" />;
 
 const EMPTY_CONTENT = <Empty.Action message="No tags in task" />;
 
+/** Names a tag by its name, or by its row while it has none. */
+const ROW_ERRORS: Task.RowErrors<EdgeTag> = {
+  rowName: ({ name }, i) => (name === "" ? `Row ${i + 1}` : name),
+  fields: {
+    channel: "channel",
+    name: "name",
+    tagType: "type",
+    command: "command channel",
+    "command.channel": "command channel",
+    "command.name": "command name",
+  },
+};
+
 const Content = () => (
   <Task.Views.List<EdgeTag>
     path={root.config.tags}
@@ -234,6 +247,7 @@ const Content = () => (
     createChannel={createTag}
     listItem={listItem}
     contextMenuItems={contextMenuItems}
+    rowErrors={ROW_ERRORS}
   />
 );
 

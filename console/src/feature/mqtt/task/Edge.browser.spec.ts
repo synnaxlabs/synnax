@@ -24,6 +24,7 @@ import {
   preloadForms,
   renderTaskFormTab,
   type RenderTaskFormTabOptions,
+  expectRowError,
 } from "@/platform/task/testutil";
 import {
   awaitTextEditingElement,
@@ -362,8 +363,12 @@ describe("MQTT Edge form", () => {
       await screen.findByLabelText("Tag name");
       await clickDeploy(container);
       await screen.findByText("Group must not hold /, +, or #");
-      expect(screen.getByText("Name is required")).toBeTruthy();
-      expect(screen.getByText("A channel is required")).toBeTruthy();
+      const select = document.querySelector(".lyra-dialog__trigger[aria-invalid]");
+      await expectRowError(select, "Row 1 channel: A channel is required");
+      const name = screen.getByLabelText("Tag name");
+      const { id } = screen.getByText("Row 1 name: Name is required");
+      expect(name.getAttribute("aria-describedby")).toBe(id);
+      expect(screen.getByText("(1 more error)")).toBeTruthy();
     });
 
     it("should keep the config and take the rack of the broker", async () => {
