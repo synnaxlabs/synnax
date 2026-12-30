@@ -78,11 +78,12 @@ const keyUnits = async (
         throw new ValidationError(
           `cannot use a unit for channel ${lookup}, which is not in the list of channels`,
         );
-      if (unit === STORED)
+      const text = textOf(unit);
+      if (text === STORED)
         throw new ValidationError(
           `cannot use the unit "${STORED}" for channel ${lookup} alone: use it for all channels`,
         );
-      return [key, textOf(unit)];
+      return [key, text];
     }),
   );
 };
