@@ -92,3 +92,21 @@ cc_test(
         "@googletest//:gtest_main",
     ],
 )
+
+cc_test(
+    name = "normal_mode_test",
+    size = "small",
+    srcs = [
+        "fips.h",
+        "normal_mode_test.cpp",
+    ],
+    deps = [
+        ":cmd",
+        "//x/cpp/args",
+        "//x/cpp/env",
+        "//x/cpp/errors",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+        "@openssl//:ssl",
+    ],
+)
