@@ -27,11 +27,15 @@ export const useOpen = (
 ): (() => void) => {
   const openTab = Panel.useOpenTab();
   const dispatch = Session.useDispatch();
+  const getShowsSection = Session.Nav.useGetShowsSection(page);
   return () => {
+    const changesSection = section != null && !getShowsSection(section, item);
     if (section != null) dispatch(Session.Nav.selectSection({ page, section, item }));
     openTab(
       { variant: "view", type: page },
       { singleton: true, draft: { name: NAMES[page] } },
     );
+    // The new section already changed the page, so the tab needs no flash.
+    if (changesSection) dispatch(Session.Panel.endFlash({}));
   };
 };
