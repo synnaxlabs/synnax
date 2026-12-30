@@ -38,8 +38,7 @@ type BulkMessage interface {
 // LimitMessages returns the options of a server that rejects a message over limit bytes
 // with codes.ResourceExhausted before it decodes the message. A SmallMessage lowers the
 // limit, and a BulkMessage does not count its bulk field. grpc.MaxRecvMsgSize still
-// bounds the whole message, so it must be at least limit. The limit covers every
-// stream,
+// bounds the whole message, so it must be at least limit. The limit covers every stream
 // and the unary methods of UnaryServer.
 func LimitMessages(limit int) []grpc.ServerOption {
 	return []grpc.ServerOption{
