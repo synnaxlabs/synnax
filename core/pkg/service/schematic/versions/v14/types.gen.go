@@ -2755,9 +2755,6 @@ type Schematic struct {
 	Key Key `json:"key" msgpack:"key"`
 	// Name is a human-readable name for the schematic.
 	Name resource.Name `json:"name" msgpack:"name"`
-	// Ends is how pipes join a symbol or tank that sets no ends of its own. Absent
-	// draws plain ends.
-	Ends *Ends `json:"ends,omitzero" msgpack:"ends,omitempty"`
 	// Nodes contains all diagram nodes in the schematic.
 	Nodes []Node `json:"nodes" msgpack:"nodes"`
 	// Edges contains all connections between nodes.
@@ -2766,6 +2763,9 @@ type Schematic struct {
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
 	// Project is the project that holds the schematic.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
+	// Ends is how pipes join a symbol or tank that sets no ends of its own. Absent
+	// draws plain ends.
+	Ends *Ends `json:"ends,omitzero" msgpack:"ends,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

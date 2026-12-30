@@ -716,6 +716,9 @@ ICD struct {
         @index sorted
         @search
     }
+    messages Message[] = [] {
+        @doc value "are the messages the ICD holds."
+    }
     framing  Framing?       {
         @doc value """
             is how a byte stream splits into the ICD's messages, or absent when each
@@ -738,9 +741,6 @@ ICD struct {
         @ref kind      place
         @ref on_delete cascade
         @ref owner
-    }
-    messages Message[] = [] {
-        @doc value "are the messages the ICD holds."
     }
 
     action Create {

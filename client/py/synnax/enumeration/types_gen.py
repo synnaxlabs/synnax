@@ -124,17 +124,17 @@ class Enumeration(BaseModel):
     Attributes:
         key: Is the key of the enumeration.
         name: Is the name of the enumeration.
-        project: Is the project that holds the enumeration. Absent when global.
         entries: Are the states of the enumeration.
         uses: Are the resources that use the enumeration and that the caller can read,
             filled only when a retrieve request asks for them.
+        project: Is the project that holds the enumeration. Absent when global.
     """
 
     key: Key = Field(default_factory=uuid4)
     name: resource.Name = Field(min_length=1)
-    project: project_.Key | None = None
     entries: list[Entry] = Field(default_factory=list)
     uses: list[resource.ID] | None = None
+    project: project_.Key | None = None
 
     @_override
     def __hash__(self) -> int:

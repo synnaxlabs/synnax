@@ -501,7 +501,6 @@ func (s *Sparkline) DecodeOrc(r *orc.Reader) error {
 func (t Table) EncodeOrc(w *orc.Writer) error {
 	w.Write(t.Key[:])
 	w.String(t.Name)
-	w.String(string(t.Gridlines))
 	w.Bool(t.Rows != nil)
 	if t.Rows != nil {
 		w.Uint32(uint32(len(t.Rows)))
@@ -532,6 +531,7 @@ func (t Table) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
+	w.String(string(t.Gridlines))
 	return nil
 }
 
@@ -543,13 +543,6 @@ func (t *Table) DecodeOrc(r *orc.Reader) error {
 	}
 	if t.Name, err = r.String(); err != nil {
 		return err
-	}
-	{
-		rawV, err := r.String()
-		if err != nil {
-			return err
-		}
-		t.Gridlines = Gridlines(rawV)
 	}
 	{
 		present, err := r.Bool()
@@ -612,6 +605,13 @@ func (t *Table) DecodeOrc(r *orc.Reader) error {
 			}
 			t.Project = &hv
 		}
+	}
+	{
+		rawV, err := r.String()
+		if err != nil {
+			return err
+		}
+		t.Gridlines = Gridlines(rawV)
 	}
 	return nil
 }

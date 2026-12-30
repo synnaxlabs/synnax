@@ -175,6 +175,10 @@ const baseZSchema = z.object({
   key: keyZ.default(uuid.create),
   /** name is a human-readable name for the module. */
   name: resource.nameZ.min(1, "Name is required"),
+  /** source is the Arc's source code, written as text or drawn as a graph. */
+  source: sourceZ.prefault({ mode: "text" }),
+  /** directory is the key of the directory that holds the Arc. */
+  directory: z.uuid().optional(),
   /**
    * reads are the channels that the Arc reads, as the last compile of its source that
    * succeeded found them. A graph holds only the channels its functions read, since
@@ -189,10 +193,6 @@ const baseZSchema = z.object({
   writes: channel.keyZ.array().default(() => []),
   /** project is the project that holds the Arc. Absent when the Arc is global. */
   project: project.keyZ.optional(),
-  /** source is the Arc's source code, written as text or drawn as a graph. */
-  source: sourceZ.prefault({ mode: "text" }),
-  /** directory is the key of the directory that holds the Arc. */
-  directory: z.uuid().optional(),
 });
 type BaseZSchema = typeof baseZSchema;
 export interface BaseZ extends BaseZSchema {}

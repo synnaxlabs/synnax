@@ -67,6 +67,15 @@ func (a *Arc) DecodeOrc(r *orc.Reader) error {
 func (bv Base) EncodeOrc(w *orc.Writer) error {
 	w.Write(bv.Key[:])
 	w.String(bv.Name)
+	if err := bv.Source.EncodeOrc(w); err != nil {
+		return err
+	}
+	if bv.Directory != nil {
+		w.Bool(true)
+		w.Write((*bv.Directory)[:])
+	} else {
+		w.Bool(false)
+	}
 	w.Bool(bv.Reads != nil)
 	if bv.Reads != nil {
 		w.Uint32(uint32(len(bv.Reads)))
@@ -87,15 +96,6 @@ func (bv Base) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
-	if err := bv.Source.EncodeOrc(w); err != nil {
-		return err
-	}
-	if bv.Directory != nil {
-		w.Bool(true)
-		w.Write((*bv.Directory)[:])
-	} else {
-		w.Bool(false)
-	}
 	return nil
 }
 
@@ -107,6 +107,22 @@ func (bv *Base) DecodeOrc(r *orc.Reader) error {
 	}
 	if bv.Name, err = r.String(); err != nil {
 		return err
+	}
+	if err = bv.Source.DecodeOrc(r); err != nil {
+		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv uuid.UUID
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			bv.Directory = &hv
+		}
 	}
 	{
 		present, err := r.Bool()
@@ -163,22 +179,6 @@ func (bv *Base) DecodeOrc(r *orc.Reader) error {
 				return err
 			}
 			bv.Project = &hv
-		}
-	}
-	if err = bv.Source.DecodeOrc(r); err != nil {
-		return err
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			var hv uuid.UUID
-			if _, err := r.Read(hv[:]); err != nil {
-				return err
-			}
-			bv.Directory = &hv
 		}
 	}
 	return nil

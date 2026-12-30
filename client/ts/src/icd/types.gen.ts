@@ -1462,6 +1462,8 @@ const icdZSchema = z.object({
   key: keyZ.default(uuid.create),
   /** name is a human-readable name for the ICD. */
   name: resource.nameZ.min(1, "Name is required"),
+  /** messages are the messages the ICD holds. */
+  messages: messageZ.array().default(() => []),
   /**
    * framing is how a byte stream splits into the ICD's messages, or absent when each
    * message arrives whole.
@@ -1474,8 +1476,6 @@ const icdZSchema = z.object({
   uses: zod.nullToUndefined(resource.idZ.array()),
   /** project is the project that holds the ICD. Absent when global. */
   project: project.keyZ.optional(),
-  /** messages are the messages the ICD holds. */
-  messages: messageZ.array().default(() => []),
 });
 type ICDZSchema = typeof icdZSchema;
 export interface ICDZ extends ICDZSchema {}

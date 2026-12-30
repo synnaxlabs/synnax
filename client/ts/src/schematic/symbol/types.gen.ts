@@ -751,6 +751,10 @@ const symbolZSchema = z.object({
   key: keyZ.default(uuid.create),
   /** name is a human-readable name for the symbol. */
   name: resource.nameZ.min(1, "Name is required"),
+  /** data is the complete symbol specification. */
+  data: specZ,
+  /** group is the group the symbol sits in, if any. */
+  group: group.keyZ.optional(),
   /** project is the project that holds the symbol. Absent when global. */
   project: project.keyZ.optional(),
   /**
@@ -758,10 +762,6 @@ const symbolZSchema = z.object({
    * only when a retrieve request asks for them.
    */
   uses: zod.nullToUndefined(resource.idZ.array()),
-  /** data is the complete symbol specification. */
-  data: specZ,
-  /** group is the group the symbol sits in, if any. */
-  group: group.keyZ.optional(),
 });
 type SymbolZSchema = typeof symbolZSchema;
 export interface SymbolZ extends SymbolZSchema {}
