@@ -30,12 +30,12 @@ class Invite(BaseModel):
         key: Is the unique identifier for this invite.
         user: Is the user that redeeming the invite links a provider account or sets a
             first password for.
-        expiry: Is when the invite stops working.
+        expires: Is when the invite stops working.
     """
 
     key: Key = Field(default_factory=uuid4)
     user: user_.Key
-    expiry: telem.Timestamp = Field(ge=-9223372036854775808, le=9223372036854775807)
+    expires: telem.Timestamp = Field(ge=-9223372036854775808, le=9223372036854775807)
 
     @_override
     def __hash__(self) -> int:

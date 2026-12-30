@@ -38,8 +38,8 @@ type Grant struct {
 	// Command is the command the subject runs with the secrets. Its task is on the
 	// subject rack, and answers on the key of the command that carries the grant.
 	Command task.Command `json:"command" msgpack:"command"`
-	// ExpiresAt is when the grant stops working, if no read has used it.
-	ExpiresAt telem.TimeStamp `json:"expires_at" msgpack:"expires_at"`
+	// Expires is when the grant stops working, if no read has used it.
+	Expires telem.TimeStamp `json:"expires" msgpack:"expires"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

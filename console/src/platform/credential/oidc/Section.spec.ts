@@ -96,7 +96,7 @@ const CORE = createCore("local");
 const createInvite = (subject: resource.ID): LocalInvite => ({
   key: crypto.randomUUID(),
   user: subject.key,
-  expiry: 1,
+  expires: 1,
 });
 
 const OTHER_USER = user.resourceID("9f8e7d6c-5b4a-4392-8170-6f5e4d3c2b1a");

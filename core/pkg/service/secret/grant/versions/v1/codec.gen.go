@@ -40,7 +40,7 @@ func (g Grant) EncodeOrc(w *orc.Writer) error {
 	if err := g.Command.EncodeOrc(w); err != nil {
 		return err
 	}
-	w.Int64(int64(g.ExpiresAt))
+	w.Int64(int64(g.Expires))
 	return nil
 }
 
@@ -97,7 +97,7 @@ func (g *Grant) DecodeOrc(r *orc.Reader) error {
 		if err != nil {
 			return err
 		}
-		g.ExpiresAt = telem.TimeStamp(rawV)
+		g.Expires = telem.TimeStamp(rawV)
 	}
 	return nil
 }

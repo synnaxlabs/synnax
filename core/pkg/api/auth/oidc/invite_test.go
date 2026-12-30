@@ -264,7 +264,7 @@ var _ = Describe("OIDC invites", func() {
 			Expect(invites).To(HaveLen(1))
 			Expect(invites[0].Key).To(Equal(res.Invite.Key))
 			Expect(invites[0].User).To(Equal(carol.Key))
-			Expect(invites[0].Expiry).To(Equal(res.Invite.Expiry))
+			Expect(invites[0].Expires).To(Equal(res.Invite.Expires))
 			body := MustSucceed(json.Marshal(apioidc.RetrieveInvitesResponse{
 				Invites: invites,
 			}))

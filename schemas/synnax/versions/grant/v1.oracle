@@ -26,6 +26,10 @@ Grant struct extends v0.Grant {
             rack, and answers on the key of the command that carries the grant.
         """
     }
+    -expires_at
+    expires      telem.TimeStamp   {
+        @doc value "is when the grant stops working, if no read has used it."
+    }
 
     @doc value """
         lets a subject run one command once with secrets and certificates, such as for a

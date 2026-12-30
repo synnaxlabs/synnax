@@ -57,7 +57,7 @@ const listen = async (listener: RequestListener): Promise<LocalAddress> => {
 export interface LocalInvite {
   key: string;
   user: string;
-  expiry: number;
+  expires: number;
 }
 
 /** A body of a redeem request, as it crossed the wire. */
@@ -166,7 +166,7 @@ export const serveOIDC = async ({
     }
     if (path.endsWith("/auth/oidc/invite/create")) {
       const { user } = JSON.parse(body) as { user: string };
-      const invite = { key: crypto.randomUUID(), user, expiry: 1 };
+      const invite = { key: crypto.randomUUID(), user, expires: 1 };
       state.invites = [invite];
       return { body: { token: `syi_${invite.key}`, invite } };
     }

@@ -31,7 +31,7 @@ Invite struct {
         """
         @go wire   omit
     }
-    expiry telem.TimeStamp {
+    expires telem.TimeStamp {
         @doc value "is when the invite stops working."
     }
 

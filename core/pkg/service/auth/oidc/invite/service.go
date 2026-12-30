@@ -109,7 +109,7 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 func (s *Service) MatchLive() Filter {
 	now := s.now()
 	return Match(func(_ gorp.Context, _ Retrieve, i *Invite) (bool, error) {
-		return i.Expiry > now, nil
+		return i.Expires > now, nil
 	})
 }
 
@@ -164,7 +164,7 @@ func (s *Service) find(
 	}
 	// No stable release stored SHA-256 invites, so one is refused.
 	if match, stale := auth.MatchSecret(i.Hash, secret); !match || stale ||
-		i.Expiry <= s.now() {
+		i.Expires <= s.now() {
 		return Invite{}, auth.ErrInvalidCredentials
 	}
 	return i, nil
