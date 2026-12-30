@@ -44,6 +44,11 @@ var (
 			),
 		},
 		{
+			Label:  "const",
+			Kind:   protocol.CompletionItemKindKeyword,
+			Detail: protocol.NewOptional("Declare a list of constant values"),
+		},
+		{
 			Label:  "import",
 			Kind:   protocol.CompletionItemKindKeyword,
 			Detail: protocol.NewOptional("Import another schema file"),
@@ -183,6 +188,11 @@ var (
 			Label:  "search",
 			Kind:   protocol.CompletionItemKindProperty,
 			Detail: protocol.NewOptional("Retrieve requests can search the field"),
+		},
+		{
+			Label:  "sensitive",
+			Kind:   protocol.CompletionItemKindProperty,
+			Detail: protocol.NewOptional("The field holds a secret, which errors hide"),
 		},
 		{
 			Label:  "patch",

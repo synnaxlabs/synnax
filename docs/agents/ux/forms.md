@@ -12,9 +12,9 @@
   (4 rem) above the other fields.
 - Footer: no divider. Cancel, then the primary button, at the trailing edge. The leading
   edge holds only Back, a mode switch ("Create more"), a status summary, or, in a dialog
-  that creates an item, a text button that imports the item instead (Import group in New
-  group, Import symbol in the editor of a new symbol). A dialog that deletes for good
-  says "This cannot be undone." there. Under a body, the footer lines up with the
+  that creates an item, a text button that imports the item instead (Import folder in
+  Create folder, Import symbol in the editor of a new symbol). A dialog that deletes for
+  good says "This cannot be undone." there. Under a body, the footer lines up with the
   content edge of the body: a leading summary starts on it, with its description under
   its message, not centered, and the last button ends on it.
 - A two-pane modal with a bar under its header, such as Add data (`ICD.Picker`), is the
@@ -30,8 +30,8 @@
 
 ## Dialogs of cards
 
-A large dialog whose parts work on each other, such as Delete data, Download data, and
-Upload to Sift, puts each part in a card. `Modals.Cards` is its body.
+A large dialog whose parts work on each other, such as Delete data, Retention rule,
+Download data, and Upload to Sift, puts each part in a card. `Modals.Cards` is its body.
 
 - One card for each question or answer: the channels, the time, what the delete takes.
   The control of a value and the picture of it share a card, such as the time fields and
@@ -39,9 +39,15 @@ Upload to Sift, puts each part in a card. `Modals.Cards` is its body.
 - A card has a 1 px gray step 5 border, the large radius, and the l1 fill. The gaps
   between the cards are equal, 12 px (2 rem), and the outer cards line up with the
   header and the footer.
-- The channels stand at the side, over the full height. The rest stacks beside them, and
-  the result comes last, above the button.
+- The channels, or the form, stand at the side, over the full height. The rest stacks
+  beside them, and the result comes last, above the button.
 - Below 900 px, the cards stack, and the body scrolls. The footer stays.
+- Delete data and Download data set the time in the same way: fields above a timeline of
+  the saved data. Red shows what a delete takes, and blue shows what a file holds.
+- Download data opens on the last hour that has saved data, with its real dates. From a
+  range or a plot, it opens on that time.
+- Several ranges show by name, each with a button that leaves it out. The other ranges
+  on the timeline fade, and a Shift click adds one.
 
 ## Choosing many channels
 
@@ -121,7 +127,9 @@ keeps the select.
   icon buttons at the end. Each icon button has a tooltip that names it.
 - A field in a row, or beside another field, has no help text. Its control shows the
   error, and the message shows on hover. A control with a border gets a red border. A
-  control with no border, such as a text select or a button group, gets red text.
+  control with no border, such as a text select or a button group, gets red text. But a
+  row that creates a record, such as a secret, shows its errors under its fields; grid
+  cells and field rows in dialogs keep the hover.
 - A line under a pair of fields can explain the pair as a whole, such as "The task sends
   (value − offset) ÷ scale." under the Scale and Offset of a commanded write field. It
   starts at the first control.

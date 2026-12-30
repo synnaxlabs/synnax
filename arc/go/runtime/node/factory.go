@@ -25,14 +25,14 @@ type Config struct {
 	alamos.Instrumentation
 	// Node is the IR definition for this node.
 	Node ir.Node
-	// State provides access to input/output data and channel I/O.
+	// State holds the inputs and outputs of the node.
 	State *State
 	// Program contains the Arc program for accessing global state and functions.
 	Program program.Program
 }
 
 // Factory creates node instances from IR definitions. Implementations check the node
-// type and return query.NotFound if they cannot handle the given type.
+// type and return query.ErrNotFound if they cannot handle the given type.
 type Factory interface {
 	// Create constructs a node from the given configuration. Returns query.ErrNotFound
 	// if this factory cannot handle cfg.Node.Type.

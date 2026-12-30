@@ -94,7 +94,10 @@ const fillStyles = (recorder: canvasTest.Recorder): string[] =>
 
 const { GLYPH_WIDTH, TEXT_HEIGHT } = canvasTest;
 const BASE = THEME.sizes.base;
-const FONT_HEIGHT = THEME.typography.p.size * BASE;
+// The look of a value that sets none.
+const LOOK = { size: 14, weight: 400 };
+const LARGE = { size: 27, weight: 600 };
+const FONT_HEIGHT = LOOK.size;
 
 const fillTextAt = (
   recorder: canvasTest.Recorder,
@@ -112,10 +115,10 @@ describe("value/aether/Value", () => {
     it("should apply defaults for unspecified fields", () => {
       const parsed = value.Value.z.parse({ box: BOX, telem: TELEM });
       expect(parsed.precision).toBe(2);
-      expect(parsed.stalenessTimeout).toBe(TimeSpan.seconds(5).nanoseconds);
+      expect(parsed.stalenessTimeout).toBe(TimeSpan.seconds(30).nanoseconds);
       expect(parsed.minWidth).toBe(60);
       expect(parsed.notation).toBe("standard");
-      expect(parsed.level).toBe("p");
+      expect(parsed.look).toEqual({ size: 14, weight: 400 });
       expect(parsed.location).toEqual({ x: "left", y: "center" });
       expect(parsed.clip).toBe(false);
     });
@@ -125,12 +128,12 @@ describe("value/aether/Value", () => {
         box: BOX,
         telem: TELEM,
         precision: 4,
-        level: "h2",
+        look: { size: 27, weight: 600 },
         clip: true,
         notation: "scientific",
       });
       expect(parsed.precision).toBe(4);
-      expect(parsed.level).toBe("h2");
+      expect(parsed.look).toEqual({ size: 27, weight: 600 });
       expect(parsed.clip).toBe(true);
       expect(parsed.notation).toBe("scientific");
     });
@@ -158,12 +161,12 @@ describe("value/aether/Value", () => {
       expect(fillTexts(recorder)).toEqual([text]);
     });
 
-    it("should draw the value with tabular digits at the configured level", () => {
-      const { recorder, draw } = setup({ value: 42.5, state: { level: "h2" } });
+    it("should draw the value with tabular digits in the configured look", () => {
+      const { recorder, draw } = setup({ value: 42.5, state: { look: LARGE } });
       recorder.clear();
       draw();
       expect(drawCalls(recorder, "set:font").at(-1)?.args[0]).toBe(
-        theme.fontString(THEME, { level: "h2", variant: "numeric" }),
+        theme.fontString(THEME, { ...LARGE, variant: "numeric" }),
       );
     });
 
@@ -590,7 +593,10 @@ describe("value/aether/Value", () => {
 
     it("should honor a legible custom color", () => {
       const custom = color.construct("#ffffff");
-      const { recorder, draw } = setup({ value: 1, state: { color: custom } });
+      const { recorder, draw } = setup({
+        value: 1,
+        state: { look: { ...LOOK, color: custom } },
+      });
       recorder.clear();
       draw();
       expect(fillStyles(recorder)).toContain(color.hex(custom));
@@ -600,7 +606,7 @@ describe("value/aether/Value", () => {
       const illegible = THEME.colors.gray.l0;
       const { recorder, draw } = setup({
         value: 1,
-        state: { color: illegible },
+        state: { look: { ...LOOK, color: illegible } },
       });
       recorder.clear();
       draw();
@@ -612,7 +618,10 @@ describe("value/aether/Value", () => {
     it("should swap a custom color below a 1.5 contrast ratio", () => {
       const low = THEME.colors.gray.l4;
       expect(color.contrast(THEME.colors.gray.l0, low)).toBeLessThan(1.5);
-      const { recorder, draw } = setup({ value: 1, state: { color: low } });
+      const { recorder, draw } = setup({
+        value: 1,
+        state: { look: { ...LOOK, color: low } },
+      });
       recorder.clear();
       draw();
       const styles = fillStyles(recorder);
@@ -623,7 +632,10 @@ describe("value/aether/Value", () => {
     it("should honor a custom color above a 1.5 contrast ratio", () => {
       const high = THEME.colors.gray.l6;
       expect(color.contrast(THEME.colors.gray.l0, high)).toBeGreaterThan(1.5);
-      const { recorder, draw } = setup({ value: 1, state: { color: high } });
+      const { recorder, draw } = setup({
+        value: 1,
+        state: { look: { ...LOOK, color: high } },
+      });
       recorder.clear();
       draw();
       expect(fillStyles(recorder)).toContain(color.hex(high));
@@ -641,7 +653,7 @@ describe("value/aether/Value", () => {
     ])("should %s", (_, textColor, fill, expected) => {
       const { recorder, draw } = setup({
         value: 1,
-        state: { color: textColor, fill },
+        state: { look: { ...LOOK, color: textColor }, fill },
       });
       recorder.clear();
       draw();
@@ -671,15 +683,26 @@ describe("value/aether/Value", () => {
         notation: n = "standard",
         precision = 2,
         level = "p",
+        x: at = "center",
+        side,
       }: {
         notation?: notation.Notation;
         precision?: number;
         level?: text.Level;
+        x?: location.XY["x"];
+        side?: number;
       } = {},
     ) => {
       const s = setup({
         value: initial,
-        state: { notation: n, precision, level, group },
+        state: {
+          notation: n,
+          precision,
+          level,
+          group,
+          location: { x: at, y: "center" },
+          side,
+        },
       });
       const frame = () => {
         s.recorder.clear();
@@ -814,11 +837,65 @@ describe("value/aether/Value", () => {
     it("should center the placeholder", () => {
       const { recorder, draw } = setup({
         value: NaN,
-        state: { placeholder: "--", group: { width: 200 } },
+        state: {
+          placeholder: "--",
+          group: { width: 200 },
+          location: location.CENTER,
+        },
       });
       recorder.clear();
       draw();
       expect(fillTextAt(recorder, "--")?.x).toBe(100 - GLYPH_WIDTH);
+    });
+
+    describe("at a side", () => {
+      const UNITS = 3 * GLYPH_WIDTH + BASE;
+      const group = { width: 200, units: "psi" };
+
+      it("should end the units that far from the right", () => {
+        const { x, state } = show(1.5, group, { x: "right", side: 9 }).frame();
+        expect(x + 4 * GLYPH_WIDTH + UNITS).toBe(200 - 9);
+        expect(state.width).toBe(Math.ceil(x + 4 * GLYPH_WIDTH));
+        expect(state.groupWidth).toBe(200);
+      });
+
+      it("should end every number at one place on the right", () => {
+        const { frame, set } = show(1.5, group, { x: "right", side: 9 });
+        const { x } = frame();
+        expect(set(-123.45).x).toBe(x - 2 * GLYPH_WIDTH);
+        expect(set(1.5).x).toBe(x);
+      });
+
+      it("should start the number that far from the left", () => {
+        const { x } = show(1.5, group, { x: "left", side: 18 }).frame();
+        expect(x).toBe(18);
+      });
+
+      it("should start a number with units where one with none starts", () => {
+        const { recorder, draw } = setup({ value: 1.5 });
+        draw();
+        const alone = fillTextAt(recorder, "1.5")?.x;
+        expect(show(1.5, group, { x: "left", precision: 1 }).frame().x).toBe(alone);
+      });
+
+      it("should hold the decimal point still on the left", () => {
+        const { frame, set } = show(100, group, { x: "left" });
+        const { point } = frame();
+        expect(set(1).point).toBe(point);
+      });
+
+      it.each(["left", "right"] as const)(
+        "should drop the decimals that do not fit on the %s",
+        (x) => {
+          // Holds five characters between its side and the far edge.
+          const width = 5 * GLYPH_WIDTH + EDGE + 9;
+          const { frame, set } = show(12.34, { width }, { x, side: 9 });
+          expect(frame().shown).toBe("12.34");
+          const { shown, state } = set(123.45);
+          expect(shown).toBe("123.5");
+          expect(state.groupWidth).toBe(width);
+        },
+      );
     });
 
     describe("a set width", () => {

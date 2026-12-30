@@ -1,0 +1,408 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package provision
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"sync"
+
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/synnax/pkg/service/task/config"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/validate"
+)
+
+// change is what a deploy does to the channel of a slot.
+type change uint8
+
+const (
+	changeNone change = iota
+	changeCreate
+	changeType
+)
+
+// step is a slot and its channel as the deploy leaves it.
+type step struct {
+	slot config.Slot
+	// channel is the channel that the slot holds. When it holds none, it is the channel
+	// that a deploy makes, with no name while none is known.
+	channel channel.Channel
+	change  change
+	// err refuses the deploy.
+	err error
+}
+
+// PlannedSlot is a slot of a task and the channel it holds.
+type PlannedSlot struct {
+	Slot task.ChannelSlot
+	// Channel is the key of the channel in the slot, or zero when it holds none.
+	Channel channel.Key
+}
+
+// Plan returns the slots of the stored config of t as the next Apply leaves them. A
+// slot that Apply refuses is there too, with what is known of it.
+func (s *Service) Plan(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	t task.Task,
+) ([]PlannedSlot, error) {
+	steps, err := s.plan(ctx, snap, t)
+	if err != nil {
+		return nil, err
+	}
+	// A later slot can change the type of a channel that an earlier one holds.
+	types := make(map[channel.Key]telem.DataType, len(steps))
+	for _, st := range steps {
+		types[st.channel.Key()] = st.channel.DataType
+	}
+	return lo.Map(steps, func(st step, _ int) PlannedSlot {
+		out := PlannedSlot{
+			Slot: task.ChannelSlot{
+				Path:    slices.Concat([]string{"config"}, st.slot.Path),
+				Accepts: st.slot.Accepts,
+			},
+			Channel: st.channel.Key(),
+		}
+		if out.Channel != 0 {
+			out.Slot.DataType = new(types[out.Channel])
+			return out
+		}
+		out.Slot.Name = st.channel.Name
+		if st.change == changeCreate && st.err == nil {
+			out.Slot.DataType = new(st.channel.DataType)
+		}
+		return out
+	}), nil
+}
+
+// plan returns what a deploy of t does to each of its slots. It writes nothing.
+func (s *Service) plan(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	t task.Task,
+) ([]step, error) {
+	store, ok := s.cfg.Configs.Store(t.Type)
+	if !ok {
+		return nil, errors.Wrapf(validate.ErrValidation, "unknown task type %q", t.Type)
+	}
+	slots, err := store.Slots(ctx, snap, t.Key)
+	if _, ok := errors.AsType[validate.PathError](err); ok {
+		err = validate.PathedError(err, "config")
+	}
+	if err != nil {
+		return nil, err
+	}
+	stored, err := s.channels(ctx, snap, slots)
+	if err != nil {
+		return nil, err
+	}
+	p := planner{
+		svc:  s,
+		task: t,
+		folderProject: sync.OnceValues(func() (*project.Key, error) {
+			return task.ChannelProject(ctx, snap, t)
+		}),
+		stored:   stored,
+		promised: make(set.Set[string]),
+	}
+	steps := make([]step, 0, len(slots))
+	for i, slot := range slots {
+		if !slot.RawOf || p.hasRaw(slots[i-1]) {
+			steps = append(steps, step{slot: slot})
+		}
+	}
+	// The names of disabled slots come last, so they move no name that a deploy uses.
+	for _, disabled := range []bool{false, true} {
+		for i := range steps {
+			st := &steps[i]
+			if st.slot.Disabled != disabled {
+				continue
+			}
+			var input *step
+			if st.slot.RawOf {
+				input = &steps[i-1]
+			}
+			if err = p.settle(ctx, snap, st, input); err != nil {
+				return nil, err
+			}
+			if disabled {
+				st.change, st.err = changeNone, nil
+			}
+		}
+	}
+	return steps, nil
+}
+
+// channels returns the stored channels that slots hold, by key.
+func (s *Service) channels(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	slots []config.Slot,
+) (map[channel.Key]channel.Channel, error) {
+	keys := lo.Uniq(lo.FilterMap(slots, func(s config.Slot, _ int) (channel.Key, bool) {
+		return s.Channel, s.Channel != 0
+	}))
+	if len(keys) == 0 {
+		return nil, nil
+	}
+	var channels []channel.Channel
+	if err := s.cfg.Channel.NewRetrieve().
+		Where(channel.MatchKeys(keys...)).
+		SkipMissingKeys().
+		Entries(&channels).
+		Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	return lo.KeyBy(channels, func(ch channel.Channel) channel.Key {
+		return ch.Key()
+	}), nil
+}
+
+// checkKeys returns a path error on both entries when an entry that needs a new channel
+// has the key of another entry, since a set action reaches only the first of them.
+func checkKeys(steps []step) error {
+	joined := func(path []string) string { return strings.Join(path, "\x00") }
+	creates := make(set.Set[string])
+	for _, st := range steps {
+		if st.change != changeCreate {
+			continue
+		}
+		for i := range st.slot.Path {
+			creates.Add(joined(st.slot.Path[:i+1]))
+		}
+	}
+	first := make(map[string]step, len(creates))
+	for _, st := range steps {
+		s := st.slot
+		for i := range s.Path {
+			entry := joined(s.Path[:i+1])
+			if !creates.Contains(entry) {
+				continue
+			}
+			other, ok := first[entry]
+			if !ok {
+				first[entry] = st
+				continue
+			}
+			if slices.Equal(other.slot.Position[:i+1], s.Position[:i+1]) {
+				continue
+			}
+			err := errors.Wrapf(
+				validate.ErrValidation,
+				"%s and %s have the same key, so neither can get a new channel. Remove "+
+					"both, add them again with the channels they had, then deploy the task",
+				entryName(other),
+				entryName(st),
+			)
+			return errors.Join(slotError(err, other.slot), slotError(err, s))
+		}
+	}
+	return nil
+}
+
+// entryName returns what an error calls the entry of st: its port and its channel.
+func entryName(st step) string {
+	name := st.channel.Name
+	if name == "" {
+		name = st.slot.Name
+	}
+	if name == "" {
+		return st.slot.Entry
+	}
+	return st.slot.Entry + " (" + name + ")"
+}
+
+// checkShared returns a path error on both slots when two enabled slots of steps that
+// are Exclusive keep one channel in the same field.
+func checkShared(steps []step) error {
+	type use struct {
+		channel channel.Key
+		field   string
+	}
+	first := make(map[use]config.Slot, len(steps))
+	for _, st := range steps {
+		s := st.slot
+		if st.change == changeCreate || s.Channel == 0 || s.Disabled || !s.Exclusive {
+			continue
+		}
+		u := use{channel: s.Channel, field: s.Path[len(s.Path)-1]}
+		other, ok := first[u]
+		if !ok {
+			first[u] = s
+			continue
+		}
+		err := errors.Wrapf(
+			validate.ErrValidation,
+			"%s and %s both use channel %s. Give each its own channel, or switch one "+
+				"off, then deploy the task",
+			other.Entry,
+			s.Entry,
+			st.channel.Name,
+		)
+		return errors.Join(slotError(err, other), slotError(err, s))
+	}
+	return nil
+}
+
+// fits reports whether the slot of st takes its channel as it is.
+func fits(st step) bool {
+	return st.slot.Misfit == config.MisfitKeep ||
+		slices.Contains(st.slot.Accepts, st.channel.DataType) ||
+		st.slot.Converts && st.channel.Virtual && bothNumbers(st)
+}
+
+// bothNumbers reports whether the slot of st and its channel both hold numbers.
+func bothNumbers(st step) bool {
+	return config.IsNumber(st.channel.DataType) && config.IsNumber(st.slot.DataType)
+}
+
+// checkTypes returns a path error on each enabled slot of steps that keeps a channel
+// that the slot does not take.
+func checkTypes(steps []step) error {
+	var errs []error
+	for _, st := range steps {
+		if st.slot.Disabled || fits(st) {
+			continue
+		}
+		errs = append(errs, slotError(errors.Wrapf(
+			validate.ErrValidation,
+			"channel %s holds %s, but %s needs %s. Pick another channel or Create channel, "+
+				"then deploy the task",
+			st.channel.Name,
+			st.channel.DataType,
+			st.slot.Entry,
+			st.slot.DataType,
+		), st.slot))
+	}
+	return errors.Join(errs...)
+}
+
+// planner decides the channel of each slot of a task, in order.
+type planner struct {
+	svc  *Service
+	task task.Task
+	// folderProject returns the project of the channel folder of task, or an error when
+	// a new channel cannot go into the folder.
+	folderProject func() (*project.Key, error)
+	// stored holds the channels that the slots hold.
+	stored map[channel.Key]channel.Channel
+	// promised holds the names that earlier slots take.
+	promised set.Set[string]
+}
+
+// hasRaw reports whether the input slot can have a slot for its raw readings, which a
+// channel of text has not.
+func (p planner) hasRaw(input config.Slot) bool {
+	dataType := input.DataType
+	if ch, ok := p.stored[input.Channel]; ok {
+		dataType = ch.DataType
+	}
+	// The type is empty while the entry does not say what it reads.
+	return dataType == "" || config.IsNumber(dataType)
+}
+
+// settle sets the channel, the change, and the error of st. input is the step whose raw
+// readings st saves, or nil.
+func (p planner) settle(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	st, input *step,
+) error {
+	if input != nil {
+		followInput(&st.slot, input.channel)
+	}
+	if st.slot.NotReady != nil {
+		st.err = validate.PathedError(st.slot.NotReady, "config")
+	}
+	if ch, ok := p.stored[st.slot.Channel]; ok {
+		st.channel = ch
+		changes := st.slot.Misfit == config.MisfitChange && !st.slot.Disabled
+		if changes && !fits(*st) && bothNumbers(*st) {
+			st.channel.DataType, st.change = st.slot.DataType, changeType
+			// A later slot of the same channel starts from the new type.
+			p.stored[st.slot.Channel] = st.channel
+		}
+		return nil
+	}
+	st.change = changeCreate
+	st.channel = channel.Channel{
+		Name:     st.slot.Name,
+		DataType: st.slot.DataType,
+		Virtual:  st.slot.Virtual,
+	}
+	if input != nil {
+		st.channel.Group, st.channel.Project = input.channel.Group, input.channel.Project
+		st.err = input.err
+	} else if st.err == nil && st.slot.Unnamed != nil {
+		st.err = validate.PathedError(st.slot.Unnamed, "config")
+	}
+	if st.channel.Name == "" {
+		return nil
+	}
+	if input == nil {
+		folderProject, err := p.folderProject()
+		if errors.Is(err, validate.ErrValidation) {
+			st.channel.Name = ""
+			if st.err == nil {
+				st.err = err
+			}
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		st.channel.Group, st.channel.Project = p.task.ChannelGroup, folderProject
+	}
+	name, err := p.svc.cfg.Channel.FreeName(
+		ctx,
+		snap,
+		st.channel.Project,
+		channel.Place{
+			Group: st.channel.Group,
+			Name:  st.channel.Name,
+		},
+		p.promised,
+	)
+	if err != nil {
+		return err
+	}
+	st.channel.Name = name
+	if !st.slot.Disabled {
+		p.promised.Add(name)
+	}
+	return nil
+}
+
+// followInput fills raw, the slot of the raw readings of input, from input. It gives
+// raw no name while input has none.
+func followInput(raw *config.Slot, input channel.Channel) {
+	if input.Name != "" {
+		raw.Name = strings.TrimSuffix(input.Name, "_scaled") + "_raw"
+	}
+	raw.Virtual = input.Virtual
+	raw.Accepts = config.FloatTypes()
+	switch {
+	case input.DataType == "":
+	case slices.Contains(raw.Accepts, input.DataType):
+		raw.DataType = input.DataType
+	default:
+		// Volts need the fraction that an integer drops.
+		raw.DataType = telem.Float64T
+		raw.Accepts = append(raw.Accepts, input.DataType)
+	}
+}

@@ -16,11 +16,11 @@ from synnax import scale as scale_
 
 
 class Scaled(BaseModel):
-    """Holds the scale of an input.
+    """Holds the scale of a port.
 
     Attributes:
-        scale: Is the key of the scale that turns the reading into the value of the
-            channel, if any.
+        scale: Is the key of the scale that turns the value of the port into the value
+            of the channel, if any. An output uses it backwards.
     """
 
     scale: scale_.Key | None = None
@@ -28,19 +28,14 @@ class Scaled(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def _refuse_custom_scale(cls, data: Any) -> Any:
-        """Refuses the custom_scale keyword that releases up to 0.62 took, unless it is
-        a scale of type "none". Pydantic would drop it, and the channel would then hold
-        volts where it held psi."""
-        if not isinstance(data, dict) or "custom_scale" not in data:
+        """Refuses the custom_scale keyword that releases up to 0.62 took, unless it
+        asks for no scale. Pydantic would drop it, and the channel would then hold volts
+        where it held psi."""
+        if not isinstance(data, dict):
             return data
-        custom = data["custom_scale"]
-        if isinstance(custom, dict):
-            kind = custom.get("type")
-        else:
-            kind = getattr(custom, "type", None)
-        if kind == "none":
+        if data.get("custom_scale") in (None, {"type": "none"}):
             return data
         raise ValueError(
             "custom_scale is removed. Create a scale with client.scales.create, and "
-            "pass its key as scale. The range is now in the unit of the reading."
+            "pass its key as scale. The range is now in the unit of the port."
         )

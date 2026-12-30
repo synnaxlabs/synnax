@@ -66,7 +66,7 @@ func (s *TimeSplit) Add(pointers state.Pointers, size telem.Size) telem.Size {
 	if pointers.Len() == 0 {
 		return 0
 	}
-	span := SpanOf(pointers)
+	span := pointers.TimeRange()
 	lo, hi := s.after(span.Start), s.after(span.End-1)
 	if lo == hi {
 		return s.count(lo, size)
@@ -111,6 +111,24 @@ func (s *TimeSplit) count(i int, size telem.Size) telem.Size {
 	return size
 }
 
+// LeftEnd returns the offset after the last sample of pointers outside the counted time
+// ranges, or zero when they hold each sample.
+func (s *TimeSplit) LeftEnd(pointers state.Pointers) int64 {
+	for i := pointers.Len() - 1; i >= 0; i-- {
+		p := pointers.At(i)
+		last := s.after(p.Last)
+		if !s.counted[last] {
+			return int64(p.Offset) + int64(p.Length)
+		}
+		for at := last - 1; at >= s.after(p.First); at-- {
+			if !s.counted[at] {
+				return int64(p.Offset) + int64(bytesBefore(p, s.bounds[at]))
+			}
+		}
+	}
+	return 0
+}
+
 // In returns the counted size in tr, one of the time ranges of s.
 func (s *TimeSplit) In(tr telem.TimeRange) telem.Size {
 	var size telem.Size
@@ -120,16 +138,6 @@ func (s *TimeSplit) In(tr telem.TimeRange) telem.Size {
 		}
 	}
 	return size
-}
-
-// SpanOf returns the time range from the first to the last sample of pointers, which
-// are not empty.
-func SpanOf(pointers state.Pointers) telem.TimeRange {
-	first, last := telem.TimeStampMax, telem.TimeStampMin
-	for _, p := range pointers.All() {
-		first, last = min(first, p.First), max(last, p.Last)
-	}
-	return telem.TimeRange{Start: first, End: last + 1}
 }
 
 // bytesBefore returns how many bytes of p come before t, a stamp after its first one

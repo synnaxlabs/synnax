@@ -64,28 +64,6 @@ describe("device types", () => {
       expect(z.validate(Device.identifierZ, "dev 1")).toBe(false);
     });
   });
-
-  describe("commandStatePairZ", () => {
-    it("should parse a valid command/state pair", () => {
-      expect(Device.commandStatePairZ.parse({ command: 3, state: 4 })).toEqual({
-        command: 3,
-        state: 4,
-      });
-    });
-
-    it("should reject a pair missing a channel key", () => {
-      expect(z.validate(Device.commandStatePairZ, { command: 3 })).toBe(false);
-    });
-  });
-
-  describe("ZERO_COMMAND_STATE_PAIR", () => {
-    it("should be a valid command/state pair with zeroed keys", () => {
-      expect(Device.commandStatePairZ.parse(Device.ZERO_COMMAND_STATE_PAIR)).toEqual({
-        command: 0,
-        state: 0,
-      });
-    });
-  });
 });
 
 describe("firstFreeIdentifier", () => {

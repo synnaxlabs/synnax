@@ -59,26 +59,19 @@ func run(pass *analysis.Pass) (any, error) {
 // isConfig reports whether obj names a type T with the methods Override(T) T and
 // Validate() error.
 func isConfig(obj types.Object) bool {
-	tn, ok := obj.(*types.TypeName)
-	if !ok || tn.IsAlias() {
-		return false
-	}
-	named, ok := tn.Type().(*types.Named)
+	named, ok := obj.Type().(*types.Named)
 	if !ok {
 		return false
 	}
 	methods := types.NewMethodSet(types.NewPointer(named))
-	override := methods.Lookup(tn.Pkg(), "Override")
-	validate := methods.Lookup(tn.Pkg(), "Validate")
+	override := methods.Lookup(obj.Pkg(), "Override")
+	validate := methods.Lookup(obj.Pkg(), "Validate")
 	if override == nil || validate == nil {
 		return false
 	}
-	oSig, _ := override.Type().(*types.Signature)
-	vSig, _ := validate.Type().(*types.Signature)
-	if oSig == nil || vSig == nil {
-		return false
-	}
-	return oSig.Params().Len() == 1 && oSig.Results().Len() == 1 &&
+	oSig, oOK := override.Type().(*types.Signature)
+	vSig, vOK := validate.Type().(*types.Signature)
+	return oOK && vOK && oSig.Params().Len() == 1 && oSig.Results().Len() == 1 &&
 		isType(oSig.Params().At(0).Type(), named) &&
 		isType(oSig.Results().At(0).Type(), named) &&
 		vSig.Params().Len() == 0 && vSig.Results().Len() == 1 &&
@@ -129,9 +122,8 @@ func embeddedName(expr ast.Expr) string {
 		return embeddedName(t.X)
 	case *ast.IndexListExpr:
 		return embeddedName(t.X)
-	default:
-		return ""
 	}
+	return ""
 }
 
 // hasMarker reports whether the last paragraph of doc starts with a marker line. A

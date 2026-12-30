@@ -9,7 +9,7 @@
 
 import { ethercat } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
-import { Form as PForm } from "@synnaxlabs/lyra/form";
+import { Form } from "@synnaxlabs/lyra/form";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Synnax, Telem } from "@synnaxlabs/pluto";
@@ -32,13 +32,12 @@ import {
   type PDOType,
   READ_CHANNEL_SCHEMAS,
   type ReadChannel,
-  readChannelName,
   type ReadSchemas,
   WRITE_CHANNEL_SCHEMAS,
   type WriteChannel,
 } from "@/feature/ethercat/task/types";
 import { Scale } from "@/platform/scale";
-import type { Task } from "@/platform/task";
+import { Task } from "@/platform/task";
 
 const readPath = deep.path<Task.Values<ReadSchemas>>();
 
@@ -68,26 +67,26 @@ const ChannelDetails: FC<ChannelDetailsProps> = ({
   children,
   onDeviceChange,
 }) => {
-  const ch = PForm.useFieldValue(path);
+  const ch = Form.useFieldValue(path);
   const calibrated = hasEntry(ch) && "calibrated" in ch && ch.calibrated;
   return (
-    <PForm.Sections>
-      <PForm.Section title="Entry">
+    <Form.Sections>
+      <Form.Section title="Entry">
         <Device.SelectSlave path={path.device} onChange={onDeviceChange} />
         {ch.device != null && <Device.SetupNote slaveKey={ch.device} aligned />}
         <SelectEntryField path={path} pdoType={pdoType} schema={schema} />
         {hasEntry(ch) && !calibrated && (
-          <PForm.Field
+          <Form.Field
             path={deep.variant(path, "type", "entry").dataType}
             label="Data type"
           >
             {renderSelectDataType}
-          </PForm.Field>
+          </Form.Field>
         )}
         {hasEntry(ch) && entryFields}
-      </PForm.Section>
+      </Form.Section>
       {hasEntry(ch) && children}
-    </PForm.Sections>
+    </Form.Sections>
   );
 };
 
@@ -97,7 +96,7 @@ const ChannelDetails: FC<ChannelDetailsProps> = ({
  */
 const useRecalibrate = (
   path: deep.Path<ReadChannel>,
-): ((key: ethercat.slave.Key, ctx: PForm.ContextValue) => void) => {
+): ((key: ethercat.slave.Key, ctx: Form.ContextValue) => void) => {
   const client = Synnax.use();
   const handleError = Status.useErrorHandler();
   return (key, { get, set }) => {
@@ -111,23 +110,51 @@ const useRecalibrate = (
   };
 };
 
+/** The channel of the entry that the read channel at path has picked. */
+const InputChannel = ({ path }: Pick<Task.Views.DetailsProps<ReadChannel>, "path">) => {
+  if (!hasEntry(Form.useFieldValue(path))) return null;
+  return (
+    <Form.Section title="Channel">
+      <Task.ChannelField
+        path={path.channel}
+        namePath={path.name}
+        rawPath={deep.variant(path, "type", "entry").raw}
+      />
+    </Form.Section>
+  );
+};
+
+/** The channels of the entry that the write channel at path has picked. */
+const OutputChannels = ({
+  path,
+}: Pick<Task.Views.DetailsProps<WriteChannel>, "path">) => {
+  if (!hasEntry(Form.useFieldValue(path))) return null;
+  return (
+    <>
+      <Form.Section title="Command channel">
+        <Task.ChannelField path={path.cmdChannel} namePath={path.cmdChannelName} />
+      </Form.Section>
+      <Form.Section title="State channel">
+        <Task.ChannelField path={path.stateChannel} namePath={path.stateChannelName} />
+      </Form.Section>
+    </>
+  );
+};
+
 /** The scale of the entry that the read channel at path has picked. */
 const Scaling = ({ path }: Pick<Task.Views.DetailsProps<ReadChannel>, "path">) => {
-  const ch = PForm.useFieldValue(path);
-  const channels = PForm.useFieldValue(readPath.config.channels);
-  const { data: slave } = useRetrieve(ch.device == null ? null : { key: ch.device });
+  const ch = Form.useFieldValue(path);
+  const channels = Form.useFieldValue(readPath.config.channels);
   if (!hasEntry(ch)) return null;
-  const named = slave != null && entryAt(slave.pdos.inputs, ch) != null;
+  const entry = deep.variant(path, "type", "entry");
   return (
     <Scale.Section
-      path={deep.variant(path, "type", "entry").scale}
-      channel={ch.channel}
-      defaultName={
-        named
-          ? readChannelName(slave, { ...ch, scale: undefined }, new Map())
-          : getPortLabel(ch)
-      }
+      path={entry.scale}
+      rawPath={entry.raw}
+      channelPath={path.channel}
       scales={Scale.keysOf(channels)}
+      tareable
+      skipped={ch.disabled}
     />
   );
 };
@@ -144,6 +171,7 @@ export const ReadChannelDetails: FC<Task.Views.DetailsProps<ReadChannel>> = ({
       onDeviceChange={recalibrate}
     >
       <ChannelSettings path={deep.variant(path, "type", "entry")} />
+      <InputChannel path={path} />
       <Scaling path={path} />
     </ChannelDetails>
   );
@@ -157,12 +185,14 @@ export const WriteChannelDetails: FC<Task.Views.DetailsProps<WriteChannel>> = ({
     pdoType="outputs"
     schema={WRITE_CHANNEL_SCHEMAS.entry}
     entryFields={
-      <PForm.NumericField
+      <Form.NumericField
         path={deep.variant(path, "type", "entry").stopValue}
         label="Stop value"
       />
     }
-  />
+  >
+    <OutputChannels path={path} />
+  </ChannelDetails>
 );
 
 interface DetailsTitleProps {
@@ -171,7 +201,7 @@ interface DetailsTitleProps {
 }
 
 const DetailsTitle: FC<DetailsTitleProps> = ({ path, pdoType }) => {
-  const ch = PForm.useFieldValue(path);
+  const ch = Form.useFieldValue(path);
   const { data: slave } = useRetrieve(ch.device == null ? null : { key: ch.device });
   let title = getPortLabel(ch);
   if (hasEntry(ch)) {

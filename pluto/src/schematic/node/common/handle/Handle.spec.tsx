@@ -9,7 +9,7 @@
 
 import type { location } from "@synnaxlabs/x";
 import { render } from "@testing-library/react";
-import { Position as RFPosition, ReactFlowProvider } from "@xyflow/react";
+import { Position, ReactFlowProvider } from "@xyflow/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 
@@ -45,7 +45,7 @@ describe("Handle.Handle", () => {
         location: "right",
       });
       expect(queryHandle(container)?.getAttribute("data-handlepos")).toBe(
-        RFPosition.Right,
+        Position.Right,
       );
     });
 
@@ -56,20 +56,20 @@ describe("Handle.Handle", () => {
         swap: true,
       });
       expect(queryHandle(container)?.getAttribute("data-handlepos")).toBe(
-        RFPosition.Left,
+        Position.Left,
       );
     });
 
     it("should rotate the handle position with the node orientation", () => {
-      const cases: Array<[location.Outer, location.Outer, RFPosition]> = [
-        ["left", "left", RFPosition.Left],
-        ["right", "left", RFPosition.Right],
-        ["top", "left", RFPosition.Top],
-        ["bottom", "left", RFPosition.Bottom],
-        ["right", "top", RFPosition.Top],
-        ["left", "top", RFPosition.Bottom],
-        ["right", "right", RFPosition.Left],
-        ["left", "right", RFPosition.Right],
+      const cases: Array<[location.Outer, location.Outer, Position]> = [
+        ["left", "left", Position.Left],
+        ["right", "left", Position.Right],
+        ["top", "left", Position.Top],
+        ["bottom", "left", Position.Bottom],
+        ["right", "top", Position.Top],
+        ["left", "top", Position.Bottom],
+        ["right", "right", Position.Left],
+        ["left", "right", Position.Right],
       ];
       for (const [loc, orientation, expected] of cases) {
         const { container, unmount } = renderHandle({ location: loc, orientation });
@@ -87,7 +87,7 @@ describe("Handle.Handle", () => {
         swap: true,
       });
       expect(queryHandle(container)?.getAttribute("data-handlepos")).toBe(
-        RFPosition.Bottom,
+        Position.Bottom,
       );
     });
   });

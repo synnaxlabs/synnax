@@ -35,10 +35,7 @@ inline BaseChannel BaseChannel::parse(x::json::Parser parser) {
         .disabled = parser.field<bool>("disabled", false),
         .node_id = parser.field<std::string>("node_id", ""),
         .node_name = parser.field<std::string>("node_name", ""),
-        .data_type = parser.field<::x::telem::DataType>(
-            "data_type",
-            ::x::telem::DataType("float32")
-        ),
+        .data_type = parser.field<std::optional<::x::telem::DataType>>("data_type"),
     };
 }
 
@@ -49,7 +46,7 @@ inline x::json::json BaseChannel::to_json() const {
     j["disabled"] = this->disabled;
     j["node_id"] = this->node_id;
     j["node_name"] = this->node_name;
-    j["data_type"] = this->data_type;
+    if (this->data_type.has_value()) j["data_type"] = *this->data_type;
     return j;
 }
 
@@ -62,6 +59,7 @@ inline ReadChannel ReadChannel::parse(x::json::Parser parser) {
     );
     result.field = parser.field<std::string>("field", "");
     result.scale = parser.field<std::optional<::synnax::scale::Key>>("scale");
+    result.raw = parser.field<std::optional<::synnax::scale::RawReadings>>("raw");
     return result;
 }
 
@@ -72,6 +70,7 @@ inline x::json::json ReadChannel::to_json() const {
     j["channel"] = this->channel;
     j["field"] = this->field;
     if (this->scale.has_value()) j["scale"] = this->scale->to_json();
+    if (this->raw.has_value()) j["raw"] = this->raw->to_json();
     return j;
 }
 

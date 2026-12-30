@@ -118,7 +118,7 @@ says what to pick instead.
 
 ### 3.1 The library
 
-libplctag 2.7.3 becomes a pinned submodule at `vendor/libplctag/libplctag`, built by
+libplctag 2.7.4 becomes a pinned submodule at `vendor/libplctag/libplctag`, built by
 Bazel from its sources, as `vendor/libmodbus/libmodbus` is. Writing the protocol
 ourselves was rejected: it is about 22,000 lines of C that others already test on real
 controllers.
@@ -127,16 +127,15 @@ controllers.
   is, our changes included. The Allen-Bradley docs name the library, its license, and
   both sources.
 - **Patch**: The library keeps the type from a tag's first read and skips the type bytes
-  of later replies (`src/libplctag/protocols/ab/eip_cip.c:892`). After a tag changed
+  of later replies (`src/libplctag/protocols/ab/eip_cip.c:950`). After a tag changed
   from `DINT` to `REAL`, its handle still reported `DINT` and read 2.5 as 1,075,838,976.
   `vendor/libplctag/patch.py` makes such a read fail. It follows `vendor/soem/patch.py`,
   which fails the build when the patched text changes.
 - **Settings we never use**: `auto_sync` costs about three times the CPU of our own
-  loop. `read_cache_ms` returns old values, and a user reports reads that never end with
-  it (libplctag issue 699, cause not confirmed).
-- **Known defect**: A user reports that a packed request that the controller refuses is
-  retried until it times out (issue 697). It delays an error and changes no value. The
-  maintainer says that 2.7.4 will fix it, and we take that release when it ships.
+  loop. `read_cache_ms` returns old values. Before 2.7.4, a read that it answered never
+  reported its end (libplctag issue 699).
+- **Refused packets**: When the controller refuses a packed request, each tag in it
+  fails at once. Version 2.7.3 sent the packet again until it timed out (issue 697).
 
 ### 3.2 Reads
 

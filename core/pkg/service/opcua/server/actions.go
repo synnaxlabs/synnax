@@ -10,8 +10,6 @@
 package server
 
 import (
-	"slices"
-
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/patch"
@@ -24,10 +22,11 @@ func (CreatePayload) Handle(Server) (Server, error) {
 	return Server{}, actions.CoreOnlyError("an OPC UA server create")
 }
 
-// Handle trusts only the certificate of p on the server and changes no other field.
-// Pinning the certificate that the server already pins changes nothing. It returns a
-// validation error when the connection is not secured, its endpoint or policy differs
-// from p, or it pins another certificate or disables validation.
+// Handle trusts only the certificate of p on the server and changes no other field. A
+// pin of the certificate that the server already pins confirms it, or changes nothing
+// when p is unconfirmed. It returns a validation error when the connection is not
+// secured, its endpoint or policy differs from p, or it pins another certificate or
+// disables validation.
 func (p PinPayload) Handle(s Server) (Server, error) {
 	channel, ok := securedChannel(s.Connection)
 	if !ok {
@@ -48,20 +47,25 @@ func (p PinPayload) Handle(s Server) (Server, error) {
 	switch v := channel.ServerTrust.Variant.(type) {
 	case FirstUseTrust:
 	case PinnedTrust:
-		if v.Certificate == p.Certificate {
+		if v.Certificate != p.Certificate {
+			return Server{}, trustError(
+				"connection.security.server_trust",
+				"pins another certificate",
+			)
+		}
+		if p.Unconfirmed {
 			return s, nil
 		}
-		return Server{}, trustError(
-			"connection.security.server_trust",
-			"pins another certificate",
-		)
 	default:
 		return Server{}, trustError(
 			"connection.security.server_trust",
 			"does not trust the first certificate",
 		)
 	}
-	return withTrust(s, channel, PinnedTrust{Certificate: p.Certificate}), nil
+	return withTrust(s, channel, PinnedTrust{
+		Certificate: p.Certificate,
+		Unconfirmed: p.Unconfirmed,
+	}), nil
 }
 
 // Handle makes the secured connection of s accept any server certificate. It returns
@@ -92,36 +96,6 @@ func withTrust(s Server, channel SecuredChannel, trust TrustVariant) Server {
 		s.Connection.Security.Variant = SignAndEncryptSecurity{SecuredChannel: channel}
 	}
 	return s
-}
-
-// Handle moves the unresolved binding with the key of p into the reads or writes, with
-// the node of p as its node ID. It returns s unchanged when no unresolved binding has
-// the key, its node ID is not the from of p, or the endpoint of s is not the endpoint
-// of p. The writer then refuses a moved binding that duplicates a read or write of the
-// same node.
-func (p ResolvePayload) Handle(s Server) (Server, error) {
-	i := slices.IndexFunc(s.Unresolved, func(u Unresolved) bool {
-		return u.PatchKey() == p.Key
-	})
-	if i < 0 || s.Connection.Endpoint != p.Endpoint {
-		return s, nil
-	}
-	switch v := s.Unresolved[i].Variant.(type) {
-	case ReadUnresolved:
-		if v.Node != p.From {
-			return s, nil
-		}
-		v.Node = p.Node
-		s.Reads = append(slices.Clone(s.Reads), v.Read)
-	case WriteUnresolved:
-		if v.Node != p.From {
-			return s, nil
-		}
-		v.Node = p.Node
-		s.Writes = append(slices.Clone(s.Writes), v.Write)
-	}
-	s.Unresolved = slices.Delete(slices.Clone(s.Unresolved), i, i+1)
-	return s, nil
 }
 
 func trustError(path, msg string) error {

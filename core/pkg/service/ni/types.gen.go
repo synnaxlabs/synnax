@@ -13,68 +13,6 @@ package ni
 
 import "github.com/synnaxlabs/synnax/pkg/service/ni/versions"
 
-// Units enumerates the engineering units for NI analog channel values.
-type Units = versions.Units
-
-const (
-	// UnitsVolts is volts.
-	UnitsVolts Units = versions.UnitsVolts
-	// UnitsAmps is amperes.
-	UnitsAmps Units = versions.UnitsAmps
-	// UnitsDegF is degrees Fahrenheit.
-	UnitsDegF Units = versions.UnitsDegF
-	// UnitsDegC is degrees Celsius.
-	UnitsDegC Units = versions.UnitsDegC
-	// UnitsDegR is degrees Rankine.
-	UnitsDegR Units = versions.UnitsDegR
-	// UnitsKelvins is kelvins.
-	UnitsKelvins Units = versions.UnitsKelvins
-	// UnitsStrain is strain.
-	UnitsStrain Units = versions.UnitsStrain
-	// UnitsOhms is ohms.
-	UnitsOhms Units = versions.UnitsOhms
-	// UnitsHz is hertz.
-	UnitsHz Units = versions.UnitsHz
-	// UnitsSeconds is seconds.
-	UnitsSeconds Units = versions.UnitsSeconds
-	// UnitsMeters is meters.
-	UnitsMeters Units = versions.UnitsMeters
-	// UnitsInches is inches.
-	UnitsInches Units = versions.UnitsInches
-	// UnitsDegrees is degrees.
-	UnitsDegrees Units = versions.UnitsDegrees
-	// UnitsRadians is radians.
-	UnitsRadians Units = versions.UnitsRadians
-	// UnitsG is acceleration in g.
-	UnitsG Units = versions.UnitsG
-	// UnitsMetersPerSecondSquared is meters per second squared.
-	UnitsMetersPerSecondSquared Units = versions.UnitsMetersPerSecondSquared
-	// UnitsNewtons is newtons.
-	UnitsNewtons Units = versions.UnitsNewtons
-	// UnitsPounds is pounds.
-	UnitsPounds Units = versions.UnitsPounds
-	// UnitsKilogramForce is kilograms of force.
-	UnitsKilogramForce Units = versions.UnitsKilogramForce
-	// UnitsPoundsPerSquareInch is pounds per square inch.
-	UnitsPoundsPerSquareInch Units = versions.UnitsPoundsPerSquareInch
-	// UnitsBar is bar.
-	UnitsBar Units = versions.UnitsBar
-	// UnitsPascals is pascals.
-	UnitsPascals Units = versions.UnitsPascals
-	// UnitsVoltsPerVolt is volts per volt.
-	UnitsVoltsPerVolt Units = versions.UnitsVoltsPerVolt
-	// UnitsMVoltsPerVolt is millivolts per volt.
-	UnitsMVoltsPerVolt Units = versions.UnitsMVoltsPerVolt
-	// UnitsNewtonMeters is newton meters.
-	UnitsNewtonMeters Units = versions.UnitsNewtonMeters
-	// UnitsInchPounds is inch-pounds.
-	UnitsInchPounds Units = versions.UnitsInchPounds
-	// UnitsInchOunces is inch-ounces.
-	UnitsInchOunces Units = versions.UnitsInchOunces
-	// UnitsFootPounds is foot-pounds.
-	UnitsFootPounds Units = versions.UnitsFootPounds
-)
-
 // AccelSensitivityUnits are the units of an accelerometer's sensitivity rating.
 type AccelSensitivityUnits = versions.AccelSensitivityUnits
 
@@ -315,43 +253,6 @@ const (
 	ChargeUnitsPicoCoulombs ChargeUnits = versions.ChargeUnitsPicoCoulombs
 )
 
-// Scale determines how raw sensor values are transformed to engineering units.
-type Scale = versions.Scale
-
-// ScaleVariant is implemented by every Scale variant.
-type ScaleVariant = versions.ScaleVariant
-
-// ScaleType is the "type" value that selects a variant of Scale.
-type ScaleType = versions.ScaleType
-
-const (
-	// LinearScaleType maps raw values to engineering units with a slope and intercept.
-	LinearScaleType ScaleType = versions.LinearScaleType
-	// MapScaleType maps a raw range linearly onto a scaled range.
-	MapScaleType ScaleType = versions.MapScaleType
-	// TableScaleType maps raw values to engineering units via a lookup table.
-	TableScaleType ScaleType = versions.TableScaleType
-	// PolynomialScaleType maps raw values to engineering units with a polynomial.
-	PolynomialScaleType ScaleType = versions.PolynomialScaleType
-	// NoneScaleType applies no scaling; the raw value is used directly.
-	NoneScaleType ScaleType = versions.NoneScaleType
-)
-
-// LinearScale maps raw values to engineering units with a slope and intercept.
-type LinearScale = versions.LinearScale
-
-// MapScale maps a raw range linearly onto a scaled range.
-type MapScale = versions.MapScale
-
-// TableScale maps raw values to engineering units via a lookup table.
-type TableScale = versions.TableScale
-
-// PolynomialScale maps raw values to engineering units with a polynomial.
-type PolynomialScale = versions.PolynomialScale
-
-// NoneScale applies no scaling; the raw value is used directly.
-type NoneScale = versions.NoneScale
-
 // MinMaxVal bounds the expected signal range.
 type MinMaxVal = versions.MinMaxVal
 
@@ -372,9 +273,6 @@ type Bridge = versions.Bridge
 
 // Resistance configures the wiring of a resistance measurement.
 type Resistance = versions.Resistance
-
-// CustomScale applies a user-defined scale to the raw measurement.
-type CustomScale = versions.CustomScale
 
 // BaseAIChannel carries the fields every NI analog input channel shares.
 type BaseAIChannel = versions.BaseAIChannel
@@ -709,5 +607,8 @@ const (
 // output.
 type CommandedAOChannel = versions.CommandedAOChannel
 
-// Scaled holds the scale of an input.
+// Scaled holds the scale of a port.
 type Scaled = versions.Scaled
+
+// ScaledInput holds the scale of an input and where its readings are saved.
+type ScaledInput = versions.ScaledInput

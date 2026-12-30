@@ -90,6 +90,11 @@ const setup = async (
   }: Options = {},
 ) => {
   const onClick = vi.fn();
+  let copied: string | undefined;
+  const publish: Cell.PublishText = (_, text) => {
+    copied = text;
+    return () => (copied = undefined);
+  };
   const control = createControl();
   const { factory, sources, sinks } = TelemTest.createChannels(values);
   const { Counted, counts, reset } = createRenderCounter();
@@ -124,15 +129,17 @@ const setup = async (
           <table className="pluto-table" onClick={onClick}>
             <tbody>
               <tr className="pluto-table__row">
-                <Counted id="c1">
-                  <TestCell
-                    config={{ commandChannel: COMMAND, ...config }}
-                    box={box.construct(0, 0, width, 36)}
-                    fill={fill}
-                    borderRadius={borderRadius}
-                    editable={editable}
-                  />
-                </Counted>
+                <Cell.ShownText value={publish}>
+                  <Counted id="c1">
+                    <TestCell
+                      config={{ commandChannel: COMMAND, ...config }}
+                      box={box.construct(0, 0, width, 36)}
+                      fill={fill}
+                      borderRadius={borderRadius}
+                      editable={editable}
+                    />
+                  </Counted>
+                </Cell.ShownText>
               </tr>
             </tbody>
           </table>
@@ -158,6 +165,8 @@ const setup = async (
     receive: async (channel: number, sample: number) =>
       await act(async () => sources.get(channel)?.setValue(sample)),
     number: () => number(),
+    /** What the page gives a copy of the cell. */
+    copied: () => copied,
     renders: () => counts.get("c1") ?? 0,
     resetRenders: reset,
   };
@@ -213,6 +222,43 @@ describe("Cell.Switch", () => {
     await click(s.getByRole("checkbox"));
     expect(s.sent()).toEqual([]);
     expect(choices(s)).toEqual(["Off", "On"]);
+  });
+
+  it("should ask on a second press before the first command comes back", async () => {
+    const s = await setup(SWITCH, { values: { [STATE]: 0 } });
+    await click(s.getByRole("checkbox"));
+    expect(shown(s)).toBe("off");
+    await click(s.getByRole("checkbox"));
+    expect(s.sent()).toEqual([1]);
+    expect(choices(s)).toEqual(["Off", "On"]);
+  });
+
+  it("should not render for a sent command", async () => {
+    const s = await setup(SWITCH, { values: { [STATE]: 0 } });
+    s.resetRenders();
+    await click(s.getByRole("checkbox"));
+    expect(s.sent()).toEqual([1]);
+    expect(s.renders()).toBe(0);
+  });
+
+  it("should send the other value once the device follows the command", async () => {
+    const s = await setup(SWITCH, { values: { [STATE]: 0 } });
+    await click(s.getByRole("checkbox"));
+    await s.receive(COMMAND, 1);
+    await s.receive(STATE, 1);
+    await click(s.getByRole("checkbox"));
+    expect(s.sent()).toEqual([1, 0]);
+    expect(choices(s)).toEqual([]);
+  });
+
+  it("should not remember a press that another's control blocked", async () => {
+    const s = await setup(SWITCH, { values: { [STATE]: 0 }, held: [SEQUENCE] });
+    await click(s.getByRole("checkbox"));
+    expect(s.sent()).toEqual([]);
+    await s.control.hold({ channel: COMMAND, key: SELF });
+    await click(s.getByRole("checkbox"));
+    expect(s.sent()).toEqual([1]);
+    expect(choices(s)).toEqual([]);
   });
 
   it.each([240, 100])(
@@ -588,6 +634,41 @@ describe("control cells", () => {
     },
   );
 
+  // The worker gives the number that shows before a setpoint.
+  it.each([
+    ["switch", Cell.MIN_WIDTHS.switch, "On"],
+    ["setpoint", Cell.MIN_WIDTHS.setpoint, undefined],
+    ["setpoint", Cell.MIN_WIDTHS.setpoint - 1, "70"],
+    ["button", Cell.MIN_WIDTHS.button, undefined],
+  ] as const)(
+    "should give a copy of a %s %d px wide the text %s",
+    async (variant, width, text) => {
+      const config = { variant, stateChannel: STATE };
+      const s = await setup(config, { width, values: { [COMMAND]: 70, [STATE]: 1 } });
+      await expect.poll(s.copied).toBe(text);
+    },
+  );
+
+  it.each([
+    [0, "Slow"],
+    [1, "Fast"],
+  ])("should give a copy of a select the option it shows", async (below, text) => {
+    const [stateChannel, commandChannel] = await createChannels(2);
+    const { key: enumeration } = await createEnumeration(client, [
+      createEntry("Slow", 1),
+      createEntry("Fast", 2),
+    ]);
+    const s = await setup(
+      { variant: "select", stateChannel, commandChannel, enumeration },
+      {
+        client,
+        width: Cell.MIN_WIDTHS.select - below,
+        values: { [stateChannel]: 1, [commandChannel]: 2 },
+      },
+    );
+    await expect.poll(s.copied).toBe(text);
+  });
+
   it.each([
     ["button", "button"],
     ["switch", "checkbox"],
@@ -610,8 +691,10 @@ describe("control cells", () => {
       const [command, state] = await createChannels(2);
       await client.channels.delete(deleted === "command" ? command : state);
       const config = { variant, commandChannel: command, stateChannel: state };
-      const s = await setup(config, { client });
+      const values = { [command]: 1, [state]: 1 };
+      const s = await setup(config, { client, values });
       await expect.poll(() => s.find("td").textContent).toBe("Deleted channel");
+      expect(s.copied()).toBeUndefined();
       expect(s.queryByRole("textbox")).toBeNull();
       expect(s.queryByRole("checkbox")).toBeNull();
     },

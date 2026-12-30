@@ -49,6 +49,17 @@ func (s *Service) CounterScaleMigration(names config.TaskNames) gorp.Migration {
 	)
 }
 
+// OutputScaleMigration returns the migration that moves the scales that an analog write
+// config held before scales were records into records.
+func (s *Service) OutputScaleMigration(names config.TaskNames) gorp.Migration {
+	return s.scaleMigration(
+		"v63_ni_analog_write_scales",
+		v4.StagedOutputScalesKVPrefix,
+		names,
+		analogOutputs,
+	)
+}
+
 func (s *Service) scaleMigration[C gorp.Entry[uuid.UUID]](
 	name string,
 	prefix string,
@@ -87,8 +98,8 @@ func (s *Service) liftScales(
 	}
 	return s.scales.LiftInline(ctx, snap, ins, s.channels, task, &scale.InlineList{
 		Scales: lo.Map(list.Scales, func(in scale.Inline, _ int) scale.Inline {
-			in.InputUnit = unitSymbol(in.InputUnit)
-			in.OutputUnit = unitSymbol(in.OutputUnit)
+			in.RawUnit = unitSymbol(in.RawUnit)
+			in.ScaledUnit = unitSymbol(in.ScaledUnit)
 			return in
 		}),
 	}, inputs)
@@ -105,7 +116,7 @@ func analogInputs(c *AnalogReadConfig) []scale.InlineInput {
 		inputs = append(inputs, scale.InlineInput{
 			Key:     aiField[string](*ch, "Key"),
 			Channel: aiField[channel.Key](*ch, "Channel"),
-			Unit:    readingUnit(ch.Variant),
+			Unit:    portUnit(ch.Variant),
 			Use:     func(key scale.Key) { setAIField(ch, "Scale", &key) },
 			Disable: func() { setAIField(ch, "Disabled", true) },
 		})
@@ -125,12 +136,62 @@ func counterInputs(c *CounterReadConfig) []scale.InlineInput {
 		inputs = append(inputs, scale.InlineInput{
 			Key:     base.Key,
 			Channel: base.Channel,
-			Unit:    readingUnit(ch.Variant),
+			Unit:    portUnit(ch.Variant),
 			Use:     func(key scale.Key) { base.Scale = &key; ch.SetBase(base) },
 			Disable: func() { base.Disabled = true; ch.SetBase(base) },
 		})
 	}
 	return inputs
+}
+
+// analogOutputs returns the channels of c that take commands in the form that takes a
+// new scale record.
+func analogOutputs(c *AnalogWriteConfig) []scale.InlineInput {
+	var outputs []scale.InlineInput
+	for i := range c.Channels {
+		ch := &c.Channels[i]
+		commanded, ok := commandedOf(*ch)
+		if !ok {
+			continue
+		}
+		base := ch.Base()
+		outputs = append(outputs, scale.InlineInput{
+			Key:     base.Key,
+			Channel: commanded.CmdChannel,
+			Unit:    portUnit(ch.Variant),
+			Use: func(key scale.Key) {
+				commanded.Scale = &key
+				setCommanded(ch, commanded)
+			},
+			Disable: func() { base.Disabled = true; ch.SetBase(base) },
+		})
+	}
+	return outputs
+}
+
+// commandedOf returns the channels and the scale of the commands of ch, or false for an
+// output that takes no commands.
+func commandedOf(ch AOChannel) (CommandedAOChannel, bool) {
+	switch v := ch.Variant.(type) {
+	case AOCurrentChannel:
+		return v.CommandedAOChannel, true
+	case AOVoltageChannel:
+		return v.CommandedAOChannel, true
+	default:
+		return CommandedAOChannel{}, false
+	}
+}
+
+// setCommanded sets what commandedOf returns for ch.
+func setCommanded(ch *AOChannel, commanded CommandedAOChannel) {
+	switch v := ch.Variant.(type) {
+	case AOCurrentChannel:
+		v.CommandedAOChannel = commanded
+		ch.Variant = v
+	case AOVoltageChannel:
+		v.CommandedAOChannel = commanded
+		ch.Variant = v
+	}
 }
 
 // setAIField sets the field of ch with the given name, as aiField reads it.
@@ -146,42 +207,58 @@ func setAIField[F any](ch *AIChannel, name string, value F) {
 }
 
 // scaledAnalogInputs returns the enabled channels of c that use a scale.
-func scaledAnalogInputs(c *AnalogReadConfig) []scale.Input {
-	return lo.FilterMap(c.Channels, func(ch AIChannel, _ int) (scale.Input, bool) {
+func scaledAnalogInputs(c *AnalogReadConfig) []scale.Use {
+	return lo.FilterMap(c.Channels, func(ch AIChannel, _ int) (scale.Use, bool) {
 		key := aiField[*scale.Key](ch, "Scale")
 		if key == nil || aiDisabled(ch) {
-			return scale.Input{}, false
+			return scale.Use{}, false
 		}
-		return scale.Input{
+		return scale.Use{
 			Name:  cmp.Or(analogReadAddress(ch), "the built-in temperature sensor"),
-			Unit:  readingUnit(ch.Variant),
+			Unit:  portUnit(ch.Variant),
 			Scale: *key,
 		}, true
 	})
 }
 
 // scaledCounterInputs returns the enabled channels of c that use a scale.
-func scaledCounterInputs(c *CounterReadConfig) []scale.Input {
-	return lo.FilterMap(c.Channels, func(ch CIChannel, _ int) (scale.Input, bool) {
+func scaledCounterInputs(c *CounterReadConfig) []scale.Use {
+	return lo.FilterMap(c.Channels, func(ch CIChannel, _ int) (scale.Use, bool) {
 		base := ch.Base()
 		if base.Scale == nil || base.Disabled {
-			return scale.Input{}, false
+			return scale.Use{}, false
 		}
-		return scale.Input{
+		return scale.Use{
 			Name:  fmt.Sprintf("ctr%d", base.Port),
-			Unit:  readingUnit(ch.Variant),
+			Unit:  portUnit(ch.Variant),
 			Scale: *base.Scale,
 		}, true
 	})
 }
 
+// scaledAnalogOutputs returns the enabled channels of c that use a scale.
+func scaledAnalogOutputs(c *AnalogWriteConfig) []scale.Use {
+	return lo.FilterMap(c.Channels, func(ch AOChannel, _ int) (scale.Use, bool) {
+		commanded, _ := commandedOf(ch)
+		base := ch.Base()
+		if commanded.Scale == nil || base.Disabled {
+			return scale.Use{}, false
+		}
+		return scale.Use{
+			Name:  fmt.Sprintf("ao%d", base.Port),
+			Unit:  portUnit(ch.Variant),
+			Scale: *commanded.Scale,
+		}, true
+	})
+}
+
 // hashScales returns the config.ServiceConfig.HashReferences of a config of type C. It
-// writes what hashDevices writes, and then what each scale of an enabled input does to
-// a reading. inputsOf returns the enabled inputs of a config that use a scale.
+// writes what hashDevices writes, and then the scales of the uses that usesOf returns.
 func (s *Service) hashScales[C any](
 	hashDevices func(context.Context, gorp.Snapshot, *C, *content.Hash) error,
-	inputsOf func(*C) []scale.Input,
+	usesOf func(*C) []scale.Use,
 ) func(context.Context, gorp.Snapshot, *C, *content.Hash) error {
+	hash := s.scales.HashReferences(usesOf)
 	return func(
 		ctx context.Context,
 		snap gorp.Snapshot,
@@ -191,19 +268,6 @@ func (s *Service) hashScales[C any](
 		if err := hashDevices(ctx, snap, c, h); err != nil {
 			return err
 		}
-		return s.scales.Hash(ctx, snap, h, lo.Map(
-			inputsOf(c), func(in scale.Input, _ int) scale.Key { return in.Scale },
-		)...)
-	}
-}
-
-// checkScales returns the config.ServiceConfig.CheckReferences of a config of type C.
-// It fails when an enabled input reads in another unit than its scale takes. inputsOf
-// returns the enabled inputs of a config that use a scale.
-func (s *Service) checkScales[C any](
-	inputsOf func(*C) []scale.Input,
-) func(context.Context, gorp.Snapshot, *C) error {
-	return func(ctx context.Context, snap gorp.Snapshot, c *C) error {
-		return s.scales.CheckUnits(ctx, snap, inputsOf(c))
+		return hash(ctx, snap, c, h)
 	}
 }

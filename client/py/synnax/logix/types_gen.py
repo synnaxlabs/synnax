@@ -67,15 +67,16 @@ class BaseChannel(BaseModel):
         tag: Is the name of the tag as Studio 5000 shows it: a controller tag, or
             Program:<name>.<tag> for a program tag. Members follow a dot, array indexes
             go in brackets, and a bit number comes last, as in Flags.4.
-        data_type: Is the data type of the channel that a deploy creates for the tag. A
-            channel that exists keeps its own.
+        data_type: Is the data type of the values of the entry. Absent takes the type of
+            the channel that the entry holds, or float32 for a new channel. With a
+            scale, a new channel is a float64.
     """
 
     key: str = Field(default_factory=lambda: str(uuid4()))
     name: str = ""
     disabled: bool = False
     tag: str = ""
-    data_type: DataType = "float32"
+    data_type: DataType | None = None
 
     @_override
     def __hash__(self) -> int:
@@ -97,10 +98,12 @@ class ReadChannel(BaseChannel):
         channel: Is the Synnax channel that samples are written to.
         scale: Is the key of the scale that turns the reading into the value of the
             channel, if any.
+        raw: Says where the task saves the readings, if it does.
     """
 
     channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
     scale: scale_.Key | None = None
+    raw: scale_.RawReadings | None = None
 
     @_override
     def __hash__(self) -> int:

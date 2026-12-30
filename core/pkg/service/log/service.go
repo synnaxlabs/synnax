@@ -35,7 +35,9 @@ import (
 
 // ServiceConfig is the configuration for opening a log service.
 type ServiceConfig struct {
-	// Instrumentation for logging, tracing, and metrics.
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 	// DB is the database that the log service will store logs in.
 	//

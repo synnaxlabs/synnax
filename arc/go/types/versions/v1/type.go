@@ -41,7 +41,7 @@ func (t Type) IntegerMaxValue() int64 {
 		return math.MaxUint32
 	case KindInvalid, KindF32, KindF64, KindString, KindChan, KindSeries, KindVariable,
 		KindNumericConstant, KindFloatConstant, KindExactIntegerFloatConstant,
-		KindFunction, KindSequence, KindStage, KindVarRef, KindBool:
+		KindFunction, KindSequence, KindStage, KindVarRef, KindBool, KindStruct:
 		fallthrough
 	default:
 		panic(
@@ -69,7 +69,7 @@ func (t Type) IntegerMinValue() int64 {
 		return 0
 	case KindInvalid, KindF32, KindF64, KindString, KindChan, KindSeries, KindVariable,
 		KindNumericConstant, KindFloatConstant, KindExactIntegerFloatConstant,
-		KindFunction, KindSequence, KindStage, KindVarRef, KindBool:
+		KindFunction, KindSequence, KindStage, KindVarRef, KindBool, KindStruct:
 		fallthrough
 	default:
 		panic(
@@ -122,6 +122,8 @@ func (t Type) String() string {
 		return "sequence"
 	case KindStage:
 		return "stage"
+	case KindStruct:
+		return t.Name
 	case KindInvalid:
 		return "invalid"
 	default:
@@ -161,7 +163,7 @@ func numericName(k Kind) string {
 	case KindInvalid, KindString, KindChan, KindSeries, KindVariable,
 		KindNumericConstant, KindIntegerConstant, KindFloatConstant,
 		KindExactIntegerFloatConstant, KindFunction, KindSequence, KindStage,
-		KindVarRef, KindBool:
+		KindVarRef, KindBool, KindStruct:
 		fallthrough
 	default:
 		panic(fmt.Sprintf("[types.numericName] %s is not a numeric kind", k))
@@ -190,7 +192,7 @@ func (t Type) IsNumeric() bool {
 		KindNumericConstant, KindIntegerConstant, KindFloatConstant, KindExactIntegerFloatConstant:
 		return true
 	case KindInvalid, KindString, KindChan, KindSeries, KindVariable, KindFunction,
-		KindSequence, KindStage, KindVarRef, KindBool:
+		KindSequence, KindStage, KindVarRef, KindBool, KindStruct:
 		return false
 	default:
 		panic("unknown type kind " + unwrapped.Kind.String())
@@ -207,7 +209,7 @@ func (t Type) IsInteger() bool {
 		return true
 	case KindInvalid, KindF32, KindF64, KindString, KindChan, KindSeries, KindVariable,
 		KindNumericConstant, KindFloatConstant, KindExactIntegerFloatConstant,
-		KindFunction, KindSequence, KindStage, KindVarRef, KindBool:
+		KindFunction, KindSequence, KindStage, KindVarRef, KindBool, KindStruct:
 		return false
 	default:
 		panic("unknown type kind " + t.Kind.String())
@@ -222,7 +224,7 @@ func (t Type) IsSignedInteger() bool {
 	case KindInvalid, KindU8, KindU16, KindU32, KindU64, KindF32, KindF64, KindString,
 		KindChan, KindSeries, KindVariable, KindNumericConstant, KindIntegerConstant,
 		KindFloatConstant, KindExactIntegerFloatConstant, KindFunction, KindSequence,
-		KindStage, KindVarRef, KindBool:
+		KindStage, KindVarRef, KindBool, KindStruct:
 		return false
 	default:
 		panic("unknown type kind " + t.Kind.String())
@@ -240,7 +242,7 @@ func (t Type) IsUnsignedInteger() bool {
 	case KindInvalid, KindI8, KindI16, KindI32, KindI64, KindF32, KindF64, KindString,
 		KindChan, KindSeries, KindVariable, KindNumericConstant, KindIntegerConstant,
 		KindFloatConstant, KindExactIntegerFloatConstant, KindFunction, KindSequence,
-		KindStage, KindVarRef, KindBool:
+		KindStage, KindVarRef, KindBool, KindStruct:
 		return false
 	default:
 		panic("unknown type kind " + t.Kind.String())
@@ -255,7 +257,7 @@ func (t Type) IsFloat() bool {
 	case KindInvalid, KindU8, KindU16, KindU32, KindU64, KindI8, KindI16, KindI32,
 		KindI64, KindString, KindChan, KindSeries, KindVariable, KindNumericConstant,
 		KindIntegerConstant, KindFloatConstant, KindExactIntegerFloatConstant,
-		KindFunction, KindSequence, KindStage, KindVarRef, KindBool:
+		KindFunction, KindSequence, KindStage, KindVarRef, KindBool, KindStruct:
 		return false
 	default:
 		panic("unknown type kind " + t.Kind.String())
@@ -295,7 +297,7 @@ func (t Type) Is64Bit() bool {
 	case KindInvalid, KindU8, KindU16, KindU32, KindI8, KindI16, KindI32, KindF32,
 		KindString, KindChan, KindSeries, KindVariable, KindNumericConstant,
 		KindIntegerConstant, KindFloatConstant, KindExactIntegerFloatConstant,
-		KindFunction, KindSequence, KindStage, KindVarRef, KindBool:
+		KindFunction, KindSequence, KindStage, KindVarRef, KindBool, KindStruct:
 		return false
 	default:
 		panic("unknown type kind " + t.Kind.String())
@@ -313,7 +315,7 @@ func (t Type) IsFixedWidth() bool {
 	case KindInvalid, KindString, KindChan, KindSeries, KindVariable,
 		KindNumericConstant, KindIntegerConstant, KindFloatConstant,
 		KindExactIntegerFloatConstant, KindFunction, KindSequence, KindStage,
-		KindVarRef:
+		KindVarRef, KindStruct:
 		return false
 	default:
 		panic("unknown type kind " + t.Kind.String())
@@ -334,7 +336,7 @@ func (t Type) Density() int {
 	case KindInvalid, KindString, KindChan, KindSeries, KindVariable,
 		KindNumericConstant, KindIntegerConstant, KindFloatConstant,
 		KindExactIntegerFloatConstant, KindFunction, KindSequence, KindStage,
-		KindVarRef:
+		KindVarRef, KindStruct:
 		fallthrough
 	default:
 		panic("Density: type is not a fixed-size primitive: " + t.String())
@@ -375,7 +377,7 @@ func (t Type) ToTelem() (telem.DataType, bool) {
 		return telem.Int64T, true
 	case KindInvalid, KindChan, KindSeries, KindVariable, KindNumericConstant,
 		KindIntegerConstant, KindFloatConstant, KindExactIntegerFloatConstant,
-		KindFunction, KindSequence, KindStage, KindVarRef:
+		KindFunction, KindSequence, KindStage, KindVarRef, KindStruct:
 		return "", false
 	default:
 		panic("unknown type kind " + t.Kind.String())

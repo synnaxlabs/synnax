@@ -44,6 +44,9 @@ func (rp *repairer) checkFiles() error {
 	if err := rp.keepEmptied(); err != nil {
 		return err
 	}
+	if err := rp.dropUnfilled(); err != nil {
+		return err
+	}
 	for _, h := range rp.heldSegments() {
 		info, err := rp.statSegment(h.key, h.seg.ID, h.seg.File)
 		if err != nil {
@@ -112,6 +115,25 @@ func (rp *repairer) keepEmptied() error {
 			return err
 		}
 		delete(segs, r.Segment)
+	}
+	return nil
+}
+
+// unfilledReason is the reason of each copy whose Replace the repair skipped.
+const unfilledReason = "the record of its samples breaks a rule after the repair"
+
+// dropUnfilled sets aside the file of each encoded segment with no pointer: a copy
+// whose Create applied and whose Replace did not. No writer goes on in an encoded
+// segment, and a head that names one that is not sealed does not load.
+func (rp *repairer) dropUnfilled() error {
+	for _, h := range rp.heldSegments() {
+		if h.seg.Pointers.Len() > 0 ||
+			!files.CommittedOf(rp.r.DB, h.key, h.seg).Encoded() {
+			continue
+		}
+		if err := rp.setAside(h.key, h.seg, unfilledReason); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -257,6 +279,7 @@ func segmentOfCopy(cr *log.Create, r *log.Replace) state.Segment {
 		Clock:    cr.Clock,
 		Version:  cr.Version,
 		DataType: cr.DataType,
+		Unit:     cr.Unit,
 		Length:   r.Length,
 		TailCRC:  r.TailCRC,
 	}
@@ -309,22 +332,8 @@ func (rp *repairer) listGone(h held) {
 		Key:       h.key,
 		Segment:   h.seg.ID,
 		file:      h.seg.File,
-		TimeRange: timeRangeOf(h.seg.Pointers),
+		TimeRange: h.seg.Pointers.TimeRange(),
 	})
-}
-
-// timeRangeOf returns the time range of the samples of ptrs, or the zero range when
-// they hold none.
-func timeRangeOf(ptrs state.Pointers) telem.TimeRange {
-	var out telem.TimeRange
-	for _, p := range ptrs.All() {
-		tr := p.First.Range(p.Last + 1)
-		if !out.IsZero() {
-			tr = out.Union(tr)
-		}
-		out = tr
-	}
-	return out
 }
 
 // Reasons of the extents of data that leave the state because their clock lacks

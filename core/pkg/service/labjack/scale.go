@@ -18,7 +18,6 @@ import (
 	v4 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v4"
 	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
-	"github.com/synnaxlabs/x/content"
 )
 
 // ScaleMigration returns the migration that moves the scales that a read config held
@@ -90,19 +89,19 @@ func inlineInputs(c *ReadConfig) []scale.InlineInput {
 }
 
 // scaledInputs returns the enabled channels of c that use a scale.
-func scaledInputs(c *ReadConfig) []scale.Input {
-	var inputs []scale.Input
+func scaledInputs(c *ReadConfig) []scale.Use {
+	var inputs []scale.Use
 	for _, ch := range c.Channels {
 		switch v := ch.Variant.(type) {
 		case AnalogReadChannel:
 			if v.Scale != nil && !v.Disabled {
-				inputs = append(inputs, scale.Input{
+				inputs = append(inputs, scale.Use{
 					Name: "port " + v.Port, Unit: analogUnit, Scale: *v.Scale,
 				})
 			}
 		case ThermocoupleReadChannel:
 			if v.Scale != nil && !v.Disabled {
-				inputs = append(inputs, scale.Input{
+				inputs = append(inputs, scale.Use{
 					Name:  "port " + v.Port,
 					Unit:  temperatureUnit(v.Units),
 					Scale: *v.Scale,
@@ -114,29 +113,22 @@ func scaledInputs(c *ReadConfig) []scale.Input {
 	return inputs
 }
 
-// hashRead writes to h what each scale of an enabled channel of c does to a reading.
-func (s *Service) hashRead(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	c *ReadConfig,
-	h *content.Hash,
-) error {
-	return s.scales.Hash(ctx, snap, h, lo.Map(
-		scaledInputs(c), func(in scale.Input, _ int) scale.Key { return in.Scale },
-	)...)
+// scaledOutputs returns the enabled channels of c that use a scale.
+func scaledOutputs(c *WriteConfig) []scale.Use {
+	return lo.FilterMap(c.Channels, func(ch WriteChannel, _ int) (scale.Use, bool) {
+		v, ok := ch.Variant.(AnalogWriteChannel)
+		if !ok || v.Scale == nil || v.Disabled {
+			return scale.Use{}, false
+		}
+		return scale.Use{
+			Name:  "port " + v.Port,
+			Unit:  analogUnit,
+			Scale: *v.Scale,
+		}, true
+	})
 }
 
-// checkReadStart returns a validation error when an enabled channel of c reads in
-// another unit than its scale takes.
-func (s *Service) checkReadStart(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	c *ReadConfig,
-) error {
-	return s.scales.CheckUnits(ctx, snap, scaledInputs(c))
-}
-
-// analogUnit is the unit that an analog channel reads in.
+// analogUnit is the unit of the port of an analog channel.
 const analogUnit = "V"
 
 // temperatureUnit returns the name of the unit that a thermocouple reads in, or an

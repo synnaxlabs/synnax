@@ -28,7 +28,7 @@ class BaseReadChannel(BaseModel):
         key: Uniquely identifies the channel within the task.
         name: Is the human-readable channel name.
         disabled: Is true when the channel is excluded from acquisition.
-        channel: Is the Synnax channel that raw samples are written to.
+        channel: Is the Synnax channel that samples are written to.
         device: Is the key of the slave the channel reads from, if any.
     """
 
@@ -107,6 +107,7 @@ class EntryReadChannel(BaseReadChannel):
     data_type: telem.DataType | None = Field(default=None, min_length=1)
     calibrated: bool = False
     scale: scale_.Key | None = None
+    raw: scale_.RawReadings | None = None
 
 
 class UnresolvedReadChannel(BaseReadChannel):

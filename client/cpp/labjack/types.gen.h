@@ -47,7 +47,7 @@ struct BaseReadChannel {
     std::string name = "";
     /// @brief disabled is true when the channel is excluded from acquisition.
     bool disabled = false;
-    /// @brief channel is the Synnax channel that raw samples are written to.
+    /// @brief channel is the Synnax channel that samples are written to.
     ::synnax::channel::Key channel = ::synnax::channel::Key(0);
     /// @brief port is the physical port the channel reads from (e.g. 'AIN0', 'DIO4').
     std::string port = "";
@@ -91,6 +91,9 @@ struct ScanConfig : public ::synnax::task::ScanConfig {
 /// @brief AnalogWriteChannel drives an analog output on a DAC port.
 struct AnalogWriteChannel : public BaseWriteChannel {
     std::string type = "analog";
+    /// @brief scale is the key of the scale that turns the volts of the port into the
+    /// unit of the command, if any. The task uses it backwards.
+    std::optional<::synnax::scale::Key> scale;
 
     AnalogWriteChannel() { this->port = "DAC0"; }
 
@@ -135,6 +138,8 @@ struct AnalogReadChannel : public BaseReadChannel {
     /// @brief scale is the key of the scale that turns the reading into the value of
     /// the channel, if any.
     std::optional<::synnax::scale::Key> scale;
+    /// @brief raw says where the task saves the readings, if it does.
+    std::optional<::synnax::scale::RawReadings> raw;
 
     AnalogReadChannel() { this->port = "AIN0"; }
 
@@ -174,6 +179,8 @@ struct ThermocoupleReadChannel : public BaseReadChannel {
     /// @brief scale is the key of the scale that turns the reading into the value of
     /// the channel, if any.
     std::optional<::synnax::scale::Key> scale;
+    /// @brief raw says where the task saves the readings, if it does.
+    std::optional<::synnax::scale::RawReadings> raw;
 
     ThermocoupleReadChannel() { this->port = "AIN0"; }
 

@@ -10,11 +10,14 @@
 #pragma once
 
 #include <algorithm>
+#include <concepts>
+#include <format>
 #include <initializer_list>
 #include <map>
 #include <memory>
 #include <optional>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -23,10 +26,12 @@
 #include "client/cpp/ni/json.gen.h"
 #include "client/cpp/ni/types.gen.h"
 #include "client/cpp/scale/scale.h"
+#include "x/cpp/curve/inverse.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
+#include "x/cpp/spatial/types.gen.h"
 
-#include "driver/ni/channel/scale.h"
+#include "driver/common/input.h"
 #include "driver/ni/channel/units.h"
 #include "driver/ni/channel/verify.h"
 #include "driver/ni/daqmx/sugared.h"
@@ -129,15 +134,11 @@ static int32_t get_rtd_type(const std::string &type) {
 struct ExcitationConfig {
     const int32_t source;
     const double val;
-    const double min_val_for_excitation; // optional
-    const double max_val_for_excitation; // optional
-    const bool32 use_excit_for_scaling; // optional
+    const bool32 use_excit_for_scaling;
 
     explicit ExcitationConfig(const ::synnax::ni::CurrentExcitation &e):
         source(get_excitation_src(e.current_excit_source)),
         val(e.current_excit_val),
-        min_val_for_excitation(0),
-        max_val_for_excitation(0),
         use_excit_for_scaling(0) {}
 
     explicit ExcitationConfig(
@@ -146,8 +147,6 @@ struct ExcitationConfig {
     ):
         source(get_excitation_src(e.voltage_excit_source)),
         val(e.voltage_excit_val),
-        min_val_for_excitation(0),
-        max_val_for_excitation(0),
         use_excit_for_scaling(use_excit_for_scaling ? 1 : 0) {}
 };
 
@@ -236,13 +235,6 @@ struct ApplyContext {
     std::string daqmx_name;
 };
 
-/// @brief the context of an output, which NI-DAQmx scales.
-struct OutputContext : ApplyContext {
-    /// @brief the custom scale of the output, kept across applies so that each
-    /// apply names the scale that the first one created in NI-DAQmx.
-    std::unique_ptr<Scale> &scale;
-};
-
 /// @brief sets the terminal attribute of the channel to terminal. An empty terminal
 /// keeps the DAQmx default.
 inline x::errors::Error set_terminal(
@@ -273,43 +265,6 @@ inline x::errors::Error set_terminals(
         if (const auto err = set_terminal(dmx, task_handle, ctx, attribute, terminal))
             return err;
     return x::errors::NIL;
-}
-
-/// @brief the units and DAQmx scale key an output with a custom scale is created with.
-struct ScaledUnits {
-    /// @brief the DAQmx units constant, or the custom scale marker.
-    int32_t units = 0;
-    /// @brief the name of the registered custom scale, empty when there is none.
-    std::string key;
-
-    /// @brief the scale name to pass to DAQmx, or nullptr when there is none.
-    [[nodiscard]] const char *scale_key() const {
-        return this->key.empty() ? nullptr : this->key.c_str();
-    }
-};
-
-/// @brief registers the custom scale of the output with DAQmx.
-/// @param ch the output with the custom scale to resolve.
-/// @param ctx the context that keeps the scale of the output.
-/// @param dmx the DAQmx API to register the scale with.
-/// @param units the DAQmx units constant to use when the output has no custom scale.
-/// @returns the units and scale key to create the output with.
-template<typename Channel>
-std::pair<ScaledUnits, x::errors::Error> resolve_scaled_units(
-    const Channel &ch,
-    const OutputContext &ctx,
-    const std::shared_ptr<daqmx::SugaredAPI> &dmx,
-    int32_t units
-) {
-    if (ctx.scale == nullptr) {
-        auto [scale, err] = make_scale(ch.custom_scale);
-        if (err) return {{}, err};
-        ctx.scale = std::move(scale);
-    }
-    if (!ctx.scale->is_none()) units = DAQmx_Val_FromCustomScale;
-    auto [key, err] = ctx.scale->apply(dmx);
-    if (err) return {{}, err};
-    return {{units, std::move(key)}, x::errors::NIL};
 }
 
 /// @brief a SugaredAPI method that creates a current excited sensor channel with a
@@ -872,25 +827,34 @@ inline x::errors::Error apply(
     );
 }
 
+/// @returns the physical channel of an analog output on its device, such as "ao0".
+inline std::string location(const ::synnax::ni::BaseAOChannel &ch) {
+    return "ao" + std::to_string(ch.port);
+}
+
+/// @returns the physical channel of a digital output on its device, such as
+/// "port0/line3".
+inline std::string location(const ::synnax::ni::DOChannel &ch) {
+    return "port" + std::to_string(ch.port) + "/line" + std::to_string(ch.line);
+}
+
 inline x::errors::Error apply(
     const ::synnax::ni::AOCurrentChannel &ch,
-    const OutputContext &ctx,
+    const ApplyContext &ctx,
     const std::shared_ptr<daqmx::SugaredAPI> &dmx,
     TaskHandle task_handle
 ) {
-    const auto loc = ctx.dev_loc + "/ao" + std::to_string(ch.port);
+    const auto loc = ctx.dev_loc + "/" + location(ch);
     const auto max_val = ch.range.upper;
     const auto min_val = ch.range.lower;
-    auto [scaled, scaled_err] = resolve_scaled_units(ch, ctx, dmx, DAQmx_Val_Amps);
-    if (scaled_err) return scaled_err;
     return dmx->CreateAOCurrentChan(
         task_handle,
         loc.c_str(),
         ctx.daqmx_name.c_str(),
         min_val,
         max_val,
-        scaled.units,
-        scaled.scale_key()
+        DAQmx_Val_Amps,
+        nullptr
     );
 }
 
@@ -900,7 +864,7 @@ inline x::errors::Error apply(
     const std::shared_ptr<daqmx::SugaredAPI> &dmx,
     TaskHandle task_handle
 ) {
-    const auto loc = ctx.dev_loc + "/ao" + std::to_string(ch.port);
+    const auto loc = ctx.dev_loc + "/" + location(ch);
     const auto amplitude = ch.amplitude;
     const auto frequency = ch.frequency;
     const auto offset = ch.offset;
@@ -918,23 +882,21 @@ inline x::errors::Error apply(
 
 inline x::errors::Error apply(
     const ::synnax::ni::AOVoltageChannel &ch,
-    const OutputContext &ctx,
+    const ApplyContext &ctx,
     const std::shared_ptr<daqmx::SugaredAPI> &dmx,
     TaskHandle task_handle
 ) {
-    const auto loc = ctx.dev_loc + "/ao" + std::to_string(ch.port);
+    const auto loc = ctx.dev_loc + "/" + location(ch);
     const auto max_val = ch.range.upper;
     const auto min_val = ch.range.lower;
-    auto [scaled, scaled_err] = resolve_scaled_units(ch, ctx, dmx, DAQmx_Val_Volts);
-    if (scaled_err) return scaled_err;
     return dmx->CreateAOVoltageChan(
         task_handle,
         loc.c_str(),
         ctx.daqmx_name.c_str(),
         min_val,
         max_val,
-        scaled.units,
-        scaled.scale_key()
+        DAQmx_Val_Volts,
+        nullptr
     );
 }
 
@@ -971,13 +933,14 @@ inline x::errors::Error apply(
     );
     if (err) return err;
 
-    err = set_terminal(dmx, task_handle, ctx, DAQmx_CI_Encoder_AInputTerm, terminal_a);
-    if (err) return err;
-
-    err = set_terminal(dmx, task_handle, ctx, DAQmx_CI_Encoder_BInputTerm, terminal_b);
-    if (err) return err;
-
-    return set_terminal(dmx, task_handle, ctx, DAQmx_CI_Encoder_ZInputTerm, terminal_z);
+    return set_terminals(
+        dmx,
+        task_handle,
+        ctx,
+        {{DAQmx_CI_Encoder_AInputTerm, terminal_a},
+         {DAQmx_CI_Encoder_BInputTerm, terminal_b},
+         {DAQmx_CI_Encoder_ZInputTerm, terminal_z}}
+    );
 }
 
 inline x::errors::Error apply(
@@ -1133,13 +1096,14 @@ inline x::errors::Error apply(
     );
     if (err) return err;
 
-    err = set_terminal(dmx, task_handle, ctx, DAQmx_CI_Encoder_AInputTerm, terminal_a);
-    if (err) return err;
-
-    err = set_terminal(dmx, task_handle, ctx, DAQmx_CI_Encoder_BInputTerm, terminal_b);
-    if (err) return err;
-
-    return set_terminal(dmx, task_handle, ctx, DAQmx_CI_Encoder_ZInputTerm, terminal_z);
+    return set_terminals(
+        dmx,
+        task_handle,
+        ctx,
+        {{DAQmx_CI_Encoder_AInputTerm, terminal_a},
+         {DAQmx_CI_Encoder_BInputTerm, terminal_b},
+         {DAQmx_CI_Encoder_ZInputTerm, terminal_z}}
+    );
 }
 
 inline x::errors::Error apply(
@@ -1326,8 +1290,7 @@ inline x::errors::Error apply(
     const std::shared_ptr<daqmx::SugaredAPI> &dmx,
     TaskHandle task_handle
 ) {
-    const auto loc = ctx.dev_loc + "/port" + std::to_string(ch.port) + "/line" +
-                     std::to_string(ch.line);
+    const auto loc = ctx.dev_loc + "/" + location(ch);
     return dmx->CreateDOChan(
         task_handle,
         loc.c_str(),
@@ -1381,6 +1344,28 @@ auto visit_leaf(const F &f, const U &u) {
     );
 }
 
+/// @returns the place of a channel on the device at dev_loc, such as "Dev1/ai0" or
+/// "Dev1/port0/line1".
+template<typename U>
+std::string location(const std::string &dev_loc, const U &channel) {
+    return visit_leaf(
+        [&](const auto &cfg) {
+            using Leaf = std::decay_t<decltype(cfg)>;
+            if constexpr (requires { cfg.line; })
+                return std::format("{}/port{}/line{}", dev_loc, cfg.port, cfg.line);
+            else if constexpr (std::derived_from<Leaf, ::synnax::ni::BaseAIChannel>)
+                return std::format("{}/ai{}", dev_loc, cfg.port);
+            else if constexpr (std::derived_from<Leaf, ::synnax::ni::BaseCIChannel>)
+                return std::format("{}/ctr{}", dev_loc, cfg.port);
+            else if constexpr (std::derived_from<Leaf, ::synnax::ni::BaseAOChannel>)
+                return std::format("{}/ao{}", dev_loc, cfg.port);
+            else
+                return dev_loc + "/temperature sensor";
+        },
+        channel
+    );
+}
+
 /// @brief an input channel: the parsed wire configuration plus the runtime
 /// state the task binds before applying it to the hardware.
 struct Input {
@@ -1395,19 +1380,17 @@ struct Input {
     std::string daqmx_name;
     /// @brief the key of the Synnax channel acquired data is written to.
     synnax::channel::Key synnax_key = 0;
-    /// @brief the resolved Synnax channel, bound by the owning task.
-    synnax::channel::Channel ch;
-    /// @brief the physical device location, bound by the owning task.
+    /// @brief the physical device location, set by the owning task.
     std::string dev_loc;
     /// @brief the parsed wire configuration.
     InputUnion channel;
-    /// @brief the key of the scale that turns a reading into a value of the Synnax
-    /// channel, or nullopt when the channel holds the readings.
-    std::optional<synnax::scale::Key> scale;
+    /// @brief what the owning task does with the readings. The task sets its channel.
+    common::Input input;
 
-    void bind_remote_info(const synnax::channel::Channel &c, const std::string &loc) {
-        this->ch = c;
-        this->dev_loc = loc;
+    /// @returns the place of the channel, such as "Dev1/ai0". The task binds the device
+    /// first.
+    [[nodiscard]] std::string location() const {
+        return channel::location(this->dev_loc, this->channel);
     }
 
     [[nodiscard]] x::errors::Error
@@ -1457,8 +1440,18 @@ struct Output {
     std::string dev_loc;
     /// @brief the parsed wire configuration.
     OutputUnion channel;
-    /// @brief the custom scale of the channel, made on the first apply.
-    mutable std::unique_ptr<Scale> scale;
+    /// @brief the key of the scale that turns the signal of the output into the unit of
+    /// its commands, or nullopt when a command is the signal.
+    std::optional<synnax::scale::Key> scale;
+    /// @brief the inverse of scale over the range of the output, bound by the owning
+    /// task.
+    std::optional<x::curve::Inverse> inverse;
+
+    /// @returns the place of the channel, such as "Dev1/ao0". The task binds the device
+    /// first.
+    [[nodiscard]] std::string location() const {
+        return channel::location(this->dev_loc, this->channel);
+    }
 
     void bind_remote_info(const synnax::channel::Channel &c, const std::string &loc) {
         this->state_ch = c;
@@ -1467,7 +1460,7 @@ struct Output {
 
     [[nodiscard]] x::errors::Error
     apply(const std::shared_ptr<daqmx::SugaredAPI> &dmx, TaskHandle task_handle) const {
-        const OutputContext ctx{{this->dev_loc, this->daqmx_name}, this->scale};
+        const ApplyContext ctx{this->dev_loc, this->daqmx_name};
         const auto err = visit_leaf(
             [&](const auto &v) { return channel::apply(v, ctx, dmx, task_handle); },
             this->channel
@@ -1483,21 +1476,34 @@ struct Output {
         );
     }
 
-    /// @returns the value inside the range of the output that is nearest to 0. A
-    /// write gives an output this value until the output gets a command.
-    [[nodiscard]] double initial_value() const {
+    /// @returns the physical channel of the output on its device, such as "ao0".
+    [[nodiscard]] std::string port_name() const {
         return visit_leaf(
-            [](const auto &cfg) -> double {
-                if constexpr (requires { cfg.range.lower; })
-                    return std::min(
-                        std::max(0.0, static_cast<double>(cfg.range.lower)),
-                        static_cast<double>(cfg.range.upper)
-                    );
+            [](const auto &cfg) { return channel::location(cfg); },
+            this->channel
+        );
+    }
+
+    /// @returns the range of the signal of the output, such as 0 to 5 volts. An output
+    /// with no range gives 0 to 0.
+    [[nodiscard]] x::spatial::ClosedBounds range() const {
+        return visit_leaf(
+            [](const auto &cfg) -> x::spatial::ClosedBounds {
+                if constexpr (requires { cfg.range; })
+                    return cfg.range;
                 else
-                    return 0;
+                    return {};
             },
             this->channel
         );
+    }
+
+    /// @returns the command nearest to 0 that the output takes. A write gives an output
+    /// this value until the output gets a command.
+    [[nodiscard]] double initial_value() const {
+        const auto [lower, upper] = this->inverse.has_value() ? this->inverse->values()
+                                                              : this->range();
+        return std::clamp(0.0, lower, upper);
     }
 };
 
@@ -1523,10 +1529,12 @@ parse_input(x::json::Parser &cfg, const std::string &task_type) {
             out->enabled = !v.disabled;
             out->synnax_key = v.channel;
             out->dev_key = v.device;
-            if constexpr (requires { v.scale; }) out->scale = v.scale;
+            if constexpr (requires { v.scale; }) out->input.scale = v.scale;
+            if constexpr (requires { v.raw; }) out->input.raw = v.raw;
         },
         out->channel
     );
+    out->input.settings = common::reading_settings(cfg.get_json());
     return out;
 }
 
@@ -1549,6 +1557,7 @@ parse_output(x::json::Parser &cfg, const std::string &task_type) {
         [&](const auto &v) {
             out->enabled = !v.disabled;
             out->dev_key = v.device;
+            if constexpr (requires { v.scale; }) out->scale = v.scale;
             if constexpr (requires { v.cmd_channel; }) {
                 out->cmd_ch_key = v.cmd_channel;
                 out->state_ch_key = v.state_channel;

@@ -21,7 +21,7 @@ import {
 import { MovePicker } from "@/feature/panel/movePicker";
 import type { TabOrigin } from "@/feature/panel/useMoveTab";
 import { useTearOffTab } from "@/feature/panel/useTearOff";
-import { ContextMenu as CMenu } from "@/platform/context-menu";
+import { ContextMenu } from "@/platform/context-menu";
 import { Panel as PlatformPanel } from "@/platform/panel";
 import { Session } from "@/session";
 
@@ -33,7 +33,7 @@ const ResourceRenameItem = (): ReactElement | null => {
   const isFocused = Session.Panel.useSelectIsTabFocused();
   if (!canRename) return null;
   return (
-    <CMenu.RenameItem
+    <ContextMenu.RenameItem
       onClick={() => PlatformPanel.editTabName(tabKey)}
       shortcut={isFocused ? RENAME_TAB_COMMAND : undefined}
     />
@@ -131,7 +131,7 @@ const CloseItem = (): ReactElement | null => {
 };
 
 export const TabMenuItems = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => {
-  if (keys.length === 0) return <CMenu.ReloadConsoleItem />;
+  if (keys.length === 0) return <ContextMenu.ReloadConsoleItem />;
   return (
     <>
       <CloseItem />
@@ -143,7 +143,7 @@ export const TabMenuItems = ({ keys }: Menu.ContextMenuMenuProps): ReactElement 
       <MoveToPanelItem />
       <MoveToNewWindowItem />
       <Menu.Divider />
-      <CMenu.ReloadConsoleItem />
+      <ContextMenu.ReloadConsoleItem />
     </>
   );
 };

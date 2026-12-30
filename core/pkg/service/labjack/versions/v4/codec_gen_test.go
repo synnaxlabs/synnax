@@ -35,6 +35,15 @@ var (
 		Channel:  channel.Key(5),
 		Port:     "test_5",
 	}
+	fullyPopulatedBaseWriteChannel = v4.BaseWriteChannel{
+		Key:              "test_1",
+		Disabled:         false,
+		CmdChannel:       channel.Key(4),
+		StateChannel:     channel.Key(5),
+		CmdChannelName:   "test_5",
+		StateChannelName: "test_6",
+		Port:             "test_7",
+	}
 )
 
 var _ = Describe("Codec", func() {
@@ -54,6 +63,7 @@ var _ = Describe("Codec", func() {
 				Range:           1.5,
 				NegChan:         new(uint16(3)),
 				Scale:           new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
+				Raw:             new(scale.RawReadings{Channel: channel.Key(6)}),
 			}}),
 			Entry("digital variant", v4.ReadChannel{Variant: v4.DigitalReadChannel{BaseReadChannel: fullyPopulatedBaseReadChannel}}),
 			Entry("thermocouple variant", v4.ReadChannel{Variant: v4.ThermocoupleReadChannel{
@@ -65,6 +75,7 @@ var _ = Describe("Codec", func() {
 				CJCOffset:        5.5,
 				Units:            v4.TemperatureUnits("C"),
 				Scale:            new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+				Raw:              new(scale.RawReadings{Channel: channel.Key(10)}),
 			}}),
 		)
 	})
@@ -92,10 +103,11 @@ var _ = Describe("Codec", func() {
 						Range:           8.5,
 						NegChan:         new(uint16(10)),
 						Scale:           new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"))),
+						Raw:             new(scale.RawReadings{Channel: channel.Key(13)}),
 					}},
 				},
-				DeviceScanBacklogWarnOnCount: new(uint32(12)),
-				LjmScanBacklogWarnOnCount:    new(uint32(13)),
+				DeviceScanBacklogWarnOnCount: new(uint32(14)),
+				LjmScanBacklogWarnOnCount:    new(uint32(15)),
 			}),
 			Entry("zero values", v4.ReadConfig{
 				Key:                          uuid.Nil(),
@@ -125,6 +137,24 @@ var _ = Describe("Codec", func() {
 			Expect(types.Name[*v4.ReadConfig]()).To(Equal("labjack_read_config"))
 		})
 	})
+	Describe("WriteChannel", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v4.WriteChannel) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v4.WriteChannel
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("analog variant", v4.WriteChannel{Variant: v4.AnalogWriteChannel{
+				BaseWriteChannel: fullyPopulatedBaseWriteChannel,
+				Scale:            new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
+			}}),
+			Entry("digital variant", v4.WriteChannel{Variant: v4.DigitalWriteChannel{BaseWriteChannel: fullyPopulatedBaseWriteChannel}}),
+		)
+	})
 	Describe("WriteConfig", func() {
 		DescribeTable("should round-trip encode and decode",
 			func(original v4.WriteConfig) {
@@ -144,15 +174,8 @@ var _ = Describe("Codec", func() {
 				StateRate:          telem.Rate(5.5),
 				Channels: []v4.WriteChannel{
 					{Variant: v4.AnalogWriteChannel{
-						BaseWriteChannel: v4.BaseWriteChannel{
-							Key:              "test_7",
-							Disabled:         false,
-							CmdChannel:       channel.Key(10),
-							StateChannel:     channel.Key(11),
-							CmdChannelName:   "test_11",
-							StateChannelName: "test_12",
-							Port:             "test_13",
-						},
+						BaseWriteChannel: fullyPopulatedBaseWriteChannel,
+						Scale:            new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
 					}},
 				},
 			}),
@@ -186,6 +209,7 @@ func BenchmarkEncodeDecodeReadChannel(b *testing.B) {
 		Range:           1.5,
 		NegChan:         new(uint16(3)),
 		Scale:           new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
+		Raw:             new(scale.RawReadings{Channel: channel.Key(6)}),
 	}}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -216,10 +240,11 @@ func BenchmarkEncodeDecodeReadConfig(b *testing.B) {
 				Range:           8.5,
 				NegChan:         new(uint16(10)),
 				Scale:           new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"))),
+				Raw:             new(scale.RawReadings{Channel: channel.Key(13)}),
 			}},
 		},
-		DeviceScanBacklogWarnOnCount: new(uint32(12)),
-		LjmScanBacklogWarnOnCount:    new(uint32(13)),
+		DeviceScanBacklogWarnOnCount: new(uint32(14)),
+		LjmScanBacklogWarnOnCount:    new(uint32(15)),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -236,6 +261,26 @@ func BenchmarkEncodeDecodeReadConfig(b *testing.B) {
 	}
 }
 
+func BenchmarkEncodeDecodeWriteChannel(b *testing.B) {
+	seed := v4.WriteChannel{Variant: v4.AnalogWriteChannel{
+		BaseWriteChannel: fullyPopulatedBaseWriteChannel,
+		Scale:            new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
+	}}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v4.WriteChannel
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 func BenchmarkEncodeDecodeWriteConfig(b *testing.B) {
 	seed := v4.WriteConfig{
 		Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
@@ -245,15 +290,8 @@ func BenchmarkEncodeDecodeWriteConfig(b *testing.B) {
 		StateRate:          telem.Rate(5.5),
 		Channels: []v4.WriteChannel{
 			{Variant: v4.AnalogWriteChannel{
-				BaseWriteChannel: v4.BaseWriteChannel{
-					Key:              "test_7",
-					Disabled:         false,
-					CmdChannel:       channel.Key(10),
-					StateChannel:     channel.Key(11),
-					CmdChannelName:   "test_11",
-					StateChannelName: "test_12",
-					Port:             "test_13",
-				},
+				BaseWriteChannel: fullyPopulatedBaseWriteChannel,
+				Scale:            new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
 			}},
 		},
 	}
@@ -279,6 +317,7 @@ func FuzzDecodeReadChannel(f *testing.F) {
 			Range:           1.5,
 			NegChan:         new(uint16(3)),
 			Scale:           new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
+			Raw:             new(scale.RawReadings{Channel: channel.Key(6)}),
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -304,6 +343,7 @@ func FuzzDecodeReadChannel(f *testing.F) {
 			CJCOffset:        5.5,
 			Units:            v4.TemperatureUnits("C"),
 			Scale:            new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+			Raw:              new(scale.RawReadings{Channel: channel.Key(10)}),
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -348,10 +388,11 @@ func FuzzDecodeReadConfig(f *testing.F) {
 					Range:           8.5,
 					NegChan:         new(uint16(10)),
 					Scale:           new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"))),
+					Raw:             new(scale.RawReadings{Channel: channel.Key(13)}),
 				}},
 			},
-			DeviceScanBacklogWarnOnCount: new(uint32(12)),
-			LjmScanBacklogWarnOnCount:    new(uint32(13)),
+			DeviceScanBacklogWarnOnCount: new(uint32(14)),
+			LjmScanBacklogWarnOnCount:    new(uint32(15)),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -417,6 +458,48 @@ func FuzzDecodeReadConfig(f *testing.F) {
 	})
 }
 
+func FuzzDecodeWriteChannel(f *testing.F) {
+	{
+		seed := v4.WriteChannel{Variant: v4.AnalogWriteChannel{
+			BaseWriteChannel: fullyPopulatedBaseWriteChannel,
+			Scale:            new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
+		}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v4.WriteChannel{Variant: v4.DigitalWriteChannel{BaseWriteChannel: fullyPopulatedBaseWriteChannel}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v4.WriteChannel
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v4.WriteChannel
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
 func FuzzDecodeWriteConfig(f *testing.F) {
 	{
 		seed := v4.WriteConfig{
@@ -427,15 +510,8 @@ func FuzzDecodeWriteConfig(f *testing.F) {
 			StateRate:          telem.Rate(5.5),
 			Channels: []v4.WriteChannel{
 				{Variant: v4.AnalogWriteChannel{
-					BaseWriteChannel: v4.BaseWriteChannel{
-						Key:              "test_7",
-						Disabled:         false,
-						CmdChannel:       channel.Key(10),
-						StateChannel:     channel.Key(11),
-						CmdChannelName:   "test_11",
-						StateChannelName: "test_12",
-						Port:             "test_13",
-					},
+					BaseWriteChannel: fullyPopulatedBaseWriteChannel,
+					Scale:            new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
 				}},
 			},
 		}

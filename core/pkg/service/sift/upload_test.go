@@ -148,6 +148,7 @@ var _ = Describe("Upload", func() {
 		Expect(ok).To(BeTrue())
 		statusOf(ctx, key).Should(SatisfyAll(
 			HaveField("Variant", status.VariantWarning),
+			HaveField("Details.Ended", BeTrue()),
 			HaveField("Message", "Uploaded to Sift without some channels"),
 			HaveField("Description", "Sent 4 samples to asset stand. Sift did not "+
 				"get these channels: channel "+mixed.Name+" holds samples of the "+
@@ -155,6 +156,31 @@ var _ = Describe("Upload", func() {
 		))
 		Expect(server.Points("stand", ch.Name)).To(HaveLen(4))
 		Expect(server.Points("stand", mixed.Name)).To(BeEmpty())
+	})
+
+	It("Should not run an upload again once it ends without some channels", func(
+		ctx SpecContext,
+	) {
+		mixed := createData(ctx)
+		write(ctx, mixed, []telem.TimeStamp{at(1)}, telem.NewSeriesV(1.0))
+		write(ctx, mixed, []telem.TimeStamp{at(2)}, telem.NewSeriesV("open"))
+		stat := execCommand(ctx, dt, t, "upload", map[string]any{
+			"environment": dev.Key,
+			"range":       rng.Key,
+			"channels":    []channel.Key{ch.Key(), mixed.Key()},
+			"asset":       "stand",
+		})
+		Expect(stat.Variant).To(Equal(status.VariantSuccess))
+		key, ok := stat.Details.Data["status"].(string)
+		Expect(ok).To(BeTrue())
+		statusOf(ctx, key).Should(HaveField(
+			"Message",
+			"Uploaded to Sift without some channels",
+		))
+		ended := MustSucceed(uploadStatus(ctx, key))
+		Consistently(func() (sift.UploadStatus, error) {
+			return uploadStatus(ctx, key)
+		}).WithTimeout(time.Second).Should(HaveField("Time", ended.Time))
 	})
 
 	It("Should send the data of the range and make a run of it", func(ctx SpecContext) {
@@ -435,6 +461,7 @@ var _ = Describe("Upload", func() {
 		statusOf(ctx, key).Should(SatisfyAll(
 			HaveField("Variant", status.VariantWarning),
 			HaveField("Message", "Retrying upload to Sift"),
+			HaveField("Details.Ended", BeFalse()),
 			HaveField("Description", ContainSubstring("Sift is down")),
 		))
 		Eventually(advancing(clock, func(g Gomega) {

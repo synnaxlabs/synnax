@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
+	taskversions "github.com/synnaxlabs/synnax/pkg/service/task/versions"
 	xconfig "github.com/synnaxlabs/x/config"
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/override"
@@ -60,12 +61,15 @@ type ServiceConfig struct {
 	// Channel names the record of each scale that an old config held for a channel. A
 	// record takes the name of its task when Channel is nil.
 	//
-	// [REQUIRED when Legacy is set]
+	// [REQUIRED] when Legacy is set.
 	Channel *channel.Service
-	// Scale stores the scales that analog and counter inputs use.
+	// Scale stores the scales that analog and counter inputs and analog outputs use.
 	//
 	// [REQUIRED]
 	Scale *scale.Service
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 }
 
@@ -150,14 +154,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}
 	s.Chassis.OnProjectSet(s.Devices.FollowChassis)
 	if cfg.Legacy != nil {
-		if err = gorp.Migrate(ctx, gorp.MigrateConfig{
-			Instrumentation: cfg.Instrumentation,
-			DB:              cfg.DB,
-			Namespace:       "ni_cutover",
-			Migrations: []gorp.Migration{
-				s.legacyMigration(cfg.Legacy, cfg.Status),
-			},
-		}); !ok(err, nil) {
+		if err = s.cutover(ctx, cfg); !ok(err, nil) {
 			return nil, err
 		}
 	}
@@ -165,6 +162,29 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	return s, nil
+}
+
+// cutover moves the legacy devices into the chassis and device tables. It first brings
+// the stored configs to the shape that the move reads.
+func (s *Service) cutover(ctx context.Context, cfg ServiceConfig) error {
+	for ns, migrations := range configsBeforeFill() {
+		if err := gorp.Migrate(ctx, gorp.MigrateConfig{
+			Instrumentation: cfg.Instrumentation,
+			DB:              cfg.DB,
+			Namespace:       ns,
+			Migrations:      migrations,
+		}); err != nil {
+			return err
+		}
+	}
+	return gorp.Migrate(ctx, gorp.MigrateConfig{
+		Instrumentation: cfg.Instrumentation,
+		DB:              cfg.DB,
+		Namespace:       "ni_cutover",
+		Migrations: []gorp.Migration{
+			s.legacyMigration(cfg.Legacy, cfg.Status),
+		},
+	})
 }
 
 // openTasks opens the config store of each task type of s. It gives each to ok, the
@@ -180,7 +200,7 @@ func (s *Service) openTasks(
 		return err
 	}
 	if s.AnalogWrite, err = config.OpenService(
-		ctx, analogWriteServiceConfig(cfg, s.Devices),
+		ctx, s.analogWriteServiceConfig(cfg),
 	); !ok(err, s.AnalogWrite) {
 		return err
 	}
@@ -190,12 +210,12 @@ func (s *Service) openTasks(
 		return err
 	}
 	if s.DigitalRead, err = config.OpenService(
-		ctx, digitalReadServiceConfig(cfg, s.Devices),
+		ctx, s.digitalReadServiceConfig(cfg),
 	); !ok(err, s.DigitalRead) {
 		return err
 	}
 	if s.DigitalWrite, err = config.OpenService(
-		ctx, digitalWriteServiceConfig(cfg, s.Devices),
+		ctx, s.digitalWriteServiceConfig(cfg),
 	); !ok(err, s.DigitalWrite) {
 		return err
 	}
@@ -222,6 +242,7 @@ func (s *Service) analogReadServiceConfig(
 			analogReadSamplesMigration,
 		},
 		Points:          analogReadPoints,
+		Slots:           s.analogReadSlots,
 		Instrumentation: cfg.Instrumentation,
 		Type:            "ni_analog_read",
 		Rates:           analogReadRates,
@@ -241,8 +262,8 @@ func (s *Service) analogReadServiceConfig(
 			),
 			scaledAnalogInputs,
 		),
-		HashedTables:    append(device.HashedTables(), scale.HashedTables()...),
-		CheckReferences: s.checkScales(scaledAnalogInputs),
+		HashedTables: append(device.HashedTables(), scale.HashedTables()...),
+		CheckUnits:   s.scales.CheckUnitsOf(scaledAnalogInputs),
 		ResolveEntry: func(
 			ctx context.Context,
 			snap gorp.Snapshot,
@@ -265,21 +286,21 @@ func (s *Service) analogReadServiceConfig(
 	}
 }
 
-// analogWriteServiceConfig returns the config of the store of analog write tasks, whose
-// devices the service devices holds.
-func analogWriteServiceConfig(
+// analogWriteServiceConfig returns the config of the store of analog write tasks.
+func (s *Service) analogWriteServiceConfig(
 	cfg ServiceConfig,
-	devices *device.Service,
 ) config.ServiceConfig[AnalogWriteConfig, *AnalogWriteConfig] {
 	return config.ServiceConfig[AnalogWriteConfig, *AnalogWriteConfig]{
 		DB:         cfg.DB,
 		References: analogWriteConfigReferences(),
 		Migrations: []gorp.Migration{
 			v3.AnalogWriteMigration,
+			v4.StageOutputScalesMigration,
 			v4.AnalogWriteMigration,
 			gorp.DanglingMigration(danglingDevices),
 		},
 		Points:          analogWritePoints,
+		Slots:           s.analogWriteSlots,
 		Instrumentation: cfg.Instrumentation,
 		Type:            "ni_analog_write",
 		Rates:           analogWriteRates,
@@ -289,15 +310,34 @@ func analogWriteServiceConfig(
 		SetEntryKey:     (*AnalogWriteConfig).SetKey,
 		PatchEntry:      (*AnalogWriteConfig).Patch,
 		HashEntry:       (*AnalogWriteConfig).HashContent,
-		HashReferences: hashDevices(
-			devices,
-			func(c *AnalogWriteConfig) []AOChannel { return c.Channels },
-			func(ch AOChannel) (*device.Key, bool) {
-				base := ch.Base()
-				return base.Device, base.Disabled
-			},
+		HashReferences: s.hashScales(
+			hashDevices(
+				s.Devices,
+				func(c *AnalogWriteConfig) []AOChannel { return c.Channels },
+				func(ch AOChannel) (*device.Key, bool) {
+					base := ch.Base()
+					return base.Device, base.Disabled
+				},
+			),
+			scaledAnalogOutputs,
 		),
-		HashedTables:  device.HashedTables(),
+		HashedTables: append(device.HashedTables(), scale.HashedTables()...),
+		CheckUnits:   s.scales.CheckUnitsOf(scaledAnalogOutputs),
+		ResolveEntry: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			name string,
+			_, c *AnalogWriteConfig,
+		) (func(context.Context, gorp.Tx) error, error) {
+			list := c.Inline
+			c.Inline = nil
+			return s.liftScales(
+				ctx, snap, cfg.Instrumentation, name, list, analogOutputs(c),
+			)
+		},
+		ImportEntry: taskversions.ImportReplaced(
+			cfg.Status, cfg.Instrumentation, analogOutputsOf, disableAnalogOutput,
+		),
 		ValidateEntry: (*AnalogWriteConfig).Validate,
 	}
 }
@@ -317,6 +357,7 @@ func (s *Service) counterReadServiceConfig(
 			counterReadSamplesMigration,
 		},
 		Points:          counterReadPoints,
+		Slots:           s.counterReadSlots,
 		Instrumentation: cfg.Instrumentation,
 		Type:            "ni_counter_read",
 		Rates:           counterReadRates,
@@ -337,8 +378,8 @@ func (s *Service) counterReadServiceConfig(
 			),
 			scaledCounterInputs,
 		),
-		HashedTables:    append(device.HashedTables(), scale.HashedTables()...),
-		CheckReferences: s.checkScales(scaledCounterInputs),
+		HashedTables: append(device.HashedTables(), scale.HashedTables()...),
+		CheckUnits:   s.scales.CheckUnitsOf(scaledCounterInputs),
 		ResolveEntry: func(
 			ctx context.Context,
 			snap gorp.Snapshot,
@@ -363,9 +404,8 @@ func (s *Service) counterReadServiceConfig(
 
 // digitalReadServiceConfig returns the config of the store of digital read tasks, whose
 // devices the service devices holds.
-func digitalReadServiceConfig(
+func (s *Service) digitalReadServiceConfig(
 	cfg ServiceConfig,
-	devices *device.Service,
 ) config.ServiceConfig[DigitalReadConfig, *DigitalReadConfig] {
 	return config.ServiceConfig[DigitalReadConfig, *DigitalReadConfig]{
 		DB:         cfg.DB,
@@ -377,6 +417,7 @@ func digitalReadServiceConfig(
 			digitalReadSamplesMigration,
 		},
 		Points:          digitalReadPoints,
+		Slots:           s.digitalReadSlots,
 		Instrumentation: cfg.Instrumentation,
 		Type:            "ni_digital_read",
 		Rates:           digitalReadRates,
@@ -387,7 +428,7 @@ func digitalReadServiceConfig(
 		PatchEntry:      (*DigitalReadConfig).Patch,
 		HashEntry:       (*DigitalReadConfig).HashContent,
 		HashReferences: hashDevices(
-			devices,
+			s.Devices,
 			func(c *DigitalReadConfig) []DIChannel { return c.Channels },
 			func(ch DIChannel) (*device.Key, bool) {
 				return ch.Device, ch.Disabled
@@ -406,9 +447,8 @@ func digitalReadServiceConfig(
 
 // digitalWriteServiceConfig returns the config of the store of digital write tasks,
 // whose devices the service devices holds.
-func digitalWriteServiceConfig(
+func (s *Service) digitalWriteServiceConfig(
 	cfg ServiceConfig,
-	devices *device.Service,
 ) config.ServiceConfig[DigitalWriteConfig, *DigitalWriteConfig] {
 	return config.ServiceConfig[DigitalWriteConfig, *DigitalWriteConfig]{
 		DB:         cfg.DB,
@@ -419,6 +459,7 @@ func digitalWriteServiceConfig(
 			gorp.DanglingMigration(danglingDevices),
 		},
 		Points:          digitalWritePoints,
+		Slots:           s.digitalWriteSlots,
 		Instrumentation: cfg.Instrumentation,
 		Type:            "ni_digital_write",
 		Rates:           digitalWriteRates,
@@ -429,13 +470,17 @@ func digitalWriteServiceConfig(
 		PatchEntry:      (*DigitalWriteConfig).Patch,
 		HashEntry:       (*DigitalWriteConfig).HashContent,
 		HashReferences: hashDevices(
-			devices,
+			s.Devices,
 			func(c *DigitalWriteConfig) []DOChannel { return c.Channels },
 			func(ch DOChannel) (*device.Key, bool) {
 				return ch.Device, ch.Disabled
 			},
 		),
-		HashedTables:  device.HashedTables(),
+		HashedTables: device.HashedTables(),
+		ImportEntry: taskversions.ImportReplaced(
+			cfg.Status, cfg.Instrumentation, digitalOutputsOf,
+			func(c *DigitalWriteConfig, i int) { c.Channels[i].Disabled = true },
+		),
 		ValidateEntry: (*DigitalWriteConfig).Validate,
 	}
 }

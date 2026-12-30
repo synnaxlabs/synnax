@@ -16,10 +16,12 @@ import { Cell } from "@/table/cells";
 import type { ConfirmLosses } from "@/table/change";
 import { useChannels } from "@/table/drop/useChannels";
 import type { RowLayout } from "@/table/layout";
+import { Merge } from "@/table/merge";
 import { cellAt } from "@/table/select";
 
 export interface UseProps {
   rows: RowLayout[];
+  merges: Merge.Merges;
   selected: string[];
   /** Whether the table takes drops. */
   enabled: boolean;
@@ -57,6 +59,7 @@ const channelsIn = (items: Haul.Item[]): channel.Key[] =>
  */
 export const use = ({
   rows,
+  merges,
   selected,
   enabled,
   onSelect,
@@ -75,7 +78,7 @@ export const use = ({
 
   const targetsOf = (cell: string | null): string[] => {
     if (cell == null) return NONE;
-    return selected.includes(cell) ? selected : [cell];
+    return selected.includes(cell) ? selected : Merge.allOf(merges, [cell]);
   };
 
   const { onDragOver, onDrop } = Haul.useDrop({

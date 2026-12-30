@@ -97,7 +97,9 @@ import vent from "@/schematic/node/iso/Vent.svg?raw";
 type Point = [key: string, x: number, y: number, side: location.Outer];
 
 interface Drawn
-  extends Omit<CreateParams, "handles">, Pick<Custom.Definition, "name" | "label"> {
+  extends
+    Omit<CreateParams, "handles">,
+    Pick<Custom.Definition, "name" | "label" | "inline"> {
   handles: Point[];
 }
 
@@ -232,6 +234,7 @@ const DRAWN: Record<string, Drawn> = {
   iso_check_valve: {
     name: "Check",
     label: "Check valve",
+    inline: true,
     svg: checkValve,
     handles: [
       ["1", 0.083333, 0.5, "left"],
@@ -273,6 +276,7 @@ const DRAWN: Record<string, Drawn> = {
   iso_electric_regulator: {
     name: "Electric",
     label: "Electric regulator",
+    inline: true,
     svg: electricRegulator,
     handles: [
       ["1", 0.0229885, 0.69565, "left"],
@@ -285,6 +289,7 @@ const DRAWN: Record<string, Drawn> = {
   iso_electric_regulator_motorized: {
     name: "Motorized",
     label: "Electric regulator motorized",
+    inline: true,
     svg: electricRegulatorMotorized,
     handles: [
       ["2", 0.356321, 0.1372549, "left"],
@@ -298,6 +303,7 @@ const DRAWN: Record<string, Drawn> = {
   },
   iso_filter: {
     name: "Filter",
+    inline: true,
     svg: filter,
     handles: [
       ["1", 0.05, 0.5, "left"],
@@ -306,6 +312,7 @@ const DRAWN: Record<string, Drawn> = {
   },
   iso_flame_arrestor: {
     name: "Flame arrestor",
+    inline: true,
     svg: flameArrestor,
     handles: [
       ["1", 0.07575, 0.5, "left"],
@@ -315,6 +322,7 @@ const DRAWN: Record<string, Drawn> = {
   iso_flame_arrestor_detonation: {
     name: "Detonation-proof",
     label: "Flame arrestor (detonation-proof)",
+    inline: true,
     svg: flameArrestorDetonation,
     handles: [
       ["1", 0.03333, 0.5, "left"],
@@ -324,6 +332,7 @@ const DRAWN: Record<string, Drawn> = {
   iso_flame_arrestor_explosion: {
     name: "Explosion-proof",
     label: "Flame arrestor (explosion-proof)",
+    inline: true,
     svg: flameArrestorExplosion,
     handles: [
       ["1", 0.03333, 0.5, "left"],
@@ -333,6 +342,7 @@ const DRAWN: Record<string, Drawn> = {
   iso_flame_arrestor_fire_res: {
     name: "Fire resistant",
     label: "Flame arrestor (fire resistant)",
+    inline: true,
     svg: flameArrestorFireRes,
     handles: [
       ["1", 0.03333, 0.5, "left"],
@@ -342,6 +352,7 @@ const DRAWN: Record<string, Drawn> = {
   iso_flame_arrestor_fire_res_detonation: {
     name: "Fire resistant and detonation-proof",
     label: "Flame arrestor (fire resistant and detonation-proof)",
+    inline: true,
     svg: flameArrestorFireResDetonation,
     handles: [
       ["1", 0.03333, 0.5, "left"],
@@ -357,6 +368,7 @@ const DRAWN: Record<string, Drawn> = {
   },
   iso_flow_straightener: {
     name: "Flow straightener",
+    inline: true,
     svg: flowStraightener,
     handles: [
       ["1", 0.03, 0.5, "left"],
@@ -368,54 +380,63 @@ const DRAWN: Record<string, Drawn> = {
   iso_flowmeter_coriolis: {
     name: "Coriolis",
     label: "Coriolis flowmeter",
+    inline: true,
     svg: flowmeterCoriolis,
     handles: METER,
   },
   iso_flowmeter_electromagnetic: {
     name: "Electromagnetic",
     label: "Electromagnetic flowmeter",
+    inline: true,
     svg: flowmeterElectromagnetic,
     handles: METER,
   },
   iso_flowmeter_float_sensor: {
     name: "Float sensor",
     label: "Float sensor flowmeter",
+    inline: true,
     svg: flowmeterFloatSensor,
     handles: METER,
   },
   iso_flowmeter_general: {
     name: "General",
     label: "General flowmeter",
+    inline: true,
     svg: flowmeterGeneral,
     handles: METER,
   },
   iso_flowmeter_nozzle: {
     name: "Nozzle",
     label: "Nozzle flowmeter",
+    inline: true,
     svg: flowmeterNozzle,
     handles: METER,
   },
   iso_flowmeter_orifice: {
     name: "Orifice",
     label: "Orifice flowmeter",
+    inline: true,
     svg: flowmeterOrifice,
     handles: METER,
   },
   iso_flowmeter_positive_displacement: {
     name: "Positive displacement",
     label: "Positive displacement flowmeter",
+    inline: true,
     svg: flowmeterPositiveDisplacement,
     handles: METER,
   },
   iso_flowmeter_pulse: {
     name: "Pulse",
     label: "Pulse flowmeter",
+    inline: true,
     svg: flowmeterPulse,
     handles: METER,
   },
   iso_flowmeter_ring_piston: {
     name: "Ring piston",
     label: "Ring piston flowmeter",
+    inline: true,
     svg: flowmeterRingPiston,
     handles: [
       ["1", 0.016667, 0.5, "left"],
@@ -427,18 +448,21 @@ const DRAWN: Record<string, Drawn> = {
   iso_flowmeter_turbine: {
     name: "Turbine",
     label: "Turbine flowmeter",
+    inline: true,
     svg: flowmeterTurbine,
     handles: METER,
   },
   iso_flowmeter_variable_area: {
     name: "Variable area",
     label: "Variable area flowmeter",
+    inline: true,
     svg: flowmeterVariableArea,
     handles: METER,
   },
   iso_flowmeter_venturi: {
     name: "Venturi",
     label: "Venturi flowmeter",
+    inline: true,
     svg: flowmeterVenturi,
     handles: [
       ["1", 0.04, 0.5, "left"],
@@ -507,6 +531,7 @@ const DRAWN: Record<string, Drawn> = {
   iso_heater_element: {
     name: "Heater",
     label: "Heater element",
+    inline: true,
     svg: heaterElement,
     handles: [
       ["3", 0.119, 0.0555555556, "top"],
@@ -571,6 +596,7 @@ const DRAWN: Record<string, Drawn> = {
   },
   iso_orifice: {
     name: "Orifice",
+    inline: true,
     svg: orifice,
     handles: [
       ["1", 0.028571, 0.5, "left"],
@@ -580,6 +606,7 @@ const DRAWN: Record<string, Drawn> = {
   iso_orifice_plate: {
     name: "Plate",
     label: "Orifice plate",
+    inline: true,
     svg: orificePlate,
     handles: [
       ["1", 0.03125, 0.5, "left"],
@@ -609,6 +636,7 @@ const DRAWN: Record<string, Drawn> = {
   iso_pump: { name: "Pump", svg: pump, family: "pump", handles: casing(0.03125) },
   iso_regulator: {
     name: "Regulator",
+    inline: true,
     padding: { left: 3, right: 0, top: 3, bottom: 6 },
     svg: regulator,
     handles: [
@@ -619,6 +647,7 @@ const DRAWN: Record<string, Drawn> = {
   },
   iso_regulator_manual: {
     name: "Manual regulator",
+    inline: true,
     svg: regulatorManual,
     handles: [
       ["1", 0.5, 0.022989, "top"],
@@ -683,6 +712,7 @@ const DRAWN: Record<string, Drawn> = {
   },
   iso_static_mixer: {
     name: "Static mixer",
+    inline: true,
     svg: staticMixer,
     handles: [
       ["1", 0.015152, 0.5, "left"],
@@ -693,6 +723,7 @@ const DRAWN: Record<string, Drawn> = {
   },
   iso_strainer: {
     name: "Strainer",
+    inline: true,
     svg: strainer,
     handles: [
       ["1", 0.0606, 0.5, "left"],
@@ -702,6 +733,7 @@ const DRAWN: Record<string, Drawn> = {
   iso_strainer_cone: {
     name: "Cone",
     label: "Strainer cone",
+    inline: true,
     svg: strainerCone,
     handles: [
       ["1", 0.0606, 0.5, "left"],
@@ -792,9 +824,10 @@ export const DEFINITIONS: Record<string, Custom.Definition> = {
     label: "Cylinder",
     spec: createVessel({ width: 240, height: 112, rx: 28, ry: 56 }),
   },
-  ...record.map(DRAWN, ({ name, label, handles, ...rest }) => ({
+  ...record.map(DRAWN, ({ name, label, inline, handles, ...rest }) => ({
     name,
     label,
+    inline,
     spec: create({
       ...rest,
       handles: handles.map(([key, x, y, orientation]) => ({

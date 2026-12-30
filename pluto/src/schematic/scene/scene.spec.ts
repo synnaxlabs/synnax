@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import { schematic } from "@synnaxlabs/client";
-import { Theming } from "@synnaxlabs/lyra/theming";
 import { box, xy } from "@synnaxlabs/x";
 import type { InternalNode } from "@xyflow/react";
 import { describe, expect, it } from "vitest";
@@ -71,7 +70,7 @@ const create = (overrides: Partial<Scene.CreateParams> = {}): Scene.Scene =>
     keepouts: new Map(),
     traces: new Map(),
     starts: new Map(),
-    theme: Theming.themeZ.parse(Theming.SYNNAX_LIGHT),
+    resolveText: () => ({ size: 12, weight: 400 }),
     lines: HANDS,
     ...overrides,
   });
@@ -108,6 +107,18 @@ describe("Scene.create", () => {
       routing: "around",
       keepouts: [{ box: box.translate(name, at), drawing: false }],
     });
+  });
+
+  it("should tell which symbols a pipe runs on through", () => {
+    const check = valve({ spec: { type: "builtin", name: "check_valve" } });
+    const { bodies } = create({
+      configs: new Map([
+        ["a", valve()],
+        ["b", check],
+      ]),
+    });
+    expect(bodies.get("a")?.inline).toBe(false);
+    expect(bodies.get("b")?.inline).toBe(true);
   });
 
   it("should join a line to the ports of its symbols", () => {
