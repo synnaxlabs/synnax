@@ -12,7 +12,8 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Button } from "@synnaxlabs/lyra/button";
 import { computed, renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { box, color, id, notation, text, type xy } from "@synnaxlabs/x";
+import { Tooltip } from "@synnaxlabs/lyra/tooltip";
+import { box, color, id, notation, text, TimeSpan, type xy } from "@synnaxlabs/x";
 import { assertDefined } from "@synnaxlabs/x/testutil";
 import { type ReactElement, Suspense, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -100,8 +101,8 @@ const layoutOf = async (key: table.Key, recorder = canvasTest.record()) => {
   return Layout;
 };
 
-const get = (selector: string): Element => {
-  const el = document.querySelector(selector);
+const get = (selector: string): HTMLElement => {
+  const el = document.querySelector<HTMLElement>(selector);
   assertDefined(el, `${selector} did not render`);
   return el;
 };
@@ -177,7 +178,12 @@ describe("Table layout", () => {
         columns: [{ size: 100 }, { size: 100 }],
       });
       const Layout = await layoutOf(key);
-      await renderThemed(<Layout showIndicators={false} editable={editable} />);
+      await renderThemed(
+        <Tooltip.Config delay={TimeSpan.ZERO}>
+          <Tooltip.Overflow />
+          <Layout showIndicators={false} editable={editable} />
+        </Tooltip.Config>,
+      );
       await expect.poll(() => document.querySelector("#top-left")).not.toBeNull();
     };
 
@@ -198,6 +204,8 @@ describe("Table layout", () => {
         expect(heights).toEqual([40, 40]);
       },
     );
+
+    const tooltip = (): Element | null => document.querySelector(".lyra-tooltip");
 
     const isFirstLineIn = (): boolean => {
       const [first] = linesOf("top-left");
@@ -234,6 +242,53 @@ describe("Table layout", () => {
       expect(lines).toHaveLength(2);
       expect(box.bottom(lines[1])).toBeCloseTo(box.bottom(beside));
     });
+
+    it("should show no part of a line, and all of the text in a tooltip", async () => {
+      await show({});
+      const field = get("#top-left .lyra-text--editable");
+      const shown = box.construct(field);
+      const cut = linesOf("top-left").filter(
+        (line) =>
+          box.top(line) < box.bottom(shown) && box.bottom(line) > box.bottom(shown),
+      );
+      expect(cut).toEqual([]);
+      expect(box.height(shown)).toBeLessThanOrEqual(40);
+      await userEvent.hover(field);
+      await expect.poll(() => tooltip()?.textContent).toBe(LONG);
+    });
+
+    it.each(["p", "h2"] as const)(
+      "should have no tooltip when a line in the size %s fits",
+      async (level) => {
+        await show({ level, texts: ["Tank", ""], size: 36 });
+        const field = get("#top-left .lyra-text--editable");
+        await userEvent.hover(field);
+        expect(field.scrollHeight).toBeLessThanOrEqual(field.clientHeight);
+        expect(tooltip()).toBeNull();
+      },
+    );
+
+    it("should show all of the text during an edit", async () => {
+      await show({ editable: true });
+      const field = get("#top-left .lyra-text--editable");
+      await userEvent.dblClick(field);
+      await expect.element(field).toHaveAttribute("contenteditable", "true");
+      await userEvent.keyboard("{ControlOrMeta>}a{/ControlOrMeta}{ArrowRight}");
+      const last = linesOf("top-left").at(-1);
+      assertDefined(last, "no line");
+      expect(box.bottom(last)).toBeLessThanOrEqual(box.bottom(cellBox("top-left")) + 1);
+    });
+
+    it.each(["Tank", ""])(
+      "should start an edit of %o on a double click beside the text",
+      async (value) => {
+        await show({ editable: true, texts: [value, ""], size: 80 });
+        const cell = get("#top-left");
+        const field = get("#top-left .lyra-text--editable");
+        await userEvent.dblClick(cell, { position: { x: 50, y: 6 } });
+        await expect.element(field).toHaveAttribute("contenteditable", "true");
+      },
+    );
 
     it("should show its first line again after an edit of the last one", async () => {
       await show({ editable: true });

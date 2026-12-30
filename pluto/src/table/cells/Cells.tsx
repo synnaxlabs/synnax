@@ -14,7 +14,7 @@ import { Text as BaseText } from "@synnaxlabs/lyra/text";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { type border, box, color, location } from "@synnaxlabs/x";
-import type { ReactElement } from "react";
+import type { MouseEvent, ReactElement } from "react";
 
 import { Color } from "@/color";
 import { Content } from "@/table/cells/Cell";
@@ -71,18 +71,19 @@ export const Text = ({
   const line = Math.min(lineHeight * base, height);
   // The first line of text at the top, or the last one at the bottom, is level with a
   // number there.
-  const inset = Math.max(0, Math.min(middle, height - middle) - line / 2);
-  const editableStyle = {
-    justifyContent: FLEX[place.x],
-    // Text that does not fit in the height shows its first line.
-    alignItems: `safe ${FLEX[place.y]}`,
-    textAlign: place.x,
-    lineHeight: `${line}px`,
-    paddingTop: place.y === "top" ? inset : 0,
-    paddingBottom: place.y === "bottom" ? inset : 0,
+  const inset =
+    place.y === "center"
+      ? 0
+      : Math.max(0, Math.min(middle, height - middle) - line / 2);
+  const handleDoubleClick = ({ currentTarget }: MouseEvent): void => {
+    if (editable) BaseText.edit(textID(cellKey), currentTarget);
   };
   return (
-    <Content kind="text">
+    <Content
+      kind="text"
+      style={{ alignItems: FLEX[place.y] }}
+      onDoubleClick={handleDoubleClick}
+    >
       <BaseText.Editable
         id={textID(cellKey)}
         level={level}
@@ -90,8 +91,16 @@ export const Text = ({
         weight={weight}
         color={color.cssString(text)}
         onChange={handleValueChange}
-        style={editableStyle}
-        allowDoubleClick={editable}
+        style={{
+          justifyContent: FLEX[place.x],
+          textAlign: place.x,
+          lineHeight: `${line}px`,
+          minHeight: line,
+          marginTop: place.y === "top" ? inset : 0,
+          marginBottom: place.y === "bottom" ? inset : 0,
+        }}
+        lineClamp={Math.max(1, Math.floor((height - inset) / line))}
+        allowDoubleClick={false}
         allowEmpty
         outline={false}
       />
