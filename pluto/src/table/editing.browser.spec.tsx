@@ -83,6 +83,8 @@ interface SetupOptions extends Partial<Table.TableProps> {
   /** The value of the channel. Every readout then shows it. */
   reading?: number;
   count?: number;
+  /** How many rows have a readout. The rest have an empty text. All when absent. */
+  readouts?: number;
   /** The size of the tab. A small one shows only a part of the table. */
   view?: dimensions.Dimensions;
 }
@@ -98,9 +100,19 @@ const setup = async ({
   b1,
   reading,
   count = 3,
+  readouts = count,
   view = { width: 600, height: 400 },
   ...props
 }: SetupOptions = {}) => {
+  const configOf = (row: number): Table.Cell.Config => {
+    if (row === 1 && b1 != null) return b1;
+    if (row > readouts) return table.cellConfigZ.parse({ variant: "text" });
+    return table.cellConfigZ.parse({
+      variant: "readout",
+      units: `u${row}`,
+      channel: reading != null || row === 1 ? channel : 0,
+    });
+  };
   const project = await client.projects.create({ name: id.create() });
   const { key } = await client.tables.create({
     project: project.key,
@@ -114,17 +126,7 @@ const setup = async ({
           config:
             row === 1 && a1 != null ? a1 : { variant: "text", value: `text ${row}` },
         },
-        {
-          key: `b${row}`,
-          config:
-            row === 1 && b1 != null
-              ? b1
-              : {
-                  variant: "readout",
-                  units: `u${row}`,
-                  channel: reading != null || row === 1 ? channel : 0,
-                },
-        },
+        { key: `b${row}`, config: configOf(row) },
       ],
     })),
     columns: [{ size: 100 }, { size: 100 }],
@@ -484,9 +486,10 @@ describe("Table editing", () => {
       dataType: DataType.FLOAT64,
       virtual: true,
     });
-    const copied = Array.from({ length: 60 }, (_, y) => y + 1);
+    const readouts = 60;
+    const copied = Array.from({ length: readouts }, (_, y) => y + 1);
     const start = copied.flatMap((row) => [`a${row}`, `b${row}`]);
-    await setup({ channel, reading: 12.5, count: 1300, start });
+    await setup({ channel, reading: 12.5, count: 1300, readouts, start });
     const copy = (): string[] => {
       const clipboardData = new DataTransfer();
       const init = { clipboardData, bubbles: true, cancelable: true };

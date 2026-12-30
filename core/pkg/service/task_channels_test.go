@@ -120,9 +120,7 @@ var _ = Describe("Channels of a task", Ordered, func() {
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.Channel.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, db, layer.Channel, &ch)
 		return ch
 	}
 
