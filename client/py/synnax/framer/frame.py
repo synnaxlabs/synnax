@@ -30,12 +30,10 @@ from pydantic import BaseModel, Field
 
 import synnax.channel.payload as channel
 from synnax.exceptions import (
-    AccessDenied,
     MultipleFoundError,
     NotFoundError,
     ValidationError,
 )
-from synnax.framer.clock_access import ClockAccess
 from synnax.telem import (
     CrudeSeries,
     DataType,
@@ -79,9 +77,6 @@ class Frame:
     # _paths holds the text that keys each channel of a read by name or path, by channel
     # key.
     _paths: dict[channel.Key, str]
-    # _clock_access tells whether the caller may read a clock whose time the frame
-    # lacks. None for a frame that no timed read made.
-    _clock_access: ClockAccess | None
     # _extremes is True when a sample is the least or the greatest one of a group, so
     # the stamps of the group are not the time of the sample.
     _extremes: bool
@@ -132,7 +127,6 @@ class Frame:
         self.names = {}
         self._times = {}
         self._paths = {}
-        self._clock_access = None
         self._extremes = False
         if isinstance(channels, Frame):
             self.channels = channels.channels
@@ -140,7 +134,6 @@ class Frame:
             self.names = channels.names
             self._times = channels._times
             self._paths = channels._paths
-            self._clock_access = channels._clock_access
             self._extremes = channels._extremes
         elif isinstance(channels, FramePayload):
             self.channels = list(channels.keys)
@@ -168,7 +161,7 @@ class Frame:
     @override
     def __str__(self) -> str:
         # A print asks the Core for nothing.
-        return self._tabulate(check_access=False).__str__()
+        return self.to_df().__str__()
 
     @overload
     def append(self, col_or_frame: channel.Key | str, series: Series) -> None:
@@ -204,7 +197,6 @@ class Frame:
             self._paths.update(col_or_frame._paths)
             for clock, times in col_or_frame._times.items():
                 self._times.setdefault(clock, []).extend(times)
-            self._clock_access = self._clock_access or col_or_frame._clock_access
             self._extremes = self._extremes or col_or_frame._extremes
         else:
             if series is None:
@@ -232,7 +224,7 @@ class Frame:
     @overload
     def __getitem__(self, key: npt.NDArray[np.bool_]) -> DataFrame:
         """Selects the rows of to_df() where the boolean mask is true. The mask has one
-        value for each row of to_df(). When the caller may not read the time of a
+        value for each row of to_df(). When the frame does not hold the time of a
         channel, the result has a RangeIndex.
         """
 
@@ -240,7 +232,7 @@ class Frame:
         self, key: channel.Key | str | npt.NDArray[np.bool_]
     ) -> MultiSeries | DataFrame:
         if not isinstance(key, (channel.Key, str)):
-            return self._tabulate(check_access=False)[key]
+            return self.to_df()[key]
         cols = self._columns(key)
         return MultiSeries(
             [self.series[i] for i, k in enumerate(self.channels) if k in cols]
@@ -303,10 +295,8 @@ class Frame:
         """Gets the time series of one series of the frame, with the same length."""
 
     def time(self, target: channel.Key | str | Series) -> MultiSeries | Series:
-        """Gets the time of a channel by its key or name, or of one series. When the
-        frame lacks the time, the first call asks the Core why, and blocks on it.
+        """Gets the time of a channel by its key or name, or of one series.
 
-        :raises AccessDenied: If the caller may read the channel but not its time.
         :raises NotFoundError: If the frame holds no time for the channel or series:
             the read marked the channel untimed, its stamps are in another frame of the
             read, or the samples came with none, as those of a virtual channel do.
@@ -334,27 +324,10 @@ class Frame:
                 f"The frame holds no time for {name}, because its samples came "
                 "with none"
             )
-        col = next((k for k, s in self.items() if s is series), name)
-        self._check_clock_access(
-            series.clock,
-            self.names.get(col, col) if isinstance(col, channel.Key) else col,
-        )
         raise NotFoundError(
             f"The frame holds no time for {name}. The read marked it untimed, or its "
-            f"stamps are in another frame of the read. If channel {series.clock} is in "
-            "the read, leave it out to get them in this frame"
+            "stamps are in another frame of the read"
         )
-
-    def _check_clock_access(self, clock: int, name: object) -> None:
-        """Raises AccessDenied if the caller may not read the clock, which holds the
-        time of the channel with the name.
-        """
-        if self._clock_access is not None and self._clock_access.denied(clock):
-            raise AccessDenied(
-                f"No access to the time of {name}. Its times are on channel {clock}. "
-                "Ask an administrator for access to that channel. You can still read "
-                f"the values of {name}"
-            )
 
     def to_payload(self) -> FramePayload:
         """Converts the frame to its payload for transport over the network, for
@@ -381,18 +354,9 @@ class Frame:
         the frame is not a column. Channels with different times are joined on time, and
         a cell is blank when its channel has no sample at that time. Integer columns
         with blanks use pandas nullable dtypes, such as Int64. When the frame does not
-        hold the time of a channel, the DataFrame index is a RangeIndex, and the first
-        call asks the Core why, and blocks on it. A min_max reduction gives a RangeIndex
-        too, since the least and the greatest sample of a group are not at its stamps.
-
-        :raises AccessDenied: If the caller may read a channel but not its time. The
-            frame still gives the values of the channel by its key or name.
-        """
-        return self._tabulate(check_access=True)
-
-    def _tabulate(self, *, check_access: bool) -> DataFrame:
-        """Returns the DataFrame of the frame, by position when a channel has no time.
-        With check_access, it raises AccessDenied when the caller may not read one.
+        hold the time of a channel, the DataFrame index is a RangeIndex. A min_max
+        reduction gives a RangeIndex too, since the least and the greatest sample of a
+        group are not at its stamps.
         """
         names = self._column_names()
         if len(names) == 0:
@@ -409,8 +373,6 @@ class Frame:
                 clock_times = self._clock_times(c)
                 if clock_times is None:
                     timed = False
-                    if check_access:
-                        self._check_clock_access(c, names[k])
                     continue
                 times[c] = clock_times
         if not timed:

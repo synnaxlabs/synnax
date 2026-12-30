@@ -107,7 +107,7 @@ describe("Enumeration.Picker", () => {
   };
 
   const createName = (term: string): string =>
-    term === "" ? "New enumeration" : `Create enumeration "${term}"`;
+    term === "" ? "Create enumeration" : `Create enumeration "${term}"`;
 
   const openCreate = async (c: Rendered, term = ""): Promise<void> => {
     await openPicker(c, term);

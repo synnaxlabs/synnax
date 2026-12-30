@@ -30,6 +30,7 @@ from x.lists import normalize
 
 class _CreateRequest(BaseModel):
     tables: list[Table]
+    rename_if_taken: bool = False
 
 
 class _CreateResponse(BaseModel):
@@ -45,13 +46,29 @@ class Client:
         self._client = client
 
     @overload
-    def create(self, *, name: str, project: project_.Key) -> Table: ...
+    def create(
+        self,
+        *,
+        name: str,
+        project: project_.Key,
+        rename_if_taken: bool = ...,
+    ) -> Table: ...
 
     @overload
-    def create(self, tables: Table) -> Table: ...
+    def create(
+        self,
+        tables: Table,
+        *,
+        rename_if_taken: bool = ...,
+    ) -> Table: ...
 
     @overload
-    def create(self, tables: list[Table]) -> list[Table]: ...
+    def create(
+        self,
+        tables: list[Table],
+        *,
+        rename_if_taken: bool = ...,
+    ) -> list[Table]: ...
 
     def create(
         self,
@@ -59,6 +76,7 @@ class Client:
         *,
         name: str = "",
         project: project_.Key | None = None,
+        rename_if_taken: bool = False,
     ) -> Table | list[Table]:
         """Create one or more tables.
 
@@ -68,6 +86,9 @@ class Client:
         :param name: The name of the table to create when ``tables`` is omitted.
         :param project: The key of the project that holds the table when ``tables`` is
             omitted.
+        :param rename_if_taken: Whether a table whose name is taken gets the first
+            free number, such as ``"Overview (1)"``. When False, a taken name raises a
+            ValidationError.
         :returns: The created table, or a list of created tables when ``tables`` is a
             list.
         :raises ValidationError: If a table does not belong to a project.
@@ -75,7 +96,7 @@ class Client:
         is_single = not isinstance(tables, list)
         if tables is None:
             tables = Table(name=name, project=project)
-        req = _CreateRequest(tables=normalize(tables))
+        req = _CreateRequest(tables=normalize(tables), rename_if_taken=rename_if_taken)
         res = self._client.send("/table/create", req, _CreateResponse)
         return res.tables[0] if is_single else res.tables
 

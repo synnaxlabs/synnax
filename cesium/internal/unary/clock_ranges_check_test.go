@@ -39,7 +39,7 @@ type ckRange struct {
 	data    []byte
 }
 
-// ckRanges implements domain.Ranges over a fixed list of ranges in time order. Like
+// ckRanges implements domain.Cursor over a fixed list of ranges in time order. Like
 // the domain iterator, a move that fails keeps the last range it reached.
 type ckRanges struct {
 	all, in []ckRange
@@ -47,7 +47,7 @@ type ckRanges struct {
 	valid   bool
 }
 
-var _ domain.Ranges = (*ckRanges)(nil)
+var _ domain.Cursor = (*ckRanges)(nil)
 
 func (r *ckRanges) SetBounds(b telem.TimeRange) {
 	r.in = r.in[:0]
@@ -66,6 +66,10 @@ func (r *ckRanges) load(pos int) bool {
 	}
 	return r.valid
 }
+
+func (r *ckRanges) SeekFirst(context.Context) bool { return r.load(0) }
+
+func (r *ckRanges) SeekLast(context.Context) bool { return r.load(len(r.in) - 1) }
 
 func (r *ckRanges) SeekGE(_ context.Context, stamp telem.TimeStamp) bool {
 	for i, x := range r.in {
@@ -109,6 +113,8 @@ func (r *ckRanges) Seekable() bool { return false }
 
 // DataType returns the empty type, so the iterator takes the type of its channel.
 func (r *ckRanges) DataType() telem.DataType { return "" }
+
+func (r *ckRanges) Unit() uint16 { return 0 }
 
 func (r *ckRanges) Clock() uint32 {
 	if !r.valid {
@@ -161,8 +167,10 @@ func (ckReader) Close() error { return nil }
 // ckSource implements domain.Source over a fixed list of ranges.
 type ckSource []ckRange
 
-func (s ckSource) OpenCursor(cfg domain.IteratorConfig) domain.Cursor {
-	return domain.NewCursor(&ckRanges{all: s}, cfg.Bounds)
+func (s ckSource) OpenCursor(bounds telem.TimeRange) domain.Cursor {
+	r := &ckRanges{all: s}
+	r.SetBounds(bounds)
+	return r
 }
 
 // ckIndexes gives the index of each clock, and fails the spec on any other clock.
@@ -605,14 +613,5 @@ var _ = Describe("Ranges on two clocks", func() {
 				Expect(multiples()).To(Equal([]uint32{2, 7}))
 			},
 		)
-	})
-
-	Describe("EndAfter", func() {
-		It("Should count the next samples on the index of the current range", func() {
-			it := open(unary.IteratorConfig{})
-			Expect(it.SeekFirst(ctx)).To(BeTrue())
-			Expect(it.Next(ctx, 15*telem.Nanosecond)).To(BeTrue())
-			Expect(it.EndAfter(ctx, 3)).To(Equal(telem.TimeStamp(32)))
-		})
 	})
 })

@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -29,12 +30,25 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
+var _ = Describe("CallsTimeOf", func() {
+	DescribeTable("Should report whether an expression calls time.of",
+		func(expression string, want bool) {
+			Expect(compiler.CallsTimeOf(expression)).To(Equal(want))
+		},
+		Entry("in its code", "return time.of(ai_0)", true),
+		Entry("with spaces", "return time . of ( ai_0 )", true),
+		Entry("in a placeholder", "return f\"at {time.of(ai_0)}\"", true),
+		Entry("in a comment only", "// time.of(ai_0)\nreturn ai_0", false),
+		Entry("in the text of a string only", "return \"time.of(ai_0)\"", false),
+		Entry("of another module", "return uptime.of(ai_0)", false),
+		Entry("with no call", "return ai_0", false),
+	)
+})
+
 var _ = Describe("time.of", func() {
 	create := func(ctx SpecContext, ch channel.Channel) channel.Channel {
 		GinkgoHelper()
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, db, channelSvc, &ch)
 		return ch
 	}
 	// timed creates a stored channel.
@@ -87,7 +101,8 @@ var _ = Describe("time.of", func() {
 		)
 	}
 	body := func(mod compiler.Module) string {
-		fn := MustBeOk(mod.Functions.Find("calculation"))
+		GinkgoHelper()
+		fn := MustBeOK(mod.Functions.Find("calculation"))
 		return fn.Body.Raw
 	}
 
@@ -204,7 +219,7 @@ var _ = Describe("time.of", func() {
 			return ch.Key()
 		})).To(Equal([]channel.Key{a.Key(), b.Key(), a.Key()}))
 		Expect(mod.JoinTimes).To(Equal(set.New(1, 2)))
-		n := MustBeOk(lo.Find(mod.Nodes, func(n ir.Node) bool {
+		n := MustBeOK(lo.Find(mod.Nodes, func(n ir.Node) bool {
 			return n.Type == stljoin.Type
 		}))
 		Expect(n.Inputs.ValueMap()["primary"]).To(BeEquivalentTo(0))

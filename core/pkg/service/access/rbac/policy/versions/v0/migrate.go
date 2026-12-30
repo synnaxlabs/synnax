@@ -95,7 +95,7 @@ func AlreadyMigrated(ctx context.Context, tx gorp.Tx) (bool, error) {
 		return false, errors.Skip(err, query.ErrNotFound)
 	}
 	migrated := bytes.Equal(performed, []byte{1})
-	if err = closer.Close(); err != nil {
+	if err := closer.Close(); err != nil {
 		return false, err
 	}
 	return migrated, nil
@@ -141,7 +141,7 @@ func ReadLegacyMappings(ctx context.Context, tx gorp.Tx) ([]LegacyUserMapping, e
 		err = errors.Wrap(err, "failed to unmarshal legacy permission mapping")
 		return nil, errors.Combine(err, closer.Close())
 	}
-	if err = closer.Close(); err != nil {
+	if err := closer.Close(); err != nil {
 		return nil, err
 	}
 	return mappings, nil

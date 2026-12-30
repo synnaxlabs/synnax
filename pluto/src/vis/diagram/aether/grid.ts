@@ -17,11 +17,8 @@ import { snap } from "@/vis/diagram/snap";
 import { render } from "@/vis/render";
 
 export const gridStateZ = z.object({
-  /**
-   * snap is "none" for a diagram with no snap state, "disabled" while snap is off, and
-   * "enabled" while it snaps.
-   */
-  snap: z.enum(["none", "disabled", "enabled"]),
+  /** snap is whether drags snap to the grid. */
+  snap: z.boolean(),
 });
 
 export type GridState = z.input<typeof gridStateZ>;
@@ -53,18 +50,16 @@ interface Spec {
   opacity: number;
 }
 
-/** DEFAULT_GAP is the gap of the grid of a diagram that does not snap. */
-const DEFAULT_GAP = 20;
+/** PLAIN_GAP is the gap of the grid while drags do not snap to it. */
+const PLAIN_GAP = 20;
 
 /**
  * @returns the dot grids at zoom. While the diagram snaps, it shows the snap grid:
  * major dots that fade out below 50%, and a dot on each grid line that fades in from
  * 100% to 200%. Above 100%, the dots grow with the square root of the zoom.
  */
-const specsOf = (mode: GridState["snap"], zoom: number): Spec[] => {
-  if (mode === "none") return [{ gap: DEFAULT_GAP, size: 1, opacity: 1 }];
-  if (mode === "disabled")
-    return [{ gap: DEFAULT_GAP, size: 1 / Math.max(zoom, 1), opacity: 1 }];
+const specsOf = (snaps: boolean, zoom: number): Spec[] => {
+  if (!snaps) return [{ gap: PLAIN_GAP, size: 1 / Math.max(zoom, 1), opacity: 1 }];
   const k = 1 / Math.sqrt(Math.max(zoom, 1));
   const major = bounds.clamp(bounds.DECIMAL, (zoom - 0.35) / 0.15);
   const minor = bounds.clamp(bounds.DECIMAL, zoom - 1) * 0.75;

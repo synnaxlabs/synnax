@@ -18,6 +18,7 @@ cc_library(
     deps = [
         "//x/cpp/errors",
         "//x/cpp/fs:file",
+        "//x/cpp/json",
         "@nlohmann_json//:json",
     ],
 )

@@ -165,14 +165,40 @@ var _ = Describe("HTTP", func() {
 			),
 			Entry("unary channel create", http.MethodPost, "/api/v1/channel/create"),
 			Entry(
+				"unary installation log retrieve",
+				http.MethodPost,
+				"/api/v1/installation/log/retrieve",
+			),
+			Entry(
+				"unary installation support file",
+				http.MethodPost,
+				"/api/v1/installation/support-file",
+			),
+			Entry(
+				"unary installation restart",
+				http.MethodPost,
+				"/api/v1/installation/restart",
+			),
+			Entry(
 				"unary channel count limited",
 				http.MethodPost,
 				"/api/v1/channel/count-limited",
 			),
 			Entry("unary frame delete", http.MethodPost, "/api/v1/frame/delete"),
+			Entry(
+				"unary frame delete outside ranges",
+				http.MethodPost,
+				"/api/v1/frame/delete/outside-ranges",
+			),
 			Entry("unary frame read", http.MethodPost, "/api/v1/frame/read"),
+			Entry(
+				"unary frame time ranges",
+				http.MethodPost,
+				"/api/v1/frame/times-with-data",
+			),
 			Entry("stream frame writer", http.MethodGet, "/api/v1/frame/write"),
 			Entry("unary task dispatch", http.MethodPost, "/api/v1/task/dispatch"),
+			Entry("unary task provision", http.MethodPost, "/api/v1/task/provision"),
 			Entry("unary rack dispatch", http.MethodPost, "/api/v1/rack/dispatch"),
 			Entry(
 				"unary NI device create",
@@ -228,6 +254,16 @@ var _ = Describe("HTTP", func() {
 				"unary MQTT broker retrieve",
 				http.MethodPost,
 				"/api/v1/mqtt/broker/retrieve",
+			),
+			Entry(
+				"unary Logix controller create",
+				http.MethodPost,
+				"/api/v1/logix/controller/create",
+			),
+			Entry(
+				"unary Logix controller retrieve",
+				http.MethodPost,
+				"/api/v1/logix/controller/retrieve",
 			),
 			Entry(
 				"unary Modbus server create",
@@ -457,6 +493,36 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/ethercat/slave/delete",
 			),
 			Entry(
+				"unary Git remote create",
+				http.MethodPost,
+				"/api/v1/git/remote/create",
+			),
+			Entry(
+				"unary Git remote retrieve",
+				http.MethodPost,
+				"/api/v1/git/remote/retrieve",
+			),
+			Entry(
+				"unary Git remote dispatch",
+				http.MethodPost,
+				"/api/v1/git/remote/dispatch",
+			),
+			Entry(
+				"unary Git remote delete",
+				http.MethodPost,
+				"/api/v1/git/remote/delete",
+			),
+			Entry(
+				"unary Git unit retrieve",
+				http.MethodPost,
+				"/api/v1/git/unit/retrieve",
+			),
+			Entry(
+				"unary Git push",
+				http.MethodPost,
+				"/api/v1/git/push",
+			),
+			Entry(
 				"unary Sift environment create",
 				http.MethodPost,
 				"/api/v1/sift/environment/create",
@@ -497,6 +563,16 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/kafka/cluster/delete",
 			),
 			Entry(
+				"unary Logix controller dispatch",
+				http.MethodPost,
+				"/api/v1/logix/controller/dispatch",
+			),
+			Entry(
+				"unary Logix controller delete",
+				http.MethodPost,
+				"/api/v1/logix/controller/delete",
+			),
+			Entry(
 				"unary Modbus server dispatch",
 				http.MethodPost,
 				"/api/v1/modbus/server/dispatch",
@@ -508,14 +584,14 @@ var _ = Describe("HTTP", func() {
 			),
 			Entry("unary status dispatch", http.MethodPost, "/api/v1/status/dispatch"),
 			Entry(
-				"unary range KV create",
+				"unary range metadata create",
 				http.MethodPost,
-				"/api/v1/range/kv/create",
+				"/api/v1/range/metadata/create",
 			),
 			Entry(
-				"unary range KV retrieve",
+				"unary range metadata retrieve",
 				http.MethodPost,
-				"/api/v1/range/kv/retrieve",
+				"/api/v1/range/metadata/retrieve",
 			),
 			Entry("unary view dispatch", http.MethodPost, "/api/v1/view/dispatch"),
 			Entry(
@@ -528,6 +604,21 @@ var _ = Describe("HTTP", func() {
 				"unary certificate create",
 				http.MethodPost,
 				"/api/v1/certificate/create",
+			),
+			Entry(
+				"unary retention rule create",
+				http.MethodPost,
+				"/api/v1/retention/rule/create",
+			),
+			Entry(
+				"unary retention rule preview",
+				http.MethodPost,
+				"/api/v1/retention/rule/preview",
+			),
+			Entry(
+				"unary retention rule applied",
+				http.MethodPost,
+				"/api/v1/retention/rule/applied",
 			),
 		)
 
@@ -569,6 +660,10 @@ var _ = Describe("HTTP", func() {
 			Entry("arc move", "/arc/move"),
 			Entry("range KV get", "/range/kv/get"),
 			Entry("range KV set", "/range/kv/set"),
+			Entry("range KV create", "/range/kv/create"),
+			Entry("range KV retrieve", "/range/kv/retrieve"),
+			Entry("range KV delete", "/range/kv/delete"),
+			Entry("range KV dispatch", "/range/kv/dispatch"),
 			Entry("status rename", "/status/rename"),
 			Entry("label set", "/label/set"),
 			Entry("label remove", "/label/remove"),
@@ -596,7 +691,7 @@ var _ = Describe("HTTP", func() {
 			app    *fhttp.Router
 			signer svctestutil.Signer
 		)
-		creds := auth.Credentials{Username: "root", Password: "root"}
+		creds := auth.Credentials{Username: "root", Password: "synnax-password"}
 		BeforeEach(func(ctx SpecContext) {
 			node := testutil.NewNode(ctx)
 			signer = svctestutil.NewSigner()
@@ -684,8 +779,11 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/auth/oidc/invite/redeem-password",
 				"",
 				apioidc.RedeemInviteWithPasswordRequest{
-					Token:       "syi_wrong",
-					Credentials: auth.Credentials{Username: "u", Password: "p"},
+					Token: "syi_wrong",
+					Credentials: auth.Credentials{
+						Username: "u",
+						Password: "synnax-password",
+					},
 				},
 			)
 			Expect(string(body)).To(ContainSubstring("invalid credentials"))
@@ -734,9 +832,24 @@ var _ = Describe("HTTP", func() {
 				},
 			),
 			Entry(
+				"password set",
+				"/api/v1/auth/password/set",
+				func() any {
+					return apipassword.SetRequest{
+						Password:        "another-password",
+						CurrentPassword: creds.Password,
+					}
+				},
+			),
+			Entry(
 				"license retrieve",
 				"/api/v1/license/retrieve",
 				func() any { return apilicense.RetrieveRequest{} },
+			),
+			Entry(
+				"installation retrieve",
+				"/api/v1/installation/retrieve",
+				func() any { return struct{}{} },
 			),
 			Entry(
 				"license activate",
@@ -748,6 +861,20 @@ var _ = Describe("HTTP", func() {
 				},
 			),
 		)
+
+		It("Should not set a password without a session", func() {
+			_, body := post(
+				"/api/v1/auth/password/set",
+				"",
+				apipassword.SetRequest{
+					Password:        "another-password",
+					CurrentPassword: creds.Password,
+				},
+			)
+			Expect(
+				string(body),
+			).To(ContainSubstring("no authentication token provided"))
+		})
 
 		It("Should refuse a gated endpoint while no license is active", func() {
 			status, body := post(
@@ -791,7 +918,7 @@ var _ = Describe("HTTP", func() {
 	})
 	Describe("Session cookie", func() {
 		var app *fhttp.Router
-		creds := auth.Credentials{Username: "root", Password: "root"}
+		creds := auth.Credentials{Username: "root", Password: "synnax-password"}
 		BeforeEach(func(ctx SpecContext) { app = openLicensed(ctx, creds) })
 		post := func(path string, headers map[string]string, body any) httptestutil.Response {
 			GinkgoHelper()
@@ -992,6 +1119,20 @@ var _ = Describe("HTTP", func() {
 			Expect(res.StatusCode).To(Equal(http.StatusOK))
 			Expect(res.Cookies()).To(BeEmpty())
 		})
+		DescribeTable(
+			"Should read the cookie beside a cookie that another service on the host set",
+			func(other string) {
+				cookie := loginWithCookie("localhost:9090")
+				headers := withCookie("localhost:9090", cookie)
+				headers["Cookie"] = other + "; " + headers["Cookie"]
+				res := post("/api/v1/auth/session/renew", headers, struct{}{})
+				Expect(res.StatusCode).To(Equal(http.StatusOK), string(res.Body))
+			},
+			Entry("a JSON value", `prefs={"theme":"dark"}`),
+			Entry("a value with a backslash", `path=C:\\data`),
+			Entry("a non-ASCII value", "lang=français"),
+			Entry("no name", "consent"),
+		)
 		It("Should keep the sessions of Cores on different ports apart", func() {
 			first := loginWithCookie("localhost:9090")
 			second := loginWithCookie("localhost:9091")
@@ -1159,7 +1300,7 @@ var _ = Describe("HTTP", func() {
 	})
 	Describe("Credentials", func() {
 		var app *fhttp.Router
-		creds := auth.Credentials{Username: "root", Password: "root"}
+		creds := auth.Credentials{Username: "root", Password: "synnax-password"}
 		BeforeEach(func(ctx SpecContext) { app = openLicensed(ctx, creds) })
 		call := func(path, token string, body, res any) int {
 			GinkgoHelper()
@@ -1286,7 +1427,10 @@ var _ = Describe("HTTP", func() {
 			Expect(call(
 				"/api/v1/auth/password/create",
 				token,
-				apipassword.CreateRequest{Username: "other", Password: "new"},
+				apipassword.CreateRequest{
+					Username: "other",
+					Password: "the-new-password",
+				},
 				nil,
 			)).To(Equal(http.StatusBadRequest))
 		})
@@ -1295,7 +1439,10 @@ var _ = Describe("HTTP", func() {
 			Expect(call(
 				"/api/v1/auth/password/set",
 				token,
-				apipassword.SetRequest{Password: "new", CurrentPassword: "wrong"},
+				apipassword.SetRequest{
+					Password:        "the-new-password",
+					CurrentPassword: "wrong",
+				},
 				nil,
 			)).To(Equal(http.StatusBadRequest))
 			var set apipassword.SetResponse
@@ -1303,7 +1450,7 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/auth/password/set",
 				token,
 				apipassword.SetRequest{
-					Password:        "new",
+					Password:        "the-new-password",
 					CurrentPassword: creds.Password,
 				},
 				&set,
@@ -1314,7 +1461,7 @@ var _ = Describe("HTTP", func() {
 				To(Equal(http.StatusOK))
 			logIn(auth.Proof{Variant: auth.PasswordProof{Credentials: auth.Credentials{
 				Username: creds.Username,
-				Password: "new",
+				Password: "the-new-password",
 			}}})
 		})
 		It("Should delete a rack's keys and end their sessions with the rack", func() {
@@ -1337,7 +1484,7 @@ var _ = Describe("HTTP", func() {
 					"/api/v1/auth/api-key/create",
 					rootToken,
 					apiapikey.CreateRequest{
-						Subject: rack.ResourceIDs([]rack.Key{r.Key})[0],
+						Subject: r.Key.ResourceID(),
 						Name:    "rack",
 					},
 					&created,

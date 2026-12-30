@@ -16,6 +16,7 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         "//x/cpp/errors",
+        "//x/cpp/json",
         "//x/cpp/telem",
         "@googletest//:gtest",
     ],
@@ -29,6 +30,27 @@ cc_test(
         "//x/cpp/defer",
         "//x/cpp/errors",
         "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# Linux only, as it refuses system calls with seccomp.
+cc_library(
+    name = "syscall",
+    testonly = True,
+    hdrs = ["syscall.h"],
+    target_compatible_with = ["@platforms//os:linux"],
+    visibility = ["//visibility:public"],
+    deps = ["@googletest//:gtest"],
+)
+
+cc_test(
+    name = "syscall_test",
+    size = "small",
+    srcs = ["syscall_test.cpp"],
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = [
+        ":syscall",
         "@googletest//:gtest_main",
     ],
 )

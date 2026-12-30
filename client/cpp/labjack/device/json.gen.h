@@ -13,11 +13,8 @@
 
 #include <cstdint>
 #include <string>
-#include <unordered_map>
-#include <variant>
 #include <vector>
 
-#include "client/cpp/channel/json.gen.h"
 #include "client/cpp/labjack/device/types.gen.h"
 #include "client/cpp/rack/key.h"
 #include "client/cpp/status/json.gen.h"
@@ -52,7 +49,6 @@ inline Device Device::parse(x::json::Parser parser) {
         .identifier = parser.field<std::string>("identifier", ""),
         .status = parser.field<std::optional<Status>>("status"),
         .model = parser.field<std::string>("model"),
-        .ports = parse_ports(parser.child("ports")),
     };
 }
 
@@ -66,7 +62,6 @@ inline x::json::json Device::to_json() const {
     j["identifier"] = this->identifier;
     if (this->status.has_value()) j["status"] = this->status->to_json();
     j["model"] = this->model;
-    j["ports"] = ::synnax::labjack::device::to_json(this->ports);
     return j;
 }
 
@@ -162,159 +157,6 @@ inline x::json::json RetrieveResponse::to_json() const {
     j["devices"] = x::json::to_array(this->devices);
     j["seq"] = this->seq;
     return j;
-}
-
-inline T4Ports T4Ports::parse(x::json::Parser parser) {
-    T4Ports result;
-    result.analog_input = parser.field<
-        std::unordered_map<std::string, ::synnax::channel::Key>>(
-        "analog_input",
-        std::unordered_map<std::string, ::synnax::channel::Key>{}
-    );
-    result.analog_output = parser.field<
-        std::unordered_map<std::string, ::synnax::channel::CommandStatePair>>(
-        "analog_output",
-        std::unordered_map<std::string, ::synnax::channel::CommandStatePair>{}
-    );
-    result.digital_input = parser.field<
-        std::unordered_map<std::string, ::synnax::channel::Key>>(
-        "digital_input",
-        std::unordered_map<std::string, ::synnax::channel::Key>{}
-    );
-    result.digital_output = parser.field<
-        std::unordered_map<std::string, ::synnax::channel::CommandStatePair>>(
-        "digital_output",
-        std::unordered_map<std::string, ::synnax::channel::CommandStatePair>{}
-    );
-    result.model = parser.field<std::string>("model");
-    return result;
-}
-
-inline x::json::json T4Ports::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["analog_input"] = this->analog_input;
-    {
-        auto obj = x::json::json::object();
-        for (const auto &[key, item]: this->analog_output)
-            obj[key] = item.to_json();
-        j["analog_output"] = obj;
-    }
-    j["digital_input"] = this->digital_input;
-    {
-        auto obj = x::json::json::object();
-        for (const auto &[key, item]: this->digital_output)
-            obj[key] = item.to_json();
-        j["digital_output"] = obj;
-    }
-    j["model"] = this->model;
-    return j;
-}
-
-inline T7Ports T7Ports::parse(x::json::Parser parser) {
-    T7Ports result;
-    result.mux80_attached = parser.field<bool>("mux80_attached", false);
-    result.analog_input = parser.field<
-        std::unordered_map<std::string, ::synnax::channel::Key>>(
-        "analog_input",
-        std::unordered_map<std::string, ::synnax::channel::Key>{}
-    );
-    result.analog_output = parser.field<
-        std::unordered_map<std::string, ::synnax::channel::CommandStatePair>>(
-        "analog_output",
-        std::unordered_map<std::string, ::synnax::channel::CommandStatePair>{}
-    );
-    result.digital_input = parser.field<
-        std::unordered_map<std::string, ::synnax::channel::Key>>(
-        "digital_input",
-        std::unordered_map<std::string, ::synnax::channel::Key>{}
-    );
-    result.digital_output = parser.field<
-        std::unordered_map<std::string, ::synnax::channel::CommandStatePair>>(
-        "digital_output",
-        std::unordered_map<std::string, ::synnax::channel::CommandStatePair>{}
-    );
-    result.model = parser.field<std::string>("model");
-    return result;
-}
-
-inline x::json::json T7Ports::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["mux80_attached"] = this->mux80_attached;
-    j["analog_input"] = this->analog_input;
-    {
-        auto obj = x::json::json::object();
-        for (const auto &[key, item]: this->analog_output)
-            obj[key] = item.to_json();
-        j["analog_output"] = obj;
-    }
-    j["digital_input"] = this->digital_input;
-    {
-        auto obj = x::json::json::object();
-        for (const auto &[key, item]: this->digital_output)
-            obj[key] = item.to_json();
-        j["digital_output"] = obj;
-    }
-    j["model"] = this->model;
-    return j;
-}
-
-inline T8Ports T8Ports::parse(x::json::Parser parser) {
-    T8Ports result;
-    result.analog_input = parser.field<
-        std::unordered_map<std::string, ::synnax::channel::Key>>(
-        "analog_input",
-        std::unordered_map<std::string, ::synnax::channel::Key>{}
-    );
-    result.analog_output = parser.field<
-        std::unordered_map<std::string, ::synnax::channel::CommandStatePair>>(
-        "analog_output",
-        std::unordered_map<std::string, ::synnax::channel::CommandStatePair>{}
-    );
-    result.digital_input = parser.field<
-        std::unordered_map<std::string, ::synnax::channel::Key>>(
-        "digital_input",
-        std::unordered_map<std::string, ::synnax::channel::Key>{}
-    );
-    result.digital_output = parser.field<
-        std::unordered_map<std::string, ::synnax::channel::CommandStatePair>>(
-        "digital_output",
-        std::unordered_map<std::string, ::synnax::channel::CommandStatePair>{}
-    );
-    result.model = parser.field<std::string>("model");
-    return result;
-}
-
-inline x::json::json T8Ports::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["analog_input"] = this->analog_input;
-    {
-        auto obj = x::json::json::object();
-        for (const auto &[key, item]: this->analog_output)
-            obj[key] = item.to_json();
-        j["analog_output"] = obj;
-    }
-    j["digital_input"] = this->digital_input;
-    {
-        auto obj = x::json::json::object();
-        for (const auto &[key, item]: this->digital_output)
-            obj[key] = item.to_json();
-        j["digital_output"] = obj;
-    }
-    j["model"] = this->model;
-    return j;
-}
-
-inline Ports parse_ports(x::json::Parser parser) {
-    const auto discriminator = parser.field<std::string>("model");
-    if (discriminator == "t4") return T4Ports::parse(parser);
-    if (discriminator == "t7") return T7Ports::parse(parser);
-    if (discriminator == "t8") return T8Ports::parse(parser);
-    parser.field_err("model", "unknown Ports model: " + discriminator);
-    return {};
-}
-
-inline x::json::json to_json(const Ports &value) {
-    return std::visit([](const auto &v) { return v.to_json(); }, value);
 }
 
 }

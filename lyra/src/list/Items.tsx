@@ -14,7 +14,7 @@ import type { ReactNode } from "react";
 
 import { Component } from "@/component";
 import { CSS } from "@/css";
-import { useData } from "@/list/Frame";
+import { type ItemSpec, useData } from "@/list/Frame";
 import type { ItemRenderProp, ItemRenderProps } from "@/list/Item";
 import { ItemsContext, useElementsContext, useScrollContext } from "@/list/scope";
 
@@ -44,6 +44,18 @@ const Slot = Component.memo(
     render({ key: itemKey, index, itemKey, translate }),
 );
 
+// Returns the React key of each item. When two children have one key, React can leave
+// one of them on screen after both go, so an item that repeats a key gets a key of its
+// own.
+const reactKeysOf = <K extends record.Key>(items: ItemSpec<K>[]): record.Key[] => {
+  const seen = new Set<K>();
+  return items.map(({ key, index }) => {
+    if (seen.has(key)) return `${key}-${index}`;
+    seen.add(key);
+    return key;
+  });
+};
+
 const BaseItems = <
   K extends record.Key = record.Key,
   E extends record.Keyed<K> | undefined = record.Keyed<K>,
@@ -57,6 +69,7 @@ const BaseItems = <
   if (scrollRef !== ref)
     throw new Error("List.Items must be inside the List.Scroll of its own List.Frame");
   if (data.length === 0) return emptyContent;
+  const reactKeys = reactKeysOf(items);
   return (
     <div
       ref={itemsRef}
@@ -64,9 +77,9 @@ const BaseItems = <
       style={{ minHeight: totalSize }}
     >
       <ItemsContext value={setElement}>
-        {items.map(({ key, index, translate }) => (
+        {items.map(({ key, index, translate }, i) => (
           <Slot<K>
-            key={key}
+            key={reactKeys[i]}
             itemKey={key}
             index={index}
             translate={translate}

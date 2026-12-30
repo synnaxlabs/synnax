@@ -17,6 +17,7 @@ import { Command } from "@/platform/command";
 const ConnectCommand = Command.create({
   key: "opcua_connect_server",
   name: "Connect OPC UA server",
+  aliases: ["OPCUA", "PLC"],
   icon: <Icon.Logo.OPCUA />,
   useOnSelect: useConnectModal,
   useVisible: () => Access.useCreateGranted(opcua.server.TYPE_RESOURCE_ID),

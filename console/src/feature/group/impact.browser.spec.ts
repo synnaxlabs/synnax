@@ -14,6 +14,7 @@ import {
   group,
   impact,
   NotFoundError,
+  rack,
   resource,
   type Synnax,
   type table,
@@ -22,6 +23,7 @@ import {
   createTestClient,
   failRequests,
   holdChanges,
+  RoleClients,
 } from "@synnaxlabs/client/testutil";
 import { Unreachable } from "@synnaxlabs/freighter";
 import type { Tree as PTree } from "@synnaxlabs/lyra/tree";
@@ -45,6 +47,7 @@ import { Tree } from "@/platform/tree";
 import {
   createResource,
   expandTreeRow,
+  findTreeRootDrop,
   findTreeRow,
   getTreeRow,
   openTreeRowContextMenu,
@@ -103,7 +106,7 @@ const createDeleted = async (
         rows: [
           {
             key: "r",
-            cells: [{ key: "a", config: { variant: "value", channel: deleted.key } }],
+            cells: [{ key: "a", config: { variant: "readout", channel: deleted.key } }],
           },
         ],
       }),
@@ -121,7 +124,7 @@ const shownBy = async (
 ): Promise<channel.Key | undefined> => {
   const { rows } = await reader.tables.retrieve(holder.key);
   const config = rows[0]?.cells[0]?.config;
-  return config?.variant === "value" ? config.channel : undefined;
+  return config?.variant === "readout" ? config.channel : undefined;
 };
 
 const folderResource = (g: group.Group) =>
@@ -131,11 +134,11 @@ const nodeKey = (g: group.Group) => resource.idToString(group.resourceID(g.key))
 
 /**
  * Opens the menu of folder, under parent, and presses the menu item named verb. An open
- * folder that shows no child offers Delete, and any other offers Ungroup.
+ * folder that shows no child offers Delete, and any other offers Delete folder only.
  * @returns the time of the press. Every clock of the dialog starts after it.
  */
 const pressInMenu = async (
-  verb: "Delete" | "Ungroup",
+  verb: "Delete" | "Delete folder only",
   folder: group.Group,
   parent: group.Group,
 ): Promise<number> => {
@@ -232,8 +235,10 @@ const renderChannelTree = async (
 ): Promise<void> => {
   await renderLiveTree({
     client: as,
+    projectClient: client,
     root: channel.TYPE_RESOURCE_ID,
     items: CHANNEL_ITEMS,
+    rootItems: { channel: ChannelFolder },
     listRoot: (c) => [
       Tree.createSource(
         c.groups,
@@ -407,7 +412,7 @@ describe("folder impact dialog", () => {
       const { deleted } = await createDeleted(folder);
       await pressInMenu("Delete", folder, parent);
       const dialog = await screen.findByRole("dialog");
-      expect(within(dialog).getByText(`Delete group ${folder.name}`)).toBeTruthy();
+      expect(within(dialog).getByText(`Delete folder ${folder.name}`)).toBeTruthy();
       const list = await findGroupOf("Older deleted channel");
       expect(list.textContent).toContain(
         pathOf(parent.name, folder.name, deleted.name),
@@ -448,7 +453,7 @@ describe("folder impact dialog", () => {
       // The tree shows the folder open and empty, but the Core holds a channel in it.
       await createChannel(folder);
       await pressInMenu("Delete", folder, parent);
-      await findModalWithText("Failed to delete group");
+      await findModalWithText("Failed to delete folder");
       expect((await client.groups.retrieve({ key: folder.key })).name).toBe(
         folder.name,
       );
@@ -498,7 +503,7 @@ describe("folder impact dialog", () => {
       const folder = await createFolder(parent);
       await createChannel(folder);
       const { deleted, holder } = await createDeleted(folder);
-      await pressInMenu("Ungroup", folder, parent);
+      await pressInMenu("Delete folder only", folder, parent);
       await expectFolderGone(folder);
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       const created = await createChannel(parent, deleted.name);
@@ -511,12 +516,12 @@ describe("folder impact dialog", () => {
       const name = uniqueName("ch");
       const { deleted, holder } = await createDeleted(folder, name);
       await createChannel(parent, name);
-      await pressInMenu("Ungroup", folder, parent);
+      await pressInMenu("Delete folder only", folder, parent);
       const dialog = await screen.findByRole("dialog");
-      expect(within(dialog).getByText(`Ungroup ${folder.name}`)).toBeTruthy();
+      expect(within(dialog).getByText(`Delete folder ${folder.name}`)).toBeTruthy();
       const list = await findGroupOf("Older deleted channel that cannot move");
       expect(list.textContent).toContain(pathOf(parent.name, folder.name, name));
-      const ungroup = await findLastEnabledButton("Ungroup");
+      const ungroup = await findLastEnabledButton("Delete");
       expect(ungroup.className).not.toContain(WARNS);
       fireEvent.click(ungroup);
       await expectFolderGone(folder);
@@ -528,11 +533,11 @@ describe("folder impact dialog", () => {
       const folder = await createFolder(parent);
       const ch = await createChannel(folder);
       const program = await createProgram(pathOf(parent.name, folder.name, ch.name));
-      await pressInMenu("Ungroup", folder, parent);
-      await findDialog(`Ungroup ${folder.name}`);
+      await pressInMenu("Delete folder only", folder, parent);
+      await findDialog(`Delete folder ${folder.name}`);
       const edited = await findGroupOf("Text edited to the new paths");
       await within(edited).findByText(program.name);
-      fireEvent.click(await findLastEnabledButton("Ungroup"));
+      fireEvent.click(await findLastEnabledButton("Delete"));
       await expectFolderGone(folder);
       await waitFor(async () =>
         expect(await textOf(program)).toBe(programText(pathOf(parent.name, ch.name))),
@@ -545,7 +550,7 @@ describe("folder impact dialog", () => {
       const ch = await createChannel(folder);
       await createChannel(parent, ch.name);
       const program = await createProgram(pathOf(parent.name, folder.name, ch.name));
-      await pressInMenu("Ungroup", folder, parent);
+      await pressInMenu("Delete folder only", folder, parent);
       await screen.findByText(
         `A channel named ${ch.name} already exists in the same group`,
       );
@@ -559,14 +564,14 @@ describe("folder impact dialog", () => {
       const name = uniqueName("ch");
       const { holder } = await createDeleted(parent, name);
       const moved = await createChannel(folder, name);
-      await pressInMenu("Ungroup", folder, parent);
+      await pressInMenu("Delete folder only", folder, parent);
       const shows = await findGroupOf("Reconnects to a moved channel");
       await within(shows).findByText(holder.name);
       const replaced = await findGroupOf(
         "Older deleted channel replaced by a moved channel",
       );
       expect(replaced.textContent).toContain(pathOf(parent.name, name));
-      fireEvent.click(await findLastEnabledButton("Ungroup"));
+      fireEvent.click(await findLastEnabledButton("Delete"));
       await expectFolderGone(folder);
       await waitFor(async () => expect(await shownBy(holder)).toBe(moved.key));
     });
@@ -607,7 +612,7 @@ describe("folder impact dialog", () => {
       await renderChannelTree(top);
       const name = uniqueName("folder");
       await renameRow(folder.name, name);
-      await findDialog(`Rename group ${folder.name} to ${name}`);
+      await findDialog(`Rename folder ${folder.name} to ${name}`);
       const edited = await findGroupOf("Text edited to the new paths");
       await within(edited).findByText(program.name);
       fireEvent.click(await findLastEnabledButton("Rename"));
@@ -633,7 +638,7 @@ describe("folder impact dialog", () => {
       fireEvent.click(findLastButton("Rename"));
       await screen.findByText(CHANGED);
       expect(await nameOf(folder)).toBe(other);
-      await findDialog(`Rename group ${other} to ${name}`);
+      await findDialog(`Rename folder ${other} to ${name}`);
       fireEvent.click(await findLastEnabledButton("Rename"));
       await waitFor(async () => expect(await nameOf(folder)).toBe(name));
       await waitFor(async () =>
@@ -677,7 +682,7 @@ describe("folder impact dialog", () => {
       await renameElsewhere(folder, other);
       fireEvent.click(findLastButton("Rename"));
       await screen.findByText(CHANGED);
-      await findDialog(`Rename group ${other} to ${name}`);
+      await findDialog(`Rename folder ${other} to ${name}`);
       expect(changes.held()).toBeGreaterThan(0);
       fireEvent.click(await findLastEnabledButton("Rename"));
       await waitFor(async () => expect(await nameOf(folder)).toBe(name));
@@ -818,7 +823,7 @@ describe("folder impact dialog", () => {
       await renderChannelTree(top);
       await findTreeRow(folder.name);
       dragOnto(getTreeRow(folder.name), getTreeRow(to.name));
-      await findDialog(`Move group ${folder.name} to ${pathOf(top.name, to.name)}`);
+      await findDialog(`Move folder ${folder.name} to ${pathOf(top.name, to.name)}`);
       const edited = await findGroupOf("Text edited to the new paths");
       await within(edited).findByText(program.name);
       fireEvent.click(await findLastEnabledButton("Move"));
@@ -897,7 +902,7 @@ describe("folder impact dialog", () => {
       expect(await retrieveChildGroupKeys(client, group.resourceID(to.key))).toEqual(
         [],
       );
-      await findDialog(`Move group ${other} to ${pathOf(top.name, to.name)}`);
+      await findDialog(`Move folder ${other} to ${pathOf(top.name, to.name)}`);
       fireEvent.click(await findLastEnabledButton("Move"));
       await waitFor(async () =>
         expect(await textOf(program)).toBe(
@@ -920,7 +925,7 @@ describe("folder impact dialog", () => {
       await renameElsewhere(to, other);
       fireEvent.click(findLastButton("Move"));
       await screen.findByText(CHANGED);
-      await findDialog(`Move group ${folder.name} to ${pathOf(top.name, other)}`);
+      await findDialog(`Move folder ${folder.name} to ${pathOf(top.name, other)}`);
       fireEvent.click(await findLastEnabledButton("Move"));
       await waitFor(async () =>
         expect(await textOf(program)).toBe(
@@ -1173,12 +1178,127 @@ describe("folder impact dialog", () => {
       rootID: Device.SCOPE_RESOURCE_ID,
       parentID: group.resourceID(parent.key),
     });
-    fireEvent.click(await screen.findByText("Ungroup"));
+    fireEvent.click(await screen.findByText("Delete folder only"));
     await waitFor(async () =>
       expect(
         await retrieveChildGroupKeys(client, group.resourceID(parent.key)),
       ).toEqual([grandchild.key]),
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+});
+
+describe("folder drop outside a folder row", () => {
+  const roles = new RoleClients(client);
+
+  it("should move a channel in a folder to the top when dropped below the rows", async () => {
+    const top = await createFolder();
+    const from = await createFolder(top);
+    const ch = await createChannel(from);
+    await renderChannelTree(top);
+    await openRow(from.name, ch.name);
+    const area = await findTreeRootDrop();
+    const dataTransfer = new DataTransfer();
+    fireEvent.dragStart(getTreeRow(ch.name), { dataTransfer });
+    await waitFor(() => expect(area.hasAttribute("data-droppable")).toBe(true));
+    fireEvent.dragOver(area, { dataTransfer });
+    fireEvent.drop(area, { dataTransfer });
+    await waitFor(async () =>
+      expect((await client.channels.retrieve(ch.key)).group).toBeUndefined(),
+    );
+  });
+
+  it("should move a channel into the folder of the channel row it drops on", async () => {
+    const top = await createFolder();
+    const from = await createFolder(top);
+    const to = await createFolder(top);
+    const ch = await createChannel(from);
+    const beside = await createChannel(to);
+    await renderChannelTree(top);
+    await openRow(from.name, ch.name);
+    await openRow(to.name, beside.name);
+    dragOnto(getTreeRow(ch.name), getTreeRow(beside.name));
+    await waitFor(async () =>
+      expect((await channelKeysIn(to)).sort()).toEqual([ch.key, beside.key].sort()),
+    );
+  });
+
+  it("should refuse a drop below the rows without permission to move", async () => {
+    const top = await createFolder();
+    const from = await createFolder(top);
+    const ch = await createChannel(from);
+    await renderChannelTree(top, await roles.get("Viewer"));
+    await openRow(from.name, ch.name);
+    const area = await findTreeRootDrop();
+    const dataTransfer = new DataTransfer();
+    fireEvent.dragStart(getTreeRow(ch.name), { dataTransfer });
+    await act(async () => {});
+    fireEvent.dragOver(area, { dataTransfer });
+    expect(area.hasAttribute("data-droppable")).toBe(false);
+    fireEvent.drop(area, { dataTransfer });
+    expect((await client.channels.retrieve(ch.key)).group).toBe(from.key);
+  });
+
+  it("should refuse a drop that leaves the channel in its folder", async () => {
+    const top = await createFolder();
+    const from = await createFolder(top);
+    const ch = await createChannel(from);
+    const beside = await createChannel(from);
+    await renderChannelTree(top);
+    await openRow(from.name, ch.name);
+    await findTreeRow(beside.name);
+    const dataTransfer = new DataTransfer();
+    fireEvent.dragStart(getTreeRow(ch.name), { dataTransfer });
+    await act(async () => {});
+    fireEvent.dragOver(getTreeRow(beside.name), { dataTransfer });
+    expect(getTreeRow(beside.name).hasAttribute("data-drag-over")).toBe(false);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("should refuse a drop of a folder on a channel inside it", async () => {
+    const top = await createFolder();
+    const folder = await createFolder(top);
+    const ch = await createChannel(folder);
+    await renderChannelTree(top);
+    await openRow(folder.name, ch.name);
+    const dataTransfer = new DataTransfer();
+    fireEvent.dragStart(getTreeRow(folder.name), { dataTransfer });
+    await act(async () => {});
+    fireEvent.dragOver(getTreeRow(ch.name), { dataTransfer });
+    expect(getTreeRow(ch.name).hasAttribute("data-drag-over")).toBe(false);
+    fireEvent.drop(getTreeRow(ch.name), { dataTransfer });
+    expect(await retrieveChildGroupKeys(client, group.resourceID(top.key))).toEqual([
+      folder.key,
+    ]);
+  });
+
+  it("should move a rack in a group to the top of the device tree", async () => {
+    const g = await client.groups.create({ scope: "device", name: uniqueName("g") });
+    const r = await client.racks.create({ name: uniqueName("rack") });
+    await client.batch.send(
+      client.groups.moveRequests([rack.resourceID(r.key)], group.resourceID(g.key)),
+    );
+    await renderLiveTree({
+      client,
+      root: Device.SCOPE_RESOURCE_ID,
+      items: { ...Rack.TREE_ITEMS, group: DeviceGroup },
+      rootItems: { device: DeviceGroup },
+      listRoot: (c) => [
+        Tree.createSource(
+          c.groups,
+          { where: { key: { in: [g.key] } } },
+          Tree.toResource("group"),
+        ),
+      ],
+    });
+    await openRow(g.name, r.name);
+    dragOnto(getTreeRow(r.name), await findTreeRootDrop());
+    await waitFor(async () =>
+      expect(
+        (await client.racks.retrieve({ where: { groups: [g.key] } })).map(
+          ({ key }) => key,
+        ),
+      ).toEqual([]),
+    );
   });
 });

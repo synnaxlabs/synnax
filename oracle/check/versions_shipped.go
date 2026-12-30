@@ -56,9 +56,15 @@ func checkShipped(
 		r.fail(Finding{Severity: SeverityError, Message: err.Error()})
 		return
 	}
-	shipped := versions.NewResolver(
-		shippedChains, analyzer.NewStandardFileLoader(release.Root),
-	)
+	check := shippedCheck{
+		report:  r,
+		release: release,
+		shipped: versions.NewResolver(
+			shippedChains, analyzer.NewStandardFileLoader(release.Root),
+		),
+		chains:  chains,
+		current: resolver,
+	}
 	for _, livePath := range slices.Sorted(maps.Keys(shippedChains)) {
 		if removed.Contains(livePath) {
 			continue
@@ -81,43 +87,60 @@ func checkShipped(
 			}
 		}
 		for _, n := range chain.Numbers {
-			current, ok := chains[target]
-			// The release holds shippedPath. A renamed chain's live file is at the new
-			// path.
-			shippedPath := chain.FilePath(n) + ".oracle"
-			filePath := shippedPath
-			if isRenamed && ok {
-				filePath = current.FilePath(n) + ".oracle"
-			}
-			fail := r.shippedFail(release, filePath, shippedPath, livePath, n)
-			if !ok || !slices.Contains(current.Numbers, n) {
-				fail("is gone")
-				continue
-			}
-			ns, targetNS := versions.DepNS(livePath, n), versions.DepNS(target, n)
-			old, now := resolution.NewTable(), resolution.NewTable()
-			if err := shipped.SurfaceInto(old, livePath, n, ns); err != nil {
-				r.fail(Finding{
-					Path:     filePath,
-					Severity: SeverityError,
-					Message: fmt.Sprintf(
-						"%s at %s: %s",
-						shippedPath,
-						release.Tag,
-						err,
-					),
-				})
-				continue
-			}
-			if err := resolver.SurfaceInto(now, target, n, targetNS); err != nil {
-				r.fail(Finding{
-					Path: filePath, Severity: SeverityError, Message: err.Error(),
-				})
-				continue
-			}
-			compareStored(old, now, ns, targetNS, fail)
+			check.version(chain, target, n)
 		}
 	}
+}
+
+// shippedCheck compares the version files of a release with the current ones.
+type shippedCheck struct {
+	report  *GateReport
+	release Release
+	// shipped resolves the chains of the release.
+	shipped *versions.Resolver
+	// chains are the current chains, by live path, and current resolves them.
+	chains  map[string]versions.Chain
+	current *versions.Resolver
+}
+
+// version checks version n of chain, a chain of the release, against the same version
+// of the current chain at target.
+func (c shippedCheck) version(chain versions.Chain, target string, n int) {
+	livePath := chain.LivePath()
+	current, ok := c.chains[target]
+	// The release holds shippedPath. A renamed chain's live file is at the new path.
+	shippedPath := chain.FilePath(n) + ".oracle"
+	filePath := shippedPath
+	if target != livePath && ok {
+		filePath = current.FilePath(n) + ".oracle"
+	}
+	fail := c.report.shippedFail(c.release, filePath, shippedPath, livePath, n)
+	if !ok || !slices.Contains(current.Numbers, n) {
+		fail("is gone")
+		return
+	}
+	ns, targetNS := versions.DepNS(livePath, n), versions.DepNS(target, n)
+	old, now := resolution.NewTable(), resolution.NewTable()
+	if err := c.shipped.SurfaceInto(old, livePath, n, ns); err != nil {
+		c.report.fail(Finding{
+			Path:     filePath,
+			Severity: SeverityError,
+			Message: fmt.Sprintf(
+				"%s at %s: %s",
+				shippedPath,
+				c.release.Tag,
+				err,
+			),
+		})
+		return
+	}
+	if err := c.current.SurfaceInto(now, target, n, targetNS); err != nil {
+		c.report.fail(Finding{
+			Path: filePath, Severity: SeverityError, Message: err.Error(),
+		})
+		return
+	}
+	compareStored(old, now, ns, targetNS, fail)
 }
 
 func (r *GateReport) shippedFail(

@@ -7,8 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <utility>
+
 #include "google/protobuf/empty.pb.h"
 
+#include "client/cpp/common/common.h"
 #include "client/cpp/errors/errors.h"
 #include "client/cpp/rack/proto.gen.h"
 #include "client/cpp/rack/rack.h"
@@ -90,8 +93,7 @@ x::errors::Error
 Client::dispatch(const Key key, const std::vector<Action> &actions) const {
     grpc::rack::DispatchRequest req;
     req.set_key(key);
-    for (const auto &action: actions)
-        req.add_actions(to_json(action).dump());
+    if (const auto err = common::add_actions(req, actions)) return err;
     return this->rack_dispatch_client->send("/rack/dispatch", req).second;
 }
 

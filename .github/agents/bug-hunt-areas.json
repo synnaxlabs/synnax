@@ -19,17 +19,14 @@
   "ts-client": ["client/ts"],
   "ts-x": ["x/ts", "drift", "freighter/ts", "alamos/ts", "arc/ts"],
   "ts-lyra": ["lyra"],
+  "ts-manager": ["manager"],
   "ts-site": ["site"],
   "cpp-driver-ni": [
     "driver/ni",
     ":(exclude)driver/ni/daqmx/nidaqmx.h",
     ":(exclude)driver/ni/syscfg/nisyscfg*.h"
   ],
-  "cpp-driver-labjack": [
-    "driver/labjack",
-    ":(exclude)driver/labjack/ljm/LabJackM*.h",
-    ":(exclude)driver/labjack/ljm/LJM_*.h"
-  ],
+  "cpp-driver-labjack": ["driver/labjack", ":(exclude)driver/labjack/ljm/LabJackM.h"],
   "cpp-driver-io": ["driver/ethercat", "driver/opcua", "driver/modbus", "driver/http"],
   "cpp-driver": [
     "driver",

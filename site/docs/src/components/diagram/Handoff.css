@@ -85,7 +85,7 @@
 
 .handoff-diagram__caption {
     font: 400 12px/16px var(--pluto-font-family);
-    color: var(--pluto-gray-l8);
+    color: var(--site-muted-color);
 }
 
 .handoff-diagram__bar {
@@ -120,7 +120,7 @@
 }
 
 .handoff-diagram__bar--blocked {
-    color: var(--pluto-gray-l8);
+    color: var(--site-muted-color);
     background:
         repeating-linear-gradient(
             -45deg,
@@ -208,7 +208,7 @@
 }
 
 .handoff-diagram__event-result {
-    color: var(--pluto-gray-l8);
+    color: var(--site-muted-color);
 
     & strong {
         font-weight: 500;

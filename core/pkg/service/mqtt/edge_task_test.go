@@ -1007,6 +1007,29 @@ var _ = Describe("Edge task", func() {
 			},
 		)
 
+		It("Should control its command channels as the task", func(ctx SpecContext) {
+			cmdData := createChannels(ctx, telem.Float64T)
+			_, t := start(ctx, edgeConfig(dev, commandTag(
+				createVirtual(ctx, telem.Float64T), cmdData[0],
+			)))
+			// The writer of a command closes at once, so its control state is brief.
+			subjects := make(chan control.Subject, 10)
+			DeferCleanup(framerSvc.OnControlUpdate(
+				func(_ context.Context, u framer.ControlUpdate) {
+					for _, t := range u.Transfers {
+						if t.To != nil && t.To.Resource == cmdData[0].Key() {
+							subjects <- t.To.Subject
+						}
+					}
+				},
+			))
+			host.sendCommand(commandMetric("setpoint", 0, 1.5))
+			Eventually(subjects).Should(Receive(And(
+				HaveField("Name", t.Name),
+				HaveField("Source", framer.SubjectReference(t.ResourceID())),
+			)))
+		})
+
 		It("Should write with the authority of the config", func(ctx SpecContext) {
 			cmdData := createChannels(ctx, telem.Float64T)
 			keys := channel.Keys{cmdData[0].Key()}
@@ -1394,8 +1417,9 @@ var _ = Describe("Edge task", func() {
 			Entry("a broker on another rack",
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
 					cfg := valid(ctx)
-					cfg["device"] = createBroker(ctx, createRack(ctx), broker.port).Key
-					return cfg, "device: broker Test Broker is on another rack"
+					other := createBroker(ctx, createRack(ctx), broker.port)
+					cfg["device"] = other.Key
+					return cfg, "device: broker " + other.Name + " is on another rack"
 				},
 			),
 			Entry("no group", func(ctx context.Context) (msgpack.EncodedJSON, string) {

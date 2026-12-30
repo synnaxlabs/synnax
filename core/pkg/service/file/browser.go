@@ -269,7 +269,7 @@ func readHead(path string) ([]byte, error) {
 		return nil, err
 	}
 	data, err := io.ReadAll(io.LimitReader(f, maxCertificateSize+1))
-	if err = errors.Combine(err, f.Close()); err != nil {
+	if err := errors.Combine(err, f.Close()); err != nil {
 		return nil, err
 	}
 	return data, nil

@@ -55,9 +55,9 @@ func createChannels(ctx SpecContext) {
 			Name: "channel",
 		}),
 	)
-	for k := range channel.LocalKey(9) {
+	for k := range channel.Key(9) {
 		Expect(table.NewCreate().
-			Entry(&channel.Channel{LocalKey: k + 1, Name: "ch"}).
+			Entry(&channel.Channel{RawKey: k + 1, Name: "ch"}).
 			Exec(ctx, db)).To(Succeed())
 	}
 }
@@ -114,7 +114,6 @@ func openEnv(ctx SpecContext, db *gorp.DB) env {
 	e.svc = MustOpen(server.OpenService(ctx, server.ServiceConfig{
 		DB:          db,
 		Status:      e.status,
-		Secret:      e.secret,
 		Certificate: e.certs,
 	}))
 	return e

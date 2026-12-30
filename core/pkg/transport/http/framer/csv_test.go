@@ -518,6 +518,20 @@ var _ = Describe("CSV", func() {
 			Expect(buf.Len()).To(BeZero())
 		})
 
+		It("Should fail a read of a video channel before the first byte", func(
+			ctx SpecContext,
+		) {
+			channels := createChannels(ctx, telem.Float32T, telem.VideoT)
+			var buf bytes.Buffer
+			Expect(csvEncoder.EncodeStream(ctx, &buf, read(ctx, channels...))).To(And(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"cannot hold video: remove channel "+channels[1].Name,
+				)),
+			))
+			Expect(buf.Len()).To(BeZero())
+		})
+
 		It("Should read each column through its own iterator", func(ctx SpecContext) {
 			first := createChannels(ctx, telem.Float32T)
 			second := createChannels(ctx, telem.Float32T)

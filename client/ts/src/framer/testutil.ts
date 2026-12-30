@@ -86,6 +86,7 @@ interface WriterReply {
   end?: TimeStamp;
   clocks?: channel.Key[] | null;
   err?: errors.Payload;
+  unsaved?: boolean;
 }
 
 /**
@@ -109,7 +110,12 @@ export class MockWriterStream {
   }
 
   reply(reply: WriterReply): void {
-    this.replies.push({ end: TimeStamp.ZERO, authorized: true, ...reply });
+    this.replies.push({
+      end: TimeStamp.ZERO,
+      authorized: true,
+      unsaved: false,
+      ...reply,
+    });
     this.wake.resolve();
   }
 
@@ -127,10 +133,6 @@ export class MockWriterStream {
 
   closeSend(): void {
     this.end(new EOF());
-  }
-
-  received(): boolean {
-    return this.replies.length > 0 || this.endErr != null;
   }
 
   async receive(): Promise<unknown> {

@@ -196,6 +196,14 @@ describe("Editable", () => {
     });
   });
 
+  it("should write nothing on a render that shows the same text", () => {
+    const c = render(<Text.Editable value="Hello" onChange={vi.fn()} />);
+    const writes = new MutationObserver(() => {});
+    writes.observe(c.getByText("Hello"), { childList: true });
+    c.rerender(<Text.Editable value="Hello" color={9} onChange={vi.fn()} />);
+    expect(writes.takeRecords()).toEqual([]);
+  });
+
   describe("repainting after a commit", () => {
     it("should keep the committed text while the value prop is stale", () => {
       const { c, text } = renderEditing();
@@ -316,6 +324,20 @@ describe("Editable", () => {
       fireEvent.keyDown(text, { key: "Escape" });
       expect(text.innerText).toBe("Hello");
     });
+  });
+
+  it.each([
+    ["Enter", { isComposing: true }],
+    ["Enter", { keyCode: 229 }],
+    ["Escape", { isComposing: true }],
+  ])("should go on when an input method takes %s (%o)", (key, init) => {
+    const onChange = vi.fn();
+    const { text } = renderEditing(onChange);
+    text.innerText = "World";
+    fireEvent.keyDown(text, { key, ...init });
+    expect(text.getAttribute("contenteditable")).toBe("true");
+    expect(text.innerText).toBe("World");
+    expect(onChange).not.toHaveBeenCalled();
   });
 
   describe("focus", () => {

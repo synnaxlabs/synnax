@@ -112,7 +112,7 @@ var _ = Describe("Config typing", func() {
 			}},
 		}, byName))
 		cfg, ok := out.Configs["n1"].Variant.(v9.ValueElementConfig)
-		Expect(MustBeOk(cfg, ok).Channel).To(HaveValue(BeEquivalentTo(7)))
+		Expect(MustBeOK(cfg, ok).Channel).To(HaveValue(BeEquivalentTo(7)))
 	})
 
 	It("Should decode a segmented edge config", func(ctx SpecContext) {

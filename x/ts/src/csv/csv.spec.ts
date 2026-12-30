@@ -109,7 +109,9 @@ describe("csv", () => {
           "'abc",
           "'-12.5",
         ]) {
-          const [[field = ""] = []] = csv.parseBlock(csv.formatValue(value), ",");
+          const [[field = ""] = []] = csv.parseBlock(csv.formatValue(value), {
+            delimiter: ",",
+          });
           expect(csv.removeFormulaGuard(field)).toBe(value);
         }
       });
@@ -170,7 +172,7 @@ describe("csv", () => {
     });
 
     it("should split only on the delimiter it is given", () => {
-      expect(csv.parseBlock("1,\t10\n2,20", ",")).toEqual([
+      expect(csv.parseBlock("1,\t10\n2,20", { delimiter: "," })).toEqual([
         ["1", "10"],
         ["2", "20"],
       ]);
@@ -227,6 +229,74 @@ describe("csv", () => {
 
     it("should return no rows for empty text", () => {
       expect(csv.parseBlock("")).toEqual([]);
+    });
+
+    describe("quotes that are text", () => {
+      const cases: [string, string, string[][]][] = [
+        [
+          "an inch mark",
+          '1/4" tube\tA\n3/8" tube\tB',
+          [
+            ['1/4" tube', "A"],
+            ['3/8" tube', "B"],
+          ],
+        ],
+        [
+          "an inch mark in one column",
+          '1/4" tube\nTank, upper',
+          [['1/4" tube'], ["Tank", "upper"]],
+        ],
+        ["a quoted word", 'Say "hi" now\tA', [['Say "hi" now', "A"]]],
+        [
+          "a quote at the start that nothing closes",
+          '"A0\tx\n"B1\ty',
+          [
+            ['"A0', "x"],
+            ['"B1', "y"],
+          ],
+        ],
+        [
+          "a quote that closes before the end of the field",
+          '"A" side\tx',
+          [['"A" side', "x"]],
+        ],
+        ["quotes at the end", 'A ""\tx', [['A ""', "x"]]],
+      ];
+      it.each(cases)("should keep %s", (_, text, rows) => {
+        expect(csv.parseBlock(text)).toEqual(rows);
+      });
+    });
+
+    it("should read an empty quoted field as empty", () => {
+      expect(csv.parseBlock('""\tx')).toEqual([["", "x"]]);
+    });
+
+    it("should read each kind of line end as one", () => {
+      const rows = [
+        ["1", "10"],
+        ["2", "20"],
+      ];
+      for (const end of ["\n", "\r\n", "\r"])
+        expect(csv.parseBlock(`1\t10${end}2\t20${end}`)).toEqual(rows);
+    });
+
+    describe("keepEmptyRows", () => {
+      const parse = (text: string) => csv.parseBlock(text, { keepEmptyRows: true });
+
+      it("should keep the place of an empty row", () => {
+        expect(parse("a\tb\r\n\t\r\n\r\nc\td\r\n")).toEqual([
+          ["a", "b"],
+          ["", ""],
+          [""],
+          ["c", "d"],
+        ]);
+      });
+
+      it("should make no row from the line break at the end", () => {
+        expect(parse("a\n")).toEqual([["a"]]);
+        expect(parse("a\n\n")).toEqual([["a"], [""]]);
+        expect(parse("")).toEqual([]);
+      });
     });
   });
 

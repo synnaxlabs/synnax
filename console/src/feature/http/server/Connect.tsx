@@ -7,16 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeSpan, type tls } from "@synnaxlabs/client";
+import { TimeSpan } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
-import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import type { Flux } from "@synnaxlabs/pluto";
-import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Device } from "@/feature/http/device";
@@ -32,11 +30,9 @@ import { testConnection } from "@/feature/http/server/testConnection";
 import { Address } from "@/platform/address";
 import { Analytics } from "@/platform/analytics";
 import { Device as PlatformDevice } from "@/platform/device";
-import { HTTP as PlatformHTTP } from "@/platform/http";
+import { HTTP } from "@/platform/http";
 import { Rack } from "@/platform/rack";
 import { TLS } from "@/platform/tls";
-
-const tlsPath = deep.variant(formPath.transport, "type", "tls");
 
 /** The connect form of a typed HTTP server. Closes with the key of the server. */
 const Connect = ({
@@ -85,7 +81,7 @@ const Connect = ({
       close(get(formPath.key).value);
     },
   });
-  const name = Form.useFieldValue(formPath.name, { ctx: form });
+  const name = Form.useFieldValue(formPath.name, { ctx: form }) || NETWORK_TITLE;
   const rack = Form.useFieldValue(formPath.rack, { ctx: form });
   const reason = Rack.useBlockedReason({
     integration: Device.INTEGRATION_KEY,
@@ -110,7 +106,6 @@ const Connect = ({
               <Address.Field
                 path={formPath.address}
                 defaultPort={transportType === "tls" ? TLS_PORT : PLAINTEXT_PORT}
-                autoFocus
               />
               <Form.TextField
                 path={formPath.basePath}
@@ -118,36 +113,15 @@ const Connect = ({
                 padHelpText={false}
                 inputProps={BASE_PATH_INPUT_PROPS}
               />
-              <Form.Field
-                path={formPath.transport.type}
-                label="Transport"
-                padHelpText={false}
-              >
-                {({ value }) => (
-                  <SelectTransport
-                    value={value}
-                    onChange={(type: tls.TransportType) =>
-                      form.set(
-                        formPath.transport,
-                        type === "tls"
-                          ? { type, serverTrust: { type: "system_roots" } }
-                          : { type },
-                      )
-                    }
-                  />
-                )}
-              </Form.Field>
-              {transportType === "tls" && (
-                <TLS.Field path={tlsPath} rack={rack} name={name} />
-              )}
+              <TLS.TransportButtonsField
+                path={formPath.transport}
+                rack={rack}
+                name={name}
+              />
               <PlatformDevice.RackField integration={Device.INTEGRATION_KEY} />
             </Form.Section>
             <Form.Section title="Authentication">
-              <PlatformHTTP.AuthField
-                path={formPath.auth}
-                rack={rack}
-                name={name || INITIAL_VALUES.name}
-              />
+              <HTTP.AuthField path={formPath.auth} rack={rack} name={name} />
             </Form.Section>
             <HealthCheckSection />
             <Form.Section title="Requests">
@@ -190,10 +164,14 @@ const Connect = ({
   );
 };
 
+const NETWORK_TITLE = "HTTP server";
+
+const HEADER = ["Device", "Connect", NETWORK_TITLE];
+
 export const NETWORK: PlatformDevice.Network = {
   key: Device.INTEGRATION_KEY,
   name: "HTTP",
-  title: "HTTP server",
+  title: NETWORK_TITLE,
   description: "Poll and send messages to an HTTP API.",
   icon: <Icon.Logo.HTTP />,
   make: Device.MAKE,
@@ -207,11 +185,10 @@ export const useConnectModal = PlatformDevice.createConnectModal(
   Device.INTEGRATION_KEY,
 );
 
-const HEADER = ["Device", "Connect", "HTTP server"];
-
 const NAME_INPUT_PROPS = {
   level: "h2",
   variant: "text",
+  autoFocus: true,
   placeholder: "Server name",
   "aria-label": "Name",
 } as const;
@@ -232,10 +209,3 @@ const checkTimeout = (span: TimeSpan): string | null => {
   if (span.greaterThan(TimeSpan.HOUR)) return "Timeout must be 1h or less";
   return null;
 };
-
-const SelectTransport = (props: Select.ButtonsProps<tls.TransportType>) => (
-  <Select.Buttons<tls.TransportType> {...props}>
-    <Select.Item<tls.TransportType> itemKey="tls">TLS</Select.Item>
-    <Select.Item<tls.TransportType> itemKey="plaintext">Plain text</Select.Item>
-  </Select.Buttons>
-);

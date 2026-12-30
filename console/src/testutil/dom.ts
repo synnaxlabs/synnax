@@ -109,6 +109,46 @@ export const openSubmenu = async (name: string): Promise<HTMLElement> => {
   return await screen.findByRole("dialog", { name });
 };
 
+/** An item of an open menu: its label, and whether it leads with an icon. */
+export interface MenuItem {
+  label: string;
+  icon: boolean;
+}
+
+/**
+ * Reads the open context menu, or the open submenu named title, as its groups: the
+ * items between the dividers that show.
+ */
+export const readMenu = (title?: string): MenuItem[][] => {
+  const surface =
+    title == null
+      ? document.querySelector<HTMLElement>(".lyra-menu-context")
+      : screen.getByRole("dialog", { name: title, hidden: true });
+  assertDefined(surface, "no open menu");
+  const groups: MenuItem[][] = [[]];
+  for (const child of Array.from(surface.children)) {
+    if (child.classList.contains("lyra-menu__divider")) {
+      if (getComputedStyle(child).display !== "none") groups.push([]);
+      continue;
+    }
+    const item = child.matches('[role="menuitem"]')
+      ? child
+      : child.querySelector('[role="menuitem"]');
+    if (item == null) continue;
+    const label = item.cloneNode(true) as Element;
+    label.querySelector('[aria-label="shortcut"]')?.remove();
+    groups[groups.length - 1].push({
+      label: (label.textContent ?? "").trim(),
+      icon: item.querySelector(":scope > svg:first-child") != null,
+    });
+  }
+  return groups;
+};
+
+/** Reads the labels of the open context menu or submenu, by group. */
+export const readMenuLabels = (title?: string): string[][] =>
+  readMenu(title).map((group) => group.map(({ label }) => label));
+
 /**
  * Clicks the element with the given text inside an awaited act. Content that suspends
  * inside a synchronous act scope is discarded, so a click that mounts a suspending
@@ -270,14 +310,11 @@ export const getInputTable = (labelText: string): InputTable => {
 export const getSwitchInput = (labelText: string): HTMLInputElement =>
   getBySelector<HTMLInputElement>(getInputItem(labelText), "input[type='checkbox']");
 
-/**
- * Reports whether the pluto select button showing `label` is currently selected.
- * jsdom applies no CSS, so selection must be asserted through the class flip.
- */
+/** Reports whether the select button showing `label` is currently selected. */
 export const isSelectButtonSelected = (label: string): boolean => {
   const el = screen.getByText(label).closest("button");
   if (el == null) throw new Error(`select button "${label}" not found`);
-  return el.className.includes("lyra-context--selected");
+  return el.getAttribute("aria-pressed") === "true";
 };
 
 /**

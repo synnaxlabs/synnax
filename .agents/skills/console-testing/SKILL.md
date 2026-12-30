@@ -154,9 +154,9 @@ did not. See "Live-Core tests" in `docs/agents/testing.md`.
 Every patch to the test environment falls into exactly one of three tiers. Classify by
 **root cause**, not surface shape:
 
-- **Add a missing standard API: legitimate.** jsdom lacks `CSS.escape`, `innerText`,
-  `Blob.prototype.arrayBuffer`; the polyfills in `setuptests.ts` make jsdom _more_
-  standard. This tier is global and fine.
+- **Add a missing standard API: legitimate.** jsdom lacks `innerText`, `DragEvent`, and
+  `scrollIntoView`; the polyfills in `setuptests.ts` make jsdom _more_ standard. This
+  tier is global and fine.
 - **Change what an existing API does: banned.** If a standard API must behave
   differently than it really does for our code to pass, our input is invalid. That is a
   production defect. Fix production and delete the shim. (Real case: a `querySelector`

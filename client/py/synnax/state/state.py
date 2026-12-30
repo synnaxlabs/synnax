@@ -26,6 +26,7 @@ class State:
         keys: MutableMapping[str, channel.Key],
         retriever: channel.Retriever | None = None,
         missing: set[str] | None = None,
+        value: dict[channel.Key, MultiSeries] | None = None,
     ):
         """
         :param keys: The key of each channel that the state reads, keyed by the path
@@ -35,15 +36,18 @@ class State:
             reads it. With none, the state reads only the paths of keys.
         :param missing: The paths that the Core found no channel at. The state adds
             each miss, so a caller that keeps missing asks the Core once for each.
+        :param value: The samples to read, for a state that shares them with another.
+            With none, the state starts with no samples.
         """
         self._keys = keys
         self._missing = set() if missing is None else missing
         self._retriever = retriever
-        self.value = {}
+        self.value = {} if value is None else value
 
     def update(self, frame: Frame) -> None:
         for ch in frame.channels:
-            self.value[self._key(ch) if isinstance(ch, str) else ch] = frame[ch]
+            if len(series := frame[ch]) > 0:
+                self.value[self._key(ch) if isinstance(ch, str) else ch] = series
 
     def __getitem__(self, ch: channel.Key | str) -> MultiSeries:
         return self.value[self._key(ch) if isinstance(ch, str) else ch]

@@ -72,7 +72,6 @@ func openBenchEnv(b *testing.B) benchEnv {
 	calcs := MustSucceed(calculation.OpenService(ctx, calculation.ServiceConfig{
 		DB:      node.DB,
 		Channel: channels,
-		Framer:  node.Framer,
 	}))
 	graph := MustSucceed(calcgraph.Open(ctx, calcgraph.Config{
 		DB:          node.DB,
@@ -155,7 +154,7 @@ func (e benchEnv) writeClocks(
 		ControlSubject: testSubject,
 	}))
 	for i, key := range keys {
-		clock := w.Clocks[key]
+		clock := w.Clocks()[key]
 		first := start + telem.TimeStamp(i)*telem.NanosecondTS
 		fr := benchFrame(channel.Keys{clock, key}, first, count)
 		for j, s := range fr.RawSeries() {

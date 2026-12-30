@@ -47,7 +47,7 @@ var _ = Describe("ImEx", func() {
 
 	Describe("Export", func() {
 		It("Should export a table as a versioned envelope", func(ctx SpecContext) {
-			t := table.Table{Project: &proj.Key, Name: "exported"}
+			t := defaults.Fill(table.Table{Project: &proj.Key, Name: "exported"})
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Create(ctx, &t)
 			})).To(Succeed())
@@ -144,7 +144,7 @@ var _ = Describe("ImEx", func() {
 					{Key: "col-1", Size: 120},
 				}))
 				Expect(configOf(res, "c2").Variant).
-					To(BeAssignableToTypeOf(table.ValueCellConfig{}))
+					To(BeAssignableToTypeOf(table.ReadoutCellConfig{}))
 				Expect(asText(configOf(res, "c1")).Weight).To(Equal(700.0))
 			},
 		)
@@ -188,12 +188,12 @@ var _ = Describe("ImEx", func() {
 		It(
 			"Should preserve table content through export then import",
 			func(ctx SpecContext) {
-				original := table.Table{
+				original := defaults.Fill(table.Table{
 					Project: &proj.Key,
 					Name:    "round-trip",
 					Rows:    []table.Row{row("r0", 42, textCfg("hi"), "c1")},
 					Columns: []table.Column{{Key: "c0", Size: 77}},
-				}
+				})
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.NewWriter(tx).Create(ctx, &original)
 				})).To(Succeed())
@@ -201,7 +201,10 @@ var _ = Describe("ImEx", func() {
 				var id resource.ID
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 					id, err = imexSvc.Import(ctx, tx, WireRoundTrip(env),
-						imex.ImportOptions{Parent: proj.ResourceID()})
+						imex.ImportOptions{
+							Parent:        proj.ResourceID(),
+							RenameIfTaken: true,
+						})
 					return err
 				})).To(Succeed())
 				key := MustSucceed(uuid.Parse(id.Key))
@@ -211,7 +214,7 @@ var _ = Describe("ImEx", func() {
 					Where(table.MatchKeys(key)).
 					Entry(&res).
 					Exec(ctx, db)).To(Succeed())
-				Expect(res.Name).To(Equal("round-trip"))
+				Expect(res.Name).To(Equal("round-trip (1)"))
 				Expect(res.Rows).To(Equal(original.Rows))
 				Expect(res.Columns).To(Equal(original.Columns))
 			},
@@ -221,22 +224,24 @@ var _ = Describe("ImEx", func() {
 			"Should keep a cell's named color only when the Core holds it",
 			func(ctx SpecContext, held bool) {
 				named := color.Named{
-					Name:  "Custom",
-					Light: MustSucceed(xcolor.Parse("#123456")),
+					Name:    "Custom",
+					Project: &proj.Key,
+					Light:   MustSucceed(xcolor.Parse("#123456")),
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return colorSvc.NewWriter(tx).Create(ctx, &named)
 				})).To(Succeed())
 				ref := &color.Ref{Variant: color.NamedRef{Key: named.Key}}
-				cfg := defaults.Fill(table.CellConfig{
-					Variant: table.TextCellConfig{FillColor: ref},
-				})
-				original := table.Table{
+				colored := cell("c1", textCfg(""))
+				colored.FillColor = ref
+				original := defaults.Fill(table.Table{
 					Project: &proj.Key,
 					Name:    "colored",
-					Rows:    []table.Row{row("r0", 30, cfg, "c1")},
+					Rows: []table.Row{
+						{Key: "r0", Size: 30, Cells: []table.Cell{colored}},
+					},
 					Columns: []table.Column{{Key: "c0", Size: 80}},
-				}
+				})
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.NewWriter(tx).Create(ctx, &original)
 				})).To(Succeed())
@@ -249,7 +254,10 @@ var _ = Describe("ImEx", func() {
 				var id resource.ID
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 					id, err = imexSvc.Import(ctx, tx, WireRoundTrip(env),
-						imex.ImportOptions{Parent: proj.ResourceID()})
+						imex.ImportOptions{
+							Parent:        proj.ResourceID(),
+							RenameIfTaken: true,
+						})
 					return err
 				})).To(Succeed())
 				var res table.Table
@@ -257,7 +265,7 @@ var _ = Describe("ImEx", func() {
 					Where(table.MatchKeys(MustSucceed(uuid.Parse(id.Key)))).
 					Entry(&res).
 					Exec(ctx, db)).To(Succeed())
-				fill := asText(configOf(res, "c1")).FillColor
+				fill := cellOf(res, "c1").FillColor
 				if held {
 					Expect(fill).To(Equal(ref))
 				} else {

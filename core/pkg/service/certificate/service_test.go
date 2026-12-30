@@ -686,10 +686,6 @@ var _ = Describe("Service", func() {
 			Expect(certificate.ResourceID(key)).To(Equal(c.ResourceID()))
 			Expect(certificate.ResourceIDs([]certificate.Key{key})).
 				To(Equal([]resource.ID{c.ResourceID()}))
-			Expect(
-				certificate.ResourceIDsFromCertificates([]certificate.Certificate{c}),
-			).
-				To(Equal([]resource.ID{c.ResourceID()}))
 		})
 	})
 
@@ -843,7 +839,7 @@ var _ = Describe("Service", func() {
 				start.Add(-time.Hour),
 				time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC),
 			)), nil)
-			details := MustBeOk(c.Details())
+			details := MustBeOK(c.Details())
 			Expect(details.NotAfter).To(Equal(telem.TimeStampMax))
 			s := e.expiry(ctx, c.Base().Key)
 			Expect(s.Variant).To(Equal(status.VariantSuccess))

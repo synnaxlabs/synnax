@@ -179,7 +179,7 @@ class NIMissingLibraries(HardwareCase):
             [
                 sy.ni.device.Device(
                     identifier="NoLibs",
-                    name="NI Missing Libraries Device",
+                    name=f"NI Missing Libraries Device {uuid4()}",
                     model="NI 9205",
                     resource_name=str(uuid4()),
                     rack=rack.key,

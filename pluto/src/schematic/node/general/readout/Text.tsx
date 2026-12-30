@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { theme } from "@synnaxlabs/lyra/theme";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import type { ReactElement } from "react";
 
@@ -16,6 +17,7 @@ import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
 import { Frame, type KindProps } from "@/schematic/node/general/readout/Frame";
 import { Primitive } from "@/schematic/node/general/readout/primitive";
 import { telem } from "@/telem/aether";
+import { Readout } from "@/vis/readout";
 import { StringValue } from "@/vis/stringValue";
 
 /**
@@ -25,18 +27,12 @@ import { StringValue } from "@/vis/stringValue";
 export const Text = ({ position, ...rest }: KindProps): ReactElement => {
   const {
     nodeKey,
-    config: {
-      channel,
-      stalenessTimeout,
-      level,
-      textColor,
-      strokeColor,
-      fillColor,
-      inlineSize,
-    },
+    look,
+    config: { channel, stalenessTimeout, strokeColor, fillColor, inlineSize },
   } = rest;
   const resolve = Color.useResolve();
-  const theme = Theming.use();
+  const t = Theming.use();
+  const fill = resolve(fillColor);
   const faded = Lens.useFaded(nodeKey);
   const { ref, box } = BasePrimitive.useCanvasBox<HTMLDivElement>(position);
   const { stale, received } = StringValue.use({
@@ -45,10 +41,10 @@ export const Text = ({ position, ...rest }: KindProps): ReactElement => {
     box,
     justify: "center",
     telem: telem.streamChannelStringValue({ channel }),
-    level,
-    color: resolve(textColor) ?? theme.colors.gray.l11,
+    look: { ...look, color: look.color ?? theme.textOn(t, t.colors.gray.l11, fill) },
+    fill,
     stalenessTimeout,
-    placeholder: Primitive.PLACEHOLDER,
+    placeholder: Readout.PLACEHOLDER,
   });
   Lens.useReport(nodeKey, {
     reading: true,
@@ -58,9 +54,10 @@ export const Text = ({ position, ...rest }: KindProps): ReactElement => {
     <Frame
       {...rest}
       stale={stale}
+      missing={!received}
       width={inlineSize ?? Primitive.DEFAULT_WIDTH}
       strokeColor={resolve(strokeColor)}
-      fillColor={resolve(fillColor)}
+      fillColor={fill}
       contentRef={ref}
     />
   );

@@ -163,6 +163,36 @@ export const themeZ = z
 export type ThemeSpec = z.input<typeof themeZ>;
 export type Theme = z.infer<typeof themeZ>;
 
+const isVisible = (fill?: color.Crude): fill is color.Crude =>
+  fill != null && color.opacity(fill) > 0;
+
+const underText = ({ colors }: Theme, fill: color.Crude): color.Color =>
+  color.over(fill, colors.gray.l0, color.opacity(fill));
+
+/**
+ * @returns the color of text on a fill: the given one, or the inverse of the theme when
+ * that reads better.
+ * @param fill - The fill behind the text. The theme shows through one that is not
+ * opaque.
+ */
+export const textOn = (
+  theme: Theme,
+  text: color.Crude,
+  fill?: color.Crude,
+): color.Color =>
+  isVisible(fill)
+    ? color.pickByContrast(underText(theme, fill), text, theme.colors.gray.l0)
+    : color.construct(text);
+
+const MUTED_OPACITY = 0.7;
+
+/** @returns the color of quiet text on a fill, such as units beside a number. */
+export const mutedTextOn = (theme: Theme, fill?: color.Crude): color.Color => {
+  const { l9, l11 } = theme.colors.gray;
+  if (!isVisible(fill)) return l9;
+  return color.over(textOn(theme, l11, fill), underText(theme, fill), MUTED_OPACITY);
+};
+
 /** A color with a value for each theme mode. */
 export interface Pair {
   light: color.Crude;

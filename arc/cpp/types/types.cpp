@@ -51,39 +51,36 @@ std::ostream &operator<<(std::ostream &os, const Params &p) {
     return os << p.to_string();
 }
 
+namespace {
+/// @brief writes the channels of one direction, sorted by index, as label [id: name].
+void write_channels(
+    std::ostream &os,
+    const std::string &label,
+    const std::unordered_map<std::uint32_t, std::string> &channels
+) {
+    std::vector<std::pair<std::uint32_t, std::string>> pairs(
+        channels.begin(),
+        channels.end()
+    );
+    std::ranges::sort(pairs);
+    os << label << " [";
+    bool first = true;
+    for (const auto &[id, name]: pairs) {
+        if (!first) os << ", ";
+        first = false;
+        os << id << ": " << name;
+    }
+    os << "]";
+}
+}
+
 std::string Channels::to_string() const {
     if (this->read.empty() && this->write.empty()) return "(none)";
     std::ostringstream ss;
-    if (!this->read.empty()) {
-        ss << "read [";
-        std::vector<std::pair<uint32_t, std::string>> pairs(
-            this->read.begin(),
-            this->read.end()
-        );
-        std::ranges::sort(pairs);
-        bool first = true;
-        for (const auto &[id, name]: pairs) {
-            if (!first) ss << ", ";
-            first = false;
-            ss << id << ": " << name;
-        }
-        ss << "]";
-    }
+    if (!this->read.empty()) write_channels(ss, "read", this->read);
     if (!this->write.empty()) {
         if (!this->read.empty()) ss << ", ";
-        ss << "write [";
-        std::vector<std::pair<uint32_t, std::string>> pairs(
-            this->write.begin(),
-            this->write.end()
-        );
-        std::ranges::sort(pairs);
-        bool first = true;
-        for (const auto &[id, name]: pairs) {
-            if (!first) ss << ", ";
-            first = false;
-            ss << id << ": " << name;
-        }
-        ss << "]";
+        write_channels(ss, "write", this->write);
     }
     return ss.str();
 }

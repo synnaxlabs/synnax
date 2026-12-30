@@ -8,21 +8,22 @@
 // included in the file licenses/APL.txt.
 
 import { type access, auth, type avatar, user } from "@synnaxlabs/client";
-import { array, binary, deep, errors, verbs } from "@synnaxlabs/x";
+import { binary, deep, errors, verbs } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { Flux } from "@/flux";
+import { flux } from "@/flux/aether";
 
 export type UseDeleteParams = user.Key | user.Key[];
 
 const RESOURCE_NAME = "user";
+const PLURAL_RESOURCE_NAME = "users";
 
 export const { useUpdate: useDelete } = Flux.createUpdate<UseDeleteParams>({
   name: RESOURCE_NAME,
   verbs: verbs.DELETE,
   update: async ({ client, data, onOptimisticComplete }) => {
-    const keys = array.toArray(data);
-    await client.users.delete(keys, {
+    await client.users.delete(data, {
       onOptimistic: async () => await onOptimisticComplete(data),
     });
     return data;
@@ -122,6 +123,7 @@ export const useAvatarSource = avatarQueries.createResultSelector(
   ([a]) => a?.source ?? null,
 );
 
+const passwordZ = auth.password.plaintextZ.shape.password;
 const usernameZ = auth.password.setUsernamePayloadZ.shape.username;
 
 export const formSchema = user.userZ
@@ -139,6 +141,12 @@ export const formSchema = user.userZ
         path: ["password"],
         message: "Password is required",
       });
+    if (password !== "")
+      passwordZ
+        .safeParse(password)
+        .error?.issues.forEach(({ message }) =>
+          ctx.addIssue({ code: "custom", path: ["password"], message }),
+        );
     if (username !== "")
       usernameZ
         .safeParse(username)
@@ -206,6 +214,21 @@ export const { use, useResult, createResultSelector } = Flux.createRetrieve<
     key == null
       ? client.users.current.watch().getCached()
       : client.users.watch(key).getCached(),
+});
+
+export type RetrieveMultipleQuery = {
+  keys: user.Key[];
+};
+
+/** Retrieves users by key, and leaves out the ones that do not exist. */
+export const { useResult: useResultMultiple } = Flux.createRetrieve<
+  RetrieveMultipleQuery,
+  user.User[]
+>({
+  name: PLURAL_RESOURCE_NAME,
+  ...flux.listReads(({ client, query: { keys } }) =>
+    client.users.watch({ where: { key: { in: keys } } }),
+  ),
 });
 
 export const useResultKey = createResultSelector(({ key }) => key);

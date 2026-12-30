@@ -168,3 +168,22 @@ describe("renameElement", () => {
     expect(next).toEqual({ ...doc, edges: [{ ...doc.edges[0], name: "LOX feed" }] });
   });
 });
+
+describe("inheritedColor", () => {
+  it("should return the stroke color of a symbol", () => {
+    const tank = schematic.elementConfigZ.parse({
+      variant: "tank",
+      strokeColor: { type: "fixed", value: "#0000ff" },
+    });
+    expect(Schematic.inheritedColor(tank)).toEqual({
+      type: "fixed",
+      value: [0, 0, 255, 255],
+    });
+  });
+
+  it("should return undefined for a symbol with no stroke", () => {
+    const tank = schematic.elementConfigZ.parse({ variant: "tank" });
+    expect(Schematic.inheritedColor(tank)).toBeUndefined();
+    expect(Schematic.inheritedColor(undefined)).toBeUndefined();
+  });
+});

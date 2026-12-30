@@ -10,7 +10,7 @@
 import type { icd } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
-import { Form as PForm } from "@synnaxlabs/lyra/form";
+import { Form } from "@synnaxlabs/lyra/form";
 import { Text } from "@synnaxlabs/lyra/text";
 import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
@@ -34,9 +34,9 @@ export interface OpenValuesProps {
  * field that it sends with no default and no value.
  */
 export const OpenValues = ({ path, message }: OpenValuesProps): ReactElement | null => {
-  const { set } = PForm.useContext();
+  const { set } = Form.useContext();
   const isPreview = Task.useIsPreview();
-  const bindings = PForm.useFieldValue(path.bindings);
+  const bindings = Form.useFieldValue(path.bindings);
   const fields = writeFields(message);
   const valued = bindings.flatMap((b, i) => {
     const field = fields.find(({ key }) => key === b.field);
@@ -48,7 +48,7 @@ export const OpenValues = ({ path, message }: OpenValuesProps): ReactElement | n
   );
   if (valued.length === 0 && missing.length === 0) return null;
   return (
-    <PForm.Aligned>
+    <Form.Aligned>
       <Flex.Box x wrap>
         {valued.map(({ field, i }) => {
           const valuePath = deep.variant(path.bindings[i], "type", "value").value;
@@ -91,6 +91,6 @@ export const OpenValues = ({ path, message }: OpenValuesProps): ReactElement | n
           </Flex.Box>
         ))}
       </Flex.Box>
-    </PForm.Aligned>
+    </Form.Aligned>
   );
 };

@@ -31,6 +31,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -91,6 +92,7 @@ func openStack(ctx context.Context, rackName string, excluded ...string) stack {
 	lj := MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
 		DB:     db,
 		Status: statusSvc,
+		Scale:  MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
 	}))
 	configs := MustSucceed(config.NewRegistry(slices.Concat(
 		pd.Stores(),
@@ -181,6 +183,49 @@ var _ = Describe("ImEx", Ordered, func() {
 		)
 
 		It(
+			"Should keep the status of each alert in the file",
+			func(ctx SpecContext) {
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return statusSvc.NewWriter(tx).Set(ctx, &status.Status[any]{
+						Key:     "fridge",
+						Variant: status.VariantSuccess,
+						Time:    telem.Now(),
+					})
+				})).To(Succeed())
+				t := &task.Task{
+					Rack: new(testRack.Key),
+					Name: "Fridge alerts",
+					Type: pagerduty.AlertTaskType,
+					Config: msgpack.EncodedJSON{
+						"routing_key": routingKey1,
+						"alerts": []any{
+							map[string]any{
+								"key":       "a1",
+								"status":    "fridge",
+								"component": "pump",
+							},
+						},
+					},
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Create(ctx, t)
+				})).To(Succeed())
+				env := MustSucceed(svc.Export(ctx, db, t.ResourceID()))
+				raw := MustSucceed(json.Marshal(env))
+				var body map[string]any
+				Expect(json.Unmarshal(raw, &body)).To(Succeed())
+				Expect(body["alerts"]).To(HaveLen(1))
+				Expect(body["alerts"]).To(HaveEach(SatisfyAll(
+					HaveKeyWithValue("key", "a1"),
+					HaveKeyWithValue("component", "pump"),
+					HaveKeyWithValue("status", "fridge"),
+				)))
+				again := MustSucceed(svc.Export(ctx, db, t.ResourceID()))
+				Expect(MustSucceed(json.Marshal(again))).To(Equal(raw))
+			},
+		)
+
+		It(
 			"Should export only the version, type, and name of a task with no config",
 			func(ctx SpecContext) {
 				t := &task.Task{
@@ -196,7 +241,7 @@ var _ = Describe("ImEx", Ordered, func() {
 					if err := svc.NewWriter(tx).Create(ctx, t); err != nil {
 						return err
 					}
-					return MustBeOk(configs.Store(t.Type)).Delete(ctx, tx, t.Key)
+					return MustBeOK(configs.Store(t.Type)).Delete(ctx, tx, t.Key)
 				})).To(Succeed())
 
 				env := MustSucceed(svc.Export(ctx, db, t.ResourceID()))
@@ -226,7 +271,9 @@ var _ = Describe("ImEx", Ordered, func() {
 			Expect(json.Unmarshal(raw, &env)).To(Succeed())
 			var id resource.ID
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-				id, err = imexSvc.Import(ctx, tx, env, imex.ImportOptions{})
+				id, err = imexSvc.Import(ctx, tx, env, imex.ImportOptions{
+					RenameIfTaken: true,
+				})
 				return err
 			})).To(Succeed())
 			var imported task.Task
@@ -261,7 +308,7 @@ var _ = Describe("ImEx", Ordered, func() {
 
 				Expect(imported.Key).ToNot(Equal(t.Key))
 				Expect(imported.Rack).To(BeNil())
-				Expect(imported.Name).To(Equal("Round Trip Task"))
+				Expect(imported.Name).To(Equal("Round Trip Task (1)"))
 				Expect(imported.Type).To(Equal(pagerduty.AlertTaskType))
 				Expect(imported.Config).To(HaveKeyWithValue("routing_key", routingKey1))
 				Expect(imported.Config).To(HaveKeyWithValue("auto_start", true))

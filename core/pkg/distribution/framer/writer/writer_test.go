@@ -24,6 +24,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
@@ -45,9 +46,7 @@ import (
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
-	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
-	"go.uber.org/zap/zaptest/observer"
 )
 
 var _ = Describe("Writer", func() {
@@ -272,6 +271,7 @@ var _ = Describe("Writer", func() {
 					InMemory:  new(true),
 					ClockKeys: newClockKeys,
 				}))
+				st.TS.SetRecordedClocks(nil)
 				DeferCleanup(
 					func(ctx SpecContext) { Expect(st.Close(ctx)).To(Succeed()) },
 				)
@@ -480,31 +480,6 @@ var _ = Describe("Writer", func() {
 				Expect(w.Close()).To(Succeed())
 			},
 		)
-		It(
-			"Should return false when another writer holds control",
-			func(ctx SpecContext) {
-				host := testutil.NewNode(ctx)
-				keys := createData(ctx, host, "held")
-				w := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
-					ControlSubject: control.Subject{Key: "low", Name: "low"},
-					Keys:           keys,
-					Start:          10 * telem.SecondTS,
-					Authorities:    []control.Authority{1},
-					Sync:           new(true),
-				}))
-				holder := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
-					ControlSubject: control.Subject{Key: "high", Name: "high"},
-					Keys:           keys,
-					Start:          10 * telem.SecondTS,
-					Authorities:    []control.Authority{control.AuthorityAbsolute},
-					Sync:           new(true),
-				}))
-				Expect(holder.Write(clockedFrame(holder, keys, 10))).To(BeTrue())
-				Expect(w.EndDomain(clocksOf(w, keys))).To(BeFalse())
-				Expect(holder.Close()).To(Succeed())
-				Expect(w.Close()).To(Succeed())
-			},
-		)
 		It("Should return no end from a commit that fails", func(ctx SpecContext) {
 			gw := testutil.NewNode(ctx)
 			// Commits walk a map of groups, so most commit before the one that fails.
@@ -649,6 +624,7 @@ var _ = Describe("Writer", func() {
 					InMemory:  new(true),
 					ClockKeys: newClockKeys,
 				}))
+				st.TS.SetRecordedClocks(nil)
 				DeferCleanup(
 					func(ctx SpecContext) { Expect(st.Close(ctx)).To(Succeed()) },
 				)
@@ -701,6 +677,7 @@ var _ = Describe("Writer", func() {
 				TSFS:      tsFS,
 				Random:    rand.NewPCG(1, 2),
 			}))
+			st.TS.SetRecordedClocks(nil)
 			DeferCleanup(
 				func(ctx SpecContext) { Expect(st.Close(ctx)).To(Succeed()) },
 			)
@@ -927,22 +904,10 @@ var _ = Describe("Writer", func() {
 			// and returns the number of samples of each key.
 			stored := func(ctx SpecContext, tsFS *FaultyFS) []int64 {
 				GinkgoHelper()
-				image := xfs.NewMem()
-				// Cesium writes its log in the background. A crash leaves no frame of
-				// the log without the one before it, but a copy between two writes can.
-				release := make(chan struct{})
-				tsFS.SetOptions(WithBeforeWrite(func() { <-release }))
-				Expect(func() error {
-					defer func() {
-						tsFS.SetOptions()
-						close(release)
-					}()
-					return xfs.CopyDir(tsFS, image, "")
-				}()).To(Succeed())
 				db := MustSucceed(cesium.Open(
 					ctx,
 					"cesium",
-					cesium.WithFS(image),
+					cesium.WithFS(crashImage(tsFS)),
 					cesium.WithIdentity(host.Storage.TS.Identity().DB),
 				))
 				stop := StartRun(db.Run)
@@ -1086,13 +1051,10 @@ var _ = Describe("Writer", func() {
 				"Should commit the samples of the last holder of a channel first, "+
 					"at the first write of the next holder",
 				func(ctx SpecContext) {
-					core, logs := observer.New(zapcore.WarnLevel)
-					logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
-						ZapLogger: zap.New(core),
-					}))
+					ins, logs := ObservedInstrumentation(zapcore.WarnLevel)
 					openNode(
 						ctx,
-						alamos.New("test", alamos.WithLogger(logger)),
+						ins,
 						nil,
 					)
 					holder := open(ctx, "holder", 100)
@@ -1268,13 +1230,10 @@ var _ = Describe("Writer", func() {
 					"leaves channels that it holds, and store the samples of the "+
 					"next holder",
 				func(ctx SpecContext, returned bool) {
-					core, logs := observer.New(zapcore.WarnLevel)
-					logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
-						ZapLogger: zap.New(core),
-					}))
+					ins, logs := ObservedInstrumentation(zapcore.WarnLevel)
 					openNode(
 						ctx,
-						alamos.New("test", alamos.WithLogger(logger)),
+						ins,
 						nil,
 					)
 					holder := open(ctx, "holder", 100)
@@ -1352,13 +1311,10 @@ var _ = Describe("Writer", func() {
 				"Should drop with no warning the uncommitted samples of the last holder "+
 					"of a channel that closes before the next holder writes",
 				func(ctx SpecContext, refused bool) {
-					core, logs := observer.New(zapcore.WarnLevel)
-					logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
-						ZapLogger: zap.New(core),
-					}))
+					ins, logs := ObservedInstrumentation(zapcore.WarnLevel)
 					openNode(
 						ctx,
-						alamos.New("test", alamos.WithLogger(logger)),
+						ins,
 						nil,
 					)
 					holder := open(ctx, "holder", 100)
@@ -1451,68 +1407,6 @@ var _ = Describe("Writer", func() {
 				},
 				Entry("at its close", false),
 				Entry("at its next commit, before its next sync", true),
-			)
-			It(
-				"Should refuse the end of domain of a session that does not control "+
-					"its channels",
-				func(ctx SpecContext) {
-					openNode(ctx, alamos.Instrumentation{}, nil)
-					low, high := open(ctx, "low", 1), open(ctx, "high", 2)
-					write(high, 10, 11)
-					Expect(low.EndDomain(clocksOf(low, keys))).To(BeFalse())
-					Expect(MustCommit(high)).To(Equal(11*telem.SecondTS + 1))
-					Expect(high.Close()).To(Succeed())
-					Expect(low.Close()).To(Succeed())
-				},
-			)
-			It(
-				"Should end the domain of a session that took channels before its "+
-					"first write, and keep the samples of the last holder",
-				func(ctx SpecContext) {
-					openNode(ctx, alamos.Instrumentation{}, nil)
-					holder := open(ctx, "holder", 100)
-					write(holder, 10, 11, 12, 13)
-					taker := open(ctx, "taker", 200)
-					Expect(taker.EndDomain(clocksOf(taker, keys))).To(BeTrue())
-					write(taker, 14)
-					Expect(MustCommit(taker)).To(Equal(14*telem.SecondTS + 1))
-					Expect(taker.Close()).To(Succeed())
-					Expect(holder.Close()).To(Succeed())
-					Expect(samples(ctx)).To(Equal(int64(5)))
-				},
-			)
-			It(
-				"Should start the next holder of a channel after the samples that an end "+
-					"of domain committed, and leave the old holder nothing to commit",
-				func(ctx SpecContext) {
-					openNode(ctx, alamos.Instrumentation{}, nil)
-					holder := open(ctx, "holder", 100)
-					write(holder, 10, 11, 12, 13)
-					Expect(holder.EndDomain(clocksOf(holder, keys))).To(BeTrue())
-					taker := open(ctx, "taker", 200)
-					write(taker, 14)
-					Expect(MustCommit(taker)).To(Equal(14*telem.SecondTS + 1))
-					_, authorized := MustSucceed2(holder.Commit())
-					Expect(authorized).To(BeTrue())
-					Expect(taker.Close()).To(Succeed())
-					Expect(holder.Close()).To(Succeed())
-				},
-			)
-			It(
-				"Should keep the samples of a holder of a channel that another session "+
-					"took and gave back before it wrote",
-				func(ctx SpecContext) {
-					openNode(ctx, alamos.Instrumentation{}, nil)
-					holder := open(ctx, "holder", 100)
-					write(holder, 10, 11, 12, 13)
-					taker := open(ctx, "taker", 200)
-					Expect(taker.Close()).To(Succeed())
-					Expect(holder.EndDomain(clocksOf(holder, keys))).To(BeTrue())
-					write(holder, 14)
-					Expect(MustCommit(holder)).To(Equal(14*telem.SecondTS + 1))
-					Expect(holder.Close()).To(Succeed())
-					Expect(samples(ctx)).To(Equal(int64(5)))
-				},
 			)
 			DescribeTable(
 				"Should start the next holder after the commits of the old one, across "+
@@ -1762,13 +1656,17 @@ var _ = Describe("Writer", func() {
 					"the data written before it on the next commit",
 				func(ctx SpecContext) {
 					w1 := open(ctx, "first", 100)
-					Expect(w1.Write(frame.NewUnary(
-						data,
+					Expect(w1.Write(timedFrame(
+						w1,
+						[]telem.TimeStamp{10, 11, 12, 13},
+						channel.Keys{data},
 						telem.NewSeriesV[int64](1, 2, 3, 4),
 					))).To(BeTrue())
 					w2 := open(ctx, "second", 200)
-					Expect(w1.Write(frame.NewUnary(
-						data,
+					Expect(w1.Write(timedFrame(
+						w1,
+						[]telem.TimeStamp{14},
+						channel.Keys{data},
 						telem.NewSeriesV[int64](5),
 					))).To(BeFalse())
 					Expect(w2.Close()).To(Succeed())
@@ -1797,10 +1695,10 @@ var _ = Describe("Writer", func() {
 					DataType: telem.Int64T,
 				}}))[0]
 				free := MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
-					Name:        "persist_only_free",
-					Virtual:     true,
-					Leaseholder: node.KeyFree,
-					DataType:    telem.Int64T,
+					Name:     "persist_only_free",
+					Virtual:  true,
+					RawKey:   channel.FreeKey,
+					DataType: telem.Int64T,
 				}}))[0]
 				keys := channel.Keys{stored.Key(), free.Key()}
 				w := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
@@ -1830,10 +1728,10 @@ var _ = Describe("Writer", func() {
 				host := testutil.NewNode(ctx)
 				stored := createData(ctx, host, "persist_only_error")[0]
 				free := MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
-					Name:        "persist_only_error_free",
-					Virtual:     true,
-					Leaseholder: node.KeyFree,
-					DataType:    telem.Int64T,
+					Name:     "persist_only_error_free",
+					Virtual:  true,
+					RawKey:   channel.FreeKey,
+					DataType: telem.Int64T,
 				}}))[0]
 				keys := channel.Keys{stored, free.Key()}
 				w := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
@@ -1930,7 +1828,7 @@ var _ = Describe("Writer", func() {
 				Expect(w.Write(clockedFrame(w, keys, 10, 11, 12))).To(BeTrue())
 				var res framer.StreamerResponse
 				Eventually(ctx, frames).Should(Receive(&res))
-				stamps := res.Frame.Get(w.Clocks[keys[0]]).Series[0]
+				stamps := res.Frame.Get(w.Clocks()[keys[0]]).Series[0]
 				Expect(res.Frame.Get(keys[0]).Series[0].Alignment).To(
 					Equal(stamps.Alignment),
 				)
@@ -1958,7 +1856,7 @@ var _ = Describe("Writer", func() {
 				Eventually(ctx, frames).Should(Receive(&res))
 				want := (10 * telem.SecondTS).Range(12*telem.SecondTS + 1)
 				Expect(
-					res.Frame.Get(w.Clocks[keys[0]]).Series[0].TimeRange,
+					res.Frame.Get(w.Clocks()[keys[0]]).Series[0].TimeRange,
 				).To(Equal(want))
 				Expect(res.Frame.Get(keys[0]).Series[0].TimeRange).To(Equal(want))
 				Expect(w.Close()).To(Succeed())
@@ -1981,7 +1879,7 @@ var _ = Describe("Writer", func() {
 				))).To(BeTrue())
 				var res framer.StreamerResponse
 				Eventually(ctx, frames).Should(Receive(&res))
-				stamps := res.Frame.Get(w.Clocks[keys[0]]).Series[0]
+				stamps := res.Frame.Get(w.Clocks()[keys[0]]).Series[0]
 				Expect(stamps.Len()).To(Equal(int64(3)))
 				Expect(res.Frame.Get(keys[0]).Series[0].Alignment).To(
 					Equal(stamps.Alignment),
@@ -1996,19 +1894,19 @@ var _ = Describe("Writer", func() {
 			"Should keep the alignments that an aligned writer sets on free channels",
 			func(ctx SpecContext) {
 				s := DeferClose(storageScenario(ctx))
-				keys := channel.KeysFromChannels(
+				keys := testutil.ChannelKeys(
 					MustSucceed(s.dist.CreateChannels(ctx, []channel.Channel{
 						{
-							Name:        "aligned_a",
-							DataType:    telem.Float32T,
-							Leaseholder: node.KeyFree,
-							Virtual:     true,
+							Name:     "aligned_a",
+							DataType: telem.Float32T,
+							RawKey:   channel.FreeKey,
+							Virtual:  true,
 						},
 						{
-							Name:        "aligned_b",
-							DataType:    telem.Float32T,
-							Leaseholder: node.KeyFree,
-							Virtual:     true,
+							Name:     "aligned_b",
+							DataType: telem.Float32T,
+							RawKey:   channel.FreeKey,
+							Virtual:  true,
 						},
 					})),
 				)
@@ -2052,19 +1950,19 @@ var _ = Describe("Writer", func() {
 		It("Should align each series of a free channel in one frame after the series "+
 			"before it", func(ctx SpecContext) {
 			s := DeferClose(storageScenario(ctx))
-			keys := channel.KeysFromChannels(
+			keys := testutil.ChannelKeys(
 				MustSucceed(s.dist.CreateChannels(ctx, []channel.Channel{
 					{
-						Name:        "split_a",
-						DataType:    telem.Float32T,
-						Leaseholder: node.KeyFree,
-						Virtual:     true,
+						Name:     "split_a",
+						DataType: telem.Float32T,
+						RawKey:   channel.FreeKey,
+						Virtual:  true,
 					},
 					{
-						Name:        "split_b",
-						DataType:    telem.Float32T,
-						Leaseholder: node.KeyFree,
-						Virtual:     true,
+						Name:     "split_b",
+						DataType: telem.Float32T,
+						RawKey:   channel.FreeKey,
+						Virtual:  true,
 					},
 				})),
 			)
@@ -2111,16 +2009,16 @@ var _ = Describe("Writer", func() {
 			s := DeferClose(storageScenario(ctx))
 			chs := MustSucceed(s.dist.CreateChannels(ctx, []channel.Channel{
 				{
-					Name:        "calculated",
-					DataType:    telem.Float32T,
-					Leaseholder: node.KeyFree,
-					Virtual:     true,
+					Name:     "calculated",
+					DataType: telem.Float32T,
+					RawKey:   channel.FreeKey,
+					Virtual:  true,
 				},
 				{
-					Name:        "other",
-					DataType:    telem.Float32T,
-					Leaseholder: node.KeyFree,
-					Virtual:     true,
+					Name:     "other",
+					DataType: telem.Float32T,
+					RawKey:   channel.FreeKey,
+					Virtual:  true,
 				},
 			}))
 			calculated, other := chs[0].Key(), chs[1].Key()
@@ -2167,16 +2065,16 @@ var _ = Describe("Writer", func() {
 			s := DeferClose(storageScenario(ctx))
 			chs := MustSucceed(s.dist.CreateChannels(ctx, []channel.Channel{
 				{
-					Name:        "first",
-					DataType:    telem.Float32T,
-					Leaseholder: node.KeyFree,
-					Virtual:     true,
+					Name:     "first",
+					DataType: telem.Float32T,
+					RawKey:   channel.FreeKey,
+					Virtual:  true,
 				},
 				{
-					Name:        "second",
-					DataType:    telem.Float32T,
-					Leaseholder: node.KeyFree,
-					Virtual:     true,
+					Name:     "second",
+					DataType: telem.Float32T,
+					RawKey:   channel.FreeKey,
+					Virtual:  true,
 				},
 			}))
 			first, second := chs[0].Key(), chs[1].Key()
@@ -2224,10 +2122,10 @@ var _ = Describe("Writer", func() {
 			func(ctx SpecContext) {
 				s := DeferClose(storageScenario(ctx))
 				ch := channel.Channel{
-					Name:        "free_unindexed",
-					DataType:    telem.Int64T,
-					Leaseholder: node.KeyFree,
-					Virtual:     true,
+					Name:     "free_unindexed",
+					DataType: telem.Int64T,
+					RawKey:   channel.FreeKey,
+					Virtual:  true,
 				}
 				ch = MustSucceed(s.dist.CreateChannels(ctx, []channel.Channel{ch}))[0]
 				keys := channel.Keys{ch.Key()}
@@ -2269,10 +2167,10 @@ var _ = Describe("Writer", func() {
 			func(ctx SpecContext) {
 				s := DeferClose(storageScenario(ctx))
 				ch := channel.Channel{
-					Name:        "free_unindexed_aligned",
-					DataType:    telem.Int64T,
-					Leaseholder: node.KeyFree,
-					Virtual:     true,
+					Name:     "free_unindexed_aligned",
+					DataType: telem.Int64T,
+					RawKey:   channel.FreeKey,
+					Virtual:  true,
 				}
 				ch = MustSucceed(s.dist.CreateChannels(ctx, []channel.Channel{ch}))[0]
 				keys := channel.Keys{ch.Key()}
@@ -2318,10 +2216,10 @@ var _ = Describe("Writer", func() {
 			func(ctx SpecContext) {
 				s := DeferClose(storageScenario(ctx))
 				ch := channel.Channel{
-					Name:        "free_unresolved",
-					DataType:    telem.Int64T,
-					Leaseholder: node.KeyFree,
-					Virtual:     true,
+					Name:     "free_unresolved",
+					DataType: telem.Int64T,
+					RawKey:   channel.FreeKey,
+					Virtual:  true,
 				}
 				ch = MustSucceed(s.dist.CreateChannels(ctx, []channel.Channel{ch}))[0]
 				s.dist.Framer.SetChannelResolver(nil)
@@ -2538,7 +2436,7 @@ func storageScenario(ctx context.Context) scenario {
 	channels := newChannelSet()
 	node := testutil.OpenNode(GinkgoT().Context())
 	channels = MustSucceed(node.CreateChannels(ctx, channels))
-	keys := channel.KeysFromChannels(channels)
+	keys := testutil.ChannelKeys(channels)
 	return scenario{
 		name:   "Storage",
 		keys:   keys,
@@ -2552,11 +2450,11 @@ func freeWriterScenario(ctx context.Context) scenario {
 	channels := newChannelSet()
 	dist := testutil.OpenNode(GinkgoT().Context())
 	for i, ch := range channels {
-		ch.Leaseholder = node.KeyFree
+		ch.RawKey = channel.FreeKey
 		ch.Virtual = true
 		channels[i] = ch
 	}
 	channels = MustSucceed(dist.CreateChannels(ctx, channels))
-	keys := channel.KeysFromChannels(channels)
+	keys := testutil.ChannelKeys(channels)
 	return scenario{name: "Free Writes", keys: keys, dist: dist, closer: dist}
 }

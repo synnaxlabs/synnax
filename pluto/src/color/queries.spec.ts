@@ -158,6 +158,41 @@ describe("queries", () => {
       expect(result.current.slice(0, 2)).toEqual([undefined, undefined]);
     });
 
+    it("should not render again when the colors load and no reference is named", async () => {
+      const client = createTestClient();
+      const wrapper = await createAsyncSynnaxWrapper({ client });
+      const refs: color.Ref[] = [{ type: "fixed", value: xcolor.construct("#FF0000") }];
+      let renders = 0;
+      const { result } = renderHook(
+        () => {
+          renders++;
+          return Color.useValues(refs);
+        },
+        { wrapper },
+      );
+      const before = renders;
+      const list = renderHook(() => Color.useResultList({}), { wrapper });
+      await waitFor(() => expect(list.result.current.variant).toBe("success"));
+      expect(renders).toBe(before);
+      expect(result.current).toEqual([xcolor.construct("#FF0000")]);
+    });
+
+    it("should give the value of a named color that replaces a fixed one", async () => {
+      const named = await createNamed();
+      const { result, rerender } = renderHook(
+        (ref: color.Ref) => Color.useValues([ref]),
+        {
+          wrapper,
+          initialProps: { type: "fixed", value: xcolor.construct("#FF0000") },
+        },
+      );
+      expect(result.current).toEqual([xcolor.construct("#FF0000")]);
+      rerender({ type: "named", key: named.key });
+      await waitFor(() =>
+        expect(result.current).toEqual([xcolor.construct(named.light)]),
+      );
+    });
+
     it("should give the values in the order of the references, with repeated keys", async () => {
       const [a, b] = await Promise.all([
         remote.colors.create({ name: `color-${id.create()}`, light: "#112233" }),
@@ -209,9 +244,12 @@ describe("queries", () => {
         expect(result.current.data?.map((c) => c.key)).toEqual([inside.key]),
       );
       const before = renders;
-      await act(async () => await renameRemotely(outside.key, "Outside"));
-      await act(async () => await renameRemotely(inside.key, "Inside"));
-      await waitFor(() => expect(result.current.data?.[0]?.name).toBe("Inside"));
+      const renamed = `Inside ${id.create()}`;
+      await act(
+        async () => await renameRemotely(outside.key, `Outside ${id.create()}`),
+      );
+      await act(async () => await renameRemotely(inside.key, renamed));
+      await waitFor(() => expect(result.current.data?.[0]?.name).toBe(renamed));
       expect(renders).toBe(before + 1);
     });
   });
@@ -224,8 +262,9 @@ describe("queries", () => {
         { wrapper },
       );
       expect(result.current).toEqual(named);
-      await act(async () => await renameRemotely(named.key, "Anomaly"));
-      await waitFor(() => expect(result.current.name).toBe("Anomaly"));
+      const renamed = `Anomaly ${id.create()}`;
+      await act(async () => await renameRemotely(named.key, renamed));
+      await waitFor(() => expect(result.current.name).toBe(renamed));
     });
   });
 
@@ -237,9 +276,10 @@ describe("queries", () => {
         { wrapper },
       );
       expect(result.current).toEqual([a, b]);
-      await act(async () => await renameRemotely(a.key, "Anomaly"));
+      const renamed = `Anomaly ${id.create()}`;
+      await act(async () => await renameRemotely(a.key, renamed));
       await waitFor(() =>
-        expect(result.current.map((n) => n.name)).toEqual(["Anomaly", b.name]),
+        expect(result.current.map((n) => n.name)).toEqual([renamed, b.name]),
       );
     });
   });
@@ -257,9 +297,10 @@ describe("queries", () => {
       );
       act(() => result.current.more());
       await waitFor(() => expect(result.current.data).toEqual([named.key]));
-      await act(async () => await renameRemotely(named.key, "Anomaly"));
+      const renamed = `Anomaly ${id.create()}`;
+      await act(async () => await renameRemotely(named.key, renamed));
       await waitFor(() =>
-        expect(result.current.getItem(named.key)?.name).toBe("Anomaly"),
+        expect(result.current.getItem(named.key)?.name).toBe(renamed),
       );
     });
   });
@@ -299,6 +340,20 @@ describe("queries", () => {
       expect((await createTestClient().colors.retrieve(name)).name).toBe(name);
     });
 
+    it.each([
+      ["with a position", "a0"],
+      ["with no position", undefined],
+    ])("should number a taken name %s", async (_, position) => {
+      const { name } = await createNamed();
+      const { result } = renderHook(Color.useCreate, { wrapper });
+      await act(async () => {
+        await result.current.updateAsync({ name, light: "#FF0000", position });
+      });
+      expect(result.current.variant).toEqual("success");
+      const numbered = `${name} (1)`;
+      expect((await createTestClient().colors.retrieve(numbered)).name).toBe(numbered);
+    });
+
     it("should keep a given position", async () => {
       const palette = await createPalette();
       const key = await append(palette, "a0");
@@ -334,12 +389,13 @@ describe("queries", () => {
     it("should rename a named color", async () => {
       const named = await createNamed();
       const { result } = renderHook(Color.useRename, { wrapper });
+      const renamed = `Anomaly ${id.create()}`;
       await act(async () => {
-        await result.current.updateAsync({ key: named.key, name: "Anomaly" });
+        await result.current.updateAsync({ key: named.key, name: renamed });
       });
       expect(result.current.variant).toEqual("success");
       const stored = await createTestClient().colors.retrieve(named.key);
-      expect(stored.name).toBe("Anomaly");
+      expect(stored.name).toBe(renamed);
     });
 
     it("should fail for an empty name", async () => {
@@ -362,7 +418,9 @@ describe("queries", () => {
         await result.current.updateAsync(named.key);
       });
       expect(result.current.variant).toEqual("success");
-      await expect(createTestClient().colors.retrieve(named.key)).rejects.toThrow();
+      await expect(createTestClient().colors.retrieve(named.key)).rejects.toThrow(
+        NotFoundError,
+      );
     });
   });
 

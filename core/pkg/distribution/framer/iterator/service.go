@@ -18,10 +18,8 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/x/config"
-	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
-	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -40,8 +38,8 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Bounds telem.TimeRange
-	// ChunkSize sets the default number of samples to iterate over per-channel when
-	// calling Next or Prev with AutoSpan.
+	// ChunkSize sets the most samples of each channel that a Next or Prev with AutoSpan
+	// reads. A read of many channels reads fewer, so that a response stays small.
 	//
 	// [OPTIONAL]
 	ChunkSize int64
@@ -142,27 +140,7 @@ func (s *Service) Open(ctx context.Context, cfg Config) (*Iterator, error) {
 	if err != nil {
 		return nil, err
 	}
-	sCtx, cancel := signal.WithCancel(
-		ctx,
-		signal.WithInstrumentation(s.cfg.Instrumentation),
-	)
-	req := confluence.NewStream[Request]()
-	// One slot lets the stream read its next chunk while the caller takes the last.
-	res := confluence.NewStream[Response](1)
-	stream.InFrom(req)
-	stream.OutTo(res)
-	stream.Flow(
-		sCtx,
-		confluence.CloseOutputInletsOnExit(),
-		confluence.CancelOnFail(),
-		confluence.RecoverWithErrOnPanic(),
-	)
-	return &Iterator{pipeline: Pipeline{
-		Requests:  req,
-		Responses: res,
-		Shutdown:  cancel,
-		WaitGroup: sCtx,
-	}}, nil
+	return New(ctx, stream, s.cfg.Instrumentation), nil
 }
 
 // ClockGroups returns keys in groups whose samples in tr are on the same clocks, or in
@@ -177,9 +155,27 @@ func (s *Service) ClockGroups(
 	if err != nil {
 		return nil, err
 	}
-	return lo.Map(stored, func(group []cesium.ChannelKey, _ int) channel.Keys {
+	return keysOfGroups(stored), nil
+}
+
+// LatestClockGroups returns keys in groups by the clock of the newest sample of each
+// key. The keys with no sample, and those whose newest sample storage cannot read, form
+// the last group. The other groups are in the order of their first key.
+func (s *Service) LatestClockGroups(
+	ctx context.Context,
+	keys channel.Keys,
+) ([]channel.Keys, error) {
+	stored, err := s.cfg.TS.LatestClockGroups(ctx, keys.Uint32())
+	if err != nil {
+		return nil, err
+	}
+	return keysOfGroups(stored), nil
+}
+
+func keysOfGroups(groups [][]cesium.ChannelKey) []channel.Keys {
+	return lo.Map(groups, func(group []cesium.ChannelKey, _ int) channel.Keys {
 		return channel.KeysFromUint32(group)
-	}), nil
+	})
 }
 
 // NewStream returns an iterator for reading historical data from channels. The returned

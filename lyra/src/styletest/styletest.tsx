@@ -160,18 +160,22 @@ export const resolve = (value: string, property: string = "color"): string => {
 export type DropHighlight = "none" | "light" | "strong";
 
 /**
- * @returns the drop highlight that the element shows, as an overlay or as its own fill.
+ * @returns the drop highlight that the element shows, as an overlay or as a tint over
+ * its own fill.
  * @throws {Error} if the theme does not tell the light and strong highlights apart.
  */
 export const dropHighlight = (el: Element): DropHighlight => {
   const light = resolve("var(--haul-background)", "background-color");
   const strong = resolve("var(--haul-over-background)", "background-color");
   if (light === strong) throw new Error("the drop highlight tokens are not set");
-  const fills = [getComputedStyle(el, "::before"), getComputedStyle(el)].map((s) =>
-    s.getPropertyValue("background-color"),
+  const fills = [getComputedStyle(el, "::before"), getComputedStyle(el)].flatMap(
+    (s) => [
+      s.getPropertyValue("background-color"),
+      s.getPropertyValue("background-image"),
+    ],
   );
-  if (fills.includes(strong)) return "strong";
-  if (fills.includes(light)) return "light";
+  if (fills.some((f) => f.includes(strong))) return "strong";
+  if (fills.some((f) => f.includes(light))) return "light";
   return "none";
 };
 

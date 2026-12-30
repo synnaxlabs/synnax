@@ -12,6 +12,7 @@ package symbol
 import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/x/patch"
 )
 
@@ -21,40 +22,48 @@ func (CreatePayload) Handle(Symbol) (Symbol, error) {
 	return Symbol{}, actions.CoreOnlyError("a symbol create")
 }
 
-// Handle applies the set to the symbol's name, data, or group.
+// Handle applies the set to the symbol's name, data, group, or project.
 func (p SetPayload) Handle(s Symbol) (Symbol, error) {
 	return edit(s, patch.Set(p))
 }
 
-// Handle applies the remove to the symbol's name, data, or group.
+// Handle applies the remove to the symbol's name, data, group, or project.
 func (p RemovePayload) Handle(s Symbol) (Symbol, error) {
 	return edit(s, patch.Remove(p))
 }
 
-// Handle applies the insert to the symbol's name, data, or group.
+// Handle applies the insert to the symbol's name, data, group, or project.
 func (p InsertPayload) Handle(s Symbol) (Symbol, error) {
 	return edit(s, patch.Insert(p))
 }
 
-// Handle applies the move to the symbol's name, data, or group.
+// Handle applies the move to the symbol's name, data, group, or project.
 func (p MovePayload) Handle(s Symbol) (Symbol, error) {
 	return edit(s, patch.Move(p))
 }
 
 // document is the part of a symbol that path actions edit.
 type document struct {
-	Name  string     `json:"name"`
-	Data  Spec       `json:"data"`
-	Group *group.Key `json:"group,omitzero"`
+	Name    string       `json:"name"`
+	Data    Spec         `json:"data"`
+	Group   *group.Key   `json:"group,omitzero"`
+	Project *project.Key `json:"project,omitzero"`
 }
 
 // edit applies a path action to a copy of the symbol's document. An action outside the
 // document, such as a path to the symbol's key, is rejected.
 func edit(s Symbol, a patch.Action) (Symbol, error) {
-	d, err := patch.Edit(document{Name: s.Name, Data: s.Data, Group: s.Group}, a)
+	d, err := patch.Edit(
+		document{Name: s.Name, Data: s.Data, Group: s.Group, Project: s.Project},
+		a,
+	)
 	if err != nil {
 		return Symbol{}, err
 	}
-	s.Name, s.Data, s.Group = d.Name, d.Data, d.Group
+	s.Name, s.Data, s.Group, s.Project = d.Name, d.Data, d.Group, d.Project
 	return s, nil
 }
+
+func newSetAction(s patch.Set) Action { return NewSetAction(SetPayload(s)) }
+
+func newRemoveAction(r patch.Remove) Action { return NewRemoveAction(RemovePayload(r)) }

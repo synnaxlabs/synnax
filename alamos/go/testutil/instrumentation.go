@@ -12,6 +12,7 @@ package testutil
 
 import (
 	"context"
+	"io"
 	"os"
 	"os/exec"
 	"strings"
@@ -35,10 +36,16 @@ import (
 
 type InstrumentationConfig struct {
 	// Trace enables tracing for this instrumentation.
+	//
+	// [OPTIONAL] - Defaults to false.
 	Trace *bool
 	// Log enables logging for this instrumentation.
+	//
+	// [OPTIONAL] - Defaults to false.
 	Log *bool
 	// Report enables reports for this instrumentation.
+	//
+	// [OPTIONAL] - Defaults to false.
 	Report *bool
 }
 
@@ -148,6 +155,20 @@ func ObservedInstrumentation(
 		ZapLogger: zap.New(core),
 	}))
 	return alamos.New("test", alamos.WithLogger(l)), logs
+}
+
+// JSONInstrumentation returns an Instrumentation that writes each log entry to w as one
+// line of JSON, as the log file of a Core has it.
+func JSONInstrumentation(w io.Writer) alamos.Instrumentation {
+	ginkgo.GinkgoHelper()
+	l := testutil.MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
+		ZapLogger: zap.New(zapcore.NewCore(
+			zapcore.NewJSONEncoder(zap.NewProductionEncoderConfig()),
+			zapcore.AddSync(w),
+			zapcore.DebugLevel,
+		)),
+	}))
+	return alamos.New("test", alamos.WithLogger(l))
 }
 
 // PanicLogger returns an Instrumentation instance that only contains a logger that only

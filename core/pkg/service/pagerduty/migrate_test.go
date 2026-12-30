@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	pd "github.com/synnaxlabs/synnax/pkg/service/pagerduty"
@@ -113,6 +114,26 @@ var _ = Describe("SecretMigration", func() {
 		expectStaged(withKey, false)
 		Expect(MustSucceed(svc.Alert.Read(ctx, db, withoutKey))).
 			ToNot(HaveKey("routing_key"))
+	})
+
+	It("Should number the secrets of tasks with one name", func(ctx SpecContext) {
+		keys := []uuid.UUID{
+			store(ctx, "Pump alerts", plainKey),
+			store(ctx, "Pump alerts", plainKey),
+		}
+		open(ctx)
+		Expect(run(ctx)).To(Succeed())
+		var made []secret.Secret
+		Expect(secrets.NewRetrieve().
+			Where(secret.MatchKeys(
+				routingKeyOf(MustSucceed(svc.Alert.Read(ctx, db, keys[0]))),
+				routingKeyOf(MustSucceed(svc.Alert.Read(ctx, db, keys[1]))),
+			)).
+			Entries(&made).
+			Exec(ctx, db)).To(Succeed())
+		Expect(lo.Map(made, func(s secret.Secret, _ int) string {
+			return s.Base().Name
+		})).To(ConsistOf("Pump alerts routing key", "Pump alerts routing key (1)"))
 	})
 
 	It("Should change nothing when it runs again", func(ctx SpecContext) {

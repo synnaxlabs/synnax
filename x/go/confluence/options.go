@@ -94,14 +94,6 @@ func CloseOutputInletsOnExit() Option {
 	return func(fo *Options) { fo.CloseOutputInletsOnExit = true }
 }
 
-// WithClosables is only meaningful when CloseOutputInletsOnExit is also set. It
-// defers a variadic list of closables (objects implementing Close() and Acquire())
-// methods to be called Close() when the segment exits. It is commonly used to close
-// resources after the segment finishes.
-func WithClosables(closables ...Closable) Option {
-	return func(fo *Options) { fo.AttachClosables(closables...) }
-}
-
 // Defer adds a function to be executed when the segment exits (fail or done). Deferred
 // functions run in LIFO order.
 func Defer(fn func(), opts ...signal.RoutineOption) Option {

@@ -20,6 +20,12 @@ const BLUE: color.Ref = { type: "fixed", value: [0, 0, 255, 255] };
 const readoutOf = (config: Schematic.ElementConfig) =>
   "readout" in config ? config.readout : undefined;
 
+/** The look of the label of the valve. */
+const LOOK = {
+  textStyle: { type: "fixed" as const, size: 21, weight: 700 },
+  textColor: RED,
+};
+
 const createValve = (): Schematic.ElementConfig => ({
   ...Schematic.Node.createConfig({
     variant: "symbol",
@@ -30,7 +36,7 @@ const createValve = (): Schematic.ElementConfig => ({
   label: {
     text: "V-1",
     hidden: false,
-    level: "h3",
+    ...LOOK,
     direction: "x",
     maxInlineSize: 120,
     align: "center",
@@ -41,7 +47,7 @@ const createValve = (): Schematic.ElementConfig => ({
 const createPipe = (): Schematic.ElementConfig =>
   schematic.elementConfigZ.parse({
     variant: "pipe",
-    label: { text: "N2", level: "small", positions: [] },
+    label: { text: "N2", positions: [] },
   });
 
 const createReadout = (precision: number): Schematic.ElementConfig => ({
@@ -537,7 +543,7 @@ describe("Category", () => {
         label: { text: "P-1" },
       });
       expect(Category.paste(createValve(), pump, ["label"])).toMatchObject({
-        label: { text: "P-1", level: "h3", maxInlineSize: 120 },
+        label: { text: "P-1", ...LOOK, maxInlineSize: 120 },
         places: { items: [{ item: "label", side: "bottom" }] },
       });
     });
@@ -576,9 +582,9 @@ describe("Category", () => {
       }
     });
 
-    it("should paste only the size of a label onto a line", () => {
+    it("should paste only the text style and color of a label onto a line", () => {
       expect(Category.paste(createValve(), createPipe(), ["label"])).toMatchObject({
-        label: { text: "N2", level: "h3", positions: [] },
+        label: { text: "N2", ...LOOK, positions: [] },
       });
     });
 
@@ -639,14 +645,14 @@ describe("Category", () => {
     it("should paste the control settings and keep the command channel", () => {
       const source = {
         ...Schematic.Node.createConfig({ variant: "button" }),
-        control: schematic.controlStateConfigZ.parse({ hidden: true, authority: 100 }),
+        control: schematic.controlStateConfigZ.parse({ hidden: true }),
       };
       const target = {
         ...Schematic.Node.createConfig({ variant: "button" }),
         commandChannel: 9,
       };
       expect(Category.paste(source, target, ["control"])).toMatchObject({
-        control: { hidden: true, authority: 100 },
+        control: { hidden: true },
         commandChannel: 9,
       });
     });

@@ -38,7 +38,7 @@ never in plain text.
    <Icon.Add /> (**Connect device**), then select **Sift**. You can also run the
    "Connect Sift" command.
 2. Enter a **Name**, and the host and port of the Sift gRPC API.
-3. Under **API key**, select the secret that holds the key. To add one, select **New
+3. Under **API key**, select the secret that holds the key. To add one, select **Create
    secret** and paste the key.
 4. Leave **Connect from** set to the Core.
 5. Under **Security**, keep the **TLS** transport, or select **Plaintext** for a Sift
@@ -122,9 +122,9 @@ Then:
 
 1. Select the **Sift environment** to upload to.
 2. Select the **Asset**. The list holds the assets that Sift has, and starts at the
-   asset of the last upload to the environment. To make an asset, click **New asset**
+   asset of the last upload to the environment. To make an asset, click **Create asset**
    and enter its name.
-3. Select the **Channels** to upload.
+3. Select the channels to upload. Select a folder to upload all of its channels.
 4. Click **Upload**.
 
 <Video id="ranges/sift/upload" label="Upload a range to a Sift asset" />
@@ -186,7 +186,9 @@ The Core queues the upload and sends it in the background:
   span makes no run.
 - **Failures** -> when Sift is not available, the upload shows **Retrying upload to
   Sift** and tries again. It continues from the data that Sift confirmed. After a
-  restart of the Core, the upload continues in the same way.
+  restart of the Core, the upload continues in the same way. When an upload ends with an
+  error, click <Icon.Refresh /> (**Upload again**) to queue a new upload with the same
+  environment, asset, channels, and range.
 - **Cancel** -> click <Icon.Close /> on the upload. Sift keeps the data that the upload
   sent before you cancel it. The same button removes a finished upload from the list.
 
@@ -202,7 +204,8 @@ An upload of a range that has not ended sends the data up to the current time.
 1. Run the "Create Sift stream task" command from the command palette, or right-click
    the Sift environment in the devices toolbar and select **Create stream task**.
 2. Select the **Sift environment** and the **Asset**.
-3. Under **Data**, select the **Channels** to send.
+3. Select the channels to send. Select a folder to send all of its channels. The task
+   does not send a channel that you add to the folder later.
 4. Optional: under **Runs**, select **Labels**. A range with one of these labels becomes
    a Sift run.
 5. Click <Icon.Play /> (**Deploy and start**).
@@ -280,9 +283,6 @@ How the stream task sends data:
 
 The stream task does not send this late data. Upload the range to send it:
 
-- Values of a channel that you write without its index, at old timestamps after its
-  newest value, while the task is stopped, just before it stops, or with a writer that
-  does not stream.
 - Data that you write again after you delete the newest data of a channel.
 - Data that Synnax stores less than about one second before the Core crashes.
 - Data that Synnax stores behind a client writer that streams with auto-commit off and
@@ -299,18 +299,13 @@ that status.
 
 ## Channels
 
-Sift stores the data of each channel with the timestamps of its index channel. A channel
-with no index keeps the timestamps that its samples were written with. Synnax sends the
-timestamps of each channel that you select, so you do not select index channels.
+Synnax sends the samples of each channel that you select with their timestamps.
 
 - **Virtual and calculated channels** -> cannot be sent, because Synnax does not store
   their data.
+- **Video channels** -> cannot be sent, because Sift does not store video.
 - **Data types** -> Sift stores floats, integers, booleans, strings, and bytes. Synnax
   sends `timestamp` values as `int64`, and `json` and `uuid` values as `string`.
-- **Channels written later than their index** -> when a channel is written alone, at
-  timestamps that its index channel already has, the stream task sends its values while
-  the task runs. For the values that it does not send, see the list of late data under
-  [Stream live data](#stream-live-data).
 
 <Divider.Divider x />
 

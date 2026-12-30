@@ -246,7 +246,7 @@ const PaintControl = ({ drawingColor }: PaintControlProps): ReactElement => {
     value?.type === "entry"
       ? values.states.find((s) => s.key === value.state)
       : undefined,
-    Spec.stateValues(at),
+    Spec.readingsAt(at),
   );
   return (
     <Paint
@@ -439,13 +439,8 @@ const SizeFields = (): ReactElement => (
 
 // countShapes returns how many shapes in markup the selectors reach. A group counts as
 // each shape inside it.
-const countShapes = (markup: string, selectors: string[]): number => {
-  const drawing = new DOMParser().parseFromString(
-    markup,
-    "image/svg+xml",
-  ).documentElement;
-  return new Set(Schematic.Node.Region.graphics(drawing, selectors)).size;
-};
+const countShapes = (markup: string, selectors: string[]): number =>
+  new Set(Schematic.Node.Region.graphics(Spec.parseDrawing(markup), selectors)).size;
 
 export interface InspectorProps {
   part: Spec.Target;

@@ -11,7 +11,7 @@ use std::cmp::Ordering;
 use std::io;
 use std::str::FromStr;
 
-use desktop::tls_proxy;
+use desktop::{certificate, tls_proxy};
 
 use serde::Serialize;
 use tauri::{Manager, ResourceId, Runtime, Url, Webview};
@@ -121,7 +121,8 @@ fn takes(current: &Version, release: &Version, core: &Version, secure: bool) -> 
 /// older minor and sets downgrade. Returns None when the endpoint serves no manifest, or
 /// none for this platform. The `updater_download` and `updater_install` commands take the
 /// update by its rid. With cnsa2, the check and the download use the TLS of the CNSA 2.0
-/// proxy.
+/// proxy. Otherwise ca, the SHA-256 of the CA that a person accepted for the Core, is the
+/// only one that they trust.
 #[tauri::command]
 pub async fn updater_check<R: Runtime>(
     webview: Webview<R>,
@@ -129,12 +130,19 @@ pub async fn updater_check<R: Runtime>(
     core_version: String,
     secure: bool,
     cnsa2: bool,
+    ca: Option<String>,
 ) -> Result<Option<Metadata>, Error> {
     let core_version: Version = core_version.parse()?;
     let mut builder = webview.updater_builder();
-    if cnsa2 {
-        let ca = std::env::var_os(tls_proxy::CA_CERT_VAR);
-        let tls = tls_proxy::config(ca.as_deref())?;
+    let tls = match ca {
+        _ if cnsa2 => {
+            let ca = std::env::var_os(tls_proxy::CA_CERT_VAR);
+            Some(tls_proxy::config(ca.as_deref())?)
+        }
+        Some(ca) => Some(certificate::config(ca.parse()?)?),
+        None => None,
+    };
+    if let Some(tls) = tls {
         builder =
             builder.configure_client(move |client| client.tls_backend_preconfigured(tls.clone()));
     }

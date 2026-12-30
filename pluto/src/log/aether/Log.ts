@@ -9,7 +9,7 @@
 
 import { log } from "@synnaxlabs/client";
 import { theme } from "@synnaxlabs/lyra/theme";
-import { array, box, color, type destructor, text, xy } from "@synnaxlabs/x";
+import { array, box, color, type destructor, xy } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { aether } from "@/aether/aether";
@@ -59,6 +59,7 @@ import {
 } from "@/log/aether/telem/types";
 import { status } from "@/status/aether";
 import { telem } from "@/telem/aether";
+import { text } from "@/text/aether";
 import { theming } from "@/theming/aether";
 import { render } from "@/vis/render";
 
@@ -90,8 +91,8 @@ export const logStateZ = log.logZ
     // persisted)
     channelColors: z.record(z.string(), color.colorZ).default({}),
     telem: logSourceSpecZ.default(noopLogSourceSpec),
-    font: text.levelZ.default("p"),
-    color: color.colorZ.optional(),
+    /** How each line draws. A line is as high as its font. */
+    look: text.lookZ.default(text.UNLOADED),
     overshoot: xy.xyZ.default({ x: 0, y: 0 }),
     // position is the time of the entry at the bottom of a paused view: a decimal count
     // of nanoseconds, since a number cannot hold it exactly. Empty while live. Main
@@ -228,18 +229,20 @@ export class Log
       if (this.state.visible) this.requestRender("layout");
     });
     i.theme = theming.use(ctx);
-    i.font = theme.fontString(i.theme, { level: s.font, variant: "code" });
+    const { size, weight, color: textColor } = s.look;
+    i.font = theme.fontString(i.theme, { size, weight, variant: "code" });
     if (this.renderKey === "") {
       this.renderKey = `${this.type}-${this.key}`;
       if (s.scrolling && s.position !== "") this.seeking = BigInt(s.position);
     }
-    i.textColor = s.color ?? i.theme.colors.gray.l11;
-    i.lineHeight = i.theme.typography[s.font].size * i.theme.sizes.base;
+    i.textColor = textColor ?? i.theme.colors.gray.l11;
+    i.lineHeight = size;
     i.charWidth = i.render.text.width("M", i.font);
     const metrics = i.render.text.metrics("0M[]g_", i.font);
     i.baselineY = baselineY(metrics, i.lineHeight);
     const colorChanged =
-      !color.equals(s.color, prev.color) || s.channelColors !== prev.channelColors;
+      !color.equals(textColor, prev.look.color) ||
+      s.channelColors !== prev.channelColors;
     if (colorChanged || i.prefixColors == null)
       Object.assign(i, paletteOf(i.theme, i.textColor, s.channelColors));
     i.selectionColor = color.setOpacity(i.theme.colors.primary.z, 0.25);
@@ -371,6 +374,7 @@ export class Log
   // A pause taken at the bottom starts there, so it takes a return or a downward
   // scroll. A drag that reaches the bottom counts as a pause taken there.
   private scrollBy(deltaY: number): void {
+    this.placeEmptyView();
     const view = this.scrollState;
     const prev = view.wheelPos;
     view.wheelPos -= deltaY;
@@ -502,10 +506,21 @@ export class Log
         topOf(this.lines).offset,
         locate(this.entries, scroll) + 1,
       );
-    else if (scrolling) moveView(this.lines, view, 0);
+    else if (scrolling) {
+      this.placeEmptyView();
+      moveView(this.lines, view, 0);
+    }
     const next = reanchor(this.entries, this.anchors, this.state);
     if (next != null) this.setState((p) => ({ ...p, ...next }));
     this.setAnchors();
+  }
+
+  // A view that paused with no entries paused at the newest, so it moves to the newest
+  // entries once they arrive. A view that seeks a time waits at the oldest instead.
+  private placeEmptyView(): void {
+    const view = this.scrollState;
+    if (this.seeking != null || view.offset !== 0) return;
+    [view.offset, view.tail] = [this.entries.length, 0];
   }
 
   // Waits at the oldest entry while older pages can still reach the time. When no
