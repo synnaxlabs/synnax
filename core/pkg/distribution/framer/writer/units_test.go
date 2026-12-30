@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Units", func() {
@@ -117,20 +118,57 @@ var _ = Describe("Units", func() {
 		Expect(units(ctx, db, key)).To(Equal([]uint16{7}))
 	})
 
+	DescribeTable("Should fail an open whose units do not fit its channels", func(
+		ctx SpecContext,
+		units func(ch, other channel.Key) map[channel.Key]string,
+		msg string,
+	) {
+		db := mustOpenDBOnFS(ctx, fs.NewMem())
+		ch := channel.Key(db.createStored(ctx, telem.Float64T))
+		other := channel.Key(db.createStored(ctx, telem.Float64T))
+		Expect(db.svc.Open(ctx, writer.Config{
+			ControlSubject: testSubject,
+			Keys:           channel.Keys{ch},
+			Units:          units(ch, other),
+			Start:          10 * telem.SecondTS,
+		})).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("units: ")),
+			MatchError(ContainSubstring(msg)),
+		))
+	},
+		Entry("a unit for a channel that the writer does not open",
+			func(_, other channel.Key) map[channel.Key]string {
+				return map[channel.Key]string{other: "psi"}
+			}, "has a unit, but the writer does not open it"),
+		Entry("a unit that the channel never had",
+			func(ch, _ channel.Key) map[channel.Key]string {
+				return map[channel.Key]string{ch: "psi"}
+			}, `never had the unit "psi"`),
+	)
+
 	Describe("On the relay", func() {
 		var (
 			dist     testutil.Node
 			channels []channel.Channel
+			had      = map[uint16]string{3: "psi", 4: "bar", 5: "kPa"}
 		)
 		BeforeEach(func(ctx SpecContext) {
 			dist = testutil.NewNode(ctx)
 			channels = MustSucceed(dist.CreateChannels(ctx, []channel.Channel{
-				{Name: "stored", DataType: telem.Float64T, Unit: 3},
-				{Name: "leased", DataType: telem.Float64T, Unit: 4, Virtual: true},
+				{Name: "stored", DataType: telem.Float64T, Unit: 3, Units: had},
+				{
+					Name:     "leased",
+					DataType: telem.Float64T,
+					Unit:     4,
+					Units:    had,
+					Virtual:  true,
+				},
 				{
 					Name:     "free",
 					DataType: telem.Float64T,
 					Unit:     5,
+					Units:    had,
 					Virtual:  true,
 					RawKey:   channel.FreeKey,
 				},
@@ -193,6 +231,20 @@ var _ = Describe("Units", func() {
 				To(Equal(map[channel.Key]uint16{
 					keys[0]: 3, keys[1]: 4, keys[2]: 5, keys[3]: 0,
 				}))
+		})
+
+		It("Should stream each channel in the unit that the writer names", func(
+			ctx SpecContext,
+		) {
+			keys := testutil.ChannelKeys(channels)
+			Expect(stream(ctx, writer.Config{
+				Keys: keys,
+				Units: map[channel.Key]string{
+					keys[0]: "BAR", keys[1]: "kPa", keys[2]: "psi", keys[3]: " ",
+				},
+			}, 9)).To(Equal(map[channel.Key]uint16{
+				keys[0]: 4, keys[1]: 5, keys[2]: 3, keys[3]: 0,
+			}))
 		})
 
 		It("Should keep the unit of each series of a calculation session", func(

@@ -670,6 +670,31 @@ var _ = Describe("History", func() {
 			)
 		})
 
+		DescribeTable(
+			"Should publish the whole history of a channel that gets",
+			func(
+				ctx SpecContext,
+				act channel.Action,
+			) {
+				key := createChannel(ctx)
+				next := openStreamer(ctx, key, clock)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := channelSvc.NewWriter(tx).Apply(ctx, key, act)
+					return err
+				})).To(Succeed())
+				Expect(next()).To(Equal(distframer.HistoryChange{
+					Key: key, TimeRange: telem.TimeRangeMax,
+				}))
+			},
+			Entry(
+				"a unit",
+				channel.NewSetUnitAction(channel.SetUnitPayload{Unit: "psi"}),
+			),
+			Entry("a label of its samples", channel.NewLabelUnitAction(
+				channel.LabelUnitPayload{Key: channel.UnlabeledUnit, Unit: "psi"},
+			)),
+		)
+
 		It("Should not publish a rename of a calculation", func(ctx SpecContext) {
 			calc := calculate(ctx, name+" * 2")
 			next := openStreamer(ctx, calc.Key(), clock)
