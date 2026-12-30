@@ -13,12 +13,10 @@
 #include <condition_variable>
 #include <cstdint>
 #include <future>
-#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
 #include <unordered_map>
-#include <utility>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -195,25 +193,6 @@ public:
             this->interrupted = true;
         }
         this->cv.notify_all();
-    }
-};
-
-/// @brief a writer factory that refuses each open with err until it is allowed.
-class RefusingFactory final : public pipeline::WriterFactory {
-    const x::errors::Error err;
-    pipeline::testutil::WriterFactory inner;
-
-public:
-    std::atomic<bool> allowed = false;
-
-    explicit RefusingFactory(const x::errors::Error &err): err(err) {}
-
-    std::pair<std::unique_ptr<pipeline::Writer>, x::errors::Error> open_writer(
-        const synnax::framer::WriterConfig &config,
-        const std::shared_ptr<freighter::Canceler> &canceler
-    ) override {
-        if (!this->allowed) return {nullptr, this->err};
-        return this->inner.open_writer(config, canceler);
     }
 };
 
@@ -1684,9 +1663,9 @@ TEST(TestCommonReadTask, testTransferBufIntegerType) {
 /// clear it once the writer has stayed open for the warning delay.
 TEST(TestCommonReadTask, WarnsWhileWaitingForALicense) {
     x::breaker::Breaker cancel;
-    const auto factory = std::make_shared<RefusingFactory>(
-        synnax::errors::LICENSE_MISSING
-    );
+    const auto factory = std::make_shared<pipeline::testutil::WriterFactory>();
+    factory->refusal = synnax::errors::LICENSE_MISSING;
+    factory->refusing = true;
     synnax::task::Task t;
     t.key = x::uuid::create();
     const auto ctx = std::make_shared<task::MockContext>(nullptr);
@@ -1719,7 +1698,7 @@ TEST(TestCommonReadTask, WarnsWhileWaitingForALicense) {
         std::chrono::seconds(5),
         std::chrono::milliseconds(10)
     );
-    factory->allowed = true;
+    factory->refusing = false;
     // A status that answers no command goes out at most once per second.
     ASSERT_EVENTUALLY_FALSE_WITH_TIMEOUT(
         shows("Waiting for a license"),
@@ -1732,7 +1711,9 @@ TEST(TestCommonReadTask, WarnsWhileWaitingForALicense) {
 /// open for the warning delay.
 TEST(TestCommonReadTask, WarnsAfterTheDelayWhileTheCoreFails) {
     x::breaker::Breaker cancel;
-    const auto factory = std::make_shared<RefusingFactory>(freighter::TRANSPORT);
+    const auto factory = std::make_shared<pipeline::testutil::WriterFactory>();
+    factory->refusal = freighter::TRANSPORT;
+    factory->refusing = true;
     synnax::task::Task t;
     t.key = x::uuid::create();
     const auto ctx = std::make_shared<task::MockContext>(nullptr);
