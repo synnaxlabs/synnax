@@ -357,7 +357,11 @@ class Synnax(framer.Client):
             ),
         )
         renewer = auth.APIKeyRenewer(
-            auth_client, save=save_api_key, renew_lead=api_key_renew_lead
+            auth_client,
+            save=save_api_key,
+            renew_lead=api_key_renew_lead,
+            # The renewer starts after the checker exists.
+            clock_skew=lambda: connectivity.state.clock_skew,
         )
         try:
             auth_client.authenticate()

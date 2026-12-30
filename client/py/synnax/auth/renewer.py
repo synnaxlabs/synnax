@@ -43,6 +43,7 @@ class APIKeyRenewer:
         renew_lead: float = DEFAULT_RENEW_LEAD,
         retry_base_interval: CrudeTimeSpan = TimeSpan.SECOND * 10,
         retry_max_interval: CrudeTimeSpan = TimeSpan.MINUTE * 10,
+        clock_skew: Callable[[], TimeSpan] = lambda: TimeSpan(0),
     ) -> None:
         """Creates a renewer that is not started.
 
@@ -54,6 +55,8 @@ class APIKeyRenewer:
         :param retry_base_interval: The wait after the first failure. It doubles with
             each failure in a row.
         :param retry_max_interval: The longest wait between attempts.
+        :param clock_skew: Returns how far the clock of this host is ahead of the clock
+            of the Core, which sets the times of the key.
         :raises ValidationError: If renew_lead is not greater than 0 and less than 1.
         """
         if not 0 < renew_lead < 1:
@@ -65,9 +68,7 @@ class APIKeyRenewer:
         self._renew_lead = renew_lead
         self._retry_base = TimeSpan.from_seconds(retry_base_interval)
         self._retry_max = TimeSpan.from_seconds(retry_max_interval)
-        # How far this host's clock is ahead of the Core's, by the last rotation.
-        # Without it, a host clock far ahead would find each new key due at once.
-        self._clock_skew = 0
+        self._clock_skew = clock_skew
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -127,13 +128,13 @@ class APIKeyRenewer:
         due = int(key.expires) - int(lifetime * self._renew_lead)
         waited = False
         while (left := self._until(due)) > 0:
-            # Windows refuses a wait of more than 49 days.
-            self._wait(min(left, TimeSpan.DAY))
+            # The skew can change during a long wait.
+            self._wait(min(left, TimeSpan.MINUTE))
             waited = True
         return waited
 
     def _until(self, time: int) -> TimeSpan:
-        return TimeSpan(time - (int(Timestamp.now()) - self._clock_skew))
+        return TimeSpan(time - (int(Timestamp.now()) - int(self._clock_skew())))
 
     def _wait(self, span: TimeSpan) -> None:
         if self._stop_event.wait(span.seconds):
@@ -172,16 +173,7 @@ class APIKeyRenewer:
         raise NotFoundError("the API key of this client was not found")
 
     def _rotate(self) -> apikey.APIKey:
-        rotated_at = 0
-
-        def save(token: str) -> None:
-            # Before the save, because its retries can take longer than the skew.
-            nonlocal rotated_at
-            rotated_at = int(Timestamp.now())
-            self._save_rotated(token)
-
-        _, key = self._client.rotate_api_key(save)
-        self._clock_skew = rotated_at - int(key.created)
+        _, key = self._client.rotate_api_key(self._save_rotated)
         return key
 
     def _save_rotated(self, token: str) -> None:
