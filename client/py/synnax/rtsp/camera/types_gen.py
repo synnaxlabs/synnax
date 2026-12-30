@@ -17,7 +17,6 @@ from uuid import UUID, uuid4
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from synnax import (
-    channel as channel_,
     group as group_,
     project as project_,
     rack as rack_,
@@ -35,21 +34,6 @@ ORDER_FIELD_NAME: Literal["name"] = "name"
 OrderField = Literal["name"]
 
 Key: TypeAlias = UUID
-
-
-class Read(BaseModel):
-    """Binds a stream of a camera to a channel.
-
-    Attributes:
-        key: Uniquely identifies the binding within the camera.
-        path: Is the path of one stream of the camera, with its query, such as
-            /Streaming/Channels/101.
-        channel: Is the channel that holds the frames of the stream.
-    """
-
-    key: str = Field(min_length=1, default_factory=lambda: str(uuid4()))
-    path: str = Field(min_length=1, pattern="^/[!$-~]*$")
-    channel: channel_.Key = Field(gt=0, le=4294967295)
 
 
 class Order(BaseModel):
@@ -199,7 +183,6 @@ class Camera(BaseModel):
             when the transport is TLS.
         transport: Is the transport that the Core connects to the camera over.
         auth: Holds the credentials that the Core connects to the camera with.
-        reads: Bind the streams that read tasks receive to channels.
         status: Is the current connection status of the camera.
         group: Is the group the camera sits in, if any.
         project: Is the project that holds the camera. Absent when the camera is global.
@@ -213,7 +196,6 @@ class Camera(BaseModel):
         default_factory=lambda: tls.PlaintextTransport(type="plaintext")
     )
     auth: Auth = Field(default_factory=lambda: NoneAuth(type="none"))
-    reads: list[Read] = Field(default_factory=list)
     status: Status | None = None
     group: group_.Key | None = None
     project: project_.Key | None = None

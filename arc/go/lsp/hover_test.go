@@ -839,6 +839,30 @@ func add() {a i32, b i32} i32 {
 				).ToNot(ContainSubstring("Upper bound"))
 			},
 		)
+
+		DescribeTable(
+			"should not include the doc comment above a symbol that code comes before",
+			func(ctx SpecContext, content string, line, char uint32, title string) {
+				OpenArcDocument(server, ctx, uri, content)
+				hover := Hover(server, ctx, uri, line, char)
+				Expect(hover).ToNot(BeNil())
+				Expect(HoverContents(hover)).To(SatisfyAll(
+					ContainSubstring(title),
+					Not(ContainSubstring("Adds two numbers")),
+				))
+			},
+			Entry(
+				"a parameter of a function",
+				"// Adds two numbers\nfunc add() {x i32, y i32} i32 {\n"+
+					"    return x + y\n}",
+				uint32(1), uint32(13), "#### x",
+			),
+			Entry(
+				"a variable on the line of its function",
+				"// Adds two numbers\nfunc add() i64 { x := 1\n    return x\n}",
+				uint32(1), uint32(17), "#### x",
+			),
+		)
 	})
 
 	DescribeTable("kind label hover",

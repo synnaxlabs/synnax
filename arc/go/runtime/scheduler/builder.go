@@ -337,9 +337,9 @@ func (b *builder) buildScopeState(sc *ir.Scope) *scope {
 			if !ok {
 				continue
 			}
-			oidx := b.getOrCreateOutput(src, a.On.Param)
-			src.outputs[oidx].activates = append(
-				src.outputs[oidx].activates,
+			outputIdx := b.getOrCreateOutput(src, a.On.Param)
+			src.outputs[outputIdx].activates = append(
+				src.outputs[outputIdx].activates,
 				activation{
 					scope:      state,
 					continuous: a.Kind == ir.EdgeKindContinuous,

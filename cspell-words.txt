@@ -4,6 +4,7 @@ acontext
 acst
 actiongraph
 actool
+adaptert
 addf
 addopts
 advapi
@@ -73,6 +74,7 @@ apisymbol
 apitable
 apitask
 apitestutil
+apitext
 apiunit
 apiuser
 apivideo
@@ -983,6 +985,7 @@ svcs
 svcscale
 svcserver
 svctestutil
+svctext
 swaggo
 swiftshader
 symboltest

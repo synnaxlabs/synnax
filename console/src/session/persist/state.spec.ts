@@ -1104,6 +1104,24 @@ describe("Persist.middleware", () => {
     errorSpy.mockRestore();
   });
 
+  it("should never revert past the oldest version back onto the newest", async () => {
+    const store = new MemoryKV();
+    const reload = vi.fn();
+    const driver = await createDriver(store);
+    await enter(driver, CTX);
+    for (let i = 0; i < 10; i++) await edit(driver, `16.2.${i}`);
+    const values: Array<string | undefined> = [];
+    for (let i = 0; i < 4; i++) {
+      const reopened = await createDriver(store, { reload });
+      const calls = reload.mock.calls.length;
+      reopened.dispatch(Persist.revertState());
+      await vi.waitFor(() => expect(reload.mock.calls.length).toBe(calls + 1));
+      values.push((await reopened.composed())?.work.value);
+    }
+    expect(values.slice(0, 3)).toEqual(["16.2.8", "16.2.7", "16.2.6"]);
+    expect(values[3]).not.toBe("16.2.9");
+  });
+
   it("should revert the window partition before the project partition", async () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     const store = new MemoryKV();

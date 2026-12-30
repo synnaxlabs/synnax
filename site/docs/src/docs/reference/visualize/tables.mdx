@@ -89,7 +89,8 @@ indicators. The selection moves as one block. One undo reverses the move.
 
 ## Change the type of a cell
 
-Press **V** to open the component toolbar. Its **Cells** tab shows each type of cell.
+Press **Alt+B** (**Option+B** on macOS) to open the component toolbar. Its **Cells** tab
+shows each type of cell.
 
 - Drag a type onto a cell. If that cell is one of several selected cells, all of them
   change. The toolbar then opens the **Properties** of what you changed.
@@ -144,7 +145,7 @@ schematic show the same names and colors.
 
 ## Command hardware from a cell
 
-1. Press **V** to open the component toolbar.
+1. Press **Alt+B** (**Option+B** on macOS) to open the component toolbar.
 2. Drag **Button**, **Switch**, **Setpoint**, or **Select** from the **Cells** tab onto
    a cell. A column that is too narrow for the cell gets wider.
 3. On the **Properties** tab, open **Control** and select the **Channel** under
@@ -167,9 +168,22 @@ the component toolbar. See [text cells](#text-cells).
 
 <Divider.Divider x />
 
+## Align the content of cells
+
+1. Select the cells, such as a whole column with a click on its letter.
+2. Right-click them and click **Align**, then **Right**.
+
+Numbers with the same precision and units then line up at the decimal point, and a label
+in the same column ends where they do. To move the content to the top or the bottom, set
+the **Alignment** on the **Style** tab. A control fills its cell, so it has no
+alignment.
+
+<Divider.Divider x />
+
 ## Add fills and borders
 
-1. Select one or more cells, then press **V** to open the component toolbar.
+1. Select one or more cells, then press **Alt+B** (**Option+B** on macOS) to open the
+   component toolbar.
 2. To color the cells, pick a **Fill**. Text set to **Auto** turns light or dark so that
    it stays easy to read.
 3. To draw lines, click the edges under **Borders**: outside, between rows, between
@@ -179,7 +193,8 @@ the component toolbar. See [text cells](#text-cells).
 **None** hides every line of the selected cells, gridlines included.
 
 Two cells share the edge between them, so a new line replaces the one that was there.
-Deleting the content of a cell or changing its type keeps its fill and borders.
+Deleting the content of a cell or changing its type keeps its fill, borders, and
+alignment.
 
 To choose when the gray gridlines show, click the empty space around the table and open
 the **Properties** tab. Then set **Gridlines** to **Always**, **While editing**, or
@@ -198,8 +213,8 @@ passes. Select the cell and open its **Redline** tab. See
 
 ## Find out why data is missing
 
-A cell whose data stopped shows a clock in its top left corner, and a cell with no data
-yet shows two dashes.
+A cell whose data stopped shows a clock in a top corner, and a cell with no data yet
+shows two dashes.
 
 1. Move the pointer over the cell. The tooltip gives the reason, such as a task that
    lost its device, and what to do.
@@ -269,10 +284,10 @@ The fill replaces what the cells held. One undo reverses it.
    **All**, or press **Ctrl+Alt+V** (**Cmd+Option+V** on macOS).
 
 To paste only some of the properties, click **Style**, **Telemetry**, **Redline**, or
-**Control** under **Paste properties**. **Style** includes the fill and the borders. A
-paste does not copy text, channels, units, or enumerations, and skips each property that
-a cell does not have. A copied block repeats over a larger selection. One undo reverses
-it.
+**Control** under **Paste properties**. **Style** includes the fill, the borders, and
+the alignment. A paste does not copy text, channels, units, or enumerations, and skips
+each property that a cell does not have. A copied block repeats over a larger selection.
+One undo reverses it.
 
 <Divider.Divider x />
 
@@ -295,8 +310,8 @@ this Console window.
 
 ## Reference
 
-Press **V** or double-click the table to open the component toolbar. The header shows
-the type of the selected cell, with **Change** to switch it.
+Press **Alt+B** (**Option+B** on macOS) or double-click the table to open the component
+toolbar. The header shows the type of the selected cell, with **Change** to switch it.
 
 Every cell has these fields. The sizes are on the **Arrange** tab, and the others are on
 the **Style** tab.
@@ -335,17 +350,17 @@ has an enumeration, and shows the number when it has none. **Averaging window**,
 | Telemetry | Format    | Units            | Shows after the number, such as psi. A visible sparkline hides the units.              |
 | Telemetry | Staleness | Timeout          | How long with no new sample before the cell shows the stale indicator. Default 5 s.    |
 | Style     |           | Text, Size       | The color and the size of the value.                                                   |
+| Style     |           | Alignment        | Where the value sits in the cell. Default center, or left beside a sparkline.          |
 | Style     | Sparkline | Visible, Style   | Draws the recent samples of the channel as a line, or as a line and fill. Default off. |
 | Style     | Sparkline | Overlay          | Draws the sparkline across the whole cell, behind the value.                           |
 | Style     | Sparkline | Redline          | Draws the bands of the cell's redline behind the line.                                 |
 | Style     | Sparkline | Time span        | How far back the sparkline goes, from 1 s to 1 h. Default 2 min.                       |
 | Style     | Sparkline | Extra channels   | Up to four more channels to draw, as gray lines on the same scale.                     |
-| Style     | Value     | Position         | Where the value sits in the cell while the sparkline is visible.                       |
 | Redline   |           |                  | Color bands. See [redlines](/reference/alarms/redlines).                               |
 
 When the table opens, each readout cell shows the latest stored sample of its channel.
 If that sample is older than the timeout, the cell shows the stale indicator, a clock in
-its top left corner, at once.
+a top corner, at once.
 
 ### Control cells
 
