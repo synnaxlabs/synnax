@@ -476,6 +476,17 @@ Entry struct {
 			))
 		})
 
+		It("Should reject a constant declared in a version file", func() {
+			diag := analyzeAt(`
+Names const string[] = ["a"]
+`,
+				"schemas/synnax/versions/channel/v0.oracle", "v0")
+			Expect(diag.Ok()).To(BeFalse())
+			Expect(diag.String()).To(ContainSubstring(
+				`declare "Names" in the live schema, not a version file`,
+			))
+		})
+
 		It("Should reject an action declared in a union in a version file", func() {
 			diag := analyzeAt(`
 Entry union on type {

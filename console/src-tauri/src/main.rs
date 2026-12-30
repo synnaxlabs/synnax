@@ -32,6 +32,7 @@ use tauri_plugin_prevent_default::KeyboardShortcut;
 use tauri_plugin_prevent_default::ModifierKey::MetaKey;
 
 fn main() {
+    desktop::fips::run_setup_command();
     // WebKitGTK's DMABUF renderer draws a black window when the WebKitGTK bundled in an
     // AppImage runs on the host's graphics stack.
     #[cfg(target_os = "linux")]
