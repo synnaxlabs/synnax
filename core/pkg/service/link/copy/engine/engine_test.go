@@ -876,6 +876,19 @@ var _ = Describe("Engine", func() {
 		)
 	})
 
+	It("Should move the positions past older samples when no live one comes", func(
+		ctx SpecContext,
+	) {
+		store(ctx, svcframer.WriterModePersistStream, 10, 11)
+		e, _ := start(ctx)
+		arrive(ctx, 10, 11)
+		end := 11*telem.SecondTS + 1
+		Eventually(
+			func() map[channel.Key]telem.TimeStamp { return e.State().Positions },
+		).
+			Should(Equal(map[channel.Key]telem.TimeStamp{keys[0]: end, keys[1]: end}))
+	})
+
 	It("Should leave out a channel that was deleted there, and copy the others", func(
 		ctx SpecContext,
 	) {

@@ -384,17 +384,12 @@ type Unsent struct {
 // never reached the other Core copies nothing yet.
 func (f *Factory) Unsent(ctx context.Context) ([]Unsent, error) {
 	var unsent []Unsent
-	if err := f.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		for _, p := range f.progress.all() {
-			found, err := p.unsent(ctx, snap)
-			if err != nil {
-				return err
-			}
-			unsent = append(unsent, found...)
+	for _, p := range f.progress.all() {
+		found, err := p.unsent(ctx)
+		if err != nil {
+			return nil, err
 		}
-		return nil
-	}); err != nil {
-		return nil, err
+		unsent = append(unsent, found...)
 	}
 	return unsent, nil
 }
