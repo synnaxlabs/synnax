@@ -729,7 +729,8 @@ var _ = Describe("Cluster scan", func() {
 					int16(kmsg.Metadata),
 					func(req kmsg.Request) (kmsg.Response, error, bool) {
 						fake.KeepControl()
-						res := req.ResponseKind().(*kmsg.MetadataResponse)
+						res := kmsg.NewPtrMetadataResponse()
+						res.Version = req.GetVersion()
 						res.ErrorCode = kerr.ClusterAuthorizationFailed.Code
 						return res, nil, true
 					},
