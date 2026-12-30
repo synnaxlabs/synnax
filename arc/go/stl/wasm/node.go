@@ -67,7 +67,10 @@ type nodeImpl struct {
 	// batch is nil when the node's signature does not admit vectorization.
 	batch        *batchCall
 	inputsJoined bool
-	faultGuard   fault.Guard
+	// once is true when the function runs once for each batch of its inputs, and gets
+	// the last sample of each. See compiler.OnceSuffix.
+	once       bool
+	faultGuard fault.Guard
 }
 
 // trapCause returns the error that wazero wrapped in its stack trace, or err if none.
@@ -145,19 +148,25 @@ func (n *nodeImpl) Next(ctx node.Context) {
 	}
 	n.readStringInputs()
 
-	maxLength, longestInputIdx := n.longestInput()
+	maxLength, stampInputIdx := n.longestInput()
 	if maxLength <= 0 {
 		return
+	}
+	if n.once {
+		maxLength, stampInputIdx = 1, n.latestInput()
 	}
 	for j := range n.offsets {
 		n.offsets[j] = 0
 	}
 	stringResults := n.resizeOutputs(maxLength)
-	n.copyInputBounds(longestInputIdx)
+	n.copyInputBounds(stampInputIdx)
 	// Dispatcher drivers alternate; no input's time is honest, so stamp the clock.
-	stamps := sampleStamps{clock: longestInputIdx < 0 || n.selIdx >= 0}
-	if longestInputIdx >= 0 {
-		stamps.input = n.InputTime(longestInputIdx)
+	stamps := sampleStamps{clock: stampInputIdx < 0 || n.selIdx >= 0}
+	if stampInputIdx >= 0 {
+		stamps.input = n.InputTime(stampInputIdx)
+		if n.once {
+			stamps.offset = stamps.input.Len() - 1
+		}
 	}
 	if stamps.clock {
 		stamps.clockStart = ctx.ReserveStamps(int(maxLength))
@@ -266,6 +275,24 @@ func (n *nodeImpl) longestInput() (int64, int) {
 	return maxLength, longestInputIdx
 }
 
+// latestInput returns the index of the streamed input whose last sample has the latest
+// timestamp, or -1 when no input is streamed. A fresh input wins a tie.
+func (n *nodeImpl) latestInput() int {
+	latest := telem.TimeStampMin
+	idx := -1
+	for i := range n.ir.Inputs {
+		if !n.streamed(i) {
+			continue
+		}
+		stamp := n.InputTime(i).ValueAt[telem.TimeStamp](-1)
+		if idx == -1 || stamp > latest ||
+			(stamp == latest && !n.InputStale(i) && n.InputStale(idx)) {
+			latest, idx = stamp, i
+		}
+	}
+	return idx
+}
+
 // resizeOutputs pre-sizes numeric outputs so setValueAt can do fixed-stride writes per
 // sample. String outputs are variable-density, so it returns a buffer to accumulate
 // them in instead.
@@ -330,7 +357,9 @@ func (n *nodeImpl) setOutputBounds(
 // sampleStamps picks the timestamp of each output sample: the longest input's, or a
 // run reserved from the clock.
 type sampleStamps struct {
-	input      telem.Series
+	input telem.Series
+	// offset is the index in input of the stamp of the first output sample.
+	offset     int64
 	clockStart telem.TimeStamp
 	clock      bool
 }
@@ -339,7 +368,7 @@ func (s sampleStamps) at(i int64) uint64 {
 	if s.clock {
 		return uint64(s.clockStart) + uint64(i)
 	}
-	return valueAt(s.input, int(i))
+	return valueAt(s.input, int(s.offset+i))
 }
 
 // runSamples calls the guest once per sample, reporting whether a trap ended the cycle.
@@ -396,6 +425,9 @@ func (n *nodeImpl) loadSampleParams(i int64) int {
 			continue
 		}
 		idx := int(i % n.inputLen(j))
+		if n.once {
+			idx = int(n.inputLen(j)) - 1
+		}
 		if n.stringInputs[j] {
 			sample := n.stringSamples[j][idx]
 			loaded += len(sample)

@@ -33,11 +33,16 @@ import (
 // unit of its output.
 const ScaleSyntheticPrefix = "scale$"
 
+// OnceSuffix names the second export of a function that reads a chan series, by itself
+// or through a call. A runtime runs such a function once for each batch of its trigger.
+const OnceSuffix = "$once"
+
 type compiledFunction struct {
 	scopeName string
 	typeIdx   uint32
 	locals    []wasm.ValueType
 	writer    *wasm.Writer
+	once      bool
 }
 
 // Compile translates an Arc program from intermediate representation (IR) to
@@ -85,11 +90,12 @@ func Compile(ctx context.Context, program ir.IR) (Output, error) {
 	for _, cf := range compiled {
 		bodies[cf.scopeName] = cf.writer
 	}
-	// Each run gets its own samples of a chan series, and a wrapper hides the runs from
-	// the host.
-	unbatched := resolver.Callers("channels", "read_series", bodies)
+	once := resolver.Callers("channels", "read_series", bodies)
+	for i := range compiled {
+		compiled[i].once = once.Contains(compiled[i].scopeName)
+	}
 	for _, t := range batchTargets {
-		if unbatched.Contains(t.key) {
+		if once.Contains(t.key) {
 			continue
 		}
 		compiled = append(compiled, compileBatchWrapper(compCtx, t))
@@ -117,6 +123,9 @@ func generateModule(
 	for _, cf := range compiled {
 		funcIdx := m.AddFunction(cf.typeIdx, cf.locals, cf.writer.Bytes())
 		m.AddExport(cf.scopeName, wasm.ExportKindFunc, funcIdx)
+		if cf.once {
+			m.AddExport(cf.scopeName+OnceSuffix, wasm.ExportKindFunc, funcIdx)
+		}
 	}
 	for _, cf := range helpers {
 		m.AddFunction(cf.typeIdx, cf.locals, cf.writer.Bytes())

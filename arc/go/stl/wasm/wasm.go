@@ -113,7 +113,10 @@ func (w *Module) Create(cfg node.Config) (node.Node, error) {
 		strings:       w.Strings,
 		channels:      w.Channels,
 		inputsJoined:  w.InputsJoined,
-		faultGuard:    w.FaultGuard,
+		once: w.Module.ExportedFunction(
+			cfg.Node.Type+compiler.OnceSuffix,
+		) != nil,
+		faultGuard: w.FaultGuard,
 	}
 	if n.batch, err = w.newBatchCall(cfg, irFn, base); err != nil {
 		return nil, err

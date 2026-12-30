@@ -136,6 +136,9 @@ class Node : public node::Node {
     /// @brief gives the outputs the bounds of the input that stamps them. See
     /// ModuleConfig::inputs_joined.
     bool inputs_joined;
+    /// @brief true when the function runs once for each batch of its inputs, and gets
+    /// the last sample of each. See ONCE_SUFFIX.
+    bool once;
     /// @brief marks a node with no $sel input.
     static constexpr size_t NO_SEL = ~size_t{0};
     size_t sel_idx = NO_SEL;
@@ -157,14 +160,15 @@ public:
         const ir::Node &node,
         state::Node &&state,
         Module::Function func,
-        const Module &mod
+        Module &mod
     ):
         ir(node),
         state(std::move(state)),
         func(std::move(func)),
         str_state(mod.strings()),
         channels(mod.channels()),
-        inputs_joined(mod.inputs_joined()) {
+        inputs_joined(mod.inputs_joined()),
+        once(mod.has_func(node.type + ONCE_SUFFIX)) {
         const auto &func_ir = prog.function(node.type);
         this->inputs.resize(node.inputs.size());
         this->offsets.resize(node.outputs.size());
@@ -212,6 +216,26 @@ public:
     }
 
 private:
+    /// @brief returns the index of the streamed input whose last sample has the latest
+    /// timestamp, or -1 when no input is streamed. A fresh input wins a tie.
+    [[nodiscard]] int64_t latest_input() const {
+        auto latest = x::telem::Timestamp(0);
+        int64_t idx = -1;
+        for (size_t i = 0; i < this->ir.inputs.size(); i++) {
+            if (!this->ir.inputs[i].value.is_null() || this->chan_inputs[i] ||
+                this->var_inputs[i])
+                continue;
+            const auto stamp = this->state.input_time(i)->at<x::telem::Timestamp>(-1);
+            if (idx < 0 || stamp > latest ||
+                (stamp == latest && !this->state.input_stale(i) &&
+                 this->state.input_stale(idx))) {
+                latest = stamp;
+                idx = static_cast<int64_t>(i);
+            }
+        }
+        return idx;
+    }
+
     x::errors::Error run(node::Context &ctx) {
         // A $sel-only change re-points without emitting; the value fires on the
         // next input.
@@ -264,6 +288,11 @@ private:
         // With no edge-fed inputs, the node executes once over its literal inputs.
         if (longest_input_idx < 0) max_length = 1;
         if (max_length <= 0) return x::errors::NIL;
+        auto stamp_input_idx = longest_input_idx;
+        if (this->once) {
+            max_length = 1;
+            stamp_input_idx = this->latest_input();
+        }
         for (auto &offset: this->offsets)
             offset = 0;
 
@@ -293,8 +322,8 @@ private:
         // input rises, and a change of domain in one input can step it down.
         x::telem::Alignment alignment_sum;
         x::telem::TimeRange time_range{x::telem::Timestamp(0), x::telem::Timestamp(0)};
-        if (this->inputs_joined && longest_input_idx >= 0) {
-            const auto &input = this->state.input(longest_input_idx);
+        if (this->inputs_joined && stamp_input_idx >= 0) {
+            const auto &input = this->state.input(stamp_input_idx);
             alignment_sum = input->alignment;
             time_range = input->time_range;
         } else
@@ -311,13 +340,13 @@ private:
                     time_range.end = input->time_range.end;
             }
 
-        state::Series longest_input_time;
-        if (longest_input_idx >= 0)
-            longest_input_time = this->state.input_time(longest_input_idx);
+        state::Series stamp_input_time;
+        if (stamp_input_idx >= 0)
+            stamp_input_time = this->state.input_time(stamp_input_idx);
 
         // Dispatcher drivers alternate; no input's time is honest, so stamp the
         // clock.
-        const bool clock_stamp = longest_input_idx < 0 || this->sel_idx != NO_SEL;
+        const bool clock_stamp = stamp_input_idx < 0 || this->sel_idx != NO_SEL;
         auto clock_first = x::telem::Timestamp(0);
         if (clock_stamp)
             clock_first = ctx.reserve_stamps(static_cast<size_t>(max_length));
@@ -355,7 +384,7 @@ private:
                     stamps[i] = clock_stamp
                                   ? (clock_first + static_cast<int64_t>(i))
                                         .nanoseconds()
-                                  : longest_input_time
+                                  : stamp_input_time
                                         ->at<x::telem::Timestamp>(static_cast<int>(i))
                                         .nanoseconds();
                 this->offsets[0] = static_cast<int>(count);
@@ -378,7 +407,7 @@ private:
                     continue;
                 const auto &input_series = this->state.input(j);
                 const auto input_len = static_cast<int>(input_series->size());
-                const auto idx = i % input_len;
+                const auto idx = this->once ? input_len - 1 : i % input_len;
                 if (!this->string_inputs[j]) {
                     this->inputs[j] = this->readers[j] != nullptr
                                         ? this->readers[j](*input_series, idx)
@@ -411,7 +440,7 @@ private:
             if (clock_stamp)
                 ts = clock_first + static_cast<int64_t>(i);
             else
-                ts = longest_input_time->at<x::telem::Timestamp>(i);
+                ts = stamp_input_time->at<x::telem::Timestamp>(this->once ? -1 : i);
 
             for (size_t j = 0; j < results.size(); j++) {
                 const auto &[value, changed] = results[j];

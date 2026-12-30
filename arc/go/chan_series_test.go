@@ -175,34 +175,115 @@ var _ = Describe("Chan series", func() {
 				To(MatchSeriesDataV(2.0, 3.0))
 		})
 
-		It("Should give the samples to the first run of a trigger with many", func(
-			ctx SpecContext,
-		) {
-			h := open(ctx, `
-				func count(from chan series f64, to chan f64) {v f64} {
-					to = f64(len(from))
+		Describe("Triggers", func() {
+			const addSource = `
+				func count(from chan series f64) f64 { return f64(len(from)) }
+				func nested() f64 { return count(in) }
+				func add() {v f64} f64 { return v * 10.0 + nested() }
+				in -> add() -> out`
+			// Both triggers feed a function that reads the first one.
+			const bothSource = `
+				func both(from chan series f64) {a f64, b u8} f64 {
+					return a * 100.0 + f64(b) * 10.0 + f64(len(from))
 				}
-				in -> count(in, out)`, telem.Float64T, telem.Float64T)
-			Expect(cycle(ctx, h, false, telem.NewSeriesV(1.0, 2.0, 3.0))).
-				To(MatchSeriesDataV(3.0, 0.0, 0.0))
-		})
+				both(in, in, go) -> out`
 
-		It(
-			"Should give the samples to the first run when a called function reads",
-			func(
+			DescribeTable("Should run once for a batch, with its last sample",
+				func(ctx SpecContext, source string) {
+					h := open(ctx, source, telem.Float64T, telem.Float64T)
+					Expect(cycle(ctx, h, false, telem.NewSeriesV(1.0, 2.0, 3.0))).
+						To(MatchSeriesDataV(33.0))
+					Expect(cycle(ctx, h, false, telem.NewSeriesV(4.0, 5.0))).
+						To(MatchSeriesDataV(52.0))
+				},
+				Entry("a parameter", `
+					func f(from chan series f64, to chan f64) {v f64} {
+						to = v * 10.0 + f64(len(from))
+					}
+					in -> f(in, out)`),
+				Entry("a field of a struct", `
+					struct pair { from chan series f64, to chan f64 }
+					func f(p pair) {v f64} { p.to = v * 10.0 + f64(len(p.from)) }
+					p := pair{from = in, to = out}
+					in -> f(p)`),
+				Entry("a variable", `
+					func f() {v f64} f64 {
+						from chan series f64 := in
+						return v * 10.0 + f64(len(from))
+					}
+					in -> f() -> out`),
+				Entry("a call", addSource),
+				Entry("an expression of a flow", `
+					func count(from chan series f64) f64 { return f64(len(from)) }
+					in * 10.0 + count(in) -> out`),
+			)
+
+			It("Should give the last string of a batch", func(ctx SpecContext) {
+				h := open(ctx, `
+					func f(from chan series str) {v str} str { return v + from[0] }
+					in -> f(in) -> out`, telem.StringT, telem.StringT)
+				Expect(cycle(ctx, h, false, telem.NewSeriesV("a", "b", "cd"))).
+					To(MatchSeriesDataV("cda"))
+			})
+
+			It(
+				"Should run once for the batches of two triggers",
+				func(ctx SpecContext) {
+					h := open(ctx, bothSource, telem.Float64T, telem.Float64T)
+					h.Ingest(goKey, telem.NewSeriesV[uint8](7, 8))
+					Expect(cycle(ctx, h, false, telem.NewSeriesV(1.0, 2.0, 3.0))).
+						To(MatchSeriesDataV(383.0))
+					By(
+						"Running for a batch of one trigger, with the last value of the other",
+					)
+					Expect(cycle(ctx, h, true)).To(MatchSeriesDataV(310.0))
+					Expect(cycle(ctx, h, false, telem.NewSeriesV(4.0, 5.0))).
+						To(MatchSeriesDataV(512.0))
+				},
+			)
+
+			It("Should stamp an output with the last sample of the batch", func(
+				ctx SpecContext,
+			) {
+				h := open(ctx, addSource, telem.Float64T, telem.Float64T)
+				h.IngestIndexed(
+					inKey+1, telem.NewSeriesSecondsTSV(10, 20, 30),
+					inKey, telem.NewSeriesV(1.0, 2.0, 3.0),
+				)
+				h.Tick(ctx, telem.Millisecond)
+				Expect(h.OutputTime("add_0", 0)).
+					To(MatchSeriesData(telem.NewSeriesSecondsTSV(30)))
+			})
+
+			It("Should stamp an output with the latest of its triggers", func(
+				ctx SpecContext,
+			) {
+				h := open(ctx, bothSource, telem.Float64T, telem.Float64T)
+				h.IngestIndexed(
+					inKey+1, telem.NewSeriesSecondsTSV(10, 20, 30),
+					inKey, telem.NewSeriesV(1.0, 2.0, 3.0),
+				)
+				h.IngestIndexed(
+					goKey+1, telem.NewSeriesSecondsTSV(40),
+					goKey, telem.NewSeriesV[uint8](1),
+				)
+				h.Tick(ctx, telem.Millisecond)
+				Expect(h.OutputTime("both_0", 0)).
+					To(MatchSeriesData(telem.NewSeriesSecondsTSV(40)))
+			})
+
+			It("Should run a function that reads no chan series for each sample", func(
 				ctx SpecContext,
 			) {
 				h := open(ctx, `
-				func count(from chan series f64) f64 { return f64(len(from)) }
-				func nested() f64 { return count(in) }
-				func add() {v f64} f64 { return v + nested() }
-				in -> add() -> out`, telem.Float64T, telem.Float64T)
-				Expect(cycle(ctx, h, false, telem.NewSeriesV(1.0, 2.0, 3.0))).
-					To(MatchSeriesDataV(4.0, 2.0, 3.0))
-				Expect(cycle(ctx, h, false, telem.NewSeriesV(4.0, 5.0))).
-					To(MatchSeriesDataV(6.0, 5.0))
-			},
-		)
+					func copy(from chan series f64) { all := from }
+					func writer(to chan series f64) {v f64} { to = [v, v * 2.0] }
+					go -> copy(in)
+					in -> writer(out)`, telem.Float64T, telem.Float64T)
+				Expect(cycle(ctx, h, true, telem.NewSeriesV(1.0, 2.0, 3.0))).
+					To(MatchSeriesDataV(1.0, 2.0, 2.0, 4.0, 3.0, 6.0))
+			})
+		})
 
 		It("Should start again when its stage starts again", func(ctx SpecContext) {
 			h := open(ctx, countSource+`

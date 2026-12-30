@@ -56,6 +56,24 @@ public:
         this->harness.ingest(this->channels.key(name), std::move(data));
     }
 
+    /// @brief ingests data of a channel with a stamp for each sample.
+    void ingest_timed(
+        const std::string &name,
+        const std::vector<std::int64_t> &stamps,
+        x::telem::Series data
+    ) {
+        this->harness.ingest_timed(
+            this->channels.key(name),
+            x::telem::Series(stamps, x::telem::TIMESTAMP_T),
+            std::move(data)
+        );
+    }
+
+    /// @brief returns the stamps of the first output of a node.
+    [[nodiscard]] std::vector<std::int64_t> stamps(const std::string &node) const {
+        return this->harness.output_time(node, 0).values<std::int64_t>();
+    }
+
     /// @brief runs a cycle at elapsed and returns what the program wrote to %out%.
     x::telem::Series tick(const x::telem::TimeSpan elapsed) {
         this->harness.tick(elapsed);
@@ -104,22 +122,68 @@ TEST(ChanSeriesTest, GivesAnIntervalFunctionTheSamplesBetweenItsRuns) {
     EXPECT_EQ(run(20, {5}), (Doubles{4, 5}));
 }
 
-/// @brief it should give the samples to the first run of a trigger with many.
-TEST(ChanSeriesTest, GivesTheSamplesToTheFirstRunOfATrigger) {
+/// @brief it should run once for a batch of a trigger, with its last sample.
+TEST(ChanSeriesTest, RunsOnceForABatch) {
     Program p(R"(
-func count(from chan series f64, to chan f64) {v f64} { to = f64(len(from)) }
-%in% -> count(%in%, %out%))");
-    EXPECT_EQ(p.cycle(0, {1, 2, 3}), (Doubles{3, 0, 0}));
+func f(from chan series f64, to chan f64) {v f64} {
+    to = v * 10.0 + f64(len(from))
+}
+%in% -> f(%in%, %out%))");
+    EXPECT_EQ(p.cycle(0, {1, 2, 3}), (Doubles{33}));
+    EXPECT_EQ(p.cycle(0, {4, 5}), (Doubles{52}));
 }
 
-/// @brief it should give the samples to the first run when a called function reads.
-TEST(ChanSeriesTest, GivesTheSamplesToTheFirstRunOfACaller) {
+/// @brief it should run a caller of a function that reads once for a batch, and stamp
+/// its output with the last sample.
+TEST(ChanSeriesTest, RunsACallerOnceForABatch) {
     Program p(R"(
 func count(from chan series f64) f64 { return f64(len(from)) }
-func add() {v f64} f64 { return v + count(%in%) }
+func add() {v f64} f64 { return v * 10.0 + count(%in%) }
 %in% -> add() -> %out%)");
-    EXPECT_EQ(p.cycle(0, {1, 2, 3}), (Doubles{4, 2, 3}));
-    EXPECT_EQ(p.cycle(0, {4, 5}), (Doubles{6, 5}));
+    p.ingest_timed("in", {10, 20, 30}, x::telem::Series(Doubles{1, 2, 3}));
+    EXPECT_EQ(p.cycle(0), (Doubles{33}));
+    EXPECT_EQ(p.stamps("add_0"), (std::vector<std::int64_t>{30}));
+}
+
+/// @brief it should give the last string of a batch.
+TEST(ChanSeriesTest, GivesTheLastStringOfABatch) {
+    Program p(
+        R"(
+func f(from chan series str) {v str} str { return v + from[0] }
+%in% -> f(%in%) -> %out%)",
+        x::telem::STRING_T
+    );
+    p.ingest("in", x::telem::Series(std::vector<std::string>{"a", "b", "cd"}));
+    EXPECT_EQ(
+        p.tick(x::telem::MILLISECOND).strings(),
+        (std::vector<std::string>{"cda"})
+    );
+}
+
+/// @brief it should run once for the batches of two triggers, and stamp the output with
+/// the latest of them.
+TEST(ChanSeriesTest, RunsOnceForTheBatchesOfTwoTriggers) {
+    Program p(R"(
+func both(from chan series f64) {a f64, b u8} f64 {
+    return a * 100.0 + f64(b) * 10.0 + f64(len(from))
+}
+both(%in%, %in%, %go%) -> %out%)");
+    p.ingest_timed("in", {10, 20, 30}, x::telem::Series(Doubles{1, 2, 3}));
+    p.ingest_timed("go", {40}, x::telem::Series(std::uint8_t{8}));
+    EXPECT_EQ(p.cycle(0), (Doubles{383}));
+    EXPECT_EQ(p.stamps("both_0"), (std::vector<std::int64_t>{40}));
+    EXPECT_EQ(p.cycle(1), (Doubles{310}));
+    EXPECT_EQ(p.cycle(0, {4, 5}), (Doubles{512}));
+}
+
+/// @brief it should run a function that reads no chan series for each sample.
+TEST(ChanSeriesTest, RunsOtherFunctionsForEachSample) {
+    Program p(R"(
+func copy(from chan series f64) { all := from }
+func writer(to chan series f64) {v f64} { to = [v, v * 2.0] }
+%go% -> copy(%in%)
+%in% -> writer(%out%))");
+    EXPECT_EQ(p.cycle(1, {1, 2, 3}), (Doubles{1, 2, 2, 4, 3, 6}));
 }
 
 /// @brief it should give each of two functions every sample.

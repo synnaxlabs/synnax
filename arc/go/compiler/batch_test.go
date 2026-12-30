@@ -217,7 +217,7 @@ var _ = Describe("Batch wrapper", func() {
 		`, "total"),
 	)
 
-	It("Should emit no wrapper for a function that reads a chan series", func(
+	It("Should mark a function that reads a chan series to run once", func(
 		ctx SpecContext,
 	) {
 		output := MustSucceed(compileWithHostImports(ctx, `
@@ -240,7 +240,10 @@ var _ = Describe("Batch wrapper", func() {
 		DeferCleanup(compiled.Close)
 		Expect(compiled.ExportedFunctions()).To(And(
 			HaveKey("double"+compiler.BatchSuffix),
+			Not(HaveKey("double"+compiler.OnceSuffix)),
 			Not(HaveKey("add"+compiler.BatchSuffix)),
+			HaveKey("add"+compiler.OnceSuffix),
+			HaveKey("count"+compiler.OnceSuffix),
 		))
 	})
 })
