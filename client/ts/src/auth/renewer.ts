@@ -147,14 +147,16 @@ export class APIKeyRenewer {
 
   private async rotate(save: SaveAPIKey): Promise<apiKey.APIKey | null> {
     if (this.client.apiKeyID == null) return null;
-    const { key } = await this.client.rotateAPIKey(
-      async (token) =>
-        // A save that sends a request of its own says nothing about this client's key.
-        await this.retry("save the rotated API key", async () => await save(token), {
-          retryAuth: true,
-        }),
-    );
-    this.clockSkew = new TimeSpan(TimeStamp.now().valueOf() - key.created.valueOf());
+    let rotatedAt = TimeStamp.ZERO;
+    const { key } = await this.client.rotateAPIKey(async (token) => {
+      // Before the save, because its retries can take longer than the skew.
+      rotatedAt = TimeStamp.now();
+      // A save that sends a request of its own says nothing about this client's key.
+      await this.retry("save the rotated API key", async () => await save(token), {
+        retryAuth: true,
+      });
+    });
+    this.clockSkew = new TimeSpan(rotatedAt.valueOf() - key.created.valueOf());
     return key;
   }
 
