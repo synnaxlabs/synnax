@@ -2710,6 +2710,18 @@ describe("Schematic toolbar Properties", () => {
         );
       });
 
+      it("shows the color that labels draw in while their color is Auto", async () => {
+        await renderProperties({
+          nodeKeys: ["n1", "n2"],
+          createConfig: () => Schematic.Node.createConfig({ variant: "tank" }),
+        });
+        await openTab("Label");
+        await screen.findByText("Wrap width");
+        await waitFor(() =>
+          expect(shownColor("Color")).toBe(color.cssString(LIGHT.colors.text)),
+        );
+      });
+
       it("shows no text style for buttons alone", async () => {
         await renderProperties({
           nodeKeys: ["n1", "n2"],

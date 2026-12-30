@@ -141,7 +141,7 @@ const Filled = (props: VesselProps): ReactElement => {
   const resolve = Color.useResolve();
   // An unset fill or level color is Auto: the medium in the color the wall draws in,
   // mixed over the ground so the canvas paints it opaque.
-  const wall = theme.legible(resolve(config.strokeColor) ?? t.colors.gray.l11, t);
+  const wall = theme.symbolColor(t, resolve(config.strokeColor));
   const ground = t.colors.gray.l0;
   const autoLevel = config.levelColor == null;
   const { outer, covers, coverPath } = props.geometry;

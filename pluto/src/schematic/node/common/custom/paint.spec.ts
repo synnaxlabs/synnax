@@ -413,9 +413,9 @@ describe("Custom.usePaints", () => {
       ]);
     });
 
-    it("should draw the theme gray for an entry with no color on a built-in drawing", async () => {
+    it("should draw the default color for an entry with no color on a built-in drawing", async () => {
       expect(await renderPaints(createNoColorSpec(), 0, { builtin: true })).toEqual([
-        { selectors: [".body"], fill: theme.legible(LIGHT.colors.gray.l11, LIGHT) },
+        { selectors: [".body"], fill: theme.symbolColor(LIGHT) },
       ]);
     });
 
@@ -425,9 +425,9 @@ describe("Custom.usePaints", () => {
       ]);
     });
 
-    it("should draw the theme gray for an entry with no color on a custom drawing", async () => {
+    it("should draw the default color for an entry with no color on a custom drawing", async () => {
       expect(await renderPaints(createNoColorSpec(), 0)).toEqual([
-        { selectors: [".body"], fill: LIGHT.colors.gray.l11 },
+        { selectors: [".body"], fill: theme.symbolColor(LIGHT) },
       ]);
     });
 

@@ -212,6 +212,13 @@ export const legible = (c: color.Crude, t: Theme): color.Color => {
   return color.fromOKLCH([clamped, ch, h, a]);
 };
 
+/**
+ * @returns the color that a symbol draws in: its own color as it reads on the theme's
+ * background, or the theme's default for a symbol that has none.
+ */
+export const symbolColor = (t: Theme, own?: color.Crude): color.Color =>
+  own == null ? t.colors.gray.l10 : legible(own, t);
+
 /** @returns the value of the pair for the mode of the theme. */
 export const resolve = (pair: Pair, t: Theme): color.Color => {
   if (!t.dark) return color.construct(pair.light);

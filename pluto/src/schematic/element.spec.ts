@@ -38,7 +38,7 @@ describe("colorFallback", () => {
 
   it("should return the default for a stroke or text the variant does not override", () => {
     expect(Schematic.colorFallback("strokeColor", "polygon", THEME, SERIES)).toEqual(
-      THEME.colors.gray.l11,
+      theme.symbolColor(THEME),
     );
     expect(Schematic.colorFallback("textColor", "readout", THEME, SERIES)).toEqual(
       THEME.colors.gray.l11,
@@ -51,9 +51,27 @@ describe("colorFallback", () => {
     );
   });
 
-  it("should resolve the fallbacks of edge variants", () => {
-    expect(Schematic.colorFallback("strokeColor", "pipe", THEME, SERIES)).toEqual(
-      THEME.colors.gray.l11,
+  it.each(["pipe", "hose", "jacketed", "hydraulic", "pneumatic"] as const)(
+    "should return the default color of a symbol for a %s line",
+    (variant) => {
+      expect(Schematic.colorFallback("strokeColor", variant, THEME, SERIES)).toEqual(
+        theme.symbolColor(THEME),
+      );
+    },
+  );
+
+  it.each(["connection", "electric", "power", "data", "capillary"] as const)(
+    "should return one step lighter for a %s line",
+    (variant) => {
+      expect(Schematic.colorFallback("strokeColor", variant, THEME, SERIES)).toEqual(
+        THEME.colors.gray.l9,
+      );
+    },
+  );
+
+  it("should return the border of the box for the stroke of a readout", () => {
+    expect(Schematic.colorFallback("strokeColor", "readout", THEME, SERIES)).toEqual(
+      THEME.colors.gray.l6,
     );
   });
 });

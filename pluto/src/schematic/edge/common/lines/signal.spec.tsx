@@ -79,6 +79,16 @@ describe("signal lines", () => {
     expect(svg.querySelector("text")!.style.fill).toBe("var(--pluto-gray-l10)");
   });
 
+  it.each(["tube", "hose", "jacketed", "hydraulic", "pneumatic"] as const)(
+    "should ink a %s with no color in the default color of a symbol",
+    (variant) => {
+      const svg = drawn(line(ACROSS), variant);
+      expect(svg.querySelector("path[stroke]")!.getAttribute("stroke")).toBe(
+        "var(--pluto-gray-l10)",
+      );
+    },
+  );
+
   it("should draw with a pen as wide as a tube wall", () => {
     expect(draw(line(ACROSS), {}).getAttribute("stroke-width")).toBe("1.5");
   });

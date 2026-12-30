@@ -9,6 +9,8 @@
 
 import { schematic } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
+import { computed, renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
+import { Theming } from "@synnaxlabs/lyra/theming";
 import { deep, type location } from "@synnaxlabs/x";
 import { fireEvent, render, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
@@ -22,6 +24,7 @@ const CONFIG_Z = schematic.textBoxNodeConfigZ;
 const path = deep.path<schematic.TextBoxNodeConfig>();
 const SynnaxWrapper = createSynnaxWrapper({ client: null });
 const NOOP = (): void => {};
+const { l11 } = Theming.SYNNAX_LIGHT.colors.gray;
 
 const Rendered = (): ReactElement | null => {
   const config = Form.useFieldValue(path);
@@ -90,5 +93,29 @@ describe("TextBoxForm orientation", () => {
     render(<FormAndSymbol />);
     fireEvent.click(screen.getByRole("button", { name: "Bottom" }));
     expect(getComputedStyle(textBox()).transform).toBe("matrix(-1, 0, 0, -1, 0, 0)");
+  });
+});
+
+describe("the color of a text box", () => {
+  it("should read in the brightest ink while it has no color", async () => {
+    const picked = { type: "fixed", value: l11 } as const;
+    const boxes = [undefined, picked].map((textColor, i) => (
+      <TextBox.spec.Node
+        key={i}
+        nodeKey={`${i}`}
+        selected={false}
+        config={Node.createConfig({ variant: "text_box", value: "Text", textColor })}
+        name=""
+        onNameChange={NOOP}
+        onConfigChange={NOOP}
+      />
+    ));
+    const { container } = await renderThemed(<SynnaxWrapper>{boxes}</SynnaxWrapper>);
+    const [unset, brightest] = Array.from(
+      container.querySelectorAll(".pluto-text-box .pluto-symbol__label"),
+      (el) => computed(el, "color"),
+    );
+    expect(unset).toBe(brightest);
+    expect(unset).not.toBe(resolve("var(--pluto-gray-l10)"));
   });
 });

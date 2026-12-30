@@ -84,7 +84,7 @@ export const LabelTab = ({ configs, total }: TabProps): ReactElement => {
       fallback:
         config.variant === "off_page_reference"
           ? pageLabelFallback(config)
-          : colors.gray.l11,
+          : colors.text,
     }));
   const handleText = (edit: MultiEdit.EditText): void =>
     update((base) =>

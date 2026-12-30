@@ -29,7 +29,7 @@ import {
 } from "@/schematic/edge/common/lines/layout";
 import {
   clearOf,
-  INK,
+  inkOf,
   penWidth,
   Signal,
   TEXT,
@@ -284,7 +284,7 @@ export const Paths = ({
     const fill = resolve?.(ln.color);
     return {
       fill,
-      stroke: Lens.ink(fill ?? INK, isFaded),
+      stroke: Lens.ink(fill ?? inkOf(ln.draw), isFaded),
       label: Lens.ink(ink ?? fill ?? TEXT, isFaded),
       faded: isFaded,
     };
