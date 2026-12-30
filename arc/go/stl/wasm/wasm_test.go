@@ -2525,7 +2525,7 @@ x -> join(s=tag(x))
 	DescribeTable("Should write nothing for a result handle that has no value",
 		func(ctx SpecContext, out types.Type, body string) {
 			h := newHarness(
-				ctx, binaryOpGraph("f", "a", "b", types.F64(), out, body), nil,
+				ctx, binaryOpGraph("make", "a", "b", types.F64(), out, body), nil,
 			)
 			DeferCleanup(h.Close)
 			// The host keeps its own state, so the node does not know its handles.
@@ -2533,11 +2533,11 @@ x -> join(s=tag(x))
 			h.module.Series = series.NewProgramState()
 			h.SetInput("a", 0, telem.NewSeriesV(1.0), stamps(1))
 			h.SetInput("b", 0, telem.NewSeriesV(2.0), stamps(1))
-			Expect(h.Execute(ctx, "f")).To(BeEmpty())
-			Expect(h.Output("f", 0).Len()).To(BeZero())
+			Expect(h.Execute(ctx, "make")).To(BeEmpty())
+			Expect(h.Output("make", 0).Len()).To(BeZero())
 		},
-		Entry("a str", types.String(), `{ return f"{a}" }`),
-		Entry("a series", types.Series(types.F64()), `{ return [a, b] }`),
+		Entry("a str", types.String(), `{ return f"{lhs}" }`),
+		Entry("a series", types.Series(types.F64()), `{ return [lhs, rhs] }`),
 	)
 
 	Describe("Series outputs", func() {
