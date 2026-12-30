@@ -99,7 +99,7 @@ describe("arc.directory", () => {
     const taken = client.arcs.directories.create({ ...params, name: uniqueName("d") });
     await expect(taken).rejects.toSatisfy(ValidationError.matches);
     await expect(taken).rejects.toThrow(
-      `handle "${params.handle}" is already used in this directory`,
+      `handle "${params.handle}" is already used in this folder`,
     );
   });
 

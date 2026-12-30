@@ -200,7 +200,7 @@ var _ = Describe("HandledTable", func() {
 
 			It("Should refuse a handle that cannot name a file", func(ctx SpecContext) {
 				Expect(pumps.Take(
-					ctx, db, &pump{view: view{Key: "9"}, Handle: "com1"}, true,
+					ctx, db, &pump{Key: "9", Handle: "com1"}, true,
 				)).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring("handle: com1 is a reserved word")),

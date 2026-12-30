@@ -58,9 +58,7 @@ class TestArcDirectory:
         d = dirs.create(name, parent=root)
         renamed = f"dir_{uuid4().hex}"
         dirs.rename(d.key, renamed)
-        with pytest.raises(
-            sy.ValidationError, match="is already used in this directory"
-        ):
+        with pytest.raises(sy.ValidationError, match="is already used in this folder"):
             dirs.create(renamed, parent=root)
         freed = dirs.create(name, parent=root)
         dirs.delete([d.key, freed.key])

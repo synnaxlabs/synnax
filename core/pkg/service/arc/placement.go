@@ -42,12 +42,12 @@ func (w Writer) Move(
 			return errRoot("moved")
 		case id == directory.ResourceID(to):
 			return errors.Wrap(
-				validate.ErrValidation, "a directory cannot move into itself",
+				validate.ErrValidation, "a folder cannot move into itself",
 			)
 		case id.Type != resource.TypeArc &&
 			id.Type != resource.TypeArcDirectory:
 			return errors.Wrapf(
-				validate.ErrValidation, "a %s cannot go in an Arc directory", id.Type,
+				validate.ErrValidation, "a %s cannot go in an Arc folder", id.Type,
 			)
 		}
 		key, err := resource.ParseUUIDKey(id)
@@ -70,12 +70,12 @@ func (w Writer) Move(
 		return errNameUsed(dups[0].name)
 	}
 	if dups := lo.FindDuplicatesBy(entries, entry.foldedHandle); len(dups) > 0 {
-		return errHandleUsed(dups[0].handle, "in this directory")
+		return errHandleUsed(dups[0].handle, "in this folder")
 	}
 	for _, e := range entries {
 		if e.parent == nil || *e.parent != from {
 			return errors.Wrapf(
-				validate.ErrValidation, "%q is not in the source directory", e.name,
+				validate.ErrValidation, "%q is not in the source folder", e.name,
 			)
 		}
 	}
@@ -383,7 +383,7 @@ func (n neighbors) freeHandle(e entry) string {
 func (n neighbors) tierOf(e entry) string {
 	switch {
 	case sameProject(e.project, n.at.project):
-		return "in this directory"
+		return "in this folder"
 	case e.project == nil:
 		return "in Global"
 	default:
@@ -399,13 +399,13 @@ func errHandleUsed(h, where string) error {
 
 func errNameUsed(name string) error {
 	return errors.Wrapf(
-		validate.ErrValidation, "name %q is already used in this directory", name,
+		validate.ErrValidation, "name %q is already used in this folder", name,
 	)
 }
 
 func errRoot(verb string) error {
 	return errors.Wrapf(
-		validate.ErrValidation, "the root Arcs directory cannot be %s", verb,
+		validate.ErrValidation, "the root Arcs folder cannot be %s", verb,
 	)
 }
 

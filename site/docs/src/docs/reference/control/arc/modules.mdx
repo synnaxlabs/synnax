@@ -51,11 +51,12 @@ export stage vent() {
 
 ## Import a module
 
-Each module and directory has a handle, which the Core makes from the name that you
-create it with. A handle holds only letters, digits, and underscores. A module that you
-create as "Tank 1" has the handle `Tank_1`. The import path is the handles of the
-directories and the module, joined by `.`. This automation imports the module `tank`
-from the directory `lib`:
+Each module and folder has a handle, which the Core makes from the name that you create
+it with. A handle holds only letters, digits, and underscores. A module that you create
+as "Tank 1" has the handle `Tank_1`. The import path is the handles of the folders and
+the module, joined by `.`. This automation imports the module `tank` from the folder
+`lib`: ||||||| 0889f8119d61c The import path is the directory names and the module name,
+joined by `.`. This automation imports the module `tank` from the folder `lib`:
 
 ```arc channels="tank_pt, tank_pt_kpa, start_cmd, abort_cmd"
 import lib.tank
@@ -84,12 +85,22 @@ still work.
 
 ## Rules
 
-| Rule                                                                                                        | Error                                                                |
-| ----------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| A module cannot have an `authority` declaration.                                                            | `a module cannot have an authority block`                            |
-| A module cannot have a top-level flow.                                                                      | `a module cannot have a top-level flow`                              |
-| Only a module can use `export`.                                                                             | `export is only valid in a module`                                   |
-| An importer can use only exported code.                                                                     | `not exported: 'scale' in module "lib.tank"`                         |
-| You cannot import an automation.                                                                            | `import failed: "fill" is an automation and cannot be imported`      |
-| A module cannot import itself, directly or through other modules.                                           | `import failed: import cycle: a -> b -> c -> a`                      |
-| A module, automation, or directory directly under Arcs cannot have the handle of a standard library module. | `"time" is a standard module name and cannot go directly under Arcs` |
+| Rule                                                                                                     | Error                                                                |
+| -------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- | --- | --- | --- | --- | ------------- |
+| A module cannot have an `authority` declaration.                                                         | `a module cannot have an authority block`                            |
+| A module cannot have a top-level flow.                                                                   | `a module cannot have a top-level flow`                              |
+| Only a module can use `export`.                                                                          | `export is only valid in a module`                                   |
+| An importer can use only exported code.                                                                  | `not exported: 'scale' in module "lib.tank"`                         |
+| You cannot import an automation.                                                                         | `import failed: "fill" is an automation and cannot be imported`      |
+| A module cannot import itself, directly or through other modules.                                        | `import failed: import cycle: a -> b -> c -> a`                      |
+| A module, automation, or folder directly under Arcs cannot have the handle of a standard library module. | `"time" is a standard module name and cannot go directly under Arcs` |
+|                                                                                                          |                                                                      |     |     |     |     | 0889f8119d61c |
+| Rule                                                                                                     | Error                                                                |
+| -------------------------------------------------------------------------------------------              | -------------------------------------------------------------------- |
+| A module cannot have an `authority` declaration.                                                         | `a module cannot have an authority block`                            |
+| A module cannot have a top-level flow.                                                                   | `a module cannot have a top-level flow`                              |
+| Only a module can use `export`.                                                                          | `export is only valid in a module`                                   |
+| An importer can use only exported code.                                                                  | `not exported: 'scale' in module "lib.tank"`                         |
+| You cannot import an automation.                                                                         | `import failed: "fill" is an automation and cannot be imported`      |
+| A module cannot import itself, directly or through other modules.                                        | `import failed: import cycle: a -> b -> c -> a`                      |
+| A module, automation, or folder directly under Arcs cannot have a standard library name.                 | `"time" is a standard module name and cannot go directly under Arcs` |

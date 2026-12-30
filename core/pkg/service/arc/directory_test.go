@@ -86,16 +86,16 @@ var _ = Describe("Directories", func() {
 	Describe("Root", func() {
 		It("Should reject renaming the root", func(ctx SpecContext) {
 			Expect(w.RenameDirectory(ctx, root, "Automations")).
-				To(MatchError(ContainSubstring("root Arcs directory cannot be changed")))
+				To(MatchError(ContainSubstring("root Arcs folder cannot be changed")))
 		})
 		It("Should reject moving the root", func(ctx SpecContext) {
 			lib := createDirectory(ctx, "lib", root)
 			Expect(w.Move(ctx, root, lib.Key, directory.ResourceID(root))).
-				To(MatchError(ContainSubstring("root Arcs directory cannot be moved")))
+				To(MatchError(ContainSubstring("root Arcs folder cannot be moved")))
 		})
 		It("Should reject deleting the root", func(ctx SpecContext) {
 			Expect(w.DeleteDirectory(ctx, root)).
-				To(MatchError(ContainSubstring("root Arcs directory cannot be deleted")))
+				To(MatchError(ContainSubstring("root Arcs folder cannot be deleted")))
 		})
 	})
 
@@ -168,7 +168,7 @@ var _ = Describe("Directories", func() {
 			lib := createDirectory(ctx, "lib", root)
 			createDirectory(ctx, "sub", lib.Key)
 			Expect(w.DeleteDirectory(ctx, lib.Key)).
-				To(MatchError(ContainSubstring(`directory "lib" is not empty`)))
+				To(MatchError(ContainSubstring(`folder "lib" is not empty`)))
 		})
 		It("Should reject deleting a directory that holds an Arc", func(
 			ctx SpecContext,
@@ -177,7 +177,7 @@ var _ = Describe("Directories", func() {
 			m := createArc(ctx, "m", arc.TypeModule)
 			Expect(w.Move(ctx, root, lib.Key, m.ResourceID())).To(Succeed())
 			Expect(w.DeleteDirectory(ctx, lib.Key)).
-				To(MatchError(ContainSubstring(`directory "lib" is not empty`)))
+				To(MatchError(ContainSubstring(`folder "lib" is not empty`)))
 		})
 	})
 
@@ -215,7 +215,7 @@ var _ = Describe("Directories", func() {
 			b := createDirectory(ctx, "b", root)
 			m := createArc(ctx, "m", arc.TypeModule)
 			Expect(w.Move(ctx, a.Key, b.Key, m.ResourceID())).
-				To(MatchError(ContainSubstring(`"m" is not in the source directory`)))
+				To(MatchError(ContainSubstring(`"m" is not in the source folder`)))
 			Expect(parentsOf(ctx, m.ResourceID())).
 				To(ConsistOf(directory.ResourceID(root)))
 		})
@@ -229,7 +229,7 @@ var _ = Describe("Directories", func() {
 			Expect(w.Move(ctx, root, a.Key, inA.ResourceID())).To(Succeed())
 			Expect(w.Move(
 				ctx, root, b.Key, inRoot.ResourceID(), inA.ResourceID(),
-			)).To(MatchError(ContainSubstring(`"in_a" is not in the source directory`)))
+			)).To(MatchError(ContainSubstring(`"in_a" is not in the source folder`)))
 			Expect(parentsOf(ctx, inRoot.ResourceID())).
 				To(ConsistOf(directory.ResourceID(root)))
 			Expect(parentsOf(ctx, inA.ResourceID())).To(ConsistOf(a.ResourceID()))
@@ -277,7 +277,7 @@ var _ = Describe("Directories", func() {
 			lib := createDirectory(ctx, "lib", root)
 			other := resource.ID{Type: resource.TypeChannel, Key: "1"}
 			Expect(w.Move(ctx, root, lib.Key, other)).
-				To(MatchError(ContainSubstring("cannot go in an Arc directory")))
+				To(MatchError(ContainSubstring("cannot go in an Arc folder")))
 		})
 	})
 

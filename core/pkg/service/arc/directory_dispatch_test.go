@@ -136,7 +136,7 @@ var _ = Describe("Directory dispatch", func() {
 		) directory.Action {
 			createDirectory(ctx, "taken", a.Key)
 			return set("handle", "Taken")
-		}, `handle "taken" is already used in this directory`),
+		}, `handle "taken" is already used in this folder`),
 		Entry("to a name used in the parent", func(
 			ctx context.Context,
 		) directory.Action {
@@ -165,7 +165,7 @@ var _ = Describe("Directory dispatch", func() {
 		err := apply(ctx, root, set("name", "Automations"))
 		Expect(err).To(MatchError(validate.ErrValidation))
 		Expect(err).
-			To(MatchError(ContainSubstring("root Arcs directory cannot be changed")))
+			To(MatchError(ContainSubstring("root Arcs folder cannot be changed")))
 	})
 
 	It("Should broadcast a create and an applied batch", func(ctx SpecContext) {

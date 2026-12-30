@@ -11,6 +11,7 @@ import { arc, type rack, status, task } from "@synnaxlabs/client";
 import { deep, verbs } from "@synnaxlabs/x";
 import * as z from "zod";
 
+import { describeFailure } from "@/arc/describeFailure";
 import { Scope } from "@/arc/scope";
 import { Flux } from "@/flux";
 import { flux } from "@/flux/aether";
@@ -106,9 +107,11 @@ export const { useUpdate: useDelete } = Flux.createUpdate<arc.Key | arc.Key[]>({
   name: PLURAL_RESOURCE_NAME,
   verbs: verbs.DELETE,
   update: async ({ client, data, onOptimisticComplete }) => {
-    await client.arcs.delete(data, {
-      onOptimistic: async () => await onOptimisticComplete(data),
-    });
+    await describeFailure(() =>
+      client.arcs.delete(data, {
+        onOptimistic: async () => await onOptimisticComplete(data),
+      }),
+    );
     return data;
   },
 });
@@ -136,7 +139,9 @@ export const useForm = Flux.createForm<FormQuery, typeof formSchema>({
   initialValues: ZERO_FORM_VALUES,
   update: async ({ client, value, set }) => {
     const { mode, ...rest } = value();
-    const res = await client.arcs.create({ ...rest, source: { mode } });
+    const res = await describeFailure(() =>
+      client.arcs.create({ ...rest, source: { mode } }),
+    );
     set(formPath.key, res.key);
   },
 });
@@ -147,9 +152,11 @@ export const { useUpdate: useCreate } = Flux.createUpdate<CreateParams, arc.Arc>
   name: RESOURCE_NAME,
   verbs: verbs.CREATE,
   update: async ({ client, data, onOptimisticComplete }) =>
-    await client.arcs.create(data, {
-      onOptimistic: async ([optimistic]) => await onOptimisticComplete(optimistic),
-    }),
+    await describeFailure(() =>
+      client.arcs.create(data, {
+        onOptimistic: async ([optimistic]) => await onOptimisticComplete(optimistic),
+      }),
+    ),
 });
 
 export interface RenameParams extends Pick<arc.Arc, "key" | "name"> {}
@@ -159,7 +166,7 @@ export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({
   verbs: verbs.RENAME,
   update: async ({ client, data }) => {
     const { key, name } = data;
-    await client.arcs.rename(key, name);
+    await describeFailure(() => client.arcs.rename(key, name));
     return data;
   },
 });

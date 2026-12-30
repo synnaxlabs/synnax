@@ -84,6 +84,27 @@ func (s *Service) DataTypes(
 	return s.cfg.TS.Types(ctx, cesium.ChannelKey(key), tr)
 }
 
+// StoredUnits returns the key in Channel.Units of each unit of the stored samples of
+// the channel key in tr, with no repeats. It returns none for a channel with no stored
+// samples in tr.
+func (s *Service) StoredUnits(
+	ctx context.Context,
+	key Key,
+	tr telem.TimeRange,
+) ([]UnitKey, error) {
+	ranges, err := s.cfg.TS.Units(ctx, cesium.ChannelKey(key), tr)
+	if err != nil {
+		return nil, err
+	}
+	var units []UnitKey
+	for _, r := range ranges {
+		if u := UnitKey(r.Unit); !slices.Contains(units, u) {
+			units = append(units, u)
+		}
+	}
+	return units, nil
+}
+
 // TimesWithData returns the parts of tr that storage holds samples of the channel key
 // for, in time order, with none that overlap or touch. The end of a domain, such as
 // when a device goes offline, ends a time range. It returns no time ranges for a

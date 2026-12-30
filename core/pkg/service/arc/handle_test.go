@@ -126,12 +126,12 @@ var _ = Describe("Handles", func() {
 			Entry(
 				"that an entry has",
 				"pump_start",
-				`handle "pump_start" is already used in this directory`,
+				`handle "pump_start" is already used in this folder`,
 			),
 			Entry(
 				"that an entry has in other letters",
 				"Pump_Start",
-				`handle "pump_start" is already used in this directory`,
+				`handle "pump_start" is already used in this folder`,
 			),
 			Entry("of a standard module", "time", "is a standard module name"),
 			Entry("that is the file of a folder", "Folder", "is a reserved word"),
@@ -192,7 +192,7 @@ var _ = Describe("Handles", func() {
 			Entry(
 				"that an entry has in other letters",
 				"PUMP_STOP",
-				`handle "pump_stop" is already used in this directory`,
+				`handle "pump_stop" is already used in this folder`,
 			),
 			Entry("of a standard module", "time", "is a standard module name"),
 			Entry("that is reserved", "folder", "is a reserved word"),
@@ -214,7 +214,7 @@ var _ = Describe("Handles", func() {
 			Expect(w.Move(ctx, root, lib.Key, first.ResourceID())).To(Succeed())
 			second := create(ctx, "Other limits", "Limits")
 			Expect(w.Move(ctx, root, lib.Key, second.ResourceID())).
-				To(refuse(`handle "limits" is already used in this directory`))
+				To(refuse(`handle "limits" is already used in this folder`))
 		})
 
 		It("Should refuse two stored entries that differ in case", func(
@@ -230,7 +230,7 @@ var _ = Describe("Handles", func() {
 			}
 			a, b := store("limits"), store("Limits")
 			Expect(w.Move(ctx, root, lib.Key, a.ResourceID(), b.ResourceID())).
-				To(refuse("is already used in this directory"))
+				To(refuse("is already used in this folder"))
 		})
 	})
 

@@ -327,15 +327,32 @@ func (p planner) settle(
 		st.err = validate.PathedError(st.slot.NotReady, "config")
 	}
 	if ch, ok := p.stored[st.slot.Channel]; ok {
-		st.channel = ch
-		changes := st.slot.Misfit == config.MisfitChange && !st.slot.Disabled
-		if changes && !fits(*st) && bothNumbers(*st) {
-			st.channel.DataType, st.change = st.slot.DataType, changeType
-			// A later slot of the same channel starts from the new type.
-			p.stored[st.slot.Channel] = st.channel
-		}
+		p.keep(st, ch)
 		return nil
 	}
+	return p.create(ctx, snap, st, input)
+}
+
+// keep gives st the channel ch, which its slot holds, with the data type of the slot
+// when the slot can change it.
+func (p planner) keep(st *step, ch channel.Channel) {
+	st.channel = ch
+	changes := st.slot.Misfit == config.MisfitChange && !st.slot.Disabled
+	if changes && !fits(*st) && bothNumbers(*st) {
+		st.channel.DataType, st.change = st.slot.DataType, changeType
+		// A later slot of the same channel starts from the new type.
+		p.stored[st.slot.Channel] = st.channel
+	}
+}
+
+// create gives st a new channel with a free name, beside the channel of input or, for a
+// nil input, in the channel folder of the task. The channel has no name when its slot
+// has none, or when it cannot go into the folder.
+func (p planner) create(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	st, input *step,
+) error {
 	st.change = changeCreate
 	st.channel = channel.Channel{
 		Name:     st.slot.Name,
