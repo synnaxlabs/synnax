@@ -71,7 +71,7 @@ var _ = Describe("Negation of an unsigned series", func() {
 		Entry("a slice",
 			"func f(x series u8) {\ny := -x[0:2]\n}", "2:5", "series u8", "i16"),
 		Entry("a series with a unit",
-			"func f(x series u16 ms) {\ny := -x\n}", "2:5", "series u16 ms", "i32"),
+			"func f(x series u16 ms) {\ny := -x\n}", "2:5", "series u16 ms", "i32 ms"),
 		Entry("a calculation in parentheses",
 			"func f(x series u8) {\ny := 1 + -(x + 2)\n}", "2:9", "series u8", "i16"),
 		Entry("an argument",

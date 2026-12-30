@@ -592,12 +592,6 @@ var _ = Describe("Expressions", func() {
 					x := -getValue()
 				}
 			`),
-			Entry("negation on unsigned integer", `
-				func testFunc() {
-					x u32 := 5
-					y := -x
-				}
-			`),
 			Entry("logical not on bool series", `
 				func testFunc() {
 					a series f64 := [1.0, 5.0, 10.0]
@@ -622,6 +616,12 @@ var _ = Describe("Expressions", func() {
 					y := -x
 				}
 			`, "operator - not supported for type str"),
+			Entry("negation on unsigned integer", `
+				func testFunc() {
+					x u32 := 5
+					y := -x
+				}
+			`, "operator - not supported for type u32"),
 			Entry("not on non-boolean", `
 				func testFunc() {
 					x i32 := 10
