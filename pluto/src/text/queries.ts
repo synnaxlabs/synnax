@@ -78,12 +78,7 @@ export const { useResult: useResultBuiltins } = Flux.createRetrieve<
   retrieve: async ({ client }) => await client.textStyles.retrieveBuiltins(),
 });
 
-const nameZ = z.string().refine((name) => name.trim() !== "", "Name is required");
-
-export const createFormSchema = text.styleZ
-  .omit({ uses: true })
-  .partial({ key: true })
-  .extend({ name: nameZ });
+export const createFormSchema = text.styleZ.omit({ uses: true }).partial({ key: true });
 
 export const createFormPath = deep.path<z.infer<typeof createFormSchema>>();
 
@@ -99,14 +94,13 @@ export const useCreateForm = Flux.createForm<null, typeof createFormSchema>({
   initialValues: ZERO_CREATE_FORM_VALUES,
   schema: createFormSchema,
   update: async ({ client, value, reset }) => {
-    const { name, ...rest } = value();
-    reset(await client.textStyles.create({ ...rest, name: name.trim() }));
+    reset(await client.textStyles.create(value()));
   },
 });
 
 export const formSchema = text.styleZ
-  .pick({ size: true, weight: true })
-  .extend({ name: nameZ, color: color.refZ.optional() });
+  .pick({ name: true, size: true, weight: true })
+  .extend({ color: color.refZ.optional() });
 
 export const formPath = deep.path<z.infer<typeof formSchema>>();
 
