@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v3"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
@@ -28,7 +29,8 @@ var _ = Describe("OpenTable", func() {
 	It("Should open a table that stores Arcs", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustOpen(arc.OpenTable(ctx, arc.TableConfig{DB: db}))
+		statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
+		MustOpen(arc.OpenTable(ctx, arc.TableConfig{DB: db, Status: statuses}))
 		a := newAutomation(arc.Base{
 			Key:    uuid.New(),
 			Name:   "stored",
@@ -46,7 +48,7 @@ var _ = Describe("OpenTable", func() {
 	It("Should migrate stored v3 Arcs with its parser config", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		chain := versions.NewMigrations(uuid.New())
+		chain := versions.NewMigrations(uuid.New(), nil)
 		swap := slices.IndexFunc(chain, func(m gorp.Migration) bool {
 			return m.Key() == "v61_swap_brackets"
 		})
@@ -63,7 +65,8 @@ var _ = Describe("OpenTable", func() {
 		}
 		Expect(gorp.NewCreate[v3.Key, *v3.Arc]().Entry(&seed).Exec(ctx, db)).
 			To(Succeed())
-		MustOpen(arc.OpenTable(ctx, arc.TableConfig{DB: db}))
+		statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
+		MustOpen(arc.OpenTable(ctx, arc.TableConfig{DB: db, Status: statuses}))
 		var stored arc.Arc
 		Expect(gorp.BindValue(gorp.NewRetrieve[arc.Key, *arc.Arc]().
 			Where(gorp.MatchKeys[arc.Key, *arc.Arc](seed.Key)), &stored).
@@ -74,8 +77,16 @@ var _ = Describe("OpenTable", func() {
 			To(Equal("func my-fn(k f64){} {\n    out = k\n}"))
 	})
 
-	It("Should reject a config with no DB", func(ctx SpecContext) {
-		Expect(arc.OpenTable(ctx, arc.TableConfig{})).Error().
-			To(MatchError(ContainSubstring("db: must be non-nil")))
-	})
+	It(
+		"Should reject a config with no DB and no status service",
+		func(ctx SpecContext) {
+			Expect(
+				arc.OpenTable(ctx, arc.TableConfig{}),
+			).Error().
+				To(MatchError(SatisfyAll(
+					ContainSubstring("db: must be non-nil"),
+					ContainSubstring("status: must be non-nil"),
+				)))
+		},
+	)
 })

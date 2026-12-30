@@ -139,3 +139,17 @@ var _ = Describe("NewNameMigration", func() {
 		))
 	})
 })
+
+var _ = Describe("CleanName", func() {
+	DescribeTable("Should return a name that the rule accepts", func(
+		name, key, expected string,
+	) {
+		Expect(resource.CleanName(name, "Range", key)).To(Equal(expected))
+	},
+		Entry("a clean name", "Tank  1", "1a2b3c4d-0000", "Tank  1"),
+		Entry("spaces at the ends", "\t Tank \u00A0", "1a2b3c4d-0000", "Tank"),
+		Entry("an empty name", "", "1a2b3c4d-0000", "Range 1a2b3c4d"),
+		Entry("only spaces", "  ", "1a2b3c4d-0000", "Range 1a2b3c4d"),
+		Entry("a key shorter than eight characters", "", "65538", "Range 65538"),
+	)
+})
