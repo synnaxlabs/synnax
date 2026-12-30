@@ -210,3 +210,19 @@
   palette narrower than 140rem puts the pane under the list, 265 px tall, with the
   reading of a channel on its left half and the facts on its right. A short window takes
   results away, never the actions.
+
+## Shortcuts dialog
+
+- The dialog lists the keys that work now, in columns, grouped by what the commands are
+  for. What a person does in this view comes first (Arrange, Order, Selection, Edit,
+  View, Mouse), then what works in every view (Tabs, General, Toolbars). In this order
+  the columns end near the same line. A command names its group (`job`). Rejected:
+  groups by view, a card for each group, and a panel at the side.
+- Each key shows in the chip of a tooltip or a button (`buttons.md`).
+- It has one column for few keys and up to three for many, and it is as wide as its
+  columns.
+- The search field and "Edit shortcuts" share a line of their own under the title, since
+  the dialog can be too narrow for one line with the title. The field is the standard
+  outlined one, in Settings too.
+- A search fades what does not match and moves nothing, so a person learns where each
+  key is. In a short window, it scrolls to the first match.
