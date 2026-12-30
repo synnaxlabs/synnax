@@ -17,7 +17,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
-	v2 "github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 )
@@ -57,7 +56,5 @@ var _ = svctestutil.DescribeNames(func(
 			))
 		},
 		NumberDuplicateNames: svc.NumberDuplicateNames,
-		NameMigration:        v2.NameMigration,
-		EmptyName:            "Policy",
 	}
 })

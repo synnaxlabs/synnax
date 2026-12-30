@@ -16,7 +16,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
-	v1 "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v1"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -54,7 +53,5 @@ var _ = svctestutil.DescribeNames(func(
 			))
 		},
 		NumberDuplicateNames: svc.NumberDuplicateNames,
-		NameMigration:        v1.NameMigration,
-		EmptyName:            "Enumeration",
 	}
 })

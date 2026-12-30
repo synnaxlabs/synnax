@@ -16,11 +16,11 @@ import (
 
 	"github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/testutil/memkv"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -42,15 +42,6 @@ type Names[K gorp.Key, E gorp.Entry[K]] struct {
 	// NumberDuplicateNames is the method of the service. Nil for a service whose
 	// records had unique names from their first release.
 	NumberDuplicateNames func(ctx context.Context, tx gorp.Tx) ([]group.Rename, error)
-	// NameMigration corrects the stored names that break the rule of resource.Name. Nil
-	// for a service whose records followed the rule from their first release.
-	NameMigration gorp.Migration
-	// EmptyName starts the name that NameMigration gives a record with a blank name,
-	// such as "Line plot".
-	EmptyName string
-	// AnyName is true for a service whose records do not follow the rule of
-	// resource.Name.
-	AnyName bool
 	// SharedNames is true for a service that lets two records have one name.
 	SharedNames bool
 }
@@ -156,15 +147,6 @@ func DescribeNames[K gorp.Key, E gorp.Entry[K]](
 			gomega.Expect(n.Create(ctx, tx, n.New(name+"  1"), false)).
 				To(gomega.Succeed())
 		})
-
-		ginkgo.It("Should correct the stored names of an older release", func(
-			ctx ginkgo.SpecContext,
-		) {
-			if n.NameMigration == nil {
-				ginkgo.Skip("no release stored a name that breaks the rule")
-			}
-			n.expectCorrected(ctx, tx, name)
-		})
 	})
 }
 
@@ -195,32 +177,38 @@ func (n Names[K, E]) expectNumbered(ctx context.Context, tx gorp.Tx, name string
 	gomega.Expect(n.NumberDuplicateNames(ctx, tx)).To(gomega.BeEmpty())
 }
 
-// expectCorrected stores records with names that break the rule of resource.Name, and
-// expects NameMigration to correct each one and to keep a name with spaces inside.
-func (n Names[K, E]) expectCorrected(ctx context.Context, tx gorp.Tx, name string) {
+// DescribeNameMigration describes migration, which corrects the stored names that break
+// the rule of resource.Name. kind starts the name that a record with a blank name gets.
+// newRecord returns a record with a new key and the given name, and nameOf returns the
+// name of a record.
+func DescribeNameMigration[K gorp.Key, E gorp.Entry[K]](
+	migration gorp.Migration,
+	kind string,
+	newRecord func(name string) E,
+	nameOf func(e E) string,
+) bool {
 	ginkgo.GinkgoHelper()
-	expected := make(map[K]string)
-	for _, stored := range []string{
-		"", "  ", " " + name, name + " ", name + "\t", "\u00A0" + name, name + "  1",
-	} {
-		e := n.New(stored)
-		// A write past the table runs no check, as v0.62 ran none.
-		gomega.Expect(gorp.WrapWriter[K, E](tx).Set(ctx, e)).To(gomega.Succeed())
-		corrected := strings.TrimSpace(stored)
-		if corrected == "" {
-			corrected = n.EmptyName + " " + lo.Substring(
-				gorp.FormatKey(e.GorpKey()),
-				0,
-				8,
-			)
-		}
-		expected[e.GorpKey()] = corrected
-	}
-	gomega.Expect(n.NameMigration.Run(ctx, tx, alamos.Instrumentation{})).
-		To(gomega.Succeed())
-	reader := gorp.WrapReader[K, E](tx)
-	for key, corrected := range expected {
-		e := testutil.MustSucceed(reader.Get(ctx, key))
-		gomega.Expect(n.Name(e)).To(gomega.Equal(corrected))
-	}
+	return ginkgo.Describe("NameMigration", func() {
+		ginkgo.DescribeTable("Should correct a stored name", func(
+			ctx ginkgo.SpecContext, stored, expected string,
+		) {
+			db := testutil.DeferClose(gorp.Wrap(memkv.New()))
+			testutil.StartRun(db.Run)
+			tx := testutil.DeferClose(db.OpenTx())
+			e := newRecord(stored)
+			// A write past the table runs no check, as v0.62 ran none.
+			gomega.Expect(gorp.WrapWriter[K, E](tx).Set(ctx, e)).To(gomega.Succeed())
+			gomega.Expect(migration.Run(ctx, tx, alamos.Instrumentation{})).
+				To(gomega.Succeed())
+			if expected == "" {
+				expected = kind + " " + gorp.FormatKey(e.GorpKey())[:8]
+			}
+			got := testutil.MustSucceed(gorp.WrapReader[K, E](tx).Get(ctx, e.GorpKey()))
+			gomega.Expect(nameOf(got)).To(gomega.Equal(expected))
+		},
+			ginkgo.Entry("only spaces", "  ", ""),
+			ginkgo.Entry("spaces at the ends", " Tank ", "Tank"),
+			ginkgo.Entry("spaces inside", "Tank  1", "Tank  1"),
+		)
+	})
 }

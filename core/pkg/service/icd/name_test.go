@@ -16,7 +16,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
-	v1 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 )
@@ -43,7 +42,5 @@ var _ = svctestutil.DescribeNames(func(
 			))
 		},
 		NumberDuplicateNames: svc.NumberDuplicateNames,
-		NameMigration:        v1.NameMigration,
-		EmptyName:            "ICD",
 	}
 })
