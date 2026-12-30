@@ -757,10 +757,9 @@ sensor -> window() -> peak() -> highest
 - Each reader has its own series. A write to an element does not change what another
   reader gets.
 - A channel takes a series of its value type and gets each element, 1 ns apart. The
-  times start at the time of the cycle, or 1 ns after the last write to the group of the
-  channel. An empty series writes nothing, and a step that ends with the write still
-  completes. Channels that share an index must get the same number of samples in a
-  cycle, as for any other write.
+  times start at the time of the cycle, or 1 ns after the last write to the channel. Two
+  channels can get a different number of elements, since each has its own times. An
+  empty series writes nothing, and a step that ends with the write still completes.
 - A series is not a condition. It cannot trigger `=>`, and a step of a sequence cannot
   end with it.
 - The series that a func gives in one cycle can pass those that it takes by at most 64
