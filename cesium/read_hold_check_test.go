@@ -163,6 +163,9 @@ var _ = Describe("Check: chunk reads that hold the index across deletes and garb
 						Eventually(done).Should(BeClosed())
 					}
 				},
+				Entry("when no other reader is open", 1, []step{
+					{first: 1, last: 2}, {gc: true},
+				}),
 				Entry("when the other reader closes before the delete", 2, []step{
 					{close: 1}, {first: 1, last: 2}, {gc: true},
 				}),

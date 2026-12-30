@@ -462,27 +462,40 @@ var _ = Describe("Forgotten segments", func() {
 		Expect(r.read(ctx)).To(Equal([]int64{10, 12}))
 	})
 
+	// deleteAhead writes a sample far after the others and deletes it from a part.
+	deleteAhead := func(ctx context.Context) {
+		GinkgoHelper()
+		Expect(r.write(ctx, 100)).To(Succeed())
+		r.switchLog(ctx)
+		Expect(r.delete(ctx, 50, 101)).To(Succeed())
+	}
+
 	DescribeTable(
-		"Should report no change of the history for new data before the start of a "+
-			"delete far ahead",
-		func(ctx SpecContext, then func(ctx context.Context)) {
-			Expect(r.write(ctx, 100)).To(Succeed())
-			r.switchLog(ctx)
-			Expect(r.delete(ctx, 50, 101)).To(Succeed())
-			then(ctx)
+		"Should report a change of the history for a write before the stored "+
+			"samples, and none for one after them",
+		func(ctx SpecContext, prepare func(ctx context.Context)) {
+			prepare(ctx)
 			changes := observeHistory(r.db)
 			Expect(r.write(ctx, 13)).To(Succeed())
 			Expect(changes).To(BeEmpty())
 			Expect(r.write(ctx, 5)).To(Succeed())
 			Expect(changes).To(HaveLen(2))
+			Expect(changes).To(Receive(HaveField("Key", BeEquivalentTo(1))))
+			Expect(changes).To(Receive(HaveField("Key", BeEquivalentTo(2))))
 			Expect(r.read(ctx)).To(Equal([]int64{5, 10, 11, 12, 13}))
 		},
-		Entry("at once", func(context.Context) {}),
-		Entry("after a switch", func(ctx context.Context) { r.switchLog(ctx) }),
-		Entry("after a switch and a reopen", func(ctx context.Context) {
+		Entry("with no delete", func(context.Context) {}),
+		Entry("before the start of a delete far ahead", deleteAhead),
+		Entry("before a delete far ahead and a switch", func(ctx context.Context) {
+			deleteAhead(ctx)
 			r.switchLog(ctx)
-			r.reopen(ctx)
 		}),
+		Entry("before a delete far ahead, a switch, and a reopen",
+			func(ctx context.Context) {
+				deleteAhead(ctx)
+				r.switchLog(ctx)
+				r.reopen(ctx)
+			}),
 	)
 
 	It("Should remove the directory of a deleted channel while an idle read of it "+
@@ -531,19 +544,6 @@ var _ = Describe("Forgotten segments", func() {
 		Expect(r.failures()).To(BeEmpty())
 		after := MustSucceed(r.db.Read(ctx, telem.TimeRangeMax, 1, 4))
 		Expect(after.Get(4).Series).To(Equal(fr.Get(4).Series))
-	})
-
-	It("Should report a history change for a write before them, and none for one "+
-		"after them", func(ctx SpecContext) {
-		changes := make(chan cesium.HistoryChange, 10)
-		DeferCleanup(r.db.OnHistoryChange(
-			func(_ context.Context, c cesium.HistoryChange) { changes <- c },
-		))
-		Expect(r.write(ctx, 13)).To(Succeed())
-		Consistently(changes).ShouldNot(Receive())
-		Expect(r.write(ctx, 5)).To(Succeed())
-		Eventually(changes).Should(Receive(HaveField("Key", BeEquivalentTo(1))))
-		Eventually(changes).Should(Receive(HaveField("Key", BeEquivalentTo(2))))
 	})
 
 	It("Should keep the files of a deleted clock and of its only user, a channel "+
@@ -892,10 +892,10 @@ var _ = Describe("Repair of a part that does not read", func() {
 		),
 	)
 
-	It("Should not list a part whose first read fails and whose second read passes",
-		func(ctx SpecContext) {
+	DescribeTable("Should not list a part, and open with it, when only its first",
+		func(ctx SpecContext, fail func(), left func() int) {
 			r.close(ctx)
-			r.failReads(partFile, 1)
+			fail()
 			Expect(repair(ctx, func(cesium.Report) bool {
 				Fail("a repair of a root that opens asks")
 				return false
@@ -903,28 +903,23 @@ var _ = Describe("Repair of a part that does not read", func() {
 				HaveField("BadParts", BeEmpty()),
 				HaveField("Repaired", BeFalse()),
 			))
-			Expect(r.readsLeft()).To(BeZero())
-			r.failReads(partFile, 1)
+			Expect(left()).To(BeZero())
+			fail()
 			r.open(ctx)
 			Expect(r.read(ctx)).To(Equal([]int64{10, 11, 12}))
-			Expect(r.readsLeft()).To(BeZero())
+			Expect(left()).To(BeZero())
 			Expect(r.failures()).To(BeEmpty())
 		},
-	)
-
-	It("Should not list a part whose first open fails and whose second open passes",
-		func(ctx SpecContext) {
-			r.close(ctx)
-			r.failOpens(partFile, 1)
-			Expect(repair(ctx, func(cesium.Report) bool {
-				Fail("a repair of a root that opens asks")
-				return false
-			})).To(SatisfyAll(
-				HaveField("BadParts", BeEmpty()),
-				HaveField("Repaired", BeFalse()),
-			))
-			Expect(r.opensLeft()).To(BeZero())
-		},
+		Entry(
+			"read fails",
+			func() { r.failReads(partFile, 1) },
+			func() int { return r.readsLeft() },
+		),
+		Entry(
+			"open fails",
+			func() { r.failOpens(partFile, 1) },
+			func() int { return r.opensLeft() },
+		),
 	)
 
 	DescribeTable("Should set aside a part with the error as the reason when",

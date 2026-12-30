@@ -106,7 +106,7 @@ func openPartWorkload(ctx context.Context, sizeCap telem.Size) *partWorkload {
 	}
 	wl.watch, wl.taken = watchHeads()
 	wl.open(ctx)
-	partDelWrite(ctx, wl.db, testutil.Types(partDelChannels...))
+	partDelWrite(ctx, wl.db, partDelTypes)
 	wl.switchHead(ctx)
 	wl.switchHead(ctx)
 	_, parts := partedNewest(wl.disk)
@@ -138,18 +138,8 @@ func (wl *partWorkload) nudge(ctx context.Context) {
 	GinkgoHelper()
 	wl.nudges++
 	stamp := telem.TimeStamp(10_000+wl.nudges) * telem.SecondTS
-	w := MustSucceed(wl.db.OpenWriter(ctx, cesium.WriterConfig{
-		Channels: []cesium.ChannelKey{partDelNudge},
-		Clock:    partDelNudge,
-		Start:    stamp,
-		Types:    testutil.Types(partDelChannels...),
-	}))
-	MustSucceed2(w.Write(ctx, telem.MultiFrame(
-		[]cesium.ChannelKey{partDelNudge},
-		[]telem.Series{telem.NewSeries([]telem.TimeStamp{stamp})},
-	), nil))
-	MustSucceed2(w.Commit(ctx, nil))
-	Expect(w.Close(ctx)).To(Succeed())
+	fr := telem.UnaryFrame(partDelNudge, telem.NewSeries([]telem.TimeStamp{stamp}))
+	Expect(commitOn(ctx, wl.db, partDelNudge, stamp, partDelTypes, fr)).To(Succeed())
 }
 
 // switchHead moves the workload to its next head.
@@ -166,7 +156,7 @@ func (wl *partWorkload) barrier(ctx context.Context) {
 		Channels: []cesium.ChannelKey{partDelNudge},
 		Clock:    partDelNudge,
 		Start:    20_000 * telem.SecondTS,
-		Types:    testutil.Types(partDelChannels...),
+		Types:    partDelTypes,
 	}))
 	Expect(w.Close(ctx)).To(Succeed())
 }

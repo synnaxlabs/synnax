@@ -119,24 +119,7 @@ var _ = Describe("Check: a drop of parted keys and a create of them again", func
 				IsIndex:  true,
 				DataType: telem.TimestampT,
 			})
-			nudges := 0
-			nudge := func() {
-				GinkgoHelper()
-				nudges++
-				stamp := telem.TimeStamp(10_000+nudges) * telem.SecondTS
-				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-					Channels: []cesium.ChannelKey{partDelNudge},
-					Clock:    partDelNudge,
-					Start:    stamp,
-					Types:    types,
-				}))
-				MustSucceed2(w.Write(ctx, telem.MultiFrame(
-					[]cesium.ChannelKey{partDelNudge},
-					[]telem.Series{telem.NewSeries([]telem.TimeStamp{stamp})},
-				), nil))
-				MustSucceed2(w.Commit(ctx, nil))
-				Expect(w.Close(ctx)).To(Succeed())
-			}
+			nudge := partDelNudges(ctx, db, types)
 			// commit writes ten samples from stamp first, each valued by sign times its
 			// stamp in seconds.
 			commit := func(w *cesium.Writer, first int, sign float64) {

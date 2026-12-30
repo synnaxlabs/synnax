@@ -41,11 +41,7 @@ const (
 )
 
 // partDelTypes holds the data type of each channel of the workload and of partDelNudge.
-var partDelTypes = testutil.Types(
-	testutil.Channel{Key: partDelIndex, IsIndex: true, DataType: telem.TimestampT},
-	testutil.Channel{Key: partDelData, Index: partDelIndex, DataType: telem.Float64T},
-	testutil.Channel{Key: partDelNudge, IsIndex: true, DataType: telem.TimestampT},
-)
+var partDelTypes = testutil.Types(partDelChannels...)
 
 // partDelValues returns the values of the workload, less the ones in deleted. Commit i
 // holds the stamps from (i+1)*100 s to (i+1)*100+9 s, and each value is its stamp in
@@ -155,6 +151,22 @@ func partDelRecover(
 	return partDelRead(ctx, db)
 }
 
+// partDelNudges returns a func that commits a sample to the nudge key of db, whose data
+// types types hold, each later than the one before.
+func partDelNudges(
+	ctx context.Context,
+	db *cesium.DB,
+	types map[cesium.ChannelKey]telem.DataType,
+) func() {
+	stamp := 10_000 * telem.SecondTS
+	return func() {
+		GinkgoHelper()
+		stamp += telem.SecondTS
+		fr := telem.UnaryFrame(partDelNudge, telem.NewSeries([]telem.TimeStamp{stamp}))
+		Expect(commitOn(ctx, db, partDelNudge, stamp, types, fr)).To(Succeed())
+	}
+}
+
 // partDelSwitch calls nudge, moves clock past the switch interval, and waits until the
 // state takes the parts of the next head of the DB that logs to h.
 func partDelSwitch(h *heads, clock *timetestutil.Clock, nudge func()) {
@@ -229,24 +241,7 @@ var _ = Describe("Check: a crash from a delete over parted segments to the next 
 				db := MustSucceed(partDelOpen(ctx, fs, clock, sizeCap, watch))
 				stop := StartRun(db.Run)
 				keys := []cesium.ChannelKey{partDelIndex, partDelData}
-				nudges := 0
-				nudge := func() {
-					GinkgoHelper()
-					nudges++
-					stamp := telem.TimeStamp(10_000+nudges) * telem.SecondTS
-					w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-						Channels: []cesium.ChannelKey{partDelNudge},
-						Clock:    partDelNudge,
-						Start:    stamp,
-						Types:    partDelTypes,
-					}))
-					MustSucceed2(w.Write(ctx, telem.MultiFrame(
-						[]cesium.ChannelKey{partDelNudge},
-						[]telem.Series{telem.NewSeries([]telem.TimeStamp{stamp})},
-					), nil))
-					MustSucceed2(w.Commit(ctx, nil))
-					Expect(w.Close(ctx)).To(Succeed())
-				}
+				nudge := partDelNudges(ctx, db, partDelTypes)
 				partDelWrite(ctx, db, partDelTypes)
 				partDelSwitch(taken, clock, nudge)
 				partDelSwitch(taken, clock, nudge)

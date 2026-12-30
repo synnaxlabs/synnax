@@ -1072,6 +1072,7 @@ var _ = Describe("Delete on the pointer log", func() {
 				return nil
 			})).Error().To(MatchError(cesium.ErrChannelNotFound))
 			Expect(iter.Close()).To(MatchError(cesium.ErrChannelNotFound))
+			Expect(values(ctx, data)).To(Equal([]int64{30}))
 		})
 	})
 

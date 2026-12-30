@@ -338,15 +338,8 @@ func (r *partFailRun) commit(
 		values = append(values, float64(s))
 	}
 	series := []telem.Series{telem.NewSeries(stamps), telem.NewSeries(values)}
-	w := MustSucceed(r.db.OpenWriter(ctx, cesium.WriterConfig{
-		Channels: keys,
-		Clock:    keys[0],
-		Start:    stamps[0],
-		Types:    partFailTypes,
-	}))
-	MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, series[:len(keys)]), nil))
-	MustSucceed2(w.Commit(ctx, nil))
-	Expect(w.Close(ctx)).To(Succeed())
+	fr := telem.MultiFrame(keys, series[:len(keys)])
+	Expect(commitOn(ctx, r.db, keys[0], stamps[0], partFailTypes, fr)).To(Succeed())
 }
 
 func (r *partFailRun) nudge(ctx context.Context) {

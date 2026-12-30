@@ -197,40 +197,6 @@ var _ = Describe("Checked reads on the pointer log", func() {
 	)
 })
 
-var _ = Describe("Reads on the pointer log of a segment whose file is missing", func() {
-	It("Should refuse the read as corrupt, name the file, and read other keys on",
-		func(ctx SpecContext) {
-			fs := xfs.NewMem()
-			db := MustOpenContext(cesium.Open(
-				ctx,
-				"",
-				cesium.WithFS(fs), heldIdentity(fs),
-				cesium.WithRandom(rand.NewPCG(1, 2)),
-				cesium.WithLogFileSize(minLogFileSize),
-			))
-			StartRun(db.Run)
-			idx, data := GenerateChannelKey(), GenerateChannelKey()
-			keys := []cesium.ChannelKey{idx, data}
-			chs := withIndex(idx, data, telem.Int64T)
-			Expect(commitOn(
-				ctx, db, idx, 10*telem.SecondTS, testutil.Types(chs...),
-				telem.MultiFrame(keys, []telem.Series{
-					telem.NewSeriesSecondsTSV(10, 11, 12),
-					telem.NewSeriesV[int64](1, 2, 3),
-				}),
-			)).To(Succeed())
-			name := segmentFile(fs, data)
-			Expect(fs.Remove(name)).To(Succeed())
-			Expect(db.Read(ctx, telem.TimeRangeMax, data)).Error().To(SatisfyAll(
-				beMarked(place.ErrCorrupt),
-				MatchError(os.ErrNotExist),
-				MatchError(ContainSubstring("segment file "+name+" is missing")),
-			))
-			Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, idx)).Get(idx).Series).
-				To(HaveLen(1), "another key reads on")
-		})
-})
-
 var _ = Describe("Reads on the pointer log with read checks off", func() {
 	It("Should look a stamp up in its clock with 8-byte reads", func(ctx SpecContext) {
 		rec := NewRecorder(xfs.NewMem())

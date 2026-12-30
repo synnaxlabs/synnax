@@ -10,6 +10,7 @@
 package cesium_test
 
 import (
+	"os"
 	"path"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -45,7 +46,8 @@ var _ = Describe("Check: a channel whose segment file is missing", func() {
 		DeferCleanup(func() { closeDB() })
 		Expect(breakRead(ctx, db)).Error().To(SatisfyAll(
 			beMarked(place.ErrCorrupt),
-			MatchError(ContainSubstring(path.Base(segs[0]))),
+			MatchError(os.ErrNotExist),
+			MatchError(ContainSubstring("segment file "+segs[0]+" is missing")),
 		))
 		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, breakIdx))
 		Expect(fr.Get(breakIdx).Len()).To(BeEquivalentTo(3))

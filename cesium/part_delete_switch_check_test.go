@@ -60,15 +60,14 @@ func partSwitchCommit(
 			Key: key, Index: clock, DataType: telem.Float64T,
 		})
 	}
-	w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-		Channels: keys,
-		Clock:    clock,
-		Start:    tr.Start,
-		Types:    testutil.Types(chs...),
-	}))
-	MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, series), nil))
-	MustSucceed2(w.Commit(ctx, nil))
-	Expect(w.Close(ctx)).To(Succeed())
+	Expect(commitOn(
+		ctx,
+		db,
+		clock,
+		tr.Start,
+		testutil.Types(chs...),
+		telem.MultiFrame(keys, series),
+	)).To(Succeed())
 }
 
 // partSwitchSeconds returns the stored stamps of clock in seconds.

@@ -17,7 +17,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/state"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -45,29 +44,16 @@ func partGapWant(cut telem.TimeRange, added ...int) []float64 {
 
 // partGapWrite writes ten samples to the workload keys from start seconds, and commits.
 func partGapWrite(ctx context.Context, db *cesium.DB, start int) error {
-	keys := []cesium.ChannelKey{partDelIndex, partDelData}
-	w, err := db.OpenWriter(ctx, cesium.WriterConfig{
-		Channels: keys,
-		Clock:    partDelIndex,
-		Start:    telem.TimeStamp(start) * telem.SecondTS,
-		Types:    partDelTypes,
-	})
-	if err != nil {
-		return err
-	}
 	stamps := make([]telem.TimeStamp, 10)
 	values := make([]float64, 10)
 	for j := range stamps {
 		stamps[j] = telem.TimeStamp(start+j) * telem.SecondTS
 		values[j] = -float64(start + j)
 	}
-	if _, _, err = w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
-		telem.NewSeries(stamps),
-		telem.NewSeries(values),
-	}), nil); err == nil {
-		_, _, err = w.Commit(ctx, nil)
-	}
-	return errors.Join(err, w.Close(ctx))
+	return commitOn(ctx, db, partDelIndex, stamps[0], partDelTypes, telem.MultiFrame(
+		[]cesium.ChannelKey{partDelIndex, partDelData},
+		[]telem.Series{telem.NewSeries(stamps), telem.NewSeries(values)},
+	))
 }
 
 // partGapIterate reads the data key of db with an iterator in steps of chunk samples,
