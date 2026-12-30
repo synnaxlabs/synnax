@@ -415,14 +415,18 @@ func validateNew(plaintext string) error {
 	return nil
 }
 
-// HashProven checks proof against the stored passwords, then hashes plaintext. A write
-// of the hash returns auth.ErrInvalidCredentials when the proven password changes
-// first. HashProven returns the errors of Authenticate and Hash.
+// HashProven checks proof against the stored passwords and hashes plaintext. A write of
+// the hash returns auth.ErrInvalidCredentials when the proven password changes first.
+// HashProven returns the errors of Authenticate and Hash, and a validation error of
+// plaintext before any error of proof.
 func (s *Service) HashProven(
 	ctx context.Context,
 	proof auth.PasswordProof,
 	plaintext string,
 ) (Hash, error) {
+	if err := validateNew(plaintext); err != nil {
+		return Hash{}, err
+	}
 	release, err := s.acquire(ctx)
 	if err != nil {
 		return Hash{}, err
@@ -430,9 +434,6 @@ func (s *Service) HashProven(
 	defer release()
 	p, _, _, err := s.verify(ctx, proof)
 	if err != nil {
-		return Hash{}, err
-	}
-	if err = validateNew(plaintext); err != nil {
 		return Hash{}, err
 	}
 	identity := identityOf(p)

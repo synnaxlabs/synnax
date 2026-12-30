@@ -188,6 +188,7 @@ func BenchmarkFailedLogin(b *testing.B) {
 // BenchmarkHash measures the hash that each new password takes.
 func BenchmarkHash(b *testing.B) {
 	svc := openPasswordBench(b)
+	ctx := b.Context()
 	b.ReportAllocs()
 	for b.Loop() {
 		if _, err := svc.Hash(ctx, "synnax-password"); err != nil {

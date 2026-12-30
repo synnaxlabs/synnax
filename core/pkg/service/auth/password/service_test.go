@@ -861,6 +861,18 @@ var _ = Describe("Hash slots", func() {
 			validate.ErrValidation,
 		),
 		Entry(
+			"with the limit for a proof before a new password that breaks it",
+			func(ctx context.Context) error {
+				creds := auth.PasswordProof{
+					Username: known,
+					Password: "synnax-password",
+				}
+				_, err := svc.HashProven(ctx, creds, "short")
+				return err
+			},
+			validate.ErrValidation,
+		),
+		Entry(
 			"with the context error when the context ends first",
 			func(ctx context.Context) error {
 				cancelled, cancel := context.WithCancel(ctx)
