@@ -53,7 +53,7 @@ type StalenessConfig struct {
 
 // SetDefaults sets every field that has a schema default to that default.
 func (s *StalenessConfig) SetDefaults() {
-	s.StalenessTimeout = 5000000000
+	s.StalenessTimeout = 30000000000
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

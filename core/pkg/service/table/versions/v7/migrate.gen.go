@@ -70,7 +70,6 @@ func autoMigrateCellConfig(_ context.Context, old v6.CellConfig) (CellConfig, er
 			Value:  variant.Value,
 			Level:  variant.Level,
 			Weight: variant.Weight,
-			Align:  variant.Align,
 		}}, nil
 	default:
 		return CellConfig{}, errors.Newf("unknown CellConfig variant %T", variant)

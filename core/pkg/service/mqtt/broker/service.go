@@ -52,8 +52,8 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		Name:       tableName,
 		Indexes:    s.indexes.all(),
 		References: s.indexes.references(),
-		// A channel delete rewrites the broker outside any broker write, so the service
-		// sends it as a create.
+		// The delete of a folder rewrites the broker outside any broker write, so the
+		// service sends it as a create.
 		OnRewrite: func(_ context.Context, tx gorp.Tx, b *Broker) error {
 			s.state.Dispatcher().
 				Attach(tx, b.Key, NewCreateAction(CreatePayload{Broker: *b}))

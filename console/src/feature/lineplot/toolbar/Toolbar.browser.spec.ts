@@ -7,7 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, DataType, lineplot, type Synnax } from "@synnaxlabs/client";
+import {
+  type channel,
+  DataType,
+  lineplot,
+  type Synnax,
+  type text,
+} from "@synnaxlabs/client";
 import { newCalculatedChannel, RoleClients } from "@synnaxlabs/client/testutil";
 import {
   dynamicWindow,
@@ -29,7 +35,7 @@ import {
   renderLinePlot,
 } from "@/feature/lineplot/testutil";
 import { Toolbar } from "@/feature/lineplot/toolbar";
-import { countDownloadSpans } from "@/platform/framer/testutil";
+import { findDownloadDialog, listedTimes } from "@/platform/framer/testutil";
 import { findButton, getSwitch } from "@/platform/modals/testutil";
 import { Session } from "@/session";
 import { documentIn } from "@/session/window/testutil";
@@ -80,10 +86,10 @@ describe("lineplot/toolbar/Toolbar", () => {
   });
 
   it("opens the download modal for the plot", async () => {
-    const { name, result } = await renderToolbar();
+    const { result } = await renderToolbar();
     await screen.findByText("Data");
     fireEvent.click(getIconButton(result.container, "download-data"));
-    expect(await screen.findByText(`Download data for ${name}`)).toBeDefined();
+    await findDownloadDialog();
   });
 
   it("hides the download in relative time", async () => {
@@ -223,13 +229,10 @@ describe("lineplot/toolbar/Toolbar", () => {
     it("should download one span for each range a plot shows apart", async () => {
       const { data } = await createStopped(id.create().replace(/-/g, "_"));
       await openDownload([data.key], [at(6), at(2)]);
-      const text = document.body.textContent;
+      expect(listedTimes()).toHaveLength(2);
       // Each span ends at its range and a margin.
-      expect(text).toMatch(
-        new RegExp(
-          String.raw`Mar 5, 2020\s*12:00.*Mar 5, 2020\s*13:0\d.*` +
-            String.raw`Jul 5, 2020\s*11:5\d.*Jul 5, 2020\s*13:00`,
-        ),
+      expect(document.body.textContent).toMatch(
+        /Mar 5, 2020\s*12:00.*13:0\d.*Jul 5, 2020\s*11:5\d.*13:00/,
       );
     });
 
@@ -241,9 +244,10 @@ describe("lineplot/toolbar/Toolbar", () => {
       await openDownload([data.key], [at(6), at(2)], {
         breaks: { hidden: false, open },
       });
-      const text = document.body.textContent;
-      expect(text).toMatch(/Mar 5, 2020\s*12:00.*Jul 5, 2020\s*13:00/);
-      expect(text).not.toMatch(/Mar 5, 2020\s*13:0/);
+      expect(listedTimes()).toHaveLength(0);
+      expect(document.body.textContent).toMatch(
+        /Mar 5, 2020\s*12:00.*Jul 5, 2020\s*13:00/,
+      );
     });
 
     it("should download one span over every range while breaks are hidden", async () => {
@@ -251,9 +255,10 @@ describe("lineplot/toolbar/Toolbar", () => {
       await openDownload([data.key], [at(6), at(2)], {
         breaks: { hidden: true, open: [] },
       });
-      const text = document.body.textContent;
-      expect(text).toMatch(/Mar 5, 2020\s*12:00.*Jul 5, 2020\s*13:00/);
-      expect(text).not.toMatch(/Mar 5, 2020\s*13:0/);
+      expect(listedTimes()).toHaveLength(0);
+      expect(document.body.textContent).toMatch(
+        /Mar 5, 2020\s*12:00.*Jul 5, 2020\s*13:00/,
+      );
     });
 
     it("should give a live window no margin after its newest sample", async () => {
@@ -275,7 +280,7 @@ describe("lineplot/toolbar/Toolbar", () => {
       });
       const planned = staticWindow(new TimeRange(at(3), at(63)));
       await openDownload([data.key], [dynamicWindow(TimeSpan.minutes(40)), planned]);
-      expect(countDownloadSpans()).toBe(2);
+      expect(listedTimes()).toHaveLength(2);
     });
 
     it("should open the download of a plot with a calculation over virtual channels", async () => {
@@ -294,6 +299,50 @@ describe("lineplot/toolbar/Toolbar", () => {
       const download = await openDownload([data.key, calculated.key]);
       expect(download.className).not.toContain("lyra--disabled");
     });
+  });
+
+  it("persists the text style that an axis label takes", async () => {
+    const { key } = await renderToolbar();
+    const heading = await client.textStyles.retrieve({ name: "Heading" });
+    fireEvent.click(await screen.findByText("Axes"));
+    fireEvent.click(await screen.findByRole("button", { name: "Label style Note" }));
+    fireEvent.click(await screen.findByRole("option", { name: "Heading" }));
+    await waitFor(async () => {
+      const plot = await client.linePlots.retrieve(key);
+      expect(plot.axes.x1.labelStyle).toEqual({ type: "named", key: heading.key });
+    });
+  });
+
+  it("keeps the color of the style when the title takes a size of its own", async () => {
+    const color: NonNullable<text.Style["color"]> = {
+      type: "fixed",
+      value: [255, 0, 0, 255],
+    };
+    const style = await client.textStyles.create({
+      name: uniqueName("style"),
+      size: 18,
+      weight: 700,
+      color,
+    });
+    const named: text.Ref = { type: "named", key: style.key };
+    const { key } = await renderToolbar({ title: { textStyle: named } });
+    fireEvent.click(await screen.findByText("Properties"));
+    const trigger = await screen.findByRole("button", {
+      name: `Title style ${style.name}`,
+    });
+    fireEvent.click(trigger);
+    fireEvent.click(await screen.findByText("Custom"));
+    const size = await screen.findByRole("textbox", { name: "Size" });
+    fireEvent.change(size, { target: { value: "22" } });
+    fireEvent.blur(size);
+    const title = async (): Promise<lineplot.Title> =>
+      (await client.linePlots.retrieve(key)).title;
+    await waitFor(async () =>
+      expect(await title()).toMatchObject({
+        textStyle: { type: "fixed", size: 22, weight: 700 },
+        textColor: color,
+      }),
+    );
   });
 
   it("renames the plot from the properties tab", async () => {

@@ -83,14 +83,19 @@ func (t Tare) Validate() error {
 // ChannelSlot is a place in the config of a task that holds the key of a channel.
 type ChannelSlot struct {
 	// Path is the path of the slot in the task, in the form of the path of a set
-	// action: a segment into a list names the key of the entry. The path of a
-	// validation error names the position of the entry instead.
+	// action: a segment into a list names the key of the entry, or its position when
+	// the entry has no key, such as a message of an ICD. The path of a validation error
+	// always names the position.
 	Path []string `json:"path" msgpack:"path"`
-	// Name is the name of the channel that the next deploy creates for the slot. Empty
-	// when the slot keeps its channel, or when the task skips it.
+	// Name is the name of the channel that a deploy creates for the slot. A slot that
+	// the task skips has the name that it gets once it is enabled. Empty when the slot
+	// holds a channel, or when the name is not known yet.
 	Name string `json:"name" msgpack:"name"`
-	// DataTypes are the data types that a channel of the slot may have.
-	DataTypes []telem.DataType `json:"data_types" msgpack:"data_types"`
+	// DataType is the data type of the channel of the slot after the next deploy.
+	// Absent when the slot then has no channel.
+	DataType *telem.DataType `json:"data_type,omitzero" msgpack:"data_type,omitempty"`
+	// Accepts holds the data types that a channel of the slot may have.
+	Accepts []telem.DataType `json:"accepts" msgpack:"accepts"`
 }
 
 // Task is an executable unit of work in the Driver system. Tasks represent specific

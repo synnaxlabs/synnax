@@ -14,6 +14,10 @@ x::errors::Error ProdAPI::check_socket(const char *) {
     return x::errors::NIL;
 }
 
+bool ProdAPI::interface_exists(const char *) {
+    return true;
+}
+
 bool ProdAPI::dewesoft_filter_bound(const char *) {
     return false;
 }

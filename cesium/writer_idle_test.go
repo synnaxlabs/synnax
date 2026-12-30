@@ -11,8 +11,6 @@ package cesium_test
 
 import (
 	"context"
-	"encoding/binary"
-	"strconv"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -21,53 +19,16 @@ import (
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
-
-// writeHookFS calls *before ahead of each write to a file under the directory dir, and
-// fails the write with its error.
-type writeHookFS struct {
-	xfs.FS
-	dir    string
-	under  bool
-	before *func() error
-}
-
-type writeHookFile struct {
-	xfs.File
-	before *func() error
-}
-
-func (f writeHookFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	f.FS, f.under = sub, f.under || name == f.dir
-	return f, err
-}
-
-func (f writeHookFS) Open(name string, flag int) (xfs.File, error) {
-	file, err := f.FS.Open(name, flag)
-	if err != nil || !f.under {
-		return file, err
-	}
-	return writeHookFile{File: file, before: f.before}, nil
-}
-
-func (f writeHookFile) Write(p []byte) (int, error) {
-	if err := (*f.before)(); err != nil {
-		return 0, err
-	}
-	return f.File.Write(p)
-}
 
 // idleFixture is a DB with an index and a data channel on it for each spec.
 type idleFixture struct {
 	db        *cesium.DB
 	idx, data cesium.ChannelKey
-	// beforeWrite runs ahead of each write to a file of data.
-	beforeWrite func() error
-	// log holds the write of the frame of the pointer log that a spec names.
-	log *holdFS
+	disk      *fstestutil.Interceptor
 }
 
 func newIdleFixture() *idleFixture {
@@ -75,13 +36,8 @@ func newIdleFixture() *idleFixture {
 	BeforeEach(func(ctx SpecContext) {
 		DeferCleanup(func() { *f = idleFixture{} })
 		f.idx, f.data = GenerateChannelKey(), GenerateChannelKey()
-		f.beforeWrite = func() error { return nil }
-		f.log = &holdFS{FS: xfs.NewMem()}
-		f.db = mustOpenDBOnFS(ctx, writeHookFS{
-			FS:     f.log,
-			dir:    strconv.Itoa(int(f.data)),
-			before: &f.beforeWrite,
-		})
+		f.disk = fstestutil.Intercept(xfs.NewMem())
+		f.db = mustOpenDBOnFS(ctx, f.disk)
 	})
 	return f
 }
@@ -244,16 +200,12 @@ var _ = Describe("Writer with no start on the pointer log", func() {
 		f.fill(ctx, 1, f.at(1))
 		live := f.open(ctx, cesium.WriterConfig{})
 		// The delete claims its range before it logs the Tombstones that name it.
-		f.log.hold(binary.LittleEndian.AppendUint64(
-			binary.LittleEndian.AppendUint64(nil, uint64(f.at(0))),
-			uint64(f.at(20)),
-		))
-		DeferCleanup(f.log.unhold)
+		held := f.disk.Hold(tombstoneWrite(f.at(0).Range(f.at(20))))
 		deleted := make(chan error, 1)
 		go func() {
 			deleted <- f.db.DeleteTimeRange(ctx, f.keys(), nil, f.at(0).Range(f.at(20)))
 		}()
-		Eventually(f.log.waiting).Should(Receive())
+		Eventually(held.Held).Should(BeClosed())
 		writeCtx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		wrote := make(chan error, 1)
@@ -261,7 +213,7 @@ var _ = Describe("Writer with no start on the pointer log", func() {
 		Consistently(wrote, 50*time.Millisecond).ShouldNot(Receive())
 		cancel()
 		Eventually(wrote).Should(Receive(MatchError(context.Canceled)))
-		f.log.unhold()
+		held.Release()
 		Eventually(deleted).Should(Receive(BeNil()))
 		f.fill(ctx, 3, f.at(11))
 		f.fill(ctx, 4, f.at(9))

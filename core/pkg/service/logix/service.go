@@ -17,6 +17,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/logix/controller"
 	"github.com/synnaxlabs/synnax/pkg/service/logix/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -60,6 +61,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Scale *scale.Service
+	// Channel returns the data types of the channels that the entries of a task hold.
+	//
+	// [REQUIRED]
+	Channel *channel.Service
 	// Signals publishes controller changes.
 	//
 	// [OPTIONAL]
@@ -78,6 +83,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Status = override.Nil(c.Status, other.Status)
 	c.Rack = override.Nil(c.Rack, other.Rack)
 	c.Scale = override.Nil(c.Scale, other.Scale)
+	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Signals = override.Nil(c.Signals, other.Signals)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	return c
@@ -90,6 +96,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("status", c.Status)
 	v.NotNil("rack", c.Rack)
 	v.NotNil("scale", c.Scale)
+	v.NotNil("channel", c.Channel)
 	return v.Error()
 }
 
@@ -159,6 +166,7 @@ func (s *Service) openRead(
 		DB:              cfg.DB,
 		References:      readConfigReferences(),
 		Points:          readPoints,
+		Slots:           readSlots(cfg.Channel),
 		Instrumentation: cfg.Instrumentation,
 		Type:            ReadTaskType,
 		Rates:           readRates,
@@ -190,6 +198,7 @@ func (s *Service) openWrite(
 		DB:              cfg.DB,
 		References:      writeConfigReferences(),
 		Points:          writePoints,
+		Slots:           writeSlots,
 		Instrumentation: cfg.Instrumentation,
 		Type:            WriteTaskType,
 		Ladder:          versions.WriteConfigLadder,

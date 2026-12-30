@@ -16,7 +16,6 @@
 #include <variant>
 #include <vector>
 
-#include "client/cpp/channel/json.gen.h"
 #include "client/cpp/ethercat/master/json.gen.h"
 #include "client/cpp/ethercat/slave/types.gen.h"
 #include "client/cpp/rack/key.h"
@@ -196,24 +195,6 @@ inline x::json::json PDOs::to_json() const {
     return j;
 }
 
-inline ReadBinding ReadBinding::parse(x::json::Parser parser) {
-    return ReadBinding{
-        .index = parser.field<std::uint16_t>("index"),
-        .sub_index = parser.field<std::uint8_t>("sub_index"),
-        .samples = parser.field<std::string>("samples", "raw"),
-        .channel = parser.required_field<::synnax::channel::Key>("channel"),
-    };
-}
-
-inline x::json::json ReadBinding::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["index"] = this->index;
-    j["sub_index"] = this->sub_index;
-    j["samples"] = this->samples;
-    j["channel"] = this->channel;
-    return j;
-}
-
 inline StartupParameterBase StartupParameterBase::parse(x::json::Parser parser) {
     return StartupParameterBase{
         .index = parser.field<std::uint16_t>("index"),
@@ -227,24 +208,6 @@ inline x::json::json StartupParameterBase::to_json() const {
     j["index"] = this->index;
     j["sub_index"] = this->sub_index;
     j["name"] = this->name;
-    return j;
-}
-
-inline WriteBinding WriteBinding::parse(x::json::Parser parser) {
-    return WriteBinding{
-        .index = parser.field<std::uint16_t>("index"),
-        .sub_index = parser.field<std::uint8_t>("sub_index"),
-        .command = parser.required_field<::synnax::channel::Key>("command"),
-        .state = parser.field<std::optional<::synnax::channel::Key>>("state"),
-    };
-}
-
-inline x::json::json WriteBinding::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["index"] = this->index;
-    j["sub_index"] = this->sub_index;
-    j["command"] = this->command;
-    if (this->state.has_value()) j["state"] = *this->state;
     return j;
 }
 
@@ -501,14 +464,6 @@ inline Slave Slave::parse(x::json::Parser parser) {
                     });
                 return result;
             }(),
-        .read_bindings = parser.field<std::vector<ReadBinding>>(
-            "read_bindings",
-            std::vector<ReadBinding>{}
-        ),
-        .write_bindings = parser.field<std::vector<WriteBinding>>(
-            "write_bindings",
-            std::vector<WriteBinding>{}
-        ),
         .status = parser.field<std::optional<Status>>("status"),
     };
     if (!parser.field_has_err("serial") && result.serial > 9007199254740991)
@@ -540,8 +495,6 @@ inline x::json::json Slave::to_json() const {
             arr.push_back(::synnax::ethercat::slave::to_json(item));
         j["startup_parameters"] = arr;
     }
-    j["read_bindings"] = x::json::to_array(this->read_bindings);
-    j["write_bindings"] = x::json::to_array(this->write_bindings);
     if (this->status.has_value()) j["status"] = this->status->to_json();
     return j;
 }

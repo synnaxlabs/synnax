@@ -173,16 +173,17 @@ func setNetworks(value string) editor {
 	}
 }
 
-func setReserve(value string) editor {
+// setNumber gives key the number value, or takes it out for defaultNumber.
+func setNumber(key, value string) editor {
 	return func(f *file) (string, error) {
-		before := defaultReserve
-		if node := find(f.root(), start.FlagDiskReserve); node != nil {
+		before := defaultNumber
+		if node := find(f.root(), key); node != nil {
 			before = node.Value
 		}
-		if value == defaultReserve {
-			remove(f.root(), start.FlagDiskReserve)
+		if value == defaultNumber {
+			remove(f.root(), key)
 		} else if before != value {
-			setValue(f.root(), start.FlagDiskReserve, value, "!!int")
+			setValue(f.root(), key, value, "!!int")
 		}
 		return before, nil
 	}

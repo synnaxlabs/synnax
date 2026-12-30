@@ -22,9 +22,10 @@ from synnax import (
     group as group_,
     project as project_,
     ranger,
+    text,
 )
 from synnax.resource import ID
-from x import filter, spatial, text
+from x import filter, spatial
 from x.filter import shorthand
 
 Y_AXIS_KEY_Y1: Literal["y1"] = "y1"
@@ -91,11 +92,19 @@ class Title(BaseModel):
     """Is the plot title configuration.
 
     Attributes:
-        level: Is the typography level of the title text.
+        text_style: Is the size and weight of the title text.
+        text_color: Is the color of the title text, a named color or a fixed color.
+            Absent uses the color of the text style, or else the text color of the
+            theme.
         visible: Is whether the title is shown above the plot.
     """
 
-    level: text.Level = "h4"
+    text_style: text.Ref = Field(
+        default_factory=lambda: text.NamedRef(
+            type="named", key=UUID("d0db7361-03b0-458d-9949-a09db6eee12a")
+        )
+    )
+    text_color: color_.Ref | None = None
     visible: bool = False
 
 
@@ -320,7 +329,9 @@ class YAxis(BaseModel):
         key: Identifies which of the four y-axes this configuration applies to.
         label: Is the human-readable label rendered along the axis.
         label_direction: Is the orientation in which the label text is laid out.
-        label_level: Is the typography level of the label.
+        label_style: Is the size and weight of the label.
+        label_color: Is the color of the label, a named color or a fixed color. Absent
+            uses the color of the text style, or else the text color of the theme.
         bounds: Is the value-space window of the axis. Absent while both edges are auto.
             An edge whose matching entry in manual_bounds is false is overwritten
             locally on every render; a manual edge is the user-set bound.
@@ -331,7 +342,12 @@ class YAxis(BaseModel):
     key: YAxisKey
     label: str = ""
     label_direction: spatial.Direction = "y"
-    label_level: text.Level = "small"
+    label_style: text.Ref = Field(
+        default_factory=lambda: text.NamedRef(
+            type="named", key=UUID("6e63e43e-025b-432c-97ff-b6c4ec14578a")
+        )
+    )
+    label_color: color_.Ref | None = None
     bounds: spatial.ClosedBounds | None = None
     manual_bounds: ManualBounds = Field(default_factory=lambda: ManualBounds())
     tick_spacing: float = Field(default=75, ge=15, allow_inf_nan=False)
@@ -344,7 +360,9 @@ class XAxis(BaseModel):
         key: Identifies the x-axis.
         label: Is the human-readable label rendered along the axis.
         label_direction: Is the orientation in which the label text is laid out.
-        label_level: Is the typography level of the label.
+        label_style: Is the size and weight of the label.
+        label_color: Is the color of the label, a named color or a fixed color. Absent
+            uses the color of the text style, or else the text color of the theme.
         bounds: Is the value-space window of the axis. Absent while both edges are auto.
             An edge whose matching entry in manual_bounds is false is overwritten
             locally on every render; a manual edge is the user-set bound.
@@ -356,7 +374,12 @@ class XAxis(BaseModel):
     key: XAxisKey
     label: str = ""
     label_direction: spatial.Direction = "x"
-    label_level: text.Level = "small"
+    label_style: text.Ref = Field(
+        default_factory=lambda: text.NamedRef(
+            type="named", key=UUID("6e63e43e-025b-432c-97ff-b6c4ec14578a")
+        )
+    )
+    label_color: color_.Ref | None = None
     bounds: spatial.ClosedBounds | None = None
     manual_bounds: ManualBounds = Field(default_factory=lambda: ManualBounds())
     tick_spacing: float = Field(default=75, ge=50, allow_inf_nan=False)

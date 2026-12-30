@@ -91,10 +91,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 			hasStandalone,
 			req.Resolutions,
 		)
-		var typeDefs []resolution.Type
-		if c.typeDefs.Has(outputPath) {
-			typeDefs = c.typeDefs.Remove(outputPath)
-		}
+		typeDefs := c.typeDefs.Remove(outputPath)
 		aliases := c.aliases.Get(outputPath)
 		content, err := p.generateFile(
 			outputPath,
@@ -756,7 +753,7 @@ func (p *Plugin) addArrayWrapper(
 		data.AddSystem("vector")
 	}
 	tdd.Methods = append(tdd.Methods, addDomainExtras(td, data)...)
-	if hasPBFlag(td) && !omit.IsSkipped(td, "pb") && hasExplicitPBName(td) {
+	if !omit.IsSkipped(td, "pb") && hasExplicitPBName(td) {
 		if msg, ok := addProtoMessage(td, data); ok {
 			tdd.HasProto = true
 			tdd.ProtoType = msg.typ

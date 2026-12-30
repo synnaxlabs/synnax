@@ -95,6 +95,8 @@ const xCtx = (
     container: region,
     hold,
     resets: 0,
+    open: null,
+    yFrame: 0,
     breaksHidden,
     openBreaks: [],
     region,
@@ -207,12 +209,16 @@ describe("YAxis", () => {
       container: REGION,
       hold: false,
       resets: 0,
+      open: null,
+      yFrame: 0,
       breaksHidden: false,
       openBreaks: [],
       region: REGION,
       canvases,
       pointer: null,
       coordinates: across({ lower: 0, upper: 50 }),
+      held: false,
+      wasHeld: false,
     });
 
     it("should lay out ticks only in a frame of the lower canvas", () => {
@@ -248,6 +254,18 @@ describe("YAxis", () => {
       expect(lower()?.label).toEqual(canvasTest.TEXT_HEIGHT + 9);
       m.loadFonts();
       expect(lower()?.label).toEqual(29);
+    });
+
+    it("should measure its label at the size and weight that the label draws in", () => {
+      const m = mount({
+        axis: { label: "Pressure", labelLook: { size: 27, weight: 600 } },
+      });
+      const dimensions = vi.spyOn(m.text, "dimensions");
+      m.axis.sizes(m.axis.layout(ctx(["lower2d"])).axis);
+      expect(dimensions).toHaveBeenCalledWith(
+        "Pressure",
+        expect.stringMatching(/^ ?600 27(\.0)?px /),
+      );
     });
 
     it("should lay out each y axis on its x axis, and only the lines that draw", () => {
@@ -769,6 +787,8 @@ describe("XAxis", () => {
       breaksHidden: false,
       viewport: box.DECIMAL,
       resets: 0,
+      open: null,
+      yFrame: 0,
       openBreaks,
     });
     const segmentBounds = (x: lineplot.XAxis) =>
@@ -963,6 +983,8 @@ describe("XAxis", () => {
       breaksHidden: false,
       viewport: box.DECIMAL,
       resets: 0,
+      open: null,
+      yFrame: 0,
       openBreaks,
     });
     const view = (lower: number, upper: number): box.Box =>
