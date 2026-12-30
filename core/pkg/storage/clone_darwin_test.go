@@ -69,7 +69,7 @@ var _ = Describe("Clone", func() {
 		Expect(os.Remove(lock)).To(Succeed())
 		Expect(os.Symlink(target, lock)).To(Succeed())
 		Expect(storage.Clone(from, to)).To(MatchError(unix.ELOOP))
-		Expect(os.ReadFile(target)).To(BeEquivalentTo("text"))
+		Expect(os.ReadFile(filepath.Clean(target))).To(BeEquivalentTo("text"))
 	})
 
 	It("Should refuse a link in the data, and leave no copy", func() {

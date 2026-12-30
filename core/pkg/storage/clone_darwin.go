@@ -33,7 +33,7 @@ func Clone(from, to string) (err error) {
 	// Each Core leaves this file. acquireLock would add it to a folder that has none,
 	// and would empty the target of a link in its place.
 	lock, err := os.OpenFile(
-		filepath.Join(from, lockFile),
+		filepath.Clean(filepath.Join(from, lockFile)),
 		os.O_RDWR|unix.O_NOFOLLOW,
 		0,
 	)

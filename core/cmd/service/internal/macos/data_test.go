@@ -40,7 +40,9 @@ var _ = Describe("CopyData", func() {
 		Expect(os.WriteFile(old, []byte("0.62.1"), 0o600)).To(Succeed())
 		data := MustSucceed(host.CopyData(filepath.Dir(old)))
 		Expect(data).To(Equal(filepath.Join(host.Dir(), "data")))
-		Expect(os.ReadFile(filepath.Join(data, "VERSION"))).To(BeEquivalentTo("0.62.1"))
+		Expect(
+			os.ReadFile(filepath.Clean(data + "/VERSION")),
+		).To(BeEquivalentTo("0.62.1"))
 		Expect(old).To(BeARegularFile())
 	})
 
@@ -74,6 +76,7 @@ var _ = Describe("CopyData", func() {
 			dir := GinkgoT().TempDir()
 			image, mount := filepath.Join(dir, "disk.dmg"), filepath.Join(dir, "mount")
 			hdiutil := func(args ...string) {
+				GinkgoHelper()
 				out, err := exec.Command("hdiutil", args...).CombinedOutput()
 				Expect(err).ToNot(HaveOccurred(), string(out))
 			}
