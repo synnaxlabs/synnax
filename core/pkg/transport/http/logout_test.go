@@ -29,6 +29,7 @@ var _ = Describe("BackchannelLogout", func() {
 	)
 	BeforeEach(func() { token, result = "", nil })
 	send := func(method, body string) *httptest.ResponseRecorder {
+		GinkgoHelper()
 		req := httptest.NewRequest(
 			method, thttp.BackchannelLogoutPath, strings.NewReader(body),
 		)
