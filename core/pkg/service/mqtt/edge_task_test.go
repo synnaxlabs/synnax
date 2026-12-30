@@ -1388,6 +1388,7 @@ var _ = Describe("Edge task", func() {
 			Expect(stat.Variant).To(Equal(status.VariantError))
 			Expect(stat.Message).To(Equal("Failed to configure task"))
 			Expect(stat.Description).To(containSubstringFold(message))
+			Expect(stat.Description).ToNot(ContainSubstring(".: "))
 			Expect(stat.Details.Cmd).To(Equal("configure"))
 			Expect(broker.clientCount()).To(BeZero())
 		}

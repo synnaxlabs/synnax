@@ -765,8 +765,7 @@ func (s *Service) takeProgram(
 	}
 	automation, ok := b.entry.Variant.(AutomationArc)
 	if !ok {
-		return AutomationArc{}, errors.Wrapf(
-			validate.ErrValidation,
+		return AutomationArc{}, validate.Errorf(
 			"modules cannot be deployed independently. Import %q from an "+
 				"automation instead.",
 			b.entry.Base().Name,

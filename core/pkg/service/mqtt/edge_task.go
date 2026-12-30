@@ -103,8 +103,7 @@ func newCommandTag(
 	case ChannelEdgeCommand:
 		cmdKey = c.Channel
 	case CreateEdgeCommand:
-		return nil, errors.Wrapf(
-			validate.ErrValidation,
+		return nil, validate.Errorf(
 			"tag %s: command channel %s does not exist. Create it, then set its key.",
 			cfg.Name, c.Name,
 		)

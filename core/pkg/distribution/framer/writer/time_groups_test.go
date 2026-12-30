@@ -560,6 +560,7 @@ var _ = Describe("Time groups", func() {
 						"writer with time_of starts at a stored sample of that channel.",
 					src,
 				))),
+				MatchError(Not(ContainSubstring("validation error"))),
 			))
 		})
 

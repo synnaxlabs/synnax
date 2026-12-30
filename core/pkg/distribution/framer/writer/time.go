@@ -41,7 +41,7 @@ func (c Config) timeField() string {
 	}
 }
 
-func invalid(msg string) error { return errors.Wrap(validate.ErrValidation, msg) }
+func invalid(msg string) error { return validate.Errorf("%s", msg) }
 
 func channelInvalid(key channel.Key, msg string) error {
 	return channel.Error{Key: key, Err: invalid(msg)}
