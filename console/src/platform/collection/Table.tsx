@@ -24,11 +24,13 @@ import {
   Fragment,
   type KeyboardEvent,
   type MouseEvent,
+  type PointerEvent,
   type PropsWithChildren,
   type ReactElement,
   type ReactNode,
   use,
   useEffect,
+  useRef,
   useState,
 } from "react";
 
@@ -140,8 +142,11 @@ export const useItemClass = (key: record.Key): string =>
     use(FreshContext).has(key) && CSS.BE("collection-table", "fresh"),
   );
 
-const OpenMenuContext = createContext<Menu.ContextMenuOpen | null>(null);
-OpenMenuContext.displayName = "Collection.OpenMenu";
+const MenuContext = createContext<Pick<
+  Menu.UseContextMenuReturn,
+  "open" | "target"
+> | null>(null);
+MenuContext.displayName = "Collection.Menu";
 
 /** The last column of a {@link Table} whose items show a {@link MenuButton}. */
 export const MENU_COLUMN: List.Column = { width: "4rem" };
@@ -156,10 +161,19 @@ export interface MenuButtonProps {
  * and for the keyboard. Throws outside a table.
  */
 export const MenuButton = ({ name }: MenuButtonProps): ReactElement => {
-  const open = use(OpenMenuContext);
-  if (open == null)
+  const menu = use(MenuContext);
+  if (menu == null)
     throw new Error("Collection.MenuButton must be inside a Collection.Table");
+  const { open, target } = menu;
+  // A press outside the menu closes it before the click, so the press reads whether the
+  // click must leave it closed.
+  const pressedOpenRef = useRef(false);
+  const handlePointerDown = (e: PointerEvent<HTMLElement>): void => {
+    pressedOpenRef.current = target?.contains(e.currentTarget) ?? false;
+  };
   const handleClick = (e: MouseEvent<HTMLElement>): void => {
+    // A click from the keyboard has no detail, and no press comes before it.
+    if (e.detail > 0 && pressedOpenRef.current) return;
     // The Enter key sends a click with no position, so the menu opens at the button.
     const { left, bottom } = e.currentTarget.getBoundingClientRect();
     open({
@@ -178,6 +192,7 @@ export const MenuButton = ({ name }: MenuButtonProps): ReactElement => {
       tooltip="More"
       aria-label={`More actions for ${name}`}
       aria-haspopup="menu"
+      onPointerDown={handlePointerDown}
       onClick={handleClick}
     >
       <Icon.KebabMenu />
@@ -379,7 +394,7 @@ export const Table = <K extends record.Key, E extends record.Keyed<K>>({
                     </div>
                   </div>
                 )}
-                <OpenMenuContext value={menuProps.open}>
+                <MenuContext value={menuProps}>
                   <FreshContext value={freshSet}>
                     <List.Scroll onContextMenu={menuProps.open}>
                       <List.Items<K>
@@ -409,7 +424,7 @@ export const Table = <K extends record.Key, E extends record.Keyed<K>>({
                       </List.Items>
                     </List.Scroll>
                   </FreshContext>
-                </OpenMenuContext>
+                </MenuContext>
               </List.Columns>
             </div>
           </div>
