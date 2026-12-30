@@ -209,8 +209,7 @@ func emitUnitScale[ASTNode antlr.ParserRuleContext](
 }
 
 // writeFactor pushes the factor or the divisor of a unit conversion of type t. A
-// divisor
-// above the range of a 64-bit type becomes the largest value of the type.
+// divisor above the range of a 64-bit type becomes the largest value of the type.
 func writeFactor(w *wasm.Writer, t types.Type, v float64, divide bool) {
 	switch {
 	case divide && t.Kind == types.KindI64 && v >= math.MaxInt64:

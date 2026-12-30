@@ -83,8 +83,8 @@ func primaryLiteralOnly[N antlr.ParserRuleContext](
 // calculationType returns the type that op calculates in for a scalar of type left and
 // an operand of type right in a different unit. A comparison, a quotient, and a
 // remainder of integers need a type that holds the converted value: f64 orders each
-// pair
-// of them, and i64 divides them. wide is false when op calculates in the type of left.
+// pair of them, and i64 divides them. wide is false when op calculates in the type of
+// left.
 func calculationType(op string, left, right types.Type) (calc types.Type, wide bool) {
 	if !isNarrowInteger(left) || right.Kind == types.KindSeries ||
 		!types.UnitsConvertible(left.Unit, right.Unwrap().Unit) {
