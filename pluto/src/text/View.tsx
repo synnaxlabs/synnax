@@ -39,15 +39,15 @@ const FIELD_PROPS = { showLabel: false, padHelpText: false, size: "small" } as c
 const Fields = ({ onEnter, ...rest }: FieldsProps): ReactElement => (
   <Item.View {...rest}>
     <Item.NameField path={formPath.name} onEnter={onEnter} />
-    <Item.Row label="Size">
+    <Item.Field label="Size">
       <SizeField {...FIELD_PROPS} grow />
-    </Item.Row>
-    <Item.Row label="Weight">
+    </Item.Field>
+    <Item.Field label="Weight">
       <WeightField {...FIELD_PROPS} />
-    </Item.Row>
-    <Item.Row label="Color">
+    </Item.Field>
+    <Item.Field label="Color">
       <ColorField {...FIELD_PROPS} />
-    </Item.Row>
+    </Item.Field>
   </Item.View>
 );
 

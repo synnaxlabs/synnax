@@ -49,7 +49,7 @@ export interface FieldsProps
 export const Fields = ({ onEnter, palette, ...rest }: FieldsProps): ReactElement => (
   <Item.View {...rest}>
     <Item.NameField path={formPath.name} onEnter={onEnter} />
-    {palette != null && <Item.Row label="Palette">{palette}</Item.Row>}
+    {palette != null && <Item.Field label="Palette">{palette}</Item.Field>}
     <ValuesField />
   </Item.View>
 );

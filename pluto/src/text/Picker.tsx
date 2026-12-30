@@ -19,7 +19,7 @@ import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
 import { compare } from "@synnaxlabs/x";
-import { type KeyboardEvent, type ReactElement, useId, useState } from "react";
+import { type ReactElement, useId, useState } from "react";
 
 import { Color } from "@/color";
 import { CSS } from "@/css";
@@ -164,10 +164,6 @@ const Trigger = ({ children, ...rest }: TriggerProps): ReactElement => {
   const { visible } = Dialog.useContext();
   const id = useId();
   const label = Input.useLabelledBy({});
-  // The list gives Enter to the hovered style while it is open.
-  const handleKeyDown = (e: KeyboardEvent): void => {
-    if (visible && e.key === "Enter") e.preventDefault();
-  };
   return (
     <Dialog.Trigger
       {...rest}
@@ -177,7 +173,7 @@ const Trigger = ({ children, ...rest }: TriggerProps): ReactElement => {
       variant="outlined"
       justify="between"
       className={CSS.BE("text-picker", "trigger")}
-      onKeyDown={handleKeyDown}
+      onKeyDown={(e) => Select.preventEnterWhileOpen(e, visible)}
     >
       <Text.Text el="span" overflow="fade">
         {children}

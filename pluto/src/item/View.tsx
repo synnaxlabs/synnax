@@ -23,7 +23,7 @@ export const Label = ({ className, ...rest }: Input.LabelProps): ReactElement =>
   <Input.Label className={CSS.cls(CSS.BE("item-view", "label"), className)} {...rest} />
 );
 
-export interface RowProps extends Pick<Input.LabelProps, "required"> {
+export interface FieldProps extends Pick<Input.LabelProps, "required"> {
   label: string;
   /** The ID of the label, for the control that it names. */
   labelID?: string;
@@ -31,7 +31,12 @@ export interface RowProps extends Pick<Input.LabelProps, "required"> {
 }
 
 /** A control with its label in the label column of a {@link View}. */
-export const Row = ({ label, labelID, required, children }: RowProps): ReactElement => (
+export const Field = ({
+  label,
+  labelID,
+  required,
+  children,
+}: FieldProps): ReactElement => (
   <Flex.Box x gap="small" align="start">
     <Label id={labelID} required={required}>
       {label}
@@ -52,7 +57,7 @@ export const NameField = ({ path, onEnter }: NameFieldProps): ReactElement => {
   const id = useId();
   const required = Form.useFieldState<string>(path)?.required ?? false;
   return (
-    <Row label="Name" labelID={id} required={required}>
+    <Field label="Name" labelID={id} required={required}>
       <Form.Field<string> path={path} showLabel={false} padHelpText={false} grow>
         {(p) => (
           <Input.Text
@@ -68,7 +73,7 @@ export const NameField = ({ path, onEnter }: NameFieldProps): ReactElement => {
           />
         )}
       </Form.Field>
-    </Row>
+    </Field>
   );
 };
 
