@@ -80,10 +80,12 @@ var _ = Describe("Folder signals", Ordered, func() {
 		root = r.Key
 		env.Run()
 	})
-	BeforeEach(func(ctx SpecContext) {
+	// stream streams the folder actions until the spec ends. A streamer stops with the
+	// context that opens it, so each spec opens its own.
+	stream := func(ctx context.Context) {
+		GinkgoHelper()
 		responses = env.OpenStreamer(ctx, folder.ActionChannelName)
-	})
-
+	}
 	write := func(ctx context.Context, fn func(arc.Writer) error) {
 		GinkgoHelper()
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -120,6 +122,7 @@ var _ = Describe("Folder signals", Ordered, func() {
 	}
 
 	It("Should send a create with its dispatch key", func(ctx SpecContext) {
+		stream(ctx)
 		d, batches := create(ctx, "created", root)
 		Expect(batches).To(HaveLen(1))
 		Expect(batches[0].Key).To(Equal(d.Key))
@@ -130,6 +133,7 @@ var _ = Describe("Folder signals", Ordered, func() {
 	})
 
 	It("Should send the set that a rename or a move applies", func(ctx SpecContext) {
+		stream(ctx)
 		to, _ := create(ctx, "destination", root)
 		d, _ := create(ctx, "lib", root)
 		write(ctx, func(w arc.Writer) error {
@@ -153,6 +157,7 @@ var _ = Describe("Folder signals", Ordered, func() {
 	It("Should send the new project of a folder and of each folder in it", func(
 		ctx SpecContext,
 	) {
+		stream(ctx)
 		p := project.Project{Name: "stand_3"}
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return projects.NewWriter(tx).Create(ctx, &p)

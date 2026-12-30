@@ -66,7 +66,7 @@ var _ = Describe("Arc folder upgrade", func() {
 				for i := range cs {
 					cs[i].Internal, cs[i].DataType = true, telem.JSONT
 				}
-				cs[1].DataType = telem.StringT
+				cs[1].DataType = telem.UUIDT
 			},
 		)
 		root := folderv0.Directory{Key: uuid.New(), Name: "Arcs"}
