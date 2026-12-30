@@ -2847,6 +2847,17 @@ stage s { y := tank{limit = 300} }`)
 				Expect(parser.StructVariableOf(field)).To(BeIdenticalTo(local))
 			})
 
+			DescribeTable("Should reject a new value for one element of a field",
+				func(write string) {
+					Expect(
+						parser.Parse("func f(t tank) {\n    " + write + "\n}"),
+					).Error().
+						To(HaveOccurred())
+				},
+				Entry("with =", "t.v[0] = 1"),
+				Entry("with an operator", "t.v[0] += 1"),
+			)
+
 			It("Should find no variable for a struct value in a call", func() {
 				local := mustParseProgram(`x := level(tank{limit = 300})`).
 					TopLevelItem(0).

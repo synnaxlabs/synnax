@@ -328,8 +328,7 @@ trig > 0 => main(3)
 	DescribeTableSubtree("A field whose value reads a channel",
 		func(value string) {
 			// written returns what a stage or a sequence, as head, with body writes
-			// when
-			// b_pt gets the pressures 1, 2, and 3.
+			// when b_pt gets the pressures 1, 2, and 3.
 			written := func(ctx SpecContext, head, body string) []int64 {
 				GinkgoHelper()
 				h := newRuntimeHarness(ctx, program+`
@@ -635,7 +634,7 @@ trig -> f()
 		})
 
 		DescribeTable("Should start again in each call from a flow",
-			func(ctx SpecContext, declare, inStage string) {
+			func(ctx SpecContext, name, declare, inStage string) {
 				h := newRuntimeHarness(ctx, program+declare+`
 func shift(t tank) {
     t.limit += 1
@@ -644,8 +643,8 @@ func shift(t tank) {
 
 stage hold() {
     `+inStage+`
-    shift(t)
-    i64(t.limit) -> b_out
+    shift(`+name+`)
+    i64(`+name+`.limit) -> b_out
 }
 
 trig > 0 => hold()
@@ -660,9 +659,9 @@ trig > 0 => hold()
 				Expect(lastI64(out, bOut)).To(Equal(int64(100)))
 			},
 			Entry("with a struct of the top level",
-				"\nt := tank{pt = a_pt, out = a_out, limit = 100}\n", ""),
+				"top", "\ntop := tank{pt = a_pt, out = a_out, limit = 100}\n", ""),
 			Entry("with a struct of the stage",
-				"", "t := tank{pt = a_pt, out = a_out, limit = 100}"),
+				"t", "", "t := tank{pt = a_pt, out = a_out, limit = 100}"),
 		)
 	})
 
