@@ -491,6 +491,41 @@ var _ = Describe("Change propagation", Ordered, func() {
 			},
 		)
 
+		It(
+			"Should keep the importer when the name of the module's directory changes",
+			func(ctx SpecContext) {
+				d := createDirectory(ctx, "pt_lib", root)
+				m := createArc(ctx, arc.TypeModule, "pt_m", moduleV1)
+				move(ctx, m, d.Key)
+				a := createArc(
+					ctx,
+					arc.TypeAutomation,
+					"pt_a",
+					"import pt_lib.pt_m\n\npt_trig -> pt_m.f() -> pt_out",
+				)
+				key := deploy(ctx, a)
+				before := settledHash(ctx, key)
+				Expect(write(ctx, func(w arc.Writer) error {
+					return w.RenameDirectory(ctx, d.Key, "Pressure library")
+				})).To(Succeed())
+				// The new name of the importer reaches its task with a new compile.
+				Expect(dispatch(ctx, a.Base().Key, "", []arc.Action{
+					arc.NewSetAction(
+						arc.SetPayload{Path: []string{"name"}, Value: "Importer"},
+					),
+				})).To(Succeed())
+				resynced(func(g Gomega) {
+					var t task.Task
+					g.Expect(taskSvc.NewRetrieve().
+						Where(task.MatchKeys(key)).
+						Entry(&t).
+						Exec(ctx, db)).To(Succeed())
+					g.Expect(t.Name).To(Equal("Importer"))
+				}).Should(Succeed())
+				Expect(taskConfigHash(ctx, key)()).To(Equal(before))
+			},
+		)
+
 		It("Should drift the importer when the module is deleted", func(
 			ctx SpecContext,
 		) {
