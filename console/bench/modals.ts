@@ -40,8 +40,9 @@ export const modals: Scenario = {
       await page.keyboard.press("Enter");
       await modal.getByText(label, { exact: true }).waitFor();
     };
-    const choose = async (choice: string) =>
-      await modal.getByRole("button", { name: choice, exact: true }).first().click();
+    // Mode is the last choice of the OPC UA form, and Sign adds the certificate fields.
+    const chooseMode = async (mode: string) =>
+      await modal.getByRole("button", { name: mode, exact: true }).last().click();
     return [
       {
         name: "open",
@@ -67,11 +68,11 @@ export const modals: Scenario = {
         smooth: true,
         reset: async () => {
           await find("Connect OPC UA server");
-          await submit("Endpoint");
+          await submit("Mode");
         },
         act: async () => {
           for (let i = 0; i < CHANGES; i++) {
-            await choose(i % 2 === 0 ? "Certificate" : "None");
+            await chooseMode(i % 2 === 0 ? "Sign" : "None");
             await setTimeout(PAUSE);
           }
         },
