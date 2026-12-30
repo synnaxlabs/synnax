@@ -121,9 +121,9 @@ func (f *Fills) Track(keys channel.Keys) {
 
 // MoveBack makes the stream send again the samples of the channel with key from end on,
 // and none from before its start. Call it when a delete leaves end as the end of what
-// storage holds: storage does not report a sample from there on as late. It ignores a
-// channel that is not tracked, and every call before Start.
-func (f *Fills) MoveBack(key channel.Key, end telem.TimeStamp) (changed bool) {
+// storage holds: storage does not report a sample from there on as late. It returns
+// false, and does nothing, for a channel that is not tracked and before Start.
+func (f *Fills) MoveBack(key channel.Key, end telem.TimeStamp) (noted bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if !f.started || !f.keys.Contains(key) {
@@ -356,8 +356,11 @@ func (r *reader) moveBack(ctx context.Context) error {
 	back.lower(r.sent)
 	for key := range back {
 		// A sample can be stored before the next live one, which then must not
-		// continue the last one.
-		delete(r.ends, key)
+		// continue the last one. An unsent end already stops that, and fillGap still
+		// needs it.
+		if !r.ends[key].unsent {
+			delete(r.ends, key)
+		}
 	}
 	maps.Copy(r.back, ids)
 	return r.emit(ctx, batch{back: back})

@@ -114,7 +114,8 @@ type Config struct {
 	// [OPTIONAL] - Defaults to none.
 	Since Positions
 	// Fills holds the stored samples that Stream sends though they precede their
-	// position. Stream drops the ones Sift confirms before it calls OnCheckpoint.
+	// position, and the positions that Stream moves back. Stream drops the ones Sift
+	// confirms before it calls OnCheckpoint.
 	//
 	// [OPTIONAL] - Defaults to none.
 	Fills *Fills

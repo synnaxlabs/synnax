@@ -167,7 +167,7 @@ func (r *progressRegistry) save(ctx context.Context) {
 type progress struct {
 	cfg FactoryConfig
 	key task.Key
-	// fills holds the late data that Sift has not confirmed.
+	// fills holds the late data and the moves back that Sift has not confirmed.
 	fills *ingest.Fills
 	// unsaved is set while the status can lack a change of fills.
 	unsaved atomic.Bool
