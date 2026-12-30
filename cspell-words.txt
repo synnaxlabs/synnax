@@ -844,6 +844,7 @@ xmsgpack
 xstg
 xtce
 xtest
+xtext
 xtime
 xtypes
 xyflow
