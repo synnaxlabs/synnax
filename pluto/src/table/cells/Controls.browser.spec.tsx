@@ -9,7 +9,9 @@
 
 import "@/table/Table.css";
 
-import { type channel, DataType, type Synnax, type table } from "@synnaxlabs/client";
+import "@/table/Table.css";
+
+import { type channel, DataType, type Synnax, table } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
 import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
@@ -71,6 +73,7 @@ interface Options {
   values?: Record<number, number>;
   held?: Held[];
   width?: number;
+  height?: number;
   editable?: boolean;
   fill?: color.Color;
   borderRadius?: number;
@@ -83,6 +86,7 @@ const setup = async (
     values,
     held = [],
     width = 240,
+    height = 36,
     editable = false,
     fill,
     borderRadius,
@@ -133,7 +137,7 @@ const setup = async (
                   <Counted id="c1">
                     <TestCell
                       config={{ commandChannel: COMMAND, ...config }}
-                      box={box.construct(0, 0, width, 36)}
+                      box={box.construct(0, 0, width, height)}
                       fill={fill}
                       borderRadius={borderRadius}
                       editable={editable}
@@ -421,6 +425,25 @@ describe("Cell.Setpoint", () => {
     });
     return set;
   };
+
+  // A row can be as low as the smallest one, and a new one has the default height.
+  it.each([table.MIN_CELL_DIM, table.rowZ.parse({}).size])(
+    "should show the whole field of the largest size in a row of %i px",
+    async (height) => {
+      const s = await setup({ ...SETPOINT, level: "h1" }, { height });
+      await typeAndPressSet(s, "90");
+      const cell = box.construct(s.find(".pluto-table__cell"));
+      expect(box.height(cell)).toBe(height);
+      const ring = parseFloat(
+        resolve("calc(var(--pluto-focus-ring-offset) + 1px)", "width"),
+      );
+      for (const selector of ["control", "set"]) {
+        const part = box.construct(s.find(`.pluto-command-field__${selector}`));
+        expect(box.top(part)).toBeGreaterThanOrEqual(box.top(cell) + ring);
+        expect(box.bottom(part)).toBeLessThanOrEqual(box.bottom(cell) - ring);
+      }
+    },
+  );
 
   it("should send the last commanded number again", async () => {
     const s = await setup(SETPOINT, { values: { [COMMAND]: 70, [STATE]: 68 } });
