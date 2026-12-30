@@ -25,11 +25,11 @@ read = "xcode"
 version = "27.2"
 
 [items.github-runner-1]
-read = "link"
-name = "actions-runner-1/bin"
+read = "runner"
+name = "actions-runner-1"
 minimum = "2.338.2"
 
 [items.github-runner-2]
-read = "link"
-name = "actions-runner-2/bin"
+read = "runner"
+name = "actions-runner-2"
 minimum = "2.338.2"

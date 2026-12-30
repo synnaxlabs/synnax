@@ -22,12 +22,15 @@ and an `items` table. Each item has these fields:
 An item with none of the last three must only be present. The check then prints what it
 found.
 
+Software that is not there is a difference. When a reader fails, such as for a missing
+permission, the check prints the cause and does not call the software missing.
+
 It only reads. A definition picks a reader and gives it a name, so it cannot hold a
 command.
 
 Usage: check_station.py <host> [--local]. It connects with SSH, and `--local` reads this
 machine instead. Exits with 1 when the station differs, and with 2 when it could not
-read the station.
+read the definition, the station, or one of its items.
 """
 
 import argparse
@@ -44,49 +47,110 @@ STATIONS = Path(__file__).resolve().parents[2] / "infra" / "hitl-stations"
 _TIMEOUT = 180
 _DONE = "done"
 
-_POSIX = {
+# A reader prints what it found and succeeds, or prints nothing when the software is not
+# there. When it cannot tell, it fails and prints the cause to stderr.
+_POSIX = r"""
+export LC_ALL=C
+fail() { printf '%s\n' "$1" >&2; exit 1; }
+# Ends the reader when a path does not exist, and fails when it cannot look.
+need() {
+    e=$(ls -dL -- "$1" 2>&1 >/dev/null) && return
+    case $e in *"No such file"*) exit 0 ;; esac
+    fail "$e"
+}
+known() { [ -n "$1" ] || fail "$2"; printf '%s\n' "$1"; }
+show() {
+    if v=$(reader 2>/dev/null </dev/null); then s=ok; else
+        s=error
+        v=$(reader 2>&1 >/dev/null </dev/null)
+    fi
+    printf '%s\t%s\t%s\n' "$1" "$s" "$(printf '%s\n' "$v" | head -n 1)"
+}
+cd
+"""
+_LINUX = {
+    "os": '. /etc/os-release && known "${VERSION%% *}" "os-release has no version"',
+    # It exits with 1 when no package has the name, and with 2 for an error.
+    "dpkg": "v=$(dpkg-query -W -f '${db:Status-Status} ${Version}' {name})"
+    " || [ $? -eq 1 ] || exit 2; printf '%s\\n' \"$v\" | sed -n 's/^installed //p'",
+    "opkg": "v=$(opkg list-installed {name}) || exit;"
+    " printf '%s\\n' \"$v\" | sed -n 's/^[^ ]* - \\([^ ]*\\).*/\\1/p'",
     # The version at the end of the target, such as libLabJackM.so.1.23.4.
-    "link": r"readlink -f {name} | sed -nE 's/^.*[a-z]\.([0-9][0-9.]*)$/\1/p'",
-}
-_LINUX = _POSIX | {
-    "os": '. /etc/os-release && echo "${VERSION%% *}"',
-    "dpkg": "dpkg-query -W -f '${db:Status-Status} ${Version}' {name}"
-    " | sed -n 's/^installed //p'",
-    "opkg": "opkg list-installed {name} | sed -n 's/^[^ ]* - \\([^ ]*\\).*/\\1/p'",
+    "link": "need {name}; v=$(readlink -f {name}) || exit;"
+    " known \"$(printf '%s\\n' \"$v\" | sed -nE 's/^.*[a-z]\\.([0-9][0-9.]*)$/\\1/p')\""
+    ' "the target of the link has no version"',
     # Only below /sys, so a definition cannot print a key into the log.
-    "sys": "cat /sys/{name}",
-    "unit": "systemctl is-enabled {name}",
+    "sys": "need /sys/{name}; cat /sys/{name}",
+    "unit": "systemctl show -P UnitFileState {name}",
     # The version of a module for the kernel that GRUB starts next, its first entry.
-    "next-kernel-module": "sudo -n grep -q '^ *set default=\"0\"$' /boot/grub/grub.cfg"
-    " && modinfo -F version -k \"$(sudo -n sed -nE 's/^\\s*linux\\s+\\S*vmlinuz-(\\S+)"
-    ".*/\\1/p' /boot/grub/grub.cfg | head -n 1)\" {name}",
+    "next-kernel-module": "g=$(sudo -n cat /boot/grub/grub.cfg) || exit;"
+    " printf '%s\\n' \"$g\" | grep -q '^ *set default=\"0\"$'"
+    ' || fail "GRUB does not start its first entry by default";'
+    " k=$(printf '%s\\n' \"$g\""
+    " | sed -nE 's/^[[:blank:]]*linux[[:blank:]].*vmlinuz-([^[:blank:]]+).*/\\1/p'"
+    " | head -n 1);"
+    ' [ -n "$k" ] || fail "grub.cfg names no kernel";'
+    ' if v=$(modinfo -F version -k "$k" {name} 2>&1); then printf \'%s\\n\' "$v"; else'
+    ' case $v in *"Module "*" not found"*) ;; *) fail "$v" ;; esac; fi',
 }
-_MACOS = _POSIX | {
+_MACOS = {
     "os": "sw_vers -productVersion",
-    "sshd": "/usr/sbin/sshd -V 2>&1 | sed -nE 's/^OpenSSH_([^ ,]+).*/\\1/p'",
-    "xcode": "xcodebuild -version | sed -n 's/^Xcode //p'",
+    "sshd": 'v=$(/usr/sbin/sshd -V 2>&1) || fail "$v";'
+    " known \"$(printf '%s\\n' \"$v\" | sed -nE 's/^OpenSSH_([^ ,]+).*/\\1/p')\""
+    ' "sshd printed no version"',
+    # Without Xcode, the command line tools answer that xcodebuild requires it.
+    "xcode": "if v=$(xcodebuild -version 2>&1); then"
+    " known \"$(printf '%s\\n' \"$v\" | sed -n 's/^Xcode //p')\""
+    ' "xcodebuild printed no version"; else'
+    ' case $v in *"requires Xcode"*) ;; *) fail "$v" ;; esac; fi',
+    # The folder of a GitHub runner. `Runner.Listener --version` would write a log file.
+    "runner": 'f={name}/bin/Runner.Listener.deps.json; need "$f"; v=$(sed -nE'
+    ' \'s|^ *"Runner\\.Listener/([0-9.]+)": .*|\\1|p\' "$f") || exit;'
+    ' known "$v" "the runner names no version"',
 }
 _FILE_VERSION = (
-    "$v = (Get-Item -LiteralPath $p).VersionInfo; if ($v) {"
-    " '{0}.{1}.{2}' -f $v.FileMajorPart, $v.FileMinorPart, $v.FileBuildPart }"
+    "try { $v = (Get-Item -LiteralPath $p).VersionInfo }"
+    " catch [System.Management.Automation.ItemNotFoundException] { return };"
+    ' if (-not $v.FileVersion) { throw "$p has no version" };'
+    " '{0}.{1}.{2}' -f $v.FileMajorPart, $v.FileMinorPart, $v.FileBuildPart"
+)
+# Windows leaves out a service that the user may not read, but its key stays readable.
+_SERVICE = (
+    "$n = {name}; $s = Get-CimInstance Win32_Service | Where-Object Name -eq $n;"
+    " if (-not $s) {"
+    ' if (Test-Path "HKLM:\\SYSTEM\\CurrentControlSet\\Services\\$n")'
+    " { throw 'this user may not read the service' }; return }; "
 )
 _WINDOWS = {
     "os": "$k = Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\"
-    'CurrentVersion\'; "$($k.CurrentBuild).$($k.UBR)"',
+    "CurrentVersion'; if (-not $k.UBR) { throw 'the registry has no build' };"
+    ' "$($k.CurrentBuild).$($k.UBR)"',
     "library": "$p = Join-Path $env:windir\\System32 {name}; " + _FILE_VERSION,
-    "program": "Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\"
-    "Uninstall\\*', 'HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\"
-    "Uninstall\\*' | Where-Object DisplayName -eq {name} |"
-    " Select-Object -First 1 -ExpandProperty DisplayVersion",
+    # An entry that cannot be read matters only when no other entry has the name.
+    "program": "$e = $null; $r = Get-ItemProperty"
+    " 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*',"
+    " 'HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*'"
+    " -ErrorAction SilentlyContinue -ErrorVariable e |"
+    " Where-Object DisplayName -eq {name} | Select-Object -First 1;"
+    " if ($r -and -not $r.DisplayVersion) { throw 'the program has no version' };"
+    " if ($r) { $r.DisplayVersion } elseif ($e) { throw $e[0] }",
     # The version of the program that a service runs.
-    "service-program": "$n = {name}; $p = (Get-CimInstance Win32_Service |"
-    " Where-Object Name -eq $n).PathName.Trim('\"'); " + _FILE_VERSION,
-    "service": "$n = {name}; (Get-CimInstance Win32_Service |"
-    " Where-Object Name -eq $n).StartMode",
-    "task": "[string](Get-ScheduledTask -TaskName {name}).Settings.Enabled",
+    "service-program": _SERVICE + "$p = $s.PathName;"
+    " if (-not $p) { throw 'this user may not read the service' };"
+    " $p = $p.Trim('\"'); " + _FILE_VERSION,
+    "service": _SERVICE + "if (-not $s.StartMode)"
+    " { throw 'this user may not read the service' }; $s.StartMode",
+    # GetTask refuses a task that the user may not read. Get-ScheduledTask leaves it
+    # out.
+    "task": "$t = New-Object -ComObject Schedule.Service; $t.Connect();"
+    " try { [string]$t.GetFolder('\\').GetTask({name}).Enabled }"
+    " catch [System.IO.FileNotFoundException] { return }",
     # A processor setting of the active power plan on AC power, in percent.
-    "power": "[Convert]::ToInt32(((powercfg /query SCHEME_CURRENT SUB_PROCESSOR {name}"
-    " | Select-String 'AC Power Setting Index') -split ': ')[-1], 16)",
+    "power": "$o = powercfg /query SCHEME_CURRENT SUB_PROCESSOR {name};"
+    ' if ($LASTEXITCODE) { throw "powercfg failed with $LASTEXITCODE" };'
+    " $m = $o | Select-String 'AC Power Setting Index';"
+    " if (-not $m) { throw 'powercfg printed no AC setting' };"
+    " [Convert]::ToInt32(($m -split ': ')[-1], 16)",
 }
 READERS: Mapping[str, Mapping[str, str]] = {
     "linux": _LINUX,
@@ -108,6 +172,14 @@ class DefinitionError(ValueError):
 
 class ReadError(RuntimeError):
     """A station that did not answer in full."""
+
+
+@dataclass(frozen=True)
+class Reading:
+    """What a reader found. The error is the cause when it could not tell."""
+
+    found: str = ""
+    error: str | None = None
 
 
 @dataclass(frozen=True)
@@ -154,12 +226,18 @@ def _numbers(version: str) -> list[int]:
 def parse(text: str) -> Station:
     """Returns the station that a definition describes.
 
-    :raises DefinitionError: If a field is unknown, or an item names no known reader.
+    :raises DefinitionError: If the text is not TOML, a field is unknown, or an item
+        names no known reader.
     """
-    data = tomllib.loads(text)
-    if data.keys() != {"system", "items"} or data["system"] not in READERS:
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as e:
+        raise DefinitionError(str(e)) from e
+    if data.keys() != {"system", "items"} or str(data["system"]) not in READERS:
         raise DefinitionError(f"needs `items` and a `system` of {', '.join(READERS)}")
     readers = READERS[data["system"]]
+    if not isinstance(data["items"], dict):
+        raise DefinitionError("`items` must be a table")
     items = []
     for key, fields in data["items"].items():
         try:
@@ -184,7 +262,7 @@ def parse(text: str) -> Station:
 
 
 def script(station: Station) -> str:
-    """Returns the script that prints `<key><tab><value>` for each item."""
+    """Returns the script that prints `<key><tab><status><tab><text>` for each item."""
 
     def command(item: Item) -> str:
         name = f"'{item.name}'" if windows else shlex.quote(item.name)
@@ -193,42 +271,54 @@ def script(station: Station) -> str:
     windows = station.system == "windows"
     if windows:
         # PowerShell reads its script line by line from stdin, so each item is one line.
-        lines = ["$ProgressPreference = $ErrorActionPreference = 'SilentlyContinue'"]
+        lines = [
+            "$ProgressPreference = 'SilentlyContinue'; $ErrorActionPreference = 'Stop'"
+        ]
         lines += [
-            f'$r = $null; $r = & {{ {command(i)} }}; "{i.key}`t$(@($r)[0])"'
+            f'try {{ $r = & {{ {command(i)} }}; "{i.key}`tok`t$(@($r)[0])" }} catch'
+            f" {{ \"{i.key}`terror`t$($_.Exception.Message -replace '\\s+', ' ')\" }}"
             for i in station.items
         ]
         return "\n".join([*lines, f"'{_DONE}'", ""])
-    lines = ["cd"]
-    lines += [
-        f"r=$({{ {command(i)}; }} 2>/dev/null"
-        f" </dev/null | head -n 1); printf '%s\\t%s\\n' {i.key} \"$r\""
-        for i in station.items
-    ]
-    return "\n".join([*lines, f"echo {_DONE}", ""])
+    lines = [f"reader() {{ {command(i)}; }}; show {i.key}" for i in station.items]
+    return "\n".join([_POSIX, *lines, f"echo {_DONE}", ""])
 
 
-def values(output: str) -> dict[str, str]:
-    """Returns the value of each item in the output of a script.
+def values(output: str) -> dict[str, Reading]:
+    """Returns the reading of each item in the output of a script.
 
     :raises ReadError: If the output stops before its end.
     """
     lines = [line.strip("\r\n") for line in output.splitlines()]
     if _DONE not in lines:
         raise ReadError("the station did not run the whole script")
-    pairs = (line.partition("\t") for line in lines)
-    return {key: value.strip() for key, tab, value in pairs if tab}
+    readings = {}
+    for line in lines:
+        key, _, rest = line.partition("\t")
+        status, tab, text = rest.partition("\t")
+        text = text.strip()
+        if tab and status == "ok":
+            readings[key] = Reading(found=text)
+        elif tab:
+            readings[key] = Reading(error=text or "the reader gave no cause")
+    return readings
 
 
-def report(station: Station, found: Mapping[str, str]) -> tuple[bool, list[str]]:
-    """Returns whether the station matches, and one line for each item."""
-    ok = True
+def report(station: Station, readings: Mapping[str, Reading]) -> tuple[int, list[str]]:
+    """Returns the exit code for the station, and one line for each item."""
+    code = 0
     lines = []
     for item in station.items:
-        difference = item.difference(found.get(item.key, ""))
-        ok = ok and difference is None
-        lines.append(f"{item.key}: {difference or f'ok, {found[item.key]}'}")
-    return ok, lines
+        reading = readings.get(item.key, Reading(error="the station gave no answer"))
+        if reading.error is not None:
+            code = 2
+            lines.append(f"{item.key}: could not read: {reading.error}")
+        elif difference := item.difference(reading.found):
+            code = max(code, 1)
+            lines.append(f"{item.key}: {difference}")
+        else:
+            lines.append(f"{item.key}: ok, {reading.found}")
+    return code, lines
 
 
 def _read(station: Station, host: str | None) -> str:
@@ -246,6 +336,8 @@ def _read(station: Station, host: str | None) -> str:
         )
     except subprocess.TimeoutExpired as e:
         raise ReadError(f"no answer in {_TIMEOUT} s") from e
+    except OSError as e:
+        raise ReadError(f"{command[0]} did not start: {e.strerror}") from e
     if run.returncode == 255:
         raise ReadError("SSH could not connect")
     return run.stdout.decode(errors="replace")
@@ -257,16 +349,19 @@ def main() -> None:
     parser.add_argument("host", choices=hosts)
     parser.add_argument("--local", action="store_true", help="read this machine")
     args = parser.parse_args()
-    station = parse((STATIONS / f"{args.host}.toml").read_text(encoding="utf-8"))
+    path = STATIONS / f"{args.host}.toml"
     try:
-        found = values(_read(station, None if args.local else args.host))
+        station = parse(path.read_text(encoding="utf-8"))
+        readings = values(_read(station, None if args.local else args.host))
+    except (DefinitionError, OSError, UnicodeDecodeError) as e:
+        print(f"{path.name} is not a usable definition: {e}", file=sys.stderr)
+        sys.exit(2)
     except ReadError as e:
         print(f"{args.host} was not checked: {e}", file=sys.stderr)
         sys.exit(2)
-    ok, lines = report(station, found)
+    code, lines = report(station, readings)
     print("\n".join(f"{args.host}: {line}" for line in lines))
-    if not ok:
-        sys.exit(1)
+    sys.exit(code)
 
 
 if __name__ == "__main__":

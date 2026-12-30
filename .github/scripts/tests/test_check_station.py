@@ -22,6 +22,8 @@ from check_station import (
     DefinitionError,
     Item,
     ReadError,
+    Reading,
+    main,
     parse,
     report,
     script,
@@ -53,10 +55,10 @@ name = "ec_master"
 version = "1.7.0"
 """
 LINUX_OUTPUT = """\
-openssh\t1:9.6p1-3ubuntu13.20
-chrony\t4.5-1ubuntu4.2
-ni-daqmx\t26.8.1.49158-0+f6
-igh-ethercat\t1.7.0 unknown
+openssh\tok\t1:9.6p1-3ubuntu13.20
+chrony\tok\t4.5-1ubuntu4.2
+ni-daqmx\tok\t26.8.1.49158-0+f6
+igh-ethercat\tok\t1.7.0 unknown
 done
 """
 WINDOWS = """
@@ -71,7 +73,7 @@ read = "service"
 name = "W32Time"
 value = "Disabled"
 """
-WINDOWS_OUTPUT = "os\t26200.10248\r\nwindows-time-service\tDisabled\r\ndone\r\n"
+WINDOWS_OUTPUT = "os\tok\t26200.10248\r\nwindows-time-service\tok\tDisabled\r\ndone\r\n"
 
 
 def item(text: str) -> str:
@@ -85,15 +87,15 @@ class TestReport:
     )
     def test_matches(self, definition: str, output: str) -> None:
         """Should pass a station that has what its definition states."""
-        ok, lines = report(parse(definition), values(output))
-        assert ok
+        code, lines = report(parse(definition), values(output))
+        assert code == 0
         assert all(": ok, " in line for line in lines)
 
     def test_missing_module(self) -> None:
         """Should report a next kernel that has no EtherCAT module, and only that."""
         output = LINUX_OUTPUT.replace("1.7.0 unknown", "")
-        ok, lines = report(parse(LINUX), values(output))
-        assert not ok
+        code, lines = report(parse(LINUX), values(output))
+        assert code == 1
         assert [line for line in lines if ": ok, " not in line] == [
             "igh-ethercat: expected 1.7.0, found nothing"
         ]
@@ -101,18 +103,28 @@ class TestReport:
     def test_every_difference(self) -> None:
         """Should report each item that differs, not only the first."""
         output = LINUX_OUTPUT.replace("26.8.1.", "25.8.1.").replace("13.20", "13.9")
-        ok, lines = report(parse(LINUX), values(output))
-        assert not ok
+        code, lines = report(parse(LINUX), values(output))
+        assert code == 1
         assert lines[0] == (
             "openssh: expected at least 1:9.6p1-3ubuntu13.20, found 1:9.6p1-3ubuntu13.9"
         )
         assert lines[2] == "ni-daqmx: expected 26.8.1, found 25.8.1.49158-0+f6"
 
-    def test_item_without_output(self) -> None:
-        """Should report an item that the station printed nothing for."""
-        ok, lines = report(parse(LINUX), {})
-        assert not ok
-        assert lines[1] == "chrony: expected any version, found nothing"
+    @pytest.mark.parametrize(
+        ("answer", "cause"),
+        [
+            ("chrony\terror\tPermission denied\n", "Permission denied"),
+            ("chrony\terror\t\n", "the reader gave no cause"),
+            ("", "the station gave no answer"),
+        ],
+    )
+    def test_failed_read(self, answer: str, cause: str) -> None:
+        """Should tell a failed read from a difference, and still report both."""
+        output = LINUX_OUTPUT.replace("chrony\tok\t4.5-1ubuntu4.2\n", answer)
+        code, lines = report(parse(LINUX), values(output.replace("1.7.0", "1.6.0")))
+        assert code == 2
+        assert lines[1] == f"chrony: could not read: {cause}"
+        assert lines[3] == "igh-ethercat: expected 1.7.0, found 1.6.0 unknown"
 
 
 class TestDifference:
@@ -167,6 +179,9 @@ class TestParse:
         ("text", "error"),
         [
             ('system = "beos"\n[items]', "a `system` of"),
+            ('system = ["linux"]\n[items]', "a `system` of"),
+            ('system = "linux"\nitems = 1', "`items` must be a table"),
+            ('system = "linux', "Unterminated string"),
             (item('read = "rm"'), "`read` must be one of"),
             (item('read = "dpkg"\nname = "a"\ncommand = "ls"'), "command"),
             (item('read = "dpkg"'), "`name` does not fit"),
@@ -185,24 +200,155 @@ class TestParse:
             parse(text)
 
 
-class TestScript:
-    @pytest.mark.skipif(sys.platform == "win32", reason="needs sh")
-    def test_reads_links(self, tmp_path: Path) -> None:
-        """Should print the value of each item, and nothing for one that is missing."""
-        (tmp_path / "libLabJackM.so.1.23.4").touch()
-        (tmp_path / "libLabJackM.so").symlink_to("libLabJackM.so.1.23.4")
-        station = parse(
-            f"""
-            system = "linux"
-            items.ljm = {{ read = "link", name = "{tmp_path}/libLabJackM.so" }}
-            items.missing = {{ read = "link", name = "{tmp_path}/missing" }}
-            """
-        )
-        run = subprocess.run(
-            ["sh", "-s"], input=script(station), capture_output=True, text=True
-        )
-        assert values(run.stdout) == {"ljm": "1.23.4", "missing": ""}
+OPKG = "4.2.8p17-r0.160"
+KERNEL = "6.17.0-1019-realtime"
+GRUB = 'set default="0"\n\tlinux\t/vmlinuz-6.17.0-1019-realtime ro\n'
+"""The first entry of the GRUB menu on synnax-server-2."""
 
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs sh")
+class TestReaders:
+    @staticmethod
+    def read(
+        folder: Path, read: str, name: str = "", system: str = "linux", **stubs: str
+    ) -> Reading:
+        """Returns the reading of one item, with stubs for the tools it calls."""
+        text = f'system = "{system}"\nitems.a = {{ read = "{read}", name = "{name}" }}'
+        tools = {
+            tool.replace("_", "-"): f"#!/bin/sh\n{body}\n"
+            for tool, body in stubs.items()
+        }
+        run = subprocess.run(
+            ["sh", "-s"],
+            input=script(parse(text)),
+            env=stub_env(write_stubs(folder, tools)),
+            capture_output=True,
+            text=True,
+        )
+        return values(run.stdout)["a"]
+
+    @pytest.mark.parametrize(
+        ("read", "stubs", "reading"),
+        [
+            ("dpkg", {"dpkg_query": "echo installed 4.5-1"}, Reading("4.5-1")),
+            ("dpkg", {"dpkg_query": "echo config-files 4.5-1"}, Reading()),
+            ("dpkg", {"dpkg_query": "echo no packages found >&2; exit 1"}, Reading()),
+            (
+                "dpkg",
+                {"dpkg_query": "echo Permission denied >&2; exit 2"},
+                Reading(error="Permission denied"),
+            ),
+            ("opkg", {"opkg": "echo 'ntp - 4.2.8p17-r0.160 - Time'"}, Reading(OPKG)),
+            ("opkg", {"opkg": "exit 0"}, Reading()),
+            ("opkg", {"opkg": "echo no list >&2; exit 255"}, Reading(error="no list")),
+            ("unit", {"systemctl": "echo enabled"}, Reading("enabled")),
+            ("unit", {"systemctl": "echo"}, Reading()),
+            ("unit", {"systemctl": "echo no bus >&2; exit 1"}, Reading(error="no bus")),
+        ],
+    )
+    def test_package(
+        self, tmp_path: Path, read: str, stubs: dict[str, str], reading: Reading
+    ) -> None:
+        """Should tell software that is not installed from a tool that failed."""
+        assert self.read(tmp_path, read, "ntp", **stubs) == reading
+
+    def test_missing_tool(self, tmp_path: Path) -> None:
+        """Should not call the software missing when its tool is missing."""
+        reading = self.read(tmp_path, "opkg", "ntp")
+        assert "opkg" in (reading.error or "")
+        assert "not found" in (reading.error or "")
+
+    @pytest.mark.parametrize(
+        ("sudo", "modinfo", "reading"),
+        [
+            ("cat grub.cfg", 'echo "1.7.0 for $4"', Reading(f"1.7.0 for {KERNEL}")),
+            (
+                "cat grub.cfg",
+                "echo 'modinfo: ERROR: Module ec_master not found.' >&2; exit 1",
+                Reading(),
+            ),
+            (
+                "cat grub.cfg",
+                "echo Permission denied >&2; exit 1",
+                Reading(error="Permission denied"),
+            ),
+            (
+                "echo sudo: a password is required >&2; exit 1",
+                "",
+                Reading(error="sudo: a password is required"),
+            ),
+            (
+                "echo 'set default=saved'",
+                "",
+                Reading(error="GRUB does not start its first entry by default"),
+            ),
+            (
+                "echo 'set default=\"0\"'",
+                "",
+                Reading(error="grub.cfg names no kernel"),
+            ),
+        ],
+    )
+    def test_next_kernel_module(
+        self, tmp_path: Path, sudo: str, modinfo: str, reading: Reading
+    ) -> None:
+        """Should report a missing module only when it knows the next kernel."""
+        config = tmp_path / "grub.cfg"
+        config.write_text(GRUB)
+        sudo = sudo.replace("grub.cfg", f"'{config}'") if "cat" in sudo else sudo
+        found = self.read(
+            tmp_path, "next-kernel-module", "ec_master", sudo=sudo, modinfo=modinfo
+        )
+        assert found == reading
+
+    def test_link(self, tmp_path: Path) -> None:
+        """Should read the version of a link, and refuse a target without one."""
+        (tmp_path / "lib.so.1.23.4").touch()
+        (tmp_path / "lib.so").symlink_to("lib.so.1.23.4")
+        assert self.read(tmp_path, "link", f"{tmp_path}/lib.so") == Reading("1.23.4")
+        assert self.read(tmp_path, "link", f"{tmp_path}/missing/lib.so") == Reading()
+        (tmp_path / "plain.so").touch()
+        assert self.read(tmp_path, "link", f"{tmp_path}/plain.so") == Reading(
+            error="the target of the link has no version"
+        )
+        # A file in the place of a folder makes the look itself fail, as root too.
+        blocked = self.read(tmp_path, "link", f"{tmp_path}/plain.so/lib.so")
+        assert "Not a directory" in (blocked.error or "")
+
+    @pytest.mark.parametrize("updated", [False, True])
+    def test_runner(self, tmp_path: Path, updated: bool) -> None:
+        """Should read a new runner and one that made `bin` a link by an update."""
+        folder = tmp_path / ("bin.2.338.2" if updated else "bin")
+        folder.mkdir()
+        if updated:
+            (tmp_path / "bin").symlink_to(folder.name)
+        dependencies = folder / "Runner.Listener.deps.json"
+        dependencies.write_text('      "Runner.Listener/2.338.2": {\n')
+        assert self.read(tmp_path, "runner", str(tmp_path), "macos") == Reading(
+            "2.338.2"
+        )
+        dependencies.write_text("{}")
+        assert self.read(tmp_path, "runner", str(tmp_path), "macos") == Reading(
+            error="the runner names no version"
+        )
+        dependencies.unlink()
+        assert self.read(tmp_path, "runner", str(tmp_path), "macos") == Reading()
+
+    @pytest.mark.parametrize(
+        ("xcodebuild", "reading"),
+        [
+            ("echo Xcode 27.2; echo Build version 27B52", Reading("27.2")),
+            ("echo \"tool 'xcodebuild' requires Xcode, but\" >&2; exit 1", Reading()),
+            ("echo no license >&2; exit 69", Reading(error="no license")),
+        ],
+    )
+    def test_xcode(self, tmp_path: Path, xcodebuild: str, reading: Reading) -> None:
+        """Should tell a Mac without Xcode from an Xcode that does not run."""
+        found = self.read(tmp_path, "xcode", system="macos", xcodebuild=xcodebuild)
+        assert found == reading
+
+
+class TestScript:
     def test_windows(self) -> None:
         """Should put each item on one line, which PowerShell needs to read stdin."""
         lines = script(parse(WINDOWS)).splitlines()
@@ -211,13 +357,23 @@ class TestScript:
         assert lines[3] == "'done'"
 
 
+ALL_MISSING = "printf 'os\\tok\\t\\nopenssh\\tok\\t\\nchrony\\tok\\t\\n'; echo done"
+"""The answer of a synnax-cx-1 that has none of its software."""
+
+
 class TestMain:
     @pytest.mark.parametrize(
         ("ssh", "code", "stdout", "stderr"),
         [
-            ("echo done", 1, "chrony: expected any version, found nothing", ""),
+            (ALL_MISSING, 1, "chrony: expected any version, found nothing", ""),
             ("exit 255", 2, "", "was not checked: SSH could not connect"),
             ("exit 1", 2, "", "was not checked: the station did not run"),
+            (
+                "printf 'chrony\\terror\\tno access\\n'; echo done",
+                2,
+                "chrony: could not read: no access",
+                "",
+            ),
         ],
     )
     def test_exit_code(
@@ -234,6 +390,49 @@ class TestMain:
         assert run.returncode == code
         assert stdout in run.stdout
         assert stderr in run.stderr
+
+    @pytest.mark.parametrize("text", ["system = ", 'system = "linux"\nitems = 1'])
+    def test_unusable_definition(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        text: str,
+    ) -> None:
+        """Should not report a bad definition as a difference on the station."""
+        (tmp_path / "a.toml").write_text(text)
+        monkeypatch.setattr("check_station.STATIONS", tmp_path)
+        monkeypatch.setattr("sys.argv", ["check_station.py", "a"])
+        with pytest.raises(SystemExit) as exit_info:
+            main()
+        assert exit_info.value.code == 2
+        assert "a.toml is not a usable definition" in capsys.readouterr().err
+
+    @pytest.mark.parametrize(
+        ("failure", "cause"),
+        [
+            (FileNotFoundError(2, "No such file or directory"), "ssh did not start"),
+            (subprocess.TimeoutExpired("ssh", 180), "no answer in 180 s"),
+        ],
+    )
+    def test_no_answer(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        failure: Exception,
+        cause: str,
+    ) -> None:
+        """Should not report a missing program or a hang as a difference."""
+
+        def fail(*args: object, **kwargs: object) -> None:
+            raise failure
+
+        monkeypatch.setattr("check_station.subprocess.run", fail)
+        monkeypatch.setattr("sys.argv", ["check_station.py", "synnax-cx-1"])
+        with pytest.raises(SystemExit) as exit_info:
+            main()
+        assert exit_info.value.code == 2
+        assert f"synnax-cx-1 was not checked: {cause}" in capsys.readouterr().err
 
 
 class TestDefinitions:
