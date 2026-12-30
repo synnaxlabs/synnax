@@ -71,7 +71,8 @@ TEST_F(InstallBinaryTest, KeepsInstalledBinaryWhenSourceIsMissing) {
     write(this->dir / "dst", "binary");
     const auto
         err = install_binary(this->dir / "src", this->dir / "dst", getuid(), getgid());
-    EXPECT_EQ(err.type(), "failed to open binary: No such file or directory");
+    EXPECT_EQ(err.type(), INSTALL_ERROR);
+    EXPECT_EQ(err.data(), "failed to open binary: No such file or directory");
     EXPECT_EQ(read(this->dir / "dst"), "binary");
 }
 

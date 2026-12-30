@@ -30,11 +30,26 @@ import (
 	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
 )
+
+// expectSameFrame expects got to hold the series of want, with the same data, time
+// ranges, and alignments.
+func expectSameFrame(got, want cesium.Frame, trace func() string) {
+	GinkgoHelper()
+	Expect(got.KeysSlice()).To(Equal(want.KeysSlice()), trace)
+	gotSeries, wantSeries := got.SeriesSlice(), want.SeriesSlice()
+	for i, s := range wantSeries {
+		Expect(gotSeries[i].DataType).To(Equal(s.DataType), trace)
+		Expect(gotSeries[i].TimeRange).To(Equal(s.TimeRange), trace)
+		Expect(gotSeries[i].Alignment).To(Equal(s.Alignment), trace)
+		Expect(gotSeries[i].Data).To(Equal(s.Data), trace)
+	}
+}
 
 // partLoadOther is a data key of partDelIndex that only writes against stored stamps
 // fill.
@@ -47,7 +62,10 @@ var errPartLoad = errors.New("part read fault of the check")
 
 // partLoadHook sees each open and each read of a part file that exists.
 type partLoadHook struct {
-	mu sync.Mutex
+	fs *fstestutil.Interceptor
+	// ruled is true once fs has the rule that calls the hook.
+	ruled bool
+	mu    sync.Mutex
 	// calls is the number of calls since the last set.
 	calls int
 	// do is called once, by call number at, before that call reaches the disk.
@@ -59,7 +77,22 @@ type partLoadHook struct {
 	failed []string
 }
 
+// set starts a new count of the calls, and gives the hook what it does at them. The
+// rule goes in with the first do or err, since a rule that no call meets fails a spec.
 func (h *partLoadHook) set(at int, do func(), err error) {
+	GinkgoHelper()
+	if !h.ruled && (do != nil || err != nil) {
+		h.ruled = true
+		h.fs.Add(func(c *fstestutil.Call) bool {
+			return strings.HasSuffix(c.Path, ".part") && (c.Op == fstestutil.OpReadAt ||
+				c.Op == fstestutil.OpOpen && c.Flag&os.O_CREATE == 0)
+		}, func(_ *fstestutil.Call, next func() error) error {
+			if err := h.call(); err != nil {
+				return err
+			}
+			return next()
+		})
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.calls, h.at, h.do, h.err, h.failed = 0, at, do, err, nil
@@ -90,46 +123,6 @@ func (h *partLoadHook) call() error {
 	return err
 }
 
-// partLoadFS is the directory of a DB whose part reads call hook first.
-type partLoadFS struct {
-	xfs.FS
-	hook *partLoadHook
-}
-
-func (f partLoadFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil {
-		return nil, err
-	}
-	return partLoadFS{FS: sub, hook: f.hook}, nil
-}
-
-func (f partLoadFS) Open(name string, flag int) (xfs.File, error) {
-	if !strings.HasSuffix(name, ".part") || flag&os.O_CREATE != 0 {
-		return f.FS.Open(name, flag)
-	}
-	if err := f.hook.call(); err != nil {
-		return nil, err
-	}
-	file, err := f.FS.Open(name, flag)
-	if err != nil {
-		return nil, err
-	}
-	return partLoadFile{File: file, hook: f.hook}, nil
-}
-
-type partLoadFile struct {
-	xfs.File
-	hook *partLoadHook
-}
-
-func (f partLoadFile) ReadAt(p []byte, off int64) (int, error) {
-	if err := f.hook.call(); err != nil {
-		return 0, err
-	}
-	return f.File.ReadAt(p, off)
-}
-
 // partLoadChanges holds the history changes of a DB.
 type partLoadChanges struct {
 	mu   sync.Mutex
@@ -154,6 +147,8 @@ func (c *partLoadChanges) take() []cesium.HistoryChange {
 // partLoadRun is a DB with a part at each switch.
 type partLoadRun struct {
 	*partWorkload
+	// fs is the disk of the DB, whose part reads call hook once a spec sets it.
+	fs      xfs.FS
 	hook    *partLoadHook
 	changes *partLoadChanges
 	// twin is true for the DB that reads each delete and each write back, so that a
@@ -171,9 +166,10 @@ func newPartLoadRun(ctx context.Context, sizeCap telem.Size) *partLoadRun {
 			clock:   timetestutil.NewClock(time.Unix(1_000_000, 0)),
 			sizeCap: sizeCap,
 		},
-		hook:    &partLoadHook{},
 		changes: &partLoadChanges{},
 	}
+	r.hook = &partLoadHook{fs: fstestutil.Intercept(r.disk)}
+	r.fs = r.hook.fs
 	r.watch, r.taken = watchHeads()
 	r.open(ctx)
 	return r
@@ -183,7 +179,7 @@ func (r *partLoadRun) open(ctx context.Context) {
 	GinkgoHelper()
 	r.db = MustSucceed(partDelOpen(
 		ctx,
-		partLoadFS{FS: r.disk, hook: r.hook},
+		r.fs,
 		r.clock,
 		r.sizeCap,
 		r.watch,
@@ -787,6 +783,236 @@ func (p partLoadPair) fill(ctx context.Context, order []int) {
 	p.compare(ctx)
 }
 
+// partLoadFlip changes each byte of b, the bytes of a part, after its header sector.
+func partLoadFlip(b []byte) {
+	for i := 4096; i < len(b); i++ {
+		b[i] ^= 0xFF
+	}
+}
+
+func partLoadZero(b []byte) { clear(b) }
+
+var _ = Describe("Reads over parts and over the state", func() {
+	DescribeTable("Should give the same frames with and without parts",
+		func(ctx SpecContext, random uint64) {
+			r := rand.New(rand.NewPCG(random, 7724))
+			parted, whole := openPartedDB(ctx, true), openPartedDB(ctx, false)
+			both := func(f func(d *partedDB)) {
+				GinkgoHelper()
+				f(parted)
+				f(whole)
+			}
+			writeBoth := func(
+				start telem.TimeStamp,
+				fr cesium.Frame,
+				chs ...testutil.Channel,
+			) {
+				GinkgoHelper()
+				both(func(d *partedDB) {
+					GinkgoHelper()
+					Expect(write(ctx, d.DB, start, fr, chs...)).To(Succeed())
+				})
+			}
+			slots := 30
+			// writeSlot writes each key of keys on clock in slot i, and now and then
+			// only the last samples of the first data key, against the stored stamps.
+			writeSlot := func(i int, clock cesium.ChannelKey, data ...cesium.ChannelKey) {
+				GinkgoHelper()
+				fr := slotFrame(r, i, 5+r.IntN(70), clock, data...)
+				chs := slotChannels(clock, data...)
+				if len(data) == 2 && r.IntN(2) == 0 {
+					n := 1 + r.IntN(4)
+					start, rest := tail(fr, clock, data[0], n)
+					writeBoth(slot(i), fr.ExcludeKeys(data[:1]), chs...)
+					writeBoth(start, rest, chs...)
+					return
+				}
+				writeBoth(slot(i), fr, chs...)
+			}
+			for _, i := range r.Perm(8) {
+				writeSlot(i, clock2, data1)
+				if r.IntN(2) == 0 {
+					writeSlot(i, clock1, data2)
+				}
+			}
+			// The writes after the reopen time data1 on clock1.
+			both(func(d *partedDB) {
+				GinkgoHelper()
+				d.switchHead()
+				d.reopen(ctx)
+			})
+			order := r.Perm(slots - 8)
+			for len(order) > 4 {
+				n := min(3+r.IntN(4), len(order)-4)
+				for _, i := range order[:n] {
+					switch r.IntN(4) {
+					case 0:
+						writeSlot(8+i, clock1, data2)
+					default:
+						writeSlot(8+i, clock1, data1, data2)
+					}
+				}
+				if r.IntN(2) == 0 {
+					writeSlot(8+slots+len(order), clock2)
+				}
+				order = order[n:]
+				both(func(d *partedDB) { GinkgoHelper(); d.switchHead() })
+			}
+			both(func(d *partedDB) { GinkgoHelper(); d.reopen(ctx) })
+			Expect(len(parted.parts())).To(BeNumerically(">=", 3))
+			for _, i := range order {
+				writeSlot(8+i, clock1, data1, data2)
+			}
+
+			stamp := func() telem.TimeStamp {
+				return telem.TimeStamp(r.Int64N(int64(slot(slots + 1))))
+			}
+			bounds := func() telem.TimeRange {
+				if r.IntN(4) == 0 {
+					return telem.TimeRangeMax
+				}
+				start := stamp()
+				return start.SpanRange(telem.TimeSpan(r.IntN(900)) * telem.Second)
+			}
+			next := slots + 20
+			for iteration := range 24 {
+				keys := [][]cesium.ChannelKey{
+					{data1}, {data2}, {data1, data2}, {clock1, data1}, {clock2, data1, data2},
+				}[r.IntN(5)]
+				cfg := cesium.IteratorConfig{
+					Channels:      keys,
+					Bounds:        bounds(),
+					AutoChunkSize: int64(1 + r.IntN(80)),
+				}
+				switch r.IntN(4) {
+				case 0:
+					cfg.Reduction = telem.Reduction{Variant: telem.LimitReduction{
+						Aggregation: telem.AggregationMinMax,
+						PointLimit:  uint32(4 + r.IntN(40)),
+					}}
+				case 1:
+					if !slices.Contains(keys, clock1) &&
+						!slices.Contains(keys, clock2) {
+						cfg.Timed = keys
+					}
+				}
+				got := MustSucceed(parted.OpenIterator(cfg))
+				want := MustSucceed(whole.OpenIterator(cfg))
+				var steps []string
+				// step runs f on both iterators, and expects the same result, error,
+				// and frame.
+				step := func(name string, f func(*cesium.Iterator) bool) {
+					GinkgoHelper()
+					steps = append(steps, name)
+					ok := f(want)
+					trace := func() string {
+						return fmt.Sprintf(
+							"iteration %d: %+v: %v",
+							iteration,
+							cfg,
+							steps,
+						)
+					}
+					Expect(f(got)).To(Equal(ok), trace)
+					Expect(got.Error() == nil).To(Equal(want.Error() == nil), trace)
+				}
+				for range 12 {
+					switch r.IntN(9) {
+					case 0:
+						tr := bounds()
+						step(
+							fmt.Sprintf("SetBounds %v", tr),
+							func(i *cesium.Iterator) bool {
+								i.SetBounds(tr)
+								return true
+							},
+						)
+						step(
+							"SeekFirst",
+							func(i *cesium.Iterator) bool { return i.SeekFirst(ctx) },
+						)
+					case 1:
+						step(
+							"SeekFirst",
+							func(i *cesium.Iterator) bool { return i.SeekFirst(ctx) },
+						)
+					case 2:
+						step(
+							"SeekLast",
+							func(i *cesium.Iterator) bool { return i.SeekLast(ctx) },
+						)
+					case 3:
+						t := stamp()
+						step(
+							fmt.Sprintf("SeekLE %d", t),
+							func(i *cesium.Iterator) bool {
+								return i.SeekLE(ctx, t)
+							},
+						)
+					case 4:
+						t := stamp()
+						step(
+							fmt.Sprintf("SeekGE %d", t),
+							func(i *cesium.Iterator) bool {
+								return i.SeekGE(ctx, t)
+							},
+						)
+					case 5:
+						if iteration >= 12 && r.IntN(2) == 0 {
+							writeSlot(next, clock1, data1, data2)
+							steps = append(steps, fmt.Sprintf("write of slot %d", next))
+							next++
+							if r.IntN(2) == 0 {
+								both(
+									func(d *partedDB) { GinkgoHelper(); d.switchHead() },
+								)
+								steps = append(steps, "switch")
+							}
+						}
+						fallthrough
+					default:
+						span := cesium.AutoSpan
+						if r.IntN(2) == 0 {
+							span = telem.TimeSpan(1+r.IntN(400)) * telem.Second
+						}
+						var gotFrame, wantFrame cesium.Frame
+						move := func(i *cesium.Iterator) bool { return i.Next(ctx, span) }
+						name := fmt.Sprintf("Next %v", span)
+						if r.IntN(3) == 0 {
+							move = func(i *cesium.Iterator) bool { return i.Prev(ctx, span) }
+							name = fmt.Sprintf("Prev %v", span)
+						}
+						step(name, func(i *cesium.Iterator) bool {
+							ok := move(i)
+							if i == got {
+								gotFrame = i.Value()
+							} else {
+								wantFrame = i.Value()
+							}
+							return ok
+						})
+						expectSameFrame(gotFrame, wantFrame, func() string {
+							return fmt.Sprintf(
+								"iteration %d: %+v: %v",
+								iteration,
+								cfg,
+								steps,
+							)
+						})
+					}
+				}
+				Expect(got.Close() == nil).To(Equal(want.Close() == nil))
+			}
+		},
+		Entry("in case 0", uint64(0)),
+		Entry("in case 1", uint64(1)),
+		Entry("in case 2", uint64(2)),
+		Entry("in case 3", uint64(3)),
+		Entry("in case 4", uint64(4)),
+		Entry("in case 5", uint64(5)),
+	)
+})
+
 var _ = Describe("Check: a step that loads the records of parts", func() {
 	It(
 		"Should give the answers of the changes one after the other when another change "+
@@ -903,39 +1129,26 @@ var _ = Describe("Check: a step that loads the records of parts", func() {
 	)
 })
 
-// partLoadFlip changes each byte of b, the bytes of a part, after its header sector.
-func partLoadFlip(b []byte) {
-	for i := 4096; i < len(b); i++ {
-		b[i] ^= 0xFF
-	}
-}
-
-func partLoadZero(b []byte) { clear(b) }
-
 var _ = Describe("Check: a delete of an index and its data with a part fault", func() {
-	It("Should fail with the fault of the part", func(ctx SpecContext) {
+	DescribeTable("Should", func(
+		ctx SpecContext,
+		length int,
+		landed types.GomegaMatcher,
+	) {
 		p := newPartLoadPair(ctx, 1)
 		p.fill(ctx, rand.New(rand.NewPCG(1, 183)).Perm(16))
-		landed := map[string]int{}
+		faults := map[string]int{}
 		for start := 100; start < 900; start += 37 {
-			landed[p.fault(ctx, partLoadDelete(
-				start, 47, partDelIndex, partDelData, partLoadOther,
+			faults[p.fault(ctx, partLoadDelete(
+				start, length, partDelIndex, partDelData, partLoadOther,
 			))]++
 		}
 		p.finish(ctx)
-		Expect(landed["fault"]).To(BeNumerically(">", 0), "%v", landed)
-	})
-})
-
-var _ = Describe("Check: an empty delete with a part fault", func() {
-	It("Should read no part and change nothing", func(ctx SpecContext) {
-		p := newPartLoadPair(ctx, 1)
-		p.fill(ctx, rand.New(rand.NewPCG(1, 183)).Perm(16))
-		for start := 100; start < 900; start += 37 {
-			Expect(p.fault(ctx, partLoadDelete(
-				start, 0, partDelIndex, partDelData, partLoadOther,
-			))).To(BeEmpty(), "delete at %d", start)
-		}
-		p.finish(ctx)
-	})
+		Expect(faults).To(landed)
+	},
+		Entry("fail with the fault of the part", 47,
+			HaveKeyWithValue("fault", BeNumerically(">", 0))),
+		Entry("read no part and change nothing when the delete is empty", 0,
+			SatisfyAll(HaveLen(1), HaveKey(""))),
+	)
 })

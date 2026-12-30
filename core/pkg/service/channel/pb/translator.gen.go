@@ -85,6 +85,7 @@ func ChannelToPB(r channel.Channel) (*Channel, error) {
 		DataType:    string(r.DataType),
 		Virtual:     r.Virtual,
 		Description: r.Description,
+		Unit:        uint32(r.Unit),
 	}
 	if r.Group != nil {
 		v := r.Group.String()
@@ -93,6 +94,12 @@ func ChannelToPB(r channel.Channel) (*Channel, error) {
 	if r.Project != nil {
 		v := r.Project.String()
 		pb.Project = &v
+	}
+	if r.Units != nil {
+		pb.Units = make(map[uint32]string, len(r.Units))
+		for k, v := range r.Units {
+			pb.Units[uint32(k)] = v
+		}
 	}
 	if r.Origin != nil {
 		var err error
@@ -114,6 +121,11 @@ func ChannelFromPB(pb *Channel) (channel.Channel, error) {
 		return r, nil
 	}
 	defaults.Prefill(&r)
+	var err error
+	r.Unit, err = xpb.Narrow[channel.UnitKey](pb.Unit)
+	if err != nil {
+		return channel.Channel{}, err
+	}
 	r.RawKey = channel.Key(pb.Key)
 	r.Name = pb.Name
 	r.DataType = telem.DataType(pb.DataType)
@@ -132,6 +144,16 @@ func ChannelFromPB(pb *Channel) (channel.Channel, error) {
 			return channel.Channel{}, err
 		}
 		r.Project = &v
+	}
+	if pb.Units != nil {
+		r.Units = make(map[channel.UnitKey]string, len(pb.Units))
+		for k, v := range pb.Units {
+			key, err := xpb.Narrow[channel.UnitKey](k)
+			if err != nil {
+				return channel.Channel{}, err
+			}
+			r.Units[key] = v
+		}
 	}
 	if pb.Origin != nil {
 		val, err := OriginFromPB(pb.Origin)

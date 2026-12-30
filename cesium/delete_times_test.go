@@ -522,7 +522,7 @@ var _ = Describe("Check: a delete of many time ranges", func() {
 		) {
 			disk := MustSucceed(fault.New(fault.Config{}))
 			im := &partDelImages{disk: disk}
-			r := newLiveRecording(mustOpenDBOnFS(ctx, &partDelFS{FS: disk, im: im}))
+			r := newLiveRecording(mustOpenDBOnFS(ctx, im.over(disk)))
 			r.open(ctx, 0)
 			r.write(ctx, 15)
 			Expect(r.w.Close(ctx)).To(Succeed())

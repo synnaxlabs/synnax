@@ -10,15 +10,19 @@
 from synnax.channel.actions import (
     Action,
     InsertPayload,
+    LabelUnitPayload,
     MovePayload,
     RemovePayload,
     RenamePayload,
     SetPayload,
+    SetUnitPayload,
     insert,
+    label_unit,
     move,
     remove,
     rename,
     set,
+    set_unit,
 )
 from synnax.channel.client import Channel, Client
 from synnax.channel.payload import Key, Lookup, Params, lookups
@@ -28,6 +32,7 @@ from synnax.channel.types_gen import (
     Order,
     Origin,
     Payload,
+    UnitKey,
     Where,
     WhereInput,
 )
@@ -40,6 +45,7 @@ __all__ = [
     "Cursor",
     "InsertPayload",
     "Key",
+    "LabelUnitPayload",
     "Lookup",
     "MovePayload",
     "Order",
@@ -50,13 +56,17 @@ __all__ = [
     "RenamePayload",
     "Retriever",
     "SetPayload",
+    "SetUnitPayload",
+    "UnitKey",
     "Where",
     "WhereInput",
     "Writer",
     "insert",
+    "label_unit",
     "lookups",
     "move",
     "remove",
     "rename",
     "set",
+    "set_unit",
 ]
