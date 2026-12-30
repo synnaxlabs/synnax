@@ -150,9 +150,9 @@ var _ = Describe("Service", func() {
 	})
 	Describe("Create", func() {
 		It("Should refuse a name with a space at an end", func(ctx SpecContext) {
+			sub := subject()
 			tx := DeferClose(db.OpenTx())
-			_, _, err := svc.NewWriter(tx).
-				Create(ctx, subject(), "laptop ", apikey.Expiry{})
+			_, _, err := svc.NewWriter(tx).Create(ctx, sub, "laptop ", apikey.Expiry{})
 			Expect(err).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("name: Name must contain text")),
