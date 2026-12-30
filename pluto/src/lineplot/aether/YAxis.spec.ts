@@ -256,6 +256,18 @@ describe("YAxis", () => {
       expect(lower()?.label).toEqual(29);
     });
 
+    it("should measure its label at the size and weight that the label draws in", () => {
+      const m = mount({
+        axis: { label: "Pressure", labelLook: { size: 27, weight: 600 } },
+      });
+      const dimensions = vi.spyOn(m.text, "dimensions");
+      m.axis.sizes(m.axis.layout(ctx(["lower2d"])).axis);
+      expect(dimensions).toHaveBeenCalledWith(
+        "Pressure",
+        expect.stringMatching(/^ ?600 27(\.0)?px /),
+      );
+    });
+
     it("should lay out each y axis on its x axis, and only the lines that draw", () => {
       const m = mount();
       const { coordinates: _, ...props } = ctx(["upper2d"]);

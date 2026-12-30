@@ -492,10 +492,6 @@ func (s *Server) extractDocComment(sym *symbol.Symbol) string {
 		source.GetText(0, source.Size()-1),
 		parser.Config{},
 	)
-	if len(tokens) == 0 {
-		return ""
-	}
-
 	var commentTokens []string
 	for i, t := range slices.Backward(tokens) {
 		tokenType := t.GetTokenType()
@@ -548,12 +544,7 @@ func trailsCode(tokens []antlr.Token, i int) bool {
 func hasCodeBetween(tokens []antlr.Token, fromIndex, targetLine int) bool {
 	startLine := tokens[fromIndex].GetLine()
 	commentText := tokens[fromIndex].GetText()
-	endLine := startLine
-	for _, ch := range commentText {
-		if ch == '\n' {
-			endLine++
-		}
-	}
+	endLine := startLine + strings.Count(commentText, "\n")
 
 	for i := fromIndex + 1; i < len(tokens); i++ {
 		t := tokens[i]
