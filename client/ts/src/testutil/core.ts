@@ -152,6 +152,7 @@ export class SyntheticCore {
   private readonly pauses: Pause[] = [];
   private readonly rewrites: Rewrite[] = [];
   private readonly dataTypes = new Map<channel.Key, DataType>();
+  private readonly units = new Map<channel.Key, { unit: string; unitKey: number }>();
   private disconnected = false;
   private readonly ackDelay: TimeSpan;
   private readonly dataFramedApart: boolean;
@@ -272,6 +273,11 @@ export class SyntheticCore {
   rewrite(key: channel.Key, tr: TimeRange, delta: number): void {
     this.rewrites.push({ key, tr, delta });
     this.streamHistoryChanges([{ key, timeRange: tr }]);
+  }
+
+  /** Gives a unit to the samples that later reads and streams of a channel serve. */
+  setUnit(key: channel.Key, unit: string): void {
+    this.units.set(key, { unit, unitKey: (this.units.get(key)?.unitKey ?? 0) + 1 });
   }
 
   /** Streams the history change of a channel that got another unit. */
@@ -755,6 +761,7 @@ export class SyntheticCore {
       timeRange,
       alignment,
       clock: this.clockOf(key),
+      ...this.units.get(key),
     });
   }
 
@@ -805,6 +812,7 @@ export class SyntheticCore {
       alignment: DOMAIN + BigInt(head * size),
       alignmentMultiple: BigInt(minMax ? size / 2 : size),
       clock: this.clockOf(key),
+      ...this.units.get(key),
     });
   }
 }
@@ -962,6 +970,8 @@ const seriesProps = (s: Series) => ({
   timeRange: s.timeRange,
   alignment: s.alignment,
   clock: s.clock,
+  unit: s.unit,
+  unitKey: s.unitKey,
 });
 
 const toKeys = (channels: channel.Params): channel.Key[] =>

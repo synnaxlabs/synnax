@@ -137,7 +137,11 @@ describe("Tank.Symbol", () => {
 
   it("should read its channel at the average that it stores", async () => {
     await renderTank(7, undefined, { rollingAverage: 3 });
-    const source = telem.streamChannelValue({ channel: 7, rollingAverage: 3 });
+    const source = telem.streamChannelValue({
+      channel: 7,
+      rollingAverage: 3,
+      units: "",
+    });
     await waitFor(() => expect(sourced).toHaveBeenLastCalledWith(source));
   });
 

@@ -135,6 +135,10 @@ describe("unit", () => {
       expect(conversion?.value(1)).toBeCloseTo(14.5037738, 6);
     });
 
+    it("should not convert when both texts name one unit", () => {
+      expect(unit.show("psi", "PSI")).toEqual({ unit: "PSI", mismatched: false });
+    });
+
     it.each([
       { name: "the unit is not known", recorded: "", asked: "psi" },
       { name: "the text names no unit", recorded: "psi", asked: "of propellant" },

@@ -481,7 +481,7 @@ export class Controller
       throw new ValidationError(
         `${ch.name} takes ${written}, and ${units} does not convert to it.`,
       );
-    const conversion = unit.Conversion.between(units, written);
+    const { conversion } = unit.show(units, written);
     if (conversion == null) return values;
     return values.map((value) => {
       const converted = conversion.value(Number(value));

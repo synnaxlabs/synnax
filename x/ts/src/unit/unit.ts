@@ -160,11 +160,11 @@ export interface Shown {
  */
 export const show = (recorded: string, asked: string): Shown => {
   if (asked === "") return { unit: recorded, mismatched: false };
+  const [from, to] = [find(recorded), find(asked)];
+  if (from != null && from === to) return { unit: asked, mismatched: false };
   const conversion = Conversion.between(recorded, asked);
   if (conversion != null) return { unit: asked, conversion, mismatched: false };
   const mismatched =
-    recorded !== "" &&
-    find(asked) != null &&
-    (find(recorded) == null || differ(recorded, asked));
+    recorded !== "" && to != null && (from == null || differ(recorded, asked));
   return { unit: mismatched ? recorded : asked, mismatched };
 };
