@@ -66,8 +66,10 @@ func Redirected(
 	write func(tx gorp.Tx) error,
 ) []resource.ID {
 	ginkgo.GinkgoHelper()
-	destinations := []secret.Destination{d}
-	for _, ref := range db.References(string(resource.TypeSecret)) {
+	refs := db.References(string(resource.TypeSecret))
+	destinations := make([]secret.Destination, 0, len(refs)+1)
+	destinations = append(destinations, d)
+	for _, ref := range refs {
 		destinations = append(destinations, secret.NoDestination(ref.ID.Table))
 	}
 	redirects := testutil.MustSucceed(secret.Redirects(db, destinations...))

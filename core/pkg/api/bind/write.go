@@ -411,21 +411,42 @@ func (s *Service) checkRedirects(
 				(holder != c.Record || placedIn(linksBefore(c), subject)) {
 				continue
 			}
-			for _, l := range links {
-				if l.Target == c.Record || createdOrDeleted.Contains(l.Target) {
-					continue
-				}
-				target, vouched, err := s.vouchedUse(ctx, tx, l)
-				if err != nil {
-					return err
-				}
-				if vouched && !allowed(target) {
-					return errRedirect(subject, c.Record, holder, target, allowed)
-				}
+			target, found, err := s.deniedUse(ctx, tx, links, func(t gorp.Target) bool {
+				return t == c.Record || createdOrDeleted.Contains(t)
+			}, allowed)
+			if err != nil {
+				return err
+			}
+			if found {
+				return errRedirect(subject, c.Record, holder, target, allowed)
 			}
 		}
 	}
 	return nil
+}
+
+// deniedUse returns the first vouched record that links use and allowed reports false
+// for, and whether there is one. It passes over each target that skip reports.
+func (s *Service) deniedUse(
+	ctx context.Context,
+	tx gorp.Tx,
+	links []gorp.Link,
+	skip func(gorp.Target) bool,
+	allowed Retrievable,
+) (resource.ID, bool, error) {
+	for _, l := range links {
+		if skip(l.Target) {
+			continue
+		}
+		target, vouched, err := s.vouchedUse(ctx, tx, l)
+		if err != nil {
+			return resource.ID{}, false, err
+		}
+		if vouched && !allowed(target) {
+			return target, true, nil
+		}
+	}
+	return resource.ID{}, false, nil
 }
 
 // errRedirect returns the denial of a change by subject to changed, which redirects
