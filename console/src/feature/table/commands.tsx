@@ -41,7 +41,7 @@ const EditTextCommand = Command.create({
 const ClearSelectionCommand = Command.create({
   key: Table.CLEAR_SELECTION_COMMAND,
   name: "Clear selection",
-  icon: <Icon.Close />,
+  icon: <Icon.ClearSelection />,
   keys: ["Escape"],
 });
 

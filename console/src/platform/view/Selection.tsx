@@ -33,7 +33,7 @@ export const COMMANDS = [
   Command.create({
     key: CLEAR_SELECTION_COMMAND,
     name: "Clear explorer selection",
-    icon: <Icon.Close />,
+    icon: <Icon.ClearSelection />,
     useVisible: Command.useHidden,
     keys: ["Escape"],
   }),

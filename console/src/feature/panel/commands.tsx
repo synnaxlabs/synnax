@@ -71,7 +71,7 @@ export const OVERLAY_COMMAND = "panel_toggle_overlay";
 const CloseTabCommand = Command.create({
   key: CLOSE_TAB_COMMAND,
   name: "Close tab",
-  icon: <Icon.Close />,
+  icon: <Icon.CloseTab />,
   keys: ["Mod+W"],
 });
 

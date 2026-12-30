@@ -48,7 +48,7 @@ export const COMMANDS = [
   Command.create({
     key: FILTER_COMMAND,
     name: "Filter files",
-    icon: <Icon.Search />,
+    icon: <Icon.Filter />,
     keys: ["Mod+F"],
   }),
   Command.create({
