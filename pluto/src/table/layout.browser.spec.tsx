@@ -218,8 +218,11 @@ describe("Table layout", () => {
       async (y) => {
         await show({ level: "h1", align: { x: "left", y }, texts: ["Tank", ""] });
         const [line] = linesOf("top-left");
-        const middle = box.center(cellBox("top-left")).y;
-        expect(Math.abs(box.center(line).y - middle)).toBeLessThanOrEqual(1);
+        const cell = cellBox("top-left");
+        expect(box.height(cell)).toBe(40);
+        expect(Math.abs(box.center(line).y - box.center(cell).y)).toBeLessThanOrEqual(
+          1,
+        );
       },
     );
 
