@@ -26,6 +26,7 @@ import Contact from "@/components/blog/Contact.astro";
 import Cover from "@/components/blog/Cover.astro";
 import { PostBreadcrumb } from "@/components/blog/PostBreadcrumb";
 import { contactHref } from "@/components/contact/link";
+import { DOWNLOAD_URL } from "@/download";
 import Blog from "@/layouts/Blog.astro";
 
 interface Props {
@@ -144,7 +145,7 @@ const posting = {
                         variant="filled"
                         size="large"
                         className="blog-download__button"
-                        href="https://docs.synnaxlabs.com/releases/desktop/download"
+                        href={DOWNLOAD_URL}
                         data-event="desktop_download_clicked"
                         data-location="blog"
                     >
