@@ -246,6 +246,11 @@ tank_a.pt > tank_a.limit -> out`)
 			"func f() {\n    x := tank{log = a_log, pt = a_pt, limit = 300}\n"+
 				"    x.limit += 500\n}",
 		),
+		Entry("a parameter of a function", `func f(t tank) { t.limit = 500 }`),
+		Entry(
+			"a parameter of a function with an operator",
+			`func f(t tank) { t.limit += 500 }`,
+		),
 		Entry(
 			"an assignment in a stage",
 			"stage s() {\n    x := tank{log = a_log, pt = a_pt, limit = 300}\n"+
@@ -349,9 +354,14 @@ tank_a.pt > tank_a.limit -> out`)
 			"compound assignment to a variable is not supported",
 		),
 		Entry(
-			"a new value for a value field of a struct parameter",
-			`func f(t tank) { t.limit = 500 }`,
-			"cannot assign to 't.limit': a value field can only be read",
+			"a new value for a value field of a parameter of a stage",
+			`stage s(t tank) { t.limit = 500 }`,
+			"cannot reassign parameter 't.limit'",
+		),
+		Entry(
+			"a flow into a value field of a parameter of a sequence",
+			`sequence s(t tank) { 500 -> t.limit }`,
+			"cannot reassign parameter 't.limit'",
 		),
 		Entry(
 			"a name that is no field",

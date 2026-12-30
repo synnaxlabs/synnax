@@ -158,52 +158,6 @@ var _ = Describe("Context", func() {
 		})
 	})
 
-	Describe("RejectValueField", func() {
-		// declare adds a struct of kind with a channel field and a value field to a new
-		// function, and returns the two fields.
-		declare := func(
-			specCtx SpecContext,
-			root *symbol.Symbol,
-			kind symbol.Kind,
-		) (pt, limit *symbol.Symbol) {
-			GinkgoHelper()
-			fn := MustSucceed(root.Add(specCtx, symbol.Symbol{
-				Name: "f", Kind: symbol.KindFunction,
-			}))
-			pt = MustSucceed(fn.Add(specCtx, symbol.Symbol{
-				Name: "t.pt", Kind: kind, Type: types.Chan(types.F32()),
-			}))
-			limit = MustSucceed(fn.Add(specCtx, symbol.Symbol{
-				Name: "t.limit", Kind: kind, Type: types.F32(),
-			}))
-			MustSucceed(fn.Add(specCtx, symbol.Symbol{
-				Name: "t", Kind: kind, Struct: &symbol.Symbol{},
-			}))
-			return pt, limit
-		}
-
-		It("Should reject a value field of a struct parameter", func(
-			specCtx SpecContext,
-		) {
-			ctx := analyzerContext.NewRoot(specCtx, testutil.NewMockAST(1), nil)
-			pt, limit := declare(specCtx, ctx.Scope, symbol.KindInput)
-			Expect(ctx.RejectValueField(limit, "t.limit")).To(BeTrue())
-			Expect(ctx.RejectValueField(pt, "t.pt")).To(BeFalse())
-			Expect(*ctx.Diagnostics).To(HaveLen(1))
-			Expect((*ctx.Diagnostics)[0].Message).To(ContainSubstring(
-				"cannot assign to 't.limit': a value field can only be read",
-			))
-		})
-
-		It("Should accept a field of a struct variable", func(specCtx SpecContext) {
-			ctx := analyzerContext.NewRoot(specCtx, testutil.NewMockAST(1), nil)
-			pt, limit := declare(specCtx, ctx.Scope, symbol.KindVariable)
-			Expect(ctx.RejectValueField(limit, "t.limit")).To(BeFalse())
-			Expect(ctx.RejectValueField(pt, "t.pt")).To(BeFalse())
-			Expect(*ctx.Diagnostics).To(BeEmpty())
-		})
-	})
-
 	Describe("FloatConstant", func() {
 		newContext := func(
 			specCtx SpecContext,

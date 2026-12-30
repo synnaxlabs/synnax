@@ -841,8 +841,11 @@ start_b => b_run
 - A field has a channel type or a value type, and it has no default. A `chan` field can
   be read and written. A value field of a struct variable can get a new value where a
   plain variable can: with `=` in a function, a stage, or a sequence, with an operator
-  such as `+=` in a function, and with `->` in a flow. At the top level and in a
-  parameter it can only be read.
+  such as `+=` in a function, and with `->` in a flow. At the top level it can only be
+  read.
+- A function can give a value field of its parameter a new value. This changes only the
+  copy of the function, never the struct of the caller. In a parameter of a stage or a
+  sequence, a value field can only be read.
 - In a struct variable, a value field takes a value such as `limit = base * 2`. In a
   function, a value that reads a channel, such as `limit = a_pt`, reads it one time. In
   each other place, a value that `=` gives to the field cannot read a channel, first or

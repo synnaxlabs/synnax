@@ -1931,9 +1931,6 @@ func analyzeAssignment(ctx context.Context[parser.IAssignmentContext]) {
 		))
 		return
 	}
-	if ctx.RejectValueField(varScope, name) {
-		return
-	}
 
 	if varScope.Kind == symbol.KindLoopVariable {
 		ctx.Diagnostics.Add(codes.AssignmentTarget.Atf(

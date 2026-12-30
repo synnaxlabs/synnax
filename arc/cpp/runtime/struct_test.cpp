@@ -165,6 +165,24 @@ func f() {
             305
         },
         StructProgram{
+            "NewValueInAParameter",
+            R"(
+func raise(t tank) f32 {
+    t.limit = t.limit + 1
+    t.limit += 1
+    return t.limit
+}
+
+func f() {
+    t := tank{pt = %a_pt%, out = %a_out%, limit = 100}
+    first := raise(t)
+    second := raise(t)
+    t.out = i64(first) * 1000000 + i64(second) * 1000 + i64(t.limit)
+}
+%trig% -> f())",
+            102102100
+        },
+        StructProgram{
             "NewValueInASequence",
             R"(
 sequence main() {

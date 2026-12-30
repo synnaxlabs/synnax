@@ -2838,6 +2838,17 @@ stage s { y := tank{limit = 300} }`)
 				Expect(parser.StructValueOf(y.Expression())).NotTo(BeNil())
 			})
 
+			DescribeTable("Should reject a new value for one element of a field",
+				func(write string) {
+					Expect(
+						parser.Parse("func f(t tank) {\n    " + write + "\n}"),
+					).Error().
+						To(MatchError(ContainSubstring("syntax error")))
+				},
+				Entry("with =", "t.v[0] = 1"),
+				Entry("with an operator", "t.v[0] += 1"),
+			)
+
 			DescribeTable(
 				"Should reject a space between a struct name and its brace",
 				func(code, position string) {
