@@ -101,7 +101,6 @@ const Form: FC = () => {
       channelColumns={Task.Views.LIST_WRITE_CHANNEL_COLUMNS}
       checkable
       contextMenuItems={Task.writeChannelContextMenuItems}
-      resolve={null}
       map={map}
     />
   );

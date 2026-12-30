@@ -285,13 +285,15 @@ class Plot(ConsolePage):
     def select_region(self) -> dict[str, float]:
         """Select the middle half of the plot with an Alt drag.
 
+        The drag starts at the right, clear of the legend, which a drag would move.
+
         :returns: The center of the selection, in page pixels.
         """
         box = self.pane_locator.bounding_box()
         if not box:
             raise RuntimeError("Could not get plot bounding box")
-        start_x = box["x"] + box["width"] * 0.25
-        end_x = box["x"] + box["width"] * 0.75
+        start_x = box["x"] + box["width"] * 0.75
+        end_x = box["x"] + box["width"] * 0.25
         center_y = box["y"] + box["height"] / 2
         self.page.keyboard.down("Alt")
         self.page.mouse.move(start_x, center_y)

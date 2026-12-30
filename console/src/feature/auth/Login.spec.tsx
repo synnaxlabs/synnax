@@ -1139,7 +1139,7 @@ describe("Auth login", () => {
     [
       "a revoked session",
       new SessionRevokedError("session revoked"),
-      "Your session ended. Log in again.",
+      "Your session was logged out. Log in again.",
     ],
     [
       "a changed password",
@@ -1149,7 +1149,7 @@ describe("Auth login", () => {
     [
       "an expired token",
       new ExpiredTokenError("expired token"),
-      "Your session ended. Log in again.",
+      "Your session was idle for too long. Log in again.",
     ],
     [
       "an unknown auth error",
