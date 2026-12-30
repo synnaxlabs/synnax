@@ -60,8 +60,11 @@ describe("WebSocket.Server.useConnectModal", () => {
     expect(screen.getByDisplayValue("feed.example.com")).toBeTruthy();
     expect(screen.getByDisplayValue("8443")).toBeTruthy();
     expect(screen.getByDisplayValue("/stream")).toBeTruthy();
+    await openSection("Headers and query parameters");
     expect(screen.getByDisplayValue("temps")).toBeTruthy();
     expect(screen.getByDisplayValue("graphql-transport-ws")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Messages.*1 changed$/ })).toBeTruthy();
+    await openSection("Messages");
     expect(screen.getByDisplayValue("65536")).toBeTruthy();
   });
 
@@ -272,6 +275,7 @@ describe("WebSocket.Server.useConnectModal", () => {
 
   it("should clamp a maximum message size to its bounds", async () => {
     await renderModalOpener(WebSocket.Server.useConnectModal, [{}], { client });
+    await openSection("Messages");
     const input = await screen.findByDisplayValue<HTMLInputElement>(
       String(16 * 1024 * 1024),
     );

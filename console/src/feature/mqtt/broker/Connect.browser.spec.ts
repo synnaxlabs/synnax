@@ -214,6 +214,7 @@ describe("MQTT.Broker.useConnectModal", () => {
       const rack = await createRack();
       const broker = await createTypedBroker(client, rack.key);
       await openEdit(broker.key);
+      await openSection("Client ID");
       fireEvent.change(await screen.findByPlaceholderText("Auto"), {
         target: { value: "plant-client" },
       });
@@ -231,6 +232,7 @@ describe("MQTT.Broker.useConnectModal", () => {
         clientId: "stored-client",
       });
       await openEdit(broker.key);
+      await openSection("Client ID");
       expect(await screen.findByDisplayValue("stored-client")).toBeTruthy();
     });
 
@@ -240,6 +242,7 @@ describe("MQTT.Broker.useConnectModal", () => {
         clientId: "stored-client",
       });
       await openEdit(broker.key);
+      await openSection("Client ID");
       fireEvent.change(await screen.findByDisplayValue("stored-client"), {
         target: { value: "" },
       });
