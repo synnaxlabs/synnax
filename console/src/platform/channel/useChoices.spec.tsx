@@ -11,8 +11,8 @@ import type { channel } from "@synnaxlabs/client";
 import {
   createSeverableProxy,
   createTestClient,
-  FAST_RETRY,
   failRequests,
+  FAST_RETRY,
   newVirtualChannel,
   testClientParams,
 } from "@synnaxlabs/client/testutil";
