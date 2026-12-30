@@ -28,13 +28,14 @@ type Details struct {
 	// Start is the time before which a range must have ended to stay here.
 	Start telem.TimeStamp `json:"start" msgpack:"start"`
 	// Walked is the last range of the first walk, which goes in the order of the keys.
-	// Each range up to it is on the other Core or in added. Absent before the walk. The
-	// highest key means that the walk ended.
+	// Each range up to it that ends after start is on the other Core or in added.
+	// Absent before the walk. The highest key means that the walk ended.
 	Walked *ranger.Key `json:"walked,omitzero" msgpack:"walked,omitempty"`
-	// Ahead are the ranges after walked that the other Core has got already, because
-	// new ranges and parents do not wait for the walk. The walk passes over them, so
-	// one that a person deletes there stays deleted.
-	Ahead []ranger.Key `json:"ahead" msgpack:"ahead"`
+	// Sent are the other ranges that the other Core has got: those after walked, as new
+	// ranges and parents do not wait for the walk, and those that ended before start,
+	// such as a parent of a later range. The task never makes one of them again, so one
+	// that a person deletes there stays deleted.
+	Sent []ranger.Key `json:"sent" msgpack:"sent"`
 	// Added are the ranges that the other Core has not got yet.
 	Added []ranger.Key `json:"added" msgpack:"added"`
 	// Changed are the ranges that changed here since the other Core got them, in their

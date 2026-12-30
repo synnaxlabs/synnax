@@ -24,16 +24,17 @@ const detailsZSchema = z.object({
   start: telem.timeStampZ,
   /**
    * walked is the last range of the first walk, which goes in the order of the keys.
-   * Each range up to it is on the other Core or in added. Absent before the walk. The
-   * highest key means that the walk ended.
+   * Each range up to it that ends after start is on the other Core or in added. Absent
+   * before the walk. The highest key means that the walk ended.
    */
   walked: ranger.keyZ.optional(),
   /**
-   * ahead are the ranges after walked that the other Core has got already, because new
-   * ranges and parents do not wait for the walk. The walk passes over them, so one that
-   * a person deletes there stays deleted.
+   * sent are the other ranges that the other Core has got: those after walked, as new
+   * ranges and parents do not wait for the walk, and those that ended before start,
+   * such as a parent of a later range. The task never makes one of them again, so one
+   * that a person deletes there stays deleted.
    */
-  ahead: ranger.keyZ.array().default(() => []),
+  sent: ranger.keyZ.array().default(() => []),
   /** added are the ranges that the other Core has not got yet. */
   added: ranger.keyZ.array().default(() => []),
   /**

@@ -26,11 +26,12 @@ class Details(BaseModel):
         link: Is the key of the link by which the task reached that Core.
         start: Is the time before which a range must have ended to stay here.
         walked: Is the last range of the first walk, which goes in the order of the
-            keys. Each range up to it is on the other Core or in added. Absent before
-            the walk. The highest key means that the walk ended.
-        ahead: Are the ranges after walked that the other Core has got already, because
-            new ranges and parents do not wait for the walk. The walk passes over them,
-            so one that a person deletes there stays deleted.
+            keys. Each range up to it that ends after start is on the other Core or in
+            added. Absent before the walk. The highest key means that the walk ended.
+        sent: Are the other ranges that the other Core has got: those after walked, as
+            new ranges and parents do not wait for the walk, and those that ended before
+            start, such as a parent of a later range. The task never makes one of them
+            again, so one that a person deletes there stays deleted.
         added: Are the ranges that the other Core has not got yet.
         changed: Are the ranges that changed here since the other Core got them, in
             their name, times, color, labels, or metadata.
@@ -40,6 +41,6 @@ class Details(BaseModel):
     link: types_gen.Key
     start: telem.Timestamp = Field(ge=-9223372036854775808, le=9223372036854775807)
     walked: ranger.Key | None = None
-    ahead: list[ranger.Key] = Field(default_factory=list)
+    sent: list[ranger.Key] = Field(default_factory=list)
     added: list[ranger.Key] = Field(default_factory=list)
     changed: list[ranger.Key] = Field(default_factory=list)
