@@ -729,6 +729,31 @@ describe("log/aether/Log", () => {
       expect(source.resumeCalls).toBe(0);
     });
 
+    it("should stay paused on the older matches that a read past its time finds", () => {
+      const entries = Array.from({ length: 400 }, (_, i) => makeEntry(i, (i % 2) + 1));
+      const { leaf, source, updateState } = setup(entries);
+      const base = { region: REGION_500, empty: false, visible: true };
+      updateState({ ...base, wheelPos: 0, scrolling: false });
+      updateState({ ...base, wheelPos: 0, scrolling: true });
+      updateState({ ...base, wheelPos: 2000, scrolling: true });
+      source.setEntries([]);
+      const filtered = { ...base, wheelPos: 2000, scrolling: true, search: FILTERED };
+      updateState(filtered);
+      // The reads pass the time of the view with no match, so the log reads on.
+      source.reached = entries[0].timestamp;
+      source.stalled = true;
+      const calls = source.loadOlderCalls;
+      source.notify();
+      expect(source.loadOlderCalls).toBeGreaterThan(calls);
+      const older = Array.from({ length: 100 }, (_, i) => makeEntry(i - 100));
+      source.setEntries(older);
+      source.notify();
+      updateState(filtered);
+      expect(leaf.state.scrolling).toBe(true);
+      expect(source.resumeCalls).toBe(0);
+      expect(leaf.scrollState.offset).toBe(older.length);
+    });
+
     it("should resume on a scroll down after a reload lands on the newest entry", () => {
       const entries = Array.from({ length: 400 }, (_, i) => makeEntry(i, (i % 2) + 1));
       const { leaf, source, updateState } = setup(entries);
