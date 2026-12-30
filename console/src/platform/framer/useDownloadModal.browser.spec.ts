@@ -306,24 +306,17 @@ describe("useDownloadModal", () => {
       expect(await downloadSamples()).toEqual([1, 2, 3, 6, 7, 8]);
     });
 
-    it("should stay where the user drags in the time of a plot", async () => {
+    it("should not go back to the time of a plot when the user drags", async () => {
       const { ch, at, between } = await createTestSavedData(client);
       await client.write(at(1000), { time: [at(1000)], [ch.key]: [11] });
-      const dialog = await open({
-        channels: [ch.key],
-        timeRanges: [between(4, 6)],
-      });
-      await screen.findByText("Saved data per second");
-      getIconButton(dialog, "expand").click();
-      await waitFor(() =>
-        expect(screen.queryByText("Saved data per second")).toBeNull(),
-      );
-      const surface = await findSurface();
-      const scale = screen.getByText(/^Saved data per/).textContent;
-      drag(surface, 0.5, 0.9);
-      expect(await screen.findByText(NO_DATA)).toBeTruthy();
+      await open({ channels: [ch.key], timeRanges: [between(4, 6)] });
       await findSurface();
-      expect(screen.getByText(/^Saved data per/).textContent).toBe(scale);
+      fireEvent.click(findButton("Last"));
+      drag(await findSurface(), 0.5, 0.9);
+      expect(await screen.findByText(NO_DATA)).toBeTruthy();
+      // A view that went back would put the time of the plot under this drag.
+      drag(await findSurface(), 0.3, 0.99);
+      expect(await downloadSamples()).toEqual([11]);
     });
   });
 
