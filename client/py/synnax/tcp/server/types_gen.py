@@ -11,13 +11,12 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal, TypeAlias, TypedDict, override as _override
+from typing import Any, Literal, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from synnax import (
-    channel as channel_,
     group as group_,
     project as project_,
     rack as rack_,
@@ -33,29 +32,6 @@ ORDER_FIELD_NAME: Literal["name"] = "name"
 OrderField = Literal["name"]
 
 Key: TypeAlias = UUID
-
-
-class ReadChannels(BaseModel):
-    """Holds the channels that a deploy made for one message.
-
-    Attributes:
-        channels: Maps the pointer of each JSON field, and the key of each other field,
-            to the channel that holds it.
-    """
-
-    channels: dict[str, Annotated[channel_.Key, Field(ge=0, le=4294967295)]] = Field(
-        default_factory=dict
-    )
-
-
-class WriteChannel(BaseModel):
-    """Holds the command channel that a deploy made for one bound field.
-
-    Attributes:
-        channel: Is the command channel of the bound field.
-    """
-
-    channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
 
 
 class Order(BaseModel):
@@ -181,12 +157,6 @@ class Server(BaseModel):
         rack: Is the key of the rack whose Driver connects to the server.
         name: Is a human-readable name for the server.
         address: Is the host and port of the server.
-        reads: Holds the channels that deploying read tasks made for each message, keyed
-            by the key of the read entry and the key of the message joined as
-            <entry>#<message>. The next deploy reuses them.
-        writes: Holds the command channel that deploying write tasks made for each bound
-            field, keyed by the key of the write target and the key of the field joined
-            as <target>#<field>. The next deploy reuses them.
         status: Is the current connection status of the server.
         group: Is the group the server sits in, if any.
         project: Is the project that holds the server. Absent when the server is global.
@@ -196,8 +166,6 @@ class Server(BaseModel):
     rack: rack_.Key = Field(gt=0, le=4294967295)
     name: str = Field(min_length=1)
     address: net.Endpoint
-    reads: dict[str, ReadChannels] = Field(default_factory=dict)
-    writes: dict[str, WriteChannel] = Field(default_factory=dict)
     status: Status | None = None
     group: group_.Key | None = None
     project: project_.Key | None = None
