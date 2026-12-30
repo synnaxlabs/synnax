@@ -387,37 +387,16 @@ func classifyTokenAt(
 		return nil
 	}
 	// IDENTIFIER (or FOR, in "stable.for") after DOT is the member part of a
-	// qualified name (e.g., "set_authority" in "control.set_authority"). Color it by
-	// its symbol kind only when the qualifier resolves to an imported module that
-	// actually has this member. An unimported or unknown qualifier yields no token, so
-	// the highlight matches the analyzer's "undefined" view rather than implying a
-	// valid reference.
+	// qualified name (e.g., "set_authority" in "control.set_authority").
 	if prevTokenType == parser.ArcLexerDOT &&
 		(antlrType == parser.ArcLexerIDENTIFIER || antlrType == parser.ArcLexerFOR) {
-		if docIR.Symbols == nil || qualifier == "" {
-			return nil
-		}
-		scope := symbol.ScopeAt(docIR.Symbols, line1, col0)
-		field := structMember(
+		return classifyMemberAt(
 			ctx,
-			scope,
 			parser.Name{Head: qualifier, Tail: t.GetText()},
+			line1,
+			col0,
+			docIR.Symbols,
 		)
-		if field != nil {
-			if tokenType := classifyVarKind(field); tokenType != nil {
-				return tokenType
-			}
-			return mapSymbolKind(field.Kind)
-		}
-		mod, err := scope.Resolve(ctx, qualifier, symbol.WithoutUsageTracking)
-		if err != nil {
-			return nil
-		}
-		member, err := mod.Resolve(ctx, t.GetText(), symbol.WithoutUsageTracking)
-		if err != nil {
-			return nil
-		}
-		return mapSymbolKind(member.Kind)
 	}
 	// IDENTIFIER followed by DOT is a qualifier; if it names an imported
 	// module (directly or via alias), color it as a namespace so callers can
@@ -438,6 +417,38 @@ func classifyTokenAt(
 		)
 	}
 	return mapLexerTokenType(antlrType)
+}
+
+// classifyMemberAt returns the semantic type of name.Tail, a member of name.Head, by
+// its
+// symbol kind. It returns nil unless name.Head resolves to a struct or an imported
+// module that has this member, so the highlight matches the analyzer's "undefined" view
+// rather than implying a valid reference.
+func classifyMemberAt(
+	ctx context.Context,
+	name parser.Name,
+	line1, col0 int,
+	rootScope *symbol.Symbol,
+) *uint32 {
+	if rootScope == nil || name.Head == "" {
+		return nil
+	}
+	scope := symbol.ScopeAt(rootScope, line1, col0)
+	if field := structMember(ctx, scope, name); field != nil {
+		if tokenType := classifyVarKind(field); tokenType != nil {
+			return tokenType
+		}
+		return mapSymbolKind(field.Kind)
+	}
+	mod, err := scope.Resolve(ctx, name.Head, symbol.WithoutUsageTracking)
+	if err != nil {
+		return nil
+	}
+	member, err := mod.Resolve(ctx, name.Tail, symbol.WithoutUsageTracking)
+	if err != nil {
+		return nil
+	}
+	return mapSymbolKind(member.Kind)
 }
 
 func classifyIdentifierAt(
