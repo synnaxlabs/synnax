@@ -1,0 +1,741 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package copy
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"maps"
+	"slices"
+	"sync"
+	"sync/atomic"
+	"time"
+	"uuid"
+
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/framer/late"
+	"github.com/synnaxlabs/synnax/pkg/service/link"
+	"github.com/synnaxlabs/synnax/pkg/service/link/copy/engine"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
+)
+
+// progressKeyPrefix starts the key of the progress status of every other Core.
+const progressKeyPrefix = "link_copy:"
+
+// changeSaveInterval is how often the factory saves new deletes and late data. A crash
+// loses those since the last save.
+const changeSaveInterval = time.Second
+
+// maxFills is the most late spans of one copy, which keeps each save under about 1 MB.
+// Spans that it joins cost a question to the other Core, never a sample sent twice.
+const maxFills = 10_000
+
+// progressKey returns the key of the progress status of the copy to the Core with
+// cluster key there. Deleting the status while the task is stopped makes the task copy
+// everything again that the other Core does not hold, also the channels that a person
+// deleted there.
+func progressKey(there uuid.UUID) status.Key {
+	return progressKeyPrefix + there.String()
+}
+
+// registry holds the progress of the copy to each other Core, whether or not its task
+// works, and adds each change of stored data to it. It is safe for concurrent use.
+type registry struct {
+	cfg FactoryConfig
+	mu  sync.RWMutex
+	// byCore holds the progress of each other Core by its cluster key.
+	byCore map[uuid.UUID]*progress
+}
+
+// openRegistry returns a registry with each saved progress. It logs one that it cannot
+// read, as a client can write any status, and the copy then starts over.
+func openRegistry(ctx context.Context, cfg FactoryConfig) (*registry, error) {
+	r := &registry{cfg: cfg, byCore: make(map[uuid.UUID]*progress)}
+	var saved []status.Status[any]
+	if err := cfg.Status.NewRetrieve[any]().
+		WherePrefix(progressKeyPrefix).
+		Entries(&saved).
+		Exec(ctx, cfg.DB); err != nil {
+		return nil, err
+	}
+	for _, s := range saved {
+		if err := r.load(ctx, s.Key); err != nil {
+			cfg.L.Warn(
+				"failed to read the progress of a copy",
+				zap.String("key", s.Key),
+				zap.Error(err),
+			)
+		}
+	}
+	return r, nil
+}
+
+// load adds the progress that the status with key holds.
+func (r *registry) load(ctx context.Context, key status.Key) error {
+	there, err := uuid.Parse(key[len(progressKeyPrefix):])
+	if err != nil {
+		return err
+	}
+	var s status.Status[Details]
+	if err = r.cfg.Status.NewRetrieve[Details]().
+		Where(status.MatchKeys[Details](key)).
+		Entry(&s).
+		Exec(ctx, r.cfg.DB); err != nil {
+		return err
+	}
+	p := newProgress(r.cfg, there)
+	p.load(s)
+	// The first save ends the progress when its task is gone.
+	p.unsaved.Store(true)
+	r.byCore[there] = p
+	return nil
+}
+
+// at returns the progress of the copy to the Core with cluster key there.
+func (r *registry) at(there uuid.UUID) *progress {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	p, ok := r.byCore[there]
+	if !ok {
+		p = newProgress(r.cfg, there)
+		r.byCore[there] = p
+	}
+	return p
+}
+
+// find returns the progress of the copy to the Core with cluster key there, and false
+// when there is none.
+func (r *registry) find(there uuid.UUID) (*progress, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	p, ok := r.byCore[there]
+	return p, ok
+}
+
+// claim makes t the task of the progress of the copy to the Core with cluster key
+// there, and ends the progress of a copy that t made to another Core before.
+func (r *registry) claim(
+	ctx context.Context,
+	there uuid.UUID,
+	t task.Task,
+	cfg Config,
+	name string,
+) (*progress, error) {
+	p := r.at(there)
+	if err := p.claim(ctx, t, cfg, name); err != nil {
+		return nil, err
+	}
+	for _, other := range r.all() {
+		if other == p {
+			continue
+		}
+		if err := other.release(ctx, t.Key); err != nil {
+			return nil, err
+		}
+	}
+	return p, nil
+}
+
+func (r *registry) all() []*progress {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return slices.Collect(maps.Values(r.byCore))
+}
+
+// onHistoryChange adds a change of stored data to the progress of each other Core. A
+// writer waits for it, so it does no I/O. A loss of samples stays here: the other Core
+// then has the only good ones.
+func (r *registry) onHistoryChange(_ context.Context, c framer.HistoryChange) {
+	for _, p := range r.all() {
+		switch c.Kind {
+		case framer.HistoryAdded:
+			if p.fills.Add(late.Fill{Channel: c.Key, TimeRange: c.TimeRange}) {
+				p.unsaved.Store(true)
+			}
+		case framer.HistoryDeleted:
+			if p.deletes.Add(c.Key, c.TimeRange) {
+				p.unsaved.Store(true)
+			}
+		case framer.HistoryLost, framer.HistoryExpired:
+		default:
+		}
+	}
+}
+
+// onTaskChange makes the next save end the progress of each deleted task. It runs in
+// the commit of the change, so it does no I/O.
+func (r *registry) onTaskChange(
+	_ context.Context,
+	changes gorp.TxReader[task.Key, *task.Task],
+) {
+	for c := range changes {
+		if c.Kind != gorp.ChangeDelete {
+			continue
+		}
+		for _, p := range r.all() {
+			p.unsaved.Store(true)
+		}
+		return
+	}
+}
+
+// follow saves new changes at each changeSaveInterval until ctx ends.
+func (r *registry) follow(ctx context.Context) {
+	ticker := time.NewTicker(changeSaveInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			r.save(ctx)
+		}
+	}
+}
+
+// save saves each progress with a change that no save holds.
+func (r *registry) save(ctx context.Context) {
+	for _, p := range r.all() {
+		if p.unsaved.Load() {
+			p.save(ctx)
+		}
+	}
+}
+
+// progress is how far the copy to one other Core has got, which each start of its task
+// and the listener for changes share. It ends with its task: another task asks the
+// other Core what it holds, and copies the rest. It is safe for concurrent use.
+type progress struct {
+	cfg     FactoryConfig
+	there   uuid.UUID
+	fills   *late.Fills
+	deletes *engine.Deletes
+	// unsaved is set while a change waits for the next save of the registry.
+	unsaved atomic.Bool
+	mu      sync.Mutex
+	// stored is true once a status holds the progress.
+	stored bool
+	// status holds the task, the start, and the text. The other fields hold the rest.
+	status    status.Status[Details]
+	positions map[channel.Key]telem.TimeStamp
+	// deleted holds the channels here whose copy a person deleted there.
+	deleted set.Set[channel.Key]
+	// left holds the channels of positions that the last start did not copy.
+	left set.Set[channel.Key]
+	// keepsDeleted is true when the other Core makes no deletes.
+	keepsDeleted bool
+	// engine is the engine that copies, and nil while the task does not work.
+	engine *engine.Engine
+}
+
+func newProgress(cfg FactoryConfig, there uuid.UUID) *progress {
+	return &progress{
+		cfg:       cfg,
+		there:     there,
+		fills:     late.NewFills(maxFills),
+		deletes:   engine.NewDeletes(),
+		positions: make(map[channel.Key]telem.TimeStamp),
+		deleted:   make(set.Set[channel.Key]),
+		left:      make(set.Set[channel.Key]),
+	}
+}
+
+// load replaces the progress with the saved one.
+func (p *progress) load(s status.Status[Details]) {
+	p.status, p.stored = s, true
+	for _, pos := range s.Details.Positions {
+		for _, key := range pos.Channels {
+			p.positions[key] = pos.Sent
+		}
+	}
+	p.deleted = set.New(s.Details.Deleted...)
+	p.trackLocked()
+	var fills []late.Fill
+	for _, span := range s.Details.Fills {
+		for _, key := range span.Channels {
+			fills = append(fills, late.Fill{Channel: key, TimeRange: span.TimeRange})
+		}
+	}
+	p.fills.Start(s.Details.Start, fills...)
+	for _, d := range s.Details.Deletes {
+		for _, key := range d.Channels {
+			p.deletes.Add(key, d.TimeRange)
+		}
+	}
+}
+
+// trackLocked makes the late data and the deletes hold the channels of the progress.
+// p.mu must be held.
+func (p *progress) trackLocked() {
+	keys := channel.Keys(slices.Collect(maps.Keys(p.positions)))
+	p.fills.Track(keys)
+	if p.keepsDeleted {
+		keys = nil
+	}
+	p.deletes.Track(keys)
+}
+
+// claim makes t, which copies the samples from from on, the task of the progress. It
+// starts again from nothing when a person deleted the status, and when the progress is
+// that of another task. It returns an error when that task still copies to the Core.
+func (p *progress) claim(
+	ctx context.Context,
+	t task.Task,
+	cfg Config,
+	name string,
+) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if err := p.checkStoredLocked(ctx); err != nil {
+		return err
+	}
+	if first := p.status.Details.Task; first != (task.Key{}) && first != t.Key {
+		other, _, copies, err := p.taskLocked(ctx, p.cfg.DB)
+		if err != nil {
+			return err
+		}
+		if copies {
+			return takenError(name, other.Name)
+		}
+		p.forgetLocked()
+	}
+	start := p.status.Details.Start
+	p.status.Key, p.status.Variant = progressKey(p.there), status.VariantInfo
+	p.status.Name, p.status.Message = t.Name, progressMessage(name)
+	p.status.Details.Task, p.status.Details.Link = t.Key, cfg.Link
+	p.status.Details.Start = cfg.From
+	p.keepsDeleted = cfg.KeepsDeleted
+	p.trackLocked()
+	p.fills.Start(cfg.From, p.fills.All()...)
+	for key, sent := range p.positions {
+		p.positions[key] = max(sent, cfg.From)
+		// The samples between the new start and the old one were never sent.
+		p.fills.Add(late.Fill{Channel: key, TimeRange: cfg.From.Range(start)})
+	}
+	return nil
+}
+
+// checkStoredLocked forgets the progress when a person deleted its status. p.mu must be
+// held.
+func (p *progress) checkStoredLocked(ctx context.Context) error {
+	if !p.stored {
+		return nil
+	}
+	held, err := p.isHeld(ctx, p.cfg.DB)
+	if err != nil || held {
+		return err
+	}
+	p.forgetLocked()
+	return nil
+}
+
+// forgetLocked makes the progress hold nothing but its task. p.mu must be held.
+func (p *progress) forgetLocked() {
+	p.stored = false
+	p.status.Details = Details{
+		Task: p.status.Details.Task, Link: p.status.Details.Link,
+	}
+	clear(p.positions)
+	clear(p.deleted)
+	clear(p.left)
+	p.trackLocked()
+}
+
+// taskLocked returns the task of the progress and its config. copies is false when the
+// task is gone or uses another link now. p.mu must be held.
+func (p *progress) taskLocked(
+	ctx context.Context,
+	snap gorp.Snapshot,
+) (t task.Task, cfg Config, copies bool, err error) {
+	if err = p.cfg.Task.NewRetrieve().
+		Where(task.MatchKeys(p.status.Details.Task)).
+		Entry(&t).
+		Exec(ctx, snap); err != nil {
+		return task.Task{}, Config{}, false, errors.Skip(err, query.ErrNotFound)
+	}
+	if err = t.Config.Unmarshal(&cfg); err != nil {
+		return task.Task{}, Config{}, false, errors.Wrapf(
+			err, "failed to read the config of %s", t.Name,
+		)
+	}
+	return t, cfg, cfg.Link == p.status.Details.Link, nil
+}
+
+// release ends the progress when it is that of the task with key.
+func (p *progress) release(ctx context.Context, key task.Key) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.status.Details.Task != key {
+		return nil
+	}
+	if err := p.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		return p.cfg.Status.NewWriter(tx).Delete(ctx, progressKey(p.there))
+	}); err != nil {
+		return err
+	}
+	p.forgetLocked()
+	p.status.Details.Task = task.Key{}
+	return nil
+}
+
+// know drops the channels that this Core no longer has, and returns those of here that
+// the progress does not hold.
+func (p *progress) know(here []copied, stored set.Set[channel.Key]) []copied {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	maps.DeleteFunc(p.positions, func(key channel.Key, _ telem.TimeStamp) bool {
+		return !stored.Contains(key)
+	})
+	p.trackLocked()
+	copies := set.New(lo.Map(here, func(c copied, _ int) channel.Key {
+		return c.Key()
+	})...)
+	clear(p.left)
+	for key := range p.positions {
+		if !copies.Contains(key) {
+			p.left.Add(key)
+		}
+	}
+	return p.unknownLocked(here)
+}
+
+// next returns the pairs of projects, and the channels of here that the progress does
+// not hold, as the next start of a task that uses the link with key finds them. A start
+// forgets a progress whose status is gone, and that of a task that copies no more.
+func (p *progress) next(
+	ctx context.Context,
+	key link.Key,
+	here []copied,
+) (map[project.Key]project.Key, []copied, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	held, err := p.isHeld(ctx, p.cfg.DB)
+	if err != nil {
+		return nil, nil, err
+	}
+	_, cfg, copies, err := p.taskLocked(ctx, p.cfg.DB)
+	if err != nil {
+		return nil, nil, err
+	}
+	if p.stored && !held || !copies && cfg.Link != key {
+		return nil, here, nil
+	}
+	return toPairs(p.status.Details.Projects), p.unknownLocked(here), nil
+}
+
+// unknownLocked returns the channels of here that the progress does not hold. p.mu must
+// be held.
+func (p *progress) unknownLocked(here []copied) []copied {
+	return lo.Reject(here, func(c copied, _ int) bool {
+		_, ok := p.positions[c.Key()]
+		return ok
+	})
+}
+
+// pairs returns the project on the other Core of each project here that has one.
+func (p *progress) pairs() map[project.Key]project.Key {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return toPairs(p.status.Details.Projects)
+}
+
+// pair makes the progress hold pairs, also after a project gets another name.
+func (p *progress) pair(pairs map[project.Key]project.Key) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	held := make([]ProjectPair, 0, len(pairs))
+	for here, there := range pairs {
+		held = append(held, ProjectPair{Project: &here, There: there})
+	}
+	slices.SortFunc(held, func(a, b ProjectPair) int {
+		return cmp.Compare(a.Project.String(), b.Project.String())
+	})
+	p.status.Details.Projects = held
+}
+
+// toPairs returns pairs by the project here, with the zero key for the Global tier.
+func toPairs(pairs []ProjectPair) map[project.Key]project.Key {
+	return lo.SliceToMap(pairs, func(p ProjectPair) (project.Key, project.Key) {
+		return lo.FromPtr(p.Project), p.There
+	})
+}
+
+// add makes the progress hold each of added, with nothing sent. The other Core must
+// have their copies: a channel of the progress with no copy counts as deleted there.
+func (p *progress) add(added []copied) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, c := range added {
+		p.positions[c.Key()] = p.status.Details.Start
+	}
+	p.trackLocked()
+}
+
+// findDeleted finds the channels of the task whose copy is not among copies any more.
+func (p *progress) findDeleted(copies map[channel.Key]thereChannel) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	clear(p.deleted)
+	for key := range p.positions {
+		if _, ok := copies[key]; !ok && !p.left.Contains(key) {
+			p.deleted.Add(key)
+		}
+	}
+}
+
+// start returns the positions for an engine to go on from.
+func (p *progress) start() map[channel.Key]telem.TimeStamp {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return maps.Clone(p.positions)
+}
+
+// follow makes the progress that of e until stop, which saves it.
+func (p *progress) follow(e *engine.Engine) (stop func(context.Context)) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.engine = e
+	return func(ctx context.Context) {
+		p.save(ctx)
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		p.engine = nil
+	}
+}
+
+// isHeld reports whether snap holds the status of the progress.
+func (p *progress) isHeld(ctx context.Context, snap gorp.Snapshot) (bool, error) {
+	var stored []status.Status[Details]
+	err := p.cfg.Status.NewRetrieve[Details]().
+		Where(status.MatchKeys[Details](progressKey(p.there))).
+		SkipMissingKeys().
+		Entries(&stored).
+		Exec(ctx, snap)
+	return len(stored) > 0, err
+}
+
+// save saves the progress, or ends it when its task is gone. It makes a status only for
+// a task that works, as a person can delete the status of a stopped one.
+func (p *progress) save(ctx context.Context) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	// A change during the save sets unsaved again.
+	p.unsaved.Store(false)
+	if p.engine != nil {
+		// The state comes before the late data, which then holds what the state left
+		// out.
+		maps.Copy(p.positions, p.engine.State().Positions)
+	}
+	p.status.Details.Positions = toPositions(p.positions)
+	p.status.Details.Fills = toSpans(p.fills.All())
+	p.status.Details.Deletes = lo.Map(
+		p.deletes.All(),
+		func(d engine.Delete, _ int) Span { return Span(d) },
+	)
+	p.status.Details.Deleted = slices.Sorted(maps.Keys(p.deleted))
+	p.status.Description = p.describeLocked()
+	p.status.Time = telem.Now()
+	ended := false
+	if err := p.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		exists, err := p.cfg.Task.NewRetrieve().
+			Where(task.MatchKeys(p.status.Details.Task)).
+			Exists(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			ended = true
+			return p.cfg.Status.NewWriter(tx).Delete(ctx, progressKey(p.there))
+		}
+		if p.engine == nil {
+			held, err := p.isHeld(ctx, tx)
+			if err != nil || !held {
+				return err
+			}
+		}
+		return p.cfg.Status.NewWriter(tx).Set(ctx, &p.status)
+	}); err != nil {
+		p.unsaved.Store(true)
+		p.cfg.L.Error(
+			"failed to save the progress of a copy",
+			zap.String("key", p.status.Key),
+			zap.Error(err),
+		)
+		return
+	}
+	if ended {
+		p.forgetLocked()
+		return
+	}
+	p.stored = true
+}
+
+// describeLocked says how much the other Core still misses. p.mu must be held.
+func (p *progress) describeLocked() string {
+	var (
+		text = fmt.Sprintf(
+			"The other Core has a copy of %s.",
+			count(lo.CountBy(lo.Keys(p.positions), p.copiesLocked), "channel"),
+		)
+		owed    = make(map[channel.Key]telem.TimeSpan)
+		longest telem.TimeSpan
+		// ever is set by a span from before every sample, whose length means nothing.
+		ever bool
+	)
+	for _, span := range p.status.Details.Fills {
+		for _, key := range span.Channels {
+			if p.copiesLocked(key) {
+				owed[key] += span.TimeRange.Span()
+				longest = max(longest, owed[key])
+				ever = ever || span.TimeRange.Start == 0
+			}
+		}
+	}
+	if len(owed) > 0 {
+		text += fmt.Sprintf(
+			" Older samples of %s still wait", count(len(owed), "channel"),
+		)
+		if !ever {
+			text += fmt.Sprintf(
+				", up to %s for one channel", longest.Truncate(telem.Second),
+			)
+		}
+		text += "."
+	}
+	if n := len(p.deleted); n > 0 {
+		text += fmt.Sprintf(
+			" %s deleted on the other Core and not copied. To copy them again, stop "+
+				"the task, delete this status, and start the task.",
+			countWere(n, "channel"),
+		)
+	}
+	return text
+}
+
+// copiesLocked reports whether the other Core has a copy of the channel with key that
+// the task keeps up to date. p.mu must be held.
+func (p *progress) copiesLocked(key channel.Key) bool {
+	return !p.deleted.Contains(key) && !p.left.Contains(key)
+}
+
+// deletedThere returns how many channels a person deleted on the other Core.
+func (p *progress) deletedThere() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return len(p.deleted)
+}
+
+// toPositions joins the channels of positions that got equally far, so that the status
+// of many channels stays small.
+func toPositions(positions map[channel.Key]telem.TimeStamp) []Position {
+	bySent := make(map[telem.TimeStamp]channel.Keys)
+	for key, sent := range positions {
+		bySent[sent] = append(bySent[sent], key)
+	}
+	joined := make([]Position, 0, len(bySent))
+	for sent, keys := range bySent {
+		slices.Sort(keys)
+		joined = append(joined, Position{Sent: sent, Channels: keys})
+	}
+	slices.SortFunc(
+		joined,
+		func(a, b Position) int { return cmp.Compare(a.Sent, b.Sent) },
+	)
+	return joined
+}
+
+// toSpans joins the channels of fills that owe the same time, as those of one clock do
+// after a cut. fills must be in the order of their channels.
+func toSpans(fills []late.Fill) []Span {
+	byTime := make(map[telem.TimeRange]channel.Keys)
+	for _, f := range fills {
+		byTime[f.TimeRange] = append(byTime[f.TimeRange], f.Channel)
+	}
+	spans := make([]Span, 0, len(byTime))
+	for tr, keys := range byTime {
+		spans = append(spans, Span{Channels: keys, TimeRange: tr})
+	}
+	slices.SortFunc(spans, func(a, b Span) int {
+		return cmp.Or(
+			cmp.Compare(a.TimeRange.Start, b.TimeRange.Start),
+			cmp.Compare(a.TimeRange.End, b.TimeRange.End),
+		)
+	})
+	return spans
+}
+
+// progressMessage returns the message by which a person finds the status that holds the
+// progress of the copy to the Core with the given name.
+func progressMessage(there string) string { return "Progress of the copy to " + there }
+
+// count returns n with noun, such as "1 channel" or "2 channels".
+func count(n int, noun string) string {
+	if n == 1 {
+		return "1 " + noun
+	}
+	return fmt.Sprintf("%d %ss", n, noun)
+}
+
+func countWere(n int, noun string) string {
+	if n == 1 {
+		return count(n, noun) + " was"
+	}
+	return count(n, noun) + " were"
+}
+
+// unsent returns what the task of the progress still copies.
+func (p *progress) unsent(ctx context.Context, snap gorp.Snapshot) ([]Unsent, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	t, cfg, copies, err := p.taskLocked(ctx, snap)
+	if err != nil || !copies {
+		return nil, err
+	}
+	// A source that the start of the task refuses copies nothing.
+	here, _, err := p.cfg.resolve(ctx, snap, cfg.Sources)
+	if err != nil {
+		return nil, errors.Skip(err, validate.ErrValidation)
+	}
+	if p.engine != nil {
+		maps.Copy(p.positions, p.engine.State().Positions)
+	}
+	var unsent []Unsent
+	sends := make(set.Set[channel.Key], len(here))
+	for _, c := range here {
+		sent, ok := p.positions[c.Key()]
+		if !ok || p.deleted.Contains(c.Key()) {
+			continue
+		}
+		sends.Add(c.Key())
+		unsent = append(unsent, Unsent{
+			Task: t.Name, Channel: c.Key(), TimeRange: sent.Range(telem.TimeStampMax),
+		})
+	}
+	for _, fill := range p.fills.All() {
+		if sends.Contains(fill.Channel) {
+			unsent = append(unsent, Unsent{
+				Task: t.Name, Channel: fill.Channel, TimeRange: fill.TimeRange,
+			})
+		}
+	}
+	return unsent, nil
+}

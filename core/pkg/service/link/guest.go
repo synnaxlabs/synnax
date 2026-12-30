@@ -362,6 +362,10 @@ func (s *Service) logOut(p *peer, session openedSession) {
 // client returns a client of the routes of the other Core of p.
 func (s *Service) client(p *peer) (*http.Client, error) {
 	return http.NewClient(http.ClientConfig{
-		Transport: p, Errors: s.errs, URL: "http://core",
+		Instrumentation: s.cfg.Instrumentation,
+		Transport:       p,
+		Dial:            p.dial,
+		Errors:          s.errs,
+		URL:             "http://core",
 	})
 }

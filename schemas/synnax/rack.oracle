@@ -180,7 +180,7 @@ Integration enum {
         @doc value "reads and writes LabJack devices."
     }
     link      = "link" {
-        @doc value "keeps backups of linked Cores."
+        @doc value "copies channels to linked Cores and keeps their backups."
     }
     logix     = "logix" {
         @doc value "reads and writes Allen-Bradley Logix controllers."

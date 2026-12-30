@@ -309,12 +309,11 @@ func (d *Driver) run(ctx context.Context) error {
 }
 
 // registerRack writes the Driver's integrations and version to its rack and reads the
-// rack back.
+// rack back. Factories that share a name are one integration.
 func (d *Driver) registerRack(ctx context.Context) error {
-	integrations := make([]string, len(d.cfg.Factories))
-	for i, f := range d.cfg.Factories {
-		integrations[i] = f.Name()
-	}
+	integrations := lo.Uniq(lo.Map(
+		d.cfg.Factories, func(f Factory, _ int) string { return f.Name() },
+	))
 	return d.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		if err := d.cfg.Rack.NewWriter(tx).Apply(
 			ctx,

@@ -191,6 +191,19 @@ class TestStartIsolated:
         finally:
             cores.stop([process])
 
+    def test_driver(self, binary: Path, tmp_path: Path) -> None:
+        """Should start a Core with its Driver when asked to."""
+        process = cores.start_isolated(
+            binary=binary,
+            login=SynnaxConnection(),
+            log_path=tmp_path / "core.log",
+            driver_disabled=False,
+        )
+        try:
+            assert "--no-driver" not in process.core.log_path.read_text()
+        finally:
+            cores.stop([process])
+
     def test_samples(self, binary: Path, tmp_path: Path) -> None:
         """Should keep the samples in the given folder, and leave it after a stop."""
         samples = tmp_path / "samples"

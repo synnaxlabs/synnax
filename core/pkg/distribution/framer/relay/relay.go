@@ -212,7 +212,7 @@ func (r *Relay) send(res Response) {
 	// Each streamer settles its owed clocks before the filter, which keeps them.
 	r.settled = r.settled[:0]
 	for _, s := range r.streamers {
-		if !s.excludes(res.Group) {
+		if !s.excludes(res) {
 			s.settled = s.owed.settle(res.Frame, nil)
 			r.settled = append(r.settled, s.settled...)
 		}
@@ -224,7 +224,7 @@ func (r *Relay) send(res Response) {
 	var ahead []past
 	ahead, r.ends = findPast(res.Frame, r.ends)
 	for _, s := range r.streamers {
-		if s.excludes(res.Group) {
+		if s.excludes(res) {
 			continue
 		}
 		s.owed.owe(ahead, s.keys.keys, s.keys.untimed)
