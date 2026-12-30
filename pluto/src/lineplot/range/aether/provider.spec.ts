@@ -216,6 +216,27 @@ describe("Provider", () => {
     expect(provider.state.hovered?.key).toEqual(ranges[1].key);
   });
 
+  it("shows the years of a range in another year in its tooltip", async () => {
+    const start = createAnchor();
+    const end = start.add(TimeSpan.days(2));
+    await create([{ name: `old-${id.create()}`, timeRange: { start, end } }]);
+    const recorder = canvasTest.record();
+    const { provider, point } = mount(recorder);
+    point({ x: 500, y: -14 });
+    const texts = (): string[] => {
+      recorder.upper2d.calls.length = 0;
+      draw(provider, renderProps(new TimeRange(start, end)));
+      return recorder.upper2d.calls
+        .filter((c) => c.op === "fillText")
+        .map((c) => c.args[0] as string);
+    };
+    const [from, to] = [start, end].map(
+      (t) =>
+        `${t.toString("date", "local")}, ${t.localYear} ${t.toString("time", "local")}`,
+    );
+    await pollDrawn(texts).toContain(`${from} to ${to}`);
+  });
+
   it("keeps the range of an open menu hovered as the cursor leaves it", async () => {
     const start = createAnchor();
     const ranges = await createRanges(start, [

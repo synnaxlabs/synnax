@@ -35,6 +35,15 @@ describe("Ranger.HaulPreview", () => {
     );
   });
 
+  it("should show the year of a range in another year", () => {
+    const start = new TimeStamp(new Date(2020, 11, 9, 10));
+    const old = createRange({ timeRange: { start, end: start.add(TimeSpan.HOUR) } });
+    const { container } = render(<Ranger.HaulPreview range={old} />);
+    expect(container.querySelector(".lyra-haul-preview__facts")?.textContent).toBe(
+      "Dec 9, 2020 10:00:00·1h",
+    );
+  });
+
   it("should show the start alone for a range with no end", () => {
     const open = createRange({ timeRange: { start: START, end: TimeStamp.MAX } });
     const { container } = render(<Ranger.HaulPreview range={open} />);
