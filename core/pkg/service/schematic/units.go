@@ -103,24 +103,13 @@ func unitTexts(s Schematic) []vis.UnitText {
 		path []string,
 		channels ...channel.Key,
 	) {
-		if text == "" {
-			return
+		if text != "" {
+			texts = append(texts, vis.UnitText{
+				At:       unitSet(list, key, variant, path),
+				Text:     text,
+				Channels: channels,
+			})
 		}
-		texts = append(texts, vis.UnitText{
-			At: patch.Set{
-				Path: slices.Concat(
-					[]string{list, key, "config"},
-					path,
-					[]string{"units"},
-				),
-				Guards: []patch.Guard{{
-					Path:  []string{list, key, "config", "variant"},
-					Value: variant,
-				}},
-			},
-			Text:     text,
-			Channels: channels,
-		})
 	}
 	addStates := func(list, key, variant string, states []StateBinding) {
 		for _, b := range states {
@@ -157,4 +146,17 @@ func unitTexts(s Schematic) []vis.UnitText {
 		addStates("edges", e.Key, string(kind), states)
 	}
 	return texts
+}
+
+// unitSet returns a set of the units at path in the config of the entry of list with
+// key, guarded by the variant of the config.
+func unitSet(list, key, variant string, path []string) patch.Set {
+	config := []string{list, key, "config"}
+	return patch.Set{
+		Path: slices.Concat(config, path, []string{"units"}),
+		Guards: []patch.Guard{{
+			Path:  slices.Concat(config, []string{"variant"}),
+			Value: variant,
+		}},
+	}
 }
