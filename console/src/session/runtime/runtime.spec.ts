@@ -46,6 +46,18 @@ describe("Runtime.CORE_SELECTABLE", () => {
   });
 });
 
+describe("Runtime.PROGRAM_NAME", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    [false, "Synnax Console"],
+    [true, "Synnax Desktop"],
+  ])("should follow the program, with DESKTOP %s", async (desktop, name) => {
+    vi.stubGlobal("DESKTOP", desktop);
+    expect((await load()).PROGRAM_NAME).toBe(name);
+  });
+});
+
 describe("Runtime.TLS_PROXY_ERROR", () => {
   afterEach(() => vi.unstubAllGlobals());
 

@@ -119,6 +119,10 @@ fn main() {
                 tauri::async_runtime::spawn(proxy.serve());
             }
             #[cfg(feature = "desktop")]
+            if let Some(win) = app.get_webview_window("main") {
+                win.set_title(&app.package_info().name)?;
+            }
+            #[cfg(feature = "desktop")]
             install::init(app.handle());
             #[cfg(feature = "desktop")]
             supervisor::commands::init(app.handle())?;
