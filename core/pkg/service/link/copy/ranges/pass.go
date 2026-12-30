@@ -315,7 +315,7 @@ func (s *pass) plan() {
 		}
 		held, isThere := s.there[key]
 		switch {
-		case isThere && held.Origin != nil && *held.Origin == s.cfg.ClusterKey:
+		case s.isCopy(key):
 			if held.Parent != nil || r.Parent != nil && !s.place(*r.Parent) {
 				r.Parent = held.Parent
 			}
@@ -324,11 +324,16 @@ func (s *pass) plan() {
 			s.create(r)
 		}
 	}
-	s.progress.hold(s.batch, s.updates...)
+	s.progress.hold(s.batch, lo.Filter(
+		slices.Collect(maps.Values(s.here)),
+		func(r ranger.Range, _ int) bool { return s.isCopy(r.Key) },
+	)...)
 }
 
-func keysOf(ranges []ranger.Range) []ranger.Key {
-	return lo.Map(ranges, func(r ranger.Range, _ int) ranger.Key { return r.Key })
+// isCopy reports whether the other Core has the range with key from this Core.
+func (s *pass) isCopy(key ranger.Key) bool {
+	held, ok := s.there[key]
+	return ok && held.Origin != nil && *held.Origin == s.cfg.ClusterKey
 }
 
 // place reports whether the other Core has the range with key once creates are made. It

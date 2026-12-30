@@ -336,8 +336,9 @@ func (p *progress) take() *batch {
 	return b
 }
 
-// hold makes b owe only the values of ranges, which the other Core has now. When a
-// person deletes one there, the task then never makes it again.
+// hold makes b owe only the values of ranges, which the other Core has now, those of b
+// and their ancestors. When a person deletes one there, the task then never makes it
+// again.
 func (p *progress) hold(b *batch, ranges ...ranger.Range) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -345,10 +346,14 @@ func (p *progress) hold(b *batch, ranges ...ranger.Range) {
 		return
 	}
 	for _, r := range ranges {
-		b.added.Remove(r.Key)
-		b.changed.Add(r.Key)
-		if p.walked == nil || isAfter(r.Key, *p.walked) ||
-			!r.TimeRange.End.After(p.start) {
+		if b.added.Contains(r.Key) {
+			b.added.Remove(r.Key)
+			b.changed.Add(r.Key)
+		}
+		// The walk still has to send the values of an ancestor that is not in b.
+		isAhead := b.changed.Contains(r.Key) &&
+			(p.walked == nil || isAfter(r.Key, *p.walked))
+		if isAhead || !r.TimeRange.End.After(p.start) {
 			p.sent.Add(r.Key)
 		}
 	}

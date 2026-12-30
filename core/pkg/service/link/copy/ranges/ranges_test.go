@@ -761,6 +761,35 @@ var _ = Describe("Ranges", func() {
 			Eventually(b.progress).WithArguments(ctx).
 				Should(HaveField("Details.Sent", BeEmpty()))
 		})
+		It("Should not bring back a deleted parent that an earlier task sent", func(
+			ctx SpecContext,
+		) {
+			parent := createRange(ctx, b.here, ranger.Range{
+				Name: "Campaign", TimeRange: seconds(10, 20),
+			})
+			createChild := func(name string) ranger.Range {
+				GinkgoHelper()
+				return createRange(ctx, b.here, ranger.Range{
+					Name: name, TimeRange: seconds(40, 50), Parent: &parent.Key,
+				})
+			}
+			createChild("First")
+			stop := b.start(ctx, 30*telem.SecondTS)
+			b.settled(ctx)
+			stop()
+			b.deleteTask(ctx)
+			b.forgotten(ctx)
+			b.task = b.newTask(ctx, "Second")
+			b.start(ctx, 30*telem.SecondTS)
+			b.settled(ctx)
+			Expect(find(ctx, b.there, parent.Key)).To(HaveField("Name", "Campaign"))
+			deleteRange(ctx, b.there, parent.Key)
+			last := createChild("Last")
+			Expect(b.held(ctx, last.Key).Parent).To(BeNil())
+			b.settled(ctx)
+			Expect(find(ctx, b.there, parent.Key)).
+				Error().To(MatchError(query.ErrNotFound))
+		})
 		It("Should send the older ranges when the start moves back", func(
 			ctx SpecContext,
 		) {
