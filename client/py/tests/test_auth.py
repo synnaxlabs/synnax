@@ -239,6 +239,24 @@ def _rejecting_auth(count: int) -> tuple[sy.auth.Client, MockUnaryClient]:
 
 
 @pytest.mark.auth
+@pytest.mark.parametrize(
+    ("name", "sent"),
+    [("", f"Python client {sy.__version__}"), ("Test bench", "Test bench")],
+)
+def test_login_names_the_client(name: str, sent: str) -> None:
+    """Should send the name of the client, or the default without one."""
+    _, login = _rejecting_auth(1)
+    sy.auth.Client(
+        transport=login,
+        proof=sy.auth.PasswordProof(username="synnax", password="seldon"),
+        name=name,
+    ).authenticate()
+    (request,) = login.requests
+    assert isinstance(request, _SessionCreateRequest)
+    assert request.client == sent
+
+
+@pytest.mark.auth
 class TestAuthRetryLimit:
     def test_sync_gives_up_when_every_session_is_rejected(self) -> None:
         """Should raise the token error after a bounded number of logins when the
@@ -593,6 +611,20 @@ class TestSessions:
         # The address depends on the network between the client and the Core.
         assert str(ipaddress.ip_address(session.address)) == session.address
         assert session.created > sy.Timestamp.now() - sy.TimeSpan.MINUTE
+
+    def test_session_client_name(self, login_info: tuple[str, int, str, str]) -> None:
+        """Should name the session as the caller asks."""
+        host, port, username, password = login_info
+        client = sy.Synnax(
+            host=host,
+            port=port,
+            username=username,
+            password=password,
+            insecure=True,
+            client_name="Test bench",
+        )
+        assert client.auth.renew().client == "Test bench"
+        client.close()
 
     def test_logout_after_session_ended(
         self,
