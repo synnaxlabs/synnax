@@ -10,7 +10,7 @@
 import { table } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
-import { id } from "@synnaxlabs/x";
+import { id, location } from "@synnaxlabs/x";
 import { fireEvent } from "@testing-library/react";
 import { type ReactElement, Suspense, useState } from "react";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -28,6 +28,8 @@ const client = createTestClient();
 
 const WIDTH = 80;
 const HEIGHT = 40;
+// The size of the strips with the letters and the numbers.
+const INSET = 27;
 const REGION = { width: 600, height: 400 };
 
 const cellKey = (x: number, y: number): string => `c${x}-${y}`;
@@ -52,9 +54,15 @@ const REMOVE = [table.removeCol({ key: "added" })];
 interface SetupOptions extends Partial<Table.TableProps> {
   size?: number;
   configs?: Record<string, table.CellConfig>;
+  align?: table.Cell["align"];
 }
 
-const setup = async ({ size = 60, configs = {}, ...props }: SetupOptions = {}) => {
+const setup = async ({
+  size = 60,
+  configs = {},
+  align,
+  ...props
+}: SetupOptions = {}) => {
   const project = await client.projects.create({ name: id.create() });
   const indices = Array.from({ length: size }, (_, i) => i);
   const { key } = await client.tables.create({
@@ -66,6 +74,7 @@ const setup = async ({ size = 60, configs = {}, ...props }: SetupOptions = {}) =
       cells: indices.map((x) => ({
         key: cellKey(x, y),
         config: configs[cellKey(x, y)] ?? { variant: "text", value: `${x} ${y}` },
+        align,
       })),
     })),
     columns: indices.map((x) => ({ key: `k${x}`, size: WIDTH })),
@@ -181,7 +190,7 @@ describe("Table window", () => {
         const from = document.querySelector("table")!.getBoundingClientRect();
         return [left - from.left, top - from.top, width, height];
       };
-      const inset = showIndicators ? 27 : 0;
+      const inset = showIndicators ? INSET : 0;
       expect(place(2, 3)).toEqual([
         inset + 2 * WIDTH,
         inset + 3 * HEIGHT,
@@ -200,6 +209,55 @@ describe("Table window", () => {
         scrollWidth,
         scrollHeight,
       ]);
+    },
+  );
+
+  it.each(location.XY_LOCATIONS.map((align) => [align.y, align.x, align] as const))(
+    "should keep the content at the %s %s, and the size of each gap",
+    async (_y, _x, align) => {
+      const { view } = await setup({ align });
+      // Where the text of a cell is, from the corner of the cell.
+      const textOf = (x: number, y: number) => {
+        const range = document.createRange();
+        range.selectNodeContents(document.getElementById(`${cellKey(x, y)}-text`)!);
+        const { left, right, top, bottom } = range.getBoundingClientRect();
+        const cell = cellAt(x, y)!.getBoundingClientRect();
+        return {
+          left: Math.round(left - cell.left),
+          right: Math.round(cell.right - right),
+          top: Math.round(top - cell.top),
+          bottom: Math.round(cell.bottom - bottom),
+        };
+      };
+      const place = (x: number, y: number) => {
+        const { left, top, width, height } = cellAt(x, y)!.getBoundingClientRect();
+        const from = document.querySelector("table")!.getBoundingClientRect();
+        return [left - from.left, top - from.top, width, height];
+      };
+      const placed = (x: number, y: number) => [
+        INSET + x * WIDTH,
+        INSET + y * HEIGHT,
+        WIDTH,
+        HEIGHT,
+      ];
+      const first = textOf(2, 3);
+      if (align.x === "center") expect(first.left).toBeCloseTo(first.right, -1);
+      else expect(first[align.x]).toBeLessThan(first[location.swap(align.x)]);
+      if (align.y === "center") expect(first.top).toBeCloseTo(first.bottom, -1);
+      else expect(first[align.y]).toBeLessThan(first[location.swap(align.y)]);
+
+      view.scrollTo(30 * WIDTH, 30 * HEIGHT);
+      await expect.poll(() => cellAt(33, 33)).not.toBeNull();
+      expect(cellAt(2, 3)).toBeNull();
+      expect(place(33, 33)).toEqual(placed(33, 33));
+      // The last cell comes after a gap for all of the others on each axis.
+      view.scrollTo(60 * WIDTH, 60 * HEIGHT);
+      await expect.poll(() => cellAt(59, 59)).not.toBeNull();
+      expect(place(59, 59)).toEqual(placed(59, 59));
+      view.scrollTo(0, 0);
+      await expect.poll(() => cellAt(2, 3)).not.toBeNull();
+      expect(textOf(2, 3)).toEqual(first);
+      expect(place(2, 3)).toEqual(placed(2, 3));
     },
   );
 
