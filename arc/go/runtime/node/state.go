@@ -377,7 +377,7 @@ func (s *State) RefSourced(paramIndex int) bool {
 }
 
 // RefInput returns the current data of an edge-fed reference input, or an
-// empty series when the input is unedged.
+// empty series when the input has no edge.
 func (s *State) RefInput(paramIndex int) telem.Series {
 	if !s.RefSourced(paramIndex) {
 		return telem.Series{}

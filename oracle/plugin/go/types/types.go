@@ -1432,7 +1432,7 @@ func (f fieldData) JSONTag() string {
 	return f.JSONName
 }
 
-// MsgpackTag returns the field's msgpack tag. vmihailenco/msgpack honors only
+// MsgpackTag returns the field's msgpack tag. The msgpack library honors only
 // `,omitempty`, which also omits an allocated empty collection.
 func (f fieldData) MsgpackTag() string {
 	if f.WireOmitted {
