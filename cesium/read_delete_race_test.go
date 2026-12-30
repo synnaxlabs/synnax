@@ -10,18 +10,309 @@
 package cesium_test
 
 import (
+	"math"
+	"math/rand/v2"
 	"strconv"
 	"strings"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/rewrite"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/testutil"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
+
+var _ = Describe("Check: chunk reads that hold the index across deletes and garbage "+
+	"collections", func() {
+	for fsName, makeFS := range fstestutil.FileSystems {
+		Context("FS: "+fsName, func() {
+			// step is a step of a case: the reader that closes, a delete of the
+			// seconds from first to last, a wait for the garbage collection of the
+			// file of the index that holds second 1, a read that opens after the
+			// steps before it, or the reader that closes while the others read on.
+			type step struct {
+				close       int
+				first, last int64
+				gc          bool
+				fresh       bool
+				race        int
+			}
+			DescribeTable(
+				"Should give each reader that stays open the rest of a domain that no "+
+					"delete touched, with no error, and a new reader every sample",
+				func(ctx SpecContext, readers int, steps []step) {
+					fs := makeFS()
+					// The cap puts each domain in its own file, so that a collection
+					// can remove the file of a deleted domain.
+					db := mustOpenDBOnFS(
+						ctx,
+						fs,
+						cesium.WithGCConfig(rewrite.GCConfig{
+							TryInterval: 10 * telem.Millisecond.Duration(),
+							Threshold:   math.SmallestNonzeroFloat32,
+						}),
+						cesium.WithFileSizeCap(16*telem.Byte),
+					)
+					idx, a := GenerateChannelKey(), GenerateChannelKey()
+					keys := []cesium.ChannelKey{idx, a}
+					types := testutil.Types(withIndex(idx, a, telem.Int64T)...)
+					write := func(first, last int64) {
+						GinkgoHelper()
+						var (
+							stamps []telem.TimeStamp
+							values []int64
+						)
+						for s := first; s <= last; s++ {
+							stamps = append(stamps, telem.TimeStamp(s)*telem.SecondTS)
+							values = append(values, s)
+						}
+						fr := telem.MultiFrame(keys, []telem.Series{
+							telem.NewSeries(stamps),
+							telem.NewSeries(values),
+						})
+						Expect(commitOn(ctx, db, idx, stamps[0], types, fr)).
+							To(Succeed())
+					}
+					// Two domains before the read, each in its own file.
+					write(1, 2)
+					first := segments(fs, idx)
+					Expect(first).To(HaveLen(1))
+					write(3, 5)
+					write(10, 19)
+					bounds := (10 * telem.SecondTS).Range(20 * telem.SecondTS)
+					read := func(iter *cesium.Iterator) []int64 {
+						return int64s(iter.Value(), a)
+					}
+					open := func() *cesium.Iterator {
+						GinkgoHelper()
+						return MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+							Bounds:        bounds,
+							Channels:      []cesium.ChannelKey{a},
+							AutoChunkSize: 4,
+						}))
+					}
+					rest := func(iter *cesium.Iterator) []int64 {
+						GinkgoHelper()
+						// The bound makes a read that does not end fail instead of
+						// hang.
+						var out []int64
+						for n := 0; n < 20 && iter.Next(ctx, cesium.AutoSpan); n++ {
+							out = append(out, read(iter)...)
+						}
+						Expect(iter.Error()).To(Succeed())
+						return out
+					}
+					iters := make([]*cesium.Iterator, readers)
+					for r := range iters {
+						iters[r] = open()
+						Expect(iters[r].SeekFirst(ctx)).To(BeTrue())
+						Expect(iters[r].Next(ctx, cesium.AutoSpan)).To(BeTrue())
+						Expect(read(iters[r])).To(Equal([]int64{10, 11, 12, 13}))
+					}
+					closed := make([]bool, readers)
+					done := make(chan struct{})
+					raced := false
+					for _, s := range steps {
+						switch {
+						case s.close > 0:
+							Expect(iters[s.close-1].Close()).To(Succeed())
+							closed[s.close-1] = true
+						case s.last > 0:
+							Expect(db.DeleteTimeRange(
+								ctx,
+								keys,
+								nil,
+								(telem.TimeStamp(s.first) * telem.SecondTS).Range(
+									telem.TimeStamp(s.last+1)*telem.SecondTS,
+								),
+							)).To(Succeed())
+						case s.gc:
+							Eventually(func() []string {
+								return segments(fs, idx)
+							}).WithTimeout(10 * time.Second).
+								ShouldNot(ContainElement(first[0]))
+						case s.race > 0:
+							raced, closed[s.race-1] = true, true
+							go func() {
+								defer GinkgoRecover()
+								defer close(done)
+								Expect(iters[s.race-1].Close()).To(Succeed())
+							}()
+						case s.fresh:
+							iter := open()
+							Expect(iter.SeekFirst(ctx)).To(BeTrue())
+							Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
+							got := append(read(iter), rest(iter)...)
+							Expect(iter.Close()).To(Succeed())
+							Expect(got).To(Equal(
+								[]int64{10, 11, 12, 13, 14, 15, 16, 17, 18, 19},
+							))
+						}
+					}
+					for r, iter := range iters {
+						if closed[r] {
+							continue
+						}
+						Expect(rest(iter)).To(Equal([]int64{14, 15, 16, 17, 18, 19}),
+							"reader %d", r+1)
+						Expect(iter.Close()).To(Succeed())
+					}
+					if raced {
+						Eventually(done).Should(BeClosed())
+					}
+				},
+				Entry("when no other reader is open", 1, []step{
+					{first: 1, last: 2}, {gc: true},
+				}),
+				Entry("when the other reader closes before the delete", 2, []step{
+					{close: 1}, {first: 1, last: 2}, {gc: true},
+				}),
+				Entry("when the other reader closes after the delete", 2, []step{
+					{first: 1, last: 2}, {close: 1}, {gc: true},
+				}),
+				Entry("when the other reader closes after the collection", 2, []step{
+					{first: 1, last: 2}, {gc: true}, {close: 1},
+				}),
+				Entry(
+					"when a second delete follows with no move between them",
+					1,
+					[]step{
+						{first: 1, last: 2}, {first: 3, last: 5}, {gc: true},
+					},
+				),
+				Entry("when a new read runs between two deletes", 1, []step{
+					{first: 1, last: 2},
+					{fresh: true},
+					{first: 3, last: 5},
+					{gc: true},
+					{fresh: true},
+				}),
+				Entry("when the other reader closes while it reads on", 2, []step{
+					{first: 1, last: 2}, {gc: true}, {race: 1},
+				}),
+				Entry("when every reader closed before a new read", 2, []step{
+					{first: 1, last: 2},
+					{close: 1},
+					{close: 2},
+					{gc: true},
+					{fresh: true},
+					{first: 3, last: 5},
+					{fresh: true},
+				}),
+			)
+		})
+	}
+})
+
+var _ = Describe("Check: a read that seeks while a delete buries its segments", func() {
+	It("Should unlink each buried segment once the read seeks past its use", func(
+		ctx SpecContext,
+	) {
+		fs := xfs.NewMem()
+		db := MustSucceed(cesium.Open(
+			ctx,
+			"",
+			cesium.WithFS(fs),
+			cesium.WithLogFileSize(minLogFileSize),
+			cesium.WithFileSizeCap(64*telem.Byte),
+			cesium.WithRandom(rand.NewPCG(1, 2)),
+		))
+		stop := StartRun(db.Run)
+		defer func() {
+			stop()
+			Expect(db.Close(ctx)).To(Succeed())
+		}()
+		idx, data := cesium.ChannelKey(1), cesium.ChannelKey(2)
+		keys := []cesium.ChannelKey{idx, data}
+		types := testutil.Types(
+			testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+		)
+		segments := func() int {
+			GinkgoHelper()
+			n := 0
+			for _, e := range MustSucceed(fs.List("2")) {
+				if strings.HasSuffix(e.Name(), ".seg") {
+					n++
+				}
+			}
+			return n
+		}
+		// Each commit of 8 samples fills the 64-byte cap, so each seals a segment of
+		// its own, and the delete buries all of them in one publish of the state.
+		const commits, per = 100, 8
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: keys,
+			Clock:    idx,
+			Start:    1,
+			Types:    types,
+		}))
+		stamps := make([]telem.TimeStamp, per)
+		values := make([]int64, per)
+		for c := range commits {
+			for j := range per {
+				stamps[j] = telem.TimeStamp(c*per + j + 1)
+				values[j] = int64(c*per + j)
+			}
+			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+				telem.NewSeries(stamps),
+				telem.NewSeries(values),
+			}), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+		}
+		Expect(w.Close(ctx)).To(Succeed())
+		Expect(segments()).To(BeNumerically(">=", commits))
+		iters := make([]*cesium.Iterator, 4)
+		defer func() {
+			for _, iter := range iters {
+				if iter != nil {
+					Expect(iter.Close()).To(Succeed())
+				}
+			}
+		}()
+		for i := range iters {
+			iters[i] = MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+				Bounds:   telem.TimeRangeMax,
+				Channels: []cesium.ChannelKey{data},
+			}))
+			Expect(iters[i].SeekFirst(ctx)).To(BeTrue())
+		}
+		// Each read seeks in a loop until it sees the delete, so a seek of one read
+		// likely lands in the publish that buries the segments, and loads after it.
+		seen := make([]chan struct{}, len(iters))
+		for i, iter := range iters {
+			seen[i] = make(chan struct{})
+			go func() {
+				defer GinkgoRecover()
+				defer close(seen[i])
+				for iter.SeekFirst(ctx) {
+				}
+			}()
+		}
+		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, nil, telem.TimeRange{
+			Start: 0,
+			End:   telem.TimeStamp(commits*per + 1),
+		})).To(Succeed())
+		for _, s := range seen {
+			Eventually(s).WithTimeout(10 * time.Second).Should(BeClosed())
+		}
+		Eventually(func(g Gomega) int {
+			for _, iter := range iters {
+				g.Expect(iter.SeekFirst(ctx)).To(BeFalse())
+			}
+			return segments()
+		}).WithTimeout(10 * time.Second).Should(BeZero())
+		for _, iter := range iters {
+			Expect(iter.Error()).To(Succeed())
+		}
+	})
+})
 
 var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 	for fsName, makeFS := range fstestutil.FileSystems {

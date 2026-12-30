@@ -11,22 +11,18 @@ package cesium_test
 
 import (
 	"context"
-	"path"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/testutil"
-	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
@@ -34,230 +30,6 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
 )
-
-// openFS counts the open files of its tree, and refuses to remove or rename a file or
-// directory that holds an open file, as Windows does.
-type openFS struct {
-	xfs.FS
-	dir   string
-	count *openCount
-}
-
-type openCount struct {
-	mu    sync.Mutex
-	files map[string]int
-	// segments counts the open segment files, and peak is the most at once.
-	segments, peak int
-}
-
-func newOpenFS(fs xfs.FS) *openFS {
-	return &openFS{FS: fs, count: &openCount{files: map[string]int{}}}
-}
-
-func (f *openFS) Open(name string, flag int) (xfs.File, error) {
-	file, err := f.FS.Open(name, flag)
-	if err != nil {
-		return nil, err
-	}
-	full, c := path.Join(f.dir, name), f.count
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.files[full]++
-	if strings.HasSuffix(full, ".seg") {
-		c.segments++
-		c.peak = max(c.peak, c.segments)
-	}
-	return &openFile{File: file, name: full, count: c}, nil
-}
-
-func (f *openFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil {
-		return nil, err
-	}
-	return &openFS{FS: sub, dir: path.Join(f.dir, name), count: f.count}, nil
-}
-
-func (f *openFS) Remove(name string) error {
-	if n := f.openUnder(path.Join(f.dir, name)); n != "" {
-		return errors.Newf("remove of %s, which holds the open file %s", name, n)
-	}
-	return f.FS.Remove(name)
-}
-
-func (f *openFS) Rename(name, to string) error {
-	if n := f.openUnder(path.Join(f.dir, name)); n != "" {
-		return errors.Newf("rename of %s, which holds the open file %s", name, n)
-	}
-	return f.FS.Rename(name, to)
-}
-
-// openAll returns each open file.
-func (f *openFS) openAll() []string {
-	f.count.mu.Lock()
-	defer f.count.mu.Unlock()
-	return lo.Keys(lo.PickBy(f.count.files, func(_ string, open int) bool {
-		return open != 0
-	}))
-}
-
-// openUnder returns an open file at or under name, or "" when none is open.
-func (f *openFS) openUnder(name string) string {
-	f.count.mu.Lock()
-	defer f.count.mu.Unlock()
-	for n, open := range f.count.files {
-		if open > 0 && (n == name || strings.HasPrefix(n, name+"/")) {
-			return n
-		}
-	}
-	return ""
-}
-
-// resetPeak makes the open segment files now the peak.
-func (f *openFS) resetPeak() {
-	f.count.mu.Lock()
-	defer f.count.mu.Unlock()
-	f.count.peak = f.count.segments
-}
-
-func (f *openFS) peak() int {
-	f.count.mu.Lock()
-	defer f.count.mu.Unlock()
-	return f.count.peak
-}
-
-type openFile struct {
-	xfs.File
-	name  string
-	count *openCount
-}
-
-func (f *openFile) Close() error {
-	c := f.count
-	c.mu.Lock()
-	c.files[f.name]--
-	if strings.HasSuffix(f.name, ".seg") {
-		c.segments--
-	}
-	c.mu.Unlock()
-	return f.File.Close()
-}
-
-// readGateFS counts the opens of each file of its tree, and holds the first ReadAt of a
-// file under prefix, once armed, until release closes.
-type readGateFS struct {
-	xfs.FS
-	dir string
-	g   *readGate
-}
-
-type readGate struct {
-	mu               sync.Mutex
-	opens            map[string]int
-	prefix           string
-	armed            bool
-	entered, release chan struct{}
-}
-
-func newReadGateFS(fs xfs.FS) *readGateFS {
-	return &readGateFS{FS: fs, g: &readGate{
-		opens:   map[string]int{},
-		entered: make(chan struct{}),
-		release: make(chan struct{}),
-	}}
-}
-
-func (f *readGateFS) Open(name string, flag int) (xfs.File, error) {
-	file, err := f.FS.Open(name, flag)
-	if err != nil {
-		return nil, err
-	}
-	full := path.Join(f.dir, name)
-	f.g.mu.Lock()
-	f.g.opens[full]++
-	f.g.mu.Unlock()
-	return &readGateFile{File: file, name: full, g: f.g}, nil
-}
-
-func (f *readGateFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil {
-		return nil, err
-	}
-	return &readGateFS{FS: sub, dir: path.Join(f.dir, name), g: f.g}, nil
-}
-
-// arm makes the next ReadAt of a file under prefix wait for release, and counts opens
-// from zero.
-func (f *readGateFS) arm(prefix string) {
-	f.g.mu.Lock()
-	defer f.g.mu.Unlock()
-	f.g.prefix, f.g.armed = prefix, true
-	clear(f.g.opens)
-}
-
-// segmentOpensUnder returns the opens of the segment files under prefix since arm.
-func (f *readGateFS) segmentOpensUnder(prefix string) int {
-	f.g.mu.Lock()
-	defer f.g.mu.Unlock()
-	n := 0
-	for name, opens := range f.g.opens {
-		if strings.HasPrefix(name, prefix) && strings.HasSuffix(name, ".seg") {
-			n += opens
-		}
-	}
-	return n
-}
-
-type readGateFile struct {
-	xfs.File
-	name string
-	g    *readGate
-}
-
-func (f *readGateFile) ReadAt(p []byte, off int64) (int, error) {
-	g := f.g
-	g.mu.Lock()
-	hold := g.armed && strings.HasPrefix(f.name, g.prefix)
-	if hold {
-		g.armed = false
-	}
-	g.mu.Unlock()
-	if hold {
-		close(g.entered)
-		<-g.release
-	}
-	return f.File.ReadAt(p, off)
-}
-
-// errRemoveRefused is the error of a remove that refuseFS refuses.
-var errRemoveRefused = errors.New("remove refused")
-
-// refuseFS refuses each remove of a file under its prefix, once one is set.
-type refuseFS struct {
-	xfs.FS
-	dir    string
-	prefix *atomic.Pointer[string]
-}
-
-func newRefuseFS(fs xfs.FS) *refuseFS {
-	return &refuseFS{FS: fs, prefix: &atomic.Pointer[string]{}}
-}
-
-func (f *refuseFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil {
-		return nil, err
-	}
-	return &refuseFS{FS: sub, dir: path.Join(f.dir, name), prefix: f.prefix}, nil
-}
-
-func (f *refuseFS) Remove(name string) error {
-	if p := f.prefix.Load(); p != nil && strings.HasPrefix(path.Join(f.dir, name), *p) {
-		return errRemoveRefused
-	}
-	return f.FS.Remove(name)
-}
 
 // awaitWriter waits until db opens a writer of keys on clock, which it refuses while a
 // delete of a key runs, and closes the writer.
@@ -722,8 +494,9 @@ var _ = Describe("Reads on the pointer log", func() {
 		cfg := cesium.IteratorConfig{Bounds: bounds}
 		for range clocks {
 			idx := GenerateChannelKey()
-			chs := []testutil.Channel{
-				{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			chs := make([]testutil.Channel, 1, 1+perClock)
+			chs[0] = testutil.Channel{
+				Key: idx, IsIndex: true, DataType: telem.TimestampT,
 			}
 			fr := telem.UnaryFrame(idx, telem.NewSeriesSecondsTSV(10, 11, 12))
 			for range perClock {
@@ -955,5 +728,162 @@ var _ = Describe("Reads on the pointer log", func() {
 		Expect(series[0].Len()).To(Equal(int64(3)))
 		Expect(allocs).To(BeNumerically("<=", 10))
 		Expect(i.Close()).To(Succeed())
+	})
+})
+
+var _ = Describe("Check: reads of keys after a read gives back its cursor", func() {
+	const samples = 200
+	var (
+		db    *cesium.DB
+		idx   cesium.ChannelKey
+		data  []testutil.Channel
+		empty cesium.ChannelKey
+	)
+	// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
+	BeforeEach(func() { DeferCleanup(func() { db = nil }) })
+	// value is sample n of the key at position k of data, which holds no part of the
+	// values of the other keys.
+	value := func(k, n int) string {
+		if data[k].DataType == telem.StringT {
+			prefix := "s" + strconv.Itoa(k) + "-"
+			return prefix + strings.Repeat("y", n%5) + strconv.Itoa(n)
+		}
+		return strconv.Itoa((k+1)*1_000_000 + n)
+	}
+	BeforeEach(func(ctx SpecContext) {
+		db = mustOpenDBOnFS(ctx, xfs.NewMem())
+		idx = GenerateChannelKey()
+		data = make([]testutil.Channel, 0, 4)
+		for _, dt := range []telem.DataType{
+			telem.Int64T, telem.StringT, telem.Int64T, telem.StringT,
+		} {
+			data = append(data, testutil.Channel{
+				Key: GenerateChannelKey(), Index: idx, DataType: dt,
+			})
+		}
+		emptyIdx := GenerateChannelKey()
+		empty = GenerateChannelKey()
+		types := testutil.Types(append(
+			[]testutil.Channel{
+				{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+				{Key: emptyIdx, IsIndex: true, DataType: telem.TimestampT},
+				{Key: empty, Index: emptyIdx, DataType: telem.Int64T},
+			},
+			data...,
+		)...)
+		keys := make([]cesium.ChannelKey, 0, 1+len(data))
+		keys = append(keys, idx)
+		for _, ch := range data {
+			keys = append(keys, ch.Key)
+		}
+		// Four writers of 50 samples each put the samples of each key in four segments.
+		for from := 1; from <= samples; from += 50 {
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: keys,
+				Clock:    idx,
+				Start:    telem.TimeStamp(from) * telem.SecondTS,
+				Types:    types,
+			}))
+			stamps := make([]telem.TimeStamp, 0, 50)
+			for n := from; n < from+50; n++ {
+				stamps = append(stamps, telem.TimeStamp(n))
+			}
+			series := []telem.Series{telem.NewSeriesSecondsTSV(stamps...)}
+			for k, ch := range data {
+				if ch.DataType == telem.StringT {
+					strs := make([]string, 0, 50)
+					for n := from; n < from+50; n++ {
+						strs = append(strs, value(k, n))
+					}
+					series = append(series, telem.NewSeries(strs))
+					continue
+				}
+				nums := make([]int64, 0, 50)
+				for n := from; n < from+50; n++ {
+					nums = append(nums, int64(MustSucceed(strconv.Atoi(value(k, n)))))
+				}
+				series = append(series, telem.NewSeries(nums))
+			}
+			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, series), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close(ctx)).To(Succeed())
+		}
+	})
+	// read reads key in bounds with an iterator of steps of seven samples, and returns
+	// each value as text.
+	read := func(
+		ctx context.Context,
+		key cesium.ChannelKey,
+		bounds telem.TimeRange,
+	) []string {
+		GinkgoHelper()
+		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+			Bounds:        bounds,
+			Channels:      []cesium.ChannelKey{key},
+			AutoChunkSize: 7,
+		}))
+		var got []string
+		for ok := iter.SeekFirst(ctx); ok; ok = iter.Next(ctx, cesium.AutoSpan) {
+			for _, s := range iter.Value().Get(key).Series {
+				if s.DataType == telem.StringT {
+					for j := range int(s.Len()) {
+						got = append(got, string(s.At(j)))
+					}
+					continue
+				}
+				for _, v := range s.Unmarshal[int64]() {
+					got = append(got, strconv.FormatInt(v, 10))
+				}
+			}
+		}
+		Expect(iter.Close()).To(Succeed())
+		return got
+	}
+	// want returns the values of the key at position k of data in seconds from lo to
+	// below hi.
+	want := func(k, lo, hi int) []string {
+		var vs []string
+		for n := max(lo, 1); n < min(hi, samples+1); n++ {
+			vs = append(vs, value(k, n))
+		}
+		return vs
+	}
+	bounds := func(lo, hi int) telem.TimeRange {
+		return (telem.TimeStamp(lo) * telem.SecondTS).Range(telem.TimeStamp(hi) *
+			telem.SecondTS)
+	}
+	spans := [][2]int{{0, 1000}, {45, 60}, {98, 103}, {150, 151}, {120, 300}}
+
+	It("Should read only the samples of each key in its bounds, and none of a key "+
+		"with no samples, when each read follows a read of another key",
+		func(ctx SpecContext) {
+			for _, sp := range spans {
+				for k := range data {
+					Expect(read(ctx, data[k].Key, bounds(sp[0], sp[1]))).
+						To(Equal(want(k, sp[0], sp[1])), "key %d in %v", k, sp)
+					Expect(read(ctx, empty, bounds(sp[0], sp[1]))).To(BeEmpty())
+				}
+			}
+		})
+
+	It("Should read only the samples of each key in its bounds while reads of "+
+		"other keys run at once", func(ctx SpecContext) {
+		var readers sync.WaitGroup
+		for r := range 8 {
+			readers.Go(func() {
+				defer GinkgoRecover()
+				for i := range 30 {
+					sp := spans[(r+i)%len(spans)]
+					k := (r + 3*i) % (len(data) + 1)
+					if k == len(data) {
+						Expect(read(ctx, empty, bounds(sp[0], sp[1]))).To(BeEmpty())
+						continue
+					}
+					Expect(read(ctx, data[k].Key, bounds(sp[0], sp[1]))).
+						To(Equal(want(k, sp[0], sp[1])), "key %d in %v", k, sp)
+				}
+			})
+		}
+		readers.Wait()
 	})
 })
