@@ -9,4 +9,5 @@
 
 export * from "@/installation/external";
 export * from "@/installation/internal/prompt";
+export * from "@/installation/internal/state";
 export * from "@/installation/internal/update";
