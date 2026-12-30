@@ -339,9 +339,18 @@ func (t *impl) newDataRuntime(
 		},
 		warnTruncated: t.warnTruncated,
 		warnSkipped:   t.warnSkipped,
+		warnMixed:     t.warnMixed,
+		mixed:         make(set.Set[framer.MixedUnitsError]),
 		writeKeys:     deps.Writes.Slice(),
 	}
 	var err error
+	if drt.units, err = t.factoryCfg.Framer.NewUnitReader(
+		ctx,
+		framer.UnitSelection{},
+		deps.Reads.Slice(),
+	); err != nil {
+		return dataRuntime{}, runtime.Dependencies{}, err
+	}
 	if drt.state.nodes, err = node.New(t.prog.Program.IR); err != nil {
 		return dataRuntime{}, runtime.Dependencies{}, err
 	}
@@ -617,7 +626,11 @@ func (t *impl) openInput(
 	}
 	streamer, err := t.factoryCfg.Framer.NewStreamer(
 		ctx,
-		framer.StreamerConfig{Keys: reads.Slice(), SendOpenAck: true},
+		framer.StreamerConfig{
+			Keys:        reads.Slice(),
+			Units:       framer.UnitSelection{Stored: true},
+			SendOpenAck: true,
+		},
 	)
 	if err != nil {
 		return input{}, err
@@ -848,7 +861,7 @@ func (t *impl) exit(run int, e program.Exit) {
 
 // describe returns the text of err for a status, with the channels of err named.
 func (t *impl) describe(ctx context.Context, err error) string {
-	return t.factoryCfg.Channel.NameErrors(ctx, err, nil).Error()
+	return task.ErrorText(t.factoryCfg.Channel.NameErrors(ctx, err, nil))
 }
 
 func (t *impl) reporter() taskreporter.Reporter {
@@ -1086,7 +1099,9 @@ func (t *impl) setRuntimeError(ctx context.Context, nodeKey string, err error) {
 		))
 		return
 	}
-	t.warn(ctx, "Node failed", fmt.Sprintf("The %s node failed: %s", nodeType, err))
+	t.warn(ctx, "Node failed", fmt.Sprintf(
+		"The %s node failed: %s", nodeType, task.ErrorText(err),
+	))
 }
 
 func (t *impl) warnTruncated(ctx context.Context, tr channels.Truncation) {
@@ -1107,6 +1122,17 @@ func (t *impl) warnSkipped(ctx context.Context, skip channels.Skip) {
 			"gives the times of %[1]s.",
 		skip.Name,
 		skip.Key,
+	))
+}
+
+func (t *impl) warnMixed(ctx context.Context, mixed framer.MixedUnitsError) {
+	t.warn(ctx, "Left out samples of a channel", fmt.Sprintf(
+		"The channel %s (%d) has samples in %s, which do not convert to %s, the unit "+
+			"that the automation reads. The automation does not use these samples.",
+		mixed.Name,
+		mixed.Key,
+		mixed.From,
+		mixed.To,
 	))
 }
 
@@ -1144,6 +1170,34 @@ type dataRuntime struct {
 	warnTruncated func(context.Context, channels.Truncation)
 	// warnSkipped warns that the program did not use samples of a channel.
 	warnSkipped func(context.Context, channels.Skip)
+	// units converts the samples of each read channel into the unit that the channel
+	// had at the start.
+	units *framer.UnitReader
+	// warnMixed warns that the program did not get samples of a channel.
+	warnMixed func(context.Context, framer.MixedUnitsError)
+	// mixed holds what warnMixed got, so each unit of a channel warns once.
+	mixed set.Set[framer.MixedUnitsError]
+}
+
+// ingest gives the program the samples of fr that are, or convert to, the unit that it
+// reads their channel in.
+func (d *dataRuntime) ingest(ctx context.Context, fr framer.Frame) error {
+	fr, mixed, err := d.units.ConvertStrict(ctx, fr)
+	if err != nil {
+		return err
+	}
+	for _, m := range mixed {
+		if !d.mixed.Contains(m) {
+			d.mixed.Add(m)
+			d.warnMixed(ctx, m)
+		}
+	}
+	d.state.channel.Ingest(fr.ToStorage())
+	d.state.channel.JoinSeries()
+	for _, tr := range d.state.channel.TakeTruncations() {
+		d.warnTruncated(ctx, tr)
+	}
+	return nil
 }
 
 func (d *dataRuntime) next(
@@ -1151,10 +1205,8 @@ func (d *dataRuntime) next(
 	res framer.StreamerResponse,
 	reason node.RunReason,
 ) error {
-	d.state.channel.Ingest(res.Frame.ToStorage())
-	d.state.channel.JoinSeries()
-	for _, tr := range d.state.channel.TakeTruncations() {
-		d.warnTruncated(ctx, tr)
+	if err := d.ingest(ctx, res.Frame); err != nil {
+		return err
 	}
 	cycle := node.Cycle{
 		Now:     d.clock.Now(),

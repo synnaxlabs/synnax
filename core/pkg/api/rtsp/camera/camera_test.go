@@ -20,7 +20,6 @@ import (
 	apicamera "github.com/synnaxlabs/synnax/pkg/api/rtsp/camera"
 	"github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/rtsp/camera"
@@ -380,16 +379,12 @@ var _ = Describe("Service", func() {
 			}
 		}
 
-		It("Should rename the camera and keep its bindings", func(ctx SpecContext) {
-			ch := MustSucceed(channeltestutil.CreateVirtual(ctx, db, svc.Channel, 2))
-			s := createCamera(ctx, func(s *camera.Camera) {
-				s.Reads = []camera.Read{{Key: "live", Path: "/live", Channel: ch[1]}}
-			})
+		It("Should rename the camera", func(ctx SpecContext) {
+			s := createCamera(ctx)
 			grantWrites(ctx, s.Rack)
 			MustSucceed(dispatch(testutil.AuthedCtx(ctx, u), set(s, "name", "Renamed")))
 			got := retrieveCamera(ctx, s.Key)
 			Expect(got.Name).To(Equal("Renamed"))
-			Expect(got.Reads).To(Equal(s.Reads))
 		})
 
 		It("Should move a camera only with update access on the new rack", func(

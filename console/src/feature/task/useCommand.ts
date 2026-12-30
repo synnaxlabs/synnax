@@ -74,8 +74,8 @@ export const useCommand = (): ((
         (t) => PlatformTask.undeployed(t.payload) && canDeploy(client, t),
       );
       otherTasks = otherTasks.filter((t) => !toDeploy.includes(t));
-      // Tasks can share a device, and a deploy stores its channels there, so one deploy
-      // runs at a time.
+      // Each deploy can create channels, and two of them could want one name, so one
+      // deploy runs at a time.
       void toDeploy.reduce(
         async (turn, t) => await deploy(client, t, turn),
         Promise.resolve(),

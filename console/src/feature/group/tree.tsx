@@ -69,7 +69,7 @@ const useDrop = (): Tree.Drop => {
 
 const parentOf = ({ parentID }: Tree.ContextMenuProps["selection"]): resource.ID => {
   if (parentID == null)
-    throw new Error("Cannot ungroup groups that sit under more than one parent");
+    throw new Error("Cannot delete folders that sit under more than one parent");
   return parentID;
 };
 
@@ -105,11 +105,11 @@ export const createTreeItems = (
   // Channel folders plan through the Core instead, which also moves their deleted
   // channels.
   const ungroup = Flux.createUpdate<Tree.ContextMenuProps>({
-    name: "resources",
+    name: "folders",
     verbs: {
-      present: "ungroup",
-      past: "ungrouped",
-      participle: "ungrouping",
+      present: "delete",
+      past: "deleted",
+      participle: "deleting",
     },
     update: async ({ client, data }) => {
       const { selection } = data;
@@ -162,7 +162,7 @@ export const createTreeItems = (
     const first = resources[0];
     const rename = useRenameUnder();
     const isSingle = ids.length === 1;
-    // A closed group has unknown children, so it shows "Ungroup".
+    // A closed group has unknown children, so it shows "Delete folder only".
     const isDelete = ids.every(
       (id) => getChildren(resource.idToString(id))?.length === 0,
     );
@@ -190,7 +190,7 @@ export const createTreeItems = (
         {isSingle && hasUpdatePermission && (
           <Menu.Item itemKey="newGroup" onClick={createEmptyGroup}>
             <Icon.Group />
-            New group
+            Create folder
           </Menu.Item>
         )}
         {creators.map(
@@ -223,7 +223,7 @@ export const createTreeItems = (
         {hasDeletePermission && (parentID != null || rootID.type === "channel") && (
           <Menu.Item itemKey="ungroup" onClick={handleUngroup}>
             {ungroupIcon}
-            {isDelete ? "Delete" : "Ungroup"}
+            {isDelete ? "Delete" : `Delete ${isSingle ? "folder" : "folders"} only`}
           </Menu.Item>
         )}
         <Menu.Divider />
@@ -235,7 +235,7 @@ export const createTreeItems = (
   const TreeItem = Tree.createItem({
     useRename,
     icon: <Icon.Group />,
-    typeName: "Group",
+    typeName: "Folder",
     children,
     folder: true,
     canDrop: (props) => {

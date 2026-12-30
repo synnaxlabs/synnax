@@ -1016,18 +1016,29 @@ func (s *Symbol) resolvePath(
 		return channel, nil
 	case memberErr != nil:
 		return nil, memberErr
-	case module == nil && s.IsAmbientModule(n.Head):
+	}
+	return nil, s.undefinedPathError(ctx, n, module)
+}
+
+// undefinedPathError returns the error for the dotted name n, which names no symbol and
+// no channel. module is the module that the head of n names, or nil.
+func (s *Symbol) undefinedPathError(
+	ctx context.Context,
+	n parser.Name,
+	module *Symbol,
+) error {
+	if module == nil && s.IsAmbientModule(n.Head) {
 		// The hint names the import that the module needs.
-		return nil, codes.SymbolUndefined.Mark(
-			&UndefinedSymbolError{ctx: ctx, Name: path, scope: s},
+		return codes.SymbolUndefined.Mark(
+			&UndefinedSymbolError{ctx: ctx, Name: n.String(), scope: s},
 		)
 	}
-	return nil, codes.ChannelUndefined.Mark(&UndefinedSymbolError{
+	return codes.ChannelUndefined.Mark(&UndefinedSymbolError{
 		ctx:     ctx,
-		Name:    path,
+		Name:    n.String(),
 		scope:   s,
 		channel: true,
-		keyword: keyword,
+		keyword: n.KeywordSegment(),
 		before:  n.Before,
 	})
 }

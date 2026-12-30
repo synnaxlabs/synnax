@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/internal/key"
 	"github.com/synnaxlabs/gorp/migrate"
@@ -156,7 +157,19 @@ var _ = Describe("Storage faults", func() {
 				Namespace:  testNamespace,
 				Migrations: []gorp.Migration{m},
 			})).To(MatchError(expected))
-			Expect(gorp.Applied(db, testNamespace, m.Key())).To(BeFalse())
+			ranAgain := false
+			Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+				DB:        gorp.Wrap(kvs, gorp.WithCodec(msgpack.Codec)),
+				Namespace: testNamespace,
+				Migrations: []gorp.Migration{migrate.New(
+					m.Key(),
+					func(context.Context, gorp.Tx, alamos.Instrumentation) error {
+						ranAgain = true
+						return nil
+					},
+				)},
+			})).To(Succeed())
+			Expect(ranAgain).To(BeTrue())
 		},
 		Entry(
 			"NewEntry: an iterator error after the last row",

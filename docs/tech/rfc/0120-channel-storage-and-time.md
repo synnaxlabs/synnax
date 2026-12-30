@@ -16,7 +16,7 @@ its own. Each series names its clock, and a series whose type differs from the s
 agreed type carries a 1-byte type code. Every frame the Core sends holds the time of its
 data, unless the request marks a key untimed. A reader gets a channel's time with
 `frame.time(channel)`, and calculation inputs on two clocks pair by sample time. Each
-index channel becomes a clock at the upgrade, and the typed device links a port to a
+index channel becomes a clock at the upgrade, and the entry of a task links a port to a
 channel. Each code cite is at `main` commit `715fdee9d7f`, unless the text names a tag.
 
 ## 1 Motivation
@@ -1161,8 +1161,10 @@ continuation. A partial group from a task fails loud, as a partial index group d
   `core/pkg/service/mqtt/edge_task.go:688-698`), so a channel with no index keeps its
   own time and never takes the arrival time.
 
-**Port maps**: The phases below keep the link rule that `main` gives each channel field.
-Item 6 of the amendments to RFC 0081 below changes it later. In these phases, most typed
+**Port maps**: Phase 54 takes the port maps off the typed devices, and the entry of a
+task then holds the only link between a port and a channel (item 3 of the amendments to
+RFC 0081 below). Until then, the phases below keep the link rule that `main` gives each
+channel field, which item 6 of those amendments changes. In these phases, most typed
 devices declare `@ref kind use` with `@ref on_delete restrict`, map values included
 (`schemas/synnax/ni_device.oracle:187-207`). The read channels of the serial port, the
 TCP and WebSocket servers, the UDP socket, and the CAN bus detach
@@ -1197,8 +1199,8 @@ field of its typed device in a new schema version:
 
 **Amendments to RFC 0081:**
 
-1. **§4.1**: No typed device stores an index key, and a channel appears once across the
-   port maps of a device.
+1. **§4.1**: No typed device stores an index key or, from Phase 54 of this RFC, a
+   channel.
 2. **Task configs** (RFC 0081 Phase 22): A config holds the typed device key, ports,
    hardware facts, and scales, and no clock. Until Phase 54 of this RFC the Console
    still makes data channels.
@@ -1778,8 +1780,12 @@ a failed gate. Decisions 10, 13, 19, 29, 32, and 35 to 44 settle them.
     would make live equal history and make a fast input wait.
 13. **Running operations keep `main`'s behavior**: A history read counts from the read
     start, and live counts from its open.
-14. **Port links on the device, not in the task config**: A port keeps its channel
-    across a task delete and create, at the cost of two hops from channel to task.
+14. **Port links in the task config, not on the device**: The entry of a task is the
+    only link between a port and a channel, so one record says which channel an entry
+    uses. Cost: a port does not bring its old channel back after its task is deleted and
+    made again. The new entry gets a new channel, unless the user selects the old one.
+    Rejected: port links on the device, which keep the channel of a port across a task
+    delete and create, but need two hops from a channel to its task.
 15. **An exact lookup accepts device paths**: A string that matches a channel path and a
     device path of two channels fails and names both. Rejected: device paths that
     resolve only in search and pickers, which never break a lookup.

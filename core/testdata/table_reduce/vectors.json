@@ -1,0 +1,3986 @@
+{
+  "before": {
+    "key": "33333333-3333-4333-8333-333333333333",
+    "name": "Engine",
+    "rows": [
+      {
+        "key": "a",
+        "size": 36,
+        "cells": []
+      },
+      {
+        "key": "b",
+        "size": 36,
+        "cells": []
+      },
+      {
+        "key": "c",
+        "size": 36,
+        "cells": []
+      },
+      {
+        "key": "d",
+        "size": 36,
+        "cells": []
+      }
+    ],
+    "columns": []
+  },
+  "cases": [
+    {
+      "name": "freeze a row that is added among the frozen rows",
+      "before": {
+        "frozen_row": "b"
+      },
+      "actions": [
+        {
+          "type": "add_row",
+          "add_row": {
+            "index": 1,
+            "key": "e",
+            "size": 36,
+            "cells": {},
+            "cell_template": {
+              "key": "t",
+              "config": {
+                "variant": "text"
+              }
+            }
+          }
+        }
+      ],
+      "after": {
+        "rows": [
+          {
+            "key": "a",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "e",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "b",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "c",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "d",
+            "size": 36,
+            "cells": []
+          }
+        ],
+        "frozen_row": "b"
+      }
+    },
+    {
+      "name": "leave out a row that is added after the frozen rows",
+      "before": {
+        "frozen_row": "b"
+      },
+      "actions": [
+        {
+          "type": "add_row",
+          "add_row": {
+            "index": 2,
+            "key": "e",
+            "size": 36,
+            "cells": {},
+            "cell_template": {
+              "key": "t",
+              "config": {
+                "variant": "text"
+              }
+            }
+          }
+        }
+      ],
+      "after": {
+        "rows": [
+          {
+            "key": "a",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "b",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "e",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "c",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "d",
+            "size": 36,
+            "cells": []
+          }
+        ],
+        "frozen_row": "b"
+      }
+    },
+    {
+      "name": "end the frozen rows one earlier when the last one is removed",
+      "before": {
+        "frozen_row": "b"
+      },
+      "actions": [
+        {
+          "type": "remove_row",
+          "remove_row": {
+            "key": "b"
+          }
+        }
+      ],
+      "after": {
+        "rows": [
+          {
+            "key": "a",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "c",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "d",
+            "size": 36,
+            "cells": []
+          }
+        ],
+        "frozen_row": "a"
+      }
+    },
+    {
+      "name": "keep the last frozen row when another one is removed",
+      "before": {
+        "frozen_row": "b"
+      },
+      "actions": [
+        {
+          "type": "remove_row",
+          "remove_row": {
+            "key": "a"
+          }
+        }
+      ],
+      "after": {
+        "rows": [
+          {
+            "key": "b",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "c",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "d",
+            "size": 36,
+            "cells": []
+          }
+        ],
+        "frozen_row": "b"
+      }
+    },
+    {
+      "name": "freeze nothing when the only frozen row is removed",
+      "before": {
+        "frozen_row": "a"
+      },
+      "actions": [
+        {
+          "type": "remove_row",
+          "remove_row": {
+            "key": "a"
+          }
+        }
+      ],
+      "after": {
+        "rows": [
+          {
+            "key": "b",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "c",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "d",
+            "size": 36,
+            "cells": []
+          }
+        ],
+        "frozen_row": null
+      }
+    },
+    {
+      "name": "keep the frozen rows when a row after them is removed",
+      "before": {
+        "frozen_row": "b"
+      },
+      "actions": [
+        {
+          "type": "remove_row",
+          "remove_row": {
+            "key": "c"
+          }
+        }
+      ],
+      "after": {
+        "rows": [
+          {
+            "key": "a",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "b",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "d",
+            "size": 36,
+            "cells": []
+          }
+        ],
+        "frozen_row": "b"
+      }
+    },
+    {
+      "name": "remove the last row of a table with every row frozen",
+      "before": {
+        "frozen_row": "d"
+      },
+      "actions": [
+        {
+          "type": "remove_row",
+          "remove_row": {
+            "key": "d"
+          }
+        }
+      ],
+      "after": {
+        "rows": [
+          {
+            "key": "a",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "b",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "c",
+            "size": 36,
+            "cells": []
+          }
+        ],
+        "frozen_row": "c"
+      }
+    },
+    {
+      "name": "end the frozen rows one earlier when the last one moves out",
+      "before": {
+        "frozen_row": "b"
+      },
+      "actions": [
+        {
+          "type": "move_row",
+          "move_row": {
+            "key": "b",
+            "to": 3
+          }
+        }
+      ],
+      "after": {
+        "rows": [
+          {
+            "key": "a",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "c",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "d",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "b",
+            "size": 36,
+            "cells": []
+          }
+        ],
+        "frozen_row": "a"
+      }
+    },
+    {
+      "name": "keep the last frozen row when another one moves out",
+      "before": {
+        "frozen_row": "b"
+      },
+      "actions": [
+        {
+          "type": "move_row",
+          "move_row": {
+            "key": "a",
+            "to": 2
+          }
+        }
+      ],
+      "after": {
+        "rows": [
+          {
+            "key": "b",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "c",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "a",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "d",
+            "size": 36,
+            "cells": []
+          }
+        ],
+        "frozen_row": "b"
+      }
+    },
+    {
+      "name": "freeze nothing when the only frozen row moves out",
+      "before": {
+        "frozen_row": "a"
+      },
+      "actions": [
+        {
+          "type": "move_row",
+          "move_row": {
+            "key": "a",
+            "to": 1
+          }
+        }
+      ],
+      "after": {
+        "rows": [
+          {
+            "key": "b",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "a",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "c",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "d",
+            "size": 36,
+            "cells": []
+          }
+        ],
+        "frozen_row": null
+      }
+    },
+    {
+      "name": "freeze nothing when every frozen row moves out in one edit",
+      "before": {
+        "frozen_row": "b"
+      },
+      "actions": [
+        {
+          "type": "move_row",
+          "move_row": {
+            "key": "a",
+            "to": 3
+          }
+        },
+        {
+          "type": "move_row",
+          "move_row": {
+            "key": "b",
+            "to": 3
+          }
+        }
+      ],
+      "after": {
+        "rows": [
+          {
+            "key": "c",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "d",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "a",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "b",
+            "size": 36,
+            "cells": []
+          }
+        ],
+        "frozen_row": null
+      }
+    },
+    {
+      "name": "end the frozen rows at the row that moves to their end",
+      "before": {
+        "frozen_row": "b"
+      },
+      "actions": [
+        {
+          "type": "move_row",
+          "move_row": {
+            "key": "a",
+            "to": 1
+          }
+        }
+      ],
+      "after": {
+        "rows": [
+          {
+            "key": "b",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "a",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "c",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "d",
+            "size": 36,
+            "cells": []
+          }
+        ],
+        "frozen_row": "a"
+      }
+    },
+    {
+      "name": "end the frozen rows at the row before the last one when that one moves up",
+      "before": {
+        "frozen_row": "b"
+      },
+      "actions": [
+        {
+          "type": "move_row",
+          "move_row": {
+            "key": "b",
+            "to": 0
+          }
+        }
+      ],
+      "after": {
+        "rows": [
+          {
+            "key": "b",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "a",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "c",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "d",
+            "size": 36,
+            "cells": []
+          }
+        ],
+        "frozen_row": "a"
+      }
+    },
+    {
+      "name": "freeze a row that moves to the top",
+      "before": {
+        "frozen_row": "b"
+      },
+      "actions": [
+        {
+          "type": "move_row",
+          "move_row": {
+            "key": "c",
+            "to": 0
+          }
+        }
+      ],
+      "after": {
+        "rows": [
+          {
+            "key": "c",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "a",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "b",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "d",
+            "size": 36,
+            "cells": []
+          }
+        ],
+        "frozen_row": "b"
+      }
+    },
+    {
+      "name": "freeze a row that moves to the place of the last frozen one",
+      "before": {
+        "frozen_row": "b"
+      },
+      "actions": [
+        {
+          "type": "move_row",
+          "move_row": {
+            "key": "d",
+            "to": 1
+          }
+        }
+      ],
+      "after": {
+        "rows": [
+          {
+            "key": "a",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "d",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "b",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "c",
+            "size": 36,
+            "cells": []
+          }
+        ],
+        "frozen_row": "b"
+      }
+    },
+    {
+      "name": "freeze both rows that move in among the frozen ones in one edit",
+      "before": {
+        "frozen_row": "b"
+      },
+      "actions": [
+        {
+          "type": "move_row",
+          "move_row": {
+            "key": "c",
+            "to": 0
+          }
+        },
+        {
+          "type": "move_row",
+          "move_row": {
+            "key": "d",
+            "to": 1
+          }
+        }
+      ],
+      "after": {
+        "rows": [
+          {
+            "key": "c",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "d",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "a",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "b",
+            "size": 36,
+            "cells": []
+          }
+        ],
+        "frozen_row": "b"
+      }
+    },
+    {
+      "name": "keep the frozen rows when a row moves after them",
+      "before": {
+        "frozen_row": "b"
+      },
+      "actions": [
+        {
+          "type": "move_row",
+          "move_row": {
+            "key": "d",
+            "to": 2
+          }
+        }
+      ],
+      "after": {
+        "rows": [
+          {
+            "key": "a",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "b",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "d",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "c",
+            "size": 36,
+            "cells": []
+          }
+        ],
+        "frozen_row": "b"
+      }
+    },
+    {
+      "name": "keep every row frozen when one moves past the end",
+      "before": {
+        "frozen_row": "d"
+      },
+      "actions": [
+        {
+          "type": "move_row",
+          "move_row": {
+            "key": "a",
+            "to": 9
+          }
+        }
+      ],
+      "after": {
+        "rows": [
+          {
+            "key": "b",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "c",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "d",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "a",
+            "size": 36,
+            "cells": []
+          }
+        ],
+        "frozen_row": "a"
+      }
+    },
+    {
+      "name": "keep the key of a frozen row that the table does not have",
+      "before": {
+        "frozen_row": "z"
+      },
+      "actions": [
+        {
+          "type": "move_row",
+          "move_row": {
+            "key": "a",
+            "to": 3
+          }
+        },
+        {
+          "type": "remove_row",
+          "remove_row": {
+            "key": "b"
+          }
+        }
+      ],
+      "after": {
+        "rows": [
+          {
+            "key": "c",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "d",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "a",
+            "size": 36,
+            "cells": []
+          }
+        ],
+        "frozen_row": "z"
+      }
+    },
+    {
+      "name": "freeze no row when one moves in a table with none frozen",
+      "actions": [
+        {
+          "type": "move_row",
+          "move_row": {
+            "key": "c",
+            "to": 0
+          }
+        }
+      ],
+      "after": {
+        "rows": [
+          {
+            "key": "c",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "a",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "b",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "d",
+            "size": 36,
+            "cells": []
+          }
+        ]
+      }
+    },
+    {
+      "name": "freeze up to a row, then unfreeze",
+      "before": {
+        "frozen_row": "b"
+      },
+      "actions": [
+        {
+          "type": "set",
+          "set": {
+            "path": ["frozen_row"],
+            "value": "c"
+          }
+        },
+        {
+          "type": "remove",
+          "remove": {
+            "path": [],
+            "key": "frozen_row"
+          }
+        }
+      ],
+      "after": {
+        "frozen_row": null
+      }
+    },
+    {
+      "name": "freeze a column that is added among the frozen columns",
+      "before": {
+        "rows": [],
+        "columns": [
+          {
+            "key": "a",
+            "size": 100
+          },
+          {
+            "key": "b",
+            "size": 100
+          },
+          {
+            "key": "c",
+            "size": 100
+          },
+          {
+            "key": "d",
+            "size": 100
+          }
+        ],
+        "frozen_column": "b"
+      },
+      "actions": [
+        {
+          "type": "add_col",
+          "add_col": {
+            "index": 1,
+            "key": "e",
+            "size": 100,
+            "cells": {},
+            "cell_template": {
+              "key": "t",
+              "config": {
+                "variant": "text"
+              }
+            }
+          }
+        }
+      ],
+      "after": {
+        "columns": [
+          {
+            "key": "a",
+            "size": 100
+          },
+          {
+            "key": "e",
+            "size": 100
+          },
+          {
+            "key": "b",
+            "size": 100
+          },
+          {
+            "key": "c",
+            "size": 100
+          },
+          {
+            "key": "d",
+            "size": 100
+          }
+        ],
+        "frozen_column": "b"
+      }
+    },
+    {
+      "name": "leave out a column that is added after the frozen columns",
+      "before": {
+        "rows": [],
+        "columns": [
+          {
+            "key": "a",
+            "size": 100
+          },
+          {
+            "key": "b",
+            "size": 100
+          },
+          {
+            "key": "c",
+            "size": 100
+          },
+          {
+            "key": "d",
+            "size": 100
+          }
+        ],
+        "frozen_column": "b"
+      },
+      "actions": [
+        {
+          "type": "add_col",
+          "add_col": {
+            "index": 2,
+            "key": "e",
+            "size": 100,
+            "cells": {},
+            "cell_template": {
+              "key": "t",
+              "config": {
+                "variant": "text"
+              }
+            }
+          }
+        }
+      ],
+      "after": {
+        "columns": [
+          {
+            "key": "a",
+            "size": 100
+          },
+          {
+            "key": "b",
+            "size": 100
+          },
+          {
+            "key": "e",
+            "size": 100
+          },
+          {
+            "key": "c",
+            "size": 100
+          },
+          {
+            "key": "d",
+            "size": 100
+          }
+        ],
+        "frozen_column": "b"
+      }
+    },
+    {
+      "name": "end the frozen columns one earlier when the last one is removed",
+      "before": {
+        "rows": [],
+        "columns": [
+          {
+            "key": "a",
+            "size": 100
+          },
+          {
+            "key": "b",
+            "size": 100
+          },
+          {
+            "key": "c",
+            "size": 100
+          },
+          {
+            "key": "d",
+            "size": 100
+          }
+        ],
+        "frozen_column": "b"
+      },
+      "actions": [
+        {
+          "type": "remove_col",
+          "remove_col": {
+            "key": "b"
+          }
+        }
+      ],
+      "after": {
+        "columns": [
+          {
+            "key": "a",
+            "size": 100
+          },
+          {
+            "key": "c",
+            "size": 100
+          },
+          {
+            "key": "d",
+            "size": 100
+          }
+        ],
+        "frozen_column": "a"
+      }
+    },
+    {
+      "name": "keep the last frozen column when another one is removed",
+      "before": {
+        "rows": [],
+        "columns": [
+          {
+            "key": "a",
+            "size": 100
+          },
+          {
+            "key": "b",
+            "size": 100
+          },
+          {
+            "key": "c",
+            "size": 100
+          },
+          {
+            "key": "d",
+            "size": 100
+          }
+        ],
+        "frozen_column": "b"
+      },
+      "actions": [
+        {
+          "type": "remove_col",
+          "remove_col": {
+            "key": "a"
+          }
+        }
+      ],
+      "after": {
+        "columns": [
+          {
+            "key": "b",
+            "size": 100
+          },
+          {
+            "key": "c",
+            "size": 100
+          },
+          {
+            "key": "d",
+            "size": 100
+          }
+        ],
+        "frozen_column": "b"
+      }
+    },
+    {
+      "name": "freeze nothing when the only frozen column is removed",
+      "before": {
+        "rows": [],
+        "columns": [
+          {
+            "key": "a",
+            "size": 100
+          },
+          {
+            "key": "b",
+            "size": 100
+          },
+          {
+            "key": "c",
+            "size": 100
+          },
+          {
+            "key": "d",
+            "size": 100
+          }
+        ],
+        "frozen_column": "a"
+      },
+      "actions": [
+        {
+          "type": "remove_col",
+          "remove_col": {
+            "key": "a"
+          }
+        }
+      ],
+      "after": {
+        "columns": [
+          {
+            "key": "b",
+            "size": 100
+          },
+          {
+            "key": "c",
+            "size": 100
+          },
+          {
+            "key": "d",
+            "size": 100
+          }
+        ],
+        "frozen_column": null
+      }
+    },
+    {
+      "name": "keep the frozen columns when a column after them is removed",
+      "before": {
+        "rows": [],
+        "columns": [
+          {
+            "key": "a",
+            "size": 100
+          },
+          {
+            "key": "b",
+            "size": 100
+          },
+          {
+            "key": "c",
+            "size": 100
+          },
+          {
+            "key": "d",
+            "size": 100
+          }
+        ],
+        "frozen_column": "b"
+      },
+      "actions": [
+        {
+          "type": "remove_col",
+          "remove_col": {
+            "key": "c"
+          }
+        }
+      ],
+      "after": {
+        "columns": [
+          {
+            "key": "a",
+            "size": 100
+          },
+          {
+            "key": "b",
+            "size": 100
+          },
+          {
+            "key": "d",
+            "size": 100
+          }
+        ],
+        "frozen_column": "b"
+      }
+    },
+    {
+      "name": "remove the last column of a table with every column frozen",
+      "before": {
+        "rows": [],
+        "columns": [
+          {
+            "key": "a",
+            "size": 100
+          },
+          {
+            "key": "b",
+            "size": 100
+          },
+          {
+            "key": "c",
+            "size": 100
+          },
+          {
+            "key": "d",
+            "size": 100
+          }
+        ],
+        "frozen_column": "d"
+      },
+      "actions": [
+        {
+          "type": "remove_col",
+          "remove_col": {
+            "key": "d"
+          }
+        }
+      ],
+      "after": {
+        "columns": [
+          {
+            "key": "a",
+            "size": 100
+          },
+          {
+            "key": "b",
+            "size": 100
+          },
+          {
+            "key": "c",
+            "size": 100
+          }
+        ],
+        "frozen_column": "c"
+      }
+    },
+    {
+      "name": "end the frozen columns one earlier when the last one moves out",
+      "before": {
+        "rows": [],
+        "columns": [
+          {
+            "key": "a",
+            "size": 100
+          },
+          {
+            "key": "b",
+            "size": 100
+          },
+          {
+            "key": "c",
+            "size": 100
+          },
+          {
+            "key": "d",
+            "size": 100
+          }
+        ],
+        "frozen_column": "b"
+      },
+      "actions": [
+        {
+          "type": "move_col",
+          "move_col": {
+            "key": "b",
+            "to": 3
+          }
+        }
+      ],
+      "after": {
+        "columns": [
+          {
+            "key": "a",
+            "size": 100
+          },
+          {
+            "key": "c",
+            "size": 100
+          },
+          {
+            "key": "d",
+            "size": 100
+          },
+          {
+            "key": "b",
+            "size": 100
+          }
+        ],
+        "frozen_column": "a"
+      }
+    },
+    {
+      "name": "keep the last frozen column when another one moves out",
+      "before": {
+        "rows": [],
+        "columns": [
+          {
+            "key": "a",
+            "size": 100
+          },
+          {
+            "key": "b",
+            "size": 100
+          },
+          {
+            "key": "c",
+            "size": 100
+          },
+          {
+            "key": "d",
+            "size": 100
+          }
+        ],
+        "frozen_column": "b"
+      },
+      "actions": [
+        {
+          "type": "move_col",
+          "move_col": {
+            "key": "a",
+            "to": 2
+          }
+        }
+      ],
+      "after": {
+        "columns": [
+          {
+            "key": "b",
+            "size": 100
+          },
+          {
+            "key": "c",
+            "size": 100
+          },
+          {
+            "key": "a",
+            "size": 100
+          },
+          {
+            "key": "d",
+            "size": 100
+          }
+        ],
+        "frozen_column": "b"
+      }
+    },
+    {
+      "name": "freeze nothing when the only frozen column moves out",
+      "before": {
+        "rows": [],
+        "columns": [
+          {
+            "key": "a",
+            "size": 100
+          },
+          {
+            "key": "b",
+            "size": 100
+          },
+          {
+            "key": "c",
+            "size": 100
+          },
+          {
+            "key": "d",
+            "size": 100
+          }
+        ],
+        "frozen_column": "a"
+      },
+      "actions": [
+        {
+          "type": "move_col",
+          "move_col": {
+            "key": "a",
+            "to": 1
+          }
+        }
+      ],
+      "after": {
+        "columns": [
+          {
+            "key": "b",
+            "size": 100
+          },
+          {
+            "key": "a",
+            "size": 100
+          },
+          {
+            "key": "c",
+            "size": 100
+          },
+          {
+            "key": "d",
+            "size": 100
+          }
+        ],
+        "frozen_column": null
+      }
+    },
+    {
+      "name": "end the frozen columns at the column that moves to their end",
+      "before": {
+        "rows": [],
+        "columns": [
+          {
+            "key": "a",
+            "size": 100
+          },
+          {
+            "key": "b",
+            "size": 100
+          },
+          {
+            "key": "c",
+            "size": 100
+          },
+          {
+            "key": "d",
+            "size": 100
+          }
+        ],
+        "frozen_column": "b"
+      },
+      "actions": [
+        {
+          "type": "move_col",
+          "move_col": {
+            "key": "a",
+            "to": 1
+          }
+        }
+      ],
+      "after": {
+        "columns": [
+          {
+            "key": "b",
+            "size": 100
+          },
+          {
+            "key": "a",
+            "size": 100
+          },
+          {
+            "key": "c",
+            "size": 100
+          },
+          {
+            "key": "d",
+            "size": 100
+          }
+        ],
+        "frozen_column": "a"
+      }
+    },
+    {
+      "name": "end the frozen columns at the column before the last one when that one moves up",
+      "before": {
+        "rows": [],
+        "columns": [
+          {
+            "key": "a",
+            "size": 100
+          },
+          {
+            "key": "b",
+            "size": 100
+          },
+          {
+            "key": "c",
+            "size": 100
+          },
+          {
+            "key": "d",
+            "size": 100
+          }
+        ],
+        "frozen_column": "b"
+      },
+      "actions": [
+        {
+          "type": "move_col",
+          "move_col": {
+            "key": "b",
+            "to": 0
+          }
+        }
+      ],
+      "after": {
+        "columns": [
+          {
+            "key": "b",
+            "size": 100
+          },
+          {
+            "key": "a",
+            "size": 100
+          },
+          {
+            "key": "c",
+            "size": 100
+          },
+          {
+            "key": "d",
+            "size": 100
+          }
+        ],
+        "frozen_column": "a"
+      }
+    },
+    {
+      "name": "freeze a column that moves to the left end",
+      "before": {
+        "rows": [],
+        "columns": [
+          {
+            "key": "a",
+            "size": 100
+          },
+          {
+            "key": "b",
+            "size": 100
+          },
+          {
+            "key": "c",
+            "size": 100
+          },
+          {
+            "key": "d",
+            "size": 100
+          }
+        ],
+        "frozen_column": "b"
+      },
+      "actions": [
+        {
+          "type": "move_col",
+          "move_col": {
+            "key": "c",
+            "to": 0
+          }
+        }
+      ],
+      "after": {
+        "columns": [
+          {
+            "key": "c",
+            "size": 100
+          },
+          {
+            "key": "a",
+            "size": 100
+          },
+          {
+            "key": "b",
+            "size": 100
+          },
+          {
+            "key": "d",
+            "size": 100
+          }
+        ],
+        "frozen_column": "b"
+      }
+    },
+    {
+      "name": "freeze a column that moves to the place of the last frozen one",
+      "before": {
+        "rows": [],
+        "columns": [
+          {
+            "key": "a",
+            "size": 100
+          },
+          {
+            "key": "b",
+            "size": 100
+          },
+          {
+            "key": "c",
+            "size": 100
+          },
+          {
+            "key": "d",
+            "size": 100
+          }
+        ],
+        "frozen_column": "b"
+      },
+      "actions": [
+        {
+          "type": "move_col",
+          "move_col": {
+            "key": "d",
+            "to": 1
+          }
+        }
+      ],
+      "after": {
+        "columns": [
+          {
+            "key": "a",
+            "size": 100
+          },
+          {
+            "key": "d",
+            "size": 100
+          },
+          {
+            "key": "b",
+            "size": 100
+          },
+          {
+            "key": "c",
+            "size": 100
+          }
+        ],
+        "frozen_column": "b"
+      }
+    },
+    {
+      "name": "keep the frozen columns when a column moves after them",
+      "before": {
+        "rows": [],
+        "columns": [
+          {
+            "key": "a",
+            "size": 100
+          },
+          {
+            "key": "b",
+            "size": 100
+          },
+          {
+            "key": "c",
+            "size": 100
+          },
+          {
+            "key": "d",
+            "size": 100
+          }
+        ],
+        "frozen_column": "b"
+      },
+      "actions": [
+        {
+          "type": "move_col",
+          "move_col": {
+            "key": "d",
+            "to": 2
+          }
+        }
+      ],
+      "after": {
+        "columns": [
+          {
+            "key": "a",
+            "size": 100
+          },
+          {
+            "key": "b",
+            "size": 100
+          },
+          {
+            "key": "d",
+            "size": 100
+          },
+          {
+            "key": "c",
+            "size": 100
+          }
+        ],
+        "frozen_column": "b"
+      }
+    },
+    {
+      "name": "keep every column frozen when one moves past the end",
+      "before": {
+        "rows": [],
+        "columns": [
+          {
+            "key": "a",
+            "size": 100
+          },
+          {
+            "key": "b",
+            "size": 100
+          },
+          {
+            "key": "c",
+            "size": 100
+          },
+          {
+            "key": "d",
+            "size": 100
+          }
+        ],
+        "frozen_column": "d"
+      },
+      "actions": [
+        {
+          "type": "move_col",
+          "move_col": {
+            "key": "a",
+            "to": 9
+          }
+        }
+      ],
+      "after": {
+        "columns": [
+          {
+            "key": "b",
+            "size": 100
+          },
+          {
+            "key": "c",
+            "size": 100
+          },
+          {
+            "key": "d",
+            "size": 100
+          },
+          {
+            "key": "a",
+            "size": 100
+          }
+        ],
+        "frozen_column": "a"
+      }
+    },
+    {
+      "name": "keep the key of a frozen column that the table does not have",
+      "before": {
+        "rows": [],
+        "columns": [
+          {
+            "key": "a",
+            "size": 100
+          },
+          {
+            "key": "b",
+            "size": 100
+          },
+          {
+            "key": "c",
+            "size": 100
+          },
+          {
+            "key": "d",
+            "size": 100
+          }
+        ],
+        "frozen_column": "z"
+      },
+      "actions": [
+        {
+          "type": "move_col",
+          "move_col": {
+            "key": "a",
+            "to": 3
+          }
+        },
+        {
+          "type": "remove_col",
+          "remove_col": {
+            "key": "b"
+          }
+        }
+      ],
+      "after": {
+        "columns": [
+          {
+            "key": "c",
+            "size": 100
+          },
+          {
+            "key": "d",
+            "size": 100
+          },
+          {
+            "key": "a",
+            "size": 100
+          }
+        ],
+        "frozen_column": "z"
+      }
+    },
+    {
+      "name": "freeze no column when one moves in a table with none frozen",
+      "before": {
+        "rows": [],
+        "columns": [
+          {
+            "key": "a",
+            "size": 100
+          },
+          {
+            "key": "b",
+            "size": 100
+          },
+          {
+            "key": "c",
+            "size": 100
+          },
+          {
+            "key": "d",
+            "size": 100
+          }
+        ]
+      },
+      "actions": [
+        {
+          "type": "move_col",
+          "move_col": {
+            "key": "c",
+            "to": 0
+          }
+        }
+      ],
+      "after": {
+        "columns": [
+          {
+            "key": "c",
+            "size": 100
+          },
+          {
+            "key": "a",
+            "size": 100
+          },
+          {
+            "key": "b",
+            "size": 100
+          },
+          {
+            "key": "d",
+            "size": 100
+          }
+        ]
+      }
+    },
+    {
+      "name": "freeze up to a column, then unfreeze",
+      "before": {
+        "rows": [],
+        "columns": [
+          {
+            "key": "a",
+            "size": 100
+          },
+          {
+            "key": "b",
+            "size": 100
+          },
+          {
+            "key": "c",
+            "size": 100
+          },
+          {
+            "key": "d",
+            "size": 100
+          }
+        ],
+        "frozen_column": "b"
+      },
+      "actions": [
+        {
+          "type": "set",
+          "set": {
+            "path": ["frozen_column"],
+            "value": "c"
+          }
+        },
+        {
+          "type": "remove",
+          "remove": {
+            "path": [],
+            "key": "frozen_column"
+          }
+        }
+      ],
+      "after": {
+        "frozen_column": null
+      }
+    },
+    {
+      "name": "end the frozen rows one earlier when an erase removes the last one",
+      "before": {
+        "rows": [
+          {
+            "key": "a",
+            "size": 36,
+            "cells": [
+              {
+                "key": "ax",
+                "config": {
+                  "variant": "text",
+                  "value": "ax"
+                }
+              },
+              {
+                "key": "ay",
+                "config": {
+                  "variant": "text",
+                  "value": "ay"
+                }
+              }
+            ]
+          },
+          {
+            "key": "b",
+            "size": 36,
+            "cells": [
+              {
+                "key": "bx",
+                "config": {
+                  "variant": "text",
+                  "value": "bx"
+                }
+              },
+              {
+                "key": "by",
+                "config": {
+                  "variant": "text",
+                  "value": "by"
+                }
+              }
+            ]
+          },
+          {
+            "key": "c",
+            "size": 36,
+            "cells": [
+              {
+                "key": "cx",
+                "config": {
+                  "variant": "text",
+                  "value": "cx"
+                }
+              },
+              {
+                "key": "cy",
+                "config": {
+                  "variant": "text",
+                  "value": "cy"
+                }
+              }
+            ]
+          }
+        ],
+        "columns": [
+          {
+            "key": "x",
+            "size": 100
+          },
+          {
+            "key": "y",
+            "size": 100
+          }
+        ],
+        "frozen_row": "b",
+        "frozen_column": "x"
+      },
+      "actions": [
+        {
+          "type": "erase_cells",
+          "erase_cells": {
+            "cells": ["bx", "by"],
+            "template": {
+              "variant": "text"
+            }
+          }
+        }
+      ],
+      "after": {
+        "rows": [
+          {
+            "key": "a",
+            "size": 36,
+            "cells": [
+              {
+                "key": "ax",
+                "config": {
+                  "variant": "text",
+                  "value": "ax"
+                }
+              },
+              {
+                "key": "ay",
+                "config": {
+                  "variant": "text",
+                  "value": "ay"
+                }
+              }
+            ]
+          },
+          {
+            "key": "c",
+            "size": 36,
+            "cells": [
+              {
+                "key": "cx",
+                "config": {
+                  "variant": "text",
+                  "value": "cx"
+                }
+              },
+              {
+                "key": "cy",
+                "config": {
+                  "variant": "text",
+                  "value": "cy"
+                }
+              }
+            ]
+          }
+        ],
+        "columns": [
+          {
+            "key": "x",
+            "size": 100
+          },
+          {
+            "key": "y",
+            "size": 100
+          }
+        ],
+        "frozen_row": "a"
+      }
+    },
+    {
+      "name": "freeze nothing when an erase removes every frozen row and column",
+      "before": {
+        "rows": [
+          {
+            "key": "a",
+            "size": 36,
+            "cells": [
+              {
+                "key": "ax",
+                "config": {
+                  "variant": "text",
+                  "value": "ax"
+                }
+              },
+              {
+                "key": "ay",
+                "config": {
+                  "variant": "text",
+                  "value": "ay"
+                }
+              },
+              {
+                "key": "az",
+                "config": {
+                  "variant": "text",
+                  "value": "az"
+                }
+              }
+            ]
+          },
+          {
+            "key": "b",
+            "size": 36,
+            "cells": [
+              {
+                "key": "bx",
+                "config": {
+                  "variant": "text",
+                  "value": "bx"
+                }
+              },
+              {
+                "key": "by",
+                "config": {
+                  "variant": "text",
+                  "value": "by"
+                }
+              },
+              {
+                "key": "bz",
+                "config": {
+                  "variant": "text",
+                  "value": "bz"
+                }
+              }
+            ]
+          },
+          {
+            "key": "c",
+            "size": 36,
+            "cells": [
+              {
+                "key": "cx",
+                "config": {
+                  "variant": "text",
+                  "value": "cx"
+                }
+              },
+              {
+                "key": "cy",
+                "config": {
+                  "variant": "text",
+                  "value": "cy"
+                }
+              },
+              {
+                "key": "cz",
+                "config": {
+                  "variant": "text",
+                  "value": "cz"
+                }
+              }
+            ]
+          }
+        ],
+        "columns": [
+          {
+            "key": "x",
+            "size": 100
+          },
+          {
+            "key": "y",
+            "size": 100
+          },
+          {
+            "key": "z",
+            "size": 100
+          }
+        ],
+        "frozen_row": "a",
+        "frozen_column": "x"
+      },
+      "actions": [
+        {
+          "type": "erase_cells",
+          "erase_cells": {
+            "cells": ["ax", "ay", "az", "bx", "cx"],
+            "template": {
+              "variant": "text"
+            }
+          }
+        }
+      ],
+      "after": {
+        "rows": [
+          {
+            "key": "b",
+            "size": 36,
+            "cells": [
+              {
+                "key": "by",
+                "config": {
+                  "variant": "text",
+                  "value": "by"
+                }
+              },
+              {
+                "key": "bz",
+                "config": {
+                  "variant": "text",
+                  "value": "bz"
+                }
+              }
+            ]
+          },
+          {
+            "key": "c",
+            "size": 36,
+            "cells": [
+              {
+                "key": "cy",
+                "config": {
+                  "variant": "text",
+                  "value": "cy"
+                }
+              },
+              {
+                "key": "cz",
+                "config": {
+                  "variant": "text",
+                  "value": "cz"
+                }
+              }
+            ]
+          }
+        ],
+        "columns": [
+          {
+            "key": "y",
+            "size": 100
+          },
+          {
+            "key": "z",
+            "size": 100
+          }
+        ],
+        "frozen_row": null,
+        "frozen_column": null
+      }
+    },
+    {
+      "name": "keep the marks of merged cells when a column is added among them, whose cells have none",
+      "before": {
+        "rows": [
+          {
+            "key": "a",
+            "size": 36,
+            "cells": [
+              {
+                "key": "ax",
+                "config": {
+                  "variant": "text",
+                  "value": "Fuel"
+                },
+                "merge": "m"
+              },
+              {
+                "key": "ay",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "az",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "aw",
+                "config": {
+                  "variant": "text",
+                  "value": "Ox"
+                }
+              }
+            ]
+          },
+          {
+            "key": "b",
+            "size": 36,
+            "cells": [
+              {
+                "key": "bx",
+                "config": {
+                  "variant": "text",
+                  "value": "1"
+                }
+              },
+              {
+                "key": "by",
+                "config": {
+                  "variant": "text",
+                  "value": "2"
+                }
+              },
+              {
+                "key": "bz",
+                "config": {
+                  "variant": "text",
+                  "value": "3"
+                }
+              },
+              {
+                "key": "bw",
+                "config": {
+                  "variant": "text",
+                  "value": "4"
+                }
+              }
+            ]
+          }
+        ],
+        "columns": [
+          {
+            "key": "x",
+            "size": 100
+          },
+          {
+            "key": "y",
+            "size": 100
+          },
+          {
+            "key": "z",
+            "size": 100
+          },
+          {
+            "key": "w",
+            "size": 100
+          }
+        ]
+      },
+      "actions": [
+        {
+          "type": "add_col",
+          "add_col": {
+            "index": 1,
+            "key": "n",
+            "size": 100,
+            "cells": {
+              "a": {
+                "key": "an",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                }
+              },
+              "b": {
+                "key": "bn",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                }
+              }
+            },
+            "cell_template": {
+              "key": "t",
+              "config": {
+                "variant": "text",
+                "value": ""
+              }
+            }
+          }
+        }
+      ],
+      "after": {
+        "rows": [
+          {
+            "key": "a",
+            "size": 36,
+            "cells": [
+              {
+                "key": "ax",
+                "config": {
+                  "variant": "text",
+                  "value": "Fuel"
+                },
+                "merge": "m"
+              },
+              {
+                "key": "an",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                }
+              },
+              {
+                "key": "ay",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "az",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "aw",
+                "config": {
+                  "variant": "text",
+                  "value": "Ox"
+                }
+              }
+            ]
+          },
+          {
+            "key": "b",
+            "size": 36,
+            "cells": [
+              {
+                "key": "bx",
+                "config": {
+                  "variant": "text",
+                  "value": "1"
+                }
+              },
+              {
+                "key": "bn",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                }
+              },
+              {
+                "key": "by",
+                "config": {
+                  "variant": "text",
+                  "value": "2"
+                }
+              },
+              {
+                "key": "bz",
+                "config": {
+                  "variant": "text",
+                  "value": "3"
+                }
+              },
+              {
+                "key": "bw",
+                "config": {
+                  "variant": "text",
+                  "value": "4"
+                }
+              }
+            ]
+          }
+        ],
+        "columns": [
+          {
+            "key": "x",
+            "size": 100
+          },
+          {
+            "key": "n",
+            "size": 100
+          },
+          {
+            "key": "y",
+            "size": 100
+          },
+          {
+            "key": "z",
+            "size": 100
+          },
+          {
+            "key": "w",
+            "size": 100
+          }
+        ]
+      }
+    },
+    {
+      "name": "keep the marks of the other merged cells when a column among them is removed",
+      "before": {
+        "rows": [
+          {
+            "key": "a",
+            "size": 36,
+            "cells": [
+              {
+                "key": "ax",
+                "config": {
+                  "variant": "text",
+                  "value": "Fuel"
+                },
+                "merge": "m"
+              },
+              {
+                "key": "ay",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "az",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "aw",
+                "config": {
+                  "variant": "text",
+                  "value": "Ox"
+                }
+              }
+            ]
+          },
+          {
+            "key": "b",
+            "size": 36,
+            "cells": [
+              {
+                "key": "bx",
+                "config": {
+                  "variant": "text",
+                  "value": "1"
+                }
+              },
+              {
+                "key": "by",
+                "config": {
+                  "variant": "text",
+                  "value": "2"
+                }
+              },
+              {
+                "key": "bz",
+                "config": {
+                  "variant": "text",
+                  "value": "3"
+                }
+              },
+              {
+                "key": "bw",
+                "config": {
+                  "variant": "text",
+                  "value": "4"
+                }
+              }
+            ]
+          }
+        ],
+        "columns": [
+          {
+            "key": "x",
+            "size": 100
+          },
+          {
+            "key": "y",
+            "size": 100
+          },
+          {
+            "key": "z",
+            "size": 100
+          },
+          {
+            "key": "w",
+            "size": 100
+          }
+        ]
+      },
+      "actions": [
+        {
+          "type": "remove_col",
+          "remove_col": {
+            "key": "y"
+          }
+        }
+      ],
+      "after": {
+        "rows": [
+          {
+            "key": "a",
+            "size": 36,
+            "cells": [
+              {
+                "key": "ax",
+                "config": {
+                  "variant": "text",
+                  "value": "Fuel"
+                },
+                "merge": "m"
+              },
+              {
+                "key": "az",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "aw",
+                "config": {
+                  "variant": "text",
+                  "value": "Ox"
+                }
+              }
+            ]
+          },
+          {
+            "key": "b",
+            "size": 36,
+            "cells": [
+              {
+                "key": "bx",
+                "config": {
+                  "variant": "text",
+                  "value": "1"
+                }
+              },
+              {
+                "key": "bz",
+                "config": {
+                  "variant": "text",
+                  "value": "3"
+                }
+              },
+              {
+                "key": "bw",
+                "config": {
+                  "variant": "text",
+                  "value": "4"
+                }
+              }
+            ]
+          }
+        ],
+        "columns": [
+          {
+            "key": "x",
+            "size": 100
+          },
+          {
+            "key": "z",
+            "size": 100
+          },
+          {
+            "key": "w",
+            "size": 100
+          }
+        ]
+      }
+    },
+    {
+      "name": "keep the marks of the other merged cells when the first column is removed",
+      "before": {
+        "rows": [
+          {
+            "key": "a",
+            "size": 36,
+            "cells": [
+              {
+                "key": "ax",
+                "config": {
+                  "variant": "text",
+                  "value": "Fuel"
+                },
+                "merge": "m"
+              },
+              {
+                "key": "ay",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "az",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "aw",
+                "config": {
+                  "variant": "text",
+                  "value": "Ox"
+                }
+              }
+            ]
+          },
+          {
+            "key": "b",
+            "size": 36,
+            "cells": [
+              {
+                "key": "bx",
+                "config": {
+                  "variant": "text",
+                  "value": "1"
+                }
+              },
+              {
+                "key": "by",
+                "config": {
+                  "variant": "text",
+                  "value": "2"
+                }
+              },
+              {
+                "key": "bz",
+                "config": {
+                  "variant": "text",
+                  "value": "3"
+                }
+              },
+              {
+                "key": "bw",
+                "config": {
+                  "variant": "text",
+                  "value": "4"
+                }
+              }
+            ]
+          }
+        ],
+        "columns": [
+          {
+            "key": "x",
+            "size": 100
+          },
+          {
+            "key": "y",
+            "size": 100
+          },
+          {
+            "key": "z",
+            "size": 100
+          },
+          {
+            "key": "w",
+            "size": 100
+          }
+        ]
+      },
+      "actions": [
+        {
+          "type": "remove_col",
+          "remove_col": {
+            "key": "x"
+          }
+        }
+      ],
+      "after": {
+        "rows": [
+          {
+            "key": "a",
+            "size": 36,
+            "cells": [
+              {
+                "key": "ay",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "az",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "aw",
+                "config": {
+                  "variant": "text",
+                  "value": "Ox"
+                }
+              }
+            ]
+          },
+          {
+            "key": "b",
+            "size": 36,
+            "cells": [
+              {
+                "key": "by",
+                "config": {
+                  "variant": "text",
+                  "value": "2"
+                }
+              },
+              {
+                "key": "bz",
+                "config": {
+                  "variant": "text",
+                  "value": "3"
+                }
+              },
+              {
+                "key": "bw",
+                "config": {
+                  "variant": "text",
+                  "value": "4"
+                }
+              }
+            ]
+          }
+        ],
+        "columns": [
+          {
+            "key": "y",
+            "size": 100
+          },
+          {
+            "key": "z",
+            "size": 100
+          },
+          {
+            "key": "w",
+            "size": 100
+          }
+        ]
+      }
+    },
+    {
+      "name": "keep the mark of the last cell of a merged cell",
+      "before": {
+        "rows": [
+          {
+            "key": "a",
+            "size": 36,
+            "cells": [
+              {
+                "key": "ax",
+                "config": {
+                  "variant": "text",
+                  "value": "Fuel"
+                },
+                "merge": "m"
+              },
+              {
+                "key": "ay",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "az",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "aw",
+                "config": {
+                  "variant": "text",
+                  "value": "Ox"
+                }
+              }
+            ]
+          },
+          {
+            "key": "b",
+            "size": 36,
+            "cells": [
+              {
+                "key": "bx",
+                "config": {
+                  "variant": "text",
+                  "value": "1"
+                }
+              },
+              {
+                "key": "by",
+                "config": {
+                  "variant": "text",
+                  "value": "2"
+                }
+              },
+              {
+                "key": "bz",
+                "config": {
+                  "variant": "text",
+                  "value": "3"
+                }
+              },
+              {
+                "key": "bw",
+                "config": {
+                  "variant": "text",
+                  "value": "4"
+                }
+              }
+            ]
+          }
+        ],
+        "columns": [
+          {
+            "key": "x",
+            "size": 100
+          },
+          {
+            "key": "y",
+            "size": 100
+          },
+          {
+            "key": "z",
+            "size": 100
+          },
+          {
+            "key": "w",
+            "size": 100
+          }
+        ]
+      },
+      "actions": [
+        {
+          "type": "remove_col",
+          "remove_col": {
+            "key": "y"
+          }
+        },
+        {
+          "type": "remove_col",
+          "remove_col": {
+            "key": "z"
+          }
+        }
+      ],
+      "after": {
+        "rows": [
+          {
+            "key": "a",
+            "size": 36,
+            "cells": [
+              {
+                "key": "ax",
+                "config": {
+                  "variant": "text",
+                  "value": "Fuel"
+                },
+                "merge": "m"
+              },
+              {
+                "key": "aw",
+                "config": {
+                  "variant": "text",
+                  "value": "Ox"
+                }
+              }
+            ]
+          },
+          {
+            "key": "b",
+            "size": 36,
+            "cells": [
+              {
+                "key": "bx",
+                "config": {
+                  "variant": "text",
+                  "value": "1"
+                }
+              },
+              {
+                "key": "bw",
+                "config": {
+                  "variant": "text",
+                  "value": "4"
+                }
+              }
+            ]
+          }
+        ],
+        "columns": [
+          {
+            "key": "x",
+            "size": 100
+          },
+          {
+            "key": "w",
+            "size": 100
+          }
+        ]
+      }
+    },
+    {
+      "name": "keep the marks of merged cells when a column moves in among them",
+      "before": {
+        "rows": [
+          {
+            "key": "a",
+            "size": 36,
+            "cells": [
+              {
+                "key": "ax",
+                "config": {
+                  "variant": "text",
+                  "value": "Fuel"
+                },
+                "merge": "m"
+              },
+              {
+                "key": "ay",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "az",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "aw",
+                "config": {
+                  "variant": "text",
+                  "value": "Ox"
+                }
+              }
+            ]
+          },
+          {
+            "key": "b",
+            "size": 36,
+            "cells": [
+              {
+                "key": "bx",
+                "config": {
+                  "variant": "text",
+                  "value": "1"
+                }
+              },
+              {
+                "key": "by",
+                "config": {
+                  "variant": "text",
+                  "value": "2"
+                }
+              },
+              {
+                "key": "bz",
+                "config": {
+                  "variant": "text",
+                  "value": "3"
+                }
+              },
+              {
+                "key": "bw",
+                "config": {
+                  "variant": "text",
+                  "value": "4"
+                }
+              }
+            ]
+          }
+        ],
+        "columns": [
+          {
+            "key": "x",
+            "size": 100
+          },
+          {
+            "key": "y",
+            "size": 100
+          },
+          {
+            "key": "z",
+            "size": 100
+          },
+          {
+            "key": "w",
+            "size": 100
+          }
+        ]
+      },
+      "actions": [
+        {
+          "type": "move_col",
+          "move_col": {
+            "key": "w",
+            "to": 1
+          }
+        }
+      ],
+      "after": {
+        "rows": [
+          {
+            "key": "a",
+            "size": 36,
+            "cells": [
+              {
+                "key": "ax",
+                "config": {
+                  "variant": "text",
+                  "value": "Fuel"
+                },
+                "merge": "m"
+              },
+              {
+                "key": "aw",
+                "config": {
+                  "variant": "text",
+                  "value": "Ox"
+                }
+              },
+              {
+                "key": "ay",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "az",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              }
+            ]
+          },
+          {
+            "key": "b",
+            "size": 36,
+            "cells": [
+              {
+                "key": "bx",
+                "config": {
+                  "variant": "text",
+                  "value": "1"
+                }
+              },
+              {
+                "key": "bw",
+                "config": {
+                  "variant": "text",
+                  "value": "4"
+                }
+              },
+              {
+                "key": "by",
+                "config": {
+                  "variant": "text",
+                  "value": "2"
+                }
+              },
+              {
+                "key": "bz",
+                "config": {
+                  "variant": "text",
+                  "value": "3"
+                }
+              }
+            ]
+          }
+        ],
+        "columns": [
+          {
+            "key": "x",
+            "size": 100
+          },
+          {
+            "key": "w",
+            "size": 100
+          },
+          {
+            "key": "y",
+            "size": 100
+          },
+          {
+            "key": "z",
+            "size": 100
+          }
+        ]
+      }
+    },
+    {
+      "name": "keep the marks of merged cells when one of their columns moves out",
+      "before": {
+        "rows": [
+          {
+            "key": "a",
+            "size": 36,
+            "cells": [
+              {
+                "key": "ax",
+                "config": {
+                  "variant": "text",
+                  "value": "Fuel"
+                },
+                "merge": "m"
+              },
+              {
+                "key": "ay",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "az",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "aw",
+                "config": {
+                  "variant": "text",
+                  "value": "Ox"
+                }
+              }
+            ]
+          },
+          {
+            "key": "b",
+            "size": 36,
+            "cells": [
+              {
+                "key": "bx",
+                "config": {
+                  "variant": "text",
+                  "value": "1"
+                }
+              },
+              {
+                "key": "by",
+                "config": {
+                  "variant": "text",
+                  "value": "2"
+                }
+              },
+              {
+                "key": "bz",
+                "config": {
+                  "variant": "text",
+                  "value": "3"
+                }
+              },
+              {
+                "key": "bw",
+                "config": {
+                  "variant": "text",
+                  "value": "4"
+                }
+              }
+            ]
+          }
+        ],
+        "columns": [
+          {
+            "key": "x",
+            "size": 100
+          },
+          {
+            "key": "y",
+            "size": 100
+          },
+          {
+            "key": "z",
+            "size": 100
+          },
+          {
+            "key": "w",
+            "size": 100
+          }
+        ]
+      },
+      "actions": [
+        {
+          "type": "move_col",
+          "move_col": {
+            "key": "x",
+            "to": 3
+          }
+        }
+      ],
+      "after": {
+        "rows": [
+          {
+            "key": "a",
+            "size": 36,
+            "cells": [
+              {
+                "key": "ay",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "az",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "aw",
+                "config": {
+                  "variant": "text",
+                  "value": "Ox"
+                }
+              },
+              {
+                "key": "ax",
+                "config": {
+                  "variant": "text",
+                  "value": "Fuel"
+                },
+                "merge": "m"
+              }
+            ]
+          },
+          {
+            "key": "b",
+            "size": 36,
+            "cells": [
+              {
+                "key": "by",
+                "config": {
+                  "variant": "text",
+                  "value": "2"
+                }
+              },
+              {
+                "key": "bz",
+                "config": {
+                  "variant": "text",
+                  "value": "3"
+                }
+              },
+              {
+                "key": "bw",
+                "config": {
+                  "variant": "text",
+                  "value": "4"
+                }
+              },
+              {
+                "key": "bx",
+                "config": {
+                  "variant": "text",
+                  "value": "1"
+                }
+              }
+            ]
+          }
+        ],
+        "columns": [
+          {
+            "key": "y",
+            "size": 100
+          },
+          {
+            "key": "z",
+            "size": 100
+          },
+          {
+            "key": "w",
+            "size": 100
+          },
+          {
+            "key": "x",
+            "size": 100
+          }
+        ]
+      }
+    },
+    {
+      "name": "keep the marks of merged cells when an erase clears them",
+      "before": {
+        "rows": [
+          {
+            "key": "a",
+            "size": 36,
+            "cells": [
+              {
+                "key": "ax",
+                "config": {
+                  "variant": "text",
+                  "value": "Fuel"
+                },
+                "merge": "m"
+              },
+              {
+                "key": "ay",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "az",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "aw",
+                "config": {
+                  "variant": "text",
+                  "value": "Ox"
+                }
+              }
+            ]
+          },
+          {
+            "key": "b",
+            "size": 36,
+            "cells": [
+              {
+                "key": "bx",
+                "config": {
+                  "variant": "text",
+                  "value": "1"
+                }
+              },
+              {
+                "key": "by",
+                "config": {
+                  "variant": "text",
+                  "value": "2"
+                }
+              },
+              {
+                "key": "bz",
+                "config": {
+                  "variant": "text",
+                  "value": "3"
+                }
+              },
+              {
+                "key": "bw",
+                "config": {
+                  "variant": "text",
+                  "value": "4"
+                }
+              }
+            ]
+          }
+        ],
+        "columns": [
+          {
+            "key": "x",
+            "size": 100
+          },
+          {
+            "key": "y",
+            "size": 100
+          },
+          {
+            "key": "z",
+            "size": 100
+          },
+          {
+            "key": "w",
+            "size": 100
+          }
+        ]
+      },
+      "actions": [
+        {
+          "type": "erase_cells",
+          "erase_cells": {
+            "cells": ["ax", "ay", "az"],
+            "template": {
+              "variant": "text",
+              "value": ""
+            }
+          }
+        }
+      ],
+      "after": {
+        "rows": [
+          {
+            "key": "a",
+            "size": 36,
+            "cells": [
+              {
+                "key": "ax",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "ay",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "az",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "aw",
+                "config": {
+                  "variant": "text",
+                  "value": "Ox"
+                }
+              }
+            ]
+          },
+          {
+            "key": "b",
+            "size": 36,
+            "cells": [
+              {
+                "key": "bx",
+                "config": {
+                  "variant": "text",
+                  "value": "1"
+                }
+              },
+              {
+                "key": "by",
+                "config": {
+                  "variant": "text",
+                  "value": "2"
+                }
+              },
+              {
+                "key": "bz",
+                "config": {
+                  "variant": "text",
+                  "value": "3"
+                }
+              },
+              {
+                "key": "bw",
+                "config": {
+                  "variant": "text",
+                  "value": "4"
+                }
+              }
+            ]
+          }
+        ],
+        "columns": [
+          {
+            "key": "x",
+            "size": 100
+          },
+          {
+            "key": "y",
+            "size": 100
+          },
+          {
+            "key": "z",
+            "size": 100
+          },
+          {
+            "key": "w",
+            "size": 100
+          }
+        ]
+      }
+    },
+    {
+      "name": "keep the marks of merged cells when a covered cell gets content",
+      "before": {
+        "rows": [
+          {
+            "key": "a",
+            "size": 36,
+            "cells": [
+              {
+                "key": "ax",
+                "config": {
+                  "variant": "text",
+                  "value": "Fuel"
+                },
+                "merge": "m"
+              },
+              {
+                "key": "ay",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "az",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "aw",
+                "config": {
+                  "variant": "text",
+                  "value": "Ox"
+                }
+              }
+            ]
+          },
+          {
+            "key": "b",
+            "size": 36,
+            "cells": [
+              {
+                "key": "bx",
+                "config": {
+                  "variant": "text",
+                  "value": "1"
+                }
+              },
+              {
+                "key": "by",
+                "config": {
+                  "variant": "text",
+                  "value": "2"
+                }
+              },
+              {
+                "key": "bz",
+                "config": {
+                  "variant": "text",
+                  "value": "3"
+                }
+              },
+              {
+                "key": "bw",
+                "config": {
+                  "variant": "text",
+                  "value": "4"
+                }
+              }
+            ]
+          }
+        ],
+        "columns": [
+          {
+            "key": "x",
+            "size": 100
+          },
+          {
+            "key": "y",
+            "size": 100
+          },
+          {
+            "key": "z",
+            "size": 100
+          },
+          {
+            "key": "w",
+            "size": 100
+          }
+        ]
+      },
+      "actions": [
+        {
+          "type": "set_cell",
+          "set_cell": {
+            "cell": {
+              "key": "ay",
+              "config": {
+                "variant": "text",
+                "value": "New"
+              }
+            }
+          }
+        }
+      ],
+      "after": {
+        "rows": [
+          {
+            "key": "a",
+            "size": 36,
+            "cells": [
+              {
+                "key": "ax",
+                "config": {
+                  "variant": "text",
+                  "value": "Fuel"
+                },
+                "merge": "m"
+              },
+              {
+                "key": "ay",
+                "config": {
+                  "variant": "text",
+                  "value": "New"
+                },
+                "merge": "m"
+              },
+              {
+                "key": "az",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "aw",
+                "config": {
+                  "variant": "text",
+                  "value": "Ox"
+                }
+              }
+            ]
+          },
+          {
+            "key": "b",
+            "size": 36,
+            "cells": [
+              {
+                "key": "bx",
+                "config": {
+                  "variant": "text",
+                  "value": "1"
+                }
+              },
+              {
+                "key": "by",
+                "config": {
+                  "variant": "text",
+                  "value": "2"
+                }
+              },
+              {
+                "key": "bz",
+                "config": {
+                  "variant": "text",
+                  "value": "3"
+                }
+              },
+              {
+                "key": "bw",
+                "config": {
+                  "variant": "text",
+                  "value": "4"
+                }
+              }
+            ]
+          }
+        ],
+        "columns": [
+          {
+            "key": "x",
+            "size": 100
+          },
+          {
+            "key": "y",
+            "size": 100
+          },
+          {
+            "key": "z",
+            "size": 100
+          },
+          {
+            "key": "w",
+            "size": 100
+          }
+        ]
+      }
+    },
+    {
+      "name": "merge cells, then unmerge one of them",
+      "before": {
+        "rows": [
+          {
+            "key": "a",
+            "size": 36,
+            "cells": [
+              {
+                "key": "ax",
+                "config": {
+                  "variant": "text",
+                  "value": "Fuel"
+                },
+                "merge": "m"
+              },
+              {
+                "key": "ay",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "az",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "aw",
+                "config": {
+                  "variant": "text",
+                  "value": "Ox"
+                }
+              }
+            ]
+          },
+          {
+            "key": "b",
+            "size": 36,
+            "cells": [
+              {
+                "key": "bx",
+                "config": {
+                  "variant": "text",
+                  "value": "1"
+                }
+              },
+              {
+                "key": "by",
+                "config": {
+                  "variant": "text",
+                  "value": "2"
+                }
+              },
+              {
+                "key": "bz",
+                "config": {
+                  "variant": "text",
+                  "value": "3"
+                }
+              },
+              {
+                "key": "bw",
+                "config": {
+                  "variant": "text",
+                  "value": "4"
+                }
+              }
+            ]
+          }
+        ],
+        "columns": [
+          {
+            "key": "x",
+            "size": 100
+          },
+          {
+            "key": "y",
+            "size": 100
+          },
+          {
+            "key": "z",
+            "size": 100
+          },
+          {
+            "key": "w",
+            "size": 100
+          }
+        ]
+      },
+      "actions": [
+        {
+          "type": "set",
+          "set": {
+            "path": ["rows", "b", "cells", "bx", "merge"],
+            "value": "n"
+          }
+        },
+        {
+          "type": "set",
+          "set": {
+            "path": ["rows", "b", "cells", "by", "merge"],
+            "value": "n"
+          }
+        },
+        {
+          "type": "remove",
+          "remove": {
+            "path": ["rows", "b", "cells", "by"],
+            "key": "merge"
+          }
+        }
+      ],
+      "after": {
+        "rows": [
+          {
+            "key": "a",
+            "size": 36,
+            "cells": [
+              {
+                "key": "ax",
+                "config": {
+                  "variant": "text",
+                  "value": "Fuel"
+                },
+                "merge": "m"
+              },
+              {
+                "key": "ay",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "az",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "aw",
+                "config": {
+                  "variant": "text",
+                  "value": "Ox"
+                }
+              }
+            ]
+          },
+          {
+            "key": "b",
+            "size": 36,
+            "cells": [
+              {
+                "key": "bx",
+                "config": {
+                  "variant": "text",
+                  "value": "1"
+                },
+                "merge": "n"
+              },
+              {
+                "key": "by",
+                "config": {
+                  "variant": "text",
+                  "value": "2"
+                }
+              },
+              {
+                "key": "bz",
+                "config": {
+                  "variant": "text",
+                  "value": "3"
+                }
+              },
+              {
+                "key": "bw",
+                "config": {
+                  "variant": "text",
+                  "value": "4"
+                }
+              }
+            ]
+          }
+        ],
+        "columns": [
+          {
+            "key": "x",
+            "size": 100
+          },
+          {
+            "key": "y",
+            "size": 100
+          },
+          {
+            "key": "z",
+            "size": 100
+          },
+          {
+            "key": "w",
+            "size": 100
+          }
+        ]
+      }
+    }
+  ]
+}

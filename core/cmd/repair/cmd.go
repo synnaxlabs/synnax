@@ -286,6 +286,8 @@ func list(w io.Writer, rep cesium.Report) error {
 			r := rep.Rebuilt[i]
 			return []any{r.Key, r.Segment, r.Samples, int64(r.Bytes), r.TimeRange}
 		})
+	t.add("Channels with samples whose unit is lost", "CHANNEL", len(rep.LostUnits),
+		func(i int) []any { return []any{rep.LostUnits[i]} })
 	t.addLeft(rep)
 	t.add("Files to set aside", "CHANNEL\tFILE\tBYTES\tREASON",
 		len(rep.Unrecovered), func(i int) []any {

@@ -79,17 +79,14 @@ const takesNone = (shape: json.Shape, message: icd.Message): boolean => {
  * topic, read. The topic reads one ICD: that of the message that a shape chose last,
  * else the one that fits best. A shape with no choice in that ICD reads the message
  * that fits it best there, unless two fit equally.
- * @param stored - The keys of the messages that the device stores channels for at the
- * topic.
  */
 export const findReading = (
   shapes: json.Shape[],
-  stored: ReadonlySet<icd.MessageKey>,
   { icds, home }: Candidates,
   choices: Choices,
 ): Reading => {
-  const source = { shapes: shapes.map((s) => ICD.Reuse.shapeOf(s)), stored };
-  const { reading, candidates } = ICD.Reuse.find(source, icds, home);
+  const reused = shapes.map((s) => ICD.Reuse.shapeOf(s));
+  const { reading, candidates } = ICD.Reuse.find(reused, icds, home);
   const reusable = (i: number, message: icd.Message): boolean =>
     ICD.Reuse.isReusable(shapes[i], ICD.jsonFields(message)) &&
     shapes.every((other, j) => j === i || takesNone(other, message));
@@ -97,7 +94,7 @@ export const findReading = (
   const listed = icds.filter(({ key }) => keys.includes(key));
   const options = shapes.map((_, i) =>
     listed.flatMap(({ key, name, messages }) =>
-      ICD.Reuse.fitsOf(source.shapes[i], messages, stored)
+      ICD.Reuse.fitsOf(reused[i], messages)
         .filter(({ message }) => reusable(i, message))
         .map((fit) => ({ icd: key, name, fit })),
     ),
@@ -169,12 +166,9 @@ const isKindReusable = (
  * message of the topic. Its documents can read a message of the ICD of the topic that
  * the topic does not read, when the message would take them and no other documents. A
  * kind reads its choice, else the message that fits it best, unless two fit equally.
- * @param stored - The keys of the messages that the device stores channels for at the
- * topic.
  */
 export const findKinds = (
   shapes: json.Shape[],
-  stored: ReadonlySet<icd.MessageKey>,
   { icd: held, messages: reads }: HeldTopic,
   choices: Choices,
 ): Reading => {
@@ -186,10 +180,10 @@ export const findKinds = (
         isKindReusable(shapes, i, m, reads) &&
         ICD.Reuse.isReusable(shape, ICD.jsonFields(m)),
     );
-    const source = { shapes: [ICD.Reuse.shapeOf(shape)], stored };
-    const tied = ICD.Reuse.find(source, [{ ...held, messages }]).candidates.at(0)
+    const reused = ICD.Reuse.shapeOf(shape);
+    const tied = ICD.Reuse.find([reused], [{ ...held, messages }]).candidates.at(0)
       ?.fits[0].length;
-    const options = ICD.Reuse.fitsOf(source.shapes[0], messages, stored).map((fit) => ({
+    const options = ICD.Reuse.fitsOf(reused, messages).map((fit) => ({
       icd: held.key,
       name: held.name,
       fit,

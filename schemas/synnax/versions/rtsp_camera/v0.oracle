@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "schemas/synnax/versions/channel/v2"
 import "schemas/synnax/versions/group/v1"
 import "schemas/synnax/versions/project/v4"
 import "schemas/synnax/versions/rack/v3"
@@ -38,24 +37,6 @@ Auth union on type {
     }
 
     @doc value  "holds the credentials that the Core connects to a camera with."
-    @go marshal
-}
-
-Read struct {
-    key     string = create {
-        @doc value "uniquely identifies the binding within the camera."
-    }
-    path    string      {
-        @doc value """
-            is the path of one stream of the camera, with its query, such as
-            /Streaming/Channels/101.
-        """
-    }
-    channel channel.Key {
-        @doc value "is the channel that holds the frames of the stream."
-    }
-
-    @doc value  "binds a stream of a camera to a channel."
     @go marshal
 }
 
@@ -99,9 +80,6 @@ Camera struct {
     }
     auth      Auth = none {
         @doc value "holds the credentials that the Core connects to the camera with."
-    }
-    reads     Read[] = [] {
-        @doc value "bind the streams that read tasks receive to channels."
     }
     status    Status?       {
         @doc value  "is the current connection status of the camera."

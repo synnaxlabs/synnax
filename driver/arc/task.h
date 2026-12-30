@@ -53,6 +53,7 @@
 #include "driver/common/common.h"
 #include "driver/common/last_stored.h"
 #include "driver/common/status.h"
+#include "driver/common/units.h"
 #include "driver/control/state.h"
 #include "driver/errors/errors.h"
 #include "driver/pipeline/acquisition.h"
@@ -798,6 +799,20 @@ class Task final : public task::Task {
             auto streamed = calc.streamed(this->task.runtime->read_channels);
             auto dependencies = calc.dependencies();
             const auto channels = calc.channels();
+            // A channel that the Arc streams already keeps the unit that it has.
+            std::vector<::arc::types::ChannelKey> added;
+            std::ranges::set_difference(
+                streamed,
+                this->streamed,
+                std::back_inserter(added)
+            );
+            synnax::framer::Units units;
+            if (!added.empty()) {
+                const auto [added_channels, units_err] = this->client->channels
+                                                             .retrieve(added);
+                if (units_err) return units_err;
+                units = common::units_of(added_channels);
+            }
             // The calculator goes out before the channels change, so that a frame of
             // the new channels never reaches the old calculator.
             std::unique_ptr<Calculator> retired;
@@ -810,7 +825,8 @@ class Task final : public task::Task {
                 this->task.has_reloaded.store(true, std::memory_order_release);
             }
             if (streamed != this->streamed) {
-                if (const auto set_err = this->task.control->set_channels(streamed)) {
+                if (const auto set_err = this->task.control
+                                             ->set_channels(streamed, units)) {
                     this->restore(std::move(unused));
                     return set_err;
                 }
@@ -1315,25 +1331,27 @@ public:
                 );
             }
             auto source = std::make_unique<Source>(*task);
+            synnax::framer::WriterConfig writer_cfg{
+                .channels = task->runtime->write_channels,
+                .authorities = std::move(initial_authorities),
+                .subject = subject,
+                .mode = common::data_saving_writer_mode(cfg.data_saving_disabled),
+                .time_groups = task->runtime->time_groups,
+                .data_types = task->runtime->data_types,
+                .on_late = [task_ptr = task.get(), name = task_meta.name](
+                               const synnax::framer::LateSamples &l
+                           ) {
+                    if (task_ptr->late->add(l)) return;
+                    LOG_EVERY_N_SEC(WARNING, 60)
+                        << "[arc] " << name
+                        << " has late samples with the unknown outcome "
+                        << static_cast<std::int32_t>(l.outcome);
+                },
+            };
+            common::name_units(writer_cfg, channels);
             task->acquisition = std::make_unique<pipeline::Acquisition>(
                 writer_factory,
-                synnax::framer::WriterConfig{
-                    .channels = task->runtime->write_channels,
-                    .authorities = std::move(initial_authorities),
-                    .subject = subject,
-                    .mode = common::data_saving_writer_mode(cfg.data_saving_disabled),
-                    .time_groups = task->runtime->time_groups,
-                    .data_types = task->runtime->data_types,
-                    .on_late =
-                        [task_ptr = task.get(),
-                         name = task_meta.name](const synnax::framer::LateSamples &l) {
-                            if (task_ptr->late->add(l)) return;
-                            LOG_EVERY_N_SEC(WARNING, 60)
-                                << "[arc] " << name
-                                << " has late samples with the unknown outcome "
-                                << static_cast<std::int32_t>(l.outcome);
-                        },
-                },
+                std::move(writer_cfg),
                 std::move(source),
                 x::breaker::default_config("arc_acquisition"),
                 "arc_acquisition",
@@ -1342,10 +1360,14 @@ public:
         }
         if (!task->runtime->read_channels.empty()) {
             auto sink = std::make_unique<Sink>(*task);
+            auto streamed = task->calculator.streamed(task->runtime->read_channels);
+            const auto [channels, ch_err] = ctx->client->channels.retrieve(streamed);
+            if (ch_err) return {nullptr, ch_err};
             task->control = std::make_unique<pipeline::Control>(
                 streamer_factory,
                 synnax::framer::StreamerConfig{
-                    .channels = task->calculator.streamed(task->runtime->read_channels),
+                    .channels = std::move(streamed),
+                    .units = common::units_of(channels),
                 },
                 std::move(sink),
                 x::breaker::default_config("arc_control"),

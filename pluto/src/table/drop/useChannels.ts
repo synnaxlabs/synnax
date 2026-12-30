@@ -14,16 +14,14 @@ import { Channel } from "@/channel";
 import { Synnax } from "@/synnax";
 import type { ConfirmLosses } from "@/table/change";
 import { planOf, type PlanOptions } from "@/table/drop/plan";
-import { useTextWidth } from "@/table/fit";
-import { useRead, useSingleDispatch } from "@/table/queries";
-
-// The widest that a column gets for a name, in px. A longer name wraps.
-const MAX_WIDTH = 280;
+import { useNameWidth } from "@/table/drop/useNameWidth";
+import { Merge } from "@/table/merge";
+import { useRead } from "@/table/queries";
 
 export interface UseChannelsParams {
   /** Without it, a drop does nothing. */
   confirm?: ConfirmLosses;
-  /** Receives the cells that a drop changed. */
+  /** Receives the cells that a drop changed, with all of each merged cell. */
   onDrop: (cells: string[]) => void;
 }
 
@@ -40,8 +38,8 @@ export const useChannels = ({
 ) => void) => {
   const client = Synnax.use();
   const getCurrent = useRead();
-  const dispatch = useSingleDispatch();
-  const textWidth = useTextWidth();
+  const dispatch = Merge.useDispatch();
+  const widthOf = useNameWidth();
   const handleError = Status.useErrorHandler();
   return (keys, options) =>
     handleError(async () => {
@@ -54,8 +52,6 @@ export const useChannels = ({
         keys.flatMap((k) => retrieved.get(k) ?? []),
       );
       if (entries.length === 0) return;
-      const widthOf: PlanOptions["widthOf"] = (config) =>
-        Math.min(MAX_WIDTH, textWidth(config));
       const plan = () => {
         const current = getCurrent();
         return current == null
@@ -67,6 +63,8 @@ export const useChannels = ({
       const final = plan();
       if (final == null) return;
       dispatch(final.actions);
-      onDrop(final.cells.map(({ key }) => key));
+      const cells = final.cells.map(({ key }) => key);
+      const merges = Merge.mergesOf(getCurrent() ?? { rows: [] });
+      onDrop(Merge.allOf(merges, cells));
     }, "Failed to drop channels");
 };

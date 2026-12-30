@@ -177,4 +177,47 @@ var _ = Describe("Sync of a writer with many groups", func() {
 			Expect(w.Close(ctx)).To(And(fails...))
 		},
 	)
+
+	It("Should report the loss of a failed takeover when a Close ends it early", func(
+		ctx SpecContext,
+	) {
+		commit(ctx, 1)
+		// The first groups hold every place of the Sync, so it does not reach the last.
+		last := data[groups-1]
+		hold := calls.Hold(func(c *testutil.Call) bool {
+			return !syncsIn(last)(c) && slices.ContainsFunc(
+				data,
+				func(key cesium.ChannelKey) bool { return syncsIn(key)(c) },
+			)
+		})
+		synced := make(chan error, 1)
+		go func() { synced <- w.Sync(ctx) }()
+		Eventually(hold.Held).Should(BeClosed())
+		errDisk := errors.New("the last group failed")
+		calls.Add(
+			syncsIn(last),
+			func(*testutil.Call, func() error) error { return errDisk },
+		)
+		next := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Start:      2 * telem.SecondTS,
+			Types:      map[cesium.ChannelKey]telem.DataType{last: telem.Int64T},
+			Groups:     []cesium.Group{{Keys: []cesium.ChannelKey{last}}},
+			Inheriting: true,
+		}))
+		Expect(db.Takeover(ctx, w, next, last)).To(SatisfyAll(
+			MatchError(errDisk),
+			beMarked(cesium.ErrTakeoverRefused),
+		))
+		Expect(stored(ctx, db, last)).To(BeEmpty())
+		closed := make(chan error, 1)
+		go func() { closed <- w.Close(ctx) }()
+		// Only while a Close runs does a broken writer let SyncClock pass.
+		Eventually(func() error {
+			return w.SyncClock(ctx, GenerateChannelKey())
+		}).Should(Succeed())
+		hold.Release()
+		Eventually(synced).Should(Receive(MatchError(errDisk)))
+		Eventually(closed).Should(Receive(MatchError(errDisk)))
+		Expect(next.Close(ctx)).To(Succeed())
+	})
 })

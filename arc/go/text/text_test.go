@@ -10079,7 +10079,7 @@ time.wait(duration=500ms) -> output`
 				f0 := MustBeOK(register.Inputs.Get("f0"))
 				Expect(f0.Value).To(Equal(int64(0)))
 				Expect(edgeInto(inter, register.Key, "f0")).To(BeFalse(),
-					"the initial param must stay unedged so reset restores it")
+					"the initial param must have no edge so reset restores it")
 				init := initOf(inter, register)
 				Expect(init.Type).To(HavePrefix("expression_"))
 				Expect(init.Inputs).To(BeEmpty())

@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, DisconnectedError, lineplot } from "@synnaxlabs/client";
-import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
@@ -65,27 +64,25 @@ const BADGE_CLASS = CSS.BE("line-plot", "x-time-badge");
 
 // Key 0 means no X channel: each Y channel plots against its own time.
 const TIME_OPTION = (
-  <Flex.Box className={CSS.BE("line-plot", "x-time")} full="x">
-    <Select.Item<channel.Key>
-      itemKey={0}
-      textValue="Time"
-      label={
-        <>
-          Time
-          <Input.AutoBadge className={BADGE_CLASS} />
-        </>
-      }
-    >
-      <Icon.Time />
-      <Text.Text>
+  <Select.Item<channel.Key>
+    itemKey={0}
+    textValue="Time"
+    label={
+      <>
         Time
         <Input.AutoBadge className={BADGE_CLASS} />
-      </Text.Text>
-      <Select.ItemDescription>
-        Automatically uses each channel's time. Best for most needs.
-      </Select.ItemDescription>
-    </Select.Item>
-  </Flex.Box>
+      </>
+    }
+  >
+    <Icon.Time />
+    <Text.Text>
+      Time
+      <Input.AutoBadge className={BADGE_CLASS} />
+    </Text.Text>
+    <Select.ItemDescription>
+      Automatically uses each channel's time. Best for most needs.
+    </Select.ItemDescription>
+  </Select.Item>
 );
 
 export const XAxisChannelSelect = ({

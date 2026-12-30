@@ -21,7 +21,9 @@
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/series.h"
 
+#include "driver/common/data_types.h"
 #include "driver/common/input.h"
+#include "driver/common/units.h"
 
 namespace driver::common {
 /// @brief adds the channels that save readings to cfg. Each joins the time group of the
@@ -34,7 +36,8 @@ add_raw_channels(synnax::framer::WriterConfig &cfg, const std::vector<Input> &in
         if (!in.raw_ch.has_value()) continue;
         const auto &raw = *in.raw_ch;
         cfg.channels.push_back(raw.key);
-        cfg.data_types.try_emplace(raw.key, raw.data_type);
+        name_data_types(cfg, {raw});
+        name_units(cfg, {raw});
         if (raw.is_virtual) continue;
         for (auto &group: cfg.time_groups)
             if (std::ranges::find(group, in.ch.key) != group.end()) {

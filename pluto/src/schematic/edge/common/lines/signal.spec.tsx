@@ -60,7 +60,7 @@ const glyphs = (g: SVGGElement): Array<{ x: number; y: number; angle: number }> 
 
 const LABEL: Lines.Label = {
   text: "Signal",
-  size: 10,
+  look: { size: 10, weight: 400 },
   at: { x: 200, y: -6 },
   angle: 0,
   along: 0.5,

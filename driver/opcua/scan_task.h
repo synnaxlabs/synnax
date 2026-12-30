@@ -239,9 +239,8 @@ private:
     set_statuses(std::vector<::synnax::opcua::server::Status> &statuses) const;
 
     /// @brief checks the health of a server and sets its status. Connects only when
-    /// no task received a reply from the server since the last check, to pin the server
-    /// certificate of a secured server that trusts the first one, or to resolve its
-    /// parked bindings.
+    /// no task received a reply from the server since the last check, or to pin the
+    /// server certificate of a secured server that trusts the first one.
     /// @param certificates saves the certificate to pin.
     /// @returns the error that the status reports, for the log.
     [[nodiscard]] x::errors::Error check_health(
@@ -249,14 +248,6 @@ private:
         ServerCertificates &certificates,
         ::synnax::opcua::server::Status &status
     );
-
-    /// @brief moves each parked binding of server to the node ID that names its
-    /// namespace by URI, one dispatch per binding.
-    /// @returns a description of each binding that stays parked, or an empty string.
-    [[nodiscard]] std::string resolve(
-        const ::synnax::opcua::server::Server &server,
-        connection::Pool::Connection &conn
-    ) const;
 
     /// @brief issues the next Driver certificate when renewal is due, offers it to
     /// each server once a day, and switches to it when every server accepts it.

@@ -54,7 +54,7 @@ func Parse(
 	if str := parser.StringTerminal(literal); str != nil {
 		return ParseString(str.GetText(), targetType)
 	}
-	if series := literal.SeriesLiteral(); series != nil {
+	if literal.SeriesLiteral() != nil {
 		return ParsedValue{}, codes.InvalidLiteral.Errorf(
 			"series literals not supported for default values",
 		)
