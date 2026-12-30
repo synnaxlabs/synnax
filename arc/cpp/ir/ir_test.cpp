@@ -634,6 +634,20 @@ TEST(IRTest, testIRToStringMultipleEntriesTreeIndentation) {
     ASSERT_NE(str.find("n2.output => n1.input"), std::string::npos);
 }
 
+/// @brief it should tell the variable node of a channel alias from other nodes
+TEST(IRTest, testHoldsChannel) {
+    Node n;
+    n.type = "variable";
+    ASSERT_FALSE(holds_channel(n));
+    n.outputs.push_back(types::Param{.name = "output"});
+    n.outputs[0].type.kind = types::Kind::U32;
+    ASSERT_FALSE(holds_channel(n));
+    n.outputs[0].type.kind = types::Kind::Chan;
+    ASSERT_TRUE(holds_channel(n));
+    n.type = "constant";
+    ASSERT_FALSE(holds_channel(n));
+}
+
 /// @brief it should stream Handle via operator<<
 TEST(IRTest, testHandleStreamOperator) {
     const Handle h("node_a", "output");

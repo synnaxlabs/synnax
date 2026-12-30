@@ -79,6 +79,9 @@ class Scheduler {
         size_t target_idx;
         /// @brief edge only fires when the source output is truthy.
         bool conditional;
+        /// @brief the target holds the channel of an alias. It runs as soon as the
+        /// source changes, so no later node reads the old channel.
+        bool binding;
     };
 
     /// @brief a gated scope that an output activates.
@@ -425,11 +428,23 @@ private:
         this->visited_flags[n.idx] = 1;
         const bool forced = stratum_idx == 0 && (!n.entry || !n.fired);
         if (!forced && !this->changed_flags[n.idx] && !n.self_changed) return;
+        this->run(n);
+    }
+
+    /// @brief executes n and consumes its pending changes.
+    void run(Node &n) {
         this->changed_flags[n.idx] = 0;
         n.self_changed = false;
         n.fired = true;
         this->curr_node = n.idx;
         n.node->next(this->ctx);
+    }
+
+    /// @brief executes n while the current node is still in its own next().
+    void run_nested(Node &n) {
+        const auto curr = this->curr_node;
+        this->run(n);
+        this->curr_node = curr;
     }
 
     /// @brief clears self-changed and fired and calls reset on m's node. A once
@@ -686,6 +701,10 @@ private:
             this->marked_flags[out.mark_handle_idx] = 1;
         for (const auto &edge: out.edges)
             if (!edge.conditional || truthy) {
+                if (edge.binding) {
+                    this->run_nested(this->nodes[edge.target_idx]);
+                    continue;
+                }
                 this->changed_flags[edge.target_idx] = 1;
                 // A self-mark never unsettles its own pass; it would loop forever.
                 if (edge.target_idx != this->curr_node &&
@@ -888,7 +907,11 @@ private:
                 edge.source.param
             );
             src_node.outputs[out_idx].edges.push_back(
-                Scheduler::OutEdge{tgt, edge.kind == ir::EdgeKind::Conditional}
+                Scheduler::OutEdge{
+                    .target_idx = tgt,
+                    .conditional = edge.kind == ir::EdgeKind::Conditional,
+                    .binding = ir::holds_channel(this->s->prog.nodes[tgt]),
+                }
             );
         }
     }

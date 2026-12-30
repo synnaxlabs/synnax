@@ -119,6 +119,8 @@ can use the name of a standard library function, such as `min`.
   and indexed assignment work only in a function.
 - `=` on a channel name variable points it at a different channel of the same type. `=`
   on a read-only variable gives it a new expression.
+- In a stage, `=` on a channel name variable takes effect when the stage starts, before
+  the flows of the stage run. The place of the line in the stage does not matter.
 
 <Divider.Divider x />
 

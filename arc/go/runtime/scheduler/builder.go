@@ -242,14 +242,15 @@ func (b *builder) build(prog ir.IR) *Scheduler {
 		if !ok {
 			continue
 		}
+		out := outEdge{
+			targetIdx:   target,
+			conditional: edge.Kind == ir.EdgeKindConditional,
+		}
+		if prog.Nodes[target].HoldsChannel() {
+			out.binding = b.nodes[edge.Target.Node]
+		}
 		oIdx := b.getOrCreateOutput(src, edge.Source.Param)
-		src.outputs[oIdx].edges = append(
-			src.outputs[oIdx].edges,
-			outEdge{
-				targetIdx:   target,
-				conditional: edge.Kind == ir.EdgeKindConditional,
-			},
-		)
+		src.outputs[oIdx].edges = append(src.outputs[oIdx].edges, out)
 	}
 	s := &Scheduler{
 		changedFlags: make([]uint8, len(prog.Nodes)),

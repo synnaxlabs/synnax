@@ -4921,6 +4921,7 @@ func lowerStage(
 		nodes   []ir.Node
 		edges   []ir.Edge
 		members []ir.Member
+		rebinds []ir.Member
 	)
 
 	var exits *[]ir.Transition
@@ -4935,16 +4936,35 @@ func lowerStage(
 		if !ok {
 			return ir.Scope{}, nil, nil, false
 		}
-		members = append(members, itemMembers...)
+		// The items of a stage run at the same time, so an alias names its new channel
+		// before any other item uses it.
+		if rebindsAlias(ctx, item) {
+			rebinds = append(rebinds, itemMembers...)
+		} else {
+			members = append(members, itemMembers...)
+		}
 		nodes = append(nodes, itemNodes...)
 		edges = append(edges, itemEdges...)
 	}
 
-	members = append(scopeVarMembers(stageScope, shell), members...)
+	members = slices.Concat(scopeVarMembers(stageScope, shell), rebinds, members)
 	if len(members) > 0 {
 		scope.Strata = []ir.Members{members}
 	}
 	return scope, nodes, edges, true
+}
+
+// rebindsAlias reports whether item points a channel alias at another channel.
+func rebindsAlias(
+	ctx acontext.Context[parser.IStageDeclarationContext],
+	item parser.IBodyItemContext,
+) bool {
+	assign := item.Assignment()
+	if assign == nil {
+		return false
+	}
+	sym, err := ctx.Scope.ResolveName(ctx, parser.AssignmentName(assign))
+	return err == nil && sym.Type.Kind == types.KindChan && sym.SourceID != nil
 }
 
 // lowerStageItem lowers one item of a stage body to its members, nodes, and edges.

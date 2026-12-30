@@ -27,6 +27,9 @@ type outEdge struct {
 	targetIdx int
 	// conditional means the edge only fires when the source output is truthy.
 	conditional bool
+	// binding is the target when it holds the channel of an alias, otherwise nil. It
+	// runs as soon as the source changes, so no later node reads the old channel.
+	binding *node
 }
 
 // outputResolved is the per-output propagation table built at construction
@@ -299,11 +302,23 @@ func (s *Scheduler) executeMember(stratumIdx int, m *member) {
 	if !forced && s.changedFlags[n.idx] == 0 && !n.selfChanged {
 		return
 	}
+	s.run(n)
+}
+
+// run executes n and consumes its pending changes.
+func (s *Scheduler) run(n *node) {
 	s.changedFlags[n.idx] = 0
 	n.selfChanged = false
 	n.fired = true
 	s.currNode = n
 	n.Next(s.nodeCtx)
+}
+
+// runNested executes n while the current node is still in its own Next.
+func (s *Scheduler) runNested(n *node) {
+	curr := s.currNode
+	s.run(n)
+	s.currNode = curr
 }
 
 // evaluateTransitions fires the first transition of the active step whose `on` handle
@@ -479,6 +494,10 @@ func (s *Scheduler) markChanged(outputIdx int) {
 	}
 	for _, edge := range out.edges {
 		if !edge.conditional || truthy {
+			if edge.binding != nil {
+				s.runNested(edge.binding)
+				continue
+			}
 			s.changedFlags[edge.targetIdx] = 1
 			// A self-mark never unsettles its own pass; it would loop forever.
 			if edge.targetIdx != s.currNode.idx &&

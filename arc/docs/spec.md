@@ -261,7 +261,10 @@ A variable's kind is inferred from its initializer:
   write is rejected; reassigning with `=` rebinds the expression rather than replacing a
   value.
 - **Channel read/write**: a bare channel reference (`c := valve_cmd`). Reads and writes
-  the channel; `=` rebinds it to another channel of the same type.
+  the channel; `=` rebinds it to another channel of the same type. In a stage, the
+  rebind happens before any other item of the stage runs, wherever its line is. With
+  `c = vent_cmd` in the stage, `2 -> c` writes only `vent_cmd`, above or below that
+  line.
 - **Stage or sequence**: the name or a call of a top-level sequence or stage
   (`fill_a := fill(10, valve_a)`). The variable
   [names one copy of it](#members-of-a-stage-or-sequence).

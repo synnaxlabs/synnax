@@ -45,6 +45,13 @@ inline bool is_entry_node(const IR &ir, const Node &n) {
     return ir.edges_to(n.key).empty() && n.channels.read.empty();
 }
 
+/// @brief reports whether n is the variable node of a channel alias, which holds the
+/// key of the channel that the alias names now.
+inline bool holds_channel(const Node &n) {
+    return n.type == "variable" && !n.outputs.empty() &&
+           n.outputs[0].type.kind == types::Kind::Chan;
+}
+
 /// @brief reports whether n is an entry node that initializes a stateful
 /// variable. A once node fires on the first activation of its scope only.
 inline bool is_once_node(const IR &ir, const Node &n) {
