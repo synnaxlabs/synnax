@@ -16,7 +16,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -720,7 +719,7 @@ var _ = Describe("Frozen part keep", func() {
 	// Part 1 holds the records of keys 1 and 2 until switch 5 drops it.
 	stamps := []telem.TimeStamp{telem.SecondTS, 2 * telem.SecondTS}
 	var (
-		mem    xfs.FS
+		mem    *fstestutil.Interceptor
 		clock  *timetestutil.Clock
 		watch  cesium.Option
 		taken  *heads
@@ -728,8 +727,6 @@ var _ = Describe("Frozen part keep", func() {
 		stop   func()
 		iter   *cesium.Iterator
 		faults chan error
-		// removed is false to fail the next removal of partFile.
-		removed *atomic.Bool
 	)
 	writeAt := func(
 		ctx SpecContext,
@@ -749,13 +746,10 @@ var _ = Describe("Frozen part keep", func() {
 		taken.await(generation)
 	}
 	BeforeEach(func(ctx SpecContext) {
-		mem, faults, removed = xfs.NewMem(), make(chan error, 4), &atomic.Bool{}
-		removed.Store(true)
+		mem, faults = fstestutil.Intercept(xfs.NewMem()), make(chan error, 4)
 		clock = timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
 		watch, taken = watchHeads()
-		db = openParted(ctx, failRemoveOnceFS{
-			FS: mem, name: partFile, err: fstestutil.ErrFault, failed: removed,
-		}, clock,
+		db = openParted(ctx, mem, clock,
 			watch,
 			cesium.WithChunkSize(2),
 			cesium.WithErrorHandler(func(err error) { faults <- err }),
@@ -841,7 +835,9 @@ var _ = Describe("Frozen part keep", func() {
 	})
 
 	Context("when the removal of the part fails", func() {
-		BeforeEach(func() { removed.Store(false) })
+		BeforeEach(func() {
+			failNext(mem, removeOf(partFile), fstestutil.ErrFault)
+		})
 
 		It("Should report the failure, and remove the part at the next Open",
 			func(ctx SpecContext) {
