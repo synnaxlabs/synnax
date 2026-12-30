@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -193,7 +194,8 @@ type SetByKeyOrNameRequest struct {
 type SetByKeyOrNameResponse struct {
 	// Key is the key of the upserted status.
 	Key status.Key `json:"key"`
-	// MultipleMatches reports whether multiple statuses matched by name.
+	// MultipleMatches reports whether more than one status that the subject can
+	// retrieve or update matched by name.
 	MultipleMatches bool `json:"multiple_matches"`
 }
 
@@ -206,7 +208,8 @@ func (r SetByKeyOrNameResponse) Returned() []resource.ID {
 }
 
 // SetByKeyOrName upserts a status by key or by name. A name matches only the statuses
-// that rights allow the subject to retrieve or update.
+// that rights allow the subject to retrieve or update. When only other statuses have
+// the name, it returns an error that wraps access.ErrDenied and names no status.
 func (s *Service) SetByKeyOrName(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -225,10 +228,20 @@ func (s *Service) SetByKeyOrName(
 	}
 	retrievable := rights.Allowed(access.ActionRetrieve)
 	updatable := rights.Allowed(access.ActionUpdate)
+	named := len(matches) > 0
 	matches = slices.DeleteFunc(matches, func(st status.Status[any]) bool {
 		id := status.ResourceID(st.Key)
 		return st.Key != req.KeyOrName && !retrievable(id) && !updatable(id)
 	})
+	if named && len(matches) == 0 {
+		// The subject could not match a new status either, so each set would create one
+		// more status with the name.
+		return SetByKeyOrNameResponse{}, access.Denied(
+			auth.GetSubject(ctx),
+			access.ActionUpdate,
+			resource.ID{Type: resource.TypeStatus},
+		)
+	}
 	st, newer := status.SetTarget(
 		matches,
 		req.KeyOrName,

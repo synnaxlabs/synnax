@@ -603,27 +603,40 @@ var _ = Describe("Service.SetByKeyOrName", func() {
 			Expect(set(ctx)).To(Equal(apistatus.SetByKeyOrNameResponse{Key: keys[1]}))
 		})
 
-		It("Should create a status when the subject can retrieve no match", func(
+		It(
+			"Should deny a set that matches only statuses the subject cannot retrieve",
+			func(ctx SpecContext) {
+				grantOn(ctx, u.ResourceID(),
+					[]access.Action{access.ActionCreate},
+					statusTypeOnly)
+				Expect(set(ctx)).Error().To(SatisfyAll(
+					MatchError(access.ErrDenied),
+					Not(MatchError(ContainSubstring(keys[0]))),
+					Not(MatchError(ContainSubstring(keys[1]))),
+				))
+				Expect(messageOf(ctx, keys[0])).To(Equal("first"))
+				Expect(messageOf(ctx, keys[1])).To(Equal("second"))
+			},
+		)
+
+		It("Should create one status for a subject that can only create", func(
 			ctx SpecContext,
 		) {
 			grantOn(ctx, u.ResourceID(),
 				[]access.Action{access.ActionCreate},
 				statusTypeOnly)
+			name = "api_names_" + uuid.New().String()
 			res := MustSucceed(set(ctx))
-			Expect(keys).ToNot(ContainElement(res.Key))
-			Expect(res.MultipleMatches).To(BeFalse())
-			Expect(messageOf(ctx, keys[0])).To(Equal("first"))
-			Expect(messageOf(ctx, keys[1])).To(Equal("second"))
-		})
-
-		It("Should name no status that the subject cannot retrieve in an error", func(
-			ctx SpecContext,
-		) {
 			Expect(set(ctx)).Error().To(SatisfyAll(
 				MatchError(access.ErrDenied),
-				Not(MatchError(ContainSubstring(keys[0]))),
-				Not(MatchError(ContainSubstring(keys[1]))),
+				Not(MatchError(ContainSubstring(res.Key))),
 			))
+			var found []status.Status[any]
+			Expect(statusSvc.NewRetrieve[any]().
+				Where(status.MatchNames[any](name)).
+				Entries(&found).
+				Exec(ctx, db)).To(Succeed())
+			Expect(found).To(ConsistOf(HaveField("Key", res.Key)))
 		})
 	})
 
