@@ -7,10 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Draws the icons of the tray from the Synnax mark: `node scripts/icons.ts`. Each image
-// holds the frames of `Frame` in `src-tauri/src/tray.rs`, side by side.
+// Draws the icons of the tray, the Core, and the Driver from the Synnax mark, on macOS:
+// `node scripts/icons.ts`. Each image of the tray holds the frames of `Frame` in
+// `src-tauri/src/tray.rs`, side by side.
 
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { webkit } from "playwright";
@@ -102,4 +105,83 @@ for (const { name, size, color, tinted } of SHEETS) {
     omitBackground: true,
   });
 }
+
+interface Tile {
+  /** The colors at the top and the bottom of the tile. */
+  fill: [string, string];
+  mark: string;
+  /** Sets a light tile apart from a light background. */
+  edge?: string;
+}
+
+const CORE: Tile = {
+  fill: ["#ffffff", "#e6eaf0"],
+  mark: "url(#mark)",
+  edge: "#b9c0ca",
+};
+const DRIVER: Tile = { fill: ["#43c06c", "#1c7a3f"], mark: "white" };
+
+/** Draws a tile with the size and place that the icon of the Console has. */
+const tile = async ({ fill, mark, edge }: Tile, size: number): Promise<Buffer> => {
+  // The edge stays visible in the smallest images.
+  const width = Math.max(8, 768 / size);
+  await page.setViewportSize({ width: size, height: size });
+  await page.setContent(`
+    <style>body { margin: 0; } svg { display: block; }</style>
+    <svg viewBox="0 0 1024 1024" width="${size}" height="${size}">
+      <linearGradient id="fill" x2="0" y2="1">
+        <stop stop-color="${fill[0]}"/><stop offset="1" stop-color="${fill[1]}"/>
+      </linearGradient>
+      <linearGradient id="mark" gradientUnits="userSpaceOnUse" x1="163" y1="29" x2="38" y2="162">
+        <stop stop-color="#2696ec"/><stop offset="1" stop-color="#342692"/>
+      </linearGradient>
+      <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#fill)"/>
+      ${edge == null ? "" : `<rect x="${100 + width / 2}" y="${100 + width / 2}" width="${824 - width}" height="${824 - width}" rx="${186 - width / 2}" fill="none" stroke="${edge}" stroke-width="${width}"/>`}
+      <path d="${MARK}" fill="${mark}" transform="translate(229.6 246.9) scale(2.8)"/>
+    </svg>`);
+  return await page.screenshot({ omitBackground: true });
+};
+
+/** Writes a Windows icon, which is a list of PNG images behind a small header. */
+const writeICO = async (icon: Tile, path: string): Promise<void> => {
+  const sizes = [16, 24, 32, 48, 64, 256];
+  const header = Buffer.alloc(6 + 16 * sizes.length);
+  header.writeUInt16LE(1, 2);
+  header.writeUInt16LE(sizes.length, 4);
+  const images: Buffer[] = [];
+  let offset = header.length;
+  for (const [i, size] of sizes.entries()) {
+    const image = await tile(icon, size);
+    const entry = 6 + 16 * i;
+    // A size of 256 does not fit in a byte, and 0 stands for it.
+    header.writeUInt8(size % 256, entry);
+    header.writeUInt8(size % 256, entry + 1);
+    header.writeUInt16LE(1, entry + 4);
+    header.writeUInt16LE(32, entry + 6);
+    header.writeUInt32LE(image.length, entry + 8);
+    header.writeUInt32LE(offset, entry + 12);
+    offset += image.length;
+    images.push(image);
+  }
+  writeFileSync(path, Buffer.concat([header, ...images]));
+};
+
+const writeICNS = async (icon: Tile, path: string): Promise<void> => {
+  const parent = mkdtempSync(join(tmpdir(), "icons-"));
+  const dir = join(parent, "icon.iconset");
+  mkdirSync(dir);
+  for (const size of [16, 32, 128, 256, 512]) {
+    const name = `icon_${size}x${size}`;
+    writeFileSync(join(dir, `${name}.png`), await tile(icon, size));
+    writeFileSync(join(dir, `${name}@2x.png`), await tile(icon, 2 * size));
+  }
+  execFileSync("iconutil", ["--convert", "icns", "--output", path, dir]);
+  rmSync(parent, { recursive: true });
+};
+
+const ICONS = join(ROOT, "src-tauri/icons");
+await writeICNS(CORE, join(ICONS, "icon.icns"));
+await writeICO(CORE, join(ICONS, "icon.ico"));
+writeFileSync(join(ICONS, "icon.png"), await tile(CORE, 256));
+await writeICO(DRIVER, join(ROOT, "../driver/icon.ico"));
 await browser.close();
