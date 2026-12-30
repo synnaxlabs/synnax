@@ -65,7 +65,10 @@ func open(ctx context.Context, node testutil.Node) Core {
 		DB:         node.DB,
 		ClusterKey: node.Identity.Key,
 		Layer: MustOpenContext(layer.Open(ctx, node, service.LayerConfig{
-			RootCredentials: auth.Credentials{Username: "root", Password: "p"},
+			RootCredentials: auth.Credentials{
+				Username: "root",
+				Password: "synnax-password",
+			},
 		})),
 		Errors: api.NewErrorCodec(),
 	}

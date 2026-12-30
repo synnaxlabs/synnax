@@ -290,16 +290,10 @@ func (s *sender) arrive(
 	}
 }
 
-func (s *sender) rename(ctx context.Context, names map[channel.Key]string) {
+func (s *sender) rename(ctx context.Context, key channel.Key, name string) {
 	GinkgoHelper()
-	keys := channel.Keys(lo.Keys(names))
 	Expect(s.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		return s.Channel.NewWriter(tx).RenameMany(
-			ctx,
-			keys,
-			lo.Map(keys, func(key channel.Key, _ int) string { return names[key] }),
-			false,
-		)
+		return s.Channel.NewWriter(tx).Rename(ctx, key, name, false)
 	})).To(Succeed())
 }
 
@@ -354,7 +348,7 @@ var _ = Describe("Copy", func() {
 		stop := here.start(ctx, t)
 		here.arrive(ctx, other, keys, 1)
 		stop()
-		here.rename(ctx, map[channel.Key]string{keys[1]: "p_04"})
+		here.rename(ctx, keys[1], "p_04")
 		written := make(chan channel.Key, 10)
 		disconnect := other.Channel.Observe().OnChange(
 			func(_ context.Context, r gorp.TxReader[channel.Key, *channel.Channel]) {
@@ -451,7 +445,7 @@ var _ = Describe("Copy", func() {
 			ctx SpecContext,
 		) {
 			before := writerOf(ctx, keys[0])
-			here.rename(ctx, map[channel.Key]string{keys[0]: "p_04"})
+			here.rename(ctx, keys[0], "p_04")
 			apply(ctx, keys[1], channel.SetPayload{
 				Path: []string{"description"}, Value: "Fuel",
 			})
@@ -543,7 +537,7 @@ var _ = Describe("Copy", func() {
 		) {
 			before := writerOf(ctx, keys[0])
 			added := here.channels(ctx, &tanks.Key, "t_01")
-			here.rename(ctx, map[channel.Key]string{added[0]: "t_02"})
+			here.rename(ctx, added[0], "t_02")
 			Consistently(writerOf).WithArguments(ctx, keys[0]).
 				WithTimeout(500 * time.Millisecond).
 				Should(Equal(before))
