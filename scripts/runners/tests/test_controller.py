@@ -436,7 +436,7 @@ class TestMain:
         client = Core()
         aws = Interrupted()
         role = {"Role": {"RoleId": "AROA"}}
-        monkeypatch.setattr(aws.iam, "get_role", lambda *, RoleName: role)
+        monkeypatch.setattr(aws.iam, "get_role", lambda **_: role)
         registry = tmp_path / "registry.json"
         with pytest.raises(KeyboardInterrupt):
             main(
