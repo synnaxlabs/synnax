@@ -1555,6 +1555,22 @@ describe("Select", () => {
       );
     });
 
+    it("should keep the cards of a row at the same height", async () => {
+      const { getByRole } = await renderThemed(
+        <Select.Buttons value={1} onChange={() => {}} variant="card">
+          <Select.Item itemKey={1}>One</Select.Item>
+          <Select.Item itemKey={2}>
+            <Text.Text>Two</Text.Text>
+            <Text.Text>Description</Text.Text>
+          </Select.Item>
+        </Select.Buttons>,
+      );
+      const [short, tall] = getByRole("button").elements();
+      expect(short.getBoundingClientRect().height).toBe(
+        tall.getBoundingClientRect().height,
+      );
+    });
+
     it("should rest an unchosen card half a gray step above the page", async () => {
       const button = await renderButtons("card");
       const card = button("A much longer second option");
