@@ -32,10 +32,13 @@ from synnax.task.client import (
 )
 from synnax.task.source import (
     Place,
+    Refit,
     SourceChange,
     SourceChanges,
     SourceMove,
     SourceNeed,
+    SourceNote,
+    Unfit,
 )
 from synnax.task.types_gen import (
     TYPE_RESOURCE_ID,
@@ -76,6 +79,7 @@ __all__ = [
     "Place",
     "Protocol",
     "ReadConfig",
+    "Refit",
     "RemovePayload",
     "ScanConfig",
     "SetPayload",
@@ -83,6 +87,7 @@ __all__ = [
     "SourceChanges",
     "SourceMove",
     "SourceNeed",
+    "SourceNote",
     "StartConfig",
     "StarterStopperMixin",
     "Status",
@@ -90,6 +95,7 @@ __all__ = [
     "Tare",
     "TareMixin",
     "Task",
+    "Unfit",
     "Where",
     "WhereInput",
     "assign_keys",
