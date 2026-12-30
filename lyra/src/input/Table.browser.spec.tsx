@@ -1525,6 +1525,46 @@ describe("Input.Table", () => {
       );
     });
 
+    it("should cover the rows under the line in a scroll area with padding", async () => {
+      const value = Array.from({ length: 60 }, (_, i) => [i, i]);
+      const { container } = await renderThemed(
+        <div style={{ height: 300, overflowY: "auto", paddingBottom: "6rem" }}>
+          <Input.Table value={value} onChange={() => {}} cellStatus={markScaled}>
+            {COLUMNS}
+          </Input.Table>
+        </div>,
+      );
+      const scroller = container.querySelector<HTMLElement>("[style*='300px']");
+      if (scroller == null) throw new Error("There is no scroll area");
+      const status = screen.getByText("Scaled 1: Duplicate value");
+      const under = (): Element | null => {
+        const { left } = status.getBoundingClientRect();
+        const { bottom } = scroller.getBoundingClientRect();
+        return document.elementFromPoint(left + 20, bottom - 3);
+      };
+      expect(under()?.closest("table")).toBeNull();
+      cell("Raw", "40").focus();
+      await waitFor(() => expect(scroller.scrollTop).toBeGreaterThan(0));
+      expect(cell("Raw", "40").getBoundingClientRect().bottom).toBeLessThanOrEqual(
+        status.getBoundingClientRect().top,
+      );
+    });
+
+    it("should add no height under the line", async () => {
+      const { container } = await renderThemed(
+        <div style={{ height: 300, overflowY: "auto" }}>
+          <Input.Table value={[[1, 10]]} onChange={() => {}} cellStatus={markScaled}>
+            {COLUMNS}
+          </Input.Table>
+        </div>,
+      );
+      const scroller = container.querySelector<HTMLElement>("[style*='300px']");
+      if (scroller == null) throw new Error("There is no scroll area");
+      expect(screen.getByText("Scaled 1: Duplicate value")).toBeTruthy();
+      scroller.style.height = `${scroller.firstElementChild?.clientHeight ?? 0}px`;
+      expect(scroller.scrollHeight).toBe(scroller.clientHeight);
+    });
+
     it("should keep focus in a cell whose status comes and goes", () => {
       const onChange = vi.fn();
       const { rerender } = render(
