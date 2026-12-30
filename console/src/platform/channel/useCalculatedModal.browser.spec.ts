@@ -193,6 +193,7 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
     await openModal();
     const body = getBySelector(document, ".lyra-modal__body");
     expect(body.scrollHeight).toBe(body.clientHeight);
+    expect(body.scrollWidth).toBe(body.clientWidth);
   });
 
   describe("operation selection", () => {
