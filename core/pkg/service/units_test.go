@@ -92,15 +92,16 @@ var _ = Describe("Units on screens", func() {
 		GinkgoHelper()
 		Expect(node.DB.WithTx(ctx, f)).To(Succeed())
 	}
-	// setUnits gives each number on the schematic and the table the unit that a person
-	// picks.
-	setUnits := func(ctx context.Context, unit string) {
+	// pickBar gives each number on the schematic and the table the unit bar, as a
+	// person
+	// who picks it does.
+	pickBar := func(ctx context.Context) {
 		GinkgoHelper()
 		inTx(ctx, func(tx gorp.Tx) error {
 			set := func(path ...string) schematic.Action {
 				return schematic.NewSetAction(schematic.SetPayload{
 					Path:  append([]string{"nodes"}, append(path, "units")...),
-					Value: unit,
+					Value: "bar",
 				})
 			}
 			if _, err := l.Schematic.NewWriter(tx).Apply(ctx, sch.Key,
@@ -113,7 +114,7 @@ var _ = Describe("Units on screens", func() {
 			cell := func(key string) table.Action {
 				return table.NewSetAction(table.SetPayload{
 					Path:  []string{"rows", "r", "cells", key, "config", "units"},
-					Value: unit,
+					Value: "bar",
 				})
 			}
 			_, err := l.Table.NewWriter(tx).
@@ -222,9 +223,7 @@ var _ = Describe("Units on screens", func() {
 			channel.LabelUnitPayload{Key: channel.UnlabeledUnit, Unit: text},
 		)
 	}
-	set := func(text string) channel.Action {
-		return channel.NewSetUnitAction(channel.SetUnitPayload{Unit: text})
-	}
+	setPSI := channel.NewSetUnitAction(channel.SetUnitPayload{Unit: "psi"})
 
 	DescribeTable("Should keep each number when its channel gets its first unit",
 		func(ctx SpecContext, act channel.Action, unit string) {
@@ -232,7 +231,7 @@ var _ = Describe("Units on screens", func() {
 			expectScreens(ctx, unit)
 			expectAxis(ctx, "")
 		},
-		Entry("from a set", set("psi"), "psi"),
+		Entry("from a set", setPSI, "psi"),
 		Entry("from a label", label("psi"), "psi"),
 		Entry("of another quantity than the screens name", label("V"), "V"),
 		Entry("that Synnax does not know", label("widgets"), "widgets"),
@@ -256,7 +255,7 @@ var _ = Describe("Units on screens", func() {
 		ctx SpecContext,
 	) {
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := dispatchIn(ctx, tx, set("psi")); err != nil {
+			if err := dispatchIn(ctx, tx, setPSI); err != nil {
 				return err
 			}
 			change := func(table string, derived bool) OmegaMatcher {
@@ -278,7 +277,7 @@ var _ = Describe("Units on screens", func() {
 		ctx SpecContext,
 	) {
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := dispatchIn(ctx, tx, set("psi")); err != nil {
+			if err := dispatchIn(ctx, tx, setPSI); err != nil {
 				return err
 			}
 			return errors.New("the commit failed")
@@ -302,7 +301,7 @@ var _ = Describe("Units on screens", func() {
 		ctx SpecContext,
 	) {
 		Expect(dispatch(ctx, label("psi"))).To(Succeed())
-		setUnits(ctx, "bar")
+		pickBar(ctx)
 		setAxisUnits(ctx, "bar")
 		Expect(dispatch(ctx, label("kPa"))).To(Succeed())
 		expectScreens(ctx, "bar")
@@ -346,7 +345,7 @@ var _ = Describe("Units on screens", func() {
 		func(ctx SpecContext, before, expected string) {
 			if before != "" {
 				Expect(dispatch(ctx, label(before))).To(Succeed())
-				setUnits(ctx, "bar")
+				pickBar(ctx)
 			}
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return l.Channel.NewWriter(tx).Delete(ctx, key, false)
@@ -374,14 +373,14 @@ var _ = Describe("Units on screens", func() {
 			Expect(l.Close(ctx)).To(Succeed())
 			l = MustSucceed(layer.Open(ctx, node))
 		}
-		Expect(dispatch(ctx, set("psi"))).To(Succeed())
+		Expect(dispatch(ctx, setPSI)).To(Succeed())
 		// The unit came while a unit on a screen was only text.
-		setUnits(ctx, "bar")
+		pickBar(ctx)
 		forgetApplied(ctx, node.DB, "Composition", "v63_adopt_channel_units")
 		reopen()
 		expectScreens(ctx, "psi")
 		By("Picking another unit, which converts from now on")
-		setUnits(ctx, "bar")
+		pickBar(ctx)
 		reopen()
 		expectScreens(ctx, "bar")
 	})
