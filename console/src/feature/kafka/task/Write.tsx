@@ -9,7 +9,7 @@
 
 import "@/feature/kafka/task/Task.css";
 
-import { channel, DisconnectedError, type icd, kafka } from "@synnaxlabs/client";
+import { DisconnectedError, type icd, kafka } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { useExclusiveCallback } from "@synnaxlabs/lyra/hooks";

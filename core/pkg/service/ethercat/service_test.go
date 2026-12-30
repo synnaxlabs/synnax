@@ -972,11 +972,15 @@ var _ = Describe("Service", func() {
 				ch["key"] = "a"
 				off := entryAt("b", "slave", 0x6000)
 				off["disabled"] = true
-				missing := entryAt("c", "none", 0x6000)
+				missing := entryAt("c", "el1008", 0x6000)
 				missing["disabled"] = true
 				key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
 					"channels": []any{ch, off, missing, entryAt("d", "slave", 0x6000)},
 				}))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.Slaves.NewWriter(tx).
+						Delete(ctx, device.TypedKey("el1008"))
+				})).To(Succeed())
 				found := MustSucceed(svc.Read.Slots(ctx, db, key))
 				Expect(found).To(HaveLen(4))
 				Expect(found[0].Name).To(BeEmpty())

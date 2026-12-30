@@ -12,8 +12,6 @@ import { Form } from "@synnaxlabs/lyra/form";
 import { type closedBounds, deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-import type { Device } from "@/feature/ni/device";
-import type { PortKind } from "@/feature/ni/task/ports";
 import { Scale } from "@/platform/scale";
 import type { Task } from "@/platform/task";
 
@@ -33,8 +31,6 @@ export interface InputScalingProps<C extends InputChannel> {
   rawPath: deep.Target<scale.RawReadings | undefined>;
   /** The path of the task's channels. */
   channelsPath: deep.Target<C[]>;
-  device?: Device.View;
-  kind: PortKind<C>;
   /** @returns the symbol of the unit that the input reads in. */
   unitOf: (channel: C) => string | undefined;
   /** @returns the readings that the input expects. */
@@ -47,8 +43,6 @@ export const InputScaling = <C extends InputChannel>({
   scalePath,
   rawPath,
   channelsPath,
-  device,
-  kind,
   unitOf,
   rangeOf,
 }: InputScalingProps<C>): ReactElement => {

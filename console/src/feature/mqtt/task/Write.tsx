@@ -82,10 +82,9 @@ const TargetItem = (props: Tree.ItemRenderProps<string>) => (
 
 interface PaneProps<T> {
   path: deep.Path<T>;
-  deviceName: string;
 }
 
-const SparkplugTargetPane = ({ path, deviceName }: PaneProps<SparkplugWriteTarget>) => {
+const SparkplugTargetPane = ({ path }: PaneProps<SparkplugWriteTarget>) => {
   const target = PForm.useFieldValue(path);
   const { set } = PForm.useContext();
   const { command } = target;
@@ -209,7 +208,7 @@ interface TargetPaneProps
     PaneProps<WriteTarget>,
     Pick<PlainTargetPaneProps, "onAddField" | "created"> {}
 
-const TargetPane: FC<TargetPaneProps> = ({ path, deviceName, onAddField, created }) => {
+const TargetPane: FC<TargetPaneProps> = ({ path, onAddField, created }) => {
   const type = PForm.useFieldValue(path.type);
   return (
     <Flex.Box y grow empty className={CSS.BE("details", "form")}>
@@ -220,10 +219,7 @@ const TargetPane: FC<TargetPaneProps> = ({ path, deviceName, onAddField, created
           created={created}
         />
       ) : (
-        <SparkplugTargetPane
-          path={deep.variant(path, "type", "sparkplug")}
-          deviceName={deviceName}
-        />
+        <SparkplugTargetPane path={deep.variant(path, "type", "sparkplug")} />
       )}
     </Flex.Box>
   );
@@ -362,7 +358,6 @@ const Targets = ({
         <TargetPane
           key={target.key}
           path={root.config.targets[target.key]}
-          deviceName={device.name}
           created={created}
           onAddField={onAddField}
         />

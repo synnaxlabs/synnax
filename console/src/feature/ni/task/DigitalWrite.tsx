@@ -29,7 +29,6 @@ import {
   type DigitalWriteSchemas,
   type DOChannel,
 } from "@/feature/ni/task/types";
-import { useChannelDevice } from "@/feature/ni/task/usePort";
 import { Task } from "@/platform/task";
 
 const root = deep.path<Task.Values<DigitalWriteSchemas>>();

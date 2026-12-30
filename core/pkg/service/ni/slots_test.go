@@ -14,7 +14,6 @@ import (
 	"maps"
 	"strconv"
 
-	"github.com/google/uuid"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
@@ -277,8 +276,8 @@ var _ = Describe("Slots", func() {
 		ctx SpecContext,
 	) {
 		found := MustSucceed(slots(ctx, svc.DigitalRead,
-			map[string]any{"key": "a"},
-			map[string]any{"key": "b", "name": "door"},
+			map[string]any{"key": "a", "device": nil},
+			map[string]any{"key": "b", "device": nil, "name": "door"},
 			map[string]any{"key": "c", "device": stand.Key.String(), "line": 3},
 		))
 		Expect(found).To(HaveLen(3))
@@ -296,15 +295,21 @@ var _ = Describe("Slots", func() {
 	})
 
 	It("Should name a disabled entry when its device is there", func(ctx SpecContext) {
-		found := MustSucceed(slots(ctx, svc.DigitalRead,
-			map[string]any{"key": "a", "disabled": true},
-			map[string]any{
-				"key": "b", "disabled": true, "device": uuid.New().String(),
+		gone := createDevice(ctx, "Dev2", new("gone"))
+		key := MustSucceed(tasks.Create(ctx, svc.DigitalRead, msgpack.EncodedJSON{
+			"channels": []map[string]any{
+				{"key": "a", "disabled": true},
+				{"key": "b", "disabled": true, "device": gone.Key.String()},
+				{
+					"key": "c", "disabled": true, "device": stand.Key.String(),
+					"line": 3,
+				},
 			},
-			map[string]any{
-				"key": "c", "disabled": true, "device": stand.Key.String(), "line": 3,
-			},
-		))
+		}))
+		Expect(env.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Devices.NewWriter(tx).Delete(ctx, gone.Key)
+		})).To(Succeed())
+		found := MustSucceed(svc.DigitalRead.Slots(ctx, env.DB, key))
 		Expect(found).To(HaveExactElements(
 			HaveField("Name", BeEmpty()),
 			HaveField("Name", BeEmpty()),

@@ -1500,16 +1500,12 @@ var _ = Describe("Service", func() {
 			t := readTask(createDevice(ctx, id), analog("a", "AIN0"))
 			store(ctx, &t)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				edited := MustSucceed(tasks.NewWriter(tx).Apply(
-					ctx, t.Key, setAt([]entry{
-						analog(
-							"a",
-							"AIN0",
-							entry{"channel": held},
-						),
-						analog("b", "AIN1"),
-					}, "channels"),
-				))
+				MustSucceed(tasks.NewWriter(tx).Apply(ctx, t.Key, setAt([]entry{
+					analog("a", "AIN0", entry{"channel": held}), analog("b", "AIN1"),
+				}, "channels")))
+				var edited task.Task
+				Expect(tasks.NewRetrieve().Where(task.MatchKeys(t.Key)).Entry(&edited).
+					Exec(ctx, tx)).To(Succeed())
 				planned := MustSucceed(svc.Plan(ctx, tx, edited))
 				Expect(planned).To(HaveLen(2))
 				Expect(planned[0].Channel).To(Equal(held))

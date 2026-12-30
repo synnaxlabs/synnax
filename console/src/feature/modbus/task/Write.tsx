@@ -9,11 +9,10 @@
 
 import "@/feature/modbus/task/Task.css";
 
-import { channel } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { List } from "@synnaxlabs/lyra/list";
-import { DataType, deep, id, primitive } from "@synnaxlabs/x";
+import { deep, id } from "@synnaxlabs/x";
 import type { FC } from "react";
 
 import { Server } from "@/feature/modbus/server";
@@ -58,12 +57,9 @@ const COLUMNS: List.Column[] = [
   },
 ];
 
-// Auto-generated channel names keep the released type spellings, so channels created
-// before the labels were renamed keep matching.
 const ChannelListItem = ({ itemKey, ...rest }: Task.ChannelListItemProps) => {
   const entry = path.config.channels[itemKey];
   const ch = PForm.useFieldValue(entry);
-  const dev = Server.useFromConfig();
   const overlapping = useOverlaps(path.config.channels, itemKey);
   return (
     <Task.Views.ListChannelItem

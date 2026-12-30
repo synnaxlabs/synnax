@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, DisconnectedError, icd, type Synnax } from "@synnaxlabs/client";
+import { DisconnectedError, icd, type Synnax } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
 import { ICD, Synnax as PSynnax } from "@synnaxlabs/pluto";
 import { bounds, deep, payload, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";

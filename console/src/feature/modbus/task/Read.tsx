@@ -9,12 +9,11 @@
 
 import "@/feature/modbus/task/Task.css";
 
-import { channel } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { List } from "@synnaxlabs/lyra/list";
-import { DataType, deep, id, primitive } from "@synnaxlabs/x";
+import { DataType, deep, id } from "@synnaxlabs/x";
 import { type FC, useState } from "react";
 
 import { Server } from "@/feature/modbus/server";
@@ -69,7 +68,6 @@ const COLUMNS: List.Column[] = [
 const ChannelListItem = ({ itemKey, ...rest }: Task.ChannelListItemProps) => {
   const entry = path.config.channels[itemKey];
   const ch = PForm.useFieldValue(entry);
-  const dev = Server.useFromConfig();
   const overlapping = useOverlaps(path.config.channels, itemKey);
   const [scaling, setScaling] = useState(false);
   const scalable = isVariableDensityReadChannel(ch)

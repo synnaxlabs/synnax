@@ -9,7 +9,7 @@
 
 import type { icd, Synnax } from "@synnaxlabs/client";
 import { ICD } from "@synnaxlabs/pluto";
-import { type record, uuid } from "@synnaxlabs/x";
+import { uuid } from "@synnaxlabs/x";
 
 import {
   type FormatForm,

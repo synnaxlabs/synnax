@@ -725,49 +725,6 @@ const SourceItem = (props: Tree.ItemRenderProps<string>) => (
   />
 );
 
-interface MessagePanelProps {
-  path: deep.Path<PlainReadEntry>;
-  /** The index of the message in the topic's reads. */
-  read: number;
-  format: ICD.FormatForm;
-  device: mqtt.broker.Broker;
-}
-
-const MessageSections = ({ device, path, read, format }: MessagePanelProps) => {
-  return (
-    <ICD.MessageSections
-      path={path}
-      read={read}
-      sourceLabel="Arrival time"
-      format={format}
-    />
-  );
-};
-
-interface MessageDetailsProps extends MessagePanelProps {
-  onAddField: () => void;
-}
-
-const MessageDetails = ({
-  device,
-  path,
-  read,
-  format,
-  onAddField,
-}: MessageDetailsProps) => {
-  return (
-    <ICD.MessageDetails
-      path={path}
-      read={read}
-      sourceLabel="Arrival time"
-      format={format}
-      matchTitle="Documents"
-      anyLabel="Any document"
-      onAddField={onAddField}
-    />
-  );
-};
-
 interface LastPayloadProps extends Pick<
   ICD.LastPayloadProps,
   "state" | "payload" | "field"
@@ -783,13 +740,16 @@ const LastPayload = ({ topic, ...rest }: LastPayloadProps) => (
   />
 );
 
-interface FieldDetailsProps
-  extends MessagePanelProps, Pick<ICD.FieldDetailsProps, "field" | "scales"> {
+interface FieldDetailsProps extends Pick<
+  ICD.FieldDetailsProps,
+  "read" | "field" | "format" | "scales"
+> {
+  path: deep.Path<PlainReadEntry>;
   /** The listen of the topic, when it listens. */
   lastPayload?: ICD.LastPayloadState;
 }
 
-const FieldDetails = ({ device, lastPayload, ...rest }: FieldDetailsProps) => {
+const FieldDetails = ({ lastPayload, ...rest }: FieldDetailsProps) => {
   const topic = PForm.useFieldValue(rest.path.topic);
   const message = PForm.useFieldValue(rest.path.messages[rest.read].message);
   const read = PForm.useFieldValue(PICD.formPath.messages[message].payload, {
@@ -813,7 +773,6 @@ const FieldDetails = ({ device, lastPayload, ...rest }: FieldDetailsProps) => {
 interface TopicDetailsProps {
   path: deep.Path<PlainReadEntry>;
   format: ICD.FormatForm;
-  device: mqtt.broker.Broker;
   /** Adds a field to the message of a topic that reads one. */
   onAddField: () => void;
   /** Adds a message to the topic, for documents that its messages do not cover. */
@@ -833,7 +792,6 @@ interface TopicDetailsProps {
 const TopicDetails: FC<TopicDetailsProps> = ({
   path,
   format,
-  device,
   onAddField,
   onAddMessage,
   onFormatChange,
@@ -888,7 +846,12 @@ const TopicDetails: FC<TopicDetailsProps> = ({
           <LastPayload state={lastPayload} payload={read} topic={topic} />
         )}
         {reads.length === 1 && (
-          <MessageSections path={path} read={0} format={format} device={device} />
+          <ICD.MessageSections
+            path={path}
+            read={0}
+            sourceLabel="Arrival time"
+            format={format}
+          />
         )}
       </PForm.Sections>
     </Flex.Box>
@@ -911,10 +874,9 @@ const scalesOf = (entries: ReadEntry[]): scale.Key[] => [
 
 interface TagDetailsProps {
   path: deep.Path<SparkplugReadEntry>;
-  device: mqtt.broker.Broker;
 }
 
-const TagDetails: FC<TagDetailsProps> = ({ path, device }) => {
+const TagDetails: FC<TagDetailsProps> = ({ path }) => {
   const entry = PForm.useFieldValue(path);
   const entries = PForm.useFieldValue(root.config.entries);
   return (
@@ -1173,7 +1135,6 @@ const Entries: FC<EntriesProps> = ({
         read={current.read}
         field={current.field}
         format={entryFormat}
-        device={device}
         lastPayload={lastPayload}
         scales={scalesOf(entries)}
       />
@@ -1182,12 +1143,14 @@ const Entries: FC<EntriesProps> = ({
     detailsPath = plainPath(entry.key).messages[current.read];
     title = <ICD.MessageLabel path={plainPath(entry.key)} read={current.read} />;
     details = (
-      <MessageDetails
+      <ICD.MessageDetails
         key={selected[0]}
         path={plainPath(entry.key)}
         read={current.read}
         format={entryFormat}
-        device={device}
+        sourceLabel="Arrival time"
+        matchTitle="Documents"
+        anyLabel="Any document"
         onAddField={() => addField(entry.key, current.read)}
       />
     );
@@ -1199,7 +1162,6 @@ const Entries: FC<EntriesProps> = ({
         <TagDetails
           key={entry.key}
           path={deep.variant(root.config.entries[entry.key], "type", "sparkplug")}
-          device={device}
         />
       );
     else if (entryFormat != null)
@@ -1208,7 +1170,6 @@ const Entries: FC<EntriesProps> = ({
           key={entry.key}
           path={plainPath(entry.key)}
           format={entryFormat}
-          device={device}
           onAddField={() => addField(entry.key, 0)}
           onAddMessage={() => addMessage(entry.key)}
           onFormatChange={(icdKey, message) => setMessage(entry.key, icdKey, message)}

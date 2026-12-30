@@ -14,7 +14,7 @@ import { expect } from "vitest";
 import * as z from "zod";
 
 import { findOption } from "@/platform/picker/testutil";
-import { Task } from "@/platform/task";
+import type { Task } from "@/platform/task";
 
 /** Creates a scale with a unique name that turns 0 to 10 V into 0 to 500 psi. */
 export const createScale = async (

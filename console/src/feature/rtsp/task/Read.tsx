@@ -9,7 +9,7 @@
 
 import "@/feature/rtsp/task/Read.css";
 
-import { channel, rtsp } from "@synnaxlabs/client";
+import { rtsp } from "@synnaxlabs/client";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { deep, primitive } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
@@ -34,11 +34,7 @@ const Properties = (): ReactElement => (
   </>
 );
 
-interface ContentProps {
-  device: rtsp.camera.Camera;
-}
-
-const Content = ({ device: camera }: ContentProps): ReactElement => {
+const Content = (): ReactElement => {
   const isNew = PForm.useFieldValue(path.config.channel) === 0;
   const name = Task.usePlannedChannelName(path.config.channel);
   const savingDisabled = PForm.useFieldValue(path.config.dataSavingDisabled);

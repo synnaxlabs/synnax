@@ -698,6 +698,8 @@ describe("Task", async () => {
 
       describe("the last answer", () => {
         const PATH = "config.channels.a.channel";
+        const TRANSPORT = "transport";
+        const CACHE = "cache";
 
         const createRead = async (reader: Synnax) => {
           const dev = await createDevice();
@@ -712,9 +714,9 @@ describe("Task", async () => {
           return { key, dev, nameHeld };
         };
 
-        /** Reads the slots of the task, and holds the answer until release is called. */
+        /** Reads the slots of the task. The answer waits for a call of release. */
         const readHeld = async (reader: Synnax, key: task.Key) => {
-          const { unary } = reader["transport"];
+          const { unary } = reader[TRANSPORT];
           const send = unary.send.bind(unary);
           const arrived = Promise.withResolvers<void>();
           const gate = Promise.withResolvers<void>();
@@ -784,7 +786,7 @@ describe("Task", async () => {
           const { key, nameHeld } = await createRead(reader);
           await reader.tasks.retrieveChannelSlots(key);
           expect(nameHeld()).not.toBeNull();
-          await reader["cache"].reset();
+          await reader[CACHE].reset();
           expect(nameHeld()).toBeNull();
         });
       });

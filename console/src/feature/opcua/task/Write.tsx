@@ -12,7 +12,7 @@ import { Component } from "@synnaxlabs/lyra/component";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Access } from "@synnaxlabs/pluto";
-import { deep, primitive } from "@synnaxlabs/x";
+import { deep } from "@synnaxlabs/x";
 import type { FC } from "react";
 
 import { Device } from "@/feature/opcua/device";

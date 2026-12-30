@@ -32,8 +32,6 @@ import { PortLabel } from "@/feature/ethercat/task/PortLabel";
 import {
   createWriteChannel,
   deployWriteConfigZ,
-  entryAt,
-  hasEntry,
   WRITE_SCHEMAS,
   type WriteChannel,
   type WriteSchemas,

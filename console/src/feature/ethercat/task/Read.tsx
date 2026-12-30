@@ -35,8 +35,6 @@ import { PortLabel } from "@/feature/ethercat/task/PortLabel";
 import {
   createReadChannel,
   deployReadConfigZ,
-  entryAt,
-  hasEntry,
   READ_SCHEMAS,
   type ReadChannel,
   type ReadSchemas,

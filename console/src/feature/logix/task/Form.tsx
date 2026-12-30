@@ -17,7 +17,7 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { List } from "@synnaxlabs/lyra/list";
 import type { Select } from "@synnaxlabs/lyra/select";
 import { Access, Channel as PChannel, Synnax, Telem } from "@synnaxlabs/pluto";
-import { DataType, deep, primitive } from "@synnaxlabs/x";
+import { DataType, deep } from "@synnaxlabs/x";
 import { type FC, type ReactElement, useState } from "react";
 
 import { Controller } from "@/feature/logix/controller";

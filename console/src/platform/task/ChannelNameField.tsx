@@ -14,6 +14,7 @@ import type { deep } from "@synnaxlabs/x";
 import type { ReactElement, ReactNode } from "react";
 
 import { Impact } from "@/platform/impact";
+import { numberedHelpText, usePlannedChannelName } from "@/platform/task/channelSlots";
 import {
   isMissing,
   Message,
@@ -22,7 +23,6 @@ import {
   STATE_MESSAGES,
   StateIcon,
 } from "@/platform/task/ChannelState";
-import { numberedHelpText, usePlannedChannelName } from "@/platform/task/channelSlots";
 import { useIsPreview } from "@/platform/task/useIsPreview";
 
 export interface ChannelNameFieldProps {

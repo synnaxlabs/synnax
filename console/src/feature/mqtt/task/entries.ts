@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, mqtt } from "@synnaxlabs/client";
+import { mqtt } from "@synnaxlabs/client";
 import { json } from "@synnaxlabs/x";
 
 import type { Broker } from "@/feature/mqtt/broker";
