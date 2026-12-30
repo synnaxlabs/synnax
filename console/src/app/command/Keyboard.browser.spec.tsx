@@ -364,6 +364,28 @@ describe("Command.Keyboard", () => {
     expect(button(other)).toBeNull();
   });
 
+  // Many keys, one key, and no keys.
+  it.each(["Undo", "Rotate right", "Open settings"])(
+    "should space %s and its keys evenly",
+    async (name) => {
+      await renderKeyboard();
+      const button = screen.getByRole("button", { name: `Change the keys of ${name}` });
+      const item = button.closest(".console-keyboard__row");
+      const keys = button.firstElementChild;
+      if (item == null || keys == null) throw new Error("no item");
+      const itemBox = item.getBoundingClientRect();
+      const buttonBox = button.getBoundingClientRect();
+      const keysBox = keys.getBoundingClientRect();
+      const nameBox = within(item as HTMLElement)
+        .getByText(name)
+        .getBoundingClientRect();
+      const start = keysBox.left - buttonBox.left;
+      expect(start).toBeGreaterThan(0);
+      expect(buttonBox.right - keysBox.right).toBeCloseTo(start, 0);
+      expect(itemBox.right - keysBox.right).toBeCloseTo(nameBox.left - itemBox.left, 0);
+    },
+  );
+
   it("should center the message when no command matches", async () => {
     await renderKeyboard();
     fireEvent.change(screen.getByPlaceholderText("Search shortcuts"), {

@@ -9,23 +9,25 @@
  * included in the file licenses/APL.txt.
  */
 
+/* The inset and the item size of the lists on the other Settings pages. */
 .console-keyboard__list {
-    padding: 0.5rem;
+    padding: 1rem;
 }
 
+/* As far from its first command as from the group above. */
+.console-keyboard__heading {
+    margin-bottom: 0.5rem;
+}
+
+/* The padding of the button makes up the rest of the 2rem on the right. */
 .console-keyboard__row {
-    min-height: var(--pluto-height-medium);
+    min-height: 5.5rem;
     padding: 0 0.5rem 0 2rem;
     border-radius: var(--pluto-border-radius-small);
 
     &:hover {
         background: var(--pluto-gray-l2);
     }
-}
-
-.console-keyboard__keys {
-    min-width: 8rem;
-    justify-content: flex-end;
 }
 
 .console-keyboard__keys--recording {
@@ -39,7 +41,7 @@
 
 .console-keyboard__note,
 .console-keyboard__conflict {
-    padding: 0.25rem 0.5rem 0.5rem 2rem;
+    padding: 0.25rem 2rem 1rem;
 }
 
 .console-keyboard__empty {
