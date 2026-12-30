@@ -89,6 +89,14 @@ describe("Select.Single", () => {
     expect(c.getByText("Test Item")).toBeTruthy();
   });
 
+  it("should name its dialog and its list after the trigger", () => {
+    const { SelectSingle } = createSelectSingle();
+    const c = render(<SelectSingle initialVisible />);
+    const name = "Options for Test Item";
+    expect(c.getByRole("dialog", { name })).toBeTruthy();
+    expect(c.getByRole("listbox", { name })).toBeTruthy();
+  });
+
   it("should select the first entry when autoSelectOnNone is set", () => {
     const { SelectSingle, onChange } = createSelectSingle();
     render(<SelectSingle autoSelectOnNone virtual={false} />);
