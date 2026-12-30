@@ -589,12 +589,12 @@ var _ = Describe("A Core with no free hash slot", func() {
 			RBAC:     core.RBAC,
 		}))
 		bob := core.CreateUser(ctx, "bob", "the-old-password")
-		nopass := MustSucceed(rbactestutil.CreateUser(
+		alice := MustSucceed(rbactestutil.CreateUser(
 			ctx,
 			core.DB,
 			core.RBAC,
 			core.User,
-			user.User{Name: "nopass"},
+			user.User{Name: "alice"},
 		))
 		as := func(u user.User) freighter.Context {
 			GinkgoHelper()
@@ -603,7 +603,7 @@ var _ = Describe("A Core with no free hash slot", func() {
 			)
 			return authtestutil.Authed(ctx, logins, token)
 		}
-		owner, asBob, asNopass := as(core.Root), as(bob), as(nopass)
+		owner, asBob, asAlice := as(core.Root), as(bob), as(alice)
 		By("holding the slot with a login")
 		login, hashes := make(chan error, 1), make(chan error, 2)
 		go func() {
@@ -618,8 +618,8 @@ var _ = Describe("A Core with no free hash slot", func() {
 		go func() {
 			defer GinkgoRecover()
 			_, err := svc.PrepareCreate(owner, apipassword.CreateRequest{
-				Subject:  nopass.ResourceID(),
-				Username: "nopass", Password: "the-new-password",
+				Subject:  alice.ResourceID(),
+				Username: "alice", Password: "the-new-password",
 			})
 			hashes <- err
 		}()
@@ -630,8 +630,8 @@ var _ = Describe("A Core with no free hash slot", func() {
 			})
 			hashes <- err
 		}()
-		Expect(svc.PrepareCreate(asNopass, apipassword.CreateRequest{
-			Username: "nopass", Password: "the-new-password",
+		Expect(svc.PrepareCreate(asAlice, apipassword.CreateRequest{
+			Username: "alice", Password: "the-new-password",
 		})).Error().To(MatchError(auth.ErrBusy))
 		Expect(svc.PrepareSet(asBob, apipassword.SetRequest{
 			CurrentPassword: "the-old-password", Password: "the-new-password",
