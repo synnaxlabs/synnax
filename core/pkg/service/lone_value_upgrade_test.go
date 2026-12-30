@@ -31,23 +31,45 @@ var _ = Describe("Lone value upgrade", func() {
 		MustSucceed(l.Arc.CompileProgram(ctx, arcs[0]))
 	})
 
-	It("Should keep a value that reads a channel, and warn", func(ctx SpecContext) {
+	It("Should put a value that reads a channel in a variable, compile, and warn", func(
+		ctx SpecContext,
+	) {
 		n := testutil.NewNode(ctx)
 		storeV062(ctx, n, []string{"raw"}, func([]channelv1.Channel) {})
 		const text = "func f() {\n    raw * 2\n}"
 		arcs := storeArcs(ctx, n, []string{text}, nil)
 		l := MustOpenContext(layer.Open(ctx, n))
-		Expect(sourceOf(ctx, n, arcs[0])).To(Equal(text))
+		Expect(sourceOf(ctx, n, arcs[0])).
+			To(Equal("func f() {\n    unused := raw * 2\n}"))
+		MustSucceed(l.Arc.CompileProgram(ctx, arcs[0]))
 		var warnings []status.Status[any]
 		Expect(l.Status.NewRetrieve[any]().
 			Where(status.MatchVariants[any](status.VariantWarning)).
 			Entries(&warnings).Exec(ctx, n.DB)).To(Succeed())
 		Expect(warnings).To(ContainElement(And(
-			HaveField("Message", "Kept a line that Arc no longer accepts"),
+			HaveField("Message", "Changed a line that is only a value"),
 			HaveField("Description", And(
-				ContainSubstring("this value has no effect"),
+				ContainSubstring("so the text does the same"),
 				ContainSubstring("line 2, column 5"),
 			)),
 		)))
+	})
+	It("Should let a value of a stage flow to a function, and compile", func(
+		ctx SpecContext,
+	) {
+		n := testutil.NewNode(ctx)
+		storeV062(ctx, n, []string{"raw"}, func([]channelv1.Channel) {})
+		const text = "func one() f64 {\n    return 1.0\n}\n" +
+			"stage s {\n    one() + 1.0\n    one() > f64(raw)\n    raw * 2\n}\n"
+		arcs := storeArcs(ctx, n, []string{text}, nil)
+		l := MustOpenContext(layer.Open(ctx, n))
+		Expect(sourceOf(ctx, n, arcs[0])).To(Equal(
+			"func one() f64 {\n    return 1.0\n}\n" +
+				"stage s {\n    one() + 1.0 -> unused_value()\n" +
+				"    one() > f64(raw) -> unused_value_2()\n    /* raw * 2 */\n}\n" +
+				"\nfunc unused_value() {v f64} {}\n" +
+				"\nfunc unused_value_2() {v bool} {}\n",
+		))
+		MustSucceed(l.Arc.CompileProgram(ctx, arcs[0]))
 	})
 })

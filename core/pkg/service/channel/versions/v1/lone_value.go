@@ -11,6 +11,7 @@ package v1
 
 import (
 	"context"
+	"strconv"
 	"strings"
 
 	"github.com/antlr4-go/antlr/v4"
@@ -18,13 +19,32 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/arc/types"
-	"github.com/synnaxlabs/x/diagnostics"
+	"github.com/synnaxlabs/x/set"
 )
 
-// LoneValues rewrites text of a v0.62 Core, which accepted a line of a function that is
-// only a value, such as `x * 2`. It puts the value in a comment when it can have no
-// effect: it calls nothing, it reads no channel, and it cannot stop the program. It
-// runs after the line pass and the dash pass.
+// Unused is what the upgrade did to a line that was only a value and that can have an
+// effect.
+type Unused string
+
+const (
+	// UnusedKept is a value that has the same effect as before under a new name.
+	UnusedKept Unused = "kept"
+	// UnusedSampled is a value of a stage that names a channel. It ran in each cycle,
+	// and it now runs on each new sample of the channels that it reads.
+	UnusedSampled Unused = "sampled"
+)
+
+// UnusedLine is the place of a line that was only a value.
+type UnusedLine struct {
+	Unused Unused
+	// Line counts from 1, and Column counts characters from 0.
+	Line, Column int
+}
+
+// LoneValues rewrites text of a v0.62 Core, which accepted a line of a function or a
+// stage that is only a value, such as `x * 2`. A value with no effect goes in a
+// comment. Another value goes to a variable in a function, and to a function that does
+// nothing in a stage. It runs after the line pass and the dash pass.
 type LoneValues struct {
 	// Renames binds each name of the text to one channel.
 	Renames *Renames
@@ -34,81 +54,217 @@ type LoneValues struct {
 
 var _ TextRewriter = LoneValues{}
 
-// RewriteAll implements TextRewriter. The result of a text with a line that Arc still
-// rejects has it in Rejected. A text that a v0.62 Core could not parse stays as it is.
+// RewriteAll implements TextRewriter. A text that a v0.62 Core could not parse stays as
+// it is.
 func (l LoneValues) RewriteAll(ctx context.Context, srcs []Source) ([]Result, error) {
 	results := make([]Result, len(srcs))
 	for i, src := range srcs {
-		results[i] = Result{Text: src.Text, Parsed: true}
-		if parseErrors(src.Form, src.Text) == nil {
-			continue
-		}
 		a, ok, err := Rewriter{Ambient: l.Ambient}.
 			Analyze(ctx, src, names{renames: l.Renames})
 		if err != nil {
 			return nil, err
 		}
+		results[i] = Result{Text: src.Text, Parsed: ok}
 		if !ok {
-			results[i].Parsed = false
 			continue
 		}
-		var (
-			runes = []rune(src.Text)
-			edits []text.Edit
-		)
+		w := loneValueRewrite{Analysis: a, source: src.Text, runes: []rune(src.Text)}
 		for _, value := range parser.LoneValues(a.AST) {
-			start := value.GetStart().GetStart() - a.Shift
-			end := value.GetStop().GetStop() + 1 - a.Shift
-			// The "*/" of a comment or a string in the value would end the new comment.
-			if strings.Contains(string(runes[start:end]), "*/") {
-				continue
-			}
-			unused, err := hasNoEffect(ctx, a.Scope, value)
-			if err != nil {
+			if err := w.rewrite(ctx, value); err != nil {
 				return nil, err
 			}
-			if !unused {
-				continue
-			}
-			edits = append(edits,
-				text.Edit{Start: start, End: start, Text: "/* "},
-				text.Edit{Start: end, End: end, Text: " */"},
-			)
 		}
-		results[i].Text = text.Rewrite(src.Text, edits)
-		if diag := parseErrors(src.Form, results[i].Text); diag != nil {
-			results[i].Rejected = &(*diag)[0]
-		}
+		results[i].Text, results[i].Unused = w.text(), w.unused
 	}
 	return results, nil
 }
 
-// parseErrors returns the errors that Arc now gives for the syntax of raw, or nil.
-func parseErrors(form Form, raw string) *diagnostics.Diagnostics {
-	switch form {
-	case FormCalculation:
-		_, diag := parser.ParseBody(raw)
-		if diag == nil {
+// loneValueRewrite holds the changes of LoneValues to one text.
+type loneValueRewrite struct {
+	Analysis
+	source string
+	runes  []rune
+	edits  []text.Edit
+	unused []UnusedLine
+	// taken holds the new names of the text.
+	taken set.Set[string]
+	// sinks holds the name of the new function that takes each type, and types holds
+	// the types in the order of their first use.
+	sinks map[string]string
+	types []string
+}
+
+// text returns the source with the changes made.
+func (w *loneValueRewrite) text() string {
+	var b strings.Builder
+	if len(w.types) > 0 && !strings.HasSuffix(w.source, "\n") {
+		b.WriteString("\n")
+	}
+	for _, t := range w.types {
+		b.WriteString("\nfunc " + w.sinks[t] + "() {v " + t + "} {}\n")
+	}
+	if b.Len() > 0 {
+		end := len(w.runes)
+		w.edits = append(w.edits, text.Edit{Start: end, End: end, Text: b.String()})
+	}
+	return text.Rewrite(w.source, w.edits)
+}
+
+// rewrite adds the change of value, a line that is only a value.
+func (w *loneValueRewrite) rewrite(
+	ctx context.Context,
+	value parser.IExpressionContext,
+) error {
+	var (
+		first      = value.GetStart()
+		start      = first.GetStart() - w.Shift
+		end        = value.GetStop().GetStop() + 1 - w.Shift
+		stage      = parser.InStage(value)
+		inner      = w.inner(value)
+		effectless bool
+		err        error
+	)
+	// The "*/" of a comment or a string in the value would end the new comment.
+	if !strings.Contains(string(w.runes[start:end]), "*/") {
+		if effectless, err = hasNoEffect(ctx, w.Scope, value, stage); err != nil {
+			return err
+		}
+	}
+	if effectless {
+		w.wrap(start, end, "/* ", " */")
+		return nil
+	}
+	line := UnusedLine{
+		Unused: UnusedKept,
+		Line:   first.GetLine(),
+		Column: first.GetColumn(),
+	}
+	if line.Line == 1 {
+		line.Column -= w.Shift
+	}
+	if stage {
+		fn, err := w.Scope.Root().GetChildByParserRule(value)
+		// A value that a v0.62 Core could not analyze has no function. It did not
+		// compile, so the line stays.
+		if err != nil || len(fn.Type.Outputs) == 0 {
+			//nolint:nilerr // The miss is the answer.
 			return nil
 		}
-		return parser.UnwrapDiagnostics(diag, raw)
-	case FormBody:
-		_, diag := parser.ParseBlock(raw)
-		return diag
-	case FormProgram, FormModule:
+		if len(fn.Channels.Read) > 0 {
+			line.Unused = UnusedSampled
+		}
+		w.wrap(start, end, "", " -> "+w.sink(fn.Type.Outputs[0].Type.String())+"()")
+	} else if parser.IsCall(inner) {
+		w.unwrap(value, inner)
+		return nil
+	} else {
+		declared, err := w.channelType(ctx, inner)
+		if err != nil {
+			return err
+		}
+		w.wrap(start, end, w.name("unused")+declared+" := ", "")
 	}
-	_, diag := parser.Parse(raw)
-	return diag
+	w.unused = append(w.unused, line)
+	return nil
+}
+
+func (w *loneValueRewrite) wrap(start, end int, before, after string) {
+	w.edits = append(w.edits,
+		text.Edit{Start: start, End: start, Text: before},
+		text.Edit{Start: end, End: end, Text: after},
+	)
+}
+
+// inner returns the value in the parentheses around value, or value when it has none.
+func (w *loneValueRewrite) inner(
+	value parser.IExpressionContext,
+) parser.IExpressionContext {
+	var node antlr.Tree = value
+	for node.GetChildCount() == 1 {
+		node = node.GetChild(0)
+	}
+	primary, ok := node.(parser.IPrimaryExpressionContext)
+	if !ok || primary.LPAREN() == nil || primary.Expression() == nil {
+		return value
+	}
+	return w.inner(primary.Expression())
+}
+
+// unwrap removes each parenthesis between value and inner.
+func (w *loneValueRewrite) unwrap(value, inner parser.IExpressionContext) {
+	for node := inner.GetParent(); node != nil && node != value.GetParent(); {
+		if primary, ok := node.(parser.IPrimaryExpressionContext); ok {
+			for _, paren := range []antlr.TerminalNode{
+				primary.LPAREN(),
+				primary.RPAREN(),
+			} {
+				at := paren.GetSymbol().GetStart() - w.Shift
+				w.edits = append(w.edits, text.Edit{Start: at, End: at + 1})
+			}
+		}
+		node = node.GetParent()
+	}
+}
+
+// channelType returns the type to declare for a variable that takes value, after a
+// space, when value is only the name of a channel. Without it, the variable is another
+// name of the channel, and nothing reads the channel. It returns "" for another value.
+func (w *loneValueRewrite) channelType(
+	ctx context.Context,
+	value parser.IExpressionContext,
+) (string, error) {
+	n := parser.ExpressionName(value)
+	if n.Head == "" || n.Tail != "" {
+		return "", nil
+	}
+	at := symbol.ScopeAt(
+		w.Scope,
+		value.GetStart().GetLine(),
+		value.GetStart().GetColumn(),
+	)
+	sym, err := lookup(ctx, at, n.Head)
+	if err != nil || sym == nil || sym.Type.Kind != types.KindChan {
+		return "", err
+	}
+	return " " + sym.Type.UnwrapChan().String(), nil
+}
+
+// sink returns the name of the new function that takes a value of the type t.
+func (w *loneValueRewrite) sink(t string) string {
+	if name, ok := w.sinks[t]; ok {
+		return name
+	}
+	if w.sinks == nil {
+		w.sinks = make(map[string]string)
+	}
+	w.sinks[t] = w.name("unused_value")
+	w.types = append(w.types, t)
+	return w.sinks[t]
+}
+
+// name returns a name that starts with base, and that nothing in the text holds.
+func (w *loneValueRewrite) name(base string) string {
+	if w.taken == nil {
+		w.taken = make(set.Set[string])
+	}
+	name := base
+	for i := 2; strings.Contains(w.source, name) || w.taken.Contains(name); i++ {
+		name = base + "_" + strconv.Itoa(i)
+	}
+	w.taken.Add(name)
+	return name
 }
 
 // hasNoEffect reports whether the text under scope does the same without node, a part
 // of a value. It allows only what is known to be safe: literals, variables that hold
 // one number, bool, or string, and operators that cannot stop the program with them. An
-// operator on two series of different lengths stops it.
+// operator on two series of different lengths stops it. In a stage, a read of a channel
+// is safe too, since it starts nothing there.
 func hasNoEffect(
 	ctx context.Context,
 	scope *symbol.Symbol,
 	node antlr.Tree,
+	stage bool,
 ) (bool, error) {
 	if _, ok := node.(parser.INumericLiteralContext); ok {
 		return true, nil
@@ -116,7 +272,7 @@ func hasNoEffect(
 	leaf, ok := node.(antlr.TerminalNode)
 	if !ok {
 		for _, child := range node.GetChildren() {
-			if ok, err := hasNoEffect(ctx, scope, child); !ok || err != nil {
+			if ok, err := hasNoEffect(ctx, scope, child, stage); !ok || err != nil {
 				return false, err
 			}
 		}
@@ -143,10 +299,16 @@ func hasNoEffect(
 	if err != nil || sym == nil {
 		return false, err
 	}
+	if stage && sym.Kind == symbol.KindChannel {
+		return true, nil
+	}
 	switch sym.Kind {
 	case symbol.KindVariable, symbol.KindStatefulVariable, symbol.KindInput,
 		symbol.KindOutput, symbol.KindConstant, symbol.KindLoopVariable:
 		t := sym.Type
+		if stage {
+			t = t.UnwrapChan()
+		}
 		if t.Kind == types.KindChan || t.Kind == types.KindSeries {
 			return false, nil
 		}

@@ -279,33 +279,58 @@ func (l *layout) container(node antlr.ParserRuleContext) {
 			if len(items) == 1 {
 				split = len(l.found)
 			}
-			l.add(ruleItems, item.GetStart(), l.breakAt(
-				item.GetStart().GetStart(), l.indent(items[0].GetStart(), open),
-			))
-			l.found[len(l.found)-1].path = itemValue(item) != nil ||
-				itemValue(items[len(items)-1]) != nil
+			l.shared(items, item, open)
 		}
 		items, last = append(items, item), item.GetStop()
 		w := walker{layout: l, item: item}
 		w.walk(item)
-		// The analyzer reports a name alone in a stage, since it can name a sequence.
-		if v := loneValue(item); v != nil &&
-			(!InStage(item) || ExpressionName(v).Head == "") {
-			value = len(l.found)
-			l.add(ruleValue, item.GetStart())
-			l.found[value].stage = InStage(item)
+		if l.unused(item) {
+			value = len(l.found) - 1
 		}
 	}
-	// Items that move to lines of their own leave the line of the braces too.
-	if open == nil || split < 0 || items[0].GetStart().GetLine() != open.GetLine() {
-		return
+	if open != nil && split >= 0 && items[0].GetStart().GetLine() == open.GetLine() {
+		l.leaveBraces(&l.found[split], node, items[0], open, last)
 	}
-	v := &l.found[split]
-	first := open.GetStop() + 1
-	for l.isSpace(first) {
-		first++
+}
+
+// shared adds the violation of item, which shares a line with the last of items. open
+// is the brace before them, or nil.
+func (l *layout) shared(
+	items []antlr.ParserRuleContext,
+	item antlr.ParserRuleContext,
+	open antlr.Token,
+) {
+	l.add(ruleItems, item.GetStart(), l.breakAt(
+		item.GetStart().GetStart(), l.indent(items[0].GetStart(), open),
+	))
+	l.found[len(l.found)-1].path = itemValue(item) != nil ||
+		itemValue(items[len(items)-1]) != nil
+}
+
+// unused adds the violation of item when item is only a value, and reports whether it
+// did. The analyzer reports a name alone in a stage, since it can name a sequence.
+func (l *layout) unused(item antlr.ParserRuleContext) bool {
+	value, stage := loneValue(item), InStage(item)
+	if value == nil || stage && ExpressionName(value).Head != "" {
+		return false
 	}
-	v.edits = append(v.edits, l.breakAt(first, l.indent(items[0].GetStart(), open)))
+	l.add(ruleValue, item.GetStart())
+	l.found[len(l.found)-1].stage = stage
+	return true
+}
+
+// leaveBraces adds the edits to v that move first and last, the first item and the last
+// token of node, off the lines of its braces. open is the open brace.
+func (l *layout) leaveBraces(
+	v *violation,
+	node, first antlr.ParserRuleContext,
+	open, last antlr.Token,
+) {
+	at := open.GetStop() + 1
+	for l.isSpace(at) {
+		at++
+	}
+	v.edits = append(v.edits, l.breakAt(at, l.indent(first.GetStart(), open)))
 	if end := node.GetStop(); end.GetLine() == endLine(last) {
 		v.edits = append(v.edits, l.breakAt(end.GetStart(), l.lineIndent(open)))
 	}
@@ -611,14 +636,14 @@ func itemValue(item antlr.Tree) IExpressionContext {
 			value = single.Expression()
 		}
 	}
-	if value == nil || isCall(value) {
+	if value == nil || IsCall(value) {
 		return nil
 	}
 	return value
 }
 
-// isCall reports whether expr is only a call, such as `f(x)`.
-func isCall(expr IExpressionContext) bool {
+// IsCall reports whether expr is only a call, such as `f(x)`.
+func IsCall(expr IExpressionContext) bool {
 	postfix := getPostfixExpression(expr)
 	if postfix == nil || postfix.GetChildCount() == 0 {
 		return false

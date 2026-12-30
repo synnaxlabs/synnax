@@ -16,12 +16,10 @@ import (
 	. "github.com/onsi/gomega"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
-	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/set"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
-	"go.lsp.dev/protocol"
 )
 
 var _ = Describe("Text sites", func() {
@@ -102,31 +100,32 @@ var _ = Describe("Text sites", func() {
 			"Rename it in the graph without the dash"),
 	)
 
-	It("Should report a line that Arc now rejects", func() {
-		message, description := v1.TextSite{
-			Holder:   calc,
-			Line:     2,
-			Column:   4,
-			Rejected: "this value has no effect",
-		}.Report("doubled")
-		Expect(message).To(Equal("Kept a line that Arc no longer accepts"))
-		Expect(description).To(Equal(`The text of calculated channel "doubled" does ` +
-			"not compile: this value has no effect, at line 2, column 5. The upgrade " +
-			"kept the line, because a change could alter what the text does. Edit " +
-			"the line."))
-	})
+	DescribeTable("Should report a line that was only a value",
+		func(unused v1.Unused, message, description string) {
+			site := v1.TextSite{Holder: calc, Line: 2, Column: 4, Unused: unused}
+			got, detail := site.Report("doubled")
+			Expect(got).To(Equal(message))
+			Expect(detail).To(HavePrefix("The text of calculated channel \"doubled\" " +
+				"had a line that is only a value, at line 2, column 5, which Arc no " +
+				"longer accepts. "))
+			Expect(detail).To(ContainSubstring(description))
+		},
+		Entry("that does the same", v1.UnusedKept,
+			"Changed a line that is only a value", "so the text does the same."),
+		Entry("that runs at other times", v1.UnusedSampled,
+			"Changed when a line of a stage runs", "It now runs on each new sample"),
+	)
 
-	It("Should return a site for the line that Arc now rejects", func() {
-		res := v1.Result{Rejected: &diagnostics.Diagnostic{
-			Message: "this value has no effect",
-			Range:   protocol.Range{Start: protocol.Position{Line: 1, Character: 4}},
+	It("Should return a site for each line that was only a value", func() {
+		res := v1.Result{Unused: []v1.UnusedLine{
+			{Unused: v1.UnusedKept, Line: 2, Column: 4},
 		}}
 		Expect(res.TextSites(calc, "f")).To(Equal([]v1.TextSite{{
 			Holder:   calc,
 			Function: "f",
 			Line:     2,
 			Column:   4,
-			Rejected: "this value has no effect",
+			Unused:   v1.UnusedKept,
 		}}))
 	})
 

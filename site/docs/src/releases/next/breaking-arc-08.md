@@ -11,5 +11,7 @@ topic: Arc
   starts with `-` or `[` is now a new statement: before, `f()` and then `-1 -> valve` in
   a stage wrote `f() - 1`. The editor has quick fixes, and the formatter makes the same
   changes. The Core changes stored Arcs, calculated channels, and imported Arc files
-  from an older version, and keeps their meaning. Change Arc text that you keep outside
+  from an older version, and keeps their meaning, with one exception: a value alone in a
+  stage that calls a function and reads a channel ran in each cycle, and now runs on
+  each new sample. A warning names each such line. Change Arc text that you keep outside
   Synnax. See [lines](/reference/control/arc/reference/syntax#lines).

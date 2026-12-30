@@ -194,9 +194,9 @@ type Result struct {
 	// parse or bind, they are each bare identifier and quoted name that holds the old
 	// name of a renamed channel.
 	References []Reference
-	// Rejected is the error of the first line of the text that Arc now rejects, or nil
+	// Unused are the lines that were only a value and that can have an effect, in order
 	// (LoneValues).
-	Rejected *diagnostics.Diagnostic
+	Unused []UnusedLine
 }
 
 // TextRewriter rewrites the texts of one holder, such as the bodies of one graph.
@@ -1081,8 +1081,8 @@ func position(text string, offset int) (int, int) {
 	return line, utf8.RuneCountInString(text[lineStart:offset])
 }
 
-// TextSites returns each kept reference of res, each with a Dash, and the line of
-// Rejected as a text site of holder. function names the graph function that holds the
+// TextSites returns each kept reference of res, each with a Dash, and each line of
+// Unused as a text site of holder. function names the graph function that holds the
 // text, or is empty for none.
 func (res Result) TextSites(holder resource.ID, function string) []TextSite {
 	var sites []TextSite
@@ -1103,13 +1103,13 @@ func (res Result) TextSites(holder resource.ID, function string) []TextSite {
 			Dash:          r.Dash,
 		})
 	}
-	if r := res.Rejected; r != nil {
+	for _, u := range res.Unused {
 		sites = append(sites, TextSite{
 			Holder:   holder,
 			Function: function,
-			Line:     int(r.Range.Start.Line) + 1,
-			Column:   int(r.Range.Start.Character),
-			Rejected: r.Message,
+			Line:     u.Line,
+			Column:   u.Column,
+			Unused:   u.Unused,
 		})
 	}
 	return sites

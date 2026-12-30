@@ -50,9 +50,9 @@ type TextSite struct {
 	BesideCapture bool `json:"beside_capture,omitempty"`
 	// Dash is set on a name with a '-' whose reading the upgrade warns about.
 	Dash Dash `json:"dash,omitempty"`
-	// Rejected is the error of a line that Arc now rejects and the upgrade kept. The
+	// Unused is set on a line that was only a value and that the upgrade changed. The
 	// site then has no Name.
-	Rejected string `json:"rejected,omitempty"`
+	Unused Unused `json:"unused,omitempty"`
 }
 
 // Report returns the message and the description of the warning about s, in the text of
@@ -67,11 +67,21 @@ func (s TextSite) Report(holder string) (message, description string) {
 	}
 	where := fmt.Sprintf("The text of %s %q", noun, holder)
 	at := fmt.Sprintf("line %d, column %d", s.Line, s.Column+1)
-	if s.Rejected != "" {
-		return "Kept a line that Arc no longer accepts", fmt.Sprintf(
-			"%s does not compile: %s, at %s. The upgrade kept the line, because a "+
-				"change could alter what the text does. Edit the line.",
-			where, s.Rejected, at,
+	switch s.Unused {
+	case UnusedKept:
+		return "Changed a line that is only a value", fmt.Sprintf(
+			"%s had a line that is only a value, at %s, which Arc no longer accepts. "+
+				"The upgrade gave the value to a new name, so the text does the "+
+				"same. If you do not need the value, delete the line.",
+			where, at,
+		)
+	case UnusedSampled:
+		return "Changed when a line of a stage runs", fmt.Sprintf(
+			"%s had a line that is only a value, at %s, which Arc no longer accepts. "+
+				"The value ran in each cycle while its stage was active. It now runs "+
+				"on each new sample of the channels that it reads. If you do not need "+
+				"the value, delete the line.",
+			where, at,
 		)
 	}
 	spaced := strings.ReplaceAll(s.Name, "-", " - ")

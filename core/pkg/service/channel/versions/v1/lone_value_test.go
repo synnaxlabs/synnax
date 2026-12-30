@@ -18,7 +18,6 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
-	"go.lsp.dev/protocol"
 )
 
 var _ = Describe("LoneValues", func() {
@@ -38,7 +37,7 @@ var _ = Describe("LoneValues", func() {
 		func(ctx SpecContext, form v1.Form, text, want string) {
 			res := rewrite(ctx, form, text)
 			Expect(res.Text).To(Equal(want))
-			Expect(res.Rejected).To(BeNil())
+			Expect(res.Unused).To(BeEmpty())
 		},
 		Entry("in a program", v1.FormProgram,
 			"func f(x f64) {\n    x * 2\n}", "func f(x f64) {\n    /* x * 2 */\n}"),
@@ -64,42 +63,118 @@ var _ = Describe("LoneValues", func() {
 			"{\n    1 + 2\n    return 3\n}", "{\n    /* 1 + 2 */\n    return 3\n}"),
 	)
 
-	DescribeTable("Should keep a value that can have an effect, and report it",
-		func(ctx SpecContext, form v1.Form, text string, line, column int) {
+	DescribeTable("Should put a value that can have an effect in a variable",
+		func(
+			ctx SpecContext, form v1.Form, text, want string, line, column int,
+		) {
 			res := rewrite(ctx, form, text)
-			Expect(res.Text).To(Equal(text))
-			Expect(res.Rejected).To(HaveValue(And(
-				HaveField("Message", "this value has no effect"),
-				HaveField("Range.Start", protocol.Position{
-					Line: uint32(line - 1), Character: uint32(column),
-				}),
-			)))
+			Expect(res.Text).To(Equal(want))
+			Expect(res.Unused).To(Equal([]v1.UnusedLine{
+				{Unused: v1.UnusedKept, Line: line, Column: column},
+			}))
 		},
 		Entry("that reads a channel", v1.FormProgram,
-			"func f() {\n    pt * 2\n}", 2, 4),
+			"func f() {\n    pt * 2\n}", "func f() {\n    unused := pt * 2\n}", 2, 4),
+		Entry("that is a channel", v1.FormProgram,
+			"func f() {\n    pt\n}", "func f() {\n    unused f32 := pt\n}", 2, 4),
+		Entry("that is a channel in parentheses", v1.FormProgram,
+			"func f() {\n    ((pt))\n}",
+			"func f() {\n    unused f32 := ((pt))\n}", 2, 4),
 		Entry("that reads a channel through a variable", v1.FormProgram,
-			"func f(c chan f32) {\n    c\n}", 2, 4),
+			"func f(c chan f32) {\n    c\n}",
+			"func f(c chan f32) {\n    unused f32 := c\n}", 2, 4),
 		Entry("that reads a channel in a format string", v1.FormProgram,
-			"func f() {\n    f\"{pt}\"\n}", 2, 4),
+			"func f() {\n    f\"{pt}\"\n}",
+			"func f() {\n    unused := f\"{pt}\"\n}", 2, 4),
 		Entry("with a call", v1.FormProgram,
-			"import math\nfunc f(x f64) {\n    math.abs(x) + 1\n}", 3, 4),
+			"import math\nfunc f(x f64) {\n    math.abs(x) + 1\n}",
+			"import math\nfunc f(x f64) {\n    unused := math.abs(x) + 1\n}", 3, 4),
 		Entry("with a division", v1.FormProgram,
-			"func f(x i64) {\n    1 / x\n}", 2, 4),
+			"func f(x i64) {\n    1 / x\n}",
+			"func f(x i64) {\n    unused := 1 / x\n}", 2, 4),
 		Entry("with an index", v1.FormProgram,
-			"func f(x series i64) {\n    x[9]\n}", 2, 4),
+			"func f(x series i64) {\n    x[9]\n}",
+			"func f(x series i64) {\n    unused := x[9]\n}", 2, 4),
 		Entry("with two series, which can differ in length", v1.FormProgram,
-			"func f(a series f64, b series f64) {\n    a + b\n}", 2, 4),
+			"func f(a series f64, b series f64) {\n    a + b\n}",
+			"func f(a series f64, b series f64) {\n    unused := a + b\n}", 2, 4),
 		Entry("with a comment in it", v1.FormProgram,
-			"func f(x f64) {\n    x /* gain */ * 2\n}", 2, 4),
-		Entry("with the end of a comment in a line comment", v1.FormProgram,
-			"func f(x f64) {\n    (x * // a */ b\n        2)\n}", 2, 4),
+			"func f(x f64) {\n    x /* gain */ * 2\n}",
+			"func f(x f64) {\n    unused := x /* gain */ * 2\n}", 2, 4),
 		Entry("with the end of a comment in a string", v1.FormProgram,
-			"func f() {\n    \"*/\"\n}", 2, 4),
-		Entry("with a name that names nothing", v1.FormProgram,
-			"func f() {\n    gone\n}", 2, 4),
+			"func f() {\n    \"*/\"\n}", "func f() {\n    unused := \"*/\"\n}", 2, 4),
+		Entry("in a text that has the new name", v1.FormProgram,
+			"func f(unused f64) {\n    pt * unused\n}",
+			"func f(unused f64) {\n    unused_2 := pt * unused\n}", 2, 4),
 		Entry("in the first line of a calculation", v1.FormCalculation,
-			"pt\nreturn pt", 1, 0),
+			"pt\nreturn pt", "unused f32 := pt\nreturn pt", 1, 0),
 	)
+
+	It("Should give each value of a text its own name", func(ctx SpecContext) {
+		res := rewrite(ctx, v1.FormProgram, "func f() {\n    pt * 2\n    pt * 3\n}")
+		Expect(res.Text).To(Equal(
+			"func f() {\n    unused := pt * 2\n    unused_2 := pt * 3\n}",
+		))
+		Expect(res.Unused).To(HaveLen(2))
+	})
+
+	It("Should remove the parentheses around a lone call", func(ctx SpecContext) {
+		res := rewrite(ctx, v1.FormProgram,
+			"func g() {}\nfunc f() {\n    ((g()))\n}")
+		Expect(res.Text).To(Equal("func g() {}\nfunc f() {\n    g()\n}"))
+		Expect(res.Unused).To(BeEmpty())
+	})
+
+	const bump = "func bump() f64 {\n    return 1.0\n}\n"
+
+	DescribeTable("Should put a value of a stage with no effect in a comment",
+		func(ctx SpecContext, value string) {
+			res := rewrite(ctx, v1.FormProgram, "stage s {\n    "+value+"\n}")
+			Expect(res.Text).To(Equal("stage s {\n    /* " + value + " */\n}"))
+			Expect(res.Unused).To(BeEmpty())
+		},
+		Entry("a constant", "5ms"),
+		Entry("a comparison of a channel", "pt > 1"),
+		Entry("a value of a channel", "pt * 2"),
+	)
+
+	DescribeTable("Should let a value of a stage flow to a function that does nothing",
+		func(ctx SpecContext, value, valueType string, unused v1.Unused) {
+			res := rewrite(ctx, v1.FormProgram, bump+"stage s {\n    "+value+"\n}")
+			Expect(res.Text).To(Equal(bump + "stage s {\n    " + value +
+				" -> unused_value()\n}\n\n" +
+				"func unused_value() {v " + valueType + "} {}\n"))
+			Expect(res.Unused).To(Equal([]v1.UnusedLine{
+				{Unused: unused, Line: 5, Column: 4},
+			}))
+		},
+		Entry("with a call", "bump() + 1.0", "f64", v1.UnusedKept),
+		Entry("with a call in parentheses", "(bump())", "f64", v1.UnusedKept),
+		Entry("with a call and a channel", "bump() * f64(pt)", "f64", v1.UnusedSampled),
+		Entry("with a division", "10 / i64(pt)", "i64", v1.UnusedSampled),
+	)
+
+	It("Should report the same effect for a value that reads a channel only through "+
+		"a variable of the stage", func(ctx SpecContext) {
+		res := rewrite(ctx, v1.FormProgram, bump+
+			"stage s {\n    r := pt * 2\n    bump() * f64(r)\n}")
+		Expect(res.Unused).To(Equal([]v1.UnusedLine{
+			{Unused: v1.UnusedKept, Line: 6, Column: 4},
+		}))
+	})
+
+	It("Should use one function for each type of the values of a stage", func(
+		ctx SpecContext,
+	) {
+		res := rewrite(ctx, v1.FormProgram, bump+
+			"stage s {\n    bump() + 1.0\n    bump() + 2.0\n    bump() > 1.0\n}\n")
+		Expect(res.Text).To(Equal(bump + "stage s {\n" +
+			"    bump() + 1.0 -> unused_value()\n" +
+			"    bump() + 2.0 -> unused_value()\n" +
+			"    bump() > 1.0 -> unused_value_2()\n}\n" +
+			"\nfunc unused_value() {v f64} {}\n" +
+			"\nfunc unused_value_2() {v bool} {}\n"))
+	})
 
 	DescribeTable("Should leave",
 		func(ctx SpecContext, text string, parsed bool) {
@@ -108,11 +183,10 @@ var _ = Describe("LoneValues", func() {
 		},
 		Entry("a lone call", "func f() {\n    g()\n}", true),
 		Entry("a gate of a sequence", "sequence s {\n    pt > 1\n}", true),
-		Entry("a value alone in a stage", "stage s {\n    pt > 1\n}", true),
 		Entry("a text that did not parse before", "func f( {", false),
 	)
 
-	It("Should rewrite each stored calculation, and stage a site for a kept line", func(
+	It("Should rewrite each stored calculation, and stage a site for a variable", func(
 		ctx SpecContext,
 	) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
@@ -150,12 +224,13 @@ var _ = Describe("LoneValues", func() {
 		}
 		Expect(expression(unused.Key())).
 			To(Equal("y := 2\n/* y + 1 */\nreturn pt * y"))
-		Expect(expression(kept.Key())).To(Equal(kept.Expression))
+		Expect(expression(kept.Key())).
+			To(Equal("y := 2\nunused := pt * 2\nreturn pt * y"))
 		Expect(v1.StagedTextSites(db)).To(Equal([]v1.TextSite{{
-			Holder:   kept.ResourceID(),
-			Line:     2,
-			Column:   0,
-			Rejected: "this value has no effect",
+			Holder: kept.ResourceID(),
+			Line:   2,
+			Column: 0,
+			Unused: v1.UnusedKept,
 		}}))
 	})
 })
