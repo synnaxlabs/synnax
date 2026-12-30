@@ -85,6 +85,7 @@ func ChannelToPB(r channel.Channel) (*Channel, error) {
 		DataType:    string(r.DataType),
 		Virtual:     r.Virtual,
 		Description: r.Description,
+		Reduced:     r.Reduced,
 		Unit:        uint32(r.Unit),
 	}
 	if r.Group != nil {
@@ -131,6 +132,7 @@ func ChannelFromPB(pb *Channel) (channel.Channel, error) {
 	r.DataType = telem.DataType(pb.DataType)
 	r.Virtual = pb.Virtual
 	r.Description = pb.Description
+	r.Reduced = pb.Reduced
 	if pb.Group != nil {
 		v, err := uuid.Parse(*pb.Group)
 		if err != nil {

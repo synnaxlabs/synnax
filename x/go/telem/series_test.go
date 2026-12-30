@@ -971,6 +971,51 @@ var _ = Describe("Series", func() {
 			})
 		})
 
+		Describe("Within", func() {
+			seriesAt := func(from telem.Alignment, values ...int64) telem.Series {
+				s := telem.NewSeriesV(values...)
+				s.Alignment = from
+				return s
+			}
+			bounds := func(lower, upper telem.Alignment) telem.AlignmentBounds {
+				return telem.AlignmentBounds{Lower: lower, Upper: upper}
+			}
+
+			It("Should return the samples with the alignments in the bounds", func() {
+				ms := telem.NewMultiSeriesV(
+					seriesAt(10, 0, 1, 2, 3), seriesAt(20, 4, 5, 6),
+				)
+				part := MustBeOK(ms.Within(bounds(21, 23)))
+				Expect(part.Unmarshal[int64]()).To(Equal([]int64{5, 6}))
+				Expect(part.Alignment).To(Equal(telem.Alignment(21)))
+				whole := MustBeOK(ms.Within(bounds(10, 14)))
+				Expect(whole.Unmarshal[int64]()).To(Equal([]int64{0, 1, 2, 3}))
+			})
+
+			It("Should count in the multiple of a series with one of many samples",
+				func() {
+					s := seriesAt(12, 0, 1, 2)
+					s.AlignmentMultiple = 4
+					part := MustBeOK(telem.NewMultiSeriesV(s).Within(bounds(16, 24)))
+					Expect(part.Unmarshal[int64]()).To(Equal([]int64{1, 2}))
+					Expect(part.Alignment).To(Equal(telem.Alignment(16)))
+				})
+
+			DescribeTable("Should return false when no series holds the bounds",
+				func(lower, upper telem.Alignment) {
+					ms := telem.NewMultiSeriesV(
+						seriesAt(10, 0, 1, 2, 3), seriesAt(14, 4, 5),
+					)
+					_, isHeld := ms.Within(bounds(lower, upper))
+					Expect(isHeld).To(BeFalse())
+				},
+				Entry("before the first", telem.Alignment(5), telem.Alignment(7)),
+				Entry("after the last", telem.Alignment(16), telem.Alignment(17)),
+				Entry("over the start of one", telem.Alignment(9), telem.Alignment(12)),
+				Entry("over two", telem.Alignment(12), telem.Alignment(15)),
+			)
+		})
+
 		Describe("Append", func() {
 			It("Should append a series to the multi-series", func() {
 				s1 := telem.NewSeriesSecondsTSV(1, 2, 3)

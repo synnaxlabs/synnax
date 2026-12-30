@@ -25,6 +25,7 @@ export const storedZ = z.object({
   project: zod.nullToUndefined(project.keyZ),
   group: zod.nullToUndefined(group.keyZ),
   origin: zod.nullToUndefined(originZ),
+  reduced: z.boolean().default(false),
   unit: unitKeyZ.default(0),
   units: z.record(unitKeyZ, z.string()).default(() => ({})),
 });

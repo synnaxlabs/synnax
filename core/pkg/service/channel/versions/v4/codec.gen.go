@@ -54,6 +54,7 @@ func (c Channel) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
+	w.Bool(c.Reduced)
 	return nil
 }
 
@@ -156,6 +157,9 @@ func (c *Channel) DecodeOrc(r *orc.Reader) error {
 			}
 			c.Origin = &hv
 		}
+	}
+	if c.Reduced, err = r.Bool(); err != nil {
+		return err
 	}
 	return nil
 }
