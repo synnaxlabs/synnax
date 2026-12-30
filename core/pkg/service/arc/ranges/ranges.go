@@ -339,7 +339,7 @@ func dispatchEnd(
 			Value: telem.Now(),
 		}))
 	}); err != nil {
-		report(ctx, status.VariantWarning, endFailed, task.ErrorText(err))
+		report(ctx, status.VariantWarning, endFailed, err.Error())
 		return ""
 	}
 	return uid.String()

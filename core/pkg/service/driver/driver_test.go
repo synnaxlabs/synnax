@@ -3773,7 +3773,9 @@ var _ = Describe("Driver", func() {
 						context.Context,
 						task.Task,
 					) (driver.Task, error) {
-						return nil, errors.New("device is not connected")
+						return nil, errors.Wrap(
+							validate.ErrValidation, "device is not connected",
+						)
 					},
 				}
 				openDriver(ctx, factory)
