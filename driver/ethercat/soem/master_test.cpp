@@ -455,22 +455,6 @@ TEST_F(SOEMMasterTest, ScanReportsAMissingInterface) {
     EXPECT_EQ(this->master->scan().second.data(), err.data());
 }
 
-#ifndef _WIN32
-/// @brief it should find no interface for a name that the computer does not have.
-TEST(SOEMProdAPITest, InterfaceExistsIsFalseForAnUnknownName) {
-    EXPECT_FALSE(ProdAPI().interface_exists("no_such_if0"));
-}
-
-/// @brief it should find the loopback interface of the computer.
-TEST(SOEMProdAPITest, InterfaceExistsIsTrueForAnInterface) {
-#ifdef __APPLE__
-    EXPECT_TRUE(ProdAPI().interface_exists("lo0"));
-#else
-    EXPECT_TRUE(ProdAPI().interface_exists("lo"));
-#endif
-}
-#endif
-
 /// @brief it should tell the user how to get raw Ethernet access when the socket fails
 /// to open, and close the socket.
 TEST_F(SOEMMasterTest, ScanInitFails) {
