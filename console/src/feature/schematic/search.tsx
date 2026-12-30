@@ -54,6 +54,7 @@ const ListItem = Search.createPanelListItem({
   icon: ICON,
   typeName: "Schematic",
   useRename: Schematic.useRename,
+  useGroup: (key) => Schematic.useResultMultiple({ keys: [key] }).data?.[0]?.group,
   Fields,
   ContextMenu,
 });

@@ -59,6 +59,7 @@ const ListItem = Search.createPanelListItem({
   icon: ICON,
   typeName: "Line plot",
   useRename: LinePlot.useRename,
+  useGroup: (key) => LinePlot.useResultMultiple({ keys: [key] }).data?.[0]?.group,
   Fields,
   ContextMenu,
 });

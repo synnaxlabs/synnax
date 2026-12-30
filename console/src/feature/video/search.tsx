@@ -40,6 +40,7 @@ const ListItem = Search.createPanelListItem({
   icon: ICON,
   typeName: "Video",
   useRename: Video.useRename,
+  useGroup: (key) => Video.useResultMultiple({ keys: [key] }).data?.[0]?.group,
   Fields,
   ContextMenu,
 });

@@ -7,13 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { resource, status, task } from "@synnaxlabs/client";
+import type { group, resource, status, task } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Access } from "@synnaxlabs/pluto";
+import { Access, Group } from "@synnaxlabs/pluto";
 import { search } from "@synnaxlabs/x";
 import type { FC, ReactElement, ReactNode } from "react";
 
@@ -245,11 +245,41 @@ export const useRenameAction = <K,>(
   return { slot: "rename", label: "Rename", onClick: () => void handleClick() };
 };
 
+interface FolderProps {
+  group: group.Key;
+}
+
+/** The folders above a result, joined as the path of a channel joins them. */
+const Folder = ({ group: key }: FolderProps): ReactElement | null => {
+  const { data } = Group.useResultAncestors({ keys: [key] });
+  if (data == null) return null;
+  const groups = new Map(data.map((g) => [g.key, g]));
+  const names: string[] = [];
+  for (
+    let g = groups.get(key);
+    g != null;
+    g = g.parent == null ? undefined : groups.get(g.parent.key)
+  )
+    names.unshift(g.name);
+  return (
+    <Text.Text
+      level="small"
+      color={9}
+      overflow="fade"
+      className={CSS.BE("palette", "folder")}
+    >
+      {names.join("/")}
+    </Text.Text>
+  );
+};
+
 export interface CreatePanelListItemParams {
   icon: Icon.ReactElement;
   /** Names the type in the pane and in the rename modal, such as "Line plot". */
   typeName: string;
   useRename: () => Rename<string>;
+  /** Returns the folder that holds the resource, or undefined for one at the top. */
+  useGroup: (key: string) => group.Key | null | undefined;
   /** Shows what sets one resource of the type apart from another. */
   Fields: FC<{ resourceKey: string }>;
   /** The context menu of the type. The palette actions go first in it. */
@@ -264,9 +294,21 @@ export const createPanelListItem = ({
   icon,
   typeName,
   useRename,
+  useGroup,
   Fields,
   ContextMenu: Menu,
 }: CreatePanelListItemParams): ListItem => {
+  const Content = ({ item, ...rest }: ContentProps): ReactElement => {
+    const group = useGroup(item.id.key);
+    return (
+      <Row
+        {...rest}
+        name={item.name}
+        icon={icon}
+        folder={group == null ? null : <Folder group={group} />}
+      />
+    );
+  };
   const useActions = (item: resource.Resource): Palette.Action[] => {
     const open = Panel.useOpenResource();
     const [enter, beside] = useOpenActions(item, open);
@@ -293,5 +335,5 @@ export const createPanelListItem = ({
       />
     );
   };
-  return createListItem({ icon, Pane, ContextMenu });
+  return createListItem({ Content, icon, Pane, ContextMenu });
 };

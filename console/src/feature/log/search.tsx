@@ -50,6 +50,7 @@ const ListItem = Search.createPanelListItem({
   icon: ICON,
   typeName: "Log",
   useRename: Log.useRename,
+  useGroup: (key) => Log.useResultMultiple({ keys: [key] }).data?.[0]?.group,
   Fields,
   ContextMenu,
 });
