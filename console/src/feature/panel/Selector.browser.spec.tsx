@@ -631,19 +631,19 @@ describe("Panel.Selector", () => {
       );
     });
 
-    it.each([
-      ["short", SHORT_NAME],
-      ["cut", LONG_NAME],
-    ])(
-      "should say Draft on hover while the badge is hidden and the name is %s",
-      async (_, name) => {
-        const { text } = await renderTab({ name, width: NARROW_WIDTH });
-        hover(text);
-        const tip = await screen.findByRole("tooltip");
-        expect(within(tip).getByText(name)).toBeTruthy();
-        expect(within(tip).getByText("Draft")).toBeTruthy();
-      },
-    );
+    it("should show only Draft on hover while the badge is hidden and the name fits", async () => {
+      const { text } = await renderTab({ name: SHORT_NAME, width: NARROW_WIDTH });
+      hover(text);
+      expect((await screen.findByRole("tooltip")).textContent).toBe("Draft");
+    });
+
+    it("should show the name and Draft on hover while the badge is hidden and the name is cut", async () => {
+      const { text } = await renderTab({ name: LONG_NAME, width: NARROW_WIDTH });
+      hover(text);
+      const tip = await screen.findByRole("tooltip");
+      expect(within(tip).getByText(LONG_NAME)).toBeTruthy();
+      expect(within(tip).getByText("Draft")).toBeTruthy();
+    });
 
     it.each([
       ["a draft whose badge shows", { width: FULL_WIDTH }],

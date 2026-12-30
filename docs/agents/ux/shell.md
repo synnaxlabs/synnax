@@ -42,9 +42,11 @@
   takes no room and keeps the panel's own icon. The dashes are gray step 9, because a
   lighter gray has a contrast under 3:1 with the tab.
 - The "Draft" badge shows beside the name only near the resting width, where it says
-  what the dashes mean. In a full strip, the badge goes and the name takes its room. The
-  tooltip of the tab then shows the full name with "Draft" below it, also when the name
-  is not cut. A screen reader always gets "Draft" after the name.
+  what the dashes mean. In a full strip, the badge goes and the name takes its room. A
+  screen reader always gets "Draft" after the name.
+- The tooltip of a draft tab shows only what the tab hides. While the badge is hidden,
+  it shows "Draft", with the full name above it when the name is cut. While the badge
+  shows, it shows a cut name only, as on every other tab.
 - Rejected marks for a draft: a badge that stays, because at 120 px it cuts a name as
   short as "Settings"; a tooltip alone, because nobody sees it at a glance; a pencil in
   the place of the icon, because it hides the icon a person picked; an italic name,

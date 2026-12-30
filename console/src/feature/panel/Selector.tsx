@@ -176,8 +176,30 @@ const useTabDrop = (
   return { ...props, "data-droppable": undefined, "data-drag-over": undefined };
 };
 
+const NAME_CLASS = CSS.BE("panel-selector", "name");
 const DRAFT_CLASS = CSS.BE("panel-selector", "draft");
 const draftShown = View.textShown(DRAFT_CLASS);
+
+interface DraftTipProps {
+  pill: HTMLElement | null;
+  name: string;
+}
+
+// Mounts when the tooltip opens, so it measures the name at its width of that moment.
+const DraftTip = ({ pill, name }: DraftTipProps): ReactElement => {
+  const [cut] = useState(() => {
+    const label = pill?.querySelector<HTMLElement>(`.${NAME_CLASS}`);
+    return label != null && Tooltip.isCut(label);
+  });
+  return (
+    <Flex.Box y gap="tiny">
+      {cut && <Text.Text level="small">{name}</Text.Text>}
+      <Text.Text level="small" color={cut ? 9 : 11}>
+        Draft
+      </Text.Text>
+    </Flex.Box>
+  );
+};
 
 interface RefusalProps {
   /** The pill whose new name the Core refused. */
@@ -273,14 +295,6 @@ const TabContent = ({ tabKey, dwell, onAnchorChange }: TabProps): ReactElement =
     setPill(el);
     onAnchorChange(tabKey, el);
   };
-  const tooltip = draft ? (
-    <Flex.Box y gap="tiny">
-      <Text.Text level="small">{name}</Text.Text>
-      <Text.Text level="small" color={9}>
-        Draft
-      </Text.Text>
-    </Flex.Box>
-  ) : undefined;
   return (
     <>
       <Tabs.Tab
@@ -289,7 +303,7 @@ const TabContent = ({ tabKey, dwell, onAnchorChange }: TabProps): ReactElement =
         itemKey={tabKey}
         // A full strip hides the badge, also from a screen reader.
         aria-label={draft ? `${name}, Draft` : undefined}
-        tooltip={tooltip}
+        tooltip={draft ? <DraftTip pill={pill} name={name} /> : undefined}
         hideTooltip={draftShown}
         draggable
         onDragStart={handleDragStart}
@@ -300,7 +314,7 @@ const TabContent = ({ tabKey, dwell, onAnchorChange }: TabProps): ReactElement =
         {Appearance.renderIcon({ icon, color, fallback: Icon.Panel })}
         <Text.MaybeEditable
           id={PCSS.B(`tab-${tabKey}`)}
-          className={CSS.BE("panel-selector", "name")}
+          className={NAME_CLASS}
           value={name}
           overflow="fade"
           onChange={handleChange}
