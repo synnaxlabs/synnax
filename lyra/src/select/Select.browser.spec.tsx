@@ -837,6 +837,13 @@ describe("Select", () => {
         .querySelector(".lyra-dialog-views")
         ?.classList.contains("lyra--pack");
 
+    it("should give its name to its list", async () => {
+      await openStage("dialog");
+      await expect
+        .element(page.getByRole("listbox", { name: "Stage", exact: true }))
+        .toBeVisible();
+    });
+
     it("should pick with the arrow keys and Enter, and not filter as the user types", async () => {
       const onChange = await openStage("menu");
       await userEvent.keyboard("b");

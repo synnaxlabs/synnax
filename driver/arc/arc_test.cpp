@@ -4974,34 +4974,34 @@ TEST_F(ArcExit, PipelineErrorCancelsExit) {
 }
 
 /// @brief it should keep an error of the command streamer as the final status of a
-/// later exit.
+/// later exit. The exit waits for the last write, which waits for the error.
 TEST_F(ArcExit, KeepsStreamerErrorAfterExit) {
     const std::string message = "Failed to stream commands to the Arc program";
+    std::promise<void> write_gate;
+    auto writers = std::make_shared<pipeline::testutil::WriterFactory>();
+    writers->write_gate = write_gate.get_future().share();
     this->start(
-        "import time\n"
-        "sequence main() {\n"
-        "    stage hold {\n"
-        "        time.wait(duration=500ms) => next\n"
-        "    }\n"
-        "    program.exit(message=\"Done\", variant=\"info\")\n"
-        "}\n" +
-            this->trig.name + " == 1 => main()\n",
+        this->trig.name + " -> " + this->out.name + "\n" + this->trig.name +
+            " == 1 => program.exit(message=\"Done\", variant=\"info\")\n",
         {1},
-        nullptr,
+        writers,
         x::errors::Error(x::errors::VALIDATION, "stream lost")
     );
-    const auto stream_errors = [&] {
-        size_t n = 0;
+    // The answer to the start and the error race, and each writes one status. A program
+    // with no stage sends no status about its scopes, which could delay the error.
+    ASSERT_EVENTUALLY_TRUE([&] {
+        bool answered = false;
+        bool failed = false;
         for (const auto &s: this->ctx->snapshot())
-            if (s.variant == synnax::status::VARIANT_ERROR && s.message == message) n++;
-        return n;
-    };
-    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
-        this->exited() != nullptr || stream_errors() >= 2,
-        std::chrono::seconds(5),
-        std::chrono::milliseconds(10)
-    );
-    EXPECT_EQ(this->exited(), nullptr);
+            if (s.details.cmd == "test_start")
+                answered = true;
+            else if (s.message == message)
+                failed = true;
+        return answered && failed;
+    }());
+    const auto before = this->ctx->snapshot().size();
+    write_gate.set_value();
+    ASSERT_EVENTUALLY_EQ(this->ctx->snapshot().size(), before + 1);
     const auto last = this->ctx->snapshot().back();
     EXPECT_EQ(last.variant, synnax::status::VARIANT_ERROR);
     EXPECT_FALSE(last.details.running);

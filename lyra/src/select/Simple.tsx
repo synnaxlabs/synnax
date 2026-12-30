@@ -15,7 +15,12 @@ import { BorderedList, EmptyContent } from "@/select/Body";
 import { Dialog as SelectDialog } from "@/select/Dialog";
 import { Frame, type MultipleFrameProps, type SingleFrameProps } from "@/select/Frame";
 import { MultipleTrigger, type MultipleTriggerProps } from "@/select/MultipleTrigger";
-import { plural, searchPlaceholder, usePlaceholder } from "@/select/placeholder";
+import {
+  dialogLabel,
+  plural,
+  searchPlaceholder,
+  usePlaceholder,
+} from "@/select/placeholder";
 import { useVisibleCount } from "@/select/registry";
 import { useClosed } from "@/select/scope";
 import { Search } from "@/select/Search";
@@ -161,15 +166,16 @@ export const Simple = <K extends record.Key>({
   const placeholder = usePlaceholder(
     multiple === true ? plural(resourceName) : resourceName,
   );
+  const label = strings.capitalize(
+    multiple === true ? plural(resourceName) : resourceName,
+  );
   const triggerBase = {
     haulType,
     icon,
     placeholder,
     disabled,
     preview,
-    "aria-label": strings.capitalize(
-      multiple === true ? plural(resourceName) : resourceName,
-    ),
+    "aria-label": label,
   };
   const selection = {
     allowNone,
@@ -180,7 +186,10 @@ export const Simple = <K extends record.Key>({
     closeDialogOnSelect: closeDialogOnSelect ?? multiple !== true,
   };
   const dialog = (
-    <SelectDialog {...dialogProps}>
+    <SelectDialog
+      aria-label={dialogLabel(triggerProps?.["aria-label"] ?? label)}
+      {...dialogProps}
+    >
       <SimpleBody
         resourceName={resourceName}
         searchName={searchName}

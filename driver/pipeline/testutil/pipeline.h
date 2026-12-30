@@ -283,6 +283,9 @@ public:
     /// a failure. -1 means no write fails.
     int return_false_ok_on;
 
+    /// @brief when valid, write blocks until it is ready.
+    std::shared_future<void> write_gate;
+
     explicit Writer(
         std::shared_ptr<x::sync::List<x::telem::Frame>> writes,
         const x::errors::Error &close_err = x::errors::NIL,
@@ -301,6 +304,7 @@ public:
         return_false_ok_on(return_false_ok_on) {}
 
     x::errors::Error write(const x::telem::Frame &fr) override {
+        if (this->write_gate.valid()) this->write_gate.wait();
         this->ops->push_back(OpType::Write);
         if (this->return_false_ok_on != -1 &&
             this->writes->size() == static_cast<size_t>(this->return_false_ok_on))
@@ -394,6 +398,9 @@ public:
     /// When valid, open_writer blocks until it is ready.
     std::shared_future<void> open_gate;
 
+    /// @brief when valid, each write blocks until it is ready.
+    std::shared_future<void> write_gate;
+
     /// Counts how many times open_writer has been called.
     /// Atomic with release semantics so that readers who observe the incremented
     /// value are guaranteed to see the config assignment that precedes it.
@@ -467,6 +474,7 @@ public:
             this->ops,
             set_auth_err
         );
+        writer->write_gate = this->write_gate;
         if (!err) this->last_stream = writer->stream;
         return {std::move(writer), err};
     }
