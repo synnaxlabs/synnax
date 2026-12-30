@@ -164,10 +164,10 @@ func markApplied(ctx context.Context, db *gorp.DB, namespace string, keys ...str
 	})).To(Succeed())
 }
 
-// forgetApplied records in db that the migration of the layer with key has not run.
-func forgetApplied(ctx context.Context, db *gorp.DB, key string) {
+// forgetApplied records in db that the migration of namespace with key has not run.
+func forgetApplied(ctx context.Context, db *gorp.DB, namespace, key string) {
 	GinkgoHelper()
-	applied := []byte("gorp.migration.Composition")
+	applied := []byte("gorp.migration." + namespace)
 	raw, closer := MustSucceed2(db.Get(applied))
 	var keys []string
 	Expect(json.Unmarshal(raw, &keys)).To(Succeed())
