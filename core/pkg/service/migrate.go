@@ -149,6 +149,30 @@ var dashedArcMigration = migrate.New(
 	},
 )
 
+// loneValueMigration puts in a comment each line of a function of an Arc that is only a
+// value and has no effect (channelv1.LoneValues), and stages each line that Arc now
+// rejects for the report. It runs after dashedArcMigration, so each name is whole, and
+// before every pass that needs the text of an Arc to compile.
+var loneValueMigration = migrate.New(
+	"v63_lone_values",
+	func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
+		channels, err := storedChannels(ctx, tx)
+		if err != nil {
+			return err
+		}
+		renames, err := channelv1.DashRename(tx, channels)
+		if err != nil {
+			return err
+		}
+		arcs, err := storedArcs(ctx, tx)
+		if err != nil {
+			return err
+		}
+		w := channelv1.LoneValues{Renames: renames, Ambient: storedArcSymbols()}
+		return rewriteArcs(ctx, tx, w, arcs)
+	},
+)
+
 // arcTextMigration writes the new name of each renamed channel into the text of each
 // Arc and into the function bodies of each graph (channelv1.TextRename). It runs before
 // newRenameReport deletes the staged renames, and before anything compiles an Arc.
@@ -399,8 +423,9 @@ func reportRenames(
 
 // reportTextSites writes a warning status for each reference in stored text that the
 // text passes left on the old name of a renamed channel or without the quotes that its
-// name needs, and for each name with a '-' that has a second reading
-// (channelv1.StagedTextSites).
+// name needs, for each name with a '-' that has a second reading, and for each line
+// that
+// Arc now rejects (channelv1.StagedTextSites).
 func reportTextSites(
 	ctx context.Context,
 	tx gorp.Tx,

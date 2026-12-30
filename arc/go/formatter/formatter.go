@@ -31,6 +31,7 @@ func SplitLines(content string) []string {
 }
 
 func Format(content string, cfgs ...parser.Config) string {
+	content = fixLines(content, cfgs...)
 	tokens := parser.NewLexer(content, parser.ConfigOf(cfgs...)).GetAllTokens()
 	visible := slices.ContainsFunc(tokens, func(t antlr.Token) bool {
 		tt := t.GetTokenType()
@@ -44,6 +45,16 @@ func Format(content string, cfgs ...parser.Config) string {
 	p.markStructValues(tokens)
 	// The printer puts each body item on its own line, which the hoist needs.
 	return align(HoistDeclarations(p.print(tokens), nil, cfgs...), cfgs...)
+}
+
+// fixLines returns content with its lines as parser.FixLines puts them, or as they are
+// when content does not parse as a program or as the body of a function.
+func fixLines(content string, cfgs ...parser.Config) string {
+	fixed, ok := parser.FixLines(content, cfgs...)
+	if !ok {
+		fixed, _ = parser.FixBodyLines(content, cfgs...)
+	}
+	return fixed
 }
 
 // FormatRange formats the top-level items that hold the lines from startLine to

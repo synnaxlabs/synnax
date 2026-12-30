@@ -431,7 +431,8 @@ func (p *printer) emitToken(
 		p.handleDefault(tok, idx, tokens)
 	}
 
-	p.lastWasUnaryMinus = p.isUnaryMinus(tokType)
+	p.lastWasUnaryMinus = p.isUnaryMinus(tokType) ||
+		tokType == parser.ArcLexerMINUS && p.startsItem(tok)
 	p.lastTokenType = tokType
 	p.prevLine = lastLine(tok)
 }
@@ -1149,8 +1150,11 @@ func (p *printer) isEmptyParenList(idx int, tokens []antlr.Token) bool {
 }
 
 func (p *printer) handleOpenBracket() {
-	if p.needsSpace ||
-		(p.prevToken != nil && p.isBinaryOperator(p.lastTokenType)) {
+	switch {
+	case p.atLineStart:
+		p.writeIndent()
+	case p.needsSpace ||
+		(p.prevToken != nil && p.isBinaryOperator(p.lastTokenType)):
 		p.writeSpace()
 	}
 	p.needsSpace = false
@@ -1410,6 +1414,13 @@ func (p *printer) isBinaryOperator(tokType int) bool {
 		return true
 	}
 	return false
+}
+
+// startsItem reports whether tok, a '-' or a '[', starts an item: it is the first token
+// of its line and no bracket holds it.
+func (p *printer) startsItem(tok antlr.Token) bool {
+	return tok.GetLine() > p.prevLine && (len(p.delimiterStack) == 0 ||
+		p.delimiterStack[len(p.delimiterStack)-1] == parser.ArcLexerLBRACE)
 }
 
 func (p *printer) isUnaryMinus(tokType int) bool {

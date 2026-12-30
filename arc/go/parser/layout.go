@@ -14,6 +14,9 @@ import (
 	"strings"
 
 	"github.com/antlr4-go/antlr/v4"
+	"github.com/synnaxlabs/arc/analyzer/codes"
+	"github.com/synnaxlabs/x/diagnostics"
+	"go.lsp.dev/protocol"
 )
 
 // layoutRule is a rule on the lines of a program.
@@ -49,6 +52,8 @@ type violation struct {
 	rule  layoutRule
 	at    antlr.Token
 	edits []edit
+	// next is the start of the item on the next line, when '-' or '[' starts that line.
+	next antlr.Token
 }
 
 // layout checks the lines of a tree that was read with no regard to line ends.
@@ -86,6 +91,108 @@ func checkLayout(
 	return l.found
 }
 
+// joined returns found with the edits of free, the violations of the same source read
+// with free lines, that join each lone value with the line that it belongs to. With no
+// found it returns free.
+func joined(found, free []violation) []violation {
+	if len(found) == 0 {
+		return free
+	}
+	for i, v := range found {
+		if v.rule != ruleValue {
+			continue
+		}
+		for _, f := range free {
+			at := f.at.GetStart()
+			if f.rule == ruleLeading &&
+				(at == v.at.GetStart() || v.next != nil && at == v.next.GetStart()) {
+				found[i].edits = f.edits
+				break
+			}
+		}
+	}
+	return found
+}
+
+// layoutDiagnostics returns the error of each of found, with its edits as a quick fix.
+func layoutDiagnostics(
+	found []violation,
+	source []rune,
+	position Position,
+) *diagnostics.Diagnostics {
+	place := func(i int) protocol.Position {
+		line, column := 1, 0
+		for _, r := range source[:i] {
+			if column++; r == '\n' {
+				line, column = line+1, 0
+			}
+		}
+		if position != nil {
+			line, column = position(i)
+		}
+		return protocol.Position{Line: uint32(line - 1), Character: uint32(column)}
+	}
+	diags := make(diagnostics.Diagnostics, 0, len(found))
+	for _, v := range found {
+		kind, title := v.describe()
+		d := kind.At(nil)
+		if detail := v.detail(); detail != "" {
+			d = kind.Atf(nil, "%s", detail)
+		}
+		d = d.WithRange(place(v.at.GetStart()), place(v.at.GetStop()+1))
+		if len(v.edits) > 0 {
+			edits := make([]protocol.TextEdit, len(v.edits))
+			for i, e := range v.edits {
+				edits[i] = protocol.TextEdit{
+					Range:   protocol.Range{Start: place(e.start), End: place(e.end)},
+					NewText: e.text,
+				}
+			}
+			d = d.WithEdits(title, edits...)
+		}
+		diags.Add(d)
+	}
+	return &diags
+}
+
+// describe returns the kind of v and the title of its quick fix.
+func (v violation) describe() (diagnostics.Kind, string) {
+	switch v.rule {
+	case ruleItems, ruleComma:
+		if v.rule == ruleComma {
+			return codes.SharedLine, "Remove the comma"
+		}
+		return codes.SharedLine, "Put each one on its own line"
+	case ruleValue:
+		return codes.UnusedValue, "Join the two lines into one value"
+	case ruleBracket:
+		return codes.LineBreak, "Move the line break"
+	}
+	if len(v.edits) > 0 && strings.HasSuffix(v.edits[0].text, "(") {
+		return codes.LineBreak, "Put the value in parentheses"
+	}
+	return codes.LineBreak, "Join the lines"
+}
+
+// detail returns what v is about, or "" when its kind tells all.
+func (v violation) detail() string {
+	text := v.at.GetText()
+	switch v.rule {
+	case ruleLeading:
+		return "a line cannot start with '" + text + "'"
+	case ruleTrailing:
+		return "a line outside brackets cannot end with an operator"
+	case ruleBracket:
+		return "in brackets, a line can end only after an operator, a comma, or the " +
+			"open bracket"
+	case ruleBrace:
+		return "'" + text + "' must be on the line above"
+	case ruleComma:
+		return "a comma does not separate two lines"
+	}
+	return ""
+}
+
 func (l *layout) add(rule layoutRule, at antlr.Token, edits ...edit) {
 	l.found = append(l.found, violation{rule: rule, at: at, edits: edits})
 }
@@ -95,6 +202,8 @@ func (l *layout) container(node antlr.Tree) {
 	var (
 		items             []antlr.ParserRuleContext
 		open, comma, last antlr.Token
+		// value is the index in found of the lone value above a LINE_END, or -1.
+		value = -1
 	)
 	_, block := node.(IBlockContext)
 	for _, child := range node.GetChildren() {
@@ -104,6 +213,8 @@ func (l *layout) container(node antlr.Tree) {
 				if t != l.wrapper {
 					open = t
 				}
+			case ArcParserLINE_END:
+				continue
 			case ArcLexerCOMMA:
 				comma = t
 				l.add(ruleComma, t, edit{t.GetStart(), t.GetStop() + 1, ""})
@@ -113,6 +224,13 @@ func (l *layout) container(node antlr.Tree) {
 		item, ok := child.(antlr.ParserRuleContext)
 		if !ok {
 			continue
+		}
+		if value >= 0 {
+			if kind := item.GetStart().GetTokenType(); kind == ArcLexerMINUS ||
+				kind == ArcLexerLBRACKET {
+				l.found[value].next = item.GetStart()
+			}
+			value = -1
 		}
 		if last != nil && item.GetStart().GetLine() == endLine(last) {
 			from := last
@@ -129,6 +247,7 @@ func (l *layout) container(node antlr.Tree) {
 		w.walk(item)
 		if stmt, ok := item.(IStatementContext); ok && block {
 			if loneValue(stmt) != nil {
+				value = len(l.found)
 				l.add(ruleValue, item.GetStart())
 			}
 		}

@@ -53,7 +53,7 @@ type Config struct {
 	AllowDashedNames bool
 	// FreeLines reads a line end as a space, as a v0.62 Core did: an item continues on
 	// the next line where it can, and items can share a line. Only the upgrade of the
-	// text of such a Core sets it. Without it, the parse is the same for now.
+	// text of such a Core sets it.
 	FreeLines bool
 }
 
@@ -106,7 +106,9 @@ func newLexer(source string, cfg Config, bodyStart int) *ArcLexer {
 //
 // Returns an IProgramContext representing the parsed program's abstract syntax tree,
 // or an error if the source contains syntax errors. The error will contain detailed
-// position information for all syntax errors encountered.
+// position information for all syntax errors encountered. When the only errors are in
+// the lines of the source, such as two statements on one line, it returns the tree too.
+// The other parse functions do the same.
 //
 // Example:
 //
@@ -264,15 +266,42 @@ func unwrapRange(r protocol.Range, end protocol.Position) protocol.Range {
 	}
 }
 
-// parseWithContext parses source with parseFn.
-func parseWithContext[T any](
+// parseWithContext parses source with parseFn and checks its lines, unless cfg reads a
+// line end as a space.
+func parseWithContext[T antlr.Tree](
 	source string,
 	cfg Config,
 	position Position,
 	bodyStart int,
 	parseFn func(*ArcParser) T,
 ) (T, *diagnostics.Diagnostics) {
-	result, _, diag := parseSource(source, cfg, position, bodyStart, parseFn)
+	result, stream, diag := parseSource(source, cfg, position, bodyStart, parseFn)
+	if stream == nil || cfg.FreeLines {
+		return result, diag
+	}
+	var (
+		runes = []rune(source)
+		found []violation
+	)
+	if diag == nil {
+		found = checkLayout(
+			result, runes, stream.GetAllTokens(), position != nil, bodyStart > 0,
+		)
+	}
+	// A line that starts with '-' or '[' can be meant to continue the line above. The
+	// parse with free lines tells, and gives the edits that join the two.
+	if (diag != nil || len(found) > 0) && hasLineEnd(stream.GetAllTokens()) {
+		cfg.FreeLines = true
+		free, tokens, freeDiag := parseSource(source, cfg, position, bodyStart, parseFn)
+		if freeDiag == nil {
+			found = joined(found, checkLayout(
+				free, runes, tokens.GetAllTokens(), position != nil, bodyStart > 0,
+			))
+		}
+	}
+	if len(found) > 0 {
+		return result, layoutDiagnostics(found, runes, position)
+	}
 	return result, diag
 }
 
@@ -318,6 +347,9 @@ func parseSource[T any](
 	}
 	markCallParens(stream.GetAllTokens())
 	MarkStructBraces(stream.GetAllTokens())
+	if !cfg.FreeLines {
+		markLineEnds(stream.GetAllTokens())
+	}
 	limit := &depthLimit{}
 	result, exceeded, ok := parseFast(stream, limit, parseFn)
 	if !ok {

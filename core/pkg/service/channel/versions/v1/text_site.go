@@ -27,8 +27,8 @@ import (
 // renamePrefix, so StagedRenames reads no site.
 const textSitePrefix = "sy_v63_staged_text_site/"
 
-// TextSite is a reference in stored text that the upgrade left on the old name of a
-// renamed channel.
+// TextSite is a place in stored text that the upgrade warns about, such as a reference
+// that it left on the old name of a renamed channel.
 type TextSite struct {
 	// Holder is the resource whose text holds the reference: a calculated channel or an
 	// Arc.
@@ -50,6 +50,9 @@ type TextSite struct {
 	BesideCapture bool `json:"beside_capture,omitempty"`
 	// Dash is set on a name with a '-' whose reading the upgrade warns about.
 	Dash Dash `json:"dash,omitempty"`
+	// Rejected is the error of a line that Arc now rejects and the upgrade kept. The
+	// site then has no Name.
+	Rejected string `json:"rejected,omitempty"`
 }
 
 // Report returns the message and the description of the warning about s, in the text of
@@ -64,6 +67,13 @@ func (s TextSite) Report(holder string) (message, description string) {
 	}
 	where := fmt.Sprintf("The text of %s %q", noun, holder)
 	at := fmt.Sprintf("line %d, column %d", s.Line, s.Column+1)
+	if s.Rejected != "" {
+		return "Kept a line that Arc no longer accepts", fmt.Sprintf(
+			"%s does not compile: %s, at %s. The upgrade kept the line, because a "+
+				"change could alter what the text does. Edit the line.",
+			where, s.Rejected, at,
+		)
+	}
 	spaced := strings.ReplaceAll(s.Name, "-", " - ")
 	switch s.Dash {
 	case DashName:

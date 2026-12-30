@@ -81,12 +81,12 @@ func fixLines[T antlr.Tree](
 }
 
 // shape returns a text that is equal for two trees that differ only in parentheses
-// around a value and commas between the items of a body.
+// around a value, line ends, and commas between the items of a body.
 func shape(tree antlr.Tree) string {
 	if leaf, ok := tree.(antlr.TerminalNode); ok {
 		_, inBody := leaf.GetParent().(IBodyContext)
 		kind := leaf.GetSymbol().GetTokenType()
-		if inBody && kind == ArcLexerCOMMA {
+		if kind == ArcParserLINE_END || inBody && kind == ArcLexerCOMMA {
 			return ""
 		}
 		return strconv.Quote(leaf.GetText())
