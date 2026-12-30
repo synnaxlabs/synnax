@@ -105,8 +105,10 @@ export const differ = (a: string, b: string): boolean => {
   );
 };
 
-// The digits that a converted setting keeps.
-const SETTING_DIGITS = 12;
+// The most digits that a person types in a setting, and how far a conversion there and
+// back can move it, as a share of its size.
+const TYPED_DIGITS = 10;
+const TOLERANCE = 1e-12;
 
 /** Turns a number in one unit into the same quantity in another. */
 export class Conversion {
@@ -149,16 +151,19 @@ export class Conversion {
   }
 
   /**
-   * @returns a number that a person set, such as a limit, in the new unit. It leaves out
-   * the digits that a conversion adds, so 800 psi in bar and back is 800 psi again.
+   * @returns a number that a person set, such as a limit, in the new unit. A round
+   * answer has no stray digits, so 800 psi in bar and back is 800 psi again.
    */
   setting(value: number): number {
     const next = this.value(value);
-    const size = Math.max(Math.abs(next), Math.abs(this.offset));
-    if (size === 0 || !Number.isFinite(size)) return next;
-    const decimals = SETTING_DIGITS - 1 - Math.floor(Math.log10(size));
-    // Adding zero turns -0 into 0.
-    return Number(next.toFixed(Math.min(Math.max(decimals, 0), 100))) + 0;
+    const stray = TOLERANCE * Math.max(Math.abs(next), Math.abs(this.offset));
+    if (!Number.isFinite(stray)) return next;
+    if (Math.abs(next) <= stray) return 0;
+    for (let digits = 1; digits <= TYPED_DIGITS; digits++) {
+      const round = Number(next.toPrecision(digits));
+      if (Math.abs(round - next) <= stray) return round;
+    }
+    return next;
   }
 
   /** What a step of one in the old unit is in the new unit. */

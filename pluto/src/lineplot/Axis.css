@@ -15,6 +15,12 @@
     align-items: center;
 }
 
+.pluto-axis__units {
+    display: flex;
+    gap: 0;
+    align-items: center;
+}
+
 .pluto-axis__label.lyra--direction-y {
     white-space: nowrap;
     writing-mode: vertical-rl;

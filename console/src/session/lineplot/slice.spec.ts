@@ -26,7 +26,7 @@ const KEY = "plot-1";
 const HELD: LinePlot.ViewportState["view"] = {
   variant: "time",
   timeRange: { start: 100, end: 200 },
-  y: { y1: { lower: -5, upper: 5, lines: ["l1"] } },
+  y: { y1: { lower: -5, upper: 5, lines: ["l1"], units: "psi" } },
 };
 const POSITION: LinePlot.ViewportState["view"] = {
   variant: "position",

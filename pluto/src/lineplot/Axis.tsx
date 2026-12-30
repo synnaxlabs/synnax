@@ -32,8 +32,13 @@ import { Aether } from "@/aether";
 import { CSS } from "@/css";
 import { lineplot } from "@/lineplot/aether";
 import { useContext, useGridEntry } from "@/lineplot/Frame";
-import type { AxisUnits } from "@/lineplot/units";
+import {
+  type AxisUnits,
+  type AxisUnitsSelectProps,
+  otherUnitsText,
+} from "@/lineplot/units";
 import { Text } from "@/text";
+import { Unit } from "@/unit";
 
 const DEFAULT_LABEL_STYLE = clientLineplot.yAxisZ.shape.labelStyle.parse(undefined);
 
@@ -51,6 +56,8 @@ export interface AxisProps
   onLabelChange?: (label: string) => void;
   /** The units that the axis and its lines draw in. */
   units?: AxisUnits;
+  /** Makes the unit of the axis a dropdown, on a plot that a person can edit. */
+  unitsSelect?: AxisUnitsSelectProps;
 }
 
 const NO_UNITS: AxisUnits = { units: "", others: [] };
@@ -68,7 +75,8 @@ export const axisFactory = (dir: direction.Direction): FC<AxisProps> => {
     labelColor,
     labelDirection = dir,
     onLabelChange,
-    units: { units, others } = NO_UNITS,
+    units = NO_UNITS,
+    unitsSelect,
     color,
     showGrid,
     type,
@@ -82,7 +90,8 @@ export const axisFactory = (dir: direction.Direction): FC<AxisProps> => {
     ...rest
   }: AxisProps): ReactElement => {
     const showLabel = label.length > 0;
-    const unitsText = [units, ...others].join(", ");
+    const showUnits = units.units !== "";
+    const othersText = otherUnitsText(units);
     const cKey = useUniqueKey(aetherKey);
     const labelLook = Text.useLook(labelStyle, labelColor);
     const labelProps = Text.usePageProps(labelLook);
@@ -94,7 +103,8 @@ export const axisFactory = (dir: direction.Direction): FC<AxisProps> => {
       bounds,
       axisKey,
       label,
-      units: unitsText,
+      units: units.units,
+      unitsText: `${units.units}${othersText}`,
       labelLook,
       labelDirection,
       tickSpacing,
@@ -153,9 +163,19 @@ export const axisFactory = (dir: direction.Direction): FC<AxisProps> => {
                 {...labelProps}
               />
             )}
-            {units !== "" && (
-              <Base.Text {...labelProps} color={9}>
-                {unitsText}
+            {showUnits && (
+              <Base.Text
+                {...labelProps}
+                color={9}
+                el="div"
+                className={CSS.BE("axis", "units")}
+              >
+                {unitsSelect == null ? (
+                  units.units
+                ) : (
+                  <Unit.Select {...unitsSelect} inline />
+                )}
+                {othersText}
               </Base.Text>
             )}
           </div>

@@ -120,16 +120,39 @@ describe("unit", () => {
     });
 
     it.each([
-      ["bar", 50, "psi", 725.188688651],
-      ["psi", 725.188688651, "bar", 50],
-      ["psi", 800, "bar", 55.1580583453],
-      ["bar", 55.1580583453, "psi", 800],
+      ["ft", 3, "in", 36],
       ["°F", 32, "°C", 0],
+      ["°F", 33.8, "°C", 1],
       ["°F", 212, "°C", 100],
       ["bar", 0, "psi", 0],
       ["bar", Infinity, "psi", Infinity],
     ])("should give %s %d in %s with no stray digits", (from, value, to, want) => {
       expect(unit.Conversion.between(from, to)?.setting(value)).toBe(want);
+    });
+    it.each([
+      ["psi", "bar"],
+      ["bar", "psi"],
+      ["°F", "K"],
+      ["°C", "°F"],
+      ["gpm", "L/min"],
+      ["lbf", "kN"],
+    ])("should give each setting in %s back after a pass through %s", (from, to) => {
+      const conversion = unit.Conversion.between(from, to);
+      const back = conversion?.invert();
+      const settings = [
+        -459.67,
+        -40,
+        0,
+        0.001,
+        0.1,
+        1 / 8,
+        1.013,
+        37.5,
+        800,
+        12345.678,
+      ];
+      const passed = settings.map((v) => back?.setting(conversion?.setting(v) ?? NaN));
+      expect(passed).toEqual(settings);
     });
     it("should give a line with its slope and its offset", () => {
       const conversion = unit.Conversion.between("°C", "°F");
