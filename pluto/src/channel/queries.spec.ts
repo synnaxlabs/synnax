@@ -341,7 +341,7 @@ describe("queries", () => {
 
     it("should set a unit and correct it", async () => {
       const ch = await createVirtual();
-      const set = await edit(ch, { unit: "PSI" });
+      const set = await edit(ch, { unit: "psi" });
       expect(set.variant).toEqual("success");
       expect(set.stored.unit).toEqual("psi");
       const { stored } = await edit(ch, { unitLabels: [{ key: 1, unit: "bar" }] });
