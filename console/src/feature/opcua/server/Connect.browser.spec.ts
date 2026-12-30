@@ -42,6 +42,7 @@ import {
   findDialogTriggerByText,
   getBySelector,
   getIconButton,
+  getInputBounds,
   getInputItem,
   isPlutoDisabled,
 } from "@/testutil";
@@ -75,13 +76,6 @@ const openOnRunningRack = async (
       target: { value: uniqueName("opcua_server") },
     });
   return { scan, result };
-};
-
-// The box that the user sees around a text input.
-const boxOf = (input: HTMLElement): DOMRect => {
-  const box = input.closest(".lyra-input");
-  if (box == null) throw new Error("no box around the input");
-  return box.getBoundingClientRect();
 };
 
 const DRIVER_CERTIFICATE: OPCUA.Device.CertificateInfo = {
@@ -350,8 +344,8 @@ describe("OPCUA.Server.useConnectModal", () => {
     const passwordSelect = await findDialogTriggerByText("No secret");
     // The modal moves as it grows, so every box is read at one time.
     const password = passwordSelect.getBoundingClientRect();
-    const username = boxOf(screen.getByLabelText(/^Username/));
-    const endpoint = boxOf(screen.getByLabelText(/^Endpoint/));
+    const username = getInputBounds(screen.getByLabelText(/^Username/));
+    const endpoint = getInputBounds(screen.getByLabelText(/^Endpoint/));
     const label = screen.getByText("Password").getBoundingClientRect();
     const login = screen
       .getByRole("button", { name: "Anonymous" })
@@ -374,7 +368,7 @@ describe("OPCUA.Server.useConnectModal", () => {
     fireEvent.click(screen.getByText("Certificate"));
     const select = await findDialogTriggerByText("Select a certificate");
     const certificate = select.getBoundingClientRect();
-    const endpoint = boxOf(screen.getByLabelText(/^Endpoint/));
+    const endpoint = getInputBounds(screen.getByLabelText(/^Endpoint/));
     const label = screen.getByText("User certificate").getBoundingClientRect();
     expect(certificate.left).toBeCloseTo(endpoint.left, 0);
     expect(certificate.right).toBeCloseTo(endpoint.right, 0);
