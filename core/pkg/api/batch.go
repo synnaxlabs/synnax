@@ -43,6 +43,9 @@ const (
 	PathScaleCreate             = "/scale/create"
 	PathScaleDelete             = "/scale/delete"
 	PathScaleDispatch           = "/scale/dispatch"
+	PathTextStyleCreate         = "/text/style/create"
+	PathTextStyleDelete         = "/text/style/delete"
+	PathTextStyleDispatch       = "/text/style/dispatch"
 	PathRackDispatch            = "/rack/dispatch"
 	PathTaskDispatch            = "/task/dispatch"
 	PathArcDispatch             = "/arc/dispatch"
@@ -108,6 +111,9 @@ func (l *Layer) batchRoutes() batch.Routes {
 		PathScaleCreate:             batch.Route(l.Scale.Create),
 		PathScaleDelete:             batch.Route(l.Scale.Delete),
 		PathScaleDispatch:           batch.Route(l.Scale.Dispatch),
+		PathTextStyleCreate:         batch.Route(l.Text.Create),
+		PathTextStyleDelete:         batch.Route(l.Text.Delete),
+		PathTextStyleDispatch:       batch.Route(l.Text.Dispatch),
 		PathRackDispatch:            batch.Route(l.Rack.Dispatch),
 		PathTaskDispatch:            batch.Route(l.Task.Dispatch),
 		PathArcDispatch:             batch.Route(l.Arc.Dispatch),

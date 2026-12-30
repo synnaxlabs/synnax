@@ -253,7 +253,7 @@ type filterInfo struct {
 	// Guard holds. It is set only when IsSlice.
 	Elems string
 	// IsArrayValue is true when the field is a required fixed-size array. Elems then
-	// slices a local copy, since a union's Base() returns an unaddressable value.
+	// slices a local copy, since a union's Base() returns a value with no address.
 	IsArrayValue bool
 	// Guard is the condition, joined by &&, that e holds the field. It is empty when
 	// every entry holds it.

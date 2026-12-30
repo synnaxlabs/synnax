@@ -38,13 +38,11 @@ class RetrieveResponse;
 }
 
 namespace service::channel::pb {
-class CommandStatePair;
 class Where;
 }
 
 namespace synnax::channel {
 
-struct CommandStatePair;
 struct Where;
 struct Channel;
 struct Cursor;
@@ -59,23 +57,6 @@ constexpr const char *ORDER_FIELD_NAME = "name";
 using Key = std::uint32_t;
 
 using Name = std::string;
-
-/// @brief CommandStatePair is the pair of channels that writes to one port.
-struct CommandStatePair {
-    /// @brief command is the channel that commands the port.
-    Key command = 0;
-    /// @brief state is the channel that holds the state of the port.
-    std::optional<Key> state;
-
-    static CommandStatePair parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::channel::pb::CommandStatePair;
-    [[nodiscard]] std::pair<::service::channel::pb::CommandStatePair, x::errors::Error>
-    to_proto() const;
-    static std::pair<CommandStatePair, x::errors::Error>
-    from_proto(const ::service::channel::pb::CommandStatePair &pb);
-};
 
 /// @brief Where is a filter that selects channels.
 struct Where {

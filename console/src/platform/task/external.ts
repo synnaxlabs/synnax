@@ -13,7 +13,11 @@ export * from "@/platform/task/ChannelList";
 export * from "@/platform/task/ChannelName";
 export * from "@/platform/task/ChannelNameField";
 export * from "@/platform/task/channels";
-export { usePlannedChannelName } from "@/platform/task/channelSlots";
+export * from "@/platform/task/ChannelSelectButton";
+export {
+  useNewChannelCount,
+  usePlannedChannelName,
+} from "@/platform/task/channelSlots";
 export * from "@/platform/task/check";
 export * from "@/platform/task/controls";
 export * from "@/platform/task/createCommand";
@@ -27,7 +31,6 @@ export * from "@/platform/task/Form";
 export * from "@/platform/task/getChannelNameID";
 export * from "@/platform/task/integration";
 export * from "@/platform/task/payload";
-export * from "@/platform/task/plannedNames";
 export * from "@/platform/task/plot";
 export * from "@/platform/task/port";
 export * from "@/platform/task/Rack";
@@ -44,7 +47,6 @@ export * from "@/platform/task/useDeploy";
 export * from "@/platform/task/useDrifted";
 export * from "@/platform/task/useIsPreview";
 export * from "@/platform/task/useKey";
-export * from "@/platform/task/useSkipped";
 export * from "@/platform/task/useStatus";
 export * from "@/platform/task/useTare";
 export * from "@/platform/task/UtilityButtons";

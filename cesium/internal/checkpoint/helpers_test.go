@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/cesium/internal/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -59,7 +60,7 @@ func loadParts(
 			slices.Clone(s.Kills),
 			func(k state.Kill) bool { return k.Key != ch.Key },
 		)
-		s.Channels[i] = withRecords(ch, MustSucceed(
+		s.Channels[i] = testutil.WithRecords(ch, MustSucceed(
 			partRecords(cache, ch.Key, x.Parts(), ch.Oldest, ch.Newest, kills),
 		))
 	}
@@ -93,27 +94,6 @@ func partRecords(
 		}
 	}
 	return out, nil
-}
-
-// withRecords returns a Channel of the key of ch with the segments of ch that no part
-// holds and records, the live records of its parts. It keeps the cuts, the part range,
-// and the kills of ch.
-func withRecords(ch *state.Channel, records []state.Segment) *state.Channel {
-	segs := make([]state.Segment, 0, ch.Len()+len(records))
-	for seg := range ch.All() {
-		if seg.Part == 0 {
-			segs = append(segs, *seg)
-		}
-	}
-	segs = append(segs, records...)
-	slices.SortFunc(
-		segs,
-		func(a, b state.Segment) int { return cmp.Compare(a.ID, b.ID) },
-	)
-	out := state.NewChannel(ch.Key, segs...)
-	out.Cuts, out.Kills = ch.Cuts, ch.Kills
-	out.Oldest, out.Newest, out.Parts = ch.Oldest, ch.Newest, ch.Parts
-	return out
 }
 
 // scanParts reads each part that h names in fs, and adds to s, the state that
@@ -159,11 +139,14 @@ func scanParts(
 		}
 	}
 	for i, ch := range s.Channels {
-		s.Channels[i] = withRecords(ch, records[ch.Key])
+		s.Channels[i] = testutil.WithRecords(ch, records[ch.Key])
 		delete(records, ch.Key)
 	}
 	for key, segs := range records {
-		s.Channels = append(s.Channels, withRecords(state.NewChannel(key), segs))
+		s.Channels = append(
+			s.Channels,
+			testutil.WithRecords(state.NewChannel(key), segs),
+		)
 	}
 	slices.SortFunc(s.Channels, func(a, b *state.Channel) int {
 		return cmp.Compare(a.Key, b.Key)

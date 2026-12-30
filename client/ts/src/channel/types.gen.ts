@@ -55,17 +55,6 @@ export interface OriginZ extends OriginZSchema {}
 /** Origin names the channel on another Core that a channel is a copy of. */
 export const originZ: OriginZ = originZSchema;
 export interface Origin extends z.infer<typeof originZ> {}
-const commandStatePairZSchema = z.object({
-  /** command is the channel that commands the port. */
-  command: keyZ.refine((v) => v !== 0, "Command is required"),
-  /** state is the channel that holds the state of the port. */
-  state: zod.nullToUndefined(keyZ),
-});
-type CommandStatePairZSchema = typeof commandStatePairZSchema;
-export interface CommandStatePairZ extends CommandStatePairZSchema {}
-/** CommandStatePair is the pair of channels that writes to one port. */
-export const commandStatePairZ: CommandStatePairZ = commandStatePairZSchema;
-export interface CommandStatePair extends z.infer<typeof commandStatePairZ> {}
 const pointZSchema = z.object({
   /**
    * device is the device. Absent when the task names none, or when the caller cannot

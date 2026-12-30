@@ -9,7 +9,7 @@
 
 #include <cerrno>
 #include <csignal>
-#include <cstring>
+#include <system_error>
 
 #include <fcntl.h>
 #include <spawn.h>
@@ -52,7 +52,7 @@ std::pair<int, x::errors::Error> run_program(
 
     posix_spawn_file_actions_t actions;
     if (const int err = posix_spawn_file_actions_init(&actions); err != 0)
-        return {0, failed(program, std::strerror(err))};
+        return {0, failed(program, std::generic_category().message(err))};
     int err = posix_spawn_file_actions_addopen(
         &actions,
         STDOUT_FILENO,
@@ -73,7 +73,7 @@ std::pair<int, x::errors::Error> run_program(
             environ
         );
     posix_spawn_file_actions_destroy(&actions);
-    if (err != 0) return {0, failed(program, std::strerror(err))};
+    if (err != 0) return {0, failed(program, std::generic_category().message(err))};
 
     const auto deadline = std::chrono::steady_clock::now() + timeout;
     int status = 0;
@@ -81,7 +81,7 @@ std::pair<int, x::errors::Error> run_program(
         const pid_t done = waitpid(pid, &status, WNOHANG);
         if (done == pid) break;
         if (done < 0 && errno != EINTR)
-            return {0, failed(program, std::strerror(errno))};
+            return {0, failed(program, std::generic_category().message(errno))};
         const bool stopped = !breaker.running();
         if (stopped || std::chrono::steady_clock::now() > deadline) {
             kill(pid, SIGKILL);

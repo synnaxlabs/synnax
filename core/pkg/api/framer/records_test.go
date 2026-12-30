@@ -45,6 +45,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	svctext "github.com/synnaxlabs/synnax/pkg/service/text"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/synnax/pkg/service/video"
 	xcolor "github.com/synnaxlabs/x/color"
@@ -174,6 +175,16 @@ var _ = Describe("Change channels", func() {
 			Name:  key.String(),
 			Curve: curve.Curve{Variant: curve.LinearCurve{Slope: 1}},
 		}
+	}
+	createStyles := func(ctx SpecContext, styles ...svctext.Style) {
+		GinkgoHelper()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Text.NewWriter(tx).CreateMany(ctx, styles)
+		})).To(Succeed())
+	}
+	newStyle := func() svctext.Style {
+		key := uuid.New()
+		return svctext.Style{Key: key, Name: key.String(), Size: 16, Weight: 600}
 	}
 	newRange := func(ctx SpecContext) ranger.Range {
 		GinkgoHelper()
@@ -405,6 +416,49 @@ var _ = Describe("Change channels", func() {
 					GinkgoHelper()
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return svc.Scale.NewWriter(tx).Delete(
+							ctx,
+							readable.Key,
+							denied.Key,
+						)
+					})).To(Succeed())
+				}
+			},
+		),
+		Entry(
+			"a text style set",
+			"sy_text_style_set",
+			func(SpecContext) (resource.ID, change) {
+				GinkgoHelper()
+				readable, denied := newStyle(), newStyle()
+				return svctext.ResourceID(readable.Key), func(ctx SpecContext) {
+					GinkgoHelper()
+					createStyles(ctx, readable, denied)
+				}
+			},
+		),
+		Entry(
+			"a text style action",
+			"sy_text_style_action_set",
+			func(SpecContext) (resource.ID, change) {
+				GinkgoHelper()
+				readable, denied := newStyle(), newStyle()
+				return svctext.ResourceID(readable.Key), func(ctx SpecContext) {
+					GinkgoHelper()
+					createStyles(ctx, readable, denied)
+				}
+			},
+		),
+		Entry(
+			"a text style delete",
+			"sy_text_style_delete",
+			func(ctx SpecContext) (resource.ID, change) {
+				GinkgoHelper()
+				readable, denied := newStyle(), newStyle()
+				createStyles(ctx, readable, denied)
+				return svctext.ResourceID(readable.Key), func(ctx SpecContext) {
+					GinkgoHelper()
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return svc.Text.NewWriter(tx).Delete(
 							ctx,
 							readable.Key,
 							denied.Key,
@@ -950,6 +1004,24 @@ var _ = Describe("Change channels", func() {
 		Expect(MustSucceed(client.Receive()).Frame.Get(deletes.Key()).Series).
 			ToNot(BeEmpty())
 	}, SpecTimeout(10*time.Second))
+
+	It("Should send a change to a built-in text style to every subject", func(
+		ctx SpecContext,
+	) {
+		stream(ctx, "sy_text_style_action_set")
+		denied, heading := newStyle(), svctext.Builtins()[1]
+		createStyles(ctx, denied)
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Text.NewWriter(tx).Apply(
+				ctx,
+				heading.Key,
+				svctext.NewSetAction(
+					svctext.SetPayload{Path: []string{"size"}, Value: 20},
+				),
+			)
+		})).To(Succeed())
+		Expect(received()).To(Equal([]resource.ID{heading.ResourceID()}))
+	})
 
 	It("Should stop sending a record once a policy no longer allows it", func(
 		ctx SpecContext,

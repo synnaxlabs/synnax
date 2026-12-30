@@ -77,6 +77,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/table"
 	"github.com/synnaxlabs/synnax/pkg/api/task"
 	tcpserver "github.com/synnaxlabs/synnax/pkg/api/tcp/server"
+	"github.com/synnaxlabs/synnax/pkg/api/text"
 	udpsocket "github.com/synnaxlabs/synnax/pkg/api/udp/socket"
 	"github.com/synnaxlabs/synnax/pkg/api/user"
 	"github.com/synnaxlabs/synnax/pkg/api/video"
@@ -781,6 +782,27 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1"+api.PathScaleDispatch,
 		),
+		// TEXT STYLE
+		TextStyleCreate: unary[text.CreateRequest, text.CreateResponse](
+			router,
+			"/api/v1"+api.PathTextStyleCreate,
+		),
+		TextStyleRetrieve: unary[text.RetrieveRequest, text.RetrieveResponse](
+			router,
+			"/api/v1/text/style/retrieve",
+		),
+		TextStyleDelete: unary[text.DeleteRequest, struct{}](
+			router,
+			"/api/v1"+api.PathTextStyleDelete,
+		),
+		TextStyleDispatch: unary[text.DispatchRequest, text.DispatchResponse](
+			router,
+			"/api/v1"+api.PathTextStyleDispatch,
+		),
+		TextStyleRetrieveBuiltins: unary[struct{}, text.RetrieveBuiltinsResponse](
+			router,
+			"/api/v1/text/style/retrieve-builtins",
+		),
 
 		// RACK
 		RackCreate: unary[rack.CreateRequest, rack.CreateResponse](
@@ -857,6 +879,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/ni/device/delete",
 		),
+		NIDeviceReplace: unary[nidevice.ReplaceRequest, struct{}](
+			router,
+			"/api/v1/ni/device/replace",
+		),
 
 		// NI CHASSIS
 		NIChassisCreate: unary[nichassis.CreateRequest, nichassis.CreateResponse](
@@ -885,7 +911,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/opcua/server/retrieve",
 		),
-		OPCUAServerDispatch: unary[server.DispatchRequest, server.DispatchResponse](
+		OPCUAServerDispatch: unary[server.DispatchRequest, struct{}](
 			router,
 			"/api/v1"+api.PathOPCUAServerDispatch,
 		),
@@ -981,6 +1007,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/labjack/device/delete",
 		),
+		LabJackDeviceReplace: unary[labjackdevice.ReplaceRequest, struct{}](
+			router,
+			"/api/v1/labjack/device/replace",
+		),
 		// MQTT BROKER
 		MQTTBrokerCreate: unary[
 			mqttbroker.CreateRequest,
@@ -1072,6 +1102,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 		LinkConnect: linkConnect,
 		LinkPass:    linkPass,
 
+		EtherCATSlaveReplace: unary[ethercatslave.ReplaceRequest, struct{}](
+			router,
+			"/api/v1/ethercat/slave/replace",
+		),
 		// GIT REMOTE
 		GitRemoteCreate: unary[
 			remote.CreateRequest,

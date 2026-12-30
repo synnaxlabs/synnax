@@ -201,61 +201,6 @@ func (x *Channel) GetOrigin() *Origin {
 	return nil
 }
 
-// CommandStatePair is the pair of channels that writes to one port.
-type CommandStatePair struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// command is the channel that commands the port.
-	Command uint32 `protobuf:"varint,1,opt,name=command,proto3" json:"command,omitempty"`
-	// state is the channel that holds the state of the port.
-	State         *uint32 `protobuf:"varint,2,opt,name=state,proto3,oneof" json:"state,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *CommandStatePair) Reset() {
-	*x = CommandStatePair{}
-	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[2]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *CommandStatePair) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*CommandStatePair) ProtoMessage() {}
-
-func (x *CommandStatePair) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[2]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use CommandStatePair.ProtoReflect.Descriptor instead.
-func (*CommandStatePair) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_channel_pb_channel_proto_rawDescGZIP(), []int{2}
-}
-
-func (x *CommandStatePair) GetCommand() uint32 {
-	if x != nil {
-		return x.Command
-	}
-	return 0
-}
-
-func (x *CommandStatePair) GetState() uint32 {
-	if x != nil && x.State != nil {
-		return *x.State
-	}
-	return 0
-}
-
 type WhereList struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Values        []*Where               `protobuf:"bytes,1,rep,name=values,proto3" json:"values,omitempty"`
@@ -265,7 +210,7 @@ type WhereList struct {
 
 func (x *WhereList) Reset() {
 	*x = WhereList{}
-	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[3]
+	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -277,7 +222,7 @@ func (x *WhereList) String() string {
 func (*WhereList) ProtoMessage() {}
 
 func (x *WhereList) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[3]
+	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -290,7 +235,7 @@ func (x *WhereList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WhereList.ProtoReflect.Descriptor instead.
 func (*WhereList) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_channel_pb_channel_proto_rawDescGZIP(), []int{3}
+	return file_core_pkg_service_channel_pb_channel_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *WhereList) GetValues() []*Where {
@@ -309,7 +254,7 @@ type KeyList struct {
 
 func (x *KeyList) Reset() {
 	*x = KeyList{}
-	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[4]
+	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -321,7 +266,7 @@ func (x *KeyList) String() string {
 func (*KeyList) ProtoMessage() {}
 
 func (x *KeyList) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[4]
+	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -334,7 +279,7 @@ func (x *KeyList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use KeyList.ProtoReflect.Descriptor instead.
 func (*KeyList) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_channel_pb_channel_proto_rawDescGZIP(), []int{4}
+	return file_core_pkg_service_channel_pb_channel_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *KeyList) GetValues() []uint32 {
@@ -358,7 +303,7 @@ type KeySet struct {
 
 func (x *KeySet) Reset() {
 	*x = KeySet{}
-	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[5]
+	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -370,7 +315,7 @@ func (x *KeySet) String() string {
 func (*KeySet) ProtoMessage() {}
 
 func (x *KeySet) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[5]
+	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -383,7 +328,7 @@ func (x *KeySet) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use KeySet.ProtoReflect.Descriptor instead.
 func (*KeySet) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_channel_pb_channel_proto_rawDescGZIP(), []int{5}
+	return file_core_pkg_service_channel_pb_channel_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *KeySet) GetEq() uint32 {
@@ -409,7 +354,7 @@ type NodeKeyList struct {
 
 func (x *NodeKeyList) Reset() {
 	*x = NodeKeyList{}
-	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[6]
+	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -421,7 +366,7 @@ func (x *NodeKeyList) String() string {
 func (*NodeKeyList) ProtoMessage() {}
 
 func (x *NodeKeyList) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[6]
+	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -434,7 +379,7 @@ func (x *NodeKeyList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeKeyList.ProtoReflect.Descriptor instead.
 func (*NodeKeyList) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_channel_pb_channel_proto_rawDescGZIP(), []int{6}
+	return file_core_pkg_service_channel_pb_channel_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *NodeKeyList) GetValues() []uint32 {
@@ -458,7 +403,7 @@ type NodeKeySet struct {
 
 func (x *NodeKeySet) Reset() {
 	*x = NodeKeySet{}
-	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[7]
+	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -470,7 +415,7 @@ func (x *NodeKeySet) String() string {
 func (*NodeKeySet) ProtoMessage() {}
 
 func (x *NodeKeySet) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[7]
+	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -483,7 +428,7 @@ func (x *NodeKeySet) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeKeySet.ProtoReflect.Descriptor instead.
 func (*NodeKeySet) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_channel_pb_channel_proto_rawDescGZIP(), []int{7}
+	return file_core_pkg_service_channel_pb_channel_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *NodeKeySet) GetEq() uint32 {
@@ -509,7 +454,7 @@ type TelemDataTypeList struct {
 
 func (x *TelemDataTypeList) Reset() {
 	*x = TelemDataTypeList{}
-	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[8]
+	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -521,7 +466,7 @@ func (x *TelemDataTypeList) String() string {
 func (*TelemDataTypeList) ProtoMessage() {}
 
 func (x *TelemDataTypeList) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[8]
+	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -534,7 +479,7 @@ func (x *TelemDataTypeList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TelemDataTypeList.ProtoReflect.Descriptor instead.
 func (*TelemDataTypeList) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_channel_pb_channel_proto_rawDescGZIP(), []int{8}
+	return file_core_pkg_service_channel_pb_channel_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *TelemDataTypeList) GetValues() []string {
@@ -558,7 +503,7 @@ type TelemDataTypeSet struct {
 
 func (x *TelemDataTypeSet) Reset() {
 	*x = TelemDataTypeSet{}
-	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[9]
+	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -570,7 +515,7 @@ func (x *TelemDataTypeSet) String() string {
 func (*TelemDataTypeSet) ProtoMessage() {}
 
 func (x *TelemDataTypeSet) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[9]
+	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -583,7 +528,7 @@ func (x *TelemDataTypeSet) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TelemDataTypeSet.ProtoReflect.Descriptor instead.
 func (*TelemDataTypeSet) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_channel_pb_channel_proto_rawDescGZIP(), []int{9}
+	return file_core_pkg_service_channel_pb_channel_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *TelemDataTypeSet) GetEq() string {
@@ -609,7 +554,7 @@ type StringList struct {
 
 func (x *StringList) Reset() {
 	*x = StringList{}
-	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[10]
+	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -621,7 +566,7 @@ func (x *StringList) String() string {
 func (*StringList) ProtoMessage() {}
 
 func (x *StringList) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[10]
+	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -634,7 +579,7 @@ func (x *StringList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StringList.ProtoReflect.Descriptor instead.
 func (*StringList) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_channel_pb_channel_proto_rawDescGZIP(), []int{10}
+	return file_core_pkg_service_channel_pb_channel_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *StringList) GetValues() []string {
@@ -658,7 +603,7 @@ type StringSet struct {
 
 func (x *StringSet) Reset() {
 	*x = StringSet{}
-	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[11]
+	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -670,7 +615,7 @@ func (x *StringSet) String() string {
 func (*StringSet) ProtoMessage() {}
 
 func (x *StringSet) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[11]
+	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -683,7 +628,7 @@ func (x *StringSet) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StringSet.ProtoReflect.Descriptor instead.
 func (*StringSet) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_channel_pb_channel_proto_rawDescGZIP(), []int{11}
+	return file_core_pkg_service_channel_pb_channel_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *StringSet) GetEq() string {
@@ -709,7 +654,7 @@ type GroupKeyList struct {
 
 func (x *GroupKeyList) Reset() {
 	*x = GroupKeyList{}
-	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[12]
+	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -721,7 +666,7 @@ func (x *GroupKeyList) String() string {
 func (*GroupKeyList) ProtoMessage() {}
 
 func (x *GroupKeyList) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[12]
+	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -734,7 +679,7 @@ func (x *GroupKeyList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GroupKeyList.ProtoReflect.Descriptor instead.
 func (*GroupKeyList) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_channel_pb_channel_proto_rawDescGZIP(), []int{12}
+	return file_core_pkg_service_channel_pb_channel_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *GroupKeyList) GetValues() []string {
@@ -753,7 +698,7 @@ type ProjectKeyList struct {
 
 func (x *ProjectKeyList) Reset() {
 	*x = ProjectKeyList{}
-	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[13]
+	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -765,7 +710,7 @@ func (x *ProjectKeyList) String() string {
 func (*ProjectKeyList) ProtoMessage() {}
 
 func (x *ProjectKeyList) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[13]
+	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -778,7 +723,7 @@ func (x *ProjectKeyList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProjectKeyList.ProtoReflect.Descriptor instead.
 func (*ProjectKeyList) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_channel_pb_channel_proto_rawDescGZIP(), []int{13}
+	return file_core_pkg_service_channel_pb_channel_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *ProjectKeyList) GetValues() []string {
@@ -797,7 +742,7 @@ type ResourceIdList struct {
 
 func (x *ResourceIdList) Reset() {
 	*x = ResourceIdList{}
-	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[14]
+	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -809,7 +754,7 @@ func (x *ResourceIdList) String() string {
 func (*ResourceIdList) ProtoMessage() {}
 
 func (x *ResourceIdList) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[14]
+	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -822,7 +767,7 @@ func (x *ResourceIdList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResourceIdList.ProtoReflect.Descriptor instead.
 func (*ResourceIdList) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_channel_pb_channel_proto_rawDescGZIP(), []int{14}
+	return file_core_pkg_service_channel_pb_channel_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *ResourceIdList) GetValues() []*pb.ID {
@@ -880,7 +825,7 @@ type Where struct {
 
 func (x *Where) Reset() {
 	*x = Where{}
-	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[15]
+	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -892,7 +837,7 @@ func (x *Where) String() string {
 func (*Where) ProtoMessage() {}
 
 func (x *Where) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[15]
+	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -905,7 +850,7 @@ func (x *Where) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Where.ProtoReflect.Descriptor instead.
 func (*Where) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_channel_pb_channel_proto_rawDescGZIP(), []int{15}
+	return file_core_pkg_service_channel_pb_channel_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *Where) GetAnd() *WhereList {
@@ -1047,11 +992,7 @@ const file_core_pkg_service_channel_pb_channel_proto_rawDesc = "" +
 	"\x06_groupB\n" +
 	"\n" +
 	"\b_projectB\t\n" +
-	"\a_origin\"Q\n" +
-	"\x10CommandStatePair\x12\x18\n" +
-	"\acommand\x18\x01 \x01(\rR\acommand\x12\x19\n" +
-	"\x05state\x18\x02 \x01(\rH\x00R\x05state\x88\x01\x01B\b\n" +
-	"\x06_state\">\n" +
+	"\a_origin\">\n" +
 	"\tWhereList\x121\n" +
 	"\x06values\x18\x01 \x03(\v2\x19.service.channel.pb.WhereR\x06values\"!\n" +
 	"\aKeyList\x12\x16\n" +
@@ -1137,50 +1078,49 @@ func file_core_pkg_service_channel_pb_channel_proto_rawDescGZIP() []byte {
 	return file_core_pkg_service_channel_pb_channel_proto_rawDescData
 }
 
-var file_core_pkg_service_channel_pb_channel_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
+var file_core_pkg_service_channel_pb_channel_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
 var file_core_pkg_service_channel_pb_channel_proto_goTypes = []any{
 	(*Origin)(nil),            // 0: service.channel.pb.Origin
 	(*Channel)(nil),           // 1: service.channel.pb.Channel
-	(*CommandStatePair)(nil),  // 2: service.channel.pb.CommandStatePair
-	(*WhereList)(nil),         // 3: service.channel.pb.WhereList
-	(*KeyList)(nil),           // 4: service.channel.pb.KeyList
-	(*KeySet)(nil),            // 5: service.channel.pb.KeySet
-	(*NodeKeyList)(nil),       // 6: service.channel.pb.NodeKeyList
-	(*NodeKeySet)(nil),        // 7: service.channel.pb.NodeKeySet
-	(*TelemDataTypeList)(nil), // 8: service.channel.pb.TelemDataTypeList
-	(*TelemDataTypeSet)(nil),  // 9: service.channel.pb.TelemDataTypeSet
-	(*StringList)(nil),        // 10: service.channel.pb.StringList
-	(*StringSet)(nil),         // 11: service.channel.pb.StringSet
-	(*GroupKeyList)(nil),      // 12: service.channel.pb.GroupKeyList
-	(*ProjectKeyList)(nil),    // 13: service.channel.pb.ProjectKeyList
-	(*ResourceIdList)(nil),    // 14: service.channel.pb.ResourceIdList
-	(*Where)(nil),             // 15: service.channel.pb.Where
-	(*pb.ID)(nil),             // 16: service.resource.pb.ID
-	(*pb1.String)(nil),        // 17: x.filter.pb.String
-	(*pb1.Bool)(nil),          // 18: x.filter.pb.Bool
+	(*WhereList)(nil),         // 2: service.channel.pb.WhereList
+	(*KeyList)(nil),           // 3: service.channel.pb.KeyList
+	(*KeySet)(nil),            // 4: service.channel.pb.KeySet
+	(*NodeKeyList)(nil),       // 5: service.channel.pb.NodeKeyList
+	(*NodeKeySet)(nil),        // 6: service.channel.pb.NodeKeySet
+	(*TelemDataTypeList)(nil), // 7: service.channel.pb.TelemDataTypeList
+	(*TelemDataTypeSet)(nil),  // 8: service.channel.pb.TelemDataTypeSet
+	(*StringList)(nil),        // 9: service.channel.pb.StringList
+	(*StringSet)(nil),         // 10: service.channel.pb.StringSet
+	(*GroupKeyList)(nil),      // 11: service.channel.pb.GroupKeyList
+	(*ProjectKeyList)(nil),    // 12: service.channel.pb.ProjectKeyList
+	(*ResourceIdList)(nil),    // 13: service.channel.pb.ResourceIdList
+	(*Where)(nil),             // 14: service.channel.pb.Where
+	(*pb.ID)(nil),             // 15: service.resource.pb.ID
+	(*pb1.String)(nil),        // 16: x.filter.pb.String
+	(*pb1.Bool)(nil),          // 17: x.filter.pb.Bool
 }
 var file_core_pkg_service_channel_pb_channel_proto_depIdxs = []int32{
 	0,  // 0: service.channel.pb.Channel.origin:type_name -> service.channel.pb.Origin
-	15, // 1: service.channel.pb.WhereList.values:type_name -> service.channel.pb.Where
-	4,  // 2: service.channel.pb.KeySet.in:type_name -> service.channel.pb.KeyList
-	6,  // 3: service.channel.pb.NodeKeySet.in:type_name -> service.channel.pb.NodeKeyList
-	8,  // 4: service.channel.pb.TelemDataTypeSet.in:type_name -> service.channel.pb.TelemDataTypeList
-	10, // 5: service.channel.pb.StringSet.in:type_name -> service.channel.pb.StringList
-	16, // 6: service.channel.pb.ResourceIdList.values:type_name -> service.resource.pb.ID
-	3,  // 7: service.channel.pb.Where.and:type_name -> service.channel.pb.WhereList
-	3,  // 8: service.channel.pb.Where.or:type_name -> service.channel.pb.WhereList
-	15, // 9: service.channel.pb.Where.not:type_name -> service.channel.pb.Where
-	5,  // 10: service.channel.pb.Where.key:type_name -> service.channel.pb.KeySet
-	17, // 11: service.channel.pb.Where.name:type_name -> x.filter.pb.String
-	7,  // 12: service.channel.pb.Where.leaseholder:type_name -> service.channel.pb.NodeKeySet
-	9,  // 13: service.channel.pb.Where.data_type:type_name -> service.channel.pb.TelemDataTypeSet
-	18, // 14: service.channel.pb.Where.builtin:type_name -> x.filter.pb.Bool
-	11, // 15: service.channel.pb.Where.path:type_name -> service.channel.pb.StringSet
-	12, // 16: service.channel.pb.Where.groups:type_name -> service.channel.pb.GroupKeyList
-	12, // 17: service.channel.pb.Where.within:type_name -> service.channel.pb.GroupKeyList
-	18, // 18: service.channel.pb.Where.used:type_name -> x.filter.pb.Bool
-	13, // 19: service.channel.pb.Where.projects:type_name -> service.channel.pb.ProjectKeyList
-	14, // 20: service.channel.pb.Where.devices:type_name -> service.channel.pb.ResourceIdList
+	14, // 1: service.channel.pb.WhereList.values:type_name -> service.channel.pb.Where
+	3,  // 2: service.channel.pb.KeySet.in:type_name -> service.channel.pb.KeyList
+	5,  // 3: service.channel.pb.NodeKeySet.in:type_name -> service.channel.pb.NodeKeyList
+	7,  // 4: service.channel.pb.TelemDataTypeSet.in:type_name -> service.channel.pb.TelemDataTypeList
+	9,  // 5: service.channel.pb.StringSet.in:type_name -> service.channel.pb.StringList
+	15, // 6: service.channel.pb.ResourceIdList.values:type_name -> service.resource.pb.ID
+	2,  // 7: service.channel.pb.Where.and:type_name -> service.channel.pb.WhereList
+	2,  // 8: service.channel.pb.Where.or:type_name -> service.channel.pb.WhereList
+	14, // 9: service.channel.pb.Where.not:type_name -> service.channel.pb.Where
+	4,  // 10: service.channel.pb.Where.key:type_name -> service.channel.pb.KeySet
+	16, // 11: service.channel.pb.Where.name:type_name -> x.filter.pb.String
+	6,  // 12: service.channel.pb.Where.leaseholder:type_name -> service.channel.pb.NodeKeySet
+	8,  // 13: service.channel.pb.Where.data_type:type_name -> service.channel.pb.TelemDataTypeSet
+	17, // 14: service.channel.pb.Where.builtin:type_name -> x.filter.pb.Bool
+	10, // 15: service.channel.pb.Where.path:type_name -> service.channel.pb.StringSet
+	11, // 16: service.channel.pb.Where.groups:type_name -> service.channel.pb.GroupKeyList
+	11, // 17: service.channel.pb.Where.within:type_name -> service.channel.pb.GroupKeyList
+	17, // 18: service.channel.pb.Where.used:type_name -> x.filter.pb.Bool
+	12, // 19: service.channel.pb.Where.projects:type_name -> service.channel.pb.ProjectKeyList
+	13, // 20: service.channel.pb.Where.devices:type_name -> service.channel.pb.ResourceIdList
 	21, // [21:21] is the sub-list for method output_type
 	21, // [21:21] is the sub-list for method input_type
 	21, // [21:21] is the sub-list for extension type_name
@@ -1194,19 +1134,18 @@ func file_core_pkg_service_channel_pb_channel_proto_init() {
 		return
 	}
 	file_core_pkg_service_channel_pb_channel_proto_msgTypes[1].OneofWrappers = []any{}
-	file_core_pkg_service_channel_pb_channel_proto_msgTypes[2].OneofWrappers = []any{}
-	file_core_pkg_service_channel_pb_channel_proto_msgTypes[5].OneofWrappers = []any{}
-	file_core_pkg_service_channel_pb_channel_proto_msgTypes[7].OneofWrappers = []any{}
-	file_core_pkg_service_channel_pb_channel_proto_msgTypes[9].OneofWrappers = []any{}
-	file_core_pkg_service_channel_pb_channel_proto_msgTypes[11].OneofWrappers = []any{}
-	file_core_pkg_service_channel_pb_channel_proto_msgTypes[15].OneofWrappers = []any{}
+	file_core_pkg_service_channel_pb_channel_proto_msgTypes[4].OneofWrappers = []any{}
+	file_core_pkg_service_channel_pb_channel_proto_msgTypes[6].OneofWrappers = []any{}
+	file_core_pkg_service_channel_pb_channel_proto_msgTypes[8].OneofWrappers = []any{}
+	file_core_pkg_service_channel_pb_channel_proto_msgTypes[10].OneofWrappers = []any{}
+	file_core_pkg_service_channel_pb_channel_proto_msgTypes[14].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_core_pkg_service_channel_pb_channel_proto_rawDesc), len(file_core_pkg_service_channel_pb_channel_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   16,
+			NumMessages:   15,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

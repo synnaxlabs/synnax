@@ -107,6 +107,33 @@ var _ = Describe("Rename", func() {
 			Expect(result).To(BeNil())
 		})
 
+		It("should return nil for a variable in a string", func(ctx SpecContext) {
+			OpenArcDocument(
+				server, ctx, docURI, "func test() {\n    s := \"x\"\n    x := 1\n}",
+			)
+			Expect(prepareRename(ctx, 11)).To(BeNil())
+		})
+
+		It("should return nil at the end of a comment", func(ctx SpecContext) {
+			OpenArcDocument(
+				server, ctx, docURI, "func test() {\n    // x\n    x := 1\n}",
+			)
+			Expect(prepareRename(ctx, 8)).To(BeNil())
+		})
+
+		It("should return range just after a name in a placeholder",
+			func(ctx SpecContext) {
+				OpenArcDocument(
+					server,
+					ctx,
+					docURI,
+					"func test() {\n    s := f\"{x}\"\n    x := 1\n}",
+				)
+				result := MustSucceed(prepareRename(ctx, 13))
+				Expect(result).ToNot(BeNil())
+			},
+		)
+
 		It("should return nil for global/builtin symbols", func(ctx SpecContext) {
 			openGlobal(ctx)
 			result := MustSucceed(prepareRename(ctx, 12))

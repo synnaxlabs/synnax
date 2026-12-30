@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType } from "@synnaxlabs/client";
+import { DataType, TimeSpan, TimeStamp } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { canvas, latestSample, value } from "@synnaxlabs/pluto/ether";
 import { scheduler } from "@synnaxlabs/x";
@@ -133,6 +133,29 @@ describe("Palette", () => {
     await renderAppPalette();
     const input = await pressChord("p");
     expect(input.value).toBe("");
+  });
+
+  it("should search for the text of a command pasted into the search", async () => {
+    await renderAppPalette();
+    fireEvent.change(await pressChord("p"), { target: { value: ">color theme" } });
+    await waitFor(() =>
+      expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual([
+        "Change color theme",
+      ]),
+    );
+  });
+
+  it("should search for the text that stays when the prefix goes", async () => {
+    const { client } = await renderAppPalette();
+    const name = uniqueName("palette_prefix");
+    await client.ranges.create({
+      name,
+      timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+    });
+    fireEvent.change(await pressChord("P", true), { target: { value: `>${name}` } });
+    fireEvent.change(await paletteInput(), { target: { value: name } });
+    await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(1));
+    expect(screen.getByRole("option").textContent).toContain(name);
   });
 
   it(

@@ -100,6 +100,6 @@ export const TOOLBAR: Nav.Toolbar = {
   name: "devices",
   initialSize: 300,
   sizeBounds: { lower: 175, upper: 600 },
-  keys: ["D"],
+  keys: ["Alt+D"],
   useVisible: () => Access.useRetrieveGranted(Device.SCOPE_RESOURCE_ID),
 };

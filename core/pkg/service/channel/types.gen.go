@@ -36,9 +36,6 @@ type Origin = versions.Origin
 // server; clients should use APIChannel instead.
 type Channel = versions.Channel
 
-// CommandStatePair is the pair of channels that writes to one port.
-type CommandStatePair = versions.CommandStatePair
-
 // Where is a filter that selects channels.
 type Where = versions.Where
 

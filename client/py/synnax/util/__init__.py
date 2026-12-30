@@ -9,12 +9,18 @@
 
 from synnax.util.backup import check_backup_path
 from synnax.util.key import parse_key
-from synnax.util.request import DeleteRequest, DispatchRequest, SetAction
+from synnax.util.request import (
+    DeleteRequest,
+    DispatchRequest,
+    ReplaceRequest,
+    SetAction,
+)
 from synnax.util.retrieve import request_where, returns_one, sole, sole_or_none
 
 __all__ = [
     "DeleteRequest",
     "DispatchRequest",
+    "ReplaceRequest",
     "SetAction",
     "check_backup_path",
     "parse_key",

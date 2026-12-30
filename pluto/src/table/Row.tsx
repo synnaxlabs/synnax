@@ -17,6 +17,7 @@ import { CSS } from "@/css";
 import { table as aetherTable } from "@/table/aether";
 import type { Borders } from "@/table/borders";
 import { Cell } from "@/table/cells";
+import type { Frozen } from "@/table/frozen";
 import { Indicator } from "@/table/indicator";
 import { useRowCells, useSingleDispatch } from "@/table/queries";
 import { Selection } from "@/table/selection";
@@ -43,6 +44,10 @@ export interface RowProps extends Pick<
   shift?: number;
   /** How far each column slides while a move previews where it lands. */
   colShifts?: number[];
+  /** Where the row stays in view, if it does. */
+  top?: number;
+  /** Where each column stays in view, if it does. */
+  lefts?: Frozen.Places;
 }
 
 export const Row = memo(
@@ -62,6 +67,8 @@ export const Row = memo(
     onMovePress,
     shift = 0,
     colShifts,
+    top: stay,
+    lefts,
   }: RowProps): ReactElement => {
     const { topLeft, topRight, bottomLeft, bottomRight } = corners;
     const top = index === 0;
@@ -95,9 +102,10 @@ export const Row = memo(
             onSelect={onSelect}
             onMovePress={onMovePress}
             shift={shift}
+            stay={stay}
           />
         )}
-        {cells.map(({ key, config, fillColor }, i) => (
+        {cells.map(({ key, config, fillColor, align }, i) => (
           <VariantCell
             key={key}
             row={itemKey}
@@ -105,12 +113,15 @@ export const Row = memo(
             cellKey={key}
             config={config}
             fillColor={fillColor}
+            align={align}
             width={columns[i].size}
             height={size}
             borderRadius={borderRadii[i]}
             bottomInset={bottomInsets[i]}
             shiftX={colShifts?.[i] ?? 0}
             shiftY={shift}
+            left={lefts?.[i]}
+            top={stay}
           />
         ))}
       </tr>
@@ -119,7 +130,7 @@ export const Row = memo(
 );
 Row.displayName = "Row";
 
-interface VariantCellProps extends Pick<table.Cell, "config" | "fillColor"> {
+interface VariantCellProps extends Pick<table.Cell, "config" | "fillColor" | "align"> {
   row: string;
   column: string;
   cellKey: string;
@@ -129,6 +140,8 @@ interface VariantCellProps extends Pick<table.Cell, "config" | "fillColor"> {
   bottomInset: number;
   shiftX: number;
   shiftY: number;
+  left?: number;
+  top?: number;
 }
 
 // VariantCell renders the <td> of a cell, and in it the content of its variant. It
@@ -142,16 +155,19 @@ const VariantCell = memo(
     cellKey,
     config,
     fillColor,
+    align,
     width,
     height,
     borderRadius,
     bottomInset,
     shiftX,
     shiftY,
+    left,
+    top,
   }: VariantCellProps): ReactElement => {
     const selected = Selection.useIsMember(cellKey);
     const dispatch = useSingleDispatch();
-    const resolve = Color.useResolve();
+    const [fill] = Color.useValues([fillColor]);
     const { path } = Aether.useUnidirectional({
       aetherKey: cellKey,
       type: aetherTable.Cell.TYPE,
@@ -160,7 +176,6 @@ const VariantCell = memo(
     });
     const b = box.construct(xy.ZERO, { width, height });
     const shift = { x: shiftX, y: shiftY };
-    const fill = resolve(fillColor);
     const handleChange = (next: table.CellConfig) => {
       dispatch(table.setChanged({ row, key: cellKey, base: config, next }));
     };
@@ -172,6 +187,8 @@ const VariantCell = memo(
         borderRadius={borderRadius}
         fill={fill}
         shift={shift}
+        left={left}
+        top={top}
         selected={selected}
       >
         <Aether.Composite path={path}>
@@ -180,6 +197,7 @@ const VariantCell = memo(
             box={b}
             borderRadius={borderRadius}
             fill={fill}
+            align={align}
             bottomInset={bottomInset}
             onChange={handleChange}
             {...config}

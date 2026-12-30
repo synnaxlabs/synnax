@@ -24,7 +24,6 @@ from synnax.channel.client import Channel, Client
 from synnax.channel.payload import Key, Lookup, Params, lookups
 from synnax.channel.retrieve import Retriever
 from synnax.channel.types_gen import (
-    CommandStatePair,
     Cursor,
     Order,
     Origin,
@@ -38,7 +37,6 @@ __all__ = [
     "Action",
     "Channel",
     "Client",
-    "CommandStatePair",
     "Cursor",
     "InsertPayload",
     "Key",

@@ -137,7 +137,11 @@ func rootCtx(ctx SpecContext) freighter.Context {
 }
 
 // hash hashes plaintext with svc.
-func hash(svc *password.Service, plaintext string) password.Hash {
+func hash(
+	ctx context.Context,
+	svc *password.Service,
+	plaintext string,
+) password.Hash {
 	GinkgoHelper()
-	return MustSucceed(svc.Hash(plaintext))
+	return MustSucceed(svc.Hash(ctx, plaintext))
 }

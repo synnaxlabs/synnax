@@ -17,7 +17,6 @@ import (
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	arctext "github.com/synnaxlabs/arc/text"
-	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -35,9 +34,7 @@ var _ = Describe("Check: a stage variable with the name of a channel", func() {
 				DataType: telem.Float64T,
 				Virtual:  true,
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, &ch)
-			})).To(Succeed())
+			channeltestutil.Create(ctx, db, channelSvc, &ch)
 			src := "func read() f64 {\n    return " + ch.Name + "\n}\n" +
 				open + "\n    " + ch.Name + " := 1.0\n    y := " + ch.Name +
 				" * 2.0\n" + end
