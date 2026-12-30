@@ -65,11 +65,20 @@ const credentialsZ = z.object({
 const USERNAME_INPUT_PROPS: Partial<Input.TextProps> = {
   autoFocus: true,
   size: "large",
+  name: "username",
+  autoComplete: "username",
 };
 
 const PASSWORD_INPUT_PROPS: Partial<Input.TextProps> = {
   type: "password",
   size: "large",
+  name: "password",
+  autoComplete: "current-password",
+};
+
+const NEW_PASSWORD_INPUT_PROPS: Partial<Input.TextProps> = {
+  ...PASSWORD_INPUT_PROPS,
+  autoComplete: "new-password",
 };
 
 /** Says why the Core refused a login, or undefined when no login failed. */
@@ -674,7 +683,11 @@ export const Login = (): ReactElement => {
                           path={path.password}
                           helpText={inviteRevealed ? Password.RULE : undefined}
                           required={false}
-                          inputProps={PASSWORD_INPUT_PROPS}
+                          inputProps={
+                            inviteRevealed
+                              ? NEW_PASSWORD_INPUT_PROPS
+                              : PASSWORD_INPUT_PROPS
+                          }
                         />
                       </Flex.Box>
                       <Button.Button
