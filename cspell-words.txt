@@ -410,6 +410,7 @@ golines
 gomega
 gomegatypes
 gomod
+gooidc
 gopls
 goprimitives
 goproxy
@@ -1042,6 +1043,7 @@ thermowell
 thingpb
 thrmcpl
 thrmstr
+thttp
 timegroup
 timerslack
 timespan
