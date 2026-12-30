@@ -116,10 +116,7 @@ var _ = Describe("Unary", func() {
 			}
 			Expect(client.Send(ctx, target, testutil.Request{})).
 				Error().
-				To(SatisfyAll(
-					MatchError(ContainSubstring("[address] - not found")),
-					MatchError(ContainSubstring(target)),
-				))
+				To(MatchError(ContainSubstring("target " + target + " not found")))
 		},
 		Entry("when no server hosts the target", "localhost:2", true),
 		Entry("when the server has no handler", "localhost:1", false),

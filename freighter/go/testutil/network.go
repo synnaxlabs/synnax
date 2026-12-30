@@ -20,7 +20,7 @@ import (
 )
 
 func newTargetNotFoundError(target string) error {
-	return errors.Newf("target %s not found: [address] - not found", target)
+	return errors.Newf("target %s not found", target)
 }
 
 // Network is a mock network implementation that is ideal for in-memory testing

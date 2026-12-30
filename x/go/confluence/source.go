@@ -77,7 +77,7 @@ func (aas *AbstractAddressableSource[O]) Send(
 ) error {
 	inlet, ok := aas.Out[target]
 	if !ok {
-		return errors.Newf("target %s not found: [address] - not found", target)
+		return errors.Newf("target %s not found", target)
 	}
 	return signal.SendUnderContext(ctx, inlet.Inlet(), v)
 }
