@@ -22,6 +22,7 @@ import { type bounds, text, unique } from "@synnaxlabs/x";
 import { CSS } from "@/css";
 import { Synnax } from "@/synnax";
 import { Cell } from "@/table/cells";
+import { Merge } from "@/table/merge";
 import { useRead, useSingleDispatch } from "@/table/queries";
 import { Options } from "@/vis/options";
 import { value } from "@/vis/value/aether";
@@ -30,8 +31,7 @@ import { value } from "@/vis/value/aether";
 // one it shows. A column cannot grow, so it is wider than what a schematic starts from.
 const WIDE_RANGE: bounds.Bounds = { lower: 0, upper: 9999 };
 // The room beside the content of each type, in multiples of the base size.
-const TEXT_ROOM = 3;
-const NAME_ROOM = 2;
+const TEXT_ROOM = 2 * Cell.SIDE;
 const BUTTON_ROOM = 15;
 const UNITS_GAP = 1;
 // The decimals of a readout that sets none.
@@ -138,7 +138,7 @@ const readoutWidth = (
     const widths = names.map((e) =>
       measure(Options.optionName(e), { ...digits, weight }),
     );
-    return Math.max(...widths) + NAME_ROOM * sizes.base;
+    return Math.max(...widths) + TEXT_ROOM * sizes.base;
   }
   // The next text can have any length, so the column never gets narrower.
   if (textChannels.has(config.channel)) return current;
@@ -173,10 +173,20 @@ const contentWidth = (
   return Math.max(minWidth ?? 0, label + BUTTON_ROOM * base);
 };
 
-const cellsIn = ({ columns, rows }: table.Table, keys: string[]): table.CellConfig[] =>
-  columns.flatMap(({ key }, x) =>
-    keys.includes(key) ? rows.map(({ cells }) => cells[x].config) : [],
+// cellsIn leaves out a cell that is merged over several columns, as no one of them has
+// to be as wide as its content.
+const cellsIn = (t: table.Table, keys: string[]): table.CellConfig[] => {
+  const merges = Merge.mergesOf(t);
+  const isWide = (cell: string): boolean => {
+    const merged = merges.get(cell);
+    return merged != null && merged.start.x !== merged.end.x;
+  };
+  return t.columns.flatMap(({ key }, x) =>
+    keys.includes(key)
+      ? t.rows.flatMap(({ cells }) => (isWide(cells[x].key) ? [] : [cells[x].config]))
+      : [],
   );
+};
 
 /**
  * @returns a function that fits the columns with the given keys to their content. An

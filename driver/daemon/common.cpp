@@ -8,10 +8,10 @@
 // included in the file licenses/APL.txt.
 
 #include <cerrno>
-#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <system_error>
 
 #include "absl/log/log.h"
 #include <fcntl.h>
@@ -35,14 +35,22 @@ x::errors::Error create_system_user() {
 namespace {
 /// @brief a descriptor that closes itself.
 struct FD {
-    int fd = -1;
+    int fd;
+
+    explicit FD(const int fd): fd(fd) {}
+    FD(const FD &) = delete;
+    FD &operator=(const FD &) = delete;
+
     ~FD() {
         if (this->fd >= 0) close(this->fd);
     }
 };
 
 x::errors::Error errno_error(const std::string &action) {
-    return x::errors::Error(INSTALL_ERROR, action + ": " + std::strerror(errno));
+    return x::errors::Error(
+        INSTALL_ERROR,
+        action + ": " + std::generic_category().message(errno)
+    );
 }
 
 /// @brief far above the size of a Driver, so a file that grows cannot fill the disk.

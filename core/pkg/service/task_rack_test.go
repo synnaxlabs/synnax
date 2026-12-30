@@ -41,7 +41,6 @@ var _ = Describe("Rack of a task", func() {
 			Serial:     470010001,
 			Connection: labjackdevice.ConnectionUSB,
 			Model:      labjackdevice.ModelT7,
-			Ports:      labjackdevice.Ports{Variant: labjackdevice.T7Ports{}},
 		}
 		t := task.Task{Name: "Write", Type: "labjack_write", Rack: &coreRack.Key}
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {

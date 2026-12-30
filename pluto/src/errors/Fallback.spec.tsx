@@ -21,6 +21,23 @@ import * as z from "zod";
 import { Errors } from "@/errors";
 import { stack } from "@/errors/stack";
 
+/** Stubs the clipboard. @returns the stub of its writeText. */
+const stubClipboard = (): ReturnType<typeof vi.fn> => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.assign(navigator, { clipboard: { writeText } });
+  return writeText;
+};
+
+/** Clicks Copy diagnostics. @returns the text that the clipboard got. */
+const copyDiagnostics = async (
+  c: RenderResult,
+  writeText: ReturnType<typeof vi.fn>,
+): Promise<string> => {
+  fireEvent.click(c.getByText("Copy diagnostics"));
+  await waitFor(() => expect(writeText).toHaveBeenCalled());
+  return writeText.mock.calls[0][0] as string;
+};
+
 // Resolution fetches scripts and source maps over the network; stub the stack module so
 // Fallback's resolution effect is deterministic. Stacks containing the
 // RESOLVABLE_STACK / RESOLVABLE_COMPONENT tokens resolve; anything else degrades to
@@ -158,19 +175,14 @@ describe("Fallback", () => {
     });
 
     it("should keep the raw zod message in copy diagnostics", async () => {
-      const writeTextMock = vi.fn().mockResolvedValue(undefined);
-      Object.assign(navigator, { clipboard: { writeText: writeTextMock } });
+      const writeTextMock = stubClipboard();
       const c = render(
         <Errors.Fallback
           error={zodError as unknown as Error}
           resetErrorBoundary={mockReset}
         />,
       );
-      fireEvent.click(c.getByText("Copy diagnostics"));
-      await waitFor(() => {
-        expect(writeTextMock).toHaveBeenCalled();
-      });
-      expect(writeTextMock.mock.calls[0][0]).toContain('"code"');
+      expect(await copyDiagnostics(c, writeTextMock)).toContain('"code"');
     });
   });
 
@@ -226,21 +238,14 @@ describe("Fallback", () => {
     let writeTextMock: ReturnType<typeof vi.fn>;
 
     beforeEach(() => {
-      writeTextMock = vi.fn().mockResolvedValue(undefined);
-      Object.assign(navigator, {
-        clipboard: { writeText: writeTextMock },
-      });
+      writeTextMock = stubClipboard();
     });
 
     it("should copy error name and message to clipboard", async () => {
       const c = render(
         <Errors.Fallback error={mockError} resetErrorBoundary={mockReset} />,
       );
-      fireEvent.click(c.getByText("Copy diagnostics"));
-      await waitFor(() => {
-        expect(writeTextMock).toHaveBeenCalled();
-      });
-      const copiedText = writeTextMock.mock.calls[0][0];
+      const copiedText = await copyDiagnostics(c, writeTextMock);
       expect(copiedText).toContain("Error: TestError");
       expect(copiedText).toContain("Message: Test error message");
     });
@@ -252,11 +257,7 @@ describe("Fallback", () => {
       const c = render(
         <Errors.Fallback error={errorWithStack} resetErrorBoundary={mockReset} />,
       );
-      fireEvent.click(c.getByText("Copy diagnostics"));
-      await waitFor(() => {
-        expect(writeTextMock).toHaveBeenCalled();
-      });
-      const copiedText = writeTextMock.mock.calls[0][0];
+      const copiedText = await copyDiagnostics(c, writeTextMock);
       expect(copiedText).toContain("Stack trace:");
       expect(copiedText).toContain("at TestFunction");
     });
@@ -269,11 +270,7 @@ describe("Fallback", () => {
           resetErrorBoundary={mockReset}
         />,
       );
-      fireEvent.click(c.getByText("Copy diagnostics"));
-      await waitFor(() => {
-        expect(writeTextMock).toHaveBeenCalled();
-      });
-      const copiedText = writeTextMock.mock.calls[0][0];
+      const copiedText = await copyDiagnostics(c, writeTextMock);
       expect(copiedText).toContain("Component stack:");
       expect(copiedText).toContain("at MyComponent");
     });
@@ -285,11 +282,7 @@ describe("Fallback", () => {
       const c = render(
         <Errors.Fallback error={wrapped} resetErrorBoundary={mockReset} />,
       );
-      fireEvent.click(c.getByText("Copy diagnostics"));
-      await waitFor(() => {
-        expect(writeTextMock).toHaveBeenCalled();
-      });
-      const copiedText = writeTextMock.mock.calls[0][0];
+      const copiedText = await copyDiagnostics(c, writeTextMock);
       expect(copiedText).toContain("Caused by:");
       expect(copiedText).toContain("AccessDenied: insufficient permissions");
     });
@@ -298,11 +291,7 @@ describe("Fallback", () => {
       const c = render(
         <Errors.Fallback error={mockError} resetErrorBoundary={mockReset} />,
       );
-      fireEvent.click(c.getByText("Copy diagnostics"));
-      await waitFor(() => {
-        expect(writeTextMock).toHaveBeenCalled();
-      });
-      const copiedText = writeTextMock.mock.calls[0][0];
+      const copiedText = await copyDiagnostics(c, writeTextMock);
       expect(copiedText).not.toContain("Caused by:");
     });
 
@@ -314,11 +303,7 @@ describe("Fallback", () => {
           extraInfo={{ version: "1.0.0", userId: "123" }}
         />,
       );
-      fireEvent.click(c.getByText("Copy diagnostics"));
-      await waitFor(() => {
-        expect(writeTextMock).toHaveBeenCalled();
-      });
-      const copiedText = writeTextMock.mock.calls[0][0];
+      const copiedText = await copyDiagnostics(c, writeTextMock);
       expect(copiedText).toContain("Additional info:");
       expect(copiedText).toContain('"version": "1.0.0"');
       expect(copiedText).toContain('"userId": "123"');
@@ -332,11 +317,7 @@ describe("Fallback", () => {
           extraInfo={{}}
         />,
       );
-      fireEvent.click(c.getByText("Copy diagnostics"));
-      await waitFor(() => {
-        expect(writeTextMock).toHaveBeenCalled();
-      });
-      const copiedText = writeTextMock.mock.calls[0][0];
+      const copiedText = await copyDiagnostics(c, writeTextMock);
       expect(copiedText).not.toContain("Additional info:");
     });
 
@@ -358,10 +339,7 @@ describe("Fallback", () => {
     let writeTextMock: ReturnType<typeof vi.fn>;
 
     beforeEach(() => {
-      writeTextMock = vi.fn().mockResolvedValue(undefined);
-      Object.assign(navigator, {
-        clipboard: { writeText: writeTextMock },
-      });
+      writeTextMock = stubClipboard();
     });
 
     it("should swap raw stack for the resolved version once resolution completes", async () => {
@@ -437,11 +415,7 @@ describe("Fallback", () => {
       await waitFor(() => {
         expect(c.container.textContent).toContain("at resolvedFn");
       });
-      fireEvent.click(c.getByText("Copy diagnostics"));
-      await waitFor(() => {
-        expect(writeTextMock).toHaveBeenCalled();
-      });
-      const copied = writeTextMock.mock.calls[0][0];
+      const copied = await copyDiagnostics(c, writeTextMock);
       expect(copied).toContain("Stack trace:\n  at resolvedFn (src/resolved.ts:99:4)");
       expect(copied).not.toContain("RESOLVABLE_STACK");
       expect(warnSpy).not.toHaveBeenCalled();

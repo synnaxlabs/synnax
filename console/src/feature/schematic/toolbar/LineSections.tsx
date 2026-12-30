@@ -10,9 +10,7 @@
 import type { schematic } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
-import { Select } from "@synnaxlabs/lyra/select";
 import { Schematic } from "@synnaxlabs/pluto";
-import type { text } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { useChange } from "@/feature/schematic/toolbar/tab";
@@ -79,9 +77,10 @@ export const LineStyleSection = (props: LineSectionProps): ReactElement => {
   );
 };
 
-/** Shows or hides the labels of every selected line, and sets their text and size. */
+/** Shows or hides the labels of every selected line, and sets their text and look. */
 export const LineLabelSection = (props: LineSectionProps): ReactElement => {
   const { all, edit, reach } = useLines(props);
+  const fallbackOf = Schematic.Edge.Segmented.useLabelFallback();
   const editLabel = (label: Partial<schematic.EdgeLabel>): void =>
     edit((c) => ({ ...c, label: { ...c.label, ...label } }));
   const labelText = MultiEdit.common(all.map((c) => c.label.text));
@@ -101,12 +100,10 @@ export const LineLabelSection = (props: LineSectionProps): ReactElement => {
           selectOnFocus
         />
       </Input.Item>
-      <Input.Item label="Size" padHelpText={false}>
-        <Select.Text.Level
-          value={MultiEdit.common(all.map((c) => c.label.level))}
-          onChange={(level: text.Level) => editLabel({ level })}
-        />
-      </Input.Item>
+      <MultiEdit.TextFields
+        values={all.map((c) => ({ ...c.label, fallback: fallbackOf(c) }))}
+        onChange={(editText) => edit((c) => ({ ...c, label: editText(c.label) }))}
+      />
     </Form.Section>
   );
 };

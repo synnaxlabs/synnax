@@ -14,6 +14,7 @@
 
 #include <arpa/inet.h>
 #include <linux/if_ether.h>
+#include <net/if.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -40,6 +41,10 @@ x::errors::Error ProdAPI::check_socket(const char *ifname) {
         "Failed to open a raw socket on " + iface + ": " +
             std::generic_category().message(errno)
     );
+}
+
+bool ProdAPI::interface_exists(const char *ifname) {
+    return if_nametoindex(ifname) != 0 || errno != ENODEV;
 }
 
 bool ProdAPI::dewesoft_filter_bound(const char *) {

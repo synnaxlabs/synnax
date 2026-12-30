@@ -439,6 +439,54 @@ class ChannelText extends ChannelValue<string, typeof streamChannelValuePropsZ> 
   }
 }
 
+// How many of the newest samples tell how often a channel sends.
+const SPACING_SAMPLES = 100;
+
+// Returns the second longest gap between the stamps, or the only one. One long gap is
+// an outage, and one that comes back is how the channel sends.
+const usualGap = (time: MultiSeries): number => {
+  const stamps = [...time.as("bigint")].slice(-SPACING_SAMPLES);
+  const gaps = stamps.slice(1).map((stamp, i) => Number(stamp - stamps[i]));
+  const [longest = 0, second = longest] = gaps.sort((a, b) => b - a);
+  return second;
+};
+
+/**
+ * A source of the usual time between the newest samples of a channel, in nanoseconds,
+ * and of the end of the newest one. The time is 0 for a channel with fewer than two
+ * samples. It loads until the stamps of the samples are there.
+ */
+class ChannelSpacing
+  extends ChannelSubscriber<typeof streamChannelValuePropsZ>
+  implements Source<number>
+{
+  static readonly TYPE = "channel-spacing";
+  schema = streamChannelValuePropsZ;
+  protected readonly failure = "Failed to read channel data";
+
+  value(): Result<number> {
+    if (primitive.isZero(this.props.channel)) return success(0);
+    const snapshot = this.read();
+    if (snapshot == null) return { data: 0, status: this.pending };
+    const { series, time, end, reading, status } = snapshot;
+    const isUnstamped = series.length > 0 && time == null;
+    const isLoading = status.variant !== "error" && (reading === true || isUnstamped);
+    return {
+      data: time == null ? 0 : usualGap(time),
+      status: isLoading ? LOADING_STATUS : status,
+      end,
+    };
+  }
+
+  protected request(key: channel.Key): framer.SubscribeRequest {
+    return { keys: [key], limit: { variant: "latest", count: SPACING_SAMPLES } };
+  }
+
+  protected receive(): void {
+    this.observer.notify();
+  }
+}
+
 const channelPointsPropsZ = z.object({
   channel: z.number().or(z.string()),
   /** A fixed range, or a span that ends at the newest sample. */
@@ -653,11 +701,7 @@ export class ChannelData
     if (!this.valid) void this.resolve();
     const { client, channel: ch } = this;
     if (client == null || ch == null)
-      return {
-        data: [bounds.INVALID, new MultiSeries()],
-        status: sourceStatus(this.loading, this.failures),
-        aggregation: this.aggregation(),
-      };
+      return this.unread(sourceStatus(this.loading, this.failures));
     if (lookBack != null) this.backAsked = true;
     const snapshot =
       extremesKept && !this.xy
@@ -668,11 +712,7 @@ export class ChannelData
     const status = this.status();
     if (this.failures.observe(status)) {
       this.drop();
-      return {
-        data: [bounds.INVALID, new MultiSeries()],
-        status: DELETED_STATUS,
-        aggregation: this.aggregation(),
-      };
+      return this.unread(DELETED_STATUS);
     }
     const { time } = this.props;
     const series = this.served(snapshot);
@@ -687,11 +727,31 @@ export class ChannelData
       edge: timestamps ? this.edge() : undefined,
       stretches,
       time: snapshot.time,
+      end,
+      streaming: this.takesSamples,
       lookBack:
         lookBack == null
           ? undefined
           : this.readLookBack(client, ch.key, snapshot, lookBack),
     };
+  }
+
+  // The result of a source that reads no channel.
+  private unread(status: cstatus.Status): Result<[bounds.Bounds, MultiSeries]> {
+    return {
+      data: [bounds.INVALID, new MultiSeries()],
+      status,
+      aggregation: this.aggregation(),
+      streaming: this.takesSamples,
+    };
+  }
+
+  // Whether the window can still take samples. A snapshot does not say it for a channel
+  // that is deleted or never loaded.
+  private get takesSamples(): boolean {
+    if (this.live) return true;
+    const now = this.client?.now() ?? TimeStamp.now();
+    return resolveWindow(this.props.window, now).end.after(now);
   }
 
   // A read with points draws its view. Bounds with no points come while a zoom settles,
@@ -1014,6 +1074,8 @@ const REGISTRY: Record<string, Create> = {
     new ChannelNumber(client, props, options, breakerConfig),
   [ChannelText.TYPE]: (client, props, options, breakerConfig) =>
     new ChannelText(client, props, options, breakerConfig),
+  [ChannelSpacing.TYPE]: (client, props, options, breakerConfig) =>
+    new ChannelSpacing(client, props, options, breakerConfig),
 };
 
 export class RemoteFactory {
@@ -1068,4 +1130,15 @@ export const streamChannelStringValue = (
   props,
   variant: "source",
   valueType: "string",
+});
+
+/**
+ * @returns the spec of a source of the usual time between the newest samples of the
+ * channel, in nanoseconds.
+ */
+export const channelSpacing = (props: StreamChannelValueProps): NumberSourceSpec => ({
+  type: ChannelSpacing.TYPE,
+  props,
+  variant: "source",
+  valueType: "number",
 });

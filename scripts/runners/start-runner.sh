@@ -28,7 +28,15 @@ imds_token=$(curl -fsS -X PUT "$imds/api/token" \
     -H "X-aws-ec2-metadata-token-ttl-seconds: 21600")
 instance=$(curl -fsS -H "X-aws-ec2-metadata-token: $imds_token" \
     "$imds/meta-data/instance-id")
-name=$RUNNER_PREFIX-${instance:0:6}
+cd "$(dirname "${BASH_SOURCE[0]}")"
+name=$RUNNER_PREFIX-$instance
+# A runner that registered with 6 characters of the instance ID keeps that name, so its
+# telemetry goes on. The agent keeps the last name for when the config is gone.
+short=$RUNNER_PREFIX-${instance:0:6}
+if grep -qsE "(^|\")$short(\"|\$)" .runner .runner_migrated \
+    /opt/runner-telemetry/runner_name.txt; then
+    name=$short
+fi
 github=(-H "Authorization: token $GITHUB_PAT" -H "Accept: application/vnd.github+json")
 listing=$(curl -fsS "${github[@]}" "$api?name=$name")
 listed=$(sed -n 's/.*"total_count": *\([0-9]*\).*/\1/p' <<< "$listing")
@@ -58,7 +66,6 @@ if command -v docker > /dev/null; then
     docker network prune -f
 fi
 
-cd /home/ubuntu/actions-runner
 if [[ -f .runner || -f .runner_migrated ]] && ((listed > 0)); then
     set_labels
     exec ./run.sh

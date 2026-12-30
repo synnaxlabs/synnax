@@ -28,6 +28,9 @@ export type Key = z.infer<typeof keyZ>;
 export const localKeyZ = zod.uint20;
 export type LocalKey = z.infer<typeof localKeyZ>;
 
+export const unitKeyZ = zod.uint16;
+export type UnitKey = z.infer<typeof unitKeyZ>;
+
 export const DIRECTIONS = ["read", "write"] as const;
 const directionZSchema = z.enum(DIRECTIONS);
 type DirectionZSchema = typeof directionZSchema;
@@ -55,17 +58,6 @@ export interface OriginZ extends OriginZSchema {}
 /** Origin names the channel on another Core that a channel is a copy of. */
 export const originZ: OriginZ = originZSchema;
 export interface Origin extends z.infer<typeof originZ> {}
-const commandStatePairZSchema = z.object({
-  /** command is the channel that commands the port. */
-  command: keyZ.refine((v) => v !== 0, "Command is required"),
-  /** state is the channel that holds the state of the port. */
-  state: zod.nullToUndefined(keyZ),
-});
-type CommandStatePairZSchema = typeof commandStatePairZSchema;
-export interface CommandStatePairZ extends CommandStatePairZSchema {}
-/** CommandStatePair is the pair of channels that writes to one port. */
-export const commandStatePairZ: CommandStatePairZ = commandStatePairZSchema;
-export interface CommandStatePair extends z.infer<typeof commandStatePairZ> {}
 const pointZSchema = z.object({
   /**
    * device is the device. Absent when the task names none, or when the caller cannot
@@ -269,6 +261,19 @@ const payloadZSchema = z.object({
   calculation: z.uuid().optional(),
   /** project is the project that holds the channel. Absent when global. */
   project: project.keyZ.optional(),
+  /** unit is the unit of new samples and of reads, such as psi. Empty means no unit. */
+  unit: z.string().default(""),
+  /**
+   * units is the text of each unit that the channel has had. Key 0 is for the samples
+   * from before the channel had a unit. Samples whose unit a repair lost have key
+   * 65535, which never has an entry.
+   */
+  units: zod.nullToUndefined(z.record(unitKeyZ, z.string())),
+  /**
+   * unitKey is the entry of units that new samples are in. Its text is unit. Two
+   * entries can have one text, so the text alone does not name the entry.
+   */
+  unitKey: unitKeyZ.default(0),
   /**
    * origin is the channel on another Core that this channel is a copy of. Absent for a
    * channel that was made on this Core. Only a create sets it.

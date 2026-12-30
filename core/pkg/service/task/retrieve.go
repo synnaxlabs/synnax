@@ -260,10 +260,10 @@ func (r Retrieve) composeConfigs(
 			continue
 		}
 		data, err := store.Read(ctx, snap, t.Key)
+		if errors.Is(err, query.ErrNotFound) {
+			continue
+		}
 		if err != nil {
-			if errors.Is(err, query.ErrNotFound) {
-				continue
-			}
 			return err
 		}
 		t.Config = data

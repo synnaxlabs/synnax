@@ -9,7 +9,7 @@
 
 import "@/feature/rack/useUpdateModal.css";
 
-import { type rack, type Synnax as Client, task } from "@synnaxlabs/client";
+import { type rack, type Synnax, task } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -151,7 +151,7 @@ const Update = ({
   const { data: tasks, status: tasksStatus } = Task.useResultMultiple({
     where: { rack: { eq: rackKey }, internal: { eq: false } },
   });
-  const read = async (client: Client): Promise<rack.update.State> =>
+  const read = async (client: Synnax): Promise<rack.update.State> =>
     await client.racks.retrieveUpdate(rackKey);
   const { data, error, refresh } = Core.usePoll(read);
   const { updateAsync, variant } = Rack.useRequestUpdate();
