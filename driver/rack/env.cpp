@@ -12,8 +12,6 @@
 #include "driver/rack/rack.h"
 
 namespace driver::rack {
-const std::string ENV_PREFIX = "SYNNAX_DRIVER_";
-
 x::errors::Error Config::load_env() {
     x::env::Parser p(ENV_PREFIX);
     this->connection.override(p);

@@ -218,8 +218,11 @@ set to an empty file.
   `extractBinary` does (`core/pkg/driver/driver.go:1106`). The setup runs again when the
   checksum does not match. The cleanup of old binaries removes the folder as one.
 - **Loading on Windows**: Windows does not search the folder of `fips.dll` for the DLLs
-  that it needs, so phase 18 must load `vcruntime140.dll` by its full path first.
-- **Standalone Driver**: `install_service` runs the setup (`driver/daemon/daemon.h`).
+  that it needs, so the Driver loads `vcruntime140.dll` by its full path first.
+- **Standalone Driver**: `synnax-driver install --fips` saves the mode in the state file
+  and runs the setup, so the service and each `login` use FIPS mode, and an update keeps
+  it. `--fips=false` turns it off. `start --standalone` and `login` also read `--fips`
+  and `SYNNAX_DRIVER_FIPS`, which win over the state file.
 - **Open question for an assessor**: The policy names the `openssl` program. It does not
   say whether another program with the same code may run the setup, or whether that code
   may be newer than the module (3.5.10 for the 3.5.9 module today). An assessor must
@@ -338,7 +341,7 @@ phase 16 removes BoringSSL, and phase 17 adds the FIPS module.
 | 15    | Move open62541 in the Driver to OpenSSL, and remove Mbed TLS | `vendor/open62541`, `x/cpp/x509`, `MODULE.bazel`, `.bazelrc`                                                                                                                                                                                                                                 | 14            |
 | 16    | Remove BoringSSL from the Driver                             | `MODULE.bazel`, `.bazelrc`, `patches`, `.github/scripts/security_osv.py`, `.github/scripts/tests/test_security_osv.py`                                                                                                                                                                       | 14, 15        |
 | 17    | Build and ship the OpenSSL FIPS module                       | `MODULE.bazel`, `vendor/openssl_fips.bzl`, `driver/fips`, `x/cpp/process`, `.github/workflows/build.openssl-fips.yaml`, `.github/workflows/release.openssl-fips.yaml`, `.github/scripts/security_osv.py`, `.github/scripts/tests/test_security_osv.py`                                       | 16            |
-| 18    | Start the Driver in FIPS mode                                | `driver/fips`, `driver/cmd`, `driver/daemon`, `freighter/cpp/grpc`                                                                                                                                                                                                                           | 7, 17         |
+| 18    | Start the Driver in FIPS mode                                | `driver/fips`, `driver/cmd`, `driver/daemon`, `driver/rack`, `freighter/cpp/grpc`, `x/cpp/args`, `x/cpp/process`                                                                                                                                                                             | 7, 17         |
 | 19    | Run the embedded Driver in FIPS mode                         | `core/pkg/driver`                                                                                                                                                                                                                                                                            | 11, 18        |
 | 20    | Use the module of Red Hat Enterprise Linux 9                 | `driver/cmd`, `driver/daemon`                                                                                                                                                                                                                                                                | 18            |
 | 21    | Refuse old OPC UA policies and MD5 in FIPS mode              | `driver/opcua`, `driver/http`                                                                                                                                                                                                                                                                | 18            |

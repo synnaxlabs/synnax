@@ -173,6 +173,9 @@ outbox_failure(const std::filesystem::path &dir, const x::errors::Error &err);
 /// reads, over the state of the user.
 const std::string MACHINE_STATE_FLAG = "--machine-state";
 
+/// @brief the start of the name of each environment variable that the Driver reads.
+const std::string ENV_PREFIX = "SYNNAX_DRIVER_";
+
 /// @brief the shortest keepalive time that a Core accepts. A Core closes a connection
 /// that pings more often.
 const x::telem::TimeSpan MIN_KEEPALIVE_TIME = 5 * x::telem::SECOND;
@@ -180,6 +183,16 @@ const x::telem::TimeSpan MIN_KEEPALIVE_TIME = 5 * x::telem::SECOND;
 /// @brief the longest keepalive time or timeout. gRPC takes them as an int of
 /// milliseconds.
 const x::telem::TimeSpan MAX_KEEPALIVE = 24 * x::telem::DAY;
+
+/// @brief whether the Driver runs in FIPS mode.
+struct FIPSMode {
+    /// @brief nullopt when no option sets the mode.
+    std::optional<bool> enabled;
+    /// @brief the option that set the mode, for the log.
+    std::string source;
+    /// @brief the state directory of the Driver, which holds the FIPS module.
+    std::filesystem::path state_dir;
+};
 
 struct RemoteInfo {
     /// @brief a saved rack that still needs enrollment. It is saved again only while
@@ -588,6 +601,14 @@ struct Config {
     /// computer, which the service reads, unless that state exists. Does nothing on
     /// Linux or with a --state-file argument. Requires admin rights.
     static x::errors::Error move_user_state(x::args::Parser &args);
+
+    /// @brief returns the FIPS mode that --fips sets, else the environment, else the
+    /// persisted state.
+    static std::pair<FIPSMode, x::errors::Error> load_fips(x::args::Parser &args);
+
+    /// @brief saves the FIPS mode to the persisted state file, so each later command
+    /// uses it.
+    static x::errors::Error save_fips(x::args::Parser &args, bool enabled);
 
     /// @brief loads the persisted state file, at the --state-file path or the default
     /// state path.

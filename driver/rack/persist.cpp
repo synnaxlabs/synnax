@@ -8,11 +8,13 @@
 // included in the file licenses/APL.txt.
 
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <utility>
 
 #include "absl/log/log.h"
 
+#include "x/cpp/env/env.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/kv/kv.h"
 
@@ -29,6 +31,8 @@ constexpr auto PERSISTED_STATE_DIR_PERMISSIONS = fs::perms::owner_all;
 
 namespace {
 const std::string STATE_FILE = "persisted-state.json";
+/// @brief the key of the FIPS mode in the state file.
+const std::string FIPS_KEY = "fips";
 
 /// @brief returns the saved connection with the secure field of Drivers before 0.63
 /// replaced by insecure, its inverse, so the Driver does not warn about a field that
@@ -223,6 +227,38 @@ rack::Config::save_remote_info(x::args::Parser &args, const RemoteInfo &remote_i
     auto [kv, err] = open_kv(args);
     if (err) return err;
     return kv->set("remote_info", remote_info.to_json().dump());
+}
+
+std::pair<FIPSMode, x::errors::Error> rack::Config::load_fips(x::args::Parser &args) {
+    Config cfg;
+    if (auto err = cfg.load_persisted_state(args)) return {{}, err};
+    auto [kv, kv_err] = open_kv(args);
+    if (kv_err) return {{}, kv_err};
+    FIPSMode mode{.state_dir = cfg.state_dir};
+    std::string saved;
+    const auto get_err = kv->get(FIPS_KEY, saved);
+    if (get_err && !get_err.matches(x::errors::NOT_FOUND)) return {{}, get_err};
+    if (!get_err) {
+        mode.enabled = saved == "true";
+        mode.source = "synnax-driver install";
+    }
+    x::env::Parser env(ENV_PREFIX);
+    if (const auto value = env.field("fips", std::optional<bool>())) {
+        mode.enabled = value;
+        mode.source = ENV_PREFIX + "FIPS";
+    }
+    if (env.error()) return {{}, env.error()};
+    if (const auto value = args.toggle("fips")) {
+        mode.enabled = value;
+        mode.source = "--fips";
+    }
+    return {mode, args.error()};
+}
+
+x::errors::Error rack::Config::save_fips(x::args::Parser &args, const bool enabled) {
+    auto [kv, err] = open_kv(args);
+    if (err) return err;
+    return kv->set(FIPS_KEY, enabled ? "true" : "false");
 }
 
 x::errors::Error rack::Config::clear_persisted_state(x::args::Parser &args) {

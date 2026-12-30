@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <random>
 #include <string>
 #include <vector>
@@ -499,5 +500,51 @@ TEST(StateTest, RootOutboxBelongsToTheOwnerOfTheDataDirectory) {
     }
     EXPECT_GT(files, 1);
 #endif
+}
+
+/// @brief it should read the FIPS mode from the flag, else the environment, else the
+/// state file, and name the option.
+TEST(StateTest, FIPSModeSources) {
+    const auto dir = std::filesystem::temp_directory_path() /
+                     ("rack-test-fips-" + x::uuid::create().to_string());
+    x::defer::defer cleanup([&dir] {
+        x::env::unset("SYNNAX_DRIVER_FIPS");
+        std::filesystem::remove_all(dir);
+    });
+    const std::vector<std::string> base = {
+        "program",
+        "--state-file",
+        (dir / "state.json").string()
+    };
+    const auto load = [&base](const std::vector<std::string> &options) {
+        auto argv = base;
+        argv.insert(argv.end(), options.begin(), options.end());
+        x::args::Parser args(argv);
+        return Config::load_fips(args);
+    };
+    auto mode = ASSERT_NIL_P(load({}));
+    EXPECT_EQ(mode.enabled, std::nullopt);
+    EXPECT_EQ(mode.state_dir, dir);
+
+    x::args::Parser args(base);
+    ASSERT_NIL(Config::save_fips(args, true));
+    mode = ASSERT_NIL_P(load({}));
+    EXPECT_EQ(mode.enabled, true);
+    EXPECT_EQ(mode.source, "synnax-driver install");
+
+    ASSERT_NIL(Config::clear_persisted_state(args));
+    mode = ASSERT_NIL_P(load({}));
+    EXPECT_EQ(mode.enabled, true) << "a cleared login must not end FIPS mode";
+
+    x::env::set("SYNNAX_DRIVER_FIPS", "false");
+    mode = ASSERT_NIL_P(load({}));
+    EXPECT_EQ(mode.enabled, false);
+    EXPECT_EQ(mode.source, "SYNNAX_DRIVER_FIPS");
+
+    mode = ASSERT_NIL_P(load({"--fips"}));
+    EXPECT_EQ(mode.enabled, true);
+    EXPECT_EQ(mode.source, "--fips");
+
+    ASSERT_OCCURRED_AS_P(load({"--fips=maybe"}), x::errors::VALIDATION);
 }
 }
