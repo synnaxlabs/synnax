@@ -128,7 +128,7 @@ export const Outcome = ({
       </SavedData.Outcome>
     );
   }
-  if (loss.error != null)
+  if (loss.error != null && loss.value == null)
     return (
       <SavedData.Outcome>
         <SavedData.Failure error={loss.error} retry={loss.retry} />

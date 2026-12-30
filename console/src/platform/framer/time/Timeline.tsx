@@ -50,6 +50,10 @@ export interface TimelineProps {
   /** The time from the first saved sample to the last. */
   stored: TimeRange;
   ranges: SavedData.DrawnRange[];
+  /** Loads the bars again when it changes. */
+  revision?: string;
+  /** Why what the caller shows did not load again, for the line under the bars. */
+  failure?: Pick<SavedData.TimelineState, "error" | "retry">;
   /** The size of the data in each range. */
   sizes: ReadonlyMap<ranger.Key, Size>;
   /** The chosen times. One alone has handles at its ends. */
@@ -83,6 +87,8 @@ export const Timeline = ({
   channels,
   stored,
   ranges,
+  revision,
+  failure,
   sizes,
   timeRanges,
   marks,
@@ -108,6 +114,7 @@ export const Timeline = ({
     // A short range is a hairline in months of data, so the view follows the pick.
     focus,
     ranges,
+    revision,
     pieces:
       keepRanges == null ? [] : inRanges.map((view) => ({ ...view, kind: IN_RANGES })),
   });
@@ -226,7 +233,11 @@ export const Timeline = ({
   const isBounded = timeRange == null || !timeRange.equals(TimeRange.MAX);
   return (
     <SavedData.Timeline
-      timeline={timeline}
+      timeline={
+        failure?.error == null || timeline.error != null
+          ? timeline
+          : { ...timeline, ...failure }
+      }
       cursor={cursor}
       over={dragging ? undefined : overBar}
       hovered={hovered}

@@ -26,6 +26,17 @@ describe("useLoaded", () => {
     expect(result.current.current).toBe(true);
   });
 
+  it("should wait as long as the time of the last load asks for", async () => {
+    let count = 0;
+    const load = async () => await Promise.resolve(++count);
+    const pause = vi.fn<SavedData.Pause>(() => REFRESH);
+    const { result } = renderHook(() =>
+      SavedData.useLoaded("a", load, { refresh: pause }),
+    );
+    await waitFor(() => expect(result.current.value).toBeGreaterThan(2));
+    expect(pause.mock.calls[0][0]).toBeInstanceOf(TimeSpan);
+  });
+
   it("should load an old answer again at once when the refresh comes back", async () => {
     const load = vi.fn(async () => await Promise.resolve(1));
     const { result, rerender } = renderHook(
@@ -93,14 +104,41 @@ describe("useLoaded", () => {
       if (++count === 2) throw new Error("no answer");
       return await Promise.resolve(count);
     };
-    const values: Array<number | undefined> = [];
+    const seen: SavedData.Loaded<number>[] = [];
     const { result } = renderHook(() => {
       const loaded = SavedData.useLoaded("a", load, { refresh: REFRESH });
-      values.push(loaded.last);
+      seen.push(loaded);
       return loaded;
     });
     await waitFor(() => expect(result.current.last).toBeGreaterThan(2));
     expect(result.current.error).toBeUndefined();
-    expect(values.slice(values.indexOf(1))).not.toContain(undefined);
+    const failed = seen.find(({ error }) => error != null);
+    expect(failed).toMatchObject({ value: 1, last: 1, current: true });
+  });
+
+  it("should keep the answer when the load for a new revision fails", async () => {
+    const load = vi.fn(async () => await Promise.resolve(1));
+    const { result, rerender } = renderHook(
+      ({ revision }) => SavedData.useLoaded("a", load, { revision }),
+      { initialProps: { revision: "1" } },
+    );
+    await waitFor(() => expect(result.current.value).toBe(1));
+    load.mockRejectedValueOnce(new Error("no answer"));
+    rerender({ revision: "2" });
+    await waitFor(() => expect(result.current.error?.message).toBe("no answer"));
+    expect(result.current).toMatchObject({ value: 1, current: true });
+  });
+
+  it("should not keep the answer when the load for a new version fails", async () => {
+    const load = vi.fn(async () => await Promise.resolve(1));
+    const { result, rerender } = renderHook(
+      ({ version }) => SavedData.useLoaded("a", load, { version }),
+      { initialProps: { version: "1" } },
+    );
+    await waitFor(() => expect(result.current.value).toBe(1));
+    load.mockRejectedValueOnce(new Error("no answer"));
+    rerender({ version: "2" });
+    await waitFor(() => expect(result.current.error?.message).toBe("no answer"));
+    expect(result.current).toMatchObject({ value: undefined, last: 1, current: false });
   });
 });
