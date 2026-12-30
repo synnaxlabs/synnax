@@ -1708,8 +1708,8 @@ INSTANTIATE_TEST_SUITE_P(
     }
 );
 
-/// @brief it should write to the new channel from a call with no trigger.
-TEST(AliasRebindCallTest, WritesToTheNewChannelFromACallWithNoTrigger) {
+/// @brief it should write to the earlier channel from a call above the assignment.
+TEST(AliasRebindCallTest, WritesToTheEarlierChannelFromACallAboveTheAssignment) {
     Sequence h(
         R"(
     func put(target chan u8) {
@@ -1724,12 +1724,35 @@ TEST(AliasRebindCallTest, WritesToTheNewChannelFromACallWithNoTrigger) {
         u8_channels({"start", "a_out", "b_out"})
     );
     h.trigger("start");
+    const auto a_out = collect<std::uint8_t>(h.flush(), h.key("a_out"));
+    EXPECT_EQ(a_out, std::vector<std::uint8_t>{2});
+}
+
+/// @brief it should write to the new channel from a call below an assignment that waits
+/// for a write above it.
+TEST(AliasRebindCallTest, WritesToTheNewChannelFromACallBelowALateAssignment) {
+    Sequence h(
+        R"(
+    func put(target chan u8) {
+        target = 3
+    }
+    stage hold() {
+        o := %a_out%
+        u8(2) -> o
+        o = %b_out%
+        put(o)
+    }
+    %start% => hold())",
+        u8_channels({"start", "a_out", "b_out"})
+    );
+    h.trigger("start");
     const auto fr = h.flush();
-    EXPECT_TRUE(collect<std::uint8_t>(fr, h.key("a_out")).empty());
+    const auto a_out = collect<std::uint8_t>(fr, h.key("a_out"));
+    EXPECT_EQ(a_out, std::vector<std::uint8_t>{2});
     const auto b_out = collect<std::uint8_t>(fr, h.key("b_out"));
     ASSERT_FALSE(b_out.empty());
     for (const auto v: b_out)
-        EXPECT_EQ(v, 2);
+        EXPECT_EQ(v, 3);
 }
 
 TEST(
