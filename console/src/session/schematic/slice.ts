@@ -269,9 +269,9 @@ export const { actions, reducer } = createSlice({
       },
     ),
     setControlStatus: withSelectedState<SetControlStatusPayload, SliceState>(
-      (state, { payload: { status: control } }) => {
-        state.control.status = control;
-        if (control !== "acquired") return;
+      (state, { payload: { status } }) => {
+        state.control.status = status;
+        if (status !== "acquired") return;
         clearSelection(state);
         state.editable = false;
       },
