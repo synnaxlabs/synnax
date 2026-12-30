@@ -337,6 +337,7 @@ func inferValueKind[T antlr.ParserRuleContext](
 	}
 	// A lone name bound to a reactive variable is itself reactive; one bound to a
 	// value variable is a computed copy and registers below.
+	reactive := false
 	if n := parser.ExpressionName(expr); n.Head != "" {
 		ref, rerr := ctx.Scope.ResolveName(ctx, n)
 		if rerr != nil {
@@ -347,11 +348,8 @@ func inferValueKind[T antlr.ParserRuleContext](
 				"stateful variables cannot be assigned to ':=' variables"))
 			return
 		}
-		if ref.IsReactive() {
-			sym.Type = types.ReadChan(sym.Type)
-			return
-		}
-		if !ref.IsValueVariable() && !ref.IsSequenceInput() {
+		reactive = ref.IsReactive()
+		if !reactive && !ref.IsValueVariable() && !ref.IsSequenceInput() {
 			return
 		}
 	}
@@ -360,7 +358,7 @@ func inferValueKind[T antlr.ParserRuleContext](
 	flow.AnalyzeSingleExpression(ctx.Child(expr))
 	flow.BindOutput(ctx, expr, sym.Type)
 	if synth, serr := ctx.Scope.Root().GetChildByParserRule(expr); serr == nil &&
-		len(synth.Channels.Read) > 0 {
+		(reactive || len(synth.Channels.Read) > 0) {
 		sym.Type = types.ReadChan(sym.Type)
 	}
 }
