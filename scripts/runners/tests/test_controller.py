@@ -38,7 +38,7 @@ from reruns import Reruns
 from scaler import SCALER_CMD, Scaler
 from subscription import Subscription
 from test_cost import Account
-from test_jobs import Held, Responses, runs
+from test_jobs import Held, Responses, job, runs
 from test_scaler import scaler as create_scaler
 from test_seats import CLAUDE, CLAUDE_2, Instances, seat, seats
 from webhook import Webhook
@@ -212,17 +212,20 @@ class TestCycle:
         }
 
     @pytest.fixture
-    def controller(
-        self, client: Client, webhook: Webhook, listed: dict, tmp_path: Path
-    ) -> Iterator[Controller]:
-        log = disabled_log(client)
-        gh = Responses(
+    def gh(self, listed: dict) -> Responses:
+        return Responses(
             {
                 "/actions/runners?per_page=100&page=1": {"runners": [listed]},
                 "/actions/runs?status=queued&per_page=100&page=1": runs(),
                 "/actions/runs?status=in_progress&per_page=100&page=1": runs(),
             }
         )
+
+    @pytest.fixture
+    def controller(
+        self, client: Client, webhook: Webhook, gh: Responses, tmp_path: Path
+    ) -> Iterator[Controller]:
+        log = disabled_log(client)
         channels = Channels(client=client, enabled=True)
         gate = Gate(client=client, channels=channels, log=log)
         cost = Cost(log=log, aws=Account())
@@ -306,6 +309,40 @@ class TestCycle:
         controller.cycle(sy.Timer())
         assert client.written(channel_name("gh", runner=RUNNER)) == [IDLE]
         assert len(client.written(channel_name(RATE, runner=RUNNER))) == 1
+
+    def test_should_scale_the_others_when_a_name_matches_two_instances(
+        self,
+        client: Client,
+        controller: Controller,
+        gh: Responses,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        def bot(state: str) -> dict:
+            return {
+                "region": "us-east-2",
+                "state": state,
+                "running": state == "running",
+                "launched": sy.TimeStamp.now() - sy.TimeSpan.HOUR,
+                "tags": {"RunnerOS": "ubuntu"},
+            }
+
+        found = {
+            "i-0aaa1": bot("running"),
+            "i-0aaa2": bot("stopped"),
+            "i-0bbb1": bot("stopped"),
+        }
+        monkeypatch.setattr(controller.aws, "instances", lambda: found)
+        other = "ubuntu-build-bot-i-0bbb"
+        controller.runners.add({other: {"ubuntu-build-bot"}})
+        waiting = [job(i, status="queued") for i in (1, 2)]
+        for j in waiting:
+            j["labels"] = ["ubuntu-build-bot"]
+        gh.responses["/actions/runs?status=queued&per_page=100&page=1"] = runs(7)
+        gh.responses["/actions/runs/7/jobs?per_page=100&page=1"] = {"jobs": waiting}
+        controller.cycle(sy.Timer())
+        assert client.written(channel_name("ec2_cmd", runner=other)) == [True]
+        assert client.written(channel_name("ec2_cmd", runner=RUNNER)) == []
+        assert client.written(channel_name("gh", runner=RUNNER)) == [IDLE]
 
 
 class TestScaledStates:

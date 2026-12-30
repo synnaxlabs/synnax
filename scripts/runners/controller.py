@@ -125,12 +125,14 @@ from common import (
     Writes,
     add_connection_args,
     channel_name,
+    claim,
     command_channels,
     connect,
     ec2_channels,
     gh_channels,
     instance_for,
     instance_status,
+    matching_instances,
     parameter_store,
     seconds,
     secret,
@@ -261,6 +263,8 @@ class Controller:
         self.reruns = reruns
         self.pool = ThreadPoolExecutor(8)
         self.known: set[str] = set()
+        # Runners whose short name matches more than one instance.
+        self.clashing: set[str] = set()
         # What the writer carries, so a fetch that adds a type retargets first.
         self.cost_channels: set[str] = set()
         self.uptime = Uptime(client=client, channels=channels, report=log.error)
@@ -291,12 +295,26 @@ class Controller:
             connected=self.gate.enabled,
         )
 
+    def report_clashes(self, found: dict[str, dict]) -> None:
+        """Logs each runner that starts to match more than one instance. Such a runner
+        is not started or stopped until one instance is left."""
+        clashing = {
+            r
+            for r in self.runners.snapshot()
+            if len(matching_instances(r, found=found)) > 1
+        }
+        for r in sorted(clashing - self.clashing):
+            self.log(f"[ERROR] {r} matches more than one EC2 instance, not scaling it")
+        self.clashing = clashing
+
     def cycle(self, timer: sy.Timer) -> None:
         # An instance the read finds running still ran at the start of the read.
         found_at = sy.TimeStamp.now()
         (listed, labels), found = self.fetch()
         self.runners.add(labels)
         labels = self.runners.labels()
+        claim(labels, found=found)
+        self.report_clashes(found)
         status = fleet_status(listed, labels=labels, found=found)
         cost = self.cost.step(
             sy.TimeStamp.now(), known=self.runners.snapshot(), found=found
