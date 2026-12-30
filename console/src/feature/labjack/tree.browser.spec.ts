@@ -40,7 +40,6 @@ describe("LabJack device tree item", async () => {
       serial: (serial += 1),
       connection: "LJM_ctUSB",
       model: "t7",
-      ports: { model: "t7" },
       identifier,
     });
     await renderLiveTree({
@@ -135,7 +134,6 @@ describe("LabJack device tree item", async () => {
       serial: (serial += 1),
       connection: "LJM_ctUSB",
       model: "t7",
-      ports: { model: "t7" },
       identifier: "",
     });
     const { ContextMenu } = LabJack.TREE_ITEMS.labjack_device;
@@ -146,7 +144,7 @@ describe("LabJack device tree item", async () => {
       rootID: Device.SCOPE_RESOURCE_ID,
       parentID: { type: "rack", key: String(rack.key) },
     });
-    expect(await screen.findByText("Group selection")).toBeTruthy();
+    expect(await screen.findByText("Move to new folder")).toBeTruthy();
   });
 
   it("should list a device in its group", async () => {
@@ -160,7 +158,6 @@ describe("LabJack device tree item", async () => {
       serial: (serial += 1),
       connection: "LJM_ctUSB",
       model: "t7",
-      ports: { model: "t7" },
       identifier: "",
       group: g.key,
     });

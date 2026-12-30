@@ -9,6 +9,7 @@
 
 import { DataType, sift, task } from "@synnaxlabs/client";
 import {
+  createRunningRack,
   createTestClient,
   newCalculatedChannel,
   newStoredChannel,
@@ -22,7 +23,6 @@ import { assert, describe, expect, it } from "vitest";
 import { Sift } from "@/feature/sift";
 import { createRack, createSiftEnvironment } from "@/feature/sift/testutil";
 import { chooseChannel, searchChooser } from "@/platform/channel/testutil";
-import { createRunningRack } from "@/platform/device/testutil";
 import { createTestLabel } from "@/platform/label/testutil";
 import {
   answerNextCommand,
@@ -58,7 +58,7 @@ const renderStream = async (options: RenderTaskFormTabOptions = {}) => {
 describe("Sift stream form", () => {
   it("should show the asset, channel, and label fields", async () => {
     await renderStream();
-    expect(await screen.findByRole("button", { name: /New asset/ })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: /Create asset/ })).toBeTruthy();
     expect(await screen.findByPlaceholderText("Search channels...")).toBeTruthy();
     expect(
       screen.getByText("A range with one of these labels becomes a Sift run."),
@@ -143,7 +143,7 @@ describe("Sift stream form", () => {
     expect(await findDialogTriggerByText("rig")).toBeTruthy();
   });
 
-  it("should show the saved asset without New asset to a user who cannot edit", async () => {
+  it("should show the saved asset without Create asset to a user who cannot edit", async () => {
     const dev = await createSiftEnvironment(client);
     const t = await client.tasks.create(
       {
@@ -159,7 +159,7 @@ describe("Sift stream form", () => {
       as: await createTaskReadOnlyClient(client),
     });
     expect(await screen.findByText("Test stand 1")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /New asset/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Create asset/ })).toBeNull();
   });
 
   it("should not list the assets for a user who cannot edit", async () => {

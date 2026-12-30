@@ -118,6 +118,8 @@ interface ChannelState {
   newest: number;
   // Counts the changes to the series of the channel's raw blocks.
   epoch: number;
+  // The newest end of a tile read whose span had passed when the read began.
+  tiledTo: TimeStamp;
   // The newest streamed series, kept only for a channel with no stored samples.
   streamed: Series | null;
   live: Live | null;
@@ -510,6 +512,39 @@ export class Store {
     this.invalidateHandlers.forEach((h) => h(ch, tr, missed));
   }
 
+  /**
+   * Records that a tile of the channel is read up to the time. A tile that ends after
+   * now does not count, since samples on time still land in it.
+   */
+  setTiled(ch: channel.Key, end: TimeStamp): void {
+    if (end.after(this.now())) return;
+    const state = this.channelState(ch);
+    state.tiledTo = TimeStamp.max(state.tiledTo, end);
+  }
+
+  /**
+   * @returns the time up to which tiles of the channel were read. A streamed sample
+   * before it is late: a tile can miss it.
+   */
+  tiledTo(ch: channel.Key): TimeStamp {
+    return this.channels.get(ch)?.tiledTo ?? TimeStamp.MIN;
+  }
+
+  /**
+   * Drops the cached tiles of the channel that miss late samples in the time range. A
+   * sealed tile misses none, and raw blocks take the samples from the stream.
+   */
+  outdate(ch: channel.Key, tr: TimeRange): void {
+    const outdated = [...this.entries].filter(
+      ([, { block: b }]) =>
+        b.channel === ch &&
+        !b.sealed &&
+        !(b instanceof cacheBlock.Raw) &&
+        b.range.overlapsWith(tr),
+    );
+    for (const [key] of outdated) this.delete(key);
+  }
+
   // Cuts the raw block at the time, using the stamp block of each of its clocks to
   // find the samples before it. Returns false when the block cannot be cut there, or
   // when the cut would drop the sample that the start of a clock's floor marks.
@@ -898,6 +933,7 @@ export class Store {
       historyless: false,
       newest: -Infinity,
       epoch: 0,
+      tiledTo: TimeStamp.MIN,
       streamed: null,
       live: null,
     }));

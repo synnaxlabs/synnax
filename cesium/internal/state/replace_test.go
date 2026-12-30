@@ -324,26 +324,32 @@ var _ = Describe("Replace", func() {
 			[]log.Record{
 				&log.Create{Segment: 9, Key: 5, Clock: 5, Version: 1, DataType: 4},
 			}, nil,
-			"replace of segment 3 by 9, which differs in key, clock, type, or "+
-				"version"),
+			"replace of segment 3 by 9, which differs in key, clock, type, "+
+				"unit, or version"),
 		Entry("by a new segment of another clock",
 			[]log.Record{
 				&log.Create{Segment: 9, Key: 6, Clock: 8, Version: 1, DataType: 4},
 			}, nil,
-			"replace of segment 3 by 9, which differs in key, clock, type, or "+
-				"version"),
+			"replace of segment 3 by 9, which differs in key, clock, type, "+
+				"unit, or version"),
 		Entry("by a new segment of another data type",
 			[]log.Record{
 				&log.Create{Segment: 9, Key: 6, Clock: 5, Version: 1, DataType: 7},
 			}, nil,
-			"replace of segment 3 by 9, which differs in key, clock, type, or "+
-				"version"),
+			"replace of segment 3 by 9, which differs in key, clock, type, "+
+				"unit, or version"),
+		Entry("by a new segment of another unit",
+			[]log.Record{&log.Create{
+				Segment: 9, Key: 6, Clock: 5, Version: 1, DataType: 4, Unit: 1,
+			}}, nil,
+			"replace of segment 3 by 9, which differs in key, clock, type, "+
+				"unit, or version"),
 		Entry("by a new segment of another version",
 			[]log.Record{
 				&log.Create{Segment: 9, Key: 6, Clock: 5, Version: 3, DataType: 4},
 			}, nil,
-			"replace of segment 3 by 9, which differs in key, clock, type, or "+
-				"version"),
+			"replace of segment 3 by 9, which differs in key, clock, type, "+
+				"unit, or version"),
 		Entry("by a segment that no Create made", nil, nil,
 			"replace of segment 3 by 9, which is not a new segment"),
 		Entry("by a new segment that holds bytes",
@@ -383,6 +389,37 @@ var _ = Describe("Replace", func() {
 		Entry("by pointers that end past its length", []log.Record{createNine},
 			func(r *log.Replace) { r.Length = 7 },
 			"replace of segment 3: segment 9 has a pointer past its length 7"),
+	)
+
+	DescribeTable(
+		"Should refuse the Create of a segment that a writer made, when it differs "+
+			"from the segment",
+		func(edit func(r *log.Create)) {
+			a.s, a.seq = s, 10
+			run(s)
+			w := MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
+				Clock: 5,
+				Start: 100,
+				Keys:  []state.WriterKey{{Key: 6, DataType: 4, Unit: 2}},
+			}))
+			id := MustSucceed(w.NewSegment(6))
+			r := &log.Create{
+				Segment: id, Key: 6, Clock: 5, Version: 1, DataType: 4, Unit: 2,
+			}
+			edit(r)
+			Expect(a.durable([]log.Record{r})).To(Succeed())
+			Eventually(s.Err).Should(SatisfyAll(
+				refused(),
+				MatchError(ContainSubstring(fmt.Sprintf(
+					"create of segment %d differs from the segment it names",
+					id,
+				))),
+			))
+		},
+		Entry("in its key", func(r *log.Create) { r.Key = 7 }),
+		Entry("in its clock", func(r *log.Create) { r.Clock = 7 }),
+		Entry("in its data type", func(r *log.Create) { r.DataType = 7 }),
+		Entry("in its unit", func(r *log.Create) { r.Unit = 0 }),
 	)
 
 	DescribeTable(

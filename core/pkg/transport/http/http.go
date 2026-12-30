@@ -60,7 +60,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/project"
 	"github.com/synnaxlabs/synnax/pkg/api/rack"
 	"github.com/synnaxlabs/synnax/pkg/api/ranger"
-	"github.com/synnaxlabs/synnax/pkg/api/ranger/kv"
+	"github.com/synnaxlabs/synnax/pkg/api/ranger/metadata"
 	apiresource "github.com/synnaxlabs/synnax/pkg/api/resource"
 	"github.com/synnaxlabs/synnax/pkg/api/retention"
 	rtspcamera "github.com/synnaxlabs/synnax/pkg/api/rtsp/camera"
@@ -74,6 +74,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/table"
 	"github.com/synnaxlabs/synnax/pkg/api/task"
 	tcpserver "github.com/synnaxlabs/synnax/pkg/api/tcp/server"
+	"github.com/synnaxlabs/synnax/pkg/api/text"
 	udpsocket "github.com/synnaxlabs/synnax/pkg/api/udp/socket"
 	"github.com/synnaxlabs/synnax/pkg/api/user"
 	"github.com/synnaxlabs/synnax/pkg/api/video"
@@ -418,19 +419,22 @@ func Bind(layer *api.Layer, router *http.Router) {
 			ranger.AttachConfigurationResponse,
 		](router, "/api/v1/range/attach-configuration"),
 
-		// KV
-		KVCreate: unary[kv.CreateRequest, kv.CreateResponse](
+		// RANGE METADATA
+		RangeMetadataCreate: unary[metadata.CreateRequest, metadata.CreateResponse](
 			router,
-			"/api/v1"+api.PathRangeKVCreate,
+			"/api/v1"+api.PathRangeMetadataCreate,
 		),
-		KVRetrieve: unary[kv.RetrieveRequest, kv.RetrieveResponse](
+		RangeMetadataRetrieve: unary[metadata.RetrieveRequest, metadata.RetrieveResponse](
 			router,
-			"/api/v1/range/kv/retrieve",
+			"/api/v1/range/metadata/retrieve",
 		),
-		KVDelete: unary[kv.DeleteRequest, struct{}](router, "/api/v1/range/kv/delete"),
-		KVDispatch: unary[kv.DispatchRequest, kv.DispatchResponse](
+		RangeMetadataDelete: unary[metadata.DeleteRequest, struct{}](
 			router,
-			"/api/v1"+api.PathRangeKVDispatch,
+			"/api/v1/range/metadata/delete",
+		),
+		RangeMetadataDispatch: unary[metadata.DispatchRequest, metadata.DispatchResponse](
+			router,
+			"/api/v1"+api.PathRangeMetadataDispatch,
 		),
 
 		// PROJECT
@@ -756,6 +760,27 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1"+api.PathScaleDispatch,
 		),
+		// TEXT STYLE
+		TextStyleCreate: unary[text.CreateRequest, text.CreateResponse](
+			router,
+			"/api/v1"+api.PathTextStyleCreate,
+		),
+		TextStyleRetrieve: unary[text.RetrieveRequest, text.RetrieveResponse](
+			router,
+			"/api/v1/text/style/retrieve",
+		),
+		TextStyleDelete: unary[text.DeleteRequest, struct{}](
+			router,
+			"/api/v1"+api.PathTextStyleDelete,
+		),
+		TextStyleDispatch: unary[text.DispatchRequest, text.DispatchResponse](
+			router,
+			"/api/v1"+api.PathTextStyleDispatch,
+		),
+		TextStyleRetrieveBuiltins: unary[struct{}, text.RetrieveBuiltinsResponse](
+			router,
+			"/api/v1/text/style/retrieve-builtins",
+		),
 
 		// RACK
 		RackCreate: unary[rack.CreateRequest, rack.CreateResponse](
@@ -791,6 +816,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 		TaskDispatch: unary[task.DispatchRequest, task.DispatchResponse](
 			router,
 			"/api/v1"+api.PathTaskDispatch,
+		),
+		TaskProvision: unary[task.ProvisionRequest, task.ProvisionResponse](
+			router,
+			"/api/v1/task/provision",
 		),
 		// The Driver alone stores tares, through gRPC.
 		TaskTare: noop.UnaryServer[task.TareRequest, struct{}]{},
@@ -840,7 +869,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/opcua/server/retrieve",
 		),
-		OPCUAServerDispatch: unary[server.DispatchRequest, server.DispatchResponse](
+		OPCUAServerDispatch: unary[server.DispatchRequest, struct{}](
 			router,
 			"/api/v1"+api.PathOPCUAServerDispatch,
 		),

@@ -15,10 +15,12 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"go.uber.org/zap"
 )
 
@@ -46,10 +48,10 @@ type groupEntry struct {
 	mu sync.RWMutex
 	// first is the first channel of the group, the key of the entry.
 	first cesium.ChannelKey
-	// members holds the sessions on the group that take keys, by the key of their
-	// control subject. A member joins before its writer opens, so a write that the open
-	// of the member refuses finds it.
-	members map[string]*groupMember
+	// members holds the sessions on the group that take keys. A member joins before its
+	// writer opens, so a write that the open of the member refuses finds it. Until its
+	// open fails, a session can share the control subject of another member.
+	members set.Set[*groupMember]
 	ins     alamos.Instrumentation
 }
 
@@ -75,14 +77,21 @@ type groupMember struct {
 func (e *groupEntry) join(m *groupMember) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.members[m.subject.Key] = m
+	e.members.Add(m)
 }
 
 // leave removes m, whose writer closed, from e. The caller holds mu.
 func (e *groupEntry) leave(m *groupMember) {
-	if e.members[m.subject.Key] == m {
-		delete(e.members, m.subject.Key)
-	}
+	e.members.Remove(m)
+}
+
+// membersOf returns the members of e other than to that have the control subject s and
+// write a key of to. Another session with the subject of to can hold a key until its
+// open is refused. The caller holds mu.
+func (e *groupEntry) membersOf(s control.Subject, to *groupMember) []*groupMember {
+	return lo.Filter(e.members.Slice(), func(m *groupMember, _ int) bool {
+		return m != to && m.subject.Key == s.Key && sharesAny(m.keys, to.keys)
+	})
 }
 
 // closeRefused closes the writer of from, which refused with err to give keys, so that
@@ -99,12 +108,12 @@ func (e *groupEntry) closeRefused(ctx context.Context, from *groupMember, err er
 // refusal of a write of to, hold. The holders are members of entries, the entries of
 // every group that holds a key of to. A holder of none of keys keeps its claims, since
 // the write leaves its keys out. It returns false when a holder is no member, such as a
-// writer that only persists, and the write keeps its refusal. It returns the ready
-// channel of a member whose writer did not open yet, and the channel of a write that
-// stored samples through the writer of a holder and did not relay them, so the caller
-// waits for it with no lock held and writes again. A holder that refuses closes, its
-// session then fails, and the next write of to claims its keys. The caller holds the
-// locks of entries.
+// writer that only persists, and the write keeps its refusal, or a session that left
+// since the refusal. It returns the ready channel of a member whose writer did not open
+// yet, and the channel of a write that stored samples through the writer of a holder
+// and did not relay them, so the caller waits for it with no lock held and writes
+// again. A holder that refuses closes, its session then fails, and the next write of to
+// claims its keys. The caller holds the locks of entries.
 func takeOver(
 	ctx context.Context,
 	ts *cesium.DB,
@@ -123,23 +132,18 @@ func takeOver(
 		if !ok {
 			return nil, false, nil
 		}
-		if s.Key == to.subject.Key {
-			continue
-		}
 		found := false
 		for _, e := range entries {
-			from := e.members[s.Key]
-			if from == nil || !sharesAny(from.keys, to.keys) {
-				continue
+			for _, from := range e.membersOf(s, to) {
+				found = true
+				if !sharesAny(from.keys, keys) {
+					continue
+				}
+				if from.w == nil {
+					return from.ready, true, nil
+				}
+				froms = append(froms, holding{e: e, from: from})
 			}
-			found = true
-			if !sharesAny(from.keys, keys) {
-				continue
-			}
-			if from.w == nil {
-				return from.ready, true, nil
-			}
-			froms = append(froms, holding{e: e, from: from})
 		}
 		if !found {
 			return nil, false, nil

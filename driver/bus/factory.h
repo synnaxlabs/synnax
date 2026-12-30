@@ -30,11 +30,11 @@
 #include "x/cpp/uuid/uuid.h"
 
 #include "driver/bus/device.h"
-#include "driver/bus/holders.h"
 #include "driver/bus/sender.h"
 #include "driver/bus/tasks.h"
 #include "driver/common/common.h"
 #include "driver/common/factory.h"
+#include "driver/common/holders.h"
 #include "driver/common/status.h"
 #include "driver/task/task.h"
 #include "driver/transport/connection.h"
@@ -173,7 +173,7 @@ struct FactoryConfig {
 template<typename ReadConfig, typename WriteConfig, typename Properties>
 class Factory final : public task::Factory {
     FactoryConfig<Properties> cfg;
-    ReadClaims claims;
+    common::ReadClaims claims;
 
     [[nodiscard]] Acquire acquire(
         const std::shared_ptr<task::Context> &ctx,

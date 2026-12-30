@@ -8,7 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import { type rack, type status, task } from "@synnaxlabs/client";
-import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
+import {
+  createRunningRack,
+  createTestClient,
+  RoleClients,
+} from "@synnaxlabs/client/testutil";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Synnax } from "@synnaxlabs/pluto";
 import { deep } from "@synnaxlabs/x";
@@ -17,7 +21,6 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { assert, describe, expect, it, vi } from "vitest";
 import * as z from "zod";
 
-import { createRunningRack } from "@/platform/device/testutil";
 import { Task } from "@/platform/task";
 import {
   clickRedeploy,

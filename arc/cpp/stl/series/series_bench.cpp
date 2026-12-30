@@ -21,6 +21,7 @@
 
 #include "arc/cpp/stl/series/series.h"
 #include "arc/cpp/stl/series/state.h"
+#include "arc/cpp/stl/strings/state.h"
 
 namespace arc::stl::series { namespace {
 
@@ -58,7 +59,7 @@ struct Fixture {
 
     Fixture():
         state(std::make_shared<State>()),
-        mod(state),
+        mod(state, std::make_shared<strings::State>()),
         store(engine),
         linker(engine),
         instance(setup()) {}

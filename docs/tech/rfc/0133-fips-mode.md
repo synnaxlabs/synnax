@@ -211,10 +211,14 @@ so the Driver runs it as a second process, with absolute paths and with `OPENSSL
 set to an empty file.
 
 - **Unpacking**: In FIPS mode, the Driver writes the module to disk and runs the setup.
-  Several Drivers can share the folder, so file names hold a hash of the module, and
-  each file is written under a temporary name and renamed, as `extractBinary` does
-  (`core/pkg/driver/driver.go:1106`). The setup runs again when the checksum does not
-  match. The cleanup of old binaries treats the files as one set.
+  Several Drivers can share the folder. OpenSSL finds a provider by its file name, so
+  the module and its `fipsmodule.cnf` get a folder of their own, and the folder name
+  holds a hash of the module. On Windows, the folder also holds the `vcruntime140.dll`
+  that the module needs. Each file is written under a temporary name and renamed, as
+  `extractBinary` does (`core/pkg/driver/driver.go:1106`). The setup runs again when the
+  checksum does not match. The cleanup of old binaries removes the folder as one.
+- **Loading on Windows**: Windows does not search the folder of `fips.dll` for the DLLs
+  that it needs, so phase 18 must load `vcruntime140.dll` by its full path first.
 - **Standalone Driver**: `install_service` runs the setup (`driver/daemon/daemon.h`).
 - **Open question for an assessor**: The policy names the `openssl` program. It does not
   say whether another program with the same code may run the setup, or whether that code
@@ -240,14 +244,18 @@ which does not run in FIPS mode.
   Windows, macOS, Ubuntu, and Debian. On other Linux, Red Hat included, the Console logs
   the same line as the Driver. The AWS-LC FIPS module (certificates 5595 and 5596) was
   tested only on Amazon Linux 2023. The provider has ML-KEM-1024, so `cnsa2` still
-  works. The Console bundles the module and the setup tool, and runs the setup into its
-  app data folder when the checksum does not match. The proxy starts before the
-  single-instance check (`console/src-tauri/src/main.rs:45`), so two Console processes
-  can run the setup at once: as in the Driver, file names hold a hash of the module, and
-  each file is written under a temporary name and renamed. Like the Driver, the Console
-  links its own OpenSSL 3.5 statically (the `vendored` feature of `openssl-sys`), loads
-  the provider from its app data folder, and ignores system OpenSSL settings, so a
-  system OpenSSL 3.0 or Red Hat's module never takes its place.
+  works. As in the Driver (§2.7), the program holds the module and the unchanged code of
+  `openssl fipsinstall`, as the hidden command `synnax-console openssl fipsinstall`. The
+  Console runs that command as a second process into its app data folder when the
+  checksum does not match. A module in the bundle would not work on macOS, because the
+  bundler signs each library again, which changes the frozen file. The proxy starts
+  before the single-instance check (`console/src-tauri/src/main.rs:48`), so two Console
+  processes can run the setup at once: as in the Driver, a folder name holds a hash of
+  the module, and each file is written under a temporary name and renamed. Like the
+  Driver, the Console links its own OpenSSL 3.5 statically, loads the provider from its
+  app data folder, and ignores system OpenSSL settings, so a system OpenSSL 3.0 or Red
+  Hat's module never takes its place. `openssl-sys` now builds OpenSSL 4, so the crate
+  `console/src-tauri/openssl-src` builds 3.5 in its place.
 - **Webview crypto**: The login challenge and its random values
   (`console/src/platform/core/oidc.ts:28`) move to a Rust command in both modes. The
   desktop Console keeps tokens in the system keychain, so it has no other WebCrypto use.
@@ -333,8 +341,8 @@ phase 16 removes BoringSSL, and phase 17 adds the FIPS module.
 | 14    | Move gRPC, curl, and cpp-httplib to OpenSSL                  | `MODULE.bazel`, `.bazelrc`, `patches`, `freighter/cpp`, `vendor/registry/modules/cpp-httplib`, `.github/scripts/security_osv.py`, `.github/scripts/tests/test_security_osv.py`                                                                                                               | -             |
 | 15    | Move open62541 in the Driver to OpenSSL, and remove Mbed TLS | `vendor/open62541`, `x/cpp/x509`, `MODULE.bazel`, `.bazelrc`                                                                                                                                                                                                                                 | 14            |
 | 16    | Remove BoringSSL from the Driver                             | `MODULE.bazel`, `.bazelrc`, `patches`, `.github/scripts/security_osv.py`, `.github/scripts/tests/test_security_osv.py`                                                                                                                                                                       | 14, 15        |
-| 17    | Build and ship the OpenSSL FIPS module                       | `MODULE.bazel`, `.github/workflows/build.synnax.yaml`, `.github/scripts/security_osv.py`, `.github/scripts/tests/test_security_osv.py`                                                                                                                                                       | 16            |
-| 18    | Start the Driver in FIPS mode                                | `driver/cmd`, `driver/daemon`, `freighter/cpp/grpc`                                                                                                                                                                                                                                          | 7, 17         |
+| 17    | Build and ship the OpenSSL FIPS module                       | `MODULE.bazel`, `vendor/openssl_fips.bzl`, `driver/fips`, `x/cpp/process`, `.github/workflows/build.openssl-fips.yaml`, `.github/workflows/release.openssl-fips.yaml`, `.github/scripts/security_osv.py`, `.github/scripts/tests/test_security_osv.py`                                       | 16            |
+| 18    | Start the Driver in FIPS mode                                | `driver/fips`, `driver/cmd`, `driver/daemon`, `freighter/cpp/grpc`                                                                                                                                                                                                                           | 7, 17         |
 | 19    | Run the embedded Driver in FIPS mode                         | `core/pkg/driver`                                                                                                                                                                                                                                                                            | 11, 18        |
 | 20    | Use the module of Red Hat Enterprise Linux 9                 | `driver/cmd`, `driver/daemon`                                                                                                                                                                                                                                                                | 18            |
 | 21    | Refuse old OPC UA policies and MD5 in FIPS mode              | `driver/opcua`, `driver/http`                                                                                                                                                                                                                                                                | 18            |

@@ -35,10 +35,7 @@ inline BaseChannel BaseChannel::parse(x::json::Parser parser) {
         .disabled = parser.field<bool>("disabled", false),
         .node_id = parser.field<std::string>("node_id", ""),
         .node_name = parser.field<std::string>("node_name", ""),
-        .data_type = parser.field<::x::telem::DataType>(
-            "data_type",
-            ::x::telem::DataType("float32")
-        ),
+        .data_type = parser.field<std::optional<::x::telem::DataType>>("data_type"),
     };
 }
 
@@ -49,7 +46,7 @@ inline x::json::json BaseChannel::to_json() const {
     j["disabled"] = this->disabled;
     j["node_id"] = this->node_id;
     j["node_name"] = this->node_name;
-    j["data_type"] = this->data_type;
+    if (this->data_type.has_value()) j["data_type"] = *this->data_type;
     return j;
 }
 

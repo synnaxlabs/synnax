@@ -57,6 +57,19 @@ var (
     return text
 }`,
 	}
+	// BraceSpacing is the name of a struct with a space before its brace.
+	BraceSpacing = diagnostics.Kind{
+		Code:     "E1005",
+		Severity: protocol.DiagnosticSeverityError,
+		Message:  "space before '{'",
+		Problem: "The name of a struct has a space before its `{`. The `{` of a " +
+			"struct value must touch the name of the struct.",
+		Example: `struct tank {
+    pt chan f32,
+}
+
+tank_a := tank {pt = tank_pt}`,
+	}
 
 	// DivisionByZero is a constant integer division or modulo by zero.
 	DivisionByZero = diagnostics.Kind{
@@ -184,6 +197,17 @@ func f(x f64) u8 {
 			"function result that has no unit.",
 		Example: `func f(t i64 s) i64 {
     return t
+}`,
+	}
+	// SeriesLengthMismatch is an operation on series of different lengths.
+	SeriesLengthMismatch = diagnostics.Kind{
+		Code:     "E2012",
+		Severity: protocol.DiagnosticSeverityError,
+		Message:  "series length mismatch",
+		Problem: "An operation combines two series, and their literals give them " +
+			"different lengths.",
+		Example: `func f() {
+    x := [1, 2] + [1]
 }`,
 	}
 	// TruthyCondition is a number or a string used as a condition.
@@ -372,6 +396,20 @@ sequence main() {
 func b() {
     a()
 }`,
+	}
+	// StructValue is a struct, or a value of one, that Arc does not accept.
+	StructValue = diagnostics.Kind{
+		Code:     "E3012",
+		Severity: protocol.DiagnosticSeverityError,
+		Message:  "invalid struct",
+		Problem: "A struct value does not give each field of its struct one time, " +
+			"or a struct is in a place that does not accept it.",
+		Example: `struct tank {
+    pt    chan f32,
+    limit f32,
+}
+
+tank_a := tank{pt = tank_pt}`,
 	}
 	// OutputNeverAssigned is a named output that no path of its function sets.
 	OutputNeverAssigned = diagnostics.Kind{
@@ -814,6 +852,7 @@ var All = []diagnostics.Kind{
 	SourceLimit,
 	InvalidStringLiteral,
 	ParenSpacing,
+	BraceSpacing,
 	DivisionByZero,
 	TypeMismatch,
 	UnknownUnit,
@@ -826,6 +865,7 @@ var All = []diagnostics.Kind{
 	InvalidLiteral,
 	NaNComparison,
 	UnitMissing,
+	SeriesLengthMismatch,
 	TruthyCondition,
 	BoolCast,
 	UnitPrecisionLoss,
@@ -842,6 +882,7 @@ var All = []diagnostics.Kind{
 	StatefulVariable,
 	AssignmentTarget,
 	CircularCall,
+	StructValue,
 	OutputNeverAssigned,
 	ImportFailed,
 	ImportOrder,

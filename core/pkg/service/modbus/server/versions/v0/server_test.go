@@ -45,20 +45,6 @@ var _ = Describe("Server", func() {
 			UnitID:     1,
 		}
 	}
-	coil := func(address uint16) v0.Location {
-		return v0.Location{Variant: v0.CoilLocation{
-			BaseLocation: v0.BaseLocation{Address: address},
-		}}
-	}
-	holding := func(address uint16, value v0.ValueVariant) v0.Location {
-		return v0.Location{Variant: v0.HoldingRegisterLocation{
-			BaseLocation: v0.BaseLocation{Address: address},
-			Value:        v0.Value{Variant: value},
-		}}
-	}
-	writeCoil := func(address uint16) v0.WriteLocation {
-		return v0.WriteLocation{Variant: v0.CoilWriteLocation{Address: address}}
-	}
 	server := func() v0.Server {
 		return v0.Server{
 			Key:        uuid.MustParse("22222222-2222-4222-8222-222222222222"),
@@ -113,26 +99,6 @@ var _ = Describe("Server", func() {
 	It("Should round trip a server through JSON", func() {
 		s := server()
 		s.Connection = v0.Connection{Variant: rtu()}
-		s.Reads = []v0.Read{{
-			Key: "4",
-			Location: holding(5, v0.WholeValue{
-				DataType:     telem.NumericDataTypeFloat32,
-				WordsSwapped: new(true),
-			}),
-			Channel: 4,
-		}, {
-			Key: "5",
-			Location: v0.Location{Variant: v0.InputRegisterLocation{
-				BaseLocation: v0.BaseLocation{Address: 6},
-				Value:        v0.Value{Variant: v0.BitValue{Bit: 3}},
-			}},
-			Channel: 5,
-		}, {
-			Key:      "6",
-			Location: holding(7, v0.StringValue{Length: 8}),
-			Channel:  6,
-		}}
-		s.Writes = []v0.Write{{Key: "7", Location: writeCoil(1), Channel: 7}}
 		var decoded v0.Server
 		Expect(json.Unmarshal(MustSucceed(json.Marshal(s)), &decoded)).To(Succeed())
 		Expect(decoded).To(Equal(s))
@@ -158,18 +124,6 @@ var _ = Describe("Server", func() {
 			))
 		},
 		Entry("no name", func(s *v0.Server) { s.Name = "" }, "name"),
-		Entry("two reads on one channel", func(s *v0.Server) {
-			s.Reads = []v0.Read{
-				{Location: coil(1), Channel: 4},
-				{Location: coil(2), Channel: 4},
-			}
-		}, "reads"),
-		Entry("two writes on one channel", func(s *v0.Server) {
-			s.Writes = []v0.Write{
-				{Location: writeCoil(1), Channel: 7},
-				{Location: writeCoil(2), Channel: 7},
-			}
-		}, "writes"),
 		Entry("no transport", func(s *v0.Server) {
 			s.Connection = v0.Connection{}
 		}, "transport"),
@@ -247,78 +201,6 @@ var _ = Describe("Server", func() {
 		Entry("a negative delay", func(s *v0.Server) {
 			s.RequestPolicy.Delay = -1
 		}, "delay"),
-		Entry("a read with no key", func(s *v0.Server) {
-			s.Reads = []v0.Read{{Location: coil(0), Channel: 2}}
-		}, "reads.0.key"),
-		Entry("two reads with one key", func(s *v0.Server) {
-			s.Reads = []v0.Read{
-				{Key: "2", Location: coil(0), Channel: 2},
-				{Key: "2", Location: coil(1), Channel: 3},
-			}
-		}, "reads.1.key"),
-		Entry("a write with no key", func(s *v0.Server) {
-			s.Writes = []v0.Write{{Location: writeCoil(0), Channel: 1}}
-		}, "writes.0.key"),
-		Entry("two writes with one key", func(s *v0.Server) {
-			s.Writes = []v0.Write{
-				{Key: "1", Location: writeCoil(0), Channel: 1},
-				{Key: "1", Location: writeCoil(1), Channel: 2},
-			}
-		}, "writes.1.key"),
-		Entry("a read with no channel", func(s *v0.Server) {
-			s.Reads = []v0.Read{
-				{Key: "2", Location: coil(0)},
-			}
-		}, "reads.0.channel"),
-		Entry("a read with no table", func(s *v0.Server) {
-			s.Reads = []v0.Read{{Key: "2", Channel: 2}}
-		}, "reads.0.location.table"),
-		Entry("a read with no value type", func(s *v0.Server) {
-			s.Reads = []v0.Read{{
-				Key:      "2",
-				Location: holding(0, nil),
-				Channel:  2,
-			}}
-		}, "reads.0.location.value.type"),
-		Entry("a read of bit 16", func(s *v0.Server) {
-			s.Reads = []v0.Read{{
-				Key:      "2",
-				Location: holding(0, v0.BitValue{Bit: 16}),
-				Channel:  2,
-			}}
-		}, "reads.0.location.value.bit"),
-		Entry("a read of an empty string", func(s *v0.Server) {
-			s.Reads = []v0.Read{{
-				Key:      "2",
-				Location: holding(0, v0.StringValue{}),
-				Channel:  2,
-			}}
-		}, "reads.0.location.value.length"),
-		Entry("a read of a string of 251 characters", func(s *v0.Server) {
-			s.Reads = []v0.Read{{
-				Key:      "2",
-				Location: holding(0, v0.StringValue{Length: 251}),
-				Channel:  2,
-			}}
-		}, "reads.0.location.value.length"),
-		Entry("a write of an unknown data type", func(s *v0.Server) {
-			s.Writes = []v0.Write{{
-				Key: "1",
-				Location: v0.WriteLocation{
-					Variant: v0.HoldingRegisterWriteLocation{
-						Value: v0.WriteValue{
-							Variant: v0.WholeWriteValue{
-								Number: v0.Number{DataType: "bfloat16"},
-							},
-						},
-					},
-				},
-				Channel: 1,
-			}}
-		}, "writes.0.location.value.data_type"),
-		Entry("a write with no channel", func(s *v0.Server) {
-			s.Writes = []v0.Write{{Key: "1", Location: writeCoil(0)}}
-		}, "writes.0.channel"),
 	)
 })
 
@@ -372,108 +254,4 @@ var _ = Describe("Connection", func() {
 		Expect(msgpack.Unmarshal(raw, &decoded)).
 			To(MatchError(validate.ErrValidation))
 	})
-})
-
-var _ = Describe("Location", func() {
-	location := func(variant v0.LocationVariant) v0.Location {
-		return v0.Location{Variant: variant}
-	}
-	DescribeTable("Should round trip through msgpack",
-		func(r v0.Location) {
-			var decoded v0.Location
-			Expect(msgpack.Unmarshal(MustSucceed(msgpack.Marshal(r)), &decoded)).
-				To(Succeed())
-			Expect(decoded).To(Equal(r))
-		},
-		Entry("a coil", location(v0.CoilLocation{
-			Address: 3,
-		})),
-		Entry("a discrete input", location(v0.DiscreteInputLocation{
-			Address: 4,
-		})),
-		Entry("a whole value", location(v0.HoldingRegisterLocation{
-			Address: 5,
-			Value: v0.Value{Variant: v0.WholeValue{
-				DataType:     telem.NumericDataTypeFloat32,
-				WordsSwapped: new(true),
-			}},
-		})),
-		Entry("a bit", location(v0.InputRegisterLocation{
-			Address: 6,
-			Value:   v0.Value{Variant: v0.BitValue{Bit: 7}},
-		})),
-		Entry("a string", location(v0.InputRegisterLocation{
-			Address: 7,
-			Value:   v0.Value{Variant: v0.StringValue{Length: 8}},
-		})),
-		Entry("no variant", v0.Location{}),
-	)
-
-	It("Should apply the default data type of a whole value", func() {
-		raw := MustSucceed(msgpack.Marshal(map[string]any{
-			"table":   "holding_register",
-			"address": 2,
-			"value":   map[string]any{"type": "whole"},
-		}))
-		var decoded v0.Location
-		Expect(msgpack.Unmarshal(raw, &decoded)).To(Succeed())
-		Expect(decoded.Variant).To(Equal(v0.HoldingRegisterLocation{
-			Address: 2,
-			Value: v0.Value{
-				Variant: v0.WholeValue{DataType: telem.NumericDataTypeUint16},
-			},
-		}))
-	})
-
-	DescribeTable("Should reject an unknown type",
-		func(raw map[string]any) {
-			var decoded v0.Location
-			Expect(msgpack.Unmarshal(MustSucceed(msgpack.Marshal(raw)), &decoded)).
-				To(MatchError(validate.ErrValidation))
-		},
-		Entry("location", map[string]any{"table": "file_record"}),
-		Entry("value", map[string]any{
-			"table": "input_register",
-			"value": map[string]any{"type": "half"},
-		}),
-	)
-})
-
-var _ = Describe("WriteLocation", func() {
-	DescribeTable("Should round trip through msgpack",
-		func(l v0.WriteLocation) {
-			var decoded v0.WriteLocation
-			Expect(msgpack.Unmarshal(MustSucceed(msgpack.Marshal(l)), &decoded)).
-				To(Succeed())
-			Expect(decoded).To(Equal(l))
-		},
-		Entry("a coil", v0.WriteLocation{Variant: v0.CoilWriteLocation{Address: 3}}),
-		Entry("a whole value", v0.WriteLocation{
-			Variant: v0.HoldingRegisterWriteLocation{
-				Address: 5,
-				Value: v0.WriteValue{Variant: v0.WholeWriteValue{
-					DataType:     telem.NumericDataTypeFloat32,
-					BytesSwapped: new(true),
-				}},
-			},
-		}),
-		Entry("a bit", v0.WriteLocation{Variant: v0.HoldingRegisterWriteLocation{
-			Address: 6,
-			Value:   v0.WriteValue{Variant: v0.BitWriteValue{Bit: 2}},
-		}}),
-		Entry("no variant", v0.WriteLocation{}),
-	)
-
-	DescribeTable("Should reject a location that write tasks cannot write",
-		func(raw map[string]any) {
-			var decoded v0.WriteLocation
-			Expect(msgpack.Unmarshal(MustSucceed(msgpack.Marshal(raw)), &decoded)).
-				To(MatchError(validate.ErrValidation))
-		},
-		Entry("a discrete input", map[string]any{"table": "discrete_input"}),
-		Entry("a string", map[string]any{
-			"table": "holding_register",
-			"value": map[string]any{"type": "string", "length": 4},
-		}),
-	)
 })

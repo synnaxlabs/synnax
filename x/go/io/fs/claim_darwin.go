@@ -18,6 +18,7 @@ import (
 	"syscall"
 
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/validate"
 	"golang.org/x/sys/unix"
 )
 
@@ -45,21 +46,21 @@ func checkDisk(dir string) error {
 		return &os.PathError{Op: "statfs", Path: dir, Err: err}
 	}
 	if disk.Flags&unix.MNT_LOCAL == 0 {
-		return invalidf("%s is not on a disk of this computer", dir)
+		return validate.Errorf("%s is not on a disk of this computer", dir)
 	}
 	if disk.Flags&unix.MNT_IGNORE_OWNERSHIP == 0 {
 		return nil
 	}
 	switch format := unix.ByteSliceToString(disk.Fstypename[:]); format {
 	case "apfs", "hfs":
-		return invalidf(
+		return validate.Errorf(
 			"every user can open the files on %s. In Finder, select the disk, choose "+
 				`Get Info in the File menu, and turn off "Ignore ownership on this `+
 				`volume" under Sharing & Permissions. Then try again`,
 			mountPoint(disk),
 		)
 	default:
-		return invalidf(
+		return validate.Errorf(
 			"every user can open the files on %s, because its format is %s. Choose a "+
 				"disk with the format APFS",
 			mountPoint(disk),

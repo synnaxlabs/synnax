@@ -151,6 +151,20 @@ type LayerConfig struct {
 	//
 	// [OPTIONAL] - Defaults to the smaller of 1 GB and 5 % of the disk.
 	DiskReserve *telem.Size
+	// CompressionDisabled leaves new telemetry as it is on the disk, instead of
+	// compressing it in the background. Compressed telemetry still reads, and a later
+	// open with compression compresses what this one left. When very much telemetry
+	// waits, some of it stays uncompressed for good.
+	//
+	// [OPTIONAL] - Defaults to false.
+	CompressionDisabled *bool
+	// BackgroundDiskRate is the most bytes a second that the background work of the
+	// time-series engine reads: the compression, the copies that free the space of
+	// deleted telemetry, and the check of data from before 0.63. It writes no more than
+	// it reads. The rate must be positive.
+	//
+	// [OPTIONAL] - Defaults to DefaultBackgroundDiskRate.
+	BackgroundDiskRate *telem.Size
 	// GorpWaitWarning is the wait for a lock, a commit delivery, or the start of the
 	// index populates past which the key-value layer logs a warning. It must not be
 	// negative.
@@ -168,12 +182,15 @@ type LayerConfig struct {
 	//
 	// [OPTIONAL] - Defaults to none.
 	ClearHandler func(error)
-	// SpaceHandler gets how the disk is used after each measure of the telemetry, as
-	// TSSize describes them. A Layer with InMemory true never calls it.
+	// SpaceHandler gets the TSSize after each measure, and the DiskSpace. A Layer with
+	// no DiskSpace never calls it.
 	//
 	// [OPTIONAL] - Defaults to none.
-	SpaceHandler func(Space)
+	SpaceHandler func(telemetry telem.Size, disk DiskSpace)
 }
+
+// DefaultBackgroundDiskRate is the default of LayerConfig.BackgroundDiskRate.
+const DefaultBackgroundDiskRate = 64 * telem.Megabyte
 
 var _ config.Config[LayerConfig] = LayerConfig{}
 
@@ -184,6 +201,8 @@ func defaultLayerConfig() LayerConfig {
 		UpdateBackupDisabled: new(false),
 		UpdateDisabled:       new(false),
 		ReadsChecked:         new(false),
+		CompressionDisabled:  new(false),
+		BackgroundDiskRate:   new(DefaultBackgroundDiskRate),
 	}
 }
 
@@ -213,6 +232,14 @@ func (cfg LayerConfig) Override(other LayerConfig) LayerConfig {
 	)
 	cfg.UpdateDisabled = override.Nil(cfg.UpdateDisabled, other.UpdateDisabled)
 	cfg.DiskReserve = override.Nil(cfg.DiskReserve, other.DiskReserve)
+	cfg.CompressionDisabled = override.Nil(
+		cfg.CompressionDisabled,
+		other.CompressionDisabled,
+	)
+	cfg.BackgroundDiskRate = override.Nil(
+		cfg.BackgroundDiskRate,
+		other.BackgroundDiskRate,
+	)
 	cfg.ErrorHandler = override.Nil(cfg.ErrorHandler, other.ErrorHandler)
 	cfg.ClearHandler = override.Nil(cfg.ClearHandler, other.ClearHandler)
 	cfg.SpaceHandler = override.Nil(cfg.SpaceHandler, other.SpaceHandler)
@@ -234,6 +261,11 @@ func (cfg LayerConfig) Validate() error {
 		cfg.DiskReserve != nil && *cfg.DiskReserve < 0,
 		"must not be negative",
 	)
+	v.Ternary(
+		"background_disk_rate",
+		cfg.BackgroundDiskRate != nil && *cfg.BackgroundDiskRate <= 0,
+		"must be positive",
+	)
 	v.Ternaryf(
 		"version",
 		!*cfg.InMemory && !version.IsDev(cfg.Version) && !version.Valid(cfg.Version),
@@ -252,6 +284,8 @@ func (cfg LayerConfig) Report() alamos.Report {
 		"version":                cfg.Version,
 		"update_backup_disabled": cfg.UpdateBackupDisabled,
 		"reads_checked":          cfg.ReadsChecked,
+		"compression_disabled":   cfg.CompressionDisabled,
+		"background_disk_rate":   cfg.BackgroundDiskRate,
 		"update_disabled":        cfg.UpdateDisabled,
 	}
 }
@@ -365,9 +399,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	// Neither store syncs the path to the storage directory, nor Cesium's entry in it.
 	syncStorageDir(cfg, tsFS)
 	l.Update = update
-	tsDir := path.Join(cfg.Dirname, cesiumDir)
-	l.disk = openDisk(cfg, kvFS, tsDir)
-	l.tsSize.cfg, l.tsSize.fs, l.tsSize.dir = cfg, kvFS, tsDir
+	l.disk = openDisk(cfg, kvFS, path.Join(cfg.Dirname, cesiumDir))
+	l.tsSize.cfg, l.tsSize.disk = cfg, l.disk
 	return l, nil
 }
 
@@ -794,6 +827,9 @@ func openTS(
 		return ctx.Err()
 	}))
 	if backups != nil {
+		opts = append(opts, cesium.WithRewriteRoom(func() telem.Size {
+			return copyRoom(cfg, backups.cfg.KVFS, path.Join(cfg.Dirname, cesiumDir))
+		}))
 		if needed, err := backups.needOldFiles(); err != nil {
 			cfg.L.Warn(
 				"failed to check whether a backup needs the old time-series files, so "+
@@ -801,13 +837,7 @@ func openTS(
 				zap.Error(err),
 			)
 		} else if !needed {
-			opts = append(opts, cesium.WithVersion0Rewritable(func() telem.Size {
-				return copyRoom(
-					cfg,
-					backups.cfg.KVFS,
-					path.Join(cfg.Dirname, cesiumDir),
-				)
-			}))
+			opts = append(opts, cesium.WithVersion0Rewritable())
 		}
 	}
 	ts, err := cesium.Open(ctx, path.Join(cfg.Dirname, cesiumDir), opts...)
@@ -850,6 +880,10 @@ func tsOptions(
 	}
 	if *cfg.ReadsChecked {
 		opts = append(opts, cesium.WithReadsChecked())
+	}
+	opts = append(opts, cesium.WithMaxRewriteRate(*cfg.BackgroundDiskRate))
+	if *cfg.CompressionDisabled {
+		opts = append(opts, cesium.WithEncodingDisabled())
 	}
 	if cfg.LogFileSize != 0 {
 		opts = append(opts, cesium.WithLogFileSize(cfg.LogFileSize))

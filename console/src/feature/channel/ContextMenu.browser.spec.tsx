@@ -29,6 +29,7 @@ import { describe, expect, it, vi } from "vitest";
 import { Channel } from "@/feature/channel";
 import { createVirtualChannel, waitForDelete } from "@/feature/channel/testutil";
 import { createTestCalculatedChannel } from "@/platform/channel/testutil";
+import { findDownloadDialog } from "@/platform/framer/testutil";
 import { Panel } from "@/platform/panel";
 import { findModalButton, renderResourceMenu } from "@/platform/tree/testutil";
 import {
@@ -490,6 +491,24 @@ describe("Channel.ContextMenu", () => {
       );
       await waitFor(() => expect(screen.getAllByText("Copy")).toHaveLength(2));
       expect(screen.getAllByText(item)).toHaveLength(1);
+    });
+  });
+
+  describe("Download data", () => {
+    it("should open the dialog on the channels that a file can hold", async () => {
+      const [a, b, video, live] = await Promise.all([
+        newStoredChannel(client),
+        newStoredChannel(client),
+        newStoredChannel(client, DataType.VIDEO),
+        createVirtualChannel(client),
+      ]);
+      await renderResourceMenu(
+        <Channel.ContextMenu keys={[a.key, video.key, live.key, b.key]} />,
+        { client },
+      );
+      fireEvent.click(await screen.findByText("Download data"));
+      await findDownloadDialog();
+      expect(await screen.findByText("2 selected")).toBeTruthy();
     });
   });
 

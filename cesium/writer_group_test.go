@@ -11,6 +11,7 @@ package cesium_test
 
 import (
 	"context"
+	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -98,6 +99,112 @@ var _ = Describe("Writer groups", func() {
 		Expect(read(ctx, data).Data).To(Equal(telem.NewSeriesV[int64](1, 2).Data))
 		Expect(cfg).To(Equal(group(data, data)))
 	})
+
+	DescribeTable(
+		"Should name the channel of a group whose stored data a commit overlaps",
+		func(ctx SpecContext, first bool, start telem.TimeStamp, continues bool) {
+			stored := MustSucceed(db.OpenWriter(ctx, group(data)))
+			mustWrite(ctx, stored, telem.MultiFrame(
+				[]cesium.ChannelKey{stored.Clocks()[0], data},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(10, 12),
+					telem.NewSeriesV[int64](1, 2),
+				},
+			))
+			mustCommit(ctx, stored)
+			Expect(stored.Close(ctx)).To(Succeed())
+			other := GenerateChannelKey()
+			dataTypes[other] = telem.Int64T
+			keys := []cesium.ChannelKey{other, data}
+			if first {
+				slices.Reverse(keys)
+			}
+			cfg := group(keys...)
+			cfg.Start = start
+			w := MustSucceed(db.OpenWriter(ctx, cfg))
+			Expect(slices.Equal(w.Clocks(), stored.Clocks())).To(Equal(continues))
+			mustWrite(ctx, w, telem.MultiFrame(
+				append([]cesium.ChannelKey{w.Clocks()[0]}, keys...),
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(9, 11),
+					telem.NewSeriesV[int64](3, 4),
+					telem.NewSeriesV[int64](5, 6),
+				},
+			))
+			refused := SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(HavePrefix("channel <%d>: commit from ", data)),
+				MatchError(ContainSubstring("overlaps its stored data")),
+			)
+			Expect(w.Commit(ctx, nil)).Error().To(refused)
+			Expect(w.Close(ctx)).To(refused)
+			Expect(read(ctx, data).Data).To(Equal(telem.NewSeriesV[int64](1, 2).Data))
+		},
+		Entry("as the first channel, on a new clock", true, 5*telem.SecondTS, false),
+		Entry("as the last channel, on a new clock", false, 5*telem.SecondTS, false),
+		Entry(
+			"as the first channel, on the clock of the data",
+			true,
+			20*telem.SecondTS,
+			true,
+		),
+		Entry(
+			"as the last channel, on the clock of the data",
+			false,
+			20*telem.SecondTS,
+			true,
+		),
+	)
+
+	DescribeTable("Should say that a commit overlaps stored times when a delete took "+
+		"the data there and left the times", func(ctx SpecContext, skips bool) {
+		other := GenerateChannelKey()
+		dataTypes[other] = telem.Int64T
+		keys := []cesium.ChannelKey{data}
+		if skips {
+			keys = []cesium.ChannelKey{other, data}
+		}
+		// fill returns a frame on the clock of w with values for each of keys.
+		fill := func(w *cesium.Writer, times, values telem.Series) cesium.Frame {
+			series := append(
+				[]telem.Series{times},
+				slices.Repeat([]telem.Series{values}, len(keys))...,
+			)
+			return telem.MultiFrame(
+				append([]cesium.ChannelKey{w.Clocks()[0]}, keys...),
+				series,
+			)
+		}
+		stored := MustSucceed(db.OpenWriter(ctx, group(keys...)))
+		mustWrite(ctx, stored, fill(
+			stored,
+			telem.NewSeriesSecondsTSV(10, 12, 20),
+			telem.NewSeriesV[int64](1, 2, 3),
+		))
+		mustCommit(ctx, stored)
+		Expect(stored.Close(ctx)).To(Succeed())
+		Expect(db.DeleteTimeRange(
+			ctx, keys, nil, (9 * telem.SecondTS).Range(13*telem.SecondTS),
+		)).To(Succeed())
+		cfg := group(keys...)
+		cfg.Start = 30 * telem.SecondTS
+		w := MustSucceed(db.OpenWriter(ctx, cfg))
+		Expect(w.Clocks()).To(Equal(stored.Clocks()))
+		mustWrite(ctx, w, fill(
+			w, telem.NewSeriesSecondsTSV(11), telem.NewSeriesV[int64](4),
+		))
+		refused := SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(HavePrefix("channel <%d>: commit from ", data)),
+			MatchError(ContainSubstring("overlaps its stored times")),
+		)
+		Expect(w.Commit(ctx, skipping(other))).Error().To(refused)
+		Expect(w.Close(ctx)).To(refused)
+		Expect(read(ctx, data).Data).To(Equal(telem.NewSeriesV[int64](3).Data))
+	},
+		Entry("of a writer of one channel", false),
+		Entry("of a writer of two channels whose commit skips the first", true),
+	)
 
 	It("Should store the other channels of a frame that excludes the series of a "+
 		"channel that another writer holds, and leave that channel to its holder", func(

@@ -123,12 +123,17 @@ const fieldZ = z.object({
 });
 const path = deep.path<z.infer<typeof fieldZ>>();
 
+interface FieldHarnessProps {
+  of: channel.Channel[];
+  initial?: channel.Channel[];
+}
+
 /** Shows the chooser as a form field in a box with a set height. */
-const FieldHarness = ({ of }: { of: channel.Channel[] }): ReactElement => {
+const FieldHarness = ({ of, initial = of }: FieldHarnessProps): ReactElement => {
   const [query] = useState<PChannel.ListQuery>(() => ({
     where: { key: { in: keysOf(of) } },
   }));
-  const form = Form.use({ schema: fieldZ, values: { channels: keysOf(of) } });
+  const form = Form.use({ schema: fieldZ, values: { channels: keysOf(initial) } });
   return (
     <Flex.Box y role="group" style={{ width: 500, height: 600 }}>
       <Form.Form<typeof fieldZ> {...form}>

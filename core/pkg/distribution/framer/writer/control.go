@@ -70,7 +70,7 @@ func (cs *controls) groupEntry(ch channel.Channel) *groupEntry {
 	if ctl.entry == nil {
 		ctl.entry = &groupEntry{
 			first:   cesium.ChannelKey(ch.Key()),
-			members: make(map[string]*groupMember),
+			members: make(set.Set[*groupMember]),
 			ins:     cs.ins,
 		}
 	}

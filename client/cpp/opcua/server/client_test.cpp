@@ -68,7 +68,7 @@ TEST(Client, DispatchesToCreatedServer) {
     srv.connection.endpoint = "opc.tcp://plc:4840";
     ASSERT_NIL(client.opcua.servers.create(srv));
     const auto name = make_unique_name("Renamed");
-    ASSERT_NIL_P(client.opcua.servers.dispatch(
+    ASSERT_NIL(client.opcua.servers.dispatch(
         srv.key,
         {set(SetPayload{.path = {"name"}, .value = name})}
     ));
@@ -91,7 +91,7 @@ TEST(Client, RejectsLimitOnRetrieveOne) {
 /// @brief it should refuse a dispatch to a server that does not exist.
 TEST(Client, RejectsDispatchToMissingServer) {
     const auto client = new_test_client();
-    ASSERT_OCCURRED_AS_P(
+    ASSERT_OCCURRED_AS(
         client.opcua.servers.dispatch(
             x::uuid::create(),
             {set(SetPayload{.path = {"name"}, .value = "Missing"})}
@@ -103,10 +103,7 @@ TEST(Client, RejectsDispatchToMissingServer) {
 /// @brief it should do nothing for an empty action list.
 TEST(Client, DispatchesNoActions) {
     const auto client = new_test_client();
-    const auto added = ASSERT_NIL_P(
-        client.opcua.servers.dispatch(x::uuid::create(), {})
-    );
-    ASSERT_TRUE(added.empty());
+    ASSERT_NIL(client.opcua.servers.dispatch(x::uuid::create(), {}));
 }
 
 /// @brief it should delete a created server so that a retrieve no longer finds it.
@@ -124,7 +121,7 @@ TEST(Client, DeletesServer) {
 /// @brief it should refuse an action with text that is not valid UTF-8.
 TEST(Client, RefusesInvalidUTF8) {
     const auto client = new_test_client();
-    ASSERT_OCCURRED_AS_P(
+    ASSERT_OCCURRED_AS(
         client.opcua.servers.dispatch(
             x::uuid::create(),
             {set(SetPayload{.path = {"name"}, .value = "\xFF"})}

@@ -44,6 +44,11 @@ const (
 	// reserveName is the name of the setting that holds the free space, in megabytes,
 	// at which the Core stops saving.
 	reserveName = start.FlagDiskReserve
+	// compressionName is the name of the setting that compresses stored telemetry.
+	compressionName = "compression"
+	// rateName is the name of the setting that holds the most megabytes a second that
+	// the background work on stored telemetry reads.
+	rateName = start.FlagBackgroundDiskRate
 	// driverName is the name of the setting that starts the built-in Driver.
 	driverName = "driver"
 	// verboseName is the name of the setting that writes more to the log.
@@ -60,9 +65,8 @@ const (
 	// allNetworks lets each computer connect.
 	allNetworks = "all"
 
-	// defaultReserve lets the Core pick the free space to keep from the size of the
-	// disk.
-	defaultReserve = "default"
+	// defaultNumber lets the Core pick the number of a setting.
+	defaultNumber = "default"
 )
 
 // Changes are new values for one or more settings.
@@ -86,10 +90,10 @@ func (c change) isTo(name, value string) bool {
 // setting cannot have. The error repeats no word that is not the name of a setting.
 func Parse(words []string) (Changes, error) {
 	if len(words) == 0 {
-		return nil, invalid("no setting is given")
+		return nil, validate.Errorf("no setting is given")
 	}
 	if len(words)%2 != 0 {
-		return nil, invalid("a setting has no value")
+		return nil, validate.Errorf("a setting has no value")
 	}
 	changes := make(Changes, 0, len(words)/2)
 	for pair := range slices.Chunk(words, 2) {
@@ -98,7 +102,7 @@ func Parse(words []string) (Changes, error) {
 			return nil, err
 		}
 		if changes.has(c.name) {
-			return nil, invalid("the setting " + c.name + " is there twice")
+			return nil, validate.Errorf("the setting %s is there twice", c.name)
 		}
 		changes = append(changes, c)
 	}
@@ -133,7 +137,7 @@ func parseChange(name, value string) (change, error) {
 	case portName:
 		port, err := strconv.ParseUint(value, 10, 16)
 		if err != nil || port == 0 {
-			return change{}, invalid("a port is a number from 1 to 65535")
+			return change{}, validate.Errorf("a port is a number from 1 to 65535")
 		}
 		return change{
 			name:  portName,
@@ -145,7 +149,13 @@ func parseChange(name, value string) (change, error) {
 	case networksName:
 		return parseNetworks(value)
 	case reserveName:
-		return parseReserve(value)
+		return parseMegabytes(reserveName, value, 0)
+	case compressionName:
+		return parseSwitch(compressionName, value, func(isOn bool) editor {
+			return setInverted(start.FlagNoCompression, isOn)
+		})
+	case rateName:
+		return parseMegabytes(rateName, value, 1)
 	case driverName:
 		return parseSwitch(driverName, value, func(isOn bool) editor {
 			return setInverted(start.FlagNoDriver, isOn)
@@ -155,10 +165,11 @@ func parseChange(name, value string) (change, error) {
 	case consoleUpdatesName:
 		return parseSwitch(consoleUpdatesName, value, setConsoleUpdates)
 	default:
-		return change{}, invalid(
-			"the setting is not known. The settings are " + strings.Join([]string{
-				portName, encryptionName, networksName, reserveName, driverName,
-				verboseName, "and " + consoleUpdatesName,
+		return change{}, validate.Errorf(
+			"the setting is not known. The settings are %s",
+			strings.Join([]string{
+				portName, encryptionName, networksName, reserveName, compressionName,
+				rateName, driverName, verboseName, "and " + consoleUpdatesName,
 			}, ", "),
 		)
 	}
@@ -166,7 +177,7 @@ func parseChange(name, value string) (change, error) {
 
 func parseSwitch(name, value string, set func(isOn bool) editor) (change, error) {
 	if value != on && value != off {
-		return change{}, invalid(name + " is " + on + " or " + off)
+		return change{}, validate.Errorf("%s is %s or %s", name, on, off)
 	}
 	return change{name: name, value: value, edit: set(value == on)}, nil
 }
@@ -175,7 +186,7 @@ func parseNetworks(value string) (change, error) {
 	if value != noNetworks && value != allNetworks {
 		network, err := listener.ParseNetwork(value)
 		if err != nil {
-			return change{}, invalid(
+			return change{}, validate.Errorf(
 				networksName + " is " + noNetworks + ", " + allNetworks +
 					", or one network such as 192.168.1.0/24",
 			)
@@ -185,18 +196,23 @@ func parseNetworks(value string) (change, error) {
 	return change{name: networksName, value: value, edit: setNetworks(value)}, nil
 }
 
-func parseReserve(value string) (change, error) {
-	if value != defaultReserve {
+// parseMegabytes returns the change of name, a key of the config file, to value: a
+// number of megabytes that is least or more, or defaultNumber.
+func parseMegabytes(name, value string, least uint64) (change, error) {
+	if value != defaultNumber {
 		// 32 bits keep the number of bytes in the range of a telem.Size.
 		size, err := strconv.ParseUint(value, 10, 32)
-		if err != nil {
-			return change{}, invalid(
-				reserveName + " is a number of megabytes, or " + defaultReserve,
+		if err != nil || size < least {
+			return change{}, validate.Errorf(
+				"%s is a number of megabytes from %d, or %s",
+				name,
+				least,
+				defaultNumber,
 			)
 		}
 		value = strconv.FormatUint(size, 10)
 	}
-	return change{name: reserveName, value: value, edit: setReserve(value)}, nil
+	return change{name: name, value: value, edit: setNumber(name, value)}, nil
 }
 
 func switchValue(isOn bool) string {
@@ -204,10 +220,6 @@ func switchValue(isOn bool) string {
 		return on
 	}
 	return off
-}
-
-func invalid(message string) error {
-	return errors.Mark(errors.New(message), validate.ErrValidation)
 }
 
 // Config is how Changes reach the Core.
@@ -325,7 +337,7 @@ func (c Changes) applyAgain(ctx context.Context, cfg Config) error {
 		_, err := c.fitFirewall(ctx, cfg)
 		return err
 	}
-	return invalid("the Core has " + c.String() + " already")
+	return validate.Errorf("the Core has %s already", c)
 }
 
 // fitFirewall makes the firewall fit the new networks, and returns how to put it back.

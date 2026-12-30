@@ -159,13 +159,32 @@ describe("Scale.Section", () => {
     expect(s.curve).toMatchObject({ type: "map", raw: { lower: -5, upper: 5 } });
   });
 
+  it("should save the raw unit that the user gives when nobody knows it", async () => {
+    const tsk = await createTask({});
+    await renderSection(tsk);
+    await awaitEditableForm();
+    await clickNewScale();
+    commit("Raw unit", "mA");
+    await expect
+      .poll(async () => (await awaitScaleOf(client, tsk.key)).rawUnit)
+      .toBe("mA");
+  });
+
+  it("should not ask for the raw unit when the input gives it", async () => {
+    const tsk = await createTask({});
+    await renderSection(tsk, { unit: "V" });
+    await awaitEditableForm();
+    await clickNewScale();
+    expect(screen.queryByLabelText("Raw unit")).toBeNull();
+  });
+
   it("should make a new scale for an input that has no name yet", async () => {
     const tsk = await createTask({});
     await renderSection(tsk, { defaultName: "" });
     await awaitEditableForm();
     await clickNewScale();
     const s = await awaitScaleOf(client, tsk.key);
-    // The picker lists it beside "New scale", so it needs a name of its own.
+    // The picker lists it beside "Create scale", so it needs a name of its own.
     expect(s.name).toMatch(/^Untitled( \(\d+\))?$/);
   });
 
@@ -459,6 +478,24 @@ describe("Scale.Section", () => {
         });
       },
     );
+
+    it("should show the reading in the raw unit of the scale when the input states none", async () => {
+      const s = await createScale(client, { rawUnit: "mA" });
+      const pair = await createPair(true);
+      const [main, raw] = pair;
+      const tsk = await createTask({
+        scale: s.key,
+        channel: main.key,
+        raw: { channel: raw.key },
+      });
+      await reportTaskRunning(client, tsk);
+      await renderSection(tsk, { rawPath });
+      await screen.findByLabelText("Scaled unit");
+      await awaitLive(pair, [250, 5], {
+        "Raw reading now": "5.000 mA",
+        "Value now": "250.0 psi",
+      });
+    });
 
     it("should show one number for an input with no scale", async () => {
       const pair = await createPair(true);
