@@ -7,7 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, DataType, lineplot, type Synnax } from "@synnaxlabs/client";
+import {
+  type channel,
+  DataType,
+  lineplot,
+  type Synnax,
+  type text,
+} from "@synnaxlabs/client";
 import { newCalculatedChannel, RoleClients } from "@synnaxlabs/client/testutil";
 import {
   dynamicWindow,
@@ -294,6 +300,50 @@ describe("lineplot/toolbar/Toolbar", () => {
       const download = await openDownload([data.key, calculated.key]);
       expect(download.className).not.toContain("lyra--disabled");
     });
+  });
+
+  it("persists the text style that an axis label takes", async () => {
+    const { key } = await renderToolbar();
+    const heading = await client.textStyles.retrieve({ name: "Heading" });
+    fireEvent.click(await screen.findByText("Axes"));
+    fireEvent.click(await screen.findByRole("button", { name: "Label style Note" }));
+    fireEvent.click(await screen.findByRole("option", { name: "Heading" }));
+    await waitFor(async () => {
+      const plot = await client.linePlots.retrieve(key);
+      expect(plot.axes.x1.labelStyle).toEqual({ type: "named", key: heading.key });
+    });
+  });
+
+  it("keeps the color of the style when the title takes a size of its own", async () => {
+    const color: NonNullable<text.Style["color"]> = {
+      type: "fixed",
+      value: [255, 0, 0, 255],
+    };
+    const style = await client.textStyles.create({
+      name: uniqueName("style"),
+      size: 18,
+      weight: 700,
+      color,
+    });
+    const named: text.Ref = { type: "named", key: style.key };
+    const { key } = await renderToolbar({ title: { textStyle: named } });
+    fireEvent.click(await screen.findByText("Properties"));
+    const trigger = await screen.findByRole("button", {
+      name: `Title style ${style.name}`,
+    });
+    fireEvent.click(trigger);
+    fireEvent.click(await screen.findByText("Custom"));
+    const size = await screen.findByRole("textbox", { name: "Size" });
+    fireEvent.change(size, { target: { value: "22" } });
+    fireEvent.blur(size);
+    const title = async (): Promise<lineplot.Title> =>
+      (await client.linePlots.retrieve(key)).title;
+    await waitFor(async () =>
+      expect(await title()).toMatchObject({
+        textStyle: { type: "fixed", size: 22, weight: 700 },
+        textColor: color,
+      }),
+    );
   });
 
   it("renames the plot from the properties tab", async () => {

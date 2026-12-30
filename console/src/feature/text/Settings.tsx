@@ -23,7 +23,7 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Access, Color, Flux, Text as PText } from "@synnaxlabs/pluto";
-import { compare, deep, uuid } from "@synnaxlabs/x";
+import { deep, uuid } from "@synnaxlabs/x";
 import { createContext, type ReactElement, use } from "react";
 
 import { Collection } from "@/platform/collection";
@@ -35,15 +35,8 @@ const COLUMNS: List.Column[] = [
   { name: "Name", width: "minmax(24rem, 1fr)" },
   { name: "Size", width: "17rem", field: true },
   { name: "Weight", width: "52rem", field: true },
-  { name: "Color", width: "32rem" },
+  { name: "Color", width: "28rem" },
 ];
-
-/** Puts the largest text first, and the bolder of two styles of one size. */
-const inOrder = compare.chain<text.Style>(
-  compare.reverse(compare.by((s) => s.size, compare.numbers)),
-  compare.reverse(compare.by((s) => s.weight, compare.numbers)),
-  compare.by((s) => s.name),
-);
 
 /** @returns whether a stored built-in differs from its shipped name or look. */
 const edited = (stored: text.Style, shipped: text.Style): boolean =>
@@ -257,7 +250,7 @@ export const Settings = (): ReactElement => {
       const s = byKey.get(k);
       return s == null ? [] : [s];
     })
-    .sort(inOrder);
+    .sort(PText.inOrder);
   return (
     <ShippedContext value={shipped}>
       <Collection.Table<text.Key, text.Style>

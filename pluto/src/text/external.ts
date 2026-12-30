@@ -9,4 +9,8 @@
 
 export * from "@/text/Editor";
 export * from "@/text/Fields";
+export * from "@/text/library";
+export * from "@/text/LookFields";
+export * from "@/text/Picker";
+export * from "@/text/Provider";
 export * from "@/text/queries";
