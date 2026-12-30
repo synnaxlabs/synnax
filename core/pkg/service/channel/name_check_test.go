@@ -40,9 +40,7 @@ var _ = Describe("Name checks", func() {
 		ctx SpecContext,
 	) {
 		ch := virtual(UniqueChannelName())
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		Create(ctx, db, svc, &ch)
 		// A Core with name validation off stored a name in NFC outside the rule.
 		stored := ch
 		stored.Name = ch.Name + "_\u00E9"
@@ -67,9 +65,7 @@ var _ = Describe("Name checks", func() {
 			ctx SpecContext,
 		) {
 			ch := virtual(UniqueChannelName())
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &ch)
-			})).To(Succeed())
+			Create(ctx, db, svc, &ch)
 			// A Core that ran with the old flag stored a dotted name.
 			legacy := ch
 			legacy.Name = "tank." + ch.Name
