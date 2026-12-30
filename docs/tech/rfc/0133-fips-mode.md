@@ -17,7 +17,8 @@ modules that NIST validated under FIPS 140-3. Every customer gets the same progr
 The Core uses the Go Cryptographic Module v1.26.0 (certificate 5581). The Driver moves
 from BoringSSL and Mbed TLS to OpenSSL, and uses the OpenSSL FIPS provider 3.5.9
 (certificate 5586). The desktop Console uses the same one. On Red Hat Enterprise Linux
-10, the Driver moves to Red Hat's module once a certificate covers it there (§2.7).
+10 in system FIPS mode, the Driver moves to Red Hat's module once a certificate covers
+it there (§2.7).
 
 ## 1 Motivation
 
@@ -198,9 +199,15 @@ The log line says that NIST did not test the module on that system.
 Red Hat ships its own module, but its certificate (5573) covers only Red Hat Enterprise
 Linux 9, whose glibc is too old for the Driver. Red Hat lists version 10 as pending
 (https://access.redhat.com/compliance/fips). Phase 20 waits for a certificate that
-covers version 10. The Driver then uses Red Hat's module there, except with `hybrid` or
-`cnsa2`, because that module has no ML-KEM or ML-DSA. The module counts as validated
-only in system FIPS mode, so `--fips` alone then does not start the Driver there.
+covers version 10. In system FIPS mode, the Driver then uses Red Hat's module there. It
+keeps the shipped module, with the log line, in these cases, so phase 20 never refuses a
+start that worked before:
+
+- **System FIPS mode is off**: `--fips` alone turned FIPS mode on. Red Hat's module
+  counts as validated only in system FIPS mode.
+- **The Core needs ML-KEM or ML-DSA**: It uses `hybrid`, `cnsa2`, or an ML-DSA
+  certificate. Red Hat's module has neither algorithm.
+- **Red Hat's module does not load**: Its package is missing, or its self-test fails.
 
 The shipped module is one library file, built from the 3.5.9 source as its security
 policy says, and then frozen. The rest of OpenSSL still gets updates. The policy
@@ -319,16 +326,18 @@ A Console in a plain browser, and the Python and TypeScript clients, are not cov
 
 ## 4 Implementation phases
 
-Phases 1 to 7 ship in one stable release. Phases 11, 12, 18 to 21, 23, and 25 refuse
+Phases 1 to 7 ship in one stable release. Phases 11, 12, 18, 19, 21, 23, and 25 refuse
 something, so they merge for the next release or later. Phase 26 merges two minor
-releases after phase 3. Phase 20 waits for Red Hat's certificate (§2.7), so phase 18
-writes the log line and no phase depends on 20. Phases 8 to 10, 14 to 17, and 27 to 29
-can merge at any time. Phases 14 to 16 each run the Driver's tests on Windows and Linux,
-and measure the cost on the real Driver, before they merge. Phase 14 moves every user of
-BoringSSL at once, and Mbed TLS does not clash with OpenSSL, so no binary links two
-libraries with the same names. Phase 15 removes Mbed TLS, since its last users move to
-OpenSSL there. The weekly OSV scan checks each Bazel module in `security_osv.py`: phase
-14 adds OpenSSL to it, phase 16 removes BoringSSL, and phase 17 adds the FIPS module.
+releases after phase 3. Phase 20 waits for Red Hat's certificate and refuses nothing
+(§2.7), so phase 18 writes the log line and no phase depends on 20. Phase 20 also
+updates the module that the Driver reports (§2.9) and the FIPS docs. Phases 8 to 10, 14
+to 17, and 27 to 29 can merge at any time. Phases 14 to 16 each run the Driver's tests
+on Windows and Linux, and measure the cost on the real Driver, before they merge. Phase
+14 moves every user of BoringSSL at once, and Mbed TLS does not clash with OpenSSL, so
+no binary links two libraries with the same names. Phase 15 removes Mbed TLS, since its
+last users move to OpenSSL there. The weekly OSV scan checks each Bazel module in
+`security_osv.py`: phase 14 adds OpenSSL to it, phase 16 removes BoringSSL, and phase 17
+adds the FIPS module.
 
 | Phase | Scope                                                        | Touches                                                                                                                                                                                                                                                                                      | Depends on    |
 | ----- | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
@@ -351,7 +360,7 @@ OpenSSL there. The weekly OSV scan checks each Bazel module in `security_osv.py`
 | 17    | Build and ship the OpenSSL FIPS module                       | `MODULE.bazel`, `vendor/openssl_fips.bzl`, `driver/fips`, `x/cpp/process`, `.github/workflows/build.openssl-fips.yaml`, `.github/workflows/release.openssl-fips.yaml`, `.github/scripts/security_osv.py`, `.github/scripts/tests/test_security_osv.py`                                       | 16            |
 | 18    | Start the Driver in FIPS mode                                | `driver/fips`, `driver/cmd`, `driver/daemon`, `freighter/cpp/grpc`                                                                                                                                                                                                                           | 7, 17         |
 | 19    | Run the embedded Driver in FIPS mode                         | `core/pkg/driver`                                                                                                                                                                                                                                                                            | 11, 18        |
-| 20    | Use the module of Red Hat Enterprise Linux 10                | `driver/cmd`, `driver/daemon`                                                                                                                                                                                                                                                                | 18            |
+| 20    | Use the module of Red Hat Enterprise Linux 10                | `driver/cmd`, `driver/daemon`, `driver/fips`, `driver/rack`, `site/docs/src/docs/reference/enterprise`                                                                                                                                                                                       | 18            |
 | 21    | Refuse old OPC UA policies and MD5 in FIPS mode              | `driver/opcua`, `driver/http`                                                                                                                                                                                                                                                                | 18            |
 | 22    | Report the FIPS state of the Core and the Driver             | `core/pkg/api/connectivity`, `schemas/synnax/rack.oracle`, `driver/rack`                                                                                                                                                                                                                     | 19, 21        |
 | 23    | Turn on FIPS mode from the operating system                  | `core/cmd/start`                                                                                                                                                                                                                                                                             | 7, 12, 22     |
