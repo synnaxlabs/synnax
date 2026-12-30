@@ -151,7 +151,8 @@ var _ = Describe("ImEx", func() {
 	It("Should refuse to update a policy of a built-in role", func(ctx SpecContext) {
 		p := create(ctx)
 		env := export(ctx, p)
-		p.Key, p.Name, p.Role = uuid.Nil(), "Read all", createBuiltin(ctx).Key
+		p.Key, p.Handle = uuid.Nil(), ""
+		p.Name, p.Role = "Read all", createBuiltin(ctx).Key
 		Expect(svc.NewWriter(tx, true).Create(ctx, &p)).To(Succeed())
 		id := policy.ResourceID(p.Key)
 		Expect(importOne(ctx, env, imex.ImportOptions{Record: &id})).Error().
