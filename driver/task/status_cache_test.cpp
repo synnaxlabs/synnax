@@ -834,6 +834,17 @@ protected:
     }
 };
 
+/// @brief it should start the description with a capital.
+TEST_F(DeviceStatusCacheTest, StartsTheDescriptionWithACapital) {
+    auto status = device_status("a", "Failed to reach device");
+    status.description = "failed to connect";
+    this->cache->set(status);
+    ASSERT_NIL(this->cache->flush());
+    const auto sent = this->transport->sent();
+    ASSERT_EQ(sent.size(), 1);
+    EXPECT_EQ(sent[0].description, "Failed to connect");
+}
+
 /// @brief it should keep a status while a flush waits for the Core to answer a write.
 TEST_F(DeviceStatusCacheTest, SetDoesNotWaitOnAFlush) {
     this->cache->set(device_status("a", "Device connected"));
