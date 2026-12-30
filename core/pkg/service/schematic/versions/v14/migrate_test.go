@@ -142,6 +142,44 @@ var _ = Describe("Migration", func() {
 		Expect(got.Edges[0].Source).To(Equal(v14.Handle{Node: "box", Param: "top"}))
 	})
 
+	It("Should drop the looks that a stored symbol with no commands never draws", func(
+		ctx SpecContext,
+	) {
+		db := DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v13.Key, *v13.Schematic]{DB: db}))
+		on := func(value float64) *symbol.Condition {
+			return &symbol.Condition{Variant: symbol.EqualsCondition{
+				State: "active", Values: []float64{value},
+			}}
+		}
+		spec := symbol.Spec{
+			Drawing: symbol.Drawing{Variant: symbol.SVGDrawing{Markup: "<svg/>"}},
+			Looks:   []symbol.Look{{Key: "off", When: on(0)}, {Key: "on", When: on(1)}},
+			Scale:   1,
+		}
+		static := symbol.Symbol{Key: uuid.New(), Name: "Static", Data: spec}
+		valve := symbol.Symbol{
+			Key:  uuid.New(),
+			Name: "Valve",
+			Data: symbol.Actuate(spec),
+		}
+		Expect(gorp.NewCreate[symbol.Key, *symbol.Symbol]().
+			Entries(&[]*symbol.Symbol{&static, &valve}).Exec(ctx, db)).To(Succeed())
+		migrate(ctx, db)
+		looksOf := func(key symbol.Key) []symbol.Look {
+			GinkgoHelper()
+			var got symbol.Symbol
+			Expect(gorp.BindValue(gorp.NewRetrieve[symbol.Key, *symbol.Symbol]().
+				Where(gorp.MatchKeys[symbol.Key, *symbol.Symbol](key)),
+				&got).Exec(ctx, db)).To(Succeed())
+			return got.Data.Looks
+		}
+		Expect(looksOf(static.Key)).To(Equal([]symbol.Look{{Key: "off"}}))
+		Expect(looksOf(valve.Key)).To(Equal(valve.Data.Looks))
+		Expect(valve.Data.Looks).To(HaveLen(2))
+	})
+
 	It("Should store a v0.62 secondary edge as a pipe", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
@@ -372,6 +410,86 @@ var _ = Describe("MigrateNodeConfig", func() {
 		),
 	)
 
+	DescribeTable("Should raise only a staleness timeout that is the old default",
+		func(ctx SpecContext, old func(telem.TimeSpan) v13.NodeConfigVariant) {
+			timeout := func(stored telem.TimeSpan) any {
+				GinkgoHelper()
+				out := MustSucceed(v14.MigrateNodeConfig(
+					ctx, v13.NodeConfig{Variant: old(stored)},
+				))
+				return reflect.ValueOf(out.Variant).
+					FieldByName("StalenessTimeout").Interface()
+			}
+			Expect(timeout(5 * telem.Second)).To(Equal(30 * telem.Second))
+			Expect(timeout(10 * telem.Second)).To(Equal(10 * telem.Second))
+		},
+		Entry("a toggle", func(t telem.TimeSpan) v13.NodeConfigVariant {
+			c := defaults.Fill(v13.PumpNodeConfig{})
+			c.StalenessTimeout = t
+			return c
+		}),
+		Entry("a solenoid valve", func(t telem.TimeSpan) v13.NodeConfigVariant {
+			c := defaults.Fill(v13.SolenoidValveNodeConfig{})
+			c.StalenessTimeout = t
+			return c
+		}),
+		Entry("a custom actuator", func(t telem.TimeSpan) v13.NodeConfigVariant {
+			c := defaults.Fill(v13.CustomActuatorNodeConfig{})
+			c.StalenessTimeout = t
+			return c
+		}),
+		Entry("a light", func(t telem.TimeSpan) v13.NodeConfigVariant {
+			c := defaults.Fill(v13.LightNodeConfig{})
+			c.StalenessTimeout = t
+			return c
+		}),
+		Entry("a value", func(t telem.TimeSpan) v13.NodeConfigVariant {
+			c := defaults.Fill(v13.ValueNodeConfig{})
+			c.StalenessTimeout = t
+			return c
+		}),
+		Entry("a string display", func(t telem.TimeSpan) v13.NodeConfigVariant {
+			c := defaults.Fill(v13.StringDisplayNodeConfig{})
+			c.StalenessTimeout = t
+			return c
+		}),
+		Entry("a state indicator", func(t telem.TimeSpan) v13.NodeConfigVariant {
+			c := defaults.Fill(v13.StateIndicatorNodeConfig{})
+			c.StalenessTimeout = t
+			return c
+		}),
+		Entry("an input", func(t telem.TimeSpan) v13.NodeConfigVariant {
+			c := defaults.Fill(v13.InputNodeConfig{})
+			c.StalenessTimeout = t
+			return c
+		}),
+		Entry("a select", func(t telem.TimeSpan) v13.NodeConfigVariant {
+			c := defaults.Fill(v13.SelectNodeConfig{})
+			c.StalenessTimeout = t
+			return c
+		}),
+		Entry("a setpoint", func(t telem.TimeSpan) v13.NodeConfigVariant {
+			c := defaults.Fill(v13.SetpointNodeConfig{})
+			c.StalenessTimeout = t
+			return c
+		}),
+		Entry("a gauge", func(t telem.TimeSpan) v13.NodeConfigVariant {
+			c := defaults.Fill(v13.GaugeNodeConfig{})
+			c.StalenessTimeout = t
+			return c
+		}),
+		Entry("a tank", func(t telem.TimeSpan) v13.NodeConfigVariant {
+			c := defaults.Fill(v13.TankNodeConfig{})
+			c.StalenessTimeout = t
+			return c
+		}),
+		Entry("a scale", func(t telem.TimeSpan) v13.NodeConfigVariant {
+			c := defaults.Fill(v13.ScaleNodeConfig{})
+			c.StalenessTimeout = t
+			return c
+		}),
+	)
+
 	It("Should keep the ends of gauge and tank bounds", func(ctx SpecContext) {
 		b := spatial.Bounds{Lower: 5, Upper: -5}
 		want := spatial.Endpoints{Lower: 5, Upper: -5}
@@ -467,7 +585,7 @@ var _ = Describe("MigrateSegmentedEdgeConfig", func() {
 				),
 			)
 			Expect(out.States).To(BeEmpty())
-			Expect(out.StalenessTimeout).To(Equal(5 * telem.Second))
+			Expect(out.StalenessTimeout).To(Equal(30 * telem.Second))
 			Expect(out.Validate()).To(Succeed())
 		},
 	)

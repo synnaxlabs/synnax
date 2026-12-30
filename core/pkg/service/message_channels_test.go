@@ -568,6 +568,39 @@ var _ = Describe("Channels of task messages", Ordered, ContinueOnFailure, func()
 		Entry("no type, which keeps the channel", nil, telem.Int16T),
 	)
 
+	It("Should refuse a Sparkplug tag whose channel became a boolean", func(
+		ctx SpecContext,
+	) {
+		held := createVirtual(ctx, telem.Float64T)
+		t := task.Task{
+			Name: uuid.New().String(),
+			Rack: new(plant.Rack),
+			Type: mqtt.ReadTaskType,
+			Config: MustSucceed(msgpack.NewEncodedJSON(mqtt.ReadConfig{
+				Device: new(site.Key),
+				Entries: []mqtt.ReadEntry{{Variant: mqtt.SparkplugReadEntry{
+					Key: "tag", Group: "plant", EdgeNode: "edge", Tag: "flow",
+					Channel: held.Key(),
+				}}},
+			})),
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := layer.Task.NewWriter(tx).Create(ctx, &t); err != nil {
+				return err
+			}
+			return layer.Channel.NewWriter(tx).
+				ChangeDataType(ctx, held.Key(), telem.BooleanT)
+		})).To(Succeed())
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			_, err := layer.TaskProvision.NewWriter(tx).Apply(ctx, t.Key)
+			return err
+		})).To(MatchError("config.entries.0.channel: channel " + held.Name +
+			" holds boolean, but tag flow needs float64. Pick another channel or Create " +
+			"channel, then deploy the task: validation error"))
+		held.DataType = telem.BooleanT
+		Expect(retrieve(ctx, held.Key())).To(Equal(held))
+	})
+
 	It(
 		"Should refuse the integer command channel of a field that got a scale, and keep "+
 			"its type",
@@ -633,7 +666,7 @@ var _ = Describe("Channels of task messages", Ordered, ContinueOnFailure, func()
 			})).To(MatchError(And(
 				HavePrefix("config.targets.0.message.bindings.0.channel: "),
 				ContainSubstring("holds int64, but field level of message Set"),
-				ContainSubstring("needs float64. Pick another channel or New channel"),
+				ContainSubstring("needs float64. Pick another channel or Create channel"),
 			)))
 			Expect(retrieve(ctx, held.Key())).To(Equal(held))
 		},

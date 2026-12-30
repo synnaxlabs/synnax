@@ -85,6 +85,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/table"
 	"github.com/synnaxlabs/synnax/pkg/api/task"
 	tcpserver "github.com/synnaxlabs/synnax/pkg/api/tcp/server"
+	"github.com/synnaxlabs/synnax/pkg/api/text"
 	udpsocket "github.com/synnaxlabs/synnax/pkg/api/udp/socket"
 	"github.com/synnaxlabs/synnax/pkg/api/user"
 	"github.com/synnaxlabs/synnax/pkg/api/video"
@@ -356,6 +357,14 @@ type Transport struct {
 	ScaleDelete   freighter.UnaryServer[scale.DeleteRequest, struct{}]
 	// ScaleDispatch applies path actions to a scale.
 	ScaleDispatch freighter.UnaryServer[scale.DispatchRequest, scale.DispatchResponse]
+	// TEXT STYLE
+	TextStyleCreate   freighter.UnaryServer[text.CreateRequest, text.CreateResponse]
+	TextStyleRetrieve freighter.UnaryServer[text.RetrieveRequest, text.RetrieveResponse]
+	TextStyleDelete   freighter.UnaryServer[text.DeleteRequest, struct{}]
+	// TextStyleDispatch applies path actions to a text style.
+	TextStyleDispatch freighter.UnaryServer[text.DispatchRequest, text.DispatchResponse]
+	// TextStyleRetrieveBuiltins returns the shipped values of the built-in text styles.
+	TextStyleRetrieveBuiltins freighter.UnaryServer[struct{}, text.RetrieveBuiltinsResponse]
 	// RACK
 	RackCreate   freighter.UnaryServer[rack.CreateRequest, rack.CreateResponse]
 	RackRetrieve freighter.UnaryServer[rack.RetrieveRequest, rack.RetrieveResponse]
@@ -666,6 +675,7 @@ type Layer struct {
 	Color           *color.Service
 	Enumeration     *enumeration.Service
 	Scale           *scale.Service
+	Text            *text.Service
 	Calculation     *calculation.Service
 	Rack            *rack.Service
 	Task            *task.Service
@@ -954,6 +964,13 @@ func (l *Layer) BindTo(t Transport) {
 		t.ScaleRetrieve,
 		t.ScaleDelete,
 		t.ScaleDispatch,
+
+		// TEXT STYLE
+		t.TextStyleCreate,
+		t.TextStyleRetrieve,
+		t.TextStyleDelete,
+		t.TextStyleDispatch,
+		t.TextStyleRetrieveBuiltins,
 
 		// RACK
 		t.RackCreate,
@@ -1447,6 +1464,13 @@ func (l *Layer) BindTo(t Transport) {
 	bind.Retrieve(l.binder, t.ScaleRetrieve, l.Scale.Retrieve)
 	t.ScaleDelete.BindHandler(bind.Write(l.binder, l.Scale.Delete))
 	t.ScaleDispatch.BindHandler(bind.Write(l.binder, l.Scale.Dispatch))
+
+	// TEXT STYLE
+	bind.Create(l.binder, t.TextStyleCreate, l.Text.Create, l.Text.Replay())
+	bind.Retrieve(l.binder, t.TextStyleRetrieve, l.Text.Retrieve)
+	t.TextStyleDelete.BindHandler(bind.Write(l.binder, l.Text.Delete))
+	t.TextStyleDispatch.BindHandler(bind.Write(l.binder, l.Text.Dispatch))
+	t.TextStyleRetrieveBuiltins.BindHandler(l.Text.RetrieveBuiltins)
 
 	// RACK
 	bind.Create(l.binder, t.RackCreate, l.Rack.Create, l.Rack.Replay())
@@ -1994,6 +2018,11 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	}
 	if l.Scale, err = scale.NewService(scale.ServiceConfig{
 		Scale: cfg.Service.Scale,
+	}); err != nil {
+		return nil, err
+	}
+	if l.Text, err = text.NewService(text.ServiceConfig{
+		Text: cfg.Service.Text,
 	}); err != nil {
 		return nil, err
 	}

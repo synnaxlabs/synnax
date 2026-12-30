@@ -573,6 +573,52 @@ describe("table/Toolbar", () => {
     );
   });
 
+  it("freezes the first rows and columns while no cell is selected", async () => {
+    const { key } = await renderToolbar({
+      tableState: { toolbarTab: "properties" },
+    });
+    const expectFrozen = async (rows: number, columns: number): Promise<void> =>
+      await waitFor(async () => {
+        const t = await client.tables.retrieve(key);
+        const countOf = (items: { key: string }[], last?: string): number =>
+          items.findIndex((item) => item.key === last) + 1;
+        expect([
+          countOf(t.rows, t.frozenRow),
+          countOf(t.columns, t.frozenColumn),
+        ]).toEqual([rows, columns]);
+      });
+    const type = async (name: string, value: string): Promise<void> => {
+      const input = await screen.findByLabelText(name);
+      fireEvent.change(input, { target: { value } });
+      fireEvent.blur(input);
+    };
+    await type("Frozen columns", "1");
+    await expectFrozen(0, 1);
+    // One column always scrolls.
+    await type("Frozen columns", "9");
+    await expectFrozen(0, 1);
+    await type("Frozen columns", "0");
+    await expectFrozen(0, 0);
+  });
+
+  it("shows every table setting at the height that the panel opens with", async () => {
+    const { result } = await renderToolbar({
+      tableState: { toolbarTab: "properties" },
+    });
+    const panel = result.container.querySelector<HTMLElement>(":scope > div");
+    assertDefined(panel);
+    Object.assign(panel.style, { position: "fixed", top: "0", height: "200px" });
+    const isInView = (el: Element): boolean => {
+      const { left, top, bottom } = el.getBoundingClientRect();
+      return [top + 1, bottom - 1].every((y) =>
+        el.contains(document.elementFromPoint(left + 8, y)),
+      );
+    };
+    for (const name of ["Frozen rows", "Frozen columns"])
+      expect(isInView(await screen.findByLabelText(name)), name).toBe(true);
+    expect(isInView(screen.getByText(/^No cell selected/))).toBe(true);
+  });
+
   it("fills one cell from its form", async () => {
     const { key } = await renderToolbar({
       tableState: { selectedCells: ["a"] },

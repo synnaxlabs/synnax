@@ -297,8 +297,8 @@ describe("channelSlots", () => {
     fireEvent.change(search, { target: { value: name } });
     const offered = () =>
       screen.getAllByRole("option").map(({ textContent }) => textContent);
-    await waitFor(() => expect(offered()).toEqual(["New channel"]));
+    await waitFor(() => expect(offered()).toEqual(["Create channel"]));
     set(channels.a.channel, 0);
-    await waitFor(() => expect(offered()).toEqual([name, "New channel"]));
+    await waitFor(() => expect(offered()).toEqual([name, "Create channel"]));
   });
 });

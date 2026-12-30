@@ -407,6 +407,32 @@ describe("Table cell menu", () => {
     });
   });
 
+  describe("Freeze", () => {
+    it("should freeze up to a whole column, after the items that insert", async () => {
+      const { open, choose, retrieve } = await renderMenu(["a", "d"]);
+      await open("a");
+      const name = "Freeze up to column A";
+      const items = await waitFor(() => {
+        const group = readMenuLabels().find((labels) => labels.includes(name));
+        assertDefined(group);
+        return group;
+      });
+      expect(items.at(-1)).toBe(name);
+      expect(items.length).toBeGreaterThan(1);
+      await choose(name);
+      await waitFor(async () => {
+        const { frozenColumn, frozenRow, columns } = await retrieve();
+        expect(frozenColumn).toBe(columns[0].key);
+        expect(frozenRow).toBeUndefined();
+      });
+      await open("a");
+      await choose("Unfreeze columns");
+      await waitFor(async () =>
+        expect((await retrieve()).frozenColumn).toBeUndefined(),
+      );
+    });
+  });
+
   describe("properties", () => {
     const STYLED = {
       a: { fillColor: RED, config: { value: "A", textColor: RED, level: "h2" } },

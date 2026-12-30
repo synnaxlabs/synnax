@@ -118,9 +118,18 @@ export const ChannelSelect = ({
       }
       filter={isOpen}
       footer={
-        <Select.Item<channel.Key> itemKey={NEW} textValue="New channel">
+        <Select.Item<channel.Key>
+          itemKey={NEW}
+          textValue="Create channel"
+          label={
+            <>
+              <Icon.Add />
+              New channel
+            </>
+          }
+        >
           <Icon.Add />
-          New channel
+          Create channel
         </Select.Item>
       }
     />

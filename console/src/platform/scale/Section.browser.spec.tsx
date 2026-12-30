@@ -186,7 +186,7 @@ describe("Scale.Section", () => {
     await awaitEditableForm();
     await clickNewScale();
     const s = await awaitScaleOf(client, tsk.key);
-    // The picker lists it beside "New scale", so it needs a name of its own.
+    // The picker lists it beside "Create scale", so it needs a name of its own.
     expect(s.name).toMatch(/^Untitled( \(\d+\))?$/);
   });
 

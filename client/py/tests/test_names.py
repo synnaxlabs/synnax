@@ -156,6 +156,9 @@ def creates(client: sy.Synnax) -> dict[str, Create]:
         "tcp_server": lambda name, **kw: client.tcp.servers.create(
             new_server(rack, name), **kw
         ),
+        "text_style": lambda name, **kw: client.text_styles.create(
+            name=name, size=14, weight=400, **kw
+        ),
         "udp_socket": lambda name, **kw: client.udp.sockets.create(
             new_socket(rack, name), **kw
         ),
@@ -202,6 +205,7 @@ TYPES = [
     "table",
     "task",
     "tcp_server",
+    "text_style",
     "udp_socket",
     "video",
     "websocket_server",

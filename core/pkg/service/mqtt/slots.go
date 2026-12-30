@@ -77,12 +77,17 @@ func (s *Service) readSlots(
 			}
 			slots = append(slots, ofEntry...)
 		case SparkplugReadEntry:
+			heldType := held[entry.Channel]
+			// The error for a channel that no tag fits asks for a number.
+			if !takesTags(heldType) {
+				heldType = ""
+			}
 			slots = append(slots, tagOf(i, entry).Slots(
 				config.Slot{
 					Name:         tagName(b.Name, entry),
 					NamePosition: []string{"entries", strconv.Itoa(i), "name"},
 					DataType: cmp.Or(
-						lo.FromPtr(entry.DataType), held[entry.Channel], telem.Float64T,
+						lo.FromPtr(entry.DataType), heldType, telem.Float64T,
 					),
 					Entry:    "tag " + entry.Tag,
 					Disabled: entry.Disabled,

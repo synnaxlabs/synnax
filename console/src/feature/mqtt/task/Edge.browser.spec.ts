@@ -231,7 +231,7 @@ describe("MQTT Edge form", () => {
       ]),
     );
     fireEvent.click(await screen.findByRole("button", { name: "Command channel" }));
-    fireEvent.click(await screen.findByRole("option", { name: /New channel/ }));
+    fireEvent.click(await screen.findByRole("option", { name: /Create channel/ }));
     await waitFor(async () =>
       expect(await retrieveTags(draft.key)).toMatchObject([
         { channel: ch.key, command: { type: "create", name: "setpoint_cmd" } },

@@ -281,7 +281,7 @@ func checkTypes(steps []step) error {
 		}
 		errs = append(errs, slotError(errors.Wrapf(
 			validate.ErrValidation,
-			"channel %s holds %s, but %s needs %s. Pick another channel or New channel, "+
+			"channel %s holds %s, but %s needs %s. Pick another channel or Create channel, "+
 				"then deploy the task",
 			st.channel.Name,
 			st.channel.DataType,
