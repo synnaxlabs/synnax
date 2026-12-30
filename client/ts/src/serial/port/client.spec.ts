@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished } from "vitest";
 
@@ -44,42 +44,6 @@ describe("Serial port", async () => {
       const s = await create();
       expect(s.key).not.toBe("");
       expect(await client.serial.ports.retrieve({ key: s.key })).toEqual(s);
-    });
-
-    it("should keep the channels that deploys made", async () => {
-      const [lat, cmd] = await client.channels.create([
-        { name: id.create(), dataType: "float64", virtual: true },
-        { name: id.create(), dataType: "float64", virtual: true },
-      ]);
-      const s = await client.serial.ports.create({
-        ...createNew(),
-        reads: { "entry#message": { channels: { "/lat": lat.key } } },
-        writes: { "target#cmd": { channel: cmd.key } },
-      });
-      const retrieved = await client.serial.ports.retrieve({ key: s.key });
-      expect(retrieved.reads).toEqual({
-        "entry#message": { channels: { "/lat": lat.key } },
-      });
-      expect(retrieved.writes).toEqual({ "target#cmd": { channel: cmd.key } });
-    });
-
-    it("should set the reads and writes of a port", async () => {
-      const [lat, cmd] = await client.channels.create([
-        { name: `serial_lat_${id.create()}`, dataType: "float64", virtual: true },
-        { name: `serial_cmd_${id.create()}`, dataType: "float64", virtual: true },
-      ]);
-      const p = await create();
-      const reads = {
-        "entry#message": { channels: { "/lat_deg": lat.key } },
-      };
-      const writes = { "target#cmd_v": { channel: cmd.key } };
-      await client.serial.ports.dispatch(p.key, [
-        serial.port.set({ path: ["reads"], value: reads }),
-        serial.port.set({ path: ["writes"], value: writes }),
-      ]);
-      const retrieved = await client.serial.ports.retrieve({ key: p.key });
-      expect(retrieved.reads).toEqual(reads);
-      expect(retrieved.writes).toEqual(writes);
     });
 
     it("should create several ports", async () => {

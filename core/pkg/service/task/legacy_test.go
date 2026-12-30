@@ -1160,14 +1160,16 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			if t, ok := revealed["time"]; ok {
 				revealed["time"] = name(t)
 			}
-			bindings := as[[]any](revealed["bindings"])
-			revealedBindings := make([]any, len(bindings))
-			for j, b := range bindings {
-				binding := maps.Clone(as[map[string]any](b))
-				binding["field"] = name(binding["field"])
-				revealedBindings[j] = binding
+			for _, list := range []string{"bindings", "disabled_bindings"} {
+				bindings := as[[]any](revealed[list])
+				revealedBindings := make([]any, len(bindings))
+				for j, b := range bindings {
+					binding := maps.Clone(as[map[string]any](b))
+					binding["field"] = name(binding["field"])
+					revealedBindings[j] = binding
+				}
+				revealed[list] = revealedBindings
 			}
-			revealed["bindings"] = revealedBindings
 			return revealed
 		}
 		revealed := maps.Clone(ep)

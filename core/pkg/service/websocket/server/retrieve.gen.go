@@ -13,11 +13,9 @@ package server
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/http/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -55,8 +53,6 @@ type indexes struct {
 	authToken                       *gorp.KeyReference[Key, *Server, secret.Key]
 	authPassword                    *gorp.KeyReference[Key, *Server, secret.Key]
 	authKey                         *gorp.KeyReference[Key, *Server, secret.Key]
-	readsChannels                   *gorp.KeyReference[Key, *Server, channel.Key]
-	writesChannel                   *gorp.KeyReference[Key, *Server, channel.Key]
 	search                          *gorp.SearchIndex[Key, *Server]
 	sibling                         *gorp.UniqueIndex[Key, *Server, group.Sibling]
 }
@@ -484,105 +480,6 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		readsChannels: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Server, channel.Key]{
-			Name:     "reads.channels",
-			Table:    "channel",
-			OnDelete: gorp.Detach,
-			Kind:     gorp.Use,
-			Tag:      2, // direction write
-			Targets: func(e *Server) []channel.Key {
-				var targets []channel.Key
-				for _, v1 := range e.Reads {
-					for _, k2 := range v1.Channels {
-						targets = append(targets, k2)
-					}
-				}
-				return targets
-			},
-			Locate: func(e *Server, t channel.Key) []string {
-				for k11, v12 := range e.Reads {
-					for k13, v14 := range v12.Channels {
-						if v14 == t {
-							return []string{"reads", fmt.Sprint(k11), "channels", fmt.Sprint(k13)}
-						}
-					}
-				}
-				return nil
-			},
-			Detach: func(e *Server, t channel.Key) {
-				for k4, v3 := range e.Reads {
-					for k5, v6 := range v3.Channels {
-						if v6 == t {
-							delete(v3.Channels, k5)
-						}
-					}
-					e.Reads[k4] = v3
-				}
-			},
-			Retarget: func(
-				_ context.Context,
-				_ gorp.Tx,
-				e *Server,
-				to map[channel.Key]channel.Key,
-			) error {
-				for k8, v7 := range e.Reads {
-					for k9, v10 := range v7.Channels {
-						if t, ok := to[v10]; ok {
-							v10 = t
-							v7.Channels[k9] = v10
-						}
-					}
-					e.Reads[k8] = v7
-				}
-				return nil
-			},
-		}),
-		writesChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Server, channel.Key]{
-			Name:     "writes.channel",
-			Table:    "channel",
-			OnDelete: gorp.Detach,
-			Kind:     gorp.Use,
-			Tag:      1, // direction read
-			Targets: func(e *Server) []channel.Key {
-				var targets []channel.Key
-				for _, v1 := range e.Writes {
-					if v1.Channel != 0 {
-						targets = append(targets, v1.Channel)
-					}
-				}
-				return targets
-			},
-			Locate: func(e *Server, t channel.Key) []string {
-				for k6, v7 := range e.Writes {
-					if v7.Channel == t {
-						return []string{"writes", fmt.Sprint(k6), "channel"}
-					}
-				}
-				return nil
-			},
-			Detach: func(e *Server, t channel.Key) {
-				for k3, v2 := range e.Writes {
-					if v2.Channel == t {
-						v2.Channel = 0
-					}
-					e.Writes[k3] = v2
-				}
-			},
-			Retarget: func(
-				_ context.Context,
-				_ gorp.Tx,
-				e *Server,
-				to map[channel.Key]channel.Key,
-			) error {
-				for k5, v4 := range e.Writes {
-					if t, ok := to[v4.Channel]; ok {
-						v4.Channel = t
-					}
-					e.Writes[k5] = v4
-				}
-				return nil
-			},
-		}),
 		search: gorp.NewSearchIndex[Key, *Server](
 			"search",
 			func(e *Server) []string {
@@ -637,8 +534,6 @@ func (i indexes) references() []gorp.Reference[Key, *Server] {
 		i.authToken,
 		i.authPassword,
 		i.authKey,
-		i.readsChannels,
-		i.writesChannel,
 	}
 }
 

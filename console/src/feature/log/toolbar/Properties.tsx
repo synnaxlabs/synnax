@@ -26,7 +26,6 @@ export const Properties = (): ReactElement => {
   const timestampsHidden = Log.useIsHidingTimestamps();
   const timestampPrecision = Log.useTimestampPrecision();
   const timeZone = Log.useTimeZone();
-  const project = Log.useProject();
   const textStyle = Log.useTextStyle();
   const textColor = Log.useTextColor();
   const themeTextColor = Theming.use().colors.gray.l11;
@@ -90,7 +89,6 @@ export const Properties = (): ReactElement => {
       </Input.Item>
       <Text.LookFields
         name="Text"
-        project={project}
         value={textStyle}
         color={textColor}
         fallback={themeTextColor}
