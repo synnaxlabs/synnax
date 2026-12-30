@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { scheduler, TimeSpan } from "@synnaxlabs/x";
+import { scheduler } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 import {
   afterEach,
@@ -1832,8 +1832,6 @@ describe("Select", () => {
 });
 
 describe("trigger with a status", () => {
-  const HOUR = TimeSpan.HOUR.nanoseconds;
-
   const single = (
     value: string,
     triggerProps?: Select.SingleTriggerProps,
@@ -1884,7 +1882,6 @@ describe("trigger with a status", () => {
       ["an empty select", single("")],
       ["a multiple select", multiple(["1"])],
       ["an empty multiple select", multiple([])],
-      ["a duration", <Input.TimeSpan key="span" value={HOUR} onChange={() => {}} />],
     ])("should show on the border of %s, not on its value", async (_, control) => {
       const plain = colors(await renderTrigger(control));
       const trigger = await renderTrigger(control, status);

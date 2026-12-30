@@ -303,10 +303,7 @@ export const Editor = <V,>({
           // Below the field, the tooltip would cover the help text of its item.
           tooltipLocation={itemStatus["aria-describedby"] == null ? "bottom" : "top"}
           textVariant="numeric"
-          className={CSS.cls(
-            CSS.BE("time-editor", "trigger"),
-            CSS.BEM("dialog", "trigger", "field"),
-          )}
+          className={CSS.BE("time-editor", "trigger")}
           {...rest}
           status={itemStatus.status}
           aria-invalid={itemStatus["aria-invalid"]}
