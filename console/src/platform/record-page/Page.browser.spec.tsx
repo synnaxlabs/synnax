@@ -150,7 +150,7 @@ describe("RecordPage.More", () => {
     onTestFinished(async () => await page.viewport(innerWidth, innerHeight));
     await page.viewport(800, height);
     render(
-      <RecordPage.More>
+      <RecordPage.More aria-label="Upload actions">
         <Menu.Menu>
           {Array.from({ length: 16 }, (_, i) => (
             <Menu.Item key={i} itemKey={`${i}`}>
@@ -161,7 +161,7 @@ describe("RecordPage.More", () => {
       </RecordPage.More>,
     );
     fireEvent.click(screen.getByRole("button", { name: "More" }));
-    const menu = await screen.findByRole("dialog");
+    const menu = await screen.findByRole("dialog", { name: "Upload actions" });
     expect(menu.scrollHeight > menu.clientHeight).toBe(scrolls);
     expect(getComputedStyle(menu).overflowY).toBe("auto");
     expect(menu.getBoundingClientRect().bottom).toBeLessThanOrEqual(height);

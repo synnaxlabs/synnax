@@ -215,7 +215,7 @@ export const Header = ({ range }: HeaderProps): ReactElement => {
                 <Divider.Divider y />
               </>
             )}
-            <RecordPage.More>
+            <RecordPage.More aria-label="Range actions">
               <ContextMenu keys={[rangeKey]} pageKey={rangeKey} />
             </RecordPage.More>
             <Range.FavoriteButton range={range} size="medium" />

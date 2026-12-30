@@ -205,7 +205,7 @@ export const Header = ({ ch, canEdit }: PartProps): ReactElement => {
             tooltipLocation="bottom"
             textColor={9}
           />
-          <RecordPage.More>
+          <RecordPage.More aria-label="Channel actions">
             <ContextMenu keys={[ch.key]} />
           </RecordPage.More>
         </>

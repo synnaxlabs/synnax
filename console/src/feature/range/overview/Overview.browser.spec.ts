@@ -156,7 +156,10 @@ describe("range/overview", () => {
       const rng = await createTestRange(client);
       await renderOverview(rng.key);
       fireEvent.click(await screen.findByRole("button", { name: "More" }));
-      fireEvent.click(await screen.findByRole("menuitem", { name: "Download data" }));
+      const menu = await screen.findByRole("dialog", { name: "Range actions" });
+      fireEvent.click(
+        await within(menu).findByRole("menuitem", { name: "Download data" }),
+      );
       const dialog = await findDownloadDialog();
       await within(dialog).findByRole("button", { name: `Range ${rng.name}` });
       expect(screen.queryByRole("menuitem")).toBeNull();

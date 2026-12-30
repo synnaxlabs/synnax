@@ -75,12 +75,14 @@ const CloseOnPick = ({ children }: { children: ReactNode }): ReactElement => {
 };
 
 export interface MoreProps {
+  /** The name of the menu, such as "Range actions". */
+  "aria-label": string;
   /** The menu that a right click on the page opens. */
   children: ReactNode;
 }
 
 /** The button of the header that opens the menu of the record. */
-export const More = ({ children }: MoreProps): ReactElement => (
+export const More = ({ children, ...rest }: MoreProps): ReactElement => (
   <Dialog.Frame>
     <Dialog.Trigger
       hideCaret
@@ -92,7 +94,7 @@ export const More = ({ children }: MoreProps): ReactElement => (
     >
       <Icon.KebabMenu />
     </Dialog.Trigger>
-    <Menu.Dialog className={CSS.BE("record-page", "menu")}>
+    <Menu.Dialog className={CSS.BE("record-page", "menu")} {...rest}>
       <CloseOnPick>{children}</CloseOnPick>
     </Menu.Dialog>
   </Dialog.Frame>
