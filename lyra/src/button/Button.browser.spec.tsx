@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { color, type status } from "@synnaxlabs/x";
+import { color } from "@synnaxlabs/x";
 import { fireEvent } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
@@ -18,6 +18,7 @@ import type { Component } from "@/component";
 import { CSS } from "@/css";
 import { Flex } from "@/flex";
 import { Icon } from "@/icon";
+import type { Status } from "@/status";
 import { computed, height, renderThemed, resolve } from "@/styletest";
 import { Theming } from "@/theming";
 
@@ -34,7 +35,7 @@ const border = (el: Element): string => computed(el, "border-top-color");
 /** AA is the least contrast of normal text in WCAG level AA. */
 const AA = 4.5;
 
-/** Reads the bytes of a computed color, which can be in the form `color(srgb r g b)`. */
+/** Paints a computed color to read its bytes, as it can be a `color(srgb r g b)`. */
 const paint = (css: string): color.Color => {
   const ctx = document.createElement("canvas").getContext("2d")!;
   ctx.fillStyle = css;
@@ -114,7 +115,7 @@ describe("Button", () => {
       ["light", Theming.SYNNAX_LIGHT],
       ["dark", Theming.SYNNAX_DARK],
     ])("filled in the %s theme", (_, theme) => {
-      it.each<[string, status.Variant | undefined, string]>([
+      it.each<[string, Status.Variant | undefined, string]>([
         ["primary", undefined, "var(--pluto-white)"],
         ["error", "error", "var(--pluto-white)"],
         ["warning", "warning", "var(--pluto-black)"],
