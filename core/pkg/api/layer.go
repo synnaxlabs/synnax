@@ -1788,6 +1788,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Carriers:          project.Carriers(),
 		Mirrors:           append(svcchannel.MirrorTables(), git.MirrorTables()...),
 		Compound:          calculation.CompoundTables(),
+		Shipped:           text.ShippedRecords(),
 		Vouched:           secret.Vouched(cfg.Service.Certificate),
 		Holders:           cfg.Service.TaskHolders,
 	}); err != nil {

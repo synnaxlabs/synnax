@@ -25,6 +25,14 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
+// ShippedRecords returns the built-in text styles, which new documents use by default.
+// The write binder lets every subject use them.
+func ShippedRecords() []resource.ID {
+	return lo.Map(text.Builtins(), func(s text.Style, _ int) resource.ID {
+		return text.ResourceID(s.Key)
+	})
+}
+
 // ServiceConfig is the configuration for the text style API service.
 type ServiceConfig struct {
 	// Text stores and retrieves text styles.
