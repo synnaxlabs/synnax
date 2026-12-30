@@ -659,9 +659,9 @@ func beDown(reason string) OmegaMatcher {
 }
 
 // passOnlyUpdate matches the status of a link that is up to the Core with the given
-// name,
-// which runs another minor release.
-func passOnlyUpdate(name, release string) OmegaMatcher {
+// name, which has the release 9.41.0.
+func passOnlyUpdate(name string) OmegaMatcher {
+	const release = "9.41.0"
 	return SatisfyAll(
 		HaveField("Variant", status.VariantWarning),
 		HaveField("Message", "Needs an update"),
@@ -1023,7 +1023,7 @@ var _ = Describe("Connections", func() {
 					key := b.dial(ctx, a, "Core A", false)
 					b.keep()
 					Eventually(b.statusOf).WithArguments(ctx, key).
-						Should(passOnlyUpdate("Core A", "9.41.0"))
+						Should(passOnlyUpdate("Core A"))
 					Expect(b.get(ctx, key, "/name")).Error().To(SatisfyAll(
 						MatchError(link.ErrDown), MatchError(HavePrefix(reason)),
 					))
@@ -1036,7 +1036,7 @@ var _ = Describe("Connections", func() {
 				b.dial(ctx, a, "Core A", true)
 				b.keep()
 				Eventually(a.statusOf).WithArguments(ctx, key).
-					Should(passOnlyUpdate("Core B", "9.41.0"))
+					Should(passOnlyUpdate("Core B"))
 				Expect(a.get(ctx, key, "/name")).Error().
 					To(MatchError(ContainSubstring("Core B runs 9.41.0")))
 			})
@@ -1046,7 +1046,7 @@ var _ = Describe("Connections", func() {
 				key := b.dial(ctx, a, "Core A", false)
 				b.keep()
 				Eventually(b.statusOf).WithArguments(ctx, key).
-					Should(passOnlyUpdate("Core A", "9.41.0"))
+					Should(passOnlyUpdate("Core A"))
 				Eventually(updated(ctx, key, version.Get())).Should(beConnected())
 				Expect(b.get(ctx, key, "/name")).To(Equal("Core A"))
 			})
@@ -1058,7 +1058,7 @@ var _ = Describe("Connections", func() {
 					Eventually(b.statusOf).WithArguments(ctx, key).
 						Should(beConnected())
 					Eventually(updated(ctx, key, "9.41.0")).
-						Should(passOnlyUpdate("Core A", "9.41.0"))
+						Should(passOnlyUpdate("Core A"))
 					Expect(b.get(ctx, key, "/name")).Error().
 						To(MatchError(HavePrefix(reason)))
 				})
@@ -1814,7 +1814,7 @@ var _ = Describe("Connections", func() {
 				func(w http.ResponseWriter, r *http.Request) {
 					a.version.Store(new("9.41.0"))
 					a.connect(w, r)
-				}, passOnlyUpdate("Core A", "9.41.0")),
+				}, passOnlyUpdate("Core A")),
 		)
 
 		It("Should keep the status over a restart of a Core that answers", func(

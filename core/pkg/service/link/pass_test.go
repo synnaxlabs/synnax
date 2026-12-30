@@ -374,7 +374,7 @@ var _ = Describe("Pass", func() {
 			}).Should(want)
 		}
 		BeforeEach(func(ctx SpecContext) {
-			give(ctx, "9.41.0", passOnlyUpdate("Core A", "9.41.0"))
+			give(ctx, "9.41.0", passOnlyUpdate("Core A"))
 		})
 
 		DescribeTable("Should pass a call for an update",
@@ -445,13 +445,15 @@ var _ = Describe("Pass", func() {
 				ctx context.Context, path string,
 			) (*httptest.ResponseRecorder, error) {
 				w := httptest.NewRecorder()
-				err := c.link.Pass(w, newRequest(ctx, http.MethodPost, "", "{}"),
+				if err := c.link.Pass(w, newRequest(ctx, http.MethodPost, "", "{}"),
 					link.PassedCall{
 						Link:    toB,
 						Path:    "link/" + key.String() + "/" + path,
 						Session: bob,
-					})
-				return w, err
+					}); err != nil {
+					return nil, err
+				}
+				return w, nil
 			}
 
 			It("Should pass only an update", func(ctx SpecContext) {
@@ -473,7 +475,7 @@ var _ = Describe("Pass", func() {
 				Eventually(func() (link.Status, error) {
 					c.clock.Advance(maxWait)
 					return c.statusOf(ctx, toB)
-				}).Should(passOnlyUpdate("Core B", "9.41.0"))
+				}).Should(passOnlyUpdate("Core B"))
 				Expect(callA(ctx, "installation/retrieve")).Error().
 					To(MatchError(link.ErrDown))
 			})
