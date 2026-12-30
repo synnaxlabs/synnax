@@ -363,7 +363,7 @@ describe("Command.Sheet", () => {
     it("should center a message when no shortcut matches", async () => {
       await renderSheet();
       toggleSheet();
-      searchFor("nosuchcommand");
+      searchFor("no such command");
       expect(
         entryOf("Show keyboard shortcuts").checkVisibility({
           visibilityProperty: true,
@@ -386,7 +386,7 @@ describe("Command.Sheet", () => {
       searchFor("show keyboard");
       const body = get(".console-shortcut-sheet__body");
       expect(body.scrollTop).toBeGreaterThan(0);
-      searchFor("nosuchcommand");
+      searchFor("no such command");
       const message = screen.getByText("No shortcuts match").getBoundingClientRect();
       const box = body.getBoundingClientRect();
       expect(message.top).toBeGreaterThanOrEqual(box.top);
@@ -447,7 +447,7 @@ describe("Command.Sheet", () => {
   it("should close on Mod+/ and open with an empty search", async () => {
     await renderSheet();
     toggleSheet();
-    searchFor("nosuchcommand");
+    searchFor("no such command");
     toggleSheet();
     expect(screen.queryByText("No shortcuts match")).toBeNull();
     toggleSheet();
