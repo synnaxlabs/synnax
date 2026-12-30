@@ -906,7 +906,7 @@ TEST_F(SOEMMasterTest, CoEDiscoveryFallsBackToTheSIIWhenTheSyncManagerCountFails
 
 /// @brief it should report why a CoE slave failed to give its sync manager count when
 /// its SII lists no PDOs either.
-TEST_F(SOEMMasterTest, CoEDiscoveryReportsAFailedReadWithoutSIIPDOs) {
+TEST_F(SOEMMasterTest, CoEDiscoveryReportsAFailedReadWhenTheSIIHasNoPDOs) {
     this->add_coe_slave();
     this->mock->slave_infos[0].sdo_read_aborts = {{{0x1C00, 0}, 0x06010000}};
 
@@ -922,7 +922,7 @@ TEST_F(SOEMMasterTest, CoEDiscoveryReportsAFailedReadWithoutSIIPDOs) {
 
 /// @brief it should read the PDOs in the SII of a CoE slave whose failed reads leave no
 /// CoE PDOs, as SOEM maps the slave from its SII.
-TEST_F(SOEMMasterTest, CoEDiscoveryFallsBackToTheSIIWhenItReadsNoCoEPDO) {
+TEST_F(SOEMMasterTest, CoEDiscoveryFallsBackToTheSIIWhenItReadsNoPDO) {
     this->add_coe_slave();
     this->mock->slave_infos[0].sdo_objects = {
         {{0x1C00, 0}, 4},
@@ -947,7 +947,7 @@ TEST_F(SOEMMasterTest, CoEDiscoveryFallsBackToTheSIIWhenItReadsNoCoEPDO) {
 
 /// @brief it should keep the CoE PDOs it reads around a failed read, without the PDOs
 /// in the SII, as SOEM does.
-TEST_F(SOEMMasterTest, CoEDiscoveryKeepsTheCoEPDOsAroundAFailedRead) {
+TEST_F(SOEMMasterTest, CoEDiscoveryKeepsThePDOsAroundAFailedRead) {
     this->add_coe_slave();
     this->mock->slave_infos[0].sdo_objects = {
         {{0x1C00, 0}, 4},
@@ -2533,7 +2533,7 @@ TEST_F(SOEMMasterTest, ReceiveKeepsAFailedSendBehindTheFrameInFlight) {
 /// @brief it should say that a USB adapter can hold frames back when no frame comes
 /// back, but only while a frame came back less than a second before, even when the
 /// sends fail.
-TEST_F(SOEMMasterTest, ReceiveBlamesAUSBAdapterOnlyWhileFramesComeBack) {
+TEST_F(SOEMMasterTest, ReceiveBlamesTheUSBAdapterOnlyWhileFramesComeBack) {
     this->mock->usb_interfaces.insert("eth0");
     this->mock->adapter_names["eth0"] = "Ethernet 2";
     this->initialize_with_slave();

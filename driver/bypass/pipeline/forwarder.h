@@ -3955,7 +3955,7 @@ class Forwarder {
     /// @brief waits while the queue is late, as a write to a direct Core writer waits
     /// for the Core. It polls for SPIN before it sleeps. It does not wait once the Core
     /// takes no op for stall(), loses the writer, or interrupt() runs. After stall() in
-    /// all, it stops waiting and unpaces the queue, so no later write waits on it.
+    /// all, it stops waiting and stops pacing the queue, so no later write waits on it.
     void wait_for_pace() {
         if (!this->late() || this->stalled()) return;
         const auto began = this->clock();
