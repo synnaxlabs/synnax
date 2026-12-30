@@ -10,76 +10,21 @@
 package cesium_test
 
 import (
-	"path"
 	"strconv"
 	"strings"
-	"sync"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/testutil"
-	xfs "github.com/synnaxlabs/x/io/fs"
-	. "github.com/synnaxlabs/x/io/fs/testutil"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// holdReadFS holds the first ReadAt of a file under prefix, once armed, until release
-// closes.
-type holdReadFS struct {
-	xfs.FS
-	dir string
-	h   *readHold
-}
-
-type readHold struct {
-	mu               sync.Mutex
-	prefix           string
-	armed            bool
-	entered, release chan struct{}
-}
-
-func (f *holdReadFS) Open(name string, flag int) (xfs.File, error) {
-	file, err := f.FS.Open(name, flag)
-	if err != nil {
-		return nil, err
-	}
-	return &holdReadFile{File: file, name: path.Join(f.dir, name), h: f.h}, nil
-}
-
-func (f *holdReadFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil {
-		return nil, err
-	}
-	return &holdReadFS{FS: sub, dir: path.Join(f.dir, name), h: f.h}, nil
-}
-
-type holdReadFile struct {
-	xfs.File
-	name string
-	h    *readHold
-}
-
-func (f *holdReadFile) ReadAt(p []byte, off int64) (int, error) {
-	h := f.h
-	h.mu.Lock()
-	hold := h.armed && strings.HasPrefix(f.name, h.prefix)
-	if hold {
-		h.armed = false
-	}
-	h.mu.Unlock()
-	if hold {
-		close(h.entered)
-		<-h.release
-	}
-	return f.File.ReadAt(p, off)
-}
-
 var _ = Describe("Check: a read that a delete and a rewrite race", func() {
-	for fsName, makeFS := range FileSystems {
+	for fsName, makeFS := range fstestutil.FileSystems {
 		Context("FS: "+fsName, func() {
 			untimed := func(channels []cesium.ChannelKey) cesium.IteratorConfig {
 				return cesium.IteratorConfig{
@@ -103,11 +48,8 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 					holdClock bool,
 					opts ...cesium.Option,
 				) {
-					h := &readHold{
-						entered: make(chan struct{}),
-						release: make(chan struct{}),
-					}
-					db := mustOpenDBOnFS(ctx, &holdReadFS{FS: makeFS(), h: h}, opts...)
+					disk := fstestutil.Intercept(makeFS())
+					db := mustOpenDBOnFS(ctx, disk, opts...)
 					idx, a, b := GenerateChannelKey(), GenerateChannelKey(),
 						GenerateChannelKey()
 					keys := []cesium.ChannelKey{idx, a, b}
@@ -148,11 +90,6 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 					Expect(iter.SeekFirst(ctx)).To(BeTrue())
 					next, done := make(chan bool, 1), make(chan struct{})
 					DeferCleanup(func() {
-						select {
-						case <-h.release:
-						default:
-							close(h.release)
-						}
 						Eventually(done).Should(BeClosed())
 						Expect(iter.Close()).To(Succeed())
 					})
@@ -160,9 +97,11 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 					if holdClock {
 						held = idx
 					}
-					h.mu.Lock()
-					h.prefix, h.armed = strconv.FormatUint(uint64(held), 10)+"/", true
-					h.mu.Unlock()
+					dir := channelKeyToPath(held) + "/"
+					gate := disk.Hold(nth(1, func(c *fstestutil.Call) bool {
+						return c.Op == fstestutil.OpReadAt &&
+							strings.HasPrefix(c.Path, dir)
+					}))
 					go func() {
 						defer close(done)
 						next <- iter.Next(ctx, telem.TimeSpanMax)
@@ -170,7 +109,7 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 					By(
 						"Holding the read inside its first file read of the held channel",
 					)
-					Eventually(h.entered).Should(BeClosed())
+					Eventually(gate.Held).Should(BeClosed())
 					Expect(db.DeleteTimeRange(
 						ctx,
 						keys,
@@ -178,7 +117,7 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 						(10 * telem.SecondTS).Range(20*telem.SecondTS),
 					)).To(Succeed())
 					write(500*telem.Millisecond, 21, 1000)
-					close(h.release)
+					gate.Release()
 					By("Giving each channel the samples of one version")
 					Eventually(next).Should(Receive(BeTrue()))
 					fr := iter.Value()

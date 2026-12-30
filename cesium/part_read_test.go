@@ -29,7 +29,7 @@ import (
 	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
-	. "github.com/synnaxlabs/x/io/fs/testutil"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -357,55 +357,14 @@ var _ = Describe("Clock parts", func() {
 		})
 })
 
-// gateFS holds the first open of a file with the armed suffix until release.
-type gateFS struct {
-	fs.FS
-	mu      sync.Mutex
-	suffix  string
-	waiting chan struct{}
-	release chan struct{}
-}
-
-func (f *gateFS) Sub(name string) (fs.FS, error) {
-	if name != "" {
-		return f.FS.Sub(name)
-	}
-	return f, nil
-}
-
-func (f *gateFS) Open(name string, flag int) (fs.File, error) {
-	f.mu.Lock()
-	held := f.suffix != "" && strings.HasSuffix(name, f.suffix)
-	waiting, release := f.waiting, f.release
-	if held {
-		f.suffix = ""
-	}
-	f.mu.Unlock()
-	if held {
-		close(waiting)
-		<-release
-	}
-	return f.FS.Open(name, flag)
-}
-
-func (f *gateFS) arm(suffix string) func() {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	release := make(chan struct{})
-	f.suffix, f.waiting, f.release = suffix, make(chan struct{}), release
-	resume := sync.OnceFunc(func() { close(release) })
-	DeferCleanup(resume)
-	return resume
-}
-
 var _ = Describe("Part tags at shutdown", func() {
 	It("Should finish a head after the state closes without reporting a fault",
 		func(ctx SpecContext) {
 			mem := newOpenFS(fs.NewMem())
-			gate := &gateFS{FS: mem}
+			disk := fstestutil.Intercept(mem)
 			clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
 			faults := make(chan error, 4)
-			db := DeferCloseContext(openDBOnFS(ctx, gate,
+			db := DeferCloseContext(openDBOnFS(ctx, disk,
 				cesium.WithClock(clock),
 				cesium.WithErrorHandler(func(err error) { faults <- err }),
 			))
@@ -419,14 +378,14 @@ var _ = Describe("Part tags at shutdown", func() {
 				cesium.ChannelKey(1),
 				telem.NewSeriesV(telem.SecondTS),
 			), chs...)).To(Succeed())
-			release := gate.arm(".head")
+			gate := disk.Hold(nth(1, at(".head", fstestutil.OpOpen)))
 			clock.Advance(25 * time.Hour)
-			Eventually(gate.waiting).Should(BeClosed())
+			Eventually(gate.Held).Should(BeClosed())
 			const live = "0000000000000002.log"
 			Expect(mem.openUnder(live)).To(Equal(live))
 			cancel()
 			Eventually(mem.openUnder).WithArguments(live).Should(BeEmpty())
-			release()
+			gate.Release()
 			Expect(stop()).To(Succeed())
 			Expect(faults).ToNot(Receive())
 		})
@@ -486,13 +445,13 @@ var _ = Describe("Part keep", func() {
 		"its tags, remove the part once the seek ends while the read stays open, and "+
 		"read on from the part that holds the live record",
 		func(ctx SpecContext) {
-			gate := &gateFS{FS: fs.NewMem()}
+			disk := fstestutil.Intercept(fs.NewMem())
 			clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
 			watch, taken := watchHeads()
 			db := MustSucceed(cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(gate), heldIdentity(gate),
+				cesium.WithFS(disk), heldIdentity(disk),
 				cesium.WithClock(clock), watch,
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithPartSize(telem.Byte),
@@ -511,21 +470,21 @@ var _ = Describe("Part keep", func() {
 			// Part 1 holds the records of both keys.
 			switchTwice(clock, taken)
 			const part = "0000000000000001.part"
-			Expect(gate.Exists(part)).To(BeTrue())
+			Expect(disk.Exists(part)).To(BeTrue())
 			// The state forgets the segments on a step after the head, so wait until a
 			// read needs part 1. The failed open leaves nothing in the part cache.
-			Expect(gate.Rename(part, "held")).To(Succeed())
+			Expect(disk.Rename(part, "held")).To(Succeed())
 			Eventually(func() error {
 				_, err := db.Read(ctx, telem.TimeRangeMax, 1)
 				return err
 			}).Should(MatchError(place.ErrCorrupt))
-			Expect(gate.Rename("held", part)).To(Succeed())
+			Expect(disk.Rename("held", part)).To(Succeed())
 			type seek struct {
 				iter  *cesium.Iterator
 				found bool
 			}
 			sought := make(chan seek, 1)
-			release := gate.arm(".part")
+			gate := disk.Hold(nth(1, at(".part", fstestutil.OpOpen)))
 			go func() {
 				defer GinkgoRecover()
 				iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
@@ -534,7 +493,7 @@ var _ = Describe("Part keep", func() {
 				}))
 				sought <- seek{iter: iter, found: iter.SeekFirst(ctx)}
 			}()
-			Eventually(gate.waiting).Should(BeClosed())
+			Eventually(gate.Held).Should(BeClosed())
 			// The delete leaves part 1 half dead, so switch 4 writes its live record to
 			// part 2, and switch 5 leaves part 1 out of both live heads. A log switches
 			// only when it holds an entry, so a write to key 3 fills log 4.
@@ -557,14 +516,14 @@ var _ = Describe("Part keep", func() {
 			), chs...)).To(Succeed())
 			clock.Advance(25 * time.Hour)
 			taken.await(5)
-			Expect(gate.Exists("0000000000000002.part")).To(BeTrue())
-			Expect(gate.Exists(part)).To(BeTrue())
-			release()
+			Expect(disk.Exists("0000000000000002.part")).To(BeTrue())
+			Expect(disk.Exists(part)).To(BeTrue())
+			gate.Release()
 			var held seek
 			Eventually(sought).Should(Receive(&held))
 			Expect(held.found).To(BeTrue())
 			iter := held.iter
-			Eventually(func() (bool, error) { return gate.Exists(part) }).
+			Eventually(func() (bool, error) { return disk.Exists(part) }).
 				Should(BeFalse())
 			var got []telem.Series
 			for iter.Next(ctx, cesium.AutoSpan) {
@@ -991,7 +950,7 @@ var _ = Describe("Frozen part keep", func() {
 			ctx,
 			"",
 			cesium.WithFS(failRemoveOnceFS{
-				FS: mem, name: partFile, err: ErrFault, failed: removed,
+				FS: mem, name: partFile, err: fstestutil.ErrFault, failed: removed,
 			}),
 			cesium.WithClock(clock), watch,
 			cesium.WithLogFileSize(minLogFileSize),
@@ -1087,7 +1046,7 @@ var _ = Describe("Frozen part keep", func() {
 				drop(ctx)
 				Expect(iter.Close()).To(Succeed())
 				Eventually(faults).Should(Receive(SatisfyAll(
-					MatchError(ErrFault),
+					MatchError(fstestutil.ErrFault),
 					MatchError(ContainSubstring(
 						"failed to remove a part that a switch dropped",
 					)),
@@ -1241,7 +1200,7 @@ var _ = Describe("Claims over parts", func() {
 	// Part 1 holds the records of keys 1 and 2, whose samples sit at seconds 1 to 3,
 	// and of key 4, whose sample sits at second 100.
 	var (
-		mem   *gateFS
+		mem   *fstestutil.Interceptor
 		clock *timetestutil.Clock
 		watch cesium.Option
 		taken *heads
@@ -1297,7 +1256,7 @@ var _ = Describe("Claims over parts", func() {
 		)),
 	)
 	BeforeEach(func(ctx SpecContext) {
-		mem, errs = &gateFS{FS: fs.NewMem()}, make(chan error, 10)
+		mem, errs = fstestutil.Intercept(fs.NewMem()), make(chan error, 10)
 		clock = timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
 		watch, taken = watchHeads()
 		open(ctx)
@@ -1347,13 +1306,13 @@ var _ = Describe("Claims over parts", func() {
 			"claim again from the parts of the last head",
 		func(ctx SpecContext) {
 			restore()
-			release := mem.arm(".part")
+			gate := mem.Hold(nth(1, at(".part", fstestutil.OpOpen)))
 			opened := make(chan error, 1)
 			go func() {
 				_, err := openAt(ctx, 2*telem.SecondTS, 1)
 				opened <- err
 			}()
-			Eventually(mem.waiting).Should(BeClosed())
+			Eventually(gate.Held).Should(BeClosed())
 			// The delete leaves one live record in part 1, so switch 4 writes it to
 			// part 2, and switch 5 leaves part 1 out of both live heads. A log switches
 			// only when it holds an entry, so a write to key 4 fills log 4.
@@ -1377,7 +1336,7 @@ var _ = Describe("Claims over parts", func() {
 			Consistently(func() (bool, error) { return mem.Exists(partFile) }).
 				WithTimeout(100 * time.Millisecond).
 				Should(BeTrue())
-			release()
+			gate.Release()
 			Eventually(opened).Should(Receive(refusal))
 			Eventually(func() (bool, error) { return mem.Exists(partFile) }).
 				Should(BeFalse())

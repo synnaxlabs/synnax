@@ -99,7 +99,7 @@ var _ = Describe("Check: a drop of parted keys and a create of them again", func
 				return len(im.list)
 			}
 			clock := timetestutil.NewClock(time.Unix(1_000_000, 0))
-			fs := &partDelFS{FS: disk, im: im}
+			fs := im.over(disk)
 			watch, taken := watchHeads()
 			db := MustSucceed(partDelOpen(ctx, fs, clock, sizeCap, watch))
 			stop := StartRun(db.Run)

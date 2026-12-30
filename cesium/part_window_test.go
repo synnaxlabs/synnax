@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -608,8 +609,8 @@ var _ = Describe("Reads over parts that keep their last load", func() {
 			ctx SpecContext,
 			call func(context.Context, *cesium.Iterator) (bool, error),
 		) {
-			gate := &gateFS{FS: db.fs}
-			db.fs = gate
+			disk := fstestutil.Intercept(db.fs)
+			db.fs = disk
 			db.reopen(ctx)
 			iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 				Channels: []cesium.ChannelKey{data1},
@@ -618,7 +619,7 @@ var _ = Describe("Reads over parts that keep their last load", func() {
 			// Part 1 names clock2, which the open did not know, so the load reads the
 			// part and then loads the state again. The gate holds the read of the part
 			// until the Delete is complete.
-			resume := gate.arm(db.parts()[0])
+			gate := disk.Hold(nth(1, at(db.parts()[0], fstestutil.OpOpen)))
 			ended := make(chan struct{})
 			go func() {
 				defer GinkgoRecover()
@@ -626,9 +627,9 @@ var _ = Describe("Reads over parts that keep their last load", func() {
 				Expect(call(ctx, iter)).Error().
 					To(MatchError(cesium.ErrChannelNotFound))
 			}()
-			Eventually(gate.waiting).Should(BeClosed())
+			Eventually(gate.Held).Should(BeClosed())
 			deleteKeys(db.DB, data1)
-			resume()
+			gate.Release()
 			Eventually(ended).Should(BeClosed())
 			Expect(iter.Error()).To(MatchError(cesium.ErrChannelNotFound))
 			Expect(iter.Close()).To(MatchError(cesium.ErrChannelNotFound))

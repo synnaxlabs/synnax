@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -90,44 +91,21 @@ func (h *partLoadHook) call() error {
 	return err
 }
 
-// partLoadFS is the directory of a DB whose part reads call hook first.
-type partLoadFS struct {
-	xfs.FS
-	hook *partLoadHook
-}
-
-func (f partLoadFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil {
-		return nil, err
-	}
-	return partLoadFS{FS: sub, hook: f.hook}, nil
-}
-
-func (f partLoadFS) Open(name string, flag int) (xfs.File, error) {
-	if !strings.HasSuffix(name, ".part") || flag&os.O_CREATE != 0 {
-		return f.FS.Open(name, flag)
-	}
-	if err := f.hook.call(); err != nil {
-		return nil, err
-	}
-	file, err := f.FS.Open(name, flag)
-	if err != nil {
-		return nil, err
-	}
-	return partLoadFile{File: file, hook: f.hook}, nil
-}
-
-type partLoadFile struct {
-	xfs.File
-	hook *partLoadHook
-}
-
-func (f partLoadFile) ReadAt(p []byte, off int64) (int, error) {
-	if err := f.hook.call(); err != nil {
-		return 0, err
-	}
-	return f.File.ReadAt(p, off)
+// over returns disk with a rule that calls h before each open and each read of a part
+// file that exists.
+func (h *partLoadHook) over(disk xfs.FS) xfs.FS {
+	GinkgoHelper()
+	on := fstestutil.Intercept(disk)
+	on.Add(func(c *fstestutil.Call) bool {
+		return strings.HasSuffix(c.Path, ".part") && (c.Op == fstestutil.OpReadAt ||
+			c.Op == fstestutil.OpOpen && c.Flag&os.O_CREATE == 0)
+	}, func(_ *fstestutil.Call, next func() error) error {
+		if err := h.call(); err != nil {
+			return err
+		}
+		return next()
+	})
+	return on
 }
 
 // partLoadChanges holds the history changes of a DB.
@@ -154,6 +132,8 @@ func (c *partLoadChanges) take() []cesium.HistoryChange {
 // partLoadRun is a DB with a part at each switch.
 type partLoadRun struct {
 	*partWorkload
+	// fs is the disk of the DB, whose part reads call hook first.
+	fs      xfs.FS
 	hook    *partLoadHook
 	changes *partLoadChanges
 	// twin is true for the DB that reads each delete and each write back, so that a
@@ -174,6 +154,7 @@ func newPartLoadRun(ctx context.Context, sizeCap telem.Size) *partLoadRun {
 		hook:    &partLoadHook{},
 		changes: &partLoadChanges{},
 	}
+	r.fs = r.hook.over(r.disk)
 	r.watch, r.taken = watchHeads()
 	r.open(ctx)
 	return r
@@ -183,7 +164,7 @@ func (r *partLoadRun) open(ctx context.Context) {
 	GinkgoHelper()
 	r.db = MustSucceed(partDelOpen(
 		ctx,
-		partLoadFS{FS: r.disk, hook: r.hook},
+		r.fs,
 		r.clock,
 		r.sizeCap,
 		r.watch,

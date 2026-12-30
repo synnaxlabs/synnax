@@ -12,10 +12,6 @@ package cesium_test
 import (
 	"encoding/binary"
 	"math/rand/v2"
-	"path"
-	"strings"
-	"sync"
-	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -23,73 +19,19 @@ import (
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
-	"github.com/synnaxlabs/x/set"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// flipOnceFS flips one bit of the first read at each offset of each segment file while
-// flipping holds. A second read at that offset is good.
-type flipOnceFS struct {
-	xfs.FS
-	dir      string
-	flipping *atomic.Bool
-	mu       *sync.Mutex
-	read     set.Set[string]
-}
-
-func (f flipOnceFS) Open(name string, flag int) (xfs.File, error) {
-	file, err := f.FS.Open(name, flag)
-	if err != nil || !strings.HasSuffix(name, ".seg") {
-		return file, err
-	}
-	return flipOnceFile{File: file, name: path.Join(f.dir, name), fs: f}, nil
-}
-
-func (f flipOnceFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil {
-		return nil, err
-	}
-	f.FS, f.dir = sub, path.Join(f.dir, name)
-	return f, nil
-}
-
-type flipOnceFile struct {
-	xfs.File
-	name string
-	fs   flipOnceFS
-}
-
-func (f flipOnceFile) ReadAt(p []byte, off int64) (int, error) {
-	n, err := f.File.ReadAt(p, off)
-	if n == 0 || !f.fs.flipping.Load() {
-		return n, err
-	}
-	f.fs.mu.Lock()
-	defer f.fs.mu.Unlock()
-	at := f.name + "@" + string(binary.LittleEndian.AppendUint64(nil, uint64(off)))
-	if !f.fs.read.Contains(at) {
-		f.fs.read.Add(at)
-		p[n/2] ^= 1
-	}
-	return n, err
-}
-
 var _ = Describe("Checked read check", func() {
 	It("Should read every committed sample when the first read of each segment "+
 		"block is bad", func(ctx SpecContext) {
-		flipping := &atomic.Bool{}
-		fs := flipOnceFS{
-			FS:       xfs.NewMem(),
-			flipping: flipping,
-			mu:       &sync.Mutex{},
-			read:     set.New[string](),
-		}
+		disk := fstestutil.Intercept(xfs.NewMem())
 		db := MustOpenContext(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(fs),
+			cesium.WithFS(disk),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 			cesium.WithReadsChecked(),
@@ -114,7 +56,8 @@ var _ = Describe("Checked read check", func() {
 			telem.NewSeries(values),
 		})
 		Expect(commitOn(ctx, db, idx, 10*telem.SecondTS, types, fr)).To(Succeed())
-		flipping.Store(true)
+		// The second read of an offset is good.
+		flipReads(disk, at(".seg", fstestutil.OpReadAt), 1)
 		read := func(tr telem.TimeRange) []int64 {
 			GinkgoHelper()
 			fr := MustSucceed(db.Read(ctx, tr, data))

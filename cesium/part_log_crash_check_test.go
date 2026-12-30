@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/crash"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	. "github.com/synnaxlabs/x/testutil"
@@ -40,81 +41,6 @@ const partedFaultWait = 2 * time.Second
 // partedTimeout ends an entry whose switch never comes on a disk with no fault.
 const partedTimeout = SpecTimeout(5 * time.Minute)
 
-// partedFS passes each call to FS, the disk of a workload, and records in failed that a
-// call failed with a fault of the profile.
-type partedFS struct {
-	xfs.FS
-	failed *atomic.Bool
-}
-
-// partedFault records err in failed when it is a fault of the disk, and returns err.
-func partedFault(failed *atomic.Bool, err error) error {
-	if errors.Is(err, syscall.EIO) || errors.Is(err, syscall.ENOSPC) {
-		failed.Store(true)
-	}
-	return err
-}
-
-func (f *partedFS) Open(name string, flag int) (xfs.File, error) {
-	file, err := f.FS.Open(name, flag)
-	if err != nil {
-		return nil, partedFault(f.failed, err)
-	}
-	return &partedFile{File: file, failed: f.failed}, nil
-}
-
-func (f *partedFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil {
-		return nil, partedFault(f.failed, err)
-	}
-	return &partedFS{FS: sub, failed: f.failed}, nil
-}
-
-func (f *partedFS) Remove(name string) error {
-	return partedFault(f.failed, f.FS.Remove(name))
-}
-
-func (f *partedFS) Rename(oldPath, newPath string) error {
-	return partedFault(f.failed, f.FS.Rename(oldPath, newPath))
-}
-
-func (f *partedFS) SyncDir(name string) error {
-	return partedFault(f.failed, f.FS.SyncDir(name))
-}
-
-// partedFile is a file of a partedFS.
-type partedFile struct {
-	xfs.File
-	failed *atomic.Bool
-}
-
-func (f *partedFile) Read(p []byte) (int, error) {
-	n, err := f.File.Read(p)
-	return n, partedFault(f.failed, err)
-}
-
-func (f *partedFile) ReadAt(p []byte, off int64) (int, error) {
-	n, err := f.File.ReadAt(p, off)
-	return n, partedFault(f.failed, err)
-}
-
-func (f *partedFile) Write(p []byte) (int, error) {
-	n, err := f.File.Write(p)
-	return n, partedFault(f.failed, err)
-}
-
-func (f *partedFile) WriteAt(p []byte, off int64) (int, error) {
-	n, err := f.File.WriteAt(p, off)
-	return n, partedFault(f.failed, err)
-}
-
-func (f *partedFile) Truncate(size int64) error {
-	return partedFault(f.failed, f.File.Truncate(size))
-}
-
-func (f *partedFile) Sync() error { return partedFault(f.failed, f.File.Sync()) }
-
 // partedEngine moves the clock of its database past the switch interval after each
 // commit, and waits for the head of that switch. Each segment seals at its first write,
 // and each switch moves the sealed segments to a part, so each commit reaches a part. A
@@ -122,9 +48,11 @@ func (f *partedFile) Sync() error { return partedFault(f.failed, f.File.Sync()) 
 // own until a call of the disk fails.
 type partedEngine struct {
 	crash.Engine
-	fs    *partedFS
-	clock *timetestutil.Clock
-	parts *atomic.Int64
+	disk xfs.FS
+	// failed is true once a call of disk failed with a fault of the profile.
+	failed *atomic.Bool
+	clock  *timetestutil.Clock
+	parts  *atomic.Int64
 	// ended reports that the entry of the engine ended.
 	ended func() bool
 	// counted is the generation of the newest head whose parts are in parts.
@@ -178,7 +106,7 @@ func (e *partedEngine) waitf(
 		if ctx.Err() != nil {
 			return
 		}
-		if e.fs.failed.Load() {
+		if e.failed.Load() {
 			if faulted.IsZero() {
 				faulted = time.Now()
 			}
@@ -192,7 +120,7 @@ func (e *partedEngine) waitf(
 
 // count adds the parts of the newest head to parts, once for each head.
 func (e *partedEngine) count() {
-	if g, parts := partedNewest(e.fs.FS); g > e.counted {
+	if g, parts := partedNewest(e.disk); g > e.counted {
 		e.counted = g
 		e.parts.Add(int64(parts))
 	}
@@ -298,9 +226,20 @@ func runParted(
 			partedOptions(clock, profile),
 			held.option,
 		)
-		disk := &partedFS{FS: fs, failed: &atomic.Bool{}}
+		disk, failed := fs, &atomic.Bool{}
 		if first {
-			fs = disk
+			on := fstestutil.Intercept(disk)
+			on.Add(
+				func(*fstestutil.Call) bool { return true },
+				func(_ *fstestutil.Call, next func() error) error {
+					err := next()
+					if errors.Is(err, syscall.EIO) || errors.Is(err, syscall.ENOSPC) {
+						failed.Store(true)
+					}
+					return err
+				},
+			)
+			fs = on
 		}
 		eng, err := openCrashEngine(ack, opts...)(ctx, fs)
 		if profile == crash.RepeatedReadFaults && err != nil &&
@@ -317,7 +256,8 @@ func runParted(
 		}
 		return &partedEngine{
 			Engine: eng,
-			fs:     disk,
+			disk:   disk,
+			failed: failed,
 			clock:  clock,
 			parts:  &parts,
 			ended:  ended,

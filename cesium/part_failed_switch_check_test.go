@@ -441,7 +441,7 @@ func openPartFailRun(
 		clock: timetestutil.NewClock(time.Unix(1_000_000, 0)),
 		step:  step,
 	}
-	r.fs = fstestutil.Intercept(&partDelFS{FS: r.disk, im: r.im})
+	r.fs = r.im.over(r.disk)
 	r.watch, r.taken = watchHeads()
 	r.open(ctx, opts...)
 	return r

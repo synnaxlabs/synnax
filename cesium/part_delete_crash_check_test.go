@@ -12,7 +12,6 @@ package cesium_test
 import (
 	"context"
 	"fmt"
-	"os"
 	"slices"
 	"sync"
 	"time"
@@ -24,6 +23,7 @@ import (
 	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -208,76 +208,12 @@ func (im *partDelImages) take() {
 	)
 }
 
-type partDelFS struct {
-	xfs.FS
-	im *partDelImages
-}
-
-func (f *partDelFS) Open(name string, flag int) (xfs.File, error) {
-	h, err := f.FS.Open(name, flag)
-	if flag&os.O_CREATE != 0 {
-		f.im.take()
-	}
-	if err != nil {
-		return h, err
-	}
-	return &partDelFile{File: h, im: f.im}, nil
-}
-
-func (f *partDelFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil {
-		return sub, err
-	}
-	f.im.take()
-	return &partDelFS{FS: sub, im: f.im}, nil
-}
-
-func (f *partDelFS) Remove(name string) error {
-	err := f.FS.Remove(name)
-	f.im.take()
-	return err
-}
-
-func (f *partDelFS) Rename(oldPath, newPath string) error {
-	err := f.FS.Rename(oldPath, newPath)
-	f.im.take()
-	return err
-}
-
-func (f *partDelFS) SyncDir(name string) error {
-	err := f.FS.SyncDir(name)
-	f.im.take()
-	return err
-}
-
-type partDelFile struct {
-	xfs.File
-	im *partDelImages
-}
-
-func (f *partDelFile) Write(p []byte) (int, error) {
-	n, err := f.File.Write(p)
-	f.im.take()
-	return n, err
-}
-
-func (f *partDelFile) WriteAt(p []byte, off int64) (int, error) {
-	n, err := f.File.WriteAt(p, off)
-	f.im.take()
-	return n, err
-}
-
-func (f *partDelFile) Truncate(size int64) error {
-	err := f.File.Truncate(size)
-	f.im.take()
-	return err
-}
-
-func (f *partDelFile) Sync() error {
-	err := f.File.Sync()
-	f.im.take()
-	return err
+// over returns disk with an image after each call that can change it.
+func (im *partDelImages) over(disk xfs.FS) *fstestutil.Interceptor {
+	GinkgoHelper()
+	on := fstestutil.Intercept(disk)
+	on.After(fstestutil.Changes, im.take)
+	return on
 }
 
 var _ = Describe("Check: a crash from a delete over parted segments to the next head",
@@ -288,7 +224,7 @@ var _ = Describe("Check: a crash from a delete over parted segments to the next 
 				disk := MustSucceed(fault.New(fault.Config{}))
 				im := &partDelImages{disk: disk}
 				clock := timetestutil.NewClock(time.Unix(1_000_000, 0))
-				fs := &partDelFS{FS: disk, im: im}
+				fs := im.over(disk)
 				watch, taken := watchHeads()
 				db := MustSucceed(partDelOpen(ctx, fs, clock, sizeCap, watch))
 				stop := StartRun(db.Run)
