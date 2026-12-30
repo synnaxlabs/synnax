@@ -690,6 +690,15 @@ var _ = Describe("Service", func() {
 					To(Denied(subject, access.ActionDelete, u.ResourceID()))
 				MustSucceed(authSvc.Authenticate(ctx, token))
 			})
+			It("Should need only update to change a user that is disabled", func(
+				ctx SpecContext,
+			) {
+				MustSucceed2(authSvc.LogIn(ctx, proof))
+				setDisabled(ctx, true)
+				fctx, subject := nonRootCtx(ctx)
+				grantRoleChange(ctx, subject, roleOf(ctx, u.Key))
+				MustSucceed(dispatch(fctx, request(u.Key, set("name", "Renamed"))))
+			})
 		})
 	})
 
