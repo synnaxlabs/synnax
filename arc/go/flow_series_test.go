@@ -90,12 +90,12 @@ var _ = Describe("Series in a flow", func() {
 				"x":   {types.F64(), 100},
 				"out": {types.F64(), 200},
 			}))
-			_, err := arc.CompileText(ctx, arc.Text{Raw: `
+			Expect(arc.CompileText(ctx, arc.Text{Raw: `
 				import math
 				import stable
 				func scale() {v f64} f64 { return v * 2.0 }
-				` + prelude + source}, root)
-			Expect(err).To(MatchError(ContainSubstring(message)))
+				` + prelude + source}, root)).
+				Error().To(MatchError(ContainSubstring(message)))
 		},
 		Entry("a function that takes one item", `x -> pair() -> scale() -> out`,
 			"upstream value type series f64 does not match func 'scale' trigger "+
@@ -131,9 +131,9 @@ var _ = Describe("Series in a flow", func() {
 			}
 			x > 0.0 => main()`, "a series f64 cannot be a condition"),
 		Entry("a condition in a routing table", `
-			func named() {v f64} (o series f64) { o = [v] }
+			func routed() {v f64} (o series f64) { o = [v] }
 			stage main() { x -> out }
-			x -> named() -> {o: main()}`, "a series f64 cannot be a condition"),
+			x -> routed() -> {o: main()}`, "a series f64 cannot be a condition"),
 		Entry("the end of a step", `
 			sequence main() {
 				x -> pair()

@@ -18,9 +18,8 @@ import (
 const (
 	// MaxBytes is the most bytes of series a ProgramState holds at once. Clear and
 	// Release free them. Each handle also counts HandleBytes. At each sample of a
-	// cycle,
-	// the series outputs of a node so far may also pass the series inputs it loaded so
-	// far by at most MaxBytes, or the cycle fails with ErrLimit.
+	// cycle, the series outputs of a node so far may also pass the series inputs it
+	// loaded so far by at most MaxBytes, or the cycle fails with ErrLimit.
 	MaxBytes = 64 << 20
 	// HandleBytes is the cost that each handle adds to MaxBytes.
 	HandleBytes = 64

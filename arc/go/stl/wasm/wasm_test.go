@@ -2382,7 +2382,7 @@ stage {
 				held := h.Output("echo", 0)
 				send("trap", 2)
 				Expect(h.Errors()).To(HaveLen(1))
-				for i, value := range []string{"b2", "c3"} {
+				for i, value := range []string{"b2-long", "c3", "d4"} {
 					send(value, telem.TimeStamp(3+i))
 					Expect(h.Output("echo", 0)).To(MatchSeriesDataV(value))
 					Expect(held).To(MatchSeriesDataV("a1"))
