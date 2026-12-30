@@ -33,6 +33,18 @@ const Latest = v14.Version
 // Links are the fields of an exported Schematic that name other records.
 var Links = []imex.Link{
 	{
+		Path:     "nodes.*.config.label.text_style.key",
+		Type:     "text_style",
+		Union:    "nodes.*.config.label.text_style.type",
+		Variants: []string{"named"},
+	},
+	{
+		Path:     "nodes.*.config.label.text_color.key",
+		Type:     "color",
+		Union:    "nodes.*.config.label.text_color.type",
+		Variants: []string{"named"},
+	},
+	{
 		Path:     "nodes.*.config.stroke_color.key",
 		Type:     "color",
 		Union:    "nodes.*.config.stroke_color.type",
@@ -87,6 +99,12 @@ var Links = []imex.Link{
 		Variants: []string{"named"},
 	},
 	{
+		Path:     "nodes.*.config.text_style.key",
+		Type:     "text_style",
+		Union:    "nodes.*.config.text_style.type",
+		Variants: []string{"named"},
+	},
+	{
 		Path:     "nodes.*.config.wall.outline.key",
 		Type:     "schematic_symbol",
 		Union:    "nodes.*.config.wall.outline.type",
@@ -122,6 +140,18 @@ var Links = []imex.Link{
 		Path:     "edges.*.config.stroke_color.key",
 		Type:     "color",
 		Union:    "edges.*.config.stroke_color.type",
+		Variants: []string{"named"},
+	},
+	{
+		Path:     "edges.*.config.label.text_style.key",
+		Type:     "text_style",
+		Union:    "edges.*.config.label.text_style.type",
+		Variants: []string{"named"},
+	},
+	{
+		Path:     "edges.*.config.label.text_color.key",
+		Type:     "color",
+		Union:    "edges.*.config.label.text_color.type",
 		Variants: []string{"named"},
 	},
 	{
