@@ -12,7 +12,6 @@
 import { filter, net, uuid, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
-import { channel } from "@/channel";
 import { group } from "@/group";
 import { project } from "@/project";
 import { rack } from "@/rack";
@@ -25,38 +24,6 @@ type OrderFieldZSchema = typeof orderFieldZSchema;
 export interface OrderFieldZ extends OrderFieldZSchema {}
 export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
 export type OrderField = z.infer<typeof orderFieldZ>;
-const readZSchema = z.object({
-  /** key is the channel key as a string, which keys the binding in the list. */
-  key: z.string(),
-  /**
-   * tag is the name of the tag as Studio 5000 shows it, such as Program:Main.Pump.Speed
-   * or Temps[3].
-   */
-  tag: z.string().min(1, "Tag is required"),
-  /** channel is the channel that holds the samples of the tag. */
-  channel: channel.keyZ.refine((v) => v !== 0, "Channel is required"),
-});
-type ReadZSchema = typeof readZSchema;
-export interface ReadZ extends ReadZSchema {}
-/** Read binds a tag to the channel that holds its samples. */
-export const readZ: ReadZ = readZSchema;
-export interface Read extends z.infer<typeof readZ> {}
-const writeZSchema = z.object({
-  /** key is the channel key as a string, which keys the binding in the list. */
-  key: z.string(),
-  /**
-   * tag is the name of the tag as Studio 5000 shows it, such as Program:Main.Pump.Speed
-   * or Temps[3].
-   */
-  tag: z.string().min(1, "Tag is required"),
-  /** channel is the channel that commands the tag. */
-  channel: channel.keyZ.refine((v) => v !== 0, "Channel is required"),
-});
-type WriteZSchema = typeof writeZSchema;
-export interface WriteZ extends WriteZSchema {}
-/** Write binds a tag to the channel that commands it. */
-export const writeZ: WriteZ = writeZSchema;
-export interface Write extends z.infer<typeof writeZ> {}
 const orderZSchema = /* @__PURE__ */ filter.orderZ(orderFieldZ);
 type OrderZSchema = typeof orderZSchema;
 export interface OrderZ extends OrderZSchema {}
@@ -164,16 +131,6 @@ const controllerZSchema = z.object({
       "Path must be pairs of a port and an address separated by commas, such as 1,0",
     )
     .default("1,0"),
-  /** reads bind the tags that read tasks sample to channels. */
-  reads: readZ
-    .array()
-    .check(zod.uniqueBy<Read, "channel">("channel", () => "must be unique"))
-    .default(() => []),
-  /** writes bind the tags that write tasks command to channels. */
-  writes: writeZ
-    .array()
-    .check(zod.uniqueBy<Write, "channel">("channel", () => "must be unique"))
-    .default(() => []),
   /** status is the current connection status of the controller. */
   status: statusZ.optional(),
   /** group is the group the controller sits in, if any. */

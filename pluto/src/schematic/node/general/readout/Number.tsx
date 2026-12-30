@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { box, xy } from "@synnaxlabs/x";
+import { box, location, xy } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
 import { Color } from "@/color";
@@ -73,6 +73,7 @@ export const Number = ({
       range: units === "%" ? PERCENT : undefined,
       units,
     },
+    location: location.CENTER,
     stalenessTimeout,
     placeholder: Readout.PLACEHOLDER,
   });
