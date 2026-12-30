@@ -11,23 +11,23 @@
 
 package versions
 
-import "github.com/synnaxlabs/synnax/pkg/service/auth/versions/v4"
+import "github.com/synnaxlabs/synnax/pkg/service/auth/versions/v3"
 
 // SessionKey is a unique identifier for a session.
-type SessionKey = v4.SessionKey
+type SessionKey = v3.SessionKey
 
 // Session is a logged-in subject. It ends when it is revoked or when no request has
 // used it for the idle timeout.
-type Session = v4.Session
+type Session = v3.Session
 
 // EndReason says why a session ended before it was idle.
-type EndReason = v4.EndReason
+type EndReason = v3.EndReason
 
 const (
-	EndReasonRevoked         EndReason = v4.EndReasonRevoked
-	EndReasonPasswordChanged EndReason = v4.EndReasonPasswordChanged
+	EndReasonRevoked         EndReason = v3.EndReasonRevoked
+	EndReasonPasswordChanged EndReason = v3.EndReasonPasswordChanged
 )
 
 // EndedSession records why a session ended, so the Core can tell the client that still
 // holds its token. The Core deletes it after the idle timeout.
-type EndedSession = v4.EndedSession
+type EndedSession = v3.EndedSession
