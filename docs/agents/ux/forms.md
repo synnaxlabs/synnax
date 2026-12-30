@@ -117,8 +117,8 @@ keeps the select.
 - One kind of field has one name, one section, and one place in every connect form. The
   sections are Connection, Security, and one for each other topic, named after what is
   in it (Timing, Requests), never Advanced. "Connect from" comes first in Connection. In
-  Security, Authentication comes before Encryption, and both start at None. A timeout is
-  always under Timing. Use the shared fields: `TLS.EncryptionField`,
+  Security, Authentication comes before Encryption, and None is the first choice of
+  both. A timeout is always under Timing. Use the shared fields: `TLS.EncryptionField`,
   `HTTP.AuthenticationField`, `Secret.LoginField`, and `Address.Field`.
 - In a window too narrow for its lines, a connect form puts each field on its own line
   and wraps its button groups. It never scrolls sideways.
