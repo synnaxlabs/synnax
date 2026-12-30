@@ -130,14 +130,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 	if err = validateDescription(next); err != nil {
 		return nil, err
 	}
-	if prev.Reduced && !next.Reduced {
-		return nil, validate.PathedError(
-			validate.Errorf("cannot be taken back, since the channel held other "+
-				"values than the samples of its origin"),
-			"reduced",
-		)
-	}
-	if err = validateReduced(next); err != nil {
+	if err = checkReduced(prev, next); err != nil {
 		return nil, err
 	}
 	if next.Name != prev.Name {
@@ -566,6 +559,19 @@ func validateDescription(ch Channel) error {
 		return nil
 	}
 	return validate.PathedError(validate.Errorf("must be valid UTF-8"), "description")
+}
+
+// checkReduced returns a validation error when next takes reduced of prev back, or when
+// next is reduced and no copy.
+func checkReduced(prev, next Channel) error {
+	if prev.Reduced && !next.Reduced {
+		return validate.PathedError(
+			validate.Errorf("cannot be taken back, since the channel held other "+
+				"values than the samples of its origin"),
+			"reduced",
+		)
+	}
+	return validateReduced(next)
 }
 
 // validateReduced returns a validation error when ch is reduced and no copy.
