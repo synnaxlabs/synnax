@@ -25,7 +25,7 @@ const { useResult } = Flux.createRetrieve<typeof LINKS, link.Link[]>({
     client.links.watch(query).onChange((w) => handler(w?.records)),
   getCached: ({ client, query }) => client.links.watch(query).getCached()?.records,
   equal: array.equal,
-  useClient: Synnax.useWindow,
+  onWindow: true,
 });
 
 /** Points its children at a linked Core, by the cluster key of that Core. */

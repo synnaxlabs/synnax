@@ -43,7 +43,7 @@ export const {
     client.panels.watch(query.key).onChange(handler),
   getCached: ({ client, query }) => client.panels.watch(query.key).getCached(),
   awaitCreation: true,
-  useClient: Synnax.useWindow,
+  onWindow: true,
 });
 
 export type RetrieveKeysByProjectQuery = { project: project.Key; user: user.Key };
@@ -73,7 +73,7 @@ export const { use: useKeysByProject } = Flux.createRetrieve<
     return window == null ? undefined : keysOf(window.records);
   },
   equal: array.equal,
-  useClient: Synnax.useWindow,
+  onWindow: true,
 });
 
 export interface KeyParams {
@@ -318,7 +318,7 @@ export const {
   useRedo: useRedoBase,
 } = Flux.createDispatch<panel.Key, panel.Panel, panel.Action>({
   domain: (client) => client.panels,
-  useClient: Synnax.useWindow,
+  onWindow: true,
 });
 
 export const useSingleDispatch = Scope.bindHook(useSingleDispatchBase);

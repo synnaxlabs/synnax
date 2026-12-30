@@ -73,6 +73,13 @@ export const useWindow = (): Synnax | null => {
   return window ?? client;
 };
 
+/** Returns the client of the window when onWindow is true, else the nearest client. */
+export const useOn = (onWindow: boolean): Synnax | null => {
+  const nearest = use();
+  const window = useWindow();
+  return onWindow ? window : nearest;
+};
+
 const [PoolContext, usePoolContext] = context.create<Pool | null>({
   defaultValue: null,
   displayName: "Synnax.PoolContext",
