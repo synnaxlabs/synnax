@@ -21,8 +21,8 @@ Type = v4.Type
 Source = v4.Source
 
 Base struct extends v4.Base {
-    source
     -directory
+    source
     folder  uuid?         {
         @doc value "is the key of the folder that holds the Arc."
     }

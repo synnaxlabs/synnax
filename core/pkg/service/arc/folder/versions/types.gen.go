@@ -13,7 +13,7 @@ package versions
 
 import "github.com/synnaxlabs/synnax/pkg/service/arc/folder/versions/v1"
 
-// Key is a unique identifier for a directory of Arcs.
+// Key is a unique identifier for a folder of Arcs.
 type Key = v1.Key
 
 // Folder holds Arcs and other folders below the Arcs root.

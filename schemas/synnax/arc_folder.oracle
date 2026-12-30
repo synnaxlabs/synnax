@@ -16,7 +16,7 @@ import "schemas/x/patch"
 @ts output "client/ts/src/arc/folder"
 
 Key = uuid {
-    @doc value "is a unique identifier for a directory of Arcs."
+    @doc value "is a unique identifier for a folder of Arcs."
 }
 
 Folder struct {

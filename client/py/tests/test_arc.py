@@ -134,10 +134,10 @@ class TestArc:
         retrieved = client.arcs.retrieve(where=where, keys=keys)
         assert [arc.key for arc in retrieved] == [created[1].key]
 
-    def test_retrieve_by_directory(self, client: sy.Synnax) -> None:
-        """Should keep no Arcs for a directory that holds none."""
+    def test_retrieve_by_folder(self, client: sy.Synnax) -> None:
+        """Should keep no Arcs for a folder that holds none."""
         created = client.arcs.create(name=f"test-arc-{uuid4()}", mode="text")
-        assert client.arcs.retrieve(key=[created.key], directories=uuid4()) == []
+        assert client.arcs.retrieve(key=[created.key], folders=uuid4()) == []
 
     def test_retrieve_by_projects(self, client: sy.Synnax) -> None:
         """Should create one name in two projects and return the Arc of one project."""

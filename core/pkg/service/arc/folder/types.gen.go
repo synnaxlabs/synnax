@@ -17,7 +17,7 @@ import (
 	"github.com/synnaxlabs/x/filter"
 )
 
-// Key is a unique identifier for a directory of Arcs.
+// Key is a unique identifier for a folder of Arcs.
 type Key = versions.Key
 
 // Folder holds Arcs and other folders below the Arcs root.

@@ -13,7 +13,7 @@ package v0
 
 import "uuid"
 
-// Key is a unique identifier for a directory of Arcs.
+// Key is a unique identifier for a folder of Arcs.
 type Key = uuid.UUID
 
 // Directory holds Arcs and other directories below the Arcs root.

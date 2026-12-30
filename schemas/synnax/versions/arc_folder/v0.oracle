@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 Key = uuid {
-    @doc value "is a unique identifier for a directory of Arcs."
+    @doc value "is a unique identifier for a folder of Arcs."
 }
 
 Directory struct {
@@ -23,8 +23,8 @@ Directory struct {
         @doc value "is the directory that holds this directory. The root has none."
     }
 
-    @doc value     "holds Arcs and other directories below the Arcs root."
-    @go entry     "Folder"
+    @doc value  "holds Arcs and other directories below the Arcs root."
+    @go entry   "Folder"
     @go marshal
     @go migrate
 }
