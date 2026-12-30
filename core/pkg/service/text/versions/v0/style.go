@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v0 holds the version 0 format of a text style, the latest one, and of the
+// reference that an item's text holds. The text package aliases its types.
 package v0
 
 import text "github.com/synnaxlabs/x/text/versions/v0"
