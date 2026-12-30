@@ -117,6 +117,22 @@ struct Definition {
     std::size_t id;
     const UA_Variant *definition;
     const UA_QualifiedName *name;
+
+    /// @returns whether a member of the type is of the data type.
+    [[nodiscard]] bool uses(const UA_NodeId &data_type) const {
+        if (this->definition->type != &UA_TYPES[UA_TYPES_STRUCTUREDEFINITION])
+            return false;
+        const auto &sd = *static_cast<const UA_StructureDefinition *>(
+            this->definition->data
+        );
+        return std::any_of(
+            sd.fields,
+            sd.fields + sd.fieldsSize,
+            [&data_type](const UA_StructureField &f) {
+                return UA_NodeId_equal(&f.dataType, &data_type);
+            }
+        );
+    }
 };
 }
 
@@ -311,6 +327,22 @@ std::pair<Types, x::errors::Error> Types::read(
             };
             out.entries.push_back(std::move(entry));
             progress = true;
+        }
+    }
+    // A type fails with the failure of a member type. The loop also visits the failures
+    // that it adds, so a type that contains the type at fault at any depth names it.
+    std::vector<std::string> causes;
+    causes.reserve(out.failures.size());
+    for (const auto &[_, reason]: out.failures)
+        causes.push_back(reason);
+    for (std::size_t k = 0; k < out.failures.size(); ++k) {
+        const auto cause = causes[k];
+        for (std::size_t i = 0; i < definitions.size(); ++i) {
+            const auto failed = out.failures[k].first.resolve({}).value();
+            if (done[i] || !definitions[i].uses(failed)) continue;
+            done[i] = true;
+            fail(definitions[i], cause);
+            causes.push_back(cause);
         }
     }
     for (std::size_t i = 0; i < definitions.size(); ++i)
