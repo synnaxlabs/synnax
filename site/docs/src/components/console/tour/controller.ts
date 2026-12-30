@@ -253,14 +253,16 @@ const mount = (root: HTMLElement): (() => void) => {
       select(tour, "search");
       return;
     }
-    if (e.metaKey || e.ctrlKey || e.altKey) return;
-    if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+    if (e.metaKey || e.ctrlKey) return;
+    if (!e.altKey) {
+      if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
       e.preventDefault();
       if (e.key === "ArrowRight") next(tour);
       else back(tour);
       return;
     }
-    const step = STEPS.find((s) => s.keys?.toLowerCase() === e.key.toLowerCase());
+    // Option types a symbol on macOS, so the letter comes from the code.
+    const step = STEPS.find((s) => s.keys === `Alt+${e.code.replace("Key", "")}`);
     if (step == null) return;
     e.preventDefault();
     select(tour, step.key);

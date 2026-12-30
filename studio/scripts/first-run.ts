@@ -107,7 +107,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   const plot = page.locator(".pluto-mosaic__leaf:visible .pluto-line-plot").first();
   await session.waitFor(plot);
   await session.hold(600);
-  await session.press("v");
+  await session.press("Alt+KeyB");
   await session.waitFor(page.locator("label").filter({ hasText: "Y1" }).first());
   await session.hold(400);
   const drawer = page.locator(".console-nav__drawer.lyra--location-bottom").first();

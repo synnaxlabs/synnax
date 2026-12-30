@@ -44,7 +44,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await session.hold(600);
     const toolbar = drawer(page);
     const tab = toolbar.getByText("Redline", { exact: true }).first();
-    if (!(await tab.isVisible())) await session.press("v");
+    if (!(await tab.isVisible())) await session.press("Alt+KeyB");
     await session.waitFor(tab);
     await session.hold(800);
     await capture.zoomCenter(session, toolbar, 1.4);

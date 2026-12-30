@@ -144,11 +144,16 @@ export interface ContextValue {
    * object until the bindings change.
    */
   allBindings: () => ReadonlyMap<string, Binding[]>;
-  /** @returns the command that the binding runs now, or undefined when none does. */
+  /**
+   * @returns the command that the binding runs now, or undefined when none does. It
+   * also names a command that a plain key does not reach behind an open overlay, so a
+   * shortcut sheet lists the keys of the page behind it.
+   */
   commandOf: (binding: Binding) => string | undefined;
   /**
    * @returns the name of the nearest named area around the handler that a key runs for
-   * the command now, or undefined when no named area holds it or no key runs it.
+   * the command now, or undefined when no named area holds it or no key runs it. It
+   * looks behind an open overlay as {@link ContextValue.commandOf} does.
    */
   areaOf: (command: string) => string | undefined;
   /**
@@ -366,13 +371,13 @@ export const Provider = ({
     return top == null || within(h.node, top) ? h : undefined;
   };
 
-  // The handler the last press ran, which a repeat of the held key may run again.
-  const ran = useRef<Handler | null>(null);
+  // What the last press ran, which a repeat of the held key may run again.
+  const ran = useRef<{ handler: Handler; binding: Binding } | null>(null);
 
   const runBinding = (binding: Binding): boolean => {
     const h = pressWinner(binding);
     if (h == null) return false;
-    ran.current = h;
+    ran.current = { handler: h, binding };
     h.onKey.current();
     return true;
   };
@@ -420,15 +425,16 @@ export const Provider = ({
   };
 
   // A held key repeats. A repeat runs the handler of the first press again only when
-  // that handler opts in and still wins its command. Otherwise it runs nothing, but it
+  // that handler opts in and still wins the keys. Otherwise it runs nothing, but it
   // still blocks the default when the first press ran or started a binding, so the
   // browser does not act on it.
   const claimed = useRef<Set<string>>(new Set());
 
   const runAgain = (): void => {
-    const h = ran.current;
-    if (h?.repeat.current === true && winner([h.command], true) === h)
-      h.onKey.current();
+    if (ran.current == null) return;
+    const { handler, binding } = ran.current;
+    if (handler.repeat.current && pressWinner(binding) === handler)
+      handler.onKey.current();
   };
 
   const handleKeyDown = (e: KeyboardEvent): void => {

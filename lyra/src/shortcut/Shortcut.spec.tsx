@@ -755,7 +755,11 @@ describe("Shortcut", () => {
     });
 
     describe("plain keys over an overlay", () => {
-      const KEYS = { page: ["R"], dialog: ["X"], save: ["Mod+S"] };
+      const KEYS = {
+        page: ["R", "G H", "Mod+K H"],
+        dialog: ["X"],
+        save: ["Mod+S"],
+      };
 
       interface OverPageProps extends PropsWithChildren {
         run: (command: string) => void;
@@ -781,6 +785,38 @@ describe("Shortcut", () => {
         expect(press({ key: "r", code: "KeyR" })).toBe(true);
         press({ key: "R", code: "KeyR", shiftKey: true });
         expect(run).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        { name: "G", init: { key: "g", code: "KeyG" } },
+        { name: "Mod+K", init: { key: "k", code: "KeyK", ctrlKey: true } },
+      ])("should not start a sequence of the page on $name", ({ init }) => {
+        const run = vi.fn();
+        render(<OverPage run={run} />);
+        expect(press(init)).toBe(true);
+        press({ key: "h", code: "KeyH" });
+        expect(run).not.toHaveBeenCalled();
+      });
+
+      it("should stop a held key of the page once the overlay opens", () => {
+        const run = vi.fn();
+        const Held = ({ open }: { open: boolean }): ReactElement => (
+          <Shortcut.Provider bindings={KEYS} os="Windows">
+            <Shortcut.Handler command="page" onRun={run} repeat />
+            {open && (
+              <Shortcut.Area active overlay>
+                {null}
+              </Shortcut.Area>
+            )}
+          </Shortcut.Provider>
+        );
+        const { rerender } = render(<Held open={false} />);
+        press({ key: "r", code: "KeyR" });
+        press({ key: "r", code: "KeyR", repeat: true });
+        expect(run).toHaveBeenCalledTimes(2);
+        rerender(<Held open />);
+        press({ key: "r", code: "KeyR", repeat: true });
+        expect(run).toHaveBeenCalledTimes(2);
       });
 
       it("should run a command of the overlay", () => {
