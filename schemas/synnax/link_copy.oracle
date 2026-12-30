@@ -55,7 +55,7 @@ Item union on type {
 }
 
 Source struct {
-    item     Item?  {
+    item        Item?             {
         @doc value """
             is what to copy. Absent for the whole Core. The source nearest to a channel
             applies to it: its own, then that of its folder, of each folder above, of
@@ -64,10 +64,18 @@ Source struct {
             metrics of this Core, which no source can name.
         """
     }
-    every    uint32 = 1 {
+    every       uint32 = 1 {
         @doc value "copies one of this many samples of the clock of each channel."
     }
-    excluded bool = false {
+    aggregation telem.Aggregation = decimate {
+        @doc value """
+            is what the copy holds for each group of every samples: decimate for the
+            first sample, average for the mean, and min_max for the lowest and the
+            highest. An average and a min_max come only from stored samples, once their
+            group ended.
+        """
+    }
+    excluded    bool = false {
         @doc value "is true for channels that the task does not copy."
     }
 

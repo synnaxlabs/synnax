@@ -279,6 +279,11 @@ const payloadZSchema = z.object({
    * channel that was made on this Core. Only a create sets it.
    */
   origin: originZ.optional(),
+  /**
+   * reduced is true for a copy that holds, or once held, averages, minimums, or
+   * maximums of the samples of its origin. Nothing takes it back.
+   */
+  reduced: z.boolean().default(false),
 });
 type PayloadZSchema = typeof payloadZSchema;
 export interface PayloadZ extends PayloadZSchema {}

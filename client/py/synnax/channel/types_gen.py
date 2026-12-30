@@ -279,6 +279,8 @@ class Payload(BaseModel):
             entries can have one text, so the text alone does not name the entry.
         origin: Is the channel on another Core that this channel is a copy of. Absent
             for a channel that was made on this Core. Only a create sets it.
+        reduced: Is true for a copy that holds, or once held, averages, minimums, or
+            maximums of the samples of its origin. Nothing takes it back.
     """
 
     key: Key = Field(default=Key(0), ge=0, le=4294967295)
@@ -298,6 +300,7 @@ class Payload(BaseModel):
     units: dict[Annotated[UnitKey, Field(ge=0, le=65535)], str] | None = None
     unit_key: UnitKey = Field(default=UnitKey(0), ge=0, le=65535)
     origin: Origin | None = None
+    reduced: bool = False
 
     @_override
     def __hash__(self) -> int:
@@ -317,6 +320,8 @@ class New(Payload):
             the caller can retrieve every folder on it.
         origin: Is the channel on another Core that this channel is a copy of. Absent
             for a channel that was made on this Core. Only a create sets it.
+        reduced: Is true for a copy that holds, or once held, averages, minimums, or
+            maximums of the samples of its origin. Nothing takes it back.
         units: Is the text of each unit that the channel has had. Key 0 is for the
             samples from before the channel had a unit. Samples whose unit a repair lost
             have key 65535, which never has an entry.
@@ -328,6 +333,7 @@ class New(Payload):
     builtin: bool = Field(default=False, exclude=True)
     path: str | None = Field(default=None, exclude=True)
     origin: Origin | None = Field(default=None, exclude=True)
+    reduced: bool = Field(default=False, exclude=True)
     units: dict[Annotated[UnitKey, Field(ge=0, le=65535)], str] | None = Field(
         default=None, exclude=True
     )

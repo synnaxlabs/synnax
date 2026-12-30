@@ -25,22 +25,26 @@ func (CreatePayload) Handle(Channel) (Channel, error) {
 	return Channel{}, actions.CoreOnlyError("a channel create")
 }
 
-// Handle applies the set to the channel's group, project, description, or data type.
+// Handle applies the set to the channel's group, project, description, data type, or
+// reduced flag.
 func (p SetPayload) Handle(c Channel) (Channel, error) {
 	return edit(c, patch.Set(p))
 }
 
-// Handle applies the remove to the channel's group, project, description, or data type.
+// Handle applies the remove to the channel's group, project, description, data type, or
+// reduced flag.
 func (p RemovePayload) Handle(c Channel) (Channel, error) {
 	return edit(c, patch.Remove(p))
 }
 
-// Handle applies the insert to the channel's group, project, description, or data type.
+// Handle applies the insert to the channel's group, project, description, data type, or
+// reduced flag.
 func (p InsertPayload) Handle(c Channel) (Channel, error) {
 	return edit(c, patch.Insert(p))
 }
 
-// Handle applies the move to the channel's group, project, description, or data type.
+// Handle applies the move to the channel's group, project, description, data type, or
+// reduced flag.
 func (p MovePayload) Handle(c Channel) (Channel, error) {
 	return edit(c, patch.Move(p))
 }
@@ -68,6 +72,7 @@ type document struct {
 	Project     *project.Key   `json:"project,omitzero"`
 	Description string         `json:"description"`
 	DataType    telem.DataType `json:"data_type"`
+	Reduced     bool           `json:"reduced"`
 }
 
 // edit applies a path action to a copy of the channel's document. An action outside the
@@ -79,6 +84,7 @@ func edit(c Channel, a patch.Action) (Channel, error) {
 			Project:     c.Project,
 			Description: c.Description,
 			DataType:    c.DataType,
+			Reduced:     c.Reduced,
 		},
 		a,
 	)
@@ -86,7 +92,7 @@ func edit(c Channel, a patch.Action) (Channel, error) {
 		return Channel{}, err
 	}
 	c.Group, c.Project = d.Group, d.Project
-	c.Description, c.DataType = d.Description, d.DataType
+	c.Description, c.DataType, c.Reduced = d.Description, d.DataType, d.Reduced
 	return c, nil
 }
 

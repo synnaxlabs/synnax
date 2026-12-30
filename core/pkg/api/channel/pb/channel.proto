@@ -75,6 +75,9 @@ message Channel {
   // origin is the channel on another Core that this channel is a copy of. Absent for a
   // channel that was made on this Core. Only a create sets it.
   optional .service.channel.pb.Origin origin = 20;
+  // reduced is true for a copy that holds, or once held, averages, minimums, or
+  // maximums of the samples of its origin. Nothing takes it back.
+  bool reduced = 21;
 }
 
 // Cursor is a position in an order of channels: the sort value and the key of a
