@@ -14,7 +14,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { createPortal } from "react-dom";
 import { describe, expect, it, onTestFinished } from "vitest";
-import { page, server } from "vitest/browser";
+import { page } from "vitest/browser";
 
 import { RecordPage } from "@/platform/record-page";
 
@@ -51,8 +51,7 @@ describe("RecordPage.Page", () => {
       const { rerender } = render(<Pane width={width} content={20} />);
       const short = measure();
       expect(short).toMatchObject({ scrolls: false, overflows: false });
-      // Only WebKit shows a scroll bar here.
-      if (server.browser === "webkit") expect(short.right).toBe(short.left);
+      expect(short.right).toBe(short.left);
       rerender(<Pane width={width} content={2000} />);
       expect(measure()).toEqual({ ...short, scrolls: true });
     },
