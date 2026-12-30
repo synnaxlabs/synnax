@@ -10,14 +10,13 @@
 import { type color, DataType, table, text } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
-import { computed } from "@synnaxlabs/lyra/styletest";
+import { computed, resolve } from "@synnaxlabs/lyra/styletest";
 import { color as xcolor, deep } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren, ReactElement } from "react";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { srgb } from "@/schematic/testutil";
 import { Cell } from "@/table/cells";
 import { TestCell } from "@/table/cells/testutil";
 import { createAsyncSynnaxWrapper, renderForm } from "@/testutil";
@@ -48,14 +47,18 @@ const SHOWN = "TK-101";
 interface Drawn {
   size: number;
   weight: number;
-  color: number[] | undefined;
+  color: string | undefined;
 }
 
 const onCanvas = (key: string) => (): Drawn | undefined => {
   const look = looks.get(key);
   if (look == null) return undefined;
   const { size, weight, color } = look;
-  return { size, weight, color: color == null ? undefined : srgb(xcolor.hex(color)) };
+  return {
+    size,
+    weight,
+    color: color == null ? undefined : resolve(xcolor.hex(color)),
+  };
 };
 
 const inPage = (): Drawn => {
@@ -63,7 +66,7 @@ const inPage = (): Drawn => {
   return {
     size: Number.parseFloat(computed(el, "font-size")),
     weight: Number(computed(el, "font-weight")),
-    color: srgb(computed(el, "color")),
+    color: computed(el, "color"),
   };
 };
 
@@ -147,7 +150,7 @@ describe("Cell text styles", () => {
       await pickStyle("Style", style.name);
       expect(value(styled.textStyle)).toEqual({ type: "named", key: style.key });
       await waitFor(() =>
-        expect(drawn()).toEqual({ size: 23, weight: 600, color: srgb("#ff0000") }),
+        expect(drawn()).toEqual({ size: 23, weight: 600, color: resolve("#ff0000") }),
       );
       await act(async () => {
         await client.textStyles.dispatch(style.key, [
@@ -157,7 +160,7 @@ describe("Cell text styles", () => {
         ]);
       });
       await waitFor(() =>
-        expect(drawn()).toEqual({ size: 31, weight: 400, color: srgb("#0000ff") }),
+        expect(drawn()).toEqual({ size: 31, weight: 400, color: resolve("#0000ff") }),
       );
     },
   );
@@ -195,13 +198,17 @@ describe("Cell text styles", () => {
     });
 
     it("should keep the color of the style", async () => {
-      expect(await renderText("#000000", { styleColor: RED })).toEqual(srgb("#ff0000"));
-      expect(await renderText("#ffffff", { styleColor: RED })).toEqual(srgb("#ff0000"));
+      expect(await renderText("#000000", { styleColor: RED })).toEqual(
+        resolve("#ff0000"),
+      );
+      expect(await renderText("#ffffff", { styleColor: RED })).toEqual(
+        resolve("#ff0000"),
+      );
     });
 
     it("should put the color of the cell over the color of the style", async () => {
       const color = await renderText("#000000", { styleColor: RED, textColor: BLUE });
-      expect(color).toEqual(srgb("#0000ff"));
+      expect(color).toEqual(resolve("#0000ff"));
     });
   });
 });
