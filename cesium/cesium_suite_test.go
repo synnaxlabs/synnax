@@ -191,8 +191,7 @@ func withIndex(index, data cesium.ChannelKey, dt telem.DataType) []testutil.Chan
 	}
 }
 
-// store writes a sample each second from first to last to keys, on the clock of index,
-// in one write. The value of a sample is its second.
+// store writes a sample each second from first to last to keys, as storeAt does.
 func store(
 	ctx context.Context,
 	db *cesium.DB,
@@ -201,13 +200,26 @@ func store(
 	keys ...cesium.ChannelKey,
 ) {
 	GinkgoHelper()
-	var (
-		stamps = make([]telem.TimeStamp, 0, last-first+1)
-		values = make([]int64, 0, last-first+1)
-	)
+	seconds := make([]int64, 0, last-first+1)
 	for sec := first; sec <= last; sec++ {
-		stamps = append(stamps, telem.TimeStamp(sec)*telem.SecondTS)
-		values = append(values, sec)
+		seconds = append(seconds, sec)
+	}
+	storeAt(ctx, db, index, seconds, keys...)
+}
+
+// storeAt writes a sample at each of seconds to keys, on the clock of index, in one
+// write. The value of a sample is its second.
+func storeAt(
+	ctx context.Context,
+	db *cesium.DB,
+	index cesium.ChannelKey,
+	seconds []int64,
+	keys ...cesium.ChannelKey,
+) {
+	GinkgoHelper()
+	stamps := make([]telem.TimeStamp, len(seconds))
+	for i, sec := range seconds {
+		stamps[i] = telem.TimeStamp(sec) * telem.SecondTS
 	}
 	fr := telem.UnaryFrame(index, telem.NewSeries(stamps))
 	chs := make([]testutil.Channel, 1, 1+len(keys))
@@ -216,7 +228,7 @@ func store(
 		chs = append(chs, testutil.Channel{
 			Key: key, Index: index, DataType: telem.Int64T,
 		})
-		fr = fr.Append(key, telem.NewSeries(values))
+		fr = fr.Append(key, telem.NewSeries(seconds))
 	}
 	Expect(write(ctx, db, stamps[0], fr, chs...)).To(Succeed())
 }
@@ -236,11 +248,14 @@ func int64s(fr cesium.Frame, key cesium.ChannelKey) []int64 {
 	return valuesIn[int64](fr, key)
 }
 
-// wholeSeconds returns the stamps of the index key in fr, in seconds.
+// wholeSeconds returns the stamps of the index key in fr in seconds, and fails when one
+// is not on a whole second.
 func wholeSeconds(fr cesium.Frame, key cesium.ChannelKey) []int64 {
+	GinkgoHelper()
 	stamps := int64s(fr, key)
-	for i := range stamps {
-		stamps[i] /= int64(telem.SecondTS)
+	for i, stamp := range stamps {
+		Expect(stamp%int64(telem.SecondTS)).To(BeZero(), "stamp %d", stamp)
+		stamps[i] = stamp / int64(telem.SecondTS)
 	}
 	return stamps
 }

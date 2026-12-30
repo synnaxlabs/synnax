@@ -34,10 +34,10 @@ var _ = Describe("Spans of an iterator", func() {
 		ms                      = telem.MillisecondTS
 		ten                     = 10 * telem.Second
 	)
-	// piece is one series of a read: its first and last value, and its time range.
+	// piece is one series of a read: its values, and its time range.
 	type piece struct {
-		first, last int64
-		tr          telem.TimeRange
+		values []int64
+		tr     telem.TimeRange
 	}
 	// step is one call on an iterator, and the values it gives. A call that gives no
 	// values returns false.
@@ -218,7 +218,7 @@ var _ = Describe("Spans of an iterator", func() {
 		const otherIndex, other cesium.ChannelKey = 963, 964
 		db := mustOpenDBOnFS(ctx, fs.NewMem())
 		store(ctx, db, index, 10, 14, data)
-		store(ctx, db, index, 20, 24, data)
+		storeAt(ctx, db, index, []int64{20, 21, 24, 26, 29}, data)
 		store(ctx, db, otherIndex, 12, 16, other)
 		store(ctx, db, otherIndex, 21, 22, other)
 		i := MustOpen(db.OpenIterator(cesium.IteratorConfig{
@@ -236,11 +236,7 @@ var _ = Describe("Spans of an iterator", func() {
 			out := make([]piece, 0, len(all))
 			for _, series := range all {
 				Expect(series.Clock).To(Equal(clock))
-				values := series.Unmarshal[int64]()
-				out = append(out, piece{
-					first: values[0], last: values[len(values)-1], tr: series.TimeRange,
-				})
-				Expect(values).To(HaveLen(int(values[len(values)-1]-values[0]) + 1))
+				out = append(out, piece{series.Unmarshal[int64](), series.TimeRange})
 			}
 			return out
 		}
@@ -248,6 +244,8 @@ var _ = Describe("Spans of an iterator", func() {
 			Expect(m.call(ctx, i)).To(Equal(len(m.data)+len(m.other) > 0), "move %d", n)
 			Expect(read(data, index)).To(Equal(m.data), "move %d", n)
 			Expect(read(other, otherIndex)).To(Equal(m.other), "move %d", n)
+			Expect(wholeSeconds(i.Value(), index)).
+				To(HaveExactElements(int64s(i.Value(), data)), "move %d", n)
 			for _, series := range i.Value().Get(index).Series {
 				Expect(series.Clock).To(Equal(index))
 			}
@@ -259,18 +257,18 @@ var _ = Describe("Spans of an iterator", func() {
 			[]move{
 				{
 					next(3500 * telem.Millisecond),
-					[]piece{{10, 13, (10 * s).Range(13500 * ms)}},
-					[]piece{{12, 15, (12 * s).Range(15500 * ms)}},
+					[]piece{{[]int64{10, 11, 12, 13}, (10 * s).Range(13500 * ms)}},
+					[]piece{{[]int64{12, 13, 14, 15}, (12 * s).Range(15500 * ms)}},
 				},
 				{
 					next(20 * telem.Second),
 					[]piece{
-						{14, 14, (13500 * ms).Range(14*s + 1)},
-						{20, 24, (20 * s).Range(24*s + 1)},
+						{[]int64{14}, (13500 * ms).Range(14*s + 1)},
+						{[]int64{20, 21, 24, 26, 29}, (20 * s).Range(29*s + 1)},
 					},
 					[]piece{
-						{16, 16, (15500 * ms).Range(16*s + 1)},
-						{21, 22, (21 * s).Range(22*s + 1)},
+						{[]int64{16}, (15500 * ms).Range(16*s + 1)},
+						{[]int64{21, 22}, (21 * s).Range(22*s + 1)},
 					},
 				},
 				{next(telem.Second), nil, nil},
@@ -280,40 +278,46 @@ var _ = Describe("Spans of an iterator", func() {
 			[]move{
 				{
 					next(3 * telem.Second),
-					[]piece{{11, 13, (11 * s).Range(14 * s)}},
-					[]piece{{12, 14, (12 * s).Range(15 * s)}},
+					[]piece{{[]int64{11, 12, 13}, (11 * s).Range(14 * s)}},
+					[]piece{{[]int64{12, 13, 14}, (12 * s).Range(15 * s)}},
 				},
 				{
 					next(20 * telem.Second),
 					[]piece{
-						{14, 14, (14 * s).Range(14*s + 1)},
-						{20, 22, (20 * s).Range(23 * s)},
+						{[]int64{14}, (14 * s).Range(14*s + 1)},
+						{[]int64{20, 21}, (20 * s).Range(23 * s)},
 					},
 					[]piece{
-						{15, 16, (15 * s).Range(16*s + 1)},
-						{21, 22, (21 * s).Range(22*s + 1)},
+						{[]int64{15, 16}, (15 * s).Range(16*s + 1)},
+						{[]int64{21, 22}, (21 * s).Range(22*s + 1)},
 					},
 				},
 				{next(telem.Second), nil, nil},
 				{
 					prev(20 * telem.Second),
 					[]piece{
-						{11, 14, (11 * s).Range(14*s + 1)},
-						{20, 22, (20 * s).Range(23 * s)},
+						{[]int64{11, 12, 13, 14}, (11 * s).Range(14*s + 1)},
+						{[]int64{20, 21}, (20 * s).Range(23 * s)},
 					},
 					[]piece{
-						{12, 16, (12 * s).Range(16*s + 1)},
-						{21, 22, (21 * s).Range(22*s + 1)},
+						{[]int64{12, 13, 14, 15, 16}, (12 * s).Range(16*s + 1)},
+						{[]int64{21, 22}, (21 * s).Range(22*s + 1)},
 					},
 				},
 			}),
 		Entry("back from the last sample", telem.TimeRangeMax,
 			(*cesium.Iterator).SeekLast,
+			// Each channel starts at its own last sample.
 			[]move{
 				{
 					prev(3500 * telem.Millisecond),
-					[]piece{{21, 24, (20500*ms + 1).Range(24*s + 1)}},
-					[]piece{{21, 22, (21 * s).Range(22*s + 1)}},
+					[]piece{{[]int64{26, 29}, (25500*ms + 1).Range(29*s + 1)}},
+					[]piece{{[]int64{21, 22}, (21 * s).Range(22*s + 1)}},
+				},
+				{
+					prev(5 * telem.Second),
+					[]piece{{[]int64{21, 24}, (20500*ms + 1).Range(25500*ms + 1)}},
+					[]piece{{[]int64{14, 15, 16}, (13500*ms + 1).Range(16*s + 1)}},
 				},
 			}),
 		Entry("forward in automatic spans", telem.TimeRangeMax,
@@ -321,23 +325,23 @@ var _ = Describe("Spans of an iterator", func() {
 			[]move{
 				{
 					next(cesium.AutoSpan),
-					[]piece{{10, 13, (10 * s).Range(14 * s)}},
-					[]piece{{12, 15, (12 * s).Range(16 * s)}},
+					[]piece{{[]int64{10, 11, 12, 13}, (10 * s).Range(14 * s)}},
+					[]piece{{[]int64{12, 13, 14, 15}, (12 * s).Range(16 * s)}},
 				},
 				{
 					next(cesium.AutoSpan),
 					[]piece{
-						{14, 14, (14 * s).Range(14*s + 1)},
-						{20, 22, (20 * s).Range(23 * s)},
+						{[]int64{14}, (14 * s).Range(14*s + 1)},
+						{[]int64{20, 21, 24}, (20 * s).Range(26 * s)},
 					},
 					[]piece{
-						{16, 16, (16 * s).Range(16*s + 1)},
-						{21, 22, (21 * s).Range(22*s + 1)},
+						{[]int64{16}, (16 * s).Range(16*s + 1)},
+						{[]int64{21, 22}, (21 * s).Range(22*s + 1)},
 					},
 				},
 				{
 					next(cesium.AutoSpan),
-					[]piece{{23, 24, (23 * s).Range(24*s + 1)}},
+					[]piece{{[]int64{26, 29}, (26 * s).Range(29*s + 1)}},
 					nil,
 				},
 			}),
@@ -767,6 +771,7 @@ var _ = Describe("Spans of an iterator", func() {
 			Bounds: telem.TimeRangeMax,
 		}))
 		Expect(i.Next(ctx, ten)).To(BeFalse())
+		Expect(i.Error()).To(Succeed())
 	})
 
 	It("Should reduce the channels of each index over the groups of that index", func(
