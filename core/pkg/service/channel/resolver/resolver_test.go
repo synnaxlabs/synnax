@@ -214,9 +214,7 @@ var _ = Describe("New", func() {
 				Virtual:  true,
 				DataType: telem.Float32T,
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &full)
-			})).To(Succeed())
+			Create(ctx, db, svc, &full)
 			DeferCleanup(func(ctx SpecContext) {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.NewWriter(tx).Delete(ctx, full.Key(), false)
@@ -269,9 +267,7 @@ var _ = Describe("New", func() {
 				Virtual:  true,
 				Group:    g,
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &ch)
-			})).To(Succeed())
+			Create(ctx, db, svc, &ch)
 			return ch
 		}
 
@@ -322,9 +318,7 @@ var _ = Describe("New", func() {
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		Create(ctx, db, svc, &ch)
 		sym := MustSucceed(resolver.New(svc, db, nil).Resolve(ctx, ch.Name))
 		Expect(sym.Name).To(Equal(ch.Name))
 		Expect(sym.ID).To(Equal(int(ch.Key())))
@@ -336,9 +330,7 @@ var _ = Describe("New", func() {
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		Create(ctx, db, svc, &ch)
 		Expect(resolver.New(svc, db, nil).Search(ctx, ch.Name)).
 			To(ContainElement(HaveField("Name", ch.Name)))
 	})
