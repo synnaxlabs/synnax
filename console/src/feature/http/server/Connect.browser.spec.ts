@@ -476,12 +476,32 @@ describe("HTTP.Server.useConnectModal", () => {
     await renderModalOpener(HTTP.Server.useConnectModal, [{}], { client });
     fireEvent.click(await screen.findByText("Custom"));
     fireEvent.click(await screen.findByText("Expected value"));
-    expect(await screen.findByLabelText(/^JSON pointer/)).toHaveProperty(
-      "placeholder",
-      "Whole body",
-    );
+    expect(await screen.findByLabelText(/^JSON pointer/)).toBeTruthy();
     fireEvent.click(screen.getByText("Any success"));
     await waitFor(() => expect(screen.queryByLabelText(/^JSON pointer/)).toBeNull());
+  });
+
+  it("should ask for the JSON pointer of an expected value", async () => {
+    const rack = await createRunningRack(client, "http");
+    await renderModalOpener(HTTP.Server.useConnectModal, [{ rack: rack.key }], {
+      client,
+    });
+    fireEvent.change(await screen.findByLabelText("Name"), {
+      target: { value: uniqueName("http_server") },
+    });
+    fireEvent.change(screen.getByLabelText(/^Host/), {
+      target: { value: "weather.example.com" },
+    });
+    fireEvent.click(screen.getByText("Custom"));
+    fireEvent.click(await screen.findByText("Expected value"));
+    // A required field has a mark and no placeholder.
+    expect(await screen.findByLabelText("JSON pointer *")).toHaveProperty(
+      "placeholder",
+      "",
+    );
+    pressSubmit();
+    const field = getInputItem("JSON pointer");
+    expect(await within(field).findByText("JSON pointer is required")).toBeTruthy();
   });
 
   it("should save a number and a boolean as the expected value", async () => {
