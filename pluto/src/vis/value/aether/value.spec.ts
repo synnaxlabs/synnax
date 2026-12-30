@@ -868,6 +868,15 @@ describe("value/aether/Value", () => {
         expect(frame().x).toBe(x - GLYPH_WIDTH);
       });
 
+      it("should center again at once when the unit changes", () => {
+        const { set, frame, source } = show(1000, { width: 200, units: "psi" });
+        source.setShown({ unit: "psi" });
+        frame();
+        source.setShown({ unit: "bar", converted: true });
+        const fresh = show(68.95, { width: 200, units: "bar" }).frame();
+        expect(set(68.95).x).toBe(fresh.x);
+      });
+
       it("should draw an optional group only while its units must show", () => {
         const group = { width: 200, units: "psi", optional: true };
         const { frame, source } = show(1.5, group);

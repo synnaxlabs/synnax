@@ -280,7 +280,7 @@ interface InternalState {
   // The color of the text while the value is not stale.
   textColor: color.Color;
   fontString: string;
-  // The units that unitsWidth measures. Undefined after the font can have changed.
+  // The units that unitsWidth measures. Undefined before the first group.
   units?: string;
   unitsWidth: number;
   // A text as wide as a group with no width holds.
@@ -320,7 +320,7 @@ export class Value
     const { size, weight } = this.state.look;
     i.fontString = theme.fontString(i.live.theme, { size, weight, variant: "numeric" });
     const { group } = this.state;
-    i.units = undefined;
+    i.unitsWidth = this.measureUnits(i.units ?? "");
     i.widest = widestOf(this.state.precision, this.state.notation, group?.range);
     i.recentWhole ??= new RecentWidth();
     i.recentExponent ??= new RecentWidth();
@@ -403,16 +403,22 @@ export class Value
     return live.renderCtx.text.dimensions(text, fontString, FILL_TEXT_OPTIONS).width;
   }
 
-  // measureUnits sets the width of the units and the space before them.
-  private measureUnits(units: string): void {
+  // measureUnits returns the width of the units and the space before them.
+  private measureUnits(units: string): number {
+    if (units.length === 0) return 0;
+    const { renderCtx, theme: t } = this.internal.live;
+    const font = theme.fontString(t, unitsLook(this.state.look.size));
+    return renderCtx.text.width(units, font) + t.sizes.base;
+  }
+
+  // changeUnits also drops the room of recent numbers, which were in the last units.
+  private changeUnits(units: string): void {
     const { internal: i } = this;
     if (units === i.units) return;
     i.units = units;
-    i.unitsWidth = 0;
-    if (units.length === 0) return;
-    const { renderCtx, theme: t } = i.live;
-    const font = theme.fontString(t, unitsLook(this.state.look.size));
-    i.unitsWidth = renderCtx.text.width(units, font) + t.sizes.base;
+    i.unitsWidth = this.measureUnits(units);
+    i.recentWhole = new RecentWidth();
+    i.recentExponent = new RecentWidth();
   }
 
   private get groupEdge(): number {
@@ -508,7 +514,7 @@ export class Value
     const { data: value, unit: units, converted, mismatched } = source.value();
     const unitsRequired = converted === true || mismatched === true;
     const grouped = groupState != null && (!groupState.optional || unitsRequired);
-    if (grouped) this.measureUnits(units ?? groupState.units);
+    if (grouped) this.changeUnits(units ?? groupState.units);
     const empty = Number.isNaN(value);
     let text = empty ? this.state.placeholder : this.format(value);
     const group = grouped ? this.layoutGroup(groupState, value, text) : null;
