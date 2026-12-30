@@ -219,7 +219,7 @@ var _ = Describe("Units", func() {
 				apply(ctx, label(channel.UnlabeledUnit, "bar"))
 				writeWith(ctx, 2, 2, first)
 				Expect(retrieve(ctx).Units).To(Equal(units{0: "bar"}))
-				Expect(values(read(ctx, ch.Key(), in("bar")))).
+				Expect(values(MustSucceed(read(ctx, ch.Key(), in("bar"))))).
 					To(HaveExactElements(1.0, 2.0))
 			},
 		)
