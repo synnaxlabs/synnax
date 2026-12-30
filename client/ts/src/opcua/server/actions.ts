@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type patch, zod } from "@synnaxlabs/x";
+import { zod } from "@synnaxlabs/x";
 import type { Draft } from "immer";
 import * as z from "zod";
 
@@ -28,9 +28,6 @@ const documentZ = z.object({
   group: zod.nullToUndefined(z.string()),
   project: zod.nullToUndefined(z.string()),
 });
-
-const applyPath = (state: Draft<Server>, action: patch.Action): HandlerResult =>
-  actions.applyField(state, action, documentZ);
 
 // The Core refuses a trust action on a connection without security.
 const setTrust = (state: Draft<Server>, trust: Trust): HandlerResult => {
@@ -58,7 +55,7 @@ const handlers: Handlers = {
   },
   disableValidation: (state) => setTrust(state, { type: "validation_disabled" }),
   resetTrust: (state) => setTrust(state, { type: "first_use" }),
-  ...actions.createPathHandlers(applyPath),
+  ...actions.createFieldHandlers(documentZ),
 };
 
 /**

@@ -7,15 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type patch, zod } from "@synnaxlabs/x";
-import type { Draft } from "immer";
+import { zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { actions } from "@/actions";
 import {
   type Action,
   createReduceAll,
-  type HandlerResult,
   type Handlers,
   setExpression,
 } from "@/calculation/actions.gen";
@@ -31,9 +29,6 @@ const documentZ = z.object({
   reads: channel.keyZ.array(),
 });
 
-const applyPath = (state: Draft<Calculation>, action: patch.Action): HandlerResult =>
-  actions.applyField(state, action, documentZ);
-
 const handlers: Handlers = {
   create: (state, { calculation }) => actions.replace(state, calculation),
   setExpression: (state, { expression }) => {
@@ -42,7 +37,7 @@ const handlers: Handlers = {
     state.expression = expression;
     return { inverse: [setExpression({ expression: prev })], targets: ["expression"] };
   },
-  ...actions.createPathHandlers(applyPath),
+  ...actions.createFieldHandlers(documentZ),
 };
 
 /**

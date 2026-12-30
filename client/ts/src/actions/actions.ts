@@ -276,6 +276,15 @@ export const createPathHandlers = <D, A>(
   move: (state: D, move: patch.Move) => apply(state, { type: "move", move }),
 });
 
+/**
+ * createFieldHandlers builds the path handlers of a document whose top-level fields are
+ * each editable. Each action passes through {@link applyField} with the document.
+ */
+export const createFieldHandlers = (document: z.ZodObject) =>
+  createPathHandlers((state: object, action: patch.Action) =>
+    applyField(state, action, document),
+  );
+
 // Returns a copy of the plain objects and arrays in value. Other objects, such as a
 // TimeStamp, are shared.
 const copyPlain = <T>(value: T): T => {
