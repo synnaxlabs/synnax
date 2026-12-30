@@ -14,7 +14,6 @@ package constants
 import (
 	"bytes"
 	"cmp"
-	"fmt"
 	"slices"
 	"text/template"
 
@@ -144,7 +143,7 @@ func (f file) typeName(ref resolution.TypeRef) string {
 	}
 	typ, ok := ref.Resolve(f.table)
 	if !ok {
-		panic(fmt.Sprintf("unresolved type %s", ref.Name))
+		panic("unresolved type " + ref.Name)
 	}
 	f.includes.AddInternal(f.path + "/types.gen.h")
 	if form, ok := typ.Form.(resolution.EnumForm); ok && !form.IsIntEnum {
