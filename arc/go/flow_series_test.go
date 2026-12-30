@@ -134,6 +134,20 @@ var _ = Describe("Series in a flow", func() {
 			func routed() {v f64} (o series f64) { o = [v] }
 			stage main() { x -> out }
 			x -> routed() -> {o: main()}`, "a series f64 cannot be a condition"),
+		Entry("a variable", `
+			sequence main() {
+				held f64 := 0.0
+				x -> pair() -> held
+			}
+			x > 0.0 => main()`,
+			"func pair output type series f64 does not match channel held"),
+		Entry("a variable with no type", `
+			sequence main() {
+				held := 0.0
+				x -> pair() -> held
+			}
+			x > 0.0 => main()`,
+			"func pair output type series f64 does not match channel held"),
 		Entry("the end of a step", `
 			sequence main() {
 				x -> pair()
