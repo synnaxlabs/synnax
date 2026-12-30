@@ -273,14 +273,13 @@ TEST(testTLS, caCertWinsOverRootsFileVariable) {
 /// too large, not use the system trust store.
 TEST(testTLS, unreadableRootsFileVariableIsError) {
     const auto path = (std::filesystem::temp_directory_path() / "large.pem").string();
-    std::ofstream{path};
+    std::ofstream(path) << 'a';
     std::filesystem::resize_file(path, x::fs::MAX_READ_SIZE + 1);
     x::env::set(priv::ROOTS_FILE_ENV, path);
-    const auto [creds, err] = ssl_credentials("");
+    auto res = ssl_credentials("");
     x::env::unset(priv::ROOTS_FILE_ENV);
     std::filesystem::remove(path);
-    ASSERT_OCCURRED_AS(err, x::fs::READ_ERROR);
-    EXPECT_EQ(creds, nullptr);
+    EXPECT_EQ(ASSERT_OCCURRED_AS_P(std::move(res), x::fs::READ_ERROR), nullptr);
 }
 
 /// @brief a CA file that does not exist is an error.
