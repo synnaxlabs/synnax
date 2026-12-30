@@ -264,7 +264,10 @@ A variable's kind is inferred from its initializer:
   the channel; `=` rebinds it to another channel of the same type. In a stage, the
   rebind happens before any other item of the stage runs, wherever its line is. With
   `c = vent_cmd` in the stage, `2 -> c` writes only `vent_cmd`, above or below that
-  line.
+  line. A `stage { ... }` with no trigger starts with the stage that holds it, so its
+  rebinds happen then too. In a stage that a trigger starts, or a step of a sequence,
+  the rebind happens when that stage or step starts. Until then, `c` is the earlier
+  channel.
 - **Stage or sequence**: the name or a call of a top-level sequence or stage
   (`fill_a := fill(10, valve_a)`). The variable
   [names one copy of it](#members-of-a-stage-or-sequence).

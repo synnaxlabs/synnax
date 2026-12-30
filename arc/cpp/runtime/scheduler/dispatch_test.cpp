@@ -45,6 +45,8 @@ TEST_F(SchedulerTest, ReRunsAnAlreadyVisitedNodeWhenALaterNodeWritesBackToIt) {
     EXPECT_EQ(b.next_called, 1);
 }
 
+/// @brief it should run the node that holds the channel of an alias as soon as its
+/// source changes.
 TEST_F(SchedulerTest, RunsTheNodeThatHoldsTheChannelOfAnAliasAtOnce) {
     std::vector<std::string> order;
     for (const std::string key: {"alias", "reader", "after"})

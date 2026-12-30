@@ -143,6 +143,41 @@ var _ = Describe("Channel alias that a stage points at another channel", func() 
 			}
 			start_cmd => hold()`,
 			[]uint32{start}, nil, []uint8{2}, nil),
+		Entry("before a body that runs with its stage and has the assignment", `
+			stage hold() {
+				o := a_out
+				2 -> o
+				stage {
+					o = b_out
+				}
+			}
+			start_cmd => hold()`,
+			[]uint32{start}, nil, []uint8{2}, nil),
+		Entry("between two bodies that each have an assignment", `
+			stage hold() {
+				o := a_out
+				p := a_out
+				stage {
+					o = b_out
+					3 -> p
+				}
+				stage {
+					p = c_out
+					2 -> o
+				}
+			}
+			start_cmd => hold()`,
+			[]uint32{start}, nil, []uint8{2}, []uint8{3}),
+		Entry("of a body that declares the alias", `
+			stage hold() {
+				stage {
+					o := a_out
+					2 -> o
+					o = b_out
+				}
+			}
+			start_cmd => hold()`,
+			[]uint32{start}, nil, []uint8{2}, nil),
 		Entry("through one of two aliases of a channel", `
 			stage hold() {
 				o := a_out

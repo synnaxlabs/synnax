@@ -1659,6 +1659,21 @@ INSTANTIATE_TEST_SUITE_P(
             {2}
         },
         alias_rebind::Case{
+            "BeforeABodyThatHasTheAssignment",
+            R"(
+    stage hold() {
+        o := %a_out%
+        2 -> o
+        stage {
+            o = %b_out%
+        }
+    }
+    %start% => hold())",
+            {"start"},
+            {},
+            {2}
+        },
+        alias_rebind::Case{
             "FromAFunctionWithAChannelParameter",
             R"(
     func put(target chan u8) {

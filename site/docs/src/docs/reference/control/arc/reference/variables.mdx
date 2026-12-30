@@ -121,6 +121,8 @@ can use the name of a standard library function, such as `min`.
   on a read-only variable gives it a new expression.
 - In a stage, `=` on a channel name variable takes effect when the stage starts, before
   the flows of the stage run. The place of the line in the stage does not matter.
+- In a stage that a condition starts, or a step of a sequence, `=` takes effect when
+  that stage or step starts. Until then, the variable is the earlier channel.
 
 <Divider.Divider x />
 

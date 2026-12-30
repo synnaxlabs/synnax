@@ -3396,6 +3396,60 @@ var _ = Describe("Text", func() {
 			},
 		)
 
+		DescribeTable(
+			"Should run the rebind of an alias before the writes of the stage",
+			func(ctx SpecContext, body string) {
+				inter := mustAnalyze(ctx, `
+			func put(target chan i64) {
+				target = 2
+			}
+			stage hold() {
+				o := count_ch
+				`+body+`
+			}
+			stage {
+				hold()
+			}`, varResolver...)
+				var order []string
+				for _, m := range slices.Concat(findTopLevelScope(inter, "hold").Strata...) {
+					order = append(order, m.Key())
+				}
+				rebind := ""
+				for _, n := range inter.Nodes {
+					if n.Type == "constant" && n.Inputs[0].Value == uint32(902) {
+						rebind = n.Key
+					}
+				}
+				Expect(order).To(ContainElements(rebind, nodeWriting(inter, 902)))
+				Expect(slices.Index(order, rebind)).To(
+					BeNumerically("<", slices.Index(order, nodeWriting(inter, 902))),
+				)
+			},
+			Entry("below a flow", "2 -> o\no = out_ch"),
+			Entry("below a call", "put(o)\no = out_ch"),
+			Entry("in a stage with no trigger", "put(o)\nstage {\no = out_ch\n}"),
+			Entry("two stages deep", "put(o)\nstage {\nstage {\no = out_ch\n}\n}"),
+		)
+
+		It("Should keep the rebind of an alias in the stage that declares it", func(
+			ctx SpecContext,
+		) {
+			inter := mustAnalyze(ctx, `
+			stage hold() {
+				stage {
+					o := count_ch
+					2 -> o
+					o = out_ch
+				}
+			}
+			stage {
+				hold()
+			}`, varResolver...)
+			hold := findTopLevelScope(inter, "hold")
+			Expect(slices.Concat(hold.Strata...)).To(HaveLen(1))
+			Expect(hold.Strata[0][0].Scope).ToNot(BeNil())
+		})
+
 		It(
 			"Should register both channels as rebind candidates on the alias read",
 			func(ctx SpecContext) {
