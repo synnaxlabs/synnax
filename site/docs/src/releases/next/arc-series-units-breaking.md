@@ -9,7 +9,8 @@ topic: Arc
   added to correct the value.
 - A series of rates does not go to a series of time spans. Before, `return [10hz]` from
   a function that returns `series i64 ms` gave `[10]`, and `ys += [10hz]` added `10`.
-  Both are now errors. Write the time spans instead, such as `[100ms]`.
+  Both are now errors, and so is a number, such as `ys += 10hz`. Write the time spans
+  instead, such as `[100ms]`.
 - A quotient of series literals in different units is now right when it is written to a
   series with no unit. Before, `ratio series i64 := [2s] / [500ms]` gave `[0]`, not
   `[4]`.
