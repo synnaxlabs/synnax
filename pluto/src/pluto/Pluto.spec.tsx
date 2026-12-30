@@ -10,9 +10,10 @@
 import { clipboard } from "@synnaxlabs/lyra/clipboard";
 import { renderHook } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { Pluto } from "@/pluto";
+import { stubPasteRefused } from "@/testutil";
 
 const MIME = "web application/spec+json";
 
@@ -20,38 +21,14 @@ const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
   <Pluto.Provider workerEnabled={false}>{children}</Pluto.Provider>
 );
 
-class PasteStub extends Event {
-  readonly clipboardData: Map<string, string>;
-  constructor(type: string, init: { clipboardData: Map<string, string> }) {
-    super(type, { bubbles: true });
-    this.clipboardData = init.clipboardData;
-  }
-}
-
 describe("Pluto.Provider", () => {
-  afterEach(() => {
-    Reflect.deleteProperty(document, "execCommand");
-    vi.unstubAllGlobals();
-  });
-
   it("should let a menu paste in one element what another copied", () => {
-    // Stands in for a browser that refuses to paste for a page.
-    Object.defineProperty(document, "execCommand", {
-      configurable: true,
-      value: () => false,
-    });
-    vi.stubGlobal(
-      "DataTransfer",
-      class extends Map<string, string> {
-        setData = (type: string, value: string) => void this.set(type, value);
-      },
-    );
-    vi.stubGlobal("ClipboardEvent", PasteStub);
+    stubPasteRefused();
     const from = { current: document.createElement("div") };
     const to = { current: document.createElement("div") };
     const onPaste = vi.fn();
     to.current.addEventListener("paste", (e) =>
-      onPaste((e as unknown as PasteStub).clipboardData.get(MIME)),
+      onPaste(e.clipboardData?.getData(MIME)),
     );
     const { result } = renderHook(
       () => ({
