@@ -156,7 +156,7 @@ func (s *Service) writeSlots(
 				s.Accepts = config.SwitchTypes()
 			}
 			if analog.Scale != nil {
-				s = s.Scaled()
+				s.DataType = telem.Float64T
 			}
 			return s
 		}

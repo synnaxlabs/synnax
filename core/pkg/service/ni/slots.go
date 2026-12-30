@@ -74,7 +74,8 @@ type entry struct {
 	port      string
 	dataType  telem.DataType
 	dataTypes []telem.DataType
-	scaled    bool
+	// scaled is whether an input has a scale.
+	scaled bool
 	// counts is whether an input sends whole numbers, although dataType is a float.
 	counts bool
 }
@@ -103,9 +104,6 @@ func (d slotDevices) slot(
 		Accepts:  e.dataTypes,
 		Converts: true,
 		Disabled: e.disabled,
-	}
-	if e.scaled {
-		s = s.Scaled()
 	}
 	// A deploy makes nothing for a disabled entry, so its device can be missing.
 	if e.disabled {
@@ -144,7 +142,9 @@ func (d slotDevices) input(
 		return nil, err
 	}
 	s.Exclusive = true
-	if !e.counts {
+	if e.scaled {
+		s = s.Scaled()
+	} else if !e.counts {
 		s = s.Decimals()
 	}
 	if raw == nil {
@@ -290,6 +290,10 @@ func (s *Service) analogWriteSlots(
 			continue
 		}
 		base := ch.Base()
+		dataType := telem.Float32T
+		if commanded.Scale != nil {
+			dataType = telem.Float64T
+		}
 		out, err := devices.output(ctx, entry{
 			key:       base.Key,
 			index:     i,
@@ -297,9 +301,8 @@ func (s *Service) analogWriteSlots(
 			disabled:  base.Disabled,
 			address:   fmt.Sprintf("ao%d", base.Port),
 			port:      fmt.Sprintf("ao_%d", base.Port),
-			dataType:  telem.Float32T,
+			dataType:  dataType,
 			dataTypes: config.AnalogTypes(),
-			scaled:    commanded.Scale != nil,
 		},
 			commanded.CmdChannel, commanded.StateChannel,
 			commanded.CmdChannelName, commanded.StateChannelName,

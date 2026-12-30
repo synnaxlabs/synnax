@@ -8,12 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import type { opcua, rack, Synnax, task } from "@synnaxlabs/client";
+import { createRunningRack } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { screen } from "@testing-library/react";
 import { createElement, type ReactElement, Suspense } from "react";
 
 import { Device } from "@/feature/opcua/device";
-import { createRunningRack } from "@/platform/device/testutil";
 import { dragOnto } from "@/testutil";
 
 /** A real self-signed certificate, with the details a Driver reports for it. */

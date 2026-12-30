@@ -227,7 +227,8 @@ func checkShared(steps []step) error {
 
 // fits reports whether the slot of st takes its channel as it is.
 func fits(st step) bool {
-	return slices.Contains(st.slot.Accepts, st.channel.DataType) ||
+	return st.slot.AnyKind ||
+		slices.Contains(st.slot.Accepts, st.channel.DataType) ||
 		st.slot.Converts && st.channel.Virtual && bothNumbers(st)
 }
 
@@ -241,7 +242,7 @@ func bothNumbers(st step) bool {
 func checkTypes(steps []step) error {
 	var errs []error
 	for _, st := range steps {
-		if st.slot.Disabled || st.slot.AnyKind || fits(st) {
+		if st.slot.Disabled || fits(st) {
 			continue
 		}
 		errs = append(errs, slotError(errors.Wrapf(

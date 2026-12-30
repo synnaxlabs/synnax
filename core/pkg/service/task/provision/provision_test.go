@@ -25,8 +25,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server"
+	nidevice "github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	scaletestutil "github.com/synnaxlabs/synnax/pkg/service/scale/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/provision"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -149,6 +151,32 @@ func readTask(dev device.Key, entries ...entry) task.Task {
 
 func writeTask(dev device.Key, entries ...entry) task.Task {
 	return newTask("labjack_write", dev, entries)
+}
+
+func labjackOutput(ctx SpecContext, held entry) task.Task {
+	GinkgoHelper()
+	return writeTask(createDevice(ctx, newIdentifier()), analog("a", "DAC0", held))
+}
+
+func niOutput(ctx SpecContext, held entry) task.Task {
+	GinkgoHelper()
+	module := nidevice.Device{
+		Rack:         racks.EmbeddedKey,
+		Name:         "Module " + uuid.New().String(),
+		ResourceName: newIdentifier(),
+		Model:        "USB-6001",
+		Identifier:   new(newIdentifier()),
+	}
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return niSvc.Devices.NewWriter(tx).Create(ctx, &module)
+	})).To(Succeed())
+	return task.Task{
+		Name: uuid.New().String(),
+		Type: "ni_analog_write",
+		Config: msgpack.EncodedJSON{"channels": []entry{merge(entry{
+			"key": "a", "type": "ao_voltage", "port": 0, "device": module.Key.String(),
+		}, held)}},
+	}
 }
 
 func newTask(taskType string, dev device.Key, entries []entry) task.Task {
@@ -320,6 +348,17 @@ var _ = Describe("Service", func() {
 			Expect(countNamed(ctx, id+"_AIN0")).To(BeZero())
 			Expect(tasks.NewRetrieve().Where(task.MatchNames(t.Name)).Exists(ctx, db)).
 				To(BeFalse())
+		})
+
+		It("Should put a refused output name on its field", func(ctx SpecContext) {
+			t := writeTask(
+				createDevice(ctx, newIdentifier()),
+				digital("a", "DIO4", entry{"state_channel_name": "tank.level"}),
+			)
+			Expect(create(ctx, &t)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("config.channels.0.state_channel_name")),
+			))
 		})
 
 		It("Should refuse a new channel of a device with no identifier", func(
@@ -877,6 +916,29 @@ var _ = Describe("Service", func() {
 			Entry("UUID, analog output", telem.UUIDT, analog("a", "DAC0")),
 			Entry("time, analog output", telem.TimestampT, analog("a", "DAC0")),
 			Entry("video, analog output", telem.VideoT, analog("a", "DAC0")),
+		)
+
+		DescribeTable("Should keep the number channels of an output that gets a scale",
+			func(
+				ctx SpecContext,
+				dataType telem.DataType,
+				build func(ctx SpecContext, held entry) task.Task,
+			) {
+				command := createChannel(ctx, channel.Channel{DataType: dataType})
+				state := createChannel(ctx, channel.Channel{DataType: dataType})
+				t := build(ctx, entry{
+					"cmd_channel": command.Key(), "state_channel": state.Key(),
+				})
+				Expect(create(ctx, &t)).To(Succeed())
+				volts := MustSucceed(scaletestutil.Create(ctx, db, scales, "V"))
+				MustSucceed(apply(ctx, t.Key, setAt(volts, "channels", "a", "scale")))
+				Expect(retrieveChannel(ctx, command.Key())).To(Equal(command))
+				Expect(retrieveChannel(ctx, state.Key())).To(Equal(state))
+			},
+			Entry("LabJack, int16", telem.Int16T, labjackOutput),
+			Entry("LabJack, uint8", telem.Uint8T, labjackOutput),
+			Entry("NI, int16", telem.Int16T, niOutput),
+			Entry("NI, uint8", telem.Uint8T, niOutput),
 		)
 
 		It("Should offer boolean channels for a digital output only", func(

@@ -1,0 +1,177 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+
+# The settings with a CPU are the systems of the published module. NI Linux Real-Time is
+# linux_x86_64 too, and no module was tested on it.
+config_setting(
+    name = "nilinuxrt",
+    constraint_values = [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:linux",
+    ],
+    values = {"define": "platform=nilinuxrt"},
+)
+
+config_setting(
+    name = "linux_x86_64",
+    constraint_values = [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:linux",
+    ],
+)
+
+config_setting(
+    name = "macos_arm64",
+    constraint_values = [
+        "@platforms//cpu:aarch64",
+        "@platforms//os:macos",
+    ],
+)
+
+config_setting(
+    name = "windows_x86_64",
+    constraint_values = [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:windows",
+    ],
+)
+
+# Skips a target on a system with no module.
+HAS_MODULE = select({
+    ":linux_x86_64": [],
+    ":macos_arm64": [],
+    ":nilinuxrt": ["@platforms//:incompatible"],
+    ":windows_x86_64": [],
+    "//conditions:default": ["@platforms//:incompatible"],
+})
+
+cc_binary(
+    name = "embed",
+    srcs = ["embed.cpp"],
+)
+
+genrule(
+    name = "module_inc",
+    srcs = select({
+        ":linux_x86_64": ["@openssl_fips_linux//:files"],
+        ":macos_arm64": ["@openssl_fips_macos//:files"],
+        ":nilinuxrt": [],
+        ":windows_x86_64": ["@openssl_fips_windows//:files"],
+        "//conditions:default": [],
+    }),
+    outs = ["module.inc"],
+    cmd = "$(execpath :embed) $@ $(SRCS)",
+    target_compatible_with = HAS_MODULE,
+    tools = [":embed"],
+)
+
+cc_library(
+    name = "module",
+    srcs = ["module.cpp"],
+    hdrs = ["module.h"],
+    # Linting the megabytes of numbers this embeds takes minutes.
+    tags = ["no-clang-tidy"],
+    target_compatible_with = HAS_MODULE,
+    textual_hdrs = [":module_inc"],
+)
+
+cc_library(
+    name = "module_none",
+    srcs = ["module_none.cpp"],
+    hdrs = ["module.h"],
+)
+
+cc_library(
+    name = "fips",
+    srcs = ["fips.cpp"],
+    hdrs = ["fips.h"],
+    visibility = ["//driver:__subpackages__"],
+    deps = [
+        "//driver/errors",
+        "//x/cpp/errors",
+        "//x/cpp/fs",
+        "//x/cpp/fs:file",
+        "//x/cpp/process",
+        "@openssl//:crypto",
+    ] + select({
+        ":linux_x86_64": [":module"],
+        ":macos_arm64": [":module"],
+        ":nilinuxrt": [":module_none"],
+        ":windows_x86_64": [":module"],
+        "//conditions:default": [":module_none"],
+    }),
+)
+
+# The package as a system with no module builds it.
+cc_library(
+    name = "fips_none",
+    testonly = True,
+    srcs = ["fips.cpp"],
+    hdrs = ["fips.h"],
+    deps = [
+        ":module_none",
+        "//driver/errors",
+        "//x/cpp/errors",
+        "//x/cpp/fs",
+        "//x/cpp/fs:file",
+        "//x/cpp/process",
+        "@openssl//:crypto",
+    ],
+)
+
+# Holds only the hidden openssl command of the Driver.
+cc_binary(
+    name = "openssl_program",
+    testonly = True,
+    srcs = ["openssl_program.cpp"],
+    deps = ["@openssl//:fipsinstall"],
+)
+
+cc_binary(
+    name = "failing_program",
+    testonly = True,
+    srcs = ["failing_program.cpp"],
+)
+
+cc_test(
+    name = "fips_test",
+    srcs = ["fips_test.cpp"],
+    data = [
+        ":failing_program",
+        ":openssl_program",
+    ],
+    env = {
+        "FAILING_PROGRAM": "$(rootpath :failing_program)",
+        "OPENSSL_PROGRAM": "$(rootpath :openssl_program)",
+    },
+    target_compatible_with = HAS_MODULE,
+    deps = [
+        ":fips",
+        "//x/cpp/env",
+        "//x/cpp/errors",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+        "@openssl//:crypto",
+    ],
+)
+
+cc_test(
+    name = "fips_none_test",
+    size = "small",
+    srcs = ["fips_none_test.cpp"],
+    deps = [
+        ":fips_none",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)

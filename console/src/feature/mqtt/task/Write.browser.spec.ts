@@ -510,13 +510,16 @@ describe("MQTT Write form", () => {
       );
     });
 
-    it("should add nothing when the prompt holds only spaces", async () => {
+    it("should not add a topic of only spaces", async () => {
       const { ic, target } = await createFormatTarget([
         createField("setpoint", "float"),
       ]);
       const { draft } = await renderWrite([target]);
       fireEvent.change(await promptTopic(), { target: { value: "   " } });
-      fireEvent.click(screen.getByRole("button", { name: "Add" }));
+      const add = screen.getByRole("button", { name: "Add" });
+      expect(add.getAttribute("aria-disabled")).toBe("true");
+      // The prompt opens over the dialog, so its close button comes last.
+      fireEvent.click(screen.getAllByRole("button", { name: "Close" }).at(-1)!);
       await waitFor(() => expect(screen.queryByPlaceholderText("Topic")).toBeNull());
       expect((await client.icds.retrieve({ key: ic.key })).messages).toHaveLength(1);
       expect(await retrieveTargets(draft.key)).toHaveLength(1);

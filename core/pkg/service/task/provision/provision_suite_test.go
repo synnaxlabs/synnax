@@ -10,6 +10,7 @@
 package provision_test
 
 import (
+	"slices"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -23,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus"
+	"github.com/synnaxlabs/synnax/pkg/service/ni"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
@@ -41,8 +43,10 @@ var (
 	projects   *project.Service
 	channels   *channel.Service
 	racks      *rack.Service
+	scales     *scale.Service
 	labjackSvc *labjack.Service
 	modbusSvc  *modbus.Service
+	niSvc      *ni.Service
 	tasks      *task.Service
 	configs    config.Registry
 	svc        *provision.Service
@@ -63,16 +67,19 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	groups = channeltestutil.OpenGroups(ctx, db)
 	projects = MustOpen(project.OpenService(ctx, project.ServiceConfig{DB: db}))
 	channels = channeltestutil.OpenService(ctx, node, statuses, groups)
-	scales := MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db}))
+	scales = MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db}))
 	labjackSvc = MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
 		DB: db, Status: statuses, Scale: scales,
 	}))
 	modbusSvc = MustOpen(modbus.OpenService(ctx, modbus.ServiceConfig{
 		DB: db, Status: statuses, Scale: scales,
 	}))
-	configs = MustSucceed(config.NewRegistry(
-		append(labjackSvc.Stores(), modbusSvc.Stores()...)...,
-	))
+	niSvc = MustOpen(ni.OpenService(ctx, ni.ServiceConfig{
+		DB: db, Status: statuses, Scale: scales,
+	}))
+	configs = MustSucceed(config.NewRegistry(slices.Concat(
+		labjackSvc.Stores(), modbusSvc.Stores(), niSvc.Stores(),
+	)...))
 	tasks = MustOpen(task.OpenService(ctx, task.ServiceConfig{
 		DB:      db,
 		Rack:    racks,

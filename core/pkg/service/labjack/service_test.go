@@ -300,30 +300,41 @@ var _ = Describe("Service", func() {
 			return store.Slots(ctx, db, key)
 		}
 
-		DescribeTable("Should take only a float for a port with a scale",
+		DescribeTable("Should take only a float for an input with a scale",
 			func(
 				ctx SpecContext,
 				store func() config.Store,
 				variant, port string,
-				count int,
 			) {
 				found := MustSucceed(slots(ctx, store(), stand, map[string]any{
 					"type": variant, "key": "a", "port": port,
 					"scale": MustSucceed(scaletestutil.Create(ctx, db, scales, "V")),
 				}))
-				Expect(found).To(HaveLen(count))
-				for _, s := range found {
-					Expect(s.DataType).To(Equal(telem.Float64T))
-					Expect(s.Accepts).To(Equal(config.FloatTypes()))
-					Expect(s.Converts).To(BeFalse())
-				}
+				Expect(found).To(HaveLen(1))
+				Expect(found[0].DataType).To(Equal(telem.Float64T))
+				Expect(found[0].Accepts).To(Equal(config.FloatTypes()))
+				Expect(found[0].Converts).To(BeFalse())
 			},
 			Entry("analog input", func() config.Store { return svc.Read },
-				"analog", "AIN0", 1),
+				"analog", "AIN0"),
 			Entry("thermocouple", func() config.Store { return svc.Read },
-				"thermocouple", "AIN0", 1),
-			Entry("analog output", func() config.Store { return svc.Write },
-				"analog", "DAC0", 2),
+				"thermocouple", "AIN0"),
+		)
+
+		It(
+			"Should make float64 channels for an output with a scale, and take any number",
+			func(ctx SpecContext) {
+				found := MustSucceed(slots(ctx, svc.Write, stand, map[string]any{
+					"type": "analog", "key": "a", "port": "DAC0",
+					"scale": MustSucceed(scaletestutil.Create(ctx, db, scales, "V")),
+				}))
+				Expect(found).To(HaveLen(2))
+				for _, s := range found {
+					Expect(s.DataType).To(Equal(telem.Float64T))
+					Expect(s.Accepts).To(Equal(config.AnalogTypes()))
+					Expect(s.AnyKind).To(BeTrue())
+				}
+			},
 		)
 
 		It("Should return the channel of each input, then its raw readings", func(
@@ -416,6 +427,10 @@ var _ = Describe("Service", func() {
 				To(Equal([]string{"stand_DIO4_cmd", "stand_DIO4_state", "heat", "heat_now"}))
 			Expect(found[0].Path).To(Equal([]string{"channels", "a", "cmd_channel"}))
 			Expect(found[1].Path).To(Equal([]string{"channels", "a", "state_channel"}))
+			Expect(found[0].NamePosition).
+				To(Equal([]string{"channels", "0", "cmd_channel_name"}))
+			Expect(found[1].NamePosition).
+				To(Equal([]string{"channels", "0", "state_channel_name"}))
 			Expect(found[1].Entry).To(Equal("DIO4"))
 			Expect(found).To(HaveEach(HaveField("Exclusive", BeTrue())))
 			Expect(found[0].DataType).To(Equal(telem.Uint8T))

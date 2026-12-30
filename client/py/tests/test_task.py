@@ -108,9 +108,13 @@ def _commanding_client(
         )
     )
     username = str(uuid4())
-    create_user(client, username, "command", role.key)
+    create_user(client, username, "synnax-password", role.key)
     return sy.Synnax(
-        host=HOST, port=PORT, username=username, password="command", insecure=True
+        host=HOST,
+        port=PORT,
+        username=username,
+        password="synnax-password",
+        insecure=True,
     )
 
 

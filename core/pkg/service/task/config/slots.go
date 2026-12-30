@@ -51,7 +51,8 @@ type Slot struct {
 	// type that Accepts lacks, and still sets a stored one to DataType.
 	Converts bool
 	// AnyKind is whether the task starts with a channel of any kind in the slot, also
-	// one that holds no numbers. A deploy then refuses no channel for its data type.
+	// one that holds no numbers. A deploy then keeps the data type of each channel,
+	// and refuses none for it.
 	AnyKind bool
 	// KeepsType is whether a deploy never changes the data type of the channel in the
 	// slot, and refuses each type that Accepts lacks, as for a command.
@@ -174,8 +175,7 @@ func (s *Service[T, E]) Slots(
 }
 
 // NameField returns the field that stores the name of a new channel, for an entry with
-// a
-// name beside each channel field: "name" for "channel", and "cmd_channel_name" for
+// a name beside each channel field: "name" for "channel", and "cmd_channel_name" for
 // "cmd_channel".
 func NameField(field string) string {
 	if field == "channel" {

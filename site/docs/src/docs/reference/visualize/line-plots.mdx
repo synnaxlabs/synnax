@@ -71,7 +71,14 @@ field to open the range picker:
   - a start alone, such as `1h ago` or `yesterday 1pm`, to show the hour after it. The
     hour stops at now.
   - an hour, day, week, or month, such as `this hour`, `last friday`, or `last week`, to
-    show all of it.
+    show all of it. `last night`, `this weekend`, `q1 2026`, and `first week of june`
+    work too. A morning starts at 06:00, an afternoon at 12:00, and an evening at 18:00.
+    A night is from 18:00 to 06:00.
+
+  A day of the week, or a date with no year, is the last one that started before now. On
+  a Wednesday, `monday` is two days ago and `friday` is last week. On a Monday, `monday`
+  is today. To name a time to come, type `next monday` or the year.
+
 - **A range** -> click a range to show its data. The list holds every range, newest
   first, and the search field finds a range by name. You can also drag a range from the
   ranges toolbar onto the field.
@@ -267,6 +274,10 @@ The buttons in the top right of the plot set what a drag does: **Zoom** (<Icon.Z
 On macOS, use **Cmd** for **Ctrl** and **Option** for **Alt**. Press **Esc** to cancel a
 drag. To reset the zoom, you can also click <Icon.Expand />.
 
+When you zoom or pan a live plot, it follows the newest data only while the newest data
+is in view. If it is not in view, the plot stays on the times that you chose, and new
+data keeps recording. To follow the newest data again, reset the zoom or pan back to it.
+
 To stop a live plot from moving, click <Icon.Pause /> or press **H**. Click <Icon.Play
 /> or press **H** again to resume. When you resume, the plot resets its zoom.
 
@@ -315,11 +326,10 @@ in place.
 
 ## Add a rule
 
-A rule is a horizontal line at a fixed value, such as a pressure limit. The **Rules**
-tab calls rules "annotations".
+A rule is a horizontal line at a fixed value, such as a pressure limit.
 
 1. Open the component toolbar and select the **Rules** tab.
-2. Click **Create annotation**. When the tab shows a rule, click <Icon.Add /> instead.
+2. Click **Create rule**. When the tab shows a rule, click <Icon.Add /> instead.
 3. Set the label, the value, the axis, and the color.
 
 To move a rule, drag it on the plot.
@@ -400,13 +410,13 @@ channel draws the first sample of each group.
 
 ### Axes
 
-| Field                 | Default   | Description                                                    |
-| --------------------- | --------- | -------------------------------------------------------------- |
-| Lower and upper bound | Automatic | The limits of the axis. Click the auto button to fit the data. |
-| Tick spacing          | 75        | The space between ticks in pixels, from 1 to 200.              |
-| Label                 | None      | The title of the axis.                                         |
-| Label direction       | Vertical  | The direction of the title. Y-axes only.                       |
-| Label size            | Small     | The size of the title.                                         |
+| Field                 | Default   | Description                                                                             |
+| --------------------- | --------- | --------------------------------------------------------------------------------------- |
+| Lower and upper bound | Automatic | The limits of the axis. Click the auto button to fit the data.                          |
+| Tick spacing          | 75        | The space between ticks in pixels, up to 200. The least is 50 on X1 and 15 on a Y-axis. |
+| Label                 | None      | The title of the axis.                                                                  |
+| Label direction       | Vertical  | The direction of the title. Y-axes only.                                                |
+| Label size            | Small     | The size of the title.                                                                  |
 
 ### Properties
 
@@ -455,8 +465,9 @@ The time range has no data for the channels.
 <Problem.Body>
 <Problem.Cause>
 
-No new samples arrive. A live plot moves only when new samples arrive, and it stays on
-the newest samples that the channels hold.
+No new samples arrive, or the newest data is not in view. A live plot moves only when
+new samples arrive. A plot that you zoomed or panned away from the newest data stays on
+its times.
 
 </Problem.Cause>
 <Problem.Fix>

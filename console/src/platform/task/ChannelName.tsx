@@ -183,7 +183,7 @@ const Unbound = ({ namePath, defaultName, icon, skipped, ...rest }: UnboundProps
     return (
       <Message
         variant="error"
-        message={strings.capitalize(field.status.message)}
+        message={strings.startSentence(field.status.message)}
         description="Rename the channel, then deploy the task."
       >
         {lead(

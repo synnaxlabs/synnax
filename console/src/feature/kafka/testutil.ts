@@ -8,12 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import { type kafka, rack, type Synnax, type task } from "@synnaxlabs/client";
+import { startRackHeartbeat } from "@synnaxlabs/client/testutil";
 import type { json, payload } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { onTestFinished } from "vitest";
 
 import { Cluster } from "@/feature/kafka/cluster";
-import { startRackHeartbeat } from "@/platform/device/testutil";
 
 /** Creates a Kafka cluster on a new rack that runs Kafka, on the live Core. */
 export const createKafkaCluster = async (

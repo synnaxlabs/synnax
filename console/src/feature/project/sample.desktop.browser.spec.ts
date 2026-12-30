@@ -12,12 +12,16 @@ import {
   type lineplot,
   type panel,
   project,
-  rack,
+  type rack,
   type schematic,
   task,
   TimeStamp,
 } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import {
+  createTestClient,
+  type RackReport,
+  startRackHeartbeat,
+} from "@synnaxlabs/client/testutil";
 import { id, type timer } from "@synnaxlabs/x";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
@@ -405,18 +409,17 @@ const openDriver = async (integrations: rack.Integration[] = ["arc"]) => {
   };
   // The read fails once the spec closes the stream.
   const done = run().catch(() => {});
-  /** Writes the status of the rack, as a heartbeat does. */
+  let stopReports = async (): Promise<void> => {};
+  /** Reports the status of the rack until the next report or the close. */
   const report = async (
-    stat: Partial<rack.Status> & { details: rack.StatusDetails },
+    stat: Partial<RackReport> & Pick<RackReport, "details">,
   ): Promise<void> => {
+    await stopReports();
     running = stat.details.running;
-    await client.statuses.set({
-      name: r.name,
+    stopReports = await startRackHeartbeat(client, r, {
       variant: "success",
       message: "Driver is running",
-      time: TimeStamp.now(),
       ...stat,
-      owner: rack.resourceID(r.key),
     });
   };
   return {
@@ -428,6 +431,7 @@ const openDriver = async (integrations: rack.Integration[] = ["arc"]) => {
     close: async () => {
       commands.close();
       await done;
+      await stopReports();
     },
   };
 };
