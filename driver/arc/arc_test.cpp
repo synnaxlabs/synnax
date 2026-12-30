@@ -5596,6 +5596,12 @@ public:
         this->next = std::move(frame);
     }
 
+    /// @returns true once a streamer read the last frame of push.
+    [[nodiscard]] bool taken() const {
+        std::lock_guard lock(this->mu);
+        return this->next.empty();
+    }
+
     /// @brief makes each later channel set wait for release.
     void hold() {
         std::lock_guard lock(this->mu);
@@ -6943,5 +6949,38 @@ TEST_F(OutageTest, AppliesEditMadeDuringOutage) {
         std::chrono::seconds(10),
         std::chrono::milliseconds(50)
     );
+}
+
+/// @brief it should skip a change series that does not hold the data type of its
+/// channel, and reload on the next change.
+TEST_F(OutageTest, SkipsChangeOfAnotherDataType) {
+    const auto a = this->create_channel("a", x::telem::FLOAT32_T);
+    const auto out = this->create_channel("out", x::telem::FLOAT32_T);
+    const auto scaled = this->create_calculated("scaled", a.name + " * 2");
+    const auto channel_set = ASSERT_NIL_P(
+        this->client->channels.retrieve(synnax::channel::SET_CHANNEL)
+    );
+    const auto watch = std::make_shared<HeldSetStreamerFactory>();
+    const auto task = this->create_task(
+        scaled.name + " -> " + out.name,
+        ::arc::runtime::wasm::DEFAULT_LOOP_BUDGET,
+        watch
+    );
+    this->start(*task);
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    wait_out_open_reload();
+    this->set_expression(scaled, a.name + " * 10");
+    watch->push(x::telem::Frame(channel_set.key, x::telem::Series(1.0)));
+    ASSERT_EVENTUALLY_TRUE(watch->taken());
+    watch->push(
+        x::telem::Frame(
+            channel_set.key,
+            x::telem::Series(x::json::json{{"key", scaled.key}})
+        )
+    );
+    ASSERT_EVENTUALLY_TRUE([&] {
+        this->publish(a.key, 1.0f);
+        return this->wrote(out.key, 10.0f);
+    }());
 }
 }
