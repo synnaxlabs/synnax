@@ -15,7 +15,8 @@
 }
 
 /* Lets a long name fade instead of pushing the enabled switch out of the item. */
-.console-list-channel-item__channel {
+.console-list-channel-item__channel,
+.console-list-channel-item__name {
     min-width: 0;
 }
 

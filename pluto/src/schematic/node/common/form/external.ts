@@ -22,5 +22,4 @@ export * from "@/schematic/node/common/form/Scale";
 export * from "@/schematic/node/common/form/Size";
 export * from "@/schematic/node/common/form/States";
 export * from "@/schematic/node/common/form/StrokeWidth";
-export * from "@/schematic/node/common/form/Text";
 export * from "@/schematic/node/common/form/Units";

@@ -38,13 +38,11 @@ class RetrieveResponse;
 }
 
 namespace service::channel::pb {
-class CommandStatePair;
 class Where;
 }
 
 namespace synnax::channel {
 
-struct CommandStatePair;
 struct Where;
 struct Channel;
 struct Cursor;
@@ -58,24 +56,10 @@ constexpr const char *ORDER_FIELD_NAME = "name";
 /// key, or a key of v0.62, holds a node in its first 12 bits.
 using Key = std::uint32_t;
 
+/// @brief UnitKey is the number of a unit in the units of its channel.
+using UnitKey = std::uint16_t;
+
 using Name = std::string;
-
-/// @brief CommandStatePair is the pair of channels that writes to one port.
-struct CommandStatePair {
-    /// @brief command is the channel that commands the port.
-    Key command = 0;
-    /// @brief state is the channel that holds the state of the port.
-    std::optional<Key> state;
-
-    static CommandStatePair parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::channel::pb::CommandStatePair;
-    [[nodiscard]] std::pair<::service::channel::pb::CommandStatePair, x::errors::Error>
-    to_proto() const;
-    static std::pair<CommandStatePair, x::errors::Error>
-    from_proto(const ::service::channel::pb::CommandStatePair &pb);
-};
 
 /// @brief Where is a filter that selects channels.
 struct Where {
@@ -166,6 +150,9 @@ struct Channel {
     std::optional<std::string> path;
     /// @brief description is free text that says what the channel holds.
     std::string description = "";
+    /// @brief unit is the unit of new samples and of reads, such as psi. Empty means no
+    /// unit.
+    std::string unit = "";
 
     static Channel parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

@@ -21,15 +21,14 @@ import { Channel } from "@/channel";
 import { CSS } from "@/css";
 import { Edge } from "@/schematic/edge";
 import { Lens } from "@/schematic/lens";
-import { Node } from "@/schematic/node";
-import { Problem } from "@/schematic/problem";
 import { useAllEdges } from "@/schematic/queries";
+import { Problem } from "@/vis/problem";
 
 // A pipe with no straight stretch this long is a stub. The indicator of a symbol at its
 // end speaks for it.
 const STUB = 60;
 
-type Reports = ReturnType<typeof Node.Indicator.useReports>;
+type Reports = ReturnType<typeof Problem.useReports>;
 
 interface Stretch {
   length: number;
@@ -65,12 +64,12 @@ const PipeIndicator = memo(
     const keys = edges.map(({ key }) => key);
     const faded = Lens.useFadedKeys(keys);
     const reasons = Problem.useCauses().flatMap((cause) => {
-      const line = cause.symbols.find((symbol) => symbol.pipe === pipe);
+      const line = cause.parts.find(({ group }) => group === pipe);
       if (line == null) return [];
-      return <Problem.Reason key={cause.key} cause={cause} nodeKey={line.key} />;
+      return <Problem.Reason key={cause.key} cause={cause} part={line.key} />;
     });
     const lost = keys.flatMap((key) => reports.get(key) ?? []);
-    const badges = lost.map(Node.Indicator.badgesOf);
+    const badges = lost.map(Problem.badgesOf);
     return (
       <Tooltip.Dialog hide={!explained || reasons.length === 0}>
         <Flex.Box y>{reasons}</Flex.Box>
@@ -84,7 +83,7 @@ const PipeIndicator = memo(
           {lost.some(({ deleted }) => deleted) ? (
             <Badge.Badge>{Channel.DELETED_TEXT}</Badge.Badge>
           ) : (
-            <Node.Indicator.Badges
+            <Problem.Badges
               stale={badges.some(({ stale }) => stale)}
               unknown={badges.some(({ unknown }) => unknown)}
             />
@@ -105,6 +104,11 @@ const Placed = ({ pipes, reports, explained }: PlacedProps): ReactElement => {
   const store = Edge.Lines.useStore("Schematic.PipeIndicators");
   const lines = useSyncExternalStore(store.subscribe, store.get);
   const byKey = new Map(lines.map((line) => [line.key, line]));
+  // A symbol with no channel reports too, but its indicator speaks for no lost data.
+  const isLost = (key: string): boolean => {
+    const report = reports.get(key);
+    return report != null && (report.deleted || Problem.isShown(report));
+  };
   return (
     <EdgeLabelRenderer>
       {[...pipes].map(([pipe, edges]) => {
@@ -112,7 +116,7 @@ const Placed = ({ pipes, reports, explained }: PlacedProps): ReactElement => {
           edges.flatMap((edge) => byKey.get(edge.key) ?? []),
         );
         const isBesideLost = edges.some(
-          ({ source, target }) => reports.has(source.node) || reports.has(target.node),
+          ({ source, target }) => isLost(source.node) || isLost(target.node),
         );
         if (length === 0 || (length < STUB && isBesideLost)) return null;
         return (
@@ -143,11 +147,11 @@ export interface PipeIndicatorsProps {
 export const PipeIndicators = ({
   explained,
 }: PipeIndicatorsProps): ReactElement | null => {
-  const reports = Node.Indicator.useReports();
+  const reports = Problem.useReports();
   const edges = useAllEdges();
   const pipes = new Map<string, schematic.Edge[]>();
   for (const edge of edges) {
-    const pipe = reports.get(edge.key)?.pipe;
+    const pipe = reports.get(edge.key)?.group;
     if (pipe != null) map.getOrInsert(pipes, pipe, () => []).push(edge);
   }
   if (pipes.size === 0) return null;

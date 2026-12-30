@@ -9,7 +9,7 @@
 
 import "@/platform/channel/Chooser.css";
 
-import type { channel, group, resource } from "@synnaxlabs/client";
+import type { channel, group, resource, Synnax as Client } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Component } from "@synnaxlabs/lyra/component";
 import { context } from "@synnaxlabs/lyra/context";
@@ -21,8 +21,8 @@ import { List } from "@synnaxlabs/lyra/list";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tree } from "@synnaxlabs/lyra/tree";
-import { Channel, type Flux, Group, Resource, Synnax } from "@synnaxlabs/pluto";
-import { destructor, search } from "@synnaxlabs/x";
+import { Channel, Flux, Group, Resource, Synnax } from "@synnaxlabs/pluto";
+import { destructor, search, sleep, TimeSpan } from "@synnaxlabs/x";
 import {
   type MouseEvent,
   type PropsWithChildren,
@@ -55,6 +55,7 @@ import { CSS } from "@/platform/css";
 
 const B = "channel-chooser";
 const LINE_HEIGHT = 30;
+const RETRY_WAIT = TimeSpan.seconds(2);
 
 const EVERY_FOLDER = { where: FOLDERS };
 const NO_CHANNELS: channel.Channel[] = [];
@@ -63,20 +64,61 @@ const NO_PROJECTS: resource.Resource[] = [];
 
 /** What a {@link Chooser} chooses from: channels in the tree of their folders. */
 export interface Choices {
-  /** Absent until the channels load. */
+  /**
+   * Absent until the channels load. The first tree is never one that an earlier chooser
+   * left behind, so a caller can take its first choice from it.
+   */
   root?: Branch;
-  /** Why the channels did not load. */
+  /** Why the channels did not load. It goes when a later read works. */
   error?: Flux.ErrorResult["status"];
 }
 
+/** The last read of the lists behind the choices. */
+interface ChoicesRead extends Pick<Choices, "error"> {
+  client: Client;
+  query: Channel.ListQuery;
+}
+
+const isReadOf = (
+  read: ChoicesRead | undefined,
+  client: Client | null,
+  query: Channel.ListQuery,
+): read is ChoicesRead => read?.client === client && read.query === query;
+
 /** Retrieves the channels of the query with the folders that hold them. */
 export const useChoices = (query: Channel.ListQuery): Choices => {
+  const client = Synnax.use();
+  const [read, setRead] = useState<ChoicesRead>();
+  useAsyncEffect(
+    async (signal) => {
+      if (client == null) return;
+      while (!signal.aborted) {
+        let error: Choices["error"];
+        try {
+          await Promise.all([
+            Channel.retrieveList(client, query),
+            client.groups.watch(EVERY_FOLDER).retrieve(),
+          ]);
+        } catch (exc) {
+          error = Flux.errorResult("retrieve channels", exc).status;
+        }
+        if (signal.aborted) return;
+        setRead({ client, query, error });
+        if (error == null) return;
+        await sleep.sleep(RETRY_WAIT);
+      }
+    },
+    [client, query],
+  );
   const channels = Channel.useResultList(query);
   const folders = Group.useResultList(EVERY_FOLDER);
   const ids = projectIDs(channels.data ?? NO_CHANNELS, folders.data ?? NO_FOLDERS);
   const projects = Resource.useResultMultiple(ids.length === 0 ? null : { ids });
   if (channels.variant === "error") return { error: channels.status };
   if (folders.variant === "error") return { error: folders.status };
+  // A list that nobody watched for a while starts with an old answer.
+  if (!isReadOf(read, client, query)) return {};
+  if (read.error != null) return { error: read.error };
   if (channels.data == null || folders.data == null) return {};
   const names = new Map(
     (projects.data ?? NO_PROJECTS).map(({ key, name }) => [key, name]),

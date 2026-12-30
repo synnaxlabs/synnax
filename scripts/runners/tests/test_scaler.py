@@ -367,10 +367,10 @@ class TestScaler:
         self, client: Client, tmp_path: Path
     ) -> None:
         registry = RunnerRegistry(tmp_path / "registry.json")
-        registry.add({A: LABELS})
+        registry.add({A: LABELS}, found={})
         gh = github(Server(Clock()))
         listed, seen = gh.runner_status()
-        registry.add(seen)
+        registry.add(seen, found={})
         labels = registry.labels()
         found = {"i-0aaa": instance("stopped")}
         status = fleet_status(listed, labels=labels, found=found)
