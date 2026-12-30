@@ -125,8 +125,8 @@ keeps the select.
   border, such as a text select or a button group, gets red text. Grid cells and field
   rows in dialogs keep the hover. Two rows show the whole message under the field
   instead, and grow by its lines: a row that creates a record, such as a secret, and the
-  header row of a task form, with its rates. A message under a rate leaves out the name
-  that the label shows: "Must be at least 0".
+  header row of a task form, with its rates and other numbers. A message under one of
+  these numbers leaves out the name that the label shows: "Must be at least 0".
 - A line under a pair of fields can explain the pair as a whole, such as "The task sends
   (value − offset) ÷ scale." under the Scale and Offset of a commanded write field. It
   starts at the first control.

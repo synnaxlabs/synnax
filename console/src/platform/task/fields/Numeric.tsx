@@ -15,7 +15,7 @@ import type { ReactElement } from "react";
 
 export interface NumericProps extends Pick<
   Form.NumericFieldProps,
-  "path" | "className" | "inputProps"
+  "path" | "className" | "inputProps" | "helpText"
 > {
   label: string;
 }
@@ -44,6 +44,7 @@ export const Numeric = ({
   path: target,
   className,
   inputProps,
+  helpText,
 }: NumericProps): ReactElement => {
   const path = target as deep.Target<number>;
   const field = Form.useField(path);
@@ -55,7 +56,7 @@ export const Numeric = ({
       label={label}
       className={className}
       status={variant}
-      helpText={shorten(message, names)}
+      helpText={message === "" ? helpText : shorten(message, names)}
       padHelpText
     >
       <Input.Numeric

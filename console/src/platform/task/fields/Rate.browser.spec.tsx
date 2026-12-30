@@ -27,7 +27,7 @@ import {
   getLabeledInput,
 } from "@/testutil";
 
-const { ExecutionRate, SampleRate, StateUpdateRate, StreamRate } = Task.Fields;
+const { ExecutionRate, Numeric, SampleRate, StateUpdateRate, StreamRate } = Task.Fields;
 
 const LONG = "USB-6289 may not sample 3 channels faster than 333,333 Hz";
 
@@ -119,6 +119,21 @@ describe("fields.Rate", () => {
     const message = "must be less than or equal to 50";
     act(() => form.current?.setStatus(path, { variant: "error", message }));
     await expectFieldStatus("Stream rate", "error", "Must be at most 50");
+  });
+
+  it("should show an error in place of the help text", async () => {
+    await renderInTaskForm(
+      <Numeric label="Authority" path="config.authority" helpText="Who wins" />,
+      {
+        values: { config: { authority: 5 } },
+        schema: z.object({ config: z.object({ authority: numberZ.max(255) }) }),
+      },
+    );
+    expect(helpOf("Authority").textContent).toBe("Who wins");
+    commitFieldInput(findFieldInput(), "256");
+    await expectFieldStatus("Authority", "error", "Must be at most 255");
+    commitFieldInput(findFieldInput(), "5");
+    await waitFor(() => expect(helpOf("Authority").textContent).toBe("Who wins"));
   });
 
   it("should show a warning in full under the field", async () => {
