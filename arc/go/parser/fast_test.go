@@ -254,13 +254,12 @@ func endsOperand(back [2]int) bool {
 
 // exactParse parses src with plain SLL prediction, and again with LL prediction when
 // SLL reports an error: the parse before the fast parse. It returns the tree and the
-// syntax errors. Without breaks, each line that starts with '-' or '[' continues the
-// line above where it can.
-func exactParse(
-	src string,
-	rule func(*parser.ArcParser) antlr.ParseTree,
-	breaks bool,
-) (antlr.ParseTree, []string) {
+// syntax errors. It puts no break before a write, so each line that starts with '-' or
+// '[' continues the line above where it can.
+func exactParse(src string, rule func(*parser.ArcParser) antlr.ParseTree) (
+	antlr.ParseTree,
+	[]string,
+) {
 	errs := &syntaxErrors{}
 	lexer := parser.NewLexer(src, parser.Config{})
 	lexer.RemoveErrorListeners()
@@ -269,9 +268,6 @@ func exactParse(
 	stream.Fill()
 	markCallParens(stream.GetAllTokens())
 	parser.MarkStructBraces(stream.GetAllTokens())
-	if breaks {
-		parser.MarkWriteBreaks(stream.GetAllTokens())
-	}
 	sll := &syntaxErrors{}
 	p := parser.NewArcParser(stream)
 	p.RemoveErrorListeners()
@@ -345,7 +341,7 @@ func diagnosticStrings(diag *diagnostics.Diagnostics) []string {
 // exact parse.
 func expectSameAsExact(e entry, src string) {
 	GinkgoHelper()
-	want, wantErrs := exactParse(src, e.parser, true)
+	want, wantErrs := exactParse(src, e.parser)
 	tree, diag := e.parse(src)
 	// A space before a paren ends the parse before the fast parse and the exact one.
 	if diag != nil && (*diag)[0].Code == codes.ParenSpacing.Code {
@@ -354,8 +350,8 @@ func expectSameAsExact(e entry, src string) {
 	if diag != nil && (*diag)[0].Code == codes.BraceSpacing.Code {
 		return
 	}
-	// The parser reports this after the parse.
-	if diag != nil && strings.Contains((*diag)[0].Message, "this value has no effect") {
+	// The exact parse knows no break before a write.
+	if lineWrite.MatchString(src) && (diag != nil || holdsBreak(tree)) {
 		return
 	}
 	if diag != nil {
@@ -396,6 +392,17 @@ func specSources() []string {
 	return sources
 }
 
+// lineWrite matches a line that starts with '-' or '[' before a '->'.
+var lineWrite = regexp.MustCompile(`\n\s*[-\[][\s\S]*->`)
+
+// holdsBreak reports whether tree holds a break before a write.
+func holdsBreak(tree antlr.Tree) bool {
+	if leaf, ok := tree.(antlr.TerminalNode); ok {
+		return leaf.GetSymbol().GetTokenType() == parser.ArcParserWRITE_BREAK
+	}
+	return slices.ContainsFunc(tree.GetChildren(), holdsBreak)
+}
+
 // holdsWrite reports whether tree holds a write in a function body.
 func holdsWrite(tree antlr.Tree) bool {
 	if stmt, ok := tree.(parser.IStatementContext); ok && stmt.ARROW() != nil {
@@ -409,16 +416,23 @@ var _ = Describe("Write breaks", func() {
 		compared := 0
 		for _, src := range specSources() {
 			for _, e := range entries {
-				want, errs := exactParse(src, e.parser, false)
+				want, errs := exactParse(src, e.parser)
 				if len(errs) > 0 || holdsWrite(want) {
 					continue
 				}
+				got, diag := e.parse(src)
+				if diag != nil && ((*diag)[0].Code == codes.ParenSpacing.Code ||
+					(*diag)[0].Code == codes.BraceSpacing.Code) {
+					continue
+				}
 				compared++
-				got, errs := exactParse(src, e.parser, true)
-				Expect(errs).To(BeEmpty(), "%s: %q", e.name, src)
-				Expect(
-					treeString(got),
-				).To(Equal(treeString(want)), "%s: %q", e.name, src)
+				Expect(diag).To(BeNil(), "%s: %q", e.name, src)
+				Expect(treeString(got)).To(
+					Equal(treeString(want)),
+					"%s: %q",
+					e.name,
+					src,
+				)
 			}
 		}
 		Expect(compared).To(BeNumerically(">", 500))
