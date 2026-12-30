@@ -24,6 +24,7 @@ describe("serverZ", () => {
   it("should parse a server and apply the defaults", () => {
     expect(websocket.server.serverZ.parse(SERVER)).toEqual({
       ...SERVER,
+      handle: "",
       transport: { type: "tls", serverTrust: { type: "system_roots" } },
       path: "",
       query: [],
