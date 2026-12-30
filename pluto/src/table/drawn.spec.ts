@@ -8,17 +8,15 @@
 // included in the file licenses/APL.txt.
 
 import { table } from "@synnaxlabs/client";
-import { type direction, xy } from "@synnaxlabs/x";
-import { renderHook } from "@testing-library/react";
+import type { direction } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { after } from "@/table/after";
 import { Borders } from "@/table/borders";
-import { useDrawn } from "@/table/drawn";
-import { formatOf, setCellFillColor } from "@/table/format";
-import { Frozen } from "@/table/frozen";
+import { setCellFillColor } from "@/table/format";
 import { Merge } from "@/table/merge";
 import { Move } from "@/table/move";
+import { drawnOf } from "@/table/testutil";
 
 const LINE: table.Line = {
   style: "solid",
@@ -53,35 +51,6 @@ const FILLED = after(
   }),
 );
 
-type Moves = Partial<Record<direction.Direction, Move.Plan>>;
-
-const strokesOf = (t: table.Table, { x, y }: Moves = {}): Borders.Strokes => {
-  const sizes = {
-    x: t.columns.map(({ size }) => size),
-    y: t.rows.map(({ size }) => size),
-  };
-  const view = { width: 0, height: 0 };
-  const place = { sizes, count: xy.ZERO, view, inset: 0 };
-  const { result } = renderHook(() =>
-    useDrawn({
-      ...place,
-      formats: formatOf(t),
-      columns: t.columns.map(({ key }) => key),
-      merges: Merge.mergesOf(t),
-      frozen: Frozen.construct(place),
-      scrolled: { x: false, y: false },
-      scroll: { subscribe: () => () => {}, get: () => xy.ZERO },
-      offset: xy.ZERO,
-      gridlines: true,
-      indicators: true,
-      radius: 0,
-      movedRows: y ?? null,
-      movedColumns: x ?? null,
-    }),
-  );
-  return result.current.strokes;
-};
-
 describe("useDrawn", () => {
   it.each<[string, direction.Direction, Pick<Move.Plan, "indices" | "to">]>([
     ["the first column of a merged cell in it", "x", { indices: [0], to: 1 }],
@@ -93,7 +62,9 @@ describe("useDrawn", () => {
     for (const t of [BOXED, FILLED]) {
       const plan = { ...move, ...Move.landingOf(t, dir, move) };
       const actions = Merge.settle(t, Move.actionsOf(t, dir, plan));
-      expect(strokesOf(t, { [dir]: plan })).toEqual(strokesOf(after(t, actions)));
+      expect(drawnOf(t, { [dir]: plan }).strokes).toEqual(
+        drawnOf(after(t, actions)).strokes,
+      );
     }
   });
 });

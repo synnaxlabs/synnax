@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { table } from "@synnaxlabs/client";
-import { type direction, location, xy } from "@synnaxlabs/x";
+import { deep, type direction, location, xy } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { Table } from "@/table";
@@ -16,9 +16,11 @@ import { after } from "@/table/after";
 import { Borders } from "@/table/borders";
 import { formatOf } from "@/table/format";
 import { Frozen } from "@/table/frozen";
-import { insert } from "@/table/insert";
+import { ENDS, insert } from "@/table/insert";
 import { Merge } from "@/table/merge";
 import { Move } from "@/table/move";
+import { place } from "@/table/place";
+import { drawnOf } from "@/table/testutil";
 
 const LETTERS = "ABCDEFGH";
 
@@ -104,10 +106,11 @@ const moved = (
   return settled(t, Move.actionsOf(t, dir, { ...move, to: landing }), expected);
 };
 
+const configOf = (value: string): table.Cell["config"] =>
+  table.cellConfigZ.parse({ variant: "text", value });
+
 const setText = (key: string, value: string): table.Action =>
-  table.setCell({
-    cell: { key, config: table.cellConfigZ.parse({ variant: "text", value }) },
-  });
+  table.setCell({ cell: { key, config: configOf(value) } });
 
 const eraseOf = (...cells: string[]): table.Action =>
   table.eraseCells({ cells, template: { variant: "text" } });
@@ -819,71 +822,222 @@ describe("merged cells", () => {
     });
   });
 
-  it("should keep a valid table, and undo to the start, for any mix of edits", () => {
-    // The same numbers on each run, between 0 and 1.
-    let state = 7;
-    const random = (): number => {
-      state = (state * 48271) % 2147483647;
-      return state / 2147483647;
+  describe("any mix of edits", () => {
+    // Returns a function that gives numbers below n, the same on each run.
+    const createBelow = (start: number): ((n: number) => number) => {
+      let state = start * 7919;
+      return (n) => {
+        state = (state * 48271) % 2147483647;
+        return Math.floor((state / 2147483647) * n);
+      };
     };
-    const below = (n: number): number => Math.floor(random() * n);
-    const start = tableOf([
-      ["f:Fuel", "f:", "f:", "o:Ox", "o:"],
-      ["g:Tall", "a", "b", "", "9"],
-      ["g:", "", "h:Box", "h:", ""],
-      ["c", "", "h:", "h:", "sp"],
-    ]);
-    const editOf = (t: table.Table): table.Action[] => {
-      const dir = below(2) === 0 ? "x" : "y";
-      const items = dir === "x" ? t.columns : t.rows;
-      const index = below(items.length);
-      const block = Merge.wholeOf(Merge.mergesOf(t), {
-        start: { x: 0, y: 0 },
-        end: { x: below(t.columns.length), y: below(t.rows.length) },
-      });
-      const cells = Merge.placesIn(t, block).map(({ cell }) => cell.key);
-      switch (below(7)) {
-        case 0:
-          return Merge.settle(t, insert(t, dir, { index, like: index }));
-        case 1:
-          if (items.length < 3) return [];
-          return Merge.settle(t, [
-            dir === "x"
-              ? table.removeCol({ key: items[index].key })
-              : table.removeRow({ key: items[index].key }),
-          ]);
-        case 2: {
-          const move = { indices: [index], to: below(items.length) };
-          const { to } = Move.landingOf(t, dir, move);
-          const actions = Move.actionsOf(t, dir, { ...move, to });
-          expect(Merge.cuts(t, actions)).toBe(false);
-          return Merge.settle(t, actions);
+
+    interface Edit {
+      actions: table.Action[];
+      /** The cells that lose their text on purpose. */
+      lost?: string[];
+      /** The sides of the table where new cells take over the line at its edge. */
+      taken?: location.Outer[];
+      move?: Partial<Record<direction.Direction, Move.Plan>>;
+      /** The lines that a paste brings, by the key of the cell. */
+      pasted?: Map<string, table.Borders>;
+    }
+
+    // Makes random tables and edits. No two texts are the same.
+    const createRandom = (start: number) => {
+      const below = createBelow(start);
+      let count = 0;
+      const nextText = (): string => `t${count++}`;
+      const lines = (): table.Borders =>
+        Object.fromEntries(
+          location.OUTER_LOCATIONS.filter(() => below(4) === 0).map((side) => [
+            side,
+            table.lineZ.parse({ width: 1 + below(3) }),
+          ]),
+        );
+      const fillColor = (): table.Cell["fillColor"] =>
+        below(4) === 0 ? RED : undefined;
+      const placesOf = (t: table.Table): Merge.Place[] => {
+        const [x, y] = [below(t.columns.length), below(t.rows.length)];
+        const end = { x: x + below(3), y: y + below(3) };
+        return Merge.placesIn(t, { start: { x, y }, end });
+      };
+      const cellsOf = (t: table.Table): string[] =>
+        placesOf(t).map(({ cell }) => cell.key);
+
+      const edits: ((t: table.Table, dir: direction.Direction) => Edit)[] = [
+        (t, dir) => {
+          const { length } = dir === "x" ? t.columns : t.rows;
+          const index = below(length + 1);
+          const like = Math.min(index, length - 1);
+          const { first, last } = ENDS[dir];
+          return {
+            actions: insert(t, dir, { index, like, count: 1 + below(2) }),
+            taken: index === 0 ? [first] : index === length ? [last] : [],
+          };
+        },
+        (t, dir) => {
+          const items = dir === "x" ? t.columns : t.rows;
+          if (items.length === 1) return { actions: [] };
+          const { key } = items[below(items.length)];
+          const inIt = [...Merge.placesOf(t).values()].filter(
+            ({ row, column }) => (dir === "x" ? column : row) === key,
+          );
+          const keys = inIt.map(({ cell }) => cell.key);
+          return {
+            actions: [
+              dir === "x" ? table.removeCol({ key }) : table.removeRow({ key }),
+            ],
+            // A merged cell that keeps one of its cells keeps its text.
+            lost: [...Merge.heldIn(Merge.mergesOf(t), keys).keys()].concat(
+              keys.filter((cell) => !Merge.mergesOf(t).has(cell)),
+            ),
+          };
+        },
+        (t, dir) => {
+          const { length } = dir === "x" ? t.columns : t.rows;
+          const indices = Array.from({ length }, (_, i) => i).filter(
+            () => below(3) === 0,
+          );
+          if (indices.length === 0) return { actions: [] };
+          const move = { indices, to: below(length - indices.length + 1) };
+          const plan = { ...move, ...Move.landingOf(t, dir, move) };
+          const actions = Move.actionsOf(t, dir, plan);
+          if (indices.length === 1) expect(Merge.cuts(t, actions)).toBe(false);
+          return { actions, move: { [dir]: plan } };
+        },
+        (t) => {
+          const [key] = cellsOf(t);
+          return { actions: [setText(key, nextText())], lost: [key] };
+        },
+        (t) => {
+          const places = placesOf(t);
+          const merge = below(2) === 0 ? nextText() : undefined;
+          const copies = places.map(({ x, y }, i) => ({
+            x,
+            y,
+            config: configOf(merge != null && i > 0 ? "" : nextText()),
+            borders: lines(),
+            fillColor: fillColor(),
+            merge: places.length > 1 ? merge : undefined,
+            width: 0,
+          }));
+          const keys = places.map(({ cell }) => cell.key);
+          const pasted = new Map(keys.map((key, i) => [key, copies[i].borders]));
+          return { actions: place(t, copies), lost: keys, pasted };
+        },
+        (t) => {
+          const cells = cellsOf(t);
+          const lost = Merge.lostIn(t, cells).map(({ cell }) => cell.key);
+          return { actions: Merge.merge(t, cells), lost };
+        },
+        (t) => ({ actions: Merge.unmerge(t, cellsOf(t).slice(0, 1)) }),
+        (t) => {
+          const lost = Merge.allOf(Merge.mergesOf(t), cellsOf(t));
+          // An erase of all of its cells leaves a table with none.
+          const isAll = lost.length === Merge.placesOf(t).size;
+          return isAll ? { actions: [] } : { actions: [eraseOf(...lost)], lost };
+        },
+      ];
+
+      const width = 3 + below(3);
+      let t = tableOf(
+        Array.from({ length: 2 + below(3) }, () =>
+          Array.from({ length: width }, () => (below(2) === 0 ? "" : nextText())),
+        ),
+      );
+      for (const cell of t.rows.flatMap(({ cells }) => cells))
+        Object.assign(cell, { borders: lines(), fillColor: fillColor() });
+      for (let i = 0; i < 2; i++) t = after(t, Merge.merge(t, cellsOf(t)));
+      const editOf = (t: table.Table): Edit =>
+        edits[below(edits.length)](t, below(2) === 0 ? "x" : "y");
+      return { t, editOf };
+    };
+
+    // The lines along a side of a block, by the row or the column of each.
+    const linesAt = (
+      t: table.Table,
+      { start, end }: Merge.Merged,
+      side: location.Outer,
+    ): Map<string, table.Line | undefined> => {
+      const dir = location.direction(side);
+      const at = side === ENDS[dir].first ? start : end;
+      return new Map(
+        Merge.placesIn(t, { start, end })
+          .filter((place) => place[dir] === at[dir])
+          .map(({ row, column, cell }) => [
+            dir === "x" ? row : column,
+            cell.borders[side],
+          ]),
+      );
+    };
+
+    const expectLinesStay = (
+      t: table.Table,
+      next: table.Table,
+      taken: location.Outer[],
+    ): void => {
+      const after = [...Merge.mergesOf(next).values()];
+      for (const merged of new Set(Merge.mergesOf(t).values())) {
+        const now = after.find(({ mark }) => mark === merged.mark);
+        if (now == null) continue;
+        for (const side of location.OUTER_LOCATIONS) {
+          const old = linesAt(t, merged, side);
+          const dir = location.direction(side);
+          const { length } = dir === "x" ? t.columns : t.rows;
+          const isAtEdge =
+            side === ENDS[dir].first
+              ? merged.start[dir] === 0
+              : merged.end[dir] === length - 1;
+          const [line, ...others] = old.values();
+          const isSame = others.every((other) => deep.equal(other, line));
+          for (const [lane, shown] of linesAt(next, now, side))
+            if (taken.includes(side) && isAtEdge) expect(shown).toBeUndefined();
+            else if (old.has(lane)) expect(shown).toEqual(old.get(lane));
+            else if (isSame) expect(shown).toEqual(line);
         }
-        case 3:
-          return Merge.settle(t, [setText(cells[below(cells.length)], `t${index}`)]);
-        case 4:
-          return Merge.merge(t, cells);
-        case 5:
-          return Merge.unmerge(t, cells.slice(0, 1));
-        default:
-          return block.end.x < t.columns.length - 1 && block.end.y < t.rows.length - 1
-            ? Merge.settle(t, [eraseOf(...cells)])
-            : [];
       }
     };
-    let t = start;
-    const inverses: table.Action[][] = [];
-    for (let i = 0; i < 200; i++) {
-      const { next, inverse } = table.reduceAll(t, editOf(t));
-      expect(table.tableZ.parse(next)).toEqual(next);
-      const merges = Merge.mergesOf(next);
-      for (const { cells } of next.rows)
-        for (const { key, merge } of cells)
-          if (merge != null) expect(merges.has(key)).toBe(true);
-      inverses.push(inverse);
-      t = next;
-    }
-    for (const inverse of inverses.reverse()) t = table.reduceAll(t, inverse).next;
-    expect(t).toEqual(start);
+
+    const textsOf = (t: table.Table, lost: string[] = []): string[] =>
+      t.rows
+        .flatMap(({ cells }) => cells)
+        .filter((cell) => !lost.includes(cell.key) && textOf(cell) !== "")
+        .map(textOf);
+
+    const STARTS = Array.from({ length: 40 }, (_, i) => i + 1);
+    it.each(STARTS)("should keep the merged cells right from start %i", (start) => {
+      const random = createRandom(start);
+      let { t } = random;
+      for (let i = 0; i < 12; i++) {
+        const { actions, lost, taken = [], move, pasted } = random.editOf(t);
+        const encoded = Merge.settle(t, actions).map((a) => table.encode(t, a));
+        const { next, inverse } = table.reduceAll(t, encoded);
+        expect(table.tableZ.parse(next)).toEqual(next);
+        expect(table.reduceAll(next, inverse).next).toEqual(t);
+
+        const merges = Merge.mergesOf(next);
+        const cells = next.rows.flatMap(({ cells }) => cells);
+        const marked = cells.filter(({ merge }) => merge != null);
+        expect(marked.filter(({ key }) => !merges.has(key))).toEqual([]);
+        expect(textsOf(next)).toEqual(expect.arrayContaining(textsOf(t, lost)));
+
+        if (pasted == null) expectLinesStay(t, next, taken);
+        const shown = Borders.shown(next.rows);
+        for (const [key, borders] of pasted ?? [])
+          if (!merges.has(key))
+            expect(Object.keys(shown.get(key) ?? {})).toEqual(
+              expect.arrayContaining(Object.keys(borders)),
+            );
+        if (move != null) {
+          const { strokes, formats } = drawnOf(t, move);
+          expect({ strokes, formats }).toEqual({
+            strokes: drawnOf(next).strokes,
+            formats: formatOf(next),
+          });
+        }
+        t = next;
+      }
+    });
   });
 });
