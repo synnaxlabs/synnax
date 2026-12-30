@@ -417,7 +417,7 @@ var _ = Describe("Layer", func() {
 				HaveField("Message", "Channels exceed the license limit"),
 				HaveField(
 					"Description",
-					ContainSubstring(fmt.Sprintf("limit is %d channels", limit)),
+					ContainSubstring(fmt.Sprintf("Limit is %d channels", limit)),
 				),
 			)))
 		})

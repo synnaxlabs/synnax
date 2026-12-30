@@ -131,7 +131,7 @@ func stageCopy(
 	return codes.AssignmentTarget.Atf(
 		local, "a variable in a stage cannot hold a %s", noun,
 	).WithNote("to run it in this stage, write " + use + ". To go to it by name, " +
-		"declare '" + name + "' at the top level")
+		"declare '" + name + "' at the top level.")
 }
 
 // DeclareStep declares the variable of ctx if ctx declares a step. A sequence calls it
@@ -181,7 +181,7 @@ func declareBodyCopy(ctx context.Context[parser.IVariableDeclarationContext]) bo
 			local.IDENTIFIER().GetText(),
 			name,
 		).WithNote(
-			"a variable names a whole stage or sequence. Use " + name + " in the line",
+			"a variable names a whole stage or sequence. Use " + name + " in the line.",
 		))
 	}
 	if !step {

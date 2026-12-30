@@ -743,7 +743,7 @@ var _ = Describe("Task", func() {
 				Entry(&stat).Exec(ctx, db)).To(Succeed())
 			Expect(stat.Variant).To(BeEquivalentTo("error"))
 			Expect(stat.Message).To(Equal("Failed to configure task"))
-			Expect(stat.Description).To(ContainSubstring("not found"))
+			Expect(stat.Description).To(HavePrefix("Not found"))
 			Expect(stat.Details.Running).To(BeFalse())
 		})
 
@@ -1108,7 +1108,7 @@ var _ = Describe("Task", func() {
 					Entry(&stat).Exec(ctx, db)).To(Succeed())
 				Expect(stat.Variant).To(BeEquivalentTo("error"))
 				Expect(stat.Message).To(Equal("Failed to configure task"))
-				Expect(stat.Description).To(ContainSubstring("not found"))
+				Expect(stat.Description).To(HavePrefix("Not found"))
 				Expect(stat.Details.Running).To(BeFalse())
 			},
 		)

@@ -375,7 +375,7 @@ export class Frame {
       );
     throw new NotFoundError(
       `The frame holds no time for ${name}. The read marked it untimed, or its stamps ` +
-        "are in another frame of the read",
+        "are in another frame of the read.",
     );
   }
 

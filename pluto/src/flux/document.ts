@@ -777,7 +777,7 @@ export const createDocumentForm = <
     const beforeSendRef = useSyncedRef(beforeSend);
     const create = (): DocumentStore<Key, Doc, Query, z.infer<Schema>> => {
       if (client == null)
-        throw new DisconnectedError(`Cannot edit ${name}: no Core connected.`);
+        throw new DisconnectedError(`Cannot edit ${name}: no Core connected`);
       const docs = preprocessed(domain(client), preprocess);
       return new DocumentStore({
         client,

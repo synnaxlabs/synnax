@@ -57,9 +57,41 @@ type bareNamer interface{ BareNames() []string }
 //
 // Within each group, the factories are tried in order. A factory that returns
 // query.ErrNotFound is skipped; any other error is returned immediately.
+//
+// The node does not run in a cycle where one of its computed arguments has no value.
 type CompoundFactory []Factory
 
 func (f CompoundFactory) Create(cfg Config) (Node, error) {
+	n, err := f.createUnguarded(cfg)
+	if err != nil || cfg.State == nil {
+		return n, err
+	}
+	arguments := cfg.State.computedArguments()
+	if len(arguments) == 0 {
+		return n, nil
+	}
+	return &guardedNode{Node: n, arguments: arguments}, nil
+}
+
+// guardedNode runs its node only when each computed argument has a value. Without it, a
+// node of the standard library takes the zero of the argument after a runtime error.
+type guardedNode struct {
+	Node
+	// arguments are the outputs of the nodes that compute the arguments. One is empty
+	// after a runtime error in its node.
+	arguments []*value
+}
+
+func (g *guardedNode) Next(ctx Context) {
+	for _, argument := range g.arguments {
+		if len(argument.data.Data) == 0 {
+			return
+		}
+	}
+	g.Node.Next(ctx)
+}
+
+func (f CompoundFactory) createUnguarded(cfg Config) (Node, error) {
 	n, err := f.create(cfg, func(factory Factory) bool {
 		return moduleOf(factory) == ""
 	})

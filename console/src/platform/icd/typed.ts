@@ -121,7 +121,7 @@ const parseCAN = (text: string): Parsed<icd.Payload> => {
 
 const UNSAFE_INTEGER_ERROR =
   "Integers must be from -9007199254740991 to 9007199254740991. Set a larger one " +
-  "in the ICD editor";
+  "in the ICD editor.";
 
 /** A string, or a number, in the text of a JSON document. */
 const TOKEN = /"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
