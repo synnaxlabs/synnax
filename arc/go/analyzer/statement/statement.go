@@ -518,6 +518,31 @@ func PromoteChannelReadLocals[T antlr.ParserRuleContext](ctx context.Context[T])
 	}
 }
 
+// CheckAssignedReads rejects a new value that reads a channel for a variable that holds
+// a plain value, outside a function. Run it after PromoteChannelReadLocals, so a callee
+// that a later line declares counts.
+func CheckAssignedReads[T antlr.ParserRuleContext](ctx context.Context[T]) {
+	for _, c := range ctx.Scope.Root().Children() {
+		expr, ok := c.AST.(parser.IExpressionContext)
+		if !ok || c.Kind != symbol.KindFunction {
+			continue
+		}
+		assign, ok := expr.GetParent().(parser.IAssignmentContext)
+		if !ok || !synthReadsChannel(ctx, c, expr) {
+			continue
+		}
+		sym, err := c.ResolveName(ctx, parser.AssignmentName(assign))
+		if err != nil || !sym.Type.IsValid() || sym.Type.Kind == types.KindChan {
+			continue
+		}
+		ctx.Diagnostics.Add(codes.LiveValue.Atf(
+			assign, "'%s' holds a value of type %s, which cannot follow a channel",
+			sym.Name, ctx.Constraints.ApplySubstitutions(sym.Type),
+		).WithNote("to write each new value to '" + sym.Name + "', use a flow: `<value> -> " +
+			sym.Name + "`"))
+	}
+}
+
 // synthReadsChannel reports whether synth's expression reads a channel directly,
 // through a callee, or through a reactive local.
 func synthReadsChannel[T antlr.ParserRuleContext](

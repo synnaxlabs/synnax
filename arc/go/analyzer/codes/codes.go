@@ -417,9 +417,9 @@ tank_a := tank{pt = tank_pt}`,
 		Code:     "E3013",
 		Severity: protocol.DiagnosticSeverityError,
 		Message:  "invalid live value",
-		Problem: "Outside a function, a variable with a type such as `f32` gets a " +
-			"value that reads a channel. An `f32` does not change by itself. A " +
-			"variable with no type follows the channel.",
+		Problem: "Outside a function, a variable that holds a plain value, such as an " +
+			"`f32`, gets a value that reads a channel. An `f32` does not change by " +
+			"itself. A variable that `:=` declares with no type follows the channel.",
 		Example: `sequence main() {
     limit f64 := sensor * 2
 }`,

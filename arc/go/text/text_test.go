@@ -3191,7 +3191,7 @@ var _ = Describe("Text", func() {
 					r := count_ch + 1
 					m i64 := 0
 					stage s1 {
-						m = r
+						r -> m
 					}
 				}
 				stage {

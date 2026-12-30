@@ -253,8 +253,10 @@ A variable's kind is inferred from its initializer:
 - **Computed**: an expression that reads no channel (`start := time.now()`,
   `gain := 2 * 3`). It runs once on each entry into its declaring scope, at the same
   moment a literal resets, and the variable holds the result. A later `=` replaces the
-  value until the next entry. At the top level it runs once when the program starts.
-  With `$=` it runs once, on the first entry, and the value persists.
+  value until the next entry. Outside a function, the new value cannot read a channel:
+  `x = raw * 2` fails with `E3013`. The flow `raw * 2 -> x` writes each new value. At
+  the top level it runs once when the program starts. With `$=` it runs once, on the
+  first entry, and the value persists.
 - **Channel read**: a read-only expression over one or more channels
   (`scaled := raw * 2`). It is reactive: when any channel it reads produces new data,
   the variable updates and every flow that reads it re-runs with the new value. A flow

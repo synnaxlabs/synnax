@@ -4029,3 +4029,81 @@ var _ = Describe("A variable with a type that reads a channel", func() {
 		Entry("a `chan` type", "x chan f64 := sensor\n"),
 	)
 })
+
+var _ = Describe("An assignment of a value that reads a channel", func() {
+	const twice = "\nfunc twice() f64 {\n    return sensor * 2\n}\n"
+
+	// analyze returns the diagnostics of source.
+	analyze := func(ctx SpecContext, source string) diagnostics.Diagnostics {
+		GinkgoHelper()
+		root := symbol.NewRoot(nil, append(stl.NewSymbols(),
+			&symbol.Symbol{
+				Name: "sensor", Kind: symbol.KindChannel,
+				Type: types.Chan(types.F64()), ID: 1,
+			},
+			&symbol.Symbol{
+				Name: "other", Kind: symbol.KindChannel,
+				Type: types.Chan(types.F64()), ID: 2,
+			},
+		))
+		aCtx := context.NewRoot(
+			ctx, MustSucceed(parser.Parse(source+twice)), root,
+		)
+		analyzer.AnalyzeProgram(aCtx)
+		return *aCtx.Diagnostics
+	}
+	// inBodies returns the diagnostics of body in a stage and in a sequence.
+	inBodies := func(ctx SpecContext, body string) []diagnostics.Diagnostics {
+		GinkgoHelper()
+		return []diagnostics.Diagnostics{
+			analyze(ctx, "stage hold() {\n"+body+"\n}\n"),
+			analyze(ctx, "sequence main() {\n"+body+"\nstage hold {\n}\n}\n"),
+		}
+	}
+
+	DescribeTable("Should fail for a variable that holds a plain value",
+		func(ctx SpecContext, body string) {
+			for _, d := range inBodies(ctx, body) {
+				Expect(d).To(HaveLen(1), d.String())
+				Expect(d[0].Code).To(Equal(codes.LiveValue.Code))
+				Expect(d[0].Message).To(HaveSuffix(
+					"'x' holds a value of type f64, which cannot follow a channel",
+				))
+				Expect(d[0].Notes[0].Message).To(Equal(
+					"to write each new value to 'x', use a flow: `<value> -> x`",
+				))
+				Expect(d[0].Fixes).To(BeEmpty())
+			}
+		},
+		Entry("with a type", "x f64 := 1\nx = sensor * 2"),
+		Entry("with no type", "x := 1.0\nx = sensor * 2"),
+		Entry("that is computed", "x := 2.0 * 3\nx = sensor * 2"),
+		Entry("that is stateful", "x f64 $= 1\nx = sensor * 2"),
+		Entry("from a channel", "x f64 := 1\nx = sensor"),
+		Entry("from a channel alias", "p := sensor\nx f64 := 1\nx = p"),
+		Entry("from a variable that follows a channel",
+			"p := sensor * 2\nx f64 := 1\nx = p"),
+		Entry("from a function that a later line declares",
+			"x f64 := 1\nx = twice()"),
+	)
+
+	DescribeTable("Should compile",
+		func(ctx SpecContext, body string) {
+			for _, d := range inBodies(ctx, body) {
+				Expect(d.Ok()).To(BeTrue(), d.String())
+			}
+		},
+		Entry("for a variable that follows a channel",
+			"x := sensor * 2\nx = other * 3"),
+		Entry("for a channel alias and another channel", "x := sensor\nx = other"),
+		Entry("for a plain value", "x f64 := 1\ny := 2.0\nx = y * 2"),
+		Entry("for a flow", "x f64 := 1\nsensor * 2 -> x"),
+	)
+
+	It("Should compile in a function", func(ctx SpecContext) {
+		d := analyze(
+			ctx, "func f() f64 {\n    x := 1.0\n    x = sensor * 2\n    return x\n}\n",
+		)
+		Expect(d.Ok()).To(BeTrue(), d.String())
+	})
+})

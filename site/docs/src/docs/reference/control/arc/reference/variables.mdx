@@ -123,6 +123,10 @@ can use the name of a standard library function, such as `min`.
   `invalid assignment: cannot assign to loop variable 'i'`.
 - In a stage or sequence, a flow can also write a variable: `tank_pt -> peak`. Compound
   and indexed assignment work only in a function.
+- In a stage or sequence, `=` cannot give a plain value variable a value that reads a
+  channel. After `peak := 0.0`, `peak = tank_pt * 2` fails with
+  `invalid live value: 'peak' holds a value of type f64, which cannot follow a channel`.
+  Use a flow to write each new value: `tank_pt * 2 -> peak`.
 - `=` on a channel name variable points it at a different channel of the same type. `=`
   on a read-only variable gives it a new expression.
 

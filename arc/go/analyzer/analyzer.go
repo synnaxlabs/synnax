@@ -48,6 +48,7 @@ func AnalyzeProgram(ctx acontext.Context[parser.IProgramContext]) {
 	propagateCallChannels(ctx.CallEdges)
 	statement.PromoteChannelReadLocals(ctx)
 	statement.CheckStatefulInitializers(ctx)
+	statement.CheckAssignedReads(ctx)
 	liftReassignedVarReads(ctx)
 	detectCallCycles(ctx.CallEdges, ctx.TypeMap, ctx.Diagnostics)
 	rejectBodyCallCycles(ctx)

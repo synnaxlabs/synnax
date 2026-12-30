@@ -100,4 +100,17 @@ var _ = Describe("TypedReads", func() {
 		Entry("does not parse", "x f64 := := raw\n"),
 		Entry("has another error", "x f64 := raw * 2\ny := missing + 1\n"),
 	)
+
+	It("Should keep and report an assignment, and remove the types beside it", func(
+		ctx SpecContext,
+	) {
+		got := rewrite(ctx, v1.Source{
+			Text: "stage hold() {\n    x f64 := raw * 2\n    y := 1.0\n" +
+				"    y = raw * 3\n}\n",
+			Form: v1.FormProgram,
+		})
+		Expect(got).To(Equal(v1.Result{
+			Text: "stage hold() {\n    x := raw * 2\n    y := 1.0\n    y = raw * 3\n}\n",
+		}))
+	})
 })

@@ -38,7 +38,10 @@ type TypedReads struct {
 var _ TextRewriter = TypedReads{}
 
 // RewriteAll implements TextRewriter. A text that does not parse, or that has another
-// error, stays as it is, and its result has Parsed false.
+// error, stays as it is, and its result has Parsed false. An assignment of a value that
+// reads a channel to a variable also has no rewrite, since a flow gives other values.
+// It
+// stays, and its result has Parsed false, but the types of the text are removed.
 func (t TypedReads) RewriteAll(ctx context.Context, srcs []Source) ([]Result, error) {
 	w := Rewriter{Ambient: t.Ambient, Modules: t.Modules}
 	results := make([]Result, len(srcs))
@@ -54,12 +57,16 @@ func (t TypedReads) RewriteAll(ctx context.Context, srcs []Source) ([]Result, er
 		if !ok || slices.ContainsFunc(
 			a.Diagnostics.Errors(),
 			func(d diagnostics.Diagnostic) bool {
-				return d.Code != codes.LiveValue.Code || len(d.Fixes) == 0
+				return d.Code != codes.LiveValue.Code
 			},
 		) {
 			results[i].Parsed = false
 			continue
 		}
+		results[i].Parsed = !slices.ContainsFunc(
+			a.Diagnostics.Errors(),
+			func(d diagnostics.Diagnostic) bool { return len(d.Fixes) == 0 },
+		)
 		results[i].Text = text.Rewrite(src.Text, untypeEdits(src.Text, a))
 	}
 	return results, nil
@@ -75,6 +82,9 @@ func untypeEdits(raw string, a Analysis) []text.Edit {
 	}
 	var edits []text.Edit
 	for _, d := range a.Diagnostics.Errors() {
+		if len(d.Fixes) == 0 {
+			continue
+		}
 		for _, e := range d.Fixes[0].Edits {
 			edits = append(edits, text.Edit{
 				Start: offset(e.Range.Start),
