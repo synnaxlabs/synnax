@@ -286,8 +286,8 @@ and both are true in Desktop:
 
 - `Runtime.CORE_EMBEDDED`: The app runs its own Core, so it has no login and no Core to
   pick. The project splash shows no "Log out" action and no connection island.
-- `Runtime.LINKS_DISABLED`: The app opens no `synnax://` links, so a copied link can
-  open nothing. Every copy-link control hides itself.
+- `Runtime.LINKS_DISABLED`: Nobody else can reach the app's Core, so a link to it opens
+  nothing. Every copy-link control hides itself.
 
 Behavior that only `app/` can reach is an input. `Version.Provider` takes a middleware
 that wraps the install of a downloaded update. Desktop stops the Core before the install
