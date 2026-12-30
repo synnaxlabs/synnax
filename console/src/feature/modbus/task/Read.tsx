@@ -174,7 +174,6 @@ const Form: FC = () => (
       contextMenuItems={Task.readChannelContextMenuItem}
       tareable
       listItem={listItem}
-      resolve={null}
       map={map}
       columns={COLUMNS}
       checkable

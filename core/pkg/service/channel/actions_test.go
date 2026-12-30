@@ -48,9 +48,7 @@ var _ = Describe("Actions", Ordered, func() {
 	create := func(ctx context.Context, ch channel.Channel) channel.Channel {
 		GinkgoHelper()
 		ch.Name = UniqueChannelName()
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		Create(ctx, db, svc, &ch)
 		return ch
 	}
 	apply := func(ctx context.Context, key channel.Key, acts ...channel.Action) (

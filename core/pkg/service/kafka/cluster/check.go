@@ -14,7 +14,6 @@ import (
 	"net/netip"
 	"strings"
 
-	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
@@ -45,8 +44,7 @@ func NewBrokerKey(b net.Address) BrokerKey {
 	return k
 }
 
-// validateFields validates c and refuses a broker or read with the natural key of
-// another of its list.
+// validateFields validates c and refuses a broker with the natural key of another.
 func validateFields(c *Cluster) error {
 	if err := c.Validate(); err != nil {
 		return err
@@ -63,26 +61,6 @@ func validateFields(c *Cluster) error {
 			k.Port,
 		)
 		brokers.Add(k)
-	}
-	type read struct {
-		topic, recordKey, pointer string
-		keyed                     bool
-		message                   icd.MessageKey
-	}
-	reads := make(set.Set[read], len(c.Reads))
-	for i, r := range c.Reads {
-		k := read{topic: r.Topic, pointer: r.Pointer, message: r.Message}
-		if r.RecordKey != nil {
-			k.recordKey, k.keyed = *r.RecordKey, true
-		}
-		v.Ternaryf(
-			fmt.Sprintf("reads.%d", i),
-			reads.Contains(k),
-			"duplicates the read of %q from topic %s",
-			r.Pointer,
-			r.Topic,
-		)
-		reads.Add(k)
 	}
 	return v.Error()
 }

@@ -298,7 +298,12 @@ func (re ReadEntry) EncodeOrc(w *orc.Writer) error {
 		w.String(v.Tag)
 		w.Uint32(uint32(v.Channel))
 		w.String(v.Name)
-		w.String(string(v.DataType))
+		if v.DataType != nil {
+			w.Bool(true)
+			w.String(string(*v.DataType))
+		} else {
+			w.Bool(false)
+		}
 		if v.Scale != nil {
 			w.Bool(true)
 			w.Write((*v.Scale)[:])
@@ -394,11 +399,21 @@ func (re *ReadEntry) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 		{
-			rawV, err := r.String()
+			present, err := r.Bool()
 			if err != nil {
 				return err
 			}
-			v.DataType = telem.DataType(rawV)
+			if present {
+				var hv telem.DataType
+				{
+					rawV, err := r.String()
+					if err != nil {
+						return err
+					}
+					hv = telem.DataType(rawV)
+				}
+				v.DataType = &hv
+			}
 		}
 		{
 			present, err := r.Bool()

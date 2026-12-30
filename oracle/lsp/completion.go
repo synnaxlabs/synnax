@@ -44,6 +44,11 @@ var (
 			),
 		},
 		{
+			Label:  "const",
+			Kind:   protocol.CompletionItemKindKeyword,
+			Detail: protocol.NewOptional("Declare a list of constant values"),
+		},
+		{
 			Label:  "import",
 			Kind:   protocol.CompletionItemKindKeyword,
 			Detail: protocol.NewOptional("Import another schema file"),

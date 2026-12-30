@@ -147,7 +147,6 @@ const Form: FC = () => {
       }
       tareable
       contextMenuItems={Task.readChannelContextMenuItem}
-      resolve={null}
       ports={ports}
     />
   );

@@ -36,7 +36,6 @@ import { assertPasses, checkConfig } from "@/platform/task/check";
 import { Controls } from "@/platform/task/controls";
 import { isFailureCurrent, useDeploys } from "@/platform/task/deploys";
 import { Rack } from "@/platform/task/Rack";
-import { bindRawChannels, type ReadInput } from "@/platform/task/rawReadings";
 import {
   ConfigFieldError,
   fieldErrorsZ,
@@ -177,11 +176,6 @@ export interface WrapFormParams<S extends task.Schemas = task.Schemas> {
    * @throws {ConfigFieldError} if the config fails a check.
    */
   checkDevice?: (client: Synnax, config: z.infer<S["config"]>) => Promise<void>;
-  /**
-   * Returns the inputs of a config, which a deploy gives channels for their raw
-   * readings after onConfigure. Undefined for a task whose inputs cannot save them.
-   */
-  inputs?: (config: z.infer<S["config"]>) => ReadInput[];
   schemas: S;
   /**
    * Checks the config from the first deploy on, as a check the form runs on every edit.
@@ -309,7 +303,6 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
   saveRule,
   onConfigure,
   checkDevice,
-  inputs,
   showHeader = true,
   showControls = true,
   useRedeployTooltip = useDefaultRedeployTooltip,
@@ -383,8 +376,6 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
             taskKey,
             openProject,
           );
-          if (inputs != null)
-            await bindRawChannels(client, inputs(config), inputs(newConfig));
           // Another client can edit the task while onConfigure runs, so only the
           // values onConfigure changed are written.
           form.batch(() => {

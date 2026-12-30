@@ -10,6 +10,7 @@
 import { border, id, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, test } from "vitest";
 
+import { color } from "@/color";
 import { NotFoundError } from "@/index";
 import { project } from "@/project";
 import { query } from "@/query";
@@ -20,6 +21,7 @@ import {
   expectLive,
   waitForStreamLive,
 } from "@/testutil";
+import type { text } from "@/text";
 
 const newProjectSchematic = async (client: ReturnType<typeof createTestClient>) => {
   const proj = await client.projects.create({ name: `dispatch ${id.create()}` });
@@ -732,6 +734,56 @@ describe("Schematic", () => {
         await expect.poll(() => xOf(a, "n2")).toBe(20);
         expect(await a.schematics.undo(key)).toBe(true);
         await expect.poll(stored).toEqual({ n1: 0, n2: 20 });
+      });
+    });
+
+    describe("text styles", () => {
+      const field = (name: string) => ["nodes", "box", "config", "label", name];
+
+      it("should keep the edits that two people make to one label", async () => {
+        const { schem } = await newProjectSchematic(client);
+        const box = node("box", nodeCfg({ variant: "text_box" }));
+        await client.schematics.dispatch(schem.key, [schematic.setNode({ node: box })]);
+        const other = createTestClient();
+        await other.schematics.retrieve(schem.key);
+        const textStyle: text.Ref = { type: "fixed", size: 20, weight: 500 };
+        const textColor = color.toRef("#ff0000");
+        await Promise.all([
+          client.schematics.dispatch(
+            schem.key,
+            schematic.set({ path: field("textStyle"), value: textStyle }),
+          ),
+          other.schematics.dispatch(
+            schem.key,
+            schematic.set({ path: field("textColor"), value: textColor }),
+          ),
+        ]);
+        const { nodes } = await createTestClient().schematics.retrieve(schem.key);
+        expect(nodes[0].config).toMatchObject({ label: { textStyle, textColor } });
+      });
+
+      it("should undo to the last size and weight of a deleted style", async () => {
+        const { schem } = await newProjectSchematic(client);
+        const style = await client.textStyles.create({
+          name: id.create(),
+          size: 20,
+          weight: 500,
+        });
+        const textStyle: text.Ref = { type: "named", key: style.key };
+        const box = node("box", nodeCfg({ variant: "text_box", label: { textStyle } }));
+        await client.schematics.dispatch(schem.key, [schematic.setNode({ node: box })]);
+        await client.schematics.dispatch(schem.key, [
+          schematic.set({
+            path: field("textStyle"),
+            value: { type: "fixed", size: 12, weight: 400 },
+          }),
+        ]);
+        await client.textStyles.delete(style.key);
+        expect(await client.schematics.undo(schem.key)).toBe(true);
+        const { nodes } = await createTestClient().schematics.retrieve(schem.key);
+        expect(nodes[0].config).toMatchObject({
+          label: { textStyle: { type: "fixed", size: 20, weight: 500 } },
+        });
       });
     });
 
