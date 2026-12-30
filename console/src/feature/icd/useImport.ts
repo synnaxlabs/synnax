@@ -43,7 +43,7 @@ const pick = async (): Promise<Picked | null> => {
   const format = icd.IMPORT_FORMATS.find((f) => EXTENSIONS[f] === extension);
   if (format == null) throw new Error(`Cannot import a .${extension} file`);
   return {
-    name: file.path.slice(0, dot),
+    name: file.path.slice(0, dot).trim(),
     format,
     data: await Runtime.toBytes(await file.read()),
   };
