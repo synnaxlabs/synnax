@@ -647,7 +647,9 @@ func (s *Service) report(p *peer, cause error) {
 			p.refusal.Store(nil)
 		default:
 			// The releases differ, which can explain any other failure.
-			cause = errors.Newf("%w %s", *refusal, describe(cause, *p.link.Load()))
+			cause = releaseError{unsentError(
+				(*refusal).Error() + " " + describe(cause, *p.link.Load()),
+			)}
 		}
 	}
 	if p.reported.Details.State == StateShutDown && isUnanswered(cause) {
