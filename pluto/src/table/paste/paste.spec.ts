@@ -11,7 +11,7 @@ import { channel, table } from "@synnaxlabs/client";
 import { DataType } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
-import { Table } from "@/table";
+import type { Table } from "@/table";
 import { Paste } from "@/table/paste";
 
 const WIDTH = 60;
@@ -98,7 +98,14 @@ describe("a paste of text on a table", () => {
           ["pressure", "psi"],
         ],
       ],
-      ["a block from a Mac", "a\tb\nc\td", [["a", "b"], ["c", "d"]]],
+      [
+        "a block from a Mac",
+        "a\tb\nc\td",
+        [
+          ["a", "b"],
+          ["c", "d"],
+        ],
+      ],
       [
         "a cell of two lines that holds a quote",
         '"Tank ""A""\nupper"\tpsi\n',
