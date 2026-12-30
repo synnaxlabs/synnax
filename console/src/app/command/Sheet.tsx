@@ -169,7 +169,7 @@ const List = ({ sections, term, keys }: ListProps): ReactElement => {
 };
 
 /**
- * Shows the keys that run a command now, grouped by what the commands are for, then the
+ * Shows the keys that run a command now, grouped by what the commands are for, and the
  * mouse gestures of the focused tab in its current mode. Mod+/ shows and hides it.
  */
 export const Sheet = (): ReactElement => {
@@ -193,12 +193,8 @@ export const Sheet = (): ReactElement => {
       close();
       return;
     }
-    const gestures = getGestures();
-    const keys = collect(ctx);
     setEditable(ctx.available(Settings.OPEN_KEYBOARD_COMMAND));
-    setSections(
-      gestures.length === 0 ? keys : [...keys, { name: "Mouse", entries: gestures }],
-    );
+    setSections(collect(ctx, getGestures()));
     setVisible(true);
   });
   const { term, keys } = search.props;

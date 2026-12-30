@@ -25,18 +25,26 @@ export interface Section {
   entries: Entry[];
 }
 
-/** @returns the commands that a key runs now, one section for each job that has one. */
-export const collect = (ctx: Shortcut.ContextValue): Section[] => {
+/**
+ * @returns the commands that a key runs now, one section for each job that has one. The
+ * gestures follow the jobs of a view, before the jobs that every view has.
+ */
+export const collect = (ctx: Shortcut.ContextValue, gestures: Entry[]): Section[] => {
   const live = COMMANDS.map(({ key, commandName, job }) => ({
     key,
     name: commandName,
     job,
     bindings: ctx.bindings(key).filter((b) => ctx.commandOf(b) === key),
   })).filter(({ bindings }) => bindings.length > 0);
-  return Command.JOBS.map((name) => ({
+  const sections: Section[] = Command.JOBS.map((name) => ({
     name,
     entries: live.filter(({ job }) => job === name),
-  })).filter(({ entries }) => entries.length > 0);
+  }));
+  sections.splice(Command.JOBS.indexOf("Tabs"), 0, {
+    name: "Mouse",
+    entries: gestures,
+  });
+  return sections.filter(({ entries }) => entries.length > 0);
 };
 
 /** @returns whether the name holds every word of the term, in any case. */

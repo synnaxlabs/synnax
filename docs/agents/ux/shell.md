@@ -188,9 +188,10 @@
 ## Shortcuts dialog
 
 - The dialog lists the keys that work now, in columns, grouped by what the commands are
-  for: Arrange, Order, Selection, Edit, View, Tabs, Toolbars, General, then Mouse. A
-  command names its group (`job`). Rejected: groups by view, a card for each group, and
-  a panel at the side.
+  for. What a person does in this view comes first (Arrange, Order, Selection, Edit,
+  View, Mouse), then what works in every view (Tabs, General, Toolbars). In this order
+  the columns end near the same line. A command names its group (`job`). Rejected:
+  groups by view, a card for each group, and a panel at the side.
 - Each key shows in the chip of a tooltip or a button (`buttons.md`).
 - It has one column for few keys and up to three for many, and it is as wide as its
   columns.

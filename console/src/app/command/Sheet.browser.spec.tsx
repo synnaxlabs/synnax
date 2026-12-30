@@ -68,6 +68,17 @@ const Schematic = (): ReactElement => (
   </Shortcut.Area>
 );
 
+// Every command that has keys, but the one that opens the sheet.
+const Everything = (): ReactElement => (
+  <Shortcut.Area active>
+    {Object.keys(Command.BINDINGS)
+      .filter((command) => !command.startsWith("shortcut_sheet_"))
+      .map((command) => (
+        <Provide key={command} command={command} />
+      ))}
+  </Shortcut.Area>
+);
+
 const renderSheet = async (
   view?: ReactNode,
   bindings: Record<string, string[]> = Command.BINDINGS,
@@ -177,8 +188,8 @@ describe("Command.Sheet", () => {
     ).toBeTruthy();
   });
 
-  it("should put the groups of a schematic in one order", async () => {
-    await renderSheet(<Schematic />);
+  it("should put the groups of a view before those of every view", async () => {
+    await renderSheet(<Everything />);
     toggleSheet();
     expect(headings()).toEqual([
       "Arrange",
@@ -186,7 +197,9 @@ describe("Command.Sheet", () => {
       "Selection",
       "Edit",
       "View",
+      "Tabs",
       "General",
+      "Toolbars",
     ]);
   });
 
@@ -501,11 +514,11 @@ describe("Command.Sheet", () => {
       );
     };
 
-    it("should list the gestures of a line plot in its default mode last", async () => {
+    it("should list the gestures of a line plot before the keys of every view", async () => {
       const { key, project } = await createPlot();
       await renderFocused(lineplot.resourceID(key), { project });
       toggleSheet();
-      expect(headings().at(-1)).toEqual("Mouse");
+      expect(headings()).toEqual(["Mouse", "General"]);
       expect(gestureKeys("Zoom to an area")).toEqual(["Drag"]);
       expect(gestureKeys("Pan")).toEqual(["ShiftDrag", "Middle drag"]);
       expect(gestureKeys("Select a span")).toEqual(["AltDrag", "Right drag"]);
