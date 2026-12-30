@@ -292,8 +292,12 @@ token, the reason (`revoked` or `password_changed`), and the time. A request wit
 old token gets `sy.auth.invalid_token.session_revoked` or
 `sy.auth.invalid_token.password_changed`. An older client reads both as
 `sy.auth.invalid_token`, and logs in again as before. The sweep deletes an ended session
-after one idle timeout, so a client that was away for longer sees an idle end. A logout
-writes none, because its client asked for it.
+after one idle timeout. A client that was away for longer gets a plain
+`sy.auth.invalid_token`, and logs in again if its credentials still work.
+
+Two ways to end a session write no ended session, so the old token also gets a plain
+`sy.auth.invalid_token`. A logout writes none, because its client asked for it. The
+delete of a user or a rack writes none, because no credential of theirs works after it.
 
 There is no absolute lifetime. So a session can live forever, a stolen token works while
 someone uses it, a person disabled at the provider keeps access until their session is

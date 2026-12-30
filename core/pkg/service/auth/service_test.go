@@ -740,7 +740,7 @@ var _ = Describe("Service", func() {
 		It(
 			"Should end a hold whose password changed after it was opened",
 			func(ctx SpecContext) {
-				session, _ := logIn(ctx)
+				session, token := logIn(ctx)
 				ended, release := MustSucceed2(svc.Hold(ctx, session.Key))
 				defer release()
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -750,6 +750,10 @@ var _ = Describe("Service", func() {
 					To(Succeed())
 				Expect(svc.CheckHolds(ctx)).To(Succeed())
 				Eventually(ended).Should(BeClosed())
+				Expect(svc.NewRetrieve().Where(auth.MatchKeys(session.Key)).
+					Exists(ctx, db)).To(BeFalse())
+				Expect(svc.Authenticate(ctx, token)).Error().
+					To(MatchError(auth.ErrPasswordChanged))
 			},
 		)
 		Context("With an API key that expires", func() {
