@@ -1,5 +1,5 @@
 ---
-section: feature
+section: minor
 ---
 
 - When you register a user in the Console, you now pick how they get a login: **Send an

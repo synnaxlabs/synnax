@@ -106,6 +106,7 @@ const Register = ({ close }: Modals.ContentProps<Record<never, never>, void>) =>
             {passwordAccepted && (
               <Input.Item
                 label="Login"
+                padHelpText
                 helpText={
                   invited
                     ? "The next step gives you an invite to send to the person"
