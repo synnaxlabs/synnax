@@ -151,7 +151,7 @@ type SparkplugReadEntry struct {
 	// Name is the human-readable name of the channel.
 	Name string `json:"name" msgpack:"name"`
 	// DataType is the data type of the values of the tag. Absent takes the type of the
-	// channel that the entry holds, or float64 for a new channel. With a scale, the
+	// channel that the entry holds, or float64 for a new channel. With a scale, a new
 	// channel is a float64.
 	DataType *telem.DataType `json:"data_type,omitzero" msgpack:"data_type,omitempty"`
 	// Scale is the key of the scale that turns the reading into the value of the
