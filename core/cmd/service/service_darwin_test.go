@@ -27,6 +27,7 @@ import (
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/synnax/cmd/service"
 	"github.com/synnaxlabs/x/encoding/zip"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 	"golang.org/x/sys/unix"
@@ -103,7 +104,12 @@ var _ = Describe("macOS service", func() {
 			viper.SetConfigFile(config)
 			Expect(viper.ReadInConfig()).To(Succeed())
 			Expect(execute("install", "--copy-data")).Error().To(SatisfyAll(
-				MatchError(validate.ErrValidation),
+				MatchError(
+					func(err error) bool {
+						return errors.Is(err, validate.ErrValidation)
+					},
+					"validate.ErrValidation",
+				),
 				MatchError(fmt.Sprintf(
 					"write the full path of %s in %s. %q is not a full path",
 					key, config, path,
