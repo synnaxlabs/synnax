@@ -21,7 +21,7 @@ import { useRead } from "@/table/queries";
 export interface UseChannelsParams {
   /** Without it, a drop does nothing. */
   confirm?: ConfirmLosses;
-  /** Receives the cells that a drop changed. */
+  /** Receives the cells that a drop changed, with all of each merged cell. */
   onDrop: (cells: string[]) => void;
 }
 
@@ -63,6 +63,8 @@ export const useChannels = ({
       const final = plan();
       if (final == null) return;
       dispatch(final.actions);
-      onDrop(final.cells.map(({ key }) => key));
+      const cells = final.cells.map(({ key }) => key);
+      const merges = Merge.mergesOf(getCurrent() ?? { rows: [] });
+      onDrop(Merge.allOf(merges, cells));
     }, "Failed to drop channels");
 };

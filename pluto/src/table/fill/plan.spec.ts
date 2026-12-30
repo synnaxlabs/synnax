@@ -314,6 +314,21 @@ describe("a fill of a table", () => {
       expect(first.merge).not.toBe("m");
       expect(merges.get("a2")).toMatchObject({ end: { x: 1, y: 1 } });
     });
+
+    it("should not repeat in part", () => {
+      const merge = "m";
+      const t = tableOf([
+        [text("Tank", { merge }), text("", { merge })],
+        [text("", { merge }), text("", { merge })],
+        [text(), text()],
+      ]);
+      const { next, merges } = fill(t, ["a1", "b1", "a2", "b2"], 1);
+      expect(next.rows[2].cells.map((cell) => cell.merge)).toEqual([
+        undefined,
+        undefined,
+      ]);
+      expect([...merges.keys()]).toEqual(["a1", "b1", "a2", "b2"]);
+    });
   });
 
   describe("past the end of the table", () => {

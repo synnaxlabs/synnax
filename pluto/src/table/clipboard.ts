@@ -130,8 +130,7 @@ const useClipboardBase = ({
     if (t == null) return [];
     const rows = layoutOf(t);
     const shown = Borders.shown(t.rows);
-    const merges = Merge.mergesOf(t);
-    const chosen = new Set(selectedRef.current);
+    const held = Merge.heldIn(Merge.mergesOf(t), selectedRef.current);
     const keys: string[] = [];
     const copied: CellPayload[] = [];
     for (const cellKey of selectedRef.current) {
@@ -139,9 +138,7 @@ const useClipboardBase = ({
       if (p == null) continue;
       const { config, fillColor, align } = t.rows[p.y].cells[p.x];
       const borders = shown.get(cellKey) ?? {};
-      const merged = merges.get(cellKey);
-      const isWhole = merged?.cells.every((key) => chosen.has(key)) === true;
-      const merge = isWhole ? merged?.mark : undefined;
+      const merge = held.get(cellKey)?.mark;
       keys.push(cellKey);
       copied.push({ row: p.y, col: p.x, config, fillColor, align, borders, merge });
     }

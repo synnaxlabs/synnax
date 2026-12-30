@@ -205,6 +205,32 @@ describe("Borders", () => {
     });
   });
 
+  describe("a merged cell", () => {
+    // a1 and b1 show as one cell.
+    const merges = Merge.construct([
+      ["a1", "b1"].map((key, x) => ({ key, x, mark: "m", isEmpty: true })),
+    ]);
+    const CELLS = ["a1", "b1"];
+
+    it("should get no line inside it", () => {
+      const { rows } = createTable();
+      const actions = Borders.set(rows, merges, CELLS, "all", SOLID);
+      expect(bordersOf(apply(createTable(), actions))).toEqual({
+        a1: { top: SOLID, bottom: SOLID, left: SOLID },
+        b1: { top: SOLID, bottom: SOLID, right: SOLID },
+      });
+      expect(Borders.set(rows, merges, CELLS, "between_columns", SOLID)).toEqual([]);
+    });
+
+    it("should not count or change a stored line inside it", () => {
+      const { rows } = createTable({ a1: { right: SOLID } });
+      const { has, lines } = Borders.summarize(rows, merges, CELLS);
+      expect(has("between_columns")).toBeUndefined();
+      expect(lines).toEqual([]);
+      expect(Borders.restyle(rows, merges, CELLS, { width: 3 })).toEqual([]);
+    });
+  });
+
   describe("replace", () => {
     const replace = (
       t: table.Table,

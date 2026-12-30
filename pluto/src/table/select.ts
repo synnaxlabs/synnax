@@ -321,7 +321,7 @@ export const useSelect = ({
       const place = placeRef.current;
       if (place?.isTaken !== true) return;
       e.preventDefault();
-      select([place.cell]);
+      selectBlock({ anchor: place.cell, head: place.cell });
       reveal(place.cell);
       return;
     }

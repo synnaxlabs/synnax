@@ -53,15 +53,11 @@ const movedBy = (
 };
 
 // stayingOf returns the cells that are still in their merged cell. When they fill no
-// rectangle, the ones that moved leave, except one that is between two that did not.
+// rectangle, the ones that moved leave. One that is between two that did not joins them
+// again, as any empty cell there does.
 const stayingOf = (places: Place[], isMoved: (place: Place) => boolean): Place[] => {
   if (places.length === 0 || countOf(boundsOf(places)) === places.length) return places;
-  const still = places.filter((place) => !isMoved(place));
-  if (still.length === 0) return [];
-  const { start, end } = boundsOf(still);
-  return places.filter(
-    ({ x, y }) => x >= start.x && x <= end.x && y >= start.y && y <= end.y,
-  );
+  return places.filter((place) => !isMoved(place));
 };
 
 const isErasedBy = (actions: table.Action[], { cells }: Merged): boolean =>

@@ -99,6 +99,14 @@ export const firstOf = (merges: Merges, cell: string): string =>
 export const allOf = (merges: Merges, cells: string[]): string[] =>
   unique.unique(cells.flatMap((cell) => merges.get(cell)?.cells ?? [cell]));
 
+/** @returns the merged cells that the cells hold whole. */
+export const heldIn = (merges: Merges, cells: string[]): Merges => {
+  const held = new Set(cells);
+  return new Map(
+    [...merges].filter(([, merged]) => merged.cells.every((key) => held.has(key))),
+  );
+};
+
 /** @returns what a cell needs of its last column, for all of it to have a width. */
 export const needOf = (
   merges: Merges,

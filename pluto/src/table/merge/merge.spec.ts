@@ -8,10 +8,13 @@
 // included in the file licenses/APL.txt.
 
 import { table } from "@synnaxlabs/client";
-import type { direction } from "@synnaxlabs/x";
+import { type direction, xy } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { Table } from "@/table";
+import { after } from "@/table/after";
+import { formatOf } from "@/table/format";
+import { Frozen } from "@/table/frozen";
 import { insert } from "@/table/insert";
 import { Merge } from "@/table/merge";
 import { Move } from "@/table/move";
@@ -179,6 +182,111 @@ describe("merged cells", () => {
       expect(Merge.wholeOf(merges, { start: at(0, 0), end: at(0, 1) })).toEqual({
         start: at(0, 0),
         end: at(2, 1),
+      });
+    });
+  });
+
+  describe("heldIn", () => {
+    const merges = Merge.mergesOf(tableOf([["f:Fuel", "f:", "o:Ox", "o:", "x"]]));
+
+    it.each<[string, string[], string[]]>([
+      ["a merged cell with all of its cells", ["A1", "B1"], ["A1", "B1"]],
+      ["none for a part of one", ["A1"], []],
+      ["only the whole one of two", ["B1", "C1", "D1", "E1"], ["C1", "D1"]],
+    ])("should give %s", (_, cells, expected) => {
+      expect([...Merge.heldIn(merges, cells).keys()]).toEqual(expected);
+    });
+  });
+
+  describe("drawnOf", () => {
+    const TITLE = tableOf([["f:Fuel", "f:", "f:", "x", "x", "x"]]);
+    const CORNERS = { topLeft: 0, topRight: 0, bottomLeft: 0, bottomRight: 0 };
+    const VIEW = { width: 0, height: 0 };
+
+    interface Options extends Pick<Partial<Merge.DrawnOfArgs>, "merges" | "landed"> {
+      frozen?: number;
+      scroll?: xy.XY;
+    }
+
+    const contentIn = (
+      t: table.Table,
+      {
+        merges = Merge.mergesOf(t),
+        landed,
+        frozen = 0,
+        scroll = xy.ZERO,
+      }: Options = {},
+    ) => {
+      const sizes = {
+        x: t.columns.map(({ size }) => size),
+        y: t.rows.map(({ size }) => size),
+      };
+      const count = { x: frozen, y: 0 };
+      const drawn = Merge.drawnOf({
+        merges,
+        landed,
+        rows: formatOf(t),
+        columns: t.columns.map(({ key }) => key),
+        sizes,
+        frozen: Frozen.construct({ sizes, count, view: VIEW, inset: 0 }),
+        bottomInsetOf: () => 0,
+        corners: CORNERS,
+        offset: xy.ZERO,
+        scroll: { subscribe: () => () => {}, get: () => scroll },
+      });
+      const content = drawn.get("A1")?.content;
+      const { x, width, height, isShort } = content?.area.get() ?? {};
+      return { last: content?.last.column, x, width, height, isShort: isShort?.x };
+    };
+
+    it("should put the content over all of the cells", () => {
+      expect(contentIn(TITLE)).toEqual({
+        last: "C",
+        x: 0,
+        width: 180,
+        height: 40,
+        isShort: false,
+      });
+    });
+
+    it.each<[string, number, number, boolean]>([
+      ["end with its last cell", 50, 130, false],
+      ["end with the frozen cells", 500, 60, true],
+    ])("should %s after a scroll of %s", (_, x, width, isShort) => {
+      const scroll = { x, y: 0 };
+      expect(contentIn(TITLE, { frozen: 1, scroll })).toMatchObject({ width, isShort });
+    });
+
+    describe("while its first column moves in it", () => {
+      const merges = Merge.mergesOf(TITLE);
+      const move = { indices: [0], to: 2 };
+      const { merges: landed } = Move.landingOf(TITLE, "x", move);
+      const moved = after(TITLE, Move.actionsOf(TITLE, "x", move));
+
+      it("should stay in the place of the merged cell", () => {
+        expect(contentIn(moved, { merges, landed })).toMatchObject({
+          last: "A",
+          x: -120,
+          width: 180,
+        });
+      });
+
+      it("should fit the cells that are left when another person deletes one", () => {
+        const left = after(moved, [table.removeCol({ key: "C" })]);
+        const now = Merge.mergesOf(after(TITLE, [table.removeCol({ key: "C" })]));
+        expect(contentIn(left, { merges: now, landed })).toMatchObject({
+          last: "A",
+          x: -60,
+          width: 120,
+        });
+      });
+
+      it("should draw when another person deletes the last row", () => {
+        const t = tableOf([["f:Fuel"], ["f:"], ["f:"]]);
+        const less = after(t, [table.removeRow({ key: "3" })]);
+        expect(
+          contentIn(less, { merges: Merge.mergesOf(less), landed: Merge.mergesOf(t) }),
+        ).toMatchObject({ height: 80 });
       });
     });
   });
@@ -351,6 +459,21 @@ describe("merged cells", () => {
       expect(cellOf(next, "B1")?.fillColor).toEqual(RED);
     });
 
+    it("should get narrower when an erase takes a column that it covers", () => {
+      const t = tableOf([
+        ["f:Fuel", "f:", "f:"],
+        ["f:", "f:", "f:"],
+      ]);
+      settled(
+        t,
+        [eraseOf("B1", "B2")],
+        [
+          ["Fuel 2x2", "<"],
+          ["<", "<"],
+        ],
+      );
+    });
+
     it("should come apart when a covered cell gets text", () => {
       settled(
         TITLE,
@@ -482,6 +605,14 @@ describe("merged cells", () => {
         ["x", "Fuel 3x1", "<", "<", ""],
         ["y", "", "Ox 3x1", "<", "<"],
       ]);
+    });
+
+    it.each([0, 1])("should land at %s when every place cuts a title", (to) => {
+      const t = tableOf([
+        ["f:Fuel", "f:", "x"],
+        ["y", "o:Ox", "o:"],
+      ]);
+      expect(Move.landingOf(t, "x", { indices: [0, 2], to }).to).toBe(to);
     });
 
     it("should let the first column of one title join another", () => {

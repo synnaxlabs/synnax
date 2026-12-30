@@ -75,10 +75,11 @@ export const useEdits = ({ selected, onSelect }: UseEditsProps): UseEditsReturn 
     },
     erase: (cells) => {
       if (cells.length === 0) return;
-      const [first, ...others] = Merge.shownOf(merges(), cells);
+      const [first] = cells;
+      const merged = Merge.heldIn(merges(), cells).get(first);
       // An erase removes a row or a column that the cells fill, and one merged cell can
       // fill it.
-      if (others.length === 0 && cells.length > 1) edit([Merge.clear(first)]);
+      if (merged?.cells.length === cells.length) edit([Merge.clear(merged.cells[0])]);
       else edit([table.eraseCells({ cells, template: Cell.defaultConfig("text") })]);
     },
     selectVariant: () => {

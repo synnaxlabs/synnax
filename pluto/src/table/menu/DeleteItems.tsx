@@ -70,7 +70,7 @@ export const DeleteItems = (): ReactElement | null => {
       )}
       <Menu.Item itemKey="eraseCells" onClick={erase} shortcut={ERASE_COMMAND}>
         <Icon.Eraser />
-        {count === 1 ? "Erase cell" : `Erase ${count} cells`}
+        {count > 1 ? `Erase ${count} cells` : "Erase cell"}
       </Menu.Item>
     </>
   );
