@@ -591,7 +591,7 @@ class TestSessions:
         session = fresh_client.auth.renew()
         assert session.client == f"Python client {sy.__version__}"
         # The address depends on the network between the client and the Core.
-        assert ipaddress.ip_address(session.address)
+        assert str(ipaddress.ip_address(session.address)) == session.address
         assert session.created > sy.Timestamp.now() - sy.TimeSpan.MINUTE
 
     def test_logout_after_session_ended(
