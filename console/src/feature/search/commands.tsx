@@ -19,6 +19,7 @@ const SecondActionCommand = Command.create({
   name: "Run the second action",
   icon: <Icon.Play />,
   keys: ["Mod+Enter"],
+  job: "Selection",
   requires: RESULT,
 });
 
@@ -27,6 +28,7 @@ const ThirdActionCommand = Command.create({
   name: "Run the third action",
   icon: <Icon.Play />,
   keys: ["Alt+Enter"],
+  job: "Selection",
   requires: RESULT,
 });
 
@@ -35,6 +37,7 @@ const MoreActionsCommand = Command.create({
   name: "Show all actions",
   icon: <Icon.KebabMenu />,
   keys: ["Mod+K"],
+  job: "Selection",
   requires: RESULT,
 });
 

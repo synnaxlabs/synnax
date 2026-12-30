@@ -236,7 +236,10 @@ export interface CreateParams {
    * "preferences" for "Open settings". Leave out the words of the name.
    */
   aliases?: string[];
-  /** The group of the shortcut sheet that lists the command. Defaults to "General". */
+  /**
+   * The group of the shortcut sheet that lists the command. Defaults to "General",
+   * which holds only commands that work in every view.
+   */
   job?: Job;
   /**
    * What a person does first to use the keys, such as "Open a log". The shortcut sheet

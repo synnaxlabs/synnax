@@ -52,13 +52,12 @@ const createEditCommand = (
   name: string,
   icon: Icon.ReactElement,
   requires: string,
-  job?: Command.Job,
 ) =>
   Command.create({
     key,
     name,
     icon,
-    job,
+    job: "Edit",
     requires,
     keys: Shortcut.DEFAULT_BINDINGS[key],
     useVisible: Command.useHidden,
@@ -69,16 +68,15 @@ const SELECT = "Select text or symbols";
 
 /** The editing commands of Lyra's parts, listed so a person can change their keys. */
 export const EDIT_COMMANDS = [
-  createEditCommand(Shortcut.UNDO_COMMAND, "Undo", <Icon.Undo />, EDIT, "Edit"),
-  createEditCommand(Shortcut.REDO_COMMAND, "Redo", <Icon.Redo />, EDIT, "Edit"),
-  createEditCommand(Shortcut.CUT_COMMAND, "Cut", <Icon.Cut />, SELECT, "Edit"),
-  createEditCommand(Shortcut.COPY_COMMAND, "Copy", <Icon.Copy />, SELECT, "Edit"),
+  createEditCommand(Shortcut.UNDO_COMMAND, "Undo", <Icon.Undo />, EDIT),
+  createEditCommand(Shortcut.REDO_COMMAND, "Redo", <Icon.Redo />, EDIT),
+  createEditCommand(Shortcut.CUT_COMMAND, "Cut", <Icon.Cut />, SELECT),
+  createEditCommand(Shortcut.COPY_COMMAND, "Copy", <Icon.Copy />, SELECT),
   createEditCommand(
     Shortcut.PASTE_COMMAND,
     "Paste",
     <Icon.Paste />,
     "Click a text field or a canvas",
-    "Edit",
   ),
   createEditCommand(
     Shortcut.SUBMIT_COMMAND,
