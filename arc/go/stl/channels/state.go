@@ -265,8 +265,11 @@ func (ps *ProgramState) IngestHeld() bool {
 // splitArrival returns the raw index of each series of fr that each cycle reads, or nil
 // when one cycle reads all of fr.
 func (ps *ProgramState) splitArrival(fr telem.Frame[uint32]) [][]int {
-	ps.unclocked = ps.unclocked[:0]
 	keys, series := fr.RawKeys(), fr.RawSeries()
+	if len(keys) < 2 {
+		return nil
+	}
+	ps.unclocked = ps.unclocked[:0]
 	for rawI, key := range keys {
 		if series[rawI].Clock == 0 && !fr.ShouldExcludeRaw(rawI) {
 			ps.unclocked = append(ps.unclocked, rawSeries{key: key, raw: rawI})

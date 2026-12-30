@@ -227,6 +227,7 @@ void State::drop_arrival() {
 }
 
 void State::split_arrival(const x::telem::Frame &frame) {
+    if (frame.size() < 2) return;
     auto &found = this->unclocked;
     found.clear();
     for (size_t i = 0; i < frame.size(); i++)
