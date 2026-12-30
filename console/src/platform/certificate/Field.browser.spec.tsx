@@ -489,7 +489,7 @@ describe("Certificate.Field", () => {
       expect(statuses).toContainEqual(
         expect.objectContaining({
           message: "Failed to read file",
-          description: "empty.crt is empty.",
+          description: '"empty.crt" is empty.',
         }),
       ),
     );
@@ -527,7 +527,7 @@ describe("Certificate.Field", () => {
       expect(statuses).toContainEqual(
         expect.objectContaining({
           message: "Failed to read file",
-          description: "client.der is not a PEM file.",
+          description: '"client.der" is not a PEM file.',
         }),
       ),
     );

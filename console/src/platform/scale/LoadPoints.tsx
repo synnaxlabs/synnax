@@ -56,7 +56,9 @@ const pointsOf = (raw: Column, scaled: Column): curve.Breakpoint[] =>
       if (cell === "" && other === "") return [];
       if (cell === "" || other === "") {
         const [empty, filled] = cell === "" ? [raw, scaled] : [scaled, raw];
-        throw new Error(`${empty.name} has an empty cell where ${filled.name} has not`);
+        throw new Error(
+          `"${empty.name}" has an empty cell where "${filled.name}" has not`,
+        );
       }
       return [{ raw: Number(cell), scaled: Number(other) }];
     })
@@ -117,7 +119,7 @@ export const LoadPoints = (): ReactElement => {
       const bytes = await Runtime.toBytes(await file.read());
       const columns = numberColumns(new TextDecoder().decode(bytes));
       if (columns.length < 2)
-        throw new Error(`${file.path} needs two columns of numbers`);
+        throw new Error(`"${file.path}" needs two columns of numbers`);
       load({ columns, raw: columns[0].key, scaled: columns[1].key });
     }, "Failed to load points");
   const handleChange = (change: Partial<Loaded>): void => {

@@ -20,13 +20,13 @@ describe("checkConfigured", () => {
 
   it("should throw when the device is not configured", () => {
     expect(() => Device.checkConfigured({ configured: false, name: "Sensor" })).toThrow(
-      "Sensor is not configured.",
+      '"Sensor" is not configured.',
     );
   });
 
   it("should throw when the configured flag is absent", () => {
     expect(() => Device.checkConfigured({ name: "My Device" })).toThrow(
-      "My Device is not configured.",
+      '"My Device" is not configured.',
     );
   });
 });

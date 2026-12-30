@@ -11,5 +11,5 @@ export const checkConfigured = (device: {
   configured?: boolean;
   name: string;
 }): void => {
-  if (!device.configured) throw new Error(`${device.name} is not configured.`);
+  if (!device.configured) throw new Error(`"${device.name}" is not configured.`);
 };
