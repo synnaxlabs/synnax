@@ -178,9 +178,6 @@ type shellBuilder struct {
 	indirect set.Set[string]
 	// uses maps the key of each node of a copy to a note with the line that makes it.
 	uses map[string]string
-	// rebinds maps the key of each node that points an alias at another channel to the
-	// key of the register of the alias.
-	rebinds map[string]string
 	// copied holds each named stage or sequence that has a copy in the program.
 	copied set.Set[*symbol.Symbol]
 	// drafts holds the scratch copy of each named stage or sequence.
@@ -337,7 +334,6 @@ func newShellBuilder(
 		argNodes:    set.Set[string]{},
 		indirect:    set.Set[string]{},
 		uses:        map[string]string{},
-		rebinds:     map[string]string{},
 		copied:      set.Set[*symbol.Symbol]{},
 		declaring:   set.Set[declaration]{},
 		reserved:    map[*symbol.Symbol]string{},
@@ -2564,11 +2560,7 @@ func lowerAliasRebind(
 		ctx.Diagnostics.Add(diagnostics.Error(err, expr))
 		return nil, nil, false
 	}
-	nodes, edges, ok := lowerRebind(register, shell.channelKey(rhs), kg)
-	for _, n := range nodes {
-		shell.rebinds[n.Key] = register.Key
-	}
-	return nodes, edges, ok
+	return lowerRebind(register, shell.channelKey(rhs), kg)
 }
 
 // buildDispatcher builds the $sel-keyed node folding sym's derivations,
@@ -4929,7 +4921,6 @@ func lowerStage(
 		nodes   []ir.Node
 		edges   []ir.Edge
 		members []ir.Member
-		rebinds []ir.Member
 	)
 
 	var exits *[]ir.Transition
@@ -4944,59 +4935,16 @@ func lowerStage(
 		if !ok {
 			return ir.Scope{}, nil, nil, false
 		}
-		// The items of a stage run at the same time, so an alias names its new channel
-		// before any other item uses it. A stage with no trigger starts with this one.
-		if decl := parser.DeclarationOf(item); decl != nil {
-			for _, m := range itemMembers {
-				rebinds = append(rebinds, shell.liftRebinds(m.Scope)...)
-			}
-		}
-		for _, m := range itemMembers {
-			if shell.isRebind(m) {
-				rebinds = append(rebinds, m)
-			} else {
-				members = append(members, m)
-			}
-		}
+		members = append(members, itemMembers...)
 		nodes = append(nodes, itemNodes...)
 		edges = append(edges, itemEdges...)
 	}
 
-	members = slices.Concat(scopeVarMembers(stageScope, shell), rebinds, members)
+	members = append(scopeVarMembers(stageScope, shell), members...)
 	if len(members) > 0 {
 		scope.Strata = []ir.Members{members}
 	}
 	return scope, nodes, edges, true
-}
-
-// isRebind reports whether m points a channel alias at another channel.
-func (s *shellBuilder) isRebind(m ir.Member) bool {
-	if m.NodeKey == nil {
-		return false
-	}
-	_, ok := s.rebinds[*m.NodeKey]
-	return ok
-}
-
-// liftRebinds removes from the stage scope each rebind of an alias that the stage does
-// not declare, and returns them. The steps of a sequence keep their rebinds.
-func (s *shellBuilder) liftRebinds(scope *ir.Scope) ir.Members {
-	var lifted ir.Members
-	for i, stratum := range scope.Strata {
-		scope.Strata[i] = slices.DeleteFunc(stratum, func(m ir.Member) bool {
-			if !s.isRebind(m) || slices.ContainsFunc(stratum, func(o ir.Member) bool {
-				return o.NodeKey != nil && *o.NodeKey == s.rebinds[*m.NodeKey]
-			}) {
-				return false
-			}
-			lifted = append(lifted, m)
-			return true
-		})
-	}
-	scope.Strata = slices.DeleteFunc(scope.Strata, func(stratum ir.Members) bool {
-		return len(stratum) == 0
-	})
-	return lifted
 }
 
 // lowerStageItem lowers one item of a stage body to its members, nodes, and edges.

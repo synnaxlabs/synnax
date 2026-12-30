@@ -1555,9 +1555,8 @@ struct Case {
 
 class AliasRebindTest : public testing::TestWithParam<alias_rebind::Case> {};
 
-/// @brief it should write to the channel that an alias names in the stage, wherever the
-/// line of the assignment is.
-TEST_P(AliasRebindTest, WritesToTheNewChannel) {
+/// @brief it should make the lines of a stage take effect from top to bottom.
+TEST_P(AliasRebindTest, FollowsLineOrder) {
     const auto &p = GetParam();
     Sequence h(p.source, u8_channels({"start", "again", "sensor", "a_out", "b_out"}));
     std::vector<std::uint8_t> a_out;
@@ -1601,7 +1600,21 @@ INSTANTIATE_TEST_SUITE_P(
     }
     %start% => hold())",
             {"start"},
-            {},
+            {2},
+            {}
+        },
+        alias_rebind::Case{
+            "BeforeAndAfterTheAssignment",
+            R"(
+    stage hold() {
+        o := %a_out%
+        u8(1) -> o
+        o = %b_out%
+        u8(2) -> o
+    }
+    %start% => hold())",
+            {"start"},
+            {1},
             {2}
         },
         alias_rebind::Case{
@@ -1670,11 +1683,11 @@ INSTANTIATE_TEST_SUITE_P(
     }
     %start% => hold())",
             {"start"},
-            {},
-            {2}
+            {2},
+            {}
         },
         alias_rebind::Case{
-            "FromACallWithNoTrigger",
+            "FromACallBeforeTheAssignment",
             R"(
     func put(target chan u8) {
         target = 2
@@ -1686,8 +1699,41 @@ INSTANTIATE_TEST_SUITE_P(
     }
     %start% => hold())",
             {"start"},
+            {2},
+            {}
+        },
+        alias_rebind::Case{
+            "FromACallAfterTheAssignment",
+            R"(
+    func put(target chan u8) {
+        target = 3
+    }
+    stage hold() {
+        o := %a_out%
+        o = %b_out%
+        put(o)
+    }
+    %start% => hold())",
+            {"start"},
             {},
-            {2}
+            {3}
+        },
+        alias_rebind::Case{
+            "FromACallAfterAWriteAndTheAssignment",
+            R"(
+    func put(target chan u8) {
+        target = 3
+    }
+    stage hold() {
+        o := %a_out%
+        u8(2) -> o
+        o = %b_out%
+        put(o)
+    }
+    %start% => hold())",
+            {"start"},
+            {2},
+            {3}
         },
         alias_rebind::Case{
             "FromACallBeforeAConditionChangesTheAlias",
@@ -1730,7 +1776,7 @@ INSTANTIATE_TEST_SUITE_P(
             {2}
         },
         alias_rebind::Case{
-            "FromAFunctionWithAChannelParameter",
+            "FromAFunctionBeforeTheAssignment",
             R"(
     func put(target chan u8) {
         target = 2
@@ -1742,8 +1788,8 @@ INSTANTIATE_TEST_SUITE_P(
     }
     %start% => hold())",
             {"start"},
-            {},
-            {2}
+            {2},
+            {}
         }
     ),
     [](const testing::TestParamInfo<alias_rebind::Case> &info) {
