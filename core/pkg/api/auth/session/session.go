@@ -276,5 +276,6 @@ func (s *Service) Delete(
 	return struct{}{}, w.Revoke(
 		ctx,
 		auth.EndReasonRevoked,
-		lo.Without(req.Keys, own)...)
+		lo.Without(req.Keys, own)...,
+	)
 }
