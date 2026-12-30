@@ -302,6 +302,12 @@ describe("picker button order", () => {
       "600",
     ]));
 
+  it("should show a weight that has no name as a selected button", () => {
+    const c = render(<Select.Text.Weight value={700} onChange={vi.fn()} />);
+    expect(ids(c)).toEqual(["250", "400", "500", "600", "700"]);
+    expect(c.getByRole("button", { pressed: true }).textContent).toBe("700");
+  });
+
   it("should render alignments from start to end", () =>
     expect(
       ids(render(<Select.Flex.Alignment value="center" onChange={vi.fn()} />)),

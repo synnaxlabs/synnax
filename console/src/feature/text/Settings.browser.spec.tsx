@@ -136,13 +136,14 @@ describe("Text.Settings", () => {
   });
 
   it("should show the whole size and every weight", async () => {
-    const style = await createStyle({ size: 120 });
+    // The longest value: a weight with no name gets a button of its own.
+    const style = await createStyle({ size: 120, weight: 1000 });
     await renderStyles();
     const item = within(await findStyle(style.name));
     const size = item.getByRole("textbox", { name: "Size" });
     expect(size.scrollWidth).toBeLessThanOrEqual(size.clientWidth);
-    const bold = item.getByRole("button", { name: "Bold" });
-    expect(bold.getBoundingClientRect().right).toBeLessThanOrEqual(
+    const weight = item.getByRole("button", { name: "1000", pressed: true });
+    expect(weight.getBoundingClientRect().right).toBeLessThanOrEqual(
       screen.getByText("Color").getBoundingClientRect().left,
     );
   });
