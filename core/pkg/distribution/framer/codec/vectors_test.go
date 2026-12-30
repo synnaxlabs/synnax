@@ -51,7 +51,7 @@ type vectorSeries struct {
 	DecodedDataType telem.DataType `json:"decoded_data_type"`
 	Data            string         `json:"data"`
 	Clock           uint32         `json:"clock"`
-	Unit            uint16         `json:"unit"`
+	Unit            uint16         `json:"unit_key"`
 	// TimeRange holds the start and end of the series in nanoseconds.
 	TimeRange [2]int64 `json:"time_range"`
 	Alignment uint64   `json:"alignment"`

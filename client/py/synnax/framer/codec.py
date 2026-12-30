@@ -267,7 +267,7 @@ class Codec:
                 undeclared = True
             elif (
                 ser.clock != ag.clocks[i]
-                or ser.unit != ag.units[i]
+                or ser.unit_key != ag.units[i]
                 or _needs_type_override(ag.data_types[i], ser.data_type)
             ):
                 overrides = True
@@ -283,9 +283,9 @@ class Codec:
                     if ser.clock != plan.clocks[i]:
                         kinds |= _CLOCK_KIND
                         plan.clocks[i] = ser.clock
-                    if ser.unit != plan.units[i]:
+                    if ser.unit_key != plan.units[i]:
                         kinds |= _UNIT_KIND
-                        plan.units[i] = ser.unit
+                        plan.units[i] = ser.unit_key
                 plan.kinds.append(kinds)
         if undeclared or len(ag.declared) > 0:
             in_frame = {k for k, _, i in entries if i < 0}
@@ -414,7 +414,7 @@ class Codec:
                 if kinds & _CLOCK_KIND:
                     put(_U32, ser.clock)
                 if kinds & _UNIT_KIND:
-                    put(_U16, ser.unit)
+                    put(_U16, ser.unit_key)
                 put(_U32, next_override(i + 1))
             if not eq_len:
                 put(_U32, len(ser.data) if ser.data_type.is_variable else len(ser))
@@ -602,7 +602,7 @@ class Codec:
                     alignment=s_align,
                     alignment_multiple=multiple,
                     clock=clock,
-                    unit=unit,
+                    unit_key=unit,
                 )
             )
 

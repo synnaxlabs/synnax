@@ -618,7 +618,7 @@ describe("encoder", () => {
       decoded_data_type?: string;
       data: string;
       clock?: number;
-      unit?: number;
+      unit_key?: number;
       time_range?: [number, number];
       alignment?: number;
     }
@@ -646,7 +646,7 @@ describe("encoder", () => {
               data: fromHex(s.data).buffer,
               dataType: s.data_type,
               clock: s.clock ?? 0,
-              unit: s.unit ?? 0,
+              unitKey: s.unit_key ?? 0,
               timeRange: timeRangeOf(s),
               alignment: BigInt(s.alignment ?? 0),
             }),
@@ -671,7 +671,7 @@ describe("encoder", () => {
               want.decoded_data_type ?? want.data_type,
             );
             expect(s.clock, f.name).toEqual(want.clock ?? 0);
-            expect(s.unit, f.name).toEqual(want.unit ?? 0);
+            expect(s.unitKey, f.name).toEqual(want.unit_key ?? 0);
             expect(s.timeRange, f.name).toEqual(timeRangeOf(want));
             expect(s.alignment, f.name).toEqual(BigInt(want.alignment ?? 0));
             expect(toHex(new Uint8Array(s.buffer)), f.name).toEqual(want.data);

@@ -409,7 +409,7 @@ x::errors::Error Codec::encode(
         }
         const auto &ser = series_of(e);
         const auto i = static_cast<std::size_t>(e.index);
-        if (ser.clock != ag.clocks[i] || ser.unit != ag.units[i] ||
+        if (ser.clock != ag.clocks[i] || ser.unit_key != ag.units[i] ||
             needs_type_override(ag.data_types[i], ser.data_type()))
             overrides = true;
     }
@@ -431,9 +431,9 @@ x::errors::Error Codec::encode(
                     kinds |= CLOCK_KIND;
                     plan.clocks[i] = ser.clock;
                 }
-                if (ser.unit != plan.units[i]) {
+                if (ser.unit_key != plan.units[i]) {
                     kinds |= UNIT_KIND;
-                    plan.units[i] = ser.unit;
+                    plan.units[i] = ser.unit_key;
                 }
             }
             plan.kinds.push_back(kinds);
@@ -547,7 +547,7 @@ x::errors::Error Codec::encode(
             if (kinds & TYPE_KIND)
                 buf.uint8(static_cast<std::uint8_t>(ser.data_type().code()));
             if (kinds & CLOCK_KIND) buf.uint32(ser.clock);
-            if (kinds & UNIT_KIND) buf.uint16(ser.unit);
+            if (kinds & UNIT_KIND) buf.uint16(ser.unit_key);
             buf.uint32(next_override(i + 1));
         }
         const auto byte_size = ser.byte_size();
@@ -748,7 +748,7 @@ Codec::decode(const uint8_t *data, const size_t size) {
             s.time_range = ref_tr;
             s.alignment = ref_alignment;
             s.clock = clock;
-            s.unit = unit;
+            s.unit_key = unit;
             if (!flags.equal_time_ranges) {
                 s.time_range.start = x::telem::Timestamp(
                     static_cast<std::int64_t>(r.u64())

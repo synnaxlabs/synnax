@@ -35,7 +35,7 @@ var _ = Describe("Frame Translator", func() {
 			}
 			pb := MustSucceed(telempb.SeriesToPB(original))
 			Expect(pb.Clock).To(Equal(uint32(5)))
-			Expect(pb.Unit).To(Equal(uint32(3)))
+			Expect(pb.UnitKey).To(Equal(uint32(3)))
 			result := MustSucceed(telempb.SeriesFromPB(pb))
 			Expect(result.DataType).To(Equal(original.DataType))
 			Expect(result.Data).To(Equal(original.Data))

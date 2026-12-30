@@ -666,7 +666,7 @@ class TestGoldenFrames:
                         data=bytes.fromhex(s["data"]),
                         data_type=s["data_type"],
                         clock=s.get("clock", 0),
-                        unit=s.get("unit", 0),
+                        unit_key=s.get("unit_key", 0),
                         time_range=_time_range_of(s),
                         alignment=_alignment_of(s),
                     )
@@ -681,7 +681,7 @@ class TestGoldenFrames:
                     "decoded_data_type", want["data_type"]
                 ), f["name"]
                 assert got.clock == want.get("clock", 0), f["name"]
-                assert got.unit == want.get("unit", 0), f["name"]
+                assert got.unit_key == want.get("unit_key", 0), f["name"]
                 assert got.time_range == _time_range_of(want), f["name"]
                 assert got.alignment == _alignment_of(want), f["name"]
                 assert got.data.hex() == want["data"], f["name"]

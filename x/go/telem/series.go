@@ -53,7 +53,7 @@ type Series struct {
 	Clock uint32 `json:"clock,omitzero"`
 	// Unit is the key of the unit of the samples. Zero means no unit, and UnknownUnit
 	// a unit that nobody knows any more.
-	Unit uint16 `json:"unit,omitzero"`
+	Unit uint16 `json:"unit_key,omitzero"`
 }
 
 // UnknownUnit is the Series.Unit of samples whose unit is lost, as after a repair of

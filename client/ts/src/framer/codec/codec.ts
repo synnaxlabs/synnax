@@ -337,7 +337,7 @@ export class Codec {
       if (index < 0) undeclared = true;
       else if (
         (series.clock ?? 0) !== ag.clocks[index] ||
-        (series.unit ?? 0) !== ag.units[index] ||
+        (series.unitKey ?? 0) !== ag.units[index] ||
         needsTypeOverride(ag.dataTypes[index], series.dataType)
       )
         overrides = true;
@@ -359,7 +359,7 @@ export class Codec {
           kinds |= CLOCK_KIND;
           plan.clocks[index] = clock;
         }
-        const unit = series.unit ?? 0;
+        const unit = series.unitKey ?? 0;
         if (unit !== plan.units[index]) {
           kinds |= UNIT_KIND;
           plan.units[index] = unit;
@@ -506,7 +506,7 @@ export class Codec {
         if ((kinds & TYPE_KIND) !== 0) buffer[offset++] = series.dataType.code;
         if ((kinds & CLOCK_KIND) !== 0) u32(series.clock ?? 0);
         if ((kinds & UNIT_KIND) !== 0) {
-          view.setUint16(offset, series.unit ?? 0, true);
+          view.setUint16(offset, series.unitKey ?? 0, true);
           offset += 2;
         }
         u32(nextOverride(i + 1));
@@ -699,7 +699,7 @@ export class Codec {
         timeRange,
         alignment,
         clock,
-        unit,
+        unitKey: unit,
       };
       if (!equalTimeRangesFlag)
         series.timeRange = new TimeRange({ start: r.uint64(), end: r.uint64() });

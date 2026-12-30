@@ -332,7 +332,7 @@ x::telem::Series series_of(const nlohmann::json &s) {
     const x::telem::DataType dt(s["data_type"].get<std::string>());
     auto ser = data_of(dt, from_hex(s["data"].get<std::string>()));
     ser.clock = s.value("clock", 0U);
-    ser.unit = s.value("unit", std::uint16_t{0});
+    ser.unit_key = s.value("unit_key", std::uint16_t{0});
     ser.time_range = time_range_of(s);
     ser.alignment = x::telem::Alignment(s.value("alignment", std::uint64_t{0}));
     return ser;
@@ -433,7 +433,7 @@ TEST(CodecTests, GoldenFrames) {
                     )
                 ) << name;
                 ASSERT_EQ(got.clock, want.value("clock", 0U)) << name;
-                ASSERT_EQ(got.unit, want.value("unit", std::uint16_t{0})) << name;
+                ASSERT_EQ(got.unit_key, want.value("unit_key", std::uint16_t{0})) << name;
                 ASSERT_EQ(got.time_range, time_range_of(want)) << name;
                 ASSERT_EQ(
                     got.alignment.uint64(),
