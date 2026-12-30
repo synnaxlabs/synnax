@@ -45,6 +45,7 @@ import {
 import * as z from "zod";
 
 import { Certificate } from "@/feature/auth/Certificate";
+import { providerNotice, useNotice } from "@/feature/auth/notice";
 import { Shell } from "@/feature/shell";
 import { Core } from "@/platform/core";
 import { OIDC } from "@/platform/credential/oidc";
@@ -93,7 +94,7 @@ const errorMessage = (status: connection.Status): string | undefined => {
     SessionEndedError.matches(error)
   )
     return "Your session ended. Log in again.";
-  return error.message;
+  return Core.providerRefusal(error) ?? error.message;
 };
 
 const fromCore = (error: unknown): boolean =>
@@ -146,6 +147,12 @@ export const useCompleteBrowserLogin = (): void => {
   const handleError = Status.useErrorHandler();
   const addStatus = Status.useAdder();
   const reportUnfinished = Core.useReportUnfinished();
+  const [, setNotice] = useNotice();
+  const connected = Synnax.useConnectionStatus().variant === "success";
+  useEffect(() => {
+    // a session that opens or ends makes the notice of an earlier login stale
+    setNotice(null);
+  }, [connected]);
   // a link waits here until the client connects
   const pendingLink = useRef<Core.CompletedLogin>(undefined);
   const link = Credential.OIDC.useLink();
@@ -161,6 +168,7 @@ export const useCompleteBrowserLogin = (): void => {
         try {
           completed = Core.completeBrowserLogin();
         } catch (e) {
+          if (purpose !== "link") setNotice(providerNotice(e));
           reportUnfinished(
             e,
             purpose === "link" ? "Link not finished" : "Login not finished",
@@ -193,7 +201,13 @@ export const useCompleteBrowserLogin = (): void => {
         }
         handleError(async () => {
           const cookie = Core.servesPage(core, window.location.origin);
-          const token = await Core.redeemInvite(core, invite, credentials, cookie);
+          let token: string;
+          try {
+            token = await Core.redeemInvite(core, invite, credentials, cookie);
+          } catch (e) {
+            setNotice(providerNotice(e));
+            throw errors.fromUnknown(e);
+          }
           const current = Session.Core.selectState(store.getState(), core.key);
           // a serving Core has no record until this login makes one
           if (saved != null) assertAddressKept(saved, current);
@@ -287,8 +301,8 @@ const ProvidersFailure = ({
  */
 export const Login = (): ReactElement => {
   const status = Synnax.useConnectionStatus();
-  // a refused redeem never reaches the client, so the form holds its reason
-  const [redeemRefusal, setRedeemRefusal] = useState<string | null>(null);
+  // a refused redeem or provider login may never reach the client, so this holds it
+  const [notice, setNotice] = useNotice();
   const servingCore = Core.detectConnection();
   const cores = Session.Core.useSelectMany();
   const activeKey = Session.Core.useSelectSelectedKey();
@@ -319,7 +333,7 @@ export const Login = (): ReactElement => {
     pending: providersPending,
     retry: retryProviders,
   } = Core.useProviders(target, oidcAccepted);
-  const loginMessage = redeemRefusal ?? (left ? undefined : errorMessage(status));
+  const loginMessage = notice?.message ?? (left ? undefined : errorMessage(status));
   const passwordFormRef = useRef<HTMLFormElement>(null);
   const providersRef = useRef<HTMLDivElement>(null);
   // a retry that succeeds unmounts the focused Try again button
@@ -364,7 +378,6 @@ export const Login = (): ReactElement => {
     providersError == null &&
     loadedProviders?.length !== 0;
   const inviteOffered = passwordAccepted || providersUsable || linked != null;
-  const reportUnfinished = Core.useReportUnfinished();
   // A newer provider login replaces an older one, which then ends unreported. Leaving
   // the login surface ends one too, before it can save a token over an open session.
   const attempts = useRef(0);
@@ -389,7 +402,7 @@ export const Login = (): ReactElement => {
   }, []);
 
   const handleProvider = (login: auth.OIDCLogin): void => {
-    setRedeemRefusal(null);
+    setNotice(null);
     const core = servingCore ?? selectedCore;
     if (core == null) return;
     endProviderLogin();
@@ -408,7 +421,9 @@ export const Login = (): ReactElement => {
         }
         if (attempt !== attempts.current) return;
         if (failure != null) {
-          reportUnfinished(failure, "Login not finished");
+          const next = providerNotice(failure);
+          if (next == null) throw failure;
+          setNotice(next);
           return;
         }
         if (Session.Runtime.ENGINE !== "tauri") return;
@@ -461,7 +476,7 @@ export const Login = (): ReactElement => {
           return;
         }
         if (!refused(e)) throw errors.fromUnknown(e);
-        setRedeemRefusal(refusalMessage(e));
+        setNotice({ variant: "error", message: refusalMessage(e) });
         return;
       }
       // a person who left the login surface has moved on
@@ -494,7 +509,7 @@ export const Login = (): ReactElement => {
 
   const handleSubmit = (e: SubmitEvent<HTMLFormElement>): void => {
     e.preventDefault();
-    setRedeemRefusal(null);
+    setNotice(null);
     const coreToConnect = servingCore ?? selectedCore;
     if (!methods.validate() || coreToConnect == null) return;
     const credentials = methods.value();
@@ -526,7 +541,7 @@ export const Login = (): ReactElement => {
 
   const handleSelectedCoreChange = (key?: string) => {
     if (key == null) return;
-    setRedeemRefusal(null);
+    setNotice(null);
     const next = cores.find((c) => c.key === key);
     if (next == null) return;
     methods.reset({ username: next.username ?? "", password: "" });
@@ -541,7 +556,7 @@ export const Login = (): ReactElement => {
   const handleCancelInvite = (): void => {
     // a login accepts a password that an invite refuses
     methods.clearStatuses();
-    setRedeemRefusal(null);
+    setNotice(null);
     endProviderLogin();
     setInviteRevealed(false);
     setInviteCode("");
@@ -562,7 +577,7 @@ export const Login = (): ReactElement => {
 
   const errorNote = (
     <Note.Note
-      variant="error"
+      variant={proxyReason == null ? (notice?.variant ?? "error") : "error"}
       full="x"
       className={CSS.cls(
         CSS.BE("login", "error"),

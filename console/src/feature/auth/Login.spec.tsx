@@ -11,6 +11,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 
 import {
+  AccountUnlinkedError,
   auth,
   AuthError,
   connection,
@@ -18,6 +19,7 @@ import {
   InvalidCredentialsError,
   InvalidTokenError,
   MissingCredentialsError,
+  ProviderRefusedError,
   SessionEndedError,
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
@@ -208,6 +210,18 @@ const typeInviteCode = async (): Promise<void> => {
 const enterInviteCode = async (): Promise<void> => {
   await typeInviteCode();
   fireEvent.click(await screen.findByText("Log in with company-sso"));
+};
+
+const PROVIDER_REFUSED =
+  "The provider refused the login. Log in again. If it fails again, ask your " +
+  "administrator to read the cause in the log of the Core.";
+const ACCOUNT_UNLINKED =
+  "No user is linked to this account. Ask your administrator for an invite code.";
+const UNFINISHED = "You cancelled the login, or the provider refused it. Log in again.";
+
+const expectNotice = async (message: string, variant = "error"): Promise<void> => {
+  const note = (await screen.findByText(message)).closest(ERROR);
+  expect(note?.classList).toContain(`lyra--${variant}`);
 };
 
 const BACK = ".console-login__back";
@@ -1187,6 +1201,16 @@ describe("Auth login", () => {
       "Your session ended. Log in again.",
     ],
     [
+      "a login the provider refused",
+      new ProviderRefusedError("the provider refused the login"),
+      PROVIDER_REFUSED,
+    ],
+    [
+      "an account with no user",
+      new AccountUnlinkedError("no user is linked to the account"),
+      ACCOUNT_UNLINKED,
+    ],
+    [
       "an unknown auth error",
       new AuthError("authentication service unavailable"),
       "authentication service unavailable",
@@ -1302,10 +1326,41 @@ describe("Auth login", () => {
       });
     };
 
+    // the page of a Core opens its login card, not the Core list
+    const renderServed = async () => {
+      page.serving = ALPHA;
+      onTestFinished(() => {
+        page.serving = null;
+      });
+      return await renderLogin();
+    };
+
     it("should report the provider's reason as information", async () => {
       returnWith("error=access_denied&error_description=Denied");
-      const { statuses } = await renderLogin();
-      await expectNotFinished(statuses, "Denied");
+      const { statuses } = await renderServed();
+      await expectNotFinished(statuses, "Denied.");
+      await expectNotice("Denied. Log in again.", "warning");
+    });
+
+    it("should show another error of the provider on the card", async () => {
+      returnWith("error=server_error");
+      const { statuses } = await renderServed();
+      await expectNotice(
+        "The provider refused the login: server_error. Log in again, or ask your " +
+          "administrator for help.",
+      );
+      expect(statuses().map((s) => s.message)).toContain("Failed to log in");
+    });
+
+    it("should clear the notice once the person logs in again", async () => {
+      returnWith("error=access_denied");
+      await renderServed();
+      await expectNotice(UNFINISHED, "warning");
+      fireEvent.change(await screen.findByLabelText("Password"), {
+        target: { value: "my-long-password" },
+      });
+      fireEvent.click(findButton("Log in"));
+      expect(screen.queryByText(UNFINISHED)).toBeNull();
     });
 
     it("should name both reasons when the provider gives none", async () => {
@@ -1372,22 +1427,35 @@ describe("Auth login", () => {
       expect(getBySelector(document.body, ERROR).classList).toContain(GHOST);
     });
 
-    it("should report a denied provider login as not finished", async () => {
+    it("should show a denied provider login on the card", async () => {
       const core = await serveAuth(["oidc"], [PROVIDER]);
       fakeDesktop(undefined, "error=access_denied&error_description=Denied");
       const { statuses } = await renderLogin(core, createConsoleWrapper);
       fireEvent.click(await screen.findByText(ALPHA.name));
       fireEvent.click(await screen.findByText("Log in with company-sso"));
-      await vi.waitFor(() =>
-        expect(statuses()).toContainEqual(
-          expect.objectContaining({
-            variant: "info",
-            message: "Login not finished",
-            description: "Denied",
-          }),
-        ),
-      );
+      await expectNotice("Denied. Log in again.", "warning");
       expect(statuses().map((s) => s.message)).not.toContain(FAILED);
+    });
+
+    it.each([
+      ["the provider refused", "sy.auth.provider_refused", PROVIDER_REFUSED],
+      ["that has no user", "sy.auth.account_unlinked", ACCOUNT_UNLINKED],
+    ])("should explain a login %s on the card", async (_, refusal, message) => {
+      const { core } = await serveInvites({ loginRefusal: refusal });
+      fakeDesktop();
+      const { statuses } = await renderLogin(core, createConsoleWrapper);
+      fireEvent.click(await screen.findByText(ALPHA.name));
+      fireEvent.click(await screen.findByText("Log in with company-sso"));
+      await expectNotice(message);
+      expect(statuses().map((s) => s.message)).not.toContain(FAILED);
+    });
+
+    it("should tell a refused account from a refused invite code", async () => {
+      const { core } = await serveInvites({ loginRefusal: "sy.auth.provider_refused" });
+      fakeDesktop();
+      await renderLogin(core, createConsoleWrapper);
+      await enterInviteCode();
+      await expectNotice(PROVIDER_REFUSED);
     });
 
     // a desktop whose provider login waits until the spec finishes it
@@ -1581,16 +1649,13 @@ describe("Auth login", () => {
       expect(store.getState().core.cores[core.key].lastLogin).toBeUndefined();
     });
 
-    it("should report a cancelled provider login as information", async () => {
+    it("should show a cancelled provider login on the card", async () => {
       const core = await serveAuth(["oidc"], [PROVIDER]);
       const ipc = fakeDesktop(undefined, "error=access_denied");
-      const { store, statuses } = await renderLogin(core, createConsoleWrapper);
+      const { store } = await renderLogin(core, createConsoleWrapper);
       fireEvent.click(await screen.findByText(ALPHA.name));
       fireEvent.click(await screen.findByText("Log in with company-sso"));
-      await expectNotFinished(
-        statuses,
-        "You cancelled the login, or the provider refused it.",
-      );
+      await expectNotice(UNFINISHED, "warning");
       expect(ipc.saved.size).toBe(0);
       expect(store.getState().core.cores[core.key].lastLogin).toBeUndefined();
     });

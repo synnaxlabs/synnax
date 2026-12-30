@@ -36,6 +36,7 @@ export { enumeration } from "@/enumeration";
 export {
   AccessDeniedError,
   AccountLinkedError,
+  AccountUnlinkedError,
   APIKeyUnavailableError,
   AuthError,
   BusyError,
@@ -65,6 +66,7 @@ export {
   PathError,
   PlanChangedError,
   ProviderLinkedError,
+  ProviderRefusedError,
   QueryError,
   RepeatedUsernameError,
   ReversalTooLargeError,

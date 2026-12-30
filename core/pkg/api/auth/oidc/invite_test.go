@@ -434,7 +434,7 @@ var _ = Describe("OIDC invites", func() {
 			creds := grantAccount(uuid.New().String())
 			creds.Verifier = "wrong"
 			Expect(redeem(ctx, res.Token, creds)).Error().
-				To(MatchError(auth.ErrInvalidCredentials))
+				To(MatchError(auth.ErrProviderRefused))
 			Expect(retrieve(ctx)).To(HaveLen(1))
 		})
 		It("Should refuse a linked account and keep the invite", func(ctx SpecContext) {
