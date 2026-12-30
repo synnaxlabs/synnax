@@ -51,7 +51,7 @@ const Expires = ({ expires }: Pick<auth.apiKey.APIKey, "expires">): ReactElement
 };
 
 const LastUsed = ({ lastUsed }: Pick<auth.apiKey.APIKey, "lastUsed">): ReactElement => (
-  <Text.Text color={9} overflow="fade">
+  <Text.Text color={9} variant="numeric" overflow="fade">
     {lastUsed == null
       ? "Never used"
       : new TimeStamp(lastUsed).toString("dateTime", "local")}
