@@ -215,7 +215,10 @@ func checkLiteralDefaults(c *analysisCtx) {
 			if resolution.PrimitiveBase(f.Type, c.table) != "uuid" {
 				return
 			}
-		default:
+		case resolution.ValueKindInt,
+			resolution.ValueKindFloat,
+			resolution.ValueKindBool,
+			resolution.ValueKindIdent:
 			return
 		}
 		literal{c: c, typ: typ, field: f}.check(f.Name, f.Type, *f.Default)
