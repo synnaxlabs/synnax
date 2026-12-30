@@ -16,6 +16,7 @@ import {
   useRef,
 } from "react";
 
+import { Dialog } from "@/dialog";
 import { Menu } from "@/menu";
 import { CONTEXT_TARGET } from "@/menu/types";
 
@@ -30,7 +31,18 @@ const TriggerMenu = ({ ref, menu }: TriggerMenuProps): ReactElement => {
   const contextMenu = Menu.useContextMenu();
   const { open } = contextMenu;
   useImperativeHandle(ref, () => open);
-  return <Menu.ContextMenu {...contextMenu} menu={menu} />;
+  const { visible, close } = Dialog.useContext();
+  return (
+    <Menu.ContextMenu
+      {...contextMenu}
+      menu={menu}
+      onClick={(e) => {
+        // React bubbles the click out of the portal, to an item around the select.
+        e.stopPropagation();
+        if (visible) close();
+      }}
+    />
+  );
 };
 
 /** Return value of {@link useTriggerMenu}. */

@@ -198,7 +198,11 @@ const MenuViews = ({
     >
       <Menu.ContextMenu
         {...contextMenu}
-        onClick={closeOnMenuItem ? close : undefined}
+        onClick={(e) => {
+          // React bubbles the click out of the portal, to an item around the select.
+          e.stopPropagation();
+          if (closeOnMenuItem) close();
+        }}
         menu={(props) =>
           menu({
             ...props,

@@ -732,11 +732,16 @@ const MenuSingle = ({
   );
 };
 
-interface ChosenSingleProps {
-  value?: string;
-}
+interface ChosenSingleProps extends Pick<
+  Select.SingleProps<string, MenuEntry>,
+  "value" | "preview" | "triggerProps"
+> {}
 
-const ChosenSingle = ({ value }: ChosenSingleProps): ReactElement => {
+const ChosenSingle = ({
+  value,
+  preview,
+  triggerProps,
+}: ChosenSingleProps): ReactElement => {
   const { data, getItem } = List.useStaticData<string, MenuEntry>({
     data: MENU_ENTRIES,
   });
@@ -748,7 +753,8 @@ const ChosenSingle = ({ value }: ChosenSingleProps): ReactElement => {
         value={value}
         onChange={() => {}}
         resourceName="Entry"
-        triggerProps={{ menu: entryMenu }}
+        preview={preview}
+        triggerProps={{ menu: entryMenu, ...triggerProps }}
       >
         {renderMenuEntry}
       </Select.Single>
@@ -1970,6 +1976,82 @@ describe("Select", () => {
         .element(page.getByRole("menuitem", { name: "menu for 2" }))
         .toBeVisible();
       await expect.element(page.getByRole("option")).not.toBeInTheDocument();
+    });
+  });
+
+  describe("a trigger with a menu", () => {
+    it("should open the menu of the chosen item while it is read-only", async () => {
+      await renderThemed(<ChosenSingle value="1" preview />);
+      await userEvent.click(page.getByText("First", { exact: true }), {
+        button: "right",
+      });
+      await expect
+        .element(page.getByRole("menuitem", { name: "menu for 1" }))
+        .toBeVisible();
+    });
+
+    it("should open no menu when it shows only an icon", async () => {
+      await renderThemed(
+        <ChosenSingle
+          value="1"
+          triggerProps={{ iconOnly: true, icon: <Icon.Device /> }}
+        />,
+      );
+      await userEvent.click(page.getByRole("button", { name: "Entry" }), {
+        button: "right",
+      });
+      await expect.element(page.getByRole("menuitem")).not.toBeInTheDocument();
+    });
+
+    it("should close its open options after an item of the menu acts", async () => {
+      await renderThemed(<ChosenSingle value="1" />);
+      const trigger = page.getByRole("button", { name: /First/ });
+      await userEvent.click(trigger);
+      const option = page.getByRole("option", { name: "Second" });
+      await expect.element(option).toBeVisible();
+      await userEvent.click(trigger, { button: "right" });
+      const item = page.getByRole("menuitem", { name: "menu for 1" });
+      await expect.element(item).toBeVisible();
+      await expect.element(option).toBeVisible();
+      await userEvent.click(item);
+      await expect.element(item).not.toBeInTheDocument();
+      await expect.element(option).not.toBeInTheDocument();
+    });
+  });
+
+  // A select in a list item would otherwise select that item too.
+  describe("a click on an item of a menu", () => {
+    it("should not reach the elements around a trigger", async () => {
+      const handleClick = vi.fn();
+      await renderThemed(
+        <div onClick={handleClick}>
+          <ChosenSingle value="1" />
+        </div>,
+      );
+      await userEvent.click(page.getByText("First", { exact: true }), {
+        button: "right",
+      });
+      const item = page.getByRole("menuitem", { name: "menu for 1" });
+      await userEvent.click(item);
+      await expect.element(item).not.toBeInTheDocument();
+      expect(handleClick).not.toHaveBeenCalled();
+    });
+
+    it("should not reach the elements around the select of an option", async () => {
+      const handleClick = vi.fn();
+      await renderThemed(
+        <div onClick={handleClick}>
+          <MenuSingle />
+        </div>,
+      );
+      await userEvent.click(page.getByRole("button", { name: "Entry" }));
+      await expect.element(page.getByRole("option", { name: "Second" })).toBeVisible();
+      handleClick.mockClear();
+      await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+      const item = page.getByRole("menuitem", { name: "menu for 2" });
+      await userEvent.click(item);
+      await expect.element(item).not.toBeInTheDocument();
+      expect(handleClick).not.toHaveBeenCalled();
     });
   });
 

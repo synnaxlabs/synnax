@@ -19,16 +19,11 @@ export interface MenuProps {
 /** Renders the context menu of channels. */
 export type RenderMenu = Component.RenderProp<MenuProps>;
 
-const [Context, useContext] = context.create<RenderMenu | null>({
-  defaultValue: null,
-  displayName: "Channel.MenuContext",
-});
-
 /**
  * MenuProvider gives each channel select below it the context menu of a channel, on its
  * options and on its chosen channels.
  */
-export const MenuProvider = Context;
-
-/** @returns the context menu of channels, or null outside a {@link MenuProvider}. */
-export const useMenu = (): RenderMenu | null => useContext();
+export const [MenuProvider, useMenu] = context.create<RenderMenu | null>({
+  defaultValue: null,
+  displayName: "Channel.MenuContext",
+});

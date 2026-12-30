@@ -91,7 +91,7 @@ export interface SingleTriggerProps extends Omit<
   collapsible?: boolean;
   /**
    * The context menu of a chosen item. A right click on the item in the trigger opens
-   * it with the key of that item. A fixed item has none.
+   * it with the key of that item. A fixed item and an icon-only trigger have none.
    */
   menu?: Menu.ContextMenuProps["menu"];
 }
@@ -203,7 +203,7 @@ export const SingleTrigger = <K extends record.Key>({
     selected != null &&
     (name != null || fixed);
   const triggerMenu = useTriggerMenu(menu);
-  const hasMenu = menu != null && item != null && !fixed;
+  const hasMenu = menu != null && item != null && !fixed && !iconOnly;
   const trigger = (
     <Dialog.Trigger
       id={id}

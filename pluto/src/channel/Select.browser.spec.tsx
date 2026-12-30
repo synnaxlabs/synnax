@@ -149,21 +149,34 @@ describe("Channel select", () => {
         .element(page.getByRole("menuitem", { name: `menu for ${key}` }))
         .toBeVisible();
 
-    it("should open the menu of a channel on its option", async () => {
-      const ch = await newVirtualChannel(client);
-      const query = { where: { key: { in: [ch.key] } } };
-      const onChange = vi.fn();
-      const c = await render(
-        <Channel.MenuProvider value={renderMenu}>
-          <Channel.SelectSingle value={0} onChange={onChange} query={query} />
-        </Channel.MenuProvider>,
-        { wrapper: Wrapper },
-      );
-      await clickInPage(c.getByRole("button"));
-      await rightClick(page.getByRole("option", { name: ch.name }));
-      await expectMenu(ch.key);
-      expect(onChange).not.toHaveBeenCalled();
-    });
+    interface OptionProps extends Pick<Channel.SelectSingleProps, "query"> {
+      onChange: () => void;
+    }
+
+    it.each<[string, (props: OptionProps) => ReactElement]>([
+      ["single", (props) => <Channel.SelectSingle value={0} {...props} />],
+      ["multiple", (props) => <Channel.SelectMultiple value={[]} {...props} />],
+    ])(
+      "should open the menu of a channel on its option in a %s select, and close the list when an item acts",
+      async (_, renderSelect) => {
+        const ch = await newVirtualChannel(client);
+        const query = { where: { key: { in: [ch.key] } } };
+        const onChange = vi.fn();
+        const c = await render(
+          <Channel.MenuProvider value={renderMenu}>
+            {renderSelect({ query, onChange })}
+          </Channel.MenuProvider>,
+          { wrapper: Wrapper },
+        );
+        await clickInPage(c.getByRole("button"));
+        const option = page.getByRole("option", { name: ch.name });
+        await rightClick(option);
+        await expectMenu(ch.key);
+        await userEvent.click(page.getByRole("menuitem"));
+        await expect.element(option).not.toBeInTheDocument();
+        expect(onChange).not.toHaveBeenCalled();
+      },
+    );
 
     it("should open the menu of the chosen channel on the trigger", async () => {
       const ch = await newVirtualChannel(client);
