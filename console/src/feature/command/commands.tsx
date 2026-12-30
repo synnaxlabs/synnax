@@ -51,6 +51,7 @@ const createEditCommand = (
   key: keyof typeof Shortcut.DEFAULT_BINDINGS,
   name: string,
   icon: Icon.ReactElement,
+  requires: string,
   job?: Command.Job,
 ) =>
   Command.create({
@@ -58,19 +59,39 @@ const createEditCommand = (
     name,
     icon,
     job,
+    requires,
     keys: Shortcut.DEFAULT_BINDINGS[key],
     useVisible: Command.useHidden,
   });
 
+const EDIT = "Edit a visualization";
+const SELECT = "Select text or symbols";
+
 /** The editing commands of Lyra's parts, listed so a person can change their keys. */
 export const EDIT_COMMANDS = [
-  createEditCommand(Shortcut.UNDO_COMMAND, "Undo", <Icon.Undo />, "Edit"),
-  createEditCommand(Shortcut.REDO_COMMAND, "Redo", <Icon.Redo />, "Edit"),
-  createEditCommand(Shortcut.CUT_COMMAND, "Cut", <Icon.Cut />, "Edit"),
-  createEditCommand(Shortcut.COPY_COMMAND, "Copy", <Icon.Copy />, "Edit"),
-  createEditCommand(Shortcut.PASTE_COMMAND, "Paste", <Icon.Paste />, "Edit"),
-  createEditCommand(Shortcut.SUBMIT_COMMAND, "Submit", <Icon.Check />),
-  createEditCommand(Shortcut.CANCEL_COMMAND, "Cancel", <Icon.Close />),
+  createEditCommand(Shortcut.UNDO_COMMAND, "Undo", <Icon.Undo />, EDIT, "Edit"),
+  createEditCommand(Shortcut.REDO_COMMAND, "Redo", <Icon.Redo />, EDIT, "Edit"),
+  createEditCommand(Shortcut.CUT_COMMAND, "Cut", <Icon.Cut />, SELECT, "Edit"),
+  createEditCommand(Shortcut.COPY_COMMAND, "Copy", <Icon.Copy />, SELECT, "Edit"),
+  createEditCommand(
+    Shortcut.PASTE_COMMAND,
+    "Paste",
+    <Icon.Paste />,
+    "Click a text field or a canvas",
+    "Edit",
+  ),
+  createEditCommand(
+    Shortcut.SUBMIT_COMMAND,
+    "Submit",
+    <Icon.Check />,
+    "Open a form or a confirmation",
+  ),
+  createEditCommand(
+    Shortcut.CANCEL_COMMAND,
+    "Cancel",
+    <Icon.Close />,
+    "Open a dialog or a menu",
+  ),
 ];
 
 export const COMMANDS = [SearchCommand, ListCommand, SheetCommand];

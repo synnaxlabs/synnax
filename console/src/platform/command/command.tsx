@@ -48,6 +48,8 @@ export interface Command extends FC<CommandProps> {
   aliases: string[];
   /** The group of the shortcut sheet that lists the command. */
   job: Job;
+  /** What a person does first to use the keys, unless they work everywhere. */
+  requires?: string;
   /**
    * Whether the palette lists the command. A command that an area provides is visible
    * only while an active area provides it.
@@ -236,6 +238,12 @@ export interface CreateParams {
   aliases?: string[];
   /** The group of the shortcut sheet that lists the command. Defaults to "General". */
   job?: Job;
+  /**
+   * What a person does first to use the keys, such as "Open a log". The shortcut sheet
+   * shows it when a search finds only keys that do not work now. Leave it out when the
+   * keys work everywhere.
+   */
+  requires?: string;
 }
 
 export const create = ({
@@ -248,6 +256,7 @@ export const create = ({
   keys = NO_KEYS,
   aliases = NO_ALIASES,
   job = "General",
+  requires,
 }: CreateParams): Command => {
   const useRun = (): (() => void) => {
     const { run } = Shortcut.useContext();
@@ -285,6 +294,7 @@ export const create = ({
   Cmd.keys = keys;
   Cmd.aliases = aliases;
   Cmd.job = job;
+  Cmd.requires = requires;
   if (useOnSelect == null) {
     const useAvailable = (): boolean => {
       const visible = useVisible();

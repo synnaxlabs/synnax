@@ -19,7 +19,7 @@ export interface Entry {
   bindings: Shortcut.Binding[];
 }
 
-/** The entries of one job, such as "Arrange", or the mouse gestures. */
+/** The entries under one heading, such as the job "Arrange" or the mouse gestures. */
 export interface Section {
   name: string;
   entries: Entry[];
@@ -45,6 +45,30 @@ export const collect = (ctx: Shortcut.ContextValue, gestures: Entry[]): Section[
     entries: gestures,
   });
   return sections.filter(({ entries }) => entries.length > 0);
+};
+
+/**
+ * @returns the commands with keys that do not run now, one section for each thing that
+ * a person does first to use them.
+ */
+export const collectUnavailable = (ctx: Shortcut.ContextValue): Section[] => {
+  const sections = new Map<string, Entry[]>();
+  for (const { key, commandName, requires } of COMMANDS) {
+    const bindings = ctx.bindings(key);
+    const running = bindings.map((b) => ctx.commandOf(b));
+    if (bindings.length === 0 || running.includes(key)) continue;
+    let name: string;
+    if (requires != null) name = `${requires} to use:`;
+    else {
+      const other = COMMANDS.find((c) => running.includes(c.key));
+      if (other == null) continue;
+      name = `${other.commandName} uses these keys here:`;
+    }
+    const entries = sections.get(name) ?? [];
+    entries.push({ key, name: commandName, bindings });
+    sections.set(name, entries);
+  }
+  return [...sections].map(([name, entries]) => ({ name, entries }));
 };
 
 /** @returns whether the name holds every word of the term, in any case. */

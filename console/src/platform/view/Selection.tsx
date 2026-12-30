@@ -30,6 +30,7 @@ export const COMMANDS = [
     useVisible: Command.useHidden,
     keys: ["Mod+A"],
     job: "Selection",
+    requires: "Open an explorer",
   }),
   Command.create({
     key: CLEAR_SELECTION_COMMAND,
@@ -39,6 +40,7 @@ export const COMMANDS = [
     useVisible: Command.useHidden,
     keys: ["Escape"],
     job: "Selection",
+    requires: "Select items in an explorer",
   }),
 ];
 

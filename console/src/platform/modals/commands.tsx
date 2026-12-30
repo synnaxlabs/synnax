@@ -20,6 +20,7 @@ const CloseCommand = Command.create({
   aliases: ["cancel", "dismiss", "exit"],
   icon: <Icon.Close />,
   keys: ["Mod+W"],
+  requires: "Open a dialog",
 });
 
 export const COMMANDS = [CloseCommand];
