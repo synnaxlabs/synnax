@@ -9,7 +9,13 @@
 
 import "@/table/Table.css";
 
-import { type channel, DataType, type enumeration, table } from "@synnaxlabs/client";
+import {
+  type channel,
+  color as clientColor,
+  DataType,
+  type enumeration,
+  table,
+} from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
 import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
@@ -24,8 +30,9 @@ import {
   TimeSpan,
   xy,
 } from "@synnaxlabs/x";
-import type { ComponentProps } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { act } from "@testing-library/react";
+import type { ComponentProps, ReactElement } from "react";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type { z } from "zod";
 
 import { aether } from "@/aether/aether";
@@ -208,7 +215,7 @@ describe("Cell.Readout kinds", () => {
       telemFactories: [factory],
       renderContext: canvasTest.record(),
     });
-    const { container } = await renderThemed(
+    const element = (): ReactElement => (
       <Wrapper>
         <table className="pluto-table">
           <tbody>
@@ -225,8 +232,9 @@ describe("Cell.Readout kinds", () => {
             </tr>
           </tbody>
         </table>
-      </Wrapper>,
+      </Wrapper>
     );
+    const { container, rerender } = await renderThemed(element());
     const channel = config.channel ?? 0;
     const find = (selector: string): HTMLElement => {
       const el = container.querySelector<HTMLElement>(selector);
@@ -254,6 +262,7 @@ describe("Cell.Readout kinds", () => {
       /** What the page gives a copy of the cell. */
       copied: () => copied,
       state: () => getComputedStyle(find(".pluto-table__state")),
+      rerender: () => rerender(element()),
       renders: () => counts.get("c1") ?? 0,
       resetRenders: reset,
     };
@@ -271,6 +280,45 @@ describe("Cell.Readout kinds", () => {
     await expect
       .poll(() => ({ number: s.number(), text: s.text(), page: s.page() }))
       .toEqual({ number, text, page });
+
+  it.each([
+    ["number", DataType.FLOAT32, [], { number: "--" }],
+    ["text", DataType.STRING, [], { text: "--" }],
+    ["name", DataType.UINT8, [createEntry("Open", 1)], { page: "--" }],
+  ])(
+    "should render a %s for a change to its own color, not to another",
+    async (_, dataType, entries, shown) => {
+      const channel = await createChannel(dataType);
+      const enumeration =
+        entries.length === 0 ? undefined : await createNames(...entries);
+      const createNamed = async () =>
+        await client.colors.create({ name: id.create(), light: RED });
+      const [own, other] = await Promise.all([createNamed(), createNamed()]);
+      const colors = client.colors.watch({});
+      onTestFinished(colors.onChange(() => {}));
+      await colors.retrieve();
+      const textColor = { type: "named", key: own.key } as const;
+      const s = await setup({ channel, enumeration, textColor });
+      await expectShown(s, shown);
+      // Flushes a render that waits for the state of the cell, so a color alone causes
+      // the renders below.
+      await s.rerender();
+      const sent: Promise<boolean>[] = [];
+      const rendersFor = ({ key }: clientColor.Named): number => {
+        const value = color.construct("#654321");
+        s.resetRenders();
+        act(() => {
+          sent.push(
+            client.colors.dispatch(key, clientColor.set({ path: ["light"], value })),
+          );
+        });
+        return s.renders();
+      };
+      expect(rendersFor(other)).toBe(0);
+      expect(rendersFor(own)).toBeGreaterThan(0);
+      await Promise.all(sent);
+    },
+  );
 
   describe("number", () => {
     it("should show the units after the number", async () => {

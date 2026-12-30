@@ -48,6 +48,11 @@
         width: 100%;
     }
 
+    /* The items are small, and so is the button. It takes the inset of their list. */
+    .console-schematic__symbols-groups-create {
+        margin: 0 0.5rem 0.5rem;
+    }
+
     .console-schematic__symbols-groups-name {
         min-width: 0;
     }

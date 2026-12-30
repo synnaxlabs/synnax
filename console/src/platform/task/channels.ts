@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { channel, type Synnax } from "@synnaxlabs/client";
-import { DataType, deep, errors, primitive } from "@synnaxlabs/x";
+import { DataType, deep, primitive } from "@synnaxlabs/x";
 
 import { firstFree, numberedNames } from "@/platform/task/numberedNames";
 
@@ -339,40 +339,6 @@ export const newChannelName = (
   plan: ReadChannelPlan,
   key: string,
 ): string | undefined => plan.creates.find((create) => create.key === key)?.name;
-
-/** Creates channels that are deleted again when the deploy that needs them fails. */
-export type CreateChannels = (channels: channel.New[]) => Promise<channel.Channel[]>;
-
-/**
- * Runs deploy, which creates channels with create and binds them to a device. When it
- * fails, deletes each of those channels, so that a retry can take their names again. If
- * the bindings landed before the error reached us, the delete takes the channels out of
- * the device too.
- *
- * @throws the error of deploy.
- */
-export const withNewChannels = async <T>(
-  client: Synnax,
-  deploy: (create: CreateChannels) => Promise<T>,
-): Promise<T> => {
-  const created: channel.Key[] = [];
-  try {
-    return await deploy(async (channels) => {
-      if (channels.length === 0) return [];
-      const made = await client.channels.create(channels);
-      created.push(...made.map(({ key }) => key));
-      return made;
-    });
-  } catch (e) {
-    if (created.length > 0)
-      await client.channels
-        .delete(created)
-        .catch((cleanup: unknown) =>
-          console.error("failed to delete the new channels", cleanup),
-        );
-    throw errors.fromUnknown(e);
-  }
-};
 
 /** What a write target needs from its command channel. */
 export interface CommandChannelSpec {

@@ -23,7 +23,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	taskversions "github.com/synnaxlabs/synnax/pkg/service/task/versions"
 	"github.com/synnaxlabs/x/set"
-	"github.com/synnaxlabs/x/telem"
 )
 
 // terminals maps the name of each group of digital terminals to the number of its first
@@ -47,9 +46,8 @@ func lineOf(port string) string {
 // portFiller gives the entries of the stored tasks the channels that the port maps of
 // their devices hold.
 type portFiller struct {
+	config.Filler
 	devices map[legacy.Key]legacyProperties
-	// types holds the data type of each channel in the maps that exists.
-	types map[channel.Key]telem.DataType
 }
 
 // fillFromPorts gives each entry of a stored LabJack task that holds no channel the one
@@ -62,10 +60,7 @@ func fillFromPorts(
 	channels *channel.Service,
 	devices []legacy.Device,
 ) error {
-	f := portFiller{
-		devices: make(map[legacy.Key]legacyProperties, len(devices)),
-		types:   make(map[channel.Key]telem.DataType),
-	}
+	f := portFiller{devices: make(map[legacy.Key]legacyProperties, len(devices))}
 	keys := make(set.Set[channel.Key])
 	for _, d := range devices {
 		var p legacyProperties
@@ -83,49 +78,30 @@ func fillFromPorts(
 			}
 		}
 	}
-	keys.Remove(0)
-	if len(keys) == 0 {
-		return nil
-	}
-	var found []channel.Channel
-	if err := channels.NewRetrieve().
-		Where(channel.MatchKeys(keys.Slice()...)).
-		SkipMissingKeys().
-		Entries(&found).
-		Exec(ctx, tx); err != nil {
+	var err error
+	if f.Filler, err = config.NewFiller(ctx, tx, channels, keys); err != nil {
 		return err
 	}
-	for _, ch := range found {
-		f.types[ch.Key()] = ch.DataType
-	}
-	if err := config.RewriteStored(ctx, tx, f.fillRead); err != nil {
+	if err = config.RewriteStored(ctx, tx, f.fillRead); err != nil {
 		return err
 	}
 	return config.RewriteStored(ctx, tx, f.fillWrite)
 }
 
-// take sets held to key when held is zero, key exists with one of the data types of
-// accepts, and used does not hold it. An enabled entry adds its channel to used. It
-// reports whether it set held.
-func (f portFiller) take(
-	held *channel.Key,
-	key channel.Key,
-	accepts []telem.DataType,
-	disabled bool,
-	used set.Set[channel.Key],
-) bool {
-	if *held != 0 || !slices.Contains(accepts, f.types[key]) ||
-		!disabled && used.Contains(key) {
-		return false
+func outputsOf[C interface{ Base() BaseWriteChannel }](
+	channels []C,
+) []taskversions.Output {
+	outputs := make([]taskversions.Output, len(channels))
+	for i, ch := range channels {
+		b := ch.Base()
+		outputs[i] = taskversions.Output{
+			Name: b.Port, Command: b.CmdChannel, Disabled: b.Disabled,
+		}
 	}
-	*held = key
-	if !disabled {
-		used.Add(key)
-	}
-	return true
+	return outputs
 }
 
-// disableReplaced calls taskversions.DisableReplaced for the stored write tasks.
+// disableReplaced calls DisableReplaced for the stored write tasks.
 func disableReplaced(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -133,16 +109,7 @@ func disableReplaced(
 ) error {
 	return taskversions.DisableReplaced(
 		ctx, tx, ins,
-		func(c *v3.WriteConfig) []taskversions.Output {
-			outputs := make([]taskversions.Output, len(c.Channels))
-			for i, ch := range c.Channels {
-				b := ch.Base()
-				outputs[i] = taskversions.Output{
-					Name: b.Port, Command: b.CmdChannel, Disabled: b.Disabled,
-				}
-			}
-			return outputs
-		},
+		func(c *v3.WriteConfig) []taskversions.Output { return outputsOf(c.Channels) },
 		func(c *v3.WriteConfig, i int) {
 			b := c.Channels[i].Base()
 			b.Disabled = true
@@ -166,11 +133,11 @@ func (f portFiller) fillRead(c *v3.ReadConfig) bool {
 			continue
 		}
 		b := ch.Base()
-		key, accepts := ports.AI.Channels[b.Port], analogTypes
+		key, accepts := ports.AI.Channels[b.Port], config.AnalogTypes()
 		if _, digital := ch.Variant.(v3.DigitalReadChannel); digital {
-			key, accepts = ports.DI.Channels[lineOf(b.Port)], digitalTypes
+			key, accepts = ports.DI.Channels[lineOf(b.Port)], config.DigitalTypes()
 		}
-		if f.take(&b.Channel, key, accepts, b.Disabled, used) {
+		if f.Take(&b.Channel, key, accepts, b.Disabled, used) {
 			ch.SetBase(b)
 			filled = true
 		}
@@ -193,14 +160,14 @@ func (f portFiller) fillWrite(c *v3.WriteConfig) bool {
 			continue
 		}
 		b := ch.Base()
-		pair, accepts := ports.AO.Channels[b.Port], analogTypes
+		pair, accepts := ports.AO.Channels[b.Port], config.AnalogTypes()
 		if _, digital := ch.Variant.(v3.DigitalWriteChannel); digital {
-			pair = ports.DO.Channels[lineOf(b.Port)]
-			accepts = digitalOutputTypes
+			pair, accepts = ports.DO.Channels[lineOf(b.Port)], config.SwitchTypes()
 		}
-		// An output takes the state of the map only together with the command.
-		if f.take(&b.CmdChannel, pair.Command, accepts, b.Disabled, used) {
-			f.take(&b.StateChannel, pair.State, accepts, b.Disabled, used)
+		if f.TakeOutput(
+			&b.CmdChannel, &b.StateChannel, pair.Command, pair.State,
+			accepts, b.Disabled, used,
+		) {
 			ch.SetBase(b)
 			filled = true
 		}

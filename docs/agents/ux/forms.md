@@ -42,6 +42,12 @@ Download data, and Upload to Sift, puts each part in a card. `Modals.Cards` is i
 - The channels, or the form, stand at the side, over the full height. The rest stacks
   beside them, and the result comes last, above the button.
 - Below 900 px, the cards stack, and the body scrolls. The footer stays.
+- Delete data and Download data set the time in the same way: fields above a timeline of
+  the saved data. Red shows what a delete takes, and blue shows what a file holds.
+- Download data opens on the last hour that has saved data, with its real dates. From a
+  range or a plot, it opens on that time.
+- Several ranges show by name, each with a button that leaves it out. The other ranges
+  on the timeline fade, and a Shift click adds one.
 
 ## Choosing many channels
 

@@ -162,7 +162,6 @@ export const Parent = ({ ranges }: ParentProps): ReactElement => {
             fixedItems={current != null && <Current parent={current} />}
             footer={
               <>
-                <Menu.Divider />
                 {canCreate && (
                   <Select.CreateItem<ranger.Key, ranger.Range>
                     resourceName="range"

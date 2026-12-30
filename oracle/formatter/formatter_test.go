@@ -1174,6 +1174,41 @@ var _ = Describe("Format", func() {
 		})
 	})
 
+	Describe("Constant Definitions", func() {
+		It("should format an empty list", func() {
+			Expect(format("Units   const   Unit[]  = [ ]\n")).
+				To(Equal("Units const Unit[] = []\n"))
+		})
+
+		It("should keep a short list on one line", func() {
+			Expect(format("Names const string[]=[\"a\",\"b\"]\n")).
+				To(Equal("Names const string[] = [\"a\", \"b\"]\n"))
+		})
+
+		It("should put each value of a long list on its own line", func() {
+			source := "Units const Unit[] = [{ symbol = \"psi\", " +
+				"factor = 6894.757293168362 }, { symbol = \"bar\", " +
+				"factor = 100000.0 }]\n"
+			formatted := "Units const Unit[] = [\n" +
+				"    { symbol = \"psi\", factor = 6894.757293168362 },\n" +
+				"    { symbol = \"bar\", factor = 100000.0 }\n" +
+				"]\n"
+			Expect(format(source)).To(Equal(formatted))
+			Expect(format(formatted)).To(Equal(formatted))
+		})
+
+		It("should keep comments and domains", func() {
+			source := "Key uint8\n\n// Pressures\nUnits const Unit[] = [\n  // gauge\n" +
+				"  { symbol = \"psig\" } // US\n] {\n" +
+				"  @doc value \"holds each unit.\"\n}\n"
+			formatted := "Key uint8\n\n// Pressures\nUnits const Unit[] = [\n    // gauge\n" +
+				"    { symbol = \"psig\" } // US\n] {\n" +
+				"    @doc value \"holds each unit.\"\n}\n"
+			Expect(format(source)).To(Equal(formatted))
+			Expect(format(formatted)).To(Equal(formatted))
+		})
+	})
+
 	Describe("Union Definitions", func() {
 		It("should format an empty union", func() {
 			Expect(

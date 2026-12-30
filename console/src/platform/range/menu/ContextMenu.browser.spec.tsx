@@ -24,6 +24,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Analytics } from "@/platform/analytics";
 import { createTestSink, wrapWithSink } from "@/platform/analytics/testutil";
+import { findDownloadDialog } from "@/platform/framer/testutil";
 import {
   createTestLabel,
   createTestLabelName,
@@ -597,8 +598,9 @@ describe("Range.ContextMenu", () => {
       ];
       await renderMenu(ranges);
       fireEvent.click(screen.getByRole("menuitem", { name: "Download data" }));
-      await screen.findByText("Download data for 2 ranges");
-      expect(document.body.textContent).toMatch(/Mar 5, 2020.*Jul 5, 2020/);
+      const dialog = await findDownloadDialog();
+      for (const { name } of ranges)
+        await within(dialog).findByRole("button", { name: `Leave out ${name}` });
     });
   });
 

@@ -216,7 +216,7 @@ class TestChannel:
                 virtual=True,
             )
 
-    def test_create_invalid_nptype(self, client: sy.Synnax) -> None:
+    def test_create_invalid_numpy_type(self, client: sy.Synnax) -> None:
         """Should throw a Validation Error when passing invalid numpy data type"""
         with pytest.raises(TypeError):
             client.channels.create(data_type=np.csingle)

@@ -102,8 +102,8 @@
   px/s at nominal and follow the square root of the fraction of nominal. Motion stops
   below 5% and caps at 150%. Ease changes over 250 ms. Data sends more packets at a
   higher rate. Packets already in flight finish their trip.
-- A stale reading freezes the marks at 40% opacity after 5 seconds by default. Reduce
-  motion holds the marks still. A line has no glow.
+- A stale reading freezes the marks at 40% opacity. Reduce motion holds the marks still.
+  A line has no glow.
 
 ## Line parts
 
@@ -275,6 +275,10 @@
 - A line of the list names one cause and the number of symbols it touches. One failed
   task is one line, and so is one lost Driver. A click on a line opens what to fix.
 - Pointing at a line fades every symbol that its cause does not touch.
+- Data is stale after 30 s with no sample. A symbol and a table cell can set their own
+  timeout. A line of a plot waits longer when its channel sends rarely (`plots.md`).
+  Rejected: 5 s, which showed the clock on a healthy channel between two samples, and a
+  timeout from the usual gap of the channel.
 - A channel that has sent nothing counts as lost one second after a symbol or a line
   starts to read it, so a first sample on its way shows no badge.
 - A pipe that lost data shows one badge, however many lines and tees make it: stale,
@@ -1045,8 +1049,9 @@
   Select same kind adds each symbol that draws the same symbol and each pipe of the same
   variant. Neither adds a group box.
 - The editing keys act only in edit mode. R, ⇧R, the ⌥ keys, ⌘D, ⌥⌘A, ⌥⌘C, ⌥⌘V, and the
-  menu keys act only while the canvas has the focus, so R opens the Ranges toolbar
-  everywhere else. ⌘A, Esc, ⌘G, ⇧⌘G, ⌘Z, ⇧⌘Z, and ⌘' act anywhere in the focused tab.
+  menu keys act only while the canvas has the focus, so ⌥A, ⌥D, ⌥S, and ⌥W open the
+  Arcs, devices, statuses, and visualizations toolbars everywhere else. ⌘A, Esc, ⌘G,
+  ⇧⌘G, ⌘Z, ⇧⌘Z, and ⌘' act anywhere in the focused tab.
 - Keys: R and ⇧R rotate. ⌥A, ⌥H, and ⌥D align left, center, and right. ⌥W, ⌥V, and ⌥S
   align top, middle, and bottom. ⌥⇧H and ⌥⇧V space evenly. ⇧⌘G ungroups. ⇧F10 and the
   Menu key open the menu at the selection, or at the center of the canvas when nothing

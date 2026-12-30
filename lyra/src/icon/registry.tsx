@@ -222,6 +222,7 @@ import {
   PiSelectionPlusBold,
   PiSlidersHorizontalBold,
   PiSwatches,
+  PiTextAa,
   PiTreeStructureBold,
   PiTreeViewBold,
   PiUploadSimple,
@@ -716,6 +717,7 @@ export const Order = {
   Back: wrapSVGIcon(TbArrowBarToDown, "order-back"),
 };
 export const Text = wrapSVGIcon(MdTextFields, "text");
+export const TextStyle = wrapSVGIcon(PiTextAa, "text-style");
 /** The kinds of shape in a drawing, in one outline style. */
 export const Shape = {
   Path: wrapSVGIcon(LuSpline, "shape-path"),
@@ -938,6 +940,7 @@ const icons = {
   Tare,
   Rotate,
   Text,
+  TextStyle,
   Value,
   Calendar,
   Release,

@@ -10,12 +10,9 @@
 package controller_test
 
 import (
-	"uuid"
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/logix/controller"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -57,25 +54,6 @@ var _ = Describe("Signals", Ordered, func() {
 					)
 				},
 			}
-		},
-	)
-
-	It(
-		"Should publish a create when a channel that a controller holds is deleted",
-		func(
-			ctx SpecContext,
-		) {
-			svctestutil.ExpectCreateOnChannelDelete(
-				ctx,
-				env,
-				"sy_logix_controller_action_set",
-				func(ch channel.Key) *controller.Controller {
-					c := newController(env.Rack.EmbeddedKey)
-					c.Key = uuid.New()
-					c.Reads = []controller.Read{read("Speed", ch)}
-					return &c
-				},
-			)
 		},
 	)
 })
