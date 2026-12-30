@@ -40,6 +40,17 @@ const linesOf = (losses: Table.Loss[]): string[] =>
     },
   );
 
+/** Losses lists what cells lose, for a question about it. */
+export const Losses = ({ losses }: Pick<ConfirmParams, "losses">): ReactElement => (
+  <Flex.Box y gap="tiny">
+    {linesOf(losses).map((line) => (
+      <Text.Text key={line} level="small" color={9}>
+        {line}
+      </Text.Text>
+    ))}
+  </Flex.Box>
+);
+
 const Confirm = ({
   close,
   losses,
@@ -54,13 +65,7 @@ const Confirm = ({
     onConfirm={() => close(true)}
     onCancel={() => close(false)}
   >
-    <Flex.Box y gap="tiny">
-      {linesOf(losses).map((line) => (
-        <Text.Text key={line} level="small" color={9}>
-          {line}
-        </Text.Text>
-      ))}
-    </Flex.Box>
+    <Losses losses={losses} />
   </Modals.ConfirmLayout>
 );
 

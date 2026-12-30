@@ -7,11 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { labjack } from "@synnaxlabs/client";
+import { labjack, status } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { LabJack } from "@/feature/labjack";
@@ -97,6 +97,37 @@ describe("LabJack device tree item", async () => {
     await openTreeRowContextMenu(name);
     await screen.findByText("Change identifier");
     expect(screen.queryByText("Configure")).toBeNull();
+  });
+
+  it("should replace the device from the context menu", async () => {
+    const name = await renderDeviceTree("dev1");
+    const next = await client.labjack.devices.create({
+      rack: rack.key,
+      name: uniqueName("labjack_new"),
+      serial: (serial += 1),
+      connection: "LJM_ctUSB",
+      model: "t7",
+    });
+    await client.statuses.set(
+      status.create<typeof labjack.device.statusDetailsZ>({
+        owner: labjack.device.resourceID(next.key),
+        name: next.name,
+        variant: "success",
+        message: "Device present",
+        details: { rack: rack.key, device: next.key, connected: true },
+      }),
+    );
+    await openTreeRowContextMenu(name);
+    fireEvent.click(await screen.findByText("Replace device"));
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByText(next.name);
+    fireEvent.click(within(dialog).getByRole("button", { name: /^Replace/ }));
+    await waitFor(async () => {
+      const [dev] = await client.labjack.devices.retrieve({
+        where: { name: { eq: name } },
+      });
+      expect(dev.serial).toBe(next.serial);
+    });
   });
 
   it("should offer read and write tasks from the context menu", async () => {

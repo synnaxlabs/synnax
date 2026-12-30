@@ -45,6 +45,11 @@ const styleZSchema = z.object({
    * theme picks the color.
    */
   color: zod.nullToUndefined(color.refZ),
+  /**
+   * uses are the resources that use the text style and that the caller can read, filled
+   * only when a retrieve request asks for them.
+   */
+  uses: zod.nullToUndefined(resource.idZ.array()),
   /** project is the project that holds the text style. Absent when global. */
   project: zod.nullToUndefined(project.keyZ),
 });
@@ -88,6 +93,51 @@ export interface CursorZ extends CursorZSchema {}
  */
 export const cursorZ: CursorZ = cursorZSchema;
 export interface Cursor extends z.infer<typeof cursorZ> {}
+
+const namedRefZSchema = z.object({
+  type: z.literal("named"),
+  /** key is the key of the text style. */
+  key: keyZ,
+});
+type NamedRefZSchema = typeof namedRefZSchema;
+export interface NamedRefZ extends NamedRefZSchema {}
+/** NamedRef is a reference to a text style. */
+export const namedRefZ: NamedRefZ = namedRefZSchema;
+export interface NamedRef extends z.infer<typeof namedRefZ> {}
+
+const fixedRefZSchema = z.object({
+  type: z.literal("fixed"),
+  /** size is the font size in pixels. */
+  size: zod.uint8.min(8).max(120),
+  /** weight is the font weight, as in CSS. */
+  weight: zod.uint16.min(1).max(1000),
+});
+type FixedRefZSchema = typeof fixedRefZSchema;
+export interface FixedRefZ extends FixedRefZSchema {}
+/** FixedRef is a size and a weight with no name. */
+export const fixedRefZ: FixedRefZ = fixedRefZSchema;
+export interface FixedRef extends z.infer<typeof fixedRefZ> {}
+
+export const REF_TYPES = ["named", "fixed"] as const;
+const refTypeZSchema = z.enum(REF_TYPES);
+type RefTypeZSchema = typeof refTypeZSchema;
+export interface RefTypeZ extends RefTypeZSchema {}
+export const refTypeZ: RefTypeZ = refTypeZSchema;
+export type RefType = z.infer<typeof refTypeZ>;
+
+const refZSchema = z.discriminatedUnion("type", [namedRefZ, fixedRefZ]);
+type RefZSchema = typeof refZSchema;
+export interface RefZ extends RefZSchema {}
+/** Ref is the size and weight of an item's text: a text style or fixed values. */
+export const refZ: RefZ = refZSchema;
+export type Ref = NamedRef | FixedRef;
+
+export const REF_SCHEMAS: {
+  [K in RefType]: z.ZodType<Extract<Ref, { type: K }>>;
+} = {
+  named: namedRefZ,
+  fixed: fixedRefZ,
+};
 export interface New extends z.input<typeof styleZ> {}
 const retrieveResponseZSchema = /* @__PURE__ */ filter.retrieveResponseZ({
   /** textStyles are the text styles the request selects. */
@@ -105,6 +155,8 @@ const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   order: orderZ.optional(),
   /** after starts the text styles strictly past this position in their order. */
   after: cursorZ.optional(),
+  /** includeUses includes the uses of each record. */
+  includeUses: z.boolean().optional(),
 });
 type RetrieveRequestZSchema = typeof retrieveRequestZSchema;
 export interface RetrieveRequestZ extends RetrieveRequestZSchema {}

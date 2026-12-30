@@ -357,6 +357,12 @@ names.
   it goes in `connection`.
 </Field.Item>
 
+<Field.Item name="max_retries" default="3">
+  The most times that the Driver sends a request again when it does not reach the Core.
+  The Driver sends again only a request that the Core lists as safe to send again. In
+  the configuration file, it goes in `connection`.
+</Field.Item>
+
 <Field.Item name="keepalive_time" default="10">
   The time, or number of seconds, that the Driver gets nothing from the Core before it
   pings the Core. Use a value from 5 seconds to 24 days, as the Core closes a connection

@@ -70,6 +70,13 @@ const SCOPES: Persist.Scopes<MockState> = {
   transient: [],
 };
 
+/** Keeps the work and the picked project in the Core scope. */
+const CORE_SCOPES: Persist.Scopes<MockState> = {
+  ...SCOPES,
+  core: { project: selectedZ, work: workZ },
+  project: { windows: z.string().array() },
+};
+
 const getContext = (state: MockState): Persist.Context => ({
   core: state.core.selected,
   project: state.project.selected,
@@ -319,6 +326,27 @@ const commit = async (driver: Driver, value: string) => {
 };
 
 const P2_STATE = /^project\.c1\.p2\.\d+$/;
+
+/**
+ * Leaves c2 holding c2-work for c1 holding c1-work, with the work in the Core scope,
+ * then starts a swap back to c2 that stays in flight until c2 is released.
+ */
+const swapToHeldC2 = async () => {
+  const store = new MemoryKV();
+  const c2 = new GatedKV(store, /^core\.c2\./);
+  const driver = await createDriver(store, { openKV: () => c2, scopes: CORE_SCOPES });
+  await enter(driver, { core: "c2", project: "p9" });
+  await commit(driver, "c2-work");
+  await enter(driver, CTX);
+  await commit(driver, "c1-work");
+  c2.held = true;
+  driver.dispatch(
+    { type: "Core/select" },
+    { ...driver.getState(), core: { selected: "c2" } },
+  );
+  await vi.waitFor(() => expect(c2.hit).toHaveBeenCalled());
+  return { store, c2, driver };
+};
 
 /**
  * Leaves p2 holding p2-work for p1 holding p1-work, then starts a swap back to p2 that
@@ -1391,12 +1419,7 @@ describe("Persist.middleware", () => {
     });
 
     it("should reload the old Core on a return after a failed Core swap", async () => {
-      const scopes: Persist.Scopes<MockState> = {
-        ...SCOPES,
-        core: { project: selectedZ, work: workZ },
-        project: { windows: z.string().array() },
-      };
-      const { store, driver } = await failSwap(C2_SWAP, /^core\.c2\./, scopes);
+      const { store, driver } = await failSwap(C2_SWAP, /^core\.c2\./, CORE_SCOPES);
       // The target Core's synchronizers change the store after the failure.
       await commit(driver, "c2-sync");
       store.failOn = null;
@@ -1696,24 +1719,7 @@ describe("Persist.middleware", () => {
     });
 
     it("should load the new Core's slices when a newer swap supersedes a Core swap", async () => {
-      const store = new MemoryKV();
-      const c2 = new GatedKV(store, /^core\.c2\./);
-      const scopes: Persist.Scopes<MockState> = {
-        ...SCOPES,
-        core: { project: selectedZ, work: workZ },
-        project: { windows: z.string().array() },
-      };
-      const driver = await createDriver(store, { openKV: () => c2, scopes });
-      await enter(driver, { core: "c2", project: "p9" });
-      await commit(driver, "c2-work");
-      await enter(driver, CTX);
-      await commit(driver, "c1-work");
-      c2.held = true;
-      driver.dispatch(
-        { type: "Core/select" },
-        { ...driver.getState(), core: { selected: "c2" } },
-      );
-      await vi.waitFor(() => expect(c2.hit).toHaveBeenCalled());
+      const { store, c2, driver } = await swapToHeldC2();
       // The project remover clears a project the new Core does not have.
       driver.dispatch({ type: "project/clear" }, { ...driver.getState(), project: {} });
       c2.release();
@@ -1721,29 +1727,12 @@ describe("Persist.middleware", () => {
       expect(driver.getState().project.selected).toBe("p9");
       expect(driver.getState().work.value).toBe("c2-work");
       await Persist.flush((action) => driver.dispatch(action));
-      const { initialState } = await openPersist(store, { scopes });
+      const { initialState } = await openPersist(store, { scopes: CORE_SCOPES });
       expect(initialState?.work.value).toBe("c2-work");
     });
 
     it("should keep a project picked while a Core swap loads", async () => {
-      const store = new MemoryKV();
-      const c2 = new GatedKV(store, /^core\.c2\./);
-      const scopes: Persist.Scopes<MockState> = {
-        ...SCOPES,
-        core: { project: selectedZ, work: workZ },
-        project: { windows: z.string().array() },
-      };
-      const driver = await createDriver(store, { openKV: () => c2, scopes });
-      await enter(driver, { core: "c2", project: "p9" });
-      await commit(driver, "c2-work");
-      await enter(driver, CTX);
-      await commit(driver, "c1-work");
-      c2.held = true;
-      driver.dispatch(
-        { type: "Core/select" },
-        { ...driver.getState(), core: { selected: "c2" } },
-      );
-      await vi.waitFor(() => expect(c2.hit).toHaveBeenCalled());
+      const { store, c2, driver } = await swapToHeldC2();
       driver.dispatch(
         { type: "project/select" },
         { ...driver.getState(), project: { selected: "p3" } },
@@ -1753,7 +1742,7 @@ describe("Persist.middleware", () => {
       expect(driver.getState().project.selected).toBe("p3");
       expect(driver.getState().work.value).toBe("c2-work");
       await Persist.flush((action) => driver.dispatch(action));
-      const { initialState } = await openPersist(store, { scopes });
+      const { initialState } = await openPersist(store, { scopes: CORE_SCOPES });
       expect(initialState?.project.selected).toBe("p3");
       expect(initialState?.work.value).toBe("c2-work");
     });

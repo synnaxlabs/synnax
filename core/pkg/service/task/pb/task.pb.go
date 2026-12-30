@@ -198,8 +198,9 @@ func (x *Tare) GetTime() int64 {
 type ChannelSlot struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// path is the path of the slot in the task, in the form of the path of a set action:
-	// a segment into a list names the key of the entry. The path of a validation error
-	// names the position of the entry instead.
+	// a segment into a list names the key of the entry, or its position when the entry
+	// has no key, such as a message of an ICD. The path of a validation error always
+	// names the position.
 	Path []string `protobuf:"bytes,1,rep,name=path,proto3" json:"path,omitempty"`
 	// name is the name of the channel that the next deploy creates for the slot. Empty
 	// when the slot keeps its channel, or when the task skips it.

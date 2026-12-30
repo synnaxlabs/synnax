@@ -22,9 +22,7 @@ func checkModuleRules(ctx acontext.Context[parser.IProgramContext]) {
 	for _, item := range ctx.AST.AllTopLevelItem() {
 		if ctx.Module {
 			checkModuleItem(ctx, item)
-		}
-		if decl := item.StructDeclaration(); decl != nil && decl.EXPORT() != nil &&
-			!ctx.Module {
+		} else if decl := item.StructDeclaration(); decl != nil && decl.EXPORT() != nil {
 			ctx.Diagnostics.Add(codes.ExportOutsideModule.Atf(
 				decl, "export is only valid in a module",
 			).WithEdits(
