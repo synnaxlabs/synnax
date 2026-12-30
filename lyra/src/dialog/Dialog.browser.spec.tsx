@@ -381,16 +381,29 @@ const Nested = (): ReactElement => {
   );
 };
 
-/** A modal body that grows to most of the window when its button is clicked. */
-/** A modal body that is as tall as the share of the window, once it has grown. */
-const GrowingBody = ({ share = 0.7 }: { share?: number }): ReactElement => {
+/** A modal body that grows past the window when its button is clicked. */
+const GrowingBody = (): ReactElement => {
   const [grown, setGrown] = useState(false);
-  const style: CSSProperties = { height: grown ? window.innerHeight * share : 20 };
+  const style: CSSProperties = { height: grown ? window.innerHeight * 1.5 : 20 };
   return (
     <>
       <button onClick={() => setGrown(true)}>Grow</button>
       <div style={style} />
     </>
+  );
+};
+
+/** A modal that renders again as it grows, since its owner holds what grows it. */
+const GrowingModal = (): ReactElement => {
+  const [grown, setGrown] = useState(false);
+  const style: CSSProperties = { height: grown ? window.innerHeight * 0.7 : 20 };
+  return (
+    <Dialog.Frame variant="modal" initialVisible>
+      <Dialog.Dialog>
+        <button onClick={() => setGrown(true)}>Grow</button>
+        <div style={style} />
+      </Dialog.Dialog>
+    </Dialog.Frame>
   );
 };
 
@@ -1194,9 +1207,44 @@ describe("Dialog", () => {
         expect(small.above).toBeCloseTo(full.above, 0);
       });
 
+      it("should go by its own height when it opens taller than its full height", async () => {
+        const { above } = await measureOpen(0.88);
+        const fullHeight = window.innerHeight * 0.7;
+        expect((await measureOpen(0.88, { fullHeight })).above).toBeCloseTo(above, 0);
+      });
+
+      it("should keep a modal in the window when its full height does not fit", async () => {
+        const fullHeight = window.innerHeight * 2;
+        expect((await measureOpen(0.1, { fullHeight })).above).toBe(0);
+      });
+
+      it("should open a short modal higher in a window of 800 px or less", async () => {
+        const { innerWidth, innerHeight } = window;
+        onTestFinished(async () => await page.viewport(innerWidth, innerHeight));
+        await page.viewport(innerWidth, 801);
+        const { above } = await measureOpen(0.3);
+        await page.viewport(innerWidth, 800);
+        const { above: higher } = await measureOpen(0.3);
+        expect(higher).toBeGreaterThan(0);
+        // More than the pixel that the window lost.
+        expect(higher).toBeLessThan(above - 1);
+      });
+
+      it("should keep a modal under the max height its caller sets", async () => {
+        const style: CSSProperties & Record<string, string> = {
+          [CSS.variable("dialog-max-height")]: "100px",
+        };
+        expect((await measureOpen(0.7, { style })).height).toBe(100);
+      });
+
       it("should hold its top still as it grows", async () => {
-        const { dialog } = await openModal(<GrowingBody />);
-        const surface = surfaceOf(dialog);
+        await renderThemed(
+          <Shortcut.Provider>
+            <GrowingModal />
+          </Shortcut.Provider>,
+        );
+        await expect.element(page.getByRole("dialog")).toBeVisible();
+        const surface = surfaceOf(page.getByRole("dialog").element());
         const { offsetTop, offsetHeight } = surface;
         await userEvent.click(button("Grow"));
         await expect.poll(() => surface.offsetHeight).toBeGreaterThan(offsetHeight);
@@ -1204,7 +1252,7 @@ describe("Dialog", () => {
       });
 
       it("should keep a modal that grows past the window inside it", async () => {
-        const { dialog } = await openModal(<GrowingBody share={1.5} />);
+        const { dialog } = await openModal(<GrowingBody />);
         const surface = surfaceOf(dialog);
         const { offsetTop } = surface;
         await userEvent.click(button("Grow"));
