@@ -22,6 +22,7 @@ from synnax import (
     enumeration as enumeration_,
     group as group_,
     project as project_,
+    resource,
     text as text_,
     vis,
 )
@@ -491,7 +492,7 @@ class Cursor(BaseModel):
     """
 
     key: Key
-    name: str | None = None
+    name: resource.Name | None = None
 
 
 class EdgeLabel(BaseModel):
@@ -1130,7 +1131,7 @@ class Schematic(BaseModel):
     """
 
     key: Key = Field(default_factory=uuid4)
-    name: str = Field(min_length=1)
+    name: resource.Name = Field(min_length=1)
     nodes: list[Node] = Field(default_factory=list)
     edges: list[Edge] = Field(default_factory=list)
     group: group_.Key | None = None
