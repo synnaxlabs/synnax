@@ -2202,7 +2202,7 @@ var _ = Describe("ProgramState", func() {
 		)
 
 		It(
-			"Should report an unedged reference input as unsourced",
+			"Should report a reference input with no edge as having no source",
 			func() {
 				inter := ir.IR{Nodes: ir.Nodes{{
 					Key:  "reader",
@@ -2353,7 +2353,7 @@ var _ = Describe("ProgramState", func() {
 
 	Describe("LastChanged", func() {
 		It(
-			"Should return the most recently changed input and consume it",
+			"Should return the most recently changed input and consume every input",
 			func(ctx SpecContext) {
 				s := newPairState(ctx)
 				a, b, target := s.Node("a"), s.Node("b"), s.Node("target")
@@ -2365,8 +2365,6 @@ var _ = Describe("ProgramState", func() {
 				b.MarkFresh(0)
 				Expect(MustBeOK(target.LastChanged())).
 					To(MatchSeries(telem.NewSeriesV[int32](2)))
-				Expect(MustBeOK(target.LastChanged())).
-					To(MatchSeries(telem.NewSeriesV[int32](1)))
 				_, ok := target.LastChanged()
 				Expect(ok).To(BeFalse())
 			},

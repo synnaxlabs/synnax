@@ -367,10 +367,10 @@ describe("useCreateModal", () => {
       await waitFor(async () => expect(await folderOf(ch)).toEqual(folder.key));
     });
 
-    it("should open New folder and create the channel in the folder it names", async () => {
+    it("should open Create folder and create the channel in the folder it names", async () => {
       await openModal();
       fireEvent.click(screen.getByRole("button", { name: /^Folder / }));
-      fireEvent.click(await screen.findByText("New folder"));
+      fireEvent.click(await screen.findByText("Create folder"));
       const name = uniqueName("folder");
       fireEvent.change(await screen.findByPlaceholderText("Name"), {
         target: { value: name },
@@ -387,7 +387,7 @@ describe("useCreateModal", () => {
       await waitFor(async () => expect(await folderOf(ch)).toEqual(folder.key));
     });
 
-    it("should withhold New folder from a subject who cannot create folders", async () => {
+    it("should withhold Create folder from a subject who cannot create folders", async () => {
       const as = await createTestClientWithGrants(client, {
         retrieve: [group.TYPE_RESOURCE_ID, channel.TYPE_RESOURCE_ID],
         create: [channel.TYPE_RESOURCE_ID],
@@ -395,7 +395,7 @@ describe("useCreateModal", () => {
       await openModal({ client: as });
       fireEvent.click(screen.getByRole("button", { name: /^Folder / }));
       await screen.findByPlaceholderText("Search folders...");
-      expect(screen.queryByText("New folder")).toBeNull();
+      expect(screen.queryByText("Create folder")).toBeNull();
     });
 
     const openFolders = async (): Promise<HTMLElement> => {
@@ -417,11 +417,11 @@ describe("useCreateModal", () => {
       expect(none.getAttribute("aria-selected")).toBe("true");
     });
 
-    it("should list New folder above No folder under the divider", async () => {
+    it("should list Create folder above No folder under the divider", async () => {
       await openModal();
       const options = within(await openFolders()).getAllByRole("option");
       expect(options.slice(-2).map((o) => o.textContent)).toEqual([
-        "New folder",
+        "Create folder",
         "No folder",
       ]);
     });
@@ -432,7 +432,7 @@ describe("useCreateModal", () => {
       fireEvent.change(within(dialog).getByPlaceholderText("Search folders..."), {
         target: { value: uniqueName("absent") },
       });
-      expect(await within(dialog).findByText(/^Create folder/)).toBeTruthy();
+      expect(await within(dialog).findByText(/^Create folder "/)).toBeTruthy();
       expect(within(dialog).getByText("No folder")).toBeTruthy();
     });
 

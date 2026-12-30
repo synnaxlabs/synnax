@@ -175,20 +175,16 @@ func (w *groupWriter) lands(lk *groupKey) bool {
 // leaves out each one that skip skips. It then adds the stamps of each group that a
 // move made, when fr holds one of its keys. It returns true when it left out a series.
 func (w *Writer) adaptFrame(fr channel.Frame) (channel.Frame, bool) {
-	adapts := false
+	if !w.adaptive {
+		return fr, false
+	}
+	w.excluded = w.excluded[:0]
 	for _, g := range w.groups {
 		if g.adapt == nil {
 			continue
 		}
 		g.adapt.cut = false
-		adapts = true
-	}
-	if !adapts {
-		return fr, false
-	}
-	w.excluded = w.excluded[:0]
-	for _, g := range w.groups {
-		if g.adapt == nil || w.skips.ask == nil {
+		if w.skips.ask == nil {
 			continue
 		}
 		lost, kept := false, false
@@ -465,13 +461,10 @@ func (w *groupWriter) pauseGroup(keys []*groupKey) opening {
 		Holder:     w.adapt.holder,
 	}
 	for _, lk := range keys {
-		moved := &groupKey{ch: lk.ch, code: lk.code}
+		moved := &groupKey{ch: lk.ch, code: lk.code, unit: lk.unit}
 		p.byKey[lk.ch.Key] = moved
 		p.keys = append(p.keys, moved)
-		cfg.Keys = append(cfg.Keys, state.WriterKey{
-			Key:      lk.ch.Key,
-			DataType: uint8(lk.code),
-		})
+		cfg.Keys = append(cfg.Keys, moved.stateKey())
 	}
 	return opening{w: p, cfg: cfg}
 }
@@ -530,14 +523,15 @@ func (w *groupWriter) leave(p *groupWriter, keys []*groupKey) error {
 // stored no sample of it, names the clock of each adaptive group in its series, and
 // keeps the end of the last sample and the pause count of each key that a group wrote.
 func (w *Writer) wrote(fr channel.Frame) channel.Frame {
+	if !w.adaptive {
+		return fr
+	}
 	w.excluded = w.excluded[:0]
-	adapts := false
 	for _, g := range w.groups {
 		a := g.adapt
 		if a == nil {
 			continue
 		}
-		adapts = true
 		if g.in.n == 0 && !g.in.held {
 			w.excluded = append(w.excluded, g.clock)
 		}
@@ -556,9 +550,6 @@ func (w *Writer) wrote(fr channel.Frame) channel.Frame {
 				p.end = end
 			}
 		}
-	}
-	if !adapts {
-		return fr
 	}
 	fr = fr.ExcludeKeys(w.excluded)
 	for i, k := range fr.RawKeys() {
@@ -586,6 +577,7 @@ func (w *Writer) adapt(ctx context.Context, cfg WriterConfig) error {
 			continue
 		}
 		lw := w.groups[i]
+		w.adaptive = true
 		lw.adapt = newAdaptive(0, moves, cfg.Holder)
 		w.skips.answered = make(set.Set[channel.Key])
 		w.skips.skipped = make(set.Set[channel.Key])

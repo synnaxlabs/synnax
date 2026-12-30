@@ -144,13 +144,13 @@ var _ = Describe("Dispatch", func() {
 		Expect(retrieve(ctx).Name).To(Equal(s.Name))
 	})
 
-	It("Should refuse an insert or a move into the bindings", func(ctx SpecContext) {
+	It("Should refuse an insert or a move into the PDOs", func(ctx SpecContext) {
 		Expect(dispatch(ctx, s.Key, slave.NewInsertAction(slave.InsertPayload{
-			Path:  []string{"read_bindings"},
+			Path:  []string{"pdos", "inputs"},
 			Value: map[string]any{"index": 0x6000},
 		}))).To(MatchError(validate.ErrValidation))
 		Expect(dispatch(ctx, s.Key, slave.NewMoveAction(slave.MovePayload{
-			Path: []string{"read_bindings"},
+			Path: []string{"pdos", "inputs"},
 			Key:  "0",
 		}))).To(MatchError(validate.ErrValidation))
 	})
@@ -163,19 +163,6 @@ var _ = Describe("Dispatch", func() {
 			set([]string{"name"}, ""),
 		)).To(MatchError(ContainSubstring("name: required")))
 		Expect(retrieve(ctx).Identifier).To(BeEmpty())
-	})
-
-	It("Should refuse a binding that is not an entry of the PDOs", func(
-		ctx SpecContext,
-	) {
-		bindings := []slave.ReadBinding{{
-			Index:    0x6000,
-			SubIndex: 1,
-			Samples:  slave.SamplesRaw,
-			Channel:  1,
-		}}
-		Expect(dispatch(ctx, s.Key, set([]string{"read_bindings"}, bindings))).
-			To(MatchError(validate.ErrValidation))
 	})
 
 	It("Should refuse a path that is not editable", func(ctx SpecContext) {

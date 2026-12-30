@@ -17,6 +17,7 @@ import { color } from "@/color";
 import { group } from "@/group";
 import { project } from "@/project";
 import { resource } from "@/resource";
+import { text } from "@/text";
 
 export const ORDER_FIELDS = ["name"] as const;
 const orderFieldZSchema = z.enum(ORDER_FIELDS);
@@ -121,7 +122,17 @@ const logZSchema = z.object({
   /** channels are the channels displayed in this log. */
   channels: channelEntryZ.array().default(() => []),
   /** timestampPrecision is the precision of displayed timestamps (0-9). */
-  timestampPrecision: zod.uint8.max(9).default(0),
+  timestampPrecision: zod.uint8.max(9).default(3),
+  /** textStyle is the size and weight of every line of the log. */
+  textStyle: text.refZ.prefault({
+    type: "named",
+    key: "53b88f4a-efdf-4134-8473-fe70bbf77182",
+  }),
+  /**
+   * textColor is the color of the text, a named color or a fixed color. Absent uses the
+   * color of the text style, or else the text color of the theme.
+   */
+  textColor: zod.nullToUndefined(color.refZ),
   /** channelNamesHidden is true when channel names are hidden. */
   channelNamesHidden: z.boolean().default(false),
   /** timestampsHidden is true when entry timestamps are hidden. */

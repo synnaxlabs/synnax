@@ -1200,7 +1200,7 @@ var _ = Describe("Scheduler", func() {
 			func(ctx SpecContext) {
 				// Exercises the uniform cascade rule at a non-root depth: root
 				// (Always) → outer (Always) → middle (Always) → leaf node. Any
-				// break in the rule would leave the leaf unactivated.
+				// break in the rule would leave the leaf inactive.
 				leaf := mock("leaf")
 				inner := alwaysScope("inner", stratum(ir.Member{NodeKey: new("leaf")}))
 				middle := alwaysScope("middle", stratum(ir.Member{Scope: new(inner)}))

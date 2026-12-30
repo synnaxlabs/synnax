@@ -98,6 +98,12 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to 1, so a reader inside the Core acts on recent samples.
 	Backlog int `json:"-"`
+	// Units is the unit that the streamer gives each channel in. A later request can
+	// name a unit for each of its Keys. A channel that it does not name keeps its unit,
+	// and a new one takes the unit that the channel has then.
+	//
+	// [OPTIONAL] - Defaults to the unit that each channel has at the open.
+	Units framer.UnitSelection `json:"units"`
 }
 
 var _ config.Config[Config] = Config{}
@@ -110,6 +116,7 @@ func (c Config) Validate() error {
 		v.GreaterThanEq("keep_alive", c.KeepAlive, MinKeepAlive)
 	}
 	validateUntimed(v, c.Keys, c.UntimedKeys)
+	v.Exec(c.Units.Validate)
 	v.GreaterThanEq("backlog", c.Backlog, 0)
 	v.LessThanEq("backlog", c.Backlog, ResponseBufferSize)
 	return v.Error()
@@ -157,6 +164,7 @@ func (c Config) Override(other Config) Config {
 	c.ExcludeGroups = override.Slice(c.ExcludeGroups, other.ExcludeGroups)
 	c.KeepAlive = override.Numeric(c.KeepAlive, other.KeepAlive)
 	c.Backlog = override.Numeric(c.Backlog, other.Backlog)
+	c.Units = override.If(c.Units, other.Units, !other.Units.IsZero())
 	return c
 }
 
@@ -168,6 +176,7 @@ func (c Config) distribution() framer.StreamerConfig {
 		ExcludeGroups: c.ExcludeGroups,
 		// The video stage needs each marker, and drops those that nobody asked for.
 		MissedRequested: new(true),
+		Units:           c.Units,
 	}
 }
 

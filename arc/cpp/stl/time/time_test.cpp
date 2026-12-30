@@ -1894,10 +1894,10 @@ TEST(FormatTest, WarnsOnAnUnknownTimeZoneHandle) {
 /// @brief it should warn and return the empty string on an invalid zone.
 TEST(FormatTest, WarnsOnAnInvalidZone) {
     FormatFixture f;
-    EXPECT_EQ(f.format(0, "", "America/Denvr"), "");
+    EXPECT_EQ(f.format(0, "", "America/Nowhere"), "");
     ASSERT_EQ(f.reports.size(), 1);
     EXPECT_EQ(f.reports[0].first, "Failed to format timestamp");
-    EXPECT_EQ(f.reports[0].second, "The time zone \"America/Denvr\" is invalid.");
+    EXPECT_EQ(f.reports[0].second, "The time zone \"America/Nowhere\" is invalid.");
 }
 
 /// @brief it should format valid format and zone handles without a warning.

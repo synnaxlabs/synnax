@@ -494,7 +494,7 @@ TEST(testConfig, testParseFromFileInvalidJSON) {
     std::remove(test_file.c_str());
 }
 
-/// @brief it should add custom xerror as field error.
+/// @brief it should add custom error as a field error.
 TEST(testConfig, testFieldErrWithXError) {
     const json j = {};
     Parser parser(j);
