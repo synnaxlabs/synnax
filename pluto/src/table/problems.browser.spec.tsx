@@ -58,6 +58,8 @@ const CONNECTED: connection.Status = {
 };
 const REASON = ".pluto-problem-reason";
 const TIMEOUT = { timeout: 5000 };
+// Keeps the one sample of a test source fresh, however slow the machine is.
+const NEVER_STALE = TimeSpan.HOUR.nanoseconds;
 const RED = color.construct("#ff0000");
 
 type CellInput = z.input<typeof table.cellConfigZ>;
@@ -381,7 +383,12 @@ describe("problems of a table", () => {
       ]);
       const s = await setup(
         {
-          name: { variant: "readout", channel: live.key, enumeration },
+          name: {
+            variant: "readout",
+            channel: live.key,
+            enumeration,
+            stalenessTimeout: NEVER_STALE,
+          },
           lost: { variant: "readout", channel: lost.key },
         },
         { values: { [live.key]: 1 }, size: 80 },
@@ -404,14 +411,22 @@ describe("problems of a table", () => {
         ],
         smooth: false,
       };
+      const stalenessTimeout = NEVER_STALE;
       return await setup(
         {
-          a: { variant: "readout", channel: a.key },
-          b: { variant: "readout", channel: b.key, units: "psi", redline },
+          a: { variant: "readout", channel: a.key, stalenessTimeout },
+          b: {
+            variant: "readout",
+            channel: b.key,
+            units: "psi",
+            redline,
+            stalenessTimeout,
+          },
           valve: {
             variant: "switch",
             commandChannel: command.key,
             stateChannel: c.key,
+            stalenessTimeout,
           },
           label: { variant: "text", value: "Pressure" },
         },
@@ -500,15 +515,14 @@ describe("problems of a table", () => {
         enumeration,
       },
     };
-    const read = async (explains: boolean): Promise<string[]> => {
-      const s = await setup(cells, { explains, size: 180 });
-      await rest(1500);
-      if (explains) expect(s.causes()[0].parts).toHaveLength(5);
-      return s.read.toSorted();
-    };
-    const before = await read(false);
-    expect(before.length).toBeGreaterThan(5);
-    expect(await read(true)).toEqual(before);
+    const explained = await setup(cells, { size: 180 });
+    // The table names a cell in a cause only after the cell started its reads.
+    await expect.poll(() => explained.causes()[0]?.parts, TIMEOUT).toHaveLength(5);
+    const read = explained.read.toSorted();
+    expect(read.length).toBeGreaterThan(5);
+    const plain = await setup(cells, { explains: false, size: 180 });
+    await expect.poll(() => plain.read.toSorted(), TIMEOUT).toEqual(read);
+    expect(explained.read).toHaveLength(read.length);
   });
 
   it("should say nothing about a cell out of view whose data arrives", async () => {
@@ -550,7 +564,7 @@ describe("problems of a table", () => {
         Object.fromEntries(
           channels.map(({ key }) => [
             String(key),
-            { variant: "readout", channel: key },
+            { variant: "readout", channel: key, stalenessTimeout: NEVER_STALE },
           ]),
         ),
         { viewer, values: Object.fromEntries(channels.map(({ key }) => [key, 1])) },
