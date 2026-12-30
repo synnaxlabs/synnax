@@ -56,6 +56,8 @@ var _ = Describe("FIPS mode", func() {
 			},
 			Resume: func(context.Context) error { return nil },
 		})).To(MatchError(ContainSubstring(reason)))
-		Expect(string(MustSucceed(os.ReadFile(log)))).To(ContainSubstring(reason))
+		Expect(
+			string(MustSucceed(os.ReadFile(filepath.Clean(log)))),
+		).To(ContainSubstring(reason))
 	})
 })
