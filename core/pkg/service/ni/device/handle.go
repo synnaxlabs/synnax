@@ -47,7 +47,7 @@ func handleSource(
 		return group.HandleSource{}, err
 	}
 	if c.Handle == held.Clashed(resource.TypeNIChassis) {
-		return group.HandleSource{Text: source.Text + " " + source.IfTaken}, nil
+		return group.HandleSource{Text: source.Clashed(resource.TypeNIDevice)}, nil
 	}
 	return source, nil
 }

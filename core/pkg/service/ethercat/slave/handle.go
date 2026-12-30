@@ -35,7 +35,7 @@ func handleSource(
 		// The store refuses a slave whose master does not exist, and names the field.
 		return source, errors.Skip(err, query.ErrNotFound)
 	}
-	source.Text = string(m.Handle) + " " + source.Text
+	source.Text = m.Handle + " " + source.Text
 	return source, nil
 }
 

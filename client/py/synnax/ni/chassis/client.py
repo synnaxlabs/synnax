@@ -141,8 +141,8 @@ class Client:
         """Retrieves NI chassis. With no arguments, retrieves every chassis.
 
         Each filter field (``key``, ``handle``, ``name``, ``serial``, ``resource_name``,
-        ``model``, and ``rack``) takes a value, a list of values, or an operator, and a
-        chassis must match every field.
+        ``alias``, ``model``, and ``rack``) takes a value, a list of values, or an
+        operator, and a chassis must match every field.
 
         :param key: Retrieves the one chassis with this key.
         :param where: A filter tree that the chassis must also match.

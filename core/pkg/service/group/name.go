@@ -216,10 +216,9 @@ type placedEntry[K gorp.Key] struct {
 }
 
 // placedEntries returns the stored entries that have a place: first those that
-// isBuiltin
-// reports, then the others with no project, then those of a project, each in the order
-// of the text that orderOf returns, then of their keys. A nil isBuiltin reports none,
-// and a nil orderOf orders by key alone.
+// isBuiltin reports, then the others with no project, then those of a project, each in
+// the order of the text that orderOf returns, then of their keys. A nil isBuiltin
+// reports none, and a nil orderOf orders by key alone.
 func placedEntries[K gorp.Key, E gorp.Entry[K]](
 	ctx context.Context,
 	tx gorp.Tx,
