@@ -75,12 +75,11 @@ const startOf = (
 /**
  * @returns what a drop of the entries does to a table. It fills one cell for each, down
  * from the cell under the pointer, and adds the rows it needs at the end. A null entry
- * leaves its cell as it is. Several
- * entries on a selected block start at its first cell, and go to the right when the
- * block is one row. In an empty row, the first column takes the name. A new cell takes
- * the type that its channel makes and the look of the one beside it, without its units,
- * redline, and enumeration. A column widens for a name, or for a new cell type, that
- * needs the room.
+ * leaves its cell as it is. Several entries on a selected block start at its first
+ * cell, and go to the right when the block is one row. In an empty row, the first
+ * column takes the name. A new cell takes the type that its channel makes and the look
+ * of the one beside it, without its units, redline, and enumeration. A column widens
+ * for a name, or for a new cell type, that needs the room.
  */
 export const planOf = (
   t: table.Table,
