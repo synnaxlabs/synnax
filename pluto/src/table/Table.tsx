@@ -50,6 +50,7 @@ import { HoverReason } from "@/table/HoverReason";
 import { Indicator } from "@/table/indicator";
 import { coverageOf, findCellPosition, type RowLayout } from "@/table/layout";
 import { Menu } from "@/table/menu";
+import { Merge } from "@/table/merge";
 import { Move } from "@/table/move";
 import {
   useColumns,
@@ -57,6 +58,7 @@ import {
   useFormats,
   useGridlines,
   useKept,
+  useRead,
   useRedo,
   useRows,
   useUndo,
@@ -78,6 +80,7 @@ const useSizes = (rows: Sized[], columns: Sized[]): Sizes => {
   const y = useSizesOf(rows);
   return { x, y };
 };
+const useKeysOf = (items: Sized[]): string[] => items.map(({ key }) => key);
 
 const shownLane = ({ size }: Sized, index: number): Lane => ({
   kind: "shown",
@@ -207,12 +210,15 @@ export const Table = ({
   const rows = useRows();
   const columns = useColumns();
   const formats = useFormats();
+  const merges = Merge.use();
+  const getCurrent = useRead();
   const gridlines = useGridlines();
   const { base, border } = Theming.use().sizes;
   const { undo } = useUndo();
   const { redo } = useRedo();
   const inset = showIndicators ? Indicator.SIZE : 0;
   const sizes = useSizes(rows, columns);
+  const columnKeys = useKeysOf(columns);
   const total = totalOf(sizes);
   const {
     path,
@@ -246,6 +252,7 @@ export const Table = ({
   const tableElRef = useRef<HTMLTableElement>(null);
   const selection = useSelect({
     rows,
+    merges,
     columns,
     inset,
     frozen,
@@ -283,6 +290,7 @@ export const Table = ({
   });
   const drop = Drop.use({
     rows,
+    merges,
     selected,
     enabled: editable,
     onSelect: selection.select,
@@ -303,7 +311,10 @@ export const Table = ({
     confirmLosses,
     chooseList,
     onPaste: (overwritten) => {
-      if (overwritten.length > 0) selection.select(overwritten);
+      // Read after the paste, which can split a merged cell.
+      const current = getCurrent();
+      if (overwritten.length > 0 && current != null)
+        selection.select(Merge.allOf(Merge.mergesOf(current), overwritten));
     },
     onCut: editable ? erase : undefined,
     container: tableElRef,
@@ -312,11 +323,15 @@ export const Table = ({
   const drawn = useDrawn({
     sizes,
     formats,
+    columns: columnKeys,
+    merges,
     frozen,
     count: frozenCount,
     view,
     inset,
     scrolled,
+    scroll,
+    offset,
     gridlines: gridlines === "always" || (gridlines === "editing" && editable),
     indicators: showIndicators,
     radius: border.radius.small * base,
@@ -332,7 +347,7 @@ export const Table = ({
     : outline;
   // The canvas does not slide, so what the cells that a move displaces draw on it hides
   // until the move ends.
-  const hidden = Move.displaced(rows, movedRows?.shifts, movedColumns?.shifts);
+  const hidden = Move.displaced(rows, merges, movedRows?.shifts, movedColumns?.shifts);
   // The cell that holds the focus stays on the page, so a scroll never ends an edit. A
   // lone selected cell stays too, for the keys that edit it.
   const [focused, setFocused] = useState<string | null>(null);
@@ -342,13 +357,23 @@ export const Table = ({
   useLayoutEffect(() => {
     if (isWindowed) setFocused(cellAt(rows, document.activeElement));
   }, [isWindowed]);
-  const lone = isWindowed && selected.length === 1 ? selected[0] : null;
+  const shownSelected = isWindowed ? Merge.shownOf(merges, selected) : [];
+  const lone = shownSelected.length === 1 ? shownSelected[0] : null;
   // The element that the pointer pressed last stays, as a drag ends when it goes.
   const [held, setHeld] = useState<string | null>(null);
   const handleHold = ({ target }: React.PointerEvent) =>
     setHeld(target instanceof Element ? (target.closest("td")?.id ?? null) : null);
   const pinned = usePinned(rows, columns, focused, lone, held);
-  const kept = useKept({ editable });
+  // The content of a merged cell is in its first cell, which can be out of view.
+  const moved = movedRows ?? movedColumns;
+  const holders = Merge.holdersIn(
+    zone,
+    { merges, sizes, frozen },
+    moved == null
+      ? undefined
+      : { merges: moved.merges ?? merges, sizes: drawn.sizes, frozen: drawn.frozen },
+  );
+  const kept = [...useKept({ editable }), ...holders];
   const keptByRow = useKeptByRow(kept);
   const lanes = useLanes({
     rows,
@@ -406,7 +431,10 @@ export const Table = ({
 
   const tableHasFocus = (): boolean =>
     tableElRef.current?.contains(document.activeElement) === true;
-  const editText = (): void => Text.edit(Cell.textID(selected[0]), tableElRef.current);
+  const editText = (): void => {
+    const [cell] = Merge.shownOf(merges, selected);
+    Text.edit(Cell.textID(cell), tableElRef.current);
+  };
 
   // A method call would make the whole move object, new on each render, a dependency.
   const { consumeMoved: consumeRowMoved } = moves.rows;
@@ -573,6 +601,7 @@ export const Table = ({
                               lanes={lanes?.x}
                               isKept={kind === "kept"}
                               kept={keptByRow.get(rowIndex)}
+                              merged={drawn.merged[rowIndex]}
                             />
                           );
                         })}

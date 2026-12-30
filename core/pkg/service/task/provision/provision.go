@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -113,7 +114,9 @@ func (w Writer) Create(ctx context.Context, t *task.Task) error {
 // a new one in the channel folder of the task, or at the top level when the task names
 // none. Apply returns an error wrapping validate.ErrValidation, with the path of the
 // slot in the task, when two enabled slots write one channel, a slot cannot use the
-// data type of its channel, or a new channel is not valid. It then changes no channel.
+// data type of its channel, a new channel is not valid, or the config does not fit a
+// record that it references, such as a message that its ICD no longer holds. It then
+// changes no channel.
 func (w Writer) Apply(
 	ctx context.Context,
 	key task.Key,
@@ -133,19 +136,46 @@ func (w Writer) Apply(
 	if err != nil {
 		return task.Task{}, err
 	}
+	for _, st := range steps {
+		if st.err != nil {
+			return task.Task{}, st.err
+		}
+	}
 	if err = errors.Join(
 		checkKeys(steps), checkTypes(steps), checkShared(steps),
 	); err != nil {
 		return task.Task{}, err
 	}
 	sets, err := w.makeChannels(ctx, steps)
-	if err != nil || len(sets) == 0 {
-		return t, err
-	}
-	if _, err = tasks.Apply(ctx, key, sets...); err != nil {
+	if err != nil {
 		return task.Task{}, err
 	}
-	return w.retrieve(ctx, key)
+	if len(sets) > 0 {
+		if _, err = tasks.Apply(ctx, key, sets...); err != nil {
+			return task.Task{}, err
+		}
+		if t, err = w.retrieve(ctx, key); err != nil {
+			return task.Task{}, err
+		}
+	}
+	if err = w.checkFit(ctx, t); err != nil {
+		return task.Task{}, err
+	}
+	return t, nil
+}
+
+// checkFit refuses a config that does not fit a record that it references. Its start
+// would fail after it stopped the instance that is deployed now.
+func (w Writer) checkFit(ctx context.Context, t task.Task) error {
+	store, ok := w.svc.cfg.Configs.Store(t.Type)
+	if !ok {
+		return errors.Wrapf(validate.ErrValidation, "unknown task type %q", t.Type)
+	}
+	err := store.CheckStart(ctx, w.tx, t.Key)
+	if _, ok := errors.AsType[validate.PathError](err); ok {
+		return validate.PathedError(err, "config")
+	}
+	return err
 }
 
 func (w Writer) retrieve(ctx context.Context, key task.Key) (t task.Task, err error) {
@@ -193,14 +223,25 @@ func (w Writer) makeChannels(
 	if err := writer.CreateMany(ctx, &created); err != nil {
 		return nil, createError(err, slots)
 	}
-	sets := make([]task.Action, len(created))
+	sets := make([]task.SetPayload, 0, len(created))
 	for i, ch := range created {
-		sets[i] = task.NewSetAction(task.SetPayload{
-			Path:  slices.Concat([]string{"config"}, slots[i].Path),
-			Value: ch.Key(),
-		})
+		path, value := slots[i].Path, any(ch.Key())
+		if slots[i].Set != nil {
+			path, value = slots[i].Set(ch.Key())
+		}
+		set := task.SetPayload{
+			Path:  slices.Concat([]string{"config"}, path),
+			Value: value,
+		}
+		if last := len(sets) - 1; last >= 0 && slices.Equal(sets[last].Path, set.Path) {
+			sets[last] = set
+			continue
+		}
+		sets = append(sets, set)
 	}
-	return sets, nil
+	return lo.Map(sets, func(set task.SetPayload, _ int) task.Action {
+		return task.NewSetAction(set)
+	}), nil
 }
 
 // createError puts the path of a slot on err, the error of a create of one channel for

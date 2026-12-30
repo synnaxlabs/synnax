@@ -96,6 +96,8 @@ func (cv *Cell) Patch(c patch.Cursor) error {
 		}
 		cv.Align = &next
 		return nil
+	case "merge":
+		return patch.OptionalValue(&cv.Merge, c.Next())
 	default:
 		return c.UnknownField()
 	}

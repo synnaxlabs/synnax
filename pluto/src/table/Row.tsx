@@ -19,6 +19,7 @@ import type { Borders } from "@/table/borders";
 import { Cell } from "@/table/cells";
 import type { Frozen } from "@/table/frozen";
 import { Indicator } from "@/table/indicator";
+import { Merge } from "@/table/merge";
 import { useRowCells, useSingleDispatch } from "@/table/queries";
 import { Selection } from "@/table/selection";
 import type { Lane } from "@/table/window";
@@ -55,6 +56,8 @@ export interface RowProps extends Pick<
   top?: number;
   /** Where each column stays in view, if it does. */
   lefts?: Frozen.Places;
+  /** The cells that are part of a merged cell, when the row has any. */
+  merged?: Merge.DrawnCells;
 }
 
 type Part = { index: number } | { span: number };
@@ -82,6 +85,25 @@ const partsOf = (
 
 const NONE: ReadonlySet<number> = new Set();
 
+// A hook, so the radii stay the same objects while the row and its corners do.
+const useRadii = (
+  length: number,
+  isFirst: boolean,
+  isLast: boolean,
+  { topLeft, topRight, bottomLeft, bottomRight }: Borders.Corners,
+): Array<border.CrudeRadius | undefined> =>
+  Array.from({ length }, (_, i) => {
+    const left = i === 0;
+    const right = i === length - 1;
+    if ((!isFirst && !isLast) || (!left && !right)) return undefined;
+    return {
+      topLeft: isFirst && left ? topLeft : 0,
+      topRight: isFirst && right ? topRight : 0,
+      bottomRight: isLast && right ? bottomRight : 0,
+      bottomLeft: isLast && left ? bottomLeft : 0,
+    };
+  });
+
 export const Row = memo(
   ({
     index,
@@ -104,37 +126,17 @@ export const Row = memo(
     kept = NONE,
     top: stay,
     lefts,
+    merged,
   }: RowProps): ReactElement => {
-    const top = index === 0;
     // Only the row reads the table. If each cell looked for itself, every change would
     // scan the whole row once for each of its cells.
     const cells = useRowCells({ row: itemKey }) ?? [];
-    const { length } = cells;
     const parts =
       lanes == null
-        ? allOf(length)
+        ? allOf(cells.length)
         : partsOf(lanes, kept, isKept, isKept && showIndicator ? 1 : 0);
-    // The radii read only numbers, so an equal look renders no corner again.
-    const { topLeft, topRight, bottomLeft, bottomRight } = corners;
-    const isLone = length === 1;
-    const startRadius =
-      top || last
-        ? {
-            topLeft: top ? topLeft : 0,
-            topRight: top && isLone ? topRight : 0,
-            bottomRight: last && isLone ? bottomRight : 0,
-            bottomLeft: last ? bottomLeft : 0,
-          }
-        : undefined;
-    const endRadius =
-      top || last
-        ? {
-            topLeft: top && isLone ? topLeft : 0,
-            topRight: top ? topRight : 0,
-            bottomRight: last ? bottomRight : 0,
-            bottomLeft: last && isLone ? bottomLeft : 0,
-          }
-        : undefined;
+    // The radii read only the length, so a changed cell does not render the corners.
+    const borderRadii = useRadii(cells.length, index === 0, last, corners);
     const style = lanes == null ? undefined : { height: size };
     return (
       <tr
@@ -161,28 +163,33 @@ export const Row = memo(
           if ("span" in part)
             return <Indicator.Gap key={`gap-${at}`} span={part.span} />;
           const { index: i } = part;
-          if (i >= length) return null;
+          if (i >= cells.length) return null;
           const { key, config, fillColor, align } = cells[i];
+          const drawn = merged?.get(key);
+          const place = {
+            cellKey: key,
+            width: columns[i].size,
+            height: size,
+            borderRadius: borderRadii[i],
+            shiftX: colShifts?.[i] ?? 0,
+            shiftY: shift,
+            left: lefts?.[i],
+            top: stay,
+            columnIndex: lanes == null ? undefined : i + (showIndicator ? 2 : 1),
+          };
+          if (drawn != null && drawn.content == null)
+            return <CoveredCell key={key} fillColor={drawn.fillColor} {...place} />;
           return (
             <VariantCell
               key={key}
               row={itemKey}
               column={columns[i].key}
-              cellKey={key}
               config={config}
               fillColor={fillColor}
               align={align}
-              width={columns[i].size}
-              height={size}
-              borderRadius={
-                i === 0 ? startRadius : i === length - 1 ? endRadius : undefined
-              }
               bottomInset={bottomInsets[i]}
-              shiftX={colShifts?.[i] ?? 0}
-              shiftY={shift}
-              left={lefts?.[i]}
-              top={stay}
-              columnIndex={lanes == null ? undefined : i + (showIndicator ? 2 : 1)}
+              merged={drawn?.content}
+              {...place}
             />
           );
         })}
@@ -192,20 +199,60 @@ export const Row = memo(
 );
 Row.displayName = "Row";
 
-interface VariantCellProps extends Pick<table.Cell, "config" | "fillColor" | "align"> {
-  row: string;
-  column: string;
+interface CoveredCellProps extends Pick<table.Cell, "fillColor"> {
   cellKey: string;
   width: number;
   height: number;
   borderRadius?: border.CrudeRadius;
-  bottomInset: number;
   shiftX: number;
   shiftY: number;
   /** The place of the cell for a screen reader, when not every cell is on the page. */
   columnIndex?: number;
   left?: number;
   top?: number;
+}
+
+// CoveredCell renders the <td> of a cell that a merged cell covers. It shows only a
+// part of the fill and of the selection.
+const CoveredCell = memo(
+  ({
+    cellKey,
+    fillColor,
+    width,
+    height,
+    borderRadius,
+    shiftX,
+    shiftY,
+    columnIndex,
+    left,
+    top,
+  }: CoveredCellProps): ReactElement => {
+    const selected = Selection.useIsMember(cellKey);
+    const [fill] = Color.useValues([fillColor]);
+    return (
+      <Cell.Cell
+        cellKey={cellKey}
+        box={box.construct(xy.ZERO, { width, height })}
+        borderRadius={borderRadius}
+        fill={fill}
+        shift={{ x: shiftX, y: shiftY }}
+        left={left}
+        top={top}
+        selected={selected}
+        columnIndex={columnIndex}
+      />
+    );
+  },
+);
+CoveredCell.displayName = "CoveredCell";
+
+interface VariantCellProps
+  extends CoveredCellProps, Pick<table.Cell, "config" | "fillColor" | "align"> {
+  row: string;
+  column: string;
+  bottomInset: number;
+  /** The place of the content, when the cell is the first one of a merged cell. */
+  merged?: Merge.Content;
 }
 
 // VariantCell renders the <td> of a cell, and in it the content of its variant. It
@@ -229,6 +276,7 @@ const VariantCell = memo(
     columnIndex,
     left,
     top,
+    merged,
   }: VariantCellProps): ReactElement => {
     const selected = Selection.useIsMember(cellKey);
     const dispatch = useSingleDispatch();
@@ -237,9 +285,16 @@ const VariantCell = memo(
       aetherKey: cellKey,
       type: aetherTable.Cell.TYPE,
       schema: aetherTable.Cell.stateZ,
-      state: { row, column },
+      state: {
+        row,
+        column,
+        lastRow: merged?.last.row,
+        lastColumn: merged?.last.column,
+      },
     });
-    const b = box.construct(xy.ZERO, { width, height });
+    const area = Merge.useArea(merged);
+    const own = box.construct(xy.ZERO, { width, height });
+    const b = area == null ? own : box.construct(xy.ZERO, area);
     const shift = { x: shiftX, y: shiftY };
     const handleChange = (next: table.CellConfig) => {
       dispatch(table.setChanged({ row, key: cellKey, base: config, next }));
@@ -248,12 +303,13 @@ const VariantCell = memo(
     return (
       <Cell.Cell
         cellKey={cellKey}
-        box={b}
+        box={own}
         borderRadius={borderRadius}
         fill={fill}
         shift={shift}
         left={left}
         top={top}
+        merged={merged == null || area == null ? undefined : { ...merged, area }}
         selected={selected}
         columnIndex={columnIndex}
       >
@@ -261,10 +317,10 @@ const VariantCell = memo(
           <Spec.Content
             cellKey={cellKey}
             box={b}
-            borderRadius={borderRadius}
+            borderRadius={merged?.borderRadius ?? borderRadius}
             fill={fill}
             align={align}
-            bottomInset={bottomInset}
+            bottomInset={merged?.bottomInset ?? bottomInset}
             onChange={handleChange}
             {...config}
           />

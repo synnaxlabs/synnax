@@ -16,15 +16,17 @@ import type { ReactElement } from "react";
 
 import { Color } from "@/color";
 import { CSS } from "@/css";
+import { type Change, useApply, useLook } from "@/text/library";
 import { Picker, type PickerProps } from "@/text/Picker";
-import { useResultAmong } from "@/text/queries";
 
 export interface LookFieldsProps
   extends
-    Omit<PickerProps, "onChange">,
+    Omit<PickerProps, "values" | "onChange">,
     Required<Pick<LyraColor.InputProps, "fallback">> {
   /** What the text is, such as "Title", to start the two labels. */
   name?: string;
+  /** What the item points at or holds. */
+  value: text.Ref;
   /** The color of the item itself. Absent, it shows the color of its style. */
   color?: color.Ref;
   /**
@@ -51,22 +53,22 @@ export const LookFields = ({
   onChange,
   onColorChange,
   disabled,
-  ...rest
 }: LookFieldsProps): ReactElement => {
-  const keys = value.type === "named" ? [value.key] : [];
-  const styleColor = useResultAmong({ keys }).data?.at(0)?.color;
-  const [resolved] = Color.useValues([styleColor]);
-  const handleChange = (next: text.Ref): void =>
-    onChange(next, next.type === "fixed" && color == null ? styleColor : undefined);
+  const apply = useApply();
+  const styleColor = useLook(value).color;
+  const handleChange = (change: Change): void => {
+    const next = apply({ textStyle: value, textColor: color }, change);
+    onChange(next.textStyle, color == null ? next.textColor : undefined);
+  };
   return (
     <>
       <Input.Item label={label(name, "Style")}>
-        <Picker value={value} onChange={handleChange} disabled={disabled} {...rest} />
+        <Picker values={[value]} onChange={handleChange} disabled={disabled} />
       </Input.Item>
       <Input.Item label={label(name, "Color")} align="start">
         <Color.Input
           value={color}
-          fallback={resolved ?? fallback}
+          fallback={styleColor ?? fallback}
           onChange={onColorChange}
           disabled={disabled}
           className={CSS.BE("text-look", "color")}

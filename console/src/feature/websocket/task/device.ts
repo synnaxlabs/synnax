@@ -14,7 +14,6 @@ import type { Bus } from "@/platform/bus";
 
 /** What the bus task forms need from the WebSocket server module. */
 export const DEVICE: Bus.DeviceModule<ReturnType<typeof Server.useConfigured>> = {
-  channels: Server.CHANNELS,
   use: Server.useConfigured,
   resourceID: websocket.server.resourceID,
   useConnectModal: Server.useConnectModal,

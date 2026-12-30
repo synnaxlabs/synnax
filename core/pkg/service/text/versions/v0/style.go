@@ -41,6 +41,18 @@ func FromPageLevel(l text.Level) Ref {
 	return fixed(13, 400)
 }
 
+// FromCanvasLevel returns the fixed size and weight at which version 0.62 drew text of
+// level l on a canvas, such as a live value. It has the size of the page, and the same
+// weight at every level.
+func FromCanvasLevel(l text.Level) Ref {
+	r := FromPageLevel(l)
+	if f, ok := r.Variant.(FixedRef); ok {
+		f.Weight = 400
+		r.Variant = f
+	}
+	return r
+}
+
 func fixed(size uint8, weight uint16) Ref {
 	return Ref{Variant: FixedRef{Size: size, Weight: weight}}
 }

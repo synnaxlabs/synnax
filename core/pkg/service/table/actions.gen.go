@@ -145,13 +145,13 @@ type EraseCellsPayload struct {
 }
 
 // SetPayload replaces the value at a path in the table's name, group, project,
-// gridlines, or frozen row or column, or in the config, fill, borders, or alignment of
-// a cell. No-op when no row holds the cell.
+// gridlines, or frozen row or column, or in the config, fill, borders, alignment, or
+// merge of a cell. No-op when no row holds the cell.
 type SetPayload patch.Set
 
 // RemovePayload removes the table's group, project, gridlines, or frozen row or column,
-// or an entry or field in the config, fill, borders, or alignment of a cell. No-op when
-// no row holds the cell.
+// or an entry or field in the config, fill, borders, alignment, or merge of a cell.
+// No-op when no row holds the cell.
 type RemovePayload patch.Remove
 
 // InsertPayload adds an entry to a list in the config of a cell. No-op when no row

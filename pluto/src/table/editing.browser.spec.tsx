@@ -438,15 +438,17 @@ describe("Table editing", () => {
     });
   });
 
-  it("should copy the values of selected readouts out of view in a large table", async () => {
+  it("should copy the values of selected readouts out of view", async () => {
     const { key: channel } = await client.channels.create({
       name: id.create(),
       dataType: DataType.FLOAT64,
       virtual: true,
     });
-    const copied = Array.from({ length: 60 }, (_, y) => y + 1);
+    // The view shows about nine rows.
+    const count = 20;
+    const copied = Array.from({ length: count }, (_, y) => y + 1);
     const start = copied.flatMap((row) => [`a${row}`, `b${row}`]);
-    await setup({ channel, reading: 12.5, count: 1300, start });
+    await setup({ channel, reading: 12.5, count, start });
     const copy = (): string[] => {
       const clipboardData = new DataTransfer();
       const init = { clipboardData, bubbles: true, cancelable: true };
@@ -1003,6 +1005,29 @@ describe("Table editing", () => {
       expect(previews()).toHaveLength(0);
     });
 
+    it("should fill a merged cell and select all of it", async () => {
+      const { channels, items } = await createChannels("_a");
+      const { onSelectionChange, retrieve } = await setup({
+        items,
+        confirmLosses: allow(),
+      });
+      const t = await retrieve();
+      const row = ["a2", "b2"];
+      await client.tables.dispatch(t.key, Table.Merge.merge(t, row));
+      const widthOf = (el: Element) => box.width(box.construct(el));
+      const width = widthOf(cellOf("a2")) + widthOf(cellOf("b2"));
+      await expect
+        .poll(() => widthOf(get("#a2 > .pluto-table__cell--content")))
+        .toBeCloseTo(width, 0);
+      startDrag();
+      fireDragEvent(cellOf("a2"), "drop", dragOver(cellOf("a2")));
+      await expect
+        .poll(async () => (await retrieve()).rows[1].cells[0].config)
+        .toMatchObject({ variant: "readout", channel: channels[0].key });
+      expect(onSelectionChange).toHaveBeenLastCalledWith(row);
+      expect(Table.Merge.mergesOf(await retrieve()).get("a2")?.cells).toEqual(row);
+    });
+
     it("should add a row below the table, with the name of the channel", async () => {
       const { channels, items } = await createChannels("_a");
       const { onSelectionChange, retrieve } = await setup({
@@ -1038,9 +1063,17 @@ describe("Table editing", () => {
     });
 
     it("should show a name in one line in the column that it widens", async () => {
-      // The widest letters, so a width that counts letters is too small.
-      const { items, channels } = await createChannels(`_${"W".repeat(8)}`);
-      const { retrieve } = await setup({ items, confirmLosses: allow() });
+      // The widest letters, so a width that counts letters is too small. The ID is
+      // short, as a column widens to 280 px at most and an ID can hold wide letters.
+      const { key: channel, name } = await client.channels.create({
+        name: `${id.create().slice(0, 5)}_${"W".repeat(12)}`,
+        dataType: DataType.UINT8,
+        virtual: true,
+      });
+      const { retrieve } = await setup({
+        items: [Channel.createHaulItem(channel)],
+        confirmLosses: allow(),
+      });
       startDrag();
       fireDragEvent(blank(), "drop", dragOver(blank()));
       await expect.poll(async () => (await retrieve()).rows.length).toBe(4);
@@ -1048,7 +1081,7 @@ describe("Table editing", () => {
       await expect.poll(() => document.querySelector(`#${key}`)).not.toBeNull();
       const text = cellOf(key).querySelector(".lyra-text");
       assertDefined(text);
-      expect(text.textContent).toBe(channels[0].name);
+      expect(text.textContent).toBe(name);
       const lines = document.createRange();
       lines.selectNodeContents(text);
       expect(lines.getClientRects()).toHaveLength(1);

@@ -11,13 +11,15 @@ import "@/schematic/node/general/offPageReference/offPageReference.css";
 
 import type { schematic } from "@synnaxlabs/client";
 import { Text } from "@synnaxlabs/lyra/text";
-import { color, direction, type text } from "@synnaxlabs/x";
+import { color, direction } from "@synnaxlabs/x";
 import type { CSSProperties, ReactElement } from "react";
 
 import { CSS } from "@/css";
 import { Handle } from "@/schematic/node/common/handle";
 import { Primitive } from "@/schematic/node/common/primitive";
 import { PAGE_ICONS } from "@/schematic/node/general/offPageReference/config";
+import { Text as PText } from "@/text";
+import type { text } from "@/text/aether";
 
 export const offPageReferenceTooltip = (
   page: schematic.Page,
@@ -31,7 +33,7 @@ export const offPageReferenceTooltip = (
 interface RenderProps extends Partial<
   Pick<schematic.OffPageReferenceNodeConfig, "orientation">
 > {
-  level?: text.Level;
+  look: text.Look;
   fillColor?: color.Crude;
   label?: string;
   className?: string;
@@ -46,7 +48,7 @@ export const OffPageReference = ({
   orientation = "right",
   label = "text",
   fillColor,
-  level = "p",
+  look,
   linked = false,
   pageType = "schematic",
   title,
@@ -75,12 +77,11 @@ export const OffPageReference = ({
       <div className="wrapper">
         <div className="outline">
           <div className="bg">
-            {/* Size must track the level prop, which CSS cannot read. */}
-            {linked && <PageIcon style={{ fontSize: `var(--pluto-${level}-size)` }} />}
+            {linked && <PageIcon style={{ fontSize: `${look.size}px` }} />}
             <Text.MaybeEditable
               value={label}
               onChange={onLabelChange}
-              level={level}
+              {...PText.usePageProps(look)}
               className={CSS.BE("symbol", "label")}
             />
           </div>

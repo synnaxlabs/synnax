@@ -142,6 +142,18 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			ReadDevice:      func(c *ReadConfig) *server.Key { return c.Device },
 			WriteDevice:     func(c *WriteConfig) *server.Key { return c.Device },
 			DeviceID:        server.ResourceID,
+			DeviceName: func(
+				ctx context.Context,
+				snap gorp.Snapshot,
+				key server.Key,
+			) (string, error) {
+				var d server.Server
+				err := s.Servers.NewRetrieve().
+					Where(server.MatchKeys(key)).
+					Entry(&d).
+					Exec(ctx, snap)
+				return d.Name, err
+			},
 			HashDevice:      s.Servers.Hash,
 			DeviceTables:    server.HashedTables(),
 			Instrumentation: cfg.Instrumentation,

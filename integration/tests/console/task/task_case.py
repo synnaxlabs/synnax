@@ -235,19 +235,7 @@ class ConsoleTaskCase(SimulatorCase, ConsoleCase):
             for task in tasks:
                 keys.update(self.channel_keys(task))
                 self.client.tasks.delete(task.key)
-        keys.update(self.recorded_channel_keys())
         name = self.sim_classes[0].device_name
         self.delete_test_servers()
-        for tcp_server in self.client.tcp.servers.retrieve(name=[name]):
-            keys.update(
-                k for read in tcp_server.reads.values() for k in read.channels.values()
-            )
-            keys.update(w.channel for w in tcp_server.writes.values())
         keys.discard(0)
         delete_channels(self.client, list(keys))
-
-    def recorded_channel_keys(self) -> set[int]:
-        """Return every channel that deploy recorded on the resource and that the
-        cleanup does not read from it, including ones a later config edit no longer
-        references. The default returns none."""
-        return set()
