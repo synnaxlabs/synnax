@@ -178,7 +178,7 @@ describe("Label.Select", () => {
       <Label.SelectMultiple value={[existing.key]} onChange={vi.fn()} />,
     );
     fireEvent.click(getIconButton(await findDialogTrigger(), "add"));
-    fireEvent.click(await screen.findByText("New label"));
+    fireEvent.click(await screen.findByText("Create label"));
     const create = await screen.findByRole("button", { name: "Create" });
     const before = create.getBoundingClientRect().top;
     await expectColorOnLine(() => fireEvent.click(create));
