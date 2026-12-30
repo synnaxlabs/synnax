@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
@@ -23,6 +24,7 @@ func openBenchGroups(b *testing.B) (*gorp.DB, *group.Service) {
 	b.Helper()
 	ctx := context.Background()
 	db := gorp.Wrap(memkv.New())
+	stop := testutil.GoRun(ctx, db.Run)
 	svc, err := group.OpenService(ctx, group.ServiceConfig{
 		DB: db, NameRules: nameRules,
 	})
@@ -31,6 +33,9 @@ func openBenchGroups(b *testing.B) (*gorp.DB, *group.Service) {
 	}
 	b.Cleanup(func() {
 		if err := svc.Close(); err != nil {
+			b.Error(err)
+		}
+		if err := stop(); err != nil {
 			b.Error(err)
 		}
 		if err := db.Close(); err != nil {
