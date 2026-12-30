@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { schematic } from "@synnaxlabs/client";
+import type { channel, schematic } from "@synnaxlabs/client";
 import type { location } from "@synnaxlabs/x";
 import type { ReactElement, ReactNode } from "react";
 
@@ -15,7 +15,11 @@ import { Deleted } from "@/schematic/node/common/deleted";
 import { Grid } from "@/schematic/node/common/grid";
 import { Indicator } from "@/schematic/node/common/indicator";
 import { Label } from "@/schematic/node/common/label";
+import { Places } from "@/schematic/node/common/places";
 import type { NodeProps } from "@/schematic/node/spec";
+import { Problem } from "@/vis/problem";
+
+const NONE: channel.Key[] = [];
 
 type ShellConfig = Pick<schematic.LabeledConfig, "label" | "places">;
 
@@ -25,7 +29,7 @@ export interface ShellProps
       NodeProps<ShellConfig>,
       "nodeKey" | "name" | "onNameChange" | "onConfigChange" | "selected" | "config"
     >,
-    Partial<Indicator.BadgesProps> {
+    Partial<Problem.Lost> {
   /** grid is how the body turns, resizes, and holds its items. */
   grid?: Omit<
     Grid.GridProps,
@@ -33,6 +37,8 @@ export interface ShellProps
   >;
   /** deleted is true when the Core deleted a channel of the symbol. */
   deleted?: boolean;
+  /** unset is true when the symbol needs a channel and has none. */
+  unset?: boolean;
   /** Where the label sits until a person moves it. */
   labelLocation?: location.Location;
   /** leading holds the items that come before the label on a side that has both. */
@@ -52,30 +58,50 @@ export const Shell = ({
   selected,
   config: { label, places },
   grid,
-  stale = false,
-  unknown,
+  stale = NONE,
+  missing = NONE,
+  unmatched = NONE,
+  unreadable = NONE,
   deleted = false,
-  labelLocation,
+  unset = false,
+  labelLocation = "top",
   leading,
   children,
-}: ShellProps): ReactElement => (
-  <Grid.Grid
-    {...grid}
-    nodeKey={nodeKey}
-    editable={selected}
-    places={places}
-    onPlacesChange={onConfigChange}
-  >
-    {leading}
-    <Label.Label
-      config={label}
-      name={name}
-      onChange={onConfigChange}
-      onNameChange={onNameChange}
-      location={labelLocation}
-    />
-    <Indicator.Corner stale={stale} unknown={unknown} />
-    {deleted && <Deleted.Item />}
-    {children}
-  </Grid.Grid>
-);
+}: ShellProps): ReactElement => {
+  const report = Problem.useReport(nodeKey, {
+    name: Label.drawnText(label, name),
+    stale,
+    missing: Problem.useMissing(missing),
+    unmatched,
+    unreadable,
+    deleted,
+    unset,
+  });
+  const indicated = unset || Problem.isShown(report);
+  const named = report.name !== "";
+  const inside = Places.isLabelInside(places, labelLocation, grid?.allowCenter);
+  return (
+    <Grid.Grid
+      {...grid}
+      nodeKey={nodeKey}
+      editable={selected}
+      places={places}
+      onPlacesChange={onConfigChange}
+    >
+      {leading}
+      <Label.Label
+        config={label}
+        name={name}
+        onChange={onConfigChange}
+        onNameChange={onNameChange}
+        location={labelLocation}
+      >
+        {indicated && !inside && <Indicator.Named {...report} />}
+      </Label.Label>
+      {indicated && named && inside && <Indicator.Named {...report} beside="body" />}
+      {indicated && !named && <Indicator.Unnamed {...report} />}
+      {deleted && <Deleted.Item />}
+      {children}
+    </Grid.Grid>
+  );
+};

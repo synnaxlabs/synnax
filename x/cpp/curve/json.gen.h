@@ -24,11 +24,11 @@ namespace x::curve {
 
 inline Breakpoint Breakpoint::parse(x::json::Parser parser) {
     Breakpoint result{
-        .pre_scaled = parser.field<double>("pre_scaled"),
+        .raw = parser.field<double>("raw"),
         .scaled = parser.field<double>("scaled"),
     };
-    if (!parser.field_has_err("pre_scaled") && !std::isfinite(result.pre_scaled))
-        parser.field_err("pre_scaled", "must be finite");
+    if (!parser.field_has_err("raw") && !std::isfinite(result.raw))
+        parser.field_err("raw", "must be finite");
     if (!parser.field_has_err("scaled") && !std::isfinite(result.scaled))
         parser.field_err("scaled", "must be finite");
     return result;
@@ -36,7 +36,7 @@ inline Breakpoint Breakpoint::parse(x::json::Parser parser) {
 
 inline x::json::json Breakpoint::to_json() const {
     x::json::json j = x::json::json::object();
-    j["pre_scaled"] = this->pre_scaled;
+    j["raw"] = this->raw;
     j["scaled"] = this->scaled;
     return j;
 }
@@ -63,8 +63,8 @@ inline x::json::json LinearCurve::to_json() const {
 
 inline MapCurve MapCurve::parse(x::json::Parser parser) {
     MapCurve result;
-    result.pre_scaled = parser.field<::x::spatial::ClosedBounds>(
-        "pre_scaled",
+    result.raw = parser.field<::x::spatial::ClosedBounds>(
+        "raw",
         ::x::spatial::ClosedBounds{.lower = 0, .upper = 1}
     );
     result.scaled = parser.field<::x::spatial::Endpoints>(
@@ -77,7 +77,7 @@ inline MapCurve MapCurve::parse(x::json::Parser parser) {
 
 inline x::json::json MapCurve::to_json() const {
     x::json::json j = x::json::json::object();
-    j["pre_scaled"] = this->pre_scaled.to_json();
+    j["raw"] = this->raw.to_json();
     j["scaled"] = this->scaled.to_json();
     j["type"] = this->type;
     return j;
@@ -93,9 +93,9 @@ inline TableCurve TableCurve::parse(x::json::Parser parser) {
         x::json::check_increasing(
             parser,
             "breakpoints",
-            "pre_scaled",
+            "raw",
             result.breakpoints,
-            [](const auto &item) { return item.pre_scaled; }
+            [](const auto &item) { return item.raw; }
         );
     return result;
 }

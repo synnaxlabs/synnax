@@ -215,9 +215,5 @@ func (in *intents) reset() error {
 	return nil
 }
 
-func (in *intents) has(key channel.Key) bool { return in.keys.Contains(key) }
-
-func (in *intents) live() []channel.Key { return in.keys.Slice() }
-
 // Close closes the intents file.
 func (in *intents) Close() error { return in.file.Close() }

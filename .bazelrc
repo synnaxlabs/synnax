@@ -102,7 +102,7 @@ build:windows --host_cxxopt=/std:c++latest
 build:windows --copt=/Zc:preprocessor      # Enable C++20 conformant preprocessor (for __VA_OPT__)
 build:windows --copt=/W3  # warning level 3; -Wall on MSVC is /W4 plus extras
 # Warnings are errors for C and C++ only. MASM would apply /WX to the option warnings it
-# emits for every cl flag it does not recognise, failing on assembly with no diagnostic.
+# emits for every cl flag it does not recognize, failing on assembly with no diagnostic.
 build:windows --cxxopt=/WX
 build:windows --conlyopt=/WX
 # Level 4 warnings raised to level 3 so /W3 reports them.
@@ -199,13 +199,6 @@ build:tsan --test_env=TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1
 build:tsan --test_timeout=120,600,1800,3600
 test:tsan-no-aslr --config=tsan
 test:tsan-no-aslr --run_under="setarch -R"
-
-# ===== Coverage =====
-#
-# Under coverage, GCC writes a .gcno file for every compile, but Bazel declares it only
-# for instrumented targets. A local compile of a target outside the filter then fails
-# when an earlier run left a read-only .gcno at that path. The sandbox drops the file.
-coverage:linux --strategy=CppCompile=sandboxed
 
 # ===== Linking =====
 #

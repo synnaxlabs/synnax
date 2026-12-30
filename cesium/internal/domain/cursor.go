@@ -17,35 +17,8 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// Ranges moves over the committed ranges of one channel in time order. A Cursor holds
-// it and is the only caller of SetBounds.
-type Ranges interface {
-	// SetBounds sets the bounds of the cursor and invalidates it.
-	SetBounds(bounds telem.TimeRange)
-	// SeekLE moves to the range that holds stamp, or else to the last range that ends
-	// before it.
-	SeekLE(ctx context.Context, stamp telem.TimeStamp) bool
-	// SeekGE moves to the range that holds stamp, or else to the first range that
-	// starts after it.
-	SeekGE(ctx context.Context, stamp telem.TimeStamp) bool
-	// Next moves to the next range, and returns false past the last.
-	Next() bool
-	// Prev moves to the previous range, and returns false before the first.
-	Prev() bool
-	// Valid returns true when the cursor is at a range in its bounds.
-	Valid() bool
-	// Current returns true when the cursor is valid and steps in the newest state of
-	// its channel, so a Next or Prev misses no range that a commit added or grew.
-	Current() bool
-	currentRange
-	// Error returns the error that stopped a move, until SetBounds clears it.
-	Error() error
-	// Close closes the cursor.
-	Close() error
-}
-
-// currentRange describes the range that a cursor is at.
-type currentRange interface {
+// Range describes the committed range that a Cursor is at.
+type Range interface {
 	// TimeRange returns the time range of the current range.
 	TimeRange() telem.TimeRange
 	// First returns the stamp of the first sample of the current range, which is the
@@ -69,12 +42,46 @@ type currentRange interface {
 	// DataType returns the data type of the samples of the current range, or the empty
 	// type when the cursor is at no range.
 	DataType() telem.DataType
+	// Unit returns the key of the unit of the samples of the current range, or 0 when
+	// they have none or the cursor is at no range.
+	Unit() uint16
 	// Location returns the location of the current range. The cursor must be at a
 	// range.
 	Location() Location
 	// OpenReader returns a reader of the bytes of the current range, which the caller
 	// closes before it closes the cursor.
 	OpenReader(ctx context.Context) (RangeReader, error)
+}
+
+// Cursor moves over the committed ranges of one channel in time order, and is the Range
+// that it is at.
+type Cursor interface {
+	Range
+	// SetBounds sets the bounds of the cursor and invalidates it.
+	SetBounds(bounds telem.TimeRange)
+	// SeekFirst moves to the first range in the bounds.
+	SeekFirst(ctx context.Context) bool
+	// SeekLast moves to the last range in the bounds.
+	SeekLast(ctx context.Context) bool
+	// SeekLE moves to the range that holds stamp, or else to the last range that ends
+	// before it.
+	SeekLE(ctx context.Context, stamp telem.TimeStamp) bool
+	// SeekGE moves to the range that holds stamp, or else to the first range that
+	// starts after it.
+	SeekGE(ctx context.Context, stamp telem.TimeStamp) bool
+	// Next moves to the next range, and returns false past the last.
+	Next() bool
+	// Prev moves to the previous range, and returns false before the first.
+	Prev() bool
+	// Valid returns true when the cursor is at a range in its bounds.
+	Valid() bool
+	// Current returns true when the cursor is valid and steps in the newest state of
+	// its channel, so a Next or Prev misses no range that a commit added or grew.
+	Current() bool
+	// Error returns the error that stopped a move, until SetBounds clears it.
+	Error() error
+	// Close closes the cursor.
+	Close() error
 }
 
 // Location is the place of the first byte of a committed range: a stream offset in a
@@ -111,99 +118,6 @@ type RangeReader interface {
 
 // Source opens the cursors of one channel.
 type Source interface {
-	OpenCursor(cfg IteratorConfig) Cursor
+	// OpenCursor opens a cursor over the ranges that overlap bounds.
+	OpenCursor(bounds telem.TimeRange) Cursor
 }
-
-// Cursor is the cursor of one channel over its Ranges. A Cursor is not safe to copy
-// once it is in use.
-type Cursor struct {
-	ranges Ranges
-	// bounds are the bounds of ranges, from which SeekFirst and SeekLast seek.
-	bounds telem.TimeRange
-}
-
-// NewCursor sets the bounds of r, and returns the Cursor of r.
-func NewCursor(r Ranges, bounds telem.TimeRange) Cursor {
-	r.SetBounds(bounds)
-	return Cursor{ranges: r, bounds: bounds}
-}
-
-// SetBounds sets the bounds of the cursor and invalidates it.
-func (c *Cursor) SetBounds(bounds telem.TimeRange) {
-	c.bounds = bounds
-	c.ranges.SetBounds(bounds)
-}
-
-// SeekFirst moves to the first range in the bounds.
-func (c *Cursor) SeekFirst(ctx context.Context) bool {
-	return c.ranges.SeekGE(ctx, c.bounds.Start)
-}
-
-// SeekLast moves to the last range in the bounds.
-func (c *Cursor) SeekLast(ctx context.Context) bool {
-	return c.ranges.SeekLE(ctx, c.bounds.End-1)
-}
-
-// SeekLE moves to the range that holds stamp, or else to the last range before it.
-func (c *Cursor) SeekLE(ctx context.Context, stamp telem.TimeStamp) bool {
-	return c.ranges.SeekLE(ctx, stamp)
-}
-
-// SeekGE moves to the range that holds stamp, or else to the first range after it.
-func (c *Cursor) SeekGE(ctx context.Context, stamp telem.TimeStamp) bool {
-	return c.ranges.SeekGE(ctx, stamp)
-}
-
-// Next moves to the next range.
-func (c *Cursor) Next() bool { return c.ranges.Next() }
-
-// Prev moves to the previous range.
-func (c *Cursor) Prev() bool { return c.ranges.Prev() }
-
-// Valid returns true when the cursor is at a range in its bounds.
-func (c *Cursor) Valid() bool { return c.ranges.Valid() }
-
-// Current returns true when the cursor is valid and steps in the newest state of its
-// channel.
-func (c *Cursor) Current() bool { return c.ranges.Current() }
-
-// TimeRange returns the time range of the current range.
-func (c *Cursor) TimeRange() telem.TimeRange { return c.ranges.TimeRange() }
-
-// First returns the stamp of the first sample of the current range.
-func (c *Cursor) First() telem.TimeStamp { return c.ranges.First() }
-
-// Alignment returns the alignment of the first sample of the current range.
-func (c *Cursor) Alignment() telem.Alignment { return c.ranges.Alignment() }
-
-// Size returns the bytes of the current range.
-func (c *Cursor) Size() telem.Size { return c.ranges.Size() }
-
-// Clock returns the key of the clock of the current range, or 0 at no range.
-func (c *Cursor) Clock() uint32 { return c.ranges.Clock() }
-
-// Samples returns the count of samples of the current range.
-func (c *Cursor) Samples() int64 { return c.ranges.Samples() }
-
-// Seekable returns true when the storage of the current range finds a sample of a
-// variable type by its position.
-func (c *Cursor) Seekable() bool { return c.ranges.Seekable() }
-
-// DataType returns the data type of the samples of the current range, or the empty type
-// when the cursor is at no range.
-func (c *Cursor) DataType() telem.DataType { return c.ranges.DataType() }
-
-// Location returns the location of the current range. The cursor must be at a range.
-func (c *Cursor) Location() Location { return c.ranges.Location() }
-
-// OpenReader returns a reader of the bytes of the current range, which the caller
-// closes before it closes c.
-func (c *Cursor) OpenReader(ctx context.Context) (RangeReader, error) {
-	return c.ranges.OpenReader(ctx)
-}
-
-// Error returns the error that stopped a move, until SetBounds clears it.
-func (c *Cursor) Error() error { return c.ranges.Error() }
-
-// Close closes the cursor.
-func (c *Cursor) Close() error { return c.ranges.Close() }

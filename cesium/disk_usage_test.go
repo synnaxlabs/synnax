@@ -12,6 +12,7 @@ package cesium_test
 import (
 	"context"
 	"encoding/binary"
+	"math/rand/v2"
 	"path"
 	"time"
 
@@ -130,7 +131,13 @@ func (r *usageRoot) commit(
 				Data:     encodeVideo(1_000, frames...),
 			}
 		case usageInt, usageAlone, usageAlone2:
-			series[i] = telem.NewSeries(make([]int64, n))
+			// No method shrinks random samples.
+			random := rand.New(rand.NewPCG(uint64(first), uint64(n)))
+			samples := make([]int64, n)
+			for j := range samples {
+				samples[j] = int64(random.Uint64())
+			}
+			series[i] = telem.NewSeries(samples)
 		default:
 			stamps := make([]telem.TimeStamp, n)
 			for j := range stamps {
@@ -182,11 +189,7 @@ func (r *usageRoot) fileSize(keys ...cesium.ChannelKey) (size telem.Size) {
 		}
 	}
 	for _, key := range keys {
-		dir := channelKeyToPath(key)
-		if !MustSucceed(r.fs.Exists(dir)) {
-			continue
-		}
-		for _, info := range MustSucceed(r.fs.List(dir)) {
+		for _, info := range MustSucceed(listDir(r.fs, channelKeyToPath(key))) {
 			name := info.Name()
 			if path.Ext(name) == ".seg" ||
 				path.Ext(name) == ".domain" && name[0] >= '0' && name[0] <= '9' {

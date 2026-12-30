@@ -7,12 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <cmath>
+#include <fstream>
 #include <limits>
 #include <string>
 #include <variant>
+#include <vector>
 
 #include "gtest/gtest.h"
 
+#include "x/cpp/curve/curve.h"
 #include "x/cpp/curve/json.gen.h"
 #include "x/cpp/curve/proto.gen.h"
 #include "x/cpp/json/json.h"
@@ -32,6 +36,16 @@ void expect_round_trip(const x::json::json &j) {
     const auto decoded = ASSERT_NIL_P(curve_from_proto(pb));
     EXPECT_EQ(to_json(decoded), j);
 }
+
+/// @brief returns the numbers of j, which holds NaN as null.
+std::vector<double> samples(const x::json::json &j) {
+    std::vector<double> out;
+    for (const auto &v: j)
+        out.push_back(
+            v.is_null() ? std::numeric_limits<double>::quiet_NaN() : v.get<double>()
+        );
+    return out;
+}
 }
 
 /// @brief it should round trip a linear curve through JSON and protobuf.
@@ -45,7 +59,7 @@ TEST(Curve, RoundTripsLinear) {
 TEST(Curve, RoundTripsMap) {
     expect_round_trip<MapCurve>({
         {"type", "map"},
-        {"pre_scaled", {{"lower", 0.5}, {"upper", 4.5}}},
+        {"raw", {{"lower", 0.5}, {"upper", 4.5}}},
         {"scaled", {{"lower", 500.0}, {"upper", 0.0}}},
     });
 }
@@ -55,8 +69,7 @@ TEST(Curve, RoundTripsTable) {
     expect_round_trip<TableCurve>({
         {"type", "table"},
         {"breakpoints",
-         {{{"pre_scaled", 0.0}, {"scaled", 0.0}},
-          {{"pre_scaled", 1.0}, {"scaled", 20.0}}}},
+         {{{"raw", 0.0}, {"scaled", 0.0}}, {{"raw", 1.0}, {"scaled", 20.0}}}},
     });
 }
 
@@ -84,5 +97,28 @@ TEST(Curve, RejectsUnknownType) {
     x::json::Parser parser(x::json::json{{"type", "cubic"}});
     parse_curve(parser);
     ASSERT_OCCURRED_AS(parser.error(), x::errors::VALIDATION);
+}
+
+/// @brief it should give the test values that the Core and the Console also give.
+TEST(Curve, GivesSharedValues) {
+    std::ifstream file("x/testdata/curve/values.json");
+    ASSERT_TRUE(file.good());
+    const auto cases = x::json::json::parse(file);
+    ASSERT_FALSE(cases.empty());
+    for (const auto &c: cases) {
+        const auto name = c["name"].get<std::string>();
+        x::json::Parser parser(c["curve"]);
+        const auto curve = parse_curve(parser);
+        ASSERT_NIL(parser.error());
+        auto got = samples(c["readings"]);
+        evaluate(curve, got);
+        const auto want = samples(c["values"]);
+        ASSERT_EQ(got.size(), want.size()) << name;
+        for (std::size_t i = 0; i < want.size(); i++)
+            if (std::isnan(want[i]))
+                EXPECT_TRUE(std::isnan(got[i])) << name << " at " << i;
+            else
+                EXPECT_NEAR(got[i], want[i], 1e-9) << name << " at " << i;
+    }
 }
 }

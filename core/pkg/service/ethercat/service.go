@@ -19,6 +19,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
@@ -28,6 +29,7 @@ import (
 	v3 "github.com/synnaxlabs/synnax/pkg/service/ethercat/versions/v3"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/ethercat/versions/v4"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
@@ -58,6 +60,18 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL]
 	Legacy *device.Service
+	// Channel names the record of each scale that an old config held for a channel. A
+	// record takes the name of its task when Channel is nil.
+	//
+	// [REQUIRED] when Legacy is set.
+	Channel *channel.Service
+	// Scale stores the scales that read channels use.
+	//
+	// [REQUIRED]
+	Scale *scale.Service
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 }
 
@@ -69,6 +83,8 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Status = override.Nil(c.Status, other.Status)
 	c.Signals = override.Nil(c.Signals, other.Signals)
 	c.Legacy = override.Nil(c.Legacy, other.Legacy)
+	c.Channel = override.Nil(c.Channel, other.Channel)
+	c.Scale = override.Nil(c.Scale, other.Scale)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	return c
 }
@@ -78,6 +94,8 @@ func (c ServiceConfig) Validate() error {
 	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("status", c.Status)
+	v.Ternary("channel", c.Legacy != nil && c.Channel == nil, "must be set with legacy")
+	v.NotNil("scale", c.Scale)
 	return v.Error()
 }
 
@@ -93,8 +111,10 @@ type Service struct {
 	// Write stores ethercat_write task configuration records.
 	Write *config.Service[WriteConfig, *WriteConfig]
 	// Scan stores ethercat_scan task configuration records.
-	Scan   *config.Service[ScanConfig, *ScanConfig]
-	closer xio.MultiCloser
+	Scan     *config.Service[ScanConfig, *ScanConfig]
+	scales   *scale.Service
+	channels *channel.Service
+	closer   xio.MultiCloser
 }
 
 // ScanTaskType is the type of the task that finds EtherCAT masters and slaves.
@@ -112,7 +132,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	if err != nil {
 		return nil, err
 	}
-	s = &Service{}
+	s = &Service{scales: cfg.Scale, channels: cfg.Channel}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
 	if s.Masters, err = master.OpenService(ctx, hardware.Config{
@@ -133,12 +153,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}
 	s.Masters.OnProjectSet(s.Slaves.FollowMaster)
 	if cfg.Legacy != nil {
-		if err = gorp.Migrate(ctx, gorp.MigrateConfig{
-			Instrumentation: cfg.Instrumentation,
-			DB:              cfg.DB,
-			Namespace:       "ethercat_cutover",
-			Migrations:      []gorp.Migration{s.legacyMigration(cfg)},
-		}); !ok(err, nil) {
+		if err = s.cutover(ctx, cfg); !ok(err, nil) {
 			return nil, err
 		}
 	}
@@ -146,6 +161,27 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	return s, nil
+}
+
+// cutover moves the legacy slaves into the master and slave tables. It first brings the
+// stored configs to the shape that the move reads.
+func (s *Service) cutover(ctx context.Context, cfg ServiceConfig) error {
+	for ns, migrations := range configsBeforeFill(cfg.Legacy) {
+		if err := gorp.Migrate(ctx, gorp.MigrateConfig{
+			Instrumentation: cfg.Instrumentation,
+			DB:              cfg.DB,
+			Namespace:       ns,
+			Migrations:      migrations,
+		}); err != nil {
+			return err
+		}
+	}
+	return gorp.Migrate(ctx, gorp.MigrateConfig{
+		Instrumentation: cfg.Instrumentation,
+		DB:              cfg.DB,
+		Namespace:       "ethercat_cutover",
+		Migrations:      []gorp.Migration{s.legacyMigration(cfg)},
+	})
 }
 
 // openTasks opens the config store of each task type of s. It gives each to ok, the
@@ -181,6 +217,7 @@ func (s *Service) readServiceConfig(
 		DB:              cfg.DB,
 		References:      readConfigReferences(),
 		Points:          readPoints,
+		Slots:           s.readSlots,
 		Instrumentation: cfg.Instrumentation,
 		Type:            "ethercat_read",
 		Rates:           readRates,
@@ -188,8 +225,9 @@ func (s *Service) readServiceConfig(
 		Ladder:          versions.ReadConfigLadder,
 		Legacy:          &legacy.Read,
 		Migrations: []gorp.Migration{
-			v2.NewReadMigration(legacySlavesOf(slaves)),
+			v2.NewReadMigration(legacySlavesOf(cfg.Legacy)),
 			v3.ReadMigration,
+			v4.StageScalesMigration,
 			v4.ReadMigration,
 			gorp.DanglingMigration(danglingSlaves),
 			readSamplesMigration,
@@ -198,14 +236,17 @@ func (s *Service) readServiceConfig(
 		PatchEntry:     (*ReadConfig).Patch,
 		HashEntry:      (*ReadConfig).HashContent,
 		HashReferences: s.hashRead,
-		HashedTables:   hashedTables(),
+		HashedTables:   append(hashedTables(), scale.HashedTables()...),
 		ResolveEntry: func(
 			ctx context.Context,
 			snap gorp.Snapshot,
-			_ string,
+			name string,
 			_, c *ReadConfig,
 		) (func(context.Context, gorp.Tx) error, error) {
-			return nil, v4.ResolveReadConfig(ctx, snap, slaves, c)
+			if err := v4.ResolveReadConfig(ctx, snap, slaves, c); err != nil {
+				return nil, err
+			}
+			return s.liftScales(ctx, snap, cfg.Instrumentation, name, c)
 		},
 		UpgradeEntry: fitRead,
 		ValidateEntry: func(c *ReadConfig) error {
@@ -225,6 +266,7 @@ func (s *Service) writeServiceConfig(
 		DB:              cfg.DB,
 		References:      writeConfigReferences(),
 		Points:          writePoints,
+		Slots:           s.writeSlots,
 		Instrumentation: cfg.Instrumentation,
 		Type:            "ethercat_write",
 		Rates:           writeRates,
@@ -232,7 +274,7 @@ func (s *Service) writeServiceConfig(
 		Ladder:          versions.WriteConfigLadder,
 		Legacy:          &legacy.Write,
 		Migrations: []gorp.Migration{
-			v2.NewWriteMigration(legacySlavesOf(slaves)),
+			v2.NewWriteMigration(legacySlavesOf(cfg.Legacy)),
 			v3.WriteMigration,
 			v4.WriteMigration,
 			gorp.DanglingMigration(danglingSlaves),
@@ -318,30 +360,6 @@ func entry(e slave.PDOEntry) v2.Entry {
 		Index:    e.Index,
 		SubIndex: e.SubIndex,
 		DataType: e.DataType,
-	}
-}
-
-// legacySlavesOf reads the slaves of slaves by legacy device key, through the key that
-// the device cutover gives each slave.
-func legacySlavesOf(slaves v2.Slaves[slave.Key]) v2.Slaves[string] {
-	return func(
-		ctx context.Context,
-		snap gorp.Snapshot,
-		keys []string,
-	) (map[string]v2.Slave, error) {
-		found, err := slaves(ctx, snap, lo.Map(keys, func(k string, _ int) slave.Key {
-			return device.TypedKey(k)
-		}))
-		if err != nil {
-			return nil, err
-		}
-		byLegacy := make(map[string]v2.Slave, len(found))
-		for _, k := range keys {
-			if s, ok := found[device.TypedKey(k)]; ok {
-				byLegacy[k] = s
-			}
-		}
-		return byLegacy, nil
 	}
 }
 

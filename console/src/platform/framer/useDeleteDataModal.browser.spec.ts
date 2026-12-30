@@ -8,15 +8,31 @@
 // included in the file licenses/APL.txt.
 
 import { channel, DataType, type framer } from "@synnaxlabs/client";
-import { createTestClient, failRequests } from "@synnaxlabs/client/testutil";
+import {
+  createRequestHold,
+  createTestClient,
+  failRequests,
+} from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { sleep, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { disableActEnvironment } from "@synnaxlabs/lyra/testutil";
+import { sleep, TimeRange } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { createElement } from "react";
 import { describe, expect, it } from "vitest";
 
+import { cacheFolders, searchChooser } from "@/platform/channel/testutil";
 import { Framer } from "@/platform/framer";
+import {
+  chooseTime,
+  click,
+  clickRange,
+  drag,
+  findSurface,
+  type PointerAt,
+  type Surface,
+  typeTime,
+} from "@/platform/framer/testutil";
 import {
   findButton,
   type ModalOpenerHandle,
@@ -26,7 +42,16 @@ import {
   type RenderModalOpenerOptions,
 } from "@/platform/modals/testutil";
 import { createTestRange } from "@/platform/range/testutil";
-import { CaptureStatuses, createTestClientWithGrants, resizePage } from "@/testutil";
+import {
+  createTestSavedData,
+  type TestSavedData,
+} from "@/platform/saved-data/testutil";
+import {
+  CaptureStatuses,
+  createTestClientWithGrants,
+  getIconButton,
+  resizePage,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -46,34 +71,8 @@ const open = async (
   return handle;
 };
 
-/**
- * @returns the second of the minute, in a minute that no other spec uses. A dialog
- * reads the ranges of every spec on the Core, so each spec needs its own time.
- */
-const createClock = (): ((second: number) => TimeStamp) => {
-  const start = TimeStamp.seconds(Math.floor(Math.random() * 1e7) * 60);
-  return (second) => start.add(TimeSpan.seconds(second));
-};
-
-interface Written {
-  ch: channel.Channel;
-  at: (second: number) => TimeStamp;
-  /** @returns the time from one second to another. */
-  between: (start: number, end: number) => TimeRange;
-}
-
-/** Creates a channel that holds 1 to 10, one sample each second. */
-const createWritten = async (init: Partial<channel.New> = {}): Promise<Written> => {
-  const ch = await client.channels.create({
-    name: uniqueName("data"),
-    dataType: DataType.FLOAT64,
-    ...init,
-  });
-  const at = createClock();
-  const seconds = Array.from({ length: 10 }, (_, i) => i + 1);
-  await client.write(at(1), { time: seconds.map(at), [ch.key]: seconds });
-  return { ch, at, between: (start, end) => new TimeRange(at(start), at(end)) };
-};
+const createWritten = async (init?: Partial<channel.New>): Promise<TestSavedData> =>
+  await createTestSavedData(client, init);
 
 const samplesOf = async ({ key }: channel.Channel): Promise<number[]> =>
   Array.from(await client.read(TimeRange.MAX, key)).map(Number);
@@ -93,24 +92,8 @@ const findSizedDelete = async (): Promise<HTMLElement> => {
   return button;
 };
 
-const choose = async (kind: string): Promise<void> => {
-  fireEvent.click(await screen.findByText(kind));
-};
-
 const isDisabled = (button: HTMLElement): boolean =>
   button.getAttribute("aria-disabled") === "true";
-
-/** Types a time into the empty field that shows the placeholder. */
-const typeTime = async (placeholder: string, time: TimeStamp): Promise<void> => {
-  fireEvent.click(await screen.findByText(placeholder));
-  const field = await waitFor(() => {
-    const { activeElement } = document;
-    if (!(activeElement instanceof HTMLInputElement)) throw new Error("no time field");
-    return activeElement;
-  });
-  fireEvent.change(field, { target: { value: time.toPreciseString("local") } });
-  fireEvent.keyDown(field, { key: "Enter", code: "Enter" });
-};
 
 const pressDelete = async (): Promise<void> => {
   const button = await findSizedDelete();
@@ -126,7 +109,7 @@ describe("useDeleteDataModal", () => {
     await open({ channels: [ch.key] });
     expect(await screen.findByText(/^1 channel with 160 B of saved data/)).toBeTruthy();
     expect(findButton("Delete").getAttribute("aria-disabled")).toEqual("true");
-    await choose("All time");
+    await chooseTime("All time");
     expect((await findSizedDelete()).textContent).toContain("Delete 160 B");
   });
 
@@ -136,7 +119,7 @@ describe("useDeleteDataModal", () => {
       createWritten(),
     ]);
     await open({ channels: [ch.key] });
-    await choose("All time");
+    await chooseTime("All time");
     await pressDelete();
     await expectSamples(ch, []);
     expect(await samplesOf(other)).toHaveLength(10);
@@ -145,7 +128,7 @@ describe("useDeleteDataModal", () => {
   it("should delete on the shortcut that the button shows", async () => {
     const { ch } = await createWritten();
     await open({ channels: [ch.key] });
-    await choose("All time");
+    await chooseTime("All time");
     await findSizedDelete();
     await act(async () => {
       pressSubmit();
@@ -158,7 +141,7 @@ describe("useDeleteDataModal", () => {
     const range = await createTestRange(client, { timeRange: between(3, 5) });
     await open({ channels: [ch.key], range: range.key });
     expect((await findSizedDelete()).textContent).toContain("Delete 32 B");
-    await choose("All time");
+    await chooseTime("All time");
     expect(isDisabled(findButton(/^Delete \d/))).toBe(true);
     expect((await findSizedDelete()).textContent).toContain("Delete 160 B");
   });
@@ -166,21 +149,21 @@ describe("useDeleteDataModal", () => {
   it("should ask for the size again when the user comes back to a time", async () => {
     const { ch, at } = await createWritten();
     await open({ channels: [ch.key] });
-    await choose("All time");
+    await chooseTime("All time");
     await findSizedDelete();
-    await choose("Between");
+    await chooseTime("Between");
     expect(isDisabled(findButton("Delete"))).toBe(true);
     await client.write(at(11), { time: [at(11)], [ch.key]: [11] });
-    await choose("All time");
+    await chooseTime("All time");
     expect((await findSizedDelete()).textContent).toContain("Delete 176 B");
   });
 
   it("should delete the data between two typed times", async () => {
     const { ch, at } = await createWritten();
     await open({ channels: [ch.key] });
-    await choose("Between");
-    await typeTime("Set a start time", at(3));
-    await typeTime("Set an end time", at(6));
+    await chooseTime("Between");
+    await typeTime(await screen.findByText("Set a start time"), at(3));
+    await typeTime(await screen.findByText("Set an end time"), at(6));
     await pressDelete();
     await expectSamples(ch, [1, 2, 6, 7, 8, 9, 10]);
   });
@@ -188,9 +171,9 @@ describe("useDeleteDataModal", () => {
   it("should not take an end that is before the start", async () => {
     const { ch, at } = await createWritten();
     await open({ channels: [ch.key] });
-    await choose("Between");
-    await typeTime("Set a start time", at(6));
-    await typeTime("Set an end time", at(3));
+    await chooseTime("Between");
+    await typeTime(await screen.findByText("Set a start time"), at(6));
+    await typeTime(await screen.findByText("Set an end time"), at(3));
     expect(
       await screen.findByText("The end time is before the start time"),
     ).toBeTruthy();
@@ -206,7 +189,7 @@ describe("useDeleteDataModal", () => {
     let fails = true;
     failRequests(client, (t) => fails && t === "/frame/delete", new Error("disk gone"));
     const { reopen } = await open({ channels: [ch.key] }, { extra });
-    await choose("All time");
+    await chooseTime("All time");
     await pressDelete();
     await waitFor(() =>
       expect(statuses.map(({ message }) => message)).toContain(
@@ -216,7 +199,7 @@ describe("useDeleteDataModal", () => {
     expect(await samplesOf(ch)).toHaveLength(10);
     fails = false;
     reopen();
-    await choose("All time");
+    await chooseTime("All time");
     await pressDelete();
     await waitFor(() =>
       expect(statuses).toContainEqual(
@@ -232,7 +215,7 @@ describe("useDeleteDataModal", () => {
   it("should delete nothing when the user leaves", async () => {
     const { ch } = await createWritten();
     await open({ channels: [ch.key] });
-    await choose("All time");
+    await chooseTime("All time");
     await findSizedDelete();
     await pressEscape();
     await waitFor(() =>
@@ -247,7 +230,7 @@ describe("useDeleteDataModal", () => {
       timeRange: between(3, 5),
     });
     await open({ channels: [ch.key] });
-    await choose("All time");
+    await chooseTime("All time");
     await waitFor(() => expect(screen.getAllByText(range.name)).toHaveLength(2));
     fireEvent.click(screen.getByRole("checkbox", { name: "Keep ranges" }));
     await screen.findByText("Kept");
@@ -255,11 +238,28 @@ describe("useDeleteDataModal", () => {
     await expectSamples(ch, [3, 4]);
   });
 
+  it("should follow a range that someone creates and then resizes", async () => {
+    const { ch, between } = await createWritten();
+    const first = await createTestRange(client, { timeRange: between(1, 2) });
+    await open({ channels: [ch.key] });
+    await chooseTime("All time");
+    await waitFor(() => expect(screen.getAllByText(first.name)).toHaveLength(2));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Keep ranges" }));
+    await screen.findByText("Kept");
+    const range = await createTestRange(client, { timeRange: between(3, 5) });
+    await waitFor(() => expect(screen.getAllByText(range.name)).toHaveLength(2));
+    await waitFor(() => findButton("Delete 112 B"));
+    await client.ranges.setTimeRange(range.key, between(3, 7));
+    await waitFor(() => findButton("Delete 80 B"));
+    await pressDelete();
+    await expectSamples(ch, [1, 3, 4, 5, 6]);
+  });
+
   it("should have nothing to delete when ranges keep all the data", async () => {
     const { ch, between } = await createWritten();
     await createTestRange(client, { timeRange: between(0, 11) });
     await open({ channels: [ch.key] });
-    await choose("All time");
+    await chooseTime("All time");
     await findSizedDelete();
     fireEvent.click(screen.getByRole("checkbox", { name: "Keep ranges" }));
     expect(
@@ -276,7 +276,7 @@ describe("useDeleteDataModal", () => {
       { channels: [first.ch.key, last.ch.key] },
       { clock: () => first.at(12) },
     );
-    await choose("All time");
+    await chooseTime("All time");
     expect(
       await screen.findByText("1 channel is live. It keeps saving new data."),
     ).toBeTruthy();
@@ -288,16 +288,15 @@ describe("useDeleteDataModal", () => {
       timeRange: between(3, 5),
     });
     await open({ range: range.key });
-    const all = screen.getByRole<HTMLInputElement>("checkbox", {
-      name: "Select All channels",
+    await searchChooser(ch.name);
+    const match = await screen.findByRole<HTMLInputElement>("checkbox", {
+      name: "Select 1 match",
     });
-    expect(all.checked).toBe(true);
+    expect(match.checked).toBe(true);
     // The specs share the Core, so this one leaves only its own channel chosen.
-    fireEvent.click(all);
-    fireEvent.change(screen.getByPlaceholderText("Search channels..."), {
-      target: { value: ch.name },
-    });
-    fireEvent.click(await screen.findByRole("checkbox", { name: "Select 1 match" }));
+    fireEvent.click(findButton(/^[\d,]+ selected$/));
+    await waitFor(() => expect(match.checked).toBe(false));
+    fireEvent.click(match);
     await waitFor(() => expect(screen.getByText("1 selected")).toBeTruthy());
     expect((await findSizedDelete()).textContent).toContain("Delete 32 B");
     await pressDelete();
@@ -320,6 +319,38 @@ describe("useDeleteDataModal", () => {
     ]);
     await open({ folders: [outer.key] });
     expect(await screen.findByText("2 selected")).toBeTruthy();
+  });
+
+  it("should start with a folder that is newer than the cached folders", async () => {
+    const viewer = createTestClient();
+    await cacheFolders(viewer);
+    const folder = await client.groups.create({
+      name: uniqueName("folder"),
+      scope: "channel",
+    });
+    await createWritten({ group: folder.key });
+    await open({ folders: [folder.key] }, { client: viewer });
+    expect(await screen.findByText("1 selected")).toBeTruthy();
+  });
+
+  it("should leave out a channel that joins the folder later", async () => {
+    const folder = await client.groups.create({
+      name: uniqueName("folder"),
+      scope: "channel",
+    });
+    const { ch } = await createWritten({ group: folder.key });
+    await open({ folders: [folder.key] });
+    expect(await screen.findByText("1 selected")).toBeTruthy();
+    const { ch: late } = await createWritten({ group: folder.key });
+    await searchChooser(late.name);
+    const match = await screen.findByRole<HTMLInputElement>("checkbox", {
+      name: "Select 1 match",
+    });
+    expect(match.checked).toBe(false);
+    await chooseTime("All time");
+    await pressDelete();
+    await expectSamples(ch, []);
+    expect(await samplesOf(late)).toHaveLength(10);
   });
 
   it("should say that the channels hold no data", async () => {
@@ -361,7 +392,7 @@ describe("useDeleteDataModal", () => {
     );
     await open({ channels: [ch.key] });
     expect(await screen.findByText("access denied")).toBeTruthy();
-    await choose("All time");
+    await chooseTime("All time");
     expect(await screen.findByText("will be deleted")).toBeTruthy();
     await pressDelete();
     await expectSamples(ch, []);
@@ -373,7 +404,7 @@ describe("useDeleteDataModal", () => {
       retrieve: [channel.TYPE_RESOURCE_ID],
     });
     await open({ channels: [ch.key] }, { client: reader });
-    await choose("All time");
+    await chooseTime("All time");
     await waitFor(() =>
       expect(screen.getAllByText("Failed to read the saved data")).toHaveLength(2),
     );
@@ -386,46 +417,6 @@ describe("useDeleteDataModal", () => {
   });
 
   describe("timeline", () => {
-    interface At {
-      clientX: number;
-      clientY: number;
-      pointerId: number;
-      button: number;
-    }
-
-    interface Surface {
-      surface: HTMLElement;
-      /** @returns a pointer over the bars, at the part of the width from the left. */
-      at: (part: number) => At;
-    }
-
-    const findSurface = async (): Promise<Surface> => {
-      await screen.findByText(/^Saved data per/);
-      const surface = screen.getByRole("group", { name: "Saved data over time" });
-      const { left, top, width, height } = surface.getBoundingClientRect();
-      return {
-        surface,
-        at: (part) => ({
-          clientX: left + width * part,
-          clientY: top + height / 2,
-          pointerId: 1,
-          button: 0,
-        }),
-      };
-    };
-
-    const drag = ({ surface, at }: Surface, from: number, to: number): void => {
-      fireEvent.pointerDown(surface, at(from));
-      fireEvent.pointerMove(surface, at((from + to) / 2));
-      fireEvent.pointerMove(surface, at(to));
-      fireEvent.pointerUp(surface, at(to));
-    };
-
-    const click = (surface: HTMLElement, at: At): void => {
-      fireEvent.pointerDown(surface, at);
-      fireEvent.pointerUp(surface, at);
-    };
-
     /** Waits for the samples that a delete at one end leaves: some, and not all. */
     const findLeft = async (ch: channel.Channel): Promise<number[]> =>
       await waitFor(async () => {
@@ -522,7 +513,7 @@ describe("useDeleteDataModal", () => {
     it("should set only the end of a time that has no start", async () => {
       const { ch } = await createWritten();
       await open({ channels: [ch.key] });
-      await choose("Before");
+      await chooseTime("Before");
       const { surface, at } = await findSurface();
       click(surface, at(0.5));
       await pressDelete();
@@ -536,13 +527,122 @@ describe("useDeleteDataModal", () => {
         timeRange: between(2, 8),
       });
       await open({ channels: [ch.key] });
-      const { surface, at } = await findSurface();
-      const label = await screen.findByText(range.name);
-      const { left, top, width, height } = label.getBoundingClientRect();
-      const middle = { clientX: left + width / 2, clientY: top + height / 2 };
-      click(surface, { ...at(0), ...middle });
+      await clickRange(await findSurface(), range.name);
       await pressDelete();
       await expectSamples(ch, [1, 8, 9, 10]);
+    });
+
+    describe("with no pause between events", () => {
+      // React applies the updates of an event in act before the next event. A browser
+      // can send the next event sooner, so these specs start each drag with no act.
+      disableActEnvironment();
+
+      const send = (surface: HTMLElement, type: string, at: PointerAt): void => {
+        surface.dispatchEvent(new PointerEvent(type, { ...at, bubbles: true }));
+      };
+
+      interface RangeDrag extends Surface {
+        ch: channel.Channel;
+      }
+
+      /** Opens the dialog on seconds 4 to 6 of data that goes on to second 1000. */
+      const openInRange = async (): Promise<RangeDrag> => {
+        const { ch, at, between } = await createWritten();
+        await client.write(at(1000), { time: [at(1000)], [ch.key]: [11] });
+        const range = await createTestRange(client, { timeRange: between(4, 6) });
+        await open({ channels: [ch.key], range: range.key });
+        await screen.findByText("Saved data per second");
+        return { ch, ...(await findSurface()) };
+      };
+
+      /** Ends the drag in the range, and expects the samples after it to stay. */
+      const expectHeld = async ({ ch, surface, at }: RangeDrag): Promise<void> => {
+        for (const part of [0.45, 0.6]) {
+          fireEvent.pointerMove(surface, at(part));
+          await findSizedDelete();
+        }
+        fireEvent.pointerUp(surface, at(0.6));
+        await pressDelete();
+        await waitFor(async () => {
+          const samples = await samplesOf(ch);
+          expect(samples).not.toContain(4);
+          expect(samples).toEqual(expect.arrayContaining([8, 9, 10, 11]));
+        });
+      };
+
+      it("should hold the view still when a drag starts before the effects of a render", async () => {
+        const drag = await openInRange();
+        const { surface, at } = drag;
+        send(surface, "pointerdown", at(0.2));
+        await new Promise<void>((resolve) => {
+          // It runs right after the render of the first move, before its effects.
+          const observer = new MutationObserver(() => {
+            observer.disconnect();
+            send(surface, "pointermove", at(0.3));
+            resolve();
+          });
+          observer.observe(document.body, {
+            subtree: true,
+            childList: true,
+            attributes: true,
+          });
+          const start = at(0.2);
+          // Too short to start the drag.
+          send(surface, "pointermove", { ...start, clientX: start.clientX + 1 });
+        });
+        await expectHeld(drag);
+      });
+
+      it("should stop a zoom on the press that starts a drag", async () => {
+        const drag = await openInRange();
+        const { surface, at } = drag;
+        getIconButton(document, "expand").click();
+        send(surface, "pointerdown", at(0.2));
+        // Frames enough to move a view that did not stop.
+        for (let i = 0; i < 5; i++)
+          await new Promise((resolve) => requestAnimationFrame(resolve));
+        expect(surface.getAttribute("aria-busy")).toBe("false");
+        send(surface, "pointermove", at(0.3));
+        await expectHeld(drag);
+      });
+
+      /** Opens the dialog on a range that loads when release is called. */
+      const openBeforeRange = async () => {
+        const { ch, at, between } = await createWritten();
+        await client.write(at(1000), { time: [at(1000)], [ch.key]: [11] });
+        const range = await createTestRange(client, { timeRange: between(4, 6) });
+        const hold = createRequestHold((t) => t.endsWith("/range/retrieve"));
+        hold.engage();
+        const slow = createTestClient({ middleware: [hold.middleware] });
+        await open({ channels: [ch.key], range: range.key }, { client: slow });
+        const surface = await findSurface();
+        expect(findButton("Delete").getAttribute("aria-disabled")).toBe("true");
+        const release = async (): Promise<void> => {
+          hold.release();
+          // The size shows once the dialog has the time of the range.
+          await findSizedDelete();
+        };
+        return { ch, release, ...surface };
+      };
+
+      it("should hold the view still when the range loads after the press", async () => {
+        const { ch, surface, at, release } = await openBeforeRange();
+        fireEvent.pointerDown(surface, at(0.99));
+        await release();
+        // All the samples but the last are in the seconds before this drag.
+        fireEvent.pointerMove(surface, at(0.15));
+        fireEvent.pointerUp(surface, at(0.15));
+        await pressDelete();
+        await expectSamples(ch, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+      });
+
+      it("should go to a range that loads in a press that chooses no time", async () => {
+        const { surface, at, release } = await openBeforeRange();
+        fireEvent.pointerDown(surface, at(0.5));
+        await release();
+        fireEvent.pointerUp(surface, at(0.5));
+        expect(await screen.findByText("Saved data per second")).toBeTruthy();
+      });
     });
   });
 
@@ -560,7 +660,7 @@ describe("useDeleteDataModal", () => {
       ]);
       await open({ channels: [ch.key, video.key], range: range.key });
       expect(await screen.findByText(KEPT)).toBeTruthy();
-      await choose("All time");
+      await chooseTime("All time");
       await findSizedDelete();
       await waitFor(() => expect(screen.queryByText(KEPT)).toBeNull());
     });

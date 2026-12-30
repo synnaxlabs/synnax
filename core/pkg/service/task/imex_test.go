@@ -31,6 +31,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -91,6 +92,7 @@ func openStack(ctx context.Context, rackName string, excluded ...string) stack {
 	lj := MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
 		DB:     db,
 		Status: statusSvc,
+		Scale:  MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
 	}))
 	configs := MustSucceed(config.NewRegistry(slices.Concat(
 		pd.Stores(),
@@ -177,6 +179,49 @@ var _ = Describe("ImEx", Ordered, func() {
 				Expect(body["type"]).To(Equal(pagerduty.AlertTaskType))
 				Expect(body["name"]).To(Equal("Exported Task"))
 				Expect(body["version"]).To(BeEquivalentTo(2))
+			},
+		)
+
+		It(
+			"Should keep the status of each alert in the file",
+			func(ctx SpecContext) {
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return statusSvc.NewWriter(tx).Set(ctx, &status.Status[any]{
+						Key:     "fridge",
+						Variant: status.VariantSuccess,
+						Time:    telem.Now(),
+					})
+				})).To(Succeed())
+				t := &task.Task{
+					Rack: new(testRack.Key),
+					Name: "Fridge alerts",
+					Type: pagerduty.AlertTaskType,
+					Config: msgpack.EncodedJSON{
+						"routing_key": routingKey1,
+						"alerts": []any{
+							map[string]any{
+								"key":       "a1",
+								"status":    "fridge",
+								"component": "pump",
+							},
+						},
+					},
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Create(ctx, t)
+				})).To(Succeed())
+				env := MustSucceed(svc.Export(ctx, db, t.ResourceID()))
+				raw := MustSucceed(json.Marshal(env))
+				var body map[string]any
+				Expect(json.Unmarshal(raw, &body)).To(Succeed())
+				Expect(body["alerts"]).To(HaveLen(1))
+				Expect(body["alerts"]).To(HaveEach(SatisfyAll(
+					HaveKeyWithValue("key", "a1"),
+					HaveKeyWithValue("component", "pump"),
+					HaveKeyWithValue("status", "fridge"),
+				)))
+				again := MustSucceed(svc.Export(ctx, db, t.ResourceID()))
+				Expect(MustSucceed(json.Marshal(again))).To(Equal(raw))
 			},
 		)
 

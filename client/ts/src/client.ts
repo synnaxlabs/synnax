@@ -75,6 +75,7 @@ import { query } from "@/query";
 import { rack } from "@/rack";
 import { ranger } from "@/ranger";
 import { resource } from "@/resource";
+import { retention } from "@/retention";
 import { rtsp } from "@/rtsp";
 import { scale } from "@/scale";
 import { schematic } from "@/schematic";
@@ -84,7 +85,9 @@ import { sift } from "@/sift";
 import { status } from "@/status";
 import { table } from "@/table";
 import { task } from "@/task";
+import { createMismatchFinder } from "@/task/hold";
 import { tcp } from "@/tcp";
+import { text } from "@/text";
 import { Transport } from "@/transport";
 import { udp } from "@/udp";
 import { user } from "@/user";
@@ -319,6 +322,7 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
     certificate.DELETE_CHANNEL_NAME,
   ),
   channel: changes(channel.ACTION_CHANNEL_NAME, channel.DELETE_CHANNEL_NAME),
+  retention_rule: changes(retention.ACTION_CHANNEL_NAME, retention.DELETE_CHANNEL_NAME),
   color: changes(color.ACTION_CHANNEL_NAME, color.DELETE_CHANNEL_NAME),
   commit: null,
   device: null,
@@ -389,6 +393,7 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
   table: changes(table.SET_CHANNEL_NAME, table.DELETE_CHANNEL_NAME),
   task: changes(task.ACTION_CHANNEL_NAME, task.DELETE_CHANNEL_NAME),
   tcp_server: changes(tcp.server.SET_CHANNEL_NAME, tcp.server.DELETE_CHANNEL_NAME),
+  text_style: changes(text.ACTION_CHANNEL_NAME, text.DELETE_CHANNEL_NAME),
   udp_socket: changes(udp.socket.SET_CHANNEL_NAME, udp.socket.DELETE_CHANNEL_NAME),
   user: changes(user.ACTION_CHANNEL_NAME, user.DELETE_CHANNEL_NAME),
   video: changes(video.SET_CHANNEL_NAME, video.DELETE_CHANNEL_NAME),
@@ -427,9 +432,11 @@ export default class Synnax extends framer.Client {
   readonly impact: impact.Client;
   readonly projects: project.Client;
   readonly labels: label.Client;
+  readonly retentionRules: retention.Client;
   readonly colors: color.Client;
   readonly enumerations: enumeration.Client;
   readonly scales: scale.Client;
+  readonly textStyles: text.Client;
   readonly license: license.Client;
   readonly installation: installation.Client;
   readonly statuses: status.Client;
@@ -680,9 +687,11 @@ export default class Synnax extends framer.Client {
       file: this.transport.file,
     });
     this.labels = new label.Client({ unary, cache });
+    this.retentionRules = new retention.Client({ unary, cache });
     this.colors = new color.Client({ unary, cache });
     this.enumerations = new enumeration.Client({ unary, cache });
     this.scales = new scale.Client({ unary, cache });
+    this.textStyles = new text.Client({ unary, cache });
     this.statuses = new status.Client({ unary, cache });
     this.ranges = new ranger.Client({
       framer: this,
@@ -771,7 +780,15 @@ export default class Synnax extends framer.Client {
       unary,
       framer: this,
       cache,
+      channels: this.channels.store,
       statuses: this.statuses,
+      closing: this.closing.signal,
+      findMismatch: createMismatchFinder({
+        connection: this.conn,
+        cache,
+        // The arrow reads this.racks only when called, after construction completes.
+        racks: () => this.racks.store,
+      }),
       onConfigChange: (tasks) => this.channels.refreshTaskUses(tasks),
     });
     this.impact = new impact.Client({

@@ -11,7 +11,7 @@ import { status } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { List } from "@synnaxlabs/lyra/list";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Tree as Base } from "@synnaxlabs/lyra/tree";
+import { Tree } from "@synnaxlabs/lyra/tree";
 import { Status } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
@@ -33,7 +33,7 @@ export const createStatusContent = <R extends StatusRecord>(
     const { data } = useRetrieve({ key: resource.id.key });
     const highlight = useHighlight();
     return (
-      <Base.Item {...rest}>
+      <Tree.Item {...rest}>
         <Flex.Box x grow align="center">
           {icon}
           <Text.MaybeEditable
@@ -48,7 +48,7 @@ export const createStatusContent = <R extends StatusRecord>(
           <MatchGroup id={resource.id} />
         </Flex.Box>
         <Status.Indicator status={data?.status} />
-      </Base.Item>
+      </Tree.Item>
     );
   };
   return StatusContent;

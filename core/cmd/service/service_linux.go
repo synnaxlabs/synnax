@@ -460,7 +460,7 @@ type StatusInfo struct {
 }
 
 func status() (StatusInfo, error) {
-	info := StatusInfo{configInfo: readConfigInfo()}
+	info := StatusInfo{configInfo: readConfigInfo(ConfigPath())}
 	props, err := show(
 		"LoadState",
 		"ActiveState",

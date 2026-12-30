@@ -42,37 +42,55 @@ const MinKeepAlive = 2 * telem.Second
 
 type Config struct {
 	// Keys are the channels to stream live samples from.
+	//
+	// [OPTIONAL]
 	Keys channel.Keys `json:"keys"`
 	// UntimedKeys are the keys among Keys whose samples the streamer needs with no
 	// time. A frame holds the time series of a clock only beside a series of a key
 	// outside them that names the clock.
+	//
+	// [OPTIONAL]
 	UntimedKeys channel.Keys `json:"untimed_keys"`
 	// SendOpenAck sets whether an empty readiness response is sent once the relay has
 	// applied the streamer's demands.
+	//
+	// [OPTIONAL]
 	SendOpenAck bool `json:"send_open_ack"`
 	// AckRequested asks for a response with Ack set once the relay applies this
 	// request's Keys. A write issued after the ack is delivered, except on channels
 	// leased to another node. Ignored on the open request; see SendOpenAck.
+	//
+	// [OPTIONAL]
 	AckRequested bool `json:"ack_requested"`
 	// MissedRequested asks for a response with Missed set after the Core drops frames
 	// because the streamer fell behind, or after the subject's access changes. Applied
 	// at open; ignored on later requests.
+	//
+	// [OPTIONAL]
 	MissedRequested bool `json:"missed_requested"`
 	// DownsampleFactor keeps the samples whose alignment is a multiple of n, and drops
 	// a frame left with no samples. Of a calculation on a clock of its own, it keeps
 	// the first sample of the stream and each n-th one after it. Values below 2 keep
 	// every sample. A factor above 1 takes no video channel, since a video frame needs
 	// each frame before it.
+	//
+	// [OPTIONAL]
 	DownsampleFactor uint32 `json:"downsample_factor"`
 	// ThrottleRate caps the rate at which frames are delivered. A period sends at most
 	// one frame of writers and one frame of calculations. Zero disables throttling.
+	//
+	// [OPTIONAL]
 	ThrottleRate telem.Rate `json:"throttle_rate"`
 	// ExcludeGroups are writer group IDs whose frames are filtered out before delivery
 	// (see relay ExcludeGroups).
+	//
+	// [OPTIONAL]
 	ExcludeGroups []uint32 `json:"exclude_groups"`
 	// KeepAlive is the interval at which the wire sender emits empty keep-alive
 	// responses so the client can detect a silently dead connection. Zero disables
 	// them. Applied at open; ignored on later requests.
+	//
+	// [OPTIONAL]
 	KeepAlive telem.TimeSpan `json:"keep_alive"`
 	// Backlog is the most responses that wait for a slow reader before the relay drops
 	// frames. A response that holds only video does not count. Applied at open; ignored

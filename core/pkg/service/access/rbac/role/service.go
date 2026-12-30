@@ -28,8 +28,17 @@ import (
 )
 
 type ServiceConfig struct {
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
-	DB      *gorp.DB
+	// DB is the database that stores the roles.
+	//
+	// [REQUIRED]
+	DB *gorp.DB
+	// Signals publishes changes to the roles.
+	//
+	// [OPTIONAL]
 	Signals *signals.Provider
 }
 
@@ -104,6 +113,7 @@ func (s *Service) NewWriter(tx gorp.Tx, allowInternal bool) Writer {
 		allowInternal: allowInternal,
 		table:         s.table,
 		named:         s.indexes.named(s.table),
+		handled:       s.indexes.handled(s.table),
 		dispatcher:    s.state.Dispatcher(),
 	}
 }
@@ -115,6 +125,13 @@ func (s *Service) NumberDuplicateNames(
 	tx gorp.Tx,
 ) ([]group.Rename, error) {
 	return s.indexes.named(s.table).NumberDuplicates(ctx, tx)
+}
+
+// FillHandles gives each stored role with no handle one from its name. A built-in
+// role chooses first.
+func (s *Service) FillHandles(ctx context.Context, tx gorp.Tx) error {
+	return s.indexes.handled(s.table).
+		Fill(ctx, tx, func(r *Role) bool { return r.Internal })
 }
 
 // Actions returns the action batches that Writer attaches to its transactions.

@@ -31,18 +31,33 @@ import (
 
 // LoaderConfig is the configuration for creating a new Loader.
 type LoaderConfig struct {
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 	// FS is the filesystem to use.
+	//
+	// [OPTIONAL] - Defaults to an FS that makes owner-only files.
 	FS xfs.FS
 	// CertsDir is the directory where the certificates are stored.
+	//
+	// [OPTIONAL] - Defaults to /usr/local/synnax/certs.
 	CertsDir string
 	// CAKeyPath is the path to the CA private key. This is relative to CertsDir.
+	//
+	// [OPTIONAL] - Defaults to ca.key.
 	CAKeyPath string
 	// CACertPath is the path to the CA certificate. This is relative to CertsDir.
+	//
+	// [OPTIONAL] - Defaults to ca.crt.
 	CACertPath string
 	// NodeKeyPath is the path to the node private key. This is relative to CertsDir.
+	//
+	// [OPTIONAL] - Defaults to node.key.
 	NodeKeyPath string
 	// NodeCertPath is the path to the node certificate. This is relative to CertsDir.
+	//
+	// [OPTIONAL] - Defaults to node.crt.
 	NodeCertPath string
 }
 

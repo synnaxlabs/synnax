@@ -79,20 +79,20 @@ func (x *ResourceIdList) GetValues() []*pb.ID {
 	return nil
 }
 
-// Scale turns the reading of a sensor into a value in its engineering unit. An input
-// holds its key, so one scale serves each input that reads the sensor. It also records
-// the calibration of the sensor.
+// Scale turns the raw reading of a sensor into a scaled value in its engineering unit.
+// An input holds its key, so one scale serves each input that reads the sensor. It also
+// records the calibration of the sensor.
 type Scale struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// key is the key of the scale.
 	Key string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
 	// name is the name of the scale.
 	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	// input_unit is the unit of the readings that the scale takes, such as V.
-	InputUnit string `protobuf:"bytes,3,opt,name=input_unit,json=inputUnit,proto3" json:"input_unit,omitempty"`
-	// output_unit is the unit of the values that the scale gives, such as psi.
-	OutputUnit string `protobuf:"bytes,4,opt,name=output_unit,json=outputUnit,proto3" json:"output_unit,omitempty"`
-	// curve turns a reading into a value.
+	// raw_unit is the unit of the raw readings that the scale takes, such as V.
+	RawUnit string `protobuf:"bytes,3,opt,name=raw_unit,json=rawUnit,proto3" json:"raw_unit,omitempty"`
+	// scaled_unit is the unit of the scaled values that the scale gives, such as psi.
+	ScaledUnit string `protobuf:"bytes,4,opt,name=scaled_unit,json=scaledUnit,proto3" json:"scaled_unit,omitempty"`
+	// curve turns a raw reading into a scaled value.
 	Curve *pb1.Curve `protobuf:"bytes,5,opt,name=curve,proto3" json:"curve,omitempty"`
 	// serial_number is the serial number of the sensor. Empty when it has none.
 	SerialNumber string `protobuf:"bytes,6,opt,name=serial_number,json=serialNumber,proto3" json:"serial_number,omitempty"`
@@ -151,16 +151,16 @@ func (x *Scale) GetName() string {
 	return ""
 }
 
-func (x *Scale) GetInputUnit() string {
+func (x *Scale) GetRawUnit() string {
 	if x != nil {
-		return x.InputUnit
+		return x.RawUnit
 	}
 	return ""
 }
 
-func (x *Scale) GetOutputUnit() string {
+func (x *Scale) GetScaledUnit() string {
 	if x != nil {
-		return x.OutputUnit
+		return x.ScaledUnit
 	}
 	return ""
 }
@@ -426,20 +426,66 @@ func (x *Where) GetName() *pb2.String {
 	return nil
 }
 
+// RawReadings says where a task saves the raw readings of an input, before the scale
+// and the tare.
+type RawReadings struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// channel is the channel that the raw readings are written to. Zero until it exists.
+	Channel       uint32 `protobuf:"varint,1,opt,name=channel,proto3" json:"channel,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RawReadings) Reset() {
+	*x = RawReadings{}
+	mi := &file_core_pkg_service_scale_pb_scale_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RawReadings) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RawReadings) ProtoMessage() {}
+
+func (x *RawReadings) ProtoReflect() protoreflect.Message {
+	mi := &file_core_pkg_service_scale_pb_scale_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RawReadings.ProtoReflect.Descriptor instead.
+func (*RawReadings) Descriptor() ([]byte, []int) {
+	return file_core_pkg_service_scale_pb_scale_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *RawReadings) GetChannel() uint32 {
+	if x != nil {
+		return x.Channel
+	}
+	return 0
+}
+
 var File_core_pkg_service_scale_pb_scale_proto protoreflect.FileDescriptor
 
 const file_core_pkg_service_scale_pb_scale_proto_rawDesc = "" +
 	"\n" +
 	"%core/pkg/service/scale/pb/scale.proto\x12\x10service.scale.pb\x1a+core/pkg/service/resource/pb/resource.proto\x1a\x19x/go/curve/pb/curve.proto\x1a\x1bx/go/filter/pb/filter.proto\"A\n" +
 	"\x0eResourceIdList\x12/\n" +
-	"\x06values\x18\x01 \x03(\v2\x17.service.resource.pb.IDR\x06values\"\xca\x02\n" +
+	"\x06values\x18\x01 \x03(\v2\x17.service.resource.pb.IDR\x06values\"\xc6\x02\n" +
 	"\x05Scale\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
-	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1d\n" +
-	"\n" +
-	"input_unit\x18\x03 \x01(\tR\tinputUnit\x12\x1f\n" +
-	"\voutput_unit\x18\x04 \x01(\tR\n" +
-	"outputUnit\x12'\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x19\n" +
+	"\braw_unit\x18\x03 \x01(\tR\arawUnit\x12\x1f\n" +
+	"\vscaled_unit\x18\x04 \x01(\tR\n" +
+	"scaledUnit\x12'\n" +
 	"\x05curve\x18\x05 \x01(\v2\x11.x.curve.pb.CurveR\x05curve\x12#\n" +
 	"\rserial_number\x18\x06 \x01(\tR\fserialNumber\x12#\n" +
 	"\n" +
@@ -466,7 +512,9 @@ const file_core_pkg_service_scale_pb_scale_proto_rawDesc = "" +
 	"\x04name\x18\x05 \x01(\v2\x13.x.filter.pb.StringH\x02R\x04name\x88\x01\x01B\x06\n" +
 	"\x04_notB\x06\n" +
 	"\x04_keyB\a\n" +
-	"\x05_nameJ\x04\b\x06\x10\aB\xb7\x01\n" +
+	"\x05_nameJ\x04\b\x06\x10\a\"'\n" +
+	"\vRawReadings\x12\x18\n" +
+	"\achannel\x18\x01 \x01(\rR\achannelB\xb7\x01\n" +
 	"\x14com.service.scale.pbB\n" +
 	"ScaleProtoP\x01Z1github.com/synnaxlabs/synnax/pkg/service/scale/pb\xa2\x02\x03SSP\xaa\x02\x10Service.Scale.Pb\xca\x02\x10Service\\Scale\\Pb\xe2\x02\x1cService\\Scale\\Pb\\GPBMetadata\xea\x02\x12Service::Scale::Pbb\x06proto3"
 
@@ -482,7 +530,7 @@ func file_core_pkg_service_scale_pb_scale_proto_rawDescGZIP() []byte {
 	return file_core_pkg_service_scale_pb_scale_proto_rawDescData
 }
 
-var file_core_pkg_service_scale_pb_scale_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
+var file_core_pkg_service_scale_pb_scale_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
 var file_core_pkg_service_scale_pb_scale_proto_goTypes = []any{
 	(*ResourceIdList)(nil), // 0: service.scale.pb.ResourceIdList
 	(*Scale)(nil),          // 1: service.scale.pb.Scale
@@ -490,13 +538,14 @@ var file_core_pkg_service_scale_pb_scale_proto_goTypes = []any{
 	(*UuidList)(nil),       // 3: service.scale.pb.UuidList
 	(*UuidSet)(nil),        // 4: service.scale.pb.UuidSet
 	(*Where)(nil),          // 5: service.scale.pb.Where
-	(*pb.ID)(nil),          // 6: service.resource.pb.ID
-	(*pb1.Curve)(nil),      // 7: x.curve.pb.Curve
-	(*pb2.String)(nil),     // 8: x.filter.pb.String
+	(*RawReadings)(nil),    // 6: service.scale.pb.RawReadings
+	(*pb.ID)(nil),          // 7: service.resource.pb.ID
+	(*pb1.Curve)(nil),      // 8: x.curve.pb.Curve
+	(*pb2.String)(nil),     // 9: x.filter.pb.String
 }
 var file_core_pkg_service_scale_pb_scale_proto_depIdxs = []int32{
-	6,  // 0: service.scale.pb.ResourceIdList.values:type_name -> service.resource.pb.ID
-	7,  // 1: service.scale.pb.Scale.curve:type_name -> x.curve.pb.Curve
+	7,  // 0: service.scale.pb.ResourceIdList.values:type_name -> service.resource.pb.ID
+	8,  // 1: service.scale.pb.Scale.curve:type_name -> x.curve.pb.Curve
 	0,  // 2: service.scale.pb.Scale.uses:type_name -> service.scale.pb.ResourceIdList
 	5,  // 3: service.scale.pb.WhereList.values:type_name -> service.scale.pb.Where
 	3,  // 4: service.scale.pb.UuidSet.in:type_name -> service.scale.pb.UuidList
@@ -504,7 +553,7 @@ var file_core_pkg_service_scale_pb_scale_proto_depIdxs = []int32{
 	2,  // 6: service.scale.pb.Where.or:type_name -> service.scale.pb.WhereList
 	5,  // 7: service.scale.pb.Where.not:type_name -> service.scale.pb.Where
 	4,  // 8: service.scale.pb.Where.key:type_name -> service.scale.pb.UuidSet
-	8,  // 9: service.scale.pb.Where.name:type_name -> x.filter.pb.String
+	9,  // 9: service.scale.pb.Where.name:type_name -> x.filter.pb.String
 	10, // [10:10] is the sub-list for method output_type
 	10, // [10:10] is the sub-list for method input_type
 	10, // [10:10] is the sub-list for extension type_name
@@ -526,7 +575,7 @@ func file_core_pkg_service_scale_pb_scale_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_core_pkg_service_scale_pb_scale_proto_rawDesc), len(file_core_pkg_service_scale_pb_scale_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   6,
+			NumMessages:   7,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

@@ -115,6 +115,10 @@ const (
 	TypeScale Type = versions.TypeScale
 	// TypeGitRemote identifies the Git repository that the Core reads.
 	TypeGitRemote Type = versions.TypeGitRemote
+	// TypeRetentionRule identifies a retention rule.
+	TypeRetentionRule Type = versions.TypeRetentionRule
+	// TypeTextStyle identifies a text style.
+	TypeTextStyle Type = versions.TypeTextStyle
 )
 
 // ID is a unique identifier for a Resource. An example:

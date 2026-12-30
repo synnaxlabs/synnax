@@ -9,7 +9,7 @@
 
 import type { Custom } from "@/schematic/node/common/custom";
 import { Part } from "@/schematic/node/common/part";
-import { SYMBOL as NOZZLE } from "@/schematic/node/fittings/Nozzle";
+import { SYMBOL } from "@/schematic/node/fittings/Nozzle";
 
 /** DEFINITIONS holds each fitting, safety, and process symbol by its name. A part keeps
  * the handle keys it had before it was redrawn, so stored pipes stay on their
@@ -77,7 +77,7 @@ export const DEFINITIONS: Record<string, Custom.Definition> = {
   thermowell: { name: "Thermowell", ...Part.defineWell() },
   union: { name: "Union", ...Part.define("union", Part.INLINE), pipeSized: true },
   vent: { name: "Vent", ...Part.define("vent", Part.INLINE), pipeSized: true },
-  nozzle: { name: "Nozzle", spec: NOZZLE },
+  nozzle: { name: "Nozzle", spec: SYMBOL },
   burst_disc: { name: "Burst disc", ...Part.define("disc", Part.END) },
   flame_arrestor: {
     name: "Standard",

@@ -31,7 +31,7 @@ export type MenuItemKey = "edit";
 export interface ContextMenuProps {
   /** The keys of the Arcs the menu acts on. */
   keys: arc.Key[];
-  /** Items the surface puts first, such as New directory in a tree. */
+  /** Items the surface puts first, such as Create directory in a tree. */
   primaryMenuItems?: ReactNode;
   /** Items the menu leaves out because the primary items of the surface do the same. */
   replacedItems?: readonly MenuItemKey[];

@@ -84,7 +84,10 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 			ctx,
 			userSvc,
 			passwordSvc,
-			auth.Credentials{Username: "api-user-suite-root", Password: "p"},
+			auth.Credentials{
+				Username: "api-user-suite-root",
+				Password: "synnax-password",
+			},
 			rbacSvc.Builtin.OwnerKey,
 		),
 	)
@@ -134,7 +137,11 @@ func rootCtx(ctx SpecContext) freighter.Context {
 }
 
 // hash hashes plaintext with svc.
-func hash(svc *password.Service, plaintext string) password.Hash {
+func hash(
+	ctx context.Context,
+	svc *password.Service,
+	plaintext string,
+) password.Hash {
 	GinkgoHelper()
-	return MustSucceed(svc.Hash(plaintext))
+	return MustSucceed(svc.Hash(ctx, plaintext))
 }

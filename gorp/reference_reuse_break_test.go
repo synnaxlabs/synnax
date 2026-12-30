@@ -63,22 +63,8 @@ var _ = Describe("Reused links", func() {
 			codec := &decodeHookCodec{Codec: msgpack.Codec}
 			db := DeferClose(gorp.Wrap(kvs, gorp.WithCodec(codec)))
 			StartRun(db.Run)
-			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, *refRack]{
-				DB:   db,
-				Name: "rack",
-			}))
-			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *refLabel]{
-				DB:   db,
-				Name: "label",
-			}))
 			refs := newDeviceRefs()
-			devices := MustOpen(
-				gorp.OpenTable(ctx, gorp.TableConfig[string, *refDevice]{
-					DB:         db,
-					Name:       "device",
-					References: refs.all(),
-				}),
-			)
+			_, _, devices := openDevices(ctx, db, refs)
 			DeferCleanup(kvs.unblock)
 			tx := DeferClose(db.OpenTx())
 			// A raw write that moves d to rack 2, which the change list does not see.
@@ -112,21 +98,7 @@ var _ = Describe("Reused links", func() {
 		func(ctx SpecContext) {
 			db := DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
 			StartRun(db.Run)
-			racks := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, *refRack]{
-				DB:   db,
-				Name: "rack",
-			}))
-			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *refLabel]{
-				DB:   db,
-				Name: "label",
-			}))
-			devices := MustOpen(
-				gorp.OpenTable(ctx, gorp.TableConfig[string, *refDevice]{
-					DB:         db,
-					Name:       "device",
-					References: newDeviceRefs().all(),
-				}),
-			)
+			racks, _, devices := openDevices(ctx, db, newDeviceRefs())
 			Expect(racks.NewCreate().
 				Entries(&[]*refRack{{Key: 1}, {Key: 2}}).
 				Exec(ctx, db)).To(Succeed())

@@ -401,6 +401,26 @@ var _ = Describe("Faults that a switch goes on from", func() {
 				Expect(failures()).To(BeEmpty())
 			},
 		)
+
+		It(
+			"Should keep the records of a key whose Drop is older than the part",
+			func() {
+				reopen()
+				s := withSealed()
+				s.Channels = append(s.Channels, state.NewChannel(6))
+				s.Kills = []state.Kill{
+					{Key: 5, All: true, Generation: 1},
+					{Key: 6, All: true, Generation: 1},
+				}
+				h, read := commit(3, s)
+				Eventually(failures).Should(ConsistOf(isPartError))
+				Expect(read.Kills).To(BeEmpty())
+				Expect(parts(3)).To(Equal([]state.Part{{ID: 1}}))
+				failReads("")
+				Expect(live(h, read, 5)).To(Equal([]uint64{1, 2, 100}))
+				Expect(live(h, read, 6)).To(Equal([]uint64{3, 4}))
+			},
+		)
 	})
 
 	Context("With records below the part size", func() {

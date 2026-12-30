@@ -358,14 +358,7 @@ var _ = Describe("ImEx paths", func() {
 					".f() }",
 			}}},
 		})
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &a)
-		})).To(Succeed())
-		DeferCleanup(func(ctx SpecContext) {
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Delete(ctx, a.Base().Key)
-			})).To(Succeed())
-		})
+		createScoped(ctx, &a)
 		Expect(svc.CompileProgram(ctx, a.Base().Key)).Error().To(MatchError(SatisfyAll(
 			ContainSubstring(`module "`+module+`"`),
 			ContainSubstring(storedGuard(name)),
@@ -518,9 +511,7 @@ var _ = Describe("ImEx paths", func() {
 					Virtual:  true,
 					RawKey:   channel.FreeKey,
 				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, &top)
-				})).To(Succeed())
+				channeltestutil.Create(ctx, db, channelSvc, &top)
 				path := folder + "." + name
 				text := "func f() f32 { return " + path + " }\n" +
 					"func g() f64 { return " + name + " }"
@@ -651,14 +642,7 @@ var _ = Describe("ImEx paths", func() {
 				Name:   "uses_" + module,
 				Source: arc.Source{Variant: arc.TextSource{Text: text.Text{Raw: raw}}},
 			})
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &a)
-			})).To(Succeed())
-			DeferCleanup(func(ctx SpecContext) {
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Delete(ctx, a.Base().Key)
-				})).To(Succeed())
-			})
+			createScoped(ctx, &a)
 			_, automation := edit(
 				ctx,
 				readAll,
