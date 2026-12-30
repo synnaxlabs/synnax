@@ -285,16 +285,18 @@ Session struct {
 
 StoredOrigin struct {
     key     Key
-    subject ontology.ID
-    created timestamp
-    client  string
-    address string
+    subject resource.ID
+    origin  struct {
+        created timestamp
+        client  string
+        address string
+    }
 }
 ```
 
 A session is a Gorp record, so it survives a restart and every node sees it. It replaces
 the JWT, which cannot be revoked, gives a stream nothing to watch, and needs a signing
-key on every node. The cost is one replicated write per login. `credential` and
+key on every node. The cost is one replicated transaction per login. `credential` and
 `credential_version` let a deleted, changed, or expired credential end its sessions. The
 Core replaces a SHA-256 hash from an earlier release when its token is next used.
 
