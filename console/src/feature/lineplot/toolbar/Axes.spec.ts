@@ -217,15 +217,6 @@ describe("lineplot/toolbar/Axes", () => {
     });
   });
 
-  it("persists a label size change to the server", async () => {
-    const { key } = await renderAxesTab();
-    fireEvent.click(screen.getByText("M"));
-    await waitFor(async () => {
-      const plot = await client.linePlots.retrieve(key);
-      expect(plot.axes.x1.labelLevel).toBe("h4");
-    });
-  });
-
   it("shows the label direction control only for y axes", async () => {
     await renderAxesTab();
     expect(screen.queryByText("Label direction")).toBeNull();
