@@ -20,6 +20,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -29,6 +30,7 @@ import (
 	"github.com/synnaxlabs/x/confluence/plumber"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -170,6 +172,9 @@ func (s *Service) NewTimedStream(
 	for _, ch := range channels {
 		channelMap[ch.Key()] = ch
 	}
+	if err := s.checkBuiltinTypes(channels, cfg.DataTypes); err != nil {
+		return nil, Opened{}, err
+	}
 	dist, picked, err := s.cfg.Framer.NewTimedStreamWriter(ctx, cfg)
 	if err != nil {
 		return nil, Opened{}, err
@@ -190,6 +195,34 @@ func (s *Service) NewTimedStream(
 	lo.Must0(seg.RouteInletTo(validatorAddr))
 	lo.Must0(seg.RouteOutletFrom(distributionAddr))
 	return seg, Opened{Clocks: picked, SubjectKey: cfg.ControlSubject.Key}, nil
+}
+
+// checkBuiltinTypes returns a path error on data_types, wrapping
+// validate.ErrValidation, when named holds another data type for a built-in channel of
+// channels. The data type of a built-in channel never changes, so its readers handle
+// one type. Any other channel takes a named type, so that a writer that opened before a
+// type change can write on.
+func (s *Service) checkBuiltinTypes(
+	channels []channel.Channel,
+	named map[channel.Key]telem.DataType,
+) error {
+	for _, ch := range channels {
+		dt, ok := named[ch.Key()]
+		if !ok || dt == ch.DataType || !s.cfg.Channel.IsBuiltin(ch.Key()) {
+			continue
+		}
+		return validate.PathedError(distchannel.Error{
+			Key: ch.Key(),
+			Err: errors.Wrapf(
+				validate.ErrValidation,
+				"built-in channel %q holds %s, not %s",
+				ch.Name,
+				ch.DataType,
+				dt,
+			),
+		}, "data_types")
+	}
+	return nil
 }
 
 // Open opens a buffered Writer for the channels in cfg starting at cfg.Start. The

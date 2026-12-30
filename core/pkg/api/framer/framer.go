@@ -733,7 +733,8 @@ type WriterConfig struct {
 	// that holds time.
 	ArrivalTimed bool `json:"arrival_timed"`
 	// DataTypes names the data type that the writer writes for a channel of Keys, by
-	// key. A channel with no entry takes its data type at the open.
+	// key. A channel with no entry takes its data type at the open. A built-in channel
+	// takes only its own data type.
 	DataTypes map[channel.Key]telem.DataType `json:"data_types"`
 	// SkipsLate keeps the writer open when the time of a write does not fit. The write
 	// then leaves out the samples that do not fit, and stores and streams the rest. It

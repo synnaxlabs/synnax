@@ -925,6 +925,63 @@ var _ = Describe("Writer", func() {
 			},
 		)
 
+		Describe("Named data types of virtual channels", func() {
+			open := func(ctx SpecContext, ch channel.Channel) (*writer.Writer, error) {
+				return writerSvc.Open(ctx, writer.Config{
+					ControlSubject: testSubject,
+					Keys:           channel.Keys{ch.Key()},
+					Start:          10 * telem.SecondTS,
+					Sync:           new(true),
+					DataTypes: map[channel.Key]telem.DataType{
+						ch.Key(): telem.Float64T,
+					},
+				})
+			}
+			declare := func(ctx SpecContext, dt telem.DataType) channel.Channel {
+				GinkgoHelper()
+				ch := channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: dt,
+					Virtual:  true,
+				}
+				Expect(mockNode.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Declare(ctx, &ch)
+				})).To(Succeed())
+				return ch
+			}
+
+			It("Should refuse another data type for a built-in channel", func(
+				ctx SpecContext,
+			) {
+				ch := declare(ctx, telem.JSONT)
+				Expect(open(ctx, ch)).Error().To(And(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("data_types: ")),
+					MatchError(ContainSubstring(
+						"built-in channel %q holds json, not float64",
+						ch.Name,
+					)),
+				))
+			})
+
+			It("Should open with the data type of a built-in channel", func(
+				ctx SpecContext,
+			) {
+				w := MustSucceed(open(ctx, declare(ctx, telem.Float64T)))
+				Expect(w.Close()).To(Succeed())
+			})
+
+			It("Should open with another data type for any other channel", func(
+				ctx SpecContext,
+			) {
+				ch := createVirtual(ctx)
+				w := MustSucceed(open(ctx, ch))
+				Expect(w.Write(frame.NewUnary(ch.Key(), telem.NewSeriesV(1.5)))).
+					To(BeTrue())
+				Expect(w.Close()).To(Succeed())
+			})
+		})
+
 		It("Should keep the data type that it opened with after the data type of its "+
 			"channel changes",
 			func(ctx SpecContext) {
