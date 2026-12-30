@@ -28,13 +28,16 @@ top bar to open Settings, then select **Users**. Synnax Desktop has one user and
 
 1. Click **Register user** on the **Users** page, or run the "Register user" command.
 2. Enter the **Name** and select a **Role**.
-3. Optional: enter a **Username** and **Password**. Give both or neither. The Console
-   shows these fields only when the Core accepts passwords.
+3. Under **Login**, select how the person gets a login:
+   - **Send an invite**: the person chooses their own username and password, or logs in
+     through a provider.
+   - **Set a password**: enter a **Username** and **Password** for the person.
 4. Click **Register**.
 
-The **Sign-in** dialog then opens for the new user. Give the username and password to
-the person. To give a password later, see
-[create a first password](#create-a-first-password).
+The **Sign-in** dialog then opens for the new user. With an invite, copy the link or the
+code and send it to the person. The Console does not show it again. With a password,
+give the username and password to the person. A Core that accepts only provider login
+shows no **Login** choice, and always gives an invite.
 
 <Video id="console/users/register" label="Register a user on the Users page" />
 
@@ -148,11 +151,11 @@ sessions at once.
 
 ## Manage sign-in
 
-The **Sign-in** dialog sets the username and password of a user and holds the API keys
-of the user. It hides the **Password** section when the Core does not accept passwords.
-An Owner can open it for any user: on the **Users** page, right-click the user and
-select **Manage sign-in**. To set your own password or API keys, go to the **Profile**
-or **API keys** page of Settings.
+The **Sign-in** dialog sets the username and password of a user, makes invites, and
+holds the API keys of the user. It hides the **Password** section when the Core does not
+accept passwords. An Owner can open it for any user: on the **Users** page, right-click
+the user and select **Manage sign-in**. To set your own password or API keys, go to the
+**Profile** or **API keys** page of Settings.
 
 <Video
   id="console/users/manage-credentials"

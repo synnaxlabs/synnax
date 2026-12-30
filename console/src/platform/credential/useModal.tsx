@@ -30,26 +30,27 @@ export interface ModalParams {
   /** The user or rack whose credentials to manage. */
   subject: resource.ID;
   title?: string | string[];
+  /** Whether to create an invite for the user as the dialog opens. */
+  invited?: boolean;
 }
 
-interface PasswordInviteProps {
-  subject: resource.ID;
-  onMessage: (message: string | null) => void;
+interface InviteProps extends OIDC.InviteProps {
+  /** Whether the Core accepts a provider login. */
+  oidc: boolean;
 }
 
-// Without a provider, only a user with no password yet can redeem an invite.
-const PasswordInvite = ({
-  subject,
-  onMessage,
-}: PasswordInviteProps): ReactElement | null => {
+// Without a provider, only a user with no password yet can redeem an invite. One
+// component covers both, so an invite stays on screen when the Core's methods load.
+const Invite = ({ subject, oidc, ...rest }: InviteProps): ReactElement | null => {
   const passwords = Credential.Password.useResult({ subject });
-  if (passwords.data == null || passwords.data.length > 0) return null;
-  return <OIDC.Invite subject={subject} onMessage={onMessage} />;
+  if (!oidc && (passwords.data == null || passwords.data.length > 0)) return null;
+  return <OIDC.Invite subject={subject} {...rest} />;
 };
 
 const Credentials = ({
   subject,
   title,
+  invited,
 }: Modals.ContentProps<ModalParams, void>): ReactElement => {
   const client = Synnax.use();
   const { password, oidc } = Core.useAcceptedMethods(client?.params);
@@ -59,25 +60,27 @@ const Credentials = ({
       <Modal.Header icon={<Icon.Lock />}>{title ?? "Sign-in"}</Modal.Header>
       <Modal.Body>
         <Flex.Box y gap="large">
-          <Flex.Box y>
-            <Text.Text level="h5">API keys</Text.Text>
-            <APIKey.Table subject={subject} />
-          </Flex.Box>
           {subject.type === "user" && password && (
             <Flex.Box y>
               <Text.Text level="h5">Password</Text.Text>
               <Password.Form subject={subject} onMessage={setMessage} />
             </Flex.Box>
           )}
+          {subject.type === "user" && (password || oidc) && (
+            <Invite
+              subject={subject}
+              oidc={oidc}
+              onMessage={setMessage}
+              createOnMount={invited}
+            />
+          )}
           {subject.type === "user" && oidc && (
             <OIDC.Section subject={subject} onMessage={setMessage} />
           )}
-          {subject.type === "user" && oidc && (
-            <OIDC.Invite subject={subject} onMessage={setMessage} />
-          )}
-          {subject.type === "user" && password && !oidc && (
-            <PasswordInvite subject={subject} onMessage={setMessage} />
-          )}
+          <Flex.Box y>
+            <Text.Text level="h5">API keys</Text.Text>
+            <APIKey.Table subject={subject} />
+          </Flex.Box>
         </Flex.Box>
       </Modal.Body>
       <Modal.Footer>

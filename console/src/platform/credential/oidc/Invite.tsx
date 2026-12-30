@@ -12,7 +12,7 @@ import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Access, Credential } from "@synnaxlabs/pluto";
-import { type ReactElement, useEffect, useState } from "react";
+import { type ReactElement, useEffect, useRef, useState } from "react";
 
 import { Address } from "@/platform/address";
 import { Code } from "@/platform/code";
@@ -164,6 +164,8 @@ export interface InviteProps {
   subject: resource.ID;
   /** Receives the result of a change, or null when a new one starts. */
   onMessage: (message: string | null) => void;
+  /** Whether to create an invite at once, for a user registered to be invited. */
+  createOnMount?: boolean;
 }
 
 interface CodesProps extends InviteProps {
@@ -175,7 +177,7 @@ interface CodesProps extends InviteProps {
  * as the user, through a provider or a new password. The Core replaces a user's live
  * invite with each new one. Renders nothing for a caller who may not change invites.
  */
-export const Invite = ({ subject, onMessage }: InviteProps): ReactElement | null => {
+export const Invite = ({ subject, ...rest }: InviteProps): ReactElement | null => {
   const grants: Grants = {
     create: Access.useCreateGranted(subject),
     replace: Access.useUpdateGranted(subject),
@@ -185,12 +187,17 @@ export const Invite = ({ subject, onMessage }: InviteProps): ReactElement | null
   return (
     <Flex.Box y>
       <Text.Text level="h5">Invite</Text.Text>
-      <Codes subject={subject} grants={grants} onMessage={onMessage} />
+      <Codes subject={subject} grants={grants} {...rest} />
     </Flex.Box>
   );
 };
 
-const Codes = ({ subject, grants, onMessage }: CodesProps): ReactElement => {
+const Codes = ({
+  subject,
+  grants,
+  onMessage,
+  createOnMount = false,
+}: CodesProps): ReactElement => {
   const query = { subject };
   const invalidate = Credential.OIDC.Invite.useInvalidate();
   const refresh = Credential.OIDC.Invite.useRefresh();
@@ -220,6 +227,12 @@ const Codes = ({ subject, grants, onMessage }: CodesProps): ReactElement => {
     onMessage(null);
     create.update(subject.key);
   };
+  const createdRef = useRef(false);
+  useEffect(() => {
+    if (!createOnMount || createdRef.current) return;
+    createdRef.current = true;
+    handleCreate();
+  }, []);
   const handleRevoke = (key: string) => {
     onMessage(null);
     revoke.update(key);
