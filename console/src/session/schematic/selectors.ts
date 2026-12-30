@@ -19,6 +19,7 @@ import type { control, record } from "@synnaxlabs/x";
 import { useSelector, useStore } from "react-redux";
 
 import {
+  type Copied,
   type LayersState,
   type LegendState,
   type Lens,
@@ -58,12 +59,11 @@ export const useGet = (): ((args?: { key?: schematic.Key }) => State) => {
     });
 };
 
-const selectCopied = (state: StoreState): schematic.ElementConfig | null =>
+const selectCopied = (state: StoreState): Copied | null =>
   selectSliceState(state).copied;
 
-/** @returns the config of the element whose properties were copied last, or null. */
-export const useSelectCopied = (): schematic.ElementConfig | null =>
-  useSelector(selectCopied);
+/** @returns the properties copied last, or null. */
+export const useSelectCopied = (): Copied | null => useSelector(selectCopied);
 
 const selectRecentSymbols = (state: StoreState): string[] =>
   selectSliceState(state).recentSymbols;
@@ -71,11 +71,8 @@ const selectRecentSymbols = (state: StoreState): string[] =>
 /** @returns the symbols placed last, in any schematic, newest first. */
 export const useSelectRecentSymbols = (): string[] => useSelector(selectRecentSymbols);
 
-/**
- * @returns a function that reads the config of the element whose properties were
- * copied last, or null, when it runs.
- */
-export const useGetCopied = (): (() => schematic.ElementConfig | null) => {
+/** @returns a function that reads the properties copied last, or null, when it runs. */
+export const useGetCopied = (): (() => Copied | null) => {
   const store = useStore<StoreState>();
   return () => selectCopied(store.getState());
 };
