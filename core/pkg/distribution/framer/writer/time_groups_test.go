@@ -557,9 +557,10 @@ var _ = Describe("Time groups", func() {
 				}, Equal([]string{"time_of"})),
 				MatchError(ContainSubstring(text(
 					"time_of: channel <%d>: has no stored sample at the start. A "+
-						"writer with time_of starts at a stored sample of that channel",
+						"writer with time_of starts at a stored sample of that channel.",
 					src,
 				))),
+				MatchError(Not(ContainSubstring("validation error"))),
 			))
 		})
 

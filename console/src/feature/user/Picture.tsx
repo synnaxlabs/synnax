@@ -148,7 +148,7 @@ export const Picture = ({ current }: PictureProps): ReactElement => {
               >
                 <Icon.Edit />
               </Dialog.Trigger>
-              <Menu.Dialog>
+              <Menu.Dialog aria-label="Picture">
                 <Items
                   onUpload={handleUpload}
                   onReset={resettable ? handleReset : undefined}

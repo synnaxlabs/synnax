@@ -242,6 +242,20 @@ describe("Modal", () => {
   });
 
   describe("Frame", () => {
+    it.each([
+      ["the title in its header", {}, "Channel Create"],
+      ["the label it is given", { "aria-label": "New channel" }, "New channel"],
+      ["the element it points to", { "aria-labelledby": "question" }, "Which one?"],
+    ])("should take its name from %s", (_, props, name) => {
+      renderModal(
+        <Modal.Frame {...props}>
+          <Modal.Header>Channel.Create</Modal.Header>
+          <p id="question">Which one?</p>
+        </Modal.Frame>,
+      );
+      expect(screen.getByRole("dialog", { name })).toBeTruthy();
+    });
+
     it("should render children inside the modal element and forward className", () => {
       const { baseElement } = renderModal(
         <Modal.Frame className="extra">

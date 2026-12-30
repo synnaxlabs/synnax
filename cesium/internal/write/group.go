@@ -936,7 +936,7 @@ func (w *groupWriter) writeKeys(
 			w.putBack()
 			return fr, false, err
 		}
-		s.Alignment, s.TimeRange = alignment, tr
+		s.Alignment, s.TimeRange, s.Unit = alignment, tr, lk.unit
 		fr.SetRawSeriesAt(i, s)
 	}
 	if w.samples == 0 {
