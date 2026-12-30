@@ -81,7 +81,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 		if !ok {
 			continue
 		}
-		omit := set.New("key")
+		omit := set.New("key", "handle")
 		if marker != imexdomain.Body {
 			omit.Add(imexdomain.Places(typ, req.Resolutions)...)
 		}
