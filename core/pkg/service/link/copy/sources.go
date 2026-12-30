@@ -172,7 +172,7 @@ func (c FactoryConfig) resolve(
 		}
 		named := lo.HasKey(byItem, ch.ResourceID())
 		switch why := c.whyNot(ch, paths[i]); {
-		case why != "" && (named || c.isMetric(paths[i])):
+		case why != "" && (named || c.isInMetrics(paths[i])):
 			f.refused = append(f.refused, ch.Name+why)
 		case why == "" && (named || !c.Channel.IsBuiltin(ch.Key())):
 			f.here = append(
@@ -184,7 +184,8 @@ func (c FactoryConfig) resolve(
 	return f, nil
 }
 
-func (c FactoryConfig) isMetric(path channel.Path) bool {
+// isInMetrics reports whether path leads through the folder of the metrics of this Core.
+func (c FactoryConfig) isInMetrics(path channel.Path) bool {
 	return slices.ContainsFunc(path.Folders, func(g group.Group) bool {
 		return g.Key == c.MetricsFolder()
 	})
@@ -193,7 +194,7 @@ func (c FactoryConfig) isMetric(path channel.Path) bool {
 // whyNot returns why no task can copy ch, and nothing when one can.
 func (c FactoryConfig) whyNot(ch channel.Channel, path channel.Path) string {
 	switch {
-	case c.isMetric(path):
+	case c.IsMetric(ch), c.isInMetrics(path):
 		return " is a metric of this Core, and metrics stay on their Core."
 	case ch.Virtual:
 		return " is virtual, so it has no stored samples."

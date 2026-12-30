@@ -25,7 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/remote"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
-	"github.com/synnaxlabs/synnax/pkg/service/ranger/kv"
+	"github.com/synnaxlabs/synnax/pkg/service/ranger/metadata"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/breaker"
@@ -74,7 +74,7 @@ type Config struct {
 	// Pair holds the metadata of the ranges.
 	//
 	// [REQUIRED]
-	Pair *kv.Service
+	Pair *metadata.Service
 	// Label holds the labels of the ranges.
 	//
 	// [REQUIRED]
@@ -311,7 +311,7 @@ func (r *Registry) onPair(
 	_ context.Context,
 	batch actions.Scoped[string, kv.Action],
 ) {
-	key, err := uuid.Parse(kv.Pair{}.GorpKeyRange(batch.Key))
+	key, err := uuid.Parse(metadata.Pair{}.GorpKeyRange(batch.Key))
 	if err != nil {
 		r.cfg.L.Error("a metadata pair names no range", zap.Error(err))
 		return

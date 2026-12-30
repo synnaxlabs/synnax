@@ -29,7 +29,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/remote"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
-	"github.com/synnaxlabs/synnax/pkg/service/ranger/kv"
+	"github.com/synnaxlabs/synnax/pkg/service/ranger/metadata"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/breaker"
@@ -63,7 +63,7 @@ func (b *bench) config() ranges.Config {
 		Status:     b.here.Status,
 		Task:       b.here.Task,
 		Range:      b.here.Ranger,
-		Pair:       b.here.KV,
+		Pair:       b.here.RangeMetadata,
 		Label:      b.here.Label,
 		Color:      b.here.Color,
 		ClusterKey: b.here.ClusterKey,
@@ -179,10 +179,10 @@ func deleteRange(ctx context.Context, c testutil.Core, key ranger.Key) {
 	})
 }
 
-func setPair(ctx context.Context, c testutil.Core, p kv.Pair) {
+func setPair(ctx context.Context, c testutil.Core, p metadata.Pair) {
 	GinkgoHelper()
 	inTx(ctx, c, func(tx gorp.Tx) error {
-		return c.KV.NewWriter(tx).Create(ctx, p)
+		return c.RangeMetadata.NewWriter(tx).Create(ctx, p)
 	})
 }
 
@@ -240,9 +240,9 @@ func pairsOf(
 	key ranger.Key,
 ) map[string]string {
 	GinkgoHelper()
-	held := MustSucceed(c.KV.NewReader(c.DB).List(ctx, key))
+	held := MustSucceed(c.RangeMetadata.NewReader(c.DB).List(ctx, key))
 	return lo.SliceToMap(
-		held, func(p kv.Pair) (string, string) { return p.Key, p.Value },
+		held, func(p metadata.Pair) (string, string) { return p.Key, p.Value },
 	)
 }
 
@@ -296,7 +296,7 @@ var _ = Describe("Ranges", func() {
 				Color:     new(fixed(9, 8, 7)),
 				Labels:    []label.Key{createLabel(ctx, b.here, "Passed")},
 			})
-			setPair(ctx, b.here, kv.Pair{Range: r.Key, Key: "part", Value: "A1"})
+			setPair(ctx, b.here, metadata.Pair{Range: r.Key, Key: "part", Value: "A1"})
 			b.start(ctx, 0)
 			b.settled(ctx)
 			held := b.held(ctx, r.Key)
@@ -392,7 +392,7 @@ var _ = Describe("Ranges", func() {
 				Name: "Hot fire", Color: new(fixed(9, 8, 7)),
 				Labels: []label.Key{createLabel(ctx, b.here, "Passed")},
 			})
-			setPair(ctx, b.here, kv.Pair{Range: r.Key, Key: "part", Value: "A1"})
+			setPair(ctx, b.here, metadata.Pair{Range: r.Key, Key: "part", Value: "A1"})
 			b.start(ctx, 0)
 			b.settled(ctx)
 		})
@@ -403,14 +403,14 @@ var _ = Describe("Ranges", func() {
 			extra := createLabel(ctx, b.there, "Reviewed")
 			edit(ctx, b.there, r.Key, "labels",
 				append(MustSucceed(find(ctx, b.there, r.Key)).Labels, extra))
-			setPair(ctx, b.there, kv.Pair{Range: r.Key, Key: "note", Value: "good"})
+			setPair(ctx, b.there, metadata.Pair{Range: r.Key, Key: "note", Value: "good"})
 			inTx(ctx, b.here, func(tx gorp.Tx) error {
-				return b.here.KV.NewWriter(tx).Apply(
-					ctx, kv.Pair{Range: r.Key, Key: "part"}.GorpKey(),
+				return b.here.RangeMetadata.NewWriter(tx).Apply(
+					ctx, metadata.Pair{Range: r.Key, Key: "part"}.GorpKey(),
 					kv.NewSetAction(kv.SetPayload{Path: []string{"value"}, Value: "A2"}),
 				)
 			})
-			setPair(ctx, b.here, kv.Pair{Range: r.Key, Key: "shift", Value: "2"})
+			setPair(ctx, b.here, metadata.Pair{Range: r.Key, Key: "shift", Value: "2"})
 			Eventually(func() map[string]string {
 				return pairsOf(ctx, b.there, r.Key)
 			}).WithTimeout(arrival).Should(Equal(map[string]string{
@@ -438,7 +438,7 @@ var _ = Describe("Ranges", func() {
 			deleteRange(ctx, b.here, gone.Key)
 			edit(ctx, b.here, r.Key, "labels", []label.Key{})
 			inTx(ctx, b.here, func(tx gorp.Tx) error {
-				return b.here.KV.NewWriter(tx).Delete(ctx, r.Key, "part")
+				return b.here.RangeMetadata.NewWriter(tx).Delete(ctx, r.Key, "part")
 			})
 			edit(ctx, b.here, r.Key, "name", "Last change")
 			Eventually(find).WithArguments(ctx, b.there, r.Key).
@@ -523,7 +523,7 @@ var _ = Describe("Ranges", func() {
 			top := createRange(ctx, b.here, ranger.Range{
 				Name: "Campaign", TimeRange: seconds(1, 2),
 			})
-			setPair(ctx, b.here, kv.Pair{Range: top.Key, Key: "part", Value: "A1"})
+			setPair(ctx, b.here, metadata.Pair{Range: top.Key, Key: "part", Value: "A1"})
 			middle := createRange(ctx, b.here, ranger.Range{
 				Name: "Day", TimeRange: seconds(1, 3), Parent: &top.Key,
 			})
@@ -578,7 +578,7 @@ var _ = Describe("Ranges", func() {
 			ctx SpecContext,
 		) {
 			r := createRange(ctx, b.here, ranger.Range{Name: "Hot fire"})
-			setPair(ctx, b.here, kv.Pair{Range: r.Key, Key: "part", Value: "A1"})
+			setPair(ctx, b.here, metadata.Pair{Range: r.Key, Key: "part", Value: "A1"})
 			// A cut after the create and before the metadata leaves this.
 			createRange(ctx, b.there, ranger.Range{
 				Key: r.Key, Name: "Hot fire", Origin: &b.here.ClusterKey,
@@ -886,12 +886,12 @@ var _ = Describe("Ranges", func() {
 			big := make([]ranger.Range, 5)
 			for i := range big {
 				big[i] = createRange(ctx, b.here, ranger.Range{Name: "Big"})
-				setPair(ctx, b.here, kv.Pair{
+				setPair(ctx, b.here, metadata.Pair{
 					Range: big[i].Key, Key: "log", Value: strings.Repeat("a", 1<<20),
 				})
 			}
 			huge := createRange(ctx, b.here, ranger.Range{Name: "Huge"})
-			setPair(ctx, b.here, kv.Pair{
+			setPair(ctx, b.here, metadata.Pair{
 				Range: huge.Key, Key: "log", Value: strings.Repeat("a", 5<<20),
 			})
 			b.start(ctx, 0)

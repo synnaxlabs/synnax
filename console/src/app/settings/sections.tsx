@@ -14,6 +14,7 @@ import {
   ABOUT,
   API_KEYS,
   CERTIFICATES,
+  DISK_SPACE,
   KEYBOARD,
   LICENSE,
   PROFILE,
@@ -24,6 +25,7 @@ import {
 import { Account } from "@/feature/account";
 import { Core } from "@/feature/core";
 import { CoreLink } from "@/feature/core-link";
+import { Disk } from "@/feature/disk";
 import { License } from "@/feature/license";
 import { Persist } from "@/feature/persist";
 import { Secret } from "@/feature/secret";
@@ -128,6 +130,7 @@ export const GROUPS: Page.Group[] = [
     sections: [
       { ...ABOUT, Content: About },
       { ...SERVICE, Content: Core.Service },
+      { ...DISK_SPACE, Content: Disk.Settings },
       ...(Session.Runtime.CORE_EMBEDDED ? [] : [{ ...USERS, Content: User.Members }]),
       { ...SECRETS, Content: Secrets },
       { ...CERTIFICATES, Content: Certificates },

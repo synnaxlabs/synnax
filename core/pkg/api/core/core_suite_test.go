@@ -73,7 +73,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	services := authtestutil.Open(
 		ctx,
-		auth.Credentials{Username: "api-core-suite-root", Password: "p"},
+		auth.Credentials{Username: "api-core-suite-root", Password: "synnax-password"},
 	)
 	db = services.DB
 	createUser, grant = services.CreateUser, services.Grant

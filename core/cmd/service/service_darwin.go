@@ -24,7 +24,9 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/goback"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/macos"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/move"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/session"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/setting"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/manager"
 	"github.com/synnaxlabs/x/errors"
@@ -35,14 +37,16 @@ const (
 	system = "macOS"
 )
 
-// otherComputersNote says what the setting other-computers does on Windows only.
-const otherComputersNote = ""
+// networksNote says what the setting networks does on Windows only.
+const networksNote = ""
 
 // firewallSetter returns nil. The firewall of macOS is off by default, and it lets in
 // signed programs by default.
 func firewallSetter() func(context.Context, bool) (undo func() error, err error) {
 	return nil
 }
+
+const moveExample = `synnax service move "/Volumes/Data/Synnax Core"`
 
 func core() macos.Host { return macos.System() }
 
@@ -109,8 +113,12 @@ func customize(group, _ *cobra.Command, _ ...*cobra.Command) {
 				StartHeld: func() error { return startAndWait(c.Context(), io.Discard) },
 				Stop:      hold,
 				Restart:   func() error { return restart(c.Context(), io.Discard) },
-				Set: func(setting, value string) error {
-					return changeSetting(c.Context(), io.Discard, setting, value)
+				Set: func(settings []string) error {
+					changes, err := setting.Parse(settings)
+					if err != nil {
+						return err
+					}
+					return changeSettings(c.Context(), io.Discard, changes)
 				},
 			}), conn.Close())
 		},
@@ -172,6 +180,9 @@ func uninstall(ctx context.Context, out io.Writer) error {
 	if err := requireAdministrator(); err != nil {
 		return err
 	}
+	if err := endMove(ctx); err != nil {
+		return err
+	}
 	return core().Uninstall(ctx, out, tool())
 }
 
@@ -192,6 +203,12 @@ func requestRestart(context.Context, io.Writer) error { return core().RequestRes
 // records. It needs root, and it does not wait for the update, which goes on when this
 // process ends.
 func RequestResume() error { return core().RequestResume() }
+
+// startMove starts the process that does the move that waits.
+func startMove() error { return core().Detach(moveArgs...) }
+
+// resumeMove does the move that waits, in the process of startMove.
+func resumeMove(ctx context.Context) error { return move.Run(ctx, moveConfig()) }
 
 // Stop stops the Core service and waits until the Core exits. It does nothing when the
 // service is not running. The Core starts again when the computer starts.

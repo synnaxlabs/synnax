@@ -19,7 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
-	"github.com/synnaxlabs/synnax/pkg/service/ranger/kv"
+	"github.com/synnaxlabs/synnax/pkg/service/ranger/metadata"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/filter"
@@ -32,15 +32,15 @@ import (
 const (
 	rangeRetrievePath = "/api/v1/range/retrieve"
 	rangeCreatePath   = "/api/v1/range/create"
-	pairRetrievePath  = "/api/v1/range/kv/retrieve"
+	pairRetrievePath  = "/api/v1/range/metadata/retrieve"
 	labelRetrievePath = "/api/v1/label/retrieve"
 	labelCreatePath   = "/api/v1/label/create"
 	colorRetrievePath = "/api/v1/color/retrieve"
 	batchPath         = "/api/v1/batch"
 	// The endpoints that a batch names.
 	rangeDispatch = "/range/dispatch"
-	pairCreate    = "/range/kv/create"
-	pairDispatch  = "/range/kv/dispatch"
+	pairCreate    = "/range/metadata/create"
+	pairDispatch  = "/range/metadata/dispatch"
 	// maxPart is the most bytes of the items in one call, unless one item is larger.
 	// The other Core reads calls of up to 4 MiB.
 	maxPart = 2 << 20
@@ -64,7 +64,7 @@ type (
 		Colors []color.Named `json:"colors"`
 	}
 	pairs struct {
-		Pairs []kv.Pair `json:"pairs"`
+		Pairs []metadata.Pair `json:"pairs"`
 	}
 	pairRetrieveRequest struct {
 		Ranges []ranger.Key `json:"ranges"`
@@ -447,7 +447,7 @@ func (s *pass) update(ctx context.Context) error {
 	var (
 		part   []ranger.Range
 		size   int
-		held   = make(map[ranger.Key][]kv.Pair)
+		held   = make(map[ranger.Key][]metadata.Pair)
 		reader = s.cfg.Pair.NewReader(s.cfg.DB)
 	)
 	for _, r := range slices.Concat(s.creates, s.updates) {
@@ -483,7 +483,7 @@ func (s *pass) valuesThere(
 	res, err := s.to.Core.Send[pairRetrieveRequest, pairs](
 		ctx, pairRetrievePath, pairRetrieveRequest{Ranges: keys},
 	)
-	return lo.SliceToMap(res.Pairs, func(p kv.Pair) (string, string) {
+	return lo.SliceToMap(res.Pairs, func(p metadata.Pair) (string, string) {
 		return p.GorpKey(), p.Value
 	}), err
 }
@@ -492,7 +492,7 @@ func (s *pass) valuesThere(
 func (s *pass) updatePart(
 	ctx context.Context,
 	part []ranger.Range,
-	held map[ranger.Key][]kv.Pair,
+	held map[ranger.Key][]metadata.Pair,
 ) error {
 	var ask []ranger.Key
 	for _, r := range part {
@@ -525,10 +525,10 @@ func (s *pass) updatePart(
 
 // pairRequests returns the requests that make the other Core hold own. there holds the
 // values of its pairs by their keys.
-func pairRequests(own []kv.Pair, there map[string]string) []request {
+func pairRequests(own []metadata.Pair, there map[string]string) []request {
 	var (
 		requests []request
-		missing  []kv.Pair
+		missing  []metadata.Pair
 	)
 	for _, p := range own {
 		value, ok := there[p.GorpKey()]

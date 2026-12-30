@@ -38,7 +38,7 @@ var _ = Describe("Folder", func() {
 		groups, channels, db = cfg.Group, cfg.Channel, cfg.DB
 	})
 
-	It("Should give the key of its folder, also under another name", func(
+	It("Should know its metrics also in a folder that a user renamed", func(
 		ctx SpecContext,
 	) {
 		folder := MustSucceed(
@@ -47,7 +47,18 @@ var _ = Describe("Folder", func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return groups.NewWriter(tx).Rename(ctx, folder.Key, "Host metrics")
 		})).To(Succeed())
-		Expect(MustOpen(metrics.OpenService(ctx, cfg)).Folder()).To(Equal(folder.Key))
+		svc := MustOpen(metrics.OpenService(ctx, cfg))
+		Expect(svc.Folder()).ToNot(Equal(folder.Key))
+		for _, in := range []group.Key{folder.Key, svc.Folder()} {
+			var held []channel.Channel
+			Expect(channels.NewRetrieve().
+				Where(channel.MatchGroups(in)).
+				Entries(&held).
+				Exec(ctx, db)).To(Succeed())
+			Expect(held).ToNot(BeEmpty())
+			Expect(held).To(HaveEach(Satisfy(svc.IsMetric)))
+		}
+		Expect(svc.IsMetric(channel.Channel{Name: "sy_node_metrics"})).To(BeFalse())
 	})
 
 	It("Should open after a user renames the folder and names a root channel Metrics",

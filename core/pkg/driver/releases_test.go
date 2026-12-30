@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/testutil"
+	xtime "github.com/synnaxlabs/x/time"
 )
 
 var _ = Describe("Releases", func() {
@@ -94,6 +95,7 @@ var _ = Describe("Releases", func() {
 				Ed25519Keys:  map[string]string{"1": signer.Ed25519Key},
 				MLDSAKeys:    map[string]string{"1": signer.MLDSAKey},
 				StallTimeout: time.Second,
+				Clock:        xtime.Real,
 			},
 		}
 	})

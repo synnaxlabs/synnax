@@ -173,11 +173,10 @@ func OpenService(
 	}); !ok(err, nil) {
 		return nil, err
 	}
-	counterKey := []byte(cfg.HostKey.String() + ".rack.counter")
 	if s.localKeyCounter, err = kv.NewCounter(
 		ctx,
 		cfg.DB.KV(),
-		counterKey,
+		counterKey(cfg.HostKey),
 	); !ok(
 		err,
 		nil,

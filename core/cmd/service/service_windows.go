@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/service/internal/firewall"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/goback"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/launch"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/move"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/scm"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/session"
 	"github.com/synnaxlabs/synnax/pkg/installation"
@@ -42,6 +43,8 @@ const (
 	flagAutoStart    = "auto-start"
 	flagDelayedStart = "delayed-start"
 )
+
+const moveExample = `synnax service move "D:\Synnax Core"`
 
 func core() scm.Service { return scm.Service{Name: name} }
 
@@ -158,8 +161,14 @@ func accountName(sid *windows.SID) string {
 	return domain + `\` + account
 }
 
-// Is returns true if the current process is running as a Windows Service.
-func Is() (bool, error) { return svc.IsWindowsService() }
+// Is reports whether Windows started this process as the Core service. The process of
+// moveJob is a service too, but it does a command.
+func Is() (bool, error) {
+	if slices.Equal(os.Args[1:], moveArgs) {
+		return false, nil
+	}
+	return svc.IsWindowsService()
+}
 
 // Run runs the Core as a Windows service.
 func Run() error {
@@ -241,6 +250,28 @@ func restartFromCore() error {
 	return err
 }
 
+// moveJob does the move that waits. Windows ends the programs of a person who logs out,
+// but not a service.
+var moveJob = scm.Job{
+	Name:        "SynnaxCoreMove",
+	DisplayName: "Synnax Core data move",
+	Description: "Moves the data of Synnax Core to another folder, then removes itself",
+}
+
+// startMove starts the process that does the move that waits.
+func startMove() error {
+	binary, err := core().Binary()
+	if err != nil {
+		return err
+	}
+	return moveJob.Start(binary, moveArgs...)
+}
+
+// resumeMove does the move that waits, in the process of startMove.
+func resumeMove(ctx context.Context) error {
+	return moveJob.Run(func() error { return move.Run(ctx, moveConfig()) })
+}
+
 // requestRestart asks the Core for a restart, and waits until it serves again. It
 // writes each step of the start to w.
 func requestRestart(ctx context.Context, w io.Writer) error {
@@ -311,8 +342,8 @@ func customize(_, installCmd *cobra.Command, changes ...*cobra.Command) {
 	}
 }
 
-// otherComputersNote says what the setting other-computers does on Windows only.
-const otherComputersNote = " With on, Windows Firewall lets them in."
+// networksNote says what the setting networks does on Windows only.
+const networksNote = " Windows Firewall then lets them in."
 
 // firewallRules returns the rules that let other computers reach the program binary.
 // The uninstaller removes them by their names when Windows cannot start the program.
@@ -398,12 +429,18 @@ func uninstall(ctx context.Context, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	if err = endMove(ctx); err != nil {
+		return err
+	}
 	return core().Uninstall(
 		ctx,
 		out,
 		installation.Installation{Binary: binary},
 		installation.StateDir(),
-		firewallRules(binary).Close,
+		func(ctx context.Context) error {
+			// A power cut during a move leaves its service.
+			return errors.Combine(moveJob.Remove(), firewallRules(binary).Close(ctx))
+		},
 		manager.System(filepath.Dir(binary)),
 	)
 }
