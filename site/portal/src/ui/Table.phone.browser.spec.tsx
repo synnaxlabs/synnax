@@ -10,12 +10,15 @@
 import "@/styles/main.css";
 import "@/styles/portal.css";
 
+import { Button } from "@synnaxlabs/lyra/button";
+import { Flex } from "@synnaxlabs/lyra/flex";
 import { Text } from "@synnaxlabs/lyra/text";
 import { cleanup, render, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import { page } from "vitest/browser";
 
+import { Panel } from "@/ui/Panel";
 import { Row, Table } from "@/ui/Table";
 
 const COLUMNS = "2fr 1fr 1fr 1fr 1fr 3rem";
@@ -63,6 +66,98 @@ describe("Table", () => {
       expect(name.right).toBeLessThanOrEqual(value.left);
       expect(name.top).toBeLessThan(value.bottom);
       expect(value.top).toBeLessThan(name.bottom);
+    });
+  });
+
+  describe("the space around a row on a phone", () => {
+    const box = (el: Element | null): DOMRect => {
+      if (el == null) throw new Error("no element");
+      return el.getBoundingClientRect();
+    };
+    const LONG = "a.very.long.address.that.does.not.fit@mail.example.com";
+    const COLUMNS = "2fr 1fr 1fr 3rem";
+    const HEAD = ["Machine", "First seen", "Status", ""];
+
+    const renderRows = async (width: number): Promise<HTMLElement[]> => {
+      await page.viewport(width, 844);
+      render(
+        <Table columns={COLUMNS} head={HEAD}>
+          {["/licenses/1", undefined].map((href) => (
+            <Row key={href ?? "plain"} columns={COLUMNS} href={href}>
+              <Text.Text overflow="fade">{LONG}</Text.Text>
+              <Text.Text>2026-01-02</Text.Text>
+              <Text.Text className="portal-list__self-evident">Active</Text.Text>
+              {href == null && (
+                <Flex.Box justify="end">
+                  <Button.Button variant="text" size="small">
+                    Log out
+                  </Button.Button>
+                </Flex.Box>
+              )}
+            </Row>
+          ))}
+        </Table>,
+      );
+      return [
+        ...document.querySelectorAll<HTMLElement>(
+          ".portal-list__row:not(.portal-list__head)",
+        ),
+      ];
+    };
+
+    it.each([320, 390, 800])(
+      "should inset the content as other cards do at %i px",
+      async (width) => {
+        render(<Panel className="portal-facts" />);
+        const facts = document.querySelector(".portal-facts");
+        if (facts == null) throw new Error("no card");
+        const inset = parseFloat(getComputedStyle(facts).paddingLeft);
+        const [link, plain] = await renderRows(width);
+        for (const row of [link, plain])
+          expect(box(row.firstElementChild).left - box(row).left).toBeCloseTo(inset, 0);
+        const action = screen.getByRole("button", { name: "Log out" });
+        const label =
+          box(action).right - parseFloat(getComputedStyle(action).paddingRight);
+        expect(box(plain).right - label).toBeCloseTo(inset, 0);
+        const caret = box(link.querySelector(".portal-list__caret"));
+        expect(box(link).right - caret.right).toBeCloseTo(inset, 0);
+      },
+    );
+
+    it("should leave the same space above the first line and below the last", async () => {
+      const [link, plain] = await renderRows(390);
+      const above = box(link.firstElementChild).top - box(link).top;
+      const last = box(screen.getAllByText("2026-01-02")[0]);
+      expect(Math.abs(box(link).bottom - last.bottom - above)).toBeLessThanOrEqual(1);
+      expect(box(plain).top).toBeCloseTo(box(link).bottom, 0);
+    });
+
+    it("should center the arrow at the right, clear of a long value", async () => {
+      const [link] = await renderRows(320);
+      const caret = box(link.querySelector(".portal-list__caret"));
+      const row = box(link);
+      const middle = (r: DOMRect): number => (r.top + r.bottom) / 2;
+      expect(Math.abs(middle(caret) - middle(row))).toBeLessThanOrEqual(1);
+      const text = document.createRange();
+      text.selectNodeContents(screen.getAllByText(LONG)[0]);
+      const lines = [...text.getClientRects()];
+      expect(lines.length).toBeGreaterThan(1);
+      for (const line of lines) expect(line.right).toBeLessThanOrEqual(caret.left);
+    });
+
+    it("should draw a line between rows, and none above the first", async () => {
+      const [first, second] = await renderRows(390);
+      expect(getComputedStyle(first).borderTopWidth).toBe("0px");
+      expect(getComputedStyle(second).borderTopWidth).not.toBe("0px");
+    });
+
+    it("should show a value that explains itself above the named values", async () => {
+      await renderRows(390);
+      const tag = box(screen.getAllByText("Active")[0]);
+      expect(tag.top).toBeGreaterThan(box(screen.getAllByText(LONG)[0]).top);
+      expect(tag.bottom).toBeLessThanOrEqual(
+        box(screen.getAllByText("2026-01-02")[0]).top,
+      );
     });
   });
 
