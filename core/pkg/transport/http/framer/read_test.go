@@ -162,6 +162,7 @@ func splitRecords(body []byte) (data [][]byte, terminator []byte) {
 			Expect(body).To(BeEmpty())
 			return data, payload
 		}
+		Expect(kind).To(BeZero())
 		data = append(data, payload)
 	}
 	Fail("body ended without a terminator record")

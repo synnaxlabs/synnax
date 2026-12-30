@@ -230,6 +230,9 @@ type ReadRequest struct {
 	// Units is the unit that the read gives each channel in. A channel that it does not
 	// name comes in the unit that it has now.
 	Units framer.UnitSelection `json:"units"`
+	// UnitsRequested asks a read of frames to send the unit that it gives each channel
+	// in before its samples. CSV and TDMS reads ignore it.
+	UnitsRequested bool `json:"units_requested"`
 }
 
 // UnmarshalJSONFrom implements json.UnmarshalerFrom. It adds the time range in bounds,
@@ -270,6 +273,9 @@ type ReadResponse struct {
 	Earliest uint32
 	// Contiguous is the request's choice of alignments for calculated samples.
 	Contiguous bool
+	// Units names the unit that the read gives each channel in, or is nil when the
+	// request does not ask for it.
+	Units *framer.UnitSelection
 	// OpenIterator opens an iterator over keys within bounds and under the read's
 	// reduction. The iterator reads with no time the keys among keys that the read
 	// reads with no time. contiguous is as in the iterator's config. The caller must
@@ -321,6 +327,10 @@ func (s *Service) Read(ctx context.Context, req ReadRequest) (ReadResponse, erro
 	if err != nil {
 		return ReadResponse{}, err
 	}
+	var requested *framer.UnitSelection
+	if req.UnitsRequested {
+		requested = &units
+	}
 	return ReadResponse{
 		Channels:    channels,
 		UntimedKeys: req.UntimedKeys,
@@ -329,6 +339,7 @@ func (s *Service) Read(ctx context.Context, req ReadRequest) (ReadResponse, erro
 		Latest:      req.Latest,
 		Earliest:    req.Earliest,
 		Contiguous:  req.Contiguous,
+		Units:       requested,
 		OpenIterator: func(
 			ctx context.Context,
 			keys channel.Keys,

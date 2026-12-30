@@ -34,6 +34,8 @@ const (
 	// recordTerminator ends the body. Its payload is empty when the read completed and
 	// a JSON error payload when it did not.
 	recordTerminator byte = 1
+	// recordUnits holds the unit of each channel, as the JSON of a unit selection.
+	recordUnits byte = 2
 )
 
 const recordHeaderSize = 5
@@ -43,10 +45,11 @@ const timeColumn = "time"
 
 // NewFrameEncoder returns an encoder that writes a read as a sequence of records, each
 // a one-byte kind, a four-byte little-endian length, and that many bytes of payload.
-// Data records hold the requested channels and the time of each timed one, encoded by
-// the frame codec. The last record is a terminator: empty when the read completed, a
-// JSON error payload when it did not. A body that ends without a terminator was cut
-// short in transit. errs encodes the error payload.
+// The first record holds the unit of each channel, when the request asks for it. Data
+// records hold the requested channels and the time of each timed one, encoded by the
+// frame codec. The last record is a terminator: empty when the read completed, a JSON
+// error payload when it did not. A body that ends without a terminator was cut short in
+// transit. errs encodes the error payload.
 func NewFrameEncoder(errs *errors.Codec) http.Encoder {
 	return frameEncoder{errs: errs}
 }
@@ -68,6 +71,11 @@ func (e frameEncoder) EncodeStream(ctx context.Context, w io.Writer, value any) 
 	if err != nil {
 		return err
 	}
+	if res.Units != nil {
+		if err = writeUnits(w, *res.Units); err != nil {
+			return errors.Combine(err, iter.Close())
+		}
+	}
 	c := codec.NewStatic(keys, dataTypes)
 	var buf bytes.Buffer
 	write := func(fr Frame) error {
@@ -86,6 +94,14 @@ func (e frameEncoder) EncodeStream(ctx context.Context, w io.Writer, value any) 
 		}
 	}
 	return writeRecord(w, recordTerminator, payload)
+}
+
+func writeUnits(w io.Writer, units svcframer.UnitSelection) error {
+	payload, err := json.Codec.Encode(units)
+	if err != nil {
+		return err
+	}
+	return writeRecord(w, recordUnits, payload)
 }
 
 func writeRecord(w io.Writer, kind byte, payload []byte) error {

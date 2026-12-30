@@ -1965,9 +1965,14 @@ var _ = Describe("Framer", func() {
 			fr := read(rootCtx(ctx), in("kPa"))
 			Expect(fr.Get(pressure.Key()).Series[0].Unmarshal[float64]()).
 				To(Equal([]float64{2500}))
-			res := MustSucceed(apiSvc.Read(rootCtx(ctx), in("V")))
+			req := in("V")
+			res := MustSucceed(apiSvc.Read(rootCtx(ctx), req))
 			Expect(res.MixedUnits(ctx, pressure, res.TimeRanges)).
 				To(HaveExactElements("V", "MPa"))
+			Expect(res.Units).To(BeNil())
+			req.UnitsRequested = true
+			Expect(MustSucceed(apiSvc.Read(rootCtx(ctx), req)).Units.Texts).
+				To(Equal(map[channel.Key]string{pressure.Key(): "V"}))
 			Expect(apiSvc.Read(rootCtx(ctx), in(" "))).Error().
 				To(MatchError(validate.ErrValidation))
 		})

@@ -20,6 +20,7 @@ import (
 	svcchannel "github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -100,6 +101,23 @@ var _ = Describe("Stored samples in several units", func() {
 		res.Latest = 1
 		Expect(csvRows(MustSucceed(encode(ctx, csvEncoder, res)))).
 			To(Equal([]string{"4000000000,4000"}))
+	})
+
+	It("Should send the unit of each channel before the samples when the read asks "+
+		"for it", func(ctx SpecContext) {
+		res := read(ctx, retrieve(ctx))
+		body := MustSucceed(encode(ctx, frameEncoder, res))
+		units := svcframer.UnitSelection{
+			Keys: map[svcchannel.Key]uint16{ch.Key(): 0},
+		}
+		res.Units = &units
+		withUnits := MustSucceed(encode(ctx, frameEncoder, res))
+		Expect(withUnits[0]).To(BeEquivalentTo(2))
+		end := 5 + int(telem.ByteOrder.Uint32(withUnits[1:5]))
+		var sent svcframer.UnitSelection
+		Expect(json.Codec.Decode(withUnits[5:end], &sent)).To(Succeed())
+		Expect(sent.Keys).To(Equal(units.Keys))
+		Expect(withUnits[end:]).To(Equal(body))
 	})
 
 	It("Should refuse the stored numbers of two units", func(ctx SpecContext) {
