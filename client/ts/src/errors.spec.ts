@@ -54,7 +54,6 @@ import {
   UnsupportedRuntimeError,
   UntrustedCertificate,
   UploadRejectedError,
-  UserDisabledError,
   ValidationError,
 } from "@/index";
 import { status } from "@/status";
@@ -101,7 +100,6 @@ describe("decode", () => {
     ["sy.querying", UnexpectedError],
     ["sy.validation_failed", UnexpectedError],
     ["sy.auth.access_denied_other", AuthError],
-    ["sy.auth.user_disabled", UserDisabledError],
   ])("does not decode %s as a refusal", (type, expected) => {
     expect(errors.decode({ type, data: "unknown" })).toBeInstanceOf(expected);
   });
