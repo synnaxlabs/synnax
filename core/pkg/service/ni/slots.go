@@ -90,21 +90,9 @@ func (d slotDevices) slot(
 	ch channel.Key,
 	name, suffix string,
 ) (config.Slot, error) {
-	s := config.Slot{
-		Path:     []string{"channels", e.key, field},
-		Position: []string{"channels", strconv.Itoa(e.index), field},
-		Channel:  ch,
-		Name:     name,
-		NamePosition: []string{
-			"channels",
-			strconv.Itoa(e.index),
-			config.NameField(field),
-		},
-		DataType: e.dataType,
-		Accepts:  e.dataTypes,
-		Converts: true,
-		Disabled: e.disabled,
-	}
+	s := config.EntrySlot(e.key, e.index, field, config.NameField(field))
+	s.Channel, s.Name, s.Disabled = ch, name, e.disabled
+	s.DataType, s.Accepts, s.Converts = e.dataType, e.dataTypes, true
 	// A deploy makes nothing for a disabled entry, so its device can be missing.
 	if e.disabled {
 		return s, nil
@@ -141,11 +129,11 @@ func (d slotDevices) input(
 	if err != nil {
 		return nil, err
 	}
-	s.Exclusive = true
-	if e.scaled {
-		s = s.Scaled()
-	} else if !e.counts {
-		s = s.Decimals()
+	if e.counts && !e.scaled {
+		// The Driver sends whole numbers.
+		s.Exclusive = true
+	} else {
+		s = s.Input(e.scaled)
 	}
 	if raw == nil {
 		return []config.Slot{s}, nil

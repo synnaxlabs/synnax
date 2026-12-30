@@ -13,12 +13,15 @@ import (
 	"cmp"
 	"context"
 	"slices"
+	"strconv"
 	"uuid"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // Misfit is what a deploy does with a channel whose data type its slot does not list.
@@ -128,22 +131,39 @@ func NumberTypes(dt telem.DataType) []telem.DataType {
 	return AnalogTypes()
 }
 
-// Decimals returns s, which accepts only a float when its DataType is a float. Call it
-// for each input that sends decimals.
-func (s Slot) Decimals() Slot {
+// CheckChosen returns a path error at the field "device" of a config when key, the
+// record that the field names, is nil. what is what an error calls the record.
+func CheckChosen[K any](key *K, what string) error {
+	if key != nil {
+		return nil
+	}
+	return validate.PathedError(
+		errors.Wrapf(validate.ErrValidation, "choose a %s", what), "device",
+	)
+}
+
+// EntrySlot returns the slot of field in the entry of "channels" at i, which has the
+// given key. nameField is the field of the entry that stores the name of its channel.
+func EntrySlot(key string, i int, field, nameField string) Slot {
+	position := strconv.Itoa(i)
+	return Slot{
+		Path:         []string{"channels", key, field},
+		Position:     []string{"channels", position, field},
+		NamePosition: []string{"channels", position, nameField},
+	}
+}
+
+// Input returns s for an entry that reads, which shares its channel with no other. A
+// scale makes its numbers a float64, and an input of decimals accepts only a float.
+func (s Slot) Input(scaled bool) Slot {
+	s.Exclusive = true
+	if scaled && IsNumber(s.DataType) {
+		s.DataType = telem.Float64T
+	}
 	if slices.Contains(FloatTypes(), s.DataType) {
 		s.Accepts, s.Converts = FloatTypes(), false
 	}
 	return s
-}
-
-// Scaled returns s for an entry with a scale, which makes its numbers decimals of type
-// float64.
-func (s Slot) Scaled() Slot {
-	if IsNumber(s.DataType) {
-		s.DataType = telem.Float64T
-	}
-	return s.Decimals()
 }
 
 // Raw returns the slot of the channel key held, which saves the readings of the input

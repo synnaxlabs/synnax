@@ -425,11 +425,14 @@ var _ = Describe("Service", func() {
 				config.FloatTypes()),
 		)
 
-		It("Should take only a float for a tag with a scale", func(ctx SpecContext) {
+		DescribeTable("Should take only a float for a tag with a scale", func(
+			ctx SpecContext,
+			dataType telem.DataType,
+		) {
 			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
 				"device": plc.Key,
 				"channels": []any{map[string]any{
-					"key": "a", "tag": "Level", "data_type": "int16",
+					"key": "a", "tag": "Level", "data_type": dataType,
 					"scale": MustSucceed(scaletestutil.Create(ctx, db, scales, "")),
 				}},
 			}))
@@ -438,7 +441,10 @@ var _ = Describe("Service", func() {
 			Expect(found[0].DataType).To(Equal(telem.Float64T))
 			Expect(found[0].Accepts).To(Equal(config.FloatTypes()))
 			Expect(found[0].Converts).To(BeFalse())
-		})
+		},
+			Entry("int16", telem.Int16T),
+			Entry("boolean", telem.BooleanT),
+		)
 
 		It("Should return the slots of a write task", func(ctx SpecContext) {
 			key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{

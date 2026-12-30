@@ -41,10 +41,8 @@ func (s *Service) readSlots(
 	snap gorp.Snapshot,
 	c *ReadConfig,
 ) ([]config.Slot, error) {
-	if c.Device == nil {
-		return nil, validate.PathedError(
-			errors.Wrap(validate.ErrValidation, "choose a camera"), "device",
-		)
+	if err := config.CheckChosen(c.Device, "camera"); err != nil {
+		return nil, err
 	}
 	var cam camera.Camera
 	if err := s.Cameras.NewRetrieve().

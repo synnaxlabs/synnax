@@ -115,21 +115,9 @@ func (r slotSlaves) slot(
 	name string,
 	defaultName func(slave.Slave) string,
 ) (config.Slot, error) {
-	s := config.Slot{
-		Path:     []string{"channels", e.key, field},
-		Position: []string{"channels", strconv.Itoa(e.position), field},
-		Channel:  held,
-		Name:     name,
-		NamePosition: []string{
-			"channels",
-			strconv.Itoa(e.position),
-			config.NameField(field),
-		},
-		DataType: lo.FromPtr(e.dataType),
-		Accepts:  e.dataTypes,
-		Converts: true,
-		Disabled: e.disabled,
-	}
+	s := config.EntrySlot(e.key, e.position, field, config.NameField(field))
+	s.Channel, s.Name, s.Disabled = held, name, e.disabled
+	s.DataType, s.Accepts, s.Converts = lo.FromPtr(e.dataType), e.dataTypes, true
 	// A deploy makes nothing for a disabled entry, so its slave can be missing.
 	if e.disabled {
 		return s, nil
@@ -199,11 +187,7 @@ func (s *Service) readSlots(
 		if err != nil {
 			return nil, err
 		}
-		slot.Exclusive = true
-		if scaled {
-			slot = slot.Scaled()
-		}
-		slot = slot.Decimals()
+		slot = slot.Input(scaled)
 		slots = append(slots, slot)
 		if v.Raw != nil {
 			slots = append(slots, slot.Raw(v.Raw.Channel))

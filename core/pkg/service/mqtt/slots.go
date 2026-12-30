@@ -22,10 +22,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd/write"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
-	"github.com/synnaxlabs/x/validate"
 )
 
 // slotBroker returns the broker with key, which names the channels that a deploy makes.
@@ -34,10 +32,8 @@ func (s *Service) slotBroker(
 	snap gorp.Snapshot,
 	key *broker.Key,
 ) (broker.Broker, error) {
-	if key == nil {
-		return broker.Broker{}, validate.PathedError(
-			errors.Wrap(validate.ErrValidation, "choose a broker"), "device",
-		)
+	if err := config.CheckChosen(key, "broker"); err != nil {
+		return broker.Broker{}, err
 	}
 	var b broker.Broker
 	if err := s.Brokers.NewRetrieve().
