@@ -50,6 +50,19 @@ import type { resource } from "@/resource";
 import { Transport } from "@/transport";
 import { user } from "@/user";
 
+const RESET_CREDENTIALS_ENDPOINT = "/auth/credentials/reset";
+const resetCredentialsReqZ = z.object({
+  user: user.keyZ,
+  password: password.plaintextZ.shape.password.optional(),
+});
+
+export interface ResetCredentialsParams {
+  /** The user whose credentials to reset. */
+  user: user.Key;
+  /** The new password, with 15 to 256 characters. Omit it for a user with none. */
+  password?: string;
+}
+
 const createReqZ = z.object({ proof: proofZ, cookie: z.boolean().optional() });
 const createResZ = z.object({
   token: zod.sensitive(z.string()),
@@ -538,6 +551,22 @@ export class Client {
         this.authenticating = undefined;
       }
     }
+  }
+
+  /**
+   * Gives another user a new password, deletes their API keys, provider links, and
+   * invites, and ends every session they have.
+   * @throws {AccessDeniedError} when the caller may not update and delete the user.
+   * @throws {ValidationError} when the user is the caller, when the password is missing
+   * for a user that has one or given for a user that has none, or when it is too common.
+   */
+  async resetCredentials(params: ResetCredentialsParams): Promise<void> {
+    await this.client.send(
+      RESET_CREDENTIALS_ENDPOINT,
+      params,
+      resetCredentialsReqZ,
+      z.object({}),
+    );
   }
 
   /** @deprecated Use `logOut`. The next minor release removes it. */

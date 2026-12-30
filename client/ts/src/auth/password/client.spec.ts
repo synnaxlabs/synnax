@@ -76,6 +76,23 @@ describe("password", () => {
       ).rejects.toThrow(InvalidCredentialsError);
     });
 
+    it("should let an owner reset every credential of another user", async () => {
+      const { username, subject } = await createUser();
+      const { auth: owner } = createTestClient();
+      const { token } = await owner.apiKeys.create({ subject, name: "script" });
+      await createTestAuthClient({ apiKey: token }).sessions.retrieve();
+      const params = { user: subject.key, password: "the-new-password" };
+      await owner.resetCredentials(params);
+      expect(await owner.apiKeys.retrieve([subject])).toEqual([]);
+      expect(await owner.sessions.retrieve([subject])).toEqual([]);
+      await expect(
+        createTestAuthClient({ apiKey: token }).sessions.retrieve(),
+      ).rejects.toThrow(InvalidCredentialsError);
+      await createTestAuthClient({
+        credentials: { username, password: "the-new-password" },
+      }).sessions.retrieve();
+    });
+
     it.each([
       ["short", "a".repeat(14), "Password must be at least 15 characters long"],
       ["long", "a".repeat(257), "Password must be at most 256 characters long"],

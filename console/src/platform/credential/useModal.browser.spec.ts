@@ -176,6 +176,37 @@ describe("useModal", () => {
     expect(await client.auth.apiKeys.retrieve([id])).toHaveLength(0);
   });
 
+  it("should reset every credential of another user after confirming", async () => {
+    const client = createTestClient();
+    const { key: role } = await createEmptyRole(client);
+    const username = uniqueName("user");
+    const { user: subject } = await createTestUser(client, { role, username });
+    const id = user.resourceID(subject.key);
+    const name = uniqueName("key");
+    await client.auth.apiKeys.create({ subject: id, name });
+    await openModal(Credential.useModal, { client, params: { subject: id } });
+    await screen.findByText(name);
+    await type("Password after the reset", "the-password-after");
+    fireEvent.click(findButton("Reset sign-in"));
+    await screen.findByText("Reset the sign-in of this user?");
+    expect(await client.auth.apiKeys.retrieve([id])).toHaveLength(1);
+    fireEvent.click(findButton("Reset"));
+    await screen.findByText("Successfully reset sign-in");
+    await screen.findByText("No API keys");
+    expect(await client.auth.apiKeys.retrieve([id])).toHaveLength(0);
+    await expectPassword(username, "the-password-after");
+  });
+
+  it("should not offer a reset of the logged-in user", async () => {
+    const client = createTestClient();
+    await client.auth.sessions.retrieve();
+    const { subject } = client.auth;
+    if (subject == null) throw new Error("not logged in");
+    await openModal(Credential.useModal, { client, params: { subject } });
+    await screen.findByLabelText(/^Current password/);
+    expect(screen.queryByText("Reset sign-in")).toBeNull();
+  });
+
   it("should expire a new key in 90 days unless the user picks another", async () => {
     const client = createTestClient();
     const { key: role } = await createEmptyRole(client);

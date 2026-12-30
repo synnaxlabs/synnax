@@ -23,6 +23,7 @@ import { Core } from "@/platform/core";
 import { APIKey } from "@/platform/credential/apikey";
 import { OIDC } from "@/platform/credential/oidc";
 import { Password } from "@/platform/credential/password";
+import { Reset } from "@/platform/credential/Reset";
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
 
@@ -77,6 +78,9 @@ const Credentials = ({
           )}
           {subject.type === "user" && password && !oidc && (
             <PasswordInvite subject={subject} onMessage={setMessage} />
+          )}
+          {subject.type === "user" && (
+            <Reset subject={subject} onMessage={setMessage} />
           )}
         </Flex.Box>
       </Modal.Body>
