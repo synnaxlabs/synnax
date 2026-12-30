@@ -75,8 +75,10 @@ var _ = Describe("NewNameMigration", func() {
 		Expect(gorp.NewCreate[v1.Key, *v1.Chassis]().
 			Entries(new([]*v1.Chassis{&named, &blank})).
 			Exec(ctx, db)).To(Succeed())
+		// The owner table is not open, so the status skips reference checks.
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return statuses.NewWriter(tx).Set(ctx, &status.Status[any]{
+			return statuses.NewMigrationWriter(tx).Set(ctx, &status.Status[any]{
+				Key:     "stored",
 				Owner:   &owner,
 				Name:    named.Name,
 				Variant: status.VariantSuccess,
