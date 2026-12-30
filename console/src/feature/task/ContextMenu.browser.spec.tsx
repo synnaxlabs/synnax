@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { task } from "@synnaxlabs/client";
+import { task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import type { record } from "@synnaxlabs/x";
@@ -19,8 +19,10 @@ import { describe, expect, it, vi } from "vitest";
 import { NI } from "@/feature/ni";
 import { Task } from "@/feature/task";
 import { createBoundArc } from "@/platform/arc/testutil";
+import { Link } from "@/platform/link";
 import { renderResourceMenu } from "@/platform/tree/testutil";
-import { openSubmenu } from "@/testutil";
+import { createCore, createCoreState } from "@/session/core/testutil";
+import { createConsoleWrapper, openSubmenu, renderSuspended } from "@/testutil";
 
 const client = createTestClient();
 
@@ -49,6 +51,29 @@ describe("Task.ContextMenu", () => {
     expect(onRename).toHaveBeenCalledWith(expect.objectContaining({ key: t.key }));
     for (const item of ["Edit configuration", "Export", "Copy", "Delete"])
       expect(screen.getByText(item)).toBeTruthy();
+  });
+
+  it("should copy a link to the task", async () => {
+    const writeText = stubClipboardWriteText();
+    const core = createCore("Alpha", { clusterKey: "cluster-1" });
+    const t = await createTask();
+    const { wrapper } = await createConsoleWrapper({
+      client,
+      preloadedState: createCoreState([core], core.key),
+    });
+    await renderSuspended(
+      <Task.RegistryProvider registry={Task.REGISTRY}>
+        <Task.ContextMenu keys={[t.key]} />
+      </Task.RegistryProvider>,
+      { wrapper },
+    );
+    const copy = await openSubmenu("Copy");
+    fireEvent.click(within(copy).getByRole("menuitem", { name: "Link" }));
+    await waitFor(() =>
+      expect(writeText).toHaveBeenCalledWith(
+        Link.create("cluster-1", task.resourceID(t.key)),
+      ),
+    );
   });
 
   it("should copy the configuration of the task as JSON", async () => {
