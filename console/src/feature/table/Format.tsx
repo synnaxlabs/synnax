@@ -206,43 +206,41 @@ export const TableForm = (): ReactElement => {
   const { count, most, freeze } = Table.useFreeze();
   const dispatch = Table.useSingleDispatch();
   return (
-    <Flex.Box y full>
-      <Form.Sections x>
-        <Form.Section title="Table">
-          <Input.Item label="Gridlines" padHelpText={false}>
-            <Select.Buttons<table.Gridlines>
-              value={gridlines}
-              onChange={(value: table.Gridlines) => dispatch(Table.setGridlines(value))}
-            >
-              <Select.Item itemKey="always">Always</Select.Item>
-              <Select.Item itemKey="editing">While editing</Select.Item>
-              <Select.Item itemKey="never">Never</Select.Item>
-            </Select.Buttons>
-          </Input.Item>
-          <Input.Item label="Frozen rows" padHelpText={false}>
-            <Input.Numeric
-              aria-label="Frozen rows"
-              value={count.y}
-              onChange={(value) => freeze("y", value)}
-              integer
-              bounds={{ lower: 0, upper: most.y }}
-            />
-          </Input.Item>
-          <Input.Item label="Frozen columns" padHelpText={false}>
-            <Input.Numeric
-              aria-label="Frozen columns"
-              value={count.x}
-              onChange={(value) => freeze("x", value)}
-              integer
-              bounds={{ lower: 0, upper: most.x }}
-            />
-          </Input.Item>
-        </Form.Section>
-      </Form.Sections>
-      <Text.Text status="disabled" center>
+    <Form.Sections x>
+      <Form.Section title="Table">
+        <Input.Item label="Gridlines" padHelpText={false}>
+          <Select.Buttons<table.Gridlines>
+            value={gridlines}
+            onChange={(value: table.Gridlines) => dispatch(Table.setGridlines(value))}
+          >
+            <Select.Item itemKey="always">Always</Select.Item>
+            <Select.Item itemKey="editing">While editing</Select.Item>
+            <Select.Item itemKey="never">Never</Select.Item>
+          </Select.Buttons>
+        </Input.Item>
+        <Input.Item label="Frozen rows" padHelpText={false}>
+          <Input.Numeric
+            aria-label="Frozen rows"
+            value={count.y}
+            onChange={(value) => freeze("y", value)}
+            integer
+            bounds={{ lower: 0, upper: most.y }}
+          />
+        </Input.Item>
+        <Input.Item label="Frozen columns" padHelpText={false}>
+          <Input.Numeric
+            aria-label="Frozen columns"
+            value={count.x}
+            onChange={(value) => freeze("x", value)}
+            integer
+            bounds={{ lower: 0, upper: most.x }}
+          />
+        </Input.Item>
+      </Form.Section>
+      <Text.Text status="disabled" center grow>
         No cell selected. Select a cell to view its properties.
       </Text.Text>
-    </Flex.Box>
+    </Form.Sections>
   );
 };
 
