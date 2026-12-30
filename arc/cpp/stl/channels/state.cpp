@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <numeric>
 #include <ranges>
 #include <span>
@@ -228,6 +229,10 @@ void State::drop_arrival() {
 
 void State::split_arrival(const x::telem::Frame &frame) {
     if (frame.size() < 2) return;
+    // Channels in ascending order all differ, so each one has one series.
+    if (std::ranges::adjacent_find(*frame.channels, std::ranges::greater_equal{}) ==
+        frame.channels->end())
+        return;
     auto &found = this->unclocked;
     found.clear();
     for (size_t i = 0; i < frame.size(); i++)

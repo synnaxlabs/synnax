@@ -4739,6 +4739,15 @@ TEST(IngestArrivalTest, ReadsOneSeriesOfEachChannelAtOnce) {
     );
 }
 
+/// @brief it should read channels in any order in one cycle.
+TEST(IngestArrivalTest, ReadsChannelsInAnyOrderAtOnce) {
+    State state;
+    EXPECT_EQ(
+        read_arrival(state, frame_of({{3, 3}, {1, 1}, {2, 2}}), {1, 2, 3}),
+        (Cycles{{1, 2, 3}})
+    );
+}
+
 /// @brief it should read the newest series of each channel in the last cycle.
 TEST(IngestArrivalTest, ReadsTheNewestSeriesLast) {
     State state;

@@ -677,6 +677,13 @@ var _ = Describe("ProgramState", func() {
 			Expect(read(fr, 1, 2)).To(Equal([][]float32{{1, 2}}))
 		})
 
+		It("Should read channels in any order in one cycle", func() {
+			fr := telem.UnaryFrame[uint32](3, floats(3)).
+				Append(1, floats(1)).
+				Append(2, floats(2))
+			Expect(read(fr, 1, 2, 3)).To(Equal([][]float32{{1, 2, 3}}))
+		})
+
 		It("Should read one series with no clock of a channel each cycle", func() {
 			fr := telem.UnaryFrame[uint32](1, floats(1)).
 				Append(1, floats(2)).

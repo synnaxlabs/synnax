@@ -266,7 +266,12 @@ func (ps *ProgramState) IngestHeld() bool {
 // when one cycle reads all of fr.
 func (ps *ProgramState) splitArrival(fr telem.Frame[uint32]) [][]int {
 	keys, series := fr.RawKeys(), fr.RawSeries()
-	if len(keys) < 2 {
+	// Channels in ascending order all differ, so each one has one series.
+	ascending := true
+	for i := 1; i < len(keys) && ascending; i++ {
+		ascending = keys[i-1] < keys[i]
+	}
+	if ascending {
 		return nil
 	}
 	ps.unclocked = ps.unclocked[:0]
