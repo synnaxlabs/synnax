@@ -63,7 +63,8 @@ var _ = Describe("Struct name upgrade", func() {
 		Entry(
 			"for a function with a space before its paren",
 			"func struct () {x f32} f32 {\n    return x * 2\n}\nin -> struct() -> out",
-			"func struct_1() {x f32} f32 {\n    return x * 2\n}\nin -> struct_1() -> out",
+			"func struct_1() {x f32} f32 {\n    return x * 2\n}\n"+
+				"in -> struct_1() -> out",
 		),
 		Entry("for an input that a call names",
 			"func f(struct f32) {x f32} f32 {\n    return x * struct\n}\n"+
@@ -119,7 +120,7 @@ var _ = Describe("Struct name upgrade", func() {
 		key := storeArcV062(
 			ctx, n, "func f() {\n    x := struct + 1\n    struct := f32(5)\n}",
 		)
-		open(ctx, n)
+		l := open(ctx, n)
 		Expect(sourceOf(ctx, n, key)).To(Equal(
 			"func f() {\n    x := struct_1 + 1\n    struct_1 := f32(5)\n}",
 		))
@@ -131,6 +132,9 @@ var _ = Describe("Struct name upgrade", func() {
 				`text declares later also holds that name. To use the channel, write ` +
 				`'struct' there, or its path when the channel is in a folder.`,
 		))
+		// The program read the variable above its declaration, which Arc now refuses.
+		_, err := l.Arc.CompileProgram(ctx, key)
+		Expect(err).To(MatchError(ContainSubstring("struct_1")))
 	})
 
 	It("Should rename a local of a calculation", func(ctx SpecContext) {
