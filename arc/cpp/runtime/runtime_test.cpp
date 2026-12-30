@@ -574,6 +574,7 @@ struct DeadlineNode final : public node::Node {
     x::telem::TimeSpan work;
     /// @brief the span of the timer that sets the deadline.
     x::telem::TimeSpan span;
+    std::atomic<int> runs{0};
     /// @brief how many runs were timer ticks.
     std::atomic<int> timer_ticks{0};
     /// @brief when positive, a timer tick on or after the deadline moves it this far
@@ -589,6 +590,7 @@ struct DeadlineNode final : public node::Node {
 
     x::errors::Error next(node::Context &ctx) override {
         ctx.mark_self_changed();
+        this->runs++;
         if (ctx.cycle.reason == node::RunReason::TimerTick) {
             this->timer_ticks++;
             const auto advance = this->advance_ns.load();
@@ -691,6 +693,21 @@ TEST(RuntimeDeadlineTest, DueTimerFiresOnAnInputWake) {
     x::defer::defer stop([&] { runtime->stop(); });
     ASSERT_EVENTUALLY_GE(node->timer_ticks.load(), 3);
     ASSERT_TRUE(runtime->stop());
+}
+
+/// @brief it should fire a due timer on each cycle of a frame with many series.
+TEST(RuntimeDeadlineTest, DueTimerFiresInsideAFrame) {
+    auto [runtime, loop, node] = DeadlineRuntimeFixture::create(x::telem::TimeSpan(0));
+    loop->wake_reason = loop::WakeReason::Input;
+    ASSERT_TRUE(runtime->start());
+    x::defer::defer stop([&, rt = runtime] { rt->stop(); });
+    x::telem::Frame frame(100);
+    for (int i = 0; i < 100; i++)
+        frame.emplace(1, x::telem::Series(1.0));
+    ASSERT_NIL(runtime->write(std::move(frame)));
+    ASSERT_EVENTUALLY_GE(node->runs.load(), 101);
+    ASSERT_TRUE(runtime->stop());
+    EXPECT_EQ(node->timer_ticks.load(), node->runs.load());
 }
 
 /// @brief A due deadline should give one timer tick, not one per input cycle after it,
@@ -1393,28 +1410,23 @@ struct EndNode final : public node::Node {
     [[nodiscard]] bool is_output_truthy(size_t) const override { return false; }
 };
 
-/// @brief runs an EndNode on a frame with the values 1 to 5 of channel 1, each as its
-/// own series, and sets sent to the values that the runtime sends.
-void end_in_frame(const bool by_budget, std::vector<double> &sent) {
+/// @brief creates a runtime with an EndNode as its only node. See EndNode.
+std::shared_ptr<Runtime> create_end_runtime(
+    const Config &cfg,
+    const std::shared_ptr<wasm::Module> &spin,
+    std::atomic<bool> &ended
+) {
     auto prog = arc::ir::testutil::Builder().node("end").strata({{"end"}}).build();
     const auto state = ASSERT_NIL_P(state::State::open(prog));
     const auto channels = channel_state_of(
         {{.key = 1, .data_type = x::telem::FLOAT64_T, .is_virtual = true},
          {.key = 3, .data_type = x::telem::FLOAT64_T, .is_virtual = true}}
     );
-    const auto mod = by_budget ? testutil::spin_module() : testutil::empty_module();
-    std::atomic<bool> ended = false;
     std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
-    node_impls["end"] = std::make_unique<EndNode>(
-        channels,
-        by_budget ? mod : nullptr,
-        ended
-    );
-    auto cfg = runtime_config();
-    if (!by_budget) cfg.exited = [&ended] { return ended.load(); };
-    Runtime runtime(
+    node_impls["end"] = std::make_unique<EndNode>(channels, spin, ended);
+    return std::make_shared<Runtime>(
         cfg,
-        mod,
+        spin == nullptr ? testutil::empty_module() : spin,
         state,
         channels,
         std::make_unique<scheduler::Scheduler>(prog, node_impls),
@@ -1423,6 +1435,11 @@ void end_in_frame(const bool by_budget, std::vector<double> &sent) {
         std::vector<arc::types::ChannelKey>{1},
         std::vector<arc::types::ChannelKey>{3}
     );
+}
+
+/// @brief runs runtime, which holds an EndNode, on a frame with the values 1 to 5 of
+/// channel 1, each as its own series, until ended is true.
+void run_end_frame(Runtime &runtime, const std::atomic<bool> &ended) {
     ASSERT_TRUE(runtime.start());
     x::defer::defer stop([&] { runtime.stop(); });
     x::telem::Frame frame(5);
@@ -1431,25 +1448,52 @@ void end_in_frame(const bool by_budget, std::vector<double> &sent) {
     ASSERT_NIL(runtime.write(std::move(frame)));
     ASSERT_EVENTUALLY_TRUE(ended.load());
     ASSERT_TRUE(runtime.stop());
+}
+
+/// @brief returns the values that a stopped runtime with an EndNode has yet to give.
+std::vector<double> read_rest(Runtime &runtime) {
+    std::vector<double> values;
     Output out;
     while (runtime.read(out))
         for (const auto v: out.frame.series->at(0).values<double>())
-            sent.push_back(v);
+            values.push_back(v);
+    return values;
 }
 
 /// @brief it should send the outputs up to an exit in the middle of a frame, and read
 /// no later series.
 TEST(RuntimeSeriesTest, ExitEndsAFrame) {
-    std::vector<double> sent;
-    end_in_frame(false, sent);
-    EXPECT_EQ(sent, std::vector<double>({1, 2, 3}));
+    std::atomic<bool> ended = false;
+    auto cfg = runtime_config();
+    cfg.exited = [&ended] { return ended.load(); };
+    const auto runtime = create_end_runtime(cfg, nullptr, ended);
+    run_end_frame(*runtime, ended);
+    EXPECT_EQ(read_rest(*runtime), std::vector<double>({1, 2, 3}));
 }
 
 /// @brief it should send the outputs before a cycle that uses the whole loop budget in
 /// the middle of a frame, and read no later series.
 TEST(RuntimeSeriesTest, LoopBudgetEndsAFrame) {
-    std::vector<double> sent;
-    end_in_frame(true, sent);
-    EXPECT_EQ(sent, std::vector<double>({1, 2}));
+    std::atomic<bool> ended = false;
+    const auto runtime = create_end_runtime(
+        runtime_config(),
+        testutil::spin_module(),
+        ended
+    );
+    run_end_frame(*runtime, ended);
+    EXPECT_EQ(read_rest(*runtime), std::vector<double>({1, 2}));
+}
+
+/// @brief it should drop the outputs of a frame that no one read before a restart.
+TEST(RuntimeSeriesTest, RestartDropsUnreadOutputs) {
+    std::atomic<bool> ended = false;
+    const auto runtime = create_end_runtime(runtime_config(), nullptr, ended);
+    run_end_frame(*runtime, ended);
+    Output out;
+    ASSERT_TRUE(runtime->read(out));
+    EXPECT_EQ(out.frame.at<double>(3, 0), 1);
+    ASSERT_TRUE(runtime->start());
+    ASSERT_TRUE(runtime->stop());
+    EXPECT_EQ(read_rest(*runtime), std::vector<double>{});
 }
 }
