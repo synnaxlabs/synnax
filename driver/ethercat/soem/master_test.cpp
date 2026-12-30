@@ -438,6 +438,39 @@ TEST_F(SOEMMasterTest, ScanSocketCheckFails) {
     EXPECT_FALSE(this->mock->init_called);
 }
 
+/// @brief it should tell the user that the computer has no such interface, and not ask
+/// for permission to open it.
+TEST_F(SOEMMasterTest, ScanReportsAMissingInterface) {
+    this->mock->has_interface = false;
+    this->mock->check_socket_err = errors::PERMISSION_DENIED;
+    const auto err = this->master->scan().second;
+    ASSERT_OCCURRED_AS(err, errors::MASTER_INIT_ERROR);
+    EXPECT_EQ(
+        err.data(),
+        "The computer that runs the Driver has no network interface eth0. Check the "
+        "name, or connect the adapter."
+    );
+    this->mock->check_socket_err = x::errors::NIL;
+    this->mock->init_return = 0;
+    EXPECT_EQ(this->master->scan().second.data(), err.data());
+}
+
+#ifndef _WIN32
+/// @brief it should find no interface for a name that the computer does not have.
+TEST(SOEMProdAPITest, InterfaceExistsIsFalseForAnUnknownName) {
+    EXPECT_FALSE(ProdAPI().interface_exists("no_such_if0"));
+}
+
+/// @brief it should find the loopback interface of the computer.
+TEST(SOEMProdAPITest, InterfaceExistsIsTrueForAnInterface) {
+#ifdef __APPLE__
+    EXPECT_TRUE(ProdAPI().interface_exists("lo0"));
+#else
+    EXPECT_TRUE(ProdAPI().interface_exists("lo"));
+#endif
+}
+#endif
+
 /// @brief it should tell the user how to get raw Ethernet access when the socket fails
 /// to open, and close the socket.
 TEST_F(SOEMMasterTest, ScanInitFails) {
