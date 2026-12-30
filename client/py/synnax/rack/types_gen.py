@@ -15,7 +15,7 @@ from typing import Annotated, Any, Literal, TypeAlias, TypedDict, override as _o
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator
 
-from synnax import group as group_, status as status_
+from synnax import group as group_, resource, status as status_
 from synnax.access import role as role_
 from synnax.resource import ID
 from x import filter, validate
@@ -161,7 +161,7 @@ class Cursor(BaseModel):
     """
 
     key: Key = Field(ge=0, le=4294967295)
-    name: str | None = None
+    name: resource.Name | None = None
 
 
 class Order(BaseModel):
@@ -220,7 +220,7 @@ class Base(BaseModel):
     """
 
     key: Key = Field(ge=0, le=4294967295)
-    name: str = Field(min_length=1)
+    name: resource.Name = Field(min_length=1)
     embedded: bool = False
     status: Status | None = None
     integrations: Annotated[
@@ -252,7 +252,7 @@ class Rack(BaseModel):
     """
 
     key: Key = Field(default=Key(0), ge=0, le=4294967295)
-    name: str = Field(min_length=1)
+    name: resource.Name = Field(min_length=1)
     embedded: bool = Field(default=False, exclude=True)
     status: Status | None = None
     integrations: Annotated[

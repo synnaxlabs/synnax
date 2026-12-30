@@ -95,6 +95,7 @@ cc_library(
         "//x/cpp/log",
         "//x/cpp/os",
         "//x/cpp/path",
+        "//x/cpp/strings",
         "//x/cpp/telem",
         "//x/cpp/thread",
         "//x/cpp/thread/rt",

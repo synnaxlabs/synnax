@@ -16,6 +16,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/compare"
 )
 
@@ -65,7 +66,7 @@ func newIndexes() indexes {
 		search: gorp.NewSearchIndex[Key, *User](
 			"search",
 			func(e *User) []string {
-				return []string{e.Name}
+				return []string{string(e.Name)}
 			},
 		),
 	}
@@ -116,7 +117,7 @@ func OrderByName(dir gorp.Direction) Order {
 // position of value and key.
 func OrderByNameAfter(
 	dir gorp.Direction,
-	value string,
+	value resource.Name,
 	key Key,
 ) Order {
 	return func(r Retrieve) gorp.OrderQuery[Key, *User] {

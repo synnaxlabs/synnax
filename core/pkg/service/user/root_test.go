@@ -148,6 +148,17 @@ var _ = Describe("ProvisionRoot", Serial, func() {
 		Expect(MustSucceed(logIn(ctx, "alpha", "first-password-1")).Subject).
 			To(Equal(root.ResourceID()))
 	})
+	DescribeTable("Should give a root user a name with no spaces at its ends",
+		func(ctx SpecContext, username, expected string) {
+			MustSucceed2(user.ProvisionRoot(ctx, svc, passwordSvc, auth.Credentials{
+				Username: username, Password: "synnax-password",
+			}, owner))
+			Expect(findUser(ctx, username).Name).To(Equal(expected))
+		},
+		Entry("a username with spaces at its ends", " op-lead ", "op-lead"),
+		Entry("a username of only spaces", "  ", "Unnamed user"),
+	)
+
 	It("Should keep a root user whose username matches", func(ctx SpecContext) {
 		before := provision(ctx, "alpha", "first-password-1")
 		after := provision(ctx, "alpha", "first-password-1")

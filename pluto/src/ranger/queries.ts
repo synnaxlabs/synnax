@@ -207,7 +207,7 @@ export const useCreateForm = Flux.createForm<null, typeof createFormSchema>({
 });
 
 export const formSchema = z.object({
-  name: z.string().min(1, "Name is required"),
+  name: ranger.newZ.shape.name,
   timeRange: timeRangeZ,
 });
 

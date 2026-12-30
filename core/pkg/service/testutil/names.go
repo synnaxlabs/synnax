@@ -16,6 +16,7 @@ import (
 
 	"github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -23,12 +24,11 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// Names holds the parts of a service whose records take a unique name at their place
-// that the name specs use.
+// Names holds the parts of a service with named records that the name specs use.
 type Names[K gorp.Key, E gorp.Entry[K]] struct {
 	// DB is the database that the service stores its records in.
 	DB *gorp.DB
-	// Kind names a record as a refusal does, such as "a line plot".
+	// Kind names a record as the refusal of a taken name does, such as "a line plot".
 	Kind string
 	// New returns a record with a new key and the given name. The records that New
 	// returns share one place.
@@ -51,18 +51,20 @@ type Names[K gorp.Key, E gorp.Entry[K]] struct {
 	// AnyName is true for a service whose records do not follow the rule of
 	// resource.Name.
 	AnyName bool
+	// SharedNames is true for a service that lets two records have one name.
+	SharedNames bool
 }
 
 // nameRule is the text of the error of a name that breaks the rule of resource.Name.
 const nameRule = "Name must contain text and must not start or end with a space"
 
-// DescribeNames describes the unique names of the records of a service. names runs
-// before each spec, after the suite setup. The specs commit nothing.
+// DescribeNames describes the names of the records of a service. names runs before each
+// spec, after the suite setup. The specs commit nothing.
 func DescribeNames[K gorp.Key, E gorp.Entry[K]](
 	names func(ctx ginkgo.SpecContext) Names[K, E],
 ) bool {
 	ginkgo.GinkgoHelper()
-	return ginkgo.Describe("Unique names", func() {
+	return ginkgo.Describe("Names", func() {
 		var (
 			n    Names[K, E]
 			tx   gorp.Tx
@@ -77,6 +79,9 @@ func DescribeNames[K gorp.Key, E gorp.Entry[K]](
 		ginkgo.It("Should refuse a create with a taken name", func(
 			ctx ginkgo.SpecContext,
 		) {
+			if n.SharedNames {
+				ginkgo.Skip("two records can have one name")
+			}
 			gomega.Expect(n.Create(ctx, tx, n.New(name), false)).To(gomega.Succeed())
 			gomega.Expect(n.Create(ctx, tx, n.New(name), false)).To(n.refuse(name))
 		})
@@ -84,6 +89,9 @@ func DescribeNames[K gorp.Key, E gorp.Entry[K]](
 		ginkgo.It("Should number a taken name for a writer that can rename", func(
 			ctx ginkgo.SpecContext,
 		) {
+			if n.SharedNames {
+				ginkgo.Skip("two records can have one name")
+			}
 			first, second := n.New(name), n.New(name)
 			gomega.Expect(n.Create(ctx, tx, first, true)).To(gomega.Succeed())
 			gomega.Expect(n.Create(ctx, tx, second, true)).To(gomega.Succeed())
@@ -94,6 +102,9 @@ func DescribeNames[K gorp.Key, E gorp.Entry[K]](
 		ginkgo.It("Should refuse a rename to a taken name", func(
 			ctx ginkgo.SpecContext,
 		) {
+			if n.SharedNames {
+				ginkgo.Skip("two records can have one name")
+			}
 			if n.Rename == nil {
 				ginkgo.Skip("the records keep their names")
 			}
@@ -197,7 +208,11 @@ func (n Names[K, E]) expectCorrected(ctx context.Context, tx gorp.Tx, name strin
 		gomega.Expect(gorp.WrapWriter[K, E](tx).Set(ctx, e)).To(gomega.Succeed())
 		corrected := strings.TrimSpace(stored)
 		if corrected == "" {
-			corrected = n.EmptyName + " " + gorp.FormatKey(e.GorpKey())[:8]
+			corrected = n.EmptyName + " " + lo.Substring(
+				gorp.FormatKey(e.GorpKey()),
+				0,
+				8,
+			)
 		}
 		expected[e.GorpKey()] = corrected
 	}

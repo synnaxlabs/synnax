@@ -11,23 +11,25 @@
 
 #pragma once
 
-#include <string>
-
 #include "client/cpp/auth/apikey/types.gen.h"
 #include "client/cpp/resource/id.h"
+#include "client/cpp/resource/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/telem/timestamp.h"
 
 namespace synnax::auth::apikey {
 
 inline APIKey APIKey::parse(x::json::Parser parser) {
-    return APIKey{
+    APIKey result{
         .key = parser.field<Key>("key", x::uuid::create()),
         .subject = parser.field<::synnax::resource::ID>("subject"),
-        .name = parser.required_field<std::string>("name"),
-        .created = parser.field<::x::telem::Timestamp>("created"),
+        .name = parser.field<::synnax::resource::Name>("name"),
         .expires = parser.field<::x::telem::Timestamp>("expires"),
+        .created = parser.field<::x::telem::Timestamp>("created"),
     };
+    if (!parser.field_has_err("name") && result.name.empty())
+        parser.field_err("name", "This field is required");
+    return result;
 }
 
 inline x::json::json APIKey::to_json() const {
@@ -35,8 +37,8 @@ inline x::json::json APIKey::to_json() const {
     j["key"] = this->key.to_json();
     j["subject"] = this->subject.to_json();
     j["name"] = this->name;
-    j["created"] = this->created.nanoseconds();
     j["expires"] = this->expires.nanoseconds();
+    j["created"] = this->created.nanoseconds();
     return j;
 }
 

@@ -10,11 +10,16 @@
 import "schemas/synnax/versions/color/v1"
 import "schemas/synnax/versions/label/v0"
 import "schemas/synnax/versions/project/v4"
+import "schemas/synnax/versions/resource/v0"
 import "schemas/x/versions/telem/v0"
 
 Key = v0.Key
 
 Range struct extends v3.Range {
+    name          resource.Name  {
+        @doc value           "is a human-readable name for the range."
+        @validate min_length 1
+    }
     color         color.Ref?     {
         @doc value """
             is an optional display color for visual identification of the range in user

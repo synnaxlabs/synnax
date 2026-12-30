@@ -16,7 +16,7 @@ from uuid import UUID
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
-from synnax import color as color_, label, project as project_
+from synnax import color as color_, label, project as project_, resource
 from synnax.resource import ID
 from x import filter, telem, validate
 from x.filter import shorthand
@@ -178,7 +178,7 @@ class Cursor(BaseModel):
     """
 
     key: Key
-    name: str | None = None
+    name: resource.Name | None = None
     time_range_start: telem.Timestamp | None = Field(
         default=None, ge=-9223372036854775808, le=9223372036854775807
     )
@@ -269,7 +269,7 @@ class Payload(BaseModel):
     """
 
     key: Key
-    name: str = Field(min_length=1)
+    name: resource.Name = Field(min_length=1)
     has_children: bool = False
     time_range: telem.TimeRange
     color: color_.Ref | None = None

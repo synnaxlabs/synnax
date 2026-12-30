@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/synnaxlabs/gorp/migrate"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/user/versions/v0"
 )
 
@@ -38,4 +39,12 @@ var Migration = migrate.NewEntry(
 		}
 		return u, nil
 	},
+)
+
+// NameMigration corrects the name of each stored user that breaks the rule of
+// resource.Name.
+var NameMigration = resource.NewNameMigration[Key](
+	"User",
+	func(u *User) string { return u.Name },
+	func(u *User, name string) { u.Name = name },
 )

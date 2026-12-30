@@ -16,6 +16,7 @@
 #include "client/cpp/connection/checker.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/os/os.h"
+#include "x/cpp/strings/strings.h"
 
 #include "driver/rack/rack.h"
 #include "driver/version/version.h"
@@ -69,7 +70,7 @@ retrieve_key_rack(synnax::Config conn, const std::string &api_key) {
 std::pair<synnax::rack::Rack, x::errors::Error>
 create_rack(const synnax::Synnax &client) {
     const auto [host_name, ok] = x::os::get_hostname();
-    return client.racks.create(host_name);
+    return client.racks.create(std::string(x::strings::trim_unicode(host_name)));
 }
 }
 

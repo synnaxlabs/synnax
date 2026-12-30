@@ -35,6 +35,7 @@ var _ = Describe("Migrations", func() {
 			"v61_range_parent_cycles",
 			"v62_color_alpha_byte",
 			"v63_color_ref",
+			"v63_trim_names",
 		}))
 	})
 })

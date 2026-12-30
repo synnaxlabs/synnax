@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "client/cpp/resource/id.h"
+#include "client/cpp/resource/types.gen.h"
 #include "client/cpp/status/types.gen.h"
 #include "client/cpp/task/task.h"
 #include "x/cpp/errors/errors.h"
@@ -135,7 +136,7 @@ struct Cursor {
     /// @brief key is the key of the rack at the position.
     Key key = 0;
     /// @brief name is the name of the rack at the position, when the order sorts by it.
-    std::optional<std::string> name;
+    std::optional<::synnax::resource::Name> name;
 
     static Cursor parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -224,7 +225,7 @@ struct Rack {
     /// @brief key is the composite identifier for this rack.
     Key key = 0;
     /// @brief name is a human-readable name for the rack.
-    std::string name;
+    ::synnax::resource::Name name;
     /// @brief embedded is true if this rack is embedded within the Synnax server
     /// process.
     bool embedded = false;
