@@ -87,8 +87,9 @@ var _ = Describe("Units", func() {
 	drain := func(iter *iterator.Iterator) []stretch {
 		GinkgoHelper()
 		Expect(iter.Next(telem.TimeSpanMax)).To(BeTrue())
-		var out []stretch
-		for _, s := range iter.Value().Get(pt1).Series {
+		series := iter.Value().Get(pt1).Series
+		out := make([]stretch, 0, len(series))
+		for _, s := range series {
 			out = append(out, stretch{unit: s.Unit, values: s.Unmarshal[float64]()})
 		}
 		Expect(iter.Close()).To(Succeed())

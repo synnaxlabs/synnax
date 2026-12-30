@@ -10,6 +10,8 @@
 package distribution_test
 
 import (
+	"context"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
@@ -24,6 +26,16 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
+
+// noChannels is a channel resolver that finds no record.
+type noChannels struct{}
+
+func (noChannels) Resolve(
+	context.Context,
+	channel.Keys,
+) (map[channel.Key]channel.Channel, error) {
+	return map[channel.Key]channel.Channel{}, nil
+}
 
 var _ = Describe("LayerConfig", func() {
 	It("Should reject a storage layer with no Gorp DB", func() {
@@ -84,6 +96,7 @@ var _ = Describe("Layer", func() {
 		})
 
 		It("Should fail streamers that wait for a Run", func(ctx SpecContext) {
+			layer.Framer.SetChannelResolver(noChannels{})
 			s := MustSucceed(layer.Framer.NewStreamer(framer.StreamerConfig{
 				Keys:        channel.Keys{channel.NewKey(node.KeyFree, 1)},
 				SendOpenAck: new(true),
