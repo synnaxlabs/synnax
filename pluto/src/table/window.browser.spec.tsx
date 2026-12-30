@@ -35,6 +35,20 @@ const cellAt = (x: number, y: number): HTMLElement | null =>
   document.getElementById(cellKey(x, y));
 const cells = (): Element[] => [...document.querySelectorAll("td.pluto-table__cell")];
 
+// One more column takes a table of 50 rows and columns past the limit.
+const ADD = [
+  table.addCol({
+    index: 50,
+    key: "added",
+    size: WIDTH,
+    cellTemplate: {
+      key: "added",
+      config: table.cellConfigZ.parse({ variant: "text", value: "" }),
+    },
+  }),
+];
+const REMOVE = [table.removeCol({ key: "added" })];
+
 interface SetupOptions extends Partial<Table.TableProps> {
   size?: number;
   configs?: Record<string, table.CellConfig>;
@@ -97,6 +111,44 @@ const setup = async ({ size = 60, configs = {}, ...props }: SetupOptions = {}) =
   return { key, view };
 };
 
+interface Line {
+  x1: number;
+  x2: number;
+  y1: number;
+  y2: number;
+}
+
+const linesOf = (selector: string): Line[] =>
+  [...document.querySelectorAll(`${selector} line`)].map((line) => {
+    const at = (name: keyof Line): number => Number(line.getAttribute(name));
+    return { x1: at("x1"), x2: at("x2"), y1: at("y1"), y2: at("y2") };
+  });
+const gridlines = (): Line[] =>
+  linesOf(".pluto-table-borders:not(.pluto-table-borders--selection)");
+const outline = (): Line[] => linesOf(".pluto-table-borders--selection");
+
+// A line of an odd width is half a pixel off its edge.
+const isOn = (center: number, edge: number): boolean => Math.abs(center - edge) < 1;
+
+// Whether the lines have one below a row that crosses a column, and one on the right of
+// a column that crosses a row.
+const holdsBelow = (lines: Line[], x: number, y: number): boolean =>
+  lines.some(
+    ({ x1, x2, y1, y2 }) =>
+      y1 === y2 &&
+      isOn(y1, (y + 1) * HEIGHT) &&
+      x1 <= x * WIDTH &&
+      x2 >= (x + 1) * WIDTH,
+  );
+const holdsRight = (lines: Line[], x: number, y: number): boolean =>
+  lines.some(
+    ({ x1, x2, y1, y2 }) =>
+      x1 === x2 &&
+      isOn(x1, (x + 1) * WIDTH) &&
+      y1 <= y * HEIGHT &&
+      y2 >= (y + 1) * HEIGHT,
+  );
+
 describe("Table window", () => {
   // The height of the strip with the letters is in rem of the Console's root size.
   beforeEach(() => {
@@ -151,6 +203,31 @@ describe("Table window", () => {
     },
   );
 
+  it("should draw only the gridlines round the view", async () => {
+    const { view } = await setup();
+    const hasBoth = (x: number, y: number): boolean[] => [
+      holdsBelow(gridlines(), x, y),
+      holdsRight(gridlines(), x, y),
+    ];
+    expect(hasBoth(2, 2)).toEqual([true, true]);
+    expect(hasBoth(33, 33)).toEqual([false, false]);
+    view.scrollTo(30 * WIDTH, 30 * HEIGHT);
+    await expect.poll(() => hasBoth(33, 33)).toEqual([true, true]);
+    expect(hasBoth(2, 2)).toEqual([false, false]);
+  });
+
+  it("should draw the line round a selected cell only near the view", async () => {
+    const { view } = await setup();
+    await userEvent.click(cellAt(2, 2)!);
+    await expect.poll(() => outline().length).toBe(4);
+    expect(holdsBelow(outline(), 2, 2)).toBe(true);
+    expect(holdsRight(outline(), 2, 2)).toBe(true);
+    view.scrollTo(30 * WIDTH, 30 * HEIGHT);
+    await expect.poll(() => outline().length).toBe(0);
+    view.scrollTo(0, 0);
+    await expect.poll(() => outline().length).toBe(4);
+  });
+
   it("should tell a screen reader the size of the table and the place of a cell", async () => {
     const { view } = await setup();
     view.scrollTo(30 * WIDTH, 30 * HEIGHT);
@@ -169,6 +246,22 @@ describe("Table window", () => {
     await userEvent.keyboard("abc");
     view.scrollTo(40 * WIDTH, 40 * HEIGHT);
     await expect.poll(() => cellAt(43, 43)).not.toBeNull();
+    expect(document.activeElement).toBe(text);
+    expect(text.textContent).toContain("abc");
+  });
+
+  it("should keep an open edit when the table grows past the limit and back", async () => {
+    const { key, view } = await setup({ size: 50 });
+    const text = document.getElementById(`${cellKey(1, 1)}-text`)!;
+    await userEvent.dblClick(text);
+    await userEvent.keyboard("abc");
+    await client.tables.dispatch(key, ADD);
+    await expect.poll(() => cells().length).toBeLessThan(400);
+    view.scrollTo(30 * WIDTH, 30 * HEIGHT);
+    await expect.poll(() => cellAt(33, 33)).not.toBeNull();
+    expect(document.activeElement).toBe(text);
+    await client.tables.dispatch(key, REMOVE);
+    await expect.poll(() => cells().length).toBe(2500);
     expect(document.activeElement).toBe(text);
     expect(text.textContent).toContain("abc");
   });
@@ -209,6 +302,9 @@ describe("Table window", () => {
     expect(cellAt(50, 50)).not.toBeNull();
     expect(cellAt(49, 50)).toBeNull();
     expect(cellAt(50, 1)).toBeNull();
+    const { left, top } = cellAt(50, 50)!.getBoundingClientRect();
+    const first = cellAt(0, 0)!.getBoundingClientRect();
+    expect([left - first.left, top - first.top]).toEqual([50 * WIDTH, 50 * HEIGHT]);
   });
 
   it.each<[string, boolean, object, boolean]>([

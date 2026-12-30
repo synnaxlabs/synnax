@@ -73,7 +73,6 @@ const indexAt = (items: { size: number }[], pos: number): number => {
   return index === -1 ? items.length - 1 : index;
 };
 
-// The position one step from another, or the last one that way.
 // The room that a cell gets beside it when a key scrolls to it. The letters and the
 // numbers fit in it, as in the scroll margin of a cell.
 const ROOM = Indicator.SIZE;
@@ -86,6 +85,7 @@ const nearest = (start: number, size: number, view: number): number => {
   return Math.abs(before) < Math.abs(after) ? before : after;
 };
 
+// The position one step from another, or the last one that way.
 const stepFrom = (
   rows: RowLayout[],
   at: xy.XY,
