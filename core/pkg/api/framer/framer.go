@@ -99,11 +99,6 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL]
 	Records map[channel.Key]signals.Record
-	// Shipped names the records that every subject can retrieve, as in
-	// bind.ServiceConfig.Shipped. A streamer sends their samples to every subject.
-	//
-	// [OPTIONAL]
-	Shipped []resource.ID
 	// Errors encodes the errors that streams send to clients.
 	//
 	// [REQUIRED]
@@ -155,7 +150,6 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Calculation = override.Nil(c.Calculation, other.Calculation)
 	c.RBAC = override.Nil(c.RBAC, other.RBAC)
 	c.Records = override.Nil(c.Records, other.Records)
-	c.Shipped = override.Slice(c.Shipped, other.Shipped)
 	c.Errors = override.Nil(c.Errors, other.Errors)
 	c.User = override.Nil(c.User, other.User)
 	c.APIKey = override.Nil(c.APIKey, other.APIKey)
