@@ -26,7 +26,7 @@
 
 /* A message stays on one line and ends under the end of the input. It runs under the
    field before the port, so it never widens the port or moves the fields below. */
-.console-port-input ~ .lyra-input-help-text {
+:has(> .console-port-input) ~ .lyra-input-help-text {
     display: flex;
     justify-content: flex-end;
     contain: inline-size;
