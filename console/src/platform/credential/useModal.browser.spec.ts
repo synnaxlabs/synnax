@@ -25,8 +25,8 @@ import {
   TEST_USER_PASSWORD,
 } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { Telem } from "@synnaxlabs/lyra/telem";
 import { treatment } from "@synnaxlabs/lyra/styletest";
+import { Telem } from "@synnaxlabs/lyra/telem";
 import { uuid } from "@synnaxlabs/x";
 import { expectAlways, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
