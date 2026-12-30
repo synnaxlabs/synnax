@@ -24,17 +24,6 @@ const levels = ({ group, edgeNode, device, tag }: SparkplugTagID): string[] => [
   tag,
 ];
 
-/**
- * @returns the key that holds the channels of a tag in the broker properties. The
- * device level is always present, because a tag name can hold a slash.
- */
-export const sparkplugPropertiesKey = ({
-  group,
-  edgeNode,
-  device,
-  tag,
-}: SparkplugTagID): string => [NAMESPACE, group, edgeNode, device, tag].join("/");
-
 /** @returns the name prefix of the channels that a configure creates for a tag. */
 export const sparkplugChannelName = (deviceName: string, id: SparkplugTagID): string =>
   channel.escapeInvalidName([deviceName, ...levels(id)].join("_"));

@@ -111,8 +111,6 @@ export interface Edit {
 
 export interface AddDisabledReasonParams extends Omit<EditParams, "icd"> {
   edits: Edit[];
-  /** The ICDs of edits that no form opens. */
-  holders?: icd.ICD[];
 }
 
 /**
@@ -123,12 +121,10 @@ export const addDisabledReason = ({
   client,
   formats,
   edits,
-  holders = [],
 }: AddDisabledReasonParams): string | undefined => {
   const edit = edits.find(({ icd: key }) => !editable({ client, formats, icd: key }));
   if (edit == null) return undefined;
-  const held =
-    formats.get(edit.icd)?.value() ?? holders.find(({ key }) => key === edit.icd);
+  const held = formats.get(edit.icd)?.value();
   if (held == null) throw new Error(`No ICD has the key ${edit.icd}`);
   if (edit.appendsTo == null)
     return `New messages go to ${held.name}, which you cannot edit`;

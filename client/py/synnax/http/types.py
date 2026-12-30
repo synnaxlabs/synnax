@@ -7,11 +7,8 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from typing import override
-
-from freighter import UnaryClient
 from synnax import task
-from synnax.http import bindings, server
+from synnax.http import server
 from synnax.http.types_gen import (
     ReadConfig,
     ReadEndpoint,
@@ -68,11 +65,6 @@ class ReadTask(
         )
         task.assign_keys(self.config.endpoints)
 
-    @override
-    def write_bindings(self, client: UnaryClient) -> None:
-        if self.config.device is not None:
-            bindings.write(client, self.config.device, reads=self.config.endpoints)
-
 
 class WriteTask(
     task.StarterStopperMixin, task.JSONConfigMixin[WriteConfig], task.Protocol
@@ -105,8 +97,3 @@ class WriteTask(
             endpoints=endpoints if endpoints is not None else [],
         )
         task.assign_keys(self.config.endpoints)
-
-    @override
-    def write_bindings(self, client: UnaryClient) -> None:
-        if self.config.device is not None:
-            bindings.write(client, self.config.device, writes=self.config.endpoints)
