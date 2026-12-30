@@ -82,7 +82,7 @@ class SymbolToolbar:
         click_past(group_btn)
 
     def create_group(self, name: str) -> None:
-        """Create a new symbol group via Create group at the end of the group list."""
+        """Create a new symbol folder via Create folder at the end of the folder list."""
         name_input = self._open_new_group()
         name_input.fill(name)
         click_past(self.layout.dialog.get_by_role("button", name="Create", exact=True))

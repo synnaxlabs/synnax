@@ -2,5 +2,5 @@
 section: minor
 ---
 
-- Every button and menu item that makes something now says **Create**. Before, some said
-  **New**, such as **New project**, **New label**, and **New group**.
+- Buttons and menu items that said **New**, such as **New project**, **New label**, and
+  **New group**, now say **Create**, like the rest of the Console.
