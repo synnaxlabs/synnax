@@ -155,6 +155,7 @@ export const CounterRead = Task.wrapForm({
   Form,
   schemas: COUNTER_READ_SCHEMAS,
   deployConfigZ: deployCounterReadConfigZ,
+  saveRule: Task.READ_RATES,
   type: "ni_counter_read",
   checkDevice,
   useRedeployTooltip,

@@ -209,6 +209,21 @@ describe("OPC UA Read Task Config Validation", () => {
   });
 });
 
+describe("READ_RATES", () => {
+  const savedZ = OPCUA.Task.READ_SCHEMAS.config.check(OPCUA.Task.READ_RATES.check);
+
+  it("should reject a stream rate above the sample rate in unary sampling", () => {
+    expect(savedZ.safeParse({ sampleRate: 2, streamRate: 25 }).error?.issues).toEqual([
+      expect.objectContaining({ path: ["streamRate"] }),
+    ]);
+  });
+
+  it("should accept it in array sampling, which has no stream rate", () => {
+    const sampling = { type: "array", size: 2 };
+    expect(z.validate(savedZ, { sampleRate: 2, streamRate: 25, sampling })).toBe(true);
+  });
+});
+
 describe("OPC UA Write Task Config Validation", () => {
   const channel = (i: number, extra: object): unknown => ({
     key: `k${i}`,

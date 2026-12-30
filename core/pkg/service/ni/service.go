@@ -277,6 +277,7 @@ func (s *Service) analogReadServiceConfig(
 			)
 		},
 		UpgradeEntry: fitAnalogRead,
+		ValidateSave: (*AnalogReadConfig).ValidateSave,
 		ValidateEntry: func(c *AnalogReadConfig) error {
 			v := validate.New()
 			v.Exec(c.Validate)
@@ -393,6 +394,7 @@ func (s *Service) counterReadServiceConfig(
 			)
 		},
 		UpgradeEntry: fitCounterRead,
+		ValidateSave: (*CounterReadConfig).ValidateSave,
 		ValidateEntry: func(c *CounterReadConfig) error {
 			v := validate.New()
 			v.Exec(c.Validate)
@@ -436,6 +438,7 @@ func (s *Service) digitalReadServiceConfig(
 		),
 		HashedTables: device.HashedTables(),
 		UpgradeEntry: fitDigitalRead,
+		ValidateSave: (*DigitalReadConfig).ValidateSave,
 		ValidateEntry: func(c *DigitalReadConfig) error {
 			v := validate.New()
 			v.Exec(c.Validate)

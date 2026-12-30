@@ -17,7 +17,7 @@ from synnax.modbus.types_gen import (
     WriteChannel,
     WriteConfig,
 )
-from synnax.telem import CrudeRate, Rate
+from synnax.telem import CrudeRate
 
 # Device identifiers - must match Console expectations
 MAKE = "Modbus"
@@ -37,8 +37,11 @@ class ReadTask(
     :param device: The key of the Modbus server to read from.
     :param name: A human-readable name for the task.
     :param sample_rate: The rate at which to sample data from the Modbus server.
+        Defaults to 10 Hz, or to the stream rate when that is higher.
     :param stream_rate: The rate at which acquired data will be streamed to the Synnax
         cluster.
+        Must be at most the sample rate. Defaults to 5 Hz, or to the sample rate when
+        that is lower.
     :param data_saving_disabled: Whether to only stream data for real-time consumption
         instead of saving it permanently within Synnax.
     :param auto_start: Whether to start the task automatically when it is created.
@@ -58,8 +61,8 @@ class ReadTask(
         *,
         device: server.Key | None = None,
         name: str = "",
-        sample_rate: CrudeRate = 10,
-        stream_rate: CrudeRate = 5,
+        sample_rate: CrudeRate | None = None,
+        stream_rate: CrudeRate | None = None,
         data_saving_disabled: bool = False,
         auto_start: bool = False,
         channels: Sequence[ReadChannel] | None = None,
@@ -68,8 +71,7 @@ class ReadTask(
             return
         self.config = ReadConfig(
             device=device,
-            sample_rate=Rate(sample_rate),
-            stream_rate=Rate(stream_rate),
+            **task.given_rates(sample_rate, stream_rate),
             data_saving_disabled=data_saving_disabled,
             auto_start=auto_start,
             channels=list(channels) if channels is not None else [],

@@ -252,6 +252,7 @@ func (s *Service) readServiceConfig(
 			return s.reconcileRead(ctx, tx, cfg.Instrumentation, c)
 		},
 		ValidateEntry: validateRead,
+		ValidateSave:  (*ReadConfig).ValidateSave,
 	}
 }
 

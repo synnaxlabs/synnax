@@ -250,6 +250,7 @@ func (s *Service) readServiceConfig(
 		HashedTables:  append(server.HashedTables(), scale.HashedTables()...),
 		UpgradeEntry:  fitRead,
 		ValidateEntry: validateReadConfig,
+		ValidateSave:  (*ReadConfig).ValidateSave,
 	}
 }
 

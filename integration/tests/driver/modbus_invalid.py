@@ -23,7 +23,6 @@ from framework.utils import create_channel
 from tests.driver.simulator_case import SimulatorCase
 from tests.driver.task import (
     assert_create_refused,
-    assert_deploy_fails,
     assert_duplicate_channel_rejected,
     assert_start_rejected,
 )
@@ -35,7 +34,7 @@ class ModbusInvalidConfig(SimulatorCase):
     Tests (run sequentially):
         1. Nonexistent server — server key that doesn't exist.
         2. Zero stream rate — the Core refuses it.
-        3. Invalid rates — sample rate less than stream rate.
+        3. Invalid rates — stream rate above the sample rate, refused on the save.
         4. Nonexistent channel key — Synnax channel that doesn't exist.
         5. Invalid address — register address the server doesn't serve.
         6. Duplicate channel — two tasks using the same channel.
@@ -86,10 +85,8 @@ class ModbusInvalidConfig(SimulatorCase):
         self.log(f"  Correctly refused (zero stream rate): {message}")
 
     def test_invalid_rates(self) -> None:
-        """Start a read task with sample rate less than stream rate.
-
-        The driver validates the rate relation when the task deploys.
-        """
+        """Save a read task with a stream rate above the sample rate. The save is
+        refused."""
         self.log("Testing: Invalid rates (sample_rate < stream_rate)")
         task = self._read_task(
             "Modbus Invalid Rate Test",
@@ -97,7 +94,11 @@ class ModbusInvalidConfig(SimulatorCase):
             sample_rate=10 * sy.Rate.HZ,
             stream_rate=100 * sy.Rate.HZ,
         )
-        assert_deploy_fails(self, task, "invalid rates")
+        message = assert_create_refused(self.client, task, "invalid rates")
+        assert "stream_rate: must be less than or equal to" in message, (
+            f"Refusal should name the stream rate, got {message!r}"
+        )
+        self.log(f"  Correctly refused (invalid rates): {message}")
 
     def test_nonexistent_channel_key(self) -> None:
         """Save a read task with a Synnax channel key that doesn't exist. Configure

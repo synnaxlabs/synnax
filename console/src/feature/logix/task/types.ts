@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { logix, rack, type task } from "@synnaxlabs/client";
+import { logix, rack, task } from "@synnaxlabs/client";
 import * as z from "zod";
 
 import { Task } from "@/platform/task";
@@ -73,7 +73,7 @@ export const deployReadConfigZ = logix.readConfigZ
     sampleRate: z.number().positive().max(10000),
     streamRate: z.number().positive().max(10000),
   })
-  .check(Task.validateStreamRate);
+  .check(task.validateReadConfigStreamRate);
 
 export const READ_SCHEMAS = {
   type: z.literal(READ_TYPE),

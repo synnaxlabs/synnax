@@ -29,6 +29,7 @@ import (
 
 const (
 	validateImportPath = "github.com/synnaxlabs/x/validate"
+	defaultsImportPath = "github.com/synnaxlabs/x/defaults"
 	strconvImportPath  = "strconv"
 	regexpImportPath   = "regexp"
 	msgpackImportPath  = "github.com/vmihailenco/msgpack/v5"

@@ -53,3 +53,20 @@ describe("readConfigZ samples per read", () => {
     expect(opcua.readConfigZ.safeParse(config(0)).success).toBe(true);
   });
 });
+
+describe("readConfigZ rates", () => {
+  it.each([
+    ["neither rate", {}, 50, 25],
+    ["a sample rate below the default stream rate", { sampleRate: 2 }, 2, 2],
+    ["a sample rate above the default stream rate", { sampleRate: 100 }, 100, 25],
+    ["a stream rate above the default sample rate", { streamRate: 80 }, 80, 80],
+    ["a stream rate below the default sample rate", { streamRate: 1 }, 50, 1],
+    ["equal rates", { sampleRate: 2, streamRate: 2 }, 2, 2],
+    ["a stored pair that conflicts", { sampleRate: 2, streamRate: 40 }, 2, 40],
+  ])(
+    "should move only an absent default for %s",
+    (_, rates, sampleRate, streamRate) => {
+      expect(opcua.readConfigZ.parse(rates)).toMatchObject({ sampleRate, streamRate });
+    },
+  );
+});

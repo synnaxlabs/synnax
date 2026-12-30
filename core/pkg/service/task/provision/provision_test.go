@@ -260,6 +260,13 @@ func keyAt(t task.Task, entryKey string, path ...string) channel.Key {
 	return 0
 }
 
+var refusedRates = SatisfyAll(
+	MatchError(validate.ErrValidation),
+	MatchError(ContainSubstring(
+		"config.stream_rate: must be less than or equal to the sample rate",
+	)),
+)
+
 var _ = Describe("Service", func() {
 	Describe("NewService", func() {
 		DescribeTable("Should refuse a config with no", func(
@@ -392,6 +399,18 @@ var _ = Describe("Service", func() {
 			))
 		})
 
+		It("Should refuse a stream rate above the sample rate and make nothing", func(
+			ctx SpecContext,
+		) {
+			id := newIdentifier()
+			t := readTask(createDevice(ctx, id), analog("a", "AIN0"))
+			t.Config["sample_rate"], t.Config["stream_rate"] = 2, 5
+			Expect(create(ctx, &t)).To(refusedRates)
+			Expect(countNamed(ctx, id+"_AIN0")).To(BeZero())
+			Expect(tasks.NewRetrieve().Where(task.MatchNames(t.Name)).Exists(ctx, db)).
+				To(BeFalse())
+		})
+
 		It("Should deploy on a device with no identifier when it makes no name", func(
 			ctx SpecContext,
 		) {
@@ -444,6 +463,64 @@ var _ = Describe("Service", func() {
 			))
 			Expect(keyAt(after, "a", "channel")).To(Equal(before.Key()))
 			Expect(retrieveChannel(ctx, before.Key())).To(Equal(before))
+		})
+
+		It(
+			"Should refuse an edit that puts the stream rate above the sample rate",
+			func(
+				ctx SpecContext,
+			) {
+				t := readTask(dev, analog("a", "AIN0"))
+				Expect(create(ctx, &t)).To(Succeed())
+				Expect(apply(
+					ctx,
+					t.Key,
+					setAt([]entry{analog("b", "AIN2")}, "channels"),
+					setAt(2, "sample_rate"),
+					setAt(5, "stream_rate"),
+				)).Error().To(refusedRates)
+				Expect(countNamed(ctx, id+"_AIN2")).To(BeZero())
+			},
+		)
+
+		It("Should make the channels of a task that an older Core stored with a "+
+			"stream rate above its sample rate", func(ctx SpecContext) {
+			t := readTask(dev, analog("a", "AIN0"))
+			Expect(create(ctx, &t)).To(Succeed())
+			older := func(entries ...entry) {
+				GinkgoHelper()
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					rec, err := labjackSvc.Read.Convert(
+						ctx, tx, t.Key, t.Name, msgpack.EncodedJSON{
+							"device":      dev.String(),
+							"channels":    entries,
+							"sample_rate": 2,
+							"stream_rate": 5,
+						},
+					)
+					if err != nil {
+						return err
+					}
+					return rec.Write(ctx, tx)
+				})).To(Succeed())
+			}
+			older(analog("a", "AIN0", entry{"channel": keyAt(t, "a", "channel")}))
+			Expect(apply(ctx, t.Key)).Error().ToNot(HaveOccurred())
+			older(analog("b", "AIN2"))
+			after := MustSucceed(apply(ctx, t.Key))
+			Expect(retrieveChannel(ctx, keyAt(after, "b", "channel")).Name).
+				To(Equal(id + "_AIN2"))
+			Expect(after.Config).To(SatisfyAll(
+				HaveKeyWithValue("sample_rate", BeNumerically("==", 2)),
+				HaveKeyWithValue("stream_rate", BeNumerically("==", 5)),
+			))
+			Expect(apply(
+				ctx,
+				t.Key,
+				setAt([]entry{analog("c", "AIN4")}, "channels"),
+				setAt(4, "stream_rate"),
+			)).Error().To(refusedRates)
+			Expect(countNamed(ctx, id+"_AIN4")).To(BeZero())
 		})
 
 		It("Should make a new channel for an entry that is added again", func(

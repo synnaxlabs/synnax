@@ -7,13 +7,27 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel, task } from "@synnaxlabs/client";
+import { type channel, task } from "@synnaxlabs/client";
 import type { Task } from "@synnaxlabs/pluto";
 import { deep, errors } from "@synnaxlabs/x";
 import * as z from "zod";
 
 /** The values of a form over a task with the schemas S. */
 export type Values<S extends task.Schemas = task.Schemas> = z.infer<Task.FormSchema<S>>;
+
+/** A rule on fields of a config that the Core checks together on each save. */
+export interface SaveRule<Config = any> {
+  /** The path of each field in the config. */
+  paths: string[];
+  check: (ctx: z.core.ParsePayload<Config>) => void;
+}
+
+/** The rule of the two rates of a read task. */
+export const READ_RATES: SaveRule<Pick<task.ReadConfig, "sampleRate" | "streamRate">> =
+  {
+    paths: ["sampleRate", "streamRate"],
+    check: task.validateReadConfigStreamRate,
+  };
 
 /** The path to the values of any task form. */
 export const formPath = deep.path<Values>();
@@ -286,24 +300,3 @@ export const validateWriteChannels =
       }
     });
   };
-
-interface ConfigWithSampleRateAndStreamRate {
-  sampleRate: number;
-  streamRate: number;
-}
-export const validateStreamRate = (
-  ctx: z.core.ParsePayload<ConfigWithSampleRateAndStreamRate>,
-) => {
-  const {
-    value: { sampleRate, streamRate },
-    issues,
-  } = ctx;
-  if (sampleRate < streamRate)
-    issues.push({
-      continue: true,
-      code: "custom",
-      message: "Stream rate must be less than or equal to the sample rate",
-      path: ["streamRate"],
-      input: { sampleRate, streamRate },
-    });
-};

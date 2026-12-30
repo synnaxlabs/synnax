@@ -106,3 +106,70 @@ func goSamplesPerRead(t resolution.Type, data *templateData) *samplesPerReadData
 	}
 	return d
 }
+
+// atMostData is the template view of an lte rule on a field of a struct.
+type atMostData struct {
+	// Field and Max are the Go names of the field and of the field that bounds it.
+	Field, Max string
+	// Bounds are the conditions of the min, gt, and max rules of both fields. A default
+	// moves only to a value that meets them, so a value out of its own bounds gives no
+	// second error on the other field.
+	Bounds []boundData
+	// Type is the Go type of both fields.
+	Type string
+	// JSONName and Message are the error path and the message of the rule. JSONMax is
+	// the path of the field that bounds it.
+	JSONName, JSONMax, Message string
+}
+
+// boundData is a condition of the form `value Op Value`.
+type boundData struct {
+	Op, Value string
+}
+
+// numberBounds returns the conditions of the min, gt, and max rules of fields, each
+// once.
+func numberBounds(data *templateData, fields ...resolution.Field) []boundData {
+	var bounds []boundData
+	for _, field := range fields {
+		rules := validation.FieldRules(field, data.table)
+		if rules.Min != nil {
+			bounds = append(bounds, boundData{">=", numberLiteral(rules.Min)})
+		}
+		if rules.GT != nil {
+			bounds = append(bounds, boundData{">", numberLiteral(rules.GT)})
+		}
+		if rules.Max != nil {
+			bounds = append(bounds, boundData{"<=", numberLiteral(rules.Max)})
+		}
+	}
+	return lo.Uniq(bounds)
+}
+
+// goAtMosts returns the view of rules, which are lte rules on the fields of the struct
+// t, inherited fields included.
+func goAtMosts(
+	t resolution.Type,
+	rules []validation.AtMost,
+	data *templateData,
+) []atMostData {
+	if len(rules) == 0 {
+		return nil
+	}
+	fields := lo.KeyBy(
+		resolution.UnifiedFields(t, data.table),
+		func(f resolution.Field) string { return f.Name },
+	)
+	return lo.Map(rules, func(rule validation.AtMost, _ int) atMostData {
+		field, bound := fields[rule.Field], fields[rule.Max]
+		return atMostData{
+			Field:    naming.GetFieldName(field),
+			Max:      naming.GetFieldName(bound),
+			Bounds:   numberBounds(data, field, bound),
+			Type:     data.resolver.ResolveTypeRef(field.Type, data.ctx),
+			JSONName: field.Name,
+			JSONMax:  bound.Name,
+			Message:  rule.Message(),
+		}
+	})
+}

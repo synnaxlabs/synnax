@@ -1552,13 +1552,40 @@ TEST(BaseReadTaskConfigTest, testNegativeStreamRate) {
     ASSERT_MATCHES(p.error(), x::errors::VALIDATION);
 }
 
-/// @brief it should return validation error when sample_rate is less than stream_rate.
+/// @brief it should reject a stream rate above the sample rate on the stream rate.
 TEST(BaseReadTaskConfigTest, testSampleRateLessThanStreamRate) {
     const x::json::json j{{"sample_rate", 25.0}, {"stream_rate", 50.0}};
 
     auto p = x::json::Parser(j);
-    [[maybe_unused]] auto _ = BaseReadTaskConfig(p);
+    const auto cfg = BaseReadTaskConfig(p);
     ASSERT_MATCHES(p.error(), x::errors::VALIDATION);
+    EXPECT_TRUE(p.field_has_err("stream_rate"));
+    EXPECT_FALSE(p.field_has_err("sample_rate"));
+    EXPECT_EQ(cfg.sample_rate, x::telem::Rate(25));
+    EXPECT_EQ(cfg.stream_rate, x::telem::Rate(50));
+}
+
+/// @brief it should move only the default of a rate that is absent.
+TEST(BaseReadTaskConfigTest, testFitsAbsentRate) {
+    struct Case {
+        x::json::json config;
+        double sample_rate, stream_rate;
+    };
+    const std::vector<Case> cases{
+        {x::json::json::object(), 10, 5},
+        {{{"sample_rate", 2.0}}, 2, 2},
+        {{{"sample_rate", 100.0}}, 100, 5},
+        {{{"stream_rate", 50.0}}, 50, 50},
+        {{{"sample_rate", 2.0}, {"stream_rate", 2.0}}, 2, 2},
+    };
+    for (const auto &[config, sample_rate, stream_rate]: cases) {
+        SCOPED_TRACE(config.dump());
+        auto p = x::json::Parser(config);
+        const auto cfg = BaseReadTaskConfig(p);
+        ASSERT_NIL(p.error());
+        EXPECT_EQ(cfg.sample_rate, x::telem::Rate(sample_rate));
+        EXPECT_EQ(cfg.stream_rate, x::telem::Rate(stream_rate));
+    }
 }
 
 /// @brief it should refuse a sample rate too many times the stream rate.

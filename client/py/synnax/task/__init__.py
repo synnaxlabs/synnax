@@ -29,6 +29,7 @@ from synnax.task.client import (
     TareMixin,
     Task,
     assign_keys,
+    given_rates,
 )
 from synnax.task.types_gen import (
     TYPE_RESOURCE_ID,
@@ -82,6 +83,7 @@ __all__ = [
     "WhereInput",
     "assign_keys",
     "create",
+    "given_rates",
     "insert",
     "move",
     "remove",
