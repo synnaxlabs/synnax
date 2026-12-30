@@ -214,6 +214,7 @@ export interface Config<S extends object> {
 export const revertState = createAction("persist/revertState");
 export const clearState = createAction("persist/clearState");
 const flushState = createAction("persist/flush");
+const clearVault = createAction("persist/clearVault");
 /**
  * Replaces the swapped slices wholesale when the session context changes.
  * Dispatched by the persistence middleware, applied by a root reducer wrapper.
@@ -250,6 +251,7 @@ export type Action = ReturnType<
   | typeof revertState
   | typeof clearState
   | typeof flushState
+  | typeof clearVault
   | typeof hydrate
   | typeof beginSwap
   | typeof endSwap
@@ -612,7 +614,19 @@ class Engine<S extends object> {
   async clear(): Promise<void> {
     this.partitions.clear();
     await this.db.clear();
-    await this.vault?.clear();
+    await this.clearVault();
+  }
+
+  /**
+   * Delete every stored secret, also one that this run could not read.
+   * @throws {Error} if the vault refuses.
+   */
+  async clearVault(): Promise<void> {
+    try {
+      await this.vault?.clear();
+    } catch (err) {
+      throw new Error("failed to clear the secret store", { cause: err });
+    }
   }
 
   /**
@@ -826,6 +840,20 @@ export const flush = async (dispatch: (action: Action) => unknown): Promise<void
 };
 
 /**
+ * Deletes every secret from the secret store, also one that this run could not read,
+ * and resolves once they are gone. Clear them from the state first, or the next save
+ * stores them again. Outside the main window, and in a store without persistence, it
+ * does nothing.
+ * @throws {Error} if the secret store refuses.
+ */
+export const clearSecrets = async (
+  dispatch: (action: Action) => unknown,
+): Promise<void> => {
+  // The persisting middleware answers this action with its delete.
+  await dispatch(clearVault());
+};
+
+/**
  * Creates a middleware that persists the redux store state to the given engine after an
  * action is dispatched, and swaps the Core and project partitions when the (Core,
  * project) context changes: the outgoing context flushes under its own keys, the
@@ -922,6 +950,11 @@ const createMiddleware = <S extends object>(
         return persist(state, context).then((refused) => {
           if (refused != null) throw refused;
         });
+      } else if (type === clearVault.type) {
+        const cleared = queue.then(async () => await engine.clearVault());
+        // The caller gets the error.
+        queue = cleared.catch(() => {});
+        return cleared;
       } else if (type === purge.type) {
         const { payload } = action as PayloadAction<string>;
         queue = queue

@@ -50,6 +50,7 @@ describe("createStore in Synnax Desktop", () => {
   let db: MemoryKV;
   let keychain: Map<string, string>;
   let locked: boolean;
+  let unreadable: boolean;
   /** The number of keychain writes that succeed before the keychain locks. */
   let writesLeft: number;
   let onPersistError: ReturnType<typeof vi.fn<(error: Error) => void>>;
@@ -58,11 +59,13 @@ describe("createStore in Synnax Desktop", () => {
     db = new MemoryKV();
     keychain = new Map();
     locked = false;
+    unreadable = false;
     writesLeft = Infinity;
     onPersistError = vi.fn<(error: Error) => void>();
     mockIPC((cmd, args) => {
       if (!cmd.startsWith("keychain_")) return undefined;
       if (locked) throw new Error("the keychain is locked");
+      if (unreadable && cmd === "keychain_get") throw new Error("the read was denied");
       const { account, secret } = args as unknown as KeychainArgs;
       if (cmd === "keychain_get") return keychain.get(account) ?? null;
       if (cmd === "keychain_delete") return void keychain.delete(account);
@@ -84,6 +87,13 @@ describe("createStore in Synnax Desktop", () => {
 
   const flush = async (store: Session.Store): Promise<void> =>
     await Session.Persist.flush(store.dispatch);
+
+  /** Logs the machine out as an erase of all data does. */
+  const erase = async (store: Session.Store): Promise<void> => {
+    store.dispatch(Session.Account.clear());
+    await Session.Persist.clearSecrets(store.dispatch);
+    await flush(store);
+  };
 
   const readAccount = (store: Session.Store): Session.Account.SliceState =>
     Session.Account.selectSliceState(store.getState());
@@ -250,6 +260,37 @@ describe("createStore in Synnax Desktop", () => {
     blocked.dispatch(Session.Account.setAnalyticsAllowed(false));
     await flush(blocked);
     expect(readAccount(await createStore()).link).toEqual(LINK);
+  });
+
+  it("should erase a login that the launch could not read", async () => {
+    const store = await createStore();
+    store.dispatch(Session.Account.receive(RECEIVED));
+    await flush(store);
+    unreadable = true;
+    const blocked = await createStore();
+    unreadable = false;
+    await erase(blocked);
+    expect(keychain.size).toBe(0);
+  });
+
+  it("should delete the login and reject when an erase cannot read the keychain", async () => {
+    const store = await createStore();
+    store.dispatch(Session.Account.link({ ...LINK, analyticsAllowed: true }));
+    await flush(store);
+    unreadable = true;
+    const blocked = await createStore();
+    await expect(erase(blocked)).rejects.toThrow("failed to clear the secret store");
+    expect(keychain.size).toBe(0);
+  });
+
+  it("should erase the login of an earlier release from every slot of the file", async () => {
+    writeShippedFile({ link: LINK });
+    locked = true;
+    const store = await createStore();
+    locked = false;
+    await erase(store);
+    expect(readFile()).not.toContain(LINK.secret);
+    expect(keychain.size).toBe(0);
   });
 
   it("should save the rest of the state and try again after a refused write", async () => {

@@ -48,6 +48,8 @@ export const useReset = (): (() => void) => {
       const { link } = Session.Account.selectSliceState(store.getState());
       if (link != null) await portal.unlink(link.secret).catch(console.error);
       store.dispatch(Session.Account.clear());
+      // A launch that could not read the keychain does not know of the login in it.
+      await Session.Persist.clearSecrets(store.dispatch);
       // The restart drops any change still waiting on the debounce.
       await Session.Persist.flush(store.dispatch);
       await reset();
