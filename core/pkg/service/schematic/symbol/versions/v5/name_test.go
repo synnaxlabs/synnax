@@ -20,7 +20,13 @@ var _ = DescribeNameMigration(
 	v5.NameMigration,
 	"Symbol",
 	func(name string) *v5.Symbol {
-		return &v5.Symbol{Key: uuid.New(), Name: name}
+		return &v5.Symbol{
+			Key:  uuid.New(),
+			Name: name,
+			Data: v5.Spec{
+				Drawing: v5.Drawing{Variant: v5.SVGDrawing{Markup: "<svg/>"}},
+			},
+		}
 	},
 	func(e *v5.Symbol) string { return e.Name },
 )
