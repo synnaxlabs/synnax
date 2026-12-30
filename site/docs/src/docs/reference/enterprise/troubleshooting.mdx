@@ -487,9 +487,10 @@ document that it cannot read, the log of the Core has the line
 Make sure that the Core computer can open the `issuer` URL plus
 `/.well-known/openid-configuration`, and that the `issuer` value in that document is the
 same as `issuer` in the configuration file. When the login card opens, the Core reads
-the document again, at most once every 30 seconds. Thus open the card again after a few
-seconds. If the log has no such line, check that the Core reads the file with
-`oidc-providers`, that you restarted it, and that `--auth-methods` includes `oidc`.
+the document again, at most once every 30 seconds. Thus wait 30 seconds, open the card,
+and open it again after a few seconds. If the log has no such line, check that the Core
+reads the file with `oidc-providers`, that you restarted it, and that `--auth-methods`
+includes `oidc`.
 
 </Problem.Fix>
 </Problem.Body>
