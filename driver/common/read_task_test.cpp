@@ -206,7 +206,7 @@ class RefusingFactory final : public pipeline::WriterFactory {
 public:
     std::atomic<bool> allowed = false;
 
-    explicit RefusingFactory(x::errors::Error err): err(std::move(err)) {}
+    explicit RefusingFactory(const x::errors::Error &err): err(err) {}
 
     std::pair<std::unique_ptr<pipeline::Writer>, x::errors::Error> open_writer(
         const synnax::framer::WriterConfig &config,
