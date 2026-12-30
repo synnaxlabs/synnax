@@ -210,6 +210,21 @@ func (s *Symbol) Field(name string) *Symbol {
 	return s.Parent.FindChild(FieldName(s.Name, name))
 }
 
+// Values returns the symbols that hold the value of s: each field of the struct that s
+// holds, or s itself when it holds none.
+func (s *Symbol) Values() []*Symbol {
+	if !s.HoldsStruct() {
+		return []*Symbol{s}
+	}
+	var fields []*Symbol
+	for _, f := range s.Struct.Type.Inputs {
+		if field := s.Field(f.Name); field != nil {
+			fields = append(fields, field)
+		}
+	}
+	return fields
+}
+
 // IsField reports whether s is a field of the struct that a variable or parameter
 // holds.
 func (s *Symbol) IsField() bool {

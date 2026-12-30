@@ -500,7 +500,7 @@ func synthReadsChannel[T antlr.ParserRuleContext](
 	for _, pe := range parser.CollectNamedPrimaries(expr, ctx.FmtStrings) {
 		n := parser.PrimaryName(pe)
 		if ref, err := synth.ResolveName(ctx, n); err == nil &&
-			ref.IsReactive() {
+			slices.ContainsFunc(ref.Values(), (*symbol.Symbol).IsReactive) {
 			return true
 		}
 	}

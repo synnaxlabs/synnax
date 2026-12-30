@@ -1343,7 +1343,8 @@ func readsChannel[T antlr.ParserRuleContext](
 	}
 	for _, primary := range parser.CollectNamedPrimaries(expr, ctx.FmtStrings) {
 		sym, err := ctx.Scope.ResolveName(ctx, parser.PrimaryName(primary))
-		if err == nil && sym.Type.Kind == types.KindChan {
+		if err == nil && (sym.Type.Kind == types.KindChan ||
+			slices.ContainsFunc(sym.Values(), isExprReadVar)) {
 			return true
 		}
 	}
@@ -3592,13 +3593,18 @@ func headVarReads[T antlr.ParserRuleContext](
 	var nodes []*ir.Node
 	for _, arg := range symbol.FunctionArguments(fn) {
 		for _, pe := range parser.CollectNamedPrimaries(arg.Expr, ctx.FmtStrings) {
-			sym, err := ctx.Scope.ResolveName(ctx, parser.PrimaryName(pe))
-			if err != nil || !isExprReadVar(sym) {
+			named, err := ctx.Scope.ResolveName(ctx, parser.PrimaryName(pe))
+			if err != nil {
 				continue
 			}
-			rn := shell.varNodes[sym].readNode(sym)
-			if rn != nil && !slices.Contains(nodes, rn) {
-				nodes = append(nodes, rn)
+			for _, sym := range named.Values() {
+				if !isExprReadVar(sym) {
+					continue
+				}
+				rn := shell.varNodes[sym].readNode(sym)
+				if rn != nil && !slices.Contains(nodes, rn) {
+					nodes = append(nodes, rn)
+				}
 			}
 		}
 	}
