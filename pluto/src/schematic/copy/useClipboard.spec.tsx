@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { schematic } from "@synnaxlabs/client";
+import { schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uuid, xy } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
@@ -163,7 +163,7 @@ describe("useClipboard", () => {
       bends: [],
       segments: [],
       strokeWidth: 2,
-      label: { text: "", hidden: false, level: "small", positions: [] },
+      label: schematic.pipeEdgeConfigZ.parse({ variant: "pipe" }).label,
     });
     // Centroid of n1 (0,0) and n2 (100,100) = (50,50).
     expect(payload.anchor).toEqual({ x: 50, y: 50 });
