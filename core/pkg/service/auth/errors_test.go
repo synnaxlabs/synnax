@@ -25,6 +25,7 @@ var _ = Describe("Errors", func() {
 			Expect(codec.Decode(pld)).To(MatchError(err))
 		},
 		Entry("InvalidCredentials", auth.ErrInvalidCredentials),
+		Entry("AccountUnlinked", auth.ErrAccountUnlinked),
 		Entry("MissingCredentials", auth.ErrMissingCredentials),
 		Entry("RepeatedUsername", auth.ErrRepeatedUsername),
 		Entry("PasswordExists", auth.ErrPasswordExists),

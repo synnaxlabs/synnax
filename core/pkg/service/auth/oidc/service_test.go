@@ -122,9 +122,10 @@ var _ = Describe("Service", func() {
 		cfg := oidc.ServiceConfig{
 			DB: DeferClose(gorp.Wrap(memkv.New())),
 			Providers: []oidc.Provider{{
-				Name:     "idp",
-				Issuer:   provider.Issuer(),
-				ClientID: testutil.ClientID,
+				Name:                "idp",
+				Issuer:              provider.Issuer(),
+				ClientID:            testutil.ClientID,
+				UserCreationEnabled: true,
 			}},
 		}
 		cfg.User, cfg.NewUserRole = openUsers(ctx, cfg.DB)
@@ -134,15 +135,15 @@ var _ = Describe("Service", func() {
 		svc = open(
 			ctx,
 			oidc.Provider{
-				Name:     "idp",
-				Issuer:   provider.Issuer(),
-				ClientID: testutil.ClientID,
+				Name:                "idp",
+				Issuer:              provider.Issuer(),
+				ClientID:            testutil.ClientID,
+				UserCreationEnabled: true,
 			},
 			oidc.Provider{
-				Name:                 "closed",
-				Issuer:               provider.Issuer(),
-				ClientID:             testutil.ClientID,
-				UserCreationDisabled: true,
+				Name:     "closed",
+				Issuer:   provider.Issuer(),
+				ClientID: testutil.ClientID,
 			},
 		)
 	})
@@ -578,7 +579,7 @@ var _ = Describe("Service", func() {
 			first := MustSucceed(logIn(svc, ctx, "idp", sub))
 			Expect(logIn(svc, ctx, "idp", sub)).To(Equal(first))
 		})
-		It("Should log in a linked account when user creation is off", func(
+		It("Should log in a linked account by default", func(
 			ctx SpecContext,
 		) {
 			subject := createUser(ctx)
@@ -591,12 +592,12 @@ var _ = Describe("Service", func() {
 				Credential: l.Key,
 			}))
 		})
-		It("Should refuse an unlinked account when user creation is off", func(
+		It("Should refuse an unlinked account by default", func(
 			ctx SpecContext,
 		) {
 			sub := uuid.New().String()
 			Expect(logIn(svc, ctx, "closed", sub)).Error().
-				To(MatchError(auth.ErrInvalidCredentials))
+				To(MatchError(auth.ErrAccountUnlinked))
 			Expect(svc.NewRetrieve().Where(oidc.MatchAccounts(sub)).Exists(ctx, db)).
 				To(BeFalse())
 		})
