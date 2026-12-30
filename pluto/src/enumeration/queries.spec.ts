@@ -154,9 +154,13 @@ describe("queries", () => {
       const entries = [{ key: "off", value: 0, name: "Off", abnormal: false }];
       const { result } = renderHook(
         () =>
-          Enumeration.useCreateForm({ query: null, initialValues: { name, entries } }),
+          Enumeration.useCreateForm({
+            query: null,
+            initialValues: { name: "", entries },
+          }),
         { wrapper },
       );
+      act(() => result.current.form.set(Enumeration.createFormPath.name, name));
       return result;
     };
 

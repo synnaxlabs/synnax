@@ -134,6 +134,7 @@ class Client:
         self,
         *,
         key: Key,
+        handle: filter.StringInput = ...,
         name: filter.StringInput = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
@@ -149,6 +150,7 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         name: str,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
@@ -164,6 +166,23 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: str,
+        name: filter.StringInput = ...,
+        and_: list[WhereInput] = ...,
+        or_: list[WhereInput] = ...,
+        not_: WhereInput = ...,
+        where: Where | None = ...,
+        search_term: str = ...,
+        include_uses: bool = ...,
+        one: bool = ...,
+    ) -> Certificate: ...
+
+    @overload
+    def retrieve(
+        self,
+        *,
+        key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         name: filter.StringInput = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
@@ -180,6 +199,7 @@ class Client:
         self,
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
+        handle: list[str] | filter.StringDict | filter.String = ...,
         name: list[str] | filter.StringDict | filter.String = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
@@ -212,9 +232,10 @@ class Client:
 
         Each filter field takes a value, a list of values, or an operator, and a
         certificate must match every field. A plain ``key``, by position or by keyword,
-        or a plain ``name`` returns one certificate.
+        or a plain ``handle`` or ``name`` returns one certificate.
 
         :param key: Keeps certificates with this key.
+        :param handle: Keeps certificates with this handle.
         :param name: Keeps certificates with this name.
         :param and_: Keeps certificates that match every filter in the list.
         :param or_: Keeps certificates that match any filter in the list.
@@ -232,9 +253,9 @@ class Client:
             IDs of the resources that use it and that the caller can read. Certificates
             come back with no uses when false.
         :param one: Returns one certificate for any filter.
-        :returns: One certificate for a plain ``key`` or ``name`` or when ``one`` is
-            set, otherwise a list of certificates. The list leaves out keys that no
-            certificate has.
+        :returns: One certificate for a plain ``key``, ``handle``, or ``name`` or when
+            ``one`` is set, otherwise a list of certificates. The list leaves out keys
+            that no certificate has.
         :raises NotFoundError: If one certificate is wanted and none matches.
         :raises MultipleFoundError: If one certificate is wanted and more than one
             matches.

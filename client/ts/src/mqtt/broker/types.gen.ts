@@ -216,7 +216,7 @@ const brokerZSchema = z.object({
   /** rack is the key of the rack that connects to the broker. */
   rack: rack.keyZ,
   /** name is a human-readable name for the broker. */
-  name: resource.nameZ.min(1, "Name is required"),
+  name: resource.nameZ,
   /**
    * address is the address of the broker. An address with no port takes 1883, or 8883
    * when the transport is TLS.

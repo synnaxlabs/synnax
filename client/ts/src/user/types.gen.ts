@@ -34,7 +34,7 @@ const userZSchema = z.object({
   /** key is the unique identifier for this user. */
   key: keyZ.default(uuid.create),
   /** name is the user's display name. */
-  name: resource.nameZ.min(1, "Name is required"),
+  name: resource.nameZ,
   /**
    * rootUser is true if this is a root/admin user with full system access. Root users
    * cannot be deleted.

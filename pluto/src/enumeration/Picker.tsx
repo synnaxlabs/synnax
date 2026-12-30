@@ -49,7 +49,8 @@ export const Picker = ({
   const prompt = useCreatePrompt();
   const handleCreate = (term: string): void => {
     const start = draft();
-    void prompt({ ...start, name: term === "" ? start.name : term }).then((created) => {
+    const name = term === "" ? start.name.trim() : term;
+    void prompt({ ...start, name }).then((created) => {
       if (created != null) onChange(created);
     });
   };

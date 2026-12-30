@@ -21,10 +21,13 @@ import (
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	secret "github.com/synnaxlabs/synnax/pkg/service/secret/versions/v1"
 	"github.com/synnaxlabs/x/errors"
+	handle "github.com/synnaxlabs/x/handle/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 )
 
-var validatePattern0 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
+var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
+
+var validatePattern1 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
 
 // Key is a unique identifier for a certificate.
 type Key = v0.Key
@@ -36,6 +39,9 @@ type Details = v0.Details
 type Base struct {
 	// Key is the unique identifier for this certificate.
 	Key Key `json:"key" msgpack:"key"`
+	// Handle names the certificate in files, links, and scripts. It is unique in the
+	// Core.
+	Handle handle.Handle `json:"handle" msgpack:"handle"`
 	// Name is a human-readable name for the certificate.
 	Name resource.Name `json:"name" msgpack:"name"`
 	// Uses are the resources that use the certificate and that the caller can read,
@@ -47,9 +53,11 @@ type Base struct {
 // schema constraints.
 func (b Base) Validate() error {
 	v := validate.New()
+	v.MaxLength("handle", b.Handle, 63)
+	v.Ternary("handle", !validatePattern0.MatchString(string(b.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", b.Name)
 	if b.Name != "" {
-		v.Ternary("name", !validatePattern0.MatchString(string(b.Name)), "Name must contain text and must not start or end with a space")
+		v.Ternary("name", !validatePattern1.MatchString(string(b.Name)), "Name must contain text and must not start or end with a space")
 	}
 	return v.Error()
 }

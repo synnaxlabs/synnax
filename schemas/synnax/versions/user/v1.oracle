@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/versions/resource/v0"
-import "schemas/synnax/versions/role/v0"
+import "schemas/synnax/versions/role/v1"
 
 Key = v0.Key
 

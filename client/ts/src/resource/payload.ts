@@ -12,6 +12,11 @@ import * as z from "zod";
 
 import { type Type, typeZ } from "@/resource/types.gen";
 
+/** Zod schema for {@link Name}. A form saves it without the whitespace at its ends. */
+export const nameZ = zod.trimmed(z.string().min(1, "Name is required"));
+/** The name that a person gives a record. */
+export type Name = z.infer<typeof nameZ>;
+
 /** Zod schema parsing a `"type:key"` string into an {@link ID}. */
 export const stringIDZ = z.string().transform((v, ctx) => {
   const [type, ...rest] = v.split(":");

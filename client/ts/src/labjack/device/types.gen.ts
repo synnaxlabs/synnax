@@ -133,7 +133,7 @@ const deviceZSchema = z.object({
   /** rack is the key of the rack the device is connected to. */
   rack: rack.keyZ,
   /** name is a human-readable name for the device. */
-  name: resource.nameZ.min(1, "Name is required"),
+  name: resource.nameZ,
   /** serial is the serial number of the device. */
   serial: z.uint32().refine((v) => v !== 0, "Serial is required"),
   /** connection is the connection the scanner last found the device on. */

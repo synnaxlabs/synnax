@@ -589,12 +589,19 @@ type Cell struct {
 	// visible sparkline at the left center, and centers any other content. A control
 	// fills its cell, so it has no place.
 	Align *spatial.LocationXY `json:"align,omitzero" msgpack:"align,omitempty"`
+	// Merge is the same for each cell of a merged cell. The cells that share it show as
+	// one cell when they fill a rectangle and only the first one has content. Else each
+	// one shows on its own.
+	Merge *string `json:"merge,omitzero" msgpack:"merge,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c Cell) Validate() error {
 	v := validate.New()
+	if c.Merge != nil {
+		v.NotEmptyString("merge", *c.Merge)
+	}
 	v.Exec(func() error { return validate.PathedError(c.Config.Validate(), "config") })
 	if c.FillColor != nil {
 		v.Exec(func() error { return validate.PathedError(c.FillColor.Validate(), "fill_color") })
