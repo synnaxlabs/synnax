@@ -379,7 +379,10 @@ describe("actions.Controller", () => {
         clock.advance(TimeSpan.seconds(1));
         await controller.dispatch("k", [set("a", 3)]);
         await controller.undo("k");
-        await expect(controller.undo("k")).rejects.toThrow(TooLargeError);
+        await expect(controller.undo("k")).rejects.toMatchObject({
+          droppedOthers: false,
+          othersLeft: false,
+        });
         expect(await controller.redo("k")).toBe(true);
         expect(docs.get("k")).toEqual({ values: { a: 3 } });
       });
@@ -390,7 +393,10 @@ describe("actions.Controller", () => {
         controller.recordEntry("k", [set("a", 5)], [set("a", 4)], ["a"], "first");
         controller.recordEntry("k", [set("a", 200)], [set("a", 5)], ["a"], "second");
         await controller.undo("k");
-        await expect(controller.redo("k")).rejects.toThrow(TooLargeError);
+        await expect(controller.redo("k")).rejects.toMatchObject({
+          droppedOthers: false,
+          othersLeft: false,
+        });
         expect(await controller.undo("k")).toBe(true);
         expect(docs.get("k")).toEqual({ values: { a: 4 } });
       });
