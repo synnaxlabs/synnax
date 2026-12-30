@@ -7,11 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, color, schematic } from "@synnaxlabs/client";
+import { type channel, color, DataType, schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { theme } from "@synnaxlabs/lyra/theme";
-import { border, color as xcolor, uuid } from "@synnaxlabs/x";
+import { border, color as xcolor, id, uuid } from "@synnaxlabs/x";
 import {
   act,
   render,
@@ -288,6 +288,65 @@ describe("Tank.Symbol named colors", () => {
     // The stroke resolving shows that the color library has loaded.
     await waitFor(() => expect(stroke(tank)).toBe("18, 52, 86, 1"));
     expect(fill(tank)).toBeUndefined();
+  });
+});
+
+describe("Tank units", () => {
+  const client = createTestClient();
+
+  it.each([
+    ["the unit that it names", "bar", "bar"],
+    ["the unit of its channel when it names none", "", "psi"],
+  ])("should draw its level in %s", async (_, units, shown) => {
+    const { key: channel } = await client.channels.create({
+      name: `tank_${id.create()}`,
+      dataType: DataType.FLOAT64,
+      virtual: true,
+      unit: "psi",
+    });
+    const drawn = vi.fn();
+    class UnitProbe extends aether.Leaf<typeof state> {
+      static readonly TYPE = StubScale.TYPE;
+      override schema = state;
+
+      override afterUpdate(): void {
+        const { bounds, telem, units } = this.state;
+        drawn({ bounds, telem, units });
+      }
+    }
+    const wrapper = await createAsyncSynnaxWrapper({
+      client,
+      additionalRegistry: { [UnitProbe.TYPE]: UnitProbe },
+    });
+    render(
+      <ReactFlowProvider>
+        <Haul.Provider>
+          <div data-id="t1">
+            <Tank.spec.Node
+              nodeKey="t1"
+              selected={false}
+              name=""
+              onNameChange={vi.fn()}
+              onConfigChange={vi.fn()}
+              config={schematic.tankNodeConfigZ.parse({
+                variant: "tank",
+                channel,
+                units,
+                bounds: { lower: 0, upper: 5 },
+              })}
+            />
+          </div>
+        </Haul.Provider>
+      </ReactFlowProvider>,
+      { wrapper },
+    );
+    await waitFor(() =>
+      expect(drawn).toHaveBeenLastCalledWith({
+        bounds: { lower: 0, upper: 5 },
+        telem: telem.streamChannelValue({ channel, rollingAverage: 1, units }),
+        units: shown,
+      }),
+    );
   });
 });
 
