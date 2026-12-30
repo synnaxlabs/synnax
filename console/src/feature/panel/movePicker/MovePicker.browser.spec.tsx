@@ -18,6 +18,7 @@ import {
   type RenderHookResult,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { describe, expect, it } from "vitest";
@@ -165,18 +166,18 @@ describe("MovePicker.use", () => {
   });
 
   it("should line New panel up with the panels above it", async () => {
-    const { destination } = await createHarness();
-    const boxOf = (text: string): DOMRect => {
-      const option = screen.getByText(text).closest('[role="option"]');
-      if (option == null) throw new Error(`no option ${text}`);
-      return option.getBoundingClientRect();
-    };
-    await screen.findByText(destination.name);
-    const above = boxOf(destination.name);
-    const pinned = boxOf("New panel");
-    expect(pinned.left).toBeCloseTo(above.left, 0);
-    expect(pinned.right).toBeCloseTo(above.right, 0);
-    expect(pinned.top - above.bottom).toBeLessThan(above.height);
+    await createHarness();
+    const pinned = (await screen.findByText("New panel"))
+      .closest('[role="option"]')
+      ?.getBoundingClientRect();
+    const last = within(screen.getByRole("listbox"))
+      .getAllByRole("option")
+      .at(-1)
+      ?.getBoundingClientRect();
+    if (pinned == null || last == null) throw new Error("no options");
+    expect(pinned.left).toBeCloseTo(last.left, 0);
+    expect(pinned.right).toBeCloseTo(last.right, 0);
+    expect(pinned.top - last.bottom).toBeLessThan(last.height);
   });
 
   it("should draw each panel's icon in its color", async () => {
