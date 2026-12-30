@@ -8,11 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { preloadOverview, renderOverview } from "@/feature/range/overview/testutil";
 import { createTestRange } from "@/platform/range/testutil";
+import { openSubmenu } from "@/testutil";
 
 const client = createTestClient();
 
@@ -21,10 +22,10 @@ await preloadOverview();
 describe("range/overview", () => {
   it("should offer no copy link in the more menu when links are disabled", async () => {
     const rng = await createTestRange(client);
-    // The exports fold into the More menu in a pane narrower than 56rem.
-    await renderOverview(rng.key, client, { width: "40rem" });
+    await renderOverview(rng.key);
     fireEvent.click(await screen.findByRole("button", { name: "More" }));
-    await screen.findByRole("menuitem", { name: "Download data" });
-    expect(screen.queryByRole("menuitem", { name: "Copy link" })).toBeNull();
+    const copy = within(await openSubmenu("Copy"));
+    expect(copy.getByText("Name")).toBeTruthy();
+    expect(copy.queryByText("Link")).toBeNull();
   });
 });

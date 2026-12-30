@@ -10,6 +10,7 @@
 export * from "@/platform/range/code";
 export * from "@/platform/range/FavoriteButton";
 export * from "@/platform/range/menu/ContextMenu";
+export { ParentDialog } from "@/platform/range/menu/Parent";
 export * from "@/platform/range/order";
 export * from "@/platform/range/stage";
 export * from "@/platform/range/useAddToNewPlot";

@@ -25,23 +25,16 @@ export interface RenderOverviewResult extends Omit<
   setTabResource: (rangeKey: ranger.Key) => Promise<void>;
 }
 
-export interface RenderOverviewOptions {
-  /** The width of the pane that holds the overview, as CSS. */
-  width?: string;
-}
-
 /** Renders the overview of the range in a tab, as the client `as` sees it. */
 export const renderOverview = async (
   rangeKey: ranger.Key,
   as: Synnax = client,
-  { width }: RenderOverviewOptions = {},
 ): Promise<RenderOverviewResult> => {
   const { setTabResource, ...rest } = await renderResourceTab({
     owner: client,
     client: as,
     tab: TAB,
     resource: ranger.resourceID(rangeKey),
-    width,
   });
   return {
     ...rest,

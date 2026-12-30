@@ -87,6 +87,30 @@ describe("Select.Single dialog body", () => {
     expect(c.queryByText(/^No results/)).toBeNull();
   });
 
+  it("should show no empty content under a fixed option in the list", () => {
+    const c = renderEmpty({
+      fixedItems: (
+        <Select.Item itemKey="stage" textValue="Stage">
+          Stage
+        </Select.Item>
+      ),
+    });
+    expect(c.getByText("Stage")).toBeTruthy();
+    expect(c.queryByText("No results found")).toBeNull();
+  });
+
+  it("should show the empty content above an option pinned in the footer", () => {
+    const c = renderEmpty({
+      footer: (
+        <Select.Item itemKey="none" textValue="No result">
+          No result
+        </Select.Item>
+      ),
+    });
+    expect(c.getByText("No result")).toBeTruthy();
+    expect(c.getByText("No results found")).toBeTruthy();
+  });
+
   it("should ignore spaces around a search term", () => {
     const c = renderEmpty({ onSearch: vi.fn(), emptyContent: "No results discovered" });
     const search = c.getByPlaceholderText("Search results...");
