@@ -392,15 +392,13 @@ var _ = Describe("CheckValue", func() {
 				AST:  aCtx.AST.TopLevelItem(1).FunctionDeclaration(),
 			})))
 		}
-		expr, diag := parser.ParseExpression(value)
-		Expect(diag).To(BeNil())
+		expr := MustSucceed(parser.ParseExpression(value))
 		return aCtx, structs.CheckValue(aCtx, decl, limit, expr)
 	}
 
 	DescribeTable("Should accept in a function",
 		func(ctx SpecContext, value string) {
-			aCtx, ok := check(ctx, value, true)
-			Expect(ok).To(BeTrue())
+			aCtx := MustBeOK(check(ctx, value, true))
 			Expect(aCtx.Diagnostics.Ok()).To(BeTrue(), aCtx.Diagnostics.String())
 			Expect(*aCtx.FieldValues).To(BeEmpty())
 		},
@@ -425,8 +423,7 @@ var _ = Describe("CheckValue", func() {
 	It("Should leave another value outside a function to the check of the reads", func(
 		ctx SpecContext,
 	) {
-		aCtx, ok := check(ctx, "a_pt * 2", false)
-		Expect(ok).To(BeTrue())
+		aCtx := MustBeOK(check(ctx, "a_pt * 2", false))
 		Expect(aCtx.Diagnostics.Ok()).To(BeTrue(), aCtx.Diagnostics.String())
 		Expect(*aCtx.FieldValues).To(HaveLen(1))
 		Expect((*aCtx.FieldValues)[0].Expr.GetText()).To(Equal("a_pt*2"))
