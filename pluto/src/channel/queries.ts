@@ -419,6 +419,7 @@ const createCalculation = async (
       primary: primary === 0 ? undefined : primary,
     });
   } catch (e) {
+    // The status shows each cause, so e as the cause would show the same text twice.
     if (PathError.matchExact(e) && deep.equal(e.path, ["calculations", "0"]))
       throw e.error;
     throw errors.fromUnknown(e);
