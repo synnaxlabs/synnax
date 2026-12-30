@@ -11,7 +11,7 @@ import { query } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Channel, Schematic } from "@synnaxlabs/pluto";
-import { unique } from "@synnaxlabs/x";
+import { unique, unit } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Category } from "@/feature/schematic/category";
@@ -38,10 +38,12 @@ export const TelemetryTab = ({ configs, total }: TabProps): ReactElement => {
   const { data } = Channel.useResultMultiple(
     channels.length === 0 ? null : query.keysRequest(channels),
   );
-  const dataTypes = new Map(data?.map(({ key, dataType }) => [key, dataType]));
+  const byKey = new Map(data?.map((ch) => [ch.key, ch]));
   const rates = Array.from(configs).flatMap(([key, base]) => {
-    const rate = Category.rateOf(base, (channel) => dataTypes.get(channel));
-    return rate == null ? [] : [{ key, base, rate }];
+    const rate = Category.rateOf(base, (channel) => byKey.get(channel)?.dataType);
+    if (rate == null) return [];
+    const recorded = byKey.get(rate.channel ?? 0)?.unit ?? "";
+    return [{ key, base, rate, units: unit.show(recorded, rate.units ?? "").unit }];
   });
   const specOf = useSpecOf([...configs.values()]);
   const readouts = Array.from(configs).flatMap(([key, base]) =>
@@ -50,7 +52,8 @@ export const TelemetryTab = ({ configs, total }: TabProps): ReactElement => {
   return (
     <Form.Sections x>
       {Array.from(
-        Map.groupBy(rates, (r) => r.rate.key),
+        // One number means two rates in two units, so each unit gets its own field.
+        Map.groupBy(rates, ({ rate, units }) => `${rate.key} ${units}`),
         ([key, items]) => (
           <Form.Section
             key={key}
@@ -59,6 +62,7 @@ export const TelemetryTab = ({ configs, total }: TabProps): ReactElement => {
           >
             <Schematic.Node.Form.NominalField
               value={MultiEdit.common(items.map(({ rate }) => rate.bounds.upper))}
+              units={items[0].units}
               onChange={(bounds) =>
                 change(
                   items.map(({ key, base, rate }) => ({
