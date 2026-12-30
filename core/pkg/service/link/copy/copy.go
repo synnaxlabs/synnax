@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
+	"github.com/synnaxlabs/synnax/pkg/service/link/copy/remote"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -93,6 +94,11 @@ type FactoryConfig struct {
 	//
 	// [OPTIONAL] - Defaults to 10 s.
 	SaveInterval telem.TimeSpan
+	// FollowInterval is how often a task that copies takes over what changed in the
+	// channels of its sources.
+	//
+	// [OPTIONAL] - Defaults to 5 s.
+	FollowInterval telem.TimeSpan
 	// Retry is the wait between two attempts to reach the other Core. Each field that
 	// it leaves zero keeps the value of engine.DefaultConfig.
 	//
@@ -103,7 +109,9 @@ type FactoryConfig struct {
 var (
 	_ config.Config[FactoryConfig] = FactoryConfig{}
 
-	defaultFactoryConfig = FactoryConfig{SaveInterval: 10 * telem.Second}
+	defaultFactoryConfig = FactoryConfig{
+		SaveInterval: 10 * telem.Second, FollowInterval: 5 * telem.Second,
+	}
 )
 
 // Override implements config.Config.
@@ -121,6 +129,7 @@ func (c FactoryConfig) Override(other FactoryConfig) FactoryConfig {
 	c.MetricsFolder = override.Nil(c.MetricsFolder, other.MetricsFolder)
 	c.IsMetric = override.Nil(c.IsMetric, other.IsMetric)
 	c.SaveInterval = override.Numeric(c.SaveInterval, other.SaveInterval)
+	c.FollowInterval = override.Numeric(c.FollowInterval, other.FollowInterval)
 	c.Retry = c.Retry.Override(other.Retry)
 	return c
 }
@@ -140,6 +149,7 @@ func (c FactoryConfig) Validate() error {
 	v.NotNil("metrics_folder", c.MetricsFolder)
 	v.NotNil("is_metric", c.IsMetric)
 	v.Positive("save_interval", c.SaveInterval)
+	v.Positive("follow_interval", c.FollowInterval)
 	return v.Error()
 }
 
@@ -279,9 +289,11 @@ func (f *Factory) Plan(ctx context.Context, cfg Config) (Plan, error) {
 		Exec(ctx, f.cfg.DB); err != nil {
 		return Plan{}, err
 	}
-	there := &there{link: f.cfg.Link, key: cfg.Link, here: f.cfg.ClusterKey}
-	defer there.close()
-	cluster, err := there.cluster(ctx)
+	there := &there{
+		Core: remote.NewCore(f.cfg.Link, cfg.Link), here: f.cfg.ClusterKey,
+	}
+	defer there.Close()
+	cluster, err := there.ClusterKey(ctx)
 	if err != nil {
 		return Plan{}, err
 	}
@@ -294,6 +306,9 @@ func (f *Factory) Plan(ctx context.Context, cfg Config) (Plan, error) {
 	}
 	p, err := f.cfg.newPlacement(ctx, cfg, l.Name)
 	if err != nil {
+		return Plan{}, err
+	}
+	if err = p.validate(); err != nil {
 		return Plan{}, err
 	}
 	unknown := p.here

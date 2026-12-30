@@ -12,18 +12,16 @@ package copy
 import (
 	"context"
 	"slices"
-	"sync"
 	"uuid"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
-	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
-	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/engine"
+	"github.com/synnaxlabs/synnax/pkg/service/link/copy/remote"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/writer"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -35,7 +33,6 @@ import (
 )
 
 const (
-	checkPath           = "/api/v1/connectivity/check"
 	channelRetrievePath = "/api/v1/channel/retrieve"
 	channelCreatePath   = "/api/v1/channel/create"
 	channelDispatchPath = "/api/v1/channel/dispatch"
@@ -51,9 +48,6 @@ const (
 
 // The messages of the routes of the other Core, with the fields that a copy uses.
 type (
-	checkResponse struct {
-		ClusterKey uuid.UUID `json:"cluster_key"`
-	}
 	thereChannel struct {
 		Key         channel.Key     `json:"key"`
 		Name        string          `json:"name"`
@@ -107,67 +101,14 @@ func (ch thereChannel) place() group.Sibling {
 	return at
 }
 
-// there calls the other Core of a link. It logs in for the first call, and again after
-// the session ended. It is safe for concurrent use.
+// there is the other Core of a link.
 type there struct {
-	link    *link.Service
-	key     link.Key
-	mu      sync.Mutex
-	session *link.Session
+	*remote.Core
 	// here is the cluster key of this Core.
 	here uuid.UUID
 }
 
 var _ engine.Remote = (*there)(nil)
-
-func (t *there) open(ctx context.Context) (*link.Session, error) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if t.session == nil {
-		session, err := t.link.Session(ctx, t.key)
-		if err != nil {
-			return nil, err
-		}
-		t.session = session
-	}
-	return t.session, nil
-}
-
-// check forgets session when err says that it ended.
-func (t *there) check(session *link.Session, err error) {
-	if !errors.IsAny(err, auth.ErrInvalidToken, auth.ErrExpiredToken) {
-		return
-	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if t.session == session {
-		t.session = nil
-	}
-}
-
-// close logs out.
-func (t *there) close() {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if t.session != nil {
-		t.session.Close()
-		t.session = nil
-	}
-}
-
-func (t *there) send[RQ, RS any](
-	ctx context.Context,
-	path string,
-	req RQ,
-) (res RS, err error) {
-	session, err := t.open(ctx)
-	if err != nil {
-		return res, err
-	}
-	res, err = session.Send[RQ, RS](ctx, path, req)
-	t.check(session, err)
-	return res, err
-}
 
 // Stream implements engine.Remote.
 func (t *there) Stream(
@@ -175,13 +116,7 @@ func (t *there) Stream(
 	path string,
 	codec http.Codec,
 ) (freighter.ClientStream[writer.Request, writer.Response], error) {
-	session, err := t.open(ctx)
-	if err != nil {
-		return nil, err
-	}
-	stream, err := session.Stream[writer.Request, writer.Response](ctx, path, codec)
-	t.check(session, err)
-	return stream, err
+	return t.Core.Stream[writer.Request, writer.Response](ctx, path, codec)
 }
 
 // TimesWithData implements engine.Remote.
@@ -190,7 +125,7 @@ func (t *there) TimesWithData(
 	key channel.Key,
 	tr telem.TimeRange,
 ) ([]telem.TimeRange, error) {
-	res, err := t.send[timesWithDataRequest, timesWithDataResponse](
+	res, err := t.Send[timesWithDataRequest, timesWithDataResponse](
 		ctx, timesWithDataPath, timesWithDataRequest{Key: key, Bounds: tr},
 	)
 	return res.TimeRanges, err
@@ -202,21 +137,15 @@ func (t *there) DeleteTimeRange(
 	keys channel.Keys,
 	tr telem.TimeRange,
 ) error {
-	_, err := t.send[deleteRequest, struct{}](
+	_, err := t.Send[deleteRequest, struct{}](
 		ctx, deletePath, deleteRequest{Keys: keys, Bounds: tr},
 	)
 	return err
 }
 
-// cluster returns the cluster key of the other Core.
-func (t *there) cluster(ctx context.Context) (uuid.UUID, error) {
-	res, err := t.send[struct{}, checkResponse](ctx, checkPath, struct{}{})
-	return res.ClusterKey, err
-}
-
 // copies returns the copies of the channels of this Core, by the key here.
 func (t *there) copies(ctx context.Context) (map[channel.Key]thereChannel, error) {
-	res, err := t.send[channelRetrieveRequest, channels](
+	res, err := t.Send[channelRetrieveRequest, channels](
 		ctx, channelRetrievePath, channelRetrieveRequest{OriginCore: &t.here},
 	)
 	if err != nil {
@@ -230,11 +159,11 @@ func (t *there) copies(ctx context.Context) (map[channel.Key]thereChannel, error
 
 // layout returns the projects and the folders of channels of the other Core.
 func (t *there) layout(ctx context.Context) (*layout, error) {
-	held, err := t.send[struct{}, projects](ctx, projectRetrievePath, struct{}{})
+	held, err := t.Send[struct{}, projects](ctx, projectRetrievePath, struct{}{})
 	if err != nil {
 		return nil, err
 	}
-	folders, err := t.send[groupRetrieveRequest, groups](
+	folders, err := t.Send[groupRetrieveRequest, groups](
 		ctx, groupRetrievePath, groupRetrieveRequest{Where: group.Where{
 			Scope: &filter.Set[resource.Type]{
 				In: []resource.Type{resource.TypeChannel},
@@ -256,7 +185,7 @@ func (t *there) siblings(
 	if len(in) > 0 {
 		where = append(where, channel.Where{Groups: in})
 	}
-	res, err := t.send[channelRetrieveRequest, channels](
+	res, err := t.Send[channelRetrieveRequest, channels](
 		ctx,
 		channelRetrievePath,
 		channelRetrieveRequest{Where: &channel.Where{Or: where}},
@@ -313,7 +242,7 @@ func (t *there) create(ctx context.Context, p *placement) error {
 	// there, by its key.
 	refused := make(map[uuid.UUID]TakenPath)
 	for _, made := range p.projects {
-		_, err := t.send[projects, projects](
+		_, err := t.Send[projects, projects](
 			ctx, projectCreatePath, projects{Projects: []project.Project{made}},
 		)
 		if err != nil && !errors.IsAny(err, validate.ErrValidation, access.ErrDenied) {
@@ -332,8 +261,10 @@ func (t *there) create(ctx context.Context, p *placement) error {
 			}
 			return !ok
 		})
-		if err := halve(open, func(part []group.Group) error {
-			_, err := t.send[groups, groups](ctx, groupCreatePath, groups{Groups: part})
+		if err := halve(open, func(g group.Group) uuid.UUID {
+			return inside(placeOf(g))
+		}, func(part []group.Group) error {
+			_, err := t.Send[groups, groups](ctx, groupCreatePath, groups{Groups: part})
 			return err
 		}, func(g group.Group, err error) {
 			refused[g.Key] = p.refusal(p.layout.path(placeOf(g)), err)
@@ -361,12 +292,14 @@ func (t *there) createChannels(
 	made []thereChannel,
 ) error {
 	for part := range slices.Chunk(made, createSize) {
-		if err := halve(part, func(part []thereChannel) error {
+		if err := halve(part, func(ch thereChannel) uuid.UUID {
+			return inside(ch.place())
+		}, func(part []thereChannel) error {
 			if p.unlicensed > 0 {
 				p.unlicensed += len(part)
 				return nil
 			}
-			if _, err := t.send[channels, channels](
+			if _, err := t.Send[channels, channels](
 				ctx, channelCreatePath, channels{Channels: part},
 			); err != nil {
 				return err
@@ -388,9 +321,12 @@ func (t *there) createChannels(
 }
 
 // halve sends items in one call. When the other Core refuses the call, halve sends each
-// half on its own, down to the items at fault, which go to refused.
+// half on its own, down to the items at fault, which go to refused. What the user of
+// the link lacks the right to make in a folder or a project, it lacks for each item
+// that has the same key in, so those need one call.
 func halve[T any](
 	items []T,
+	in func(T) uuid.UUID,
 	send func([]T) error,
 	refused func(T, error),
 ) error {
@@ -398,6 +334,21 @@ func halve[T any](
 		return nil
 	}
 	err := send(items)
+	if errors.Is(err, access.ErrDenied) {
+		places := lo.PartitionBy(items, in)
+		if len(places) == 1 {
+			for _, item := range items {
+				refused(item, err)
+			}
+			return nil
+		}
+		for _, part := range places {
+			if err = halve(part, in, send, refused); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
 	if err == nil || !errors.IsAny(err, validate.ErrValidation, license.ErrTooMany) {
 		return err
 	}
@@ -406,15 +357,16 @@ func halve[T any](
 		return nil
 	}
 	middle := len(items) / 2
-	if err = halve(items[:middle], send, refused); err != nil {
+	if err = halve(items[:middle], in, send, refused); err != nil {
 		return err
 	}
-	return halve(items[middle:], send, refused)
+	return halve(items[middle:], in, send, refused)
 }
 
 // update gives the copies the names that p plans, and the data type and the description
-// of their channels. A copy that does not differ gets no call. A name that the other
-// Core refuses goes to the taken paths of p.
+// of their channels. A copy that does not differ gets no call. A name or a description
+// that the other Core refuses goes to the taken paths of p. A data type that it refuses
+// is an error, since the copy cannot hold the samples then.
 func (t *there) update(
 	ctx context.Context,
 	p *placement,
@@ -424,7 +376,7 @@ func (t *there) update(
 		err := t.edit(ctx, r.held.Key, channel.NewRenameAction(
 			channel.RenamePayload{Name: r.name},
 		))
-		if err != nil && !errors.Is(err, validate.ErrValidation) {
+		if err != nil && !errors.IsAny(err, validate.ErrValidation, access.ErrDenied) {
 			return err
 		}
 		if err != nil {
@@ -449,8 +401,14 @@ func (t *there) update(
 		if len(edits) == 0 {
 			continue
 		}
-		if err := t.edit(ctx, held.Key, edits...); err != nil {
+		err := t.edit(ctx, held.Key, edits...)
+		if err != nil && (held.DataType != ch.DataType ||
+			!errors.IsAny(err, validate.ErrValidation, access.ErrDenied)) {
 			return err
+		}
+		if err != nil {
+			refusal := p.refusal(p.layout.path(held.place()), err)
+			p.take(refusal.Path, ch.Key(), refusal.Reason)
 		}
 	}
 	return nil
@@ -461,7 +419,7 @@ func (t *there) edit(
 	key channel.Key,
 	edits ...channel.Action,
 ) error {
-	_, err := t.send[channelDispatchRequest, struct{}](
+	_, err := t.Send[channelDispatchRequest, struct{}](
 		ctx, channelDispatchPath, channelDispatchRequest{Key: key, Actions: edits},
 	)
 	return err

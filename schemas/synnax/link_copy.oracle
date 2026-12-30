@@ -210,11 +210,15 @@ PlannedProject struct {
         @doc value """
             is the key of the project on the other Core. Absent when the start of the
             task creates the project, and for the Global tier when no person picked a
-            project for it.
+            project for it. The key of a project that is gone there, or that the user of
+            the link cannot see, stays until a person picks another one.
         """
     }
     name    string       {
-        @doc value "is the name of the project on the other Core, or Global."
+        @doc value """
+            is the name of the project on the other Core, or Global. For a project that
+            is gone there, it is the name on this Core.
+        """
     }
 
     @doc value "is where the copies of the channels of a project go."

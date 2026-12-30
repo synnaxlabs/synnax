@@ -115,69 +115,93 @@ func countGone(gone []string) string {
 	return strings.Join(counts, " and ")
 }
 
-// resolve returns the channels of this Core that sources copy. The Source nearest to a
-// channel applies to it. A Source of one channel fails when a copy of that channel is
-// not possible, and a wider one leaves such channels out. A Source of the metrics of
-// this Core fails too. It also returns the key of each channel of the Core.
+// found is what the sources of a task name on this Core.
+type found struct {
+	// here are the channels that the task copies.
+	here []copied
+	// stored holds the key of each channel of this Core.
+	stored channelSet
+	// refused says why no task can copy what a source names. The text for the metrics
+	// of this Core comes first, and each other one is for one channel.
+	refused []string
+}
+
+// validate returns the validation error for the refused channels of f, or nil.
+func (f found) validate() error {
+	if len(f.refused) == 0 {
+		return nil
+	}
+	return refuse(strings.Join(f.refused, " ") + " " + takeOut)
+}
+
+// takeOut is what a person does about a source that cannot be copied.
+const takeOut = "Take what cannot be copied out of the task."
+
+// resolve returns what sources name. The Source nearest to a channel applies to it. A
+// Source of one channel, or of the metrics of this Core, refuses what cannot be copied,
+// and a wider one leaves such channels out.
 func (c FactoryConfig) resolve(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	sources []Source,
-) ([]copied, channelSet, error) {
+) (found, error) {
 	byItem := make(map[resource.ID]Source, len(sources)+1)
 	for _, s := range sources {
 		byItem[itemID(s.Item)] = s
 	}
 	var (
-		resolved []copied
-		refused  []string
-		metrics  = c.MetricsFolder()
+		f       found
+		metrics = group.ResourceID(c.MetricsFolder())
 	)
 	// Each Core has metrics of the same names, so they would clash on the other one.
-	if s, named := byItem[group.ResourceID(metrics)]; named && !s.Excluded {
-		refused = append(refused, "The metrics of this Core stay on this Core.")
+	if s, named := byItem[metrics]; named && !s.Excluded {
+		f.refused = append(f.refused, "The metrics of this Core stay on this Core.")
 	}
-	byItem[group.ResourceID(metrics)] = Source{Excluded: true}
+	byItem[metrics] = Source{Excluded: true}
 	var stored []channel.Channel
 	if err := c.Channel.NewRetrieve().Entries(&stored).Exec(ctx, snap); err != nil {
-		return nil, nil, err
+		return found{}, err
 	}
 	paths, err := channel.Paths(ctx, snap, stored)
 	if err != nil {
-		return nil, nil, err
+		return found{}, err
 	}
 	for i, ch := range stored {
 		source, ok := channel.Nearest(byItem, ch, paths[i])
 		if !ok || source.Excluded {
 			continue
 		}
-		_, named := byItem[ch.ResourceID()]
-		switch {
-		case named && c.IsMetric(ch), slices.ContainsFunc(
-			paths[i].Folders, func(g group.Group) bool { return g.Key == metrics },
-		):
-			refused = append(refused, ch.Name+
-				" is a metric of this Core, and metrics stay on their Core.")
-		case named:
-			if ch.Virtual {
-				refused = append(refused, ch.Name+
-					" is virtual, so it has no stored samples.")
-			}
-			if !madeHere(ch, c.ClusterKey) {
-				refused = append(refused, ch.Name+
-					" is a copy of a channel of another Core. Copy it from that Core.")
-			}
-		case ch.Virtual || c.IsMetric(ch) || c.Channel.IsBuiltin(ch.Key()) ||
-			!madeHere(ch, c.ClusterKey):
-			continue
+		named := lo.HasKey(byItem, ch.ResourceID())
+		switch why := c.whyNot(ch, paths[i]); {
+		case why != "" && (named || c.isInMetrics(paths[i])):
+			f.refused = append(f.refused, ch.Name+why)
+		case why == "" && (named || !c.Channel.IsBuiltin(ch.Key())):
+			f.here = append(
+				f.here, copied{Channel: ch, path: paths[i], every: source.Every},
+			)
 		}
-		resolved = append(
-			resolved, copied{Channel: ch, path: paths[i], every: source.Every},
-		)
 	}
-	if len(refused) > 0 {
-		return nil, nil, refuse(strings.Join(refused, " ") +
-			" Take what cannot be copied out of the task.")
+	f.stored = set.New(channel.KeysFromChannels(stored)...)
+	return f, nil
+}
+
+// isInMetrics reports whether path is in the metrics folder of this Core.
+func (c FactoryConfig) isInMetrics(path channel.Path) bool {
+	return slices.ContainsFunc(path.Folders, func(g group.Group) bool {
+		return g.Key == c.MetricsFolder()
+	})
+}
+
+// whyNot returns why no task can copy ch, and nothing when one can.
+func (c FactoryConfig) whyNot(ch channel.Channel, path channel.Path) string {
+	switch {
+	case c.IsMetric(ch), c.isInMetrics(path):
+		return " is a metric of this Core, and metrics stay on their Core."
+	case ch.Virtual:
+		return " is virtual, so it has no stored samples."
+	case !madeHere(ch, c.ClusterKey):
+		return " is a copy of a channel of another Core. Copy it from that Core."
+	default:
+		return ""
 	}
-	return resolved, set.New(channel.KeysFromChannels(stored)...), nil
 }

@@ -110,6 +110,13 @@ var _ = Describe("Plan", func() {
 		GinkgoHelper()
 		return path(ctx, other, MustSucceed(here.copyOf(ctx, other, key)))
 	}
+	// newHere makes a channel here that holds 1, so a task looks again at the paths.
+	newHere := func(ctx context.Context, name string) channel.Keys {
+		GinkgoHelper()
+		added := here.channels(ctx, nil, name)
+		here.store(ctx, added, 1)
+		return added
+	}
 	statusIs := func(ctx context.Context, t task.Task, message, why string) {
 		GinkgoHelper()
 		Eventually(here.statusOf).WithArguments(ctx, t).
@@ -200,6 +207,22 @@ var _ = Describe("Plan", func() {
 			HaveField("Channels", HaveExactElements(keys[0])),
 			HaveField("Reason", ContainSubstring("Pick another project")),
 		))))
+	})
+
+	It("Should keep a picked project that is gone in the plan", func(
+		ctx SpecContext,
+	) {
+		here.channels(ctx, nil, "ambient")
+		cfg := wholeCore(line)
+		cfg.Projects = []linkcopy.ProjectPair{
+			{There: project.Key{7}}, {Project: &engine, There: project.Key{8}},
+		}
+		Expect(here.factory.Plan(ctx, cfg)).To(HaveField("Projects", ConsistOf(
+			linkcopy.PlannedProject{There: &project.Key{7}, Name: "Global"},
+			linkcopy.PlannedProject{
+				Project: &engine, There: &project.Key{8}, Name: "Engine 1.2",
+			},
+		)))
 	})
 
 	It("Should plan from nothing once a person deleted the progress", func(
@@ -322,6 +345,20 @@ var _ = Describe("Plan", func() {
 				"Global has this name at its top, so no project can use it."),
 		)
 
+		It("Should copy the channel once its folder here has a free name", func(
+			ctx SpecContext,
+		) {
+			newFolder(ctx, other, "Tanks", nil)
+			t := here.newTask(ctx, "Copy", wholeCore(line))
+			DeferCleanup(here.start(ctx, t))
+			statusIs(ctx, t, "1 path is not free on Core B", "Global has this name")
+			Expect(here.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return here.Group.NewWriter(tx).Rename(ctx, tanks, "Valves")
+			})).To(Succeed())
+			here.arrive(ctx, other, channel.Keys{p01}, 1, 2, 3)
+			Expect(pathOf(ctx, p01)).To(Equal("Engine 1.2.Valves.p_01"))
+		})
+
 		It("Should be one entry for every channel under it", func(ctx SpecContext) {
 			newChannel(ctx, other, channel.Channel{
 				Name: "Tanks", Project: new(newProject(ctx, other, "Engine 1.2")),
@@ -414,6 +451,11 @@ var _ = Describe("Plan", func() {
 		)
 		here.store(ctx, added, 5)
 		here.reopen(ctx)
+		Expect(here.factory.Plan(ctx, wholeCore(line))).To(HaveField(
+			"Projects", ContainElement(linkcopy.PlannedProject{
+				Project: &engine, There: held.Project, Name: "Engine 1.2",
+			}),
+		))
 		DeferCleanup(here.start(ctx, t))
 		here.arrive(ctx, other, added[1:], 5)
 		statusIs(ctx, t, "1 path is not free on Core B", "Pick another project")
@@ -426,23 +468,82 @@ var _ = Describe("Plan", func() {
 		ctx SpecContext,
 	) {
 		as := other.CreateUser(ctx)
-		for typ, actions := range map[resource.Type][]access.Action{
-			resource.TypeProject: {access.ActionRetrieve},
-			resource.TypeGroup:   {access.ActionRetrieve, access.ActionCreate},
-			resource.TypeChannel: access.AllActions,
-			resource.TypeFramer:  access.AllActions,
-		} {
+		grant := func(typ resource.Type, actions ...access.Action) {
+			GinkgoHelper()
 			MustSucceed(rbactestutil.Grant(
 				ctx, other.DB, other.RBAC, other.User, as, actions,
 				resource.ID{Type: typ},
 			))
 		}
+		grant(resource.TypeProject, access.ActionRetrieve)
+		grant(resource.TypeGroup, access.ActionRetrieve, access.ActionCreate)
+		grant(resource.TypeChannel, access.AllActions...)
+		grant(resource.TypeFramer, access.AllActions...)
+		p02 := here.channels(ctx, &tanks, "p_02")[0]
+		here.store(ctx, channel.Keys{p02}, 4)
 		ambient := here.channels(ctx, nil, "ambient")
 		here.store(ctx, ambient, 5)
 		t := here.newTask(ctx, "Copy", wholeCore(here.LinkAs(ctx, other, "Weak", as)))
 		DeferCleanup(here.start(ctx, t))
 		here.arrive(ctx, other, ambient, 5)
 		statusIs(ctx, t, "1 path is not free on Weak", "Weak refused it")
+
+		By("Leaving out a folder in a project that it cannot update")
+		newProject(ctx, other, "Engine 3")
+		Expect(here.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return here.Project.NewWriter(tx).Rename(ctx, engine, "Engine 3")
+		})).To(Succeed())
+		statusIs(ctx, t, "1 path is not free on Weak", "Engine 3.Tanks")
+		here.store(ctx, ambient, 6)
+		here.arrive(ctx, other, ambient, 5, 6)
+
+		By("Leaving out the channels of a folder that it cannot update")
+		grant(resource.TypeProject, access.ActionUpdate)
+		here.arrive(ctx, other, newHere(ctx, "ambient_2"), 1)
+		statusIs(ctx, t, "2 paths are not free on Weak", "Engine 3.Tanks.p_0")
+
+		By("Copying each channel once it has every right")
+		grant(resource.TypeGroup, access.ActionUpdate)
+		here.arrive(ctx, other, newHere(ctx, "ambient_3"), 1)
+		here.arrive(ctx, other, channel.Keys{p01}, 1, 2, 3)
+		here.arrive(ctx, other, channel.Keys{p02}, 4)
+		Expect(pathOf(ctx, p01)).To(Equal("Engine 3.Tanks.p_01"))
+	})
+
+	It("Should go on with copies that the user of the link cannot change", func(
+		ctx SpecContext,
+	) {
+		as := other.CreateUser(ctx)
+		for typ, actions := range map[resource.Type][]access.Action{
+			resource.TypeProject: access.AllActions,
+			resource.TypeGroup:   access.AllActions,
+			resource.TypeFramer:  access.AllActions,
+			resource.TypeChannel: {access.ActionCreate, access.ActionRetrieve},
+		} {
+			MustSucceed(rbactestutil.Grant(
+				ctx, other.DB, other.RBAC, other.User, as, actions,
+				resource.ID{Type: typ},
+			))
+		}
+		keys := append(here.channels(ctx, nil, "ambient"), p01)
+		here.store(ctx, keys[:1], 1, 2, 3)
+		t := here.newTask(ctx, "Copy", wholeCore(here.LinkAs(ctx, other, "Weak", as)))
+		DeferCleanup(here.start(ctx, t))
+		here.arrive(ctx, other, keys, 1, 2, 3)
+		Expect(here.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			w := here.Channel.NewWriter(tx)
+			if err := w.Rename(ctx, keys[0], "ambient_2", false); err != nil {
+				return err
+			}
+			_, err := w.Apply(ctx, p01, channel.NewSetAction(channel.SetPayload{
+				Path: []string{"description"}, Value: "Fuel",
+			}))
+			return err
+		})).To(Succeed())
+		statusIs(ctx, t, "2 paths are not free on Weak", "Weak refused it")
+		here.store(ctx, keys, 10)
+		here.arrive(ctx, other, keys, 1, 2, 3, 10)
+		Expect(pathOf(ctx, keys[0])).To(Equal("ambient"))
 	})
 
 	It("Should copy as many channels as the license there allows", func(
