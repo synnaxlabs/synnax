@@ -281,6 +281,9 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
       await screen.findByText("Name is required");
       await screen.findByText("Expression must contain a return statement");
       expect(hiddenHeight()).toBe(0);
+      fireEvent.click(screen.getByText("Min"));
+      await screen.findByText("Reset channel");
+      expect(hiddenHeight()).toBe(0);
     });
 
     it("should scroll its fields in a small window", async () => {
