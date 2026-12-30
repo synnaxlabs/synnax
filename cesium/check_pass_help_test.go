@@ -364,12 +364,6 @@ func writerOn(
 	})
 }
 
-// markerOf returns the bytes of a Tombstone record that hold its time range.
-func markerOf(start, end telem.TimeStamp) []byte {
-	b := binary.LittleEndian.AppendUint64(nil, uint64(start))
-	return binary.LittleEndian.AppendUint64(b, uint64(end))
-}
-
 // setStamps writes stamps, in seconds, at their samples of the index of the old root of
 // writePassRoot on fs. The index holds 10 samples in each pointer.
 func setStamps(fs xfs.FS, stamps map[int]int64) {
@@ -499,6 +493,8 @@ func holdPassAt(
 		cesium.WithClock(fake),
 		cesium.WithGCConfig(rewrite.GCConfig{Rate: unpaced, TryInterval: tryInterval}),
 	}, opts...)...)
+	// Hold came before the open, so its own cleanup runs after the close of the DB.
+	DeferCleanup(gate.Release)
 	Eventually(gate.Held).Should(BeClosed())
 	awaitSwitchArmed(fake)
 	return heldPass{pass: p, fake: fake, release: gate.Release, base: fake.Pending()}
