@@ -257,10 +257,19 @@
         }
 
         & > .pluto-table__cell--content {
-            overflow: hidden;
+            /* Holds no scroll, so the first line shows again after an edit. */
+            overflow: clip;
             border-radius: inherit;
             width: 100%;
             height: 100%;
+
+            /* Content that does not fit never makes its row taller. */
+            contain: size;
+
+            /* The caret stays in view during an edit. */
+            &:focus-within {
+                overflow: hidden;
+            }
         }
 
         /* The content of a merged cell is one box over all of its cells. Each of them
