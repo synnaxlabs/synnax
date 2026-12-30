@@ -299,25 +299,18 @@ func (w *unitApply) readBase(
 func (w *unitApply) nameDefaults(recs []*unitRecord) ([]*unitRecord, error) {
 	out := slices.Clone(recs)
 	for i, r := range recs {
-		if r.typ == resource.TypeProject {
+		if r.typ == resource.TypeProject || !holdsDefault(r.text) {
 			continue
 		}
 		format, err := w.cfg.ImEx.Format(r.env)
 		if err != nil {
 			return nil, r.at(err)
 		}
-		links := slices.DeleteFunc(recordLinks(format), func(l imex.Link) bool {
-			return l.Type != resource.TypeTextStyle
-		})
-		if len(links) == 0 {
-			continue
-		}
 		env, err := decodeText(File{Text: r.text})
 		if err != nil {
 			return nil, r.at(err)
 		}
-		var filled bool
-		if env, err = env.MapLinks(links, func(
+		if env, err = env.MapLinks(recordLinks(format), func(
 			l imex.Link,
 			_ []string,
 			name imex.Name,
@@ -325,14 +318,10 @@ func (w *unitApply) nameDefaults(recs []*unitRecord) ([]*unitRecord, error) {
 			if !isDefault(l, name) {
 				return name, true, nil
 			}
-			filled = true
 			name, err := w.stored.recs.nameOf(l, name.Text)
 			return name, name != imex.Name{}, err
 		}); err != nil {
 			return nil, r.at(err)
-		}
-		if !filled {
-			continue
 		}
 		named := *r
 		if named.text, err = encode(env); err != nil {

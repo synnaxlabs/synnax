@@ -251,6 +251,14 @@ func isDefault(l imex.Link, name imex.Name) bool {
 	return l.Type == resource.TypeTextStyle && defaultKeys.Contains(name.Text)
 }
 
+// holdsDefault reports whether text, the text of a file, can hold the default of a
+// link.
+func holdsDefault(text string) bool {
+	return lo.SomeBy(defaultKeys.Slice(), func(key string) bool {
+		return strings.Contains(text, key)
+	})
+}
+
 // resolve returns the record that name names in the field of l. It returns a validation
 // error when name names no record or more than one.
 func (r *records) resolve(l imex.Link, name imex.Name) (id resource.ID, err error) {

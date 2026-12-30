@@ -106,8 +106,8 @@ var _ = Describe("Files of an older version", func() {
 		}
 	}
 
-	// Each folder is a tree that an export wrote. A change of a format must leave it as
-	// it is, and a release with a new format adds a folder.
+	// Each folder is a tree that an export wrote. Once a stable release wrote a format,
+	// its folder must stay as it is, and a release with a new format adds a folder.
 	DescribeTable("Should apply a tree that a release wrote", func(
 		ctx SpecContext, dir string,
 	) {
