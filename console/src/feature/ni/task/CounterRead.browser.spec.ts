@@ -551,7 +551,7 @@ describe("CounterRead range units", () => {
   it.each(["ci_frequency", "ci_duty_cycle"] as const)(
     "should show a scaled %s range in Hz",
     async (type) => {
-      const scale = await createScale(client, { inputUnit: "", outputUnit: "rpm" });
+      const scale = await createScale(client, { rawUnit: "", scaledUnit: "rpm" });
       await renderCounterRead(
         createConfig([createChannel(type, 0, { scale: scale.key, name: "chan" })]),
       );
