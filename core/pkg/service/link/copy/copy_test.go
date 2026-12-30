@@ -942,8 +942,8 @@ var _ = Describe("Copy", func() {
 		It("Should give no length for samples from before every copy", func(
 			ctx SpecContext,
 		) {
-			target, setFull := testutil.ServeOnDisk(ctx, "Core C")
-			setFull(true)
+			target, setFree := testutil.ServeOnDisk(ctx, "Core C")
+			setFree(0)
 			keys = here.channels(ctx, nil, "p_01")
 			here.store(ctx, keys, 1)
 			toC := here.LinkTo(ctx, target, "Core C")
@@ -956,9 +956,9 @@ var _ = Describe("Copy", func() {
 		})
 
 		It("Should say while the disk there is full", func(ctx SpecContext) {
-			target, setFull := testutil.ServeOnDisk(ctx, "Core C")
+			target, setFree := testutil.ServeOnDisk(ctx, "Core C")
 			copyFirst(ctx, target)
-			setFull(true)
+			setFree(0)
 			here.store(ctx, keys, 2)
 			Eventually(here.statusOf).WithArguments(ctx, t).
 				WithTimeout(20 * time.Second).
@@ -966,7 +966,7 @@ var _ = Describe("Copy", func() {
 					HaveField("Variant", status.VariantWarning),
 					HaveField("Message", "The disk of Core C is full"),
 				))
-			setFull(false)
+			setFree(testutil.DiskSize)
 			cleared(ctx, target, 1, 2)
 		})
 

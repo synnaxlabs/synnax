@@ -488,9 +488,9 @@ var _ = Describe("Writer", func() {
 		})
 
 		It("Should tell that the disk there is full", func(ctx SpecContext) {
-			to, setFull := testutil.ServeOnDisk(ctx, "Core B")
+			to, setFree := testutil.ServeOnDisk(ctx, "Core B")
 			linkTo(ctx, to)
-			setFull(true)
+			setFree(0)
 			Expect(store(ctx)).To(MatchError(storage.ErrDiskFull))
 		})
 	})
@@ -547,6 +547,22 @@ var _ = Describe("Writer", func() {
 			}
 			Expect(errors.Is(err, control.ErrHeld)).To(BeTrue())
 			Expect(live.Close()).To(Succeed())
+		})
+
+		It("Should discard only what it wrote since the last commit", func(
+			ctx SpecContext,
+		) {
+			w := open(ctx, 0)
+			Expect(w.Write(ctx, frame(clock, 4, 0, here, 10, 11))).To(Succeed())
+			Expect(w.Commit()).To(Succeed())
+			Expect(w.Write(ctx, frame(clock, 4, 2, here, 12))).To(Succeed())
+			Expect(w.Discard()).To(Succeed())
+			for _, key := range copies {
+				Expect(other.Stored(ctx, key)).To(HaveExactElements(
+					int64(10), int64(11),
+				))
+			}
+			Expect(w.Unanswered()).To(BeEmpty())
 		})
 
 		It("Should return the error of a writer that does not open", func(

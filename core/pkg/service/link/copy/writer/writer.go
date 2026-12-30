@@ -634,8 +634,19 @@ func (w *Writer) end(ends func(group) bool) {
 
 // Close stores what the Writer wrote and waits until the writer closed. It returns what
 // ended the writer before that. The spans of Unanswered went to no callback.
-func (w *Writer) Close() error {
-	err := w.Commit()
+func (w *Writer) Close() error { return w.shut(w.Commit()) }
+
+// Discard closes the writer without what the Writer wrote since the last Commit, and
+// waits until it closed. A Write of a new stretch of a clock, or of other channels than
+// before, commits what came before it. Discard returns what ended the writer before
+// that.
+func (w *Writer) Discard() error {
+	w.written = make(map[channel.Key]telem.TimeRange)
+	return w.shut(nil)
+}
+
+// shut closes the stream, unless err is why it ended, and takes the last answers.
+func (w *Writer) shut(err error) error {
 	if err == nil {
 		err = w.stream.CloseSend()
 	}

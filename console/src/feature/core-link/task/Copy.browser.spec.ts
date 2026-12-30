@@ -34,6 +34,7 @@ import {
   answerNextCommand,
   awaitEditableForm,
   clickDeploy,
+  createTaskReadOnlyClient,
   deployAndAwaitTask,
   preloadForms,
   renderTaskFormTab,
@@ -499,8 +500,8 @@ describe("Copy form", () => {
   describe("reading samples back", () => {
     const type = "read_back";
 
-    const renderRunning = async (readBack?: TimeRange, every: number = 1) => {
-      const tsk = await createTask([{ every, excluded: false }]);
+    const renderRunning = async (readBack?: TimeRange) => {
+      const tsk = await createTask([{ every: 1, excluded: false }]);
       await report(tsk.key, TimeStamp.now(), TimeStamp.ZERO, [], readBack);
       await reportTaskRunning(client, tsk);
       await renderCopy(tsk.key);
@@ -512,7 +513,6 @@ describe("Copy form", () => {
       const { answered } = await answerNextCommand(client, tsk, { type });
       fireEvent.click(await screen.findByRole("button", { name: "Read samples back" }));
       await screen.findByText(new RegExp(`the samples that ${target.name} has`));
-      expect(screen.queryByText(/has only some of the samples/)).toBeNull();
       fireEvent.click(screen.getByRole("button", { name: /^Read back/ }));
       const { args } = await answered;
       expect(link.copy.readBackArgsZ.parse(args).timeRange).toEqual(
@@ -525,22 +525,14 @@ describe("Copy form", () => {
       const { answered } = await answerNextCommand(client, tsk, { type });
       fireEvent.click(await screen.findByRole("button", { name: "Read samples back" }));
       const dialog = within(await screen.findByRole("dialog"));
-      const before = TimeStamp.now();
+      const weekAgo = TimeStamp.now().sub(TimeSpan.days(7));
       fireEvent.click(dialog.getByRole("button", { name: "A time" }));
       fireEvent.click(dialog.getByRole("button", { name: /^Read back/ }));
       const { args } = await answered;
       const { timeRange } = link.copy.readBackArgsZ.parse(args);
       assert(timeRange != null);
-      expect(timeRange.start.span(before).lessThan(TimeSpan.minutes(1))).toBe(true);
+      expect(timeRange.start.span(weekAgo).lessThan(TimeSpan.minutes(1))).toBe(true);
       expect(timeRange.end).toEqual(TimeStamp.MAX);
-    });
-
-    it("should warn when the other Core has only some of the samples", async () => {
-      await renderRunning(undefined, 10);
-      fireEvent.click(await screen.findByRole("button", { name: "Read samples back" }));
-      await screen.findByText(
-        `${target.name} has only some of the samples of some channels`,
-      );
     });
 
     it("should stop reading back", async () => {
@@ -550,6 +542,22 @@ describe("Copy form", () => {
       expect(screen.queryByRole("button", { name: "Read samples back" })).toBeNull();
       const { args } = await answered;
       expect(link.copy.readBackArgsZ.parse(args).timeRange).toBeUndefined();
+    });
+
+    it("should not offer it to a person who may not edit the task", async () => {
+      const tsk = await createTask([{ every: 1, excluded: false }]);
+      await report(tsk.key, TimeStamp.now());
+      await reportTaskRunning(client, tsk);
+      await renderTaskFormTab(CoreLink.Task.FORMS[CoreLink.Task.COPY_TYPE], {
+        client,
+        as: await createTaskReadOnlyClient(client, [
+          link.TYPE_RESOURCE_ID,
+          status.TYPE_RESOURCE_ID,
+        ]),
+        taskKey: tsk.key,
+      });
+      await screen.findByRole("link", { name: `Open ${target.name}` });
+      expect(screen.queryByRole("button", { name: "Read samples back" })).toBeNull();
     });
 
     it("should not offer it while the task is stopped", async () => {

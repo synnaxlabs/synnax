@@ -27,38 +27,44 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// disk is a disk of 1 TB in memory, which is empty while full is false.
+// DiskSize is the size of the disk of OpenOnDisk and ServeOnDisk.
+const DiskSize = telem.Terabyte
+
+// disk is a disk of DiskSize in memory with free bytes of free space.
 type disk struct {
 	vfs.FS
-	full atomic.Bool
+	free atomic.Uint64
 }
 
 // GetDiskUsage implements vfs.FS.
 func (d *disk) GetDiskUsage(string) (vfs.DiskUsage, error) {
-	usage := vfs.DiskUsage{TotalBytes: uint64(telem.Terabyte)}
-	if !d.full.Load() {
-		usage.AvailBytes = usage.TotalBytes
-	}
-	return usage, nil
+	return vfs.DiskUsage{TotalBytes: uint64(DiskSize), AvailBytes: d.free.Load()}, nil
 }
 
-// OpenOnDisk opens a Core as Open does, on a disk that setFull fills and empties.
-func OpenOnDisk(ctx context.Context) (c Core, setFull func(full bool)) {
+// OpenOnDisk opens a Core as Open does, on an empty disk. setFree sets its free space,
+// and returns once the Core knows.
+func OpenOnDisk(ctx context.Context) (c Core, setFree func(telem.Size)) {
 	GinkgoHelper()
-	node, setFull := nodeOnDisk(ctx)
-	return open(ctx, node), setFull
+	node, setFree := nodeOnDisk(ctx)
+	return open(ctx, node), setFree
 }
 
-func nodeOnDisk(ctx context.Context) (n testutil.Node, setFull func(full bool)) {
+func nodeOnDisk(ctx context.Context) (n testutil.Node, setFree func(telem.Size)) {
 	GinkgoHelper()
 	d := &disk{FS: vfs.NewMem()}
+	d.free.Store(uint64(DiskSize))
 	n, layer := nodeOn(ctx, storage.LayerConfig{
 		Dirname: "data", Version: "0.0.0", KVFS: d, TSFS: xfs.NewMem(),
 	})
-	return n, func(full bool) {
+	return n, func(free telem.Size) {
 		GinkgoHelper()
-		d.full.Store(full)
-		Eventually(layer.DiskFull).WithTimeout(15 * time.Second).Should(Equal(full))
+		d.free.Store(uint64(free))
+		Eventually(func() telem.Size { return MustBeOK(layer.DiskSpace()).Free }).
+			WithTimeout(15 * time.Second).
+			Should(Equal(free))
+		Eventually(layer.DiskFull).
+			WithTimeout(15 * time.Second).
+			Should(Equal(free <= MustBeOK(layer.DiskSpace()).Reserve))
 	}
 }
 

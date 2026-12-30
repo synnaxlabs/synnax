@@ -9,7 +9,7 @@
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
-import { TimeStamp } from "@synnaxlabs/x";
+import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 type Kind = "all" | "time";
@@ -19,6 +19,8 @@ export interface StartInputProps {
   /** The first time to take. Zero takes every stored sample. */
   value: TimeStamp;
   onChange: (value: TimeStamp) => void;
+  /** How long before now a time starts when a person picks one. */
+  ago?: TimeSpan;
   preview?: boolean;
 }
 
@@ -26,6 +28,7 @@ export interface StartInputProps {
 export const StartInput = ({
   value,
   onChange,
+  ago = TimeSpan.ZERO,
   preview,
 }: StartInputProps): ReactElement => {
   const kind: Kind = value.isZero ? "all" : "time";
@@ -34,7 +37,7 @@ export const StartInput = ({
       <Select.Buttons<Kind>
         value={kind}
         onChange={(next: Kind) =>
-          onChange(next === "all" ? TimeStamp.ZERO : TimeStamp.now())
+          onChange(next === "all" ? TimeStamp.ZERO : TimeStamp.now().sub(ago))
         }
         preview={preview}
       >

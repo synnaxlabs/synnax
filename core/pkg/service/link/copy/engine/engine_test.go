@@ -27,12 +27,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/writer"
 	"github.com/synnaxlabs/x/breaker"
-	"github.com/synnaxlabs/x/confluence"
-	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/http"
-	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -302,36 +299,6 @@ var _ = Describe("Engine", func() {
 			}
 			g.Expect(fills.All()).To(BeEmpty())
 		}).WithTimeout(20 * time.Second).Should(Succeed())
-	}
-
-	// listen streams the first copy on to, and returns a function that waits until the
-	// stream holds value.
-	listen := func(ctx context.Context) (hear func(value int64)) {
-		GinkgoHelper()
-		s := MustSucceed(to.Framer.NewStreamer(ctx, svcframer.StreamerConfig{
-			Keys: copies[:1], SendOpenAck: true,
-		}))
-		sCtx, cancel := signal.WithCancel(context.WithoutCancel(ctx))
-		in, out := confluencetestutil.Attach(s, 100)
-		s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
-		DeferCleanup(func() {
-			in.Close()
-			Eventually(out.Outlet()).Should(BeClosed())
-			cancel()
-		})
-		Eventually(out.Outlet()).Should(Receive())
-		return func(value int64) {
-			GinkgoHelper()
-			Eventually(out.Outlet()).Should(Receive(WithTransform(
-				func(res svcframer.StreamerResponse) (values []int64) {
-					for _, series := range res.Frame.Get(copies[0]).Series {
-						values = append(values, series.Unmarshal[int64]()...)
-					}
-					return values
-				},
-				ContainElement(value),
-			)))
-		}
 	}
 
 	// deleteThere deletes the channels of to with keys.
@@ -855,17 +822,17 @@ var _ = Describe("Engine", func() {
 	It("Should copy the live samples that this Core has no room to store", func(
 		ctx SpecContext,
 	) {
-		source, setFull := testutil.OpenOnDisk(ctx)
+		source, setFree := testutil.OpenOnDisk(ctx)
 		connect(ctx, source, other)
 		start(ctx)
 		w := open(ctx, svcframer.WriterModePersistStream)
 		write(w, 10)
 		arrive(ctx, 10)
-		setFull(true)
+		setFree(0)
 		write(w, 11)
 		write(w, 12)
 		arrive(ctx, 10, 11, 12)
-		setFull(false)
+		setFree(testutil.DiskSize)
 		write(w, 13)
 		arrive(ctx, 10, 11, 12, 13)
 		Expect(from.Stored(ctx, keys[0])).To(Equal([]int64{10, 13}))
@@ -874,14 +841,14 @@ var _ = Describe("Engine", func() {
 	It("Should stream to a Core with a full disk, and fill it once it has room", func(
 		ctx SpecContext,
 	) {
-		target, setFull := testutil.OpenOnDisk(ctx)
+		target, setFree := testutil.OpenOnDisk(ctx)
 		connect(ctx, here, target)
 		e, _ := start(ctx)
 		w := open(ctx, svcframer.WriterModePersistStream)
 		write(w, 10)
 		arrive(ctx, 10)
-		hear := listen(ctx)
-		setFull(true)
+		hear := to.Listen(ctx, copies[0], time.Second)
+		setFree(0)
 		write(w, 11)
 		Eventually(fills.All).ShouldNot(BeEmpty())
 		By("Sending live samples while the late ones wait")
@@ -894,7 +861,7 @@ var _ = Describe("Engine", func() {
 			HaveField("Unsaved", Not(BeZero())), HaveField("Err", BeNil()),
 		))
 		Expect(to.Stored(ctx, copies[0])).To(Equal([]int64{10}))
-		setFull(false)
+		setFree(testutil.DiskSize)
 		write(w, 20)
 		arrive(ctx, 10, 11, 12, 13, 14, 15, 16, 20)
 	})

@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/remote"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/testutil"
 	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -40,7 +41,7 @@ type lab struct {
 	// downloads counts the downloads.
 	downloads atomic.Int32
 	// onDownload is called before each download, unless it is nil.
-	onDownload func()
+	onDownload func(readback.ReadRequest)
 }
 
 func (l *lab) Download(
@@ -50,7 +51,7 @@ func (l *lab) Download(
 ) (io.ReadCloser, error) {
 	l.downloads.Add(1)
 	if l.onDownload != nil {
-		l.onDownload()
+		l.onDownload(req)
 	}
 	body, err := l.Core.Download(ctx, path, contentType, req)
 	if err != nil || l.cutAfter == 0 {
@@ -149,9 +150,10 @@ var _ = Describe("Run", func() {
 		deletes = engine.NewDeletes()
 		deletes.Track(keys)
 		cfg = readback.Config{
-			Remote:  from,
-			Framer:  here.Framer,
-			Channel: here.Channel,
+			Remote:      from,
+			CheckRemote: func(context.Context) error { return nil },
+			Framer:      here.Framer,
+			Channel:     here.Channel,
 			Copies: map[channel.Key]readback.Copy{
 				keys[0]: {Key: copies[0], DataType: telem.Int64T},
 				keys[1]: {Key: copies[1], DataType: telem.Int64T},
@@ -172,6 +174,118 @@ var _ = Describe("Run", func() {
 				int64(1), int64(2), int64(3), int64(60), int64(61),
 			))
 		}
+	})
+
+	// storeInOnePart stores samples from 1 to 3 and from 40 to 42 on other, which one
+	// part takes in two downloads: here holds 20. The newer samples make that part
+	// long.
+	storeInOnePart := func(ctx context.Context) {
+		GinkgoHelper()
+		store(ctx, other, copies, 1, 1, 2, 3)
+		store(ctx, other, copies, 40, 40, 41, 42)
+		store(ctx, other, copies, 80, 80)
+		store(ctx, other, copies, 90, 90)
+		store(ctx, here, keys, 20, 20)
+	}
+	// onLast calls fn once, before the download of the samples from 40 to 42.
+	onLast := func(fn func()) {
+		from.onDownload = func(req readback.ReadRequest) {
+			tr := req.TimeRanges[0]
+			if tr.Start < 40*telem.SecondTS && tr.End > 42*telem.SecondTS {
+				from.onDownload = nil
+				fn()
+			}
+		}
+	}
+
+	It("Should store what a part read before an error, and read only the rest", func(
+		ctx SpecContext,
+	) {
+		storeInOnePart(ctx)
+		cfg.CommitInterval = telem.Nanosecond
+		onLast(func() { from.cutAfter = 20 })
+		Expect(readback.Run(ctx, cfg)).Error().To(MatchError(io.ErrUnexpectedEOF))
+		Expect(here.Stored(ctx, keys[0])).To(HaveExactElements(
+			int64(1), int64(2), int64(3), int64(20), int64(80), int64(90),
+		))
+
+		By("Reading the rest")
+		from.cutAfter = 0
+		var asked []telem.TimeRange
+		from.onDownload = func(req readback.ReadRequest) {
+			asked = append(asked, req.TimeRanges...)
+		}
+		Expect(readback.Run(ctx, cfg)).To(BeZero())
+		Expect(asked).NotTo(BeEmpty())
+		Expect(asked).To(HaveEach(HaveField("Start", BeNumerically(
+			">", 20*telem.SecondTS,
+		))))
+		Expect(here.Stored(ctx, keys[0])).To(HaveExactElements(
+			int64(1), int64(2), int64(3), int64(20),
+			int64(40), int64(41), int64(42), int64(80), int64(90),
+		))
+	})
+
+	It("Should not bring back what a person deletes while a part comes", func(
+		ctx SpecContext,
+	) {
+		storeInOnePart(ctx)
+		onLast(func() {
+			deletes.Add(keys[0], telem.TimeStamp(0).Range(41*telem.SecondTS))
+		})
+		Expect(readback.Run(ctx, cfg)).To(BeZero())
+		Expect(here.Stored(ctx, keys[0])).To(HaveExactElements(
+			int64(20), int64(41), int64(42), int64(80), int64(90),
+		))
+		Expect(here.Stored(ctx, keys[1])).To(HaveExactElements(
+			int64(1), int64(2), int64(3), int64(20),
+			int64(40), int64(41), int64(42), int64(80), int64(90),
+		))
+	})
+
+	It("Should store nothing from a Core that does not hold the copies", func(
+		ctx SpecContext,
+	) {
+		errOther := errors.New("the link leads to another Core")
+		cfg.CheckRemote = func(context.Context) error { return errOther }
+		store(ctx, other, copies, 1, 1, 2, 3)
+		Expect(readback.Run(ctx, cfg)).Error().To(MatchError(errOther))
+		Expect(here.Stored(ctx, keys[0])).To(BeEmpty())
+	})
+
+	It("Should end a part that takes long, and go on with the next", func(
+		ctx SpecContext,
+	) {
+		storeInOnePart(ctx)
+		cfg.MaxPart = telem.Nanosecond
+		var asked []telem.TimeRange
+		from.onDownload = func(req readback.ReadRequest) {
+			asked = append(asked, req.TimeRanges...)
+		}
+		Expect(readback.Run(ctx, cfg)).To(BeZero())
+		// A part after one that took long is short again.
+		Expect(asked).To(HaveEach(WithTransform(
+			telem.TimeRange.Span, BeNumerically("<=", 8*telem.Second),
+		)))
+		Expect(here.Stored(ctx, keys[0])).To(HaveExactElements(
+			int64(1), int64(2), int64(3), int64(20),
+			int64(40), int64(41), int64(42), int64(80), int64(90),
+		))
+	})
+
+	It("Should read channels of other clocks in one download", func(ctx SpecContext) {
+		more, moreCopies := here.CreateChannels(ctx, 2), other.CreateChannels(ctx, 2)
+		for i, key := range more {
+			cfg.Copies[key] = readback.Copy{Key: moreCopies[i], DataType: telem.Int64T}
+		}
+		store(ctx, other, copies, 1, 1, 2, 3)
+		store(ctx, other, moreCopies, 2, 2, 3)
+		store(ctx, other, copies, 80, 80)
+		store(ctx, other, copies, 90, 90)
+		Expect(readback.Run(ctx, cfg)).To(BeZero())
+		// One for each of 90 and 80, and one for the others.
+		Expect(from.downloads.Load()).To(Equal(int32(3)))
+		Expect(here.Stored(ctx, more[0])).To(HaveExactElements(int64(2), int64(3)))
 	})
 
 	It("Should keep the channels that share a clock on one", func(ctx SpecContext) {
@@ -270,7 +384,7 @@ var _ = Describe("Run", func() {
 		ctx SpecContext,
 	) {
 		store(ctx, other, copies, 1, 1, 2, 3)
-		from.onDownload = func() {
+		from.onDownload = func(readback.ReadRequest) {
 			from.onDownload = nil
 			Expect(other.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return other.Channel.NewWriter(tx).Delete(ctx, copies[1], false)
@@ -284,37 +398,43 @@ var _ = Describe("Run", func() {
 		Expect(here.Stored(ctx, keys[1])).To(BeEmpty())
 	})
 
-	It("Should wait while the disk has little room", func(ctx SpecContext) {
-		small, setFull := testutil.OpenOnDisk(ctx)
-		keys := small.CreateChannels(ctx, 1)
-		store(ctx, other, copies, 1, 1, 2, 3)
-		cfg.Framer, cfg.Channel = small.Framer, small.Channel
-		cfg.Copies = map[channel.Key]readback.Copy{
-			keys[0]: {Key: copies[0], DataType: telem.Int64T},
-		}
-		states := make(chan readback.State, 100)
-		cfg.OnState = func(s readback.State) { states <- s }
-		setFull(true)
-		Eventually(func() bool {
-			space := MustBeOK(small.Framer.DiskSpace())
-			return space.HasBackgroundRoom()
-		}).WithTimeout(5 * time.Second).Should(BeFalse())
-		done := make(chan error, 1)
-		go func() {
-			defer GinkgoRecover()
-			_, err := readback.Run(ctx, cfg)
-			done <- err
-		}()
-		Eventually(states).Should(Receive(Equal(readback.State{
-			NoRoom: true,
-		})))
-		Expect(small.Stored(ctx, keys[0])).To(BeEmpty())
-		setFull(false)
-		Eventually(done).WithTimeout(10 * time.Second).Should(Receive(BeNil()))
-		Expect(small.Stored(ctx, keys[0])).To(HaveExactElements(
-			int64(1), int64(2), int64(3),
-		))
-	})
+	It(
+		"Should stop inside a part while the disk has little room",
+		func(ctx SpecContext) {
+			small, setFree := testutil.OpenOnDisk(ctx)
+			low := MustBeOK(small.Framer.DiskSpace()).Reserve * 3 / 2
+			keys = small.CreateChannels(ctx, 1)
+			here = small
+			storeInOnePart(ctx)
+			cfg.Framer, cfg.Channel = small.Framer, small.Channel
+			cfg.Copies = map[channel.Key]readback.Copy{
+				keys[0]: {Key: copies[0], DataType: telem.Int64T},
+			}
+			states := make(chan readback.State, 100)
+			cfg.OnState = func(s readback.State) { states <- s }
+			onLast(func() {
+				defer GinkgoRecover()
+				setFree(low)
+			})
+			done := make(chan error, 1)
+			go func() {
+				defer GinkgoRecover()
+				_, err := readback.Run(ctx, cfg)
+				done <- err
+			}()
+			Eventually(states).WithTimeout(10 * time.Second).
+				Should(Receive(HaveField("NoRoom", BeTrue())))
+			downloads := from.downloads.Load()
+			Consistently(done).WithTimeout(2 * time.Second).ShouldNot(Receive())
+			Expect(from.downloads.Load()).To(Equal(downloads))
+			setFree(testutil.DiskSize)
+			Eventually(done).WithTimeout(10 * time.Second).Should(Receive(BeNil()))
+			Expect(small.Stored(ctx, keys[0])).To(HaveExactElements(
+				int64(1), int64(2), int64(3), int64(20),
+				int64(40), int64(41), int64(42), int64(80), int64(90),
+			))
+		},
+	)
 
 	It("Should say how far it is", func(ctx SpecContext) {
 		store(ctx, other, copies, 1, 1)
@@ -326,17 +446,26 @@ var _ = Describe("Run", func() {
 			readback.State{},
 			readback.State{Done: 0.5},
 		))
+
+		By("Counting what this Core holds as done")
+		states = nil
+		store(ctx, other, copies, 30, 30, 31, 32)
+		Expect(readback.Run(ctx, cfg)).To(BeZero())
+		Expect(states).NotTo(BeEmpty())
+		Expect(states[0].Done).To(BeNumerically(">", 0))
 	})
 
 	DescribeTable("Should refuse a config that lacks a field",
-		func(ctx SpecContext, clear func(*readback.Config), field string) {
-			clear(&cfg)
+		func(ctx SpecContext, change func(*readback.Config), field string) {
+			change(&cfg)
 			Expect(readback.Run(ctx, cfg)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation), MatchError(ContainSubstring(field)),
 			))
 		},
 		Entry("the remote",
 			func(c *readback.Config) { c.Remote = nil }, "remote"),
+		Entry("the check of the remote",
+			func(c *readback.Config) { c.CheckRemote = nil }, "check_remote"),
 		Entry("the framer",
 			func(c *readback.Config) { c.Framer = nil }, "framer"),
 		Entry("the channels",
@@ -345,6 +474,10 @@ var _ = Describe("Run", func() {
 			func(c *readback.Config) { c.Copies = nil }, "copies"),
 		Entry("the deletes",
 			func(c *readback.Config) { c.Deletes = nil }, "deletes"),
+		Entry("the commit interval",
+			func(c *readback.Config) { c.CommitInterval = -1 }, "commit_interval"),
+		Entry("the longest part",
+			func(c *readback.Config) { c.MaxPart = -1 }, "max_part"),
 		Entry("the name",
 			func(c *readback.Config) { c.Name = "" }, "name"),
 		Entry("the time range",

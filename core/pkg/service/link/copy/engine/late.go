@@ -17,6 +17,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
@@ -26,16 +27,13 @@ import (
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
+	"golang.org/x/sync/errgroup"
 )
 
 const (
-	// partTime is how long a part of the late spans should take. The other Core stores
-	// each part as a domain, so short parts would give it many.
-	partTime = time.Minute
-	// maxWindow is the longest part.
-	maxWindow = 100 * telem.Day
-	// maxGrowth is how much longer or shorter a part can be than the one before it.
-	maxGrowth = 8
+	// MaxAsks is how many questions to the other Core wait at a time. Each takes a
+	// round trip.
+	MaxAsks = 16
 	// lateWait is the wait when there is nothing to send, or when the other Core did
 	// not take a part.
 	lateWait = 500 * time.Millisecond
@@ -61,7 +59,7 @@ type lateSender struct {
 	frames *queue
 	spans  []*span
 	// window is the length of the next part.
-	window telem.TimeSpan
+	window Window
 	// committed is the time of the last commit inside a part.
 	committed time.Time
 }
@@ -187,7 +185,7 @@ func (s *lateSender) sendPart(ctx context.Context) (bool, error) {
 	if end == 0 {
 		return false, nil
 	}
-	part := telem.TimeRange{Start: max(0, end-telem.TimeStamp(s.window)), End: end}
+	part := telem.TimeRange{Start: max(0, end-telem.TimeStamp(s.window.Span)), End: end}
 	// A read shares the samples of the channels with the same times.
 	reads := make(map[telem.TimeRange]channel.Keys)
 	for i, sp := range s.spans {
@@ -200,7 +198,11 @@ func (s *lateSender) sendPart(ctx context.Context) (bool, error) {
 	start := time.Now()
 	whole, err := s.write(ctx, part, reads)
 	if errors.Is(err, cesium.ErrWriteConflict) {
-		return true, s.ask(ctx, part)
+		err = s.ask(ctx, part)
+		if errors.Is(err, errDeleting) {
+			return false, nil
+		}
+		return true, err
 	}
 	if errors.Is(err, control.ErrHeld) {
 		// A writer that ended can hold its time until it closed there.
@@ -212,7 +214,7 @@ func (s *lateSender) sendPart(ctx context.Context) (bool, error) {
 	}
 	if !whole {
 		// Lose little time when the other Core still refuses the next part.
-		s.window = telem.Millisecond
+		s.window.Reset()
 		s.confirm()
 		return false, nil
 	}
@@ -222,11 +224,7 @@ func (s *lateSender) sendPart(ctx context.Context) (bool, error) {
 		}
 	}
 	s.confirm()
-	growth := partTime.Seconds() / max(time.Since(start).Seconds(), 1e-3)
-	growth = min(max(growth, 1.0/maxGrowth), maxGrowth)
-	s.window = min(max(
-		telem.Millisecond, telem.TimeSpan(float64(s.window)*growth),
-	), maxWindow)
+	s.window.Took(time.Since(start))
 	return true, nil
 }
 
@@ -370,19 +368,35 @@ func (s *lateSender) maybeCommit(w *writer.Writer) error {
 // ask takes out of each span in part the times for which the other Core holds samples.
 // It returns ErrRefused when the other Core holds the same times of each of them as the
 // last time it said so. Samples can land there between an answer and the next part,
-// such as those of a commit whose answer a cut lost.
+// such as those of a commit whose answer a cut lost. It returns errDeleting, and
+// changes nothing, when a delete waits for the part.
 func (s *lateSender) ask(ctx context.Context, part telem.TimeRange) error {
-	changed := false
-	for _, sp := range s.spans {
-		if len(within(sp.ranges, part)) == 0 {
-			continue
-		}
-		held, err := s.cfg.Remote.TimesWithData(
-			ctx, s.copies[sp.Channel].Key, sp.TimeRange,
-		)
-		if err != nil {
+	spans := lo.Filter(s.spans, func(sp *span, _ int) bool {
+		return len(within(sp.ranges, part)) > 0
+	})
+	answers := make([][]telem.TimeRange, len(spans))
+	asks, askCtx := errgroup.WithContext(ctx)
+	asks.SetLimit(MaxAsks)
+	deleting := s.deleting
+	for i, sp := range spans {
+		asks.Go(func() (err error) {
+			select {
+			case <-deleting:
+				return errDeleting
+			default:
+			}
+			answers[i], err = s.cfg.Remote.TimesWithData(
+				askCtx, s.copies[sp.Channel].Key, sp.TimeRange,
+			)
 			return err
-		}
+		})
+	}
+	if err := asks.Wait(); err != nil {
+		return err
+	}
+	changed := false
+	for i, sp := range spans {
+		held := answers[i]
 		changed = changed || !sp.asked || !slices.Equal(held, sp.held)
 		sp.ranges, sp.asked, sp.held = without(sp.ranges, held), true, held
 	}

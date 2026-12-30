@@ -99,6 +99,8 @@ func (s *localStream) exec(req Request) (err error) {
 		if res.Authorized, err = s.writer.EndDomain(req.Config.Keys); err != nil {
 			return err
 		}
+	case framer.WriterCommandSetAuthority:
+		fallthrough
 	default:
 		return errors.Newf("a local writer does not know the command %s", req.Command)
 	}

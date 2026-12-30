@@ -40,23 +40,18 @@ import (
 )
 
 const (
-	// partTime is how long a part should take. This Core stores each part as a domain,
-	// so short parts would give it many.
-	partTime = time.Minute
 	// minWindow is the first part, and the shortest.
 	minWindow = telem.Second
-	// maxWindow is the longest part.
-	maxWindow = 100 * telem.Day
-	// maxGrowth is how much longer or shorter a part can be than the one before it.
-	maxGrowth = 8
-	// maxAsks is how many questions to the other Core wait at a time.
-	maxAsks = 16
 	// refusedWait is the wait before a second try of what this Core refused. A writer
 	// that ends can hold its time until it closed.
 	refusedWait = 500 * time.Millisecond
 	// roomWait is the time between two looks at the free space of the disk.
 	roomWait = time.Second
 )
+
+// errPartEnds ends a part early. The next part asks again what this Core holds, so what
+// it stored is not read twice.
+var errPartEnds = errors.New("the part ends early")
 
 // Remote is the Core that holds the copies.
 type Remote interface {
@@ -85,6 +80,11 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Remote Remote
+	// CheckRemote returns an error when Remote does not lead to the Core that holds
+	// Copies any more. Run calls it at the start of each download.
+	//
+	// [REQUIRED]
+	CheckRemote func(context.Context) error
 	// Framer writes the samples of this Core.
 	//
 	// [REQUIRED]
@@ -114,13 +114,31 @@ type Config struct {
 	//
 	// [REQUIRED]
 	OnState func(State)
+	// CommitInterval is the time between two commits in a part. An error loses what
+	// came since the last one, so a new Run reads it again.
+	//
+	// [OPTIONAL] - Defaults to 5 s
+	CommitInterval telem.TimeSpan
+	// MaxPart is the time after which a part ends. Until then, a person cannot delete
+	// the samples that it stored.
+	//
+	// [OPTIONAL] - Defaults to 2 min
+	MaxPart telem.TimeSpan
 }
 
-var _ config.Config[Config] = Config{}
+var (
+	_ config.Config[Config] = Config{}
+	// DefaultConfig is the default configuration of Run.
+	DefaultConfig = Config{
+		CommitInterval: 5 * telem.Second,
+		MaxPart:        2 * telem.Minute,
+	}
+)
 
 // Override implements config.Config.
 func (c Config) Override(other Config) Config {
 	c.Remote = override.Nil(c.Remote, other.Remote)
+	c.CheckRemote = override.Nil(c.CheckRemote, other.CheckRemote)
 	c.Framer = override.Nil(c.Framer, other.Framer)
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Copies = override.Nil(c.Copies, other.Copies)
@@ -128,6 +146,8 @@ func (c Config) Override(other Config) Config {
 	c.Name = override.String(c.Name, other.Name)
 	c.TimeRange = override.Zero(c.TimeRange, other.TimeRange)
 	c.OnState = override.Nil(c.OnState, other.OnState)
+	c.CommitInterval = override.Numeric(c.CommitInterval, other.CommitInterval)
+	c.MaxPart = override.Numeric(c.MaxPart, other.MaxPart)
 	return c
 }
 
@@ -135,6 +155,7 @@ func (c Config) Override(other Config) Config {
 func (c Config) Validate() error {
 	v := validate.New()
 	v.NotNil("remote", c.Remote)
+	v.NotNil("check_remote", c.CheckRemote)
 	v.NotNil("framer", c.Framer)
 	v.NotNil("channel", c.Channel)
 	v.NotNil("copies", c.Copies)
@@ -144,12 +165,15 @@ func (c Config) Validate() error {
 		"time_range", c.TimeRange.Start >= c.TimeRange.End, "must end after its start",
 	)
 	v.NotNil("on_state", c.OnState)
+	v.Positive("commit_interval", c.CommitInterval)
+	v.Positive("max_part", c.MaxPart)
 	return v.Error()
 }
 
 // State is how far a Run is.
 type State struct {
-	// Done is the part of the times of the other Core, from 0 to 1, that Run looked at.
+	// Done is the part of the times of the other Core, from 0 to 1, that this Core
+	// holds or that Run looked at.
 	Done float64
 	// NoRoom is true while Run waits for free space on the disk of this Core.
 	NoRoom bool
@@ -168,13 +192,13 @@ type Refused struct {
 // does not, newest first. After an error, or when ctx ends, a new Run goes on: it asks
 // both Cores again. A channel that this Core refuses does not hold up the others.
 func Run(ctx context.Context, cfgs ...Config) (Refused, error) {
-	cfg, err := config.New(Config{}, cfgs...)
+	cfg, err := config.New(DefaultConfig, cfgs...)
 	if err != nil {
 		return Refused{}, err
 	}
 	r := &run{
 		cfg:     cfg,
-		window:  minWindow,
+		window:  engine.Window{Span: minWindow, Min: minWindow},
 		clocks:  make(map[channel.Key]uint32),
 		here:    make(map[channel.Key]writer.Copy, len(cfg.Copies)),
 		refused: make(set.Set[channel.Key]),
@@ -185,7 +209,6 @@ func Run(ctx context.Context, cfgs ...Config) (Refused, error) {
 	if err = r.find(ctx); err != nil {
 		return Refused{}, err
 	}
-	r.total = r.timeLeft()
 	for {
 		part, ok := r.next()
 		if !ok {
@@ -209,23 +232,26 @@ type run struct {
 	here map[channel.Key]writer.Copy
 	// left holds the times of each channel here still to read.
 	left map[channel.Key][]telem.TimeRange
-	// total is timeLeft at the start.
+	// total is the seconds that the other Core holds, summed over the channels.
 	total float64
 	// clocks holds the clock there of each channel here in the last frame with it.
 	clocks map[channel.Key]uint32
-	// window is the length of the next part.
-	window  telem.TimeSpan
+	window engine.Window
+	// began is when the part began, and committed is the time of its last commit.
+	began, committed time.Time
+	// deletes is the count of the deletes here when the part looked at them.
+	deletes uint64
 	refused set.Set[channel.Key]
 	why     error
 }
 
-// find finds the times of each channel that the other Core holds. It asks once for
-// each channel, since a question takes a round trip.
+// find finds the times of each channel that the other Core holds and this Core does
+// not. It asks once for each channel, since a question takes a round trip.
 func (r *run) find(ctx context.Context) error {
 	var mu sync.Mutex
 	r.left = make(map[channel.Key][]telem.TimeRange, len(r.cfg.Copies))
 	asks, ctx := errgroup.WithContext(ctx)
-	asks.SetLimit(maxAsks)
+	asks.SetLimit(engine.MaxAsks)
 	for key, c := range r.cfg.Copies {
 		asks.Go(func() error {
 			held, err := r.cfg.Remote.TimesWithData(ctx, c.Key, r.cfg.TimeRange)
@@ -233,9 +259,14 @@ func (r *run) find(ctx context.Context) error {
 			if err = errors.Skip(err, query.ErrNotFound); err != nil {
 				return err
 			}
+			here, err := r.cfg.Channel.TimesWithData(ctx, key, r.cfg.TimeRange)
+			if err != nil {
+				return err
+			}
 			mu.Lock()
 			defer mu.Unlock()
-			r.left[key] = held
+			r.left[key] = telem.SubtractTimeRanges(held, here)
+			r.total += seconds(held)
 			return nil
 		})
 	}
@@ -250,7 +281,7 @@ func (r *run) next() (telem.TimeRange, bool) {
 			end = max(end, ranges[n-1].End)
 		}
 	}
-	start := max(r.cfg.TimeRange.Start, end-telem.TimeStamp(r.window))
+	start := max(r.cfg.TimeRange.Start, end-telem.TimeStamp(r.window.Span))
 	return start.Range(end), end > r.cfg.TimeRange.Start
 }
 
@@ -258,19 +289,28 @@ func (r *run) next() (telem.TimeRange, bool) {
 func (r *run) timeLeft() float64 {
 	var left float64
 	for _, ranges := range r.left {
-		for _, tr := range ranges {
-			left += tr.Span().Duration().Seconds()
-		}
+		left += seconds(ranges)
 	}
 	return left
+}
+
+func seconds(ranges []telem.TimeRange) float64 {
+	return lo.SumBy(ranges, func(tr telem.TimeRange) float64 {
+		return tr.Span().Duration().Seconds()
+	})
+}
+
+// hasRoom reports whether the disk has room for samples that nobody waits for.
+func (r *run) hasRoom() bool {
+	space, ok := r.cfg.Framer.DiskSpace()
+	return !ok || space.HasBackgroundRoom()
 }
 
 // waitForRoom waits until the disk has room for samples that nobody waits for.
 func (r *run) waitForRoom(ctx context.Context) error {
 	done := 1 - r.timeLeft()/r.total
 	for {
-		space, ok := r.cfg.Framer.DiskSpace()
-		hasRoom := !ok || space.HasBackgroundRoom()
+		hasRoom := r.hasRoom()
 		r.cfg.OnState(State{Done: done, NoRoom: !hasRoom})
 		if hasRoom {
 			return ctx.Err()
@@ -292,10 +332,13 @@ func wait(ctx context.Context, d time.Duration) error {
 
 // readPart reads part, and makes the next one longer or shorter by the time it took.
 func (r *run) readPart(ctx context.Context, part telem.TimeRange) error {
-	start := time.Now()
+	r.began = time.Now()
 	err := r.read(ctx, part, slices.Sorted(maps.Keys(r.left)))
-	if errors.Is(err, storage.ErrDiskFull) {
-		// What is stored already is not read again.
+	if errors.IsAny(err, errPartEnds, storage.ErrDiskFull) {
+		r.window.Reset()
+		if errors.Is(err, errPartEnds) {
+			return ctx.Err()
+		}
 		return wait(ctx, roomWait)
 	}
 	if err != nil {
@@ -304,11 +347,7 @@ func (r *run) readPart(ctx context.Context, part telem.TimeRange) error {
 	for key, ranges := range r.left {
 		r.left[key] = telem.SubtractTimeRanges(ranges, []telem.TimeRange{part})
 	}
-	growth := partTime.Seconds() / max(time.Since(start).Seconds(), 1e-3)
-	growth = min(max(growth, 1.0/maxGrowth), maxGrowth)
-	r.window = min(max(
-		minWindow, telem.TimeSpan(float64(r.window)*growth),
-	), maxWindow)
+	r.window.Took(time.Since(r.began))
 	return nil
 }
 
@@ -351,12 +390,16 @@ func (r *run) groups(keys channel.Keys) []channel.Keys {
 	return lo.PartitionBy(keys, func(key channel.Key) uint32 { return r.clocks[key] })
 }
 
-// missing returns the copies of keys to read in part, by the time to read.
+// missing returns the copies of keys to read in part, by the time to read. A channel
+// that lacks anything in part gives all of its times that this Core does not hold, so
+// that channels which hold nothing here share one download.
 func (r *run) missing(
 	ctx context.Context,
 	part telem.TimeRange,
 	keys channel.Keys,
 ) (map[telem.TimeRange]channel.Keys, error) {
+	// The count comes first: a delete after it ends the part before the next commit.
+	r.deletes = r.cfg.Deletes.Count()
 	deleted := make(map[channel.Key][]telem.TimeRange)
 	for _, d := range r.cfg.Deletes.All() {
 		for _, key := range d.Channels {
@@ -367,16 +410,16 @@ func (r *run) missing(
 	for _, key := range keys {
 		// The times outside part.
 		out := []telem.TimeRange{{End: part.Start}, part.End.Range(telem.TimeStampMax)}
-		wanted := telem.SubtractTimeRanges(r.left[key], out)
-		if len(wanted) == 0 {
+		if len(telem.SubtractTimeRanges(r.left[key], out)) == 0 {
 			continue
 		}
 		held, err := r.cfg.Channel.TimesWithData(ctx, key, part)
 		if err != nil {
 			return nil, err
 		}
-		wanted = telem.SubtractTimeRanges(wanted, slices.Concat(held, deleted[key]))
-		for _, tr := range wanted {
+		for _, tr := range telem.SubtractTimeRanges(
+			[]telem.TimeRange{part}, slices.Concat(held, deleted[key]),
+		) {
 			reads[tr] = append(reads[tr], r.cfg.Copies[key].Key)
 		}
 	}
@@ -422,7 +465,9 @@ func (r *run) write(
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Combine(errors.Skip(err, io.EOF), w.Close()) }()
+	// What came since the last commit can hold samples that a person deleted.
+	defer func() { err = errors.Combine(errors.Skip(err, io.EOF), w.Discard()) }()
+	r.committed = time.Now()
 	for _, tr := range slices.SortedFunc(
 		maps.Keys(reads),
 		func(a, b telem.TimeRange) int { return cmp.Compare(a.Start, b.Start) },
@@ -430,6 +475,40 @@ func (r *run) write(
 		if err = r.download(ctx, w, reads[tr], tr); err != nil {
 			return err
 		}
+	}
+	return r.commit(w)
+}
+
+// checkDeletes returns errPartEnds when a person deleted samples since the part looked
+// at the deletes. Call it before each step of a Writer that can store samples.
+func (r *run) checkDeletes() error {
+	if r.cfg.Deletes.Count() != r.deletes {
+		return errPartEnds
+	}
+	return nil
+}
+
+// commit stores what w wrote.
+func (r *run) commit(w *writer.Writer) error {
+	if err := r.checkDeletes(); err != nil {
+		return err
+	}
+	r.committed = time.Now()
+	return w.Commit()
+}
+
+// maybeCommit commits w once a commit is due. It returns errPartEnds after a commit
+// when the disk has little room left, or when the part took long.
+func (r *run) maybeCommit(w *writer.Writer) error {
+	ends := !r.hasRoom() || time.Since(r.began) >= r.cfg.MaxPart.Duration()
+	if !ends && time.Since(r.committed) < r.cfg.CommitInterval.Duration() {
+		return nil
+	}
+	if err := r.commit(w); err != nil {
+		return err
+	}
+	if ends {
+		return errPartEnds
 	}
 	return nil
 }
@@ -448,6 +527,11 @@ func (r *run) download(
 		return err
 	}
 	defer func() { err = errors.Combine(err, body.Close()) }()
+	// The download ends with its connection, so it comes from the Core that answers
+	// now.
+	if err = r.cfg.CheckRemote(ctx); err != nil {
+		return err
+	}
 	frames := newRecords(body, copies, lo.Map(
 		copies,
 		func(key channel.Key, _ int) telem.DataType { return r.here[key].DataType },
@@ -465,10 +549,17 @@ func (r *run) download(
 				r.clocks[c.Key] = fr.RawSeriesAt(i).Clock
 			}
 		}
+		// A new stretch of a clock stores what w wrote before it.
+		if err = r.checkDeletes(); err != nil {
+			return err
+		}
 		if err = w.Write(ctx, fr); err != nil {
 			return err
 		}
 		if err = w.TakeAnswers(); err != nil {
+			return err
+		}
+		if err = r.maybeCommit(w); err != nil {
 			return err
 		}
 	}

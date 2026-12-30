@@ -107,9 +107,6 @@ const Progress = ({
   progress,
 }: ProgressProps): ReactElement | null => {
   const { task, positions, start, readBack } = progress.details;
-  const thinned = PForm.useFieldValue(path.config.sources).some(
-    ({ every }) => every > 1,
-  );
   // Another task can have copied to that Core before this one.
   if (task !== PForm.useFieldValue(path.key)) return null;
   const newest = positions.reduce(
@@ -122,7 +119,7 @@ const Progress = ({
       {newest.after(start) && <Newest>{newest}</Newest>}
       <Flex.Box x>
         <OpenButton link={target} clusterKey={there} />
-        <ReadBackButton there={target.name} thinned={thinned} asked={readBack} />
+        <ReadBackButton there={target.name} asked={readBack} />
       </Flex.Box>
     </PForm.Section>
   );

@@ -378,7 +378,7 @@ var _ = Describe("Runner", func() {
 				},
 			}
 		})
-		start := func(ctx context.Context) *driver.Runner {
+		start := func() *driver.Runner {
 			GinkgoHelper()
 			r := MustSucceed(driver.NewRunner(configured))
 			StartRun(r.Run)
@@ -397,11 +397,9 @@ var _ = Describe("Runner", func() {
 			return key
 		}
 
-		It("Should answer a command of the task while it is stopped and runs", func(
-			ctx SpecContext,
-		) {
-			r := start(ctx)
-			for _, running := range []bool{false, true} {
+		DescribeTable("Should answer a command of the task",
+			func(ctx SpecContext, running bool) {
+				r := start()
 				if running {
 					Expect(r.Start(ctx, driver.NoCommand)).To(Succeed())
 				}
@@ -413,13 +411,27 @@ var _ = Describe("Runner", func() {
 						"count", BeNumerically("==", 2),
 					)),
 				))
-			}
+			},
+			Entry("while it is stopped", false),
+			Entry("while it runs", true),
+		)
+
+		It("Should show a warning again after an answer", func(ctx SpecContext) {
+			r := start()
+			Expect(r.Start(ctx, driver.NoCommand)).To(Succeed())
+			warn := errors.New("the disk is full")
+			r.Report(ctx, "Cannot store", warn)
+			key := exec(ctx, r, "count")
+			Eventually(answer).WithArguments(ctx).
+				Should(HaveField("Details.Cmd", key))
+			r.Report(ctx, "Cannot store", warn)
+			Expect(answer(ctx)).To(HaveField("Message", "Cannot store"))
 		})
 
 		It("Should answer a command that the task does not know with an error", func(
 			ctx SpecContext,
 		) {
-			key := exec(ctx, start(ctx), "nope")
+			key := exec(ctx, start(), "nope")
 			Eventually(answer).WithArguments(ctx).Should(SatisfyAll(
 				HaveField("Details.Cmd", key),
 				HaveField("Variant", status.VariantError),
@@ -430,7 +442,7 @@ var _ = Describe("Runner", func() {
 			ctx SpecContext,
 		) {
 			configured.Exec = nil
-			Expect(start(ctx).Exec(ctx, task.Command{Type: "count"})).
+			Expect(start().Exec(ctx, task.Command{Type: "count"})).
 				To(MatchError(driver.ErrUnsupportedCommand))
 		})
 	})

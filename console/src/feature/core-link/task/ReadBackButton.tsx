@@ -14,7 +14,6 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
-import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
@@ -26,13 +25,12 @@ import { Task } from "@/platform/task";
 interface ReadBackParams {
   /** The name of the Core that holds the copies. */
   there: string;
-  /** Whether that Core holds only some of the samples of a channel. */
-  thinned: boolean;
 }
+
+const WEEK = TimeSpan.days(7);
 
 const ReadBack = ({
   there,
-  thinned,
   close,
 }: Modals.ContentProps<ReadBackParams, TimeStamp>): ReactElement => {
   const [from, setFrom] = useState(TimeStamp.ZERO);
@@ -42,18 +40,13 @@ const ReadBack = ({
       <Modal.Body>
         <Flex.Box y gap="large">
           <Text.Text>
-            {`Brings back the samples that ${there} has and this Core does not, newest first. Samples that were deleted here come back too. Cleanup rules still apply.`}
+            {`Brings back the samples that ${there} has and this Core does not, newest first. This includes samples that were deleted here, if ${there} still has them. Cleanup rules still apply.`}
           </Text.Text>
-          {thinned && (
-            <Status.Summary
-              variant="warning"
-              message={`${there} has only some of the samples of some channels`}
-              description="Once they are back, you cannot add the full data for that time. If you have the full data somewhere else, bring it back first."
-              center={false}
-            />
-          )}
+          <Text.Text>
+            {`Where ${there} got only some of the samples, only those come back. You cannot add the full data for that time afterwards.`}
+          </Text.Text>
           <Input.Item label="From">
-            <StartInput value={from} onChange={setFrom} />
+            <StartInput value={from} onChange={setFrom} ago={WEEK} />
           </Input.Item>
         </Flex.Box>
       </Modal.Body>
@@ -93,17 +86,18 @@ export interface ReadBackButtonProps extends ReadBackParams {
 
 /**
  * Brings back the samples that this Core lost and the other Core still has, or stops
- * that. Absent while the task is stopped, which reads nothing.
+ * that. Absent while the task is stopped, which reads nothing, and for a person who
+ * cannot edit the task.
  */
 export const ReadBackButton = ({
   there,
-  thinned,
   asked,
 }: ReadBackButtonProps): ReactElement | null => {
   const prompt = useModal();
   const command = Task.useCommand(COMMAND, "Failed to read samples back", TIMEOUT);
   const send = ({ timeRange }: link.copy.ReadBackArgs): void => command({ timeRange });
-  if (!Task.useIsRunning()) return null;
+  const isPreview = Task.useIsPreview();
+  if (!Task.useIsRunning() || isPreview) return null;
   if (asked != null)
     return (
       <Button.Button variant="outlined" onClick={() => send({})}>
@@ -112,7 +106,7 @@ export const ReadBackButton = ({
       </Button.Button>
     );
   const handleClick = async (): Promise<void> => {
-    const from = await prompt({ there, thinned });
+    const from = await prompt({ there });
     if (from != null) send({ timeRange: new TimeRange(from, TimeStamp.MAX) });
   };
   return (

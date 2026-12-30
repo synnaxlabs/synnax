@@ -74,14 +74,19 @@ func (t *copyTask) bringBack(
 		ctx, signal.WithInstrumentation(t.factoryCfg.Instrumentation),
 	)
 	sCtx.Go(func(ctx context.Context) error {
+		brk, err := breaker.NewBreaker(
+			engine.DefaultConfig.Retry.Override(t.factoryCfg.Retry),
+		)
+		if err != nil {
+			return err
+		}
 		for ctx.Err() == nil {
 			askCtx, cancel := context.WithCancel(ctx)
-			if tr := to.progress.backAsked(cancel); tr == nil {
-				<-askCtx.Done()
-			} else if err := t.readBack(askCtx, there, to, *tr); err != nil {
-				cancel()
-				return err
+			if tr := to.progress.backAsked(cancel); tr != nil {
+				brk.Reset()
+				t.readBack(askCtx, there, to, *tr, &brk)
 			}
+			<-askCtx.Done()
 			cancel()
 		}
 		return nil
@@ -94,46 +99,45 @@ func (t *copyTask) bringBack(
 	}
 }
 
-// readBack brings back the samples in tr. It tries again after an error, until ctx
-// ends.
+// readBack brings back the samples in tr. It tries again after an error, with the waits
+// of brk, until ctx ends.
 func (t *copyTask) readBack(
 	ctx context.Context,
 	there *there,
 	to target,
 	tr telem.TimeRange,
-) error {
-	brk, err := breaker.NewBreaker(
-		engine.DefaultConfig.Retry.Override(t.factoryCfg.Retry),
-	)
-	if err != nil {
-		return err
-	}
+	brk *breaker.Breaker,
+) {
 	for {
 		refused, err := t.tryReadBack(ctx, there, to, tr)
-		if ctx.Err() != nil {
-			return nil
-		}
 		if err == nil {
-			text := "Every sample that the other Core holds is back."
+			text := "The samples of this copy are back."
 			if n := len(refused.Channels); n > 0 {
 				text = fmt.Sprintf(
-					"Samples of %s are not back, since a writer here holds their "+
-						"time: %s. Close the writer, and read them back again.",
-					count(n, "channel"), refused.Err,
+					"Samples of %s are not back, since this Core refused them: %s. "+
+						"Read them back again once no writer holds their time.",
+					count(n, "channel"), t.nameErr(ctx, refused.Err),
 				)
 			}
 			to.progress.endBack(ctx, text)
-			return nil
+			return
 		}
 		text := "The samples to read back wait for the link."
 		if !link.IsDisconnected(err) {
-			text = fmt.Sprintf("Failed to read samples back: %s. It tries again.", err)
+			text = fmt.Sprintf(
+				"Failed to read samples back: %s. It tries again.", t.nameErr(ctx, err),
+			)
 		}
 		to.progress.sayBack(ctx, text)
 		if !brk.Wait(ctx) {
-			return nil
+			return
 		}
 	}
+}
+
+// nameErr returns the text of err, which names each channel in it.
+func (t *copyTask) nameErr(ctx context.Context, err error) string {
+	return t.factoryCfg.Channel.NameErrors(ctx, err, nil).Error()
 }
 
 // tryReadBack brings back the samples in tr, until an error.
@@ -143,7 +147,7 @@ func (t *copyTask) tryReadBack(
 	to target,
 	tr telem.TimeRange,
 ) (readback.Refused, error) {
-	held, err := there.copies(ctx)
+	held, err := to.held(ctx, there)
 	if err != nil {
 		return readback.Refused{}, err
 	}
@@ -154,7 +158,10 @@ func (t *copyTask) tryReadBack(
 		}
 	}
 	return readback.Run(ctx, readback.Config{
-		Remote:    there,
+		Remote: there,
+		CheckRemote: func(ctx context.Context) error {
+			return to.check(ctx, there)
+		},
 		Framer:    t.factoryCfg.Framer,
 		Channel:   t.factoryCfg.Channel,
 		Copies:    copies,

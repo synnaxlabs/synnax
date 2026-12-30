@@ -33,6 +33,8 @@ type Deletes struct {
 	mu   sync.Mutex
 	keys set.Set[channel.Key]
 	list []Delete
+	// count is how many deletes Add took.
+	count uint64
 	// added holds a value after an Add that no Engine has seen.
 	added chan struct{}
 }
@@ -72,6 +74,7 @@ func (d *Deletes) Add(key channel.Key, tr telem.TimeRange) bool {
 	} else {
 		d.list = append(d.list, Delete{Channels: channel.Keys{key}, TimeRange: tr})
 	}
+	d.count++
 	d.signal()
 	return true
 }
@@ -92,6 +95,13 @@ func (d *Deletes) restart() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.signal()
+}
+
+// Count returns how many deletes Add took, with those that the other Core made since.
+func (d *Deletes) Count() uint64 {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.count
 }
 
 // All returns the deletes, oldest first.
