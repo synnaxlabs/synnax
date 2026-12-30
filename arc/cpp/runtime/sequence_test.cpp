@@ -5692,7 +5692,11 @@ INSTANTIATE_TEST_SUITE_P(
         "stateful_variable",
         "memory",
         "select",
-        "gt"
+        "gt",
+        "set",
+        "create",
+        "end",
+        "expression_0"
     ),
     [](const testing::TestParamInfo<std::string> &info) { return info.param; }
 );

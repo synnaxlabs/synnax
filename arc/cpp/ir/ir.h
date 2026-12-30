@@ -9,6 +9,9 @@
 
 #pragma once
 
+#include <string>
+#include <string_view>
+
 #include "arc/cpp/ir/format.h"
 #include "arc/cpp/ir/json.gen.h"
 #include "arc/cpp/ir/proto.gen.h"
@@ -37,6 +40,14 @@ inline const Node *find_node(const IR &ir, const std::string &key) {
     for (const auto &n: ir.nodes)
         if (n.key == key) return &n;
     return nullptr;
+}
+
+/// @returns the name in source of the function that a node of type runs, for messages.
+/// The compiler ends the type with "$user" when the runtimes use the name.
+inline std::string function_name(const std::string &type) {
+    constexpr std::string_view suffix = "$user";
+    if (!type.ends_with(suffix)) return type;
+    return type.substr(0, type.size() - suffix.size());
 }
 
 /// @brief reports whether n is an entry node: it has no incoming edges and

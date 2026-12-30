@@ -37,7 +37,7 @@ public:
                 x::errors::Error(
                     x::errors::VALIDATION,
                     "node " + cfg.node.key + " params do not match the signature of " +
-                        cfg.node.type
+                        ir::function_name(cfg.node.type)
                 )
             };
         return {

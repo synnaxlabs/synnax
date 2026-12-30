@@ -778,6 +778,11 @@ func (s *Symbol) FunctionKey() string {
 	return name
 }
 
+// FunctionName returns the name in source of the function with the key, for messages.
+func FunctionName(key string) string {
+	return strings.TrimSuffix(key, functionKeySuffix)
+}
+
 // hidesFunction reports whether the ambient prelude of the root s declares a function
 // with the name.
 func (s *Symbol) hidesFunction(name string) bool {

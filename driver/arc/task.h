@@ -1187,7 +1187,7 @@ public:
             fail,
             [task_ptr = task.get(),
              fail](const ::arc::ir::Node &node, const x::errors::Error &err) {
-                const auto description = "The " + node.type +
+                const auto description = "The " + ::arc::ir::function_name(node.type) +
                                          " node failed: " + err.data();
                 if (err.matches(::arc::runtime::errors::LOOP_BUDGET)) {
                     fail(x::errors::Error(err, description));
@@ -1207,7 +1207,8 @@ public:
             std::lock_guard lock(task_ptr->state_mu);
             task_ptr->state.send_warning(
                 "Failed to run calculation",
-                "The " + node.type + " node failed: " + err.data()
+                "The " + ::arc::ir::function_name(node.type) +
+                    " node failed: " + err.data()
             );
         };
         const Calculator::Hooks calc_hooks{

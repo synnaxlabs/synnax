@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/arc/analyzer/constraints"
 	atypes "github.com/synnaxlabs/arc/analyzer/types"
 	"github.com/synnaxlabs/arc/ir"
+	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/set"
@@ -73,7 +74,7 @@ func checkEdgeType(
 	if !ok {
 		diag.Add(diagnostics.Errorf(nil,
 			"output '%s' not found in node '%s' (%s)",
-			edge.Source.Param, edge.Source.Node, sourceNode.Type))
+			edge.Source.Param, edge.Source.Node, symbol.FunctionName(sourceNode.Type)))
 		return false
 	}
 	targetNode, ok := nodes.Find(edge.Target.Node)
@@ -88,9 +89,9 @@ func checkEdgeType(
 	}
 	edgeDesc := fmt.Sprintf(
 		"edge from '%s' output '%s' to '%s' input '%s'",
-		sourceNode.Type,
+		symbol.FunctionName(sourceNode.Type),
 		edge.Source.Param,
-		targetNode.Type,
+		symbol.FunctionName(targetNode.Type),
 		edge.Target.Param,
 	)
 	if err := atypes.Check(

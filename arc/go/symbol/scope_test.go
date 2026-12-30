@@ -1596,6 +1596,7 @@ var _ = Describe("Scope", func() {
 			func(ctx SpecContext, name, key string) {
 				root := symbol.NewRoot(nil, ambient())
 				Expect(declare(ctx, root, name).FunctionKey()).To(Equal(key))
+				Expect(symbol.FunctionName(key)).To(Equal(name))
 			},
 			Entry("with its own name", "double", "double"),
 			Entry("with the name of a built-in function", "write", "write$user"),

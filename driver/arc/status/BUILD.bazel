@@ -61,6 +61,7 @@ cc_test(
         ":status",
         "//arc/cpp/runtime/node",
         "//arc/cpp/runtime/state",
+        "//arc/cpp/runtime/testutil:compile",
         "//arc/cpp/stl/testutil",
         "//client/cpp/testutil",
         "//driver/arc/testutil",

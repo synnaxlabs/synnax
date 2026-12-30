@@ -198,7 +198,7 @@ var _ = Describe("ResolveNodeTypes", func() {
 				},
 				{
 					Key:    "target",
-					Type:   "sink",
+					Type:   "write$user",
 					Inputs: types.Params{{Name: "input", Type: target}},
 				},
 			}
@@ -209,7 +209,7 @@ var _ = Describe("ResolveNodeTypes", func() {
 			Expect(analyzer.ResolveNodeTypes(nodes, edges, cs, diag)).To(BeFalse())
 			Expect(diag.String()).To(ContainSubstring(
 				"type mismatch: expected " + target.String() + ", got " + src.String() +
-					" in edge from 'on' output 'output' to 'sink' input 'input'",
+					" in edge from 'on' output 'output' to 'write' input 'input'",
 			))
 		},
 		Entry("f64 into u8", types.F64(), types.U8()),
