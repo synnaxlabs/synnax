@@ -127,10 +127,26 @@ describe("UDP.Socket.useConnectModal", () => {
     );
     await screen.findByDisplayValue(created.name);
     fireEvent.change(screen.getByPlaceholderText(REMOTE), { target: { value: "" } });
-    commitFieldInput(portInputs()[1], "");
+    expect(portInputs()[1].value).toBe("");
     const saved = await saveAndRetrieve(result);
     expect(saved.local).toEqual({ host: "127.0.0.1", port: 5032 });
     expect(saved.remote).toBeUndefined();
+  });
+
+  it("should keep the port when a person types the address again", async () => {
+    const rack = await createRunningRack(client, UDP.Socket.INTEGRATION_KEY);
+    const created = await createSocket(rack.key);
+    const { result } = await renderModalOpener(
+      UDP.Socket.useConnectModal,
+      [{ deviceKey: created.key }],
+      { client },
+    );
+    await screen.findByDisplayValue(created.name);
+    const host = screen.getByPlaceholderText(REMOTE);
+    fireEvent.change(host, { target: { value: "" } });
+    fireEvent.change(host, { target: { value: "10.0.0.8" } });
+    const saved = await saveAndRetrieve(result);
+    expect(saved.remote).toEqual({ host: "10.0.0.8", port: 5031 });
   });
 
   it("should put each address with its port in one row", async () => {

@@ -12,7 +12,7 @@ import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { deep } from "@synnaxlabs/x";
-import type { ReactElement } from "react";
+import { type ReactElement, useState } from "react";
 
 import { formPath, INITIAL_VALUES, useForm } from "@/feature/udp/socket/form";
 import { INTEGRATION_KEY } from "@/feature/udp/socket/types";
@@ -24,7 +24,7 @@ const shownRemote = deep.present(remotePath);
 
 const ZERO_REMOTE = { host: "", port: 0 };
 
-/** Where the socket sends. With no host and no port, it only receives. */
+/** Where the socket sends. With no address, it only receives. */
 const RemoteFields = (): ReactElement => {
   const { set, remove } = Form.useContext();
   const { host, port } =
@@ -33,10 +33,20 @@ const RemoteFields = (): ReactElement => {
   const portStatus = Form.useFieldState(shownRemote.port, { optional: true })?.status;
   Form.useStatusDisplay(shownRemote.host);
   Form.useStatusDisplay(shownRemote.port);
-  const handleChange = (next: typeof ZERO_REMOTE) =>
-    next.host.trim() === "" && next.port === 0
+  // The port of a cleared address, which comes back with the next address.
+  const [clearedPort, setClearedPort] = useState(0);
+  const handleHostChange = (next: string) => {
+    if (next.trim() === "") {
+      setClearedPort(port);
+      return remove(remotePath);
+    }
+    const cleared = host === "" && port === 0;
+    set(remotePath, { host: next, port: cleared ? clearedPort : port });
+  };
+  const handlePortChange = (next: number) =>
+    host === "" && next === 0
       ? remove(remotePath)
-      : set(remotePath, next);
+      : set(remotePath, { host, port: next });
   return (
     <Flex.Box x>
       <Input.Item
@@ -47,7 +57,7 @@ const RemoteFields = (): ReactElement => {
       >
         <Input.Text
           value={host}
-          onChange={(next) => handleChange({ host: next, port })}
+          onChange={handleHostChange}
           placeholder="Receive only"
         />
       </Input.Item>
@@ -57,11 +67,7 @@ const RemoteFields = (): ReactElement => {
         status={portStatus?.variant}
         helpText={portStatus?.message}
       >
-        <Address.PortInput
-          value={port}
-          onChange={(next: number) => handleChange({ host, port: next })}
-          any
-        />
+        <Address.PortInput value={port} onChange={handlePortChange} any />
       </Input.Item>
     </Flex.Box>
   );
