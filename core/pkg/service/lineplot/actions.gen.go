@@ -71,6 +71,8 @@ const (
 	// ActionTypeSetAxisLabelColor is the Type of an Action that carries
 	// SetAxisLabelColorPayload.
 	ActionTypeSetAxisLabelColor = "set_axis_label_color"
+	// ActionTypeSetAxisUnits is the Type of an Action that carries SetAxisUnitsPayload.
+	ActionTypeSetAxisUnits = "set_axis_units"
 	// ActionTypeSetAxisBounds is the Type of an Action that carries
 	// SetAxisBoundsPayload.
 	ActionTypeSetAxisBounds = "set_axis_bounds"
@@ -251,6 +253,13 @@ type SetAxisLabelColorPayload struct {
 	LabelColor *color.Ref `json:"label_color,omitzero" msgpack:"label_color,omitempty"`
 }
 
+// SetAxisUnitsPayload sets the unit that the axis identified by key draws in. It
+// changes no bound and no rule, so send their values in the new unit in the same write.
+type SetAxisUnitsPayload struct {
+	Key   AxisKey `json:"key" msgpack:"key"`
+	Units string  `json:"units" msgpack:"units"`
+}
+
 // SetAxisBoundsPayload sets the axis value-space window together with its per-edge
 // manual override flags. The two travel together: fixing a bound enables the manual
 // override for that edge, so callers set both at once.
@@ -400,6 +409,7 @@ type Action struct {
 	SetAxisLabelDirection *SetAxisLabelDirectionPayload `json:"set_axis_label_direction,omitzero" msgpack:"set_axis_label_direction,omitempty"`
 	SetAxisLabelStyle     *SetAxisLabelStylePayload     `json:"set_axis_label_style,omitzero" msgpack:"set_axis_label_style,omitempty"`
 	SetAxisLabelColor     *SetAxisLabelColorPayload     `json:"set_axis_label_color,omitzero" msgpack:"set_axis_label_color,omitempty"`
+	SetAxisUnits          *SetAxisUnitsPayload          `json:"set_axis_units,omitzero" msgpack:"set_axis_units,omitempty"`
 	SetAxisBounds         *SetAxisBoundsPayload         `json:"set_axis_bounds,omitzero" msgpack:"set_axis_bounds,omitempty"`
 	SetAxisTickSpacing    *SetAxisTickSpacingPayload    `json:"set_axis_tick_spacing,omitzero" msgpack:"set_axis_tick_spacing,omitempty"`
 	SetLineLabel          *SetLineLabelPayload          `json:"set_line_label,omitzero" msgpack:"set_line_label,omitempty"`
@@ -526,6 +536,11 @@ func Reduce(state LinePlot, actions ...Action) (LinePlot, error) {
 				return LinePlot{}, union.MissingPayload(a.Type)
 			}
 			state, err = a.SetAxisLabelColor.Handle(state)
+		case ActionTypeSetAxisUnits:
+			if a.SetAxisUnits == nil {
+				return LinePlot{}, union.MissingPayload(a.Type)
+			}
+			state, err = a.SetAxisUnits.Handle(state)
 		case ActionTypeSetAxisBounds:
 			if a.SetAxisBounds == nil {
 				return LinePlot{}, union.MissingPayload(a.Type)
@@ -734,6 +749,11 @@ func NewSetAxisLabelStyleAction(p SetAxisLabelStylePayload) Action {
 // NewSetAxisLabelColorAction wraps a SetAxisLabelColorPayload in an Action envelope.
 func NewSetAxisLabelColorAction(p SetAxisLabelColorPayload) Action {
 	return Action{Type: ActionTypeSetAxisLabelColor, SetAxisLabelColor: &p}
+}
+
+// NewSetAxisUnitsAction wraps a SetAxisUnitsPayload in an Action envelope.
+func NewSetAxisUnitsAction(p SetAxisUnitsPayload) Action {
+	return Action{Type: ActionTypeSetAxisUnits, SetAxisUnits: &p}
 }
 
 // NewSetAxisBoundsAction wraps a SetAxisBoundsPayload in an Action envelope.

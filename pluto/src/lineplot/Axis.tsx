@@ -32,6 +32,7 @@ import { Aether } from "@/aether";
 import { CSS } from "@/css";
 import { lineplot } from "@/lineplot/aether";
 import { useContext, useGridEntry } from "@/lineplot/Frame";
+import type { AxisUnits } from "@/lineplot/units";
 import { Text } from "@/text";
 
 const DEFAULT_LABEL_STYLE = clientLineplot.yAxisZ.shape.labelStyle.parse(undefined);
@@ -39,7 +40,7 @@ const DEFAULT_LABEL_STYLE = clientLineplot.yAxisZ.shape.labelStyle.parse(undefin
 export interface AxisProps
   extends
     PropsWithChildren,
-    Omit<z.input<typeof lineplot.xAxisStateZ>, "position" | "labelLook">,
+    Omit<z.input<typeof lineplot.xAxisStateZ>, "position" | "labelLook" | "units">,
     Omit<Flex.BoxProps, "color">,
     Aether.ComponentProps {
   label?: string;
@@ -48,7 +49,11 @@ export interface AxisProps
   labelColor?: clientColor.Ref;
   labelDirection?: direction.Direction;
   onLabelChange?: (label: string) => void;
+  /** The units that the axis and its lines draw in. */
+  units?: AxisUnits;
 }
+
+const NO_UNITS: AxisUnits = { units: "", others: [] };
 
 export const axisFactory = (dir: direction.Direction): FC<AxisProps> => {
   const defaultLocation = dir === "x" ? "bottom" : "left";
@@ -63,6 +68,7 @@ export const axisFactory = (dir: direction.Direction): FC<AxisProps> => {
     labelColor,
     labelDirection = dir,
     onLabelChange,
+    units: { units, others } = NO_UNITS,
     color,
     showGrid,
     type,
@@ -75,7 +81,8 @@ export const axisFactory = (dir: direction.Direction): FC<AxisProps> => {
     onClick,
     ...rest
   }: AxisProps): ReactElement => {
-    const showLabel = (label?.length ?? 0) > 0;
+    const showLabel = label.length > 0;
+    const unitsText = [units, ...others].join(", ");
     const cKey = useUniqueKey(aetherKey);
     const labelLook = Text.useLook(labelStyle, labelColor);
     const labelProps = Text.usePageProps(labelLook);
@@ -87,6 +94,7 @@ export const axisFactory = (dir: direction.Direction): FC<AxisProps> => {
       bounds,
       axisKey,
       label,
+      units: unitsText,
       labelLook,
       labelDirection,
       tickSpacing,
@@ -137,14 +145,20 @@ export const axisFactory = (dir: direction.Direction): FC<AxisProps> => {
           onClick={handleClick}
           {...rest}
         >
-          {showLabel && (
-            <Base.MaybeEditable
-              className={CSS.cls(CSS.BE("axis", "label"), CSS.dir(labelDirection))}
-              value={label}
-              onChange={onLabelChange}
-              {...labelProps}
-            />
-          )}
+          <div className={CSS.cls(CSS.BE("axis", "label"), CSS.dir(labelDirection))}>
+            {showLabel && (
+              <Base.MaybeEditable
+                value={label}
+                onChange={onLabelChange}
+                {...labelProps}
+              />
+            )}
+            {units !== "" && (
+              <Base.Text {...labelProps} color={9}>
+                {unitsText}
+              </Base.Text>
+            )}
+          </div>
         </Flex.Box>
         <Aether.Composite path={path}>{children}</Aether.Composite>
       </>

@@ -386,6 +386,10 @@ type XAxis struct {
 	ManualBounds ManualBounds `json:"manual_bounds" msgpack:"manual_bounds"`
 	// TickSpacing is the target pixel distance between adjacent tick marks.
 	TickSpacing float64 `json:"tick_spacing" msgpack:"tick_spacing"`
+	// Units is the unit that the axis draws in, such as psi. The bounds of the axis and
+	// the positions of its rules are in it. Empty follows the first channel of the
+	// axis.
+	Units string `json:"units" msgpack:"units"`
 	// Kind is what the axis plots against.
 	Kind XAxisKind `json:"kind" msgpack:"kind"`
 }
@@ -464,6 +468,10 @@ type YAxis struct {
 	ManualBounds ManualBounds `json:"manual_bounds" msgpack:"manual_bounds"`
 	// TickSpacing is the target pixel distance between adjacent tick marks.
 	TickSpacing float64 `json:"tick_spacing" msgpack:"tick_spacing"`
+	// Units is the unit that the axis draws in, such as psi. The bounds of the axis and
+	// the positions of its rules are in it. Empty follows the first channel of the
+	// axis.
+	Units string `json:"units" msgpack:"units"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.

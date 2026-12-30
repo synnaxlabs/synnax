@@ -15,8 +15,10 @@ import {
   TimeRange,
   TimeSpan,
   TimeStamp,
+  type unit,
 } from "@synnaxlabs/x";
 
+import { convert } from "@/vis/line/aether/convert";
 import { pair } from "@/vis/line/aether/pair";
 
 export const DEFAULT_OVERLAP_THRESHOLD = TimeSpan.milliseconds(2);
@@ -33,6 +35,8 @@ export interface DrawOperation {
   clock: number;
   /** The stretch of the op's y series, or undefined when it is unknown. */
   stretch?: bigint;
+  /** Turns the y samples into the unit of the axis. Absent draws them as recorded. */
+  conversion?: unit.Conversion;
   /**
    * True for the op of a partial group, which a reducer builds again as samples
    * arrive. It holds 3 points at most, so it draws from the CPU and owns no GL buffer.
@@ -110,6 +114,10 @@ const nonFiniteVertices = (
   return vertices;
 };
 
+/** @returns the y value of sample i of op, in the unit of the axis. */
+export const valueAt = ({ y, yOffset, conversion }: DrawOperation, i: number): number =>
+  convert.value(Number(y.at(yOffset + i, true)), conversion);
+
 /** @returns true when b starts in time where a ends. */
 export const touching = (a: DrawOperation, b: DrawOperation): boolean =>
   a.span.end.equals(b.span.start);
@@ -134,9 +142,9 @@ const pushSegment = (
 ): void => {
   const segment = [
     s.x.pos(Number(a.x.at(a.xOffset + i, true))),
-    s.y.pos(Number(a.y.at(a.yOffset + i, true))),
+    s.y.pos(valueAt(a, i)),
     s.x.pos(Number(b.x.at(b.xOffset + j, true))),
-    s.y.pos(Number(b.y.at(b.yOffset + j, true))),
+    s.y.pos(valueAt(b, j)),
   ];
   if (segment.every(Number.isFinite)) vertices.push(...segment);
 };

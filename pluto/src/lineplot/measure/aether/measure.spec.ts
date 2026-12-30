@@ -38,6 +38,7 @@ const point = (position: xy.XY, value: xy.XY): line.FindResult => ({
   value,
   color: color.construct("#ff0000"),
   label: "line",
+  units: "",
   bounds: { lower: 0, upper: 10 },
 });
 

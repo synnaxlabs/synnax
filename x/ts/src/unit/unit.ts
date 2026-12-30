@@ -115,7 +115,10 @@ export class Conversion {
   private readonly fromZero: number;
   private readonly toZero: number;
 
-  private constructor(from: Unit, to: Unit) {
+  private constructor(
+    private readonly from: Unit,
+    private readonly to: Unit,
+  ) {
     const up = from.factor * to.divisor;
     const down = from.divisor * to.factor;
     [this.up, this.down] = up === down ? [1, 1] : [up, down];
@@ -140,6 +143,21 @@ export class Conversion {
   /** @returns value in the new unit. */
   value(value: number): number {
     return ((value - this.fromZero) * this.up) / this.down + this.toZero;
+  }
+
+  /** What a step of one in the old unit is in the new unit. */
+  get slope(): number {
+    return this.up / this.down;
+  }
+
+  /** What zero in the old unit is in the new unit. */
+  get offset(): number {
+    return this.value(0);
+  }
+
+  /** @returns the conversion from the new unit back to the old one. */
+  invert(): Conversion {
+    return new Conversion(this.to, this.from);
   }
 }
 

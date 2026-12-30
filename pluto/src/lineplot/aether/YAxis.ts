@@ -233,7 +233,7 @@ export class YAxis
   findByXValue(layout: YAxisLayout, target: number): line.FindResult[] {
     return this.lines.map((el) => ({
       ...el.findByXValue(lineProps(layout, el.key), target),
-      units: this.state.label,
+      axisLabel: this.state.label,
     }));
   }
 
@@ -248,7 +248,7 @@ export class YAxis
         target,
         layout.lines.get(el.key),
       ),
-      units: this.state.label,
+      axisLabel: this.state.label,
     }));
   }
 

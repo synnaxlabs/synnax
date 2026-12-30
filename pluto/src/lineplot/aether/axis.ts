@@ -43,6 +43,8 @@ export const baseAxisStateZ = axis.axisStateZ
       .prefault({}),
     autoBoundPadding: z.number().optional(),
     label: z.string().default(""),
+    /** The unit that the page shows after the label. */
+    units: z.string().default(""),
     /** How the label draws beside the plot, to measure it. */
     labelLook: text.lookZ.default(text.UNLOADED),
     /** The direction the label text runs in. It runs along the axis when unset. */
@@ -256,7 +258,8 @@ export abstract class BaseAxis<
   // draws the label in.
   private measureLabel(): number {
     const { internal: i } = this;
-    const { label, labelLook, location } = this.state;
+    const { labelLook, location } = this.state;
+    const label = `${this.state.label} ${this.state.units}`.trim();
     const dir = direction.swap(location);
     const labelDirection = this.state.labelDirection ?? dir;
     const { size: fontSize, weight } = labelLook;
