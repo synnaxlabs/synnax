@@ -39,7 +39,11 @@ dictionaries:
   - sql
   - docker
 ignoreRegExpList:
-  - Base64
+  # Base64 values. The built-in pattern also hides each name of 40 or more letters. A name
+  # has no plus sign.
+  - '/(?<![\w+/])(?=[A-Za-z0-9/]*\+)[A-Za-z0-9+/]{40,}={0,2}/g'
+  # The alphabet, such as in a list of characters.
+  - "abcdefghijklmnopqrstuvwxyz"
   # Short Base64 values in quotes, such as stored keys.
   - '(?<=["''`])[A-Za-z0-9+/]{8,}={1,2}(?=["''`])'
   # Data URIs, such as inline SVG backgrounds.
@@ -135,8 +139,7 @@ ignorePaths:
   - "**/nidaqmx.h"
   - "**/nisyscfg*.h"
   - "driver/ethercat/igh/ecrt.h"
-  - "driver/labjack/ljm/LabJackM*.h"
-  - "driver/labjack/ljm/LJM_*.h"
+  - "driver/labjack/ljm/LabJackM.h"
   - "client/lv/**/*.{lvclass,lvlib,lvproj,ctl,mnu}"
   - "core/pkg/service/auth/password/common.txt"
   - "**/node_modules/**"

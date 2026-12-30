@@ -180,7 +180,7 @@ func encodeTable(
 ) (*segment.Handle, segment.Committed, bool) {
 	tb.Helper()
 	w, h := newTable(tb)
-	e := segment.NewEncoder(w, limit)
+	e := segment.NewProgressionEncoder(w, limit)
 	b := stampBytes(stamps)
 	add := func() {
 		size := 1 + r.IntN(1+r.IntN(1+len(stamps)))

@@ -53,6 +53,8 @@ interface Held {
   sample: Sample | null;
   // True once a history change named the range. It draws until it reads again.
   stale: boolean;
+  // True once late samples landed nearer. It draws until it reads again.
+  late: boolean;
 }
 
 /**
@@ -61,8 +63,10 @@ interface Held {
  */
 export class Neighbor {
   private held: Held | null = null;
-  // The read in flight, which a history change in its range makes stale on landing.
-  private reading: { tr: TimeRange; stale: boolean } | null = null;
+  // The read in flight, which a history change in its range makes stale on landing, and
+  // late samples in it make late. A refresh replaces a held sample for late ones.
+  private reading: (Pick<Held, "tr" | "stale" | "late"> & { refresh: boolean }) | null =
+    null;
   // waiting holds off reads while a failed read waits out the breaker. stopped holds
   // them off once it outlasts the breaker, and rejected once a failure is definitive.
   private failure: "waiting" | "stopped" | "rejected" | null = null;
@@ -74,9 +78,9 @@ export class Neighbor {
     this.breaker = createBreaker(this.notifier, props.breaker);
   }
 
-  /** True while a read of the range is in flight. */
+  /** True while a read of the range is in flight, other than for late samples. */
   get pending(): boolean {
-    return this.reading != null;
+    return this.reading?.refresh === false;
   }
 
   /**
@@ -87,8 +91,10 @@ export class Neighbor {
   update(tr: TimeRange | null): void {
     if (tr == null || this.failure != null) return;
     if (this.reading?.tr.equals(tr) === true) return;
-    if (this.held?.tr.equals(tr) === true && !this.held.stale) return;
-    void this.read(tr);
+    const { held } = this;
+    const same = held?.tr.equals(tr) === true;
+    if (same && !held.stale && !held.late) return;
+    void this.read(tr, same && !held.stale);
   }
 
   /**
@@ -111,6 +117,17 @@ export class Neighbor {
     if (this.reading?.tr.overlapsWith(tr) === true) this.reading.stale = true;
   }
 
+  /** Lets the range read again when late samples in tr can be nearer. */
+  outdate(tr: TimeRange): void {
+    if (this.reading?.tr.overlapsWith(tr) === true) this.reading.late = true;
+    if (this.held?.tr.overlapsWith(tr) !== true) return;
+    const stamp = this.held.sample?.stamp;
+    const nearer =
+      stamp == null ||
+      (this.props.newest ? tr.end.after(stamp) : tr.start.before(stamp));
+    if (nearer) this.held.late = true;
+  }
+
   /** Lets a range that a definitive failure stopped read again. */
   reset(): void {
     if (this.failure === "rejected") this.failure = null;
@@ -122,14 +139,15 @@ export class Neighbor {
     this.notifier.notify();
   }
 
-  private async read(tr: TimeRange): Promise<void> {
+  private async read(tr: TimeRange, refresh: boolean): Promise<void> {
     const generation = ++this.generation;
-    const reading = { tr, stale: false };
+    const reading = { tr, stale: false, late: false, refresh };
     this.reading = reading;
     try {
       const frame = await this.props.read([this.props.key], 1, tr);
       if (generation !== this.generation) return;
-      this.held = { tr, sample: this.pick(frame), stale: reading.stale };
+      const { stale, late } = reading;
+      this.held = { tr, sample: this.pick(frame), stale, late };
       this.reading = null;
       this.breaker.reset();
       this.props.landed();
@@ -138,7 +156,7 @@ export class Neighbor {
       this.reading = null;
       // The Core stores no samples for a calculation over virtual channels.
       if (UnsupportedError.matches(e)) {
-        this.held = { tr, sample: null, stale: false };
+        this.held = { tr, sample: null, stale: false, late: false };
         this.props.landed();
         return;
       }

@@ -79,7 +79,7 @@ const DELETED: Found = {
   key: "deleted",
   kind: "setup",
   message: "Deleted channel",
-  description: "Pick another channel in its properties.",
+  description: "Pick another channel.",
 };
 
 const UNSET: Found = {

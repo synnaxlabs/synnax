@@ -994,7 +994,7 @@ TEST(RefInputTest, ReturnsTheSourceSeriesForAnEdgeFedReferenceInput) {
 }
 
 /// @brief it should report a reference input with no edge as having no source.
-TEST(RefInputTest, ReportsAReferenceInputWithNoEdgeAsUnsourced) {
+TEST(RefInputTest, ReportsAReferenceInputWithNoEdgeAsHavingNoSource) {
     ir::IR prog;
     prog.nodes.push_back(
         make_node("reader", "reader", {chan_param("channel", types::Kind::F32)})
@@ -1729,8 +1729,8 @@ TEST(GatingTest, GatesAValueFedNodeOnAnEdgeIntoAnUndeclaredParam) {
     ASSERT_FALSE(target.refresh_inputs());
 }
 
-/// @brief absorb_inputs should skip reference and unsourced inputs when absorbing.
-TEST(GatingTest, SkipsReferenceAndUnsourcedInputsWhenAbsorbing) {
+/// @brief it should skip reference inputs and inputs with no source when absorbing.
+TEST(GatingTest, SkipsReferenceInputsAndInputsWithNoSourceWhenAbsorbing) {
     ir::IR prog;
     prog.nodes.push_back(make_node(
         "bind",

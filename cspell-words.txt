@@ -92,6 +92,7 @@ chst
 cigps
 CISA
 ckpt
+clis
 clks
 closability
 closables
@@ -227,6 +228,7 @@ gaal
 gctx
 genproto
 genrule
+getaffinity
 getconf
 getfixturevalue
 getifaddr
@@ -368,6 +370,7 @@ lvclass
 lvdt
 macroend
 maintidx
+makeflags
 manaus
 manchesterunited
 mapbox
@@ -426,8 +429,10 @@ nmake
 nmea
 noautostart
 nobrowse
+nodesource
 nodesselection
 nodiscard
+nodistro
 nodrag
 nohup
 nolint
@@ -508,6 +513,7 @@ prosys
 prrt
 prüfstand
 psapi
+psig
 pwdb
 pymodbus
 pypa
@@ -588,6 +594,7 @@ scrollport
 sddl
 sdset
 sdshow
+seccomp
 SECUREBITS
 sedosaur
 seldon
@@ -685,6 +692,7 @@ thingpb
 thrmcpl
 thrmstr
 timegroup
+timerslack
 timespan
 tlsoverlay
 tobytes
