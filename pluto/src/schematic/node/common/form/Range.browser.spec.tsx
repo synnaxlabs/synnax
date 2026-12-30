@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
+import { fireEvent, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 import { page } from "vitest/browser";
@@ -37,5 +38,27 @@ describe("RangeInput", () => {
     await renderThemed(<Host width={200} />);
     await expect.poll(() => box("end").top).toBeGreaterThan(box("start").top);
     expect(box("end").left).toBe(box("start").left);
+  });
+});
+
+describe("MatchInput", () => {
+  it("should keep the range on the line of the picker while it shows an error", async () => {
+    await renderThemed(
+      <div style={{ width: 800 }}>
+        <Form.MatchInput
+          value={{ type: "within", bounds: { lower: 0, upper: 100 } }}
+          onChange={() => {}}
+        />
+      </div>,
+    );
+    const start = screen.getByLabelText("Match start");
+    const picker = screen.getByText("Within");
+    const tops = (): number[] =>
+      [start, picker].map((el) => el.getBoundingClientRect().top);
+    const before = tops();
+    fireEvent.change(start, { target: { value: "120" } });
+    fireEvent.blur(start);
+    await screen.findByText("The range must start below its end");
+    expect(tops()).toEqual(before);
   });
 });
