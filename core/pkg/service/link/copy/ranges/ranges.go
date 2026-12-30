@@ -18,6 +18,7 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
@@ -149,7 +150,7 @@ func (c Config) Validate() error {
 type Registry struct {
 	cfg      Config
 	memories *gorp.Table[uuid.UUID, *Memory]
-	// unread is why the saved progress could not be read.
+	// unread is why Open could not read the saved progress.
 	unread error
 	mu     sync.RWMutex
 	// byCore holds the progress of each other Core by its cluster key.
@@ -200,9 +201,29 @@ func Open(ctx context.Context, cfgs ...Config) (*Registry, error) {
 	return r, nil
 }
 
-// Unread returns why the saved progress could not be read, or nil. Start nothing then,
-// as each range would be sent again, also those that a person deleted there.
+// Unread returns why Open could not read the saved progress, or nil. Start nothing then
+// until an Erase of each of Cores, as each range would be sent again, also those that a
+// person deleted there.
 func (r *Registry) Unread() error { return r.unread }
+
+// Cores returns the cluster key of each Core with a saved progress, also of one that
+// cannot be read.
+func (r *Registry) Cores(snap gorp.Snapshot) ([]uuid.UUID, error) {
+	return r.memories.Keys(snap)
+}
+
+// Erase deletes the saved progress of the ranges to each of cores, and its status. It
+// does not read the progress, so it also deletes one that is damaged. No task may copy
+// to these Cores.
+func (r *Registry) Erase(ctx context.Context, tx gorp.Tx, cores ...uuid.UUID) error {
+	if err := gorp.WrapWriter[uuid.UUID, *Memory](tx).
+		Delete(ctx, cores...); err != nil {
+		return err
+	}
+	return r.cfg.Status.NewWriter(tx).Delete(ctx, lo.Map(
+		cores, func(there uuid.UUID, _ int) status.Key { return statusKey(there) },
+	)...)
+}
 
 // Target is another Core that a task copies to.
 type Target struct {

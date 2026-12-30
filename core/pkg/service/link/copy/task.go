@@ -70,14 +70,16 @@ func refuse(description string) error {
 }
 
 // unreadError is the failure of each copy while this Core cannot read, because of err,
-// what it knows of the other Cores.
+// what it knows of the other Cores. Once each copy task is deleted, registry.clear ends
+// that.
 func unreadError(err error) error {
 	return driver.Failure{
 		Message: "Cannot read the progress of the copy",
-		Description: "This Core cannot read what it knows of the other Core, so the " +
-			"task copies nothing. Until it can, retention rules can delete samples " +
-			"here that are not copied yet. When it can again, delete the task and make " +
-			"it again, so that no sample is missed. The error is: " + err.Error(),
+		Description: "This Core cannot read what it knows of the other Cores, so its " +
+			"copy tasks copy nothing. Meanwhile, retention rules can delete samples " +
+			"here that are not copied yet. To copy again, delete each copy task of " +
+			"this Core and make it again. That also copies again what was deleted on " +
+			"the other Core. The error is: " + err.Error(),
 	}
 }
 
@@ -136,12 +138,12 @@ func newCopyTask(
 // the progress. What a source names and no task can copy is a warning, since a channel
 // can change that way after the deploy, and the others go on. The link can be down at a
 // start, so the run reaches the other Core.
-func (t *copyTask) open(context.Context) (func(context.Context) error, error) {
+func (t *copyTask) open(ctx context.Context) (func(context.Context) error, error) {
 	if len(t.cfg.Sources) == 0 {
 		return nil, errNoSources
 	}
-	if t.progress.unread != nil {
-		return nil, t.progress.unread
+	if err := t.progress.readable(ctx); err != nil {
+		return nil, err
 	}
 	return t.run, nil
 }

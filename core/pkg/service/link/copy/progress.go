@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer/late"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/engine"
+	"github.com/synnaxlabs/synnax/pkg/service/link/copy/ranges"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -59,17 +60,31 @@ func progressKey(there uuid.UUID) status.Key { return "link_copy:" + there.Strin
 type registry struct {
 	cfg      FactoryConfig
 	memories *gorp.Table[uuid.UUID, *Memory]
-	// unread is why the saved progress could not be read. No task then copies, so that
-	// none sends again what a person deleted on another Core.
+	ranges   *ranges.Registry
+	// clearMu makes one clear work at a time. A holder can take mu, never the reverse.
+	clearMu sync.Mutex
+	// mu guards the fields below. A commit waits for it, so no holder does I/O.
+	mu sync.RWMutex
+	// unread is why the saved progress of the channels or of the ranges could not be
+	// read. No task then copies, so that none sends again what a person deleted on
+	// another Core.
 	unread error
-	mu     sync.RWMutex
+	// blockers holds the copy tasks from before unread that still exist. What cannot be
+	// read can be theirs. A later task has copied nothing.
+	blockers set.Set[task.Key]
+	// unblocked holds a value once the last of blockers is deleted.
+	unblocked chan struct{}
 	// byCore holds the progress of each other Core by its cluster key.
 	byCore map[uuid.UUID]*progress
 }
 
-// openRegistry returns a registry with each saved progress. When it cannot read them,
-// only the copies fail. The caller must close the registry.
-func openRegistry(ctx context.Context, cfg FactoryConfig) (*registry, error) {
+// openRegistry returns a registry with each saved progress. When it or ranges cannot
+// read them, only the copies fail. The caller must close the registry.
+func openRegistry(
+	ctx context.Context,
+	cfg FactoryConfig,
+	ranges *ranges.Registry,
+) (*registry, error) {
 	memories, err := gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, *Memory]{
 		DB:              cfg.DB,
 		Name:            memoryTableName,
@@ -79,17 +94,99 @@ func openRegistry(ctx context.Context, cfg FactoryConfig) (*registry, error) {
 		return nil, err
 	}
 	r := &registry{
-		cfg: cfg, memories: memories, byCore: make(map[uuid.UUID]*progress),
+		cfg:       cfg,
+		memories:  memories,
+		ranges:    ranges,
+		unblocked: make(chan struct{}, 1),
+		byCore:    make(map[uuid.UUID]*progress),
 	}
 	var saved []*Memory
-	if err = memories.NewRetrieve().Entries(&saved).Exec(ctx, cfg.DB); err != nil {
-		r.unread = unreadError(err)
-		return r, nil
+	err = memories.NewRetrieve().Entries(&saved).Exec(ctx, cfg.DB)
+	if err == nil {
+		for _, m := range saved {
+			r.at(m.Core).load(*m)
+		}
+		err = ranges.Unread()
 	}
-	for _, m := range saved {
-		r.at(m.Core).load(*m)
+	if err != nil {
+		if err = r.block(ctx, err); err != nil {
+			return nil, errors.Combine(err, r.close())
+		}
 	}
 	return r, nil
+}
+
+// block makes each copy fail, because of cause, until the copy tasks that exist now are
+// deleted.
+func (r *registry) block(ctx context.Context, cause error) error {
+	var tasks []task.Task
+	if err := r.cfg.Task.NewRetrieve().
+		Where(task.MatchTypes(taskType)).
+		Entries(&tasks).
+		Exec(ctx, r.cfg.DB); err != nil {
+		return err
+	}
+	r.unread = unreadError(cause)
+	r.blockers = set.New(lo.Map(tasks, func(t task.Task, _ int) task.Key {
+		return t.Key
+	})...)
+	r.clear(ctx)
+	return nil
+}
+
+// readable returns why no task can copy, or nil.
+func (r *registry) readable(ctx context.Context) error {
+	// A new task can start before follow sees that the last old one is gone.
+	r.clear(ctx)
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.unread
+}
+
+// clear deletes all that the registry and ranges saved once unread blocks no task from
+// before it. The copies then work again.
+func (r *registry) clear(ctx context.Context) {
+	r.clearMu.Lock()
+	defer r.clearMu.Unlock()
+	r.mu.RLock()
+	isDue := r.unread != nil && len(r.blockers) == 0
+	r.mu.RUnlock()
+	if !isDue {
+		return
+	}
+	if err := r.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		cores, err := r.memories.Keys(tx)
+		if err != nil {
+			return err
+		}
+		others, err := r.ranges.Cores(tx)
+		if err != nil {
+			return err
+		}
+		return r.erase(ctx, tx, lo.Uniq(append(cores, others...))...)
+	}); err != nil {
+		r.cfg.L.Error("failed to delete the unread progress of copies", zap.Error(err))
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.unread = nil
+}
+
+// erase deletes the saved progress of the copy to each of cores, with that of its
+// ranges, and their statuses. It does not read them, so it also deletes one that is
+// damaged. No task may copy to these Cores.
+func (r *registry) erase(ctx context.Context, tx gorp.Tx, cores ...uuid.UUID) error {
+	if err := gorp.WrapWriter[uuid.UUID, *Memory](tx).
+		Delete(ctx, cores...); err != nil {
+		return err
+	}
+	if err := r.cfg.Status.NewWriter(tx).Delete(ctx, lo.Map(
+		cores, func(there uuid.UUID, _ int) status.Key { return progressKey(there) },
+	)...); err != nil {
+		return err
+	}
+	return r.ranges.Erase(ctx, tx, cores...)
 }
 
 // close closes the registry. Nothing may save a progress after it.
@@ -197,18 +294,37 @@ func (r *registry) onTaskChange(
 	_ context.Context,
 	changes gorp.TxReader[task.Key, *task.Task],
 ) {
+	deleted := false
 	for c := range changes {
-		if c.Kind != gorp.ChangeDelete {
-			continue
+		if c.Kind == gorp.ChangeDelete {
+			deleted = true
+			r.unblock(c.Key)
 		}
-		for _, p := range r.all() {
-			p.unsaved.Store(true)
-		}
+	}
+	if !deleted {
 		return
+	}
+	for _, p := range r.all() {
+		p.unsaved.Store(true)
 	}
 }
 
-// follow saves new changes at each changeSaveInterval until ctx ends.
+// unblock takes the deleted task with key out of blockers.
+func (r *registry) unblock(key task.Key) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !r.blockers.Contains(key) {
+		return
+	}
+	r.blockers.Remove(key)
+	if len(r.blockers) == 0 {
+		// The last of blockers goes once, so the channel has room.
+		r.unblocked <- struct{}{}
+	}
+}
+
+// follow saves new changes at each changeSaveInterval until ctx ends, and clears what
+// cannot be read once it can.
 func (r *registry) follow(ctx context.Context) {
 	ticker := time.NewTicker(changeSaveInterval)
 	defer ticker.Stop()
@@ -216,6 +332,8 @@ func (r *registry) follow(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
+		case <-r.unblocked:
+			r.clear(ctx)
 		case <-ticker.C:
 			r.save(ctx)
 		}
