@@ -78,9 +78,7 @@ export const syncInitial = async (
   if (next == null) return;
   const initial: WindowState = { ...INITIAL_WINDOW_STATE, key: label };
   await syncCurrent(initial, next, runtime, debug);
-  dispatch(
-    runtimeSetWindowProps({ label: runtime.label(), ...(await runtime.getProps()) }),
-  );
+  dispatch(runtimeSetWindowProps({ label, ...(await runtime.getProps()) }));
 };
 
 export const sync = async (
@@ -262,23 +260,20 @@ const syncMain = async (
 ): Promise<void> => {
   const removed = Object.keys(prev.windows).filter((label) => !(label in next.windows));
   const added = Object.keys(next.windows).filter((label) => !(label in prev.windows));
-  const isMain = runtime.isMain();
-  if (isMain && removed.length > 0)
-    for (const label of removed) {
-      log(debug, "syncMain", "closing", label);
-      // Close all other windows. This does not remove them from state, as old window
-      // state may persist when the main window restarts.
-      if (label === MAIN_WINDOW)
-        await Promise.all(
-          Object.keys(next.windows)
-            .filter((l) => l !== MAIN_WINDOW)
-            .map(async (l) => await closeRuntimeWindow(runtime, l, debug)),
-        );
-      await closeRuntimeWindow(runtime, label, debug);
-    }
-  if (isMain && added.length > 0)
-    for (const label of added)
-      await createRuntimeWindow(runtime, dispatch, label, next.windows[label], debug);
+  for (const label of removed) {
+    log(debug, "syncMain", "closing", label);
+    // Close all other windows. This does not remove them from state, as old window
+    // state may persist when the main window restarts.
+    if (label === MAIN_WINDOW)
+      await Promise.all(
+        Object.keys(next.windows)
+          .filter((l) => l !== MAIN_WINDOW)
+          .map(async (l) => await closeRuntimeWindow(runtime, l, debug)),
+      );
+    await closeRuntimeWindow(runtime, label, debug);
+  }
+  for (const label of added)
+    await createRuntimeWindow(runtime, dispatch, label, next.windows[label], debug);
 };
 
 // A window that fails to create is logged and removed from state, so a later create

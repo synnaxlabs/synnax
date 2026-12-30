@@ -238,7 +238,7 @@ describe("Project.Selector", () => {
 
   it("offers a menu when the create row is right-clicked", async () => {
     await openSelectorAt(uniqueName("proj"));
-    fireEvent.contextMenu(await screen.findByText("New project"));
+    fireEvent.contextMenu(await screen.findByText("Create project"));
     expect(await screen.findByText("Reload Console")).toBeTruthy();
     expect(screen.queryByText("Rename")).toBeNull();
   });

@@ -14,7 +14,9 @@
     grid-column: plot-start / plot-end;
     width: 100%;
     margin-left: 1rem;
-    z-index: 20;
+
+    /* Above the plot, below the legend. */
+    z-index: 3;
 
     & > .pluto-rule__drag-handle {
         height: 1rem;

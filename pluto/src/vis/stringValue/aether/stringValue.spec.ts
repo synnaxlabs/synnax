@@ -27,6 +27,9 @@ const REGION = box.construct({ x: 0, y: 0 }, { width: 400, height: 400 });
 
 const { GLYPH_WIDTH } = canvasTest;
 
+// The look of a value that sets none.
+const LOOK = { size: 14, weight: 400 };
+
 type State = z.infer<typeof stringValue.stateZ>;
 
 interface SetupOptions {
@@ -110,7 +113,7 @@ describe("stringValue.StringValue", () => {
     // The middle baseline centers the em box, which sits below the capitals.
     it("should start the text at the box's left edge and center its capitals", () => {
       const { recorder } = setup({ value: "IDLE" });
-      const font = theme.fontString(THEME, { level: "p", variant: "numeric" });
+      const font = theme.fontString(THEME, { ...LOOK, variant: "numeric" });
       const [call] = calls(recorder, "fillText");
       expect(call.args.slice(1, 3)).toEqual([
         box.left(BOX),
@@ -126,6 +129,12 @@ describe("stringValue.StringValue", () => {
       expect(call.args[1]).toBe(box.center(BOX).x - 2 * GLYPH_WIDTH);
     });
 
+    it("should end text that fits at the right edge when its justify is right", () => {
+      const { recorder } = setup({ value: "IDLE", state: { justify: "right" } });
+      const [call] = calls(recorder, "fillText");
+      expect(call.args[1]).toBe(box.right(BOX) - 4 * GLYPH_WIDTH);
+    });
+
     // The glyph atlas holds a fixed set of characters and drops the rest.
     it("should draw any character with the canvas's own text rendering", () => {
       const { recorder } = setup({ value: "état 👍" });
@@ -134,10 +143,11 @@ describe("stringValue.StringValue", () => {
       expect(call.args[3]).toEqual({ useAtlas: false });
     });
 
-    it("should draw with tabular digits at the configured level", () => {
-      const { recorder } = setup({ value: "IDLE", state: { level: "h2" } });
+    it("should draw with tabular digits in the configured look", () => {
+      const look = { size: 27, weight: 600 };
+      const { recorder } = setup({ value: "IDLE", state: { look } });
       expect(calls(recorder, "set:font").at(-1)?.args[0]).toBe(
-        theme.fontString(THEME, { level: "h2", variant: "numeric" }),
+        theme.fontString(THEME, { ...look, variant: "numeric" }),
       );
     });
 
@@ -187,15 +197,18 @@ describe("stringValue.StringValue", () => {
       expect(fades(recorder)).toEqual([FADE]);
     });
 
-    it("should start a centered value too long for the box at the left edge", () => {
-      const { recorder } = setup({
-        value: "ABCDEFGHIJ",
-        state: { box: narrow, justify: "center" },
-      });
-      const [call] = calls(recorder, "fillText");
-      expect(call.args[1]).toBe(box.left(narrow));
-      expect(fades(recorder)).toEqual([FADE]);
-    });
+    it.each(["center", "right"] as const)(
+      "should start a value too long for the box at the left edge with justify %s",
+      (justify) => {
+        const { recorder } = setup({
+          value: "ABCDEFGHIJ",
+          state: { box: narrow, justify },
+        });
+        const [call] = calls(recorder, "fillText");
+        expect(call.args[1]).toBe(box.left(narrow));
+        expect(fades(recorder)).toEqual([FADE]);
+      },
+    );
 
     // Emoji ignore the fade, so only the clip keeps them inside the box.
     it("should clip a value too long for the box to the box", () => {
@@ -259,7 +272,10 @@ describe("stringValue.StringValue", () => {
 
     it("should use the configured color", () => {
       const configured = color.construct("#00ff00");
-      const { recorder } = setup({ value: "IDLE", state: { color: configured } });
+      const { recorder } = setup({
+        value: "IDLE",
+        state: { look: { ...LOOK, color: configured } },
+      });
       expect(lastFillStyle(recorder)).toBe(color.hex(configured));
     });
   });
@@ -269,7 +285,7 @@ describe("stringValue.StringValue", () => {
       const configured = color.construct("#00ff00");
       const { recorder } = setup({
         value: "",
-        state: { placeholder: "--", color: configured },
+        state: { placeholder: "--", look: { ...LOOK, color: configured } },
       });
       expect(fillTexts(recorder)).toEqual(["--"]);
       expect(lastFillStyle(recorder)).toBe(color.hex(THEME.colors.gray.l9));

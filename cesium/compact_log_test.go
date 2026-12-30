@@ -1021,6 +1021,8 @@ var _ = Describe("Compaction on the pointer log", func() {
 					closeDB(ctx)
 					ended = Succeed()
 					open(ctx)
+					// The restart reads the log as the failed sync left it.
+					Expect(values(ctx)).To(Equal(append(count(n)[n/3:], -1)))
 					Eventually(done).Should(BeTrue())
 					Expect(values(ctx)).To(Equal(append(count(n)[n/3:], -1)))
 				},

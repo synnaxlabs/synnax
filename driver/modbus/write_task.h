@@ -64,7 +64,7 @@ struct BaseWriter : Writer {
     /// @brief the channels of the writer, sorted by address.
     std::vector<Channel> channels;
 
-    explicit BaseWriter(const std::vector<Channel> &channels): channels(channels) {
+    explicit BaseWriter(std::vector<Channel> channels): channels(std::move(channels)) {
         channel::sort_by_address(this->channels);
     }
 
@@ -125,10 +125,10 @@ class CoilWriter final : public BaseWriter<channel::OutputCoil> {
 
 public:
     explicit CoilWriter(
-        const std::vector<channel::OutputCoil> &chs,
+        std::vector<channel::OutputCoil> chs,
         const device::RequestConfig &requests = {}
     ):
-        BaseWriter(chs), limit(requests.max_write_bits) {}
+        BaseWriter(std::move(chs)), limit(requests.max_write_bits) {}
 
     x::errors::Error write(
         const std::shared_ptr<device::Device> &dev,
@@ -160,10 +160,10 @@ class RegisterWriter final : public BaseWriter<channel::OutputHoldingRegister> {
 
 public:
     explicit RegisterWriter(
-        const std::vector<channel::OutputHoldingRegister> &chs,
+        std::vector<channel::OutputHoldingRegister> chs,
         const device::RequestConfig &requests = {}
     ):
-        BaseWriter(chs), limit(requests.max_write_registers) {}
+        BaseWriter(std::move(chs)), limit(requests.max_write_registers) {}
 
     x::errors::Error write(
         const std::shared_ptr<device::Device> &dev,
@@ -200,8 +200,8 @@ public:
 /// go in one mask write.
 class RegisterBitWriter final : public BaseWriter<channel::OutputRegisterBit> {
 public:
-    explicit RegisterBitWriter(const std::vector<channel::OutputRegisterBit> &chs):
-        BaseWriter(chs) {}
+    explicit RegisterBitWriter(std::vector<channel::OutputRegisterBit> chs):
+        BaseWriter(std::move(chs)) {}
 
     x::errors::Error write(
         const std::shared_ptr<device::Device> &dev,

@@ -13,7 +13,7 @@ import { pickComponent } from "./common/create-component";
 
 /**
  * Docs `console/line-plots/create`: open the component selector on an empty panel,
- * create a line plot, press V, and select a channel in Y1 on the Data tab; the plot
+ * create a line plot, press Alt+B, and select a channel in Y1 on the Data tab; the plot
  * draws the channel's data.
  */
 export default async (session: capture.CaptureSession): Promise<void> => {
@@ -22,7 +22,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     const { page } = session;
     await capture.logIn(session);
     await capture.clearPanel(session);
-    // V toggles the toolbar, so it starts closed.
+    // Alt+B toggles the toolbar, so it starts closed.
     await capture.hideBottomToolbar(session);
     // The plot reads stored samples when the channel lands, so let some accrue.
     await session.settleWall(10000);
@@ -32,7 +32,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await pickComponent(session, "Line plot", ".pluto-line-plot");
     await session.hold(1200);
 
-    await session.press("v");
+    await session.press("Alt+KeyB");
     await session.waitFor(page.locator("label").filter({ hasText: "Y1" }).first());
     await session.hold(800);
     await capture.zoomCenter(

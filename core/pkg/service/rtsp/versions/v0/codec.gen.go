@@ -12,6 +12,7 @@
 package v0
 
 import (
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
 	camera "github.com/synnaxlabs/synnax/pkg/service/rtsp/camera/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
@@ -29,6 +30,7 @@ func (rc ReadConfig) EncodeOrc(w *orc.Writer) error {
 		w.Bool(false)
 	}
 	w.String(rc.Path)
+	w.Uint32(uint32(rc.Channel))
 	return nil
 }
 
@@ -59,6 +61,13 @@ func (rc *ReadConfig) DecodeOrc(r *orc.Reader) error {
 	}
 	if rc.Path, err = r.String(); err != nil {
 		return err
+	}
+	{
+		rawV, err := r.Uint32()
+		if err != nil {
+			return err
+		}
+		rc.Channel = channel.Key(rawV)
 	}
 	return nil
 }

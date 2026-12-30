@@ -473,6 +473,20 @@ var _ = Describe("Import", func() {
 		Expect(proj.Name).To(Equal("My Project"))
 	})
 
+	It("Should remove the whitespace at the ends of each name", func(ctx SpecContext) {
+		log := " A / /Tank .json"
+		proj := MustSucceed(importFiles(ctx, zip.Files{
+			"manifest.json": bundleManifest(" Padded "),
+			log:             bundleLog(""),
+		}, "x.zip"))
+		Expect(proj.Name).To(Equal("Padded"))
+		outer := childrenOf(ctx, project.ResourceID(proj.Key))
+		Expect(outer).To(ConsistOf(HaveField("Name", "A")))
+		inner := childrenOf(ctx, outer[0].ID)
+		Expect(inner).To(ConsistOf(HaveField("Name", "Unnamed group")))
+		Expect(childrenOf(ctx, inner[0].ID)).To(ConsistOf(HaveField("Name", "Tank")))
+	})
+
 	It("Should recreate nested directories as nested groups", func(ctx SpecContext) {
 		proj := importProject(ctx, zip.Files{
 			"manifest.json":     bundleManifest("Grouped"),

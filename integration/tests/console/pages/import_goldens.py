@@ -338,7 +338,7 @@ class ImportGoldens(ConsoleCase):
         with self._group_bundle(directory, name) as zip_path:
             toolbar.import_group(zip_path)
             if not self.console.notifications.wait_for(
-                "Imported symbol group", name=name
+                "Imported symbol folder", name=name
             ):
                 raise AssertionError(
                     f"Import of group {name!r} did not surface a success notification"

@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -373,19 +374,19 @@ var _ = Describe("Copy", func() {
 				return l.KV.Set(ctx, []byte(strconv.Itoa(batch)), []byte("stored"))
 			}
 			var (
-				batches int
+				batches atomic.Int64
 				writes  = make(chan error, 1)
 				enough  = make(chan struct{})
 			)
 			go func() {
-				for ; ; batches++ {
+				for ; ; batches.Add(1) {
 					select {
 					case <-enough:
 						writes <- nil
 						return
 					default:
 					}
-					if err := write(batches); err != nil {
+					if err := write(int(batches.Load())); err != nil {
 						writes <- err
 						return
 					}
@@ -393,6 +394,16 @@ var _ = Describe("Copy", func() {
 			}()
 			c := open()
 			for range updates {
+				// The last update can hold all of the batch that goes on now.
+				next := batches.Load() + 2
+				Eventually(ctx, func() (int64, error) {
+					select {
+					case err := <-writes:
+						return 0, StopTrying("the writer failed").Wrap(err)
+					default:
+						return batches.Load(), nil
+					}
+				}).Should(BeNumerically(">=", next))
 				Expect(c.Update(ctx)).To(BeNumerically(">", 0))
 			}
 			close(enough)
@@ -403,16 +414,16 @@ var _ = Describe("Copy", func() {
 			Expect(MustSucceed(c.Finish(ctx)).Close()).To(Succeed())
 
 			stamps := Stamps(ctx, to)
-			Expect(stamps).To(HaveLen(batches * batchSize))
+			Expect(stamps).To(HaveLen(int(batches.Load()) * batchSize))
 			Expect(slices.IsSorted(stamps)).To(BeTrue())
 			Expect(stamps[0]).To(Equal(telem.TimeStamp(1)))
 			Expect(stamps[len(stamps)-1]).To(Equal(telem.TimeStamp(len(stamps))))
 			l = MustOpenContext(storage.OpenLayer(ctx, PointerLog(to)))
-			for batch := range batches {
+			for batch := range int(batches.Load()) {
 				value, closer := MustSucceed2(l.KV.Get([]byte(strconv.Itoa(batch))))
 				Expect(value).To(BeEquivalentTo("stored"))
 				Expect(closer.Close()).To(Succeed())
 			}
-		})
+		}, SpecTimeout(time.Minute))
 	})
 })
