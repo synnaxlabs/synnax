@@ -9,20 +9,17 @@
 
 import { auth } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
+import { errors } from "@synnaxlabs/x";
 
 import { deleteToken, readToken } from "@/platform/core/token";
 import { Session } from "@/session";
 
-const endSession = async (core: Session.Core.Core): Promise<void> => {
-  let { token } = core;
+const takeToken = async (core: Session.Core.Core): Promise<string | undefined> => {
   try {
-    token ??= await readToken(core);
+    return core.token ?? (await readToken(core));
   } finally {
     await deleteToken(core);
   }
-  if (token == null) return;
-  const client = auth.createTokenlessClient(Session.Core.reachParamsOf(core));
-  await auth.endSession(client, token);
 };
 
 /**
@@ -32,12 +29,24 @@ const endSession = async (core: Session.Core.Core): Promise<void> => {
  */
 export const useRemove = (): ((core: Session.Core.Core) => void) => {
   const dispatch = Session.useDispatch();
+  const addStatus = Status.useAdder();
   const handleError = Status.useErrorHandler();
   return (core) => {
     dispatch(Session.Core.remove(core.key));
-    handleError(
-      async () => await endSession(core),
-      `Failed to end the session on ${core.name}`,
-    );
+    handleError(async () => {
+      const token = await takeToken(core);
+      if (token == null) return;
+      const client = auth.createTokenlessClient(Session.Core.reachParamsOf(core));
+      try {
+        await auth.endSession(client, token);
+      } catch (e) {
+        addStatus({
+          variant: "error",
+          name: core.name,
+          message: "Failed to end session",
+          description: `The session stays open on the Core until it is idle for too long. ${errors.fromUnknown(e).message}`,
+        });
+      }
+    }, "Failed to forget the session");
   };
 };

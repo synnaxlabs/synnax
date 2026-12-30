@@ -494,7 +494,8 @@ describe("removing a Core", () => {
       expect(statuses()).toContainEqual(
         expect.objectContaining({
           variant: "error",
-          message: "Failed to end the session on Bravo",
+          name: "Bravo",
+          message: "Failed to end session",
         }),
       ),
     );
