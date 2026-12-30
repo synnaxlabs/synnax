@@ -233,8 +233,8 @@ export const GROUP_MEMBER: Group.Member = {
 };
 
 /**
- * Lists the top level of the channels of a tier: its groups and its channels in no
- * group.
+ * Lists the top level of the channels of a tier: its folders and its channels in no
+ * folder.
  */
 export const createListTier =
   (tier: Tree.Tier) =>

@@ -54,8 +54,8 @@ func createApplyHolders(
 		if err := layer.Task.NewWriter(tx).Create(ctx, &tsk); err != nil {
 			return err
 		}
-		sock := newSocket(layer, ch.Key())
-		return layer.UDP.Sockets.NewWriter(tx).Create(ctx, &sock)
+		_, err := writeTaredTask(ctx, layer, tx, ch.Key())
+		return err
 	}); err != nil {
 		b.Fatalf("failed to create the holders: %v", err)
 	}

@@ -473,7 +473,7 @@ describe("channel/Toolbar menus", () => {
     fireEvent.click(await findTreeRow(folder.name));
     await openTreeRowContextMenu(ch.name);
     // The same permission shows both items.
-    await screen.findByText("Group selection");
+    await screen.findByText("Move to new folder");
     expect(screen.queryByText("Move to Global")).toBeNull();
   });
 
@@ -488,7 +488,7 @@ describe("channel/Toolbar menus", () => {
     fireEvent.click(await findTreeRow(folder.name), { ctrlKey: true, metaKey: true });
     await openTreeRowContextMenu(folder.name);
     // The same permission shows both items.
-    await screen.findByText("Group selection");
+    await screen.findByText("Move to new folder");
     expect(screen.queryByText("Move to Global")).toBeNull();
   });
 
@@ -505,7 +505,7 @@ describe("channel/Toolbar menus", () => {
     expect((await client.channels.retrieve(ch.key)).group).toBe(folder.key);
   });
 
-  it("should put a new group at the top of the part it is made in", async () => {
+  it("should put a new folder at the top of the part it is made in", async () => {
     const open = await createProject();
     const ch = await createVirtualChannel(client, open.key);
     const other = await createVirtualChannel(client, open.key);
@@ -513,7 +513,7 @@ describe("channel/Toolbar menus", () => {
     fireEvent.click(await findTreeRow(ch.name));
     fireEvent.click(await findTreeRow(other.name), { ctrlKey: true, metaKey: true });
     await openTreeRowContextMenu(ch.name);
-    fireEvent.click(await screen.findByText("Group selection"));
+    fireEvent.click(await screen.findByText("Move to new folder"));
     commitTextEdit(await awaitTextEditingElement(), uniqueName("made"));
     const parent = project.resourceID(open.key);
     await waitFor(async () =>
@@ -526,7 +526,7 @@ describe("channel/Toolbar menus", () => {
     });
   });
 
-  it("should keep a new group of a nested folder and a channel in their project", async () => {
+  it("should keep a new folder of a nested folder and a channel in their project", async () => {
     const open = await createProject();
     const outer = await createFolder(open);
     const nested = await client.groups.create({
@@ -539,25 +539,25 @@ describe("channel/Toolbar menus", () => {
     fireEvent.click(await findTreeRow(nested.name));
     fireEvent.click(await findTreeRow(ch.name), { ctrlKey: true, metaKey: true });
     await openTreeRowContextMenu(ch.name);
-    fireEvent.click(await screen.findByText("Group selection"));
+    fireEvent.click(await screen.findByText("Move to new folder"));
     commitTextEdit(await awaitTextEditingElement(), uniqueName("made"));
     await waitFor(async () => {
       const read = createTestClient();
       const { group: made } = await read.channels.retrieve(ch.key);
-      if (made == null) throw new Error(`${ch.name} is in no group`);
+      if (made == null) throw new Error(`${ch.name} is in no folder`);
       expect(await parentKeyOf(nested)).toBe(made);
       const { parent } = await read.groups.retrieve({ key: made });
       expect(parent).toEqual(project.resourceID(open.key));
     });
   });
 
-  it("should put a group from the menu of the empty space in the open project", async () => {
+  it("should put a folder from the menu of the empty space in the open project", async () => {
     const open = await createProject();
     const ch = await createVirtualChannel(client, open.key);
     await renderChannelToolbar({ open });
     await findTreeRow(ch.name);
     await openTreeRootContextMenu();
-    fireEvent.click(await screen.findByText("New group"));
+    fireEvent.click(await screen.findByText("Create folder"));
     const editable = await awaitTextEditingElement();
     const name = uniqueName("made");
     await act(async () => {

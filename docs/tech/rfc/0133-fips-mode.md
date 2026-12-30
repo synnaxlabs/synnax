@@ -244,14 +244,18 @@ which does not run in FIPS mode.
   Windows, macOS, Ubuntu, and Debian. On other Linux, Red Hat included, the Console logs
   the same line as the Driver. The AWS-LC FIPS module (certificates 5595 and 5596) was
   tested only on Amazon Linux 2023. The provider has ML-KEM-1024, so `cnsa2` still
-  works. The Console bundles the module and the setup tool, and runs the setup into its
-  app data folder when the checksum does not match. The proxy starts before the
-  single-instance check (`console/src-tauri/src/main.rs:45`), so two Console processes
-  can run the setup at once: as in the Driver, a folder name holds a hash of the module,
-  and each file is written under a temporary name and renamed. Like the Driver, the
-  Console links its own OpenSSL 3.5 statically (the `vendored` feature of
-  `openssl-sys`), loads the provider from its app data folder, and ignores system
-  OpenSSL settings, so a system OpenSSL 3.0 or Red Hat's module never takes its place.
+  works. As in the Driver (§2.7), the program holds the module and the unchanged code of
+  `openssl fipsinstall`, as the hidden command `synnax-console openssl fipsinstall`. The
+  Console runs that command as a second process into its app data folder when the
+  checksum does not match. A module in the bundle would not work on macOS, because the
+  bundler signs each library again, which changes the frozen file. The proxy starts
+  before the single-instance check (`console/src-tauri/src/main.rs:48`), so two Console
+  processes can run the setup at once: as in the Driver, a folder name holds a hash of
+  the module, and each file is written under a temporary name and renamed. Like the
+  Driver, the Console links its own OpenSSL 3.5 statically, loads the provider from its
+  app data folder, and ignores system OpenSSL settings, so a system OpenSSL 3.0 or Red
+  Hat's module never takes its place. `openssl-sys` now builds OpenSSL 4, so the crate
+  `console/src-tauri/openssl-src` builds 3.5 in its place.
 - **Webview crypto**: The login challenge and its random values
   (`console/src/platform/core/oidc.ts:28`) move to a Rust command in both modes. The
   desktop Console keeps tokens in the system keychain, so it has no other WebCrypto use.

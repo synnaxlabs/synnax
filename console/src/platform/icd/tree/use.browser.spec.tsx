@@ -55,7 +55,6 @@ const Sources: FC = () => {
       sourceOf: (e) => (e.type === "plain" ? e : null),
       pathOf: topicPath,
       SourceItem,
-      bindingOf: (_, __, { key }) => icd.readBindingZ.parse({ field: key }),
       tareable: true,
       messageName: () => "Message",
       made,
@@ -84,7 +83,7 @@ const Sources: FC = () => {
           type="button"
           onClick={() => setNewMessage(entries[0].key, format)}
         >
-          New {format} message
+          Create {format} message
         </button>
       ))}
     </>
@@ -100,9 +99,7 @@ const Form: FC = () => {
   if (icdKeys.length === 0) return null;
   return (
     <ICD.WithFormats icdKeys={icdKeys}>
-      <ICD.Plans plans={[]}>
-        <Sources />
-      </ICD.Plans>
+      <Sources />
     </ICD.WithFormats>
   );
 };
@@ -559,7 +556,9 @@ describe("ICD.Tree.use", () => {
       const [message] = ic.messages;
       const retrieveMessages = async () =>
         (await client.icds.retrieve({ key: ic.key })).messages;
-      fireEvent.click(await screen.findByRole("button", { name: "New text message" }));
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Create text message" }),
+      );
       const text = await waitFor(async () => {
         const messages = await retrieveMessages();
         expect(messages).toHaveLength(2);
@@ -569,7 +568,7 @@ describe("ICD.Tree.use", () => {
         name: "Message",
         payload: { format: "text", delimiter: ",", prefix: "", fields: [] },
       });
-      fireEvent.click(screen.getByRole("button", { name: "New binary message" }));
+      fireEvent.click(screen.getByRole("button", { name: "Create binary message" }));
       await waitFor(async () =>
         expect(await retrieveMessages()).toMatchObject([
           { key: message.key },

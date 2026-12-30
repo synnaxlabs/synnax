@@ -75,7 +75,7 @@ const useActions = (item: resource.Resource): Palette.Action[] => {
   };
   const beside: Palette.Action = {
     slot: "beside",
-    label: `New ${view}`,
+    label: `Create ${view}`,
     onClick: () => open(item, { newView: true }),
   };
   if (ch == null || !canUpdate) return [enter, beside];

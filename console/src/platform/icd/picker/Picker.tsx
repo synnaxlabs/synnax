@@ -250,8 +250,6 @@ export interface FooterProps extends PropsWithChildren {
   counts: [noun: string, count: number][];
   /** Names what the add button adds while nothing is picked. */
   idle: string;
-  /** Shows that the add waits, such as for a search to finish. */
-  loading?: boolean;
   /** Set, turns off the add button and says why. */
   disabledReason?: string;
   onAdd: () => void;
@@ -262,7 +260,6 @@ export interface FooterProps extends PropsWithChildren {
 export const Footer = ({
   counts,
   idle,
-  loading = false,
   disabledReason,
   onAdd,
   onCancel,
@@ -278,7 +275,6 @@ export const Footer = ({
         variant="filled"
         disabled={disabledReason != null || counts.every(([, count]) => count === 0)}
         tooltip={disabledReason}
-        status={loading ? "loading" : undefined}
         onClick={onAdd}
       >
         {addLabel(counts, idle)}
