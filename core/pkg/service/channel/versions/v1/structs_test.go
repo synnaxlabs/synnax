@@ -149,12 +149,14 @@ var _ = Describe("Structs", func() {
 		Entry(
 			"a function that hides the channel in its body",
 			"func f(struct f64) f64 {\n    return struct\n}\nstruct -> f() -> out",
-			"func f(struct_1 f64) f64 {\n    return struct_1\n}\n'struct' -> f() -> out",
+			"func f(struct_1 f64) f64 {\n    return struct_1\n}\n'"+
+				"struct' -> f() -> out",
 		),
 		Entry(
 			"an input with the channel as its value",
 			"func f(struct f64) f64 {\n    return struct\n}\ny := f(struct=struct)",
-			"func f(struct_1 f64) f64 {\n    return struct_1\n}\ny := f(struct_1='struct')",
+			"func f(struct_1 f64) f64 {\n    return struct_1\n}\ny"+
+				" := f(struct_1='struct')",
 		),
 		Entry("a member of a module",
 			"import lib\ny := lib.struct() + struct",
