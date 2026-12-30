@@ -653,7 +653,7 @@ func (s *Server) analyzeFunctionBlock(
 	tokens *tokenCache,
 ) ([]protocol.Diagnostic, ir.IR, diagnostics.Diagnostics) {
 	t, parseDiag := parser.ParseBody(content, cfg)
-	if parseDiag != nil {
+	if t == nil {
 		docDiag := *parser.UnwrapDiagnostics(parseDiag, content)
 		return translateDiagnostics(docDiag, content), ir.IR{}, docDiag
 	}
@@ -662,6 +662,9 @@ func (s *Server) analyzeFunctionBlock(
 		return failedAnalysis(err)
 	}
 	aCtx := acontext.NewRoot(ctx, t, root).WithConfig(cfg)
+	if parseDiag != nil {
+		*aCtx.Diagnostics = append(*aCtx.Diagnostics, *parseDiag...)
+	}
 	statement.AnalyzeFunctionBody(aCtx)
 	docDiag := *parser.UnwrapDiagnostics(aCtx.Diagnostics, content)
 	docIR := ir.IR{Symbols: aCtx.Scope}
@@ -684,7 +687,7 @@ func (s *Server) analyzeProgram(
 	tokens *tokenCache,
 ) ([]protocol.Diagnostic, ir.IR, diagnostics.Diagnostics) {
 	t, diag := text.Parse(text.Text{Raw: content}, cfg)
-	if diag != nil {
+	if t.AST == nil {
 		return translateDiagnostics(*diag, content), ir.IR{}, *diag
 	}
 	root, check, err := s.documentRoot(ctx, docURI)
@@ -697,8 +700,11 @@ func (s *Server) analyzeProgram(
 	}
 	docIR, analysisDiag := analyze(ctx, t, root, cfg)
 	var docDiag diagnostics.Diagnostics
+	if diag != nil {
+		docDiag = append(docDiag, *diag...)
+	}
 	if analysisDiag != nil {
-		docDiag = *analysisDiag
+		docDiag = append(docDiag, *analysisDiag...)
 	}
 	if check != nil && docDiag.Ok() {
 		docDiag = append(

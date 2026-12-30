@@ -1,0 +1,526 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package parser
+
+import (
+	"slices"
+	"strings"
+
+	"github.com/antlr4-go/antlr/v4"
+	"github.com/synnaxlabs/arc/analyzer/codes"
+	"github.com/synnaxlabs/x/diagnostics"
+	"go.lsp.dev/protocol"
+)
+
+// layoutRule is a rule on the lines of a program.
+type layoutRule uint8
+
+const (
+	// ruleLeading is a line that starts with an operator.
+	ruleLeading layoutRule = iota + 1
+	// ruleTrailing is a line outside brackets that ends with an operator.
+	ruleTrailing
+	// ruleBracket is a line in brackets that ends with no operator and no comma.
+	ruleBracket
+	// ruleBrace is a '{' or an else on a line of its own.
+	ruleBrace
+	// ruleItems are two items on one line.
+	ruleItems
+	// ruleComma is a comma between two items.
+	ruleComma
+	// ruleValue is a line of a function body that is only a value.
+	ruleValue
+	// ruleSplit is any other item that a line end splits, such as a return.
+	ruleSplit
+)
+
+// edit replaces the runes [start, end) of a source with text.
+type edit struct {
+	start, end int
+	text       string
+}
+
+// violation is a break of a layout rule at a token, and the edits that repair it.
+type violation struct {
+	rule  layoutRule
+	at    antlr.Token
+	edits []edit
+	// next is the start of the item on the next line, when '-' or '[' starts that line.
+	next antlr.Token
+}
+
+// layout checks the lines of a tree that was read with no regard to line ends.
+type layout struct {
+	source []rune
+	tokens []antlr.Token
+	// wrapper is the '{' that WrapBlock puts before a body, which no edit can move.
+	wrapper antlr.Token
+	found   []violation
+}
+
+// checkLayout returns each break of a layout rule in tree, in order. held is true for
+// an expression that brackets hold, such as a placeholder of a format string. wrapped
+// is true for a block that WrapBlock made.
+func checkLayout(
+	tree antlr.Tree,
+	source []rune,
+	tokens []antlr.Token,
+	held, wrapped bool,
+) []violation {
+	l := &layout{source: source, tokens: tokens}
+	switch n := tree.(type) {
+	case IProgramContext, IBlockContext:
+		if block, ok := n.(IBlockContext); ok && wrapped {
+			l.wrapper = block.GetStart()
+		}
+		l.container(tree)
+	case antlr.ParserRuleContext:
+		w := walker{layout: l, item: n}
+		if held {
+			w.depth = 1
+		}
+		w.walk(n)
+	}
+	return l.found
+}
+
+// joined returns found with the edits of free, the violations of the same source read
+// with free lines, that join each lone value with the line that it belongs to. With no
+// found it returns free.
+func joined(found, free []violation) []violation {
+	if len(found) == 0 {
+		return free
+	}
+	for i, v := range found {
+		if v.rule != ruleValue {
+			continue
+		}
+		for _, f := range free {
+			at := f.at.GetStart()
+			if f.rule == ruleLeading &&
+				(at == v.at.GetStart() || v.next != nil && at == v.next.GetStart()) {
+				found[i].edits = f.edits
+				break
+			}
+		}
+	}
+	return found
+}
+
+// layoutDiagnostics returns the error of each of found, with its edits as a quick fix.
+func layoutDiagnostics(
+	found []violation,
+	source []rune,
+	position Position,
+) *diagnostics.Diagnostics {
+	place := func(i int) protocol.Position {
+		line, column := 1, 0
+		for _, r := range source[:i] {
+			if column++; r == '\n' {
+				line, column = line+1, 0
+			}
+		}
+		if position != nil {
+			line, column = position(i)
+		}
+		return protocol.Position{Line: uint32(line - 1), Character: uint32(column)}
+	}
+	diags := make(diagnostics.Diagnostics, 0, len(found))
+	for _, v := range found {
+		kind, title := v.describe()
+		d := kind.At(nil)
+		if detail := v.detail(); detail != "" {
+			d = kind.Atf(nil, "%s", detail)
+		}
+		d = d.WithRange(place(v.at.GetStart()), place(v.at.GetStop()+1))
+		if len(v.edits) > 0 {
+			edits := make([]protocol.TextEdit, len(v.edits))
+			for i, e := range v.edits {
+				edits[i] = protocol.TextEdit{
+					Range:   protocol.Range{Start: place(e.start), End: place(e.end)},
+					NewText: e.text,
+				}
+			}
+			d = d.WithEdits(title, edits...)
+		}
+		diags.Add(d)
+	}
+	return &diags
+}
+
+// describe returns the kind of v and the title of its quick fix.
+func (v violation) describe() (diagnostics.Kind, string) {
+	switch v.rule {
+	case ruleItems, ruleComma:
+		if v.rule == ruleComma {
+			return codes.SharedLine, "Remove the comma"
+		}
+		return codes.SharedLine, "Put each one on its own line"
+	case ruleValue:
+		return codes.UnusedValue, "Join the two lines into one value"
+	case ruleBracket:
+		return codes.LineBreak, "Move the line break"
+	}
+	if len(v.edits) > 0 && strings.HasSuffix(v.edits[0].text, "(") {
+		return codes.LineBreak, "Put the value in parentheses"
+	}
+	return codes.LineBreak, "Join the lines"
+}
+
+// detail returns what v is about, or "" when its kind tells all.
+func (v violation) detail() string {
+	text := v.at.GetText()
+	switch v.rule {
+	case ruleLeading:
+		return "a line cannot start with '" + text + "'"
+	case ruleTrailing:
+		return "a line outside brackets cannot end with an operator"
+	case ruleBracket:
+		return "in brackets, a line can end only after an operator, a comma, or the " +
+			"open bracket"
+	case ruleBrace:
+		return "'" + text + "' must be on the line above"
+	case ruleComma:
+		return "a comma does not separate two lines"
+	}
+	return ""
+}
+
+func (l *layout) add(rule layoutRule, at antlr.Token, edits ...edit) {
+	l.found = append(l.found, violation{rule: rule, at: at, edits: edits})
+}
+
+// container checks the items of node, a program, a body, or a block.
+func (l *layout) container(node antlr.Tree) {
+	var (
+		items             []antlr.ParserRuleContext
+		open, comma, last antlr.Token
+		// value is the index in found of the lone value above a LINE_END, or -1.
+		value = -1
+	)
+	_, block := node.(IBlockContext)
+	for _, child := range node.GetChildren() {
+		if leaf, ok := child.(antlr.TerminalNode); ok {
+			switch t := leaf.GetSymbol(); t.GetTokenType() {
+			case ArcLexerLBRACE:
+				if t != l.wrapper {
+					open = t
+				}
+			case ArcParserLINE_END:
+				continue
+			case ArcLexerCOMMA:
+				comma = t
+				l.add(ruleComma, t, edit{t.GetStart(), t.GetStop() + 1, ""})
+			}
+			continue
+		}
+		item, ok := child.(antlr.ParserRuleContext)
+		if !ok {
+			continue
+		}
+		if value >= 0 {
+			if kind := item.GetStart().GetTokenType(); kind == ArcLexerMINUS ||
+				kind == ArcLexerLBRACKET {
+				l.found[value].next = item.GetStart()
+			}
+			value = -1
+		}
+		if last != nil && item.GetStart().GetLine() == endLine(last) {
+			from := last
+			if comma != nil {
+				from = comma
+			}
+			l.add(ruleItems, item.GetStart(), edit{
+				from.GetStop() + 1, item.GetStart().GetStart(),
+				"\n" + l.indent(items[0].GetStart(), open),
+			})
+		}
+		items, last, comma = append(items, item), item.GetStop(), nil
+		w := walker{layout: l, item: item}
+		w.walk(item)
+		if stmt, ok := item.(IStatementContext); ok && block {
+			if e := stmt.Expression(); e != nil && !isCall(e) {
+				value = len(l.found)
+				l.add(ruleValue, item.GetStart())
+			}
+		}
+	}
+	// Items that move to lines of their own leave the line of the braces too.
+	if open == nil || len(items) < 2 || !slices.ContainsFunc(
+		l.found, func(v violation) bool {
+			return v.rule == ruleItems && v.at == items[1].GetStart()
+		},
+	) || items[0].GetStart().GetLine() != open.GetLine() {
+		return
+	}
+	i := slices.IndexFunc(l.found, func(v violation) bool {
+		return v.rule == ruleItems && v.at == items[1].GetStart()
+	})
+	v := &l.found[i]
+	v.edits = append(v.edits, edit{
+		open.GetStop() + 1, items[0].GetStart().GetStart(),
+		"\n" + l.indent(items[0].GetStart(), open),
+	})
+	if end := node.(antlr.ParserRuleContext).GetStop(); end.GetLine() == endLine(last) {
+		from := last.GetStop() + 1
+		if comma != nil {
+			from = comma.GetStop() + 1
+		}
+		v.edits = append(v.edits, edit{
+			from, end.GetStart(), "\n" + l.lineIndent(open),
+		})
+	}
+}
+
+// indent returns the indent of an item beside first in the braces that open.
+func (l *layout) indent(first, open antlr.Token) string {
+	if open == nil || first.GetLine() != open.GetLine() {
+		return l.lineIndent(first)
+	}
+	return l.lineIndent(open) + "    "
+}
+
+// lineIndent returns the whitespace that starts the line of t.
+func (l *layout) lineIndent(t antlr.Token) string {
+	start := t.GetStart()
+	for start > 0 && l.source[start-1] != '\n' {
+		start--
+	}
+	end := start
+	for l.source[end] == ' ' || l.source[end] == '\t' {
+		end++
+	}
+	return string(l.source[start:end])
+}
+
+// walker checks the line ends in one item.
+type walker struct {
+	*layout
+	item antlr.ParserRuleContext
+	prev antlr.Token
+	// depth counts the open brackets.
+	depth int
+	// free is true in the parentheses of an import or an authority block, where each
+	// line is an entry.
+	free bool
+	// value is the outermost expression that no bracket holds.
+	value IExpressionContext
+	// wrapped is the index in found of the violation that puts value in parentheses, or
+	// -1.
+	wrapped int
+}
+
+func (w *walker) walk(node antlr.Tree) {
+	switch n := node.(type) {
+	case antlr.TerminalNode:
+		w.token(n.GetSymbol())
+		return
+	case IBlockContext, IBodyContext:
+		ctx := n.(antlr.ParserRuleContext)
+		w.lineEnd(ctx.GetStart(), ruleBrace)
+		w.container(node)
+		w.prev = ctx.GetStop()
+		return
+	case IAuthorityBlockContext, IImportStatementContext:
+		w.free = true
+	case IExpressionContext:
+		if w.value == nil && w.depth == 0 {
+			w.value, w.wrapped = n, -1
+			defer func() { w.value = nil }()
+		}
+	}
+	for _, child := range node.GetChildren() {
+		w.walk(child)
+	}
+}
+
+func (w *walker) token(t antlr.Token) {
+	closes := false
+	switch t.GetTokenType() {
+	case ArcLexerRPAREN, ArcLexerRBRACKET, ArcLexerRBRACE:
+		closes = true
+	}
+	if !closes {
+		rule := ruleSplit
+		if t.GetTokenType() == ArcLexerELSE {
+			rule = ruleBrace
+		}
+		w.lineEnd(t, rule)
+	}
+	switch t.GetTokenType() {
+	case ArcLexerLPAREN,
+		ArcParserCALL_LPAREN,
+		ArcLexerLBRACKET,
+		ArcParserINDEX_LBRACKET,
+		ArcParserSTRUCT_LBRACE,
+		ArcLexerLBRACE:
+		w.depth++
+	}
+	if closes {
+		w.depth--
+	}
+	w.prev = t
+}
+
+// lineEnd checks the line end between the last token and t, if there is one. rule is
+// the rule for a line end at which no operator stands.
+func (w *walker) lineEnd(t antlr.Token, rule layoutRule) {
+	if w.prev == nil || endLine(w.prev) == t.GetLine() {
+		return
+	}
+	after, before := isOperator(w.prev.GetTokenType()), isOperator(t.GetTokenType())
+	if w.depth > 0 {
+		if w.free || after || opensList(w.prev.GetTokenType()) {
+			return
+		}
+		w.add(ruleBracket, t, w.up(t)...)
+		return
+	}
+	arrow := isArrow(w.prev.GetTokenType()) || isArrow(t.GetTokenType())
+	switch {
+	case rule == ruleBrace:
+	case before || t.GetTokenType() == ArcLexerLBRACKET:
+		rule = ruleLeading
+	case after:
+		rule = ruleTrailing
+	}
+	if arrow || w.value == nil || rule == ruleBrace {
+		w.add(rule, t, w.join(t)...)
+		return
+	}
+	if w.wrapped < 0 {
+		w.wrapped = len(w.found)
+		w.add(rule, t, w.wrap(t)...)
+	}
+	if !after && w.prev.GetTokenIndex() >= w.value.GetStart().GetTokenIndex() {
+		v := &w.found[w.wrapped]
+		v.edits = append(v.edits, w.up(t)...)
+	}
+}
+
+// wrap puts the value that t is in, in parentheses.
+func (w *walker) wrap(t antlr.Token) []edit {
+	at, open := w.value.GetStart().GetStart(), "("
+	if t == w.value.GetStart() {
+		at, open = w.prev.GetStop()+1, " ("
+	}
+	end := w.value.GetStop().GetStop() + 1
+	return []edit{{at, at, open}, {end, end, ")"}}
+}
+
+// up moves t to the end of the line above, so that the line ends after it. It joins the
+// lines when a line cannot end after t.
+func (w *walker) up(t antlr.Token) []edit {
+	kind := t.GetTokenType()
+	if kind == ArcLexerDOT || !isOperator(kind) && kind != ArcLexerLBRACKET &&
+		kind != ArcParserINDEX_LBRACKET {
+		return w.join(t)
+	}
+	text := t.GetText()
+	if isOperator(kind) && kind != ArcLexerCOMMA && kind != ArcLexerCOLON {
+		text = " " + text
+	}
+	end := t.GetStop() + 1
+	for end < len(w.source) && (w.source[end] == ' ' || w.source[end] == '\t') {
+		end++
+	}
+	at := w.prev.GetStop() + 1
+	return []edit{{at, at, text}, {t.GetStart(), end, ""}}
+}
+
+// join puts t on the line of the last token. A comment between the two moves to a line
+// of its own above the item.
+func (w *walker) join(t antlr.Token) []edit {
+	space := " "
+	if t.GetTokenType() == ArcLexerDOT || w.prev.GetTokenType() == ArcLexerDOT {
+		space = ""
+	}
+	edits := []edit{{w.prev.GetStop() + 1, t.GetStart(), space}}
+	var comments strings.Builder
+	indent := w.lineIndent(w.item.GetStart())
+	for _, c := range w.tokens[w.prev.GetTokenIndex()+1 : t.GetTokenIndex()] {
+		switch c.GetTokenType() {
+		case ArcLexerSINGLE_LINE_COMMENT, ArcLexerMULTI_LINE_COMMENT:
+			comments.WriteString(c.GetText() + "\n" + indent)
+		}
+	}
+	if comments.Len() > 0 {
+		at := w.item.GetStart().GetStart()
+		edits = append(edits, edit{at, at, comments.String()})
+	}
+	return edits
+}
+
+// endLine returns the line on which t ends.
+func endLine(t antlr.Token) int {
+	return t.GetLine() + strings.Count(t.GetText(), "\n")
+}
+
+func isArrow(kind int) bool {
+	return kind == ArcLexerARROW || kind == ArcLexerTRANSITION
+}
+
+func opensList(kind int) bool {
+	switch kind {
+	case ArcLexerLPAREN,
+		ArcParserCALL_LPAREN,
+		ArcLexerLBRACKET,
+		ArcParserINDEX_LBRACKET,
+		ArcParserSTRUCT_LBRACE,
+		ArcLexerLBRACE:
+		return true
+	}
+	return false
+}
+
+// isOperator reports whether a token of the type kind needs an operand after it.
+func isOperator(kind int) bool {
+	switch kind {
+	case ArcLexerPLUS, ArcLexerMINUS, ArcLexerSTAR, ArcLexerSLASH, ArcLexerPERCENT,
+		ArcLexerCARET, ArcLexerEQ, ArcLexerNEQ, ArcLexerLT, ArcLexerGT, ArcLexerLEQ,
+		ArcLexerGEQ, ArcLexerAND, ArcLexerOR, ArcLexerNOT, ArcLexerASSIGN,
+		ArcLexerDECLARE, ArcLexerSTATE_DECLARE, ArcLexerPLUS_ASSIGN,
+		ArcLexerMINUS_ASSIGN, ArcLexerSTAR_ASSIGN, ArcLexerSLASH_ASSIGN,
+		ArcLexerPERCENT_ASSIGN, ArcLexerARROW, ArcLexerTRANSITION, ArcLexerCOMMA,
+		ArcLexerCOLON, ArcLexerDOT:
+		return true
+	}
+	return false
+}
+
+// applyEdits returns source with edits made. Of two edits at one place, the first in
+// edits comes first.
+func applyEdits(source []rune, edits []edit) string {
+	edits = slices.Clone(edits)
+	slices.SortStableFunc(edits, func(a, b edit) int { return a.start - b.start })
+	var (
+		b    strings.Builder
+		last int
+	)
+	for _, e := range edits {
+		if e.start > last {
+			b.WriteString(string(source[last:e.start]))
+		}
+		b.WriteString(e.text)
+		last = max(last, e.end)
+	}
+	b.WriteString(string(source[last:]))
+	return b.String()
+}
+
+// isCall reports whether expr is only a call, such as `f(x)`.
+func isCall(expr IExpressionContext) bool {
+	postfix := getPostfixExpression(expr)
+	if postfix == nil || postfix.GetChildCount() == 0 {
+		return false
+	}
+	_, ok := postfix.GetChild(postfix.GetChildCount() - 1).(IFunctionCallSuffixContext)
+	return ok
+}

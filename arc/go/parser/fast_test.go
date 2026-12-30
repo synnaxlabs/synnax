@@ -154,32 +154,36 @@ type entry struct {
 	parser func(*parser.ArcParser) antlr.ParseTree
 }
 
+// freeLines reads a line end as a space, as exactParse does. The marks of the line ends
+// come after the lexer and not from the grammar, so this comparison leaves them out.
+var freeLines = parser.Config{FreeLines: true}
+
 var entries = []entry{
 	{
 		name: "program",
 		parse: func(src string) (antlr.ParseTree, *diagnostics.Diagnostics) {
-			return parser.Parse(src)
+			return parser.Parse(src, freeLines)
 		},
 		parser: func(p *parser.ArcParser) antlr.ParseTree { return p.Program() },
 	},
 	{
 		name: "expression",
 		parse: func(src string) (antlr.ParseTree, *diagnostics.Diagnostics) {
-			return parser.ParseExpression(src)
+			return parser.ParseExpression(src, freeLines)
 		},
 		parser: func(p *parser.ArcParser) antlr.ParseTree { return p.Expression() },
 	},
 	{
 		name: "statement",
 		parse: func(src string) (antlr.ParseTree, *diagnostics.Diagnostics) {
-			return parser.ParseStatement(src)
+			return parser.ParseStatement(src, freeLines)
 		},
 		parser: func(p *parser.ArcParser) antlr.ParseTree { return p.Statement() },
 	},
 	{
 		name: "block",
 		parse: func(src string) (antlr.ParseTree, *diagnostics.Diagnostics) {
-			return parser.ParseBlock(src)
+			return parser.ParseBlock(src, freeLines)
 		},
 		parser: func(p *parser.ArcParser) antlr.ParseTree { return p.Block() },
 	},
