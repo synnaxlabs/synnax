@@ -210,19 +210,15 @@ func (s *Symbol) Field(name string) *Symbol {
 	return s.Parent.FindChild(FieldName(s.Name, name))
 }
 
-// Values returns the symbols that hold the value of s: each field of the struct that s
-// holds, or s itself when it holds none.
-func (s *Symbol) Values() []*Symbol {
-	if !s.HoldsStruct() {
-		return []*Symbol{s}
+// InFunctionBody reports whether s is in the body of a func declaration. A flow
+// expression is also a function, but it is in no body.
+func (s *Symbol) InFunctionBody() bool {
+	fn, err := s.ClosestAncestorOfKind(KindFunction)
+	if err != nil {
+		return false
 	}
-	var fields []*Symbol
-	for _, f := range s.Struct.Type.Inputs {
-		if field := s.Field(f.Name); field != nil {
-			fields = append(fields, field)
-		}
-	}
-	return fields
+	_, ok := fn.AST.(parser.IFunctionDeclarationContext)
+	return ok
 }
 
 // IsField reports whether s is a field of the struct that a variable or parameter

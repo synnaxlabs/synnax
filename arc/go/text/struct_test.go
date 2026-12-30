@@ -19,10 +19,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/symbol"
-	. "github.com/synnaxlabs/arc/symbol/testutil"
-	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/arc/types"
-	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Structs", func() {
@@ -266,28 +263,5 @@ sequence fill() {
 
 trig => fill()
 `),
-	)
-
-	DescribeTable("Should reject a struct variable as the argument of a sequence",
-		func(ctx SpecContext, source, want string) {
-			parsed := MustSucceed(text.Parse(text.Text{Raw: tank + `
-sequence fill(t tank) {
-    stage open {
-        i64(t.pt + t.limit) -> t.out
-    }
-}
-` + source}))
-			_, diagnostics := text.Analyze(ctx, parsed, NewRoot(nil, channels...))
-			Expect(diagnostics.Errors()).To(HaveLen(1), diagnostics.String())
-			Expect(diagnostics.Errors()[0].Message).To(ContainSubstring(want))
-		},
-		Entry("a value field that reads a channel", `
-stage hold() {
-    t := tank{pt = a_pt, out = a_out, limit = a_level * 2}
-    fill(t)
-}
-
-trig => hold()
-`, "argument for parameter 't.limit' of sequence 'fill' cannot read a channel"),
 	)
 })
