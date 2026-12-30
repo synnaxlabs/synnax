@@ -19,6 +19,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -70,6 +72,22 @@ var _ = Describe("NumberDuplicateNames", func() {
 		Expect(nameOf(ctx, low)).To(Equal("Pump"))
 		Expect(nameOf(ctx, high)).To(Equal("Pump (1)"))
 		Expect(svc.NumberDuplicateNames(ctx, tx)).To(BeEmpty())
+	})
+
+	It("Should rename the task of an Arc that it numbers", func(ctx SpecContext) {
+		store(ctx, newAutomation(base(high, "Pump", nil)))
+		tsk := MustSucceed(svc.NewWriter(tx).UpdateTask(
+			ctx, high, arc.TaskUpdate{Rack: new(testRack.Key)},
+		))
+		store(ctx, newAutomation(base(low, "Pump", nil)))
+		MustSucceed(svc.NumberDuplicateNames(ctx, tx))
+		Expect(retrieveTask(ctx, tx, tsk.Key).Name).To(Equal("Pump (1)"))
+		var st task.Status
+		Expect(statusSvc.NewRetrieve[task.StatusDetails]().
+			Where(status.MatchOwners[task.StatusDetails](task.ResourceID(tsk.Key))).
+			Entry(&st).
+			Exec(ctx, tx)).To(Succeed())
+		Expect(st.Name).To(Equal("Pump (1)"))
 	})
 
 	It("Should skip a number that another Arc has", func(ctx SpecContext) {
