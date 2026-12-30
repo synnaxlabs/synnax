@@ -792,10 +792,14 @@ describe("task/Toolbar", () => {
       const t = await createDigitalWrite(3, 3);
       const { cmd } = await startAndRead(t, clickStart, "Open the task");
       expect(cmd.type).toBe("stop");
-      const dev = t.config.channels[0].device;
-      assertDefined(dev);
-      const [target] = await NI.Device.retrieveTargets(client, [dev], "digitalOutput");
-      expect(target.channels.channels).toEqual({});
+      const { config } = await client.tasks.retrieve({
+        key: t.key,
+        schemas: NI.Task.DIGITAL_WRITE_SCHEMAS,
+      });
+      expect(config.channels.map((c) => [c.cmdChannel, c.stateChannel])).toEqual([
+        [0, 0],
+        [0, 0],
+      ]);
     });
   });
 

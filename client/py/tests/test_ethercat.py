@@ -637,13 +637,12 @@ class TestEtherCATSlaveResource:
     }
 
     def test_parses_an_unconfigured_slave(self) -> None:
-        """Should parse a slave with no identifier, PDOs, or bindings by default."""
+        """Should parse a slave with no identifier or PDOs by default."""
         slave = sy.ethercat.slave.Slave.model_validate(self.SLAVE)
         assert slave.serial == 0
         assert slave.identifier == ""
         assert not slave.disabled
         assert slave.pdos.inputs == []
-        assert slave.read_bindings == []
         assert slave.op_modes == []
         assert slave.op_mode is None
         assert slave.switched_at is None
@@ -722,13 +721,10 @@ class TestEtherCATSlaveResource:
                     {"index": 1, "sub_index": 0, "data_type": "bool", "value": 1}
                 ]
             },
-            {"read_bindings": [{"index": 0x6000, "sub_index": 1, "channel": 0}]},
-            {"write_bindings": [{"index": 0x7000, "sub_index": 1, "command": 0}]},
         ],
     )
     def test_rejects_an_invalid_slave(self, change: dict[str, object]) -> None:
         """Should reject a serial above 2^53 - 1 or below 0, an entry with no bits or
-        in the wrong PDO range, a bad startup value or type, and a zero binding
-        channel."""
+        in the wrong PDO range, and a bad startup value or type."""
         with pytest.raises(ValidationError):
             sy.ethercat.slave.Slave.model_validate({**self.SLAVE, **change})
