@@ -51,7 +51,12 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-type Frame = framer.Frame
+type (
+	// Frame is a set of series by channel key.
+	Frame = framer.Frame
+	// UnitSelection names the unit in which a reader gets the samples of each channel.
+	UnitSelection = framer.UnitSelection
+)
 
 const (
 	frameSenderAddr    address.Address = "sender"

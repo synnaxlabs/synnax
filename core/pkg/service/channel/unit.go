@@ -77,9 +77,9 @@ func addUnit(c Channel, text string) (Channel, UnitKey, error) {
 // entry left.
 func (w Writer) AddUnits(ctx context.Context, units map[Key]string) error {
 	var channels []Channel
-	if err := w.svc.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, *Channel](slices.Sorted(maps.Keys(units))...)).
-		Entries(&channels).
+	if err := gorp.BindValues(w.svc.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Channel](slices.Sorted(maps.Keys(units))...)),
+		&channels).
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
