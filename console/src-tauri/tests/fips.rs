@@ -24,19 +24,25 @@ use std::sync::LazyLock;
 use std::{env, fs, ptr, thread};
 
 use aws_lc_rs::signature::{KeyPair, ML_DSA_87_SIGNING, PqdsaKeyPair};
-use desktop::{crypto, fips};
+use desktop::{background::Background, crypto, fips, tls_proxy};
 use openssl::hash::{MessageDigest, hash};
 use openssl::pkey::{KeyType, PKey};
 use openssl::sign::Verifier;
-use rustls::NamedGroup;
+use rustls::{NamedGroup, crypto::CryptoProvider};
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_synnax-console");
 
 /// The module of this process. Every spec that uses OpenSSL here must load it first.
 static MODULE: LazyLock<tempfile::TempDir> = LazyLock::new(|| {
     let dir = tempfile::tempdir().unwrap();
-    let module = fips::setup(dir.path(), Path::new(PROGRAM)).unwrap();
-    fips::load(&module).unwrap();
+    // The Console binds the proxy first, so this also checks that it uses no OpenSSL.
+    let (proxy, _) = tls_proxy::start(None, None).unwrap();
+    crypto::load(dir.path(), Path::new(PROGRAM)).unwrap();
+    let tls = proxy.connector(&Background::run(|| Ok(())));
+    assert_eq!(
+        tauri::async_runtime::block_on(tls_proxy::failure(&tls)),
+        None
+    );
     dir
 });
 
@@ -82,7 +88,8 @@ fn serves_each_algorithm_from_the_module() {
 fn gives_tls_only_the_algorithms_of_the_module() {
     LazyLock::force(&MODULE);
     assert!(crypto::cnsa2_provider().fips());
-    let provider = crypto::default_provider();
+    // The updater plugin uses the default of the process.
+    let provider = CryptoProvider::get_default().unwrap();
     assert!(provider.fips());
     let groups: Vec<_> = provider.kx_groups.iter().map(|g| g.name()).collect();
     assert!(groups.contains(&NamedGroup::X25519MLKEM768));

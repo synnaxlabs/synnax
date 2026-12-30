@@ -107,7 +107,7 @@ const triggerPropsOf = (
  * with them keeps the value, so a save does not drop it and the user can pick it again.
  */
 const SecurityField = ({ storedCNSA2 }: SecurityFieldProps): ReactElement => {
-  const reason = Session.Core.proxyReasonOf({ cnsa2: true });
+  const reason = Session.Core.useProxyReason({ cnsa2: true });
   const security = Form.useFieldValue<Security>(path.security);
   const cnsa2 = Session.Runtime.TLS_PROXY != null || reason != null || storedCNSA2;
   return (

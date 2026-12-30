@@ -108,9 +108,11 @@ const proxyNameOf = ({ cnsa2 }: Trust): string =>
  * or undefined when it can: the Core needs no proxy, the proxy runs, or no proxy
  * exists.
  */
-export const proxyReasonOf = (trust: Trust = {}): TextPart[] | undefined => {
-  const error = Runtime.TLS_PROXY_ERROR;
-  if (!usesProxy(trust) || Runtime.TLS_PROXY != null || error == null) return undefined;
+export const proxyReasonOf = (
+  trust: Trust = {},
+  error: Runtime.TLSProxyError | undefined = Runtime.getTLSProxyError(),
+): TextPart[] | undefined => {
+  if (!usesProxy(trust) || error == null) return undefined;
   const cause = caFileParts(error) ?? [
     { text: `It failed with this error: ${causeOf(error.error)}.` },
   ];
@@ -120,6 +122,10 @@ export const proxyReasonOf = (trust: Trust = {}): TextPart[] | undefined => {
     { text: " Restart the Console after you fix it." },
   ];
 };
+
+/** Returns {@link proxyReasonOf}, and renders again when the proxy fails to start. */
+export const useProxyReason = (trust?: Trust): TextPart[] | undefined =>
+  proxyReasonOf(trust, Runtime.useTLSProxyError());
 
 /** Returns the message of the status of a Core whose TLS proxy did not start. */
 export const proxyMessageOf = (trust: Trust = {}): string =>
@@ -142,4 +148,10 @@ export const proxyStatusOf = (
     description: plainTextOf(reason),
     details: { ...connection.DEFAULT_STATUS.details, reason: "unreachable" },
   };
+};
+
+/** Returns {@link proxyStatusOf}, and renders again when the proxy fails to start. */
+export const useProxyStatus = (trust?: Trust): connection.ErrorStatus | undefined => {
+  Runtime.useTLSProxyError();
+  return proxyStatusOf(trust);
 };

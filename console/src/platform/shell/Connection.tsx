@@ -69,7 +69,7 @@ export const Connection = ({ core }: ConnectionProps): ReactElement | null => {
     core == null
       ? undefined
       : { ...core, port: Number(core.port), insecure: core.insecure ?? false };
-  const stopped = Session.Core.proxyStatusOf(reach);
+  const stopped = Session.Core.useProxyStatus(reach);
   const checked = Synnax.useCheckConnection(
     isActive || reach == null || stopped != null
       ? null

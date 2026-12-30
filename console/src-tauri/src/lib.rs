@@ -9,6 +9,7 @@
 
 //! The parts of the Console shell that its programs and tests share.
 
+pub mod background;
 pub mod certificate;
 pub mod crypto;
 pub mod discovery;

@@ -291,6 +291,7 @@ console_fips:
   - console/src-tauri/Cargo.toml
   - console/src-tauri/build.rs
   - console/src-tauri/openssl-src/**
+  - console/src-tauri/src/background.rs
   - console/src-tauri/src/certificate.rs
   - console/src-tauri/src/crypto.rs
   - console/src-tauri/src/fips.rs
