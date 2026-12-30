@@ -337,6 +337,10 @@ func double() f32 {
     return b_pt * 2
 }
 
+func show(pt chan f32, limit f32) {
+    a_out = i64(pt + limit)
+}
+
 `+head+` hold() {
     p := b_pt * 2
     other := tank{pt = b_pt, out = b_out, limit = `+value+`}
@@ -368,9 +372,18 @@ trig > 0 => hold()
 					Expect(got[len(got)-1]).To(Equal(int64(11)))
 				},
 				Entry("in a flow", declare+value+"}\n    "+flow),
-				Entry("in a function", declare+value+"}\n    report(t)"),
 				Entry("through another struct", declare+"other.limit}\n    "+flow),
 			)
+
+			It("Should follow the channel in a function as a plain variable does", func(
+				ctx SpecContext,
+			) {
+				got := written(ctx, "stage", declare+value+"}\n    report(t)")
+				Expect(got).To(ContainElement(int64(9)))
+				Expect(got).To(Equal(written(
+					ctx, "stage", "x f32 := "+value+"\n    show(a_pt, x)",
+				)))
+			})
 
 			// A step of a sequence runs one time.
 			DescribeTable("Should have a value in a sequence",
