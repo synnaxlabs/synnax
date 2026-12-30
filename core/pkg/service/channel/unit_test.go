@@ -312,7 +312,7 @@ var _ = Describe("Unit", func() {
 
 			It("Should fail for a key with no channel", func(ctx SpecContext) {
 				Expect(
-					add(ctx, map[channel.Key]string{channel.NewKey(1, 90_000): "psi"}),
+					add(ctx, map[channel.Key]string{create(ctx).Key() + 10_000: "psi"}),
 				).
 					To(MatchError(query.ErrNotFound))
 			})

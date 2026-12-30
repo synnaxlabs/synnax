@@ -112,12 +112,11 @@ var _ = Describe("Units", func() {
 			Units:  selection,
 			Bounds: telem.TimeRangeMax,
 		}))
-		defer func() { Expect(iter.Close()).To(Succeed()) }()
 		var series []telem.Series
 		for ok := iter.SeekFirst(); ok && iter.Next(telem.TimeSpanMax); {
 			series = append(series, iter.Value().Get(key).Series...)
 		}
-		return series, iter.Error()
+		return series, iter.Close()
 	}
 	values := func(series []telem.Series) []float64 {
 		GinkgoHelper()
