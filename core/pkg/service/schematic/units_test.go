@@ -190,14 +190,16 @@ var _ = Describe("Units", func() {
 		Expect(stored(ctx, other.Key).Nodes).To(Equal(showing(key, "psi").Nodes))
 	})
 
-	Describe("Setpoint", func() {
-		setpoint := func(command, state channel.Key, unit string) schematic.Schematic {
+	DescribeTableSubtree("A control with a command and a state channel", func(
+		// config is the config of the node, with the command channel, the state
+		// channel,
+		// and the unit left open.
+		config string,
+	) {
+		control := func(command, state channel.Key, unit string) schematic.Schematic {
 			GinkgoHelper()
 			return decode(fmt.Sprintf(
-				`{"nodes":[{"key":"s","config":{
-					"variant":"setpoint",
-					"command_channel":%d,"state_channel":%d,"units":%q
-				}}]}`, command, state, unit,
+				`{"nodes":[{"key":"n","config":`+config+`}]}`, command, state, unit,
 			))
 		}
 
@@ -205,15 +207,25 @@ var _ = Describe("Units", func() {
 			ctx SpecContext,
 		) {
 			command, state := createChannel(ctx, ""), createChannel(ctx, "")
-			s := create(ctx, setpoint(command, state, "bar"))
+			s := create(ctx, control(command, state, "bar"))
 			Expect(adopt(ctx, first{command: "psi", state: "kPa"})).To(Succeed())
 			Expect(stored(ctx, s.Key).Nodes).
-				To(Equal(setpoint(command, state, "psi").Nodes))
+				To(Equal(control(command, state, "psi").Nodes))
+		})
+
+		It("Should take the unit of the state while the command has none", func(
+			ctx SpecContext,
+		) {
+			command, state := createChannel(ctx, ""), createChannel(ctx, "")
+			s := create(ctx, control(command, state, "bar"))
+			Expect(adopt(ctx, first{state: "kPa"})).To(Succeed())
+			Expect(stored(ctx, s.Key).Nodes).
+				To(Equal(control(command, state, "kPa").Nodes))
 		})
 
 		It("Should keep a unit that the command converts into", func(ctx SpecContext) {
 			command, state := createChannel(ctx, "psi"), createChannel(ctx, "")
-			s := create(ctx, setpoint(command, state, "bar"))
+			s := create(ctx, control(command, state, "bar"))
 			Expect(adopt(ctx, first{state: "kPa"})).To(Succeed())
 			Expect(stored(ctx, s.Key).Nodes).To(Equal(s.Nodes))
 		})
@@ -222,12 +234,25 @@ var _ = Describe("Units", func() {
 			ctx SpecContext,
 		) {
 			command, state := createChannel(ctx, ""), createChannel(ctx, "kPa")
-			s := create(ctx, setpoint(command, state, "kPa"))
+			s := create(ctx, control(command, state, "kPa"))
 			Expect(adopt(ctx, first{command: "psi"})).To(Succeed())
 			Expect(stored(ctx, s.Key).Nodes).
-				To(Equal(setpoint(command, state, "psi").Nodes))
+				To(Equal(control(command, state, "psi").Nodes))
 		})
-	})
+	},
+		Entry("in a setpoint", `{
+			"variant":"setpoint","command_channel":%d,"state_channel":%d,"units":%q
+		}`),
+		Entry("in a state of a symbol", `{
+			"variant":"symbol",
+			"spec":{"type":"builtin","name":"pump"},
+			"states":[{
+				"key":"rate",
+				"source":{"type":"channel","command":%d,"key":%d},
+				"units":%q
+			}]
+		}`),
+	)
 
 	It("Should change nothing when its transaction fails", func(ctx SpecContext) {
 		key := createChannel(ctx, "")

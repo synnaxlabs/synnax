@@ -14,6 +14,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -40,7 +41,9 @@ func (s *Service) AdoptUnits(
 			s.indexes.nodesConfigCommandChannel.Filter(keys...),
 			s.indexes.nodesConfigStateChannel.Filter(keys...),
 			s.indexes.nodesConfigStatesSourceKey.Filter(keys...),
+			s.indexes.nodesConfigStatesSourceCommand.Filter(keys...),
 			s.indexes.edgesConfigStatesSourceKey.Filter(keys...),
+			s.indexes.edgesConfigStatesSourceCommand.Filter(keys...),
 		)), &using).
 		Exec(ctx, tx); err != nil {
 		return err
@@ -91,8 +94,7 @@ func (s *Service) adoptAllUnits(
 	return nil
 }
 
-// unitTexts returns the unit of each symbol and line of s that shows one. The commands
-// of a symbol take no part, because its command field shows no unit.
+// unitTexts returns the unit of each symbol and line of s that shows one.
 func unitTexts(s Schematic) []vis.UnitText {
 	var texts []vis.UnitText
 	add := func(
@@ -125,8 +127,9 @@ func unitTexts(s Schematic) []vis.UnitText {
 			if b.Units == nil || b.Source == nil {
 				continue
 			}
-			if src, ok := b.Source.Variant.(ChannelSource); ok && src.Key != nil {
-				add(list, key, variant, *b.Units, []string{"states", b.Key}, *src.Key)
+			if src, ok := b.Source.Variant.(ChannelSource); ok {
+				add(list, key, variant, *b.Units, []string{"states", b.Key},
+					lo.FromPtr(src.Command), lo.FromPtr(src.Key))
 			}
 		}
 	}
