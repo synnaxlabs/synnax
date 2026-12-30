@@ -740,7 +740,7 @@ var _ = Describe("StatusHandler", func() {
 			Expect(stat.Variant).To(Equal(status.VariantError))
 			Expect(stat.Message).To(Equal("Failed to deploy changes"))
 			Expect(stat.Description).To(Equal(
-				"The task still runs its last deployed config. bad config",
+				"The task still runs its last deployed config. Bad config.",
 			))
 			Expect(stat.Details.Cmd).To(Equal("cmd-2"))
 			Expect(stat.Details.Running).To(BeTrue())

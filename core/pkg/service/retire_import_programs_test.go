@@ -55,6 +55,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/kv"
+	"github.com/synnaxlabs/x/stringer"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -1014,7 +1015,9 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 						"Message",
 						"Failed to move to the time of a data channel",
 					),
-					HaveField("Description", HaveSuffix("The cause: "+refusal.Error())),
+					HaveField("Description", HaveSuffix(
+						"The cause: "+stringer.Sentence(refusal.Error()),
+					)),
 				)))
 				Expect(names(ctx, l)).ToNot(ContainElement("daq_time_extra"))
 			},

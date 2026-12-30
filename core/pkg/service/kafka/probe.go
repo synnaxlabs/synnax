@@ -22,6 +22,7 @@ import (
 
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/stringer"
 	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kgo"
@@ -161,7 +162,7 @@ func testCluster(ctx context.Context, conn probeConnection) error {
 func settingsFailure(err error) error {
 	return driver.Failure{
 		Message:     "Invalid cluster settings",
-		Description: err.Error() + ". Edit the cluster settings.",
+		Description: stringer.Sentence(err.Error()) + " Edit the cluster settings.",
 	}
 }
 
@@ -173,7 +174,8 @@ func clusterFailure(conn probeConnection, auth *authHook, err error) error {
 		return driver.Failure{
 			Message: "Authentication failed",
 			Description: fmt.Sprintf(
-				"%s. Check the username, the password, and the SASL mechanism.", err,
+				"%s Check the username, the password, and the SASL mechanism.",
+				stringer.Sentence(err.Error()),
 			),
 		}
 	}
@@ -208,7 +210,8 @@ func metadataFailure(err error, timeout time.Duration) error {
 		return driver.Failure{
 			Message: "Not authorized to read metadata",
 			Description: fmt.Sprintf(
-				"%s. Grant the user the Describe operation on the cluster.", err,
+				"%s Grant the user the Describe operation on the cluster.",
+				stringer.Sentence(err.Error()),
 			),
 		}
 	case errors.Is(err, context.DeadlineExceeded):
@@ -221,7 +224,7 @@ func metadataFailure(err error, timeout time.Duration) error {
 	default:
 		return driver.Failure{
 			Message:     "Failed to read cluster metadata",
-			Description: fmt.Sprintf("%s. %s", err, hint),
+			Description: stringer.Sentence(err.Error()) + " " + hint,
 		}
 	}
 }

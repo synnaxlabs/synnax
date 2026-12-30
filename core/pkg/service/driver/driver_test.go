@@ -2041,7 +2041,7 @@ var _ = Describe("Driver", func() {
 					g.Expect(stat.Description).To(Equal(
 						"No integration on this Core runs 'pagerduty_alert' tasks. " +
 							"Move the task to a Driver that has the integration. " +
-							"task type 'pagerduty_alert': task not handled by factory",
+							"Task type 'pagerduty_alert': task not handled by factory.",
 					))
 					g.Expect(stat.Details.Cmd).To(Equal("cmd-unhandled"))
 					g.Expect(stat.Details.Running).To(BeFalse())
@@ -2394,7 +2394,7 @@ var _ = Describe("Driver", func() {
 			},
 			Entry("running", true,
 				"Failed to deploy changes",
-				"The task still runs its last deployed config. bad config",
+				"The task still runs its last deployed config. Bad config.",
 				"good",
 			),
 			Entry("stopped", false, "Failed to configure task", "bad config", ""),

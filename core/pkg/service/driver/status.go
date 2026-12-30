@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/stringer"
 	"github.com/synnaxlabs/x/telem"
 	"go.uber.org/zap"
 )
@@ -345,7 +346,7 @@ func (r ConfigReporter) Report(
 				stat.Details = prev.Details
 				stat.Message = "Failed to deploy changes"
 				stat.Description = "The task still runs its last deployed config. " +
-					stat.Description
+					stringer.Sentence(stat.Description)
 			}
 		}
 		stat.Details.Cmd = cmdKey
