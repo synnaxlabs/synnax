@@ -9,7 +9,13 @@
 
 /// <reference types="vitest/config" />
 
-import { layers, plutoLayers, reactCompiler, testCore } from "@synnaxlabs/vite-plugin";
+import {
+  focusWithin,
+  layers,
+  plutoLayers,
+  reactCompiler,
+  testCore,
+} from "@synnaxlabs/vite-plugin";
 import react from "@vitejs/plugin-react";
 import { PlaywrightBrowserProvider, playwright } from "@vitest/browser-playwright";
 import { appendFileSync, createWriteStream, mkdirSync, readFileSync } from "node:fs";
@@ -339,7 +345,7 @@ export default defineConfig({
   },
   envPrefix: ["VITE_", "TAURI_ENV_"],
   // The Console's own CSS, left unlayered, overrides every layer.
-  css: { postcss: { plugins: [layers(plutoLayers(repoRoot))] } },
+  css: { postcss: { plugins: [focusWithin(), layers(plutoLayers(repoRoot))] } },
   plugins: [
     react(),
     reactCompiler(),

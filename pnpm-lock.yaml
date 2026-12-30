@@ -1001,6 +1001,9 @@ importers:
       babel-plugin-react-compiler:
         specifier: 'catalog:'
         version: 1.0.0
+      postcss-selector-parser:
+        specifier: 'catalog:'
+        version: 7.2.1
     devDependencies:
       '@synnaxlabs/tsconfig':
         specifier: 'catalog:'

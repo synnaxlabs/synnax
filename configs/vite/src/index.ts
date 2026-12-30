@@ -17,6 +17,7 @@ import { namespaceExports, namespaceImports } from "./namespaces.js";
 import { ENTRY, transpile } from "./transpile.js";
 
 export { reactCompiler } from "./compiler.js";
+export { focusWithin } from "./focusWithin.js";
 export { type Layer, layers, lyraLayers, plutoLayers } from "./layers.js";
 export {
   discoverModules,
