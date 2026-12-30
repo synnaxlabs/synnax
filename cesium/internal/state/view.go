@@ -510,9 +510,9 @@ func sameSegment(a, b Segment) bool {
 // each names.
 func sameRecord(a, b Segment) bool {
 	return a.ID == b.ID && a.Clock == b.Clock && a.Version == b.Version &&
-		a.File == b.File && a.DataType == b.DataType && a.Sealed == b.Sealed &&
-		a.Checked == b.Checked && a.Length == b.Length && a.TailCRC == b.TailCRC &&
-		a.Kept == b.Kept && a.Pointers.equal(b.Pointers)
+		a.File == b.File && a.DataType == b.DataType && a.Unit == b.Unit &&
+		a.Sealed == b.Sealed && a.Checked == b.Checked && a.Length == b.Length &&
+		a.TailCRC == b.TailCRC && a.Kept == b.Kept && a.Pointers.equal(b.Pointers)
 }
 
 // channelOne is a Channel with room for one open segment, so that a publish of a key

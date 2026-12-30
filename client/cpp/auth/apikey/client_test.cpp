@@ -99,7 +99,7 @@ TEST(TestAPIKeyClient, RetrieveReadsUse) {
     ASSERT_EQ(keys[0].rotated, x::telem::Timestamp(7));
     ASSERT_EQ(keys[0].last_used, x::telem::Timestamp(9));
     ASSERT_TRUE(keys[0].created_by.has_value());
-    ASSERT_EQ(keys[0].created_by->key, "creator");
+    ASSERT_EQ(keys[0].created_by.value_or(resource::ID{}).key, "creator");
     ASSERT_FALSE(keys[1].last_used.has_value());
     ASSERT_FALSE(keys[1].created_by.has_value());
 }

@@ -70,14 +70,20 @@ var _ = Describe("Part tags", func() {
 			Expect(segment().Part).To(BeZero())
 		})
 
-	It("Should refuse a tag when only a pointer differs", func() {
-		other := segment()
-		p := other.Pointers.At(0)
-		p.First++
-		other.Pointers = state.NewPointers(p)
-		Expect(parted(state.Tag{Part: 7, Segment: other})).To(Succeed())
-		Expect(segment().Part).To(BeZero())
-	})
+	DescribeTable("Should refuse a tag when only one part of its record differs",
+		func(change func(*state.Segment)) {
+			other := segment()
+			change(&other)
+			Expect(parted(state.Tag{Part: 7, Segment: other})).To(Succeed())
+			Expect(segment().Part).To(BeZero())
+		},
+		Entry("a pointer", func(seg *state.Segment) {
+			p := seg.Pointers.At(0)
+			p.First++
+			seg.Pointers = state.NewPointers(p)
+		}),
+		Entry("the unit", func(seg *state.Segment) { seg.Unit++ }),
+	)
 
 	It("Should not tag a segment that is not sealed", func() {
 		open := segments(s.Channel(5))[1]
