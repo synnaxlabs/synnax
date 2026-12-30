@@ -17,6 +17,7 @@ import { Command } from "@/platform/command";
 const ConnectCommand = Command.create({
   key: "serial_connect_device",
   name: "Connect serial device",
+  aliases: ["COM port", "USB"],
   icon: <Icon.Serial />,
   useOnSelect: useConnectModal,
   useVisible: () => Access.useCreateGranted(serial.port.TYPE_RESOURCE_ID),

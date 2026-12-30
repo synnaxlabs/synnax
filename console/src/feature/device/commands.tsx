@@ -21,6 +21,7 @@ const useVisible = () => Access.useCreateGranted(Device.SCOPE_RESOURCE_ID);
 const ConnectCommand = Command.create({
   key: "device_connect",
   name: "Connect device",
+  aliases: ["add", "hardware", "sensor"],
   icon: <Icon.Device />,
   useOnSelect: useConnectModal,
   useVisible,
@@ -52,6 +53,7 @@ export const CONNECT_COMMANDS: Command.Command[] = [
 export const CREATE_RACK_COMMAND = Command.create({
   key: "rack_create",
   name: "Create Driver",
+  aliases: ["new", "rack"],
   icon: <PRack.CreateIcon />,
   useOnSelect: Rack.useCreateModal,
   useVisible: Rack.useCreateGranted,

@@ -139,6 +139,11 @@
   `menus.md`, and fades before the facts, which keep their place at the trailing edge.
   The pane shows the description first among the facts, with the line breaks its author
   typed, up to three lines.
+- A command MAY have up to three other words that find it, such as "preferences" for
+  "Open settings". A person chooses them one command at a time, from what people type,
+  and never by a rule that gives each verb its synonyms. A match on the name comes
+  first. A match that needs another word shows that word right after the name, in small,
+  muted text.
 - The pane beside the list shows the highlighted result: its name and type, the facts
   that describe it, then its actions at the foot.
 - A channel that opens in a plot shows its reading first, edge to edge under the name:

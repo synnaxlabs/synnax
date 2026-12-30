@@ -17,6 +17,7 @@ import { Command } from "@/platform/command";
 const ConnectCommand = Command.create({
   key: "rtsp_connect_camera",
   name: "Connect RTSP camera",
+  aliases: ["video", "webcam"],
   icon: <Icon.Video />,
   useOnSelect: useConnectModal,
   useVisible: () => Access.useCreateGranted(rtsp.camera.TYPE_RESOURCE_ID),

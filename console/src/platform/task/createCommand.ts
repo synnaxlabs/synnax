@@ -19,6 +19,8 @@ export interface CreateCommandParams {
   name: string;
   icon: Icon.ReactElement;
   useOnSelect: UseCreate;
+  /** Other words that find the command. */
+  aliases?: string[];
 }
 
 const useVisible = () => Access.useCreateGranted(task.TYPE_RESOURCE_ID);
