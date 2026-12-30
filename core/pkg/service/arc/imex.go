@@ -148,7 +148,7 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 }
 
 // writePaths first removes the type of each variable that follows a channel
-// (UntypeChannelReads). Then it writes, in each text of a, the path of each global
+// (RemoveReadTypes). Then it writes, in each text of a, the path of each global
 // channel of tx in a
 // folder that a bare name reads, when only that channel holds the name
 // (channel.ImportRename). It returns the lists of a: the channels in folders that the
@@ -178,7 +178,7 @@ func (s *Service) writePaths(
 	if err != nil {
 		return nil, nil, err
 	}
-	if _, _, err = s.UntypeChannelReads(ctx, tx, a, renames); err != nil {
+	if _, _, err = s.RemoveReadTypes(ctx, tx, a, renames); err != nil {
 		return nil, nil, err
 	}
 	w := channelv1.Rewriter{Renames: renames, Ambient: standardSymbols()}

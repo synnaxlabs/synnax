@@ -107,11 +107,11 @@ func (s *Service) checkedModuleSource(
 	)
 }
 
-// UntypeChannelReads removes the type of each variable of the text of a that follows a
+// RemoveReadTypes removes the type of each variable of the text of a that follows a
 // channel (channelv1.TypedReads). renames binds the channel names of the text and of
 // the modules that it imports from snap. It reports whether it changed a. It returns
 // false for analyzed when it kept a text that does not analyze.
-func (s *Service) UntypeChannelReads(
+func (s *Service) RemoveReadTypes(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	a *Arc,
