@@ -19,10 +19,11 @@
     margin-bottom: 0.5rem;
 }
 
-/* The padding of the button makes up the rest of the 2rem on the right. */
+/* The button of the keys is 4rem tall, so its fill has 0.75rem above, below, and after
+   it. */
 .console-keyboard__row {
     min-height: 5.5rem;
-    padding: 0 0.5rem 0 2rem;
+    padding: 0 0.75rem 0 2rem;
     border-radius: var(--pluto-border-radius-small);
 
     &:hover {
@@ -41,7 +42,7 @@
 
 .console-keyboard__note,
 .console-keyboard__conflict {
-    padding: 0.25rem 2rem 1rem;
+    padding: 0.25rem 2.25rem 1rem 2rem;
 }
 
 .console-keyboard__empty {

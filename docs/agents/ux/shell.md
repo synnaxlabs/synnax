@@ -197,7 +197,7 @@
   columns.
 - The search field and "Edit shortcuts" share a line of their own under the title, since
   the dialog can be too narrow for one line with the title. The field is the standard
-  outlined one, in Settings too.
+  outlined one, in Settings too, and the button that searches by keys joins its end.
 - A search fades what does not match and moves nothing, so a person learns where each
   key is. In a short window, it scrolls to the first match. It matches the start of each
   word, so "cut" finds Cut and not every name with "shortcuts".
