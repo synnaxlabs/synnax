@@ -619,9 +619,8 @@ func bindCompareOps[T any](
 }
 
 // bindScale registers the product of an integer series and an f64 factor. Each element
-// truncates toward zero. One that does not fit wraps, or stops at the bounds of a
-// 64-bit
-// type.
+// truncates toward zero. A 64-bit element that does not fit stops at the bounds of its
+// type, and a narrower one wraps.
 func bindScale[T numeric](
 	builder wazero.HostModuleBuilder,
 	s *ProgramState,
