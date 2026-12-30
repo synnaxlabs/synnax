@@ -174,9 +174,9 @@ Units const Unit[] = [
   never does.
 - **How text is matched**: The exact symbol or alias wins. Else, text of three or more
   characters matches a symbol, an alias, or a name in any case when only one unit fits,
-  so `Psi`, `KPA`, and `volts` work. A first `m` or `M` counts as typed unless the text
-  is a name or is all in capitals, because it tells milli from mega: `Mpa` and `Mbar`
-  match nothing.
+  so `Psi`, `KPA`, and `Millivolt` work. The first `m` or `M` of a symbol counts as
+  typed unless the text is all in capitals, because it tells milli from mega: `Mpa` and
+  `Mbar` match nothing.
 - **Data type**: A conversion works in `float64`. A `float32` series stays `float32`,
   and any other number type becomes `float64`, so a conversion never drops a fraction.
 - **Arc** has a list of its own (`arc/go/analyzer/units/registry.go`), with the same
