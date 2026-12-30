@@ -219,6 +219,13 @@ var _ = Describe("MigrateCell", func() {
 		),
 		Entry("value", v6.ValueCellConfig{}, nil),
 	)
+
+	It("Should center text that stored no alignment", func(ctx SpecContext) {
+		got := MustSucceed(v7.MigrateCell(ctx, v6.Cell{
+			Key: "a", Config: v6.CellConfig{Variant: v6.TextCellConfig{}},
+		}))
+		Expect(got.Align).To(BeNil())
+	})
 })
 
 var _ = Describe("Migration", func() {
