@@ -44,7 +44,8 @@ type Handles[K gorp.Key, E gorp.Entry[K]] struct {
 	SetHandle func(ctx context.Context, key K, h handle.Handle) error
 	// Matched returns the stored records whose handle matches where.
 	Matched func(ctx context.Context, where filter.String) ([]E, error)
-	// FillHandles is the method of the service.
+	// FillHandles is the method of the service. Nil for a service whose records had
+	// handles from their first release.
 	FillHandles func(ctx context.Context, tx gorp.Tx) error
 	// Text returns the text that the handle of a record with name comes from. Nil
 	// when that is the name.
@@ -166,6 +167,9 @@ func (s *handleSpecs[K, E]) describeFills() {
 	ginkgo.It("Should fill the handles of an older release", func(
 		ctx ginkgo.SpecContext,
 	) {
+		if s.FillHandles == nil {
+			ginkgo.Skip("no release stored a record of the service without a handle")
+		}
 		// A write past the table takes no handle, as v0.62 took none.
 		old := s.New(s.name, "")
 		gomega.Expect(gorp.WrapWriter[K, E](s.Tx).Set(ctx, old)).

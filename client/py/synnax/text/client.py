@@ -134,6 +134,7 @@ class Client:
         self,
         *,
         key: Key,
+        handle: filter.StringInput = ...,
         name: filter.StringInput = ...,
         projects: project_.Key | list[project_.Key] = ...,
         and_: list[WhereInput] = ...,
@@ -149,6 +150,7 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         name: str,
         projects: project_.Key | list[project_.Key] = ...,
         and_: list[WhereInput] = ...,
@@ -164,6 +166,23 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: str,
+        name: filter.StringInput = ...,
+        projects: project_.Key | list[project_.Key] = ...,
+        and_: list[WhereInput] = ...,
+        or_: list[WhereInput] = ...,
+        not_: WhereInput = ...,
+        where: Where | None = ...,
+        search_term: str = ...,
+        one: bool = ...,
+    ) -> Style: ...
+
+    @overload
+    def retrieve(
+        self,
+        *,
+        key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         name: filter.StringInput = ...,
         projects: project_.Key | list[project_.Key] = ...,
         and_: list[WhereInput] = ...,
@@ -181,6 +200,7 @@ class Client:
         self,
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
+        handle: list[str] | filter.StringDict | filter.String = ...,
         name: list[str] | filter.StringDict | filter.String = ...,
         projects: project_.Key | list[project_.Key] = ...,
         and_: list[WhereInput] = ...,
@@ -213,10 +233,11 @@ class Client:
         text style.
 
         Each filter field takes a value, a list of values, or an operator, and a text
-        style must match every field. A plain ``key`` or ``name`` returns one text
-        style.
+        style must match every field. A plain ``key``, ``handle``, or ``name`` returns
+        one text style.
 
         :param key: Keeps text styles with this key.
+        :param handle: Keeps text styles with this handle.
         :param name: Keeps text styles with this name.
         :param projects: Keeps the text styles of any of these projects.
         :param and_: Keeps text styles that match every filter in the list.
@@ -232,8 +253,9 @@ class Client:
             key of the last text style of the page before, and its value of the order
             field.
         :param one: Returns one text style for any filter.
-        :returns: One text style for a plain ``key`` or ``name`` or when ``one`` is
-            set, otherwise a list of them. The list leaves out keys that do not exist.
+        :returns: One text style for a plain ``key``, ``handle``, or ``name`` or when
+            ``one`` is set, otherwise a list of them. The list leaves out keys that do
+            not exist.
         :raises NotFoundError: If one text style is wanted and none matches.
         :raises MultipleFoundError: If one text style is wanted and more than one
             matches.

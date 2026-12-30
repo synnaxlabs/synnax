@@ -132,6 +132,7 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		tx:         tx,
 		table:      s.table,
 		named:      s.indexes.named(s.table),
+		handled:    s.indexes.handled(s.table),
 		dispatcher: s.state.Dispatcher(),
 	}
 }
