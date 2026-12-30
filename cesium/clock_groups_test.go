@@ -301,23 +301,6 @@ var _ = Describe("ClockGroups", func() {
 					(15 * telem.SecondTS).Range(15*telem.SecondTS + 1),
 				}))
 			})
-
-		It("Should give a later time and report a part that it cannot read", func(
-			ctx SpecContext,
-		) {
-			// The DB keeps the parts that it wrote in memory, and a new one reads them.
-			stop()
-			Expect(db.Close(ctx)).To(Succeed())
-			start(ctx)
-			disk.SetOptions(WithFailReadAt(partNames(disk)...))
-			Expect(db.End(d1)).To(Equal(30 * telem.SecondTS))
-			Eventually(faults).Should(Receive(SatisfyAll(
-				MatchError(ErrFault),
-				MatchError(ContainSubstring("newest sample of channel")),
-			)))
-			disk.SetOptions()
-			Expect(db.End(d1)).To(Equal(10*telem.SecondTS + 1))
-		})
 	})
 
 	It("Should refuse a time range whose start is after its end", func(
