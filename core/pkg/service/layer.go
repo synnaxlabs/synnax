@@ -2116,8 +2116,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				l.Secret,
 				l.Certificate,
 				// The handle of a module takes that of its chassis into account, and
-				// the
-				// handle of a slave starts with that of its master.
+				// the handle of a slave starts with that of its master.
 				l.NI.Chassis,
 				l.NI.Devices,
 				l.EtherCAT.Masters,
@@ -2130,6 +2129,12 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				l.Kafka.Clusters,
 				l.Sift.Environments,
 				l.CAN.Buses,
+				l.Serial.Ports,
+				l.TCP.Servers,
+				l.UDP.Sockets,
+				l.WebSocket.Servers,
+				l.RTSP.Cameras,
+				l.Logix.Controllers,
 			),
 		),
 	}); !ok(err, nil) {
