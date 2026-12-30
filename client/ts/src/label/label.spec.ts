@@ -58,6 +58,13 @@ describe("Label", () => {
       });
       expect(await client.labels.retrieve(v.name)).toEqual(v);
     });
+    it("should retrieve a label by its handle", async () => {
+      const v = await client.labels.create({
+        name: `Abort ${id.create()}`,
+        color: { type: "fixed", value: "#E774D0" },
+      });
+      expect(await client.labels.retrieve({ handle: v.handle })).toEqual([v]);
+    });
     it("should retrieve labels by a list of names", async () => {
       const prefix = `named-labels-${id.create()}`;
       const created = await client.labels.create([

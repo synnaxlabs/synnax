@@ -65,69 +65,93 @@ export const removeFormulaGuard = (field: string): string =>
 
 const TAB = "\t";
 
+const isLineBreak = (char: string): boolean => char === "\n" || char === "\r";
+
+const skipSpaces = (data: string, start: number): number => {
+  let i = start;
+  while (data.charAt(i) === " ") i++;
+  return i;
+};
+
+// Where the quote at open closes, or -1 when that quote is text. A spreadsheet copies
+// an inch mark with no quotes round its cell, so a quote opens a field only when the
+// closing one ends it.
+const closingQuoteOf = (data: string, open: number, delimiters: string): number => {
+  for (let i = open + 1; i < data.length; i++) {
+    if (data.charAt(i) !== '"') continue;
+    if (data.charAt(i + 1) === '"') {
+      i++;
+      continue;
+    }
+    const after = data.charAt(skipSpaces(data, i + 1));
+    // Past the end, the character is empty, which every string includes.
+    return delimiters.includes(after) || isLineBreak(after) ? i : -1;
+  }
+  return -1;
+};
+
 const delimiterOf = (data: string): string => {
-  let quoted = false;
-  for (const char of data)
-    if (char === '"') quoted = !quoted;
-    else if (char === TAB && !quoted) return TAB;
+  let isStart = true;
+  for (let i = 0; i < data.length; i++) {
+    const char = data.charAt(i);
+    if (char === TAB) return TAB;
+    if (isStart && char === '"') i = Math.max(i, closingQuoteOf(data, i, `${TAB},`));
+    isStart = char === "," || isLineBreak(char) || (isStart && char === " ");
+  }
   return ",";
 };
 
+export interface ParseBlockOptions {
+  /**
+   * What splits the fields of a row. By default a tab when the block holds one outside
+   * a quoted field, otherwise a comma, so the fields of a spreadsheet keep their
+   * commas.
+   */
+  delimiter?: string;
+  /** Whether a row with only empty fields keeps its place. */
+  keepEmptyRows?: boolean;
+}
+
 /**
  * Parses a headerless delimited block, the form a spreadsheet puts on the clipboard,
- * into rows of fields. With no delimiter given, the block splits on tabs when it holds
- * one outside a quoted field, otherwise on commas, so a spreadsheet's tab-delimited
- * fields survive the commas inside them. A quoted field keeps its delimiters, its
- * newlines, and its spaces, and doubled quotes unescape. Spaces outside the quotes of a
- * field drop.
- * @returns One entry per row, each holding the row's fields. Ragged rows stay ragged;
- * rows holding nothing but empty fields are dropped.
+ * into rows of fields. A quoted field keeps its delimiters, its newlines, and its
+ * spaces, and doubled quotes unescape. A quote inside a field, or one that nothing
+ * closes at the end of the field, is text. Spaces outside the quotes of a field drop.
+ * @returns One entry per row, each holding the row's fields. Ragged rows stay ragged.
+ * The line break at the end of the block makes no row.
  */
 export const parseBlock = (
   data: string,
-  delimiter: string = delimiterOf(data),
+  { delimiter = delimiterOf(data), keepEmptyRows = false }: ParseBlockOptions = {},
 ): string[][] => {
   const rows: string[][] = [];
-  let fields: string[] = [];
-  let field = "";
-  // Where the quoted part of field starts and ends, or -1 when it has none.
-  let quoteStart = -1;
-  let quoteEnd = -1;
-  let quoted = false;
-  const addQuoted = (char: string) => {
-    if (quoteStart === -1) quoteStart = field.length;
-    field += char;
-    quoteEnd = field.length;
-  };
-  const endField = () => {
-    fields.push(
-      quoteStart === -1
-        ? field.trim()
-        : field.slice(0, quoteStart).trimStart() +
-            field.slice(quoteStart, quoteEnd) +
-            field.slice(quoteEnd).trimEnd(),
-    );
-    field = "";
-    quoteStart = -1;
-    quoteEnd = -1;
-  };
-  const endRow = () => {
-    endField();
-    if (fields.some((f) => f.length > 0)) rows.push(fields);
-    fields = [];
-  };
-  for (let i = 0; i < data.length; i++) {
-    const char = data.charAt(i);
-    if (quoted && char === '"' && data[i + 1] === '"') {
-      addQuoted('"');
+  let i = 0;
+  const readField = (): string => {
+    const open = skipSpaces(data, i);
+    const close =
+      data.charAt(open) === '"' ? closingQuoteOf(data, open, delimiter) : -1;
+    if (close !== -1) {
+      i = skipSpaces(data, close + 1);
+      return data.slice(open + 1, close).replaceAll('""', '"');
+    }
+    const start = i;
+    while (
+      i < data.length &&
+      data.charAt(i) !== delimiter &&
+      !isLineBreak(data.charAt(i))
+    )
       i++;
-    } else if (char === '"') quoted = !quoted;
-    else if (quoted) addQuoted(char);
-    else if (char === delimiter) endField();
-    else if (char === "\n") endRow();
-    else if (char !== "\r") field += char;
+    return data.slice(start, i).trim();
+  };
+  while (i < data.length) {
+    const fields = [readField()];
+    while (data.charAt(i) === delimiter) {
+      i++;
+      fields.push(readField());
+    }
+    i += data.startsWith("\r\n", i) ? 2 : 1;
+    if (keepEmptyRows || fields.some((field) => field.length > 0)) rows.push(fields);
   }
-  endRow();
   return rows;
 };
 

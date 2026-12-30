@@ -32,11 +32,9 @@ import {
   type PDOType,
   READ_CHANNEL_SCHEMAS,
   type ReadChannel,
-  readChannelName,
   type ReadSchemas,
   WRITE_CHANNEL_SCHEMAS,
   type WriteChannel,
-  writeChannelNames,
 } from "@/feature/ethercat/task/types";
 import { Scale } from "@/platform/scale";
 import { Task } from "@/platform/task";
@@ -114,17 +112,13 @@ const useRecalibrate = (
 
 /** The channel of the entry that the read channel at path has picked. */
 const InputChannel = ({ path }: Pick<Task.Views.DetailsProps<ReadChannel>, "path">) => {
-  const ch = Form.useFieldValue(path);
-  const { data: slave } = useRetrieve(ch.device == null ? null : { key: ch.device });
-  if (!hasEntry(ch)) return null;
-  const named = slave != null && entryAt(slave.pdos.inputs, ch) != null;
+  if (!hasEntry(Form.useFieldValue(path))) return null;
   return (
     <Form.Section title="Channel">
       <Task.ChannelField
         path={path.channel}
         namePath={path.name}
         rawPath={deep.variant(path, "type", "entry").raw}
-        defaultName={named ? readChannelName(slave, { ...ch, name: "" }) : ""}
       />
     </Form.Section>
   );
@@ -134,32 +128,14 @@ const InputChannel = ({ path }: Pick<Task.Views.DetailsProps<ReadChannel>, "path
 const OutputChannels = ({
   path,
 }: Pick<Task.Views.DetailsProps<WriteChannel>, "path">) => {
-  const ch = Form.useFieldValue(path);
-  const { data: slave } = useRetrieve(ch.device == null ? null : { key: ch.device });
-  if (!hasEntry(ch)) return null;
-  const names =
-    slave != null && entryAt(slave.pdos.outputs, ch) != null
-      ? writeChannelNames(slave, {
-          ...ch,
-          cmdChannelName: "",
-          stateChannelName: "",
-        })
-      : { cmd: "", state: "" };
+  if (!hasEntry(Form.useFieldValue(path))) return null;
   return (
     <>
       <Form.Section title="Command channel">
-        <Task.ChannelField
-          path={path.cmdChannel}
-          namePath={path.cmdChannelName}
-          defaultName={names.cmd}
-        />
+        <Task.ChannelField path={path.cmdChannel} namePath={path.cmdChannelName} />
       </Form.Section>
       <Form.Section title="State channel">
-        <Task.ChannelField
-          path={path.stateChannel}
-          namePath={path.stateChannelName}
-          defaultName={names.state}
-        />
+        <Task.ChannelField path={path.stateChannel} namePath={path.stateChannelName} />
       </Form.Section>
     </>
   );
@@ -169,18 +145,13 @@ const OutputChannels = ({
 const Scaling = ({ path }: Pick<Task.Views.DetailsProps<ReadChannel>, "path">) => {
   const ch = Form.useFieldValue(path);
   const channels = Form.useFieldValue(readPath.config.channels);
-  const { data: slave } = useRetrieve(ch.device == null ? null : { key: ch.device });
   if (!hasEntry(ch)) return null;
-  const named = slave != null && entryAt(slave.pdos.inputs, ch) != null;
   const entry = deep.variant(path, "type", "entry");
   return (
     <Scale.Section
       path={entry.scale}
       rawPath={entry.raw}
-      channel={ch.channel}
-      defaultName={
-        named ? readChannelName(slave, { ...ch, scale: undefined }) : getPortLabel(ch)
-      }
+      channelPath={path.channel}
       scales={Scale.keysOf(channels)}
       tareable
       skipped={ch.disabled}

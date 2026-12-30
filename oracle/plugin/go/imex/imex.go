@@ -21,7 +21,8 @@
 // its record declares `@go imex hand` and gets all of this but Export, which it writes
 // by hand. A type another resource exports declares `@go imex body` and gets an
 // exported <Type>Ladder over body blobs instead of the envelope ladder, liftFirst, and
-// Export.
+// Export. A field at any depth that declares `@go imex omit` stays in the Core: Export
+// leaves it out, and a ladder names it in Omit.
 package imex
 
 import (
@@ -38,6 +39,7 @@ import (
 	"strings"
 	"text/template"
 
+	"github.com/samber/lo"
 	refdomain "github.com/synnaxlabs/oracle/domain/ref"
 	"github.com/synnaxlabs/oracle/internal/casing"
 	"github.com/synnaxlabs/oracle/plugin"
@@ -207,8 +209,8 @@ type target struct {
 	// decodes holds the steps that `@go migrate decodes` marks, which take the decode
 	// options of an import.
 	decodes set.Set[int]
-	// references holds the wire name of every @ref field that Export leaves out.
-	references []string
+	// omit holds the path of every field that an exported file leaves out.
+	omit []string
 }
 
 func newTarget(
@@ -248,18 +250,31 @@ func newTarget(
 		return target{}, err
 	}
 	marker := domain.GetStringFromType(typ, "go", "imex")
+	omit, err := markedPaths(typ, req.Resolutions)
+	if err != nil {
+		return target{}, err
+	}
+	if marker == handMarker && len(omit) > 0 {
+		return target{}, errors.Newf(
+			"%s: @go imex omit at %s has no effect, since its Export is hand-written",
+			typ.QualifiedName, omit[0],
+		)
+	}
+	if marker != bodyMarker {
+		omit = lo.Uniq(append(referenceNames(typ, req.Resolutions), omit...))
+	}
 	return target{
-		typ:        typ,
-		goName:     naming.GetGoName(typ),
-		references: referenceNames(typ, req.Resolutions),
-		body:       marker == bodyMarker,
-		hand:       marker == handMarker,
-		livePath:   livePath,
-		current:    current,
-		floor:      floor,
-		exported:   exported,
-		steps:      steps,
-		decodes:    decodes,
+		typ:      typ,
+		goName:   naming.GetGoName(typ),
+		omit:     omit,
+		body:     marker == bodyMarker,
+		hand:     marker == handMarker,
+		livePath: livePath,
+		current:  current,
+		floor:    floor,
+		exported: exported,
+		steps:    steps,
+		decodes:  decodes,
 	}, nil
 }
 
@@ -431,9 +446,9 @@ func (p *Plugin) generateExport(
 			req.RepoRoot,
 			gomod.DefaultModulePrefix,
 		),
-		Runtime:    p.options.RuntimeImportPath,
-		Resource:   p.options.ResourceImportPath,
-		References: t.references,
+		Runtime:  p.options.RuntimeImportPath,
+		Resource: p.options.ResourceImportPath,
+		Omit:     t.omit,
 	}); err != nil {
 		return err
 	}
@@ -498,6 +513,7 @@ func (p *Plugin) executeBody(
 			Type:     t.goName,
 			Name:     t.typ.QualifiedName,
 			FirstPkg: versioning.Dir(t.floor),
+			Omit:     t.omit,
 			Arms:     chainArms(t, blobDecode(t.typ.QualifiedName), "opts..."),
 		})
 	}
@@ -524,12 +540,12 @@ type exportData struct {
 	Package string
 	Type    string
 	// Name is the selector that reads the exported entry's name.
-	Name       string
-	Versions   string
-	Gorp       string
-	Runtime    string
-	Resource   string
-	References []string
+	Name     string
+	Versions string
+	Gorp     string
+	Runtime  string
+	Resource string
+	Omit     []string
 }
 
 var exportTemplate = template.Must(
@@ -568,7 +584,7 @@ func (s *Service) Export(
 	env := imex.Envelope{
 		Version: versions.Latest, Type: string(s.Type()), Name: {{.Name}},
 	}
-	if err = env.Encode(v{{range .References}}, {{printf "%q" .}}{{end}}); err != nil {
+	if err = env.Encode(v{{range .Omit}}, {{printf "%q" .}}{{end}}); err != nil {
 		return imex.Envelope{}, err
 	}
 	return env, nil
@@ -873,6 +889,7 @@ type ladderData struct {
 	Type     string
 	Name     string
 	FirstPkg string
+	Omit     []string
 	Arms     []chainArm
 }
 
@@ -909,6 +926,9 @@ const Latest = {{.CurrentPkg}}.Version
 var {{.Type}}Ladder = imex.Ladder[{{.Type}}]{
 	First:  {{.FirstPkg}}.Version,
 	Latest: Latest,
+{{- if .Omit}}
+	Omit:   []string{ {{- range $i, $p := .Omit}}{{if $i}}, {{end}}{{printf "%q" $p}}{{end -}} },
+{{- end}}
 	Decode: decode{{.Type}},
 }
 
