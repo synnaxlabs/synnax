@@ -107,6 +107,9 @@ type Details struct {
 	Lost []channel.Key `json:"lost" msgpack:"lost"`
 	// Deletes holds the deletes that the other Core has not made, oldest first.
 	Deletes []Span `json:"deletes" msgpack:"deletes"`
+	// ReadBack holds the samples that a person asked to read back from the other Core.
+	// Absent when they are back.
+	ReadBack *telem.TimeRange `json:"read_back,omitzero" msgpack:"read_back,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -117,6 +120,13 @@ func (d Details) Validate() error {
 		v.Exec(func() error { return validate.PathedError(d.Projects[i].Validate(), "projects", strconv.Itoa(i)) })
 	}
 	return v.Error()
+}
+
+// ReadBackArgs are the arguments of the command that brings back the samples that the
+// other Core holds and this Core does not.
+type ReadBackArgs struct {
+	// TimeRange holds the samples to read back. Absent to stop a read-back.
+	TimeRange *telem.TimeRange `json:"time_range,omitzero" msgpack:"time_range,omitempty"`
 }
 
 // PlannedProject is where the copies of the channels of a project go.

@@ -33,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
@@ -438,20 +439,9 @@ func answer(
 	cmd task.Command,
 ) task.Status {
 	GinkgoHelper()
+	answerTo := tasktestutil.HearAnswers(statusSvc, t)
 	Expect(configured.Exec(ctx, cmd)).To(Succeed())
-	return answered(ctx, t, cmd.Key)
-}
-
-// answered waits for the status of t that answers the command with key cmdKey, and
-// returns it.
-func answered(ctx context.Context, t task.Task, cmdKey string) task.Status {
-	GinkgoHelper()
-	var stat task.Status
-	Eventually(func(g Gomega) {
-		stat = taskStatus(ctx, t)
-		g.Expect(stat.Details.Cmd).To(Equal(cmdKey))
-	}).WithTimeout(10 * time.Second).Should(Succeed())
-	return stat
+	return answerTo(ctx, cmd.Key)
 }
 
 // publishUntilDone publishes payload to topic every 10 ms until the spec ends. It

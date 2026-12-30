@@ -13,6 +13,7 @@ package testutil
 import (
 	"context"
 	"net/http/httptest"
+	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -33,8 +34,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	transport "github.com/synnaxlabs/synnax/pkg/transport/http/framer"
+	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/net"
+	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -161,6 +165,40 @@ func (c *Core) Stored(ctx context.Context, key channel.Key) []int64 {
 	Expect(it.Error()).To(Succeed())
 	Expect(it.Close()).To(Succeed())
 	return values
+}
+
+// Listen streams the live samples of key. hear waits until value comes, for at most
+// timeout.
+func (c *Core) Listen(
+	ctx context.Context,
+	key channel.Key,
+	timeout time.Duration,
+) (hear func(value int64)) {
+	GinkgoHelper()
+	s := MustSucceed(c.Framer.NewStreamer(ctx, framer.StreamerConfig{
+		Keys: channel.Keys{key}, SendOpenAck: true,
+	}))
+	sCtx, cancel := signal.WithCancel(context.WithoutCancel(ctx))
+	in, out := confluencetestutil.Attach(s, 100)
+	s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+	DeferCleanup(func() {
+		in.Close()
+		Eventually(out.Outlet()).Should(BeClosed())
+		cancel()
+	})
+	Eventually(out.Outlet()).Should(Receive())
+	return func(value int64) {
+		GinkgoHelper()
+		Eventually(out.Outlet()).WithTimeout(timeout).Should(Receive(WithTransform(
+			func(res framer.StreamerResponse) (values []int64) {
+				for _, series := range res.Frame.Get(key).Series {
+					values = append(values, series.Unmarshal[int64]()...)
+				}
+				return values
+			},
+			ContainElement(value),
+		)))
+	}
 }
 
 // Held returns the time ranges that c holds for key.

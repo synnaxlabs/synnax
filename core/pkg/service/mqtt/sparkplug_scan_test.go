@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 )
 
@@ -109,6 +110,7 @@ var _ = Describe("Sparkplug B browse", func() {
 				cmd := browseCommand(dev, msgpack.EncodedJSON{
 					"group": group, "duration": 300,
 				})
+				answerTo := tasktestutil.HearAnswers(statusSvc, t)
 				Expect(configured.Exec(ctx, cmd)).To(Succeed())
 				// An edge node reports by exception, so it must publish after the
 				// browse has subscribed.
@@ -117,7 +119,7 @@ var _ = Describe("Sparkplug B browse", func() {
 				bench.birth()
 				line2.birth()
 				line1.birth()
-				stat := answered(ctx, t, cmd.Key)
+				stat := answerTo(ctx, cmd.Key)
 				Expect(stat.Variant).To(Equal(status.VariantSuccess))
 				Expect(stat.Details.Data).To(HaveKeyWithValue("tags", BeEmpty()))
 				Expect(stat.Details.Data["nodes"]).To(Equal(expected))

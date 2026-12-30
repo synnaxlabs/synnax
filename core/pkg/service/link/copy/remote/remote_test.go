@@ -11,12 +11,14 @@ package remote_test
 
 import (
 	"context"
+	"io"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/remote"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/testutil"
@@ -108,11 +110,30 @@ var _ = Describe("Core", func() {
 		Expect(stream.Receive()).Error().To(MatchError(validate.ErrValidation))
 	})
 
+	It("Should download a response in the content type of the caller", func(
+		ctx SpecContext,
+	) {
+		type request struct {
+			Keys       channel.Keys      `json:"keys"`
+			TimeRanges []telem.TimeRange `json:"time_ranges"`
+		}
+		keys := there.CreateChannels(ctx, 1)
+		body := MustSucceed(core.Download(
+			ctx, "/api/v1/frame/read", "text/csv", request{
+				Keys: keys, TimeRanges: []telem.TimeRange{telem.TimeRangeMax},
+			},
+		))
+		Expect(io.ReadAll(body)).ToNot(BeEmpty())
+		Expect(body.Close()).To(Succeed())
+	})
+
 	It("Should return link.ErrDown while the link is down", func(ctx SpecContext) {
 		down := open(here.LinkDown(ctx, "Core C"))
 		Expect(down.Identity(ctx)).Error().To(MatchError(link.ErrDown))
 		Expect(down.Stream[struct{}, struct{}](
 			ctx, "/api/v1/frame/stream", json.Codec,
 		)).Error().To(MatchError(link.ErrDown))
+		Expect(down.Download(ctx, "/api/v1/frame/read", "text/csv", struct{}{})).
+			Error().To(MatchError(link.ErrDown))
 	})
 })

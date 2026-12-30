@@ -13,6 +13,7 @@ import (
 	"context"
 	"net"
 	"net/http"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -21,7 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 )
 
-// line is a listener that takes the bytes of each connection at one rate.
+// line is a listener that takes and gives the bytes of each connection at one rate.
 type line struct {
 	net.Listener
 	// rate is in bytes a second. Zero sets no limit.
@@ -41,16 +42,37 @@ type lineConn struct {
 	line *line
 }
 
+// linePart is the most bytes that go over a line at a time.
+const linePart = 4096
+
 func (c *lineConn) Read(b []byte) (int, error) {
-	n, err := c.Conn.Read(b[:min(len(b), 4096)])
-	if rate := c.line.rate.Load(); rate > 0 {
-		time.Sleep(time.Duration(n) * time.Second / time.Duration(rate))
-	}
+	n, err := c.Conn.Read(b[:min(len(b), linePart)])
+	c.wait(n)
 	return n, err
 }
 
-// ServeOnLine opens a Core as Serve does, on a line that takes at most the bytes a
-// second that setRate sets for each connection. Zero, as at the start, sets no limit.
+func (c *lineConn) Write(b []byte) (n int, err error) {
+	for part := range slices.Chunk(b, linePart) {
+		w, err := c.Conn.Write(part)
+		n += w
+		if err != nil {
+			return n, err
+		}
+		c.wait(w)
+	}
+	return n, nil
+}
+
+// wait waits as long as the line takes for n bytes.
+func (c *lineConn) wait(n int) {
+	if rate := c.line.rate.Load(); rate > 0 {
+		time.Sleep(time.Duration(n) * time.Second / time.Duration(rate))
+	}
+}
+
+// ServeOnLine opens a Core as Serve does, on a line that carries at most the bytes
+// a second that setRate sets, for each connection and each way. Zero, as at the start,
+// sets no limit.
 func ServeOnLine(
 	ctx context.Context,
 	name string,

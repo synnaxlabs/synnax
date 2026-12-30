@@ -59,6 +59,18 @@ export interface SpanZ extends SpanZSchema {}
 /** Span is a span of time of some channels. */
 export const spanZ: SpanZ = spanZSchema;
 export interface Span extends z.infer<typeof spanZ> {}
+const readBackArgsZSchema = z.object({
+  /** timeRange holds the samples to read back. Absent to stop a read-back. */
+  timeRange: telem.timeRangeZ.optional(),
+});
+type ReadBackArgsZSchema = typeof readBackArgsZSchema;
+export interface ReadBackArgsZ extends ReadBackArgsZSchema {}
+/**
+ * ReadBackArgs are the arguments of the command that brings back the samples that the
+ * other Core holds and this Core does not.
+ */
+export const readBackArgsZ: ReadBackArgsZ = readBackArgsZSchema;
+export interface ReadBackArgs extends z.infer<typeof readBackArgsZ> {}
 const plannedProjectZSchema = z.object({
   /** project is the project on this Core. Absent for Global. */
   project: project.keyZ.optional(),
@@ -195,6 +207,11 @@ const detailsZSchema = z.object({
   lost: channel.keyZ.array().default(() => []),
   /** deletes holds the deletes that the other Core has not made, oldest first. */
   deletes: spanZ.array().default(() => []),
+  /**
+   * readBack holds the samples that a person asked to read back from the other Core.
+   * Absent when they are back.
+   */
+  readBack: telem.timeRangeZ.optional(),
 });
 type DetailsZSchema = typeof detailsZSchema;
 export interface DetailsZ extends DetailsZSchema {}
