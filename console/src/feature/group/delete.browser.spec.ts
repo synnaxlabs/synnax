@@ -81,7 +81,10 @@ interface RenderMenuOptions {
   items?: Tree.Items;
   as?: Client;
   rootID?: resource.ID;
+  parentID?: resource.ID | null;
   resources?: Tree.Resource[];
+  /** The folders that show open and with nothing in them. */
+  empty?: group.Group[];
   menu?: Tree.ContextMenu;
 }
 
@@ -92,7 +95,9 @@ const renderMenu = async (
     items = ITEMS,
     as = client,
     rootID = project.resourceID(proj.key),
+    parentID,
     resources = [groupResource(g)],
+    empty = [],
     menu = Item.ContextMenu,
   }: RenderMenuOptions = {},
 ) => {
@@ -102,7 +107,14 @@ const renderMenu = async (
     client: as,
     resources,
     rootID,
+    parentID,
     items,
+    stateOverrides: {
+      nodes: resources.map(({ key, id }) => ({
+        key,
+        children: empty.some((g) => g.key === id.key) ? [] : undefined,
+      })),
+    },
     baseOverrides: {
       handleError: (error, heading) => {
         if (typeof error !== "function") {
@@ -132,6 +144,84 @@ const expectGroupGone = async (key: group.Key) =>
     expect(await client.groups.retrieve({ key: [key] })).toEqual([]),
   );
 
+const readDeleteLabels = (): (string | null)[] =>
+  screen.queryAllByText(/^Delete( folders? only)?$/).map((e) => e.textContent);
+
+const expectDeleteLabels = async (labels: string[]): Promise<void> => {
+  await waitFor(() => expect(readDeleteLabels()).toEqual(labels));
+  await expectAlways(() => expect(readDeleteLabels()).toEqual(labels));
+};
+
+describe("the delete items of the folder menu", () => {
+  it("should offer one Delete, which deletes an open, empty folder", async () => {
+    const proj = await createProject();
+    const g = await createGroup(project.resourceID(proj.key));
+    await renderMenu(proj, g, { empty: [g] });
+    await expectDeleteLabels(["Delete"]);
+    fireEvent.click(screen.getByText("Delete"));
+    await expectGroupGone(g.key);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("should offer both deletes for a folder that holds a resource", async () => {
+    const proj = await createProject();
+    const g = await createGroup(project.resourceID(proj.key));
+    await createSchematic(proj, g);
+    await renderMenu(proj, g);
+    await expectDeleteLabels(["Delete folder only", "Delete"]);
+  });
+
+  it("should offer both deletes for an empty folder and a full one", async () => {
+    const proj = await createProject();
+    const a = await createGroup(project.resourceID(proj.key));
+    const b = await createGroup(project.resourceID(proj.key));
+    await createSchematic(proj, b);
+    await renderMenu(proj, a, {
+      resources: [groupResource(a), groupResource(b)],
+      empty: [a],
+    });
+    await expectDeleteLabels(["Delete folders only", "Delete"]);
+  });
+
+  it("should offer only Delete for folders under different parents", async () => {
+    const proj = await createProject();
+    const a = await createGroup(project.resourceID(proj.key));
+    const b = await createGroup(
+      group.resourceID((await createGroup(project.resourceID(proj.key))).key),
+    );
+    const s = await createSchematic(proj, b);
+    await renderMenu(proj, a, {
+      resources: [groupResource(a), groupResource(b)],
+      parentID: null,
+    });
+    await expectDeleteLabels(["Delete"]);
+    fireEvent.click(screen.getByText("Delete"));
+    await screen.findByText("Are you sure you want to delete 2 resources?");
+    await screen.findByText("2 folders, 1 schematic. This action cannot be undone.");
+    await act(async () => {
+      fireEvent.click(findModalButton("Delete"));
+    });
+    await expectGroupGone(a.key);
+    await expectGroupGone(b.key);
+    await expect(client.schematics.retrieve(s.key)).rejects.toThrow(NotFoundError);
+  });
+
+  it.each([
+    { state: "closed", open: false, label: "Delete folder only" },
+    { state: "open, empty", open: true, label: "Delete" },
+  ])("should offer one delete for a $state channel folder", async ({ open, label }) => {
+    const g = await client.groups.create({ scope: "channel", name: uniqueName("g") });
+    const ChannelItem = Group.createTreeItems([Channel.GROUP_MEMBER]).group;
+    await renderMenu(await createProject(), g, {
+      menu: ChannelItem.ContextMenu,
+      rootID: channel.TYPE_RESOURCE_ID,
+      items: { group: ChannelItem, ...Channel.TREE_ITEMS },
+      empty: open ? [g] : [],
+    });
+    await expectDeleteLabels([label]);
+  });
+});
+
 describe("deleting a group", () => {
   it("should delete an empty group with no prompt", async () => {
     const proj = await createProject();
@@ -147,7 +237,7 @@ describe("deleting a group", () => {
     const outer = await createGroup(project.resourceID(proj.key));
     const inner = await createGroup(group.resourceID(outer.key));
     await renderMenu(proj, outer);
-    await confirmDelete(outer, "2 groups");
+    await confirmDelete(outer, "2 folders");
     await expectGroupGone(outer.key);
     await expectGroupGone(inner.key);
   });
@@ -158,7 +248,7 @@ describe("deleting a group", () => {
     const s = await createSchematic(proj, g);
     const p = await createLinePlot(proj, g);
     await renderMenu(proj, g);
-    await confirmDelete(g, "1 group, 1 schematic, 1 line plot");
+    await confirmDelete(g, "1 folder, 1 schematic, 1 line plot");
     await expectGroupGone(g.key);
     await expect(client.schematics.retrieve(s.key)).rejects.toThrow(NotFoundError);
     await expect(client.linePlots.retrieve(p.key)).rejects.toThrow(NotFoundError);
@@ -171,7 +261,7 @@ describe("deleting a group", () => {
     const s = await createSchematic(proj, outer);
     const p = await createLinePlot(proj, inner);
     await renderMenu(proj, outer);
-    await confirmDelete(outer, "2 groups, 1 schematic, 1 line plot");
+    await confirmDelete(outer, "2 folders, 1 schematic, 1 line plot");
     await expectGroupGone(outer.key);
     await expectGroupGone(inner.key);
     await expect(client.schematics.retrieve(s.key)).rejects.toThrow(NotFoundError);
@@ -194,7 +284,7 @@ describe("deleting a group", () => {
         }),
       },
     });
-    await confirmDelete(g, "1 group, 1 schematic, 1 line plot");
+    await confirmDelete(g, "1 folder, 1 schematic, 1 line plot");
     await waitFor(() => expect(reports).toHaveLength(1));
     expect(reports[0].heading).toBe("Failed to delete 1 schematic");
     expect(reports[0].error).toEqual(new Error("refused"));
@@ -212,7 +302,7 @@ describe("deleting a group", () => {
     await renderMenu(proj, g, {
       items: { ...ITEMS, schematic: Tree.createItem({ typeName: "Schematic" }) },
     });
-    expect(await screen.findByText("Ungroup")).toBeTruthy();
+    expect(await screen.findByText("Delete folder only")).toBeTruthy();
     await expectAlways(() => expect(screen.queryByText("Delete")).toBeNull());
   });
 
@@ -230,7 +320,7 @@ describe("deleting a group", () => {
     });
     fireEvent.click(await screen.findByText("Delete"));
     await screen.findByText("Are you sure you want to delete 2 resources?");
-    await screen.findByText("1 group, 1 schematic. This action cannot be undone.");
+    await screen.findByText("1 folder, 1 schematic. This action cannot be undone.");
     await act(async () => {
       fireEvent.click(findModalButton("Delete"));
     });
@@ -251,7 +341,7 @@ describe("deleting a group", () => {
       delete: [group.TYPE_RESOURCE_ID],
     });
     await renderMenu(proj, g, { as });
-    expect(await screen.findByText("Ungroup")).toBeTruthy();
+    expect(await screen.findByText("Delete folder only")).toBeTruthy();
     await expectAlways(() => expect(screen.queryByText("Delete")).toBeNull());
   });
 
@@ -269,7 +359,7 @@ describe("deleting a group", () => {
       rootID: channel.TYPE_RESOURCE_ID,
       items: { group: ChannelItem, ...Channel.TREE_ITEMS },
     });
-    expect(await screen.findByText("Ungroup")).toBeTruthy();
+    expect(await screen.findByText("Delete folder only")).toBeTruthy();
     await expectAlways(() => expect(screen.queryByText("Delete")).toBeNull());
   });
 
@@ -279,7 +369,7 @@ describe("deleting a group", () => {
     const s = await createSchematic(proj, g);
     const reports = await renderMenu(proj, g);
     fireEvent.click(await screen.findByText("Delete"));
-    await screen.findByText("1 group, 1 schematic. This action cannot be undone.");
+    await screen.findByText("1 folder, 1 schematic. This action cannot be undone.");
     await client.schematics.setGroup(s.key, null);
     await act(async () => {
       fireEvent.click(findModalButton("Delete"));
