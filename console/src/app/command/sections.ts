@@ -67,11 +67,11 @@ export const collectUnavailable = (ctx: Shortcut.ContextValue): Section[] => {
   return Array.from(sections, ([name, entries]) => ({ name, entries }));
 };
 
-/** @returns whether the name holds every word of the term, in any case. */
+/** @returns whether each word of the term starts a word of the name, in any case. */
 export const matches = (name: string, term: string): boolean => {
-  const lower = name.toLowerCase();
+  const words = name.toLowerCase().split(/\s+/);
   return term
     .toLowerCase()
     .split(/\s+/)
-    .every((word) => lower.includes(word));
+    .every((part) => words.some((word) => word.startsWith(part)));
 };

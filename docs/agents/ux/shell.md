@@ -199,7 +199,8 @@
   the dialog can be too narrow for one line with the title. The field is the standard
   outlined one, in Settings too.
 - A search fades what does not match and moves nothing, so a person learns where each
-  key is. In a short window, it scrolls to the first match.
+  key is. In a short window, it scrolls to the first match. It matches the start of each
+  word, so "cut" finds Cut and not every name with "shortcuts".
 - A search that finds no key that works now lists the matches that work elsewhere, each
   under what to do to use it: "Edit a schematic and click its canvas to use:". Each
   command holds that text (`requires`), so change it when the condition of the keys

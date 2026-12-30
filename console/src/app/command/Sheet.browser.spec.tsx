@@ -456,6 +456,16 @@ describe("Command.Sheet", () => {
         });
       });
 
+      // "Show keyboard shortcuts" always works, and "cut" is in the middle of its name.
+      it("should match only the start of a word", async () => {
+        await renderSheet(<Canvas />);
+        toggleSheet();
+        searchFor("cut");
+        expect(instructions()).toEqual({
+          "Select symbols or text in a field to use:": ["Cut"],
+        });
+      });
+
       it("should leave out a command whose keys a person removed", async () => {
         await renderSheet(<Canvas />, {
           ...Command.BINDINGS,
