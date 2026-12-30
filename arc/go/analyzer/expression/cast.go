@@ -31,8 +31,7 @@ type Cast struct {
 }
 
 // Casts returns each cast that the analysis of ctx typed, in the order of the source.
-// It
-// also returns the ones that the analysis refused.
+// It also returns the ones that the analysis refused.
 func Casts[T antlr.ParserRuleContext](ctx context.Context[T]) []Cast {
 	var found []Cast
 	for node, typ := range ctx.TypeMap {

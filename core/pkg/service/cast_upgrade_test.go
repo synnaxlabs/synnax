@@ -33,7 +33,7 @@ var _ = Describe("Cast upgrade", func() {
 		message   = "Kept the number of a cast to another unit"
 		rest      = "The cast dropped the unit and kept the number, so 10hz became " +
 			"10ms, not 100ms. The upgrade wrote i64 ms(i64(10hz)), which gives the " +
-			"same value. For the period of a rate x, use time.interval(x)."
+			"same value. To run a flow at a rate x, use time.interval(x)."
 	)
 
 	It("Should rewrite Arcs, graphs, and calculations, warn, and compile them", func(

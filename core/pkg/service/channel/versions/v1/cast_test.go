@@ -197,8 +197,8 @@ var _ = Describe("Casts", func() {
 			},
 			"Kept the number of a cast to another unit",
 			"dropped the unit and kept the number, so 10hz became 10ns, not 100ms. "+
-				"The upgrade wrote i64 ns(i64(x)), which gives the same value. For "+
-				"the period of a rate x, use time.interval(x)."),
+				"The upgrade wrote i64 ns(i64(x)), which gives the same value. To "+
+				"run a flow at a rate x, use time.interval(x)."),
 		Entry("to another unit",
 			v1.Cast{
 				Text: "series i64 ms(xs)", NewText: "(xs / 1s * 1ms)",

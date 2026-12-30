@@ -41,8 +41,7 @@ type Cast struct {
 }
 
 // report returns the message and the description of the warning about c, which stands
-// at
-// at in the text that where names.
+// at the position at in the text that where names.
 func (c Cast) report(where, at string) (message, description string) {
 	if c.NewText == "" {
 		return "Kept a cast that Arc no longer has", fmt.Sprintf(
@@ -60,7 +59,7 @@ func (c Cast) report(where, at string) (message, description string) {
 	change, advice := fmt.Sprintf("1%s became %s", c.From, became), ""
 	if c.Rate {
 		change = fmt.Sprintf("10hz became 10%s, not 100ms", c.To)
-		advice = " For the period of a rate x, use time.interval(x)."
+		advice = " To run a flow at a rate x, use time.interval(x)."
 	}
 	return "Kept the number of a cast to another unit", fmt.Sprintf(
 		"%s holds %s at %s. The cast dropped the unit and kept the number, so %s. The "+
@@ -71,10 +70,10 @@ func (c Cast) report(where, at string) (message, description string) {
 
 // Casts rewrites each cast of a v0.62 Core that Arc now reads in another way or
 // refuses, to a text with the value that it had: a cast from a rate to a time span, and
-// a cast to
-// a series. `i64 ms(rate)` becomes `i64 ms(i64(rate))`, which keeps the number of the
-// rate. Each Result has the casts to warn about in Casts: the ones that dropped a unit,
-// and the ones that no text replaces, which it keeps. It runs after the dash pass.
+// a cast to a series. `i64 ms(rate)` becomes `i64 ms(i64(rate))`, which keeps the
+// number of the rate. Each Result has the casts to warn about in Casts: the ones that
+// dropped a unit, and the ones that no text replaces, which it keeps. It runs after the
+// dash pass.
 type Casts struct {
 	// Renames binds each name of the text to one channel.
 	Renames *Renames
@@ -163,9 +162,8 @@ func newCastWriter(src string, shift int) castWriter {
 }
 
 // rewrite returns the edits that keep the v0.62 value of cast, and the warning about
-// it,
-// or nil for none. The NewText of a warning about a cast with edits is not empty, and
-// within gives its final text.
+// it, or nil for none. The NewText of a warning about a cast with edits is not empty,
+// and within gives its final text.
 func (w castWriter) rewrite(cast expression.Cast) ([]text.Edit, *Cast) {
 	from, to := cast.Source.Unwrap(), cast.Target.Unwrap()
 	series := cast.Target.Kind == types.KindSeries
@@ -251,8 +249,7 @@ func (w castWriter) elements(
 // scale returns the edits that write the cast of a series as an operation with a 1 in
 // each unit. It takes away the unit of the series and gives the unit of the target to
 // the same numbers. The two have one number type, unless the operand is untyped: a
-// v0.62
-// Core gave its literals the type of the target.
+// v0.62 Core gave its literals the type of the target.
 func (w castWriter) scale(cast expression.Cast, untyped bool) []text.Edit {
 	from, to := cast.Source.Unwrap(), cast.Target.Unwrap()
 	one := func(u *types.Unit) string {
