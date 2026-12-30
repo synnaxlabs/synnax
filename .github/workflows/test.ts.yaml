@@ -125,7 +125,7 @@ on:
         default: ""
       test_timeout: &test_timeout
         description:
-          Minutes the Test step can run, at most 95; an unsharded Console needs more
+          Minutes the Test step can run, at most 95; a Console with no shards needs more
         required: false
         type: number
         default: 20

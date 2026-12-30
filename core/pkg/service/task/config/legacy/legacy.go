@@ -107,12 +107,30 @@ var Scan = Rewrite{Post: func(config msgpack.EncodedJSON) {
 	FlipBool(config, "enabled", "disabled")
 }}
 
-// camelToSnake is a Go port of the TS wire codec's camelToSnake string conversion, so
+// SnakeToCamel is a Go port of the TS wire codec's snakeToCamel string conversion.
+func SnakeToCamel(str string) string {
+	isUpper := func(c byte) bool { return c >= 'A' && c <= 'Z' }
+	out := make([]byte, 0, len(str))
+	for i := 0; i < len(str); i++ {
+		if str[i] == '_' && i+1 < len(str) && str[i+1] >= 'a' && str[i+1] <= 'z' {
+			i++
+			out = append(out, str[i]-'a'+'A')
+		} else {
+			out = append(out, str[i])
+		}
+	}
+	if len(out) > 0 && isUpper(out[0]) && (len(out) == 1 || !isUpper(out[1])) {
+		out[0] += 'a' - 'A'
+	}
+	return string(out)
+}
+
+// CamelToSnake is a Go port of the TS wire codec's camelToSnake string conversion, so
 // legacy Console-written keys convert exactly as they would have on the wire. A capital
 // breaks a word when it follows a lowercase or digit, or when it continues an uppercase
 // run entered from one: fooXY (from foo_x_y) splits fully while a leading run like
 // NS=1;ID=5 stays put.
-func camelToSnake(str string) string {
+func CamelToSnake(str string) string {
 	isUpper := func(c byte) bool { return c >= 'A' && c <= 'Z' }
 	isLowerOrDigit := func(c byte) bool {
 		return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
@@ -153,19 +171,19 @@ func camelToSnake(str string) string {
 }
 
 // snakeKeys returns a copy of m with every map key recursively converted through
-// camelToSnake, including keys of maps nested inside lists. When both spellings of a
+// CamelToSnake, including keys of maps nested inside lists. When both spellings of a
 // key are present, the snake_case one wins. Values are never converted, even former
 // record keys that listification moved into value position. The input and its nested
 // structures are left unmodified.
 func snakeKeys(m map[string]any) map[string]any {
 	out := make(map[string]any, len(m))
 	for k, v := range m {
-		if camelToSnake(k) == k {
+		if CamelToSnake(k) == k {
 			out[k] = snakeKeysValue(v)
 		}
 	}
 	for k, v := range m {
-		nk := camelToSnake(k)
+		nk := CamelToSnake(k)
 		if nk == k {
 			continue
 		}
