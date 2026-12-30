@@ -23,8 +23,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	. "github.com/synnaxlabs/synnax/pkg/service/auth/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/testutil/hookkv"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -194,6 +196,58 @@ var _ = Describe("Reset", func() {
 		})
 	})
 
+	DescribeTable("Should change nothing when storage fails",
+		func(ctx SpecContext, op hookkv.Op, table string, withPassword bool) {
+			req := credentials.ResetRequest{User: bob.Key, Password: newPassword}
+			theirs := account(uuid.New().String())
+			verified := MustSucceed(oidcSvc.Verify(ctx, theirs.proof()))
+			var inviteToken string
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+				_, inviteToken, err = inviteSvc.NewWriter(tx).Create(ctx, bob.Key)
+				if err != nil {
+					return err
+				}
+				_, err = oidcSvc.NewWriter(tx).Create(ctx, bob.Key, verified)
+				return err
+			})).To(Succeed())
+			key := services.CreateKey(ctx, bob.ResourceID())
+			proof := keyProof(key)
+			if withPassword {
+				proof = passwordProof(bob.Name, oldPassword)
+			}
+			_, token := MustSucceed2(openSession(ctx, proof))
+			hash := MustSucceed(apiSvc.PrepareReset(as(ctx, services.Root), req))
+			failure := errors.New("disk failed")
+			restore := services.Store.FailOp(op, []byte("gorp."+table), failure)
+			DeferCleanup(restore)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := apiSvc.Reset(ctx, tx, req, hash)
+				return err
+			})).To(MatchError(failure))
+			restore()
+			MustSucceed(authSvc.Authenticate(ctx, token))
+			MustSucceed2(openSession(ctx, keyProof(key)))
+			MustSucceed2(openSession(ctx, passwordProof(bob.Name, oldPassword)))
+			Expect(inviteSvc.Check(ctx, inviteToken)).To(Succeed())
+			Expect(oidcSvc.NewRetrieve().
+				Where(oidc.MatchAccounts(verified.ID)).
+				Exists(ctx, db)).To(BeTrue())
+		},
+		Entry("on a read of the password", hookkv.OpGet, "Password", true),
+		Entry("on the end of a password session", hookkv.OpSet, "EndedSession", true),
+		Entry("on the write of the password", hookkv.OpSet, "Password", true),
+		Entry("on a read of the sessions", hookkv.OpGet, "Session", false),
+		Entry("on the end of an API key session", hookkv.OpSet, "EndedSession", false),
+		Entry("on a read of the API keys", hookkv.OpGet, "APIKey", false),
+		Entry("on a read of the provider links", hookkv.OpGet, "Link", false),
+		Entry(
+			"on the write of an unlinked account",
+			hookkv.OpSet,
+			"UnlinkedAccount",
+			false,
+		),
+		Entry("on a read of the invites", hookkv.OpGet, "Invite", false),
+	)
 	DescribeTable("Should change nothing for a request that it refuses",
 		func(
 			ctx SpecContext,

@@ -19,7 +19,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
-	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
@@ -33,10 +32,13 @@ import (
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/testutil/hookkv"
 )
 
 // Services are the services of one test Core.
 type Services struct {
+	// Store holds DB, so a spec can fail the operations of a transaction.
+	Store    *hookkv.DB
 	DB       *gorp.DB
 	Password *password.Service
 	User     *user.Service
@@ -51,7 +53,9 @@ type Services struct {
 // creds. Each service closes at the end of the current Ginkgo scope.
 func Open(ctx context.Context, creds auth.Credentials) Services {
 	ginkgo.GinkgoHelper()
-	s := Services{DB: disttestutil.NewNode(ctx).DB}
+	store := hookkv.New()
+	s := Services{Store: store, DB: testutil.DeferClose(gorp.Wrap(store))}
+	testutil.StartRun(s.DB.Run)
 	s.Password = testutil.MustOpen(password.OpenService(ctx, password.ServiceConfig{
 		Cipher:     secrettestutil.NewCipher(),
 		DB:         s.DB,
