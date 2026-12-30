@@ -110,6 +110,9 @@ func hasNoEffect(
 	scope *symbol.Symbol,
 	node antlr.Tree,
 ) (bool, error) {
+	if _, ok := node.(parser.INumericLiteralContext); ok {
+		return true, nil
+	}
 	leaf, ok := node.(antlr.TerminalNode)
 	if !ok {
 		for _, child := range node.GetChildren() {
@@ -121,8 +124,7 @@ func hasNoEffect(
 	}
 	token := leaf.GetSymbol()
 	switch token.GetTokenType() {
-	case parser.ArcLexerINTEGER_LITERAL, parser.ArcLexerFLOAT_LITERAL,
-		parser.ArcLexerTRUE, parser.ArcLexerFALSE,
+	case parser.ArcLexerTRUE, parser.ArcLexerFALSE,
 		parser.ArcLexerPLUS, parser.ArcLexerMINUS, parser.ArcLexerSTAR,
 		parser.ArcLexerEQ, parser.ArcLexerNEQ, parser.ArcLexerLT, parser.ArcLexerGT,
 		parser.ArcLexerLEQ, parser.ArcLexerGEQ,
@@ -135,9 +137,6 @@ func hasNoEffect(
 	case parser.ArcLexerIDENTIFIER:
 	default:
 		return false, nil
-	}
-	if _, unit := leaf.GetParent().(parser.INumericLiteralContext); unit {
-		return true, nil
 	}
 	at := symbol.ScopeAt(scope, token.GetLine(), token.GetColumn())
 	sym, err := lookup(ctx, at, token.GetText())
