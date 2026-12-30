@@ -3851,7 +3851,7 @@ func sinkScale(
 	kg *keyGenerator,
 ) (nodeResult, bool) {
 	to := node.node.Outputs
-	if !isSink || len(to) == 0 || !types.WriteConverts(from.Unit, to[0].Type.Unit) {
+	if !isSink || len(to) == 0 || !types.UnitsConvertible(from.Unit, to[0].Type.Unit) {
 		return nodeResult{}, false
 	}
 	return buildScaleNode(from, to[0].Type, kg), true
@@ -4222,7 +4222,8 @@ func (p *inputParser) parseVariable(
 	}
 	if check || truncated {
 		expression.CheckUnits(p.ctx, expression.Write{
-			AST: expr, Source: sym.Type, Target: paramType, RoundsToZero: truncated,
+			AST: expr, Source: sym.Type, Target: paramType,
+			TakesRate: true, RoundsToZero: truncated,
 		})
 	}
 	if rn == nil {
@@ -4267,7 +4268,8 @@ func (p *inputParser) convertArgument(
 	// The stage body warns about an integer that the parameter truncates.
 	if parsed.Truncated && types.UnitsReciprocal(sym.Type.Unit, paramType.Unit) {
 		expression.CheckUnits(p.ctx, expression.Write{
-			AST: expr, Source: sym.Type, Target: paramType, RoundsToZero: true,
+			AST: expr, Source: sym.Type, Target: paramType,
+			TakesRate: true, RoundsToZero: true,
 		})
 	}
 	return parsed.Value, true

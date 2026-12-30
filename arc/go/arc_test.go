@@ -1191,16 +1191,6 @@ var _ = DescribeTable(
 		"import time\n\ntime.interval(period=1khz) -> out"),
 	Entry("an interval from a cast of a channel",
 		"import time\n\ntime.interval(period=i64 hz(sensor)) -> out"),
-	Entry(
-		"a wait from a cast",
-		"import time\n\ntime.wait(duration=i64 ns(10hz)) -> out",
-	),
-	Entry("a wait from a variable that is a time span",
-		"import time\n\nd i64 ns := 10hz\ntime.wait(duration=d) -> out"),
-	Entry("a stable window from a cast",
-		"import stable\n\nsensor -> stable.for(i64 ns(10hz)) -> out"),
-	Entry("a variable in a function",
-		"func f() i64 ns {\nd i64 ns := 10hz\nreturn d\n}"),
 )
 
 var _ = DescribeTable(

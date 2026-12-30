@@ -311,14 +311,15 @@ type. With `a i8 min := 3`, `s i8 s := a` gives `-76`, not `180`. When the facto
 between the units is above the `i32` range, such as `min` to `ns`, the value stops at
 the limit of the type instead. Cast to a wider type, such as `s := i64 s(a)`.
 
-A rate converts to a time span as its period, and an integer rounds. As an argument,
-only `period` of `time.interval` takes a rate. A time span does not convert to a rate.
+A rate does not convert to a time span, by a write or by a cast, and a time span does
+not convert to a rate. Only the `period` of
+[`time.interval`](/reference/control/arc/standard-library/time#interval) takes a rate.
 
-| Code                  | Result             |
-| --------------------- | ------------------ |
-| `d i64 ns := 10hz`    | `d` is `100000000` |
-| `d i64 ms := 60hz`    | `d` is `17`        |
-| `time.interval(10hz)` | Fires each 100 ms  |
+| Code                  | Result                                                                          |
+| --------------------- | ------------------------------------------------------------------------------- |
+| `d i64 ms := 10hz`    | Error, `incompatible dimensions: cannot write hz to 'd' (ms)`                   |
+| `i64 ms(10hz)`        | Error, `incompatible dimensions: cannot cast a rate in hz to a time span in ms` |
+| `time.interval(10hz)` | Fires each 100 ms                                                               |
 
 <Divider.Divider x />
 

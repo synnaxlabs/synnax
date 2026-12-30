@@ -5724,38 +5724,6 @@ var _ = Describe("Sequence", func() {
 			expectWaitOf20ms(ctx, h)
 		})
 
-		DescribeTable("Waits for the period of a rate",
-			func(ctx SpecContext, declarations, duration string) {
-				h := newRuntimeHarness(ctx, `
-				import time
-				`+declarations+`
-				sequence main() {
-				    sequence pause {
-				        time.wait(duration=`+duration+`)
-				    }
-				    "done" -> log
-				}
-				1 => main()`, resolver, digests...)
-				defer h.Close(ctx)
-				expectWaitOf20ms(ctx, h)
-			},
-			Entry("a cast of a literal", "", "i64 ns(50hz)"),
-			Entry("a cast of a sum of rates", "", "i64 ns(25hz + 25hz)"),
-			Entry("a cast of a variable", "r := 50hz", "i64 ns(r)"),
-			Entry("a cast of a float rate", "r := 0.05khz", "i64 ns(r)"),
-			Entry("a variable that is a time span", "d i64 ns := 50hz", "d"),
-			Entry("the result of a function",
-				"func period(r i64 hz) i64 ns {\nreturn r\n}", "period(50hz)"),
-			Entry("a variable in a function",
-				"func period() i64 ns {\nd i64 ns := 50hz\nreturn d\n}", "period()"),
-			Entry("an assignment in a function",
-				"func period(r i64 hz) i64 ns {\nd i64 ns := 0ns\nd = r\nreturn d\n}",
-				"period(50hz)"),
-			Entry("a compound sum in a function",
-				"func period(r i64 hz) i64 ns {\nd i64 ns := 0ns\nd += r\nreturn d\n}",
-				"period(50hz)"),
-		)
-
 		// expectWaitOf checks that "done" is logged after span and not before it.
 		expectWaitOf := func(ctx SpecContext, h *runtimeHarness, span telem.TimeSpan) {
 			GinkgoHelper()

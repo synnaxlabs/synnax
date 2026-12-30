@@ -328,7 +328,7 @@ func compileScaleSynthetic(
 	if in.Kind == types.KindVarRef && in.Elem != nil {
 		in = *in.Elem
 	}
-	if !types.WriteConverts(in.Unit, out.Unit) {
+	if !types.UnitsConvertible(in.Unit, out.Unit) {
 		return compiledFunction{}, errors.Newf(
 			"unit conversion %s cannot convert %s to %s", fn.Key, in, out,
 		)

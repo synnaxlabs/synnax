@@ -1049,6 +1049,15 @@ func analyzeTypeCast(
 		)
 		return
 	}
+	if basetypes.UnitsReciprocal(sourceType.Unit, targetType.Unit) {
+		ctx.Diagnostics.Add(codes.DimensionMismatch.Atf(
+			ctx.AST,
+			"cannot cast a rate in %s to a time span in %s",
+			sourceType.Unit.Name,
+			targetType.Unit.Name,
+		).WithNote("hint: pass the rate itself to `time.interval`, or use a time span"))
+		return
+	}
 	if _, ok := ctx.FloatConstant(expr); ok && targetType.IsInteger() {
 		ctx.Diagnostics.Add(codes.InvalidCast.Atf(
 			ctx.AST,

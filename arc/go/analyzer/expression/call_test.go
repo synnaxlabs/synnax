@@ -168,10 +168,6 @@ var _ = Describe("AnalyzeCall", func() {
 
 		DescribeTable("values that a time span parameter takes",
 			func(ctx SpecContext, code string) { expectSuccess(ctx, code, nil) },
-			Entry("a cast of a rate", `
-				func hold(t i64 ns) i64 ns { return t }
-				func main(r i64 hz) { d := hold(i64 ns(r)) }
-			`),
 			Entry("a time span in another unit", `
 				func hold(t i64 ns) i64 ns { return t }
 				func main(s i64 ms) { d := hold(s) }

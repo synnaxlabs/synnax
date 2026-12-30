@@ -717,7 +717,7 @@ func castValue(cast parser.ITypeCastContext, t types.Type) any {
 	if err != nil {
 		return nil
 	}
-	if types.WriteConverts(castType.Unit, t.Unit) {
+	if types.UnitsConvertible(castType.Unit, t.Unit) {
 		parsed, err = literal.Convert(
 			parsed.Value, castType.Unit, t,
 		)

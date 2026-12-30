@@ -204,14 +204,14 @@ func checkArgType[T antlr.ParserRuleContext](
 	// Lowering warns for a flow variable, which can be a constant.
 	if paramType.Unwrap().Kind != types.KindVariable {
 		converts, ok := CheckUnits(ctx, Write{
-			AST:           arg.AST,
-			Expr:          arg.Expr,
-			Source:        argType,
-			Target:        paramType,
-			Subject:       fmt.Sprintf("parameter '%s' of '%s'", param.Name, fnName),
-			Declaration:   parameterType(ctx, fnName, param.Name),
-			Lowered:       readsFlowVariable(ctx, arg.Expr),
-			SameDimension: param.Name != reciprocalInput,
+			AST:         arg.AST,
+			Expr:        arg.Expr,
+			Source:      argType,
+			Target:      paramType,
+			Subject:     fmt.Sprintf("parameter '%s' of '%s'", param.Name, fnName),
+			Declaration: parameterType(ctx, fnName, param.Name),
+			Lowered:     readsFlowVariable(ctx, arg.Expr),
+			TakesRate:   param.Name == reciprocalInput,
 		})
 		if !ok {
 			return
