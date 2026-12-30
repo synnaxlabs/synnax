@@ -16,6 +16,7 @@ import { Button } from "@/button";
 import { CSS } from "@/css";
 import { Dialog } from "@/dialog";
 import { Icon } from "@/icon";
+import { useTitleID } from "@/modal/title";
 import { Nav } from "@/nav";
 import { Shortcut } from "@/shortcut";
 
@@ -53,6 +54,7 @@ export const Header = ({
   ...rest
 }: HeaderProps): ReactElement => {
   const { close } = Dialog.useContext();
+  const titleID = useTitleID();
   const segments = typeof children === "string" ? children.split(".") : children;
   return (
     <Nav.Bar
@@ -63,7 +65,7 @@ export const Header = ({
     >
       <Nav.Bar.Start gap="medium">
         {icon != null && <Icon.Tile size="medium">{icon}</Icon.Tile>}
-        <Breadcrumb.Breadcrumb gap="tiny">
+        <Breadcrumb.Breadcrumb id={titleID} gap="tiny">
           {segments.map((segment, i) => (
             <Breadcrumb.Segment
               color={i === segments.length - 1 ? 11 : 9}

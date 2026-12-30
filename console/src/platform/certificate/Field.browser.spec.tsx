@@ -235,6 +235,7 @@ const showDetails = async (): Promise<void> => {
 const openDownload = async (): Promise<void> => {
   await showDetails();
   fireEvent.click(getIconButton(document.body, "download"));
+  await screen.findByRole("dialog", { name: "Download certificate" });
 };
 
 const summaryOf = (c: certificate.Certificate): string => {

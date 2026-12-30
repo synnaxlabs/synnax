@@ -202,7 +202,8 @@ describe("range/overview", () => {
         );
       const pick = async (name: string): Promise<void> => {
         fireEvent.click(await screen.findByRole("button", { name: "More" }));
-        fireEvent.click(await screen.findByRole("menuitem", { name }));
+        const menu = await screen.findByRole("dialog", { name: "Range actions" });
+        fireEvent.click(await within(menu).findByRole("menuitem", { name }));
         await waitFor(() => expect(screen.queryByRole("menuitem")).toBeNull());
       };
       await pick("Copy Python code");
