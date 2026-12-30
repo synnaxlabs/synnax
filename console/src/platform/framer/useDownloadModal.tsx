@@ -137,7 +137,8 @@ const Download = ({
   const { value: saved } = source;
   const stored = saved?.stored;
 
-  const ranges = SavedData.useRangesIn(stored).ranges ?? [];
+  const nearby = SavedData.useRangesIn(stored);
+  const ranges = nearby.ranges ?? [];
   const held = SavedData.useLoaded(
     selection == null || ranges.length === 0
       ? null
@@ -186,6 +187,10 @@ const Download = ({
       return parts.reduce((sum, size) => sum.add(size), Size.ZERO);
     },
   );
+  let failure: string | undefined;
+  if (nearby.error != null) failure = "Failed to load the ranges";
+  else if (total.error != null || held.error != null)
+    failure = "Failed to read the saved data";
   const several = timeRanges.length > 1;
   const inRange = time.kind === "range";
   const ready =
@@ -299,7 +304,7 @@ const Download = ({
               time={time}
               shown={shown}
               size={total.value}
-              failed={total.error != null || held.error != null}
+              failure={failure}
               allSaved={saved?.calculated === false}
               now={now}
             />

@@ -456,6 +456,14 @@ describe("useDownloadModal", () => {
       expect(await downloadSamples()).toEqual([3, 4, 5]);
     });
 
+    it("should say that the ranges did not load, and still download", async () => {
+      const { ch, between } = await createTestSavedData(client);
+      failRequests(client, "/range/retrieve", new Error("the ranges are gone"));
+      await open({ channels: [ch.key], timeRanges: [between(3, 6)] });
+      expect(await screen.findByText("Failed to load the ranges")).toBeTruthy();
+      expect(await downloadSamples()).toEqual([3, 4, 5]);
+    });
+
     it("should say that the channels hold no data", async () => {
       const ch = await client.channels.create({
         name: uniqueName("empty"),

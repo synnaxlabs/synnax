@@ -31,8 +31,8 @@ export interface ChosenProps {
   shown: TimeRange[];
   /** The size of the saved data in the times. Absent until it loads. */
   size?: Size;
-  /** Whether a read of how much data is saved failed. */
-  failed: boolean;
+  /** What did not load, when something did not. */
+  failure?: string;
   /** Whether the channels have only saved samples, with no calculated channel. */
   allSaved: boolean;
   now: TimeStamp;
@@ -82,7 +82,7 @@ export const Chosen = ({
   time: { kind, last },
   shown,
   size,
-  failed,
+  failure,
   allSaved,
   now,
 }: ChosenProps): ReactElement => {
@@ -128,9 +128,9 @@ export const Chosen = ({
           No saved data at this time
         </Text.Text>
       )}
-      {failed && (
+      {failure != null && (
         <Text.Text level="small" status="error">
-          Failed to read the saved data
+          {failure}
         </Text.Text>
       )}
     </SavedData.Total>
