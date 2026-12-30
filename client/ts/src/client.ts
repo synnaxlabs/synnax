@@ -700,6 +700,7 @@ export default class Synnax extends framer.Client {
     this.renewer = new auth.APIKeyRenewer(this.auth, {
       save: parsedParams.saveAPIKey,
       renewLead: parsedParams.apiKeyRenewLead,
+      clockSkew: () => this.conn.status.details.clockSkew,
       onWarning: this.conn.onWarning,
     });
     transport.use(this.auth.middleware());

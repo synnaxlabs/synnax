@@ -40,6 +40,11 @@ export interface APIKeyRenewerConfig {
   retryBaseInterval?: CrudeTimeSpan;
   /** The longest wait between attempts. Defaults to 10 minutes. */
   retryMaxInterval?: CrudeTimeSpan;
+  /**
+   * Returns how far the clock of this host is ahead of the clock of the Core, which
+   * sets the times of the key. Without it, the clocks count as equal.
+   */
+  clockSkew?: () => TimeSpan;
   /** Receives each failure, and the warning that a key expires. */
   onWarning: (message: string) => void;
 }
@@ -53,13 +58,11 @@ export class APIKeyRenewer {
   private readonly save?: SaveAPIKey;
   private readonly renewLead: number;
   private readonly retryInterval: { baseInterval: TimeSpan; maxInterval: TimeSpan };
+  private readonly clockSkew: () => TimeSpan;
   private readonly onWarning: (message: string) => void;
   private readonly stopping = new AbortController();
   private readonly stopped: Promise<void>;
   private running?: Promise<void>;
-  // How far this host's clock is ahead of the Core's, by the last rotation. Without it,
-  // a host clock far ahead would find each new key due at once.
-  private clockSkew = TimeSpan.ZERO;
 
   constructor(
     client: Client,
@@ -68,6 +71,7 @@ export class APIKeyRenewer {
       renewLead = DEFAULT_RENEW_LEAD,
       retryBaseInterval = TimeSpan.seconds(10),
       retryMaxInterval = TimeSpan.minutes(10),
+      clockSkew = () => TimeSpan.ZERO,
       onWarning,
     }: APIKeyRenewerConfig,
   ) {
@@ -78,6 +82,7 @@ export class APIKeyRenewer {
       baseInterval: new TimeSpan(retryBaseInterval),
       maxInterval: new TimeSpan(retryMaxInterval),
     };
+    this.clockSkew = clockSkew;
     this.onWarning = onWarning;
     const { promise, resolve } = Promise.withResolvers<void>();
     this.stopped = promise;
@@ -110,15 +115,11 @@ export class APIKeyRenewer {
 
   private async renew(): Promise<void> {
     let key = await this.retry("retrieve the API key", async () => await this.own());
-    while (key != null && !key.expires.equals(TimeStamp.MAX)) {
-      const lead = key.created.span(key.expires).mult(this.renewLead);
-      const due = key.expires.sub(lead);
-      const now = TimeStamp.now().sub(this.clockSkew);
-      if (now.before(due)) {
-        await this.wait(now.span(due));
+    while (key != null && !key.expires.equals(TimeStamp.MAX))
+      if (await this.waitUntilDue(key))
         // Another client can have rotated the key during the wait.
         key = await this.retry("retrieve the API key", async () => await this.own());
-      } else if (this.save == null) {
+      else if (this.save == null) {
         this.onWarning(
           `The API key ${key.name} expires at ${key.expires.toString()}. The Core ` +
             "then ends the session of this client and closes its streams. To keep " +
@@ -132,6 +133,19 @@ export class APIKeyRenewer {
           async () => await this.rotate(save),
         );
       }
+  }
+
+  /** Waits until the key is due. Resolves to whether it had to wait. */
+  private async waitUntilDue({ created, expires }: apiKey.APIKey): Promise<boolean> {
+    const due = expires.sub(created.span(expires).mult(this.renewLead));
+    let waited = false;
+    while (true) {
+      const now = TimeStamp.now().sub(this.clockSkew());
+      if (!now.before(due)) return waited;
+      const left = now.span(due);
+      // The skew can change during a long wait.
+      await this.wait(left.lessThan(TimeSpan.MINUTE) ? left : TimeSpan.MINUTE);
+      waited = true;
     }
   }
 
@@ -147,16 +161,13 @@ export class APIKeyRenewer {
 
   private async rotate(save: SaveAPIKey): Promise<apiKey.APIKey | null> {
     if (this.client.apiKeyID == null) return null;
-    let rotatedAt = TimeStamp.ZERO;
-    const { key } = await this.client.rotateAPIKey(async (token) => {
-      // Before the save, because its retries can take longer than the skew.
-      rotatedAt = TimeStamp.now();
-      // A save that sends a request of its own says nothing about this client's key.
-      await this.retry("save the rotated API key", async () => await save(token), {
-        retryAuth: true,
-      });
-    });
-    this.clockSkew = new TimeSpan(rotatedAt.valueOf() - key.created.valueOf());
+    const { key } = await this.client.rotateAPIKey(
+      async (token) =>
+        // A save that sends a request of its own says nothing about this client's key.
+        await this.retry("save the rotated API key", async () => await save(token), {
+          retryAuth: true,
+        }),
+    );
     return key;
   }
 

@@ -206,42 +206,34 @@ describe("APIKeyRenewer", () => {
       expect(answers).toEqual([]);
     });
 
-    it("should wait out the lifetime of a new key when the host clock is ahead", async () => {
-      const lifetime = TimeSpan.milliseconds(600);
-      // The Core creates each key an hour before the time of this host.
-      const createEarlyKey = (): auth.apiKey.APIKey => {
-        const created = TimeStamp.now().sub(TimeSpan.hours(1));
-        return { ...createAPIKey(created.add(lifetime)), created };
-      };
-      let key = createEarlyKey();
-      const times: TimeStamp[] = [];
-      const { promise: done, resolve } = Promise.withResolvers<void>();
-      const unary: UnaryClient = {
-        use: () => {},
-        send: async (target, _, __, resZ) => {
-          if (target !== "/auth/api-key/rotate") return resZ.parse({ keys: [key] });
-          key = createEarlyKey();
-          return resZ.parse({ token: TOKEN, key });
-        },
-      };
-      const renewer = new auth.APIKeyRenewer(
-        new auth.Client(unary, { apiKey: TOKEN }),
-        {
+    it.each([
+      { clock: "ahead", skew: TimeSpan.hours(1) },
+      { clock: "behind", skew: TimeSpan.hours(-1) },
+    ])(
+      "should renew at the lead by the clock of the Core when the host is $clock",
+      async ({ skew }) => {
+        const created = TimeStamp.now().sub(skew);
+        const expires = created.add(TimeSpan.milliseconds(600));
+        const key = { ...createAPIKey(expires), created };
+        const { promise: saved, resolve } = Promise.withResolvers<TimeStamp>();
+        const answers = [
+          { keys: [key] },
+          { keys: [key] },
+          { token: "syk_new", key: createAPIKey(TimeStamp.MAX) },
+        ];
+        const renewer = new auth.APIKeyRenewer(createAuth(answers), {
           renewLead: 0.5,
+          clockSkew: () => skew,
+          save: () => resolve(TimeStamp.now().sub(skew)),
           onWarning: () => {},
-          save: () => {
-            times.push(TimeStamp.now());
-            if (times.length === 2) resolve();
-          },
-        },
-      );
-      renewer.start();
-      await done;
-      await renewer.stop();
-      expect(times[0].span(times[1]).greaterThan(TimeSpan.milliseconds(250))).toBe(
-        true,
-      );
-    });
+        });
+        renewer.start();
+        const at = await saved;
+        await renewer.stop();
+        expect(at.before(created.add(TimeSpan.milliseconds(300)))).toBe(false);
+        expect(answers).toEqual([]);
+      },
+    );
 
     it("should not warn when another client renewed the key during the wait", async () => {
       const onWarning = vi.fn();
