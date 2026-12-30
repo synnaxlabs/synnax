@@ -39,6 +39,10 @@ When a T7 restarts during a polling task, the Driver sends the channel settings 
 again. The Driver writes no value for the samples that it read without those settings.
 This needs T7 firmware 1.0071 or later.
 
+On a T4, `AIN0` to `AIN3` read -10 to 10 V, and `AIN4` to `AIN11` read only 0 to 2.5 V.
+`AIN4` to `AIN11` are on the same terminals as `DIO4` to `DIO11`, so use each terminal
+for one of the two.
+
 A T8 task with thermocouple channels samples at 250 Hz or less. It needs T8 firmware
 1.0038 or later and LJM 1.2304 or later.
 
