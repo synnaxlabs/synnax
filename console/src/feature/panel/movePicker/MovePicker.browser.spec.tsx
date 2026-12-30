@@ -166,7 +166,7 @@ describe("MovePicker.use", () => {
     expect(item?.previousElementSibling?.previousElementSibling).toBe(list);
   });
 
-  it("should line New panel up with the panels above it", async () => {
+  it("should line Create panel up with the panels above it", async () => {
     const { destination } = await createHarness();
     const boxOf = (text: string): DOMRect => {
       const option = screen.getByText(text).closest('[role="option"]');
@@ -175,7 +175,7 @@ describe("MovePicker.use", () => {
     };
     await screen.findByText(destination.name);
     const above = boxOf(destination.name);
-    const pinned = boxOf("New panel");
+    const pinned = boxOf("Create panel");
     expect(pinned.left).toBeCloseTo(above.left, 0);
     expect(pinned.right).toBeCloseTo(above.right, 0);
     expect(pinned.top - above.bottom).toBeLessThan(above.height);
