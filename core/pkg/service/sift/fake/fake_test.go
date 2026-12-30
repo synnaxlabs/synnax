@@ -231,40 +231,6 @@ var _ = Describe("Server", func() {
 		})
 	})
 
-	Describe("PauseAt", func() {
-		It("Should hold streams from a count of requests until Resume", func(
-			ctx SpecContext,
-		) {
-			open(fake.Config{})
-			id := createConfig(ctx, "")
-			server.PauseAt(2)
-			one := request(id, at, double(1.5))
-			Expect(sendAll(ctx, one)).To(Succeed())
-			done := make(chan error, 1)
-			go func() { done <- sendAll(ctx, one, one, one) }()
-			Eventually(server.Received).Should(Equal(2))
-			Consistently(done, 50*time.Millisecond).ShouldNot(Receive())
-			Expect(server.Received()).To(Equal(2))
-			server.Resume()
-			Eventually(done).Should(Receive(BeNil()))
-			Expect(server.Received()).To(Equal(4))
-		})
-
-		It("Should pause at once when the server has read the count", func(
-			ctx SpecContext,
-		) {
-			open(fake.Config{})
-			id := createConfig(ctx, "")
-			Expect(sendAll(ctx, request(id, at, double(1.5)))).To(Succeed())
-			server.PauseAt(1)
-			done := make(chan error, 1)
-			go func() { done <- sendAll(ctx, request(id, at, double(1.5))) }()
-			Consistently(done, 50*time.Millisecond).ShouldNot(Receive())
-			server.Resume()
-			Eventually(done).Should(Receive(BeNil()))
-		})
-	})
-
 	Describe("CreateIngestionConfig", func() {
 		BeforeEach(func() { open(fake.Config{}) })
 

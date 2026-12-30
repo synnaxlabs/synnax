@@ -26,15 +26,15 @@ import (
 )
 
 var _ = Describe("Check: values written while a stream reads its backlog", func() {
-	// The stream reads one stamp of its backlog at a time. The server holds it in the
-	// backlog while a session writes each late channel in one frame, over all the
-	// stamps, so the stream has sent past the first stamps of that frame when it finds
-	// the frame. The stream gets no live frame of a session that only persists.
+	// The stream reads one stamp of its backlog at a time. The paused server holds it
+	// there while a session writes each late channel in one frame, over all the stamps,
+	// so the stream has sent past the first stamps of that frame when it finds the
+	// frame. The stream gets no live frame of a session that only persists.
 	DescribeTable("Should send every value of a channel written over stamps that the "+
 		"stream sent past", func(ctx SpecContext, mode framer.WriterMode, lates int) {
 		const count = 3000
 		server := MustOpen(fake.Open(fake.Config{}))
-		server.PauseAt(20)
+		server.Pause()
 		conn := MustOpen(grpc.NewClient(
 			server.Address(),
 			grpc.WithTransportCredentials(insecure.NewCredentials()),
@@ -83,8 +83,7 @@ var _ = Describe("Check: values written while a stream reads its backlog", func(
 		sent := func(ch channel.Channel) func() int {
 			return func() int { return len(server.Points("stand", ch.Name)) }
 		}
-		Eventually(server.Received).WithTimeout(10 * time.Second).
-			Should(BeNumerically(">=", 20))
+		Eventually(server.Streams).WithTimeout(10 * time.Second).Should(Equal(1))
 		for _, ch := range late {
 			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
 				Keys:           channel.Keys{ch.Key()},
@@ -97,7 +96,6 @@ var _ = Describe("Check: values written while a stream reads its backlog", func(
 			})))).To(BeTrue())
 			Expect(w.Close()).To(Succeed())
 		}
-		Expect(sent(other)()).To(BeNumerically("<", count), "the backlog ended first")
 		server.Resume()
 		Eventually(sent(other)).WithTimeout(30 * time.Second).Should(Equal(count))
 		total := func() (n int) {

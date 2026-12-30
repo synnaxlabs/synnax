@@ -89,7 +89,6 @@ type Server struct {
 	streams   int
 	failures  []error
 	paused    chan struct{}
-	pauseAt   int
 	runs      []*runsv2.Run
 	runsHeld  chan struct{}
 	runFails  []error
@@ -279,25 +278,6 @@ func (s *Server) FailConfigs(errs ...error) {
 func (s *Server) Pause() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.paused == nil {
-		s.paused = make(chan struct{})
-	}
-}
-
-// PauseAt pauses the Server, as Pause does, once it has read count ingest requests.
-func (s *Server) PauseAt(count int) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.pauseAt = count
-	s.tryPauseAt()
-}
-
-// tryPauseAt must be called with mu held.
-func (s *Server) tryPauseAt() {
-	if s.pauseAt == 0 || s.received < s.pauseAt {
-		return
-	}
-	s.pauseAt = 0
 	if s.paused == nil {
 		s.paused = make(chan struct{})
 	}
@@ -503,7 +483,6 @@ func (s *Server) IngestWithConfigDataStream(
 		}
 		s.mu.Lock()
 		s.received++
-		s.tryPauseAt()
 		s.mu.Unlock()
 		received = append(received, req)
 	}
