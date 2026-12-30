@@ -99,6 +99,7 @@ const setup = async (
   const { factory, sources, sinks } = TelemTest.createChannels(values);
   const { Counted, counts, reset } = createRenderCounter();
   let number: () => string | undefined = () => undefined;
+  let commandUnits: string | undefined;
   // Reads the number that a cell draws on the canvas.
   class NumberProbe extends value.Value {
     override afterUpdate(ctx: aether.Context): void {
@@ -110,11 +111,17 @@ const setup = async (
       number = () => undefined;
     }
   }
+  class SetpointProbe extends setpoint.Setpoint {
+    override afterUpdate(ctx: aether.Context): void {
+      super.afterUpdate(ctx);
+      commandUnits = this.state.sink.props.units;
+    }
+  }
   const Wrapper = await createAsyncSynnaxWrapper({
     client,
     additionalRegistry: {
       [value.Value.TYPE]: NumberProbe,
-      ...setpoint.REGISTRY,
+      [setpoint.Setpoint.TYPE]: SetpointProbe,
       ...button.REGISTRY,
       ...stateIndicator.REGISTRY,
       ...control.registry,
@@ -162,6 +169,8 @@ const setup = async (
     },
     /** Every value that the cell sent, in order. */
     sent: () => sinks.get(config.commandChannel ?? COMMAND)?.values ?? [],
+    /** The unit that the cell sends its values in. */
+    commandUnits: () => commandUnits,
     receive: async (channel: number, sample: number) =>
       await act(async () => sources.get(channel)?.setValue(sample)),
     number: () => number(),
@@ -484,15 +493,31 @@ describe("Cell.Setpoint", () => {
     expect(narrow.queryByText("psi")).toBeNull();
   });
 
-  it("should keep the units in a narrow cell that converts its number", async () => {
+  const createPSI = async (): Promise<channel.Key> => {
     const { key } = await client.channels.create({
       name: id.create(),
       dataType: DataType.FLOAT64,
       virtual: true,
       unit: "psi",
     });
+    return key;
+  };
+
+  it.each([
+    ["its own unit", "bar", "bar"],
+    ["the unit of its channel when it names none", "", "psi"],
+    ["the unit of its channel when its own does not convert", "°C", "psi"],
+  ])("should show and send its command in %s", async (_, units, expected) => {
+    const commandChannel = await createPSI();
+    const s = await setup({ variant: "setpoint", commandChannel, units }, { client });
+    await expect.poll(s.commandUnits).toBe(expected);
+    await expect.poll(() => s.queryByText(expected)).not.toBeNull();
+  });
+
+  it("should keep the units in a narrow cell that converts its number", async () => {
+    const commandChannel = await createPSI();
     const s = await setup(
-      { variant: "setpoint", commandChannel: key, units: "bar" },
+      { variant: "setpoint", commandChannel, units: "bar" },
       { client, width: Cell.MIN_WIDTHS.setpoint - 1 },
     );
     await expect.poll(() => s.queryByText("bar")).not.toBeNull();
