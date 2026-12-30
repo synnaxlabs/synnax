@@ -58,26 +58,32 @@ describe("Status", () => {
         3,
       );
 
-    const renderSummary = async (center?: boolean) => {
+    const renderSummary = async (center?: boolean, text: string = DESCRIPTION) => {
       const { getByText } = await renderThemed(
         <div style={{ width: "1200px", height: "400px", display: "flex" }}>
           <Status.Summary
             variant="error"
             message="GPU required"
-            description={DESCRIPTION}
+            description={text}
             center={center}
           />
         </div>,
       );
-      const description = getByText(DESCRIPTION.trim()).element();
+      const description = getByText(text.trim()).element();
       const box = description.parentElement!.getBoundingClientRect();
       return { description, box, rect: description.getBoundingClientRect() };
     };
 
-    it("should center the description and wrap it at 80rem in a wide box", async () => {
+    it("should center a long description as a left-aligned block of 80rem", async () => {
       const { description, box, rect } = await renderSummary();
-      expect(computed(description, "text-align")).toBe("center");
+      expect(computed(description, "text-align")).toBe("left");
       expect(rect.width).toBe(Number.parseFloat(resolve("80rem", "width")));
+      expect(rect.left - box.left).toBeCloseTo(box.right - rect.right, 0);
+    });
+
+    it("should center a description of one line", async () => {
+      const { box, rect } = await renderSummary(undefined, "Run on a GPU.");
+      expect(rect.width).toBeLessThan(box.width / 2);
       expect(rect.left - box.left).toBeCloseTo(box.right - rect.right, 0);
     });
 
