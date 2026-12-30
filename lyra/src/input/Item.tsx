@@ -62,10 +62,10 @@ const isMarked = (variant?: Status.Variant): boolean =>
 
 /**
  * Resolves the status props of a control in an {@link Item}. The control's own props
- * win, except its tooltip: when the item has no help text, the item's error or warning
- * shows in the tooltip, and the control takes the item's status as its own. That
- * tooltip stays mounted while it is empty, so a status that comes or goes never
- * remounts the control.
+ * win, except its tooltip. When the item has no help text, the control takes the item's
+ * error or warning as its own status. When no other text shows the message either, it
+ * shows in the tooltip. That tooltip stays mounted while it is empty, so a status that
+ * comes or goes never remounts the control.
  */
 export const useItemStatus = (props: ItemStatusProps): ItemStatusProps => {
   const item = useItemContext();
@@ -75,14 +75,14 @@ export const useItemStatus = (props: ItemStatusProps): ItemStatusProps => {
     ...props,
     "aria-invalid": props["aria-invalid"] ?? (status === "error" ? true : undefined),
   };
-  if (!helpTextHidden) {
+  if (messageID != null)
     resolved["aria-describedby"] =
       props["aria-describedby"] ??
       (primitive.isNonZero(message) ? messageID : undefined);
-    return resolved;
-  }
+  if (!helpTextHidden) return resolved;
   const marked = isMarked(status);
   resolved.status = props.status ?? (marked ? status : undefined);
+  if (messageID != null) return resolved;
   const tip = marked && primitive.isNonZero(message) ? message : undefined;
   if (tip == null && props.tooltip != null) return resolved;
   // A text element tip, unlike a string, never names an icon-only control.
@@ -151,7 +151,7 @@ export const Item = ({
     labelID: labelShown ? labelID : undefined,
     status,
     message: helpText,
-    messageID,
+    messageID: showHelpText ? messageID : undefined,
     helpTextHidden: !showHelpText,
   };
   if (!labelShown && !showHelpText)

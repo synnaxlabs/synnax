@@ -33,6 +33,7 @@ import { Haul } from "@/haul";
 import { useSyncedRef } from "@/hooks";
 import { Icon } from "@/icon";
 import { Checkbox } from "@/input/Checkbox";
+import { ErrorLine, type FieldStatus } from "@/input/ErrorLine";
 import { Numeric } from "@/input/Numeric";
 import { ItemContext, type ItemContextValue } from "@/input/scope";
 import { Text as InputText } from "@/input/Text";
@@ -437,7 +438,8 @@ const useLatest = <Args extends unknown[]>(
  * move up. Esc puts back the value a cell held when it took focus, and a second Esc
  * leaves the cell. Pasting a tab or comma delimited block into a focused cell fills the
  * grid from that cell, adding rows as needed. A pasted cell that does not parse keeps
- * its value and is marked until an edit.
+ * its value and is marked until an edit. A line of text under the grid names the first
+ * marked cell and gives its message.
  *
  * @example
  * <Input.Table value={rows} onChange={setRows}>
@@ -475,7 +477,8 @@ export const Table = ({
   const pendingFocus = useRef<{ y: number; select: boolean } | null>(
     autoFocus ? { y: 0, select: false } : null,
   );
-  const haulType = `${CSS.BE("input", "table-row")}-${useId()}`;
+  const id = useId();
+  const haulType = `${CSS.BE("input", "table-row")}-${id}`;
   const table = useRef<HTMLTableElement>(null);
   // The key of the row whose handle a keyboard move left.
   const movedRow = useRef<string | null>(null);
@@ -571,15 +574,23 @@ export const Table = ({
   const statusAt = (at: xy.XY): Status.Crude | undefined => {
     const rejection = marks.find((mark) => markAt(mark, at));
     if (rejection == null) return cellStatus?.(at);
-    const column = columns[at.x].name ?? "this column";
-    return {
-      variant: "error",
-      message:
-        rejection.text.trim() === ""
-          ? `A blank cell is not a valid value for ${column}`
-          : `"${rejection.text}" is not a valid value for ${column}`,
-    };
+    const text = rejection.text.trim() === "" ? "A blank cell" : `"${rejection.text}"`;
+    return { variant: "error", message: `${text} is not a valid value` };
   };
+  const statuses = value.map((_, y) => columns.map((_, x) => statusAt({ x, y })));
+  const messageID = ({ x, y }: xy.XY): string => `${id}-${x}-${y}`;
+  const cellName = ({ x, y }: xy.XY): string => {
+    const { name } = columns[x];
+    if (name != null) return `${name} ${rowName(y)}`;
+    return rowLabel?.(y) ?? `${strings.capitalize(resourceName)} ${rowName(y)}`;
+  };
+  const marked = statuses.flatMap((row, y) =>
+    row.flatMap((status, x): FieldStatus[] => {
+      if (status == null) return [];
+      const { variant, message } = status;
+      return [{ id: messageID({ x, y }), name: cellName({ x, y }), variant, message }];
+    }),
+  );
 
   // A gutter header shifts the data columns over by one.
   const cellAt = ({ x, y }: xy.XY): HTMLInputElement | null =>
@@ -709,7 +720,7 @@ export const Table = ({
   const lastClass = (column: number): string | undefined =>
     column === columns.length - 1 ? CSS.BE("input", "table-last") : undefined;
 
-  return (
+  const scroller = (
     <div className={CSS.BE("input", "table-scroll")}>
       <table
         ref={table}
@@ -779,12 +790,13 @@ export const Table = ({
                   </th>
                 )}
                 {columns.map((column, j) => {
-                  const status = statusAt({ x: j, y: i });
+                  const status = statuses[i][j];
                   // A cell's own status replaces the status of an item around the
                   // table.
                   const cellItem: ItemContextValue = {
                     status: status?.variant,
                     message: status?.message,
+                    messageID: messageID({ x: j, y: i }),
                     helpTextHidden: true,
                   };
                   return (
@@ -870,6 +882,12 @@ export const Table = ({
           </tfoot>
         )}
       </table>
+    </div>
+  );
+  return (
+    <div className={CSS.BE("input", "table-frame")}>
+      {scroller}
+      <ErrorLine statuses={marked} className={CSS.BE("input", "table-status")} />
     </div>
   );
 };

@@ -642,21 +642,17 @@ describe("Input.Table", () => {
   const marked = (input: HTMLInputElement): boolean =>
     input.getAttribute("aria-invalid") === "true";
 
-  /** @returns the tooltip text a hover on the input's cell shows. */
-  const hoverTip = (input: HTMLInputElement): string | null => {
-    vi.useFakeTimers();
-    try {
-      const frame = input.closest<HTMLElement>(".lyra-input");
-      if (frame == null) throw new Error("The input has no frame");
-      frame.getBoundingClientRect = () => new DOMRect(0, 0, 100, 20);
-      fireEvent.pointerOver(frame, { pointerType: "mouse" });
-      act(() => {
-        vi.advanceTimersByTime(2000);
-      });
-      return screen.queryByRole("tooltip")?.textContent ?? null;
-    } finally {
-      vi.useRealTimers();
-    }
+  /** @returns the text that a screen reader reads with the input. */
+  const description = (input: HTMLInputElement): string | null => {
+    const id = input.getAttribute("aria-describedby");
+    return id == null ? null : (document.getElementById(id)?.textContent ?? null);
+  };
+
+  /** @returns the text of the line under the grid. */
+  const line = (): string => {
+    const el = document.querySelector(`.${CSS.BE("input", "table-status")}`);
+    if (el == null) throw new Error("The table has no status line");
+    return [...el.children].map((c) => c.textContent).join(" ");
   };
 
   it("should render a row per entry and a cell per column", () => {
@@ -1294,30 +1290,24 @@ describe("Input.Table", () => {
       expect(cell("Value", "2").value).toBe("1");
     });
 
-    it("should name the text and the column of a refused cell in its tooltip", () => {
+    it("should name a refused cell and its text under the grid", () => {
       render(<Stateful initial={[[1, 10]]}>{COLUMNS}</Stateful>);
       paste(cell("Raw", "1"), "5\tabc");
-      expect(hoverTip(cell("Scaled", "1"))).toBe(
-        '"abc" is not a valid value for Scaled',
-      );
+      expect(line()).toBe('Scaled 1: "abc" is not a valid value');
     });
 
-    it("should name a refused blank cell as blank in its tooltip", () => {
+    it("should name a refused blank cell as blank under the grid", () => {
       render(<Stateful initial={[[1, 10]]}>{COLUMNS}</Stateful>);
       paste(cell("Raw", "1"), "5\t\n6\t60");
-      expect(hoverTip(cell("Scaled", "1"))).toBe(
-        "A blank cell is not a valid value for Scaled",
-      );
+      expect(line()).toBe("Scaled 1: A blank cell is not a valid value");
     });
 
-    it("should call an unnamed column 'this column' in a refused cell's tooltip", () => {
+    it("should name a refused cell of an unnamed column by its row", () => {
       render(
         <Stateful initial={[[1]]}>{[<Input.TableColumn key="value" />]}</Stateful>,
       );
       paste(screen.getByLabelText("1"), "1\nabc");
-      expect(hoverTip(screen.getByLabelText("2"))).toBe(
-        '"abc" is not a valid value for this column',
-      );
+      expect(line()).toBe('Row 2: "abc" is not a valid value');
     });
 
     it("should read a pasted cell with its column's parse", () => {
@@ -1335,7 +1325,7 @@ describe("Input.Table", () => {
       render(<Stateful initial={[[0, 0]]}>{HEX_COLUMNS}</Stateful>);
       paste(cell("Hex", "1"), "16\t5");
       expect(cell("Hex", "1").value).toBe("0");
-      expect(hoverTip(cell("Hex", "1"))).toBe('"16" is not a valid value for Hex');
+      expect(line()).toBe('Hex 1: "16" is not a valid value');
     });
 
     it("should keep a first row in which a number parses", () => {
@@ -1429,14 +1419,93 @@ describe("Input.Table", () => {
       expect(marked(cell("Raw", "1"))).toBe(false);
     });
 
-    it("should show a cell's message in its tooltip", () => {
+    it("should name the cell and give its message under the grid", () => {
       renderTable({ cellStatus: markScaled });
-      expect(hoverTip(cell("Scaled", "1"))).toBe("Duplicate value");
+      expect(line()).toBe("Scaled 1: Duplicate value");
+      expect(description(cell("Scaled", "1"))).toBe("Scaled 1: Duplicate value");
+      expect(description(cell("Raw", "1"))).toBeNull();
     });
 
-    it("should show no tooltip on a cell without a status", () => {
+    it("should show no tooltip on a marked cell", async () => {
       renderTable({ cellStatus: markScaled });
-      expect(hoverTip(cell("Raw", "1"))).toBeNull();
+      await userEvent.hover(cell("Scaled", "1"));
+      // Longer than the delay of a tooltip.
+      await expect(
+        screen.findByRole("tooltip", undefined, { timeout: 1500 }),
+      ).rejects.toThrow();
+    });
+
+    it("should show the first error in row order and count the others", () => {
+      const messages = [
+        ["", "Low"],
+        ["High", "Odd"],
+      ];
+      renderTable({
+        value: [
+          [1, 10],
+          [2, 20],
+        ],
+        cellStatus: ({ x, y }) =>
+          messages[y][x] === ""
+            ? undefined
+            : { variant: "error", message: messages[y][x] },
+      });
+      expect(line()).toBe("Scaled 1: Low and 2 more");
+      expect(description(cell("Raw", "2"))).toBe("Raw 2: High");
+      expect(description(cell("Scaled", "2"))).toBe("Scaled 2: Odd");
+    });
+
+    it("should show an error before a warning in an earlier cell", () => {
+      renderTable({
+        cellStatus: ({ x }) =>
+          x === 0
+            ? { variant: "warning", message: "Unusual" }
+            : { variant: "error", message: "Not valid" },
+      });
+      expect(line()).toBe("Scaled 1: Not valid and 1 more");
+    });
+
+    it("should announce an error that comes and leave no line when it goes", () => {
+      const { rerender } = render(
+        <Input.Table value={[[1, 10]]} onChange={vi.fn()}>
+          {COLUMNS}
+        </Input.Table>,
+      );
+      const region = document.querySelector(`.${CSS.BE("input", "table-status")}`);
+      expect(region?.getAttribute("aria-live")).toBe("polite");
+      expect(line()).toBe("");
+      rerender(
+        <Input.Table value={[[1, 10]]} onChange={vi.fn()} cellStatus={markScaled}>
+          {COLUMNS}
+        </Input.Table>,
+      );
+      expect(region?.textContent).toBe("Scaled 1: Duplicate value");
+    });
+
+    it("should keep the line in view, and a focused cell clear of it, in a long table", async () => {
+      const value = Array.from({ length: 60 }, (_, i) => [i, i]);
+      const { container } = await renderThemed(
+        <div style={{ height: 300, overflowY: "auto" }}>
+          <Input.Table value={value} onChange={() => {}} cellStatus={markScaled}>
+            {COLUMNS}
+          </Input.Table>
+        </div>,
+      );
+      const scroller = container.querySelector<HTMLElement>("[style*='300px']");
+      if (scroller == null) throw new Error("There is no scroll area");
+      const status = screen.getByText("Scaled 1: Duplicate value");
+      const inView = (): boolean => {
+        const area = scroller.getBoundingClientRect();
+        const box = status.getBoundingClientRect();
+        return box.top >= area.top && box.bottom <= area.bottom;
+      };
+      expect(inView()).toBe(true);
+      cell("Raw", "40").focus();
+      expect(scroller.scrollTop).toBeGreaterThan(0);
+      expect(inView()).toBe(true);
+      expect(cell("Raw", "40").getBoundingClientRect().bottom).toBeLessThanOrEqual(
+        status.getBoundingClientRect().top,
+      );
     });
 
     it("should keep focus in a cell whose status comes and goes", () => {
@@ -1473,7 +1542,7 @@ describe("Input.Table", () => {
         </Input.Item>,
       );
       expect(marked(cell("Raw", "1"))).toBe(false);
-      expect(hoverTip(cell("Raw", "1"))).toBeNull();
+      expect(line()).toBe("");
     });
   });
 
