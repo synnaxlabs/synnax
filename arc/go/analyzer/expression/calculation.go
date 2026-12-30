@@ -55,7 +55,7 @@ func CheckUnits[T antlr.ParserRuleContext](
 ) (converts, ok bool) {
 	from, to := w.Source.Unwrap().Unit, w.Target.Unwrap().Unit
 	if types.UnitsIncompatible(from, to) &&
-		!(w.TakesRate && types.UnitsReciprocal(from, to)) {
+		(!w.TakesRate || !types.UnitsReciprocal(from, to)) {
 		ctx.Diagnostics.Add(codes.DimensionMismatch.Atf(
 			w.AST,
 			"cannot write %s to %s (%s)",

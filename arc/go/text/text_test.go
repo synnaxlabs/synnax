@@ -1559,7 +1559,7 @@ var _ = Describe("Text", func() {
 			    main()
 			}`
 				inter, diagnostics := analyzeText(ctx, source)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 				period := MustBeOK(
 					findNodeByKey(inter.Nodes, "time.interval_0").Inputs.Get("period"),
 				)
