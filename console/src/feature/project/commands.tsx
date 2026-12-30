@@ -24,6 +24,7 @@ const useCreateVisible = () => Access.useCreateGranted(project.TYPE_RESOURCE_ID)
 const CreateCommand = Command.create({
   key: "project_create",
   name: "Create project",
+  aliases: ["new", "workspace"],
   icon: <PProject.CreateIcon />,
   useOnSelect: Project.useCreateModal,
   useVisible: useCreateVisible,
@@ -53,6 +54,7 @@ const useImportModal = Import.createModal({
 const ImportProjectCommand = Command.create({
   key: "project_import",
   name: "Import project",
+  aliases: ["upload", "restore", "workspace"],
   icon: <PProject.ImportIcon />,
   useOnSelect: useImportModal,
   useVisible: useCreateVisible,
@@ -79,6 +81,7 @@ const useExportSelected = () => {
 const ExportProjectCommand = Command.create({
   key: "project_export",
   name: "Export current project",
+  aliases: ["download", "backup", "workspace"],
   icon: <PProject.ExportIcon />,
   useOnSelect: useExportSelected,
   useVisible: () => Access.useRetrieveGranted(project.TYPE_RESOURCE_ID),
@@ -92,6 +95,7 @@ const useOpenSampleVisible = (): boolean => {
 const OpenSampleCommand = Command.create({
   key: "project_open_sample",
   name: "Open sample project",
+  aliases: ["example", "demo"],
   icon: <PProject.CreateIcon />,
   useOnSelect: useOpenSample,
   useVisible: useOpenSampleVisible,

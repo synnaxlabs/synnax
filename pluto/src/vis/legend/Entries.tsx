@@ -28,6 +28,12 @@ import {
 
 import { CSS } from "@/css";
 
+/** The class of the element of each entry. */
+export const ENTRY_CLASS = CSS.B("legend-entry");
+
+/** @returns the key of the entry that an element of {@link ENTRY_CLASS} shows. */
+export const entryKeyOf = ({ dataset }: HTMLElement): string => dataset.menuKey ?? "";
+
 export interface EntryData {
   /** The color of the swatch. An entry with no color has no swatch. */
   color?: color.Crude;
@@ -36,6 +42,10 @@ export interface EntryData {
   visible: boolean;
   /** Shown before the label, after any swatch, in a column as wide as a swatch. */
   start?: ReactNode;
+  /** Shown at the right edge, before the eye. */
+  end?: ReactNode;
+  /** Fades the entry, as while the plot points at other lines. */
+  faded?: boolean;
 }
 
 export interface EntriesProps {
@@ -144,12 +154,17 @@ const Entry = ({
   background,
   ...rest
 }: EntryProps): ReactElement => {
-  const { color, key, label, visible, start } = entry;
+  const { color, key, label, visible, start, end, faded = false } = entry;
   const hover = useHover(key, onHoverChange);
   return (
     <Flex.Box
       align="center"
-      className={CSS.cls(CSS.B("legend-entry"), Menu.CONTEXT_TARGET, className)}
+      className={CSS.cls(
+        ENTRY_CLASS,
+        faded && CSS.BM("legend-entry", "faded"),
+        Menu.CONTEXT_TARGET,
+        className,
+      )}
       data-menu-key={key}
       gap="small"
       x
@@ -180,6 +195,7 @@ const Entry = ({
           value={label}
         />
       </Flex.Box>
+      {end}
       {allowVisibleChange && onVisibleChange != null && (
         <VisibleButton itemKey={key} visible={visible} onChange={onVisibleChange} />
       )}

@@ -38,6 +38,7 @@ export const Search = (): ReactElement => (
         <Keys keys={SEARCH_KEYS} className="search-box__keys" />
       </Dialog.Trigger>
       <Dialog.Dialog
+        aria-label="Search the docs"
         bordered={false}
         pack
         rounded={1}

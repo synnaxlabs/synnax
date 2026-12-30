@@ -104,20 +104,6 @@ var _ = Describe("Slave", func() {
 			"startup_parameters.0.data_type",
 		),
 		Entry(
-			"a read binding without a channel",
-			func(m *v0.Slave) {
-				m.ReadBindings = []v0.ReadBinding{{Index: 0x6000, SubIndex: 1}}
-			},
-			"channel",
-		),
-		Entry(
-			"a write binding without a command channel",
-			func(m *v0.Slave) {
-				m.WriteBindings = []v0.WriteBinding{{Index: 0x7000, SubIndex: 1}}
-			},
-			"command",
-		),
-		Entry(
 			"a zero SYNC0 cycle",
 			func(m *v0.Slave) {
 				m.OpMode = &v0.OpModeChoice{

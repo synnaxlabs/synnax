@@ -66,7 +66,8 @@ A task holds entries. An entry reads the messages of one ICD.
 2. Click **Add entry**. The entry reads a new message with no fields. The message goes
    into the ICD that most entries read, or into a new ICD named after the server.
 3. Select the entry. In **Message format**, select the message that the server sends, or
-   select **New JSON message**, **New text message**, or **New binary message**.
+   select **Create JSON message**, **Create text message**, or **Create binary
+   message**.
 4. Click **Add field** for each value of the message. Select a field to set where it is
    in the message, such as its **Pointer** in a JSON message.
 5. Under **Channel**, set the **Data type** of the field's channel.
@@ -304,13 +305,13 @@ the channel. See [tares](/reference/hardware/scales#tare-an-input).
 
 An entry has these settings:
 
-| Field           | Default | Notes                                                                                                     |
-| --------------- | ------- | --------------------------------------------------------------------------------------------------------- |
-| `icd`           |         | The ICD that holds the messages. **Message format** in the Console.                                       |
-| `messages`      | `[]`    | The messages that the entry reads, and the channel and [scale](/reference/hardware/scales) of each field. |
-| `start_request` |         | The message that the task sends each time the connection opens. Absent when the server needs none.        |
-| `requests`      | `[]`    | The messages that the task sends, each with the values of its open fields and its `rate` in Hz.           |
-| `disabled`      | `false` | The task does not read a disabled entry.                                                                  |
+| Field           | Default | Notes                                                                                                                                                                    |
+| --------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `icd`           |         | The ICD that holds the messages. **Message format** in the Console.                                                                                                      |
+| `messages`      | `[]`    | The messages that the entry reads, and the channel, [scale](/reference/hardware/scales), and [raw readings](/reference/hardware/scales#save-raw-readings) of each field. |
+| `start_request` |         | The message that the task sends each time the connection opens. Absent when the server needs none.                                                                       |
+| `requests`      | `[]`    | The messages that the task sends, each with the values of its open fields and its `rate` in Hz.                                                                          |
+| `disabled`      | `false` | The task does not read a disabled entry.                                                                                                                                 |
 
 <Divider.Divider x />
 
