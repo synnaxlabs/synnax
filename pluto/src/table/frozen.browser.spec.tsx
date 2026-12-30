@@ -66,6 +66,7 @@ interface SetupOptions extends Pick<Partial<table.New>, "frozenRow" | "frozenCol
   start?: string[];
   size?: dimensions.Dimensions;
   showIndicators?: boolean;
+  centered?: boolean;
 }
 
 // Twelve rows of eight cells. The key of a cell is its column and its row, as in x2y5.
@@ -73,6 +74,7 @@ const setup = async ({
   start = [],
   size = VIEW,
   showIndicators,
+  centered,
   ...frozen
 }: SetupOptions = {}) => {
   const project = await client.projects.create({ name: id.create() });
@@ -103,6 +105,7 @@ const setup = async ({
         visible
         editable
         showIndicators={showIndicators}
+        centered={centered}
         selected={selected}
         onSelectionChange={(cells) => {
           onSelectionChange(cells);
@@ -176,6 +179,43 @@ describe("Frozen rows and columns", () => {
       expect(idAt(INSET + 160, INSET + 100)).toBe("x3y5");
       expect(idAt(INSET + 20, 5)).toBe("resizer-x-c0");
       expect(idAt(5, INSET + 20)).toBe("resizer-y-r0");
+    });
+
+    it("should hide what scrolls under a cell with a clear fill", async () => {
+      await setup(FROZEN);
+      await scrollTo(150, 130);
+      const backs = [...document.querySelectorAll(".pluto-table-part--back")];
+      expect(backs).toHaveLength(3);
+      for (const back of backs) {
+        expect(getComputedStyle(back).backgroundColor).toBe(
+          resolve("var(--pluto-gray-l0)", "background-color"),
+        );
+        // A part takes no pointer, so no point would find it.
+        (back as HTMLElement).style.pointerEvents = "auto";
+      }
+      const isHidden = (left: number, top: number): boolean => {
+        const { clientX, clientY } = at(left, top);
+        const stack = document.elementsFromPoint(clientX, clientY);
+        const cells = stack.filter((el) => el.matches("td.pluto-table__cell"));
+        expect(cells).toHaveLength(2);
+        const [above, below] = cells.map((el) => stack.indexOf(el));
+        return stack.slice(above, below).some((el) => backs.includes(el));
+      };
+      expect(isHidden(INSET + 20, INSET + 100)).toBe(true);
+      expect(isHidden(INSET + 160, INSET + 20)).toBe(true);
+    });
+
+    it("should let a centered table reach the edge before they stay", async () => {
+      // The table starts 10 px below the edge, and can scroll by 23 px.
+      const size = { width: 420, height: 12 * ROW + 2 * (INSET + 10) };
+      await setup({ ...FROZEN, size, centered: true });
+      const top = placeOf("#x1y0").y;
+      expect(top).toBe(INSET + 10);
+      await scrollTo(0, 5);
+      expect(placeOf("#x1y0").y).toBe(top - 5);
+      await scrollTo(0, 20);
+      expect(placeOf("#x1y0").y).toBe(INSET);
+      expect(placeOf("#x1y5").y).toBe(top + 5 * ROW - 20);
     });
 
     it("should keep them only while enough can scroll beside them", async () => {
@@ -290,6 +330,25 @@ describe("Frozen rows and columns", () => {
       );
     });
 
+    it("should reach the headings in a drag from a cell below them", async () => {
+      const { onSelectionChange } = await setup(FROZEN);
+      await scrollTo(0, 130);
+      const end = at(INSET + 150, INSET + 20);
+      fireEvent.pointerDown(get("#x1y5"), {
+        ...POINTER,
+        ...at(INSET + 150, INSET + 100),
+      });
+      fireEvent.pointerMove(window, { ...POINTER, ...end });
+      // The table scrolls back first, so the drag passes the cells out of view.
+      await expect.poll(() => view().scrollTop).toBe(0);
+      fireEvent.pointerMove(window, { ...POINTER, ...end });
+      await nextFrame();
+      fireEvent.pointerUp(window, { ...POINTER, buttons: 0, ...end });
+      expect(onSelectionChange).toHaveBeenLastCalledWith(
+        ["0", "1", "2", "3", "4", "5"].map((row) => `x1y${row}`),
+      );
+    });
+
     it("should show the cell that a key moves to beside the headings", async () => {
       const { onSelectionChange } = await setup({ ...FROZEN, start: ["x2y5"] });
       await userEvent.click(get("#x2y5"));
@@ -331,6 +390,30 @@ describe("Frozen rows and columns", () => {
       const before = corner();
       await scrollTo(0, 130);
       expect(corner()).toEqual(before);
+    });
+
+    it("should cut the preview of a fill at the edge", async () => {
+      await setup({ ...FROZEN, start: ["x1y1"] });
+      await scrollTo(0, 130);
+      const handle = get(".pluto-table-frame__fill-handle");
+      const { x: clientX, y: clientY } = box.center(box.construct(handle));
+      const end = at(INSET + 150, INSET + 140);
+      fireEvent.pointerDown(handle, { ...POINTER, clientX, clientY });
+      fireEvent.pointerMove(window, { ...POINTER, ...end });
+      const previews = (): HTMLElement[] => [
+        ...document.querySelectorAll<HTMLElement>(".pluto-table-preview__cell"),
+      ];
+      // Rows 2 to 6, of which the headings cover the first three.
+      await expect.poll(() => previews().length).toBe(5);
+      for (const el of previews()) el.style.pointerEvents = "auto";
+      const isPreview = (top: number): boolean => {
+        const { clientX, clientY } = at(INSET + 150, top);
+        const el = document.elementFromPoint(clientX, clientY);
+        return el?.closest(".pluto-table-preview__cell") != null;
+      };
+      expect(isPreview(INSET + 100)).toBe(true);
+      expect(isPreview(INSET + 60)).toBe(false);
+      fireEvent.pointerCancel(window, POINTER);
     });
   });
 });
