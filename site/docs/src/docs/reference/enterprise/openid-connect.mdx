@@ -165,6 +165,46 @@ links an account because its name or email matches a user.
 
 <Divider.Divider x />
 
+## Require a second factor
+
+Synnax has no second factor for a username and password. To require one, require it at
+the provider and turn password login off:
+
+1. At the provider, require a second factor for each person who can log in to the Core.
+   The Core does not check that the provider used one.
+2. Make sure that an Owner has logged in through the provider, and that each other
+   person has a linked account.
+3. In the configuration file of the Core, leave `password` out of
+   [`auth-methods`](/reference/enterprise/cli-reference#auth-methods), so that no one
+   can go around the provider:
+
+   ```yaml
+   auth-methods:
+     - oidc
+     - api_key
+   ```
+
+4. Restart the Core. Sessions opened with a password end.
+
+API keys do not pass through the provider, so they have no second factor. Drivers need
+them, so keep `api_key` on, and delete each key that no Driver or script uses.
+
+A site with no internet connection can run its own provider, such as Keycloak, on its
+own network.
+
+<Note.Note variant="warning">
+  With password login off, the root user cannot log in with a password either. If the
+  provider is down, or you remove it from the configuration file, no one can log in
+  through it. Open sessions and API keys continue to work while the provider is down.
+</Note.Note>
+
+To get back in, add `password` to `auth-methods`, restart the Core, and log in as the
+root user. The Core keeps the root password while password login is off. If you do not
+know it, [set a new one](/reference/enterprise/users#the-root-user) at the same restart.
+You need access to the computer of the Core for this.
+
+<Divider.Divider x />
+
 ## When a person leaves
 
 The Core checks an account with the provider only at login. A session that is open stays
