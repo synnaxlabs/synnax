@@ -113,6 +113,23 @@ describe("the layout of the connect forms", () => {
     },
   );
 
+  it.each(["http", "modbus", "mqtt", "opc", "websocket"])(
+    "should move no field of %s sideways when its closed sections open",
+    async (integration) => {
+      // Tall enough for every section, because a scroll bar narrows the fields.
+      await setViewport(1280, 2000);
+      const body = await open(integration);
+      const inputs = [...body.querySelectorAll("input, .lyra-select-btns")];
+      const place = () => inputs.map((el) => el.getBoundingClientRect().left);
+      const before = place();
+      openSections(body);
+      expect(body.querySelectorAll("input").length).toBeGreaterThan(
+        inputs.filter((el) => el.matches("input")).length,
+      );
+      expect(place()).toEqual(before);
+    },
+  );
+
   // The transport of a Modbus server is the one choice that replaces its address.
   const ENCRYPTED = ["http", "websocket", "kafka", "mqtt", "rtsp", "sift"];
 

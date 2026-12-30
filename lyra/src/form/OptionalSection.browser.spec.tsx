@@ -134,6 +134,14 @@ describe("Form.OptionalSection", () => {
     await expect.element(timing).toHaveAttribute("aria-expanded", "true");
   });
 
+  it("should show the error of a hidden field in time for focusFirstError", async () => {
+    const { timing, form, getByLabelText } = await renderForm({ timeout: 0 });
+    await expect.element(timing).toHaveAttribute("aria-expanded", "false");
+    expect(await form().validateAsync()).toBe(false);
+    expect(() => Form.focusFirstError(form())).not.toThrow();
+    await expect.element(getByLabelText("Timeout")).toBeVisible();
+  });
+
   it("should not close while a field has an error", async () => {
     const { timing, form } = await renderForm({ timeout: 0 });
     act(() => void form().validate());

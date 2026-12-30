@@ -842,6 +842,39 @@ describe("useForm", () => {
       expect(screen.getByText("Display name must be unique")).toBeTruthy();
     });
 
+    it("should open the closed section of a field that the schema refuses", async () => {
+      const values = { key: "Oven", config: { displayName: "Oven" } };
+      const useForm = Flux.createForm<Params, typeof refusedSchema>({
+        initialValues: values,
+        schema: refusedSchema,
+        name: "test",
+        update: async () => {},
+      });
+      let notifications: Status.NotificationSpec[] = [];
+      const Harness = (): ReactElement => {
+        const { form, save } = useForm({ query: null });
+        notifications = Status.useNotifications().statuses;
+        return (
+          <Form.Form<typeof refusedSchema> {...form}>
+            <Form.OptionalSection
+              title="Naming"
+              paths={[refused.config.displayName]}
+              summarize={(get) => get(refused.config.displayName).value}
+              defaults={values}
+            >
+              <Form.TextField path={refused.config.displayName} />
+            </Form.OptionalSection>
+            <button onClick={() => save()}>Save</button>
+          </Form.Form>
+        );
+      };
+      render(<Harness />, { wrapper: Wrapper });
+      fireEvent.click(screen.getByText("Save"));
+      expect(await screen.findByLabelText(/^Display name/)).toBeTruthy();
+      expect(screen.getByText("Display name must not be the key")).toBeTruthy();
+      await expectAlways(() => expect(notifications).toEqual([]));
+    });
+
     it("should put the error of a create in a list of one on the field", async () => {
       const { result, focused, save } = await renderRefused(
         new PathError(
