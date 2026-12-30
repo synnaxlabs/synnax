@@ -76,6 +76,7 @@ name = "PROCTHROTTLEMIN"
 value = "100"
 
 # A stuck `sshd-session` takes a whole core from the timing tests.
+# The security of the task must keep a read entry for `hitl-runner`, `(A;;FR;;;<SID>)`.
 [items.stuck-ssh-cleanup]
 read = "task"
 name = "Stop stuck sshd-session"
