@@ -50,9 +50,10 @@ type Store interface {
 	// Edit applies the path actions at cursors to the record stored under key, removes
 	// each part that references a part of a record that no longer exists, as Detach
 	// does, then prepares the result as Prepare does. An error of a check against other
-	// records passes when the stored record had one at the same path, with the same
-	// value there, so an edit keeps a break that the record already had and refuses a
-	// new one. Each cursor is past the segment that names the config. Edit returns the
+	// records or of ServiceConfig.ValidateSave passes when the stored record had one at
+	// the same path, with the same value there and in each field that the rule links to
+	// it. So an edit keeps a break that the record already had and refuses a new one.
+	// Each cursor is past the segment that names the config. Edit returns the
 	// record to write, and whether it differs from the result of the actions alone,
 	// such as by a filled default or a removed part. It returns an error wrapping
 	// query.ErrNotFound when no record exists, or validate.ErrValidation when an action
@@ -370,7 +371,9 @@ type ServiceConfig[T any, E entry[T]] struct {
 	ValidateEntry func(E) error
 	// ValidateSave checks an entry that a create, an edit, or an import saves, after
 	// ValidateEntry, for the rules that a config from an older Core can break. Convert
-	// does not run it.
+	// does not run it, and Edit keeps a break that the stored entry already had. An
+	// error of a rule on several fields must name the others, as
+	// validate.Validator.TernaryLinked does, or an edit of one of them passes too.
 	//
 	// [OPTIONAL] - nil when the entry type has no such rules.
 	ValidateSave func(E) error
@@ -618,7 +621,8 @@ func (s *Service[T, E]) decode(data msgpack.EncodedJSON) (E, error) {
 	return e, nil
 }
 
-// save is prepare for an entry that a user saves, which must pass ValidateSave too.
+// save is prepare for an entry that a user saves, which must pass ValidateSave too,
+// except for a break that stored already had.
 func (s *Service[T, E]) save(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -630,8 +634,21 @@ func (s *Service[T, E]) save(
 	if err != nil || s.cfg.ValidateSave == nil {
 		return rec, err
 	}
-	if err = s.cfg.ValidateSave(e); err != nil {
+	refused := s.cfg.ValidateSave(e)
+	if refused == nil {
+		return rec, nil
+	}
+	keep, err := Ratchet((*T)(stored), (*T)(e), func(stored *T, keep Keep) error {
+		if err := s.cfg.ValidateSave(stored); err != nil && !keep(err) {
+			return err
+		}
+		return nil
+	})
+	if err != nil {
 		return Record{}, err
+	}
+	if keep == nil || !keep(refused) {
+		return Record{}, refused
 	}
 	return rec, nil
 }

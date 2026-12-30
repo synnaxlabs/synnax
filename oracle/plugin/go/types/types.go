@@ -1795,7 +1795,12 @@ func ({{$s.Receiver}} *{{$s.Name}}) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 func ({{$s.Receiver}} {{$s.Name}}) ValidateSave() error {
 	v := validate.New()
 {{- range .SaveChecks}}
-	v.Ternary("{{.JSONName}}", {{$s.Receiver}}.{{.Field}} > {{$s.Receiver}}.{{.Max}}, "{{.Message}}")
+	v.TernaryLinked(
+		"{{.JSONName}}",
+		{{$s.Receiver}}.{{.Field}} > {{$s.Receiver}}.{{.Max}},
+		"{{.Message}}",
+		"{{.JSONMax}}",
+	)
 {{- end}}
 	return v.Error()
 }

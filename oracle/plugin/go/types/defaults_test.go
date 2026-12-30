@@ -2274,8 +2274,12 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 					fmt.Sprintf(decode, "dec.Decode((*plain)(c))"),
 					`func (b Base) ValidateSave() error {
 	v := validate.New()
-	v.Ternary("stream_rate", b.StreamRate > b.SampleRate, `+
-						`"must be less than or equal to the sample rate")
+	v.TernaryLinked(
+		"stream_rate",
+		b.StreamRate > b.SampleRate,
+		"must be less than or equal to the sample rate",
+		"sample_rate",
+	)
 	return v.Error()
 }`,
 				).ToNotContain(

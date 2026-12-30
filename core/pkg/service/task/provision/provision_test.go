@@ -470,7 +470,7 @@ var _ = Describe("Service", func() {
 			},
 		)
 
-		It("Should store no new channel on a task that an older Core stored with a "+
+		It("Should make the channels of a task that an older Core stored with a "+
 			"stream rate above its sample rate", func(ctx SpecContext) {
 			t := readTask(dev, analog("a", "AIN0"))
 			Expect(create(ctx, &t)).To(Succeed())
@@ -494,8 +494,20 @@ var _ = Describe("Service", func() {
 			older(analog("a", "AIN0", entry{"channel": keyAt(t, "a", "channel")}))
 			Expect(apply(ctx, t.Key)).Error().ToNot(HaveOccurred())
 			older(analog("b", "AIN2"))
-			Expect(apply(ctx, t.Key)).Error().To(refusedRates)
-			Expect(countNamed(ctx, id+"_AIN2")).To(BeZero())
+			after := MustSucceed(apply(ctx, t.Key))
+			Expect(retrieveChannel(ctx, keyAt(after, "b", "channel")).Name).
+				To(Equal(id + "_AIN2"))
+			Expect(after.Config).To(SatisfyAll(
+				HaveKeyWithValue("sample_rate", BeNumerically("==", 2)),
+				HaveKeyWithValue("stream_rate", BeNumerically("==", 5)),
+			))
+			Expect(apply(
+				ctx,
+				t.Key,
+				setAt([]entry{analog("c", "AIN4")}, "channels"),
+				setAt(4, "stream_rate"),
+			)).Error().To(refusedRates)
+			Expect(countNamed(ctx, id+"_AIN4")).To(BeZero())
 		})
 
 		It("Should make a new channel for an entry that is added again", func(

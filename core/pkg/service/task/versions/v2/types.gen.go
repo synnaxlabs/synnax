@@ -117,7 +117,12 @@ func (r *ReadConfig) SetDefaults() {
 // field that bounds it. Validate does not check it, since a stored value can break it.
 func (r ReadConfig) ValidateSave() error {
 	v := validate.New()
-	v.Ternary("stream_rate", r.StreamRate > r.SampleRate, "must be less than or equal to the sample rate")
+	v.TernaryLinked(
+		"stream_rate",
+		r.StreamRate > r.SampleRate,
+		"must be less than or equal to the sample rate",
+		"sample_rate",
+	)
 	return v.Error()
 }
 

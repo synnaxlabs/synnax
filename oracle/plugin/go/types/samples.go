@@ -117,8 +117,9 @@ type atMostData struct {
 	Bounds []boundData
 	// Type is the Go type of both fields.
 	Type string
-	// JSONName and Message are the error path and the message of the rule.
-	JSONName, Message string
+	// JSONName and Message are the error path and the message of the rule. JSONMax is
+	// the path of the field that bounds it.
+	JSONName, JSONMax, Message string
 }
 
 // boundData is a condition of the form `value Op Value`.
@@ -167,6 +168,7 @@ func goAtMosts(
 			Bounds:   numberBounds(data, field, bound),
 			Type:     data.resolver.ResolveTypeRef(field.Type, data.ctx),
 			JSONName: field.Name,
+			JSONMax:  bound.Name,
 			Message:  rule.Message(),
 		}
 	})
