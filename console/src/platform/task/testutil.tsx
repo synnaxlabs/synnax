@@ -409,6 +409,39 @@ export const renderInTaskForm = async (
   return { ...result, form: formRef, tabKey };
 };
 
+interface PlanOptions {
+  key: task.Key;
+  /** The config that the answer is about. */
+  config: unknown;
+}
+
+/**
+ * Gives client an answer of the Core with the planned name of each channel path.
+ * @returns the key of the task that the answer is about, for the values of its form.
+ */
+export const planChannelNames = (
+  client: Synnax,
+  names: [deep.Target<channel.Key>, string][],
+  { key = uuid.create(), config = {} }: Partial<PlanOptions> = {},
+): task.Key => {
+  const slots = names.map(([path, name]) => [
+    String(path),
+    {
+      path: String(path).split(deep.SEPARATOR),
+      name,
+      dataType: DataType.FLOAT32,
+      accepts: [DataType.FLOAT32],
+    },
+  ]);
+  client.tasks.channelSlots.set(key, {
+    key,
+    read: 0,
+    config,
+    slots: Object.fromEntries(slots),
+  });
+  return key;
+};
+
 export interface RenderInTaskFormWithClientOptions extends RenderInTaskFormOptions {
   client?: Synnax | null;
 }

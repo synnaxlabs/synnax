@@ -522,6 +522,17 @@ interface Parsed {
  * Creates, reads, deletes, and commands tasks on a Core. Reach it through
  * `client.tasks`. Reads are served from a cache a change stream keeps current.
  */
+/** The last answer of the Core about the channel slots of a task. */
+export interface ChannelSlots {
+  key: Key;
+  /** The number of the read that gave the answer. A read that starts later is higher. */
+  read: number;
+  /** The config that the answer is about. */
+  config: unknown;
+  /** The slots by path, with its segments joined as {@link deep.get} takes them. */
+  slots: Record<string, ChannelSlot>;
+}
+
 export class Client extends query.Retriever<
   typeof retrieveMultiParamsZ,
   Key,
@@ -532,6 +543,12 @@ export class Client extends query.Retriever<
 > {
   /** The task record table; injected into sibling clients at wiring. */
   readonly store: query.Table<Key, Omit<Task, "status">>;
+  /**
+   * The last answer of {@link retrieveChannelSlots} for each task. An edit of the task
+   * keeps it until the next answer, and a delete drops it.
+   */
+  readonly channelSlots: query.Table<Key, ChannelSlots>;
+  private slotReads = 0;
   private readonly cfg: ClientConfig;
   private readonly dispatcher: actions.Controller<Key, Omit<Task, "status">, Action>;
   private readonly pendingCommands = new Map<Key, PendingCommand>();
@@ -551,6 +568,11 @@ export class Client extends query.Retriever<
       equal: (a, b) => deep.equal(a.payload, b.payload),
       fetch: async (keys) => await this.fetchThrough(query.keysRequest(keys)),
       listen: [query.createDeleteListener(DELETE_CHANNEL_NAME, keyZ)],
+    });
+    // The slots show in forms of the tasks, so a failure names the tasks.
+    const channelSlots = cache.createTable<Key, ChannelSlots>({ name: store.name });
+    store.subscribe((event) => {
+      if (event.variant === "delete") channelSlots.evict(event.key);
     });
     // Every write to a task reaches the client as actions, the config hash included.
     const dispatcher = new actions.Controller<Key, Omit<Task, "status">, Action>({
@@ -661,6 +683,7 @@ export class Client extends query.Retriever<
     });
     this.cfg = cfg;
     this.store = store;
+    this.channelSlots = channelSlots;
     this.dispatcher = dispatcher;
     this.holds = new StartHolds({
       openStatuses: this.openStatuses,
@@ -786,13 +809,15 @@ export class Client extends query.Retriever<
 
   /**
    * Reads the places in the config of a stored task that hold the key of a channel.
-   * Each slot carries the name of the channel that the next deploy makes for it, and
-   * the data types that its channel can have. The path of a slot is the path of the
-   * {@link set} that changes it. The Core computes the slots at each call.
-   * @returns the slots, or none when the config is not ready to deploy.
+   * Each slot carries the name of the channel that a deploy makes for it, the data type
+   * of its channel after the next deploy, and the data types that its channel can have.
+   * The path of a slot is the path of the {@link set} that changes it. The Core computes
+   * the slots at each call, and {@link channelSlots} keeps the last answer that has any.
+   * @returns the slots, or none when the config does not name its device yet.
    * @throws {NotFoundError} if no task has the key.
    */
   async retrieveChannelSlots(key: Key): Promise<ChannelSlot[]> {
+    const read = ++this.slotReads;
     const { tasks } = await this.cfg.unary.send(
       "/task/retrieve",
       { where: { key: { eq: key } }, includeChannelSlots: true },
@@ -801,10 +826,21 @@ export class Client extends query.Retriever<
     );
     if (tasks.length === 0) throw new NotFoundError(`task ${key} not found`);
     const [task] = tasks as Payload[];
-    return (task.channelSlots ?? []).map((slot) => ({
+    const slots = (task.channelSlots ?? []).map((slot) => ({
       ...slot,
       path: decodePath(task, slot.path),
     }));
+    // Answers can come out of order, or after the task is deleted.
+    const held = this.channelSlots.get(key);
+    const newest = held == null || held.read < read;
+    if (slots.length > 0 && newest && this.store.has(key))
+      this.channelSlots.set(key, {
+        key,
+        read,
+        config: task.config,
+        slots: Object.fromEntries(slots.map((s) => [s.path.join(deep.SEPARATOR), s])),
+      });
+    return slots;
   }
 
   /**

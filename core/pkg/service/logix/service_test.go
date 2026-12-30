@@ -37,6 +37,7 @@ import (
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // openRack opens a rack service whose embedded rack runs Logix.
@@ -466,18 +467,43 @@ var _ = Describe("Service", func() {
 			}}))
 		})
 
-		It("Should refuse the slots of a task with no controller or no tag", func(
+		It("Should refuse the slots of a task with no controller", func(
 			ctx SpecContext,
 		) {
 			for _, store := range []config.Store{svc.Read, svc.Write} {
 				key := MustSucceed(tasks.Create(ctx, store, msgpack.EncodedJSON{}))
 				Expect(store.Slots(ctx, db, key)).Error().
 					To(MatchError(ContainSubstring("device: choose a controller")))
-				key = MustSucceed(tasks.Create(ctx, store, msgpack.EncodedJSON{
-					"device": plc.Key, "channels": []any{map[string]any{"key": "a"}},
+			}
+		})
+
+		It("Should keep the names of the other entries when one has no tag", func(
+			ctx SpecContext,
+		) {
+			for store, suffix := range map[config.Store]string{
+				svc.Read: "", svc.Write: "_cmd",
+			} {
+				key := MustSucceed(tasks.Create(ctx, store, msgpack.EncodedJSON{
+					"device": plc.Key,
+					"channels": []any{
+						map[string]any{"key": "a"},
+						map[string]any{"key": "b", "disabled": true},
+						map[string]any{"key": "c", "name": "level"},
+						map[string]any{"key": "d", "tag": "Speed"},
+					},
 				}))
-				Expect(store.Slots(ctx, db, key)).Error().
-					To(MatchError(ContainSubstring("channels.0.tag: choose a tag")))
+				found := MustSucceed(store.Slots(ctx, db, key))
+				Expect(found).To(HaveExactElements(
+					HaveField("Name", BeEmpty()),
+					HaveField("Name", BeEmpty()),
+					HaveField("Name", "level"),
+					HaveField("Name", "Speed"+suffix),
+				))
+				Expect(found[0].NotReady).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("channels.0.tag: choose a tag")),
+				))
+				Expect(found[3].NotReady).ToNot(HaveOccurred())
 			}
 		})
 

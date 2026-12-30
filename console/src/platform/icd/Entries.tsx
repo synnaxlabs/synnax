@@ -47,7 +47,6 @@ import {
   addHomeMessages,
   createNumbered,
   numberedName,
-  sourcePrefix,
 } from "@/platform/icd/sources";
 import { initialExpanded } from "@/platform/icd/tree/nodes";
 import { use } from "@/platform/icd/tree/use";
@@ -141,11 +140,9 @@ type MessageProps = Omit<MessageSectionsProps, "format">;
 const messageProps = (
   entry: bus.ReadEntry,
   read: number,
-  prefix: string,
 ): MessageProps => ({
   path: entryPath(entry.key),
   read,
-  prefix,
   sourceLabel: "Arrival time",
 });
 
@@ -238,18 +235,13 @@ const EntryDetails = ({
   );
 };
 
-interface PanesProps extends EntriesProps {
-  /** The escaped name of the device, which starts the names of new channels. */
-  prefix: string;
-}
-
 export interface EntriesProps {
   /** The device of the entries. */
   device: { name: string };
 }
 
 /** The entries as a tree, beside the details of the selected item. */
-const Panes = ({ device, prefix }: PanesProps): ReactElement => {
+const Panes = ({ device }: EntriesProps): ReactElement => {
   const client = Synnax.use();
   const ctx = Form.useContext();
   const handleError = Status.useErrorHandler();
@@ -343,7 +335,6 @@ const Panes = ({ device, prefix }: PanesProps): ReactElement => {
         read={current.read}
         field={current.field}
         format={format}
-        prefix={sourcePrefix(prefix, entries, entry.key)}
         scales={scalesOf(entries)}
         tareable
       />
@@ -354,7 +345,7 @@ const Panes = ({ device, prefix }: PanesProps): ReactElement => {
     details = (
       <MessageDetails
         key={selected[0]}
-        {...messageProps(entry, current.read, sourcePrefix(prefix, entries, entry.key))}
+        {...messageProps(entry, current.read)}
         format={format}
         matchTitle="Values"
         anyLabel="Any value"
@@ -372,7 +363,7 @@ const Panes = ({ device, prefix }: PanesProps): ReactElement => {
         format={format}
         message={
           entry.messages.length === 1
-            ? messageProps(entry, 0, sourcePrefix(prefix, entries, entry.key))
+            ? messageProps(entry, 0)
             : undefined
         }
         onAddField={() => addField(entry.key, 0)}
@@ -424,10 +415,9 @@ const Panes = ({ device, prefix }: PanesProps): ReactElement => {
  */
 export const Entries = ({ device }: EntriesProps): ReactElement => {
   const entries = Form.useFieldValue(ENTRIES);
-  const prefix = channel.escapeInvalidName(device.name);
   return (
     <WithFormats icdKeys={entries.map((e) => e.icd)}>
-      <Panes device={device} prefix={prefix} />
+      <Panes device={device} />
     </WithFormats>
   );
 };

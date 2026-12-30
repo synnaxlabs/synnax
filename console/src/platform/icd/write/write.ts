@@ -36,10 +36,6 @@ const channelBinding = (field: icd.FieldKey): icd.ChannelWriteBinding => ({
   channel: 0,
 });
 
-/** @returns the name that deploying gives the command channel of field after prefix. */
-export const commandName = (prefix: string, { name }: Pick<Field, "name">): string =>
-  `${prefix}_${channel.escapeInvalidName(name)}_cmd`;
-
 const unbindField = (b: icd.WriteBinding): icd.WriteBinding =>
   b.type === "channel" ? { ...b, channel: 0 } : b;
 

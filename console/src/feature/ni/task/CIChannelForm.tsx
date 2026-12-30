@@ -603,9 +603,6 @@ export const CIChannelForm = ({ type, path, channelsPath }: CIChannelFormProps) 
           path={path.channel}
           namePath={path.name}
           rawPath={path.raw}
-          defaultName={
-            device == null ? "" : COUNTER_INPUT.name({ ...value, name: "" }, device)
-          }
         />
       </Form.Section>
       <InputScaling

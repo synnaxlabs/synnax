@@ -76,21 +76,12 @@ const ChannelListItem = ({ itemKey, ...rest }: Task.ChannelListItemProps) => {
   const scalable = isVariableDensityReadChannel(ch)
     ? deep.variant(entry, "type", ch.type)
     : undefined;
-  const defaultName = Task.usePlannedChannelName(
-    entry.channel,
-    dev == null
-      ? undefined
-      : primitive.isNonZero(ch.name)
-        ? ch.name
-        : readChannelName(channel.escapeInvalidName(dev.name), ch),
-  );
   const item = (
     <Task.Views.ListChannelItem
       {...rest}
       itemKey={itemKey}
       path={entry}
       channel={ch.channel}
-      defaultName={defaultName}
       skipped={ch.disabled}
       selectable
     >
@@ -139,8 +130,7 @@ const ChannelListItem = ({ itemKey, ...rest }: Task.ChannelListItemProps) => {
         <Scale.Drawer
           path={scalable.scale}
           rawPath={scalable.raw}
-          channel={ch.channel}
-          defaultName={defaultName ?? ch.name}
+          channelPath={entry.channel}
           channels={path.config.channels}
           tareable
           skipped={ch.disabled}

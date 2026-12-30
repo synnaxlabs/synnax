@@ -871,9 +871,6 @@ export const AIChannelForm = ({ type, path, channelsPath }: AIChannelFormProps) 
           path={path.channel}
           namePath={path.name}
           rawPath={path.raw}
-          defaultName={
-            device == null ? "" : ANALOG_INPUT.name({ ...value, name: "" }, device)
-          }
         />
       </Form.Section>
       <InputScaling

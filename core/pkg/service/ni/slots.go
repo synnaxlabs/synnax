@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -35,30 +36,21 @@ func (s *Service) slotDevices(snap gorp.Snapshot) slotDevices {
 	return slotDevices{svc: s, snap: snap, found: make(map[device.Key]device.Device)}
 }
 
-// retrieve returns the device with key, which entry i of a config uses. It returns a
-// path error on the device of the entry when key is nil.
 func (d slotDevices) retrieve(
 	ctx context.Context,
-	i int,
-	key *device.Key,
+	key device.Key,
 ) (device.Device, error) {
-	if key == nil {
-		return device.Device{}, validate.PathedError(
-			errors.Wrap(validate.ErrValidation, "choose a device"),
-			"channels", strconv.Itoa(i), "device",
-		)
-	}
-	if dev, ok := d.found[*key]; ok {
+	if dev, ok := d.found[key]; ok {
 		return dev, nil
 	}
 	var dev device.Device
 	if err := d.svc.Devices.NewRetrieve().
-		Where(device.MatchKeys(*key)).
+		Where(device.MatchKeys(key)).
 		Entry(&dev).
 		Exec(ctx, d.snap); err != nil {
 		return device.Device{}, err
 	}
-	d.found[*key] = dev
+	d.found[key] = dev
 	return dev, nil
 }
 
@@ -82,7 +74,8 @@ type entry struct {
 
 // slot returns the slot of the channel key ch in field of e. A deploy calls its channel
 // name, or when name is empty, the identifier of the device, the port, and suffix. The
-// slot is unnamed when the device then has no identifier.
+// slot is unnamed when the device then has no identifier, or when a disabled entry has
+// no device.
 func (d slotDevices) slot(
 	ctx context.Context,
 	e entry,
@@ -93,11 +86,16 @@ func (d slotDevices) slot(
 	s := config.EntrySlot(e.key, e.index, field, config.NameField(field))
 	s.Channel, s.Name, s.Disabled = ch, name, e.disabled
 	s.DataType, s.Accepts, s.Converts = e.dataType, e.dataTypes, true
-	// A deploy makes nothing for a disabled entry, so its device can be missing.
-	if e.disabled {
+	s.Entry = e.address
+	if err := config.CheckChosen(e.device, "device"); err != nil {
+		s.NotReady = validate.PathedError(err, "channels", strconv.Itoa(e.index))
 		return s, nil
 	}
-	dev, err := d.retrieve(ctx, e.index, e.device)
+	dev, err := d.retrieve(ctx, *e.device)
+	// A deploy makes nothing for a disabled entry, so its device can be missing.
+	if e.disabled && errors.Is(err, query.ErrNotFound) {
+		return s, nil
+	}
 	if err != nil {
 		return config.Slot{}, err
 	}

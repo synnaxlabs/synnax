@@ -436,8 +436,8 @@ describe("Read", () => {
       fireEvent.pointerOver(screen.getByText(shown), { pointerType: "mouse" });
       expect(await screen.findByText(reason)).toBeTruthy();
     };
-    await screen.findByText("No channel");
-    await expectRefused("No channel", /enter a name for the channel of node/i);
+    await screen.findByText("New channel");
+    await expectRefused("New channel", /enter a name for the channel of node/i);
     await rename("tank.level");
     await expectRefused("tank.level", /must hold a visible character, and no '\.'/);
     const name = uniqueName("tank");

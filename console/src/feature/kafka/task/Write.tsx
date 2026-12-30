@@ -37,16 +37,6 @@ import { Task } from "@/platform/task";
 
 const root = deep.path<Task.Values<WriteSchemas>>();
 
-const commandPrefix = (
-  deviceName: string,
-  { topic, recordKey }: Pick<WriteTarget, "topic" | "recordKey">,
-): string => {
-  const prefix = `${channel.escapeInvalidName(deviceName)}_${channel.escapeInvalidName(topic)}`;
-  return recordKey === ""
-    ? prefix
-    : `${prefix}_${channel.escapeInvalidName(recordKey)}`;
-};
-
 const Properties = () => (
   <>
     <Cluster.Select />
@@ -192,8 +182,6 @@ const Targets = ({ device, selected, onSelect, expanded, onExpand }: TargetsProp
     icd: target.icd,
     message: target.message.message,
     path: root.config.targets[target.key].message,
-    channelName: (field) =>
-      ICD.Write.commandName(commandPrefix(device.name, target), field),
   });
   const { tree, handleSelect, contextMenu, renderItem, pane, currentGroup } =
     ICD.Write.useTree<WriteTarget>({

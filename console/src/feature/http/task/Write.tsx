@@ -62,17 +62,6 @@ const sendsICD = (ep: WriteEndpoint): ep is ICDEndpoint =>
 
 const icdPath = (key: string) => root.config.endpoints[key] as deep.Path<ICDEndpoint>;
 
-/** @returns the prefix of the names of the command channels of an endpoint. */
-const commandPrefix = (
-  server: string,
-  ep: WriteEndpoint,
-  messages: ICD.Messages,
-): string => {
-  const held = heldOf(messages, ep.icd, ep.message);
-  const { path } = Server.requestOf(held, ep.message?.bindings);
-  return channel.escapeInvalidName(server) + channel.escapeInvalidName(path);
-};
-
 /** @returns the name of the ICD of a task named name. */
 const icdName = (name: string): string =>
   name.trim() === "" ? DEFAULT_WRITE_NAME : name;
@@ -259,12 +248,10 @@ const Endpoints = ({
   const treeRef = useRef<HTMLDivElement>(null);
   const messageOf = (ep: WriteEndpoint): ICD.Write.TargetMessage | null => {
     if (!sendsICD(ep)) return null;
-    const prefix = commandPrefix(device.name, ep, messages);
     return {
       icd: ep.icd,
       message: ep.message.message,
       path: icdPath(ep.key).message,
-      channelName: (field) => ICD.Write.commandName(prefix, field),
     };
   };
   const { tree, handleSelect, contextMenu, renderItem, pane } = ICD.Write.useTree({

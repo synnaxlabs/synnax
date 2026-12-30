@@ -10,7 +10,6 @@
 package logix
 
 import (
-	"cmp"
 	"context"
 	"regexp"
 	"slices"
@@ -30,8 +29,7 @@ var programPrefix = regexp.MustCompile(`(?i)^Program:`)
 
 // slot returns the slot of the channel key held in field of ch, the entry i of a
 // config. An entry with no data type takes heldType, the type of that channel, which is
-// empty when unknown. The default name of the channel is the tag and suffix. It returns
-// a path error when ch is enabled and names no tag.
+// empty when unknown. The default name of the channel is the tag and suffix.
 func slot(
 	ch BaseChannel,
 	i int,
@@ -39,25 +37,27 @@ func slot(
 	held channel.Key,
 	heldType telem.DataType,
 	suffix string,
-) (config.Slot, error) {
-	if ch.Tag == "" && !ch.Disabled {
-		return config.Slot{}, validate.PathedError(
-			errors.Wrap(validate.ErrValidation, "choose a tag"),
-			"channels", strconv.Itoa(i), "tag",
-		)
-	}
+) config.Slot {
 	accepts := config.SwitchTypes()
 	// No tag holds text, so the error for such a channel asks for a number.
 	if !slices.Contains(accepts, heldType) {
 		heldType = ""
 	}
-	tag := programPrefix.ReplaceAllString(ch.Tag, "")
 	s := config.EntrySlot(ch.Key, i, field, "name")
 	s.Channel, s.Entry, s.Disabled = held, ch.Tag, ch.Disabled
-	s.Name = cmp.Or(ch.Name, channel.EscapeName(tag)+suffix)
+	s.Name = ch.Name
+	if ch.Tag == "" {
+		s.NotReady = validate.PathedError(
+			errors.Wrap(validate.ErrValidation, "choose a tag"),
+			"channels", strconv.Itoa(i), "tag",
+		)
+	} else if s.Name == "" {
+		tag := programPrefix.ReplaceAllString(ch.Tag, "")
+		s.Name = channel.EscapeName(tag) + suffix
+	}
 	s.DataType = config.EntryType(ch.DataType, heldType)
 	s.Accepts, s.Converts = accepts, true
-	return s, nil
+	return s
 }
 
 // readSlots returns the channel of each input of c, and after it the channel of its raw
@@ -81,12 +81,7 @@ func readSlots(channels *channel.Service) config.SlotsFunc[*ReadConfig] {
 		}
 		slots := make([]config.Slot, 0, len(c.Channels))
 		for i, ch := range c.Channels {
-			s, err := slot(
-				ch.BaseChannel, i, "channel", ch.Channel, held[ch.Channel], "",
-			)
-			if err != nil {
-				return nil, err
-			}
+			s := slot(ch.BaseChannel, i, "channel", ch.Channel, held[ch.Channel], "")
 			if ch.Scale != nil {
 				// The Driver scales a boolean tag too when its channel is a float.
 				s.DataType = telem.Float64T
@@ -112,12 +107,7 @@ func writeSlots(
 	}
 	slots := make([]config.Slot, len(c.Channels))
 	for i, ch := range c.Channels {
-		var err error
-		if slots[i], err = slot(
-			ch.BaseChannel, i, "cmd_channel", ch.CmdChannel, "", "_cmd",
-		); err != nil {
-			return nil, err
-		}
+		slots[i] = slot(ch.BaseChannel, i, "cmd_channel", ch.CmdChannel, "", "_cmd")
 		slots[i].Exclusive = true
 	}
 	return slots, nil

@@ -44,7 +44,6 @@ import {
   addHomeMessages,
   createNumbered,
   removeMade,
-  sourcePrefix,
 } from "@/platform/icd/sources";
 import { SpanField } from "@/platform/icd/SpanField";
 import { Write } from "@/platform/icd/write";
@@ -209,13 +208,8 @@ export interface TargetsProps {
   device: { name: string };
 }
 
-interface PanesProps extends TargetsProps {
-  /** The escaped name of the device, which starts the names of new channels. */
-  prefix: string;
-}
-
 /** The targets as a tree, beside the details of the selected item. */
-const Panes = ({ device, prefix }: PanesProps): ReactElement => {
+const Panes = ({ device }: TargetsProps): ReactElement => {
   const client = Synnax.use();
   const ctx = Form.useContext();
   const handleError = Status.useErrorHandler();
@@ -230,11 +224,6 @@ const Panes = ({ device, prefix }: PanesProps): ReactElement => {
     icd: target.icd,
     message: target.message.message,
     path: TARGETS[target.key].message,
-    channelName: (field) =>
-      Write.commandName(
-        sourcePrefix(prefix, ctx.get(TARGETS).value, target.key),
-        field,
-      ),
   });
   const { tree, handleSelect, contextMenu, renderItem, pane } = Write.useTree({
     path: TARGETS,
@@ -335,7 +324,7 @@ export const Targets = ({ device }: TargetsProps): ReactElement => {
   const targets = Form.useFieldValue(TARGETS);
   return (
     <WithFormats icdKeys={targets.map(({ icd }) => icd)}>
-      <Panes device={device} prefix={channel.escapeInvalidName(device.name)} />
+      <Panes device={device} />
     </WithFormats>
   );
 };

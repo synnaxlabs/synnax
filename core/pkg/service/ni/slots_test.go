@@ -12,7 +12,9 @@ package ni_test
 import (
 	"context"
 	"maps"
+	"strconv"
 
+	"github.com/google/uuid"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
@@ -271,19 +273,43 @@ var _ = Describe("Slots", func() {
 		))
 	})
 
-	It("Should refuse an enabled entry with no device", func(ctx SpecContext) {
-		Expect(slots(ctx, svc.DigitalRead, map[string]any{
-			"key": "a", "device": nil,
-		})).Error().To(MatchError(
-			ContainSubstring("channels.0.device: choose a device"),
+	It("Should keep the names of the other entries when one has no device", func(
+		ctx SpecContext,
+	) {
+		found := MustSucceed(slots(ctx, svc.DigitalRead,
+			map[string]any{"key": "a"},
+			map[string]any{"key": "b", "name": "door"},
+			map[string]any{"key": "c", "device": stand.Key.String(), "line": 3},
 		))
+		Expect(found).To(HaveLen(3))
+		for i, name := range []string{"", "door"} {
+			Expect(found[i].Name).To(Equal(name))
+			Expect(found[i].NotReady).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"channels."+strconv.Itoa(i)+".device: choose a device",
+				)),
+			))
+		}
+		Expect(found[2].Name).To(Equal("stand_di_0_3"))
+		Expect(found[2].NotReady).ToNot(HaveOccurred())
 	})
 
-	It("Should need no device for a disabled entry", func(ctx SpecContext) {
-		found := MustSucceed(slots(ctx, svc.DigitalRead, map[string]any{
-			"key": "a", "device": nil, "disabled": true,
-		}))
-		Expect(found).To(HaveLen(1))
-		Expect(found[0].Disabled).To(BeTrue())
+	It("Should name a disabled entry when its device is there", func(ctx SpecContext) {
+		found := MustSucceed(slots(ctx, svc.DigitalRead,
+			map[string]any{"key": "a", "disabled": true},
+			map[string]any{
+				"key": "b", "disabled": true, "device": uuid.New().String(),
+			},
+			map[string]any{
+				"key": "c", "disabled": true, "device": stand.Key.String(), "line": 3,
+			},
+		))
+		Expect(found).To(HaveExactElements(
+			HaveField("Name", BeEmpty()),
+			HaveField("Name", BeEmpty()),
+			HaveField("Name", "stand_di_0_3"),
+		))
+		Expect(found).To(HaveEach(HaveField("Disabled", BeTrue())))
 	})
 })

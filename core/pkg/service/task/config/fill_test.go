@@ -210,10 +210,10 @@ var _ = Describe("Slot", func() {
 
 	It("Should put the error of a config that names no device on its field", func() {
 		var key *string
-		Expect(config.CheckChosen(key, "server")).To(MatchError(SatisfyAll(
+		Expect(config.CheckChosen(key, "server")).To(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("device: choose a server")),
-		)))
+		))
 		Expect(config.CheckChosen(new("a"), "server")).To(Succeed())
 	})
 

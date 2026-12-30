@@ -46,7 +46,7 @@ import {
   type ShapePick,
   type TopicPick,
 } from "@/feature/mqtt/task/discover/Topics";
-import { createSparkplugEntry, namePrefix } from "@/feature/mqtt/task/entries";
+import { createSparkplugEntry } from "@/feature/mqtt/task/entries";
 import { EntryItem, EntryLabel } from "@/feature/mqtt/task/EntryLabel";
 import type { Leaf } from "@/feature/mqtt/task/leaves";
 import { QoSField } from "@/feature/mqtt/task/QoSField";
@@ -726,22 +726,6 @@ const SourceItem = (props: Tree.ItemRenderProps<string>) => (
   />
 );
 
-/** @returns the props that the panels of a message of a topic share. */
-const useMessageProps = (
-  device: mqtt.broker.Broker,
-  path: deep.Path<PlainReadEntry>,
-  read: number,
-): Omit<ICD.MessageSectionsProps, "format"> => {
-  const topic = PForm.useFieldValue(path.topic);
-  const prefix = namePrefix(device.name, topic);
-  return {
-    path,
-    read,
-    prefix,
-    sourceLabel: "Arrival time",
-  };
-};
-
 interface MessagePanelProps {
   path: deep.Path<PlainReadEntry>;
   /** The index of the message in the topic's reads. */
@@ -751,8 +735,12 @@ interface MessagePanelProps {
 }
 
 const MessageSections = ({ device, path, read, format }: MessagePanelProps) => {
-  const props = useMessageProps(device, path, read);
-  return <ICD.MessageSections {...props} format={format} />;
+  return <ICD.MessageSections
+      path={path}
+      read={read}
+      sourceLabel="Arrival time"
+      format={format}
+    />;
 };
 
 interface MessageDetailsProps extends MessagePanelProps {
@@ -766,10 +754,11 @@ const MessageDetails = ({
   format,
   onAddField,
 }: MessageDetailsProps) => {
-  const props = useMessageProps(device, path, read);
   return (
     <ICD.MessageDetails
-      {...props}
+      path={path}
+      read={read}
+      sourceLabel="Arrival time"
       format={format}
       matchTitle="Documents"
       anyLabel="Any document"
@@ -806,9 +795,8 @@ const FieldDetails = ({ device, lastPayload, ...rest }: FieldDetailsProps) => {
     optional: true,
     ctx: rest.format,
   });
-  const prefix = namePrefix(device.name, topic);
   return (
-    <ICD.FieldDetails {...rest} prefix={prefix}>
+    <ICD.FieldDetails {...rest}>
       {lastPayload != null && read != null && read.format !== "json" && (
         <LastPayload
           state={lastPayload}
@@ -928,9 +916,6 @@ interface TagDetailsProps {
 const TagDetails: FC<TagDetailsProps> = ({ path, device }) => {
   const entry = PForm.useFieldValue(path);
   const entries = PForm.useFieldValue(root.config.entries);
-  const defaultName = sparkplugChannelName(device.name, entry);
-  const name = entry.name === "" ? defaultName : entry.name;
-  const planned = Task.usePlannedChannelName(path.channel, name);
   return (
     <Flex.Box y grow empty className={CSS.BE("details", "form")}>
       <PForm.Sections>
@@ -942,7 +927,6 @@ const TagDetails: FC<TagDetailsProps> = ({ path, device }) => {
             path={path.channel}
             namePath={path.name}
             rawPath={path.raw}
-            defaultName={defaultName}
             skipped={entry.disabled}
           />
           <Task.Payload.DataTypeField
@@ -956,8 +940,7 @@ const TagDetails: FC<TagDetailsProps> = ({ path, device }) => {
           <Scale.Section
             path={path.scale}
             rawPath={path.raw}
-            channel={entry.channel}
-            defaultName={planned}
+            channelPath={path.channel}
             scales={scalesOf(entries)}
             dataTypePath={entry.channel === 0 ? path.dataType : undefined}
           />

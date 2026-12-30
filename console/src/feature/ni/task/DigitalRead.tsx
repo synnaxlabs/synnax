@@ -45,18 +45,12 @@ const Properties = () => (
 const ChannelListItem = ({ itemKey, ...rest }: Task.ChannelListItemProps) => {
   const entry = root.config.channels[itemKey];
   const ch = PForm.useFieldValue(entry);
-  const device = useChannelDevice(entry);
-  const defaultName = Task.usePlannedChannelName(
-    entry.channel,
-    device == null ? undefined : digitalInputName(ch, device),
-  );
   return (
     <Task.Views.ListChannelItem
       {...rest}
       itemKey={itemKey}
       path={entry}
       channel={ch.channel}
-      defaultName={defaultName}
       skipped={ch.disabled}
       selectable
     >

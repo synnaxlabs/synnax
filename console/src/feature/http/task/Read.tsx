@@ -77,10 +77,6 @@ const Properties = () => (
   </>
 );
 
-/** @returns the prefix of the channel names that deploying creates for a path. */
-const endpointPrefix = (deviceName: string, path: string): string =>
-  channel.escapeInvalidName(deviceName) + channel.escapeInvalidName(path);
-
 const READ_METHODS: readonly xhttp.Method[] = ["GET", "POST"];
 
 interface RequestSectionProps extends PropsWithChildren {
@@ -134,15 +130,6 @@ const requestMessage = (
 const icdName = (name: string): string =>
   name.trim() === "" ? DEFAULT_READ_NAME : name;
 
-/** @returns the prefix of the channel names of the messages of an endpoint. */
-const usePrefix = (deviceName: string, path: deep.Path<ICDEndpoint>): string => {
-  const icdKey = PForm.useFieldValue(path.icd);
-  const write = PForm.useFieldValue(path.request, { optional: true });
-  const message = ICD.useMessage(icdKey, write?.message ?? "");
-  const { path: sent } = Server.requestOf(message ?? undefined, write?.bindings);
-  return endpointPrefix(deviceName, sent);
-};
-
 const MessageMark = ({ itemKey }: { itemKey: string }) => {
   const path = icdPath(itemKey);
   const icdKey = PForm.useFieldValue(path.icd, { optional: true });
@@ -172,21 +159,6 @@ const SourceItem = (props: Tree.ItemRenderProps<string>) => {
   );
 };
 
-/** @returns the props that the panels of a message of an endpoint share. */
-const useMessageProps = (
-  device: http.server.Server,
-  path: deep.Path<ICDEndpoint>,
-  read: number,
-): Omit<ICD.MessageSectionsProps, "format"> => {
-  const prefix = usePrefix(device.name, path);
-  return {
-    path,
-    read,
-    prefix,
-    sourceLabel: "Poll time",
-  };
-};
-
 interface MessagePanelProps {
   path: deep.Path<ICDEndpoint>;
   /** The index of the message in the endpoint's reads. */
@@ -196,8 +168,12 @@ interface MessagePanelProps {
 }
 
 const MessageSections = ({ device, path, read, format }: MessagePanelProps) => {
-  const props = useMessageProps(device, path, read);
-  return <ICD.MessageSections {...props} format={format} />;
+  return <ICD.MessageSections
+      path={path}
+      read={read}
+      sourceLabel="Poll time"
+      format={format}
+    />;
 };
 
 interface MessageDetailsProps extends MessagePanelProps {
@@ -211,10 +187,11 @@ const MessageDetails = ({
   format,
   onAddField,
 }: MessageDetailsProps) => {
-  const props = useMessageProps(device, path, read);
   return (
     <ICD.MessageDetails
-      {...props}
+      path={path}
+      read={read}
+      sourceLabel="Poll time"
       format={format}
       matchTitle="Responses"
       anyLabel="Any response"
@@ -227,8 +204,7 @@ interface FieldDetailsProps
   extends MessagePanelProps, Pick<ICD.FieldDetailsProps, "field" | "scales"> {}
 
 const FieldDetails = ({ device, ...rest }: FieldDetailsProps) => {
-  const prefix = usePrefix(device.name, rest.path);
-  return <ICD.FieldDetails {...rest} prefix={prefix} tareable />;
+  return <ICD.FieldDetails {...rest} tareable />;
 };
 
 interface EndpointDetailsProps {

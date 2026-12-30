@@ -19,17 +19,6 @@ import {
 } from "@/platform/icd/Formats";
 import { mostRead } from "@/platform/icd/read";
 
-/**
- * @param device - The escaped name of the device.
- * @returns the start of the channel names of the entry or target with key, such as
- * `port_2`: the device and the position of the source in sources, from 1.
- */
-export const sourcePrefix = (
-  device: string,
-  sources: record.Keyed<string>[],
-  key: string,
-): string => `${device}_${sources.findIndex((s) => s.key === key) + 1}`;
-
 /** @returns a name like "Message 2" that no message in held has. */
 export const numberedName = (held: icd.Message[]): string => {
   const names = new Set(held.map(({ name }) => name));

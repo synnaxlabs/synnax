@@ -18,10 +18,6 @@ import {
 } from "@/feature/mqtt/task/sparkplug";
 import type { SparkplugReadEntry, SparkplugTag } from "@/feature/mqtt/task/types";
 
-/** The prefix configure gives the channels of a topic's fields. */
-export const namePrefix = (devName: string, topic: string): string =>
-  `${channel.escapeInvalidName(devName)}_${channel.escapeInvalidName(topic)}`;
-
 export const createSparkplugEntry = (tag?: SparkplugTag): SparkplugReadEntry => {
   const entry = mqtt.sparkplugReadEntryZ.parse({ type: "sparkplug" });
   if (tag == null) return entry;

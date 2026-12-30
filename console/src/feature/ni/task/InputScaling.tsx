@@ -26,7 +26,7 @@ interface InputChannel extends Task.Channel {
 
 export interface InputScalingProps<C extends InputChannel> {
   /** The path of the input. */
-  path: deep.Target<C>;
+  path: deep.Path<C>;
   /** The path of the input's scale. */
   scalePath: deep.Target<scale.Key | undefined>;
   /** The path of the input's raw readings. */
@@ -58,8 +58,7 @@ export const InputScaling = <C extends InputChannel>({
     <Scale.Section
       path={scalePath}
       rawPath={rawPath}
-      channel={channel.channel}
-      defaultName={device == null ? channel.name : kind.name(channel, device)}
+      channelPath={path.channel}
       unit={unitOf(channel)}
       range={rangeOf(channel)}
       scales={scales}

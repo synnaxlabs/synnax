@@ -51,17 +51,19 @@ func (s *Service) readSlots(
 		Exec(ctx, snap); err != nil {
 		return nil, err
 	}
-	if c.Path == "" {
-		return nil, validate.PathedError(
-			errors.Wrap(validate.ErrValidation, "enter the path of a stream"), "path",
-		)
-	}
 	// Accepts cannot say that the slot needs a channel that stores its samples.
 	if err := s.checkReferences(ctx, snap, c); err != nil {
 		return nil, err
 	}
+	var notReady error
+	if c.Path == "" {
+		notReady = validate.PathedError(
+			errors.Wrap(validate.ErrValidation, "enter the path of a stream"), "path",
+		)
+	}
 	return []config.Slot{{
 		Name:     channel.EscapeName(cam.Name) + "_video",
+		NotReady: notReady,
 		DataType: telem.VideoT,
 		Accepts:  []telem.DataType{telem.VideoT},
 		Path:     []string{"channel"},

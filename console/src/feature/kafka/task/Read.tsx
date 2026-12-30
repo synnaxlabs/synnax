@@ -144,25 +144,6 @@ const topicMessageName = (topic: string, recordKey: string): string => {
   return recordKey === "" ? topic : `${topic} ${recordKey}`;
 };
 
-/** The prefix of the names of the channels that deploying creates for a record. */
-const recordPrefix = (deviceName: string, topic: string, recordKey: string): string => {
-  const prefix = `${channel.escapeInvalidName(deviceName)}_${channel.escapeInvalidName(topic)}`;
-  return recordKey === ""
-    ? prefix
-    : `${prefix}_${channel.escapeInvalidName(recordKey)}`;
-};
-
-/** @returns the prefix of the channel names of a record, current with its key. */
-const usePrefix = (
-  deviceName: string,
-  topicKey: string,
-  path: deep.Path<ReadRecord>,
-): string => {
-  const topic = PForm.useFieldValue(topicPath(topicKey).name);
-  const recordKey = PForm.useFieldValue(path.recordKey);
-  return recordPrefix(deviceName, topic, recordKey);
-};
-
 const TopicItem = (props: Tree.ItemRenderProps<string>) => {
   const path = topicPath(props.itemKey);
   const name = PForm.useFieldValue(path.name, { optional: true });
@@ -203,22 +184,6 @@ const RecordItem = (props: Tree.ItemRenderProps<string>) => {
   );
 };
 
-/** @returns the props that the panels of a message of a record share. */
-const useMessageProps = (
-  device: kafka.cluster.Cluster,
-  topic: string,
-  path: deep.Path<ReadRecord>,
-  read: number,
-): Omit<ICD.MessageSectionsProps, "format"> => {
-  const prefix = usePrefix(device.name, topic, path);
-  return {
-    path,
-    read,
-    prefix,
-    sourceLabel: "Kafka timestamp",
-  };
-};
-
 interface MessagePanelProps {
   /** The key of the topic of the record. */
   topic: string;
@@ -230,8 +195,12 @@ interface MessagePanelProps {
 }
 
 const MessageSections = ({ device, topic, path, read, format }: MessagePanelProps) => {
-  const props = useMessageProps(device, topic, path, read);
-  return <ICD.MessageSections {...props} format={format} />;
+  return <ICD.MessageSections
+      path={path}
+      read={read}
+      sourceLabel="Kafka timestamp"
+      format={format}
+    />;
 };
 
 interface MessageDetailsProps extends MessagePanelProps {
@@ -246,10 +215,11 @@ const MessageDetails = ({
   format,
   onAddField,
 }: MessageDetailsProps) => {
-  const props = useMessageProps(device, topic, path, read);
   return (
     <ICD.MessageDetails
-      {...props}
+      path={path}
+      read={read}
+      sourceLabel="Kafka timestamp"
       format={format}
       matchTitle="Values"
       anyLabel="Any value"
@@ -304,7 +274,6 @@ interface FieldDetailsProps
 }
 
 const FieldDetails = ({ device, topic, lastPayload, ...rest }: FieldDetailsProps) => {
-  const prefix = usePrefix(device.name, topic, rest.path);
   const name = PForm.useFieldValue(topicPath(topic).name);
   const recordKey = PForm.useFieldValue(rest.path.recordKey);
   const siblings = PForm.useFieldValue(topicPath(topic).records);
@@ -314,7 +283,7 @@ const FieldDetails = ({ device, topic, lastPayload, ...rest }: FieldDetailsProps
     ctx: rest.format,
   });
   return (
-    <ICD.FieldDetails {...rest} prefix={prefix}>
+    <ICD.FieldDetails {...rest}>
       {lastPayload != null && read != null && read.format !== "json" && (
         <LastPayload
           state={lastPayload}

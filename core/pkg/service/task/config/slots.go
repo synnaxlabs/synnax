@@ -47,6 +47,10 @@ type Slot struct {
 	// NamePosition is the path of the field that stores Name, in the form of Position.
 	// An error about the name goes there. It is empty when the config stores no name.
 	NamePosition []string
+	// NotReady is the error of a deploy while the entry lacks what the task needs to
+	// run, such as its device, whether or not the slot holds a channel. A deploy
+	// ignores it when Disabled is set.
+	NotReady error
 	// Unnamed is the error of a deploy that must make a channel for the slot while the
 	// integration has no name for it. It is nil when Name is set.
 	Unnamed error
@@ -60,8 +64,7 @@ type Slot struct {
 	// path of a validation error has it.
 	Position []string
 	// Accepts holds the data types that a channel of the slot may have. Misfit says
-	// what
-	// a deploy does with a channel of another type.
+	// what a deploy does with a channel of another type.
 	Accepts []telem.DataType
 	// Converts is whether a channel of any number type works in the slot, because the
 	// Driver converts its samples. A deploy then keeps a virtual channel of a number

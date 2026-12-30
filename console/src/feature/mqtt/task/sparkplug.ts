@@ -24,10 +24,6 @@ const levels = ({ group, edgeNode, device, tag }: SparkplugTagID): string[] => [
   tag,
 ];
 
-/** @returns the name prefix of the channels that a configure creates for a tag. */
-export const sparkplugChannelName = (deviceName: string, id: SparkplugTagID): string =>
-  channel.escapeInvalidName([deviceName, ...levels(id)].join("_"));
-
 const DATA_TYPES: Record<SparkplugDataType, string> = {
   int8: "int8",
   int16: "int16",

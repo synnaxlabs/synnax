@@ -62,15 +62,6 @@ const ChannelListItem = (props: Task.ChannelListItemProps) => {
   const entry = path.config.channels[itemKey];
   const ch = PForm.useFieldValue(entry);
   const { data: slave } = useRetrieve(ch.device == null ? null : { key: ch.device });
-  const defaultName = Task.usePlannedChannelName(
-    entry.channel,
-    slave != null &&
-      Device.isConfigured(slave) &&
-      hasEntry(ch) &&
-      entryAt(slave.pdos.inputs, ch) != null
-      ? readChannelName(slave, ch)
-      : undefined,
-  );
   return (
     <Task.Views.ListAndDetailsChannelItem
       {...props}
@@ -78,7 +69,6 @@ const ChannelListItem = (props: Task.ChannelListItemProps) => {
       port={<PortLabel ch={ch} entries={slave?.pdos.inputs ?? []} />}
       path={entry}
       channel={ch.channel}
-      defaultName={defaultName}
       skipped={ch.disabled}
       warned={!ch.disabled && slave != null && Device.needsSetup(slave)}
       portMaxChars={20}

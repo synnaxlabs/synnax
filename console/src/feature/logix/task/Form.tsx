@@ -147,11 +147,6 @@ export const createForm = <C extends Channel>({
     const channel = Form.useFieldValue<C>(entry);
     const key = side.get(channel);
     const { scale }: Scale.TypedInput = channel;
-    const tagName = channel.tag === "" ? undefined : newChannelName(channel.tag, side);
-    const defaultName = Task.usePlannedChannelName(
-      side.path(entry),
-      primitive.isNonZero(channel.name) ? channel.name : tagName,
-    );
     const [open, setOpen] = useState(false);
     const paths = Scale.shows(channel) ? getScaling?.(entry) : undefined;
     const item = (
@@ -161,7 +156,6 @@ export const createForm = <C extends Channel>({
         path={entry}
         cmdPath={side.commands ? side.path(entry) : undefined}
         channel={key}
-        defaultName={defaultName}
         skipped={channel.disabled}
         selectable
       >
@@ -187,8 +181,7 @@ export const createForm = <C extends Channel>({
           <Scale.Drawer
             {...paths}
             channels={path}
-            channel={key}
-            defaultName={defaultName ?? ""}
+            channelPath={side.path(entry)}
             tareable={tareable}
             skipped={channel.disabled}
             dataTypePath={key === 0 ? fields.dataType : undefined}

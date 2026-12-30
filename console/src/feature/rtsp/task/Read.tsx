@@ -27,9 +27,6 @@ import { Task } from "@/platform/task";
 
 const path = deep.path<Task.Values<ReadSchemas>>();
 
-const newChannelName = (camera: rtsp.camera.Camera): string =>
-  `${channel.escapeInvalidName(camera.name)}_video`;
-
 const Properties = (): ReactElement => (
   <>
     <Camera.Select />
@@ -43,10 +40,10 @@ interface ContentProps {
 
 const Content = ({ device: camera }: ContentProps): ReactElement => {
   const isNew = PForm.useFieldValue(path.config.channel) === 0;
-  const name = Task.usePlannedChannelName(path.config.channel, newChannelName(camera));
+  const name = Task.usePlannedChannelName(path.config.channel);
   const savingDisabled = PForm.useFieldValue(path.config.dataSavingDisabled);
   const help = [
-    isNew ? `Deploying the task creates ${name}.` : "",
+    isNew ? `Deploying the task creates ${name ?? "the channel"}.` : "",
     savingDisabled ? "" : "Saving 10 Mbit/s of video fills about 108 GB a day.",
   ].filter(primitive.isNonZero);
   return (

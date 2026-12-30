@@ -60,33 +60,11 @@ const COLUMNS: List.Column[] = [
 
 // Auto-generated channel names keep the released type spellings, so channels created
 // before the labels were renamed keep matching.
-const NAME_TYPES: Record<WriteChannelType, string> = {
-  coil: "coil_output",
-  holding_register: "holding_register_output",
-  holding_register_bit: "holding_register_bit_output",
-};
-
-const commandName = (deviceName: string, channel: WriteChannel) => {
-  let s = `${deviceName}_${NAME_TYPES[channel.type]}_${channel.address}`;
-  if (channel.type === "holding_register")
-    s += `_${new DataType(channel.dataType).toString(true)}`;
-  if (channel.type === "holding_register_bit") s += `_${channel.bit}`;
-  return `${s}_cmd`;
-};
-
 const ChannelListItem = ({ itemKey, ...rest }: Task.ChannelListItemProps) => {
   const entry = path.config.channels[itemKey];
   const ch = PForm.useFieldValue(entry);
   const dev = Server.useFromConfig();
   const overlapping = useOverlaps(path.config.channels, itemKey);
-  const defaultName = Task.usePlannedChannelName(
-    entry.channel,
-    dev == null
-      ? undefined
-      : primitive.isNonZero(ch.name)
-        ? ch.name
-        : commandName(channel.escapeInvalidName(dev.name), ch),
-  );
   return (
     <Task.Views.ListChannelItem
       {...rest}
@@ -94,7 +72,6 @@ const ChannelListItem = ({ itemKey, ...rest }: Task.ChannelListItemProps) => {
       path={entry}
       cmdPath={entry.channel}
       channel={ch.channel}
-      defaultName={defaultName}
       skipped={ch.disabled}
       selectable
     >

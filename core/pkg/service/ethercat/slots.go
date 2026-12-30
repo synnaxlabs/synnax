@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -76,37 +77,37 @@ func (s *Service) slotSlaves(snap gorp.Snapshot) slotSlaves {
 	return slotSlaves{svc: s, snap: snap, found: make(map[slave.Key]slave.Slave)}
 }
 
-// retrieve returns the slave of e. It returns a path error when e names no slave or no
-// PDO entry.
-func (r slotSlaves) retrieve(ctx context.Context, e slotEntry) (slave.Slave, error) {
-	fail := func(field, message string) (slave.Slave, error) {
-		return slave.Slave{}, validate.PathedError(
-			errors.Wrap(validate.ErrValidation, message),
-			"channels", strconv.Itoa(e.position), field,
-		)
-	}
-	if e.slave == nil {
-		return fail("device", "choose a slave")
-	}
-	if e.index == 0 || e.dataType == nil {
-		return fail("index", "choose a PDO entry")
-	}
-	s, ok := r.found[*e.slave]
+func (r slotSlaves) retrieve(ctx context.Context, key slave.Key) (slave.Slave, error) {
+	s, ok := r.found[key]
 	if !ok {
 		if err := r.svc.Slaves.NewRetrieve().
-			Where(slave.MatchKeys(*e.slave)).
+			Where(slave.MatchKeys(key)).
 			Entry(&s).
 			Exec(ctx, r.snap); err != nil {
 			return slave.Slave{}, err
 		}
-		r.found[*e.slave] = s
+		r.found[key] = s
 	}
 	return s, nil
 }
 
+// checkReady returns a path error when e names no slave or no PDO entry.
+func (e slotEntry) checkReady() error {
+	if err := config.CheckChosen(e.slave, "slave"); err != nil {
+		return validate.PathedError(err, "channels", strconv.Itoa(e.position))
+	}
+	if e.index == 0 || e.dataType == nil {
+		return validate.PathedError(
+			errors.Wrap(validate.ErrValidation, "choose a PDO entry"),
+			"channels", strconv.Itoa(e.position), "index",
+		)
+	}
+	return nil
+}
+
 // slot returns the slot of the channel key held in field of e. A deploy calls its
 // channel name, or when name is empty, what defaultName returns for the slave. The slot
-// is unnamed when the slave then has no identifier.
+// is unnamed when the slave then has no identifier, or when a disabled entry has none.
 func (r slotSlaves) slot(
 	ctx context.Context,
 	e slotEntry,
@@ -118,15 +119,19 @@ func (r slotSlaves) slot(
 	s := config.EntrySlot(e.key, e.position, field, config.NameField(field))
 	s.Channel, s.Name, s.Disabled = held, name, e.disabled
 	s.DataType, s.Accepts, s.Converts = lo.FromPtr(e.dataType), e.dataTypes, true
-	// A deploy makes nothing for a disabled entry, so its slave can be missing.
-	if e.disabled {
+	s.Entry = entryAddress(e.index, e.subIndex)
+	if s.NotReady = e.checkReady(); s.NotReady != nil {
 		return s, nil
 	}
-	sl, err := r.retrieve(ctx, e)
+	sl, err := r.retrieve(ctx, *e.slave)
+	// A deploy makes nothing for a disabled entry, so its slave can be missing.
+	if e.disabled && errors.Is(err, query.ErrNotFound) {
+		return s, nil
+	}
 	if err != nil {
 		return config.Slot{}, err
 	}
-	s.Entry = entryAddress(e.index, e.subIndex) + " of " + sl.Name
+	s.Entry += " of " + sl.Name
 	if name != "" {
 		return s, nil
 	}
