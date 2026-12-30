@@ -83,6 +83,7 @@ const Steps = ({ height }: { height: number }): ReactElement => {
 
 /** Pauses each motion at its start, so a spec can read any moment of it. */
 const holdMotion = (): (() => Animation[]) => {
+  // eslint-disable-next-line @typescript-eslint/unbound-method -- has its element
   const { animate } = Element.prototype;
   const moves: Animation[] = [];
   const spy = vi.spyOn(Element.prototype, "animate").mockImplementation(function (
@@ -115,7 +116,7 @@ const topOf = (name: string): number =>
 
 const heightOf = (): number => surfaceOf().getBoundingClientRect().height;
 
-/** Opens a modal, waits until it has entered, and calls fn with the motions it starts. */
+/** Opens a modal, waits until it entered, and calls fn with the motions it starts. */
 const withModal = async (
   content: ReactElement,
   fn: (moves: () => Animation[]) => Promise<void>,
