@@ -65,6 +65,7 @@ export const LoginField = ({
       defaultName={`${name} password`}
       rack={rack}
       padHelpText={false}
+      required={!allowNone}
       allowNone={allowNone}
     />
   </Layout>
