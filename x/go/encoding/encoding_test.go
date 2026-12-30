@@ -33,6 +33,16 @@ var _ = DescribeTable("TrimBOM",
 	Entry("Should keep the mark of UTF-16", "\xff\xfet\x00", "\xff\xfet\x00"),
 )
 
+var _ = DescribeTable("RemoveBOMs",
+	func(text, expected string) {
+		Expect(encoding.RemoveBOMs([]byte(text))).To(BeEquivalentTo(expected))
+	},
+	Entry("Should keep text with no mark", "text", "text"),
+	Entry("Should drop a mark at the start", "\ufefftext", "text"),
+	Entry("Should drop a mark in the middle", "a\n\ufeffb", "a\nb"),
+	Entry("Should keep part of a mark", "a\xef\xbbb", "a\xef\xbbb"),
+)
+
 var _ = Describe("SugarDecodingError", func() {
 	It("Should return nil for a nil base error", func() {
 		Expect(encoding.SugarDecodingError(new(int), nil)).To(Succeed())

@@ -27,6 +27,7 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
+	"github.com/synnaxlabs/x/encoding"
 	xpem "github.com/synnaxlabs/x/encoding/pem"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
@@ -52,7 +53,7 @@ func parseChain(text string) (string, *x509.Certificate, error) {
 	var (
 		out           bytes.Buffer
 		leaf          *x509.Certificate
-		data          = removeBOMs([]byte(text))
+		data          = encoding.RemoveBOMs([]byte(text))
 		blocks, whole = xpem.DecodeAll(data)
 	)
 	for _, block := range blocks {
@@ -96,12 +97,6 @@ func parseChain(text string) (string, *x509.Certificate, error) {
 	return out.String(), leaf, nil
 }
 
-// removeBOMs removes each byte order mark of data. Files that are joined can leave one
-// before any block, and pem.Decode does not find a block after a mark on its line.
-func removeBOMs(data []byte) []byte {
-	return bytes.ReplaceAll(data, []byte("\ufeff"), nil)
-}
-
 // ParseDetails returns the details of the leaf of the certificate chain in data. data
 // is DER when it starts as a DER certificate does, with a SEQUENCE and a long-form
 // length. Other data is PEM when it holds a CERTIFICATE block, else DER. The leaf is
@@ -115,7 +110,7 @@ func ParseDetails(data []byte) (Details, error) {
 		}
 		return newDetails(leaf), nil
 	}
-	data = removeBOMs(data)
+	data = encoding.RemoveBOMs(data)
 	blocks, whole := xpem.DecodeAll(data)
 	if !whole {
 		return Details{}, pemError(damagedCertificate)

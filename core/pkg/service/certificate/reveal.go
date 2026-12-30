@@ -18,6 +18,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	"github.com/synnaxlabs/x/encoding"
 	xpem "github.com/synnaxlabs/x/encoding/pem"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
@@ -144,7 +145,7 @@ func readChainFile(path string) ([]byte, error) {
 		return derChain(path, data)
 	}
 	var chain []byte
-	blocks, whole := xpem.DecodeAll(removeBOMs(data))
+	blocks, whole := xpem.DecodeAll(encoding.RemoveBOMs(data))
 	for _, block := range blocks {
 		if block.Type == "CERTIFICATE" {
 			chain = append(chain, pem.EncodeToMemory(

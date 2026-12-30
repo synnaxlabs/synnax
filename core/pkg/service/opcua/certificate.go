@@ -74,7 +74,7 @@ func migrateServerCertificate(
 // it is when a broken block comes before the first of them, as the next certificate
 // must not take the place of a broken leaf.
 func dropBrokenBlocks(text string) (string, error) {
-	data := encoding.TrimBOM([]byte(text))
+	data := encoding.RemoveBOMs([]byte(text))
 	_, rest := pem.Decode(data)
 	if _, whole := xpem.DecodeAll(data[:len(data)-len(rest)]); !whole {
 		return text, nil
