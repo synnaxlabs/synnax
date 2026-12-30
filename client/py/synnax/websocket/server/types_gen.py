@@ -11,14 +11,14 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal, TypeAlias, TypedDict, override as _override
+from typing import Any, Literal, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from synnax import (
-    channel as channel_,
     group as group_,
+    project as project_,
     rack as rack_,
     status as status_,
     tls,
@@ -34,29 +34,6 @@ ORDER_FIELD_NAME: Literal["name"] = "name"
 OrderField = Literal["name"]
 
 Key: TypeAlias = UUID
-
-
-class ReadChannels(BaseModel):
-    """Holds the channels that a deploy made for one message.
-
-    Attributes:
-        channels: Maps the pointer of each JSON field, and the key of each other field,
-            to the channel that holds it.
-    """
-
-    channels: dict[str, Annotated[channel_.Key, Field(ge=0, le=4294967295)]] = Field(
-        default_factory=dict
-    )
-
-
-class WriteChannel(BaseModel):
-    """Holds the command channel that a deploy made for one bound field.
-
-    Attributes:
-        channel: Is the command channel of the bound field.
-    """
-
-    channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
 
 
 class Order(BaseModel):
@@ -97,6 +74,7 @@ class Where(BaseModel):
         rack: Selects by rack.
         groups: Matches the servers in any of the given groups.
         grouped: Matches the servers in a group, or in no group when false.
+        projects: Matches the servers in any of the given projects.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -109,8 +87,9 @@ class Where(BaseModel):
     rack: filter.Set[rack_.Key] | None = None
     groups: list[group_.Key] | None = None
     grouped: bool | None = None
+    projects: list[project_.Key] | None = None
 
-    @field_validator("groups", mode="before")
+    @field_validator("groups", "projects", mode="before")
     @classmethod
     def _read_lists(cls, value: Any) -> Any:
         return shorthand.read_list(value)
@@ -129,6 +108,7 @@ WhereInput = TypedDict(
         "rack": filter.SetInput[rack_.Key],
         "groups": group_.Key | list[group_.Key],
         "grouped": bool,
+        "projects": project_.Key | list[project_.Key],
     },
     total=False,
 )
@@ -190,14 +170,9 @@ class Server(BaseModel):
         max_message_size: Is the largest message, in bytes, that the Driver reads from
             the server. It also bounds the messages that wait to be read. The Driver
             drops a larger message and warns.
-        reads: Holds the channels that deploying read tasks made for each message, keyed
-            by the key of the read entry and the key of the message joined as
-            <entry>#<message>. The next deploy reuses them.
-        writes: Holds the command channel that deploying write tasks made for each bound
-            field, keyed by the key of the write target and the key of the field joined
-            as <target>#<field>. The next deploy reuses them.
         status: Is the current connection status of the server.
         group: Is the group the server sits in, if any.
+        project: Is the project that holds the server. Absent when the server is global.
     """
 
     key: Key = Field(default_factory=uuid4)
@@ -212,10 +187,9 @@ class Server(BaseModel):
     auth: auth_.Auth = Field(default_factory=lambda: auth_.NoneAuth(type="none"))
     headers: list[http.Header] = Field(default_factory=list)
     max_message_size: int = Field(default=16777216, ge=1, le=268435456)
-    reads: dict[str, ReadChannels] = Field(default_factory=dict)
-    writes: dict[str, WriteChannel] = Field(default_factory=dict)
     status: Status | None = None
     group: group_.Key | None = None
+    project: project_.Key | None = None
 
     @_override
     def __hash__(self) -> int:

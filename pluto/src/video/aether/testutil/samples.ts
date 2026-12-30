@@ -48,6 +48,45 @@ export const SMALL: VideoSample[] = [
   sample(VideoCodec.h264, false, "AAAAAUGaOAl5YA=="),
 ];
 
+/**
+ * One group of 32 frames of 64x64 H.264: 16 of red, then 16 of blue. Only the first is
+ * a keyframe.
+ */
+export const LONG: VideoSample[] = [
+  "AAAAAWdCwAqmERCbARAAAAMAEAAAAwFA8SJhGAAAAAFoyEIPLIAAAAABZYiCB/iMUAATfY4AAjgxwABVyvvvrrrrrrrrrrrrwA==",
+  "AAAAAUGaHA/wjA==",
+  "AAAAAUGaKgP8Iw==",
+  "AAAAAUGaOwP8Iw==",
+  "AAAAAUGaSQD/CMA=",
+  "AAAAAUGaWUD/CMA=",
+  "AAAAAUGaaYD/CMA=",
+  "AAAAAUGaecD/CMA=",
+  "AAAAAUGaiIA/wjA=",
+  "AAAAAUGamJA/wjA=",
+  "AAAAAUGaqKA/wjA=",
+  "AAAAAUGauLA/wjA=",
+  "AAAAAUGayMA/wjA=",
+  "AAAAAUGa2NA/wjA=",
+  "AAAAAUGa6OA7wjA=",
+  "AAAAAUGa+PA3wjA=",
+  "AAAAAUGbAB/xuKAALSMcAAVco4AAhg4nxPifP5/P5/P5/P5/P5/P5/A=",
+  "AAAAAUGbEB/hGA==",
+  "AAAAAUGbIB/hGA==",
+  "AAAAAUGbMB/hGA==",
+  "AAAAAUGbQB/hGA==",
+  "AAAAAUGbUB/hGA==",
+  "AAAAAUGbYB/hGA==",
+  "AAAAAUGbcB/hGA==",
+  "AAAAAUGbgB/hGA==",
+  "AAAAAUGbkB/hGA==",
+  "AAAAAUGboB/hGA==",
+  "AAAAAUGbsB/hGA==",
+  "AAAAAUGbwB/hGA==",
+  "AAAAAUGb0B/hGA==",
+  "AAAAAUGb4B3hGA==",
+  "AAAAAUGb8BvhGA==",
+].map((data, i) => sample(VideoCodec.h264, i === 0, data));
+
 /** The frames of {@link H264}, in H.265. */
 export const H265: VideoSample[] = [
   sample(

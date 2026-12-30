@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { rack } from "@synnaxlabs/client";
-import { Form as PForm } from "@synnaxlabs/lyra/form";
+import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
@@ -48,7 +48,7 @@ const Content = ({ rackKey }: ContentProps): ReactElement => {
 };
 
 export const Rack = (): ReactElement | null => {
-  const rackKey = PForm.useFieldValue(formPath.rack, { optional: true }) ?? 0;
+  const rackKey = Form.useFieldValue(formPath.rack, { optional: true }) ?? 0;
   if (primitive.isZero(rackKey)) return null;
   return (
     <Errors.SuspenseBoundary>

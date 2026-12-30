@@ -38,7 +38,7 @@ var _ = Describe("OnHistoryChange", func() {
 				ControlSubject: testSubject,
 			}))
 			Expect(w.Write(frame.NewMulti(
-				channel.Keys{w.Clocks[key], key},
+				channel.Keys{w.Clocks()[key], key},
 				[]telem.Series{
 					telem.NewSeriesSecondsTSV(stamps...),
 					telem.NewSeries(make([]int64, len(stamps))),

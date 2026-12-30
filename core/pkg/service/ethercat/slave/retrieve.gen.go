@@ -13,12 +13,11 @@ package slave
 
 import (
 	"context"
-	"slices"
-	"strconv"
 
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/x/compare"
 	"github.com/synnaxlabs/x/set"
@@ -40,14 +39,13 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name                 *gorp.SortedIndex[Key, *Slave, string]
-	serial               *gorp.LookupIndex[Key, *Slave, uint64]
-	rack                 *gorp.KeyReference[Key, *Slave, rack.Key]
-	master               *gorp.KeyReference[Key, *Slave, master.Key]
-	readBindingsChannel  *gorp.KeyReference[Key, *Slave, channel.Key]
-	writeBindingsCommand *gorp.KeyReference[Key, *Slave, channel.Key]
-	writeBindingsState   *gorp.KeyReference[Key, *Slave, channel.Key]
-	search               *gorp.SearchIndex[Key, *Slave]
+	name    *gorp.SortedIndex[Key, *Slave, string]
+	serial  *gorp.LookupIndex[Key, *Slave, uint64]
+	rack    *gorp.KeyReference[Key, *Slave, rack.Key]
+	master  *gorp.KeyReference[Key, *Slave, master.Key]
+	project *gorp.KeyReference[Key, *Slave, project.Key]
+	search  *gorp.SearchIndex[Key, *Slave]
+	sibling *gorp.UniqueIndex[Key, *Slave, group.Sibling]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -103,166 +101,27 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		readBindingsChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Slave, channel.Key]{
-			Name:     "read_bindings.channel",
-			Table:    "channel",
-			OnDelete: gorp.Restrict,
-			Kind:     gorp.Use,
-			Tag:      2, // direction write
-			Targets: func(e *Slave) []channel.Key {
-				var targets []channel.Key
-				for _, v1 := range e.ReadBindings {
-					if targets == nil {
-						targets = make([]channel.Key, 0, len(e.ReadBindings))
-					}
-					targets = append(targets, v1.Channel)
+		project: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Slave, project.Key]{
+			Name:     "project",
+			Table:    "project",
+			OnDelete: gorp.Cascade,
+			Kind:     gorp.Place,
+			Owner:    true,
+			Targets: func(e *Slave) []project.Key {
+				if e.Project == nil {
+					return nil
 				}
-				return targets
-			},
-			Locate: func(e *Slave, t channel.Key) []string {
-				for i4, v5 := range e.ReadBindings {
-					if v5.Channel == t {
-						return []string{"read_bindings", strconv.Itoa(i4), "channel"}
-					}
-				}
-				return nil
-			},
-			Detach: func(e *Slave, t channel.Key) {
-				e.ReadBindings = slices.DeleteFunc(e.ReadBindings, func(v2 ReadBinding) bool {
-					if v2.Channel == t {
-						return true
-					}
-					return false
-				})
-			},
-			Drop: func(e *Slave, t channel.Key) {
-				e.ReadBindings = slices.DeleteFunc(e.ReadBindings, func(v6 ReadBinding) bool {
-					if v6.Channel == t {
-						return true
-					}
-					return false
-				})
+				return []project.Key{*e.Project}
 			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
 				e *Slave,
-				to map[channel.Key]channel.Key,
+				to map[project.Key]project.Key,
 			) error {
-				for i3 := range e.ReadBindings {
-					if t, ok := to[e.ReadBindings[i3].Channel]; ok {
-						e.ReadBindings[i3].Channel = t
-					}
-				}
-				return nil
-			},
-		}),
-		writeBindingsCommand: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Slave, channel.Key]{
-			Name:     "write_bindings.command",
-			Table:    "channel",
-			OnDelete: gorp.Restrict,
-			Kind:     gorp.Use,
-			Tag:      1, // direction read
-			Targets: func(e *Slave) []channel.Key {
-				var targets []channel.Key
-				for _, v1 := range e.WriteBindings {
-					if targets == nil {
-						targets = make([]channel.Key, 0, len(e.WriteBindings))
-					}
-					targets = append(targets, v1.Command)
-				}
-				return targets
-			},
-			Locate: func(e *Slave, t channel.Key) []string {
-				for i4, v5 := range e.WriteBindings {
-					if v5.Command == t {
-						return []string{"write_bindings", strconv.Itoa(i4), "command"}
-					}
-				}
-				return nil
-			},
-			Detach: func(e *Slave, t channel.Key) {
-				e.WriteBindings = slices.DeleteFunc(e.WriteBindings, func(v2 WriteBinding) bool {
-					if v2.Command == t {
-						return true
-					}
-					return false
-				})
-			},
-			Drop: func(e *Slave, t channel.Key) {
-				e.WriteBindings = slices.DeleteFunc(e.WriteBindings, func(v6 WriteBinding) bool {
-					if v6.Command == t {
-						return true
-					}
-					return false
-				})
-			},
-			Retarget: func(
-				_ context.Context,
-				_ gorp.Tx,
-				e *Slave,
-				to map[channel.Key]channel.Key,
-			) error {
-				for i3 := range e.WriteBindings {
-					if t, ok := to[e.WriteBindings[i3].Command]; ok {
-						e.WriteBindings[i3].Command = t
-					}
-				}
-				return nil
-			},
-		}),
-		writeBindingsState: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Slave, channel.Key]{
-			Name:     "write_bindings.state",
-			Table:    "channel",
-			OnDelete: gorp.Restrict,
-			Kind:     gorp.Use,
-			Tag:      2, // direction write
-			Targets: func(e *Slave) []channel.Key {
-				var targets []channel.Key
-				for _, v1 := range e.WriteBindings {
-					if v1.State != nil {
-						if targets == nil {
-							targets = make([]channel.Key, 0, len(e.WriteBindings))
-						}
-						targets = append(targets, *v1.State)
-					}
-				}
-				return targets
-			},
-			Locate: func(e *Slave, t channel.Key) []string {
-				for i4, v5 := range e.WriteBindings {
-					if v5.State != nil && *v5.State == t {
-						return []string{"write_bindings", strconv.Itoa(i4), "state"}
-					}
-				}
-				return nil
-			},
-			Detach: func(e *Slave, t channel.Key) {
-				for i2 := range e.WriteBindings {
-					if e.WriteBindings[i2].State != nil && *e.WriteBindings[i2].State == t {
-						e.WriteBindings[i2].State = nil
-					}
-				}
-			},
-			Drop: func(e *Slave, t channel.Key) {
-				e.WriteBindings = slices.DeleteFunc(e.WriteBindings, func(v6 WriteBinding) bool {
-					if v6.State != nil && *v6.State == t {
-						return true
-					}
-					return false
-				})
-			},
-			Retarget: func(
-				_ context.Context,
-				_ gorp.Tx,
-				e *Slave,
-				to map[channel.Key]channel.Key,
-			) error {
-				for i3 := range e.WriteBindings {
-					if e.WriteBindings[i3].State != nil {
-						if t, ok := to[*e.WriteBindings[i3].State]; ok {
-							*e.WriteBindings[i3].State = t
-						}
+				if e.Project != nil {
+					if t, ok := to[*e.Project]; ok {
+						*e.Project = t
 					}
 				}
 				return nil
@@ -274,6 +133,29 @@ func newIndexes() indexes {
 				return []string{e.Name}
 			},
 		),
+		sibling: group.NewNameIndex("device", siblingOf),
+	}
+}
+
+// siblingOf returns the place of e among the Slave records.
+func siblingOf(e *Slave) (group.Sibling, bool) {
+	s := group.Sibling{Name: e.Name}
+	if e.Project != nil {
+		s.Project = *e.Project
+	}
+	return s, true
+}
+
+// named returns table with the rule that keeps the names of its records unique.
+func (i indexes) named(
+	table *gorp.Table[Key, *Slave],
+) group.NamedTable[Key, *Slave] {
+	return group.NamedTable[Key, *Slave]{
+		Type:      tableName,
+		Table:     table,
+		Index:     i.sibling,
+		SiblingOf: siblingOf,
+		SetName:   func(e *Slave, name string) { e.Name = name },
 	}
 }
 
@@ -284,6 +166,7 @@ func (i indexes) all() []gorp.Index[Key, *Slave] {
 		i.name,
 		i.serial,
 		i.search,
+		i.sibling,
 	}
 }
 
@@ -293,9 +176,7 @@ func (i indexes) references() []gorp.Reference[Key, *Slave] {
 	return []gorp.Reference[Key, *Slave]{
 		i.rack,
 		i.master,
-		i.readBindingsChannel,
-		i.writeBindingsCommand,
-		i.writeBindingsState,
+		i.project,
 	}
 }
 
@@ -457,6 +338,23 @@ func MatchProductCodes(vals ...uint32) Filter {
 func MatchMasters(vals ...master.Key) Filter {
 	return func(r Retrieve) gorp.Filter[Key, *Slave] {
 		return r.indexes.master.Filter(vals...)
+	}
+}
+
+// MatchProjects returns a filter for slaves
+// whose Project matches any of the provided
+// values.
+func MatchProjects(vals ...project.Key) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Slave] {
+		return r.indexes.project.Filter(vals...)
+	}
+}
+
+// MatchHasProject returns a filter for slaves whose
+// Project holds a target when has is true, and holds none when has is false.
+func MatchHasProject(has bool) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Slave] {
+		return r.indexes.project.FilterHolding(has)
 	}
 }
 

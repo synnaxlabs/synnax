@@ -29,7 +29,6 @@ describeUseCreate("table useCreate", {
   retrieve: async (client, key) => await client.tables.retrieve(key),
   resourceID: table.resourceID,
   defaultName: "Table",
-  selectsProject: true,
 });
 
 describe("table useCreate session seeding", () => {

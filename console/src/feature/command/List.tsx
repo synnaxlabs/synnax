@@ -14,7 +14,7 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { compare } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-import type { Command } from "@/platform/command";
+import { Command } from "@/platform/command";
 import { Palette } from "@/platform/palette";
 
 const sort = compare.by((c: Command.Command) => c.commandName);
@@ -48,7 +48,11 @@ const useVisibleCommands = (commands: Command.Command[]): Command.Command[] => {
 
 export const List = ({ commands, ...rest }: ListProps): ReactElement => {
   const data = useVisibleCommands(commands);
-  const listProps = Base.useStaticData<string, Command.Command>({ data, sort });
+  const listProps = Base.useStaticData<string, Command.Command>({
+    data,
+    sort,
+    texts: Command.searchTexts,
+  });
   return (
     <Palette.BaseList
       {...listProps}

@@ -218,7 +218,7 @@ TEST(TestSeries, testTimestampVectorConstruction) {
     ASSERT_EQ(s.at<int64_t>(2), MILLISECOND.nanoseconds() * 3);
 }
 
-/// @brief it should correctly construct a series from a signle string.
+/// @brief it should correctly construct a series from a single string.
 TEST(TestSeries, testStringConstruction) {
     const std::string val = "hello";
     const Series s{val};
@@ -417,7 +417,7 @@ TEST(DataTypeTests, testCastToBoolNormalizesNonzero) {
 
 /// @brief it should construct a variable density series from it's protobuf
 /// representation.
-TEST(TestSeries, testConstrucitonFromVariableProtoSeries) {
+TEST(TestSeries, testConstructionFromVariableProtoSeries) {
     const std::vector<std::string> vals = {"hello", "world22"};
     const Series s{vals};
     const auto s2 = s.to_proto();
@@ -491,6 +491,16 @@ TEST(TestSeries, testSampleUUID) {
     ASSERT_EQ(s.at<x::uuid::UUID>(0), id);
     ASSERT_EQ(s.alignment, Alignment(2, 5));
     ASSERT_EQ(ids.last().alignment, Alignment(2, 6));
+}
+
+/// @brief it should step the alignment of sample i by the alignment multiple.
+TEST(TestSeries, testSampleAlignmentMultiple) {
+    Series s(std::vector<std::int32_t>{1, 2, 3, 4});
+    s.alignment = Alignment(2, 10);
+    s.alignment_multiple = 3;
+    ASSERT_EQ(s.sample(0).alignment, Alignment(2, 10));
+    ASSERT_EQ(s.sample(2).alignment, Alignment(2, 16));
+    ASSERT_EQ(s.last().alignment, Alignment(2, 19));
 }
 
 /// @brief it should count a negative i from the end, and throw out of bounds.
@@ -1203,6 +1213,24 @@ TEST(TestSeriesInplace, testMapInplaceSharedBuffer) {
     series.map_inplace([](const double v) { return v + 1; });
     ASSERT_EQ(series.values<double>(), (std::vector{2.0, 3.0}));
     ASSERT_EQ(copy.values<double>(), (std::vector{1.0, 2.0}));
+}
+
+/// @brief it should give the samples to change in place, and leave a shallow copy of
+/// the series unchanged.
+TEST(TestSeriesInplace, testSamplesInplace) {
+    const Series series(std::vector{1.0, 2.0});
+    const auto copy = series.shallow_copy();
+    const auto samples = series.samples_inplace<double>();
+    ASSERT_EQ(samples.size(), 2);
+    samples[1] = 5;
+    ASSERT_EQ(series.values<double>(), (std::vector{1.0, 5.0}));
+    ASSERT_EQ(copy.values<double>(), (std::vector{1.0, 2.0}));
+}
+
+/// @brief it should throw when the samples of the series are of another type.
+TEST(TestSeriesInplace, testSamplesInplaceOfAnotherType) {
+    const Series series(std::vector<float>{1, 2});
+    ASSERT_THROW((void) series.samples_inplace<double>(), std::runtime_error);
 }
 
 /// @brief it should throw when the series is not numeric.
@@ -2427,6 +2455,42 @@ TEST(SeriesWrite, StringVectorAfterClear) {
     ASSERT_EQ(s.strings(), strs);
 }
 
+/// @brief it should append samples of raw bytes, with an empty sample among them.
+TEST(SeriesWrite, BytesGrowSeries) {
+    Series s(BYTES_T, 0);
+    ASSERT_EQ(s.write_bytes(std::string_view("a\0b", 3)), 1);
+    ASSERT_EQ(s.write_bytes(""), 1);
+    ASSERT_EQ(s.write_bytes("cd"), 1);
+    ASSERT_EQ(s.size(), 3);
+    ASSERT_EQ(
+        s.strings(),
+        (std::vector<std::string>{std::string("a\0b", 3), "", "cd"})
+    );
+}
+
+/// @brief it should refuse raw bytes for a series of a fixed-length data type.
+TEST(SeriesWrite, BytesRefuseFixedLength) {
+    Series s(FLOAT32_T, 1);
+    ASSERT_THROW(s.write_bytes("a"), std::runtime_error);
+}
+
+/// @brief it should view each sample without a copy, and drop the earlier views.
+TEST(SeriesViewSamples, Variable) {
+    const Series s(std::vector<std::string>{"a", "", "bcd"}, STRING_T);
+    std::vector<std::string_view> views{"old"};
+    s.view_samples(views);
+    ASSERT_EQ(views, (std::vector<std::string_view>{"a", "", "bcd"}));
+    const auto *data = reinterpret_cast<const char *>(s.data());
+    ASSERT_EQ(views[0].data(), data + 4);
+}
+
+/// @brief it should refuse to view a series of a fixed-length data type.
+TEST(SeriesViewSamples, FixedLength) {
+    const Series s(1.0);
+    std::vector<std::string_view> views;
+    ASSERT_THROW(s.view_samples(views), std::runtime_error);
+}
+
 /// @brief it should not change the source of a shallow copy when writing a string.
 TEST(SeriesWrite, StringLeavesShallowCopyIntact) {
     auto s = Series(std::vector<std::string>{"a"}, STRING_T);
@@ -3059,6 +3123,15 @@ TEST(TestSeriesOperators, IntegerSeriesZeroDivisorThrows) {
     const Series zero(std::vector<int32_t>{1, 0});
     ASSERT_THROW(1.0 / zero, std::runtime_error);
     ASSERT_THROW(1.0 % zero, std::runtime_error);
+}
+
+/// @brief it should throw instead of trapping when an integer series is divided by a
+/// series that holds a zero.
+TEST(TestSeriesOperators, IntegerSeriesZeroSeriesDivisorThrows) {
+    const Series s(std::vector<int32_t>{4, 6});
+    const Series zero(std::vector<int32_t>{2, 0});
+    ASSERT_THROW(s / zero, std::runtime_error);
+    ASSERT_THROW(s % zero, std::runtime_error);
 }
 
 /// @brief it should apply a floating-point scalar to an integer series using

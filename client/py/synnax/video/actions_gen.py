@@ -31,7 +31,7 @@ class CreatePayload(BaseModel):
 SetPayload = patch.Set
 
 
-# Removes the channel, group, or project of the video view.
+# Removes the channel, range, group, or project of the video view.
 RemovePayload = patch.Remove
 
 

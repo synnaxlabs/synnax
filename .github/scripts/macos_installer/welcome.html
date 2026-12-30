@@ -1,0 +1,39 @@
+<!--
+  Copyright 2026 Synnax Labs, Inc.
+
+  Use of this software is governed by the Business Source License included in the file
+  licenses/BSL.txt.
+
+  As of the Change Date specified in that file, in accordance with the Business Source
+  License, use of this software will be governed by the Apache License, Version 2.0,
+  included in the file licenses/APL.txt.
+  -->
+
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="color-scheme" content="light dark" />
+        <style>
+            body {
+                font: 13px -apple-system;
+            }
+        </style>
+    </head>
+    <body>
+        <p>
+            This installs Synnax Core @VERSION@ on this Mac. The Core works in the
+            background, and starts with the Mac when nobody is logged in.
+        </p>
+        <p>
+            If the Core is installed already, this updates it. The update backs up the
+            settings, the users, and the channels first, and it waits until nothing
+            records.
+        </p>
+        <p>
+            A Core that you start by hand is not part of this. It stays as it is and
+            keeps its data. The installed Core starts with its own data, so stop the old
+            Core first: only one of them can use port 9090.
+        </p>
+    </body>
+</html>

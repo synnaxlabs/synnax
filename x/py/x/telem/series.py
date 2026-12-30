@@ -17,7 +17,7 @@ import json
 import operator
 import sys
 import uuid
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from datetime import datetime
 from itertools import islice, repeat
 from types import UnionType
@@ -323,7 +323,7 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
     @deprecate_positional("data_type", "time_range", "alignment", "alignment_multiple")
     def __init__(
         self: Series[SampleValue],
-        data: CrudeSeries | MultiSeries,
+        data: CrudeSeries,
         *,
         data_type: CrudeDataType | None = None,
         time_range: CrudeTimeRange | None = None,
@@ -335,13 +335,22 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
             data_type = DataType(data_type)
         align = None if alignment is None else Alignment(alignment)
         scope: uuid.UUID | None = None
+        if isinstance(data, MultiSeries):
+            if len(data.series) != 1:
+                raise ValueError(
+                    "[Series] - MultiSeries with more than one series cannot be "
+                    "converted to a Series"
+                )
+            data = data.series[0]
         if isinstance(
             data, (Timestamp, int, float, np.number, np.bool_, np.datetime64)
         ):
             data_type = data_type or DataType(data)
             data_ = _encode_samples([data], data_type)
         elif isinstance(data, Series):
-            data_type = data_type or data.data_type
+            if data_type is not None and data_type != data.data_type:
+                data = data.astype(data_type)
+            data_type = data.data_type
             data_ = data.data
             time_range = data.time_range if time_range is None else time_range
             align = data.alignment if align is None else align
@@ -350,25 +359,6 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
             if clock is None:
                 clock = data.clock
             scope = data._scope if align == data.alignment else None
-        elif isinstance(data, MultiSeries):
-            if len(data.series) == 1:
-                data_type = data_type or data.series[0].data_type
-                data_ = data.series[0].data
-                time_range = (
-                    data.series[0].time_range if time_range is None else time_range
-                )
-                align = data.series[0].alignment if align is None else align
-                if alignment_multiple is None:
-                    alignment_multiple = data.series[0].alignment_multiple
-                if clock is None:
-                    clock = data.series[0].clock
-                if align == data.series[0].alignment:
-                    scope = data.series[0]._scope
-            else:
-                raise ValueError(
-                    "[Series] - MultiSeries with more than one series cannot be "
-                    "converted to a Series"
-                )
         elif isinstance(data, np.ndarray) or _is_pandas_series(data):
             arr: np.ndarray
             if _is_pandas_series(data):
@@ -618,7 +608,8 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
         return converted
 
     def to_datetime(self) -> list[datetime]:
-        return [pd.Timestamp(t).to_pydatetime() for t in self.__array__()]
+        samples: Iterable[np.int64] = self.__array__()
+        return [pd.Timestamp(t).to_pydatetime() for t in samples]
 
 
 def _from_pandas(data: pd.Series) -> tuple[np.ndarray, DataType | None]:
@@ -731,7 +722,13 @@ _CrudeSampleList: TypeAlias = (
 )
 
 type CrudeSeries = (
-    Series | bytes | pd.Series | np.ndarray | _CrudeSampleList | CrudeSample
+    Series
+    | MultiSeries
+    | bytes
+    | pd.Series
+    | np.ndarray
+    | _CrudeSampleList
+    | CrudeSample
 )
 
 # Built from the aliases above, so it cannot drift from them. It does not read

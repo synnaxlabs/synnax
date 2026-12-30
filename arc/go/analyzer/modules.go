@@ -21,27 +21,13 @@ import (
 func checkModuleRules(ctx acontext.Context[parser.IProgramContext]) {
 	for _, item := range ctx.AST.AllTopLevelItem() {
 		if ctx.Module {
-			if auth := item.AuthorityBlock(); auth != nil {
-				ctx.Diagnostics.Add(codes.ModuleAuthority.Atf(
-					auth, "a module cannot have an authority block",
-				).WithEdits("Remove authority block", formatter.RemoveStatement(auth)))
-			}
-			if flow := item.FlowStatement(); flow != nil {
-				ctx.Diagnostics.Add(codes.ModuleFlow.At(flow).
-					WithEdits("Remove flow", formatter.RemoveStatement(flow)))
-			}
-			// A parameter list or an export with no name has an error of its own.
-			if decl := parser.DeclarationOf(item); decl != nil &&
-				item.EXPORT() == nil &&
-				decl.IDENTIFIER() == nil && decl.LPAREN() == nil {
-				noun := "sequence"
-				if _, ok := decl.(parser.IStageDeclarationContext); ok {
-					noun = "stage"
-				}
-				ctx.Diagnostics.Add(codes.ModuleFlow.Atf(
-					decl, "a %s in a module needs a name", noun,
-				))
-			}
+			checkModuleItem(ctx, item)
+		} else if decl := item.StructDeclaration(); decl != nil && decl.EXPORT() != nil {
+			ctx.Diagnostics.Add(codes.ExportOutsideModule.Atf(
+				decl, "export is only valid in a module",
+			).WithEdits(
+				"Remove export", formatter.RemoveToken(decl.EXPORT().GetSymbol()),
+			))
 		}
 		if item.EXPORT() == nil {
 			continue
@@ -64,9 +50,43 @@ func checkModuleRules(ctx acontext.Context[parser.IProgramContext]) {
 	}
 }
 
+// checkModuleItem reports item when a module cannot hold it: an authority block, a
+// flow, or a declaration of a body with no name.
+func checkModuleItem(
+	ctx acontext.Context[parser.IProgramContext],
+	item parser.ITopLevelItemContext,
+) {
+	if auth := item.AuthorityBlock(); auth != nil {
+		ctx.Diagnostics.Add(codes.ModuleAuthority.Atf(
+			auth, "a module cannot have an authority block",
+		).WithEdits("Remove authority block", formatter.RemoveStatement(auth)))
+	}
+	if flow := item.FlowStatement(); flow != nil {
+		ctx.Diagnostics.Add(codes.ModuleFlow.At(flow).
+			WithEdits("Remove flow", formatter.RemoveStatement(flow)))
+	}
+	// A parameter list or an export with no name has an error of its own.
+	if decl := parser.DeclarationOf(item); decl != nil &&
+		item.EXPORT() == nil &&
+		decl.IDENTIFIER() == nil && decl.LPAREN() == nil {
+		noun := "sequence"
+		if _, ok := decl.(parser.IStageDeclarationContext); ok {
+			noun = "stage"
+		}
+		ctx.Diagnostics.Add(codes.ModuleFlow.Atf(
+			decl, "a %s in a module needs a name", noun,
+		))
+	}
+}
+
 // markExports flags the root symbol of every exported declaration.
 func markExports(ctx acontext.Context[parser.IProgramContext]) {
 	for _, item := range ctx.AST.AllTopLevelItem() {
+		if decl := item.StructDeclaration(); decl != nil && decl.EXPORT() != nil {
+			if sym := ctx.Scope.FindChild(decl.GetName().GetText()); sym != nil {
+				sym.Exported = true
+			}
+		}
 		if item.EXPORT() == nil {
 			continue
 		}
@@ -74,8 +94,17 @@ func markExports(ctx acontext.Context[parser.IProgramContext]) {
 		if name == nil {
 			continue
 		}
-		if sym := ctx.Scope.FindChild(name.GetText()); sym != nil {
-			sym.Exported = true
+		sym := ctx.Scope.FindChild(name.GetText())
+		if sym == nil {
+			continue
+		}
+		sym.Exported = true
+		if sym.HoldsStruct() {
+			for _, param := range sym.Struct.Type.Inputs {
+				if field := sym.Field(param.Name); field != nil {
+					field.Exported = true
+				}
+			}
 		}
 	}
 }

@@ -17,9 +17,9 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device/versions/v0"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/testutil"
@@ -45,13 +45,8 @@ var _ = Describe("Codec", func() {
 				Connection: v0.Connection("LJM_ctUSB"),
 				Identifier: "test_6",
 				Model:      v0.Model("t4"),
-				Ports: v0.Ports{Variant: v0.T4Ports{
-					AnalogInput:   map[v0.T4AnalogInputPort]channel.Key{v0.T4AnalogInputPort("AIN0"): channel.Key(10)},
-					AnalogOutput:  map[v0.AnalogOutputPort]channel.CommandStatePair{v0.AnalogOutputPort("DAC0"): {Command: channel.Key(12), State: new(channel.Key(13))}},
-					DigitalInput:  map[v0.T4DigitalPort]channel.Key{v0.T4DigitalPort("DIO4"): channel.Key(14)},
-					DigitalOutput: map[v0.T4DigitalPort]channel.CommandStatePair{v0.T4DigitalPort("DIO4"): {Command: channel.Key(16), State: new(channel.Key(17))}},
-				}},
-				Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"))),
+				Group:      new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
+				Project:    new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
 			}),
 			Entry("zero values", v0.Device{
 				Key:        uuid.Nil(),
@@ -61,46 +56,9 @@ var _ = Describe("Codec", func() {
 				Connection: v0.Connection(""),
 				Identifier: "",
 				Model:      v0.Model(""),
-				Ports: v0.Ports{Variant: v0.T4Ports{
-					AnalogInput:   map[v0.T4AnalogInputPort]channel.Key{},
-					AnalogOutput:  map[v0.AnalogOutputPort]channel.CommandStatePair{},
-					DigitalInput:  map[v0.T4DigitalPort]channel.Key{},
-					DigitalOutput: map[v0.T4DigitalPort]channel.CommandStatePair{},
-				}},
-				Group: nil,
+				Group:      nil,
+				Project:    nil,
 			}),
-		)
-	})
-	Describe("Ports", func() {
-		DescribeTable("should round-trip encode and decode",
-			func(original v0.Ports) {
-				w := orc.NewWriter(0)
-				Expect(original.EncodeOrc(w)).To(Succeed())
-				var decoded v0.Ports
-				r := orc.NewReader(nil)
-				r.ResetBytes(w.Bytes())
-				Expect(decoded.DecodeOrc(r)).To(Succeed())
-				Expect(decoded).To(Equal(original))
-			},
-			Entry("t4 variant", v0.Ports{Variant: v0.T4Ports{
-				AnalogInput:   map[v0.T4AnalogInputPort]channel.Key{v0.T4AnalogInputPort("AIN0"): channel.Key(2)},
-				AnalogOutput:  map[v0.AnalogOutputPort]channel.CommandStatePair{v0.AnalogOutputPort("DAC0"): {Command: channel.Key(4), State: new(channel.Key(5))}},
-				DigitalInput:  map[v0.T4DigitalPort]channel.Key{v0.T4DigitalPort("DIO4"): channel.Key(6)},
-				DigitalOutput: map[v0.T4DigitalPort]channel.CommandStatePair{v0.T4DigitalPort("DIO4"): {Command: channel.Key(8), State: new(channel.Key(9))}},
-			}}),
-			Entry("t7 variant", v0.Ports{Variant: v0.T7Ports{
-				Mux80Attached: true,
-				AnalogInput:   map[v0.T7AnalogInputPort]channel.Key{v0.T7AnalogInputPort("AIN0"): channel.Key(3)},
-				AnalogOutput:  map[v0.AnalogOutputPort]channel.CommandStatePair{v0.AnalogOutputPort("DAC0"): {Command: channel.Key(5), State: new(channel.Key(6))}},
-				DigitalInput:  map[v0.T7DigitalPort]channel.Key{v0.T7DigitalPort("DIO0"): channel.Key(7)},
-				DigitalOutput: map[v0.T7DigitalPort]channel.CommandStatePair{v0.T7DigitalPort("DIO0"): {Command: channel.Key(9), State: new(channel.Key(10))}},
-			}}),
-			Entry("t8 variant", v0.Ports{Variant: v0.T8Ports{
-				AnalogInput:   map[v0.T8AnalogInputPort]channel.Key{v0.T8AnalogInputPort("AIN0"): channel.Key(2)},
-				AnalogOutput:  map[v0.AnalogOutputPort]channel.CommandStatePair{v0.AnalogOutputPort("DAC0"): {Command: channel.Key(4), State: new(channel.Key(5))}},
-				DigitalInput:  map[v0.T8DigitalPort]channel.Key{v0.T8DigitalPort("DIO0"): channel.Key(6)},
-				DigitalOutput: map[v0.T8DigitalPort]channel.CommandStatePair{v0.T8DigitalPort("DIO0"): {Command: channel.Key(8), State: new(channel.Key(9))}},
-			}}),
 		)
 	})
 })
@@ -114,13 +72,8 @@ func BenchmarkEncodeDecodeDevice(b *testing.B) {
 		Connection: v0.Connection("LJM_ctUSB"),
 		Identifier: "test_6",
 		Model:      v0.Model("t4"),
-		Ports: v0.Ports{Variant: v0.T4Ports{
-			AnalogInput:   map[v0.T4AnalogInputPort]channel.Key{v0.T4AnalogInputPort("AIN0"): channel.Key(10)},
-			AnalogOutput:  map[v0.AnalogOutputPort]channel.CommandStatePair{v0.AnalogOutputPort("DAC0"): {Command: channel.Key(12), State: new(channel.Key(13))}},
-			DigitalInput:  map[v0.T4DigitalPort]channel.Key{v0.T4DigitalPort("DIO4"): channel.Key(14)},
-			DigitalOutput: map[v0.T4DigitalPort]channel.CommandStatePair{v0.T4DigitalPort("DIO4"): {Command: channel.Key(16), State: new(channel.Key(17))}},
-		}},
-		Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"))),
+		Group:      new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
+		Project:    new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -130,28 +83,6 @@ func BenchmarkEncodeDecodeDevice(b *testing.B) {
 			b.Fatal(err)
 		}
 		var decoded v0.Device
-		r.ResetBytes(w.Bytes())
-		if err := decoded.DecodeOrc(r); err != nil {
-			b.Fatal(err)
-		}
-	}
-}
-
-func BenchmarkEncodeDecodePorts(b *testing.B) {
-	seed := v0.Ports{Variant: v0.T4Ports{
-		AnalogInput:   map[v0.T4AnalogInputPort]channel.Key{v0.T4AnalogInputPort("AIN0"): channel.Key(2)},
-		AnalogOutput:  map[v0.AnalogOutputPort]channel.CommandStatePair{v0.AnalogOutputPort("DAC0"): {Command: channel.Key(4), State: new(channel.Key(5))}},
-		DigitalInput:  map[v0.T4DigitalPort]channel.Key{v0.T4DigitalPort("DIO4"): channel.Key(6)},
-		DigitalOutput: map[v0.T4DigitalPort]channel.CommandStatePair{v0.T4DigitalPort("DIO4"): {Command: channel.Key(8), State: new(channel.Key(9))}},
-	}}
-	w := orc.NewWriter(0)
-	r := orc.NewReader(nil)
-	for b.Loop() {
-		w.Reset()
-		if err := seed.EncodeOrc(w); err != nil {
-			b.Fatal(err)
-		}
-		var decoded v0.Ports
 		r.ResetBytes(w.Bytes())
 		if err := decoded.DecodeOrc(r); err != nil {
 			b.Fatal(err)
@@ -169,13 +100,8 @@ func FuzzDecodeDevice(f *testing.F) {
 			Connection: v0.Connection("LJM_ctUSB"),
 			Identifier: "test_6",
 			Model:      v0.Model("t4"),
-			Ports: v0.Ports{Variant: v0.T4Ports{
-				AnalogInput:   map[v0.T4AnalogInputPort]channel.Key{v0.T4AnalogInputPort("AIN0"): channel.Key(10)},
-				AnalogOutput:  map[v0.AnalogOutputPort]channel.CommandStatePair{v0.AnalogOutputPort("DAC0"): {Command: channel.Key(12), State: new(channel.Key(13))}},
-				DigitalInput:  map[v0.T4DigitalPort]channel.Key{v0.T4DigitalPort("DIO4"): channel.Key(14)},
-				DigitalOutput: map[v0.T4DigitalPort]channel.CommandStatePair{v0.T4DigitalPort("DIO4"): {Command: channel.Key(16), State: new(channel.Key(17))}},
-			}},
-			Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"))),
+			Group:      new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
+			Project:    new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -192,13 +118,8 @@ func FuzzDecodeDevice(f *testing.F) {
 			Connection: v0.Connection(""),
 			Identifier: "",
 			Model:      v0.Model(""),
-			Ports: v0.Ports{Variant: v0.T4Ports{
-				AnalogInput:   map[v0.T4AnalogInputPort]channel.Key{},
-				AnalogOutput:  map[v0.AnalogOutputPort]channel.CommandStatePair{},
-				DigitalInput:  map[v0.T4DigitalPort]channel.Key{},
-				DigitalOutput: map[v0.T4DigitalPort]channel.CommandStatePair{},
-			}},
-			Group: nil,
+			Group:      nil,
+			Project:    nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -218,69 +139,6 @@ func FuzzDecodeDevice(f *testing.F) {
 			t.Fatalf("encode after successful decode failed: %v", err)
 		}
 		var redecoded v0.Device
-		r.ResetBytes(w1.Bytes())
-		if err := redecoded.DecodeOrc(r); err != nil {
-			t.Fatalf("re-decode failed: %v", err)
-		}
-		if !testutil.DeepEqual(decoded, redecoded) {
-			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
-		}
-	})
-}
-
-func FuzzDecodePorts(f *testing.F) {
-	{
-		seed := v0.Ports{Variant: v0.T4Ports{
-			AnalogInput:   map[v0.T4AnalogInputPort]channel.Key{v0.T4AnalogInputPort("AIN0"): channel.Key(2)},
-			AnalogOutput:  map[v0.AnalogOutputPort]channel.CommandStatePair{v0.AnalogOutputPort("DAC0"): {Command: channel.Key(4), State: new(channel.Key(5))}},
-			DigitalInput:  map[v0.T4DigitalPort]channel.Key{v0.T4DigitalPort("DIO4"): channel.Key(6)},
-			DigitalOutput: map[v0.T4DigitalPort]channel.CommandStatePair{v0.T4DigitalPort("DIO4"): {Command: channel.Key(8), State: new(channel.Key(9))}},
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v0.Ports{Variant: v0.T7Ports{
-			Mux80Attached: true,
-			AnalogInput:   map[v0.T7AnalogInputPort]channel.Key{v0.T7AnalogInputPort("AIN0"): channel.Key(3)},
-			AnalogOutput:  map[v0.AnalogOutputPort]channel.CommandStatePair{v0.AnalogOutputPort("DAC0"): {Command: channel.Key(5), State: new(channel.Key(6))}},
-			DigitalInput:  map[v0.T7DigitalPort]channel.Key{v0.T7DigitalPort("DIO0"): channel.Key(7)},
-			DigitalOutput: map[v0.T7DigitalPort]channel.CommandStatePair{v0.T7DigitalPort("DIO0"): {Command: channel.Key(9), State: new(channel.Key(10))}},
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v0.Ports{Variant: v0.T8Ports{
-			AnalogInput:   map[v0.T8AnalogInputPort]channel.Key{v0.T8AnalogInputPort("AIN0"): channel.Key(2)},
-			AnalogOutput:  map[v0.AnalogOutputPort]channel.CommandStatePair{v0.AnalogOutputPort("DAC0"): {Command: channel.Key(4), State: new(channel.Key(5))}},
-			DigitalInput:  map[v0.T8DigitalPort]channel.Key{v0.T8DigitalPort("DIO0"): channel.Key(6)},
-			DigitalOutput: map[v0.T8DigitalPort]channel.CommandStatePair{v0.T8DigitalPort("DIO0"): {Command: channel.Key(8), State: new(channel.Key(9))}},
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	f.Fuzz(func(t *testing.T, data []byte) {
-		var decoded v0.Ports
-		r := orc.NewReader(nil)
-		r.ResetBytes(data)
-		if err := decoded.DecodeOrc(r); err != nil {
-			return
-		}
-		w1 := orc.NewWriter(len(data))
-		if err := decoded.EncodeOrc(w1); err != nil {
-			t.Fatalf("encode after successful decode failed: %v", err)
-		}
-		var redecoded v0.Ports
 		r.ResetBytes(w1.Bytes())
 		if err := redecoded.DecodeOrc(r); err != nil {
 			t.Fatalf("re-decode failed: %v", err)

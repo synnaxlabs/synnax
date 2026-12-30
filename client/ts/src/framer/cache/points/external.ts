@@ -8,4 +8,3 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/framer/cache/points/points";
-export * from "@/framer/cache/points/reader";

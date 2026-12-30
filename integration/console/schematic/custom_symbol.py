@@ -16,8 +16,7 @@ class CustomSymbol(Symbol):
     """Symbol subclass for user-created custom symbols.
 
     Custom symbols are created via the Symbol Editor (SVG upload) and stored
-    in user-created groups. Unlike built-in symbols, they use the SymbolToolbar
-    to select from a specific group rather than searching.
+    in user-created groups.
 
     Custom symbols can be configured as actuators with command channels.
     """
@@ -27,19 +26,16 @@ class CustomSymbol(Symbol):
         *,
         label: str,
         symbol_name: str,
-        group_name: str,
         command_channel: str | None = None,
     ):
         """Initialize a custom symbol with configuration.
 
         :param label: Display label for the symbol instance
         :param symbol_name: Name of the custom symbol in the library
-        :param group_name: Name of the user-created group containing this symbol
         :param command_channel: Optional command channel name for actuator control (also
             used as state channel)
         """
-        super().__init__(label=label, symbol_type=symbol_name, rotatable=False)
-        self._symbol_group = group_name
+        super().__init__(label=label, symbol_type=symbol_name)
         self.command_channel = command_channel
 
     def _apply_properties(self) -> None:

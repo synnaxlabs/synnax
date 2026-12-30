@@ -10,6 +10,8 @@
 package schematic_test
 
 import (
+	"uuid"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
@@ -35,7 +37,7 @@ var _ = Describe("Symbol save", func() {
 	BeforeEach(func(ctx SpecContext) {
 		u = newUser(ctx)
 		sym = defaults.Fill(symbol.Symbol{
-			Name: "Valve",
+			Name: uuid.New().String(),
 			Data: symbol.Spec{
 				Drawing: symbol.Drawing{Variant: symbol.SVGDrawing{Markup: "<svg/>"}},
 				Commands: []symbol.Command{{
@@ -61,7 +63,7 @@ var _ = Describe("Symbol save", func() {
 		})).To(Succeed())
 		sc = schematic.Schematic{
 			Project: &proj.Key,
-			Name:    "Plant",
+			Name:    uuid.New().String(),
 			Nodes: []schematic.Node{{
 				Key: "valve",
 				Config: defaults.Fill(schematic.NodeConfig{

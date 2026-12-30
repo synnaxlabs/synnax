@@ -27,6 +27,152 @@ import (
 	"github.com/synnaxlabs/x/types"
 )
 
+// fixedLimit refuses a count of channels above limit.
+func fixedLimit(limit int) channel.LimitChecker {
+	return func(count types.Uint20) error {
+		if count > types.Uint20(limit) {
+			return errors.New("channel limit exceeded")
+		}
+		return nil
+	}
+}
+
+// newStored returns a channel that stores its samples and that no Core holds yet.
+func newStored() channel.Channel {
+	return channel.Channel{
+		Name:     channeltestutil.UniqueChannelName(),
+		DataType: telem.Float64T,
+	}
+}
+
+var _ = Describe("Create at a limit of one channel", func() {
+	var x fixture
+	exceeded := MatchError(ContainSubstring("channel limit exceeded"))
+	BeforeEach(func(ctx SpecContext) {
+		x = openFixture(ctx, channel.ServiceConfig{Limit: fixedLimit(1)})
+	})
+	remove := func(ctx SpecContext, w channel.Writer, ch channel.Channel) error {
+		return w.Delete(ctx, ch.Key(), false)
+	}
+	adopt := func(ctx SpecContext, w channel.Writer, ch channel.Channel) error {
+		GinkgoHelper()
+		builtin := channel.Channel{Name: ch.Name, DataType: ch.DataType}
+		if err := w.Declare(ctx, &builtin); err != nil {
+			return err
+		}
+		Expect(builtin.Key()).To(Equal(ch.Key()))
+		return nil
+	}
+	// rollBack runs work in a transaction that end then rolls back.
+	rollBack := func(
+		ctx SpecContext,
+		end func(gorp.Tx) error,
+		work func(channel.Writer) error,
+	) {
+		GinkgoHelper()
+		Expect(x.db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := work(x.svc.NewWriter(tx)); err != nil {
+				return err
+			}
+			return end(tx)
+		})).To(MatchError(errRollback))
+	}
+
+	It("Should count committed channels that are neither virtual nor built-in", func(
+		ctx SpecContext,
+	) {
+		base := x.svc.CountLimited()
+		stored, builtin := newStored(), newStored()
+		virtual := virtualIn(channeltestutil.UniqueChannelName(), nil)
+		virtual.RawKey = channel.FreeKey
+		Expect(x.write(ctx, func(w channel.Writer) error {
+			if err := w.Create(ctx, &stored); err != nil {
+				return err
+			}
+			Expect(x.svc.CountLimited()).To(Equal(base))
+			return nil
+		})).To(Succeed())
+		Expect(x.create(ctx, &virtual)).To(Succeed())
+		Expect(x.write(ctx, func(w channel.Writer) error {
+			return w.Declare(ctx, &builtin)
+		})).To(Succeed())
+		Expect(x.svc.CountLimited()).To(Equal(base + 1))
+		Expect(x.write(ctx, func(w channel.Writer) error {
+			return remove(ctx, w, stored)
+		})).To(Succeed())
+		Expect(x.svc.CountLimited()).To(Equal(base))
+	})
+
+	It("Should use no key for a refused create", func(ctx SpecContext) {
+		first, refused := newStored(), newStored()
+		Expect(x.create(ctx, &first)).To(Succeed())
+		Expect(x.create(ctx, &refused)).To(exceeded)
+		Expect(x.write(ctx, func(w channel.Writer) error {
+			return remove(ctx, w, first)
+		})).To(Succeed())
+		next, last := newStored(), newStored()
+		Expect(x.create(ctx, &next)).To(Succeed())
+		Expect(next.Key()).To(Equal(first.Key() + 1))
+		Expect(x.create(ctx, &last)).To(exceeded)
+	})
+
+	DescribeTable("Should not count a create that rolls back",
+		func(ctx SpecContext, end func(gorp.Tx) error) {
+			ch, next := newStored(), newStored()
+			rollBack(ctx, end, func(w channel.Writer) error {
+				return w.Create(ctx, &ch)
+			})
+			Expect(x.create(ctx, &next)).To(Succeed())
+		},
+		Entry("when the transaction returns an error", bodyFails),
+		Entry("when a later hook fails the commit", laterHookFails),
+	)
+
+	DescribeTable("Should keep the count when a write that lowers it rolls back",
+		func(
+			ctx SpecContext,
+			lower func(SpecContext, channel.Writer, channel.Channel) error,
+			end func(gorp.Tx) error,
+		) {
+			ch, next := newStored(), newStored()
+			Expect(x.create(ctx, &ch)).To(Succeed())
+			rollBack(ctx, end, func(w channel.Writer) error {
+				return lower(ctx, w, ch)
+			})
+			Expect(x.create(ctx, &next)).To(exceeded)
+		},
+		Entry("a delete whose transaction returns an error", remove, bodyFails),
+		Entry("a delete whose commit a later hook fails", remove, laterHookFails),
+		Entry(
+			"an adoption as a built-in whose transaction returns an error",
+			adopt, bodyFails,
+		),
+		Entry(
+			"an adoption as a built-in whose commit a later hook fails",
+			adopt, laterHookFails,
+		),
+	)
+
+	It("Should count a create before a transaction that opens after its commit", func(
+		ctx SpecContext,
+	) {
+		var next error
+		Expect(x.db.WithTx(ctx, func(tx gorp.Tx) error {
+			// The hook runs after the commit releases the write lock and before the
+			// hooks that the create registers. A hook must not commit.
+			gorp.AfterEnd(tx, func(bool) {
+				after := x.db.OpenTx()
+				defer func() { Expect(after.Close()).To(Succeed()) }()
+				ch := newStored()
+				next = x.svc.NewWriter(after).Create(ctx, &ch)
+			})
+			ch := newStored()
+			return x.svc.NewWriter(tx).Create(ctx, &ch)
+		})).To(Succeed())
+		Expect(next).To(exceeded)
+	})
+})
+
 var _ = Describe("Channel limit", func() {
 	var (
 		node      testutil.Node
@@ -36,12 +182,6 @@ var _ = Describe("Channel limit", func() {
 		created   []channel.Channel
 		errLimit  = errors.New("channel limit exceeded")
 	)
-	newStored := func() channel.Channel {
-		return channel.Channel{
-			Name:     channeltestutil.UniqueChannelName(),
-			DataType: telem.Float64T,
-		}
-	}
 	write := func(ctx context.Context, f func(channel.Writer) error) error {
 		return node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return f(svc.NewWriter(tx))

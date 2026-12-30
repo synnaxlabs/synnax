@@ -18,6 +18,7 @@ import (
 	"strings"
 	"uuid"
 
+	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/payload"
@@ -62,11 +63,10 @@ func joinNames(names []string, conjunction string) string {
 const (
 	// maxUnzipSize bounds the uncompressed size of an XLSX workbook.
 	maxUnzipSize = 64 << 20
-	utf8BOM      = "\ufeff"
 )
 
 func parseCSV(data []byte) ([]Message, error) {
-	r := csv.NewReader(bytes.NewReader(bytes.TrimPrefix(data, []byte(utf8BOM))))
+	r := csv.NewReader(bytes.NewReader(encoding.TrimBOM(data)))
 	r.FieldsPerRecord = -1
 	var rows []tableRow
 	for {
@@ -289,7 +289,7 @@ func (t *table) readMessage(row int, cells []string, m *tableMessage) error {
 		if err != nil {
 			return rowErrorf(row, columnID, "invalid id %q", s)
 		}
-		if err = m.id.merge(columnID, row, id); err != nil {
+		if err := m.id.merge(columnID, row, id); err != nil {
 			return err
 		}
 	}
@@ -298,7 +298,7 @@ func (t *table) readMessage(row int, cells []string, m *tableMessage) error {
 		if err != nil {
 			return err
 		}
-		if err = m.extended.merge(columnExtended, row, v); err != nil {
+		if err := m.extended.merge(columnExtended, row, v); err != nil {
 			return err
 		}
 	}
@@ -307,7 +307,7 @@ func (t *table) readMessage(row int, cells []string, m *tableMessage) error {
 		if err != nil {
 			return rowErrorf(row, columnLength, "invalid length %q", s)
 		}
-		if err = m.length.merge(columnLength, row, uint16(v)); err != nil {
+		if err := m.length.merge(columnLength, row, uint16(v)); err != nil {
 			return err
 		}
 	}

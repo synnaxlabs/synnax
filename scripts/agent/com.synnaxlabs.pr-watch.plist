@@ -17,8 +17,10 @@
   <integer>60</integer>
   <key>RunAtLoad</key>
   <true />
+  <!-- Background throttles each gh listener too. On a busy Mac they then miss their
+  heartbeats, reconnect together, and pile up on the Keychain. -->
   <key>ProcessType</key>
-  <string>Background</string>
+  <string>Standard</string>
   <key>EnvironmentVariables</key>
   <dict>
     <key>PATH</key>

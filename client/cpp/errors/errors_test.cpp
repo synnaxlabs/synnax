@@ -117,6 +117,7 @@ TEST(ErrorsTest, ClassifyTable) {
         {freighter::ERR_EOF, Kind::TRANSIENT},
         {LICENSE_MISSING, Kind::TRANSIENT},
         {LICENSE_EXPIRED, Kind::TRANSIENT},
+        {DISK_FULL, Kind::TRANSIENT},
         {IN_PROGRESS, Kind::TRANSIENT},
         {auth::ERR_INVALID_TOKEN, Kind::TRANSIENT},
         {auth::ERR_EXPIRED_TOKEN, Kind::TRANSIENT},
@@ -144,6 +145,10 @@ TEST(ErrorsTest, ClassifyTable) {
 TEST(ErrorsTest, ClassifyPayload) {
     EXPECT_EQ(
         classify(x::errors::Error("sy.license.missing---no license")),
+        Kind::TRANSIENT
+    );
+    EXPECT_EQ(
+        classify(x::errors::Error("sy.storage.full---the disk is full")),
         Kind::TRANSIENT
     );
     EXPECT_EQ(classify(x::errors::Error("sy.validation---bad key")), Kind::REJECTED);

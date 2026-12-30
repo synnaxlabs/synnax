@@ -480,9 +480,19 @@ func (sre *SparkplugReadEntry) Patch(c patch.Cursor) error {
 	case "name":
 		return patch.Value(&sre.Name, c.Next())
 	case "data_type":
-		return patch.Defaulted(&sre.DataType, c.Next(), func(def *SparkplugReadEntry) {
-			sre.DataType = def.DataType
-		})
+		return patch.OptionalValue(&sre.DataType, c.Next())
+	case "scale":
+		return patch.OptionalValue(&sre.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || sre.Raw == nil {
+			return patch.OptionalValue(&sre.Raw, c)
+		}
+		next := *sre.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		sre.Raw = &next
+		return nil
 	default:
 		return c.UnknownField()
 	}
@@ -497,7 +507,24 @@ func (sre *SparkplugReadEntry) HashContent(h *content.Hash) {
 	h.String(sre.Tag)
 	h.Uint(uint64(sre.Channel))
 	h.String(sre.Name)
-	h.String(string(sre.DataType))
+	if sre.DataType == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.String(string(*sre.DataType))
+	}
+	if sre.Scale == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*sre.Scale)[:])
+	}
+	if sre.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		sre.Raw.HashContent(h)
+	}
 }
 
 // Patch applies the path action at c, which is not done, to the value.

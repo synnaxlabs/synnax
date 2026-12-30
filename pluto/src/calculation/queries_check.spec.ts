@@ -12,7 +12,7 @@ import {
   channel,
   framer,
   NotFoundError,
-  type Synnax as Client,
+  type Synnax,
 } from "@synnaxlabs/client";
 import {
   createTestClient,
@@ -58,7 +58,7 @@ const useTreeItem = (key: channel.Key) => {
   return { calc, status, icon: kind?.icon };
 };
 
-const live = async (client: Client) => {
+const live = async (client: Synnax) => {
   await waitForStreamLive(client.connection);
   return await createAsyncSynnaxWrapper({ client });
 };

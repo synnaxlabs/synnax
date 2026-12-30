@@ -8,10 +8,7 @@
       "name": "",
       "neg_chan": 3,
       "port": "AIN2",
-      "range": 4.5,
-      "scale": {
-        "type": "none"
-      },
+      "range": 10,
       "type": "analog"
     },
     {
@@ -24,9 +21,6 @@
       "name": "",
       "neg_chan": 5,
       "port": "AIN4",
-      "scale": {
-        "type": "none"
-      },
       "thermocouple_type": "E",
       "type": "thermocouple",
       "units": "F"

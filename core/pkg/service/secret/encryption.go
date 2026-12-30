@@ -22,9 +22,17 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/validate"
+)
+
+// ErrKeyMismatch is returned when the secrets key cannot decrypt a data key that an
+// earlier start stored.
+var ErrKeyMismatch = errors.New(
+	"the secrets key does not match the key that encrypted this Core's secrets",
 )
 
 // EncryptionKey is a 32-byte AES-256 key.
@@ -101,7 +109,7 @@ func readEncryptionKey(path string) (EncryptionKey, error) {
 	if err != nil {
 		return EncryptionKey{}, err
 	}
-	k, err := ParseEncryptionKey(string(b))
+	k, err := ParseEncryptionKey(string(encoding.TrimBOM(b)))
 	if err != nil {
 		return EncryptionKey{}, errors.Wrapf(err, "invalid secrets key in %s", path)
 	}
@@ -113,7 +121,7 @@ func readEncryptionKey(path string) (EncryptionKey, error) {
 // WriteFile returns.
 func WriteFile(path, data string) error {
 	path = filepath.Clean(path)
-	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := xfs.RemoveFile(path); err != nil {
 		return err
 	}
 	return createExclusive(path, data)
@@ -129,7 +137,7 @@ func createExclusive(path, data string) (err error) {
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Combine(err, os.Remove(tmp.Name())) }()
+	defer func() { err = errors.Combine(err, xfs.RemoveFile(tmp.Name())) }()
 	_, err = tmp.WriteString(data)
 	err = errors.Combine(err, tmp.Sync())
 	if err := errors.Combine(err, tmp.Close()); err != nil {
@@ -141,8 +149,8 @@ func createExclusive(path, data string) (err error) {
 	return syncDir(dir)
 }
 
-// CheckEncryptionKey returns an error when k cannot decrypt the data key of the stored
-// secrets. On a DB with no such data key, it creates one under k.
+// CheckEncryptionKey returns ErrKeyMismatch when k cannot decrypt the data key of the
+// stored secrets. On a DB with no such data key, it creates one under k.
 func CheckEncryptionKey(ctx context.Context, db *gorp.DB, k EncryptionKey) error {
 	_, err := openSecretCipher(ctx, db, k)
 	return err
@@ -153,13 +161,13 @@ func openSecretCipher(
 	db *gorp.DB,
 	k EncryptionKey,
 ) (cipher.AEAD, error) {
-	return OpenCipher(ctx, db, k, "sy_secret_data_key")
+	return OpenCipher(ctx, db, k, dataKeyName)
 }
 
 // OpenCipher returns an AEAD under a data key that db stores at dataKeyKey, encrypted
 // under k. The first call for a dataKeyKey creates its data key, so callers must not
-// make first calls for the same dataKeyKey at once. It returns an error when k cannot
-// decrypt the stored data key.
+// make first calls for the same dataKeyKey at once. It returns ErrKeyMismatch when k
+// cannot decrypt the stored data key.
 func OpenCipher(
 	ctx context.Context,
 	db *gorp.DB,
@@ -208,9 +216,7 @@ func loadDataKey(
 		return EncryptionKey{}, err
 	}
 	if openErr != nil {
-		return EncryptionKey{}, errors.New(
-			"the secrets key does not match the key that encrypted this Core's secrets",
-		)
+		return EncryptionKey{}, ErrKeyMismatch
 	}
 	return EncryptionKey(plain), nil
 }

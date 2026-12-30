@@ -22,6 +22,7 @@
 #include "gtest/gtest.h"
 
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/json/json.h"
 
 /// @brief testutil extends Google Test with eventual assertions, which check a
 /// condition until it holds or a timeout elapses. Use them to test asynchronous code.
@@ -534,7 +535,18 @@ void expect_proto_round_trip(const T &v) {
     EXPECT_EQ(parsed.to_json(), v.to_json());
 }
 
-/// @brief macro asserting that the provided error matches the expeced err via a call
+/// @brief expects v to come back from JSON unchanged, comparing the JSON of each.
+/// @returns the value parsed from the JSON of v.
+template<typename T>
+T expect_json_round_trip(const T &v) {
+    x::json::Parser parser(v.to_json());
+    auto parsed = T::parse(parser);
+    EXPECT_NIL(parser.error());
+    EXPECT_EQ(parsed.to_json(), v.to_json());
+    return parsed;
+}
+
+/// @brief macro asserting that the provided error matches the expected err via a call
 /// to err.matches(expect).
 #define ASSERT_MATCHES(err, expected)                                                  \
     ASSERT_TRUE((err).matches(expected))                                               \

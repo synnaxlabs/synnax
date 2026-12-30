@@ -11,6 +11,7 @@ package v5_test
 
 import (
 	"context"
+	"maps"
 	"math"
 	"strconv"
 	"uuid"
@@ -553,6 +554,8 @@ var _ = Describe("ResolveReadConfig", func() {
 			12: {Name: "live", DataType: telem.Float32T, Virtual: true},
 			13: {Name: "polled", DataType: telem.Float32T, IndexKey: 14},
 			15: {Name: "polled_b", DataType: telem.Float32T, IndexKey: 16},
+			17: {Name: "spare", DataType: telem.Float32T, IndexKey: 9},
+			18: {Name: "spare_b", DataType: telem.Float32T, IndexKey: 6},
 		}
 		timeField := func(key string, ch channel.Key) v4.ReadField {
 			return v4.ReadField{
@@ -763,6 +766,57 @@ var _ = Describe("ResolveReadConfig", func() {
 			),
 		)
 
+		DescribeTable("Should bind no channel that the upgrade removed",
+			func(
+				ctx SpecContext,
+				index string,
+				fields []v4.ReadField,
+				want ...reads,
+			) {
+				imported := maps.Clone(found)
+				for key, ch := range imported {
+					ch.Removed = ch.Index
+					imported[key] = ch
+				}
+				resolved, cfg, _ := resolveSplit(ctx, staged(ctx, v4.ReadEndpoint{
+					Key: "ep", Index: index, Fields: fields,
+				}), imported)
+				got := make([]reads, 0, 1+len(resolved.Further))
+				for _, c := range append([]v5.ReadConfig{cfg}, resolved.Further...) {
+					Expect(c.Endpoints).To(HaveLen(1))
+					Expect(c.Endpoints[0].Messages).To(HaveLen(1))
+					rm := c.Endpoints[0].Messages[0]
+					got = append(got, reads{timeOf(resolved.ICD, rm), bound(rm)})
+				}
+				Expect(got).To(Equal(want))
+			},
+			Entry("beside a field that it timed",
+				"t", []v4.ReadField{timeField("t", 6), value("p", 7)},
+				reads{"t", []channel.Key{7}},
+			),
+			Entry("beside a field on another index",
+				"t", []v4.ReadField{timeField("t", 6), value("q", 13)},
+				reads{"", []channel.Key{0, 13}},
+			),
+			Entry("alone",
+				"t", []v4.ReadField{timeField("t", 6)},
+				reads{"", []channel.Key{0}},
+			),
+			Entry("beside another one, each with a field",
+				"u", []v4.ReadField{
+					timeField("t", 6), value("p", 7), timeField("u", 9), value("l", 11),
+				},
+				reads{"u", []channel.Key{11}},
+				reads{"t", []channel.Key{7}},
+			),
+			Entry("beside another one, which timed the only other field",
+				"u", []v4.ReadField{
+					timeField("u", 9), timeField("t", 6), value("p", 7),
+				},
+				reads{"t", []channel.Key{0, 7}},
+			),
+		)
+
 		It("Should put the second time of each endpoint in one config, with the "+
 			"settings of the first", func(ctx SpecContext) {
 			two := func(key string, t, p, u, l channel.Key) v4.ReadEndpoint {
@@ -841,6 +895,91 @@ var _ = Describe("ResolveReadConfig", func() {
 			Expect(as[icdv1.TimestampJSONField](jsonFields(ic)[0].Variant).Default).
 				To(BeNil())
 			Expect(notes).To(ContainElement("endpoints.0.fields.0"))
+		})
+
+		// off returns the channel of each disabled binding of rm.
+		off := func(rm icdv1.ReadMessage) []channel.Key {
+			keys := make([]channel.Key, len(rm.DisabledBindings))
+			for i, b := range rm.DisabledBindings {
+				keys[i] = b.Channel
+			}
+			return keys
+		}
+		disabled := func(f v4.ReadField) v4.ReadField {
+			f.Disabled = true
+			return f
+		}
+
+		It("Should keep the channel of a disabled field", func(ctx SpecContext) {
+			ic, cfg, _ := lift(ctx, v4.ReadEndpoint{
+				Key:   "ep",
+				Index: "t",
+				Fields: []v4.ReadField{
+					timeField("t", 6), pressure("p"), disabled(value("s", 18)),
+				},
+			})
+			rm := cfg.Endpoints[0].Messages[0]
+			Expect(bound(rm)).ToNot(ContainElement(channel.Key(18)))
+			Expect(rm.DisabledBindings).To(HaveExactElements(SatisfyAll(
+				HaveField("Field", jsonFields(ic)[2].Base().Key),
+				HaveField("Channel", channel.Key(18)),
+			)))
+		})
+
+		It("Should give a disabled field on an index of its own to the first read, "+
+			"with a note", func(ctx SpecContext) {
+			_, cfg, notes := lift(ctx, v4.ReadEndpoint{
+				Key:   "ep",
+				Index: "t",
+				Fields: []v4.ReadField{
+					timeField("t", 6), pressure("p"), disabled(value("s", 13)),
+				},
+			})
+			Expect(off(cfg.Endpoints[0].Messages[0])).To(Equal([]channel.Key{13}))
+			Expect(notes).To(ContainElement("endpoints.0"))
+		})
+
+		It("Should not note a disabled field of a read with no time field", func(
+			ctx SpecContext,
+		) {
+			_, cfg, notes := lift(ctx, v4.ReadEndpoint{
+				Key:    "ep",
+				Fields: []v4.ReadField{value("a", 13), disabled(value("s", 15))},
+			})
+			Expect(cfg.Endpoints[0].Messages[0].Time).To(BeNil())
+			Expect(off(cfg.Endpoints[0].Messages[0])).To(Equal([]channel.Key{15}))
+			Expect(notes).To(BeEmpty())
+		})
+
+		It("Should give a disabled field to the further read that its index times",
+			func(ctx SpecContext) {
+				resolved, cfg, _ := resolveSplit(ctx, staged(ctx, v4.ReadEndpoint{
+					Key:   "ep",
+					Index: "t",
+					Fields: []v4.ReadField{
+						timeField("t", 6),
+						timeField("u", 9),
+						pressure("p"),
+						value("a", 11),
+						disabled(value("s", 17)),
+					},
+				}), found)
+				Expect(off(cfg.Endpoints[0].Messages[0])).To(BeEmpty())
+				Expect(resolved.Further).To(HaveLen(1))
+				Expect(off(resolved.Further[0].Endpoints[0].Messages[0])).
+					To(Equal([]channel.Key{17}))
+			},
+		)
+
+		It("Should accept a disabled field on the channel of an enabled field", func(
+			ctx SpecContext,
+		) {
+			_, cfg, _ := lift(ctx, v4.ReadEndpoint{
+				Key:    "ep",
+				Fields: []v4.ReadField{pressure("p"), disabled(pressure("q"))},
+			})
+			Expect(bound(cfg.Endpoints[0].Messages[0])).To(Equal([]channel.Key{7}))
+			Expect(off(cfg.Endpoints[0].Messages[0])).To(Equal([]channel.Key{7}))
 		})
 
 		It("Should disable an endpoint whose fields are all disabled",

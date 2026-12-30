@@ -13,6 +13,7 @@ package v0
 
 import (
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"uuid"
@@ -35,6 +36,12 @@ func (mv Master) EncodeOrc(w *orc.Writer) error {
 	if mv.Group != nil {
 		w.Bool(true)
 		w.Write((*mv.Group)[:])
+	} else {
+		w.Bool(false)
+	}
+	if mv.Project != nil {
+		w.Bool(true)
+		w.Write((*mv.Project)[:])
 	} else {
 		w.Bool(false)
 	}
@@ -92,6 +99,19 @@ func (mv *Master) DecodeOrc(r *orc.Reader) error {
 				return err
 			}
 			mv.Group = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv project.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			mv.Project = &hv
 		}
 	}
 	return nil

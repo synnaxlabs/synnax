@@ -7,16 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, NotFoundError } from "@synnaxlabs/client";
+import { channel } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Access } from "@synnaxlabs/pluto";
-import { deep, errors, primitive } from "@synnaxlabs/x";
+import { deep } from "@synnaxlabs/x";
 import type { FC } from "react";
 
 import { Device } from "@/feature/opcua/device";
-import { type ChannelKeyAndIDGetter, createForm } from "@/feature/opcua/task/Form";
+import { type ChannelGetter, createForm } from "@/feature/opcua/task/Form";
 import {
   deployWriteConfigZ,
   WRITE_SCHEMAS,
@@ -28,7 +28,12 @@ import { Task } from "@/platform/task";
 
 const path = deep.path<Task.Values<WriteSchemas>>();
 
-const Properties = () => <Device.Select />;
+const Properties = () => (
+  <>
+    <Device.Select />
+    <Task.FolderField />
+  </>
+);
 
 // A write goes to a whole node, so a member of a structure is not a write channel.
 const convertNodeToChannel = (node: Device.ScannedNode): WriteChannel | null =>
@@ -44,11 +49,9 @@ const convertNodeToChannel = (node: Device.ScannedNode): WriteChannel | null =>
         dataType: node.dataType,
       };
 
-const getChannelKeyAndID: ChannelKeyAndIDGetter<WriteChannel> = ({
-  cmdChannel,
-  key,
-}) => ({
-  key: cmdChannel,
+const getChannel: ChannelGetter<WriteChannel> = (entry, key) => ({
+  path: entry.cmdChannel,
+  label: "Command channel",
   id: Task.getChannelNameID(key, "cmd"),
 });
 
@@ -75,59 +78,12 @@ const ContextMenuItem: React.FC<ContextMenuItemProps> = ({
 
 const contextMenuItems = Component.renderProp(ContextMenuItem);
 
-const resolve = (bindings: Device.Bindings, ch: WriteChannel) => ({
-  cmdChannel: Device.commandChannel(bindings, ch),
-});
-
 const TaskForm: FC = createForm<WriteChannel>({
   path: path.config.channels,
   convertNodeToChannel,
-  getChannelKeyAndID,
+  getChannel,
   contextMenuItems,
-  resolve,
 });
-
-const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
-  client,
-  config,
-) => {
-  if (config.device == null) throw new Error("Select a server for the task");
-  const target = await Device.retrieveTarget(client, config.device);
-  const before = deep.copy(target.bindings);
-  const toCreate: WriteChannel[] = [];
-  for (const channel of config.channels) {
-    const key = Device.commandChannel(target.bindings, channel);
-    if (!key) {
-      toCreate.push(channel);
-      continue;
-    }
-    try {
-      await client.channels.retrieve(key);
-    } catch (e) {
-      if (NotFoundError.matches(e)) toCreate.push(channel);
-      else throw errors.fromUnknown(e);
-    }
-  }
-  await Task.withNewChannels(client, async (create) => {
-    const commands = await create(
-      toCreate.map(({ dataType, name, nodeName }) => ({
-        name: primitive.isNonZero(name)
-          ? name
-          : `${channel.escapeInvalidName(nodeName)}_cmd`,
-        dataType,
-      })),
-    );
-    commands.forEach(({ key }, i) =>
-      Device.bindCommand(target.bindings, toCreate[i], key),
-    );
-    config.channels = config.channels.map((c) => ({
-      ...c,
-      cmdChannel: Device.commandChannel(target.bindings, c),
-    }));
-    await Device.writeBindings(client, target.key, before, target.bindings);
-  });
-  return [config, target.rack];
-};
 
 export const Write = Task.wrapForm({
   Properties,
@@ -135,5 +91,4 @@ export const Write = Task.wrapForm({
   schemas: WRITE_SCHEMAS,
   deployConfigZ: deployWriteConfigZ,
   type: "opc_write",
-  onConfigure,
 });

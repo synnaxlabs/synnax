@@ -44,26 +44,6 @@ type Provider interface {
 	) ([]Resource, error)
 }
 
-// SearchIndex searches idx as Provider.Search does. id returns the ID of the entry with
-// a key.
-func SearchIndex[K gorp.Key, E gorp.Entry[K]](
-	ctx context.Context,
-	snap gorp.Snapshot,
-	idx *gorp.SearchIndex[K, E],
-	id func(K) ID,
-	q search.Query[ID],
-) (search.Result[ID], error) {
-	res, err := idx.Search(ctx, snap, search.Query[K]{
-		Term:   q.Term,
-		Except: func(key K) bool { return q.Except != nil && q.Except(id(key)) },
-		Limit:  q.Limit,
-	})
-	if err != nil {
-		return search.Result[ID]{}, err
-	}
-	return search.MapKeys(res, id), nil
-}
-
 // TableProviderConfig is the configuration for a TableProvider.
 type TableProviderConfig[K gorp.Key, E gorp.Entry[K]] struct {
 	// Table stores the records.

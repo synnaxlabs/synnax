@@ -46,7 +46,7 @@ class LinearVelocity(Counter):
     ) -> None:
         super().__init__(layout=layout, name=name, device=device, **kwargs)
 
-        self._configure_dropdown("Scaled units", units)
+        self._configure_dropdown("Units", units)
         self._configure_input("Distance / pulse", dist_per_pulse)
         self._configure_dropdown("Decoding type", decoding_type)
         self._configure_dropdown("Input terminal A", terminal_a)

@@ -261,6 +261,10 @@ private:
         return this->record(pos).name;
     }
 
+    /// @brief opens the network interface. Its error tells whether the computer has no
+    /// such interface.
+    x::errors::Error open();
+
     /// @brief writes parameters to the slave at pos in order, returning
     /// STARTUP_PARAMETER_ERROR with why the slave rejected the first one that fails.
     x::errors::Error write_parameters(
@@ -320,7 +324,7 @@ private:
     std::optional<std::vector<uint8_t>> read_object(uint16_t pos, uint16_t index);
 
     /// @brief returns the model of the slave at pos, or nullopt when the slave does not
-    /// give the modules it detects.
+    /// give the modules it detects, or counts more than an object can hold.
     std::optional<Model> read_model(uint16_t pos);
 
     /// @brief reads an SII category of the slave at pos, without its length word.

@@ -19,6 +19,8 @@
 
 #include "open62541/types.h"
 
+#include "x/cpp/strings/strings.h"
+
 #include "driver/opcua/telem/telem.h"
 #include "driver/opcua/types/types.h"
 
@@ -232,7 +234,8 @@ std::string NodeId::to_string(
 ) {
     const auto ns = node_id.namespaceIndex;
     if (ns == 0) return body(node_id, false);
-    if (ns < namespaces.size() && !namespaces[ns].empty())
+    if (ns < namespaces.size() && !namespaces[ns].empty() &&
+        x::strings::valid_utf8(namespaces[ns]))
         return "nsu=" + percent_encode(namespaces[ns]) + ";" + body(node_id, false);
     return "ns=" + std::to_string(ns) + ";" + body(node_id, false);
 }

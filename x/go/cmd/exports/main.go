@@ -17,15 +17,17 @@
 //	go run ./cmd/exports [-goos linux] [-base dir] [-gates file] [-pending dir] \
 //	  [-workspace a,b] <module dir>...
 //
-// The gates file holds {"gated": [{"module": "core", "usage": "unused"}, ...]}, where
-// usage is "unused" or "tests-only". Each JSON file in the -pending folder lists the
-// identifiers whose first caller is in one open pull request: {"module", "package",
-// "receiver" (for a method), "name", "caller" (the pull request's branch or URL)}. One
-// file per caller keeps two pull requests with different callers from conflicting.
-// With -base, the command drops their findings and fails on an entry of a checked
-// module that matches no finding, so delete the file when its caller lands. The
-// nightly "Check - Go exports" workflow passes none of these flags, so it still
-// reports each pending identifier.
+// The gates file holds {"gated": [{"module": "core", "usage": "unused"}, ...], "kept":
+// [...]}, where usage is "unused" or "tests-only". Each JSON file in the -pending
+// folder lists the identifiers whose first caller is in one open pull request:
+// {"module", "package", "receiver" (for a method), "name", "caller" (the pull request's
+// branch or URL)}. One file per caller keeps two pull requests with different callers
+// from conflicting. Kept entries take the same form, for a caller that is not Go code
+// and so never lands. With -base, the command drops their findings and fails on an
+// entry of a checked module that matches no finding, so delete the file when its caller
+// lands. The nightly "Check - Go exports" workflow passes none of these flags, so it
+// still reports each such identifier, and it fails when a pending caller is no open
+// branch or pull request.
 package main
 
 import (
@@ -110,18 +112,19 @@ func parseConfig() (exports.Config, error) {
 		cfg.Workspace = strings.Split(*workspace, ",")
 	}
 	if *gates != "" {
-		gated, err := exports.ReadGates(*gates)
+		g, err := exports.ReadGates(*gates)
 		if err != nil {
 			return exports.Config{}, err
 		}
-		cfg.Gated = gated
+		cfg.Gated = g.Gated
+		cfg.Pending = g.Kept
 	}
 	if *pending != "" {
 		entries, err := exports.ReadPending(*pending)
 		if err != nil {
 			return exports.Config{}, err
 		}
-		cfg.Pending = entries
+		cfg.Pending = append(cfg.Pending, entries...)
 	}
 	return cfg, nil
 }

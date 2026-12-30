@@ -12,6 +12,7 @@ package writer_test
 import (
 	"context"
 	"fmt"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -47,9 +48,7 @@ var _ = Describe("Writer", func() {
 	createStored := func(ctx SpecContext, dataType telem.DataType) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{Name: UniqueChannelName(), DataType: dataType}
-		Expect(mockNode.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		Create(ctx, mockNode.DB, channelSvc, &ch)
 		return ch
 	}
 
@@ -87,9 +86,7 @@ var _ = Describe("Writer", func() {
 			DataType: telem.Int64T,
 			Virtual:  true,
 		}
-		Expect(mockNode.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		Create(ctx, mockNode.DB, channelSvc, &ch)
 		return ch
 	}
 
@@ -110,7 +107,7 @@ var _ = Describe("Writer", func() {
 			)
 		}
 		live := MustSucceed(writerSvc.Open(ctx, writer.Config{
-			ControlSubject: control.Subject{Key: "live", Name: "Live"},
+			ControlSubject: control.Subject{Name: "Live"},
 			Keys:           keys[:1],
 			Start:          10 * telem.SecondTS,
 			Sync:           new(true),
@@ -132,7 +129,7 @@ var _ = Describe("Writer", func() {
 		Expect(fill.Commit()).Error().To(And(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("cannot write to time range")),
-			MatchError(ContainSubstring("because writer [Live]<live> holds it")),
+			MatchError(MatchRegexp("because writer \\[Live\\]<.+> holds it")),
 		))
 		Expect(fill.Close()).To(MatchError(validate.ErrValidation))
 		Expect(live.Close()).To(Succeed())
@@ -163,6 +160,113 @@ var _ = Describe("Writer", func() {
 		write(11)
 		Expect(MustCommit(w)).To(Equal(11*telem.SecondTS + 1))
 		Expect(w.Close()).To(Succeed())
+	})
+
+	Describe("The key of the control subject", func() {
+		task := &control.Reference{Type: "task", Key: uuid.New().String()}
+		// open opens a writer that names source, and returns its subject key.
+		open := func(
+			ctx SpecContext,
+			key channel.Key,
+			mode writer.Mode,
+			source *control.Reference,
+		) (string, error) {
+			GinkgoHelper()
+			s, opened, err := writerSvc.NewTimedStream(ctx, writer.Config{
+				ControlSubject: control.Subject{
+					Key:    "picked by the caller",
+					Name:   "rig",
+					Source: source,
+				},
+				Keys:  channel.Keys{key},
+				Start: 10 * telem.SecondTS,
+				Mode:  mode,
+			})
+			if err != nil {
+				return "", err
+			}
+			sCtx, cancel := signal.Isolated()
+			in, _ := confluencetestutil.Attach(s, 1)
+			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+			DeferCleanup(func() {
+				defer cancel()
+				in.Close()
+				Expect(sCtx.Wait()).To(Succeed())
+			})
+			return opened.SubjectKey, nil
+		}
+
+		DescribeTable("Should be new for each writer",
+			func(ctx SpecContext, mode writer.Mode, source *control.Reference) {
+				a := createStored(ctx, telem.Int64T).Key()
+				b := createStored(ctx, telem.Int64T).Key()
+				first := MustSucceed(open(ctx, a, mode, source))
+				second := MustSucceed(open(ctx, b, mode, source))
+				MustSucceed(uuid.Parse(first))
+				MustSucceed(uuid.Parse(second))
+				Expect(first).ToNot(Equal(second))
+				Expect(first).ToNot(Equal(task.Key))
+			},
+			Entry("with no source", writer.ModePersistStream, nil),
+			Entry(
+				"of a schematic",
+				writer.ModePersistStream,
+				&control.Reference{Type: "schematic", Key: uuid.New().String()},
+			),
+			Entry("of a task that only persists", writer.ModePersistOnly, task),
+		)
+
+		It("Should be the key of the task that opens the writer", func(
+			ctx SpecContext,
+		) {
+			a := createStored(ctx, telem.Int64T).Key()
+			b := createStored(ctx, telem.Int64T).Key()
+			Expect(open(ctx, a, writer.ModePersistStream, task)).To(Equal(task.Key))
+			Expect(open(ctx, b, writer.ModeStreamOnly, task)).To(Equal(task.Key))
+		})
+
+		It("Should refuse a second writer of a task on a channel", func(
+			ctx SpecContext,
+		) {
+			key := createStored(ctx, telem.Int64T).Key()
+			MustSucceed(open(ctx, key, writer.ModePersistStream, task))
+			Expect(open(ctx, key, writer.ModePersistStream, task)).Error().
+				To(MatchError(control.ErrSubjectTaken))
+		})
+
+		It("Should name a writer that only persists, not the live writer of its task, "+
+			"when it holds the time of a write", func(ctx SpecContext) {
+			key := createStored(ctx, telem.Int64T).Key()
+			cfg := writer.Config{
+				ControlSubject: control.Subject{Name: "fill", Source: task},
+				Keys:           channel.Keys{key},
+				Start:          10 * telem.SecondTS,
+				Mode:           writer.ModePersistOnly,
+				Sync:           new(true),
+			}
+			fill := MustSucceed(writerSvc.Open(ctx, cfg))
+			cfg.ControlSubject.Name = "live"
+			cfg.Mode = writer.ModePersistStream
+			live := MustSucceed(writerSvc.Open(ctx, cfg))
+			Expect(live.Write(frame.NewMulti(timed(live, key), []telem.Series{
+				telem.NewSeriesSecondsTSV(10),
+				telem.NewSeriesV[int64](10),
+			}))).Error().To(SatisfyAll(
+				MatchError(MatchRegexp(`because writer \[fill\]<.+> holds it`)),
+				Not(MatchError(ContainSubstring(task.Key))),
+			))
+			Expect(fill.Close()).To(Succeed())
+			Expect(live.Close()).To(MatchError(validate.ErrValidation))
+		})
+
+		It("Should let two writers of a schematic open on a channel", func(
+			ctx SpecContext,
+		) {
+			key := createStored(ctx, telem.Int64T).Key()
+			sheet := &control.Reference{Type: "schematic", Key: uuid.New().String()}
+			MustSucceed(open(ctx, key, writer.ModePersistStream, sheet))
+			MustSucceed(open(ctx, key, writer.ModePersistStream, sheet))
+		})
 	})
 
 	DescribeTable("Should return ErrClosed when a canceled context ends the pipeline",
@@ -209,7 +313,7 @@ var _ = Describe("Writer", func() {
 			key := createStored(ctx, telem.Int64T).Key()
 			keys := channel.Keys{key}
 			w := MustSucceed(writerSvc.Open(ctx, writer.Config{
-				ControlSubject:   control.Subject{Key: "low", Name: "low"},
+				ControlSubject:   control.Subject{Name: "low"},
 				Keys:             keys,
 				Start:            10 * telem.SecondTS,
 				Authorities:      []control.Authority{1},
@@ -221,7 +325,7 @@ var _ = Describe("Writer", func() {
 				telem.NewSeriesV[int64](1),
 			}))).To(BeTrue())
 			holder := MustSucceed(writerSvc.Open(ctx, writer.Config{
-				ControlSubject: control.Subject{Key: "high", Name: "high"},
+				ControlSubject: control.Subject{Name: "high"},
 				Keys:           keys,
 				Start:          10 * telem.SecondTS,
 				Authorities:    []control.Authority{control.AuthorityAbsolute},
@@ -387,9 +491,7 @@ var _ = Describe("Writer", func() {
 			GinkgoHelper()
 			n, channels, writers := openServices(ctx)
 			data := channel.Channel{Name: UniqueChannelName(), DataType: telem.Int64T}
-			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channels.NewWriter(tx).Create(ctx, &data)
-			})).To(Succeed())
+			Create(ctx, n.DB, channels, &data)
 			w := MustSucceed(writers.Open(ctx, writer.Config{
 				ControlSubject:   testSubject,
 				Keys:             channel.Keys{data.Key()},
@@ -415,9 +517,7 @@ var _ = Describe("Writer", func() {
 					Name:     UniqueChannelName(),
 					DataType: telem.Int64T,
 				}
-				Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return channels.NewWriter(tx).Create(ctx, &free)
-				})).To(Succeed())
+				Create(ctx, n.DB, channels, &free)
 				w := MustSucceed(writers.Open(ctx, writer.Config{
 					ControlSubject:   testSubject,
 					Keys:             channel.Keys{free.Key()},
@@ -453,15 +553,13 @@ var _ = Describe("Writer", func() {
 				Name:     UniqueChannelName(),
 				DataType: telem.Int64T,
 			}
-			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channels.NewWriter(tx).Create(ctx, &free)
-			})).To(Succeed())
-			s, picked := MustSucceed2(writers.NewTimedStream(ctx, writer.Config{
+			Create(ctx, n.DB, channels, &free)
+			s, opened := MustSucceed2(writers.NewTimedStream(ctx, writer.Config{
 				ControlSubject: testSubject,
 				Keys:           channel.Keys{free.Key()},
 				Start:          10 * telem.SecondTS,
 			}))
-			Expect(picked).To(Equal(writer.PickedClocks{
+			Expect(opened.Clocks).To(Equal(writer.PickedClocks{
 				free.Key(): channel.Key(freeClock),
 			}))
 			sCtx, cancel := signal.Isolated()
@@ -471,16 +569,14 @@ var _ = Describe("Writer", func() {
 			in.Close()
 			Expect(sCtx.Wait()).To(Succeed())
 		})
-		It("Should end the domain of the clock that storage picked for a channel, "+
-			"so that late data lands", func(ctx SpecContext) {
+		DescribeTable("Should end the domain of the clock that storage picked for a "+
+			"channel, so that late data lands", func(ctx SpecContext, autoCommit bool) {
 			n, channels, writers := openServices(ctx)
 			free := channel.Channel{
 				Name:     UniqueChannelName(),
 				DataType: telem.Int64T,
 			}
-			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channels.NewWriter(tx).Create(ctx, &free)
-			})).To(Succeed())
+			Create(ctx, n.DB, channels, &free)
 			// write writes a sample to free on clock at each of two seconds.
 			write := func(w *writer.Writer, clock channel.Key, first telem.TimeStamp) {
 				GinkgoHelper()
@@ -494,17 +590,18 @@ var _ = Describe("Writer", func() {
 				MustCommit(w)
 			}
 			w := MustSucceed(writers.Open(ctx, writer.Config{
-				ControlSubject: testSubject,
-				Keys:           channel.Keys{free.Key()},
-				Start:          10 * telem.SecondTS,
-				Sync:           new(true),
+				ControlSubject:   testSubject,
+				Keys:             channel.Keys{free.Key()},
+				Start:            10 * telem.SecondTS,
+				EnableAutoCommit: &autoCommit,
+				Sync:             new(true),
 			}))
 			clock := channel.Key(freeClock)
 			write(w, clock, 10)
 			Expect(w.EndDomain(channel.Keys{clock})).To(BeTrue())
 			write(w, clock, 20)
 			fill := MustSucceed(writers.Open(ctx, writer.Config{
-				ControlSubject: testSubject,
+				ControlSubject: control.Subject{Name: "late"},
 				Keys:           channel.Keys{free.Key()},
 				Start:          12 * telem.SecondTS,
 				Mode:           writer.ModePersistOnly,
@@ -520,7 +617,10 @@ var _ = Describe("Writer", func() {
 			)).Get(cesium.ChannelKey(free.Key()))
 			Expect(DataOf(stored)).
 				To(Equal(telem.NewSeriesV[int64](10, 11, 12, 13, 20, 21).Data))
-		})
+		},
+			Entry("in a session that commits by itself", true),
+			Entry("in a session that commits on request", false),
+		)
 		It("Should return no clocks from NewTimedStream for a key with no channel",
 			func(ctx SpecContext) {
 				_, _, writers := openServices(ctx)
@@ -581,7 +681,6 @@ var _ = Describe("Writer", func() {
 				idx := channel.Channel{
 					Name:     UniqueChannelName(),
 					DataType: telem.TimestampT,
-					IsIndex:  true,
 					Virtual:  virtual,
 				}
 				data := channel.Channel{
@@ -590,13 +689,12 @@ var _ = Describe("Writer", func() {
 					Virtual:  virtual,
 				}
 				if virtual {
-					idx.Leaseholder, data.Leaseholder = node.KeyFree, node.KeyFree
+					idx.RawKey, data.RawKey = channel.FreeKey, channel.FreeKey
 				}
 				Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 					if err := channels.NewWriter(tx).Create(ctx, &idx); err != nil {
 						return err
 					}
-					data.LocalIndex = idx.LocalKey
 					return channels.NewWriter(tx).Create(ctx, &data)
 				})).To(Succeed())
 				w := MustSucceed(writers.Open(ctx, writer.Config{
@@ -794,7 +892,7 @@ var _ = Describe("Writer", func() {
 						"validation error",
 					dataCh.Key(),
 				)))
-				Expect(MustBeOk(errors.AsType[distchannel.Error](w.Close())).Key).
+				Expect(MustBeOK(errors.AsType[distchannel.Error](w.Close())).Key).
 					To(Equal(dataCh.Key()))
 			},
 		)
@@ -1017,14 +1115,12 @@ var _ = Describe("Writer", func() {
 			"Should stamp alignments on free writes and stream them through the relay",
 			func(ctx SpecContext) {
 				dataCh := channel.Channel{
-					Name:        UniqueChannelName(),
-					DataType:    telem.Float32T,
-					Leaseholder: node.KeyFree,
-					Virtual:     true,
+					Name:     UniqueChannelName(),
+					DataType: telem.Float32T,
+					RawKey:   channel.FreeKey,
+					Virtual:  true,
 				}
-				Expect(mockNode.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, &dataCh)
-				})).To(Succeed())
+				Create(ctx, mockNode.DB, channelSvc, &dataCh)
 				keys := channel.Keys{dataCh.Key()}
 
 				out := openStreamer(ctx, keys)
@@ -1072,14 +1168,12 @@ var _ = Describe("Writer", func() {
 			GinkgoHelper()
 			idxCh := createStored(ctx, telem.TimestampT)
 			outCh := channel.Channel{
-				Name:        UniqueChannelName(),
-				DataType:    telem.Float32T,
-				Leaseholder: node.KeyFree,
-				Virtual:     true,
+				Name:     UniqueChannelName(),
+				DataType: telem.Float32T,
+				RawKey:   channel.FreeKey,
+				Virtual:  true,
 			}
-			Expect(mockNode.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, &outCh)
-			})).To(Succeed())
+			Create(ctx, mockNode.DB, channelSvc, &outCh)
 			w := MustSucceed(writerSvc.Open(ctx, writer.Config{
 				ControlSubject: testSubject,
 				Keys:           channel.Keys{outCh.Key()},

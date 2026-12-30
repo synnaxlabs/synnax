@@ -12,7 +12,6 @@ package checkpoint
 import (
 	"cmp"
 	"encoding/binary"
-	"os"
 	"slices"
 
 	"github.com/synnaxlabs/cesium/internal/state"
@@ -53,12 +52,8 @@ func (c *Cache) Salvage(
 		return Lost{}, errUnnamed(hp.ID)
 	}
 	lost.Keys = make(map[uint32]int)
-	var f xfs.File
-	open := func() (err error) {
-		f, err = c.fs.Open(name, os.O_RDONLY)
-		return err
-	}
-	if again(open(), open) != nil {
+	f, err := openFile(c.fs, name)
+	if err != nil {
 		lost.Unnamed = true
 		return lost, nil
 	}
@@ -82,7 +77,13 @@ func (c *Cache) Salvage(
 	records, missed, ok := s.records(keyOf)
 	lost.Unnamed = !ok
 	lost.count(missed, hp.Dead, p.Generation, kills)
-	yieldLive(records, hp.Dead, p.Generation, kills, yield)
+	slices.SortFunc(records, func(a, b salvaged) int {
+		return cmp.Or(cmp.Compare(a.key, b.key), cmp.Compare(a.seg.ID, b.seg.ID))
+	})
+	keep := liveOnly(hp.Dead, p.Generation, kills, yield)
+	for _, r := range records {
+		keep(r.index, r.key, r.seg)
+	}
 	return lost, nil
 }
 
@@ -117,35 +118,6 @@ func (l *Lost) count(
 			continue
 		}
 		l.Keys[m.key]++
-	}
-}
-
-// yieldLive calls yield with each live record of records, a part that the switch of
-// generation wrote, in rising order of key and of identity.
-func yieldLive(
-	records []salvaged,
-	dead []byte,
-	generation uint64,
-	kills func(key uint32) ([]state.Kill, bool),
-	yield func(key uint32, record state.Segment),
-) {
-	slices.SortFunc(records, func(a, b salvaged) int {
-		return cmp.Or(cmp.Compare(a.key, b.key), cmp.Compare(a.seg.ID, b.seg.ID))
-	})
-	for i := 0; i < len(records); {
-		key, j := records[i].key, i+1
-		for j < len(records) && records[j].key == key {
-			j++
-		}
-		if ks, ok := kills(key); ok {
-			marked := latestKills(ks)
-			for _, r := range records[i:j] {
-				if live(dead, r.index, generation, key, r.seg.ID, marked) {
-					yield(key, r.seg)
-				}
-			}
-		}
-		i = j
 	}
 }
 
@@ -348,7 +320,7 @@ func (s *salvage) table() ([]byte, bool) {
 func (s *salvage) header() (sectorRead, sectorOK, ok bool) {
 	sector := s.b[:sectorSize]
 	sectorRead, sectorOK = s.load(0, sectorSize, func() (err error) {
-		s.h, err = partFormat.decodeSectorOf(sector, s.p.Length, s.p.ID)
+		s.h, err = partFormat.decodeSector(sector, s.p.Length, s.p.ID)
 		if err == nil {
 			err = s.p.check(s.h, s.db)
 		}

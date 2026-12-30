@@ -55,7 +55,8 @@ func compileIdentifier[ASTNode antlr.ParserRuleContext](
 	case symbol.KindConstant:
 		return compileFloatConstant(ctx, scope)
 	case symbol.KindFunction, symbol.KindBlock, symbol.KindSequence, symbol.KindStage,
-		symbol.KindLoop, symbol.KindModule, symbol.KindModuleAlias, symbol.KindAmbient:
+		symbol.KindLoop, symbol.KindModule, symbol.KindModuleAlias, symbol.KindAmbient,
+		symbol.KindStruct:
 	default:
 		panic("unknown symbol kind " + scope.Kind.String())
 	}
@@ -99,7 +100,7 @@ func compileChannelRead[ASTNode antlr.ParserRuleContext](
 	if ctx.Hint.Kind == types.KindChan {
 		return scope.Type
 	}
-	emitChannelRead(ctx, scope.Type)
+	ctx.Resolver.EmitChannelRead(ctx.Writer, ctx.WriterID, scope.Type)
 	return scope.Type.Unwrap()
 }
 
@@ -156,58 +157,64 @@ func SameFunction(a, b *symbol.Symbol) bool {
 	return af == bf
 }
 
-// castAndEmitConst compiles a read of a never-reassigned variable by casting
-// its initial value to the variable's type and emitting it as a constant.
+// foldConst returns v as the Go value that emitLiteralValue takes for a constant of
+// type t, or nil when v is no value of t.
+func foldConst(t types.Type, v any) any {
+	switch t.Kind {
+	case types.KindString:
+		if s, ok := v.(string); ok {
+			return s
+		}
+	case types.KindBool:
+		if b, ok := v.(bool); ok {
+			return b
+		}
+	case types.KindI8:
+		return foldI32[int8](v)
+	case types.KindI16:
+		return foldI32[int16](v)
+	case types.KindI32:
+		return foldI32[int32](v)
+	case types.KindU8:
+		return foldI32[uint8](v)
+	case types.KindU16:
+		return foldI32[uint16](v)
+	case types.KindU32:
+		return foldI32[uint32](v)
+	case types.KindI64:
+		if n, ok := asInt64(v); ok {
+			return n
+		}
+	case types.KindU64:
+		if n, ok := asInt64(v); ok {
+			return xmath.Reinterpret[uint64](n)
+		}
+	case types.KindF32:
+		if f, ok := asFloat64(v); ok {
+			return float32(f)
+		}
+	case types.KindF64:
+		if f, ok := asFloat64(v); ok {
+			return f
+		}
+	case types.KindInvalid, types.KindChan, types.KindSeries, types.KindVariable,
+		types.KindNumericConstant, types.KindIntegerConstant, types.KindFloatConstant,
+		types.KindExactIntegerFloatConstant, types.KindFunction, types.KindSequence,
+		types.KindStage, types.KindVarRef, types.KindStruct:
+	default:
+		panic("unknown type kind " + t.Kind.String())
+	}
+	return nil
+}
+
+// castAndEmitConst compiles a read of a never-reassigned variable by casting its
+// initial value to the variable's type and emitting it as a constant.
 func castAndEmitConst[ASTNode antlr.ParserRuleContext](
 	ctx context.Context[ASTNode],
 	sym *symbol.Symbol,
 ) (types.Type, error) {
 	t, v := sym.Type, types.DecodeValue(sym.DefaultValue, sym.Type)
-	var cast any
-	switch t.Kind {
-	case types.KindString:
-		if s, ok := v.(string); ok {
-			cast = s
-		}
-	case types.KindBool:
-		if b, ok := v.(bool); ok {
-			cast = b
-		}
-	case types.KindI8:
-		cast = foldI32[int8](v)
-	case types.KindI16:
-		cast = foldI32[int16](v)
-	case types.KindI32:
-		cast = foldI32[int32](v)
-	case types.KindU8:
-		cast = foldI32[uint8](v)
-	case types.KindU16:
-		cast = foldI32[uint16](v)
-	case types.KindU32:
-		cast = foldI32[uint32](v)
-	case types.KindI64:
-		if n, ok := asInt64(v); ok {
-			cast = n
-		}
-	case types.KindU64:
-		if n, ok := asInt64(v); ok {
-			cast = xmath.Reinterpret[uint64](n)
-		}
-	case types.KindF32:
-		if f, ok := asFloat64(v); ok {
-			cast = float32(f)
-		}
-	case types.KindF64:
-		if f, ok := asFloat64(v); ok {
-			cast = f
-		}
-	case types.KindInvalid, types.KindChan, types.KindSeries, types.KindVariable,
-		types.KindNumericConstant, types.KindIntegerConstant, types.KindFloatConstant,
-		types.KindExactIntegerFloatConstant, types.KindFunction, types.KindSequence,
-		types.KindStage, types.KindVarRef:
-	default:
-		panic("unknown type kind " + t.Kind.String())
-	}
+	cast := foldConst(t, v)
 	if cast == nil {
 		return types.Type{}, errors.Newf(
 			"cannot fold a %s constant from %T for '%s'", t, v, sym.Name,
@@ -310,16 +317,9 @@ func emitZeroValue[ASTNode antlr.ParserRuleContext](
 		types.KindVariable, types.KindNumericConstant, types.KindIntegerConstant,
 		types.KindFloatConstant, types.KindExactIntegerFloatConstant,
 		types.KindFunction, types.KindSequence, types.KindStage, types.KindVarRef,
-		types.KindBool:
+		types.KindBool, types.KindStruct:
 		ctx.Writer.WriteI32Const(0)
 	default:
 		panic("unknown type kind " + t.Kind.String())
 	}
-}
-
-func emitChannelRead[ASTNode antlr.ParserRuleContext](
-	ctx context.Context[ASTNode],
-	t types.Type,
-) {
-	ctx.Resolver.EmitChannelRead(ctx.Writer, ctx.WriterID, t)
 }

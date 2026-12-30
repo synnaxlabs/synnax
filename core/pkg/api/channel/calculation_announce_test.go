@@ -79,6 +79,8 @@ var _ = Describe("Calculation announcements", func() {
 			Password:    layer.Password,
 			Rack:        layer.Rack,
 			Task:        layer.Task,
+			Activity:    layer.Activity,
+			Ranger:      layer.Ranger,
 			Namer: MustSucceed(apichannel.NewNamer(apichannel.NamerConfig{
 				DB:      db,
 				Channel: channelSvc,
@@ -443,10 +445,9 @@ var _ = Describe("Calculation announcements", func() {
 					for sample := range series.Samples() {
 						var b batch
 						Expect(json.Unmarshal(sample, &b)).To(Succeed())
-						switch b.Key {
-						case witness.Key():
+						if b.Key == witness.Key() {
 							done = true
-						case key:
+						} else if b.Key == key {
 							frame = append(frame, b)
 						}
 					}

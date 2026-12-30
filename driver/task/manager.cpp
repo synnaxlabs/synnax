@@ -611,16 +611,11 @@ void Manager::stop_all_tasks() {
     while (x::telem::Timestamp::now() < deadline) {
         {
             std::lock_guard<std::mutex> lock(this->mu);
-            if (this->op_queue.empty()) {
-                bool any_processing = false;
-                for (auto &[key, entry]: this->entries) {
-                    if (entry && entry->processing) {
-                        any_processing = true;
-                        break;
-                    }
-                }
-                if (!any_processing) break;
-            }
+            if (this->op_queue.empty() &&
+                std::ranges::none_of(this->entries, [](const auto &e) {
+                    return e.second && e.second->processing;
+                }))
+                break;
         }
         std::this_thread::sleep_for((50 * x::telem::MILLISECOND).chrono());
     }
@@ -926,12 +921,14 @@ void Manager::execute_op(
                 operation
             );
             if (driver_task != nullptr) {
-                if (entry->instance != nullptr) entry->instance->stop(silent);
+                const bool replaced = entry->instance != nullptr;
+                if (replaced) entry->instance->stop(silent);
                 entry->instance = std::move(driver_task);
                 {
                     std::lock_guard entry_lock{entry->mu};
                     entry->deployed_hash = tsk.config_hash;
                 }
+                entry->instance->installed(replaced);
                 if (!op.cmd.type.empty()) {
                     auto cmd = op.cmd;
                     LOG(INFO) << "executing command " << cmd << " on task "
