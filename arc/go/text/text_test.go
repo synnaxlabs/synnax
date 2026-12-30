@@ -2916,7 +2916,7 @@ var _ = Describe("Text", func() {
 			    main()
 			}`
 				diagnostics := mustFailAnalyze(ctx, source, varResolver...)
-				Expect(diagnostics.String()).To(ContainSubstring("type mismatch"))
+				Expect(diagnostics.String()).To(ContainSubstring("channel expected"))
 			},
 		)
 
@@ -2937,7 +2937,7 @@ var _ = Describe("Text", func() {
 			    main()
 			}`
 				diagnostics := mustFailAnalyze(ctx, source, varResolver...)
-				Expect(diagnostics.String()).To(ContainSubstring("type mismatch"))
+				Expect(diagnostics.String()).To(ContainSubstring("channel expected"))
 			},
 		)
 

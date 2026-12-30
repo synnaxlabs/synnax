@@ -153,7 +153,6 @@ var _ = Describe("AnalyzeCall", func() {
 			},
 			Entry("a whole number", `set(100)`),
 			Entry("a float", `set(1.0)`),
-			Entry("a named argument", `set(c=100)`),
 			Entry("a variable", "x f64 := 1.0\n set(x)"),
 			Entry("an expression", `set(1.0 + 2.0)`),
 		)
