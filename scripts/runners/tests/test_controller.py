@@ -435,7 +435,7 @@ class TestMain:
         monkeypatch.setattr("sys.argv", ["controller.py", "--webhook-port", "0"])
         client = Core()
         aws = Interrupted()
-        role = {"Role": {"RoleId": "AROA"}}
+        role = {"Role": {"RoleId": "role-1"}}
         monkeypatch.setattr(aws.iam, "get_role", lambda **_: role)
         registry = tmp_path / "registry.json"
         with pytest.raises(KeyboardInterrupt):
