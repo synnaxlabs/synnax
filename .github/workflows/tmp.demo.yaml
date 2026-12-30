@@ -1,0 +1,95 @@
+name: Temporary - demo installers
+on:
+  push:
+    branches: [tmp-core-manager-demo]
+permissions:
+  contents: read
+jobs:
+  tool:
+    uses: ./.github/workflows/build.manager.yaml
+    with:
+      os: macos
+      version: 0.900.4
+  repack:
+    needs: tool
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: synnax-manager-macos
+          path: tool
+      # An arm64 Mac starts only a signed program, so each copy gets an ad hoc signature.
+      - run: |
+          mkdir files out
+          tar -xzf tool/manager.tar.gz -C files
+          app="files/Synnax Core Manager.app"
+          for version in 0.900.4 0.900.5; do
+            printf '%s' "$version" > "$app/Contents/Resources/version"
+            sed -i '' "s|<string>0.900.4</string>|<string>$version</string>|" "$app/Contents/Info.plist"
+            grep -F "<string>$version</string>" "$app/Contents/Info.plist"
+            codesign --force --deep --sign - "$app"
+            codesign --verify --strict "$app"
+            COPYFILE_DISABLE=1 tar -czf "out/manager-$version.tar.gz" -C files "Synnax Core Manager.app"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: demo-tools
+          path: out
+          retention-days: 3
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-pnpm
+      - run: .github/scripts/stamp_versions.sh ts 0.900.4
+      - run: pnpm exec turbo build-vite --filter @synnaxlabs/console
+        env:
+          SYNNAX_TS_ENV: prod
+          NODE_OPTIONS: --max-old-space-size=8192
+      - run: test -s console/dist/index.html && tar -czf console-web.tar.gz -C console/dist .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: demo-web
+          path: console-web.tar.gz
+          retention-days: 3
+  packages:
+    needs: [repack, web]
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      CGO_ENABLED: 0
+      CONSOLE_ENABLED: true
+      MANAGER_ENABLED: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: core/go.mod
+          cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: demo-*
+          path: parts
+          merge-multiple: true
+      - run: |
+          mkdir -p core/pkg/console/dist cores packages
+          tar -xzf parts/console-web.tar.gz -C core/pkg/console/dist
+          for version in 0.900.4 0.900.5; do
+            cp "parts/manager-$version.tar.gz" core/pkg/manager/assets/manager.tar.gz
+            (cd core && ./require-assets.sh && ./go.sh build \
+              -ldflags="-w -s -X github.com/synnaxlabs/synnax/pkg/version.version=$version" \
+              -o "../cores/synnax-v$version" .)
+            .github/scripts/build_macos_installer.sh "cores/synnax-v$version" "$version" packages
+          done
+          ls -la packages; shasum -a 256 packages/*
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: demo-packages
+          path: packages
+          retention-days: 3
