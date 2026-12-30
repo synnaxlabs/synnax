@@ -1232,7 +1232,7 @@ var _ = Describe("Scan task", func() {
 					}}
 				},
 				"Authentication failed",
-				Equal("the broker rejected the username or password: not Authorized. "+
+				Equal("The broker rejected the username or password: not Authorized. "+
 					"Check the username and the password."),
 			),
 			Entry("a client ID that it rejects",
@@ -1242,7 +1242,7 @@ var _ = Describe("Scan task", func() {
 				noEdit,
 				"Client ID rejected",
 				SatisfyAll(
-					HavePrefix("the broker rejected the client ID: "),
+					HavePrefix("The broker rejected the client ID: "),
 					HaveSuffix(". Set a client ID that the broker accepts."),
 				),
 			),
@@ -1253,7 +1253,7 @@ var _ = Describe("Scan task", func() {
 				noEdit,
 				"Broker not available",
 				SatisfyAll(
-					HavePrefix("the broker is not available: "),
+					HavePrefix("The broker is not available: "),
 					HaveSuffix(". Try again later."),
 				),
 			),
