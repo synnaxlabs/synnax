@@ -67,11 +67,11 @@ func (c ChannelKeys) Rewrite(ctx context.Context, src Source) (Result, error) {
 	}
 	var edits []text.Edit
 	for _, expr := range args {
-		key, err := strconv.ParseUint(expr.GetText(), 10, 32)
-		if err != nil {
+		key, isKey := channelKeyOf(expr)
+		if !isKey {
 			continue
 		}
-		path, ok := c.Paths[Key(key)]
+		path, ok := c.Paths[key]
 		if !ok {
 			continue
 		}
@@ -88,8 +88,9 @@ func (c ChannelKeys) Rewrite(ctx context.Context, src Source) (Result, error) {
 }
 
 // chanArguments returns each argument of a that a v0.62 Core took for a chan parameter
-// as a name or a key. started is false when a call gives a channel by position to a
-// function in a flow that uses it. That Core did not start such a program.
+// as a name or a key. started is false when that Core did not start the program: a flow
+// gives a channel by position, or a function gives a key, to a function that uses it. A
+// function that gives the name of a channel did start.
 func chanArguments(
 	ctx context.Context,
 	a Analysis,
@@ -116,10 +117,11 @@ func chanArguments(
 			if !ok || param.Type.Kind != types.KindChan {
 				continue
 			}
+			_, isKey := channelKeyOf(arg.Expr)
 			switch {
 			case !usesName(decl.Block(), param.Name), inFlow && arg.Name != "":
 				args = append(args, arg.Expr)
-			case inFlow:
+			case inFlow || isKey:
 				started = false
 			}
 		}
@@ -150,6 +152,12 @@ func chanArguments(
 	}
 	walk(a.AST)
 	return args, started
+}
+
+// channelKeyOf returns the channel key that expr writes as a whole number.
+func channelKeyOf(expr parser.IExpressionContext) (Key, bool) {
+	key, err := strconv.ParseUint(expr.GetText(), 10, 32)
+	return Key(key), err == nil
 }
 
 // usesName reports whether block can use the name name.
