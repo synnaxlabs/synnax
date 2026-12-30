@@ -431,6 +431,7 @@ func (x XAxis) Validate() error {
 	v := validate.New()
 	v.Ternaryf("key", !x.Key.IsValid(), "invalid key: %v", x.Key)
 	v.Ternaryf("label_direction", !x.LabelDirection.IsValid(), "invalid label_direction: %v", x.LabelDirection)
+	v.GreaterThanEq("tick_spacing", x.TickSpacing, 50)
 	v.Exec(func() error { return validate.PathedError(x.LabelStyle.Validate(), "label_style") })
 	if x.LabelColor != nil {
 		v.Exec(func() error { return validate.PathedError(x.LabelColor.Validate(), "label_color") })
@@ -501,6 +502,7 @@ func (y YAxis) Validate() error {
 	v := validate.New()
 	v.Ternaryf("key", !y.Key.IsValid(), "invalid key: %v", y.Key)
 	v.Ternaryf("label_direction", !y.LabelDirection.IsValid(), "invalid label_direction: %v", y.LabelDirection)
+	v.GreaterThanEq("tick_spacing", y.TickSpacing, 15)
 	v.Exec(func() error { return validate.PathedError(y.LabelStyle.Validate(), "label_style") })
 	if y.LabelColor != nil {
 		v.Exec(func() error { return validate.PathedError(y.LabelColor.Validate(), "label_color") })
