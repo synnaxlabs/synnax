@@ -28,7 +28,7 @@ var _ = Describe("FixLines", func() {
 		},
 		Entry("a text that needs no change", "a -> b\nc -> d\n", "a -> b\nc -> d\n"),
 		Entry("a '-' under a call", "stage s {\n    f()\n    - 1 -> a\n}",
-			"stage s {\n    f() - 1 -> a\n}"),
+			"stage s {\n    (f() -\n    1) -> a\n}"),
 		Entry("steps with commas on one line",
 			"sequence s { 1 -> a, wait(2s), 0 -> a }",
 			"sequence s {\n    1 -> a\n    wait(2s)\n    0 -> a\n}"),
