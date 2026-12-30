@@ -9,7 +9,7 @@
 
 // cspell:words bara barg Femtoamperes Femtograms Femtokelvins Femtometers Femtovolts
 // cspell:words Gibibytes Hectopascals Kibibytes Kiloamperes Kilohms Kilokelvins
-// cspell:words Kilopounds klbf kohm krpm mbarg Mebibytes Megaamperes Meganewtons
+// cspell:words Kilopounds klbf kohm krpm mbara mbarg Mebibytes Megaamperes Meganewtons
 // cspell:words Microamperes Microcoulombs Microkelvins Micropascals Microstrain
 // cspell:words Microvolts milliamp milliamps Millicoulombs Millikelvins Millinewtons
 // cspell:words Millipascals Millitorr Milliwatts mohm Nanoamperes Nanocoulombs
@@ -99,7 +99,8 @@ Unit struct {
 // of temperature, because 0 °C is a round number in °F and K. The list leaves out text
 // that people use for two units: C and F, for degrees and for coulombs and farads; fps,
 // for feet and for frames per second; ton, for 1,000 kg and for 2,000 lb; and KB, MB,
-// and GB, for powers of 1,000 and of 1,024.
+// and GB, for powers of 1,000 and of 1,024. A pressure such as psi does not say its
+// zero, so it is of another kind than psia and psig.
 Units const Unit[] = [
     {
         symbol = "psi",
@@ -185,6 +186,27 @@ Units const Unit[] = [
         kind = absolute_pressure,
         factor = 100000.0,
         loose = ["bar"]
+    },
+    {
+        symbol = "mbara",
+        name = "Millibar, absolute",
+        kind = absolute_pressure,
+        factor = 100.0,
+        loose = ["mbar"]
+    },
+    {
+        symbol = "kPaa",
+        name = "Kilopascals, absolute",
+        kind = absolute_pressure,
+        factor = 1000.0,
+        loose = ["kPa"]
+    },
+    {
+        symbol = "MPaa",
+        name = "Megapascals, absolute",
+        kind = absolute_pressure,
+        factor = 1000000.0,
+        loose = ["MPa"]
     },
     {
         symbol = "psig",

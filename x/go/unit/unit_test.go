@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// cspell:words bara barg klbf krpm mbarg
+// cspell:words bara barg klbf krpm mbara mbarg
 
 package unit_test
 
@@ -57,7 +57,9 @@ var sizes = map[unit.Kind]map[string]float64{
 		"atm": atmosphere, "torr": atmosphere / 760.0, "mTorr": atmosphere / 760e3,
 		"mmHg": 1e-3 * mercury, "inHg": inch * mercury, "inH₂O": inch * water,
 	},
-	unit.KindAbsolutePressure: {"psia": psi, "bara": 1e5},
+	unit.KindAbsolutePressure: {
+		"kPaa": 1e3, "MPaa": 1e6, "mbara": 1e2, "bara": 1e5, "psia": psi,
+	},
 	unit.KindGaugePressure: {
 		"kPag": 1e3, "MPag": 1e6, "mbarg": 1e2, "barg": 1e5, "psig": psi,
 	},
@@ -264,7 +266,7 @@ var _ = Describe("Unit", func() {
 			}
 			Expect(loose).To(Equal(map[string][]string{
 				"psia": {"psi"},
-				"bara": {"bar"},
+				"bara": {"bar"}, "mbara": {"mbar"}, "kPaa": {"kPa"}, "MPaa": {"MPa"},
 				"psig": {"psi"}, "barg": {"bar"}, "mbarg": {"mbar"}, "kPag": {"kPa"},
 				"MPag": {"MPa"}, "mmHg": {"torr"}, "lbf": {"lb"}, "ozf": {"oz"},
 				"kgf": {"kg"}, "g₀": {"g"},
