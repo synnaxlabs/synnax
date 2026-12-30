@@ -30,18 +30,23 @@
 /* never shrinks below its content, so a long provider list scrolls instead of being cut
    off above and below the centered column */
 .console-login__content {
+    container: login-content / inline-size;
     flex-shrink: 0;
 }
 
-/* a window of three whole buttons that settles on a button when a scroll stops */
+/* A window of three whole buttons that settles on a button when a scroll stops. Its
+   scroll bar sits in the form's padding, so the buttons are as wide as the other rows. */
 .console-login__providers {
     flex-shrink: 0;
+    width: calc(100% + 1rem);
+    margin-right: -1rem;
     max-height: calc(3 * var(--pluto-height-large) + 2 * 1rem);
     overflow-y: auto;
     scroll-snap-type: y mandatory;
 
     & > * {
         flex-shrink: 0;
+        width: 100cqi;
         scroll-snap-align: start;
     }
 }

@@ -167,6 +167,23 @@ describe("auth/Login", () => {
     expect(bottom(last)).toBeCloseTo(bottom(list), 0);
   });
 
+  it.each([1, 2, 3, 10])(
+    "should line up the buttons of %i providers with the submit button",
+    async (count) => {
+      serveProviders(PROVIDERS.slice(0, count));
+      await renderLogin();
+      await screen.findByText(`Log in with idp-${count - 1}`);
+      const submit = document.querySelector("button[type='submit']");
+      assert(submit != null);
+      const { left, right } = submit.getBoundingClientRect();
+      for (let i = 0; i < count; i++) {
+        const button = buttonOf(`Log in with idp-${i}`).getBoundingClientRect();
+        expect(button.left).toBeCloseTo(left, 0);
+        expect(button.right).toBeCloseTo(right, 0);
+      }
+    },
+  );
+
   describe("with the note of an ended session", () => {
     const rejected = (error: Error): connection.Status => ({
       ...connection.DEFAULT_STATUS,
