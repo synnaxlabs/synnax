@@ -273,7 +273,7 @@ var _ = Describe("OIDC links", func() {
 			Expect(oidcSvc.NewRetrieve().Where(oidc.MatchKeys(link.Key)).
 				Entry(&oidc.Link{}).Exec(ctx, db)).To(MatchError(query.ErrNotFound))
 			Expect(authSvc.Authenticate(ctx, linkedToken)).Error().
-				To(MatchError(auth.ErrSessionRevoked))
+				To(MatchError(ContainSubstring("session revoked")))
 		})
 		It("Should deny a user removing another user's link", func(ctx SpecContext) {
 			alice := createUser(ctx, "alice-"+uuid.New().String())

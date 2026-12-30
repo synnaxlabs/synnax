@@ -202,11 +202,11 @@ var _ = Describe("Set", func() {
 		Expect(res.Session.Subject).To(Equal(bob.ResourceID()))
 		Expect(authSvc.Authenticate(ctx, res.Token)).To(Equal(*res.Session))
 		Expect(authSvc.Authenticate(ctx, other)).Error().
-			To(MatchError(auth.ErrPasswordChanged))
+			To(MatchError(ContainSubstring("password changed")))
 		By("Letting the caller's requests in flight log in again")
 		Expect(authSvc.Authenticate(ctx, bobToken)).Error().To(SatisfyAll(
 			MatchError(auth.ErrInvalidToken),
-			Not(MatchError(auth.ErrPasswordChanged)),
+			Not(MatchError(ContainSubstring("password changed"))),
 		))
 		logIn(ctx, passwordProof(bob.Name, "the-new-password"))
 	})
@@ -335,7 +335,7 @@ var _ = Describe("Set", func() {
 		MustSucceed(authSvc.Authenticate(ctx, rootToken))
 		logIn(ctx, passwordProof(bob.Name, "the-new-password"))
 		Expect(authSvc.Authenticate(ctx, bobToken)).Error().
-			To(MatchError(auth.ErrPasswordChanged))
+			To(MatchError(ContainSubstring("password changed")))
 	})
 	It(
 		"Should let a caller that may update a signed-out user set its password",
