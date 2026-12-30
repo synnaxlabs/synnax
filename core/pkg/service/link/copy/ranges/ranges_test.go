@@ -296,6 +296,8 @@ var _ = Describe("Ranges", func() {
 		}
 		b.link, b.proxy = b.here.LinkThrough(ctx, b.there, "Lab")
 		b.task = b.newTask(ctx, "Copy to Lab")
+		// One registry at a time can hold the progress of a Core.
+		Expect(b.here.LinkCopyFactory.Close()).To(Succeed())
 		b.open(ctx)
 	})
 

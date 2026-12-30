@@ -59,6 +59,8 @@ func serveSender(ctx context.Context, name string) *sender {
 		Core: testutil.Serve(ctx, name), saveInterval: 50 * telem.Millisecond,
 	}
 	StartRun(s.beat)
+	// One factory at a time can hold the progress of a Core.
+	Expect(s.LinkCopyFactory.Close()).To(Succeed())
 	s.reopen(ctx)
 	return s
 }

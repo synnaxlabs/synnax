@@ -18,10 +18,10 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-func TestLinkCopyV0(t *testing.T) {
+func TestLinkCopyRangesV0(t *testing.T) {
 	RegisterFailHandler(Fail)
 	msgpack.RegisterUUID()
-	RunSpecs(t, "Link Copy Ranges V0 Suite", SuiteConfig())
+	RunSpecs(t, "Service Link Copy Ranges v0 Suite", SuiteConfig())
 }
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
