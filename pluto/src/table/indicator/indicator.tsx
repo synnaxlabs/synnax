@@ -18,6 +18,7 @@ import { box, direction, xy } from "@synnaxlabs/x";
 import { type ReactElement, useRef } from "react";
 
 import { CSS } from "@/css";
+import type { Frozen } from "@/table/frozen";
 import { transform } from "@/table/shift";
 import type { Lane } from "@/table/window";
 
@@ -52,6 +53,8 @@ export interface ColumnsProps extends Pick<
   shifts?: number[];
   /** The columns that are on the page. All of them when absent. */
   lanes?: Lane[];
+  /** Where each column stays in view, if it does. */
+  lefts?: Frozen.Places;
 }
 
 export const Columns = ({
@@ -66,6 +69,7 @@ export const Columns = ({
   onMovePress,
   shifts,
   lanes,
+  lefts,
 }: ColumnsProps): ReactElement => {
   const renderItem = (i: number): ReactElement => {
     const col = columns[i];
@@ -83,6 +87,7 @@ export const Columns = ({
         onSelect={onSelect}
         onMovePress={onMovePress}
         shift={shifts?.[i]}
+        stay={lefts?.[i]}
       />
     );
   };
@@ -142,6 +147,8 @@ export interface ItemProps {
   onMovePress?: (key: string, ev: React.PointerEvent) => void;
   /** How far the row or column slides while a move previews where it lands. */
   shift?: number;
+  /** Where the row or column stays in view, in px from the edge of the view. */
+  stay?: number;
 }
 
 export const Item = ({
@@ -156,6 +163,7 @@ export const Item = ({
   onSelect,
   onMovePress,
   shift = 0,
+  stay,
 }: ItemProps): ReactElement => {
   const resizeRef = useRef<Resize | null>(null);
   const onDragStart = Cursor.useDrag({
@@ -167,7 +175,12 @@ export const Item = ({
     onCancel: () => resizeRef.current?.cancel(),
   });
   const dim = direction.dimension(dir);
-  const style = { [dim]: value, transform: transform(xy.construct(dir, shift)) };
+  const edge = direction.location(dir);
+  const style = {
+    [dim]: value,
+    transform: transform(xy.construct(dir, shift)),
+    [edge]: stay,
+  };
   const label = dir === "x" ? getCellColumn(index) : index + 1;
   return (
     <td
@@ -175,6 +188,7 @@ export const Item = ({
       className={CSS.cls(
         CSS.BE("table", "resizer"),
         CSS.dir(dir),
+        stay != null && CSS.BEM("table", "resizer", "frozen"),
         CSS.selected(selected),
         Menu.CONTEXT_TARGET,
         selected && Menu.CONTEXT_SELECTED,

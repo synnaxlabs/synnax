@@ -97,7 +97,8 @@ func extractSemanticTokens(content string) []uint32 {
 		)
 		// A field typed by the filter schema, such as `name filter.String`, also puts
 		// filter after a name.
-		if prevName && typ == parser.OracleLexerIDENT && t.GetText() == "filter" &&
+		soft := t.GetText() == "filter" || t.GetText() == "const"
+		if prevName && typ == parser.OracleLexerIDENT && soft &&
 			!followedBy(allTokens, i, parser.OracleLexerDOT) {
 			keyword := uint32(semanticTokenTypeKeyword)
 			tokenType = &keyword

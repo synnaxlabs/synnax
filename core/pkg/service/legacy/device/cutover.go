@@ -14,7 +14,6 @@ import (
 	"context"
 	"encoding/json/v2"
 	"fmt"
-	"slices"
 	"strings"
 	"unicode/utf8"
 	"uuid"
@@ -165,23 +164,4 @@ func KeepGroup(
 		return nil, err
 	}
 	return d.Group, nil
-}
-
-// ReportPorts reports the ports of the legacy device d that a move left out, because
-// the device does not have them. It does nothing with no ports.
-func ReportPorts(
-	ctx context.Context,
-	tx gorp.Tx,
-	statuses *status.Service,
-	d Device,
-	ports []string,
-) error {
-	if len(ports) == 0 {
-		return nil
-	}
-	slices.Sort(ports)
-	return Report(ctx, tx, statuses, d, "Removed ports in the update", fmt.Sprintf(
-		"This device does not have these ports, so the update left them out: `%s`.",
-		strings.Join(slices.Compact(ports), "`, `"),
-	))
 }

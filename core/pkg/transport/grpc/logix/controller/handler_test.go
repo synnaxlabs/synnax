@@ -32,8 +32,6 @@ func newController() svccontroller.Controller {
 		Name:    "PLC",
 		Address: net.Address{Host: "plc.local"},
 		Path:    "1,0",
-		Reads:   []svccontroller.Read{},
-		Writes:  []svccontroller.Write{},
 	}
 }
 

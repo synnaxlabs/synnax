@@ -9,7 +9,7 @@
 
 import "@/table/borders/Overlay.css";
 
-import { box, color } from "@synnaxlabs/x";
+import { box, color, type xy } from "@synnaxlabs/x";
 import type { CSSProperties, ReactElement } from "react";
 
 import { Color } from "@/color";
@@ -36,8 +36,8 @@ export interface OverlayProps {
   strokes: Strokes;
   sizes: Sizes;
   corners: Corners;
-  /** How far the cells start from the corner of the table. */
-  inset: number;
+  /** How many columns (x) and rows (y) stay in view. */
+  frozen: xy.XY;
   /** The part of the table to draw lines in, from the first cell. All when absent. */
   zone?: box.Box;
   className?: string;
@@ -59,7 +59,7 @@ export const Overlay = ({
   strokes,
   sizes,
   corners,
-  inset,
+  frozen,
   zone,
   className,
 }: OverlayProps): ReactElement => {
@@ -71,6 +71,7 @@ export const Overlay = ({
         CSS.BE("table-borders", "line"),
         stroke.grid && CSS.BEM("table-borders", "line", "grid"),
         stroke.grid && outer && CSS.BEM("table-borders", "line", "outer"),
+        stroke.edge === true && CSS.BEM("table-borders", "line", "edge"),
       ),
       style,
       strokeWidth: stroke.width,
@@ -94,12 +95,8 @@ export const Overlay = ({
     );
   };
   return (
-    <svg
-      className={CSS.cls(CSS.B("table-borders"), className)}
-      style={{ left: inset, top: inset }}
-      aria-hidden
-    >
-      {segments(strokes, sizes, corners)
+    <svg className={CSS.cls(CSS.B("table-borders"), className)} aria-hidden>
+      {segments(strokes, sizes, corners, frozen)
         .filter((s) => zone == null || meets(zone, s))
         .map(renderSegment)}
       {arcs(strokes, sizes, corners).map(({ stroke, path }) => (

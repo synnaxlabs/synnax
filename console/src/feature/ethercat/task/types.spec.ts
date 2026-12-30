@@ -161,7 +161,6 @@ describe("default channel names", () => {
         pdos: { inputs, outputs: [] },
       }),
       EtherCAT.Task.createEntryReadChannel(DEV, entry),
-      new Map(),
     );
 
   it("should use the entry name when it is unique on the slave", () => {

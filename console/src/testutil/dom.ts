@@ -310,14 +310,11 @@ export const getInputTable = (labelText: string): InputTable => {
 export const getSwitchInput = (labelText: string): HTMLInputElement =>
   getBySelector<HTMLInputElement>(getInputItem(labelText), "input[type='checkbox']");
 
-/**
- * Reports whether the pluto select button showing `label` is currently selected.
- * jsdom applies no CSS, so selection must be asserted through the class flip.
- */
+/** Reports whether the select button showing `label` is currently selected. */
 export const isSelectButtonSelected = (label: string): boolean => {
   const el = screen.getByText(label).closest("button");
   if (el == null) throw new Error(`select button "${label}" not found`);
-  return el.className.includes("lyra-context--selected");
+  return el.getAttribute("aria-pressed") === "true";
 };
 
 /**

@@ -59,6 +59,7 @@ export * from "@/thermocouple";
 export * from "@/timer";
 export * from "@/types";
 export * from "@/unique";
+export * from "@/unit";
 export * from "@/url";
 export * from "@/uuid";
 export * from "@/verbs";

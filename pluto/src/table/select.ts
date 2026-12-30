@@ -9,18 +9,18 @@
 
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { isComposing, isInputOrContentEditable } from "@synnaxlabs/lyra/util";
-import { type box, xy } from "@synnaxlabs/x";
+import { type direction, xy } from "@synnaxlabs/x";
 import { type RefObject, useLayoutEffect, useRef } from "react";
 
 import { SCROLL_CLASS, useDrag } from "@/table/drag";
-import { Indicator } from "@/table/indicator";
+import { Frozen } from "@/table/frozen";
 import {
   cellsInRegion,
   findCellPosition,
   nextCellPosition,
   type RowLayout,
 } from "@/table/layout";
-import { pointIn, rectOf, sizesOf } from "@/table/sizing";
+import { rectOf, sizesOf } from "@/table/sizing";
 
 const ARROWS: Record<string, xy.XY> = {
   ArrowUp: { x: 0, y: -1 },
@@ -73,18 +73,6 @@ const indexAt = (items: { size: number }[], pos: number): number => {
   return index === -1 ? items.length - 1 : index;
 };
 
-// The room that a cell gets beside it when a key scrolls to it. The letters and the
-// numbers fit in it, as in the scroll margin of a cell.
-const ROOM = Indicator.SIZE;
-
-// How far to scroll one axis to show a cell that is out of view, by the shortest way.
-const nearest = (start: number, size: number, view: number): number => {
-  const before = start - ROOM;
-  const after = start + size + ROOM - view;
-  if (before < 0 === after > 0) return 0;
-  return Math.abs(before) < Math.abs(after) ? before : after;
-};
-
 // The position one step from another, or the last one that way.
 const stepFrom = (
   rows: RowLayout[],
@@ -116,6 +104,7 @@ export interface UseSelectProps {
   columns: { size: number }[];
   /** The size of the strips with the letters and the numbers, in px. */
   inset: number;
+  frozen: Frozen.Frozen;
   selected: string[];
   editable: boolean;
   /** The table element, which takes the focus with each new selection. */
@@ -147,6 +136,7 @@ export const useSelect = ({
   rows,
   columns,
   inset,
+  frozen,
   selected,
   editable,
   ref,
@@ -195,15 +185,16 @@ export const useSelect = ({
 
   const startDrag = useDrag({
     ref,
+    inset,
+    frozen: frozen.size,
     onStart: () => {
       const cell = pressedRef.current;
       selectBlock({ anchor: cell, head: cell });
     },
-    onMove: (_: box.Box, e: PointerEvent) => {
+    onMove: ({ x, y }: xy.XY) => {
       const block = blockRef.current;
-      if (ref.current == null || block == null) return;
+      if (block == null) return;
       const rows = rowsRef.current;
-      const { x, y } = pointIn(ref.current, inset, e);
       const head = rows.at(indexAt(rows, y))?.cells[indexAt(columnsRef.current, x)];
       if (head != null && head !== block.head)
         selectBlock({ anchor: block.anchor, head });
@@ -262,22 +253,33 @@ export const useSelect = ({
     if (editable) select(rowsRef.current.flatMap(({ cells }) => cells));
   };
 
-  // Scrolls no further than it takes to show the cell.
+  // Scrolls no further than it takes to show the cell beside the frozen ones. The cell
+  // may not be on the page, so its place comes from the sizes.
   const reveal = (cell: string): void => {
     const el = ref.current;
-    if (el == null) return;
-    const td = el.querySelector(`td[id="${cell}"]`);
-    if (td != null) return td.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const view = el?.closest(`.${SCROLL_CLASS}`);
     const at = findCellPosition(rowsRef.current, cell);
-    const view = el.closest(`.${SCROLL_CLASS}`);
-    if (at == null || view == null) return;
+    if (el == null || view == null || at == null) return;
     const sizes = sizesOf({ rows: rowsRef.current, columns: columnsRef.current });
-    const { left, top, width, height } = rectOf(sizes, at);
+    const rect = rectOf(sizes, at);
     const table = el.getBoundingClientRect();
-    const { left: viewLeft, top: viewTop } = view.getBoundingClientRect();
+    const shown = view.getBoundingClientRect();
+    const stays = Frozen.staysOf(frozen, at);
+    // The scrollbars cover what is past the client size.
+    const by = (
+      dir: direction.Direction,
+      start: number,
+      length: number,
+      size: number,
+    ) => {
+      if (stays[dir]) return 0;
+      const before = start - frozen.size[dir];
+      if (before < 0) return before;
+      return Math.min(before, Math.max(0, inset + start + length - size));
+    };
     view.scrollBy(
-      nearest(table.left + inset + left - viewLeft, width, view.clientWidth),
-      nearest(table.top + inset + top - viewTop, height, view.clientHeight),
+      by("x", table.left - shown.left + rect.left, rect.width, view.clientWidth),
+      by("y", table.top - shown.top + rect.top, rect.height, view.clientHeight),
     );
   };
 

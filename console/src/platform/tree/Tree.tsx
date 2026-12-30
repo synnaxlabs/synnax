@@ -506,7 +506,7 @@ const Internal = ({
       <MenuCommandsContext value={MENU_COMMANDS}>
         <Menu.ContextMenu menu={renderMenu} {...menuProps} />
       </MenuCommandsContext>
-      {renameKey != null && RenameItem?.renamable === true ? (
+      {renameKey != null && RenameItem?.renameable === true ? (
         <RenameItem.OnRename>
           {(onRename) => (
             <SelectedRenameKeys

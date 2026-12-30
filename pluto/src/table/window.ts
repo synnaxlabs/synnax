@@ -9,6 +9,7 @@
 
 import { box, type direction, type xy } from "@synnaxlabs/x";
 
+import type { Frozen } from "@/table/frozen";
 import type { RowLayout } from "@/table/layout";
 import type { Sizes } from "@/table/sizing";
 
@@ -39,6 +40,7 @@ const lanesAlong = (
   shifts: number[] | undefined,
   [from, to]: [number, number],
   pinned: number[],
+  places: Frozen.Places | undefined,
   kept: number[],
 ): Lane[] => {
   const lanes: Lane[] = [];
@@ -48,7 +50,12 @@ const lanesAlong = (
   sizes.forEach((size, index) => {
     const meets = (at: number): boolean => at < to && at + size > from;
     let kind: Lane["kind"] = "gap";
-    if (meets(start) || meets(start + (shifts?.[index] ?? 0)) || pins.has(index))
+    if (
+      meets(start) ||
+      meets(start + (shifts?.[index] ?? 0)) ||
+      pins.has(index) ||
+      places?.[index] != null
+    )
       kind = "shown";
     else if (keeps.has(index)) kind = "kept";
     start += size;
@@ -69,6 +76,9 @@ export interface UseLanesProps {
   columnShifts?: number[];
   /** Rows (y) and columns (x) that show wherever they are. */
   pinned: Partial<xy.XY>[];
+  /** Where each column and row stays in view, if it does. Those always show. */
+  lefts?: Frozen.Places;
+  tops?: Frozen.Places;
   /** Cells that stay on the page wherever they are. */
   kept: xy.XY[];
 }
@@ -84,14 +94,16 @@ export const useLanes = ({
   rowShifts,
   columnShifts,
   pinned,
+  lefts,
+  tops,
   kept,
 }: UseLanesProps): Lanes | null => {
   const left = box.left(zone);
   const right = box.right(zone);
   const top = box.top(zone);
   const bottom = box.bottom(zone);
-  const x = useAxis("x", sizes.x, columnShifts, left, right, pinned, kept);
-  const y = useAxis("y", sizes.y, rowShifts, top, bottom, pinned, kept);
+  const x = useAxis("x", sizes.x, columnShifts, left, right, pinned, lefts, kept);
+  const y = useAxis("y", sizes.y, rowShifts, top, bottom, pinned, tops, kept);
   return isWhole(rows) ? null : { x, y };
 };
 
@@ -103,6 +115,7 @@ const useAxis = (
   from: number,
   to: number,
   pinned: Partial<xy.XY>[],
+  places: Frozen.Places | undefined,
   kept: xy.XY[],
 ): Lane[] =>
   lanesAlong(
@@ -110,5 +123,6 @@ const useAxis = (
     shifts,
     [from, to],
     pinned.flatMap((p) => p[dir] ?? []),
+    places,
     kept.map((k) => k[dir]),
   );

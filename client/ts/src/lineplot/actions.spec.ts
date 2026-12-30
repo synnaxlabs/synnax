@@ -211,6 +211,14 @@ describe("lineplot reducer", () => {
       const out = apply(state, lineplot.removeChannel({ axisKey: "y1", channel: 99 }));
       expect(out.channels.y1).toEqual([1]);
     });
+    it("should drop each copy of a channel bound twice, as the Core does", () => {
+      const state = createEmpty({
+        channels: { x1: undefined, y1: [1, 2, 2], y2: [], y3: [], y4: [] },
+      });
+      const out = apply(state, lineplot.removeChannel({ axisKey: "y1", channel: 2 }));
+      expect(out.channels.y1).toEqual([1]);
+      expect(out.lines.map((l) => l.yChannel)).toEqual([1]);
+    });
     it("should round-trip through addChannel as its inverse", () => {
       const state = createEmpty({
         channels: { x1: undefined, y1: [5], y2: [], y3: [], y4: [] },
