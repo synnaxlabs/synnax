@@ -62,8 +62,7 @@ type Service struct {
 }
 
 // OpenService opens a Service and creates each built-in text style that is missing.
-// When
-// the error is nil, the caller must close the service.
+// When the error is nil, the caller must close the service.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
 	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {

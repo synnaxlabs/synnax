@@ -59,9 +59,8 @@ func (w Writer) create(ctx context.Context, s *Style) error {
 
 // CreateMany creates the text styles and gives each one with no key a key, stopping at
 // the first error. It returns an error wrapping validate.ErrValidation when a text
-// style
-// is not valid, a text style with its key exists, or another one has its name in its
-// project. The commit broadcasts a create action that holds each stored text style.
+// style is not valid, a text style with its key exists, or another one has its name in
+// its project. The commit broadcasts a create action that holds each stored text style.
 func (w Writer) CreateMany(ctx context.Context, styles []Style) error {
 	for i := range styles {
 		if err := w.create(ctx, &styles[i]); err != nil {
@@ -73,9 +72,8 @@ func (w Writer) CreateMany(ctx context.Context, styles []Style) error {
 
 // Apply applies the actions to the text style with the given key, and the commit
 // broadcasts them. It returns an error wrapping validate.ErrValidation when an action
-// is
-// a create, the result fails the checks of CreateMany, or a built-in would move into a
-// project, and an error wrapping query.ErrNotFound when no text style has the key.
+// is a create, the result fails the checks of CreateMany, or a built-in would move into
+// a project, and an error wrapping query.ErrNotFound when no text style has the key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	if err := w.table.
 		NewUpdate().
@@ -105,9 +103,8 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 }
 
 // Delete deletes the text styles with the given keys. A key with no text style is not
-// an
-// error. It returns an error wrapping validate.ErrValidation for a built-in text style,
-// and then deletes none of them.
+// an error. It returns an error wrapping validate.ErrValidation for a built-in text
+// style, and then deletes none of them.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	return w.table.NewDelete().
 		Where(gorp.MatchKeys[Key, *Style](keys...)).

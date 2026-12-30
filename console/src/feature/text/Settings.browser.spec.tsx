@@ -96,8 +96,12 @@ describe("Text.Settings", () => {
       fireEvent.click(screen.getByRole("button", { name: "Create" }));
     });
     await findStyle(name);
-    const created = (await client.textStyles.retrieve({})).find((s) => s.name === name);
-    expect(created).toMatchObject({ size: 32, weight: 400 });
+    // The list shows the style before the Core stores it.
+    await expect
+      .poll(async () =>
+        (await client.textStyles.retrieve({})).find((s) => s.name === name),
+      )
+      .toMatchObject({ size: 32, weight: 400 });
   });
 
   it("should list the largest text first, and the bolder of one size first", async () => {
