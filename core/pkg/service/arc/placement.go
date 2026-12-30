@@ -40,12 +40,12 @@ func (w Writer) Move(
 			return errRoot("moved")
 		case id == directory.ResourceID(to):
 			return errors.Wrap(
-				validate.ErrValidation, "a directory cannot move into itself",
+				validate.ErrValidation, "a folder cannot move into itself",
 			)
 		case id.Type != resource.TypeArc &&
 			id.Type != resource.TypeArcDirectory:
 			return errors.Wrapf(
-				validate.ErrValidation, "a %s cannot go in an Arc directory", id.Type,
+				validate.ErrValidation, "a %s cannot go in an Arc folder", id.Type,
 			)
 		}
 		key, err := resource.ParseUUIDKey(id)
@@ -70,7 +70,7 @@ func (w Writer) Move(
 	for _, e := range entries {
 		if e.parent == nil || *e.parent != from {
 			return errors.Wrapf(
-				validate.ErrValidation, "%q is not in the source directory", e.name,
+				validate.ErrValidation, "%q is not in the source folder", e.name,
 			)
 		}
 	}
@@ -267,13 +267,13 @@ func (w Writer) validateEntry(
 
 func errNameUsed(name string) error {
 	return errors.Wrapf(
-		validate.ErrValidation, "name %q is already used in this directory", name,
+		validate.ErrValidation, "name %q is already used in this folder", name,
 	)
 }
 
 func errRoot(verb string) error {
 	return errors.Wrapf(
-		validate.ErrValidation, "the root Arcs directory cannot be %s", verb,
+		validate.ErrValidation, "the root Arcs folder cannot be %s", verb,
 	)
 }
 

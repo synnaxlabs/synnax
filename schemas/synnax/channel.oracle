@@ -317,7 +317,6 @@ APIChannel struct {
         @pb number 18
     }
     unit_key    UnitKey = 0 {
-        @cpp omit
         @doc value """
             is the entry of units that new samples are in. Its text is unit. Two entries
             can have one text, so the text alone does not name the entry.

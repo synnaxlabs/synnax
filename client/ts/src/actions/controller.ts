@@ -10,6 +10,7 @@
 import type { UnaryClient } from "@synnaxlabs/freighter";
 import {
   array,
+  caseconv,
   deep,
   destructor,
   errors,
@@ -344,6 +345,11 @@ export interface Frame<Key, Action> {
   actions: Action[];
 }
 
+/** A frame without its actions, and the sample that holds them. */
+interface SkimmedFrame<Key, Action> extends Frame<Key, Action> {
+  sample: unknown;
+}
+
 export interface ControllerParams<
   Key extends record.Key,
   State extends query.Data,
@@ -397,14 +403,15 @@ export interface ControllerParams<
    */
   compact?: (actions: Action[]) => Action[];
   /**
-   * Returns the document carried by a create action, undefined otherwise.
+   * Returns the document carried by an action of type "create", undefined otherwise.
    * Lets remote frames for never-cached documents ingest instead of drop.
    */
   createOf?: (action: Action) => State | undefined;
   /**
    * Returns whether an action changes a field that a list reads. A remote frame with
    * such an action fetches a document the store does not hold, since a list may now
-   * admit it.
+   * admit it. It also gets actions in the form that the Core sent, so it can read only
+   * the type and the path.
    */
   listed?: (action: Action) => boolean;
   coalesceWindow?: TimeSpan;
@@ -1816,11 +1823,28 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       // A frame from a Core that predates seqs has seq 0.
       this.applyFrame(key, seq === 0 ? undefined : seq, dispatchKey, actions);
     } catch (exc) {
-      this.params.onError(
-        new InternalError("remoteChange", { cause: exc, records: this.docs.name }),
-      );
-      this.refetch(key);
+      this.failRemote(key, exc);
     }
+  }
+
+  private failRemote(key: Key, exc: unknown): void {
+    this.params.onError(
+      new InternalError("remoteChange", { cause: exc, records: this.docs.name }),
+    );
+    this.refetch(key);
+  }
+
+  // Returns whether a sample, as the Core sent it, edits a doc that the store does not
+  // hold and that no list needs.
+  private canSkim(sample: unknown): sample is record.Unknown {
+    if (!narrow.isObject(sample)) return false;
+    const { key, actions } = sample as Partial<Frame<Key, Action>>;
+    if (key == null || this.docs.has(key) || !Array.isArray(actions)) return false;
+    return !actions.some(
+      (action, i) =>
+        (i === 0 && (action as { type?: string }).type === "create") ||
+        this.params.listed(action),
+    );
   }
 
   private skipFrame(
@@ -1982,21 +2006,42 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
 
   /**
    * Builds a channel listener that applies broadcast action frames from the
-   * given channel to this controller. Registered via {@link query.Cache.listen}.
+   * given channel to this controller. Registered via {@link query.Cache.listen}. For a
+   * doc that the store does not hold, onChange gets a frame with no actions, unless
+   * they create the doc or change a listed field.
    */
   listener(
     channel: string,
     schema: z.ZodType<Frame<Key, Action>>,
   ): query.Listener<z.ZodType<Frame<Key, Action>>> {
+    const parse = (sample: unknown): Frame<Key, Action> =>
+      zod.parse(schema, caseconv.snakeToCamel(sample, { schema }));
     return {
       channel,
       records: this.docs.name,
       schema,
+      skim: (sample): SkimmedFrame<Key, Action> | undefined => {
+        if (!this.canSkim(sample)) return undefined;
+        const frame = parse({ ...sample, actions: [] });
+        // The schema can give the key another form.
+        if (this.docs.has(frame.key)) return undefined;
+        return { ...frame, sample };
+      },
       onChange: (frames) => {
         this.docs.batch(() =>
-          frames.forEach(({ key, seq, dispatchKey, actions }) =>
-            this.applyRemote(key, seq, dispatchKey, actions),
-          ),
+          frames.forEach((frame) => {
+            const { key, seq, dispatchKey } = frame;
+            let { actions } = frame;
+            // An earlier frame or a fetch can cache the doc after the skim.
+            if ("sample" in frame && this.docs.has(key))
+              try {
+                ({ actions } = parse(frame.sample));
+              } catch (exc) {
+                this.failRemote(key, exc);
+                return;
+              }
+            this.applyRemote(key, seq, dispatchKey, actions);
+          }),
         );
       },
       onInvalid: (raw) => {
