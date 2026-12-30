@@ -484,6 +484,7 @@ var _ = Describe("Output", func() {
 		func(
 			ctx SpecContext,
 			read func(ctx SpecContext, base channel.Channel) channel.Channel,
+			corrected float64,
 		) {
 			base := virtual(ctx, telem.Float64T)
 			label(ctx, base, "psi")
@@ -496,16 +497,20 @@ var _ = Describe("Output", func() {
 			out.expect(high, telem.NewSeriesV(1.0))
 			label(ctx, input, "kPa")
 			w.writeOnce(base, telem.NewSeriesV(100.0))
-			out.expect(high, telem.NewSeriesV(0.0))
+			out.expect(high, telem.NewSeriesV(corrected))
 		},
-		Entry("a channel that a device writes",
-			func(_ SpecContext, base channel.Channel) channel.Channel { return base }),
-		Entry("the output of another calculation",
+		Entry("a channel that a device writes, whose numbers stay",
+			func(_ SpecContext, base channel.Channel) channel.Channel { return base },
+			0.0,
+		),
+		Entry("the output of another calculation, which converts to it",
 			func(ctx SpecContext, base channel.Channel) channel.Channel {
 				output := calculate(ctx, "return %s", base)
 				label(ctx, output, "psi")
 				return output
-			}),
+			},
+			1.0,
+		),
 	)
 
 	It("Should follow the corrected unit of a stored input, while it is live", func(
