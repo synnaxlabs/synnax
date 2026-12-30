@@ -13,6 +13,7 @@
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/log/log.h"
 
+#include "driver/cmd/fips.h"
 #include "driver/daemon/daemon.h"
 #include "driver/rack/rack.h"
 
@@ -62,6 +63,8 @@ int service_install(x::args::Parser &args) {
         if (auto err = rack::Config::secure_persisted_state(args)) return err;
         if (auto err = daemon::install_service()) return err;
         if (auto err = rack::Config::move_user_state(args)) return err;
+        // After the move, which does nothing when the computer has a state file.
+        if (auto err = install_fips(args)) return err;
         return rack::Config::secure_persisted_state(args);
     };
     return exec_svc_cmd(install, "install", "installed");

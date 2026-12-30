@@ -49,6 +49,7 @@ void print_usage() {
         << "    --standalone/-s         Run in standalone mode (not as a service)\n"
         << "    --debug                 Enable debug logging\n"
         << "    --no-color              Disable color output in logs\n"
+        << "    --fips                  Use only cryptography that NIST validated\n"
         << "    --disable-sig-stop      Prevent SIGINT and SIGTERM from stopping the "
            "Driver\n"
         << "    --disable-stdin-stop    Prevent typing 'STOP' into stdin from stopping "
@@ -57,7 +58,10 @@ void print_usage() {
         << "  stop                      Stop the Driver\n"
         << "  restart                   Restart the Driver\n"
         << "  login                     Log in to Synnax\n"
+        << "    --fips                  Use only cryptography that NIST validated\n"
         << "  install                   Install the Driver as a system service\n"
+        << "    --fips                  Run the service in FIPS mode. Turn it off with "
+           "--fips=false\n"
         << "  uninstall                 Uninstall the Driver\n"
         << "  logs                      View the Driver's logs\n"
         << "  version                   Display the Driver's version\n"
@@ -99,6 +103,8 @@ int exec(const int argc, char *argv[]) {
         if (command == "login" || command == "install" || command == "clear")
             args.field("--state-file", "");
         if (command == "login") args.field("--ca-cert", "");
+        if (command == "login" || command == "install")
+            static_cast<void>(args.toggle("--fips"));
         args.reject_unread();
         if (args.error()) {
             LOG(ERROR) << "invalid arguments: " << args.error();

@@ -9,12 +9,15 @@
 
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
+load("//driver/fips:defs.bzl", "HAS_MODULE")
 
 cc_library(
     name = "cmd",
     srcs = [
         "clear.cpp",
         "exec.cpp",
+        "fips.cpp",
+        "fips.h",
         "login.cpp",
         "openssl.cpp",
         "service.cpp",
@@ -36,17 +39,23 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         "//driver/daemon",
+        "//driver/fips",
         "//driver/rack",
         "//driver/version",
         "//x/cpp/args",
         "//x/cpp/breaker",
         "//x/cpp/cli",
         "//x/cpp/crash",
+        "//x/cpp/errors",
+        "//x/cpp/fs",
         "//x/cpp/log",
+        "//x/cpp/os",
         "//x/cpp/path",
+        "//x/cpp/process",
         "//x/cpp/shutdown",
         "@abseil-cpp//absl/log",
         "@abseil-cpp//absl/log:globals",
+        "@openssl//:crypto",
         "@openssl//:fipsinstall",
     ],
 )
@@ -66,6 +75,20 @@ cc_test(
     srcs = ["exec_test.cpp"],
     deps = [
         ":cmd",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "fips_test",
+    srcs = ["fips_test.cpp"],
+    data = ["//driver"],
+    env = {"DRIVER_PROGRAM": "$(rootpath //driver)"},
+    target_compatible_with = HAS_MODULE,
+    deps = [
+        "//x/cpp/env",
+        "//x/cpp/process",
+        "//x/cpp/testutil",
         "@googletest//:gtest_main",
     ],
 )

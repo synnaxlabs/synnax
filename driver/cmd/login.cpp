@@ -14,6 +14,7 @@
 #include "x/cpp/log/log.h"
 #include "x/cpp/path/path.h"
 
+#include "driver/cmd/fips.h"
 #include "driver/rack/rack.h"
 
 namespace driver::cmd::sub {
@@ -22,6 +23,10 @@ int log_in(x::args::Parser &args) {
     // before the prompts, so state that cannot be used fails at once.
     if (const auto err = rack::Config::secure_persisted_state(args)) {
         LOG(ERROR) << err.data();
+        return 1;
+    }
+    if (const auto err = choose_cryptography(args)) {
+        LOG(ERROR) << err;
         return 1;
     }
     synnax::Config config;

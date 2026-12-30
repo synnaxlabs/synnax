@@ -13,6 +13,7 @@
 #include "x/cpp/log/log.h"
 #include "x/cpp/shutdown/shutdown.h"
 
+#include "driver/cmd/fips.h"
 #include "driver/rack/rack.h"
 
 namespace driver::cmd::sub {
@@ -30,6 +31,11 @@ int start(x::args::Parser &args) {
 
     if (args.error()) {
         LOG(ERROR) << "invalid arguments: " << args.error();
+        return 1;
+    }
+
+    if (const auto err = choose_cryptography(args)) {
+        LOG(ERROR) << err;
         return 1;
     }
 
