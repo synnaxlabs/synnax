@@ -5695,8 +5695,7 @@ INSTANTIATE_TEST_SUITE_P(
         "gt",
         "set",
         "create",
-        "end",
-        "expression_0"
+        "end"
     ),
     [](const testing::TestParamInfo<std::string> &info) { return info.param; }
 );

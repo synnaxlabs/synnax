@@ -26,7 +26,6 @@ import (
 func runtimeNameEntries() []TableEntry {
 	names := []string{
 		"variable", "stateful_variable", "memory", "set", "create", "end",
-		"expression_0", "constant_0",
 	}
 	for _, sym := range stl.NewSymbols() {
 		switch sym.Name {
@@ -98,6 +97,23 @@ var _ = Describe("Declarations with a name that the runtimes use", func() {
 			))
 		},
 		runtimeNameEntries(),
+	)
+
+	DescribeTable("Should run a function with the name of a generated function",
+		func(ctx SpecContext, name string) {
+			Expect(run(ctx, `
+			func NAME() {v f64} f64 {
+				return v * 2
+			}
+			x -> NAME() -> a
+			x + 1.0 -> b
+			x * 3.0 -> c
+			`, name)).To(Equal([][]float64{{6}, {4}, {9}}))
+		},
+		Entry("expression_0", "expression_0"),
+		Entry("expression_1", "expression_1"),
+		Entry("expression_2", "expression_2"),
+		Entry("constant_0", "constant_0"),
 	)
 
 	DescribeTable("Should run a stage",
