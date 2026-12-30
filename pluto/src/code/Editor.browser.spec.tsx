@@ -276,7 +276,12 @@ describe("Editor", () => {
       await renderThemed(
         <Input.Item label="Expression" status={status} helpText="Bad">
           <Code.Provider openLink={vi.fn()}>
-            <Code.Editor language="plaintext" initialValue={CODE} bordered />
+            <Code.Editor
+              language="plaintext"
+              initialValue={CODE}
+              style={{ width: 600, height: 300 }}
+              bordered
+            />
           </Code.Provider>
         </Input.Item>,
       );
@@ -289,9 +294,10 @@ describe("Editor", () => {
       const marked = resolve(`var(--pluto-${status}-z)`);
       expect(computed(frame, "border-top-color")).toBe(marked);
       await userEvent.click(codeLine());
-      await expect
-        .poll(() => computed(frame, "box-shadow"))
-        .toContain(resolve("var(--pluto-primary-z)"));
+      await expect.poll(() => computed(frame, "outline-style")).toBe("solid");
+      expect(computed(frame, "outline-color")).toBe(
+        resolve("var(--pluto-primary-z)", "outline-color"),
+      );
       expect(computed(frame, "border-top-color")).toBe(marked);
     },
   );
