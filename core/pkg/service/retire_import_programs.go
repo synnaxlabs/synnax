@@ -39,6 +39,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/stringer"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"golang.org/x/text/unicode/norm"
@@ -342,7 +343,10 @@ func (p importPass) convert(ctx context.Context, a *arc.Arc) error {
 			"Failed to move to the time of a data channel",
 			"The import kept the program of the file, so the Arc does not start when it "+
 				"uses an old time channel. To read one, write `time.of` and a data "+
-				"channel, such as `time.of(ai_0)`. The cause: "+err.Error(),
+				"channel, such as `time.of(ai_0)`. The cause: "+
+				stringer.Sentence(
+					errors.MessageWithout(err, validate.ErrValidation),
+				),
 		); err != nil {
 			return err
 		}

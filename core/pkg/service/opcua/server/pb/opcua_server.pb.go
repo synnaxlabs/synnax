@@ -174,8 +174,8 @@ type Connection struct {
 	// session_timeout is the timeout of the session.
 	SessionTimeout int64 `protobuf:"varint,6,opt,name=session_timeout,json=sessionTimeout,proto3" json:"session_timeout,omitempty"`
 	// read_node_timeout is the longest time that reading the details of one node may
-	// take. Absent for the Driver default of 20 seconds.
-	ReadNodeTimeout *int64 `protobuf:"varint,7,opt,name=read_node_timeout,json=readNodeTimeout,proto3,oneof" json:"read_node_timeout,omitempty"`
+	// take.
+	ReadNodeTimeout int64 `protobuf:"varint,7,opt,name=read_node_timeout,json=readNodeTimeout,proto3" json:"read_node_timeout,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -253,8 +253,8 @@ func (x *Connection) GetSessionTimeout() int64 {
 }
 
 func (x *Connection) GetReadNodeTimeout() int64 {
-	if x != nil && x.ReadNodeTimeout != nil {
-		return *x.ReadNodeTimeout
+	if x != nil {
+		return x.ReadNodeTimeout
 	}
 	return 0
 }
@@ -1544,7 +1544,7 @@ const file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDesc = "" +
 	"\x06policy\x18\x01 \x01(\x0e2'.service.opcua_server.pb.SecurityPolicyR\x06policy\x122\n" +
 	"\x12client_certificate\x18\x02 \x01(\tH\x00R\x11clientCertificate\x88\x01\x01\x12A\n" +
 	"\fserver_trust\x18\x03 \x01(\v2\x1e.service.opcua_server.pb.TrustR\vserverTrustB\x15\n" +
-	"\x13_client_certificate\"\xe9\x02\n" +
+	"\x13_client_certificate\"\xce\x02\n" +
 	"\n" +
 	"Connection\x12\x1a\n" +
 	"\bendpoint\x18\x01 \x01(\tR\bendpoint\x121\n" +
@@ -1552,9 +1552,8 @@ const file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDesc = "" +
 	"\bsecurity\x18\x03 \x01(\v2!.service.opcua_server.pb.SecurityR\bsecurity\x12%\n" +
 	"\x0eclient_timeout\x18\x04 \x01(\x03R\rclientTimeout\x126\n" +
 	"\x17secure_channel_lifetime\x18\x05 \x01(\x03R\x15secureChannelLifetime\x12'\n" +
-	"\x0fsession_timeout\x18\x06 \x01(\x03R\x0esessionTimeout\x12/\n" +
-	"\x11read_node_timeout\x18\a \x01(\x03H\x00R\x0freadNodeTimeout\x88\x01\x01B\x14\n" +
-	"\x12_read_node_timeout\"Y\n" +
+	"\x0fsession_timeout\x18\x06 \x01(\x03R\x0esessionTimeout\x12*\n" +
+	"\x11read_node_timeout\x18\a \x01(\x03R\x0freadNodeTimeout\"Y\n" +
 	"\rStatusDetails\x12\x12\n" +
 	"\x04rack\x18\x01 \x01(\rR\x04rack\x12\x16\n" +
 	"\x06server\x18\x02 \x01(\tR\x06server\x12\x1c\n" +
@@ -1735,7 +1734,6 @@ func file_core_pkg_service_opcua_server_pb_opcua_server_proto_init() {
 		return
 	}
 	file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[0].OneofWrappers = []any{}
-	file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[1].OneofWrappers = []any{}
 	file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[3].OneofWrappers = []any{}
 	file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[6].OneofWrappers = []any{}
 	file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[8].OneofWrappers = []any{}

@@ -335,8 +335,10 @@ class Commands {
             this->commands->cv.notify_all();
         }
 
-        x::errors::Error
-        set_channels(const std::vector<synnax::channel::Key> &) override {
+        x::errors::Error set_channels(
+            const std::vector<synnax::channel::Key> &,
+            const synnax::framer::Units &
+        ) override {
             return x::errors::NIL;
         }
     };

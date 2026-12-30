@@ -38,6 +38,12 @@ var Links = []imex.Link{
 		Variants: []string{"named"},
 	},
 	{
+		Path:     "rows.*.cells.*.config.text_style.key",
+		Type:     "text_style",
+		Union:    "rows.*.cells.*.config.text_style.type",
+		Variants: []string{"named"},
+	},
+	{
 		Path:     "rows.*.cells.*.config.channel",
 		Type:     "channel",
 		Union:    "rows.*.cells.*.config.variant",

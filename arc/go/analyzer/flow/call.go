@@ -258,7 +258,7 @@ func PartialStart(
 		node, "'%s.%s' is inside the stage '%s'", use, member, stage.Name,
 	).WithNote(
 		"sequence steps can be reached at any depth, but a stage must start as a " +
-			"whole. Use " + use,
+			"whole. Use " + use + ".",
 	), true
 }
 
