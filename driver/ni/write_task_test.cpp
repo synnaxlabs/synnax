@@ -106,7 +106,8 @@ protected:
     synnax::channel::Channel cmd_ch_2 = synnax::channel::Channel{
         .name = make_unique_channel_name("cmd_ch_2"),
         .data_type = x::telem::FLOAT64_T,
-        .is_virtual = true
+        .is_virtual = true,
+        .unit = "psi"
     };
 
     void parse_config() {
@@ -1000,8 +1001,8 @@ std::unique_ptr<WriteTaskSink<T>> create_sink(
 }
 }
 
-/// @brief it should give each output its command channel, the name of the channel, and
-/// the data type that the hardware takes.
+/// @brief it should give each output its command channel, the name and the unit of the
+/// channel, and the data type that the hardware takes.
 TEST_F(SingleChannelAnalogWriteTest, testOutputsNameTheirCommandChannels) {
     parse_config();
     const auto outs = cfg->output_channels(x::telem::FLOAT64_T);
@@ -1012,6 +1013,8 @@ TEST_F(SingleChannelAnalogWriteTest, testOutputsNameTheirCommandChannels) {
         });
         ASSERT_NE(out, outs.end());
         EXPECT_EQ(out->name, cmd.name);
+        EXPECT_EQ(out->unit.text, cmd.unit);
+        EXPECT_EQ(out->unit.key, cmd.unit_key);
         EXPECT_EQ(out->data_type, x::telem::FLOAT64_T);
     }
 }
@@ -1835,7 +1838,7 @@ TEST(WriteTaskSinkTest, testSinkRefusesAnOutputOfAnotherTask) {
     common::OutputClaims outputs;
     const synnax::task::Task press{.key = x::uuid::create(), .name = "press"};
     auto held = ASSERT_NIL_P(
-        outputs.claim(press, device, "rig", {{location, location}})
+        outputs.claim(press, {{device, "rig", location, location}})
     );
     const auto &free = *cfg.channels.at(1);
     const auto free_device = free.dev_key.value().to_string();
@@ -1852,7 +1855,7 @@ TEST(WriteTaskSinkTest, testSinkRefusesAnOutputOfAnotherTask) {
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
     EXPECT_EQ(err.data(), expected);
     ASSERT_NIL_P(
-        outputs.claim(press, free_device, "rig", {{free_location, free_location}})
+        outputs.claim(press, {{free_device, "rig", free_location, free_location}})
     );
     held.clear();
     ASSERT_NIL(s.start("", cancel));
@@ -1869,7 +1872,7 @@ TEST(WriteTaskSinkTest, testSinkHoldsItsOutputsUntilItStops) {
     const synnax::task::Task oven{.key = x::uuid::create(), .name = "oven"};
     const synnax::task::Task press{.key = x::uuid::create(), .name = "press"};
     const auto claim = [&](const synnax::task::Task &task) {
-        return outputs.claim(task, device, "rig", {{location, location}});
+        return outputs.claim(task, {{device, "rig", location, location}});
     };
     const auto sink = create_sink(
         std::move(cfg),

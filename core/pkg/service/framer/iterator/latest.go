@@ -113,7 +113,7 @@ func (p *pacer) runOwn(
 	if !moved {
 		return false, late
 	}
-	err := p.emit(frame.Merge(outs), &sent, send)
+	err := p.emit(ctx, frame.Merge(outs), &sent, send)
 	return moved, err
 }
 
@@ -280,7 +280,7 @@ func (p *pacer) prevAuto(
 		low, p.onSample = tr.Start, true
 	}
 	p.cursor, p.prevStart = cursor, max(low, l.start)
-	if err := p.emit(l.out, &sent, send); err != nil || sent {
+	if err := p.emit(ctx, l.out, &sent, send); err != nil || sent {
 		return sent, err
 	}
 	return false, p.late

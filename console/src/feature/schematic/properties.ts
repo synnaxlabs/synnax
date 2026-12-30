@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { query, schematic } from "@synnaxlabs/client";
-import { Schematic, Synnax } from "@synnaxlabs/pluto";
+import { Schematic, Synnax, Text } from "@synnaxlabs/pluto";
 
 import { Category } from "@/feature/schematic/category";
 import { Session } from "@/session";
@@ -63,7 +63,9 @@ export const useClipboard = (): Clipboard => {
     copy: (keys) => {
       const s = read();
       const config = s == null ? null : sourceOf(targetsIn(s, keys));
-      if (config != null) sessionDispatch(Session.Schematic.copyProperties({ config }));
+      if (client == null || config == null) return;
+      const looks = Text.looksIn(client, config);
+      sessionDispatch(Session.Schematic.copyProperties({ config, looks }));
     },
     paste: (keys, categories) => {
       const copied = getCopied();
@@ -78,15 +80,19 @@ export const useClipboard = (): Clipboard => {
           return query.isLive(symbol) ? symbol.data : undefined;
         },
       };
-      edit((s) =>
-        [...targetsIn(s, keys)].flatMap(([key, base]) =>
+      edit((s) => {
+        const source = query.mapNamed(
+          copied.config,
+          (ref) => Text.pasteRef(client, ref, s.project, copied.looks) ?? ref,
+        );
+        return [...targetsIn(s, keys)].flatMap(([key, base]) =>
           schematic.setChanged({
             key,
             base,
-            next: Category.paste(copied, base, categories, fitted.has(key), lookup),
+            next: Category.paste(source, base, categories, fitted.has(key), lookup),
           }),
-        ),
-      );
+        );
+      });
     },
   };
 };

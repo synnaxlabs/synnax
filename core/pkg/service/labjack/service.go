@@ -237,8 +237,8 @@ func (s *Service) readServiceConfig(
 			func(c *ReadConfig) *device.Key { return c.Device },
 			scaledInputs,
 		),
-		CheckReferences: s.scales.CheckReferences(scaledInputs),
-		HashedTables:    hashedTables(),
+		CheckUnits:   s.scales.CheckUnitsOf(scaledInputs),
+		HashedTables: hashedTables(),
 		ResolveEntry: func(
 			ctx context.Context,
 			snap gorp.Snapshot,
@@ -358,8 +358,8 @@ func (s *Service) writeServiceConfig(
 			func(c *WriteConfig) *device.Key { return c.Device },
 			scaledOutputs,
 		),
-		CheckReferences: s.scales.CheckReferences(scaledOutputs),
-		HashedTables:    hashedTables(),
+		CheckUnits:   s.scales.CheckUnitsOf(scaledOutputs),
+		HashedTables: hashedTables(),
 		ImportEntry: taskversions.ImportReplaced(
 			cfg.Status, cfg.Instrumentation,
 			func(c *WriteConfig) []taskversions.Output { return outputsOf(c.Channels) },

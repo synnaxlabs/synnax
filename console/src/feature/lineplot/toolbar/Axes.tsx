@@ -144,7 +144,6 @@ const BoundInput = ({
 const LinePlotAxisControls = ({ axisKey }: LinePlotAxisControlsProps): ReactElement => {
   const dispatch = LinePlot.useSingleDispatch();
   const axis = LinePlot.useAxis({ axisKey });
-  const project = LinePlot.useProject();
   const textColor = Theming.use().colors.text;
   const [refused, setRefused] = useState<Edge | null>(null);
 
@@ -235,7 +234,6 @@ const LinePlotAxisControls = ({ axisKey }: LinePlotAxisControlsProps): ReactElem
         )}
         <Text.LookFields
           name="Label"
-          project={project}
           value={axis.labelStyle}
           color={axis.labelColor}
           fallback={textColor}

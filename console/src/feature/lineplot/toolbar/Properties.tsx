@@ -21,7 +21,6 @@ export const Properties = (): ReactElement => {
   const title = LinePlot.useTitle();
   const legend = LinePlot.useLegend();
   const name = LinePlot.useName();
-  const project = LinePlot.useProject();
   const textColor = Theming.use().colors.text;
   const dispatch = LinePlot.useSingleDispatch();
   const { update: rename } = LinePlot.useRename({});
@@ -56,7 +55,6 @@ export const Properties = (): ReactElement => {
       </Input.Item>
       <Text.LookFields
         name="Title"
-        project={project}
         value={title.textStyle}
         color={title.textColor}
         fallback={textColor}

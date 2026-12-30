@@ -111,7 +111,9 @@
   reads the values, such as `19 px, Medium`. The text keeps the color that the style
   gave it. The way back is to pick the style.
 - A color never takes the text off its style. Auto is the color of the style, else the
-  color of the theme.
+  color of the theme. For the label of a line, it is the color of the line.
+- For several items the picker shows Mixed where they differ. A picked style goes to
+  every item. A size leaves the weight of each item alone, and a weight leaves the size.
 - The Library tab draws each name in its style, from the largest to the smallest, at 28
   px at most. The size and the weight sit at the end of the line, in gray.
 - Create and edit use one view, laid out as the view of a named color.

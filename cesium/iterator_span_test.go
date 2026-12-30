@@ -689,6 +689,9 @@ var _ = Describe("Spans of an iterator", func() {
 				[]cesium.ChannelKey{index, data}, [][]int64{{1, 4}}),
 			Entry("of 4 samples, every second one", int64(4), stride(2),
 				[]cesium.ChannelKey{index, data}, [][]int64{{1}, {3}, {5}}),
+			// The second chunk starts one sample before a multiple of the stride.
+			Entry("of 4 samples, every third one", int64(4), stride(3),
+				[]cesium.ChannelKey{index, data}, [][]int64{{1}, {4}}),
 		)
 
 		It("Should read on after a chunk that holds no sample of a channel, with "+name,

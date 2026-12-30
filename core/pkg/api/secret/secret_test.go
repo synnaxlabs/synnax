@@ -12,6 +12,7 @@ package secret_test
 import (
 	"encoding/json/v2"
 	"fmt"
+	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -205,6 +206,31 @@ var _ = Describe("Service", func() {
 			Expect(
 				retrieveSecret(ctx, s.Base().Key).Base().Name,
 			).To(Equal(s.Base().Name))
+		})
+		It("Should keep the handle of a secret, and make one when it is empty", func(
+			ctx SpecContext,
+		) {
+			u := createUser(ctx)
+			allow(ctx, u.ResourceID(), all, secretType)
+			id := strings.ReplaceAll(uuid.New().String(), "-", "")
+			res := MustSucceed(create(AuthedCtx(ctx, u),
+				apisecret.CreateRequest{Secrets: []apisecret.Input{
+					{
+						Source: secret.SourceStored,
+						Name:   "Historian password " + id,
+						Handle: "historian_" + id,
+						Value:  "a",
+					},
+					{
+						Source: secret.SourceStored,
+						Name:   "MQTT Password " + id,
+						Value:  "b",
+					},
+				}},
+			))
+			Expect(res.Secrets[0].Base().Handle).To(BeEquivalentTo("historian_" + id))
+			Expect(res.Secrets[1].Base().Handle).
+				To(BeEquivalentTo("mqtt_password_" + id))
 		})
 		It("Should read a file secret's filename from the legacy file_name key",
 			func(ctx SpecContext) {

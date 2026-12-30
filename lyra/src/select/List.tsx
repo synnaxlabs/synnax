@@ -11,7 +11,7 @@ import type { ReactNode } from "react";
 
 import { List as BaseList } from "@/list";
 import { useVisibleCount } from "@/select/registry";
-import { ListContext, useClosed } from "@/select/scope";
+import { ListContext, useClosed, useDialogLabel } from "@/select/scope";
 
 /* Height the list may take, leaving the search input its share of the dialog's cap in
    Dialog.css. Rows are only ever whole, so this is a budget rather than a limit. */
@@ -50,9 +50,11 @@ const OpenList = ({
   const fixed = useVisibleCount();
   const { data } = BaseList.useData();
   const defaultDisplayItems = useDisplayItems();
+  const dialogLabel = useDialogLabel();
   return (
     <BaseList.Scroll
       role="listbox"
+      aria-label={dialogLabel ?? undefined}
       itemCount={data.length + fixed}
       displayItems={displayItems ?? defaultDisplayItems}
       animateHeight={animateHeight}

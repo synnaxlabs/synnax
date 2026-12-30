@@ -7,12 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-export * from "@/platform/task/BindChannels";
 export * from "@/platform/task/ChannelField";
 export * from "@/platform/task/ChannelList";
 export * from "@/platform/task/ChannelName";
 export * from "@/platform/task/ChannelNameField";
-export * from "@/platform/task/channels";
 export * from "@/platform/task/ChannelSelectButton";
 export {
   useNewChannelCount,
@@ -40,7 +38,6 @@ export * from "@/platform/task/selectItems";
 export * from "@/platform/task/TareButton";
 export * from "@/platform/task/types";
 export * from "@/platform/task/useChannelDeviceKeys";
-export * from "@/platform/task/useChannelPlans";
 export * from "@/platform/task/useCreate";
 export * from "@/platform/task/useDeploy";
 export * from "@/platform/task/useDrifted";

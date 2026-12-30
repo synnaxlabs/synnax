@@ -27,6 +27,9 @@ const REGION = box.construct({ x: 0, y: 0 }, { width: 400, height: 400 });
 
 const { GLYPH_WIDTH } = canvasTest;
 
+// The look of a value that sets none.
+const LOOK = { size: 14, weight: 400 };
+
 type State = z.infer<typeof stringValue.stateZ>;
 
 interface SetupOptions {
@@ -110,7 +113,7 @@ describe("stringValue.StringValue", () => {
     // The middle baseline centers the em box, which sits below the capitals.
     it("should start the text at the box's left edge and center its capitals", () => {
       const { recorder } = setup({ value: "IDLE" });
-      const font = theme.fontString(THEME, { level: "p", variant: "numeric" });
+      const font = theme.fontString(THEME, { ...LOOK, variant: "numeric" });
       const [call] = calls(recorder, "fillText");
       expect(call.args.slice(1, 3)).toEqual([
         box.left(BOX),
@@ -140,10 +143,11 @@ describe("stringValue.StringValue", () => {
       expect(call.args[3]).toEqual({ useAtlas: false });
     });
 
-    it("should draw with tabular digits at the configured level", () => {
-      const { recorder } = setup({ value: "IDLE", state: { level: "h2" } });
+    it("should draw with tabular digits in the configured look", () => {
+      const look = { size: 27, weight: 600 };
+      const { recorder } = setup({ value: "IDLE", state: { look } });
       expect(calls(recorder, "set:font").at(-1)?.args[0]).toBe(
-        theme.fontString(THEME, { level: "h2", variant: "numeric" }),
+        theme.fontString(THEME, { ...look, variant: "numeric" }),
       );
     });
 
@@ -268,7 +272,10 @@ describe("stringValue.StringValue", () => {
 
     it("should use the configured color", () => {
       const configured = color.construct("#00ff00");
-      const { recorder } = setup({ value: "IDLE", state: { color: configured } });
+      const { recorder } = setup({
+        value: "IDLE",
+        state: { look: { ...LOOK, color: configured } },
+      });
       expect(lastFillStyle(recorder)).toBe(color.hex(configured));
     });
   });
@@ -278,7 +285,7 @@ describe("stringValue.StringValue", () => {
       const configured = color.construct("#00ff00");
       const { recorder } = setup({
         value: "",
-        state: { placeholder: "--", color: configured },
+        state: { placeholder: "--", look: { ...LOOK, color: configured } },
       });
       expect(fillTexts(recorder)).toEqual(["--"]);
       expect(lastFillStyle(recorder)).toBe(color.hex(THEME.colors.gray.l9));

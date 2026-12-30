@@ -9,7 +9,8 @@
 
 import type { color, project, Synnax, text } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
-import { color as xcolor } from "@synnaxlabs/x";
+import { Input } from "@synnaxlabs/lyra/input";
+import { color as xcolor, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
@@ -75,15 +76,16 @@ const renderFields = async ({
     const [item, setItem] = useState({ value: initial, color: initialColor });
     ({ value, color } = item);
     return (
-      <Text.LookFields
-        name="Title"
-        value={item.value}
-        color={item.color}
-        fallback="#000000"
-        project={project}
-        onChange={(value, color = item.color) => setItem({ value, color })}
-        onColorChange={(color) => setItem({ ...item, color })}
-      />
+      <Text.ProjectProvider value={project}>
+        <Text.LookFields
+          name="Title"
+          value={item.value}
+          color={item.color}
+          fallback="#000000"
+          onChange={(value, color = item.color) => setItem({ value, color })}
+          onColorChange={(color) => setItem({ ...item, color })}
+        />
+      </Text.ProjectProvider>
     );
   };
   const inside = as == null ? wrapper : await createAsyncSynnaxWrapper({ client: as });
@@ -192,6 +194,42 @@ describe("Text.Picker", () => {
       expect(
         await screen.findByRole("button", { name: /^Title style/ }),
       ).toBeDisabled();
+    });
+  });
+
+  describe("several items", () => {
+    const LOOK: text.Ref = { type: "fixed", size: 20, weight: 600 };
+
+    const renderPicker = async (values: text.Ref[]): Promise<void> => {
+      await act(async () => {
+        render(
+          <Input.Item label="Title style">
+            <Text.Picker values={values} onChange={() => {}} />
+          </Input.Item>,
+          { wrapper },
+        );
+      });
+    };
+
+    it("should be off while the style of one of them is not loaded", async () => {
+      await renderPicker([LOOK, { type: "named", key: uuid.create() }]);
+      expect(getTrigger()).toBeDisabled();
+    });
+
+    it("should show no option as picked where they point at two styles", async () => {
+      const styles = [await createStyle(), await createStyle()];
+      await renderPicker(styles.map(named));
+      await waitFor(() => expect(getTrigger()).toHaveTextContent("Mixed"));
+      fireEvent.click(getTrigger());
+      const dialog = await screen.findByRole("dialog");
+      await within(dialog).findByRole("option", { name: styles[0].name });
+      expect(within(dialog).queryByRole("option", { selected: true })).toBeNull();
+    });
+
+    it("should tell a style from an equal look that an item holds", async () => {
+      const style = await createStyle({ size: 20, weight: 600 });
+      await renderPicker([named(style), LOOK]);
+      await waitFor(() => expect(getTrigger()).toHaveTextContent("Mixed"));
     });
   });
 

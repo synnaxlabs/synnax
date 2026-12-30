@@ -105,6 +105,23 @@
 - A stale reading freezes the marks at 40% opacity. Reduce motion holds the marks still.
   A line has no glow.
 
+## Default colors
+
+- A part with no color of its own draws in one gray, gray l10, on both themes: a pipe, a
+  tank, a vessel, a valve, a pump, and the lines and fills of every other symbol. It is
+  the gray of the symbol names. `theme.symbolColor` holds it. Rejected: the brightest
+  ink on pipes and tanks, which is too bright, and tanks brighter than their pipes.
+- A wire with no color (a connection, a capillary, or an electric, power, or data line)
+  stays one step lighter, at gray l9, so the pipes lead. A pneumatic or hydraulic signal
+  draws as a tube, in the default gray.
+- A color that a person picks never changes with this default. A gray picked for a
+  symbol draws as black or white, whichever the theme reads as ink. A gray picked for a
+  line draws as picked.
+- The text of a text box and of a readout stays gray l11. The border of a readout is
+  gray l6.
+- The color picker shows the color that the part draws in while its color is Auto. For
+  the level of a tank, that is the tint of its wall.
+
 ## Line parts
 
 - A line part sits on its pipe and takes the width of the widest pipe at its ports. It
@@ -362,10 +379,10 @@
 - One symbol, the Readout, shows any channel: a number, text, or the name of an entry
   when it has an enumeration. The channel's type picks between them, so the form asks
   for no kind. Never add a symbol for one kind of content.
-- A new readout is level h4, the medium size: a 28 px box with a 16 px number at
-  weight 500. The units are one level down, 14 px in gray l9, with no divider before
-  them. A readout keeps the level it stores. A readout beside a symbol stores none, so
-  it is always h4.
+- A new readout uses the Readout text style, 16 px at 500, in a 28 px box. The box and
+  the units follow the size of the number: at 16 px the units are 14 px, in gray l9,
+  with no divider before them. A readout beside a symbol has no text style, so it is
+  always 16 px. A button, an input, a setpoint, and a select keep the five size steps.
 - The number, the word, and the text are gray l11, unless the readout has a text color.
 - With no data a readout shows two dashes, never a blank box. They are gray l9, or on a
   fill the quiet color of its units. A setpoint and an input of a schematic stay blank.
@@ -977,8 +994,8 @@
 - An ISO symbol shows its state with a fill: its body fills at 40% of the symbol's color
   while it is open, running, or on, as a full design valve does, and is empty while it
   is not. It never turns gray, and the colors of its entries never show. A symbol with
-  no color strokes and fills in the theme's ink. Each ISO symbol with a state has a body
-  that can fill, so the blades of an agitator are a closed ribbon, not a line. A
+  no color strokes and fills in the default color. Each ISO symbol with a state has a
+  body that can fill, so the blades of an agitator are a closed ribbon, not a line. A
   normally open solenoid fills its valve while open and its coil while energized.
 - The set adds a tank, a cylinder, and a horizontal cylinder. Each holds its level in a
   number state. Gray fills its liquid from the bottom, under a 1.5 px line in the
@@ -1185,9 +1202,12 @@
   items says "N of M" in small gray text. A field whose values differ shows Mixed, a
   select with different values marks no option, and a switch shows the first item.
 - One Color field sets the main color of each item: a symbol's color, else its stroke,
-  else its fill, else its text. One pick is one undo step. Stroke, Fill, and Text show
-  only for items where they are a second color, such as the fill of a box. Items of
-  different kinds that are all on Auto show Auto.
+  else its fill, else its text. One pick is one undo step. Stroke and Fill show only for
+  items where they are a second color, such as the fill of a box. Items of different
+  kinds that are all on Auto show Auto.
+- A Text section holds one style picker for the text of every item, and one color for
+  the items whose text is not their main color. The Label tab has the same pair for the
+  labels, but not for a button, whose label takes its size from the button.
 - Align keeps one symbol still: the symbol that the menu opened on, or the symbol under
   the pointer for the ⌥ keys, else a locked top-level item in the selection. Align never
   moves what a lock holds. Spacing and Straighten lines skip it.
@@ -1250,9 +1270,12 @@
 - A locked symbol, and each member of a locked group, stays editable in Properties.
   Paste makes unlocked copies.
 - The layers panel shows in edit mode only, as an island at the top left of the canvas,
-  built like a toolbar: the layers icon and the title in a `Toolbar.Header`, and a
-  search action that swaps the title for a field. Its button keeps one place open or
-  closed. Closed, only the button shows, as a 24 px outlined square.
+  built like a toolbar: its button and the title in a `Toolbar.Header`, and a search
+  action that swaps the title for a field. The button draws the panel icon
+  (`Icon.Sidebar`), which also hides the list in Settings and in the task forms. It
+  keeps one place open or closed. Closed, only the button shows, as a 24 px outlined
+  square. Rejected: the layers icon, which does not say that it opens or closes; a caret
+  with the word "Layers"; and an X.
 - The panel opens and folds into its button as a clip, with the motion of menus (0.1 s).
   Reduced motion skips the fold. Its right edge resizes it from 180 to 480 px, 240 by
   default. The width and the open state are per schematic, in the session.
