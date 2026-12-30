@@ -1029,6 +1029,7 @@ testpaths
 testutil
 testuuidentry
 tetratelabs
+texttestutil
 textutil
 thans
 thermowell
