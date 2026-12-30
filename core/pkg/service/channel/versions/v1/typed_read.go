@@ -60,13 +60,13 @@ func (t TypedReads) RewriteAll(ctx context.Context, srcs []Source) ([]Result, er
 			results[i].Parsed = false
 			continue
 		}
-		results[i].Text = text.Rewrite(src.Text, untypeEdits(src.Text, a))
+		results[i].Text = text.Rewrite(src.Text, typeEdits(src.Text, a))
 	}
 	return results, nil
 }
 
-// untypeEdits returns the edits of the fix of each live value that a reports in raw.
-func untypeEdits(raw string, a Analysis) []text.Edit {
+// typeEdits returns the edits of the fix of each live value that a reports in raw.
+func typeEdits(raw string, a Analysis) []text.Edit {
 	lines := strings.SplitAfter(raw, "\n")
 	// A position of a diagnostic counts runes, not UTF-16 units.
 	offset := func(p protocol.Position) int {

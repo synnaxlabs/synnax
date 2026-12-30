@@ -187,8 +187,8 @@
   },
   "E3013": {
     "severity": "error",
-    "message": "variable with a type reads a channel",
-    "problem": "Outside a function, a variable has a type and its value reads a channel. A type such as `f32` is for a value that does not change by itself. A variable with no type follows the channel.",
+    "message": "invalid live value",
+    "problem": "Outside a function, a variable with a type such as `f32` gets a value that reads a channel. An `f32` does not change by itself. A variable with no type follows the channel.",
     "example": "sequence main() {\n    limit f64 := sensor * 2\n}"
   },
   "E4000": {

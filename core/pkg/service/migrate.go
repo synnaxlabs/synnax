@@ -150,12 +150,12 @@ var dashedArcMigration = migrate.New(
 )
 
 // newTypedReadMigration returns the migration that removes the type of each variable of
-// an Arc that follows a channel (arc.Service.UntypeChannelReads). It keeps and logs an
+// an Arc that follows a channel (arc.Service.RemoveReadTypes). It keeps and logs an
 // Arc whose text does not analyze. It runs before every pass that needs the text of an
 // Arc to compile, and after dashedArcMigration, since the text must analyze.
 func newTypedReadMigration(arcs *arc.Service) gorp.Migration {
 	return migrate.New(
-		"v63_untype_channel_reads",
+		"v63_remove_channel_read_types",
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
 			channels, err := storedChannels(ctx, tx)
 			if err != nil {
@@ -178,7 +178,7 @@ func newTypedReadMigration(arcs *arc.Service) gorp.Migration {
 				var rewritten []*arc.Arc
 				var kept []arc.Arc
 				for _, a := range all {
-					changed, analyzed, err := arcs.UntypeChannelReads(
+					changed, analyzed, err := arcs.RemoveReadTypes(
 						ctx, tx, &a, renames,
 					)
 					if err != nil {
