@@ -243,6 +243,34 @@ var _ = Describe("Change propagation", Ordered, func() {
 			resynced(taskConfigHash(ctx, key)).ShouldNot(Equal(before))
 		})
 
+		It("Should drift the importer of a module whose names are not its path", func(
+			ctx SpecContext,
+		) {
+			d := directory.Directory{Name: "PT lib (2)", Handle: "pt_lib"}
+			Expect(write(ctx, func(w arc.Writer) error {
+				return w.CreateDirectory(ctx, &d, root)
+			})).To(Succeed())
+			DeferCleanup(func(ctx SpecContext) {
+				Expect(write(ctx, func(w arc.Writer) error {
+					return w.DeleteDirectory(ctx, d.Key)
+				})).To(Succeed())
+			})
+			inner := createDeleted(ctx, newArc(arc.TypeModule, arc.Base{
+				Name: "PT inner (2)", Handle: "pt_inner", Source: textSource(moduleV1),
+			}))
+			move(ctx, inner, d.Key)
+			createDeleted(ctx, newArc(arc.TypeModule, arc.Base{
+				Name:   "PT module (2)",
+				Handle: "pt_m",
+				Source: textSource("import pt_lib.pt_inner\n\n" +
+					"export func f() {t u8} i64 { return pt_inner.f(t) }"),
+			}))
+			key := deploy(ctx, createArc(ctx, arc.TypeAutomation, "pt_a", importer))
+			before := settledHash(ctx, key)
+			overwrite(ctx, inner, moduleV2)
+			resynced(taskConfigHash(ctx, key)).ShouldNot(Equal(before))
+		})
+
 		It("Should leave an automation that does not import the module", func(
 			ctx SpecContext,
 		) {
