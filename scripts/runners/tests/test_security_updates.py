@@ -189,7 +189,7 @@ class TestNotifyReady:
 class TestUpdates:
     def test_should_read_the_lists_before_the_upgrade(self, host: Host) -> None:
         assert Updates(lambda: CLEAN_UP).install()
-        assert host.calls == [UPDATE, LIST, "unattended-upgrade"]
+        assert host.calls == [UPDATE, LIST, LIST, "unattended-upgrade"]
 
     def test_should_install_the_backlog_in_groups(self, host: Host) -> None:
         names = [f"lib{i}" for i in range(GROUP + 5)]
@@ -268,7 +268,7 @@ class TestUpdates:
         host.backlog("tar", body='[[ "$*" == *--download-only* ]] && exit 100')
         assert not Updates(lambda: CLEAN_UP).install()
         assert host.groups == []
-        assert "unattended-upgrade" not in host.calls
+        assert host.calls[-1] == "unattended-upgrade"
 
     def test_should_repair_apt_when_it_cannot_list_the_updates(
         self, host: Host
@@ -290,6 +290,13 @@ class TestUpdates:
     def test_should_go_on_after_a_group_that_fails(self, host: Host) -> None:
         names = [f"lib{i}" for i in range(GROUP + 5)]
         host.backlog(*names, body='[[ "$*" == *"-download lib0 "* ]] && exit 1')
+        assert not Updates(lambda: CLEAN_UP).install()
+        assert host.groups == [names[:GROUP], names[GROUP:]]
+        assert host.calls[-1] == "unattended-upgrade"
+
+    def test_should_not_clean_up_with_more_than_a_group_left(self, host: Host) -> None:
+        names = [f"lib{i}" for i in range(GROUP + 1)]
+        host.backlog(*names, body='[[ "$*" == *"--no-download"* ]] && exit 1')
         assert not Updates(lambda: CLEAN_UP).install()
         assert host.groups == [names[:GROUP], names[GROUP:]]
         assert "unattended-upgrade" not in host.calls
@@ -466,7 +473,7 @@ class TestMain:
     def test_should_run_once_in_the_interval(self, host: Host, boot: Boot) -> None:
         boot.run()
         assert INTERVAL - 60 < boot.next_run <= INTERVAL
-        assert host.calls == [DPKG, UPDATE, LIST, "unattended-upgrade"]
+        assert host.calls == [DPKG, UPDATE, LIST, LIST, "unattended-upgrade"]
         boot.ready.clear()
         assert boot.run() == 0
         assert boot.ready.is_set()

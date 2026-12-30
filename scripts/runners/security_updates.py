@@ -19,7 +19,7 @@ Whatever happens, this reports ready READY_AT seconds after the boot. Packages s
 progress then finish beside the runner, because a dpkg that is killed breaks apt.
 
 apt-get installs the updates in small groups. The groups that a run installed before it
-was cut short stay, so the next run has fewer left. Once none is left,
+was cut short stay, so the next run has fewer left. Once at most a group is left,
 unattended-upgrade removes the old kernels. It cannot do a backlog: it plans for minutes
 before it installs the first package, and a stop takes it up to a minute. Both take only
 the security updates of Ubuntu, so packages from other sources, such as Docker and LLVM,
@@ -55,7 +55,7 @@ RETRY = 60 * 60
 # Packages in one apt-get install, which nothing stops. One that starts at STOP_AT must
 # end by READY_AT.
 GROUP = 10
-# The seconds that unattended-upgrade needs when no security update is left.
+# The seconds that unattended-upgrade needs when at most a group is left.
 CLEAN_UP = 60
 # Takes the version from the security pocket, also when noble-updates has a newer one.
 SECURITY = "--target-release=/-security$/"
@@ -196,9 +196,13 @@ class Updates:
         :returns: whether every step ended by itself, with no error."""
         if not self.step("apt-get", "update", "-qq"):
             return False
-        if not self.install_groups() or self.left() < CLEAN_UP:
+        ok = self.install_groups()
+        if self.stopped or self.left() < CLEAN_UP:
             return False
-        return self.step("unattended-upgrade")
+        # Packages that fail each time must not keep the old kernels on the disk.
+        if (names := available()) is None or len(names) > GROUP:
+            return False
+        return self.step("unattended-upgrade") and ok
 
 
 def available() -> list[str] | None:
