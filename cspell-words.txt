@@ -96,6 +96,7 @@ armhf
 arraydimensions
 asname
 assetsv
+asuser
 asyncua
 authenticode
 authorised
