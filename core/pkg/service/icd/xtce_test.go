@@ -1062,7 +1062,7 @@ name="T"><FloatDataEncoding/></EnumeratedParameterType>`),
 <ParameterSet>
   <Parameter name="APID" parameterTypeRef="U8"/>
   <Parameter name="KIND" parameterTypeRef="U8"/>
-  <Parameter name="SKIND" parameterTypeRef="I8"/>
+  <Parameter name="SELECTOR" parameterTypeRef="I8"/>
 </ParameterSet>
 <ContainerSet>
   <SequenceContainer name="H" abstract="true">
@@ -1075,7 +1075,7 @@ name="T"><FloatDataEncoding/></EnumeratedParameterType>`),
     </BaseContainer>
   </SequenceContainer>
   <SequenceContainer name="G2" abstract="true">
-    <EntryList><ParameterRefEntry parameterRef="SKIND"/></EntryList>
+    <EntryList><ParameterRefEntry parameterRef="SELECTOR"/></EntryList>
     <BaseContainer containerRef="H">
       <RestrictionCriteria><Comparison parameterRef="APID" value="6"/></RestrictionCriteria>
     </BaseContainer>
@@ -1090,12 +1090,12 @@ name="T"><FloatDataEncoding/></EnumeratedParameterType>`),
   <SequenceContainer name="C"><EntryList/>
     <BaseContainer containerRef="G2">
       <RestrictionCriteria>
-        <Comparison parameterRef="SKIND" value="-1"/>
+        <Comparison parameterRef="SELECTOR" value="-1"/>
       </RestrictionCriteria>
     </BaseContainer>
   </SequenceContainer>
 </ContainerSet>`),
-			`"/S/A" and "/S/C" both match SKIND on the same value`,
+			`"/S/A" and "/S/C" both match SELECTOR on the same value`,
 		),
 	)
 
