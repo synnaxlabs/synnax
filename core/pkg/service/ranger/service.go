@@ -92,10 +92,12 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Range]{
-		DB:         cfg.DB,
-		Name:       tableName,
-		Indexes:    s.indexes.all(),
-		References: s.indexes.references(),
+		DB:              cfg.DB,
+		Name:            tableName,
+		Indexes:         s.indexes.all(),
+		References:      s.indexes.references(),
+		OnRewrite:       s.announceRewrite,
+		Instrumentation: cfg.Instrumentation,
 		// A range is not part of the configuration, so it can use the color of any
 		// project and record the commit of each one.
 		LinksAnyOwner: true,
@@ -104,9 +106,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			Instrumentation: cfg.Instrumentation,
 		}),
 		// Range keys are random, so no later range takes the key of a deleted one.
-		Issued:          func(k Key) bool { return k != uuid.Nil() },
-		OnRewrite:       s.announceRewrite,
-		Instrumentation: cfg.Instrumentation,
+		Issued: func(k Key) bool { return k != uuid.Nil() },
 	}); !ok(err, s.table) {
 		return nil, err
 	}
