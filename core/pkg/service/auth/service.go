@@ -411,8 +411,8 @@ func (s *Service) Accepts(method Method) error {
 // the identity it proves. It returns the session and its token, which is shown once. A
 // proof for a method with no authenticator is a validation error. It returns
 // [ErrInvalidCredentials] and opens nothing when the credential changes or stops
-// logging in after the check, and [ErrUserDisabled] when the proof is right but the
-// subject is disabled.
+// logging in after the check. When the proof is right but the subject is disabled, it
+// returns an error that says so.
 func (s *Service) LogIn(
 	ctx context.Context,
 	proof Proof,
@@ -698,8 +698,8 @@ func (w Writer) SetCredentialVersion(
 
 // Open opens a session for the subject on the credential at its version in tx, and
 // returns the session and its token, which is shown once. It returns an error wrapping
-// query.ErrNotFound when no authenticator holds the credential, and one wrapping
-// [ErrInvalidCredentials] when the credential no longer logs in, and [ErrUserDisabled]
+// query.ErrNotFound when no authenticator holds the credential, one wrapping
+// [ErrInvalidCredentials] when the credential no longer logs in, and one that says so
 // when the subject is disabled.
 func (w Writer) Open(
 	ctx context.Context,
@@ -720,7 +720,7 @@ func (w Writer) open(ctx context.Context, identity Identity) (Session, string, e
 			return Session{}, "", err
 		}
 		if disabled {
-			return Session{}, "", ErrUserDisabled
+			return Session{}, "", errUserDisabled
 		}
 	}
 	session := Session{
