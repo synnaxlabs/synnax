@@ -950,9 +950,10 @@
   The symbols of the picked group fill the rest. Rejected: a vertical toolbar of groups.
 - The symbol search and the Full and ISO switch sit in the toolbar header, after the
   schematic's name.
-- New group is pinned at the end of the group list. Its dialog also offers Import group.
-- A custom group ends in a New symbol cell. The editor of a new symbol has Import symbol
-  in its footer.
+- Create group is pinned at the end of the group list. Its dialog also offers Import
+  group.
+- A custom group ends in a Create symbol cell. The editor of a new symbol has Import
+  symbol in its footer.
 
 ## ISO set
 

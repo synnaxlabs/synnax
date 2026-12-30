@@ -619,7 +619,7 @@ describe("permission to write the group", () => {
       resources: [groupResource(g)],
     });
     expect(await screen.findByText("Copy as JSON")).toBeTruthy();
-    expect(screen.queryByText("New group")).toBeNull();
+    expect(screen.queryByText("Create group")).toBeNull();
     expect(screen.queryByText("Rename")).toBeNull();
     expect(screen.queryByText("Delete")).toBeNull();
   });

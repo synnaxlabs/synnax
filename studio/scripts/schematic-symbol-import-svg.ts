@@ -27,7 +27,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   await capture.startShot(session, { hold: 1800 });
 
   await session.click(
-    page.getByRole("button", { name: "New symbol", exact: true }).first(),
+    page.getByRole("button", { name: "Create symbol", exact: true }).first(),
     { zoom: false },
   );
   const modal = page.locator(capture.MODAL).first();

@@ -94,7 +94,7 @@ const NewSymbolCell = ({ groupKey }: NewSymbolCellProps): ReactElement => {
         <Icon.Add />
       </Flex.Box>
       <Text.Text level="small" justify="center">
-        New symbol
+        Create symbol
       </Text.Text>
     </Button.Button>
   );
@@ -406,7 +406,7 @@ export const Symbols = ({
               className={CSS.BE("schematic", "symbols", "groups-create")}
               onClick={handleCreateGroup}
             >
-              New group
+              Create group
             </Button.CreateListItem>
           )}
         </Flex.Box>

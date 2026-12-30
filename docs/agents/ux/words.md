@@ -7,8 +7,10 @@
 - Default:
   - **Add** and **Remove**: an entry in something the user edits, such as a task's
     channels. Remove leaves what the entry refers to in place.
-  - **Create** (or **New**) and **Delete**: a resource that exists on its own, such as a
-    range.
+  - **Create** and **Delete**: a resource that exists on its own, such as a range. An
+    action says "Create range", never "New range". "New <noun>" is only a name or a
+    state: "New topic" for a topic with no name yet, "New channel" for a channel that
+    deploying creates, or the default name "New panel".
 
     Never mix the pairs on one object.
 

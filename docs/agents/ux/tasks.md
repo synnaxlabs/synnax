@@ -22,12 +22,12 @@
 - The header stays compact: the rack name hangs under the utility buttons and adds no
   height.
 - An input has one **Channel** select in its details (`Task.ChannelField`). It holds the
-  channel that the input writes, or "New channel", which is pinned under the list and
-  stays there during a search. The list offers only a channel that fits: its data type
-  suits the input, and no calculation, other task, or other entry of the task writes it.
-  With New channel, a **Name** field shows below, with the default name as its
-  placeholder. For a taken name it says "Saves as tank_2". A rename of an existing
-  channel stays in the task's list.
+  channel that the input writes, or "New channel". "Create channel" picks a new one: it
+  is pinned under the list and stays there during a search. The list offers only a
+  channel that fits: its data type suits the input, and no calculation, other task, or
+  other entry of the task writes it. With a new channel, a **Name** field shows below,
+  with the default name as its placeholder. For a taken name it says "Saves as tank_2".
+  A rename of an existing channel stays in the task's list.
 - A list line that shows a command and a state has a caret beside each name that opens
   the same select. The cell shows the name alone, and the list shows the folder. A pick
   of one never changes the other.
@@ -57,12 +57,12 @@
   message's details hold its name and match, from the ICD, then its timestamp.
 - A topic that reads one message picks it in **Message format**, from the messages of
   every ICD, each shown with its format, as the tree shows it, then its ICD's name.
-  Under them, "New JSON message", "New text message", and "New binary message" make an
-  empty message of that format in the topic's ICD and pick it, with no modal: the item
-  names the format, and the name is the one that Add message gives. The user renames it
-  in the ICD. The create items ignore the search, which matches ICD names and the names
-  of their messages. A new topic's message goes into the ICD that most of the task's
-  topics read. A pick deletes the message that the topic read before when it is a
+  Under them, "Create JSON message", "Create text message", and "Create binary message"
+  make an empty message of that format in the topic's ICD and pick it, with no modal:
+  the item names the format, and the name is the one that Add message gives. The user
+  renames it in the ICD. The create items ignore the search, which matches ICD names and
+  the names of their messages. A new topic's message goes into the ICD that most of the
+  task's topics read. A pick deletes the message that the topic read before when it is a
   message the task made, has no fields, and no other topic reads it, so new topics leave
   no empty messages behind. A message that the user made in the ICD editor stays. The
   form knows the messages that the task made only while it stays open, so after a reload

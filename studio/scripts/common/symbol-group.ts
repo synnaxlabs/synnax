@@ -11,7 +11,7 @@ import { capture } from "@/index";
 
 /**
  * setup logs in, opens a schematic, and creates and opens a symbol group named "Test
- * stand", off camera. Only a custom group ends in a New symbol cell, so a shot that
+ * stand", off camera. Only a custom group ends in a Create symbol cell, so a shot that
  * creates a symbol starts here.
  */
 export const setup = async (session: capture.CaptureSession): Promise<void> => {
@@ -23,7 +23,7 @@ export const setup = async (session: capture.CaptureSession): Promise<void> => {
   await capture.selectToolbarTab(session, "Symbols");
 
   await session.click(
-    page.getByRole("button", { name: "New group", exact: true }).first(),
+    page.getByRole("button", { name: "Create group", exact: true }).first(),
     { zoom: false },
   );
   const groupName = page.locator(capture.MODAL).getByPlaceholder("Name").first();
