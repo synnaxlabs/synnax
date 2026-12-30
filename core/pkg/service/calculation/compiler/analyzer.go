@@ -85,9 +85,8 @@ type Analyzer struct {
 // NewAnalyzer returns an Analyzer that resolves the channels of an expression through
 // the resolver that symbols returns for the project of its output and the units of its
 // calculation, such as those of resolver.ByReader. snap reads the folders of the
-// outputs that are not stored yet.
-// With a nil snap, the Analyzer cannot analyze an output that is in a folder and not
-// stored yet.
+// outputs that are not stored yet. With a nil snap, the Analyzer cannot analyze an
+// output that is in a folder and not stored yet.
 func NewAnalyzer(
 	symbols resolver.Source,
 	snap gorp.Snapshot,

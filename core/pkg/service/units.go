@@ -19,12 +19,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/vis"
 )
 
-// unitAdopter is the service of a record that shows typed units beside the numbers of
-// channels.
+// unitAdopter is the service of a record that holds numbers which a new unit of a
+// channel would change.
 type unitAdopter interface {
-	// AdoptUnits gives each record that shows a channel of labels the new text of its
-	// unit where the text in the record would change a number. It leaves the holders
-	// that keep accepts, and nil keep accepts none.
+	// AdoptUnits changes each record that uses a channel of labels so that its numbers
+	// stay the same under the new unit. It leaves the holders that keep accepts, and
+	// nil keep accepts none.
 	AdoptUnits(
 		ctx context.Context,
 		tx gorp.Tx,
