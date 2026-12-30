@@ -112,14 +112,7 @@ var _ = Describe("A delete during an encode try", func() {
 		Expect(db.DeleteTimeRange(ctx, keys, nil, dead)).To(Succeed())
 		resume()
 		// Version 2 gives these stamps one block and its trailer, and version 1 three.
-		Eventually(func() []int64 {
-			var sizes []int64
-			for _, e := range MustSucceed(mem.List(dir)) {
-				if strings.HasSuffix(e.Name(), ".seg") {
-					sizes = append(sizes, e.Size())
-				}
-			}
-			return sizes
-		}).Should(ConsistOf(int64(65_540), int64(8)))
+		Eventually(segmentSizes).WithArguments(mem, idx).
+			Should(ConsistOf(int64(65_540), int64(8)))
 	})
 })
