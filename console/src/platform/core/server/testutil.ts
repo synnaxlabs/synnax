@@ -33,6 +33,7 @@ const USER = {
   key: LOCAL_SUBJECT.key,
   name: "Local",
   rootUser: false,
+  disabled: false,
   role: "4f5a6b7c-8d9e-4f0a-9b1c-2d3e4f5a6b7c",
 };
 

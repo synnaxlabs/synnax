@@ -65,6 +65,7 @@ const Member = (props: List.ItemProps<user.Key>): ReactElement | null => {
               overflow="fade"
             />
             {self && <Badge.Badge>You</Badge.Badge>}
+            {item.disabled && <Badge.Badge>Disabled</Badge.Badge>}
           </Flex.Box>
         </List.Cell>
         <List.Cell>
@@ -84,6 +85,7 @@ const Member = (props: List.ItemProps<user.Key>): ReactElement | null => {
 const MembersMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => {
   const { getItem } = List.useUtilContext<user.Key, user.User>();
   const users = getItem?.(keys) ?? [];
+  const single = users.length === 1 ? users[0] : undefined;
   const { data: selfKey } = User.useResultKey({});
   const ids = user.resourceID(keys);
   const canUpdate = Access.useUpdateGranted(ids);
@@ -93,14 +95,28 @@ const MembersMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => {
   const { update: remove } = User.useDelete({
     beforeUpdate: async () => await confirm(users),
   });
+  const confirmDisable = Modals.useConfirm();
+  const { update: setDisabled } = User.useSetDisabled({
+    beforeUpdate: async ({ data: { disabled } }) =>
+      !disabled ||
+      ((await confirmDisable({
+        message: `Disable ${single?.name}?`,
+        description:
+          "The Core ends their sessions and refuses each login until you enable them " +
+          "again. Their password, API keys, and provider links stay.",
+        confirm: { label: "Disable" },
+        title: "Disable user",
+        icon: <Icon.Disable />,
+      })) ??
+        false),
+  });
   const { update: removeAvatar } = User.useRemoveAvatar();
-  const single = users.length === 1 ? users[0] : undefined;
   const { data: picture } = User.useAvatarImage(
     single == null ? null : { key: single.key },
   );
   const self = single?.key === selfKey;
   const locked = selfKey == null || users.some((u) => u.key === selfKey);
-  // The Core refuses to delete the root user.
+  // The Core refuses to delete or disable the root user.
   const deletable = !locked && users.every((u) => !u.rootUser);
   return (
     <ContextMenu.Menu>
@@ -129,7 +145,26 @@ const MembersMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => {
           Remove picture
         </Menu.Item>
       )}
+      {single?.disabled === true && canUpdate && !locked && (
+        <Menu.Item
+          itemKey="enable"
+          onClick={() => setDisabled({ key: single.key, disabled: false })}
+        >
+          <Icon.Enable />
+          Enable
+        </Menu.Item>
+      )}
       <Menu.Divider />
+      {/* The Core needs delete on a user to end their sessions. */}
+      {single?.disabled === false && canUpdate && canDelete && deletable && (
+        <Menu.Item
+          itemKey="disable"
+          onClick={() => setDisabled({ key: single.key, disabled: true })}
+        >
+          <Icon.Disable />
+          Disable
+        </Menu.Item>
+      )}
       {users.length > 0 && canDelete && deletable && (
         <ContextMenu.DeleteItem onClick={() => remove(users.map((u) => u.key))} />
       )}
