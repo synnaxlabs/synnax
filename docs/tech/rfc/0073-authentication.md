@@ -162,6 +162,13 @@ each older password fails until an administrator resets it. The root password is
 unaffected, because the Core hashes it from the settings at every start. This is the
 first piece of a FIPS mode for the whole Core.
 
+**Failed logins.** The Core checks every password proof and slows down only the answer
+to a wrong one. It counts failures by username, and by address (an IPv4 address or an
+IPv6 `/64` network). After 3 failures of a username or 20 of an address, the next
+answers wait 1, 2, and then 4 seconds. A correct password never waits and clears the
+count of its username, so nobody can lock a person out. The count is the same for a
+username that does not exist. API keys and provider logins have no delay.
+
 **API keys.** A key is `syk_`, the record key, and 32 random bytes. The Core finds the
 record by its key and compares the hash. The key is shown once, never expires, and acts
 as its subject with no permissions of its own. A subject creates its own keys. A key for
@@ -493,7 +500,6 @@ The config file the Core writes for the embedded Driver changes the same way.
 - Authentication between Core nodes.
 - Smart cards without a provider, SAML, and LDAP.
 - Second factors.
-- A limit on failed logins.
 - A Console screen lock after a person is inactive.
 - FIPS mode beyond password hashing.
 
