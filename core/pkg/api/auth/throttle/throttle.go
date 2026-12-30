@@ -44,8 +44,8 @@ const (
 	// maxDelay stays under the 5 second read timeout of the Python client, which sends
 	// a request that times out again.
 	maxDelay = 4 * time.Second
-	// maxWait is the longest wait for a place. With the 3 seconds that a check can wait
-	// for a hash slot, it also stays under that timeout.
+	// maxWait is the longest wait for a place. A check can then wait for a hash slot
+	// too, and both waits together stay under that timeout.
 	maxWait = 1500 * time.Millisecond
 	// memory is how long a failure counts after the last one.
 	memory = 15 * time.Minute
