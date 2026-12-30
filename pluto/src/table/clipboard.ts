@@ -213,7 +213,8 @@ const useClipboardBase = ({
     const raw = e.clipboardData.getData(MIME);
     if (raw === "") {
       // The text of a copied schematic only describes it.
-      if (e.clipboardData.types.some((type) => type.startsWith(Clipboard.MIME_PREFIX))) return;
+      if (e.clipboardData.types.some((type) => type.startsWith(Clipboard.MIME_PREFIX)))
+        return;
       const text = e.clipboardData.getData(TEXT);
       if (text === "") return;
       e.preventDefault();

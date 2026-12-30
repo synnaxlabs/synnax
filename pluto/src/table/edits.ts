@@ -85,8 +85,10 @@ export const useEdits = ({ selected, onSelect }: UseEditsProps): UseEditsReturn 
       const merged = Merge.heldIn(merges(), cells).get(first);
       // An erase removes a row or a column that the cells fill, and one merged cell can
       // fill it.
-      if (merged?.cells.length === cells.length) dispatch([Merge.clear(merged.cells[0])]);
-      else dispatch([table.eraseCells({ cells, template: Cell.defaultConfig("text") })]);
+      if (merged?.cells.length === cells.length)
+        dispatch([Merge.clear(merged.cells[0])]);
+      else
+        dispatch([table.eraseCells({ cells, template: Cell.defaultConfig("text") })]);
     },
     selectVariant: () => {
       const variants = new Set(selectedCells().map(({ config }) => config.variant));

@@ -9,7 +9,13 @@
 
 import { deep } from "@synnaxlabs/x";
 
-import { construct, type Marked, marksOf, type Merges, shownOf } from "@/table/merge/merge";
+import {
+  construct,
+  type Marked,
+  marksOf,
+  type Merges,
+  shownOf,
+} from "@/table/merge/merge";
 import { type CellsParams, createSelector, type KeyParams } from "@/table/queries";
 import { Scope } from "@/table/scope";
 

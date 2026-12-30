@@ -45,13 +45,19 @@ import { coverageOf, findCellPosition } from "@/table/layout";
 import { Menu } from "@/table/menu";
 import { Merge } from "@/table/merge";
 import { Move } from "@/table/move";
-import { useColumns, useFormats, useGridlines, useRead, useRows } from "@/table/queries";
+import {
+  useColumns,
+  useFormats,
+  useGridlines,
+  useRead,
+  useRows,
+} from "@/table/queries";
 import { useResize } from "@/table/resize";
 import { Row } from "@/table/Row";
 import { useSelect } from "@/table/select";
 import { Selection } from "@/table/selection";
 import { type Sized, type Sizes, totalOf } from "@/table/sizing";
-import { useSurface, type UseSurfaceProps,useSyncShown } from "@/table/surface";
+import { useSurface, type UseSurfaceProps, useSyncShown } from "@/table/surface";
 import { useTexts } from "@/table/texts";
 
 // These are hooks because the compiler caches a hook's result. Each axis keeps its own,
