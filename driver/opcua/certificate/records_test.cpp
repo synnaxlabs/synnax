@@ -141,6 +141,17 @@ TEST_F(RecordsTest, SyncUnknownRackName) {
     ASSERT_EQ(files[0].name, this->plant + " OPC UA Driver certificate");
 }
 
+/// @brief it should leave the whitespace at the ends of the rack name out of the name
+/// of the record.
+TEST_F(RecordsTest, SyncRackNameWithWhitespace) {
+    ASSERT_NIL_P(this->store->current());
+    auto records = this->records();
+    ASSERT_NIL(records.sync("\u00A0 " + this->plant + " \n"));
+    const auto files = this->on_rack();
+    ASSERT_EQ(files.size(), 1);
+    ASSERT_EQ(files[0].name, this->plant + " OPC UA Driver certificate");
+}
+
 /// @brief it should rename the record when the rack is renamed.
 TEST_F(RecordsTest, SyncRackRename) {
     ASSERT_NIL_P(this->store->current());

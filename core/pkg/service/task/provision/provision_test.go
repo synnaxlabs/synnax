@@ -992,7 +992,7 @@ var _ = Describe("Service", func() {
 					MatchError(ContainSubstring("config.channels.0."+path)),
 					MatchError(ContainSubstring(
 						"channel "+ch.Name+" holds "+string(ch.DataType)+", but "+
-							reason+". Pick another channel or New channel, then "+
+							reason+". Pick another channel or Create channel, then "+
 							"deploy the task",
 					)),
 				))

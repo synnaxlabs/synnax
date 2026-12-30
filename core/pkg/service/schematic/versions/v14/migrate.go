@@ -21,6 +21,7 @@ import (
 	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	v13 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v13"
+	text "github.com/synnaxlabs/synnax/pkg/service/text/versions/v0"
 	vis "github.com/synnaxlabs/synnax/pkg/service/vis/versions/v0"
 	xcolor "github.com/synnaxlabs/x/color/versions/v2"
 	"github.com/synnaxlabs/x/set"
@@ -35,6 +36,7 @@ import (
 // upright; see uprightSwitches. A secondary edge becomes a pipe; see MigrateEdgeConfig.
 // A group box lock and the text of a label move to their node; see MigrateNode. The
 // sides of a label and a control state move to the places of the node; see placeItems.
+// Text keeps the size and the weight that its level gave it.
 func MigrateSchematic(ctx context.Context, old v13.Schematic) (Schematic, error) {
 	s, err := autoMigrateSchematic(ctx, old)
 	if err != nil {
@@ -157,7 +159,12 @@ func MigrateLabelConfig(
 	ctx context.Context,
 	old v13.LabelConfig,
 ) (LabelConfig, error) {
-	return autoMigrateLabelConfig(ctx, old)
+	l, err := autoMigrateLabelConfig(ctx, old)
+	if err != nil {
+		return LabelConfig{}, err
+	}
+	l.TextStyle = text.FromPageLevel(old.Level)
+	return l, nil
 }
 
 // MigrateLabeledConfig lifts a v13 labeled config to v14, with no placed items.
@@ -196,7 +203,7 @@ func MigrateEdgeConfig(ctx context.Context, old v13.EdgeConfig) (EdgeConfig, err
 }
 
 // MigrateSegmentedEdgeConfig lifts a v13 segmented edge config to v14. The edge gains
-// an empty label at the default size. See MigrateSchematic for colors.
+// an empty label in the default text style. See MigrateSchematic for colors.
 func MigrateSegmentedEdgeConfig(
 	ctx context.Context,
 	old v13.SegmentedEdgeConfig,
@@ -224,6 +231,7 @@ func MigrateScaleIndicatorConfig(
 	cfg.LevelColor = fixed(old.LevelColor)
 	cfg.AxisColor = fixed(old.AxisColor)
 	cfg.TextColor = fixed(old.TextColor)
+	cfg.TextStyle = text.FromCanvasLevel(old.Level)
 	cfg.Bounds = spatial.Endpoints(old.Bounds)
 	return cfg, nil
 }
@@ -269,11 +277,12 @@ func MigrateNodeConfig(ctx context.Context, old v13.NodeConfig) (NodeConfig, err
 	if err != nil {
 		return NodeConfig{}, err
 	}
-	cfg.Variant = migrateColors(old.Variant, cfg.Variant)
+	cfg.Variant = migrateLook(old.Variant, cfg.Variant)
 	return cfg, nil
 }
 
-func migrateColors(
+// migrateLook sets the colors and the text style of migrated to those of old.
+func migrateLook(
 	old v13.NodeConfigVariant,
 	migrated NodeConfigVariant,
 ) NodeConfigVariant {
@@ -301,21 +310,27 @@ func migrateColors(
 	case v13.TextBoxNodeConfig:
 		n := as[TextBoxNodeConfig](migrated)
 		n.TextColor = fixed(o.TextColor)
+		n.TextStyle = text.FromPageLevel(o.Level)
 		return n
 	case v13.OffPageReferenceNodeConfig:
 		n := as[OffPageReferenceNodeConfig](migrated)
 		n.FillColor = fixed(o.FillColor)
 		return n
 	case v13.TankNodeConfig:
-		n := as[TankNodeConfig](migrated)
-		n.StrokeColor, n.FillColor = fixed(o.StrokeColor), fixed(o.FillColor)
-		n.LevelColor = fixed(o.LevelColor)
-		n.AxisColor = fixed(o.AxisColor)
-		n.TextColor = fixed(o.TextColor)
-		n.Bounds = spatial.Endpoints(o.Bounds)
-		n.StalenessTimeout = vis.MigrateStalenessTimeout(o.StalenessTimeout)
-		return n
+		return migrateTankLook(o, as[TankNodeConfig](migrated))
 	}
+	return migrated
+}
+
+func migrateTankLook(old v13.TankNodeConfig, migrated TankNodeConfig) TankNodeConfig {
+	migrated.StrokeColor = fixed(old.StrokeColor)
+	migrated.FillColor = fixed(old.FillColor)
+	migrated.LevelColor = fixed(old.LevelColor)
+	migrated.AxisColor = fixed(old.AxisColor)
+	migrated.TextColor = fixed(old.TextColor)
+	migrated.TextStyle = text.FromCanvasLevel(old.Level)
+	migrated.Bounds = spatial.Endpoints(old.Bounds)
+	migrated.StalenessTimeout = vis.MigrateStalenessTimeout(old.StalenessTimeout)
 	return migrated
 }
 

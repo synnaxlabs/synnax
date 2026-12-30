@@ -196,3 +196,31 @@ var _ = Describe("StagedMigration", func() {
 		Expect(read(ctx, key)).To(Equal(stagedConfig{Key: key}))
 	})
 })
+
+var _ = Describe("EachStaged", func() {
+	const prefix = "sy_config_test_each/"
+
+	It("Should visit each config that has a staged value, and change neither", func(
+		ctx SpecContext,
+	) {
+		db := DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
+		StartRun(db.Run)
+		staged, plain, gone := uuid.New(), uuid.New(), uuid.New()
+		Expect(gorp.WrapWriter[uuid.UUID, *stagedConfig](db).Set(
+			ctx, &stagedConfig{Key: staged}, &stagedConfig{Key: plain},
+		)).To(Succeed())
+		for _, key := range []uuid.UUID{staged, gone} {
+			Expect(db.Set(ctx, []byte(prefix+key.String()), []byte(`"pump"`))).
+				To(Succeed())
+		}
+		for range 2 {
+			seen := make(map[uuid.UUID]string)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return config.EachStaged(ctx, tx, prefix,
+					func(cfg *stagedConfig, value string) { seen[cfg.Key] = value },
+				)
+			})).To(Succeed())
+			Expect(seen).To(Equal(map[uuid.UUID]string{staged: "pump"}))
+		}
+	})
+})

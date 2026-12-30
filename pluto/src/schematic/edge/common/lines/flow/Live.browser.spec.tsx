@@ -167,7 +167,7 @@ describe("Live lines", () => {
             text: "LOX",
             at: { x: 290, y: 10 },
             angle: 0,
-            size: 12,
+            look: { size: 12, weight: 400 },
             along: 0.5,
             below: false,
             index: -1,

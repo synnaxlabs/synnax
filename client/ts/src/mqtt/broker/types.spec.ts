@@ -30,30 +30,17 @@ describe("brokerZ", () => {
     expect(broker.clientId).toBeUndefined();
     expect(broker.keepAlive).toEqual(TimeSpan.seconds(30).nanoseconds);
     expect(broker.sparkplug).toEqual({ mode: { type: "passive" }, groups: [] });
-    expect(broker.reads).toEqual([]);
-    expect(broker.writes).toEqual([]);
-    expect(broker.edgeCommands).toEqual([]);
   });
 
-  it("should apply the defaults of TLS and of a Sparkplug read", () => {
+  it("should apply the defaults of TLS", () => {
     const broker = mqtt.broker.brokerZ.parse({
       ...BROKER,
       transport: { type: "tls" },
-      reads: [
-        {
-          type: "sparkplug",
-          group: "Plant",
-          edgeNode: "Line1",
-          tag: "Pressure",
-          channel: 2,
-        },
-      ],
     });
     expect(broker.transport).toEqual({
       type: "tls",
       serverTrust: { type: "system_roots" },
     });
-    expect(broker.reads[0]).toMatchObject({ device: "" });
   });
 
   it("should parse a user name auth that names its password by secret", () => {
@@ -81,10 +68,6 @@ describe("brokerZ", () => {
       { auth: { type: "username", username: "a", password: "x" } },
     ],
     ["a primary host with no ID", { sparkplug: { mode: { type: "primary" } } }],
-    [
-      "a plain write with no field",
-      { writes: [{ type: "plain", topic: "a", channel: 3 }] },
-    ],
   ];
   it.each(INVALID)("should reject %s", (_, change) => {
     expect(mqtt.broker.brokerZ.safeParse({ ...BROKER, ...change }).success).toBe(false);
