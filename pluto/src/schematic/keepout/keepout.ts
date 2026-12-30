@@ -70,7 +70,7 @@ const DRAWING = ".pluto-custom-drawing__frame > svg";
  * clear of these only: status badges come and go with live data and control, and lines
  * must not move when they do.
  */
-const PART = `.pluto-grid__item > .pluto-symbol__label, ${DRAWING}, .pluto-tank__support`;
+const PART = `.pluto-grid__item .pluto-symbol__label, ${DRAWING}, .pluto-tank__support`;
 
 const READOUT = ".pluto-symbol__readout";
 

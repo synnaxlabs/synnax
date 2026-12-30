@@ -18,7 +18,7 @@ const merge = (base: unknown, source: unknown): unknown => {
   const out: record.Unknown = { ...base };
   for (const key in source) {
     const value = source[key];
-    out[key] = narrow.isObject(value)
+    out[key] = narrow.isPlainObject(value)
       ? merge(key in base ? base[key] : {}, value)
       : value;
   }
@@ -26,15 +26,28 @@ const merge = (base: unknown, source: unknown): unknown => {
 };
 
 /**
- * Writes the fields of each override over the base, in order. Nested objects merge
- * field by field, and a nested object over a value that is not an object is dropped.
+ * Writes the fields of each override over the base, in order. Nested plain objects
+ * merge field by field, and one over a value that is not an object is dropped. Other
+ * values, such as a Date, replace the base value whole.
  *
  * @returns the merged value. The base and its nested objects stay unchanged.
  */
 export const override = <T>(base: T, ...overrides: Array<Partial<T>>): T =>
   overrides.reduce<T>((merged, source) => merge(merged, source) as T, base);
 
+// Schemas that wrap one inner schema, whose fields merge as the inner schema's do.
+const WRAPPERS = new Set(["optional", "nullable", "default", "prefault", "readonly"]);
+
 const mergeValidFields = (base: any, override: any, schema: any): any => {
+  if (WRAPPERS.has(schema.def?.type))
+    return mergeValidFields(base, override, schema.def.innerType);
+  // The pipe of zod.nullToUndefined keeps the shape of its input. Other transforms can
+  // change it.
+  if (
+    schema.def?.type === "pipe" &&
+    schema.def.out.def.transform === narrow.nullToUndefined
+  )
+    return mergeValidFields(base, override, schema.def.in);
   if (schema.def?.type === "union")
     return schema.def.options.reduce(
       (merged: any, option: any) => mergeValidFields(merged, override, option),
@@ -58,14 +71,14 @@ const mergeValidFields = (base: any, override: any, schema: any): any => {
       }
       shape = shape.def?.shape;
     }
-    if (narrow.isObject(value) && schema?.shape?.[key] != null)
+    if (narrow.isPlainObject(value) && schema?.shape?.[key] != null)
       out[key] = mergeValidFields(out[key] || {}, value, schema.shape[key]);
   }
   return out;
 };
 
 /**
- * Writes each field of the override that the schema accepts over the base. Nested
+ * Writes each field of the override that the schema accepts over the base. Nested plain
  * objects merge field by field.
  *
  * @returns the merged value. The base and its nested objects stay unchanged.

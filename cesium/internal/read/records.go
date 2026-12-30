@@ -17,7 +17,6 @@ import (
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/names"
-	"github.com/synnaxlabs/cesium/internal/recovery"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/cesium/internal/store"
@@ -50,7 +49,7 @@ func (r *Reads) EachRecord(
 	defer func() { <-r.scan }()
 	return r.E.ScanSegments(keys, f, func(p state.Part, chs []*state.Channel) {
 		for i, ch := range chs {
-			if recovery.MayHold(p, ch) {
+			if ch.MayHold(p.ID) {
 				unread(keys[i])
 			}
 		}
@@ -108,20 +107,6 @@ func readRecords(
 	return nil
 }
 
-// LiveKeys returns, in rising order, each stored key that no delete removes.
-func LiveKeys(e *store.Engine) []channel.Key {
-	e.Keys.RLock()
-	defer e.Keys.RUnlock()
-	var keys []channel.Key
-	for key := range e.State.Keys() {
-		if !e.DeleteRunning(key) {
-			keys = append(keys, key)
-		}
-	}
-	slices.Sort(keys)
-	return keys
-}
-
 // DiskSizes returns the size of the file of seg, a segment of key, up to its committed
 // length, and the part of it that its samples use. For a segment in an old data file,
 // both leave out what other segments use of that file.
@@ -134,6 +119,13 @@ func DiskSizes(
 	file, live = telem.Size(com.FileOffset(com.Length)), seg.Pointers.Size()
 	switch {
 	case live == 0:
+	case seg.Version == segment.PackedVersion:
+		// Its pointers keep the offsets of raw samples, so take the live share of the
+		// raw bytes up to the end of the last live sample. Only the footer of the file
+		// holds the raw length, so samples deleted after that end count as live.
+		live = telem.Size(Scale(
+			uint64(file), uint64(live), uint64(seg.Pointers.End()),
+		))
 	case seg.Version == segment.ProgressionVersion:
 		// Its pointers keep the offsets of raw stamps, so they do not tell how much of
 		// the file is deleted.
@@ -164,9 +156,7 @@ func SegmentsReaching(
 	key channel.Key,
 	first, last telem.TimeStamp,
 ) ([]state.Segment, bool, error) {
-	chs := []*state.Channel{nil}
-	e.State.Load([]uint32{key}, chs)
-	ch := chs[0]
+	ch := e.LoadChannel(key)
 	if ch == nil {
 		return nil, false, nil
 	}
@@ -190,6 +180,26 @@ func SegmentsReaching(
 		func(a, b state.Segment) int { return cmp.Compare(a.ID, b.ID) },
 	)
 	return segs, true, nil
+}
+
+// SegmentReaching returns the segment id of those that SegmentsReaching returns, and
+// false when it is not among them. Call it between a register and its unregister. It
+// returns the errors of SegmentsReaching.
+func SegmentReaching(
+	e *store.Engine,
+	key channel.Key,
+	id uint64,
+	first, last telem.TimeStamp,
+) (state.Segment, bool, error) {
+	segs, _, err := SegmentsReaching(e, key, first, last)
+	if err != nil {
+		return state.Segment{}, false, err
+	}
+	i := slices.IndexFunc(segs, func(s state.Segment) bool { return s.ID == id })
+	if i < 0 {
+		return state.Segment{}, false, nil
+	}
+	return segs[i], true, nil
 }
 
 // CopySize returns the size of the file of a raw copy of live stream bytes of seg, a

@@ -51,7 +51,9 @@ var historyRetry = breaker.Config{
 
 // historicalValue is one value that an edge node stored while offline.
 type historicalValue struct {
-	data  []byte
+	data []byte
+	// raw is the raw reading of the value. It is nil for a tag that does not save them.
+	raw   []byte
 	stamp telem.TimeStamp
 }
 
@@ -205,20 +207,19 @@ func (h *history) live(
 	return nil
 }
 
-// add takes a historical value of tag. It returns an error for a value that fits no
+// add takes v, a historical value of tag. It returns an error for a value that fits no
 // gap, which would write over stored data. A tag that stores no data drops the value.
 func (h *history) add(
 	now time.Time,
 	tag readTag,
-	stamp telem.TimeStamp,
-	data []byte,
+	v historicalValue,
 ) error {
 	t, ok := h.tags[tag.timeKey()]
 	if !ok {
 		return nil
 	}
 	i := slices.IndexFunc(t.gaps, func(g gap) bool {
-		return g.ContainsStamp(stamp)
+		return g.ContainsStamp(v.stamp)
 	})
 	if i == -1 {
 		return errors.Newf(
@@ -232,9 +233,7 @@ func (h *history) add(
 			tag, h.count,
 		)
 	}
-	t.gaps[i].values = append(
-		t.gaps[i].values, historicalValue{data: data, stamp: stamp},
-	)
+	t.gaps[i].values = append(t.gaps[i].values, v)
 	h.count++
 	if h.count >= historyFlushCount {
 		h.flushAt = now
@@ -349,31 +348,39 @@ func (h *history) writeFill(
 	})
 	var (
 		stamps = telem.Series{DataType: telem.TimestampT}
-		data   = telem.Series{DataType: f.tag.dataType}
+		series = []telem.Series{{DataType: f.tag.dataType}}
 	)
+	if len(f.tag.timed()) > 1 {
+		series = append(series, telem.Series{DataType: f.tag.raw.dataType})
+	}
 	for _, v := range values {
 		stamps.Data = telem.ByteOrder.AppendUint64(stamps.Data, uint64(v.stamp))
-		data.Data = append(data.Data, v.data...)
+		series[0].Data = append(series[0].Data, v.data...)
+		if len(series) > 1 {
+			series[1].Data = append(series[1].Data, v.raw...)
+		}
 	}
 	for {
-		err := h.persist(ctx, values[0].stamp, f.tag, stamps, data)
+		err := h.persist(ctx, values[0].stamp, f.tag, stamps, series)
 		if !errors.Is(err, control.ErrUnauthorized) || !brk.Wait(ctx) {
 			return errors.Wrapf(err, "failed to write historical values of %s", f.tag)
 		}
 	}
 }
 
-// persist writes data, the samples of tag at stamps, which start at start, through a
-// writer of its own.
+// persist writes series, the samples of each timed channel of tag at stamps, which
+// start at start, through a writer of its own.
 func (h *history) persist(
 	ctx context.Context,
 	start telem.TimeStamp,
 	tag readTag,
-	stamps, data telem.Series,
+	stamps telem.Series,
+	series []telem.Series,
 ) (err error) {
+	keys := tag.timed()
 	w, err := h.framer.OpenWriter(ctx, framer.WriterConfig{
 		ControlSubject:    h.subject,
-		Keys:              channel.Keys{tag.channel},
+		Keys:              keys,
 		Start:             start,
 		Mode:              framer.WriterModePersistOnly,
 		ErrOnUnauthorized: new(true),
@@ -384,8 +391,8 @@ func (h *history) persist(
 	}
 	defer func() { err = errors.Combine(err, w.Close()) }()
 	authorized, err := w.Write(frame.NewMulti(
-		channel.Keys{w.Clocks()[tag.channel], tag.channel},
-		[]telem.Series{stamps, data},
+		slices.Concat(channel.Keys{w.Clocks()[tag.channel]}, keys),
+		slices.Concat([]telem.Series{stamps}, series),
 	))
 	if err == nil && !authorized {
 		return control.ErrUnauthorized

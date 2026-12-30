@@ -83,9 +83,7 @@ var _ = Describe("Writer", func() {
 
 	createChannel := func(ctx SpecContext, ch channel.Channel) channel.Channel {
 		GinkgoHelper()
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return channels.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, node.DB, channels, &ch)
 		return ch
 	}
 	createVirtual := func(ctx SpecContext, name string) channel.Channel {

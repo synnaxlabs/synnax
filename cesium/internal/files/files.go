@@ -16,7 +16,6 @@ import (
 	"sync"
 
 	"github.com/synnaxlabs/cesium/internal/channel"
-	"github.com/synnaxlabs/cesium/internal/convert"
 	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
@@ -84,10 +83,10 @@ func New(
 func (f *Files) checked() bool { return f.blocks != nil }
 
 // Data returns the file system that opens the data file of a segment whose old data
-// file is n: convert.OldFS for a version 0 segment, and that of f otherwise.
+// file is n: names.OldFS for a version 0 segment, and that of f otherwise.
 func (f *Files) Data(n uint16) xfs.FS {
 	if n != 0 {
-		return convert.OldFS{FS: f.fs}
+		return names.OldFS{FS: f.fs}
 	}
 	return f.fs
 }
@@ -238,14 +237,16 @@ func (f *Files) Reader() *segment.Reader {
 }
 
 // Decoder returns a reader of the pool whether or not reads are checked, for the stamps
-// of a version 2 segment, which only a reader decodes, and for the reads of a range
-// reader that reads without checks. Its reads check each block. The caller gives it
-// back with GiveReader.
+// of a version 2 segment and the samples of a version 5 segment, which only a reader
+// decodes, and for the reads of a range reader that reads without checks. Its reads
+// check each block, except those of a version 5 segment when reads are not checked. The
+// caller gives it back with GiveReader.
 func (f *Files) Decoder() *segment.Reader {
 	rd, ok := f.readers.Get().(*segment.Reader)
 	if !ok {
 		panic("cesium: the segment reader pool holds another type")
 	}
+	rd.UseChecks(f.checked())
 	return rd
 }
 

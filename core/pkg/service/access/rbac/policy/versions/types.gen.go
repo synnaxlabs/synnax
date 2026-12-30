@@ -11,12 +11,12 @@
 
 package versions
 
-import "github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy/versions/v2"
+import "github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy/versions/v3"
 
 // Key is a unique identifier for a policy, represented as a UUID.
-type Key = v2.Key
+type Key = v3.Key
 
 // Policy is an access control policy that defines which actions are permitted on which
-// resources. Each policy belongs to one role, and a subject holds the policies of each
-// role in its roles.
-type Policy = v2.Policy
+// resources. Each policy belongs to one role, and a subject holds the policies of its
+// role.
+type Policy = v3.Policy

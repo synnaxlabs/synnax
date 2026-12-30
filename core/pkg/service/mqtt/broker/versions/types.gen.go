@@ -63,60 +63,6 @@ type PrimarySparkplugMode = v0.PrimarySparkplugMode
 // Sparkplug configures how the Core takes part in a Sparkplug B system.
 type Sparkplug = v0.Sparkplug
 
-// Read binds a value that a broker delivers to a channel.
-type Read = v0.Read
-
-// ReadVariant is implemented by every Read variant.
-type ReadVariant = v0.ReadVariant
-
-// ReadType is the "type" value that selects a variant of Read.
-type ReadType = v0.ReadType
-
-const (
-	// PlainReadType binds a value in the JSON payloads of a topic to a channel.
-	PlainReadType ReadType = v0.PlainReadType
-	// SparkplugReadType binds a Sparkplug B tag to a channel.
-	SparkplugReadType ReadType = v0.SparkplugReadType
-)
-
-// PlainRead binds a value in the JSON payloads of a topic to a channel.
-type PlainRead = v0.PlainRead
-
-// SparkplugRead binds a Sparkplug B tag to a channel.
-type SparkplugRead = v0.SparkplugRead
-
-// Write binds a channel to the value that its commands publish to a broker.
-type Write = v0.Write
-
-// WriteVariant is implemented by every Write variant.
-type WriteVariant = v0.WriteVariant
-
-// WriteType is the "type" value that selects a variant of Write.
-type WriteType = v0.WriteType
-
-const (
-	// PlainWriteType binds a field of a message published to a topic to a channel.
-	PlainWriteType WriteType = v0.PlainWriteType
-	// MessageWriteType binds the whole message published to a topic to a channel.
-	MessageWriteType WriteType = v0.MessageWriteType
-	// SparkplugWriteType binds a Sparkplug B tag to the channel whose commands write
-	// it.
-	SparkplugWriteType WriteType = v0.SparkplugWriteType
-)
-
-// PlainWrite binds a field of a message published to a topic to a channel.
-type PlainWrite = v0.PlainWrite
-
-// MessageWrite binds the whole message published to a topic to a channel.
-type MessageWrite = v0.MessageWrite
-
-// SparkplugWrite binds a Sparkplug B tag to the channel whose commands write it.
-type SparkplugWrite = v0.SparkplugWrite
-
-// EdgeCommand binds a tag that the Core publishes as an edge node to its command
-// channel.
-type EdgeCommand = v0.EdgeCommand
-
 // StatusDetails identifies the broker and rack that a status pertains to.
 type StatusDetails = v0.StatusDetails
 

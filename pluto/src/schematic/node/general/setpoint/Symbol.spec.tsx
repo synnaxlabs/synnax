@@ -94,11 +94,11 @@ const StaleWrapper = createSynnaxWrapper({
 describe("Setpoint.Symbol staleness", () => {
   afterEach(() => vi.useRealTimers());
 
-  it("should show the stale indicator on the corner of the body", async () => {
+  it("should show the stale indicator beside its body without a name", async () => {
     const { findByRole } = renderNode(StaleWrapper, createNode());
     const indicator = await findByRole("img", { name: "Stale" });
     expect(
-      indicator.closest(".pluto-drag-handle > .pluto-badge-corner"),
+      indicator.closest(".pluto-drag-handle > .pluto-node-indicator"),
     ).not.toBeNull();
   });
 
@@ -146,7 +146,7 @@ describe("Setpoint.Symbol staleness", () => {
     await act(async () => core.advance(TimeSpan.seconds(1)));
     await within(getByTestId("reading")).findByRole("img", { name: "Stale" });
     await act(async () => {
-      vi.advanceTimersByTime(TimeSpan.seconds(10).milliseconds);
+      vi.advanceTimersByTime(TimeSpan.minutes(1).milliseconds);
     });
     expect(
       within(getByTestId("idle")).queryByRole("img", { name: "Stale" }),

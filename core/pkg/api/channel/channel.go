@@ -524,7 +524,7 @@ func (s *Service) retrieve(
 // of snap can see, in unit (channel.Retrieve.InUnit), or in every unit when unit is
 // nil.
 func (s *Service) visible(snap bind.Snapshot, unit *project.Key) channel.Retrieve {
-	r := s.internal.NewRetrieve().AllowFolders(snap.Allowed)
+	r := s.internal.NewRetrieve().Allow(snap.Allowed)
 	if unit != nil {
 		r = r.InUnit(*unit)
 	}
@@ -824,7 +824,8 @@ func matchesOther(w channel.Where) bool {
 	return len(w.And) > 0 || w.Not != nil || w.Leaseholder != nil ||
 		w.DataType != nil || w.Builtin != nil || w.Virtual != nil ||
 		w.Calculated != nil || len(w.Groups) > 0 || len(w.Within) > 0 ||
-		w.Grouped != nil || w.Used != nil || len(w.Projects) > 0
+		w.Grouped != nil || w.Used != nil || len(w.Projects) > 0 ||
+		len(w.Devices) > 0
 }
 
 // translateForward returns the API form of channels. Each channel that a calculation in
@@ -897,6 +898,9 @@ func translateChannelsForward(
 			Group:       ch.Group,
 			Description: ch.Description,
 			Project:     ch.Project,
+			Unit:        ch.UnitText(),
+			Units:       ch.Units,
+			UnitKey:     ch.Unit,
 		}
 	}
 	return translated
@@ -915,7 +919,7 @@ func (s *Service) translateBackward(channels []Channel) ([]channel.Channel, erro
 		if err = validateConcurrency(ch); err != nil {
 			return nil, validate.PathedError(err, strconv.Itoa(i), "concurrency")
 		}
-		translated[i] = channel.Channel{
+		translated[i], err = channel.LabelUnit(channel.Channel{
 			RawKey:      key,
 			Name:        ch.Name,
 			DataType:    ch.DataType,
@@ -923,6 +927,9 @@ func (s *Service) translateBackward(channels []Channel) ([]channel.Channel, erro
 			Group:       ch.Group,
 			Description: ch.Description,
 			Project:     ch.Project,
+		}, channel.UnlabeledUnit, ch.Unit)
+		if err != nil {
+			return nil, validate.PathedError(err, strconv.Itoa(i))
 		}
 	}
 	return translated, nil

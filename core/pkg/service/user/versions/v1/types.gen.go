@@ -12,7 +12,7 @@
 package v1
 
 import (
-	role "github.com/synnaxlabs/synnax/pkg/service/access/rbac/role/versions/v0"
+	role "github.com/synnaxlabs/synnax/pkg/service/access/rbac/role/versions/v1"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/user/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 )

@@ -39,13 +39,17 @@ const longText = "" +
 	"Without --data, the command uses the data directory of the Core service, if " +
 	"there is one. Each way says what it keeps, then asks before it writes. Without " +
 	"a terminal, pass --yes.\n\n" +
-	"With no flag, the command finds the damage of the telemetry files, such as bad " +
-	"frames of the storage log or a part of a checkpoint that does not read, lists " +
-	"the data that it rebuilds and the data that is lost, then asks. It also " +
-	"repairs a part that does not read when the Core can start. It sets aside each " +
-	"file that it cannot use, and deletes none. It refuses while an update of the " +
-	"data did not commit. A start of the Core makes the same repair without a " +
-	"question, unless the heads and logs of the storage log are all lost.\n\n" +
+	"With no flag, the command finds the damage of the telemetry files, such as " +
+	"bad frames of the storage log, a record that breaks a rule, or a part of a " +
+	"checkpoint that does not read, lists the data that it rebuilds and the data " +
+	"that is lost, then asks. When no damage comes before a record that breaks a " +
+	"rule, it skips only a Seal, which closes a segment file and holds no " +
+	"sample, and fails on any other. It also repairs a part that does not read " +
+	"when the Core can start. It sets aside each file that it cannot use, and " +
+	"deletes none. It refuses while an update of the data did not commit. A " +
+	"start of the Core makes the same repair without a question, unless a record " +
+	"breaks a rule with no damage before it, or the heads and logs of the " +
+	"storage log are all lost.\n\n" +
 	"Pass --adopt or --convert when the telemetry files belong to a database other " +
 	"than the one that the metadata store records. Each changes nothing when the " +
 	"two agree.\n\n" +
@@ -282,6 +286,8 @@ func list(w io.Writer, rep cesium.Report) error {
 			r := rep.Rebuilt[i]
 			return []any{r.Key, r.Segment, r.Samples, int64(r.Bytes), r.TimeRange}
 		})
+	t.add("Channels with samples whose unit is lost", "CHANNEL", len(rep.LostUnits),
+		func(i int) []any { return []any{rep.LostUnits[i]} })
 	t.addLeft(rep)
 	t.add("Files to set aside", "CHANNEL\tFILE\tBYTES\tREASON",
 		len(rep.Unrecovered), func(i int) []any {

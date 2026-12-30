@@ -45,16 +45,20 @@ const (
 
 // Config is the configuration of an auto source.
 type Config struct {
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 	// CA signs the certificate, and its clock decides when to replace it.
 	//
 	// [REQUIRED]
 	CA *cert.Factory
 	// Hosts returns the names and IP addresses of this computer, without ports. The
-	// certificate leaves out a name that no DNS record can have.
+	// certificate leaves out a name that no DNS record can have. The default returns
+	// the names that the OS gives this computer and the addresses of its network
+	// interfaces.
 	//
-	// [OPTIONAL] - Defaults to the names that the OS gives this computer and the
-	// addresses of its network interfaces.
+	// [OPTIONAL]
 	Hosts func() ([]string, error)
 	// Host is the host of the listener.
 	//

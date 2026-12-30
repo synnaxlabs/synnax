@@ -57,10 +57,12 @@ class SymbolToolbar:
         ).filter(has=self.page.get_by_text(name, exact=True))
 
     def _open_new_group(self) -> Locator:
-        """Open the New group dialog and return its name input."""
+        """Open the Create folder dialog and return its name input."""
         self.show()
         self._select_symbols_tab()
-        new_group = self.group_list.get_by_role("button", name="New group", exact=True)
+        new_group = self.group_list.get_by_role(
+            "button", name="Create folder", exact=True
+        )
         new_group.wait_for(state="visible", timeout=5000)
         click_past(new_group)
         name_input = self.layout.locator("input[placeholder='Name']")
@@ -80,7 +82,7 @@ class SymbolToolbar:
         click_past(group_btn)
 
     def create_group(self, name: str) -> None:
-        """Create a new symbol group via New group at the end of the group list."""
+        """Create a symbol folder with Create folder at the end of the folder list."""
         name_input = self._open_new_group()
         name_input.fill(name)
         click_past(self.layout.dialog.get_by_role("button", name="Create", exact=True))
@@ -140,8 +142,10 @@ class SymbolToolbar:
         self.layout.wait_for_hidden(group_btn)
 
     def create_symbol(self) -> SymbolEditor:
-        """Open the symbol editor from the New symbol cell of the selected group."""
-        new_symbol = self.toolbar.get_by_role("button", name="New symbol", exact=True)
+        """Open the symbol editor from the Create symbol cell of the selected group."""
+        new_symbol = self.toolbar.get_by_role(
+            "button", name="Create symbol", exact=True
+        )
         new_symbol.wait_for(state="visible", timeout=5000)
         click_past(new_symbol)
 
@@ -210,7 +214,7 @@ class SymbolToolbar:
         Opens the editor of a new symbol and picks the file through its Import
         symbol action. Only drives the file chooser; callers assert the outcome via
         ``symbol_exists`` or the notifications client. Requires a user-created group
-        to be selected, because only those end in a New symbol cell.
+        to be selected, because only those end in a Create symbol cell.
 
         :param path: Path to the symbol JSON file to import.
         """
@@ -223,7 +227,7 @@ class SymbolToolbar:
         fc_info.value.set_files(path)
 
     def import_group(self, zip_path: str) -> None:
-        """Import a symbol group bundle zip through Import group in New group.
+        """Import a symbol group bundle zip through Import folder in Create folder.
 
         Only drives the modal and file chooser; callers assert the outcome via
         ``group_exists`` or the notifications client.
@@ -232,7 +236,7 @@ class SymbolToolbar:
         """
         self._open_new_group()
         button = self.layout.dialog.get_by_role(
-            "button", name="Import group", exact=True
+            "button", name="Import folder", exact=True
         )
         button.wait_for(state="visible", timeout=5000)
         click_past(button)

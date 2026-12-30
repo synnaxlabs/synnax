@@ -345,15 +345,27 @@ export const pointsOf = (edge: string): xy.XY[] =>
 
 export const midpoint = (edge: string): xy.XY => {
   const [a, b] = pointsOf(edge);
-  return xy.scale(xy.translate(a, b), 0.5);
+  return xy.average(a, b);
+};
+
+/** flowOf returns where the origin of the diagram sits on the screen, and its zoom. */
+const flowOf = (): { origin: xy.XY; zoom: number } => {
+  const viewport = query(".react-flow__viewport") as HTMLElement;
+  const m = new DOMMatrix(getComputedStyle(viewport).transform);
+  const r = viewport.parentElement!.getBoundingClientRect();
+  return { origin: { x: r.left + m.e, y: r.top + m.f }, zoom: m.a };
 };
 
 /** toFlow converts a point on the screen to the coordinates of the diagram. */
 export const toFlow = (p: xy.XY): xy.XY => {
-  const viewport = query(".react-flow__viewport") as HTMLElement;
-  const m = new DOMMatrix(getComputedStyle(viewport).transform);
-  const r = viewport.parentElement!.getBoundingClientRect();
-  return { x: (p.x - r.left - m.e) / m.a, y: (p.y - r.top - m.f) / m.a };
+  const { origin, zoom } = flowOf();
+  return xy.scale(xy.sub(p, origin), 1 / zoom);
+};
+
+/** toScreen converts a point of the diagram to where it sits on the screen. */
+export const toScreen = (p: xy.XY): xy.XY => {
+  const { origin, zoom } = flowOf();
+  return xy.translate(origin, xy.scale(p, zoom));
 };
 
 export const near = (a: xy.XY, b: xy.XY): boolean => xy.distance(a, b) < 1;
@@ -365,13 +377,8 @@ export const viewOf = (): string =>
 // React Flow zooms ten times as far for the same pinch step on macOS.
 const PINCH = navigator.userAgent.includes("Mac") ? 1 : 10;
 
-/**
- * zoomOut zooms the view out around a point, as a pinch does. The view opens fitted, so
- * a fit after it moves the view.
- * @returns the transform of the view after the zoom.
- */
-export const zoomOut = async (at: xy.XY, deltaY = 100): Promise<string> => {
-  const before = viewOf();
+/** pinchOut sends one step of a pinch that zooms the view out around a point. */
+export const pinchOut = async (at: xy.XY, deltaY = 100): Promise<void> =>
   await act(async () => {
     (document.elementFromPoint(at.x, at.y) ?? document.body).dispatchEvent(
       new WheelEvent("wheel", {
@@ -384,6 +391,15 @@ export const zoomOut = async (at: xy.XY, deltaY = 100): Promise<string> => {
       }),
     );
   });
+
+/**
+ * zoomOut zooms the view out around a point, as a pinch does. The view opens fitted, so
+ * a fit after it moves the view.
+ * @returns the transform of the view after the zoom.
+ */
+export const zoomOut = async (at: xy.XY, deltaY = 100): Promise<string> => {
+  const before = viewOf();
+  await pinchOut(at, deltaY);
   await waitFor(() => expect(viewOf()).not.toEqual(before));
   return viewOf();
 };
@@ -457,6 +473,8 @@ export interface Rendered {
   haul: (items: Haul.Item[], at: xy.XY) => Promise<void>;
   /** Drags the channels from outside the schematic and drops them at a point. */
   drop: (channels: number[], at: xy.XY) => Promise<void>;
+  /** Starts a drag of the items from outside the schematic, with no drop. */
+  lift: (items: Haul.Item[]) => Promise<void>;
   /** Starts a drag of the channels from outside the schematic, with no drop. */
   drag: (channels: number[]) => Promise<void>;
   onSelectionChange: ReturnType<
@@ -749,6 +767,15 @@ export const renderSchematic = async (
       await frame();
     });
   };
+  const lift = async (items: Haul.Item[]): Promise<void> => {
+    hauled = items;
+    await act(async () => {
+      fireEvent.dragStart(screen.getByLabelText("Channels"), {
+        dataTransfer: new DataTransfer(),
+      });
+      await frame();
+    });
+  };
   return {
     key,
     stored: async () => await client.schematics.retrieve({ key }),
@@ -765,15 +792,9 @@ export const renderSchematic = async (
         channels.map((key) => Channel.createHaulItem(key)),
         at,
       ),
-    drag: async (channels) => {
-      hauled = channels.map((key) => Channel.createHaulItem(key));
-      await act(async () => {
-        fireEvent.dragStart(screen.getByLabelText("Channels"), {
-          dataTransfer: new DataTransfer(),
-        });
-        await frame();
-      });
-    },
+    lift,
+    drag: async (channels) =>
+      await lift(channels.map((key) => Channel.createHaulItem(key))),
     onSelectionChange,
     edit: () => fireEvent.click(screen.getByText("Edit")),
     toggleVisible: () => fireEvent.click(screen.getByText("Hide or show")),

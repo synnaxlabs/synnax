@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type certificate, TimeSpan, TimeStamp } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createRunningRack, createTestClient } from "@synnaxlabs/client/testutil";
 import { treatment } from "@synnaxlabs/lyra/styletest";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -22,7 +22,6 @@ await vi.hoisted(async () => {
 });
 
 import { Command } from "@/platform/command";
-import { createRunningRack } from "@/platform/device/testutil";
 import { FileBrowser } from "@/platform/file-browser";
 import {
   createFileRack,
@@ -1147,7 +1146,7 @@ describe("FileBrowser.useModal", () => {
     it("should round a size up to the next unit", async () => {
       await openBrowser([TOP, FILES]);
       await openFolder("/");
-      expect(treatment(await screen.findByText("1.0 MB"))).toBe("numeric");
+      expect(treatment(await screen.findByText("1 MB"))).toBe("numeric");
     });
 
     it("should count the entries of a folder", async () => {

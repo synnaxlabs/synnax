@@ -171,9 +171,10 @@ func (h Host) Configure() error {
 }
 
 // Uninstall stops the Core and removes the service, its management tool, its binaries,
-// a hold, and the last update. It keeps the config, the data, and the logs. It writes
-// each warning to out. After a failure, another Uninstall finishes the work. The tool
-// can ask for it as long as its files are there, and the synnax command always can.
+// a hold, the last update, and the last move of the data. It keeps the config, the
+// data, and the logs. It writes each warning to out. After a failure, another Uninstall
+// finishes the work. The tool can ask for it as long as its files are there, and the
+// synnax command always can.
 func (h Host) Uninstall(ctx context.Context, out io.Writer, tool manager.Tool) error {
 	if left, err := h.anythingLeft(tool); err != nil {
 		return err
@@ -215,6 +216,9 @@ func (h Host) removeCore(ctx context.Context, out io.Writer, tool manager.Tool) 
 		return err
 	}
 	if err := h.removeUpdate(); err != nil {
+		return err
+	}
+	if err := installation.RemoveMove(h.StateDir()); err != nil {
 		return err
 	}
 	if err := tool.Remove(ctx, out); err != nil {

@@ -226,24 +226,6 @@ func (f headerFaultFile) Sync() error {
 	return f.File.Sync()
 }
 
-// noRootSyncFS is a disk that fails each sync of its root.
-type noRootSyncFS struct{ xfs.FS }
-
-func (f noRootSyncFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil || name != "" {
-		return sub, err
-	}
-	return noRootSyncFS{FS: sub}, nil
-}
-
-func (f noRootSyncFS) SyncDir(name string) error {
-	if name == "" {
-		return syscall.EIO
-	}
-	return f.FS.SyncDir(name)
-}
-
 // fillingDisk is full from the write number from of its process on. The first write
 // that fails keeps half of its bytes.
 type fillingDisk struct {
@@ -373,6 +355,18 @@ func (i *headerImages) take() {
 			name:  fmt.Sprintf("%s, call %d, %s", i.phase, i.calls, c.name),
 		})
 	}
+}
+
+// finish takes the last images and returns all of them. i takes no more, and drops its
+// list, because the rules of the disk keep i to the end of the spec.
+func (i *headerImages) finish() []headerImage {
+	GinkgoHelper()
+	i.take()
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	list := i.list
+	i.list, i.armed = nil, func() bool { return false }
+	return list
 }
 
 const headerClock = cesium.ChannelKey(1)
@@ -677,7 +671,6 @@ func (c headerCase) reopen(
 		tried    = make(chan struct{})
 		armed    = &atomic.Bool{}
 		e        = newSteadyExecutor()
-		next     xfs.FS
 		refusals error
 	)
 	images := fstestutil.Intercept(disk)
@@ -693,13 +686,13 @@ func (c headerCase) reopen(
 			return next()
 		},
 	)
-	next = triedNextFS{
+	next := triedNextFS{
 		FS:    images,
 		armed: armed,
 		tried: sync.OnceFunc(func() { close(tried) }),
 	}
 	if c.noSync {
-		next = noRootSyncFS{FS: next}
+		failEach(images, rootSync, syscall.EIO)
 	}
 	db, err := openHeaderDB(ctx, next, cesium.WithExecutor(e.run))
 	stop := func() error { return nil }
@@ -726,13 +719,7 @@ func (c headerCase) reopen(
 		Expect(err).To(MatchError(syscall.EIO))
 	}
 	// The power fails while the next process still holds the DB.
-	im.take()
-	im.mu.Lock()
-	list := im.list
-	// The rules keep im to the end of the spec.
-	im.list = nil
-	im.armed = func() bool { return false }
-	im.mu.Unlock()
+	list := im.finish()
 	if err == nil {
 		Expect(errors.Join(stop(), db.Close(ctx))).To(Succeed())
 	}
@@ -1000,8 +987,9 @@ var _ = Describe("Check: a full disk at the header of the next log", func() {
 			live := nextLogLive(disk)
 			// Each image is the disk of a service that starts again after a refusal.
 			all := fault.CrashConfig{DataSurvivalRate: 1, EntrySurvivalRate: 1}
-			Expect(openHeaderDB(ctx, noRootSyncFS{FS: disk})).Error().
-				To(MatchError(syscall.EIO))
+			noSync := fstestutil.Intercept(disk)
+			failEach(noSync, rootSync, syscall.EIO)
+			Expect(openHeaderDB(ctx, noSync)).Error().To(MatchError(syscall.EIO))
 			goesOn(ctx, MustSucceed(disk.Crash(all)), count)
 			refused := 0
 			for from := 1; ; from++ {

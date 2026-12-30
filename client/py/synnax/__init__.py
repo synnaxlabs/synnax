@@ -31,12 +31,14 @@ __lazy_modules__ = [
     "synnax.project",
     "synnax.rack",
     "synnax.ranger",
+    "synnax.scale",
     "synnax.schematic",
     "synnax.status",
     "synnax.synnax",
     "synnax.table",
     "synnax.task",
     "synnax.telem",
+    "synnax.text",
     "synnax.timing",
     "synnax.transport",
     "synnax.user",
@@ -44,6 +46,7 @@ __lazy_modules__ = [
     "synnax.view",
     "x",
     "x.color",
+    "x.curve",
     "x.exceptions",
 ]
 
@@ -56,6 +59,7 @@ from synnax import (
     color,
     enumeration,
     ethercat,
+    git,
     group,
     http,
     impact,
@@ -73,11 +77,14 @@ from synnax import (
     opcua,
     pagerduty,
     resource,
+    retention,
     rtsp,
+    scale,
     serial,
     sift,
     status,
     tcp,
+    text,
     tls,
     udp,
     video,
@@ -192,7 +199,7 @@ from synnax.user import User
 from synnax.version import VERSION
 from synnax.video import Video
 from synnax.view import View
-from x import filter as filter
+from x import curve as curve, filter as filter
 from x.color import Color
 from x.exceptions import ContiguityError, Error
 
@@ -310,9 +317,11 @@ __all__ = [
     "channel",
     "color",
     "convert_time_units",
+    "curve",
     "elapsed_seconds",
     "enumeration",
     "ethercat",
+    "git",
     "group",
     "http",
     "impact",
@@ -331,12 +340,15 @@ __all__ = [
     "pagerduty",
     "poll",
     "resource",
+    "retention",
     "rtsp",
+    "scale",
     "serial",
     "sift",
     "sleep",
     "status",
     "tcp",
+    "text",
     "tls",
     "udp",
     "video",

@@ -13,7 +13,6 @@ package pagerduty
 
 import (
 	"context"
-	"uuid"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
@@ -45,6 +44,9 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Rack rack.Key
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 }
 
@@ -90,11 +92,8 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	defer func() { err = cleanup(err) }()
 	if s.Alert, err = config.OpenService(
 		ctx, config.ServiceConfig[TaskConfig, *TaskConfig]{
-			DB: cfg.DB,
-			References: append(
-				taskConfigReferences(),
-				routingKeyReference(cfg.Secret, cfg.Rack),
-			),
+			DB:              cfg.DB,
+			References:      taskConfigReferences(cfg.Rack),
 			Instrumentation: cfg.Instrumentation,
 			Type:            AlertTaskType,
 			LegacyVersion:   legacy.LastVersion,
@@ -129,29 +128,6 @@ func (s *Service) Close() error { return s.closer.Close() }
 // Stores returns the config stores the service owns, for registry assembly.
 func (s *Service) Stores() []config.Store {
 	return []config.Store{s.Alert}
-}
-
-// routingKeyReference returns the reference from each alert config to the secret that
-// holds its routing key, which the Core reads on coreRack.
-func routingKeyReference(
-	secrets *secret.Service,
-	coreRack rack.Key,
-) gorp.Reference[uuid.UUID, *TaskConfig] {
-	return secret.NewReference(secrets, secret.ReferenceConfig[uuid.UUID, *TaskConfig]{
-		Name: "routing_key",
-		Targets: func(c *TaskConfig) []secret.Key {
-			if c.RoutingKey == nil {
-				return nil
-			}
-			return []secret.Key{*c.RoutingKey}
-		},
-		Rack: func(*TaskConfig) rack.Key { return coreRack },
-		Detach: func(c *TaskConfig, key secret.Key) {
-			if c.RoutingKey != nil && *c.RoutingKey == key {
-				c.RoutingKey = nil
-			}
-		},
-	})
 }
 
 func createSecret(svc *secret.Service) v2.CreateSecret {

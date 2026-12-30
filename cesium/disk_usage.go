@@ -18,7 +18,6 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/cesium/internal/read"
-	"github.com/synnaxlabs/cesium/internal/remove"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/cesium/internal/store"
 	"github.com/synnaxlabs/x/set"
@@ -68,7 +67,7 @@ func (db *DB) DiskUsage(
 	timeRanges ...telem.TimeRange,
 ) (DiskUsage, error) {
 	db.guard.Check()
-	if err := remove.WaitForRanges(ctx, db.engine, timeRanges); err != nil {
+	if err := db.engine.WaitForRanges(ctx, timeRanges); err != nil {
 		return DiskUsage{}, err
 	}
 	// The registered count keeps each old data file until the read has its size.
@@ -87,11 +86,11 @@ func (db *DB) DiskUsage(
 		users:    map[ChannelKey]set.Set[ChannelKey]{},
 		unread:   set.New[ChannelKey](),
 	}
-	recorded, others := remove.RecordedAmong(db.engine, keys)
+	recorded, others := db.engine.RecordedAmong(keys)
 	if err := db.reads.EachRecord(ctx, recorded, c.add, c.miss); err != nil {
 		return DiskUsage{}, err
 	}
-	c.clocks = remove.HiddenAmong(db.engine, slices.Sorted(maps.Keys(c.users)), keys)
+	c.clocks = db.engine.HiddenAmong(slices.Sorted(maps.Keys(c.users)), keys)
 	if err := db.reads.EachRecord(ctx, c.clocks, c.add, c.miss); err != nil {
 		return DiskUsage{}, err
 	}
@@ -144,9 +143,7 @@ func (c *usageCount) add(key ChannelKey, seg state.Segment) {
 		u = &Usage{}
 		c.channels[key] = u
 	}
-	if seg.Pointers.Len() > 0 {
-		u.Stored = unionOf(u.Stored, read.SpanOf(seg.Pointers))
-	}
+	u.Stored = unionOf(u.Stored, seg.Pointers.TimeRange())
 	file, live := read.DiskSizes(c.e, key, seg)
 	u.Size += c.split.Add(seg.Pointers, live)
 	if seg.File != 0 {

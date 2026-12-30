@@ -37,7 +37,8 @@ type Names[K gorp.Key, E gorp.Entry[K]] struct {
 	Create func(ctx context.Context, tx gorp.Tx, e E, renameIfTaken bool) error
 	// Rename gives e the name in tx. Nil for a service whose records keep their names.
 	Rename func(ctx context.Context, tx gorp.Tx, e E, name string) error
-	// NumberDuplicateNames is the method of the service.
+	// NumberDuplicateNames is the method of the service. Nil for a service whose
+	// records had unique names from their first release.
 	NumberDuplicateNames func(ctx context.Context, tx gorp.Tx) ([]group.Rename, error)
 }
 
@@ -92,6 +93,9 @@ func DescribeNames[K gorp.Key, E gorp.Entry[K]](
 		ginkgo.It("Should number the stored duplicates of an older release", func(
 			ctx ginkgo.SpecContext,
 		) {
+			if n.NumberDuplicateNames == nil {
+				ginkgo.Skip("no release stored two records with one name")
+			}
 			n.expectNumbered(ctx, tx, name)
 		})
 	})

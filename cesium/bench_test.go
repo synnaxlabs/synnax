@@ -93,9 +93,11 @@ func openBench(
 	return db, runBench(b, db)
 }
 
-// openBenchDB opens and runs a new database until b ends.
+// openBenchDB opens and runs a new database until b ends. It has noRoom, so the samples
+// stay as they are written, unless opts give it room.
 func openBenchDB(b *testing.B, mem bool, opts ...cesium.Option) *cesium.DB {
 	b.Helper()
+	opts = append([]cesium.Option{noRoom()}, opts...)
 	db, end := openBench(b, benchRoot(b, mem), opts...)
 	b.Cleanup(end)
 	return db
