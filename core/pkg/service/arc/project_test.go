@@ -436,20 +436,25 @@ var _ = Describe("Projects", func() {
 				return write(ctx, func(w arc.Writer) error { return w.Create(ctx, &a) })
 			}
 
-			It("Should name the project that holds the name", func(ctx SpecContext) {
+			DescribeTable("Should name the project that holds the name", func(
+				ctx SpecContext,
+				made func() *project.Key,
+			) {
 				createArc(ctx, arc.TypeModule, stand3, "limits", moduleF)
 				const named = "name: an Arc with this name already exists " +
 					`in the project "stand_3"`
-				for _, p := range []*project.Key{nil, stand3} {
-					err := arc.NameProject(create(ctx, p), name)
-					Expect(err).To(SatisfyAll(
-						MatchError(validate.ErrValidation), MatchError(named),
-					))
-					codec := errors.NewCodec(validate.ErrorProvider())
-					Expect(codec.Decode(codec.Encode(err, false))).
-						To(MatchError(named))
-				}
-			})
+				err := arc.NameProject(create(ctx, made()), name)
+				Expect(err).To(SatisfyAll(
+					MatchError(validate.ErrValidation), MatchError(named),
+				))
+				codec := errors.NewCodec(validate.ErrorProvider())
+				Expect(codec.Decode(codec.Encode(err, false))).To(MatchError(named))
+			},
+				Entry("for a new global Arc", func() *project.Key { return nil }),
+				Entry("for a new Arc of the project", func() *project.Key {
+					return stand3
+				}),
+			)
 
 			It("Should name the project in the error of a move", func(ctx SpecContext) {
 				createArc(ctx, arc.TypeModule, stand3, "limits", moduleF)
