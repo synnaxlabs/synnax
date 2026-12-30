@@ -117,6 +117,12 @@ type account string
 
 func (a account) proof() auth.OIDCCredentials {
 	code := uuid.New().String()
-	provider.Grant(code, testutil.Grant{Subject: string(a), Verifier: "v"})
-	return auth.OIDCCredentials{Provider: "idp", Code: code, Verifier: "v"}
+	const redirect = "https://core.example.com/callback"
+	provider.Grant(
+		code,
+		testutil.Grant{Subject: string(a), Verifier: "v", RedirectURI: redirect},
+	)
+	return auth.OIDCCredentials{
+		Provider: "idp", Code: code, Verifier: "v", RedirectURI: redirect,
+	}
 }

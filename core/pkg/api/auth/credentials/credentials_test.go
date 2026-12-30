@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/credentials"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
@@ -44,6 +45,17 @@ var _ = Describe("Reset", func() {
 	BeforeEach(func(ctx SpecContext) {
 		bob = services.CreateUser(ctx, "bob-"+uuid.New().String(), oldPassword)
 	})
+	// createSSOUser creates a user with no password.
+	createSSOUser := func(ctx SpecContext) user.User {
+		GinkgoHelper()
+		return MustSucceed(rbactestutil.CreateUser(
+			ctx,
+			db,
+			services.RBAC,
+			services.User,
+			user.User{Name: "sso-" + uuid.New().String()},
+		))
+	}
 	resetBob := func(ctx SpecContext) {
 		GinkgoHelper()
 		MustSucceed(reset(as(ctx, services.Root), credentials.ResetRequest{
@@ -125,12 +137,7 @@ var _ = Describe("Reset", func() {
 		MustSucceed2(openSession(ctx, passwordProof(alice.Name, oldPassword)))
 	})
 	It("Should reset a user with no password", func(ctx SpecContext) {
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			var err error
-			bob, err = services.User.NewWriter(tx).
-				Create(ctx, user.User{Name: "sso-" + uuid.New().String()})
-			return err
-		})).To(Succeed())
+		bob = createSSOUser(ctx)
 		key := services.CreateKey(ctx, bob.ResourceID())
 		root := as(ctx, services.Root)
 		Expect(reset(root, credentials.ResetRequest{
@@ -173,11 +180,7 @@ var _ = Describe("Reset", func() {
 				To(MatchError(ContainSubstring("has no password to replace")))
 		})
 		It("Should ask for a password for a user that got one", func(ctx SpecContext) {
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-				bob, err = services.User.NewWriter(tx).
-					Create(ctx, user.User{Name: "sso-" + uuid.New().String()})
-				return err
-			})).To(Succeed())
+			bob = createSSOUser(ctx)
 			req := credentials.ResetRequest{User: bob.Key}
 			hash := prepared(ctx, req)
 			theirs := MustSucceed(services.Password.Hash(oldPassword))
