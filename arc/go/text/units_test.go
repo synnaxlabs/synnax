@@ -12,25 +12,30 @@ package text_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/analyzer/units"
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/arc/types"
+	"github.com/synnaxlabs/x/diagnostics"
 	. "github.com/synnaxlabs/x/diagnostics/testutil"
 )
 
 var _ = Describe("Units of channels", func() {
-	channelIn := func(name, unit string, id int) symbol.Symbol {
+	valueIn := func(name string, value types.Type, unit string, id int) symbol.Symbol {
 		return symbol.Symbol{
 			Name: name,
 			Kind: symbol.KindChannel,
-			Type: types.WithUnit(types.Chan(types.F64()), units.Find(unit)),
+			Type: types.WithUnit(types.Chan(value), units.Find(unit)),
 			ID:   id,
 		}
 	}
-	analyze := func(ctx SpecContext, raw string) error {
+	channelIn := func(name, unit string, id int) symbol.Symbol {
+		return valueIn(name, types.F64(), unit, id)
+	}
+	diagnose := func(ctx SpecContext, raw string) *diagnostics.Diagnostics {
 		GinkgoHelper()
 		t, diag := text.Parse(text.Text{Raw: raw})
 		if diag != nil {
@@ -51,7 +56,14 @@ var _ = Describe("Units of channels", func() {
 				Type: types.Chan(types.Bool()),
 				ID:   9,
 			},
+			valueIn("whole_psi", types.I32(), "psi", 10),
+			valueIn("whole_bar", types.I32(), "bar", 11),
 		}, stl.NewSymbols()))
+		return diag
+	}
+	analyze := func(ctx SpecContext, raw string) error {
+		GinkgoHelper()
+		diag := diagnose(ctx, raw)
 		if diag == nil || diag.Ok() {
 			return nil
 		}
@@ -100,4 +112,15 @@ var _ = Describe("Units of channels", func() {
 		Entry("a unit that does not convert", "temp > temp_k -> out_bool",
 			"incompatible units: °C vs K"),
 	)
+
+	It("Should warn when a write converts a whole number", func(ctx SpecContext) {
+		diag := diagnose(ctx, "whole_psi -> whole_bar")
+		Expect(diag.Ok()).To(BeTrue())
+		Expect(*diag).To(HaveExactElements(SatisfyAll(
+			HaveField("Code", codes.UnitPrecisionLoss.Code),
+			HaveField("Message", ContainSubstring(
+				"unit conversion from psi to bar truncates an integer toward zero",
+			)),
+		)))
+	})
 })
