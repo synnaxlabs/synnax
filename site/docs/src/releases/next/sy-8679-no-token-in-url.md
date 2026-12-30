@@ -4,6 +4,6 @@ topic: HTTP
 ---
 
 - The Core ignores a session token or an API key in a URL, because proxies log URLs. A
-  TypeScript client older than 0.63 can put the token there when it opens a stream, so
-  upgrade the client of your web apps with the Core. The other clients send the token in
-  a header and keep working.
+  TypeScript client older than 0.62 puts the token there when it opens a stream, so its
+  streams fail. Upgrade that client, and a desktop Console older than 0.61, with the
+  Core. The Python and C++ clients never put the token in a URL.
