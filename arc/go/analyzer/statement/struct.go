@@ -85,11 +85,18 @@ func declareField(
 		expr     = field.Value.Expression()
 	)
 	declareLocal(fieldCtx, name, field.Type, expr)
-	if sym := ctx.Scope.FindChild(name); sym != nil && sym.IsLiteral() &&
-		sym.DefaultValue == nil && sym.Type.IsValid() {
-		ctx.Diagnostics.Add(codes.StructValue.Atf(
-			field.Value, "the value of field '%s' of struct '%s' must be a constant",
-			field.Param.Name, variable.Struct.Name,
-		))
+	sym := ctx.Scope.FindChild(name)
+	// Only a variable outside a function is computed.
+	if sym == nil || !sym.IsComputed() || !sym.Type.IsValid() {
+		return
 	}
+	if sym.Parent != sym.Root() {
+		// A post-pass rejects a value that follows a channel.
+		bindValue(fieldCtx, sym, expr)
+		return
+	}
+	ctx.Diagnostics.Add(codes.StructValue.Atf(
+		field.Value, "the value of field '%s' of struct '%s' must be a constant",
+		field.Param.Name, variable.Struct.Name,
+	))
 }

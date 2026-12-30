@@ -210,6 +210,17 @@ func (s *Symbol) Field(name string) *Symbol {
 	return s.Parent.FindChild(FieldName(s.Name, name))
 }
 
+// InFunctionBody reports whether s is in the body of a func declaration. A flow
+// expression is also a function, but it is in no body.
+func (s *Symbol) InFunctionBody() bool {
+	fn, err := s.ClosestAncestorOfKind(KindFunction)
+	if err != nil {
+		return false
+	}
+	_, ok := fn.AST.(parser.IFunctionDeclarationContext)
+	return ok
+}
+
 // IsField reports whether s is a field of the struct that a variable or parameter
 // holds.
 func (s *Symbol) IsField() bool {

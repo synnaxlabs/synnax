@@ -873,6 +873,23 @@ var _ = Describe("Struct fields", func() {
 		Expect(pt.Field("pt")).To(BeNil())
 	})
 
+	It("Should tell a function body from other scopes", func(ctx SpecContext) {
+		program := MustSucceed(parser.Parse("func f() {}"))
+		fn := MustSucceed(root.Add(ctx, symbol.Symbol{
+			Name: "f",
+			Kind: symbol.KindFunction,
+			AST:  program.TopLevelItem(0).FunctionDeclaration(),
+		}))
+		block := MustSucceed(fn.Add(ctx, symbol.Symbol{Kind: symbol.KindBlock}))
+		Expect(block.InFunctionBody()).To(BeTrue())
+		flow := MustSucceed(root.Add(ctx, symbol.Symbol{
+			Kind: symbol.KindFunction, AST: program,
+		}))
+		inFlow := MustSucceed(flow.Add(ctx, symbol.Symbol{Kind: symbol.KindBlock}))
+		Expect(inFlow.InFunctionBody()).To(BeFalse())
+		Expect(root.InFunctionBody()).To(BeFalse())
+	})
+
 	It("Should resolve a dotted name to the variable of the field", func(
 		ctx SpecContext,
 	) {

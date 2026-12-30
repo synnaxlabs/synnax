@@ -47,6 +47,7 @@ func AnalyzeProgram(ctx acontext.Context[parser.IProgramContext]) {
 	markExports(ctx)
 	propagateCallChannels(ctx.CallEdges)
 	statement.PromoteChannelReadLocals(ctx)
+	checkFieldValues(ctx)
 	statement.CheckStatefulInitializers(ctx)
 	liftReassignedVarReads(ctx)
 	detectCallCycles(ctx.CallEdges, ctx.TypeMap, ctx.Diagnostics)
@@ -79,6 +80,43 @@ func checkComputedReads(ctx acontext.Context[parser.IProgramContext]) {
 			parser.PrimaryName(read.Site).String(),
 		))
 	}
+}
+
+// checkFieldValues rejects each value of a value field that reads a channel. Run it
+// after call channels propagate, so a callee that a later line declares counts.
+func checkFieldValues(ctx acontext.Context[parser.IProgramContext]) {
+	for _, value := range *ctx.FieldValues {
+		// The error of a field can lie on its name and its value.
+		field, ok := value.Expr.GetParent().(antlr.ParserRuleContext)
+		if ok && !hasError(*ctx.Diagnostics, field) && readsChannel(ctx, value) {
+			structs.RejectChannelValue(ctx.Diagnostics, value)
+		}
+	}
+}
+
+// readsChannel reports whether value reads a channel by name, through a function, or
+// through a variable that follows one.
+func readsChannel(
+	ctx acontext.Context[parser.IProgramContext],
+	value acontext.FieldValue,
+) bool {
+	synth, err := ctx.Scope.Root().GetChildByParserRule(value.Expr)
+	registered := err == nil
+	if registered && len(synth.Channels.Read) > 0 {
+		return true
+	}
+	for _, pe := range parser.CollectNamedPrimaries(value.Expr, ctx.FmtStrings) {
+		sym, nameErr := value.Scope.ResolveName(ctx, parser.PrimaryName(pe))
+		if nameErr != nil {
+			continue
+		}
+		// A registered expression has each channel that it reads by name or in a call.
+		if sym.IsReactive() || (!registered &&
+			(sym.Type.Kind == types.KindChan || len(sym.Channels.Read) > 0)) {
+			return true
+		}
+	}
+	return false
 }
 
 // hasError reports whether an error diagnostic lies inside node.
