@@ -12,7 +12,8 @@ import { type project, query, type Synnax, type text } from "@synnaxlabs/client"
 /** The size and the weight of each text style that a copy uses, by the style's key. */
 export type Looks = Record<text.Key, text.FixedRef>;
 
-// The style as the client holds it, or as it was before its delete.
+// The style as the client holds it, or as it was before its delete. The client loads
+// every style for the first text it draws, so one it does not hold is not on this Core.
 const lastOf = (client: Synnax, key: text.Key): text.Style | undefined => {
   const style = client.textStyles.watch(key).getCached();
   return query.Deleted.matches(style) ? style.corpse : style;

@@ -80,8 +80,8 @@ export const createCellRow = (
 export const createCellGrid = (): Pick<table.New, "rows" | "columns"> =>
   createCellRow(
     {
-      a: { variant: "text", value: "Cell A", level: "h5" },
-      b: { variant: "text", value: "Cell B", level: "h5" },
+      a: { variant: "text", value: "Cell A" },
+      b: { variant: "text", value: "Cell B" },
     },
     {
       a: { type: "fixed", value: color.construct("#ff0000") },

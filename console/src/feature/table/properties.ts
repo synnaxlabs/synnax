@@ -7,12 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Table } from "@synnaxlabs/pluto";
+import { query } from "@synnaxlabs/client";
+import { Synnax, Table, Text } from "@synnaxlabs/pluto";
 
 import { Category } from "@/feature/table/category";
 import { Session } from "@/session";
 
-type Copied = Session.Table.CopiedCell[][];
+type Block = Session.Table.CopiedCell[][];
 
 const isAlignable = ({ variant }: Table.Cell.Config): boolean =>
   Table.Cell.REGISTRY[variant].alignable === true;
@@ -23,7 +24,7 @@ const isAlignable = ({ variant }: Table.Cell.Config): boolean =>
  * smaller grows to hold the whole copy, up to the edge of the table.
  */
 const assign = (
-  copied: Copied,
+  copied: Block,
   rows: Table.RowLayout[],
   cellKeys: string[],
 ): Map<string, Session.Table.CopiedCell> => {
@@ -59,7 +60,7 @@ export const usePasteCategories = (cellKeys: string[]): Category.Key[] => {
   const sources =
     copied == null || cellKeys.length === 0
       ? new Map<string, Session.Table.CopiedCell>()
-      : assign(copied, rows, cellKeys);
+      : assign(copied.cells, rows, cellKeys);
   const targets = Table.useCells({ cellKeys: [...sources.keys()] });
   return Category.KEYS.filter((c) =>
     [...sources].some(([key, { config }]) => {
@@ -82,6 +83,7 @@ export interface Clipboard {
  * paste time.
  */
 export const useClipboard = (): Clipboard => {
+  const client = Synnax.use();
   const getCurrent = Table.useRead();
   const dispatch = Table.useSingleDispatch();
   const setChanged = Table.useSetChanged();
@@ -90,7 +92,7 @@ export const useClipboard = (): Clipboard => {
   return {
     copy: (cellKeys) => {
       const current = getCurrent();
-      if (current == null) return;
+      if (client == null || current == null) return;
       const merges = Table.Merge.mergesOf(current);
       const shown = Table.Merge.shownOf(merges, cellKeys);
       // The properties of one merged cell are the ones of its first cell.
@@ -115,14 +117,19 @@ export const useClipboard = (): Clipboard => {
             borders: borders.get(key) ?? {},
           })),
       );
-      sessionDispatch(Session.Table.copyProperties({ cells }));
+      const looks = Text.looksIn(client, cells);
+      sessionDispatch(Session.Table.copyProperties({ cells, looks }));
     },
     paste: (cellKeys, categories) => {
       const copied = getCopied();
       const current = getCurrent();
-      if (copied == null || current == null) return;
-      const { rows } = current;
-      const sources = assign(copied, Table.layoutOf(current), cellKeys);
+      if (client == null || copied == null || current == null) return;
+      const { rows, project } = current;
+      const block = query.mapNamed(
+        copied.cells,
+        (ref) => Text.pasteRef(client, ref, project, copied.looks) ?? ref,
+      );
+      const sources = assign(block, Table.layoutOf(current), cellKeys);
       const shown = new Map(sources);
       const merges = Table.Merge.mergesOf(current);
       for (const key of sources.keys())

@@ -16,10 +16,10 @@ import { Theming } from "@synnaxlabs/lyra/theming";
 import { type border, box, color, location } from "@synnaxlabs/x";
 import type { MouseEvent, ReactElement } from "react";
 
-import { Color } from "@/color";
 import { Content } from "@/table/cells/Cell";
 import { useEditable } from "@/table/cells/editable";
 import { FLEX, middleOf } from "@/table/cells/place";
+import { Text as PText } from "@/text";
 
 /** What the table gives the content of a cell, beside its config. */
 export type VariantProps<C extends table.CellConfig = table.CellConfig> = C & {
@@ -49,8 +49,7 @@ export const Text = ({
   cellKey,
   onChange,
   value,
-  level,
-  weight,
+  textStyle,
   box: b,
   align: place = location.CENTER,
   fill,
@@ -58,17 +57,15 @@ export const Text = ({
 }: VariantProps<table.TextCellConfig>): ReactElement => {
   const editable = useEditable();
   const t = Theming.use();
-  const [picked] = Color.useValues([textColor]);
-  const text = picked ?? theme.textOn(t, t.colors.text, fill);
+  const look = PText.useLook(textStyle, textColor);
+  const text = look.color ?? theme.textOn(t, t.colors.text, fill);
   const handleValueChange = (value: string) =>
-    onChange({ variant: "text", value, level, weight, textColor });
-  const { size, lineHeight } = t.typography[level];
-  const { base } = t.sizes;
+    onChange({ variant: "text", value, textStyle, textColor });
   const height = box.height(b);
-  const middle = middleOf(t, { place, height, size: size * base });
+  const middle = middleOf(t, { place, height, size: look.size });
   // A line taller than the cell takes the height of the cell, so its text stays in the
   // middle.
-  const line = Math.min(lineHeight * base, height);
+  const line = Math.min(theme.lineHeight(t, look.size), height);
   // The first line of text at the top, or the last one at the bottom, is level with a
   // number there.
   const inset =
@@ -88,15 +85,15 @@ export const Text = ({
     >
       <BaseText.Editable
         id={textID(cellKey)}
-        level={level}
         value={value}
-        weight={weight}
+        weight={look.weight}
         color={color.cssString(text)}
         onChange={handleValueChange}
         style={{
           // Cut text shows its start, wherever it is.
           justifyContent: `safe ${FLEX[place.x]}`,
           textAlign: place.x,
+          fontSize: `${look.size}px`,
           lineHeight: `${line}px`,
           minHeight: line,
           marginTop: place.y === "top" ? inset : 0,

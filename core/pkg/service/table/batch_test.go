@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/table"
+	"github.com/synnaxlabs/synnax/pkg/service/text"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/io"
 	. "github.com/synnaxlabs/x/testutil"
@@ -184,12 +185,13 @@ func BenchmarkApplySetCell(b *testing.B) {
 	db := gorp.Wrap(memkv.New())
 	stop := GoRun(ctx, db.Run)
 	projects := MustSucceed(project.OpenService(ctx, project.ServiceConfig{DB: db}))
+	styles := MustSucceed(text.OpenService(ctx, text.ServiceConfig{DB: db}))
 	tables := MustSucceed(table.OpenService(ctx, table.ServiceConfig{
 		DB: db, ImEx: imex.NewService(),
 	}))
 	defer func() {
 		Expect(stop()).To(Succeed())
-		Expect(io.MultiCloser{tables, projects, db}.Close()).To(Succeed())
+		Expect(io.MultiCloser{tables, styles, projects, db}.Close()).To(Succeed())
 	}()
 	p := project.Project{Name: "bench"}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

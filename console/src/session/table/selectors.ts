@@ -13,7 +13,7 @@ import type { record } from "@synnaxlabs/x";
 import { useSelector, useStore } from "react-redux";
 
 import {
-  type CopiedCell,
+  type Copied,
   type Position,
   SLICE_NAME,
   type SliceState,
@@ -75,17 +75,14 @@ const selectSelectedCellKeys = (params: KeyedSelectorParams): string[] =>
 
 export const useSelectSelectedCellKeys = createSelector(selectSelectedCellKeys);
 
-const selectCopied = (state: StoreState): CopiedCell[][] | null =>
+const selectCopied = (state: StoreState): Copied | null =>
   selectSliceState(state).copied;
 
-/** @returns the cells whose properties were copied last, by row, or null. */
-export const useSelectCopied = (): CopiedCell[][] | null => useSelector(selectCopied);
+/** @returns the properties copied last, or null. */
+export const useSelectCopied = (): Copied | null => useSelector(selectCopied);
 
-/**
- * @returns a function that reads the cells whose properties were copied last, by row,
- * or null, when it runs.
- */
-export const useGetCopied = (): (() => CopiedCell[][] | null) => {
+/** @returns a function that reads the properties copied last, or null, when it runs. */
+export const useGetCopied = (): (() => Copied | null) => {
   const store = useStore<StoreState>();
   return () => selectCopied(store.getState());
 };

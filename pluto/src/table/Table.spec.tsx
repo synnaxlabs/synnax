@@ -59,7 +59,7 @@ const ROW_SIZE = 36;
 // A value cell that draws its text in a fixed color.
 const VALUE_CONFIG = {
   variant: "readout",
-  level: "h5",
+  textStyle: { type: "fixed", size: 14, weight: 400 },
   textColor: { type: "fixed", value: "#000000" },
 } as const;
 
