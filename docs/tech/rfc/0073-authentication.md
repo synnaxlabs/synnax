@@ -98,7 +98,7 @@ about 30 API files pass it to access control.
 3. **Every request carries a session token, and nothing else**: Passwords, API keys, and
    provider codes appear only at login.
 4. **A person can interrupt a test, and a timer cannot**: Revocation closes a live
-   stream. No clock does.
+   stream. No clock does, except the expiry of an API key that has one (§4.1).
 5. **Passwords are never saved to disk**: The exceptions are the root password in the
    Core start settings (§4.11) and the first password of a new Core (§4.7).
 
@@ -135,7 +135,7 @@ APIKey struct {
     previous_hash bytes        // set from a rotation to the next login
     name          string
     created       timestamp
-    expires       timestamp    // zero for a key that never expires
+    expires       timestamp    // the maximum for a key that never expires
 }
 
 OIDCLink struct {
@@ -154,10 +154,10 @@ Invite struct {
 }
 ```
 
-A subject holds one password, any number of API keys, and one link per provider. A hash
-never leaves the Core. Passwords and API keys record `created` so that a later age
-policy, such as password rotation or key expiry, applies to credentials that already
-exist. A link has no lifecycle of its own, so it carries no date.
+A subject holds one password, any number of API keys, and one link per issuer. A hash
+never leaves the Core. `created` is when the secret of a password or an API key was set,
+and it is the version of that credential (§4.4). A link has no lifecycle of its own, so
+it carries no date.
 
 **Passwords.** The username lives here, so a rename edits one field. New passwords use
 PBKDF2 with HMAC-SHA-512 in both modes, and the secrets key of the Core encrypts each
@@ -188,7 +188,7 @@ longest expiry is none.
 A client that holds a key can rotate it. The key gets a new secret and lasts as long as
 before, and its sessions stay open. The old secret works until the new one logs in, so a
 client that loses the answer can rotate again. The Driver rotates a key that it saved
-before the key expires.
+before the key expires. An expired key ends its sessions and closes their streams.
 
 **OIDC links.** `issuer` is the issuer URL of the provider, so a provider can get a new
 `name` in the settings and keep its links. `account` is the `sub` claim, the permanent
@@ -275,20 +275,20 @@ the token prefix.
 
 ```
 Session struct {
-    key         Key
-    hash        bytes        // SHA-384 of the token's secret, tagged
-    subject     resource.ID
-    credential  uuid
-    version     timestamp    // of the credential at login
-    last_active timestamp
+    key                Key
+    hash               bytes        // SHA-384 of the token's secret, tagged
+    subject            resource.ID
+    credential         uuid
+    credential_version timestamp    // of the credential at login
+    last_active        timestamp
 }
 ```
 
 A session is a Gorp record, so it survives a restart and every node sees it. It replaces
 the JWT, which cannot be revoked, gives a stream nothing to watch, and needs a signing
 key on every node. The cost is one replicated write per login. `credential` and
-`version` let a deleted, changed, or expired credential end its sessions. The Core
-replaces a SHA-256 hash from an earlier release when its token is next used.
+`credential_version` let a deleted, changed, or expired credential end its sessions. The
+Core replaces a SHA-256 hash from an earlier release when its token is next used.
 
 A token is `sys_`, the session key, and 32 random bytes, the same layout as an API key.
 That exceeds the [64 bit minimum](https://pages.nist.gov/800-63-4/sp800-63b.html) for a
@@ -299,7 +299,7 @@ NIST requires from 2031. The FIPS mode governs the generator and the hash.
 The middleware puts the subject, the credential, and the session key on each request.
 Handlers use the first two, so a request with no session can exist later.
 
-A session ends in two ways:
+A session ends in three ways:
 
 1. **Revocation**: Logout deletes one session, and an administrator can delete any.
    Deleting a credential deletes its sessions. Deleting a subject deletes its
@@ -308,15 +308,17 @@ A session ends in two ways:
    counts, and a client with nothing to send calls a renew endpoint. A node tracks
    activity in memory and writes `last_active` only when the stored value is older than
    a quarter of the timeout: at most four writes per session per period.
+3. **Key expiry**: A session that logged in with an API key ends when the key expires. A
+   rotation before that keeps the session open.
 
 The timeout measures the client, not the person. An open Console holds streams, so it
 never times out. When a client is gone and comes back, a Driver or script logs in again
 with its key, and a Console user logs in by hand. Revocations and new sessions reach
 other nodes when Aspen replicates them.
 
-There is no absolute lifetime. So a session can live forever, a stolen token works while
-someone uses it, a person disabled at the provider keeps access until their session is
-revoked or goes idle, and the
+A session has no absolute lifetime of its own. So it can live forever, a stolen token
+works while someone uses it, a person disabled at the provider keeps access until their
+session is revoked or goes idle, and the
 [NIST SP 800-63B](https://pages.nist.gov/800-63-4/sp800-63b.html) limits of 24 hours at
 AAL2 and 12 at AAL3 are not met. A laptop left open is protected by its operating system
 lock, and offboarding must delete the Synnax user.
@@ -325,7 +327,7 @@ lock, and offboarding must delete the Synnax user.
 
 A stream opens with a session token, like any request, and the middleware checks it
 once. The stream then watches its session and closes with an authentication error when
-the session ends. Nothing else closes it.
+the session ends (§4.4). Nothing else closes it.
 
 ### 4.6 Accepted methods
 
@@ -349,7 +351,7 @@ The root user is the one user whose password the Core start settings own.
   Core in memory prints the password to standard error. Later starts keep the stored
   password.
 - When the settings give a password, each start resets the root password to it
-  (`core/pkg/service/user/root.go:50`). The API refuses to change or delete it.
+  (`core/pkg/service/user/root.go:33`). The API refuses to change or delete it.
 - It exists for first access and recovery: anyone who can restart the Core can get in.
   It keeps the Owner role and cannot be deleted.
 
