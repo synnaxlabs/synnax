@@ -32,8 +32,6 @@ export interface ListProps<C extends Channel>
       | "listItem"
       | "contextMenuItems"
       | "path"
-      | "resolve"
-      | "bindingsOptional"
       | "header"
       | "checkable"
       | "emptyContent"

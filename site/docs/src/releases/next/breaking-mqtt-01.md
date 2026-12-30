@@ -8,5 +8,5 @@ topic: MQTT
   error, so the tag rejects commands. Use
   `command=mqtt.ChannelEdgeCommand(channel=key)`. In TypeScript, `commandChannel` and
   `commandChannelName` are type errors. A tag that only names its command channel holds
-  a `CreateEdgeCommand`, and the Core now refuses to configure it. Before, the tag
-  rejected commands with no error. The update converts stored tasks.
+  a `CreateEdgeCommand`, and the Core creates the channel when you configure the task.
+  Before, the tag rejected commands with no error. The update converts stored tasks.

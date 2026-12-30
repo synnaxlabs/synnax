@@ -7,23 +7,19 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { text } from "@synnaxlabs/x";
 import type { z } from "zod";
 
 import { Aether } from "@/aether";
 import { value } from "@/vis/value/aether";
 
-export const basePropsZ = value.Value.z
-  .partial({ color: true })
-  .omit({
-    stale: true,
-    received: true,
-    width: true,
-    groupWidth: true,
-    missing: true,
-    gutter: true,
-  })
-  .extend({ level: text.levelZ.optional() });
+export const basePropsZ = value.Value.z.omit({
+  stale: true,
+  received: true,
+  width: true,
+  groupWidth: true,
+  missing: true,
+  gutter: true,
+});
 
 export interface UseProps extends z.input<typeof basePropsZ> {
   aetherKey: string;
@@ -45,12 +41,12 @@ export interface UseReturn {
   gutter: number;
 }
 
-export const use = ({ aetherKey, level = "small", ...rest }: UseProps): UseReturn =>
+export const use = ({ aetherKey, ...props }: UseProps): UseReturn =>
   Aether.useControlled({
     aetherKey,
     type: value.Value.TYPE,
     schema: value.Value.z,
-    props: { level, ...rest },
+    props,
     select: ({ width, minWidth, groupWidth, stale, received, missing, gutter }) => ({
       width: width ?? minWidth,
       groupWidth,
