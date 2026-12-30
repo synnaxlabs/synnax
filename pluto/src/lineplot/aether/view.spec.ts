@@ -103,6 +103,14 @@ describe("the view of a live plot", () => {
     };
     const yLayout = vi.spyOn(lineplot.YAxis.prototype, "layout");
     teardowns.push(() => yLayout.mockRestore());
+    const lastYLayout = (axis = "y1"): lineplot.YAxisLayout => {
+      const i = (yLayout.mock.contexts as lineplot.YAxis[]).findLastIndex(
+        ({ key }) => key === axis,
+      );
+      const { type: outcome, value } = yLayout.mock.results[i];
+      if (outcome === "throw") throw value as Error;
+      return value as lineplot.YAxisLayout;
+    };
     const setYAxis = (path: string[], axisState: Record<string, unknown> = {}): void =>
       stack.driver.update([...base, ...path], lineplot.YAxis.TYPE, {
         axisKey: path.at(-1),
@@ -155,13 +163,10 @@ describe("the view of a live plot", () => {
       },
       /** Removes the component at a path below the plot. */
       remove: (path: string[]): void => stack.driver.delete([...base, ...path]),
+      yLayout: lastYLayout,
       /** @returns the values at the bottom and top of a y axis in the last frame. */
       shownY: (axis = "y1"): [number, number] => {
-        const i = (yLayout.mock.contexts as lineplot.YAxis[]).findLastIndex(
-          ({ key }) => key === axis,
-        );
-        const { value } = yLayout.mock.results[i];
-        const s = (value as lineplot.YAxisLayout).scale.reverse();
+        const s = lastYLayout(axis).scale.reverse();
         return [s.pos(0), s.pos(1)];
       },
       /** Sets the state of the plot, and draws a frame. */
@@ -974,6 +979,33 @@ describe("the view of a live plot", () => {
       ])("should show the normal bounds of an axis %s", (_, y) => {
         const p = reopen({}, y);
         expectShown(p.shownY(), [1000, 1010]);
+      });
+
+      it("should show an axis whose source fails until the source reads again", () => {
+        const failed = vi.spyOn(line.Line.prototype, "yBounds");
+        teardowns.push(() => failed.mockRestore());
+        failed.mockImplementation(() => {
+          throw new Error("y source failed");
+        });
+        const p = reopen({}, {});
+        expect(p.yLayout().error?.message).toBe("y source failed");
+        expectShown(p.shownY(), [0, 1]);
+        failed.mockRestore();
+        p.move({ ...rolling(500), y: RISEN });
+        expect(p.yLayout().error).toBeNull();
+        expectShown(p.shownY(), [1000, 1010]);
+      });
+
+      it("should keep the manual bounds of an axis when the view moves", () => {
+        const p = reopen({}, {});
+        p.setYAxis(["x1", "y2"], {
+          bounds: { lower: 0, upper: 10 },
+          manualBounds: { lower: true, upper: true },
+        });
+        p.add(["x1", "y2", "l1"], { ...rolling(500), y: RISEN });
+        expectShown(p.shownY("y2"), [0, 10]);
+        p.set({ viewport: view(0, 1, { lower: 0.2, upper: 0.4 }) });
+        expectShown(p.shownY("y2"), [2, 4]);
       });
 
       it("should show the normal bounds after a reset", () => {

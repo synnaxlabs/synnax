@@ -295,6 +295,15 @@ export class YAxis
       if (!loaded) return prev;
       return { ...prev, drawn: null, frames: withFrame(frames, yFrame, y) };
     };
+    let loaded = true;
+    // normalIn returns the normal bounds of the data at the times shown, with the error
+    // that reading them met.
+    const normalIn = (shown: bounds.Bounds, hold: boolean) =>
+      this.iBounds(hold, () => {
+        const data = this.dataBounds(coordinates, shown);
+        loaded = isLoaded(data);
+        return data;
+      });
     const still = { error: null, segmentSnapshot: null };
     if (held) {
       if (frame != null && isOf(frame, lines))
@@ -304,22 +313,21 @@ export class YAxis
       if (frame != null || fits) {
         // The normal bounds of the data at the times in view fill the viewport.
         const shown = bounds.construct(coordinates.reverse(0), coordinates.reverse(1));
-        const data = this.dataBounds(coordinates, shown);
-        const [normal] = this.segments(data, false);
+        const [normal, error] = normalIn(shown, false);
         const y = bounds.construct(box.yBounds(viewport));
         const span = bounds.span(normal) / bounds.span(y);
         const lower = normal.lower - y.lower * span;
         const b = { lower, upper: lower + span };
-        return { ...still, bounds: b, kept: keep(b, isLoaded(data)) };
+        return {
+          bounds: b,
+          error,
+          segmentSnapshot: null,
+          kept: keep(b, error == null && loaded),
+        };
       }
     }
-    let loaded = true;
     // A held view keeps its own bounds, so it takes none from before the pause.
-    const [b, error, segmentSnapshot] = this.iBounds(hold && !held, () => {
-      const data = this.dataBounds(coordinates, coordinates.bounds);
-      loaded = isLoaded(data);
-      return data;
-    });
+    const [b, error, segmentSnapshot] = normalIn(coordinates.bounds, hold && !held);
     return {
       bounds: b,
       error,
