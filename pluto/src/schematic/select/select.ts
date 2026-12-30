@@ -73,7 +73,7 @@ export const sameKind = ({ nodes, edges, selected, pinned }: Params): string[] =
   const sel = new Set(selected);
   const items: [string, string][] = [
     ...nodes
-      .filter((n) => n.config.variant !== Node.GroupBox.VARIANT)
+      .filter((n) => !Node.GroupBox.isConfig(n.config))
       .map((n): [string, string] => [n.key, `symbol:${kindOf(n.config)}`]),
     ...edges.map((e): [string, string] => [e.key, `pipe:${e.config.variant}`]),
   ];

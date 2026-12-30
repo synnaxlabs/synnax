@@ -119,9 +119,11 @@ export const formPath = deep.path<FormValues>();
 
 const DEFAULTS = http.server.serverZ
   .pick({
+    transport: true,
     basePath: true,
     timeout: true,
     maxConcurrentRequests: true,
+    auth: true,
     healthCheck: true,
   })
   .parse({});
@@ -130,10 +132,8 @@ export const INITIAL_VALUES: FormValues = {
   ...DEFAULTS,
   key: "",
   rack: 0,
-  name: "HTTP server",
-  transport: { type: "tls", serverTrust: { type: "system_roots" } },
+  name: "",
   address: { host: "" },
-  auth: { type: "none" },
 };
 
 /**

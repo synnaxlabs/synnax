@@ -679,7 +679,7 @@ var _ = Describe("WASM host functions", func() {
 					U32(nameH), U32(colorH), U32(parentH))
 				out := AsU32(res[0])
 				Expect(out).ToNot(BeZero())
-				newKey := MustBeOk(strs.Get(out))
+				newKey := MustBeOK(strs.Get(out))
 				r := MustSucceed(retrieveRange(ctx, newKey))
 				Expect(r.Name).To(Equal(name))
 				Expect(r.TimeRange.End).To(Equal(telem.TimeStampMax))
@@ -720,7 +720,7 @@ var _ = Describe("WASM host functions", func() {
 
 				res := rt.Call(ctx, "ranges", "end", U32(keyH))
 				out := AsU32(res[0])
-				Expect(MustBeOk(strs.Get(out))).To(Equal(r.Key.String()))
+				Expect(MustBeOK(strs.Get(out))).To(Equal(r.Key.String()))
 				updated := MustSucceed(retrieveRange(ctx, r.Key.String()))
 				Expect(updated.TimeRange.End).To(BeNumerically(">=", before))
 				Expect(updated.TimeRange.End).To(BeNumerically("<=", telem.Now()))

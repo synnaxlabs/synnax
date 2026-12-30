@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <algorithm>
+
 #include "driver/errors/errors.h"
 #include "driver/ethercat/engine/pool.h"
 
@@ -33,11 +35,20 @@ x::errors::Error Pool::check_available() const {
     return driver::errors::missing_lib(PCAP_LIBRARY_INFO);
 }
 
+bool Pool::listed(const std::string &key) const {
+    return std::ranges::contains(this->enumerate(), key, &master::Info::key);
+}
+
 std::pair<std::shared_ptr<Engine>, x::errors::Error>
 Pool::acquire(const std::string &key) {
     std::lock_guard lock(this->mu);
     const auto it = this->engines.find(key);
-    if (it != this->engines.end()) return {it->second, x::errors::NIL};
+    if (it != this->engines.end())
+        if (auto eng = it->second.engine.lock()) {
+            // The interface can come back while a task holds its engine.
+            if (it->second.kept == nullptr && this->listed(key)) it->second.kept = eng;
+            return {eng, x::errors::NIL};
+        }
     if (auto err = this->check_available()) return {nullptr, err};
     auto [m, err] = this->manager->create(key);
     if (err) return {nullptr, err};
@@ -48,7 +59,13 @@ Pool::acquire(const std::string &key) {
     cfg.start_timeout = this->start_timeout;
     cfg.rt_manager = this->rt_manager;
     auto eng = std::make_shared<Engine>(key, std::move(m), cfg);
-    this->engines[key] = eng;
+    std::erase_if(this->engines, [](const auto &entry) {
+        return entry.second.engine.expired();
+    });
+    this->engines[key] = {
+        .engine = eng,
+        .kept = this->listed(key) ? eng : nullptr,
+    };
     return {eng, x::errors::NIL};
 }
 
@@ -58,8 +75,9 @@ std::vector<slave::Health> Pool::health(const std::string &key) const {
         std::lock_guard lock(this->mu);
         const auto it = this->engines.find(key);
         if (it == this->engines.end()) return {};
-        engine = it->second;
+        engine = it->second.engine.lock();
     }
+    if (engine == nullptr) return {};
     return engine->health();
 }
 

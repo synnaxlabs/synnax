@@ -22,7 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/retention"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
@@ -35,6 +35,7 @@ var _ = Describe("Tree edit token checks", Ordered, func() {
 		db       *gorp.DB
 		channels *channel.Service
 		groups   *group.Service
+		rules    *retention.Service
 		svc      *tree.Service
 	)
 	BeforeAll(func(ctx SpecContext) {
@@ -55,19 +56,12 @@ var _ = Describe("Tree edit token checks", Ordered, func() {
 				},
 			},
 		}))
-		statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
-		channels = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-			Channel: node.Channel,
-			Framer:  node.Framer,
-			TS:      node.Storage.TS,
-			DB:      db,
-			HostKey: node.Identity.HostKey,
-			Status:  statuses,
-			Group:   groups,
-		}))
+		channels = openChannels(ctx, node, db, groups)
+		rules = MustOpen(retention.OpenService(ctx, retention.ServiceConfig{DB: db}))
 		svc = MustSucceed(tree.OpenService(ctx, tree.ServiceConfig{
 			Channel:     channels,
 			Group:       groups,
+			Retention:   rules,
 			RecordOf:    recordOf,
 			DB:          db,
 			TextHolders: map[resource.Type]tree.TextHolder{},
@@ -191,106 +185,47 @@ var _ = Describe("Tree edit token checks", Ordered, func() {
 		}
 	}
 
-	var moveChannels kind = func(ctx SpecContext, under *group.Group, n int) edit {
-		GinkgoHelper()
-		to := createFolder(ctx, nil)
-		keys, e := channelEdit(ctx, under, n)
+	// withEdit gives e the plan and the apply of change.
+	withEdit := func(e edit, change tree.Edit) edit {
 		e.plan = func(ctx SpecContext) impact.Plan {
 			GinkgoHelper()
-			return MustSucceed(
-				svc.PlanMove(ctx, db, keys, &to.Key, nil, impact.PlanOptions{}),
-			)
+			return MustSucceed(svc.Plan(ctx, db, change, nil, impact.PlanOptions{}))
 		}
 		e.apply = func(ctx SpecContext, token string) error {
 			return inTx(ctx, func(tx gorp.Tx) (impact.Plan, error) {
-				return svc.ApplyMove(ctx, tx, keys, &to.Key, nil, impact.ApplyOptions{
-					Token: token,
-				})
-			})
-		}
-		return e
-	}
-	var renameChannels kind = func(ctx SpecContext, under *group.Group, n int) edit {
-		GinkgoHelper()
-		keys, e := channelEdit(ctx, under, n)
-		name := UniqueChannelName()
-		e.plan = func(ctx SpecContext) impact.Plan {
-			GinkgoHelper()
-			return MustSucceed(svc.PlanRename(
-				ctx,
-				db,
-				keys[0],
-				name,
-				nil,
-				impact.PlanOptions{},
-			))
-		}
-		e.apply = func(ctx SpecContext, token string) error {
-			return inTx(ctx, func(tx gorp.Tx) (impact.Plan, error) {
-				return svc.ApplyRename(ctx, tx, keys[0], name, nil, impact.ApplyOptions{
-					Token: token,
-				})
-			})
-		}
-		return e
-	}
-	var renameGroups kind = func(ctx SpecContext, under *group.Group, n int) edit {
-		GinkgoHelper()
-		keys, e := folderEdit(ctx, under, n)
-		name := UniqueChannelName()
-		e.plan = func(ctx SpecContext) impact.Plan {
-			GinkgoHelper()
-			return MustSucceed(svc.PlanRenameGroup(
-				ctx,
-				db,
-				keys[0],
-				name,
-				nil,
-				impact.PlanOptions{},
-			))
-		}
-		e.apply = func(ctx SpecContext, token string) error {
-			return inTx(ctx, func(tx gorp.Tx) (impact.Plan, error) {
-				return svc.ApplyRenameGroup(
+				return svc.Apply(
 					ctx,
 					tx,
-					keys[0],
-					name,
+					change,
 					nil,
 					impact.ApplyOptions{Token: token},
 				)
 			})
 		}
 		return e
+	}
+
+	var moveChannels kind = func(ctx SpecContext, under *group.Group, n int) edit {
+		GinkgoHelper()
+		to := createFolder(ctx, nil)
+		keys, e := channelEdit(ctx, under, n)
+		return withEdit(e, svc.Move(keys, &to.Key))
+	}
+	var renameChannels kind = func(ctx SpecContext, under *group.Group, n int) edit {
+		GinkgoHelper()
+		keys, e := channelEdit(ctx, under, n)
+		return withEdit(e, svc.Rename(keys[0], UniqueChannelName()))
+	}
+	var renameGroups kind = func(ctx SpecContext, under *group.Group, n int) edit {
+		GinkgoHelper()
+		keys, e := folderEdit(ctx, under, n)
+		return withEdit(e, svc.RenameGroup(keys[0], UniqueChannelName()))
 	}
 	var moveGroups kind = func(ctx SpecContext, under *group.Group, n int) edit {
 		GinkgoHelper()
 		to := createFolder(ctx, nil)
 		keys, e := folderEdit(ctx, under, n)
-		e.plan = func(ctx SpecContext) impact.Plan {
-			GinkgoHelper()
-			return MustSucceed(svc.PlanMoveGroups(
-				ctx,
-				db,
-				keys,
-				&to.Key,
-				nil,
-				impact.PlanOptions{},
-			))
-		}
-		e.apply = func(ctx SpecContext, token string) error {
-			return inTx(ctx, func(tx gorp.Tx) (impact.Plan, error) {
-				return svc.ApplyMoveGroups(
-					ctx,
-					tx,
-					keys,
-					&to.Key,
-					nil,
-					impact.ApplyOptions{Token: token},
-				)
-			})
-		}
-		return e
+		return withEdit(e, svc.MoveGroups(keys, &to.Key))
 	}
 	var ungroupGroups kind = func(ctx SpecContext, under *group.Group, n int) edit {
 		GinkgoHelper()
@@ -326,7 +261,7 @@ var _ = Describe("Tree edit token checks", Ordered, func() {
 	expectStale := func(ctx SpecContext, e edit, planned impact.Plan) {
 		GinkgoHelper()
 		err := e.apply(ctx, planned.Token)
-		changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
+		changed := MustBeOK(errors.AsType[impact.PlanChangedError](err))
 		Expect(changed.Plan.Token).ToNot(Equal(planned.Token))
 		Expect(changed.Plan).To(Equal(e.plan(ctx)))
 	}

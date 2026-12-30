@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from freighter import Empty, UnaryClient
 from synnax import resource, user
 from synnax.auth.oidc.invite.types_gen import Invite, Key
+from synnax.util import DeleteRequest
 from x.sensitive import SensitiveModel
 
 
@@ -30,10 +31,6 @@ class _RetrieveRequest(BaseModel):
 
 class _RetrieveResponse(BaseModel):
     invites: list[Invite] = []
-
-
-class _DeleteRequest(BaseModel):
-    keys: list[Key] = []
 
 
 _CREATE_ENDPOINT = "/auth/oidc/invite/create"
@@ -83,4 +80,4 @@ class Client:
 
         :raises AccessDenied: if the caller may not revoke another user's invite.
         """
-        self._client.send(_DELETE_ENDPOINT, _DeleteRequest(keys=list(keys)), Empty)
+        self._client.send(_DELETE_ENDPOINT, DeleteRequest[Key](keys=list(keys)), Empty)

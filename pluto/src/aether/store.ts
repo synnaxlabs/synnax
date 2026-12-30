@@ -115,7 +115,9 @@ interface Entry<
   schema: StateSchema;
   state: z.infer<StateSchema>;
   onReceiveRef: { current: ((state: z.infer<StateSchema>) => void) | undefined } | null;
-  controller: AbortController;
+  /** Ends the async invokes in flight. Null until the first one, as most components
+   * never have any. */
+  controller: AbortController | null;
   phase: Phase;
   /** Set once another entry takes this path. Permanent: the handle is dead and every
    * operation on it must no-op so its stale writes never reach the successor. */
@@ -154,8 +156,6 @@ export interface StageParams<
   /** Zod schema validating both `initialState` and worker-pushed state. */
   schema: StateSchema;
   initialState: z.input<StateSchema>;
-  /** Optional `Transferable`s included with the initial update message. */
-  initialTransfer?: Transferable[];
   /** Optional method-call schema; powers `methods` on the returned handle. */
   methodsSchema?: Methods;
   /** Timeout for async methods. Defaults to the store's timeout. */
@@ -387,16 +387,8 @@ export class Store {
     StateSchema extends z.ZodType<record.Unknown, record.Unknown>,
     Methods extends aether.MethodsSchema,
   >(params: StageParams<StateSchema, Methods>): Handle<StateSchema, Methods> {
-    const {
-      type,
-      path,
-      schema,
-      initialState,
-      initialTransfer = [],
-      methodsSchema,
-      invokeTimeout,
-      parent,
-    } = params;
+    const { type, path, schema, initialState, methodsSchema, invokeTimeout, parent } =
+      params;
     if (path.length === 0 || path[path.length - 1].length === 0)
       throw new ValidationError(
         `[aether.store] received empty path or leaf key when registering component of type ${type}`,
@@ -416,10 +408,10 @@ export class Store {
       schema,
       state: zod.parse(schema, initialState, { label: type }),
       onReceiveRef: params.onReceiveRef ?? null,
-      controller: new AbortController(),
+      controller: null,
       phase: "staged",
       displaced: false,
-      transfer: [...initialTransfer],
+      transfer: [],
       pendingInvokes: [],
       invokeTimeout,
       parent: parent == null ? null : (this.staged.get(parent) ?? null),
@@ -503,7 +495,7 @@ export class Store {
         if (idx !== -1) list.splice(idx, 1);
       }
     entry.phase = "staged";
-    entry.controller.abort(
+    entry.controller?.abort(
       new Error(displaced ? "Component re-registered" : "Component deleted"),
     );
     // Drop queued invokes: the abort above already rejected their callers, so letting
@@ -511,8 +503,9 @@ export class Store {
     // was told had failed. `transfer` is kept, because it belongs to the state the next
     // flush still has to deliver.
     entry.pendingInvokes = [];
-    // A fresh controller so a StrictMode remount can re-attach this same handle.
-    entry.controller = new AbortController();
+    // The next invoke makes a new one, so a StrictMode remount can re-attach this same
+    // handle.
+    entry.controller = null;
     if (displaced) {
       entry.displaced = true;
       return;
@@ -587,20 +580,20 @@ export class Store {
       if (entry.displaced) return;
       const prev = entry.state;
       const raw = state.resolve<z.input<StateSchema>, z.infer<StateSchema>>(next, prev);
-      entry.state = zod.parse(entry.schema, raw, { label: entry.type });
+      const parsed = zod.parse(entry.schema, raw, { label: entry.type });
+      const changed = aether.delta(prev, parsed);
+      if (Object.keys(changed).length === 0) return;
+      entry.state = parsed;
       // Before the create message flushes the worker has no component to update, so
       // the state rides along on that message instead and the transfer list merges
       // into it. Ownership of each Transferable still moves exactly once.
       if (entry.phase !== "live") entry.transfer.push(...transfer);
       else {
-        const changed = aether.delta(prev, entry.state);
-        if (Object.keys(changed).length > 0) {
-          this.recordWrites(entry, "main", changed);
-          this.outbound.send(
-            { variant: "update", path: entry.path, state: changed, type: entry.type },
-            transfer,
-          );
-        }
+        this.recordWrites(entry, "main", changed);
+        this.outbound.send(
+          { variant: "update", path: entry.path, state: changed, type: entry.type },
+          transfer,
+        );
       }
       this.listeners.get(id)?.forEach((l) => l());
     };
@@ -627,8 +620,8 @@ export class Store {
       ),
     ): Promise<unknown> =>
       new Promise((resolve, reject) => {
-        if (entry.displaced || entry.controller.signal.aborted)
-          return reject(new Error("Component deleted"));
+        if (entry.displaced) return reject(new Error("Component deleted"));
+        entry.controller ??= new AbortController();
         const invokeKey = this.invokeTracker.nextKey(id);
         this.invokeTracker.track(
           invokeKey,

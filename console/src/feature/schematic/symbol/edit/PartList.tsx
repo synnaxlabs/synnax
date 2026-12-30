@@ -10,7 +10,6 @@
 import "@/feature/schematic/symbol/edit/Edit.css";
 
 import type { schematic } from "@synnaxlabs/client";
-import { Button } from "@synnaxlabs/lyra/button";
 import { Cursor } from "@synnaxlabs/lyra/cursor";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Haul } from "@synnaxlabs/lyra/haul";
@@ -35,6 +34,7 @@ import {
 } from "react";
 
 import { Group } from "@/feature/schematic/symbol/edit/Group";
+import { RemoveButton } from "@/feature/schematic/symbol/edit/RemoveButton";
 import { type Actions, MenuItems } from "@/feature/schematic/symbol/edit/Selection";
 import { Spec } from "@/feature/schematic/symbol/spec";
 import { Clipboard } from "@/platform/clipboard";
@@ -194,19 +194,11 @@ const PartItem = ({
           <Icon.Click />
         </Mark>
       )}
-      <Button.Button
-        onClick={(e) => {
-          e.stopPropagation();
-          onRemove(itemKey);
-        }}
-        size="small"
-        variant="text"
+      <RemoveButton
+        label={`Remove ${name.value}`}
         tooltip="Remove part"
-        aria-label={`Remove ${name.value}`}
-        reveal
-      >
-        <Icon.Close />
-      </Button.Button>
+        onClick={() => onRemove(itemKey)}
+      />
     </Tree.Item>
   );
 };
@@ -276,19 +268,11 @@ const ShapeItem = ({
           {pluralize("shape", entry.count, true)}
         </Text.Text>
       )}
-      <Button.Button
-        onClick={(e) => {
-          e.stopPropagation();
-          onRemove(shape);
-        }}
-        size="small"
-        variant="text"
+      <RemoveButton
+        label={`Remove ${entry.name} from ${part.name}`}
         tooltip={`Remove from ${part.name}`}
-        aria-label={`Remove ${entry.name} from ${part.name}`}
-        reveal
-      >
-        <Icon.Close />
-      </Button.Button>
+        onClick={() => onRemove(shape)}
+      />
     </Tree.Item>
   );
 };
@@ -324,15 +308,14 @@ export const PartList = ({
     if (closed.length > 0) setExpanded([...expanded, ...closed]);
   }
 
-  const root = Schematic.Node.Region.parseSVG(markup);
+  const root = Spec.parseDrawing(markup);
   const shapes = new Map<string, PartShape>();
   const nodes: Tree.Node[] = [
     { key: WHOLE_DRAWING },
     ...parts.map((part) => {
       // A part always shows its caret, as an empty folder does. A closed part lists no
       // entries, so a large drawing reads only what is open.
-      if (root == null || !expanded.includes(part.key))
-        return { key: part.key, children: [] };
+      if (!expanded.includes(part.key)) return { key: part.key, children: [] };
       const children = Spec.shapesOf(root, part.selectors).map((entry) => {
         const key = shapeKey(part.key, entry);
         shapes.set(key, { part, entry });

@@ -10,7 +10,7 @@
 import { type StickyXY, stickyXYZ } from "@/spatial/base";
 import { box } from "@/spatial/box";
 import { location } from "@/spatial/location";
-import { xy as base } from "@/spatial/xy";
+import { xy } from "@/spatial/xy";
 
 export const xyZ = stickyXYZ;
 export type XY = StickyXY;
@@ -30,11 +30,7 @@ export interface ToDecimalProps {
   container: box.Box;
 }
 
-export const toDecimal = ({
-  position,
-  element,
-  container,
-}: ToDecimalProps): base.XY => {
+export const toDecimal = ({ position, element, container }: ToDecimalProps): xy.XY => {
   const ret = { x: position.x, y: position.y };
   if (position.units.x === "decimal") {
     if (position.root.x === "right") ret.x = 1 - position.x;
@@ -50,7 +46,7 @@ export const toDecimal = ({
 };
 
 export interface CalculateProps {
-  position: base.XY;
+  position: xy.XY;
   element: box.Box;
   container: box.Box;
   lowerThreshold?: number;
@@ -81,5 +77,5 @@ export const calculate = ({
   } else if (position.y < lowerThreshold) ret.y = position.y * box.height(container);
   else ret.units.y = "decimal";
   ret.x = Math.round(ret.x * 100) / 100;
-  return { ...ret, ...base.truncate(ret, 3) };
+  return { ...ret, ...xy.truncate(ret, 3) };
 };

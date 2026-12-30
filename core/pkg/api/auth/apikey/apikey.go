@@ -171,7 +171,8 @@ func (s *Service) Rotate(
 var _ bind.Returns = CreateResponse{}
 
 // Returned implements bind.Returns. An API key has no resource type, so it returns
-// nothing. A replay needs create on the subject of the key, as the create did.
+// nothing. A replay needs create and update on the subject of the key, as the create
+// did.
 func (CreateResponse) Returned() []resource.ID { return nil }
 
 // Replay returns the response of the first create of a keyed API key create again,

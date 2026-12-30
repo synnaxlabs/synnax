@@ -28,7 +28,6 @@ describe("typed LabJack device queries", async () => {
       serial: (serial += 1),
       connection: "LJM_ctUSB",
       model: "t7",
-      ports: { model: "t7", mux80Attached: true },
     });
 
   it("should retrieve the device with its status", async () => {
@@ -44,15 +43,16 @@ describe("typed LabJack device queries", async () => {
   });
 
   it("should rename the device and keep its other fields", async () => {
+    const name = uniqueName("Bench T7");
     const dev = await create();
     const wrapper = await createAsyncSynnaxWrapper({ client });
     const { result } = renderHook(() => LabJack.Device.useRename(), { wrapper });
     await act(async () => {
-      await result.current.updateAsync({ key: dev.key, name: "Bench T7" });
+      await result.current.updateAsync({ key: dev.key, name });
     });
     const got = await client.labjack.devices.retrieve({ key: dev.key });
-    expect(got.name).toBe("Bench T7");
-    expect(got.ports).toEqual(dev.ports);
+    expect(got.name).toBe(name);
+    expect(got.connection).toBe(dev.connection);
     expect(got.serial).toBe(dev.serial);
   });
 

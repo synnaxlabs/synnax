@@ -9,10 +9,8 @@
 
 import type { schematic } from "@synnaxlabs/client";
 
-import { BUILTINS, FRAMED } from "@/schematic/node/builtins";
-import { Custom } from "@/schematic/node/common/custom";
-import { Exchangers } from "@/schematic/node/exchangers";
-import { Sensors } from "@/schematic/node/sensors";
+import { definitionOf } from "@/schematic/node/builtins";
+import type { Custom } from "@/schematic/node/common/custom";
 
 export type Dimension = Custom.Dimension;
 export type DimensionKey = Dimension["key"];
@@ -21,27 +19,4 @@ export type DimensionKey = Dimension["key"];
 export const dimensionsOf = (
   config: schematic.SymbolNodeConfig,
   tubes?: Custom.Tubes,
-): Dimension[] => {
-  const { spec } = config;
-  if (spec.type !== "builtin") return [];
-  if (Sensors.isProbe(spec.name))
-    return [
-      Sensors.probeDimension(
-        spec.name,
-        BUILTINS.get(spec.name)!,
-        config,
-        Custom.widest(tubes),
-      ),
-    ];
-  if (Sensors.isMountable(spec.name))
-    return [
-      Sensors.mountingDimension(
-        spec.name,
-        BUILTINS.get(spec.name)!,
-        config,
-        Custom.widest(tubes),
-      ),
-    ];
-  if (spec.name === "immersion_coil") return Exchangers.coilDimensions(config);
-  return FRAMED.get(spec.name)?.dimensions?.(config, tubes) ?? [];
-};
+): Dimension[] => definitionOf(config.spec)?.dimensions?.(config, tubes) ?? [];

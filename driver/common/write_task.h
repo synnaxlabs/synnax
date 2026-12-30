@@ -39,6 +39,7 @@
 #include "driver/common/common.h"
 #include "driver/common/data_types.h"
 #include "driver/common/status.h"
+#include "driver/control/state.h"
 #include "driver/errors/errors.h"
 #include "driver/pipeline/acquisition.h"
 #include "driver/pipeline/control.h"
@@ -147,7 +148,7 @@ protected:
                 }
                 auto [converted, err] = x::telem::convert(s.sample(-1), c.data_type);
                 if (err) {
-                    this->refuse(key);
+                    this->refused.insert(key);
                     refused.push_back(
                         err.wrap("channel " + it->second.name).data() + "."
                     );
@@ -171,8 +172,25 @@ protected:
 
     /// @brief tells the task that the hardware did not take the command of channel in
     /// the current write, although write() returns no error. The task then keeps its
-    /// warning about an earlier command of the channel.
-    void refuse(const synnax::channel::Key channel) { this->refused.insert(channel); }
+    /// warning about an earlier command of the channel, and set_state() keeps the state
+    /// of the outputs of the channel.
+    void refuse(const synnax::channel::Key channel) {
+        this->refused.insert(channel);
+        const auto it = this->commands.channels.find(channel);
+        if (it == this->commands.channels.end()) return;
+        for (auto &c: it->second.converted)
+            c.value.reset();
+    }
+
+    /// @returns out_of_range with the warning about the commands of the same write that
+    /// did not convert, so that the task shows both.
+    static Warning with_invalid(const Warning &invalid, Warning out_of_range) {
+        if (invalid.empty()) return out_of_range;
+        return {
+            .message = "Skipped invalid and out-of-range commands",
+            .description = invalid.description + " " + out_of_range.description,
+        };
+    }
 
     /// @returns true when the task logs the current write. Check it before building an
     /// answer, so that a write the log skips costs nothing.
@@ -603,6 +621,10 @@ class WriteTask final : public driver::task::Task {
             this->p.wait_opened(this->p.cmd_wait, this->p.cmd_wait_warning);
         }
 
+        void arrived(const pipeline::ArrivalTimes &times) override {
+            this->internal->arrived(times);
+        }
+
         x::errors::Error write(x::telem::Frame &frame) override {
             if (frame.empty()) return x::errors::NIL;
             auto &log = this->p.command_log;
@@ -690,8 +712,7 @@ class WriteTask final : public driver::task::Task {
 
         [[nodiscard]] synnax::framer::WriterConfig writer_config() const {
             auto cfg = this->p.sink->internal->writer_config();
-            if (cfg.subject.key.empty())
-                cfg.subject.key = this->p.state.task.key.to_string();
+            cfg.subject.source = control::task_source(this->p.state.task.key);
             if (cfg.subject.name.empty()) cfg.subject.name = this->p.name();
             return cfg;
         }
@@ -1026,7 +1047,7 @@ public:
                     );
                 }
             ),
-            bypass::pipeline::create_streamer_factory(ctx, {task.name, task.name}),
+            bypass::pipeline::create_streamer_factory(ctx, task.name),
             max_command_age
         ) {}
 

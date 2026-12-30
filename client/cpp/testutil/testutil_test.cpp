@@ -73,3 +73,10 @@ TEST(MakeUniqueChannelName, testDoesNotRepeatAName) {
         names.insert(make_unique_channel_name("data"));
     EXPECT_EQ(names.size(), COUNT);
 }
+
+/// @brief it should return a new name on each call, which starts with the prefix.
+TEST(MakeUniqueName, testReturnsANewNameWithThePrefix) {
+    const auto first = make_unique_name("Bus");
+    EXPECT_TRUE(first.starts_with("Bus "));
+    EXPECT_NE(first, make_unique_name("Bus"));
+}

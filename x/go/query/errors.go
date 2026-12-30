@@ -22,6 +22,8 @@ var (
 	ErrQuery = errors.New("query")
 	// ErrNotFound is returned when a requested entity cannot be found.
 	ErrNotFound = errors.Wrap(ErrQuery, "not found")
+	// ErrMultipleFound is returned when a query for one entity finds more than one.
+	ErrMultipleFound = errors.Wrap(ErrQuery, "multiple found")
 	// ErrUniqueViolation is returned when a unique constraint on a particular entity is
 	// violated.
 	ErrUniqueViolation = errors.Wrap(ErrQuery, "unique violation")
@@ -31,24 +33,30 @@ var (
 	ErrUnsupported = errors.Wrap(ErrQuery, "unsupported")
 )
 
-// NotFound returns an error that matches ErrNotFound and whose text is format and args
-// alone, with no ": not found" after them, also once it is encoded and decoded.
-func NotFound(format string, args ...any) error {
-	return notFoundError{msg: fmt.Sprintf(format, args...)}
+// Newf returns an error that matches sentinel, an error of this package, and whose text
+// is format and args alone, with no text of sentinel after them, also once it is
+// encoded and decoded.
+func Newf(sentinel error, format string, args ...any) error {
+	return textError{sentinel: sentinel, msg: fmt.Sprintf(format, args...)}
 }
 
-type notFoundError struct{ msg string }
+// textError matches sentinel and has only the text msg.
+type textError struct {
+	sentinel error
+	msg      string
+}
 
-func (e notFoundError) Error() string { return e.msg }
+func (e textError) Error() string { return e.msg }
 
-func (notFoundError) Is(target error) bool {
-	return target == ErrNotFound || target == ErrQuery
+func (e textError) Is(target error) bool {
+	return target == e.sentinel || target == ErrQuery
 }
 
 const (
 	typePrefix        = "sy.query"
 	uniqueViolation   = typePrefix + ".unique_violation"
 	notFound          = typePrefix + ".not_found"
+	multipleFound     = typePrefix + ".multiple_results"
 	invalidParameters = typePrefix + ".invalid_parameters"
 	unsupported       = typePrefix + ".unsupported"
 )
@@ -64,10 +72,25 @@ func wrap(ref error, data string) error {
 	return errors.Wrap(ref, data)
 }
 
+// decodeText decodes data as wrap does when the sentinel text ends it. Otherwise, it
+// returns an error with the text data alone, as Newf does.
+func decodeText(ref error, data string) error {
+	if data == ref.Error() || strings.HasSuffix(data, ": "+ref.Error()) {
+		return wrap(ref, data)
+	}
+	return textError{sentinel: ref, msg: data}
+}
+
 func encode(_ *errors.Codec, err error) (errors.Payload, bool) {
 	if errors.CheapIs(err, ErrNotFound) {
 		return errors.Payload{
 			Type: notFound,
+			Data: err.Error(),
+		}, true
+	}
+	if errors.CheapIs(err, ErrMultipleFound) {
+		return errors.Payload{
+			Type: multipleFound,
 			Data: err.Error(),
 		}, true
 	}
@@ -101,11 +124,9 @@ func encode(_ *errors.Codec, err error) (errors.Payload, bool) {
 func decode(_ *errors.Codec, pld errors.Payload) (error, bool) {
 	switch pld.Type {
 	case notFound:
-		if pld.Data == ErrNotFound.Error() ||
-			strings.HasSuffix(pld.Data, ": "+ErrNotFound.Error()) {
-			return wrap(ErrNotFound, pld.Data), true
-		}
-		return notFoundError{msg: pld.Data}, true
+		return decodeText(ErrNotFound, pld.Data), true
+	case multipleFound:
+		return decodeText(ErrMultipleFound, pld.Data), true
 	case uniqueViolation:
 		return wrap(ErrUniqueViolation, pld.Data), true
 	case invalidParameters:

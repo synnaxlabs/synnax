@@ -24,6 +24,7 @@ import { type DragEvent, memo, type ReactElement, useState } from "react";
 import { Connection } from "@/platform/connection";
 import { ProxyReason } from "@/platform/core/ProxyReason";
 import { CSS } from "@/platform/css";
+import { Trust } from "@/platform/trust";
 import { Version } from "@/platform/version";
 import { Session } from "@/session";
 
@@ -71,12 +72,13 @@ const Base = ({ item, loading, ...rest }: ListItemProps): ReactElement | null =>
     dispatch(Session.Core.rename({ key: item.key, name: value }));
     return true;
   };
-  const reason = Session.Core.proxyReasonOf(item.cnsa2);
-  const stopped = Session.Core.proxyStatusOf(item.cnsa2);
+  const reason = Session.Core.proxyReasonOf(item);
+  const stopped = Session.Core.proxyStatusOf(item);
   const checked = Synnax.useCheckConnection(
     stopped == null ? Session.Core.reachParamsOf(item) : null,
   );
-  const status = stopped ?? checked;
+  const untrusted = Trust.useStatus(item, checked);
+  const status = stopped ?? untrusted ?? checked;
   let statusVariant = status?.variant ?? "disabled";
   let statusMessage =
     status == null ? Connection.VARIANT_LABELS.disabled : Connection.label(status);

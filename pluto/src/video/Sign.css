@@ -10,9 +10,26 @@
  */
 
 .pluto-video-sign {
+    min-width: 0;
     padding: 0 1.5rem;
     border-radius: var(--pluto-border-radius-small);
     border: var(--pluto-border-width) solid var(--pluto-gray-l7);
     background: var(--pluto-gray-l2);
     white-space: nowrap;
+
+    /* In a narrow tile, the text gives way to the buttons beside the sign. */
+    & > span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+}
+
+/* Keeps its width as long as the note beside it can give way. */
+.pluto-video-sign__time {
+    flex-shrink: 0;
+    max-width: 100%;
+}
+
+.pluto-video-sign__gap {
+    color: var(--pluto-gray-l9);
 }

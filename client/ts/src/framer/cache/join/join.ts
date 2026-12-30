@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { map, Series, TimeRange, TimeStamp } from "@synnaxlabs/x";
+import { map, type Series, TimeRange, TimeStamp } from "@synnaxlabs/x";
 
 import type { channel } from "@/channel";
 import { block as cacheBlock } from "@/framer/cache/block";
@@ -121,7 +121,7 @@ export class Joins {
     const m = this.members.get(ch);
     if (m != null) m.refs++;
     else if (clock != null) this.enlist(ch, clock).refs++;
-    else this.unclocked.set(ch, (this.unclocked.get(ch) ?? 0) + 1);
+    else map.increment(this.unclocked, ch);
   }
 
   /**
@@ -388,7 +388,7 @@ export class Joins {
     parts.forEach(([tile, part], i) => {
       const block = this.store.raw(m.key, tile);
       const stamps = part.timestamps[0];
-      const p = block.unheld(withStamps(part.series[0], stamps), stamps);
+      const p = block.unheld(cacheBlock.withStamps(part.series[0], stamps), stamps);
       if (p.length === 0) {
         // The stream moved past the open block even when a read holds every sample.
         const open = this.store.open(m.key);
@@ -427,20 +427,6 @@ class Stamped {
   }
 }
 
-// Returns the series with the time range of its stamps: from the first to just after
-// the last.
-const withStamps = (s: Series, t: Series): Series =>
-  new Series({
-    data: s.data,
-    dataType: s.dataType,
-    sampleOffset: s.sampleOffset,
-    timeRange: new TimeRange(BigInt(t.data[0]), BigInt(t.data[t.length - 1]) + 1n),
-    alignment: s.alignment,
-    alignmentMultiple: s.alignmentMultiple,
-    clock: s.clock,
-    trusted: true,
-  });
-
 // Returns the samples of the held series stamped before end, with their time. Samples
 // with no stamps stay out unless end is open.
 const before = ({ series: s, time }: Timed, end: bigint): Held[] => {
@@ -450,20 +436,12 @@ const before = ({ series: s, time }: Timed, end: bigint): Held[] => {
   const count = cacheBlock.search(time, end);
   if (count === s.length) return [{ series: s, time, stretch }];
   if (count === 0) return [];
-  const sub = s.sub(0, count);
+  const timeRange = s.timeRange.isZero
+    ? s.timeRange
+    : new TimeRange(s.timeRange.start, new TimeStamp(end));
   return [
     {
-      series: new Series({
-        data: sub.data,
-        dataType: sub.dataType,
-        sampleOffset: sub.sampleOffset,
-        timeRange: s.timeRange.isZero
-          ? s.timeRange
-          : new TimeRange(s.timeRange.start, new TimeStamp(end)),
-        alignment: s.alignment,
-        clock: s.clock,
-        trusted: true,
-      }),
+      series: cacheBlock.derive(s.sub(0, count), { timeRange }),
       time: time.sub(0, count),
       stretch,
     },

@@ -9,26 +9,27 @@
 
 import type { channel } from "@synnaxlabs/client";
 import { Text } from "@synnaxlabs/lyra/text";
-import { location, primitive, type text, xy } from "@synnaxlabs/x";
+import { theme } from "@synnaxlabs/lyra/theme";
+import { Theming } from "@synnaxlabs/lyra/theming";
+import { location, xy } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Color } from "@/color";
 import { CSS } from "@/css";
 import { Lens } from "@/schematic/lens";
-import { Options } from "@/schematic/node/common/options";
 import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
-import { Telem } from "@/schematic/node/common/telem";
 import { Frame, type KindProps } from "@/schematic/node/general/readout/Frame";
 import { Primitive } from "@/schematic/node/general/readout/primitive";
-import { StateIndicator } from "@/vis/stateIndicator";
+import { telem } from "@/telem/aether";
+import { Text as PText } from "@/text";
+import { Options } from "@/vis/options";
+import { Readout } from "@/vis/readout";
 import { Value } from "@/vis/value";
 
-interface UnnamedProps {
+interface UnnamedProps extends Pick<Value.UseProps, "look" | "fill"> {
   nodeKey: string;
   channel: channel.Key;
   position: xy.XY;
-  level: text.Level;
-  color?: Value.UseProps["color"];
 }
 
 // Unnamed draws the number of a channel that names no entry where a name would show. It
@@ -37,21 +38,21 @@ const Unnamed = ({
   nodeKey,
   channel,
   position,
-  level,
-  color,
+  look,
+  fill,
 }: UnnamedProps): ReactElement => {
   const { ref, box } = BasePrimitive.useCanvasBox<HTMLDivElement>(position);
   const faded = Lens.useFaded(nodeKey);
   const { width } = Value.use({
     aetherKey: `${nodeKey}-unnamed`,
     faded,
-    level,
-    color,
+    look,
+    fill,
     box,
     location: location.CENTER,
-    telem: Value.stringSource({ channel }),
+    telem: telem.streamChannelValue({ channel }),
     minWidth: 0,
-    placeholder: Primitive.PLACEHOLDER,
+    placeholder: Readout.PLACEHOLDER,
   });
   return (
     <div
@@ -73,60 +74,68 @@ export const Name = ({
 }: KindProps): ReactElement => {
   const {
     nodeKey,
+    look,
     config: {
       channel,
       enumeration,
       stalenessTimeout,
-      level,
-      textColor,
       strokeColor,
       fillColor,
       inlineSize,
     },
   } = rest;
   const resolve = Color.useResolve();
-  const options = Options.use(enumeration);
-  const { key, unmatched, stale } = StateIndicator.use({
+  const t = Theming.use();
+  const { states, ready, entry, unnamed, stale, received } = Readout.useEntry({
     aetherKey: nodeKey,
-    source: Telem.numberSource(channel),
-    options: options.states,
+    loading,
+    channel,
+    enumeration,
     stalenessTimeout,
   });
-  const ready = !loading && !options.loading;
-  const entry = ready ? options.states.find((s) => s.key === key) : undefined;
-  // An enumeration with no entries names nothing, so each sample shows as a number.
-  const unnamed = ready && (unmatched || options.states.length === 0);
-  const color = resolve(textColor);
-  const unknown = ready && entry == null && primitive.isNonZero(channel);
-  Lens.useReport(nodeKey, { reading: true, lost: stale || unknown || rest.deleted });
+  const fill = resolve(fillColor);
+  const pageProps = PText.usePageProps(look);
+  const unmatched = ready && received && entry == null;
+  Lens.useReport(nodeKey, {
+    reading: true,
+    offNominal: entry?.abnormal,
+    lost: unmatched || Lens.isLost({ channel, stale, received, deleted: rest.deleted }),
+  });
   return (
     <Frame
       {...rest}
       stale={stale}
-      unknown={unknown}
+      missing={!received}
+      unmatched={unmatched}
       minWidth={inlineSize ?? Primitive.DEFAULT_WIDTH}
-      names={options.states.map(Options.optionName)}
+      names={states.map(Options.optionName)}
       strokeColor={resolve(strokeColor)}
-      fillColor={resolve(fillColor)}
+      fillColor={fill}
       strip={
-        options.states.some((s) => s.color != null) ? (
+        states.some((s) => s.color != null) ? (
           <Primitive.StateStrip value={entry?.color} />
         ) : undefined
       }
     >
       {entry != null && (
-        <Text.Text level={level} variant="numeric" color={color}>
+        <Text.Text
+          {...pageProps}
+          variant="numeric"
+          color={look.color ?? theme.textOn(t, t.colors.gray.l11, fill)}
+        >
           {Options.optionName(entry)}
         </Text.Text>
       )}
-      {ready && entry == null && !unnamed && <Primitive.Placeholder level={level} />}
+      {ready && entry == null && !unnamed && (
+        <Readout.Placeholder look={look} fill={fill} />
+      )}
       {unnamed && (
         <Unnamed
           nodeKey={nodeKey}
           channel={channel}
           position={position}
-          level={level}
-          color={color}
+          look={look}
+          fill={fill}
         />
       )}
     </Frame>

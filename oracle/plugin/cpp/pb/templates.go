@@ -109,7 +109,7 @@ inline std::pair<{{.CppType}}, x::errors::Error> {{.Name}}_from_proto(const {{.P
 template <{{range $i, $p := .TypeParams}}{{if $i}}, {{end}}typename {{$p.Name}}{{end}}>
 inline std::pair<{{.PBNamespace}}::{{.PBName}}, x::errors::Error> {{.CppName}}<{{.TypeParamNames}}>::to_proto() const {
     {{.PBNamespace}}::{{.PBName}} pb;
-{{- range .Fields}}
+{{- range (or .AllFields .Fields)}}
 {{- if .IsGenericField}}
     if constexpr (std::is_same_v<{{.TypeParamName}}, x::json::json>) {
         {{.ForwardJSONExpr}}{{if needsSemicolon .ForwardJSONExpr}};{{end}}
@@ -128,7 +128,7 @@ inline std::pair<{{.CppName}}<{{.TypeParamNames}}>, x::errors::Error> {{.CppName
     const {{.PBNamespace}}::{{.PBName}}& pb
 ) {
     {{.CppName}}<{{.TypeParamNames}}> cpp;
-{{- range .Fields}}
+{{- range (or .AllFields .Fields)}}
 {{- if .IsGenericField}}
     if constexpr (std::is_same_v<{{.TypeParamName}}, x::json::json>) {
         {{.BackwardJSONExpr}}{{if needsSemicolon .BackwardJSONExpr}};{{end}}

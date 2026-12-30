@@ -14,6 +14,7 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { Access, Credential } from "@synnaxlabs/pluto";
 import { type ReactElement, useEffect, useState } from "react";
 
+import { Address } from "@/platform/address";
 import { Code } from "@/platform/code";
 import { Core } from "@/platform/core";
 import { Modals } from "@/platform/modals";
@@ -93,7 +94,7 @@ const noLinkReason = (
   core: Session.Core.Core,
   passwordAccepted: boolean,
 ): string | null => {
-  if (Core.isLoopback(core.host))
+  if (Address.isLoopback(core.host))
     return "This Core's address works only on this computer, so share the code.";
   // A browser logs in through a provider only over HTTPS.
   if (core.insecure && !passwordAccepted)

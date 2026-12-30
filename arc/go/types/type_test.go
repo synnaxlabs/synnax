@@ -176,6 +176,30 @@ var _ = Describe("Types", func() {
 		})
 	})
 
+	Describe("Struct constructor", func() {
+		fields := types.Params{
+			{Name: "pt", Type: types.Chan(types.F32())},
+			{Name: "limit", Type: types.F32()},
+		}
+
+		It("Should create a struct type with its name and its fields", func() {
+			t := types.Struct("tank", fields)
+			Expect(t.Kind).To(Equal(types.KindStruct))
+			Expect(t.Name).To(Equal("tank"))
+			Expect(t.Inputs).To(Equal(fields))
+			Expect(types.Zero(t)).To(BeNil())
+		})
+
+		It("Should compare two struct types by name", func() {
+			Expect(types.Equal(
+				types.Struct("tank", fields), types.Struct("tank", fields[:1]),
+			)).To(BeTrue())
+			Expect(types.Equal(
+				types.Struct("tank", fields), types.Struct("pump", fields),
+			)).To(BeFalse())
+		})
+	})
+
 	Describe("Telem Conversions", func() {
 		DescribeTable("FromTelem should convert telem types to arc types",
 			func(telemType telem.DataType, expected types.Type) {

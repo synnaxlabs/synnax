@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	icdtestutil "github.com/synnaxlabs/synnax/pkg/service/icd/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -70,7 +71,7 @@ func canID(id uint32, fd bool) *icd.Identifier {
 func withLength(m icd.Message, n uint16) icd.Message {
 	GinkgoHelper()
 	p, ok := m.Payload.Variant.(icd.BinaryPayload)
-	p = MustBeOk(p, ok)
+	p = MustBeOK(p, ok)
 	p.Length = &n
 	m.Payload.Variant = p
 	return m
@@ -81,9 +82,9 @@ func withLength(m icd.Message, n uint16) icd.Message {
 func withStartBit(m icd.Message, bit uint16) icd.Message {
 	GinkgoHelper()
 	p, ok := m.Payload.Variant.(icd.BinaryPayload)
-	p = MustBeOk(p, ok)
+	p = MustBeOK(p, ok)
 	f, ok := p.Fields[0].Variant.(icd.UnsignedBinaryField)
-	f = MustBeOk(f, ok)
+	f = MustBeOK(f, ok)
 	f.StartBit = bit
 	p.Fields = []icd.BinaryField{{Variant: f}}
 	m.Payload.Variant = p
@@ -122,7 +123,7 @@ var _ = Describe("Service", func() {
 	)
 
 	// createBus creates b on the embedded rack under the name name, and returns its
-	// key.
+	// key. The bus gives the name up after the spec, so each spec can use it.
 	createBus := func(ctx context.Context, name string, b canbus.Bus) canbus.Key {
 		GinkgoHelper()
 		b.Name = name
@@ -132,6 +133,11 @@ var _ = Describe("Service", func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Buses.NewWriter(tx).Create(ctx, &b)
 		})).To(Succeed())
+		DeferCleanup(func(ctx SpecContext) {
+			b.Name = uuid.New().String()
+			Expect(gorp.WrapWriter[canbus.Key, *canbus.Bus](db).Set(ctx, &b)).
+				To(Succeed())
+		})
 		return b.Key
 	}
 
@@ -140,7 +146,7 @@ var _ = Describe("Service", func() {
 		GinkgoHelper()
 		ic := icd.ICD{Name: name, Messages: msgs}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return icdSvc.NewWriter(tx).Create(ctx, &ic)
+			return icdtestutil.Create(ctx, tx, icdSvc, &ic)
 		})).To(Succeed())
 		return ic
 	}
@@ -240,7 +246,7 @@ var _ = Describe("Service", func() {
 			"device": dev,
 			"targets": lo.Map(msgs, func(m icd.Message, i int) any {
 				payload, ok := m.Payload.Variant.(icd.BinaryPayload)
-				value := MustBeOk(payload, ok).Fields[0]
+				value := MustBeOK(payload, ok).Fields[0]
 				return map[string]any{
 					"icd": ic.Key,
 					"message": map[string]any{
@@ -326,8 +332,16 @@ var _ = Describe("Service", func() {
 		})
 
 		It("Should save J1939 messages and fast packets", func(ctx SpecContext) {
-			MustSucceed(tasks.Create(ctx, svc.Read, readConfig(
+			key := MustSucceed(tasks.Create(ctx, svc.Read, readConfig(
 				classic, entry(vessel, faults, position),
+			)))
+			entries, ok := MustSucceed(svc.Read.Read(ctx, db, key))["entries"].([]any)
+			Expect(MustBeOK(entries, ok)).To(HaveExactElements(And(
+				HaveKeyWithValue("icd", vessel.Key.String()),
+				HaveKeyWithValue("messages", HaveExactElements(
+					HaveKeyWithValue("message", faults.Key.String()),
+					HaveKeyWithValue("message", position.Key.String()),
+				)),
 			)))
 		})
 
@@ -337,9 +351,11 @@ var _ = Describe("Service", func() {
 			e := starting(asking(entry(queries, reply), query), query)
 			key := MustSucceed(tasks.Create(ctx, svc.Read, readConfig(classic, e)))
 			entries, ok := MustSucceed(svc.Read.Read(ctx, db, key))["entries"].([]any)
-			saved, ok := MustBeOk(entries, ok)[0].(map[string]any)
-			Expect(MustBeOk(saved, ok)["requests"]).To(HaveLen(1))
-			Expect(saved["start_request"]).ToNot(BeNil())
+			saved, ok := MustBeOK(entries, ok)[0].(map[string]any)
+			Expect(MustBeOK(saved, ok)["requests"]).To(HaveLen(1))
+			Expect(
+				saved["start_request"],
+			).To(HaveKeyWithValue("message", query.Key.String()))
 		})
 
 		It("Should skip a disabled entry", func(ctx SpecContext) {
@@ -357,7 +373,7 @@ var _ = Describe("Service", func() {
 			e["messages"] = []any{map[string]any{
 				"message": speed.Key,
 				"bindings": []any{map[string]any{
-					"field":   MustBeOk(p, ok).Fields[0].Base().Key,
+					"field":   MustBeOK(p, ok).Fields[0].Base().Key,
 					"channel": commands[0],
 				}},
 			}}
@@ -453,7 +469,7 @@ var _ = Describe("Service", func() {
 				return map[string]any{
 					"message": m.Key,
 					"bindings": []any{map[string]any{
-						"field":   MustBeOk(payload, ok).Fields[0].Base().Key,
+						"field":   MustBeOK(payload, ok).Fields[0].Base().Key,
 						"channel": commands[i],
 					}},
 				}
@@ -709,7 +725,7 @@ var _ = Describe("Service", func() {
 				targets := func(msgs ...icd.Message) []any {
 					GinkgoHelper()
 					t, ok := writeConfig(classic, engine, msgs...)["targets"].([]any)
-					return MustBeOk(t, ok)
+					return MustBeOK(t, ok)
 				}
 				BeforeEach(func(ctx SpecContext) {
 					key = MustSucceed(tasks.Create(
@@ -722,7 +738,7 @@ var _ = Describe("Service", func() {
 					"Should accept a save that keeps the problem",
 					func(ctx SpecContext) {
 						t, ok := targets(speed)[0].(map[string]any)
-						MustBeOk(t, ok)["period"] = 100 * telem.Millisecond
+						MustBeOK(t, ok)["period"] = 100 * telem.Millisecond
 						MustSucceed2(
 							svc.Write.Edit(ctx, db, key, "", setList("targets", t)),
 						)
@@ -788,44 +804,51 @@ var _ = Describe("Service", func() {
 	})
 })
 
+// openDevices opens a service on the services of the suite. Its read store comes first,
+// then its write store.
+func openDevices(ctx context.Context) bustestutil.Devices {
+	GinkgoHelper()
+	svc := MustOpen(can.OpenService(ctx, can.ServiceConfig{
+		DB:      services.DB,
+		Channel: services.Channel,
+		ICD:     services.ICD,
+		Status:  services.Status,
+	}))
+	return bustestutil.Devices{
+		Services: services,
+		Stores:   []config.Store{svc.Read, svc.Write},
+		Create: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			key uuid.UUID,
+			rack rack.Key,
+		) error {
+			d := canbus.Bus{
+				Key:  key,
+				Rack: rack,
+				Name: "Bus " + key.String(),
+				Adapter: canbus.Adapter{
+					Variant: canbus.SocketcanAdapter{Interface: "can0"},
+				},
+				Bitrate: 500000,
+			}
+			return svc.Buses.NewWriter(tx).Create(ctx, &d)
+		},
+		Set: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			key uuid.UUID,
+			set patch.Set,
+		) error {
+			act := canbus.NewSetAction(canbus.SetPayload(set))
+			return svc.Buses.NewWriter(tx).Apply(ctx, key, act)
+		},
+	}
+}
+
 var _ = bustestutil.DescribeDeviceEdits(
-	func(ctx context.Context) bustestutil.Devices {
-		svc := MustOpen(can.OpenService(ctx, can.ServiceConfig{
-			DB:      services.DB,
-			Channel: services.Channel,
-			ICD:     services.ICD,
-			Status:  services.Status,
-		}))
-		return bustestutil.Devices{
-			Services: services,
-			Stores:   []config.Store{svc.Read, svc.Write},
-			Create: func(
-				ctx context.Context,
-				tx gorp.Tx,
-				key uuid.UUID,
-				rack rack.Key,
-			) error {
-				d := canbus.Bus{
-					Key:  key,
-					Rack: rack,
-					Name: "Bus",
-					Adapter: canbus.Adapter{
-						Variant: canbus.SocketcanAdapter{Interface: "can0"},
-					},
-					Bitrate: 500000,
-				}
-				return svc.Buses.NewWriter(tx).Create(ctx, &d)
-			},
-			Set: func(
-				ctx context.Context,
-				tx gorp.Tx,
-				key uuid.UUID,
-				set patch.Set,
-			) error {
-				act := canbus.NewSetAction(canbus.SetPayload(set))
-				return svc.Buses.NewWriter(tx).Apply(ctx, key, act)
-			},
-		}
-	},
+	openDevices,
 	patch.Set{Path: []string{"bitrate"}, Value: 1000000},
 )
+
+var _ = bustestutil.DescribePoints(openDevices, canbus.ResourceID)

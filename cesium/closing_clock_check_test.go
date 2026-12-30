@@ -91,10 +91,11 @@ var _ = Describe(
 				)
 				clock := source.Clocks()[1]
 				store(source, telem.MultiFrame(
-					[]cesium.ChannelKey{clock, second, held},
+					[]cesium.ChannelKey{clock, second, source.Clocks()[0], held},
 					[]telem.Series{
 						telem.NewSeriesSecondsTSV(10, 11),
 						telem.NewSeriesV[int64](1, 2),
+						telem.NewSeriesSecondsTSV(10, 11),
 						telem.NewSeriesV[int64](1, 2),
 					},
 				))
@@ -108,7 +109,13 @@ var _ = Describe(
 						)
 					},
 				})
-				store(follower, telem.UnaryFrame(data, telem.NewSeriesV[int64](5, 6)))
+				store(follower, telem.MultiFrame(
+					[]cesium.ChannelKey{follower.Clocks()[0], data},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(10, 11),
+						telem.NewSeriesV[int64](5, 6),
+					},
+				))
 				closed := make(chan error, 1)
 				closeSource := func() { closed <- source.Close(ctx) }
 				if sourceCloses {

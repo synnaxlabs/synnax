@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Search } from "@/components/search";
 
@@ -42,6 +42,18 @@ describe("Results", () => {
     vi.unstubAllGlobals();
   });
 
+  it("should name the dialog around them", () => {
+    render(<Search.Search />);
+    fireEvent.click(screen.getByRole("button", { name: /Search/ }));
+    expect(screen.getByRole("dialog", { name: "Search the docs" })).toBeTruthy();
+  });
+
+  it("should name the search field", () => {
+    render(<Search.Search />);
+    fireEvent.click(screen.getByRole("button", { name: /Search/ }));
+    expect(screen.getByRole("textbox", { name: "Search" })).toBeTruthy();
+  });
+
   it("should keep the latest results when an older query answers last", async () => {
     const pending: ((titles: string[]) => void)[] = [];
     vi.stubGlobal(
@@ -71,6 +83,67 @@ describe("Results", () => {
       (el) => el.textContent,
     );
     expect(titles).toEqual(["newest"]);
+  });
+
+  describe("Enter before the search answers", () => {
+    const enterEarly = async () => {
+      await openWith([hit("older")]);
+      const opened: string[] = [];
+      const handleClick = (e: MouseEvent): void => {
+        const link = (e.target as Element).closest("a.search-result");
+        if (link == null) return;
+        e.preventDefault();
+        opened.push(link.querySelector(".search-result__title")!.textContent);
+      };
+      document.addEventListener("click", handleClick, { capture: true });
+      onTestFinished(() =>
+        document.removeEventListener("click", handleClick, { capture: true }),
+      );
+      const { promise, resolve, reject } = Promise.withResolvers<unknown>();
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(() => promise),
+      );
+      const input = document.querySelector<HTMLInputElement>(
+        ".search-results__content input",
+      )!;
+      await act(async () => fireEvent.change(input, { target: { value: "newer" } }));
+      const type = (value: string) => fireEvent.change(input, { target: { value } });
+      const enter = () => fireEvent.keyDown(input, { key: "Enter" });
+      enter();
+      expect(opened).toEqual([]);
+      return { opened, type, enter, resolve, reject };
+    };
+
+    it("should open the first result of the text once it arrives", async () => {
+      const { opened, resolve } = await enterEarly();
+      await act(async () => resolve({ json: async () => ({ hits: [hit("newer")] }) }));
+      expect(opened).toEqual(["newer"]);
+    });
+
+    it("should open only what the reader enters after the search fails", async () => {
+      vi.spyOn(console, "error").mockImplementationOnce(() => {});
+      const { opened, enter, reject } = await enterEarly();
+      await act(async () => reject(new Error("offline")));
+      expect(opened).toEqual([]);
+      enter();
+      expect(opened).toEqual(["older"]);
+    });
+
+    it("should open the result of a text typed right after a failure", async () => {
+      vi.spyOn(console, "error").mockImplementationOnce(() => {});
+      const { opened, type, enter, reject } = await enterEarly();
+      await act(async () => reject(new Error("offline")));
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => ({ json: async () => ({ hits: [hit("newest")] }) })),
+      );
+      await act(async () => {
+        type("newest");
+        enter();
+      });
+      expect(opened).toEqual(["newest"]);
+    });
   });
 
   describe("logos", () => {

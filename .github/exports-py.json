@@ -2,8 +2,8 @@
   "pending": [
     {
       "module": "x.validate",
-      "name": "increasing",
-      "caller": "https://github.com/synnaxlabs/synnax/pull/8684"
+      "name": "max_bytes",
+      "caller": "types that Oracle writes for a max_bytes rule (oracle/plugin/py/types)"
     }
   ]
 }

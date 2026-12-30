@@ -33,6 +33,13 @@ type Pointer struct {
 	Samples uint32
 }
 
+// Holds reports whether a sample of p is at the alignment a.
+func (p Pointer) Holds(a telem.Alignment) bool {
+	return a.DomainIndex() == p.Alignment.DomainIndex() &&
+		a.SampleIndex() >= p.Alignment.SampleIndex() &&
+		a.SampleIndex()-p.Alignment.SampleIndex() < p.Samples
+}
+
 // StartAfter returns the start of the time range of p when prev is the pointer before
 // it in time order: the stamp after prev when p goes on with the samples of prev, and
 // First otherwise.
@@ -43,7 +50,8 @@ func (p Pointer) StartAfter(prev Pointer) telem.TimeStamp {
 	return p.First
 }
 
-// Segment is a file of samples of one key, with one data type and one clock.
+// Segment is a file of samples of one key, with one data type, one unit, and one
+// clock.
 type Segment struct {
 	// ID is the identity of the segment, from 1.
 	ID uint64
@@ -56,6 +64,9 @@ type Segment struct {
 	File uint16
 	// DataType is the data type code of the samples.
 	DataType uint8
+	// Unit is the key of the unit of the samples, or 0 for no unit. The state compares
+	// units and never reads their meaning.
+	Unit uint16
 	// Sealed is true when the segment never grows again.
 	Sealed bool
 	// Checked is true for a version 0 segment that has its check file, so that each of
@@ -69,8 +80,8 @@ type Segment struct {
 	// Part is the identity of a part that holds the record of the sealed segment as it
 	// is, or 0. A reader may read the pointers of the segment from that part.
 	Part uint64
-	// Kept is true for a clock segment whose stamps a try did not encode as
-	// progressions in half of its live bytes. It is then no candidate of encoding.
+	// Kept is true for a sealed raw segment that a try did not encode in few enough
+	// bytes. It is then no candidate of encoding.
 	Kept bool
 }
 
@@ -295,12 +306,21 @@ func (c *Channel) At(i int) (Range, bool) {
 	return r, true
 }
 
-// Follows reports whether p continues the stretch of prev.
-func (p Pointer) Follows(prev Pointer) bool { return prev.next() == p.Alignment }
+// follows reports whether p continues the stretch of prev.
+func (p Pointer) follows(prev Pointer) bool { return prev.next() == p.Alignment }
 
 // next returns the alignment of the sample after the last sample of p. A pointer at
 // that alignment goes on with p, and its time range starts at the stamp after p.
 func (p Pointer) next() telem.Alignment { return p.Alignment.AddSamples(p.Samples) }
+
+// joins reports whether p, a pointer of the segment of prev, comes after prev in time
+// with no sample gone between them: its bytes start where those of prev end, and so do
+// its samples, unless they start a stretch. The bytes alone do not tell, since a
+// rewrite closes the space of deleted samples.
+func (p Pointer) joins(prev Pointer) bool {
+	return p.Offset == prev.Offset+prev.Length && p.First > prev.Last &&
+		(p.follows(prev) || p.Alignment.SampleIndex() == 0)
+}
 
 // SearchGE returns the position in time order of the first pointer of c whose Last is
 // at or after t, or the number of pointers of c when there is none.
@@ -336,6 +356,12 @@ func after(order []ref, t telem.TimeStamp) int {
 		i++
 	}
 	return i
+}
+
+// MayHold reports whether part, the identity of a part, can hold a live record of the
+// key of c. It is false for a nil c.
+func (c *Channel) MayHold(part uint64) bool {
+	return c != nil && c.Oldest != 0 && c.Oldest <= part && part <= c.Newest
 }
 
 // pointer returns the segment and the pointer at position i of the order of c.
@@ -395,7 +421,8 @@ type Limits struct {
 	Segments uint64
 	// Alignments is the alignment number limit.
 	Alignments uint64
-	// Parts is the identity limit of part records. This package gives out no part yet.
+	// Parts is the identity limit of part records, which the checkpoint owner gives
+	// out.
 	Parts uint64
 }
 

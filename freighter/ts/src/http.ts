@@ -66,6 +66,7 @@ const UNREACHABLE_CODES = new Set([
   "ETIMEDOUT",
   "EPIPE",
   "UND_ERR_CONNECT_TIMEOUT",
+  "UND_ERR_PRX_CONN",
   "UND_ERR_SOCKET",
 ]);
 
@@ -74,8 +75,13 @@ const DENO_TCP_CONNECT_ERROR = "client error (Connect): tcp connect error";
 // Undici's ProxyAgent fails with this when the proxy cannot reach the target.
 const PROXY_TUNNEL_FAILURE = /^Proxy response \(50[234]\) !== 200 when HTTP Tunneling$/;
 
-// These codes come before the connection opens, so the request was never sent.
-const UNSENT_CODES = new Set(["ECONNREFUSED", "UND_ERR_CONNECT_TIMEOUT"]);
+// These codes come before the connection opens, so the request was never sent. Undici
+// gives UND_ERR_PRX_CONN when a proxy closes the connection before it opens the tunnel.
+const UNSENT_CODES = new Set([
+  "ECONNREFUSED",
+  "UND_ERR_CONNECT_TIMEOUT",
+  "UND_ERR_PRX_CONN",
+]);
 
 type CodedError = Error & { code?: unknown; errno?: unknown };
 
@@ -140,13 +146,13 @@ const isGoAwayRefusal = (err: unknown): boolean =>
 
 const BROWSER_CERTIFICATE_HINT =
   "The server may be down, may not use TLS, or the browser may not trust its " +
-  "certificate";
+  "certificate.";
 
-const BROWSER_PLAIN_HINT = "The server may be down, or it may use TLS";
+const BROWSER_PLAIN_HINT = "The server may be down, or it may use TLS.";
 
 const MIXED_CONTENT_HINT =
   "The page uses HTTPS, so the browser may block a connection without TLS. Connect " +
-  "with TLS, or load the page over HTTP";
+  "with TLS, or load the page over HTTP.";
 
 // Browsers let a page over HTTPS reach a loopback host without TLS.
 const LOOPBACK = /^(localhost|127(\.\d{1,3}){3}|\[?::1\]?)$|\.localhost$/i;
@@ -190,6 +196,39 @@ const sizeOf = (body: FetchInit["body"]): number | null => {
   return body.byteLength;
 };
 
+const refuseOversize = (size: number | null, url: url.URL): void => {
+  if (size == null || size <= REQUEST_SIZE_LIMIT) return;
+  throw new RequestTooLarge(
+    `[freighter] the request to ${url.toString()} has ${size} bytes, and the ` +
+      `client sends at most ${REQUEST_SIZE_LIMIT}`,
+    { size, limit: REQUEST_SIZE_LIMIT },
+  );
+};
+
+// A character can take three bytes, and estimateSize counts one.
+const ESTIMATE_LIMIT = REQUEST_SIZE_LIMIT / 4;
+
+// estimateSize adds up about the characters of value as JSON, without encoding it. It
+// stops soon after the sum passes ESTIMATE_LIMIT.
+const estimateSize = (value: unknown): number => {
+  if (typeof value === "string") return value.length + 2;
+  if (typeof value !== "object" || value === null) return 4;
+  if (ArrayBuffer.isView(value)) return value.byteLength;
+  let size = 2;
+  if (Array.isArray(value))
+    for (const item of value) {
+      size += estimateSize(item) + 1;
+      if (size > ESTIMATE_LIMIT) break;
+    }
+  else
+    for (const [key, item] of Object.entries(value)) {
+      if (item === undefined) continue;
+      size += key.length + estimateSize(item) + 4;
+      if (size > ESTIMATE_LIMIT) break;
+    }
+  return size;
+};
+
 const DEFAULT_TIMEOUT = TimeSpan.seconds(60);
 
 // Browser and Node.js timers fire at once past a signed 32-bit count of milliseconds.
@@ -227,7 +266,7 @@ const appendQueryParams = (
 
 /* * Reports whether this engine implements streaming request bodies. */
 const detectRequestStreams = (): boolean => {
-  let duplexRead = false;
+  let duplexRead = false as boolean;
   try {
     const request = new Request("http://request.streams.probe", {
       method: "POST",
@@ -253,7 +292,8 @@ const isStream = (body: unknown): body is ReadableStream<Uint8Array> =>
   typeof ReadableStream !== "undefined" && body instanceof ReadableStream;
 
 // The Response of React Native has no body stream.
-const responseStreams = (): boolean => "body" in Response.prototype;
+const responseStreams = (): boolean =>
+  "body" in (Response.prototype as Partial<Response>);
 
 const readAll = async (
   stream: ReadableStream<Uint8Array>,
@@ -367,7 +407,7 @@ export class HTTPClient
     params: Record<string, string> = {},
     onResponseError?: (error: Error) => void,
   ): Promise<z.infer<RS>> {
-    let res: z.infer<RS> | null = null;
+    let res = null as z.infer<RS> | null;
     const url = this.endpoint.child(target);
     await this.executeMiddleware(
       { ...this.context(url), params: { ...params } },
@@ -396,10 +436,9 @@ export class HTTPClient
           );
         }
         if (httpRes.ok) {
-          if (resSchema != null)
-            res = this.encoder.decode<RS>(data, resSchema, {
-              label: `${target} response`,
-            });
+          res = this.encoder.decode<RS>(data, resSchema, {
+            label: `${target} response`,
+          });
           return outCtx;
         }
         throw this.decodeError(data, httpRes, ctx.target, onResponseError);
@@ -409,13 +448,23 @@ export class HTTPClient
     return res;
   }
 
+  checkSize<RQ extends z.ZodType>(
+    target: string,
+    req: z.input<RQ> | z.infer<RQ>,
+    reqSchema: RQ,
+  ): void {
+    if (estimateSize(req) <= ESTIMATE_LIMIT) return;
+    const { byteLength } = this.encoder.encode(req, reqSchema);
+    refuseOversize(byteLength, this.endpoint.child(target));
+  }
+
   async upload<RS extends z.ZodType, P extends z.ZodType = z.ZodType>(
     target: string,
     body: UploadBody,
     options: FileOptions<P>,
     resSchema: RS,
   ): Promise<z.infer<RS>> {
-    let res: z.infer<RS> | null = null;
+    let res = null as z.infer<RS> | null;
     const url = this.endpoint.child(target);
     await this.executeMiddleware(
       this.context(url),
@@ -457,7 +506,7 @@ export class HTTPClient
     reqSchema: RQ,
     options: FileOptions<P>,
   ): Promise<ReadableStream<Uint8Array>> {
-    let stream: ReadableStream<Uint8Array> | null = null;
+    let stream = null as ReadableStream<Uint8Array> | null;
     const url = this.endpoint.child(target);
     await this.executeMiddleware(
       this.context(url),
@@ -530,13 +579,7 @@ export class HTTPClient
         throw await cast(e, false);
       }
     };
-    const size = sizeOf(request.body);
-    if (size != null && size > REQUEST_SIZE_LIMIT)
-      throw new RequestTooLarge(
-        `[freighter] the request to ${url.toString()} has ${size} bytes, and the ` +
-          `client sends at most ${REQUEST_SIZE_LIMIT}`,
-        { size, limit: REQUEST_SIZE_LIMIT },
-      );
+    refuseOversize(sizeOf(request.body), url);
     const res = await send(!isStream(request.body));
     // The connection can fail after the headers arrive, while the body is read.
     return {

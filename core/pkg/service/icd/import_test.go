@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/x/errors"
 	xhttp "github.com/synnaxlabs/x/http"
 	"github.com/synnaxlabs/x/query"
@@ -136,10 +137,16 @@ func fuzzImport(f *testing.F, format icd.ImportFormat) func(*testing.T, []byte) 
 		f.Fatal(err)
 	}
 	closeOnCleanup(enums)
+	scales, err := scale.OpenService(f.Context(), scale.ServiceConfig{DB: db})
+	if err != nil {
+		f.Fatal(err)
+	}
+	closeOnCleanup(scales)
 	s, err := icd.OpenService(f.Context(), icd.ServiceConfig{
 		DB:          db,
 		ImEx:        imex.NewService(),
 		Enumeration: enums,
+		Scale:       scales,
 	})
 	if err != nil {
 		f.Fatal(err)
@@ -225,6 +232,34 @@ var _ = Describe("Import", func() {
 		},
 		Entry("value tables", "basic"),
 		Entry("multiplexor references", "extended_multiplexed"),
+	)
+
+	It("Should keep the field identifier on its field when a file is imported again",
+		func(ctx SpecContext) {
+			data := xtceDoc(xtceTypes + `
+<ParameterSet><Parameter name="APID" parameterTypeRef="U8"/></ParameterSet>
+<ContainerSet>
+  <SequenceContainer name="Header" abstract="true">
+    <EntryList><ParameterRefEntry parameterRef="APID"/></EntryList>
+  </SequenceContainer>
+  <SequenceContainer name="Leaf">
+    <EntryList/>
+    <BaseContainer containerRef="Header">
+      <RestrictionCriteria><Comparison parameterRef="APID" value="5"/></RestrictionCriteria>
+    </BaseContainer>
+  </SequenceContainer>
+</ContainerSet>`)
+			first := MustSucceed(
+				importICD(ctx, ic.Key, icd.ImportFormatXTCE, string(data)),
+			)
+			second := MustSucceed(
+				importICD(ctx, ic.Key, icd.ImportFormatXTCE, string(data)),
+			)
+			name, value := identifierOf(messageNamed(second.Messages, "Leaf"))
+			Expect(name).To(Equal("APID"))
+			Expect(value).To(Equal(unsignedRaw(5)))
+			Expect(second).To(Equal(first))
+		},
 	)
 
 	It("Should keep a key for each field that repeats a name", func(

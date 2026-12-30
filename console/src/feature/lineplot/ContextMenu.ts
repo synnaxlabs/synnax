@@ -19,7 +19,7 @@ export const ContextMenu = Vis.createContextMenu({
   typeName: "Line plot",
   icon: "LinePlot",
   resourceID: lineplot.resourceID,
-  retrieve: async (client, key) => await client.lineplots.retrieve(key),
+  retrieve: async (client, key) => await client.linePlots.retrieve(key),
   useResultMultiple: LinePlot.useResultMultiple,
   useDelete: LinePlot.useDelete,
   remove: Session.LinePlot.remove,

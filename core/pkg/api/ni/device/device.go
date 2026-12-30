@@ -77,6 +77,9 @@ type (
 		// DispatchKey is stamped onto the create broadcasts so the sender skips its
 		// echo.
 		DispatchKey string `json:"dispatch_key"`
+		// RenameIfTaken gives a device whose name is taken the first free number, such
+		// as "PLC (1)". Without it, a taken name fails the create.
+		RenameIfTaken bool `json:"rename_if_taken"`
 	}
 	// CreateResponse carries the created devices with their keys.
 	CreateResponse struct {
@@ -130,7 +133,9 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	w := s.cfg.Device.NewWriter(tx).WithDispatchKey(req.DispatchKey)
+	w := s.cfg.Device.NewWriter(tx).
+		WithDispatchKey(req.DispatchKey).
+		WithRenameIfTaken(req.RenameIfTaken)
 	for i := range req.Devices {
 		req.Devices[i].Status = nil
 		if err := w.Create(ctx, &req.Devices[i]); err != nil {
@@ -184,8 +189,9 @@ func (s *Service) Retrieve(
 // DispatchRequest carries an action sequence to apply to one device.
 type DispatchRequest = actions.DispatchRequest[device.Key, device.Action]
 
-// DispatchResponse is the response to a dispatch. Its actions are always empty, as
-// the Core adds none.
+// DispatchResponse is the response to a dispatch. Its actions are always empty: the
+// Core broadcasts each action that it adds, such as the project of a new chassis, and
+// does not return it.
 type DispatchResponse = actions.DispatchResponse[device.Action]
 
 // Dispatch applies the action sequence to the device atomically. Subscribers to
@@ -215,4 +221,28 @@ func (s *Service) Delete(
 	req DeleteRequest,
 ) (struct{}, error) {
 	return struct{}{}, s.cfg.Device.NewWriter(tx).Delete(ctx, req.Keys...)
+}
+
+// ReplaceRequest carries a device and the device that takes over its hardware.
+type ReplaceRequest struct {
+	// Key selects the device that keeps its name, tasks, and channels.
+	Key device.Key `json:"key"`
+	// Replacement selects the device whose hardware moves to the first one. The Core
+	// deletes it.
+	Replacement device.Key `json:"replacement"`
+}
+
+// Named returns both devices, since a refusal gives their names and models.
+func (r ReplaceRequest) Named() []resource.ID {
+	return []resource.ID{device.ResourceID(r.Key), device.ResourceID(r.Replacement)}
+}
+
+// Replace gives a device the hardware of another device of the same model, then deletes
+// the other one.
+func (s *Service) Replace(
+	ctx context.Context,
+	tx gorp.Tx,
+	req ReplaceRequest,
+) (struct{}, error) {
+	return struct{}{}, s.cfg.Device.NewWriter(tx).Replace(ctx, req.Key, req.Replacement)
 }

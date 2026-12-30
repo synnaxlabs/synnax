@@ -7,7 +7,7 @@
   [RFC 0079 - Kafka integration](0079-kafka-integration.md),
   [RFC 0100 - Gorp references](0100-gorp-references.md),
   [RFC 0103 - Strongly typed task fields](0103-typed-task-fields.md),
-  [RFC 0131 - WebSocket integration](0131-websocket-integration.md),
+  [RFC 0140 - WebSocket integration](0140-websocket-integration.md),
   [PR #4417 - SY-4970: Add a general-purpose ICD service, clients, and Console editor](https://github.com/synnaxlabs/synnax/pull/4417)
 
 ## 0 Summary
@@ -139,7 +139,7 @@ with its request, so an HTTP task waits the server's `timeout` instead. A read e
 also name a start request, the message the device must receive once each time the
 connection opens before it sends, such as a subscribe message. The task sends it after
 each open and each task start, before any other request, in the framing of the ICD (RFC
-0131 §3.0). Phase 35 builds this for bus tasks.
+0140 §3.0). Phase 35 builds this for bus tasks.
 
 Phase 36 builds requests for HTTP. An HTTP read endpoint sends one request at the rate
 of its task, where a bus entry gives each request a rate. Its `request` is a write
@@ -502,4 +502,4 @@ real adapter (§6.16).
     revised 2026-12-21): A device that waits for a start or subscribe command gets a
     start request on the read entry. Its bytes are an ICD message, by decision 17, and
     the entry chooses to send it. A message on the device was rejected, because it would
-    go out while no read task runs (RFC 0131 decision 1).
+    go out while no read task runs (RFC 0140 decision 1).
