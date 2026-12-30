@@ -8,8 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import { context } from "@synnaxlabs/lyra/context";
-import type { state } from "@synnaxlabs/x";
-import { type PropsWithChildren, type ReactElement, useMemo, useState } from "react";
+import { errors, type state } from "@synnaxlabs/x";
+import { type PropsWithChildren, type ReactElement, useState } from "react";
 
 import { Core } from "@/platform/core";
 
@@ -31,14 +31,16 @@ export { useNotice };
 
 export const NoticeProvider = ({ children }: PropsWithChildren): ReactElement => {
   const [notice, setNotice] = useState<Notice | null>(null);
-  const value = useMemo<Value>(() => [notice, setNotice], [notice]);
-  return <Context value={value}>{children}</Context>;
+  return <Context value={[notice, setNotice]}>{children}</Context>;
 };
 
 /** Says why a provider login ended, or null for an error that has no such text. */
 export const providerNotice = (error: unknown): Notice | null => {
   if (Core.UnfinishedLoginError.matches(error))
-    return { variant: "warning", message: `${error.message} Log in again.` };
+    return {
+      variant: "warning",
+      message: `${errors.fromUnknown(error).message} Log in again.`,
+    };
   const message = Core.providerRefusal(error);
   return message == null ? null : { variant: "error", message };
 };

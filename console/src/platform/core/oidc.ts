@@ -102,7 +102,10 @@ class RefusedLoginError extends errors.createTyped("console.oidc.refused") {}
  */
 export const providerRefusal = (error: unknown): string | undefined => {
   if (RefusedLoginError.matches(error))
-    return `${error.message} Log in again, or ask your administrator for help.`;
+    return (
+      `${errors.fromUnknown(error).message} Log in again, or ask your administrator ` +
+      "for help."
+    );
   if (ProviderRefusedError.matches(error))
     return (
       "The provider refused the login. Log in again. If it fails again, ask your " +
@@ -245,8 +248,13 @@ export const redeemInviteWithPassword = async (
  * @param signal - Ends the login once aborted, with its abort reason: it then sends
  * nothing more to the Core and saves no token.
  * @throws {UnfinishedLoginError} when the person cancels or the provider denies access.
- * @throws {Error} when the person does not finish within five minutes, the provider
- * returns another error, or the Core rejects the code.
+ * @throws {RefusedLoginError} when the provider returns another error.
+ * @throws {ProviderRefusedError} when the provider refuses the code or its ID token is
+ * not valid.
+ * @throws {AccountUnlinkedError} when no user is linked to the account and there is no
+ * invite code.
+ * @throws {Error} when the person does not finish within five minutes, or the Core
+ * refuses the invite code.
  */
 export const logInDesktop = async (
   core: Pick<Session.Core.Core, "key"> & Session.Core.Reach,
