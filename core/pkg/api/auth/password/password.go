@@ -121,9 +121,8 @@ type CreateRequest struct {
 
 // PrepareCreate hashes the password that Create stores. It returns a validation error
 // when the password method is off or the subject is not a user, an error wrapping
-// access.ErrDenied when the caller cannot create and update another user,
-// [auth.ErrPasswordExists] when the user already has a password, and [auth.ErrBusy]
-// when too many hashes run at once.
+// access.ErrDenied when the caller cannot create and update another user, and
+// [auth.ErrPasswordExists] when the user already has a password.
 func (s *Service) PrepareCreate(
 	ctx context.Context,
 	req CreateRequest,
@@ -243,8 +242,8 @@ type SetResponse struct {
 // another's. It returns [auth.ErrInvalidCredentials] for a wrong current password,
 // access.ErrDenied when the caller cannot update the user, a validation error when the
 // password method is off or the subject is not a user, [auth.ErrBusy] when too many
-// hashes run at once, and an error wrapping query.ErrNotFound when the caller has no
-// password.
+// checks run at once to check the current password, and an error wrapping
+// query.ErrNotFound when the caller has no password.
 func (s *Service) PrepareSet(
 	ctx context.Context,
 	req SetRequest,
