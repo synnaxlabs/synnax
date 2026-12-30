@@ -65,6 +65,7 @@ export const TYPES = [
   "scale",
   "git_remote",
   "retention_rule",
+  "text_style",
 ] as const;
 const typeZSchema = z.enum(TYPES);
 type TypeZSchema = typeof typeZSchema;

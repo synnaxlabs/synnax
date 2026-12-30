@@ -114,6 +114,8 @@ const (
 	TypeGitRemote Type = v0.TypeGitRemote
 	// TypeRetentionRule identifies a retention rule.
 	TypeRetentionRule Type = v0.TypeRetentionRule
+	// TypeTextStyle identifies a text style.
+	TypeTextStyle Type = v0.TypeTextStyle
 )
 
 // ID is a unique identifier for a Resource. An example:

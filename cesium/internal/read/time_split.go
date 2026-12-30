@@ -111,9 +111,9 @@ func (s *TimeSplit) count(i int, size telem.Size) telem.Size {
 	return size
 }
 
-// Left returns the offset after the last sample of pointers outside the counted time
+// LeftEnd returns the offset after the last sample of pointers outside the counted time
 // ranges, or zero when they hold each sample.
-func (s *TimeSplit) Left(pointers state.Pointers) int64 {
+func (s *TimeSplit) LeftEnd(pointers state.Pointers) int64 {
 	for i := pointers.Len() - 1; i >= 0; i-- {
 		p := pointers.At(i)
 		last := s.after(p.Last)

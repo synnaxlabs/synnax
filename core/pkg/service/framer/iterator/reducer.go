@@ -515,7 +515,7 @@ func (r *reducer) wait(
 	if (continues || (sameClock && !w.own)) && prev.timed == w.timed &&
 		prev.values.tail != nil && w.values.head != nil &&
 		prev.values.tail.Start() == w.values.head.Start() &&
-		prev.values.DataType == w.values.DataType {
+		prev.values.DataType == w.values.DataType && prev.values.Unit == w.values.Unit {
 		whole := prev.values.absorb(&w.values)
 		if w.timed {
 			prev.stamps.absorb(&w.stamps)

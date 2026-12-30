@@ -372,6 +372,86 @@ var _ = Describe("MigrateNodeConfig", func() {
 		),
 	)
 
+	DescribeTable("Should raise only a staleness timeout that is the old default",
+		func(ctx SpecContext, old func(telem.TimeSpan) v13.NodeConfigVariant) {
+			timeout := func(stored telem.TimeSpan) any {
+				GinkgoHelper()
+				out := MustSucceed(v14.MigrateNodeConfig(
+					ctx, v13.NodeConfig{Variant: old(stored)},
+				))
+				return reflect.ValueOf(out.Variant).
+					FieldByName("StalenessTimeout").Interface()
+			}
+			Expect(timeout(5 * telem.Second)).To(Equal(30 * telem.Second))
+			Expect(timeout(10 * telem.Second)).To(Equal(10 * telem.Second))
+		},
+		Entry("a toggle", func(t telem.TimeSpan) v13.NodeConfigVariant {
+			c := defaults.Fill(v13.PumpNodeConfig{})
+			c.StalenessTimeout = t
+			return c
+		}),
+		Entry("a solenoid valve", func(t telem.TimeSpan) v13.NodeConfigVariant {
+			c := defaults.Fill(v13.SolenoidValveNodeConfig{})
+			c.StalenessTimeout = t
+			return c
+		}),
+		Entry("a custom actuator", func(t telem.TimeSpan) v13.NodeConfigVariant {
+			c := defaults.Fill(v13.CustomActuatorNodeConfig{})
+			c.StalenessTimeout = t
+			return c
+		}),
+		Entry("a light", func(t telem.TimeSpan) v13.NodeConfigVariant {
+			c := defaults.Fill(v13.LightNodeConfig{})
+			c.StalenessTimeout = t
+			return c
+		}),
+		Entry("a value", func(t telem.TimeSpan) v13.NodeConfigVariant {
+			c := defaults.Fill(v13.ValueNodeConfig{})
+			c.StalenessTimeout = t
+			return c
+		}),
+		Entry("a string display", func(t telem.TimeSpan) v13.NodeConfigVariant {
+			c := defaults.Fill(v13.StringDisplayNodeConfig{})
+			c.StalenessTimeout = t
+			return c
+		}),
+		Entry("a state indicator", func(t telem.TimeSpan) v13.NodeConfigVariant {
+			c := defaults.Fill(v13.StateIndicatorNodeConfig{})
+			c.StalenessTimeout = t
+			return c
+		}),
+		Entry("an input", func(t telem.TimeSpan) v13.NodeConfigVariant {
+			c := defaults.Fill(v13.InputNodeConfig{})
+			c.StalenessTimeout = t
+			return c
+		}),
+		Entry("a select", func(t telem.TimeSpan) v13.NodeConfigVariant {
+			c := defaults.Fill(v13.SelectNodeConfig{})
+			c.StalenessTimeout = t
+			return c
+		}),
+		Entry("a setpoint", func(t telem.TimeSpan) v13.NodeConfigVariant {
+			c := defaults.Fill(v13.SetpointNodeConfig{})
+			c.StalenessTimeout = t
+			return c
+		}),
+		Entry("a gauge", func(t telem.TimeSpan) v13.NodeConfigVariant {
+			c := defaults.Fill(v13.GaugeNodeConfig{})
+			c.StalenessTimeout = t
+			return c
+		}),
+		Entry("a tank", func(t telem.TimeSpan) v13.NodeConfigVariant {
+			c := defaults.Fill(v13.TankNodeConfig{})
+			c.StalenessTimeout = t
+			return c
+		}),
+		Entry("a scale", func(t telem.TimeSpan) v13.NodeConfigVariant {
+			c := defaults.Fill(v13.ScaleNodeConfig{})
+			c.StalenessTimeout = t
+			return c
+		}),
+	)
+
 	It("Should keep the ends of gauge and tank bounds", func(ctx SpecContext) {
 		b := spatial.Bounds{Lower: 5, Upper: -5}
 		want := spatial.Endpoints{Lower: 5, Upper: -5}
@@ -467,7 +547,7 @@ var _ = Describe("MigrateSegmentedEdgeConfig", func() {
 				),
 			)
 			Expect(out.States).To(BeEmpty())
-			Expect(out.StalenessTimeout).To(Equal(5 * telem.Second))
+			Expect(out.StalenessTimeout).To(Equal(30 * telem.Second))
 			Expect(out.Validate()).To(Succeed())
 		},
 	)

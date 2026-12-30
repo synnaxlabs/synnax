@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { table } from "@synnaxlabs/client";
-import { box, type dimensions, type direction, math, xy } from "@synnaxlabs/x";
+import { type dimensions, type direction, math, type xy } from "@synnaxlabs/x";
 
 /** A row or a column. */
 export interface Sized {
@@ -57,15 +57,6 @@ export const rectOf = (
     height: offsetOf(sizes.y, end.y + 1) - top,
   };
 };
-
-/**
- * @returns where a pointer is, from the first cell of a table, in px.
- * @param el - The table element. It is measured on each call, so a scroll during a drag
- * does not matter.
- * @param inset - The size of the strips with the letters and the numbers, in px.
- */
-export const pointIn = (el: HTMLElement, inset: number, pointer: xy.Crude): xy.XY =>
-  xy.sub(xy.sub(pointer, box.topLeft(box.construct(el))), inset);
 
 /** The width in px that a cell in a column needs. */
 export interface Need {

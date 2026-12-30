@@ -9,11 +9,16 @@
 
 import "@/lineplot/Axis.css";
 
+import {
+  type color as clientColor,
+  lineplot as clientLineplot,
+  type text,
+} from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { useUniqueKey } from "@synnaxlabs/lyra/hooks";
 import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
-import { Text } from "@synnaxlabs/lyra/text";
-import { direction, type text } from "@synnaxlabs/x";
+import { Text as Base } from "@synnaxlabs/lyra/text";
+import { direction } from "@synnaxlabs/x";
 import {
   type FC,
   type MouseEvent,
@@ -27,15 +32,20 @@ import { Aether } from "@/aether";
 import { CSS } from "@/css";
 import { lineplot } from "@/lineplot/aether";
 import { useContext, useGridEntry } from "@/lineplot/Frame";
+import { Text } from "@/text";
+
+const DEFAULT_LABEL_STYLE = clientLineplot.yAxisZ.shape.labelStyle.parse(undefined);
 
 export interface AxisProps
   extends
     PropsWithChildren,
-    Omit<z.input<typeof lineplot.xAxisStateZ>, "position">,
+    Omit<z.input<typeof lineplot.xAxisStateZ>, "position" | "labelLook">,
     Omit<Flex.BoxProps, "color">,
     Aether.ComponentProps {
   label?: string;
-  labelLevel?: text.Level;
+  labelStyle?: text.Ref;
+  /** The color of the label. Absent takes the color of the style, or of the theme. */
+  labelColor?: clientColor.Ref;
   labelDirection?: direction.Direction;
   onLabelChange?: (label: string) => void;
 }
@@ -49,7 +59,8 @@ export const axisFactory = (dir: direction.Direction): FC<AxisProps> => {
     children,
     location = defaultLocation,
     label = "",
-    labelLevel = "small",
+    labelStyle = DEFAULT_LABEL_STYLE,
+    labelColor,
     labelDirection = dir,
     onLabelChange,
     color,
@@ -66,6 +77,8 @@ export const axisFactory = (dir: direction.Direction): FC<AxisProps> => {
   }: AxisProps): ReactElement => {
     const showLabel = (label?.length ?? 0) > 0;
     const cKey = useUniqueKey(aetherKey);
+    const labelLook = Text.useLook(labelStyle, labelColor);
+    const labelProps = Text.usePageProps(labelLook);
 
     const aetherProps = useMemoDeepEqual({
       location,
@@ -74,7 +87,7 @@ export const axisFactory = (dir: direction.Direction): FC<AxisProps> => {
       bounds,
       axisKey,
       label,
-      labelLevel,
+      labelLook,
       labelDirection,
       tickSpacing,
       manualBounds,
@@ -125,11 +138,11 @@ export const axisFactory = (dir: direction.Direction): FC<AxisProps> => {
           {...rest}
         >
           {showLabel && (
-            <Text.MaybeEditable
+            <Base.MaybeEditable
               className={CSS.cls(CSS.BE("axis", "label"), CSS.dir(labelDirection))}
               value={label}
               onChange={onLabelChange}
-              level={labelLevel}
+              {...labelProps}
             />
           )}
         </Flex.Box>

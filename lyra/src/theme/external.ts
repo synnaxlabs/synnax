@@ -8,4 +8,5 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/theme/fontString";
+export * from "@/theme/lineHeight";
 export * from "@/theme/theme";
