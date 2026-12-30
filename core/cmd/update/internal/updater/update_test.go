@@ -474,6 +474,17 @@ var _ = Describe("Update", func() {
 			))
 		})
 
+		It("Should keep no binary when it cannot show the wait", func(ctx SpecContext) {
+			Expect(updater.New(h.cfg).Cancel()).To(Succeed())
+			// As above, no system can make this folder.
+			h.cfg.StateDir += strings.Repeat("e", 300)
+			Expect(from(ctx, true)).To(MatchError(
+				HavePrefix("failed to show the update in the management tool: "),
+			))
+			expectOld()
+			Expect(h.calls).To(BeEmpty())
+		})
+
 		It("Should install when nothing records", func(ctx SpecContext) {
 			Expect(resume(ctx, true)).To(Succeed())
 			Expect(h.calls).To(Equal([]string{"stop 0.60.0", "start 0.61.0"}))
