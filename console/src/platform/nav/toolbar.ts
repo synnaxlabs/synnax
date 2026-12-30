@@ -50,6 +50,7 @@ export const createCommand = ({ key, icon, name, keys }: Toolbar): Command.Comma
   Command.create({
     key: toggleCommand({ key }),
     name: `Toggle ${name} toolbar`,
+    aliases: ["show", "hide", "sidebar"],
     icon,
     keys,
   });
