@@ -396,8 +396,7 @@ func split(copies map[channel.Key]Copy) (
 	plain = make(map[channel.Key]writer.Copy, len(copies))
 	groups = make(map[setting]map[channel.Key]writer.Copy)
 	for key, c := range copies {
-		if c.Every == 1 || c.Aggregation == telem.AggregationDecimate ||
-			c.Aggregation == "" {
+		if c.Every == 1 || c.Aggregation == telem.AggregationDecimate {
 			plain[key] = c.Copy
 			continue
 		}

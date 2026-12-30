@@ -102,8 +102,7 @@ func (s *Service) Close() error { return s.Config.Close() }
 func (s *Service) Stores() []config.Store { return []config.Store{s.Config} }
 
 // checkEntry returns a validation error for each source with the item of an earlier
-// one,
-// with a folder of another type than channels, or with groups that cannot give two
+// one, with a folder of another type than channels, or with groups that cannot give two
 // extremes, and for each second pair of one project. A folder that does not exist
 // passes, since a delete of it leaves its source.
 func (s *Service) checkEntry(

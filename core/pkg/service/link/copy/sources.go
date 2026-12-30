@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/link/copy/reduce"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/set"
@@ -56,14 +57,13 @@ func aggregationOf(
 	switch {
 	case source.Every == 1:
 		return first, ""
-	case source.Aggregation == telem.AggregationAverage &&
-		(dt == telem.BooleanT || !telem.Reducible(dt)):
+	case source.Aggregation == first || reduce.Supports(source.Aggregation, dt):
+		return source.Aggregation, ""
+	case source.Aggregation == telem.AggregationAverage:
 		return first, " has no average, since its data type is " + string(dt) + "."
-	case source.Aggregation == telem.AggregationMinMax && !telem.Reducible(dt):
+	default:
 		return first, " has no minimum and maximum, since its data type is " +
 			string(dt) + "."
-	default:
-		return source.Aggregation, ""
 	}
 }
 

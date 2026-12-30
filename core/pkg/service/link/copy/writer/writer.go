@@ -269,7 +269,7 @@ func (w *Writer) pieces(fr framer.Frame) ([]*piece, error) {
 	var (
 		pieces []*piece
 		placed = make(map[place]*piece)
-		stamps = make(map[uint32][]telem.Series)
+		stamps = make(map[uint32]telem.MultiSeries)
 	)
 	for i, key := range fr.RawKeys() {
 		s := fr.RawSeriesAt(i)
@@ -280,9 +280,9 @@ func (w *Writer) pieces(fr framer.Frame) ([]*piece, error) {
 		p, ok := placed[at]
 		if !ok {
 			if _, read := stamps[s.Clock]; !read {
-				stamps[s.Clock] = fr.Get(channel.Key(s.Clock)).Series
+				stamps[s.Clock] = fr.Get(channel.Key(s.Clock))
 			}
-			own, held := stampsOf(stamps[s.Clock], s)
+			own, held := stamps[s.Clock].Within(at.bounds)
 			if !held {
 				return nil, errors.New("some samples came without their times")
 			}
@@ -300,21 +300,6 @@ func (w *Writer) pieces(fr framer.Frame) ([]*piece, error) {
 		return cmp.Compare(a.timeRange().Start, b.timeRange().Start)
 	})
 	return pieces, nil
-}
-
-// stampsOf returns the time of each sample of s, from the series of its clock.
-func stampsOf(clock []telem.Series, s telem.Series) (telem.Series, bool) {
-	want := s.AlignmentBounds()
-	for _, stamps := range clock {
-		held := stamps.AlignmentBounds()
-		if held.Lower > want.Lower || held.Upper < want.Upper {
-			continue
-		}
-		_, stamps = stamps.SplitAt(int64(want.Lower - held.Lower))
-		stamps, _ = stamps.SplitAt(s.Len())
-		return stamps, true
-	}
-	return telem.Series{}, false
 }
 
 func (p *piece) timeRange() telem.TimeRange {

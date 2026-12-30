@@ -12,9 +12,11 @@ package engine
 import (
 	"context"
 	"io"
+	"maps"
 	"slices"
 	"time"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/late"
@@ -59,7 +61,7 @@ func (s *liveSender) run(ctx context.Context) (err error) {
 	if err = s.scan(ctx); err != nil {
 		return err
 	}
-	if err = s.open(wCtx, s.State().Positions); err != nil {
+	if err = s.open(wCtx, lo.PickByKeys(s.State().Positions, s.keys)); err != nil {
 		return err
 	}
 	defer func() { err = errors.Combine(err, s.close()) }()
@@ -171,7 +173,7 @@ func (s *liveSender) close() error {
 	err := s.writer.Close()
 	s.owe(s.writer.Unanswered())
 	positions := s.writer.Positions()
-	s.update(func(st *State) { st.Positions = positions })
+	s.update(func(st *State) { maps.Copy(st.Positions, positions) })
 	return err
 }
 
