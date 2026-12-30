@@ -184,6 +184,16 @@ describe("Panel.Mosaic", () => {
     wrapper = await createAsyncSynnaxWrapper({ client });
   });
 
+  // Sets the theme tokens that a spec on a color or a size reads.
+  const setLightTheme = (): void => {
+    const Synnax = wrapper;
+    wrapper = ({ children }) => (
+      <Theming.Provider theme={Theming.SYNNAX_LIGHT}>
+        <Synnax>{children}</Synnax>
+      </Theming.Provider>
+    );
+  };
+
   const CREATE_TAB_BINDINGS = { [Panel.CREATE_TAB_COMMAND]: ["Mod+T"] };
 
   const renderMosaic = async ({
@@ -317,14 +327,7 @@ describe("Panel.Mosaic", () => {
     };
 
     // The tab sizes are in rem, and the theme sets the size of a rem.
-    beforeEach(() => {
-      const Synnax = wrapper;
-      wrapper = ({ children }) => (
-        <Theming.Provider theme={Theming.SYNNAX_LIGHT}>
-          <Synnax>{children}</Synnax>
-        </Theming.Provider>
-      );
-    });
+    beforeEach(setLightTheme);
 
     // renderTabs renders count tabs in one leaf. The second has the long name and is
     // selected, unless overlaid shows it alone.
@@ -567,6 +570,8 @@ describe("Panel.Mosaic", () => {
   });
 
   describe("flash", () => {
+    beforeEach(setLightTheme);
+
     const flashes = (el: Element): HTMLElement[] =>
       Array.from(el.querySelectorAll<HTMLElement>(".pluto-panel-mosaic__flash"));
 
@@ -624,7 +629,7 @@ describe("Panel.Mosaic", () => {
       expectCovers(onLeaf, frame);
     });
 
-    it("should fade, then report its end", async () => {
+    it("should fade, then report its end once", async () => {
       const tab = viewTab();
       const p = await createPanel(tab);
       const onFlashEnd = vi.fn();
@@ -636,6 +641,9 @@ describe("Panel.Mosaic", () => {
           onFlashEnd,
         });
         await waitFor(() => expect(onFlashEnd).toHaveBeenCalled(), ROUND_TRIP);
+        // Both halves end in one frame.
+        await new Promise(requestAnimationFrame);
+        expect(onFlashEnd).toHaveBeenCalledTimes(1);
         flashes(utils.container).forEach((el) =>
           expect(computed(el, "opacity")).toBe("0"),
         );
@@ -1224,7 +1232,7 @@ describe("Panel.Mosaic", () => {
     const renderPair = async (
       a: panel.Panel,
       b: panel.Panel,
-      onSelectB: (tabKey: string) => void,
+      propsB: Pick<Panel.MosaicProps, "selected" | "onSelect" | "onReopen">,
     ): Promise<RenderResult> => {
       const tabName = () => <TabKeyNameProbe />;
       return await renderHauled(
@@ -1233,7 +1241,7 @@ describe("Panel.Mosaic", () => {
             <Panel.Mosaic tabName={tabName}>{children}</Panel.Mosaic>
           </Panel.Suspended>
           <Panel.Suspended panelKey={b.key}>
-            <Panel.Mosaic tabName={tabName} onSelect={onSelectB}>
+            <Panel.Mosaic tabName={tabName} {...propsB}>
               {children}
             </Panel.Mosaic>
           </Panel.Suspended>
@@ -1278,7 +1286,7 @@ describe("Panel.Mosaic", () => {
       const a = await createPanel(moved, stays);
       const b = await createPanel(target);
       const onSelectB = vi.fn();
-      const utils = await renderPair(a, b, onSelectB);
+      const utils = await renderPair(a, b, { onSelect: onSelectB });
       await waitFor(() => expect(utils.getByText(`name:${moved.key}`)).toBeTruthy());
 
       const leaves = utils.container.querySelectorAll(".pluto-mosaic__leaf");
@@ -1306,13 +1314,42 @@ describe("Panel.Mosaic", () => {
       }, ROUND_TRIP);
     });
 
+    it("should report a reopen when the tab in focus already holds the resource", async () => {
+      const moved = resourceTab();
+      const stays = resourceTab();
+      const open: panel.Tab = { ...moved, key: uuid.create() };
+      const a = await createPanel(moved, stays);
+      const b = await createPanel();
+      await client.panels.dispatch(b.key, panel.insertTabs({ tabs: [open] }));
+      const onSelect = vi.fn();
+      const onReopen = vi.fn();
+      const utils = await renderPair(a, b, {
+        selected: [open.key],
+        onSelect,
+        onReopen,
+      });
+      await waitFor(() => expect(utils.getByText(`name:${moved.key}`)).toBeTruthy());
+
+      const leaves = utils.container.querySelectorAll(".pluto-mosaic__leaf");
+      await act(async () => {
+        dragStart(utils.getByText(`name:${moved.key}`));
+        drop(leaves[1]);
+      });
+
+      await waitFor(
+        () => expect(onReopen).toHaveBeenCalledExactlyOnceWith(open.key),
+        ROUND_TRIP,
+      );
+      expect(onSelect).not.toHaveBeenCalled();
+    });
+
     it("should keep a same-panel drop a plain move", async () => {
       const first = resourceTab();
       const second = resourceTab();
       const other = resourceTab();
       const a = await createPanel(first, second);
       const b = await createPanel(other);
-      const utils = await renderPair(a, b, vi.fn());
+      const utils = await renderPair(a, b, {});
       await waitFor(() => expect(utils.getByText(`name:${first.key}`)).toBeTruthy());
 
       const leaves = utils.container.querySelectorAll(".pluto-mosaic__leaf");

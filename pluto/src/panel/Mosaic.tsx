@@ -91,7 +91,8 @@ interface FlashProps {
 
 /**
  * One half of a flash, laid over the tab or the leaf that renders it. Split from both
- * so that a flash re-renders neither.
+ * so that a flash re-renders neither. Both halves last the same time, so the tab alone
+ * reports the end.
  */
 const Flash = ({ tabKey, part }: FlashProps): ReactElement | null => {
   const { flashing, onFlashEnd } = useFlash();
@@ -103,7 +104,7 @@ const Flash = ({ tabKey, part }: FlashProps): ReactElement | null => {
         CSS.BE("panel-mosaic", "flash"),
         CSS.BEM("panel-mosaic", "flash", part),
       )}
-      onAnimationEnd={onFlashEnd}
+      onAnimationEnd={part === "tab" ? onFlashEnd : undefined}
     />
   );
 };
@@ -414,6 +415,13 @@ export const Mosaic = ({
   const moveToPanel = useMoveTabToPanel();
   const handleError = Status.useErrorHandler();
 
+  // The document keeps one tab per resource, so what a drop opens can land on the tab
+  // that already has the focus.
+  const handleLanded = (tabKey: panel.TabKey) => {
+    if (tabKey === selected[0]) onReopen?.(tabKey);
+    else onSelect?.(tabKey);
+  };
+
   const handleDrop = ({ nodeKey, tabKey, location, index, data }: Base.OnDropProps) => {
     const source = parseTabDragPayload(data);
     if (source == null || source.panel === key) {
@@ -434,7 +442,7 @@ export const Mosaic = ({
         index,
         location,
       });
-      if (landed != null) onSelect?.(landed);
+      if (landed != null) handleLanded(landed);
     }, "Failed to move tab");
   };
 
@@ -455,9 +463,7 @@ export const Mosaic = ({
       .map((tab) => landedTabKey(cached.root, tab))
       .filter((tabKey) => tabKey != null)
       .at(-1);
-    if (landed == null) return;
-    if (landed === selected[0]) onReopen?.(landed);
-    else onSelect?.(landed);
+    if (landed != null) handleLanded(landed);
   };
 
   const handleAdd = (path: number) => {
