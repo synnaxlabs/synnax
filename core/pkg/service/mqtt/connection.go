@@ -878,14 +878,14 @@ type session struct {
 	// timeout bounds the wait of each publish and subscribe for the broker.
 	timeout time.Duration
 	lost    chan error
-	// ended closes when the connection drops or close runs.
+	// ended closes when the connection drops or end runs.
 	ended chan struct{}
-	end   func()
+	// end does not wait for the calls that run in the client. A client that closes
+	// during a call can block it for the write timeout, which would delay a reconnect
+	// or an edit of the broker.
+	end func()
 	// over is the token of a publish or subscribe that the session ended under.
 	over *delivery
-	// calls is read-held for each publish. close write-holds it for good, so close
-	// returns after the last Paho call, and later publishes end at once.
-	calls sync.RWMutex
 }
 
 func newSession(
@@ -919,15 +919,16 @@ func (s *session) Publish(
 	retained bool,
 	payload any,
 ) paho.Token {
-	if !s.calls.TryRLock() {
+	select {
+	case <-s.ended:
 		return s.over
+	default:
 	}
 	var (
 		d      = &delivery{done: make(chan struct{})}
 		queued = make(chan struct{})
 	)
 	go func() {
-		defer s.calls.RUnlock()
 		defer close(d.done)
 		// A drop during this call can block it for the write timeout of the client, or
 		// leave its token incomplete for good.
@@ -986,8 +987,6 @@ func (s *session) subscribe(filters []string, call func() paho.Token) paho.Token
 		return d
 	}
 	queued := make(chan struct{})
-	// close does not wait for this goroutine. A client that closes during call can
-	// block it for the write timeout, which would delay an edit of the broker.
 	go func() {
 		defer close(d.done)
 		timer := time.NewTimer(s.timeout)
@@ -1020,11 +1019,6 @@ func (s *session) subscribe(filters []string, call func() paho.Token) paho.Token
 	case <-s.ended:
 		return s.over
 	}
-}
-
-func (s *session) close() {
-	s.end()
-	s.calls.Lock()
 }
 
 type delivery struct {
@@ -1347,7 +1341,7 @@ func open(
 	disconnect = func() {
 		client.Disconnect(uint(disconnectQuiesce.Milliseconds()))
 		nc.close()
-		client.close()
+		client.end()
 	}
 	token := client.Connect()
 	select {
