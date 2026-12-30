@@ -30,43 +30,50 @@ var _ = Describe("ChannelKeys", func() {
 		Expect(results).To(HaveLen(1))
 		return results[0].Text
 	}
-	const decl = "func f(c chan f64) { out = c + 7.0 }\n"
+	const (
+		decl   = "func f(c chan f64) { out = c + 7.0 }\n"
+		unused = "func g(c chan f64) { out = 7.0 }\n"
+	)
 
 	DescribeTable("Should write the path of a channel in place of its key",
 		func(ctx SpecContext, src, want string) {
 			Expect(rewrite(ctx, v1.FormProgram, src)).To(Equal(want))
 		},
-		Entry("by position", decl+"go -> f(100)", decl+"go -> f(in)"),
 		Entry("by name", decl+"go -> f(c=100)", decl+"go -> f(c=in)"),
-		Entry("in a folder", decl+"go -> f(200)", decl+"go -> f(rig.out)"),
+		Entry("in a folder", decl+"go -> f(c=200)", decl+"go -> f(c=rig.out)"),
 		Entry("with a path that needs quotes",
-			decl+"go -> f(300)", decl+"go -> f('Stand A.pt')"),
+			decl+"go -> f(c=300)", decl+"go -> f(c='Stand A.pt')"),
 		Entry("with a name that the text declares",
-			decl+"go -> f(400)", decl+"go -> f('f')"),
+			decl+"go -> f(c=400)", decl+"go -> f(c='f')"),
 		Entry("after text that is not ASCII",
-			"// 50 °C\n"+decl+"go -> f(100)", "// 50 °C\n"+decl+"go -> f(in)"),
+			"// 50 °C\n"+decl+"go -> f(c=100)", "// 50 °C\n"+decl+"go -> f(c=in)"),
 		Entry("in a stage",
-			decl+"main := sequence {\n    stage a {\n        go -> f(100)\n    }\n}",
-			decl+"main := sequence {\n    stage a {\n        go -> f(in)\n    }\n}"),
+			decl+"main := sequence {\n    stage a {\n        go -> f(c=100)\n    }\n}",
+			decl+"main := sequence {\n    stage a {\n        go -> f(c=in)\n    }\n}"),
 		Entry("beside a value",
-			"func g(a i64, c chan f64) { out = c + f64(a) }\ngo -> g(100, 100)",
-			"func g(a i64, c chan f64) { out = c + f64(a) }\ngo -> g(100, in)"),
-		Entry("for a built-in function",
-			"go -> set_authority(value=100, channel=100)",
-			"go -> set_authority(value=100, channel=in)"),
+			"func g(a i64, c chan f64) { out = c + f64(a) }\ngo -> g(a=100, c=100)",
+			"func g(a i64, c chan f64) { out = c + f64(a) }\ngo -> g(a=100, c=in)"),
+		Entry("by position, for a parameter with no use",
+			unused+"go -> g(100)", unused+"go -> g(in)"),
 		Entry("in a function, for a parameter with no use",
-			"func g(c chan f64) { out = 7.0 }\nfunc h() { g(100) }\ngo -> h()",
-			"func g(c chan f64) { out = 7.0 }\nfunc h() { g(in) }\ngo -> h()"),
+			unused+"func h() { g(100) }\ngo -> h()",
+			unused+"func h() { g(in) }\ngo -> h()"),
 	)
 
 	DescribeTable("Should keep the text",
 		func(ctx SpecContext, form v1.Form, src string) {
 			Expect(rewrite(ctx, form, src)).To(Equal(src))
 		},
-		Entry("a key with no channel", v1.FormProgram, decl+"go -> f(101)"),
-		Entry("a float", v1.FormProgram, decl+"go -> f(100.0)"),
+		Entry("a key with no channel", v1.FormProgram, decl+"go -> f(c=101)"),
+		Entry("a float", v1.FormProgram, decl+"go -> f(c=100.0)"),
 		Entry("a value parameter", v1.FormProgram,
 			"func g(a i64) { out = f64(a) }\ngo -> g(100)"),
+		Entry("a flow that gives a used parameter by position", v1.FormProgram,
+			decl+"go -> f(100)"),
+		Entry("a program that gives another used parameter by position", v1.FormProgram,
+			decl+"go -> f(in)\ngo -> f(c=100)"),
+		Entry("a built-in function", v1.FormProgram,
+			"go -> set_authority(value=100, channel=100)"),
 		Entry("a function that reads the parameter", v1.FormProgram,
 			decl+"func h() { f(100) }\ngo -> h()"),
 		Entry("a function that writes the parameter", v1.FormProgram,
@@ -74,8 +81,8 @@ var _ = Describe("ChannelKeys", func() {
 		Entry("a function that passes on the parameter", v1.FormProgram,
 			"func k(c chan f64) { c = 5.0 }\nfunc g(c chan f64) { k(c) }\n"+
 				"func h() { g(100) }\ngo -> h()"),
-		Entry("an unknown function", v1.FormProgram, "go -> missing(100)"),
-		Entry("a text that does not parse", v1.FormProgram, decl+"go -> f(100"),
+		Entry("an unknown function", v1.FormProgram, "go -> missing(c=100)"),
+		Entry("a text that does not parse", v1.FormProgram, decl+"go -> f(c=100"),
 		Entry("the body of a graph function", v1.FormBody, "{ f(100) }"),
 	)
 })

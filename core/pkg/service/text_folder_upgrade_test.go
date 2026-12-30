@@ -126,7 +126,7 @@ var _ = Describe("Folder text upgrade", func() {
 			},
 			stand,
 		)
-		const program = "func f(c chan f32) { c = 5.0 }\ninterval(1s) -> f(%s)"
+		const program = "func f(c chan f32) { c = 5.0 }\ninterval(1s) -> f(c=%s)"
 		arcs := storeArcs(ctx, n, []string{
 			fmt.Sprintf(program, strconv.Itoa(int(stored[1].Key()))),
 			fmt.Sprintf(program, "4000000"),

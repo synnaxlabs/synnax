@@ -44,12 +44,13 @@ func (c ChannelKeys) RewriteAll(ctx context.Context, srcs []Source) ([]Result, e
 	return results, nil
 }
 
-// Rewrite writes the path of the channel in place of each key that a call in a flow
-// gives a chan parameter. It also does so in a function, but only for a parameter that
-// the called function never uses. A v0.62 Core did not start a program that used one,
-// so the new text could write to channels that the program never wrote. A key with no
-// channel stays, and so does every key of a text that is not an automation or does not
-// parse.
+// Rewrite writes the path of the channel in place of each key that a v0.62 Core took
+// for a chan parameter. That Core started a program that gave a key by name to a
+// function in a flow. By position, or in a function, it started only when the called
+// function never used the parameter, and a key for a built-in function was an error.
+// Those keys stay, so that the new text cannot write to channels that the program never
+// wrote. A key with no channel stays, and so does every key of a text that is not an
+// automation or does not parse.
 func (c ChannelKeys) Rewrite(ctx context.Context, src Source) (Result, error) {
 	res := Result{Text: src.Text}
 	if src.Form != FormProgram {
@@ -60,15 +61,19 @@ func (c ChannelKeys) Rewrite(ctx context.Context, src Source) (Result, error) {
 		return res, err
 	}
 	res.Parsed = true
+	args, started := chanArguments(ctx, a)
+	if !started {
+		return res, nil
+	}
 	var edits []text.Edit
-	keyArguments(ctx, a, func(expr parser.IExpressionContext) {
+	for _, expr := range args {
 		key, err := strconv.ParseUint(expr.GetText(), 10, 32)
 		if err != nil {
-			return
+			continue
 		}
 		path, ok := c.Paths[Key(key)]
 		if !ok {
-			return
+			continue
 		}
 		start := expr.GetStart()
 		at := symbol.ScopeAt(a.Scope, start.GetLine(), start.GetColumn())
@@ -77,35 +82,45 @@ func (c ChannelKeys) Rewrite(ctx context.Context, src Source) (Result, error) {
 			End:   expr.GetStop().GetStop() + 1,
 			Text:  parser.ChannelText(path, at.Captures),
 		})
-	})
+	}
 	res.Text = text.Rewrite(src.Text, edits)
 	return res, nil
 }
 
-// keyArguments calls found with each argument of a that a chan parameter takes and that
-// Rewrite can write as a path.
-func keyArguments(
+// chanArguments returns each argument of a that a v0.62 Core took for a chan parameter
+// as a name or a key. started is false when a call gives a channel by position to a
+// function in a flow that uses it. That Core did not start such a program.
+func chanArguments(
 	ctx context.Context,
 	a Analysis,
-	found func(parser.IExpressionContext),
-) {
-	visit := func(name parser.Name, args []symbol.Argument, inFlow bool) {
+) (args []parser.IExpressionContext, started bool) {
+	started = true
+	visit := func(name parser.Name, given []symbol.Argument, inFlow bool) {
 		fn, err := a.Scope.ResolveCallee(ctx, name.Head, name.Tail)
 		// A name that is no function takes no channel.
 		if err != nil || fn.Kind != symbol.KindFunction {
 			return
 		}
+		decl, ok := fn.AST.(parser.IFunctionDeclarationContext)
+		if !ok || decl.Block() == nil {
+			return
+		}
 		positional := fn.Type.Inputs.Positional(fn.Trigger.Target)
-		for _, arg := range args {
+		for _, arg := range given {
 			param, ok := fn.Type.Inputs.Get(arg.Name)
 			if arg.Name == "" {
 				if ok = arg.Index < len(positional); ok {
 					param = positional[arg.Index]
 				}
 			}
-			if ok && param.Type.Kind == types.KindChan &&
-				(inFlow || !usesParameter(fn, param.Name)) {
-				found(arg.Expr)
+			if !ok || param.Type.Kind != types.KindChan {
+				continue
+			}
+			switch {
+			case !usesName(decl.Block(), param.Name), inFlow && arg.Name != "":
+				args = append(args, arg.Expr)
+			case inFlow:
+				started = false
 			}
 		}
 	}
@@ -134,16 +149,12 @@ func keyArguments(
 		}
 	}
 	walk(a.AST)
+	return args, started
 }
 
-// usesParameter reports whether the body of fn can name its parameter name. It is true
-// for a function with no body in the text, such as a built-in one.
-func usesParameter(fn *symbol.Symbol, name string) bool {
-	decl, ok := fn.AST.(parser.IFunctionDeclarationContext)
-	if !ok || decl.Block() == nil {
-		return true
-	}
-	start, stop := decl.Block().GetStart(), decl.Block().GetStop()
+// usesName reports whether block can use the name name.
+func usesName(block parser.IBlockContext, name string) bool {
+	start, stop := block.GetStart(), block.GetStop()
 	used := false
 	body := start.GetInputStream().GetText(start.GetStart(), stop.GetStop())
 	identifiers(body, parser.Config{}, func(id identifier) {
