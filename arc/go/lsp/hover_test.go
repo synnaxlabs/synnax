@@ -1019,6 +1019,68 @@ func add() {a i32, b i32} i32 {
 			OpenArcDocument(server, ctx, uri, "\n\nfunc test() {}")
 			Expect(Hover(server, ctx, uri, 0, 0)).To(BeNil())
 		})
+
+		DescribeTable(
+			"should return nil in a comment or the text of a string",
+			func(ctx SpecContext, content string, line, char uint32) {
+				OpenArcDocument(server, ctx, uri, content)
+				Expect(Hover(server, ctx, uri, line, char)).To(BeNil())
+			},
+			Entry(
+				"a keyword in a comment",
+				"// func\nfunc f() {}",
+				uint32(0),
+				uint32(4),
+			),
+			Entry(
+				"a keyword at the end of a comment",
+				"// func\nfunc f() {}",
+				uint32(0),
+				uint32(7),
+			),
+			Entry(
+				"a keyword in a comment over lines",
+				"/* a\n   if */\nfunc f() {}",
+				uint32(1), uint32(4),
+			),
+			Entry(
+				"a variable in a string",
+				"func f() {\n    x := 1\n    s := \"x\"\n}",
+				uint32(2), uint32(10),
+			),
+			Entry(
+				"an operator in a string",
+				"func f() {\n    s := \"a >= b\"\n}",
+				uint32(1), uint32(13),
+			),
+			Entry(
+				"a variable in the text of a format string",
+				"func f() {\n    x := 1\n    s := f\"{x} x\"\n}",
+				uint32(2), uint32(15),
+			),
+		)
+
+		It("should hover a variable in a placeholder of a format string",
+			func(ctx SpecContext) {
+				OpenArcDocument(
+					server, ctx, uri, "func f() {\n    x := 1\n    s := f\"{x} x\"\n}",
+				)
+				hover := Hover(server, ctx, uri, 2, 12)
+				Expect(hover).ToNot(BeNil())
+				Expect(HoverContents(hover)).To(ContainSubstring("#### x"))
+			},
+		)
+
+		It("should hover a variable just after its name in a placeholder",
+			func(ctx SpecContext) {
+				OpenArcDocument(
+					server, ctx, uri, "func f() {\n    x := 1\n    s := f\"{x} x\"\n}",
+				)
+				hover := Hover(server, ctx, uri, 2, 13)
+				Expect(hover).ToNot(BeNil())
+				Expect(HoverContents(hover)).To(ContainSubstring("#### x"))
+			},
+		)
 	})
 
 	Describe("GlobalResolver", func() {

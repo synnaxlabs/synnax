@@ -61,7 +61,7 @@ func createCredentials(ctx context.Context, tx gorp.Tx) apikey.APIKey {
 		apiKeySvc.NewWriter(tx).
 			Create(ctx, root.ResourceID(), "held", apikey.Expiry{}),
 	)
-	h := MustSucceed(passwordSvc.Hash(creds.Password))
+	h := MustSucceed(passwordSvc.Hash(ctx, creds.Password))
 	passwords := passwordSvc.NewWriter(tx)
 	Expect(passwords.Set(ctx, root.ResourceID(), creds.Username, h)).To(Succeed())
 	MustSucceed(oidcSvc.NewWriter(tx).Create(

@@ -182,7 +182,7 @@ export const CANVAS_COMMANDS = [
     key: Diagram.CLEAR_SELECTION_COMMAND,
     name: "Clear selection",
     aliases: ["deselect", "unselect"],
-    icon: <Icon.Close />,
+    icon: <Icon.ClearSelection />,
     keys: ["Escape"],
   }),
   Command.create({
@@ -230,14 +230,14 @@ export const CANVAS_COMMANDS = [
   Command.create({
     key: Diagram.ZOOM_COMMANDS.in,
     name: "Zoom in",
-    icon: <Icon.Add />,
+    icon: <Icon.ZoomIn />,
     // Plus is Shift with =, as a browser zooms.
     keys: ["Mod+=", "Mod+Plus"],
   }),
   Command.create({
     key: Diagram.ZOOM_COMMANDS.out,
     name: "Zoom out",
-    icon: <Icon.Subtract />,
+    icon: <Icon.ZoomOut />,
     keys: ["Mod+-", "Mod+Shift+-"],
   }),
   Command.create({
@@ -250,7 +250,7 @@ export const CANVAS_COMMANDS = [
   Command.create({
     key: Diagram.ZOOM_COMMANDS.selection,
     name: "Zoom to selection",
-    icon: <Icon.Selection />,
+    icon: <Icon.ZoomToSelection />,
     keys: ["Shift+2"],
   }),
   Command.create({

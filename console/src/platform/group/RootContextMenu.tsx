@@ -30,7 +30,7 @@ export const RootContextMenu = ({
       {hasCreatePermission && isScope(root.type) && (
         <Menu.Item itemKey="newGroup" onClick={createGroup}>
           <Icon.Group />
-          New group
+          Create folder
         </Menu.Item>
       )}
       <Menu.Divider />

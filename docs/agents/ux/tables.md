@@ -31,6 +31,21 @@ The control cells of a table are in `symbols.md`.
 - A drag that selects, fills, or moves a row or column scrolls the table while the
   pointer waits at the edge of the view.
 
+## Frozen rows and columns
+
+- The first rows and columns can stay in view while the rest scrolls. They belong to the
+  table, so each person who opens it sees them. The column letters and row numbers
+  always stay in view.
+- A person sets them from the menu of a row number or a column letter, **Freeze up to
+  row 2**, or in the settings of the table. Each menu item names the row or column that
+  it freezes up to.
+- A row that moves in among the frozen ones joins them, and one that moves out leaves
+  them. A new row among them is frozen too.
+- **A 2 px gray line marks the edge, only while cells are hidden under it.** A gridline
+  there reads as any other line, so nothing would tell that rows are out of view. A line
+  that a person set stays as it is.
+- In a tab too small to scroll beside them, the whole table scrolls.
+
 ## Keys
 
 These keys work while a person edits the table.
@@ -118,8 +133,8 @@ other.
 A table works like a spreadsheet made for instruments. A person can style every cell,
 and there is no fixed set of looks.
 
-- Each cell holds its own fill and four optional lines. The table holds only its
-  gridlines setting: always, while editing, or never.
+- Each cell holds its own fill and four optional lines. The table holds its gridlines
+  setting (always, while editing, or never) and its last frozen row and column.
 - An edge shows one line. A drawn line beats no line, then the thicker line wins, then
   the line of the cell above or to the left.
 - An edge with no line shows the gridline, except beside a filled cell. **None** hides
@@ -147,6 +162,9 @@ and there is no fixed set of looks.
   height. So a heading stays over its numbers.
 - A number at the left leaves room for its minus sign, so its first digit stays in place
   for any sign.
+- A row keeps its stored height, whatever its cells hold. Text that does not fit is cut
+  as other text is: one line fades at its end, more lines end with "…", and a tooltip
+  gives all of it.
 - The panel sets both directions with one control. The **Align** menu has only **Left**,
   **Center**, and **Right**, the ones that a column of numbers needs.
 - A change in one direction keeps the place of each cell in the other one.
