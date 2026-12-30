@@ -159,8 +159,7 @@ func (p *progress) change(key ranger.Key) {
 }
 
 // drop forgets the range with key, which a person deleted here. If a pass is sending
-// it,
-// one more pass finds it gone.
+// it, one more pass finds it gone.
 func (p *progress) drop(key ranger.Key) {
 	p.mu.Lock()
 	defer p.mu.Unlock()

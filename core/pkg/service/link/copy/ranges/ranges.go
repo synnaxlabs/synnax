@@ -321,7 +321,6 @@ func (r *Registry) onPair(
 	}
 }
 
-// onTask ends the progress of each deleted task.
 // onCommit drops the ranges that c deleted here. They stay on the other Core.
 func (r *Registry) onCommit(_ context.Context, c gorp.Commit) {
 	for ch := range r.cfg.Range.Changes(c) {
@@ -333,6 +332,7 @@ func (r *Registry) onCommit(_ context.Context, c gorp.Commit) {
 	}
 }
 
+// onTask ends the progress of each deleted task.
 func (r *Registry) onTask(
 	_ context.Context,
 	changes gorp.TxReader[task.Key, *task.Task],
