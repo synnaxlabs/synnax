@@ -17,6 +17,8 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#else
+#include <sys/stat.h>
 #endif
 
 #include "gtest/gtest.h"
@@ -165,6 +167,24 @@ TEST_F(FIPSTest, IgnoresSystemSettings) {
     const auto module = ASSERT_NIL_P(result);
     expect_loads(module);
 }
+
+#ifndef _WIN32
+/// @brief it should let the user of the service read what root set up, with the umask
+/// that hardened systems give root.
+TEST_F(FIPSTest, SharesFiles) {
+    using std::filesystem::perms;
+    const auto old = umask(077);
+    const auto result = setup(this->root, this->openssl);
+    umask(old);
+    const auto module = ASSERT_NIL_P(result);
+    const auto mode = [](const std::filesystem::path &path) {
+        return std::filesystem::status(path).permissions();
+    };
+    EXPECT_EQ(mode(module.dir), perms{0755});
+    for (const auto &entry: std::filesystem::directory_iterator(module.dir))
+        EXPECT_EQ(mode(entry.path()), perms{0644}) << entry.path();
+}
+#endif
 
 /// @brief it should return the output of a setup that fails, and leave no config.
 TEST_F(FIPSTest, ReturnsSetupFailure) {

@@ -53,16 +53,24 @@ std::string hex(const std::span<const unsigned char> bytes, const char separator
     return out.data();
 }
 
+/// @brief a library context of its own. The default one must stay unused until load,
+/// because its first use loads the provider that is not validated.
+using Library = std::unique_ptr<OSSL_LIB_CTX, decltype(&OSSL_LIB_CTX_free)>;
+
 /// @returns the start of the SHA-256 of all the files, or an empty string when OpenSSL
 /// fails.
-std::string hash(const std::span<const File> files) {
+std::string hash(OSSL_LIB_CTX *library, const std::span<const File> files) {
+    const std::unique_ptr<EVP_MD, decltype(&EVP_MD_free)> sha256(
+        EVP_MD_fetch(library, "SHA256", nullptr),
+        &EVP_MD_free
+    );
     const std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)> ctx(
         EVP_MD_CTX_new(),
         &EVP_MD_CTX_free
     );
     std::array<unsigned char, EVP_MAX_MD_SIZE> digest{};
     unsigned int size = 0;
-    if (EVP_DigestInit_ex(ctx.get(), EVP_sha256(), nullptr) != 1) return "";
+    if (EVP_DigestInit_ex(ctx.get(), sha256.get(), nullptr) != 1) return "";
     for (const auto &file: files)
         if (EVP_DigestUpdate(ctx.get(), file.bytes.data(), file.bytes.size()) != 1)
             return "";
@@ -72,12 +80,12 @@ std::string hash(const std::span<const File> files) {
 
 /// @returns the line that the setup writes for the module, or an empty string when
 /// OpenSSL fails.
-std::string checksum(const File &module) {
+std::string checksum(OSSL_LIB_CTX *library, const File &module) {
     static constexpr std::array<unsigned char, 32> KEY = {FIPS_KEY_ELEMENTS};
     std::array<unsigned char, EVP_MAX_MD_SIZE> mac{};
     std::size_t size = 0;
     if (EVP_Q_mac(
-            nullptr,
+            library,
             "HMAC",
             nullptr,
             "SHA256",
@@ -108,14 +116,24 @@ std::optional<std::string> read(const std::filesystem::path &path) {
     return data;
 }
 
+/// @brief lets every user read the file or folder, so the user of the service can load
+/// what root set up. The umask cannot narrow it.
+void share(const std::filesystem::path &path) {
+    using std::filesystem::perms;
+    std::error_code ec;
+    const bool folder = std::filesystem::is_directory(path, ec);
+    std::filesystem::permissions(path, folder ? perms{0755} : perms{0644}, ec);
+}
+
 /// @brief writes the file unless it already holds data.
 x::errors::Error write(const std::filesystem::path &path, const std::string_view data) {
     if (read(path) == data) return x::errors::NIL;
     const auto err = x::fs::create(path, data, std::filesystem::perms{0644});
     // On Windows, the replace fails when another process has just written the file and
     // loaded it.
-    if (err && read(path) == data) return x::errors::NIL;
-    return err;
+    if (err) return read(path) == data ? x::errors::NIL : err;
+    share(path);
+    return x::errors::NIL;
 }
 
 bool configured(const std::filesystem::path &config, const std::string &checksum) {
@@ -158,7 +176,10 @@ x::errors::Error install(
             SETUP_ERROR,
             "exit code " + std::to_string(result.code) + ": " + result.output
         );
-    if (!err) err = x::fs::replace(tmp, module.config);
+    if (!err) {
+        share(tmp);
+        err = x::fs::replace(tmp, module.config);
+    }
     if (!err) return err;
     std::error_code ec;
     std::filesystem::remove(tmp, ec);
@@ -186,8 +207,9 @@ setup(const std::filesystem::path &dir, const std::filesystem::path &program) {
                 "the Driver has no OpenSSL FIPS module for this system"
             )
         };
-    const auto id = hash(files);
-    const auto sum = checksum(*file);
+    const Library library(OSSL_LIB_CTX_new(), &OSSL_LIB_CTX_free);
+    const auto id = library ? hash(library.get(), files) : "";
+    const auto sum = library ? checksum(library.get(), *file) : "";
     if (id.empty() || sum.empty())
         return {{}, setup_error("hash the FIPS module", "OpenSSL returned an error")};
 
@@ -204,7 +226,7 @@ setup(const std::filesystem::path &dir, const std::filesystem::path &program) {
             setup_error("use " + utf8(folder), "Windows cannot encode the path")
         };
     }
-    if (!ec) std::filesystem::create_directories(folder, ec);
+    if (!ec && std::filesystem::create_directories(folder, ec)) share(folder);
     if (ec) return {{}, setup_error("create " + utf8(folder), ec.message())};
     const Module module{
         .dir = folder,

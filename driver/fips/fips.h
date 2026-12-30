@@ -10,6 +10,7 @@
 #pragma once
 
 #include <filesystem>
+#include <string>
 #include <utility>
 
 #include "x/cpp/errors/errors.h"
@@ -22,6 +23,8 @@ inline const x::errors::Error BASE_ERROR = driver::errors::BASE_ERROR.sub("fips"
 inline const x::errors::Error UNSUPPORTED = BASE_ERROR.sub("unsupported");
 /// @brief the module failed to unpack or to set up.
 inline const x::errors::Error SETUP_ERROR = BASE_ERROR.sub("setup");
+/// @brief OpenSSL refused the module, such as after a failed self-test.
+inline const x::errors::Error LOAD_ERROR = BASE_ERROR.sub("load");
 
 /// @brief the paths of a module that is ready to load.
 struct Module {
@@ -42,4 +45,15 @@ struct Module {
 /// runs the setup in a second process.
 std::pair<Module, x::errors::Error>
 setup(const std::filesystem::path &dir, const std::filesystem::path &program);
+
+/// @brief makes every use of OpenSSL in this process use only the module, until the
+/// process ends. Call it once, before any other thread uses OpenSSL. After an error,
+/// OpenSSL has no working cryptography, so the process must not go on.
+/// @param module a module that setup returned.
+/// @returns the name and version of the module.
+std::pair<std::string, x::errors::Error> load(const Module &module);
+
+/// @brief returns whether the validation of the module covers a Linux system.
+/// @param os_release the content of its /etc/os-release.
+bool tested_on(const std::string &os_release);
 }
