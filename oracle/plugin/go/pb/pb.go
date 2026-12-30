@@ -310,16 +310,7 @@ func (p *Plugin) generateFile(
 	enums []resolution.Type,
 	req *plugin.Request,
 ) ([]byte, error) {
-	var namespace, filePath string
-	switch {
-	case len(structs) > 0:
-		namespace, filePath = structs[0].Namespace, structs[0].FilePath
-	case len(typeDefs) > 0:
-		namespace, filePath = typeDefs[0].Namespace, typeDefs[0].FilePath
-	case len(unions) > 0:
-		namespace, filePath = unions[0].Namespace, unions[0].FilePath
-	}
-
+	namespace, filePath := schemaOf(structs, typeDefs, unions)
 	parentGoPath := strings.TrimSuffix(outputPath, "/pb")
 
 	data := &templateData{
@@ -368,6 +359,17 @@ func (p *Plugin) generateFile(
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+// schemaOf returns the namespace and the schema file of the first type in groups, or
+// empty strings when groups holds no type.
+func schemaOf(groups ...[]resolution.Type) (namespace, filePath string) {
+	for _, types := range groups {
+		if len(types) > 0 {
+			return types[0].Namespace, types[0].FilePath
+		}
+	}
+	return "", ""
 }
 
 func (p *Plugin) addStructTranslators(structs []resolution.Type, data *templateData) {
@@ -1188,27 +1190,11 @@ func castablePrimitive(name string) bool {
 func (p *Plugin) buildMapElementConversion(
 	typeRef resolution.TypeRef, data *templateData,
 ) *mapValueConversionData {
-	keyRef := typeRef.TypeArgs[0]
-	keyType := "string"
-	if _, ok := distinctKey(keyRef, data); ok {
-		keyType = primitiveToProtoType(key.ResolvePrimitive(keyRef, data.table))
-	} else if !isStringEnum(keyRef, data) && !isUUID(keyRef, data) {
-		keyType = primitiveToProtoType(dealiasPrimitive(keyRef, data.table).Name)
-	}
+	keyType := mapKeyProtoType(typeRef.TypeArgs[0], data)
 	valArg := dealiasPrimitive(typeRef.TypeArgs[1], data.table)
 
 	if isUUID(valArg, data) {
-		goValType, ok := p.uuidGoType(valArg, data)
-		if !ok {
-			return nil
-		}
-		return &mapValueConversionData{
-			GoMapType:         fmt.Sprintf("map[%s]%s", keyType, goValType),
-			PBMapType:         fmt.Sprintf("map[%s]string", keyType),
-			ForwardValueExpr:  "uuid.UUID(v).String()",
-			BackwardValueExpr: uuidBackward(goValType, "v"),
-			BackwardHasError:  true,
-		}
+		return p.uuidMapElementConversion(keyType, valArg, data)
 	}
 	if e, ok := p.opaqueElemConversion(valArg, data); ok {
 		return &mapValueConversionData{
@@ -1254,6 +1240,37 @@ func (p *Plugin) buildMapElementConversion(
 		return p.distinctMapElementConversion(keyType, resolved, form, data)
 	}
 	return p.declaredMapElementConversion(keyType, valArg, resolved, data)
+}
+
+// mapKeyProtoType returns the proto type of the map key keyRef.
+func mapKeyProtoType(keyRef resolution.TypeRef, data *templateData) string {
+	if _, ok := distinctKey(keyRef, data); ok {
+		return primitiveToProtoType(key.ResolvePrimitive(keyRef, data.table))
+	}
+	if isStringEnum(keyRef, data) || isUUID(keyRef, data) {
+		return "string"
+	}
+	return primitiveToProtoType(dealiasPrimitive(keyRef, data.table).Name)
+}
+
+// uuidMapElementConversion returns the per-value conversion data of a Map field whose
+// values valArg are uuids. It returns nil when valArg has no Go type.
+func (p *Plugin) uuidMapElementConversion(
+	keyType string,
+	valArg resolution.TypeRef,
+	data *templateData,
+) *mapValueConversionData {
+	goValType, ok := p.uuidGoType(valArg, data)
+	if !ok {
+		return nil
+	}
+	return &mapValueConversionData{
+		GoMapType:         fmt.Sprintf("map[%s]%s", keyType, goValType),
+		PBMapType:         fmt.Sprintf("map[%s]string", keyType),
+		ForwardValueExpr:  "uuid.UUID(v).String()",
+		BackwardValueExpr: uuidBackward(goValType, "v"),
+		BackwardHasError:  true,
+	}
 }
 
 // declaredMapElementConversion returns the per-value conversion data of a Map field
