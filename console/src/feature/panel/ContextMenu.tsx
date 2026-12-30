@@ -70,7 +70,7 @@ const FocusItem = (): ReactElement => {
 const useOrigin = (): (() => TabOrigin | undefined) => {
   const key = Panel.useKey();
   const tabKey = Panel.useTabKey();
-  const client = Synnax.use();
+  const client = Synnax.useWindow();
   return () => {
     const cached = client?.panels.watch(key).getCached();
     if (!query.isLive(cached)) return undefined;

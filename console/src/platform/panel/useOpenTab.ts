@@ -18,6 +18,7 @@ import { Access, type Flux, Panel, Synnax } from "@synnaxlabs/pluto";
 import { type location, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { useRef } from "react";
 
+import { CoreScope } from "@/platform/core-scope";
 import { useGetIconKey } from "@/platform/panel/tab";
 import { Session } from "@/session";
 
@@ -67,7 +68,7 @@ const focusedTabKey = (
   singleton?: boolean,
 ): panel.TabKey | undefined => {
   if (tab.variant === "resource")
-    return panel.findTabByResource(root, tab.resource)?.key;
+    return panel.findTabByResource(root, tab.resource, tab.core)?.key;
   if (singleton) return panel.findTabByType(root, tab.type)?.key;
   return panel.findTab(root, tab.key)?.key;
 };
@@ -93,7 +94,8 @@ export const useOpenTabs = (): OpenTabs => {
   const openedRef = useRef(TimeStamp.ZERO);
   const getSelectedProject = Session.Project.useGetSelected();
   const parentTabKey = Panel.useOptionalTabKey();
-  const client = Synnax.use();
+  const client = Synnax.useWindow();
+  const core = CoreScope.useKey();
   const getIconKey = useGetIconKey();
   // insertIntoExisting adds the tabs to a panel that is already on the Core (the scoped
   // parent or the selected panel), so a remote dispatch is correct. It returns the tab
@@ -186,8 +188,14 @@ export const useOpenTabs = (): OpenTabs => {
     const cached = client.panels.watch(selected).getCached();
     return query.isLive(cached) && cached.owner === user ? selected : undefined;
   };
-  return (params: panel.NewTab[], options?: OpenTabOptions) => {
-    if (params.length === 0) return;
+  // What a tab of another Core opens lives on that Core too.
+  const withCore = (tab: panel.NewTab): panel.NewTab =>
+    core == null || tab.variant !== "resource" || tab.core != null
+      ? tab
+      : { ...tab, core };
+  return (opened: panel.NewTab[], options?: OpenTabOptions) => {
+    if (opened.length === 0) return;
+    const params = opened.map(withCore);
     const repeated = TimeStamp.since(openedRef.current).lessThan(DOUBLE_CLICK);
     openedRef.current = TimeStamp.now();
     const draft = options?.draft;

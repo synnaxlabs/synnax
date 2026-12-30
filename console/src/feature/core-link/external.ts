@@ -9,4 +9,5 @@
 
 export * from "@/feature/core-link/Cores";
 export * from "@/feature/core-link/notifications";
+export * from "@/feature/core-link/Scope";
 export { Task } from "@/feature/core-link/task";

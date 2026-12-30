@@ -8,7 +8,9 @@
 // included in the file licenses/APL.txt.
 
 import type { optional } from "@synnaxlabs/x";
+import type { ReactElement } from "react";
 
+import { CoreScope } from "@/platform/core-scope";
 import { Session } from "@/session";
 
 /**
@@ -39,6 +41,21 @@ export interface PromptHook<Params, Result> {
   (): Prompt<Result, Params>;
 }
 
+// The stack draws a modal at the root of the window, outside the tab that opened it, so
+// the modal keeps the Core of its opener.
+const inCore = <Params extends Session.Modals.ReservedParams, Result>(
+  Component: Session.Modals.Content<Params, Result>,
+  core: string | null,
+): Session.Modals.Content<Params, Result> => {
+  if (core == null) return Component;
+  const Scoped = (props: Session.Modals.ContentProps<Params, Result>): ReactElement => (
+    <CoreScope.Provider core={core}>
+      <Component {...props} />
+    </CoreScope.Provider>
+  );
+  return Scoped;
+};
+
 /**
  * create defines a fire-and-forget modal (a form that performs its own side effects and
  * dismisses itself). It returns the open hook directly; the hook's function takes the
@@ -51,7 +68,8 @@ export const create = <
 ): OpenHook<Params> => {
   const useOpen = (): Opener<Params> => {
     const store = Session.Modals.useStore("Modals.create");
-    return (params?: Params) => store.push(Component, params, () => {});
+    const core = CoreScope.useKey();
+    return (params?: Params) => store.push(inCore(Component, core), params, () => {});
   };
   return useOpen;
 };
@@ -69,8 +87,11 @@ export const createPrompt = <
 ): PromptHook<Params, Result> => {
   const usePrompt = (): Prompt<Result, Params> => {
     const store = Session.Modals.useStore("Modals.createPrompt");
+    const core = CoreScope.useKey();
     return (params?: Params) =>
-      new Promise<Result | null>((resolve) => store.push(Component, params, resolve));
+      new Promise<Result | null>((resolve) =>
+        store.push(inCore(Component, core), params, resolve),
+      );
   };
   return usePrompt;
 };

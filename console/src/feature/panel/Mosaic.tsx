@@ -16,6 +16,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Logo } from "@synnaxlabs/lyra/logo";
+import type { Menu } from "@synnaxlabs/lyra/menu";
 import { Portal } from "@synnaxlabs/lyra/portal";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
@@ -29,6 +30,7 @@ import { TabMenuItems } from "@/feature/panel/ContextMenu";
 import { TabCommands } from "@/feature/panel/TabCommands";
 import { useCreate } from "@/feature/panel/useCreate";
 import { Empty } from "@/platform";
+import { CoreScope } from "@/platform/core-scope";
 import { CSS } from "@/platform/css";
 import type { Import } from "@/platform/import";
 import { Panel as PlatformPanel } from "@/platform/panel";
@@ -96,7 +98,7 @@ const Tombstone = ({
 // remote; the tab is never closed out from under the user.
 const DeletedContent = ({ name: corpse }: Flux.Tombstone): ReactElement => {
   const resource = Panel.useTabResource({});
-  const closeTabs = Panel.useCloseResourceTabs();
+  const closeTabs = Panel.useCloseResourceTabs(Panel.useTabCore() ?? undefined);
   const { restore, Icon: TabIcon } = PlatformPanel.useTab();
   const client = Synnax.use();
   const handleError = Status.useErrorHandler();
@@ -141,7 +143,7 @@ const DeletedContent = ({ name: corpse }: Flux.Tombstone): ReactElement => {
 // wait expired without a create broadcast. Offer to close the tab.
 const NotFoundContent = (): ReactElement => {
   const resource = Panel.useTabResource({});
-  const closeTabs = Panel.useCloseResourceTabs();
+  const closeTabs = Panel.useCloseResourceTabs(Panel.useTabCore() ?? undefined);
   const { Icon: TabIcon } = PlatformPanel.useTab();
   return (
     <Tombstone
@@ -226,9 +228,31 @@ const Content = (): ReactElement => {
   );
 };
 
-const content = Component.renderProp(Content);
-const tabName = Component.renderProp(TabName);
-const contextMenu = Component.renderProp(TabMenuItems);
+const ScopedContent = (): ReactElement => (
+  <CoreScope.Tab>
+    <Content />
+  </CoreScope.Tab>
+);
+
+const ScopedTabName = (): ReactElement => (
+  <CoreScope.Tab>
+    <TabName />
+  </CoreScope.Tab>
+);
+
+// The menu of the empty strip has no tab.
+const ScopedTabMenuItems = (props: Menu.ContextMenuMenuProps): ReactElement => {
+  const items = <TabMenuItems {...props} />;
+  return Panel.useOptionalTabKey() == null ? (
+    items
+  ) : (
+    <CoreScope.Tab>{items}</CoreScope.Tab>
+  );
+};
+
+const content = Component.renderProp(ScopedContent);
+const tabName = Component.renderProp(ScopedTabName);
+const contextMenu = Component.renderProp(ScopedTabMenuItems);
 
 const resolveDroppedTab = (raw: string): panel.NewTab | undefined => {
   const parsed = resource.idZ.safeParse(raw);

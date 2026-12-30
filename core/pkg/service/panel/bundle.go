@@ -217,21 +217,21 @@ func resolveBundleNode(node any, refs map[string]resource.ID) (any, error) {
 	return m, nil
 }
 
-// ResourceRefs returns the ID of every resource the tree's resource tabs reference,
-// each once. Order is unspecified.
+// ResourceRefs returns the ID of every resource of this Core that the tree's resource
+// tabs reference, each once. Order is unspecified.
 func ResourceRefs(root Node) []resource.ID {
 	ids := set.New[resource.ID]()
 	collectResourceRefs(root, ids)
 	return lo.Keys(ids)
 }
 
-// collectResourceRefs adds the ID of every resource the tree's resource tabs reference
-// to ids.
+// collectResourceRefs adds the ID of every resource of this Core that the tree's
+// resource tabs reference to ids.
 func collectResourceRefs(n Node, ids set.Set[resource.ID]) {
 	switch v := n.Variant.(type) {
 	case LeafNode:
 		for _, t := range v.Tabs {
-			if r, ok := t.Variant.(ResourceTab); ok {
+			if r, ok := t.Variant.(ResourceTab); ok && r.Core == nil {
 				ids.Add(r.Resource)
 			}
 		}
@@ -241,14 +241,14 @@ func collectResourceRefs(n Node, ids set.Set[resource.ID]) {
 	}
 }
 
-// stripTabs removes every resource tab whose resource dropped reports, leaving emptied
-// leaves in place for collapseEmptyLeaves.
+// stripTabs removes every resource tab whose resource dropped reports or another Core
+// has, leaving emptied leaves in place for collapseEmptyLeaves.
 func stripTabs(n Node, dropped func(resource.ID) bool) Node {
 	switch v := n.Variant.(type) {
 	case LeafNode:
 		v.Tabs = slices.DeleteFunc(slices.Clone(v.Tabs), func(t Tab) bool {
 			r, ok := t.Variant.(ResourceTab)
-			return ok && dropped(r.Resource)
+			return ok && (r.Core != nil || dropped(r.Resource))
 		})
 		return Node{Variant: v}
 	case SplitNode:

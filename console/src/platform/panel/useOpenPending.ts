@@ -22,7 +22,7 @@ import { Session } from "@/session";
  * the workspace while a project loads.
  */
 export const useOpenPending = (): void => {
-  const client = Synnax.use();
+  const client = Synnax.useWindow();
   const dispatch = Session.useDispatch();
   const openTab = useOpenTab();
   const handleError = Status.useErrorHandler();

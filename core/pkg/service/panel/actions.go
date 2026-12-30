@@ -167,7 +167,7 @@ func (p InsertTabsPayload) Handle(state Panel) (Panel, error) {
 // behind the same view type when Singleton is set.
 func (p InsertTabsPayload) duplicates(root Node, tab Tab) bool {
 	if r, ok := tab.Variant.(ResourceTab); ok {
-		if existing, found := findTabByResource(root, r.Resource); found &&
+		if existing, found := findTabByResource(root, targetOf(r)); found &&
 			existing.Key() != tab.Key() {
 			return true
 		}
@@ -382,7 +382,10 @@ func (p ResizeSplitPayload) Handle(state Panel) (Panel, error) {
 // a resource may back at most one tab, and callers select the existing tab
 // instead. Errors when no tab matches the key.
 func (p SetTabResourcePayload) Handle(state Panel) (Panel, error) {
-	if existing, found := findTabByResource(state.Root, p.Resource); found &&
+	if existing, found := findTabByResource(
+		state.Root,
+		tabTarget{resource: p.Resource},
+	); found &&
 		existing.Key() != p.Key {
 		return state, nil
 	}

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { connection, Synnax, type SynnaxParams } from "@synnaxlabs/client";
+import { connection, type link, Synnax, type SynnaxParams } from "@synnaxlabs/client";
 import { context } from "@synnaxlabs/lyra/context";
 import { useCombinedStateAndRef, useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
@@ -17,6 +17,7 @@ import {
   type PropsWithChildren,
   type ReactElement,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -25,9 +26,12 @@ import * as z from "zod";
 import { Aether } from "@/aether";
 import { Errors } from "@/errors";
 import { synnax } from "@/synnax/aether";
+import { Pool } from "@/synnax/aether/pool";
 
 interface State {
   client: Synnax | null;
+  /** The clients of the linked Cores, which use the login of the client. */
+  pool: Pool | null;
   /** The params that the client was built from. */
   params: SynnaxParams | null;
   status: connection.Status;
@@ -35,6 +39,7 @@ interface State {
 
 const ZERO_STATE: State = {
   client: null,
+  pool: null,
   params: null,
   status: connection.DEFAULT_STATUS,
 };
@@ -52,6 +57,26 @@ const [StatusContext, useStatusContext] = context.create<connection.Status>({
 });
 
 export const use = (): Synnax | null => useClientContext();
+
+const [WindowContext, useWindowContext] = context.create<Synnax | null>({
+  defaultValue: null,
+  displayName: "Synnax.WindowContext",
+});
+
+/**
+ * Returns the client of the Core that the window works on, also inside a
+ * {@link LinkedProvider}. The panels of the window live on that Core.
+ */
+export const useWindow = (): Synnax | null => {
+  const window = useWindowContext();
+  const client = useClientContext();
+  return window ?? client;
+};
+
+const [PoolContext, usePoolContext] = context.create<Pool | null>({
+  defaultValue: null,
+  displayName: "Synnax.PoolContext",
+});
 
 const [CurrentContext, useIsCurrent] = context.create<boolean>({
   defaultValue: true,
@@ -272,7 +297,8 @@ export const Provider = ({
       onInternalError: (e) =>
         synnax.handleInternalError(handleErrorRef.current, e, name),
     });
-    setState({ client, params: connParams, status: client.connection.status });
+    const pool = new Pool(client);
+    setState({ client, pool, params: connParams, status: client.connection.status });
     setResetKey((key) => key + 1);
     failureShownRef.current = false;
     const detach = client.connection.onChange((connStatus) =>
@@ -280,6 +306,7 @@ export const Provider = ({
     );
     return () => {
       detach();
+      pool.close();
       // Effect cleanup cannot await. The failure is logged rather than pushed
       // through handleError: a status for a client the user already left is noise.
       client.close().catch((e: unknown) => console.error("failed to close client", e));
@@ -288,14 +315,73 @@ export const Provider = ({
   }, [connParams]);
 
   return (
-    <ClientContext value={pageClient}>
-      <CurrentContext value={current}>
+    <PoolContext value={state.pool}>
+      <ClientContext value={pageClient}>
+        <CurrentContext value={current}>
+          <StatusProvider status={state.status}>
+            <Errors.ResetProvider value={resetKey}>
+              <Aether.Composite path={path}>{children}</Aether.Composite>
+            </Errors.ResetProvider>
+          </StatusProvider>
+        </CurrentContext>
+      </ClientContext>
+    </PoolContext>
+  );
+};
+
+export interface LinkedProviderProps extends PropsWithChildren {
+  /** The key of the link that leads to the Core. */
+  link: link.Key;
+}
+
+interface LinkedState {
+  client: Synnax;
+  status: connection.Status;
+}
+
+/**
+ * Gives its children the client of a linked Core, on the page and in the worker. All
+ * providers of one Core share one client. It reports no status of the connection.
+ */
+export const LinkedProvider = ({
+  link,
+  children,
+}: LinkedProviderProps): ReactElement | null => {
+  const pool = usePoolContext();
+  const window = useWindow();
+  const [state, setState] = useState<LinkedState | null>(null);
+  const [resetKey, setResetKey] = useState(0);
+  const { path } = Aether.useUnidirectional({
+    type: synnax.LinkedProvider.TYPE,
+    schema: synnax.LinkedProvider.stateZ,
+    state: { link },
+  });
+  useLayoutEffect(() => {
+    if (pool == null) return;
+    const client = pool.acquire(link);
+    let { epoch } = client.connection.status.details;
+    setState({ client, status: client.connection.status });
+    const detach = client.connection.onChange((status) => {
+      if (status.details.epoch !== epoch) setResetKey((key) => key + 1);
+      epoch = status.details.epoch;
+      setState({ client, status });
+    });
+    return () => {
+      detach();
+      setState(null);
+      pool.release(link);
+    };
+  }, [pool, link]);
+  if (state == null) return null;
+  return (
+    <WindowContext value={window}>
+      <ClientContext value={state.client}>
         <StatusProvider status={state.status}>
           <Errors.ResetProvider value={resetKey}>
             <Aether.Composite path={path}>{children}</Aether.Composite>
           </Errors.ResetProvider>
         </StatusProvider>
-      </CurrentContext>
-    </ClientContext>
+      </ClientContext>
+    </WindowContext>
   );
 };

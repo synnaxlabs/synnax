@@ -21,7 +21,7 @@ import { Session } from "@/session";
  * opens the resource as a plain open does.
  */
 export const useOpenBeside = (): ((id: resource.ID) => void) => {
-  const client = Synnax.use();
+  const client = Synnax.useWindow();
   const open = useOpenResourceAsync();
   const handleError = Status.useErrorHandler();
   const getSelected = Session.Panel.useGetSelected();

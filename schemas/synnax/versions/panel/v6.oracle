@@ -21,7 +21,17 @@ TabBase = v0.TabBase
 
 View = v1.View
 
-Tab = v1.Tab
+Tab union on variant extends v1.Tab {
+    resource {
+        resource
+        core uuid? {
+            @doc value """
+                is the key of the cluster of the Core that has the resource. When null,
+                the Core that stores the panel has it.
+            """
+        }
+    }
+}
 
 Node = v1.Node
 
