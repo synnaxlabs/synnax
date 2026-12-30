@@ -779,6 +779,8 @@ type identifier struct {
 	quoted bool
 	// member is true for the head and each member of a qualified name.
 	member bool
+	// qualified is true for a member of a qualified name, but not for its head.
+	qualified bool
 	// reserved is true for the word struct where a v0.62 Core read it as a name.
 	reserved bool
 }
@@ -817,7 +819,12 @@ func words(src string, cfg parser.Config, found func(identifier)) {
 		raw := src[at.start:at.end]
 		switch t.GetTokenType() {
 		case parser.ArcLexerIDENTIFIER:
-			found(identifier{span: at, name: raw, member: dot(i-1) || dot(i+1)})
+			found(identifier{
+				span:      at,
+				name:      raw,
+				member:    dot(i-1) || dot(i+1),
+				qualified: dot(i - 1),
+			})
 		case parser.ArcLexerSTRUCT:
 			if !declaresStruct(code, i) {
 				found(identifier{

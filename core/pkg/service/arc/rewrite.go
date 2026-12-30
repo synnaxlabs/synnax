@@ -112,7 +112,7 @@ func NameStructs(
 		}
 	}
 	if a.Type() == TypeModule && b.Name == channelv1.StructWord {
-		b.Name, changed = w.Name(), true
+		b.Name, changed = w.ModuleName(), true
 	}
 	a.SetBase(b)
 	return changed, nil

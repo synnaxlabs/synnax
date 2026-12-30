@@ -19,6 +19,9 @@ import (
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/gorp/migrate"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/kv"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -29,7 +32,32 @@ const (
 	// HeldStruct stands for the name struct in stored text, from HoldStructs until
 	// Structs writes its new name.
 	HeldStruct = "sy_v63_held_struct"
+	// firstStructName is the first new name that Structs tries.
+	firstStructName = StructWord + "_1"
 )
+
+// structNameKey holds the new name that the upgrade gave each name struct in the Arcs
+// of the Core (SetStructName).
+var structNameKey = []byte("sy_v63_struct_name")
+
+// SetStructName records name as the new name of each name struct in the Arcs of the
+// Core, so that an Arc file that uses a module of the Core gets it too.
+func SetStructName(ctx context.Context, w kv.Writer, name string) error {
+	return w.Set(ctx, structNameKey, []byte(name))
+}
+
+// StructName returns the name that SetStructName recorded, or struct_1 for none.
+func StructName(r kv.Reader) (string, error) {
+	value, closer, err := r.Get(structNameKey)
+	if errors.Is(err, query.ErrNotFound) {
+		return firstStructName, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	name := string(value)
+	return name, closer.Close()
+}
 
 // HoldStructs writes HeldStruct for each name struct in src, text of a v0.62 Core, so
 // that the passes before Structs can parse src. They know no channel, so they cannot
@@ -87,8 +115,9 @@ var HoldStructMigration = migrate.NewEntry(
 // Dashes and every other pass that knows the channels.
 type Structs struct {
 	rewriter Rewriter
-	// name is the new name.
-	name string
+	// name is the new name, and shared the one of a module member and of a module. They
+	// differ only in a file that holds another shared.
+	name, shared string
 }
 
 var _ TextRewriter = Structs{}
@@ -104,7 +133,41 @@ func NewStructs(
 	srcs []Source,
 	taken ...string,
 ) Structs {
-	used := set.New(taken...)
+	used := namesIn(renames, srcs)
+	used.Add(taken...)
+	name := freeStructName(used)
+	return Structs{
+		rewriter: Rewriter{Renames: heldRenames(renames), Ambient: ambient},
+		name:     name,
+		shared:   name,
+	}
+}
+
+// NewFileStructs returns the rewriter of srcs, the texts of one Arc file. shared is the
+// new name in the Arcs of the Core (StructName). The file uses it too, so that it
+// agrees with a module of the Core and with the other files, except for its own names
+// when a text or a channel holds shared.
+func NewFileStructs(
+	renames *Renames,
+	ambient []*symbol.Symbol,
+	srcs []Source,
+	shared string,
+) Structs {
+	s := Structs{
+		rewriter: Rewriter{Renames: heldRenames(renames), Ambient: ambient},
+		name:     shared,
+		shared:   shared,
+	}
+	if used := namesIn(renames, srcs); used.Contains(shared) {
+		s.name = freeStructName(used)
+	}
+	return s
+}
+
+// namesIn returns each name that one of srcs or a channel holds, before or after the
+// upgrade.
+func namesIn(renames *Renames, srcs []Source) set.Set[string] {
+	used := make(set.Set[string])
 	used.Add(renames.given...)
 	for _, c := range renames.channels {
 		used.Add(c.Name)
@@ -115,11 +178,17 @@ func NewStructs(
 			used.Add(id.name)
 		})
 	}
-	s := Structs{rewriter: Rewriter{Renames: heldRenames(renames), Ambient: ambient}}
-	for i := 1; s.name == "" || used.Contains(s.name); i++ {
-		s.name = StructWord + "_" + strconv.Itoa(i)
+	return used
+}
+
+// freeStructName returns the first of struct_1, struct_2, and so on that used does not
+// hold.
+func freeStructName(used set.Set[string]) string {
+	name := firstStructName
+	for i := 2; used.Contains(name); i++ {
+		name = StructWord + "_" + strconv.Itoa(i)
 	}
-	return s
+	return name
 }
 
 // heldRenames returns renames with HeldStruct bound to the channel that struct reads.
@@ -136,8 +205,12 @@ func heldRenames(renames *Renames) *Renames {
 	return &held
 }
 
-// Name returns the new name of each name struct that reads no channel.
+// Name returns the new name of each name struct that reads no channel and is no member
+// of a module.
 func (s Structs) Name() string { return s.name }
+
+// ModuleName returns the new name of a module or a folder named struct.
+func (s Structs) ModuleName() string { return s.shared }
 
 // RewriteAll implements TextRewriter.
 func (s Structs) RewriteAll(ctx context.Context, srcs []Source) ([]Result, error) {
@@ -201,7 +274,9 @@ func (s Structs) rewrite(ctx context.Context, src Source) (Result, error) {
 			return
 		}
 		name := s.name
-		if channels.Contains(id.start) {
+		if id.qualified {
+			name = s.shared
+		} else if channels.Contains(id.start) {
 			// Each string that has placeholders can hold a single quote.
 			name, _ = id.escape(parser.QuotePath(StructWord))
 		}

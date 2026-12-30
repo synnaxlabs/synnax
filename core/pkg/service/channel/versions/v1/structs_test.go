@@ -58,6 +58,67 @@ var _ = Describe("HoldStructs", func() {
 	)
 })
 
+var _ = Describe("HoldStructMigration", func() {
+	It("Should hold each name struct of each stored calculation", func(
+		ctx SpecContext,
+	) {
+		db := DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
+		stored := []*v1.Channel{
+			{Name: "calc", Leaseholder: 1, LocalKey: 5, Expression: "return struct"},
+			{Name: "plain", Leaseholder: 1, LocalKey: 6},
+		}
+		Expect(gorp.WrapWriter[v1.Key, *v1.Channel](db).Set(ctx, stored...)).
+			To(Succeed())
+		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+			DB:         db,
+			Namespace:  "Channel",
+			Migrations: []gorp.Migration{v1.HoldStructMigration},
+		})).To(Succeed())
+		var out []v1.Channel
+		Expect(gorp.BindValues(
+			gorp.NewRetrieve[v1.Key, *v1.Channel]().
+				Where(gorp.MatchKeys[v1.Key, *v1.Channel](
+					stored[0].Key(), stored[1].Key(),
+				)),
+			&out,
+		).Exec(ctx, db)).To(Succeed())
+		Expect(out).To(HaveLen(2))
+		Expect(out[0].Expression).To(Equal("return " + v1.HeldStruct))
+		Expect(out[1].Expression).To(BeEmpty())
+	})
+})
+
+var _ = Describe("StructName", func() {
+	It("Should return struct_1 until a name is recorded", func(ctx SpecContext) {
+		db := DeferClose(gorp.Wrap(memkv.New()))
+		Expect(v1.StructName(db)).To(Equal("struct_1"))
+		Expect(v1.SetStructName(ctx, db, "struct_3")).To(Succeed())
+		Expect(v1.StructName(db)).To(Equal("struct_3"))
+	})
+})
+
+var _ = Describe("NewFileStructs", func() {
+	DescribeTable("Should use the name of the Core where the file can",
+		func(ctx SpecContext, shared, src, expected, name string) {
+			db := DeferClose(gorp.Wrap(memkv.New()))
+			renames := MustSucceed(v1.DashRename(db, nil))
+			srcs := []v1.Source{{Text: v1.HoldStructs(src), Form: v1.FormProgram}}
+			s := v1.NewFileStructs(renames, stl.NewSymbols(), srcs, shared)
+			Expect(MustSucceed(s.RewriteAll(ctx, srcs))[0].Text).To(Equal(expected))
+			Expect(s.Name()).To(Equal(name))
+			Expect(s.ModuleName()).To(Equal(shared))
+		},
+		Entry("for each name", "struct_2",
+			"import lib\nstruct := 1.0\ny := lib.struct() + struct",
+			"import lib\nstruct_2 := 1.0\ny := lib.struct_2() + struct_2", "struct_2"),
+		Entry("for a module member alone when the file holds the name", "struct_1",
+			"import lib\nstruct_1 := 1.0\nstruct := 2.0\ny := lib.struct() + struct",
+			"import lib\nstruct_1 := 1.0\nstruct_2 := 2.0\n"+
+				"y := lib.struct_1() + struct_2", "struct_2"),
+	)
+})
+
 var _ = Describe("Structs", func() {
 	program := func(text string) v1.Source {
 		return v1.Source{Text: text, Form: v1.FormProgram}

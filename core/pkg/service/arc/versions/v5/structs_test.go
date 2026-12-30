@@ -16,9 +16,12 @@ import (
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/arc/types"
+	"github.com/synnaxlabs/gorp"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v5"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
 var _ = Describe("HoldStructs", func() {
@@ -39,6 +42,28 @@ var _ = Describe("HoldStructs", func() {
 		old := graphArc("{ return struct }")
 		Expect(bodyOf(v5.HoldStructs(old))).To(Equal("{ return " + held + " }"))
 		Expect(bodyOf(old)).To(Equal("{ return struct }"))
+	})
+})
+
+var _ = Describe("HoldStructMigration", func() {
+	It("Should hold each name struct of each stored Arc", func(ctx SpecContext) {
+		db := DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
+		old := textArc(text.Text{Doc: text.Create("struct := 1")})
+		Expect(gorp.WrapWriter[v5.Key, *v5.Arc](db).Set(ctx, &old)).To(Succeed())
+		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+			DB:         db,
+			Namespace:  "Arc",
+			Migrations: []gorp.Migration{v5.HoldStructMigration},
+		})).To(Succeed())
+		var a v5.Arc
+		Expect(gorp.BindValue(
+			gorp.NewRetrieve[v5.Key, *v5.Arc]().
+				Where(gorp.MatchKeys[v5.Key, *v5.Arc](old.Base().Key)),
+			&a,
+		).Exec(ctx, db)).To(Succeed())
+		Expect(textOf(a.Base()).Materialize().Raw).
+			To(Equal(channelv1.HeldStruct + " := 1"))
 	})
 })
 

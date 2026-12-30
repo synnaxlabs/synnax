@@ -213,8 +213,7 @@ func (s *Service) writePaths(
 
 // upgradeText rewrites, in the texts of a, each name struct (NameStructs) and then each
 // name with a '-' (channelv1.Dashes), which channels resolve. It writes a warning
-// status
-// for each name that it kept or that has a second reading.
+// status for each name that it kept or that has a second reading.
 func (s *Service) upgradeText(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -246,8 +245,12 @@ func (s *Service) upgradeText(
 		}
 		return nil
 	}
-	structs := channelv1.NewStructs(
-		renames, ambient, Texts(a.Type(), a.Base().Source),
+	structName, err := channelv1.StructName(tx)
+	if err != nil {
+		return err
+	}
+	structs := channelv1.NewFileStructs(
+		renames, ambient, Texts(a.Type(), a.Base().Source), structName,
 	)
 	if _, err = NameStructs(ctx, structs, a, report); err != nil {
 		return err

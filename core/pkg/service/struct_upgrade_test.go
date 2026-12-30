@@ -231,10 +231,12 @@ var _ = Describe("Struct name upgrade", func() {
 		))
 	})
 
-	DescribeTable("Should upgrade the names of an imported v0.62 Arc file",
+	// The Core holds struct_1, so its upgrade chose struct_2.
+	DescribeTable("Should upgrade the names of an imported v0.62 file as in the Core",
 		func(ctx SpecContext, fileType, name, raw, expectedName, expected string) {
 			n := testutil.NewNode(ctx)
 			storeV062(ctx, n, []string{"struct", "out"}, noEdit)
+			storeArcV062(ctx, n, "struct_1 := 1")
 			l := open(ctx, n)
 			env := imex.Envelope{Version: 4, Type: fileType, Name: name}
 			Expect(env.Encode(map[string]any{
@@ -256,9 +258,9 @@ var _ = Describe("Struct name upgrade", func() {
 			"struct * 2 -> out", "reader", "'struct' * 2 -> out"),
 		Entry("with a member of a module", "arc", "caller",
 			"import lib\nx := lib.struct()",
-			"caller", "import lib\nx := lib.struct_1()"),
+			"caller", "import lib\nx := lib.struct_2()"),
 		Entry("of a module with the name", "arc-module", "struct",
 			"export func struct() f64 {\n    return 1.0\n}",
-			"struct_1", "export func struct_1() f64 {\n    return 1.0\n}"),
+			"struct_2", "export func struct_2() f64 {\n    return 1.0\n}"),
 	)
 })

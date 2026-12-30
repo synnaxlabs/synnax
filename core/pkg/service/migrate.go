@@ -124,8 +124,7 @@ func newGroupRemovalReport(
 // structArcMigration gives each name struct of an Arc a new name, or puts it in quotes
 // when it reads a channel (channelv1.Structs). A module named struct takes the new name
 // too, and so does each folder of that name that holds a module, since import paths
-// name
-// them. It runs before every other pass that reads the text of an Arc.
+// name them. It runs before every other pass that reads the text of an Arc.
 var structArcMigration = migrate.New(
 	"v63_struct_names",
 	func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
@@ -167,7 +166,10 @@ var structArcMigration = migrate.New(
 		}
 		renamed := structFolders(folders, arcs)
 		for i := range renamed {
-			renamed[i].Name = w.Name()
+			renamed[i].Name = w.ModuleName()
+		}
+		if err = channelv1.SetStructName(ctx, tx, w.ModuleName()); err != nil {
+			return err
 		}
 		return gorp.WrapWriter[directory.Key, *directory.Directory](tx).
 			Set(ctx, lo.ToSlicePtr(renamed)...)
