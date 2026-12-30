@@ -179,9 +179,10 @@ describe("Label.Select", () => {
     );
     fireEvent.click(getIconButton(await findDialogTrigger(), "add"));
     fireEvent.click(await screen.findByText("New label"));
-    await expectColorOnLine(() =>
-      fireEvent.click(screen.getByRole("button", { name: "Create" })),
-    );
+    const create = await screen.findByRole("button", { name: "Create" });
+    const before = create.getBoundingClientRect().top;
+    await expectColorOnLine(() => fireEvent.click(create));
+    expect(create.getBoundingClientRect().top).toBe(before);
   });
 
   it("should create a label named after the search text in the create modal", async () => {

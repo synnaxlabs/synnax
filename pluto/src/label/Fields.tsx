@@ -7,14 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "@/label/Fields.css";
-
+import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import type { ReactElement } from "react";
 
 import { Color } from "@/color";
-import { CSS } from "@/css";
 import { createFormPath } from "@/label/queries";
 
 export interface FieldsProps extends Pick<
@@ -27,16 +25,11 @@ export interface FieldsProps extends Pick<
  * props style the name.
  */
 export const Fields = (props: FieldsProps): ReactElement => (
-  <div className={CSS.B("label-fields")}>
+  <Flex.Box x align="start" gap="medium">
     <Form.Field path={createFormPath.color} showLabel={false} padHelpText={false}>
       {(p) => <Color.Swatch aria-label="Label color" {...p} />}
     </Form.Field>
-    <Form.Field
-      path={createFormPath.name}
-      showLabel={false}
-      padHelpText={false}
-      className={CSS.BE("label-fields", "name")}
-    >
+    <Form.Field path={createFormPath.name} showLabel={false} padHelpText={false} grow>
       {(p) => (
         <Input.Text
           placeholder="Label name"
@@ -47,5 +40,5 @@ export const Fields = (props: FieldsProps): ReactElement => (
         />
       )}
     </Form.Field>
-  </div>
+  </Flex.Box>
 );
