@@ -14,10 +14,9 @@ use std::fmt;
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use openssl::error::ErrorStack;
+use desktop::crypto::verify_ml_dsa;
 use openssl::hash::{MessageDigest, hash};
-use openssl::pkey::{KeyType, PKey};
-use openssl::sign::Verifier;
+use openssl::pkey::KeyType;
 use serde::Deserialize;
 
 /// The ML-DSA-87 public keys that sign releases, by key id.
@@ -107,7 +106,9 @@ fn check(statement: &str, keys: &[(&str, &[u8])], file: &File, sha512: &[u8]) ->
     let signature = URL_SAFE_NO_PAD
         .decode(signature)
         .map_err(|_| Error::Invalid)?;
-    if !signed_by(key, signed.as_bytes(), &signature).map_err(|_| Error::Invalid)? {
+    if !verify_ml_dsa(KeyType::ML_DSA_87, key, signed.as_bytes(), &signature)
+        .map_err(|_| Error::Invalid)?
+    {
         return Err(Error::Invalid);
     }
     let payload: Payload = decode_json(payload).ok_or(Error::Invalid)?;
@@ -118,13 +119,6 @@ fn check(statement: &str, keys: &[(&str, &[u8])], file: &File, sha512: &[u8]) ->
         return Err(Error::Mismatch);
     }
     Ok(())
-}
-
-/// Returns true when signature is the ML-DSA-87 signature of message with the raw
-/// public key.
-fn signed_by(key: &[u8], message: &[u8], signature: &[u8]) -> Result<bool, ErrorStack> {
-    let key = PKey::public_key_from_raw_bytes_ex(None, KeyType::ML_DSA_87, None, key)?;
-    Verifier::new_without_digest(&key)?.verify_oneshot(signature, message)
 }
 
 fn decode_json<T: for<'de> Deserialize<'de>>(part: &str) -> Option<T> {

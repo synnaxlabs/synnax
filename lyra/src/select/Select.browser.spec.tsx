@@ -837,6 +837,13 @@ describe("Select", () => {
         .querySelector(".lyra-dialog-views")
         ?.classList.contains("lyra--pack");
 
+    it("should give its name to its list", async () => {
+      await openStage("dialog");
+      await expect
+        .element(page.getByRole("listbox", { name: "Stage", exact: true }))
+        .toBeVisible();
+    });
+
     it("should pick with the arrow keys and Enter, and not filter as the user types", async () => {
       const onChange = await openStage("menu");
       await userEvent.keyboard("b");
@@ -1861,6 +1868,105 @@ describe("Select", () => {
       // With no menu open, Escape closes the dialog.
       await userEvent.keyboard("{Escape}");
       await expect.element(second).not.toBeInTheDocument();
+    });
+  });
+});
+
+describe("trigger with a status", () => {
+  const single = (
+    value: string,
+    triggerProps?: Select.SingleTriggerProps,
+  ): ReactElement => (
+    <Select.Simple<string>
+      value={value}
+      onChange={() => {}}
+      resourceName="port"
+      triggerProps={{ icon: <Icon.Device />, ...triggerProps }}
+    >
+      <Select.Item itemKey="1">Port 1</Select.Item>
+    </Select.Simple>
+  );
+
+  const multiple = (value: string[]): ReactElement => (
+    <Select.Simple<string>
+      multiple
+      value={value}
+      onChange={() => {}}
+      resourceName="port"
+    >
+      <Select.Item itemKey="1">Port 1</Select.Item>
+    </Select.Simple>
+  );
+
+  /** @returns the trigger of the control in a field that shows the status, if any. */
+  const renderTrigger = async (
+    control: ReactElement,
+    status?: "error" | "warning",
+  ): Promise<HTMLElement> => {
+    const { container } = await renderThemed(
+      <Input.Item showLabel={false} showHelpText={false} status={status} helpText="Bad">
+        {control}
+      </Input.Item>,
+    );
+    const trigger = container.querySelector<HTMLElement>(".lyra-dialog__trigger");
+    assert(trigger != null);
+    return trigger;
+  };
+
+  /** @returns the text color of the trigger and of each part in it. */
+  const colors = (trigger: HTMLElement): string[] =>
+    [trigger, ...trigger.querySelectorAll("*")].map((el) => computed(el, "color"));
+
+  describe.each(["error", "warning"] as const)("%s", (status) => {
+    it.each([
+      ["a select", single("1")],
+      ["an empty select", single("")],
+      ["a multiple select", multiple(["1"])],
+      ["an empty multiple select", multiple([])],
+    ])("should show on the border of %s, not on its value", async (_, control) => {
+      const plain = colors(await renderTrigger(control));
+      const trigger = await renderTrigger(control, status);
+      expect(colors(trigger)).toEqual(plain);
+      const border = (): string => computed(trigger, "border-top-color");
+      expect(border()).toBe(resolve(`var(--pluto-${status}-z)`));
+      await userEvent.hover(trigger);
+      expect(colors(trigger)).toEqual(plain);
+      expect(border()).toBe(resolve(`var(--pluto-${status}-p1)`));
+    });
+
+    it("should dim a disabled select", async () => {
+      const trigger = await renderTrigger(single("1", { disabled: true }), status);
+      expect(computed(trigger, "color")).toBe(resolve("var(--pluto-text-disabled)"));
+    });
+
+    it("should color a shadow select, which has no border", async () => {
+      const control = single("1", { variant: "shadow" });
+      const plain = computed(await renderTrigger(control), "color");
+      const marked = computed(await renderTrigger(control, status), "color");
+      expect(marked).not.toBe(plain);
+    });
+
+    it("should keep the text color of a custom trigger that is a field", async () => {
+      const trigger = await renderTrigger(
+        <Dialog.Frame>
+          <Dialog.Trigger field status={status}>
+            Port 1
+          </Dialog.Trigger>
+        </Dialog.Frame>,
+      );
+      expect(computed(trigger, "color")).toBe(resolve("var(--pluto-text-color)"));
+      expect(computed(trigger, "border-top-color")).toBe(
+        resolve(`var(--pluto-${status}-z)`),
+      );
+    });
+
+    it("should color a trigger that is only a button", async () => {
+      const trigger = await renderTrigger(
+        <Dialog.Frame>
+          <Dialog.Trigger status={status}>Menu</Dialog.Trigger>
+        </Dialog.Frame>,
+      );
+      expect(computed(trigger, "color")).not.toBe(resolve("var(--pluto-text-color)"));
     });
   });
 });

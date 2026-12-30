@@ -34,6 +34,21 @@
 
 namespace driver::spool {
 namespace {
+/// @returns the unit that each channel of header was written in, by the key of the
+/// channel. A segment with no units is from before channels had them.
+synnax::framer::Units units_of(const Header &header) {
+    synnax::framer::Units units;
+    for (std::size_t i = 0; i < header.channels.size(); i++)
+        units.emplace(
+            header.channels[i],
+            synnax::channel::Unit{
+                .key = header.unit_keys.empty() ? synnax::channel::UnitKey{0}
+                                                : header.unit_keys[i]
+            }
+        );
+    return units;
+}
+
 std::uint64_t byte_size(const x::telem::Frame &fr) {
     std::uint64_t size = 0;
     for (std::size_t i = 0; i < fr.size(); i++)
@@ -375,6 +390,7 @@ class Drainer::Delivery {
                 .err_on_unauthorized = true,
                 .time_groups = header.time_groups,
                 .data_types = types_of(header),
+                .units = units_of(header),
             },
             this->drainer.canceler
         );
