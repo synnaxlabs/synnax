@@ -1686,6 +1686,36 @@ var _ = Describe("Copy", func() {
 			here.store(ctx, keys, 9)
 			here.arrive(ctx, other, keys, 1, 2, 3, 9)
 		})
+
+		DescribeTable(
+			"Should cross only from when the copy no longer keeps deleted samples",
+			func(ctx SpecContext, reopens bool) {
+				keys := here.channels(ctx, nil, "p_01")
+				here.store(ctx, keys, 1, 2, 3)
+				cfg := everything()
+				cfg.KeepsDeleted = true
+				t := here.newTask(ctx, "Copy", cfg)
+				stop := here.start(ctx, t)
+				here.arrive(ctx, other, keys, 1, 2, 3)
+				here.settle(ctx, keys, 3)
+				stop()
+				remove(ctx, keys)
+				if reopens {
+					here.reopen(ctx)
+				}
+				cfg.KeepsDeleted = false
+				t.Config = encode(cfg)
+				DeferCleanup(here.start(ctx, t))
+				here.store(ctx, keys, 9)
+				here.arrive(ctx, other, keys, 1, 2, 3, 9)
+				Expect(here.Framer.DeleteTimeRange(
+					ctx, keys, (3 * telem.SecondTS).Range(4*telem.SecondTS),
+				)).To(Succeed())
+				here.arrive(ctx, other, keys, 1, 2, 9)
+			},
+			Entry("after a stop", false),
+			Entry("after the Core started again", true),
+		)
 	})
 
 	It("Should copy the older samples once the task copies from an earlier time", func(

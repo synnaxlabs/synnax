@@ -112,18 +112,7 @@ func (s *Service) checkEntry(
 	_, c *Config,
 ) (func(context.Context, gorp.Tx) error, error) {
 	v := validate.New()
-	projects := make(set.Set[project.Key], len(c.Projects))
-	for i, pair := range c.Projects {
-		here := lo.FromPtr(pair.Project)
-		if projects.Contains(here) {
-			v.Exec(func() error {
-				return validate.PathedError(errors.Wrap(
-					validate.ErrValidation, "must not be in the list twice",
-				), "projects", strconv.Itoa(i), "project")
-			})
-		}
-		projects.Add(here)
-	}
+	checkProjects(v, c.Projects)
 	items := make(set.Set[resource.ID], len(c.Sources))
 	for i, source := range c.Sources {
 		path := []string{"sources", strconv.Itoa(i), "item"}
@@ -173,4 +162,20 @@ func (s *Service) checkEntry(
 		}
 	}
 	return nil, v.Error()
+}
+
+// checkProjects adds to v an error for each second pair of one project.
+func checkProjects(v *validate.Validator, pairs []ProjectPair) {
+	projects := make(set.Set[project.Key], len(pairs))
+	for i, pair := range pairs {
+		here := lo.FromPtr(pair.Project)
+		if projects.Contains(here) {
+			v.Exec(func() error {
+				return validate.PathedError(errors.Wrap(
+					validate.ErrValidation, "must not be in the list twice",
+				), "projects", strconv.Itoa(i), "project")
+			})
+		}
+		projects.Add(here)
+	}
 }

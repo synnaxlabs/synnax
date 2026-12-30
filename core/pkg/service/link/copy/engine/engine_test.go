@@ -1484,6 +1484,7 @@ var _ = Describe("Engine", func() {
 			func(
 				ctx SpecContext,
 				a telem.Aggregation,
+				hole int64,
 				holed int,
 				copied bool,
 				points ...point,
@@ -1495,7 +1496,7 @@ var _ = Describe("Engine", func() {
 					start(ctx)
 					arrive(ctx, whole...)
 				}
-				remove(ctx, keys[:holed], 14, 15)
+				remove(ctx, keys[:holed], hole, hole+1)
 				if !copied {
 					start(ctx)
 				}
@@ -1506,40 +1507,54 @@ var _ = Describe("Engine", func() {
 						arriveOn(ctx, i, points...)
 					}
 				}
-				storeLate(ctx, keys[:holed], 14)
-				at := slices.IndexFunc(points, func(p point) bool { return p.At > 14 })
-				arriveOn(ctx, 0, slices.Insert(points, at, point{14, 14})...)
+				storeLate(ctx, keys[:holed], hole)
+				at := slices.IndexFunc(
+					points,
+					func(p point) bool { return p.At > hole },
+				)
+				arriveOn(ctx, 0, slices.Insert(points, at, point{hole, hole})...)
 				Expect(attempts.Load()).To(BeEquivalentTo(1))
 			},
-			Entry("of all channels of a clock", telem.AggregationAverage, 2, false,
-				point{10, 11}, point{15, 16}, point{18, 19}),
+			Entry(
+				"of all channels of a clock",
+				telem.AggregationAverage,
+				int64(14),
+				2,
+				false,
+				point{10, 11},
+				point{15, 16},
+				point{18, 19},
+			),
 			Entry("of all channels of a clock, whose copies lost it",
-				telem.AggregationAverage, 2, true,
+				telem.AggregationAverage, int64(14), 2, true,
 				point{10, 11}, point{15, 16}, point{18, 19}),
-			Entry("of one channel", telem.AggregationAverage, 1, false,
+			Entry("of one channel", telem.AggregationAverage, int64(14), 1, false,
 				point{10, 11}, point{15, 16}, point{18, 19}),
 			Entry(
 				"of one channel, whose copy lost it",
 				telem.AggregationAverage,
+				int64(14),
 				1,
 				true,
 				point{10, 11},
 				point{15, 16},
 				point{18, 19},
 			),
-			Entry("with extremes", telem.AggregationMinMax, 2, false,
+			Entry("of the last tick of a group", telem.AggregationAverage, int64(13), 2,
+				true, point{10, 11}, point{14, 15}, point{18, 19}),
+			Entry("with extremes", telem.AggregationMinMax, int64(14), 2, false,
 				point{10, 10}, point{13, 13}, point{15, 15}, point{17, 17},
 				point{18, 18}, point{21, 21}),
 		)
 
 		DescribeTable("Should keep a value in a hole where the copy keeps deleted ones",
-			func(ctx SpecContext, late bool) {
+			func(ctx SpecContext, hole int64, late bool, values ...point) {
 				reduceTo(telem.AggregationAverage)
 				deletes.Track(nil)
-				storeThere(ctx, 14)
+				storeThere(ctx, hole)
 				if late {
 					store(ctx, svcframer.WriterModePersistStream, ticks(10, 22)...)
-					remove(ctx, keys, 14, 15)
+					remove(ctx, keys, hole, hole+1)
 					start(ctx)
 				} else {
 					cfg.QuietTime = telem.Hour
@@ -1549,19 +1564,25 @@ var _ = Describe("Engine", func() {
 					// Storage keeps what is not durable yet, so one try can be too
 					// early.
 					Eventually(func(g Gomega) {
-						remove(ctx, keys, 14, 15)
+						remove(ctx, keys, hole, hole+1)
 						g.Expect(from.Stored(ctx, keys[0])).
-							To(Equal([]int64{10, 11, 12, 13, 15}))
+							To(HaveExactElements(lo.Without(ticks(10, 16), hole)))
 					}).WithTimeout(10 * time.Second).Should(Succeed())
 					write(w, ticks(16, 23)...)
 				}
-				arrive(ctx, point{10, 11}, point{14, 14}, point{15, 16}, point{18, 19})
+				arrive(ctx, values...)
 				if late {
 					Expect(attempts.Load()).To(BeEquivalentTo(1))
 				}
 			},
-			Entry("beside late samples", true),
-			Entry("beside new samples", false),
+			Entry("beside late samples", int64(14), true,
+				point{10, 11}, point{14, 14}, point{15, 16}, point{18, 19}),
+			Entry("beside new samples", int64(14), false,
+				point{10, 11}, point{14, 14}, point{15, 16}, point{18, 19}),
+			Entry("after a group, beside late samples", int64(13), true,
+				point{10, 11}, point{13, 13}, point{14, 15}, point{18, 19}),
+			Entry("after a group, beside new samples", int64(13), false,
+				point{10, 11}, point{13, 13}, point{14, 15}, point{18, 19}),
 		)
 
 		It("Should leave out late samples where the copy keeps deleted ones", func(
