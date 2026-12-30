@@ -1,6 +1,5 @@
 ---
 section: minor
-topic: Arc
 ---
 
 - A write through a variable that names a channel, such as `2 -> valve`, goes to the
