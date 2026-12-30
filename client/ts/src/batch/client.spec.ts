@@ -10,7 +10,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { batch } from "@/batch";
-import { AccessDeniedError, PathError } from "@/errors";
+import { AccessDeniedError, PathError } from "@/index";
 
 describe("batch.Client", () => {
   it("should roll back the cache writes before one that throws, and send nothing", async () => {
