@@ -21,8 +21,8 @@ var (
 	// ErrInvalidCredentials is returned when the supplied credentials do not
 	// match a registered entity.
 	ErrInvalidCredentials = errors.Wrap(ErrAuth, "invalid credentials")
-	// ErrUserDisabled is returned when a right proof belongs to a disabled user.
-	ErrUserDisabled = errors.Wrap(ErrAuth, "the user is disabled")
+	// errUserDisabled is returned when a right proof belongs to a disabled user.
+	errUserDisabled = errors.Wrap(ErrAuth, "the user is disabled")
 	// ErrMissingCredentials is returned when a request carries no token or cookie.
 	ErrMissingCredentials = errors.Wrap(ErrAuth, "missing credentials")
 	// ErrRepeatedUsername is returned when a username is already taken.
@@ -89,7 +89,7 @@ func encode(_ *errors.Codec, err error) (errors.Payload, bool) {
 			Data: err.Error(),
 		}, true
 	}
-	if errors.CheapIs(err, ErrUserDisabled) {
+	if errors.CheapIs(err, errUserDisabled) {
 		return errors.Payload{
 			Type: userDisabledType,
 			Data: err.Error(),
@@ -139,7 +139,7 @@ func decode(_ *errors.Codec, p errors.Payload) (error, bool) {
 	case invalidCredentialsType:
 		return wrap(ErrInvalidCredentials, p.Data), true
 	case userDisabledType:
-		return wrap(ErrUserDisabled, p.Data), true
+		return wrap(errUserDisabled, p.Data), true
 	case missingCredentialsType:
 		return wrap(ErrMissingCredentials, p.Data), true
 	case invalidTokenType:

@@ -298,9 +298,9 @@ var _ = Describe("OIDC links", func() {
 			})).To(Succeed())
 			Expect(authSvc.LogIn(ctx, auth.Proof{
 				Variant: auth.OIDCProof{OIDCCredentials: grantAccount(sub)},
-			})).Error().To(MatchError(auth.ErrUserDisabled))
+			})).Error().To(MatchError(ContainSubstring("the user is disabled")))
 			Expect(redeem(ctx, created.Token, grantAccount(uuid.New().String()))).
-				Error().To(MatchError(auth.ErrUserDisabled))
+				Error().To(MatchError(ContainSubstring("the user is disabled")))
 		})
 		It("Should deny a user removing another user's link", func(ctx SpecContext) {
 			alice := createUser(ctx, "alice-"+uuid.New().String())

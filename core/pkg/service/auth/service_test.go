@@ -265,7 +265,7 @@ var _ = Describe("Service", func() {
 		) {
 			disabled.Add(alice)
 			Expect(svc.LogIn(ctx, proof(username, "synnax-password"))).Error().
-				To(MatchError(auth.ErrUserDisabled))
+				To(MatchError(ContainSubstring("the user is disabled")))
 			Expect(svc.LogIn(ctx, proof(username, "wrong"))).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
 			Expect(svc.NewRetrieve().Where(auth.MatchSubjects(alice)).
@@ -1109,7 +1109,7 @@ var _ = Describe("Service", func() {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					_, _, err := svc.NewWriter(tx).Open(ctx, alice, session.Credential)
 					return err
-				})).To(MatchError(auth.ErrUserDisabled))
+				})).To(MatchError(ContainSubstring("the user is disabled")))
 			})
 			It("Should reject an unknown credential", func(ctx SpecContext) {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

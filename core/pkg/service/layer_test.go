@@ -1471,7 +1471,7 @@ var _ = Describe("Layer", func() {
 		})).To(Succeed())
 		Expect(l.Auth.LogIn(ctx, auth.Proof{
 			Variant: auth.PasswordProof{Credentials: creds},
-		})).Error().To(MatchError(auth.ErrUserDisabled))
+		})).Error().To(MatchError(ContainSubstring("the user is disabled")))
 	})
 	Describe("Generated root password", func() {
 		var (

@@ -25,7 +25,6 @@ var _ = Describe("Errors", func() {
 			Expect(codec.Decode(pld)).To(MatchError(err))
 		},
 		Entry("InvalidCredentials", auth.ErrInvalidCredentials),
-		Entry("UserDisabled", auth.ErrUserDisabled),
 		Entry("MissingCredentials", auth.ErrMissingCredentials),
 		Entry("RepeatedUsername", auth.ErrRepeatedUsername),
 		Entry("PasswordExists", auth.ErrPasswordExists),
@@ -36,6 +35,15 @@ var _ = Describe("Errors", func() {
 		Entry("Busy", auth.ErrBusy),
 		Entry("Auth", auth.ErrAuth),
 	)
+	It("Should keep the wire type of a disabled user", func() {
+		pld := errors.Payload{
+			Type: "sy.auth.user_disabled",
+			Data: "the user is disabled: auth error",
+		}
+		err := codec.Decode(pld)
+		Expect(err).To(MatchError(auth.ErrAuth))
+		Expect(codec.Encode(err, false)).To(Equal(pld))
+	})
 	It("Should not repeat the sentinel message on each hop", func() {
 		err := errors.Wrap(auth.ErrAccessDenied, "channel 5")
 		Expect(codec.Decode(

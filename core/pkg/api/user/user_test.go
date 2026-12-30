@@ -645,7 +645,7 @@ var _ = Describe("Service", func() {
 				setDisabled(ctx, true)
 				for _, p := range []auth.Proof{proof, keyProof} {
 					Expect(authSvc.LogIn(ctx, p)).Error().
-						To(MatchError(auth.ErrUserDisabled))
+						To(MatchError(ContainSubstring("the user is disabled")))
 				}
 				setDisabled(ctx, false)
 				for _, p := range []auth.Proof{proof, keyProof} {
