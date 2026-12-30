@@ -150,6 +150,8 @@ TypeCast ::= Type '(' Expression ')'
 - Float → Integer truncates toward zero, saturates on overflow
 - Integer overflow uses two's-complement wrapping. An expression made only of integer
   literals that overflows its type is a compile error (`E2007`).
+- `-` on a series of an unsigned type is a compile error (`E2004`). A series has no
+  cast, so negate each element as a signed type: `-i16(x[i])`.
 - Numeric → `bool` is `x != 0`; `bool` → numeric is `1` or `0`
 - Numeric or `bool` → `str` renders text (`"3.14"`, `"true"`); no casts from `str`
 

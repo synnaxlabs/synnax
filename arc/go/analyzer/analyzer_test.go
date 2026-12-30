@@ -2229,3 +2229,74 @@ var _ = DescribeTable("Reads of a top-level variable that is not a constant",
 		"1:8 error [E2007]: constant overflow: 300 overflows i8",
 	),
 )
+
+var _ = Describe("Negation of an unsigned series", func() {
+	channels := []symbol.Symbol{
+		{
+			Name: "samples",
+			Kind: symbol.KindChannel,
+			Type: types.Chan(types.Series(types.U8())),
+			ID:   10,
+		},
+		{Name: "count", Kind: symbol.KindChannel, Type: types.Chan(types.U8()), ID: 11},
+		{Name: "out", Kind: symbol.KindChannel, Type: types.Chan(types.I64()), ID: 12},
+	}
+
+	DescribeTable("Should reject the operator at its position",
+		func(bCtx SpecContext, source, position, series, signed string) {
+			ctx := analyzeAndExpectErrorWithResolver(bCtx, source, channels)
+			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics.String()).To(HavePrefix(
+				position + " error [E2004]: invalid operand: " +
+					"operator - not supported for type " + series + "\n",
+			))
+			d := (*ctx.Diagnostics)[0]
+			Expect(d.Notes).To(HaveLen(1))
+			Expect(d.Notes[0].Message).To(Equal(
+				"a series has no cast: negate each element as a signed type, such as -" +
+					signed + "(x[i])",
+			))
+		},
+		Entry("a u8 variable",
+			"func f(x series u8) {\ny := -x\n}", "2:5", "series u8", "i16"),
+		Entry("a u16 variable",
+			"func f(x series u16) {\ny := -x\n}", "2:5", "series u16", "i32"),
+		Entry("a u32 variable",
+			"func f(x series u32) {\ny := -x\n}", "2:5", "series u32", "i64"),
+		Entry("a u64 variable",
+			"func f(x series u64) {\ny := -x\n}", "2:5", "series u64", "i64"),
+		Entry("a slice",
+			"func f(x series u8) {\ny := -x[0:2]\n}", "2:5", "series u8", "i16"),
+		Entry("a series with a unit",
+			"func f(x series u16 ms) {\ny := -x\n}", "2:5", "series u16 ms", "i32"),
+		Entry("a calculation in parentheses",
+			"func f(x series u8) {\ny := 1 + -(x + 2)\n}", "2:9", "series u8", "i16"),
+		Entry("an argument",
+			"func f(x series u8) i64 {\nreturn len(-x)\n}", "2:11", "series u8", "i16"),
+		Entry("a double negation",
+			"func f(x series u8) {\ny := --x\n}", "2:6", "series u8", "i16"),
+		Entry("a literal that takes its type from the variable",
+			"func f() {\ny series u8 := -[0]\n}", "2:15", "series u8", "i16"),
+		Entry(
+			"a struct field",
+			"struct rig {\ndata series u8\n}\nfunc f(r rig) i64 {\nreturn len(-r.data)\n}",
+			"5:11",
+			"series u8",
+			"i16",
+		),
+		Entry("a channel in a function",
+			"func f() i64 {\nreturn len(-samples)\n}", "2:11", "series u8", "i16"),
+		Entry("a flow", "len(-samples) -> out", "1:4", "series u8", "i16"),
+	)
+
+	DescribeTable("Should accept another operand",
+		func(bCtx SpecContext, source string) {
+			analyzeAndExpectWithResolver(bCtx, source, channels)
+		},
+		Entry("a signed series", "func f(x series i8) {\ny := -x\n}"),
+		Entry("a float series", "func f(x series f32) {\ny := -x\n}"),
+		Entry("an element of an unsigned series",
+			"func f(x series u8) {\ny := -i16(x[0])\n}"),
+		Entry("a scalar", "func f(x u8) {\ny := -x\n}"),
+	)
+})
