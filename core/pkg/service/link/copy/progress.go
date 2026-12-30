@@ -422,6 +422,7 @@ func (p *progress) know(
 		}
 		if p.isLostLocked(key, held) {
 			p.positions[key] = p.status.Details.Start
+			p.deleted.Remove(key)
 		}
 		if !named.Contains(key) {
 			p.left.Add(key)
@@ -432,8 +433,7 @@ func (p *progress) know(
 }
 
 // isLostLocked reports whether the other Core, which holds held, lost the samples of
-// the
-// channel with key, and maybe its copy, when it was rebuilt. A copy that a person
+// the channel with key, and maybe its copy, when it was rebuilt. A copy that a person
 // deleted there before is not lost. p.mu must be held.
 func (p *progress) isLostLocked(key channel.Key, held holdings) bool {
 	return p.status.Details.Store != held.store &&
@@ -501,27 +501,23 @@ func (p *progress) pairs(held holdings) map[project.Key]project.Key {
 	return p.pairsLocked(held)
 }
 
-// reach makes the progress that of a start which made what the other Core lacked. held
+// begin makes the progress that of a start which made what the other Core lacked. held
 // is what that Core held before, and what it lost leaves the progress. pairs are the
 // pairs of projects, also after a project gets another name. The progress then holds
 // each of added, with nothing sent. The other Core must have their copies: a channel of
 // the progress with no copy counts as deleted there.
 //
 // All of it is one step. A start that a cut ends before it finds the same loss again.
-func (p *progress) reach(
+func (p *progress) begin(
 	held holdings,
 	pairs map[project.Key]project.Key,
 	added []copied,
 ) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	for key := range p.positions {
-		if p.isLostLocked(key, held) {
-			delete(p.positions, key)
-			p.deleted.Remove(key)
-			p.left.Remove(key)
-		}
-	}
+	maps.DeleteFunc(p.positions, func(key channel.Key, _ telem.TimeStamp) bool {
+		return p.isLostLocked(key, held)
+	})
 	p.status.Details.Store = held.store
 	projects := make([]ProjectPair, 0, len(pairs))
 	for here, there := range pairs {

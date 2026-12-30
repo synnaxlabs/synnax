@@ -319,7 +319,7 @@ func (t *copyTask) prepare(
 	made := set.New(lo.Map(p.channels, func(ch thereChannel, _ int) channel.Key {
 		return ch.Origin.Channel
 	})...)
-	to.progress.reach(held, p.pairs(), lo.Filter(unknown, func(c copied, _ int) bool {
+	to.progress.begin(held, p.pairs(), lo.Filter(unknown, func(c copied, _ int) bool {
 		return lo.HasKey(held.copies, c.Key()) || made.Contains(c.Key())
 	}))
 	to.placement, p.layout = p, nil
