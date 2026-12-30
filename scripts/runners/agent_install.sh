@@ -14,9 +14,9 @@
 # github-runner.service for the runner name prefix and labels of the runner's pool,
 # swap compressed in RAM, runner-disk-floor.service, which keeps 5 GB free on the disk
 # between jobs, and runner-updates.service, which installs security updates at boot,
-# before the GitHub runner starts. It sets the labels of the registered runner at once. A
-# running GitHub runner keeps running until its next start. With --no-runner <name>, it
-# installs the agent alone.
+# before the GitHub runner starts. It sets the labels of the registered runner at once.
+# A running GitHub runner keeps running until its next start. With --no-runner <name>,
+# it installs the agent alone.
 
 set -euo pipefail
 
