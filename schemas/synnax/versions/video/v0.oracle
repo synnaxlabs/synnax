@@ -10,6 +10,7 @@
 import "schemas/synnax/versions/channel/v2"
 import "schemas/synnax/versions/group/v1"
 import "schemas/synnax/versions/project/v3"
+import "schemas/synnax/versions/ranger/v5"
 
 Key = uuid {
     @doc value "is a unique identifier for a video view, represented as a UUID."
@@ -25,6 +26,9 @@ Video struct {
     }
     channel channel.Key? {
         @doc value "is the channel whose video the view shows, if any."
+    }
+    range   ranger.Key?  {
+        @doc value "is the range that the view opens at. Absent opens at live video."
     }
     group   group.Key?   {
         @doc value "is the group the video view sits in, if any."

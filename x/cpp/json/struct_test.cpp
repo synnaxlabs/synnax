@@ -230,4 +230,9 @@ TEST(RoundTrip, EmptyObject) {
     ASSERT_TRUE(result.is_object());
     ASSERT_TRUE(result.empty());
 }
+
+/// @brief it should return VALIDATION for a string that is not valid UTF-8.
+TEST(ToStruct, RefusesInvalidUTF8) {
+    ASSERT_OCCURRED_AS_P(to_struct(json{{"name", "\xFF"}}), errors::VALIDATION);
+}
 }

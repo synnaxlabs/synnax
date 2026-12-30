@@ -30,6 +30,7 @@ _RECORDS = [
     "http.servers",
     "kafka.clusters",
     "labjack.devices",
+    "logix.controllers",
     "modbus.servers",
     "mqtt.brokers",
     "ni.chassis",

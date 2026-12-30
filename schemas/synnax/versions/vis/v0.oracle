@@ -8,8 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/versions/channel/v0"
-import "schemas/synnax/versions/color/v0"
-import "schemas/synnax/versions/enumeration/v0"
+import "schemas/synnax/versions/color/v1"
+import "schemas/synnax/versions/enumeration/v1"
 import "schemas/x/versions/color/v3"
 import "schemas/x/versions/notation/v0"
 import "schemas/x/versions/telem/v0"
@@ -32,7 +32,7 @@ ButtonMode enum {
 }
 
 StalenessConfig struct {
-    staleness_timeout telem.TimeSpan = 5s {
+    staleness_timeout telem.TimeSpan = 30s {
         @doc value    "is the span after which the value is considered stale."
         @validate max 9007199254740991ns
         @validate min 1s
@@ -88,12 +88,6 @@ ReadoutConfig struct extends NumericTelemConfig, StalenessConfig {
         @doc value """
             is the color of the content, a named color or a fixed color. Absent takes
             the color from the theme.
-        """
-    }
-    fill_color  color.Ref?       {
-        @doc value """
-            is the fill behind the content, a named color or a fixed color. Absent
-            paints no fill.
         """
     }
 

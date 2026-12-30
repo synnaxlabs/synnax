@@ -162,6 +162,18 @@ describe("ranger.reduceAll", () => {
       expect(next).toEqual({ ...created, labels: [LABEL] });
     });
 
+    it("should keep the configuration, which a create never carries", () => {
+      const configuration: ranger.Configuration = {
+        time: TimeStamp.seconds(3),
+        commits: [{ project: PARENT, hash: "3b4f".repeat(10), path: "stand_3" }],
+      };
+      const prev = { ...createRange(), configuration };
+      const { next } = ranger.reduceAll(prev, [
+        ranger.create({ range: createRange() }),
+      ]);
+      expect(next.configuration).toEqual(configuration);
+    });
+
     it("should keep hasChildren, which a create carries as false", () => {
       const prev = { ...createRange(), hasChildren: true };
       const { next } = ranger.reduceAll(prev, [
@@ -169,6 +181,17 @@ describe("ranger.reduceAll", () => {
       ]);
       expect(next.hasChildren).toBe(true);
     });
+  });
+});
+
+describe("ranger.configurationAttached", () => {
+  it("should leave the range as it is, since the action carries no commits", () => {
+    const prev = createRange();
+    const { next, targets } = ranger.reduceAll(prev, [
+      ranger.configurationAttached({}),
+    ]);
+    expect(next).toBe(prev);
+    expect(targets).toEqual([]);
   });
 });
 

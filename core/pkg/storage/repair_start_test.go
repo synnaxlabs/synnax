@@ -24,7 +24,9 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/alamos"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
+	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	. "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/errors"
@@ -33,7 +35,6 @@ import (
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
 )
@@ -133,13 +134,10 @@ var _ = Describe("A start on damaged time-series files", func() {
 	}
 	BeforeEach(func(ctx SpecContext) {
 		dir, h = GinkgoT().TempDir(), &handled{}
-		var core zapcore.Core
-		core, logs = observer.New(zapcore.WarnLevel)
-		logger := MustSucceed(
-			alamos.NewLogger(alamos.LoggerConfig{ZapLogger: zap.New(core)}),
-		)
+		var ins alamos.Instrumentation
+		ins, logs = ObservedInstrumentation(zapcore.WarnLevel)
 		cfg = PointerLog(dir).Override(storage.LayerConfig{
-			Instrumentation: alamos.New("storage", alamos.WithLogger(logger)),
+			Instrumentation: ins,
 			ErrorHandler:    h.handle,
 		})
 		WriteSynced(ctx, dir, []telem.TimeStamp{1, 2}, []telem.TimeStamp{3, 4},
@@ -392,6 +390,77 @@ var _ = Describe("A start on damaged time-series files", func() {
 		}
 		Expect(start(ctx, false)).To(Equal(seconds(1, 2, 3, 4, 5)))
 		Expect(h.all()).To(ConsistOf(repaired(HaveField("Repaired", BeTrue()))))
+	})
+
+	Describe("with a log record that breaks a rule", func() {
+		refuse := func() {
+			GinkgoHelper()
+			cesiumtestutil.AppendRefusedSeal(
+				MustSucceed(xfs.Default.Sub(filepath.Join(dir, "cesium"))),
+			)
+		}
+
+		DescribeTable("Should refuse the start, name the command, and change no file",
+			func(ctx SpecContext, readFault bool) {
+				refuse()
+				if readFault {
+					cfg.TSFS = flipFS{
+						FS:   xfs.Default,
+						name: firstHead,
+						on: func() bool {
+							return logs.Len() == 0
+						},
+					}
+				}
+				before := files()
+				Expect(start(ctx, false)).Error().To(And(
+					markedBy(cesium.ErrRecordRefused),
+					MatchError(ContainSubstring("Run `synnax repair`")),
+				))
+				Expect(files()).To(Equal(before))
+				Expect(h.all()).To(BeEmpty())
+			},
+			Entry("at once", false),
+			Entry("after a read fault of the head that passed", true),
+		)
+
+		It("Should skip and report the record when no head passes its checks", func(
+			ctx SpecContext,
+		) {
+			refuse()
+			head := filepath.Join(dir, "cesium", firstHead)
+			b := MustSucceed(xfs.ReadFile(xfs.Default, head))
+			b[24] ^= 0xFF
+			writeFile(head, string(b))
+			Expect(start(ctx, false)).To(Equal(seconds(1, 2, 3, 4, 5)))
+			Expect(h.all()).To(ConsistOf(repaired(HaveField(
+				"Skipped",
+				HaveExactElements(HaveField("Kind", "Seal")),
+			))))
+		})
+
+		It("Should fail an update without the command, and open after a repair", func(
+			ctx SpecContext,
+		) {
+			cfg.Version = "0.63.0"
+			MustSucceed(start(ctx, true))
+			refuse()
+			before := files()
+			cfg.Version = "0.64.0"
+			Expect(start(ctx, false)).Error().To(And(
+				MatchError(HavePrefix("Update to Core 0.64.0 failed")),
+				Not(MatchError(ContainSubstring("synnax repair"))),
+			))
+			Expect(files()).To(Equal(before))
+			rep := MustSucceed(storage.Repair(
+				ctx,
+				func(cesium.Report) bool { return true },
+				cfg,
+			))
+			Expect(rep.Refused).To(BeTrue())
+			cfg.Version = "0.63.0"
+			Expect(start(ctx, false)).To(Equal(seconds(1, 2, 3, 4, 5)))
+		})
 	})
 
 	Describe("inside an update", func() {

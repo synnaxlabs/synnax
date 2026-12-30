@@ -8,32 +8,30 @@
 // included in the file licenses/APL.txt.
 
 import { theme } from "@synnaxlabs/lyra/theme";
-import { box, color, type destructor, type scale, text, xy } from "@synnaxlabs/x";
+import { box, color, type scale, xy } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { telem } from "@/telem/aether";
-import { theming } from "@/theming/aether";
+import { text } from "@/text/aether";
 import { draw2d } from "@/vis/draw2d";
 import { fade } from "@/vis/fade/aether";
+import { live } from "@/vis/live/aether";
 import { render } from "@/vis/render";
-import { staleness } from "@/vis/staleness/aether";
 
-export const stateZ = staleness.stateZ.extend({
-  ...fade.stateZ.shape,
+export const stateZ = live.stateZ.extend({
   // box is the region the text fills. The text centers its capitals on it vertically,
   // and fades out where it would overflow.
   box: box.box,
   // justify places text that fits. Text that overflows starts at the left edge.
-  justify: z.enum(["left", "center"]).default("left"),
+  justify: z.enum(["left", "center", "right"]).default("left"),
   telem: telem.stringSourceSpecZ.default(telem.noopStringSourceSpec),
-  level: text.levelZ.default("p"),
-  // color is the text color. Absent, the text takes the theme's text color.
-  color: color.colorZ.optional(),
-  // stalenessColor is the text color while the value is stale. Absent, the text keeps
-  // its color.
-  stalenessColor: color.colorZ.optional(),
-  // placeholder shows in the theme's rest gray while the value is empty.
+  // look is how the text draws. With no color, it takes the theme's text color.
+  look: text.lookZ.default(text.UNLOADED),
+  // fill is the color that the host draws behind the text. Absent, the text draws on
+  // the theme's background.
+  fill: color.colorZ.optional(),
+  // placeholder shows in the quiet color of the fill while the value is empty.
   placeholder: z.string().default(""),
 });
 
@@ -56,14 +54,8 @@ interface Layout extends render.BoxedLayout {
 }
 
 interface InternalState {
-  fade: fade.Fade;
-  theme: theme.Theme;
-  renderCtx: render.Context;
-  source: telem.StringSource;
-  stopListening?: destructor.Destructor;
-  requestRender: render.Requestor;
+  live: live.Live<string>;
   fontString: string;
-  staleness: staleness.Registration;
 }
 
 /**
@@ -83,48 +75,40 @@ export class StringValue
 
   override afterUpdate(ctx: aether.Context): void {
     const { internal: i } = this;
-    i.fade ??= new fade.Fade();
-    i.fade.update(this.state.faded);
-    i.renderCtx = render.Context.use(ctx);
-    i.theme = theming.use(ctx);
-    i.requestRender = render.useRequestor(ctx, this.key);
-    i.fontString = theme.fontString(i.theme, {
-      level: this.state.level,
-      variant: "numeric",
-    });
-    i.source = telem.useSource(ctx, this.state.telem, i.source);
-    i.staleness = staleness.useStateRegistration(ctx, i.staleness, this, i.source, () =>
-      i.requestRender("data"),
-    );
-    i.stopListening?.();
-    i.stopListening = i.source.onChange(() => {
-      i.staleness.received();
-      i.requestRender("data");
-    });
-    i.requestRender("layout");
+    i.live = new live.Live(ctx, i.live, this, { source: this.state.telem });
+    const { size, weight } = this.state.look;
+    i.fontString = theme.fontString(i.live.theme, { size, weight, variant: "numeric" });
   }
 
   override afterDelete(): void {
-    const { internal: i } = this;
-    i.stopListening?.();
-    i.staleness?.cleanup();
-    i.source.cleanup?.();
-    i.requestRender("layout");
+    this.internal.live.cleanup();
   }
 
   get box(): box.Box {
     return this.state.box;
   }
 
+  /** The last value, or an empty string before one arrives. */
+  get text(): string {
+    return this.internal.live.source.value().data;
+  }
+
   private get textColor(): color.Color {
-    const { stale, stalenessColor, color } = this.state;
-    if (stale && stalenessColor != null) return stalenessColor;
-    return color ?? this.internal.theme.colors.text;
+    return this.state.look.color ?? this.internal.live.theme.colors.text;
+  }
+
+  private get placeholderColor(): color.Color {
+    return theme.mutedTextOn(this.internal.live.theme, this.state.fill);
+  }
+
+  start(): void {
+    this.internal.live.start();
   }
 
   layout({ viewportScale }: LayoutContext): Layout | null {
-    this.internal.fade.step();
-    const { renderCtx, source, fontString, theme } = this.internal;
+    const { fontString, live } = this.internal;
+    const { renderCtx, source, theme } = live;
+    live.fade.step();
     const { box: b } = this.state;
     if (box.areaIsZero(b)) return null;
     const value = source.value().data;
@@ -135,8 +119,10 @@ export class StringValue
     const textWidth = renderCtx.text.dimensions(text, fontString).width;
     const fits = textWidth <= width;
     let left = box.left(b);
-    if (fits && this.state.justify === "center") left += (width - textWidth) / 2;
-    const textColor = empty ? theme.colors.gray.l9 : this.textColor;
+    const { justify } = this.state;
+    if (fits && justify === "center") left += (width - textWidth) / 2;
+    else if (fits && justify === "right") left += width - textWidth;
+    const textColor = empty ? this.placeholderColor : this.textColor;
     const props: draw2d.TextProps = {
       text,
       position: xy.construct(left, box.center(b).y),
@@ -157,16 +143,17 @@ export class StringValue
 
   draw(layout: Layout | null): void {
     if (layout == null) return;
-    const canvas = this.internal.renderCtx.upper2d;
+    const { renderCtx, fade } = this.internal.live;
+    const canvas = renderCtx.upper2d;
     canvas.setTransform(layout.transform);
-    canvas.globalAlpha = this.internal.fade.opacity;
+    canvas.globalAlpha = fade.opacity;
     // Color glyphs such as emoji ignore the fade, so the box clips them.
     if (layout.clip != null) canvas.scissor(layout.clip);
     canvas.text(layout.text);
   }
 
   afterDraw(): void {
-    if (this.internal.fade.easing) this.internal.requestRender("tool");
+    this.internal.live.continueFade();
   }
 }
 

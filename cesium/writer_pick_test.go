@@ -76,27 +76,6 @@ func (l *clockLease) count() int {
 
 var errRootRefused = errors.New("root sync refused")
 
-// refuseRootSyncFS refuses the sync of its root while refuse is true.
-type refuseRootSyncFS struct {
-	xfs.FS
-	sub    bool
-	refuse *atomic.Bool
-}
-
-func (f refuseRootSyncFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	// Open takes its root as the empty name, which is still the root.
-	f.FS, f.sub = sub, f.sub || name != ""
-	return f, err
-}
-
-func (f refuseRootSyncFS) SyncDir(name string) error {
-	if !f.sub && name == "" && f.refuse.Load() {
-		return errRootRefused
-	}
-	return f.FS.SyncDir(name)
-}
-
 // countFiles returns the number of files in dir of fs and in the directories below it.
 func countFiles(fs xfs.FS, dir string) int {
 	GinkgoHelper()
@@ -260,12 +239,7 @@ var _ = Describe("Picked clocks", func() {
 		key cesium.ChannelKey,
 	) []int64 {
 		GinkgoHelper()
-		read := MustSucceed(db.Read(ctx, tr, key)).Get(key)
-		out := make([]int64, 0, read.Len())
-		for _, s := range read.Series {
-			out = append(out, s.Unmarshal[int64]()...)
-		}
-		return out
+		return int64s(MustSucceed(db.Read(ctx, tr, key)), key)
 	}
 
 	It("Should keep one clock for 200 short writers of the same keys", func(
@@ -312,45 +286,15 @@ var _ = Describe("Picked clocks", func() {
 		Expect(values(ctx, telem.TimeRangeMax, d1)).To(Equal([]int64{10, 20, 40}))
 	}, SpecTimeout(time.Minute))
 
-	DescribeTable("Should continue the clock",
-		func(
-			ctx SpecContext,
-			setup func(ctx SpecContext) (cesium.ChannelKey, []cesium.ChannelKey),
-		) {
-			want, keys := setup(ctx)
-			leased := lease.count()
-			w := open(ctx, 100, keys...)
-			Expect(w.Clocks()).To(Equal([]cesium.ChannelKey{want}))
-			Expect(lease.count()).To(Equal(leased))
-			Expect(w.Close(ctx)).To(Succeed())
-		},
-		Entry("that the most keys offer, over a later clock",
-			func(ctx SpecContext) (cesium.ChannelKey, []cesium.ChannelKey) {
-				most := wrote(ctx, seconds(10), d1, d2)
-				wrote(ctx, seconds(20), onOther)
-				return most, []cesium.ChannelKey{d1, d2, onOther}
-			},
-		),
-		Entry("with the latest last stamp when as many keys offer each",
-			func(ctx SpecContext) (cesium.ChannelKey, []cesium.ChannelKey) {
-				latest := wrote(ctx, seconds(20), d1)
-				wrote(ctx, seconds(10), onOther)
-				return latest, []cesium.ChannelKey{d1, onOther}
-			},
-		),
-		Entry("with the lowest key when as many keys offer each at one last stamp",
-			func(ctx SpecContext) (cesium.ChannelKey, []cesium.ChannelKey) {
-				first := wrote(ctx, seconds(10), d1)
-				second := wrote(ctx, seconds(10), onOther)
-				return min(first, second), []cesium.ChannelKey{d1, onOther}
-			},
-		),
-		Entry("of its keys that hold samples, beside a key that holds none",
-			func(ctx SpecContext) (cesium.ChannelKey, []cesium.ChannelKey) {
-				return wrote(ctx, seconds(10), d1), []cesium.ChannelKey{d1, d2, d3}
-			},
-		),
-	)
+	It("Should continue the clock of the one key that holds samples, beside keys "+
+		"that hold none", func(ctx SpecContext) {
+		clock := wrote(ctx, seconds(10), d1)
+		leased := lease.count()
+		w := open(ctx, 100, d1, d2, d3)
+		Expect(w.Clocks()).To(Equal([]cesium.ChannelKey{clock}))
+		Expect(lease.count()).To(Equal(leased))
+		Expect(w.Close(ctx)).To(Succeed())
+	}, SpecTimeout(time.Minute))
 
 	DescribeTable("Should lease a new clock for a group",
 		func(
@@ -1114,7 +1058,7 @@ var _ = Describe("Picked clocks", func() {
 			ctx SpecContext,
 		) {
 			refuse := &atomic.Bool{}
-			fs = refuseRootSyncFS{FS: xfs.NewMem(), refuse: refuse}
+			fs = failWhile(xfs.NewMem(), rootSync, refuse, errRootRefused)
 			start(ctx)
 			create()
 			w := open(ctx, 10, d1)

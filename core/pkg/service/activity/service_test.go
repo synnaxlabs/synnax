@@ -18,7 +18,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/alamos"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/installation"
@@ -38,9 +38,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 	xtime "github.com/synnaxlabs/x/time"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
-	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
-	"go.uber.org/zap/zaptest/observer"
 )
 
 // failingDB is a database whose reads fail while failing is true.
@@ -424,17 +422,15 @@ var _ = Describe("Service", func() {
 		It("Should log the first of the searches that fail in a series", func(
 			ctx SpecContext,
 		) {
-			core, logs := observer.New(zapcore.WarnLevel)
+			ins, logs := ObservedInstrumentation(zapcore.WarnLevel)
 			kvDB := &failingDB{DB: node.DB.DB}
 			kvDB.failing.Store(true)
 			s = MustSucceed(activity.NewService(activity.ServiceConfig{
-				Instrumentation: alamos.New("activity", alamos.WithLogger(MustSucceed(
-					alamos.NewLogger(alamos.LoggerConfig{ZapLogger: zap.New(core)}),
-				))),
-				DB:     gorp.Wrap(kvDB, gorp.WithCodec(node.DB.Codec)),
-				Task:   svc.Task,
-				Status: svc.Status,
-				Clock:  clock,
+				Instrumentation: ins,
+				DB:              gorp.Wrap(kvDB, gorp.WithCodec(node.DB.Codec)),
+				Task:            svc.Task,
+				Status:          svc.Status,
+				Clock:           clock,
 			}))
 			reports := watch(ctx)
 			for range 3 {

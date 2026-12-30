@@ -18,6 +18,19 @@
         enable_currentUserHome="false"
         enable_localSystem="true"
     />
+    <!-- Under the list of steps. Each picture sets its own size in points. -->
+    <background
+        file="logo.png"
+        mime-type="image/png"
+        alignment="bottomleft"
+        scaling="none"
+    />
+    <background-darkAqua
+        file="logo_dark.png"
+        mime-type="image/png"
+        alignment="bottomleft"
+        scaling="none"
+    />
     <welcome file="welcome.html" mime-type="text/html" />
     <conclusion file="conclusion.html" mime-type="text/html" />
     <volume-check>
@@ -49,7 +62,7 @@ function check() {
             "Synnax Core needs a Mac with Apple silicon, such as an M1 or a newer chip."
         );
     // The service checks the exact versions again. This only tells the person sooner.
-    var tool = system.files.bundleAtPath("/Applications/Synnax Core.app");
+    var tool = system.files.bundleAtPath("/Applications/Synnax Core Manager.app");
     var installed = tool && tool.CFBundleShortVersionString;
     if (
         installed &&

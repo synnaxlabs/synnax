@@ -41,7 +41,7 @@ const VARIANTS = schematic.nodeConfigTypeZ.options.filter((v) =>
 );
 
 const KINDS = {
-  label: ".pluto-symbol__label",
+  label: ".pluto-symbol__label-item",
   readout: ".pluto-symbol__readout",
   control: ".pluto-control-icon, .pluto-control-icon__room",
 };
@@ -76,6 +76,7 @@ describe("Schematic.Node.itemsOf", () => {
       },
       renderContext: canvasTest.record(),
       telemFactories: [],
+      controlled: true,
     });
     const create = async (name: string): Promise<channel.Key> => {
       const { key } = await client.channels.create({

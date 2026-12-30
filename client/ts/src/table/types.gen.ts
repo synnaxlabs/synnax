@@ -19,6 +19,13 @@ import { project } from "@/project";
 import { resource } from "@/resource";
 import { vis } from "@/vis";
 
+export const GRIDLINES = ["always", "editing", "never"] as const;
+const gridlinesZSchema = z.enum(GRIDLINES);
+type GridlinesZSchema = typeof gridlinesZSchema;
+export interface GridlinesZ extends GridlinesZSchema {}
+export const gridlinesZ: GridlinesZ = gridlinesZSchema;
+export type Gridlines = z.infer<typeof gridlinesZ>;
+
 export const SPARKLINE_STYLES = ["line", "area"] as const;
 const sparklineStyleZSchema = z.enum(SPARKLINE_STYLES);
 type SparklineStyleZSchema = typeof sparklineStyleZSchema;
@@ -26,19 +33,19 @@ export interface SparklineStyleZ extends SparklineStyleZSchema {}
 export const sparklineStyleZ: SparklineStyleZ = sparklineStyleZSchema;
 export type SparklineStyle = z.infer<typeof sparklineStyleZ>;
 
+export const LINE_STYLES = ["solid", "dashed", "dotted", "none"] as const;
+const lineStyleZSchema = z.enum(LINE_STYLES);
+type LineStyleZSchema = typeof lineStyleZSchema;
+export interface LineStyleZ extends LineStyleZSchema {}
+export const lineStyleZ: LineStyleZ = lineStyleZSchema;
+export type LineStyle = z.infer<typeof lineStyleZ>;
+
 export const ORDER_FIELDS = ["name"] as const;
 const orderFieldZSchema = z.enum(ORDER_FIELDS);
 type OrderFieldZSchema = typeof orderFieldZSchema;
 export interface OrderFieldZ extends OrderFieldZSchema {}
 export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
 export type OrderField = z.infer<typeof orderFieldZ>;
-
-export const FLEX_ALIGNMENTS = ["start", "center", "end", "stretch"] as const;
-const flexAlignmentZSchema = z.enum(FLEX_ALIGNMENTS);
-type FlexAlignmentZSchema = typeof flexAlignmentZSchema;
-export interface FlexAlignmentZ extends FlexAlignmentZSchema {}
-export const flexAlignmentZ: FlexAlignmentZ = flexAlignmentZSchema;
-export type FlexAlignment = z.infer<typeof flexAlignmentZ>;
 const columnZSchema = z.object({
   /** key is the unique identifier for this column within the table. */
   key: z.string().min(1, "Key is required").default(id.create),
@@ -53,11 +60,6 @@ export interface Column extends z.infer<typeof columnZ> {}
 const sparklineZSchema = z.object({
   /** visible is true when the cell draws the sparkline. */
   visible: z.boolean().default(false),
-  /**
-   * valueLocation is where the cell places its value while the sparkline is visible. A
-   * hidden sparkline leaves the value in the center.
-   */
-  valueLocation: spatial.locationXYZ.prefault({ x: "left", y: "center" }),
   /**
    * overlaid is true when the sparkline fills the cell behind the value. When false, it
    * takes the free space beside, above, or below the value, and draws behind it when
@@ -85,6 +87,22 @@ export interface SparklineZ extends SparklineZSchema {}
 /** Sparkline is a small plot of recent samples, which a readout cell draws. */
 export const sparklineZ: SparklineZ = sparklineZSchema;
 export interface Sparkline extends z.infer<typeof sparklineZ> {}
+const lineZSchema = z.object({
+  /** style is how the line is drawn. */
+  style: lineStyleZ.default("solid"),
+  /** width is the width of the line in pixels. */
+  width: zod.uint8.min(1).max(8).default(1),
+  /**
+   * color is the color of the line, a named color or a fixed color. Absent takes the
+   * color from the theme.
+   */
+  color: zod.nullToUndefined(color.refZ),
+});
+type LineZSchema = typeof lineZSchema;
+export interface LineZ extends LineZSchema {}
+/** Line is a line on one edge of a cell. */
+export const lineZ: LineZ = lineZSchema;
+export interface Line extends z.infer<typeof lineZ> {}
 const orderZSchema = /* @__PURE__ */ filter.orderZ(orderFieldZ);
 type OrderZSchema = typeof orderZSchema;
 export interface OrderZ extends OrderZSchema {}
@@ -103,13 +121,6 @@ const textCellConfigZSchema = z.object({
   level: text.levelZ.default("h5"),
   /** weight is the font weight of the cell text. */
   weight: z.number().min(1).max(1000).default(400),
-  /** align is the alignment of the cell text along the row axis. */
-  align: flexAlignmentZ.default("center"),
-  /**
-   * fillColor is the background color of the cell, a named color or a fixed color. When
-   * absent the theme picks the fill; a fully transparent value paints nothing.
-   */
-  fillColor: zod.nullToUndefined(color.refZ),
   /**
    * textColor is the color of the cell text, a named color or a fixed color. When
    * absent the theme picks the color.
@@ -126,11 +137,6 @@ const readoutCellConfigZSchema = vis.readoutConfigZ.extend({
   variant: z.literal("readout"),
   /** level is the typography level of the displayed content. */
   level: text.levelZ.default("h5"),
-  /**
-   * stalenessColor is the color applied when the value is stale, a named color or a
-   * fixed color. When absent the value renders with the theme warning color.
-   */
-  stalenessColor: zod.nullToUndefined(color.refZ),
   /** sparkline is the plot of recent samples that the cell draws. */
   sparkline: sparklineZ.prefault({}),
 });
@@ -231,6 +237,21 @@ export const CELL_CONFIG_SCHEMAS: {
   setpoint: setpointCellConfigZ,
   select: selectCellConfigZ,
 };
+const bordersZSchema = z.object({
+  /** top is the line on the top edge. Absent shows the gridline. */
+  top: zod.nullToUndefined(lineZ),
+  /** right is the line on the right edge. Absent shows the gridline. */
+  right: zod.nullToUndefined(lineZ),
+  /** bottom is the line on the bottom edge. Absent shows the gridline. */
+  bottom: zod.nullToUndefined(lineZ),
+  /** left is the line on the left edge. Absent shows the gridline. */
+  left: zod.nullToUndefined(lineZ),
+});
+type BordersZSchema = typeof bordersZSchema;
+export interface BordersZ extends BordersZSchema {}
+/** Borders are the lines on the edges of a cell. */
+export const bordersZ: BordersZ = bordersZSchema;
+export interface Borders extends z.infer<typeof bordersZ> {}
 
 /** Where is a filter that selects tables. */
 export type Where = {
@@ -273,6 +294,25 @@ const cellZSchema = z.object({
   key: z.string(),
   /** config is the content the cell draws and its settings. */
   config: cellConfigZ,
+  /**
+   * fillColor is the fill behind the cell, a named color or a fixed color. Absent
+   * paints no fill.
+   */
+  fillColor: zod.nullToUndefined(color.refZ),
+  /** borders are the lines on the edges of the cell. */
+  borders: bordersZ.prefault({}),
+  /**
+   * align is where the cell places its content. Absent places a number beside a visible
+   * sparkline at the left center, and centers any other content. A control fills its
+   * cell, so it has no place.
+   */
+  align: zod.nullToUndefined(spatial.locationXYZ),
+  /**
+   * merge is the same for each cell of a merged cell. The cells that share it show as
+   * one cell when they fill a rectangle and only the first one has content. Else each
+   * one shows on its own.
+   */
+  merge: zod.nullToUndefined(z.string().min(1, "Merge is required")),
 });
 type CellZSchema = typeof cellZSchema;
 export interface CellZ extends CellZSchema {}
@@ -318,6 +358,19 @@ const tableZSchema = z.object({
   group: zod.nullToUndefined(group.keyZ),
   /** project is the project that holds the table. */
   project: zod.nullToUndefined(project.keyZ),
+  /** gridlines is when the table shows the thin lines between its cells. */
+  gridlines: gridlinesZ.default("always"),
+  /**
+   * frozenRow is the key of the last row that stays in view while the other rows
+   * scroll. The rows above it stay too. Absent, or the key of no row, keeps none.
+   */
+  frozenRow: zod.nullToUndefined(z.string().min(1, "Frozen row is required")),
+  /**
+   * frozenColumn is the key of the last column that stays in view while the other
+   * columns scroll. The columns to the left of it stay too. Absent, or the key of no
+   * column, keeps none.
+   */
+  frozenColumn: zod.nullToUndefined(z.string().min(1, "Frozen column is required")),
 });
 type TableZSchema = typeof tableZSchema;
 export interface TableZ extends TableZSchema {}

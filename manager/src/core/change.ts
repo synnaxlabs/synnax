@@ -7,14 +7,22 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
-export const changeZ = z.discriminatedUnion("type", [
+import { settingsZ } from "@/core/settings";
+
+const changeZ = z.discriminatedUnion("type", [
   z.object({ type: z.literal("start") }),
   z.object({ type: z.literal("stop") }),
   z.object({ type: z.literal("restart") }),
-  z.object({ type: z.literal("set_port"), port: zod.uint16 }),
+  /** Changes settings, with one restart when one of them needs that. */
+  z.object({ type: z.literal("set"), ...settingsZ.shape }),
+  /** Moves the data to the folder that the person chose. */
+  z.object({ type: z.literal("move") }),
+  /** Gives up a move that copies. */
+  z.object({ type: z.literal("cancel_move") }),
+  z.object({ type: z.literal("log") }),
+  z.object({ type: z.literal("support_file") }),
   /** Installs a release now, or once nothing records. */
   z.object({
     type: z.literal("update"),
@@ -26,6 +34,8 @@ export const changeZ = z.discriminatedUnion("type", [
   /** Installs the update that waits now. */
   z.object({ type: z.literal("resume_update") }),
   z.object({ type: z.literal("cancel_update") }),
+  /** Lets the Core install the version that failed again. */
+  z.object({ type: z.literal("retry_update") }),
   /** Undoes the last update. */
   z.object({ type: z.literal("go_back") }),
   /**
@@ -36,10 +46,10 @@ export const changeZ = z.discriminatedUnion("type", [
   /** Removes the Core and this tool. Only macOS has it. */
   z.object({ type: z.literal("uninstall") }),
 ]);
-/** A change of the Core that a person can ask for. */
+/** What a person can ask of the Core: a change, its log, or a support file. */
 export type Change = z.infer<typeof changeZ>;
 
-/** The last change that a person asked for. */
+/** What a person asked for last. */
 export const requestZ = z.object({
   change: changeZ,
   /** Why the change failed. Absent while the system works on it. */
@@ -50,11 +60,16 @@ const FAILURES: Record<Change["type"], string> = {
   start: "Failed to start the Core",
   stop: "Failed to stop the Core",
   restart: "Failed to restart the Core",
-  set_port: "Failed to change the port",
+  set: "Failed to change the settings",
+  move: "Failed to move the data",
+  cancel_move: "Failed to cancel the move",
+  log: "Failed to open the log",
+  support_file: "Failed to save the support file",
   update: "Failed to update the Core",
   update_file: "Failed to update the Core",
   resume_update: "Failed to update the Core",
   cancel_update: "Failed to cancel the update",
+  retry_update: "Failed to allow the version again",
   go_back: "Failed to go back",
   setup: "Failed to set the password",
   uninstall: "Failed to uninstall the Core",

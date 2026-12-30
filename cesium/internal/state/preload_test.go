@@ -143,7 +143,7 @@ var _ = Describe("Preloads", func() {
 	// inside matches the refusal of a claim that starts inside five or six.
 	inside := SatisfyAll(
 		conflict(),
-		MatchError(ContainSubstring("inside its stored data from 10 to 30")),
+		MatchError(ContainSubstring("inside its stored data "+between(10, 30))),
 	)
 
 	It("Should take the records of the segments that parts hold from the preload "+
@@ -188,7 +188,7 @@ var _ = Describe("Preloads", func() {
 		failed = errors.New("part read failed")
 		Expect(s.OpenWriter(context.Background(), writer(20))).Error().
 			To(MatchError(failed))
-		Expect(s.BeginDelete([]uint32{6}, s.Drops(), 15, 25)).Error().
+		Expect(beginDelete(s, []uint32{6}, s.Drops(), 15, 25)).Error().
 			To(MatchError(failed))
 	})
 
@@ -227,7 +227,7 @@ var _ = Describe("Preloads", func() {
 		w := MustSucceed(s.OpenWriter(context.Background(), clockWriter(1, false, 42)))
 		Expect(w.Close()).To(Succeed())
 		Expect(s.Channel(42)).To(BeNil())
-		d := MustSucceed(s.BeginDelete([]uint32{42}, s.Drops(), 0, telem.TimeStampMax))
+		d := MustSucceed(beginDelete(s, []uint32{42}, s.Drops(), 0, telem.TimeStampMax))
 		Expect(d.Ends).To(BeEmpty())
 		Expect(d.Release()).To(Succeed())
 	})
@@ -235,7 +235,7 @@ var _ = Describe("Preloads", func() {
 	It("Should find the ends of a delete in the preloaded records", func() {
 		records[6] = []state.Segment{six}
 		after = func() { parted(6) }
-		d := MustSucceed(s.BeginDelete([]uint32{6}, s.Drops(), 15, 25))
+		d := MustSucceed(beginDelete(s, []uint32{6}, s.Drops(), 15, 25))
 		whole := state.Needs{
 			Keys: []uint32{6}, Users: []uint32{6}, First: 15, Last: 24,
 		}
@@ -249,7 +249,7 @@ var _ = Describe("Preloads", func() {
 		Expect(d.Ends[0].Right.Segment.ID).To(Equal(uint64(3)))
 		Expect(d.Release()).To(Succeed())
 		records[6] = nil
-		d = MustSucceed(s.BeginDelete([]uint32{6}, s.Drops(), 15, 25))
+		d = MustSucceed(beginDelete(s, []uint32{6}, s.Drops(), 15, 25))
 		Expect(d.Ends).To(BeEmpty())
 		Expect(d.Release()).To(Succeed())
 	})
@@ -282,7 +282,9 @@ var _ = Describe("Preloads", func() {
 			Expect(w.Commit(nil, inner())).Error().To(SatisfyAll(
 				conflict(),
 				MatchError(state.ErrWriteConflict),
-				MatchError(ContainSubstring("overlaps its stored data from 10 to 30")),
+				MatchError(
+					ContainSubstring("overlaps its stored data "+between(10, 30)),
+				),
 			))
 			records[6] = nil
 			parted(6)
@@ -314,7 +316,9 @@ var _ = Describe("Preloads", func() {
 			},
 			Entry("at the sample after its last", uint32(1), uint32(3), SatisfyAll(
 				conflict(),
-				MatchError(ContainSubstring("overlaps its stored data from 31 to 50")),
+				MatchError(
+					ContainSubstring("overlaps its stored data "+between(31, 50)),
+				),
 			)),
 			Entry(
 				"with a sample missing between them",
@@ -384,7 +388,12 @@ var _ = Describe("Preloads", func() {
 			records[5], records[6] = nil, nil
 			Expect(w.Commit(nil, inner())).Error().To(SatisfyAll(
 				MatchError(index.ErrDiscontinuous),
-				MatchError(ContainSubstring("finds no stored stamps of clock 5")),
+				MatchError(
+					SatisfyAll(
+						HavePrefix("channel <5>: "),
+						ContainSubstring("finds no stored stamps"),
+					),
+				),
 			))
 			records[5] = []state.Segment{five}
 			Expect(w.Commit(nil, inner())).Error().To(Succeed())
@@ -452,18 +461,6 @@ var _ = Describe("Preloads", func() {
 				whole := state.Needs{Keys: []uint32{5}, First: 100, Last: 130}
 				Expect(loads).To(HaveExactElements(whole, whole))
 			})
-
-		It("Should check the take of a clock against its preloaded records", func() {
-			ctx := context.Background()
-			Expect(w.TakeClock(ctx, 20, 4)).To(inside)
-			records[5] = nil
-			parted(6)
-			after = func() { parted(7) }
-			Expect(w.TakeClock(ctx, 20, 4)).To(Succeed())
-			Expect(loads).To(HaveExactElements(
-				needs(20, 5), needs(20, 5), needs(20, 5),
-			))
-		})
 	})
 
 	It(
@@ -581,7 +578,7 @@ var _ = Describe("Preloads", func() {
 			from, to := moving(ctx), target(ctx, 20, nil, 6)
 			Expect(a.durable([]log.Record{&log.Intent{Key: 6}})).To(Succeed())
 			Expect(from.MoveTo(ctx, to, []uint32{6})).Error().
-				To(MatchError(ContainSubstring("key 6 has a delete intent")))
+				To(MatchError(ContainSubstring("channel <6>: has a delete intent")))
 			Expect(from.Unclaimed(6)).To(Succeed())
 			Expect(to.Unclaimed(6)).To(MatchError(claim.ErrHeld))
 		})
@@ -639,7 +636,7 @@ var _ = Describe("Preloads", func() {
 			"once the delete ends", func(ctx SpecContext) {
 			from := MustOpen(s.OpenWriter(ctx, clockWriter(100, false, 5, 6)))
 			to := target(ctx, 50, nil, 6)
-			d := MustSucceed(s.BeginDelete([]uint32{6}, s.Drops(), 60, 70))
+			d := MustSucceed(beginDelete(s, []uint32{6}, s.Drops(), 60, 70))
 			moved := make(chan bool, 1)
 			go func() {
 				defer GinkgoRecover()

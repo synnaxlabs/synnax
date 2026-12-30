@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/set"
@@ -49,6 +50,7 @@ func validateWrite(l Log) error {
 type Writer struct {
 	tx         gorp.Tx
 	table      *gorp.Table[Key, *Log]
+	named      group.NamedTable[Key, *Log]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -59,9 +61,17 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	return w
 }
 
+// WithRenameIfTaken returns a copy of the writer. When rename is true, its creates give
+// a free name, such as "Overview (1)", to a log whose name is taken.
+func (w Writer) WithRenameIfTaken(rename bool) Writer {
+	w.named.RenameIfTaken = rename
+	return w
+}
+
 // Create creates the given log, assigning a new key when l.Key is zero. The log must
 // belong to a project. A log in a group belongs to the project that holds the group.
-// Create returns an error wrapping validate.ErrValidation when a log with l.Key exists.
+// Create returns an error wrapping validate.ErrValidation when a log with l.Key exists,
+// or another one has its name in its group or project.
 func (w Writer) Create(ctx context.Context, l *Log) error {
 	if l.Key == uuid.Nil() {
 		l.Key = uuid.New()
@@ -79,7 +89,7 @@ func (w Writer) Create(ctx context.Context, l *Log) error {
 	if err := project.CheckMember(l.Project); err != nil {
 		return err
 	}
-	if err := w.table.NewCreate().Exclusive().Entry(l).Exec(ctx, w.tx); err != nil {
+	if err := w.named.Create(ctx, w.tx, l); err != nil {
 		return err
 	}
 	w.dispatcher.Attach(
@@ -171,7 +181,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 			}
 			return &next, project.CheckMember(next.Project)
 		}).Exec(ctx, w.tx); err != nil {
-		return nil, err
+		return nil, group.SiblingError(err)
 	}
 	w.dispatcher.Attach(w.tx, key, slices.Concat(acts, added)...)
 	return added, nil

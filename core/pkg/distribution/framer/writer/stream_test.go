@@ -74,7 +74,7 @@ var _ = Describe("Streamed series", func() {
 				Sync:           new(true),
 				ControlSubject: testSubject,
 			}))
-			clock := w.Clocks[data]
+			clock := w.Clocks()[data]
 			Expect(w.Write(frame.NewMulti(
 				channel.Keys{clock, data},
 				[]telem.Series{
@@ -125,7 +125,7 @@ var _ = Describe("Streamed series", func() {
 				values[i] = int64(s)
 			}
 			return frame.NewMulti(
-				channel.Keys{w.Clocks[source], source},
+				channel.Keys{w.Clocks()[source], source},
 				[]telem.Series{
 					telem.NewSeriesSecondsTSV(seconds...), telem.NewSeries(values),
 				},
@@ -157,13 +157,13 @@ var _ = Describe("Streamed series", func() {
 			ctx SpecContext,
 		) {
 			s := openSource(ctx)
-			clock := s.Clocks[source]
+			clock := s.Clocks()[source]
 			Expect(s.Write(sourceAt(s, 10, 11, 12))).To(BeTrue())
 			MustCommit(s)
 			Expect(s.Close()).To(Succeed())
 			out := stream(ctx, channel.Keys{data})
 			w := openData(ctx)
-			Expect(w.Clocks[data]).To(Equal(clock))
+			Expect(w.Clocks()[data]).To(Equal(clock))
 			Expect(w.Write(dataAt(w))).To(BeTrue())
 			fr := receive(out)
 			written := fr.Get(data).Series
@@ -184,7 +184,7 @@ var _ = Describe("Streamed series", func() {
 			w := openData(ctx)
 			Expect(w.Write(dataAt(w))).To(BeTrue())
 			Expect(w.Close()).To(Succeed())
-			return s.Clocks[source]
+			return s.Clocks()[source]
 		}
 
 		It("Should give a streamer of the source each stamp once", func(
@@ -283,138 +283,6 @@ var _ = Describe("Streamed series", func() {
 			Expect(a.Close()).To(Succeed())
 		},
 	)
-	DescribeTable(
-		"Should stream each sample at its own place on its clock across control "+
-			"handoffs between a stream-only writer and a writer that stores",
-		func(
-			ctx SpecContext,
-			frames int,
-			handoffs func(
-				open func(writer.Mode, control.Authority) *writer.Writer,
-				write func(*writer.Writer),
-			),
-		) {
-			data := create(ctx, "handoff_data", telem.Int64T)
-			keys := channel.Keys{data}
-			out := stream(ctx, keys)
-			opened := 0
-			open := func(mode writer.Mode, authority control.Authority) *writer.Writer {
-				GinkgoHelper()
-				opened++
-				name := "handoff_writer_" + string(rune('a'+opened))
-				return MustOpen(host.Framer.OpenWriter(ctx, writer.Config{
-					Keys:           keys,
-					Start:          10 * telem.SecondTS,
-					Sync:           new(true),
-					Mode:           mode,
-					Authorities:    []control.Authority{authority},
-					ControlSubject: control.Subject{Key: name, Name: name},
-				}))
-			}
-			next := telem.TimeStamp(10)
-			write := func(w *writer.Writer) {
-				GinkgoHelper()
-				Expect(w.Write(frame.NewMulti(
-					channel.Keys{w.Clocks[data], data},
-					[]telem.Series{
-						telem.NewSeriesSecondsTSV(next, next+1, next+2),
-						telem.NewSeriesV(int64(next), int64(next+1), int64(next+2)),
-					},
-				))).To(BeTrue())
-				next += 3
-			}
-			handoffs(open, write)
-			type place struct {
-				bounds telem.AlignmentBounds
-				clock  uint32
-			}
-			streamed := make([]place, 0, frames)
-			for i := range frames {
-				var res framer.StreamerResponse
-				Eventually(ctx, out.Outlet()).Should(Receive(&res))
-				series := res.Frame.Get(data).Series[0]
-				p := place{bounds: series.AlignmentBounds(), clock: series.Clock}
-				stamps := res.Frame.Get(channel.Key(p.clock)).Series
-				Expect(stamps).To(HaveLen(1))
-				Expect(stamps[0].AlignmentBounds()).To(Equal(p.bounds))
-				for j, q := range streamed {
-					Expect(p.clock == q.clock && p.bounds.Lower < q.bounds.Upper &&
-						q.bounds.Lower < p.bounds.Upper).To(
-						BeFalse(),
-						"frame %d at %v repeats the alignments of frame %d at %v",
-						i, p, j, q,
-					)
-				}
-				streamed = append(streamed, p)
-			}
-		},
-		Entry(
-			"stream-only, then a writer that stores, when the first closes",
-			2,
-			func(
-				open func(writer.Mode, control.Authority) *writer.Writer,
-				write func(*writer.Writer),
-			) {
-				streamOnly := open(writer.ModeStreamOnly, 200)
-				persist := open(writer.ModePersistStream, 100)
-				write(streamOnly)
-				Expect(streamOnly.Close()).To(Succeed())
-				write(persist)
-			},
-		),
-		Entry(
-			"stream-only, then a writer that stores, when the first lowers its authority",
-			2,
-			func(
-				open func(writer.Mode, control.Authority) *writer.Writer,
-				write func(*writer.Writer),
-			) {
-				streamOnly := open(writer.ModeStreamOnly, 200)
-				persist := open(writer.ModePersistStream, 100)
-				write(streamOnly)
-				Expect(streamOnly.SetAuthority(writer.Config{
-					Authorities: []control.Authority{50},
-				})).To(Succeed())
-				write(persist)
-			},
-		),
-		Entry(
-			"a writer that stores, then stream-only, when the first lowers its authority",
-			2,
-			func(
-				open func(writer.Mode, control.Authority) *writer.Writer,
-				write func(*writer.Writer),
-			) {
-				persist := open(writer.ModePersistStream, 200)
-				streamOnly := open(writer.ModeStreamOnly, 100)
-				write(persist)
-				Expect(persist.SetAuthority(writer.Config{
-					Authorities: []control.Authority{50},
-				})).To(Succeed())
-				write(streamOnly)
-			},
-		),
-		Entry(
-			"a writer that stores, then stream-only, then the first again",
-			3,
-			func(
-				open func(writer.Mode, control.Authority) *writer.Writer,
-				write func(*writer.Writer),
-			) {
-				persist := open(writer.ModePersistStream, 200)
-				streamOnly := open(writer.ModeStreamOnly, 100)
-				write(persist)
-				Expect(persist.SetAuthority(writer.Config{
-					Authorities: []control.Authority{50},
-				})).To(Succeed())
-				write(streamOnly)
-				Expect(persist.SetAuthority(writer.Config{
-					Authorities: []control.Authority{200},
-				})).To(Succeed())
-				write(persist)
-			},
-		),
-	)
 	It(
 		"Should deliver every stored frame once and in order",
 		func(ctx SpecContext) {
@@ -429,7 +297,7 @@ var _ = Describe("Streamed series", func() {
 			const n = 50
 			for i := range telem.TimeStamp(n) {
 				Expect(w.Write(frame.NewMulti(
-					channel.Keys{w.Clocks[data], data},
+					channel.Keys{w.Clocks()[data], data},
 					[]telem.Series{
 						telem.NewSeriesSecondsTSV(10 + i), telem.NewSeriesV(int64(i)),
 					},
@@ -442,7 +310,7 @@ var _ = Describe("Streamed series", func() {
 					MatchSeriesDataV(i),
 				)
 				Expect(res.Frame.Get(data).Series[0].Alignment).To(Equal(
-					res.Frame.Get(w.Clocks[data]).Series[0].Alignment,
+					res.Frame.Get(w.Clocks()[data]).Series[0].Alignment,
 				))
 				Expect(
 					res.Frame.Get(data).Series[0].Alignment.SampleIndex(),

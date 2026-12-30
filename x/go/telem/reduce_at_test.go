@@ -54,6 +54,7 @@ func absorb(parts []reducedPart, next reducedPart) []reducedPart {
 
 // points returns the alignment and the data of each of parts.
 func points(parts []reducedPart) map[telem.Alignment][]byte {
+	GinkgoHelper()
 	out := make(map[telem.Alignment][]byte, len(parts))
 	for _, p := range parts {
 		Expect(out).ToNot(HaveKey(p.series.Alignment))
@@ -161,21 +162,23 @@ var _ = Describe("Series.ReduceCutAt", func() {
 	})
 
 	DescribeTable("Should stop before",
-		func(want int, at telem.Alignments) {
+		func(want int, start telem.Alignment, at telem.Alignments) {
 			s := telem.NewSeriesV[int32](1, 2, 3, 4)
 			_, count, _, tail := s.ReduceCutAt(telem.AggregationAverage, 4, 0, at)
 			Expect(count).To(Equal(want))
 			Expect(tail).ToNot(BeNil())
+			Expect(tail.Start()).To(Equal(start))
+			Expect(tail.Len()).To(BeEquivalentTo(want))
 		},
-		Entry("a group with no sample", 2, telem.Alignments{
+		Entry("a group with no sample", 2, telem.NewAlignment(0, 4), telem.Alignments{
 			{First: 4, Step: 1, Count: 2},
 			{First: 12, Step: 1, Count: 2},
 		}),
-		Entry("an alignment that falls", 3, telem.Alignments{
+		Entry("an alignment that falls", 3, telem.NewAlignment(0, 4), telem.Alignments{
 			{First: 4, Step: 1, Count: 3},
 			{First: 5, Count: 1},
 		}),
-		Entry("another domain", 1, telem.Alignments{
+		Entry("another domain", 1, telem.NewAlignment(1, 4), telem.Alignments{
 			{First: telem.NewAlignment(1, 4), Count: 1},
 			{First: telem.NewAlignment(2, 5), Step: 1, Count: 3},
 		}),

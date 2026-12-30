@@ -139,9 +139,7 @@ var _ = Describe("ClearUnissuedChannelLinks", func() {
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}
-		Expect(c.db.WithTx(ctx, func(tx gorp.Tx) error {
-			return c.layer.Channel.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		Create(ctx, c.db, c.layer.Channel, &ch)
 		return ch
 	}
 
@@ -158,7 +156,9 @@ var _ = Describe("ClearUnissuedChannelLinks", func() {
 			Name:    "imported",
 			Project: &proj.Key,
 		}
-		tbl := table.Table{Key: uuid.New(), Name: "imported", Project: &proj.Key}
+		tbl := defaults.Fill(
+			table.Table{Key: uuid.New(), Name: "imported", Project: &proj.Key},
+		)
 		row := table.Row{Key: "r0", Size: 30}
 		for i, k := range keys {
 			var value schematic.ReadoutNodeConfig

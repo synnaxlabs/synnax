@@ -39,8 +39,10 @@ func ChannelToPB(r channel.Channel) (*Channel, error) {
 		Builtin:     r.Builtin,
 		Description: r.Description,
 		Calculated:  r.Calculated,
+		Unit:        r.Unit,
 		Leaseholder: uint32(r.Leaseholder),
 		Concurrency: concurrencyVal,
+		UnitKey:     uint32(r.UnitKey),
 	}
 	if r.Group != nil {
 		v := r.Group.String()
@@ -52,6 +54,16 @@ func ChannelToPB(r channel.Channel) (*Channel, error) {
 	if r.Calculation != nil {
 		v := r.Calculation.String()
 		pb.Calculation = &v
+	}
+	if r.Project != nil {
+		v := r.Project.String()
+		pb.Project = &v
+	}
+	if r.Units != nil {
+		pb.Units = make(map[uint32]string, len(r.Units))
+		for k, v := range r.Units {
+			pb.Units[uint32(k)] = v
+		}
 	}
 	return pb, nil
 }
@@ -75,6 +87,10 @@ func ChannelFromPB(pb *Channel) (channel.Channel, error) {
 	if err != nil {
 		return channel.Channel{}, err
 	}
+	r.UnitKey, err = xpb.Narrow[servicechannel.UnitKey](pb.UnitKey)
+	if err != nil {
+		return channel.Channel{}, err
+	}
 	r.Key = servicechannel.Key(pb.Key)
 	r.Name = pb.Name
 	r.DataType = telem.DataType(pb.DataType)
@@ -82,6 +98,7 @@ func ChannelFromPB(pb *Channel) (channel.Channel, error) {
 	r.Builtin = pb.Builtin
 	r.Description = pb.Description
 	r.Calculated = pb.Calculated
+	r.Unit = pb.Unit
 	if pb.Group != nil {
 		v, err := uuid.Parse(*pb.Group)
 		if err != nil {
@@ -98,6 +115,23 @@ func ChannelFromPB(pb *Channel) (channel.Channel, error) {
 			return channel.Channel{}, err
 		}
 		r.Calculation = &v
+	}
+	if pb.Project != nil {
+		v, err := uuid.Parse(*pb.Project)
+		if err != nil {
+			return channel.Channel{}, err
+		}
+		r.Project = &v
+	}
+	if pb.Units != nil {
+		r.Units = make(map[servicechannel.UnitKey]string, len(pb.Units))
+		for k, v := range pb.Units {
+			key, err := xpb.Narrow[servicechannel.UnitKey](k)
+			if err != nil {
+				return channel.Channel{}, err
+			}
+			r.Units[key] = v
+		}
 	}
 	defaults.FillGroups(&r)
 	return r, nil
@@ -269,6 +303,10 @@ func RetrieveRequestToPB(r channel.RetrieveRequest) (*RetrieveRequest, error) {
 	if r.Limit != nil {
 		pb.Limit = r.Limit
 	}
+	if r.Project != nil {
+		v := r.Project.String()
+		pb.Project = &v
+	}
 	return pb, nil
 }
 
@@ -308,6 +346,13 @@ func RetrieveRequestFromPB(pb *RetrieveRequest) (channel.RetrieveRequest, error)
 	}
 	if pb.Limit != nil {
 		r.Limit = pb.Limit
+	}
+	if pb.Project != nil {
+		v, err := uuid.Parse(*pb.Project)
+		if err != nil {
+			return channel.RetrieveRequest{}, err
+		}
+		r.Project = &v
 	}
 	defaults.FillGroups(&r)
 	return r, nil

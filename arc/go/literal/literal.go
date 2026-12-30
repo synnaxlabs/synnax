@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/telem"
 	xtypes "github.com/synnaxlabs/x/types"
 )
@@ -53,7 +54,7 @@ func Parse(
 	if str := parser.StringTerminal(literal); str != nil {
 		return ParseString(str.GetText(), targetType)
 	}
-	if series := literal.SeriesLiteral(); series != nil {
+	if literal.SeriesLiteral() != nil {
 		return ParsedValue{}, codes.InvalidLiteral.Errorf(
 			"series literals not supported for default values",
 		)
@@ -144,7 +145,7 @@ func IsConstant(expr parser.IExpressionContext) bool {
 // ParseNumeric parses a numeric literal (integer or float, with optional unit suffix)
 // and returns its value and type.
 // It validates that the value fits within the target type's range and rejects lossy
-// conversions.
+// conversions and a series, channel, string, or bool target.
 // If a unit suffix is present (e.g., "300ms"), unit conversion is applied.
 func ParseNumeric(
 	numLit parser.INumericLiteralContext,
@@ -161,6 +162,17 @@ func ParseNumericSigned(
 	negate bool,
 	targetType types.Type,
 ) (ParsedValue, error) {
+	if !takesNumber(targetType) {
+		source := "integer"
+		if numLit.FLOAT_LITERAL() != nil {
+			source = "float"
+		}
+		return ParsedValue{}, codes.TypeMismatch.Errorf(
+			"cannot assign %s to %s",
+			source,
+			targetType,
+		)
+	}
 	if intLit := numLit.INTEGER_LITERAL(); intLit != nil {
 		return parseIntegerMagnitude(numLit, intLit.GetText(), negate, targetType)
 	}
@@ -168,6 +180,12 @@ func ParseNumericSigned(
 		return parseFloatMagnitude(numLit, floatLit.GetText(), negate, targetType)
 	}
 	return ParsedValue{}, codes.InvalidLiteral.Errorf("unknown numeric literal")
+}
+
+// takesNumber reports whether a numeric literal can be a value of t.
+func takesNumber(t types.Type) bool {
+	return t.Kind != types.KindSeries && t.Kind != types.KindChan &&
+		t.Kind != types.KindString && t.Kind != types.KindBool
 }
 
 func parseIntegerMagnitude(
@@ -437,67 +455,22 @@ func parseIntegerLiteral(intValue int64, targetType types.Type) (ParsedValue, er
 
 	switch targetType.Kind {
 	case types.KindI8:
-		if intValue < math.MinInt8 || intValue > math.MaxInt8 {
-			return ParsedValue{}, codes.ConstantOverflow.Errorf(
-				"value %d out of range for i8 (must be in [%d, %d])",
-				intValue,
-				math.MinInt8,
-				math.MaxInt8,
-			)
-		}
-		return ParsedValue{Value: int8(intValue), Type: types.I8()}, nil
+		return narrowInteger[int8](intValue, types.I8(), math.MinInt8, math.MaxInt8)
 	case types.KindI16:
-		if intValue < math.MinInt16 || intValue > math.MaxInt16 {
-			return ParsedValue{}, codes.ConstantOverflow.Errorf(
-				"value %d out of range for i16 (must be in [%d, %d])",
-				intValue,
-				math.MinInt16,
-				math.MaxInt16,
-			)
-		}
-		return ParsedValue{Value: int16(intValue), Type: types.I16()}, nil
+		return narrowInteger[int16](intValue, types.I16(), math.MinInt16, math.MaxInt16)
 	case types.KindI32:
-		if intValue < math.MinInt32 || intValue > math.MaxInt32 {
-			return ParsedValue{}, codes.ConstantOverflow.Errorf(
-				"value %d out of range for i32 (must be in [%d, %d])",
-				intValue,
-				math.MinInt32,
-				math.MaxInt32,
-			)
-		}
-		return ParsedValue{Value: int32(intValue), Type: types.I32()}, nil
+		return narrowInteger[int32](intValue, types.I32(), math.MinInt32, math.MaxInt32)
 	case types.KindI64:
 		if isTime(targetType.Unit) {
 			return ParsedValue{Value: telem.TimeSpan(intValue), Type: types.I64()}, nil
 		}
 		return ParsedValue{Value: intValue, Type: types.I64()}, nil
 	case types.KindU8:
-		if intValue < 0 || intValue > math.MaxUint8 {
-			return ParsedValue{}, codes.ConstantOverflow.Errorf(
-				"value %d out of range for u8 (must be in [0, %d])",
-				intValue,
-				math.MaxUint8,
-			)
-		}
-		return ParsedValue{Value: uint8(intValue), Type: types.U8()}, nil
+		return narrowInteger[uint8](intValue, types.U8(), 0, math.MaxUint8)
 	case types.KindU16:
-		if intValue < 0 || intValue > math.MaxUint16 {
-			return ParsedValue{}, codes.ConstantOverflow.Errorf(
-				"value %d out of range for u16 (must be in [0, %d])",
-				intValue,
-				math.MaxUint16,
-			)
-		}
-		return ParsedValue{Value: uint16(intValue), Type: types.U16()}, nil
+		return narrowInteger[uint16](intValue, types.U16(), 0, math.MaxUint16)
 	case types.KindU32:
-		if intValue < 0 || intValue > math.MaxUint32 {
-			return ParsedValue{}, codes.ConstantOverflow.Errorf(
-				"value %d out of range for u32 (must be in [0, %d])",
-				intValue,
-				math.MaxUint32,
-			)
-		}
-		return ParsedValue{Value: uint32(intValue), Type: types.U32()}, nil
+		return narrowInteger[uint32](intValue, types.U32(), 0, math.MaxUint32)
 	case types.KindU64:
 		if intValue < 0 {
 			return ParsedValue{}, codes.ConstantOverflow.Errorf(
@@ -514,11 +487,31 @@ func parseIntegerLiteral(intValue int64, targetType types.Type) (ParsedValue, er
 		types.KindVariable, types.KindNumericConstant, types.KindIntegerConstant,
 		types.KindFloatConstant, types.KindExactIntegerFloatConstant,
 		types.KindFunction, types.KindSequence, types.KindStage, types.KindVarRef,
-		types.KindBool:
+		types.KindBool, types.KindStruct:
 	default:
 		panic("unknown type kind " + targetType.Kind.String())
 	}
 	return ParsedValue{Value: intValue, Type: types.I64()}, nil
+}
+
+// narrowInteger converts value to N, the Go type of t, which holds the integers from
+// lower to upper. It returns an error for a value outside of them.
+func narrowInteger[N xtypes.Integer](
+	value int64,
+	t types.Type,
+	lower, upper int64,
+) (ParsedValue, error) {
+	n, err := xmath.Narrow[N](value)
+	if err != nil {
+		return ParsedValue{}, codes.ConstantOverflow.Errorf(
+			"value %d out of range for %s (must be in [%d, %d])",
+			value,
+			t,
+			lower,
+			upper,
+		)
+	}
+	return ParsedValue{Value: n, Type: t}, nil
 }
 
 // parseFloatLiteral converts a float value to the target type.
@@ -561,7 +554,7 @@ func parseFloatLiteral(value float64, targetType types.Type) (ParsedValue, error
 		types.KindVariable, types.KindNumericConstant, types.KindIntegerConstant,
 		types.KindFloatConstant, types.KindExactIntegerFloatConstant,
 		types.KindFunction, types.KindSequence, types.KindStage, types.KindVarRef,
-		types.KindBool:
+		types.KindBool, types.KindStruct:
 	default:
 		panic("unknown type kind " + targetType.Kind.String())
 	}
@@ -613,7 +606,7 @@ func convertToTargetKind(
 		types.KindVariable, types.KindNumericConstant, types.KindIntegerConstant,
 		types.KindFloatConstant, types.KindExactIntegerFloatConstant,
 		types.KindFunction, types.KindSequence, types.KindStage, types.KindVarRef,
-		types.KindBool:
+		types.KindBool, types.KindStruct:
 	default:
 		panic("unknown type kind " + targetType.Kind.String())
 	}
@@ -653,7 +646,7 @@ func toIntegerKind(value float64, t types.Type) (ParsedValue, bool) {
 		types.KindChan, types.KindSeries, types.KindVariable, types.KindNumericConstant,
 		types.KindIntegerConstant, types.KindFloatConstant,
 		types.KindExactIntegerFloatConstant, types.KindFunction, types.KindSequence,
-		types.KindStage, types.KindVarRef, types.KindBool:
+		types.KindStage, types.KindVarRef, types.KindBool, types.KindStruct:
 		fallthrough
 	default:
 		panic(t.String() + " is not an integer type")

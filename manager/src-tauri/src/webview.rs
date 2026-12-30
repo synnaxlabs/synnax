@@ -10,7 +10,6 @@
 //! What the tool does on a computer without WebView2, which draws its pages. Only the
 //! icon works there.
 
-use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 
@@ -35,7 +34,7 @@ pub fn explain(app: &AppHandle) {
     if tauri::webview_version().is_ok() {
         match std::env::current_exe() {
             Ok(program) => {
-                app.state::<Successor>().set(Command::new(program));
+                app.state::<Successor>().set(program, true);
                 app.exit(0);
             }
             Err(e) => eprintln!("failed to start the tool again: {e}"),
@@ -55,7 +54,7 @@ pub fn explain(app: &AppHandle) {
                 w!(
                     "To open this tool, Windows needs Microsoft Edge WebView2, which this computer does not have.\n\nThe Synnax Core installer for Windows brings it. Run synnax-setup again, then click the icon. The Core keeps its data and settings."
                 ),
-                w!("Synnax Core"),
+                w!("Synnax Core Manager"),
                 MB_ICONINFORMATION | MB_SETFOREGROUND,
             );
         }

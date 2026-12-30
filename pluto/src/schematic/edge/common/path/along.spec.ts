@@ -58,3 +58,34 @@ describe("Path", () => {
     });
   });
 });
+
+describe("Path.leave", () => {
+  const points = [
+    { x: 0, y: 0 },
+    { x: 0, y: 0 },
+    { x: 30, y: 40 },
+    { x: 30, y: 60 },
+  ];
+
+  it("should leave the first point toward the first point apart from it", () => {
+    expect(Path.leave(points, true)).toEqual({
+      at: { x: 0, y: 0 },
+      u: { x: 0.6, y: 0.8 },
+      len: 50,
+      next: 2,
+    });
+  });
+
+  it("should leave the last point back into the path", () => {
+    expect(Path.leave(points, false)).toEqual({
+      at: { x: 30, y: 60 },
+      u: { x: 0, y: -1 },
+      len: 20,
+      next: 2,
+    });
+  });
+
+  it("should return null for a path with no length", () => {
+    expect(Path.leave(points.slice(0, 2), true)).toBeNull();
+  });
+});

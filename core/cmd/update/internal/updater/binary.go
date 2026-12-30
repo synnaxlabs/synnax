@@ -10,7 +10,6 @@
 package updater
 
 import (
-	"context"
 	"io"
 	"os"
 	"path/filepath"
@@ -18,7 +17,6 @@ import (
 	"time"
 
 	"github.com/synnaxlabs/synnax/pkg/installation"
-	"github.com/synnaxlabs/synnax/pkg/version"
 	"github.com/synnaxlabs/x/errors"
 )
 
@@ -43,11 +41,6 @@ func writeBinary(path string, r io.Reader) error {
 	}
 	// The umask can remove permission bits from the mode of a new file.
 	return os.Chmod(path, binaryMode)
-}
-
-// removeBinary removes the binary at path, if there is one.
-func removeBinary(path string) error {
-	return errors.Skip(os.Remove(path), os.ErrNotExist)
 }
 
 const (
@@ -80,17 +73,6 @@ func replace(inst installation.Installation, staged string) error {
 		return errors.Combine(err, rename(inst.Old(), inst.Binary))
 	}
 	return nil
-}
-
-// oldVersion returns the version of the binary that an update replaced, or an empty
-// string when there is none.
-func oldVersion(ctx context.Context, inst installation.Installation) (string, error) {
-	if _, err := os.Stat(inst.Old()); errors.Is(err, os.ErrNotExist) {
-		return "", nil
-	} else if err != nil {
-		return "", err
-	}
-	return version.OfBinary(ctx, inst.Old())
 }
 
 // swapOld swaps the binary of inst with the one that an update replaced. swapped is

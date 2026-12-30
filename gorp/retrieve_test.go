@@ -845,6 +845,43 @@ var _ = Describe("Retrieve", func() {
 					After(1289).
 					Count(ctx, tx)).To(Equal(10))
 			})
+
+			Describe("Empty string key", func() {
+				BeforeEach(func(ctx SpecContext) {
+					es := []*stringEntry{{ID: "", Data: "empty"}, {ID: "a", Data: "a"}}
+					Expect(gorp.NewCreate[string, *stringEntry]().
+						Entries(&es).
+						Exec(ctx, tx)).To(Succeed())
+				})
+
+				It("Should start a scan strictly past the key", func(ctx SpecContext) {
+					var res []*stringEntry
+					Expect(gorp.NewRetrieve[string, *stringEntry]().
+						Entries(&res).
+						After("").
+						Exec(ctx, tx)).To(Succeed())
+					Expect(res).To(Equal([]*stringEntry{{ID: "a", Data: "a"}}))
+				})
+
+				It(
+					"Should drop the filter key equal to the key",
+					func(ctx SpecContext) {
+						var res []*stringEntry
+						Expect(gorp.NewRetrieve[string, *stringEntry]().
+							Entries(&res).
+							Where(gorp.MatchKeys[string, *stringEntry]("")).
+							After("").
+							Exec(ctx, tx)).To(Succeed())
+						Expect(res).To(BeEmpty())
+					},
+				)
+
+				It("Should count only the entries past the key", func(ctx SpecContext) {
+					Expect(gorp.NewRetrieve[string, *stringEntry]().
+						After("").
+						Count(ctx, tx)).To(Equal(1))
+				})
+			})
 		})
 	})
 

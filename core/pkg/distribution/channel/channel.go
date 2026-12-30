@@ -53,7 +53,7 @@ func (k Key) LocalKey() LocalKey { return LocalKey(k & 0xFFFFF) }
 // virtual channel.
 func (k Key) Free() bool { return k.Lease() == node.KeyFree }
 
-// FreeKey asks Service.Allocate for the key of a free channel. No channel has it.
+// FreeKey asks a create for the key of a free channel. No channel has it.
 const FreeKey = Key(uint32(node.KeyFree) << 20)
 
 // Assigned reports whether k is the key of a channel, and not a request for one: 0 or
@@ -108,11 +108,10 @@ func (l Lookup) Contains(key Key) bool {
 func (k Keys) Unique() Keys { return lo.Uniq(k) }
 
 // Channel is the minimal, distribution-layer representation of a channel. It carries
-// only the storage and routing metadata the distribution layer needs to allocate keys
-// and route frames.
+// only the storage and routing metadata the distribution layer needs to route frames.
 type Channel struct {
-	// RawKey is the key of the channel. In a call of Service.Allocate, 0 asks for a key
-	// and FreeKey asks for the key of a free channel.
+	// RawKey is the key of the channel. In a create, 0 asks for a key and FreeKey asks
+	// for the key of a free channel.
 	RawKey Key
 	// Name is the human-readable channel name.
 	Name string
@@ -121,6 +120,9 @@ type Channel struct {
 	// Virtual is true if this channel does not persist data and is used only for
 	// streaming.
 	Virtual bool
+	// Unit is the key of the unit of new samples. Storage keeps it with the samples and
+	// never reads its meaning.
+	Unit uint16
 }
 
 // Key returns the key for the Channel.

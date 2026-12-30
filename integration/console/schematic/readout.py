@@ -21,8 +21,6 @@ _NOTATION_LABELS: dict[Notation, str] = {
 class Readout(Symbol):
     """Schematic readout symbol, which shows the latest sample of a channel"""
 
-    _symbol_group: str | None = "General"
-
     def __init__(
         self,
         *,
@@ -41,11 +39,11 @@ class Readout(Symbol):
         :param notation: Number notation format (optional)
         :param precision: Decimal precision (optional)
         :param averaging_window: Averaging window size (optional)
-        :param stale_timeout: Timeout for stale data in milliseconds (optional)
+        :param stale_timeout: Timeout for stale data in seconds (optional)
         :param enumeration: Name of the enumeration whose entries name the number. The
             symbol then has no notation, precision, or averaging window.
         """
-        super().__init__(label=label, symbol_type="Readout", rotatable=False)
+        super().__init__(label=label, symbol_type="Readout")
         self.channel_name = channel_name
         self.notation = notation
         self.precision = precision
@@ -105,12 +103,7 @@ class Readout(Symbol):
         """Get the current properties of the symbol"""
         self.open_form_tab("telemetry")
 
-        props: Properties = {
-            "channel": "",
-            "precision": -1,
-            "averaging_window": -1,
-            "stale_timeout": -1,
-        }
+        props: Properties = {"channel": ""}
 
         channel_display = (
             self.page.locator('text="Channel"').locator("..").locator("button")

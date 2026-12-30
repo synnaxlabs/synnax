@@ -186,7 +186,7 @@ class ChannelClient(ResourceClient):
 
         :param name: The name for the calculated channel.
         :param expression: The calculation expression (e.g., "channel_a * 2").
-        :returns: None if successful, error message string if failed.
+        :returns: None if successful, else the error under the expression.
         """
         self.open_create_calculated_modal()
 
@@ -206,21 +206,10 @@ class ChannelClient(ResourceClient):
             name_input.wait_for(state="hidden", timeout=3000)
             return None
         except PlaywrightTimeoutError:
-            if modal.count() > 0:
-                modal_text = modal.inner_text()
-                if "Failed to create calculated channel" in modal_text:
-                    error_start = modal_text.find("Failed to create calculated channel")
-                    error_section = modal_text[error_start:]
-                    for delimiter in ["\n\nCreate more", "\n\nSave"]:
-                        if delimiter in error_section:
-                            error_section = error_section[
-                                : error_section.find(delimiter)
-                            ]
-                            break
-                    self.close_modal()
-                    return error_section.strip()
+            error = modal.locator(".lyra-field__expression .lyra-input-help-text")
+            text = error.inner_text().strip() if error.count() > 0 else ""
             self.close_modal()
-            return "Unknown error"
+            return text or "Unknown error"
         finally:
             self.hide_channels()
 
@@ -398,7 +387,11 @@ class ChannelClient(ResourceClient):
         :param name: The name of the channel to copy link for.
         :returns: The copied link (if clipboard access is available).
         """
-        self._ctx_menu_action(name, "Copy link")
+        self.show_channels()
+        item = self._find_channel_item(name)
+        if item is None:
+            raise ValueError(f"Channel {name} not found")
+        self.ctx_menu.sub_action(item, "Copy", "Link")
         self.hide_channels()
         return self.layout.read_clipboard()
 

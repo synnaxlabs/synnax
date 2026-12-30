@@ -15,6 +15,7 @@ import {
   group,
   label,
   lineplot,
+  NotFoundError,
   panel,
   project,
   ranger,
@@ -33,9 +34,15 @@ import { Drift } from "@synnaxlabs/drift";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
-import { dropHighlight } from "@synnaxlabs/lyra/styletest";
+import { dropHighlight, withMotionAsync } from "@synnaxlabs/lyra/styletest";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Access, Channel, Panel as PPanel, Synnax } from "@synnaxlabs/pluto";
+import {
+  Access,
+  Channel,
+  LinePlot as PLinePlot,
+  Panel as PPanel,
+  Synnax,
+} from "@synnaxlabs/pluto";
 import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -142,6 +149,10 @@ const CancelProbeContent: PlatformPanel.Content = () => {
   );
 };
 
+const MissingName: PlatformPanel.TabName = () => {
+  throw new NotFoundError("missing");
+};
+
 const channelDrops: channel.Key[][] = [];
 
 // Takes a channel drop over its whole area, as a plot does.
@@ -163,6 +174,19 @@ const ChannelProbeContent: PlatformPanel.Content = () => {
 };
 
 const REGISTRY: PlatformPanel.Tabs = {
+  missingProbe: {
+    title: "Probe",
+    Content: ProbeContent,
+    Name: MissingName,
+    Icon: ProbeIcon,
+  },
+  [lineplot.TYPE_RESOURCE_ID.type]: {
+    title: "Line plot",
+    Content: ProbeContent,
+    Name: ProbeName,
+    Icon: ProbeIcon,
+    Guard: PlatformPanel.createGuard(PLinePlot),
+  },
   probe: { title: "Probe", Content: ProbeContent, Name: ProbeName, Icon: ProbeIcon },
   channelProbe: {
     title: "Probe",
@@ -185,12 +209,6 @@ const REGISTRY: PlatformPanel.Tabs = {
   cancelProbe: {
     title: "Probe",
     Content: CancelProbeContent,
-    Name: ProbeName,
-    Icon: ProbeIcon,
-  },
-  [lineplot.TYPE_RESOURCE_ID.type]: {
-    title: "Line plot",
-    Content: TabProbeContent,
     Name: ProbeName,
     Icon: ProbeIcon,
   },
@@ -390,6 +408,44 @@ describe("Panel.Mosaic keep-alive", () => {
     });
     await waitFor(() => expect(unmounts).toEqual([a.key]));
     expect(screen.getByText(`content-${b.key}`)).toBeTruthy();
+  });
+});
+
+describe("Panel.Mosaic tab names", () => {
+  const renderPanel = async (tab: panel.Tab, project?: project.Key): Promise<void> => {
+    const { key } = await createServerPanel(
+      client,
+      { variant: "leaf", tabs: [tab] },
+      project,
+    );
+    const { wrapper } = await setup(hydrated(key));
+    render(<Panel.Mosaic onCreateTab={createTab} onFileDrop={noopFileDrop} />, {
+      wrapper,
+      onCaughtError: () => {},
+    });
+    await screen.findByText(`content-${key}`);
+  };
+
+  it("should fade the long name of a deleted component", async () => {
+    const project = await createPanelProject(client);
+    const name = `${uniqueName("plot")} with a long name `.repeat(4).trim();
+    const plot = await client.linePlots.create({ project, name });
+    await renderPanel(
+      {
+        variant: "resource",
+        key: uuid.create(),
+        resource: lineplot.resourceID(plot.key),
+      },
+      project,
+    );
+    await act(async () => await client.linePlots.delete(plot.key));
+    const text = await screen.findByText(name);
+    expect(text.scrollWidth).toBeGreaterThan(text.clientWidth);
+  });
+
+  it("should say that a component with no document is not found", async () => {
+    await renderPanel({ variant: "view", key: uuid.create(), type: "missingProbe" });
+    expect(await screen.findByText("Not found")).toBeTruthy();
   });
 });
 
@@ -593,6 +649,29 @@ describe("Panel.Mosaic overlay", () => {
     await waitFor(() => expect(screen.getByText("Exit focus")).toBeTruthy());
     expect(screen.queryByText(`tab-content-${tabA.key}`)).toBeNull();
     expect(tabUnmounts).toHaveLength(0);
+  });
+});
+
+describe("Panel.Mosaic flash", () => {
+  it("should show the flash of the session, then end it there", async () => {
+    const tabKey = uuid.create();
+    const { key } = await createServerPanel(client, {
+      variant: "leaf",
+      tabs: [{ variant: "view", key: tabKey, type: "probe" }],
+    });
+    const { wrapper, store } = await setup(hydrated(key));
+    render(<Panel.Mosaic onCreateTab={createTab} onFileDrop={noopFileDrop} />, {
+      wrapper,
+    });
+    await screen.findByText(`content-${key}`);
+    const flashes = () => document.querySelectorAll(".pluto-panel-mosaic__flash");
+    await withMotionAsync(async () => {
+      act(() => void store.dispatch(Session.Panel.flashTab({ tabKey })));
+      expect(flashes()).toHaveLength(2);
+      await waitFor(() => expect(flashes()).toHaveLength(0), { timeout: 5000 });
+    });
+    const { flashing } = Session.Panel.selectActiveWindow(store.getState())!.state;
+    expect(flashing).toBeUndefined();
   });
 });
 
@@ -801,7 +880,7 @@ describe("Panel.Mosaic channel drop", () => {
       return found;
     });
     if (tab?.variant !== "resource") throw new Error("no line plot tab");
-    return await client.lineplots.retrieve(tab.resource.key);
+    return await client.linePlots.retrieve(tab.resource.key);
   };
 
   it("should open a plot of a channel dropped with no panel open", async () => {

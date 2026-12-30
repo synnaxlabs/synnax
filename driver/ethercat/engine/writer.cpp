@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <format>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <string>
 #include <utility>
@@ -40,7 +41,8 @@ Engine::Writer::Transaction::Transaction(const Writer &writer):
 
 x::errors::Error Engine::Writer::Transaction::write(
     const size_t pdo_index,
-    const x::telem::SampleValue &value
+    const x::telem::SampleValue &value,
+    const std::optional<hs_clock::time_point> at
 ) const {
     auto &out = *this->writer.output;
     if (pdo_index >= out.entries.size())
@@ -59,12 +61,13 @@ x::errors::Error Engine::Writer::Transaction::write(
         value
     );
     auto &command = out.commands[pdo_index];
-    command.at = this->at;
+    const auto arrived = at.value_or(this->at);
+    command.at = arrived;
     command.version = this->engine.write_version;
     command.untaken_drop = false;
     this->engine.entry_versions[offset.byte * 8 + offset.bit] = command.version;
     if (out.slaves[command.slave].out.load(std::memory_order_relaxed)) {
-        const auto drop_at = this->at + common::MAX_COMMAND_AGE.chrono();
+        const auto drop_at = arrived + common::MAX_COMMAND_AGE.chrono();
         auto &next = this->engine.next_drop;
         next = std::min(next.value_or(drop_at), drop_at);
     }

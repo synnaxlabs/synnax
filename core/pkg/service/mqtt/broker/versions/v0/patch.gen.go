@@ -52,14 +52,10 @@ func (b *Broker) Patch(c patch.Cursor) error {
 			})
 		}
 		return b.Sparkplug.Patch(c)
-	case "reads":
-		return patch.Value(&b.Reads, c.Next())
-	case "writes":
-		return patch.Value(&b.Writes, c.Next())
-	case "edge_commands":
-		return patch.Value(&b.EdgeCommands, c.Next())
 	case "group":
 		return patch.OptionalValue(&b.Group, c.Next())
+	case "project":
+		return patch.OptionalValue(&b.Project, c.Next())
 	default:
 		return c.UnknownField()
 	}

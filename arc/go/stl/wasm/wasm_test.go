@@ -124,6 +124,21 @@ func newHarnessOn(
 	parsed := MustSucceed(graph.Parse(g))
 	analyzed, diagnostics := graph.Analyze(ctx, parsed, NewGraphRoot(nil, chans...))
 	Expect(diagnostics).To(HaveNoDiagnostics())
+	h := newProgramHarness(ctx, cfg, prog, analyzed, channelDigests...)
+	h.graph = g
+	return h
+}
+
+// newProgramHarness creates a test harness that runs prog, whose analyzed IR is
+// analyzed, on a runtime with cfg.
+func newProgramHarness(
+	ctx context.Context,
+	cfg wazero.RuntimeConfig,
+	prog program.Program,
+	analyzed ir.IR,
+	channelDigests ...channels.Digest,
+) *testHarness {
+	GinkgoHelper()
 	s := MustSucceed(node.New(analyzed))
 
 	stringsState := stlstrings.NewProgramState()
@@ -138,7 +153,7 @@ func newHarnessOn(
 
 	wasmRT := wazero.NewRuntimeWithConfig(ctx, cfg)
 	statefulMod := MustSucceed(stateful.NewHost(ctx, wasmRT, seriesState, stringsState))
-	MustSucceed(series.NewHost(ctx, wasmRT, seriesState))
+	MustSucceed(series.NewHost(ctx, wasmRT, seriesState, stringsState))
 	stringsMod := MustSucceed(stlstrings.NewHost(ctx, wasmRT, stringsState, nil))
 	mathMod := MustSucceed(stlmath.NewHost(ctx, wasmRT))
 	errorsMod := MustSucceed(stlerrors.NewHost(ctx, wasmRT, nil))
@@ -166,7 +181,6 @@ func newHarnessOn(
 	factory := node.CompoundFactory{module, channelMod, mathMod}
 	return &testHarness{
 		module:       module,
-		graph:        g,
 		prog:         prog,
 		analyzed:     analyzed,
 		state:        s,
@@ -263,56 +277,9 @@ func newTextHarness(
 		root.Parent.AddChild(&s)
 	}
 	prog := MustSucceed(arc.CompileText(ctx, arc.Text{Raw: source}, root))
-	s := MustSucceed(node.New(prog.IR))
-
-	stringsState := stlstrings.NewProgramState()
-	seriesState := series.NewProgramState()
-	outputs := set.New(lo.Map(channelDigests, func(d channels.Digest, _ int) uint32 {
-		return d.Key
-	})...)
-	channelState := channels.NewProgramState(
-		channelDigests,
-		channels.NewGroups(channelDigests, outputs, prog.TimeGroups),
+	return newProgramHarness(
+		ctx, wazero.NewRuntimeConfigCompiler(), prog, prog.IR, channelDigests...,
 	)
-
-	wasmRT := wazero.NewRuntimeWithConfig(ctx, wazero.NewRuntimeConfigCompiler())
-	statefulMod := MustSucceed(stateful.NewHost(ctx, wasmRT, seriesState, stringsState))
-	MustSucceed(series.NewHost(ctx, wasmRT, seriesState))
-	stringsMod := MustSucceed(stlstrings.NewHost(ctx, wasmRT, stringsState, nil))
-	mathMod := MustSucceed(stlmath.NewHost(ctx, wasmRT))
-	errorsMod := MustSucceed(stlerrors.NewHost(ctx, wasmRT, nil))
-	MustSucceed(stltime.NewHost(
-		ctx,
-		wasmRT,
-		stringsState,
-		channelState,
-		discardReport,
-	))
-	channelMod := MustSucceed(channels.NewHost(ctx, wasmRT, channelState, stringsState))
-
-	guest := MustSucceed(wasmRT.Instantiate(ctx, prog.WASM))
-	stringsMod.SetMemory(guest.Memory())
-	errorsMod.SetMemory(guest.Memory())
-
-	module := &wasm.Module{
-		Module:        guest,
-		Memory:        guest.Memory(),
-		Strings:       stringsState,
-		Channels:      channelState,
-		NodeKeySetter: statefulMod,
-		BatchCapacity: wasm.DefaultBatchCapacity,
-	}
-	factory := node.CompoundFactory{module, channelMod, mathMod}
-	return &testHarness{
-		module:       module,
-		prog:         prog,
-		analyzed:     prog.IR,
-		state:        s,
-		wasmRT:       wasmRT,
-		guest:        guest,
-		channelState: channelState,
-		factory:      factory,
-	}
 }
 
 // singleFunctionGraph creates a simple graph with one function and one node.
@@ -2387,6 +2354,40 @@ stage {
 			Expect(h.Output("double", 0).Len()).To(BeZero())
 			Expect(h.Done()).To(BeFalse())
 		})
+
+		It("Should keep the data of the last string output after a cycle with none",
+			func(ctx SpecContext) {
+				g := stringInputGraph("echo", types.String(), `{
+					if s == "trap" {
+						items := [1]
+						i i64 := len(s)
+						items[i] = 2
+					}
+					return s
+				}`, "s")
+				h := newHarness(ctx, g, nil)
+				DeferCleanup(h.Close)
+				n := h.CreateNode(ctx, "echo")
+				send := func(value string, second telem.TimeStamp) {
+					h.SetInput(
+						"src_s",
+						0,
+						telem.NewSeriesV(value),
+						telem.NewSeriesSecondsTSV(second),
+					)
+					h.NextChanged(ctx, n, "echo")
+				}
+				send("a1", 1)
+				held := h.Output("echo", 0)
+				send("trap", 2)
+				Expect(h.Errors()).To(HaveLen(1))
+				for i, value := range []string{"b2-long", "c3", "d4"} {
+					send(value, telem.TimeStamp(3+i))
+					Expect(h.Output("echo", 0)).To(MatchSeriesDataV(value))
+					Expect(held).To(MatchSeriesDataV("a1"))
+				}
+			},
+		)
 
 		It("Should repeat a shorter string input over two cycles",
 			func(ctx SpecContext) {

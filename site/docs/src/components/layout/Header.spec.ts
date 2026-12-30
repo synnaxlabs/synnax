@@ -105,7 +105,7 @@ describe("Header", () => {
       ({ tagName }) => tagName === "astro-island",
     );
     expect(islands.map(({ properties: { client, opts } }) => [client, opts])).toEqual([
-      ["interaction", JSON.stringify({ name: "S", value: "k" })],
+      ["interaction", JSON.stringify({ name: "Search", value: "k" })],
     ]);
   });
 

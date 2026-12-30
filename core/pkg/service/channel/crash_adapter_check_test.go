@@ -26,7 +26,6 @@ import (
 	"github.com/synnaxlabs/x/io/fs/testutil/crash"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/set"
-	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -38,44 +37,6 @@ func dataKey(k int) cesium.ChannelKey {
 
 func scratchKey(k int) cesium.ChannelKey {
 	return nthKey(2*k + 1)
-}
-
-// createPair creates the channels d<id> and s<id>, as Commit does.
-func createPair(
-	ctx context.Context,
-	e *crashEngine,
-	id uint64,
-) (channel.Channel, channel.Channel) {
-	GinkgoHelper()
-	name := strconv.FormatUint(id, 10)
-	data, scratch := e.samples("d"+name), e.samples("s"+name)
-	Expect(e.create(ctx, &data)).To(Succeed())
-	Expect(e.create(ctx, &scratch)).To(Succeed())
-	return data, scratch
-}
-
-// writePair writes payload to the clock, data, and scratch, as Commit does.
-func writePair(
-	ctx context.Context,
-	e *crashEngine,
-	id uint64,
-	data, scratch channel.Channel,
-	payload []byte,
-) error {
-	clock := cesium.ChannelKey(e.clock.Key())
-	start := telem.TimeStamp(id) * telem.SecondTS
-	return commitFrame(ctx, e.cesium, clock, start, telem.MultiFrame(
-		[]cesium.ChannelKey{
-			clock,
-			cesium.ChannelKey(data.Key()),
-			cesium.ChannelKey(scratch.Key()),
-		},
-		[]telem.Series{
-			stamps(id, len(payload)),
-			telem.NewSeries(payload),
-			telem.NewSeries(payload),
-		},
-	))
 }
 
 // violations returns each violation of result as "rule: detail", once.

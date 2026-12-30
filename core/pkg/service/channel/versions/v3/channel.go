@@ -39,6 +39,9 @@ func (c Channel) Concurrency() control.Concurrency {
 	return control.ConcurrencyExclusive
 }
 
+// UnitText returns the unit of new samples and of reads, or empty text for none.
+func (c Channel) UnitText() string { return c.Units[c.Unit] }
+
 // Distribution returns the minimal distribution-layer representation of the channel,
 // carrying only the storage and routing metadata the distribution layer needs.
 func (c Channel) Distribution() channel.Channel {
@@ -47,6 +50,7 @@ func (c Channel) Distribution() channel.Channel {
 		Name:     c.Name,
 		DataType: c.DataType,
 		Virtual:  c.Virtual,
+		Unit:     uint16(c.Unit),
 	}
 }
 
@@ -82,10 +86,11 @@ func (c Channel) String() string {
 
 // payloadSize is the most keys a payload holds: the fields of ToPayload, and the
 // leaseholder and the built-in flag that signals add.
-const payloadSize = 9
+const payloadSize = 11
 
 // ToPayload returns a map representation of the channel for signals. The "group" key is
-// omitted when the channel has no group. The map has room for two more keys.
+// omitted when the channel has no group, and the "project" key when it has no project.
+// The map has room for two more keys.
 func (c Channel) ToPayload() map[string]any {
 	p := make(map[string]any, payloadSize)
 	p["key"] = c.RawKey
@@ -94,8 +99,12 @@ func (c Channel) ToPayload() map[string]any {
 	p["virtual"] = c.Virtual
 	p["description"] = c.Description
 	p["concurrency"] = c.Concurrency()
+	p["unit"] = c.UnitText()
 	if c.Group != nil {
 		p["group"] = *c.Group
+	}
+	if c.Project != nil {
+		p["project"] = *c.Project
 	}
 	return p
 }

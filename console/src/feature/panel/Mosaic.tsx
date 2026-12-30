@@ -48,7 +48,9 @@ const corpseName = (error: Error): string | undefined =>
 const TabNameContent = ({ name }: Flux.Tombstone): ReactElement => (
   <>
     <Icon.Warning />
-    <Text.Text status="warning">{name ?? "Not found"}</Text.Text>
+    <Text.Text status="warning" overflow="fade">
+      {name ?? "Not found"}
+    </Text.Text>
   </>
 );
 
@@ -105,14 +107,13 @@ const DeletedContent = ({ name: corpse }: Flux.Tombstone): ReactElement => {
   const closeTabs = Panel.useCloseResourceTabs();
   const { restore, Icon: TabIcon } = PlatformPanel.useTab();
   const client = Synnax.use();
-  const project = Session.Project.useSelectSelected();
   const handleError = Status.useErrorHandler();
   const name = corpse ?? "This resource";
   const handleRestore = (): void => {
     handleError(
       async () => {
         if (client == null || restore == null) return;
-        await restore({ client, project, resource });
+        await restore({ client, resource });
       },
       { message: "Failed to restore resource", name: corpse ?? "" },
     );
@@ -278,7 +279,11 @@ const Internal = ({ onCreateTab, onFileDrop }: MosaicProps): ReactElement => {
   const focusedTab = Session.Panel.useSelectFocusedTab();
   const isOverlaid = Session.Panel.useSelectIsTabOverlaid(undefined, focusedTab);
   const dispatch = useDispatch();
+  const flashing = Session.Panel.useSelectFlashing();
   const handleStopOverlay = () => dispatch(Session.Panel.stopOverlaying({}));
+  const handleReopen = (tabKey: panel.TabKey) =>
+    dispatch(Session.Panel.flashTab({ tabKey }));
+  const handleFlashEnd = () => dispatch(Session.Panel.endFlash({}));
   const resolveDroppedTab = useResolveDroppedTab();
   return (
     <Panel.Mosaic
@@ -287,6 +292,9 @@ const Internal = ({ onCreateTab, onFileDrop }: MosaicProps): ReactElement => {
       onSelect={handleSelect}
       overlaid={isOverlaid ? focusedTab : undefined}
       onStopOverlay={handleStopOverlay}
+      flashing={flashing}
+      onFlashEnd={handleFlashEnd}
+      onReopen={handleReopen}
       onCreateTab={onCreateTab}
       onFileDrop={onFileDrop}
       resolveDroppedTab={resolveDroppedTab}

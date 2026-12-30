@@ -13,6 +13,6 @@ import { Panel } from "@/platform/panel";
 
 /** Returns a function that opens an ICD in a tab. */
 export const useOpen = (): ((key: icd.Key) => void) => {
-  const openTab = Panel.useOpenTab();
-  return (key) => openTab({ variant: "resource", resource: icd.resourceID(key) });
+  const openResource = Panel.useOpenResource();
+  return (key) => openResource({ id: icd.resourceID(key) });
 };

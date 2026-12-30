@@ -85,8 +85,13 @@ const formClient = createTestClient();
 
 // A routing key is the key of a secret, which must exist when a config names it.
 const createRoutingKey = async (): Promise<string> =>
-  (await client.secrets.create({ name: "Routing key", source: "stored", value: "rk" }))
-    .key;
+  (
+    await client.secrets.create({
+      name: `Routing key ${id.create()}`,
+      source: "stored",
+      value: "rk",
+    })
+  ).key;
 const ROUTING_KEY = await createRoutingKey();
 const OTHER_ROUTING_KEY = await createRoutingKey();
 
@@ -453,6 +458,19 @@ describe("createDocumentForm", () => {
       expect((await fetchStored(t.key)).config).toMatchObject({
         alerts: [{ key: "0", status: "st-0" }],
       });
+    });
+
+    it("should keep the other entry when it removes two that repeat a key", async () => {
+      const own = { key: "own", status: "st-c" };
+      const t = await createTask({
+        alerts: [{ key: "a", status: "st-a" }, own, { key: "a", status: "st-b" }],
+      });
+      const { result } = await renderEntryForm(t.key);
+      act(() => {
+        Form.fieldListUtils(result.current.form, path.config.alerts).remove("a");
+      });
+      await act(async () => expect(await result.current.flush()).toBe(true));
+      expect((await fetchStored(t.key)).config).toMatchObject({ alerts: [own] });
     });
 
     describe("an entry with a key that reads as another index", () => {

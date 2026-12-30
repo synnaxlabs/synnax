@@ -24,15 +24,12 @@ import (
 // range.
 var Migration = migrate.NewEntry("v62_task_drop_snapshot", autoMigrateTask)
 
-// SnapshotMigrationKey is the key of the migration that NewSnapshotMigration returns.
-const SnapshotMigrationKey = "v62_task_delete_snapshots"
-
 // NewSnapshotMigration returns a migration that deletes each stored v3 snapshot task
 // with the statuses it owns and its config record, when its type has a config store. It
 // logs a warning for each deleted task.
 func NewSnapshotMigration(cfg v3.MigrationConfig) gorp.Migration {
 	return migrate.New(
-		SnapshotMigrationKey,
+		"v62_task_delete_snapshots",
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
 			var tasks []v3.Task
 			if err := gorp.BindValues(gorp.NewRetrieve[v3.Key, *v3.Task](), &tasks).

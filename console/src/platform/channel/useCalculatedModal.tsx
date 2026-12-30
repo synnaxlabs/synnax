@@ -12,8 +12,9 @@ import "@/platform/channel/CalculatedModal.css";
 import {
   channel,
   DataType,
-  type group,
+  group,
   impact,
+  type resource,
   status,
   TimeSpan,
 } from "@synnaxlabs/client";
@@ -100,15 +101,21 @@ const ExpressionEditor = ({
   );
 };
 
+/** @returns the record that gives the expression its project. */
+const editorResource = (
+  channelKey?: channel.Key,
+  folder?: group.Key | null,
+): resource.ID | undefined => {
+  if (primitive.isNonZero(channelKey)) return channel.resourceID(channelKey);
+  return folder == null ? undefined : group.resourceID(folder);
+};
+
 const Calculated = ({
   channelKey,
-  group,
+  group: initialFolder,
   close,
 }: Modals.ContentProps<CalculatedModalParams, void>) => {
   const isEdit = primitive.isNonZero(channelKey);
-  const resource = primitive.isZero(channelKey)
-    ? undefined
-    : channel.resourceID(channelKey);
   const { capture } = Analytics.use();
   const nameRef = useRef<HTMLInputElement>(null);
   const client = Synnax.use();
@@ -122,7 +129,7 @@ const Calculated = ({
     status: stat,
   } = Channel.useCalculatedForm({
     query: primitive.isZero(channelKey) ? null : { key: channelKey },
-    initialValues: { ...Channel.ZERO_CALCULATED_FORM_VALUES, group },
+    initialValues: { ...Channel.ZERO_CALCULATED_FORM_VALUES, group: initialFolder },
     afterSave: ({ reset, get }) => {
       // handleSave closes the editor of an edit, which can wait for a rename to apply.
       if (isEdit) return;
@@ -143,6 +150,8 @@ const Calculated = ({
     ctx: form,
   });
   const name = Form.useFieldValue(path.name, { ctx: form });
+  const folder = Form.useFieldValue(path.group, { optional: true, ctx: form });
+  const resource = editorResource(channelKey, folder);
   // A rename edits the text that names the channel, so it plans first. On Rename, the
   // other edits save before the rename, so an edit that the Core refuses renames
   // nothing.
@@ -188,6 +197,8 @@ const Calculated = ({
           <Form.Field path={path.expression} grow>
             {({ value, onChange }) => (
               <ExpressionEditor
+                // The editor reads its resource only on mount.
+                key={resource?.key}
                 value={value}
                 onChange={onChange}
                 stored={isEdit}

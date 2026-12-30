@@ -8,5 +8,7 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/platform/lineplot/addChannelsToActivePlot";
+export { AddToPlot } from "@/platform/lineplot/AddToPlot";
 export * from "@/platform/lineplot/haul";
+export * from "@/platform/lineplot/OpenItem";
 export * from "@/platform/lineplot/useCreate";

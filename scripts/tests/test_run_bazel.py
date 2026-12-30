@@ -26,11 +26,20 @@ EXTERNAL_LINK = (
     "Linking external/protobuf+/upb_generator/c/protoc-gen-upb_stage0 failed: "
     f"(Exit 1)\n{LD_TRAILER}"
 )
+EXTERNAL_COMPILE = (
+    "ERROR: D:/_bazel/external/protobuf+/src/google/protobuf/BUILD.bazel:715:11: "
+    "Compiling src/google/protobuf/any_lite.cc [for tool] failed: (Exit 2): "
+    "cl.exe failed: error executing CppCompile command"
+)
 WORKSPACE_LINK = (
     f"ERROR: driver/BUILD.bazel:12:10: Linking driver/driver failed: (Exit 1)\n"
     f"{LD_TRAILER}"
 )
-COMPILE_ERROR = "driver/rack/rack.cpp:14:3: error: no member named 'strt'"
+COMPILE_ERROR = (
+    "ERROR: C:/runner/synnax/driver/rack/BUILD.bazel:3:11: "
+    "Compiling driver/rack/rack.cpp failed: (Exit 2)\n"
+    "driver/rack/rack.cpp:14:3: error: no member named 'start'"
+)
 
 FAKE_BAZEL = """#!/bin/bash
 echo "$@" >> "$BAZEL_CALLS"
@@ -110,7 +119,7 @@ class TestSuccess:
 
 
 class TestRetries:
-    """The two failures worth a second attempt, each costing one expunge."""
+    """The failures worth a second attempt, each costing one expunge."""
 
     def test_should_retry_an_unloadable_repo(self, runner: Runner) -> None:
         result = runner.run(fail_output=CORRUPT_REPO)
@@ -124,6 +133,14 @@ class TestRetries:
         assert result.returncode == 0, result.stderr
         assert runner.builds == 2
         assert runner.expunged
+        assert (runner.repo_cache / "contents").exists()
+
+    def test_should_retry_a_stale_external_compile(self, runner: Runner) -> None:
+        result = runner.run(fail_output=EXTERNAL_COMPILE)
+        assert result.returncode == 0, result.stderr
+        assert runner.builds == 2
+        assert runner.expunged
+        assert (runner.repo_cache / "contents").exists()
 
 
 class TestNoRetry:
