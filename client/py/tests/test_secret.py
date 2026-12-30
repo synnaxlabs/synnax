@@ -27,6 +27,18 @@ class TestSecret:
         assert s.name == name
         assert s.updated > 0
 
+    def test_create_with_handle(self, client: sy.Synnax) -> None:
+        """Should keep a handle, and make one from the name when there is none."""
+        id_ = uuid4().hex
+        given, made = client.secrets.create(
+            [
+                secret.NewStored(name=f"Password {id_}", handle=f"db_{id_}", value="a"),
+                secret.NewStored(name=f"MQTT Password {id_}", value="b"),
+            ]
+        )
+        assert given.handle == f"db_{id_}"
+        assert made.handle == f"mqtt_password_{id_}"
+
     def test_create_file(self, client: sy.Synnax) -> None:
         """Should create a file secret on a rack."""
         r = client.racks.create(name="File secret")

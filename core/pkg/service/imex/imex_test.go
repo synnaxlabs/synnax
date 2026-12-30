@@ -543,20 +543,22 @@ var _ = Describe("ImEx", func() {
 				Expect(round["shape"]).To(Equal("portable"))
 			})
 
-			It("Should drop a top-level key field from the encoded body", func() {
+			It("Should drop the key and the handle from the encoded body", func() {
 				type keyed struct {
-					Key  string `json:"key"`
-					Name string `json:"name"`
-					Foo  int    `json:"foo"`
+					Key    string `json:"key"`
+					Handle string `json:"handle"`
+					Name   string `json:"name"`
+					Foo    int    `json:"foo"`
 				}
 				env := imex.Envelope{Version: 1, Type: "log"}
 				Expect(
-					env.Encode(keyed{Key: "should-be-dropped", Name: "n", Foo: 1}),
+					env.Encode(keyed{Key: "dropped", Handle: "n", Name: "n", Foo: 1}),
 				).To(Succeed())
 				b := MustSucceed(json.Marshal(env))
 				var round map[string]any
 				Expect(json.Unmarshal(b, &round)).To(Succeed())
 				Expect(round).ToNot(HaveKey("key"))
+				Expect(round).ToNot(HaveKey("handle"))
 				Expect(round["name"]).To(Equal("n"))
 				Expect(round["foo"]).To(BeEquivalentTo(1))
 			})

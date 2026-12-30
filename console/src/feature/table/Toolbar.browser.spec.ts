@@ -32,6 +32,7 @@ import {
   ROW_KEY,
   TabToolbar,
 } from "@/feature/table/testutil";
+import { findLastButton } from "@/platform/modals/testutil";
 import { getHexInput, getSwatches } from "@/platform/multiedit/testutil";
 import { Session } from "@/session";
 import { documentIn } from "@/session/window/testutil";
@@ -517,6 +518,33 @@ describe("table/Toolbar", () => {
         screen.getByRole("button", { name: `Make ${noun} equal` });
       expect(equal("columns").ariaDisabled).toBeNull();
       expect(equal("rows").ariaDisabled).toBe("true");
+    });
+
+    it("merges the selected cells into one, and takes them apart", async () => {
+      const { key } = await renderSizes(["r1-c0", "r1-c1"]);
+      const button = (name: string) => screen.getByRole("button", { name });
+      const marks = async () =>
+        (await client.tables.retrieve(key)).rows[1].cells.map(({ merge }) => merge);
+      expect(button("Unmerge cells").ariaDisabled).toBe("true");
+      fireEvent.click(button("Merge cells"));
+      // Both cells have a text, and only the first one keeps it.
+      await screen.findByText("Merge cells?");
+      fireEvent.click(findLastButton("Merge"));
+      await waitFor(async () => {
+        const [first, second] = await marks();
+        expect(first).toBeDefined();
+        expect(second).toBe(first);
+      });
+      await waitFor(() => expect(button("Unmerge cells").ariaDisabled).toBeNull());
+      fireEvent.click(button("Unmerge cells"));
+      await waitFor(async () => expect(await marks()).toEqual([undefined, undefined]));
+    });
+
+    it("offers a merge only for a block of cells", async () => {
+      await renderSizes(["r0-c0", "r1-c1"]);
+      expect(screen.getByRole("button", { name: "Merge cells" }).ariaDisabled).toBe(
+        "true",
+      );
     });
 
     it("fits each selected column to its own content", async () => {

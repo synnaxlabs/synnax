@@ -202,11 +202,15 @@ type ChannelSlot struct {
 	// has no key, such as a message of an ICD. The path of a validation error always
 	// names the position.
 	Path []string `protobuf:"bytes,1,rep,name=path,proto3" json:"path,omitempty"`
-	// name is the name of the channel that the next deploy creates for the slot. Empty
-	// when the slot keeps its channel, or when the task skips it.
+	// name is the name of the channel that a deploy creates for the slot. A slot that the
+	// task skips has the name that it gets once it is enabled. Empty when the slot holds
+	// a channel, or when the name is not known yet.
 	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	// data_types are the data types that a channel of the slot may have.
-	DataTypes     []string `protobuf:"bytes,3,rep,name=data_types,json=dataTypes,proto3" json:"data_types,omitempty"`
+	// data_type is the data type of the channel of the slot after the next deploy. Absent
+	// when the slot then has no channel.
+	DataType *string `protobuf:"bytes,3,opt,name=data_type,json=dataType,proto3,oneof" json:"data_type,omitempty"`
+	// accepts holds the data types that a channel of the slot may have.
+	Accepts       []string `protobuf:"bytes,4,rep,name=accepts,proto3" json:"accepts,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -255,9 +259,16 @@ func (x *ChannelSlot) GetName() string {
 	return ""
 }
 
-func (x *ChannelSlot) GetDataTypes() []string {
+func (x *ChannelSlot) GetDataType() string {
+	if x != nil && x.DataType != nil {
+		return *x.DataType
+	}
+	return ""
+}
+
+func (x *ChannelSlot) GetAccepts() []string {
 	if x != nil {
-		return x.DataTypes
+		return x.Accepts
 	}
 	return nil
 }
@@ -934,12 +945,14 @@ const file_core_pkg_service_task_pb_task_proto_rawDesc = "" +
 	"\achannel\x18\x01 \x01(\rR\achannel\x12\x16\n" +
 	"\x06offset\x18\x02 \x01(\x01R\x06offset\x12\x14\n" +
 	"\x05input\x18\x03 \x01(\tR\x05input\x12\x12\n" +
-	"\x04time\x18\x04 \x01(\x03R\x04time\"T\n" +
+	"\x04time\x18\x04 \x01(\x03R\x04time\"\x7f\n" +
 	"\vChannelSlot\x12\x12\n" +
 	"\x04path\x18\x01 \x03(\tR\x04path\x12\x12\n" +
-	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1d\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12 \n" +
+	"\tdata_type\x18\x03 \x01(\tH\x00R\bdataType\x88\x01\x01\x12\x18\n" +
+	"\aaccepts\x18\x04 \x03(\tR\aacceptsB\f\n" +
 	"\n" +
-	"data_types\x18\x03 \x03(\tR\tdataTypes\"\xd2\x02\n" +
+	"_data_type\"\xd2\x02\n" +
 	"\x04Task\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x17\n" +
 	"\x04rack\x18\x02 \x01(\rH\x00R\x04rack\x88\x01\x01\x12\x12\n" +
@@ -1069,6 +1082,7 @@ func file_core_pkg_service_task_pb_task_proto_init() {
 		return
 	}
 	file_core_pkg_service_task_pb_task_proto_msgTypes[0].OneofWrappers = []any{}
+	file_core_pkg_service_task_pb_task_proto_msgTypes[2].OneofWrappers = []any{}
 	file_core_pkg_service_task_pb_task_proto_msgTypes[3].OneofWrappers = []any{}
 	file_core_pkg_service_task_pb_task_proto_msgTypes[6].OneofWrappers = []any{}
 	file_core_pkg_service_task_pb_task_proto_msgTypes[8].OneofWrappers = []any{}
