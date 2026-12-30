@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -213,6 +214,9 @@ var _ = Describe("Unit", func() {
 					MatchError(ContainSubstring(
 						`cannot change the unit while "PT Read" has the channel open`,
 					)),
+					WithTransform(func(err error) []string {
+						return MustBeOK(errors.AsType[validate.PathError](err)).Path
+					}, Equal([]string{"unit"})),
 				))
 				stored := retrieveChannel(ctx, svc, db, ch.Key())
 				Expect(stored.UnitText()).To(BeEmpty())

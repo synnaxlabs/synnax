@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
@@ -28,13 +29,10 @@ var _ = Describe("Units", func() {
 	units := func(ctx context.Context, db *testDB, key channel.Key) []uint16 {
 		GinkgoHelper()
 		k := cesium.ChannelKey(key)
-		var out []uint16
-		for _, s := range MustSucceed(
-			db.Read(ctx, telem.TimeRangeMax, k),
-		).Get(k).Series {
-			out = append(out, s.Unit)
-		}
-		return out
+		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, k))
+		return lo.Map(fr.Get(k).Series, func(s telem.Series, _ int) uint16 {
+			return s.Unit
+		})
 	}
 
 	DescribeTable("Should store the samples of each channel in the unit that the "+
