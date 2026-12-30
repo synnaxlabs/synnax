@@ -25,6 +25,8 @@ export interface Source {
 export interface SourceResult {
   /** Absent until it loads. */
   source?: Source;
+  /** Changes when an answer that the Core works out from its ranges is old. */
+  version?: string;
   error?: Error;
   /** Absent when only a reconnect reads again what failed. */
   retry?: () => void;
@@ -44,7 +46,7 @@ export const useSource = (channels?: channel.Key[]): SourceResult => {
     async () => await client!.diskUsage(channels),
   );
   const stored = usage.value == null ? undefined : SavedData.storedIn(usage.value);
-  const { ranges: all, error } = SavedData.useRangesIn(stored);
+  const { ranges: all, version, error } = SavedData.useRangesIn(stored);
   const held = SavedData.useLoaded(
     selection == null || stored == null || all == null
       ? null
@@ -67,7 +69,7 @@ export const useSource = (channels?: channel.Key[]): SourceResult => {
   if (stored == null) return { source: NO_CHANNELS, retry };
   if (all == null || held.value == null) return { retry };
   const ranges = all.filter(({ key }) => held.value!.has(key));
-  return { source: { stored, ranges }, retry };
+  return { source: { stored, ranges }, version, retry };
 };
 
 /** What a rule takes from a range. */
