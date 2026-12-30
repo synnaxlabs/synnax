@@ -87,6 +87,9 @@ its labels queues, or when such a job waits FULL_AFTER while every up seat is bu
 login it picks (logins.py). The scaler switch holds these starts too, and they log to
 runner_scaler_history.
 
+Labels (labels.py): sets the labels of each runner GitHub lists to those of its pool
+when they differ, also on a runner that is busy or offline.
+
 Gate (gate.py): fans global_gh_cmd out to every <runner>_gh_cmd, disconnecting the
 fleet from GitHub without stopping instances. --gh sets the start state (enabled);
 runner_gh_global_set and runner_gh_log as above.
@@ -150,6 +153,7 @@ from gate import (
 from github import GitHub
 from heartbeat import Heartbeat
 from jobs import Jobs
+from labels import Labels
 from log import Log
 from logins import SEAT_ROLE, Logins
 from pools import (
@@ -273,6 +277,7 @@ class Controller:
         self.last_gh: dict[str, int] = {}
         self.last_ec2: dict[str, bool] = {}
         self.pool_report = PoolReport(publisher=self.status)
+        self.labels = Labels(github=github, log=log)
         self.cost_pending: dict[str, float] = {}
         self.events = Events(
             client=client, channels=channels, runners=set(), report=log.error
@@ -384,6 +389,7 @@ class Controller:
             waits=pool_waits(self.jobs.waits(now)),
             now=now,
         )
+        self.labels.step({r: labels[r] for r in listed}, found=found, now=now)
         self.log(
             f"busy={counts.get(BUSY, 0)} "
             f"idle={counts.get(IDLE, 0)} offline={counts.get(OFFLINE, 0)} "

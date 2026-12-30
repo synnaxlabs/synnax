@@ -11,7 +11,8 @@
 # GitHub does not list it. Started by the GitHubActionsRunner task, which
 # agent_install.ps1 registers with $Prefix and $Labels. GITHUB_PAT is a machine
 # environment variable. A runner GitHub lists keeps its registration, so it can take a
-# job GitHub bound to it. One whose registration the scaler deleted registers again.
+# job GitHub bound to it. One whose registration the scaler deleted registers again. The
+# controller sets the labels of a registered runner.
 
 param($Prefix, $Labels)
 
@@ -38,8 +39,7 @@ $lines = '.runner', '.runner_migrated', 'C:\runner-telemetry\runner_name.txt' |
 if (@($lines) -match "(^|`")$short(`"|$)") { $name = $short }
 $api = "https://api.github.com/repos/$repo/actions/runners"
 $headers = @{ Authorization = "token $pat"; Accept = 'application/vnd.github+json' }
-$listing = Invoke-RestMethod -Headers $headers -Uri "$api`?name=$name"
-$listed = $listing.total_count
+$listed = (Invoke-RestMethod -Headers $headers -Uri "$api`?name=$name").total_count
 if ($null -eq $listed) { throw 'No runner count in the GitHub response' }
 
 # The NVMeScratch boot task replaces the runner's work folder and caches, so a job
@@ -62,14 +62,6 @@ if (Get-ScheduledTask -TaskName 'NVMeScratch' -ErrorAction Ignore) {
 }
 
 if (((Test-Path '.runner') -or (Test-Path '.runner_migrated')) -and $listed -gt 0) {
-    # Sets the pool's labels in place, which a new registration would do but would
-    # strand a job GitHub bound to this one. GitHub sets the default labels itself.
-    $custom = @($Labels -split ',' |
-            Where-Object { $_ -notmatch '^(self-hosted|linux|windows|x64)$' })
-    $body = @{ labels = $custom } | ConvertTo-Json -Compress
-    Invoke-RestMethod -Method Put -Headers $headers -Body $body `
-        -ContentType 'application/json' `
-        -Uri "$api/$($listing.runners[0].id)/labels" | Out-Null
     & .\run.cmd
     exit $LASTEXITCODE
 }

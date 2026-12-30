@@ -45,6 +45,7 @@ from common import (
     connect,
     parameter_store,
 )
+from pools import STARTS
 from scaler import BEAT_WINDOW, SCALER_CMD, SCALER_ENABLED
 
 SOURCE = "https://raw.githubusercontent.com/synnaxlabs/synnax/{}/scripts/runners"
@@ -58,25 +59,6 @@ NO_CAPACITY = "InsufficientInstanceCapacity"
 USAGE_TAG = "RunnerAgent"
 NAME = re.compile(r"[A-Za-z0-9_]+")
 SWITCH_TIMEOUT = 1 * sy.TimeSpan.MINUTE
-
-# The runner name prefix and the labels each pool's runners register with, by the Name
-# tag of their instances.
-STARTS = {
-    "ubuntu-build-new": ("ubuntu-build-bot", "self-hosted,linux,x64,ubuntu-build-bot"),
-    "ubuntu-cpp-new": ("ubuntu-cpp-bot", "self-hosted,linux,x64,ubuntu-cpp-bot"),
-    "ubuntu": (
-        "ubuntu-tester",
-        "self-hosted,linux,x64,ubuntu-test-bot",
-    ),
-    "windows-build-new": (
-        "windows-build-bot",
-        "self-hosted,Windows,X64,windows-build-bot",
-    ),
-    "windows-tester-new": (
-        "windows-tester",
-        "self-hosted,Windows,X64,windows-test-bot",
-    ),
-}
 
 STOP_LINUX = [
     "if systemctl cat runner-agent.service > /dev/null 2>&1; then "

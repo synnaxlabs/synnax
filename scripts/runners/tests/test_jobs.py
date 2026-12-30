@@ -42,13 +42,17 @@ def queued(id: int, *, labels: list[str] = LABELS, created: str = CREATED) -> di
 
 
 class Responses(GitHub):
-    """Answers API paths from a table instead of the network."""
+    """Answers API paths from a table instead of the network, and records the body of
+    each request that has one."""
 
     def __init__(self, responses: dict[str, dict]) -> None:
         super().__init__("1", "")
         self.responses = responses
+        self.bodies: list[dict] = []
 
-    def call(self, path: str, *, method: str = "GET") -> dict:
+    def call(self, path: str, *, method: str = "GET", body: dict | None = None) -> dict:
+        if body is not None:
+            self.bodies.append(body)
         return self.responses[path]
 
 
