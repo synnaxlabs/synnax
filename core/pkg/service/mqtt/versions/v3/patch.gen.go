@@ -480,9 +480,7 @@ func (sre *SparkplugReadEntry) Patch(c patch.Cursor) error {
 	case "name":
 		return patch.Value(&sre.Name, c.Next())
 	case "data_type":
-		return patch.Defaulted(&sre.DataType, c.Next(), func(def *SparkplugReadEntry) {
-			sre.DataType = def.DataType
-		})
+		return patch.OptionalValue(&sre.DataType, c.Next())
 	case "scale":
 		return patch.OptionalValue(&sre.Scale, c.Next())
 	case "raw":
@@ -509,7 +507,12 @@ func (sre *SparkplugReadEntry) HashContent(h *content.Hash) {
 	h.String(sre.Tag)
 	h.Uint(uint64(sre.Channel))
 	h.String(sre.Name)
-	h.String(string(sre.DataType))
+	if sre.DataType == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.String(string(*sre.DataType))
+	}
 	if sre.Scale == nil {
 		h.Bool(false)
 	} else {

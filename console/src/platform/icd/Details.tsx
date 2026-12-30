@@ -16,7 +16,7 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Channel, ICD } from "@synnaxlabs/pluto";
+import { ICD } from "@synnaxlabs/pluto";
 import { deep, type payload } from "@synnaxlabs/x";
 import {
   createContext,
@@ -28,30 +28,23 @@ import {
 } from "react";
 
 import { CSS } from "@/platform/css";
-import {
-  keptChannels,
-  type MessagePlan,
-  newChannelName,
-} from "@/platform/icd/configure";
-import { converts, defaultDataType, takesScale } from "@/platform/icd/dataType";
+import { takesScale } from "@/platform/icd/dataType";
 import { BinaryField, FieldsStatus, JSONField, TextField } from "@/platform/icd/Fields";
 import { type FormatForm, useFormats } from "@/platform/icd/Formats";
 import { FormattedField, orError, parseUnsigned } from "@/platform/icd/FormattedField";
 import { Identifier, IdentifierFields } from "@/platform/icd/Identifier";
 import { Match } from "@/platform/icd/Match";
 import { OpenInEditor } from "@/platform/icd/OpenInEditor";
-import { usePlan } from "@/platform/icd/Plans";
 import {
-  type Field,
   fieldsPath,
   givesTime,
-  hiddenDataTypes,
   jsonFields,
   type ReadSource,
   type TreeField,
   withTime,
   writeFields,
 } from "@/platform/icd/read";
+import { ReadChannel } from "@/platform/icd/ReadChannel";
 import { Scale } from "@/platform/scale";
 import { Task } from "@/platform/task";
 
@@ -74,23 +67,6 @@ export const AddField = ({
   );
 };
 
-/**
- * @returns the channel and default name that the channel name of a field shows: the
- * name that deploying gives a channel it creates, the channel it keeps, or the field's
- * own channel.
- */
-const previewOf = (
-  plan: MessagePlan | undefined,
-  key: string,
-  ch: channel.Key,
-  defaultName: string,
-): { channel: channel.Key; defaultName: string } => {
-  if (plan == null) return { channel: ch, defaultName };
-  const planned = newChannelName(plan, key);
-  if (planned != null) return { channel: 0, defaultName: planned };
-  return { channel: keptChannels(plan)[key] ?? ch, defaultName };
-};
-
 interface TimestampFieldsProps {
   path: deep.Path<ReadSource>;
   /** The index of the message in the source's reads. */
@@ -103,7 +79,6 @@ interface TimestampFieldsProps {
   prefix: string;
   /** Names the time that the source stamps each sample with, such as "Arrival time". */
   sourceLabel: string;
-  plan?: MessagePlan;
 }
 
 type TimingMode = "source" | "payload";
@@ -116,17 +91,12 @@ const TimestampFields: FC<TimestampFieldsProps> = ({
   fields,
   prefix,
   sourceLabel,
-  plan,
 }) => {
   const { get, set } = Form.useContext();
   const readPath = path.messages[read];
   const held = Form.useFieldValue(readPath.time, { optional: true });
   const bindings = Form.useFieldValue(readPath.bindings);
-  const sourceDisabled = Form.useFieldValue(path.disabled);
   const timeBinding = bindings.find(({ field }) => field === held);
-  // Deploying gives a time field no channel when the read binds another field.
-  const showsChannel =
-    timeBinding != null && (timeBinding.channel !== 0 || bindings.length === 1);
   const timestamps = fields.filter(({ type }) => type === "timestamp");
   const timeable = timestamps.filter(givesTime);
   const time = timestamps.find(({ key }) => key === held);
@@ -202,15 +172,13 @@ const TimestampFields: FC<TimestampFieldsProps> = ({
           </Select.Simple>
         </Input.Item>
       )}
-      {showsChannel && (
-        <Task.ChannelNameField
-          {...previewOf(
-            plan,
-            timeBinding.field,
-            timeBinding.channel,
-            `${prefix}_${time == null ? "time" : channel.escapeInvalidName(time.name)}`,
-          )}
-          skipped={sourceDisabled}
+      {timeBinding != null && time != null && (
+        <ReadChannel
+          path={path}
+          read={read}
+          field={time}
+          fields={fields}
+          defaultName={`${prefix}_${channel.escapeInvalidName(time.name)}`}
         />
       )}
     </>
@@ -263,32 +231,6 @@ const FIELD_SECTIONS: Record<
   ),
 };
 
-const STALE_CHANNEL_HELP =
-  "This field no longer fits its channel. Deploy creates a new channel for it.";
-
-const STALE_DATA_TYPE_HELP = "This field no longer fits this data type. Pick another.";
-
-interface StaleChannelProps {
-  channel: channel.Key;
-  field: Field;
-  /** The scale that the task reads the field through, if any. */
-  through?: scale.Key;
-}
-
-/**
- * Warns when the channel can no longer hold the values of the field. Deploy fixes it,
- * so it is not an error.
- */
-const StaleChannel = ({
-  channel: key,
-  field,
-  through,
-}: StaleChannelProps): ReactElement | null => {
-  const { data } = Channel.useResultDataType({ key });
-  if (data == null || converts(field, data.toString(), through)) return null;
-  return <Text.Text status="warning">{STALE_CHANNEL_HELP}</Text.Text>;
-};
-
 /**
  * The format of a field, which each edit saves to the ICD at once, then the channel
  * that the task reads it into, and the scale that it goes through.
@@ -304,34 +246,19 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
   children,
 }) => {
   const readPath = path.messages[read];
-  const plan = usePlan(path, read);
   const bindings = Form.useFieldValue(readPath.bindings);
   const message = Form.useFieldValue(readPath.message);
   const icdKey = Form.useFieldValue(path.icd);
   const sourceDisabled = Form.useFieldValue(path.disabled);
   const payloadPath = ICD.formPath.messages[message].payload;
   const messageFormat = Form.useFieldValue(payloadPath.format, { ctx: format });
+  const fields = Form.useFieldValue(fieldsPath(message), { ctx: format });
   const formatted = Form.useFieldValue(fieldsPath(message)[field.key], {
     ctx: format,
   });
   const i = bindings.findIndex(({ field: key }) => key === field.key);
   const binding = i < 0 ? undefined : bindings[i];
-  const scalable = takesScale(formatted);
-  const through = scalable ? binding?.scale : undefined;
-  const staleDataType =
-    binding?.channel === 0 &&
-    binding.dataType != null &&
-    binding.dataType !== "" &&
-    !converts(formatted, binding.dataType, through);
-  const preview =
-    binding == null
-      ? undefined
-      : previewOf(
-          plan,
-          field.key,
-          binding.channel,
-          `${prefix}_${channel.escapeInvalidName(field.name)}`,
-        );
+  const defaultName = `${prefix}_${channel.escapeInvalidName(field.name)}`;
   return (
     <Flex.Box y grow empty className={CSS.BE("details", "form")}>
       <Form.Sections>
@@ -346,38 +273,26 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
         </Form.Form>
         {children}
         <Form.Section title="Channel">
-          {preview == null ? (
+          {binding == null ? (
             <Text.Text status="disabled">
               The task does not read this field. Click its dot to read it.
             </Text.Text>
           ) : (
-            <>
-              <Task.ChannelNameField {...preview} skipped={sourceDisabled} />
-              <Task.Payload.DataTypeField
-                path={readPath.bindings[i].dataType}
-                channel={preview.channel}
-                defaultDataType={defaultDataType(formatted, through)}
-                hideDataTypes={hiddenDataTypes(formatted, through)}
-              />
-              {binding != null && binding.channel !== 0 && (
-                <StaleChannel
-                  channel={binding.channel}
-                  field={formatted}
-                  through={through}
-                />
-              )}
-              {staleDataType && (
-                <Text.Text status="error">{STALE_DATA_TYPE_HELP}</Text.Text>
-              )}
-            </>
+            <ReadChannel
+              path={path}
+              read={read}
+              field={formatted}
+              fields={fields}
+              defaultName={defaultName}
+            />
           )}
         </Form.Section>
-        {scalable && binding != null && preview != null && (
+        {takesScale(formatted) && binding != null && (
           <Scale.Section
             path={readPath.bindings[i].scale}
             rawPath={readPath.bindings[i].raw}
             channel={binding.channel}
-            defaultName={preview.defaultName}
+            defaultName={defaultName}
             unit={formatted.units}
             scales={scales}
             tareable={tareable}
@@ -391,7 +306,7 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
 
 export interface MessageSectionsProps extends Omit<
   TimestampFieldsProps,
-  "encoding" | "fields" | "plan"
+  "encoding" | "fields"
 > {
   format: FormatForm;
 }
@@ -601,7 +516,6 @@ export const MessageFrame = ({ format, message }: MessageFrameProps): ReactEleme
 /** The problems, frame, timestamp, and fields of a message that a source reads. */
 export const MessageSections: FC<MessageSectionsProps> = ({ format, ...rest }) => {
   const { path, read } = rest;
-  const plan = usePlan(path, read);
   const readMessage = Form.useFieldValue(path.messages[read]);
   const message = Form.useFieldValue(ICD.formPath.messages[readMessage.message], {
     optional: true,
@@ -613,12 +527,7 @@ export const MessageSections: FC<MessageSectionsProps> = ({ format, ...rest }) =
       <MessageStatus message={message} />
       {message != null && <MessageFrame format={format} message={message} />}
       <Form.Section title="Timestamp">
-        <TimestampFields
-          {...rest}
-          encoding={message?.payload.format}
-          fields={fields}
-          plan={plan}
-        />
+        <TimestampFields {...rest} encoding={message?.payload.format} fields={fields} />
       </Form.Section>
       <Form.Form<typeof ICD.formSchema> {...format}>
         <FieldsStatus path={fieldsPath(readMessage.message)} />
@@ -633,7 +542,6 @@ export interface MessageDetailsProps extends MessageSectionsProps {
   /** Names the match option that takes every payload, such as "Any document". */
   anyLabel: string;
   onAddField: () => void;
-  addFieldDisabled?: boolean;
 }
 
 /** The name and match of a message of a source that reads several, then the rest. */
@@ -641,7 +549,6 @@ export const MessageDetails: FC<MessageDetailsProps> = ({
   matchTitle,
   anyLabel,
   onAddField,
-  addFieldDisabled = false,
   ...rest
 }) => {
   const { path, read, format } = rest;
@@ -660,7 +567,7 @@ export const MessageDetails: FC<MessageDetailsProps> = ({
               title="Message"
               actions={
                 <>
-                  <AddField onClick={onAddField} disabled={addFieldDisabled} />
+                  <AddField onClick={onAddField} />
                   <OpenInEditor icdKey={icdKey} message={key} />
                 </>
               }

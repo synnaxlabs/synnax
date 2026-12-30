@@ -50,17 +50,25 @@ type Services struct {
 }
 
 // Open opens the Services of a new test Core, with a root user that logs in with
-// creds. Each service closes at the end of the current Ginkgo scope.
-func Open(ctx context.Context, creds auth.Credentials) Services {
+// creds. cfgs override the defaults of the password service. Each service closes at the
+// end of the current Ginkgo scope.
+func Open(
+	ctx context.Context,
+	creds auth.Credentials,
+	cfgs ...password.ServiceConfig,
+) Services {
 	ginkgo.GinkgoHelper()
 	store := hookkv.New()
 	s := Services{Store: store, DB: testutil.DeferClose(gorp.Wrap(store))}
 	testutil.StartRun(s.DB.Run)
-	s.Password = testutil.MustOpen(password.OpenService(ctx, password.ServiceConfig{
-		Cipher:     secrettestutil.NewCipher(),
-		DB:         s.DB,
-		WeakHashes: new(true),
-	}))
+	s.Password = testutil.MustOpen(password.OpenService(
+		ctx,
+		append([]password.ServiceConfig{{
+			Cipher:     secrettestutil.NewCipher(),
+			DB:         s.DB,
+			WeakHashes: new(true),
+		}}, cfgs...)...,
+	))
 	s.User = testutil.MustOpen(user.OpenService(ctx, user.ServiceConfig{DB: s.DB}))
 	s.APIKey = testutil.MustOpen(
 		apikey.OpenService(ctx, apikey.ServiceConfig{DB: s.DB}),
