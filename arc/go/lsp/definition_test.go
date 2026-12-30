@@ -267,6 +267,23 @@ func main() {
 			locations := Definition(server, ctx, uri, 1, 0) // Empty line
 			Expect(locations).To(BeNil())
 		})
+
+		DescribeTable("should return nil in a comment or the text of a string",
+			func(ctx SpecContext, content string, line, char uint32) {
+				OpenArcDocument(server, ctx, uri, content)
+				Expect(Definition(server, ctx, uri, line, char)).To(BeNil())
+			},
+			Entry(
+				"a variable in a string",
+				"func test() {\n    x := 1\n    s := \"x\"\n}",
+				uint32(2), uint32(10),
+			),
+			Entry(
+				"a variable in a comment",
+				"func test() {\n    x := 1\n    // x\n}",
+				uint32(2), uint32(7),
+			),
+		)
 	})
 
 	Describe("GlobalResolver", func() {

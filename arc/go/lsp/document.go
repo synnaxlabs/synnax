@@ -12,6 +12,7 @@ package lsp
 import (
 	"context"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -101,6 +102,39 @@ func (c *tokenCache) of(content string) contentTokens {
 		}
 	}
 	return c.contentTokens
+}
+
+// inText reports whether pos is in a comment or in the text of a string, outside the
+// placeholders of a format string.
+func (d *document) inText(pos protocol.Position) bool {
+	lexed := d.tokens.of(d.Content)
+	for _, t := range lexed.tokens {
+		switch t.GetTokenType() {
+		case parser.ArcLexerSTR_LITERAL, parser.ArcLexerSTR_LITERAL_MULTI,
+			parser.ArcLexerSINGLE_LINE_COMMENT, parser.ArcLexerMULTI_LINE_COMMENT:
+		default:
+			continue
+		}
+		if !spans(t, pos) {
+			continue
+		}
+		return !slices.ContainsFunc(lexed.placeholders, func(p []antlr.Token) bool {
+			return slices.ContainsFunc(
+				p,
+				func(t antlr.Token) bool { return spans(t, pos) },
+			)
+		})
+	}
+	return false
+}
+
+// spans reports whether the text of t holds pos.
+func spans(t antlr.Token, pos protocol.Position) bool {
+	start, end := diagnostics.TokenStart(t), diagnostics.TokenEnd(t)
+	before := func(a, b protocol.Position) bool {
+		return a.Line < b.Line || (a.Line == b.Line && a.Character < b.Character)
+	}
+	return !before(pos, start) && before(pos, end)
 }
 
 // pathAt returns the dotted or quoted name whose text holds pos, in code or in a
@@ -255,7 +289,7 @@ func (d *document) resolveSymbolAtPosition(
 ) (*symbol.Symbol, error) {
 	at := d.toRunes(pos)
 	scope := d.findScopeAtPosition(at)
-	if scope == nil {
+	if scope == nil || d.inText(at) {
 		return nil, nil
 	}
 	if param, argument := d.argumentAt(ctx, at); argument {

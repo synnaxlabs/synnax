@@ -107,6 +107,13 @@ var _ = Describe("Rename", func() {
 			Expect(result).To(BeNil())
 		})
 
+		It("should return nil for a variable in a string", func(ctx SpecContext) {
+			OpenArcDocument(
+				server, ctx, docURI, "func test() {\n    s := \"x\"\n    x := 1\n}",
+			)
+			Expect(prepareRename(ctx, 11)).To(BeNil())
+		})
+
 		It("should return nil for global/builtin symbols", func(ctx SpecContext) {
 			openGlobal(ctx)
 			result := MustSucceed(prepareRename(ctx, 12))

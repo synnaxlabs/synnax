@@ -85,6 +85,9 @@ func (s *Server) Hover(
 	}
 
 	at := d.toRunes(params.Position)
+	if d.inText(at) {
+		return nil, nil
+	}
 	if decl, field := d.valueField(ctx, at); decl != nil {
 		param, _ := decl.Type.Inputs.Get(field)
 		return markdownHover(doc.New(
