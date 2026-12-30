@@ -99,11 +99,13 @@ func checkLayout(
 ) []violation {
 	l := &layout{source: source, tokens: tokens, lines: newLineStarts(source)}
 	switch n := tree.(type) {
-	case IProgramContext, IBlockContext:
-		if block, ok := n.(IBlockContext); ok && wrapped {
-			l.wrapper = block.GetStart()
+	case IProgramContext:
+		l.container(n)
+	case IBlockContext:
+		if wrapped {
+			l.wrapper = n.GetStart()
 		}
-		l.container(tree)
+		l.container(n)
 	case antlr.ParserRuleContext:
 		w := walker{layout: l, item: n}
 		if held {
@@ -224,7 +226,7 @@ func (l *layout) add(rule layoutRule, at antlr.Token, edits ...edit) {
 }
 
 // container checks the items of node, a program, a body, or a block.
-func (l *layout) container(node antlr.Tree) {
+func (l *layout) container(node antlr.ParserRuleContext) {
 	var (
 		items      []antlr.ParserRuleContext
 		open, last antlr.Token
@@ -288,7 +290,7 @@ func (l *layout) container(node antlr.Tree) {
 		first++
 	}
 	v.edits = append(v.edits, l.breakAt(first, l.indent(items[0].GetStart(), open)))
-	if end := node.(antlr.ParserRuleContext).GetStop(); end.GetLine() == endLine(last) {
+	if end := node.GetStop(); end.GetLine() == endLine(last) {
 		v.edits = append(v.edits, l.breakAt(end.GetStart(), l.lineIndent(open)))
 	}
 }
@@ -349,11 +351,11 @@ func (w *walker) walk(node antlr.Tree) {
 	case antlr.TerminalNode:
 		w.token(n.GetSymbol())
 		return
-	case IBlockContext, IBodyContext:
-		ctx := n.(antlr.ParserRuleContext)
-		w.lineEnd(ctx.GetStart(), ruleBrace)
-		w.container(node)
-		w.prev = ctx.GetStop()
+	case IBlockContext:
+		w.braces(n)
+		return
+	case IBodyContext:
+		w.braces(n)
 		return
 	case IAuthorityBlockContext, IImportStatementContext:
 		w.free = true
@@ -366,6 +368,13 @@ func (w *walker) walk(node antlr.Tree) {
 	for _, child := range node.GetChildren() {
 		w.walk(child)
 	}
+}
+
+// braces checks the items of node, a block or a body, and the line end before it.
+func (w *walker) braces(node antlr.ParserRuleContext) {
+	w.lineEnd(node.GetStart(), ruleBrace)
+	w.container(node)
+	w.prev = node.GetStop()
 }
 
 func (w *walker) token(t antlr.Token) {
