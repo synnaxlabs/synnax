@@ -34,6 +34,15 @@ const (
 	maxUnitLength = 128
 )
 
+// UnitLabel is a new text for a unit of a channel. The numbers of its samples stay as
+// they are.
+type UnitLabel struct {
+	// Old is the text that the unit had, or empty for the first unit of the channel.
+	Old string
+	// New is the text that the unit has now, or empty when nobody knows the unit.
+	New string
+}
+
 // setUnit returns c with the unit that text names for its new samples. The samples that
 // c has keep theirs. It returns an error wrapping validate.ErrValidation when c has
 // another unit, because no automation can keep reading in the old one yet, when c has
@@ -91,7 +100,7 @@ func (w Writer) AddUnits(ctx context.Context, units map[Key]string) error {
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
-	first := make(map[Key]string)
+	labels := make(map[Key]UnitLabel)
 	for _, c := range channels {
 		text, err := parseUnit(units[c.Key()])
 		if err != nil {
@@ -112,23 +121,35 @@ func (w Writer) AddUnits(ctx context.Context, units map[Key]string) error {
 			c.Key(),
 			NewLabelUnitAction(LabelUnitPayload{Key: key, Unit: text}),
 		)
-		if len(c.Units) == 0 {
-			first[c.Key()] = text
+		if label, ok := labelChange(c, next); ok {
+			labels[c.Key()] = label
 		}
 	}
-	return w.firstUnits(ctx, first, nil)
+	return w.unitsLabeled(ctx, labels, nil)
 }
 
-// firstUnits runs the FirstUnits hook of the Service for the channels of units, which
-// maps each channel that never had a unit to the text of its first one, except for the
-// holders that keep accepts.
-func (w Writer) firstUnits(
+// labelChange returns the label that the unit of prev got in next, and false when it
+// got
+// none. A channel whose units all lost their text gets its first unit again.
+func labelChange(prev, next Channel) (UnitLabel, bool) {
+	key, ok := unitEntry(prev)
+	if !ok {
+		text := unitText(next)
+		return UnitLabel{New: text}, text != ""
+	}
+	label := UnitLabel{Old: prev.Units[key], New: next.Units[key]}
+	return label, label.Old != label.New
+}
+
+// unitsLabeled runs the UnitsLabeled hook of the Service for the channels of labels,
+// except for the holders that keep accepts.
+func (w Writer) unitsLabeled(
 	ctx context.Context,
-	units map[Key]string,
+	labels map[Key]UnitLabel,
 	keep func(holder gorp.Target) bool,
 ) error {
-	if f := w.svc.cfg.FirstUnits; f != nil && len(units) > 0 {
-		return f(ctx, w.tx, units, keep)
+	if f := w.svc.cfg.UnitsLabeled; f != nil && len(labels) > 0 {
+		return f(ctx, w.tx, labels, keep)
 	}
 	return nil
 }
@@ -175,18 +196,24 @@ func (s *Service) unitTexts(
 	return units, nil
 }
 
-// unitText returns the unit of the new samples of c, or else the first unit that c had
-// for others, or empty text for none.
+// unitText returns the text of the unitEntry of c, or empty text for none.
 func unitText(c Channel) string {
-	if text := c.UnitText(); text != "" {
-		return text
+	key, _ := unitEntry(c)
+	return c.Units[key]
+}
+
+// unitEntry returns the entry of c.Units for the new samples of c, or else the first
+// one with text, and false when no entry has text.
+func unitEntry(c Channel) (UnitKey, bool) {
+	if c.UnitText() != "" {
+		return c.Unit, true
 	}
 	for _, key := range slices.Sorted(maps.Keys(c.Units)) {
-		if text := c.Units[key]; text != "" {
-			return text
+		if c.Units[key] != "" {
+			return key, true
 		}
 	}
-	return ""
+	return 0, false
 }
 
 // LabelUnit returns c with text as the unit of the entry of c.Units with key. It never

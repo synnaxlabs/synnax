@@ -171,7 +171,7 @@ func (t *tombstones) write(
 		Key:     c.Key(),
 		Name:    c.Name,
 		Group:   c.Group,
-		Labeled: len(c.Units) > 0,
+		Labeled: unitText(*c) != "",
 	}
 	if c.Group == nil {
 		dead.Project = c.Project
@@ -452,8 +452,8 @@ func (w Writer) heal(
 		Exec(ctx, w.tx)
 }
 
-// healUnits runs the FirstUnits hook of the Service for each deleted channel of dead
-// that never had a unit, with the unit of the one of channels at its path. It leaves
+// healUnits runs the UnitsLabeled hook of the Service for each deleted channel of dead
+// that had no unit, with the unit of the one of channels at its path. It leaves
 // the holders that keep accepts.
 func (w Writer) healUnits(
 	ctx context.Context,
@@ -474,13 +474,13 @@ func (w Writer) healUnits(
 	if err != nil {
 		return err
 	}
-	first := make(map[Key]string, len(taken))
+	labels := make(map[Key]UnitLabel, len(taken))
 	for _, t := range taken {
 		if text := units[tombstonePlace(t)]; text != "" && !t.Labeled {
-			first[t.Key] = text
+			labels[t.Key] = UnitLabel{New: text}
 		}
 	}
-	return w.firstUnits(ctx, first, keep)
+	return w.unitsLabeled(ctx, labels, keep)
 }
 
 // Retarget moves the holders of each channel in moves, through the references that only

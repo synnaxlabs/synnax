@@ -101,18 +101,18 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to doing nothing.
 	DataTypeChanged func(ctx context.Context, tx gorp.Tx, key Key, dt telem.DataType) error
-	// FirstUnits runs in tx after channels that never had a unit get one, through Apply
-	// or AddUnits, and before a heal moves the links of deleted channels that never had
-	// one to channels that do. units maps each of them to the text of its first unit.
-	// Until then, a unit that a record shows beside a number of the channel is only
-	// text, so the records that show another one change with the channel to keep the
-	// number. A holder that keep accepts does not change. Nil keep accepts none.
+	// UnitsLabeled runs in tx after the units of channels get other labels through
+	// Apply
+	// or AddUnits, so the records that show a unit beside a number of a channel change
+	// with it to keep the number. A heal also runs it, before it moves the links of
+	// deleted channels with no unit to channels with one. A holder that keep accepts
+	// does not change. Nil keep accepts none.
 	//
 	// [OPTIONAL] - Defaults to doing nothing.
-	FirstUnits func(
+	UnitsLabeled func(
 		ctx context.Context,
 		tx gorp.Tx,
-		units map[Key]string,
+		labels map[Key]UnitLabel,
 		keep func(holder gorp.Target) bool,
 	) error
 	// Outputs returns the keys of the channels that calculations write, as snap holds
@@ -159,7 +159,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Computes = override.Nil(c.Computes, other.Computes)
 	c.Retargets = override.Nil(c.Retargets, other.Retargets)
 	c.DataTypeChanged = override.Nil(c.DataTypeChanged, other.DataTypeChanged)
-	c.FirstUnits = override.Nil(c.FirstUnits, other.FirstUnits)
+	c.UnitsLabeled = override.Nil(c.UnitsLabeled, other.UnitsLabeled)
 	c.Outputs = override.Nil(c.Outputs, other.Outputs)
 	c.DeviceChannels = override.Nil(c.DeviceChannels, other.DeviceChannels)
 	return c

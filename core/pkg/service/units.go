@@ -16,36 +16,36 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/vis"
 )
 
 // unitAdopter is the service of a record that shows typed units beside the numbers of
 // channels.
 type unitAdopter interface {
-	// AdoptUnits gives each record that shows a channel of first the unit of that
-	// channel in place of a typed unit that would change its number. It leaves the
-	// holders that keep accepts, and nil keep accepts none.
+	// AdoptUnits gives each record that shows a channel of labels the new text of its
+	// unit where the text in the record would change a number. It leaves the holders
+	// that keep accepts, and nil keep accepts none.
 	AdoptUnits(
 		ctx context.Context,
 		tx gorp.Tx,
-		first map[channel.Key]string,
+		labels map[channel.Key]channel.UnitLabel,
 		keep func(holder gorp.Target) bool,
 	) error
 }
 
-// adoptUnits runs AdoptUnits of each of adopters for the channels of first, which maps
-// each channel that has its first unit now to the text of the unit.
+// adoptUnits runs AdoptUnits of each of adopters.
 func adoptUnits(
 	ctx context.Context,
 	tx gorp.Tx,
-	first map[channel.Key]string,
+	labels map[channel.Key]channel.UnitLabel,
 	keep func(holder gorp.Target) bool,
 	adopters ...unitAdopter,
 ) error {
-	if len(first) == 0 {
+	if len(labels) == 0 {
 		return nil
 	}
 	for _, a := range adopters {
-		if err := a.AdoptUnits(ctx, tx, first, keep); err != nil {
+		if err := a.AdoptUnits(ctx, tx, labels, keep); err != nil {
 			return err
 		}
 	}
@@ -65,7 +65,7 @@ func newUnitMigration(
 			if err != nil {
 				return err
 			}
-			return adoptUnits(ctx, tx, units, nil, adopters...)
+			return adoptUnits(ctx, tx, vis.FirstLabels(units), nil, adopters...)
 		},
 	)
 }

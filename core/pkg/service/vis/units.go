@@ -27,7 +27,7 @@ type UnitText struct {
 	// Text is the unit that a person typed, which can be any text.
 	Text string
 	// Channels are the channels whose numbers the text names, or 0 for none. The text
-	// follows the first one that it converts for, so a control names its command
+	// fits the first one that has a unit it can fit, so a control names its command
 	// channel first: a wrong number on a screen is safer than a wrong command.
 	Channels []channel.Key
 }
@@ -41,28 +41,24 @@ type UnitsFunc func(
 ) (map[channel.Key]string, error)
 
 // AdoptUnits returns the sets that keep each number, limit, and command of a document
-// with texts as it is while channels get their first unit. first maps each of those
-// channels to the text of its unit, and units returns the units of the others.
-//
-// Until a channel has a unit, a text beside its number changes nothing. From then on,
-// the number converts into the text. So AdoptUnits sets each text that would change its
-// number to the unit of the channel. It leaves a text that names no known unit, one
-// that measures another quantity, and one that gives the same number, such as hPa for
-// mbar.
+// with texts as it is while the units of channels get labels. Each text that Follows
+// the label of its channel becomes the new one. units returns the units of the channels
+// that labels does not hold. A label with no text sets nothing, because a text beside a
+// number with no unit changes nothing.
 func AdoptUnits(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	texts []UnitText,
-	first map[channel.Key]string,
+	labels map[channel.Key]channel.UnitLabel,
 	units UnitsFunc,
 ) ([]patch.Set, error) {
-	others, err := otherUnits(ctx, snap, texts, first, units)
+	others, err := otherUnits(ctx, snap, texts, labels, units)
 	if err != nil {
 		return nil, err
 	}
 	var sets []patch.Set
 	for _, t := range texts {
-		if text, ok := adopted(t, first, others); ok {
+		if text, ok := adopted(t, labels, others); ok {
 			t.At.Value = text
 			sets = append(sets, t.At)
 		}
@@ -85,20 +81,41 @@ func AdoptAllUnits(
 	if units == nil || len(keys) == 0 {
 		return nil, nil
 	}
-	first, err := units(ctx, snap, keys...)
+	has, err := units(ctx, snap, keys...)
 	if err != nil {
 		return nil, err
 	}
-	return AdoptUnits(ctx, snap, texts, first, nil)
+	return AdoptUnits(ctx, snap, texts, FirstLabels(has), nil)
+}
+
+// FirstLabels returns the labels that give each channel of units its first unit.
+func FirstLabels(units map[channel.Key]string) map[channel.Key]channel.UnitLabel {
+	labels := make(map[channel.Key]channel.UnitLabel, len(units))
+	for key, text := range units {
+		labels[key] = channel.UnitLabel{New: text}
+	}
+	return labels
+}
+
+// Follows reports whether text, a unit that shows beside the numbers of a channel, must
+// become label.New to keep them as they are. It must when text left the numbers as they
+// were, and would now convert or refuse them, or still names the old unit. A text that
+// converted the numbers names a unit of its own, so it stays.
+func Follows(text string, label channel.UnitLabel) bool {
+	if _, plain := show(label.Old, text); !plain {
+		return false
+	}
+	_, plain := show(label.New, text)
+	return !plain || label.Old != "" && unit.Normalize(text) == label.Old
 }
 
 // otherUnits returns the units of the channels that share a text with a channel of
-// first.
+// labels.
 func otherUnits(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	texts []UnitText,
-	first map[channel.Key]string,
+	labels map[channel.Key]channel.UnitLabel,
 	units UnitsFunc,
 ) (map[channel.Key]string, error) {
 	var keys []channel.Key
@@ -107,7 +124,7 @@ func otherUnits(
 			continue
 		}
 		for _, key := range t.Channels {
-			if _, ok := first[key]; !ok && key != 0 {
+			if _, ok := labels[key]; !ok && key != 0 {
 				keys = append(keys, key)
 			}
 		}
@@ -119,24 +136,44 @@ func otherUnits(
 }
 
 // adopted returns the unit that t must have, and false when t keeps its text.
-func adopted(t UnitText, first, others map[channel.Key]string) (string, bool) {
-	typed, ok := unit.Find(t.Text)
-	if !ok {
-		return "", false
-	}
-	same, _ := unit.NewConversion(typed, typed)
+func adopted(
+	t UnitText,
+	labels map[channel.Key]channel.UnitLabel,
+	others map[channel.Key]string,
+) (string, bool) {
 	for _, key := range t.Channels {
-		text, isFirst := first[key]
-		if !isFirst {
-			text = others[key]
+		has := others[key]
+		if label, ok := labels[key]; ok {
+			has = label.New
+			if has != "" && Follows(t.Text, label) {
+				return has, true
+			}
 		}
-		has, ok := unit.Find(text)
-		if !ok {
-			continue
-		}
-		if c, ok := unit.NewConversion(has, typed); ok {
-			return text, isFirst && c != same
+		// The numbers of this channel depend on the text, so no later one changes it.
+		if fits, _ := show(has, t.Text); has != "" && fits {
+			return "", false
 		}
 	}
 	return "", false
+}
+
+// show returns whether a number in the unit has can show beside text, and whether it
+// then shows as it is. Every number shows as it is beside a text that names no unit,
+// and
+// so does a number whose unit nobody knows. Pluto shows numbers by the same rule.
+func show(has, text string) (fits, plain bool) {
+	to, ok := unit.Find(text)
+	if !ok || has == "" {
+		return true, true
+	}
+	from, ok := unit.Find(has)
+	if !ok {
+		return false, false
+	}
+	if c, ok := unit.NewConversion(from, to); ok {
+		same, _ := unit.NewConversion(to, to)
+		return true, c == same
+	}
+	plain = !unit.Differ(has, text)
+	return plain, plain
 }

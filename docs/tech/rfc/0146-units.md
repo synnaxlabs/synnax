@@ -423,15 +423,19 @@ can edit it can change it. A pick changes only that readout, cell, or axis.
 
 A symbol can say bar today on a channel that a person then labels psi. Its typed unit is
 only a suffix, so its number, its redline, and the command of a setpoint are all in psi.
-A conversion to bar would move the redline and the command. So when a channel gets a
-unit and no entry of `units` had text before, the Core writes that unit into each symbol
-and cell whose typed unit would convert. After psi, no unit, and then bar, it does not:
-the psi of a symbol is then a unit, and its redline at 800 stays 800 psi. No number,
-redline, or command changes, and a label fix (§3.4) corrects both when the channel had
-the wrong label. `Rule.units` of a plot is the same kind of suffix, beside a position
-that is in the unit of its axis. It gets the unit of the axis in the same way, and
-follows it from then on. Phase 5 does this once for each channel that has a unit by
-then, and an import does it for a file from before phase 5.
+A conversion to bar would move the redline and the command, and a typed V would refuse
+both, because V does not convert to psi. So when a channel gets a unit while no entry of
+`units` has text, the Core writes that unit into each symbol and cell whose typed unit
+would convert or refuse the numbers. It keeps a typed unit in which each number stays
+the same, such as psi for psig or hPa for mbar, and text that names no unit. A control
+follows its command channel before its state channel, since a wrong command is worse
+than a wrong number. After psi, no unit, and then bar, the Core writes nothing: the psi
+of a symbol is then a unit, and its redline at 800 stays 800 psi. No number, redline, or
+command changes, and a label fix (§3.4) corrects both when the channel had the wrong
+label. `Rule.units` of a plot is the same kind of suffix, beside a position that is in
+the unit of its axis. It gets the unit of the axis in the same way, and follows it from
+then on. Phase 5 does this once for each channel that has a unit by then, and an import
+does it for a file from before phase 5.
 
 ### 3.8 Arc
 

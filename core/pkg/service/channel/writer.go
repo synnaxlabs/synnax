@@ -156,8 +156,8 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 			return nil, err
 		}
 	}
-	if text := unitText(next); len(prev.Units) == 0 && text != "" {
-		if err = w.firstUnits(ctx, map[Key]string{key: text}, nil); err != nil {
+	if label, ok := labelChange(prev, next); ok {
+		if err = w.unitsLabeled(ctx, map[Key]UnitLabel{key: label}, nil); err != nil {
 			return nil, err
 		}
 	}

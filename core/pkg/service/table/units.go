@@ -21,18 +21,18 @@ import (
 	"github.com/synnaxlabs/x/patch"
 )
 
-// AdoptUnits gives each cell that shows a channel of first the unit of that channel in
-// place of a typed unit that would change its number, as vis.AdoptUnits says. first
-// maps each channel that has its first unit now to the text of the unit. A table that
-// keep accepts does not change, and nil keep accepts none. AdoptUnits checks nothing
-// else in a table, so one that an older rule allowed still changes.
+// AdoptUnits gives each cell that shows a channel of labels the new text of its unit
+// where the text in the cell would change a number or a command, as vis.AdoptUnits
+// says.
+// A table that keep accepts does not change, and nil keep accepts none. AdoptUnits
+// checks nothing else in a table, so one that an older rule allowed still changes.
 func (s *Service) AdoptUnits(
 	ctx context.Context,
 	tx gorp.Tx,
-	first map[channel.Key]string,
+	labels map[channel.Key]channel.UnitLabel,
 	keep func(holder gorp.Target) bool,
 ) error {
-	keys := slices.Collect(maps.Keys(first))
+	keys := slices.Collect(maps.Keys(labels))
 	var using []Table
 	if err := gorp.BindValues(s.table.NewRetrieve().
 		Where(gorp.Or(
@@ -47,7 +47,7 @@ func (s *Service) AdoptUnits(
 		if keep != nil && keep(gorp.NewTarget(string(resource.TypeTable), t.Key)) {
 			continue
 		}
-		sets, err := vis.AdoptUnits(ctx, tx, unitTexts(t), first, s.cfg.Units)
+		sets, err := vis.AdoptUnits(ctx, tx, unitTexts(t), labels, s.cfg.Units)
 		if err != nil {
 			return err
 		}

@@ -33,7 +33,7 @@ import (
 )
 
 var _ = Describe("Units", func() {
-	type first = map[channel.Key]string
+	type labels = map[channel.Key]channel.UnitLabel
 
 	createChannel := func(ctx context.Context, unit string) channel.Key {
 		GinkgoHelper()
@@ -86,9 +86,9 @@ var _ = Describe("Units", func() {
 			Exec(ctx, db)).To(Succeed())
 		return t
 	}
-	adopt := func(ctx context.Context, units first) error {
+	adopt := func(ctx context.Context, given labels) error {
 		return db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.AdoptUnits(ctx, tx, units, nil)
+			return svc.AdoptUnits(ctx, tx, given, nil)
 		})
 	}
 
@@ -97,7 +97,7 @@ var _ = Describe("Units", func() {
 		t := create(ctx, showing(key, 0, "bar"))
 		rec := &Recorder[table.Key, table.Action]{}
 		DeferCleanup(svc.OnAction(rec.Record))
-		Expect(adopt(ctx, first{key: "psi"})).To(Succeed())
+		Expect(adopt(ctx, labels{key: {New: "psi"}})).To(Succeed())
 		Expect(stored(ctx, t.Key).Rows).To(Equal(showing(key, 0, "psi").Rows))
 		seen := rec.Snapshot()
 		Expect(seen).To(HaveLen(1))
@@ -123,22 +123,40 @@ var _ = Describe("Units", func() {
 		t := create(ctx, showing(key, 0, unit))
 		rec := &Recorder[table.Key, table.Action]{}
 		DeferCleanup(svc.OnAction(rec.Record))
-		Expect(adopt(ctx, first{key: "psi"})).To(Succeed())
+		Expect(adopt(ctx, labels{key: {New: "psi"}})).To(Succeed())
 		Expect(stored(ctx, t.Key)).To(Equal(t))
 		Expect(rec.Snapshot()).To(BeEmpty())
 	},
 		Entry("for no text", ""),
 		Entry("for free text", "turns"),
-		Entry("for a unit of another quantity", "V"),
 		Entry("for the unit of the channel", "psi"),
 	)
+
+	DescribeTable("Should give each cell the corrected label of the unit that it shows",
+		func(ctx SpecContext, unit, expected string) {
+			key := createChannel(ctx, "")
+			t := create(ctx, showing(key, 0, unit))
+			Expect(adopt(ctx, labels{key: {Old: "psi", New: "bar"}})).To(Succeed())
+			Expect(stored(ctx, t.Key).Rows).To(Equal(showing(key, 0, expected).Rows))
+		},
+		Entry("in place of the old unit", "psi", "bar"),
+		Entry("and keep a unit that converted the number", "kPa", "kPa"),
+	)
+
+	It("Should give each cell the first unit of its channel in place of one of "+
+		"another quantity", func(ctx SpecContext) {
+		key := createChannel(ctx, "")
+		t := create(ctx, showing(key, 0, "V"))
+		Expect(adopt(ctx, labels{key: {New: "psi"}})).To(Succeed())
+		Expect(stored(ctx, t.Key).Rows).To(Equal(showing(key, 0, "psi").Rows))
+	})
 
 	It("Should keep the unit of a setpoint that its command converts into", func(
 		ctx SpecContext,
 	) {
 		key, command := createChannel(ctx, ""), createChannel(ctx, "psi")
 		t := create(ctx, showing(key, command, "bar"))
-		Expect(adopt(ctx, first{key: "kPa"})).To(Succeed())
+		Expect(adopt(ctx, labels{key: {New: "kPa"}})).To(Succeed())
 		cells := stored(ctx, t.Key).Rows[0].Cells
 		readout, ok := cells[1].Config.Variant.(table.ReadoutCellConfig)
 		Expect(ok).To(BeTrue())
@@ -151,9 +169,14 @@ var _ = Describe("Units", func() {
 		kept := create(ctx, showing(key, 0, "bar"))
 		other := create(ctx, showing(key, 0, "bar"))
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.AdoptUnits(ctx, tx, first{key: "psi"}, func(h gorp.Target) bool {
-				return h == gorp.NewTarget("table", kept.Key)
-			})
+			return svc.AdoptUnits(
+				ctx,
+				tx,
+				labels{key: {New: "psi"}},
+				func(h gorp.Target) bool {
+					return h == gorp.NewTarget("table", kept.Key)
+				},
+			)
 		})).To(Succeed())
 		Expect(stored(ctx, kept.Key)).To(Equal(kept))
 		Expect(stored(ctx, other.Key).Rows).To(Equal(showing(key, 0, "psi").Rows))
@@ -165,7 +188,12 @@ var _ = Describe("Units", func() {
 		rec := &Recorder[table.Key, table.Action]{}
 		DeferCleanup(svc.OnAction(rec.Record))
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := svc.AdoptUnits(ctx, tx, first{key: "psi"}, nil); err != nil {
+			if err := svc.AdoptUnits(
+				ctx,
+				tx,
+				labels{key: {New: "psi"}},
+				nil,
+			); err != nil {
 				return err
 			}
 			return errors.New("the label failed")

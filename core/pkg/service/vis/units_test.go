@@ -24,7 +24,10 @@ import (
 
 var _ = Describe("Units", func() {
 	const command, state channel.Key = 1, 2
-	type units = map[channel.Key]string
+	type (
+		units  = map[channel.Key]string
+		labels = map[channel.Key]channel.UnitLabel
+	)
 	// held returns the units of has, as a channel service does.
 	held := func(has units) vis.UnitsFunc {
 		return func(
@@ -50,10 +53,10 @@ var _ = Describe("Units", func() {
 	}
 
 	DescribeTable(
-		"AdoptUnits for one channel",
+		"AdoptUnits for the first unit of a channel",
 		func(ctx SpecContext, typed, unit, expected string) {
 			sets := MustSucceed(vis.AdoptUnits(
-				ctx, nil, text(typed, state), units{state: unit}, nil,
+				ctx, nil, text(typed, state), vis.FirstLabels(units{state: unit}), nil,
 			))
 			if expected == "" {
 				Expect(sets).To(BeEmpty())
@@ -66,6 +69,9 @@ var _ = Describe("Units", func() {
 		Entry("sets a unit of another size", "bar", "psi", "psi"),
 		Entry("sets a unit typed in another way", "BAR", "psi", "psi"),
 		Entry("sets a unit with another zero", "°F", "K", "K"),
+		Entry("sets a unit of another quantity", "psi", "V", "V"),
+		Entry("sets a gauge pressure on an absolute one", "psig", "psia", "psia"),
+		Entry("sets a unit on a channel in free text", "bar", "turns", "turns"),
 		Entry(
 			"sets a unit that people also write for the other",
 			"torr",
@@ -76,21 +82,57 @@ var _ = Describe("Units", func() {
 		Entry("leaves another name of the unit of the channel", "lbf/in2", "psi", ""),
 		Entry("leaves a unit of the same size", "hPa", "mbar", ""),
 		Entry("leaves an empty text", "", "psi", ""),
+		Entry("leaves a loose name of the unit of the channel", "psi", "psig", ""),
 		Entry("leaves free text", "turns", "psi", ""),
-		Entry("leaves a unit of another quantity", "V", "psi", ""),
-		Entry("leaves a gauge pressure on an absolute one", "psig", "psia", ""),
+		Entry("leaves free text on a channel in other free text", "turns", "rev", ""),
+	)
+
+	DescribeTable(
+		"AdoptUnits for a corrected label",
+		func(ctx SpecContext, typed, before, after, expected string) {
+			sets := MustSucceed(vis.AdoptUnits(
+				ctx,
+				nil,
+				text(typed, state),
+				labels{state: {Old: before, New: after}},
+				nil,
+			))
+			if expected == "" {
+				Expect(sets).To(BeEmpty())
+				return
+			}
+			Expect(sets).To(HaveLen(1))
+			Expect(sets[0].Value).To(Equal(expected))
+		},
+		Entry("sets the old unit", "psi", "psi", "bar", "bar"),
+		Entry("sets the old unit typed in another way", "PSI", "psi", "bar", "bar"),
+		Entry("sets the old unit for one of another quantity", "V", "V", "psi", "psi"),
+		Entry("sets the old unit for a looser one", "psig", "psig", "psi", "psi"),
+		Entry("sets the old unit for free text", "psi", "psi", "turns", "turns"),
+		Entry("sets the free text that was the unit", "turns", "turns", "psi", "psi"),
+		Entry("sets a loose name that no longer fits", "psi", "psig", "bar", "bar"),
+		Entry("sets a unit of the same size that would convert",
+			"hPa", "mbar", "bar", "bar"),
+		Entry("leaves a loose name that still fits", "psi", "psig", "psia", ""),
+		Entry("leaves a unit that converted the number", "kPa", "psi", "bar", ""),
+		Entry("leaves the new unit", "bar", "psi", "bar", ""),
+		Entry("leaves a unit of another quantity than both", "V", "psi", "bar", ""),
+		Entry("leaves free text", "turns", "psi", "bar", ""),
+		Entry("leaves an empty text", "", "psi", "bar", ""),
 		Entry(
-			"leaves a unit when the unit of the channel is free text",
-			"bar",
-			"turns",
+			"leaves the old unit when nobody knows the new one",
+			"psi",
+			"psi",
+			"",
 			"",
 		),
 	)
 
-	DescribeTable("AdoptUnits for a control",
-		func(ctx SpecContext, typed string, first, others units, expected string) {
+	DescribeTable(
+		"AdoptUnits for a control",
+		func(ctx SpecContext, typed string, given labels, others units, expected string) {
 			sets := MustSucceed(vis.AdoptUnits(
-				ctx, nil, text(typed, command, state), first, held(others),
+				ctx, nil, text(typed, command, state), given, held(others),
 			))
 			if expected == "" {
 				Expect(sets).To(BeEmpty())
@@ -100,21 +142,55 @@ var _ = Describe("Units", func() {
 			Expect(sets[0].Value).To(Equal(expected))
 		},
 		Entry("follows the command channel", "bar",
-			units{command: "psi"}, nil, "psi"),
+			labels{command: {New: "psi"}}, nil, "psi"),
 		Entry("follows the state channel while the command has no unit", "bar",
-			units{state: "psi"}, nil, "psi"),
+			labels{state: {New: "psi"}}, nil, "psi"),
 		Entry("follows the command channel when both get a unit", "bar",
-			units{command: "psi", state: "kPa"}, nil, "psi"),
+			labels{command: {New: "psi"}, state: {New: "kPa"}}, nil, "psi"),
 		Entry("follows the command channel after the state channel", "kPa",
-			units{command: "psi"}, units{state: "kPa"}, "psi"),
+			labels{command: {New: "psi"}}, units{state: "kPa"}, "psi"),
+		Entry("follows a command of another quantity past a state that converts", "bar",
+			labels{command: {New: "V"}}, units{state: "psi"}, "V"),
+		Entry("follows a command of another quantity when both get a unit", "psi",
+			labels{command: {New: "V"}, state: {New: "psi"}}, nil, "V"),
 		Entry("keeps the unit that the command channel already converts", "bar",
-			units{state: "kPa"}, units{command: "psi"}, ""),
+			labels{state: {New: "kPa"}}, units{command: "psi"}, ""),
 		Entry("keeps the unit of the command channel", "psi",
-			units{state: "bar"}, units{command: "psi"}, ""),
-		Entry("follows the state channel past a command of another quantity", "bar",
-			units{state: "psi"}, units{command: "V"}, "psi"),
-		Entry("keeps a text for no channel", "bar", units{3: "psi"}, nil, ""),
+			labels{state: {New: "bar"}}, units{command: "psi"}, ""),
+		Entry("keeps a loose name of the unit of the command channel", "psi",
+			labels{state: {New: "bar"}}, units{command: "psig"}, ""),
+		Entry("follows the state channel past a command that it refuses", "bar",
+			labels{state: {New: "psi"}}, units{command: "V"}, "psi"),
+		Entry("follows a corrected command", "psi",
+			labels{command: {Old: "psi", New: "bar"}}, units{state: "psi"}, "bar"),
+		Entry("follows a corrected state while the command has no unit", "psi",
+			labels{state: {Old: "psi", New: "bar"}}, nil, "bar"),
+		Entry("keeps the unit of the command when the state is corrected", "psi",
+			labels{state: {Old: "psi", New: "bar"}}, units{command: "psi"}, ""),
+		Entry("keeps a text for no channel", "bar",
+			labels{3: {New: "psi"}}, nil, ""),
 	)
+
+	DescribeTable("Follows",
+		func(text string, label channel.UnitLabel, expected bool) {
+			Expect(vis.Follows(text, label)).To(Equal(expected))
+		},
+		Entry("a first unit that would convert the number",
+			"bar", channel.UnitLabel{New: "psi"}, true),
+		Entry("no first unit that keeps the number",
+			"psi", channel.UnitLabel{New: "psi"}, false),
+		Entry("the correction of the unit that it names",
+			"psi", channel.UnitLabel{Old: "psi", New: "bar"}, true),
+		Entry("no correction of a unit that it converted",
+			"kPa", channel.UnitLabel{Old: "psi", New: "bar"}, false),
+		Entry("the unit that it names when nobody knows it anymore",
+			"psi", channel.UnitLabel{Old: "psi"}, true),
+	)
+
+	It("Should give each channel its first unit in FirstLabels", func() {
+		Expect(vis.FirstLabels(units{command: "psi", state: "bar"})).
+			To(Equal(labels{command: {New: "psi"}, state: {New: "bar"}}))
+	})
 
 	It("Should return only the sets of the texts that change", func(ctx SpecContext) {
 		texts := []vis.UnitText{
@@ -140,7 +216,7 @@ var _ = Describe("Units", func() {
 			},
 		}
 		Expect(vis.AdoptUnits(
-			ctx, nil, texts, units{1: "psi"}, nil,
+			ctx, nil, texts, vis.FirstLabels(units{1: "psi"}), nil,
 		)).To(HaveExactElements(
 			patch.Set{Path: []string{"a"}, Value: "psi"},
 			patch.Set{Path: []string{"d"}, Value: "psi"},
@@ -170,7 +246,9 @@ var _ = Describe("Units", func() {
 			return nil, errors.New("the store is closed")
 		}
 		texts := text("bar", command, state)
-		Expect(vis.AdoptUnits(ctx, nil, texts, units{state: "psi"}, fail)).Error().
+		Expect(vis.AdoptUnits(
+			ctx, nil, texts, vis.FirstLabels(units{state: "psi"}), fail,
+		)).Error().
 			To(MatchError("the store is closed"))
 		Expect(vis.AdoptAllUnits(ctx, nil, texts, fail)).Error().
 			To(MatchError("the store is closed"))

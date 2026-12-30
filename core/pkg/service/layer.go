@@ -823,16 +823,18 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				return svc.NewWriter(tx).SyncKinds(ctx, key)
 			})
 		},
-		// No writer with units, no heal, and no API call runs before the schematics and
-		// tables are open.
-		FirstUnits: func(
+		// No writer with units, no heal, and no API call runs before the schematics,
+		// the tables, and the line plots are open.
+		UnitsLabeled: func(
 			ctx context.Context,
 			tx gorp.Tx,
-			units map[channel.Key]string,
+			labels map[channel.Key]channel.UnitLabel,
 			keep func(holder gorp.Target) bool,
 		) error {
 			return gorp.Derive(tx, func() error {
-				return adoptUnits(ctx, tx, units, keep, l.Schematic, l.Table)
+				return adoptUnits(
+					ctx, tx, labels, keep, l.Schematic, l.Table, l.LinePlot,
+				)
 			})
 		},
 		Outputs: func(ctx context.Context, snap gorp.Snapshot) (channel.Keys, error) {

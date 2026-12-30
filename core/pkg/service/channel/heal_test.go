@@ -106,9 +106,12 @@ var _ = Describe("Heal", func() {
 		// displays retarget in a heal, and bindings keep the deleted key.
 		displays *gorp.Table[string, *healHolder]
 		bindings *gorp.Table[string, *bindingHolder]
-		// onFirstUnits is the FirstUnits hook of svc.
-		onFirstUnits func(
-			context.Context, gorp.Tx, map[channel.Key]string, func(gorp.Target) bool,
+		// onLabels is the UnitsLabeled hook of svc.
+		onLabels func(
+			context.Context,
+			gorp.Tx,
+			map[channel.Key]channel.UnitLabel,
+			func(gorp.Target) bool,
 		) error
 	)
 	BeforeEach(func(ctx SpecContext) {
@@ -119,17 +122,17 @@ var _ = Describe("Heal", func() {
 		var cfg channel.ServiceConfig
 		cfg, groupSvc = serviceConfig(ctx, testutil.NewNode(ctx), db)
 		cfg.Retargets = func(id gorp.ReferenceID) bool { return id.Table == "display" }
-		onFirstUnits = nil
-		cfg.FirstUnits = func(
+		onLabels = nil
+		cfg.UnitsLabeled = func(
 			ctx context.Context,
 			tx gorp.Tx,
-			first map[channel.Key]string,
+			labels map[channel.Key]channel.UnitLabel,
 			keep func(gorp.Target) bool,
 		) error {
-			if onFirstUnits == nil {
+			if onLabels == nil {
 				return nil
 			}
-			return onFirstUnits(ctx, tx, first, keep)
+			return onLabels(ctx, tx, labels, keep)
 		}
 		svc = MustOpen(channel.OpenService(ctx, cfg))
 		displays = openDisplays(ctx, db)
@@ -299,23 +302,26 @@ var _ = Describe("Heal", func() {
 		})
 
 		Describe("The first unit of a deleted channel", func() {
-			type units = map[channel.UnitKey]string
+			type (
+				units  = map[channel.UnitKey]string
+				labels = map[channel.Key]channel.UnitLabel
+			)
 			var (
-				seen []map[channel.Key]string
+				seen []labels
 				kept []gorp.Target
 				g    group.Group
 			)
 			BeforeEach(func(ctx SpecContext) {
 				seen, kept = nil, nil
 				g = createFolder(ctx)
-				onFirstUnits = func(
+				onLabels = func(
 					ctx context.Context,
 					tx gorp.Tx,
-					first map[channel.Key]string,
+					given labels,
 					keep func(gorp.Target) bool,
 				) error {
 					GinkgoHelper()
-					seen = append(seen, first)
+					seen = append(seen, given)
 					var using []healHolder
 					if err := gorp.BindValues(displays.NewRetrieve(), &using).
 						Exec(ctx, tx); err != nil {
@@ -323,7 +329,7 @@ var _ = Describe("Heal", func() {
 					}
 					for _, h := range using {
 						// The links move after the hook.
-						Expect(first).To(HaveKey(h.Channel))
+						Expect(given).To(HaveKey(h.Channel))
 						target := gorp.Target{Table: "display", Key: h.Key}
 						if keep != nil && keep(target) {
 							kept = append(kept, target)
@@ -362,12 +368,18 @@ var _ = Describe("Heal", func() {
 				return dead, display
 			}
 
-			It("Should come from the new channel at its path", func(ctx SpecContext) {
-				dead, display := deleteHeld(ctx, nil)
+			DescribeTable("Should come from the new channel at its path", func(
+				ctx SpecContext,
+				before units,
+			) {
+				dead, display := deleteHeld(ctx, before)
 				live := MustSucceed(createWith(ctx, dead.Name, g, units{0: "psi"}))
-				Expect(seen).To(Equal([]map[channel.Key]string{{dead.Key(): "psi"}}))
+				Expect(seen).To(Equal([]labels{{dead.Key(): {New: "psi"}}}))
 				Expect(held(ctx, display)).To(Equal(live.Key()))
-			})
+			},
+				Entry("when the deleted channel never had a unit", nil),
+				Entry("when nobody knows the unit that it had", units{0: ""}),
+			)
 
 			DescribeTable("Should stay out of the hook", func(
 				ctx SpecContext,
@@ -380,8 +392,6 @@ var _ = Describe("Heal", func() {
 			},
 				Entry("when the deleted channel had a unit",
 					units{0: "psi"}, units{0: "bar"}),
-				Entry("when the deleted channel had a unit, then none",
-					units{0: ""}, units{0: "bar"}),
 				Entry("when the new channel has none", nil, nil),
 			)
 
@@ -399,7 +409,7 @@ var _ = Describe("Heal", func() {
 						ctx, func(gorp.Target) bool { return true }, live.Key(),
 					)
 				})).To(Succeed())
-				Expect(seen).To(Equal([]map[channel.Key]string{{dead.Key(): "psi"}}))
+				Expect(seen).To(Equal([]labels{{dead.Key(): {New: "psi"}}}))
 				Expect(kept).To(Equal(
 					[]gorp.Target{{Table: "display", Key: display}},
 				))
@@ -408,11 +418,8 @@ var _ = Describe("Heal", func() {
 
 			It("Should fail the create when the hook fails", func(ctx SpecContext) {
 				dead, display := deleteHeld(ctx, nil)
-				onFirstUnits = func(
-					context.Context,
-					gorp.Tx,
-					map[channel.Key]string,
-					func(gorp.Target) bool,
+				onLabels = func(
+					context.Context, gorp.Tx, labels, func(gorp.Target) bool,
 				) error {
 					return errors.New("hook failed")
 				}

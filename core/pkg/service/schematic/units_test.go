@@ -33,7 +33,7 @@ import (
 )
 
 var _ = Describe("Units", func() {
-	type first = map[channel.Key]string
+	type labels = map[channel.Key]channel.UnitLabel
 
 	createChannel := func(ctx context.Context, unit string) channel.Key {
 		GinkgoHelper()
@@ -104,20 +104,26 @@ var _ = Describe("Units", func() {
 			Exec(ctx, db)).To(Succeed())
 		return s
 	}
-	adopt := func(ctx context.Context, units first) error {
+	adopt := func(ctx context.Context, given labels) error {
 		return db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.AdoptUnits(ctx, tx, units, nil)
+			return svc.AdoptUnits(ctx, tx, given, nil)
 		})
 	}
 
-	It("Should give each item that shows the channel its unit", func(ctx SpecContext) {
+	DescribeTable("Should give each item that shows the channel its first unit", func(
+		ctx SpecContext,
+		unit string,
+	) {
 		key := createChannel(ctx, "")
-		s := create(ctx, showing(key, "bar"))
-		Expect(adopt(ctx, first{key: "psi"})).To(Succeed())
+		s := create(ctx, showing(key, unit))
+		Expect(adopt(ctx, labels{key: {New: "psi"}})).To(Succeed())
 		res, expected := stored(ctx, s.Key), showing(key, "psi")
 		Expect(res.Nodes).To(Equal(expected.Nodes))
 		Expect(res.Edges).To(Equal(expected.Edges))
-	})
+	},
+		Entry("in place of one that converts", "bar"),
+		Entry("in place of one of another quantity", "V"),
+	)
 
 	DescribeTable("Should keep a unit that changes no number", func(
 		ctx SpecContext,
@@ -127,14 +133,26 @@ var _ = Describe("Units", func() {
 		s := create(ctx, showing(key, unit))
 		rec := &Recorder[schematic.Key, schematic.Action]{}
 		DeferCleanup(svc.OnAction(rec.Record))
-		Expect(adopt(ctx, first{key: "psi"})).To(Succeed())
+		Expect(adopt(ctx, labels{key: {New: "psi"}})).To(Succeed())
 		Expect(stored(ctx, s.Key)).To(Equal(s))
 		Expect(rec.Snapshot()).To(BeEmpty())
 	},
 		Entry("for no text", ""),
 		Entry("for free text", "turns"),
-		Entry("for a unit of another quantity", "V"),
 		Entry("for the unit of the channel", "psi"),
+	)
+
+	DescribeTable("Should give each item the corrected label of the unit that it shows",
+		func(ctx SpecContext, unit, expected string) {
+			key := createChannel(ctx, "")
+			s := create(ctx, showing(key, unit))
+			Expect(adopt(ctx, labels{key: {Old: "psi", New: "bar"}})).To(Succeed())
+			res, after := stored(ctx, s.Key), showing(key, expected)
+			Expect(res.Nodes).To(Equal(after.Nodes))
+			Expect(res.Edges).To(Equal(after.Edges))
+		},
+		Entry("in place of the old unit", "psi", "bar"),
+		Entry("and keep a unit that converted the number", "kPa", "kPa"),
 	)
 
 	It("Should send a set for each unit that it changes", func(ctx SpecContext) {
@@ -157,7 +175,7 @@ var _ = Describe("Units", func() {
 		create(ctx, showing(other, "bar"))
 		rec := &Recorder[schematic.Key, schematic.Action]{}
 		DeferCleanup(svc.OnAction(rec.Record))
-		Expect(adopt(ctx, first{key: "psi"})).To(Succeed())
+		Expect(adopt(ctx, labels{key: {New: "psi"}})).To(Succeed())
 		seen := rec.Snapshot()
 		Expect(seen).To(HaveLen(1))
 		Expect(seen[0].Key).To(Equal(s.Key))
@@ -182,9 +200,14 @@ var _ = Describe("Units", func() {
 		kept := create(ctx, showing(key, "bar"))
 		other := create(ctx, showing(key, "bar"))
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.AdoptUnits(ctx, tx, first{key: "psi"}, func(h gorp.Target) bool {
-				return h == gorp.NewTarget("schematic", kept.Key)
-			})
+			return svc.AdoptUnits(
+				ctx,
+				tx,
+				labels{key: {New: "psi"}},
+				func(h gorp.Target) bool {
+					return h == gorp.NewTarget("schematic", kept.Key)
+				},
+			)
 		})).To(Succeed())
 		Expect(stored(ctx, kept.Key)).To(Equal(kept))
 		Expect(stored(ctx, other.Key).Nodes).To(Equal(showing(key, "psi").Nodes))
@@ -208,7 +231,9 @@ var _ = Describe("Units", func() {
 		) {
 			command, state := createChannel(ctx, ""), createChannel(ctx, "")
 			s := create(ctx, control(command, state, "bar"))
-			Expect(adopt(ctx, first{command: "psi", state: "kPa"})).To(Succeed())
+			Expect(
+				adopt(ctx, labels{command: {New: "psi"}, state: {New: "kPa"}}),
+			).To(Succeed())
 			Expect(stored(ctx, s.Key).Nodes).
 				To(Equal(control(command, state, "psi").Nodes))
 		})
@@ -218,15 +243,42 @@ var _ = Describe("Units", func() {
 		) {
 			command, state := createChannel(ctx, ""), createChannel(ctx, "")
 			s := create(ctx, control(command, state, "bar"))
-			Expect(adopt(ctx, first{state: "kPa"})).To(Succeed())
+			Expect(adopt(ctx, labels{state: {New: "kPa"}})).To(Succeed())
 			Expect(stored(ctx, s.Key).Nodes).
 				To(Equal(control(command, state, "kPa").Nodes))
+		})
+
+		It("Should take the unit of a command that the text does not fit", func(
+			ctx SpecContext,
+		) {
+			command, state := createChannel(ctx, ""), createChannel(ctx, "psi")
+			s := create(ctx, control(command, state, "psi"))
+			Expect(adopt(ctx, labels{command: {New: "V"}})).To(Succeed())
+			Expect(stored(ctx, s.Key).Nodes).
+				To(Equal(control(command, state, "V").Nodes))
+		})
+
+		It("Should take the corrected label of the command", func(ctx SpecContext) {
+			command, state := createChannel(ctx, ""), createChannel(ctx, "psi")
+			s := create(ctx, control(command, state, "psi"))
+			Expect(adopt(ctx, labels{command: {Old: "psi", New: "bar"}})).To(Succeed())
+			Expect(stored(ctx, s.Key).Nodes).
+				To(Equal(control(command, state, "bar").Nodes))
+		})
+
+		It("Should keep the unit of the command for a corrected state", func(
+			ctx SpecContext,
+		) {
+			command, state := createChannel(ctx, "psi"), createChannel(ctx, "")
+			s := create(ctx, control(command, state, "psi"))
+			Expect(adopt(ctx, labels{state: {Old: "psi", New: "bar"}})).To(Succeed())
+			Expect(stored(ctx, s.Key).Nodes).To(Equal(s.Nodes))
 		})
 
 		It("Should keep a unit that the command converts into", func(ctx SpecContext) {
 			command, state := createChannel(ctx, "psi"), createChannel(ctx, "")
 			s := create(ctx, control(command, state, "bar"))
-			Expect(adopt(ctx, first{state: "kPa"})).To(Succeed())
+			Expect(adopt(ctx, labels{state: {New: "kPa"}})).To(Succeed())
 			Expect(stored(ctx, s.Key).Nodes).To(Equal(s.Nodes))
 		})
 
@@ -235,7 +287,7 @@ var _ = Describe("Units", func() {
 		) {
 			command, state := createChannel(ctx, ""), createChannel(ctx, "kPa")
 			s := create(ctx, control(command, state, "kPa"))
-			Expect(adopt(ctx, first{command: "psi"})).To(Succeed())
+			Expect(adopt(ctx, labels{command: {New: "psi"}})).To(Succeed())
 			Expect(stored(ctx, s.Key).Nodes).
 				To(Equal(control(command, state, "psi").Nodes))
 		})
@@ -260,7 +312,12 @@ var _ = Describe("Units", func() {
 		rec := &Recorder[schematic.Key, schematic.Action]{}
 		DeferCleanup(svc.OnAction(rec.Record))
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := svc.AdoptUnits(ctx, tx, first{key: "psi"}, nil); err != nil {
+			if err := svc.AdoptUnits(
+				ctx,
+				tx,
+				labels{key: {New: "psi"}},
+				nil,
+			); err != nil {
 				return err
 			}
 			return errors.New("the label failed")

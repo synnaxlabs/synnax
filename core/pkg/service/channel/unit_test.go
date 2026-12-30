@@ -461,12 +461,15 @@ var _ = Describe("Unit", func() {
 		)
 	})
 
-	Describe("First units", Ordered, func() {
-		type texts = map[channel.Key]string
+	Describe("Labels", Ordered, func() {
+		type (
+			texts  = map[channel.Key]string
+			labels = map[channel.Key]channel.UnitLabel
+		)
 		var (
 			db      *gorp.DB
 			svc     *channel.Service
-			seen    []texts
+			seen    []labels
 			hookErr error
 		)
 		BeforeAll(func(ctx SpecContext) {
@@ -474,21 +477,23 @@ var _ = Describe("Unit", func() {
 			node := testutil.NewNode(ctx)
 			db = node.DB
 			svc = openService(ctx, node, channel.ServiceConfig{
-				FirstUnits: func(
+				UnitsLabeled: func(
 					ctx context.Context,
 					tx gorp.Tx,
-					first map[channel.Key]string,
+					given labels,
 					keep func(holder gorp.Target) bool,
 				) error {
 					Expect(keep).To(BeNil())
-					keys := slices.Collect(maps.Keys(first))
+					keys := slices.Collect(maps.Keys(given))
 					stored, err := svc.UnitTexts(ctx, tx, keys...)
 					if err != nil {
 						return err
 					}
-					// The hook sees the unit in the transaction that sets it.
-					Expect(stored).To(Equal(first))
-					seen = append(seen, first)
+					// The hook sees the label in the transaction that sets it.
+					for key, label := range given {
+						Expect(stored[key]).To(Equal(label.New))
+					}
+					seen = append(seen, given)
 					return hookErr
 				},
 			})
@@ -516,22 +521,25 @@ var _ = Describe("Unit", func() {
 		set := func(text string) channel.Action {
 			return channel.NewSetUnitAction(channel.SetUnitPayload{Unit: text})
 		}
-		label := func(text string) channel.Action {
+		labelOf := func(key channel.UnitKey, text string) channel.Action {
 			return channel.NewLabelUnitAction(
-				channel.LabelUnitPayload{Key: channel.UnlabeledUnit, Unit: text},
+				channel.LabelUnitPayload{Key: key, Unit: text},
 			)
+		}
+		label := func(text string) channel.Action {
+			return labelOf(channel.UnlabeledUnit, text)
 		}
 
 		It("Should call the hook for a set", func(ctx SpecContext) {
 			key := create(ctx, nil)
 			Expect(apply(ctx, key, set("PSI"))).To(Succeed())
-			Expect(seen).To(Equal([]texts{{key: "psi"}}))
+			Expect(seen).To(Equal([]labels{{key: {New: "psi"}}}))
 		})
 
 		It("Should call the hook for a label", func(ctx SpecContext) {
 			key := create(ctx, nil)
 			Expect(apply(ctx, key, label("psi"))).To(Succeed())
-			Expect(seen).To(Equal([]texts{{key: "psi"}}))
+			Expect(seen).To(Equal([]labels{{key: {New: "psi"}}}))
 		})
 
 		It("Should call the hook once for the units that a writer adds", func(
@@ -539,22 +547,63 @@ var _ = Describe("Unit", func() {
 		) {
 			a, b, had := create(ctx, nil), create(ctx, nil), create(ctx, units{0: "V"})
 			Expect(add(ctx, texts{a: "psi", b: "bar", had: "mV"})).To(Succeed())
-			Expect(seen).To(Equal([]texts{{a: "psi", b: "bar"}}))
+			Expect(seen).To(Equal([]labels{{a: {New: "psi"}, b: {New: "bar"}}}))
 		})
 
-		It("Should not call the hook again once the channel had a unit", func(
+		It("Should call the hook with the old text for a corrected label", func(
+			ctx SpecContext,
+		) {
+			key := create(ctx, units{0: "psi"})
+			Expect(apply(ctx, key, label("bar"))).To(Succeed())
+			By("Taking the label away")
+			Expect(apply(ctx, key, label(""))).To(Succeed())
+			By("Giving the channel its first unit again")
+			Expect(apply(ctx, key, set("kPa"))).To(Succeed())
+			Expect(seen).To(Equal([]labels{
+				{key: {Old: "psi", New: "bar"}},
+				{key: {Old: "bar"}},
+				{key: {New: "kPa"}},
+			}))
+		})
+
+		It("Should call the hook for the only unit that samples have", func(
 			ctx SpecContext,
 		) {
 			key := create(ctx, nil)
-			Expect(apply(ctx, key, label("psi"))).To(Succeed())
+			// A writer in psi leaves the new samples of the channel without a unit.
+			Expect(add(ctx, texts{key: "psi"})).To(Succeed())
 			seen = nil
-			By("Correcting the label")
+			Expect(apply(ctx, key, labelOf(1, "bar"))).To(Succeed())
+			Expect(seen).To(Equal([]labels{{key: {Old: "psi", New: "bar"}}}))
+		})
+
+		It("Should not call the hook for a unit after the first", func(
+			ctx SpecContext,
+		) {
+			key := create(ctx, nil)
+			Expect(add(ctx, texts{key: "psi"})).To(Succeed())
+			seen = nil
+			By("Labeling the new samples")
 			Expect(apply(ctx, key, label("bar"))).To(Succeed())
-			By("Taking the unit away and giving another one")
-			Expect(apply(ctx, key, label(""))).To(Succeed())
-			Expect(apply(ctx, key, set("kPa"))).To(Succeed())
+			By("Correcting a unit that the new samples do not have")
+			Expect(apply(ctx, key, labelOf(1, "kPa"))).To(Succeed())
 			By("Adding the unit of a writer")
-			Expect(add(ctx, texts{key: "bar"})).To(Succeed())
+			Expect(add(ctx, texts{key: "V"})).To(Succeed())
+			Expect(seen).To(BeEmpty())
+		})
+
+		It("Should not call the hook for a unit after psi, then none", func(
+			ctx SpecContext,
+		) {
+			ch := channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.Float32T,
+				Unit:     1,
+				Units:    units{0: "psi", 1: ""},
+			}
+			Create(ctx, db, svc, &ch)
+			Expect(apply(ctx, ch.Key(), set("bar"))).To(Succeed())
+			Expect(retrieveChannel(ctx, svc, db, ch.Key()).UnitText()).To(Equal("bar"))
 			Expect(seen).To(BeEmpty())
 		})
 
@@ -562,7 +611,7 @@ var _ = Describe("Unit", func() {
 			ctx SpecContext,
 		) {
 			key := create(ctx, nil)
-			Expect(apply(ctx, key, set(" "), channel.NewSetAction(
+			Expect(apply(ctx, key, set(" "), label(""), channel.NewSetAction(
 				channel.SetPayload{Path: []string{"description"}, Value: "d"},
 			))).To(Succeed())
 			Expect(add(ctx, texts{key: ""})).To(Succeed())
