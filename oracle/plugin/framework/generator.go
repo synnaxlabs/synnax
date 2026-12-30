@@ -251,7 +251,7 @@ func (gen *generation) emit(ctx *GenerateContext) error {
 
 // take removes and returns the types that c holds for outputPath. c may be nil.
 func take(c *Collector, outputPath string) []resolution.Type {
-	if c == nil || !c.Has(outputPath) {
+	if c == nil {
 		return nil
 	}
 	return c.Remove(outputPath)

@@ -127,7 +127,7 @@ export const TOOLBAR: Nav.Toolbar = {
   content: <Content />,
   tooltip: "Channels",
   name: "channels",
-  keys: ["C"],
+  keys: ["Alt+C"],
   initialSize: 300,
   sizeBounds: { lower: 175, upper: 400 },
   useVisible: () => Access.useRetrieveGranted(channel.TYPE_RESOURCE_ID),

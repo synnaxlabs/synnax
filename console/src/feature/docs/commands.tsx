@@ -15,6 +15,7 @@ import { Docs } from "@/platform/docs";
 const ReadCommand = Command.create({
   key: "docs_read",
   name: "Read documentation",
+  aliases: ["docs", "help", "manual"],
   icon: <Icon.QuestionMark />,
   useOnSelect: Docs.useOpen,
 });

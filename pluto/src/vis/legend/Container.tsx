@@ -11,7 +11,7 @@ import "@/vis/legend/Container.css";
 
 import { Cursor } from "@synnaxlabs/lyra/cursor";
 import { Flex } from "@synnaxlabs/lyra/flex";
-import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
+import { useCombinedRefs, useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import type { Input } from "@synnaxlabs/lyra/input";
 import { state } from "@synnaxlabs/lyra/state";
 import { box, location, scale, sticky, xy } from "@synnaxlabs/x";
@@ -41,6 +41,7 @@ export const Container = ({
   style,
   draggable = true,
   initial = DEFAULT_INITIAL,
+  ref: propsRef,
   ...rest
 }: ContainerProps): ReactElement | null => {
   const [position, setPosition] = state.usePurePassthrough<sticky.XY>({
@@ -49,9 +50,9 @@ export const Container = ({
     initialValue: initial,
   });
   const positionRef = useRef<sticky.XY>(position);
-  const latestRef = useSyncedRef(position);
   const disabledRef = useSyncedRef(draggable === false);
   const ref = useRef<HTMLDivElement | null>(null);
+  const combinedRef = useCombinedRefs(ref, propsRef);
 
   const mergedStyle =
     position !== null ? { ...style, ...sticky.toCSS(position) } : style;
@@ -86,16 +87,14 @@ export const Container = ({
 
   const handleCursorDragStart = Cursor.useDrag({
     onStart: () => {
-      positionRef.current = latestRef.current;
-      // Recompute the sticky position from the new size of the parent, or the element
-      // jumps when the drag starts.
-      if (ref.current == null || ref.current.parentElement == null) return;
+      if (ref.current?.parentElement == null) return;
+      // Start from where the element shows, or it jumps when the drag starts. The
+      // parent can have a new size, and a grid area offsets the position.
+      const toDecimal = scale.XY.scale(box.construct(ref.current.parentElement)).scale(
+        TOP_LEFT_DECIMAL,
+      );
       positionRef.current = {
-        ...sticky.toDecimal({
-          position: positionRef.current,
-          element: box.construct(ref.current),
-          container: box.construct(ref.current.parentElement),
-        }),
+        ...toDecimal.pos(box.topLeft(box.construct(ref.current))),
         root: location.TOP_LEFT,
         units: { x: "decimal", y: "decimal" },
       };
@@ -114,7 +113,7 @@ export const Container = ({
       style={mergedStyle}
       onPointerDown={draggable ? handleCursorDragStart : undefined}
       borderColor={5}
-      ref={ref}
+      ref={combinedRef}
       background={1}
       {...rest}
     />

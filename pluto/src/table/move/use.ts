@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { table } from "@synnaxlabs/client";
+import type { xy } from "@synnaxlabs/x";
 import type { RefObject } from "react";
 
 import type { Indices, RowLayout } from "@/table/layout";
@@ -22,6 +23,8 @@ export interface UseProps {
   selected: Indices;
   /** The table element. */
   ref: RefObject<HTMLElement | null>;
+  /** The size of the first columns and rows that stay in view, in px. */
+  frozen: xy.XY;
   /** Receives the cells that a move carried. */
   onSelect: (cells: string[]) => void;
 }
@@ -32,6 +35,7 @@ export const use = ({
   columns,
   selected,
   ref,
+  frozen,
   onSelect,
 }: UseProps): Record<"rows" | "columns", UseDirectionReturn> => {
   const dispatch = useSingleDispatch();
@@ -47,6 +51,7 @@ export const use = ({
       items: rows,
       selected: keysAt(rows, selected.rows),
       ref,
+      frozen,
       onMove: (move) =>
         finish(
           move.indices.flatMap((y) => rows[y].cells),
@@ -58,6 +63,7 @@ export const use = ({
       items: columns,
       selected: keysAt(columns, selected.columns),
       ref,
+      frozen,
       onMove: (move) =>
         finish(
           rows.flatMap(({ cells }) => move.indices.map((x) => cells[x])),

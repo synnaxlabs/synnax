@@ -34,6 +34,8 @@ export interface View {
   collapsed: boolean;
   /** Set once the bounds the user gives the axis change, so the windows are old. */
   stale?: true;
+  /** Set while the view shows the times it opened on and its data still loads. */
+  opening?: true;
   coordinates: Coordinates;
 }
 
@@ -43,6 +45,10 @@ export interface NextProps extends Pick<
 > {
   /** Set while the plot is paused, so the view does not move. */
   hold: boolean;
+  /** The values that the view opens on at a reset, or null for its x. */
+  openValues: bounds.Bounds | null;
+  /** Set while the axis does not know its home view yet. */
+  loading: boolean;
   /** @returns the coordinates that place pieces across extent. */
   create: (pieces: bounds.Bounds[], extent?: bounds.Bounds) => Coordinates;
 }
@@ -83,18 +89,40 @@ const motionOf = (
   return { motion: "follow", values, lead };
 };
 
+// open returns the motion and the coordinates of a view that opens on values, or the
+// home view when a closed break hides all of values.
+const open = (
+  home: Coordinates,
+  x: bounds.Bounds,
+  values: bounds.Bounds,
+  newest: number,
+): Motion & Pick<View, "coordinates"> => {
+  const coordinates = home.fit(values);
+  if (coordinates === home) return { ...motionOf(home, x, newest, true), coordinates };
+  return { ...motionOf(coordinates, x, newest, false), values, coordinates };
+};
+
 /**
  * @returns the view of the next frame after prev. A view that shows the newest sample
  * follows it, and any other view keeps its times. A change of the viewport counts
  * against the newest sample of prev, which is the one that the user saw.
  */
 export const next = (prev: View | undefined, props: NextProps): View => {
-  const { resets, x, pieces, openBreaks, collapsed, hold, create } = props;
+  const { resets, x, pieces, openBreaks, collapsed, hold, loading, create } = props;
   const newest = hold && prev != null ? prev.newest : props.newest;
   // The windows keep their old bounds under a pause, so they stay old until it ends.
   const stale = hold ? prev?.stale : undefined;
   const state = { resets, x, newest, openBreaks, collapsed, stale };
+  // openOn keeps the times while the data loads, as only the data gives the home view
+  // and the newest sample.
+  const openOn = (values: bounds.Bounds): View => {
+    const base = { ...state, newest: props.newest, stale: undefined, pieces };
+    const opened = open(create(pieces), x, values, props.newest);
+    if (!loading) return { ...base, ...opened };
+    return { ...base, ...opened, motion: "stay", lead: 0, values, opening: true };
+  };
   if (prev?.resets !== resets) {
+    if (props.openValues != null) return openOn(props.openValues);
     const coordinates = create(pieces);
     const motion = motionOf(coordinates, x, newest, true);
     return { ...state, ...motion, pieces, coordinates };
@@ -102,13 +130,15 @@ export const next = (prev: View | undefined, props: NextProps): View => {
   const sameBreaks =
     openBreaks.length === prev.openBreaks.length &&
     openBreaks.every((b, i) => b === prev.openBreaks[i]);
+  const moved = !sameBreaks || !bounds.equals(x, prev.x);
+  const shown = sameBreaks
+    ? prev.coordinates
+    : create(prev.pieces, prev.coordinates.extent);
+  if (prev.opening === true)
+    return openOn(moved ? shown.reverseHomeBounds(x) : prev.values);
   let current: Motion = prev;
-  if (!sameBreaks || !bounds.equals(x, prev.x)) {
-    const shown = sameBreaks
-      ? prev.coordinates
-      : create(prev.pieces, prev.coordinates.extent);
-    current = motionOf(shown, x, prev.newest, prev.motion === "home");
-  } else if (prev.motion === "stay" && !isAhead(prev.coordinates, x, newest))
+  if (moved) current = motionOf(shown, x, prev.newest, prev.motion === "home");
+  else if (prev.motion === "stay" && !isAhead(prev.coordinates, x, newest))
     current = motionOf(prev.coordinates, x, newest, false);
   const { motion, lead } = current;
   let { values } = current;

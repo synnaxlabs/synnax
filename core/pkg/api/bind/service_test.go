@@ -15,6 +15,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -33,6 +34,7 @@ var _ = Describe("ServiceConfig", func() {
 			Carriers:          map[string]string{"carrier": "place"},
 			Mirrors:           []string{"mirror"},
 			Compound:          []string{"compound"},
+			Shipped:           []resource.ID{{Type: resource.TypeColor, Key: "1"}},
 			Now:               telem.Now,
 		}
 	}
@@ -101,6 +103,7 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.Holders).To(BeIdenticalTo(cfg.Holders))
 			Expect(merged.Mirrors).To(Equal(cfg.Mirrors))
 			Expect(merged.Compound).To(Equal(cfg.Compound))
+			Expect(merged.Shipped).To(Equal(cfg.Shipped))
 			Expect(merged.IdempotencySecret).To(Equal(cfg.IdempotencySecret))
 			Expect(merged.Now).ToNot(BeNil())
 		})
@@ -118,6 +121,7 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.Holders).To(BeIdenticalTo(cfg.Holders))
 			Expect(merged.Mirrors).To(Equal(cfg.Mirrors))
 			Expect(merged.Compound).To(Equal(cfg.Compound))
+			Expect(merged.Shipped).To(Equal(cfg.Shipped))
 			Expect(merged.IdempotencySecret).To(Equal(cfg.IdempotencySecret))
 			Expect(merged.Now).ToNot(BeNil())
 		})

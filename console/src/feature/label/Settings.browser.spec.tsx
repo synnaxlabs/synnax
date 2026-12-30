@@ -124,6 +124,44 @@ describe("Label.Settings", () => {
     );
   });
 
+  it("should show the Core's refusal of a taken name under the name field", async () => {
+    const existing = await createLabel();
+    await renderLabels();
+    await clickAndSettle("Create label");
+    const field = await screen.findByPlaceholderText("Label name");
+    const controls = [
+      field,
+      screen.getByLabelText("Label color"),
+      screen.getByRole("button", { name: "Create" }),
+      screen.getByRole("button", { name: "Cancel" }),
+    ];
+    const centers = (): number[] =>
+      controls.map((el) => {
+        const { top, height } = el.getBoundingClientRect();
+        return top + height / 2;
+      });
+    const before = centers();
+    for (const center of before) expect(center).toBeCloseTo(before[0], 0);
+    fireEvent.change(field, { target: { value: existing.name } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    });
+    const help = await screen.findByText(
+      `A label named ${existing.name} already exists`,
+    );
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(field.getAttribute("aria-describedby")).toBe(help.id);
+    expect(centers()).toEqual(before);
+    const name = createTestLabelName(client);
+    fireEvent.change(field, { target: { value: name } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    });
+    await screen.findByText(name);
+    const labels = await client.labels.retrieve({ name: [existing.name] });
+    expect(labels.map(({ key }) => key)).toEqual([existing.key]);
+  });
+
   it("should list a new label first until the page closes", async () => {
     const prefix = uniqueName("order");
     await createLabel(`${prefix}-a`);

@@ -213,7 +213,7 @@ export const Header = ({ range }: HeaderProps): ReactElement => {
   const typescript = Range.typescriptCode(rangeKey);
   const handleDownload = (): void =>
     openDownload({
-      timeRanges: [range.timeRange],
+      ranges: [rangeKey],
       name,
       channels: [],
       icon: <Icon.Range />,

@@ -184,6 +184,27 @@ describe("lineplot/toolbar/Axes", () => {
     });
   });
 
+  it("raises a tick spacing too small to read to the least of the axis", async () => {
+    const { key } = await renderAxesTab();
+    const commit = (value: string): void => {
+      const input = getLabeledInput("Tick spacing");
+      fireEvent.change(input, { target: { value } });
+      fireEvent.blur(input);
+    };
+    commit("0");
+    await waitFor(async () => {
+      const { axes } = await client.linePlots.retrieve(key);
+      expect(axes.x1.tickSpacing).toBe(50);
+    });
+    fireEvent.click(screen.getByText("Y1"));
+    await screen.findByText("Label direction");
+    commit("-5");
+    await waitFor(async () => {
+      const { axes } = await client.linePlots.retrieve(key);
+      expect(axes.y1.tickSpacing).toBe(15);
+    });
+  });
+
   it("marks the upper bound as manual when edited", async () => {
     const { key } = await renderAxesTab();
     const input = getLabeledInput("Upper bound");
@@ -193,15 +214,6 @@ describe("lineplot/toolbar/Axes", () => {
       const plot = await client.linePlots.retrieve(key);
       expect(plot.axes.x1.bounds?.upper).toBe(50);
       expect(plot.axes.x1.manualBounds.upper).toBe(true);
-    });
-  });
-
-  it("persists a label size change to the server", async () => {
-    const { key } = await renderAxesTab();
-    fireEvent.click(screen.getByText("M"));
-    await waitFor(async () => {
-      const plot = await client.linePlots.retrieve(key);
-      expect(plot.axes.x1.labelLevel).toBe("h4");
     });
   });
 

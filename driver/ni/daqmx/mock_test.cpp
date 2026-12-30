@@ -18,10 +18,18 @@ namespace driver::ni::daqmx {
 TEST(MockAPI, RecordsCallsThroughSugaredAPI) {
     auto mock = std::make_shared<MockAPI>();
     SugaredAPI dmx(mock);
-    ASSERT_NIL(dmx.CreateLinScale("scale_0", 2.0, 1.0, DAQmx_Val_Volts, "Pascals"));
-    const auto calls = mock->calls_to("CreateLinScale");
+    ASSERT_NIL(dmx.CreateAOVoltageChan(
+        nullptr,
+        "Dev1/ao0",
+        "ao_0",
+        -10.0,
+        5.0,
+        DAQmx_Val_Volts,
+        nullptr
+    ));
+    const auto calls = mock->calls_to("CreateAOVoltageChan");
     ASSERT_EQ(calls.size(), 1);
-    EXPECT_EQ(calls[0]["args"]["name"], "scale_0");
-    EXPECT_EQ(calls[0]["args"]["slope"], 2.0);
+    EXPECT_EQ(calls[0]["args"]["physicalChannel"], "Dev1/ao0");
+    EXPECT_EQ(calls[0]["args"]["maxVal"], 5.0);
 }
 }
