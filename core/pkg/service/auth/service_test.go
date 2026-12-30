@@ -818,10 +818,9 @@ var _ = Describe("Service", func() {
 		}
 		It("Should open no session", func(ctx SpecContext) {
 			refuse(hookkv.OpSet)
-			_, _, err := svc.LogIn(
+			Expect(svc.LogIn(
 				ctx, proof(username, "synnax-password"), auth.Origin{},
-			)
-			Expect(err).To(MatchError(failure))
+			)).Error().To(MatchError(failure))
 			Expect(svc.NewRetrieve().Exists(ctx, db)).To(BeFalse())
 		})
 		It("Should return the error of a load, and authenticate", func(
