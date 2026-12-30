@@ -33,7 +33,6 @@ use std::process::ExitCode;
 use std::sync::{Mutex, PoisonError};
 
 use panel::Panel;
-use serde_json::Value;
 use snapshot::{Change, Snapshot};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewWindow};
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
@@ -94,8 +93,6 @@ fn open(background: bool) {
             check_release,
             choose_file,
             choose_folder,
-            find_data,
-            choose_data,
             dismiss_update,
             dismiss_move,
             question,
@@ -286,33 +283,6 @@ fn choose_folder(
     window
         .emit_to(window::LABEL, QUESTION, MOVE)
         .map_err(|e| e.to_string())
-}
-
-/// Looks for the data of older Cores that a person started by hand.
-#[tauri::command(async)]
-fn find_data(watcher: State<'_, Watcher>) -> Result<Value, String> {
-    watcher.find_data(None)
-}
-
-/// Lets the person choose the folder with the data of an older Core. Returns what it holds,
-/// or None when the person closed the dialog.
-#[tauri::command(async)]
-fn choose_data(
-    app: AppHandle,
-    watcher: State<'_, Watcher>,
-    window: WebviewWindow,
-) -> Result<Option<Value>, String> {
-    let folder = app
-        .dialog()
-        .file()
-        .set_parent(&window)
-        .set_title("Choose the data of the older Core")
-        .blocking_pick_folder();
-    let Some(folder) = folder else {
-        return Ok(None);
-    };
-    let folder = folder.into_path().map_err(|e| e.to_string())?;
-    watcher.find_data(Some(&folder)).map(Some)
 }
 
 #[tauri::command]

@@ -12,7 +12,6 @@ package storage
 import (
 	"archive/tar"
 	"io"
-	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -35,16 +34,16 @@ func writeArchive(fsys xfs.FS, name string, dirs, files []string) (err error) {
 	defer func() { err = errors.Combine(err, f.Close()) }()
 	tw := tar.NewWriter(f)
 	for _, dir := range dirs {
-		if err = writeDir(tw, dir); err != nil {
+		if err = tw.WriteHeader(&tar.Header{
+			Typeflag: tar.TypeDir,
+			Name:     dir + "/",
+			Mode:     0o700,
+		}); err != nil {
 			return err
 		}
 	}
 	for _, file := range files {
-		content, err := fsys.Open(file, os.O_RDONLY)
-		if err != nil {
-			return err
-		}
-		if err = writeFile(tw, file, content); err != nil {
+		if err = writeEntry(tw, fsys, file); err != nil {
 			return err
 		}
 	}
@@ -54,16 +53,11 @@ func writeArchive(fsys xfs.FS, name string, dirs, files []string) (err error) {
 	return f.Sync()
 }
 
-func writeDir(tw *tar.Writer, name string) error {
-	return tw.WriteHeader(&tar.Header{
-		Typeflag: tar.TypeDir,
-		Name:     name + "/",
-		Mode:     0o700,
-	})
-}
-
-// writeFile writes the file f to tw under name, and closes f.
-func writeFile(tw *tar.Writer, name string, f fs.File) (err error) {
+func writeEntry(tw *tar.Writer, fsys xfs.FS, name string) (err error) {
+	f, err := fsys.Open(name, os.O_RDONLY)
+	if err != nil {
+		return err
+	}
 	defer func() { err = errors.Combine(err, f.Close()) }()
 	info, err := f.Stat()
 	if err != nil {
@@ -122,27 +116,6 @@ func extractArchive(
 	}
 	defer func() { err = errors.Combine(err, f.Close()) }()
 	tr := tar.NewReader(f)
-	return readEntries(
-		tr,
-		keep,
-		func(dir string) error {
-			_, err := dst.Sub(dir)
-			return err
-		},
-		func(file string, _ int64) error { return extractFile(tr, dst, file) },
-	)
-}
-
-// readEntries calls dir or file with the name of each entry left in tr that keep
-// accepts. file also gets the size, and reads the content from tr. readEntries returns
-// an error for such an entry that is not a directory or a file, and for any entry whose
-// name is not a local path.
-func readEntries(
-	tr *tar.Reader,
-	keep func(entry string) bool,
-	dir func(name string) error,
-	file func(name string, size int64) error,
-) error {
 	for {
 		hdr, err := tr.Next()
 		if errors.Is(err, io.EOF) {
@@ -160,9 +133,9 @@ func readEntries(
 		}
 		switch hdr.Typeflag {
 		case tar.TypeDir:
-			err = dir(entry)
+			_, err = dst.Sub(entry)
 		case tar.TypeReg:
-			err = file(entry, hdr.Size)
+			err = extractFile(tr, dst, entry)
 		default:
 			err = errors.Newf("archive entry %q is not a directory or a file", hdr.Name)
 		}

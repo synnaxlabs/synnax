@@ -18,11 +18,9 @@ import { Native } from "@/native";
 export interface MoreProps {
   /** Called when an item needs an answer before it acts. */
   onAsk: (question: Core.Question) => void;
-  /** Called when the person wants to use the data of an older Core. */
-  onOlder: () => void;
 }
 
-const Items = ({ onAsk, onOlder }: MoreProps): ReactElement => {
+const Items = ({ onAsk }: MoreProps): ReactElement => {
   const { platform, change, checkRelease, chooseFile } = Native.useBridge();
   const core = Native.useCore();
   const { close } = Dialog.useContext();
@@ -38,7 +36,6 @@ const Items = ({ onAsk, onOlder }: MoreProps): ReactElement => {
     <Menu.Menu
       onChange={{
         support: act(() => change({ type: "support_file" })),
-        older: act(onOlder),
         check: act(checkRelease),
         file: act(chooseFile),
         back: act(() => onAsk("go_back")),
@@ -48,10 +45,6 @@ const Items = ({ onAsk, onOlder }: MoreProps): ReactElement => {
       <Menu.Item itemKey="support">
         <Icon.Export />
         Save support file
-      </Menu.Item>
-      <Menu.Item itemKey="older" disabled={waiting || !Core.isSettled(core)}>
-        <Icon.Folder />
-        Use data from an older Core…
       </Menu.Item>
       {updatable && (
         <>
@@ -92,7 +85,7 @@ export const More = (props: MoreProps): ReactElement => (
       <Icon.KebabMenu />
       More
     </Dialog.Trigger>
-    <Menu.Dialog>
+    <Menu.Dialog aria-label="Core actions">
       <Items {...props} />
     </Menu.Dialog>
   </Dialog.Frame>

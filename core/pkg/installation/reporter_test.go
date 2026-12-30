@@ -306,28 +306,13 @@ var _ = Describe("Reporter", func() {
 			Expect(read().Disk).To(HaveValue(Equal(disk)))
 		}, SpecTimeout(time.Minute))
 
-		It("Should keep the first setup until the Core looks again", func() {
-			left := &installation.Setup{Username: "synnax"}
-			r := open()
-			r.Setup(left)
-			r.Close(cause)
-			r = open()
-			Expect(read().Setup).To(Equal(left))
-			r.Setup(nil)
-			r.Close(cause)
-			Expect(read().Setup).To(BeNil())
-		})
-
-		It("Should not keep what belongs to another folder", func() {
+		It("Should not keep the use of a disk that holds another folder", func() {
 			r := open()
 			r.Disk(disk)
-			r.Setup(&installation.Setup{Username: "synnax"})
 			r.Close(nil)
 			cfg.Data = filepath.Join(GinkgoT().TempDir(), "data")
 			open()
-			Expect(read()).To(And(
-				HaveField("Disk", BeNil()), HaveField("Setup", BeNil()),
-			))
+			Expect(read().Disk).To(BeNil())
 		})
 	})
 
@@ -432,10 +417,6 @@ var _ = Describe("Reporter", func() {
 	) {
 		r := open()
 		left := &installation.Setup{Username: "synnax"}
-		r.Setup(left)
-		clock.Advance(time.Second)
-		eventually(ctx, current).Should(HaveField("Setup", left))
-		left = &installation.Setup{Username: "synnax", Shared: true}
 		r.Setup(left)
 		clock.Advance(time.Second)
 		eventually(ctx, current).Should(HaveField("Setup", left))

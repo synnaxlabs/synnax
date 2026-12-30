@@ -50,7 +50,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
-	svcsetup "github.com/synnaxlabs/synnax/pkg/service/setup"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	thttp "github.com/synnaxlabs/synnax/pkg/transport/http"
 	"github.com/synnaxlabs/x/errors"
@@ -782,7 +781,7 @@ var _ = Describe("Finish", func() {
 			SpecTimeout(time.Minute),
 		),
 		Entry("the password that the Core made",
-			func() string { return made }, "Choose a password that is not the old one",
+			func() string { return made }, "Choose a password that is not the one",
 			SpecTimeout(time.Minute)),
 	)
 
@@ -826,40 +825,5 @@ var _ = Describe("Finish", func() {
 	It("Should fail without the data folder", func(ctx SpecContext) {
 		cfg.DataDir = filepath.Join(cfg.DataDir, "gone")
 		Expect(setup.Finish(ctx, cfg, never)).To(MatchError(fs.ErrNotExist))
-	})
-})
-
-var _ = Describe("Keep", func() {
-	var (
-		cfg  setup.Config
-		file string
-	)
-	BeforeEach(func() {
-		cfg = setup.Config{DataDir: GinkgoT().TempDir(), Username: "synnax"}
-		file = filepath.Join(cfg.DataDir, start.RootPasswordFilename)
-	})
-
-	It("Should end the setup of a user with the shared password", func() {
-		Expect(os.WriteFile(file, []byte(svcsetup.SharedPassword), 0o600)).To(Succeed())
-		Expect(setup.Keep(cfg)).To(Succeed())
-		Expect(file).ToNot(BeAnExistingFile())
-		By("Doing nothing when nothing is left")
-		Expect(setup.Keep(cfg)).To(Succeed())
-	})
-
-	It("Should not delete the only copy of a password that the Core made", func() {
-		Expect(os.WriteFile(file, []byte("MADE-BY-THE-CORE"), 0o600)).To(Succeed())
-		Expect(setup.Keep(cfg)).To(SatisfyAll(
-			matchInvalid(),
-			MatchError(
-				"The Core made the password of the user synnax. Choose another.",
-			),
-		))
-		Expect(file).To(BeAnExistingFile())
-	})
-
-	It("Should fail without the data folder", func() {
-		cfg.DataDir = filepath.Join(cfg.DataDir, "absent")
-		Expect(setup.Keep(cfg)).To(MatchError(os.ErrNotExist))
 	})
 })

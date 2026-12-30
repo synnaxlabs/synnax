@@ -645,9 +645,6 @@ type GoBack struct {
 type Setup struct {
 	// Username is the username of the user that needs a password.
 	Username string `json:"username" msgpack:"username"`
-	// Shared is whether the user still has the password that every Core up to 0.62 had,
-	// in place of one that this Core made. A person can keep that password.
-	Shared bool `json:"shared" msgpack:"shared"`
 }
 
 // ListenerSettings is how clients reach the Core.
@@ -724,7 +721,7 @@ type State struct {
 	// read it.
 	Ca *Authority `json:"ca,omitzero" msgpack:"ca,omitempty"`
 	// Setup is the first setup, while the password that the Core made at its first
-	// start still logs in, or the shared one in data of a Core up to 0.62.
+	// start still logs in.
 	Setup *Setup `json:"setup,omitzero" msgpack:"setup,omitempty"`
 	// ConsoleUpdates is whether the Core lets an administrator update it from the
 	// Console. The setting in the config file decides, and this only shows it.
@@ -897,9 +894,9 @@ func (m MovePhase) IsValid() bool {
 	}
 }
 
-// Move is the last move of an installed Core to another folder of data.
+// Move is the last move of the data of an installed Core to another folder.
 type Move struct {
-	// From is the folder that the Core used before the move.
+	// From is the folder that held the data before the move.
 	From string `json:"from" msgpack:"from"`
 	// To is the new folder of the data.
 	To string `json:"to" msgpack:"to"`
@@ -915,12 +912,8 @@ type Move struct {
 	Started telem.TimeStamp `json:"started" msgpack:"started"`
 	// Updated is when that process last wrote this move.
 	Updated telem.TimeStamp `json:"updated" msgpack:"updated"`
-	// Error is why the move failed. The Core then uses the old folder. It is not there
-	// when an administrator canceled the copy of the data of an older Core.
+	// Error is why the move failed. The Core then uses the old folder.
 	Error *string `json:"error,omitzero" msgpack:"error,omitempty"`
-	// Older is whether the new folder gets a copy of the data of an older Core, which a
-	// person started by hand, in place of the data in the old folder.
-	Older bool `json:"older" msgpack:"older"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -929,24 +922,6 @@ func (m Move) Validate() error {
 	v := validate.New()
 	v.Ternaryf("phase", !m.Phase.IsValid(), "invalid phase: %v", m.Phase)
 	return v.Error()
-}
-
-// OlderData is a folder with the data of a Core that a person started by hand, not of
-// the installed Core.
-type OlderData struct {
-	// Path is the absolute path of the folder.
-	Path string `json:"path" msgpack:"path"`
-	// Size is how much the folder holds. It is absent when the search could not read
-	// all of it in time.
-	Size *telem.Size `json:"size,omitzero" msgpack:"size,omitempty"`
-	// Written is when a Core last wrote to the folder.
-	Written telem.TimeStamp `json:"written" msgpack:"written"`
-	// Running is whether a Core works with the folder now.
-	Running bool `json:"running" msgpack:"running"`
-	// Listen is where the Core of the folder listens, as a Core that runs or a config
-	// file says. It is absent when neither names the folder, so nobody knows the
-	// settings of its Core.
-	Listen *string `json:"listen,omitzero" msgpack:"listen,omitempty"`
 }
 
 // LogLevel is how serious an entry of the log is.

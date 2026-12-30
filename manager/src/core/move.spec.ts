@@ -115,10 +115,6 @@ describe("move", () => {
         value: 100,
         label: "Changing the Core to the new folder",
       });
-      const older = { phase: "switching", older: true } as const;
-      expect(measure(12, TimeSpan.minutes(3), older).label).toBe(
-        "Starting this Core with the data",
-      );
     });
   });
 });

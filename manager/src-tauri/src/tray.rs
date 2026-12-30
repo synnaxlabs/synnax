@@ -126,9 +126,6 @@ fn tooltip(snapshot: &Snapshot) -> String {
             format!("{WORDS} of its data")
         };
     }
-    if snapshot.awaits_older() {
-        return "Synnax Core: Copying data".to_owned();
-    }
     let title = title(snapshot.condition);
     if snapshot.is_setup_left() {
         return format!("Synnax Core: {title}, and one step of the setup is left");
@@ -265,44 +262,6 @@ mod tests {
         snapshot.condition = Condition::Running;
         snapshot.state = Some(serde_json::json!({}));
         assert_eq!(Frame::of(&snapshot, 0), Frame::Update);
-    }
-
-    #[test]
-    fn says_that_the_data_of_an_older_core_is_copied() {
-        let setup = json!({ "username": "synnax" });
-        let shared = json!({ "username": "synnax", "shared": true });
-        for (condition, setup, older, phase, words) in [
-            (Condition::Running, &setup, true, "copying", "Copying data"),
-            (Condition::Failed, &setup, true, "waiting", "Copying data"),
-            (
-                Condition::Moving,
-                &Value::Null,
-                true,
-                "switching",
-                "Copying data",
-            ),
-            (
-                Condition::Moving,
-                &Value::Null,
-                false,
-                "switching",
-                "Moving data",
-            ),
-            (Condition::Running, &Value::Null, true, "copying", "Running"),
-            (Condition::Failed, &setup, true, "failed", "Can't start"),
-            (
-                Condition::Running,
-                &shared,
-                true,
-                "done",
-                "Running, and one step of the setup is left",
-            ),
-        ] {
-            let mut snapshot = Snapshot::new(condition);
-            snapshot.state = Some(json!({ "setup": setup }));
-            snapshot.data_move = Some(json!({ "older": older, "phase": phase }));
-            assert_eq!(tooltip(&snapshot), format!("Synnax Core: {words}"));
-        }
     }
 
     #[test]

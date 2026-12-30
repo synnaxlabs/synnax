@@ -19,12 +19,7 @@ const changeZ = z.discriminatedUnion("type", [
   z.object({ type: z.literal("set"), ...settingsZ.shape }),
   /** Moves the data to the folder that the person chose. */
   z.object({ type: z.literal("move") }),
-  /**
-   * Lets this Core use a copy of the data of an older Core. With `stop`, an older Core
-   * that works with the data stops first.
-   */
-  z.object({ type: z.literal("use_data"), path: z.string(), stop: z.boolean() }),
-  /** Gives up a move, or a copy of older data, that copies. */
+  /** Gives up a move that copies. */
   z.object({ type: z.literal("cancel_move") }),
   z.object({ type: z.literal("log") }),
   z.object({ type: z.literal("support_file") }),
@@ -48,8 +43,6 @@ const changeZ = z.discriminatedUnion("type", [
    * the snapshot shows each one.
    */
   z.object({ type: z.literal("setup") }),
-  /** Ends the first setup with the password that the data of an older Core has. */
-  z.object({ type: z.literal("keep_password") }),
   /** Removes the Core and this tool. Only macOS has it. */
   z.object({ type: z.literal("uninstall") }),
 ]);
@@ -69,8 +62,7 @@ const FAILURES: Record<Change["type"], string> = {
   restart: "Failed to restart the Core",
   set: "Failed to change the settings",
   move: "Failed to move the data",
-  use_data: "Failed to use the older data",
-  cancel_move: "Failed to cancel the copy",
+  cancel_move: "Failed to cancel the move",
   log: "Failed to open the log",
   support_file: "Failed to save the support file",
   update: "Failed to update the Core",
@@ -80,10 +72,8 @@ const FAILURES: Record<Change["type"], string> = {
   retry_update: "Failed to allow the version again",
   go_back: "Failed to go back",
   setup: "Failed to set the password",
-  keep_password: "Failed to keep the password",
   uninstall: "Failed to uninstall the Core",
 };
 
 /** @returns one short line that says that the change failed. */
-export const describeFailure = ({ type }: Pick<Change, "type">): string =>
-  FAILURES[type];
+export const describeFailure = ({ type }: Change): string => FAILURES[type];

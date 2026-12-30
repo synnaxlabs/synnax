@@ -11,14 +11,13 @@
 Plan review: 2026-12-23, revised: 7 PRs, and fixes to the first update, undo, elevated
 input, restart, encryption, and trust. Phases 8 to 10: 2026-12-28, revised: still 3 PRs,
 and fixes to the copies of the log, the restart on Windows, the limit to one network,
-and the move of the data. Phase 11: 2026-12-29, revised: still 1 PR, and fixes to the
-config file of an older Core, the settings that come along, the way back, and the order
-of the stop.
+and the move of the data.
 
 ## 0 Summary
 
-This plan takes 11 PRs, one for each phase of §8. Phases 1 to 10 are on `main`. Phase 11
-gives an installed Core the data of an older one that a person started by hand (§5.8).
+This plan takes 11 PRs, one for each phase of §8. Phases 1 to 7 are on `main`. Phases 8
+to 10 change who may do what (§4.2), and put the settings of the Core in the window
+(§5.6). Phase 11 keeps the data of a Core that a person started in a terminal (§5.2).
 
 People who never open a terminal can install, watch, start, stop, and update the Core on
 Windows and macOS. A small tool, installed with the Core, does it: an icon in the
@@ -104,7 +103,7 @@ something directly in it, or can change `config.yaml`.
 | `core.json`   | The Core         | Version, data folder, phase, process, addresses, CA certificate, cause, activity, disk, first password, go back, settings |
 | `hold.json`   | `synnax service` | Who stopped the Core, when, and the old start type                                                                        |
 | `update.json` | `synnax update`  | Versions, step, and result of the last update                                                                             |
-| `move.json`   | `synnax service` | Both folders, the process, the progress, and the result of the last move of the data (§5.7, §5.8)                         |
+| `move.json`   | `synnax service` | Both folders, the process, the progress, and the result of the last move of the data (§5.7)                               |
 | `synnax.log`  | The Core         | The last 10 to 20 MB of the log, with each secret of the config file removed                                              |
 | `crash.log`   | The Core         | The text of the last Go panic, with the same secrets removed                                                              |
 | `config.yaml` | The Core         | The config file that the Core started with, with each secret removed                                                      |
@@ -208,7 +207,6 @@ new.
 | Start a Core on hold                         | No               | Yes           |
 | Stop, update, go back                        | No               | Yes           |
 | Change the settings, move the data           | No               | Yes           |
-| Use the data of an older Core                | No               | Yes           |
 | Cancel an update that waits, or a move       | No               | Yes           |
 | Allow a version again that failed            | No               | Yes           |
 | Finish the first setup, uninstall            | No               | Yes           |
@@ -237,26 +235,26 @@ Windows, the button that opens the UAC question has the shield, as Windows asks.
   must. That is the control job: the `synnax` binary with a hidden command, which
   launchd starts when a program connects to its Unix socket, and which exits after one
   request. It accepts a fixed list of verbs. An update, an undo, the first setup, the
-  uninstall, a move, and `use-data` (§5.8) each start one `synnax` command, which
-  outlives the job. The job does the others itself, with the functions behind the
-  commands. The only arguments are a version, or the names and values of settings, which
-  the job checks first. The folder of a move follows as bytes, because a path can hold a
-  space. `start` and `restart` need nothing. Every other verb needs a macOS
-  Authorization right, `com.synnaxlabs.core.manage`, that the tool gets with Touch ID or
-  a password and the control job checks. The four verbs of the Core itself are the
-  exception: start the update that waits, and update now, update when idle, and resume
-  for the Console (§6). The job takes them only from root, which it reads from the
-  socket, and parses the version again. A root helper with a longer life or a wider
-  protocol was rejected: that class has the longest list of public failures.
+  uninstall, and a move of the data each start one `synnax` command, which outlives the
+  job. The job does the others itself, with the functions behind the commands. The only
+  arguments are a version, or the names and values of settings, which the job checks
+  first. The folder of a move follows as bytes, because a path can hold a space. `start`
+  and `restart` need nothing. Every other verb needs a macOS Authorization right,
+  `com.synnaxlabs.core.manage`, that the tool gets with Touch ID or a password and the
+  control job checks. The four verbs of the Core itself are the exception: start the
+  update that waits, and update now, update when idle, and resume for the Console (§6).
+  The job takes them only from root, which it reads from the socket, and parses the
+  version again. A root helper with a longer life or a wider protocol was rejected: that
+  class has the longest list of public failures.
 - **Bytes, never paths**: An elevated command never opens a path that the tool names,
-  because that path could lead to a file of the system. A password, an update file, and
-  older data cross the socket, or a named pipe on Windows, as bytes. New settings are
-  words of the request itself, because none is a path or a secret. The tool reads and
-  saves files as its own user, and makes the copy of the log and the support file with a
-  `synnax` command that has no more rights than that user. The new folder of a move is
-  the one path that an elevated command takes, with the checks of §5.7. Only that user,
-  SYSTEM, and administrators can open the pipe, and the command connects so that the
-  tool cannot act as an administrator.
+  because that path could lead to a file of the system. A password and an update file
+  cross the socket, or a named pipe on Windows, as bytes. New settings are words of the
+  request itself, because none is a path or a secret. The tool reads and saves files as
+  its own user, and makes the copy of the log and the support file with a `synnax`
+  command that has no more rights than that user. The new folder of a move is the one
+  path that an elevated command takes, with the checks of §5.7. Only that user, SYSTEM,
+  and administrators can open the pipe, and the command connects so that the tool cannot
+  act as an administrator.
 - **Hold**: `synnax service stop --hold` stops the Core, writes `hold.json`, and turns
   the service off in the operating system (start type Disabled, or `launchctl disable`),
   also after a reboot. On Windows a user's start then fails natively; on macOS the
@@ -400,10 +398,20 @@ the script of a package after 10 minutes. Installer refuses an Intel processor a
 older package before the script starts. An install with the `installer` command opens
 nothing.
 
+Up to 0.62, a Mac had no installer. A person started the Core in a terminal, and its
+permanent settings are in `/usr/local/synnax/config.yaml`. When that file exists and
+there is no service, the script installs with those settings and `--copy-data`, which
+gives the service a copy of the data folder. The copy shares its blocks with the old
+folder, so it takes no space and no time. A service that uses the old folder itself was
+rejected: the Core is root, and `synnax update` works as the owner of the data
+(`AsOwner`). A search for other data folders was rejected too: the file names the
+folder. When the data cannot be copied, the install stops and says why, because an empty
+Core would look like lost data. The Windows installer does not read the old file,
+because each user of the computer can write it.
+
 ### 5.3 First setup
 
-1. The installer ends by opening the tool, which shows "Finish setup". When the computer
-   has the data of an older Core, the tool offers that data first (§5.8).
+1. The installer ends by opening the tool, which shows "Finish setup".
 2. The window asks for a password for the `synnax` user. An administrator approves.
 3. `synnax service setup` logs in to the Core with the `root-password` file, sets the
    new password through the API, and deletes the file. The password never stands on a
@@ -577,74 +585,6 @@ their lock.
   the computer sees the move and none can restart the Core in the middle. An
   administrator can still stop it. A stopped Core can start (§4.2) until the last part
   of the copy, which needs it stopped.
-
-### 5.8 Use the data of an older Core
-
-Until 0.62, macOS had no service, so each person there started the Core by hand, and
-some do on Windows. The installed Core starts with data of its own, so their data seems
-to be gone. The tool finds it, and the installed Core works on with a copy.
-
-```
-Data of an older Core
-~/Desktop/synnax-data
-48 GB, last used today, running now
-
-[ Use this data ]   Choose another folder…   Start empty
-```
-
-- **When it shows**: Until the first setup ends, also while the new Core cannot start
-  because an older one holds its port. An installer with a window no longer warns or
-  fails because of an older Core, since the tool opens next. Later, **More** has "Use
-  data from an older Core…". It asks first, because what the new Core recorded then
-  stays behind in its folder.
-- **How it finds the data**: `synnax service find-data` has the rights of the person and
-  changes nothing. It reads the folder, the arguments, and the `SYNNAX_` variables of
-  each Core that runs, then the config files of a Core up to 0.62:
-  `/usr/local/synnax/config.yaml`, and `.synnax` in the home folder for an empty
-  `--config`. It then looks for folders named `synnax-data`: with Spotlight on macOS,
-  where a search of its own would make the system ask about each private folder, and in
-  the home folder and on the top of each disk on Windows. A folder counts only with the
-  stores of a Core, `kv` and `cesium`. The Core of Desktop (RFC 0063) does not count.
-- **The person decides**: The tool takes no folder by itself, also not when it finds
-  only one. The Core that runs comes first, then the data that was used last.
-- **A copy, never the folder itself**: The new Core converts the data, and an older Core
-  cannot read it after that. The older folder stays as it is. The copy gets a new folder
-  beside the data of the new Core. The tool checks the room before the older Core stops.
-  With too little, the person can first move the new data to a larger disk (§5.7).
-- **The person reads, and the service writes**: macOS can keep a background program from
-  the Desktop, Documents, and Downloads folders, whatever its rights, and asks the
-  person when a program in a window opens them. So `synnax service send-data` reads the
-  folder with the rights of the person, and the tool sends its output to
-  `synnax service use-data`, which has the rights of the service. The output is a tar
-  archive, like a backup of the Core. Its first entry has the settings and the size of
-  the rest, so an archive that ends early fails. `use-data` checks each name and makes
-  each file itself, so no link and no owner reaches the service. A copy in a folder that
-  both can open was rejected, because a program of the person can still change it.
-- **The older Core stops first**: The tool asks, names what ends, and gets the rights of
-  an administrator before anything stops. `send-data --stop` then stops the older Core,
-  as Ctrl+C does, and holds the lock of its data until the end. Without `--stop`, it
-  refuses a folder that a Core works on, so a Core that started after the search never
-  stops by surprise. When it cannot stop the Core, such as for a Core of another user,
-  the error says how to stop it. Nothing records until the new Core serves. To copy
-  while the older Core works was rejected: the two halves would have to compare each
-  file, for a step that a computer takes once.
-- **Its settings come along**: The new Core gets the address, the encryption with its
-  certificates, the license, the name of the root user, the key of the stored secrets,
-  and the settings of the Driver, and Windows the firewall rules (§7.1). `use-data`
-  takes a fixed list, and no path: the content of a file comes in place of its path.
-  When neither a Core that runs nor a config file names the folder, the new Core keeps
-  its own settings. The result then says that only this computer can connect, with a
-  button to change that.
-- **The switch**: The rest is a move (§5.7), with the same record, lock, bar, cancel,
-  and way back. The config file changes once, and the certificates get a new folder, so
-  the old file brings all of it back. The tool must stay open for the copy. After a
-  failure or a cancel, the person can start the older Core again, once the new one gives
-  its port back. So the record of a canceled copy stays, without an error, and the tool
-  says this until the person dismisses it. The older users come along, so the first
-  setup asks for no password. When the root user still has the shared password of 0.62,
-  the page for the first password follows, with "Keep the current password".
-- **In a terminal**: `sudo synnax service use-data [--stop] <folder>` does both halves.
-  The other two commands are hidden.
 
 ## 6 The Console
 
@@ -842,13 +782,7 @@ PR description names.
 - **Phase 10** moves the data of a Core that records, on Windows and on a Mac. On the
   Mac it also tries an external disk, because macOS can keep a background program from
   one.
-- **Phase 11** first proves, on a Mac with the default privacy settings, that the
-  background program cannot read a folder on the Desktop, and that `send-data` from the
-  tool can. If both can, the archive goes, and `use-data` copies as a move does. The
-  test of each installer starts from a 0.62 Core that runs, with recorded data, a user,
-  its own certificates, and another port than the default. A spec opens the data of each
-  stable release that the new Core can still read.
-- **Phases 8 to 11** ship in the same stable release as phases 1 to 7, so the old names,
+- **Phases 8 to 10** ship in the same stable release as phases 1 to 7, so the old names,
   verbs, and settings need no compatibility.
 
 | Phase | Scope                                               | Touches                                                                                                                                                                                                                  | Depends on |
@@ -863,7 +797,7 @@ PR description names.
 | 8     | Let each user restart the Core and read its log     | `core/cmd/service`, `core/cmd/update`, `core/pkg/installation`, `core/pkg/manager`, `manager`, `console`, `.github`, `site`                                                                                              | 7          |
 | 9     | Change the settings of the Core in the tool         | `core/cmd/listener`, `core/cmd/service`, `core/cmd/start`, `core/cmd/update`, `core/pkg/installation`, `core/pkg/server`, `core/pkg/storage`, `client/ts`, `console`, `manager`, `schemas`, `docs/agents/ux`, `site`     | 8          |
 | 10    | Move the data of the Core from the tool             | `.github`, `core/cmd/exit`, `core/cmd/service`, `core/pkg/installation`, `core/pkg/storage`, `x/go/io/fs`, `client/ts`, `manager`, `schemas`, `docs/agents/ux`, `site`                                                   | 9          |
-| 11    | Use the data of an older Core                       | `.github`, `core/cmd/service`, `core/pkg/installation`, `core/pkg/storage`, `client/ts`, `manager`, `schemas`, `docs/agents/ux`, `site`                                                                                  | 10         |
+| 11    | Use the settings and data of an old Core on a Mac   | `.github`, `core/cmd/service`, `core/pkg/storage`, `site`                                                                                                                                                                | 4          |
 
 ### 8.0 Compatibility
 

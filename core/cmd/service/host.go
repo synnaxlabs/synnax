@@ -47,8 +47,8 @@ func AnswerTool(
 		if *id == "" {
 			return execute(c, args, nil)
 		}
-		return answerRequest(c, *id, func(tool *answer.Conn) ([]byte, error) {
-			return nil, execute(c, args, answer.NewFile(tool))
+		return answerRequest(c, *id, func(tool io.Reader) ([]byte, error) {
+			return nil, execute(c, args, tool)
 		})
 	}
 }
@@ -62,7 +62,7 @@ func answerData(c *cobra.Command, read func() ([]byte, error)) {
 		if *id == "" {
 			return printData(c, args)
 		}
-		return answerRequest(c, *id, func(*answer.Conn) ([]byte, error) {
+		return answerRequest(c, *id, func(io.Reader) ([]byte, error) {
 			if len(args) > 0 {
 				return nil, validate.Errorf(
 					"a command that answers the tool takes no path",
@@ -86,7 +86,7 @@ func answerFlag(c *cobra.Command) *string {
 func answerRequest(
 	c *cobra.Command,
 	id string,
-	do func(tool *answer.Conn) ([]byte, error),
+	do func(tool io.Reader) ([]byte, error),
 ) error {
 	c.SilenceUsage = true
 	conn, err := answer.Open(id, c.InOrStdin())
@@ -95,7 +95,7 @@ func answerRequest(
 	}
 	var data []byte
 	if err = trustEnvironment(); err == nil {
-		data, err = do(conn)
+		data, err = do(answer.NewFile(conn))
 	}
 	return errors.Combine(err, conn.Answer(data, err))
 }

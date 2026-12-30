@@ -71,6 +71,8 @@ const fieldKeeps = (chord: Chord): boolean =>
 const typesNothing = ({ key }: Chord): boolean =>
   key.length > 1 && key !== "Space" && key !== "Plus" && !CARET_KEYS.has(key);
 
+const isPlain = ({ mod, control, alt }: Chord): boolean => !mod && !control && !alt;
+
 const reachesCommands = (chord: Chord): boolean =>
   chord.key === "Escape" ||
   (chord.mod && !fieldKeeps(chord)) ||
@@ -104,6 +106,13 @@ const within = (node: Node | null, ancestor: Node): boolean => {
   return false;
 };
 
+// An overlay shows over the one around it, and over each one opened before it.
+const isAbove = (a: Node, b: Node): boolean => {
+  if (within(a, b)) return true;
+  if (within(b, a)) return false;
+  return a.mounted.current > b.mounted.current;
+};
+
 // An overlay shows over the page and over each overlay opened before it, so it wins
 // whatever its depth. Under the same overlay, an area that holds the focus wins, then
 // the deeper area, then the area mounted later, then the handler provided later.
@@ -113,9 +122,7 @@ const outranks = (a: Handler, b: Handler): boolean => {
   if (overlayA !== overlayB) {
     if (overlayB == null) return true;
     if (overlayA == null) return false;
-    if (within(overlayA, overlayB)) return true;
-    if (within(overlayB, overlayA)) return false;
-    return overlayA.mounted.current > overlayB.mounted.current;
+    return isAbove(overlayA, overlayB);
   }
   const focused = isFocused(a.node);
   if (focused !== isFocused(b.node)) return focused;
@@ -137,11 +144,16 @@ export interface ContextValue {
    * object until the bindings change.
    */
   allBindings: () => ReadonlyMap<string, Binding[]>;
-  /** @returns the command that the binding runs now, or undefined when none does. */
+  /**
+   * @returns the command that the binding runs now, or undefined when none does. It
+   * also names a command that a plain key does not reach behind an open overlay, so a
+   * shortcut sheet lists the keys of the page behind it.
+   */
   commandOf: (binding: Binding) => string | undefined;
   /**
    * @returns the name of the nearest named area around the handler that a key runs for
-   * the command now, or undefined when no named area holds it or no key runs it.
+   * the command now, or undefined when no named area holds it or no key runs it. It
+   * looks behind an open overlay as {@link ContextValue.commandOf} does.
    */
   areaOf: (command: string) => string | undefined;
   /**
@@ -275,8 +287,9 @@ const NO_CHORDS: string[] = [];
  * that runs a command or starts a sequence goes no further, so a listener on the window
  * does not see it. In a text field, only Escape, Mod chords, and Alt with a key that
  * types nothing, such as Alt+Enter, reach commands. The field keeps its own Mod chords:
- * select all, copy, cut, paste, undo, redo, and the caret and delete keys. Mount one
- * near the root.
+ * select all, copy, cut, paste, undo, redo, and the caret and delete keys. While an
+ * overlay shows, a key with no modifier but Shift runs only the commands inside it.
+ * Mount one near the root.
  */
 export const Provider = ({
   bindings = NO_BINDINGS,
@@ -289,6 +302,7 @@ export const Provider = ({
     preventDefaultOn.map((text) => format(parseFor(text, isMac(os)))),
   );
   const handlers = useRef(new Map<string, Handler[]>());
+  const overlays = useRef(new Set<Node>());
   const listeners = useRef(new Set<() => void>());
   const order = useRef(0);
   const [pending, setPending, pendingRef] = useCombinedStateAndRef<Binding>([]);
@@ -306,6 +320,10 @@ export const Provider = ({
       name: { current: undefined },
     },
     next: () => ++order.current,
+    show: (overlay) => {
+      overlays.current.add(overlay);
+      return () => overlays.current.delete(overlay);
+    },
     provide: (command, node, run, onKey, repeat) => {
       const handler: Handler = {
         command,
@@ -337,21 +355,37 @@ export const Provider = ({
     return best;
   };
 
-  // The handler the last press ran, which a repeat of the held key may run again.
-  const ran = useRef<Handler | null>(null);
+  const topOverlay = (): Node | null => {
+    let top: Node | null = null;
+    for (const overlay of overlays.current)
+      if (isActive(overlay) && (top == null || isAbove(overlay, top))) top = overlay;
+    return top;
+  };
+
+  // A dialog or a menu can lose the focus to the page, so a plain key pressed over it
+  // must not act on what is behind it.
+  const pressWinner = (binding: Binding): Handler | undefined => {
+    const h = winner(parsed.byBinding.get(format(binding)) ?? [], true);
+    if (h == null || !binding.some(isPlain)) return h;
+    const top = topOverlay();
+    return top == null || within(h.node, top) ? h : undefined;
+  };
+
+  // What the last press ran, which a repeat of the held key may run again.
+  const ran = useRef<{ handler: Handler; binding: Binding } | null>(null);
 
   const runBinding = (binding: Binding): boolean => {
-    const h = winner(parsed.byBinding.get(format(binding)) ?? [], true);
+    const h = pressWinner(binding);
     if (h == null) return false;
-    ran.current = h;
+    ran.current = { handler: h, binding };
     h.onKey.current();
     return true;
   };
 
   const continues = (binding: Binding): boolean => {
     const prefix = `${format(binding)} `;
-    for (const [text, commands] of parsed.byBinding)
-      if (text.startsWith(prefix) && winner(commands, true) != null) return true;
+    for (const text of parsed.byBinding.keys())
+      if (text.startsWith(prefix) && pressWinner(parse(text)) != null) return true;
     return false;
   };
 
@@ -391,15 +425,16 @@ export const Provider = ({
   };
 
   // A held key repeats. A repeat runs the handler of the first press again only when
-  // that handler opts in and still wins its command. Otherwise it runs nothing, but it
+  // that handler opts in and still wins the keys. Otherwise it runs nothing, but it
   // still blocks the default when the first press ran or started a binding, so the
   // browser does not act on it.
   const claimed = useRef<Set<string>>(new Set());
 
   const runAgain = (): void => {
-    const h = ran.current;
-    if (h?.repeat.current === true && winner([h.command], true) === h)
-      h.onKey.current();
+    if (ran.current == null) return;
+    const { handler, binding } = ran.current;
+    if (handler.repeat.current && pressWinner(binding) === handler)
+      handler.onKey.current();
   };
 
   const handleKeyDown = (e: KeyboardEvent): void => {

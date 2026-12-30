@@ -137,45 +137,35 @@ func readPath(tool io.Reader) (string, error) {
 // moveData starts a move of the data to the folder at path to, and returns once another
 // process does it.
 func moveData(ctx context.Context, w io.Writer, to string) error {
-	from, err := prepareMove(w)
-	if err != nil {
+	if err := requireAdministrator(); err != nil {
 		return err
 	}
+	if err := requireInstalled(); err != nil {
+		return err
+	}
+	// The save makes the file a file of the administrators, so another account must not
+	// own it before.
+	if err := prepareConfig(w, ConfigPath()); err != nil {
+		return err
+	}
+	info := readConfigInfo(ConfigPath())
+	if info.ConfigError != nil {
+		return info.ConfigError
+	}
+	if !filepath.IsAbs(info.DataDir) {
+		return errors.Newf(
+			"%s does not name the full path of the data folder",
+			ConfigPath(),
+		)
+	}
 	cfg := moveConfig()
-	if err := move.Request(cfg, from, to); err != nil {
+	if err := move.Request(cfg, info.DataDir, to); err != nil {
 		return err
 	}
 	if err := startMove(); err != nil {
 		return errors.Combine(err, move.Withdraw(cfg))
 	}
 	return move.Await(ctx, cfg)
-}
-
-// prepareMove checks that the Core service can change its data folder, and returns the
-// one that it has.
-func prepareMove(w io.Writer) (from string, err error) {
-	if err = requireAdministrator(); err != nil {
-		return "", err
-	}
-	if err = requireInstalled(); err != nil {
-		return "", err
-	}
-	// The save makes the file a file of the administrators, so another account must not
-	// own it before.
-	if err = prepareConfig(w, ConfigPath()); err != nil {
-		return "", err
-	}
-	info := readConfigInfo(ConfigPath())
-	if info.ConfigError != nil {
-		return "", info.ConfigError
-	}
-	if !filepath.IsAbs(info.DataDir) {
-		return "", errors.Newf(
-			"%s does not name the full path of the data folder",
-			ConfigPath(),
-		)
-	}
-	return info.DataDir, nil
 }
 
 // endMove cancels a move of the data before an uninstall. The process of the move would

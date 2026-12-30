@@ -12,7 +12,6 @@
 package move_test
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"os"
@@ -27,7 +26,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/errors"
-	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -126,13 +124,11 @@ func (c *core) last() installation.Move {
 func (c *core) abandon(phase installation.MovePhase) {
 	GinkgoHelper()
 	m := c.last()
-	// Cancel can read the file at each moment.
-	Expect(xfs.ReplaceFile(
+	Expect(os.WriteFile(
 		filepath.Join(c.StateDir, "move.json"),
-		bytes.NewReader(MustSucceed(json.Marshal(installation.Move{
+		MustSucceed(json.Marshal(installation.Move{
 			From: m.From, To: m.To, Phase: phase, Process: m.Process, Started: 1,
-			Older: m.Older,
-		}))),
+		})),
 		0o600,
 	)).To(Succeed())
 }

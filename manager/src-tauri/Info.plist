@@ -5,16 +5,5 @@
 <dict>
     <key>LSUIElement</key>
     <true />
-    <!-- macOS shows these texts when it asks whether the tool may read a folder. -->
-    <key>NSDesktopFolderUsageDescription</key>
-    <string>It looks for the data of an older Synnax Core here.</string>
-    <key>NSDocumentsFolderUsageDescription</key>
-    <string>It looks for the data of an older Synnax Core here.</string>
-    <key>NSDownloadsFolderUsageDescription</key>
-    <string>It looks for the data of an older Synnax Core here.</string>
-    <key>NSNetworkVolumesUsageDescription</key>
-    <string>It looks for the data of an older Synnax Core here.</string>
-    <key>NSRemovableVolumesUsageDescription</key>
-    <string>It looks for the data of an older Synnax Core here.</string>
 </dict>
 </plist>

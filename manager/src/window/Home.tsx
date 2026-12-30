@@ -27,7 +27,7 @@ import { Data } from "@/window/Data";
 import { ErrorText } from "@/window/ErrorText";
 import { Hero } from "@/window/Hero";
 import { More } from "@/window/More";
-import { Moved, Moving, Reach } from "@/window/Move";
+import { Moved, Moving } from "@/window/Move";
 import { Notice } from "@/window/Notice";
 import { Recordings } from "@/window/Recordings";
 import { Setup } from "@/window/Setup";
@@ -49,8 +49,7 @@ const Uptime = ({ started }: { started: TimeStamp }): ReactElement => {
 const State = (): ReactElement => {
   const core = Native.useCore();
   const { condition, state } = core;
-  const healthy =
-    !Core.isDiskFull(core) && !Core.isSetupLeft(core) && !Core.awaitsOlder(core);
+  const healthy = !Core.isDiskFull(core) && !Core.isSetupLeft(core);
   if (condition === "running" && state != null && healthy)
     return <Uptime started={state.started} />;
   const { variant, title, detail } = Core.describe(core);
@@ -60,16 +59,11 @@ const State = (): ReactElement => {
 export interface HomeProps {
   /** Called when a button needs an answer before it acts. */
   onAsk: (question: Core.Question) => void;
-  /** Called when the person wants to use the data of an older Core. */
-  onOlder: () => void;
   /** Called when the person opens the settings. */
   onSettings: () => void;
 }
 
-const Actions = ({
-  onAsk,
-  onSettings,
-}: Pick<HomeProps, "onAsk" | "onSettings">): ReactElement | null => {
+const Actions = ({ onAsk, onSettings }: HomeProps): ReactElement | null => {
   const { check, openConsole } = Native.useBridge();
   const core = Native.useCore();
   const waiting = Core.isWaiting(core);
@@ -260,7 +254,7 @@ const Notes = (): ReactElement | null => {
   );
 };
 
-const Foot = ({ onAsk, onOlder, onSettings }: HomeProps): ReactElement => (
+const Foot = ({ onAsk, onSettings }: HomeProps): ReactElement => (
   <div className={CSS.BE("page", "foot")}>
     <Button.Button variant="text" size="small" textColor={9} onClick={onSettings}>
       <Icon.Settings />
@@ -270,17 +264,16 @@ const Foot = ({ onAsk, onOlder, onSettings }: HomeProps): ReactElement => (
       <Icon.Log />
       Log
     </Change.Button>
-    <More onAsk={onAsk} onOlder={onOlder} />
+    <More onAsk={onAsk} />
   </div>
 );
 
 /** The state of the Core, what to do now, and the facts behind it. */
-export const Home = ({ onAsk, onOlder, onSettings }: HomeProps): ReactElement => {
+export const Home = ({ onAsk, onSettings }: HomeProps): ReactElement => {
   const core = Native.useCore();
   const { condition, state, request, update, move } = core;
   const { error } = Core.describe(core);
   const setupLeft = Core.isSetupLeft(core);
-  const idle = Core.awaitsOlder(core);
   const diskFull = Core.isDiskFull(core);
   return (
     <>
@@ -293,8 +286,9 @@ export const Home = ({ onAsk, onOlder, onSettings }: HomeProps): ReactElement =>
           </Text.Text>
           <State />
         </Flex.Box>
-        {setupLeft && !idle && <Setup />}
-        {!setupLeft && !idle && (
+        {setupLeft ? (
+          <Setup />
+        ) : (
           <Flex.Box x gap="medium" justify="center">
             <Actions onAsk={onAsk} onSettings={onSettings} />
           </Flex.Box>
@@ -306,13 +300,7 @@ export const Home = ({ onAsk, onOlder, onSettings }: HomeProps): ReactElement =>
         )}
       </Hero>
       <Cards>
-        {/* The password comes first. The result stays until the person dismisses it. */}
-        {!Core.isPasswordShared(core) && (
-          <>
-            <Moved />
-            <Reach onSettings={onSettings} />
-          </>
-        )}
+        <Moved />
         <UpdateOffer onAsk={onAsk} />
         <UpdateFailure />
         {condition === "updating" && update != null && (
@@ -322,10 +310,10 @@ export const Home = ({ onAsk, onOlder, onSettings }: HomeProps): ReactElement =>
           <Recordings activities={state.activities} diskFull={diskFull} />
         )}
         {error != null && <ErrorText>{error}</ErrorText>}
-        {condition === "failed" && !idle && error == null && state != null && (
+        {condition === "failed" && error == null && state != null && (
           <Checks checks={Core.listChecks(state)} />
         )}
-        {!idle && <Facts />}
+        <Facts />
         <CertificateWarning />
         <Firewall />
         {move != null && Core.isMoving(core) ? (
@@ -335,7 +323,7 @@ export const Home = ({ onAsk, onOlder, onSettings }: HomeProps): ReactElement =>
         )}
         <Notes />
       </Cards>
-      <Foot onAsk={onAsk} onOlder={onOlder} onSettings={onSettings} />
+      <Foot onAsk={onAsk} onSettings={onSettings} />
     </>
   );
 };

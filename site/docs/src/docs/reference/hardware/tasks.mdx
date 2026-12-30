@@ -135,6 +135,10 @@ Each output of a write task has a command channel. When a writer, such as a
 channel, the task sends the value to the output. To control which writer can send
 commands, see [control authority](/reference/control/authority).
 
+One task at a time controls an output of an NI, LabJack, or EtherCAT device, from its
+start to its stop. A second task that uses the same output does not start, and its error
+names the task that controls the output.
+
 ### State channels
 
 NI, LabJack, and EtherCAT write tasks also have a state channel for each output. After
@@ -318,10 +322,10 @@ toolbar restarts a running task, so the change applies at once.
 A new task is a draft. Its status is "Task not deployed". The task tab saves each edit
 as you make it.
 
-When you click **Start** in the task tab, the Console checks the configuration and
-creates the channels that the task needs. The Driver then builds the task and starts it.
-When you stop a task, the Driver stops reading and writing, and Synnax keeps the
-configuration.
+When you click **Start** in the task tab, the Console checks the configuration, and
+Synnax creates the channels that the task needs. The Driver then builds the task and
+starts it. When you stop a task, the Driver stops reading and writing, and Synnax keeps
+the configuration.
 
 Edits to a running task do not apply until you
 [redeploy it](/reference/hardware/start-and-stop-tasks#apply-edits-to-a-running-task).
@@ -369,10 +373,10 @@ or **Off**. Hover over it to see its name.
 
 ## Tasks toolbar
 
-To open the tasks toolbar, click <Icon.Task /> in the left bar or press **T**. Each task
-shows its status, name, and type, a button to start or stop it, and a data saving button
-for a task that has data saving. To create a task, click <Icon.Add /> (**Create task**).
-Double-click a task to open it in a tab.
+To open the tasks toolbar, click <Icon.Task /> in the left bar or press **Alt+T**
+(**Option+T** on macOS). Each task shows its status, name, and type, a button to start
+or stop it, and a data saving button for a task that has data saving. To create a task,
+click <Icon.Add /> (**Create task**). Double-click a task to open it in a tab.
 
 Right-click a task to open its menu:
 

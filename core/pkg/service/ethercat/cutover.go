@@ -141,15 +141,17 @@ func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 			var renames device.Renames
 			m := move{cfg: cfg, svc: s, tx: tx, ins: ins, renames: &renames}
 			networks := make(map[network][]legacyRow)
+			rows := make([]legacyRow, 0, len(devices))
 			for _, d := range devices {
 				var r legacyRow
 				if err := device.Decode(d, &r.props); err != nil {
-					if err = m.drop(ctx, d, err.Error()); err != nil {
+					if err = m.drop(ctx, d, err); err != nil {
 						return err
 					}
 					continue
 				}
 				r.Device = d
+				rows = append(rows, r)
 				n := network{rack: d.Rack, name: r.props.Network}
 				if (master.Master{
 					Rack: n.rack, Name: n.name, Interface: n.name,
@@ -157,6 +159,9 @@ func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 					n.name = noNetwork
 				}
 				networks[n] = append(networks[n], r)
+			}
+			if err := fillFromEntries(ctx, tx, cfg.Channel, rows); err != nil {
+				return err
 			}
 			// The first network keeps a name that two of them have, so their order is
 			// fixed.
@@ -179,7 +184,7 @@ type move struct {
 }
 
 // drop drops d and deletes it from the legacy table.
-func (m move) drop(ctx context.Context, d device.Device, reason string) error {
+func (m move) drop(ctx context.Context, d device.Device, reason error) error {
 	if err := device.Drop(ctx, m.tx, m.ins, m.cfg.Status, d, reason); err != nil {
 		return err
 	}
@@ -208,7 +213,7 @@ func (m move) network(ctx context.Context, n network, rows []legacyRow) error {
 			return err
 		}
 		for _, r := range rows {
-			if err := m.drop(ctx, r.Device, err.Error()); err != nil {
+			if err := m.drop(ctx, r.Device, err); err != nil {
 				return err
 			}
 		}
@@ -345,7 +350,7 @@ func (m move) slave(
 		if !errors.Is(err, validate.ErrValidation) {
 			return false, err
 		}
-		return false, m.drop(ctx, r.Device, err.Error())
+		return false, m.drop(ctx, r.Device, err)
 	}
 	m.renames.Add(next.ResourceID(), r.Name, next.Name)
 	r.Name = next.Name
@@ -358,9 +363,6 @@ func (m move) slave(
 	if err := device.CarryStatus[slave.StatusDetails](
 		ctx, m.tx, m.cfg.Status, r.Key, slave.ResourceID(next.Key),
 	); err != nil {
-		return false, err
-	}
-	if err := m.bind(ctx, r, next.Key); err != nil {
 		return false, err
 	}
 	return true, m.cfg.Legacy.Delete(ctx, m.tx, r.Key)

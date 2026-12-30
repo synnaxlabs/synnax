@@ -97,7 +97,7 @@ Stop that program, or give the Core another port:
 </Problem.Fix>
 </Problem.Body>
 
-### The macOS installer fails
+### The macOS installer fails or gives a warning
 
 <Problem.Body>
 <Problem.Cause>
@@ -105,13 +105,19 @@ Stop that program, or give the Core another port:
 The installer shows the cause in a window, and writes it to `/var/log/install.log`:
 
 - **This Mac has a newer Core** -> an older Core cannot read the data of a newer one.
+- **This Mac already has the program /usr/local/bin/synnax** -> you can have a Core that
+  you start in a terminal. Both need port 9090, and the installed Core uses its data
+  only when `/usr/local/synnax/config.yaml` names the folder.
 - **Failed to install** or **Failed to update** -> the text names the cause.
 
 </Problem.Cause>
 <Problem.Fix>
 
 Download a newer installer, or [go back](/reference/enterprise/upgrade) to the earlier
-version.
+version. For a Core that you start in a terminal, stop it, then continue.
+[Move its data to the service](/reference/enterprise/service?platform=macOS#keep-the-data-of-a-core-that-you-started-in-a-terminal)
+if you need it. When another program must keep port 9090, continue, then click **Use
+another port** in Synnax Core Manager.
 
 </Problem.Fix>
 </Problem.Body>

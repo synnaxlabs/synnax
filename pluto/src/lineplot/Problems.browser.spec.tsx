@@ -47,20 +47,15 @@ const PlotLine = ({ lineKey, label, group = "Y1", lost }: LineProps): null => {
     });
     return () => removeLine(lineKey);
   }, [lineKey, label, group]);
-  Problem.useReport(
-    lineKey,
-    lost == null
-      ? null
-      : {
-          name: label,
-          stale: [],
-          missing: [],
-          unmatched: [],
-          unreadable: [],
-          deleted: false,
-          [lost]: [1],
-        },
-  );
+  Problem.useReport(lineKey, {
+    name: label,
+    stale: [],
+    missing: [],
+    unmatched: [],
+    unreadable: [],
+    deleted: false,
+    ...(lost != null && { [lost]: [1] }),
+  });
   return null;
 };
 

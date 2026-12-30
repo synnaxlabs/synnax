@@ -177,10 +177,8 @@ var handedOver = map[string][]string{
 	"update-retry":          {"update", "retry"},
 	"undo":                  {"update", "undo", "--yes"},
 	"setup":                 {"service", "setup"},
-	"keep-password":         {"service", "keep-password"},
 	"move":                  {"service", "move"},
 	"move-cancel":           {"service", "move", "--cancel"},
-	"use-data":              {"service", "use-data"},
 	"uninstall":             {"service", "uninstall"},
 }
 
@@ -211,11 +209,10 @@ func change(f func() error) func() ([]byte, error) {
 // and "core-update-resume". Each other line needs an administrator: "start-held",
 // "stop", "set" with settings and their values, "update" or "update-when-idle" with a
 // version, "update-file", "update-file-when-idle", "update-resume", "update-cancel",
-// "update-retry", "undo", "setup", "keep-password", "move", "move-cancel", "use-data",
-// and "uninstall". After such a line comes the external form of a macOS authorization,
-// which must give the right controlRight. After that comes the content of the file, the
-// new password for "setup", or the path of the new data folder for "move", as
-// answer.NewFile reads it. For "use-data" comes the stream of storage.Source.Send.
+// "update-retry", "undo", "setup", "move", "move-cancel", and "uninstall". After such a
+// line comes the external form of a macOS authorization, which must give the right
+// controlRight. After that comes the content of the file, the new password for "setup",
+// or the path of the new data folder for "move", as answer.NewFile reads it.
 //
 // The answer to a line that starts with "core" holds the ID of the process that updates
 // the Core. For each request of an administrator from "update" on, another process

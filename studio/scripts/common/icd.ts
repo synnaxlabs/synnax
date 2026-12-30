@@ -63,7 +63,7 @@ export const newMessage = async (
   form: Locator,
   format: "JSON" | "text" | "binary",
 ): Promise<void> => {
-  await choose(session, details(form), "Message format", `New ${format} message`);
+  await choose(session, details(form), "Message format", `Create ${format} message`);
   await session.hold(600);
 };
 

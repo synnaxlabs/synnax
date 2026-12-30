@@ -64,7 +64,7 @@ describe("Group.CreateFromSelectionItem", () => {
       { id: deviceA, ancestors: [rackA, root] },
       { id: deviceC, ancestors: [rackA, root] },
     ]);
-    expect(await screen.findByText("Group selection")).toBeTruthy();
+    expect(await screen.findByText("Move to new folder")).toBeTruthy();
   });
 
   it("should offer to group a loose device with a device in a group on its rack", async () => {
@@ -73,7 +73,7 @@ describe("Group.CreateFromSelectionItem", () => {
       { id: deviceA, ancestors: [rackA, root] },
       { id: deviceC, ancestors: [folder, rackA, root] },
     ]);
-    expect(await screen.findByText("Group selection")).toBeTruthy();
+    expect(await screen.findByText("Move to new folder")).toBeTruthy();
   });
 
   it("should not offer to group devices under different racks", async () => {
@@ -82,7 +82,7 @@ describe("Group.CreateFromSelectionItem", () => {
       { id: deviceB, ancestors: [rackB, root] },
     ]);
     await waitFor(() => expect(screen.getByText("rendered")).toBeTruthy());
-    expect(screen.queryByText("Group selection")).toBeNull();
+    expect(screen.queryByText("Move to new folder")).toBeNull();
   });
 
   it("should offer to group racks at the top of the tree", async () => {
@@ -90,6 +90,6 @@ describe("Group.CreateFromSelectionItem", () => {
       { id: rackA, ancestors: [root] },
       { id: rackB, ancestors: [root] },
     ]);
-    expect(await screen.findByText("Group selection")).toBeTruthy();
+    expect(await screen.findByText("Move to new folder")).toBeTruthy();
   });
 });

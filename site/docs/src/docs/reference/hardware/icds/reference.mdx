@@ -216,8 +216,8 @@ value = sy.icd.ValueWriteBinding(
 <Field.List>
 
 <Field.Item id="field-name" label="Name" field="name" type="string" required>
-  The name of the field. It is unique in its message. The Console names a new channel
-  after it.
+  The name of the field. It is unique in its message. The Core names a new channel after
+  it.
 </Field.Item>
 
 <Field.Item label="Scale" field="scale" type="number" default="1">
@@ -348,7 +348,7 @@ In the Console, the **Options** column of a field opens its **Optional**, **Defa
 In TypeScript, the `type` of a field is `"float"`, `"integer"`, `"unsigned"`,
 `"boolean"`, `"string"`, `"json"`, `"uuid"`, `"bytes"`, or `"timestamp"`.
 
-The **New channel** column gives the data type of a channel that the Console creates for
+The **New channel** column gives the data type of a channel that the Core creates for
 the field. A field with a scale other than 1 or an offset other than 0 gets a `float64`
 channel, and the **Data type** menu lists only float types for it. A float channel also
 reads signed integer, unsigned integer, and boolean fields. A signed integer channel

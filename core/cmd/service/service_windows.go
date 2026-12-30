@@ -18,7 +18,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
@@ -26,7 +25,6 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/service/internal/goback"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/launch"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/move"
-	"github.com/synnaxlabs/synnax/cmd/service/internal/older"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/scm"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/session"
 	"github.com/synnaxlabs/synnax/pkg/installation"
@@ -325,8 +323,7 @@ func openListed() (registry.Key, error) {
 
 // customize adds the flags that only Windows has. The management tool can start each
 // command of changes through UAC and get its result.
-func customize(group, installCmd *cobra.Command, changes ...*cobra.Command) {
-	group.AddCommand(newInterruptCmd())
+func customize(_, installCmd *cobra.Command, changes ...*cobra.Command) {
 	installCmd.Flags().Bool(
 		flagAutoStart,
 		true,
@@ -342,27 +339,6 @@ func customize(group, installCmd *cobra.Command, changes ...*cobra.Command) {
 		AnswerTool(change, func(c *cobra.Command, args []string, _ io.Reader) error {
 			return execute(c, args)
 		})
-	}
-}
-
-// newInterruptCmd returns the command that older.Interrupt starts.
-func newInterruptCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:    older.InterruptCommand + " <process>",
-		Short:  "Press Ctrl+C in the window of a Core that a person started by hand",
-		Args:   cobra.ExactArgs(1),
-		Hidden: true,
-		RunE: func(c *cobra.Command, args []string) error {
-			c.SilenceUsage, c.SilenceErrors = true, true
-			process, err := strconv.ParseUint(args[0], 10, 32)
-			if err == nil {
-				err = older.InterruptWindow(uint32(process))
-			}
-			if err != nil {
-				c.PrintErrln(err)
-			}
-			return err
-		},
 	}
 }
 

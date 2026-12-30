@@ -12,13 +12,7 @@ import { TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { Core } from "@/core";
-import {
-  PRETEND_NEW,
-  pretendCopy,
-  pretendMove,
-  pretendSnapshot,
-  pretendUpdate,
-} from "@/native/testutil";
+import { pretendMove, pretendSnapshot, pretendUpdate } from "@/native/testutil";
 
 const describeCause = (
   cause: installation.Cause | undefined,
@@ -94,7 +88,7 @@ describe("Core.describe", () => {
 
   it("should say which step of the setup is left, and for which user", () => {
     const snapshot = pretendSnapshot("running", {
-      state: { setup: { username: "ana", shared: false } },
+      state: { setup: { username: "ana" } },
     });
     expect(Core.describe(snapshot)).toMatchObject({
       variant: "success",
@@ -105,34 +99,8 @@ describe("Core.describe", () => {
     });
   });
 
-  it("should say why the password of older data has to change", () => {
-    const state = { activities: [], setup: { username: "synnax", shared: true } };
-    const { reason, detail } = Core.describe(pretendSnapshot("running", { state }));
-    expect(reason).toBe("One step left: choose a password");
-    expect(detail).toBe(
-      "One step left: the user `synnax` still has the password that every older Core started with. Choose a new one, and use it in your scripts too.",
-    );
-  });
-
-  it("should say that a new Core records nothing while it gets older data", () => {
-    const describeCopy = (condition: Core.Condition): Core.Description =>
-      Core.describe(
-        pretendSnapshot(condition, {
-          state: PRETEND_NEW,
-          snapshot: { move: pretendCopy() },
-        }),
-      );
-    for (const condition of ["running", "moving"] as const)
-      expect(describeCopy(condition)).toEqual({
-        variant: "loading",
-        title: "Copying data",
-        reason: "",
-        detail: "Nothing records until the copy is done.",
-      });
-  });
-
   it("should first tell of a full disk when a step of the setup is left", () => {
-    const state = { diskFull: true, setup: { username: "ana", shared: false } };
+    const state = { diskFull: true, setup: { username: "ana" } };
     expect(Core.describe(pretendSnapshot("running", { state }))).toMatchObject({
       variant: "error",
       title: "Data is not being saved",
@@ -145,7 +113,7 @@ describe("Core.describe", () => {
         pretendSnapshot("stopped", { snapshot: { move: pretendMove({ phase }) } }),
       ).detail;
     expect(describeStopped("copying")).toBe(
-      "Nothing records until someone starts the Core or the copy of its data is done.",
+      "Nothing records until someone starts the Core or its data has moved.",
     );
     expect(describeStopped("failed")).toBe(
       "Nothing records until someone starts the Core.",

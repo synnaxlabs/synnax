@@ -114,8 +114,8 @@ type Reporter struct {
 
 // OpenReporter returns a Reporter for this process, and writes that the Core starts.
 // The state keeps the cause in core.json until the Core serves, so that a Core that
-// fails again and again always shows why. It also keeps the use of the disk and the
-// first setup, until the Core reports them again. The caller must call Close.
+// fails again and again always shows why. It also keeps the use of the disk, until the
+// Core measures it again. The caller must call Close.
 func OpenReporter(cfgs ...ReporterConfig) (*Reporter, error) {
 	cfg, err := config.New(
 		ReporterConfig{
@@ -157,7 +157,7 @@ func OpenReporter(cfgs ...ReporterConfig) (*Reporter, error) {
 		} else if last != nil {
 			r.mu.state.Cause = last.Cause
 			if last.Data == cfg.Data {
-				r.mu.state.Disk, r.mu.state.Setup = last.Disk, last.Setup
+				r.mu.state.Disk = last.Disk
 			}
 		}
 	}
@@ -249,17 +249,8 @@ func (r *Reporter) Authority(ca Authority) {
 }
 
 // Setup reports the first setup that is left, or that nothing is left when left is nil.
-// It writes nothing when that is the same as before.
 func (r *Reporter) Setup(left *Setup) {
-	if r == nil {
-		return
-	}
-	r.mu.Lock()
-	last := r.mu.state.Setup
-	r.mu.Unlock()
-	if (last == nil) != (left == nil) || (left != nil && *last != *left) {
-		r.update(func(s *State) { s.Setup = left })
-	}
+	r.update(func(s *State) { s.Setup = left })
 }
 
 // ConsoleUpdates reports whether an administrator can update the Core from the Console.

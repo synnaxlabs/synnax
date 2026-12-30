@@ -7,8 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { installation } from "@synnaxlabs/client";
-
 import type { Core } from "@/core";
 
 /** What the pages of the tool ask of its native side. */
@@ -39,21 +37,6 @@ export interface Bridge {
   chooseFile: () => void;
   /** Lets the person choose a folder, then asks in the window whether to use it. */
   chooseFolder: () => void;
-  /**
-   * Looks for the data of older Cores that a person started by hand, with what that
-   * person can read. It changes nothing.
-   * @returns what it found, first the folder of a Core that runs, then the one used
-   * last.
-   */
-  findData: () => Promise<installation.OlderData[]>;
-  /**
-   * Lets the person choose the folder with the data of an older Core.
-   * @returns what the folder holds, or null when the person chose none. It rejects with
-   * the reason when the folder has no data of a Core.
-   */
-  chooseData: () => Promise<installation.OlderData | null>;
-  /** @returns the path of the home folder of the person. */
-  readHome: () => Promise<string>;
   /** Hides the error of the last update, also after the tool starts again. */
   dismissUpdate: () => void;
   /** Hides the result of the last move, also after the tool starts again. */

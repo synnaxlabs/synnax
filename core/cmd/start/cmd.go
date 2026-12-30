@@ -37,7 +37,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/io/fs"
 	xsignal "github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -236,11 +235,11 @@ func serve(
 
 // readLicenseKey returns the trimmed license key from the key flag, or the trimmed
 // contents of the file the path flag names when the key flag is empty.
-func readLicenseKey(v *viper.Viper) (string, error) {
-	if key := strings.TrimSpace(v.GetString(FlagLicenseKey)); key != "" {
-		return key, nil
+func readLicenseKey() (string, error) {
+	if v := strings.TrimSpace(viper.GetString(FlagLicenseKey)); v != "" {
+		return v, nil
 	}
-	path := v.GetString(FlagLicenseFile)
+	path := viper.GetString(FlagLicenseFile)
 	if path == "" {
 		return "", nil
 	}
@@ -259,16 +258,8 @@ func GetCoreConfigFromViper(
 	ins alamos.Instrumentation,
 	serviceConfigPath string,
 ) (CoreConfig, error) {
-	return coreConfig(ins, viper.GetViper(), serviceConfigPath)
-}
-
-func coreConfig(
-	ins alamos.Instrumentation,
-	v *viper.Viper,
-	serviceConfigPath string,
-) (CoreConfig, error) {
-	factoryCfg := cert.BuildCertFactoryConfig(v, ins)
-	listeners, err := listener.Parse(v)
+	factoryCfg := cert.BuildCertFactoryConfig(viper.GetViper(), ins)
+	listeners, err := listener.Parse(viper.GetViper())
 	if err != nil {
 		return CoreConfig{}, errors.Mark(err, validate.ErrValidation)
 	}
@@ -276,28 +267,28 @@ func coreConfig(
 		listeners,
 		func(l listener.Config, _ int) string { return l.Address.Host },
 	)
-	licenseKey, err := readLicenseKey(v)
+	licenseKey, err := readLicenseKey()
 	if err != nil {
 		return CoreConfig{}, errors.Mark(err, validate.ErrValidation)
 	}
-	secretsKey, err := secretsKeyFromViper(v)
+	secretsKey, err := secretsKeyFromViper()
 	if err != nil {
 		return CoreConfig{}, err
 	}
-	cfg := configFromFlags(ins, v)
-	if err = setDurations(&cfg, v); err != nil {
+	cfg := configFromFlags(ins)
+	if err = setDurations(&cfg); err != nil {
 		return CoreConfig{}, err
 	}
-	if cfg.taskWorkerCount, err = taskWorkerCountFromViper(v); err != nil {
+	if cfg.taskWorkerCount, err = taskWorkerCountFromViper(); err != nil {
 		return CoreConfig{}, err
 	}
-	if cfg.oidcProviders, err = parseOIDCProviders(v); err != nil {
+	if cfg.oidcProviders, err = parseOIDCProviders(); err != nil {
 		return CoreConfig{}, err
 	}
-	if v.GetBool(FlagDisableChannelNameValidation) {
+	if viper.GetBool(FlagDisableChannelNameValidation) {
 		return CoreConfig{}, errDisableChannelNameValidation
 	}
-	if cfg.fips, err = fipsFromViper(ins, v, serviceConfigPath); err != nil {
+	if cfg.fips, err = fipsFromViper(ins, serviceConfigPath); err != nil {
 		return CoreConfig{}, err
 	}
 	cfg.serviceConfigPath = serviceConfigPath
@@ -306,41 +297,18 @@ func coreConfig(
 	cfg.certFactoryConfig = factoryCfg
 	cfg.secretsKey = secretsKey
 	// The default depends on the size of the disk, so only a set flag counts.
-	if v.IsSet(FlagDiskReserve) {
+	if viper.IsSet(FlagDiskReserve) {
 		cfg.diskReserve = new(
-			telem.Size(v.GetInt64(FlagDiskReserve)) * telem.Megabyte,
+			telem.Size(viper.GetInt64(FlagDiskReserve)) * telem.Megabyte,
 		)
 	}
 	// The config file of a service has no line for the default.
-	if v.IsSet(FlagBackgroundDiskRate) {
+	if viper.IsSet(FlagBackgroundDiskRate) {
 		cfg.backgroundDiskRate = new(
-			telem.Size(v.GetInt64(FlagBackgroundDiskRate)) * telem.Megabyte,
+			telem.Size(viper.GetInt64(FlagBackgroundDiskRate)) * telem.Megabyte,
 		)
 	}
 	return defaultCoreConfig().Override(cfg), nil
-}
-
-// Check returns the error of a Core that starts with the settings in v, as far as it
-// comes before the Core opens its data, its license, and its ports. The certificates
-// are in certs, and Check makes those there that the Core makes. A setting that is not
-// in v has the default of its flag.
-func Check(v *viper.Viper, certs fs.FS) error {
-	var cmd cobra.Command
-	AddFlags(&cmd)
-	if err := v.BindPFlags(cmd.Flags()); err != nil {
-		return err
-	}
-	cfg, err := coreConfig(alamos.Instrumentation{}, v, "")
-	if err != nil {
-		return err
-	}
-	cfg.certFactoryConfig.FS = certs
-	core, err := New(cfg)
-	if err != nil {
-		return err
-	}
-	_, _, err = core.cfg.openSecurity()
-	return err
 }
 
 // errDisableChannelNameValidation is returned when the hidden flag, its environment
@@ -356,41 +324,41 @@ var errDisableChannelNameValidation = errors.Wrapf(
 
 // configFromFlags returns a CoreConfig with each setting that viper holds as a plain
 // value, which needs no parsing.
-func configFromFlags(ins alamos.Instrumentation, v *viper.Viper) CoreConfig {
+func configFromFlags(ins alamos.Instrumentation) CoreConfig {
 	return CoreConfig{
 		Instrumentation: ins,
-		insecure:        new(v.GetBool(FlagInsecure)),
-		debug:           new(v.GetBool(instrumentation.FlagDebug)),
-		autoCert:        new(v.GetBool(cert.FlagAutoCert)),
-		memBacked:       new(v.GetBool(FlagMem)),
-		dataPath:        v.GetString(FlagData),
-		secretsKeyFile:  v.GetString(FlagSecretsKeyFile),
-		secretsDir:      v.GetString(FlagSecretsDir),
-		streamPartSize:  v.GetInt(FlagStreamPartSize),
+		insecure:        new(viper.GetBool(FlagInsecure)),
+		debug:           new(viper.GetBool(instrumentation.FlagDebug)),
+		autoCert:        new(viper.GetBool(cert.FlagAutoCert)),
+		memBacked:       new(viper.GetBool(FlagMem)),
+		dataPath:        viper.GetString(FlagData),
+		secretsKeyFile:  viper.GetString(FlagSecretsKeyFile),
+		secretsDir:      viper.GetString(FlagSecretsDir),
+		streamPartSize:  viper.GetInt(FlagStreamPartSize),
 		rootCredentials: auth.Credentials{
-			Username: v.GetString(FlagUsername),
-			Password: v.GetString(FlagPassword),
+			Username: viper.GetString(FlagUsername),
+			Password: viper.GetString(FlagPassword),
 		},
-		noDriver:               new(v.GetBool(FlagNoDriver)),
-		updateBackupDisabled:   new(v.GetBool(FlagNoUpdateBackup)),
-		secretsKeyResetAllowed: v.GetBool(FlagResetSecretsKey),
-		readsChecked:           new(v.GetBool(FlagCheckReads)),
-		compressionDisabled:    new(v.GetBool(FlagNoCompression)),
-		enabledIntegrations:    v.GetStringSlice(FlagEnableIntegrations),
-		disabledIntegrations:   v.GetStringSlice(FlagDisableIntegrations),
-		authMethods:            authMethodsFromViper(v),
-		keyExchange:            security.KeyExchange(v.GetString(flagKeyExchange)),
+		noDriver:               new(viper.GetBool(FlagNoDriver)),
+		updateBackupDisabled:   new(viper.GetBool(FlagNoUpdateBackup)),
+		secretsKeyResetAllowed: viper.GetBool(FlagResetSecretsKey),
+		readsChecked:           new(viper.GetBool(FlagCheckReads)),
+		compressionDisabled:    new(viper.GetBool(FlagNoCompression)),
+		enabledIntegrations:    viper.GetStringSlice(FlagEnableIntegrations),
+		disabledIntegrations:   viper.GetStringSlice(FlagDisableIntegrations),
+		authMethods:            authMethodsFromViper(),
+		keyExchange:            security.KeyExchange(viper.GetString(flagKeyExchange)),
 	}
 }
 
 // secretsKeyFromViper returns the parsed secrets key flag, or a zero key when it is
 // empty.
-func secretsKeyFromViper(v *viper.Viper) (secret.EncryptionKey, error) {
-	text := v.GetString(FlagSecretsKey)
-	if text == "" {
+func secretsKeyFromViper() (secret.EncryptionKey, error) {
+	v := viper.GetString(FlagSecretsKey)
+	if v == "" {
 		return secret.EncryptionKey{}, nil
 	}
-	key, err := secret.ParseEncryptionKey(text)
+	key, err := secret.ParseEncryptionKey(v)
 	if err != nil {
 		return key, errors.Wrapf(err, "invalid --%s", FlagSecretsKey)
 	}
@@ -398,7 +366,7 @@ func secretsKeyFromViper(v *viper.Viper) (secret.EncryptionKey, error) {
 }
 
 // setDurations sets each duration of cfg to the value of its flag.
-func setDurations(cfg *CoreConfig, v *viper.Viper) error {
+func setDurations(cfg *CoreConfig) error {
 	for _, d := range []struct {
 		flag string
 		dst  *time.Duration
@@ -411,19 +379,19 @@ func setDurations(cfg *CoreConfig, v *viper.Viper) error {
 		{FlagTaskPollInterval, &cfg.taskPollInterval},
 		{FlagTaskShutdownTimeout, &cfg.taskShutdownTimeout},
 	} {
-		value, err := duration.Parse(v.GetString(d.flag))
+		v, err := duration.Parse(viper.GetString(d.flag))
 		if err != nil {
 			return errors.Wrapf(err, "invalid --%s", d.flag)
 		}
-		*d.dst = value
+		*d.dst = v
 	}
 	return nil
 }
 
 // taskWorkerCountFromViper returns the task worker count flag, which must fit in a
 // uint8.
-func taskWorkerCountFromViper(v *viper.Viper) (uint8, error) {
-	taskWorkerCount := v.GetInt(FlagTaskWorkerCount)
+func taskWorkerCountFromViper() (uint8, error) {
+	taskWorkerCount := viper.GetInt(FlagTaskWorkerCount)
 	if taskWorkerCount < 0 || taskWorkerCount > math.MaxUint8 {
 		return 0, errors.Wrapf(
 			validate.ErrValidation,
@@ -435,8 +403,8 @@ func taskWorkerCountFromViper(v *viper.Viper) (uint8, error) {
 	return uint8(taskWorkerCount), nil
 }
 
-func parseOIDCProviders(v *viper.Viper) ([]oidc.Provider, error) {
-	raw := v.Get(FlagOIDCProviders)
+func parseOIDCProviders() ([]oidc.Provider, error) {
+	raw := viper.Get(FlagOIDCProviders)
 	if raw == nil {
 		return nil, nil
 	}
@@ -460,22 +428,22 @@ func parseOIDCProviders(v *viper.Viper) ([]oidc.Provider, error) {
 			)
 		}
 		var p oidc.Provider
-		for key, value := range m {
+		for key, v := range m {
 			field := fmt.Sprintf("%s[%d].%s", FlagOIDCProviders, i, key)
 			var err error
 			switch key {
 			case "name":
-				p.Name, err = asType[string](field, value)
+				p.Name, err = asType[string](field, v)
 			case "issuer":
-				p.Issuer, err = asType[string](field, value)
+				p.Issuer, err = asType[string](field, v)
 			case "client-id":
-				p.ClientID, err = asType[string](field, value)
+				p.ClientID, err = asType[string](field, v)
 			case "client-secret":
-				p.ClientSecret, err = asType[string](field, value)
+				p.ClientSecret, err = asType[string](field, v)
 			case "user-creation-disabled":
-				p.UserCreationDisabled, err = asType[bool](field, value)
+				p.UserCreationDisabled, err = asType[bool](field, v)
 			case "pictures-disabled":
-				p.PicturesDisabled, err = asType[bool](field, value)
+				p.PicturesDisabled, err = asType[bool](field, v)
 			default:
 				err = errors.Wrapf(validate.ErrValidation, "%s is not a setting", field)
 			}
@@ -505,12 +473,12 @@ func asType[T any](field string, v any) (T, error) {
 
 // authMethodsFromViper returns nil when the setting is unset, so the default applies,
 // and keeps an explicit empty list so that validation rejects it.
-func authMethodsFromViper(v *viper.Viper) []auth.Method {
-	if !v.IsSet(FlagAuthMethods) {
+func authMethodsFromViper() []auth.Method {
+	if !viper.IsSet(FlagAuthMethods) {
 		return nil
 	}
 	return lo.Map(
-		v.GetStringSlice(FlagAuthMethods),
+		viper.GetStringSlice(FlagAuthMethods),
 		func(m string, _ int) auth.Method { return auth.Method(m) },
 	)
 }

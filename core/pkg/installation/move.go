@@ -39,7 +39,7 @@ func CheckData(data string, last *Move) error {
 
 // left reports whether m can have left the data in the folder dir.
 func (m Move) left(dir string) bool {
-	return dir == m.To || (dir == m.From && !m.Older && m.Phase != MovePhaseDone)
+	return dir == m.To || (dir == m.From && m.Phase != MovePhaseDone)
 }
 
 // Ended reports whether m has its result.

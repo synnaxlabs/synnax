@@ -116,19 +116,6 @@ var _ = Describe("Move", func() {
 			Entry("during a move", installation.MovePhaseCopying, false),
 		)
 
-		DescribeTable(
-			"Should let the Core make its folder when a copy of older data failed",
-			func(phase installation.MovePhase) {
-				Expect(os.Mkdir(filepath.Dir(data), 0o700)).To(Succeed())
-				move.Phase, move.From, move.Older = phase, data, true
-				Expect(installation.CheckData(data, &move)).To(Succeed())
-				move.From, move.To = move.To, data
-				Expect(installation.CheckData(data, &move)).To(beMissing())
-			},
-			Entry("before the copy", installation.MovePhaseWaiting),
-			Entry("after the copy", installation.MovePhaseFailed),
-		)
-
 		It("Should let the Core make the old folder again after a move", func() {
 			Expect(os.Mkdir(filepath.Dir(data), 0o700)).To(Succeed())
 			move.Phase, move.From = installation.MovePhaseDone, data

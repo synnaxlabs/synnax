@@ -943,15 +943,16 @@ read:
 synnax repair
 ```
 
-It lists the data that it rebuilds, the data that it cannot place, the records that it
-skips, the files that it sets aside, and the channels that can lack samples of a bad
-part, then asks. It deletes no file: it adds `.unrecovered` to the name of each segment
-file that it cannot use, and `.damaged` to the name of each bad log or part. The next
-start of the Core can delete the data that the repair cannot place. To keep it, copy the
-files that the list names before you answer. When no damage comes before a record that
-breaks a rule, it skips only a Seal, which closes a segment file and holds no sample,
-and fails on any other. It also repairs a part that does not read when the Core can
-start, and it changes nothing when it finds no damage.
+It lists the data that it rebuilds, the channels with samples whose
+[unit](/reference/channels/reference#properties) is lost, the data that it cannot place,
+the records that it skips, the files that it sets aside, and the channels that can lack
+samples of a bad part, then asks. It deletes no file: it adds `.unrecovered` to the name
+of each segment file that it cannot use, and `.damaged` to the name of each bad log or
+part. The next start of the Core can delete the data that the repair cannot place. To
+keep it, copy the files that the list names before you answer. When no damage comes
+before a record that breaks a rule, it skips only a Seal, which closes a segment file
+and holds no sample, and fails on any other. It also repairs a part that does not read
+when the Core can start, and it changes nothing when it finds no damage.
 
 The command refuses while an update of the data has not finished. Start the Core to undo
 the update, then run the command again. When damaged data fails an update to a new
@@ -1056,6 +1057,11 @@ These flags are only for `install`:
 - `--delayed-start` -> on Windows, start the service after Windows finishes starting.
   Default false. With `--delayed-start`, the service starts automatically even with
   `--auto-start=false`.
+- `--copy-data` -> on macOS, give the service a copy of the `--data` folder. The old
+  folder does not change. No Core can use the data during the install, and the folder
+  must be on the same disk as the service. `--certs-dir` then defaults to
+  `/usr/local/synnax/certs`, the folder of a Core that you start in a terminal. Set the
+  data folder with `--data`, or with a full path in the config file.
 
 On Linux, `install` also creates the `synnax` system user. On macOS, it also copies the
 Core into the folder of the service, and makes `/usr/local/bin/synnax` a link to the
@@ -1205,34 +1211,6 @@ synnax service move --cancel
 The command changes nothing when the folder is not empty, is on another computer, or is
 on a disk with too little space. The same holds when a user who is not an administrator
 could open the files or move the folder.
-
-### service use-data
-
-On Windows and macOS, gives the service a copy of the data of a Core that a person
-started by hand. See
-[Use the data of an older Core](/reference/enterprise/service#use-the-data-of-an-older-core).
-Run it as an administrator:
-
-```bash
-synnax service use-data ~/synnax-data
-```
-
-While a Core works on that folder, the command changes nothing. To stop that Core first,
-use `--stop`:
-
-```bash
-synnax service use-data --stop ~/synnax-data
-```
-
-The service takes over the address, certificates, license, and Driver settings of the
-older Core when the command can read them, from that Core while it runs or from its
-config file. It then starts with the copy, and its former data stays in its folder.
-`synnax service status` shows the progress and the result, and
-`synnax service move --cancel` gives up the copy. When the service does not start with
-the copy, it goes back to its former data and settings. The older folder stays as it is.
-
-The command changes nothing when the folder holds no data of a Core, when the disk has
-too little space for the copy, or when it cannot stop the older Core.
 
 ### service status
 

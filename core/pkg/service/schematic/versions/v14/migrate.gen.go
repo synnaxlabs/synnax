@@ -148,7 +148,6 @@ func autoMigrateNodeConfig(ctx context.Context, old v13.NodeConfig) (NodeConfig,
 			InlineSize:      variant.InlineSize,
 			Align:           variant.Align,
 			AutoFitDisabled: variant.AutoFitDisabled,
-			Level:           variant.Level,
 			Value:           variant.Value,
 		}}, nil
 	case v13.CylinderNodeConfig:
@@ -177,7 +176,6 @@ func autoMigrateNodeConfig(ctx context.Context, old v13.NodeConfig) (NodeConfig,
 			Units:            variant.Units,
 			LevelHidden:      variant.LevelHidden,
 			CaretSide:        variant.CaretSide,
-			Level:            variant.Level,
 			Dimensions:       variant.Dimensions,
 			BorderRadius:     variant.BorderRadius,
 			CaretVisible:     variant.CaretVisible,
@@ -283,7 +281,6 @@ func autoMigrateScaleIndicatorConfig(ctx context.Context, old v13.ScaleIndicator
 		ScaleHidden:        old.ScaleHidden,
 		Side:               old.Side,
 		CaretSide:          old.CaretSide,
-		Level:              old.Level,
 	}, nil
 }
 
@@ -296,7 +293,6 @@ func autoMigrateSegmentedEdgeConfig(_ context.Context, old v13.SegmentedEdgeConf
 
 func autoMigrateLabelConfig(_ context.Context, old v13.LabelConfig) (LabelConfig, error) {
 	return LabelConfig{
-		Level:         old.Level,
 		Direction:     old.Direction,
 		MaxInlineSize: old.MaxInlineSize,
 		Align:         old.Align,

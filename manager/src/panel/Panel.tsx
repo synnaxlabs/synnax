@@ -62,8 +62,8 @@ const Update = (): ReactElement | null => {
 const Move = (): ReactElement | null => {
   const core = Native.useCore();
   const { move } = core;
-  if (move?.phase === "failed" && !Core.isCopyCanceled(move))
-    return <Process failure={Core.describeMoveFailure(move)} />;
+  if (move?.phase === "failed")
+    return <Process failure={Core.describeFailure({ type: "move" })} />;
   if (move == null || !Core.isMoving(core)) return null;
   return <Process progress={Core.measureMove(move)} />;
 };
@@ -141,7 +141,7 @@ const Actions = (): ReactElement | null => {
   } as const;
   switch (condition) {
     case "running":
-      if (!Core.isSetupLeft(core) || Core.awaitsOlder(core)) return null;
+      if (!Core.isSetupLeft(core)) return null;
       return (
         <Flex.Box x className={CSS.BE("panel", "actions")}>
           <Button.Button

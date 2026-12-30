@@ -12,7 +12,6 @@ import type { Status } from "@synnaxlabs/lyra/status";
 import { strings, type TimeStamp, url } from "@synnaxlabs/x";
 
 import { isMoving } from "@/core/move";
-import { awaitsOlder, isPasswordShared } from "@/core/older";
 import {
   type Condition,
   isDiskFull,
@@ -163,11 +162,6 @@ const describeReason = (snapshot: Snapshot): Reason => {
   switch (condition) {
     case "running":
       if (!isSetupLeft(snapshot)) return { reason: "", detail: "" };
-      if (isPasswordShared(snapshot))
-        return {
-          reason: "One step left: choose a password",
-          detail: `One step left: the user \`${state?.setup?.username}\` still has the password that every older Core started with. Choose a new one, and use it in your scripts too.`,
-        };
       return {
         reason: "One step left: finish the setup",
         detail: `One step left: choose a password for the user \`${state?.setup?.username}\`. Then the Console opens in your browser, where you log in and add your license.`,
@@ -196,7 +190,7 @@ const describeReason = (snapshot: Snapshot): Reason => {
       return {
         reason: "Nothing is recording",
         detail: isMoving(snapshot)
-          ? "Nothing records until someone starts the Core or the copy of its data is done."
+          ? "Nothing records until someone starts the Core or its data has moved."
           : "Nothing records until someone starts the Core.",
       };
     case "crashed": {
@@ -252,14 +246,6 @@ export const describe = (snapshot: Snapshot): Description => {
     // The panel shows the detail instead of a reason, because it says what to do.
     return { variant: "error", title: message, reason: "", detail };
   }
-  if (awaitsOlder(snapshot))
-    return {
-      variant: "loading",
-      title: "Copying data",
-      // The panel shows the progress instead of a reason.
-      reason: "",
-      detail: "Nothing records until the copy is done.",
-    };
   return {
     variant: VARIANTS[condition],
     title: describeTitle(snapshot),

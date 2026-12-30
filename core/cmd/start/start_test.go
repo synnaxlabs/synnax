@@ -421,31 +421,6 @@ var _ = Describe("Core", func() {
 		})
 	})
 
-	It("Should report the setup that is left also when its port is in use", func(
-		ctx SpecContext,
-	) {
-		held := DeferClose(MustSucceed(net.ListenTCP("tcp", nil)))
-		addr, ok := held.Addr().(*net.TCPAddr)
-		Expect(ok).To(BeTrue())
-		viper.Set(listener.FlagListen, fmt.Sprintf("127.0.0.1:%d", addr.Port))
-		viper.Set(start.FlagMem, false)
-		viper.Set(start.FlagUsername, "synnax")
-		viper.Set(start.FlagPassword, "")
-		dir := filepath.Join(GinkgoT().TempDir(), "state")
-		reporter := MustSucceed(installation.OpenReporter(installation.ReporterConfig{
-			Dir:      dir,
-			Version:  "0.63.0",
-			Data:     data,
-			Interval: time.Millisecond,
-		}))
-		err := newCore(start.CoreConfig{Reporter: reporter}).Run(ctx)
-		reporter.Close(exit.Cause(err))
-		Expect(installation.ReadState(dir)).To(HaveValue(And(
-			HaveField("Step", installation.StepPort),
-			HaveField("Setup", HaveValue(HaveField("Username", "synnax"))),
-		)))
-	}, SpecTimeout(startTimeout+time.Minute))
-
 	Describe("Stop", func() {
 		It("Should end a Run that starts after it", func(ctx SpecContext) {
 			viper.Set(start.FlagMem, false)

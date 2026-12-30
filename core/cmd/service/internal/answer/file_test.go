@@ -13,11 +13,8 @@ package answer_test
 
 import (
 	"bytes"
-	"context"
 	"encoding/binary"
 	"io"
-	"net"
-	"os"
 	"testing/iotest"
 	"time"
 
@@ -25,7 +22,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/answer"
 	"github.com/synnaxlabs/x/errors"
-	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -72,7 +68,7 @@ var _ = Describe("NewFile", func() {
 	DescribeTable("Should fail when the program stops early", func(src io.Reader) {
 		Expect(read(src)).To(And(
 			MatchError(io.ErrUnexpectedEOF),
-			MatchError(ContainSubstring("did not send all of it")),
+			MatchError(ContainSubstring("did not send the whole file")),
 		))
 	},
 		Entry("no bytes", bytes.NewReader(nil)),
@@ -89,73 +85,5 @@ var _ = Describe("NewFile", func() {
 	It("Should return the error of the connection", func() {
 		broken := errors.New("broken pipe")
 		Expect(read(iotest.ErrReader(broken))).To(MatchError(broken))
-	})
-})
-
-var _ = Describe("NewStream", func() {
-	// connect returns the end of the tool and the end of the command.
-	connect := func() (net.Conn, net.Conn) {
-		tool, command := net.Pipe()
-		return DeferClose(tool), DeferClose(command)
-	}
-
-	It("Should read bytes that come after a wait", func(ctx SpecContext) {
-		tool, command := connect()
-		stream := answer.NewStream(ctx, command, time.Minute)
-		content := make([]byte, 8)
-		done := make(chan error, 1)
-		go func() {
-			_, err := io.ReadFull(stream, content)
-			done <- err
-		}()
-		// The wait is longer than the step between two looks at the context.
-		Consistently(done, 1200*time.Millisecond).ShouldNot(Receive())
-		Expect(tool.Write([]byte("data"))).To(Equal(4))
-		Expect(tool.Write([]byte("base"))).To(Equal(4))
-		Eventually(done).Should(Receive(BeNil()))
-		Expect(content).To(BeEquivalentTo("database"))
-	})
-
-	It("Should fail when the first bytes take too long", func(ctx SpecContext) {
-		_, command := connect()
-		stream := answer.NewStream(ctx, command, 50*time.Millisecond)
-		Expect(stream.Read(make([]byte, 1))).Error().To(And(
-			MatchError(os.ErrDeadlineExceeded),
-			MatchError(ContainSubstring("did not send all of it")),
-		))
-	})
-
-	It("Should stop when its context ends", func(ctx SpecContext) {
-		_, command := connect()
-		ctx2, cancel := context.WithCancel(ctx)
-		stream := answer.NewStream(ctx2, command, time.Hour)
-		done := make(chan error, 1)
-		go func() {
-			_, err := stream.Read(make([]byte, 1))
-			done <- err
-		}()
-		Consistently(done, 50*time.Millisecond).ShouldNot(Receive())
-		cancel()
-		Eventually(done, 5*time.Second).Should(Receive(MatchError(context.Canceled)))
-	})
-
-	It("Should fail at the end of the connection", func(ctx SpecContext) {
-		stream := answer.NewStream(
-			ctx,
-			&connection{Reader: &bytes.Buffer{}},
-			time.Minute,
-		)
-		Expect(stream.Read(make([]byte, 1))).Error().
-			To(MatchError(io.ErrUnexpectedEOF))
-	})
-
-	It("Should return the error of the connection", func(ctx SpecContext) {
-		broken := errors.New("broken pipe")
-		stream := answer.NewStream(
-			ctx,
-			&connection{Reader: iotest.ErrReader(broken)},
-			time.Minute,
-		)
-		Expect(stream.Read(make([]byte, 1))).Error().To(MatchError(broken))
 	})
 })

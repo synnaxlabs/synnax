@@ -40,10 +40,7 @@ import (
 	kafkav0 "github.com/synnaxlabs/synnax/pkg/service/kafka/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
-	modbus "github.com/synnaxlabs/synnax/pkg/service/modbus/server"
-	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
-	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/sift"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -576,42 +573,18 @@ var _ = Describe("Check: the records that hold a retired index channel", func() 
 		Expect(got.Channels).To(ContainElement(HaveField("Channel", daqTime.Key())))
 	})
 
-	// storeDevice stores a Modbus server that binds the index, which no task names, and
-	// returns a function that returns the reads of the server.
-	storeDevice := func(ctx SpecContext) func(*service.Layer) []modbus.Read {
-		GinkgoHelper()
-		dev := modbustestutil.NewServer(rack.NewKey(1, 1))
-		dev.Reads = []modbus.Read{{
-			Location: modbus.Location{Variant: modbus.CoilLocation{Address: 1}},
-			Channel:  daqTime.Key(),
-		}}
-		Expect(gorp.WrapWriter[modbus.Key, *modbus.Server](n.DB).
-			Set(ctx, &dev)).To(Succeed())
-		return func(l *service.Layer) []modbus.Read {
-			GinkgoHelper()
-			var got modbus.Server
-			Expect(l.Modbus.Servers.NewRetrieve().
-				Where(modbus.MatchKeys(dev.Key)).
-				Entry(&got).
-				Exec(ctx, n.DB)).To(Succeed())
-			return got.Reads
-		}
-	}
+	It("Should keep the times that no data has when nothing uses the index", func(
+		ctx SpecContext,
+	) {
+		write(ctx, telem.NewSeriesSecondsTSV(5))
+		l := upgrade(ctx)
+		extra := at(ctx, l, "daq_time_extra")
+		Expect(extra).To(HaveLen(1))
+		expectTimes(ctx, l, extra[0].Key(), 5)
+	})
 
-	It("Should keep the times that no data has when only a device binds the index",
+	It("Should keep an index with samples that nothing uses and that times no data",
 		func(ctx SpecContext) {
-			write(ctx, telem.NewSeriesSecondsTSV(5))
-			reads := storeDevice(ctx)
-			l := upgrade(ctx)
-			Expect(reads(l)).To(BeEmpty())
-			extra := at(ctx, l, "daq_time_extra")
-			Expect(extra).To(HaveLen(1))
-			expectTimes(ctx, l, extra[0].Key(), 5)
-		})
-
-	It("Should keep an index with samples and no data that only a device binds",
-		func(ctx SpecContext) {
-			reads := storeDevice(ctx)
 			store(ctx, func(tx gorp.Tx) error {
 				w := old.Channel.NewWriter(tx)
 				if err := w.Delete(ctx, ai0.Key(), false); err != nil {
@@ -621,7 +594,6 @@ var _ = Describe("Check: the records that hold a retired index channel", func() 
 			})
 			l := start(ctx)
 			expectTimes(ctx, l, daqTime.Key(), 1, 2, 3, 4)
-			Expect(reads(l)).To(HaveExactElements(HaveField("Channel", daqTime.Key())))
 		})
 })
 

@@ -11,19 +11,18 @@
 
 #[cfg(target_os = "macos")]
 mod macos;
-mod older;
 #[cfg(windows)]
 mod windows;
 
 #[cfg(target_os = "macos")]
 pub use macos::{
-    change, find_data, is_file_vault_on, is_firewall_open, observe, process_start, reveal, show,
+    change, is_file_vault_on, is_firewall_open, observe, process_start, reveal, show,
     show_settings, state_dir,
 };
 #[cfg(windows)]
 pub use windows::{
-    change, find_data, is_file_vault_on, is_firewall_open, is_taskbar_light, observe,
-    process_start, reveal, show, show_settings, state_dir,
+    change, is_file_vault_on, is_firewall_open, is_taskbar_light, observe, process_start, reveal,
+    show, show_settings, state_dir,
 };
 
 use std::fs::File;
@@ -31,9 +30,6 @@ use std::io::{Cursor, Read, Write};
 use std::path::PathBuf;
 
 use crate::snapshot::Change;
-
-/// The command that looks for the data of older Cores.
-const FIND: &str = "service find-data";
 
 /// Why the system did not make a change.
 #[derive(Debug)]
@@ -95,7 +91,7 @@ impl Content {
 }
 
 /// Returns what the change sends from `input`. None for a change that sends nothing.
-fn open_content(change: &Change, input: Input) -> Result<Option<Content>, Refusal> {
+fn open_content(change: Change, input: Input) -> Result<Option<Content>, Refusal> {
     let missing = |what: &str| Refusal::Failed(format!("no {what} is given"));
     Ok(Some(match change {
         Change::UpdateFile { .. } => {
@@ -174,10 +170,6 @@ pub mod testutil {
         changes.extend([
             Change::Move,
             Change::CancelMove,
-            Change::UseData {
-                path: "/older".into(),
-                stop: true,
-            },
             Change::Log,
             Change::SupportFile,
             Change::Update {
@@ -195,7 +187,6 @@ pub mod testutil {
             Change::RetryUpdate,
             Change::GoBack,
             Change::Setup,
-            Change::KeepPassword,
             #[cfg(target_os = "macos")]
             Change::Uninstall,
         ]);
@@ -229,7 +220,7 @@ mod tests {
         let path = std::env::temp_dir().join(format!("synnax-content-{}", std::process::id()));
         std::fs::write(&path, "a Core").unwrap();
         let update = Change::UpdateFile { when_idle: false };
-        let content = open_content(&update, give_file(&path)).unwrap().unwrap();
+        let content = open_content(update, give_file(&path)).unwrap().unwrap();
         assert_eq!(content.size, [0, 0, 0, 0, 0, 0, 0, 6]);
         // The command reads no more than the size that it got.
         std::fs::write(&path, "a Core that grew").unwrap();
@@ -237,13 +228,13 @@ mod tests {
         content.send(&mut sent).unwrap();
         assert_eq!(sent, b"a Core");
         assert!(
-            open_content(&Change::GoBack, give_file(&path))
+            open_content(Change::GoBack, give_file(&path))
                 .unwrap()
                 .is_none()
         );
         std::fs::remove_file(&path).unwrap();
         for input in [give_file(&path), Input::default()] {
-            assert!(open_content(&update, input).is_err());
+            assert!(open_content(update, input).is_err());
         }
     }
 
@@ -259,7 +250,7 @@ mod tests {
                 ..Input::default()
             };
             for (change, input) in [(Change::Setup, password), (Change::Move, folder)] {
-                let content = open_content(&change, input).unwrap().unwrap();
+                let content = open_content(change, input).unwrap().unwrap();
                 assert_eq!(content.size, [0, 0, 0, 0, 0, 0, 0, size]);
                 let mut sent = Vec::new();
                 content.send(&mut sent).unwrap();
@@ -267,7 +258,7 @@ mod tests {
             }
         }
         for change in [Change::Setup, Change::Move] {
-            assert!(open_content(&change, Input::default()).is_err());
+            assert!(open_content(change, Input::default()).is_err());
         }
     }
 

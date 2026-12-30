@@ -16,7 +16,6 @@ import { Core } from "@/core";
 import { CSS } from "@/css";
 import { Native } from "@/native";
 import { Home } from "@/window/Home";
-import { Older } from "@/window/Older";
 import { Question } from "@/window/Question";
 import { Settings } from "@/window/Settings";
 import { TitleBar } from "@/window/TitleBar";
@@ -29,9 +28,6 @@ export const Window = (): ReactElement => {
   // What the person changed on the page with the settings, or null while it is closed.
   // It stays when the panel asks a question in the meantime.
   const [edits, setEdits] = useState<Core.Settings | null>(null);
-  // Who opened the page with the data of an older Core: the first setup, or the person.
-  // It is null until one does, and "closed" once the person goes on without the data.
-  const [older, setOlder] = useState<"setup" | "person" | "closed" | null>(null);
   useEffect(() => bridge.watchQuestion(setQuestion), [bridge]);
   // A question that lost its reason must not come back when the reason does.
   if (question != null && !Core.canAsk(question, core)) setQuestion(null);
@@ -45,13 +41,6 @@ export const Window = (): ReactElement => {
     Core.isSaved(used, edits)
   )
     setEdits({});
-  // The page stays while a Core whose port is taken tries to start again. A copy that
-  // failed brings it back.
-  if (older == null && Core.offersOlder(core)) setOlder("setup");
-  if (older != null && Core.isMoving(core)) setOlder(null);
-  // Somebody else can end the setup, and the Core then has something to lose.
-  const settled = core.condition === "running" && !Core.isNew(core);
-  if (older === "setup" && settled) setOlder("closed");
   return (
     <Flex.Box y empty className={CSS.B("window")}>
       <TitleBar />
@@ -59,14 +48,8 @@ export const Window = (): ReactElement => {
         <Question key={question} question={question} close={() => setQuestion(null)} />
       ) : edits != null ? (
         <Settings edits={edits} onEdit={setEdits} close={() => setEdits(null)} />
-      ) : older === "setup" || older === "person" ? (
-        <Older key={older} first={older === "setup"} close={() => setOlder("closed")} />
       ) : (
-        <Home
-          onAsk={setQuestion}
-          onOlder={() => setOlder("person")}
-          onSettings={() => setEdits({})}
-        />
+        <Home onAsk={setQuestion} onSettings={() => setEdits({})} />
       )}
     </Flex.Box>
   );

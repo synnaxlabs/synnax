@@ -47,11 +47,11 @@ describe("snapshot", () => {
   });
 
   it.each<[Core.Condition, installation.Setup | undefined, boolean]>([
-    ["running", { username: "synnax", shared: false }, true],
+    ["running", { username: "synnax" }, true],
     ["running", undefined, false],
     // A Core that does not serve cannot take a password.
-    ["stopped", { username: "synnax", shared: false }, false],
-    ["updating", { username: "synnax", shared: false }, false],
+    ["stopped", { username: "synnax" }, false],
+    ["updating", { username: "synnax" }, false],
   ])(
     "should tell if a Core that is %s with %o needs a setup",
     (condition, setup, left) => {
@@ -72,8 +72,6 @@ describe("snapshot", () => {
       { type: "set", port: 9091 },
       { type: "set", consoleUpdates: true },
       { type: "move" },
-      { type: "use_data", path: "/Users/ana/synnax-data", stop: true },
-      { type: "cancel_move" },
       { type: "update", version: "0.64.0", whenIdle: true },
       { type: "update_file", whenIdle: false },
       { type: "resume_update" },
@@ -81,7 +79,6 @@ describe("snapshot", () => {
       { type: "retry_update" },
       { type: "go_back" },
       { type: "setup" },
-      { type: "keep_password" },
       { type: "uninstall" },
     ];
     for (const change of changes)

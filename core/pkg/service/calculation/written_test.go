@@ -55,9 +55,7 @@ var _ = Describe("Written", func() {
 
 	It("Should return each channel that a calculation writes", func(ctx SpecContext) {
 		input := virtual()
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channels.NewWriter(tx).Create(ctx, &input)
-		})).To(Succeed())
+		Create(ctx, db, channels, &input)
 		var first, second channel.Channel
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			_, first = createOutput(ctx, tx, "return 1")

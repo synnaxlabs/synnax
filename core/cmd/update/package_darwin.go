@@ -28,8 +28,7 @@ const packageTimeout = 8 * time.Minute
 
 // customize adds the command that the installer package of macOS starts.
 func customize(group *cobra.Command) {
-	var window bool
-	cmd := &cobra.Command{
+	group.AddCommand(&cobra.Command{
 		Use:    "from-package",
 		Short:  "Update the Core service to this Core, for the macOS installer package",
 		Args:   cobra.NoArgs,
@@ -59,22 +58,11 @@ func customize(group *cobra.Command) {
 			ctx, cancel := context.WithTimeout(c.Context(), packageTimeout)
 			defer cancel()
 			err = u.HandOver(ctx, service.RequestResume)
-			if !errors.Is(err, updater.ErrNotWaiting) {
-				return err
-			}
-			// The service has this version already, but it can be stopped.
-			if err = service.Launch(c.Context(), w); err != nil && window {
-				c.PrintErrln("Warning:", err)
-				return nil
+			if errors.Is(err, updater.ErrNotWaiting) {
+				// The service has this version already, but it can be stopped.
+				return service.Launch(c.Context(), w)
 			}
 			return err
 		},
-	}
-	cmd.Flags().BoolVar(
-		&window,
-		"window",
-		false,
-		"Leave a Core that does not start to the management tool, which opens next",
-	)
-	group.AddCommand(cmd)
+	})
 }

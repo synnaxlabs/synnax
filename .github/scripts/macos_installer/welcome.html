@@ -31,9 +31,15 @@
             records.
         </p>
         <p>
-            If you have a Core that you start by hand, this does not change it or its
-            data. After the install, Synnax Core Manager offers to copy that data to the
-            installed Core.
+            Do you start a Core in Terminal on this Mac? Stop it first, because only one
+            Core can use port 9090. When its settings are in
+            <code>/usr/local/synnax/config.yaml</code>, the new Core uses them and a
+            copy of its data. Without that file, it starts with no data, and you can
+            <a
+                href="https://docs.synnaxlabs.com/reference/enterprise/service?platform=macOS#keep-the-data-of-a-core-that-you-started-in-a-terminal"
+                >copy the old data yourself</a
+            >. The old data folder does not change. If you uninstalled Synnax Core
+            before, this installs it again with the settings and the data it had.
         </p>
     </body>
 </html>

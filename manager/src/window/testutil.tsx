@@ -19,7 +19,6 @@ import { Window } from "@/window";
 export const renderWindow = (
   snapshot: Core.Snapshot,
   platform?: Native.Bridge["platform"],
-  overrides?: Partial<Native.Bridge>,
 ) => {
   let setCore: (snapshot: Core.Snapshot) => void = () => {};
   let ask: (question: Core.Question) => void = () => {};
@@ -41,7 +40,6 @@ export const renderWindow = (
   const bridge = pretend(snapshot, {
     ...spies,
     ...(platform != null && { platform }),
-    ...overrides,
     watchCore: (onChange) => {
       setCore = onChange;
       onChange(snapshot);

@@ -12,10 +12,8 @@
 package answer
 
 import (
-	"context"
 	"encoding/binary"
 	"io"
-	"os"
 	"time"
 
 	"github.com/synnaxlabs/x/errors"
@@ -91,55 +89,8 @@ func (f *file) read(p []byte) (int, error) {
 		return 0, err
 	}
 	n, err := f.src.Read(p)
-	return n, sendError(err)
-}
-
-// stream reads bytes that come over hours from src.
-type stream struct {
-	ctx context.Context
-	src source
-	// limit is how long the next read can take.
-	limit time.Duration
-}
-
-// NewStream returns the bytes that the program at the other end of src sends, without a
-// size before them. The first ones can take as long as first, and each later read has
-// 30 seconds. A read returns the error of ctx at most a second after ctx ends. It
-// returns io.ErrUnexpectedEOF at the end of src, so the content must tell its own end.
-func NewStream(ctx context.Context, src source, first time.Duration) io.Reader {
-	return &stream{ctx: ctx, src: src, limit: first}
-}
-
-// Read implements io.Reader.
-func (s *stream) Read(p []byte) (int, error) {
-	for end := time.Now().Add(s.limit); ; {
-		if err := s.ctx.Err(); err != nil {
-			return 0, err
-		}
-		// A step that is over also ends a read that the context must stop.
-		step := time.Now().Add(time.Second)
-		if end.Before(step) {
-			step = end
-		}
-		if err := s.src.SetReadDeadline(step); err != nil {
-			return 0, err
-		}
-		n, err := s.src.Read(p)
-		if n > 0 {
-			s.limit = readTimeout
-			return n, nil
-		}
-		if errors.Is(err, os.ErrDeadlineExceeded) && time.Now().Before(end) {
-			continue
-		}
-		return 0, sendError(err)
-	}
-}
-
-// sendError returns the error of a program that sends less than it must.
-func sendError(err error) error {
 	if errors.Is(err, io.EOF) {
 		err = io.ErrUnexpectedEOF
 	}
-	return errors.Wrap(err, "the management tool did not send all of it")
+	return n, errors.Wrap(err, "the management tool did not send the whole file")
 }

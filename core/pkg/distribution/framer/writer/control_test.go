@@ -165,6 +165,11 @@ var _ = Describe("Control", func() {
 	}
 	AfterEach(func() { taken() })
 
+	nothing := func(*writer.Writer) error { return nil }
+	writeFill := func(w *writer.Writer) error {
+		_, err := w.Write(clockedFrame(w, channel.Keys{s1}, 1, 2))
+		return err
+	}
 	at := func(auths ...control.Authority) []control.Authority { return auths }
 	open := func(name string, auths []control.Authority, keys ...channel.Key) controlStep {
 		return controlStep{text: "open " + name, call: func(ctx context.Context) {
@@ -644,6 +649,51 @@ var _ = Describe("Control", func() {
 			Expect(next.Write(clockedFrame(next, channel.Keys{s1}, 20))).To(BeTrue())
 		})
 	})
+
+	DescribeTable(
+		"Should let control move, and the next holder store, while a session "+
+			"that only persists on the channel waits for the disk",
+		func(ctx SpecContext, before, held func(*writer.Writer) error, match Match) {
+			low := openWriter(ctx, controlConfig("low", 2, s1))
+			high := openWriter(ctx, controlConfig("high", 1, s1))
+			cfg := autoCommits(controlConfig("fill", 255, s1), telem.TimeSpanMax)
+			cfg.Mode, cfg.Start = writer.ModePersistOnly, telem.SecondTS
+			fill := openWriter(ctx, cfg)
+			Expect(before(fill)).To(Succeed())
+			taken()
+			gate := disk.Hold(match)
+			ended := make(chan error, 1)
+			go func() { ended <- held(fill) }()
+			Eventually(ctx, gate.Held).Should(BeClosed())
+			// The calls of the other writers do not wait at the gate.
+			gate.Stop()
+			moved := make(chan struct{})
+			go func() {
+				defer GinkgoRecover()
+				defer close(moved)
+				Expect(high.SetAuthority(writer.Config{
+					Keys:        channel.Keys{s1},
+					Authorities: at(3),
+				})).To(Succeed())
+				Expect(
+					high.Write(clockedFrame(high, channel.Keys{s1}, 10)),
+				).To(BeTrue())
+				_, authorized := MustSucceed2(high.Commit())
+				Expect(authorized).To(BeTrue())
+			}()
+			Eventually(ctx, moved).Should(BeClosed())
+			Expect(ended).ToNot(Receive())
+			Expect(taken()).To(Equal([][]string{{"s1 low@2 -> high@3"}}))
+			gate.Release()
+			Expect(receive(ctx, ended)).To(Succeed())
+			Expect(fill.Close()).To(Succeed())
+			Expect(low.Write(clockedFrame(low, channel.Keys{s1}, 11))).To(BeFalse())
+			Expect(db.values(ctx, telem.TimeRangeMax, uint32(s1))).
+				To(Equal([]int64{1, 2, 10}))
+		},
+		Entry("in a write", nothing, writeFill, dataCalls(s1, OpWrite, OpWriteAt)),
+		Entry("in its close", writeFill, (*writer.Writer).Close, dataSync(s1)),
+	)
 
 	Describe("Closes that persist in Cesium", func() {
 		// closeHeld closes a, a writer with auto commits on s1, and returns once the

@@ -174,11 +174,6 @@ export interface GoBack extends z.infer<typeof goBackZ> {}
 const setupZSchema = z.object({
   /** username is the username of the user that needs a password. */
   username: z.string(),
-  /**
-   * shared is whether the user still has the password that every Core up to 0.62 had,
-   * in place of one that this Core made. A person can keep that password.
-   */
-  shared: z.boolean().default(false),
 });
 type SetupZSchema = typeof setupZSchema;
 export interface SetupZ extends SetupZSchema {}
@@ -268,7 +263,7 @@ export interface UpdateZ extends UpdateZSchema {}
 export const updateZ: UpdateZ = updateZSchema;
 export interface Update extends z.infer<typeof updateZ> {}
 const moveZSchema = z.object({
-  /** from is the folder that the Core used before the move. */
+  /** from is the folder that held the data before the move. */
   from: z.string(),
   /** to is the new folder of the data. */
   to: z.string(),
@@ -284,49 +279,14 @@ const moveZSchema = z.object({
   started: telem.timeStampZ,
   /** updated is when that process last wrote this move. */
   updated: telem.timeStampZ,
-  /**
-   * error is why the move failed. The Core then uses the old folder. It is not there
-   * when an administrator canceled the copy of the data of an older Core.
-   */
+  /** error is why the move failed. The Core then uses the old folder. */
   error: z.string().optional(),
-  /**
-   * older is whether the new folder gets a copy of the data of an older Core, which a
-   * person started by hand, in place of the data in the old folder.
-   */
-  older: z.boolean().default(false),
 });
 type MoveZSchema = typeof moveZSchema;
 export interface MoveZ extends MoveZSchema {}
-/** Move is the last move of an installed Core to another folder of data. */
+/** Move is the last move of the data of an installed Core to another folder. */
 export const moveZ: MoveZ = moveZSchema;
 export interface Move extends z.infer<typeof moveZ> {}
-const olderDataZSchema = z.object({
-  /** path is the absolute path of the folder. */
-  path: z.string(),
-  /**
-   * size is how much the folder holds. It is absent when the search could not read all
-   * of it in time.
-   */
-  size: telem.sizeZ.optional(),
-  /** written is when a Core last wrote to the folder. */
-  written: telem.timeStampZ,
-  /** running is whether a Core works with the folder now. */
-  running: z.boolean(),
-  /**
-   * listen is where the Core of the folder listens, as a Core that runs or a config
-   * file says. It is absent when neither names the folder, so nobody knows the settings
-   * of its Core.
-   */
-  listen: z.string().optional(),
-});
-type OlderDataZSchema = typeof olderDataZSchema;
-export interface OlderDataZ extends OlderDataZSchema {}
-/**
- * OlderData is a folder with the data of a Core that a person started by hand, not of
- * the installed Core.
- */
-export const olderDataZ: OlderDataZ = olderDataZSchema;
-export interface OlderData extends z.infer<typeof olderDataZ> {}
 const logEntryZSchema = z.object({
   /** time is when the Core wrote the entry. */
   time: telem.timeStampZ,
@@ -622,7 +582,7 @@ const stateZSchema = z.object({
   ca: authorityZ.optional(),
   /**
    * setup is the first setup, while the password that the Core made at its first start
-   * still logs in, or the shared one in data of a Core up to 0.62.
+   * still logs in.
    */
   setup: setupZ.optional(),
   /**

@@ -8,8 +8,7 @@
 // included in the file licenses/APL.txt.
 
 // Package setup finishes the first setup of an installed Core: it replaces the password
-// that the Core made at its first start, or the shared one that came with the data of
-// an older Core, with one that a person chose.
+// that the Core made at its first start with one that a person chose.
 package setup
 
 import (
@@ -29,7 +28,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
-	"github.com/synnaxlabs/synnax/pkg/service/setup"
 	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
@@ -83,7 +81,8 @@ type Config struct {
 	//
 	// [REQUIRED]
 	StateDir string
-	// DataDir is the data folder of the Core. It holds the file with the old password.
+	// DataDir is the data folder of the Core. It holds the file with the password that
+	// the Core made.
 	//
 	// [REQUIRED]
 	DataDir string
@@ -125,9 +124,10 @@ func ReadConfig(path, stateDir string) (Config, error) {
 	}, nil
 }
 
-// Finish replaces the old password with the one that ask returns. It calls ask only
-// when a password is left to replace. It logs in to the Core with the old password,
-// sets the new one through the API, and deletes the file with the old one.
+// Finish replaces the password that the Core made with the one that ask returns. It
+// calls ask only when a password is left to replace. It logs in to the Core with the
+// old password, sets the new one through the API, and deletes the file with the old
+// one.
 //
 // A Finish that stops after it set the password leaves the file. The next Finish with
 // the same password deletes it. When someone set another password first, Finish changes
@@ -161,7 +161,9 @@ func Finish(
 		return err
 	}
 	if password == string(made) {
-		return validate.Errorf("Choose a password that is not the old one.")
+		return validate.Errorf(
+			"Choose a password that is not the one that the Core made.",
+		)
 	}
 	open, err := c.replace(ctx, cfg.Username, string(made), password)
 	// A new password also ends each session that the old one opened.
@@ -185,28 +187,6 @@ func Finish(
 			"set the password, but failed to log out",
 		),
 	)
-}
-
-// Keep ends the first setup of a user that still has the shared password, and keeps
-// that password. It does nothing when nothing is left to set up. It returns a
-// validation error for a password that the Core made, because the file that Keep
-// deletes can be the only place that has it.
-func Keep(cfg Config) (err error) {
-	data, err := os.OpenRoot(cfg.DataDir)
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Combine(err, data.Close()) }()
-	old, err := data.ReadFile(start.RootPasswordFilename)
-	if err != nil {
-		return errors.Skip(err, fs.ErrNotExist)
-	}
-	if string(old) != setup.SharedPassword {
-		return validate.Errorf(
-			"The Core made the password of the user %s. Choose another.", cfg.Username,
-		)
-	}
-	return data.Remove(start.RootPasswordFilename)
 }
 
 func errDone(username string) error {

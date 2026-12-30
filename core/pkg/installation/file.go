@@ -41,25 +41,14 @@ func ReadState(dir string) (*State, error) { return read[State](dir, stateFile) 
 // in the state folder dir, for a Core that does not run. A Core that runs writes its
 // state itself, so WriteConsoleUpdates then changes nothing.
 func WriteConsoleUpdates(dir string, on bool) error {
-	return changeLast(dir, func(s *State) { s.ConsoleUpdates = on })
-}
-
-// RemoveSetup removes the first setup from the last state in the state folder dir, as
-// WriteConsoleUpdates changes a setting.
-func RemoveSetup(dir string) error {
-	return changeLast(dir, func(s *State) { s.Setup = nil })
-}
-
-// changeLast changes the last state in the state folder dir when no Core runs.
-func changeLast(dir string, change func(*State)) error {
 	s, err := ReadState(dir)
-	if err != nil || s == nil {
+	if err != nil || s == nil || s.ConsoleUpdates == on {
 		return err
 	}
 	if live, err := s.Live(); err != nil || live {
 		return err
 	}
-	change(s)
+	s.ConsoleUpdates = on
 	return secureAndWrite(dir, stateFile, *s)
 }
 

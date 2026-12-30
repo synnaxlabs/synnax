@@ -50,7 +50,7 @@ use windows::Win32::UI::WindowsAndMessaging::{SHOW_WINDOW_CMD, SW_HIDE, SW_SHOWN
 use windows::core::{HSTRING, PCWSTR, PWSTR, w};
 use windows_registry::CURRENT_USER;
 
-use super::{Answer, Content, FIND, Input, Refusal, older, open_content, read_answer};
+use super::{Answer, Content, Input, Refusal, open_content, read_answer};
 use crate::snapshot::{Change, Observation, Report, Service};
 
 const NAME: PCWSTR = w!("SynnaxCore");
@@ -237,31 +237,28 @@ fn program_of(command: &str) -> &str {
 
 /// Makes the change, and returns the data that the Core answers. It blocks until the
 /// change is done, and asks for an administrator first when the change needs one.
-pub fn change(change: &Change, held: bool, input: Input) -> Answer {
-    if *change == Change::Start && !held {
+pub fn change(change: Change, held: bool, input: Input) -> Answer {
+    if change == Change::Start && !held {
         // SAFETY: The service has the right to start, and gets no arguments.
         return read_start(unsafe { StartServiceW(open(NAME, SERVICE_START)?.0, None) })
             .map(|()| Vec::new());
-    }
-    if let Change::UseData { path, stop } = change {
-        return use_data(&command(change), path, *stop);
     }
     let start = if needs_administrator(change) {
         // The Core is a console program, and its result comes through the pipe.
         |program: &str, arguments: &str| elevate(program, arguments, SW_HIDE)
     } else {
-        |program: &str, arguments: &str| start(program, arguments, None)
+        start
     };
     run(start, &command(change), open_content(change, input)?)
 }
 
 /// Returns whether Windows asks for an administrator before the change.
-fn needs_administrator(change: &Change) -> bool {
+fn needs_administrator(change: Change) -> bool {
     !matches!(change, Change::Restart | Change::Log | Change::SupportFile)
 }
 
 /// Returns the `synnax` command that makes the change.
-fn command(change: &Change) -> String {
+fn command(change: Change) -> String {
     match change {
         Change::Start => "service start".to_owned(),
         Change::Stop => "service stop --hold".to_owned(),
@@ -269,16 +266,15 @@ fn command(change: &Change) -> String {
         Change::Set(settings) => format!("service set {settings}"),
         Change::Move => "service move".to_owned(),
         Change::CancelMove => "service move --cancel".to_owned(),
-        Change::UseData { .. } => "service use-data".to_owned(),
         Change::Log => "service log".to_owned(),
         Change::SupportFile => "service support-file".to_owned(),
         Change::Update { version, when_idle } => {
-            format!("update {version}{}", when_idle_flag(*when_idle))
+            format!("update {version}{}", when_idle_flag(when_idle))
         }
         // The pipe of the answer also carries the file, the folder of a move, and the
         // password of a setup.
         Change::UpdateFile { when_idle } => {
-            format!("update --file -{}", when_idle_flag(*when_idle))
+            format!("update --file -{}", when_idle_flag(when_idle))
         }
         Change::ResumeUpdate => "update resume".to_owned(),
         Change::CancelUpdate => "update cancel".to_owned(),
@@ -286,7 +282,6 @@ fn command(change: &Change) -> String {
         // The window asked what the command would ask.
         Change::GoBack => "update undo --yes".to_owned(),
         Change::Setup => "service setup".to_owned(),
-        Change::KeepPassword => "service keep-password".to_owned(),
     }
 }
 
@@ -308,60 +303,6 @@ fn read_start(answer: windows::core::Result<()>) -> Result<(), Refusal> {
     }
 }
 
-/// Looks for the data of older Cores that a person started by hand, and returns it as
-/// JSON. With a folder, it returns only what that folder holds.
-pub fn find_data(folder: Option<&Path>) -> Answer {
-    run(
-        |program, arguments| start(program, arguments, folder),
-        FIND,
-        None,
-    )
-}
-
-/// Lets the Core use the data of an older one: a command as an administrator reads what
-/// another one sends with the rights of this user.
-fn use_data(command: &str, path: &str, stop: bool) -> Answer {
-    let program = program(&open(NAME, SERVICE_QUERY_CONFIG)?)?;
-    let id = format!("{:032x}", random()?);
-    let pipe = open_pipe(&id, true)?;
-    let process = elevate(&program, &format!("{command} --answer {id}"), SW_HIDE)?;
-    send_older(pipe, &process, Path::new(&program), path, stop)
-}
-
-/// Lets `program` write the data of an older Core to the pipe, once `receiver` opened it,
-/// and returns the answer. The receiver can answer before it has all of the data.
-fn send_older(
-    mut pipe: File,
-    receiver: &OwnedHandle,
-    program: &Path,
-    path: &str,
-    stop: bool,
-) -> Answer {
-    let receiver = HANDLE(receiver.as_raw_handle());
-    if waits_for_open(&mut pipe, receiver) {
-        let sender = older::start(program, path, stop, pipe.try_clone()?.into())?;
-        if let Err(refusal) = older::wait(sender, || ends_within(receiver, 0)) {
-            // The receiver sees the end of the pipe, and removes what it has of the copy.
-            drop(pipe);
-            ends_within(receiver, INFINITE);
-            return Err(refusal);
-        }
-    }
-    read_result(&mut pipe, receiver)
-}
-
-/// Waits until the process opens the pipe. Returns false when the process closed it again
-/// or ended by then. The pipe can still hold its answer.
-fn waits_for_open(pipe: &mut File, process: HANDLE) -> bool {
-    // A write of nothing fails while no process has the pipe open.
-    while let Err(e) = pipe.write(&[]) {
-        if !is_listening(&e) || ends_within(process, OPEN_INTERVAL) {
-            return false;
-        }
-    }
-    true
-}
-
 /// Does a `synnax` command, whose process comes from `start`, and returns the answer that
 /// the command sends through a pipe. The same pipe gives it the content.
 fn run(
@@ -381,24 +322,18 @@ fn run(
     {
         eprintln!("failed to send the content: {e}");
     }
-    read_result(&mut pipe, handle)
-}
-
-/// Reads the answer that the process writes to the pipe, and waits for its end.
-fn read_result(pipe: &mut File, process: HANDLE) -> Answer {
-    let answer = read_pipe(pipe, || ends_within(process, OPEN_INTERVAL)).unwrap_or_else(|e| {
+    let answer = read_pipe(&mut pipe, || ends_within(handle, OPEN_INTERVAL)).unwrap_or_else(|e| {
         eprintln!("failed to read the answer: {e}");
         Vec::new()
     });
-    ends_within(process, INFINITE);
+    ends_within(handle, INFINITE);
     read_answer(&answer)
 }
 
-/// Starts a program with the rights of this user. `folder` is its last argument.
-fn start(program: &str, arguments: &str, folder: Option<&Path>) -> Result<OwnedHandle, Refusal> {
+/// Starts a program with the rights of this user.
+fn start(program: &str, arguments: &str) -> Result<OwnedHandle, Refusal> {
     let process = Command::new(program)
         .raw_arg(arguments)
-        .args(folder)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -645,15 +580,13 @@ mod tests {
         let contract = &contract()["windows"];
         assert_eq!(contract["state_folder"], state_dir().to_str().unwrap());
         assert_eq!(contract["pipe"], PIPE);
-        let reads = [FIND.to_owned(), older::SEND.to_owned()];
-        let commands: Vec<_> = changes().iter().map(command).chain(reads.clone()).collect();
+        let commands: Vec<_> = changes().into_iter().map(command).collect();
         assert_eq!(contract["commands"], serde_json::json!(commands));
         let user_commands: Vec<_> = changes()
-            .iter()
+            .into_iter()
             // Windows starts the service for this tool with no command.
-            .filter(|change| **change != Change::Start && !needs_administrator(change))
+            .filter(|change| *change != Change::Start && !needs_administrator(*change))
             .map(command)
-            .chain(reads)
             .collect();
         assert_eq!(contract["user_commands"], serde_json::json!(user_commands));
     }
@@ -663,12 +596,12 @@ mod tests {
         let id = format!("{:032x}", random().unwrap());
         let mut pipe = open_pipe(&id, false).unwrap();
         let program = std::env::var("ComSpec").unwrap();
-        let process = start(&program, &format!("/c echo ok>{PIPE}{id}"), None).unwrap();
+        let process = start(&program, &format!("/c echo ok>{PIPE}{id}")).unwrap();
         let handle = HANDLE(process.as_raw_handle());
         let answer = read_pipe(&mut pipe, || ends_within(handle, OPEN_INTERVAL)).unwrap();
         assert_eq!(answer, b"ok\r\n");
         assert!(ends_within(handle, INFINITE));
-        let Err(Refusal::Failed(reason)) = start(r"C:\missing\synnax.exe", "", None) else {
+        let Err(Refusal::Failed(reason)) = start(r"C:\missing\synnax.exe", "") else {
             panic!("a program that is not there does not start");
         };
         assert!(reason.starts_with(r"failed to start C:\missing\synnax.exe: "));
@@ -777,116 +710,6 @@ mod tests {
         send(&mut pipe, process, content(&data)).unwrap();
         assert!(command.join().unwrap() == want);
         assert_eq!(read_pipe(&mut pipe, || true).unwrap(), b"ok\n");
-    }
-
-    /// A folder with a `synnax` program that a batch file does.
-    struct Program(PathBuf);
-
-    impl Program {
-        fn new(script: &str) -> Self {
-            let folder = std::env::temp_dir().join(format!("synnax-{:032x}", random().unwrap()));
-            std::fs::create_dir(&folder).unwrap();
-            let script = script.replace('\n', "\r\n");
-            std::fs::write(
-                folder.join("synnax.bat"),
-                format!("@echo off\r\n{script}\r\n"),
-            )
-            .unwrap();
-            Self(folder)
-        }
-
-        fn path(&self) -> PathBuf {
-            self.0.join("synnax.bat")
-        }
-    }
-
-    impl Drop for Program {
-        fn drop(&mut self) {
-            std::fs::remove_dir_all(&self.0).unwrap();
-        }
-    }
-
-    /// Sends what `script` writes to a receiver, a PowerShell script that has the pipe in
-    /// `$pipe`. Returns what the person gets.
-    fn send_to(receiver: &str, script: &str) -> Answer {
-        let id = format!("{:032x}", random().unwrap());
-        let pipe = open_pipe(&id, true).unwrap();
-        let open = format!(
-            "$pipe = [IO.Pipes.NamedPipeClientStream]::new('.', 'synnax-core-{id}'); $pipe.Connect(); \
-             function Answer($text) {{ $line = [Text.Encoding]::ASCII.GetBytes($text + \"`n\"); \
-             $pipe.Write($line, 0, $line.Length); $pipe.Flush() }}; {receiver}"
-        );
-        let receiver = Command::new("powershell.exe")
-            .args(["-NoProfile", "-NonInteractive", "-Command", &open])
-            .spawn()
-            .unwrap();
-        let program = Program::new(script);
-        send_older(pipe, &receiver.into(), &program.path(), r"C:\my data", true)
-    }
-
-    #[test]
-    fn sends_older_data_and_then_reads_the_answer() {
-        // The receiver answers with what the command got as its arguments.
-        let receiver = "$text = ''; while (-not $text.EndsWith(\"`n\")) { $text += [char]$pipe.ReadByte() }; \
-                        Answer ('ok ' + ($text.Trim().Length + 1) + \"`n\" + $text.Trim())";
-        let answer = send_to(receiver, "echo %*").unwrap();
-        let answer = String::from_utf8(answer).unwrap();
-        assert_eq!(answer.trim(), r#"service send-data --stop "C:\my data""#);
-    }
-
-    #[test]
-    fn says_why_nothing_could_read_the_older_data() {
-        // The receiver ends once the pipe does.
-        let receiver = "while ($pipe.ReadByte() -ge 0) {}";
-        let answer = send_to(
-            receiver,
-            "echo part\necho no right to open the folder>&2\nexit 1",
-        );
-        let Err(Refusal::Failed(reason)) = answer else {
-            panic!("{answer:?} is a failure");
-        };
-        assert_eq!(reason, "no right to open the folder");
-    }
-
-    #[test]
-    fn ends_the_command_when_the_core_refuses_the_older_data() {
-        // The command would wait for an older Core that does not stop.
-        let started = std::time::Instant::now();
-        let answer = send_to("Answer 'an update goes on'", ":wait\ngoto wait");
-        assert!(started.elapsed() < Duration::from_secs(50));
-        let Err(Refusal::Failed(reason)) = answer else {
-            panic!("{answer:?} is a failure");
-        };
-        assert_eq!(reason, "an update goes on");
-    }
-
-    #[test]
-    fn does_not_send_older_data_to_a_command_that_ended() {
-        for (said, want) in [
-            (None, "the Core service gave no answer"),
-            // The command can refuse and close the pipe before the tool looks at it.
-            (Some("an update goes on\n"), "an update goes on"),
-        ] {
-            let id = format!("{:032x}", random().unwrap());
-            let pipe = open_pipe(&id, true).unwrap();
-            if let Some(said) = said {
-                let mut command = std::fs::OpenOptions::new()
-                    .write(true)
-                    .open(format!("{PIPE}{id}"))
-                    .unwrap();
-                command.write_all(said.as_bytes()).unwrap();
-            }
-            let receiver = Command::new("cmd.exe")
-                .args(["/c", "exit"])
-                .spawn()
-                .unwrap();
-            let missing = Path::new(r"C:\missing\synnax.exe");
-            let answer = send_older(pipe, &receiver.into(), missing, r"C:\data", false);
-            let Err(Refusal::Failed(reason)) = answer else {
-                panic!("{answer:?} is a failure");
-            };
-            assert_eq!(reason, want);
-        }
     }
 
     #[test]

@@ -338,9 +338,7 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 	}
 }
 
-// SecretsKeyFilename is the file in the data folder with the key that encrypts stored
-// secrets.
-const SecretsKeyFilename = "secrets.key"
+const secretsKeyFilename = "secrets.key"
 
 // RootPasswordFilename is the file in the data folder that gets the password that a new
 // Core makes for the root user.
@@ -361,7 +359,7 @@ func (c CoreConfig) resolveSecretsKey() (secret.EncryptionKey, error) {
 	}
 	return secret.LoadEncryptionKey(
 		c.Instrumentation,
-		filepath.Join(c.dataPath, SecretsKeyFilename),
+		filepath.Join(c.dataPath, secretsKeyFilename),
 	)
 }
 
@@ -567,14 +565,28 @@ func (b *boot) prepare() (err error) {
 
 	// The first run on a large data folder takes time, so the lines above come first.
 	restrictDataDir(b.cfg)
+	if *b.cfg.autoCert || !*b.cfg.insecure {
+		if err = cmdcert.CheckDir(b.cfg.certFactoryConfig.LoaderConfig); err != nil {
+			return err
+		}
+	}
+	if *b.cfg.autoCert {
+		if err = cmdcert.GenerateAuto(b.cfg.certFactoryConfig); err != nil {
+			return errors.Wrap(err, "failed to generate auto certs")
+		}
+	}
+
 	// The data stored on the Core is sensitive, so restrict the permission mask.
 	DisablePermissionBits()
 
-	var listeners []listener.Listener
-	if b.security, listeners, err = b.cfg.openSecurity(); err != nil {
-		return err
+	b.security, err = security.NewProvider(security.ProviderConfig{
+		LoaderConfig: b.cfg.certFactoryConfig.LoaderConfig,
+		Insecure:     b.cfg.insecure,
+		KeyExchange:  b.cfg.keyExchange,
+	})
+	if err != nil {
+		return errors.Mark(err, validate.ErrValidation)
 	}
-	b.addListeners(listeners)
 
 	if b.cfg.secretsDir != "" {
 		if b.cfg.secretsDir, err = filepath.Abs(b.cfg.secretsDir); err != nil {
@@ -582,6 +594,9 @@ func (b *boot) prepare() (err error) {
 		}
 	}
 
+	if err = b.resolveListeners(); err != nil {
+		return err
+	}
 	if !*b.cfg.insecure {
 		if b.ca, err = cert.NewLoader(
 			b.cfg.certFactoryConfig.LoaderConfig,
@@ -593,41 +608,16 @@ func (b *boot) prepare() (err error) {
 	return b.openWorkDir()
 }
 
-// openSecurity loads the certificates of the Core, and makes the ones that it can. It
-// returns an error when the Core cannot serve a listener with them.
-func (c CoreConfig) openSecurity() (security.Provider, []listener.Listener, error) {
-	if *c.autoCert || !*c.insecure {
-		if err := cmdcert.CheckDir(c.certFactoryConfig.LoaderConfig); err != nil {
-			return nil, nil, err
-		}
-	}
-	if *c.autoCert {
-		if err := cmdcert.GenerateAuto(c.certFactoryConfig); err != nil {
-			return nil, nil, errors.Wrap(err, "failed to generate auto certs")
-		}
-	}
-
-	provider, err := security.NewProvider(security.ProviderConfig{
-		LoaderConfig: c.certFactoryConfig.LoaderConfig,
-		Insecure:     c.insecure,
-		KeyExchange:  c.keyExchange,
-	})
-	if err != nil {
-		return nil, nil, errors.Mark(err, validate.ErrValidation)
-	}
-	listeners, err := c.listeners.Resolve(
-		provider,
-		c.certFactoryConfig,
-		*c.insecure,
-		c.driverEnabled(),
+func (b *boot) resolveListeners() error {
+	listeners, err := b.cfg.listeners.Resolve(
+		b.security,
+		b.cfg.certFactoryConfig,
+		*b.cfg.insecure,
+		b.cfg.driverEnabled(),
 	)
 	if err != nil {
-		return nil, nil, err
+		return err
 	}
-	return provider, listeners, nil
-}
-
-func (b *boot) addListeners(listeners []listener.Listener) {
 	b.listeners = make([]server.Listener, len(listeners))
 	for i, l := range listeners {
 		b.listeners[i] = l.Listener
@@ -641,6 +631,7 @@ func (b *boot) addListeners(listeners []listener.Listener) {
 			)
 		}
 	}
+	return nil
 }
 
 func (b *boot) openWorkDir() error {
@@ -865,13 +856,9 @@ func (b *boot) startReporters(ctx context.Context) {
 	b.lifetimes.Go(ctx, "activity", func(ctx context.Context) error {
 		return b.service.Activity.Watch(ctx, b.cfg.Reporter.Activities)
 	}, nil)
-	// A person must see the setup that is left also when the Core stops at its port.
-	looked, look := context.WithCancel(ctx)
 	b.lifetimes.Go(ctx, "setup", func(ctx context.Context) error {
-		defer look()
-		return b.service.Setup.Watch(ctx, b.cfg.Reporter.Setup, look)
+		return b.service.Setup.Watch(ctx, b.cfg.Reporter.Setup)
 	}, nil)
-	<-looked.Done()
 }
 
 // warnRefusals logs what the next release refuses. With FIPS mode from --fips or the

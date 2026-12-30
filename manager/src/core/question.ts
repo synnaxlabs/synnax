@@ -156,36 +156,3 @@ export const describeQuestion = (
     }
   }
 };
-
-/**
- * @param empty - Whether nobody used the Core yet, so nothing of it stays behind.
- * @returns the question before the Core uses the data, or null when nothing ends and
- * nothing stays behind.
- */
-export const describeOlderQuestion = (
-  { running, size }: installation.OlderData,
-  snapshot: Snapshot,
-  empty: boolean,
-): installation.Prompt | null => {
-  if (!running && empty) return null;
-  const data = snapshot.state?.data ?? "";
-  const interrupted = empty ? [] : listInterrupted(snapshot);
-  const sentences: string[] = [];
-  if (running) {
-    const all = size == null ? "the data" : `all ${size.toString("semantic")}`;
-    sentences.push(
-      `The older Core stops now, and what it records ends. This Core takes over once it has copied ${all}.`,
-    );
-  }
-  if (!empty) {
-    const folder = data.length === 0 ? "in its folder" : `in \`${data}\``;
-    sentences.push(
-      `What this Core recorded stays behind ${folder}, with its users, channels, and tasks.`,
-    );
-  }
-  let message = "Use the older data?";
-  if (interrupted.length > 0)
-    message = `Interrupt ${installation.countRecordings(interrupted)} to use the older data?`;
-  else if (running) message = "Stop the older Core and use its data?";
-  return { message, detail: sentences.join(" ") };
-};

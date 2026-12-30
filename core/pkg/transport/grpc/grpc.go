@@ -30,6 +30,7 @@ import (
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	"github.com/synnaxlabs/synnax/pkg/api/color"
 	"github.com/synnaxlabs/synnax/pkg/api/enumeration"
+	apiethercatslave "github.com/synnaxlabs/synnax/pkg/api/ethercat/slave"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/api/git/remote"
 	"github.com/synnaxlabs/synnax/pkg/api/git/unit"
@@ -41,12 +42,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/installation"
 	kafkacluster "github.com/synnaxlabs/synnax/pkg/api/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/api/label"
+	apilabjackdevice "github.com/synnaxlabs/synnax/pkg/api/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/api/license"
 	"github.com/synnaxlabs/synnax/pkg/api/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/api/log"
 	logixcontroller "github.com/synnaxlabs/synnax/pkg/api/logix/controller"
 	modbusserver "github.com/synnaxlabs/synnax/pkg/api/modbus/server"
 	mqttbroker "github.com/synnaxlabs/synnax/pkg/api/mqtt/broker"
+	apinidevice "github.com/synnaxlabs/synnax/pkg/api/ni/device"
 	"github.com/synnaxlabs/synnax/pkg/api/panel"
 	"github.com/synnaxlabs/synnax/pkg/api/project"
 	apiranger "github.com/synnaxlabs/synnax/pkg/api/ranger"
@@ -64,6 +67,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/table"
 	apitask "github.com/synnaxlabs/synnax/pkg/api/task"
 	apitcpserver "github.com/synnaxlabs/synnax/pkg/api/tcp/server"
+	"github.com/synnaxlabs/synnax/pkg/api/text"
 	apiudpsocket "github.com/synnaxlabs/synnax/pkg/api/udp/socket"
 	"github.com/synnaxlabs/synnax/pkg/api/user"
 	"github.com/synnaxlabs/synnax/pkg/api/video"
@@ -149,6 +153,17 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.TaskProvision = noop.UnaryServer[
 		apitask.ProvisionRequest,
 		apitask.ProvisionResponse,
+	]{}
+
+	// DEVICE REPLACE
+	t.NIDeviceReplace = noop.UnaryServer[apinidevice.ReplaceRequest, struct{}]{}
+	t.LabJackDeviceReplace = noop.UnaryServer[
+		apilabjackdevice.ReplaceRequest,
+		struct{},
+	]{}
+	t.EtherCATSlaveReplace = noop.UnaryServer[
+		apiethercatslave.ReplaceRequest,
+		struct{},
 	]{}
 
 	// AUTH
@@ -283,10 +298,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.ProjectImport = noop.UnaryServer[project.ImportRequest, project.ImportResponse]{}
 
 	// HTTP SERVER
-	t.HTTPServerDispatch = noop.UnaryServer[
-		httpserver.DispatchRequest,
-		httpserver.DispatchResponse,
-	]{}
+	t.HTTPServerDispatch = noop.UnaryServer[httpserver.DispatchRequest, struct{}]{}
 	t.HTTPServerDelete = noop.UnaryServer[httpserver.DeleteRequest, struct{}]{}
 	// KAFKA CLUSTER
 	t.KafkaClusterCreate = noop.UnaryServer[
@@ -535,6 +547,16 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.ScaleCreate = noop.UnaryServer[scale.CreateRequest, scale.CreateResponse]{}
 	t.ScaleDelete = noop.UnaryServer[scale.DeleteRequest, struct{}]{}
 	t.ScaleDispatch = noop.UnaryServer[scale.DispatchRequest, scale.DispatchResponse]{}
+
+	// TEXT STYLE
+	t.TextStyleCreate = noop.UnaryServer[text.CreateRequest, text.CreateResponse]{}
+	t.TextStyleRetrieve = noop.UnaryServer[text.RetrieveRequest, text.RetrieveResponse]{}
+	t.TextStyleDelete = noop.UnaryServer[text.DeleteRequest, struct{}]{}
+	t.TextStyleDispatch = noop.UnaryServer[text.DispatchRequest, text.DispatchResponse]{}
+	t.TextStyleRetrieveBuiltins = noop.UnaryServer[
+		struct{},
+		text.RetrieveBuiltinsResponse,
+	]{}
 
 	// ACCESS
 	t.AccessCreatePolicy = noop.UnaryServer[policy.CreateRequest, policy.CreateResponse]{}

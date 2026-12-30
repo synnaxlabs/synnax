@@ -44,15 +44,9 @@ export const measureMove = ({
   total,
   started,
   updated,
-  older,
 }: installation.Move): Progress => {
   if (phase === "switching")
-    return {
-      value: 100,
-      label: older
-        ? "Starting this Core with the data"
-        : "Changing the Core to the new folder",
-    };
+    return { value: 100, label: "Changing the Core to the new folder" };
   if (total.valueOf() === 0) return { value: 0, label: "Getting ready to copy" };
   const part = copied.valueOf() / total.valueOf();
   const label = `${copied.toString("semantic")} of ${total.toString("semantic")} copied`;

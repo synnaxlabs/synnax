@@ -15,7 +15,6 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::release::{self, Version};
@@ -81,8 +80,7 @@ struct Source {
     /// The folder with its state.
     dir: PathBuf,
     observe: fn(Option<&Report>) -> Result<Observation, String>,
-    change: fn(&Change, bool, Input) -> Answer,
-    find_data: fn(Option<&Path>) -> Answer,
+    change: fn(Change, bool, Input) -> Answer,
     is_firewall_open: fn() -> Option<bool>,
 }
 
@@ -90,7 +88,7 @@ impl Source {
     /// Returns the Core of this computer. A pretend Core comes from the folder `pretend`,
     /// and no change of it reaches the system.
     fn new(pretend: Option<PathBuf>) -> Self {
-        let change: fn(&Change, bool, Input) -> Answer = if pretend.is_some() {
+        let change: fn(Change, bool, Input) -> Answer = if pretend.is_some() {
             |_, _, _| Err(Refusal::Failed("this Core is a pretend one".into()))
         } else {
             service::change
@@ -99,7 +97,6 @@ impl Source {
             dir: pretend.unwrap_or_else(service::state_dir),
             observe: service::observe,
             change,
-            find_data: service::find_data,
             is_firewall_open: service::is_firewall_open,
         }
     }
@@ -292,7 +289,6 @@ impl Watcher {
                     .as_ref()
                     .and_then(|state| state["data"].as_str());
                 let moving = inner.show_move(files.data_move.take(), mover_lives, data);
-                inner.hand_over();
                 inner.snapshot.latest = inner.release.filter(|release| {
                     version.is_some_and(|version| release.is_newer_than(version))
                 });
@@ -409,16 +405,6 @@ impl Watcher {
         Ok(())
     }
 
-    /// Looks for the data of older Cores that a person started by hand. With a folder, it
-    /// returns only what that folder holds.
-    pub fn find_data(&self, folder: Option<&Path>) -> Result<Value, String> {
-        let data = (self.source.find_data)(folder).map_err(|refusal| match refusal {
-            Refusal::Declined => "nobody allowed the search".to_owned(),
-            Refusal::Failed(reason) => reason,
-        })?;
-        serde_json::from_slice(&data).map_err(|e| e.to_string())
-    }
-
     /// Hides the failure of the last update. Returns what `start` must get so that the
     /// failure stays hidden, or None when there is no failure.
     pub fn dismiss_update(&self) -> Option<i64> {
@@ -455,7 +441,7 @@ impl Watcher {
         password: Option<String>,
         deliver: impl FnOnce(&[u8]) -> Result<(), Refusal> + Send + 'static,
     ) {
-        let Some(before) = self.begin(change.clone()) else {
+        let Some(before) = self.begin(change) else {
             return;
         };
         self.check();
@@ -467,14 +453,14 @@ impl Watcher {
                 folder: before.folder,
                 password,
             };
-            let result = make(&change, before.held, input).and_then(|data| deliver(&data));
+            let result = make(change, before.held, input).and_then(|data| deliver(&data));
             let watcher = app.state::<Self>();
             let done = result.is_ok();
-            match &change {
+            match change {
                 Change::Start if done => {
                     watcher.wait_for(|inner| inner.process() != before.process);
                 }
-                Change::Setup | Change::KeepPassword if done => {
+                Change::Setup if done => {
                     watcher.wait_for(|inner| !inner.snapshot.is_setup_left());
                 }
                 // The files of this tool are gone.
@@ -487,10 +473,9 @@ impl Watcher {
                 // The other thread can hold an answer from before the change.
                 watcher.check_firewall();
             }
-            let settles = matches!(change, Change::Setup | Change::KeepPassword);
             watcher.finish(change, before.notices, result);
             if done
-                && settles
+                && change == Change::Setup
                 && let Err(e) = watcher.open_console()
             {
                 eprintln!("failed to open the Console: {e}");
@@ -539,17 +524,10 @@ impl Watcher {
         let condition = self.read().condition;
         let mut inner = self.inner();
         let (told, last) = match change {
-            Change::Move | Change::CancelMove | Change::UseData { .. } => {
-                (inner.notices.data_move, before.data_move)
-            }
+            Change::Move | Change::CancelMove => (inner.notices.data_move, before.data_move),
             _ => (inner.notices.update, before.update),
         };
-        let mine = inner
-            .snapshot
-            .request
-            .as_ref()
-            .is_some_and(|request| request.change == change);
-        let request = match result {
+        inner.snapshot.request = match result {
             Ok(()) | Err(Refusal::Declined) => None,
             // The process of the change already wrote why it failed, and that outlives
             // this tool.
@@ -562,10 +540,6 @@ impl Watcher {
                 })
             }
         };
-        // The person can have asked for another change since a hand over.
-        if mine || request.is_some() {
-            inner.snapshot.request = request;
-        }
         drop(inner);
         self.check();
     }
@@ -616,21 +590,6 @@ impl Inner {
         let dismissed = notice.is_some() && notice == self.dismissed.data_move;
         self.snapshot.data_move = value.filter(|_| !dismissed);
         moving
-    }
-
-    /// Ends the request for the data of an older Core once the record of the copy tells
-    /// how far it is. The system answers only at the end, and a person can cancel before.
-    fn hand_over(&mut self) {
-        let asked = matches!(
-            &self.snapshot.request,
-            Some(Request {
-                change: Change::UseData { .. },
-                error: None
-            })
-        );
-        if asked && self.snapshot.is_moving() {
-            self.snapshot.request = None;
-        }
     }
 
     /// Keeps the answer of a look for a new release: the release, or None for no answer.
@@ -786,13 +745,6 @@ mod tests {
                         })
                     },
                     change: |_, _, _| Ok(Vec::new()),
-                    find_data: |folder| match folder {
-                        Some(folder) => Err(Refusal::Failed(format!(
-                            "{} holds no data",
-                            folder.display()
-                        ))),
-                        None => Ok(b"[{ \"path\": \"/data\" }]".to_vec()),
-                    },
                     is_firewall_open: || Some(false),
                 },
                 wake: sync_channel(1).0,
@@ -1184,52 +1136,6 @@ mod tests {
         core.put("move.json", &data_move("failed", 6).unwrap().value);
         core.0.finish(Change::Move, before.notices, fail());
         assert_eq!(core.request(), None);
-        // The process that copies the data of an older Core writes the same file.
-        let copy = Change::UseData {
-            path: "/data".into(),
-            stop: false,
-        };
-        let before = core.0.begin(copy.clone()).unwrap();
-        core.put("move.json", &data_move("failed", 7).unwrap().value);
-        core.0.finish(copy, before.notices, fail());
-        assert_eq!(core.request(), None);
-    }
-
-    #[test]
-    fn lets_a_person_cancel_a_copy_of_older_data() {
-        let core = Pretend::new("cancel");
-        let copy = Change::UseData {
-            path: "/data".into(),
-            stop: true,
-        };
-        let before = core.0.begin(copy.clone()).unwrap();
-        assert_eq!(core.request(), request(copy.clone(), None));
-        // This process copies.
-        let process = std::process::id();
-        let mut record = data_move("copying", 5).unwrap().value;
-        record["process"] = json!(process);
-        let started = service::process_start(process).unwrap().unwrap();
-        record["started"] = json!(started.to_string());
-        core.put("move.json", &record);
-        assert_eq!(core.request(), None);
-
-        let cancel = core.0.begin(Change::CancelMove).unwrap();
-        core.put("move.json", &data_move("failed", 6).unwrap().value);
-        let refusal = Err(Refusal::Failed("an administrator canceled it".into()));
-        core.0.finish(copy, before.notices, refusal);
-        // The end of the copy is not the end of the other request.
-        assert_eq!(core.request(), request(Change::CancelMove, None));
-        core.0.finish(Change::CancelMove, cancel.notices, Ok(()));
-        assert_eq!(core.request(), None);
-    }
-
-    #[test]
-    fn gives_the_pages_the_data_that_it_finds() {
-        let core = Pretend::new("older");
-        let found = core.0.find_data(None);
-        assert_eq!(found, Ok(serde_json::json!([{ "path": "/data" }])));
-        let refused = core.0.find_data(Some(Path::new("/empty")));
-        assert_eq!(refused, Err("/empty holds no data".into()));
     }
 
     #[test]
@@ -1265,7 +1171,7 @@ mod tests {
         assert_eq!(source.dir, PathBuf::from("pretend"));
         for change in changes() {
             for held in [false, true] {
-                let Err(Refusal::Failed(reason)) = (source.change)(&change, held, Input::default())
+                let Err(Refusal::Failed(reason)) = (source.change)(change, held, Input::default())
                 else {
                     panic!("{change:?} is refused");
                 };

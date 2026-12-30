@@ -18,12 +18,10 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/distribution/cluster"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
-	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/encoding/gob"
 	"github.com/synnaxlabs/x/encoding/msgpack"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/kv"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -131,12 +129,10 @@ var _ = Describe("Identity", func() {
 		"Should return an error when the stored identity does not decode",
 		func(ctx SpecContext) {
 			Expect(db.Set(ctx, identityKey, []byte("not an identity"))).To(Succeed())
-			_, err := cluster.OpenIdentity(ctx, db, "localhost:9090")
-			Expect(err).To(MatchError(HavePrefix(
-				"the data is from Core 0.25 or earlier, which this version cannot " +
-					"open, or it is damaged: failed to decode the identity of the Core: ",
-			)))
-			Expect(errors.Is(err, storage.ErrRefused)).To(BeTrue())
+			Expect(cluster.OpenIdentity(ctx, db, "localhost:9090")).Error().
+				To(MatchError(ContainSubstring(
+					"failed to decode the identity of the Core",
+				)))
 		},
 	)
 })

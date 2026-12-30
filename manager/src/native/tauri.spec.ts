@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Size, TimeStamp } from "@synnaxlabs/x";
+import { TimeStamp } from "@synnaxlabs/x";
 import { emit } from "@tauri-apps/api/event";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -120,39 +120,6 @@ describe("Native.tauri", () => {
     });
     expect(onChange.mock.calls[0][0].state).toBeUndefined();
     expect(error).toHaveBeenCalledOnce();
-  });
-
-  describe("the data of older Cores", () => {
-    const FOUND = {
-      path: "/Users/ana/Desktop/synnax-data",
-      size: "48000000000",
-      written: String(STARTED),
-      running: true,
-      listen: "0.0.0.0:9090",
-    };
-
-    it("should read what the search finds, also without what it does not know", async () => {
-      const { path, written } = FOUND;
-      mockCommands({ find_data: [FOUND, { path, written, running: false }] });
-      const [first, second] = await Native.tauri().findData();
-      expect(first).toMatchObject({ path, running: true, listen: "0.0.0.0:9090" });
-      expect(first.size).toEqual(Size.gigabytes(48));
-      expect(first.written.equals(STARTED)).toBe(true);
-      expect(second.size).toBeUndefined();
-      expect(second.listen).toBeUndefined();
-    });
-
-    it("should read the folder that the person chose, or that there is none", async () => {
-      mockCommands({ choose_data: FOUND });
-      expect(await Native.tauri().chooseData()).toMatchObject({ path: FOUND.path });
-      mockCommands({ choose_data: null });
-      expect(await Native.tauri().chooseData()).toBeNull();
-    });
-
-    it("should reject with the reason that a folder has no data", async () => {
-      mockIPC(async () => await Promise.reject(new Error("no data of a Core")));
-      await expect(Native.tauri().chooseData()).rejects.toThrow("no data of a Core");
-    });
   });
 
   it("should hand on a question from before the page, and each one after", async () => {

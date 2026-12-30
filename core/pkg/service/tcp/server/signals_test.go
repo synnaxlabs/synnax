@@ -17,7 +17,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -139,21 +138,5 @@ var _ = Describe("Signals", Ordered, func() {
 			)),
 		)))
 		Expect(frames).To(ContainElement(HaveField("DispatchKey", "dk-2")))
-	})
-
-	It("Should publish a create when a channel that a server holds is deleted", func(
-		ctx SpecContext,
-	) {
-		svctestutil.ExpectCreateOnChannelDelete(
-			ctx,
-			env,
-			"sy_tcp_server_action_set",
-			func(ch channel.Key) *server.Server {
-				s := newServer()
-				s.Key = uuid.New()
-				s.Writes = map[string]server.WriteChannel{"m#s": {Channel: ch}}
-				return &s
-			},
-		)
 	})
 })

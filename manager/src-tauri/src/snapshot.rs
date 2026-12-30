@@ -48,7 +48,7 @@ pub enum Condition {
 }
 
 /// What a person can ask of the Core: a change, or a copy of its log or a support file.
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Change {
     Start,
@@ -58,13 +58,7 @@ pub enum Change {
     Set(Settings),
     /// Moves the data to the folder that the person chose.
     Move,
-    /// Lets this Core use a copy of the data of an older Core, from the folder at `path`.
-    UseData {
-        path: String,
-        /// Whether to stop an older Core that works with the folder.
-        stop: bool,
-    },
-    /// Gives up a move, or a copy of older data, that copies.
+    /// Gives up a move that copies.
     CancelMove,
     Log,
     SupportFile,
@@ -87,8 +81,6 @@ pub enum Change {
     /// Sets the first password. The password itself is never a part of a change, because
     /// the pages get each change back.
     Setup,
-    /// Ends the first setup with the password that the data of an older Core has.
-    KeepPassword,
     /// Removes the Core and this tool. Windows does that in its settings.
     #[cfg(target_os = "macos")]
     Uninstall,
@@ -194,29 +186,7 @@ impl Snapshot {
         self.latest.filter(|latest| self.refused != Some(*latest))
     }
 
-    /// Returns whether the data moves to another folder now, or older data gets copied.
-    pub fn is_moving(&self) -> bool {
-        self.data_move
-            .as_ref()
-            .is_some_and(|data| data["phase"] != "done" && data["phase"] != "failed")
-    }
-
-    /// Returns whether the copy of the data of an older Core is on, and this Core has
-    /// nothing to do until its end.
-    pub fn awaits_older(&self) -> bool {
-        let older = self
-            .data_move
-            .as_ref()
-            .is_some_and(|copy| copy["older"] == true);
-        if !older || !self.is_moving() {
-            return false;
-        }
-        let setup = self.state.as_ref().map(|state| &state["setup"]);
-        let new = setup.is_some_and(|setup| !setup.is_null() && setup["shared"] != true);
-        new || self.condition == Condition::Moving
-    }
-
-    /// Returns whether a Core that works still has a password that the setup must settle.
+    /// Returns whether a Core that works still has the password that it made itself.
     pub fn is_setup_left(&self) -> bool {
         self.condition == Condition::Running
             && self

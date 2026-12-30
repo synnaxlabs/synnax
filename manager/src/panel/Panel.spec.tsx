@@ -14,8 +14,6 @@ import type { Core } from "@/core";
 import { Native } from "@/native";
 import {
   pretend,
-  PRETEND_NEW,
-  pretendCopy,
   pretendMove,
   pretendSnapshot,
   pretendUpdate,
@@ -166,9 +164,7 @@ describe("Panel", () => {
 
   it("should finish the setup in the window", () => {
     const { closePanel, openWindow } = renderPanel(
-      pretendSnapshot("running", {
-        state: { setup: { username: "synnax", shared: false } },
-      }),
+      pretendSnapshot("running", { state: { setup: { username: "synnax" } } }),
     );
     expect(screen.getByText("One step left: finish the setup")).toBeTruthy();
     expect(itemNames().slice(0, 2)).toEqual(["Finish setup", "Open Console"]);
@@ -178,7 +174,7 @@ describe("Panel", () => {
   });
 
   it("should offer to finish the setup under a full disk", () => {
-    const state = { diskFull: true, setup: { username: "synnax", shared: false } };
+    const state = { diskFull: true, setup: { username: "synnax" } };
     renderPanel(pretendSnapshot("running", { state }));
     expect(screen.getByText("Data is not being saved")).toBeTruthy();
     expect(screen.getByText(/^The disk that holds/)).toBeTruthy();
@@ -294,26 +290,6 @@ describe("Panel", () => {
     expect(document.activeElement).toBe(item("Open Console"));
     fireEvent.focus(window);
     expect(document.activeElement).toBe(menu);
-  });
-
-  describe("a copy of older data", () => {
-    it("should show how far it is, and offer no setup before it ends", () => {
-      renderPanel(
-        pretendSnapshot("running", {
-          state: PRETEND_NEW,
-          snapshot: { move: pretendCopy() },
-        }),
-      );
-      expect(screen.getByText("Copying data")).toBeTruthy();
-      expect(screen.getByText(/^12 GB of 48 GB copied/)).toBeTruthy();
-      expect(itemNames()).not.toContain("Finish setup");
-    });
-
-    it("should name it when it fails", () => {
-      const move = pretendCopy({ phase: "failed", error: "raw" });
-      renderPanel(pretendSnapshot("running", { snapshot: { move } }));
-      expect(screen.getByText("Failed to use the older data")).toBeTruthy();
-    });
   });
 
   it("should move through its items with the arrow keys, and close on Escape", () => {

@@ -63,33 +63,6 @@ too. This file holds what is only here.
 - The result is a notice on Home until the person dismisses it: "The data moved", with a
   button that shows the old folder, or why the move failed.
 
-## Data of an older Core
-
-- An older Core is one that a person started by hand, up to version 0.62. The page "We
-  found the data of an older Core" offers a copy of its data. It comes before the first
-  password, also while the older Core holds the port and the new one cannot start. When
-  the search finds nothing, the setup goes on, and no page says so. Later, More has "Use
-  data from an older Core…".
-- Each folder has its whole path, on more than one line when it needs them, its size,
-  its last use, and "Running now". On macOS, `~` stands for the home folder. The first
-  one is selected. The list scrolls in its card, so "Choose another folder…" stays.
-- The person always chooses: "Use this data", or "Start empty" ("Cancel" from More).
-  "Use this data" asks first when an older Core stops, or when data of this Core stays
-  behind.
-- When the disk has no room for the copy, a warning says how much it needs, and has the
-  button for another disk. When nobody knows how the older Core listened, a line says
-  that only this computer can connect afterwards.
-- The copy has the card of a move, with its own words: "Copying the data", and "The data
-  is copied". The result has no button for a folder, because the tool does not keep the
-  path of the older one. A new Core shows only that card until the copy ends, because it
-  has nothing to do yet. A copy that fails brings the page back, with the reason above
-  the folders. A copy that a person cancels does too, with "The copy is canceled", which
-  is no error. Both say that the older Core can start again once this Core is stopped,
-  because this Core can have its port now.
-- When the data still has the password that each older Core started with, the page of
-  the first password shows, with "Keep the current password" beside "Set password". The
-  result of the copy waits until then.
-
 ## Settings
 
 - The settings take the place of the page in the same window, with Back in the header.

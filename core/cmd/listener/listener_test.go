@@ -273,32 +273,6 @@ var _ = Describe("Listener", func() {
 		)
 	})
 
-	Describe("Addresses", func() {
-		DescribeTable("Should return what a person can read",
-			func(value any, want string) {
-				viper.Set(listener.FlagListen, value)
-				Expect(listener.Addresses(viper.GetViper())).To(Equal(want))
-			},
-			Entry("one address", "localhost:9091", "localhost:9091"),
-			Entry("a text that is no address", "nowhere", "nowhere"),
-			Entry("a list", []any{
-				listenerObj("localhost:9090", "file"),
-				listenerObj("10.0.0.5:9091", "auto"),
-			}, "localhost:9090, 10.0.0.5:9091"),
-			Entry("a list with entries that have no address", []any{
-				"localhost:9090",
-				map[string]any{"address": 9090},
-				map[string]any{},
-				listenerObj("localhost:9091", "file"),
-			}, "localhost:9091"),
-			Entry("an empty list", []any{}, ""),
-		)
-
-		It("Should return the default of an unset flag", func() {
-			Expect(listener.Addresses(viper.GetViper())).To(Equal("localhost:9090"))
-		})
-	})
-
 	Describe("ParseNetwork", func() {
 		DescribeTable("Should give the network",
 			func(s, want string) {

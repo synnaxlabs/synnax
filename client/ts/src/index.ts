@@ -65,6 +65,7 @@ export {
   ProviderLinkedError,
   QueryError,
   RepeatedUsernameError,
+  ReversalTooLargeError,
   RouteError,
   SessionEndedError,
   TooLargeError,
@@ -114,6 +115,7 @@ export { status, type StatusZodObject } from "@/status";
 export { table } from "@/table";
 export { task } from "@/task";
 export { tcp } from "@/tcp";
+export { text } from "@/text";
 export { tls } from "@/tls";
 export { udp } from "@/udp";
 export { user } from "@/user";

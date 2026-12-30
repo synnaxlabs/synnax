@@ -9,6 +9,7 @@
 
 import "@/text/Editable.css";
 
+import { strings } from "@synnaxlabs/x";
 import {
   type KeyboardEvent,
   type ReactElement,
@@ -136,7 +137,7 @@ export const edit = (id: string, within: Element | null = null): void => {
   asyncEdit(id, within).catch(console.error);
 };
 
-const getInnerText = (el: HTMLElement): string => el.innerText.trim();
+const getInnerText = (el: HTMLElement): string => strings.trimSpace(el.innerText);
 
 const HIGH_SURROGATE = /[\uD800-\uDBFF]/;
 

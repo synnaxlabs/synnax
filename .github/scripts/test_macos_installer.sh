@@ -490,72 +490,82 @@ uninstall_again() {
     wait_core "$NEW_VERSION"
 }
 
-# Starts the Core of the last stable release at $LINK on port $1, as a person does in a
-# terminal, and keeps its process ID in $BY_HAND.
-start_by_hand() {
-    SYNNAX_PASSWORD=$(cat "$WORK/old_password") "$LINK" start --insecure --no-driver \
-        --listen "localhost:$1" --data "$WORK/by_hand" >> "$WORK/by_hand.log" 2>&1 &
-    BY_HAND=$!
-    PORT=$1 wait_core "$(version_of "$STABLE")"
-}
-
-stop_by_hand() {
-    kill "$BY_HAND"
-    wait "$BY_HAND" || true
-}
-
-# A person of the last stable release put the plain Core at $LINK and starts it by hand.
-by_hand() {
-    local key
+# A person of the last stable release put the plain Core at $LINK and starts it in a
+# terminal.
+keeps_old_core() {
+    local key pid
     uninstall_core
     sudo rm -rf "$DIR"
     sudo install -m 0755 "$STABLE" "$LINK"
-    # The password is new for each test and only opens this throwaway Core.
-    openssl rand -hex 16 | tr -d "\n" > "$WORK/old_password"
-    start_by_hand "$PORT"
+    "$LINK" start --insecure --no-driver --data "$WORK/first" > "$WORK/first.log" \
+        2>&1 &
+    pid=$!
+    wait_core "$(version_of "$STABLE")"
     key=$(cluster)
     echo "$key" > "$WORK/key"
 
     install_fails "$NEW" "another Core uses port $PORT"
     wait_install_error "port $PORT is in use by"
     cmp "$STABLE" "$LINK" || fail "the install changed $LINK"
-    # A person who opens the package again gets to the tool, which shows what to do.
-    opens_the_tool
     [ "$(cluster)" = "$key" ] || fail "the install stopped the Core that ran"
-    stop_by_hand
+    kill "$pid"
+    wait "$pid" || true
     # launchd starts the installed Core again until the port is free.
     wait_core "$NEW_VERSION"
     [ "$(cluster)" != "$key" ] || fail "the new Core opened the data of the old one"
     wait_tool "$NEW_VERSION"
 }
 
-# The older Core works on another port, which the service takes over with the data.
-older_data() {
-    local key found PORT=9191
-    key=$(cat "$WORK/key")
-    start_by_hand "$PORT"
-    found=$("$CORE" service find-data | jq -r 'map(select(.running)) | .[0].path')
-    [ "$found" -ef "$WORK/by_hand" ] || fail "the search found '$found' first"
-
-    # Only a person who agrees stops the older Core.
-    ! sudo "$CORE" service use-data "$WORK/by_hand" \
-        || fail "the service took the data of a Core that works"
-    [ "$(cluster)" = "$key" ] || fail "the refusal stopped the older Core"
-
-    sudo "$CORE" service use-data --stop "$WORK/by_hand"
-    # This also proves that the older Core stopped, because it had this port.
+# The steps of the docs that move the data of that Core to the service.
+moves_data() {
+    sudo "$CORE" service stop
+    sudo mv "$DATA" "$DATA-empty"
+    sudo cp -R "$WORK/first" "$DATA"
+    sudo "$CORE" service start
     wait_core "$NEW_VERSION"
-    [ "$(cluster)" = "$key" ] || fail "the Core did not open the older data"
-    log_in "$WORK/old_password" | jq -e .token > /dev/null \
-        || fail "the password of the older Core does not work"
-    ! sudo grep -qF -f "$WORK/old_password" "$CONFIG" || fail "$CONFIG has the password"
-
-    # The older Core cannot open data that the new one changed.
-    start_by_hand 9292
-    [ "$(PORT=9292 cluster)" = "$key" ] || fail "the older folder is not as it was"
-    stop_by_hand
+    [ "$(cluster)" = "$(cat "$WORK/key")" ] || fail "the Core did not open the data"
     uninstall_core
     cmp "$STABLE" "$LINK" || fail "the uninstall changed $LINK"
+}
+
+# That Core has its settings in the file that it reads by default. The new Core goes on
+# with them and with a copy of the data.
+takes_over() {
+    local config=/usr/local/synnax/config.yaml data="$WORK/old" key pid address
+    sudo rm -rf "$DIR"
+    sudo mkdir -p "${config%/*}"
+    printf '%s\n' "data: $data" "insecure: true" "no-driver: true" \
+        "log-file-path: ./synnax-logs/synnax.log" | sudo tee "$config"
+    "$LINK" start > "$WORK/old.log" 2>&1 &
+    pid=$!
+    wait_core "$(version_of "$STABLE")"
+    key=$(cluster)
+    install_fails "$NEW" "a Core uses the data"
+    wait_install_error "another Core uses the data in $data"
+    kill "$pid"
+    wait "$pid" || true
+    install_core "$NEW"
+    wait_core "$NEW_VERSION"
+    [ "$(cluster)" = "$key" ] || fail "the new Core has other data"
+    sudo test -s "$DIR/logs/synnax.log" || fail "the service has no log"
+    address=$(ipconfig getifaddr en0) || fail "this Mac has no network"
+    curl --silent --max-time 5 "http://$address:$PORT" > /dev/null \
+        || fail "other computers cannot connect as before"
+    uninstall_core
+    # The old config file is still there, but the service has data of its own now.
+    install_core "$NEW"
+    wait_core "$NEW_VERSION"
+    [ "$(cluster)" = "$key" ] || fail "a second install lost the data"
+    uninstall_core
+    sudo rm -rf "$DIR"
+    # The old data did not change, so the old Core still opens it.
+    "$LINK" start > "$WORK/old.log" 2>&1 &
+    pid=$!
+    wait_core "$(version_of "$STABLE")"
+    [ "$(cluster)" = "$key" ] || fail "the old data is not there"
+    kill "$pid"
+    wait "$pid" || true
+    sudo rm -rf "${config%/*}"
 }
 
 if [ -e "$DIR" ] || [ -e "$LINK" ] || [ -e "$TOOL" ]; then
@@ -575,8 +585,9 @@ check "An update that fails puts the old Core back" failed_update
 check "An install puts back a Core that an update lost" lost_binary
 check "An uninstall keeps the settings and the data" uninstall
 check "An uninstall that failed finishes later" uninstall_again
-check "An install keeps the Core that a person starts by hand" by_hand
-check "The service takes over the data and the port of that Core" older_data
+check "An install keeps the Core that a person starts in a terminal" keeps_old_core
+check "The service opens the data of that Core" moves_data
+check "An install takes over a Core with a config file" takes_over
 
 if [ ${#FAILED[@]} != 0 ]; then
     printf 'Failed check: %s\n' "${FAILED[@]}"

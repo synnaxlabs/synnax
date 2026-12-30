@@ -16,7 +16,6 @@ import {
   PRETEND_GO_BACK,
   PRETEND_SETTINGS,
   pretendMove,
-  pretendOlder,
   pretendSnapshot,
   pretendUpdate,
 } from "@/native/testutil";
@@ -232,48 +231,6 @@ describe("questions", () => {
           expect(askGoBack({}, settings).detail).not.toContain(warning);
         },
       );
-    });
-  });
-
-  describe("Core.describeOlderQuestion", () => {
-    const askOlder = (
-      data: Partial<installation.OlderData>,
-      activities: installation.Activity[],
-      empty: boolean,
-    ): installation.Prompt | null =>
-      Core.describeOlderQuestion(
-        pretendOlder(data),
-        pretendSnapshot("running", { state: { activities } }),
-        empty,
-      );
-
-    it("should not ask when nothing ends and nothing stays behind", () => {
-      expect(askOlder({ running: false }, [], true)).toBeNull();
-    });
-
-    it("should say that the older Core stops, and until when nothing records", () => {
-      expect(askOlder({}, [], true)).toEqual({
-        message: "Stop the older Core and use its data?",
-        detail:
-          "The older Core stops now, and what it records ends. This Core takes over once it has copied all 48 GB.",
-      });
-      expect(askOlder({ size: undefined }, [], true)?.detail).toMatch(
-        /once it has copied the data\.$/,
-      );
-    });
-
-    it("should say what stays behind of a Core that somebody uses", () => {
-      expect(askOlder({ running: false }, [], false)).toEqual({
-        message: "Use the older data?",
-        detail:
-          "What this Core recorded stays behind in `/Library/Application Support/synnax-core/data`, with its users, channels, and tasks.",
-      });
-    });
-
-    it("should first name the recordings of this Core, and still name the older one", () => {
-      const prompt = askOlder({}, [writer], false);
-      expect(prompt?.message).toBe("Interrupt 1 recording to use the older data?");
-      expect(prompt?.detail).toMatch(/^The older Core stops now.*stays behind in/);
     });
   });
 

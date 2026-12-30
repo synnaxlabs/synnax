@@ -206,7 +206,7 @@ func CompileCall[T antlr.ParserRuleContext](
 	}
 	if scope.Exec == symbol.ExecFlow {
 		return types.Type{}, errors.Newf(
-			"function '%s' cannot be called inside a func block. Use it as a flow statement instead: %s()",
+			"function '%s' cannot be called inside a func block. Use it as a flow statement instead: %s().",
 			funcName,
 			funcName,
 		)

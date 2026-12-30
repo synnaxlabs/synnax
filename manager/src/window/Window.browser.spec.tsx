@@ -264,6 +264,12 @@ describe("Window", () => {
       await expect.element(item).not.toBeInTheDocument();
     });
 
+    it("should name the menu", async () => {
+      const { getByRole } = await renderWindow(pretendSnapshot());
+      await getByRole("button", { name: "More" }).click();
+      await expect.element(getByRole("dialog", { name: "Core actions" })).toBeVisible();
+    });
+
     it("should not check for updates twice at the same time", async () => {
       const { getByRole } = await renderWindow(
         pretendSnapshot("running", { snapshot: { check: "checking" } }),
@@ -288,7 +294,6 @@ describe("Window", () => {
 
   describe("items of the menu", () => {
     const SUPPORT = "Save support file";
-    const OLDER = "Use data from an older Core…";
     const UPDATE = ["Check for updates", "Update from a file…"];
 
     const openMenu = async (
@@ -303,13 +308,13 @@ describe("Window", () => {
     };
 
     it.each<[Core.Condition, string[]]>([
-      ["running", [SUPPORT, OLDER, ...UPDATE, "Uninstall Core"]],
-      ["stopped", [SUPPORT, OLDER, ...UPDATE, "Uninstall Core"]],
-      ["failed", [SUPPORT, OLDER, ...UPDATE, "Uninstall Core"]],
-      ["held", [SUPPORT, OLDER, "Uninstall Core"]],
-      ["starting", [SUPPORT, OLDER]],
-      ["updating", [SUPPORT, OLDER]],
-      ["unknown", [SUPPORT, OLDER]],
+      ["running", [SUPPORT, ...UPDATE, "Uninstall Core"]],
+      ["stopped", [SUPPORT, ...UPDATE, "Uninstall Core"]],
+      ["failed", [SUPPORT, ...UPDATE, "Uninstall Core"]],
+      ["held", [SUPPORT, "Uninstall Core"]],
+      ["starting", [SUPPORT]],
+      ["updating", [SUPPORT]],
+      ["unknown", [SUPPORT]],
     ])("should fit a Core that is %s", async (condition, names) => {
       expect(await openMenu(pretendSnapshot(condition))).toEqual(names);
     });
@@ -317,7 +322,6 @@ describe("Window", () => {
     it("should leave the uninstall to the settings of Windows", async () => {
       expect(await openMenu(pretendSnapshot(), "windows")).toEqual([
         SUPPORT,
-        OLDER,
         ...UPDATE,
       ]);
     });
@@ -337,7 +341,6 @@ describe("Window", () => {
       const snapshot = { update: pretendUpdate({ step: "download" }) };
       expect(await openMenu(pretendSnapshot("running", { state, snapshot }))).toEqual([
         SUPPORT,
-        OLDER,
       ]);
     });
 
@@ -389,21 +392,13 @@ describe("Window", () => {
   });
 
   describe("first setup", () => {
-    const setupLeft = { activities: [], setup: { username: "synnax", shared: false } };
-
-    // The search for older data ends first. It finds none here.
-    const renderSetup: typeof renderWindow = async (...args) => {
-      const rendered = await renderWindow(...args);
-      const looking = rendered.getByText("Looking for the data of an older Core");
-      await expect.element(looking).not.toBeInTheDocument();
-      return rendered;
-    };
+    const setupLeft = { activities: [], setup: { username: "synnax" } };
 
     it.each([
       ["in full", false],
       ["in full under a full disk", true],
     ])("should show %s, with no scroll", async (_, diskFull) => {
-      const { container, getByRole } = await renderSetup(
+      const { container, getByRole } = await renderWindow(
         pretendSnapshot("running", {
           state: { ...setupLeft, diskFull },
           snapshot: { fileVault: true },
@@ -415,7 +410,7 @@ describe("Window", () => {
     });
 
     it("should keep the field, the button, and an error in view", async () => {
-      const { getByRole, getByLabelText, getByText } = await renderSetup(
+      const { getByRole, getByLabelText, getByText } = await renderWindow(
         pretendSnapshot("running", {
           state: setupLeft,
           snapshot: {
@@ -431,7 +426,7 @@ describe("Window", () => {
     });
 
     it("should keep a full disk, the field, the buttons, and an error in view", async () => {
-      const { getByRole, getByLabelText, getByText } = await renderSetup(
+      const { getByRole, getByLabelText, getByText } = await renderWindow(
         pretendSnapshot("running", {
           state: { ...setupLeft, diskFull: true },
           snapshot: {
@@ -455,7 +450,7 @@ describe("Window", () => {
 
     it("should send the password with Enter, hidden until the person shows it", async () => {
       const change = vi.fn();
-      const { getByRole, getByLabelText } = await renderSetup(
+      const { getByRole, getByLabelText } = await renderWindow(
         pretendSnapshot("running", { state: setupLeft }),
         { change },
       );

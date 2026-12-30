@@ -24,7 +24,8 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/service/internal/setting"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/setup"
 	cmdstart "github.com/synnaxlabs/synnax/cmd/start"
-	"github.com/synnaxlabs/synnax/pkg/installation"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/validate"
 	"golang.org/x/term"
 )
 
@@ -49,13 +50,9 @@ func NewCmd() *cobra.Command {
 	setCmd := newSetCmd()
 	moveCmd := newMoveCmd()
 	setupCmd := newSetupCmd()
-	keepPasswordCmd := newKeepPasswordCmd()
 	statusCmd := newStatusCmd()
 	logCmd := newLogCmd()
 	supportFileCmd := newSupportFileCmd()
-	findDataCmd := newFindDataCmd()
-	sendDataCmd := newSendDataCmd()
-	useDataCmd := newUseDataCmd()
 	group.AddCommand(
 		installCmd,
 		uninstallCmd,
@@ -65,13 +62,9 @@ func NewCmd() *cobra.Command {
 		setCmd,
 		moveCmd,
 		setupCmd,
-		keepPasswordCmd,
 		statusCmd,
 		logCmd,
 		supportFileCmd,
-		findDataCmd,
-		sendDataCmd,
-		useDataCmd,
 	)
 	customize(group, installCmd, startCmd, stopCmd, restartCmd, setCmd)
 	return group
@@ -248,10 +241,9 @@ func newSetupCmd() *cobra.Command {
 		Short: "Set the first password of the Core service",
 		Long: "Replaces the password that a new Core made with one that you choose, and " +
 			"deletes the file that held it, " + cmdstart.RootPasswordFilename + " in the " +
-			"data directory. The same holds for the shared password that came with the " +
-			"data of a Core up to 0.62. The Core must run. Run the command as an " +
-			"administrator. It asks for the password. With no terminal, it reads the " +
-			"password from the standard input.",
+			"data directory. The Core must run. Run the command as an administrator. " +
+			"It asks for the password. With no terminal, it reads the password from " +
+			"the standard input.",
 		Args: cobra.NoArgs,
 	}
 	AnswerTool(cmd, runSetup)
@@ -284,43 +276,6 @@ func runSetup(c *cobra.Command, _ []string, tool io.Reader) error {
 	return nil
 }
 
-func newKeepPasswordCmd() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "keep-password",
-		Short: "Keep the shared password that came with the data of an older Core",
-		Long: "Keeps the password that every Core up to 0.62 had, and ends the question " +
-			"for another one. Everyone who knows Synnax can know that password, so use " +
-			"`synnax service setup` to choose your own.",
-		Args:   cobra.NoArgs,
-		Hidden: true,
-	}
-	AnswerTool(cmd, func(c *cobra.Command, _ []string, _ io.Reader) error {
-		c.SilenceUsage = true
-		if err := requireAdministrator(); err != nil {
-			return err
-		}
-		if err := requireInstalled(); err != nil {
-			return err
-		}
-		cfg, err := setup.ReadConfig(ConfigPath(), StateDir())
-		if err != nil {
-			return err
-		}
-		if err = setup.Keep(cfg); err != nil {
-			return err
-		}
-		launch.Await(c.Context(), StateDir(), func(s installation.State) bool {
-			return s.Setup == nil
-		})
-		if err = installation.RemoveSetup(StateDir()); err != nil {
-			return err
-		}
-		c.Printf("The user %s keeps its password.\n", cfg.Username)
-		return nil
-	})
-	return cmd
-}
-
 func readPassword(c *cobra.Command, username string, tool io.Reader) (string, error) {
 	if tool != nil {
 		return setup.ReadPassword(tool)
@@ -348,16 +303,35 @@ func newStatusCmd() *cobra.Command {
 }
 
 // syncFlagsToViper gives viper the flags of the install command, with the folders of
-// the service as the defaults of the paths.
+// the service as the defaults of the paths. With --copy-data, the data and certificates
+// folders keep the defaults of a Core that a person starts in a terminal, and a
+// relative path that no flag sets is an error, because the folder of that terminal is
+// not known.
 func syncFlagsToViper(cmd *cobra.Command, _ []string) error {
 	if err := viper.BindPFlags(cmd.Flags()); err != nil {
 		return err
 	}
+	log := filepath.Join(ConfigDir(), "logs", "synnax.log")
+	viper.SetDefault(instrumentation.FlagLogFilePath, log)
+	if viper.GetBool(flagCopyData) {
+		// The config file in the docs up to 0.62 has a log path that is relative to the
+		// folder of the terminal.
+		if !filepath.IsAbs(viper.GetString(instrumentation.FlagLogFilePath)) {
+			viper.Set(instrumentation.FlagLogFilePath, log)
+		}
+		for _, key := range pathKeys {
+			p := viper.GetString(key)
+			if p != "" && !filepath.IsAbs(p) && !cmd.Flags().Changed(key) {
+				cmd.SilenceUsage = true
+				return errors.Mark(errors.Newf(
+					"write the full path of %s in %s. %q is not a full path",
+					key, viper.ConfigFileUsed(), p,
+				), validate.ErrValidation)
+			}
+		}
+		return nil
+	}
 	viper.SetDefault(cmdstart.FlagData, filepath.Join(ConfigDir(), "data"))
-	viper.SetDefault(
-		instrumentation.FlagLogFilePath,
-		filepath.Join(ConfigDir(), "logs", "synnax.log"),
-	)
 	viper.SetDefault(cert.FlagCertsDir, filepath.Join(ConfigDir(), "certs"))
 	return nil
 }

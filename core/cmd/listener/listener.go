@@ -14,9 +14,7 @@ package listener
 import (
 	"fmt"
 	"net/netip"
-	"strings"
 
-	"github.com/samber/lo"
 	"github.com/spf13/viper"
 	cmdcert "github.com/synnaxlabs/synnax/cmd/cert"
 	"github.com/synnaxlabs/synnax/pkg/security"
@@ -357,23 +355,6 @@ func Parse(v *viper.Viper) (Configs, error) {
 	default:
 		return nil, errors.Newf("invalid listen configuration of type %T", listen)
 	}
-}
-
-// Addresses returns the listen address in v, or each address of a listen list, for a
-// person to read. It does not check them.
-func Addresses(v *viper.Viper) string {
-	list, ok := v.Get(FlagListen).([]any)
-	if !ok {
-		return v.GetString(FlagListen)
-	}
-	return strings.Join(lo.FilterMap(list, func(item any, _ int) (string, bool) {
-		l, ok := item.(map[string]any)
-		if !ok {
-			return "", false
-		}
-		address, ok := l["address"].(string)
-		return address, ok
-	}), ", ")
 }
 
 func scalar(s string) (Configs, error) {

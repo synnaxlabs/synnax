@@ -13,9 +13,6 @@
 // during the copy, which can take hours, and stops only for the last part of it. So the
 // move has two halves: Request checks the new folder and records the move, and Run does
 // it in a process of its own, which goes on after the person logs out.
-//
-// Receive changes the Core to a new folder in the same way, with the data of an older
-// Core that comes in a stream.
 package move
 
 import (
@@ -91,7 +88,7 @@ func Request(cfg Config, from, to string) (err error) {
 	if err = installation.CheckMove(cfg.StateDir); err != nil {
 		return err
 	}
-	if err = discardLast(cfg, from); err != nil {
+	if err = discardLast(cfg.StateDir, from); err != nil {
 		return err
 	}
 	if err = checkOutside(from, to); err != nil {
@@ -111,17 +108,15 @@ func Request(cfg Config, from, to string) (err error) {
 	if err = mark(to); err != nil {
 		return err
 	}
-	return record(cfg, installation.Move{From: from, To: to})
-}
-
-// record records that the move m waits.
-func record(cfg Config, m installation.Move) error {
 	// A cancel can come just after the end of the move that it means.
-	if err := xfs.RemoveFile(filepath.Join(cfg.StateDir, cancelFile)); err != nil {
+	if err = xfs.RemoveFile(filepath.Join(cfg.StateDir, cancelFile)); err != nil {
 		return err
 	}
-	m.Phase = installation.MovePhaseWaiting
-	return installation.WriteMove(cfg.StateDir, m)
+	return installation.WriteMove(cfg.StateDir, installation.Move{
+		From:  from,
+		To:    to,
+		Phase: installation.MovePhaseWaiting,
+	})
 }
 
 func checkRoom(cfg Config, from, to string) error {
@@ -142,10 +137,10 @@ func openCopy(cfg Config, copyCfg storage.CopyConfig) (*storage.Copy, error) {
 	return storage.OpenCopy(copyCfg)
 }
 
-// discardLast removes what a move that a crash or a power cut ended left behind, and
-// its record. The Core keeps its data in the folder data.
-func discardLast(cfg Config, data string) error {
-	last, err := installation.ReadMove(cfg.StateDir)
+// discardLast removes the copy of a move that a crash or a power cut ended, and its
+// record in the state folder dir. The Core keeps its data in the folder data.
+func discardLast(dir, data string) error {
+	last, err := installation.ReadMove(dir)
 	if err != nil || last == nil || last.Phase == installation.MovePhaseDone {
 		return err
 	}
@@ -156,12 +151,7 @@ func discardLast(cfg Config, data string) error {
 	if err = discard(last.To); err != nil {
 		return err
 	}
-	if last.Older {
-		if err = discardCertificates(cfg); err != nil {
-			return err
-		}
-	}
-	return installation.RemoveMove(cfg.StateDir)
+	return installation.RemoveMove(dir)
 }
 
 // discard removes the folder dir when it has the marker.
@@ -296,9 +286,8 @@ var ErrNotMoving = errors.Wrap(
 	"no move of the data is in progress",
 )
 
-// Cancel makes the process of a move give it up, and returns once the copy is gone. The
-// Core keeps its folder, and works on. Only a copy of older data leaves its record, and
-// that has no error.
+// Cancel makes the process of a move give it up, and returns once the copy and the
+// record of the move are gone. The Core keeps its folder, and works on.
 //
 // Cancel returns ErrNotMoving when no move is in progress. It refuses a move that needs
 // the Core stopped, because that one ends soon.
@@ -345,10 +334,7 @@ func awaitCancel(ctx context.Context, dir string) error {
 			return errors.Newf("too late to cancel: the data moved to %s", m.To)
 		}
 		if m.Phase == installation.MovePhaseFailed {
-			if m.Error == nil {
-				return nil
-			}
-			return errors.New(*m.Error)
+			return errors.New(lo.FromPtr(m.Error))
 		}
 		if live, err := m.Live(); err != nil {
 			return err

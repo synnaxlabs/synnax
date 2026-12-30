@@ -34,7 +34,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/idempotency"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/x/errors"
-	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -59,42 +58,6 @@ var _ = Describe("AddFlags", func() {
 		Expect(flag).ToNot(BeNil())
 		Expect(flag.DefValue).To(Equal(telem.TimeSpan(idempotency.DefaultTTL).String()))
 	})
-})
-
-var _ = Describe("Check", func() {
-	check := func(settings string) error {
-		GinkgoHelper()
-		v := viper.New()
-		v.SetConfigType("yaml")
-		Expect(v.ReadConfig(strings.NewReader(settings))).To(Succeed())
-		return start.Check(v, xfs.NewMem())
-	}
-
-	It("Should accept settings that name no more than they must", func() {
-		Expect(check("data: /core/data\nlisten: localhost:9090\ninsecure: true\n")).
-			To(Succeed())
-	})
-
-	It("Should make the certificates that the Core makes", func() {
-		certs := xfs.NewMem()
-		v := viper.New()
-		v.Set(cmdcert.FlagAutoCert, true)
-		v.Set(listener.FlagListen, "localhost:9090")
-		Expect(start.Check(v, certs)).To(Succeed())
-		Expect(certs.List("")).ToNot(BeEmpty())
-	})
-
-	DescribeTable("Should return the error that the Core would stop with",
-		func(settings, text string) {
-			Expect(check(settings)).To(MatchError(ContainSubstring(text)))
-		},
-		Entry("an address", "listen: a:b:c\ninsecure: true\n", "invalid --listen"),
-		Entry("a time", "insecure: true\ntask-op-timeout: soon\n",
-			"invalid --task-op-timeout"),
-		Entry("an integration", "insecure: true\nenable-integrations: [toaster]\n",
-			"toaster"),
-		Entry("no certificate", "listen: localhost:9090\n", "node.crt"),
-	)
 })
 
 var _ = Describe("GetCoreConfigFromViper", func() {

@@ -200,12 +200,6 @@ Setup struct {
     username string {
         @doc value "is the username of the user that needs a password."
     }
-    shared   bool = false {
-        @doc value """
-            is whether the user still has the password that every Core up to 0.62 had,
-            in place of one that this Core made. A person can keep that password.
-        """
-    }
 
     @doc value "is what a person must still do before the first login."
 }
@@ -329,7 +323,7 @@ State struct {
     setup           Setup?          {
         @doc value """
             is the first setup, while the password that the Core made at its first start
-            still logs in, or the shared one in data of a Core up to 0.62.
+            still logs in.
         """
     }
     console_updates bool = false {
@@ -462,7 +456,7 @@ MovePhase enum {
 
 Move struct {
     from    string          {
-        @doc value "is the folder that the Core used before the move."
+        @doc value "is the folder that held the data before the move."
     }
     to      string          {
         @doc value "is the new folder of the data."
@@ -486,49 +480,10 @@ Move struct {
         @doc value "is when that process last wrote this move."
     }
     error   string?         {
-        @doc value """
-            is why the move failed. The Core then uses the old folder. It is not there
-            when an administrator canceled the copy of the data of an older Core.
-        """
-    }
-    older   bool = false {
-        @doc value """
-            is whether the new folder gets a copy of the data of an older Core, which a
-            person started by hand, in place of the data in the old folder.
-        """
+        @doc value "is why the move failed. The Core then uses the old folder."
     }
 
-    @doc value "is the last move of an installed Core to another folder of data."
-}
-
-OlderData struct {
-    path    string          {
-        @doc value "is the absolute path of the folder."
-    }
-    size    telem.Size?     {
-        @doc value """
-            is how much the folder holds. It is absent when the search could not read
-            all of it in time.
-        """
-    }
-    written telem.TimeStamp {
-        @doc value "is when a Core last wrote to the folder."
-    }
-    running bool            {
-        @doc value "is whether a Core works with the folder now."
-    }
-    listen  string?         {
-        @doc value """
-            is where the Core of the folder listens, as a Core that runs or a config
-            file says. It is absent when neither names the folder, so nobody knows the
-            settings of its Core.
-        """
-    }
-
-    @doc value """
-        is a folder with the data of a Core that a person started by hand, not of the
-        installed Core.
-    """
+    @doc value "is the last move of the data of an installed Core to another folder."
 }
 
 LogLevel enum {

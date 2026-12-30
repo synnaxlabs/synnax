@@ -7,11 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { installation } from "@synnaxlabs/client";
 import { caseconv } from "@synnaxlabs/x";
 import { invoke, type InvokeArgs } from "@tauri-apps/api/core";
 import { type EventCallback, listen } from "@tauri-apps/api/event";
-import { homeDir } from "@tauri-apps/api/path";
 
 import { Core } from "@/core";
 import type { Bridge } from "@/native/bridge";
@@ -62,15 +60,6 @@ export const tauri = (): Bridge => ({
   checkRelease: () => send("check_release"),
   chooseFile: () => send("choose_file"),
   chooseFolder: () => send("choose_folder"),
-  findData: async () =>
-    installation.olderDataZ
-      .array()
-      .parse(caseconv.snakeToCamel(await invoke("find_data"))),
-  chooseData: async () =>
-    installation.olderDataZ
-      .nullable()
-      .parse(caseconv.snakeToCamel(await invoke("choose_data"))),
-  readHome: homeDir,
   dismissUpdate: () => send("dismiss_update"),
   dismissMove: () => send("dismiss_move"),
   saveCertificate: () => send("save_certificate"),

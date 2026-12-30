@@ -9,12 +9,7 @@
     "state_folder": "/Library/Application Support/synnax-core/state",
     "socket": "/var/run/com.synnaxlabs.core.control.sock",
     "right": "com.synnaxlabs.core.manage",
-    "user_commands": [
-      "service log",
-      "service support-file",
-      "service find-data",
-      "service send-data"
-    ],
+    "user_commands": ["service log", "service support-file"],
     "requests": [
       "start",
       "start-held",
@@ -37,7 +32,6 @@
       "set port 65535 encryption off networks 2001:db8:1234:5678:9abc:def0:1234:5678/128 disk-reserve 4294967295 driver off verbose off console-updates off",
       "move",
       "move-cancel",
-      "use-data",
       "update 0.64.0",
       "update-when-idle 0.64.0",
       "update-file",
@@ -47,7 +41,6 @@
       "update-retry",
       "undo",
       "setup",
-      "keep-password",
       "uninstall"
     ]
   },
@@ -58,13 +51,7 @@
       "Synnax Core (private and domain networks)",
       "Synnax Core (public networks, same subnet)"
     ],
-    "user_commands": [
-      "service restart",
-      "service log",
-      "service support-file",
-      "service find-data",
-      "service send-data"
-    ],
+    "user_commands": ["service restart", "service log", "service support-file"],
     "commands": [
       "service start",
       "service stop --hold",
@@ -86,7 +73,6 @@
       "service set port 65535 encryption off networks 2001:db8:1234:5678:9abc:def0:1234:5678/128 disk-reserve 4294967295 driver off verbose off console-updates off",
       "service move",
       "service move --cancel",
-      "service use-data",
       "service log",
       "service support-file",
       "update 0.64.0",
@@ -97,10 +83,7 @@
       "update cancel",
       "update retry",
       "update undo --yes",
-      "service setup",
-      "service keep-password",
-      "service find-data",
-      "service send-data"
+      "service setup"
     ]
   }
 }

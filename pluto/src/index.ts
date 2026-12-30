@@ -53,6 +53,7 @@ export { Telem } from "@/telem";
 export { telem } from "@/telem/aether";
 export { Control } from "@/telem/control";
 export { control } from "@/telem/control/aether";
+export { Text } from "@/text";
 export { Theming } from "@/theming";
 export { User } from "@/user";
 export { Video } from "@/video";

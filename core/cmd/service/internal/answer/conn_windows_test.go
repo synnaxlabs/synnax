@@ -121,7 +121,7 @@ var _ = Describe("Conn", func() {
 			disconnected <- errors.Combine(err, windows.DisconnectNamedPipe(handle))
 		}()
 		_, err := io.ReadAll(answer.NewFile(conn))
-		Expect(err).To(MatchError(ContainSubstring("did not send all of it")))
+		Expect(err).To(MatchError(ContainSubstring("did not send the whole file")))
 		Eventually(disconnected).Should(Receive(BeNil()))
 		Expect(conn.Answer(nil, err)).To(MatchError(windows.ERROR_PIPE_NOT_CONNECTED))
 	})

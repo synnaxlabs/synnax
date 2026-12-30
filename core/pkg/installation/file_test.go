@@ -114,35 +114,6 @@ var _ = Describe("Files", func() {
 		})
 	})
 
-	Describe("RemoveSetup", func() {
-		It("Should change the last state of a Core that does not run", func() {
-			put("core.json", string(readSample("state_failed.json")))
-			before := MustSucceed(installation.ReadState(dir))
-			before.Setup = &installation.Setup{Username: "synnax", Shared: true}
-			put("core.json", string(MustSucceed(json.Marshal(before))))
-			Expect(installation.RemoveSetup(dir)).To(Succeed())
-			before.Setup = nil
-			Expect(installation.ReadState(dir)).To(Equal(before))
-		})
-
-		It("Should leave the state of a Core that runs to that Core", func() {
-			r := MustSucceed(installation.OpenReporter(
-				installation.ReporterConfig{
-					Dir:      dir,
-					Version:  "0.63.0",
-					Interval: time.Millisecond,
-				},
-			))
-			DeferCleanup(func() { r.Close(nil) })
-			left := &installation.Setup{Username: "synnax"}
-			r.Setup(left)
-			Eventually(installation.ReadState).WithArguments(dir).
-				Should(HaveField("Setup", left))
-			Expect(installation.RemoveSetup(dir)).To(Succeed())
-			Expect(installation.ReadState(dir)).To(HaveField("Setup", left))
-		})
-	})
-
 	Describe("Hold", func() {
 		hold := installation.Hold{
 			User:      "ada",

@@ -27,33 +27,28 @@ import (
 // has no config-version, the line counts as not set.
 func fipsFromViper(
 	ins alamos.Instrumentation,
-	v *viper.Viper,
 	serviceConfigPath string,
 ) (*bool, error) {
-	if err := dropOldServiceFIPS(ins, v, serviceConfigPath); err != nil {
+	if err := dropOldServiceFIPS(ins, serviceConfigPath); err != nil {
 		return nil, err
 	}
 	var fips *bool
-	if v.IsSet(FlagFIPS) {
-		fips = new(v.GetBool(FlagFIPS))
+	if viper.IsSet(FlagFIPS) {
+		fips = new(viper.GetBool(FlagFIPS))
 	}
 	ins.L.Info("read the FIPS setting", zap.Boolp(FlagFIPS, fips))
 	return fips, nil
 }
 
-// dropOldServiceFIPS removes fips: false from the config that v read from an older
+// dropOldServiceFIPS removes fips: false from the config that viper read from an older
 // service config file. A flag or an environment variable can still set it.
-func dropOldServiceFIPS(
-	ins alamos.Instrumentation,
-	v *viper.Viper,
-	serviceConfigPath string,
-) error {
-	path := v.ConfigFileUsed()
+func dropOldServiceFIPS(ins alamos.Instrumentation, serviceConfigPath string) error {
+	path := viper.ConfigFileUsed()
 	if serviceConfigPath == "" ||
 		path == "" ||
 		filepath.Clean(path) != filepath.Clean(serviceConfigPath) ||
-		v.InConfig(FlagConfigVersion) ||
-		!v.InConfig(FlagFIPS) {
+		viper.InConfig(FlagConfigVersion) ||
+		!viper.InConfig(FlagFIPS) {
 		return nil
 	}
 	data, err := os.ReadFile(filepath.Clean(path))
@@ -69,7 +64,7 @@ func dropOldServiceFIPS(
 	}
 	delete(settings, FlagFIPS)
 	if data, err = yaml.Marshal(settings); err == nil {
-		err = v.ReadConfig(bytes.NewReader(data))
+		err = viper.ReadConfig(bytes.NewReader(data))
 	}
 	if err != nil {
 		return errors.Wrapf(err, "failed to read config file %s", path)

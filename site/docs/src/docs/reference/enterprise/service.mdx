@@ -260,12 +260,43 @@ setting, edit `config.yaml`, then run `synnax service restart`. Running
 `synnax service install` again does not change `config.yaml` when it exists. For each
 `service` command, see the [CLI reference](/reference/enterprise/cli-reference#service).
 
-### Keep the data of a Core that you started by hand
+### Keep the data of a Core that you started in a terminal
 
-A Core that you start in a terminal keeps its data in the `synnax-data` folder of the
-folder where you start it, or in the folder of its `--data` flag. The service has a data
-folder of its own, so it starts with no channels and none of your users. See
-[Use the data of an older Core](#use-the-data-of-an-older-core).
+A Core that you start in a terminal reads its settings from
+`/usr/local/synnax/config.yaml` when that file exists. The installer then gives the
+service those settings and a copy of the data. Stop the old Core with **Ctrl+C** before
+you open the installer. When it cannot copy the data, for example because a path in the
+file is not a full path or the folder is on another disk, it installs nothing and tells
+you what to do. The old folder does not change. Keep `/usr/local/synnax`, because the
+service still uses the certificates in it and each file that the settings name. To
+install with no old data, rename `/usr/local/synnax/config.yaml` first.
+
+The installer copies the data only once. When you uninstall the service and install it
+again, it opens the settings and the data that it had. To copy the data of the old Core
+again, rename `/Library/Application Support/synnax-core` before you install.
+
+When you have no `/usr/local/synnax/config.yaml`, the service starts with no channels
+and none of your users. The old data is in the `synnax-data` folder of the folder where
+you started the Core, or in the folder of its `--data` flag. To move it to the service:
+
+1. Stop the old Core with **Ctrl+C**.
+2. Stop the service, and put its new data aside:
+
+   ```bash
+   cd "/Library/Application Support/synnax-core"
+   sudo ./synnax service stop
+   sudo mv data data-new
+   ```
+
+3. Copy the old data, and start the service:
+
+   ```bash
+   sudo cp -R ~/synnax-data data
+   sudo ./synnax service start
+   ```
+
+When the service has a newer version than the old Core, its first start updates the
+copy. The old folder does not change. Log in with a user of the old Core.
 
 ### Start after a power failure
 
@@ -441,38 +472,6 @@ when you click **Try again**.
 
 To move the data in a terminal, see
 [`synnax service move`](/reference/enterprise/cli-reference#service-move).
-
-<Divider.Divider x />
-
-## Use the data of an older Core
-
-On Windows and macOS, the service can take over the data of a Core that you started by
-hand, with its channels, recordings, users, and passwords. You do not have to stop that
-Core first.
-
-1. Open Synnax Core Manager. Before the first setup, it lists the data that it finds on
-   this computer. Later, click **More**, then **Use data from an older Core…**.
-2. Select the folder and click **Use this data**. When the folder is not in the list,
-   click **Choose another folder…**.
-3. When the older Core runs, the tool says what stops with it. Confirm, and Windows or
-   macOS asks for an administrator. The tool then stops the older Core and copies the
-   data. Leave the tool open and stay logged in until it is done.
-
-The service takes a copy, so the disk needs room for all of the data. The older folder
-stays as it is. When the copy or the start fails, or when you click **Cancel** during
-the copy, the Core works on with its former data, and the tool says so. To go back to
-the older Core, stop the installed one first, because both can need the same port.
-
-The address, the certificates, the license, and the settings of the Driver come along
-when the tool can read them, from the older Core while it runs or from its config file.
-If it cannot, the service keeps its own settings, and at first only programs on this
-computer can connect. See [Let other computers connect](#let-other-computers-connect).
-
-Log in with a user of the older Core. Do not start the older Core again: it would record
-into its own folder, not into the service.
-
-To do this in a terminal, see
-[`synnax service use-data`](/reference/enterprise/cli-reference#service-use-data).
 
 <Divider.Divider x />
 

@@ -125,6 +125,9 @@ struct Header {
     std::vector<std::uint32_t> channels;
     /// @brief the data type of each channel, in the order of channels.
     std::vector<x::telem::DataType> data_types;
+    /// @brief the key of the unit of each channel, in the order of channels. Empty in a
+    /// segment from before channels had units.
+    std::vector<std::uint16_t> unit_keys;
     /// @brief the control subject of the writer. A segment stores its name and group.
     x::control::WriterSubject subject;
     /// @brief the key of the task that writes the frames.

@@ -49,35 +49,6 @@ TEST(Client, CreatesServer) {
     ASSERT_EQ(conn.address.host, "plc.local");
 }
 
-/// @brief it should keep the write bindings of a server through a round trip.
-TEST(Client, CreatesServerWithWrites) {
-    const auto client = new_test_client();
-    auto r = rack::Rack{.name = "modbus_server_rack"};
-    ASSERT_NIL(client.racks.create(r));
-    const auto ch = create_virtual_channel(
-        client,
-        x::telem::FLOAT64_T,
-        "modbus_server_valve"
-    );
-    auto srv = tcp_server(r.key);
-    HoldingRegisterWriteLocation loc;
-    loc.address = 40;
-    BitWriteValue value;
-    value.bit = 3;
-    loc.value = value;
-    srv.writes.push_back(Write{.key = "valve", .location = loc, .channel = ch.key});
-    ASSERT_NIL(client.modbus.servers.create(srv));
-    const auto got = ASSERT_NIL_P(client.modbus.servers.retrieve(srv.key));
-    ASSERT_EQ(got.writes.size(), 1);
-    ASSERT_EQ(got.writes[0].key, "valve");
-    ASSERT_EQ(got.writes[0].channel, ch.key);
-    const auto &got_loc = std::get<HoldingRegisterWriteLocation>(
-        got.writes[0].location
-    );
-    ASSERT_EQ(got_loc.address, 40);
-    ASSERT_EQ(std::get<BitWriteValue>(got_loc.value).bit, 3);
-}
-
 /// @brief it should refuse a server that has no name.
 TEST(Client, RejectsInvalidServer) {
     const auto client = new_test_client();

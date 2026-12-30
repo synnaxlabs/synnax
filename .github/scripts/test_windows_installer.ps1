@@ -1116,48 +1116,6 @@ Test-Check "An update with no installer keeps the entry of the last stable relea
     Assert (-not (Test-Path $listed)) "Windows lists the Core twice"
 }
 
-Test-Check "The service takes over the data and the port of an older Core" {
-    Uninstall-Core
-    Remove-Item -Recurse -Force $state
-    Assert ((Install-Core $New) -eq 0) "the install failed"
-    $null = Wait-Core $newVersion
-    $folder = "$env:SystemDrive\synnax-by-hand"
-    $older = "$folder\synnax-data"
-    New-Item -ItemType Directory $folder | Out-Null
-    # The functions that this check calls read this port too.
-    $port = 9191
-    $url = "http://localhost:$port/api/v1/connectivity/check"
-    $getKey = {
-        (Invoke-RestMethod -Uri $url -Method Post -Body "{}" -TimeoutSec 5 `
-            -ContentType "application/json").cluster_key
-    }
-    # A person starts the Core in a console, where Ctrl+C stops it.
-    $byHand = Start-Process $stableCore -PassThru -WorkingDirectory $folder `
-        -ArgumentList "start --insecure --no-driver --listen localhost:$port"
-    try {
-        $script:olderKey = $null
-        Edit-Core { $script:olderKey = & $getKey } 90
-        $found = Invoke-Core "service", "find-data", $older
-        Assert ($found.Code -eq 0) "find-data exited with $($found.Code)"
-        Assert (($found.Output | ConvertFrom-Json).running) `
-            "the search does not say that the older Core works"
-
-        # Only a person who agrees stops the older Core.
-        $refused = Invoke-Core "service", "use-data", $older
-        Assert ($refused.Code -ne 0) "the service took the data of a Core that works"
-        Assert ((& $getKey) -eq $olderKey) "the refusal stopped the older Core"
-
-        $taken = Invoke-Core "service", "use-data", "--stop", $older
-        Assert ($taken.Code -eq 0) "use-data exited with $($taken.Code)"
-        Assert ($byHand.WaitForExit(1000)) "the older Core still works"
-    } finally {
-        if (-not $byHand.HasExited) { $byHand.Kill() }
-    }
-    Assert ((Wait-Core $newVersion).cluster_key -eq $olderKey) `
-        "the Core did not open the older data"
-    Assert (Test-Path "$older\kv") "the older folder is gone"
-}
-
 if ($failed) {
     Write-Host "Failed checks: $($failed -join '; ')"
     exit 1
