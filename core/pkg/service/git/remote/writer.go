@@ -55,7 +55,7 @@ func (w Writer) Create(ctx context.Context, r *Remote) error {
 	}
 	if exists {
 		return validate.Errorf(
-			"the Core has a Git remote already. Change that one, or delete it first",
+			"the Core has a Git remote already. Change that one, or delete it first.",
 		)
 	}
 	if err := w.table.NewCreate().Entry(r).Exec(ctx, w.tx); err != nil {

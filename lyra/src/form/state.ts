@@ -41,6 +41,11 @@ export interface FieldState<V = unknown> {
   touched: boolean;
   /** Whether the schema refuses the field emptied: "" for text, [] for a list. */
   required: boolean;
+  /**
+   * The text as the user typed it, while it has whitespace at its ends that the value
+   * does not. Only a field whose schema `zod.trimmed` marks has one.
+   */
+  draft?: string;
 }
 
 // The object or array that holds the value at the path, or would hold it. A part the
@@ -102,6 +107,7 @@ const getVariant = (issue: z.core.$ZodIssue): Status.Variant => {
 
 interface SetValueOptions {
   markTouched?: boolean;
+  typing?: boolean;
 }
 
 interface Check {
@@ -119,6 +125,8 @@ export class State<Z extends z.ZodType> implements observe.Observable<void> {
   /** Paths whose status came from `setStatus`, which validation never removes. */
   private readonly external: Set<string>;
   private readonly touched: Set<string>;
+  /** The text of each field whose value the form trimmed, until the user leaves it. */
+  private readonly drafts: Map<string, string>;
   private readonly checks: Set<Check>;
   private readonly cachedRefs: Map<string, { state: FieldState; stale: boolean }>;
   /** The values that the cached field states were read from. */
@@ -134,6 +142,7 @@ export class State<Z extends z.ZodType> implements observe.Observable<void> {
     this.statuses = new Map();
     this.external = new Set();
     this.touched = new Set();
+    this.drafts = new Map();
     this.checks = new Set();
     this.cachedRefs = new Map();
     this.initialValues = deep.copy(this.observed);
@@ -162,6 +171,7 @@ export class State<Z extends z.ZodType> implements observe.Observable<void> {
     this.statuses.clear();
     this.external.clear();
     this.touched.clear();
+    this.drafts.clear();
     this.cachedRefs.clear();
     // No field is touched, so only the checks have issues to show.
     this.processValidation(false, undefined);
@@ -174,6 +184,7 @@ export class State<Z extends z.ZodType> implements observe.Observable<void> {
   }
 
   setValue(path: string, value: unknown, options?: SetValueOptions) {
+    value = this.trim(path, value, options?.typing);
     this.write(() => {
       if (path === "") this.store.set("", deep.copy(value));
       else {
@@ -182,6 +193,46 @@ export class State<Z extends z.ZodType> implements observe.Observable<void> {
       }
     });
     this.checkTouched(path, value, options);
+  }
+
+  private fieldSchema(path: string): z.ZodType | null {
+    if (this.schema == null) return null;
+    return zod.getFieldSchema(this.schema, path, {
+      optional: true,
+      values: this.values,
+    });
+  }
+
+  /**
+   * @returns the value to save at the path. Text for a field that `zod.trimmed` marks
+   * loses the whitespace at its ends. While the user types, the field keeps the text as
+   * its draft.
+   */
+  private trim(path: string, value: unknown, typing = false): unknown {
+    this.clearDraft(path);
+    if (typeof value !== "string") return value;
+    const saved = strings.trimSpace(value);
+    if (saved === value) return value;
+    const schema = this.fieldSchema(path);
+    if (schema == null || !zod.isTrimmed(schema)) return value;
+    if (typing) {
+      this.drafts.set(path, value);
+      this.markStale(path);
+    }
+    return saved;
+  }
+
+  /** @returns the draft of the path, unless its value changed since. */
+  private draftOf(path: string, value: unknown): string | undefined {
+    const draft = this.drafts.get(path);
+    if (draft == null || strings.trimSpace(draft) === value) return draft;
+    this.drafts.delete(path);
+    return undefined;
+  }
+
+  /** Makes the field show its value in place of its draft. */
+  clearDraft(path: string) {
+    if (this.drafts.delete(path)) this.markStale(path);
   }
 
   /**
@@ -270,11 +321,7 @@ export class State<Z extends z.ZodType> implements observe.Observable<void> {
 
   /** @returns the value the schema supplies for an absent path, or undefined. */
   private schemaDefault(path: string): unknown {
-    if (this.schema == null) return undefined;
-    const schema = zod.getFieldSchema(this.schema, path, {
-      optional: true,
-      values: this.values,
-    });
+    const schema = this.fieldSchema(path);
     if (schema == null) return undefined;
     const parsed = schema.safeParse(undefined);
     if (parsed.success && parsed.data != null) return parsed.data;
@@ -365,6 +412,7 @@ export class State<Z extends z.ZodType> implements observe.Observable<void> {
     this.statuses.clear();
     this.external.clear();
     this.touched.clear();
+    this.drafts.clear();
     this.cachedRefs.clear();
     if (!deep.equal(this.values, this.initialValues)) {
       const nextValues = deep.copy(this.initialValues);
@@ -557,13 +605,7 @@ export class State<Z extends z.ZodType> implements observe.Observable<void> {
     let value = deep.get<V, z.infer<Z>>(this.values, path);
     value ??= this.readAbsent(path) as V | null;
     let required = false;
-    const fieldSchema =
-      this.schema == null
-        ? null
-        : zod.getFieldSchema(this.schema, path, {
-            optional: true,
-            values: this.values,
-          });
+    const fieldSchema = this.fieldSchema(path);
     if (fieldSchema != null) {
       if (value == null) {
         const verdict = fieldSchema.safeParse(undefined);
@@ -584,18 +626,21 @@ export class State<Z extends z.ZodType> implements observe.Observable<void> {
       message: "",
     }));
     const touched = this.touched.has(path);
+    const draft = this.draftOf(path, value);
     // A field whose state did not change keeps its object, so it does not re-render.
     if (
       cached != null &&
       cached.state.value === value &&
       cached.state.required === required &&
       cached.state.status === status &&
-      cached.state.touched === touched
+      cached.state.touched === touched &&
+      cached.state.draft === draft
     ) {
       cached.stale = false;
       return cached.state as FieldState<V>;
     }
     const state: FieldState<V> = { value, required, status, touched };
+    if (draft != null) state.draft = draft;
     this.cachedRefs.set(path, { state, stale: false });
     return state;
   }

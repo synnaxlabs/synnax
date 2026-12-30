@@ -46,7 +46,12 @@ import {
   TabToolbar,
 } from "@/feature/schematic/testutil";
 import { getSwitch } from "@/platform/modals/testutil";
-import { getHexInput, getSwatches } from "@/platform/multiedit/testutil";
+import {
+  getHexInput,
+  getSwatches,
+  openTextStyle,
+  pickTextStyle,
+} from "@/platform/multiedit/testutil";
 import { Session } from "@/session";
 import {
   CaptureStatuses,
@@ -223,19 +228,6 @@ const createTextStyle = async (style: Partial<text.New> = {}): Promise<text.Styl
     weight: 600,
     ...style,
   });
-
-// Opens the text style picker that shows the given value.
-const openTextStyle = async (shown: string): Promise<HTMLElement> => {
-  const trigger = await screen.findByRole("button", { name: `Style ${shown}` });
-  await waitFor(() => expect(trigger).toBeEnabled());
-  fireEvent.click(trigger);
-  return await screen.findByRole("dialog");
-};
-
-const pickStyle = async ({ name }: text.Style, shown: string): Promise<void> => {
-  const dialog = await openTextStyle(shown);
-  fireEvent.click(await within(dialog).findByRole("option", { name }));
-};
 
 await preloadTab();
 
@@ -2551,7 +2543,7 @@ describe("Schematic toolbar Properties", () => {
       });
       await openTab("Label");
       await screen.findByText("Line label");
-      await pickStyle(style, "Mixed");
+      await pickTextStyle("Mixed", style.name);
       const textStyle = { type: "named", key: style.key };
       await expect
         .poll(async () => await linesOf(key, "label"))
@@ -2684,7 +2676,7 @@ describe("Schematic toolbar Properties", () => {
         });
         const [button] = await labelsOf(key);
         await openTab("Label");
-        await pickStyle(style, "Label");
+        await pickTextStyle("Label", style.name);
         await expect
           .poll(async () => await labelsOf(key))
           .toMatchObject([button, { textStyle: { type: "named", key: style.key } }]);
@@ -2754,7 +2746,7 @@ describe("Schematic toolbar Properties", () => {
         });
         const before = await configsOf(key);
         await openTab("Style");
-        await pickStyle(style, "Readout");
+        await pickTextStyle("Readout", style.name);
         const textStyle = { type: "named", key: style.key };
         await expect
           .poll(async () => await configsOf(key))

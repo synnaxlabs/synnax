@@ -131,7 +131,7 @@ func stageCopy(
 	return codes.AssignmentTarget.Atf(
 		local, "a variable in a stage cannot hold a %s", noun,
 	).WithNote("to run it in this stage, write " + use + ". To go to it by name, " +
-		"declare '" + name + "' at the top level")
+		"declare '" + name + "' at the top level.")
 }
 
 // DeclareStep declares the variable of ctx if ctx declares a step. A sequence calls it
@@ -181,7 +181,7 @@ func declareBodyCopy(ctx context.Context[parser.IVariableDeclarationContext]) bo
 			local.IDENTIFIER().GetText(),
 			name,
 		).WithNote(
-			"a variable names a whole stage or sequence. Use " + name + " in the line",
+			"a variable names a whole stage or sequence. Use " + name + " in the line.",
 		))
 	}
 	if !step {
@@ -1919,38 +1919,7 @@ func analyzeAssignment(ctx context.Context[parser.IAssignmentContext]) {
 		return
 	}
 
-	// The declaration of a struct variable below the top level has the error.
-	if varScope.IsField() && varScope.Kind == symbol.KindVariable &&
-		varScope.Parent != varScope.Root() {
-		return
-	}
-	if target.Tail != "" && varScope.Kind != symbol.KindChannel &&
-		(!varScope.IsField() || varScope.Root() != ctx.Scope.Root()) {
-		ctx.Diagnostics.Add(codes.AssignmentTarget.Atf(
-			ctx.AST, "cannot assign to module member '%s'", name,
-		))
-		return
-	}
-	if varScope.IsField() && varScope.Type.Kind != types.KindChan {
-		if ctx.RejectTopLevel(varScope, name) {
-			return
-		}
-		ctx.Diagnostics.Add(codes.StructValue.Atf(
-			ctx.AST, "cannot assign to '%s': a value field can only be read", name,
-		))
-		return
-	}
-
-	if varScope.Kind == symbol.KindLoopVariable {
-		ctx.Diagnostics.Add(codes.AssignmentTarget.Atf(
-			ctx.AST, "cannot assign to loop variable '%s'", name,
-		))
-		return
-	}
-
-	// Assigning to an alias writes its channel.
-	isAlias := varScope.Type.Kind == types.KindChan && varScope.SourceID != nil
-	if !isAlias && ctx.RejectTopLevel(varScope, name) {
+	if !assignable(ctx, varScope, target) {
 		return
 	}
 
@@ -1985,6 +1954,48 @@ func analyzeAssignment(ctx context.Context[parser.IAssignmentContext]) {
 	}
 
 	analyzeValueAssignment(ctx, varScope, name)
+}
+
+// assignable reports whether the assignment in ctx can write varScope, which target
+// names. When it cannot, assignable adds the error, unless the declaration has it.
+func assignable(
+	ctx context.Context[parser.IAssignmentContext],
+	varScope *symbol.Symbol,
+	target parser.Name,
+) bool {
+	name := target.String()
+	// The declaration of a struct variable below the top level has the error.
+	if varScope.IsField() && varScope.Kind == symbol.KindVariable &&
+		varScope.Parent != varScope.Root() {
+		return false
+	}
+	if target.Tail != "" && varScope.Kind != symbol.KindChannel &&
+		(!varScope.IsField() || varScope.Root() != ctx.Scope.Root()) {
+		ctx.Diagnostics.Add(codes.AssignmentTarget.Atf(
+			ctx.AST, "cannot assign to module member '%s'", name,
+		))
+		return false
+	}
+	if varScope.IsField() && varScope.Type.Kind != types.KindChan {
+		if ctx.RejectTopLevel(varScope, name) {
+			return false
+		}
+		ctx.Diagnostics.Add(codes.StructValue.Atf(
+			ctx.AST, "cannot assign to '%s': a value field can only be read", name,
+		))
+		return false
+	}
+
+	if varScope.Kind == symbol.KindLoopVariable {
+		ctx.Diagnostics.Add(codes.AssignmentTarget.Atf(
+			ctx.AST, "cannot assign to loop variable '%s'", name,
+		))
+		return false
+	}
+
+	// Assigning to an alias writes its channel.
+	isAlias := varScope.Type.Kind == types.KindChan && varScope.SourceID != nil
+	return isAlias || !ctx.RejectTopLevel(varScope, name)
 }
 
 // analyzeValueAssignment checks the value assigned to the variable varScope, named

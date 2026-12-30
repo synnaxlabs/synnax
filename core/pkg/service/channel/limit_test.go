@@ -22,6 +22,7 @@ import (
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/stringer"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/types"
@@ -314,7 +315,9 @@ var _ = Describe("Channel limit", func() {
 			Expect(found).To(HaveLen(1))
 			Expect(found[0].Variant).To(Equal(status.VariantWarning))
 			Expect(found[0].Message).To(Equal("Channels exceed the license limit"))
-			Expect(found[0].Description).To(HaveSuffix(errLimit.Error()))
+			Expect(found[0].Description).To(HaveSuffix(
+				stringer.Sentence(errLimit.Error()),
+			))
 		})
 
 		It("Should delete the status under the limit", func(ctx SpecContext) {
