@@ -142,7 +142,7 @@ export interface PretendOptions {
 }
 
 /** The home folder of the pretend person. */
-export const PRETEND_HOME = "/Users/ana";
+const PRETEND_HOME = "/Users/ana";
 
 /** @returns an update from 0.63.0 to 0.64.0, changed by overrides. */
 export const pretendUpdate = (
