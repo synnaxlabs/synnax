@@ -26,6 +26,18 @@ type SessionKey = versions.SessionKey
 // used it for the idle timeout.
 type Session = versions.Session
 
+// EndReason says why a session ended before it was idle.
+type EndReason = versions.EndReason
+
+const (
+	EndReasonRevoked         EndReason = versions.EndReasonRevoked
+	EndReasonPasswordChanged EndReason = versions.EndReasonPasswordChanged
+)
+
+// EndedSession records why a session ended, so the Core can tell the client that still
+// holds its token. The Core deletes it after the idle timeout.
+type EndedSession = versions.EndedSession
+
 // Method names an authentication method.
 type Method string
 

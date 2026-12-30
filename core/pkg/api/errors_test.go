@@ -89,6 +89,16 @@ var _ = Describe("NewErrorCodec", func() {
 			"sy.auth.repeated-username",
 		),
 		Entry("invalid token", auth.ErrInvalidToken, "sy.auth.invalid_token"),
+		Entry(
+			"session revoked",
+			auth.ErrSessionRevoked,
+			"sy.auth.invalid_token.session_revoked",
+		),
+		Entry(
+			"password changed",
+			auth.ErrPasswordChanged,
+			"sy.auth.invalid_token.password_changed",
+		),
 		Entry("expired token", auth.ErrExpiredToken, "sy.auth.expired_token"),
 		Entry("session ended", auth.ErrSessionEnded, "sy.auth.session_ended"),
 		Entry("access denied", auth.ErrAccessDenied, "sy.auth.access_denied"),

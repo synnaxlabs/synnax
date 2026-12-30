@@ -1762,10 +1762,14 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Owned:             append(panel.OwnedTables(), certificate.OwnedTables()...),
 		OwnedPlaces:       panel.OwnedPlaces(),
 		Carriers:          project.Carriers(),
-		Mirrors:           append(svcchannel.MirrorTables(), git.MirrorTables()...),
-		Compound:          calculation.CompoundTables(),
-		Vouched:           secret.Vouched(cfg.Service.Certificate),
-		Holders:           cfg.Service.TaskHolders,
+		Mirrors: slices.Concat(
+			svcchannel.MirrorTables(),
+			git.MirrorTables(),
+			auth.MirrorTables(),
+		),
+		Compound: calculation.CompoundTables(),
+		Vouched:  secret.Vouched(cfg.Service.Certificate),
+		Holders:  cfg.Service.TaskHolders,
 	}); err != nil {
 		return nil, err
 	}

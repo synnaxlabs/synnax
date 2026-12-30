@@ -499,15 +499,19 @@ var _ = Describe("Service", func() {
 					); err != nil {
 						return err
 					}
-					return svc.NewWriter(tx).RevokeCredential(ctx, session.Credential)
+					return svc.NewWriter(tx).
+						RevokeCredential(ctx, auth.EndReasonRevoked, session.Credential)
 				})).To(Succeed())
 				// as an activity write that read the session before the change does
 				Expect(gorp.WrapWriter[auth.SessionKey, *auth.Session](db).
 					Set(ctx, &session)).To(Succeed())
 				Expect(svc.Authenticate(ctx, token)).Error().
-					To(MatchError(auth.ErrInvalidToken))
+					To(MatchError(auth.ErrPasswordChanged))
 				Expect(svc.NewRetrieve().Where(auth.MatchKeys(session.Key)).
 					Exists(ctx, db)).To(BeFalse())
+				By("Telling the other holders of the token too")
+				Expect(svc.Authenticate(ctx, token)).Error().
+					To(MatchError(auth.ErrPasswordChanged))
 			},
 		)
 		It(
@@ -599,6 +603,115 @@ var _ = Describe("Service", func() {
 	})
 	It("Should return the configured idle timeout", func() {
 		Expect(svc.IdleTimeout()).To(Equal(idle))
+	})
+	Describe("An ended session", func() {
+		revoke := func(
+			ctx context.Context,
+			reason auth.EndReason,
+			keys ...auth.SessionKey,
+		) {
+			GinkgoHelper()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Revoke(ctx, reason, keys...)
+			})).To(Succeed())
+		}
+		DescribeTable("Should tell the holder of its token why it ended",
+			func(ctx SpecContext, reason auth.EndReason, expected, other error) {
+				session, token := logIn(ctx)
+				revoke(ctx, reason, session.Key)
+				for range 2 {
+					Expect(svc.Authenticate(ctx, token)).Error().To(SatisfyAll(
+						MatchError(expected),
+						Not(MatchError(other)),
+						MatchError(auth.ErrInvalidToken),
+					))
+				}
+			},
+			Entry(
+				"revoked",
+				auth.EndReasonRevoked,
+				auth.ErrSessionRevoked,
+				auth.ErrPasswordChanged,
+			),
+			Entry(
+				"password changed",
+				auth.EndReasonPasswordChanged,
+				auth.ErrPasswordChanged,
+				auth.ErrSessionRevoked,
+			),
+		)
+		It("Should give no reason for a logout", func(ctx SpecContext) {
+			session, token := logIn(ctx)
+			Expect(endSessions(ctx, session.Key)).To(Succeed())
+			Expect(svc.Authenticate(ctx, token)).Error().To(SatisfyAll(
+				MatchError(auth.ErrInvalidToken),
+				Not(MatchError(auth.ErrSessionRevoked)),
+			))
+		})
+		It("Should give no reason to a caller without the secret", func(
+			ctx SpecContext,
+		) {
+			session, _ := logIn(ctx)
+			revoke(ctx, auth.EndReasonRevoked, session.Key)
+			forged, _ := MustSucceed2(auth.NewToken("sys_", session.Key))
+			Expect(svc.Authenticate(ctx, forged)).Error().To(SatisfyAll(
+				MatchError(auth.ErrInvalidToken),
+				Not(MatchError(auth.ErrSessionRevoked)),
+			))
+		})
+		It("Should keep the reason across a restart", func(ctx SpecContext) {
+			session, token := logIn(ctx)
+			revoke(ctx, auth.EndReasonRevoked, session.Key)
+			restarted := MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
+				DB:             db,
+				Authenticators: authenticators,
+				IdleTimeout:    idleTimeout,
+				Clock:          clock,
+			}))
+			Expect(restarted.Authenticate(ctx, token)).Error().
+				To(MatchError(auth.ErrSessionRevoked))
+		})
+		It("Should forget the reason after the idle timeout", func(ctx SpecContext) {
+			session, token := logIn(ctx)
+			revoke(ctx, auth.EndReasonRevoked, session.Key)
+			count := func() int {
+				GinkgoHelper()
+				return MustSucceed(
+					gorp.NewRetrieve[auth.SessionKey, *auth.EndedSession]().
+						Count(ctx, db),
+				)
+			}
+			clock.Advance(idle)
+			Expect(svc.Sweep(ctx)).To(Succeed())
+			Expect(count()).To(Equal(1))
+			clock.Advance(time.Second)
+			Expect(svc.Sweep(ctx)).To(Succeed())
+			Expect(count()).To(BeZero())
+			Expect(svc.Authenticate(ctx, token)).Error().To(SatisfyAll(
+				MatchError(auth.ErrInvalidToken),
+				Not(MatchError(auth.ErrSessionRevoked)),
+			))
+		})
+		It("Should give no reason for an idle end", func(ctx SpecContext) {
+			_, token := logIn(ctx)
+			clock.Advance(idle*5/4 + time.Second)
+			Expect(svc.Sweep(ctx)).To(Succeed())
+			Expect(svc.Authenticate(ctx, token)).Error().To(SatisfyAll(
+				MatchError(auth.ErrInvalidToken),
+				Not(MatchError(auth.ErrSessionRevoked)),
+			))
+		})
+		It("Should tell a stream that opens as it ends", func(ctx SpecContext) {
+			session, _ := logIn(ctx)
+			revoke(ctx, auth.EndReasonRevoked, session.Key)
+			_, _, err := svc.Hold(ctx, session.Key)
+			Expect(err).To(MatchError(auth.ErrSessionRevoked))
+		})
+		It("Should ignore an unknown key", func(ctx SpecContext) {
+			_, token := logIn(ctx)
+			revoke(ctx, auth.EndReasonRevoked, uuid.New())
+			MustSucceed(svc.Authenticate(ctx, token))
+		})
 	})
 	Describe("Writer.Delete", func() {
 		It("Should ignore unknown keys", func(ctx SpecContext) {
@@ -721,7 +834,8 @@ var _ = Describe("Service", func() {
 				ended, release := MustSucceed2(svc.Hold(ctx, session.Key))
 				defer release()
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).RevokeCredential(ctx, session.Credential)
+					return svc.NewWriter(tx).
+						RevokeCredential(ctx, auth.EndReasonRevoked, session.Credential)
 				})).
 					To(Succeed())
 				Eventually(ended).Should(BeClosed())
@@ -934,12 +1048,13 @@ var _ = Describe("Service", func() {
 				first, firstToken := logIn(ctx)
 				_, secondToken := logIn(ctx)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).RevokeCredential(ctx, first.Credential)
+					return svc.NewWriter(tx).
+						RevokeCredential(ctx, auth.EndReasonRevoked, first.Credential)
 				})).
 					To(Succeed())
 				for _, token := range []string{firstToken, secondToken} {
 					Expect(svc.Authenticate(ctx, token)).Error().
-						To(MatchError(auth.ErrInvalidToken))
+						To(MatchError(auth.ErrSessionRevoked))
 				}
 			})
 			It("Should end the sessions of several credentials", func(ctx SpecContext) {
@@ -955,6 +1070,7 @@ var _ = Describe("Service", func() {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.NewWriter(tx).RevokeCredential(
 						ctx,
+						auth.EndReasonRevoked,
 						a.Credential,
 						b.Credential,
 					)
@@ -967,7 +1083,8 @@ var _ = Describe("Service", func() {
 			It("Should leave other credentials alone", func(ctx SpecContext) {
 				_, token := logIn(ctx)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).RevokeCredential(ctx, uuid.New())
+					return svc.NewWriter(tx).
+						RevokeCredential(ctx, auth.EndReasonRevoked, uuid.New())
 				})).
 					To(Succeed())
 				MustSucceed(svc.Authenticate(ctx, token))
@@ -1030,7 +1147,11 @@ var _ = Describe("Service", func() {
 							return err
 						}
 						w := svc.NewWriter(tx)
-						if err := w.RevokeCredential(ctx, old.Credential); err != nil {
+						if err := w.RevokeCredential(
+							ctx,
+							auth.EndReasonRevoked,
+							old.Credential,
+						); err != nil {
 							return err
 						}
 						var err error

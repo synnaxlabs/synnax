@@ -104,6 +104,7 @@ func (s Services) NewBinder() *bind.Service {
 		RBAC:              s.RBAC,
 		Held:              apiauth.HeldTables(),
 		Credentials:       apiauth.CredentialTables(),
+		Mirrors:           apiauth.MirrorTables(),
 	}))
 }
 

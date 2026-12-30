@@ -223,7 +223,11 @@ func (s *Service) Unlink(
 	if err := s.oidc.NewWriter(tx).Delete(ctx, stored...); err != nil {
 		return struct{}{}, err
 	}
-	return struct{}{}, s.auth.NewWriter(tx).RevokeCredential(ctx, stored...)
+	return struct{}{}, s.auth.NewWriter(tx).RevokeCredential(
+		ctx,
+		auth.EndReasonRevoked,
+		stored...,
+	)
 }
 
 // userKeys returns the keys of the users in subjects, or the caller's key when subjects

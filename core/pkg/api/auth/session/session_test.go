@@ -407,8 +407,24 @@ var _ = Describe("Sessions", func() {
 				authed(ctx, bobToken),
 				session.DeleteRequest{Keys: []auth.SessionKey{key}},
 			)).Error().ToNot(HaveOccurred())
+			Expect(authSvc.Authenticate(ctx, bobToken)).Error().To(SatisfyAll(
+				MatchError(auth.ErrInvalidToken),
+				Not(MatchError(auth.ErrSessionRevoked)),
+			))
+		})
+		It("Should tell the caller's other clients of a revocation", func(
+			ctx SpecContext,
+		) {
+			other := logIn(ctx, bob.Name, "synnax-password")
+			own := MustSucceed(authSvc.Authenticate(ctx, bobToken)).Key
+			MustSucceed(deleteSessions(
+				authed(ctx, bobToken),
+				session.DeleteRequest{Keys: []auth.SessionKey{own, other.Session.Key}},
+			))
+			Expect(authSvc.Authenticate(ctx, other.Token)).Error().
+				To(MatchError(auth.ErrSessionRevoked))
 			Expect(authSvc.Authenticate(ctx, bobToken)).Error().
-				To(MatchError(auth.ErrInvalidToken))
+				ToNot(MatchError(auth.ErrSessionRevoked))
 		})
 		It(
 			"Should deny a user ending another subject's session",
@@ -433,7 +449,7 @@ var _ = Describe("Sessions", func() {
 					session.DeleteRequest{Keys: []auth.SessionKey{key}},
 				)).Error().ToNot(HaveOccurred())
 				Expect(authSvc.Authenticate(ctx, engToken)).Error().
-					To(MatchError(auth.ErrInvalidToken))
+					To(MatchError(auth.ErrSessionRevoked))
 			},
 		)
 		It("Should let the owner end another subject's session", func(ctx SpecContext) {

@@ -254,18 +254,27 @@ type DeleteRequest struct {
 	Keys []auth.SessionKey `json:"keys"`
 }
 
-// Delete ends the given sessions. Unknown keys are ignored. Ending the caller's own
-// session asks the transport to clear its cookie, if it set one.
+// Delete ends the given sessions. Unknown keys are ignored. A client of another session
+// learns that it was revoked. Ending the caller's own session is a logout, and asks the
+// transport to clear its cookie, if it set one.
 func (s *Service) Delete(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DeleteRequest,
 ) (struct{}, error) {
-	if lo.Contains(req.Keys, apiauth.GetSession(ctx).Key) {
+	w := s.auth.NewWriter(tx)
+	own := apiauth.GetSession(ctx).Key
+	if lo.Contains(req.Keys, own) {
 		freighter.MDFromContext(ctx).Set(
 			apiauth.SessionCookieParam,
 			apiauth.SessionCookie{},
 		)
+		if err := w.Delete(ctx, own); err != nil {
+			return struct{}{}, err
+		}
 	}
-	return struct{}{}, s.auth.NewWriter(tx).Delete(ctx, req.Keys...)
+	return struct{}{}, w.Revoke(
+		ctx,
+		auth.EndReasonRevoked,
+		lo.Without(req.Keys, own)...)
 }

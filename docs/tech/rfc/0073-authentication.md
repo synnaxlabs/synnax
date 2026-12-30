@@ -281,6 +281,20 @@ never times out. When a client is gone and comes back, a Driver or script logs i
 with its key, and a Console user logs in by hand. Revocations and new sessions reach
 other nodes when Aspen replicates them.
 
+The Core tells a client why its session ended, because the two ways need different
+answers. A client logs in again after an idle timeout. After a revocation, only a person
+can log in again with a password, or the revocation would undo itself. An API key logs
+in again after both, because it works until someone deletes it: to stop a rack or a
+script, delete its key.
+
+A revocation deletes the session and writes an ended session: its key, the hash of its
+token, the reason (`revoked` or `password_changed`), and the time. A request with the
+old token gets `sy.auth.invalid_token.session_revoked` or
+`sy.auth.invalid_token.password_changed`. An older client reads both as
+`sy.auth.invalid_token`, and logs in again as before. The sweep deletes an ended session
+after one idle timeout, so a client that was away for longer sees an idle end. A logout
+writes none, because its client asked for it.
+
 There is no absolute lifetime. So a session can live forever, a stolen token works while
 someone uses it, a person disabled at the provider keeps access until their session is
 revoked or goes idle, and the
@@ -403,8 +417,8 @@ Both make the same login call on the first request:
 The response holds the token and the subject. A client exposes the subject, and a user
 record only when the subject is a user.
 
-- **Client libraries** hold the proof in memory, log in again when a session ends, and
-  delete their session when the client closes.
+- **Client libraries** hold the proof in memory, log in again when a session ends as 4.4
+  allows, and delete their session when the client closes.
 - **The desktop Console** keeps the token in the keychain and sends it in the
   `Authorization` header.
 - **The browser Console** never sees the token. The Core sets it in a cookie that
