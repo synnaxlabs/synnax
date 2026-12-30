@@ -30,7 +30,6 @@ import (
 	stlerrors "github.com/synnaxlabs/arc/stl/errors"
 	stlmath "github.com/synnaxlabs/arc/stl/math"
 	"github.com/synnaxlabs/arc/stl/series"
-	stlseries "github.com/synnaxlabs/arc/stl/series"
 	"github.com/synnaxlabs/arc/stl/stateful"
 	stlstrings "github.com/synnaxlabs/arc/stl/strings"
 	"github.com/synnaxlabs/arc/stl/testutil"
@@ -2357,6 +2356,40 @@ stage {
 			Expect(h.Done()).To(BeFalse())
 		})
 
+		It("Should keep the data of the last string output after a cycle with none",
+			func(ctx SpecContext) {
+				g := stringInputGraph("echo", types.String(), `{
+					if s == "trap" {
+						items := [1]
+						i i64 := len(s)
+						items[i] = 2
+					}
+					return s
+				}`, "s")
+				h := newHarness(ctx, g, nil)
+				DeferCleanup(h.Close)
+				n := h.CreateNode(ctx, "echo")
+				send := func(value string, second telem.TimeStamp) {
+					h.SetInput(
+						"src_s",
+						0,
+						telem.NewSeriesV(value),
+						telem.NewSeriesSecondsTSV(second),
+					)
+					h.NextChanged(ctx, n, "echo")
+				}
+				send("a1", 1)
+				held := h.Output("echo", 0)
+				send("trap", 2)
+				Expect(h.Errors()).To(HaveLen(1))
+				for i, value := range []string{"b2", "c3"} {
+					send(value, telem.TimeStamp(3+i))
+					Expect(h.Output("echo", 0)).To(MatchSeriesDataV(value))
+					Expect(held).To(MatchSeriesDataV("a1"))
+				}
+			},
+		)
+
 		It("Should repeat a shorter string input over two cycles",
 			func(ctx SpecContext) {
 				g := stringInputGraph(
@@ -2457,6 +2490,24 @@ stage {
 			Expect(out.Len()).To(Equal(int64(2)))
 		})
 
+		It("Should free the series of each sample", func(ctx SpecContext) {
+			g := stringInputGraph("count", types.I64(), `{
+				out := "a"
+				for i := range(20) {
+					out = out + out
+				}
+				made := [out]
+				return len(made)
+			}`, "s")
+			h := newHarness(ctx, g, nil)
+			DeferCleanup(h.Close)
+			values := make([]string, 65)
+			h.SetInput("src_s", 0, telem.NewSeriesV(values...), stamps(65))
+			h.Execute(ctx, "count")
+			Expect(h.Errors()).To(BeEmpty())
+			Expect(h.Output("count", 0).Len()).To(Equal(int64(65)))
+		})
+
 		It("Should fail a cycle whose series outputs pass its series inputs by more "+
 			"than MaxBytes", func(ctx SpecContext) {
 			h := newHarness(ctx, stateful(), nil)
@@ -2464,7 +2515,7 @@ stage {
 			values := make([]string, 65)
 			h.SetInput("src_s", 0, telem.NewSeriesV(values...), stamps(65))
 			h.Execute(ctx, "hold")
-			Expect(h.Errors()).To(HaveExactElements(MatchError(stlseries.ErrLimit)))
+			Expect(h.Errors()).To(HaveExactElements(MatchError(series.ErrLimit)))
 			Expect(h.Output("hold", 0).Len()).To(BeZero())
 		})
 	})

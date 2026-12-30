@@ -287,7 +287,12 @@ private:
             if (!this->var_inputs[i]) continue;
             const auto t = this->state.ref_input(i);
             if (t == nullptr || t->empty()) return x::errors::NIL;
-            if (this->handle_inputs[i])
+            if (this->elements[i].has_value()) {
+                // Each sample gets its own handle, so a write to the series does not
+                // reach the next sample.
+                t->view_samples(this->samples[i]);
+                this->samples[i] = {this->samples[i].back()};
+            } else if (this->handle_inputs[i])
                 this->inputs[i] = this->input_handle(i, t->at<std::string>(-1));
             else
                 this->inputs[i] = t->at(-1);
@@ -429,7 +434,14 @@ private:
         size_t series_taken = 0;
         size_t series_given = 0;
         for (int i = 0; !batched && i < max_length; i++) {
+            const auto mark = this->series_state->mark();
             for (size_t j = 0; j < this->ir.inputs.size(); j++) {
+                if (this->var_inputs[j] && this->elements[j].has_value()) {
+                    const auto sample = this->samples[j].front();
+                    series_taken += sample.size();
+                    this->inputs[j] = this->input_handle(j, sample);
+                    continue;
+                }
                 if (!this->ir.inputs[j].value.is_null() || this->chan_inputs[j] ||
                     this->var_inputs[j])
                     continue;
@@ -492,6 +504,7 @@ private:
                 );
                 this->offsets[j]++;
             }
+            this->series_state->release(mark);
             if (series_given > series_taken + stl::series::MAX_BYTES) {
                 const x::errors::Error limit(
                     errors::WASM_TRAP,

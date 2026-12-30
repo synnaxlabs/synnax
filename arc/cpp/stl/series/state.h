@@ -68,6 +68,15 @@ public:
         return &it->second;
     }
 
+    /// Returns the current point in the handles, for a later release.
+    [[nodiscard]] uint32_t mark() const { return this->counter; }
+
+    /// Deletes each handle made since mark, a point after the last clear.
+    void release(const uint32_t mark) {
+        while (this->counter > mark)
+            this->handles.erase(--this->counter);
+    }
+
     /// Clears all transient handles. Called at end of each execution cycle.
     void clear() {
         this->handles.clear();

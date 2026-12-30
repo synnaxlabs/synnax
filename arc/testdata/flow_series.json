@@ -141,7 +141,7 @@
         "%x% > 0.0 => main()"
       ],
       "inputs": [[1], [2], [3], [4]],
-      "expected": [[], ["<TODO>"], [], []]
+      "expected": [[], [], ["<3;3.5;>"], ["<4;4.5;>"]]
     },
     {
       "name": "an argument that a function computes",
@@ -379,6 +379,36 @@
       ],
       "inputs": [[1]],
       "expected": [["2 2"]]
+    },
+    {
+      "name": "a cycle that gives more bytes than the limit",
+      "source": [
+        "func hold() {v f64} series str {",
+        "    held series str $= [\"\"]",
+        "    if held[0] == \"\" {",
+        "        out := \"a\"",
+        "        for i := range(20) {",
+        "            out = out + out",
+        "        }",
+        "        held = [out]",
+        "    }",
+        "    return held",
+        "}",
+        "func size() {s series str} str {",
+        "    return f\"{len(s[0])}\"",
+        "}",
+        "%x% -> hold() -> size() -> %out%"
+      ],
+      "inputs": [
+        [1, 2],
+        [
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+        ],
+        [3]
+      ],
+      "expected": [["1048576", "1048576"], [], ["1048576"]]
     },
     {
       "name": "a series that a channel takes",
