@@ -216,6 +216,12 @@ func checkArgType[T antlr.ParserRuleContext](
 		if !ok {
 			return
 		}
+		// The period of a rate rounds to the time span, so a rate of any number type
+		// converts.
+		if types.UnitsReciprocal(argType.Unit, paramType.Unit) {
+			takeType(ctx, arg.Expr, paramType)
+			return
+		}
 		if converts {
 			check = atypes.CheckConverted
 		}
@@ -260,6 +266,22 @@ func TakeUnit[T antlr.ParserRuleContext](
 	node.Type.Outputs[0].Type.Unit = unit
 	if node.Kind == symbol.KindConstant {
 		node.Type.Inputs[0].Type.Unit = unit
+	}
+}
+
+// takeType gives the node registered for expr the type t of the target of its value.
+func takeType[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	expr parser.IExpressionContext,
+	t types.Type,
+) {
+	node, err := ctx.Scope.Root().GetChildByParserRule(expr)
+	if err != nil || len(node.Type.Outputs) == 0 {
+		return
+	}
+	node.Type.Outputs[0].Type = t
+	if node.Kind == symbol.KindConstant {
+		node.Type.Inputs[0].Type = t
 	}
 }
 

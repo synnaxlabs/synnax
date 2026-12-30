@@ -9624,6 +9624,47 @@ var _ = Describe("Sequence", func() {
 			Entry("a sum of rates", "", "25hz + 25hz"),
 			Entry("a variable", "r := 50hz", "r"),
 			Entry("a computed variable", "r := 25hz * 2", "r"),
+			Entry("a float literal", "", "0.05khz"),
+			Entry("a sum of float rates", "", "24.5hz + 25.5hz"),
+			Entry("a float variable", "r := 50.0hz", "r"),
+			Entry("a computed float variable", "r := 12.5hz * 4.0", "r"),
+		)
+
+		DescribeTable("parks an interval that reads a float rate with no period",
+			func(ctx SpecContext, rate string) {
+				resolver := channelSymbols(map[string]channelDef{
+					"start_cmd": {types.U8(), 355},
+					"tick_ch":   {types.U8(), 356},
+				})
+				h := newRuntimeHarness(ctx, `
+    sequence main() {
+        rate := 10.0hz
+        zero := 0.0hz
+        stage s1 {
+            interval(period=rate) -> tick_ch
+            wait(300ms) => sequence {
+                rate = `+rate+`
+            }
+        }
+    }
+    start_cmd => main()`, resolver,
+					channels.Digest{Key: 355, DataType: telem.Uint8T},
+					channels.Digest{Key: 356, DataType: telem.Uint8T},
+				)
+				defer h.Close(ctx)
+				trigger(h, ctx, 355)
+				advance(h, ctx, 141*telem.Millisecond)
+				out, _ := h.Flush()
+				Expect(out.Get(356).Series).ToNot(BeEmpty())
+				advance(h, ctx, 401*telem.Millisecond)
+				_, _ = h.Flush()
+				advance(h, ctx, 2*telem.Second)
+				out, _ = h.Flush()
+				Expect(out.Get(356).Series).To(BeEmpty())
+			},
+			Entry("zero", "0.0hz"),
+			Entry("negative", "-10.0hz"),
+			Entry("NaN", "zero * (zero / zero)"),
 		)
 
 		It("stops an interval while a rate from a channel is zero", func(

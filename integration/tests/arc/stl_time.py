@@ -106,7 +106,7 @@ func count_intervals_rate_mod() {
     interval_count_rate_mod = interval_count_rate_mod + 1
 }
 time.interval(period=10hz) -> count_intervals_rate_mod()
-// A rate held in a variable, in hertz and in kilohertz. A float rate takes a cast.
+// A rate held in a variable, in hertz and in kilohertz.
 rate_hz := 10hz
 func count_intervals_hz() {
     interval_count_hz = interval_count_hz + 1
@@ -116,7 +116,7 @@ rate_khz := 0.01khz
 func count_intervals_khz() {
     interval_count_khz = interval_count_khz + 1
 }
-time.interval(period=i64 hz(rate_khz)) -> count_intervals_khz()
+time.interval(period=rate_khz) -> count_intervals_khz()
 // A rate read from a channel. A rate of 0 stops the interval. A new rate starts it.
 func count_intervals_chan() {
     interval_count_chan = interval_count_chan + 1

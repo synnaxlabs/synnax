@@ -4209,10 +4209,9 @@ func (p *inputParser) parseVariable(
 	t, value := sym.Type.UnwrapChan(), varValue(sym)
 	convertible := types.WriteConverts(t.Unit, paramType.Unit)
 	check, truncated := convertible && rn != nil, false
-	_, nonFinite := sym.DefaultValue.(string)
-	if convertible && sym.DefaultValue != nil && !nonFinite {
+	if convertible && convertsValue(sym.DefaultValue, t.Unit, paramType.Unit) {
 		parsed, err := literal.Convert(
-			sym.DefaultValue, t.Unit, paramType,
+			types.DecodeValue(sym.DefaultValue, t), t.Unit, paramType,
 		)
 		if err != nil {
 			p.ctx.Diagnostics.Add(diagnostics.Error(err, expr))
@@ -4244,6 +4243,13 @@ func (p *inputParser) parseVariable(
 	return value, ref, true
 }
 
+// convertsValue reports whether value changes between the units from and to. A value
+// that is not finite is text, the same in each unit, but it has a period of 0.
+func convertsValue(value any, from, to *types.Unit) bool {
+	_, nonFinite := value.(string)
+	return value != nil && (!nonFinite || types.UnitsReciprocal(from, to))
+}
+
 // convertArgument returns the value bound to the parameter sym in the unit of
 // paramType.
 func (p *inputParser) convertArgument(
@@ -4252,14 +4258,12 @@ func (p *inputParser) convertArgument(
 	value any,
 	paramType types.Type,
 ) (any, bool) {
-	// A value that is not finite is text, the same in each unit.
-	_, nonFinite := value.(string)
-	if value == nil || nonFinite ||
-		!types.WriteConverts(sym.Type.Unit, paramType.Unit) {
+	if !types.WriteConverts(sym.Type.Unit, paramType.Unit) ||
+		!convertsValue(value, sym.Type.Unit, paramType.Unit) {
 		return value, true
 	}
 	parsed, err := literal.Convert(
-		value, sym.Type.Unit, paramType,
+		types.DecodeValue(value, sym.Type), sym.Type.Unit, paramType,
 	)
 	if err != nil {
 		p.ctx.Diagnostics.Add(diagnostics.Error(err, expr))

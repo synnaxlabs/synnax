@@ -433,12 +433,15 @@ func (s *State) NumericInput[T telem.NumericSample](name string) T {
 	}
 	p := s.params[i]
 	if ref := s.RefInput(i); ref.Len() > 0 {
-		v := ref.ValueAt[T](-1)
 		if factor := types.InputPeriod(p.Type); factor != 0 {
-			return periodInput(v, factor)
+			rate, err := telem.ValueAs[float64](ref, -1)
+			if err != nil {
+				return 0
+			}
+			return periodInput[T](rate, factor)
 		}
 		up, down := types.InputScale(p.Type)
-		return scaleInput(v, up, down)
+		return scaleInput(ref.ValueAt[T](-1), up, down)
 	}
 	if p.Value != nil {
 		return telem.CastNumeric[T](types.DecodeValue(p.Value, p.Type))
@@ -458,17 +461,22 @@ func scaleInput[T telem.NumericSample](v T, up, down float64) T {
 	return T(float64(v) * up)
 }
 
-// periodInput returns the period of the rate v, which an integer rounds, or 0 for 0.
-func periodInput[T telem.NumericSample](v T, factor float64) T {
-	if v == 0 {
+// periodInput returns the period of rate, or 0 for 0 and NaN. An integer rounds, and
+// holds its highest value for a longer period.
+func periodInput[T telem.NumericSample](rate, factor float64) T {
+	if rate == 0 || math.IsNaN(rate) {
 		return 0
 	}
-	period := factor / float64(v)
-	switch any(v).(type) {
-	case float32, float64:
-		return T(period)
+	var (
+		period = factor / rate
+		dt     = telem.InferDataType[T]()
+		buf    [8]byte
+	)
+	if dt != telem.Float64T && dt != telem.Float32T {
+		period = math.RoundToEven(period)
 	}
-	return T(math.RoundToEven(period))
+	data, _ := telem.AppendSaturated(buf[:0], dt, period)
+	return telem.Series{DataType: dt, Data: data}.ValueAt[T](0)
 }
 
 // AbsorbInputs marks every data input consumed at its current source revision,

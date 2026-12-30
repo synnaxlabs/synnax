@@ -412,7 +412,9 @@ func convertFloat(
 ) (ParsedValue, error) {
 	if types.UnitsReciprocal(from, targetType.Unit) {
 		nonZero := value != 0
-		if nonZero {
+		if math.IsNaN(value) {
+			value = 0
+		} else if nonZero {
 			value = types.PeriodFactor(from, targetType.Unit) / value
 		}
 		if targetType.IsInteger() {

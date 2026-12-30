@@ -1424,12 +1424,9 @@ var _ = Describe("Text", func() {
 				"d := 5s\nfunc hold(x f64 ns) f64 {\nreturn x\n}\n"+
 					"count_ch -> hold(x=d) -> flag_ch",
 				"expected f64, got i64"),
-			Entry("a float rate for an integer time span",
-				"r := 0.5hz\ncount_ch -> interval(period=r) -> flag_ch",
+			Entry("a float time span for the period of an interval",
+				"p := 0.5s\ncount_ch -> interval(period=p) -> flag_ch",
 				"expected i64, got f64"),
-			Entry("a literal float rate for an integer time span",
-				"count_ch -> interval(period=0.5hz) -> flag_ch",
-				"float is not compatible with i64 ns"),
 			Entry("a time span for a rate",
 				"d := 5s\nfunc pace(x i64 hz) i64 hz {\nreturn x\n}\n"+
 					"count_ch -> pace(x=d) -> sink_ch",
@@ -1527,6 +1524,61 @@ var _ = Describe("Text", func() {
 			Expect(period.Type.Elem.Unit.Name).To(Equal("hz"))
 			Expect(types.InputPeriod(period.Type)).To(Equal(1e9))
 			Expect(period.Value).To(Equal(100 * telem.Millisecond))
+		})
+
+		DescribeTable("Should give an interval the period of a float rate",
+			func(ctx SpecContext, declaration, period string, want telem.TimeSpan) {
+				inter, diagnostics := analyzeText(ctx, "import time\n"+declaration+
+					"\ncount_ch -> time.interval(period="+period+") -> flag_ch")
+				Expect(diagnostics).To(HaveNoDiagnostics())
+				input := MustBeOK(
+					findNodeByKey(inter.Nodes, "time.interval_0").Inputs.Get("period"),
+				)
+				Expect(input.Value).To(Equal(want))
+			},
+			Entry("a literal", "", "0.5hz", 2*telem.Second),
+			Entry("a literal in kilohertz", "", "0.01khz", 100*telem.Millisecond),
+			Entry("a variable", "r := 0.5hz", "r", 2*telem.Second),
+			Entry("an f32 variable", "r f32 hz := 0.5hz", "r", 2*telem.Second),
+		)
+
+		It(
+			"Should give a rate that is not finite a period of 0",
+			func(ctx SpecContext) {
+				source := `
+			import math
+			import time
+			sequence main() {
+			    r f64 hz := math.inf
+			    stage s1 {
+			        r = 0.5hz
+			        count_ch -> time.interval(period=r) -> flag_ch
+			    }
+			}
+			stage {
+			    main()
+			}`
+				inter, diagnostics := analyzeText(ctx, source)
+				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				period := MustBeOK(
+					findNodeByKey(inter.Nodes, "time.interval_0").Inputs.Get("period"),
+				)
+				Expect(period.Value).To(Equal(telem.TimeSpan(0)))
+			},
+		)
+
+		It("Should give a computed float rate the type of the input", func(
+			ctx SpecContext,
+		) {
+			source := "import time\n" +
+				"count_ch -> time.interval(period=0.25hz+0.25hz) -> flag_ch"
+			inter, diagnostics := analyzeText(ctx, source)
+			Expect(diagnostics).To(HaveNoDiagnostics())
+			period := MustBeOK(
+				findNodeByKey(inter.Nodes, "time.interval_0").Inputs.Get("period"),
+			)
+			arg := findNodeByKey(inter.Nodes, period.Type.Name)
+			Expect(arg.Outputs[0].Type).To(Equal(types.TimeSpan()))
 		})
 
 		It("Should give a computed rate the unit of the input", func(ctx SpecContext) {

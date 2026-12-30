@@ -311,8 +311,7 @@ type. With `a i8 min := 3`, `s i8 s := a` gives `-76`, not `180`. When the facto
 between the units is above the `i32` range, such as `min` to `ns`, the value stops at
 the limit of the type instead. Cast to a wider type, such as `s := i64 s(a)`.
 
-A rate does not convert to a time span, by a write or by a cast, and a time span does
-not convert to a rate. Only the `period` of
+A rate never converts to a time span, by a write or by a cast. Only the `period` of
 [`time.interval`](/reference/control/arc/standard-library/time#interval) takes a rate.
 
 | Code                  | Result                                                                          |

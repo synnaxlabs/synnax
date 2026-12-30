@@ -441,10 +441,7 @@ private:
                 if (const auto sv = types::to_sample_value(v.value, v.type))
                     this->update_shortest_span(
                         x::telem::TimeSpan(
-                            runtime::state::convert_input(
-                                x::telem::cast<int64_t>(*sv),
-                                p.type
-                            )
+                            runtime::state::convert_input<int64_t>(*sv, p.type)
                         )
                     );
             }
