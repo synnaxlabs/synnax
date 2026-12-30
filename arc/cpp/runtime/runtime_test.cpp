@@ -574,6 +574,7 @@ struct DeadlineNode final : public node::Node {
     x::telem::TimeSpan work;
     /// @brief the span of the timer that sets the deadline.
     x::telem::TimeSpan span;
+    /// @brief how many times the node ran.
     std::atomic<int> runs{0};
     /// @brief how many runs were timer ticks.
     std::atomic<int> timer_ticks{0};
