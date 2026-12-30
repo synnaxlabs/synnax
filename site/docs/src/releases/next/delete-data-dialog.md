@@ -12,6 +12,7 @@ shows your saved data on a timeline, with your ranges above it.
   that goes turns red, and the data that stays keeps its color.
 - **Know the cost first.** The dialog gives the size of the data, the disk space that
   comes back, and each range that loses data. The button says it too: "Delete 268 GB".
+  The sizes stay up to date while new data arrives.
 - **Keep your tests.** Select **Keep ranges** to delete only the data between them.
 
 See [delete data](/reference/client/delete-data).

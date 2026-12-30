@@ -13,6 +13,7 @@ export {
   loadBars,
   type Loaded,
   nameSize,
+  type Pause,
   type Piece,
   storedIn,
   useLoaded,
