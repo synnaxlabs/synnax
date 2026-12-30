@@ -53,6 +53,13 @@ const ADD = [
 ];
 const REMOVE = [table.removeCol({ key: "added" })];
 
+const BINDINGS = {
+  [Shortcut.UNDO_COMMAND]: ["Mod+Z"],
+  [Table.EDIT_TEXT_COMMAND]: ["Enter"],
+  merge: ["Mod+M"],
+  unmerge: ["Mod+Shift+M"],
+};
+
 interface SetupOptions
   extends
     Partial<Table.TableProps>,
@@ -60,6 +67,8 @@ interface SetupOptions
   size?: number;
   configs?: Record<string, table.CellConfig>;
   align?: table.Cell["align"];
+  /** The keys of the cells of each merged cell. */
+  merged?: string[][];
   /** What each channel reads, by its key. */
   values?: Record<number, number>;
   texts?: Record<number, string>;
@@ -69,6 +78,7 @@ const setup = async ({
   size = 60,
   configs = {},
   align,
+  merged = [],
   values = {},
   texts,
   frozenRow,
@@ -77,6 +87,13 @@ const setup = async ({
 }: SetupOptions = {}) => {
   const project = await client.projects.create({ name: id.create() });
   const indices = Array.from({ length: size }, (_, i) => i);
+  const marks = new Map(merged.flatMap((keys, i) => keys.map((k) => [k, `m${i}`])));
+  const covered = new Set(merged.flatMap(([, ...rest]) => rest));
+  const configOf = (x: number, y: number): table.CellConfig => {
+    const key = cellKey(x, y);
+    const value = covered.has(key) ? "" : `${x} ${y}`;
+    return configs[key] ?? table.cellConfigZ.parse({ variant: "text", value });
+  };
   const { key } = await client.tables.create({
     project: project.key,
     name: "window",
@@ -85,8 +102,9 @@ const setup = async ({
       size: HEIGHT,
       cells: indices.map((x) => ({
         key: cellKey(x, y),
-        config: configs[cellKey(x, y)] ?? { variant: "text", value: `${x} ${y}` },
+        config: configOf(x, y),
         align,
+        merge: marks.get(cellKey(x, y)),
       })),
     })),
     columns: indices.map((x) => ({ key: `k${x}`, size: WIDTH })),
@@ -107,19 +125,27 @@ const setup = async ({
   });
   const Selectable = (): ReactElement => {
     const [selected, setSelected] = useState<string[]>([]);
+    const { merge, unmerge } = Table.useMergeCells({
+      cellKeys: selected,
+      confirm: async () => true,
+    });
     return (
-      <Table.Table
-        visible
-        editable
-        selected={selected}
-        onSelectionChange={setSelected}
-        {...props}
-      />
+      <>
+        <Table.Table
+          visible
+          editable
+          selected={selected}
+          onSelectionChange={setSelected}
+          {...props}
+        />
+        <Shortcut.Handler command="merge" onRun={() => void merge()} />
+        <Shortcut.Handler command="unmerge" onRun={unmerge} />
+      </>
     );
   };
   await renderThemed(
     <Synnax>
-      <Shortcut.Provider bindings={{ [Shortcut.UNDO_COMMAND]: ["Mod+Z"] }} os="Windows">
+      <Shortcut.Provider bindings={BINDINGS} os="Windows">
         <Suspense>
           <div style={REGION}>
             <Table.Suspended tableKey={key}>
@@ -172,6 +198,61 @@ const holdsRight = (lines: Line[], x: number, y: number): boolean =>
       isOn(x1, (x + 1) * WIDTH) &&
       y1 <= y * HEIGHT &&
       y2 >= (y + 1) * HEIGHT,
+  );
+
+const TEXT = "text/plain";
+const LAST = 59;
+
+const tableEl = (): Element => document.querySelector("table.pluto-table")!;
+const createChannel = async (dataType = DataType.FLOAT32): Promise<number> => {
+  const name = `window_${id.create()}`;
+  const { key } = await client.channels.create({
+    name,
+    dataType,
+    virtual: true,
+  });
+  return key;
+};
+const send = (event: string, clipboardData: DataTransfer): void => {
+  const init = { clipboardData, bubbles: true, cancelable: true };
+  act(() => void tableEl().dispatchEvent(new ClipboardEvent(event, init)));
+};
+/** @returns what a copy or a cut puts on the clipboard, by its type. */
+const take = (event: "copy" | "cut"): Record<string, string> => {
+  const clipboardData = new DataTransfer();
+  send(event, clipboardData);
+  const { types } = clipboardData;
+  return Object.fromEntries(types.map((t) => [t, clipboardData.getData(t)]));
+};
+const paste = (data: Record<string, string>): void => {
+  const clipboardData = new DataTransfer();
+  for (const [type, value] of Object.entries(data)) clipboardData.setData(type, value);
+  send("paste", clipboardData);
+};
+const gridOf = (data: Record<string, string>): string[][] =>
+  data[TEXT].split("\n").map((line) => line.split("\t"));
+const payloadOf = (data: Record<string, string>): table.Cell[] =>
+  JSON.parse(data[Object.keys(data).find((type) => type !== TEXT)!]).cells;
+const selectAll = async (): Promise<void> => {
+  await userEvent.click(document.querySelector(".pluto-table__select-all")!);
+  await expect
+    .poll(() => cellAt(0, 0)!.classList.contains("lyra--selected"))
+    .toBe(true);
+};
+// Selects from a cell to the last one below it and on its right.
+const selectToEnd = async (x: number, y: number): Promise<void> => {
+  await userEvent.click(cellAt(x, y)!);
+  const keys = "{Control>}{Shift>}{ArrowRight}{ArrowDown}{/Shift}{/Control}";
+  await userEvent.keyboard(keys);
+  await expect.poll(() => cellAt(LAST, LAST)).not.toBeNull();
+};
+const configsOf = async (key: string): Promise<table.CellConfig[][]> =>
+  (await client.tables.retrieve({ key })).rows.map(({ cells }) =>
+    cells.map(({ config }) => config),
+  );
+const textsOf = async (key: string): Promise<string[][]> =>
+  (await configsOf(key)).map((row) =>
+    row.map((config) => (config.variant === "text" ? config.value : "")),
   );
 
 describe("Table window", () => {
@@ -418,62 +499,6 @@ describe("Table window", () => {
   });
 
   describe("copy and paste", () => {
-    const TEXT = "text/plain";
-    const LAST = 59;
-
-    const tableEl = (): Element => document.querySelector("table.pluto-table")!;
-    const createChannel = async (dataType = DataType.FLOAT32): Promise<number> => {
-      const name = `window_${id.create()}`;
-      const { key } = await client.channels.create({
-        name,
-        dataType,
-        virtual: true,
-      });
-      return key;
-    };
-    const send = (event: string, clipboardData: DataTransfer): void => {
-      const init = { clipboardData, bubbles: true, cancelable: true };
-      act(() => void tableEl().dispatchEvent(new ClipboardEvent(event, init)));
-    };
-    /** @returns what a copy or a cut puts on the clipboard, by its type. */
-    const take = (event: "copy" | "cut"): Record<string, string> => {
-      const clipboardData = new DataTransfer();
-      send(event, clipboardData);
-      const { types } = clipboardData;
-      return Object.fromEntries(types.map((t) => [t, clipboardData.getData(t)]));
-    };
-    const paste = (data: Record<string, string>): void => {
-      const clipboardData = new DataTransfer();
-      for (const [type, value] of Object.entries(data))
-        clipboardData.setData(type, value);
-      send("paste", clipboardData);
-    };
-    const gridOf = (data: Record<string, string>): string[][] =>
-      data[TEXT].split("\n").map((line) => line.split("\t"));
-    const payloadOf = (data: Record<string, string>): table.Cell[] =>
-      JSON.parse(data[Object.keys(data).find((type) => type !== TEXT)!]).cells;
-    const selectAll = async (): Promise<void> => {
-      await userEvent.click(document.querySelector(".pluto-table__select-all")!);
-      await expect
-        .poll(() => cellAt(0, 0)!.classList.contains("lyra--selected"))
-        .toBe(true);
-    };
-    // Selects from a cell to the last one below it and on its right.
-    const selectToEnd = async (x: number, y: number): Promise<void> => {
-      await userEvent.click(cellAt(x, y)!);
-      const keys = "{Control>}{Shift>}{ArrowRight}{ArrowDown}{/Shift}{/Control}";
-      await userEvent.keyboard(keys);
-      await expect.poll(() => cellAt(LAST, LAST)).not.toBeNull();
-    };
-    const configsOf = async (key: string): Promise<table.CellConfig[][]> =>
-      (await client.tables.retrieve({ key })).rows.map(({ cells }) =>
-        cells.map(({ config }) => config),
-      );
-    const textsOf = async (key: string): Promise<string[][]> =>
-      (await configsOf(key)).map((row) =>
-        row.map((config) => (config.variant === "text" ? config.value : "")),
-      );
-
     it("should copy every selected cell with its format", async () => {
       await setup({ align: location.TOP_LEFT });
       await selectAll();
@@ -631,6 +656,258 @@ describe("Table window", () => {
         .toBe(true);
       await userEvent.keyboard("{Control>}z{/Control}");
       await expect.poll(async () => await configsOf(key)).toEqual(before);
+    });
+  });
+
+  describe("with merged cells", () => {
+    const blockOf = (from: xy.XY, to: xy.XY): string[] => {
+      const keys: string[] = [];
+      for (let y = from.y; y <= to.y; y++)
+        for (let x = from.x; x <= to.x; x++) keys.push(cellKey(x, y));
+      return keys;
+    };
+    const FROM = { x: 10, y: 10 };
+    const TO = { x: 30, y: 30 };
+    const LARGE = blockOf(FROM, TO);
+    const WIDE = blockOf({ x: 2, y: 3 }, { x: 40, y: 3 });
+    const TALL = blockOf({ x: 3, y: 2 }, { x: 3, y: 40 });
+    const EDGE = { frozenRow: "r1", frozenColumn: "k0" };
+
+    const contentAt = (view: Element, key: string) => {
+      const from = view.getBoundingClientRect();
+      const content = document.querySelector(
+        `td[id="${key}"] > .pluto-table__cell--content`,
+      );
+      if (content == null) return null;
+      const { left, top, width, height } = content.getBoundingClientRect();
+      return { x: left - from.left, y: top - from.top, width, height };
+    };
+    // The cell that shows at a place in the view.
+    const shownAt = (view: Element, x: number, y: number): string | undefined => {
+      const { left, top } = view.getBoundingClientRect();
+      return document.elementFromPoint(left + x, top + y)?.closest("td")?.id;
+    };
+    const scrollTo = async (view: Element, x: number, y: number): Promise<void> => {
+      view.scrollTo(x * WIDTH, y * HEIGHT);
+      await expect.poll(() => cellAt(x + 3, y + 3)).not.toBeNull();
+    };
+    const isSelected = (x: number, y: number): boolean =>
+      cellAt(x, y)?.classList.contains("lyra--selected") === true;
+    const pressAt = async (view: Element, x: number, y: number): Promise<void> => {
+      await userEvent.click(view, { position: { x, y } });
+    };
+    const press = async (key: string): Promise<void> =>
+      await userEvent.keyboard(`{Control>}${key}{/Control}`);
+    const mergeOf = async (key: string, x: number, y: number) =>
+      (await client.tables.retrieve({ key })).rows[y].cells[x].merge;
+
+    it.each<[string, string[], xy.XY, xy.XY, xy.XY]>([
+      ["first column", WIDE, { x: 20, y: 0 }, { x: 2, y: 3 }, { x: 40, y: 3 }],
+      ["first row", TALL, { x: 0, y: 20 }, { x: 3, y: 2 }, { x: 3, y: 40 }],
+      ["first row and column", LARGE, { x: 18, y: 18 }, FROM, TO],
+      ["last part only", LARGE, { x: 29, y: 29 }, FROM, TO],
+    ])(
+      "should show one with its %s out of view",
+      async (_, keys, scroll, start, end) => {
+        const { view } = await setup({ merged: [keys] });
+        await scrollTo(view, scroll.x, scroll.y);
+        await expect
+          .poll(() => contentAt(view, keys[0]))
+          .toEqual({
+            x: INSET + (start.x - scroll.x) * WIDTH,
+            y: INSET + (start.y - scroll.y) * HEIGHT,
+            width: (end.x - start.x + 1) * WIDTH,
+            height: (end.y - start.y + 1) * HEIGHT,
+          });
+        const inside = {
+          x: INSET + Math.max(0, start.x - scroll.x) * WIDTH + 5,
+          y: INSET + Math.max(0, start.y - scroll.y) * HEIGHT + 5,
+        };
+        expect(shownAt(view, inside.x, inside.y)).toBe(keys[0]);
+        expect(cells().length).toBeLessThan(400);
+      },
+    );
+
+    it("should leave the page when no part of it is near the view", async () => {
+      const { view } = await setup({ merged: [LARGE] });
+      await scrollTo(view, 18, 18);
+      await expect.poll(() => cellAt(10, 10)).not.toBeNull();
+      await scrollTo(view, 50, 50);
+      await expect.poll(() => cellAt(10, 10)).toBeNull();
+    });
+
+    it("should give each row the same columns beside the gaps", async () => {
+      const { view } = await setup({ merged: [LARGE, WIDE] });
+      await scrollTo(view, 18, 18);
+      const spans = [...document.querySelectorAll("table.pluto-table tbody tr")].map(
+        (row) =>
+          [...row.children].reduce(
+            (sum, td) => sum + (td as HTMLTableCellElement).colSpan,
+            0,
+          ),
+      );
+      const count = document.querySelectorAll("table.pluto-table col").length;
+      // A gap of rows has one cell, which has no need of the others.
+      expect(spans.filter((span) => span !== 1).every((span) => span === count)).toBe(
+        true,
+      );
+    });
+
+    it.each<[string, string[], xy.XY, box.Box]>([
+      [
+        "a wide one",
+        blockOf({ x: 0, y: 5 }, { x: 30, y: 5 }),
+        { x: 10, y: 0 },
+        box.construct(INSET, INSET + 5 * HEIGHT, 21 * WIDTH, HEIGHT),
+      ],
+      [
+        "a wide one in the frozen rows with its first cell out of view",
+        blockOf({ x: 5, y: 1 }, { x: 30, y: 1 }),
+        { x: 15, y: 20 },
+        box.construct(INSET - 10 * WIDTH, INSET + HEIGHT, 26 * WIDTH, HEIGHT),
+      ],
+      [
+        "a tall one",
+        blockOf({ x: 3, y: 1 }, { x: 3, y: 30 }),
+        { x: 0, y: 10 },
+        box.construct(INSET + 3 * WIDTH, INSET + HEIGHT, WIDTH, 20 * HEIGHT),
+      ],
+      [
+        "a tall one with its first cell out of view",
+        blockOf({ x: 5, y: 1 }, { x: 25, y: 30 }),
+        { x: 15, y: 10 },
+        box.construct(INSET - 10 * WIDTH, INSET + HEIGHT, 21 * WIDTH, 20 * HEIGHT),
+      ],
+      [
+        "a block",
+        blockOf({ x: 0, y: 0 }, { x: 30, y: 30 }),
+        { x: 10, y: 10 },
+        box.construct(INSET, INSET, 21 * WIDTH, 21 * HEIGHT),
+      ],
+    ])("should fit %s across the frozen edge", async (_, keys, scroll, place) => {
+      const { view } = await setup({ ...EDGE, merged: [keys] });
+      await scrollTo(view, scroll.x, scroll.y);
+      await expect
+        .poll(() => contentAt(view, keys[0]))
+        .toEqual({
+          x: box.left(place),
+          y: box.top(place),
+          width: box.width(place),
+          height: box.height(place),
+        });
+      expect(cells().length).toBeLessThan(400);
+    });
+
+    it("should be one cell for a press and a key while its first cell is out of view", async () => {
+      const { view } = await setup({ merged: [LARGE] });
+      await scrollTo(view, 26, 26);
+      await pressAt(view, INSET + 100, INSET + 100);
+      await expect.poll(() => isSelected(30, 30)).toBe(true);
+      expect(isSelected(31, 30)).toBe(false);
+      expect(outline()).toHaveLength(2);
+      await userEvent.keyboard("{ArrowRight}");
+      await expect.poll(() => isSelected(31, 10)).toBe(true);
+      await userEvent.keyboard("{ArrowLeft}");
+      await expect.poll(() => isSelected(10, 10)).toBe(true);
+      expect(view.scrollLeft).toBe(10 * WIDTH);
+      await expect.poll(() => isSelected(12, 12)).toBe(true);
+    });
+
+    it("should take a text while its first cell is out of view", async () => {
+      const { key, view } = await setup({ merged: [LARGE] });
+      await scrollTo(view, 18, 18);
+      await pressAt(view, INSET + 100, INSET + 100);
+      await expect.poll(() => isSelected(20, 20)).toBe(true);
+      await userEvent.keyboard("{Enter}");
+      await expect.poll(() => document.activeElement?.closest("td")?.id).toBe("c10-10");
+      await userEvent.keyboard("Title{Enter}");
+      await expect.poll(async () => (await textsOf(key))[10][10]).toBe("Title");
+    });
+
+    it("should follow a resize of a column in view", async () => {
+      const { key, view } = await setup({ merged: [LARGE] });
+      await scrollTo(view, 18, 18);
+      const size = WIDTH + 50;
+      await client.tables.dispatch(key, [table.resizeCol({ key: "k20", size })]);
+      await expect.poll(() => contentAt(view, "c10-10")?.width).toBe(21 * WIDTH + 50);
+    });
+
+    it("should show one that a move brings, with its first cell out of view", async () => {
+      const { view } = await setup({ merged: [WIDE] });
+      const labelOf = (y: number): Element =>
+        document.querySelector(`#resizer-y-r${y} .pluto-table__label`)!;
+      await userEvent.click(labelOf(3));
+      await scrollTo(view, 20, 25);
+      await userEvent.click(labelOf(30), { modifiers: ["ControlOrMeta"] });
+      const { left: clientX, top } = labelOf(30).getBoundingClientRect();
+      const pointer = { pointerId: 1, button: 0, buttons: 1, isPrimary: true, clientX };
+      const end = { ...pointer, clientY: top - 2 * HEIGHT };
+      fireEvent.pointerDown(labelOf(30), { ...pointer, clientY: top + 5 });
+      fireEvent.pointerMove(window, end);
+      const isInView = (): boolean => {
+        const y = contentAt(view, "c2-3")?.y;
+        return y != null && y > 0 && y < REGION.height;
+      };
+      await expect.poll(isInView).toBe(true);
+      fireEvent.pointerUp(window, { ...end, buttons: 0 });
+      await expect.poll(isInView).toBe(true);
+    });
+
+    it("should go with a copy, a paste, and an undo from a part in view", async () => {
+      const { key, view } = await setup({ merged: [WIDE] });
+      const before = await client.tables.retrieve({ key });
+      await scrollTo(view, 20, 0);
+      await pressAt(view, INSET + 100, INSET + 3 * HEIGHT + 10);
+      await expect.poll(() => isSelected(21, 3)).toBe(true);
+      const data = take("copy");
+      expect(payloadOf(data)).toHaveLength(39);
+      expect(gridOf(data)).toEqual([["2 3", ...new Array<string>(38).fill("")]]);
+      await userEvent.click(cellAt(21, 6)!);
+      paste(data);
+      await expect.poll(async () => (await textsOf(key))[6][21]).toBe("2 3");
+      const mark = await mergeOf(key, 21, 6);
+      expect(mark).toBeDefined();
+      expect(await mergeOf(key, 59, 6)).toBe(mark);
+      expect(mark).not.toBe(await mergeOf(key, 2, 3));
+      await press("z");
+      await expect
+        .poll(async () => (await client.tables.retrieve({ key })).rows)
+        .toEqual(before.rows);
+    });
+
+    it("should stay one cell in a cut, and come back in one undo", async () => {
+      const { key, view } = await setup({ merged: [LARGE] });
+      const before = await client.tables.retrieve({ key });
+      await scrollTo(view, 18, 18);
+      await pressAt(view, INSET + 100, INSET + 100);
+      await expect.poll(() => isSelected(20, 20)).toBe(true);
+      expect(gridOf(take("cut"))[0][0]).toBe("10 10");
+      await expect.poll(async () => (await textsOf(key))[10][10]).toBe("");
+      expect(await mergeOf(key, 10, 10)).toBeDefined();
+      await press("z");
+      await expect
+        .poll(async () => (await client.tables.retrieve({ key })).rows)
+        .toEqual(before.rows);
+    });
+
+    it("should merge and split cells that go past the view", async () => {
+      const { key, view } = await setup();
+      await userEvent.click(cellAt(1, 1)!);
+      await userEvent.keyboard(
+        "{Control>}{Shift>}{ArrowRight}{ArrowDown}{/Shift}{/Control}",
+      );
+      await expect.poll(() => cellAt(59, 59)).not.toBeNull();
+      await press("m");
+      await expect
+        .poll(() => contentAt(view, "c1-1"))
+        .toMatchObject({ width: 59 * WIDTH, height: 59 * HEIGHT });
+      expect(cells().length).toBeLessThan(400);
+      expect(shownAt(view, 300, 300)).toBe("c1-1");
+      expect((await textsOf(key))[59][59]).toBe("");
+      await press("{Shift>}m{/Shift}");
+      await expect.poll(() => shownAt(view, 300, 300)).not.toBe("c1-1");
+      await expect.poll(async () => await mergeOf(key, 1, 1)).toBeUndefined();
+      expect(cells().length).toBeLessThan(400);
     });
   });
 
