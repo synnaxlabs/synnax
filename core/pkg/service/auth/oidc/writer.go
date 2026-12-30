@@ -50,10 +50,13 @@ func (w Writer) Create(
 	if err := w.svc.table.NewCreate().Entry(&l).Exec(ctx, w.tx); err != nil {
 		return Link{}, err
 	}
-	return l, w.svc.unlinked.NewDelete().
+	if err := w.svc.unlinked.NewDelete().
 		Where(w.svc.unlinkedAccounts.Filter(l.Account)).
 		Where(matchIssuer(l.Issuer)).
-		Exec(ctx, w.tx)
+		Exec(ctx, w.tx); err != nil {
+		return Link{}, err
+	}
+	return l, nil
 }
 
 // Reset removes each link of u. Unlike after [Writer.Delete], a later login with one of

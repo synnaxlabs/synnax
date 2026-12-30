@@ -814,6 +814,26 @@ var _ = Describe("Service", func() {
 				identity := MustSucceed(logIn(svc, ctx, "idp", sub))
 				Expect(identity.Subject).ToNot(Equal(user.ResourceID(subject)))
 			})
+			It("Should not hold the same account ID at another provider", func(
+				ctx SpecContext,
+			) {
+				other := uuid.New().String()
+				MustSucceed(link(ctx, svc, subject, oidc.Account{
+					Provider: "idp", Issuer: "https://other.example", ID: other,
+				}))
+				reset(ctx)
+				identity := MustSucceed(logIn(svc, ctx, "idp", other))
+				Expect(identity.Subject).ToNot(Equal(user.ResourceID(subject)))
+			})
+			It("Should keep its hold when another provider links the same ID", func(
+				ctx SpecContext,
+			) {
+				MustSucceed(link(ctx, svc, createUser(ctx), oidc.Account{
+					Provider: "idp", Issuer: "https://other.example", ID: sub,
+				}))
+				Expect(logIn(svc, ctx, "idp", sub)).Error().
+					To(MatchError(auth.ErrInvalidCredentials))
+			})
 			It("Should accept a user with no links", func(ctx SpecContext) {
 				reset(ctx)
 			})
