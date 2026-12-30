@@ -234,7 +234,7 @@ func validateNames(
 		}
 		return validate.Errorf(
 			"channels %s and %s have one name, and Sift would store them as one "+
-				"channel. Rename one of them, or send only one",
+				"channel. Rename one of them, or send only one.",
 			texts[0],
 			texts[1],
 		)

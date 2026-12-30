@@ -55,7 +55,8 @@ func CheckUnits[T antlr.ParserRuleContext](
 ) (converts, ok bool) {
 	from, to := w.Source.Unwrap().Unit, w.Target.Unwrap().Unit
 	if types.UnitsIncompatible(from, to) &&
-		(w.SameDimension || !types.UnitsReciprocal(from, to)) {
+		(w.SameDimension || w.Target.Kind == types.KindSeries ||
+			!types.UnitsReciprocal(from, to)) {
 		ctx.Diagnostics.Add(codes.DimensionMismatch.Atf(
 			w.AST,
 			"cannot write %s to %s (%s)",
@@ -91,17 +92,6 @@ func CheckUnits[T antlr.ParserRuleContext](
 		return false, true
 	}
 	isLiteral := w.Expr != nil && parser.IsLiteral(w.Expr)
-	// A series has no function that gives the period of each rate.
-	if seriesToSeries(w) && !isLiteral && types.UnitsReciprocal(from, to) {
-		ctx.Diagnostics.Add(codes.TypeMismatch.Atf(
-			w.AST,
-			"%s is a series in %s and cannot take a series in %s",
-			w.Subject,
-			to.Name,
-			from.Name,
-		))
-		return false, false
-	}
 	if w.Expr != nil {
 		TakeUnit(ctx, w.Expr, to)
 	}

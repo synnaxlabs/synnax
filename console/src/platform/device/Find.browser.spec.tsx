@@ -42,6 +42,7 @@ const createFound = (
   location: "",
   configured: false,
   connected: false,
+  fit: "model",
   ...overrides,
 });
 

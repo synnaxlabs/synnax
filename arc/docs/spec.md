@@ -240,8 +240,8 @@ late := delays > 1500ms // [false, true]
 An integer that converts by a factor that is not whole, or to a larger unit, truncates
 toward zero with warning `W2002`. An element that does not fit its type wraps, with each
 factor, in a write and before an operator uses it. A 64-bit element that converts by a
-factor that is not whole stops at the bounds of the type instead. A series of rates does
-not convert to a series of time spans (`E2001`).
+factor that is not whole stops at the bounds of the type instead. A series of time spans
+does not take a rate or a series of rates (`E2008`).
 
 ## Variables
 
@@ -281,6 +281,10 @@ A variable's kind is inferred from its initializer:
 - **Stage or sequence**: the name or a call of a top-level sequence or stage
   (`fill_a := fill(10, valve_a)`). The variable
   [names one copy of it](#members-of-a-stage-or-sequence).
+
+When more than one flow writes a variable in one cycle, the variable takes the write
+that runs last and drops the others. Items of a stage in the same stratum run in source
+order.
 
 ```arc
 count := 0 // local
@@ -329,6 +333,9 @@ LogicalOp ::= 'and' | 'or'
    runs)
 8. `or` (short-circuit on `bool` operands; with a `series bool` operand, every operand
    runs)
+
+`%` takes integers and floats, and its result has the sign of the left operand. A float
+`%` by zero is NaN. An integer `%` by zero is a runtime error.
 
 Comparisons do not chain. `1.0 < x < 3.0` and `a == 1 == 5` fail to compile: join each
 comparison with `and`, as in `1.0 < x and x < 3.0`.
@@ -1108,10 +1115,11 @@ These simplify implementation while maintaining expressiveness:
 
 A runtime error traps the node. The runtime reports the error and ends that node's
 cycle: the node emits no samples and marks no output changed, so nodes downstream of it
-do not run. A node processing a series discards the samples before the trap along with
-the rest, so output never depends on where in the series the trap occurred. Stateful
-variables keep what the body wrote before the trap, and the node runs again from that
-state on the next cycle.
+do not run. That includes a call that takes the result of the node as an argument: it
+does not run on an earlier value. A node processing a series discards the samples before
+the trap along with the rest, so output never depends on where in the series the trap
+occurred. Stateful variables keep what the body wrote before the trap, and the node runs
+again from that state on the next cycle.
 
 ## Compilation target
 

@@ -607,7 +607,7 @@ UNIT_ERRORS = [
     "unit conversion from psi to Pa truncates an integer toward zero",
     "the cast to i64 removes the unit s, so 'g' takes the number in ms",
     "'total' has no unit and cannot take a value in ms",
-    "'ys' is a series in ms and cannot take a series in hz",
+    "incompatible dimensions: cannot write hz to 'ys' (ms)",
     "series element 2 has incompatible type",
     "unit conversion from psi to kPa truncates an integer toward zero",
     "unit conversion from ms to s truncates an integer toward zero",

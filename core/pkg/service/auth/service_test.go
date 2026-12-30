@@ -189,7 +189,7 @@ var _ = Describe("Service", func() {
 		username = uuid.New().String()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return pw.NewWriter(tx).
-				Set(ctx, alice, username, hash(pw, "synnax-password"))
+				Set(ctx, alice, username, hash(ctx, pw, "synnax-password"))
 		})).To(Succeed())
 	})
 	JustBeforeEach(func(ctx SpecContext) {
@@ -360,7 +360,12 @@ var _ = Describe("Service", func() {
 			}))
 			Expect(other.WithTx(ctx, func(tx gorp.Tx) error {
 				return otherPw.NewWriter(tx).
-					Set(ctx, u.ResourceID(), username, hash(otherPw, "synnax-password"))
+					Set(
+						ctx,
+						u.ResourceID(),
+						username,
+						hash(ctx, otherPw, "synnax-password"),
+					)
 			})).To(Succeed())
 			on := MustSucceed(auth.OpenService(ctx, auth.ServiceConfig{
 				DB: other,
@@ -455,7 +460,7 @@ var _ = Describe("Service", func() {
 				},
 				Entry("when the password changes", func(context.Context) auth.Proof {
 					race = func(ctx context.Context) {
-						changed := hash(pw, "changed-password")
+						changed := hash(ctx, pw, "changed-password")
 						inTx(ctx, func(tx gorp.Tx) error {
 							return pw.NewWriter(tx).SetHash(ctx, alice, changed)
 						})
@@ -490,7 +495,7 @@ var _ = Describe("Service", func() {
 			"Should reject a session written back after its password changed",
 			func(ctx SpecContext) {
 				session, token := logIn(ctx)
-				changed := hash(pw, "changed-password")
+				changed := hash(ctx, pw, "changed-password")
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					if err := pw.NewWriter(tx).SetHash(
 						ctx,
@@ -631,7 +636,7 @@ var _ = Describe("Service", func() {
 				ended, release := MustSucceed2(svc.Hold(ctx, session.Key))
 				defer release()
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					changed := hash(pw, "changed-password")
+					changed := hash(ctx, pw, "changed-password")
 					return pw.NewWriter(tx).SetHash(ctx, alice, changed)
 				})).
 					To(Succeed())
@@ -785,7 +790,7 @@ var _ = Describe("Service", func() {
 			ended, release := MustSucceed2(svc.Hold(ctx, session.Key))
 			defer release()
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				changed := hash(pw, "changed-password")
+				changed := hash(ctx, pw, "changed-password")
 				return pw.NewWriter(tx).SetHash(ctx, alice, changed)
 			})).To(Succeed())
 			Consistently(ended).ShouldNot(BeClosed())
@@ -896,7 +901,7 @@ var _ = Describe("Service", func() {
 					bobName := uuid.New().String()
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return pw.NewWriter(tx).
-							Set(ctx, bob, bobName, hash(pw, "synnax-password"))
+							Set(ctx, bob, bobName, hash(ctx, pw, "synnax-password"))
 					})).To(Succeed())
 					_, bobToken := MustSucceed2(
 						svc.LogIn(ctx, proof(bobName, "synnax-password")),
@@ -947,7 +952,7 @@ var _ = Describe("Service", func() {
 				bob, bobName := subject(), uuid.New().String()
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return pw.NewWriter(tx).
-						Set(ctx, bob, bobName, hash(pw, "synnax-password"))
+						Set(ctx, bob, bobName, hash(ctx, pw, "synnax-password"))
 				})).To(Succeed())
 				b, bToken := MustSucceed2(
 					svc.LogIn(ctx, proof(bobName, "synnax-password")),
@@ -979,7 +984,7 @@ var _ = Describe("Service", func() {
 			) {
 				first, firstToken := logIn(ctx)
 				_, secondToken := logIn(ctx)
-				changed := hash(pw, "changed-password")
+				changed := hash(ctx, pw, "changed-password")
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					if err := pw.NewWriter(tx).
 						SetHash(ctx, alice, changed); err != nil {
@@ -1020,7 +1025,7 @@ var _ = Describe("Service", func() {
 						session auth.Session
 						token   string
 					)
-					changed := hash(pw, "changed-password")
+					changed := hash(ctx, pw, "changed-password")
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						if err := pw.NewWriter(tx).SetHash(
 							ctx,

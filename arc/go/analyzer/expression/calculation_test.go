@@ -147,7 +147,10 @@ var _ = Describe("CheckUnits", func() {
 			"incompatible dimensions: cannot write hz to 'd' (Pa)"),
 		Entry("a series of rates for a series of time spans",
 			types.Series(i64(unitHz)), types.Series(i64(unitNS)),
-			"type mismatch: 'd' is a series in ns and cannot take a series in hz"),
+			"incompatible dimensions: cannot write hz to 'd' (ns)"),
+		Entry("a rate for each element of a series of time spans",
+			i64(unitHz), types.Series(i64(unitNS)),
+			"incompatible dimensions: cannot write hz to 'd' (ns)"),
 	)
 
 	DescribeTable(

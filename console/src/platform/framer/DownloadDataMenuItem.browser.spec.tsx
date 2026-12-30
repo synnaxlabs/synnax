@@ -14,6 +14,7 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Framer } from "@/platform/framer";
+import { findDownloadDialog } from "@/platform/framer/testutil";
 import { findButton } from "@/platform/modals/testutil";
 import { renderResourceMenu } from "@/platform/tree/testutil";
 import { captureBrowserDownloads } from "@/testutil";
@@ -38,10 +39,13 @@ describe("DownloadDataMenuItem", () => {
       { client },
     );
     fireEvent.click(await screen.findByText("Download data"));
-    await screen.findByText(`Download data for ${ch.name}`);
-    fireEvent.click(findButton("Download"));
+    await findDownloadDialog();
+    const button = findButton("Download");
+    await waitFor(() => expect(button.getAttribute("aria-disabled")).not.toBe("true"));
+    fireEvent.click(button);
     await waitFor(() => expect(downloads.blobs).toHaveLength(1));
     const [, ...samples] = (await downloads.blobs[0].text()).trim().split("\n");
     expect(samples.map((line) => Number(line.split(",").at(-1)))).toEqual([2]);
+    expect(downloads.anchors[0].download).toEqual(`${ch.name}.csv`);
   });
 });

@@ -1220,16 +1220,37 @@ var _ = Describe("Text", func() {
 				"sequence main() {\nstage s1 {\n5s -> count_ch\n}\n}"),
 		)
 
-		It("Should reject a series of rates written to a series of time spans", func(
-			ctx SpecContext,
-		) {
-			_, diagnostics := analyzeText(ctx,
-				"func f() i64 ns {\nxs := [10hz]\nys series i64 ns $= [1ns]\nys = xs\n"+
-					"return ys[0]\n}")
-			Expect(diagnostics.Errors()).To(HaveLen(1), diagnostics.String())
-			Expect(diagnostics.Errors()[0].Message).To(Equal("type mismatch: " +
-				"'ys' is a series in ns and cannot take a series in hz"))
-		})
+		DescribeTable(
+			"Should reject a rate for a series of time spans",
+			func(ctx SpecContext, body, target string) {
+				_, diagnostics := analyzeText(ctx,
+					"func f() series i64 ms {\nr := 10hz\nxs := [10hz]\n"+
+						"ys series i64 ms $= [1ms]\n"+body+"\n}")
+				Expect(diagnostics.Errors()).To(HaveLen(1), diagnostics.String())
+				Expect(diagnostics.Errors()[0].Message).To(Equal(
+					"incompatible dimensions: cannot write hz to " + target + " (ms)",
+				))
+			},
+			Entry(
+				"a declared literal",
+				"zs series i64 ms := [10hz]\nreturn zs",
+				"'zs'",
+			),
+			Entry("a declared variable", "zs series i64 ms := xs\nreturn zs", "'zs'"),
+			Entry(
+				"a stateful literal",
+				"zs series i64 ms $= [10hz]\nreturn zs",
+				"'zs'",
+			),
+			Entry("an assigned literal", "ys = [10hz]\nreturn ys", "'ys'"),
+			Entry("an assigned variable", "ys = xs\nreturn ys", "'ys'"),
+			Entry("an added literal", "ys += [10hz]\nreturn ys", "'ys'"),
+			Entry("a subtracted variable", "ys -= xs\nreturn ys", "'ys'"),
+			Entry("a number that each element adds", "ys += r\nreturn ys", "'ys'"),
+			Entry("a returned literal", "return [10hz]", "the result of 'f'"),
+			Entry("a negated returned literal", "return -[10hz]", "the result of 'f'"),
+			Entry("a returned variable", "return xs", "the result of 'f'"),
+		)
 
 		DescribeTable("Should give one error",
 			func(ctx SpecContext, source, message string) {
@@ -10060,7 +10081,7 @@ time.wait(duration=500ms) -> output`
 				f0 := MustBeOK(register.Inputs.Get("f0"))
 				Expect(f0.Value).To(Equal(int64(0)))
 				Expect(edgeInto(inter, register.Key, "f0")).To(BeFalse(),
-					"the initial param must stay unedged so reset restores it")
+					"the initial param must have no edge so reset restores it")
 				init := initOf(inter, register)
 				Expect(init.Type).To(HavePrefix("expression_"))
 				Expect(init.Inputs).To(BeEmpty())

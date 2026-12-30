@@ -210,7 +210,12 @@ describe("Schematic editing", () => {
     it("should add a copy of a label where the menu opens, and remove it", async () => {
       const s = await renderSchematic(NODES, [
         pipe("e", ["a", "2"], ["b", "1"], {
-          label: { text: "Feed", hidden: false, level: "small", positions: [] },
+          label: {
+            text: "Feed",
+            hidden: false,
+            textStyle: { type: "fixed", size: 12, weight: 400 },
+            positions: [],
+          },
         }),
       ]);
       await rightClick(midpoint("e"));

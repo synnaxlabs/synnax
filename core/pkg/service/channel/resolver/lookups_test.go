@@ -30,9 +30,7 @@ var _ = Describe("CompileConsistent", func() {
 	createChannel := func(ctx context.Context, name string) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{Name: name, Virtual: true, DataType: telem.Float32T}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		Create(ctx, db, svc, &ch)
 		DeferCleanup(func(ctx SpecContext) {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Delete(ctx, ch.Key(), false)

@@ -23,6 +23,7 @@
 
 #include "open62541/client.h"
 
+#include "client/cpp/opcua/server/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/telem/mono_clock.h"
@@ -90,7 +91,8 @@ struct Config {
     /// selects 5 seconds.
     uint32_t client_timeout_ms = 0;
     /// @brief how long a read node command may run, from receipt, before it fails.
-    x::telem::TimeSpan read_node_timeout = 20 * x::telem::SECOND;
+    x::telem::TimeSpan read_node_timeout = ::synnax::opcua::server::Connection{}
+                                               .read_node_timeout;
 
     Config() = default;
 
@@ -106,10 +108,11 @@ struct Config {
             parser.field<uint32_t>("secure_channel_lifetime_ms", 0)
         ),
         session_timeout_ms(parser.field<uint32_t>("session_timeout_ms", 0)),
-        client_timeout_ms(parser.field<uint32_t>("client_timeout_ms", 0)),
-        read_node_timeout(
-            parser.field<x::telem::TimeSpan>("read_node_timeout", 20 * x::telem::SECOND)
-        ) {
+        client_timeout_ms(parser.field<uint32_t>("client_timeout_ms", 0)) {
+        this->read_node_timeout = parser.field<x::telem::TimeSpan>(
+            "read_node_timeout",
+            this->read_node_timeout
+        );
         if (this->read_node_timeout <= x::telem::TimeSpan{})
             parser.field_err("read_node_timeout", "must be greater than zero");
         this->password_secret = parse_item(parser, "password", "secret");

@@ -51,12 +51,13 @@ const createDaily = async (days: number, count = 1): Promise<channel.Key[]> => {
   return keys;
 };
 
+/** Creates a rule with no exceptions: other specs create ranges on the same Core. */
 const createRule = async (
   key: channel.Key,
   init: Omit<retention.CreateInput, "target">,
 ): Promise<void> => {
   const target = channel.resourceID(key);
-  const rule = await client.retentionRules.create({ target, ...init });
+  const rule = await client.retentionRules.create({ target, keepLonger: [], ...init });
   onTestFinished(async () => await client.retentionRules.delete(rule.key));
 };
 
@@ -141,7 +142,7 @@ describe("useTrend", () => {
 
   it("should name the rate of data that a rule keeps for less than a day", async () => {
     const hour = await createHour();
-    await createRule(hour, { keep: TimeSpan.HOUR, keepLonger: [] });
+    await createRule(hour, { keep: TimeSpan.HOUR });
     // The hour is all that the rule keeps, so it is a full window of data.
     const trend = await loadTrend([hour]);
     expect(Retention.nameGrowth(trend)).toMatch(
@@ -213,8 +214,7 @@ describe("useTrend", () => {
         keep: TimeSpan.days(10),
         keepLonger: [{ label: tag.key }],
       });
-      // Without a list, a rule keeps every range.
-      await createRule(keys[1], { keep: TimeSpan.days(60), keepLonger: [] });
+      await createRule(keys[1], { keep: TimeSpan.days(60) });
       return [keys, tag.key];
     };
 

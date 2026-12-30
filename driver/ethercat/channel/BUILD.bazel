@@ -18,6 +18,7 @@ cc_library(
     deps = [
         "//client/cpp/channel",
         "//client/cpp/ethercat",
+        "//client/cpp/ethercat/slave",
         "//driver/common:input",
         "//driver/ethercat/pdo",
         "//driver/ethercat/slave",

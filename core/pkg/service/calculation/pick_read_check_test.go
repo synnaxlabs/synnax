@@ -114,9 +114,7 @@ var _ = Describe("Pick read failure checks", func() {
 	start := 10 * telem.SecondTS
 	createChannel := func(ctx SpecContext, ch channel.Channel) channel.Channel {
 		GinkgoHelper()
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return channels.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, node.DB, channels, &ch)
 		return ch
 	}
 	// stored creates a channel whose index holds 17 stamps, span apart.

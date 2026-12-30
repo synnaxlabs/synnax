@@ -25,6 +25,7 @@ import (
 	arcjoin "github.com/synnaxlabs/arc/join"
 	stljoin "github.com/synnaxlabs/arc/stl/join"
 	stlstrings "github.com/synnaxlabs/arc/stl/strings"
+	arctypes "github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
@@ -47,6 +48,7 @@ import (
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
+	"github.com/tetratelabs/wazero/experimental"
 )
 
 // loadedStampsPath holds the cases of a stored load of stamps that the Core and the
@@ -207,6 +209,41 @@ var _ = Describe("Calculator", Ordered, func() {
 			fr := frame.NewUnary(base[0].Key(), telem.NewSeriesV[int64](1, 2))
 			Expect(c.Next(ctx, clocked(fr), frame.Frame{})).Error().
 				To(MatchError(ContainSubstring("module closed with exit_code(0)")))
+		})
+
+		It("Should close the guest when an open panics", func(ctx SpecContext) {
+			base := []channel.Channel{
+				{Name: UniqueChannelName(), DataType: telem.Int64T, Virtual: true},
+			}
+			c, _ := open(ctx, nil, &base, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				DataType:   telem.Int64T,
+				Expression: "return " + base[0].Name + " * 2",
+			})
+			mod := c.Module()
+			// A series has no density, so the creation of the node panics.
+			mod.Functions = slices.Clone(mod.Functions)
+			for i, f := range mod.Functions {
+				f.Outputs = slices.Clone(f.Outputs)
+				for j := range f.Outputs {
+					f.Outputs[j].Type = arctypes.Series(arctypes.I64())
+				}
+				mod.Functions[i] = f
+			}
+			closed := 0
+			openCtx := experimental.WithCloseNotifier(
+				ctx,
+				experimental.CloseNotifyFunc(
+					func(context.Context, uint32) { closed++ },
+				),
+			)
+			Expect(func() {
+				MustSucceed(calculator.Open(openCtx, calculator.Config{
+					Module:   mod,
+					TimeKeys: new(calculator.TimeKeys),
+				}))
+			}).To(Panic())
+			Expect(closed).To(BeNumerically(">", 0))
 		})
 	})
 
@@ -1143,6 +1180,34 @@ var _ = Describe("Calculator", Ordered, func() {
 			)
 			_, waits := groupOf(c).Wait()
 			Expect(waits).To(BeFalse())
+		})
+
+		It("Should report the text of a join error with no validation suffix", func(
+			ctx SpecContext,
+		) {
+			c, _ := openSum(ctx, 1)
+			var fr frame.Frame
+			for key, s := range samples(0, 1, 1, 2, 3).Entries() {
+				s.AlignmentMultiple = 2
+				fr = fr.Append(key, s)
+			}
+			var reported []calculator.Status
+			_, changed := groupOf(c).Next(ctx, clocked(fr), func(
+				_ context.Context,
+				_ channel.Key,
+				_ string,
+				st calculator.Status,
+			) bool {
+				reported = append(reported, st)
+				return true
+			})
+			Expect(changed).To(BeFalse())
+			Expect(reported).To(ConsistOf(And(
+				HaveField("Message", "Failed to run calculation"),
+				HaveField(
+					"Description", "input 0 steps its alignment by 2, not 1",
+				),
+			)))
 		})
 
 		It("Should give the samples that wait for an input once Wait passes with no "+

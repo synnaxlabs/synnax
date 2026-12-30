@@ -10,6 +10,7 @@
 package certificate_test
 
 import (
+	"crypto/ecdh"
 	"crypto/ecdsa"
 	"crypto/rand"
 	"crypto/rsa"
@@ -199,7 +200,13 @@ var _ = Describe("Writer", func() {
 				"text with no certificate",
 				func() string { return "not a certificate" },
 				func() []byte { return nil },
-				"pem: holds no certificate",
+				"pem: must be PEM text that starts with -----BEGIN CERTIFICATE-----",
+			),
+			Entry(
+				"a certificate cut before its end",
+				func() string { return newCertificate(newKey(), "a", time.Hour)[:200] },
+				func() []byte { return nil },
+				"pem: is damaged or incomplete. Copy the whole certificate again.",
 			),
 			Entry(
 				"a private key block",
@@ -208,7 +215,7 @@ var _ = Describe("Writer", func() {
 					return newCertificate(key, "a", time.Hour) + string(encodeKey(key))
 				},
 				func() []byte { return nil },
-				"pem: holds a PRIVATE KEY block. Send a private key as private_key_pem",
+				"pem: contains a private key. Remove it, and keep only certificates.",
 			),
 			Entry(
 				"a block that is not a certificate",
@@ -217,7 +224,8 @@ var _ = Describe("Writer", func() {
 						string(pem.EncodeToMemory(&pem.Block{Type: "X509 CRL"}))
 				},
 				func() []byte { return nil },
-				"pem: holds a X509 CRL block, not a certificate",
+				"pem: contains a block of type X509 CRL. "+
+					"Remove it, and keep only certificates.",
 			),
 			Entry(
 				"a block that does not parse",
@@ -228,7 +236,7 @@ var _ = Describe("Writer", func() {
 					}))
 				},
 				func() []byte { return nil },
-				"pem: x509: malformed certificate",
+				"pem: is damaged or incomplete. Copy the whole certificate again.",
 			),
 			Entry(
 				"a private key for another certificate",
@@ -251,7 +259,8 @@ var _ = Describe("Writer", func() {
 				"a private key that is not PEM",
 				func() string { return newCertificate(newKey(), "a", time.Hour) },
 				func() []byte { return []byte("not a key") },
-				"private_key_pem: is not a PEM private key",
+				"private_key_pem: must be PEM text with a line such as "+
+					"-----BEGIN PRIVATE KEY-----",
 			),
 			Entry(
 				"a certificate in place of a private key",
@@ -259,7 +268,8 @@ var _ = Describe("Writer", func() {
 				func() []byte {
 					return []byte(newCertificate(newKey(), "b", time.Hour))
 				},
-				"private_key_pem: is not a PEM private key",
+				"private_key_pem: must be PEM text with a line such as "+
+					"-----BEGIN PRIVATE KEY-----",
 			),
 			Entry(
 				"a private key of a type Synnax cannot read",
@@ -270,7 +280,93 @@ var _ = Describe("Writer", func() {
 						Bytes: []byte("key"),
 					})
 				},
-				"private_key_pem: is a key type Synnax cannot read",
+				"private_key_pem: is not a supported type. Use an RSA, ECDSA, Ed25519, "+
+					"or seed-only ML-DSA key in PKCS #8 format.",
+			),
+			Entry(
+				"a private key cut before its end",
+				func() string { return newCertificate(newKey(), "a", time.Hour) },
+				func() []byte {
+					return encodeKey(newKey())[:60]
+				},
+				"private_key_pem: is damaged or incomplete. Copy the whole private key again.",
+			),
+			Entry(
+				"a private key with a part of its content missing",
+				func() string { return newCertificate(newKey(), "a", time.Hour) },
+				func() []byte {
+					return pem.EncodeToMemory(&pem.Block{
+						Type:  "PRIVATE KEY",
+						Bytes: MustSucceed(x509.MarshalPKCS8PrivateKey(newKey()))[:40],
+					})
+				},
+				"private_key_pem: is damaged or incomplete. Copy the whole private key again.",
+			),
+			Entry(
+				"a PKCS #8 private key with a password",
+				func() string { return newCertificate(newKey(), "a", time.Hour) },
+				func() []byte {
+					return pem.EncodeToMemory(&pem.Block{
+						Type:  "ENCRYPTED PRIVATE KEY",
+						Bytes: []byte("key"),
+					})
+				},
+				"private_key_pem: has a password. Remove the password from the key first.",
+			),
+			Entry(
+				"a PKCS #1 private key with a password",
+				func() string { return newCertificate(newKey(), "a", time.Hour) },
+				func() []byte {
+					return pem.EncodeToMemory(&pem.Block{
+						Type: "RSA PRIVATE KEY",
+						Headers: map[string]string{
+							"Proc-Type": "4,ENCRYPTED",
+							"DEK-Info":  "AES-256-CBC,00",
+						},
+						Bytes: []byte("key"),
+					})
+				},
+				"private_key_pem: has a password. Remove the password from the key first.",
+			),
+			Entry(
+				"a whole private key of an algorithm Go does not know",
+				func() string { return newCertificate(newKey(), "a", time.Hour) },
+				func() []byte {
+					return pem.EncodeToMemory(&pem.Block{
+						Type: "PRIVATE KEY",
+						Bytes: MustSucceed(asn1.Marshal(struct {
+							Version    int
+							Algorithm  pkix.AlgorithmIdentifier
+							PrivateKey []byte
+						}{
+							Algorithm: pkix.AlgorithmIdentifier{
+								Algorithm: asn1.ObjectIdentifier{
+									1,
+									2,
+									840,
+									10040,
+									4,
+									1,
+								},
+							},
+							PrivateKey: []byte("key"),
+						})),
+					})
+				},
+				"private_key_pem: is not a supported type",
+			),
+			Entry(
+				"a private key that cannot sign",
+				func() string { return newCertificate(newKey(), "a", time.Hour) },
+				func() []byte {
+					return pem.EncodeToMemory(&pem.Block{
+						Type: "PRIVATE KEY",
+						Bytes: MustSucceed(x509.MarshalPKCS8PrivateKey(
+							MustSucceed(ecdh.X25519().GenerateKey(rand.Reader)),
+						)),
+					})
+				},
+				"private_key_pem: is not a supported type",
 			),
 		)
 		It("Should reject a certificate with no name", func(ctx SpecContext) {

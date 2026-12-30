@@ -13,6 +13,7 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { strings } from "@synnaxlabs/x";
 import { useState } from "react";
 
 import { createPrompt } from "@/platform/modals/factory";
@@ -53,11 +54,12 @@ const Rename = ({
 }: Session.Modals.ContentProps<RenameParams, string>) => {
   const [name, setName] = useState(initialValue);
   const [error, setError] = useState<string | undefined>(undefined);
-  const blank = name.trim() === "";
+  const trimmed = strings.trimSpace(name);
+  const blank = trimmed === "";
   const handleClick = () => {
     if (!blank) {
-      const reason = validate?.(name);
-      if (reason == null) return close(name);
+      const reason = validate?.(trimmed);
+      if (reason == null) return close(trimmed);
       return setError(reason);
     }
     if (allowEmpty) return close();
