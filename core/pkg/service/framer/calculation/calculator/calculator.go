@@ -809,7 +809,7 @@ func (c *Calculator) stampOutput(fr telem.Frame[uint32], from int) {
 		s := fr.RawSeriesAt(i)
 		s.Clock = c.timeKey
 		if fr.RawKeyAt(i) == uint32(c.cfg.Module.Channel.Key()) {
-			s.Unit = c.cfg.Module.Channel.Unit
+			s.Unit = uint16(c.cfg.Module.Channel.Unit)
 		}
 		fr.SetRawSeriesAt(i, s)
 	}
