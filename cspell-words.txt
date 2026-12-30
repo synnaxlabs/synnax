@@ -208,6 +208,7 @@ favoriting
 fctx
 feedthrough
 feff
+femtokelvins
 ffdxq
 fflate
 fgrpc
@@ -256,6 +257,7 @@ glpat
 goacme
 goback
 gocognit
+goconstants
 gocoverdir
 gofips
 gofmt
@@ -397,6 +399,7 @@ memkv
 memprofilerate
 memtable
 millihertz
+millikelvins
 minh
 minisign
 mjson
@@ -420,6 +423,7 @@ musllinux
 muxed
 muxes
 namedcolor
+nanokelvins
 navigations
 nbirth
 ncmd
@@ -728,6 +732,7 @@ trixie
 trustme
 truststore
 tsan
+tsconstants
 tsfs
 turbopump
 txitem

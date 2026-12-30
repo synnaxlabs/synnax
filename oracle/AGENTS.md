@@ -471,6 +471,27 @@ entry to its `@patch` fields. A path that ends at the list or at one entry then 
 so only a declared action adds, removes, or replaces an entry. A struct with `@patch`
 fields that a document reaches outside a list fails generation.
 
+## Constants
+
+`Units const Unit[] = [{ symbol = "psi", ... }, ...]` declares a list of values that
+every language shares, such as the units and their factors. Use it for a table that more
+than one language reads, instead of a copy in each language or a generator of its own.
+Go gets a function, `func Units() []Unit`, that returns a new list on each call, so no
+caller can change another caller's list. TypeScript gets `UNITS`, a read-only array.
+Both go in `constants.gen.*` next to the types.
+
+- The value is a list of any length. It holds text, numbers, booleans, members of a
+  string enum, or structs of these and lists of these. The types are in the same file as
+  the constant. The analyzer refuses every other type, a struct with `extends`, and an
+  optional field.
+- The analyzer checks each value against its type. A struct value names every required
+  field, and Oracle writes the default of each field it leaves out.
+- Only Go and TypeScript have a generator. In a file with a `@py` or `@cpp` output, put
+  `@py omit` or `@cpp omit` on the constant.
+- A constant is not stored, so it goes in a live schema, never in a version file.
+- A float is written so that it reads back exactly. A spec SHOULD check the values
+  against a source other than the constant.
+
 ## Filters and sorted indexes
 
 A typed line of a `filter` calls `Match<Line>` in the Go package of its target, with the
