@@ -135,7 +135,7 @@ func holdCompared(
 	tx gorp.Tx,
 	arcs *arc.Service,
 	racks *rack.Service,
-	w status.Writer[any],
+	w status.Writer,
 	a arc.Arc,
 ) error {
 	b := a.Base()
