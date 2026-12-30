@@ -373,6 +373,7 @@ fuzztime
 gaal
 gbytes
 gctx
+genpkey
 genproto
 genrule
 getconf
@@ -760,6 +761,7 @@ plusassign
 pointee
 pointwise
 policyversions
+pqdsa
 preadv
 precheck
 prefault
