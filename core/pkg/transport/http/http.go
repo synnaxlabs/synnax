@@ -74,6 +74,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/table"
 	"github.com/synnaxlabs/synnax/pkg/api/task"
 	tcpserver "github.com/synnaxlabs/synnax/pkg/api/tcp/server"
+	"github.com/synnaxlabs/synnax/pkg/api/text"
 	udpsocket "github.com/synnaxlabs/synnax/pkg/api/udp/socket"
 	"github.com/synnaxlabs/synnax/pkg/api/user"
 	"github.com/synnaxlabs/synnax/pkg/api/video"
@@ -759,6 +760,27 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1"+api.PathScaleDispatch,
 		),
+		// TEXT STYLE
+		TextStyleCreate: unary[text.CreateRequest, text.CreateResponse](
+			router,
+			"/api/v1"+api.PathTextStyleCreate,
+		),
+		TextStyleRetrieve: unary[text.RetrieveRequest, text.RetrieveResponse](
+			router,
+			"/api/v1/text/style/retrieve",
+		),
+		TextStyleDelete: unary[text.DeleteRequest, struct{}](
+			router,
+			"/api/v1"+api.PathTextStyleDelete,
+		),
+		TextStyleDispatch: unary[text.DispatchRequest, text.DispatchResponse](
+			router,
+			"/api/v1"+api.PathTextStyleDispatch,
+		),
+		TextStyleRetrieveBuiltins: unary[struct{}, text.RetrieveBuiltinsResponse](
+			router,
+			"/api/v1/text/style/retrieve-builtins",
+		),
 
 		// RACK
 		RackCreate: unary[rack.CreateRequest, rack.CreateResponse](
@@ -795,6 +817,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1"+api.PathTaskDispatch,
 		),
+		TaskProvision: unary[task.ProvisionRequest, task.ProvisionResponse](
+			router,
+			"/api/v1/task/provision",
+		),
 		// The Driver alone stores tares, through gRPC.
 		TaskTare: noop.UnaryServer[task.TareRequest, struct{}]{},
 
@@ -814,6 +840,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 		NIDeviceDelete: unary[nidevice.DeleteRequest, struct{}](
 			router,
 			"/api/v1/ni/device/delete",
+		),
+		NIDeviceReplace: unary[nidevice.ReplaceRequest, struct{}](
+			router,
+			"/api/v1/ni/device/replace",
 		),
 
 		// NI CHASSIS
@@ -843,7 +873,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/opcua/server/retrieve",
 		),
-		OPCUAServerDispatch: unary[server.DispatchRequest, server.DispatchResponse](
+		OPCUAServerDispatch: unary[server.DispatchRequest, struct{}](
 			router,
 			"/api/v1"+api.PathOPCUAServerDispatch,
 		),
@@ -860,10 +890,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 			httpserver.RetrieveRequest,
 			httpserver.RetrieveResponse,
 		](router, "/api/v1/http/server/retrieve"),
-		HTTPServerDispatch: unary[
-			httpserver.DispatchRequest,
-			httpserver.DispatchResponse,
-		](router, "/api/v1/http/server/dispatch"),
+		HTTPServerDispatch: unary[httpserver.DispatchRequest, struct{}](
+			router,
+			"/api/v1/http/server/dispatch",
+		),
 		HTTPServerDelete: unary[httpserver.DeleteRequest, struct{}](
 			router,
 			"/api/v1/http/server/delete",
@@ -939,6 +969,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/labjack/device/delete",
 		),
+		LabJackDeviceReplace: unary[labjackdevice.ReplaceRequest, struct{}](
+			router,
+			"/api/v1/labjack/device/replace",
+		),
 		// MQTT BROKER
 		MQTTBrokerCreate: unary[
 			mqttbroker.CreateRequest,
@@ -991,6 +1025,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 		EtherCATSlaveDelete: unary[ethercatslave.DeleteRequest, struct{}](
 			router,
 			"/api/v1/ethercat/slave/delete",
+		),
+		EtherCATSlaveReplace: unary[ethercatslave.ReplaceRequest, struct{}](
+			router,
+			"/api/v1/ethercat/slave/replace",
 		),
 		// GIT REMOTE
 		GitRemoteCreate: unary[

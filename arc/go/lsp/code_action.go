@@ -62,10 +62,7 @@ func (s *Server) CodeAction(
 		hoist   *protocol.CodeAction
 	)
 	for _, diag := range params.Context.Diagnostics {
-		var code protocol.String
-		if c, ok := diag.Code.(protocol.String); ok {
-			code = c
-		}
+		code, _ := diag.Code.(protocol.String)
 		at := runeRange(snap.Content, diag.Range)
 		if string(code) == string(codes.DeclarationAfterStep.Code) {
 			// One hoist covers the document, so every such diagnostic shares it.

@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <array>
 #include <cctype>
 #include <charconv>
 #include <cmath>
@@ -109,6 +110,58 @@ constexpr std::string_view TRIMMED = " \t\r";
     const auto first = s.find_first_not_of(TRIMMED);
     if (first == std::string_view::npos) return {};
     return s.substr(first, s.find_last_not_of(TRIMMED) - first + 1);
+}
+
+/// @brief the characters that trim_unicode removes from each end of a string: each
+/// Unicode whitespace character in UTF-8, which are those that the Core refuses at the
+/// ends of a name.
+constexpr std::array<std::string_view, 25> UNICODE_WHITESPACE = {
+    " ",
+    "\t",
+    "\n",
+    "\v",
+    "\f",
+    "\r",
+    "\xC2\x85",
+    "\xC2\xA0",
+    "\xE1\x9A\x80",
+    "\xE2\x80\x80",
+    "\xE2\x80\x81",
+    "\xE2\x80\x82",
+    "\xE2\x80\x83",
+    "\xE2\x80\x84",
+    "\xE2\x80\x85",
+    "\xE2\x80\x86",
+    "\xE2\x80\x87",
+    "\xE2\x80\x88",
+    "\xE2\x80\x89",
+    "\xE2\x80\x8A",
+    "\xE2\x80\xA8",
+    "\xE2\x80\xA9",
+    "\xE2\x80\xAF",
+    "\xE2\x81\x9F",
+    "\xE3\x80\x80",
+};
+
+/// @brief removes leading and trailing Unicode whitespace.
+/// @param s the UTF-8 string to trim.
+/// @returns a view into s without the UNICODE_WHITESPACE characters at its ends, or an
+/// empty view when s holds only them. It is valid only while s is.
+[[nodiscard]] constexpr std::string_view trim_unicode(std::string_view s) {
+    for (bool trimmed = true; trimmed;) {
+        trimmed = false;
+        for (const auto c: UNICODE_WHITESPACE) {
+            if (s.starts_with(c)) {
+                s.remove_prefix(c.size());
+                trimmed = true;
+            }
+            if (s.ends_with(c)) {
+                s.remove_suffix(c.size());
+                trimmed = true;
+            }
+        }
+    }
+    return s;
 }
 
 /// @brief reads s as a bool. Ignores case and the TRIMMED characters at its ends.

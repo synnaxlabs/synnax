@@ -41,22 +41,21 @@ client.ni.devices.create(
     rename_if_taken=True,
 )
 
-ports_by_serial: list[tuple[int, labjack.device.Ports]] = [
-    (440010001, labjack.device.T4Ports()),
-    (470010001, labjack.device.T7Ports()),
-    (480010001, labjack.device.T8Ports()),
+models_by_serial: list[tuple[int, labjack.device.Model]] = [
+    (440010001, labjack.device.MODEL_T4),
+    (470010001, labjack.device.MODEL_T7),
+    (480010001, labjack.device.MODEL_T8),
 ]
 client.labjack.devices.create(
     [
         labjack.device.Device(
             rack=rack_key,
-            name=f"LabJack {ports.model.upper()}",
+            name=f"LabJack {model.upper()}",
             serial=serial,
             connection="LJM_ctUSB",
-            model=ports.model,
-            ports=ports,
+            model=model,
         )
-        for serial, ports in ports_by_serial
+        for serial, model in models_by_serial
     ],
     rename_if_taken=True,
 )

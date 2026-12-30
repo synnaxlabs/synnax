@@ -222,3 +222,27 @@ func (s *Service) Delete(
 ) (struct{}, error) {
 	return struct{}{}, s.cfg.Device.NewWriter(tx).Delete(ctx, req.Keys...)
 }
+
+// ReplaceRequest carries a device and the device that takes over its hardware.
+type ReplaceRequest struct {
+	// Key selects the device that keeps its name, tasks, and channels.
+	Key device.Key `json:"key"`
+	// Replacement selects the device whose hardware moves to the first one. The Core
+	// deletes it.
+	Replacement device.Key `json:"replacement"`
+}
+
+// Named returns both devices, since a refusal gives their names and models.
+func (r ReplaceRequest) Named() []resource.ID {
+	return []resource.ID{device.ResourceID(r.Key), device.ResourceID(r.Replacement)}
+}
+
+// Replace gives a device the hardware of another device of the same model, then deletes
+// the other one.
+func (s *Service) Replace(
+	ctx context.Context,
+	tx gorp.Tx,
+	req ReplaceRequest,
+) (struct{}, error) {
+	return struct{}{}, s.cfg.Device.NewWriter(tx).Replace(ctx, req.Key, req.Replacement)
+}

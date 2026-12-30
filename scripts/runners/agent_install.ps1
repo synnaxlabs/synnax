@@ -22,6 +22,8 @@ $ProgressPreference = 'SilentlyContinue'
 $Dir = 'C:\runner-telemetry'
 $Task = 'RunnerAgent'
 $Uv = 'https://github.com/astral-sh/uv/releases/download/0.12.5'
+# From the uv release. Change it with the version, here and in agent_install.sh.
+$UvSha256 = '4c4d49d8738847d9b71ba319e49a5688c93eac0fe6204b1df24e98528dddf39a'
 $Source = "https://raw.githubusercontent.com/synnaxlabs/synnax/$Commit/scripts/runners"
 
 $Runner = $Runners | Where-Object { Test-Path (Join-Path $_ 'config.cmd') } |
@@ -34,6 +36,8 @@ New-Item -ItemType Directory -Force -Path $Dir | Out-Null
 if (-not (Test-Path (Join-Path $Dir 'uv.exe'))) {
     $zip = Join-Path $Dir 'uv.zip'
     Invoke-WebRequest "$Uv/uv-x86_64-pc-windows-msvc.zip" -OutFile $zip -UseBasicParsing
+    $hash = (Get-FileHash $zip -Algorithm SHA256).Hash
+    if ($hash -ne $UvSha256) { throw "The SHA-256 of the uv download is $hash" }
     Expand-Archive -Path $zip -DestinationPath $Dir -Force
     Remove-Item $zip
 }

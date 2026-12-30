@@ -47,7 +47,6 @@ describe("live list order", () => {
             serial: Math.floor(Math.random() * 0xfffffffe) + 1,
             connection: "LJM_ctUSB" as const,
             model: "t7" as const,
-            ports: { model: "t7" as const },
           })),
         );
       },
