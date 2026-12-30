@@ -305,13 +305,15 @@ func Analyze(ctx acontext.Context[parser.IFunctionDeclarationContext]) {
 				outputs[0].Type,
 			))
 		}
-		for _, output := range outputs {
-			if !returns && !checkOutputAssignedInBlock(block, output.Name) {
-				ctx.Diagnostics.Add(codes.OutputNeverAssigned.Atf(ctx.AST,
-					"output '%s' is never assigned in function '%s'",
-					output.Name,
-					name,
-				))
+		if !returns {
+			for _, output := range outputs {
+				if !checkOutputAssignedInBlock(block, output.Name) {
+					ctx.Diagnostics.Add(codes.OutputNeverAssigned.Atf(ctx.AST,
+						"output '%s' is never assigned in function '%s'",
+						output.Name,
+						name,
+					))
+				}
 			}
 		}
 	}

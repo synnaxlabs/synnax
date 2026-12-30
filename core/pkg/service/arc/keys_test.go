@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -450,9 +451,7 @@ sequence main() {
 	It("Should name an Arc and its task as uses of a channel and keep both after the "+
 		"channel is deleted", func(ctx SpecContext) {
 		ch := channel.Channel{Name: "ck_gone", Virtual: true, DataType: telem.Float64T}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, db, channelSvc, &ch)
 		a := createArc(
 			ctx,
 			arc.TypeAutomation,
@@ -475,9 +474,7 @@ sequence main() {
 		"made again under its name and the Core restarts", func(ctx SpecContext) {
 		gone := channel.Channel{Name: "ck_again", DataType: telem.Float64T}
 		gone.Virtual = true
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &gone)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, db, channelSvc, &gone)
 		a := createArc(
 			ctx,
 			arc.TypeAutomation,
@@ -539,9 +536,7 @@ sequence main() {
 				DataType: telem.Float64T,
 				Group:    &plant.Key,
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, &held)
-			})).To(Succeed())
+			channeltestutil.Create(ctx, db, channelSvc, &held)
 			m := createArc(ctx, arc.TypeModule, textBase(
 				p+"_pumps",
 				"export func f() f64 { return "+p+"_pt }",
@@ -584,9 +579,7 @@ sequence main() {
 				DataType: telem.Float64T,
 				Group:    &plant.Key,
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, &held)
-			})).To(Succeed())
+			channeltestutil.Create(ctx, db, channelSvc, &held)
 			m := createArc(ctx, arc.TypeModule, textBase(
 				"cm_pumps",
 				"export func f() f64 { return cm_plant.cm_pt }",
