@@ -10,7 +10,6 @@
 import type { resource, Synnax } from "@synnaxlabs/client";
 
 import { Address } from "@/platform/address";
-import { Session } from "@/session";
 
 // A link is the URL of the browser Console that a Core serves, with the resource's type
 // and key as query parameters. The page talks to the Core that serves it alone, so the
@@ -24,13 +23,14 @@ const TYPE_PARAM = "type";
 const KEY_PARAM = "key";
 
 /**
- * @returns the link to the browser Console of the Core, or to the resource on it. In a
- * browser, the Console is the page itself.
+ * @returns the link to the browser Console of the Core, or to the resource on it.
+ * @throws {TypeError} if the address of the Core makes no URL.
  */
 export const create = (core: Address.Core, id?: resource.ID): string => {
-  const url = new URL(
-    Session.Runtime.ENGINE === "tauri" ? Address.toURL(core) : window.location.href,
-  );
+  let url = new URL(Address.toURL(core));
+  const page = new URL(window.location.href);
+  // A proxy can serve the page under a path, which the address of the Core lacks.
+  if (page.origin === url.origin) url = page;
   url.search = "";
   url.hash = "";
   if (id != null) {
