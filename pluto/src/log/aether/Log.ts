@@ -58,8 +58,8 @@ import {
   logSourceSpecZ,
 } from "@/log/aether/telem/types";
 import { status } from "@/status/aether";
-import { text } from "@/text/aether";
 import { telem } from "@/telem/aether";
+import { text } from "@/text/aether";
 import { theming } from "@/theming/aether";
 import { render } from "@/vis/render";
 

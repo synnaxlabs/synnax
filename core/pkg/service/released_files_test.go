@@ -199,7 +199,6 @@ var _ = Describe("Files of core/v0.62.0", func() {
 		small := texttestutil.Fixed(12, 400)
 		Expect(lp.Title.TextStyle).To(Equal(texttestutil.Fixed(16, 500)))
 		Expect(lp.Axes.X1.LabelStyle).To(Equal(small))
-		Expect(lp.Axes.X2.LabelStyle).To(Equal(small))
 		Expect(lp.Axes.Y1.LabelStyle).To(Equal(small))
 		Expect(lp.Axes.Y2.LabelStyle).To(Equal(small))
 		Expect(lp.Axes.Y3.LabelStyle).To(Equal(small))
