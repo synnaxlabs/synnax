@@ -210,7 +210,9 @@ the catalog.
 Every binary manifest carries `0.0.0` and the build injects the resolved `version`:
 
 - **Core**: The existing `-ldflags -X` in `build.synnax.yaml`. The `VERSION` file and
-  `//go:embed` fallback in `get.go` are deleted; `Get()` returns `0.0.0` when unset.
+  `//go:embed` fallback in `get.go` are deleted. When unset, `Get()` names the commit
+  that `go build` records, as in `0.0.0-dev.b0fd339`, or `0.0.0-dev.b0fd339-modified`
+  for a checkout with uncommitted changes. It returns `0.0.0` when Go records none.
 - **Driver**: A `SYNNAX_DRIVER_VERSION` Bazel define, `0.0.0` in `.bazelrc`, that the
   release build overrides. A genrule in the `//driver/version` library writes it into
   one source file, so a new version recompiles that file and relinks.
@@ -218,8 +220,8 @@ Every binary manifest carries `0.0.0` and the build injects the resolved `versio
   version `X.Y.Z-N`, since the MSI bundler accepts only a numeric pre-release; its tag
   stays `X.Y.Z-rc.N` and its manifest carries the app version.
 
-Dev binaries therefore run at `0.0.0`. The client compatibility checks (`isCompatible`
-in `client/ts/src/connection/status.ts`, `_versions_compatible` in
+Dev binaries therefore run at a `0.0` version. The client compatibility checks
+(`isCompatible` in `client/ts/src/connection/status.ts`, `_versions_compatible` in
 `client/py/synnax/connection.py`, and `versions_compatible` in
 `client/cpp/connection/checker.cpp`, which the Driver ships) require an equal
 major.minor today and gain one rule: a `0.0` on either side is compatible. Any client

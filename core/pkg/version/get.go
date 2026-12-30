@@ -13,8 +13,11 @@ package version
 
 import (
 	"fmt"
+	"runtime/debug"
+	"sync"
 	"time"
 
+	"github.com/synnaxlabs/synnax/pkg/version/internal/dev"
 	"go.uber.org/zap"
 )
 
@@ -26,18 +29,32 @@ var (
 	buildDate string
 )
 
-// Get returns the version injected at build time, or 0.0.0 when none was.
+// readBuild prefers the injected commit, since a build outside a Git checkout, such as
+// one for a Docker image, records none.
+var readBuild = sync.OnceValue(func() dev.Build {
+	if gitCommit != "" && gitCommit != unknown {
+		return dev.Build{Commit: gitCommit}
+	}
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return dev.Build{}
+	}
+	return dev.ParseBuild(info)
+})
+
+// Get returns the version injected at build time. A build without one is a dev build,
+// and its version names its commit when that is known, such as 0.0.0-dev.b0fd339.
 func Get() string {
 	if version != "" {
 		return version
 	}
-	return "0.0.0"
+	return readBuild().Version()
 }
 
-// Commit returns the Git commit injected at build time, or "unknown".
+// Commit returns the Git commit of the build, or "unknown".
 func Commit() string {
-	if gitCommit != "" {
-		return gitCommit
+	if commit := readBuild().Commit; commit != "" {
+		return commit
 	}
 	return unknown
 }
