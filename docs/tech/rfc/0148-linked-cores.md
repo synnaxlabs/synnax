@@ -97,9 +97,9 @@ Route union on type {
 - Of the built-in roles, only Owner creates, changes, or deletes a link, because it
   names a user and a key. A person needs `retrieve` on a link to go through it, which
   Engineer, Operator, and Viewer have.
-- The status of a link is `connecting`, `connected`, `disconnected`, or `shut_down`,
-  with the version at the last contact. A Core that stops in good order says goodbye, so
-  its link shows no warning.
+- The status of a link is `connecting`, `connected`, `other_release`, `disconnected`, or
+  `shut_down`, with the version at the last contact. A Core that stops in good order
+  says goodbye, so its link shows no warning.
 
 ### 3.2 The connection
 
@@ -131,7 +131,9 @@ share it, and neither side knows who dialed.
   login asks only for the rights that the list needs. The first release that has links
   holds this list, because the older of two Cores needs it too. A later release can add
   a field to a call of the list, but never removes one, renames one, or changes its
-  type. Open: whether a request to update a Driver, and a read of its state, cross too.
+  type. A Core also takes a request without the new field. A later release can add a
+  value, such as a new step of an update, so a reader takes a value that it does not
+  know. Open: whether a request to update a Driver, and a read of its state, cross too.
 
 ### 3.3 The pass-through
 

@@ -627,10 +627,10 @@ func (p *peer) explain(err error) error {
 	return nameError(err, p.link.Load().Name)
 }
 
-// report sets the status of the link of p: connected, or why it is not or passes only
-// an update. It leaves a
-// status that says the same, so the time of a status says since when it holds. A Core
-// that said that it shuts down does not answer, so its link stays shut down.
+// report sets the status of the link of p: connected, limited to an update, or why it
+// is not connected. It leaves a status that says the same, so the time of a status says
+// since when it holds. A Core that said that it shuts down does not answer, so its link
+// stays shut down.
 func (s *Service) report(p *peer, cause error) {
 	if p.ctx.Err() != nil {
 		return
@@ -639,11 +639,12 @@ func (s *Service) report(p *peer, cause error) {
 		switch {
 		case cause == nil:
 			cause = limitedError{*refusal}
-		case wasOpen(cause), isUnanswered(cause), errors.Is(cause, auth.ErrAuth):
+		case wasOpen(cause), isUnanswered(cause),
+			errors.IsAny(cause, conn.ErrShutDown, auth.ErrAuth):
 			p.refusal.Store(nil)
 		default:
-			// The releases differ, which explains any other failure.
-			cause = *refusal
+			// The releases differ, which can explain any other failure.
+			cause = errors.Newf("%w %s", *refusal, describe(cause, *p.link.Load()))
 		}
 	}
 	if p.reported.Details.State == StateShutDown && isUnanswered(cause) {
