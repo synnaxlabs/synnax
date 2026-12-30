@@ -7,7 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import assert_type
 from uuid import UUID, uuid4
 
@@ -250,8 +250,8 @@ class TestRackClient:
         racks = client.racks.retrieve(embedded=True)
         racks.sort(key=lambda r: r.key, reverse=True)
 
-        def set_integrations(r: sy.Rack, value: list[rack.Integration]) -> None:
-            payload = rack.SetPayload(path=["integrations"], value=value)
+        def set_integrations(r: sy.Rack, value: Sequence[rack.Integration]) -> None:
+            payload = rack.SetPayload(path=["integrations"], value=[*value])
             fresh_client.racks.dispatch(r.key, rack.set(payload))
 
         others = {r.key: [i for i in r.integrations if i != "ethercat"] for r in racks}
