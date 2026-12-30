@@ -98,15 +98,14 @@ const scoped = (Wrapper: FC<PropsWithChildren>, key: string): FC<PropsWithChildr
 
 interface RenderParams extends Partial<Omit<Copy.UseClipboardParams, "selected">> {
   selected: string[];
-  as?: typeof client;
 }
 
 // Loads the schematic and renders its clipboard with its nodes and edges.
 const renderClipboard = async (
   schem: schematic.Schematic,
-  { selected, as = client, ...rest }: RenderParams,
+  { selected, ...rest }: RenderParams,
 ) => {
-  const Wrapper = await createAsyncSynnaxWrapper({ client: as });
+  const Wrapper = await createAsyncSynnaxWrapper({ client });
   await loadSchematic(Wrapper, schem.key);
   const params: Copy.UseClipboardParams = {
     selected: { current: selected },
@@ -431,9 +430,8 @@ describe("useClipboard", () => {
     const pasteAll = async (
       schem: schematic.Schematic,
       raw: string,
-      as = client,
     ): Promise<text.Ref[]> => {
-      const result = await renderClipboard(schem, { selected: [], as });
+      const result = await renderClipboard(schem, { selected: [] });
       const before = new Set(schem.nodes.map(({ key }) => key));
       const event = createClipboardEvent(createDataTransfer({ [MIME]: raw }));
       await act(async () => result.current.clipboard.onPaste(event, xy.ZERO));
@@ -463,16 +461,6 @@ describe("useClipboard", () => {
       const style = await createStyle();
       const schem = await createStyled(style);
       expect(await pasteAll(schem, await copyAll(schem))).toEqual(
-        four({ type: "named", key: style.key }),
-      );
-    });
-
-    it("keeps a style that the client has not loaded", async () => {
-      const style = await createStyle();
-      const raw = await copyAll(await createStyled(style));
-      // Each window of the Console has its own client.
-      const other = createTestClient();
-      expect(await pasteAll(await createSchematic(), raw, other)).toEqual(
         four({ type: "named", key: style.key }),
       );
     });

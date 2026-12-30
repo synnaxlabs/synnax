@@ -712,7 +712,7 @@ describe("Table cell menu", () => {
     });
 
     // Each window has its own client, and the windows share what was copied.
-    it("should keep a copied style that the window has not loaded", async () => {
+    it("should keep a style that was copied in another window", async () => {
       const { key, size, weight } = await client.textStyles.create({
         name: uniqueName("style"),
         size: 31,

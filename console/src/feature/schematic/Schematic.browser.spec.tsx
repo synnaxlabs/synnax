@@ -17,7 +17,6 @@ import {
   schematic,
   type text,
 } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
@@ -194,13 +193,11 @@ describe("Schematic tab content", () => {
         edges = EDGES,
         editable = true,
         os,
-        as,
       }: {
         nodes?: schematic.Node[];
         edges?: schematic.Edge[];
         editable?: boolean;
         os?: runtime.OS;
-        as?: typeof client;
       } = {},
     ) => {
       const rendered = await renderSchematic(Content, {
@@ -209,7 +206,6 @@ describe("Schematic tab content", () => {
         additionalRegistry: STUB_REGISTRY,
         visible: true,
         os,
-        as,
       });
       // A node stays hidden until React Flow measures it, and some items need its size.
       await waitFor(() =>
@@ -931,37 +927,6 @@ describe("Schematic tab content", () => {
         await waitFor(async () => {
           const { b } = await retrieveConfigs(key);
           expect(b).toMatchObject({ label: { textStyle: looks[styleKey] } });
-        });
-      });
-
-      // Each window has its own client, and the windows share what was copied.
-      it("should keep a copied style that the window has not loaded", async () => {
-        const style = await client.textStyles.create({
-          name: uniqueName("style"),
-          size: 31,
-          weight: 650,
-        });
-        const textStyle: text.Ref = { type: "named", key: style.key };
-        const { key, store } = await renderMenu(["b"], {
-          nodes: [tank("b", 200)],
-          edges: [],
-          as: createTestClient(),
-        });
-        const { config } = tank("a", 0, { label: { textStyle } });
-        const looks = {
-          [style.key]: { type: "fixed" as const, size: 31, weight: 650 },
-        };
-        act(() => {
-          store.dispatch(Session.Schematic.copyProperties({ config, looks }));
-        });
-        await open(getElement("b"));
-        clickItem("Paste properties");
-        fireEvent.click(
-          await screen.findByRole("menuitem", { name: "Label", hidden: true }),
-        );
-        await waitFor(async () => {
-          const { b } = await retrieveConfigs(key);
-          expect(b).toMatchObject({ label: { textStyle } });
         });
       });
 

@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import { query, schematic } from "@synnaxlabs/client";
-import { Status } from "@synnaxlabs/lyra/status";
 import { Schematic, Synnax, Text } from "@synnaxlabs/pluto";
 
 import { Category } from "@/feature/schematic/category";
@@ -54,7 +53,6 @@ export const useClipboard = (): Clipboard => {
   const edit = Schematic.useEdit();
   const sessionDispatch = Session.useDispatch();
   const getCopied = Session.Schematic.useGetCopied();
-  const handleError = Status.useErrorHandler();
   const fitted = Schematic.Node.Coil.useFitted();
   const targetsIn = (s: schematic.Schematic, keys: string[]): Map<string, Config> => {
     const selected = new Set(keys);
@@ -69,33 +67,32 @@ export const useClipboard = (): Clipboard => {
       const looks = Text.looksIn(client, config);
       sessionDispatch(Session.Schematic.copyProperties({ config, looks }));
     },
-    paste: (keys, categories) =>
-      handleError(async () => {
-        const copied = getCopied();
-        if (client == null || copied == null) return;
-        const { config, looks } = copied;
-        const project = read()?.project;
-        const pasteRef = await Text.createPasteRef(client, config, project, looks);
-        const source = query.mapNamed(config, (ref) => pasteRef(ref) ?? ref);
-        const lookup: Category.Lookup = {
-          dataTypeOf: (key) => {
-            const ch = client.channels.watch(key).getCached();
-            return query.isLive(ch) ? ch.dataType : undefined;
-          },
-          specOf: (key) => {
-            const symbol = client.schematics.symbols.watch(key).getCached();
-            return query.isLive(symbol) ? symbol.data : undefined;
-          },
-        };
-        edit((s) =>
-          [...targetsIn(s, keys)].flatMap(([key, base]) =>
-            schematic.setChanged({
-              key,
-              base,
-              next: Category.paste(source, base, categories, fitted.has(key), lookup),
-            }),
-          ),
+    paste: (keys, categories) => {
+      const copied = getCopied();
+      if (client == null || copied == null) return;
+      const lookup: Category.Lookup = {
+        dataTypeOf: (key) => {
+          const ch = client.channels.watch(key).getCached();
+          return query.isLive(ch) ? ch.dataType : undefined;
+        },
+        specOf: (key) => {
+          const symbol = client.schematics.symbols.watch(key).getCached();
+          return query.isLive(symbol) ? symbol.data : undefined;
+        },
+      };
+      edit((s) => {
+        const source = query.mapNamed(
+          copied.config,
+          (ref) => Text.pasteRef(client, ref, s.project, copied.looks) ?? ref,
         );
-      }, "Failed to paste properties"),
+        return [...targetsIn(s, keys)].flatMap(([key, base]) =>
+          schematic.setChanged({
+            key,
+            base,
+            next: Category.paste(source, base, categories, fitted.has(key), lookup),
+          }),
+        );
+      });
+    },
   };
 };
