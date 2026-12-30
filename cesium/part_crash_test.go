@@ -344,10 +344,10 @@ func (e *partedEngine) Commit(
 	}
 	e.count()
 	before := e.counted
-	e.waitf(ctx, func() bool { return e.clock.Pending() > 0 },
+	e.waitUntil(ctx, func() bool { return e.clock.Pending() > 0 },
 		"timer for the switch after head %d", before)
 	e.clock.Advance(25 * time.Hour)
-	e.waitf(ctx, func() bool { e.count(); return e.counted > before },
+	e.waitUntil(ctx, func() bool { e.count(); return e.counted > before },
 		"head from the switch after head %d", before)
 	return ack, nil
 }
@@ -360,12 +360,11 @@ func (e *partedEngine) Close(ctx context.Context) error {
 	return err
 }
 
-// waitf returns once done reports true, or partedFaultWait after it finds that a call
-// of
-// the disk failed. When the entry ends first, it fails the spec with format and args,
-// the name of what never came. It also returns once ctx ends, since the harness ends it
-// for a break that it reports itself.
-func (e *partedEngine) waitf(
+// waitUntil returns once done reports true, or partedFaultWait after it finds that a
+// call of the disk failed. When the entry ends first, it fails the spec with format and
+// args, the name of what never came. It also returns once ctx ends, since the harness
+// ends it for a break that it reports itself.
+func (e *partedEngine) waitUntil(
 	ctx context.Context,
 	done func() bool,
 	format string,

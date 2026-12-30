@@ -62,7 +62,10 @@ var errPartLoad = errors.New("part read fault of the check")
 
 // partLoadHook sees each open and each read of a part file that exists.
 type partLoadHook struct {
-	mu sync.Mutex
+	fs *fstestutil.Interceptor
+	// ruled is true once fs has the rule that calls the hook.
+	ruled bool
+	mu    sync.Mutex
 	// calls is the number of calls since the last set.
 	calls int
 	// do is called once, by call number at, before that call reaches the disk.
@@ -74,7 +77,22 @@ type partLoadHook struct {
 	failed []string
 }
 
+// set starts a new count of the calls, and gives the hook what it does at them. The
+// rule goes in with the first do or err, since a rule that no call meets fails a spec.
 func (h *partLoadHook) set(at int, do func(), err error) {
+	GinkgoHelper()
+	if !h.ruled && (do != nil || err != nil) {
+		h.ruled = true
+		h.fs.Add(func(c *fstestutil.Call) bool {
+			return strings.HasSuffix(c.Path, ".part") && (c.Op == fstestutil.OpReadAt ||
+				c.Op == fstestutil.OpOpen && c.Flag&os.O_CREATE == 0)
+		}, func(_ *fstestutil.Call, next func() error) error {
+			if err := h.call(); err != nil {
+				return err
+			}
+			return next()
+		})
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.calls, h.at, h.do, h.err, h.failed = 0, at, do, err, nil
@@ -105,23 +123,6 @@ func (h *partLoadHook) call() error {
 	return err
 }
 
-// over returns disk with a rule that calls h before each open and each read of a part
-// file that exists.
-func (h *partLoadHook) over(disk xfs.FS) xfs.FS {
-	GinkgoHelper()
-	on := fstestutil.Intercept(disk)
-	on.Add(func(c *fstestutil.Call) bool {
-		return strings.HasSuffix(c.Path, ".part") && (c.Op == fstestutil.OpReadAt ||
-			c.Op == fstestutil.OpOpen && c.Flag&os.O_CREATE == 0)
-	}, func(_ *fstestutil.Call, next func() error) error {
-		if err := h.call(); err != nil {
-			return err
-		}
-		return next()
-	})
-	return on
-}
-
 // partLoadChanges holds the history changes of a DB.
 type partLoadChanges struct {
 	mu   sync.Mutex
@@ -146,7 +147,7 @@ func (c *partLoadChanges) take() []cesium.HistoryChange {
 // partLoadRun is a DB with a part at each switch.
 type partLoadRun struct {
 	*partWorkload
-	// fs is the disk of the DB, whose part reads call hook first.
+	// fs is the disk of the DB, whose part reads call hook once a spec sets it.
 	fs      xfs.FS
 	hook    *partLoadHook
 	changes *partLoadChanges
@@ -165,10 +166,10 @@ func newPartLoadRun(ctx context.Context, sizeCap telem.Size) *partLoadRun {
 			clock:   timetestutil.NewClock(time.Unix(1_000_000, 0)),
 			sizeCap: sizeCap,
 		},
-		hook:    &partLoadHook{},
 		changes: &partLoadChanges{},
 	}
-	r.fs = r.hook.over(r.disk)
+	r.hook = &partLoadHook{fs: fstestutil.Intercept(r.disk)}
+	r.fs = r.hook.fs
 	r.watch, r.taken = watchHeads()
 	r.open(ctx)
 	return r
