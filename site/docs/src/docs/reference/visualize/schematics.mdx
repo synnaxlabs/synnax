@@ -499,9 +499,13 @@ The **Properties** tab shows different tabs for each kind of symbol.
 
 ### Style tab
 
-| Group      | Fields                                                                                    |
-| ---------- | ----------------------------------------------------------------------------------------- |
-| Appearance | **Stroke** and **Scale**. A readout also has **Fill**, **Text**, **Size**, and **Width**. |
+| Group      | Fields                                                                       |
+| ---------- | ---------------------------------------------------------------------------- |
+| Text       | On a readout, the **Style** and the **Color** of the text.                   |
+| Appearance | **Stroke** and **Scale**. A readout has **Stroke**, **Fill**, and **Width**. |
+
+**Style** is a text style of the Library, or your own size and weight. The box of a
+readout grows with the size of its text.
 
 A valve, pump, switch, light, or custom symbol has **Color**, **Scale**, **Motion**, and
 **Orientation** under **Appearance**. **Motion** turns the motion of the symbol on or
@@ -527,7 +531,8 @@ lists it.
 | **Text**       | Text that the label draws in place of the name. Leave it empty for the name. |
 | **Show**       | Shows or hides the label. A hidden label keeps its name in the Layers panel. |
 | **Wrap width** | The width at which the label wraps.                                          |
-| **Size**       | The text size of the label.                                                  |
+| **Style**      | The size and weight of the label: a text style, or your own.                 |
+| **Color**      | The color of the label. **Auto** is the color of the style, if it has one.   |
 | **Alignment**  | The side that the lines of the label line up on.                             |
 
 **Places** shows the symbol with the items around it: its name, its readout, and its
@@ -544,8 +549,9 @@ You can also turn on editing, select the symbol, and drag an item on the schemat
 puts it back on a side.
 
 A button and an **Off page** symbol have no **Show**, because the label is the text on
-them. A line has only **Name**, **Text**, **Show**, and **Size**. A drawn line, a text
-box, and a group have **Name** beside their other fields.
+them. The size of a button sets the size of its label, so a button has no **Style** or
+**Color**. A line has only **Name**, **Text**, **Show**, **Style**, and **Color**. A
+drawn line, a text box, and a group have **Name** beside their other fields.
 
 ### Telemetry tab
 

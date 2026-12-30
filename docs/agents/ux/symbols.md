@@ -358,10 +358,10 @@
 - One symbol, the Readout, shows any channel: a number, text, or the name of an entry
   when it has an enumeration. The channel's type picks between them, so the form asks
   for no kind. Never add a symbol for one kind of content.
-- A new readout is level h4, the medium size: a 28 px box with a 16 px number at
-  weight 500. The units are one level down, 14 px in gray l9, with no divider before
-  them. A readout keeps the level it stores. A readout beside a symbol stores none, so
-  it is always h4.
+- A new readout uses the Readout text style, 16 px at 500, in a 28 px box. The box and
+  the units follow the size of the number: at 16 px the units are 14 px, in gray l9,
+  with no divider before them. A readout beside a symbol has no text style, so it is
+  always 16 px. A button, an input, a setpoint, and a select keep the five size steps.
 - The number, the word, and the text are gray l11, unless the readout has a text color.
 - With no data a readout shows two dashes, never a blank box. They are gray l9, or on a
   fill the quiet color of its units. A setpoint and an input of a schematic stay blank.
@@ -1179,9 +1179,12 @@
   items says "N of M" in small gray text. A field whose values differ shows Mixed, a
   select with different values marks no option, and a switch shows the first item.
 - One Color field sets the main color of each item: a symbol's color, else its stroke,
-  else its fill, else its text. One pick is one undo step. Stroke, Fill, and Text show
-  only for items where they are a second color, such as the fill of a box. Items of
-  different kinds that are all on Auto show Auto.
+  else its fill, else its text. One pick is one undo step. Stroke and Fill show only for
+  items where they are a second color, such as the fill of a box. Items of different
+  kinds that are all on Auto show Auto.
+- A Text section holds one style picker for the text of every item, and one color for
+  the items whose text is not their main color. The Label tab has the same pair for the
+  labels, but not for a button, whose label takes its size from the button.
 - Align keeps one symbol still: the symbol that the menu opened on, or the symbol under
   the pointer for the ⌥ keys, else a locked top-level item in the selection. Align never
   moves what a lock holds. Spacing and Straighten lines skip it.
