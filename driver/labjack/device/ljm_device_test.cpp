@@ -34,7 +34,8 @@ const auto FAKE_FAILURE = ljm::CRITICAL_ERROR.sub("FAKE_FAILURE");
 const int WORKING_HANDLE = 0;
 
 /// @brief keeps the library loaded until the process ends. On macOS, AddressSanitizer
-/// can report a false overflow in a library that loads where another one unloaded.
+/// can keep the redzones of a library that unloaded, and then reports a false overflow
+/// in a different library that loads at its address.
 /// @returns the path of the library.
 const std::string &keep_loaded(const std::string &path) {
     static std::map<std::string, x::lib::Shared> libs;
