@@ -14,11 +14,11 @@ import {
   RoleClients,
 } from "@synnaxlabs/client/testutil";
 import { MAIN_WINDOW } from "@synnaxlabs/drift";
-import { uuid } from "@synnaxlabs/x";
+import { TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { createElement, type FC, type PropsWithChildren } from "react";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Panel } from "@/platform/panel";
 import {
@@ -467,6 +467,16 @@ describe("Panel.useOpenTab", () => {
       expect(focus()).toBe(RESOURCE_TAB);
       expect(flashing()).toBeUndefined();
       act(() => controls.second(open));
+      expect(flashing()).toBe(RESOURCE_TAB);
+    });
+
+    it("flashes on a later click of the control that opened the tab", async () => {
+      const { controls, open, flashing } = await setup(VIEW_TAB);
+      act(() => controls.first(open));
+      const later = TimeStamp.now().add(TimeSpan.seconds(1));
+      const now = vi.spyOn(TimeStamp, "now").mockReturnValue(later);
+      onTestFinished(() => now.mockRestore());
+      act(() => controls.first(open));
       expect(flashing()).toBe(RESOURCE_TAB);
     });
   });

@@ -72,7 +72,7 @@ const focusedTabKey = (
   return panel.findTab(root, tab.key)?.key;
 };
 
-// The longest gap between the clicks of a double click on macOS and Windows.
+// The default time that macOS and Windows allow between the clicks of a double click.
 const DOUBLE_CLICK = TimeSpan.milliseconds(500);
 
 /**
