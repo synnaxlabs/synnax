@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import json
+import pickle
 import zipfile
 from pathlib import Path
 from uuid import uuid4
@@ -21,6 +22,7 @@ from freighter import http as freighter_http
 from synnax import project
 from synnax.exceptions import NotFoundError, ValidationError
 from x import filter
+from x.strings import random_name
 from x.testutil import assert_eventually, untyped
 
 
@@ -155,10 +157,25 @@ class TestProject:
         p = client.projects.create(name=f"Lookup {uuid4()}")
         assert project.look_up_key(client._transport.unary, p) == p.key
 
+    def test_look_up_key_of_project_passed_to_create(self, client: sy.Synnax) -> None:
+        """Should accept a project that the caller made and create saved, and a copy."""
+        p = project.Project(name=f"Lookup {uuid4()}")
+        created = client.projects.create(p)
+        ch = client.channels.create(
+            name=random_name(), data_type="float32", virtual=True, project=created.key
+        )
+        for same in (
+            p,
+            p.model_copy(),
+            pickle.loads(pickle.dumps(p)),
+            project.Project.model_validate(p.model_dump()),
+        ):
+            assert client.channels.retrieve(ch.name, project=same).key == ch.key
+
     def test_look_up_key_refuses_project_with_no_key(self, client: sy.Synnax) -> None:
         """Should refuse a project with no key."""
         p = client.projects.create(name=f"Lookup {uuid4()}")
-        with pytest.raises(ValidationError):
+        with pytest.raises(ValidationError, match=r"project .* has no key"):
             project.look_up_key(client._transport.unary, project.Project(name=p.name))
 
     def test_delete(self, client: sy.Synnax) -> None:

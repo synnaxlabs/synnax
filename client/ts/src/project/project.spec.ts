@@ -8,10 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import { REQUEST_SIZE_LIMIT, RequestTooLarge } from "@synnaxlabs/freighter";
-import { id, runtime, sleep, TimeSpan, uuid, zod } from "@synnaxlabs/x";
+import { id, runtime, sleep, TimeSpan, uuid } from "@synnaxlabs/x";
 import { describe, expect, test } from "vitest";
 
-import { NotFoundError, TooLargeError } from "@/index";
+import { NotFoundError, TooLargeError, ValidationError } from "@/index";
 import { log } from "@/log";
 import { project } from "@/project";
 import { createTestClient, waitForStreamLive } from "@/testutil";
@@ -56,7 +56,7 @@ describe("Project", () => {
       const proj = await client.projects.create({ name: `Lookup ${id.create()}` });
       // @ts-expect-error - a project with no key does not name a project.
       await expect(client.projects.lookUpKey({ name: proj.name })).rejects.toThrow(
-        zod.ParseError,
+        ValidationError,
       );
     });
   });

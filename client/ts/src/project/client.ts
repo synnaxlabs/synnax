@@ -194,11 +194,12 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pr
   /**
    * @returns the key of the project that lookup names. A key returns as it is, with no
    * check that a project has it.
-   * @throws {ParseError} if lookup is a project with no key.
+   * @throws {ValidationError} if lookup is a project with no key.
    * @throws {NotFoundError} if no project has the name.
    */
   async lookUpKey(lookup: Lookup): Promise<Key> {
-    if (typeof lookup === "object") return zod.parse(keyedProjectZ, lookup).key;
+    if (typeof lookup === "object")
+      return zod.parse(keyZ, util.keyOf("project", lookup), { label: "project key" });
     if (keyZ.safeParse(lookup).success) return lookup;
     const found = await this.retrieve({ where: { name: { eq: lookup } } });
     if (found.length === 0) throw new NotFoundError(`project ${lookup} not found`);
