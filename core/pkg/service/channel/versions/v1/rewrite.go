@@ -207,7 +207,7 @@ type TextRewriter interface {
 type Rewriter struct {
 	// Renames binds each name of v0.62 text to one channel.
 	Renames *Renames
-	// Config lexes and parses the text.
+	// Config lexes and parses the text. The parse always has free lines.
 	Config parser.Config
 	// Ambient holds the global symbols beside the channels.
 	Ambient []*symbol.Symbol
@@ -940,6 +940,7 @@ func (w Rewriter) parse(
 	names symbol.Resolver,
 ) (parsed, bool, error) {
 	root := symbol.NewRoot(names, w.Ambient)
+	w.Config.FreeLines = true
 	switch src.Form {
 	case FormCalculation:
 		if block, diag := parser.ParseBlock("{"+raw+"}", w.Config); diag == nil {

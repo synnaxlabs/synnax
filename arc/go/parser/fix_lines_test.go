@@ -1,0 +1,84 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package parser_test
+
+import (
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/parser"
+)
+
+var _ = Describe("FixLines", func() {
+	free := parser.Config{FreeLines: true}
+
+	DescribeTable("Should keep the items of a text with free lines",
+		func(source, want string) {
+			fixed, ok := parser.FixLines(source, free)
+			Expect(ok).To(BeTrue())
+			Expect(fixed).To(Equal(want))
+			again, ok := parser.FixLines(fixed)
+			Expect(ok).To(BeTrue())
+			Expect(again).To(Equal(fixed))
+		},
+		Entry("a text that needs no change", "a -> b\nc -> d\n", "a -> b\nc -> d\n"),
+		Entry("a '-' under a call", "stage s {\n    f()\n    - 1 -> a\n}",
+			"stage s {\n    f() - 1 -> a\n}"),
+		Entry("steps with commas on one line",
+			"sequence s { 1 -> a, wait(2s), 0 -> a }",
+			"sequence s {\n    1 -> a\n    wait(2s)\n    0 -> a\n}"),
+		Entry("a flow on several lines", "a\n    -> f()\n    -> b", "a -> f() -> b"),
+		Entry("a comment in a flow", "a // first\n    -> b", "// first\na -> b"),
+		Entry("a value on several lines", "x := a\n    + b", "x := (a +\n    b)"),
+	)
+
+	It("Should keep a lone value of a function", func() {
+		const source = "func f(x f64) {\n    x * 2\n    y := 1 z := 2\n}"
+		fixed, ok := parser.FixLines(source, free)
+		Expect(ok).To(BeTrue())
+		Expect(fixed).
+			To(Equal("func f(x f64) {\n    x * 2\n    y := 1\n    z := 2\n}"))
+	})
+
+	It("Should leave a text that does not parse", func() {
+		const source = "a -> -> b, c"
+		fixed, ok := parser.FixLines(source, free)
+		Expect(ok).To(BeFalse())
+		Expect(fixed).To(Equal(source))
+	})
+
+	DescribeTable("Should fix the lines of a body",
+		func(body, want string) {
+			fixed, ok := parser.FixBodyLines(body, free)
+			Expect(ok).To(BeTrue())
+			Expect(fixed).To(Equal(want))
+		},
+		Entry("two statements", "x := 1 return x", "x := 1\nreturn x"),
+		Entry("a value on several lines", "return a\n    + b", "return (a +\n    b)"),
+		Entry("a body that needs no change", "return a // sum\n", "return a // sum\n"),
+	)
+
+	DescribeTable("Should fix the lines of a block",
+		func(block, want string) {
+			fixed, ok := parser.FixBlockLines(block, free)
+			Expect(ok).To(BeTrue())
+			Expect(fixed).To(Equal(want))
+		},
+		Entry("on one line", "{ x := 1 return x }", "{\n    x := 1\n    return x\n}"),
+		Entry("on several lines",
+			"{\n    return a\n        + b\n}", "{\n    return (a +\n        b)\n}"),
+		Entry("with one statement", "{ return x }", "{ return x }"),
+	)
+
+	It("Should leave a body that does not parse", func() {
+		fixed, ok := parser.FixBodyLines("return (", free)
+		Expect(ok).To(BeFalse())
+		Expect(fixed).To(Equal("return ("))
+	})
+})
