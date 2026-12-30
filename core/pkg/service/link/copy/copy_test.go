@@ -1341,6 +1341,7 @@ var _ = Describe("Copy", func() {
 			stop := here.start(ctx, t)
 			here.arrive(ctx, other, keys, 1, 2)
 			Expect(here.copyOf(ctx, other, keys[0])).To(HaveField("Reduced", false))
+			here.settle(ctx, keys, 2)
 			stop()
 			averages := everything()
 			averages.Sources = []linkcopy.Source{{
@@ -1352,6 +1353,7 @@ var _ = Describe("Copy", func() {
 			here.store(ctx, keys, 11, 13, 14)
 			here.arrive(ctx, other, keys, 1, 2, 12)
 			Expect(here.copyOf(ctx, other, keys[0])).To(HaveField("Reduced", true))
+			here.settle(ctx, keys, 13)
 			stop()
 			t.Config = encode(everything())
 			here.setTask(ctx, t)
