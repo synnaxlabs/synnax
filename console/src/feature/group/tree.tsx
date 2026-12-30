@@ -18,6 +18,7 @@ import { Framer } from "@/platform/framer";
 import { Group as PlatformGroup } from "@/platform/group";
 import { Impact } from "@/platform/impact";
 import { Link } from "@/platform/link";
+import { Retention } from "@/platform/retention";
 import { Tree } from "@/platform/tree";
 
 const useRenameInPlace = Tree.createUseRename({
@@ -156,6 +157,7 @@ export const createTreeItems = (
     });
     const handleLink = Core.useCopyLinkToClipboard();
     const firstID = ids[0];
+    const keys = ids.map(({ key }) => key);
     const resources = Tree.useResources(state, ids);
     const first = resources[0];
     const rename = useRenameUnder();
@@ -170,7 +172,6 @@ export const createTreeItems = (
         ungroupInBatch(props);
         return;
       }
-      const keys = ids.map(({ key }) => key);
       void openPlan({
         change: isDelete ? impact.deleteGroups(keys) : impact.ungroupGroups(keys),
         names: resources.map(({ name }) => name),
@@ -209,7 +210,15 @@ export const createTreeItems = (
           </>
         )}
         {rootID.type === "channel" && (
-          <Framer.DeleteDataMenuItem folders={ids.map(({ key }) => key)} />
+          <>
+            <Framer.DownloadDataMenuItem
+              folders={keys}
+              name={isSingle ? first.name : `${ids.length} folders`}
+              icon={<Icon.Group />}
+            />
+            {isSingle && <Retention.RuleMenuItem id={firstID} name={first.name} />}
+            <Framer.DeleteDataMenuItem folders={keys} />
+          </>
         )}
         <Menu.Divider />
         {hasDeletePermission && (parentID != null || rootID.type === "channel") && (

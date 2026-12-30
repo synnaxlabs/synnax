@@ -16,7 +16,7 @@
 #include "x/cpp/errors/errors.h"
 
 #include "driver/bus/device.h"
-#include "driver/bus/holders.h"
+#include "driver/common/holders.h"
 #include "driver/serial/settings.h"
 #include "driver/transport/connection.h"
 
@@ -30,7 +30,7 @@ using Device = bus::Device<Settings>;
 class Ports {
     transport::Connections connections;
     /// @brief devices holds each open port for its device.
-    std::shared_ptr<bus::Holders> devices = std::make_shared<bus::Holders>();
+    std::shared_ptr<common::Holders> devices = std::make_shared<common::Holders>();
 
 public:
     /// @brief acquires the connection to the port of dev, and opens the port when no

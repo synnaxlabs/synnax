@@ -514,8 +514,7 @@ var _ = Describe("Calculation clock upgrade", func() {
 			"Arc \"sink\" in input \"channel\" of a node of type \"write\"",
 			"schematic \"pid\" (nodes.config.command channel)",
 			"table \"heaters\" (rows.cells.config.command channel)",
-			"task \"deployed\" (reads)",
-			"task \"deployed\" (writes)",
+			"task \"deployed\" (reads, writes)",
 		} {
 			Expect(description).To(ContainSubstring(use))
 		}
@@ -1066,6 +1065,38 @@ var _ = Describe("Calculation clock upgrade", func() {
 			"The upgrade kept `one_time`, but the calculation no longer writes to it. " +
 				"These use it: Arc \"automation\" at line 4, column 1, " +
 				"task \"coils\" (channels.channel).",
+		))
+	})
+
+	It("Should name a task once that holds a kept index in two places", func(
+		ctx SpecContext,
+	) {
+		temperature := stored(ctx, "temperature")
+		primary := temperature.Key()
+		_, oneTime := calculated(ctx, "one", "return temperature", &primary)
+		uno, _ := calculated(ctx, "uno", "return temperature * 2", &primary)
+		share(ctx, uno, oneTime)
+		write(ctx, func(tx gorp.Tx) error {
+			return old.layer.Task.NewWriter(tx).Create(ctx, &task.Task{
+				Name: "valves",
+				Type: "ethercat_write",
+				Config: msgpack.EncodedJSON{"channels": []any{map[string]any{
+					"type":          "unresolved",
+					"key":           "valve",
+					"pdo":           "Output",
+					"cmd_channel":   oneTime.Key(),
+					"state_channel": oneTime.Key(),
+				}}},
+			})
+		})
+
+		l := upgrade(ctx, timeStep)
+
+		ws := told(l, ctx, deletedMessage)
+		Expect(ws).To(HaveLen(1))
+		Expect(ws[0].Description).To(ContainSubstring(
+			"These use it: task \"valves\" (channels.cmd channel, " +
+				"channels.state channel).",
 		))
 	})
 

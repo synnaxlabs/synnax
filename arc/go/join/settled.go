@@ -93,15 +93,15 @@ func (j *Join) settled(
 	// After a search that finds nothing, the next stamps are joined one at a time, so a
 	// join that has no stretch does not pay for a search at each of them.
 	a.single = intervals
-	shared := len(j.inputs) > 1
-	for i, in := range j.inputs {
+	for _, in := range j.inputs {
 		loaded := in.loaded && in.first < len(in.stamps) &&
 			in.stamps[in.first] <= in.loadedTo
 		if !in.full || loaded {
 			return -1, 0, false
 		}
-		shared = shared && a.inputs[i].held.clock == a.inputs[0].held.clock
 	}
+	// The samples that the inputs hold are those before stamp.
+	shared := j.onOneClock(stamp - 1)
 	if place = -1; !shared {
 		place = a.band(j.inputs)
 	}
@@ -350,6 +350,9 @@ func (j *Join) emitSettled(place int, end telem.TimeStamp, out *Output) {
 	}
 	spanned := false
 	for i, in := range j.inputs {
+		if in.arrivalTimed {
+			continue
+		}
 		p := &a.paces[i]
 		a.inputs[i].samples.extend(p.held, true, in.stamps[p.start:in.first])
 		a.passed = max(a.passed, in.heldStamp)

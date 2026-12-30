@@ -208,10 +208,7 @@ func (t *impl) open(ctx context.Context) (flow func(), err error) {
 	}
 	drt.startReading = timer.Now()
 	authorities := buildAuthorities(t.prog.Program.Authorities, drt.writeKeys)
-	drt.blocked, err = t.openBlocked(ctx, deps, drt.writeKeys, authorities, &closers)
-	if err != nil {
-		return nil, err
-	}
+	drt.blocked = t.openBlocked(deps, drt.writeKeys, authorities, &closers)
 	pipeline := plumber.New()
 	ticker, err := t.newTicker(drt)
 	if err != nil {
@@ -395,7 +392,12 @@ func (t *impl) newHosts(
 	); err != nil {
 		return hosts{}, err
 	}
-	if _, err = series.NewHost(ctx, wasmRT, drt.state.series); err != nil {
+	if _, err = series.NewHost(
+		ctx,
+		wasmRT,
+		drt.state.series,
+		drt.state.strings,
+	); err != nil {
 		return hosts{}, err
 	}
 	if h.strings, err = strings.NewHost(

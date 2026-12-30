@@ -111,7 +111,6 @@ describe("typed devices", async () => {
         serial: 7,
         connection: "LJM_ctUSB",
         model: "t7",
-        ports: { model: "t7" },
         identifier: full,
       });
       const wrapper = await createAsyncSynnaxWrapper({ client });

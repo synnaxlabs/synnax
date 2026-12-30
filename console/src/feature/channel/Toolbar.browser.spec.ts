@@ -122,6 +122,33 @@ describe("channel/Toolbar", () => {
   });
 });
 
+describe("channel/Toolbar folders", () => {
+  it("should list the folders of the open project and the global folders", async () => {
+    const [open, other] = [await createProject(), await createProject()];
+    await renderChannelToolbar({ open, ...GLOBAL_OPEN });
+    const foreign = await createFolder(other);
+    const own = await createFolder(open);
+    const atGlobal = await createFolder();
+    const global = await findGlobal();
+    expect(global.contains(await findTreeRow(own.name))).toBe(false);
+    await findTreeRow(atGlobal.name, global);
+    expect(screen.queryByText(itemName(foreign.name))).toBeNull();
+  });
+
+  it("should list the folders of the project that the user opens next", async () => {
+    const [open, next] = [await createProject(), await createProject()];
+    const store = await renderChannelToolbar({ open });
+    const first = await createFolder(open);
+    await findTreeRow(first.name);
+    const second = await createFolder(next);
+    act(() => {
+      store.dispatch(Session.Project.select(next.key));
+    });
+    await findTreeRow(second.name);
+    expect(screen.queryByText(itemName(first.name))).toBeNull();
+  });
+});
+
 describe("channel/Toolbar permissions", () => {
   it("should withhold the create actions from a viewer", async () => {
     await renderChannelToolbar({ subject: await roles.get("Viewer") });

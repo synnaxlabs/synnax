@@ -569,10 +569,13 @@ Codec::decode(const std::vector<uint8_t> &data) {
     return this->decode(data.data(), data.size());
 }
 
-namespace {
-x::errors::Error invalid(const std::string &message) {
-    return x::errors::Error(x::errors::DECODE, message);
-}
+std::pair<x::telem::Frame, x::errors::Error>
+Codec::decode_buffer(const std::string &buffer) {
+    if (buffer.empty()) return {x::telem::Frame(), x::errors::NIL};
+    return this->decode(
+        reinterpret_cast<const std::uint8_t *>(buffer.data()),
+        buffer.size()
+    );
 }
 
 std::pair<x::telem::Frame, x::errors::Error>
@@ -587,20 +590,16 @@ Codec::decode(const uint8_t *data, const size_t size) {
         const auto seq_n = r.u32();
         const auto it = this->states.find(seq_n);
         if (it == this->states.end())
-            return {
-                std::move(frame),
-                invalid("remote sent invalid sequence number " + std::to_string(seq_n))
+            throw Invalid{
+                "remote sent invalid sequence number " + std::to_string(seq_n)
             };
         // The remote never encodes with an older state again.
         for (; this->oldest < seq_n; this->oldest++)
             this->states.erase(this->oldest);
         if (it->second.dec.dropped)
-            return {
-                std::move(frame),
-                invalid(
-                    "remote sent a frame for state " + std::to_string(seq_n) +
-                    " after a frame of it failed to decode"
-                )
+            throw Invalid{
+                "remote sent a frame for state " + std::to_string(seq_n) +
+                " after a frame of it failed to decode"
             };
         state = &it->second;
         auto &ag = state->dec;
@@ -769,7 +768,11 @@ Codec::decode(const uint8_t *data, const size_t size) {
         return {std::move(frame), x::errors::NIL};
     } catch (const Invalid &e) {
         if (state != nullptr) state->dec.dropped = true;
-        return {x::telem::Frame(), invalid(e.message)};
+        const x::errors::Error err(x::errors::DECODE, e.message);
+        return {
+            x::telem::Frame(),
+            this->versions == nullptr ? err : this->versions->decode_error(err)
+        };
     }
 }
 }

@@ -44,6 +44,26 @@ These keys work while a person edits the table.
   person, nothing is selected, as on a schematic. The next arrow key selects the cell
   now at their place, so the keys go on from there.
 
+## Why data is lost
+
+A table gives the reason, the count, and the list of a schematic. "Why data is lost" in
+`symbols.md` has the rules that they share.
+
+- A stale cell shows the clock in its top left corner, and a cell with no sample shows
+  its dashes. The hover panel of either starts with the reason. Rejected: a "?" badge in
+  a cell, because the dashes already say that there is no data.
+- The clock is 12 px, as everywhere else, in a 14 px box. A box of 18 px touches the
+  minus sign of "-183.0 °C" in a column of 110 px.
+- The count covers the whole table, so a cell out of view streams its channel too.
+- The count always shows where it covers no cell. Where it covers one, it shows and
+  hides with the toolbar, and it stays while its list is open. Rejected: a count that
+  always covers a cell, because a person could never read that value.
+- A line of the list fades every other reading and control. The labels and the fills
+  stay, so a person still reads which value is lost.
+- While a person edits, the clocks stay, and there is no count and no reason.
+- A setpoint or a select that is too narrow for its state does not show the state, so it
+  reports no problem with it.
+
 ## Cell types and the menu
 
 Tables and schematics share these mechanics, so what a person learns on one works on the

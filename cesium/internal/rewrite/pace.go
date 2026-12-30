@@ -31,8 +31,8 @@ const NewFileCost = 4 << 20
 // use.
 type Limiter struct {
 	clock xtime.Clock
-	rate  float64
 	mu    sync.Mutex
+	rate  float64
 	// next is when the work counted so far fits the rate.
 	next time.Time
 }
@@ -40,6 +40,13 @@ type Limiter struct {
 // NewLimiter returns a limiter of rate bytes a second on clock.
 func NewLimiter(clock xtime.Clock, rate telem.Size) *Limiter {
 	return &Limiter{clock: clock, rate: float64(rate)}
+}
+
+// setRate sets the rate of the work that a later Reserve counts.
+func (l *Limiter) setRate(rate telem.Size) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.rate = float64(rate)
 }
 
 // Reserve counts n bytes of work that the caller did, and returns when the work counted
@@ -108,12 +115,20 @@ type GCConfig struct {
 	// [OPTIONAL] Default: 0.2
 	Threshold float32
 	// Rate is the most bytes a second that the background reads of the pointer log
-	// layout take together: the rewrites of the segments that pass Threshold, and the
-	// check of the converted segments. It also limits the files that this work makes,
-	// each of which counts as 4 MiB. A file that frees space does not count.
+	// layout take together: the encoding of the sealed segments, the rewrites of the
+	// segments that pass Threshold, and the check of the converted segments. It also
+	// limits the files that this work makes, each of which counts as 4 MiB. A copy of a
+	// segment that passes Threshold does not count. While samples wait for their
+	// encoding, the limit grows, up to four times: by as much as encodes them in 1,024
+	// seconds.
 	//
 	// [OPTIONAL] Default: 16 MiB
 	Rate telem.Size
+	// Waiting is the most memory that the records of the segments that wait for their
+	// encoding may take. Past it, those with the most pointers stay as they are.
+	//
+	// [OPTIONAL] Default: 16 MiB
+	Waiting telem.Size
 }
 
 // Override implements config.Config.
@@ -121,6 +136,7 @@ func (cfg GCConfig) Override(other GCConfig) GCConfig {
 	cfg.TryInterval = override.Numeric(cfg.TryInterval, other.TryInterval)
 	cfg.Threshold = override.Numeric(cfg.Threshold, other.Threshold)
 	cfg.Rate = override.Numeric(cfg.Rate, other.Rate)
+	cfg.Waiting = override.Numeric(cfg.Waiting, other.Waiting)
 	return cfg
 }
 
@@ -130,5 +146,6 @@ func (cfg GCConfig) Validate() error {
 	v.Positive("gc_try_interval", cfg.TryInterval)
 	v.Positive("gc_threshold", cfg.Threshold)
 	v.Positive("gc_rate", cfg.Rate)
+	v.Positive("gc_waiting", cfg.Waiting)
 	return v.Error()
 }

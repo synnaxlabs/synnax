@@ -20,6 +20,7 @@ import { Channel } from "@/feature/channel";
 import { Group } from "@/feature/group";
 import { NI } from "@/feature/ni";
 import { Rack } from "@/feature/rack";
+import { searchChooser } from "@/platform/channel/testutil";
 import { Device } from "@/platform/device";
 import { Group as PlatformGroup } from "@/platform/group";
 import { Tree } from "@/platform/tree";
@@ -183,6 +184,82 @@ describe("group tree item", () => {
     });
     fireEvent.click(await screen.findByText("Delete data"));
     expect(await screen.findByText("3 selected")).toBeTruthy();
+  });
+
+  it("should open the download dialog on every channel in the folder that a file can hold", async () => {
+    const [outer, other] = await Promise.all([createGroup(), createGroup()]);
+    const inner = await createGroup(outer.key);
+    const prefix = uniqueName("dl");
+    const [top, nested, apart] = await client.channels.create([
+      { name: `${prefix}_top`, dataType: DataType.FLOAT32, group: outer.key },
+      { name: `${prefix}_nested`, dataType: DataType.FLOAT32, group: inner.key },
+      { name: `${prefix}_apart`, dataType: DataType.FLOAT32, group: other.key },
+      { name: `${prefix}_video`, dataType: DataType.VIDEO, group: outer.key },
+    ]);
+    const { output } = await client.calculations.create({
+      name: `${prefix}_calculated`,
+      expression: "return 1",
+      group: inner.key,
+    });
+    const calculated = await client.channels.retrieve(output);
+    await createChannel(outer.key);
+    assertDefined(Item.ContextMenu);
+    await renderTreeContextMenu(Item.ContextMenu, {
+      client,
+      resources: [groupResource(outer)],
+    });
+    fireEvent.click(await screen.findByText("Download data"));
+    expect(await screen.findByText(`Download data for ${outer.name}`)).toBeTruthy();
+    expect(await screen.findByText("3 selected")).toBeTruthy();
+    await searchChooser(prefix);
+    const isChecked = async ({ name }: channel.Channel): Promise<boolean> =>
+      (
+        await screen.findByRole<HTMLInputElement>("checkbox", {
+          name: new RegExp(`${name}$`),
+        })
+      ).checked;
+    expect(await isChecked(top)).toBe(true);
+    expect(await isChecked(nested)).toBe(true);
+    expect(await isChecked(calculated)).toBe(true);
+    expect(await isChecked(apart)).toBe(false);
+  });
+
+  it("should open the download dialog on the channels of several folders", async () => {
+    const folders = await Promise.all([createGroup(), createGroup()]);
+    await client.channels.create(
+      folders.map(({ key }) => ({
+        name: uniqueName("stored"),
+        dataType: DataType.FLOAT32,
+        group: key,
+      })),
+    );
+    assertDefined(Item.ContextMenu);
+    await renderTreeContextMenu(Item.ContextMenu, {
+      client,
+      resources: folders.map(groupResource),
+    });
+    fireEvent.click(await screen.findByText("Download data"));
+    expect(await screen.findByText("Download data for 2 folders")).toBeTruthy();
+    expect(await screen.findByText("2 selected")).toBeTruthy();
+  });
+
+  it("should open the retention rule of the folder, for all the channels in it", async () => {
+    const outer = await createGroup();
+    const inner = await createGroup(outer.key);
+    await client.channels.create(
+      [outer, inner].map(({ key }) => ({
+        name: uniqueName("stored"),
+        dataType: DataType.FLOAT32,
+        group: key,
+      })),
+    );
+    assertDefined(Item.ContextMenu);
+    await renderTreeContextMenu(Item.ContextMenu, {
+      client,
+      resources: [groupResource(outer)],
+    });
+    fireEvent.click(await screen.findByText("Retention rule"));
+    expect(await screen.findByText("Applies to 2 channels.")).toBeTruthy();
   });
 
   it("should offer rename and ungroup for a closed top-level group", async () => {

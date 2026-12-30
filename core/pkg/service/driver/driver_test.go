@@ -4497,9 +4497,9 @@ var _ = Describe("Driver", func() {
 			"should configure existing tasks in parallel when Run starts",
 			func(ctx SpecContext) {
 				var (
-					configCount  atomic.Int32
-					allConfiging = make(chan struct{})
-					configGate   = make(chan struct{})
+					configCount    atomic.Int32
+					allConfiguring = make(chan struct{})
+					configGate     = make(chan struct{})
 				)
 				const numTasks = 3
 
@@ -4537,7 +4537,7 @@ var _ = Describe("Driver", func() {
 						t task.Task,
 					) (driver.Task, error) {
 						if configCount.Add(1) == numTasks {
-							close(allConfiging)
+							close(allConfiguring)
 						}
 						<-configGate
 						return &mockTask{key: t.Key}, nil
@@ -4561,7 +4561,7 @@ var _ = Describe("Driver", func() {
 				DeferCleanup(sync.OnceFunc(func() { close(configGate) }))
 				// If sequential, only 1 would be configuring at a time — never reaching
 				// numTasks.
-				Eventually(allConfiging).Should(BeClosed())
+				Eventually(allConfiguring).Should(BeClosed())
 			},
 		)
 	})

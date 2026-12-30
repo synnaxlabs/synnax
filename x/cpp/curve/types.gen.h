@@ -42,9 +42,9 @@ using Coefficient = double;
 
 /// @brief Breakpoint is one point of a table curve.
 struct Breakpoint {
-    /// @brief pre_scaled is the reading at the breakpoint.
-    double pre_scaled = 0;
-    /// @brief scaled is the value at the breakpoint.
+    /// @brief raw is the raw reading at the breakpoint.
+    double raw = 0;
+    /// @brief scaled is the scaled value at the breakpoint.
     double scaled = 0;
 
     static Breakpoint parse(x::json::Parser parser);
@@ -57,10 +57,11 @@ struct Breakpoint {
     from_proto(const ::x::curve::pb::Breakpoint &pb);
 };
 
-/// @brief LinearCurve turns a reading into a value with a slope and an offset.
+/// @brief LinearCurve turns a raw reading into a scaled value with a slope and an
+/// offset.
 struct LinearCurve {
     std::string type = TYPE_LINEAR;
-    /// @brief slope is the multiplier of the reading.
+    /// @brief slope is the multiplier of the raw reading.
     double slope = 1;
     /// @brief offset is the offset added to the product.
     double offset = 0;
@@ -79,10 +80,10 @@ struct LinearCurve {
 /// points.
 struct MapCurve {
     std::string type = TYPE_MAPPED;
-    /// @brief pre_scaled is the pair of readings, which must differ.
-    ::x::spatial::ClosedBounds pre_scaled = {.lower = 0, .upper = 1};
-    /// @brief scaled is the pair of values, one for each reading. Its lower may be
-    /// above its upper, for a sensor whose value falls as its reading rises.
+    /// @brief raw is the pair of raw readings, which must differ.
+    ::x::spatial::ClosedBounds raw = {.lower = 0, .upper = 1};
+    /// @brief scaled is the pair of scaled values, one for each raw reading. Its lower
+    /// may be above its upper, for a sensor whose value falls as its reading rises.
     ::x::spatial::Endpoints scaled = {.lower = 0, .upper = 1};
 
     static MapCurve parse(x::json::Parser parser);
@@ -99,7 +100,7 @@ struct MapCurve {
 /// outside the table gives the first or the last value.
 struct TableCurve {
     std::string type = TYPE_TABLE;
-    /// @brief breakpoints are the breakpoints, in increasing order of reading.
+    /// @brief breakpoints are the breakpoints, in increasing order of raw reading.
     std::vector<Breakpoint> breakpoints;
 
     static TableCurve parse(x::json::Parser parser);
@@ -112,7 +113,7 @@ struct TableCurve {
     from_proto(const ::x::curve::pb::CurveTablePayload &pb);
 };
 
-/// @brief PolynomialCurve turns a reading into a value with a polynomial.
+/// @brief PolynomialCurve turns a raw reading into a scaled value with a polynomial.
 struct PolynomialCurve {
     std::string type = TYPE_POLYNOMIAL;
     /// @brief coeffs are the coefficients from the constant term up, so that index i
@@ -129,7 +130,7 @@ struct PolynomialCurve {
     from_proto(const ::x::curve::pb::CurvePolynomialPayload &pb);
 };
 
-/// @brief Curve turns the reading of an input into a value, such as volts into psi.
+/// @brief Curve turns a raw reading into a scaled value, such as volts into psi.
 using Curve = std::variant<LinearCurve, MapCurve, TableCurve, PolynomialCurve>;
 
 Curve parse_curve(x::json::Parser parser);

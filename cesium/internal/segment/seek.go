@@ -140,15 +140,15 @@ func (s *Committed) fit(
 		lo, hi int64
 		n      uint32
 	)
-	for x < end && x+lengthSize <= to {
-		if x+lengthSize > hi {
+	for x < end && x+LengthSize <= to {
+		if x+LengthSize > hi {
 			size := min(int64(len(buf)), to-x)
 			if err := s.read(rd, r, buf[:size], x); err != nil {
 				return 0, 0, err
 			}
 			lo, hi = x, x+size
 		}
-		next := x + lengthSize + int64(binary.LittleEndian.Uint32(buf[x-lo:]))
+		next := x + LengthSize + int64(binary.LittleEndian.Uint32(buf[x-lo:]))
 		if next > to {
 			break
 		}
@@ -330,7 +330,7 @@ func (s *Committed) walkTo(
 ) (int64, uint32, error) {
 	var lo, hi int64
 	for ; ; p++ {
-		if x+lengthSize > s.Length {
+		if x+LengthSize > s.Length {
 			return 0, 0, errors.Wrapf(
 				place.ErrCorrupt,
 				"sample %d at stream offset %d "+
@@ -343,13 +343,13 @@ func (s *Committed) walkTo(
 		if p == pos || x >= end {
 			return x, p, nil
 		}
-		if x+lengthSize > hi {
+		if x+LengthSize > hi {
 			n := min(int64(len(buf)), s.Length-x)
 			if err := s.read(rd, r, buf[:n], x); err != nil {
 				return 0, 0, err
 			}
 			lo, hi = x, x+n
 		}
-		x += lengthSize + int64(binary.LittleEndian.Uint32(buf[x-lo:]))
+		x += LengthSize + int64(binary.LittleEndian.Uint32(buf[x-lo:]))
 	}
 }
