@@ -964,6 +964,24 @@ var _ = Describe("Change channels", func() {
 			ToNot(BeEmpty())
 	}, SpecTimeout(10*time.Second))
 
+	It("Should send a change to a built-in text style to every subject", func(
+		ctx SpecContext,
+	) {
+		stream(ctx, "sy_text_style_action_set")
+		denied, heading := newStyle(), svctext.Builtins()[1]
+		createStyles(ctx, denied)
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Text.NewWriter(tx).Apply(
+				ctx,
+				heading.Key,
+				svctext.NewSetAction(
+					svctext.SetPayload{Path: []string{"size"}, Value: 20},
+				),
+			)
+		})).To(Succeed())
+		Expect(received()).To(Equal([]resource.ID{heading.ResourceID()}))
+	})
+
 	It("Should stop sending a record once a policy no longer allows it", func(
 		ctx SpecContext,
 	) {
