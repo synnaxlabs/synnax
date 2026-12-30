@@ -107,8 +107,9 @@ func disableAll[E any](
 	disable func(c E, i int),
 ) []string {
 	outs := outputs(c)
-	var names []string
-	for _, i := range replaced(outs) {
+	off := replaced(outs)
+	names := make([]string, 0, len(off))
+	for _, i := range off {
 		disable(c, i)
 		names = append(names, outs[i].Name)
 	}
