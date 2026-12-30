@@ -7,10 +7,18 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import shutil
 import subprocess
 from pathlib import Path
 
-from scripts_common import read_lines, stub_env, write_stubs
+from scripts_common import (
+    git,
+    init_repo,
+    read_lines,
+    stub_env,
+    write_files,
+    write_stubs,
+)
 
 SCRIPT = Path(__file__).resolve().parents[1] / "fetch_history.sh"
 
@@ -54,7 +62,6 @@ FETCH = (
     "--no-recurse-submodules --filter=blob:none --unshallow origin "
     "+refs/heads/*:refs/remotes/origin/* +refs/tags/*:refs/tags/*"
 )
-
 
 DIFF = "git diff base-of-origin/main-HEAD"
 
@@ -131,3 +138,27 @@ class TestFetchHistory:
         assert result.returncode == 1
         message = "::error::git diff against origin/main failed 3 times"
         assert message in result.stdout
+
+    def test_should_leave_the_diff_of_a_module_readable_without_the_remote(
+        self, tmp_path: Path
+    ) -> None:
+        upstream = write_files(tmp_path / "upstream", {"core/main.go": "old\n"})
+        init_repo(upstream)
+        git(upstream, "config", "uploadpack.allowFilter", "true")
+        git(upstream, "add", ".")
+        git(upstream, "commit", "-q", "-m", "base")
+        git(upstream, "switch", "-q", "-c", "change")
+        write_files(upstream, {"core/main.go": "new\n"})
+        git(upstream, "commit", "-q", "-a", "-m", "change")
+        url = upstream.as_uri()
+        git(tmp_path, "clone", "-q", "--depth", "1", "-b", "change", url, "work")
+        bin_dir = write_stubs(tmp_path / "bin", {"timeout": TIMEOUT})
+        subprocess.run(
+            [str(SCRIPT), "origin/main"],
+            cwd=tmp_path / "work",
+            env=stub_env(bin_dir, LOG=str(tmp_path / "log")),
+            check=True,
+        )
+        shutil.rmtree(upstream)
+        diff = git(tmp_path / "work/core", "diff", "--relative", "origin/main", "--")
+        assert "-old\n+new" in diff

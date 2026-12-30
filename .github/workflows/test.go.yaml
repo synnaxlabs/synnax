@@ -177,9 +177,9 @@ jobs:
         with:
           persist-credentials: false
 
-      # Lint reports only issues since the merge base with origin/main, so it needs
-      # the history back to that commit, and the diff. When Git cannot fetch an old file
-      # of the diff, golangci-lint reports every line of the module as new.
+      # The complexity linters report only lines changed since the merge base with
+      # origin/main, so they need the history back to that commit and the old files of
+      # the diff. When Git cannot fetch one, golangci-lint reports every line as new.
       - name: Fetch the history
         run: .github/scripts/fetch_history.sh origin/main
 
