@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type Synnax, user } from "@synnaxlabs/client";
+import { errors } from "@synnaxlabs/x";
 
 export interface PreviewUser {
   username: string;
@@ -18,7 +19,7 @@ export interface PreviewUser {
 
 /**
  * Creates users that log in with password. A user that already has one of the usernames
- * is replaced.
+ * is replaced. When a password cannot be created, none of the users stay.
  *
  * @throws Error when the Core has no role with one of the names.
  */
@@ -39,11 +40,18 @@ export const createUsers = async (
   const created = await client.users.create(
     users.map(({ name, role }) => ({ name, role: roleKey(role) })),
   );
-  // A small Core hashes one password at a time, and refuses a hash that waits too long.
-  for (const [i, { username }] of users.entries())
-    await client.auth.passwords.create({
-      subject: user.resourceID(created[i].key),
-      username,
-      password,
-    });
+  try {
+    // A small Core hashes one password at a time, and refuses a hash that waits too
+    // long.
+    for (const [i, { username }] of users.entries())
+      await client.auth.passwords.create({
+        subject: user.resourceID(created[i].key),
+        username,
+        password,
+      });
+  } catch (err) {
+    // A later run finds the users of an earlier one by username.
+    await client.users.delete(created.map((u) => u.key));
+    throw errors.fromUnknown(err);
+  }
 };

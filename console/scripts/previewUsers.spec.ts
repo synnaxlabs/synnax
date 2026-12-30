@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { RepeatedUsernameError } from "@synnaxlabs/client";
 import { createTestClient, TEST_USER_PASSWORD } from "@synnaxlabs/client/testutil";
 import { id } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
@@ -57,6 +58,21 @@ describe("createUsers", () => {
     expect(after).toHaveLength(users.length);
     const old = before.map((p) => p.subject.key);
     expect(after.filter((p) => old.includes(p.subject.key))).toEqual([]);
+  });
+
+  it("should leave no users when a password cannot be created", async () => {
+    const client = createTestClient();
+    const name = id.create();
+    const [first] = newUsers();
+    const users = [
+      { ...first, name },
+      { ...first, name },
+    ];
+    await expect(createUsers(client, users, TEST_USER_PASSWORD)).rejects.toThrow(
+      RepeatedUsernameError,
+    );
+    const left = await client.users.retrieve({});
+    expect(left.filter((u) => u.name === name)).toEqual([]);
   });
 
   it("should reject a role that the Core does not have", async () => {
