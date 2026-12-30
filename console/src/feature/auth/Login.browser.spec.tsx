@@ -123,6 +123,75 @@ describe("auth/Login", () => {
     await vi.waitFor(() => expect(cardHeight()).toBeCloseTo(height, 0));
   });
 
+  describe("with the reason a provider login failed", () => {
+    const REASON = "Your account is not in the test stand group of this directory. ";
+
+    const renderReturn = async (error: string) => {
+      sessionStorage.setItem(
+        "synnax-oidc-login",
+        JSON.stringify({
+          purpose: "login",
+          core: CORE.key,
+          provider: "idp-0",
+          verifier: "verifier",
+          state: "state",
+          redirectUri: `${window.location.origin}/`,
+        }),
+      );
+      const { href } = window.location;
+      const query = new URLSearchParams({
+        error,
+        error_description: REASON.repeat(3),
+        state: "state",
+      });
+      window.history.replaceState(null, "", `?${query.toString()}`);
+      onTestFinished(() => {
+        sessionStorage.clear();
+        window.history.replaceState(null, "", href);
+      });
+      const { wrapper } = await createSessionConsoleWrapper({
+        client: null,
+        preloadedState: {
+          [Session.Core.SLICE_NAME]: {
+            ...Session.Core.ZERO_SLICE_STATE,
+            cores: { [CORE.key]: CORE },
+            order: [CORE.key],
+            selected: CORE.key,
+          },
+        },
+      });
+      render(
+        <Auth.Guard>
+          <span>workspace</span>
+        </Auth.Guard>,
+        { wrapper },
+      );
+    };
+
+    it.each([
+      ["a warning", "access_denied", 1000],
+      ["a warning", "access_denied", 600],
+      ["an error", "server_error", 1000],
+      ["an error", "server_error", 600],
+    ])("should show the end of %s for %s at height %i", async (_, error, height) => {
+      const { innerWidth, innerHeight } = window;
+      await page.viewport(1280, height);
+      onTestFinished(async () => await page.viewport(innerWidth, innerHeight));
+      serveProviders(PROVIDERS.slice(0, 1));
+      await renderReturn(error);
+      await screen.findByText("Log in with idp-0");
+      const note = screen.getByText(/not in the test stand group/);
+      const box = note.closest(".console-login__error");
+      const form = note.closest(".console-login__form");
+      const card = note.closest(".console-shell__card");
+      assert(box != null && form != null && card != null);
+      const padding = parseFloat(getComputedStyle(form).paddingBottom);
+      const space = (): number =>
+        card.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom;
+      await vi.waitFor(() => expect(space()).toBeGreaterThanOrEqual(padding - 1));
+    });
+  });
+
   it("should scroll many providers in a window of three whole buttons", async () => {
     serveProviders();
     await renderLogin();
