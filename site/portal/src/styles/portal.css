@@ -575,7 +575,7 @@ section.portal-auth-page {
     .portal-list__row {
         grid-template-columns: 1fr !important;
         gap: 0.5rem;
-        padding: 1.5rem 2rem;
+        padding: 1.5rem 0;
     }
 
     .portal-list__head {
