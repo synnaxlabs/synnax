@@ -486,9 +486,10 @@ document that it cannot read, the log of the Core has the line
 
 Make sure that the Core computer can open the `issuer` URL plus
 `/.well-known/openid-configuration`, and that the `issuer` value in that document is the
-same as `issuer` in the configuration file. The Core tries again by itself. If the log
-has no such line, check that the Core reads the file with `oidc-providers`, that you
-restarted it, and that `--auth-methods` includes `oidc`.
+same as `issuer` in the configuration file. When the login card opens, the Core reads
+the document again, at most once every 30 seconds. Thus open the card again after a few
+seconds. If the log has no such line, check that the Core reads the file with
+`oidc-providers`, that you restarted it, and that `--auth-methods` includes `oidc`.
 
 </Problem.Fix>
 </Problem.Body>
@@ -506,10 +507,10 @@ error `redirect_uri_mismatch`, and Microsoft Entra ID calls it `AADSTS50011`.
 
 Add the
 [redirect address](/reference/enterprise/openid-connect#register-the-core-at-the-provider)
-of the Console to the client at the provider. For the browser Console, use the exact
-scheme, host, and port of the page, with the `/` at the end. For the desktop Console,
-the provider must accept any port on `127.0.0.1`. Okta does not, so use the browser
-Console.
+of the Console to the client at the provider. For the browser Console, use the scheme,
+host, and port of the page with a `/` at the end, and no path. Leave out port 443. For
+the desktop Console, the provider must accept any port on `127.0.0.1`. Okta does not, so
+use the browser Console.
 
 </Problem.Fix>
 </Problem.Body>

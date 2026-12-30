@@ -35,11 +35,11 @@ These steps are the same for each provider. The
    | Console | Redirect address                                                                           |
    | ------- | ------------------------------------------------------------------------------------------ |
    | Desktop | `http://127.0.0.1/callback`                                                                |
-   | Browser | The address of the page, with the `/` at the end, such as `https://core.example.com:9090/` |
+   | Browser | The scheme, host, and port of the page, then `/`, such as `https://core.example.com:9090/` |
 
    The desktop Console uses a free port for each login, so the provider must accept any
    port on `127.0.0.1`. For the browser Console, add each address that people open it
-   from.
+   from, with no path. Leave out port 443, as a browser does.
 
 3. Copy the client ID, and the client secret if the provider makes one.
 4. Find the issuer URL of the provider. The page at that URL plus
