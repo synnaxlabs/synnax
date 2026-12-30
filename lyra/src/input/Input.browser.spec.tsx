@@ -20,7 +20,14 @@ import { Dialog } from "@/dialog";
 import { Icon } from "@/icon";
 import { Input } from "@/input";
 import { Shortcut } from "@/shortcut";
-import { computed, height, renderThemed, resolve, withMotionAsync } from "@/styletest";
+import {
+  computed,
+  height,
+  renderThemed,
+  resolve,
+  withMotionAsync,
+  withScrollbars,
+} from "@/styletest";
 
 const renderInput = async (
   props: Partial<Input.TextProps> = {},
@@ -39,6 +46,29 @@ const textStart = (input: Element): number =>
   input.getBoundingClientRect().left + parseFloat(computed(input, "padding-left"));
 
 describe("Input", () => {
+  it("should keep the width of the text when a textarea starts to scroll", async () => {
+    await withScrollbars(async () => {
+      const area = (value: string) => (
+        <Input.Text area value={value} onChange={() => {}} style={{ height: 60 }} />
+      );
+      const { getByRole, rerender } = await renderThemed(area("One line"));
+      const el = getByRole("textbox").element() as HTMLTextAreaElement;
+      // WebKit joins the lines of a textarea that does not wrap.
+      el.style.whiteSpace = "pre-wrap";
+      const measure = () => ({
+        width:
+          el.clientWidth -
+          parseFloat(computed(el, "padding-left")) -
+          parseFloat(computed(el, "padding-right")),
+        scrolls: el.scrollHeight > el.clientHeight,
+      });
+      const short = measure();
+      expect(short.scrolls).toBe(false);
+      await rerender(area("Line\n".repeat(30)));
+      expect(measure()).toEqual({ ...short, scrolls: true });
+    });
+  });
+
   it("should paint from the outlined rest tokens", async () => {
     const { box } = await renderInput();
     expect(background(box)).toBe(resolve("var(--pluto-fill-rest)"));
