@@ -684,7 +684,8 @@ var _ = Describe("Upload", func() {
 			URI:    server.Address(),
 			APIKey: file.Base().Key,
 		})
-		statusOf(ctx, upload(ctx)).Should(SatisfyAll(
+		key := upload(ctx)
+		statusOf(ctx, key).Should(SatisfyAll(
 			HaveField("Variant", status.VariantError),
 			HaveField("Message", "Failed to upload to Sift"),
 			HaveField("Description", Equal(fmt.Sprintf(
