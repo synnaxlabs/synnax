@@ -89,6 +89,64 @@ var _ = Describe("Negation of an unsigned series", func() {
 		),
 	)
 
+	DescribeTable("Should reject a scalar at the operator, with one error",
+		func(bCtx SpecContext, source, position, typ, note string) {
+			diags := analyze(bCtx, source)
+			Expect(diags).To(HaveLen(1), diags.String())
+			Expect(diags.String()).To(HavePrefix(
+				position + " error [E2004]: invalid operand: " +
+					"operator - not supported for type " + typ + "\n",
+			))
+			d := diags[0]
+			Expect(d.Notes).To(HaveLen(1))
+			Expect(d.Notes[0].Message).To(Equal(
+				"negate the value as a signed type, such as " + note,
+			))
+		},
+		Entry("a u8 variable", "func f() {\nx u8 := 5\ny := -x\n}",
+			"3:5", "u8", "-i16(x)"),
+		Entry("a u8 parameter", "func f(x u8) {\ny := -x\n}", "2:5", "u8", "-i16(x)"),
+		Entry("a u16 parameter", "func f(x u16) {\ny := -x\n}",
+			"2:5", "u16", "-i32(x)"),
+		Entry("a u32 parameter", "func f(x u32) {\ny := -x\n}",
+			"2:5", "u32", "-i64(x)"),
+		Entry("a u64 parameter", "func f(x u64) {\ny := -x\n}",
+			"2:5", "u64", "-i64(x), if it is at most 9223372036854775807"),
+		Entry("a channel in a function", "func f() i64 {\nreturn i64(-count)\n}",
+			"2:11", "u8", "-i16(x)"),
+		Entry("a channel in a flow", "i64(-count) -> out", "1:4", "u8", "-i16(x)"),
+		Entry("an element of a series", "func f(xs series u8) {\ny := -xs[0]\n}",
+			"2:5", "u8", "-i16(x)"),
+		Entry("the result of a call",
+			"func g() u16 {\nreturn 5\n}\nfunc f() {\ny := -g()\n}",
+			"5:5", "u16", "-i32(x)"),
+		Entry("a cast", "func f(x i64) {\ny := -u32(x)\n}", "2:5", "u32", "-i64(x)"),
+		Entry("a cast of a literal", "func f() {\ny := -u8(5)\n}",
+			"2:5", "u8", "-i16(x)"),
+		Entry("a struct field",
+			"struct rig {\ncount u8\n}\nfunc f(r rig) {\ny := -r.count\n}",
+			"5:5", "u8", "-i16(x)"),
+		Entry("a value with a unit", "func f(x u8 ms) {\ny := -x\n}",
+			"2:5", "u8 ms", "-i16 ms(x)"),
+		Entry("a literal in parentheses that takes its type from the variable",
+			"func f() {\ny u8 := -(5)\n}", "2:8", "u8", "-i16(x)"),
+		Entry("a calculation in parentheses", "func f(x u8) {\ny := -(x + 1)\n}",
+			"2:5", "u8", "-i16(x)"),
+		Entry("a double negation", "func f(x u8) {\ny := --x\n}",
+			"2:6", "u8", "-i16(x)"),
+		Entry("an exponent", "func f(x u8) {\ny := x ^ -x\n}", "2:9", "u8", "-i16(x)"),
+		Entry("a placeholder of a format string",
+			"func f(x u8) {\ny := f\"{-x}\"\n}", "2:8", "u8", "-i16(x)"),
+	)
+
+	It("Should report a negated literal out of its type as one overflow", func(
+		bCtx SpecContext,
+	) {
+		Expect(analyze(bCtx, "func f() {\ny u8 := -5\n}").String()).To(HavePrefix(
+			"2:8 error [E2007]: constant overflow: -5 overflows u8",
+		))
+	})
+
 	DescribeTable("Should reject a series channel one time",
 		func(bCtx SpecContext, source, position string) {
 			diags := analyze(bCtx, source)
@@ -127,7 +185,9 @@ var _ = Describe("Negation of an unsigned series", func() {
 		Entry("a float series", "func f(x series f32) {\ny := -x\n}"),
 		Entry("an element of an unsigned series",
 			"func f(x series u8) {\ny := -i16(x[0])\n}"),
-		Entry("a scalar", "func f(x u8) {\ny := -x\n}"),
-		Entry("a scalar channel in a flow", "i64(-count) -> out"),
+		Entry("a signed scalar", "func f(x i8) {\ny := -x\n}"),
+		Entry("a cast to a signed type", "-i64(count) -> out"),
+		Entry("a cast of a negated literal", "func f() {\ny := u8(-5)\n}"),
+		Entry("a negated zero literal", "func f() {\ny u8 := -0\n}"),
 	)
 })

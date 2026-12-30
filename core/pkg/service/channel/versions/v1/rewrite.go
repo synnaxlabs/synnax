@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/arc/analyzer/authority"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	acontext "github.com/synnaxlabs/arc/analyzer/context"
+	"github.com/synnaxlabs/arc/analyzer/expression"
 	"github.com/synnaxlabs/arc/analyzer/statement"
 	"github.com/synnaxlabs/arc/literal"
 	"github.com/synnaxlabs/arc/parser"
@@ -872,6 +873,8 @@ type parsed struct {
 	ast   antlr.ParserRuleContext
 	// diag gets what the analysis reports.
 	diag *diagnostics.Diagnostics
+	// negations returns each '-' on a value of an unsigned type. Call it after analyze.
+	negations func() []expression.Negation
 }
 
 // channels returns the channels that the analysis of p read and wrote. Call it after
@@ -898,6 +901,8 @@ type Analysis struct {
 	Shift int
 	// Diagnostics is what the analysis reported.
 	Diagnostics *diagnostics.Diagnostics
+	// Negations is each '-' on a value of an unsigned type.
+	Negations []expression.Negation
 }
 
 // Analyze binds the text of src as Rewrite does, with the channels that names resolves,
@@ -918,6 +923,7 @@ func (w Rewriter) Analyze(
 		AST:         p.ast,
 		Shift:       p.shift,
 		Diagnostics: p.diag,
+		Negations:   p.negations(),
 	}, true, nil
 }
 
@@ -951,6 +957,9 @@ func (w Rewriter) parse(
 				block:   block,
 				ast:     block,
 				diag:    aCtx.Diagnostics,
+				negations: func() []expression.Negation {
+					return expression.UnsignedNegations(aCtx)
+				},
 			}, true, nil
 		}
 	case FormBody:
@@ -970,6 +979,9 @@ func (w Rewriter) parse(
 				},
 				ast:  t.AST,
 				diag: aCtx.Diagnostics,
+				negations: func() []expression.Negation {
+					return expression.UnsignedNegations(aCtx)
+				},
 			}, true, nil
 		}
 	default:
@@ -1025,6 +1037,9 @@ func (w Rewriter) parseBody(
 		analyze: func() { analyzer.AnalyzeBlock(aCtx) },
 		ast:     block,
 		diag:    aCtx.Diagnostics,
+		negations: func() []expression.Negation {
+			return expression.UnsignedNegations(aCtx)
+		},
 	}, true, nil
 }
 

@@ -169,7 +169,7 @@ func (s *Service) writePaths(
 		return c.Project == nil
 	})
 	channels := slices.Concat(live, retired)
-	if err = s.quoteDashes(ctx, tx, a, channels, opts); err != nil {
+	if err = s.upgradeText(ctx, tx, a, channels, opts); err != nil {
 		return nil, nil, err
 	}
 	renames, err := channel.ImportRename(ctx, tx, channels)
@@ -211,10 +211,10 @@ func (s *Service) writePaths(
 	return slices.Compact(reads), slices.Compact(writes), nil
 }
 
-// quoteDashes rewrites each name with a '-' in the texts of a, which channels resolve
-// (channelv1.Dashes), and writes a warning status for each that it kept or that has a
-// second reading.
-func (s *Service) quoteDashes(
+// upgradeText rewrites, in the texts of a, each name with a '-' that channels resolve
+// (channelv1.Dashes) and then each '-' on an unsigned value (channelv1.Negations). It
+// writes a warning status for each name that it kept or that has a second reading.
+func (s *Service) upgradeText(
 	ctx context.Context,
 	tx gorp.Tx,
 	a *Arc,
@@ -250,8 +250,13 @@ func (s *Service) quoteDashes(
 		}
 		return nil
 	}
-	if _, err = RewriteSource(ctx, dashes, a.Type(), &b.Source, report); err != nil {
-		return err
+	for _, w := range []channelv1.TextRewriter{
+		dashes,
+		channelv1.Negations{Renames: renames, Ambient: ambient},
+	} {
+		if _, err = RewriteSource(ctx, w, a.Type(), &b.Source, report); err != nil {
+			return err
+		}
 	}
 	a.SetBase(b)
 	return nil

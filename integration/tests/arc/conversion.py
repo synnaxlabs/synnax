@@ -157,7 +157,7 @@ func wrap_u8() {x u8} {
     out_wrap_u8_sub = i64(x - 1)
     out_wrap_u8_add = i64(x + 255)
     out_wrap_u8_mul = i64(x * 100)
-    out_wrap_u8_neg = i64(-x)
+    out_wrap_u8_neg = i64(0 - x)
     y u8 := x
     y += 255
     out_wrap_u8_cmp = i64(y)
@@ -168,7 +168,7 @@ func wrap_u16() {x u16} {
     out_wrap_u16_sub = i64(x - 1)
     out_wrap_u16_add = i64(x + 65535)
     out_wrap_u16_mul = i64(x * 1000)
-    out_wrap_u16_neg = i64(-x)
+    out_wrap_u16_neg = i64(0 - x)
     y u16 := x
     y += 65535
     out_wrap_u16_cmp = i64(y)

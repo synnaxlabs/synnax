@@ -30,8 +30,11 @@ This page lists the operators of Arc expressions. For `:=` and `$=`, see
 - Integer `/` truncates toward zero: `-10 / 3` is `-3`. `10.0 / 4.0` is `2.5`.
 - `%` takes integers and floats. The result has the sign of the left operand: `-10 % 3`
   is `-1`, and `5.5 % 2.0` is `1.5`.
-- `-x` fails for a series of an unsigned type, such as `series u8`. A series has no
-  cast, so negate each element as a signed type: `-i16(x[i])`.
+- `-x` fails for an unsigned type, because the result cannot be negative. Negate the
+  value as a wider signed type: `-i16(x)` for a `u8`, `-i32(x)` for a `u16`, and
+  `-i64(x)` for a `u32`. No type is wider than `u64`, and `-i64(x)` is correct for a
+  `u64` up to `9223372036854775807`. A series has no cast, so negate each element:
+  `-i16(x[i])`.
 - `^` is right-associative: `2 ^ 3 ^ 2` is `2 ^ 9`.
 - `^` takes single numbers only. A `bool` operand fails with
   `invalid operand: cannot use bool in ^ operation`, and a `series f64` operand with
