@@ -18,3 +18,25 @@ type Key = v0.Key
 
 // Style is a size, a weight, and an optional color for text, with a name.
 type Style = v0.Style
+
+// Ref is the size and weight of an item's text: a text style or fixed values.
+type Ref = v0.Ref
+
+// RefVariant is implemented by every Ref variant.
+type RefVariant = v0.RefVariant
+
+// RefType is the "type" value that selects a variant of Ref.
+type RefType = v0.RefType
+
+const (
+	// NamedRefType is a reference to a text style.
+	NamedRefType RefType = v0.NamedRefType
+	// FixedRefType is a size and a weight with no name.
+	FixedRefType RefType = v0.FixedRefType
+)
+
+// NamedRef is a reference to a text style.
+type NamedRef = v0.NamedRef
+
+// FixedRef is a size and a weight with no name.
+type FixedRef = v0.FixedRef

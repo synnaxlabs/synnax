@@ -21,6 +21,7 @@ import (
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
+	apitext "github.com/synnaxlabs/synnax/pkg/api/text"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/git"
@@ -30,7 +31,8 @@ import (
 )
 
 // NewBinder opens a bind.Service that checks access through the task holders and RBAC
-// of svc, the held tables of the API, and the mirror tables of channels and Git.
+// of svc, the held tables and the shipped records of the API, and the mirror tables of
+// channels and Git.
 func NewBinder(db *gorp.DB, svc *service.Layer) *bind.Service {
 	ginkgo.GinkgoHelper()
 	return testutil.MustSucceed(bind.NewService(bind.ServiceConfig{
@@ -40,6 +42,7 @@ func NewBinder(db *gorp.DB, svc *service.Layer) *bind.Service {
 		RBAC:              svc.RBAC,
 		Held:              apiauth.HeldTables(),
 		Mirrors:           append(channel.MirrorTables(), git.MirrorTables()...),
+		Shipped:           apitext.ShippedRecords(),
 	}))
 }
 
