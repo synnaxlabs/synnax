@@ -21,6 +21,7 @@ export {
   useReport,
   useReported,
   useReports,
+  useSharedReport,
 } from "@/vis/problem/report";
 export {
   type Cause,

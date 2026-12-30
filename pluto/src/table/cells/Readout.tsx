@@ -25,6 +25,7 @@ import { canvasLook, pageLook } from "@/table/cells/look";
 import { defaultPlace, FLEX, middleOf, SIDE } from "@/table/cells/place";
 import { Problems, type ProblemsProps } from "@/table/cells/Problems";
 import { useShownText } from "@/table/cells/shownText";
+import { useWatched } from "@/table/cells/watched";
 import { telem } from "@/telem/aether";
 import { BandStrip } from "@/vis/bandStrip";
 import { Options } from "@/vis/options";
@@ -127,6 +128,7 @@ const Frame = ({
   children,
 }: FrameProps): ReactElement => {
   const t = Theming.use();
+  const watched = useWatched();
   const height = box.height(b);
   const middle = middleOf(t, {
     place,
@@ -146,6 +148,7 @@ const Frame = ({
       {deleted && <Channel.Deleted />}
       <Problems
         cellKey={cellKey}
+        watched={watched}
         channel={channel}
         stale={stale}
         received={received}
