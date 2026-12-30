@@ -9,7 +9,7 @@
 
 import { DataType, lineplot } from "@synnaxlabs/client";
 import { lineplot as pLineplot } from "@synnaxlabs/pluto/ether";
-import { bounds, box, color, TimeRange, TimeStamp } from "@synnaxlabs/x";
+import { bounds, box, color, TimeRange, TimeStamp, xy } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -20,6 +20,7 @@ import {
   ContentInPointer,
   createPreloadedState,
   createStubRegistry,
+  dragSelect,
   openPlotMenu,
   openRangeStripMenu,
   renderLinePlot,
@@ -83,7 +84,7 @@ describe("LinePlot context menu", () => {
   it("should download the selected region with the plotted channels", async () => {
     const data = await createDataChannel();
     const name = uniqueName("plot");
-    await renderLinePlot(ContentInPointer, {
+    const { key, result, store } = await renderLinePlot(ContentInPointer, {
       linePlot: { name, channels: { y1: [data.key] } },
       additionalRegistry: createStubRegistry({
         x1Bounds: {
@@ -91,12 +92,22 @@ describe("LinePlot context menu", () => {
           upper: Number(TIME_RANGE.end.valueOf()),
         },
       }),
-      preloadedState: (key) =>
-        createPreloadedState(key, {
-          selection: { box: box.construct({ x: 0.25, y: 0.25 }, { x: 0.5, y: 0.5 }) },
-        }),
+      preloadedState: (key) => createPreloadedState(key),
     });
-    openPlotMenu();
+    const mask = box.construct(
+      getBySelector(result.container, ".pluto-viewport-mask__container"),
+    );
+    const center = box.center(mask);
+    dragSelect(
+      result.container,
+      xy.translate(center, { x: -box.width(mask) / 4, y: -box.height(mask) / 4 }),
+      xy.translate(center, { x: box.width(mask) / 4, y: box.height(mask) / 4 }),
+    );
+    await waitFor(() => {
+      const state = documentIn(store.getState()[Session.LinePlot.SLICE_NAME], key);
+      expect(box.areaIsZero(state?.selection.box ?? box.ZERO)).toBe(false);
+    });
+    openPlotMenu(center);
     fireEvent.click(await screen.findByText("Download region"));
     await findDownloadDialog();
     fireEvent.click(await screen.findByText("Show selected"));

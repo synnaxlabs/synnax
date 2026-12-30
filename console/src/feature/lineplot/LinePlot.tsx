@@ -288,6 +288,8 @@ interface ContextMenuContentProps {
   breaks: pLineplot.BreakCounts;
   breaksHidden: boolean;
   menuKeys: string[];
+  /** Whether the plot showed a selection box when the menu opened. */
+  selected: boolean;
   compare: Compare | null;
 }
 
@@ -298,6 +300,7 @@ const ContextMenuContent = ({
   breaks,
   breaksHidden,
   menuKeys,
+  selected,
   compare,
 }: ContextMenuContentProps): ReactElement => {
   const name = Base.useName({});
@@ -347,7 +350,7 @@ const ContextMenuContent = ({
           editable={editable}
         />
       )}
-      {compare == null && !box.areaIsZero(selection) && (
+      {compare == null && selected && !box.areaIsZero(selection) && (
         <>
           <Menu.CopyItem
             itemKey="iso"
@@ -473,7 +476,7 @@ const Internal = (): ReactElement => {
 
   const handleError = Status.useErrorHandler();
 
-  const storeViewportChange = useDebouncedCallback(
+  const handleViewportChange = useDebouncedCallback(
     ({ box: b, stage, mode }: Viewport.UseEvent) => {
       // A reset that the plot makes, such as at the end of a pause, only starts.
       if (stage !== "end" && mode !== "zoomReset") return;
@@ -488,27 +491,13 @@ const Internal = (): ReactElement => {
     [dispatch, key, handleError],
   );
 
-  // A click and a cancel drop the selection at once, as the menu that opens next must
-  // not offer it.
-  const handleViewportChange = (e: Viewport.UseEvent) => {
-    if (e.mode === "cancel") {
-      // A cancel leaves the view as it is, so it stores only what still waits.
-      storeViewportChange.flush();
-      dispatch(Session.LinePlot.setSelection({ key, box: box.ZERO }));
-      return;
-    }
-    if (e.mode === "click")
-      dispatch(Session.LinePlot.setSelection({ key, box: box.ZERO }));
-    storeViewportChange(e);
-  };
-
   const handleOpenBreaksChange = ({
     openBreaks: open,
     viewport,
     selection,
   }: Base.OpenBreaksChange) => {
     // A view stored after the change would hold the times of the layout before it.
-    storeViewportChange.flush();
+    handleViewportChange.flush();
     handleError(async () => {
       const view = await linePlotRef.current?.getPersistedView(viewport);
       if (view != null)
@@ -530,8 +519,12 @@ const Internal = (): ReactElement => {
   const menuProps = Menu.useContextMenu();
   // The pointer leaves the plot for the menu, so the menu keeps the line it opened on.
   const [menuHovered, setMenuHovered] = useState<Base.Hovered | null>(null);
+  // The stored selection can outlast its box, as the plot stores a view only once its
+  // worker answers. So the menu offers the selection only while the box shows.
+  const [menuSelected, setMenuSelected] = useState(false);
   const handleContextMenu: Menu.ContextMenuOpen = (e) => {
     setMenuHovered(hoveredRef.current);
+    setMenuSelected(linePlotRef.current?.hasSelection() ?? false);
     menuProps.open(e);
   };
   const [hasAnnotations, setHasAnnotations] = useState(false);
@@ -554,6 +547,7 @@ const Internal = (): ReactElement => {
       breaks={breaks}
       breaksHidden={breaksHidden}
       menuKeys={keys}
+      selected={menuSelected}
       compare={
         relative
           ? {

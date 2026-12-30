@@ -9,12 +9,12 @@
 
 import { DataType, lineplot } from "@synnaxlabs/client";
 import { mockBoundingClientRect } from "@synnaxlabs/lyra/testutil";
-import { canvas } from "@synnaxlabs/pluto/ether";
+import { canvas, type lineplot as pLineplot } from "@synnaxlabs/pluto/ether";
 import { box, TimeRange, TimeStamp, type xy } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { LinePlot } from "@/feature/lineplot";
 import {
@@ -22,13 +22,16 @@ import {
   ContentInPointer,
   createPreloadedState,
   createStubRegistry,
+  dragSelect,
+  openPlotMenu,
   renderLinePlot,
   STUB_REGISTRY,
+  type WorkerAnswers,
 } from "@/feature/lineplot/testutil";
 import { Vis } from "@/platform/vis";
 import { Session } from "@/session";
 import { documentIn } from "@/session/window/testutil";
-import { installMissingGPU } from "@/testutil";
+import { getBySelector, installMissingGPU } from "@/testutil";
 
 const { Content } = LinePlot.TABS[lineplot.TYPE_RESOURCE_ID.type];
 
@@ -143,13 +146,12 @@ describe("LinePlot tab content", () => {
     const CREATE_RANGE = "Create range from selection";
     const INSIDE = { x: 50, y: 50 };
     const OUTSIDE = { x: 90, y: 90 };
-    const pointer = ({ x, y }: xy.XY, button: number) => ({
+    const pointer = ({ x, y }: xy.XY) => ({
       pointerId: 1,
       isPrimary: true,
-      button,
+      button: 0,
       clientX: x,
       clientY: y,
-      altKey: true,
     });
 
     // jsdom has no Popover API, which the menu uses to show itself. The menu hides
@@ -164,82 +166,89 @@ describe("LinePlot tab content", () => {
       Reflect.deleteProperty(HTMLElement.prototype, "hidePopover");
     });
 
-    afterEach(() => {
-      vi.useRealTimers();
-    });
-
     // select renders a plot and drags a selection from 20 to 80 on a 100 pixel canvas.
-    const select = async (additionalRegistry = STUB_REGISTRY) => {
-      const { key, store } = await renderLinePlot(ContentInPointer, {
-        additionalRegistry,
+    const select = async (answers: WorkerAnswers = {}) => {
+      const { key, result, store } = await renderLinePlot(ContentInPointer, {
+        additionalRegistry: createStubRegistry(answers),
       });
-      const viewport = document.querySelector<HTMLElement>(
-        ".pluto-line-plot__viewport",
-      );
-      if (viewport == null) throw new Error("no viewport rendered");
+      const viewport = getBySelector(result.container, ".pluto-line-plot__viewport");
       viewport.getBoundingClientRect = mockBoundingClientRect(0, 0, 100, 100);
-      vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
-      fireEvent.pointerDown(viewport, pointer({ x: 20, y: 20 }, 0));
-      fireEvent.pointerMove(viewport, pointer({ x: 80, y: 80 }, -1));
-      act(() => {
-        vi.advanceTimersToNextFrame();
-      });
-      fireEvent.pointerUp(viewport, pointer({ x: 80, y: 80 }, 0));
-      vi.useRealTimers();
-      const selection = () =>
-        documentIn(store.getState()[Session.LinePlot.SLICE_NAME], key)?.selection.box;
-      await waitFor(() => expect(box.areaIsZero(selection() ?? box.ZERO)).toBe(false));
-      const openMenu = (at: xy.XY, target: Element = viewport) =>
-        fireEvent.contextMenu(target, { button: 2, clientX: at.x, clientY: at.y });
-      const click = () => {
-        fireEvent.pointerDown(viewport, pointer(OUTSIDE, 0));
-        fireEvent.pointerUp(viewport, pointer(OUTSIDE, 0));
+      const state = () =>
+        documentIn(store.getState()[Session.LinePlot.SLICE_NAME], key);
+      const selected = () => !box.areaIsZero(state()?.selection.box ?? box.ZERO);
+      dragSelect(result.container, { x: 20, y: 20 }, { x: 80, y: 80 });
+      await waitFor(() => expect(selected()).toBe(true));
+      const click = (at: xy.XY) => {
+        fireEvent.pointerDown(viewport, pointer(at));
+        fireEvent.pointerUp(viewport, pointer(at));
       };
-      return { openMenu, selection, click };
+      return { state, selected, click };
     };
+
+    const expectNoSelectionItems = () => {
+      expect(screen.getByText("Reload Console")).toBeDefined();
+      expect(screen.queryByText(CREATE_RANGE)).toBeNull();
+    };
+
     // A worker that is busy with a heavy plot answers long after the menu opens.
-    const lateWorker = () =>
-      createStubRegistry({ getPersistedView: async () => await new Promise(() => {}) });
+    const never = async () => await new Promise<never>(() => {});
+
+    const CHANGE: pLineplot.BreaksChange = {
+      openBreaks: [5],
+      viewport: box.DECIMAL,
+      held: [],
+      selection: box.construct({ x: 0.2, y: 0.2 }, { x: 0.8, y: 0.8 }),
+    };
 
     it("should offer the selection on a right click inside it", async () => {
-      const { openMenu } = await select();
-      openMenu(INSIDE);
+      await select();
+      openPlotMenu(INSIDE);
       expect(screen.getByText(CREATE_RANGE)).toBeDefined();
     });
 
     it("should clear the selection on a right click outside it", async () => {
-      const { openMenu, selection } = await select();
-      openMenu(OUTSIDE);
-      expect(screen.getByText("Reload Console")).toBeDefined();
-      expect(screen.queryByText(CREATE_RANGE)).toBeNull();
-      expect(box.areaIsZero(selection() ?? box.ZERO)).toBe(true);
-    });
-
-    it("should clear the selection before a late worker answers a right click", async () => {
-      const { openMenu, selection } = await select(lateWorker());
-      openMenu(OUTSIDE);
-      expect(screen.getByText("Reload Console")).toBeDefined();
-      expect(screen.queryByText(CREATE_RANGE)).toBeNull();
-      expect(box.areaIsZero(selection() ?? box.ZERO)).toBe(true);
-    });
-
-    it("should clear the selection before a late worker answers a click", async () => {
-      const { openMenu, selection, click } = await select(lateWorker());
-      click();
-      expect(box.areaIsZero(selection() ?? box.ZERO)).toBe(true);
-      openMenu(OUTSIDE);
-      expect(screen.getByText("Reload Console")).toBeDefined();
-      expect(screen.queryByText(CREATE_RANGE)).toBeNull();
+      const { selected } = await select();
+      openPlotMenu(OUTSIDE);
+      expectNoSelectionItems();
+      await waitFor(() => expect(selected()).toBe(false));
     });
 
     it("should clear the selection on a right click outside the plot area", async () => {
-      const { openMenu, selection } = await select();
-      const frame = document.querySelector(".pluto-line-plot");
-      if (frame == null) throw new Error("no plot rendered");
-      openMenu({ x: 50, y: 110 }, frame);
-      expect(screen.getByText("Reload Console")).toBeDefined();
-      expect(screen.queryByText(CREATE_RANGE)).toBeNull();
-      expect(box.areaIsZero(selection() ?? box.ZERO)).toBe(true);
+      const { selected } = await select();
+      openPlotMenu({ x: 50, y: 110 });
+      expectNoSelectionItems();
+      await waitFor(() => expect(selected()).toBe(false));
+    });
+
+    it("should not offer the selection after a right click outside it while the worker is busy", async () => {
+      await select({ getPersistedView: never });
+      openPlotMenu(OUTSIDE);
+      expectNoSelectionItems();
+    });
+
+    it("should not offer the selection after a click while the worker is busy", async () => {
+      const { click } = await select({ getPersistedView: never });
+      click(INSIDE);
+      openPlotMenu(INSIDE);
+      expectNoSelectionItems();
+    });
+
+    it("should not offer the selection while a click waits for the pick of a break", async () => {
+      const { click } = await select({ breakChange: CHANGE, pick: never });
+      click(INSIDE);
+      openPlotMenu(INSIDE);
+      expectNoSelectionItems();
+    });
+
+    it("should still offer the selection after a click that opens a break", async () => {
+      const { click, state } = await select({
+        breakChange: CHANGE,
+        pick: () => ({ variant: "break", lower: 5 }),
+      });
+      click(INSIDE);
+      await waitFor(() => expect(state()?.breaks.open).toEqual([5]));
+      openPlotMenu(INSIDE);
+      expect(screen.getByText(CREATE_RANGE)).toBeDefined();
     });
   });
 });

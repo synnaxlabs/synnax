@@ -188,6 +188,11 @@ export interface FrameRef {
    * that view, as the space of a viewport lasts only as long as the plot is mounted.
    */
   getPersistedView: (viewport: box.Box) => Promise<lineplot.PersistedView>;
+  /**
+   * Returns whether the plot shows a selection box now. onViewportChange can report the
+   * end of a selection later, as a click first asks the plot what it hit.
+   */
+  hasSelection: () => boolean;
   /** Zooms to x, in decimal space, like ContextValue.toggleZoom. */
   toggleZoom: ContextValue["toggleZoom"];
   /** Opens or closes every break of x1, with the same times kept in view. */
@@ -617,6 +622,7 @@ export const Frame = ({
       getXBounds: methods.getXBounds,
       getXPositions: methods.getXPositions,
       getPersistedView: methods.getPersistedView,
+      hasSelection: () => viewportRef?.current?.masked() ?? false,
       toggleZoom: (key, x) => toggleZoomRef.current(key, x),
       setAllBreaks: (open) => setAllBreaksRef.current(open),
     }),

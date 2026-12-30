@@ -875,6 +875,16 @@ describe("viewport/use", () => {
       expect(box.areaIsZero(h.result.current.maskBox)).toBe(true);
     });
 
+    it("should report whether a mask shows", () => {
+      const h = setup();
+      expect(h.ref.current?.masked()).toBe(false);
+      drag(h.canvas, { x: 20, y: 20 }, { x: 80, y: 80 }, { held: ALT });
+      expect(h.ref.current?.masked()).toBe(true);
+      press(h.canvas, { x: 50, y: 50 });
+      release(h.canvas, { x: 50, y: 50 });
+      expect(h.ref.current?.masked()).toBe(false);
+    });
+
     it("should start the next zoom from the synced view", () => {
       const h = setup();
       act(() => h.ref.current?.sync(VIEW));

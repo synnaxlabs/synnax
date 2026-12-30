@@ -66,6 +66,8 @@ export interface UseRefValue {
    * space of view, or clears the mask when selection is zero.
    */
   sync: (view: box.Box, selection?: box.Box) => void;
+  /** Returns whether the viewport shows a mask now. */
+  masked: () => boolean;
 }
 
 export interface UseProps {
@@ -581,6 +583,7 @@ export const use = ({
         const pixels = constructScale(view, canvasBox).reverse().box(selection);
         setMaskBox(toMask(pixels, canvasBox));
       },
+      masked: () => !box.areaIsZero(maskBoxRef.current),
     }),
     [onChange],
   );
