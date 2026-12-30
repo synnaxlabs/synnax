@@ -64,6 +64,28 @@ func (w Writer) Move(
 	if err != nil {
 		return err
 	}
+	if err := checkMoved(entries, from); err != nil {
+		return err
+	}
+	for _, key := range dirKeys {
+		if err := w.ApplyDirectory(ctx, key, directory.NewSetAction(
+			directory.SetPayload{Path: []string{"parent"}, Value: to},
+		)); err != nil {
+			return err
+		}
+	}
+	set := NewSetDirectoryAction(SetDirectoryPayload{Directory: to})
+	for _, key := range arcKeys {
+		if err := w.Apply(ctx, key, set); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkMoved returns a validation error when two entries share a name or a handle, or
+// when an entry is not in from.
+func checkMoved(entries []entry, from directory.Key) error {
 	if dups := lo.FindDuplicatesBy(entries, func(e entry) string {
 		return e.name
 	}); len(dups) > 0 {
@@ -77,19 +99,6 @@ func (w Writer) Move(
 			return errors.Wrapf(
 				validate.ErrValidation, "%q is not in the source folder", e.name,
 			)
-		}
-	}
-	for _, key := range dirKeys {
-		if err := w.ApplyDirectory(ctx, key, directory.NewSetAction(
-			directory.SetPayload{Path: []string{"parent"}, Value: to},
-		)); err != nil {
-			return err
-		}
-	}
-	set := NewSetDirectoryAction(SetDirectoryPayload{Directory: to})
-	for _, key := range arcKeys {
-		if err := w.Apply(ctx, key, set); err != nil {
-			return err
 		}
 	}
 	return nil

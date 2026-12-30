@@ -221,6 +221,7 @@ var _ = Describe("Handles", func() {
 			ctx SpecContext,
 		) {
 			store := func(name string) arc.Arc {
+				GinkgoHelper()
 				a := defaults.Fill(newModule(arc.Base{
 					Key: uuid.New(), Name: name, Handle: name, Directory: &root,
 				}))
