@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { auth } from "@synnaxlabs/client";
+import { type auth, connection } from "@synnaxlabs/client";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { assert, describe, expect, it, onTestFinished, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
@@ -21,7 +21,7 @@ vi.mock("@/platform/core/detectConnection", () => ({
 import { Auth } from "@/feature/auth";
 import { Session } from "@/session";
 import { createCore } from "@/session/core/testutil";
-import { createSessionConsoleWrapper } from "@/testutil";
+import { createSessionConsoleWrapper, renderWithStatus } from "@/testutil";
 
 // A dead port: only the methods request is answered, by the stub below.
 const CORE = createCore("alpha", { name: "Alpha", port: 9098 });
@@ -126,7 +126,7 @@ describe("auth/Login", () => {
   describe("with the reason a provider login failed", () => {
     const REASON = "Your account is not in the test stand group of this directory. ";
 
-    const renderReturn = async (error: string) => {
+    const renderReturn = async (error: string, reason = REASON.repeat(3)) => {
       sessionStorage.setItem(
         "synnax-oidc-login",
         JSON.stringify({
@@ -141,7 +141,7 @@ describe("auth/Login", () => {
       const { href } = window.location;
       const query = new URLSearchParams({
         error,
-        error_description: REASON.repeat(3),
+        error_description: reason,
         state: "state",
       });
       window.history.replaceState(null, "", `?${query.toString()}`);
@@ -149,22 +149,23 @@ describe("auth/Login", () => {
         sessionStorage.clear();
         window.history.replaceState(null, "", href);
       });
-      const { wrapper } = await createSessionConsoleWrapper({
-        client: null,
-        preloadedState: {
-          [Session.Core.SLICE_NAME]: {
-            ...Session.Core.ZERO_SLICE_STATE,
-            cores: { [CORE.key]: CORE },
-            order: [CORE.key],
-            selected: CORE.key,
-          },
-        },
-      });
-      render(
+      await renderWithStatus(
         <Auth.Guard>
           <span>workspace</span>
         </Auth.Guard>,
-        { wrapper },
+        {
+          client: null,
+          status: connection.DEFAULT_STATUS,
+          preloadedState: {
+            [Session.Core.SLICE_NAME]: {
+              ...Session.Core.ZERO_SLICE_STATE,
+              // a Core with a password would open the workspace
+              cores: { [CORE.key]: { ...CORE, password: "" } },
+              order: [CORE.key],
+              selected: CORE.key,
+            },
+          },
+        },
       );
     };
 
@@ -189,6 +190,14 @@ describe("auth/Login", () => {
       const space = (): number =>
         card.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom;
       await vi.waitFor(() => expect(space()).toBeGreaterThanOrEqual(padding - 1));
+    });
+
+    it("should wrap a long word", async () => {
+      serveProviders([]);
+      await renderReturn("server_error", "a".repeat(300));
+      const note = (await screen.findByText(/a{300}/)).closest(".console-login__error");
+      assert(note != null);
+      expect(note.scrollWidth).toBe(note.clientWidth);
     });
   });
 

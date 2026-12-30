@@ -147,17 +147,25 @@ export const useCompleteBrowserLogin = (): void => {
   const handleError = Status.useErrorHandler();
   const addStatus = Status.useAdder();
   const reportUnfinished = Core.useReportUnfinished();
-  const [, setNotice] = useNotice();
+  const [notice, setNotice] = useNotice();
   const connected = Synnax.useConnectionStatus().variant === "success";
   useEffect(() => {
-    // a session that opens or ends makes the notice of an earlier login stale
+    // no card shows over an open session
+    if (!connected || notice == null) return;
+    const unfinished = notice.variant === "warning";
+    addStatus({
+      variant: unfinished ? "info" : "error",
+      message: unfinished ? "Login not finished" : FAILURE_MESSAGES.login,
+      description: notice.message,
+    });
     setNotice(null);
-  }, [connected]);
-  // Reports a refused login on the card. Returns false when no card shows the notice.
+  }, [connected, notice]);
+  // Gives the card the reason of a refused login. Returns false when the error has no
+  // such reason, or when the Core list shows in place of the card.
   const showOnCard = (e: unknown): boolean => {
-    const notice = providerNotice(e);
-    setNotice(notice);
-    return notice != null && (servingCore != null || selected != null);
+    const next = providerNotice(e);
+    setNotice(next);
+    return next != null && (servingCore != null || selected != null);
   };
   // a link waits here until the client connects
   const pendingLink = useRef<Core.CompletedLogin>(undefined);
