@@ -116,7 +116,7 @@ type FactoryConfig struct {
 	//
 	// [OPTIONAL] - Defaults to 1s.
 	ReconnectInterval time.Duration
-	// NewClient builds the client of each connection of a read, write, or edge task.
+	// NewClient builds the client of each connection of a task.
 	//
 	// [OPTIONAL] - Defaults to paho.NewClient.
 	NewClient func(*paho.ClientOptions) paho.Client
@@ -931,6 +931,7 @@ func (f *Factory) configureScan(t task.Task) (autoStarter, bool, error) {
 			brokers:          f.brokers,
 			rack:             *t.Rack,
 			operationTimeout: f.cfg.OperationTimeout,
+			newClient:        f.cfg.NewClient,
 		},
 		DB:                 f.cfg.DB,
 		Status:             f.cfg.Status,
