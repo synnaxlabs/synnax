@@ -313,6 +313,9 @@ LogicalOp ::= 'and' | 'or'
 8. `or` (short-circuit on `bool` operands; with a `series bool` operand, every operand
    runs)
 
+`%` takes integers and floats, and its result has the sign of the left operand. A float
+`%` by zero is NaN. An integer `%` by zero is a runtime error.
+
 Comparisons do not chain. `1.0 < x < 3.0` and `a == 1 == 5` fail to compile: join each
 comparison with `and`, as in `1.0 < x and x < 3.0`.
 

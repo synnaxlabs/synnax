@@ -500,7 +500,7 @@ func finalizeOwnTypes(c *analysisCtx) {
 	checkUnitDefaults(c)
 	checkBytesDefaults(c)
 	checkUnionDefaultConstructible(c)
-	checkArrayDefaultSize(c)
+	checkLiteralDefaults(c)
 	checkDefaultGroups(c)
 	synthesizeCreateTypes(c)
 	synthesizeRetrieveTypes(c)

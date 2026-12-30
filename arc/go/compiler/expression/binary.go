@@ -237,9 +237,11 @@ func EmitScalarArithmetic[N antlr.ParserRuleContext](
 	calc, t types.Type,
 ) error {
 	if calc.Kind == t.Kind {
-		return ctx.Writer.WriteArithmetic(op, t)
+		return ctx.Resolver.EmitArithmetic(ctx.Writer, ctx.WriterID, op, t)
 	}
-	if err := ctx.Writer.WriteArithmetic(op, calc); err != nil {
+	if err := ctx.Resolver.EmitArithmetic(
+		ctx.Writer, ctx.WriterID, op, calc,
+	); err != nil {
 		return err
 	}
 	return emitKindCast(ctx, calc, t)

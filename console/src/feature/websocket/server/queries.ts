@@ -111,7 +111,14 @@ export type FormValues = z.infer<typeof formSchema>;
 export const formPath = deep.path<FormValues>();
 
 const DEFAULTS = websocket.server.serverZ
-  .pick({ path: true, query: true, headers: true, maxMessageSize: true })
+  .pick({
+    transport: true,
+    path: true,
+    query: true,
+    auth: true,
+    headers: true,
+    maxMessageSize: true,
+  })
   .parse({});
 
 export const INITIAL_VALUES: FormValues = {
@@ -119,9 +126,7 @@ export const INITIAL_VALUES: FormValues = {
   key: "",
   rack: 0,
   name: "",
-  transport: { type: "tls", serverTrust: { type: "system_roots" } },
   address: { host: "" },
-  auth: { type: "none" },
 };
 
 /**
