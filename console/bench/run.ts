@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { setTimeout } from "node:timers/promises";
@@ -67,9 +66,11 @@ const openArm = async (
   // Each arm edits its own data, so no edit reaches the other page.
   const project = await scenario.create(client);
   const server = await serve(dir, CORE);
+  const url = server.resolvedUrls?.local[0];
+  if (url == null) throw new Error("the build has no local address");
   const session = await ENGINES[engine]();
   const { page, browser } = session;
-  await page.goto(`http://localhost:${(server.address() as AddressInfo).port}/`);
+  await page.goto(url);
   await page.getByLabel("Username", { exact: true }).fill(LOGIN.username);
   await page.getByLabel("Password", { exact: true }).fill(LOGIN.password);
   await page.getByRole("button", { name: "Log in" }).click();
@@ -79,8 +80,7 @@ const openArm = async (
   await setTimeout(PRELOAD);
   const close = async (): Promise<void> => {
     await browser.close();
-    server.closeAllConnections();
-    server.close();
+    await server.close();
   };
   return { name, session, actions, samples: new Map(), close };
 };
