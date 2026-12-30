@@ -145,7 +145,7 @@ func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 			for _, d := range devices {
 				var r legacyRow
 				if err := device.Decode(d, &r.props); err != nil {
-					if err = m.drop(ctx, d, err.Error()); err != nil {
+					if err = m.drop(ctx, d, err); err != nil {
 						return err
 					}
 					continue
@@ -184,7 +184,7 @@ type move struct {
 }
 
 // drop drops d and deletes it from the legacy table.
-func (m move) drop(ctx context.Context, d device.Device, reason string) error {
+func (m move) drop(ctx context.Context, d device.Device, reason error) error {
 	if err := device.Drop(ctx, m.tx, m.ins, m.cfg.Status, d, reason); err != nil {
 		return err
 	}
@@ -213,7 +213,7 @@ func (m move) network(ctx context.Context, n network, rows []legacyRow) error {
 			return err
 		}
 		for _, r := range rows {
-			if err := m.drop(ctx, r.Device, err.Error()); err != nil {
+			if err := m.drop(ctx, r.Device, err); err != nil {
 				return err
 			}
 		}
@@ -350,7 +350,7 @@ func (m move) slave(
 		if !errors.Is(err, validate.ErrValidation) {
 			return false, err
 		}
-		return false, m.drop(ctx, r.Device, err.Error())
+		return false, m.drop(ctx, r.Device, err)
 	}
 	m.renames.Add(next.ResourceID(), r.Name, next.Name)
 	r.Name = next.Name

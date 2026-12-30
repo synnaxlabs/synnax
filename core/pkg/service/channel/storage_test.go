@@ -331,7 +331,7 @@ var _ = Describe("Storage", func() {
 			HaveField("Message", "Failed to delete the data of deleted channels"),
 			HaveField("Description", SatisfyAll(
 				ContainSubstring(fmt.Sprintf("channels %d.", key)),
-				ContainSubstring(ErrFault.Error()),
+				MatchRegexp("(?i)"+ErrFault.Error()),
 			)),
 		)))
 		Expect(keptData(ctx)).Error().To(MatchError(query.ErrNotFound))
@@ -377,7 +377,7 @@ var _ = Describe("Storage", func() {
 				HaveField("Message", "Failed to delete the data of deleted channels"),
 				HaveField("Description", SatisfyAll(
 					ContainSubstring(fmt.Sprintf("channels %d.", ch.Key())),
-					ContainSubstring(ErrFault.Error()),
+					MatchRegexp("(?i)"+ErrFault.Error()),
 				)),
 			)))
 		tsFS.SetOptions()

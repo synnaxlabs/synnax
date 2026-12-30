@@ -9,6 +9,8 @@
 
 import type { z } from "zod";
 
+import { hasMark, mark } from "@/zod/mark";
+
 const SENSITIVE_SYMBOL = "synnax.zod.sensitive";
 
 /** The text that replaces a sensitive value in a ParseError. */
@@ -28,12 +30,10 @@ const REDACTED = "[redacted]";
  * });
  */
 export const sensitive = <S extends z.ZodType>(schema: S): S =>
-  Object.assign(schema, { [SENSITIVE_SYMBOL]: true });
+  mark(schema, SENSITIVE_SYMBOL);
 
-// A check such as min clones its schema without the mark, so the parents count too.
 const isSensitive = (schema: z.core.$ZodType): boolean =>
-  SENSITIVE_SYMBOL in schema ||
-  (schema._zod.parent != null && isSensitive(schema._zod.parent));
+  hasMark(schema, SENSITIVE_SYMBOL);
 
 /** Returns schema and each schema it can check the same value with. */
 const expand = (schema: z.core.$ZodType): z.core.$ZodType[] => {

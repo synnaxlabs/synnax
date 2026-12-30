@@ -237,7 +237,7 @@ const Calculated = ({
                 <Form.Field
                   path={path.operations[0].reset}
                   label="Reset channel"
-                  helpText="Resets the calculation when this boolean channel is triggered."
+                  helpText="Resets the calculation when this boolean channel is triggered"
                   grow
                 >
                   {({ value, onChange }) => (

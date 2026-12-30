@@ -284,11 +284,17 @@ manager_shell:
   - lyra/src/theming/static/theme-*.css
   - manager/src-tauri/**
 
-# Runs the desktop shell job on Windows too, where the module has code of its own.
+# Runs the desktop shell job on Windows too: the module, the certificate checks, and
+# the libraries all differ there.
 console_fips:
+  - console/src-tauri/Cargo.lock
+  - console/src-tauri/Cargo.toml
   - console/src-tauri/build.rs
   - console/src-tauri/openssl-src/**
+  - console/src-tauri/src/certificate.rs
+  - console/src-tauri/src/crypto.rs
   - console/src-tauri/src/fips.rs
+  - console/src-tauri/src/tls_proxy.rs
   - console/src-tauri/tests/fips.rs
   - vendor/openssl_fips.bzl
 
@@ -590,6 +596,7 @@ ci_scripts:
   - deploy/preview/**
   - infra/agent-cli/**
   - infra/agent-runner/*.sh
+  - infra/hitl-stations/**
   - infra/runner-fleet/*.sh
   - integration/scripts/download_artifacts.sh
   - oracle/install.sh
