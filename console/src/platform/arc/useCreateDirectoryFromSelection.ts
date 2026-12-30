@@ -67,6 +67,6 @@ export const useCreateDirectoryFromSelection = () => {
     handleError(async () => {
       await updateAsync({ ...props, directory: { key: directoryKey, name: "" } });
       done();
-    }, "Failed to create directory");
+    }, "Failed to create folder");
   };
 };

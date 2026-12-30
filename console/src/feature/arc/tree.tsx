@@ -45,7 +45,7 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
         hasUpdatePermission && (
           <Menu.Item itemKey="newDirectory" onClick={() => createDirectory(props)}>
             <Icon.Group />
-            New directory
+            New folder
           </Menu.Item>
         )
       }
@@ -100,7 +100,7 @@ const useRenameDirectory = Tree.createUseRename({
 });
 
 const useDeleteDirectory = Tree.createUseDelete({
-  type: "Directory",
+  type: "Folder",
   icon: "Group",
   useUpdate: Arc.Directory.useDelete,
   convertKey: String,
@@ -130,7 +130,7 @@ const DirectoryContextMenu: Tree.ContextMenu = (props) => {
       {isSingle && hasCreatePermission && (
         <Menu.Item itemKey="newDirectory" onClick={createDirectory}>
           <Icon.Group />
-          New directory
+          New folder
         </Menu.Item>
       )}
       <Menu.Divider />
@@ -177,7 +177,7 @@ export const RootContextMenu = ({
       {canCreateDirectory && (
         <Menu.Item itemKey="newDirectory" onClick={createDirectory}>
           <Icon.Group />
-          New directory
+          New folder
         </Menu.Item>
       )}
       <Menu.Divider />
@@ -190,7 +190,7 @@ const ENTRY_TYPES = new Set<resource.Type>(["arc", "arc_directory"]);
 
 const DirectoryItem = Tree.createItem({
   icon: <Icon.Group />,
-  typeName: "Directory",
+  typeName: "Folder",
   folder: true,
   children: ({ client, id }) => [
     Tree.createSource(

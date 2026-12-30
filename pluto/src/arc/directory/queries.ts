@@ -13,8 +13,8 @@ import { verbs } from "@synnaxlabs/x";
 import { Flux } from "@/flux";
 import { flux } from "@/flux/aether";
 
-export const RESOURCE_NAME = "directory";
-const PLURAL_RESOURCE_NAME = "directories";
+export const RESOURCE_NAME = "folder";
+const PLURAL_RESOURCE_NAME = "folders";
 
 export type RetrieveRootQuery = Record<string, never>;
 
@@ -23,7 +23,7 @@ export const { use: useRootKey } = Flux.createRetrieve<
   RetrieveRootQuery,
   arc.directory.Key
 >({
-  name: "root directory",
+  name: "root folder",
   retrieve: async ({ client }) => (await client.arcs.directories.retrieveRoot()).key,
 });
 
@@ -55,7 +55,7 @@ export const { useResult: useResultAncestors } = Flux.createRetrieve<
   RetrieveAncestorsQuery,
   arc.directory.Directory[]
 >({
-  name: "directory ancestors",
+  name: "folder ancestors",
   retrieve: async ({ client, query: { keys } }) => {
     const [directories, ancestors] = await Promise.all([
       client.arcs.directories.retrieve(keys),
