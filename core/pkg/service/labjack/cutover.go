@@ -118,7 +118,7 @@ func (s *Service) move(
 ) error {
 	next, err := typedDevice(d)
 	if err != nil {
-		return drop(ctx, tx, ins, statuses, d, err)
+		return legacy.Drop(ctx, tx, ins, statuses, d, err)
 	}
 	var found []device.Device
 	if err = s.Devices.NewRetrieve().
@@ -136,7 +136,7 @@ func (s *Service) move(
 	}
 	if err = w.Create(ctx, &next); err != nil {
 		if errors.Is(err, validate.ErrValidation) {
-			return drop(ctx, tx, ins, statuses, d, err)
+			return legacy.Drop(ctx, tx, ins, statuses, d, err)
 		}
 		return err
 	}
@@ -150,19 +150,6 @@ func (s *Service) move(
 	return legacy.CarryStatus[device.StatusDetails](
 		ctx, tx, statuses, d.Key, next.ResourceID(),
 	)
-}
-
-// drop is legacy.Drop with the text of err as the reason.
-func drop(
-	ctx context.Context,
-	tx gorp.Tx,
-	ins alamos.Instrumentation,
-	statuses *status.Service,
-	d legacy.Device,
-	err error,
-) error {
-	reason := errors.MessageWithout(err, validate.ErrValidation)
-	return legacy.Drop(ctx, tx, ins, statuses, d, reason)
 }
 
 // connection maps the LJM connection type that a 0.62 Driver stores as the location of

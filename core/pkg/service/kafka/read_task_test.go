@@ -25,13 +25,16 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
+	kcluster "github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	scaletestutil "github.com/synnaxlabs/synnax/pkg/service/scale/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/errors"
@@ -605,6 +608,7 @@ var _ = Describe("Read task", func() {
 			task     task.Task
 			topic    string
 			group    string
+			cluster  kcluster.Key
 			data     channel.Channel
 			streamed <-chan framer.StreamerResponse
 		}
@@ -618,6 +622,7 @@ var _ = Describe("Read task", func() {
 			Expect(cluster.CreateTopic(r.topic, partitions, nil)).To(Succeed())
 			r.group = "group-" + r.topic
 			dev := createCluster(ctx, clusterProperties())
+			r.cluster = dev.Key
 			r.Task, r.task = configure(ctx, kafka.ReadConfig{
 				Device: new(dev.Key),
 				Topics: oneTopic(r.topic, records(ctx, r.data)),
@@ -1063,10 +1068,54 @@ var _ = Describe("Read task", func() {
 			expectValues(ctx, r, 10, 11, 12, 13)
 		})
 
-		It("Should word the warning with no validation suffix", func() {
-			err := errors.Wrap(validate.ErrValidation, "no password")
-			Expect(kafka.GapWarning(err).Description).
-				To(Equal("no password. The task tries again."))
+		It("Should warn while it cannot read the password of the cluster", func(
+			ctx SpecContext,
+		) {
+			r := open(ctx, 1)
+			openGap(ctx, r)
+			password := secret.Secret{Variant: secret.FileSecret{
+				Base:     secret.Base{Name: uuid.New().String()},
+				Filename: "password.txt",
+				Rack:     rackSvc.EmbeddedKey,
+			}}
+			setAuth := func(auth kcluster.Auth) {
+				GinkgoHelper()
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return kafkaSvc.Clusters.NewWriter(tx).Apply(
+						ctx,
+						r.cluster,
+						kcluster.NewSetAction(kcluster.SetPayload{
+							Path:  []string{"auth"},
+							Value: auth,
+						}),
+					)
+				})).To(Succeed())
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return secretSvc.NewWriter(tx).Create(ctx, &password, nil)
+			})).To(Succeed())
+			setAuth(kcluster.Auth{Variant: kcluster.PlainAuth{
+				Credentials: kcluster.Credentials{
+					Username: "admin",
+					Password: password.Base().Key,
+				},
+			}})
+			setFull(false)
+			current := func() task.Status { return taskStatus(ctx, r.task) }
+			Eventually(current).WithTimeout(15 * time.Second).Should(And(
+				HaveField("Variant", status.VariantWarning),
+				HaveField(
+					"Message", "Failed to save records from the time of the full disk",
+				),
+				HaveField("Description", fmt.Sprintf(
+					"secret %q is a file, so rack %d reads it from its own secrets "+
+						"folder. The task tries again.",
+					password.Base().Name,
+					rackSvc.EmbeddedKey,
+				)),
+			))
+			setAuth(kcluster.Auth{Variant: kcluster.NoneAuth{}})
+			expectValues(ctx, r, 10, 11, 12)
 		})
 
 		It("Should warn while it cannot save the records", func(ctx SpecContext) {

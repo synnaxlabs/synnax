@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
@@ -103,8 +104,10 @@ type legacyProperties struct {
 	Hardware jsontext.Value `json:"hardware"`
 }
 
-// sharedResourceName is the reason that drops the second of two simulated records.
-const sharedResourceName = "another simulated device of the rack has its resource name"
+// errSharedResourceName is the reason that drops the second of two simulated records.
+var errSharedResourceName = errors.New(
+	"another simulated device of the rack has its resource name",
+)
 
 type cutover struct {
 	tx       gorp.Tx
@@ -135,7 +138,7 @@ func (c cutover) run(ctx context.Context, devices *legacy.Service) error {
 	decoded := make([]bool, len(rows))
 	for i, d := range rows {
 		if err := legacy.Decode(d, &props[i]); err != nil {
-			if err = c.drop(ctx, d, err.Error()); err != nil {
+			if err = c.drop(ctx, d, err); err != nil {
 				return err
 			}
 			continue
@@ -147,7 +150,7 @@ func (c cutover) run(ctx context.Context, devices *legacy.Service) error {
 			return err
 		}
 		if !exists {
-			if err = c.drop(ctx, d, "its rack does not exist"); err != nil {
+			if err = c.drop(ctx, d, errors.New("its rack does not exist")); err != nil {
 				return err
 			}
 			continue
@@ -192,7 +195,7 @@ func (c cutover) moveRows(
 	return nil
 }
 
-func (c cutover) drop(ctx context.Context, d legacy.Device, reason string) error {
+func (c cutover) drop(ctx context.Context, d legacy.Device, reason error) error {
 	return legacy.Drop(ctx, c.tx, c.ins, c.statuses, d, reason)
 }
 
@@ -216,7 +219,7 @@ func (c cutover) moveChassis(
 		Model:        d.Model,
 	}
 	if err := next.Validate(); err != nil {
-		return c.drop(ctx, d, err.Error())
+		return c.drop(ctx, d, err)
 	}
 	var found []chassis.Chassis
 	if err := c.svc.Chassis.NewRetrieve().
@@ -229,7 +232,7 @@ func (c cutover) moveChassis(
 	var modules []device.Device
 	if len(found) > 0 {
 		if c.moved.Contains(found[0].Key) {
-			return c.drop(ctx, d, sharedResourceName)
+			return c.drop(ctx, d, errSharedResourceName)
 		}
 		found[0].Name = next.Name
 		next = found[0]
@@ -362,7 +365,7 @@ func (c cutover) moveDevice(
 		devicev2.LogDroppedRepeat(c.ins, d.Key, d.Name, pc)
 	}
 	if err = next.Validate(); err != nil {
-		return c.drop(ctx, d, err.Error())
+		return c.drop(ctx, d, err)
 	}
 	w := c.svc.Devices.NewWriter(c.tx).WithRenameIfTaken(true)
 	taken, err := c.replaceFound(ctx, w, &next)
@@ -370,7 +373,7 @@ func (c cutover) moveDevice(
 		return err
 	}
 	if taken {
-		return c.drop(ctx, d, sharedResourceName)
+		return c.drop(ctx, d, errSharedResourceName)
 	}
 	holder := next.Rack.ResourceID()
 	if next.Chassis != nil {

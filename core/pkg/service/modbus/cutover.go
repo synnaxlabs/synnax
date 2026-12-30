@@ -148,11 +148,11 @@ func (m move) run(ctx context.Context, d device.Device) error {
 	p := newLegacyProperties()
 	err := device.Decode(d, &p)
 	if err != nil {
-		return device.Drop(ctx, m.tx, m.ins, m.cfg.Status, d, err.Error())
+		return device.Drop(ctx, m.tx, m.ins, m.cfg.Status, d, err)
 	}
 	changes := clampLimits(&p)
 	next, reason := newServer(d, p)
-	if reason == "" {
+	if reason == nil {
 		if next.Group, err = device.KeepGroup(
 			ctx, m.tx, m.ins, d, resource.TypeModbusServer, next.Rack.ResourceID(),
 		); err != nil {
@@ -164,11 +164,9 @@ func (m move) run(ctx context.Context, d device.Device) error {
 		if err != nil && !errors.Is(err, validate.ErrValidation) {
 			return err
 		}
-		if err != nil {
-			reason = err.Error()
-		}
+		reason = err
 	}
-	if reason != "" {
+	if reason != nil {
 		return device.Drop(ctx, m.tx, m.ins, m.cfg.Status, d, reason)
 	}
 	m.renames.Add(next.ResourceID(), d.Name, next.Name)
@@ -211,7 +209,7 @@ func clampLimits(p *legacyProperties) []string {
 
 // newServer converts the legacy device d with properties p into a server with no
 // bindings. It returns a reason when d has no address to connect to.
-func newServer(d device.Device, p legacyProperties) (server.Server, string) {
+func newServer(d device.Device, p legacyProperties) (server.Server, error) {
 	c, r := p.Connection, p.Requests
 	next := server.Server{Key: device.TypedKey(d.Key), Rack: d.Rack, Name: d.Name}
 	next.RequestPolicy.SetDefaults()
@@ -229,11 +227,11 @@ func newServer(d device.Device, p legacyProperties) (server.Server, string) {
 	switch c.Transport {
 	case "", "tcp":
 		if c.Host == "" || c.Port == 0 {
-			return next, "the device has no host or port"
+			return next, errors.New("the device has no host or port")
 		}
 		host, err := device.NormalHost(c.Host)
 		if err != nil {
-			return next, err.Error()
+			return next, err
 		}
 		tcp := server.TCPConnection{
 			BaseConnection: base,
@@ -254,7 +252,7 @@ func newServer(d device.Device, p legacyProperties) (server.Server, string) {
 			UnitID:         lo.FromPtrOr(c.UnitID, 1),
 		}
 	default:
-		return next, "the transport is unknown"
+		return next, errors.New("the transport is unknown")
 	}
-	return next, ""
+	return next, nil
 }
