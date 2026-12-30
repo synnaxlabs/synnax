@@ -12,6 +12,8 @@ package channel
 import (
 	"maps"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/unit"
@@ -25,14 +27,19 @@ const (
 	// lostUnit is the key of the samples whose unit a repair lost. Channel.Units never
 	// has it, because two repairs can lose two units.
 	lostUnit = UnitKey(telem.UnknownUnit)
+	// maxUnitLength is the most characters that the text of a unit has.
+	maxUnitLength = 128
 )
 
 // setUnit returns c with the unit that text names for its new samples. The samples that
 // c has keep theirs. It returns an error wrapping validate.ErrValidation when c has
-// another unit, because no automation can keep reading in the old one yet, and when c
-// has no entry left for the unit.
+// another unit, because no automation can keep reading in the old one yet, when c has
+// no entry left for the unit, and when text is not one short line.
 func setUnit(c Channel, text string) (Channel, error) {
 	has, text := c.UnitText(), normalizeUnit(text)
+	if err := checkUnit(text); err != nil {
+		return Channel{}, err
+	}
 	if text == has {
 		return c, nil
 	}
@@ -59,9 +66,13 @@ func setUnit(c Channel, text string) (Channel, error) {
 // LabelUnit returns c with text as the unit of the entry of c.Units with key. It never
 // changes the entry that new samples take, so another label undoes it. A new channel
 // takes its unit as the label of UnlabeledUnit, since it has no older samples. It
-// returns an error wrapping validate.ErrValidation when c has no such entry.
+// returns an error wrapping validate.ErrValidation when c has no such entry, or when
+// text is not one short line.
 func LabelUnit(c Channel, key UnitKey, text string) (Channel, error) {
 	text = normalizeUnit(text)
+	if err := checkUnit(text); err != nil {
+		return Channel{}, err
+	}
 	if _, ok := c.Units[key]; !ok && key != UnlabeledUnit {
 		return Channel{}, validate.PathedError(
 			validate.Errorf("channel %q has no unit %d", c.Name, key),
@@ -82,6 +93,20 @@ func normalizeUnit(text string) string {
 		return u.Symbol
 	}
 	return strings.TrimSpace(text)
+}
+
+// checkUnit returns an error wrapping validate.ErrValidation when text is not one line
+// of valid UTF-8 with at most maxUnitLength characters.
+func checkUnit(text string) error {
+	v := validate.New()
+	v.Ternary("unit", !utf8.ValidString(text), "must be valid UTF-8")
+	v.Ternary(
+		"unit",
+		strings.ContainsFunc(text, unicode.IsControl),
+		"must be one line of text",
+	)
+	v.MaxLength("unit", text, maxUnitLength)
+	return v.Error()
 }
 
 // findUnit returns the highest entry of units with text, and whether there is one.

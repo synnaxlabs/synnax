@@ -12,6 +12,7 @@ package channel_test
 import (
 	"context"
 	"math"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -107,6 +108,36 @@ var _ = Describe("Unit", func() {
 			Entry("for another unit", "bar"),
 			Entry("for none", " "),
 		)
+	})
+
+	DescribeTable(
+		"Should refuse text that is not one short line",
+		func(text, message string) {
+			ch := channel.Channel{Name: "pt_1", DataType: telem.Float32T}
+			refusal := SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(message)),
+				WithTransform(func(err error) []string {
+					return MustBeOK(errors.AsType[validate.PathError](err)).Path
+				}, Equal([]string{"unit"})),
+			)
+			Expect(channel.SetUnitPayload{Unit: text}.Handle(ch)).Error().To(refusal)
+			Expect(channel.LabelUnit(ch, channel.UnlabeledUnit, text)).Error().
+				To(refusal)
+		},
+		Entry("with too many characters", strings.Repeat("Ω", 129), "128"),
+		Entry("with a line break", "psi\nbar", "must be one line of text"),
+		Entry("with bytes that are no text", "psi\xff", "must be valid UTF-8"),
+	)
+
+	It("Should take the longest text that a unit can have", func() {
+		text := strings.Repeat("Ω", 128)
+		ch := MustSucceed(channel.LabelUnit(
+			channel.Channel{Name: "pt_1", DataType: telem.Float32T},
+			channel.UnlabeledUnit,
+			text,
+		))
+		Expect(ch.UnitText()).To(Equal(text))
 	})
 
 	Describe("Actions", Ordered, func() {
@@ -222,6 +253,26 @@ var _ = Describe("Unit", func() {
 				Expect(stored.UnitText()).To(BeEmpty())
 				Expect(stored.Units).To(BeEmpty())
 			})
+
+			It(
+				"Should set the unit of a virtual channel, which stores no samples",
+				func(
+					ctx SpecContext,
+				) {
+					ch := channel.Channel{
+						Name:     UniqueChannelName(),
+						DataType: telem.Float32T,
+						Virtual:  true,
+					}
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return svc.NewWriter(tx).Create(ctx, &ch)
+					})).To(Succeed())
+					open(ctx, ch)
+					Expect(apply(ctx, ch.Key(), set("psi"))).To(BeEmpty())
+					Expect(retrieveChannel(ctx, svc, db, ch.Key()).UnitText()).
+						To(Equal("psi"))
+				},
+			)
 
 			It("Should label the samples that it writes", func(ctx SpecContext) {
 				ch := create(ctx)

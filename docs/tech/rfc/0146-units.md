@@ -76,7 +76,8 @@ Channel struct {
   an entry reads and writes the channel in one Gorp transaction, which holds the write
   lock, so no two get one key.
 - **Text**: The Core trims it and stores the symbol of a unit that the list knows
-  (§3.2), so `PSI ` and `psi` are one unit. Empty text is no unit.
+  (§3.2), so `PSI ` and `psi` are one unit. Empty text is no unit. The Core takes one
+  line of at most 128 characters, because each read of the channel sends the text.
 - **Two entries with one text are one unit**, such as psi and old data that a person
   labels psi. Every compare is by unit, never by key, so a read joins them and a plot
   draws one line. A text that a client names means the current entry when that has the
@@ -292,13 +293,15 @@ with its own data type.
 
 **Open writers**: A person who sets a new unit says what the next samples are in. A
 writer that named no unit would store them under the old one, so the Core refuses the
-change while such a writer has the channel open, as it refuses a delete
+change of a stored channel while such a writer has it open, as it refuses a delete
 (`core/pkg/distribution/framer/writer/claims.go`). It also refuses it while a task that
 feeds the channel and states no unit runs by its last status, because the Driver of that
 task can be offline. The error names the writer or the task, and the person stops it,
 sets the unit, and starts it. Phase 2 checks the open writers, and phase 7 adds the
-running tasks. A label has no such limit, because it changes no key. Neither has a
-deploy: until the task restarts, its old writer does send the old unit.
+running tasks. A virtual channel stores nothing, and no person can stop the writer of a
+calculated one, so its unit changes at any time. A label has no such limit, because it
+changes no key. Neither has a deploy: until the task restarts, its old writer does send
+the old unit.
 
 **A calculation**: A new unit on its output says that the expression now gives that
 unit. Synnax works the data out at each read, so all of it is in the current unit, and

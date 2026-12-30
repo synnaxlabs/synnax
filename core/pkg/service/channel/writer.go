@@ -161,9 +161,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 
 // claimUnit makes the commit of w fail while a writer has c open, since that writer
 // stores its next samples in the old unit. A writer that opens during the commit waits
-// for it. No writer of a free channel stores samples.
+// for it.
 func (w Writer) claimUnit(c Channel) {
-	if c.Key().Free() {
+	if !isStored(c) {
 		return
 	}
 	var release func()
