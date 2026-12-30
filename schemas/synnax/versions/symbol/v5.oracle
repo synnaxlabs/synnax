@@ -450,6 +450,10 @@ Ref union on type {
 }
 
 Symbol struct extends v4.Symbol {
+    name    resource.Name  {
+        @doc value           "is a human-readable name for the symbol."
+        @validate min_length 1
+    }
     project project.Key?   {
         @doc value "is the project that holds the symbol. Absent when global."
     }

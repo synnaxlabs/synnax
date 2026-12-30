@@ -19,6 +19,7 @@ import (
 
 	"github.com/synnaxlabs/gorp/migrate"
 	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	v6 "github.com/synnaxlabs/synnax/pkg/service/table/versions/v6"
 	oldcolor "github.com/synnaxlabs/x/color/versions/v2"
 	xcolor "github.com/synnaxlabs/x/color/versions/v3"
@@ -147,3 +148,11 @@ func migrateStalenessTimeout(seconds float64) telem.TimeSpan {
 	ns := math.Round(max(seconds, 1) * float64(telem.Second))
 	return telem.TimeSpan(min(ns, float64(maxStalenessTimeout)))
 }
+
+// NameMigration corrects the name of each stored table that breaks the rule of
+// resource.Name.
+var NameMigration = resource.NewNameMigration[Key](
+	"Table",
+	func(t *Table) string { return t.Name },
+	func(t *Table, name string) { t.Name = name },
+)

@@ -419,7 +419,7 @@ Symbol struct {
         @doc value "is the unique identifier for this symbol."
         @key
     }
-    name    string         {
+    name    resource.Name  {
         @doc value     "is a human-readable name for the symbol."
         @index sibling group project
         @index sorted

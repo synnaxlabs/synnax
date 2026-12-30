@@ -67,6 +67,7 @@ var _ = svctestutil.DescribeNames(func(
 			return err
 		},
 		NumberDuplicateNames: svc.NumberDuplicateNames,
+		AnyName:              true,
 	}
 })
 

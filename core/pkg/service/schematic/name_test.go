@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
+	v14 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v14"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 )
 
@@ -49,5 +50,7 @@ var _ = svctestutil.DescribeNames(func(
 			return err
 		},
 		NumberDuplicateNames: svc.NumberDuplicateNames,
+		NameMigration:        v14.NameMigration,
+		EmptyName:            "Schematic",
 	}
 })

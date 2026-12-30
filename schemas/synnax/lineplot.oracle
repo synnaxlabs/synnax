@@ -12,6 +12,7 @@ import "schemas/synnax/color"
 import "schemas/synnax/group"
 import "schemas/synnax/project"
 import "schemas/synnax/ranger"
+import "schemas/synnax/resource"
 import "schemas/x/filter"
 import "schemas/x/patch"
 import "schemas/x/spatial"
@@ -236,12 +237,11 @@ LinePlot struct {
         @doc value "is the unique identifier for this line plot."
         @key
     }
-    name     string       {
-        @doc value         "is a human-readable name for the line plot."
-        @index sibling     group project
+    name     resource.Name {
+        @doc value     "is a human-readable name for the line plot."
+        @index sibling group project
         @index sorted
         @search
-        @validate required
     }
     title    Title = {} {
         @doc value "is the plot title configuration."
@@ -260,22 +260,22 @@ LinePlot struct {
     axes     Axes = {} {
         @doc value "bundles per-axis configuration."
     }
-    lines    Line[]       {
+    lines    Line[]        {
         @doc value """
             holds per-line styling and reduction configuration. Each entry styles one
             y-channel across every range the plot shows.
         """
     }
-    rules    Rule[]       {
+    rules    Rule[]        {
         @doc value "holds annotation rules drawn over the plot."
     }
-    group    group.Key?   {
+    group    group.Key?    {
         @doc value     "is the group the line plot sits in, if any."
         @group scope   project
         @ref kind      place
         @ref on_delete detach
     }
-    project  project.Key? {
+    project  project.Key?  {
         @doc value     "is the project that holds the line plot."
         @ref kind      place
         @ref on_delete cascade

@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
+	v11 "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/v11"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/x/defaults"
 )
@@ -52,5 +53,7 @@ var _ = svctestutil.DescribeNames(func(
 			return err
 		},
 		NumberDuplicateNames: svc.NumberDuplicateNames,
+		NameMigration:        v11.NameMigration,
+		EmptyName:            "Line plot",
 	}
 })

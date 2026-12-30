@@ -12,6 +12,7 @@ import "schemas/synnax/versions/color/v1"
 import "schemas/synnax/versions/group/v1"
 import "schemas/synnax/versions/project/v3"
 import "schemas/synnax/versions/ranger/v4"
+import "schemas/synnax/versions/resource/v0"
 import "schemas/x/versions/spatial/v0"
 import "schemas/x/versions/text/v0"
 
@@ -192,4 +193,9 @@ Line struct extends v10.Line {
 
 Rule struct extends v10.Rule {}
 
-LinePlot struct extends v10.LinePlot {}
+LinePlot struct extends v10.LinePlot {
+    name resource.Name {
+        @doc value           "is a human-readable name for the line plot."
+        @validate min_length 1
+    }
+}

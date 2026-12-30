@@ -19,6 +19,7 @@ import (
 	"uuid"
 
 	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	v13 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v13"
 	vis "github.com/synnaxlabs/synnax/pkg/service/vis/versions/v0"
 	xcolor "github.com/synnaxlabs/x/color/versions/v2"
@@ -330,3 +331,11 @@ func fixed(c *xcolor.Color) *servicecolor.Ref {
 	}
 	return &servicecolor.Ref{Variant: servicecolor.FixedRef{Value: *c}}
 }
+
+// NameMigration corrects the name of each stored schematic that breaks the rule of
+// resource.Name.
+var NameMigration = resource.NewNameMigration[Key](
+	"Schematic",
+	func(s *Schematic) string { return s.Name },
+	func(s *Schematic, name string) { s.Name = name },
+)

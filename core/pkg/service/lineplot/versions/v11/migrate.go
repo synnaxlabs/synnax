@@ -19,6 +19,7 @@ import (
 
 	"github.com/synnaxlabs/gorp/migrate"
 	v10 "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/v10"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 )
 
@@ -114,3 +115,11 @@ var Migration = migrate.NewEntry("v63_lineplot_range_compare", MigrateLinePlot)
 // step returns an amount that changes v when added to it. A step of 1 is lost above
 // 2^53, which nanosecond timestamps pass.
 func step(v float64) float64 { return max(1, math.Abs(v)*0x1p-51) }
+
+// NameMigration corrects the name of each stored line plot that breaks the rule of
+// resource.Name.
+var NameMigration = resource.NewNameMigration[Key](
+	"Line plot",
+	func(p *LinePlot) string { return p.Name },
+	func(p *LinePlot, name string) { p.Name = name },
+)
