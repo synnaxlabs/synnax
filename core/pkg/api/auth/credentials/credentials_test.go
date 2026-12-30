@@ -69,24 +69,30 @@ var _ = Describe("Reset", func() {
 		Expect(authSvc.LogIn(ctx, keyProof(key))).Error().
 			To(MatchError(auth.ErrInvalidCredentials))
 	})
-	It("Should delete the provider links", func(ctx SpecContext) {
-		theirs := account(uuid.New().String())
-		verified := MustSucceed(oidcSvc.Verify(ctx, theirs.proof()))
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			_, err := oidcSvc.NewWriter(tx).Create(ctx, bob.Key, verified)
-			return err
-		})).To(Succeed())
-		logIn := func() (auth.Session, string, error) {
-			return authSvc.LogIn(ctx, auth.Proof{
-				Variant: auth.OIDCProof{OIDCCredentials: theirs.proof()},
-			})
-		}
-		_, token := MustSucceed2(logIn())
-		resetBob(ctx)
-		Expect(authSvc.Authenticate(ctx, token)).Error().
-			To(MatchError(auth.ErrSessionRevoked))
-		Expect(logIn()).Error().To(MatchError(auth.ErrInvalidCredentials))
-	})
+	It(
+		"Should delete the provider links and create no second user",
+		func(ctx SpecContext) {
+			theirs := account(uuid.New().String())
+			verified := MustSucceed(oidcSvc.Verify(ctx, theirs.proof()))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := oidcSvc.NewWriter(tx).Create(ctx, bob.Key, verified)
+				return err
+			})).To(Succeed())
+			logIn := func() (auth.Session, string, error) {
+				return authSvc.LogIn(ctx, auth.Proof{
+					Variant: auth.OIDCProof{OIDCCredentials: theirs.proof()},
+				})
+			}
+			_, token := MustSucceed2(logIn())
+			resetBob(ctx)
+			Expect(authSvc.Authenticate(ctx, token)).Error().
+				To(MatchError(auth.ErrSessionRevoked))
+			Expect(logIn()).Error().To(MatchError(auth.ErrInvalidCredentials))
+			Expect(oidcSvc.NewRetrieve().
+				Where(oidc.MatchAccounts(verified.ID)).
+				Exists(ctx, db)).To(BeFalse())
+		},
+	)
 	It("Should delete the invite", func(ctx SpecContext) {
 		var token string
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
@@ -136,6 +142,51 @@ var _ = Describe("Reset", func() {
 			Where(password.MatchSubjects(bob.ResourceID())).
 			Entries(&passwords).Exec(ctx, db)).To(Succeed())
 		Expect(passwords).To(BeEmpty())
+	})
+
+	Describe("With a password that changes after the check", func() {
+		prepared := func(ctx SpecContext, req credentials.ResetRequest) password.Hash {
+			GinkgoHelper()
+			return MustSucceed(apiSvc.PrepareReset(as(ctx, services.Root), req))
+		}
+		run := func(
+			ctx SpecContext,
+			req credentials.ResetRequest,
+			hash password.Hash,
+		) error {
+			return db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := apiSvc.Reset(ctx, tx, req, hash)
+				return err
+			})
+		}
+		It("Should refuse a password for a user that is deleted", func(
+			ctx SpecContext,
+		) {
+			req := credentials.ResetRequest{User: bob.Key, Password: newPassword}
+			hash := prepared(ctx, req)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return services.User.NewWriter(tx).Delete(ctx, bob.Key)
+			})).To(Succeed())
+			Expect(run(ctx, req, hash)).
+				To(MatchError(ContainSubstring("has no password to replace")))
+		})
+		It("Should ask for a password for a user that got one", func(ctx SpecContext) {
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+				bob, err = services.User.NewWriter(tx).
+					Create(ctx, user.User{Name: "sso-" + uuid.New().String()})
+				return err
+			})).To(Succeed())
+			req := credentials.ResetRequest{User: bob.Key}
+			hash := prepared(ctx, req)
+			theirs := MustSucceed(services.Password.Hash(oldPassword))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return services.Password.NewWriter(tx).
+					Set(ctx, bob.ResourceID(), bob.Name, theirs)
+			})).To(Succeed())
+			Expect(run(ctx, req, hash)).
+				To(MatchError(ContainSubstring("the user has a password")))
+			MustSucceed2(authSvc.LogIn(ctx, passwordProof(bob.Name, oldPassword)))
+		})
 	})
 
 	DescribeTable("Should change nothing for a request that it refuses",

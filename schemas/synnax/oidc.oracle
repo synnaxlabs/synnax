@@ -60,3 +60,24 @@ Link struct {
     @go migrate
     @retrieve
 }
+
+UnlinkedAccount struct {
+    key  string   {
+        @doc value "is the issuer and the account of the provider account."
+        @key
+    }
+    user user.Key {
+        @doc value "is the user the provider account was linked to."
+    }
+
+    @cpp omit
+    @doc value  """
+        is a provider account that a reset of the credentials of its user unlinked.
+        While that user exists, a login with the account creates no other user.
+    """
+    @go entry
+    @go marshal
+    @go migrate
+    @py omit
+    @ts omit
+}

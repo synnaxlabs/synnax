@@ -131,6 +131,7 @@ func (c ServiceConfig) Validate() error {
 type Service struct {
 	cfg       ServiceConfig
 	table     *gorp.Table[LinkKey, *Link]
+	unlinked  *gorp.Table[string, *UnlinkedAccount]
 	indexes   indexes
 	providers map[string]*provider
 	issuers   set.Set[string]
@@ -300,6 +301,12 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 	}); err != nil {
 		return nil, err
 	}
+	if s.unlinked, err = gorp.OpenTable(ctx, gorp.TableConfig[string, *UnlinkedAccount]{
+		DB:              cfg.DB,
+		Instrumentation: cfg.Instrumentation,
+	}); err != nil {
+		return nil, errors.Combine(err, s.table.Close())
+	}
 	s.reads = make(chan *provider, len(cfg.Providers))
 	for _, p := range cfg.Providers {
 		s.issuers.Add(p.Issuer)
@@ -352,7 +359,7 @@ func (s *Service) Close() error {
 		return err
 	}
 	s.transport.CloseIdleConnections()
-	return s.table.Close()
+	return errors.Combine(s.unlinked.Close(), s.table.Close())
 }
 
 // NewRetrieve opens a query for stored links.
@@ -514,9 +521,9 @@ func exchange(
 
 // Authenticate implements [auth.Authenticator]. The first login of an unlinked account
 // creates a user with the new user role and links the account to it, unless the
-// provider disables user creation, in which case it returns
-// [auth.ErrInvalidCredentials]. A link is found by the issuer and the account, so
-// renaming a provider in the config keeps its links.
+// provider disables user creation or a reset unlinked the account from a user that
+// still exists. Then it returns [auth.ErrInvalidCredentials]. A link is found by the
+// issuer and the account, so renaming a provider in the config keeps its links.
 func (s *Service) Authenticate(
 	ctx context.Context,
 	proof auth.Proof,
@@ -544,6 +551,13 @@ func (s *Service) Authenticate(
 			return err
 		}
 		if s.providers[account.Provider].UserCreationDisabled {
+			return auth.ErrInvalidCredentials
+		}
+		held, err := s.heldForUser(ctx, tx, account)
+		if err != nil {
+			return err
+		}
+		if held {
 			return auth.ErrInvalidCredentials
 		}
 		link, err = s.createUser(ctx, tx, account)
@@ -587,6 +601,24 @@ func (s *Service) Version(
 		)
 	}
 	return 0, nil
+}
+
+// heldForUser reports whether a reset unlinked account from a user that still exists.
+func (s *Service) heldForUser(
+	ctx context.Context,
+	tx gorp.Tx,
+	account Account,
+) (bool, error) {
+	var u UnlinkedAccount
+	if err := gorp.BindValue(s.unlinked.NewRetrieve().Where(
+		gorp.MatchKeys[string, *UnlinkedAccount](
+			accountKey(account.Issuer, account.ID),
+		),
+	),
+		&u).Exec(ctx, tx); err != nil {
+		return false, errors.Skip(err, query.ErrNotFound)
+	}
+	return s.cfg.User.NewRetrieve().Where(user.MatchKeys(u.User)).Exists(ctx, tx)
 }
 
 func (s *Service) createUser(
