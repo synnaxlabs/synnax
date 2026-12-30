@@ -51,7 +51,7 @@ export interface TimelineProps {
   stored: TimeRange;
   ranges: SavedData.DrawnRange[];
   /** Loads the bars again when it changes. */
-  version?: string;
+  revision?: string;
   /** Why what the caller shows did not load again, for the line under the bars. */
   failure?: Pick<SavedData.TimelineState, "error" | "retry">;
   /** The size of the data in each range. */
@@ -87,7 +87,7 @@ export const Timeline = ({
   channels,
   stored,
   ranges,
-  version,
+  revision,
   failure,
   sizes,
   timeRanges,
@@ -114,7 +114,7 @@ export const Timeline = ({
     // A short range is a hairline in months of data, so the view follows the pick.
     focus,
     ranges,
-    version,
+    revision,
     pieces:
       keepRanges == null ? [] : inRanges.map((view) => ({ ...view, kind: IN_RANGES })),
   });

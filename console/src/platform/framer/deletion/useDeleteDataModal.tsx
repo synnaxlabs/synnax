@@ -198,7 +198,7 @@ const DeleteData = ({
                 channels={saved.channels}
                 stored={saved.stored}
                 ranges={drawn}
-                version={String(saved.size.valueOf())}
+                revision={String(saved.size.valueOf())}
                 failure={source.error != null || loss.value == null ? source : loss}
                 sizes={new Map(held.map((r) => [r.key, r.size]))}
                 timeRanges={valid ? [timeRange] : []}

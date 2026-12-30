@@ -156,6 +156,8 @@ export interface LoadOptions {
   refresh?: TimeSpan | Pause;
   /** Loads again when it changes. The answer stays current until the next one comes. */
   version?: string;
+  /** Loads again when it changes, as a refresh does: a load that fails keeps the value. */
+  revision?: string;
 }
 
 /**
@@ -166,7 +168,7 @@ export interface LoadOptions {
 export const useLoaded = <T>(
   key: string | null,
   load: () => Promise<T>,
-  { refresh, version }: LoadOptions = {},
+  { refresh, version, revision }: LoadOptions = {},
 ): Loaded<T> => {
   const [state, setState] = useState<Answer<T>>();
   const [attempt, setAttempt] = useState(0);
@@ -182,7 +184,7 @@ export const useLoaded = <T>(
       if (signal.aborted) return;
       setState((prev) => (next.error == null ? next : keep(next, prev)));
     },
-    [key, attempt, version],
+    [key, attempt, version, revision],
   );
   const retry = () => setAttempt((n) => n + 1);
   let delay: number | undefined;

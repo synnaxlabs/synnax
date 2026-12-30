@@ -347,6 +347,31 @@ describe("useDeleteDataModal", () => {
     });
   });
 
+  it("should keep the bars when their read after new data fails", async () => {
+    const { ch, at, between } = await createWritten();
+    await client.write(at(1000), { time: [at(1000)], [ch.key]: [11] });
+    const range = await createTestRange(client, { timeRange: between(4, 16) });
+    let fails = false;
+    failRequests(
+      client,
+      (target, req) =>
+        fails &&
+        target === "/frame/disk-usage" &&
+        (req as framer.DiskUsageRequest).timeRanges.length > 0,
+      new Error("the records are gone"),
+    );
+    const refresh = () => TimeSpan.milliseconds(5);
+    await open({ channels: [ch.key], range: range.key, refresh });
+    await screen.findByText("Saved data per second");
+    const { surface, at: over } = await findSurface();
+    fails = true;
+    await client.write(at(12), { time: [at(12)], [ch.key]: [12] });
+    expect(await screen.findByText("Failed to read the saved data")).toBeTruthy();
+    // Second 8.5 of a view of seconds -8 to 28.
+    fireEvent.pointerMove(surface, over(0.06 + (0.94 * (8.5 + 8)) / 36));
+    expect(await screen.findByText("16 B saved")).toBeTruthy();
+  });
+
   it("should have nothing to delete when ranges keep all the data", async () => {
     const { ch, between } = await createWritten();
     await createTestRange(client, { timeRange: between(0, 11) });

@@ -116,6 +116,19 @@ describe("useLoaded", () => {
     expect(failed).toMatchObject({ value: 1, last: 1, current: true });
   });
 
+  it("should keep the answer when the load for a new revision fails", async () => {
+    const load = vi.fn(async () => await Promise.resolve(1));
+    const { result, rerender } = renderHook(
+      ({ revision }) => SavedData.useLoaded("a", load, { revision }),
+      { initialProps: { revision: "1" } },
+    );
+    await waitFor(() => expect(result.current.value).toBe(1));
+    load.mockRejectedValueOnce(new Error("no answer"));
+    rerender({ revision: "2" });
+    await waitFor(() => expect(result.current.error?.message).toBe("no answer"));
+    expect(result.current).toMatchObject({ value: 1, current: true });
+  });
+
   it("should not keep the answer when the load for a new version fails", async () => {
     const load = vi.fn(async () => await Promise.resolve(1));
     const { result, rerender } = renderHook(
