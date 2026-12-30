@@ -135,7 +135,7 @@ const masterZSchema = z.object({
   /** rack is the key of the rack the master runs on. */
   rack: rack.keyZ,
   /** name is a human-readable name for the master. */
-  name: resource.nameZ.min(1, "Name is required"),
+  name: resource.nameZ,
   /** interface is the network interface the master drives, such as eth0 or igh:0. */
   interface: z.string().min(1, "Interface is required"),
   /** networkName is the name of the network that the user knows, such as Ethernet 2. */

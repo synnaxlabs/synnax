@@ -149,8 +149,6 @@ export interface FieldDetailsProps {
   icdKey: icd.Key;
   message: icd.MessageKey;
   field: icd.FieldKey;
-  /** The name of a new command channel until the Core plans one. */
-  channelName: string;
   /** Deploying creates no channel, because the target is disabled. */
   skipped?: boolean;
   /** The name of the field takes the focus on mount. */
@@ -171,7 +169,6 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
   icdKey,
   message,
   field: key,
-  channelName,
   skipped = false,
   autoFocus = false,
   created = false,
@@ -323,7 +320,6 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
             <>
               <Task.ChannelField
                 path={deep.variant(bindingPath, "type", "channel").channel}
-                defaultName={channelName}
                 skipped={skipped}
                 shared
               />

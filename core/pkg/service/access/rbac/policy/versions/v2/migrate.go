@@ -138,11 +138,3 @@ func assignRoles(
 	}
 	return set, deleted
 }
-
-// NameMigration corrects the name of each stored policy that breaks the rule of
-// resource.Name.
-var NameMigration = resource.NewNameMigration[Key](
-	"Policy",
-	func(p *Policy) string { return p.Name },
-	func(p *Policy, name string) { p.Name = name },
-)

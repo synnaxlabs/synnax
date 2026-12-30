@@ -131,7 +131,7 @@ const payloadZSchema = z.object({
   /** key is the composite identifier for this rack. */
   key: keyZ.refine((v) => v !== 0, "Key is required"),
   /** name is a human-readable name for the rack. */
-  name: resource.nameZ.min(1, "Name is required"),
+  name: resource.nameZ,
   /** embedded is true if this rack is embedded within the Synnax server process. */
   embedded: z.boolean().default(false),
   /** status is the current operational status of the rack. */

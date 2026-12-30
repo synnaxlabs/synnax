@@ -113,7 +113,7 @@ const serverZSchema = z.object({
   /** rack is the key of the rack whose Driver connects to the server. */
   rack: rack.keyZ.refine((v) => v !== 0, "Rack is required"),
   /** name is a human-readable name for the server. */
-  name: resource.nameZ.min(1, "Name is required"),
+  name: resource.nameZ,
   /** address is the host and port of the server. */
   address: net.endpointZ,
   /** status is the current connection status of the server. */

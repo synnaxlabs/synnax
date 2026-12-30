@@ -276,7 +276,7 @@ const payloadZSchema = z.object({
   /** key is the unique identifier for this range. */
   key: keyZ,
   /** name is a human-readable name for the range. */
-  name: resource.nameZ.min(1, "Name is required"),
+  name: resource.nameZ,
   /**
    * hasChildren is true when a range is nested in the range, derived on read and not
    * persisted.

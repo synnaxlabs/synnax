@@ -231,14 +231,15 @@ fails its self-test.
 
 ### 2.8 The Console
 
-The Console's Rust side already does TLS, hashing, and random through aws-lc-rs
-(`console/src-tauri/src/tls_proxy.rs:79`). Its webview does the rest with WebCrypto, and
-reaches a Core through the webview's TLS unless the Core uses `cnsa2`
-(`console/src/session/core/params.ts:33`). On Windows that TLS is Chromium's BoringSSL,
-which does not run in FIPS mode.
+Before phase 27, the Console's Rust side did TLS, hashing, and random through aws-lc-rs
+(`console/src-tauri/src/tls_proxy.rs`). Its webview does the rest with WebCrypto, and
+reaches a Core through the webview's TLS unless the Core uses `cnsa2` or a CA that a
+person accepted (`tlsProxyOf` in `console/src/session/core/params.ts`). On Windows that
+TLS is Chromium's BoringSSL, which does not run in FIPS mode.
 
 - **Module**: Every Console build uses the OpenSSL FIPS provider 3.5.9 of phase 17 in
-  both modes and drops aws-lc-rs. TLS goes through `rustls-openssl`. The SHA-512 and
+  both modes and drops aws-lc-rs. TLS goes through `rustls-openssl`, which has no ML-DSA
+  certificates, so `console/src-tauri/src/crypto.rs` adds them. The SHA-512 and
   ML-DSA-87 check of update statements (`console/src-tauri/src/release/statement.rs`)
   moves to the `openssl` crate, since the module has both. NIST tested the module on
   Windows, macOS, Ubuntu, and Debian. On other Linux, Red Hat included, the Console logs
@@ -249,15 +250,16 @@ which does not run in FIPS mode.
   Console runs that command as a second process into its app data folder when the
   checksum does not match. A module in the bundle would not work on macOS, because the
   bundler signs each library again, which changes the frozen file. The proxy starts
-  before the single-instance check (`console/src-tauri/src/main.rs:48`), so two Console
-  processes can run the setup at once: as in the Driver, a folder name holds a hash of
-  the module, and each file is written under a temporary name and renamed. Like the
-  Driver, the Console links its own OpenSSL 3.5 statically, loads the provider from its
-  app data folder, and ignores system OpenSSL settings, so a system OpenSSL 3.0 or Red
-  Hat's module never takes its place. `openssl-sys` now builds OpenSSL 4, so the crate
-  `console/src-tauri/openssl-src` builds 3.5 in its place.
+  before the single-instance check (`open_tls_proxy` in
+  `console/src-tauri/src/main.rs`), so two Console processes can run the setup at once:
+  as in the Driver, a folder name holds a hash of the module, and each file is written
+  under a temporary name and renamed. Like the Driver, the Console links its own OpenSSL
+  3.5 statically, loads the provider from its app data folder, and ignores system
+  OpenSSL settings, so a system OpenSSL 3.0 or Red Hat's module never takes its place.
+  `openssl-sys` now builds OpenSSL 4, so the crate `console/src-tauri/openssl-src`
+  builds 3.5 in its place.
 - **Webview crypto**: The login challenge and its random values
-  (`console/src/platform/core/oidc.ts:28`) move to a Rust command in both modes. The
+  (`console/src/platform/core/oidc.ts`) move to a Rust command in both modes. The
   desktop Console keeps tokens in the system keychain, so it has no other WebCrypto use.
   The dev server and a Console in a plain browser keep WebCrypto.
 - **Core traffic**: The desktop Console sends all TLS traffic to a Core through its TLS
@@ -265,18 +267,18 @@ which does not run in FIPS mode.
   direct connection. Phase 30 measures streaming through the proxy, with analytics
   running, against a direct connection before it merges.
 - **Proxy modes**: Today the proxy has one connector, for `cnsa2`
-  (`tls_proxy::provider`). The request path gets the mode,
+  (`crypto::cnsa2_provider`). The request path gets the mode,
   `/<secret>/<mode>/<host>/<port>/<path>`, and the proxy builds a second connector with
   the module's default groups and suites. The mode is part of `Target`. Today a webview
-  connection holds one upstream and replaces it when the target changes
-  (`tls_proxy.rs:423`). The proxy instead keeps a pool of upstreams for each target, so
-  Core and analytics requests on one webview connection do not reopen TLS.
+  connection holds one upstream and replaces it when the target changes (`handle` in
+  `tls_proxy.rs`). The proxy instead keeps a pool of upstreams for each target, so Core
+  and analytics requests on one webview connection do not reopen TLS.
 - **Proxy failure**: When the proxy does not start, `proxyStatusOf` blocks every TLS
   Core in both modes and shows the proxy's reason
-  (`console/src/session/core/params.ts:95`). No Core traffic falls back to the webview's
+  (`console/src/session/core/params.ts`). No Core traffic falls back to the webview's
   TLS, so the Console needs no per-Core FIPS flag.
 - **Analytics**: Events go through the proxy too, in both modes, so they never use the
-  webview's TLS (`console/src/app/analytics/start.ts:26`).
+  webview's TLS (`start` in `console/src/app/analytics/start.ts`).
 - **Other crypto**: The Linux keychain uses the plain Secret Service session, which has
   no 1024-bit DH. The build drops `ring`. The updater checks the Ed25519 and ML-DSA-87
   signatures of phase 8 (`console/src-tauri/src/release.rs`) before the plugin's

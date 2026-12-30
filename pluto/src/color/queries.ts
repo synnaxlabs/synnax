@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { color, group, type query } from "@synnaxlabs/client";
+import { color, group, type query, resource } from "@synnaxlabs/client";
 import { array, color as xcolor, deep, fractional, verbs } from "@synnaxlabs/x";
 import * as z from "zod";
 
@@ -106,11 +106,7 @@ export const { useResult: useResultBuiltins } = Flux.createRetrieve<
   retrieve: async ({ client }) => await client.colors.retrieveBuiltins(),
 });
 
-const nameZ = z.string().refine((name) => name.trim() !== "", "Name is required");
-
-export const createFormSchema = color.namedZ
-  .partial({ key: true })
-  .extend({ name: nameZ });
+export const createFormSchema = color.namedZ.partial({ key: true });
 
 export const createFormPath = deep.path<z.infer<typeof createFormSchema>>();
 
@@ -125,14 +121,11 @@ export const useCreateForm = Flux.createForm<null, typeof createFormSchema>({
   initialValues: ZERO_CREATE_FORM_VALUES,
   schema: createFormSchema,
   update: async ({ client, value, reset }) => {
-    const { name, ...rest } = value();
-    reset(await client.colors.create({ ...rest, name: name.trim() }));
+    reset(await client.colors.create(value()));
   },
 });
 
-export const formSchema = color.namedZ
-  .pick({ name: true, light: true, dark: true })
-  .extend({ name: nameZ });
+export const formSchema = color.namedZ.pick({ name: true, light: true, dark: true });
 
 export const formPath = deep.path<z.infer<typeof formSchema>>();
 
@@ -234,7 +227,7 @@ export const { useUpdate: useDelete } = Flux.createUpdate<DeleteParams>({
 
 export const createPaletteFormSchema = z.object({
   key: group.keyZ.optional(),
-  name: z.string().trim().min(1, "Name is required"),
+  name: resource.nameZ,
 });
 
 export const createPaletteFormPath =
@@ -250,7 +243,7 @@ export const useCreatePaletteForm = Flux.createForm<
   schema: createPaletteFormSchema,
   update: async ({ client, value, set }) => {
     const { key } = await client.groups.create({
-      name: value().name.trim(),
+      name: value().name,
       scope: color.TYPE_RESOURCE_ID.type,
     });
     set(createPaletteFormPath.key, key);

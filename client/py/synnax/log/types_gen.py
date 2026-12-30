@@ -185,7 +185,7 @@ class Log(BaseModel):
     key: Key = Field(default_factory=uuid4)
     name: resource.Name = Field(min_length=1)
     channels: list[ChannelEntry] = Field(default_factory=list)
-    timestamp_precision: int = Field(default=0, ge=0, le=9)
+    timestamp_precision: int = Field(default=3, ge=0, le=9)
     text_style: text.Ref = Field(
         default_factory=lambda: text.NamedRef(
             type="named", key=UUID("53b88f4a-efdf-4134-8473-fe70bbf77182")

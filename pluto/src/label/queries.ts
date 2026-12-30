@@ -19,7 +19,7 @@ import {
 } from "@synnaxlabs/client";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { color, deep, verbs } from "@synnaxlabs/x";
-import * as z from "zod";
+import type { z } from "zod";
 
 import { Flux } from "@/flux";
 
@@ -73,15 +73,14 @@ const { useEnsure } = retrieveSingle;
 /** Returns the tombstone of a deleted label, or null while it is present. */
 export const { useTombstone } = retrieveSingle;
 
-export const createFormSchema = label.labelZ
-  .partial({ key: true })
-  .extend({ name: z.string().trim().min(1, "Name is required") });
+export const createFormSchema = label.labelZ.partial({ key: true });
 
 export const createFormPath = deep.path<z.infer<typeof createFormSchema>>();
 
 /** The values a label create form starts with. The color is a gray that reads on both
  * themes. */
 export const ZERO_CREATE_FORM_VALUES: z.infer<typeof createFormSchema> = {
+  handle: "",
   name: "",
   color: {
     type: "fixed",
@@ -95,8 +94,7 @@ export const useCreateForm = Flux.createForm<null, typeof createFormSchema>({
   initialValues: ZERO_CREATE_FORM_VALUES,
   schema: createFormSchema,
   update: async ({ client, value, reset }) => {
-    const values = value();
-    reset(await client.labels.create({ ...values, name: values.name.trim() }));
+    reset(await client.labels.create(value()));
   },
 });
 

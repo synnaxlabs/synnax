@@ -233,7 +233,10 @@ Line struct extends v10.Line {
 Rule struct extends v10.Rule {}
 
 LinePlot struct extends v10.LinePlot {
-    name resource.Name {
+    ranges {
+        @go imex omit
+    }
+    name   resource.Name {
         @doc value           "is a human-readable name for the line plot."
         @validate min_length 1
     }

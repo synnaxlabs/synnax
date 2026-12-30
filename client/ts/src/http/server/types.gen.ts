@@ -216,7 +216,7 @@ const serverZSchema = z.object({
   /** rack is the key of the rack whose Driver connects to the server. */
   rack: rack.keyZ,
   /** name is a human-readable name for the server. */
-  name: resource.nameZ.min(1, "Name is required"),
+  name: resource.nameZ,
   /** transport is how the Driver connects to the server: in plain text or over TLS. */
   transport: tls.transportZ.prefault({ type: "tls" }),
   /**

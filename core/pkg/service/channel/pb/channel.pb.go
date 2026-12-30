@@ -52,7 +52,14 @@ type Channel struct {
 	// group is the group the channel sits in, if any.
 	Group *string `protobuf:"bytes,6,opt,name=group,proto3,oneof" json:"group,omitempty"`
 	// project is the project that holds the channel. Absent when global.
-	Project       *string `protobuf:"bytes,7,opt,name=project,proto3,oneof" json:"project,omitempty"`
+	Project *string `protobuf:"bytes,7,opt,name=project,proto3,oneof" json:"project,omitempty"`
+	// unit is the entry of units that new samples are in and that reads return.
+	Unit uint32 `protobuf:"varint,8,opt,name=unit,proto3" json:"unit,omitempty"`
+	// units is the text of each unit that the channel has had, such as psi. The Core
+	// never deletes an entry, because stored samples point at it. Key 0 is for the
+	// samples from before the channel had a unit, and has no entry until a person labels
+	// them. Samples whose unit a repair lost have key 65535, which never has an entry.
+	Units         map[uint32]string `protobuf:"bytes,9,rep,name=units,proto3" json:"units,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -134,6 +141,20 @@ func (x *Channel) GetProject() string {
 		return *x.Project
 	}
 	return ""
+}
+
+func (x *Channel) GetUnit() uint32 {
+	if x != nil {
+		return x.Unit
+	}
+	return 0
+}
+
+func (x *Channel) GetUnits() map[uint32]string {
+	if x != nil {
+		return x.Units
+	}
+	return nil
 }
 
 type WhereList struct {
@@ -911,7 +932,7 @@ var File_core_pkg_service_channel_pb_channel_proto protoreflect.FileDescriptor
 
 const file_core_pkg_service_channel_pb_channel_proto_rawDesc = "" +
 	"\n" +
-	")core/pkg/service/channel/pb/channel.proto\x12\x12service.channel.pb\x1a+core/pkg/service/resource/pb/resource.proto\x1a\x1bx/go/filter/pb/filter.proto\"\xd8\x01\n" +
+	")core/pkg/service/channel/pb/channel.proto\x12\x12service.channel.pb\x1a+core/pkg/service/resource/pb/resource.proto\x1a\x1bx/go/filter/pb/filter.proto\"\xe4\x02\n" +
 	"\aChannel\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\rR\x03key\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1b\n" +
@@ -919,7 +940,13 @@ const file_core_pkg_service_channel_pb_channel_proto_rawDesc = "" +
 	"\avirtual\x18\x04 \x01(\bR\avirtual\x12 \n" +
 	"\vdescription\x18\x05 \x01(\tR\vdescription\x12\x19\n" +
 	"\x05group\x18\x06 \x01(\tH\x00R\x05group\x88\x01\x01\x12\x1d\n" +
-	"\aproject\x18\a \x01(\tH\x01R\aproject\x88\x01\x01B\b\n" +
+	"\aproject\x18\a \x01(\tH\x01R\aproject\x88\x01\x01\x12\x12\n" +
+	"\x04unit\x18\b \x01(\rR\x04unit\x12<\n" +
+	"\x05units\x18\t \x03(\v2&.service.channel.pb.Channel.UnitsEntryR\x05units\x1a8\n" +
+	"\n" +
+	"UnitsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\rR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01B\b\n" +
 	"\x06_groupB\n" +
 	"\n" +
 	"\b_project\">\n" +
@@ -1008,7 +1035,7 @@ func file_core_pkg_service_channel_pb_channel_proto_rawDescGZIP() []byte {
 	return file_core_pkg_service_channel_pb_channel_proto_rawDescData
 }
 
-var file_core_pkg_service_channel_pb_channel_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
+var file_core_pkg_service_channel_pb_channel_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
 var file_core_pkg_service_channel_pb_channel_proto_goTypes = []any{
 	(*Channel)(nil),           // 0: service.channel.pb.Channel
 	(*WhereList)(nil),         // 1: service.channel.pb.WhereList
@@ -1024,36 +1051,38 @@ var file_core_pkg_service_channel_pb_channel_proto_goTypes = []any{
 	(*ProjectKeyList)(nil),    // 11: service.channel.pb.ProjectKeyList
 	(*ResourceIdList)(nil),    // 12: service.channel.pb.ResourceIdList
 	(*Where)(nil),             // 13: service.channel.pb.Where
-	(*pb.ID)(nil),             // 14: service.resource.pb.ID
-	(*pb1.String)(nil),        // 15: x.filter.pb.String
-	(*pb1.Bool)(nil),          // 16: x.filter.pb.Bool
+	nil,                       // 14: service.channel.pb.Channel.UnitsEntry
+	(*pb.ID)(nil),             // 15: service.resource.pb.ID
+	(*pb1.String)(nil),        // 16: x.filter.pb.String
+	(*pb1.Bool)(nil),          // 17: x.filter.pb.Bool
 }
 var file_core_pkg_service_channel_pb_channel_proto_depIdxs = []int32{
-	13, // 0: service.channel.pb.WhereList.values:type_name -> service.channel.pb.Where
-	2,  // 1: service.channel.pb.KeySet.in:type_name -> service.channel.pb.KeyList
-	4,  // 2: service.channel.pb.NodeKeySet.in:type_name -> service.channel.pb.NodeKeyList
-	6,  // 3: service.channel.pb.TelemDataTypeSet.in:type_name -> service.channel.pb.TelemDataTypeList
-	8,  // 4: service.channel.pb.StringSet.in:type_name -> service.channel.pb.StringList
-	14, // 5: service.channel.pb.ResourceIdList.values:type_name -> service.resource.pb.ID
-	1,  // 6: service.channel.pb.Where.and:type_name -> service.channel.pb.WhereList
-	1,  // 7: service.channel.pb.Where.or:type_name -> service.channel.pb.WhereList
-	13, // 8: service.channel.pb.Where.not:type_name -> service.channel.pb.Where
-	3,  // 9: service.channel.pb.Where.key:type_name -> service.channel.pb.KeySet
-	15, // 10: service.channel.pb.Where.name:type_name -> x.filter.pb.String
-	5,  // 11: service.channel.pb.Where.leaseholder:type_name -> service.channel.pb.NodeKeySet
-	7,  // 12: service.channel.pb.Where.data_type:type_name -> service.channel.pb.TelemDataTypeSet
-	16, // 13: service.channel.pb.Where.builtin:type_name -> x.filter.pb.Bool
-	9,  // 14: service.channel.pb.Where.path:type_name -> service.channel.pb.StringSet
-	10, // 15: service.channel.pb.Where.groups:type_name -> service.channel.pb.GroupKeyList
-	10, // 16: service.channel.pb.Where.within:type_name -> service.channel.pb.GroupKeyList
-	16, // 17: service.channel.pb.Where.used:type_name -> x.filter.pb.Bool
-	11, // 18: service.channel.pb.Where.projects:type_name -> service.channel.pb.ProjectKeyList
-	12, // 19: service.channel.pb.Where.devices:type_name -> service.channel.pb.ResourceIdList
-	20, // [20:20] is the sub-list for method output_type
-	20, // [20:20] is the sub-list for method input_type
-	20, // [20:20] is the sub-list for extension type_name
-	20, // [20:20] is the sub-list for extension extendee
-	0,  // [0:20] is the sub-list for field type_name
+	14, // 0: service.channel.pb.Channel.units:type_name -> service.channel.pb.Channel.UnitsEntry
+	13, // 1: service.channel.pb.WhereList.values:type_name -> service.channel.pb.Where
+	2,  // 2: service.channel.pb.KeySet.in:type_name -> service.channel.pb.KeyList
+	4,  // 3: service.channel.pb.NodeKeySet.in:type_name -> service.channel.pb.NodeKeyList
+	6,  // 4: service.channel.pb.TelemDataTypeSet.in:type_name -> service.channel.pb.TelemDataTypeList
+	8,  // 5: service.channel.pb.StringSet.in:type_name -> service.channel.pb.StringList
+	15, // 6: service.channel.pb.ResourceIdList.values:type_name -> service.resource.pb.ID
+	1,  // 7: service.channel.pb.Where.and:type_name -> service.channel.pb.WhereList
+	1,  // 8: service.channel.pb.Where.or:type_name -> service.channel.pb.WhereList
+	13, // 9: service.channel.pb.Where.not:type_name -> service.channel.pb.Where
+	3,  // 10: service.channel.pb.Where.key:type_name -> service.channel.pb.KeySet
+	16, // 11: service.channel.pb.Where.name:type_name -> x.filter.pb.String
+	5,  // 12: service.channel.pb.Where.leaseholder:type_name -> service.channel.pb.NodeKeySet
+	7,  // 13: service.channel.pb.Where.data_type:type_name -> service.channel.pb.TelemDataTypeSet
+	17, // 14: service.channel.pb.Where.builtin:type_name -> x.filter.pb.Bool
+	9,  // 15: service.channel.pb.Where.path:type_name -> service.channel.pb.StringSet
+	10, // 16: service.channel.pb.Where.groups:type_name -> service.channel.pb.GroupKeyList
+	10, // 17: service.channel.pb.Where.within:type_name -> service.channel.pb.GroupKeyList
+	17, // 18: service.channel.pb.Where.used:type_name -> x.filter.pb.Bool
+	11, // 19: service.channel.pb.Where.projects:type_name -> service.channel.pb.ProjectKeyList
+	12, // 20: service.channel.pb.Where.devices:type_name -> service.channel.pb.ResourceIdList
+	21, // [21:21] is the sub-list for method output_type
+	21, // [21:21] is the sub-list for method input_type
+	21, // [21:21] is the sub-list for extension type_name
+	21, // [21:21] is the sub-list for extension extendee
+	0,  // [0:21] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_service_channel_pb_channel_proto_init() }
@@ -1073,7 +1102,7 @@ func file_core_pkg_service_channel_pb_channel_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_core_pkg_service_channel_pb_channel_proto_rawDesc), len(file_core_pkg_service_channel_pb_channel_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   14,
+			NumMessages:   15,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

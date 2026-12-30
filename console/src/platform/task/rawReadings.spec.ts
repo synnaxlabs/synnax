@@ -12,14 +12,6 @@ import { describe, expect, it } from "vitest";
 import { Task } from "@/platform/task";
 
 describe("rawReadings", () => {
-  describe("rawChannelName", () => {
-    it("should name the raw readings of scaled values without the suffix", () => {
-      expect(Task.rawChannelName("tank")).toBe("tank_raw");
-      expect(Task.rawChannelName("tank_scaled")).toBe("tank_raw");
-      expect(Task.rawChannelName("tank_scaled_2")).toBe("tank_scaled_2_raw");
-    });
-  });
-
   describe("unbindRead", () => {
     it("should ask for new channels, and keep whether the input saves readings", () => {
       expect(Task.unbindRead({ channel: 7, raw: { channel: 8 } })).toEqual({

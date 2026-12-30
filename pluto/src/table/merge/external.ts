@@ -7,20 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package v0_test
-
-import (
-	"uuid"
-
-	v0 "github.com/synnaxlabs/synnax/pkg/service/access/rbac/role/versions/v0"
-	. "github.com/synnaxlabs/synnax/pkg/service/testutil"
-)
-
-var _ = DescribeNameMigration(
-	v0.TrimNameMigration,
-	"Role",
-	func(name string) *v0.Role {
-		return &v0.Role{Key: uuid.New(), Name: name}
-	},
-	func(e *v0.Role) string { return e.Name },
-)
+export * from "@/table/merge/drawn";
+export * from "@/table/merge/merge";
+export * from "@/table/merge/settle";
+export * from "@/table/merge/use";

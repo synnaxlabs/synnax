@@ -12,7 +12,6 @@
 #include <algorithm>
 #include <condition_variable>
 #include <functional>
-#include <iterator>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -416,23 +415,21 @@ private:
     /// @brief writes at the ticks of the hardware clock.
     std::thread loop;
 
-    /// @brief claims each output of the task, generators included. It claims all of
-    /// them or none.
+    /// @brief claims each output of the task, generators included.
     x::errors::Error claim_outputs() {
-        std::vector<std::unique_ptr<common::Holders::Claim>> taken;
+        std::vector<common::OutputClaims::Output> outs;
         for (const auto *out: this->cfg.outputs()) {
             const auto port = out->port_name();
-            auto [claims, err] = this->outputs.claim(
-                this->task,
-                out->dev_key.value().to_string(),
-                out->dev_loc,
-                {{.key = port, .name = port}}
-            );
-            if (err) return err;
-            std::ranges::move(claims, std::back_inserter(taken));
+            outs.push_back({
+                .serial = out->dev_key.value().to_string(),
+                .device = out->dev_loc,
+                .key = port,
+                .name = port,
+            });
         }
+        auto [taken, err] = this->outputs.claim(this->task, outs);
         this->claims = std::move(taken);
-        return x::errors::NIL;
+        return err;
     }
 
     /// @brief implements common::Sink to claim the outputs and the hardware, and start

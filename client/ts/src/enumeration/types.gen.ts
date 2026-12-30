@@ -55,7 +55,7 @@ const enumerationZSchema = z.object({
   /** key is the key of the enumeration. */
   key: keyZ.default(uuid.create),
   /** name is the name of the enumeration. */
-  name: resource.nameZ.min(1, "Name is required"),
+  name: resource.nameZ,
   /** entries are the states of the enumeration. */
   entries: entryZ.array().default(() => []),
   /**

@@ -146,6 +146,30 @@ other.
   cell that it covers, and one undo brings the content back.
 - An outer line of the table stays at the edge and does not repeat.
 
+## Merged cells
+
+- **Merge cells** and **Unmerge cells** are in the right-click menu and in the size
+  settings of the panel. They have no key.
+- A merge keeps the first content of the block, and asks first only when more than one
+  cell has content. The rule is the one of a type change.
+- A merged cell never locks its rows and columns. A person can add, delete, and move
+  them under a title. A move that would cut a merged cell lands at the nearest place
+  that cuts none, and the drag shows it there. When columns with a gap between them
+  leave no such place, the move lands where it was asked to.
+- The lines round a merged cell belong to it. They stay round it when a column or a row
+  in it moves, goes, or comes, and the drag shows them there. A cell that moves out
+  takes none of them, and shows again only a line that the merged cell hid. A side with
+  no line stays open. A side with more than one line keeps each one in its row or
+  column.
+- Content is never hidden. When a covered cell gets content, the cells show on their own
+  again.
+- A merged cell is one stop for the arrows, Tab, and Enter. It is one cell in a count, a
+  type change, and a paste. Delete clears it and never removes its row.
+- A paste of one cell keeps a merged cell. A paste of a block brings its own merged
+  cells, and splits the ones that it covers in part.
+- Across the frozen edge it gets shorter while the table scrolls, and its content stays
+  in the middle of what shows.
+
 ## Fills and lines
 
 A table works like a spreadsheet made for instruments. A person can style every cell,

@@ -13,7 +13,7 @@ import type { dimensions } from "@synnaxlabs/x";
 import type { PropsWithChildren, ReactElement, ReactNode } from "react";
 
 import { CSS } from "@/css";
-import type { Frozen, Stays } from "@/table/frozen/frozen";
+import { type Frozen, LEVEL, levelOf, type Stays } from "@/table/frozen/frozen";
 
 export interface PartProps extends PropsWithChildren {
   stays: Stays;
@@ -40,6 +40,7 @@ export const Part = ({
 }: PartProps): ReactElement => {
   const isFrozen = stays.x || stays.y;
   const style = {
+    [LEVEL]: levelOf(stays),
     width: stays.x ? size.x : total.width,
     height: stays.y ? size.y : total.height,
     marginLeft: inset,

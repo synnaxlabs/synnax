@@ -55,6 +55,9 @@ constexpr const char *ORDER_FIELD_NAME = "name";
 /// key, or a key of v0.62, holds a node in its first 12 bits.
 using Key = std::uint32_t;
 
+/// @brief UnitKey is the number of a unit in the units of its channel.
+using UnitKey = std::uint16_t;
+
 using Name = std::string;
 
 /// @brief Where is a filter that selects channels.
@@ -146,6 +149,9 @@ struct Channel {
     std::optional<std::string> path;
     /// @brief description is free text that says what the channel holds.
     std::string description = "";
+    /// @brief unit is the unit of new samples and of reads, such as psi. Empty means no
+    /// unit.
+    std::string unit = "";
 
     static Channel parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

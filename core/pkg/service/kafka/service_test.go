@@ -1479,6 +1479,31 @@ var _ = Describe("Service", func() {
 			})).To(Succeed())
 		})
 
+		It("Should name a new channel after the cluster, the topic, and the record key",
+			func(ctx SpecContext) {
+				key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+					"device": cl.Key,
+					"topics": []any{map[string]any{
+						"name": "press.line",
+						"records": []any{map[string]any{
+							"record_key": "left",
+							"icd":        ic.Key,
+							"messages": []any{
+								map[string]any{
+									"message": m.Key,
+									"bindings": []any{
+										map[string]any{"field": fieldKey(m, 0)},
+									},
+								},
+							},
+						}},
+					}},
+				}))
+				Expect(svc.Read.Slots(ctx, db, key)).To(
+					HaveExactElements(HaveField("Name", "Plant_press_line_left_level")),
+				)
+			})
+
 		It("Should return the topic that a read task reads each channel from", func(
 			ctx SpecContext,
 		) {

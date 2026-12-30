@@ -916,7 +916,11 @@ var _ = Describe("Service", func() {
 				Expect(found[0].Converts).To(Equal(
 					dataType != telem.StringT && dataType != telem.Float32T,
 				))
-				Expect(found[0].AnyKind).To(Equal(strings.HasSuffix(name, "_cmd")))
+				misfit := config.MisfitChange
+				if strings.HasSuffix(name, "_cmd") {
+					misfit = config.MisfitKeep
+				}
+				Expect(found[0].Misfit).To(Equal(misfit))
 			},
 			Entry("discrete input", func() config.Store { return svc.Read },
 				map[string]any{"type": "discrete_input"},

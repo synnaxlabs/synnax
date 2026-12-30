@@ -119,7 +119,16 @@ type Channel struct {
 	// when the caller can retrieve the calculation.
 	Calculation *string `protobuf:"bytes,15,opt,name=calculation,proto3,oneof" json:"calculation,omitempty"`
 	// project is the project that holds the channel. Absent when global.
-	Project       *string `protobuf:"bytes,16,opt,name=project,proto3,oneof" json:"project,omitempty"`
+	Project *string `protobuf:"bytes,16,opt,name=project,proto3,oneof" json:"project,omitempty"`
+	// unit is the unit of new samples and of reads, such as psi. Empty means no unit.
+	Unit string `protobuf:"bytes,17,opt,name=unit,proto3" json:"unit,omitempty"`
+	// units is the text of each unit that the channel has had. Key 0 is for the samples
+	// from before the channel had a unit. Samples whose unit a repair lost have key
+	// 65535, which never has an entry.
+	Units map[uint32]string `protobuf:"bytes,18,rep,name=units,proto3" json:"units,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// unit_key is the entry of units that new samples are in. Its text is unit. Two
+	// entries can have one text, so the text alone does not name the entry.
+	UnitKey       uint32 `protobuf:"varint,19,opt,name=unit_key,json=unitKey,proto3" json:"unit_key,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -243,6 +252,27 @@ func (x *Channel) GetProject() string {
 		return *x.Project
 	}
 	return ""
+}
+
+func (x *Channel) GetUnit() string {
+	if x != nil {
+		return x.Unit
+	}
+	return ""
+}
+
+func (x *Channel) GetUnits() map[uint32]string {
+	if x != nil {
+		return x.Units
+	}
+	return nil
+}
+
+func (x *Channel) GetUnitKey() uint32 {
+	if x != nil {
+		return x.UnitKey
+	}
+	return 0
 }
 
 // Cursor is a position in an order of channels: the sort value and the key of a
@@ -531,7 +561,7 @@ var File_core_pkg_api_channel_pb_channel_proto protoreflect.FileDescriptor
 
 const file_core_pkg_api_channel_pb_channel_proto_rawDesc = "" +
 	"\n" +
-	"%core/pkg/api/channel/pb/channel.proto\x12\x0eapi.channel.pb\x1a)core/pkg/service/channel/pb/channel.proto\x1a\x1dx/go/control/pb/control.proto\"\xdc\x03\n" +
+	"%core/pkg/api/channel/pb/channel.proto\x12\x0eapi.channel.pb\x1a)core/pkg/service/channel/pb/channel.proto\x1a\x1dx/go/control/pb/control.proto\"\xff\x04\n" +
 	"\aChannel\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\rR\x03key\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12 \n" +
@@ -548,7 +578,14 @@ const file_core_pkg_api_channel_pb_channel_proto_rawDesc = "" +
 	"calculated\x18\x0e \x01(\bR\n" +
 	"calculated\x12%\n" +
 	"\vcalculation\x18\x0f \x01(\tH\x02R\vcalculation\x88\x01\x01\x12\x1d\n" +
-	"\aproject\x18\x10 \x01(\tH\x03R\aproject\x88\x01\x01B\b\n" +
+	"\aproject\x18\x10 \x01(\tH\x03R\aproject\x88\x01\x01\x12\x12\n" +
+	"\x04unit\x18\x11 \x01(\tR\x04unit\x128\n" +
+	"\x05units\x18\x12 \x03(\v2\".api.channel.pb.Channel.UnitsEntryR\x05units\x12\x19\n" +
+	"\bunit_key\x18\x13 \x01(\rR\aunitKey\x1a8\n" +
+	"\n" +
+	"UnitsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\rR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01B\b\n" +
 	"\x06_groupB\a\n" +
 	"\x05_pathB\x0e\n" +
 	"\f_calculationB\n" +
@@ -601,7 +638,7 @@ func file_core_pkg_api_channel_pb_channel_proto_rawDescGZIP() []byte {
 }
 
 var file_core_pkg_api_channel_pb_channel_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_core_pkg_api_channel_pb_channel_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
+var file_core_pkg_api_channel_pb_channel_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
 var file_core_pkg_api_channel_pb_channel_proto_goTypes = []any{
 	(OrderField)(0),          // 0: api.channel.pb.OrderField
 	(*Channel)(nil),          // 1: api.channel.pb.Channel
@@ -609,21 +646,23 @@ var file_core_pkg_api_channel_pb_channel_proto_goTypes = []any{
 	(*Order)(nil),            // 3: api.channel.pb.Order
 	(*RetrieveRequest)(nil),  // 4: api.channel.pb.RetrieveRequest
 	(*RetrieveResponse)(nil), // 5: api.channel.pb.RetrieveResponse
-	(pb.Concurrency)(0),      // 6: x.control.pb.Concurrency
-	(*pb1.Where)(nil),        // 7: service.channel.pb.Where
+	nil,                      // 6: api.channel.pb.Channel.UnitsEntry
+	(pb.Concurrency)(0),      // 7: x.control.pb.Concurrency
+	(*pb1.Where)(nil),        // 8: service.channel.pb.Where
 }
 var file_core_pkg_api_channel_pb_channel_proto_depIdxs = []int32{
-	6, // 0: api.channel.pb.Channel.concurrency:type_name -> x.control.pb.Concurrency
-	0, // 1: api.channel.pb.Order.field:type_name -> api.channel.pb.OrderField
-	7, // 2: api.channel.pb.RetrieveRequest.where:type_name -> service.channel.pb.Where
-	3, // 3: api.channel.pb.RetrieveRequest.order:type_name -> api.channel.pb.Order
-	2, // 4: api.channel.pb.RetrieveRequest.after:type_name -> api.channel.pb.Cursor
-	1, // 5: api.channel.pb.RetrieveResponse.channels:type_name -> api.channel.pb.Channel
-	6, // [6:6] is the sub-list for method output_type
-	6, // [6:6] is the sub-list for method input_type
-	6, // [6:6] is the sub-list for extension type_name
-	6, // [6:6] is the sub-list for extension extendee
-	0, // [0:6] is the sub-list for field type_name
+	7, // 0: api.channel.pb.Channel.concurrency:type_name -> x.control.pb.Concurrency
+	6, // 1: api.channel.pb.Channel.units:type_name -> api.channel.pb.Channel.UnitsEntry
+	0, // 2: api.channel.pb.Order.field:type_name -> api.channel.pb.OrderField
+	8, // 3: api.channel.pb.RetrieveRequest.where:type_name -> service.channel.pb.Where
+	3, // 4: api.channel.pb.RetrieveRequest.order:type_name -> api.channel.pb.Order
+	2, // 5: api.channel.pb.RetrieveRequest.after:type_name -> api.channel.pb.Cursor
+	1, // 6: api.channel.pb.RetrieveResponse.channels:type_name -> api.channel.pb.Channel
+	7, // [7:7] is the sub-list for method output_type
+	7, // [7:7] is the sub-list for method input_type
+	7, // [7:7] is the sub-list for extension type_name
+	7, // [7:7] is the sub-list for extension extendee
+	0, // [0:7] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_api_channel_pb_channel_proto_init() }
@@ -640,7 +679,7 @@ func file_core_pkg_api_channel_pb_channel_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_core_pkg_api_channel_pb_channel_proto_rawDesc), len(file_core_pkg_api_channel_pb_channel_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   5,
+			NumMessages:   6,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

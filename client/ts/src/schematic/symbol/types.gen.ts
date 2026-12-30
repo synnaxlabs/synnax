@@ -750,7 +750,7 @@ const symbolZSchema = z.object({
   /** key is the unique identifier for this symbol. */
   key: keyZ.default(uuid.create),
   /** name is a human-readable name for the symbol. */
-  name: resource.nameZ.min(1, "Name is required"),
+  name: resource.nameZ,
   /** data is the complete symbol specification. */
   data: specZ,
   /** group is the group the symbol sits in, if any. */

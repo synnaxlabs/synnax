@@ -35,7 +35,7 @@ const styleZSchema = z.object({
   /** key is the key of the text style. */
   key: keyZ.default(uuid.create),
   /** name is the name of the text style. */
-  name: resource.nameZ.min(1, "Name is required"),
+  name: resource.nameZ,
   /** size is the font size in pixels. */
   size: zod.uint8.min(8).max(120),
   /** weight is the font weight, as in CSS. */

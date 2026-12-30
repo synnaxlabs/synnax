@@ -66,13 +66,16 @@ func DescribeNames[K gorp.Key, E gorp.Entry[K]](
 			tx = testutil.DeferClose(n.DB.OpenTx())
 			name = "Overview " + uuid.New().String()
 		})
+		skipShared := func() {
+			if n.SharedNames {
+				ginkgo.Skip("two records can have one name")
+			}
+		}
 
 		ginkgo.It("Should refuse a create with a taken name", func(
 			ctx ginkgo.SpecContext,
 		) {
-			if n.SharedNames {
-				ginkgo.Skip("two records can have one name")
-			}
+			skipShared()
 			gomega.Expect(n.Create(ctx, tx, n.New(name), false)).To(gomega.Succeed())
 			gomega.Expect(n.Create(ctx, tx, n.New(name), false)).To(n.refuse(name))
 		})
@@ -80,9 +83,7 @@ func DescribeNames[K gorp.Key, E gorp.Entry[K]](
 		ginkgo.It("Should number a taken name for a writer that can rename", func(
 			ctx ginkgo.SpecContext,
 		) {
-			if n.SharedNames {
-				ginkgo.Skip("two records can have one name")
-			}
+			skipShared()
 			first, second := n.New(name), n.New(name)
 			gomega.Expect(n.Create(ctx, tx, first, true)).To(gomega.Succeed())
 			gomega.Expect(n.Create(ctx, tx, second, true)).To(gomega.Succeed())
@@ -93,9 +94,7 @@ func DescribeNames[K gorp.Key, E gorp.Entry[K]](
 		ginkgo.It("Should refuse a rename to a taken name", func(
 			ctx ginkgo.SpecContext,
 		) {
-			if n.SharedNames {
-				ginkgo.Skip("two records can have one name")
-			}
+			skipShared()
 			if n.Rename == nil {
 				ginkgo.Skip("the records keep their names")
 			}

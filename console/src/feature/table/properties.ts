@@ -91,10 +91,20 @@ export const useClipboard = (): Clipboard => {
     copy: (cellKeys) => {
       const current = getCurrent();
       if (current == null) return;
-      const block = Table.blockOf(Table.layoutOf(current), cellKeys);
+      const merges = Table.Merge.mergesOf(current);
+      const shown = Table.Merge.shownOf(merges, cellKeys);
+      // The properties of one merged cell are the ones of its first cell.
+      const copied = shown.length === 1 ? shown : cellKeys;
+      const block = Table.blockOf(Table.layoutOf(current), copied);
       if (block == null) return;
       const { start, end } = block;
       const borders = Table.Borders.shown(current.rows);
+      if (shown.length === 1) {
+        // The lines at the end of a merged cell are on its last cell.
+        const last = merges.get(shown[0])?.cells.at(-1) ?? shown[0];
+        const { right, bottom } = borders.get(last) ?? {};
+        borders.set(shown[0], { ...borders.get(shown[0]), right, bottom });
+      }
       const cells = current.rows.slice(start.y, end.y + 1).map((row) =>
         row.cells
           .slice(start.x, end.x + 1)
@@ -113,10 +123,14 @@ export const useClipboard = (): Clipboard => {
       if (copied == null || current == null) return;
       const { rows } = current;
       const sources = assign(copied, Table.layoutOf(current), cellKeys);
+      const shown = new Map(sources);
+      const merges = Table.Merge.mergesOf(current);
+      for (const key of sources.keys())
+        if (Table.Merge.isCovered(merges, key)) shown.delete(key);
       const actions = setChanged(
         rows.flatMap(({ cells }) =>
           cells.flatMap(({ key, config: base }) => {
-            const source = sources.get(key);
+            const source = shown.get(key);
             if (source == null) return [];
             const next = Category.paste(source.config, base, categories);
             return [{ key, base, next }];
@@ -126,7 +140,7 @@ export const useClipboard = (): Clipboard => {
       if (categories.includes("style")) {
         rows.forEach((row) =>
           row.cells.forEach((cell) => {
-            const source = sources.get(cell.key);
+            const source = shown.get(cell.key);
             if (source == null) return;
             actions.push(...Table.setCellFillColor(row.key, cell, source.fillColor));
             if (isAlignable(source.config) && isAlignable(cell.config))
@@ -134,7 +148,7 @@ export const useClipboard = (): Clipboard => {
           }),
         );
         const borders = new Map([...sources].map(([k, c]) => [k, c.borders]));
-        actions.push(...Table.Borders.replace(rows, borders));
+        actions.push(...Table.Borders.replace(rows, merges, borders));
       }
       if (actions.length > 0) dispatch(actions);
     },

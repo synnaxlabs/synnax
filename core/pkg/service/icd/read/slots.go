@@ -188,15 +188,11 @@ func (t Tag) Slots(
 	s.Path = slices.Concat(keys, []string{"channel"})
 	s.Position = slices.Concat(t.Path, []string{"channel"})
 	s.Channel = t.Channel
-	s.Exclusive = true
 	s.Virtual = s.DataType.IsVariable()
 	s.Accepts = lo.Filter(codec.ChannelTypes(), func(dt telem.DataType, _ int) bool {
 		return takes(dt)
 	})
-	if t.Scale != nil {
-		s = s.Scaled()
-	}
-	s = s.Decimals()
+	s = s.Input(t.Scale != nil)
 	if t.Raw == nil {
 		return []config.Slot{s}
 	}

@@ -10,7 +10,7 @@
 import "@/table/cells/Cell.css";
 
 import { Menu } from "@synnaxlabs/lyra/menu";
-import { border, box, color, type xy } from "@synnaxlabs/x";
+import { border, box, color, type direction, type xy } from "@synnaxlabs/x";
 import type {
   ComponentPropsWithoutRef,
   CSSProperties,
@@ -19,6 +19,8 @@ import type {
 } from "react";
 
 import { CSS } from "@/css";
+import { Frozen } from "@/table/frozen";
+import type { Merge } from "@/table/merge";
 import { transform } from "@/table/shift";
 import { fade } from "@/vis/fade/aether";
 
@@ -36,8 +38,18 @@ export interface CellProps extends PropsWithChildren {
   left?: number;
   /** Where the cell stays in view, in px from the top edge of the view. */
   top?: number;
+  /** Where the content of a merged cell goes. It fills the cell without one. */
+  merged?: Pick<Merge.Content, "stays" | "borderRadius"> & { area: Merge.Area };
   selected: boolean;
 }
+
+const LEVEL = Frozen.LEVEL;
+const MERGED_LEFT = CSS.variable("table-merged-left");
+const MERGED_TOP = CSS.variable("table-merged-top");
+const MERGED_WIDTH = CSS.variable("table-merged-width");
+const MERGED_HEIGHT = CSS.variable("table-merged-height");
+const MERGED_CLIP = CSS.variable("table-merged-clip");
+const MERGED_RADIUS = CSS.variable("table-merged-radius");
 
 const cssRadius = (radius?: border.CrudeRadius): string | undefined => {
   if (radius == null) return undefined;
@@ -46,6 +58,19 @@ const cssRadius = (radius?: border.CrudeRadius): string | undefined => {
     .map(({ x }) => `${x}px`)
     .join(" ");
 };
+
+const mergedStyle = ({
+  area: { x, y, width, height, cut },
+  borderRadius,
+}: NonNullable<CellProps["merged"]>): CSSProperties => ({
+  [MERGED_LEFT]: `${x}px`,
+  [MERGED_TOP]: `${y}px`,
+  [MERGED_WIDTH]: `${width}px`,
+  [MERGED_HEIGHT]: `${height}px`,
+  [MERGED_CLIP]:
+    cut.x === 0 && cut.y === 0 ? "none" : `inset(${cut.y}px 0 0 ${cut.x}px)`,
+  [MERGED_RADIUS]: cssRadius(borderRadius),
+});
 
 /** Cell is the <td> that holds the {@link Content} of a variant. */
 export const Cell = ({
@@ -56,9 +81,14 @@ export const Cell = ({
   shift,
   left,
   top,
+  merged,
   selected,
   children,
 }: CellProps): ReactElement => {
+  const stays = merged?.stays ?? { x: left != null, y: top != null };
+  const isFrozen = left != null || top != null;
+  const ends = (dir: direction.Direction): boolean =>
+    merged?.area.isShort[dir] === true;
   // The canvas draws into the box, so the <td> takes the stored size, not the size of
   // its content: with hidden indicators, the first data row sets the width of each
   // column.
@@ -70,6 +100,8 @@ export const Cell = ({
     transform: transform(shift),
     left,
     top,
+    [LEVEL]: Frozen.levelOf(stays) || undefined,
+    ...(merged != null && mergedStyle(merged)),
   };
   return (
     <td
@@ -77,8 +109,10 @@ export const Cell = ({
       style={cellStyle}
       className={CSS.cls(
         CSS.BE("table", "cell"),
-        (left != null || top != null) && CSS.BEM("table", "cell", "frozen"),
-        left != null && top != null && CSS.BEM("table", "cell", "corner"),
+        isFrozen && CSS.BEM("table", "cell", "frozen"),
+        merged != null && CSS.BEM("table", "cell", "merged"),
+        ends("x") && CSS.BEM("table", "cell", "short-x"),
+        ends("y") && CSS.BEM("table", "cell", "short-y"),
         CSS.selected(selected),
         Menu.CONTEXT_TARGET,
         selected && Menu.CONTEXT_SELECTED,

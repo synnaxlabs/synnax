@@ -158,7 +158,7 @@ const cameraZSchema = z.object({
   /** rack is the key of the rack that connects to the camera. */
   rack: rack.keyZ,
   /** name is a human-readable name for the camera. */
-  name: resource.nameZ.min(1, "Name is required"),
+  name: resource.nameZ,
   /**
    * address is the address of the camera. An address with no port takes 554, or 322
    * when the transport is TLS.

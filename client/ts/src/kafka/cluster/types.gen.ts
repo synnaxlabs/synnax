@@ -240,7 +240,7 @@ const clusterZSchema = z.object({
   /** rack is the key of the rack that connects to the cluster. */
   rack: rack.keyZ,
   /** name is a human-readable name for the cluster. */
-  name: resource.nameZ.min(1, "Name is required"),
+  name: resource.nameZ,
   /**
    * brokers are the bootstrap brokers of the cluster. A cluster has at least one, and a
    * broker with no port takes 9092.

@@ -118,11 +118,11 @@ const logZSchema = z.object({
   /** key is the unique identifier for this log. */
   key: keyZ.default(uuid.create),
   /** name is a human-readable name for the log. */
-  name: resource.nameZ.min(1, "Name is required"),
+  name: resource.nameZ,
   /** channels are the channels displayed in this log. */
   channels: channelEntryZ.array().default(() => []),
   /** timestampPrecision is the precision of displayed timestamps (0-9). */
-  timestampPrecision: zod.uint8.max(9).default(0),
+  timestampPrecision: zod.uint8.max(9).default(3),
   /** textStyle is the size and weight of every line of the log. */
   textStyle: text.refZ.prefault({
     type: "named",

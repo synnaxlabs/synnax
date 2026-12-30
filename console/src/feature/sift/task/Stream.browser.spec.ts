@@ -268,7 +268,7 @@ describe("Sift stream form", () => {
     const { container } = await renderStream();
     const box = container.firstElementChild;
     assert(box instanceof HTMLElement);
-    const channels = screen.getByRole("tree", { name: "Channels" });
+    const channels = await screen.findByRole("tree", { name: "Channels" });
     const runs = screen.getByText("Runs");
     const boundsOf = (el: HTMLElement) => el.getBoundingClientRect();
     expect(boundsOf(runs).left).toBeGreaterThan(boundsOf(channels).right);
