@@ -14,10 +14,13 @@ package status
 import (
 	"context"
 	"encoding/json/v2"
+	"slices"
 	"strconv"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -202,10 +205,12 @@ func (r SetByKeyOrNameResponse) Returned() []resource.ID {
 	return []resource.ID{status.ResourceID(r.Key)}
 }
 
-// SetByKeyOrName upserts a status by key or by name.
+// SetByKeyOrName upserts a status by key or by name. A name matches only the statuses
+// that rights allow the subject to retrieve or update.
 func (s *Service) SetByKeyOrName(
 	ctx context.Context,
 	tx gorp.Tx,
+	rights rbac.Rights,
 	req SetByKeyOrNameRequest,
 ) (SetByKeyOrNameResponse, error) {
 	if !req.Variant.IsValid() {
@@ -218,6 +223,12 @@ func (s *Service) SetByKeyOrName(
 	if err != nil {
 		return SetByKeyOrNameResponse{}, err
 	}
+	retrievable := rights.Allowed(access.ActionRetrieve)
+	updatable := rights.Allowed(access.ActionUpdate)
+	matches = slices.DeleteFunc(matches, func(st status.Status[any]) bool {
+		id := status.ResourceID(st.Key)
+		return st.Key != req.KeyOrName && !retrievable(id) && !updatable(id)
+	})
 	st, newer := status.SetTarget(
 		matches,
 		req.KeyOrName,
