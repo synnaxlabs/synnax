@@ -44,6 +44,12 @@ export const [ViewingContext, useViewingContext] = context.create<
   (viewing: boolean) => void
 >({ displayName: "Select.ViewingContext", providerName: "Select.Frame" });
 
+/** The accessible name of the enclosing `Select.Dialog`, which its list takes too. */
+export const [DialogLabelContext, useDialogLabel] = context.create<string | null>({
+  defaultValue: null,
+  displayName: "Select.DialogLabelContext",
+});
+
 /** True inside a `Select.List`. A fixed item outside one is pinned. */
 export const [ListContext, useInList] = context.create<boolean>({
   defaultValue: false,

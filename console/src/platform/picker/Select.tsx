@@ -232,7 +232,10 @@ export const Select = <E extends Entry>(props: SelectProps<E>): ReactElement => 
           allowNone={selection.allowNone}
           renderEndContent={renderEndContent}
         />
-        <Base.Dialog className={CSS.BE("picker", "dialog")}>
+        <Base.Dialog
+          aria-label={`Options for ${strings.capitalize(resourceName)}`}
+          className={CSS.BE("picker", "dialog")}
+        >
           <Base.Body<string>
             resourceName={resourceName}
             onSearch={search}

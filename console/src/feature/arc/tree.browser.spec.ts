@@ -87,7 +87,7 @@ describe("arc/tree", () => {
       expect(layer?.textContent).toBe(`${mod.name}Arc`);
     });
 
-    it("should picture a directory with its type name", async () => {
+    it("should picture a folder with its type name", async () => {
       const { root } = await createArcInDirectory();
       const sub = await client.arcs.directories.create({
         parent: root.key,
@@ -98,7 +98,7 @@ describe("arc/tree", () => {
         dataTransfer: new DataTransfer(),
       });
       const layer = document.querySelector(".lyra-haul__layer");
-      expect(layer?.textContent).toBe(`${sub.name}Directory`);
+      expect(layer?.textContent).toBe(`${sub.name}Folder`);
     });
   });
 

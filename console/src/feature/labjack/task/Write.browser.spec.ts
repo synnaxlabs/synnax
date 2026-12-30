@@ -249,7 +249,7 @@ describe("Write", () => {
     );
     await renderWrite({ client, taskKey: draft.key });
     fireEvent.click(await findDialogTriggerByText("FIO4"));
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await screen.findByRole("dialog", { name: "Ports" });
     const bank = within(dialog).getByRole("group", { name: "EIO0 to EIO7" });
     const eio0 = within(bank).getByRole("button", { name: "EIO0" });
     expect(eio0.className).toContain("console-port-grid__cell--used");

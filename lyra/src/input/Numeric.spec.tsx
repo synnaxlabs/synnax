@@ -65,6 +65,16 @@ describe("Input.Numeric", () => {
     expect(c.container.querySelector(`.${CSS.BM("input", "numeric")}`)).not.toBeNull();
   });
 
+  it("should name its drag handle apart from the field", () => {
+    const c = render(
+      <Input.Item label="Rate">
+        <Input.Numeric value={0} onChange={vi.fn()} />
+      </Input.Item>,
+    );
+    expect(c.getByRole("button", { name: "Drag to adjust" })).toBe(dragButtonOf(c));
+    expect(c.getAllByLabelText("Rate")).toEqual([c.getByRole("textbox")]);
+  });
+
   describe("drag handle", () => {
     it("should emit a change per drag frame by default", () => {
       const onChange = vi.fn();

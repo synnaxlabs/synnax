@@ -7,6 +7,8 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import gzip
+import json
 import threading
 import time
 from collections.abc import Iterator
@@ -168,6 +170,86 @@ class TestSizeLimit:
         with pytest.raises(freighter.RequestTooLarge):
             client.send("/echo", Message(id=1, message="a"), Message)
         assert len(s.sizes) == 1
+
+
+@pytest.fixture
+def endless_url() -> Iterator[URL]:
+    """The URL of a server whose gzip response body never ends."""
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            self.rfile.read(int(self.headers["Content-Length"]))
+            self.send_response(200)
+            self.send_header("Content-Encoding", "gzip")
+            self.end_headers()
+            member = gzip.compress(bytes(1 << 20))
+            try:
+                while True:
+                    self.wfile.write(member)
+            except OSError:
+                pass
+
+        @override
+        def log_message(self, *_: object) -> None:
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, args=(0.01,))
+    thread.start()
+    yield URL(host="127.0.0.1", port=server.server_address[1])
+    server.shutdown()
+    thread.join()
+    server.server_close()
+
+
+class TestResponseSize:
+    LIMIT = 1024
+
+    @classmethod
+    def sized(cls, size: int) -> str:
+        """Returns a JSON message of size bytes."""
+        empty = len(json.dumps({"id": 1, "message": ""}))
+        return json.dumps({"id": 1, "message": "a" * (size - empty)})
+
+    def test_send_reads_the_limit(self, make_server: type[_Server]) -> None:
+        """Should read a body of exactly the limit."""
+        s = make_server((200, JSON, self.sized(self.LIMIT)))
+        client = create_http_client(s.url, response_size_limit=self.LIMIT)
+        assert client.send("/echo", Message(id=1, message="a"), Message).id == 1
+
+    @pytest.mark.parametrize("status", [200, 400, 500])
+    def test_refuses_one_byte_more(
+        self, make_server: type[_Server], tmp_path: Path, status: int
+    ) -> None:
+        """Should raise ReceiveOverflow, and send the next request on the client."""
+        large = (status, JSON, self.sized(self.LIMIT + 1))
+        s = make_server(large, large, (200, JSON, OK_BODY))
+        client = create_http_client(s.url, response_size_limit=self.LIMIT)
+        path = tmp_path / "file.json"
+        path.write_bytes(b"{}")
+        message = Message(id=1, message="a")
+        with pytest.raises(freighter.ReceiveOverflow, match="more than 1024 bytes"):
+            client.send("/echo", message, Message)
+        with pytest.raises(freighter.ReceiveOverflow, match="more than 1024 bytes"):
+            client.upload("/upload", path, Message)
+        assert client.send("/echo", message, Message).id == 1
+
+    def test_stops_a_body_that_does_not_end(self, endless_url: URL) -> None:
+        """Should stop reading soon after the limit."""
+        client = create_http_client(endless_url, response_size_limit=self.LIMIT)
+        with pytest.raises(freighter.ReceiveOverflow):
+            client.send("/echo", Message(id=1, message="a"), Message)
+
+    def test_does_not_limit_a_download(
+        self, make_server: type[_Server], tmp_path: Path
+    ) -> None:
+        """Should write a body larger than the limit to the file."""
+        body = self.sized(self.LIMIT * 100)
+        s = make_server((200, JSON, body))
+        client = create_http_client(s.url, response_size_limit=self.LIMIT)
+        dest = tmp_path / "out.json"
+        client.download("/download", Message(id=1, message="a"), dest=dest)
+        assert dest.read_text(encoding="utf-8") == body
 
 
 class TestUploadStatus:
