@@ -32,11 +32,9 @@ import {
   type PDOType,
   READ_CHANNEL_SCHEMAS,
   type ReadChannel,
-  readChannelName,
   type ReadSchemas,
   WRITE_CHANNEL_SCHEMAS,
   type WriteChannel,
-  writeChannelNames,
 } from "@/feature/ethercat/task/types";
 import { Scale } from "@/platform/scale";
 import { Task } from "@/platform/task";

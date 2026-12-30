@@ -21,7 +21,7 @@ import { DataType, deep, primitive } from "@synnaxlabs/x";
 import { type FC, type ReactElement, useState } from "react";
 
 import { Controller } from "@/feature/logix/controller";
-import { newChannelName, type Side } from "@/feature/logix/task/side";
+import type { Side } from "@/feature/logix/task/side";
 import { type Channel, tagKey } from "@/feature/logix/task/types";
 import { Device } from "@/platform/device";
 import { Empty } from "@/platform/empty";

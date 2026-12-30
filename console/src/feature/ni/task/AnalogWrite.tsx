@@ -21,11 +21,7 @@ import { Channel } from "@/feature/ni/task/channel";
 import { checkDevices } from "@/feature/ni/task/checkDevices";
 import { analogWriteHardwareZ } from "@/feature/ni/task/checks";
 import { DetailsTitle as Title } from "@/feature/ni/task/DetailsTitle";
-import {
-  ANALOG_OUTPUT,
-  analogOutputStateName,
-  holdState,
-} from "@/feature/ni/task/ports";
+import { ANALOG_OUTPUT, holdState } from "@/feature/ni/task/ports";
 import { PortsView } from "@/feature/ni/task/PortsView";
 import {
   ANALOG_WRITE_SCHEMAS,

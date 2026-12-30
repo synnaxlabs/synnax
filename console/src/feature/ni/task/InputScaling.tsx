@@ -9,7 +9,7 @@
 
 import type { channel, scale } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
-import type { closedBounds, deep } from "@synnaxlabs/x";
+import { type closedBounds, deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import type { Device } from "@/feature/ni/device";
@@ -58,7 +58,7 @@ export const InputScaling = <C extends InputChannel>({
     <Scale.Section
       path={scalePath}
       rawPath={rawPath}
-      channelPath={path.channel}
+      channelPath={deep.widen<InputChannel>(path).channel}
       unit={unitOf(channel)}
       range={rangeOf(channel)}
       scales={scales}

@@ -35,7 +35,6 @@ import {
   READ_CHANNEL_SCHEMAS,
   READ_SCHEMAS,
   type ReadChannel,
-  readChannelName,
   type ReadSchemas,
   UNSUPPORTED_DATA_TYPES,
 } from "@/feature/modbus/task/types";

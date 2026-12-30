@@ -33,10 +33,7 @@ import { formatOf, type TopicPick } from "@/feature/mqtt/task/discover/Topics";
 import { EntryItem, EntryLabel } from "@/feature/mqtt/task/EntryLabel";
 import type { Leaf } from "@/feature/mqtt/task/leaves";
 import { QoSField } from "@/feature/mqtt/task/QoSField";
-import {
-  sparkplugChannelName,
-  toSparkplugDataType,
-} from "@/feature/mqtt/task/sparkplug";
+import { toSparkplugDataType } from "@/feature/mqtt/task/sparkplug";
 import { SparkplugTagFields } from "@/feature/mqtt/task/SparkplugTagFields";
 import { SparkplugTypeField } from "@/feature/mqtt/task/SparkplugTypeField";
 import {

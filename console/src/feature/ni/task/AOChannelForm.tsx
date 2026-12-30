@@ -18,7 +18,7 @@ import { Device } from "@/feature/ni/device";
 import { createTypeFields } from "@/feature/ni/task/createTypeFields";
 import { MinMaxValueFields } from "@/feature/ni/task/MinMaxValueFields";
 import { PortField } from "@/feature/ni/task/PortField";
-import { ANALOG_OUTPUT, analogOutputStateName } from "@/feature/ni/task/ports";
+import { ANALOG_OUTPUT } from "@/feature/ni/task/ports";
 import { aoDeviceRanges, aoRangeUnits } from "@/feature/ni/task/rangeUnits";
 import {
   channelTypeItems,

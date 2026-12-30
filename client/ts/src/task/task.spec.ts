@@ -23,7 +23,6 @@ import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import * as z from "zod";
 
 import { channel } from "@/channel";
-import { connection } from "@/connection";
 import { framer } from "@/framer";
 import type { icd } from "@/icd";
 import {
@@ -737,7 +736,10 @@ describe("Task", async () => {
           expect(nameHeld()).toBeNull();
           await client.tasks.retrieveChannelSlots(key);
           expect(nameHeld()).toBe(`${dev.identifier}_AIN0`);
-          await client.tasks.dispatch(key, task.set({ path: ["config", "device"] }));
+          await client.tasks.dispatch(
+            key,
+            task.remove({ path: ["config"], key: "device" }),
+          );
           expect(await client.tasks.retrieveChannelSlots(key)).toEqual([]);
           expect(nameHeld()).toBe(`${dev.identifier}_AIN0`);
           await client.tasks.dispatch(key, [
@@ -764,7 +766,9 @@ describe("Task", async () => {
 
         it("should go when any client deletes the task", async () => {
           const reader = createTestClient();
-          await connection.awaitConnected(reader.connection);
+          await expect
+            .poll(() => reader.connection.status.details.streamLive)
+            .toBe(true);
           const { key, nameHeld } = await createRead(reader);
           await reader.tasks.retrieveChannelSlots(key);
           const late = await readHeld(reader, key);

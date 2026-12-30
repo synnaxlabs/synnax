@@ -27,6 +27,9 @@ import {
 
 const KEYS = ["a", "b", "c"];
 
+const segments = (path: deep.Target<unknown>): string[] =>
+  String(path).split(deep.SEPARATOR);
+
 interface StoredTask {
   taskKey: task.Key;
   /** The names that the Core plans for the channels, in the order of KEYS. */
@@ -228,7 +231,7 @@ describe("channelSlots", () => {
       const stored = await createTask();
       await openForm(Count, stored);
       await screen.findByText("creates 3");
-      const path = channels.b.disabled;
+      const path = segments(channels.b.disabled);
       await client.tasks.dispatch(stored.taskKey, task.set({ path, value: true }));
       await screen.findByText("creates 2");
     });
@@ -242,7 +245,10 @@ describe("channelSlots", () => {
       for (const key of KEYS)
         await as.tasks.dispatch(
           stored.taskKey,
-          task.set({ path: channels[key].channel, value: (await createChannel()).key }),
+          task.set({
+            path: segments(channels[key].channel),
+            value: (await createChannel()).key,
+          }),
         );
       await as.tasks.settled(stored.taskKey);
       holdReads(as);

@@ -32,7 +32,16 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { Panel } from "@synnaxlabs/pluto";
 import { latestSample } from "@synnaxlabs/pluto/ether";
-import { caseconv, id, sync, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import {
+  caseconv,
+  DataType,
+  deep,
+  id,
+  sync,
+  TimeSpan,
+  TimeStamp,
+  uuid,
+} from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,

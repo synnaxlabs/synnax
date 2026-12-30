@@ -29,8 +29,11 @@ import { WriteChannelNames } from "@/platform/task/WriteChannelNames";
 
 /** A read channel carries a name. A write channel carries two names. */
 interface ItemChannel extends Channel {
+  channel?: channel.Key;
   name?: string;
+  cmdChannel?: channel.Key;
   cmdChannelName?: string;
+  stateChannel?: channel.Key;
   stateChannelName?: string;
 }
 

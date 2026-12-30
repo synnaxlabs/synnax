@@ -36,7 +36,6 @@ import {
   hasEntry,
   WRITE_SCHEMAS,
   type WriteChannel,
-  writeChannelNames,
   type WriteSchemas,
 } from "@/feature/ethercat/task/types";
 import { Task } from "@/platform/task";

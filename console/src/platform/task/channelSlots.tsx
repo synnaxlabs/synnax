@@ -97,7 +97,9 @@ const useHeld = (): ReadonlySet<channel.Key> => {
   return useConfig((config) => {
     const read = createReader(config);
     const keys = slots.map(({ path }) => read(path));
-    return new Set(keys.filter((key) => typeof key === "number" && key !== 0));
+    return new Set(
+      keys.filter((key): key is channel.Key => typeof key === "number" && key !== 0),
+    );
   });
 };
 

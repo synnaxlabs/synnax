@@ -39,7 +39,6 @@ import {
   hasEntry,
   READ_SCHEMAS,
   type ReadChannel,
-  readChannelName,
   type ReadSchemas,
 } from "@/feature/ethercat/task/types";
 import { Scale } from "@/platform/scale";
