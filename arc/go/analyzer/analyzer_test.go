@@ -10,6 +10,8 @@
 package analyzer_test
 
 import (
+	"fmt"
+
 	"github.com/antlr4-go/antlr/v4"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -2229,3 +2231,110 @@ var _ = DescribeTable("Reads of a top-level variable that is not a constant",
 		"1:8 error [E2007]: constant overflow: 300 overflows i8",
 	),
 )
+
+var _ = Describe("Value fields of a struct", func() {
+	resolver := []symbol.Symbol{
+		{Name: "a_pt", Kind: symbol.KindChannel, Type: types.Chan(types.F32()), ID: 10},
+		{
+			Name: "a_vlv",
+			Kind: symbol.KindChannel,
+			Type: types.Chan(types.F32()),
+			ID:   11,
+		},
+	}
+	const program = `
+struct tank {
+    pt    chan f32,
+    limit f32,
+}
+
+func report(t tank) {
+}
+
+func limit_of(t tank) f32 {
+    return t.limit
+}
+
+func double() f32 {
+    return a_pt * 2
+}
+
+func shut(vlv chan f32) f32 {
+    vlv = 0
+    return 1
+}
+`
+	const later = `
+func late() f32 {
+    return double()
+}
+`
+	DescribeTableSubtree("A value that follows a channel",
+		func(value string) {
+			DescribeTableSubtree(
+				"Should get one error",
+				func(use string) {
+					DescribeTable("In",
+						func(ctx SpecContext, start, end string) {
+							aCtx := analyzeAndExpectErrorWithResolver(
+								ctx,
+								program+start+
+									"p := a_pt * 2\nq := late()\n"+
+									fmt.Sprintf(use, value)+"\n"+end+later,
+								resolver,
+							)
+							Expect(aCtx.Diagnostics.Errors()).
+								To(HaveLen(1), aCtx.Diagnostics.String())
+							d := aCtx.Diagnostics.Errors()[0]
+							Expect(d.Code).To(Equal(codes.StructValue.Code))
+							Expect(d.Message).To(HaveSuffix(
+								"field 'limit' of struct 'tank' has the type f32, " +
+									"which cannot follow a channel",
+							))
+							Expect(d.Notes).To(HaveLen(1))
+							Expect(d.Notes[0].Message).To(Equal(
+								"declare the field as `chan f32` and give it a channel",
+							))
+						},
+						Entry("a stage", "stage hold() {\n", "}\n"),
+						Entry("a sequence", "sequence hold() {\n", "}\n"),
+						Entry("the top level", "", ""),
+					)
+				},
+				Entry("in a variable", "t := tank{pt = a_pt, limit = %s}"),
+				Entry(
+					"in an argument of a function",
+					"report(tank{pt = a_pt, limit = %s})",
+				),
+				Entry(
+					"in an argument in a calculation",
+					"y := limit_of(tank{pt = a_pt, limit = %s}) + 1",
+				),
+			)
+		},
+		Entry("from a channel", "a_pt"),
+		Entry("from a channel in parentheses", "(a_pt)"),
+		Entry("from a calculation", "a_pt * 2"),
+		Entry("from a variable", "p"),
+		Entry("from a calculation with a variable", "p + 1"),
+		Entry("from a function", "double()"),
+		Entry("from a function that a later line declares", "late()"),
+		Entry("from a variable of such a function", "q"),
+	)
+
+	DescribeTable("Should accept",
+		func(ctx SpecContext, source string) {
+			analyzeAndExpectWithResolver(ctx, program+source, resolver)
+		},
+		Entry(
+			"a function that only writes the channel it takes",
+			"stage hold() {\n    t := tank{pt = a_pt, limit = shut(a_vlv)}\n"+
+				"    report(t)\n}",
+		),
+		Entry(
+			"a value that reads a channel in a function",
+			"func f() {\n    report(tank{pt = a_pt, limit = a_pt * 2})\n"+
+				"    report(tank{pt = a_pt, limit = a_pt})\n}",
+		),
+	)
+})

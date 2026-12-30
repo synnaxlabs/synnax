@@ -10,6 +10,7 @@
 package structs
 
 import (
+	"fmt"
 	"slices"
 
 	"github.com/antlr4-go/antlr/v4"
@@ -61,48 +62,67 @@ func Holder[T antlr.ParserRuleContext](
 	return sym
 }
 
-// CheckFieldValue reports a channel for a value field and no channel for a chan field.
+// RejectChannelValue reports value, which reads a channel, for a value field.
+func RejectChannelValue(diags *diagnostics.Diagnostics, value context.FieldValue) {
+	diags.Add(codes.StructValue.Atf(
+		value.Expr,
+		"field '%s' of struct '%s' has the type %s, which cannot follow a channel",
+		value.Field.Name, value.Struct, value.Field.Type,
+	).WithNote(fmt.Sprintf(
+		"declare the field as `chan %s` and give it a channel", value.Field.Type,
+	)))
+}
+
+// CheckValue reports expr, a value for the value field of the struct decl, when it is a
+// channel outside a function. There, a value field cannot follow a channel, and a
+// post-pass finds each other value that reads one.
+func CheckValue[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	decl *symbol.Symbol,
+	field types.Param,
+	expr parser.IExpressionContext,
+) bool {
+	if ctx.Scope.InFunctionBody() {
+		return true
+	}
+	value := context.FieldValue{
+		Expr: expr, Scope: ctx.Scope, Struct: decl.Name, Field: field,
+	}
+	if n := parser.ExpressionName(parser.Unparen(expr)); n.Head != "" {
+		if ref, err := ctx.Scope.ResolveName(ctx, n); err == nil &&
+			ref.Type.Kind == types.KindChan {
+			RejectChannelValue(ctx.Diagnostics, value)
+			return false
+		}
+	}
+	*ctx.FieldValues = append(*ctx.FieldValues, value)
+	return true
+}
+
+// CheckFieldValue reports a channel for a value field outside a function, and no
+// channel for a chan field.
 func CheckFieldValue[T antlr.ParserRuleContext](
 	ctx context.Context[T],
 	decl *symbol.Symbol,
 	field Field,
 ) bool {
-	var (
-		expr     = field.Value.Expression()
-		isChan   = field.Param.Type.Kind == types.KindChan
-		tracks   = false
-		channel  = false
-		resolved = true
-	)
+	expr := field.Value.Expression()
+	if field.Param.Type.Kind != types.KindChan {
+		return CheckValue(ctx, decl, field.Param, expr)
+	}
 	if n := parser.ExpressionName(expr); n.Head != "" {
 		ref, err := ctx.Scope.ResolveName(ctx, n)
 		// The analysis of the value reports a name that does not resolve.
-		resolved = err == nil
-		if resolved {
-			// A variable that reads a channel has a value.
-			tracks = ref.Kind == symbol.KindChannel ||
-				(ref.Type.Kind == types.KindChan && !ref.IsReactive())
-			channel = ref.Kind == symbol.KindChannel || ref.IsChannelReadWrite() ||
-				(ref.Kind == symbol.KindInput && tracks)
+		if err != nil || ref.Kind == symbol.KindChannel || ref.IsChannelReadWrite() ||
+			(ref.Kind == symbol.KindInput && ref.Type.Kind == types.KindChan) {
+			return true
 		}
 	}
-	switch {
-	case !resolved:
-		return true
-	case isChan && !channel:
-		ctx.Diagnostics.Add(codes.StructValue.Atf(
-			field.Value, "field '%s' of struct '%s' must be a channel",
-			field.Param.Name, decl.Name,
-		))
-		return false
-	case !isChan && tracks:
-		ctx.Diagnostics.Add(codes.StructValue.Atf(
-			field.Value, "field '%s' of struct '%s' cannot be a channel",
-			field.Param.Name, decl.Name,
-		))
-		return false
-	}
-	return true
+	ctx.Diagnostics.Add(codes.StructValue.Atf(
+		field.Value, "field '%s' of struct '%s' must be a channel",
+		field.Param.Name, decl.Name,
+	))
+	return false
 }
 
 // Expand returns fnType and args with each struct argument replaced by its fields.

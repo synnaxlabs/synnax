@@ -886,17 +886,6 @@ func hasMultipleNamedOutputs(t basetypes.Type) bool {
 	return len(t.Outputs) > 1 || (len(t.Outputs) == 1 && !hasDefault)
 }
 
-// inDeclaredFunction reports whether scope is in the body of a func declaration. A flow
-// expression is also a function, but its variable reads become inputs.
-func inDeclaredFunction(scope *symbol.Symbol) bool {
-	fn, err := scope.ClosestAncestorOfKind(symbol.KindFunction)
-	if err != nil {
-		return false
-	}
-	_, ok := fn.AST.(parser.IFunctionDeclarationContext)
-	return ok
-}
-
 func analyzeNamedPrimary(
 	ctx context.Context[parser.IPrimaryExpressionContext],
 	n parser.Name,
@@ -929,7 +918,7 @@ func recordComputedRead[T antlr.ParserRuleContext](
 	name string,
 ) {
 	if sym.Kind != symbol.KindVariable || sym.AST == nil || !sym.IsComputed() ||
-		!inDeclaredFunction(ctx.Scope) {
+		!ctx.Scope.InFunctionBody() {
 		return
 	}
 	*ctx.VarReads = append(

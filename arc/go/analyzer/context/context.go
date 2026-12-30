@@ -87,6 +87,16 @@ type VarRead struct {
 	Name string
 }
 
+// FieldValue is a value that a value field of a struct gets outside a function.
+type FieldValue struct {
+	Expr parser.IExpressionContext
+	// Scope resolves the names in Expr.
+	Scope *symbol.Symbol
+	// Struct is the name of the struct, and Field the field that gets the value.
+	Struct string
+	Field  types.Param
+}
+
 // Context is a generic container for analysis state that flows through the semantic
 // analysis pipeline. It is parametrized over AST node types to provide type-safe
 // traversal of the parse tree.
@@ -118,6 +128,9 @@ type Context[AST antlr.ParserRuleContext] struct {
 	// VarReads collects reads that a post-pass checks once each top-level variable
 	// has its final type.
 	VarReads *[]VarRead
+	// FieldValues collects the values that a post-pass checks once each function has
+	// the channels that it reads.
+	FieldValues *[]FieldValue
 	// AST is the current AST node being analyzed.
 	AST AST
 	// TypeHint is the expected type from surrounding context for type inference.
@@ -381,6 +394,7 @@ func NewRoot[ASTNode antlr.ParserRuleContext](
 		FmtStrings:  make(parser.FmtStrings),
 		CallEdges:   &[]CallEdge{},
 		VarReads:    &[]VarRead{},
+		FieldValues: &[]FieldValue{},
 		AST:         ast,
 	}
 }
@@ -404,6 +418,7 @@ func (ctx Context[P]) Child[N antlr.ParserRuleContext](next N) Context[N] {
 		FmtStrings:          ctx.FmtStrings,
 		CallEdges:           ctx.CallEdges,
 		VarReads:            ctx.VarReads,
+		FieldValues:         ctx.FieldValues,
 		AST:                 next,
 		TypeHint:            ctx.TypeHint,
 		InTypeInferenceMode: ctx.InTypeInferenceMode,

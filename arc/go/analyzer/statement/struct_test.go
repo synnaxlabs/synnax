@@ -127,7 +127,6 @@ tank_a.pt > tank_a.limit -> out`)
 		},
 		Entry("a calculation", "2 * 150"),
 		Entry("a top-level variable", "base"),
-		Entry("a calculation that reads a channel", "b_pt * 2"),
 		Entry("a call of a function", "f32(len(\"abc\"))"),
 	)
 
@@ -148,7 +147,6 @@ tank_a.pt > tank_a.limit -> out`)
 		Entry("a calculation", "2 * 150"),
 		Entry("a local variable", "y"),
 		Entry("a top-level variable", "base"),
-		Entry("a calculation that reads a channel", "b_pt * 2"),
 		Entry("a call of a function", "f32(len(\"abc\"))"),
 	)
 
@@ -283,7 +281,7 @@ tank_a.pt > tank_a.limit -> out`)
 		Entry(
 			"a channel for a value field",
 			`tank_a := tank{log = a_log, pt = a_pt, limit = b_pt}`,
-			"field 'limit' of struct 'tank' cannot be a channel",
+			"field 'limit' of struct 'tank' has the type f32, which cannot follow a channel",
 		),
 		Entry(
 			"a channel of another type for a chan field",

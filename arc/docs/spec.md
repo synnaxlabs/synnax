@@ -834,8 +834,10 @@ start_b => b_run
 - A function can give a value field of its parameter a new value. This changes only the
   copy of the function, never the struct of the caller. In a parameter of a stage or a
   sequence, a value field can only be read.
-- In a struct variable, a value field takes each value that a `:=` variable of its type
-  takes there, such as `limit = base * 2`, but not a bare channel.
+- In a struct variable, a value field takes a value such as `limit = base * 2`. In a
+  function, a value that reads a channel, such as `limit = a_pt`, reads it one time. In
+  each other place, a value field cannot follow a channel, also not with a new value.
+  For that, declare a `chan` field.
 - A struct value gives each field one time, by name, and its `{` touches the struct
   name. It is the whole value of a `:=` variable or the argument for a struct parameter.
 - A function, a stage, and a sequence can take a struct parameter, such as `t tank` or
