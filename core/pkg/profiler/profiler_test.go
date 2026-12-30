@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/gomega"
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/synnax/pkg/profiler"
+	httptestutil "github.com/synnaxlabs/x/http/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap/zapcore"
@@ -59,10 +60,8 @@ var _ = Describe("Server", func() {
 	get := func(ctx context.Context, url string) int {
 		GinkgoHelper()
 		req := MustSucceed(http.NewRequestWithContext(ctx, http.MethodGet, url, nil))
-		client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
-		res := MustSucceed(client.Do(req))
-		Expect(res.Body.Close()).To(Succeed())
-		return res.StatusCode
+		tr := &http.Transport{DisableKeepAlives: true}
+		return MustSucceed(httptestutil.Send(tr.RoundTrip, req)).StatusCode
 	}
 
 	DescribeTable("Should serve the profiles but not the arguments of the process",
