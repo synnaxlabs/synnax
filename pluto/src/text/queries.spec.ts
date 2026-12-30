@@ -81,6 +81,19 @@ describe("queries", () => {
       expect(created).toMatchObject({ size: 48, weight: 700 });
     });
 
+    it("should create a style without the spaces at the ends of its name", async () => {
+      const { result } = renderHook(() => Text.useCreateForm({ query: null }), {
+        wrapper,
+      });
+      const name = uniqueName("style");
+      act(() => result.current.form.set(Text.createFormPath.name, ` ${name} `));
+      await act(async () => {
+        await result.current.saveAsync();
+      });
+      const created = await remote.textStyles.retrieve({});
+      expect(created.map((s) => s.name)).toContain(name);
+    });
+
     it("should refuse a blank name", async () => {
       const { result } = renderHook(() => Text.useCreateForm({ query: null }), {
         wrapper,
