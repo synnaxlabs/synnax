@@ -12,12 +12,13 @@ import { Access } from "@synnaxlabs/pluto";
 
 import { ContextMenu } from "@/platform/context-menu";
 import { CreateFromSelectionItem } from "@/platform/group/CreateFromSelectionItem";
+import { Impact } from "@/platform/impact";
 import { Tree } from "@/platform/tree";
 
 /** The menu for a tree selection of more than one resource type. */
 export const SelectionContextMenu: Tree.ContextMenu = (props) => {
   const {
-    selection: { ids },
+    selection: { ids, top },
     state,
   } = props;
   const hasUpdatePermission = Access.useUpdateGranted(ids);
@@ -30,6 +31,7 @@ export const SelectionContextMenu: Tree.ContextMenu = (props) => {
       {hasUpdatePermission && groupable && (
         <>
           <CreateFromSelectionItem {...props} />
+          <Impact.MoveToTierItem ids={top} />
           <Menu.Divider />
         </>
       )}

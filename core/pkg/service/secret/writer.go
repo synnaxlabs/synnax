@@ -29,6 +29,7 @@ type Writer struct {
 	aead       cipher.AEAD
 	table      *gorp.Table[Key, *Secret]
 	named      group.NamedTable[Key, *Secret]
+	handled    group.HandledTable[Key, *Secret]
 	now        func() telem.TimeStamp
 	dispatcher actions.Dispatcher[Key, Action]
 }
@@ -54,6 +55,11 @@ func (w Writer) WithRenameIfTaken(rename bool) Writer {
 // validate.ErrValidation when a secret with the key or the name exists. The commit
 // carries a create action that holds the secret without its value.
 func (w Writer) Create(ctx context.Context, s *Secret, value []byte) error {
+	if s.Variant != nil {
+		if err := w.handled.Take(ctx, w.tx, s); err != nil {
+			return err
+		}
+	}
 	if err := validateSecret(*s, value); err != nil {
 		return err
 	}

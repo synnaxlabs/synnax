@@ -367,9 +367,7 @@ describe("useModal", () => {
 
     it("should preselect the longest key when no preset fits", async () => {
       const { client } = await openCreate(TimeSpan.days(7));
-      await screen.findByText(
-        "The key works for 7d, the longest that the Core allows.",
-      );
+      await screen.findByText("The key works for 7d, the longest that the Core allows");
       expect(screen.queryByText("30 days")).toBeNull();
       expect(await create(client)).toEqual({ type: "longest" });
     });

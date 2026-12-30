@@ -20,8 +20,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/write"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
-	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/validate"
 )
 
 // slotPrefix returns the prefix of the names of the channels that a deploy makes for
@@ -31,10 +29,8 @@ func (s *Service[R, W, PR, PW]) slotPrefix(
 	snap gorp.Snapshot,
 	key *uuid.UUID,
 ) (func(i int) string, error) {
-	if key == nil {
-		return nil, validate.PathedError(
-			errors.Wrap(validate.ErrValidation, "choose a device"), "device",
-		)
+	if err := config.CheckChosen(key, "device"); err != nil {
+		return nil, err
 	}
 	name, err := s.deviceName(ctx, snap, *key)
 	if err != nil {

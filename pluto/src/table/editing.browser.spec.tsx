@@ -14,8 +14,8 @@ import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { computed, renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
 import { clickInPage, fireDragEvent } from "@synnaxlabs/lyra/testutil";
-import { box, DataType, type dimensions, id } from "@synnaxlabs/x";
-import { assertDefined, expectAlways } from "@synnaxlabs/x/testutil";
+import { box, color as xcolor, DataType, type dimensions, id } from "@synnaxlabs/x";
+import { assertDefined, expectAlways, uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent } from "@testing-library/react";
 import { type ReactElement, Suspense, useEffect, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -76,6 +76,8 @@ interface SetupOptions extends Partial<Table.TableProps> {
   items?: Haul.Item[];
   /** The channel of b1. */
   channel?: channel.Key;
+  /** Takes the place of the text in a1. */
+  a1?: Table.Cell.Config;
   /** Takes the place of the readout in b1. Its channels then hold no value. */
   b1?: Table.Cell.Config;
   /** The value of the channel. Every readout then shows it. */
@@ -92,6 +94,7 @@ const setup = async ({
   start = [],
   items = READOUT,
   channel = 0,
+  a1,
   b1,
   reading,
   count = 3,
@@ -106,7 +109,11 @@ const setup = async ({
       key: `r${row}`,
       size: 40,
       cells: [
-        { key: `a${row}`, config: { variant: "text", value: `text ${row}` } },
+        {
+          key: `a${row}`,
+          config:
+            row === 1 && a1 != null ? a1 : { variant: "text", value: `text ${row}` },
+        },
         {
           key: `b${row}`,
           config:
@@ -305,11 +312,17 @@ describe("Table editing", () => {
   });
 
   describe("keys", () => {
+    const { textStyle } = Table.Cell.defaultConfig("text");
+    const label = textStyle.type === "named" ? textStyle.key : null;
+
+    // The weight of each text, or the key of its style.
     const weights = async (stored: (cell: string) => Promise<table.Cell>) =>
       await Promise.all(
         ["a1", "a2"].map(async (key) => {
           const { config } = await stored(key);
-          return config.variant === "text" ? config.weight : null;
+          if (config.variant !== "text") return null;
+          const { textStyle } = config;
+          return textStyle.type === "fixed" ? textStyle.weight : textStyle.key;
         }),
       );
 
@@ -317,12 +330,39 @@ describe("Table editing", () => {
       const { stored } = await setup();
       await clickInPage(cellOf("a1"));
       await userEvent.keyboard("{Control>}b{/Control}");
-      await expect.poll(async () => await weights(stored)).toEqual([600, 400]);
+      await expect.poll(async () => await weights(stored)).toEqual([600, label]);
       fireEvent.click(cellOf("a2"), { shiftKey: true });
       await userEvent.keyboard("{Control>}b{/Control}");
       await expect.poll(async () => await weights(stored)).toEqual([600, 600]);
       await userEvent.keyboard("{Control>}b{/Control}");
       await expect.poll(async () => await weights(stored)).toEqual([400, 400]);
+    });
+
+    it("should keep the size and the color of the style when text becomes bold", async () => {
+      const color = { type: "fixed", value: xcolor.construct("#ff0000") } as const;
+      const style = await client.textStyles.create({
+        name: uniqueName("style"),
+        size: 23,
+        weight: 400,
+        color,
+      });
+      const { stored } = await setup({
+        a1: {
+          ...Table.Cell.defaultConfig("text"),
+          value: "Tank",
+          textStyle: { type: "named", key: style.key },
+        },
+      });
+      await clickInPage(cellOf("a1"));
+      await userEvent.keyboard("{Control>}b{/Control}");
+      await expect
+        .poll(async () => (await stored("a1")).config)
+        .toEqual({
+          variant: "text",
+          value: "Tank",
+          textStyle: { type: "fixed", size: 23, weight: 600 },
+          textColor: color,
+        });
     });
 
     const textOf = async (
@@ -433,7 +473,7 @@ describe("Table editing", () => {
       await userEvent.keyboard("{Control>}b{/Control}");
       fireEvent.click(cellOf("a1"), { shiftKey: true });
       await userEvent.keyboard("{Control>}b{/Control}");
-      await expect.poll(async () => await weights(stored)).toEqual([600, 400]);
+      await expect.poll(async () => await weights(stored)).toEqual([600, label]);
       expect(await stored("b1")).toEqual(before);
     });
   });
@@ -1003,6 +1043,29 @@ describe("Table editing", () => {
         ]);
       expect(onSelectionChange).toHaveBeenLastCalledWith(["b2", "b3"]);
       expect(previews()).toHaveLength(0);
+    });
+
+    it("should fill a merged cell and select all of it", async () => {
+      const { channels, items } = await createChannels("_a");
+      const { onSelectionChange, retrieve } = await setup({
+        items,
+        confirmLosses: allow(),
+      });
+      const t = await retrieve();
+      const row = ["a2", "b2"];
+      await client.tables.dispatch(t.key, Table.Merge.merge(t, row));
+      const widthOf = (el: Element) => box.width(box.construct(el));
+      const width = widthOf(cellOf("a2")) + widthOf(cellOf("b2"));
+      await expect
+        .poll(() => widthOf(get("#a2 > .pluto-table__cell--content")))
+        .toBeCloseTo(width, 0);
+      startDrag();
+      fireDragEvent(cellOf("a2"), "drop", dragOver(cellOf("a2")));
+      await expect
+        .poll(async () => (await retrieve()).rows[1].cells[0].config)
+        .toMatchObject({ variant: "readout", channel: channels[0].key });
+      expect(onSelectionChange).toHaveBeenLastCalledWith(row);
+      expect(Table.Merge.mergesOf(await retrieve()).get("a2")?.cells).toEqual(row);
     });
 
     it("should add a row below the table, with the name of the channel", async () => {
