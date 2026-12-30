@@ -1478,6 +1478,7 @@ var _ = Describe("Layer", func() {
 			pwd := string(MustSucceed(os.ReadFile(filepath.Clean(file))))
 			Expect(len(pwd)).To(BeNumerically(">=", 26))
 			Expect(logIn(ctx, l, pwd)).To(Succeed())
+			Expect(l.RootPasswordGenerated).To(BeTrue())
 			Expect(l.Close(ctx)).To(Succeed())
 		})
 		It("Should keep the password on a later start and not rewrite the file", func(
@@ -1487,6 +1488,7 @@ var _ = Describe("Layer", func() {
 			pwd := MustSucceed(os.ReadFile(filepath.Clean(file)))
 			Expect(os.Remove(file)).To(Succeed())
 			l := open(ctx)
+			Expect(l.RootPasswordGenerated).To(BeFalse())
 			Expect(file).ToNot(BeAnExistingFile())
 			Expect(logIn(ctx, l, string(pwd))).To(Succeed())
 			Expect(l.Close(ctx)).To(Succeed())
