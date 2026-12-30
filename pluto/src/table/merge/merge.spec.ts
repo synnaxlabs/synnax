@@ -711,6 +711,20 @@ describe("merged cells", () => {
       expect(cellOf(edit(BOXED, move(from, 4)), key)?.borders).toEqual({});
     });
 
+    it("should leave none inside it, for a later unmerge or a move out", () => {
+      const next = edit(BOXED, move(0, 1));
+      const { left, right } = cellOf(next, "A1")?.borders ?? {};
+      expect([left, right]).toEqual([undefined, undefined]);
+      const out = edit(next, Move.actionsOf(next, "x", { indices: [1], to: 4 }));
+      expect(cellOf(out, "A1")?.borders).toEqual({});
+    });
+
+    it("should show a line that it hid on a cell that moves out", () => {
+      const t = structuredClone(PLAIN);
+      t.rows[0].cells[1].borders = { left: LINE };
+      expect(cellOf(edit(t, move(1, 4)), "B1")?.borders).toEqual({ left: LINE });
+    });
+
     it("should not show a line from inside it", () => {
       const t = structuredClone(PLAIN);
       t.rows[0].cells[1].borders = { left: LINE };

@@ -35,7 +35,7 @@ interface Outcome {
 
 /** A merged cell from before an edit, with the cells that are still in it. */
 interface Kept {
-  mark: string;
+  merged: Merged;
   cells: string[];
   outline: Outline;
 }
@@ -83,13 +83,24 @@ const outlineOf = (places: Place[]): Outline => {
   });
 };
 
-// draw returns the actions that give the cells at each side of a block its line.
-const draw = (places: Place[], block: Block, outline: Outline): table.Action[] =>
-  outline.flatMap(([side, line]) =>
-    places.flatMap((place) =>
-      isAt(side, place, block) ? setCellLine(place.row, place.cell, side, line) : [],
-    ),
-  );
+// reline returns the actions that give the lines of a merged cell to the cells at its
+// sides, and take them from its cells that were at one. With no block, none of the
+// places is in it any more.
+const reline = (
+  { merged, outline }: Kept,
+  before: ReadonlyMap<string, Place>,
+  places: Place[],
+  block?: Block,
+): table.Action[] =>
+  places.flatMap((place) => {
+    const { row, cell } = place;
+    const old = merged.cells.includes(cell.key) ? before.get(cell.key) : undefined;
+    return outline.flatMap(([side, line]) => {
+      if (block != null && isAt(side, place, block))
+        return setCellLine(row, cell, side, line);
+      return old != null && isAt(side, old, merged) ? setCellLine(row, cell, side) : [];
+    });
+  });
 
 const isErasedBy = (actions: table.Action[], { cells }: Merged): boolean =>
   actions.some(
@@ -123,21 +134,10 @@ const resolve = (t: table.Table, actions: table.Action[]): Outcome => {
       ...place,
       cell: placesAfter.get(place.cell.key)?.cell ?? place.cell,
     }));
-    const outline = outlineOf(before);
-    kept.push({
-      mark: merged.mark,
-      cells: staying.map(({ cell }) => cell.key),
-      outline,
-    });
-    // The lines belong to the merged cell, so a cell that leaves does not take them.
-    const gone = new Set(leaving.map(({ cell }) => cell.key));
-    changes.push(
-      ...draw(
-        before.filter(({ cell }) => gone.has(cell.key)),
-        merged,
-        outline.map(([side]) => [side]),
-      ),
-    );
+    const cells = staying.map(({ cell }) => cell.key);
+    const each = { merged, cells, outline: outlineOf(before) };
+    kept.push(each);
+    changes.push(...reline(each, placesBefore, leaving));
     const [first] = staying.toSorted((a, b) => a.y - b.y || a.x - b.x);
     const [key] = merged.cells;
     if (first.cell.key === key || !Cell.isEmpty(first.cell.config)) continue;
@@ -154,9 +154,11 @@ const resolve = (t: table.Table, actions: table.Action[]): Outcome => {
   const left = after(edited, changes);
   const ready = placesOf(left);
   let cuts = false;
-  for (const { mark, cells, outline } of kept) {
-    const places = cells.flatMap((key) => ready.get(key) ?? []);
-    const inside = placesIn(left, boundsOf(places));
+  for (const each of kept) {
+    const { mark } = each.merged;
+    const places = each.cells.flatMap((key) => ready.get(key) ?? []);
+    const block = boundsOf(places);
+    const inside = placesIn(left, block);
     const isWhole = inside.every(
       ({ cell }, i) =>
         (cell.merge == null || cell.merge === mark) &&
@@ -167,7 +169,7 @@ const resolve = (t: table.Table, actions: table.Action[]): Outcome => {
       ...(isWhole && inside.length > 1
         ? inside.flatMap(({ row, cell }) => setCellMerge(row, cell, mark))
         : unmark(places)),
-      ...(isWhole ? draw(inside, boundsOf(inside), outline) : []),
+      ...(isWhole ? reline(each, placesBefore, inside, block) : []),
     );
   }
   return { actions: [...actions, ...changes], cuts };
