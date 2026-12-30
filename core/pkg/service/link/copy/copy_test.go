@@ -992,18 +992,18 @@ var _ = Describe("Copy", func() {
 			t := here.newTask(ctx, "Copy", everything())
 			DeferCleanup(here.start(ctx, t))
 			here.arrive(ctx, other, keys, 1)
-			// dial makes line dial address.
-			dial := func(address string) {
+			// dial makes line dial the address of route.
+			dial := func(route link.DialRoute) {
 				GinkgoHelper()
 				Expect(here.DB.WithTx(ctx, func(tx gorp.Tx) error {
 					return here.Link.NewWriter(tx).Apply(ctx, line, link.NewSetAction(
 						link.SetPayload{
-							Path: []string{"route", "address"}, Value: address,
+							Path: []string{"route", "address"}, Value: route.Address,
 						},
 					))
 				})).To(Succeed())
 			}
-			addressOf := func(key link.Key) string {
+			routeOf := func(key link.Key) link.DialRoute {
 				GinkgoHelper()
 				var l link.Link
 				Expect(here.Link.NewRetrieve().
@@ -1012,10 +1012,10 @@ var _ = Describe("Copy", func() {
 					Exec(ctx, here.DB)).To(Succeed())
 				route, ok := l.Route.Variant.(link.DialRoute)
 				Expect(ok).To(BeTrue())
-				return string(route.Address)
+				return route
 			}
-			address := addressOf(line)
-			dial(addressOf(here.LinkDown(ctx, "Core C")))
+			route := routeOf(line)
+			dial(routeOf(here.LinkDown(ctx, "Core C")))
 			Eventually(here.statusOf).WithArguments(ctx, t).
 				WithTimeout(20 * time.Second).
 				Should(notConnected("Core B"))
@@ -1027,7 +1027,7 @@ var _ = Describe("Copy", func() {
 			By("Copying a channel of that time once the link is back")
 			added := here.channels(ctx, nil, "p_02")
 			here.store(ctx, added, 2)
-			dial(address)
+			dial(route)
 			here.arrive(ctx, other, added, 2)
 		})
 	})
