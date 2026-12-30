@@ -321,6 +321,22 @@ class TestPowerShell:
         assert result.returncode != 0
         assert "SHA-256" in result.stderr
 
+    @pytest.mark.parametrize(
+        ("version", "file"),
+        [
+            ("2.57.0.windows.1", "Git-2.57.0-64-bit.exe"),
+            ("2.56.1.windows.2", "Git-2.56.1.2-64-bit.exe"),
+            ("2.56.1.windows.10", "Git-2.56.1.10-64-bit.exe"),
+        ],
+    )
+    def test_should_name_the_git_installer_as_its_release_does(
+        self, tmp_path: Path, version: str, file: str
+    ) -> None:
+        block = section(IMAGE, r"^function Get-GitFile.*?^\}")
+        result = powershell(tmp_path, f"{block}\nGet-GitFile '{version}'")
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.strip() == file
+
     def download_core(
         self, tmp_path: Path, version: str, sha256: str | None = None
     ) -> tuple[subprocess.CompletedProcess[str], bool]:

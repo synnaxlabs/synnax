@@ -54,7 +54,7 @@ locals {
   region = "us-east-1"
   name   = "synnax-runner-windows"
   bazel  = trimspace(file("${path.module}/../../.bazelversion"))
-  component = yamlencode({
+  data = yamlencode({
     schemaVersion = "1.0"
     phases = [
       {
@@ -84,9 +84,34 @@ locals {
       },
     ]
   })
-  # A version of a component or a recipe cannot change, so each new content gets a new
-  # one. A version part must be less than 2^30.
-  version = "1.0.${parseint(substr(sha256(local.component), 0, 7), 16)}"
+  # Every input of the component and of the recipe. A version of either cannot change, so
+  # each version is a hash of all the inputs. A version part must be less than 2^30.
+  component = {
+    platform              = "Windows"
+    supported_os_versions = ["Microsoft Windows Server 2025"]
+    data                  = local.data
+  }
+  recipe = {
+    component = local.component_version
+    parent_image = join(":", [
+      "arn:aws:imagebuilder", local.region,
+      "aws:image/windows-server-2025-english-full-base-x86/x.x.x",
+    ])
+    device_name = "/dev/sda1"
+    # A launch can make the disk larger. A snapshot costs only the blocks written.
+    ebs = {
+      volume_size           = 60
+      volume_type           = "gp3"
+      encrypted             = true
+      delete_on_termination = true
+    }
+  }
+  component_version = join(".", [
+    "1.0", parseint(substr(sha256(jsonencode(local.component)), 0, 7), 16),
+  ])
+  recipe_version = join(".", [
+    "1.0", parseint(substr(sha256(jsonencode(local.recipe)), 0, 7), 16),
+  ])
 }
 
 data "aws_vpc" "default" {
@@ -160,33 +185,29 @@ resource "aws_iam_instance_profile" "build" {
 
 resource "aws_imagebuilder_component" "windows" {
   name                  = local.name
-  version               = local.version
-  platform              = "Windows"
-  supported_os_versions = ["Microsoft Windows Server 2025"]
-  data                  = local.component
+  version               = local.component_version
+  platform              = local.component.platform
+  supported_os_versions = local.component.supported_os_versions
+  data                  = local.component.data
   lifecycle {
     create_before_destroy = true
   }
 }
 
 resource "aws_imagebuilder_image_recipe" "windows" {
-  name    = local.name
-  version = local.version
-  parent_image = join(":", [
-    "arn:aws:imagebuilder", local.region,
-    "aws:image/windows-server-2025-english-full-base-x86/x.x.x",
-  ])
+  name         = local.name
+  version      = local.recipe_version
+  parent_image = local.recipe.parent_image
   component {
     component_arn = aws_imagebuilder_component.windows.arn
   }
-  # A launch can make the disk larger. A snapshot costs only the blocks written.
   block_device_mapping {
-    device_name = "/dev/sda1"
+    device_name = local.recipe.device_name
     ebs {
-      volume_size           = 60
-      volume_type           = "gp3"
-      encrypted             = true
-      delete_on_termination = true
+      volume_size           = local.recipe.ebs.volume_size
+      volume_type           = local.recipe.ebs.volume_type
+      encrypted             = local.recipe.ebs.encrypted
+      delete_on_termination = local.recipe.ebs.delete_on_termination
     }
   }
   lifecycle {

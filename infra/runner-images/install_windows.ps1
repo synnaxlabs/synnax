@@ -29,7 +29,7 @@ $PythonSha256 = 'fe13ff24929b14629d05df373260205465162c847e940ecd00afe7a30b18240
 $ZstdVersion = '1.6.0'
 $ZstdSha256 = 'd1b4337932739f4dca65c9e98517d1dc6724d6f378dfff2ebb0ead81b9e6d4f2'
 # Includes Git LFS.
-$GitVersion = '2.56.1.2'
+$GitVersion = '2.56.1.windows.2'
 $GitSha256 = '4666c08263a3d9e2b2631cc27a4b4b4fac67ce9815470b8fe10219dc09bd8b1f'
 $GhVersion = '2.108.0'
 $GhSha256 = '1b2c948f86d2735862ba60198e206139b8e1ddfe26e88f14d8278da8495dfa5c'
@@ -52,6 +52,13 @@ function Get-Download($Url, $Sha256) {
     $file
 }
 
+# Returns the name of the Git installer. It leaves out the `.windows.1` of the first
+# build of a version, and shortens the `.windows.2` of the second to `.2`.
+function Get-GitFile($Version) {
+    $short = $Version -replace '\.windows\.1$' -replace '\.windows\.', '.'
+    "Git-$short-64-bit.exe"
+}
+
 function Install-Program($File, [string[]]$Arguments) {
     $code = (Start-Process $File -ArgumentList $Arguments -Wait -PassThru).ExitCode
     # 3010 asks for a reboot, which is the next step of the image build.
@@ -64,11 +71,10 @@ $vs = Get-Download "$vsUrl/$VsRelease/$VsSha256/vs_BuildTools.exe" $VsSha256
 Install-Program $vs '--quiet', '--wait', '--norestart', '--nocache', `
     '--add', 'Microsoft.VisualStudio.Workload.VCTools', '--includeRecommended'
 
-$gitTag = $GitVersion -replace '\.(\d+)$', '.windows.$1'
-$gitUrl = "$GitHub/git-for-windows/git/releases/download/v$gitTag"
-$git = Get-Download "$gitUrl/Git-$GitVersion-64-bit.exe" $GitSha256
-Install-Program $git '/VERYSILENT', '/NORESTART', '/SP-'
-foreach ($setting in @('core.longpaths', 'true'), @('safe.directory', '*')) {
+$gitUrl = "$GitHub/git-for-windows/git/releases/download/v$GitVersion"
+$git = Get-Download "$gitUrl/$(Get-GitFile $GitVersion)" $GitSha256
+Install-Program $git '/VerySilent', '/NoRestart', '/SP-'
+foreach ($setting in @('core.longPaths', 'true'), @('safe.directory', '*')) {
     & "$env:ProgramFiles\Git\cmd\git.exe" config --system $setting[0] $setting[1]
     if ($LASTEXITCODE -ne 0) { throw "git config $setting failed" }
 }

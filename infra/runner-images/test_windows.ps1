@@ -50,7 +50,7 @@ int main() { std::println("compiled, process {}", GetCurrentProcessId()); }
     Set-Content (Join-Path $dir 'build.cmd') -Encoding ASCII -Value @"
 @call "$vs\VC\Auxiliary\Build\vcvars64.bat" > nul || exit /b 1
 @cd /d "$dir" || exit /b 1
-@cl /nologo /std:c++latest /EHsc /MT main.cpp > cl.log || (type cl.log & exit /b 1)
+@cl /std:c++latest /EHsc /MT main.cpp > cl.log || (type cl.log & exit /b 1)
 @main.exe
 "@
     cmd /c (Join-Path $dir 'build.cmd')
