@@ -37,7 +37,7 @@ import { OPCUA } from "@/feature/opcua";
 import { createPort, createPortRack } from "@/feature/serial/testutil";
 import { Sift } from "@/feature/sift";
 import { createServer } from "@/feature/tcp/testutil";
-import { createIdleLink } from "@/platform/core-link/testutil";
+import { createWaitingLink } from "@/platform/core-link/testutil";
 import { createFileRack } from "@/platform/file-browser/testutil";
 import {
   settleWrites,
@@ -362,15 +362,14 @@ describe("Notifications.useForward", () => {
   });
 
   it("should notify a link only on a problem, and on a warning only after 5 s", async () => {
+    const create = async (): Promise<resource.ID> =>
+      link.resourceID((await createWaitingLink(client, uniqueName("Central"))).key);
+    const [calm, slow, broken] = [await create(), await create(), await create()];
     vi.useFakeTimers({
       toFake: ["setTimeout", "clearTimeout"],
       shouldAdvanceTime: true,
     });
     await renderForward();
-    const create = async (): Promise<resource.ID> =>
-      link.resourceID((await createIdleLink(client, uniqueName("Central"))).key);
-    const [calm, slow, broken] = [await create(), await create(), await create()];
-    await settleWrites(client);
     const info = await writeStatus(client, calm, "info");
     const warning = await writeStatus(client, slow, "warning");
     const error = await writeStatus(client, broken, "error");

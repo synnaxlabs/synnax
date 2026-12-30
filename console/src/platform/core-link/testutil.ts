@@ -8,21 +8,49 @@
 // included in the file licenses/APL.txt.
 
 import type { link, secret, Synnax, user } from "@synnaxlabs/client";
+import { waitFor } from "@testing-library/react";
+
+const createSecret = async (client: Synnax, name: string): Promise<secret.Key> => {
+  const { key } = await client.secrets.create({
+    name: `${name} API key`,
+    source: "stored",
+    value: "key",
+  });
+  return key;
+};
 
 /** Creates a link that never connects, with a secret that deleteMade finds. */
 export const createIdleLink = async (
   client: Synnax,
   name: string,
-): Promise<link.Link> => {
-  const secret = await client.secrets.create({
-    name: `${name} API key`,
-    source: "stored",
-    value: "key",
-  });
-  return await client.links.create({
+): Promise<link.Link> =>
+  await client.links.create({
     name,
     route: { type: "dial", address: { host: "central.example.com" } },
-    secret: secret.key,
+    secret: await createSecret(client, name),
+  });
+
+/**
+ * Creates a link that waits for the other Core to connect, once it has its status. The
+ * Core writes that status only once, so a spec can write its own over it.
+ */
+export const createWaitingLink = async (
+  client: Synnax,
+  name: string,
+): Promise<link.Link> => {
+  const [role] = await client.access.roles.retrieve({
+    where: { name: { eq: "Viewer" } },
+  });
+  const { key: user } = await client.users.create({ name, role: role.key });
+  const { key } = await client.links.create({
+    name,
+    route: { type: "answer", user },
+    secret: await createSecret(client, name),
+  });
+  return await waitFor(async () => {
+    const created = await client.links.retrieve({ key, includeStatus: true });
+    if (created.status == null) throw new Error(`link ${name} has no status yet`);
+    return created;
   });
 };
 
