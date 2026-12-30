@@ -887,6 +887,15 @@ func cppDefaultValue(cppType, underlyingPrimitive string) string {
 	if strings.Contains(cppType, "::telem::TimeRange") {
 		return "x::telem::TimeRange{}"
 	}
+	if strings.Contains(cppType, "::telem::Rate") {
+		return "x::telem::Rate(0)"
+	}
+	if strings.Contains(cppType, "::telem::Size") {
+		return "x::telem::Size(0)"
+	}
+	if strings.Contains(cppType, "::telem::Alignment") {
+		return "x::telem::Alignment(0)"
+	}
 
 	if v := primitiveDefaultValue(underlyingPrimitive); v != "" {
 		return v
