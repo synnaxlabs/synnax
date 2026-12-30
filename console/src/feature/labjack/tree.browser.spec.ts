@@ -175,7 +175,7 @@ describe("LabJack device tree item", async () => {
       rootID: Device.SCOPE_RESOURCE_ID,
       parentID: { type: "rack", key: String(rack.key) },
     });
-    expect(await screen.findByText("Group selection")).toBeTruthy();
+    expect(await screen.findByText("Move to new folder")).toBeTruthy();
   });
 
   it("should list a device in its group", async () => {

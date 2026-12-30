@@ -313,6 +313,10 @@
       "types": "./dist/unique/unique.d.ts",
       "default": "./dist/unique/unique.js"
     },
+    "./unit": {
+      "types": "./dist/unit/external.d.ts",
+      "default": "./dist/unit/external.js"
+    },
     "./url": {
       "types": "./dist/url/url.d.ts",
       "default": "./dist/url/url.js"
@@ -586,6 +590,10 @@
       "./unique": {
         "types": "./dist/unique/unique.d.ts",
         "default": "./dist/unique/unique.js"
+      },
+      "./unit": {
+        "types": "./dist/unit/external.d.ts",
+        "default": "./dist/unit/external.js"
       },
       "./url": {
         "types": "./dist/url/url.d.ts",

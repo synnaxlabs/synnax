@@ -96,7 +96,7 @@ export const createStatusTreeItem = <R extends StatusRecord>({
       ? undefined
       : Tree.createUseRename({ useUpdate: useRename, resourceID, convertKey: String });
   const useRenameOrNull = useRenameResource ?? (() => null);
-  const renamable = useRenameResource != null;
+  const renameable = useRenameResource != null;
 
   const TreeContextMenu: Tree.ContextMenu = (props) => {
     const {
@@ -173,7 +173,7 @@ export const createStatusTreeItem = <R extends StatusRecord>({
         connectionless={connectionless}
         location={data == null ? "" : location.value(data)}
         locationFormat={location.format}
-        renamable={renamable}
+        renameable={renameable}
       />
     );
   };

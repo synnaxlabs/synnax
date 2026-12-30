@@ -115,6 +115,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task/move"
 	"github.com/synnaxlabs/synnax/pkg/service/task/provision"
 	"github.com/synnaxlabs/synnax/pkg/service/tcp"
+	"github.com/synnaxlabs/synnax/pkg/service/text"
 	"github.com/synnaxlabs/synnax/pkg/service/udp"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/synnax/pkg/service/video"
@@ -396,7 +397,9 @@ type Layer struct {
 	// Enumeration stores enumerations.
 	Enumeration *enumeration.Service
 	// Scale stores the scales of sensors.
-	Scale  *scale.Service
+	Scale *scale.Service
+	// Text stores text styles.
+	Text   *text.Service
 	Rack   *rack.Service
 	Task   *task.Service
 	Device *device.Service
@@ -767,6 +770,12 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.Scale) {
 		return nil, err
 	}
+	if l.Text, err = text.OpenService(ctx, text.ServiceConfig{
+		Instrumentation: cfg.Child("text"),
+		DB:              cfg.Distribution.DB,
+	}); !ok(err, l.Text) {
+		return nil, err
+	}
 	if l.Status, err = status.OpenService(
 		ctx,
 		status.ServiceConfig{
@@ -1046,6 +1055,27 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			Name:     "sy_scale_action_set",
 			Actions:  l.Scale.Actions(),
 			Resource: scale.ResourceID,
+		},
+	); !ok(err, nil) {
+		return nil, err
+	}
+	if err = l.Signals.PublishTable(
+		ctx,
+		signals.TableConfig[text.Key, *text.Style]{
+			SetName:    "sy_text_style_set",
+			DeleteName: "sy_text_style_delete",
+			Changes:    l.Text.Changes,
+			Resource:   text.ResourceID,
+		},
+	); !ok(err, nil) {
+		return nil, err
+	}
+	if err = l.Signals.PublishActions(
+		ctx,
+		signals.ActionConfig[text.Key, text.Action]{
+			Name:     "sy_text_style_action_set",
+			Actions:  l.Text.Actions(),
+			Resource: text.ResourceID,
 		},
 	); !ok(err, nil) {
 		return nil, err
@@ -1976,6 +2006,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			resource.TypeStatus:          l.Status.Resources(),
 			resource.TypeTable:           l.Table.Resources(),
 			resource.TypeTCPServer:       l.TCP.Servers.Resources(),
+			resource.TypeTextStyle:       l.Text.Resources(),
 			resource.TypeTask:            l.Task.Resources(),
 			resource.TypeUDPSocket:       l.UDP.Sockets.Resources(),
 			resource.TypeUser:            l.User.Resources(),
