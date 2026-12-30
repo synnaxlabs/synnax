@@ -16,6 +16,8 @@ mod keychain;
 #[cfg(target_os = "macos")]
 mod mouse;
 mod oidc;
+#[cfg(target_os = "macos")]
+mod relaunch;
 mod release;
 #[cfg(feature = "desktop")]
 mod supervisor;
@@ -94,6 +96,8 @@ fn main() {
     #[cfg(target_os = "linux")]
     let builder = builder.plugin(desktop::webkit::init());
     let builder = builder.plugin(tls_proxy::plugin(&proxy));
+    #[cfg(target_os = "macos")]
+    let mut relaunch = relaunch::Relaunch::default();
     builder
         .manage(oidc::Loopback::default())
         .manage(keychain::Lock::default())
@@ -155,11 +159,11 @@ fn main() {
         })
         .build(context)
         .expect("error while building tauri application")
-        .run(|_app, _event| {
+        .run(move |_app, _event| {
             #[cfg(feature = "desktop")]
-            match _event {
+            match &_event {
                 tauri::RunEvent::ExitRequested { code, api, .. } => {
-                    supervisor::commands::exit_requested(_app, code, &api);
+                    supervisor::commands::exit_requested(_app, *code, api);
                 }
                 // Windows ends a session with `Exit` and no `ExitRequested` first.
                 tauri::RunEvent::Exit => supervisor::commands::shutdown(_app),
@@ -168,6 +172,8 @@ fn main() {
                 tauri::RunEvent::Reopen { .. } => supervisor::commands::relaunched(_app),
                 _ => {}
             }
+            #[cfg(target_os = "macos")]
+            relaunch.handle(_app, &_event);
         });
 }
 
