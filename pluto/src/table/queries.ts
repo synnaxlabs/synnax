@@ -255,6 +255,10 @@ export const {
   useSingleDispatch: useSingleDispatchBase,
 } = Flux.createDispatch<table.Key, table.Table, table.Action>({
   domain: (client) => client.tables,
+  tooLarge: {
+    message: "Too many cells to change at once",
+    description: "Add or change fewer rows or columns at once.",
+  },
 });
 
 export const useSingleDispatch = Scope.bindHook(useSingleDispatchBase);

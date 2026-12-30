@@ -22,12 +22,6 @@ import (
 // Key uniquely identifies a Logix controller.
 type Key = versions.Key
 
-// Read binds a tag to the channel that holds its samples.
-type Read = versions.Read
-
-// Write binds a tag to the channel that commands it.
-type Write = versions.Write
-
 // StatusDetails identifies the controller and rack that a status pertains to.
 type StatusDetails = versions.StatusDetails
 

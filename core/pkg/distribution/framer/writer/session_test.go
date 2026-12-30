@@ -816,6 +816,18 @@ var _ = Describe("Session", func() {
 			commitStep("s", after(10), true),
 		),
 		Entry(
+			"a writer that only streams two groups lacks control of one, then ends one",
+			openStep(groupsConfig("w", 6, groupA)),
+			openStep(streamsOnly(groupsConfig("s", 5, groupA, groupB))),
+			refusedStep("s", 10, groupA, keyA, keyB),
+			closeStep("w"),
+			writeStep("s", 11, keyA, keyB),
+			commitStep("s", after(11), false),
+			endStep("s", true, keyA),
+			writeStep("s", 12, keyA, keyB),
+			commitStep("s", after(12), true),
+		),
+		Entry(
 			"a writer that only streams starts inside stored samples",
 			openStep(keysConfig("w", 5, groupA...)),
 			writeStep("w", 10, keyA),

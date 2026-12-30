@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/text"
 	"github.com/synnaxlabs/x/defaults"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -97,6 +98,7 @@ var _ = Describe("Writer in concurrent transactions", func() {
 				DB:    moveDB,
 				Group: groups,
 			}))
+			MustOpen(text.OpenService(ctx, text.ServiceConfig{DB: moveDB}))
 			plots = MustOpen(lineplot.OpenService(ctx, lineplot.ServiceConfig{
 				DB:      moveDB,
 				ImEx:    imex.NewService(),

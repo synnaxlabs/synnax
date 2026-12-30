@@ -14,11 +14,9 @@ import (
 	"encoding/json/v2"
 
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/arc/analyzer/units"
-	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/x/content"
-	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/unit"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -82,7 +80,7 @@ func (s *Service) CheckUnits(
 		return err
 	}
 	for _, u := range uses {
-		if sc := scales[u.Scale]; differ(u.Unit, sc.RawUnit) {
+		if sc := scales[u.Scale]; unit.Differ(u.Unit, sc.RawUnit) {
 			return validate.Errorf(
 				"%s is in %s, but its scale %q takes %s",
 				u.Name, u.Unit, sc.Name, sc.RawUnit,
@@ -109,40 +107,14 @@ func (s *Service) HashReferences[C any](
 	}
 }
 
-// CheckReferences returns the config.ServiceConfig.CheckReferences of a config of type
-// C, which calls CheckUnits. usesOf returns the uses by its enabled channels.
-func (s *Service) CheckReferences[C any](
+// CheckUnitsOf returns the config.ServiceConfig.CheckUnits of a config of type C, which
+// calls CheckUnits. usesOf returns the uses by its enabled channels.
+func (s *Service) CheckUnitsOf[C any](
 	usesOf func(*C) []Use,
 ) func(context.Context, gorp.Snapshot, *C) error {
 	return func(ctx context.Context, snap gorp.Snapshot, c *C) error {
 		return s.CheckUnits(ctx, snap, usesOf(c))
 	}
-}
-
-// portUnits holds the units of a port that package units does not know. No two of them
-// are the same unit.
-var portUnits = set.New(
-	"mV/V", "V/V", "Ω", "strain", "°C", "°F", "°R", "m/s²", "in/s²", "m/s", "in/s", "N",
-	"RPM", "rad/s", "°/s",
-)
-
-// differ reports whether a and b both name a unit, and not the same one.
-func differ(a, b string) bool {
-	ua, resolvedA := resolve(a)
-	ub, resolvedB := resolve(b)
-	if resolvedA && resolvedB {
-		return ua.Dimensions != ub.Dimensions || ua.Scale != ub.Scale
-	}
-	return a != b &&
-		(resolvedA || portUnits.Contains(a)) &&
-		(resolvedB || portUnits.Contains(b))
-}
-
-func resolve(name string) (*types.Unit, bool) {
-	if name == "°" {
-		name = "deg"
-	}
-	return units.Resolve(name)
 }
 
 func (s *Service) byKey(

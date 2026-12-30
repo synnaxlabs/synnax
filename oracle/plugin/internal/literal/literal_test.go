@@ -43,3 +43,15 @@ var _ = Describe("CppString", func() {
 		Entry("a unicode escape", "\u0085F", `"\u0085F"`),
 	)
 })
+
+var _ = Describe("TSString", func() {
+	DescribeTable("Should render a TypeScript literal that holds the string",
+		func(s, expected string) {
+			Expect(literal.TSString(s)).To(Equal(expected))
+		},
+		Entry("plain text", "task", `"task"`),
+		Entry("named escapes", "a\tb\"c\\d", `"a\tb\"c\\d"`),
+		Entry("printable text outside ASCII", "Ω·m²", `"Ω·m²"`),
+		Entry("a character above the basic plane", "\U0001F600", `"\uD83D\uDE00"`),
+	)
+})

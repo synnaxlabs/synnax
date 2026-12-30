@@ -22,6 +22,7 @@
 #include "client/cpp/testutil/testutil.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/defer/defer.h"
+#include "x/cpp/sync/list.h"
 #include "x/cpp/testutil/testutil.h"
 
 #include "driver/bypass/pipeline/factory.h"
@@ -586,6 +587,80 @@ TEST(Forwarder, GoesOnAfterFramesThatAreTooLongForTheCore) {
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(forwarder.dropped().total(), 5);
     ASSERT_EQ(stored_texts(*client, text, {base, base + x::telem::SECOND}), want);
+}
+
+/// @brief it should store the time groups of a frame that fit in a message, and drop
+/// and count only the group that does not fit alone, when the frame is too large for
+/// the Core to receive.
+TEST(Forwarder, StoresTheGroupsThatFitOfAFrameThatIsTooLongForTheCore) {
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    std::vector<synnax::channel::Channel> channels;
+    std::vector<synnax::channel::Key> keys;
+    std::vector<std::vector<synnax::channel::Key>> groups;
+    for (int i = 0; i < 4; i++) {
+        channels.push_back(create_stored_channel(*client, x::telem::STRING_T));
+        keys.push_back(channels.back().key);
+        groups.push_back({keys.back()});
+    }
+    const auto base = x::telem::Timestamp::now() - x::telem::MINUTE;
+    const auto warnings = std::make_shared<x::sync::List<std::string>>();
+    Forwarder forwarder(
+        std::make_shared<::driver::pipeline::SynnaxWriterFactory>(client),
+        {.channels = keys,
+         .subject = control::testutil::writer_subject(
+             {.key = "split", .name = "split"}
+         ),
+         .time_groups = groups},
+        {.warn =
+             [warnings](const std::string &message, const std::string &) {
+                 warnings->push_back(message);
+             },
+         .spool = open_temp_spool(),
+         .segment_header = fixed_header({
+             .cluster = x::uuid::create(),
+             .channels = keys,
+             .data_types = std::vector(4, x::telem::STRING_T),
+             .time_groups = {groups.begin(), groups.end()},
+         }),
+         .read_stored = read_stored(client),
+         .read_times = read_times(client)}
+    );
+    ASSERT_NIL(forwarder.opened());
+    // The second group is over the limit alone. The others are over it together.
+    const std::vector<size_t> sizes{12'000'000, 34'000'000, 12'000'000, 12'000'000};
+    x::telem::Frame fr;
+    for (size_t i = 0; i < sizes.size(); i++) {
+        std::string text;
+        text.resize(sizes[i], static_cast<char>('a' + i));
+        fr.emplace(keys[i], x::telem::Series(text));
+        fr.emplace_time(static_cast<std::uint32_t>(i), x::telem::Series(base));
+    }
+    ASSERT_NIL(forwarder.write(fr));
+    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
+        forwarder.dropped().refused,
+        1,
+        std::chrono::seconds(10),
+        std::chrono::milliseconds(5)
+    );
+    ASSERT_NIL(forwarder.close());
+    EXPECT_EQ(forwarder.dropped().total(), 1);
+    const auto shown = warnings->snapshot();
+    EXPECT_NE(std::ranges::find(shown, "The Core refused frames"), shown.end());
+    for (size_t i = 0; i < sizes.size(); i++) {
+        SCOPED_TRACE(i);
+        const auto texts = stored_texts(
+            *client,
+            channels[i],
+            {base, base + x::telem::SECOND}
+        );
+        if (i == 1) {
+            EXPECT_TRUE(texts.empty());
+            continue;
+        }
+        ASSERT_EQ(texts.size(), 1);
+        EXPECT_EQ(texts[0].size(), sizes[i]);
+        EXPECT_EQ(texts[0].front(), static_cast<char>('a' + i));
+    }
 }
 
 /// @brief two data channels in one time group, and frames of them that the specs below
