@@ -1949,6 +1949,32 @@ var _ = Describe("Read task", func() {
 		},
 	)
 
+	It("Should stop while the cluster is lost", func(ctx SpecContext) {
+		broker := MustSucceed(newFakeCluster(kfake.NumBrokers(1)))
+		DeferCleanup(broker.Close)
+		data := createChannel(ctx, telem.Float64T)
+		dev := createCluster(ctx, kafka.Properties{Brokers: broker.ListenAddrs()})
+		topic := uniqueTopic()
+		Expect(broker.CreateTopic(topic, 1, nil)).To(Succeed())
+		dt, t := configure(ctx, kafka.ReadConfig{
+			Device: new(dev.Key),
+			Topics: oneTopic(topic, stampedRecords(ctx, data)),
+		})
+		start(ctx, dt, t)
+		cutConnections(broker)
+		Eventually(func() string { return taskStatus(ctx, t).Message }).
+			WithTimeout(15 * time.Second).
+			Should(Equal("Lost connection to cluster"))
+		stopped := make(chan error, 1)
+		go func() {
+			stopped <- dt.Exec(
+				ctx, task.Command{Task: t.Key, Type: "stop", Key: "cmd-3"},
+			)
+		}()
+		Eventually(stopped).WithTimeout(15 * time.Second).Should(Receive(BeNil()))
+		Expect(taskStatus(ctx, t).Details.Running).To(BeFalse())
+	})
+
 	It("Should resume consuming without duplicates when the cluster comes back",
 		func(ctx SpecContext) {
 			broker := MustSucceed(newFakeCluster(kfake.NumBrokers(1)))
