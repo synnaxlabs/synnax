@@ -227,10 +227,9 @@ func (s *Service) Unlink(
 }
 
 // LogOut ends every session that logins through the account of a provider's logout
-// token
-// opened. The request needs no session, since the provider signed the token. It returns
-// a validation error when a check of the token fails, and it ends nothing for a token
-// that was used before.
+// token opened. The request needs no session, since the provider signed the token. It
+// returns a validation error when a check of the token fails, and it ends nothing for a
+// token that was used before.
 func (s *Service) LogOut(ctx context.Context, token string) error {
 	return s.oidc.LogOut(ctx, token, func(tx gorp.Tx, link oidc.LinkKey) error {
 		return s.auth.NewWriter(tx).RevokeCredential(ctx, link)

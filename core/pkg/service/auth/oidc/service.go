@@ -219,8 +219,7 @@ func (s *Service) read(p *provider) <-chan struct{} {
 // rereadLimit refuses a second read of the same URL within rereadInterval of one that
 // succeeded. go-oidc keeps the client of the discovery to read the signing keys, and it
 // reads them again for each token whose signature matches no key it has. Anyone can
-// send
-// such a token to [Service.LogOut].
+// send such a token to [Service.LogOut].
 type rereadLimit struct {
 	http.RoundTripper
 	mu  sync.Mutex

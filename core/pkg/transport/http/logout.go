@@ -23,8 +23,7 @@ const maxLogoutBody = 64 << 10
 // BackchannelLogout returns the handler of the requests that OpenID Connect
 // Back-Channel Logout 1.0 defines: a form with the logout token in a POST request. It
 // answers 200 when logOut succeeds. The standard sets 400 for each error, also one of
-// the
-// Core, so logOut must log its cause.
+// the Core, so logOut must log its cause.
 func BackchannelLogout(
 	logOut func(ctx context.Context, token string) error,
 ) http.Handler {
