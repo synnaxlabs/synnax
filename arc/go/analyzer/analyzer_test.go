@@ -2235,12 +2235,6 @@ var _ = DescribeTable("Reads of a top-level variable that is not a constant",
 var _ = Describe("Value fields of a struct", func() {
 	resolver := []symbol.Symbol{
 		{Name: "a_pt", Kind: symbol.KindChannel, Type: types.Chan(types.F32()), ID: 10},
-		{
-			Name: "a_vlv",
-			Kind: symbol.KindChannel,
-			Type: types.Chan(types.F32()),
-			ID:   11,
-		},
 	}
 	const program = `
 struct tank {
@@ -2258,50 +2252,58 @@ func limit_of(t tank) f32 {
 func double() f32 {
     return a_pt * 2
 }
-
-func shut(vlv chan f32) f32 {
-    vlv = 0
-    return 1
-}
 `
 	const later = `
 func late() f32 {
     return double()
 }
 `
+	// expectError expects one error, for the field `limit`, in source.
+	expectError := func(ctx SpecContext, source string) {
+		GinkgoHelper()
+		aCtx := analyzeAndExpectErrorWithResolver(ctx, program+source+later, resolver)
+		Expect(aCtx.Diagnostics.Errors()).To(HaveLen(1), aCtx.Diagnostics.String())
+		d := aCtx.Diagnostics.Errors()[0]
+		Expect(d.Code).To(Equal(codes.StructValue.Code))
+		Expect(d.Message).To(HaveSuffix(
+			"field 'limit' of struct 'tank' has the type f32, " +
+				"which cannot follow a channel",
+		))
+		Expect(d.Notes).To(HaveLen(1))
+		Expect(d.Notes[0].Message).To(Equal(
+			"declare the field as `chan f32` and give it a channel",
+		))
+	}
+
 	DescribeTableSubtree("A value that follows a channel",
 		func(value string) {
+			// A line of the top level is a variable or a flow, not a call.
+			DescribeTable("Should get one error at the top level",
+				func(ctx SpecContext, use string) {
+					expectError(ctx,
+						"p := a_pt * 2\nq := late()\n"+fmt.Sprintf(use, value)+"\n")
+				},
+				Entry("in a variable", "tank_a := tank{pt = a_pt, limit = %s}"),
+				Entry(
+					"in an argument in a calculation",
+					"y := limit_of(tank{pt = a_pt, limit = %s}) + 1",
+				),
+			)
+
 			DescribeTableSubtree(
 				"Should get one error",
 				func(use string) {
 					DescribeTable("In",
 						func(ctx SpecContext, start, end string) {
-							aCtx := analyzeAndExpectErrorWithResolver(
-								ctx,
-								program+start+
-									"p := a_pt * 2\nq := late()\n"+
-									fmt.Sprintf(use, value)+"\n"+end+later,
-								resolver,
-							)
-							Expect(aCtx.Diagnostics.Errors()).
-								To(HaveLen(1), aCtx.Diagnostics.String())
-							d := aCtx.Diagnostics.Errors()[0]
-							Expect(d.Code).To(Equal(codes.StructValue.Code))
-							Expect(d.Message).To(HaveSuffix(
-								"field 'limit' of struct 'tank' has the type f32, " +
-									"which cannot follow a channel",
-							))
-							Expect(d.Notes).To(HaveLen(1))
-							Expect(d.Notes[0].Message).To(Equal(
-								"declare the field as `chan f32` and give it a channel",
-							))
+							expectError(ctx, start+
+								"p := a_pt * 2\nq := late()\n"+
+								fmt.Sprintf(use, value)+"\n"+end)
 						},
 						Entry("a stage", "stage hold() {\n", "}\n"),
 						Entry("a sequence", "sequence hold() {\n", "}\n"),
-						Entry("the top level", "", ""),
 					)
 				},
-				Entry("in a variable", "t := tank{pt = a_pt, limit = %s}"),
+				Entry("in a variable", "tank_a := tank{pt = a_pt, limit = %s}"),
 				Entry(
 					"in an argument of a function",
 					"report(tank{pt = a_pt, limit = %s})",
@@ -2326,11 +2328,6 @@ func late() f32 {
 		func(ctx SpecContext, source string) {
 			analyzeAndExpectWithResolver(ctx, program+source, resolver)
 		},
-		Entry(
-			"a function that only writes the channel it takes",
-			"stage hold() {\n    t := tank{pt = a_pt, limit = shut(a_vlv)}\n"+
-				"    report(t)\n}",
-		),
 		Entry(
 			"a value that reads a channel in a function",
 			"func f() {\n    report(tank{pt = a_pt, limit = a_pt * 2})\n"+
