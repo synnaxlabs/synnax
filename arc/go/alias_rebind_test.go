@@ -65,11 +65,11 @@ var _ = Describe("Channel alias that a stage points at another channel", func() 
 		return written
 	}
 
-	DescribeTable("Should write to the new channel",
+	DescribeTable("Should make the lines of a stage take effect in order",
 		func(ctx SpecContext, source string, steps []uint32, a, b, c []uint8) {
 			Expect(run(ctx, source, steps...)).To(Equal([][]uint8{a, b, c}))
 		},
-		Entry("after the assignment", `
+		Entry("a write below the assignment", `
 			stage hold() {
 				o := a_out
 				o = b_out
@@ -77,15 +77,15 @@ var _ = Describe("Channel alias that a stage points at another channel", func() 
 			}
 			start_cmd => hold()`,
 			[]uint32{start}, nil, []uint8{2}, nil),
-		Entry("before the assignment", `
+		Entry("a write above the assignment", `
 			stage hold() {
 				o := a_out
 				2 -> o
 				o = b_out
 			}
 			start_cmd => hold()`,
-			[]uint32{start}, nil, []uint8{2}, nil),
-		Entry("after two assignments", `
+			[]uint32{start}, []uint8{2}, nil, nil),
+		Entry("a write below two assignments", `
 			stage hold() {
 				o := a_out
 				o = b_out
@@ -94,7 +94,7 @@ var _ = Describe("Channel alias that a stage points at another channel", func() 
 			}
 			start_cmd => hold()`,
 			[]uint32{start}, nil, nil, []uint8{2}),
-		Entry("of a variable of the sequence", `
+		Entry("an assignment to a variable of the sequence", `
 			sequence main() {
 				o := a_out
 				stage one {
@@ -108,7 +108,7 @@ var _ = Describe("Channel alias that a stage points at another channel", func() 
 			}
 			start_cmd => main()`,
 			[]uint32{start, again}, []uint8{1}, []uint8{2}, nil),
-		Entry("on each entry of the stage", `
+		Entry("each entry of the stage", `
 			sequence main() {
 				stage hold {
 					o := a_out
@@ -122,7 +122,7 @@ var _ = Describe("Channel alias that a stage points at another channel", func() 
 			}
 			start_cmd => main()`,
 			[]uint32{start, again, sensor}, nil, []uint8{2, 2}, nil),
-		Entry("in a body that a condition starts", `
+		Entry("a body that a condition starts", `
 			stage hold() {
 				o := a_out
 				1 -> o
@@ -133,7 +133,7 @@ var _ = Describe("Channel alias that a stage points at another channel", func() 
 			}
 			start_cmd => hold()`,
 			[]uint32{start, sensor}, []uint8{1}, []uint8{2}, nil),
-		Entry("in a body that runs with its stage", `
+		Entry("a write in a body above the assignment", `
 			stage hold() {
 				o := a_out
 				stage {
@@ -142,8 +142,8 @@ var _ = Describe("Channel alias that a stage points at another channel", func() 
 				o = b_out
 			}
 			start_cmd => hold()`,
-			[]uint32{start}, nil, []uint8{2}, nil),
-		Entry("before a body that runs with its stage and has the assignment", `
+			[]uint32{start}, []uint8{2}, nil, nil),
+		Entry("a write above a body that has the assignment", `
 			stage hold() {
 				o := a_out
 				2 -> o
@@ -152,8 +152,8 @@ var _ = Describe("Channel alias that a stage points at another channel", func() 
 				}
 			}
 			start_cmd => hold()`,
-			[]uint32{start}, nil, []uint8{2}, nil),
-		Entry("between two bodies that each have an assignment", `
+			[]uint32{start}, []uint8{2}, nil, nil),
+		Entry("two bodies that each have an assignment", `
 			stage hold() {
 				o := a_out
 				p := a_out
@@ -167,8 +167,8 @@ var _ = Describe("Channel alias that a stage points at another channel", func() 
 				}
 			}
 			start_cmd => hold()`,
-			[]uint32{start}, nil, []uint8{2}, []uint8{3}),
-		Entry("of a body that declares the alias", `
+			[]uint32{start}, []uint8{3}, []uint8{2}, nil),
+		Entry("a body that declares the alias", `
 			stage hold() {
 				stage {
 					o := a_out
@@ -177,8 +177,8 @@ var _ = Describe("Channel alias that a stage points at another channel", func() 
 				}
 			}
 			start_cmd => hold()`,
-			[]uint32{start}, nil, []uint8{2}, nil),
-		Entry("through one of two aliases of a channel", `
+			[]uint32{start}, []uint8{2}, nil, nil),
+		Entry("one of two aliases of a channel", `
 			stage hold() {
 				o := a_out
 				p := a_out
@@ -188,7 +188,7 @@ var _ = Describe("Channel alias that a stage points at another channel", func() 
 			}
 			start_cmd => hold()`,
 			[]uint32{start}, []uint8{3}, []uint8{2}, nil),
-		Entry("from a function with a channel parameter", `
+		Entry("a function call above the assignment", `
 			func put(target chan u8) {
 				target = 2
 			}
@@ -198,8 +198,8 @@ var _ = Describe("Channel alias that a stage points at another channel", func() 
 				o = b_out
 			}
 			start_cmd => hold()`,
-			[]uint32{start}, nil, []uint8{2}, nil),
-		Entry("from an expression", `
+			[]uint32{start}, []uint8{2}, nil, nil),
+		Entry("an expression below the assignment", `
 			stage hold() {
 				o := a_out
 				o = b_out
@@ -207,7 +207,7 @@ var _ = Describe("Channel alias that a stage points at another channel", func() 
 			}
 			start_cmd => hold()`,
 			[]uint32{start}, nil, []uint8{2}, nil),
-		Entry("from a channel", `
+		Entry("a channel below the assignment", `
 			stage hold() {
 				o := a_out
 				o = b_out
@@ -215,7 +215,79 @@ var _ = Describe("Channel alias that a stage points at another channel", func() 
 			}
 			start_cmd => hold()`,
 			[]uint32{start, sensor}, nil, []uint8{1}, nil),
-		Entry("in a flat sequence", `
+		Entry("a write above, between and below two assignments", `
+			stage hold() {
+				o := a_out
+				u8(1) -> o
+				o = b_out
+				u8(2) -> o
+				o = c_out
+				u8(3) -> o
+			}
+			start_cmd => hold()`,
+			[]uint32{start}, []uint8{1}, []uint8{2}, []uint8{3}),
+		Entry("an expression above the assignment", `
+			stage hold() {
+				o := a_out
+				u8(2) -> o
+				o = b_out
+			}
+			start_cmd => hold()`,
+			[]uint32{start}, []uint8{2}, nil, nil),
+		Entry("a function call below the assignment", `
+			func put(target chan u8) {
+				target = 2
+			}
+			stage hold() {
+				o := a_out
+				o = b_out
+				1 -> put(o)
+			}
+			start_cmd => hold()`,
+			[]uint32{start}, nil, []uint8{2}, nil),
+		Entry("a channel above the assignment", `
+			stage hold() {
+				o := a_out
+				sensor -> o
+				o = b_out
+			}
+			start_cmd => hold()`,
+			[]uint32{start, sensor}, nil, []uint8{1}, nil),
+		Entry("a body that a constant starts above the assignment", `
+			stage hold() {
+				o := a_out
+				1 => stage {
+					u8(2) -> o
+				}
+				o = b_out
+			}
+			start_cmd => hold()`,
+			[]uint32{start}, []uint8{2}, nil, nil),
+		Entry("a body two stages deep that has the assignment", `
+			stage hold() {
+				o := a_out
+				u8(2) -> o
+				stage {
+					stage {
+						o = b_out
+					}
+				}
+				u8(3) -> o
+			}
+			start_cmd => hold()`,
+			[]uint32{start}, []uint8{2}, []uint8{3}, nil),
+		Entry("a stage that takes the alias above the assignment", `
+			stage sub(target chan u8) {
+				u8(2) -> target
+			}
+			stage hold() {
+				o := a_out
+				sub(o)
+				o = b_out
+			}
+			start_cmd => hold()`,
+			[]uint32{start}, []uint8{2}, nil, nil),
+		Entry("a flat sequence", `
 			sequence main() {
 				o := a_out
 				o = b_out

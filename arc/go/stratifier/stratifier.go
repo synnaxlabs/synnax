@@ -61,33 +61,38 @@ func Stratify(
 			bumped.Add(e.Target.Node)
 		}
 	}
-	return stratifyScope(&prog.Root, ordering, bumped, diag)
+	st := stratifier{
+		edges:   ordering,
+		bumped:  bumped,
+		aliases: collectAliases(prog),
+		diag:    diag,
+	}
+	return st.scope(&prog.Root)
 }
 
-// stratifyScope dispatches on a scope's mode: parallel scopes are re-stratified
-// from the dataflow edges among their members; sequential scopes pass
-// through, recursing into nested scope members.
-func stratifyScope(
-	s *ir.Scope,
-	edges []ir.Edge,
-	bumped set.Set[string],
-	diag *diagnostics.Diagnostics,
-) *diagnostics.Diagnostics {
+type stratifier struct {
+	// edges holds the edges that order nodes.
+	edges []ir.Edge
+	// bumped holds the key of each node that starts at stratum 1.
+	bumped  set.Set[string]
+	aliases []alias
+	diag    *diagnostics.Diagnostics
+}
+
+// scope dispatches on a scope's mode: parallel scopes are re-stratified from the
+// dataflow edges among their members; sequential scopes pass through, recursing into
+// nested scope members.
+func (st *stratifier) scope(s *ir.Scope) *diagnostics.Diagnostics {
 	switch s.Mode {
 	case ir.ScopeModeParallel:
-		return stratifyParallel(s, edges, bumped, diag)
+		return st.parallel(s)
 	case ir.ScopeModeSequential:
 		for i := range s.Steps {
-			if s.Steps[i].Scope != nil {
-				if d := stratifyScope(
-					s.Steps[i].Scope,
-					edges,
-					bumped,
-					diag,
-				); d != nil &&
-					!d.Ok() {
-					return d
-				}
+			if s.Steps[i].Scope == nil {
+				continue
+			}
+			if d := st.scope(s.Steps[i].Scope); d != nil && !d.Ok() {
+				return d
 			}
 		}
 	case ir.ScopeModeUnspecified:
@@ -95,18 +100,13 @@ func stratifyScope(
 	default:
 		panic("unknown scope mode " + s.Mode.String())
 	}
-	return diag
+	return st.diag
 }
 
-// stratifyParallel assigns members of a parallel scope to strata using a
-// longest-path relaxation over the scope's intra-scope dataflow edges. Any
-// previous stratification of the scope is discarded and rebuilt.
-func stratifyParallel(
-	s *ir.Scope,
-	edges []ir.Edge,
-	bumped set.Set[string],
-	diag *diagnostics.Diagnostics,
-) *diagnostics.Diagnostics {
+// parallel assigns members of a parallel scope to strata using a longest-path
+// relaxation over the scope's intra-scope dataflow edges and the line order of its
+// alias switches. Any previous stratification of the scope is discarded and rebuilt.
+func (st *stratifier) parallel(s *ir.Scope) *diagnostics.Diagnostics {
 	// Flatten the pre-existing membership. The analyzer populates a single
 	// catch-all stratum; older constructions may have split their members
 	// across strata that no longer reflect dependency order.
@@ -118,27 +118,28 @@ func stratifyParallel(
 	s.Steps = nil
 	if len(members) == 0 {
 		s.Strata = nil
-		return diag
+		return st.diag
 	}
-	// ownership maps every node key reachable through the scope's members to
-	// the index of the owning member. Nested scopes are treated as atomic:
-	// any node they contain (directly or transitively) is owned by the
-	// member that wraps them at this level.
-	ownership := collectOwnership(members)
-	stratum, ok := assignStrata(members, edges, ownership, bumped, true)
-	if !ok {
-		// Scopes that start each other have no order, and the scheduler settles them.
-		stratum, ok = assignStrata(members, edges, ownership, bumped, false)
+	l := layout{
+		members: members,
+		edges:   st.edges,
+		// Nested scopes are treated as atomic: any node they contain (directly or
+		// transitively) is owned by the member that wraps them at this level.
+		ownership: collectOwnership(members),
+		bumped:    st.bumped,
 	}
+	l.lines = lineOrder(st.aliases, l.ownership)
+	stratum, ok := l.assign()
 	if !ok {
-		cycle := findCycle(members, edges, ownership)
-		diag.Add(codes.FlowLoop.Atf(
+		cycle := findCycle(members, st.edges, l.ownership)
+		st.diag.Add(codes.FlowLoop.Atf(
 			nil,
 			"cycle detected in dataflow graph within scope '%s': %v",
 			s.Key, cycle,
 		))
-		return diag
+		return st.diag
 	}
+	l.wrapUnfed(stratum)
 	s.Strata = bucketStrata(members, stratum)
 	// Recurse into nested scope members. Transitions and activations are not dataflow
 	// edges and do not participate in stratification; they are handled at runtime by
@@ -148,37 +149,57 @@ func stratifyParallel(
 			if s.Strata[si][mi].Scope == nil {
 				continue
 			}
-			if d := stratifyScope(
-				s.Strata[si][mi].Scope,
-				edges,
-				bumped,
-				diag,
-			); d != nil && !d.Ok() {
+			if d := st.scope(s.Strata[si][mi].Scope); d != nil && !d.Ok() {
 				return d
 			}
 		}
 	}
-	return diag
+	return st.diag
 }
 
-// assignStrata computes a longest-path stratum for each member. Bumped members start
-// at stratum 1. An edge or an activation handle puts its target after its source, and
-// a handle in a scope does so only with fromScopes. It returns false for a cycle.
-func assignStrata(
-	members ir.Members,
-	edges []ir.Edge,
-	ownership map[string]int,
-	bumped set.Set[string],
-	fromScopes bool,
-) ([]int, bool) {
-	stratum := make([]int, len(members))
-	for i, m := range members {
-		if m.NodeKey != nil && bumped.Contains(*m.NodeKey) {
+// layout holds the members of one parallel scope and what orders them.
+type layout struct {
+	members ir.Members
+	edges   []ir.Edge
+	// ownership maps the key of each node under members to the index of its member.
+	ownership map[string]int
+	bumped    set.Set[string]
+	lines     []linePair
+}
+
+// assign computes a longest-path stratum for each member. It returns false for a cycle.
+func (l *layout) assign() ([]int, bool) {
+	if stratum, ok := l.relax(true); ok {
+		return stratum, true
+	}
+	// Scopes that start each other have no order, and the scheduler settles them.
+	if stratum, ok := l.relax(false); ok {
+		return stratum, true
+	}
+	// A gated scope runs when its handle starts it, which can be after a line below it.
+	l.lines = slices.DeleteFunc(l.lines, func(p linePair) bool {
+		return l.gated(p.above) || l.gated(p.below)
+	})
+	return l.relax(false)
+}
+
+func (l *layout) gated(i int) bool {
+	sc := l.members[i].Scope
+	return sc != nil && len(sc.Activations) > 0
+}
+
+// relax raises strata until none changes. Bumped members start at stratum 1. A handle
+// in a scope orders the scope that it activates only with fromScopes. It returns false
+// for a cycle.
+func (l *layout) relax(fromScopes bool) ([]int, bool) {
+	stratum := make([]int, len(l.members))
+	for i, m := range l.members {
+		if m.NodeKey != nil && l.bumped.Contains(*m.NodeKey) {
 			stratum[i] = 1
 		}
 	}
-	maxPasses := len(members) + 1
-	for pass := 0; relaxStrata(members, edges, ownership, stratum, fromScopes); pass++ {
+	maxPasses := len(l.members) + 1
+	for pass := 0; l.pass(stratum, fromScopes); pass++ {
 		if pass == maxPasses {
 			return nil, false
 		}
@@ -186,39 +207,63 @@ func assignStrata(
 	return stratum, true
 }
 
-// relaxStrata runs one relaxation pass over stratum and reports whether any stratum
-// changed.
-func relaxStrata(
-	members ir.Members,
-	edges []ir.Edge,
-	ownership map[string]int,
-	stratum []int,
-	fromScopes bool,
-) bool {
+// pass runs one relaxation pass over stratum and reports whether any stratum changed.
+// An edge or an activation handle puts its target after its source. A line pair keeps
+// the member below out of a stratum before the member above.
+func (l *layout) pass(stratum []int, fromScopes bool) bool {
 	changed := false
-	raise := func(src, tgt int) {
-		if stratum[src] >= stratum[tgt] {
-			stratum[tgt] = stratum[src] + 1
+	raise := func(tgt, floor int) {
+		if stratum[tgt] < floor {
+			stratum[tgt] = floor
 			changed = true
 		}
 	}
-	for _, e := range edges {
-		if src, tgt, ok := memberEdge(e, ownership); ok {
-			raise(src, tgt)
+	for _, e := range l.edges {
+		if src, tgt, ok := memberEdge(e, l.ownership); ok {
+			raise(tgt, stratum[src]+1)
 		}
 	}
-	for i, m := range members {
+	for i, m := range l.members {
 		if m.Scope == nil {
 			continue
 		}
 		for _, a := range m.Scope.Activations {
-			src, ok := ownership[a.On.Node]
-			if ok && src != i && (fromScopes || members[src].Scope == nil) {
-				raise(src, i)
+			src, ok := l.ownership[a.On.Node]
+			if ok && src != i && (fromScopes || l.members[src].Scope == nil) {
+				raise(i, stratum[src]+1)
 			}
 		}
 	}
+	for _, p := range l.lines {
+		raise(p.below, stratum[p.above])
+	}
 	return changed
+}
+
+// wrapUnfed puts each node that no node feeds, and that line order moved out of stratum
+// 0, in a scope of its own. The scheduler runs such a node only from a stratum 0.
+func (l *layout) wrapUnfed(stratum []int) {
+	if len(l.lines) == 0 {
+		return
+	}
+	fed := set.New[int]()
+	for _, e := range l.edges {
+		if tgt, ok := l.ownership[e.Target.Node]; ok {
+			fed.Add(tgt)
+		}
+	}
+	for i, m := range l.members {
+		if stratum[i] == 0 || m.NodeKey == nil || fed.Contains(i) ||
+			l.bumped.Contains(*m.NodeKey) {
+			continue
+		}
+		l.members[i] = ir.Member{Scope: &ir.Scope{
+			Key:      *m.NodeKey,
+			Mode:     ir.ScopeModeParallel,
+			Liveness: ir.LivenessAlways,
+			Strata:   []ir.Members{{m}},
+		}}
+	}
 }
 
 // memberEdge projects e onto the indices of the members that own its ends. It reports

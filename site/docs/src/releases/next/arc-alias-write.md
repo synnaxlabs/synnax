@@ -2,7 +2,6 @@
 section: minor
 ---
 
-- A write through a variable that names a channel, such as `2 -> valve`, goes to the
-  channel that the variable names in that stage. Before, when the same stage pointed the
-  variable at another channel with `valve = b_vlv_cmd`, a constant went to the channel
-  that the variable named before.
+- When a stage starts, its lines take effect from top to bottom. `2 -> valve` below
+  `valve = b_vlv_cmd` now writes only to `b_vlv_cmd`. Before, it wrote to the channel
+  that `valve` named before that line.
