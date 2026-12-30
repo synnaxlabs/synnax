@@ -14,7 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/synnax/cmd/update/internal/held"
+	"github.com/synnaxlabs/synnax/pkg/installation/internal/held"
 	"github.com/synnaxlabs/x/errors"
 )
 
