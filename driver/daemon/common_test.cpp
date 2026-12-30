@@ -65,6 +65,15 @@ TEST_F(InstallBinaryTest, InstallsOverItself) {
     EXPECT_EQ(read(dst), "binary");
 }
 
+/// @brief it should say why it cannot open the binary, and keep the installed one.
+TEST_F(InstallBinaryTest, KeepsInstalledBinaryWhenSourceIsMissing) {
+    write(this->dir / "dst", "binary");
+    const auto
+        err = install_binary(this->dir / "src", this->dir / "dst", getuid(), getgid());
+    EXPECT_EQ(err.type(), "failed to open binary: No such file or directory");
+    EXPECT_EQ(read(this->dir / "dst"), "binary");
+}
+
 /// @brief it should not write through a link at the path of its temporary copy.
 TEST_F(InstallBinaryTest, DoesNotFollowLink) {
     write(this->dir / "src", "binary");

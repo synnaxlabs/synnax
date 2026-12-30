@@ -23,7 +23,7 @@ import (
 )
 
 // writtenExcluded holds the fields that storage can change in a written series.
-var writtenExcluded = []string{"TimeRange", "Alignment", "Clock"}
+var writtenExcluded = []string{"TimeRange", "Alignment", "Clock", "Unit"}
 
 type seriesMatcher struct {
 	excludedFields set.Set[string]
@@ -36,27 +36,28 @@ type seriesMatcher struct {
 // - TimeRange
 // - Data contents
 // - Alignment and AlignmentMultiple
-// - Clock.
+// - Clock
+// - Unit.
 func MatchSeries(expected telem.Series) types.GomegaMatcher {
 	return newSeriesMatcher(expected)
 }
 
 // newSeriesMatcher returns a matcher that skips the excluded fields: "DataType",
-// "TimeRange", "Alignment", "Clock", or "Data".
+// "TimeRange", "Alignment", "Clock", "Unit", or "Data".
 func newSeriesMatcher(expected telem.Series, excluded ...string) *seriesMatcher {
 	return &seriesMatcher{expected: expected, excludedFields: set.New(excluded...)}
 }
 
 // MatchWrittenSeries returns a Gomega matcher that compares two Series for equality,
-// but excludes TimeRange, Alignment, and Clock. This is useful when comparing Series
-// that have been written to and read from storage, where these fields might differ but
-// the actual data remains the same.
+// but excludes TimeRange, Alignment, Clock, and Unit. This is useful when comparing
+// Series that have been written to and read from storage, where these fields might
+// differ but the actual data remains the same.
 func MatchWrittenSeries(expected telem.Series) types.GomegaMatcher {
 	return newSeriesMatcher(expected, writtenExcluded...)
 }
 
 // MatchSeriesData returns a matcher that compares the data type and data contents of
-// two Series, ignoring TimeRange, Alignment, and Clock.
+// two Series, ignoring TimeRange, Alignment, Clock, and Unit.
 func MatchSeriesData(expected telem.Series) types.GomegaMatcher {
 	return newSeriesMatcher(expected, writtenExcluded...)
 }
@@ -95,6 +96,9 @@ func (m *seriesMatcher) matches(actual telem.Series) bool {
 		return false
 	}
 	if !m.excludedFields.Contains("Clock") && actual.Clock != m.expected.Clock {
+		return false
+	}
+	if !m.excludedFields.Contains("Unit") && actual.Unit != m.expected.Unit {
 		return false
 	}
 	return m.excludedFields.Contains("Data") ||
@@ -147,6 +151,13 @@ func (m *seriesMatcher) FailureMessage(actual any) string {
 			"Clock:\n\tExpected: %d\n\tActual: %d",
 			m.expected.Clock,
 			actualSeries.Clock,
+		))
+	}
+	if !m.excludedFields.Contains("Unit") && actualSeries.Unit != m.expected.Unit {
+		differences = append(differences, fmt.Sprintf(
+			"Unit:\n\tExpected: %d\n\tActual: %d",
+			m.expected.Unit,
+			actualSeries.Unit,
 		))
 	}
 	if dataTypesEqual && !m.excludedFields.Contains("Data") &&

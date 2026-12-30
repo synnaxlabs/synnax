@@ -377,6 +377,7 @@ gbytes
 gctx
 genproto
 genrule
+getaffinity
 getconf
 getfixturevalue
 getifaddr
@@ -670,8 +671,10 @@ nmake
 nmea
 noautostart
 nobrowse
+nodesource
 nodesselection
 nodiscard
+nodistro
 nodrag
 nohup
 nolint
@@ -883,6 +886,7 @@ scrollport
 sddl
 sdset
 sdshow
+seccomp
 secrettestutil
 secretversions
 sectestutil
@@ -1040,6 +1044,7 @@ thingpb
 thrmcpl
 thrmstr
 timegroup
+timerslack
 timespan
 timestamppb
 timestampstoreturn
