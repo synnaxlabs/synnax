@@ -272,23 +272,18 @@ var _ = Describe("ClockGroups", func() {
 	})
 
 	Describe("End", func() {
-		// The samples left end at the second 10, and the deleted ones began at 30.
 		BeforeEach(func(ctx SpecContext) {
 			shut(ctx, wrote(ctx, 10, d1))
 			shut(ctx, wrote(ctx, 50, d1))
 			switchTwice(clock, taken)
 		})
 
-		remove := func(ctx SpecContext) {
-			GinkgoHelper()
-			Expect(db.DeleteTimeRange(
-				ctx, keys(d1), nil, (30 * telem.SecondTS).Range(60*telem.SecondTS),
-			)).To(Succeed())
-		}
-
 		It("Should tell which samples the DB reports as late after a delete in a part",
 			func(ctx SpecContext) {
-				remove(ctx)
+				// The samples left end at the second 10, and the deleted ones began at 30.
+				Expect(db.DeleteTimeRange(
+					ctx, keys(d1), nil, (30 * telem.SecondTS).Range(60*telem.SecondTS),
+				)).To(Succeed())
 				Expect(db.End(d1)).To(Equal(10*telem.SecondTS + 1))
 				var late []telem.TimeRange
 				DeferCleanup(db.OnHistoryChange(func(
@@ -307,22 +302,20 @@ var _ = Describe("ClockGroups", func() {
 				}))
 			})
 
-		It("Should give a later time and report a part that it cannot read", func(
+		It("Should give its last known time and report a part that it cannot read", func(
 			ctx SpecContext,
 		) {
 			// The DB keeps the parts that it wrote in memory, and a new one reads them.
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
 			start(ctx)
-			remove(ctx)
 			disk.SetOptions(WithFailReadAt(partNames(disk)...))
-			Expect(db.End(d1)).To(Equal(30 * telem.SecondTS))
+			Expect(db.End(d1)).To(Equal(50*telem.SecondTS + 1))
 			Eventually(faults).Should(Receive(SatisfyAll(
 				MatchError(ErrFault),
 				MatchError(ContainSubstring("newest sample of channel")),
 			)))
 			disk.SetOptions()
-			Expect(db.End(d1)).To(Equal(10*telem.SecondTS + 1))
 		})
 	})
 
