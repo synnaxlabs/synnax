@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
+	apitext "github.com/synnaxlabs/synnax/pkg/api/text"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
@@ -122,6 +123,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	userSvc = svc.User
 	apiSvc = openService(svc, db, apiframer.ServiceConfig{
 		Records: svc.Signals.Records(),
+		Shipped: apitext.ShippedRecords(),
 	})
 	Expect(svc.User.NewRetrieve().
 		Where(user.MatchRootUser(true)).

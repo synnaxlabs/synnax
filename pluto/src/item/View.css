@@ -9,10 +9,10 @@
  * included in the file licenses/APL.txt.
  */
 
-.pluto-color-view {
+.pluto-item-view {
     /* One label column. Each label is as tall as its control, so it stays level with
        the control when an error shows under it. */
-    & .pluto-color-view__label {
+    & .pluto-item-view__label {
         display: flex;
         flex-shrink: 0;
         align-items: center;
@@ -22,7 +22,7 @@
 
     /* The view pads its content by 1.5rem, so the hairline crosses that padding to span
        the view. */
-    & > .pluto-color-view__footer {
+    & > .pluto-item-view__footer {
         margin: 0 -1.5rem;
         padding: 1.5rem 1.5rem 0;
         border-top: var(--pluto-border);

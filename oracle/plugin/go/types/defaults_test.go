@@ -2735,6 +2735,49 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 			)
 		})
 
+		It("Should parse a uuid key that a union literal sets", func() {
+			resp := MustGenerate(`
+				@go output "core/pkg/service/x"
+
+				Key = uuid
+
+				Ref union on type {
+					named {
+						key Key
+					}
+					fixed {
+						size uint8
+					}
+				}
+
+				Title struct {
+					style Ref = {
+						type = "named",
+						key = "7b0b5b0e-6f0a-4f0e-9a53-0d8a3a1c9f01"
+					}
+				}
+			`, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				`"uuid"`,
+				"v0 := NamedRef{}",
+				`v0.Key = Key(uuid.MustParse("7b0b5b0e-6f0a-4f0e-9a53-0d8a3a1c9f01"))`,
+				"t.Style.Variant = v0",
+			)
+		})
+
+		It("Should parse the default of a uuid field", func() {
+			resp := MustGenerate(`
+				@go output "core/pkg/service/x"
+
+				Holder struct {
+					id uuid = "7b0b5b0e-6f0a-4f0e-9a53-0d8a3a1c9f01"
+				}
+			`, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				`h.ID = uuid.MustParse("7b0b5b0e-6f0a-4f0e-9a53-0d8a3a1c9f01")`,
+			)
+		})
+
 		It("Should fill a union literal nested in a variant", func() {
 			nested := `
 				@go output "core/pkg/service/x"

@@ -25,6 +25,7 @@ import { Status } from "@/status";
 import { Synnax } from "@/synnax";
 import { Telem } from "@/telem";
 import { Control } from "@/telem/control";
+import { Text } from "@/text";
 import { Theming } from "@/theming";
 import { Staleness } from "@/vis/staleness";
 
@@ -82,13 +83,15 @@ export const Provider = ({
                   <Synnax.Provider connParams={connParams}>
                     <Theming.Provider {...theming}>
                       <Color.Provider {...color}>
-                        <Code.Provider languages={ARC_LANGUAGES} {...code}>
-                          <CanDisableTelem {...telem}>
-                            <Staleness.Provider {...staleness}>
-                              <Control.Colors>{children}</Control.Colors>
-                            </Staleness.Provider>
-                          </CanDisableTelem>
-                        </Code.Provider>
+                        <Text.Provider>
+                          <Code.Provider languages={ARC_LANGUAGES} {...code}>
+                            <CanDisableTelem {...telem}>
+                              <Staleness.Provider {...staleness}>
+                                <Control.Colors>{children}</Control.Colors>
+                              </Staleness.Provider>
+                            </CanDisableTelem>
+                          </Code.Provider>
+                        </Text.Provider>
                       </Color.Provider>
                     </Theming.Provider>
                   </Synnax.Provider>
