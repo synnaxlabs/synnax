@@ -10,6 +10,7 @@
 import { table } from "@synnaxlabs/client";
 import { direction, id, type location, math } from "@synnaxlabs/x";
 
+import { after } from "@/table/after";
 import { Cell } from "@/table/cells";
 import { lookOf, setCellLine } from "@/table/format";
 
@@ -178,7 +179,7 @@ export const growTo = (t: table.Table, rows: number, columns: number): Growth =>
     rows > t.rows.length
       ? insert(t, "y", { count: rows - t.rows.length, clear: clearCopy })
       : [];
-  const taller = table.reduceAll(t, addedRows).next;
+  const taller = after(t, addedRows);
   const addedCols =
     columns > taller.columns.length
       ? insert(taller, "x", {
@@ -188,6 +189,6 @@ export const growTo = (t: table.Table, rows: number, columns: number): Growth =>
       : [];
   return {
     actions: [...addedRows, ...addedCols],
-    grown: table.reduceAll(taller, addedCols).next,
+    grown: after(taller, addedCols),
   };
 };

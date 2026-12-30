@@ -38,7 +38,7 @@ export type Merges = ReadonlyMap<string, Merged>;
 export const NONE: Merges = new Map();
 
 /** A cell with a mark. */
-interface Marked {
+export interface Marked {
   key: string;
   /** The column of the cell. */
   x: number;

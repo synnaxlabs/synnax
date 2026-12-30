@@ -70,7 +70,9 @@ const expectAfter = (
   actions: table.Action[],
   expected: string[][],
 ): table.Table => {
-  const { next, inverse } = table.reduceAll(t, actions);
+  // As a dispatch does it.
+  const encoded = actions.map((action) => table.encode(t, action));
+  const { next, inverse } = table.reduceAll(t, encoded);
   expect(draw(next)).toEqual(expected);
   const merges = Merge.mergesOf(next);
   const marked = next.rows.flatMap(({ cells }) => cells.filter((c) => c.merge != null));
@@ -105,7 +107,7 @@ const setText = (key: string, value: string): table.Action =>
 const eraseOf = (...cells: string[]): table.Action =>
   table.eraseCells({ cells, template: { variant: "text" } });
 
-const RED = { type: "fixed", value: [255, 0, 0, 255] } as const;
+const RED: table.Cell["fillColor"] = { type: "fixed", value: [255, 0, 0, 255] };
 const RIGHT = { x: "right", y: "center" } as const;
 
 const cellOf = ({ rows }: table.Table, key: string): table.Cell | undefined =>

@@ -57,8 +57,9 @@ const SQUARE: Borders.Corners = {
   bottomRight: 0,
 };
 
-const isGrid = (strokes: Array<Borders.Stroke | undefined>): Array<boolean | null> =>
-  Array.from(strokes, (s) => s?.grid ?? null);
+const isGrid = (
+  strokes: Array<Borders.Stroke | null | undefined>,
+): Array<boolean | null> => Array.from(strokes, (s) => s?.grid ?? null);
 
 describe("Borders", () => {
   describe("construct", () => {

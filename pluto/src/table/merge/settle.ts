@@ -7,8 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { table } from "@synnaxlabs/client";
+import type { table } from "@synnaxlabs/client";
 
+import { after } from "@/table/after";
 import { Cell } from "@/table/cells";
 import { setCellMerge } from "@/table/format";
 import { boundsOf, countOf } from "@/table/layout";
@@ -73,14 +74,14 @@ const isErasedBy = (actions: table.Action[], { cells }: Merged): boolean =>
 const resolve = (t: table.Table, actions: table.Action[]): Outcome => {
   const merges = new Set(mergesOf(t).values());
   if (merges.size === 0) return { actions, cuts: false };
-  const edited = table.reduceAll(t, actions).next;
+  const edited = after(t, actions);
   const isMoved = movedBy(actions, edited);
-  const before = placesOf(t);
-  const after = placesOf(edited);
+  const placesBefore = placesOf(t);
+  const placesAfter = placesOf(edited);
   const kept: Kept[] = [];
   const changes: table.Action[] = [];
   for (const merged of merges) {
-    const places = merged.cells.flatMap((key) => after.get(key) ?? []);
+    const places = merged.cells.flatMap((key) => placesAfter.get(key) ?? []);
     // The edit gave a mark to some of the cells, or took it. The rest are not merged.
     if (places.some(({ cell }) => cell.merge !== merged.mark)) {
       changes.push(...unmark(places.filter(({ cell }) => cell.merge === merged.mark)));
@@ -93,8 +94,8 @@ const resolve = (t: table.Table, actions: table.Action[]): Outcome => {
     const [first] = staying.toSorted((a, b) => a.y - b.y || a.x - b.x);
     const [key] = merged.cells;
     if (first.cell.key === key || !Cell.isEmpty(first.cell.config)) continue;
-    const old = after.get(key);
-    const source = old ?? before.get(key);
+    const old = placesAfter.get(key);
+    const source = old ?? placesBefore.get(key);
     if (source == null) continue;
     // The look passes on also when the edit erased the content.
     const { config } = isErasedBy(actions, merged) ? first.cell : source.cell;
@@ -103,7 +104,7 @@ const resolve = (t: table.Table, actions: table.Action[]): Outcome => {
   }
 
   // A merged cell can wait for a cell that another one leaves in the same edit.
-  const left = table.reduceAll(edited, changes).next;
+  const left = after(edited, changes);
   const ready = placesOf(left);
   let cuts = false;
   for (const { mark, cells } of kept) {

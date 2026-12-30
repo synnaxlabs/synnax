@@ -21,6 +21,7 @@ import {
 } from "react";
 
 import { CSS } from "@/css";
+import { after } from "@/table/after";
 import { useDrag } from "@/table/drag";
 import { Frozen } from "@/table/frozen";
 import { Indicator } from "@/table/indicator";
@@ -282,7 +283,7 @@ export const landingOf = (
     Merge.cuts(t, actionsOf(t, dir, { ...move, to }));
   const to = places.find((to) => !cuts(to)) ?? 0;
   const actions = Merge.settle(t, actionsOf(t, dir, { ...move, to }));
-  return { to, merges: Merge.mergesOf(table.reduceAll(t, actions).next) };
+  return { to, merges: Merge.mergesOf(after(t, actions)) };
 };
 
 export interface OverlayProps {

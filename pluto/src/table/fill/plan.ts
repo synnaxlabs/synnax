@@ -7,10 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, table } from "@synnaxlabs/client";
+import type { channel, table } from "@synnaxlabs/client";
 import { type direction, unique, type xy } from "@synnaxlabs/x";
 
 import { Channel } from "@/channel";
+import { after } from "@/table/after";
 import { Cell } from "@/table/cells";
 import { namesAfter, textAfter } from "@/table/fill/series";
 import { clearCopy, ENDS, type Growth, insert } from "@/table/insert";
@@ -141,7 +142,7 @@ const addLike = (t: table.Table, dir: direction.Direction, likes: number[]): Gro
   for (const like of likes) {
     const added = insert(grown, dir, { like, clear: clearCopy });
     actions.push(...added);
-    grown = table.reduceAll(grown, added).next;
+    grown = after(grown, added);
   }
   return { actions, grown };
 };
@@ -262,8 +263,7 @@ export const planOf = (t: table.Table, options: PlanOptions): Plan | null => {
   return {
     actions: [...added, ...placed],
     grown,
-    merges:
-      merges.size === 0 ? merges : Merge.mergesOf(table.reduceAll(grown, placed).next),
+    merges: merges.size === 0 ? merges : Merge.mergesOf(after(grown, placed)),
     cells,
     names: [...names],
     missing: [...missing.values()],

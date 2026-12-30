@@ -11,6 +11,7 @@ import { table } from "@synnaxlabs/client";
 import type { xy } from "@synnaxlabs/x";
 
 import type { Channel } from "@/channel";
+import { after } from "@/table/after";
 import { Cell } from "@/table/cells";
 import { bindEntry, variantOf } from "@/table/drop/bind";
 import { growTo } from "@/table/insert";
@@ -158,7 +159,7 @@ export const planOf = (
   const resizes = widen(columns, needs);
   return {
     actions: [...first.actions, ...rest.actions, ...changes, ...resizes],
-    grown: table.reduceAll(grown, resizes).next,
+    grown: after(grown, resizes),
     cells,
   };
 };

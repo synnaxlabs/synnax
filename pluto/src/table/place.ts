@@ -10,6 +10,7 @@
 import { table } from "@synnaxlabs/client";
 import type { xy } from "@synnaxlabs/x";
 
+import { after } from "@/table/after";
 import { Borders } from "@/table/borders";
 import { setCellLook, setCellMerge } from "@/table/format";
 import { Merge } from "@/table/merge";
@@ -36,7 +37,7 @@ export const place = (t: table.Table, copies: Copy[]): table.Action[] => {
     ];
   });
   const isMerged = copies.some(({ merge }) => merge != null);
-  const merges = Merge.mergesOf(isMerged ? table.reduceAll(t, contents).next : t);
+  const merges = Merge.mergesOf(isMerged ? after(t, contents) : t);
   const needs = copies.map(({ x, y, width }) =>
     Merge.needOf(merges, columns, rows[y].cells[x].key, { x, width }),
   );

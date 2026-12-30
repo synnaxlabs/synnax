@@ -53,6 +53,25 @@ export interface RowProps extends Pick<
   merged?: Merge.DrawnCells;
 }
 
+// A hook, so the radii stay the same objects while the row and its corners do.
+const useRadii = (
+  length: number,
+  isFirst: boolean,
+  isLast: boolean,
+  { topLeft, topRight, bottomLeft, bottomRight }: Borders.Corners,
+): Array<border.CrudeRadius | undefined> =>
+  Array.from({ length }, (_, i) => {
+    const left = i === 0;
+    const right = i === length - 1;
+    if ((!isFirst && !isLast) || (!left && !right)) return undefined;
+    return {
+      topLeft: isFirst && left ? topLeft : 0,
+      topRight: isFirst && right ? topRight : 0,
+      bottomRight: isLast && right ? bottomRight : 0,
+      bottomLeft: isLast && left ? bottomLeft : 0,
+    };
+  });
+
 export const Row = memo(
   ({
     index,
@@ -74,24 +93,11 @@ export const Row = memo(
     lefts,
     merged,
   }: RowProps): ReactElement => {
-    const { topLeft, topRight, bottomLeft, bottomRight } = corners;
-    const top = index === 0;
     // Only the row reads the table. If each cell looked for itself, every change would
     // scan the whole row once for each of its cells.
     const cells = useRowCells({ row: itemKey }) ?? [];
     // The radii read only the length, so a changed cell does not render the corners.
-    const { length } = cells;
-    const borderRadii = Array.from({ length }, (_, i) => {
-      const left = i === 0;
-      const right = i === length - 1;
-      if ((!top && !last) || (!left && !right)) return undefined;
-      return {
-        topLeft: top && left ? topLeft : 0,
-        topRight: top && right ? topRight : 0,
-        bottomRight: last && right ? bottomRight : 0,
-        bottomLeft: last && left ? bottomLeft : 0,
-      };
-    });
+    const borderRadii = useRadii(cells.length, index === 0, last, corners);
     return (
       <tr className={CSS.BE("table", "row")}>
         {showIndicator && (
@@ -154,8 +160,8 @@ interface CoveredCellProps extends Pick<table.Cell, "fillColor"> {
   top?: number;
 }
 
-// CoveredCell renders the <td> of a cell that a merged cell covers. It shows only a part
-// of the fill and of the selection.
+// CoveredCell renders the <td> of a cell that a merged cell covers. It shows only a
+// part of the fill and of the selection.
 const CoveredCell = memo(
   ({
     cellKey,
