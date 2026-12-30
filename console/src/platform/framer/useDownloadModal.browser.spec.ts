@@ -397,6 +397,23 @@ describe("useDownloadModal", () => {
       expect(await downloadSamples()).toEqual([6, 7, 8]);
     });
 
+    it("should show both ends of each time on one line", async () => {
+      const { ch, between } = await createTestSavedData(client);
+      // Each one goes past midnight, in a year that is not this one.
+      const timeRanges = [between(0, 100_000), between(200_000, 300_000)];
+      await open({ channels: [ch.key], timeRanges });
+      await waitFor(() => expect(listedTimes()).toHaveLength(2));
+      const [button] = listedTimes();
+      const line = button.parentElement!.getBoundingClientRect();
+      const dates = button.previousElementSibling!.getBoundingClientRect();
+      expect(dates.height).toBeLessThan(line.height);
+      expect(dates.right).toBeLessThanOrEqual(button.getBoundingClientRect().left);
+      fireEvent.click(button);
+      const title = await screen.findByText("1d 3h 46min");
+      const chosen = title.nextElementSibling!.getBoundingClientRect();
+      expect(chosen.height).toBeLessThan(title.getBoundingClientRect().height);
+    });
+
     it("should scroll a long list, with the footer in view", async () => {
       const { ch, between } = await createTestSavedData(client);
       await open({
@@ -407,8 +424,11 @@ describe("useDownloadModal", () => {
       const list = listedTimes()[0].parentElement!.parentElement!;
       expect(list.scrollHeight).toBeGreaterThan(list.clientHeight);
       expect(getComputedStyle(list).overflowY).toBe("auto");
-      expect(findButton("Download").getBoundingClientRect().bottom).toBeLessThan(
-        window.innerHeight,
+      // The dialog slides to its place as it opens.
+      await waitFor(() =>
+        expect(findButton("Download").getBoundingClientRect().bottom).toBeLessThan(
+          window.innerHeight,
+        ),
       );
     });
   });
@@ -602,7 +622,8 @@ describe("useDownloadModal", () => {
       await searchChooser(prefix);
       const check = { name: `Select ${calculated.name}` };
       expect(await screen.findByRole("checkbox", check)).toBeTruthy();
-      expect(await screen.findAllByText("160 B")).not.toHaveLength(0);
+      // One for the channel, and one for all the matches.
+      await waitFor(() => expect(screen.getAllByText("80 B")).toHaveLength(2));
       expect(screen.queryByText("No data")).toBeNull();
     });
   });
