@@ -468,8 +468,9 @@ It equals only itself. A comparison of a channel in °C with `300K` is an error 
 names both. An exponent can be any number with no unit, since `dp ^ 0.5` must still
 compile when `dp` gets psi.
 
-A write converts to the unit of the channel, as a write to a variable does:
+A write in text converts to the unit of the channel, as a write to a variable does:
 `p_psi -> p_bar` writes bar. When one of them has no unit, the number goes in as it is.
+A graph refuses an edge between two units, and names both.
 
 An automation that compiled before must not change its meaning. The Core compiles it
 again when its Driver restarts, so a rule that waits for a deploy is not enough. So the
