@@ -414,10 +414,14 @@ var _ = Describe("Service", func() {
 				"device": plc,
 				"entries": []any{
 					map[string]any{"icd": ic.Key},
-					map[string]any{"icd": ic.Key, "messages": []any{map[string]any{
-						"message":  reading.Key,
-						"bindings": []any{map[string]any{"field": levelField.Base().Key}},
-					}}},
+					map[string]any{"icd": ic.Key, "messages": []any{
+						map[string]any{
+							"message": reading.Key,
+							"bindings": []any{
+								map[string]any{"field": levelField.Base().Key},
+							},
+						},
+					}},
 				},
 			}))
 			Expect(svc.Read.Slots(ctx, db, key)).To(

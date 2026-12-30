@@ -1488,10 +1488,14 @@ var _ = Describe("Service", func() {
 						"records": []any{map[string]any{
 							"record_key": "left",
 							"icd":        ic.Key,
-							"messages": []any{map[string]any{
-								"message":  m.Key,
-								"bindings": []any{map[string]any{"field": fieldKey(m, 0)}},
-							}},
+							"messages": []any{
+								map[string]any{
+									"message": m.Key,
+									"bindings": []any{
+										map[string]any{"field": fieldKey(m, 0)},
+									},
+								},
+							},
 						}},
 					}},
 				}))

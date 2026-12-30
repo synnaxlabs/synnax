@@ -90,15 +90,15 @@ func (r slotSlaves) retrieve(ctx context.Context, key slave.Key) (slave.Slave, e
 	return s, nil
 }
 
-// checkReady returns a path error when e names no slave or no PDO entry.
+// checkReady returns an error at the field to fill when e names no slave or no PDO
+// entry.
 func (e slotEntry) checkReady() error {
 	if err := config.CheckChosen(e.slave, "slave"); err != nil {
-		return validate.PathedError(err, "channels", strconv.Itoa(e.position))
+		return err
 	}
 	if e.index == 0 || e.dataType == nil {
 		return validate.PathedError(
-			errors.Wrap(validate.ErrValidation, "choose a PDO entry"),
-			"channels", strconv.Itoa(e.position), "index",
+			errors.Wrap(validate.ErrValidation, "choose a PDO entry"), "index",
 		)
 	}
 	return nil
@@ -119,7 +119,8 @@ func (r slotSlaves) slot(
 	s.Channel, s.Name, s.Disabled = held, name, e.disabled
 	s.DataType, s.Accepts, s.Converts = lo.FromPtr(e.dataType), e.dataTypes, true
 	s.Entry = entryAddress(e.index, e.subIndex)
-	if s.NotReady = e.checkReady(); s.NotReady != nil {
+	if err := e.checkReady(); err != nil {
+		s.NotReady = validate.PathedError(err, "channels", strconv.Itoa(e.position))
 		return s, nil
 	}
 	sl, err := r.retrieve(ctx, *e.slave)
