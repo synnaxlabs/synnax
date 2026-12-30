@@ -377,6 +377,46 @@ describe("useClipboard", () => {
     expect(pasted.config.fillColor).toBeUndefined();
   });
 
+  it("pastes the value of a named color of another project", async () => {
+    const from = await client.projects.create({ name: `from_${uuid.create()}` });
+    const owned = await client.colors.create({
+      name: `owned_${uuid.create()}`,
+      light: "#ff0000",
+      project: from.key,
+    });
+    const source = await createSchematic(
+      {
+        nodes: [
+          {
+            key: "n1",
+            position: xy.ZERO,
+            config: { variant: "tank", fillColor: { type: "named", key: owned.key } },
+          },
+        ],
+        edges: [],
+      },
+      from.key,
+    );
+    const copied = await renderClipboard(source, { selected: ["n1"] });
+    const data = createDataTransfer();
+    act(() => copied.current.clipboard.onCopy(createClipboardEvent(data), xy.ZERO));
+    const schem = await createSchematic({ nodes: [], edges: [] });
+    const result = await renderClipboard(schem, { selected: [] });
+    const event = createClipboardEvent(
+      createDataTransfer({ [MIME]: data.getData(MIME) }),
+    );
+    await act(async () => result.current.clipboard.onPaste(event, xy.ZERO));
+    await waitFor(async () => {
+      const saved = await createTestClient().schematics.retrieve(schem.key);
+      expect(saved.nodes).toHaveLength(1);
+      assert(saved.nodes[0].config.variant === "tank");
+      expect(saved.nodes[0].config.fillColor).toEqual({
+        type: "fixed",
+        value: owned.light,
+      });
+    });
+  });
+
   describe("text styles", () => {
     const createStyle = async (project?: project.Key): Promise<text.Style> =>
       await client.textStyles.create({

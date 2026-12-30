@@ -20,10 +20,17 @@ import {
   type RenderResult,
   waitFor,
 } from "@testing-library/react";
-import { type FC, type PropsWithChildren, type ReactElement, useState } from "react";
+import {
+  createElement,
+  type FC,
+  type PropsWithChildren,
+  type ReactElement,
+  useState,
+} from "react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
+import { Project } from "@/project";
 import { Scale } from "@/scale";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 
@@ -93,6 +100,29 @@ describe("Scale.Picker", () => {
     await openPicker(c, serialNumber);
     await pick(s.name);
     await waitFor(() => expect(c.value()).toBe(s.key));
+  });
+
+  it("should leave out the scales of other projects in a document", async () => {
+    const [own, other] = await client.projects.create([
+      { name: id.create() },
+      { name: id.create() },
+    ]);
+    const term = id.create();
+    const createIn = async (project?: string): Promise<string> =>
+      (await createScale({ name: `${term} ${id.create()}`, project })).name;
+    const names = [await createIn(), await createIn(own.key)];
+    const foreign = await createIn(other.key);
+    const Document = ({ children }: PropsWithChildren): ReactElement =>
+      createElement(
+        wrapper,
+        null,
+        <Project.DocumentProvider value={own.key}>{children}</Project.DocumentProvider>,
+      );
+    const c = renderPicker({}, Document);
+    await openPicker(c, term);
+    for (const name of names)
+      await waitFor(() => expect(c.getByRole("option", { name })).toBeTruthy());
+    expect(c.queryByRole("option", { name: foreign })).toBeNull();
   });
 
   it("should turn scaling off from No scale", async () => {

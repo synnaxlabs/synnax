@@ -23,7 +23,7 @@ import { AccessDeniedError, InternalError } from "@/errors";
 import type { framer } from "@/framer";
 import { bindDerived, type DeriveParams } from "@/query/derived";
 import { list } from "@/query/list";
-import { mapNamed } from "@/query/named";
+import { type Inline, type Inlines, mapNamed, type References } from "@/query/named";
 import { isOffline } from "@/query/offline";
 import { space } from "@/query/space";
 import { createStreamer, type Listener, type Streamer } from "@/query/streamer";
@@ -106,10 +106,11 @@ export interface TableConfig<
   /** Mirror listeners keeping this table current from stream channels. */
   listen?: Array<ListenerSpec<Key, Value>>;
   /**
-   * Returns what the Core writes in place of a named reference to a record that it
-   * deletes. Omit it for records that no document refers to this way.
+   * Returns what a document holds in place of a named reference to a record, as the
+   * Core writes when it deletes the record. Omit it for records that no document refers
+   * to this way.
    */
-  inline?: (deleted: Value) => record.Unknown;
+  inline?: (value: Value) => Inline;
 }
 
 interface RegisteredTable {
@@ -129,6 +130,11 @@ interface SpaceLifecycle {
   reset: () => void;
 }
 
+/** What replaces a reference to a record that a table holds, or held until its delete. */
+interface HeldInline extends Inline {
+  live: boolean;
+}
+
 /**
  * The client's local mirror of cluster state: keyed tables, the change-stream loop,
  * connection epochs, and reconciliation. Holds zero domain knowledge — domain clients
@@ -138,11 +144,11 @@ interface SpaceLifecycle {
  * until the first {@link ensureStreaming} call. All tables and listeners must be
  * declared before streaming starts.
  */
-export class Cache {
+export class Cache implements References {
   private readonly tables: RegisteredTable[] = [];
   private readonly reactions: Listener[] = [];
-  /** By table that inlines, returns what replaces a reference to a deleted record. */
-  private readonly inlines: Array<(key: record.Key) => record.Unknown | undefined> = [];
+  /** By table that inlines, returns what replaces a reference to a record. */
+  private readonly inlines: Array<(key: record.Key) => HeldInline | undefined> = [];
   private readonly spaces: SpaceLifecycle[] = [];
   private readonly detachers: destructor.Destructor[] = [];
   private readonly epochObserver = new observe.Observer<number>();
@@ -197,8 +203,9 @@ export class Cache {
     this.register(table);
     if (inline != null)
       this.inlines.push((key) => {
-        const deleted = table.getTombstone(key as Key);
-        return deleted == null ? undefined : inline(deleted.corpse);
+        const live = table.get(key as Key);
+        const value = live ?? table.getTombstone(key as Key)?.corpse;
+        return value == null ? undefined : { ...inline(value), live: live != null };
       });
     this.tables.push({
       name,
@@ -249,12 +256,36 @@ export class Cache {
    */
   inlineDeleted<T>(value: T): T {
     return mapNamed(value, (ref) => {
-      for (const inline of this.inlines) {
-        const inlined = inline(ref.key);
-        if (inlined != null) return inlined;
-      }
+      const held = this.inlineOf(ref.key);
+      return held == null || held.live ? ref : held.value;
+    });
+  }
+
+  inlinesIn(value: unknown): Inlines {
+    const inlines: Inlines = {};
+    mapNamed(value, (ref) => {
+      const held = this.inlineOf(ref.key);
+      if (held != null) inlines[ref.key] = held.value;
       return ref;
     });
+    return inlines;
+  }
+
+  fit<T>(value: T, project?: string, inlines: Inlines = {}): T {
+    return mapNamed(value, (ref) => {
+      const held = this.inlineOf(ref.key);
+      if (held == null) return inlines[ref.key];
+      const usable = held.live && (held.project == null || held.project === project);
+      return usable ? ref : held.value;
+    });
+  }
+
+  private inlineOf(key: record.Key): HeldInline | undefined {
+    for (const inline of this.inlines) {
+      const held = inline(key);
+      if (held != null) return held;
+    }
+    return undefined;
   }
 
   /** Trims the cache after a write that grows the table past the cap, and tells the

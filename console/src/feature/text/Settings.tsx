@@ -22,7 +22,6 @@ import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Access, Color, Flux, Text as PText } from "@synnaxlabs/pluto";
 import { deep, uuid } from "@synnaxlabs/x";
 import { createContext, type ReactElement, use, useState } from "react";
@@ -110,12 +109,7 @@ const ItemContent = ({ stored, ...props }: ItemContentProps): ReactElement => {
             />
             {builtin != null && <Badge.Badge>Built-in</Badge.Badge>}
             {builtin != null && edited(stored, builtin) && (
-              <Tooltip.Dialog location="bottom">
-                <Text.Text level="small">
-                  This built-in text style differs from the one that Synnax ships.
-                </Text.Text>
-                <Badge.Badge status="warning">Edited</Badge.Badge>
-              </Tooltip.Dialog>
+              <Collection.EditedBadge kind="text style" />
             )}
           </Flex.Box>
         </List.Cell>
@@ -240,13 +234,9 @@ const SettingsMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => {
         />
       )}
       {restorable.length > 0 && canUpdate && (
-        <Menu.Item
-          itemKey="restore"
+        <ContextMenu.RestoreItem
           onClick={() => restorable.forEach((s) => restore(s))}
-        >
-          <Icon.Reset />
-          Restore default
-        </Menu.Item>
+        />
       )}
       <Menu.Divider />
       {deletable.length > 0 && canDelete && (

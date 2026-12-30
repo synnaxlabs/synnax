@@ -15,6 +15,7 @@ import { type color as xcolor, compare, unique } from "@synnaxlabs/x";
 import { color as aetherColor } from "@/color/aether";
 import { useResultAmong, useResultList, useResultSeries } from "@/color/queries";
 import { Group } from "@/group";
+import { Project } from "@/project";
 
 /** The key of the palette that holds the named colors in no palette. */
 export const NO_PALETTE = "";
@@ -28,18 +29,19 @@ const useAll = (): color.Named[] => {
 };
 
 /**
- * Returns every named color as the palettes of a color picker: the palettes by name,
+ * Returns the named colors as the palettes of a color picker: the palettes by name,
  * then the colors in no palette under "No palette". Each palette lists its colors in
- * palette order.
+ * palette order. In a document, it leaves out the colors of other projects.
  */
 export const usePalettes = (): Color.Palette[] => {
   const all = useAll();
+  const usable = Project.useDocumentFilter();
   const groups = Group.useResultList({
     where: { scope: { eq: color.TYPE_RESOURCE_ID.type } },
   });
   if (groups.variant !== "success") return [];
   const members = Map.groupBy(
-    [...all].sort(color.compare),
+    all.filter(usable).sort(color.compare),
     (c): group.Key => c.group ?? NO_PALETTE,
   );
   const palettes = [...groups.data]

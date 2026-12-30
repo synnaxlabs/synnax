@@ -315,7 +315,7 @@ describe("Cache", () => {
       const cache = makeEngine();
       const styles = cache.createTable<string, Doc>({
         name: "styles",
-        inline: ({ name }) => ({ type: "fixed", name }),
+        inline: ({ name }) => ({ value: { type: "fixed", name }, project: undefined }),
       });
       const docs = cache.createTable<string, Doc>({ name: "docs" });
       for (const table of [styles, docs]) {
@@ -349,6 +349,121 @@ describe("Cache", () => {
       docs.delete("deleted");
       const value = named("deleted");
       expect(cache.inlineDeleted(value)).toBe(value);
+    });
+  });
+
+  describe("references", () => {
+    interface Shared extends Doc {
+      project?: string;
+    }
+
+    const named = (key: string) => ({ type: "named", key });
+
+    const setup = () => {
+      const cache = makeEngine();
+      const createShared = (name: string, field: string) =>
+        cache.createTable<string, Shared>({
+          name,
+          inline: ({ name, project }) => ({
+            value: { type: "fixed", [field]: name },
+            project,
+          }),
+        });
+      const colors = createShared("colors", "value");
+      const styles = createShared("styles", "size");
+      for (const [table, kind] of [
+        [colors, "color"],
+        [styles, "style"],
+      ] as const) {
+        table.set(`${kind}-global`, { key: `${kind}-global`, name: "Global" });
+        table.set(`${kind}-of-a`, {
+          key: `${kind}-of-a`,
+          name: "Of A",
+          project: "a",
+        });
+        table.set(`${kind}-deleted`, { key: `${kind}-deleted`, name: "Deleted" });
+        table.delete(`${kind}-deleted`);
+      }
+      return cache;
+    };
+
+    describe.each([
+      { kind: "color", field: "value" },
+      { kind: "style", field: "size" },
+    ])("to a $kind", ({ kind, field }) => {
+      const fixed = (value: string) => ({ type: "fixed", [field]: value });
+      const carried = { [`${kind}-elsewhere`]: fixed("Carried") };
+
+      it.each([
+        {
+          name: "keep a reference to a global record",
+          key: "global",
+          project: "b",
+          expected: named(`${kind}-global`),
+        },
+        {
+          name: "keep a reference to a record of the same project",
+          key: "of-a",
+          project: "a",
+          expected: named(`${kind}-of-a`),
+        },
+        {
+          name: "inline a record of another project",
+          key: "of-a",
+          project: "b",
+          expected: fixed("Of A"),
+        },
+        {
+          name: "inline a record of a project for a document with none",
+          key: "of-a",
+          project: undefined,
+          expected: fixed("Of A"),
+        },
+        {
+          name: "inline a deleted record",
+          key: "deleted",
+          project: "a",
+          expected: fixed("Deleted"),
+        },
+        {
+          name: "inline what the copy carries for a record of another Core",
+          key: "elsewhere",
+          project: "a",
+          expected: fixed("Carried"),
+        },
+        {
+          name: "take out a reference that nothing knows",
+          key: "unknown",
+          project: "a",
+          expected: undefined,
+        },
+      ])("should $name", ({ key, project, expected }) => {
+        const value = [{ look: named(`${kind}-${key}`), width: 2 }];
+        const fitted = setup().fit(value, project, carried);
+        expect(fitted).toEqual([{ look: expected, width: 2 }]);
+      });
+
+      it("should prefer the last value it held over what the copy carries", () => {
+        const key = `${kind}-deleted`;
+        const inlines = { [key]: fixed("Older") };
+        expect(setup().fit(named(key), "a", inlines)).toEqual(fixed("Deleted"));
+      });
+    });
+
+    it("should return the value itself when the document can hold all of it", () => {
+      const value = [{ fill: named("color-global"), style: named("style-of-a") }];
+      expect(setup().fit(value, "a")).toBe(value);
+    });
+
+    it("should collect what replaces each reference that it knows", () => {
+      const value = {
+        fill: named("color-of-a"),
+        labels: [{ style: named("style-deleted") }, { style: named("style-unknown") }],
+      };
+      expect(setup().inlinesIn(value)).toEqual({
+        "color-of-a": { type: "fixed", value: "Of A" },
+        "style-deleted": { type: "fixed", size: "Deleted" },
+      });
     });
   });
 

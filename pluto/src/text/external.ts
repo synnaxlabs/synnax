@@ -14,6 +14,7 @@ export * from "@/text/FormFields";
 export * from "@/text/library";
 export * from "@/text/LookFields";
 export * from "@/text/Picker";
-export { ProjectProvider } from "@/text/project";
+// TEMPORARY: goes when console/src/feature/table/Toolbar.tsx can change (SY-8728).
+export { DocumentProvider as ProjectProvider } from "@/project/document";
 export * from "@/text/Provider";
 export * from "@/text/queries";

@@ -12,11 +12,12 @@ import { createTestClient, waitForStreamLive } from "@synnaxlabs/client/testutil
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { color as xcolor, compare, id, uuid } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import type { FC, PropsWithChildren } from "react";
+import { createElement, type FC, type PropsWithChildren } from "react";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { Color } from "@/color";
 import { Flux } from "@/flux";
+import { Project } from "@/project";
 import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
 
 const client = createTestClient();
@@ -78,6 +79,42 @@ describe("queries", () => {
       });
       const names = result.current.slice(0, -1).map((p) => p.name);
       expect(names).toEqual([...names].sort(compare.text));
+    });
+
+    it("should leave out the colors of other projects in a document only", async () => {
+      const [own, other] = await remote.projects.create([
+        { name: `project-${id.create()}` },
+        { name: `project-${id.create()}` },
+      ]);
+      const palette = await createPalette();
+      const create = async (position: string, project?: string): Promise<color.Key> => {
+        const { key } = await remote.colors.create({
+          name: `color-${id.create()}`,
+          light: "#00FF00",
+          group: palette.key,
+          position,
+          project,
+        });
+        return key;
+      };
+      const global = await create("a0");
+      const mine = await create("a1", own.key);
+      const foreign = await create("a2", other.key);
+      const Document: FC<PropsWithChildren> = ({ children }) =>
+        createElement(
+          wrapper,
+          null,
+          createElement(Project.DocumentProvider, { value: own.key }, children),
+        );
+      const listed = async (within: FC<PropsWithChildren>, expected: color.Key[]) => {
+        const { result } = renderHook(() => Color.usePalettes(), { wrapper: within });
+        await waitFor(() => {
+          const found = result.current.find((p) => p.key === palette.key);
+          expect(found?.colors.map((c) => c.key)).toEqual(expected);
+        });
+      };
+      await listed(wrapper, [global, mine, foreign]);
+      await listed(Document, [global, mine]);
     });
   });
 

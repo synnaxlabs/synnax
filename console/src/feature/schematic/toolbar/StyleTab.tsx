@@ -26,16 +26,6 @@ const SECONDARY_COLORS: Array<[Schematic.MainColorField, string]> = [
   ["fillColor", "Fill"],
 ];
 
-interface Texted {
-  key: string;
-  config: Extract<Config, Text.Item>;
-}
-
-const textedOf = (configs: Map<string, Config>): Texted[] =>
-  [...configs].flatMap(([key, config]) =>
-    "textStyle" in config ? [{ key, config }] : [],
-  );
-
 const filter = (
   configs: Map<string, Config>,
   keep: (config: Config) => boolean,
@@ -187,7 +177,7 @@ export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
       })),
     );
   };
-  const texted = textedOf(configs);
+  const texted = MultiEdit.textedOf(configs);
   // The main Color field sets the text color where it is the main color.
   const textColored = texted.filter(
     ({ config }) => Category.mainColorOf(config) !== "textColor",
