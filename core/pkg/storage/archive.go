@@ -113,6 +113,23 @@ func archiveHolds(fsys xfs.FS, name, dir string) (held bool, err error) {
 // extractArchive writes each entry of the tar archive in r that keep accepts to dst. It
 // returns an error for an entry that entryPath refuses.
 func extractArchive(r io.Reader, dst xfs.FS, keep func(entry string) bool) error {
+	return visitArchive(r, keep, func(entry string, dir bool, r io.Reader) error {
+		if dir {
+			_, err := dst.Sub(entry)
+			return err
+		}
+		return extractFile(r, dst, entry)
+	})
+}
+
+// visitArchive calls visit with each entry of the tar archive in r that keep accepts:
+// its path, whether it is a directory, and its data. It returns an error for an entry
+// that entryPath refuses, and the first error of visit.
+func visitArchive(
+	r io.Reader,
+	keep func(entry string) bool,
+	visit func(entry string, dir bool, r io.Reader) error,
+) error {
 	tr := tar.NewReader(r)
 	for {
 		hdr, err := tr.Next()
@@ -129,12 +146,7 @@ func extractArchive(r io.Reader, dst xfs.FS, keep func(entry string) bool) error
 		if !keep(entry) {
 			continue
 		}
-		if hdr.Typeflag == tar.TypeDir {
-			_, err = dst.Sub(entry)
-		} else {
-			err = extractFile(tr, dst, entry)
-		}
-		if err != nil {
+		if err = visit(entry, hdr.Typeflag == tar.TypeDir, tr); err != nil {
 			return err
 		}
 	}

@@ -609,7 +609,9 @@ macos_installer:
   - core/pkg/installation/**
   - core/pkg/manager/**
   - core/pkg/service/setup/**
+  - core/pkg/storage/copy.go
   - manager/src-tauri/**
+  - x/go/io/fs/claim*.go
 
 # The systemd units of the Driver service, and the update that goes through them.
 driver_service:
@@ -629,7 +631,9 @@ windows_installer:
   - core/cmd/update/**
   - core/pkg/installation/**
   - core/pkg/manager/**
+  - core/pkg/storage/copy.go
   - manager/src-tauri/**
+  - x/go/io/fs/claim*.go
 
 # Only the code that serves TLS from the Core or trusts its CA in a client, and the
 # toolchains and pins that code runs on. Nightly runs the tests on every change.

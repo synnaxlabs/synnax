@@ -66,8 +66,8 @@ var _ = Describe("Authorization", func() {
 			StartHeld: func() error { return call("start-held") },
 			Stop:      func(name string) error { return call("stop for " + name) },
 			Restart:   func() error { return call("restart") },
-			Set: func(setting, value string) error {
-				return call("set " + setting + " to " + value)
+			Set: func(settings []string) error {
+				return call("set " + strings.Join(settings, " "))
 			},
 		}
 	})
@@ -106,8 +106,8 @@ var _ = Describe("Authorization", func() {
 			Expect(calls).To(Equal([]string{call}))
 		},
 		Entry("start under a hold", "start-held", "start-held"),
-		Entry("change the port", "set port 9091", "set port to 9091"),
-		Entry("encrypt", "set encryption on", "set encryption to on"),
+		Entry("change the port", "set port 9091", "set port 9091"),
+		Entry("encrypt", "set encryption on", "set encryption on"),
 	)
 
 	It("Should do each request of the management tool", func() {
@@ -116,8 +116,10 @@ var _ = Describe("Authorization", func() {
 		for _, request := range readContract().Requests {
 			Expect(ask(request+"\n"+approved)).To(HavePrefix("ok"), request)
 			switch {
-			case request == "setup", request == "uninstall":
+			case request == "move", request == "setup", request == "uninstall":
 				Expect(core.args()).To(Equal("service " + request + " --answer -"))
+			case request == "move-cancel":
+				Expect(core.args()).To(Equal("service move --cancel --answer -"))
 			case strings.HasPrefix(request, "update"), request == "undo":
 				Expect(core.args()).To(HavePrefix("update "))
 			}
@@ -126,13 +128,21 @@ var _ = Describe("Authorization", func() {
 			"start-held",
 			HavePrefix("stop for "),
 			"restart",
-			"set port to 9091",
-			"set encryption to on",
-			"set encryption to off",
-			"set other-computers to on",
-			"set other-computers to off",
-			"set console-updates to on",
-			"set console-updates to off",
+			"set port 9091",
+			"set encryption on",
+			"set encryption off",
+			"set networks none",
+			"set networks all",
+			"set networks 192.168.1.0/24",
+			"set networks fd00:1234::/64",
+			"set disk-reserve 2000",
+			"set driver on",
+			"set driver off",
+			"set verbose on",
+			"set verbose off",
+			"set console-updates on",
+			"set console-updates off",
+			HavePrefix("set port 65535 encryption off networks 2001:db8:"),
 		))
 	})
 
@@ -157,6 +167,8 @@ var _ = Describe("Authorization", func() {
 		Entry("the end of a wait", "update-cancel", "update cancel"),
 		Entry("a version that failed", "update-retry", "update retry"),
 		Entry("an undo", "undo", "update undo --yes"),
+		Entry("a move of the data", "move", "service move"),
+		Entry("the end of a move", "move-cancel", "service move --cancel"),
 		Entry("the first password", "setup", "service setup"),
 		Entry("an uninstall", "uninstall", "service uninstall"),
 	)
@@ -207,6 +219,8 @@ var _ = Describe("Authorization", func() {
 		Entry("cancel an update", "update-cancel"),
 		Entry("allow a version again", "update-retry"),
 		Entry("undo", "undo"),
+		Entry("move the data", "move"),
+		Entry("cancel a move", "move-cancel"),
 		Entry("set the first password", "setup"),
 		Entry("uninstall", "uninstall"),
 	)

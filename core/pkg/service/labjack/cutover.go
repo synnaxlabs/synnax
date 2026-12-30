@@ -602,8 +602,9 @@ func pairedPorts(ctx context.Context, tx gorp.Tx) (portPairs, error) {
 }
 
 // storedConfigs returns the task configs in the table of O whose tasks are not
-// snapshots, lifted to the current shape. The cutover runs before the config
-// migrations, so the table still holds the shape of the last stable release.
+// snapshots, lifted to the current shape. The cutover brings the read configs to v3 and
+// runs before the other config migrations, so the table holds v3, the shape of the last
+// stable release.
 func storedConfigs[O any, E interface {
 	*O
 	gorp.Entry[uuid.UUID]

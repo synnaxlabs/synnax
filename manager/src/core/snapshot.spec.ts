@@ -11,7 +11,7 @@ import type { installation } from "@synnaxlabs/client";
 import { describe, expect, it } from "vitest";
 
 import { Core } from "@/core";
-import { pretendSnapshot, pretendUpdate } from "@/native/testutil";
+import { pretendMove, pretendSnapshot, pretendUpdate } from "@/native/testutil";
 
 describe("snapshot", () => {
   it("should wait while the system works on a change, and not once it failed", () => {
@@ -29,6 +29,21 @@ describe("snapshot", () => {
     const update = { ...pretendUpdate(), refused: undefined };
     const snapshot = Core.snapshotZ.parse({ ...pretendSnapshot(), update });
     expect(snapshot.update).toEqual({ ...update, refused: false });
+  });
+
+  it("should read a move from the native side, which sends sizes and times as text", () => {
+    const move = pretendMove();
+    const sent = {
+      ...pretendSnapshot(),
+      move: {
+        ...move,
+        copied: Number(move.copied.valueOf()),
+        total: Number(move.total.valueOf()),
+        started: move.started.valueOf().toString(),
+        updated: move.updated.valueOf().toString(),
+      },
+    };
+    expect(Core.snapshotZ.parse(sent).move).toEqual(move);
   });
 
   it.each<[Core.Condition, installation.Setup | undefined, boolean]>([
@@ -54,8 +69,9 @@ describe("snapshot", () => {
     expect(Core.needsAdministrator(start, pretendSnapshot("held"))).toBe(true);
     const changes: Core.Change[] = [
       { type: "stop" },
-      { type: "set_port", port: 9091 },
-      { type: "set_console_updates", on: true },
+      { type: "set", port: 9091 },
+      { type: "set", consoleUpdates: true },
+      { type: "move" },
       { type: "update", version: "0.64.0", whenIdle: true },
       { type: "update_file", whenIdle: false },
       { type: "resume_update" },

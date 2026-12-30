@@ -1093,11 +1093,11 @@ func (s *State) checkVisible(w *Writer, c *log.Commit) error {
 	if _, written := w.types[clock]; written {
 		return nil
 	}
-	if err := s.core.channels[clock].checkDeleteClaims(
-		telem.TimeStamp(c.First),
-		last,
-	); err != nil {
-		return err
+	// The pin of the clock keeps a delete from the stamps of c only when c reaches them
+	// before the delete claims them.
+	released := s.core.deleting(clock, telem.TimeStamp(c.First), last)
+	if released != nil {
+		return deletingError{released: released}
 	}
 	return s.checkStamps(w, c)
 }
@@ -1123,19 +1123,6 @@ func (c *keyEntry) checkClaims(w *Writer, first, last telem.TimeStamp) error {
 			o.owner(),
 			o.start,
 		)
-	}
-	return nil
-}
-
-// checkDeleteClaims returns a deletingError when a commit against the stamps of the
-// clock c from first to last reaches the claim of a delete. The pin of the clock keeps
-// a delete from the stamps of the commit only when it reaches them before the delete
-// claims them.
-func (c *keyEntry) checkDeleteClaims(first, last telem.TimeStamp) error {
-	for _, o := range c.claims {
-		if o.w == nil && o.reaches(first, last) {
-			return deletingError{released: o.released}
-		}
 	}
 	return nil
 }
@@ -1308,11 +1295,7 @@ func (s *State) sealVisible(w *Writer, seg *segEntry) log.Seal {
 		return !s.sealPending(o)
 	})
 	w.sealing = append(w.sealing, seg)
-	return log.Seal{
-		Segment: seg.vis.ID,
-		Length:  seg.vis.Length,
-		TailCRC: seg.vis.TailCRC,
-	}
+	return seg.sealRecord()
 }
 
 // Seal seals the open segment that w holds for key at its committed length, and returns
@@ -1522,11 +1505,7 @@ func (s *State) takeBackSealed(
 			// The take back can leave seg with no pointer, after a delete.
 			s.retrySeal(seg)
 		case seg.seal == sealOfWriter:
-			seals = append(seals, log.Seal{
-				Segment: seg.vis.ID,
-				Length:  seg.vis.Length,
-				TailCRC: seg.vis.TailCRC,
-			})
+			seals = append(seals, seg.sealRecord())
 			w.sealing = append(w.sealing, seg)
 		}
 	}

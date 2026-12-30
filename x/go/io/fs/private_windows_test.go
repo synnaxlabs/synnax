@@ -450,6 +450,7 @@ var _ = Describe("RestrictDir", func() {
 		Expect(xfs.RestrictDir(link)).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("another account owns the link "+link)),
+			MatchError(HaveSuffix("/L` as an administrator")),
 		))
 		Expect(AllowedSIDs(dir)).To(ContainElement(EveryoneSID))
 	})

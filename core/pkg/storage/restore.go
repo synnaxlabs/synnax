@@ -141,7 +141,13 @@ func (b *Backups) restore(name string) (res Restored, err error) {
 			return Restored{}, err
 		}
 	}
-	if err = b.replaceKV(src); err != nil {
+	if err = b.replaceKV(func(dst xfs.FS) error {
+		kv, err := src.Sub(kvDir)
+		if err != nil {
+			return err
+		}
+		return xfs.CopyDir(kv, dst, "")
+	}); err != nil {
 		return Restored{}, err
 	}
 	if err = b.finishRestore(backup.Version); err != nil {
@@ -539,15 +545,11 @@ func (b *Backups) restoreTS(src xfs.FS, opts ...cesium.UndoOption) (string, erro
 	return path.Join(cesiumDir, dir), nil
 }
 
-// replaceKV replaces the key-value store with the copy in the backup src. It works
-// inside the directory of the store, which can be a link or a mount point, and keeps
-// each entry there that is not a file of the store. The files of the live store stay
-// until the copy is complete.
-func (b *Backups) replaceKV(src xfs.FS) error {
-	kv, err := src.Sub(kvDir)
-	if err != nil {
-		return err
-	}
+// replaceKV replaces the key-value store with the copy that write makes in the empty
+// directory dst. write must sync the copy. replaceKV works inside the directory of the
+// store, which can be a link or a mount point, and keeps each entry there that is not a
+// file of the store. The files of the live store stay until the copy is complete.
+func (b *Backups) replaceKV(write func(dst xfs.FS) error) error {
 	live, err := b.openStore(kvDir)
 	if err != nil {
 		return err
@@ -567,7 +569,7 @@ func (b *Backups) replaceKV(src xfs.FS) error {
 			return err
 		}
 	}
-	if err = xfs.CopyDir(kv, staged, ""); err != nil {
+	if err = write(staged); err != nil {
 		return err
 	}
 	// After a power loss from here on, the copy or the whole store is in place, so

@@ -20,6 +20,7 @@
 #include "client/cpp/synnax.h"
 
 #include "driver/common/block.h"
+#include "driver/common/claims.h"
 #include "driver/common/input.h"
 #include "driver/common/read_task.h"
 #include "driver/common/sample_clock.h"
@@ -259,6 +260,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         this->props = device::from_server(server);
 
         std::map<synnax::channel::Key, common::Input> bound_inputs;
+        common::ChannelClaims claims;
         std::vector<std::pair<x::json::Parser, synnax::channel::Key>> bindings;
         std::vector<std::pair<x::json::Parser, synnax::channel::Key>> strings;
         const auto max_registers = this->props.requests.max_registers;
@@ -281,11 +283,10 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
                 ch.field_err("channel", "channel must be specified");
                 return;
             }
-            const auto [bound_input, inserted] = bound_inputs.try_emplace(base.channel);
-            if (!inserted) {
-                ch.field_err("channel", "another channel in the task reads into it");
+            const auto name = channel::display_name(parsed);
+            if (!claims.claim(client->channels, ch, "channel", base.channel, name))
                 return;
-            }
+            const auto bound_input = bound_inputs.try_emplace(base.channel).first;
             auto &settings = bound_input->second.settings;
             settings = common::reading_settings(ch.get_json(), this->device_key);
             settings["swap_bytes"] = this->props.connection.bytes_swapped;

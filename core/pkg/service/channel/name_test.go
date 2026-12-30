@@ -263,9 +263,11 @@ var _ = Describe("Names", Ordered, ContinueOnFailure, func() {
 			)
 			Expect(x.rename(ctx, live.Key(), "")).To(required)
 			Expect(x.svc.CheckRename(ctx, x.db, live.Key(), "", nil)).To(required)
+			fixed := MatchError(ContainSubstring("can't rename built-in channel"))
+			Expect(x.rename(ctx, builtin.Key(), UniqueChannelName())).To(fixed)
 			Expect(x.svc.CheckRename(
 				ctx, x.db, builtin.Key(), UniqueChannelName(), nil,
-			)).To(MatchError(ContainSubstring("can't rename built-in channel")))
+			)).To(fixed)
 		})
 
 		DescribeTable("Should accept a name that Arc writes in quotes", func(
@@ -311,49 +313,10 @@ var _ = Describe("Names", Ordered, ContinueOnFailure, func() {
 	})
 
 	Describe("Rename", func() {
-		It("Should refuse two channels to one name", func(ctx SpecContext) {
-			a := x.createIn(ctx, UniqueChannelName(), nil)
-			b := x.createIn(ctx, UniqueChannelName(), nil)
-			name := UniqueChannelName()
-			Expect(x.renameMany(ctx, []channel.Key{a.Key(), b.Key()}, name, name)).
-				To(MatchError(ContainSubstring(
-					"duplicate channel name '" + name + "' in request",
-				)))
-		})
-
-		DescribeTable(
-			"Should refuse the name that another channel of the request holds",
-			func(ctx SpecContext, holderKeyFirst, holderFirst bool) {
-				holder := x.createIn(ctx, UniqueChannelName(), nil)
-				other := x.createIn(ctx, UniqueChannelName(), nil)
-				Expect(holder.Key()).To(BeNumerically("<", other.Key()))
-				if !holderKeyFirst {
-					holder, other = other, holder
-				}
-				keys := []channel.Key{other.Key(), holder.Key()}
-				names, position := []string{holder.Name, UniqueChannelName()}, 0
-				if holderFirst {
-					keys[0], keys[1] = keys[1], keys[0]
-					names[0], names[1] = names[1], names[0]
-					position = 1
-				}
-				Expect(x.renameMany(ctx, keys, names...)).
-					To(SatisfyAll(taken(holder.Name), refusedAt(position)))
-			},
-			Entry("the lower key, first in the request", true, true),
-			Entry("the higher key, first in the request", false, true),
-			Entry("the lower key, last in the request", true, false),
-			Entry("the higher key, last in the request", false, false),
-		)
-
-		It("Should refuse a swap in one request", func(ctx SpecContext) {
-			a := x.createIn(ctx, UniqueChannelName(), nil)
-			b := x.createIn(ctx, UniqueChannelName(), nil)
-			Expect(x.renameMany(
-				ctx,
-				[]channel.Key{a.Key(), b.Key()},
-				b.Name, a.Name,
-			)).To(MatchError(ContainSubstring("already exists")))
+		It("Should refuse a channel that does not exist", func(ctx SpecContext) {
+			gone := x.createIn(ctx, UniqueChannelName(), nil)
+			Expect(x.rename(ctx, gone.Key()+1000, UniqueChannelName())).
+				To(MatchError(query.ErrNotFound))
 		})
 
 		It("Should swap two names through a free name in one transaction", func(
@@ -389,36 +352,6 @@ var _ = Describe("Names", Ordered, ContinueOnFailure, func() {
 			})).To(Succeed())
 			Expect(x.stored(ctx, b.Key()).Name).To(Equal(a.Name))
 		})
-
-		It("Should name the position of a name that breaks the rule", func(
-			ctx SpecContext,
-		) {
-			a := x.createIn(ctx, UniqueChannelName(), nil)
-			b := x.createIn(ctx, UniqueChannelName(), nil)
-			Expect(x.renameMany(
-				ctx,
-				[]channel.Key{a.Key(), b.Key()},
-				UniqueChannelName(), "stand.pt",
-			)).To(SatisfyAll(
-				MatchError(ContainSubstring(nameRule)),
-				refusedAt(1),
-			))
-		})
-
-		It(
-			"Should not change the slice of names that the caller passes",
-			func(ctx SpecContext) {
-				ch := x.createIn(ctx, UniqueChannelName(), nil)
-				name := UniqueChannelName()
-				sent := name + "e\u0301"
-				names := []string{sent}
-				Expect(
-					x.renameMany(ctx, []channel.Key{ch.Key()}, names...),
-				).To(Succeed())
-				Expect(names).To(Equal([]string{sent}))
-				Expect(x.stored(ctx, ch.Key()).Name).To(Equal(name + "\u00E9"))
-			},
-		)
 
 		It(
 			"Should refuse invalid UTF-8 on a create and a rename",

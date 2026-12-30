@@ -24,7 +24,7 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 
 import type { channel } from "@/channel";
 import type { framer } from "@/framer";
-import { block as cacheBlock } from "@/framer/cache/block";
+import { block } from "@/framer/cache/block";
 import { grid } from "@/framer/cache/grid";
 import { AccessDeniedError, UnexpectedError, UnsupportedError } from "@/index";
 import {
@@ -478,8 +478,8 @@ describe("Feed", () => {
     // before each output. The boundary is one block back, so no stamp is in the future.
     // A window no wider than two raw blocks draws only raw samples.
     const boundary = grid.tileRange({
-      level: cacheBlock.RAW_LEVEL,
-      tile: cacheBlock.rawTile(TimeStamp.now()) - 1,
+      level: block.RAW_LEVEL,
+      tile: block.rawTile(TimeStamp.now()) - 1,
     }).start;
     const clock = new ManualClock(boundary.add(TimeSpan.SECOND));
     await using fresh = client.openFeed({ now: clock.now });
@@ -705,8 +705,8 @@ describe("Feed", () => {
     it("should give a window that crosses into the next tile its new values", async () => {
       await historyStreamed();
       const edge = grid.tileRange({
-        level: cacheBlock.RAW_LEVEL,
-        tile: cacheBlock.rawTile(start),
+        level: block.RAW_LEVEL,
+        tile: block.rawTile(start),
       }).end;
       const after = edge.add(TimeSpan.SECOND);
       const before = edge.sub(TimeSpan.SECOND);

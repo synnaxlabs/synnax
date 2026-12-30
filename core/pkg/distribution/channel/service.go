@@ -75,10 +75,11 @@ func NewService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 	); err != nil {
 		return nil, err
 	}
-	freeCounterKey := []byte(
-		cfg.HostKey.String() + ".distribution.channel.counter.free",
-	)
-	if s.freeCounter, err = newLocalCounter(ctx, cfg.KV, freeCounterKey); err != nil {
+	if s.freeCounter, err = newLocalCounter(
+		ctx,
+		cfg.KV,
+		freeCounterKey(cfg.HostKey),
+	); err != nil {
 		return nil, err
 	}
 	if s.keyCounter, err = newKeyCounter(ctx, cfg.KV, cfg.HostKey); err != nil {

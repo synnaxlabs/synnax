@@ -73,11 +73,12 @@ var _ = Describe("RequestRestart", func() {
 			Quiet:    10 * time.Second,
 		}
 	})
-	// become replaces the state with one of another process, which does not live.
+	// become replaces the state with one of another process, which does not live. On
+	// Linux, the next ID can be a thread of this process, which lives.
 	become := func(phase installation.Phase, cause installation.Cause) {
 		GinkgoHelper()
 		state := *MustSucceed(installation.ReadState(dir))
-		state.Process++
+		state.Started--
 		state.Phase, state.Step = phase, installation.StepData
 		state.Updated = telem.NewTimeStamp(time.Now())
 		if cause.Variant != nil {

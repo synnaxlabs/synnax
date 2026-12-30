@@ -185,7 +185,9 @@ nothing from before.
 - **Preview**: `client.retention_rules.preview` takes what `create` takes, so the rule
   need not be saved. It takes the place of the rule that its target has. The preview
   returns when the rule starts, the size that it deletes at that time, the space that
-  returns, and the size and count of the ranges that it keeps. It deletes nothing.
+  returns, and the size and count of the ranges that it keeps. It deletes nothing. For a
+  rule that has started, the size includes the data that a pass still holds for its last
+  24 hours, because that data goes too.
 - **Retrieve**: `targets` finds the rules of given projects, folders, and channels, and
   `has_target=False` finds that of the whole Core.
 - **Status**: One for each rule, which the rule owns. It says what the last delete took
