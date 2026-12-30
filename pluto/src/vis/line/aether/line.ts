@@ -616,8 +616,10 @@ export class Line
     };
   }
 
-  // yGroups returns the series of y that can show, one group for each conversion.
+  // yGroups returns the series of y that can show, one group for each conversion. A
+  // source with bounds and no samples keeps its bounds.
   private yGroups(y: MultiSeries): [MultiSeries, unit.Conversion | undefined][] {
+    if (y.series.length === 0) return [[y, undefined]];
     const { yConverter } = this.internal;
     const groups = new Map<unit.Conversion | undefined, Series[]>();
     for (const s of y.series) {

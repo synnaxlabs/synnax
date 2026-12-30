@@ -119,6 +119,17 @@ describe("unit", () => {
       expect(unit.Conversion.between(b, a)).toBeUndefined();
     });
 
+    it("should give a line with its slope and its offset", () => {
+      const conversion = unit.Conversion.between("°C", "°F");
+      expect(conversion?.slope).toBeCloseTo(1.8, 12);
+      expect(conversion?.offset).toBeCloseTo(32, 12);
+    });
+
+    it("should convert back with its inverse", () => {
+      const inverse = unit.Conversion.between("psi", "bar")?.invert();
+      expect(inverse?.value(1)).toBe(unit.Conversion.between("bar", "psi")?.value(1));
+    });
+
     it("should change no value between two units of one size", () => {
       expect(unit.Conversion.between("hPa", "mbar")?.value(0.1)).toBe(0.1);
     });
