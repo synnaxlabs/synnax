@@ -677,6 +677,51 @@ describe("Panel.Selector", () => {
       await renderTab({ name: SHORT_NAME, width: NARROW_WIDTH, shared: true });
       expect(screen.getByRole("tab", { name: SHORT_NAME })).toBeTruthy();
     });
+
+    const getBorder = (pan: panel.Panel): string => {
+      const tab = screen.getByText(pan.name).closest("[role=tab]");
+      if (tab == null) throw new Error(`no tab named ${pan.name}`);
+      return getComputedStyle(tab).borderStyle;
+    };
+
+    it.each([
+      ["wide", FULL_WIDTH, true],
+      ["narrow", 2 * NARROW_WIDTH, false],
+    ])(
+      "should dash the border of a draft only, selected or not, in a %s tab",
+      async (_, width, badge) => {
+        const { key } = await client.projects.create({ name: uniqueName("project") });
+        const owner = (await client.users.current.retrieve()).key;
+        const draft = await createProjectPanel(key, { name: "draft", owner });
+        const shared = await createProjectPanel(key, { name: "shared" });
+        const { store } = await renderStrip([draft, shared], key, { width });
+        expect(screen.getByText("Draft").checkVisibility()).toBe(badge);
+        for (const selected of [draft, shared]) {
+          act(() => {
+            store.dispatch(Session.Panel.select({ key: selected.key }));
+          });
+          expect(screen.getByRole("tab", { selected: true }).textContent).toContain(
+            selected.name,
+          );
+          expect(getBorder(draft)).toBe("dashed");
+          expect(getBorder(shared)).toBe("solid");
+        }
+      },
+    );
+
+    it("should drop every mark of a draft when the panel becomes shared", async () => {
+      const { key } = await client.projects.create({ name: uniqueName("project") });
+      const owner = (await client.users.current.retrieve()).key;
+      const draft = await createProjectPanel(key, { name: "draft", owner });
+      await renderStrip([draft], key);
+      expect(getBorder(draft)).toBe("dashed");
+      await act(async () => {
+        await client.panels.create({ ...draft, owner: undefined });
+      });
+      await waitFor(() => expect(getBorder(draft)).toBe("solid"));
+      expect(screen.queryByText("Draft")).toBeNull();
+      expect(screen.getByRole("tab", { name: draft.name })).toBeTruthy();
+    });
   });
 
   describe("rename", () => {

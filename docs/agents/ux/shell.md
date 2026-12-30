@@ -38,11 +38,18 @@
   empty.
 - The tabs of a full strip shrink together to 120 px, then the strip scrolls. At 120 px,
   a tab still shows its icon and the start of its name.
-- The "Draft" badge of a panel tab shows only near the resting width. In a full strip,
-  the badge goes and the name takes its room. The tooltip of the tab then shows the full
-  name with "Draft" below it, also when the name is not cut. A screen reader always gets
-  "Draft" after the name. Rejected: a badge that stays, because at 120 px it cuts a name
-  as short as "Settings".
+- A dashed border marks the tab of a draft panel at every width, selected or not. It
+  takes no room and keeps the panel's own icon. The dashes are gray step 9, because a
+  lighter gray has a contrast under 3:1 with the tab.
+- The "Draft" badge shows beside the name only near the resting width, where it says
+  what the dashes mean. In a full strip, the badge goes and the name takes its room. The
+  tooltip of the tab then shows the full name with "Draft" below it, also when the name
+  is not cut. A screen reader always gets "Draft" after the name.
+- Rejected marks for a draft: a badge that stays, because at 120 px it cuts a name as
+  short as "Settings"; a tooltip alone, because nobody sees it at a glance; a pencil in
+  the place of the icon, because it hides the icon a person picked; an italic name,
+  because it is easy to miss; and a dot or a pencil after the name, because it cuts long
+  names, and a dot means a status.
 - A click changes no width: not of a tab, and not of a name. So the selected tab has the
   floor and the text weight of the others, and the close button lies over the icon.
   Rejected: a wider floor or a bolder name for the selected tab.
