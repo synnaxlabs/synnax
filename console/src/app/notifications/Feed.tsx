@@ -12,6 +12,7 @@ import { can, serial } from "@synnaxlabs/client";
 import { Settings } from "@/app/settings";
 import { Arc } from "@/feature/arc";
 import { Channel } from "@/feature/channel";
+import { CoreLink } from "@/feature/core-link";
 import { EtherCAT } from "@/feature/ethercat";
 import { HTTP } from "@/feature/http";
 import { Kafka } from "@/feature/kafka";
@@ -52,6 +53,7 @@ const LEGACY_DEVICE_RULE: Notifications.Rule = {
 };
 
 const RULES: Notifications.Rules = {
+  core_link: CoreLink.NOTIFICATION_RULE,
   ethercat_master: HARDWARE_RULE,
   ethercat_slave: EtherCAT.Slave.NOTIFICATION_RULE,
   can_bus: HARDWARE_RULE,
@@ -99,7 +101,10 @@ const RULES: Notifications.Rules = {
   ),
 };
 
-const KEY_RULES: Notifications.KeyRules = Sift.NOTIFICATION_KEY_RULES;
+const KEY_RULES: Notifications.KeyRules = {
+  ...CoreLink.NOTIFICATION_KEY_RULES,
+  ...Sift.NOTIFICATION_KEY_RULES,
+};
 
 export const Feed = () => <Notifications.Feed notifications={NOTIFICATIONS} />;
 

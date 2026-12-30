@@ -12,6 +12,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { strings } from "@synnaxlabs/x";
 
 import { CAN } from "@/feature/can";
+import { CoreLink } from "@/feature/core-link";
 import { EtherCAT } from "@/feature/ethercat";
 import { HTTP } from "@/feature/http";
 import { Kafka } from "@/feature/kafka";
@@ -48,6 +49,7 @@ export const INTEGRATIONS: Task.Integration[] = [
   UDP.Task.INTEGRATION,
   WebSocket.Task.INTEGRATION,
   CAN.Task.INTEGRATION,
+  CoreLink.Task.INTEGRATION,
 ];
 
 const PLOT_CHANNELS: Record<string, Task.PlotChannels> = Object.fromEntries(

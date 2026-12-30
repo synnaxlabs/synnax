@@ -12,7 +12,9 @@ package metadata
 
 import (
 	"context"
+	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
@@ -20,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ranger/metadata"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -62,11 +65,15 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 }
 
 type (
-	// RetrieveRequest selects the pairs of a range.
+	// RetrieveRequest selects the pairs of the range in Range, or of those in Ranges.
+	// It must have one of the two.
 	RetrieveRequest struct {
 		// Keys are the keys of the pairs. Empty selects every pair of the range.
-		Keys  []string   `json:"keys"`
+		Keys []string `json:"keys"`
+		// Range is the range of the pairs.
 		Range ranger.Key `json:"range"`
+		// Ranges are the ranges of the pairs. Each pair of the response names its own.
+		Ranges []ranger.Key `json:"ranges"`
 	}
 	RetrieveResponse struct {
 		Pairs []metadata.Pair `json:"pairs"`
@@ -75,9 +82,18 @@ type (
 
 var _ bind.Named = RetrieveRequest{}
 
-// Named implements bind.Named. It names the range that holds the pairs.
+// Named implements bind.Named. It names the ranges that hold the pairs.
 func (r RetrieveRequest) Named() []resource.ID {
-	return []resource.ID{ranger.ResourceID(r.Range)}
+	return lo.Map(r.ranges(), func(key ranger.Key, _ int) resource.ID {
+		return ranger.ResourceID(key)
+	})
+}
+
+func (r RetrieveRequest) ranges() []ranger.Key {
+	if r.Range == uuid.Nil() {
+		return r.Ranges
+	}
+	return append([]ranger.Key{r.Range}, r.Ranges...)
 }
 
 // Retrieve returns the pairs that the request selects. It returns a not-found error
@@ -87,18 +103,29 @@ func (s *Service) Retrieve(
 	snap bind.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
-	reader := s.metadata.NewReader(snap)
-	var (
-		pairs []metadata.Pair
-		err   error
-	)
-	if len(req.Keys) == 0 {
-		pairs, err = reader.List(ctx, req.Range)
-	} else {
-		pairs, err = reader.GetMany(ctx, req.Range, req.Keys)
+	if len(req.Ranges) > 0 == (req.Range != uuid.Nil()) {
+		return RetrieveResponse{}, validate.PathedError(errors.Wrap(
+			validate.ErrValidation, "must have either range or ranges",
+		), "ranges")
 	}
-	if err != nil {
-		return RetrieveResponse{}, err
+	var (
+		reader = s.metadata.NewReader(snap)
+		pairs  []metadata.Pair
+	)
+	for _, rng := range req.ranges() {
+		var (
+			found []metadata.Pair
+			err   error
+		)
+		if len(req.Keys) == 0 {
+			found, err = reader.List(ctx, rng)
+		} else {
+			found, err = reader.GetMany(ctx, rng, req.Keys)
+		}
+		if err != nil {
+			return RetrieveResponse{}, err
+		}
+		pairs = append(pairs, found...)
 	}
 	return RetrieveResponse{Pairs: pairs}, nil
 }

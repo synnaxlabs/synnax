@@ -20,6 +20,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
+	fhttp "github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
@@ -27,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/json"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -111,6 +113,61 @@ var _ = Describe("Session", func() {
 			Expect(got.String()).To(Equal("done"))
 			Expect(body.Close()).To(Succeed())
 		})
+
+	Describe("Stream", func() {
+		start := func(
+			ctx context.Context, s *link.Session,
+		) (freighter.ClientStream[greeting, greeting], error) {
+			return s.Stream[greeting, greeting](ctx, path, json.Codec)
+		}
+		BeforeEach(func() {
+			codec := errors.NewCodec(freighter.ErrorProvider())
+			router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{Errors: codec}))
+			route := router.NewStreamServer[greeting, greeting](path)
+			route.BindHandler(func(
+				_ context.Context, stream freighter.ServerStream[greeting, greeting],
+			) error {
+				for {
+					req, err := stream.Receive()
+					if err != nil {
+						return errors.Skip(err, io.EOF)
+					}
+					if err := stream.Send(
+						greeting{Name: "Hello " + req.Name},
+					); err != nil {
+						return err
+					}
+				}
+			})
+			StartRun(router.Run)
+			a.api = router.ServeHTTP
+		})
+
+		It("Should exchange messages until both sides end", func(ctx SpecContext) {
+			stream := MustSucceed(start(ctx, open(ctx)))
+			Expect(stream.Send(greeting{Name: "Core A"})).To(Succeed())
+			Expect(stream.Receive()).To(Equal(greeting{Name: "Hello Core A"}))
+			Expect(stream.CloseSend()).To(Succeed())
+			Expect(stream.Receive()).Error().To(MatchError(io.EOF))
+		})
+
+		It("Should never take a cut of the link for the end of the stream", func(
+			ctx SpecContext,
+		) {
+			stream := MustSucceed(start(ctx, open(ctx)))
+			a.line.cut()
+			Expect(stream.Receive()).Error().To(SatisfyAll(
+				MatchError(freighter.ErrStreamClosed), Not(MatchError(io.EOF)),
+			))
+		})
+
+		It("Should fail with ErrDown while the link is down", func(ctx SpecContext) {
+			s := open(ctx)
+			a.line.cut()
+			Eventually(b.statusOf).WithArguments(ctx, key).Should(beDown(""))
+			Expect(start(ctx, s)).Error().To(MatchError(link.ErrDown))
+		})
+	})
 
 	It("Should say that the session ended when its link ends in a download",
 		func(ctx SpecContext) {

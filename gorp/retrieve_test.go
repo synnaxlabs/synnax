@@ -12,9 +12,12 @@ package gorp_test
 import (
 	"bytes"
 	"context"
+	"slices"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
@@ -748,6 +751,41 @@ var _ = Describe("Retrieve", func() {
 						Exec(ctx, tx)).To(MatchError(query.ErrNotFound))
 					Expect(res).To(Equal([]*entry{entries[1]}))
 				})
+		})
+
+		Describe("CompareKeys", func() {
+			It("Should order UUID keys as a query returns them", func(ctx SpecContext) {
+				ordered := []uuid.UUID{
+					uuid.MustParse("ffffffff-ffff-4fff-bfff-ffffffffff01"),
+					uuid.MustParse("00000000-0000-4000-8000-000000000002"),
+					uuid.MustParse("10000000-0000-4000-8000-000000000002"),
+					uuid.MustParse("00000000-0000-4000-8000-000000000003"),
+				}
+				entries := lo.Map(ordered, func(k uuid.UUID, _ int) *uuidEntry {
+					return &uuidEntry{ID: k}
+				})
+				slices.Reverse(entries)
+				Expect(gorp.NewCreate[uuid.UUID, *uuidEntry]().
+					Entries(&entries).
+					Exec(ctx, tx)).To(Succeed())
+				var res []*uuidEntry
+				Expect(gorp.NewRetrieve[uuid.UUID, *uuidEntry]().
+					Entries(&res).
+					Exec(ctx, tx)).To(Succeed())
+				keys := lo.Map(res, func(e *uuidEntry, _ int) uuid.UUID { return e.ID })
+				Expect(keys).To(Equal(ordered))
+				slices.Reverse(keys)
+				slices.SortFunc(keys, gorp.CompareKeys[uuid.UUID])
+				Expect(keys).To(Equal(ordered))
+			})
+
+			It("Should order the other kinds of keys", func() {
+				Expect(gorp.CompareKeys[int32](255, 256)).To(Equal(-1))
+				Expect(gorp.CompareKeys[int32](256, 255)).To(Equal(1))
+				Expect(gorp.CompareKeys[int32](7, 7)).To(Equal(0))
+				Expect(gorp.CompareKeys("b", "ab")).To(Equal(1))
+				Expect(gorp.CompareKeys("a", "ab")).To(Equal(-1))
+			})
 		})
 
 		Describe("After", func() {

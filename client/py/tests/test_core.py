@@ -35,9 +35,9 @@ class TestCoreClient:
     def test_denied(self, client: sy.Synnax, empty_role: sy.Role) -> None:
         """Should refuse a caller with no right to update the Core."""
         username = str(uuid4())
-        create_user(client, username, "test", empty_role.key)
+        create_user(client, username, "synnax-password", empty_role.key)
         with pytest.raises(sy.AccessDenied):
-            log_in(username, "test").core.rename("Core B")
+            log_in(username, "synnax-password").core.rename("Core B")
 
     def test_download_backup(self, client: sy.Synnax, tmp_path: Path) -> None:
         """Should write a tar archive of the key-value store."""
@@ -62,8 +62,8 @@ class TestCoreClient:
     ) -> None:
         """Should refuse a caller with no right to create a backup."""
         username = str(uuid4())
-        create_user(client, username, "test", empty_role.key)
+        create_user(client, username, "synnax-password", empty_role.key)
         dest = tmp_path / "backup.tar"
         with pytest.raises(sy.AccessDenied):
-            log_in(username, "test").core.download_backup(dest)
+            log_in(username, "synnax-password").core.download_backup(dest)
         assert not dest.exists()

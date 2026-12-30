@@ -83,11 +83,15 @@ const PLATFORM_LIMITS: Partial<Record<rack.Integration, PlatformLimit>> = {
   },
 };
 
+/** The integrations whose tasks the Core runs itself, also without a Driver. */
+const RUN_BY_CORE: ReadonlySet<rack.Integration> = new Set(["link"]);
+
 /** Returns why no rack can run the integration, or null if one can. */
 export const getBlockedReason = (
   racks: rack.Payload[],
   { integration, name, rack: key, unreachable = false }: BlockedReasonArgs,
 ): BlockedReason | null => {
+  if (RUN_BY_CORE.has(integration)) return null;
   const limit = PLATFORM_LIMITS[integration];
   if (key == null) {
     if (racks.some((r) => canConnect(r, integration))) return null;

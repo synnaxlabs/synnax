@@ -233,14 +233,16 @@ func (s *session) write(
 		return false, err
 	}
 	refused = refused || leasedRefused || len(s.gates.dropped) > 0
+	committed := false
 	if *s.cfg.EnableAutoCommit {
 		commitRefused, err := s.commitWrite(ctx)
 		if err != nil {
 			return false, s.fail(err)
 		}
 		refused = refused || commitRefused
+		committed = s.cfg.Mode != ModeStreamOnly && !commitRefused
 	}
-	if err = s.relay(ctx, st, leased); err != nil {
+	if err = s.relay(ctx, st, leased, committed); err != nil {
 		return false, err
 	}
 	// Readers need the commit, not the sync, so the sync stays off the relay path.
@@ -522,12 +524,14 @@ func (s *session) fail(err error) error {
 }
 
 // relay sends written, the frame that the Cesium writer returned for a write, and
-// leased to the relay as one frame when the writer streams. A session that skips late
-// samples leaves the old commands of written out.
+// leased to the relay as one frame when the writer streams. committed says that reads
+// find written. A session that skips late samples leaves the old commands of written
+// out.
 func (s *session) relay(
 	ctx context.Context,
 	written cesium.Frame,
 	leased frame.Frame,
+	committed bool,
 ) error {
 	if !s.cfg.Mode.stream() {
 		return nil
@@ -541,9 +545,10 @@ func (s *session) relay(
 	}
 	fr = s.gates.discard(fr)
 	return s.svc.sendWrite(ctx, relay.Response{
-		Frame:   fr,
-		Group:   s.cfg.ControlSubject.Group,
-		Repeats: s.repeats(written),
+		Frame:     fr,
+		Group:     s.cfg.ControlSubject.Group,
+		Repeats:   s.repeats(written),
+		Committed: committed,
 	})
 }
 

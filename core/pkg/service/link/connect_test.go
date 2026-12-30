@@ -266,18 +266,21 @@ func (c *runningCore) routes(name string) http.Handler {
 		c.connect(w, r)
 	})
 	c.guests.bind(c, mux)
-	mux.HandleFunc("GET /name", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("POST /name", func(w http.ResponseWriter, _ *http.Request) {
 		defer GinkgoRecover()
 		MustSucceed(io.WriteString(w, name))
 	})
-	mux.HandleFunc("GET /hold", func(_ http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /hold", func(_ http.ResponseWriter, r *http.Request) {
+		defer GinkgoRecover()
+		// The server sees that the caller left only once it has read the body.
+		MustSucceed(io.Copy(io.Discard, r.Body))
 		c.held <- struct{}{}
 		select {
 		case <-c.hold:
 		case <-r.Context().Done():
 		}
 	})
-	mux.HandleFunc("GET /half", c.sendHalf)
+	mux.HandleFunc("POST /half", c.sendHalf)
 	mux.HandleFunc("/identity/", func(w http.ResponseWriter, r *http.Request) {
 		c.identity.ServeHTTP(w, r)
 	})
@@ -615,23 +618,17 @@ func (c *runningCore) copyFrom(
 	path string,
 	dst io.Writer,
 ) error {
-	req, err := http.NewRequestWithContext(
-		ctx, http.MethodGet, "http://core"+path, http.NoBody,
-	)
+	session, err := c.link.Session(ctx, key)
 	if err != nil {
 		return err
 	}
-	return copyAnswer(c.link.Transport(key), req, dst)
-}
-
-// copyAnswer copies the body of the answer to req to dst.
-func copyAnswer(t http.RoundTripper, req *http.Request, dst io.Writer) error {
-	res, err := t.RoundTrip(req)
+	defer session.Close()
+	body, err := session.Download(ctx, path, "text/plain", struct{}{})
 	if err != nil {
 		return err
 	}
-	_, err = io.Copy(dst, res.Body)
-	return errors.Combine(err, res.Body.Close())
+	_, err = io.Copy(dst, body)
+	return errors.Combine(err, body.Close())
 }
 
 // writerFunc is an io.Writer that calls itself.
@@ -802,6 +799,52 @@ func (c identityCaller) send(req *http.Request, token string) (verdict error) {
 	return verdict
 }
 
+// linkCaller calls the routes of identities over a link.
+type linkCaller struct {
+	*identities
+	link *link.Service
+	key  link.Key
+}
+
+// session opens a session that sends token with each call.
+func (c linkCaller) session(ctx context.Context, token string) *link.Session {
+	GinkgoHelper()
+	c.core.guests.give(token)
+	return MustSucceed(c.link.Session(ctx, c.key))
+}
+
+// logIn returns the token of a login with key.
+func (c linkCaller) logIn(ctx context.Context, key string) (string, error) {
+	GinkgoHelper()
+	s := c.session(ctx, "none")
+	defer s.Close()
+	return s.Send[string, string](ctx, "/identity/login", key)
+}
+
+// call returns the error of a unary call with token.
+func (c linkCaller) call(ctx context.Context, token string) error {
+	GinkgoHelper()
+	s := c.session(ctx, token)
+	defer s.Close()
+	_, err := s.Send[string, string](ctx, "/identity/unary", "hi")
+	Eventually(c.verdicts).Should(Receive())
+	return err
+}
+
+// stream returns the error of a stream with token.
+func (c linkCaller) stream(ctx context.Context, token string) error {
+	GinkgoHelper()
+	s := c.session(ctx, token)
+	defer s.Close()
+	stream, err := s.Stream[string, string](ctx, "/identity/stream", json.Codec)
+	Eventually(c.verdicts).Should(Receive())
+	if err != nil {
+		return err
+	}
+	Expect(stream.Receive()).Error().To(MatchError(io.EOF))
+	return nil
+}
+
 // closeSilently ends the link service of c and its connections, as a Core that fails
 // does.
 func closeSilently(c *runningCore) {
@@ -888,11 +931,7 @@ var _ = Describe("Connections", func() {
 					Should(beConnected())
 				direct := &http.Transport{}
 				DeferCleanup(direct.CloseIdleConnections)
-				onLink := identityCaller{
-					identities: people,
-					t:          calling.link.Transport(key),
-					url:        "http://core",
-				}
+				onLink := linkCaller{identities: people, link: calling.link, key: key}
 				nearby := identityCaller{
 					identities: people, t: direct, url: called.server.URL,
 				}
@@ -1770,7 +1809,7 @@ var _ = Describe("Connections", func() {
 		})
 	})
 
-	Describe("Transport", func() {
+	Describe("Calls", func() {
 		It("Should fail with ErrDown for a link that does not exist",
 			func(ctx SpecContext) {
 				Expect(b.get(ctx, uuid.New(), "/name")).
@@ -1820,7 +1859,7 @@ var _ = Describe("Connections", func() {
 						a.line.cut()
 						return got.Write(p)
 					},
-				))).To(MatchError(io.ErrUnexpectedEOF))
+				))).To(MatchError(freighter.ErrInterrupted))
 				Expect(got.String()).To(Equal("done"))
 			},
 			Entry("with a length", "Content-Length: 8", "done"),
@@ -1855,6 +1894,21 @@ var _ = Describe("ErrorProvider", func() {
 			errors.Payload{Type: "sy.link.down", Data: "Core A refused the key"}),
 		Entry("another release",
 			errors.Payload{Type: "sy.link.release", Data: "Core A runs 0.64.0"}),
+	)
+
+	DescribeTable("Should tell a link with no connection from other causes",
+		func(err error, isDisconnected bool) {
+			Expect(link.IsDisconnected(err)).To(Equal(isDisconnected))
+		},
+		Entry("no connection", errors.Wrap(link.ErrDown, "Core A"), true),
+		Entry("a refused key", codec.Decode(errors.Payload{
+			Type: "sy.link.down", Data: "Core A refused the key",
+		}), false),
+		Entry("another release", codec.Decode(errors.Payload{
+			Type: "sy.link.release", Data: "Core A runs 0.64.0",
+		}), false),
+		Entry("an error of the other Core", validate.ErrValidation, false),
+		Entry("no error", nil, false),
 	)
 
 	It("Should leave other errors to other providers", func() {

@@ -24,8 +24,6 @@ import { Tree } from "@synnaxlabs/lyra/tree";
 import { Channel, type Flux, Group, Resource, Synnax } from "@synnaxlabs/pluto";
 import { destructor, search } from "@synnaxlabs/x";
 import {
-  type ClipboardEvent,
-  type KeyboardEvent,
   type MouseEvent,
   type PropsWithChildren,
   type ReactElement,
@@ -52,6 +50,7 @@ import {
   toNodes,
 } from "@/platform/channel/choices";
 import { FOLDERS } from "@/platform/channel/folders";
+import { Search } from "@/platform/channel/Search";
 import { CSS } from "@/platform/css";
 
 const B = "channel-chooser";
@@ -187,8 +186,6 @@ const LineItem = (props: Tree.ItemRenderProps<string>): ReactElement | null => {
 
 const lineItem = Component.renderProp(LineItem);
 
-const SEARCH_ICON = <Icon.Search color={9} />;
-
 const NoLines = ({ children }: PropsWithChildren): ReactElement => (
   <Flex.Box center full>
     <Text.Text color={9}>{children}</Text.Text>
@@ -232,14 +229,6 @@ const nameRoot = (root: Line, searching: boolean, only: boolean): string => {
     return root.total === 1 ? "1 match" : `${root.total.toLocaleString()} matches`;
   return only ? "Selected" : root.name;
 };
-
-/** @returns the text as a search. A copied list has one name on each line. */
-const fromPaste = (text: string): string =>
-  text
-    .split(/[\r\n\t,]+/)
-    .map((name) => name.trim())
-    .filter((name) => name !== "")
-    .join(", ");
 
 export interface ChooserProps {
   choices: Choices;
@@ -297,7 +286,6 @@ const Loaded = ({
   );
   // A search opens every folder, so it keeps the ones that the user closed.
   const [closed, setClosed] = useState<string[]>([]);
-  const inputRef = useRef<HTMLInputElement>(null);
   const shift = useRef(false);
   const anchor = useRef<{ key: string; on: boolean } | null>(null);
 
@@ -370,60 +358,15 @@ const Loaded = ({
     setTerm(next);
     setClosed([]);
   };
-  const clearTerm = (): void => {
-    changeTerm("");
-    inputRef.current?.focus();
-  };
-  const handleKeyDown = (e: KeyboardEvent): void => {
-    if (!searching) return;
-    if (e.key === "Escape") {
-      e.preventDefault();
-      e.stopPropagation();
-      clearTerm();
-    } else if (e.key === "Enter" && !e.metaKey && !e.ctrlKey) {
-      e.preventDefault();
-      set(keysOf(branch), true);
-      inputRef.current?.select();
-    }
-  };
-  const handlePaste = (e: ClipboardEvent): void => {
-    const text = e.clipboardData.getData("text").trim();
-    if (!/[\r\n\t]/.test(text)) return;
-    e.preventDefault();
-    changeTerm(fromPaste(text));
-  };
 
   return (
     <Flex.Box y empty full className={CSS.B(B)}>
-      <Flex.Box x align="center" className={CSS.BE(B, "search")}>
-        <Input.Text
-          ref={inputRef}
-          size="small"
-          level="h5"
-          color={9}
-          variant="text"
-          grow
-          startContent={SEARCH_ICON}
-          endContent={
-            term !== "" && (
-              <Button.Button
-                variant="text"
-                size="small"
-                square
-                textColor={9}
-                tooltip="Clear search"
-                onClick={clearTerm}
-              >
-                <Icon.Close />
-              </Button.Button>
-            )
-          }
-          value={term}
-          onChange={changeTerm}
-          onKeyDown={handleKeyDown}
-          onPaste={handlePaste}
-          placeholder="Search channels..."
-        />
+      <Search
+        term={term}
+        onTermChange={changeTerm}
+        missing={all.total > 0 ? missing : []}
+        onEnter={() => set(keysOf(branch), true)}
+      >
         {sizes !== undefined && (
           <Button.Button
             variant="text"
@@ -437,12 +380,7 @@ const Loaded = ({
             {order === "name" ? "Name" : "Largest first"}
           </Button.Button>
         )}
-      </Flex.Box>
-      {missing.length > 0 && all.total > 0 && (
-        <Text.Text level="small" status="warning" className={CSS.BE(B, "missing")}>
-          Not found: {missing.join(", ")}
-        </Text.Text>
-      )}
+      </Search>
       {unlisted.length > 0 && (
         <Flex.Box x align="center" justify="between" className={CSS.BE(B, "unlisted")}>
           <Text.Text level="small" status="warning">

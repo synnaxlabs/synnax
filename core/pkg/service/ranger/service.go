@@ -171,6 +171,11 @@ func (s *Service) OnAction(
 	return s.state.OnChange(handler)
 }
 
+// Changes returns the changes that c made to ranges.
+func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, *Range] {
+	return s.table.Changes(c)
+}
+
 // Close releases the resources held by the service. Close is not safe to call
 // concurrently with any other Service method, Writers and Retrieves included.
 func (s *Service) Close() error { return s.closer.Close() }

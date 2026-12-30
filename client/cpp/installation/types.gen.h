@@ -195,14 +195,14 @@ struct ListenerSettings {
 /// @brief Disk is how the disk that holds the data of a Core is used.
 struct Disk {
     /// @brief telemetry is the size of the stored telemetry.
-    ::x::telem::Size telemetry = 0;
+    ::x::telem::Size telemetry = x::telem::Size(0);
     /// @brief free is the free space.
-    ::x::telem::Size free = 0;
+    ::x::telem::Size free = x::telem::Size(0);
     /// @brief size is the size of the disk.
-    ::x::telem::Size size = 0;
+    ::x::telem::Size size = x::telem::Size(0);
     /// @brief reserve is the free space at which the Core stops saving. With zero it
     /// never stops.
-    ::x::telem::Size reserve = 0;
+    ::x::telem::Size reserve = x::telem::Size(0);
 
     static Disk parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -440,9 +440,9 @@ struct Move {
     /// @brief phase is where the move is.
     std::string phase;
     /// @brief copied is how much the move has copied.
-    ::x::telem::Size copied = 0;
+    ::x::telem::Size copied = x::telem::Size(0);
     /// @brief total is how much the move has to copy, which can change while it copies.
-    ::x::telem::Size total = 0;
+    ::x::telem::Size total = x::telem::Size(0);
     /// @brief process is the ID of the process that moves the data.
     std::uint32_t process = 0;
     /// @brief started is when that process started.

@@ -40,12 +40,16 @@ var _ = Describe("ErrorProvider", func() {
 		MustSucceed2(w.Commit(ctx, nil))
 		Expect(w.Close(ctx)).To(Succeed())
 		_, err := db.OpenWriter(ctx, cfg)
-		Expect(err).To(MatchError(validate.ErrValidation))
+		Expect(err).To(SatisfyAll(
+			MatchError(cesium.ErrWriteConflict),
+			MatchError(validate.ErrValidation),
+		))
 		pld := codec.Encode(err, false)
 		Expect(pld.Type).To(Equal("sy.validation.overlap"))
 		Expect(pld.Data).To(ContainSubstring("overlaps with existing data"))
 		decoded := codec.Decode(pld)
 		Expect(decoded).To(SatisfyAll(
+			MatchError(cesium.ErrWriteConflict),
 			MatchError(validate.ErrValidation),
 			MatchError(pld.Data),
 		))
@@ -54,6 +58,8 @@ var _ = Describe("ErrorProvider", func() {
 	It("Should leave other validation errors to the validation provider", func() {
 		pld := codec.Encode(validate.Errorf("bad"), false)
 		Expect(pld).To(Equal(errors.Payload{Type: "sy.validation", Data: "bad"}))
-		Expect(codec.Encode(codec.Decode(pld), false)).To(Equal(pld))
+		decoded := codec.Decode(pld)
+		Expect(decoded).ToNot(MatchError(cesium.ErrWriteConflict))
+		Expect(codec.Encode(decoded, false)).To(Equal(pld))
 	})
 })

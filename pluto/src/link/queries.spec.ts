@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { link, secret } from "@synnaxlabs/client";
+import { link, type secret } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { id } from "@synnaxlabs/x";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
@@ -76,6 +76,19 @@ describe("queries", () => {
       await waitFor(() =>
         expect(result.current.getItem(key)?.status?.details.link).toBe(key),
       );
+    });
+  });
+
+  describe("useResult", () => {
+    it("should read a link with its status, and follow it", async () => {
+      const { key } = await createLink(id.create());
+      const { result } = renderHook(() => Link.useResult({ key }), { wrapper });
+      await waitFor(() => expect(result.current.data?.status?.details.link).toBe(key));
+      const name = id.create();
+      await act(async () => {
+        await client.links.dispatch(key, link.set({ path: ["name"], value: name }));
+      });
+      await waitFor(() => expect(result.current.data?.name).toBe(name));
     });
   });
 

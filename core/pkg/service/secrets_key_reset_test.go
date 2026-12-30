@@ -119,19 +119,21 @@ var _ = Describe("Secrets key reset", func() {
 
 	BeforeEach(func(ctx SpecContext) {
 		store = DeferClose(hookkv.New())
-		db := gorp.Wrap(store)
-		StartRun(db.Run)
 		clocks := MustSucceed(channel.NewClockLease(channel.ClockLeaseConfig{
 			ErrorHandler: func(err error) { panic(err) },
 		}))
-		st := DeferClose(storagetestutil.OpenLayer(ctx, storage.LayerConfig{
+		st := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
+			InMemory:    new(true),
+			LogFileSize: storagetestutil.LogFileSize,
 			ClockKeys: func(ctx context.Context, n int) ([]cesium.ChannelKey, error) {
 				keys, err := clocks.Take(ctx, n)
 				return keys.Uint32(), err
 			},
-		})).Layer
+		}))
 		st.TS.SetRecordedClocks(nil)
-		st.KV, st.Gorp = store, db
+		// Run reads the stores, so they change before it starts.
+		st.KV, st.Gorp = store, gorp.Wrap(store)
+		StartRun(st.Run)
 		n = testutil.NewNode(ctx, distribution.LayerConfig{Storage: st})
 		clocks.Bind(n.Channel)
 		l := MustSucceed(openLayer(ctx, oldKey, false, root))

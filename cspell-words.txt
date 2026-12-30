@@ -24,6 +24,12 @@ anypb
 anys
 apiauth
 apibackup
+apibus
+apicalculation
+apicertificate
+apichannel
+apicolor
+apicopy
 apiconnectivity
 apicore
 apikey
@@ -373,6 +379,7 @@ lineplot
 lineplots
 lineplotversions
 linkbackup
+linkcopy
 linkobj
 linkopt
 linkopts
@@ -384,6 +391,9 @@ loadgen
 localappdata
 localsubnet
 logix
+logixcontroller
+logixcontrollerversions
+logr
 logtext
 lookback
 lreal
@@ -687,6 +697,14 @@ suiteconfig
 superproject
 suspendable
 svcauth
+svcchannel
+svccontroller
+svcdevice
+svcframer
+svclayer
+svclinkcopy
+svcnode
+svcretention
 svcs
 svcserver
 svctestutil
