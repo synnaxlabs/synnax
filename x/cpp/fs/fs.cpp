@@ -19,7 +19,10 @@ namespace x::fs {
 namespace {
 std::pair<std::string, errors::Error> read(std::FILE *f, const std::string &path) {
     if (!is_regular(f))
-        return {"", errors::Error(INVALID_PATH, path + " is not a regular file")};
+        return {
+            "",
+            errors::Error(INVALID_PATH, "the path " + path + " is not a regular file")
+        };
     std::string data;
     char buf[4096];
     // The size of the file can change during the read, so only the bytes read count.
@@ -29,8 +32,8 @@ std::pair<std::string, errors::Error> read(std::FILE *f, const std::string &path
                 "",
                 errors::Error(
                     READ_ERROR,
-                    path + " is larger than " + std::to_string(MAX_READ_SIZE >> 20) +
-                        " MiB"
+                    "the file " + path + " is larger than " +
+                        std::to_string(MAX_READ_SIZE >> 20) + " MiB"
                 )
             };
         data.append(buf, n);

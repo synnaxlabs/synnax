@@ -84,7 +84,12 @@ TEST(Link, RefusesMissingInterface) {
 TEST(Link, RefusesInterfaceThatIsNotCAN) {
     auto l = link();
     l.can = false;
-    assert_check(l, props(), transport::CONFIG_ERROR, "can0 is not a CAN interface.");
+    assert_check(
+        l,
+        props(),
+        transport::CONFIG_ERROR,
+        "Interface can0 is not a CAN interface."
+    );
 }
 
 /// @brief it should give the command that brings a down interface up with the
@@ -101,7 +106,7 @@ TEST(Link, RefusesDownInterfaceAsUnreachable) {
         l,
         p,
         transport::UNREACHABLE_ERROR,
-        "can0 is down. To bring it up, run `ip link set can0 up type can bitrate "
+        "Interface can0 is down. To bring it up, run `ip link set can0 up type can bitrate "
         "500000 dbitrate 4000000 fd on listen-only on` as root."
     );
 }
@@ -114,7 +119,7 @@ TEST(Link, RefusesDownVirtualInterfaceAsUnreachable) {
         l,
         props(),
         transport::UNREACHABLE_ERROR,
-        "can0 is down. To bring it up, run `ip link set can0 up` as root."
+        "Interface can0 is down. To bring it up, run `ip link set can0 up` as root."
     );
 }
 
@@ -145,7 +150,7 @@ TEST(Link, RefusesFDDeviceOnClassicInterface) {
         link(),
         p,
         transport::CONFIG_ERROR,
-        "can0 does not run CAN FD, but the bus uses CAN FD. Turn off CAN FD on the "
+        "Interface can0 does not run CAN FD, but the bus uses CAN FD. Turn off CAN FD on the "
         "bus, or run `ip link set can0 down && ip link set can0 up type can bitrate "
         "500000 dbitrate 2000000 fd on` as root."
     );
@@ -160,7 +165,7 @@ TEST(Link, RefusesFDDeviceOnClassicVirtualInterface) {
         vcan(),
         p,
         transport::CONFIG_ERROR,
-        "can0 does not run CAN FD, but the bus uses CAN FD. Turn off CAN FD on the "
+        "Interface can0 does not run CAN FD, but the bus uses CAN FD. Turn off CAN FD on the "
         "bus, or run `ip link set can0 down && ip link set can0 mtu 72 up` as root."
     );
 }
@@ -181,7 +186,7 @@ TEST(Link, RefusesOtherBitrate) {
         l,
         props(),
         transport::CONFIG_ERROR,
-        "can0 runs at 250000 bit/s, but the bus sets 500000 bit/s. Change the bitrate "
+        "Interface can0 runs at 250000 bit/s, but the bus sets 500000 bit/s. Change the bitrate "
         "of the bus, or run `ip link set can0 down && ip link set can0 up type can "
         "bitrate 500000` as root."
     );
@@ -199,7 +204,7 @@ TEST(Link, RefusesOtherDataBitrate) {
         l,
         p,
         transport::CONFIG_ERROR,
-        "can0 runs its CAN FD data phase at 1000000 bit/s, but the bus sets 2000000 "
+        "Interface can0 runs its CAN FD data phase at 1000000 bit/s, but the bus sets 2000000 "
         "bit/s. Change the data bitrate of the bus, or run `ip link set can0 down && "
         "ip link set can0 up type can bitrate 500000 dbitrate 2000000 fd on` as root."
     );
@@ -230,7 +235,7 @@ TEST(Link, RefusesBitratePastTheKernelError) {
         l,
         props(),
         transport::CONFIG_ERROR,
-        "can0 runs at 474500 bit/s, but the bus sets 500000 bit/s. Change the bitrate "
+        "Interface can0 runs at 474500 bit/s, but the bus sets 500000 bit/s. Change the bitrate "
         "of the bus, or run `ip link set can0 down && ip link set can0 up type can "
         "bitrate 500000` as root."
     );
@@ -248,7 +253,7 @@ TEST(Link, RefusesDataBitratePastTheKernelError) {
         l,
         p,
         transport::CONFIG_ERROR,
-        "can0 runs its CAN FD data phase at 2102000 bit/s, but the bus sets 2000000 "
+        "Interface can0 runs its CAN FD data phase at 2102000 bit/s, but the bus sets 2000000 "
         "bit/s. Change the data bitrate of the bus, or run `ip link set can0 down && "
         "ip link set can0 up type can bitrate 500000 dbitrate 2000000 fd on` as root."
     );
@@ -263,7 +268,7 @@ TEST(Link, RefusesListenOnlyDeviceOnInterfaceThatAcknowledges) {
         link(),
         p,
         transport::CONFIG_ERROR,
-        "can0 is not in listen-only mode, so it acknowledges frames, but the bus is "
+        "Interface can0 is not in listen-only mode, so it acknowledges frames, but the bus is "
         "listen-only. Turn off listen-only on the bus, or run `ip link set can0 down "
         "&& ip link set can0 up type can bitrate 500000 listen-only on` as root."
     );
@@ -277,7 +282,7 @@ TEST(Link, RefusesDeviceOnListenOnlyInterface) {
         l,
         props(),
         transport::CONFIG_ERROR,
-        "can0 is in listen-only mode, so it cannot send or acknowledge frames. Make "
+        "Interface can0 is in listen-only mode, so it cannot send or acknowledge frames. Make "
         "the bus listen-only, or run `ip link set can0 down && ip link set can0 up "
         "type can bitrate 500000 listen-only off` as root."
     );
@@ -352,8 +357,8 @@ TEST(Refused, PassesRoundedBitrate) {
 TEST(Refused, NamesBitrate) {
     auto p = props();
     p.bitrate = 3000000;
-    const std::string
-        text = "can0 cannot run at 3000000 bit/s. Change the bitrate of the bus.";
+    const std::string text =
+        "Interface can0 cannot run at 3000000 bit/s. Change the bitrate of the bus.";
     assert_refused(untouched(), p, false, text);
     assert_refused(link(), p, false, text);
 }
@@ -368,7 +373,7 @@ TEST(Refused, NamesBitrateBeforeModes) {
         untouched(),
         p,
         false,
-        "can0 cannot run at 3000000 bit/s. Change the bitrate of the bus."
+        "Interface can0 cannot run at 3000000 bit/s. Change the bitrate of the bus."
     );
 }
 
@@ -377,12 +382,13 @@ TEST(Refused, NamesBitrateBeforeModes) {
 TEST(Refused, NamesMode) {
     auto p = props();
     p.listen_only = true;
-    const std::string
-        listen_only = "can0 does not support listen-only mode. Turn off listen-only on "
-                      "the bus, or use another adapter.";
+    const std::string listen_only =
+        "Interface can0 does not support listen-only mode. Turn off listen-only on "
+        "the bus, or use another adapter.";
     assert_refused(link(), p, false, listen_only);
     assert_refused(untouched(), p, true, listen_only);
-    const std::string fd = "can0 does not support CAN FD. Turn off CAN FD on the bus.";
+    const std::string
+        fd = "Interface can0 does not support CAN FD. Turn off CAN FD on the bus.";
     assert_refused(link(), fd_props(), true, fd);
     assert_refused(untouched(), fd_props(), true, fd);
 }
@@ -396,7 +402,7 @@ TEST(Refused, NamesBothModes) {
         link(),
         p,
         true,
-        "can0 does not support CAN FD with listen-only mode. Turn off one of them on "
+        "Interface can0 does not support CAN FD with listen-only mode. Turn off one of them on "
         "the bus."
     );
 }
@@ -404,9 +410,9 @@ TEST(Refused, NamesBothModes) {
 /// @brief it should name the data bitrate when the interface has none or another one.
 TEST(Refused, NamesDataBitrate) {
     const auto p = fd_props(15000000);
-    const std::string
-        text = "can0 cannot run its CAN FD data phase at 15000000 bit/s. Change the "
-               "data bitrate of the bus.";
+    const std::string text =
+        "Interface can0 cannot run its CAN FD data phase at 15000000 bit/s. Change the "
+        "data bitrate of the bus.";
     assert_refused(fd_link(), p, false, text);
     auto l = fd_link();
     l.data_bitrate = std::nullopt;
