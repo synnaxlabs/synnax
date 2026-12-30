@@ -115,4 +115,16 @@ export class Client extends statused.GroupedClient<
     if (acts.length === 0) await this.send(key, acts, id.create());
     else await super.dispatch(key, acts);
   }
+
+  /**
+   * Gives the device the hardware of another device of the same model, such as the unit
+   * that takes the place of a broken one, then deletes the other device. The device
+   * keeps its name, tasks, and channels. Start its tasks again to use the new hardware.
+   * @throws {NotFoundError} if either device does not exist.
+   * @throws {PathError} if the devices differ in model or rack.
+   * @throws {ValidationError} if a task uses the replacement.
+   */
+  async replace(key: Key, replacement: Key): Promise<void> {
+    await this.replaceRequest(key, replacement);
+  }
 }

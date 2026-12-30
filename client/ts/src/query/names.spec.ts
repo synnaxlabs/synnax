@@ -115,7 +115,6 @@ const CREATES: Record<string, Create> = {
         serial: Math.floor(Math.random() * 0xfffffffe) + 1,
         connection: "LJM_ctUSB",
         model: "t7",
-        ports: { model: "t7" },
       },
       opts,
     ),
@@ -209,6 +208,11 @@ const CREATES: Record<string, Create> = {
   "TCP server": async (name, opts) =>
     await client.tcp.servers.create(
       { name, rack: rackKey, address: { host: "10.0.0.2", port: 502 } },
+      opts,
+    ),
+  "text style": async (name, opts) =>
+    await client.textStyles.create(
+      { name, size: 14, weight: 400, project: proj },
       opts,
     ),
   "UDP socket": async (name, opts) =>

@@ -20,6 +20,12 @@ describe("fontString", () => {
     ).toMatch(/^ 450 [\d.]+px Inter Tabular, sans-serif$/);
   });
 
+  it("should draw text at a size in pixels", () => {
+    expect(theme.fontString(THEME, { size: 40, weight: 400 })).toBe(
+      " 400 40.0px Inter Four, sans-serif",
+    );
+  });
+
   it("should draw code in the code face", () => {
     expect(theme.fontString(THEME, { level: "p", variant: "code" })).toContain(
       THEME.typography.codeFamily,

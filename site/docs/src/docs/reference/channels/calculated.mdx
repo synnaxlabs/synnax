@@ -26,7 +26,7 @@ an [Arc](/reference/control/arc) expression. Use a calculated channel to:
 ## How calculated channels work
 
 A calculation writes one virtual channel, its output. Each channel has at most one
-calculation. The calculation uses the name and group of its output. It holds the
+calculation. The calculation uses the name and folder of its output. It holds the
 expression, the [operations](#operations), and the list of channels the expression
 reads.
 
@@ -62,8 +62,8 @@ output values.
    calculated channel" command in the
    [command palette](/reference/get-started/ui-overview#search-and-command-palette).
 2. Enter the **Channel name**.
-3. To put the channel in a group, select the group under **Folder**. To keep it at the
-   top level, select **No folder**.
+3. To put the channel in a folder, select it under **Folder**. To keep it at the top
+   level, select **No folder**.
 4. Add a **Description** if you want one.
 5. Write the [expression](#write-an-expression).
 6. To apply an [operation](#operations), select it under **Operation**. For **Min**,
@@ -98,7 +98,7 @@ avg_pressure = client.calculations.create(
 )
 ```
 
-With `name`, you can pass a group key as `group`, a project key as `project`, and text
+With `name`, you can pass a folder key as `group`, a project key as `project`, and text
 as `description`. These properties belong to the output channel.
 
   </Fragment>
@@ -124,7 +124,7 @@ const avgPressure = await client.calculations.create({
 });
 ```
 
-With `name`, you can pass a group key as `group`, a project key as `project`, and text
+With `name`, you can pass a folder key as `group`, a project key as `project`, and text
 as `description`. These properties belong to the output channel.
 
   </Fragment>
@@ -136,7 +136,7 @@ as `description`. These properties belong to the output channel.
 In Python and TypeScript, a calculation can also write a virtual channel that exists,
 such as one that plots and schematics already show. Pass the key of the channel as
 `output`, in place of `name`. The channel must be virtual, and it cannot have another
-writer. Synnax keeps the channel's group, project, and description.
+writer. Synnax keeps the channel's folder, project, and description.
 
 <Client.Tabs
   unavailable={{
@@ -302,7 +302,7 @@ The channels that an expression names are its inputs.
 
 Refer to an input by its name, such as `tank_pressure`, or by its path, such as
 `stand_a.tank_pressure`. A name with no `.` finds only the channel of that name at the
-top level. For a channel in a group, use its path. A path starts at a top-level group
+top level. For a channel in a folder, use its path. A path starts at a top-level folder
 and finds only the channel at that path.
 
 When the output is in a [project](/reference/channels#channels-in-a-project), its
@@ -311,7 +311,7 @@ calculation cannot use the channels of a project.
 
 ### Rename, move, or delete an input
 
-When you rename or move an input, or a group in a path that the expression uses, Synnax
+When you rename or move an input, or a folder in a path that the expression uses, Synnax
 changes the expression to use the new name or path. Text that cannot use the new path
 keeps the old name, and the calculation shows "Failed to compile calculation". See
 [what a rename changes](/reference/channels/rename-and-delete#what-a-rename-changes).

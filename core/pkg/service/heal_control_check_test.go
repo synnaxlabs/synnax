@@ -100,9 +100,7 @@ var _ = Describe(
 				Virtual:  true,
 				Group:    &g.Key,
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Channel.NewWriter(tx).Create(ctx, &live)
-			})).To(Succeed())
+			Create(ctx, db, layer.Channel, &live)
 			return dead.Key(), live.Key()
 		}
 

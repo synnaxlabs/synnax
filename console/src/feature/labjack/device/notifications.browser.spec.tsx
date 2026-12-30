@@ -64,7 +64,6 @@ describe("LabJack.Device.NOTIFICATIONS", () => {
       serial: Math.floor(Math.random() * 400_000) * 10_000 + 6,
       connection: "LJM_ctUSB",
       model: "t7",
-      ports: { model: "t7" },
     });
     await addStatus({ unconfiguredLabJackDevice: dev.key }, client);
     const configure = await screen.findByText("Configure");

@@ -10,6 +10,7 @@
 import type { rack, Synnax as Client } from "@synnaxlabs/client";
 import { context } from "@synnaxlabs/lyra/context";
 import { Synnax } from "@synnaxlabs/pluto";
+import { map } from "@synnaxlabs/x";
 import { type PropsWithChildren, type ReactElement, useState } from "react";
 
 import { Session } from "@/platform/file-browser/session";
@@ -23,13 +24,9 @@ class Sessions {
   }
 
   get(rack: rack.Key): Session | null {
-    if (this.client == null) return null;
-    let session = this.byRack.get(rack);
-    if (session == null) {
-      session = new Session(this.client, rack);
-      this.byRack.set(rack, session);
-    }
-    return session;
+    const { client } = this;
+    if (client == null) return null;
+    return map.getOrInsert(this.byRack, rack, () => new Session(client, rack));
   }
 }
 

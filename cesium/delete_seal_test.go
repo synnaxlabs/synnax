@@ -12,7 +12,6 @@ package cesium_test
 import (
 	"context"
 	"path"
-	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -38,6 +37,13 @@ func noNextLog(mem xfs.FS) *fstestutil.Interceptor {
 		return logWrite(c) && path.Base(c.Path) != log.Name(1)
 	}, syscall.ENOSPC)
 	return disk
+}
+
+// entryWrite matches a write of a frame with entries to log 1. It leaves out the marks,
+// which hold no entry, since the log can write one after it acks the entry before it.
+func entryWrite(c *fstestutil.Call) bool {
+	return logWrite(c) && path.Base(c.Path) == log.Name(1) &&
+		len(c.Data) > log.FrameHeaderSize
 }
 
 // writeSynced writes, commits, and syncs the sample of key at i seconds.
@@ -263,19 +269,15 @@ var _ = Describe("Deletes on a full disk", func() {
 		next := open(2)
 		Expect(db.DeleteTimeRange(ctx, keys, nil, telem.NewRangeSeconds(1, 2))).
 			To(Succeed())
-		var writes atomic.Int64
-		disk.Add(logWrite, func(_ *fstestutil.Call, do func() error) error {
-			switch writes.Add(1) {
-			case 1:
-				return syscall.ENOSPC
-			case 2:
-				// The writer takes back while this write holds the Seals that the state
-				// logged again. A wait that is too short cannot fail the spec.
-				time.Sleep(200 * time.Millisecond)
-			}
-			return do()
-		})
-		Expect(next.Close(ctx)).To(MatchError(syscall.ENOSPC))
+		// The first entry write fails, and the second one, which holds a Seal that the
+		// state logs again, waits until the writer took back and closed.
+		retried := disk.Hold(entryWrite)
+		failNext(disk, entryWrite, syscall.ENOSPC)
+		closed := make(chan error, 1)
+		go func() { closed <- next.Close(ctx) }()
+		Eventually(closed).Should(Receive(MatchError(syscall.ENOSPC)))
+		Eventually(retried.Held).Should(BeClosed())
+		retried.Release()
 		last := open(5)
 		Expect(commitSeconds(ctx, last, keys, 5)).To(Succeed())
 		Expect(last.Close(ctx)).To(Succeed())

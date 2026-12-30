@@ -43,23 +43,6 @@ var _ = Describe("Broker", func() {
 		}
 	}
 
-	plainRead := func() v0.PlainRead {
-		return v0.PlainRead{
-			Topic:   "plant/temp",
-			Message: uuid.New(),
-			Channel: 2,
-		}
-	}
-
-	sparkplugRead := func() v0.SparkplugRead {
-		return v0.SparkplugRead{
-			Group:    "Plant",
-			EdgeNode: "Line1",
-			Tag:      "Pressure",
-			Channel:  2,
-		}
-	}
-
 	It("Should have a table prefix of its own", func() {
 		Expect(types.Name[v0.Broker]()).To(Equal("mqtt_broker"))
 	})
@@ -103,28 +86,6 @@ var _ = Describe("Broker", func() {
 			Mode:   v0.SparkplugMode{Variant: v0.PrimarySparkplugMode{HostID: "scada"}},
 			Groups: []string{"Plant"},
 		}
-		b.Reads = []v0.Read{{Variant: plainRead()}, {Variant: sparkplugRead()}}
-		b.Writes = []v0.Write{
-			{Variant: v0.PlainWrite{
-				Topic:   "plant/valve",
-				Field:   uuid.New(),
-				Channel: 3,
-			}},
-			{Variant: v0.MessageWrite{Topic: "plant/valve", Channel: 5}},
-			{Variant: v0.SparkplugWrite{
-				Group:    "Plant",
-				EdgeNode: "Line1",
-				Device:   "Pump",
-				Tag:      "Speed",
-				Channel:  4,
-			}},
-		}
-		b.EdgeCommands = []v0.EdgeCommand{{
-			Group:    "Plant",
-			EdgeNode: "Synnax",
-			Tag:      "Setpoint",
-			Channel:  5,
-		}}
 		Expect(b.Validate()).To(Succeed())
 		var decoded v0.Broker
 		Expect(json.Unmarshal(MustSucceed(json.Marshal(b)), &decoded)).To(Succeed())
@@ -178,91 +139,6 @@ var _ = Describe("Broker", func() {
 				Variant: v0.PrimarySparkplugMode{HostID: "scada/+"},
 			}
 		}, "host_id"),
-		Entry("a plain read topic with NUL", func(b *v0.Broker) {
-			r := plainRead()
-			r.Topic = "plant/\x00"
-			b.Reads = []v0.Read{{Variant: r}}
-		}, "topic"),
-		Entry("a plain write topic that starts with $", func(b *v0.Broker) {
-			b.Writes = []v0.Write{{Variant: v0.PlainWrite{
-				Topic:   "$SYS/valve",
-				Field:   uuid.New(),
-				Channel: 3,
-			}}}
-		}, "topic"),
-		Entry("a whole message write topic with a wildcard", func(b *v0.Broker) {
-			b.Writes = []v0.Write{{Variant: v0.MessageWrite{
-				Topic: "plant/+", Channel: 3,
-			}}}
-		}, "topic"),
-		Entry("a whole message write with no channel", func(b *v0.Broker) {
-			b.Writes = []v0.Write{{Variant: v0.MessageWrite{Topic: "plant/valve"}}}
-		}, "channel"),
-		Entry("a Sparkplug tag with NUL", func(b *v0.Broker) {
-			r := sparkplugRead()
-			r.Tag = "Pressure\x00"
-			b.Reads = []v0.Read{{Variant: r}}
-		}, "tag"),
-		Entry("a plain read with a wildcard topic", func(b *v0.Broker) {
-			r := plainRead()
-			r.Topic = "plant/#"
-			b.Reads = []v0.Read{{Variant: r}}
-		}, "topic"),
-		Entry("a plain read with no message", func(b *v0.Broker) {
-			r := plainRead()
-			r.Message = uuid.Nil()
-			b.Reads = []v0.Read{{Variant: r}}
-		}, "message"),
-		Entry("a plain read pointer with no leading slash", func(b *v0.Broker) {
-			r := plainRead()
-			r.Pointer = "temp"
-			b.Reads = []v0.Read{{Variant: r}}
-		}, "pointer"),
-		Entry("a Sparkplug read with no group", func(b *v0.Broker) {
-			r := sparkplugRead()
-			r.Group = ""
-			b.Reads = []v0.Read{{Variant: r}}
-		}, "group"),
-		Entry("a Sparkplug read with a slash in its edge node", func(b *v0.Broker) {
-			r := sparkplugRead()
-			r.EdgeNode = "Line/1"
-			b.Reads = []v0.Read{{Variant: r}}
-		}, "edge_node"),
-		Entry("a Sparkplug read with a wildcard device", func(b *v0.Broker) {
-			r := sparkplugRead()
-			r.Device = "#"
-			b.Reads = []v0.Read{{Variant: r}}
-		}, "device"),
-		Entry("a Sparkplug read with no tag", func(b *v0.Broker) {
-			r := sparkplugRead()
-			r.Tag = ""
-			b.Reads = []v0.Read{{Variant: r}}
-		}, "tag"),
-		Entry("a plain write with no field", func(b *v0.Broker) {
-			b.Writes = []v0.Write{{Variant: v0.PlainWrite{Topic: "a", Channel: 3}}}
-		}, "field"),
-		Entry("a Sparkplug write with no channel", func(b *v0.Broker) {
-			b.Writes = []v0.Write{{Variant: v0.SparkplugWrite{
-				Group:    "Plant",
-				EdgeNode: "Line1",
-				Tag:      "Speed",
-			}}}
-		}, "channel"),
-		Entry("an edge command with no channel", func(b *v0.Broker) {
-			b.EdgeCommands = []v0.EdgeCommand{{
-				Group:    "Plant",
-				EdgeNode: "Synnax",
-				Tag:      "Setpoint",
-			}}
-		}, "channel"),
-		Entry("an edge command with a wildcard group", func(b *v0.Broker) {
-			b.EdgeCommands = []v0.EdgeCommand{{
-				Group:    "+",
-				EdgeNode: "Synnax",
-				Tag:      "Setpoint",
-				Channel:  5,
-			}}
-		}, "group"),
 	)
 
 	DescribeTable("Should accept a valid broker",
@@ -283,14 +159,6 @@ var _ = Describe("Broker", func() {
 		}),
 		Entry("a user name with no password", func(b *v0.Broker) {
 			b.Auth = v0.Auth{Variant: v0.UsernameAuth{Username: "admin"}}
-		}),
-		Entry("a Sparkplug tag whose name holds a slash", func(b *v0.Broker) {
-			r := sparkplugRead()
-			r.Tag = "Node Control/Rebirth"
-			b.Reads = []v0.Read{{Variant: r}}
-		}),
-		Entry("a whole message pointer", func(b *v0.Broker) {
-			b.Reads = []v0.Read{{Variant: plainRead()}}
 		}),
 	)
 })
@@ -328,52 +196,6 @@ var _ = Describe("msgpack", func() {
 		Entry("no variant", v0.SparkplugMode{}),
 	)
 
-	DescribeTable("Should round trip a read",
-		func(r v0.Read) {
-			var decoded v0.Read
-			roundTrip(r, &decoded)
-			Expect(decoded).To(Equal(r))
-		},
-		Entry("plain", v0.Read{Variant: v0.PlainRead{
-			Topic:   "plant/temp",
-			Message: uuid.New(),
-			Pointer: "/t",
-			Channel: 2,
-		}}),
-		Entry("Sparkplug", v0.Read{Variant: v0.SparkplugRead{
-			Group:    "Plant",
-			EdgeNode: "Line1",
-			Device:   "Pump",
-			Tag:      "Pressure",
-			Channel:  2,
-		}}),
-		Entry("no variant", v0.Read{}),
-	)
-
-	DescribeTable("Should round trip a write",
-		func(w v0.Write) {
-			var decoded v0.Write
-			roundTrip(w, &decoded)
-			Expect(decoded).To(Equal(w))
-		},
-		Entry("plain", v0.Write{Variant: v0.PlainWrite{
-			Topic:   "plant/valve",
-			Field:   uuid.New(),
-			Channel: 3,
-		}}),
-		Entry("whole message", v0.Write{Variant: v0.MessageWrite{
-			Topic:   "plant/valve",
-			Channel: 3,
-		}}),
-		Entry("Sparkplug", v0.Write{Variant: v0.SparkplugWrite{
-			Group:    "Plant",
-			EdgeNode: "Line1",
-			Tag:      "Speed",
-			Channel:  4,
-		}}),
-		Entry("no variant", v0.Write{}),
-	)
-
 	DescribeTable("Should reject an unknown type",
 		func(target any) {
 			raw := MustSucceed(msgpack.Marshal(map[string]any{"type": "unknown"}))
@@ -382,8 +204,6 @@ var _ = Describe("msgpack", func() {
 		},
 		Entry("auth", &v0.Auth{}),
 		Entry("Sparkplug mode", &v0.SparkplugMode{}),
-		Entry("read", &v0.Read{}),
-		Entry("write", &v0.Write{}),
 	)
 
 	DescribeTable(
@@ -402,27 +222,12 @@ var _ = Describe("msgpack", func() {
 			"type":    "primary",
 			"host_id": 1,
 		}),
-		Entry("plain read", &v0.Read{}, map[string]any{"type": "plain", "topic": 1}),
-		Entry("Sparkplug write", &v0.Write{}, map[string]any{
-			"type": "sparkplug",
-			"tag":  1,
-		}),
-		Entry("Sparkplug read", &v0.Read{}, map[string]any{
-			"type":  "sparkplug",
-			"group": 1,
-		}),
-		Entry("plain write", &v0.Write{}, map[string]any{"type": "plain", "topic": 1}),
-		Entry("whole message write", &v0.Write{}, map[string]any{
-			"type": "message", "topic": 1,
-		}),
 		Entry("auth type", &v0.Auth{}, map[string]any{"type": []int{1}}),
 		Entry(
 			"Sparkplug mode type",
 			&v0.SparkplugMode{},
 			map[string]any{"type": []int{1}},
 		),
-		Entry("read type", &v0.Read{}, map[string]any{"type": []int{1}}),
-		Entry("write type", &v0.Write{}, map[string]any{"type": []int{1}}),
 	)
 
 	DescribeTable("Should reject truncated input",
@@ -431,8 +236,6 @@ var _ = Describe("msgpack", func() {
 		},
 		Entry("auth", &v0.Auth{}),
 		Entry("Sparkplug mode", &v0.SparkplugMode{}),
-		Entry("read", &v0.Read{}),
-		Entry("write", &v0.Write{}),
 	)
 
 	It("Should round trip a broker", func() {
