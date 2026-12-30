@@ -160,11 +160,20 @@ describe("table clipboard", () => {
       expect(ev._data).toEqual({});
     });
 
-    it("writes a human-readable text/plain summary", async () => {
-      const result = await renderClipboard(["a", "b"]);
+    it("writes what the cells show, as a block that a spreadsheet reads", async () => {
+      const result = await renderClipboard(["b", "c", "e", "f"], {
+        textOf: (key) => (key === "b" ? "12.50" : ""),
+      });
       const ev = makeClipboardEvent();
       act(() => result.current.clipboard.onCopy(ev));
-      expect(ev._data["text/plain"]).toEqual("2 cells");
+      expect(ev._data["text/plain"]).toEqual("12.50\t\nE\tF");
+    });
+
+    it("leaves a cell between them empty when it was not copied", async () => {
+      const result = await renderClipboard(["d", "f"]);
+      const ev = makeClipboardEvent();
+      act(() => result.current.clipboard.onCopy(ev));
+      expect(ev._data["text/plain"]).toEqual("D\t\tF");
     });
 
     it("is a no-op when selection is empty", async () => {
@@ -592,6 +601,138 @@ describe("table clipboard", () => {
     await waitFor(() => expect(width()).toBe(60));
     await paste("bar");
     expect(width()).toBe(60);
+  });
+
+  describe("a paste of text", () => {
+    const TEXT = "text/plain";
+
+    // Pastes on the selected cells, and returns the table once the paste is over.
+    const pasteText = async (
+      data: Record<string, string>,
+      selected: string[],
+      props: Partial<Table.UseClipboardParams> = {},
+    ) => {
+      const onPaste = vi.fn();
+      const result = await renderClipboard(selected, { onPaste, ...props });
+      const ev = makeClipboardEvent(data);
+      await act(async () => result.current.clipboard.onPaste(ev));
+      return { result, ev, onPaste };
+    };
+
+    const createChannels = async (count: number) => {
+      const id = uuid.create().replaceAll("-", "_");
+      return await client.channels.create(
+        Array.from({ length: count }, (_, i) => ({
+          name: `paste_${id}_${i}`,
+          dataType: "float32",
+          virtual: true,
+        })),
+      );
+    };
+
+    it("fills text cells and selects them, and reads no HTML", async () => {
+      const { result, ev, onPaste } = await pasteText(
+        { [TEXT]: "1\t2\r\n", "text/html": "<table><td>wrong</td></table>" },
+        ["d"],
+      );
+      expect(ev.defaultPrevented).toBe(true);
+      await waitFor(() =>
+        expect(onPaste).toHaveBeenCalledExactlyOnceWith(["d", "e"]),
+      );
+      expect(configOf(result.current.retrieve, "d")).toMatchObject(textCfg("1"));
+      expect(configOf(result.current.retrieve, "e")).toMatchObject(textCfg("2"));
+    });
+
+    it("keeps to our own format when the clipboard holds both", async () => {
+      const cells = [{ row: 0, col: 0, config: textCfg("own"), borders: {} }];
+      const { result } = await pasteText(
+        { [MIME]: JSON.stringify({ version: 3, cells }), [TEXT]: "other" },
+        ["d"],
+      );
+      await waitFor(() =>
+        expect(configOf(result.current.retrieve, "d")).toMatchObject(textCfg("own")),
+      );
+    });
+
+    it("sets the channel of a readout by its name", async () => {
+      const [ch] = await createChannels(1);
+      const { result } = await pasteText({ [TEXT]: ch.name }, ["a"]);
+      await waitFor(() =>
+        expect(configOf(result.current.retrieve, "a")).toMatchObject({
+          variant: "readout",
+          channel: ch.key,
+        }),
+      );
+    });
+
+    describe("of a list of channel names", () => {
+      const answer = async (choice: "channels" | "text" | null) => {
+        const channels = await createChannels(2);
+        const chooseList = vi.fn(async () => choice);
+        const { result, onPaste } = await pasteText(
+          { [TEXT]: channels.map(({ name }) => name).join("\n") },
+          ["d"],
+          { chooseList },
+        );
+        await waitFor(() => expect(chooseList).toHaveBeenCalledOnce());
+        expect(chooseList).toHaveBeenCalledWith(expect.objectContaining({ count: 2 }));
+        return { result, onPaste, channels };
+      };
+
+      it("puts them in as channels, down from the cell", async () => {
+        const { result, onPaste, channels } = await answer("channels");
+        await waitFor(() => expect(onPaste).toHaveBeenCalledOnce());
+        const t = result.current.retrieve;
+        expect(configOf(t, "d")).toMatchObject({ channel: channels[0].key });
+        expect(configOf(t, "g")).toMatchObject({ channel: channels[1].key });
+      });
+
+      it("keeps them as text", async () => {
+        const { result, onPaste, channels } = await answer("text");
+        await waitFor(() => expect(onPaste).toHaveBeenCalledOnce());
+        const t = result.current.retrieve;
+        expect(configOf(t, "d")).toMatchObject(textCfg(channels[0].name));
+      });
+
+      it("changes nothing when the person cancels", async () => {
+        const { result, onPaste } = await answer(null);
+        expect(onPaste).not.toHaveBeenCalled();
+        expect(configOf(result.current.retrieve, "d")).toMatchObject(textCfg("D"));
+      });
+
+      it("asks nothing for one name, or for a name that no channel has", async () => {
+        const [ch] = await createChannels(1);
+        for (const clipboard of [ch.name, `${ch.name}\nno_channel_has_this`]) {
+          const chooseList = vi.fn(async () => null);
+          const { onPaste } = await pasteText({ [TEXT]: clipboard }, ["d"], {
+            chooseList,
+          });
+          await waitFor(() => expect(onPaste).toHaveBeenCalledOnce());
+          expect(chooseList).not.toHaveBeenCalled();
+        }
+      });
+    });
+
+    it("asks before a channel removes content, and stops at a no", async () => {
+      const [ch] = await createChannels(1);
+      const confirmLosses = vi.fn(async () => false);
+      const { result, onPaste } = await pasteText({ [TEXT]: ch.name }, ["a"], {
+        confirmLosses,
+      });
+      await waitFor(() => expect(confirmLosses).toHaveBeenCalledOnce());
+      expect(onPaste).not.toHaveBeenCalled();
+      expect(configOf(result.current.retrieve, "a")).toMatchObject(valueCfg("A"));
+    });
+
+    it("takes no block past the limit", async () => {
+      const { result, ev, onPaste } = await pasteText(
+        { [TEXT]: "x\n".repeat(5_001) },
+        ["d"],
+      );
+      expect(ev.defaultPrevented).toBe(true);
+      expect(onPaste).not.toHaveBeenCalled();
+      expect(result.current.retrieve?.rows).toHaveLength(3);
+    });
   });
 
   describe("round-trip", () => {

@@ -113,6 +113,23 @@ other.
   copy could show a wrong unit.
 - The table draws each result, new rows included, before the release.
 
+## Copy and paste with a spreadsheet
+
+- A copy gives other programs what each cell shows: its text, its value, the name of its
+  state, or the label of its button. In a table, a paste of it still brings the whole
+  cell.
+- Other programs give a table plain text. A table never reads their formats, so a paste
+  keeps the look that a person gave the cells.
+- A text cell takes the text. A readout or a control takes the channel that the text
+  names, and one with no content becomes a text cell when the text names none.
+- **A paste never guesses a channel.** A cell with a channel keeps it when the text
+  names no channel, or several, and a warning lists the names.
+- A list of one column in which each line names one channel can mean two things, so the
+  table asks: **Channels** or **Text**. One name alone goes in as text.
+- A list that goes in as channels goes down from the selected cell, as a drop does. An
+  empty line leaves its row alone.
+- A paste of text fills up to 5,000 cells.
+
 ## The fill handle
 
 - A selected block has a handle at its lower right corner while a person edits the
