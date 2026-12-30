@@ -62,8 +62,8 @@ class RenameAction(BaseModel):
 
 
 class SetUnitPayload(BaseModel):
-    """Gives the channel another unit for its new samples. The samples that it has keep
-    theirs. Empty text takes the unit off.
+    """Gives a channel that has no unit one for its new samples. The samples that it has
+    keep theirs. To correct a wrong unit, use :class:`LabelUnitPayload`.
     """
 
     unit: str
@@ -75,7 +75,8 @@ class SetUnitAction(BaseModel):
 
 
 class LabelUnitPayload(BaseModel):
-    """Corrects the text of a unit of the channel. No sample changes.
+    """Corrects the text of a unit of the channel. No sample changes. Empty text means no
+    unit.
 
     ``key`` is a key of ``Channel.units``. Key 0 is for the samples from before the
     channel had a unit.

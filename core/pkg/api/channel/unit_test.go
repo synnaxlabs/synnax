@@ -92,6 +92,30 @@ var _ = Describe("Unit", func() {
 		Expect(created.Units).To(BeEmpty())
 	})
 
+	It("Should keep the unit of a channel that a create finds by name", func(
+		ctx SpecContext,
+	) {
+		stored := MustSucceed(create(ctx, apichannel.Channel{
+			DataType: telem.Float32T, Unit: "psi",
+		}))[0]
+		res := MustSucceed(createChannels(
+			AuthedCtx(ctx, u),
+			apichannel.CreateRequest{
+				Channels: []apichannel.Channel{{
+					Name:     stored.Name,
+					DataType: telem.Float32T,
+					Virtual:  true,
+					Unit:     "bar",
+				}},
+				RetrieveIfNameExists: true,
+			},
+		))
+		Expect(res.Channels).To(HaveExactElements(SatisfyAll(
+			HaveField("Key", stored.Key),
+			HaveField("Unit", "psi"),
+		)))
+	})
+
 	It("Should set a unit and label the old samples through dispatch", func(
 		ctx SpecContext,
 	) {

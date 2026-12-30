@@ -550,7 +550,7 @@ export interface EditParams {
   description?: string;
   /** The new data type. Absent, the data type stays. Stored samples keep theirs. */
   dataType?: string;
-  /** The unit of new samples, empty for none. Absent, the unit stays. */
+  /** The unit of new samples, for a channel that has none. Absent, the unit stays. */
   unit?: string;
   /** The right text of units that the channel has had, for every sample in them. */
   unitLabels?: channel.LabelUnitPayload[];

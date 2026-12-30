@@ -11,9 +11,9 @@ package channel
 
 import (
 	"maps"
-	"math"
 	"strings"
 
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/unit"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -24,7 +24,7 @@ const (
 	UnlabeledUnit UnitKey = 0
 	// lostUnit is the key of the samples whose unit a repair lost. Channel.Units never
 	// has it, because two repairs can lose two units.
-	lostUnit UnitKey = math.MaxUint16
+	lostUnit = UnitKey(telem.UnknownUnit)
 )
 
 // setUnit returns c with the unit that text names for its new samples. The samples that
@@ -86,7 +86,6 @@ func normalizeUnit(text string) string {
 
 // findUnit returns the highest entry of units with text, and whether there is one.
 func findUnit(units map[UnitKey]string, text string) (key UnitKey, ok bool) {
-	ok = units[UnlabeledUnit] == text
 	for k, t := range units {
 		if t == text && k >= key {
 			key, ok = k, true

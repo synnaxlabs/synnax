@@ -44,8 +44,8 @@ export const renamePayloadZ = z.object({ name: nameZ });
 export type RenamePayload = z.infer<typeof renamePayloadZ>;
 
 /**
- * SetUnit gives the channel another unit for its new samples. The samples that it has
- * keep theirs.
+ * SetUnit gives a channel that has no unit one for its new samples. The samples that it
+ * has keep theirs.
  */
 export const setUnitPayloadZ = z.object({ unit: z.string() });
 
@@ -88,12 +88,13 @@ export const rename: (payload: z.input<typeof renamePayloadZ>) => Action =
   /* @__PURE__ */ build("rename", "rename");
 
 /**
- * Gives new samples of the channel a unit, such as psi. Empty text takes the unit off.
+ * Gives a channel that has no unit one for its new samples, such as psi. To correct a
+ * wrong unit, use {@link labelUnit}.
  */
 export const setUnit: (payload: z.input<typeof setUnitPayloadZ>) => Action =
   /* @__PURE__ */ build("set_unit", "setUnit");
 
-/** Corrects the text of a unit that the channel has or had. */
+/** Corrects the text of a unit that the channel has or had. Empty means no unit. */
 export const labelUnit: (payload: z.input<typeof labelUnitPayloadZ>) => Action =
   /* @__PURE__ */ build("label_unit", "labelUnit");
 

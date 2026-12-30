@@ -45,8 +45,8 @@ func (s *Service) newStorage(
 	if err != nil {
 		return nil, nil, err
 	}
-	// The hold waits out a delete claim, so the channels are read once held: a channel
-	// that a delete removed fails as not found.
+	// The hold waits out a claim, so the channels are read once held: a channel that a
+	// delete removed fails as not found, and a changed unit is the new one.
 	channels, err := s.storedRecords(ctx, cfg.Keys)
 	if err != nil {
 		releaseStored()
