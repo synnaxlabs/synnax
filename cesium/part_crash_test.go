@@ -345,10 +345,10 @@ func (e *partedEngine) Commit(
 	e.count()
 	before := e.counted
 	e.waitUntil(ctx, func() bool { return e.clock.Pending() > 0 },
-		"timer for the switch after head %d", before)
+		fmt.Sprintf("timer for the switch after head %d", before))
 	e.clock.Advance(25 * time.Hour)
 	e.waitUntil(ctx, func() bool { e.count(); return e.counted > before },
-		"head from the switch after head %d", before)
+		fmt.Sprintf("head from the switch after head %d", before))
 	return ack, nil
 }
 
@@ -361,20 +361,19 @@ func (e *partedEngine) Close(ctx context.Context) error {
 }
 
 // waitUntil returns once done reports true, or partedFaultWait after it finds that a
-// call of the disk failed. When the entry ends first, it fails the spec with format and
-// args, the name of what never came. It also returns once ctx ends, since the harness
-// ends it for a break that it reports itself.
+// call of the disk failed. When the entry ends first, it fails the spec with awaited,
+// the name of what never came. It also returns once ctx ends, since the harness ends it
+// for a break that it reports itself.
 func (e *partedEngine) waitUntil(
 	ctx context.Context,
 	done func() bool,
-	format string,
-	args ...any,
+	awaited string,
 ) {
 	GinkgoHelper()
 	var faulted time.Time
 	for !done() {
 		if e.ended() {
-			Fail("no " + fmt.Sprintf(format, args...) + " before the entry ended")
+			Fail("no " + awaited + " before the entry ended")
 		}
 		if ctx.Err() != nil {
 			return
