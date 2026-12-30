@@ -14,7 +14,6 @@ import {
   deep,
   direction,
   type scale,
-  text,
   TimeSpan,
   TimeStamp,
 } from "@synnaxlabs/x";
@@ -25,6 +24,7 @@ import { collapse } from "@/lineplot/aether/coordinates";
 import { type Axis, labelSize, type Tracks } from "@/lineplot/aether/frame";
 import type { HeldView, HeldY } from "@/lineplot/aether/persistedView";
 import type { View } from "@/lineplot/aether/view";
+import { text } from "@/text/aether";
 import { theming } from "@/theming/aether";
 import { axis } from "@/vis/axis";
 import { grid } from "@/vis/grid";
@@ -43,7 +43,8 @@ export const baseAxisStateZ = axis.axisStateZ
       .prefault({}),
     autoBoundPadding: z.number().optional(),
     label: z.string().default(""),
-    labelLevel: text.levelZ.default("small"),
+    /** How the label draws beside the plot, to measure it. */
+    labelLook: text.lookZ.default(text.UNLOADED),
     /** The direction the label text runs in. It runs along the axis when unset. */
     labelDirection: direction.directionZ.optional(),
   })
@@ -255,10 +256,11 @@ export abstract class BaseAxis<
   // draws the label in.
   private measureLabel(): number {
     const { internal: i } = this;
-    const { label, labelLevel, location } = this.state;
+    const { label, labelLook, location } = this.state;
     const dir = direction.swap(location);
     const labelDirection = this.state.labelDirection ?? dir;
-    const font = baseTheme.fontString(i.theme, { level: labelLevel });
+    const { size: fontSize, weight } = labelLook;
+    const font = baseTheme.fontString(i.theme, { size: fontSize, weight });
     const prev = i.label;
     if (
       prev?.label === label &&

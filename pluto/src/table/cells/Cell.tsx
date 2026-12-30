@@ -11,7 +11,12 @@ import "@/table/cells/Cell.css";
 
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { border, box, color, type xy } from "@synnaxlabs/x";
-import type { CSSProperties, PropsWithChildren, ReactElement } from "react";
+import type {
+  ComponentPropsWithoutRef,
+  CSSProperties,
+  PropsWithChildren,
+  ReactElement,
+} from "react";
 
 import { CSS } from "@/css";
 import { transform } from "@/table/shift";
@@ -93,11 +98,13 @@ const FADED: CSSProperties = {
   filter: `saturate(${fade.SATURATION}) opacity(${fade.STRENGTH})`,
 };
 
-export interface ContentProps extends PropsWithChildren {
+export interface ContentProps extends Pick<
+  ComponentPropsWithoutRef<"div">,
+  "children" | "style" | "onDoubleClick"
+> {
   kind: "text" | "readout" | "control";
   /** Whether the content draws weak, to leave the eye on other cells. */
   faded?: boolean;
-  style?: CSSProperties;
 }
 
 /** Content is the root of what a cell variant shows. It fills the cell. */
@@ -106,6 +113,7 @@ export const Content = ({
   faded = false,
   style,
   children,
+  ...rest
 }: ContentProps): ReactElement => (
   <div
     className={CSS.cls(
@@ -113,6 +121,7 @@ export const Content = ({
       CSS.BEM("table", "cell", kind),
     )}
     style={{ ...style, ...(faded && FADED) }}
+    {...rest}
   >
     {children}
   </div>
