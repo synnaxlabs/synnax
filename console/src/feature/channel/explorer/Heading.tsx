@@ -152,7 +152,7 @@ interface DownloadItemProps extends Pick<HeadingEntry, "id" | "name"> {
 }
 
 const DownloadItem = ({ id, name, channels }: DownloadItemProps): ReactElement => (
-  // A group of the rest, such as "No folder", has no name that a file can carry.
+  // A group of the rest, such as "No folder", has no record to name the file after.
   <Framer.DownloadDataMenuItem
     channels={channels}
     name={id == null ? pluralize("channel", channels.length, true) : name}
@@ -182,7 +182,7 @@ export const HeadingMenu = ({ itemKey, onOpenAll }: HeadingMenuProps): ReactElem
   const downloadable = lines.flatMap(({ channel }) =>
     Framer.isDownloadable(channel) ? channel.key : [],
   );
-  const inGroup = new Set<EntryKey>(keys);
+  const inGroup = new Set(keys);
   const others = selected.filter((line) => !inGroup.has(line));
   const all = selected.length - others.length === lines.length;
   return (
@@ -202,7 +202,6 @@ export const HeadingMenu = ({ itemKey, onOpenAll }: HeadingMenuProps): ReactElem
         {`${all ? "Deselect" : "Select"} ${pluralize("channel", lines.length, true)}`}
       </Menu.Item>
       <View.SelectAllItem />
-      <Menu.Divider />
       {downloadable.length > 0 && (
         <DownloadItem id={id} name={name} channels={downloadable} />
       )}
