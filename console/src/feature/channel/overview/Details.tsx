@@ -36,7 +36,7 @@ const DataType = ({ ch, canEdit }: PartProps): ReactElement => {
   const [picked, setPicked] = useState<string | null>(null);
   // A failed change keeps the pick, so the user can try again.
   const { update, variant } = Channel.useEdit({ afterSuccess: () => setPicked(null) });
-  const lock = ch.payload.calculated ? "The calculation sets the data type." : null;
+  const lock = ch.payload.calculated ? "The calculation sets the data type" : null;
   const next = picked === stored ? null : picked;
   const note = next != null ? retypeNote(ch.payload.virtual) : lock;
   return (

@@ -33,7 +33,12 @@ import { CONTEXT_TARGET } from "@/menu/types";
 import { useContext } from "@/select/Context";
 import { onFirstInput } from "@/select/firstInput";
 import { useRegistryContext } from "@/select/registry";
-import { ClosedContext, InlineContext, useViewingContext } from "@/select/scope";
+import {
+  ClosedContext,
+  DialogLabelContext,
+  InlineContext,
+  useViewingContext,
+} from "@/select/scope";
 import { useGetElement, useOrder } from "@/select/use";
 
 /** Props for {@link Dialog}. */
@@ -204,7 +209,8 @@ const Views = ({ menu, hasMenu, open, pack, children }: ViewsProps): ReactNode =
  * The floating surface of a selection. While closed it renders its children into an
  * element outside the page, so a selected fixed {@link Item} can still show its label
  * in the trigger. Its children can show a view in their place with `Dialog.useViews`,
- * except in a menu that shows the options inline.
+ * except in a menu that shows the options inline. Its `aria-label` also names a
+ * `Select.List` in it that has no name of its own.
  */
 export const Dialog = ({
   ref,
@@ -225,7 +231,11 @@ export const Dialog = ({
   const menuSurface = Menu.useSurface(ref, cls);
   // False on the server and during hydration, since the server renders no portal.
   const hydrated = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
-  const options = <Input.ItemBoundary>{children}</Input.ItemBoundary>;
+  const options = (
+    <DialogLabelContext value={rest["aria-label"] ?? null}>
+      <Input.ItemBoundary>{children}</Input.ItemBoundary>
+    </DialogLabelContext>
+  );
   if (nested && filtered) return <InlineContext value>{options}</InlineContext>;
   const content = (
     <Views

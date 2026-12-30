@@ -26,6 +26,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -86,7 +87,7 @@ var _ = Describe("Unit", func() {
 
 		It("Should refuse a unit when no entry is left", func() {
 			ch := number
-			ch.Units = units{math.MaxUint16 - 1: "psi"}
+			ch.Units = units{math.MaxUint16 - 2: "psi"}
 			Expect(set(ch, "bar")).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(`channel "pt_1" has had too many units`)),
@@ -318,6 +319,76 @@ var _ = Describe("Unit", func() {
 			stored := retrieveChannel(ctx, svc, db, ch.Key())
 			Expect(stored.Unit).To(Equal(channel.UnitKey(0)))
 			Expect(stored.Units).To(Equal(units{0: "psi", 1: "psi"}))
+		})
+
+		Describe("AddUnits", func() {
+			add := func(ctx context.Context, added map[channel.Key]string) error {
+				return db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).AddUnits(ctx, added)
+				})
+			}
+
+			It("Should add a unit that the channel never had, and leave its unit", func(
+				ctx SpecContext,
+			) {
+				ch := create(ctx)
+				Expect(apply(ctx, ch.Key(), set("psi"))).To(BeEmpty())
+				Expect(add(ctx, map[channel.Key]string{ch.Key(): " BAR"})).To(Succeed())
+				stored := retrieveChannel(ctx, svc, db, ch.Key())
+				Expect(stored.UnitText()).To(Equal("psi"))
+				Expect(stored.Units).To(Equal(units{1: "psi", 2: "bar"}))
+				Expect(last()).To(Equal([]channel.Action{label(2, "bar")}))
+			})
+
+			It("Should add nothing for a unit that the channel had, or for no unit",
+				func(ctx SpecContext) {
+					had, none := create(ctx), create(ctx)
+					Expect(apply(ctx, had.Key(), set("psi"))).To(BeEmpty())
+					sent := len(rec.Snapshot())
+					Expect(add(ctx, map[channel.Key]string{
+						had.Key(): "PSI", none.Key(): " ",
+					})).To(Succeed())
+					Expect(rec.Snapshot()).To(HaveLen(sent))
+					Expect(retrieveChannel(ctx, svc, db, had.Key()).Units).
+						To(Equal(units{1: "psi"}))
+					Expect(retrieveChannel(ctx, svc, db, none.Key()).Units).
+						To(BeEmpty())
+				},
+			)
+
+			It("Should fail for a key with no channel", func(ctx SpecContext) {
+				Expect(
+					add(ctx, map[channel.Key]string{create(ctx).Key() + 10_000: "psi"}),
+				).
+					To(MatchError(query.ErrNotFound))
+			})
+
+			It("Should fail when the channel has no entry left", func(ctx SpecContext) {
+				ch := channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.Float32T,
+					Units:    units{0: "V", math.MaxUint16 - 2: "psi"},
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Create(ctx, &ch)
+				})).To(Succeed())
+				Expect(add(ctx, map[channel.Key]string{ch.Key(): "bar"})).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("has had too many units")),
+				))
+			})
+
+			It("Should refuse text that is not one short line, at the channel", func(
+				ctx SpecContext,
+			) {
+				ch := create(ctx)
+				Expect(add(ctx, map[channel.Key]string{
+					ch.Key(): strings.Repeat("x", 129),
+				})).To(MatchError(ContainSubstring(
+					ch.Key().String() + ".unit: must be at most 128 characters long",
+				)))
+				Expect(retrieveChannel(ctx, svc, db, ch.Key()).Units).To(BeEmpty())
+			})
 		})
 
 		It("Should empty a wrong label", func(ctx SpecContext) {

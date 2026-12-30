@@ -1329,8 +1329,9 @@ TEST(EmitTest, ReachesAReaderWhenTheNewBatchStampsEarlier) {
     EXPECT_EQ(dst.input(0)->at<int32_t>(0), 2);
 }
 
-/// @brief last_changed should return the most recently changed input and consume it.
-TEST(LastChangedTest, ReturnsTheMostRecentlyChangedInputAndConsumesIt) {
+/// @brief last_changed should return the most recently changed input and consume every
+/// input.
+TEST(LastChangedTest, ReturnsTheMostRecentlyChangedInputAndConsumesAll) {
     const auto s = new_pair_state();
     const auto a = ASSERT_NIL_P(s->node("a"));
     const auto b = ASSERT_NIL_P(s->node("b"));
@@ -1340,9 +1341,6 @@ TEST(LastChangedTest, ReturnsTheMostRecentlyChangedInputAndConsumesIt) {
     const auto [newest, newest_ok] = target.last_changed();
     ASSERT_TRUE(newest_ok);
     EXPECT_EQ(newest->at<int32_t>(0), 2);
-    const auto [older, older_ok] = target.last_changed();
-    ASSERT_TRUE(older_ok);
-    EXPECT_EQ(older->at<int32_t>(0), 1);
     EXPECT_FALSE(target.last_changed().second);
 }
 
