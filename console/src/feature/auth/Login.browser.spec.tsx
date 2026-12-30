@@ -123,6 +123,31 @@ describe("auth/Login", () => {
     await vi.waitFor(() => expect(cardHeight()).toBeCloseTo(height, 0));
   });
 
+  it("should say how to get back in without a password", async () => {
+    serveProviders([]);
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    onTestFinished(() => open.mockRestore());
+    await renderLogin();
+    fireEvent.click(await screen.findByText("Forgot password?"));
+    expect(await screen.findByText(/Ask an administrator/)).toBeTruthy();
+    expect(screen.getByText("root-password")).toBeTruthy();
+    fireEvent.click(screen.getByText("Open the root user docs"));
+    await vi.waitFor(() => expect(open).toHaveBeenCalled());
+    expect(open.mock.calls[0][0]).toBe(
+      "https://docs.synnaxlabs.com/reference/enterprise/users#the-root-user",
+    );
+    // the help is no part of the login, so it leaves the form alone
+    expect(screen.queryByText("Password is required")).toBeNull();
+  });
+
+  it("should offer no password help while the user redeems an invite", async () => {
+    serveProviders([]);
+    await renderLogin();
+    fireEvent.click(await screen.findByText("I have an invite code"));
+    await screen.findByText("Invite code");
+    expect(screen.queryByText("Forgot password?")).toBeNull();
+  });
+
   it("should scroll many providers in a window of three whole buttons", async () => {
     serveProviders();
     await renderLogin();
