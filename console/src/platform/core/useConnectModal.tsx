@@ -223,11 +223,13 @@ const Connect = ({ coreKey, close }: Modals.ContentProps<ConnectModalParams, voi
         <Modal.Body gap="tiny" align="stretch">
           <Form.TextField
             path={path.name}
+            showLabel={false}
             inputProps={{
               autoFocus: true,
               variant: "text",
               level: "h2",
               placeholder: "Name",
+              "aria-label": "Name",
               grow: true,
             }}
           />
