@@ -141,11 +141,15 @@ that project. Two projects can hold channels with the same name, but a project c
 use a name that is at the top level of Global. See
 [channels in a project](/reference/channels#channels-in-a-project).
 
-<Client.Tabs
-  unavailable={{
-    console: "Open the project, then create the channel.",
-  }}
->
+<Client.Tabs>
+
+  <Fragment slot="console">
+
+1. Open the [project](/reference/visualize/projects).
+2. [Create the channel](#create-data-channels) with **No folder** selected, or select a
+   folder of the project under **Folder**.
+
+  </Fragment>
 
   <Fragment slot="python">
 
