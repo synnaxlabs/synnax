@@ -978,7 +978,9 @@ var _ = Describe("Ranges", func() {
 			b.close()
 			testutil.Corrupt[uuid.UUID, *ranges.Memory](ctx, b.here.DB)
 			b.open(ctx)
-			Expect(b.registry.Cores(b.here.DB)).To(ConsistOf(b.there.ClusterKey))
+			Expect(
+				b.registry.Cores(b.here.DB),
+			).To(Equal([]uuid.UUID{b.there.ClusterKey}))
 			inTx(ctx, b.here, func(tx gorp.Tx) error {
 				return b.registry.Erase(ctx, tx, b.there.ClusterKey)
 			})

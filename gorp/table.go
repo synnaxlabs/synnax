@@ -299,8 +299,7 @@ func (t *Table[K, E]) NewUncheckedWriter(tx Tx) *Writer[K, E] {
 }
 
 // Keys returns the key of each entry in snap, in keyspace order. It decodes no entry,
-// so
-// it also returns the keys of those that no read can decode.
+// so it also returns the keys of those that no read can decode.
 func (t *Table[K, E]) Keys(snap Snapshot) (keys []K, err error) {
 	reader := wrapReader[K, E](snap, t.keyPrefix)
 	iter, err := reader.OpenIterator(IterOptions{})
