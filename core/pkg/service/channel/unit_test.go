@@ -11,7 +11,9 @@ package channel_test
 
 import (
 	"context"
+	"maps"
 	"math"
+	"slices"
 	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -456,6 +458,209 @@ var _ = Describe("Unit", func() {
 		},
 			Entry("to another number type", "float64"),
 			Entry("to text", "string"),
+		)
+	})
+
+	Describe("Labels", Ordered, func() {
+		type (
+			texts  = map[channel.Key]string
+			labels = map[channel.Key]channel.UnitLabel
+		)
+		var (
+			db      *gorp.DB
+			svc     *channel.Service
+			seen    []labels
+			hookErr error
+		)
+		BeforeAll(func(ctx SpecContext) {
+			ShouldNotLeakGoroutines()
+			node := testutil.NewNode(ctx)
+			db = node.DB
+			svc = openService(ctx, node, channel.ServiceConfig{
+				UnitsLabeled: func(
+					ctx context.Context,
+					tx gorp.Tx,
+					given labels,
+					keep func(holder gorp.Target) bool,
+				) error {
+					Expect(keep).To(BeNil())
+					keys := slices.Collect(maps.Keys(given))
+					stored, err := svc.UnitTexts(ctx, tx, keys...)
+					if err != nil {
+						return err
+					}
+					// The hook sees the label in the transaction that sets it.
+					for key, label := range given {
+						Expect(stored[key]).To(Equal(label.New))
+					}
+					seen = append(seen, given)
+					return hookErr
+				},
+			})
+		})
+		BeforeEach(func() { seen, hookErr = nil, nil })
+		create := func(ctx context.Context, has units) channel.Key {
+			GinkgoHelper()
+			ch := channel.Channel{
+				Name: UniqueChannelName(), DataType: telem.Float32T, Units: has,
+			}
+			Create(ctx, db, svc, &ch)
+			return ch.Key()
+		}
+		apply := func(ctx context.Context, key channel.Key, acts ...channel.Action) error {
+			return db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := svc.NewWriter(tx).Apply(ctx, key, acts...)
+				return err
+			})
+		}
+		add := func(ctx context.Context, added texts) error {
+			return db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).AddUnits(ctx, added)
+			})
+		}
+		set := func(text string) channel.Action {
+			return channel.NewSetUnitAction(channel.SetUnitPayload{Unit: text})
+		}
+		labelOf := func(key channel.UnitKey, text string) channel.Action {
+			return channel.NewLabelUnitAction(
+				channel.LabelUnitPayload{Key: key, Unit: text},
+			)
+		}
+		label := func(text string) channel.Action {
+			return labelOf(channel.UnlabeledUnit, text)
+		}
+
+		It("Should call the hook for a set", func(ctx SpecContext) {
+			key := create(ctx, nil)
+			Expect(apply(ctx, key, set("PSI"))).To(Succeed())
+			Expect(seen).To(Equal([]labels{{key: {New: "psi"}}}))
+		})
+
+		It("Should call the hook for a label", func(ctx SpecContext) {
+			key := create(ctx, nil)
+			Expect(apply(ctx, key, label("psi"))).To(Succeed())
+			Expect(seen).To(Equal([]labels{{key: {New: "psi"}}}))
+		})
+
+		It("Should call the hook once for the units that a writer adds", func(
+			ctx SpecContext,
+		) {
+			a, b, had := create(ctx, nil), create(ctx, nil), create(ctx, units{0: "V"})
+			Expect(add(ctx, texts{a: "psi", b: "bar", had: "mV"})).To(Succeed())
+			Expect(seen).To(Equal([]labels{{a: {New: "psi"}, b: {New: "bar"}}}))
+		})
+
+		It("Should call the hook with the old text for a corrected label", func(
+			ctx SpecContext,
+		) {
+			key := create(ctx, units{0: "psi"})
+			Expect(apply(ctx, key, label("bar"))).To(Succeed())
+			By("Taking the label away")
+			Expect(apply(ctx, key, label(""))).To(Succeed())
+			By("Giving the channel its first unit again")
+			Expect(apply(ctx, key, set("kPa"))).To(Succeed())
+			Expect(seen).To(Equal([]labels{
+				{key: {Old: "psi", New: "bar"}},
+				{key: {Old: "bar"}},
+				{key: {New: "kPa"}},
+			}))
+		})
+
+		It("Should call the hook for the only unit that samples have", func(
+			ctx SpecContext,
+		) {
+			key := create(ctx, nil)
+			// A writer in psi leaves the new samples of the channel without a unit.
+			Expect(add(ctx, texts{key: "psi"})).To(Succeed())
+			seen = nil
+			Expect(apply(ctx, key, labelOf(1, "bar"))).To(Succeed())
+			Expect(seen).To(Equal([]labels{{key: {Old: "psi", New: "bar"}}}))
+		})
+
+		It("Should not call the hook for a unit after the first", func(
+			ctx SpecContext,
+		) {
+			key := create(ctx, nil)
+			Expect(add(ctx, texts{key: "psi"})).To(Succeed())
+			seen = nil
+			By("Labeling the new samples")
+			Expect(apply(ctx, key, label("bar"))).To(Succeed())
+			By("Correcting a unit that the new samples do not have")
+			Expect(apply(ctx, key, labelOf(1, "kPa"))).To(Succeed())
+			By("Adding the unit of a writer")
+			Expect(add(ctx, texts{key: "V"})).To(Succeed())
+			Expect(seen).To(BeEmpty())
+		})
+
+		It("Should not call the hook for a unit after psi, then none", func(
+			ctx SpecContext,
+		) {
+			ch := channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.Float32T,
+				Unit:     1,
+				Units:    units{0: "psi", 1: ""},
+			}
+			Create(ctx, db, svc, &ch)
+			Expect(apply(ctx, ch.Key(), set("bar"))).To(Succeed())
+			Expect(retrieveChannel(ctx, svc, db, ch.Key()).UnitText()).To(Equal("bar"))
+			Expect(seen).To(BeEmpty())
+		})
+
+		It("Should not call the hook for an edit that gives no unit", func(
+			ctx SpecContext,
+		) {
+			key := create(ctx, nil)
+			Expect(apply(ctx, key, set(" "), label(""), channel.NewSetAction(
+				channel.SetPayload{Path: []string{"description"}, Value: "d"},
+			))).To(Succeed())
+			Expect(add(ctx, texts{key: ""})).To(Succeed())
+			Expect(seen).To(BeEmpty())
+		})
+
+		DescribeTable("Should store no unit when the hook fails", func(
+			ctx SpecContext,
+			change func(context.Context, channel.Key) error,
+		) {
+			key := create(ctx, nil)
+			hookErr = errors.New("hook failed")
+			Expect(change(ctx, key)).To(MatchError(hookErr))
+			Expect(retrieveChannel(ctx, svc, db, key).Units).To(BeEmpty())
+		},
+			Entry("for a set", func(ctx context.Context, key channel.Key) error {
+				return apply(ctx, key, set("psi"))
+			}),
+			Entry("for a unit of a writer", func(
+				ctx context.Context, key channel.Key,
+			) error {
+				return add(ctx, texts{key: "psi"})
+			}),
+		)
+
+		It(
+			"Should return the unit of each channel that has one",
+			func(ctx SpecContext) {
+				none := create(ctx, nil)
+				old := create(ctx, units{0: "psi"})
+				// A writer in bar leaves the new samples of the channel without a unit.
+				written := create(ctx, nil)
+				Expect(add(ctx, texts{written: "bar"})).To(Succeed())
+				cleared := create(ctx, units{0: ""})
+				both := create(ctx, units{0: "V"})
+				Expect(add(ctx, texts{both: "mV"})).To(Succeed())
+				missing := channel.Key(1<<20 | 999_999)
+				expected := texts{old: "psi", written: "bar", both: "V"}
+				Expect(
+					svc.UnitTexts(ctx, db, none, old, written, cleared, both, missing),
+				).
+					To(Equal(expected))
+				all := MustSucceed(svc.AllUnitTexts(ctx, db))
+				for key, text := range expected {
+					Expect(all).To(HaveKeyWithValue(key, text))
+				}
+				Expect(all).ToNot(HaveKey(none))
+				Expect(all).ToNot(HaveKey(cleared))
+			},
 		)
 	})
 })

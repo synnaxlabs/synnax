@@ -27,6 +27,7 @@ import (
 	symbolv5 "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v5"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
+	"github.com/synnaxlabs/synnax/pkg/service/vis"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/observe"
@@ -63,6 +64,11 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Enumeration *enumeration.Service
+	// Units returns the units of channels. An import of a file from before a unit on
+	// a symbol converted its number reads it, and so does Service.AdoptUnits.
+	//
+	// [OPTIONAL] - Defaults to no channel having a unit.
+	Units vis.UnitsFunc
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -75,6 +81,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Signals = override.Nil(c.Signals, other.Signals)
 	c.ImEx = override.Nil(c.ImEx, other.ImEx)
 	c.Enumeration = override.Nil(c.Enumeration, other.Enumeration)
+	c.Units = override.Nil(c.Units, other.Units)
 	return c
 }
 
