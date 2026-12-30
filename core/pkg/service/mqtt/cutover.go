@@ -341,7 +341,7 @@ func (m *move) discard(ctx context.Context, err error) error {
 }
 
 func (m *move) dropDevice(ctx context.Context, reason error) error {
-	return device.Drop(ctx, m.tx, m.ins, m.svc.cfg.Status, m.d, reason.Error())
+	return device.Drop(ctx, m.tx, m.ins, m.svc.cfg.Status, m.d, reason)
 }
 
 // reportClientCertificate reports that b has no client certificate when p names one.

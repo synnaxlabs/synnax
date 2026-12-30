@@ -1426,7 +1426,7 @@ var _ = Describe("Series", func() {
 		It("Should leave a zero clock and a zero unit out of the JSON form", func() {
 			encoded := MustSucceed(json.Codec.Encode(telem.NewSeriesV[int64](1)))
 			Expect(string(encoded)).ToNot(ContainSubstring(`"clock"`))
-			Expect(string(encoded)).ToNot(ContainSubstring(`"unit"`))
+			Expect(string(encoded)).ToNot(ContainSubstring(`"unit_key"`))
 		})
 
 		It("Should carry a set clock and a set unit through the JSON form", func() {

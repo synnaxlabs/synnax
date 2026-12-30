@@ -91,6 +91,33 @@ describe("Text.useLook", () => {
   });
 });
 
+describe("Text.useRead", () => {
+  it("should read a style as it is at the time of the call", async () => {
+    const style = await createStyle();
+    const { result } = renderHook(() => Text.useRead(), { wrapper });
+    expect(result.current(named(style))).toMatchObject({ size: 20, weight: 600 });
+    await client.textStyles.dispatch(
+      style.key,
+      text.set({ path: ["size"], value: 31 }),
+    );
+    expect(result.current(named(style))).toMatchObject({ size: 31, weight: 600 });
+  });
+
+  it("should read the size and the weight that the item holds", () => {
+    const { result } = renderHook(() => Text.useRead(), { wrapper });
+    const fixed: text.Ref = { type: "fixed", size: 19, weight: 500 };
+    expect(result.current(fixed)).toMatchObject({ size: 19, weight: 500 });
+  });
+
+  it("should read nothing while the style is not loaded", async () => {
+    const style = await createStyle();
+    const { result } = renderHook(() => Text.useRead(), {
+      wrapper: await createAsyncSynnaxWrapper({ client: createTestClient() }),
+    });
+    expect(result.current(named(style))).toBeUndefined();
+  });
+});
+
 describe("Text.usePageProps", () => {
   it.each([
     [13, 18],

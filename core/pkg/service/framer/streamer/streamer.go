@@ -104,6 +104,12 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	CommittedOnly bool `json:"-"`
+	// Units is the unit that the streamer gives each channel in. A later request can
+	// name a unit for each of its Keys. A channel that it does not name keeps its unit,
+	// and a new one takes the unit that the channel has then.
+	//
+	// [OPTIONAL] - Defaults to the unit that each channel has at the open.
+	Units framer.UnitSelection `json:"units"`
 }
 
 var _ config.Config[Config] = Config{}
@@ -116,6 +122,7 @@ func (c Config) Validate() error {
 		v.GreaterThanEq("keep_alive", c.KeepAlive, MinKeepAlive)
 	}
 	validateUntimed(v, c.Keys, c.UntimedKeys)
+	v.Exec(c.Units.Validate)
 	v.GreaterThanEq("backlog", c.Backlog, 0)
 	v.LessThanEq("backlog", c.Backlog, ResponseBufferSize)
 	return v.Error()
@@ -164,6 +171,7 @@ func (c Config) Override(other Config) Config {
 	c.KeepAlive = override.Numeric(c.KeepAlive, other.KeepAlive)
 	c.Backlog = override.Numeric(c.Backlog, other.Backlog)
 	c.CommittedOnly = c.CommittedOnly || other.CommittedOnly
+	c.Units = override.If(c.Units, other.Units, !other.Units.IsZero())
 	return c
 }
 
@@ -176,6 +184,7 @@ func (c Config) distribution() framer.StreamerConfig {
 		CommittedOnly: &c.CommittedOnly,
 		// The video stage needs each marker, and drops those that nobody asked for.
 		MissedRequested: new(true),
+		Units:           c.Units,
 	}
 }
 

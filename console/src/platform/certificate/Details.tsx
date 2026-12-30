@@ -97,7 +97,7 @@ const Download = ({ certificate: c }: DownloadProps): ReactElement => {
       >
         <Icon.Download />
       </Dialog.Trigger>
-      <Menu.Dialog>
+      <Menu.Dialog aria-label="Download certificate">
         <DownloadMenu onDownload={handleDownload} />
       </Menu.Dialog>
     </Dialog.Frame>

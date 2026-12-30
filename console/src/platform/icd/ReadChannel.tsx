@@ -30,7 +30,7 @@ const STALE_DATA_TYPE_HELP =
   "This field no longer fits this data type. Deploy uses the default data type.";
 
 const STALE_SCALE_HELP =
-  "This field no longer holds numbers, so it cannot take a scale.";
+  "This field no longer holds numbers, so it cannot take a scale";
 
 const VIRTUAL_HELP =
   "This is a virtual channel, so its values are not saved. Pick Create channel to save them.";

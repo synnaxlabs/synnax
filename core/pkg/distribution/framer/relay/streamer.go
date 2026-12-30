@@ -16,8 +16,10 @@ import (
 
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/units"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/confluence"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
@@ -34,6 +36,10 @@ type streamer struct {
 	missedRequested bool
 	excludeGroups   []uint32
 	committedOnly   bool
+	// open holds the channels and the units of the config.
+	open Request
+	// units converts each frame that the streamer sends. Only its goroutine uses it.
+	units *units.Reader
 	// replaces holds the streamers that the streamer replaces when it first connects.
 	replaces []*streamer
 	// keys holds the streamer's channels. The streamer's goroutine changes them under
@@ -77,6 +83,10 @@ type StreamerConfig struct {
 	//
 	// [OPTIONAL] - Defaults to empty.
 	UntimedKeys channel.Keys
+	// Units names the unit that the streamer sends each channel in.
+	//
+	// [OPTIONAL] - Defaults to the unit of each channel at the open.
+	Units units.Selection
 	// ExcludeGroups is a list of writer group IDs whose frames should be filtered out
 	// before delivery. This is used by the telemetry bypass to prevent duplicate
 	// delivery of frames that were already routed via the local bus.
@@ -110,6 +120,9 @@ var _ config.Config[StreamerConfig] = StreamerConfig{}
 func (c StreamerConfig) Override(other StreamerConfig) StreamerConfig {
 	c.Keys = override.Slice(c.Keys, other.Keys)
 	c.UntimedKeys = override.Slice(c.UntimedKeys, other.UntimedKeys)
+	if !other.Units.IsZero() {
+		c.Units = other.Units
+	}
 	c.SendOpenAck = override.Nil(c.SendOpenAck, other.SendOpenAck)
 	c.ExcludeGroups = override.Slice(c.ExcludeGroups, other.ExcludeGroups)
 	c.CommittedOnly = override.Nil(c.CommittedOnly, other.CommittedOnly)
@@ -124,6 +137,7 @@ func (c StreamerConfig) Validate() error {
 	v.NotNil("send_open_ack", c.SendOpenAck)
 	v.NotNil("committed_only", c.CommittedOnly)
 	v.NotNil("missed_requested", c.MissedRequested)
+	v.Exec(c.Units.Validate)
 	return v.Error()
 }
 
@@ -146,6 +160,7 @@ func (r *Relay) NewStreamer(cfgs ...StreamerConfig) (Streamer, error) {
 		committedOnly:   *cfg.CommittedOnly,
 		relay:           r,
 		keys:            newKeySets(cfg.Keys, cfg.UntimedKeys),
+		open:            Request{Keys: cfg.Keys, Units: cfg.Units},
 	}
 	for _, replaced := range cfg.Replaces {
 		old, ok := replaced.(*streamer)
@@ -190,6 +205,14 @@ func (s *streamer) Flow(ctx signal.Context, opts ...confluence.Option) {
 	o := confluence.NewOptions(opts)
 	o.AttachClosables(s.Out)
 	ctx.Go(func(ctx context.Context) error {
+		rp := s.relay.resolver.Load()
+		if rp == nil || *rp == nil {
+			return errors.New("cannot open a streamer: no channel resolver configured")
+		}
+		s.units = units.NewReader(*rp)
+		if err := s.units.Update(ctx, s.open.Units, s.open.Keys); err != nil {
+			return err
+		}
 		if err := s.relay.connect(ctx, s); err != nil {
 			return err
 		}
@@ -198,7 +221,7 @@ func (s *streamer) Flow(ctx signal.Context, opts ...confluence.Option) {
 			if err := signal.SendUnderContext(
 				ctx,
 				s.Out.Inlet(),
-				Response{},
+				Response{Units: s.units.Selection()},
 			); err != nil {
 				return err
 			}
@@ -266,10 +289,13 @@ func (s *streamer) forward(ctx context.Context) error {
 			if !ok {
 				return nil
 			}
+			if err = s.units.Update(ctx, req.Units, req.Keys); err != nil {
+				return err
+			}
 			s.relay.setKeys(s, newKeySets(req.Keys, req.UntimedKeys))
 			applied++
 			if req.AckRequested {
-				err = send(Response{Ack: true})
+				err = send(Response{Ack: true, Units: s.units.Selection()})
 			}
 		case r, ok := <-s.responses:
 			if !ok {
@@ -280,9 +306,14 @@ func (s *streamer) forward(ctx context.Context) error {
 				return s.err
 			}
 			received++
-			if fr := s.filter(r); !fr.Empty() {
-				err = send(Response{Frame: fr, Group: r.Group, Aligned: r.Aligned})
+			fr := s.filter(r)
+			if fr.Empty() {
+				continue
 			}
+			if fr, err = s.units.Convert(ctx, fr); err != nil {
+				return err
+			}
+			err = send(Response{Frame: fr, Group: r.Group, Aligned: r.Aligned})
 		}
 		if err != nil {
 			return err

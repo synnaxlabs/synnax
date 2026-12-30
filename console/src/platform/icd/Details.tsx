@@ -112,13 +112,13 @@ const TimestampFields: FC<TimestampFieldsProps> = ({
         status={lost != null ? "error" : undefined}
         helpText={
           lost != null
-            ? `The field ${lost.name} is no longer a timestamp, so it cannot be the time field.`
+            ? `The field ${lost.name} is no longer a timestamp, so it cannot be the time field`
             : encoding !== "json"
-              ? `A ${encoding} message has no timestamp field to read the time from.`
+              ? `A ${encoding} message has no timestamp field to read the time from`
               : timestamps.length === 0
-                ? "Give a field a timestamp type to read the time from the payload."
+                ? "Give a field a timestamp type to read the time from the payload"
                 : timeable.length === 0
-                  ? "Remove the default of a timestamp field to read the time from the payload."
+                  ? "Remove the default of a timestamp field to read the time from the payload"
                   : undefined
         }
       >
