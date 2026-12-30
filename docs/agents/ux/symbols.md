@@ -111,7 +111,9 @@
   tank, a vessel, a valve, a pump, and the lines and fills of every other symbol. It is
   the gray of the symbol names. `theme.symbolColor` holds it. Rejected: the brightest
   ink on pipes and tanks, which is too bright, and tanks brighter than their pipes.
-- A signal line with no color stays one step lighter, at gray l9, so the pipes lead.
+- A wire with no color (a connection, a capillary, or an electric, power, or data line)
+  stays one step lighter, at gray l9, so the pipes lead. A pneumatic or hydraulic signal
+  draws as a tube, in the default gray.
 - A color that a person picks never changes with this default. A gray picked for a
   symbol draws as black or white, whichever the theme reads as ink. A gray picked for a
   line draws as picked.
