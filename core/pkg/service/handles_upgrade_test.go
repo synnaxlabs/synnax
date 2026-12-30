@@ -242,7 +242,7 @@ var _ = Describe("Handles of an older release", func() {
 			16: "t7_1234",
 			17: "t7_1234_stand_b_pc",
 			18: "modbus_server",
-			19: "modbus_server_1",
+			19: "modbus_server_2",
 		}))
 	})
 })
