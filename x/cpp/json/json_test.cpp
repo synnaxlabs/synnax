@@ -2080,6 +2080,12 @@ TEST(ParseShallow, AcceptsManySiblings) {
     EXPECT_EQ(ASSERT_NIL_P(parse_shallow(expected.dump())), expected);
 }
 
+/// @brief it should not count brackets inside a string, also after an escaped quote.
+TEST(ParseShallow, IgnoresBracketsInStrings) {
+    const json expected = {"\"" + std::string(MAX_NESTING + 1, '['), "\\"};
+    EXPECT_EQ(ASSERT_NIL_P(parse_shallow(expected.dump())), expected);
+}
+
 /// @brief it should reject arrays and objects nested deeper than the limit.
 TEST(ParseShallow, RejectsPastMaxNesting) {
     std::string objects = "1";
