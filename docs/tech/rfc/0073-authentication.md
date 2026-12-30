@@ -380,6 +380,7 @@ schema does not change.
 | `auth/password/retrieve` | Yes   | List usernames by user or username                                |
 | `auth/password/dispatch` | Yes   | Change a username                                                 |
 | `auth/password/set`      | Yes   | Change a password                                                 |
+| `auth/credentials/reset` | Yes   | Reset every credential of a user                                  |
 | `auth/api-key/create`    | Yes   | Create an API key, returned once                                  |
 | `auth/api-key/retrieve`  | Yes   | List API keys                                                     |
 | `auth/api-key/delete`    | Yes   | Delete API keys                                                   |

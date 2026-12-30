@@ -1,0 +1,183 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package credentials_test
+
+import (
+	"uuid"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api/auth/credentials"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/auth"
+	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/query"
+	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
+)
+
+const (
+	oldPassword = "synnax-password"
+	newPassword = "another-password"
+)
+
+var _ = Describe("NewService", func() {
+	It("Should return an error when the config is invalid", func() {
+		Expect(credentials.NewService(credentials.ServiceConfig{})).Error().
+			To(MatchError(ContainSubstring("db: must be non-nil")))
+	})
+})
+
+var _ = Describe("Reset", func() {
+	var bob user.User
+	BeforeEach(func(ctx SpecContext) {
+		bob = services.CreateUser(ctx, "bob-"+uuid.New().String(), oldPassword)
+	})
+	resetBob := func(ctx SpecContext) {
+		GinkgoHelper()
+		MustSucceed(reset(as(ctx, services.Root), credentials.ResetRequest{
+			User: bob.Key, Password: newPassword,
+		}))
+	}
+
+	It("Should replace the password", func(ctx SpecContext) {
+		_, token := MustSucceed2(
+			authSvc.LogIn(ctx, passwordProof(bob.Name, oldPassword)),
+		)
+		resetBob(ctx)
+		Expect(authSvc.Authenticate(ctx, token)).Error().
+			To(MatchError(auth.ErrPasswordChanged))
+		Expect(authSvc.LogIn(ctx, passwordProof(bob.Name, oldPassword))).Error().
+			To(MatchError(auth.ErrInvalidCredentials))
+		MustSucceed2(authSvc.LogIn(ctx, passwordProof(bob.Name, newPassword)))
+	})
+	It("Should delete the API keys", func(ctx SpecContext) {
+		key := services.CreateKey(ctx, bob.ResourceID())
+		_, token := MustSucceed2(authSvc.LogIn(ctx, keyProof(key)))
+		resetBob(ctx)
+		Expect(authSvc.Authenticate(ctx, token)).Error().
+			To(MatchError(auth.ErrSessionRevoked))
+		Expect(authSvc.LogIn(ctx, keyProof(key))).Error().
+			To(MatchError(auth.ErrInvalidCredentials))
+	})
+	It("Should delete the provider links", func(ctx SpecContext) {
+		theirs := account(uuid.New().String())
+		verified := MustSucceed(oidcSvc.Verify(ctx, theirs.proof()))
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			_, err := oidcSvc.NewWriter(tx).Create(ctx, bob.Key, verified)
+			return err
+		})).To(Succeed())
+		logIn := func() (auth.Session, string, error) {
+			return authSvc.LogIn(ctx, auth.Proof{
+				Variant: auth.OIDCProof{OIDCCredentials: theirs.proof()},
+			})
+		}
+		_, token := MustSucceed2(logIn())
+		resetBob(ctx)
+		Expect(authSvc.Authenticate(ctx, token)).Error().
+			To(MatchError(auth.ErrSessionRevoked))
+		Expect(logIn()).Error().To(MatchError(auth.ErrInvalidCredentials))
+	})
+	It("Should delete the invite", func(ctx SpecContext) {
+		var token string
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+			_, token, err = inviteSvc.NewWriter(tx).Create(ctx, bob.Key)
+			return err
+		})).To(Succeed())
+		Expect(inviteSvc.Check(ctx, token)).To(Succeed())
+		resetBob(ctx)
+		Expect(inviteSvc.Check(ctx, token)).To(MatchError(auth.ErrInvalidCredentials))
+	})
+	It("Should end the open streams", func(ctx SpecContext) {
+		session, _ := MustSucceed2(
+			authSvc.LogIn(ctx, passwordProof(bob.Name, oldPassword)),
+		)
+		ended, release := MustSucceed2(authSvc.Hold(ctx, session.Key))
+		defer release()
+		Expect(ended).ToNot(BeClosed())
+		resetBob(ctx)
+		Eventually(ended).Should(BeClosed())
+	})
+	It("Should leave the credentials of other users", func(ctx SpecContext) {
+		alice := services.CreateUser(ctx, "alice-"+uuid.New().String(), oldPassword)
+		key := services.CreateKey(ctx, alice.ResourceID())
+		_, token := MustSucceed2(authSvc.LogIn(ctx, keyProof(key)))
+		resetBob(ctx)
+		MustSucceed(authSvc.Authenticate(ctx, token))
+		MustSucceed2(authSvc.LogIn(ctx, keyProof(key)))
+		MustSucceed2(authSvc.LogIn(ctx, passwordProof(alice.Name, oldPassword)))
+	})
+	It("Should reset a user with no password", func(ctx SpecContext) {
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			var err error
+			bob, err = services.User.NewWriter(tx).
+				Create(ctx, user.User{Name: "sso-" + uuid.New().String()})
+			return err
+		})).To(Succeed())
+		key := services.CreateKey(ctx, bob.ResourceID())
+		root := as(ctx, services.Root)
+		Expect(reset(root, credentials.ResetRequest{
+			User: bob.Key, Password: newPassword,
+		})).Error().To(MatchError(ContainSubstring("has no password to replace")))
+		MustSucceed(reset(root, credentials.ResetRequest{User: bob.Key}))
+		Expect(authSvc.LogIn(ctx, keyProof(key))).Error().
+			To(MatchError(auth.ErrInvalidCredentials))
+		var passwords []password.Password
+		Expect(services.Password.NewRetrieve().
+			Where(password.MatchSubjects(bob.ResourceID())).
+			Entries(&passwords).Exec(ctx, db)).To(Succeed())
+		Expect(passwords).To(BeEmpty())
+	})
+
+	DescribeTable("Should change nothing for a request that it refuses",
+		func(
+			ctx SpecContext,
+			req func() credentials.ResetRequest,
+			expected error,
+			message string,
+		) {
+			key := services.CreateKey(ctx, bob.ResourceID())
+			Expect(reset(as(ctx, services.Root), req())).Error().To(SatisfyAll(
+				MatchError(expected),
+				MatchError(ContainSubstring(message)),
+			))
+			MustSucceed2(authSvc.LogIn(ctx, keyProof(key)))
+			MustSucceed2(authSvc.LogIn(ctx, passwordProof(bob.Name, oldPassword)))
+		},
+		Entry("with no new password", func() credentials.ResetRequest {
+			return credentials.ResetRequest{User: bob.Key}
+		}, validate.ErrValidation, "the user has a password"),
+		Entry("with a short password", func() credentials.ResetRequest {
+			return credentials.ResetRequest{User: bob.Key, Password: "short"}
+		}, validate.ErrValidation, "password"),
+		Entry("for the caller", func() credentials.ResetRequest {
+			return credentials.ResetRequest{
+				User: services.Root.Key, Password: newPassword,
+			}
+		}, validate.ErrValidation, "cannot reset your own credentials"),
+		Entry("for a user that does not exist", func() credentials.ResetRequest {
+			return credentials.ResetRequest{User: uuid.New(), Password: newPassword}
+		}, query.ErrNotFound, "user"),
+	)
+	DescribeTable("Should refuse a caller that holds only",
+		func(ctx SpecContext, action access.Action) {
+			eve := services.CreateUser(ctx, "eve-"+uuid.New().String(), oldPassword)
+			services.Grant(ctx, eve.Key, action, bob.ResourceID())
+			Expect(reset(as(ctx, eve), credentials.ResetRequest{
+				User: bob.Key, Password: newPassword,
+			})).Error().To(MatchError(access.ErrDenied))
+			MustSucceed2(authSvc.LogIn(ctx, passwordProof(bob.Name, oldPassword)))
+		},
+		Entry("update on the user", access.ActionUpdate),
+		Entry("delete on the user", access.ActionDelete),
+	)
+})
