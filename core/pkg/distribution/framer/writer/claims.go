@@ -104,9 +104,6 @@ func (c *claims) releaser(h *hold) func() {
 func (c *claims) holder(key channel.Key) (control.Subject, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.writers[key] == 0 {
-		return control.Subject{}, false
-	}
 	for h := range c.holds {
 		if slices.Contains(h.keys, key) {
 			return h.subject, true

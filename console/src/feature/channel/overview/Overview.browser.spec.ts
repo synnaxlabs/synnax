@@ -848,6 +848,42 @@ describe("Channel.Overview", () => {
       expect((await read(ch.key)).unit).toEqual("psi");
     });
 
+    it("should ask nothing more once the channel has the unit", async () => {
+      const ch = await createWithUnit();
+      const as = createTestClient();
+      const send = as.channels.dispatch.bind(as.channels);
+      const { promise: answered, resolve: answer } = Promise.withResolvers<void>();
+      vi.spyOn(as.channels, "dispatch").mockImplementationOnce(async (...args) => {
+        await send(...args);
+        await answered;
+      });
+      await renderOverview(ch.key, { as });
+      await fill(await findUnit(), "psi");
+      await choose("Set unit");
+      await waitFor(() =>
+        expect(screen.queryByText(/numbers stay the same/)).toBeNull(),
+      );
+      expect(await findUnit()).toHaveValue("psi");
+      answer();
+    });
+
+    it("should keep the typed unit when the change fails", async () => {
+      const ch = await createWithUnit();
+      const as = createTestClient();
+      const dispatch = vi
+        .spyOn(as.channels, "dispatch")
+        .mockRejectedValueOnce(new Error("no answer"));
+      await renderOverview(ch.key, { as });
+      await fill(await findUnit(), "psi");
+      await choose("Set unit");
+      await waitFor(() => expect(dispatch).toHaveBeenCalledOnce());
+      const button = await screen.findByRole("button", { name: "Set unit" });
+      await waitFor(() => expect(button).toBeEnabled());
+      expect(await findUnit()).toHaveValue("psi");
+      await choose("Set unit");
+      await waitFor(async () => expect((await read(ch.key)).unit).toEqual("psi"));
+    });
+
     it("should ask nothing for another way to write the same unit", async () => {
       const ch = await createWithUnit({ unit: "psi" });
       await renderOverview(ch.key);

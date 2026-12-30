@@ -590,10 +590,10 @@ func (s *Service) openPipeline(
 	return newSegment(pipe, receiverAddresses, routeSequencerTo, sw), picked, nil
 }
 
-// holdLeased holds the channels of leased against a delete. The hold waits out a delete
-// claim, so it reads the records of the channels again once it holds them: a channel
-// that a delete removed fails as not found. It returns the function that releases the
-// hold.
+// holdLeased holds the channels of leased against a delete and a unit change. The hold
+// waits out a claim, so it reads the records of the channels again once it holds them:
+// a channel that a delete removed fails as not found. It returns the function that
+// releases the hold.
 func (s *Service) holdLeased(ctx context.Context, leased Config) (func(), error) {
 	release, err := s.claims.hold(ctx, hold{leased.ControlSubject, leased.Keys})
 	if err != nil {

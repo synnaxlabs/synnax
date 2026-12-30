@@ -45,8 +45,8 @@ place a new fact, or review such a design. The principles behind it are in
       current type. A whole-array read of mixed types widens by NumPy's rule, text
       against numbers is an error, and a read per series keeps exact types.
     - A channel holds the text of each unit that it has had, by key, and each stored
-      segment holds the key of the unit that it was recorded in. A new unit adds a key
-      and changes no stored sample. A corrected label changes the text of a key.
+      segment holds the key of the unit that it was recorded in. A change of the unit
+      changes no stored sample. A corrected label changes the text of a key.
   - Shared items:
     - Scales, limits, single colors, enumerations, and ICDs are each their own data
       structure, never fields on the channel. A named item binds to a channel or to a

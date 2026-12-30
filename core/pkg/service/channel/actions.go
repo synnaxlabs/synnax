@@ -93,22 +93,21 @@ func edit(c Channel, a patch.Action) (Channel, error) {
 func newSetAction(s patch.Set) Action { return NewSetAction(SetPayload(s)) }
 
 // normalizeActions returns acts with each name in NFC and each unit as normalizeUnit
-// gives it, so the Core stores and broadcasts one form.
+// gives it, so the Core stores and broadcasts one form. Each action keeps its Type.
 func normalizeActions(acts []Action) []Action {
 	out := slices.Clone(acts)
 	for i, a := range out {
-		switch {
-		case a.Rename != nil:
-			out[i] = NewRenameAction(RenamePayload{Name: normalizeName(a.Rename.Name)})
-		case a.SetUnit != nil:
-			out[i] = NewSetUnitAction(
-				SetUnitPayload{Unit: normalizeUnit(a.SetUnit.Unit)},
-			)
-		case a.LabelUnit != nil:
-			out[i] = NewLabelUnitAction(LabelUnitPayload{
+		if a.Rename != nil {
+			out[i].Rename = &RenamePayload{Name: normalizeName(a.Rename.Name)}
+		}
+		if a.SetUnit != nil {
+			out[i].SetUnit = &SetUnitPayload{Unit: normalizeUnit(a.SetUnit.Unit)}
+		}
+		if a.LabelUnit != nil {
+			out[i].LabelUnit = &LabelUnitPayload{
 				Key:  a.LabelUnit.Key,
 				Unit: normalizeUnit(a.LabelUnit.Unit),
-			})
+			}
 		}
 	}
 	return out

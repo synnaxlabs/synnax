@@ -80,16 +80,18 @@ export const Unit = ({ ch, canEdit }: PartProps): ReactElement | null => {
   const { update, variant } = Channel.useEdit({ afterSuccess: () => setDraft(null) });
   if (!holdsNumbers(ch.dataType) || (!canEdit && ch.unit === "")) return null;
   const handleChange = (text: string): void => {
-    const next = unit.find(text)?.symbol ?? text.trim();
-    setDraft(next === ch.unit ? null : next);
+    const typed = unit.find(text)?.symbol ?? text.trim();
+    setDraft(typed === ch.unit ? null : typed);
   };
-  const proposal = draft == null ? null : propose(ch, draft);
-  const known = draft == null ? undefined : unit.find(draft);
+  // The cached channel takes the unit before the Core answers.
+  const next = draft === ch.unit ? null : draft;
+  const proposal = next == null ? null : propose(ch, next);
+  const known = next == null ? undefined : unit.find(next);
   return (
     <RecordPage.Field name={<RecordPage.FieldName>Unit</RecordPage.FieldName>}>
       <div className={CSS.BE("record-page", "field-value")}>
         <Input.Text
-          value={draft ?? ch.unit}
+          value={next ?? ch.unit}
           onChange={handleChange}
           onlyChangeOnBlur
           variant="shadow"
@@ -107,7 +109,7 @@ export const Unit = ({ ch, canEdit }: PartProps): ReactElement | null => {
             >
               {known != null && spell(known)}
               {proposal.note}
-              {known == null && draft !== "" && UNKNOWN_NOTE}
+              {known == null && next !== "" && UNKNOWN_NOTE}
             </Text.Text>
             <Flex.Box x gap="small" className={CSS.BE("channel-overview", "confirm")}>
               <Button.Button variant="outlined" onClick={() => setDraft(null)}>
