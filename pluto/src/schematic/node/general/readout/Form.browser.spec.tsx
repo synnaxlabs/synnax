@@ -15,8 +15,8 @@ import type { ComponentProps, FC, PropsWithChildren } from "react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 
+import { CreatePromptStub } from "@/enumeration/testutil";
 import { Readout } from "@/schematic/node/general/readout";
-import { CreatePromptStub } from "@/schematic/node/testutil";
 import { createAsyncSynnaxWrapper, pickOption, renderForm } from "@/testutil";
 
 type Config = Omit<z.input<typeof schematic.readoutNodeConfigZ>, "variant">;
@@ -206,7 +206,7 @@ describe("Readout form", () => {
 
   it("should offer the same style for each kind", async () => {
     const { findByText } = render({}, "style");
-    for (const label of ["Stroke", "Fill", "Text", "Size", "Width"])
+    for (const label of ["Text", "Color", "Stroke", "Fill", "Width"])
       expect(await findByText(label)).not.toBeNull();
   });
 });

@@ -51,10 +51,17 @@
         height: round(3.25rem, 1px);
         flex-shrink: 0;
         cursor: pointer;
+        transition: opacity 160ms ease-out;
     }
 
+    .pluto-legend-entry--faded {
+        opacity: 0.4;
+    }
+
+    /* What follows the body sits at the right edge, in one column for all entries. */
     .pluto-legend-entry__body {
         min-width: 0;
+        margin-right: auto;
     }
 
     .pluto-legend-entry__label {

@@ -31,8 +31,8 @@ var _ = Describe("Calculation in a folder upgrade", func() {
 	// The names of the stored channels. The first two index the others.
 	names := []string{"input_time", "sum_time", "sum", "a", "b", "c"}
 
-	// live writes frames of inputs, an index and channels with the values 1, 2, 4, and
-	// so on, until a stream of output gives samples, and returns them.
+	// live writes frames of inputs, with the values 1, 2, 4, and so on, until a stream
+	// of output gives samples, and returns them.
 	live := func(
 		ctx SpecContext,
 		l *service.Layer,
@@ -52,8 +52,7 @@ var _ = Describe("Calculation in a folder upgrade", func() {
 		// reads its inputs is lost.
 		Eventually(func(g Gomega) {
 			series := make([]telem.Series, 0, len(inputs))
-			series = append(series, telem.NewSeriesV(telem.Now()))
-			for i := range inputs[1:] {
+			for i := range inputs {
 				series = append(series, telem.NewSeriesV(float32(int(1)<<i)))
 			}
 			g.Expect(w.Write(frame.NewMulti(inputs, series))).To(BeTrue())
@@ -95,8 +94,7 @@ var _ = Describe("Calculation in a folder upgrade", func() {
 		Expect(c.Expression).To(Equal(upgraded))
 		Expect(c.Primary).To(BeNil())
 
-		keys := make(channel.Keys, 0, len(chs)-2)
-		keys = append(keys, chs[0].Key())
+		keys := make(channel.Keys, 0, len(chs)-3)
 		for _, ch := range chs[3:] {
 			keys = append(keys, ch.Key())
 		}
@@ -147,7 +145,7 @@ var _ = Describe("Calculation in a folder upgrade", func() {
 			Expect(calculationOf(ctx, n, l.Calculation, total).Expression).
 				To(Equal("return plant.sum + plant.c"))
 			Expect(live(ctx, l, total, channel.Keys{
-				chs[0].Key(), chs[5].Key(), chs[6].Key(), chs[7].Key(),
+				chs[5].Key(), chs[6].Key(), chs[7].Key(),
 			})).To(HaveEach(float32(7)))
 		})
 })

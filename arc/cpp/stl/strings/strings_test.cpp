@@ -116,6 +116,12 @@ struct StrModuleFixture {
         return std::get<wasmtime::Func>(instance.get(store, name).value());
     }
 
+    /// @returns the first result of the function name, called with args.
+    wasmtime::Val
+    call(const std::string &name, const std::vector<wasmtime::Val> &args = {}) {
+        return this->get_func(name).call(this->store, args).unwrap()[0];
+    }
+
     void write_spec(const std::string &spec) {
         const auto mem_span = memory.data(store);
         auto *mem = const_cast<uint8_t *>(mem_span.data());
@@ -132,87 +138,71 @@ private:
 
 TEST(StrModule, FromLiteralCreatesStringFromWasmMemory) {
     StrModuleFixture f;
-    auto make_hello = f.get_func("make_hello");
-    auto result = make_hello.call(f.store, {}).unwrap();
-    const auto handle = result[0].i32();
+    const auto result = f.call("make_hello");
+    const auto handle = result.i32();
     EXPECT_GT(handle, 0);
     EXPECT_EQ(f.state->get(handle), "hello");
 }
 
 TEST(StrModule, FromLiteralReturnsZeroForOutOfBounds) {
     StrModuleFixture f;
-    auto from_oob = f.get_func("from_oob");
-    auto result = from_oob.call(f.store, {}).unwrap();
-    EXPECT_EQ(result[0].i32(), 0);
+    const auto result = f.call("from_oob");
+    EXPECT_EQ(result.i32(), 0);
 }
 
 TEST(StrModule, ConcatCombinesTwoStrings) {
     StrModuleFixture f;
-    auto h1_result = f.get_func("make_hello").call(f.store, {}).unwrap();
-    auto h2_result = f.get_func("make_world").call(f.store, {}).unwrap();
-    const auto h1 = h1_result[0].i32();
-    const auto h2 = h2_result[0].i32();
+    const auto h1 = f.call("make_hello").i32();
+    const auto h2 = f.call("make_world").i32();
 
-    auto concat_fn = f.get_func("concat_handles");
-    auto result = concat_fn.call(f.store, {wasmtime::Val(h1), wasmtime::Val(h2)})
-                      .unwrap();
-    const auto concat_handle = result[0].i32();
+    const auto result = f.call(
+        "concat_handles",
+        {wasmtime::Val(h1), wasmtime::Val(h2)}
+    );
+    const auto concat_handle = result.i32();
     EXPECT_EQ(f.state->get(concat_handle), "hello world");
 }
 
 TEST(StrModule, EqualReturnsTrueForIdenticalStrings) {
     StrModuleFixture f;
-    auto h1_result = f.get_func("make_hello").call(f.store, {}).unwrap();
-    auto h2_result = f.get_func("make_hello").call(f.store, {}).unwrap();
-    const auto h1 = h1_result[0].i32();
-    const auto h2 = h2_result[0].i32();
+    const auto h1 = f.call("make_hello").i32();
+    const auto h2 = f.call("make_hello").i32();
 
-    auto equal_fn = f.get_func("equal_handles");
-    auto result = equal_fn.call(f.store, {wasmtime::Val(h1), wasmtime::Val(h2)})
-                      .unwrap();
-    EXPECT_EQ(result[0].i32(), 1);
+    const auto result = f.call("equal_handles", {wasmtime::Val(h1), wasmtime::Val(h2)});
+    EXPECT_EQ(result.i32(), 1);
 }
 
 TEST(StrModule, EqualReturnsFalseForDifferentStrings) {
     StrModuleFixture f;
-    auto h1_result = f.get_func("make_hello").call(f.store, {}).unwrap();
-    auto h2_result = f.get_func("make_world").call(f.store, {}).unwrap();
-    const auto h1 = h1_result[0].i32();
-    const auto h2 = h2_result[0].i32();
+    const auto h1 = f.call("make_hello").i32();
+    const auto h2 = f.call("make_world").i32();
 
-    auto equal_fn = f.get_func("equal_handles");
-    auto result = equal_fn.call(f.store, {wasmtime::Val(h1), wasmtime::Val(h2)})
-                      .unwrap();
-    EXPECT_EQ(result[0].i32(), 0);
+    const auto result = f.call("equal_handles", {wasmtime::Val(h1), wasmtime::Val(h2)});
+    EXPECT_EQ(result.i32(), 0);
 }
 
 TEST(StrModule, EqualReturnsFalseForInvalidHandle) {
     StrModuleFixture f;
-    auto h1_result = f.get_func("make_hello").call(f.store, {}).unwrap();
-    const auto h1 = h1_result[0].i32();
+    const auto h1 = f.call("make_hello").i32();
 
-    auto equal_fn = f.get_func("equal_handles");
-    auto result = equal_fn
-                      .call(f.store, {wasmtime::Val(h1), wasmtime::Val(int32_t{999})})
-                      .unwrap();
-    EXPECT_EQ(result[0].i32(), 0);
+    const auto result = f.call(
+        "equal_handles",
+        {wasmtime::Val(h1), wasmtime::Val(int32_t{999})}
+    );
+    EXPECT_EQ(result.i32(), 0);
 }
 
 TEST(StrModule, LenReturnsCorrectLength) {
     StrModuleFixture f;
-    auto h_result = f.get_func("make_hello").call(f.store, {}).unwrap();
-    const auto h = h_result[0].i32();
+    const auto h = f.call("make_hello").i32();
 
-    auto len_fn = f.get_func("len_handle");
-    auto result = len_fn.call(f.store, {wasmtime::Val(h)}).unwrap();
-    EXPECT_EQ(result[0].i64(), 5);
+    const auto result = f.call("len_handle", {wasmtime::Val(h)});
+    EXPECT_EQ(result.i64(), 5);
 }
 
 template<typename ValT>
 static std::string call_from(StrModuleFixture &f, const std::string &fn_name, ValT v) {
-    auto fn = f.get_func(fn_name);
-    auto result = fn.call(f.store, {wasmtime::Val(v)}).unwrap();
-    return f.state->get(result[0].i32());
+    return f.state->get(f.call(fn_name, {wasmtime::Val(v)}).i32());
 }
 
 TEST(StrModule, FromI32FormatsSignedIntegers) {
@@ -379,15 +369,13 @@ static std::string call_format(
     const std::string &spec
 ) {
     f.write_spec(spec);
-    auto fn = f.get_func(fn_name);
-    auto result = fn.call(
-                        f.store,
-                        {wasmtime::Val(v),
-                         wasmtime::Val(static_cast<int32_t>(SPEC_OFFSET)),
-                         wasmtime::Val(static_cast<int32_t>(spec.size()))}
+    return f.state->get(f.call(
+                             fn_name,
+                             {wasmtime::Val(v),
+                              wasmtime::Val(static_cast<int32_t>(SPEC_OFFSET)),
+                              wasmtime::Val(static_cast<int32_t>(spec.size()))}
     )
-                      .unwrap();
-    return f.state->get(result[0].i32());
+                            .i32());
 }
 
 TEST(StrModule, FormatI32MatchesGoFmtSprintf) {
@@ -640,15 +628,13 @@ TEST(StrModule, FormatF64HandlesNaNAndInfinity) {
 static std::string
 call_format_str(StrModuleFixture &f, int32_t handle, const std::string &spec) {
     f.write_spec(spec);
-    auto fn = f.get_func("call_format_str");
-    auto result = fn.call(
-                        f.store,
-                        {wasmtime::Val(handle),
-                         wasmtime::Val(static_cast<int32_t>(SPEC_OFFSET)),
-                         wasmtime::Val(static_cast<int32_t>(spec.size()))}
+    return f.state->get(f.call(
+                             "call_format_str",
+                             {wasmtime::Val(handle),
+                              wasmtime::Val(static_cast<int32_t>(SPEC_OFFSET)),
+                              wasmtime::Val(static_cast<int32_t>(spec.size()))}
     )
-                      .unwrap();
-    return f.state->get(result[0].i32());
+                            .i32());
 }
 
 TEST(StrModule, FormatStringWithSVerbPassesThrough) {
@@ -717,6 +703,23 @@ TEST(StrModule, FormatStringWithXVerbHexEncodesBytes) {
     const auto h_full = f.state->create(std::string("\xDE\xAD", 2));
     EXPECT_EQ(call_format_str(f, static_cast<int32_t>(h_full), "x"), "dead");
     EXPECT_EQ(call_format_str(f, static_cast<int32_t>(h_full), "X"), "DEAD");
+}
+
+/// @brief it should apply precision and the # and space flags to %x of a string as
+/// Go's fmt does.
+TEST(StrModule, FormatStringHexFlagsMatchGoFmtSprintf) {
+    StrModuleFixture f;
+    const auto h = static_cast<int32_t>(f.state->create("abc"));
+    EXPECT_EQ(call_format_str(f, h, ".2x"), "6162");
+    EXPECT_EQ(call_format_str(f, h, ".0x"), "");
+    EXPECT_EQ(call_format_str(f, h, "5.0x"), "     ");
+    EXPECT_EQ(call_format_str(f, h, "#x"), "0x616263");
+    EXPECT_EQ(call_format_str(f, h, "#X"), "0X616263");
+    EXPECT_EQ(call_format_str(f, h, "#.1x"), "0x61");
+    EXPECT_EQ(call_format_str(f, h, " x"), "61 62 63");
+    EXPECT_EQ(call_format_str(f, h, "# X"), "0X61 0X62 0X63");
+    EXPECT_EQ(call_format_str(f, h, "-# 16x"), "0x61 0x62 0x63  ");
+    EXPECT_EQ(call_format_str(f, 0, "#4x"), "    ");
 }
 
 /// @brief it should pad strings with zeros for the 0 flag as Go's fmt does.

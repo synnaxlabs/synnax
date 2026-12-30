@@ -29,6 +29,7 @@ import { useConnectModal } from "@/platform/core/useConnectModal";
 import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
 import { Link } from "@/platform/link";
+import { Trust } from "@/platform/trust";
 import { Session } from "@/session";
 
 export interface ListProps
@@ -62,12 +63,14 @@ export const List = ({ value, onChange, ...rest }: ListProps): ReactElement => {
     const core = cores.find((c) => c.key === key);
     if (core == null) return;
     setTesting(key);
-    const status =
-      Session.Core.proxyStatusOf(core.cnsa2) ??
+    let status: connection.Status =
+      Session.Core.proxyStatusOf(core) ??
       (await connection.check({
         ...Session.Core.reachParamsOf(core),
         name: core.name,
       }));
+    if (status.variant === "error" && status.details.reason === "unreachable")
+      status = Trust.statusOf(core, await Trust.retrieve(core)) ?? status;
     setTesting(null);
     if (status.variant === "success")
       addStatus({ variant: "success", name: core.name, message: "Connected to Core" });

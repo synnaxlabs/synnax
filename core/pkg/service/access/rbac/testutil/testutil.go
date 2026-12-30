@@ -94,7 +94,7 @@ func CreateUser(
 	}
 	err := db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 		r := role.Role{Name: ownRoleName(u.Key)}
-		if err = rbacSvc.Role.NewWriter(tx, false).Create(ctx, &r); err != nil {
+		if err := rbacSvc.Role.NewWriter(tx, false).Create(ctx, &r); err != nil {
 			return err
 		}
 		u.Role = r.Key
@@ -132,7 +132,9 @@ func Grant(
 			Objects: objects,
 			Actions: actions,
 		}
-		return rbacSvc.Policy.NewWriter(tx, false).Create(ctx, &p)
+		return rbacSvc.Policy.NewWriter(tx, false).
+			WithRenameIfTaken(true).
+			Create(ctx, &p)
 	})
 	if err != nil {
 		return policy.Policy{}, err

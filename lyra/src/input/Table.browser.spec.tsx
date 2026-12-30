@@ -270,6 +270,22 @@ describe("Input.Table", () => {
     ).toBeCloseTo(inset, 0);
   });
 
+  it("should draw the last data column's right side in the color of the box", async () => {
+    const cells = await renderTable({
+      type: "number",
+      rows: 2,
+      columns: 2,
+      named: true,
+    });
+    const table = cells[0][0].closest("table")!;
+    for (const row of table.querySelectorAll("thead tr, tbody tr")) {
+      const [first, last] = row.children;
+      const edge = computed(first, "border-left-color");
+      expect(computed(first, "border-right-color")).not.toBe(edge);
+      expect(computed(last, "border-right-color")).toBe(edge);
+    }
+  });
+
   describe.each<ColumnType>(["string", "number"])("%s cells", (type) => {
     it("should square a cell away from the corners of the box", async () => {
       const cells = await renderTable({ type, rows: 3, columns: 3, named: true });
@@ -1221,11 +1237,55 @@ describe("Input.Table", () => {
       expect(marked(cell("Scaled", "1"))).toBe(false);
     });
 
+    it("should refuse a blank cell in a number column", () => {
+      render(<Stateful initial={[[1, 10]]}>{COLUMNS}</Stateful>);
+      paste(cell("Raw", "1"), "5\t\n6\t60");
+      expect(cell("Raw", "1").value).toBe("5");
+      expect(cell("Scaled", "1").value).toBe("10");
+      expect(marked(cell("Scaled", "1"))).toBe(true);
+      expect(cell("Scaled", "2").value).toBe("60");
+    });
+
+    it("should leave out a heading row with a blank number cell", () => {
+      render(<Stateful initial={[[1, 10]]}>{COLUMNS}</Stateful>);
+      paste(cell("Raw", "1"), "Raw\t\n6\t60");
+      expect(cell("Raw", "1").value).toBe("6");
+      expect(cell("Scaled", "1").value).toBe("60");
+    });
+
+    it("should keep a first row whose number cells are all blank", () => {
+      render(
+        <Stateful
+          initial={[
+            ["a", 10],
+            ["b", 20],
+          ]}
+        >
+          <Input.TableColumn name="Name" type="string" />
+          <Input.TableColumn name="Value" />
+        </Stateful>,
+      );
+      paste(cell("Name", "1"), "Open\t\nClosed\t1");
+      expect(cell("Name", "1").value).toBe("Open");
+      expect(cell("Value", "1").value).toBe("10");
+      expect(marked(cell("Value", "1"))).toBe(true);
+      expect(cell("Name", "2").value).toBe("Closed");
+      expect(cell("Value", "2").value).toBe("1");
+    });
+
     it("should name the text and the column of a refused cell in its tooltip", () => {
       render(<Stateful initial={[[1, 10]]}>{COLUMNS}</Stateful>);
       paste(cell("Raw", "1"), "5\tabc");
       expect(hoverTip(cell("Scaled", "1"))).toBe(
         '"abc" is not a valid value for Scaled',
+      );
+    });
+
+    it("should name a refused blank cell as blank in its tooltip", () => {
+      render(<Stateful initial={[[1, 10]]}>{COLUMNS}</Stateful>);
+      paste(cell("Raw", "1"), "5\t\n6\t60");
+      expect(hoverTip(cell("Scaled", "1"))).toBe(
+        "A blank cell is not a valid value for Scaled",
       );
     });
 

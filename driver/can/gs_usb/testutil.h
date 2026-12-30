@@ -194,6 +194,9 @@ class FakeHost final : public Host {
         FakeDevice(FakeHost &host, std::shared_ptr<Adapter> adapter):
             host(host), adapter(std::move(adapter)) {}
 
+        FakeDevice(const FakeDevice &) = delete;
+        FakeDevice &operator=(const FakeDevice &) = delete;
+
         ~FakeDevice() override {
             this->on_remove_request(nullptr);
             const std::lock_guard lock(this->host.mu);

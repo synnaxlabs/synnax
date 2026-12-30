@@ -24,7 +24,7 @@ func analyze(
 ) (resolution.StructForm, *resolution.Table) {
 	GinkgoHelper()
 	table := MustGenerateRequest(source, "test", NewMockFileLoader()).Resolutions
-	typ := MustBeOk(table.Get("test." + name))
+	typ := MustBeOK(table.Get("test." + name))
 	form, ok := typ.Form.(resolution.StructForm)
 	Expect(ok).To(BeTrue(), "%s is not a struct", name)
 	return form, table
@@ -37,7 +37,7 @@ func analyzeUnion(
 ) (resolution.UnionForm, resolution.UnionVariant, *resolution.Table) {
 	GinkgoHelper()
 	table := MustGenerateRequest(source, "test", NewMockFileLoader()).Resolutions
-	typ := MustBeOk(table.Get("test.Chan"))
+	typ := MustBeOK(table.Get("test.Chan"))
 	form, ok := typ.Form.(resolution.UnionForm)
 	Expect(ok).To(BeTrue(), "Chan is not a union")
 	v, ok := form.Variant(variant)
@@ -545,7 +545,7 @@ var _ = Describe("Inheritance", func() {
 					}
 				}
 			`, "builtin")
-			base := MustBeOk(resolver.SharedBase(form, "go", table))
+			base := MustBeOK(resolver.SharedBase(form, "go", table))
 			Expect(base.Name).To(Equal("test.Base"))
 		})
 
@@ -565,7 +565,7 @@ var _ = Describe("Inheritance", func() {
 					builtin extends Extra {}
 				}
 			`, "builtin")
-			base := MustBeOk(resolver.SharedBase(form, "go", table))
+			base := MustBeOK(resolver.SharedBase(form, "go", table))
 			Expect(base.Name).To(Equal("test.Base"))
 		})
 
@@ -622,7 +622,7 @@ var _ = Describe("Inheritance", func() {
 				}
 			`, "builtin")
 			Expect(resolver.SharedBase(form, "cpp", table)).To(BeZero())
-			base := MustBeOk(resolver.SharedBase(form, "go", table))
+			base := MustBeOK(resolver.SharedBase(form, "go", table))
 			Expect(base.Name).To(Equal("test.Base"))
 		})
 	})

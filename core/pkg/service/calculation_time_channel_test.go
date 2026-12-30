@@ -115,15 +115,12 @@ var _ = Describe("Arc on the time channel of a calculation upgrade", func() {
 		}
 		send("start")
 		expectStarted(ctx, n, l, tsk)
-		inputs := []channel.Key{chs[0].Key(), chs[3].Key()}
-		w := DeferClose(open(inputs...))
+		w := DeferClose(open(chs[3].Key()))
 		var value float32
 		for range 5 {
 			value++
-			Expect(w.Write(frame.NewMulti(
-				inputs,
-				[]telem.Series{telem.NewSeriesV(telem.Now()), telem.NewSeriesV(value)},
-			))).To(BeTrue())
+			Expect(w.Write(frame.NewUnary(chs[3].Key(), telem.NewSeriesV(value)))).
+				To(BeTrue())
 			Eventually(responses.Outlet(), 5*time.Second).Should(Receive(WithTransform(
 				func(res framer.StreamerResponse) (out []float32) {
 					for _, series := range res.Frame.Get(seen).Series {

@@ -94,11 +94,9 @@ const forestLines = [
 const lock = (nodes: schematic.Node[], ...keys: string[]): schematic.Node[] =>
   nodes.map((n) => (keys.includes(n.key) ? { ...n, locked: true } : n));
 
-const move = (key: string, x: number, y: number): Diagram.NodeChange => ({
-  type: "position",
+const move = (key: string, x: number, y: number): Diagram.Move => ({
   key,
   position: { x, y },
-  dragging: true,
 });
 
 // Applies the actions with the client reducer, as a dispatch does.
@@ -631,23 +629,6 @@ describe("group", () => {
     });
   });
 
-  describe("coveredLines", () => {
-    it("should return the lines that a group among the keys holds", () => {
-      expect(Group.coveredLines(["mid1"], forestParentOf, forestLines)).toEqual(
-        new Set(["e1", "e2"]),
-      );
-      expect(Group.coveredLines(["side", "l1"], forestParentOf, forestLines)).toEqual(
-        new Set(["e5"]),
-      );
-    });
-
-    it("should cover no line for symbols alone", () => {
-      expect(Group.coveredLines(["l1", "l2"], forestParentOf, forestLines).size).toBe(
-        0,
-      );
-    });
-  });
-
   describe("withLines", () => {
     it("should add the lines that a selected group holds", () => {
       expect(
@@ -690,15 +671,10 @@ describe("group", () => {
       ).toEqual(["e4"]);
     });
 
-    it("should return a selected line with both ends in the selection", () => {
+    it("should return a line with both ends in the selection", () => {
       expect(
         keysOf(
-          Group.straightenableOf(
-            ["l1", "l2", "e6"],
-            forestLines,
-            forestParentOf,
-            unlocked,
-          ),
+          Group.straightenableOf(["l1", "l2"], forestLines, forestParentOf, unlocked),
         ),
       ).toEqual(["e6"]);
     });
@@ -748,6 +724,51 @@ describe("group", () => {
     });
   });
 
+  describe("itemOf", () => {
+    it.each<[string, string | null, string]>([
+      ["s6", "outer", "mid1"],
+      ["s6", "mid1", "inner1"],
+      ["s6", "inner1", "s6"],
+      ["s6", null, "outer"],
+      ["s6", "side", "outer"],
+      ["outer", "outer", "outer"],
+      ["l1", "outer", "l1"],
+    ])("should give the item that holds %s, inside %s, as %s", (key, group, item) => {
+      expect(Group.itemOf(key, group, forestParentOf)).toBe(item);
+    });
+  });
+
+  describe("removeActions", () => {
+    it("should remove the keys but for what a lock holds", () => {
+      const nodes = [
+        { ...group("g"), locked: true },
+        node("a", 0, 0, "g"),
+        node("b", 0, 0, "g"),
+        node("c"),
+        node("d"),
+      ];
+      const edges = [pipe("held", "a", "b"), pipe("free", "c", "d")];
+      expect(
+        Group.removeActions({ nodes, edges }, ["g", "a", "held", "c", "free", "gone"]),
+      ).toEqual([
+        schematic.removeNode({ key: "c" }),
+        schematic.removeEdge({ key: "free" }),
+      ]);
+    });
+  });
+
+  describe("isInsideAny", () => {
+    it("should hold for a key that one of the groups holds at any depth", () => {
+      expect(Group.isInsideAny("s6", new Set(["side", "outer"]), forestParentOf)).toBe(
+        true,
+      );
+      expect(Group.isInsideAny("s6", new Set(["side"]), forestParentOf)).toBe(false);
+      expect(Group.isInsideAny("outer", new Set(["outer"]), forestParentOf)).toBe(
+        false,
+      );
+    });
+  });
+
   describe("isInside", () => {
     it("should find a key at any depth of a group", () => {
       expect(Group.isInside("s6", "outer", forestParentOf)).toBe(true);
@@ -775,12 +796,12 @@ describe("group", () => {
 
   describe("retargetMoves", () => {
     const retarget = (
-      changes: Diagram.NodeChange[],
+      moves: Diagram.Move[],
       selected: string[] = [],
       focus: string | null = null,
     ) =>
       Group.retargetMoves({
-        changes,
+        moves,
         nodes: forestNodes,
         parentOf: forestParentOf,
         selected: new Set(selected),
@@ -814,7 +835,7 @@ describe("group", () => {
       );
       expect(
         Group.retargetMoves({
-          changes: [move("t", 9, 9)],
+          moves: [move("t", 9, 9)],
           nodes: [...forestNodes, tee],
           parentOf: Group.buildParentOf([...forestNodes, tee]),
           selected: new Set(["t"]),
@@ -874,7 +895,7 @@ describe("group", () => {
       ];
       const drag = (key: string, focus: string | null) =>
         Group.retargetMoves({
-          changes: [move(key, 40, 40)],
+          moves: [move(key, 40, 40)],
           nodes,
           parentOf: Group.buildParentOf(nodes),
           selected: new Set([key]),
@@ -900,7 +921,7 @@ describe("group", () => {
       ]);
     });
 
-    it("should let the change of a moved group win over its members", () => {
+    it("should let the move of a group win over the moves of its members", () => {
       expect(retarget([move("outer", 1, 1), move("s1", 9, 9)])).toEqual([
         move("outer", 1, 1),
       ]);
@@ -912,12 +933,8 @@ describe("group", () => {
       ]);
     });
 
-    it("should pass loose symbols and other changes through", () => {
-      const changes: Diagram.NodeChange[] = [
-        move("l1", 1, 1),
-        { type: "select", key: "s6", selected: true },
-      ];
-      expect(retarget(changes)).toEqual(changes);
+    it("should pass the move of a loose symbol through", () => {
+      expect(retarget([move("l1", 1, 1)])).toEqual([move("l1", 1, 1)]);
     });
   });
 
@@ -1202,18 +1219,6 @@ describe("group", () => {
         const n = nodes.find((m) => m.key === key);
         return n == null ? null : { x: n.position.x + 10, y: n.position.y + 10 };
       };
-
-    describe("isContainer", () => {
-      it("should hold a group box with a wall", () => {
-        expect(Group.isContainer(container("c").config)).toBe(true);
-      });
-
-      it("should not hold a group box with no wall or another node", () => {
-        expect(Group.isContainer(groupConfig())).toBe(false);
-        expect(Group.isContainer(box)).toBe(false);
-        expect(Group.isContainer(undefined)).toBe(false);
-      });
-    });
 
     describe("containerAt", () => {
       it("should return the container whose wall holds the point", () => {

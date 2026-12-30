@@ -162,14 +162,11 @@ type routineOptions struct {
 	useBreaker bool
 	// breakerCfg is used to direct control flow in the case where the routine panics.
 	breakerCfg breaker.Config
-	// callerSkip is the number of stack frames to skip when logging.
-	callerSkip int
 }
 
 type routine struct {
 	span  alamos.Span
 	ctx   *core
-	L     *alamos.Logger
 	state struct {
 		// err is the error that cause the routine to exit.
 		err   error
@@ -220,6 +217,9 @@ func (r *routine) runPostlude(err error) error {
 	r.state.state = RoutineStateStopping
 	r.ctx.mu.Unlock()
 
+	if failure := withoutContextErrors(err); failure != nil {
+		err = failure
+	}
 	var deferErr, deferCtxErr error
 	for i := range r.deferrals {
 		dErr := r.deferrals[len(r.deferrals)-i-1].f()
@@ -340,9 +340,7 @@ func (r *routine) zapFields() []zap.Field {
 	}
 	deferralKeys := make([]string, len(r.deferrals))
 	for i, def := range r.deferrals {
-		if def.key != "" {
-			deferralKeys[i] = def.key
-		}
+		deferralKeys[i] = def.key
 	}
 	if len(deferralKeys) > 0 {
 		opts = append(opts, zap.Strings("deferrals", deferralKeys))
@@ -370,8 +368,9 @@ func (r *routine) goRun(f func(context.Context) error) {
 		r.ctx.mu.Unlock()
 
 		r.ctx.internal.Go(func() (err error) {
+			var recovered bool
 			for {
-				recovered := false
+				recovered = false
 				func() {
 					defer func() {
 						if e := recover(); e != nil {
@@ -389,28 +388,20 @@ func (r *routine) goRun(f func(context.Context) error) {
 				r.ctx.mu.Unlock()
 			}
 			// When a breaker-managed routine exits its retry loop and the context is
-			// cancelled, always report the context error. This ensures deterministic
-			// behavior regardless of whether the cancellation landed during the
-			// breaker wait or during a re-execution of f.
-			if r.useBreaker && r.ctx.Err() != nil {
+			// cancelled, report the context error, whether the cancellation landed
+			// during the breaker wait or during a re-execution of f. An error that f
+			// returns is a failure, and stays.
+			if r.useBreaker && r.ctx.Err() != nil &&
+				(recovered || withoutContextErrors(err) == nil) {
 				err = r.ctx.Err()
 			}
-			err = r.runPostlude(err)
-			return err
+			return r.runPostlude(err)
 		})
 	})
 }
 
 func newRoutine(c *core, opts []RoutineOption) *routine {
-	r := &routine{
-		ctx:            c,
-		L:              c.L,
-		routineOptions: newRoutineOptions(opts),
-	}
-	if r.callerSkip > 0 {
-		r.L = c.L.WithOptions(zap.AddCallerSkip(r.callerSkip))
-	}
-	return r
+	return &routine{ctx: c, routineOptions: newRoutineOptions(opts)}
 }
 
 func newRoutineOptions(opts []RoutineOption) routineOptions {

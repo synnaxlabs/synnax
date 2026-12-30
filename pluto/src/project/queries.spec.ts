@@ -33,8 +33,9 @@ describe("queries", () => {
 
   describe("list", () => {
     it("should keep the matching projects in name order across a rename", async () => {
-      const b = await client.projects.create({ name: "b" });
-      const a = await client.projects.create({ name: "a" });
+      const renamed = `c ${id.create()}`;
+      const b = await client.projects.create({ name: `b ${id.create()}` });
+      const a = await client.projects.create({ name: `a ${id.create()}` });
       const { result } = renderHook(
         () =>
           Flux.useList((c) => c.projects, {
@@ -48,16 +49,17 @@ describe("queries", () => {
         expect(result.current.variant).toEqual("success");
         expect(result.current.data).toEqual([a.key, b.key]);
       });
-      await client.projects.rename(a.key, "c");
+      await client.projects.rename(a.key, renamed);
       await waitFor(() => expect(result.current.data).toEqual([b.key, a.key]));
-      expect(result.current.getItem(a.key)?.name).toEqual("c");
+      expect(result.current.getItem(a.key)?.name).toEqual(renamed);
     });
   });
 
   describe("use", () => {
     it("should retrieve a single project by key", async () => {
+      const name = `singleProject ${id.create()}`;
       const testProject = await client.projects.create({
-        name: "singleProject",
+        name,
       });
 
       const { result } = await renderHookSuspended(
@@ -67,12 +69,12 @@ describe("queries", () => {
       await waitFor(() => expect(result.current).not.toBeNull());
 
       expect(result.current?.key).toEqual(testProject.key);
-      expect(result.current?.name).toEqual("singleProject");
+      expect(result.current?.name).toEqual(name);
     });
 
     it("should handle retrieve with valid project key", async () => {
       const project = await client.projects.create({
-        name: "validProject",
+        name: `validProject ${id.create()}`,
       });
 
       const { result } = await renderHookSuspended(
@@ -108,6 +110,24 @@ describe("queries", () => {
         async (key, name) => await client.projects.rename(key, name),
         wrapper,
       );
+    });
+  });
+
+  describe("useResultList", () => {
+    it("should list the projects and follow each change to them", async () => {
+      const first = await client.projects.create({ name: `first ${id.create()}` });
+      const { result } = renderHook(() => Project.useResultList({}), { wrapper });
+      const nameOf = (key: project.Key): string | undefined =>
+        result.current.data?.find((p) => p.key === key)?.name;
+      await waitFor(() => expect(nameOf(first.key)).toEqual(first.name));
+
+      const name = `added ${id.create()}`;
+      const added = await act(async () => await client.projects.create({ name }));
+      await waitFor(() => expect(nameOf(added.key)).toEqual(name));
+
+      await act(async () => await client.projects.delete(first.key));
+      await waitFor(() => expect(nameOf(first.key)).toBeUndefined());
+      expect(nameOf(added.key)).toEqual(name);
     });
   });
 
@@ -206,7 +226,7 @@ describe("queries", () => {
   describe("useDelete", () => {
     it("should correctly delete a project", async () => {
       const proj = await client.projects.create({
-        name: "testProject",
+        name: `testProject ${id.create()}`,
       });
 
       const { result } = renderHook(() => Project.useDelete(), { wrapper });
@@ -219,12 +239,21 @@ describe("queries", () => {
     });
   });
 
+  describe("VISUALIZATION_TYPES", () => {
+    it("should hold the types that sit in the groups of a project", () => {
+      const grouped = Object.entries(group.MEMBER_RULES)
+        .filter(([, { scope }]) => scope === "project")
+        .map(([type]) => type);
+      expect([...Project.VISUALIZATION_TYPES].sort()).toEqual(grouped.sort());
+    });
+  });
+
   describe("useResultContents", () => {
     it("should count the visualizations of each type in a project", async () => {
-      const proj = await client.projects.create({ name: "contents" });
+      const proj = await client.projects.create({ name: `contents ${id.create()}` });
       await client.schematics.create({ project: proj.key, name: "A" });
       await client.schematics.create({ project: proj.key, name: "B" });
-      await client.lineplots.create({ project: proj.key, name: "C" });
+      await client.linePlots.create({ project: proj.key, name: "C" });
       await client.videos.create({ project: proj.key, name: "D" });
       const { result } = renderHook(
         () => Project.useResultContents({ key: proj.key }),
@@ -237,13 +266,14 @@ describe("queries", () => {
           log: 0,
           table: 0,
           video: 1,
-          panel: 0,
         }),
       );
     });
 
     it("should count again when a visualization is created or deleted", async () => {
-      const proj = await client.projects.create({ name: "contents_live" });
+      const proj = await client.projects.create({
+        name: `contents_live ${id.create()}`,
+      });
       const s = await client.schematics.create({ project: proj.key, name: "A" });
       const { result } = renderHook(
         () => Project.useResultContents({ key: proj.key }),
@@ -257,8 +287,12 @@ describe("queries", () => {
     });
 
     it("should not count the visualizations of another project", async () => {
-      const proj = await client.projects.create({ name: "contents_scoped" });
-      const other = await client.projects.create({ name: "contents_other" });
+      const proj = await client.projects.create({
+        name: `contents_scoped ${id.create()}`,
+      });
+      const other = await client.projects.create({
+        name: `contents_other ${id.create()}`,
+      });
       await client.logs.create({ project: other.key, name: "A" });
       const { result } = renderHook(
         () => Project.useResultContents({ key: proj.key }),
@@ -271,13 +305,15 @@ describe("queries", () => {
 
   describe("retrieveSiblings", () => {
     it("should return siblings filtered by a single type", async () => {
-      const proj = await client.projects.create({ name: "single_type_ws" });
+      const proj = await client.projects.create({
+        name: `single_type_ws ${id.create()}`,
+      });
       const s1 = await client.schematics.create({
         project: proj.key,
         name: "A Schematic",
       });
       const l1 = await client.logs.create({ project: proj.key, name: "My Log" });
-      await client.lineplots.create({ project: proj.key, name: "My Plot" });
+      await client.linePlots.create({ project: proj.key, name: "My Plot" });
 
       const siblings = await Project.retrieveSiblings(client, {
         resourceID: schematic.resourceID(s1.key),
@@ -289,12 +325,14 @@ describe("queries", () => {
     });
 
     it("should return siblings filtered by multiple types", async () => {
-      const proj = await client.projects.create({ name: "multi_type_ws" });
+      const proj = await client.projects.create({
+        name: `multi_type_ws ${id.create()}`,
+      });
       const s1 = await client.schematics.create({
         project: proj.key,
         name: "Source Schematic",
       });
-      const lp = await client.lineplots.create({ project: proj.key, name: "A Plot" });
+      const lp = await client.linePlots.create({ project: proj.key, name: "A Plot" });
       const t1 = await client.tables.create({ project: proj.key, name: "A Table" });
       const l1 = await client.logs.create({ project: proj.key, name: "A Log" });
 
@@ -311,7 +349,7 @@ describe("queries", () => {
 
     it("should return all visualization types except the source type", async () => {
       const proj = await client.projects.create({
-        name: "all_but_schematic_ws",
+        name: `all_but_schematic_ws ${id.create()}`,
       });
       const s1 = await client.schematics.create({
         project: proj.key,
@@ -321,7 +359,7 @@ describe("queries", () => {
         project: proj.key,
         name: "Other Schematic",
       });
-      const lp = await client.lineplots.create({ project: proj.key, name: "Plot" });
+      const lp = await client.linePlots.create({ project: proj.key, name: "Plot" });
       const t1 = await client.tables.create({ project: proj.key, name: "Table" });
       const l1 = await client.logs.create({ project: proj.key, name: "Log" });
 
@@ -338,7 +376,7 @@ describe("queries", () => {
     });
 
     it("should exclude the source resource from results", async () => {
-      const proj = await client.projects.create({ name: "exclude_ws" });
+      const proj = await client.projects.create({ name: `exclude_ws ${id.create()}` });
       const s1 = await client.schematics.create({ project: proj.key, name: "Self" });
       const s2 = await client.schematics.create({ project: proj.key, name: "Other" });
 
@@ -362,10 +400,10 @@ describe("queries", () => {
           resourceID: { type: "channel", key: "1" },
           types: ["schematic"],
         }),
-      ).rejects.toThrow("a channel does not belong to a project"));
+      ).rejects.toThrow("a channel is not a visualization"));
 
     it("should find siblings inside groups", async () => {
-      const proj = await client.projects.create({ name: "grouped_ws" });
+      const proj = await client.projects.create({ name: `grouped_ws ${id.create()}` });
       const s1 = await client.schematics.create({
         project: proj.key,
         name: "Top Level",
@@ -390,7 +428,9 @@ describe("queries", () => {
     });
 
     it("should find siblings in deeply nested groups", async () => {
-      const proj = await client.projects.create({ name: "deep_nested_ws" });
+      const proj = await client.projects.create({
+        name: `deep_nested_ws ${id.create()}`,
+      });
       const s1 = await client.schematics.create({
         project: proj.key,
         name: "Top Level",
@@ -421,15 +461,15 @@ describe("queries", () => {
     });
 
     it("should scope results to the source resource's project", async () => {
-      const p1 = await client.projects.create({ name: "scope_p_1" });
-      const p2 = await client.projects.create({ name: "scope_p_2" });
+      const p1 = await client.projects.create({ name: `scope_p_1 ${id.create()}` });
+      const p2 = await client.projects.create({ name: `scope_p_2 ${id.create()}` });
       const s1 = await client.schematics.create({
         project: p1.key,
         name: "P1 Schematic",
       });
       await client.schematics.create({ project: p2.key, name: "P2 Schematic" });
-      const lp1 = await client.lineplots.create({ project: p1.key, name: "P1 Plot" });
-      await client.lineplots.create({ project: p2.key, name: "P2 Plot" });
+      const lp1 = await client.linePlots.create({ project: p1.key, name: "P1 Plot" });
+      await client.linePlots.create({ project: p2.key, name: "P2 Plot" });
 
       const siblings = await Project.retrieveSiblings(client, {
         resourceID: schematic.resourceID(s1.key),
@@ -473,7 +513,7 @@ describe("queries", () => {
         sEm: schematic.Schematic;
 
       beforeEach(async () => {
-        const proj = await client.projects.create({ name: "TestSpace" });
+        const proj = await client.projects.create({ name: `TestSpace ${id.create()}` });
         sA = await client.schematics.create({ project: proj.key, name: "Schematic A" });
         sB = await client.schematics.create({ project: proj.key, name: "Schematic B" });
         sC = await client.schematics.create({ project: proj.key, name: "Schematic C" });
@@ -500,7 +540,7 @@ describe("queries", () => {
         await client.batch.send(client.schematics.setGroupRequest(sE.key, gE.key));
 
         const mproj = await client.projects.create({
-          name: "Mirrored TestSpace",
+          name: `Mirrored TestSpace ${id.create()}`,
         });
         sAm = await client.schematics.create({
           project: mproj.key,

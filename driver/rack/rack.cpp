@@ -178,34 +178,39 @@ status::Health spool_cut(const std::filesystem::path &dir, const std::uint64_t b
     };
 }
 
+namespace {
+/// @returns the error of a failed create of dir.
+x::errors::Error
+create_failed(const std::filesystem::path &dir, const std::error_code &ec) {
+    return x::errors::Error(
+        STATE_ERROR,
+        "failed to create " + dir.string() + ": " + ec.message()
+    );
+}
+
+/// @brief creates the data directory data.
+/// @returns the hook that gives each file created under data the owner of data.
+std::pair<x::fs::OnCreate, x::errors::Error>
+create_data_dir(const std::filesystem::path &data) {
+    std::error_code ec;
+    std::filesystem::create_directories(data, ec);
+    if (ec) return {nullptr, create_failed(data, ec)};
+    return state::owner_hook(data);
+}
+}
+
 std::shared_ptr<spool::Spool> open_spool(const Config &cfg) {
     const auto data = cfg.state_dir / DATA_DIR;
     auto spool_cfg = cfg.spool;
     spool_cfg.dir = data / SPOOL_DIR;
     auto [spool, err] =
         [&]() -> std::pair<std::unique_ptr<spool::Spool>, x::errors::Error> {
-        std::error_code ec;
-        std::filesystem::create_directories(data, ec);
-        if (ec)
-            return {
-                nullptr,
-                x::errors::Error(
-                    STATE_ERROR,
-                    "failed to create " + data.string() + ": " + ec.message()
-                )
-            };
-        auto [hook, hook_err] = state::owner_hook(data);
+        auto [hook, hook_err] = create_data_dir(data);
         if (hook_err) return {nullptr, hook_err};
         // The spool runs the hook only on its files, so the directory gets it here.
+        std::error_code ec;
         const bool created = std::filesystem::create_directory(spool_cfg.dir, ec);
-        if (ec)
-            return {
-                nullptr,
-                x::errors::Error(
-                    STATE_ERROR,
-                    "failed to create " + spool_cfg.dir.string() + ": " + ec.message()
-                )
-            };
+        if (ec) return {nullptr, create_failed(spool_cfg.dir, ec)};
         if (created)
             if (auto c_err = hook(spool_cfg.dir)) return {nullptr, c_err};
         spool_cfg.on_create = std::move(hook);
@@ -286,17 +291,7 @@ open_outbox(Config &cfg, const std::shared_ptr<synnax::Synnax> &client) {
     // without it.
     auto [outbox, outbox_err] =
         [&]() -> std::pair<std::unique_ptr<outbox::Outbox>, x::errors::Error> {
-        std::error_code ec;
-        std::filesystem::create_directories(data, ec);
-        if (ec)
-            return {
-                nullptr,
-                x::errors::Error(
-                    STATE_ERROR,
-                    "failed to create " + data.string() + ": " + ec.message()
-                )
-            };
-        auto [hook, hook_err] = state::owner_hook(data);
+        auto [hook, hook_err] = create_data_dir(data);
         if (hook_err) return {nullptr, hook_err};
         outbox_cfg.on_create = std::move(hook);
         // The keys load before the outbox opens, so a set that the outbox sends again
@@ -372,6 +367,23 @@ void Rack::warn_while_waiting(const x::errors::Error &err) {
     this->task_manager->set_rack_warning(
         this->wait_warning.failed(err, x::telem::Timestamp::now())
     );
+}
+
+void Rack::report_stopped(
+    const synnax::status::Client &client,
+    const synnax::rack::Key key
+) const {
+    synnax::rack::Status stopped{
+        .name = this->task_manager->rack_name(),
+        .variant = synnax::status::VARIANT_INFO,
+        .message = "Driver stopped",
+        .description = "The Driver takes no commands until it starts again.",
+        .time = x::telem::Timestamp::now(),
+        .details = synnax::rack::StatusDetails{.running = false},
+        .owner = synnax::rack::resource_id(key),
+    };
+    if (const auto err = client.set(stopped))
+        LOG(WARNING) << "failed to report that the Driver stopped: " << err;
 }
 
 void Rack::reached_core() {
@@ -516,7 +528,7 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
     }
     this->wait_warning = WaitWarning(cfg.manager.core_warning_delay);
     // A run that lost the Core leaves its tasks running for the next run.
-    x::defer::defer close([this, &closing] {
+    x::defer::defer close([this, &closing, &cfg] {
         this->task_manager->close();
         {
             std::lock_guard lock{this->mu};
@@ -524,6 +536,7 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
         }
         this->cv.notify_all();
         this->task_manager->finish_statuses(closing->statuses);
+        this->report_stopped(closing->statuses, cfg.rack.key);
         // A detached worker still uses the task manager.
         if (this->task_manager->detached_worker_running()) return;
         std::unique_ptr<task::Manager> manager;

@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { icd } from "@synnaxlabs/client";
-import type { json, payload } from "@synnaxlabs/x";
+import { type json, payload } from "@synnaxlabs/x";
 
 import { fillsOnRead } from "@/platform/icd/read";
 import { meets } from "@/platform/icd/route";
@@ -65,8 +65,6 @@ export interface Fit {
   missing: string[];
 }
 
-const NUMBERS: readonly payload.Kind[] = ["float", "integer", "unsigned"];
-
 /** @returns whether field holds the values at pointer. */
 export const covers = (field: icd.JSONField, pointer: string): boolean =>
   field.pointer === pointer ||
@@ -80,7 +78,7 @@ export const reads = (field: icd.JSONField, sampled: Field): boolean => {
     case "string":
       return sampled.type === "string";
     case "float":
-      return NUMBERS.includes(sampled.kind);
+      return payload.isNumber(sampled.kind);
     case "integer":
       return sampled.kind === "integer" || sampled.kind === "unsigned";
     case "timestamp":
@@ -124,13 +122,6 @@ const fit = (shape: Shape, message: icd.Message): Fit | undefined => {
   return { message, missing };
 };
 
-/** A source of a task, such as a topic, as a sample shows it. */
-export interface Source {
-  shapes: Shape[];
-  /** The keys of the messages that the device stores channels for at the source. */
-  stored: ReadonlySet<icd.MessageKey>;
-}
-
 /** The messages of one ICD that fit the shapes of a source best. */
 export interface Candidate {
   icd: icd.Key;
@@ -160,80 +151,62 @@ export interface Result {
   candidates: Candidate[];
 }
 
-/** How well messages fit: stored messages first, then fields held. */
-interface Score {
-  stored: number;
-  held: number;
-}
-
-const compare = (a: Score, b: Score): number => b.stored - a.stored || b.held - a.held;
-
-const scoreOf = (
-  shape: Shape,
-  { message, missing }: Fit,
-  stored: ReadonlySet<icd.MessageKey>,
-): Score => ({
-  stored: stored.has(message.key) ? 1 : 0,
-  held: shape.fields.length - missing.length,
-});
+/** @returns how many fields of shape the message of a fit holds. */
+const heldBy = (shape: Shape, { missing }: Fit): number =>
+  shape.fields.length - missing.length;
 
 /**
- * @returns how each of messages that fits shape fits it, best first: a message that
- * the device stores channels for first, then the one that holds the most fields of
- * shape.
- * @param stored - The keys of the messages that the device stores channels for.
+ * @returns how each of messages that fits shape fits it, best first: the one that holds
+ * the most fields of shape.
  */
-export const fitsOf = (
-  shape: Shape,
-  messages: icd.Message[],
-  stored: ReadonlySet<icd.MessageKey>,
-): Fit[] =>
+export const fitsOf = (shape: Shape, messages: icd.Message[]): Fit[] =>
   messages
     .flatMap((m) => fit(shape, m) ?? [])
-    .sort((a, b) => compare(scoreOf(shape, a, stored), scoreOf(shape, b, stored)));
+    .sort((a, b) => heldBy(shape, b) - heldBy(shape, a));
 
-/** @returns the candidate of the messages of an ICD for source, and its score. */
+/**
+ * @returns the candidate of the messages of an ICD for shapes, and the count of fields
+ * of shapes that they hold.
+ */
 const rank = (
   { key, name, messages }: Pick<icd.ICD, "key" | "name" | "messages">,
-  { shapes, stored }: Source,
-): { candidate: Candidate; score: Score } => {
-  const score: Score = { stored: 0, held: 0 };
+  shapes: Shape[],
+): { candidate: Candidate; held: number } => {
+  let held = 0;
   const fits = shapes.map((shape) => {
-    const ranked = fitsOf(shape, messages, stored);
+    const ranked = fitsOf(shape, messages);
     const [best] = ranked;
     if (best == null) return [];
-    const top = scoreOf(shape, best, stored);
-    score.stored += top.stored;
-    score.held += top.held;
-    return ranked.filter((f) => compare(scoreOf(shape, f, stored), top) === 0);
+    const top = heldBy(shape, best);
+    held += top;
+    return ranked.filter((f) => heldBy(shape, f) === top);
   });
-  return { candidate: { icd: key, name, fits }, score };
+  return { candidate: { icd: key, name, fits }, held };
 };
 
 /**
- * @returns the ICD messages that source reads. A source reads one ICD: the one whose
- * messages the device stores the most channels for, then that holds the most fields of
- * the source, then home, the ICD that most sources of the task read. It gives no
- * reading when two ICDs still tie.
+ * @returns the ICD messages that a source, such as a topic, reads. A source reads one
+ * ICD: the one whose messages hold the most fields of the source, then home, the ICD
+ * that most sources of the task read. It gives no reading when two ICDs still tie.
+ * @param shapes - The shapes of the source, as a sample shows them.
  */
 export const find = (
-  source: Source,
+  shapes: Shape[],
   icds: Pick<icd.ICD, "key" | "name" | "messages">[],
   home?: icd.Key,
 ): Result => {
   const isHome = ({ candidate }: { candidate: Candidate }) =>
     candidate.icd === home ? 1 : 0;
   const ranked = icds
-    .map((ic) => rank(ic, source))
+    .map((ic) => rank(ic, shapes))
     .filter(({ candidate }) => candidate.fits.some((f) => f.length > 0))
-    .sort((a, b) => compare(a.score, b.score) || isHome(b) - isHome(a));
+    .sort((a, b) => b.held - a.held || isHome(b) - isHome(a));
   const [first, second] = ranked;
   if (first == null) return { candidates: [] };
   const candidates = ranked
-    .filter(({ score }) => compare(score, first.score) === 0)
+    .filter(({ held }) => held === first.held)
     .map(({ candidate }) => candidate);
-  const tied =
-    second != null && compare(first.score, second.score) === 0 && isHome(first) === 0;
+  const tied = second?.held === first.held && isHome(first) === 0;
   if (tied) return { candidates };
   const { icd: key, name, fits } = first.candidate;
   const reading = {

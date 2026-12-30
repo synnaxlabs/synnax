@@ -10,20 +10,18 @@
 import "@/feature/range/overview/Overview.css";
 
 import { ranger } from "@synnaxlabs/client";
-import { Flex } from "@synnaxlabs/lyra/flex";
 import { Access, Panel as PlutoPanel, Ranger } from "@synnaxlabs/pluto";
 import { type ReactElement, useState } from "react";
 
 import { Children } from "@/feature/range/overview/Children";
 import { Header } from "@/feature/range/overview/Header";
-import { MetaData } from "@/feature/range/overview/MetaData";
-import { AddLine } from "@/feature/range/overview/Section";
+import { Metadata } from "@/feature/range/overview/Metadata";
 import { Sift } from "@/feature/sift";
-import { CSS } from "@/platform/css";
 import type { Panel } from "@/platform/panel";
 import { Range } from "@/platform/range";
+import { RecordPage } from "@/platform/record-page";
 
-const NO_PAIRS: ranger.kv.Pair[] = [];
+const NO_PAIRS: ranger.metadata.Pair[] = [];
 
 interface BodyProps {
   rangeKey: ranger.Key;
@@ -31,36 +29,40 @@ interface BodyProps {
 
 const Body = ({ rangeKey: key }: BodyProps): ReactElement => {
   const range = Ranger.use({ key });
-  const pairs = Ranger.useResultMetaData({ rangeKey: key }).data ?? NO_PAIRS;
+  const pairs = Ranger.useResultMetadata({ rangeKey: key }).data ?? NO_PAIRS;
   const [adding, setAdding] = useState(false);
-  const openCreate = Range.useCreateModal();
+  const openCreateChild = Range.useCreateChildModal();
   const canCreate = Access.useCreateGranted(ranger.TYPE_RESOURCE_ID);
   const canEdit = Access.useUpdateGranted(ranger.resourceID(key));
-  const handleCreate = canCreate ? () => void openCreate({ parent: key }) : undefined;
-  const showMetaData = pairs.length > 0 || adding;
+  const handleCreate = canCreate ? () => void openCreateChild(range) : undefined;
+  const showMetadata = pairs.length > 0 || adding;
   return (
-    <div className={CSS.BE("range-overview", "scroll")}>
-      <Flex.Box y empty className={CSS.B("range-overview")}>
-        <Header range={range} />
-        {range.hasChildren ? (
-          <Children range={range} onCreate={handleCreate} />
-        ) : (
-          handleCreate != null && <AddLine onClick={handleCreate}>Child range</AddLine>
-        )}
-        {showMetaData ? (
-          <MetaData
-            rangeKey={key}
-            pairs={pairs}
-            adding={adding}
-            onAddingChange={setAdding}
-            preview={!canEdit}
-          />
-        ) : (
-          canEdit && <AddLine onClick={() => setAdding(true)}>Metadata</AddLine>
-        )}
-        <Sift.Range.Uploads rangeKey={key} />
-      </Flex.Box>
-    </div>
+    <RecordPage.Page>
+      <Header range={range} />
+      {range.hasChildren ? (
+        <Children range={range} onCreate={handleCreate} />
+      ) : (
+        handleCreate != null && (
+          <RecordPage.AddLine onClick={handleCreate}>Child range</RecordPage.AddLine>
+        )
+      )}
+      {showMetadata ? (
+        <Metadata
+          rangeKey={key}
+          pairs={pairs}
+          adding={adding}
+          onAddingChange={setAdding}
+          preview={!canEdit}
+        />
+      ) : (
+        canEdit && (
+          <RecordPage.AddLine onClick={() => setAdding(true)}>
+            Metadata
+          </RecordPage.AddLine>
+        )
+      )}
+      <Sift.Range.Uploads rangeKey={key} />
+    </RecordPage.Page>
   );
 };
 

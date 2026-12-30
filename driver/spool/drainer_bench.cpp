@@ -48,7 +48,7 @@ void drain(benchmark::State &state) {
         .cluster = cluster,
         .channels = {data.key},
         .data_types = {x::telem::FLOAT32_T},
-        .subject = {.key = "drainer_bench", .name = "drainer_bench"},
+        .subject = {.name = "drainer_bench"},
         .time_groups = {{data.key}},
     };
     auto drainer = std::make_unique<Drainer>(DrainerConfig{

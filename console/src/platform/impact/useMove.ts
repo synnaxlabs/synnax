@@ -20,7 +20,8 @@ export interface MoveParams {
   items: Named[];
   /**
    * into is the group that the items move into, then the records above it, nearest
-   * first. The groups among them give the path that the dialog's title names.
+   * first. The groups among them give the path that the dialog's title names. An empty
+   * into moves the items out of every group.
    */
   into: Named[];
 }
@@ -33,12 +34,15 @@ export interface MoveParams {
 export const useMove = (): ((params: MoveParams) => Promise<boolean>) => {
   const plan = useDialog();
   return async ({ items, into }) => {
-    const to = into[0].id.key;
-    const path = into
-      .filter(({ id }) => id.type === "group")
-      .map(({ name }) => name)
-      .reverse()
-      .join(".");
+    const to = into.at(0)?.id.key;
+    const path =
+      to == null
+        ? undefined
+        : into
+            .filter(({ id }) => id.type === "group")
+            .map(({ name }) => name)
+            .reverse()
+            .join(".");
     const groups = items.filter(({ id }) => id.type === "group");
     const channels = items.filter(({ id }) => id.type === "channel");
     let moved = false;

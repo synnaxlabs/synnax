@@ -143,7 +143,7 @@ describe("range/search", () => {
       if (tab.variant !== "resource") throw new Error("expected a resource tab");
       expect(tab.resource.type).toBe(lineplot.TYPE_RESOURCE_ID.type);
       await waitFor(async () =>
-        expect((await client.lineplots.retrieve(tab.resource.key)).ranges).toEqual([
+        expect((await client.linePlots.retrieve(tab.resource.key)).ranges).toEqual([
           expect.objectContaining({ variant: "key", key: rng.key }),
         ]),
       );
@@ -151,17 +151,17 @@ describe("range/search", () => {
 
     it("should add the range to the focused line plot", async () => {
       const rng = await createTestRange(client);
-      const plot = await client.lineplots.create({
+      const plot = await client.linePlots.create({
         project: await createPanelProject(client),
         name: uniqueName("plot"),
       });
       const store = await renderRangePane(rng);
       await act(async () => {
-        await focusResource(client, store, lineplot.resourceID(plot.key));
+        await focusResource(client, store, lineplot.resourceID(plot.key), plot.project);
       });
       fireEvent.click(await screen.findByText("Add to plot"));
       await waitFor(async () =>
-        expect((await client.lineplots.retrieve(plot.key)).ranges).toContainEqual(
+        expect((await client.linePlots.retrieve(plot.key)).ranges).toContainEqual(
           expect.objectContaining({ variant: "key", key: rng.key }),
         ),
       );

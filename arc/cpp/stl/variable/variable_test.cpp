@@ -187,6 +187,16 @@ make_register(Program &p, const std::string &node_type) {
     return ASSERT_NIL_P(p.create(ir_node));
 }
 
+/// @brief the register program over "v", with the outputs that a node marks.
+class RegisterTest : public ::testing::Test {
+protected:
+    Program p{register_ir(types::Kind::I64, 42)};
+    std::vector<size_t> marked;
+    runtime::node::Context ctx = mark_context(marked);
+};
+
+using RegisterStatefulTest = RegisterTest;
+
 class SymbolShapeTest : public ::testing::TestWithParam<std::string> {};
 
 TEST_P(SymbolShapeTest, HandlesTheInternalFlowSymbol) {
@@ -255,10 +265,7 @@ TEST(VariableModuleTest, CreatesANodeForAnEdgeFedStatefulVariable) {
     ASSERT_NE(ASSERT_NIL_P(p.create(ir_node)), nullptr);
 }
 
-TEST(RegisterTest, EmitsItsPendingInitialValueOnFirstNext) {
-    Program p(register_ir(types::Kind::I64, 42));
-    std::vector<size_t> marked;
-    auto ctx = mark_context(marked);
+TEST_F(RegisterTest, EmitsItsPendingInitialValueOnFirstNext) {
     const auto n = make_register(p, "variable");
     ASSERT_NIL(n->next(ctx));
     EXPECT_EQ(marked, std::vector<size_t>{0});
@@ -267,20 +274,14 @@ TEST(RegisterTest, EmitsItsPendingInitialValueOnFirstNext) {
     EXPECT_EQ(v.output_time(0)->size(), 1);
 }
 
-TEST(RegisterTest, DoesNotReEmitWithoutNewData) {
-    Program p(register_ir(types::Kind::I64, 42));
-    std::vector<size_t> marked;
-    auto ctx = mark_context(marked);
+TEST_F(RegisterTest, DoesNotReEmitWithoutNewData) {
     const auto n = make_register(p, "variable");
     ASSERT_NIL(n->next(ctx));
     ASSERT_NIL(n->next(ctx));
     EXPECT_EQ(marked.size(), 1);
 }
 
-TEST(RegisterTest, EmitsAFeedersValue) {
-    Program p(register_ir(types::Kind::I64, 42));
-    std::vector<size_t> marked;
-    auto ctx = mark_context(marked);
+TEST_F(RegisterTest, EmitsAFeedersValue) {
     const auto n = make_register(p, "variable");
     ASSERT_NIL(n->next(ctx));
     emit(p.node("f"), int64_t(7), seconds(10));
@@ -289,10 +290,7 @@ TEST(RegisterTest, EmitsAFeedersValue) {
     EXPECT_EQ(p.node("v").output(0)->values<int64_t>(), std::vector<int64_t>{7});
 }
 
-TEST(RegisterTest, TakesTheNewestValueWhenMultipleArePending) {
-    Program p(register_ir(types::Kind::I64, 42));
-    std::vector<size_t> marked;
-    auto ctx = mark_context(marked);
+TEST_F(RegisterTest, TakesTheNewestValueWhenMultipleArePending) {
     const auto n = make_register(p, "variable");
     emit(p.node("f"), int64_t(7), seconds(10));
     ASSERT_NIL(n->next(ctx));
@@ -302,10 +300,7 @@ TEST(RegisterTest, TakesTheNewestValueWhenMultipleArePending) {
 
 /// @brief it should stamp each sample of a feeder's value, so a reader can pair each
 /// sample with its timestamp.
-TEST(RegisterTest, StampsEachSampleOfAFeedersValue) {
-    Program p(register_ir(types::Kind::I64, 42));
-    std::vector<size_t> marked;
-    auto ctx = mark_context(marked);
+TEST_F(RegisterTest, StampsEachSampleOfAFeedersValue) {
     const auto n = make_register(p, "variable");
     emit_all(p.node("f"), {1, 2, 3}, {seconds(10), seconds(11), seconds(12)});
     ASSERT_NIL(n->next(ctx));
@@ -314,10 +309,7 @@ TEST(RegisterTest, StampsEachSampleOfAFeedersValue) {
     expect_a_stamp_per_sample(v);
 }
 
-TEST(RegisterTest, DoesNotAliasTheFeedersOutputBuffer) {
-    Program p(register_ir(types::Kind::I64, 42));
-    std::vector<size_t> marked;
-    auto ctx = mark_context(marked);
+TEST_F(RegisterTest, DoesNotAliasTheFeedersOutputBuffer) {
     const auto n = make_register(p, "variable");
     ASSERT_NIL(n->next(ctx));
     const auto f = p.node("f");
@@ -382,20 +374,14 @@ TEST(RegisterScopedTest, DoesNotAliasTheInitialValueOnReset) {
     EXPECT_EQ(p.node("v").output(0)->values<int64_t>(), std::vector<int64_t>{42});
 }
 
-TEST(RegisterStatefulTest, EmitsItsInitialValueOnFirstNext) {
-    Program p(register_ir(types::Kind::I64, 42));
-    std::vector<size_t> marked;
-    auto ctx = mark_context(marked);
+TEST_F(RegisterStatefulTest, EmitsItsInitialValueOnFirstNext) {
     const auto n = make_register(p, "stateful_variable");
     ASSERT_NIL(n->next(ctx));
     EXPECT_EQ(marked, std::vector<size_t>{0});
     EXPECT_EQ(p.node("v").output(0)->values<int64_t>(), std::vector<int64_t>{42});
 }
 
-TEST(RegisterStatefulTest, PersistsItsValueAcrossReset) {
-    Program p(register_ir(types::Kind::I64, 42));
-    std::vector<size_t> marked;
-    auto ctx = mark_context(marked);
+TEST_F(RegisterStatefulTest, PersistsItsValueAcrossReset) {
     const auto n = make_register(p, "stateful_variable");
     emit(p.node("f"), int64_t(7), seconds(10));
     ASSERT_NIL(n->next(ctx));
@@ -404,10 +390,7 @@ TEST(RegisterStatefulTest, PersistsItsValueAcrossReset) {
     EXPECT_EQ(p.node("v").output(0)->values<int64_t>(), std::vector<int64_t>{7});
 }
 
-TEST(RegisterStatefulTest, LeavesPendingFeederValuesConsumableAfterReset) {
-    Program p(register_ir(types::Kind::I64, 42));
-    std::vector<size_t> marked;
-    auto ctx = mark_context(marked);
+TEST_F(RegisterStatefulTest, LeavesPendingFeederValuesConsumableAfterReset) {
     const auto n = make_register(p, "stateful_variable");
     emit(p.node("f"), int64_t(7), seconds(10));
     n->reset(ctx);
@@ -417,10 +400,7 @@ TEST(RegisterStatefulTest, LeavesPendingFeederValuesConsumableAfterReset) {
 }
 
 /// @brief it should stay a register when its first input has no value.
-TEST(RegisterStatefulTest, StaysARegisterWhenItsFirstInputHasNoValue) {
-    Program p(register_ir(types::Kind::I64, 42));
-    std::vector<size_t> marked;
-    auto ctx = mark_context(marked);
+TEST_F(RegisterStatefulTest, StaysARegisterWhenItsFirstInputHasNoValue) {
     const auto ir_node = make_node(
         "v",
         "stateful_variable",
@@ -462,22 +442,25 @@ static std::unique_ptr<runtime::node::Node> make_expr_read(Program &p) {
     return ASSERT_NIL_P(p.create(ir_node));
 }
 
-TEST(ExprReadTest, EmitsTheDispatchersValue) {
-    Program p(expr_read_ir());
+/// @brief the deref node over "v" in expr_read_ir, with the outputs it marks.
+class ExprReadTest : public ::testing::Test {
+protected:
+    Program p{expr_read_ir()};
     std::vector<size_t> marked;
-    auto ctx = mark_context(marked);
-    const auto n = make_expr_read(p);
+    runtime::node::Context ctx = mark_context(marked);
+    std::unique_ptr<runtime::node::Node> n = make_expr_read(p);
+};
+
+using ExprReadResetTest = ExprReadTest;
+
+TEST_F(ExprReadTest, EmitsTheDispatchersValue) {
     emit(p.node("d"), int64_t(5), seconds(10));
     ASSERT_NIL(n->next(ctx));
     EXPECT_EQ(marked, std::vector<size_t>{0});
     EXPECT_EQ(p.node("v").output(0)->values<int64_t>(), std::vector<int64_t>{5});
 }
 
-TEST(ExprReadTest, ReEmitsAnUnchangedRecompute) {
-    Program p(expr_read_ir());
-    std::vector<size_t> marked;
-    auto ctx = mark_context(marked);
-    const auto n = make_expr_read(p);
+TEST_F(ExprReadTest, ReEmitsAnUnchangedRecompute) {
     emit(p.node("d"), int64_t(5), seconds(10));
     ASSERT_NIL(n->next(ctx));
     emit(p.node("d"), int64_t(5), seconds(20));
@@ -490,11 +473,7 @@ TEST(ExprReadTest, ReEmitsAnUnchangedRecompute) {
     EXPECT_EQ(p.node("v").output(0)->values<int64_t>(), std::vector<int64_t>{6});
 }
 
-TEST(ExprReadTest, AbsorbsTheValueArrivingWithARePoint) {
-    Program p(expr_read_ir());
-    std::vector<size_t> marked;
-    auto ctx = mark_context(marked);
-    const auto n = make_expr_read(p);
+TEST_F(ExprReadTest, AbsorbsTheValueArrivingWithARePoint) {
     emit(p.node("d"), int64_t(5), seconds(10));
     ASSERT_NIL(n->next(ctx));
     EXPECT_EQ(marked, std::vector<size_t>{0});
@@ -508,11 +487,7 @@ TEST(ExprReadTest, AbsorbsTheValueArrivingWithARePoint) {
     EXPECT_EQ(p.node("v").output(0)->values<int64_t>(), std::vector<int64_t>{11});
 }
 
-TEST(ExprReadTest, FiresTheValueAfterAValueLessRePoint) {
-    Program p(expr_read_ir());
-    std::vector<size_t> marked;
-    auto ctx = mark_context(marked);
-    const auto n = make_expr_read(p);
+TEST_F(ExprReadTest, FiresTheValueAfterAValueLessRePoint) {
     emit(p.node("selsrc"), uint32_t(1), seconds(10));
     ASSERT_NIL(n->next(ctx));
     EXPECT_TRUE(marked.empty());
@@ -525,7 +500,7 @@ TEST(ExprReadTest, FiresTheValueAfterAValueLessRePoint) {
 
 /// @brief it should stamp each sample of the dispatcher's value, so a reader can pair
 /// each sample with its timestamp.
-TEST(ExprReadTest, StampsEachSampleOfTheDispatchersValue) {
+TEST(ExprReadSoleDerivationTest, StampsEachSampleOfTheDispatchersValue) {
     Program p(sole_derivation_ir());
     std::vector<size_t> marked;
     auto ctx = mark_context(marked);
@@ -537,11 +512,7 @@ TEST(ExprReadTest, StampsEachSampleOfTheDispatchersValue) {
     expect_a_stamp_per_sample(v);
 }
 
-TEST(ExprReadTest, DoesNotAliasTheDispatchersOutputBuffer) {
-    Program p(expr_read_ir());
-    std::vector<size_t> marked;
-    auto ctx = mark_context(marked);
-    const auto n = make_expr_read(p);
+TEST_F(ExprReadTest, DoesNotAliasTheDispatchersOutputBuffer) {
     const auto d = p.node("d");
     emit(d, int64_t(5), seconds(10));
     ASSERT_NIL(n->next(ctx));
@@ -549,7 +520,8 @@ TEST(ExprReadTest, DoesNotAliasTheDispatchersOutputBuffer) {
     EXPECT_EQ(p.node("v").output(0)->values<int64_t>(), std::vector<int64_t>{5});
 }
 
-TEST(ExprReadTest, EmitsTheSoleDerivationWhenNoSelInputExists) {
+/// @brief it should emit the sole derivation when no sel input exists.
+TEST(ExprReadSoleDerivationTest, EmitsTheSoleDerivationWhenNoSelInputExists) {
     Program p(sole_derivation_ir());
     std::vector<size_t> marked;
     auto ctx = mark_context(marked);
@@ -560,11 +532,7 @@ TEST(ExprReadTest, EmitsTheSoleDerivationWhenNoSelInputExists) {
     EXPECT_EQ(p.node("v").output(0)->values<int64_t>(), std::vector<int64_t>{5});
 }
 
-TEST(ExprReadResetTest, FiresTheFirstValueAfterAResetAbsorbedInitialSel) {
-    Program p(expr_read_ir());
-    std::vector<size_t> marked;
-    auto ctx = mark_context(marked);
-    const auto n = make_expr_read(p);
+TEST_F(ExprReadResetTest, FiresTheFirstValueAfterAResetAbsorbedInitialSel) {
     emit(p.node("selsrc"), uint32_t(0), seconds(5));
     n->reset(ctx);
     emit(p.node("d"), int64_t(7), seconds(10));
@@ -573,11 +541,7 @@ TEST(ExprReadResetTest, FiresTheFirstValueAfterAResetAbsorbedInitialSel) {
     EXPECT_EQ(p.node("v").output(0)->values<int64_t>(), std::vector<int64_t>{7});
 }
 
-TEST(ExprReadResetTest, CoalescesValuesReplayedByReset) {
-    Program p(expr_read_ir());
-    std::vector<size_t> marked;
-    auto ctx = mark_context(marked);
-    const auto n = make_expr_read(p);
+TEST_F(ExprReadResetTest, CoalescesValuesReplayedByReset) {
     emit(p.node("d"), int64_t(5), seconds(10));
     ASSERT_NIL(n->next(ctx));
     EXPECT_EQ(marked, std::vector<size_t>{0});
@@ -590,11 +554,7 @@ TEST(ExprReadResetTest, CoalescesValuesReplayedByReset) {
     EXPECT_EQ(p.node("v").output(0)->values<int64_t>(), std::vector<int64_t>{6});
 }
 
-TEST(ExprReadResetTest, KeepsSelConsumedAcrossReset) {
-    Program p(expr_read_ir());
-    std::vector<size_t> marked;
-    auto ctx = mark_context(marked);
-    const auto n = make_expr_read(p);
+TEST_F(ExprReadResetTest, KeepsSelConsumedAcrossReset) {
     emit(p.node("selsrc"), uint32_t(1), seconds(10));
     emit(p.node("d"), int64_t(9), seconds(10));
     ASSERT_NIL(n->next(ctx));

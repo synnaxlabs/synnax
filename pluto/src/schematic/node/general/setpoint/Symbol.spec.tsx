@@ -31,6 +31,7 @@ const Wrapper = createSynnaxWrapper({
   client: null,
   additionalRegistry: { ...value.REGISTRY, ...setpoint.REGISTRY },
   telemFactories: [new telemTest.TestFactory()],
+  controlled: true,
   renderContext: canvasTest.record(),
 });
 
@@ -68,6 +69,7 @@ describe("Setpoint.Symbol", () => {
       client: null,
       additionalRegistry: { [value.Value.TYPE]: Probe, ...setpoint.REGISTRY },
       telemFactories: [new telemTest.TestFactory()],
+      controlled: true,
       renderContext: canvasTest.record(),
     });
     await act(async () => {
@@ -85,17 +87,18 @@ const StaleWrapper = createSynnaxWrapper({
     ...stalenessTest.createRegistry(value.Value.TYPE, value.Value.z),
   },
   telemFactories: [new telemTest.TestFactory()],
+  controlled: true,
   renderContext: canvasTest.record(),
 });
 
 describe("Setpoint.Symbol staleness", () => {
   afterEach(() => vi.useRealTimers());
 
-  it("should show the stale indicator on the corner of the body", async () => {
+  it("should show the stale indicator beside its body without a name", async () => {
     const { findByRole } = renderNode(StaleWrapper, createNode());
     const indicator = await findByRole("img", { name: "Stale" });
     expect(
-      indicator.closest(".pluto-drag-handle > .pluto-badge-corner"),
+      indicator.closest(".pluto-drag-handle > .pluto-node-indicator"),
     ).not.toBeNull();
   });
 
@@ -111,6 +114,7 @@ describe("Setpoint.Symbol staleness", () => {
       client: null,
       additionalRegistry: { ...value.REGISTRY, ...setpoint.REGISTRY },
       telemFactories: [telemTest.createRemoteFactory(core)],
+      controlled: true,
       renderContext: canvasTest.record(),
     });
     const node = (nodeKey: string, stateChannel: channel.Key): ReactElement => (
@@ -142,7 +146,7 @@ describe("Setpoint.Symbol staleness", () => {
     await act(async () => core.advance(TimeSpan.seconds(1)));
     await within(getByTestId("reading")).findByRole("img", { name: "Stale" });
     await act(async () => {
-      vi.advanceTimersByTime(TimeSpan.seconds(10).milliseconds);
+      vi.advanceTimersByTime(TimeSpan.minutes(1).milliseconds);
     });
     expect(
       within(getByTestId("idle")).queryByRole("img", { name: "Stale" }),

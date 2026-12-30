@@ -18,8 +18,6 @@ import (
 	canbus "github.com/synnaxlabs/synnax/pkg/service/can/bus"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
-	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("CAN cut", func() {
@@ -42,22 +40,14 @@ var _ = Describe("CAN cut", func() {
 	It("Should point a policy on a legacy CAN device at the moved bus", func(
 		ctx SpecContext,
 	) {
-		policyKey := storeRetrievePolicy(
-			ctx,
-			node.DB,
-			device.Device{Key: key.String()}.ResourceID(),
-		)
-		layer := MustOpenContext(svclayer.Open(ctx, node))
-		Expect(policyObjects(ctx, layer, node.DB, policyKey)).To(Equal([]resource.ID{
+		one, _ := cutPolicies(ctx, node, key.String())
+		Expect(one).To(Equal([]resource.ID{
 			canbus.ResourceID(key),
 		}))
 	})
 
 	It("Should give a policy on every device the CAN bus type", func(ctx SpecContext) {
-		all := resource.ID{Type: resource.TypeDevice}
-		policyKey := storeRetrievePolicy(ctx, node.DB, all)
-		layer := MustOpenContext(svclayer.Open(ctx, node))
-		Expect(policyObjects(ctx, layer, node.DB, policyKey)).
-			To(ContainElement(resource.ID{Type: resource.TypeCANBus}))
+		_, every := cutPolicies(ctx, node, key.String())
+		Expect(every).To(ContainElement(resource.ID{Type: resource.TypeCANBus}))
 	})
 })

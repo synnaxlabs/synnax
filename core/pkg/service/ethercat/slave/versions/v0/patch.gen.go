@@ -155,10 +155,8 @@ func (s *Slave) Patch(c patch.Cursor) error {
 		return nil
 	case "startup_parameters":
 		return patch.Value(&s.StartupParameters, c.Next())
-	case "read_bindings":
-		return patch.Value(&s.ReadBindings, c.Next())
-	case "write_bindings":
-		return patch.Value(&s.WriteBindings, c.Next())
+	case "project":
+		return patch.OptionalValue(&s.Project, c.Next())
 	default:
 		return c.UnknownField()
 	}

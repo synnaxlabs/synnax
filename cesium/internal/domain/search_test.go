@@ -55,3 +55,29 @@ var _ = Describe("SearchStamps", func() {
 			To(MatchError(io.EOF))
 	})
 })
+
+var _ = Describe("FirstStamp", func() {
+	b := stampsOf(10, 20, 20, 30)
+
+	DescribeTable(
+		"Should give the first position in the window that holds a stamp or a later one",
+		func(lo, hi int, stamp telem.TimeStamp, want int, held bool) {
+			at, found := MustSucceed2(
+				domain.FirstStamp(bytes.NewReader(b), int64(lo), int64(hi), stamp),
+			)
+			Expect(at).To(BeEquivalentTo(want))
+			Expect(found).To(Equal(held))
+		},
+		Entry("the first of two equal stamps", 0, 4, telem.TimeStamp(20), 1, true),
+		Entry("the second of them, from it", 2, 4, telem.TimeStamp(20), 2, true),
+		Entry("a stamp between two others", 0, 4, telem.TimeStamp(25), 3, false),
+		Entry("a stamp before the window", 1, 3, telem.TimeStamp(10), 1, false),
+		Entry("a stamp at the end of the window", 0, 3, telem.TimeStamp(30), 3, false),
+		Entry("an empty window", 2, 2, telem.TimeStamp(20), 2, false),
+	)
+
+	It("Should return the error of a read", func() {
+		Expect(domain.FirstStamp(bytes.NewReader(b[:12]), 1, 2, 15)).Error().
+			To(MatchError(io.EOF))
+	})
+})

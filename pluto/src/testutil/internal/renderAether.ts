@@ -9,7 +9,7 @@
 
 import { UnexpectedError } from "@synnaxlabs/client";
 import { type record, state, type xy } from "@synnaxlabs/x";
-import { afterEach } from "vitest";
+import { afterEach, expect, it } from "vitest";
 import type { z } from "zod";
 
 import type { aether } from "@/aether/aether";
@@ -19,11 +19,14 @@ import {
   type MountedProviders,
   type ProviderOptions,
 } from "@/testutil/providers";
+import { canvasTest } from "@/vis/render/testutil";
 
 /** Initial state for a child mounted under the component under test. */
 export interface MountChild {
   type: string;
   state: record.Unknown;
+  /** Children to mount under the child. */
+  children?: Record<string, MountChild>;
 }
 
 /** Constructor + static-schema shape every component passed to {@link renderAether}
@@ -61,8 +64,8 @@ export interface Handle<C extends ComponentClass> {
    * Create or replace a child of the component under test. `type` must be registered.
    */
   setChildState(key: string, type: string, childState: record.Unknown): void;
-  /** Delete a child of the component under test. */
-  deleteChild(key: string): void;
+  /** Delete the component at path, which starts at a child of the one under test. */
+  deleteChild(...path: string[]): void;
   /** Look up a child instance by key. The `T` cast is unchecked; align it with the
    * registered class. */
   child<T extends aether.Component = aether.Component>(key: string): T;
@@ -133,8 +136,13 @@ export const renderAether = <C extends ComponentClass>(
   const componentPath = [...stack.basePath, key];
   stack.driver.update(componentPath, Component.TYPE, initialState as record.Unknown);
 
-  for (const [childKey, child] of Object.entries(children))
-    stack.driver.update([...componentPath, childKey], child.type, child.state);
+  const mountUnder = (path: string[], under: Record<string, MountChild>): void =>
+    Object.entries(under).forEach(([childKey, child]) => {
+      const childPath = [...path, childKey];
+      stack.driver.update(childPath, child.type, child.state);
+      mountUnder(childPath, child.children ?? {});
+    });
+  mountUnder(componentPath, children);
 
   const component = stack.driver.find<InstanceType<C>>(componentPath);
   // Component (the public type) and Leaf<S> (typed state access) are two views of the
@@ -165,8 +173,8 @@ export const renderAether = <C extends ComponentClass>(
     setChildState(childKey, type, childState) {
       stack.driver.update([...componentPath, childKey], type, childState);
     },
-    deleteChild(childKey) {
-      stack.driver.delete([...componentPath, childKey]);
+    deleteChild(...path) {
+      stack.driver.delete([...componentPath, ...path]);
     },
     child<T extends aether.Component = aether.Component>(childKey: string): T {
       const composite = component as aether.Composite<S>;
@@ -189,4 +197,58 @@ export const renderAether = <C extends ComponentClass>(
     },
     unmount,
   };
+};
+
+/**
+ * Describes how a view asks for the renders of its children: a data render at low
+ * priority, a layout render at high priority, and a tool render at the priority the
+ * child asks for.
+ * @param state - The state that mounts the view.
+ */
+export const describeChildRenders = <C extends ComponentClass>(
+  Component: C,
+  state: z.input<SchemaOf<C>>,
+): void => {
+  const mount = () => {
+    const recorder = canvasTest.record();
+    const h = renderAether(Component, {
+      state,
+      render: recorder,
+      registry: { [canvasTest.Requester.TYPE]: canvasTest.Requester },
+      children: { r: { type: canvasTest.Requester.TYPE, state: {} } },
+    });
+    recorder.clear();
+    return { h, recorder };
+  };
+
+  it.each([
+    ["data", "low"],
+    ["layout", "high"],
+  ] as const)(
+    "asks for a %s render from a child at %s priority",
+    (reason, priority) => {
+      const { h, recorder } = mount();
+      h.setChildState("r", canvasTest.Requester.TYPE, { reason });
+      expect(recorder.loopCalls.at(-1)?.args[0]).toMatchObject({ priority, reason });
+    },
+  );
+
+  it.each([
+    ["the view's requestor", false],
+    ["its own requestor", true],
+  ] as const)(
+    "asks for a tool render at the low priority that a child asks for through %s",
+    (_, keyed) => {
+      const { h, recorder } = mount();
+      h.setChildState("r", canvasTest.Requester.TYPE, {
+        reason: "tool",
+        priority: "low",
+        keyed,
+      });
+      expect(recorder.loopCalls.at(-1)?.args[0]).toMatchObject({
+        priority: "low",
+        reason: "tool",
+      });
+    },
+  );
 };

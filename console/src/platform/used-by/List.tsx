@@ -17,7 +17,7 @@ import { Skeleton } from "@synnaxlabs/lyra/skeleton";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Errors, Resource } from "@synnaxlabs/pluto";
-import { compare, errors } from "@synnaxlabs/x";
+import { errors } from "@synnaxlabs/x";
 import {
   createContext,
   type PropsWithChildren,
@@ -30,71 +30,25 @@ import {
 
 import { CSS } from "@/platform/css";
 import { Tree } from "@/platform/tree";
-
-/** Whether a use reads or writes the item. */
-export type Direction = "read" | "write";
-
-/** A resource that uses an item, with the direction of the use when it has one. */
-export interface Use {
-  id: resource.ID;
-  direction?: Direction;
-}
+import {
+  groupByDirection,
+  groupResolved,
+  resolve,
+  type ResolvedUse,
+  type Use,
+} from "@/platform/used-by/uses";
 
 /** Selects a use of a resource type by its key, keyed by the type. */
 export type Selects = Partial<Record<resource.Type, (key: string) => void>>;
 
-/** The headings of the uses with a direction, in the order they show. */
-const HEADINGS: { direction: Direction; title: string }[] = [
-  { direction: "write", title: "Written by" },
-  { direction: "read", title: "Read by" },
-];
-
-interface Group<T> {
-  title?: string;
-  items: T[];
-}
-
-/**
- * Groups the items by the direction of their use. The items with no direction come
- * first, with no heading. A group with no items is left out.
- */
-const group = <T,>(
-  items: T[],
-  directionOf: (item: T) => Direction | undefined,
-): Group<T>[] =>
-  [
-    { items: items.filter((item) => directionOf(item) == null) },
-    ...HEADINGS.map(({ direction, title }) => ({
-      title,
-      items: items.filter((item) => directionOf(item) === direction),
-    })),
-  ].filter(({ items }) => items.length > 0);
-
-interface ResolvedUse {
-  resource: resource.Resource;
-  direction?: Direction;
-}
-
-/** Orders uses by name, then by key, so equal names keep one order. */
-const USE_ORDER = compare.chain<ResolvedUse>(
-  compare.by(({ resource: r }) => r.name, compare.natural),
-  compare.by(({ resource: r }) => r.id.key),
-);
-
 type Open = (record: resource.Resource) => void;
 
-interface RowsProps extends Pick<ListProps, "selects"> {
-  rows: readonly ResolvedUse[];
-  /** Returns the click handler for a row, or undefined for a plain name. */
-  action: (row: ResolvedUse, open?: Open) => (() => void) | undefined;
-}
-
-interface EntryProps extends Pick<RowsProps, "action" | "selects"> {
+interface EntryProps extends Pick<ListProps, "selects" | "onSelect"> {
   row: ResolvedUse;
 }
 
 /** A use of the item. A click opens it as a double click on its tree item does. */
-const Entry = ({ row, action, selects }: EntryProps): ReactElement => {
+const Entry = ({ row, selects, onSelect }: EntryProps): ReactElement => {
   const { resource: r } = row;
   const Item = Tree.useItems()[r.id.type] ?? Tree.DefaultItem;
   const content = (
@@ -110,34 +64,36 @@ const Entry = ({ row, action, selects }: EntryProps): ReactElement => {
       )}
     </>
   );
-  const renderButton = (onClick: () => void) => (
-    <Button.Button
-      variant="text"
-      size="small"
-      justify="start"
-      full="x"
-      className={CSS.BE("used-by", "resource")}
-      tooltip={`Open ${r.name}`}
-      tooltipLocation="left"
-      onClick={onClick}
-    >
-      {content}
-    </Button.Button>
-  );
   const render = (open?: Open) => {
-    const click = action(row, open);
-    if (click != null) return renderButton(click);
+    if (open == null)
+      return (
+        <Text.Text
+          el="div"
+          level="small"
+          x
+          align="center"
+          gap="small"
+          className={CSS.BE("used-by", "row")}
+        >
+          {content}
+        </Text.Text>
+      );
     return (
-      <Text.Text
-        el="div"
-        level="small"
-        x
-        align="center"
-        gap="small"
-        className={CSS.BE("used-by", "row")}
+      <Button.Button
+        variant="text"
+        size="small"
+        justify="start"
+        full="x"
+        className={CSS.BE("used-by", "resource")}
+        tooltip={`Open ${r.name}`}
+        tooltipLocation="left"
+        onClick={() => {
+          onSelect?.();
+          open(r);
+        }}
       >
         {content}
-      </Text.Text>
+      </Button.Button>
     );
   };
   const select = selects?.[r.id.type];
@@ -187,7 +143,7 @@ const Unused = ({ kind }: UnusedProps): ReactElement => (
 /** Holds the place of each entry while the resources load, so nothing below moves. */
 const Loading = ({ uses }: Pick<ListProps, "uses">): ReactElement => (
   <>
-    {group(uses, ({ direction }) => direction).map(({ title, items }) => (
+    {groupByDirection(uses, ({ direction }) => direction).map(({ title, items }) => (
       <Section key={title ?? ""} title={title} count={items.length}>
         {items.map((_, i) => (
           <Flex.Box key={i} x align="center" className={CSS.BE("used-by", "row")}>
@@ -260,46 +216,25 @@ const Resolved = ({ kind, uses, selects, onSelect }: ListProps): ReactElement =>
   useEffect(() => {
     if (ctx?.retrying === true) ctx.settle();
   }, [ctx]);
-  const byID = new Map(resources.map((r) => [resource.idToString(r.id), r]));
-  const resolved = uses.flatMap(({ id, direction }): ResolvedUse[] => {
-    const r = byID.get(resource.idToString(id));
-    return r == null ? [] : [{ resource: r, direction }];
-  });
+  const resolved = resolve(uses, resources);
   if (resolved.length === 0) return <Unused kind={kind} />;
   return (
-    <Rows
-      rows={resolved}
-      selects={selects}
-      action={({ resource: r }, open) => {
-        if (open == null) return;
-        return () => {
-          onSelect?.();
-          open(r);
-        };
-      }}
-    />
-  );
-};
-
-/** Groups already resolved uses without starting another resource lookup. */
-export const Rows = ({ rows, action, selects }: RowsProps): ReactElement => (
-  <>
-    {group(rows.toSorted(USE_ORDER), ({ direction }) => direction).map(
-      ({ title, items }) => (
+    <>
+      {groupResolved(resolved).map(({ title, items }) => (
         <Section key={title ?? ""} title={title} count={items.length}>
           {items.map((row) => (
             <Entry
               key={resource.idToString(row.resource.id)}
               row={row}
               selects={selects}
-              action={action}
+              onSelect={onSelect}
             />
           ))}
         </Section>
-      ),
-    )}
-  </>
-);
+      ))}
+    </>
+  );
+};
 
 export interface ListProps {
   /** The kind of the item, such as "secret". */

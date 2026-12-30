@@ -158,13 +158,9 @@ func (h *Host) handle(m Message) Event {
 		dropped.Rebirth = true
 		return dropped
 	}
-	if p.Seq != nil {
-		if uint8(p.GetSeq()) != n.nextSeq {
-			n.born, n.tables = false, nil
-			dropped.Rebirth, dropped.BirthLost = true, true
-			return dropped
-		}
-		n.nextSeq++
+	if p.Seq != nil && !n.follows(uint8(p.GetSeq())) {
+		dropped.Rebirth, dropped.BirthLost = true, true
+		return dropped
 	}
 	switch topic.Type {
 	case DBirth:
@@ -185,6 +181,17 @@ func (h *Host) handle(m Message) Event {
 		panic("unexpected " + string(topic.Type) + " message")
 	}
 	return ev
+}
+
+// follows takes seq as the sequence number of the next message of n. When seq is not
+// the expected one, it returns false and ends the session of n.
+func (n *nodeState) follows(seq uint8) bool {
+	if seq != n.nextSeq {
+		n.born, n.tables = false, nil
+		return false
+	}
+	n.nextSeq++
+	return true
 }
 
 // birth starts a session of the edge node with the birth payload p, and returns ev

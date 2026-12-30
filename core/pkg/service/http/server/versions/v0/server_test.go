@@ -48,15 +48,6 @@ var _ = Describe("Server", func() {
 		}
 	}
 
-	read := func(pointer string) v0.Read {
-		return v0.Read{
-			Key:     "read" + pointer,
-			Request: v0.ReadRequest{Method: http.MethodGet},
-			Pointer: pointer,
-			Channel: 2,
-		}
-	}
-
 	It("Should have a table prefix of its own", func() {
 		Expect(types.Name[v0.Server]()).To(Equal("http_server"))
 	})
@@ -89,25 +80,6 @@ var _ = Describe("Server", func() {
 			s.HealthCheck.Response = response
 			s.HealthCheck.Headers = []http.Header{{Name: "Accept", Value: "json"}}
 			s.HealthCheck.QueryParams = []http.QueryParam{{Parameter: "q", Value: "1"}}
-			s.Reads = []v0.Read{{
-				Key: "temp",
-				Request: v0.ReadRequest{
-					Method: http.MethodGet,
-					Path:   "/weather",
-					Query:  []http.QueryParam{{Parameter: "units", Value: "si"}},
-				},
-				Pointer: "/temp",
-				Channel: 2,
-			}}
-			s.Writes = []v0.Write{{
-				Key: "valve",
-				Request: v0.Request{
-					Method: http.MethodPut,
-					Path:   "/valve",
-					Query:  []http.QueryParam{{Parameter: "id", Value: "1"}},
-				},
-				Channel: 3,
-			}}
 			var decoded v0.Server
 			Expect(json.Unmarshal(MustSucceed(json.Marshal(s)), &decoded)).To(Succeed())
 			Expect(decoded).To(Equal(s))
@@ -164,23 +136,9 @@ var _ = Describe("Server", func() {
 		Entry("a health check path with a fragment", func(s *v0.Server) {
 			s.HealthCheck.Path = "/health#top"
 		}, "path"),
-		Entry("a read path with a query", func(s *v0.Server) {
-			r := read("")
-			r.Request.Path = "/now?units=si"
-			s.Reads = []v0.Read{r}
+		Entry("a health check path with whitespace", func(s *v0.Server) {
+			s.HealthCheck.Path = "/a b"
 		}, "path"),
-		Entry("a write path with whitespace", func(s *v0.Server) {
-			s.Writes = []v0.Write{{
-				Key:     "valve",
-				Request: v0.Request{Method: http.MethodPost, Path: "/a b"},
-				Channel: 3,
-			}}
-		}, "path"),
-		Entry("a read with no key", func(s *v0.Server) {
-			r := read("")
-			r.Key = ""
-			s.Reads = []v0.Read{r}
-		}, "key"),
 		Entry("no transport", func(s *v0.Server) {
 			s.Transport = tlsv0.Transport{}
 		}, "type"),
@@ -197,18 +155,11 @@ var _ = Describe("Server", func() {
 			func(s *v0.Server) { s.MaxConcurrentRequests = 65 },
 			"max_concurrent_requests",
 		),
-		Entry("a read with no channel", func(s *v0.Server) {
-			s.Reads = []v0.Read{{}}
-		}, "channel"),
-		Entry("a read pointer with no leading slash", func(s *v0.Server) {
-			s.Reads = []v0.Read{read("temp")}
+		Entry("a health check pointer with no leading slash", func(s *v0.Server) {
+			s.HealthCheck.Response = &v0.Response{
+				Variant: v0.NullResponse{Pointer: "temp"},
+			}
 		}, "pointer"),
-		Entry("a read pointer with a bad escape", func(s *v0.Server) {
-			s.Reads = []v0.Read{read("/a~2b")}
-		}, "pointer"),
-		Entry("a write with no channel", func(s *v0.Server) {
-			s.Writes = []v0.Write{{}}
-		}, "channel"),
 		Entry("a health check pointer with a bad escape", func(s *v0.Server) {
 			s.HealthCheck.Response = &v0.Response{
 				Variant: v0.NullResponse{Pointer: "/a~"},
@@ -221,23 +172,6 @@ var _ = Describe("Server", func() {
 		Entry("an unknown health check method", func(s *v0.Server) {
 			s.HealthCheck.Method = "FETCH"
 		}, "method"),
-		Entry("two reads that write one channel", func(s *v0.Server) {
-			s.Reads = []v0.Read{read("/a"), read("/b")}
-		}, "reads"),
-		Entry("two writes that one channel sends", func(s *v0.Server) {
-			s.Writes = []v0.Write{
-				{
-					Key:     "a",
-					Request: v0.Request{Method: http.MethodPost, Path: "/a"},
-					Channel: 3,
-				},
-				{
-					Key:     "b",
-					Request: v0.Request{Method: http.MethodPost, Path: "/b"},
-					Channel: 3,
-				},
-			}
-		}, "writes"),
 	)
 
 	DescribeTable(
@@ -268,10 +202,12 @@ var _ = Describe("Server", func() {
 			s.Transport = tlsv0.Transport{Variant: tlsv0.PlaintextTransport{}}
 		}),
 		Entry("a whole body pointer", func(s *v0.Server) {
-			s.Reads = []v0.Read{read("")}
+			s.HealthCheck.Response = &v0.Response{Variant: v0.NullResponse{}}
 		}),
 		Entry("an escaped pointer", func(s *v0.Server) {
-			s.Reads = []v0.Read{read("/a~1b/~0c/0")}
+			s.HealthCheck.Response = &v0.Response{
+				Variant: v0.NullResponse{Pointer: "/a~1b/~0c/0"},
+			}
 		}),
 	)
 })

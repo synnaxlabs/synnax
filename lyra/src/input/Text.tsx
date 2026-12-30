@@ -64,10 +64,10 @@ export interface TextProps
  * focused. With `autoFocus`, the input selects them when it mounts.
  * @param props.centerPlaceholder - Whether the placeholder should be centered.
  * @param props.resetOnBlurIfEmpty - Whether the input should reset to its previous
- * value if blurred while empty.
+ * value if blurred while it is empty or holds only spaces.
  * @param props.onlyChangeOnBlur - If true, the input calls `onChange` only when the
- * user blurs it or presses 'Enter', and only when the text differs from `value`. Esc
- * discards the typed text.
+ * user blurs it or presses 'Enter', and only when the text differs from `value`. In an
+ * area, 'Enter' adds a line, and Mod+Enter commits. Esc discards the typed text.
  * @param props.flush - Marks the input as its surface's sole keystroke target,
  * removing the focus ring and widening the content inset.
  * @param props.onKeyDown - Called before the input handles Escape, which blurs the
@@ -141,7 +141,7 @@ export const Text = ({
     focusedRef.current = false;
     let committed: string | null = null;
     // Only the user's edit commits, so a change from elsewhere while focused stays.
-    if (resetOnBlurIfEmpty && e.target.value === "")
+    if (resetOnBlurIfEmpty && e.target.value.trim() === "")
       committed = onlyChangeOnBlur ? null : cachedFocusRef.current;
     else if (
       onlyChangeOnBlur &&
@@ -193,7 +193,8 @@ export const Text = ({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>): void => {
-    if (onlyChangeOnBlur && e.key === "Enter") e.currentTarget.blur();
+    const commits = e.key === "Enter" && (!area || e.metaKey || e.ctrlKey);
+    if (onlyChangeOnBlur && commits) e.currentTarget.blur();
     onKeyDown?.(e);
     if (e.key !== "Escape") return;
     if (onlyChangeOnBlur) {
