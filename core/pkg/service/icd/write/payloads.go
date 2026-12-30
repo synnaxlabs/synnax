@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -157,7 +158,10 @@ func (p *Payloads) From(fr framer.Frame, skips *driver.Skips) iter.Seq2[int, []b
 
 // skip counts in skips a command that err dropped.
 func (p *Payloads) skip(skips *driver.Skips, err error) {
-	skips.Skip(time.Now(), fmt.Sprintf("Command for %s: %s", p.name, err))
+	skips.Skip(
+		time.Now(),
+		fmt.Sprintf("Command for %s: %s", p.name, task.ErrorText(err)),
+	)
 }
 
 // gather fills commands with the commands of each binding in fr, and returns the count

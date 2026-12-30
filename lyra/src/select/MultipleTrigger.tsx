@@ -243,6 +243,7 @@ export const MultipleTrigger = <
     if (preview === true) return null;
     return (
       <Dialog.Trigger
+        field
         variant={variant}
         aria-label={ariaLabel}
         className={className}
@@ -278,6 +279,7 @@ export const MultipleTrigger = <
       {...dropProps}
       className={CSS.cls(
         CSS.BE("dialog", "trigger"),
+        CSS.BEM("dialog", "trigger", "field"),
         CSS.BM("variant", variant),
         className,
       )}

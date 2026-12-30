@@ -197,7 +197,7 @@ func (st *timeStamper) noTimeError(key channel.Key) error {
 		return channelInvalid(
 			key,
 			`has no time in the write. Add "time", or open the writer with `+
-				`arrival_timed`,
+				`arrival_timed.`,
 		)
 	}
 	return channel.Error{Key: key, Err: errors.Wrap(
@@ -247,7 +247,7 @@ func (g *stampGroup) partialError(fr cesium.Frame) error {
 		channelInvalid(
 			out,
 			"is not in the write. A write holds all or none of the channels of a time "+
-				"group",
+				"group.",
 		),
 		"is in the write",
 	)}
