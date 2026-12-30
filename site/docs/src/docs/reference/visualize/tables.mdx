@@ -187,7 +187,7 @@ a schematic does. See [manual control](/reference/control/manual).
 
 Double-click a text cell and type the label. You can also select the cell and press
 **Enter**. In the text, **Enter** saves it and goes to the cell below, and **Tab** to
-the next cell. To change its size, weight, alignment, or colors, select the cell and use
+the next cell. To change its text style, alignment, or colors, select the cell and use
 the component toolbar. See [text cells](#text-cells).
 
 <Divider.Divider x />
@@ -209,7 +209,7 @@ alignment.
 1. Select one or more cells, then press **Alt+B** (**Option+B** on macOS) to open the
    component toolbar.
 2. To color the cells, pick a **Fill**. Text set to **Auto** turns light or dark so that
-   it stays easy to read.
+   it stays easy to read, unless its text style has a color.
 3. To draw lines, click the edges under **Borders**: outside, between rows, between
    columns, or one side. Click an edge again to clear it.
 4. Set the **Type**, **Width**, and **Color** of the lines.
@@ -223,6 +223,22 @@ alignment.
 To choose when the gray gridlines show, click the empty space around the table and open
 the **Properties** tab. Then set **Gridlines** to **Always**, **While editing**, or
 **Never**. A gridline does not show beside a filled cell.
+
+<Divider.Divider x />
+
+## Merge cells
+
+Merge cells to put one title over several columns, or one label beside several rows.
+While editing is on:
+
+- Select the cells, right-click one of them, and click **Merge cells**. The merged cell
+  keeps the content of the first cell that has some. If more cells have content, the
+  table lists what they lose and asks you first.
+- To split a merged cell, right-click it and click **Unmerge cells**. The content stays
+  in its first cell.
+
+You can still add, delete, and move the rows and columns under a merged cell. It gets
+longer or shorter with them, and it keeps its content.
 
 <Divider.Divider x />
 
@@ -268,10 +284,11 @@ editing is on.
 
 With several cells selected, a change applies to all of them. A field shows **Mixed**
 when the cells differ. When a group applies to only some of the cells, a note such as "2
-of 5" tells how many. The **Colors** group sets **Text** and **Fill** colors. The
-**Selection** swatches list each color in use; change a swatch to recolor every text,
-fill, and border that uses it. **Number format** applies only to readout cells, and
-**Staleness** also to switches, setpoints, and selects.
+of 5" tells how many. The **Colors** group sets the **Fill**. The **Selection** swatches
+list each color in use; change a swatch to recolor every text, fill, and border that
+uses it. The **Text** group sets the text style, the color, and the alignment of texts
+and readouts. **Number format** applies only to readout cells, and **Staleness** also to
+switches, setpoints, and selects.
 
 To copy cells, press **Ctrl+C**, then select a cell and press **Ctrl+V**. A copy holds
 the settings of the cells, not their values. The table grows to fit the paste. When you
@@ -372,10 +389,12 @@ the **Style** tab.
 
 ### Text cells
 
-| Group      | Fields                                        |
-| ---------- | --------------------------------------------- |
-| Text       | **Text**, **Size**, **Weight**, **Alignment** |
-| Appearance | **Text** color                                |
+| Field     | Description                                                                    |
+| --------- | ------------------------------------------------------------------------------ |
+| Text      | What the cell says.                                                            |
+| Style     | The size and weight of the text: a text style, or your own. Default **Label**. |
+| Color     | The color of the text. **Auto** is the color of the style, or suits the fill.  |
+| Alignment | Where the text sits in the cell. Default center.                               |
 
 ### Readout cells
 
@@ -393,8 +412,9 @@ has an enumeration, and shows the number when it has none. **Averaging window**,
 | Telemetry | Format    | Precision        | The number of decimal places, from 0 to 17. Default 2.                                 |
 | Telemetry | Format    | Units            | Shows after the number, such as psi. A visible sparkline hides the units.              |
 | Telemetry | Staleness | Timeout          | How long with no new sample before the cell shows the stale indicator. Default 30 s.   |
-| Style     |           | Text, Size       | The color and the size of the value.                                                   |
-| Style     |           | Alignment        | Where the value sits in the cell. Default center, or left beside a sparkline.          |
+| Style     | Text      | Style            | The size and weight of the value: a text style, or your own. Default **Readout**.      |
+| Style     | Text      | Color            | The color of the value. **Auto** is the color of the style, or suits the fill.         |
+| Style     | Text      | Alignment        | Where the value sits in the cell. Default center, or left beside a sparkline.          |
 | Style     | Sparkline | Visible, Style   | Draws the recent samples of the channel as a line, or as a line and fill. Default off. |
 | Style     | Sparkline | Overlay          | Draws the sparkline across the whole cell, behind the value.                           |
 | Style     | Sparkline | Redline          | Draws the bands of the cell's redline behind the line.                                 |

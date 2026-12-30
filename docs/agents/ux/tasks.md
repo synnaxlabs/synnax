@@ -26,8 +26,9 @@
   is pinned under the list and stays there during a search. The list offers only a
   channel that fits: its data type suits the input, and no calculation, other task, or
   other entry of the task writes it. With a new channel, a **Name** field shows below,
-  with the default name as its placeholder. For a taken name it says "Saves as tank_2".
-  A rename of an existing channel stays in the task's list.
+  with the name that the Core plans as its placeholder, or "Channel name" until the Core
+  knows one. For a taken name it says "Saves as tank_2". A rename of an existing channel
+  stays in the task's list.
 - A list line that shows a command and a state has a caret beside each name that opens
   the same select. The cell shows the name alone, and the list shows the folder. A pick
   of one never changes the other.

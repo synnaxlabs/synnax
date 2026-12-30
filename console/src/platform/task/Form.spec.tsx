@@ -1125,8 +1125,8 @@ describe("wrapForm", () => {
   it("should log no failed read of the channel slots once the form closes", async () => {
     const client = createTestClient();
     const { key: taskKey } = await createTask(client);
-    const answer = Promise.withResolvers<task.ChannelSlot[]>();
-    const read = vi.spyOn(client.tasks, "retrieveChannelSlots");
+    const answer = Promise.withResolvers<task.ChannelSlots | null>();
+    const read = vi.spyOn(client.tasks.channelSlots, "retrieve");
     onTestFinished(() => read.mockRestore());
     read.mockReturnValue(answer.promise);
     await renderTaskFormTab(createRenderer({ onConfigure: null }), { client, taskKey });

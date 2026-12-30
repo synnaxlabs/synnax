@@ -32,7 +32,16 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { Panel } from "@synnaxlabs/pluto";
 import { latestSample } from "@synnaxlabs/pluto/ether";
-import { caseconv, id, sync, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import {
+  caseconv,
+  DataType,
+  deep,
+  id,
+  sync,
+  TimeSpan,
+  TimeStamp,
+  uuid,
+} from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
@@ -408,6 +417,46 @@ export const renderInTaskForm = async (
   );
   return { ...result, form: formRef, tabKey };
 };
+
+interface PlanOptions {
+  key: task.Key;
+  /** The config that the answer is about. */
+  config: unknown;
+}
+
+const SLOT_ANSWERS = "slotAnswers";
+
+/**
+ * Gives client an answer of the Core with the planned name of each channel path.
+ * @returns the key of the task that the answer is about, for the values of its form.
+ */
+export const planChannelNames = (
+  client: Synnax,
+  names: [deep.Target<channel.Key>, string][],
+  { key = uuid.create(), config = {} }: Partial<PlanOptions> = {},
+): task.Key => {
+  const slots = names.map(([path, name]) => [
+    String(path),
+    {
+      path: String(path).split(deep.SEPARATOR),
+      name,
+      dataType: DataType.FLOAT32,
+      accepts: [DataType.FLOAT32],
+    },
+  ]);
+  client.tasks[SLOT_ANSWERS].set(key, {
+    key,
+    config,
+    slots: Object.fromEntries(slots),
+  });
+  return key;
+};
+
+/** Waits until the Core has named the channels of the task. */
+export const awaitChannelSlots = async (client: Synnax, key: task.Key): Promise<void> =>
+  await waitFor(() =>
+    expect(client.tasks.channelSlots.watch(key).getCached()).toBeTruthy(),
+  );
 
 export interface RenderInTaskFormWithClientOptions extends RenderInTaskFormOptions {
   client?: Synnax | null;

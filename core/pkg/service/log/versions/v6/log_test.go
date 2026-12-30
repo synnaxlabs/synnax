@@ -23,9 +23,13 @@ import (
 	text "github.com/synnaxlabs/synnax/pkg/service/text/versions/v0"
 	color "github.com/synnaxlabs/x/color/versions/v2"
 	"github.com/synnaxlabs/x/defaults"
+	"github.com/synnaxlabs/x/encoding"
+	"github.com/synnaxlabs/x/encoding/json"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/orc"
 	notation "github.com/synnaxlabs/x/notation/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
+	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Log", func() {
@@ -58,6 +62,25 @@ var _ = Describe("Log", func() {
 			).To(Equal(telem.TimeZone("local")))
 			Expect(l.Channels[0].Precision).To(BeNil())
 		})
+
+		DescribeTable("Should tell an absent timestamp precision from an explicit 0",
+			func(codec encoding.Codec) {
+				decode := func(fields map[string]any) v6.Log {
+					GinkgoHelper()
+					var l v6.Log
+					b := MustSucceed(codec.Encode(fields))
+					Expect(codec.Decode(b, &l)).To(Succeed())
+					return l
+				}
+				Expect(decode(map[string]any{"name": "L"}).TimestampPrecision).
+					To(Equal(uint8(3)))
+				Expect(decode(map[string]any{
+					"name": "L", "timestamp_precision": 0,
+				}).TimestampPrecision).To(BeZero())
+			},
+			Entry("JSON", json.Codec),
+			Entry("MessagePack", msgpack.Codec),
+		)
 
 		It("Should keep values that are already set", func() {
 			l := v6.Log{Channels: []v6.ChannelEntry{{

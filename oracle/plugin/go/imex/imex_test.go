@@ -338,6 +338,180 @@ Log union on type extends Base {
 				ToBeValidGoSource()
 		})
 
+		Describe("Omit", func() {
+			// generate returns the response for a Log whose live file and version file
+			// both hold decls.
+			generate := func(decls string) (*plugin.Response, error) {
+				return p.Generate(chainRequest(
+					GinkgoT().TempDir(),
+					"@go output \"core/pkg/service/log\"\n\n"+decls,
+					map[int]string{0: decls},
+				))
+			}
+
+			It("Should leave marked fields out after the references", func() {
+				resp := MustSucceed(generate(`
+Entry struct {
+	key    string
+	status string {
+		@go imex omit
+	}
+}
+
+Log struct {
+	key     uuid @key
+	name    string
+	entries Entry[]
+	last    Entry?
+	named   map<string, Entry>
+	nested  map<string, Entry[]>
+	ranges  uuid[] {
+		@go imex omit
+	}
+	group   uuid? {
+		@go  imex      omit
+		@ref on_delete detach
+	}
+	@go imex
+}
+`))
+				ExpectContent(resp, "core/pkg/service/log/imex.gen.go").
+					ToContain(
+						`env.Encode(v, "group", "entries.*.status", "last.status", ` +
+							`"named.*.status", "nested.*.*.status", "ranges")`,
+					).
+					ToBeValidGoSource()
+			})
+
+			It("Should find a mark through an alias and a type argument", func() {
+				resp := MustSucceed(generate(`
+Entry struct {
+	status string {
+		@go imex omit
+	}
+}
+
+Entries = Entry[]
+
+Box struct<T> {
+	value T
+}
+
+Log struct {
+	key     uuid @key
+	name    string
+	entries Entries
+	box     Box<Entry>
+	@go imex
+}
+`))
+				ExpectContent(resp, "core/pkg/service/log/imex.gen.go").
+					ToContain(
+						`env.Encode(v, "entries.*.status", "box.value.status")`,
+					)
+			})
+
+			It("Should find a mark in the variants of a union once", func() {
+				resp := MustSucceed(generate(`
+Trust struct {
+	seen string {
+		@go imex omit
+	}
+}
+
+Channel union on mode extends Trust {
+	open {}
+	secured {
+		cert string {
+			@go imex omit
+		}
+	}
+}
+
+Log struct {
+	key     uuid @key
+	name    string
+	channel Channel
+	@go imex
+}
+`))
+				ExpectContent(resp, "core/pkg/service/log/imex.gen.go").
+					ToContain(`env.Encode(v, "channel.seen", "channel.cert")`)
+			})
+
+			It("Should accept a recursive type that holds no mark", func() {
+				resp := MustSucceed(generate(`
+Node struct {
+	name     string
+	children Node[]
+}
+
+Log struct {
+	key   uuid @key
+	name  string
+	root  Node
+	owner string {
+		@go imex omit
+	}
+	@go imex
+}
+`))
+				ExpectContent(resp, "core/pkg/service/log/imex.gen.go").
+					ToContain(`env.Encode(v, "owner")`)
+			})
+
+			DescribeTable("Should refuse a mark that no path can state",
+				func(decls, msg string) {
+					Expect(generate(decls)).Error().
+						To(MatchError(ContainSubstring(msg)))
+				},
+				Entry("inside a type that holds itself", `
+Node struct {
+	children Node[]
+	seen     string {
+		@go imex omit
+	}
+}
+
+Log struct {
+	key  uuid @key
+	name string
+	root Node
+	@go imex
+}
+`, "log.Log: @go imex omit at root.seen is inside log.Node, which holds itself"),
+				Entry("on one variant of a name that two variants hold", `
+Channel union on mode {
+	open {
+		cert string
+	}
+	secured {
+		cert string {
+			@go imex omit
+		}
+	}
+}
+
+Log struct {
+	key     uuid @key
+	name    string
+	channel Channel
+	@go imex
+}
+`, "log.Log: only some variants mark the field channel.cert with @go imex omit"),
+				Entry("in a type whose Export is hand-written", `
+Log struct {
+	key    uuid @key
+	name   string
+	status string {
+		@go imex omit
+	}
+	@go imex hand
+}
+`, "log.Log: @go imex omit at status has no effect"),
+			)
+		})
+
 		It(
 			"Should error when the variants of an exported union share no base",
 			func() {
@@ -865,7 +1039,42 @@ ScanConfig struct {
 						"version, opts...)",
 					`return ReadConfig{}, imex.NewErrUnsupportedVersion(`+
 						`"modbus.ReadConfig", version, Latest)`,
-				).ToNotContain("liftFirst").ToBeValidGoSource()
+				).ToNotContain("liftFirst", "Omit:").ToBeValidGoSource()
+			})
+
+			It("Should name the marked fields on the ladder", func() {
+				const live = `
+@go output "core/pkg/service/modbus"
+
+Alert struct {
+	status string {
+		@go imex omit
+	}
+}
+
+ReadConfig struct {
+	key    uuid @key
+	alerts Alert[]
+	rate   int32 {
+		@go imex omit
+	}
+	group  uuid? {
+		@ref on_delete detach
+	}
+	@go imex body
+}
+`
+				chain := strings.TrimPrefix(
+					live, "\n@go output \"core/pkg/service/modbus\"\n",
+				)
+				resp := MustSucceed(p.Generate(chainRequestFor(
+					GinkgoT().TempDir(), "modbus", live, map[int]string{1: chain},
+				)))
+				ExpectContent(
+					resp, "core/pkg/service/modbus/versions/imex.gen.go",
+				).ToContain(
+					`Omit:   []string{"alerts.*.status", "rate"},`,
+				).ToBeValidGoSource()
 			})
 
 			It(

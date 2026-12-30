@@ -695,7 +695,12 @@ describe("log/Base", () => {
     });
 
     it("should pass timestampPrecision to aether state", () => {
-      renderLog({ timestampPrecision: 3 });
+      renderLog({ timestampPrecision: 6 });
+      expect(getAetherInitialState().timestampPrecision).toBe(6);
+    });
+
+    it("should default timestampPrecision to milliseconds", () => {
+      renderLog();
       expect(getAetherInitialState().timestampPrecision).toBe(3);
     });
 
