@@ -598,21 +598,32 @@ export class Series<T extends TelemValue = TelemValue> {
    */
   toStrings(): string[] {
     if (this.dataType.isVariable) {
-      const result: string[] = [];
-      const buf = this.buffer;
-      const byteLen = this.byteLength.valueOf();
-      const view = new DataView(buf);
       const decoder = new TextDecoder();
-      let offset = 0;
-      while (offset + UINT32_SIZE <= byteLen) {
-        const len = view.getUint32(offset, true);
-        offset += UINT32_SIZE;
-        result.push(decoder.decode(new Uint8Array(buf, offset, len)));
-        offset += len;
-      }
-      return result;
+      return this.toBytes().map((sample) => decoder.decode(sample));
     }
     return Array.from(this).map((d) => d.toString());
+  }
+
+  /**
+   * Returns the bytes of each sample of a variable length series, such as STRING or
+   * JSON. The arrays are views of the series, so do not change them.
+   * @throws {Error} if the samples have a fixed length.
+   */
+  toBytes(): Uint8Array[] {
+    if (!this.dataType.isVariable)
+      throw new Error(`cannot read a ${this.dataType.toString()} series as bytes`);
+    const result: Uint8Array[] = [];
+    const buf = this.buffer;
+    const byteLen = this.byteLength.valueOf();
+    const view = new DataView(buf);
+    let offset = 0;
+    while (offset + UINT32_SIZE <= byteLen) {
+      const len = view.getUint32(offset, true);
+      offset += UINT32_SIZE;
+      result.push(new Uint8Array(buf, offset, len));
+      offset += len;
+    }
+    return result;
   }
 
   /**
@@ -1641,6 +1652,11 @@ export class MultiSeries<T extends TelemValue = TelemValue> implements Iterable<
    */
   toStrings(): string[] {
     return this.series.flatMap((s) => s.toStrings());
+  }
+
+  /** Returns the bytes of each sample, as {@link Series.toBytes} does. */
+  toBytes(): Uint8Array[] {
+    return this.series.flatMap((s) => s.toBytes());
   }
 }
 

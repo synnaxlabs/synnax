@@ -9,4 +9,5 @@
 
 export * from "@/json/infer";
 export * from "@/json/json";
+export * from "@/json/slice";
 export * from "@/json/types.gen";
