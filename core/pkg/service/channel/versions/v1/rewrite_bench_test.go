@@ -43,6 +43,38 @@ func BenchmarkRewrite(b *testing.B) {
 	}
 }
 
+// BenchmarkRateCasts rewrites a calculation of lines statements, 100 of which cast a
+// rate to a time span.
+func BenchmarkRateCasts(b *testing.B) {
+	ctx := context.Background()
+	for _, lines := range []int{100, 1_000, 10_000} {
+		b.Run(fmt.Sprintf("lines=%d", lines), func(b *testing.B) {
+			w, src := benchRewrite(ctx, b, lines-100, 0)
+			src.Text = strings.Repeat("_ := i64 ms(10hz)\n", 100) + src.Text
+			for i := range 100 {
+				src.Text = strings.Replace(
+					src.Text,
+					"_ :=",
+					fmt.Sprintf("d%d :=", i),
+					1,
+				)
+			}
+			c := v1.RateCasts{Renames: w.Renames, Ambient: w.Ambient}
+			b.ReportAllocs()
+			b.ResetTimer()
+			for range b.N {
+				res, err := c.RewriteAll(ctx, []v1.Source{src})
+				if err != nil {
+					b.Fatal(err)
+				}
+				if len(res[0].RateCasts) != 100 {
+					b.Fatalf("rewrote %d casts, not 100", len(res[0].RateCasts))
+				}
+			}
+		})
+	}
+}
+
 // benchRewrite returns a rewriter over the rename of Metrics to Metrics_2, and a
 // calculation of lines statements, the first reads of which read Metrics.
 func benchRewrite(
