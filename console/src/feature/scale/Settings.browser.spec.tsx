@@ -120,7 +120,7 @@ describe("Scale.Settings", () => {
       .toBe(1);
   });
 
-  it("should create one scale from a double click", async () => {
+  it("should create one scale when the user saves again during a save", async () => {
     await renderScales();
     await clickAndSettle("Create scale");
     const name = uniqueName("scale");
@@ -131,13 +131,14 @@ describe("Scale.Settings", () => {
     });
     const send = vi.spyOn(client.scales, "create");
     onTestFinished(() => send.mockRestore());
-    fireEvent.change(await screen.findByLabelText("Scale name"), {
-      target: { value: name },
-    });
-    const create = screen.getByRole("button", { name: "Create" });
+    const field = await screen.findByLabelText("Scale name");
+    fireEvent.change(field, { target: { value: name } });
     await act(async () => {
-      fireEvent.click(create);
-      fireEvent.click(create);
+      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+      // The form joins a second save to one that has not started, so let it start.
+      await Promise.resolve();
+      await Promise.resolve();
+      fireEvent.keyDown(field, { key: "Enter" });
     });
     await screen.findByRole("region", { name: `${name} fields` });
     expect(send).toHaveBeenCalledOnce();
