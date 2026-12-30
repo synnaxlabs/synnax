@@ -180,7 +180,7 @@ class Log(BaseModel):
     key: Key = Field(default_factory=uuid4)
     name: str = Field(min_length=1)
     channels: list[ChannelEntry] = Field(default_factory=list)
-    timestamp_precision: int = Field(default=0, ge=0, le=9)
+    timestamp_precision: int = Field(default=3, ge=0, le=9)
     channel_names_hidden: bool = False
     timestamps_hidden: bool = False
     time_zone: telem.TimeZone = "local"

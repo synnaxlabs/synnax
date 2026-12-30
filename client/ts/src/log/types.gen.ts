@@ -121,7 +121,7 @@ const logZSchema = z.object({
   /** channels are the channels displayed in this log. */
   channels: channelEntryZ.array().default(() => []),
   /** timestampPrecision is the precision of displayed timestamps (0-9). */
-  timestampPrecision: zod.uint8.max(9).default(0),
+  timestampPrecision: zod.uint8.max(9).default(3),
   /** channelNamesHidden is true when channel names are hidden. */
   channelNamesHidden: z.boolean().default(false),
   /** timestampsHidden is true when entry timestamps are hidden. */

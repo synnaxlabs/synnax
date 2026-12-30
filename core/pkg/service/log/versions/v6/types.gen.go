@@ -121,6 +121,7 @@ type Log struct {
 
 // SetDefaults sets every field that has a schema default to that default.
 func (l *Log) SetDefaults() {
+	l.TimestampPrecision = 3
 	l.TimeZone = "local"
 }
 

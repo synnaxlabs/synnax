@@ -14,12 +14,6 @@ import { useDispatch } from "react-redux";
 import { Panel } from "@/platform/panel";
 import { Session } from "@/session";
 
-/**
- * The digits after the second that a log made in the Console starts with, so the lines
- * of a channel at up to 1 kHz show different times.
- */
-export const DEFAULT_TIMESTAMP_PRECISION = 3;
-
 export interface UseCreateProps {
   tabKey?: panel.TabKey;
 }
@@ -43,10 +37,5 @@ export const useCreate = ({ tabKey }: UseCreateProps = {}): ((
       }),
   });
   return (params = {}) =>
-    update({
-      name: "Log",
-      timestampPrecision: DEFAULT_TIMESTAMP_PRECISION,
-      ...params,
-      project: params.project ?? getActiveProject(),
-    });
+    update({ name: "Log", ...params, project: params.project ?? getActiveProject() });
 };
