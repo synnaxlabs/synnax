@@ -36,13 +36,9 @@ export interface AxisUnits {
 export const otherUnitsText = ({ others }: Pick<AxisUnits, "others">): string =>
   others.map((u) => `, ${u === "" ? "no unit" : u}`).join("");
 
-/**
- * @param recorded - the unit of the channel of a line.
- * @param units - the unit of the axis.
- * @returns the unit that the line draws in: that of the axis when its channel converts
- * to it, else that of its channel.
- */
-export const lineUnits = (recorded: string, units: string): string =>
+// lineUnits returns the unit that a line draws in: units, that of its axis, when its
+// channel converts to it, else recorded, that of its channel.
+const lineUnits = (recorded: string, units: string): string =>
   recorded === "" ? "" : unit.show(recorded, units).unit;
 
 /** @returns the unit that the line of a channel draws in, on an axis in units. */
@@ -143,14 +139,10 @@ export const pinAxisUnits = (
   units: string,
 ): lineplot.Action[] => (units === "" ? [] : [lineplot.setAxisUnits({ key, units })]);
 
-/**
- * @param from - the unit that the axis draws in.
- * @param to - the unit that it draws in after the edit.
- * @param picked - the unit to store. Empty stores Auto.
- * @returns the edits that change the unit of an axis, with its limits and its rules at
- * the same place on the plot.
- */
-export const changeAxisUnits = (
+// changeAxisUnits returns the edits that change the unit that an axis draws in, with
+// its limits and its rules at the same place on the plot. picked is the unit to store,
+// and is empty for Auto.
+const changeAxisUnits = (
   { axes, rules }: Pick<lineplot.LinePlot, "axes" | "rules">,
   key: lineplot.AxisKey,
   { from, to, picked }: { from: string; to: string; picked: string },
