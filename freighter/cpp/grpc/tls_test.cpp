@@ -269,6 +269,20 @@ TEST(testTLS, caCertWinsOverRootsFileVariable) {
     ASSERT_EQ(res.payload(), EXPECTED);
 }
 
+/// @brief it should return the error of a file that the gRPC variable names and that is
+/// too large, not use the system trust store.
+TEST(testTLS, unreadableRootsFileVariableIsError) {
+    const auto path = (std::filesystem::temp_directory_path() / "large.pem").string();
+    std::ofstream{path};
+    std::filesystem::resize_file(path, x::fs::MAX_READ_SIZE + 1);
+    x::env::set(priv::ROOTS_FILE_ENV, path);
+    const auto [creds, err] = ssl_credentials("");
+    x::env::unset(priv::ROOTS_FILE_ENV);
+    std::filesystem::remove(path);
+    ASSERT_OCCURRED_AS(err, x::fs::READ_ERROR);
+    EXPECT_EQ(creds, nullptr);
+}
+
 /// @brief a CA file that does not exist is an error.
 TEST(testTLS, missingCACertIsError) {
     ASSERT_OCCURRED_AS_P(
