@@ -31,6 +31,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret/grant"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	xnet "github.com/synnaxlabs/x/net"
@@ -365,14 +366,11 @@ var _ = Describe("Cluster scan", func() {
 	) task.Status {
 		GinkgoHelper()
 		key := uuid.New().String()
+		answerTo := tasktestutil.HearAnswers(statusSvc, scanTask)
 		Expect(dt.Exec(ctx, task.Command{
 			Task: scanTask.Key, Type: typ, Key: key, Args: toJSON(args),
 		})).To(Succeed())
-		var stat task.Status
-		Eventually(func(g Gomega) {
-			stat = retrieveTaskStatus(ctx, g, scanTask)
-			g.Expect(stat.Details.Cmd).To(Equal(key))
-		}).WithTimeout(15 * time.Second).Should(Succeed())
+		stat := answerTo(ctx, key)
 		if res != nil && stat.Variant == status.VariantSuccess {
 			Expect(stat.Details.Data.Unmarshal(res)).To(Succeed())
 		}
