@@ -152,7 +152,9 @@ func (s Structs) RewriteAll(ctx context.Context, srcs []Source) ([]Result, error
 }
 
 // rewrite rewrites the text of src. A text that does not parse gets the word struct
-// back.
+// back. A name that the text declares only below its use gets the new name there too,
+// since a v0.62 Core analyzed such a use as the channel, but its program read the
+// symbol. The References of the result are these uses, at their place in the new text.
 func (s Structs) rewrite(ctx context.Context, src Source) (Result, error) {
 	if !strings.Contains(src.Text, HeldStruct) {
 		return Result{Text: src.Text, Parsed: true}, nil
@@ -174,8 +176,9 @@ func (s Structs) rewrite(ctx context.Context, src Source) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	// channels holds the offset of each name that reads the channel.
-	channels := make(set.Set[int])
+	// channels holds the offset of each name that reads the channel, and captured of
+	// each that a later symbol of the text takes.
+	channels, captured := make(set.Set[int]), make(set.Set[int])
 	for i, r := range refs {
 		if len(reads[i]) == 0 {
 			continue
@@ -183,10 +186,14 @@ func (s Structs) rewrite(ctx context.Context, src Source) (Result, error) {
 		if r, err = bind(ctx, base, r, reads[i]); err != nil {
 			return Result{}, err
 		}
-		if r.Binding == symbol.KindChannel {
+		switch {
+		case r.Captured:
+			captured.Add(spans[i].start)
+		case r.Binding == symbol.KindChannel:
 			channels.Add(spans[i].start)
 		}
 	}
+	res := Result{Parsed: true}
 	var b strings.Builder
 	last := 0
 	identifiers(src.Text, w.Config, func(id identifier) {
@@ -199,11 +206,25 @@ func (s Structs) rewrite(ctx context.Context, src Source) (Result, error) {
 			name, _ = id.escape(parser.QuotePath(StructWord))
 		}
 		b.WriteString(src.Text[last:id.start])
+		if captured.Contains(id.start) {
+			line, column := position(b.String(), b.Len())
+			res.References = append(res.References, Reference{
+				Name:     StructWord,
+				NewName:  StructWord,
+				Line:     line,
+				Column:   column,
+				Binding:  symbol.KindChannel,
+				Bound:    true,
+				Captured: true,
+				Kept:     true,
+			})
+		}
 		b.WriteString(name)
 		last = id.end
 	})
 	b.WriteString(src.Text[last:])
-	return Result{Text: b.String(), Parsed: true}, nil
+	res.Text = b.String()
+	return res, nil
 }
 
 // joinDashes returns the config that lexes text as a v0.62 Core read it, with struct

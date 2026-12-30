@@ -163,6 +163,47 @@ var _ = Describe("Structs", func() {
 			"import lib\ny := lib.struct_1() + 'struct'"),
 	)
 
+	// A v0.62 Core ran each of these programs with the value of the variable, which is
+	// 0 above its declaration.
+	DescribeTable("Should read a variable that the text declares below the use",
+		func(ctx SpecContext, src, expected string, line, column int) {
+			res := rewriteAll(ctx, []string{"struct", "out"}, program(src))[0]
+			Expect(res.Text).To(Equal(expected))
+			Expect(res.References).To(HaveExactElements(SatisfyAll(
+				HaveField("Name", "struct"),
+				HaveField("Line", line),
+				HaveField("Column", column),
+				HaveField("Captured", true),
+				HaveField("Kept", true),
+			)))
+		},
+		Entry("in a function",
+			"func f() f64 {\n    x := struct + 1\n    struct := 5.0\n    return x\n}",
+			"func f() f64 {\n    x := struct_1 + 1\n    struct_1 := 5.0\n"+
+				"    return x\n}",
+			2, 9),
+		Entry("in its own value",
+			"func f() f64 {\n    struct := struct * 2\n    return struct\n}",
+			"func f() f64 {\n    struct_1 := struct_1 * 2\n    return struct_1\n}",
+			2, 16),
+	)
+
+	DescribeTable("Should read the channel where no later variable takes the name",
+		func(ctx SpecContext, src, expected string) {
+			res := rewriteAll(ctx, []string{"struct", "out"}, program(src))[0]
+			Expect(res.Text).To(Equal(expected))
+			Expect(res.References).To(BeEmpty())
+		},
+		Entry("in an alias at the top level",
+			"y := struct\nstruct := 1", "y := 'struct'\nstruct_1 := 1"),
+		Entry("above a block that declares it",
+			"func f() f64 {\n    x := struct\n    if true {\n"+
+				"        struct := 1.0\n        x = struct\n    }\n    return x\n}",
+			"func f() f64 {\n    x := 'struct'\n    if true {\n"+
+				"        struct_1 := 1.0\n        x = struct_1\n    }\n"+
+				"    return x\n}"),
+	)
+
 	It("Should skip a new name that a channel holds", func(ctx SpecContext) {
 		res := rewriteAll(ctx, []string{"struct_1"}, program("struct := 1"))[0]
 		Expect(res.Text).To(Equal("struct_2 := 1"))

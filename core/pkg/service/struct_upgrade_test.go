@@ -60,9 +60,11 @@ var _ = Describe("Struct name upgrade", func() {
 			Expect(sourceOf(ctx, n, key)).To(Equal(expected))
 			MustSucceed(l.Arc.CompileProgram(ctx, key))
 		},
-		Entry("for a function with a space before its paren",
-			"func struct (x f32) f32 {\n    return x * 2\n}\nin -> struct() -> out",
-			"func struct_1(x f32) f32 {\n    return x * 2\n}\nin -> struct_1() -> out"),
+		Entry(
+			"for a function with a space before its paren",
+			"func struct () {x f32} f32 {\n    return x * 2\n}\nin -> struct() -> out",
+			"func struct_1() {x f32} f32 {\n    return x * 2\n}\nin -> struct_1() -> out",
+		),
 		Entry("for an input that a call names",
 			"func f(struct f32) {x f32} f32 {\n    return x * struct\n}\n"+
 				"in -> f(struct=2.0) -> out",
@@ -72,8 +74,8 @@ var _ = Describe("Struct name upgrade", func() {
 			"stage struct {\n    1.0 -> out\n}\nin > 1 => struct",
 			"struct_1 := stage {\n    1.0 -> out\n}\nin > 1 => struct_1"),
 		Entry("for a variable that a comment names",
-			"struct := 2 // struct\nin * struct -> out",
-			"struct_1 := 2 // struct\nin * struct_1 -> out"),
+			"struct := f32(2) // struct\nin * struct -> out",
+			"struct_1 := f32(2) // struct\nin * struct_1 -> out"),
 	)
 
 	It("Should put the channel in quotes, and rename a local of the name", func(
@@ -90,13 +92,13 @@ var _ = Describe("Struct name upgrade", func() {
 		)
 		key := storeArcV062(
 			ctx, n,
-			"func f(struct f32) f32 {\n    return struct\n}\nstruct -> f() -> out",
+			"func f() {struct f32} f32 {\n    return struct\n}\nstruct -> f() -> out",
 		)
 		l := open(ctx, n)
 		Expect(namesOf(ctx, n, stored)[stored[0].Key()]).To(Equal("struct"))
 		Expect(expressionOf(ctx, n, stored[2].Key())).To(Equal("return 'struct' * 2"))
 		Expect(sourceOf(ctx, n, key)).To(Equal(
-			"func f(struct_1 f32) f32 {\n    return struct_1\n}\n" +
+			"func f() {struct_1 f32} f32 {\n    return struct_1\n}\n" +
 				"'struct' -> f() -> out",
 		))
 		program := MustSucceed(l.Arc.CompileProgram(ctx, key))
@@ -107,6 +109,28 @@ var _ = Describe("Struct name upgrade", func() {
 			}
 		}
 		Expect(reads).To(ConsistOf(stored[0].Key()))
+	})
+
+	It("Should warn about a use of the channel that a later variable takes", func(
+		ctx SpecContext,
+	) {
+		n := testutil.NewNode(ctx)
+		storeV062(ctx, n, []string{"struct"}, noEdit)
+		key := storeArcV062(
+			ctx, n, "func f() {\n    x := struct + 1\n    struct := f32(5)\n}",
+		)
+		open(ctx, n)
+		Expect(sourceOf(ctx, n, key)).To(Equal(
+			"func f() {\n    x := struct_1 + 1\n    struct_1 := f32(5)\n}",
+		))
+		Expect(statusDescriptions(
+			ctx, n, "Kept a channel name without quotes in text",
+		)).To(ConsistOf(
+			`The text of Arc "text" uses channel "struct" without quotes at line 2, ` +
+				`column 10. The upgrade did not add them, because a symbol that the ` +
+				`text declares later also holds that name. To use the channel, write ` +
+				`'struct' there, or its path when the channel is in a folder.`,
+		))
 	})
 
 	It("Should rename a local of a calculation", func(ctx SpecContext) {
@@ -152,7 +176,7 @@ var _ = Describe("Struct name upgrade", func() {
 				Directory: &folder.Key,
 				Source: arcv4.Source{Variant: arcv4.TextSource{
 					Text: text.Text{Doc: text.Create(
-						"export func struct(x f32) f32 {\n    return x * 2\n}",
+						"export func struct() {x f32} f32 {\n    return x * 2\n}",
 					)},
 				}},
 			}},
@@ -160,7 +184,7 @@ var _ = Describe("Struct name upgrade", func() {
 		l := open(ctx, n)
 		Expect(arcOf(ctx, n, module).Base().Name).To(Equal("struct_1"))
 		Expect(sourceOf(ctx, n, module)).
-			To(Equal("export func struct_1(x f32) f32 {\n    return x * 2\n}"))
+			To(Equal("export func struct_1() {x f32} f32 {\n    return x * 2\n}"))
 		Expect(sourceOf(ctx, n, automation)).To(Equal(
 			"import struct_1.struct_1\nin -> struct_1.struct_1() -> out",
 		))
@@ -188,19 +212,22 @@ var _ = Describe("Struct name upgrade", func() {
 	It("Should rename a function of a graph and its input", func(ctx SpecContext) {
 		n := testutil.NewNode(ctx)
 		key := storeNamedArcV062(ctx, n, "graph", arcv4.Source{
-			Variant: arcv4.GraphSource{Graph: graph.Graph{Functions: ir.Functions{{
-				Key:     "struct",
-				Body:    ir.Body{Raw: "{ return struct }"},
-				Inputs:  types.Params{{Name: "struct", Type: types.F32()}},
-				Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.F32()}},
-			}}}},
+			Variant: arcv4.GraphSource{Graph: graph.Graph{Functions: ir.Functions{
+				{
+					Key:    "f",
+					Body:   ir.Body{Raw: "{ x := struct }"},
+					Inputs: types.Params{{Name: "struct", Type: types.F32()}},
+				},
+				{Key: "struct", Body: ir.Body{Raw: "{ x := 1 }"}},
+			}}},
 		})
 		open(ctx, n)
 		src, ok := arcOf(ctx, n, key).Base().Source.Variant.(arc.TextSource)
 		Expect(ok).To(BeTrue())
 		Expect(src.Text.Materialize().Raw).To(And(
-			ContainSubstring("func struct_1(struct_1 f32)"),
-			ContainSubstring("return struct_1"),
+			ContainSubstring("func f(struct_1 f32)"),
+			ContainSubstring("x := struct_1"),
+			ContainSubstring("func struct_1()"),
 		))
 	})
 

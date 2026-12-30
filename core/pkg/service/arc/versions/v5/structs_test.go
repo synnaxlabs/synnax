@@ -51,10 +51,11 @@ var _ = Describe("RenameInGraph", func() {
 				{Key: name, Inputs: param, Outputs: param},
 				{Key: "other"},
 			},
-			Edges: graph.Edges{{Key: "e", Edge: ir.Edge{
+			Edges: graph.Edges{{
+				Key:    "e",
 				Source: ir.Handle{Node: "struct", Param: name},
 				Target: ir.Handle{Node: "n", Param: name},
-			}}},
+			}},
 			Inputs: map[string]msgpack.EncodedJSON{
 				"struct": {"type": name, name: 1.0, "label": "struct"},
 			},
