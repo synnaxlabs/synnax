@@ -51,6 +51,14 @@ var _ = Describe("AddFlags", func() {
 		Expect(flag.Hidden).To(BeTrue())
 	})
 
+	It("Should say in the insecure help that only TLS is off", func() {
+		cmd := &cobra.Command{}
+		start.AddFlags(cmd)
+		flag := cmd.Flags().Lookup(start.FlagInsecure)
+		Expect(flag).ToNot(BeNil())
+		Expect(flag.Usage).To(HavePrefix("Turn off TLS. Users still log in."))
+	})
+
 	It("Should add the idempotency TTL flag with its default", func() {
 		cmd := &cobra.Command{}
 		start.AddFlags(cmd)
