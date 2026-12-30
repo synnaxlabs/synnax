@@ -154,7 +154,6 @@ const MembersMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => {
           Enable
         </Menu.Item>
       )}
-      <Menu.Divider />
       {/* The Core needs delete on a user to end their sessions. */}
       {single?.disabled === false && canUpdate && canDelete && deletable && (
         <Menu.Item
@@ -165,6 +164,7 @@ const MembersMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => {
           Disable
         </Menu.Item>
       )}
+      <Menu.Divider />
       {users.length > 0 && canDelete && deletable && (
         <ContextMenu.DeleteItem onClick={() => remove(users.map((u) => u.key))} />
       )}
@@ -178,7 +178,7 @@ const menu = Component.renderProp(MembersMenu);
 
 /**
  * Every user, with their role. The menu of the selected users renames them, manages
- * their sign-in, removes their picture, or deletes them.
+ * their sign-in, removes their picture, disables or enables them, or deletes them.
  */
 export const Members = (): ReactElement => {
   const list = Flux.useList((client) => client.users, {
