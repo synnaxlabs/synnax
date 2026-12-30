@@ -18,6 +18,7 @@
 
 @go output "x/go/unit"
 @ts output "x/ts/src/unit"
+@cpp output "x/cpp/unit"
 
 Kind enum {
     pressure               = "pressure"
