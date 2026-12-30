@@ -445,6 +445,85 @@ var _ = Describe("Output", func() {
 		Entry("its primary", "primary", func(b channel.Key) any { return b }, 7.0),
 	)
 
+	// label gives the unit of the new samples of ch the text unit.
+	label := func(ctx SpecContext, ch channel.Channel, unit string) {
+		GinkgoHelper()
+		commit(ctx, func(tx gorp.Tx) error {
+			_, err := svcs.Channel.NewWriter(tx).Apply(ctx, ch.Key(),
+				channel.NewLabelUnitAction(channel.LabelUnitPayload{Unit: unit}))
+			return err
+		})
+		settle(ctx)
+	}
+
+	DescribeTable(
+		"Should follow the corrected unit of an input, while it is live,",
+		func(
+			ctx SpecContext,
+			read func(ctx SpecContext, base channel.Channel) channel.Channel,
+		) {
+			base := virtual(ctx, telem.Float64T)
+			label(ctx, base, "psi")
+			input := read(ctx, base)
+			high := calculate(ctx, "if %s > 50psi { return 1.0 } return 0.0", input)
+			openRequest(ctx, live, high)
+			w := openSource(ctx, []channel.Channel{base})
+			out := openStream(high)
+			w.writeOnce(base, telem.NewSeriesV(100.0))
+			out.expect(high, telem.NewSeriesV(1.0))
+			label(ctx, input, "kPa")
+			w.writeOnce(base, telem.NewSeriesV(100.0))
+			out.expect(high, telem.NewSeriesV(0.0))
+		},
+		Entry("a channel that a device writes",
+			func(_ SpecContext, base channel.Channel) channel.Channel { return base }),
+		Entry("the output of another calculation",
+			func(ctx SpecContext, base channel.Channel) channel.Channel {
+				output := calculate(ctx, "return %s", base)
+				label(ctx, output, "psi")
+				return output
+			}),
+	)
+
+	It("Should follow the corrected unit of a stored input, while it is live", func(
+		ctx SpecContext,
+	) {
+		base := stored(ctx, telem.Float64T)
+		label(ctx, base, "psi")
+		high := calculate(ctx, "if %s > 50psi { return 1.0 } return 0.0", base)
+		openRequest(ctx, live, high)
+		out := openStream(high)
+		storeAt(ctx, base, 1, 100.0)
+		out.expect(high, telem.NewSeriesV(1.0))
+		label(ctx, base, "kPa")
+		storeAt(ctx, base, 2, 100.0)
+		out.expect(high, telem.NewSeriesV(0.0))
+	})
+
+	DescribeTable(
+		"Should keep the state of a calculation, while it is live, when a unit "+
+			"changes nothing in it",
+		func(ctx SpecContext, labels ...string) {
+			base := virtual(ctx, telem.Int64T)
+			peak := calculateWith(ctx, calctestutil.Calculation{
+				Expression: expr("return %s", base),
+				Operations: []calcsvc.Operation{{Variant: calcsvc.MaxOperation{}}},
+			})
+			openRequest(ctx, live, peak)
+			w := openSource(ctx, []channel.Channel{base})
+			out := openStream(peak)
+			w.writeOnce(base, ints(10))
+			out.expect(peak, ints(10))
+			for _, unit := range labels {
+				label(ctx, base, unit)
+			}
+			w.writeOnce(base, ints(5))
+			out.expect(peak, ints(10))
+		},
+		Entry("as the first one of its input", "psi"),
+		Entry("as a corrected one of its input", "psi", "bar"),
+	)
+
 	It("Should follow an edit of its primary between inputs with no stamps", func(
 		ctx SpecContext,
 	) {

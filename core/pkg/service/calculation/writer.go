@@ -411,7 +411,46 @@ func (w Writer) compileAnalyzed(
 	}
 	c.Reads = result.Deps
 	c.Units = channel.KeepUnits(c.Units, c.Reads)
-	return nil
+	c.Units, err = w.settleUnits(ctx, output, *c)
+	return err
+}
+
+// settleUnits returns the units of c, which writes output. It leaves out the entries
+// that ignore the unit of a channel when c computes the same values without all of
+// them.
+func (w Writer) settleUnits(
+	ctx context.Context,
+	output channel.Channel,
+	c Calculation,
+) ([]channel.UnitUse, error) {
+	ignoring, following := c, c
+	following.Units = channel.FollowUnits(c.Units)
+	if len(following.Units) == len(c.Units) {
+		return c.Units, nil
+	}
+	clocks, err := w.svc.Clocks(ctx, w.tx, c.Reads)
+	if err != nil {
+		return nil, err
+	}
+	var mods [2]compiler.Module
+	for i, calc := range [2]Calculation{ignoring, following} {
+		mods[i], err = compiler.CompileIn(ctx, w.tx, compiler.Config{
+			ChannelService: w.channels,
+			Channel:        output,
+			Calculation:    calc,
+			Clocks:         clocks,
+		})
+		switch {
+		case refusesCalculation(err):
+			return c.Units, nil
+		case err != nil:
+			return nil, err
+		}
+	}
+	if !mods[0].SameCode(mods[1]) {
+		return c.Units, nil
+	}
+	return following.Units, nil
 }
 
 // rewrite compiles c, which a heal of a channel path or EditText rewrote in the
@@ -482,16 +521,21 @@ var (
 // unnamed returns err, an error of recompile, as an error that names no channel. An
 // error that names none, such as one of storage or of the context, passes unchanged.
 func unnamed(err error) error {
-	_, diagnosed := errors.AsType[*diagnostics.Diagnostics](err)
 	switch {
 	case errors.Is(err, errCycle):
 		return errRewriteCycle
-	case diagnosed,
-		errors.Is(err, validate.ErrValidation),
-		errors.Is(err, query.ErrNotFound):
+	case refusesCalculation(err):
 		return errRewriteCompile
 	}
 	return err
+}
+
+// refusesCalculation reports whether err says that a calculation does not compile. It
+// is false for an error of storage or of the context.
+func refusesCalculation(err error) bool {
+	_, diagnosed := errors.AsType[*diagnostics.Diagnostics](err)
+	return diagnosed || errors.Is(err, validate.ErrValidation) ||
+		errors.Is(err, query.ErrNotFound)
 }
 
 // checkCycle returns the error of cycleError when a calculation among the channels with

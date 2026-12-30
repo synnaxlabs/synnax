@@ -817,6 +817,65 @@ var _ = Describe("Writer", func() {
 				To(MatchError(ContainSubstring("incompatible dimensions")))
 		})
 
+		DescribeTable("Should follow the first unit of a channel that it read before",
+			func(ctx SpecContext, expression string) {
+				label(ctx, createVirtual(ctx, "tank"), "", "psi", nil)
+				c := MustSucceed(output(ctx, "calc", expression))
+				label(ctx, in, "", "bar", nil)
+				Expect(stored(ctx, c.Key).Units).To(BeEmpty())
+				_, err := output(ctx, "refused", "return in + 5K")
+				Expect(err).To(MatchError(ContainSubstring("incompatible dimensions")))
+			},
+			Entry("in a number with no unit", "return in * 2.0"),
+			Entry("in a comparison with a number with no unit",
+				"if in > 50 { return 1.0 } return 0.0"),
+			Entry("in a sum with a channel with no unit", "return in + other"),
+		)
+
+		DescribeTable("Should ignore the first unit of a channel that changes a number",
+			func(ctx SpecContext, expression string) {
+				label(ctx, createVirtual(ctx, "tank"), "", "psi", nil)
+				c := MustSucceed(output(ctx, "calc", expression))
+				label(ctx, in, "", "bar", nil)
+				Expect(stored(ctx, c.Key).Units).
+					To(ConsistOf(channel.UnitUse{Channel: in.Key(), Unit: ignored}))
+				By("Taking the number that the unit changes out of the expression")
+				Expect(edit(ctx, c.Key, "return in * 3.0")).To(Succeed())
+				Expect(stored(ctx, c.Key).Units).To(BeEmpty())
+			},
+			Entry("in a comparison", "if in > 50psi { return 1.0 } return 0.0"),
+			Entry("in a sum with a number", "return in + 50psi"),
+			Entry("in a sum with a channel", "return in + tank"),
+		)
+
+		It("Should ignore a first unit that converts into the unit of the output", func(
+			ctx SpecContext,
+		) {
+			c := MustSucceed(output(ctx, "out", "return in * 2.0"))
+			var out channel.Channel
+			Expect(channels.NewRetrieve().
+				Where(channel.MatchKeys(c.Output)).
+				Entry(&out).
+				Exec(ctx, node.DB)).To(Succeed())
+			label(ctx, out, "", "psi", nil)
+			label(ctx, in, "", "bar", nil)
+			Expect(stored(ctx, c.Key).Units).
+				To(ConsistOf(channel.UnitUse{Channel: in.Key(), Unit: ignored}))
+		})
+
+		It("Should ignore each first unit while one of them changes a number", func(
+			ctx SpecContext,
+		) {
+			other := createVirtual(ctx, "second")
+			c := MustSucceed(output(ctx, "calc", "return in + 50psi + second * 2.0"))
+			label(ctx, in, "", "bar", nil)
+			label(ctx, other, "", "psi", nil)
+			Expect(stored(ctx, c.Key).Units).To(ConsistOf(
+				channel.UnitUse{Channel: in.Key(), Unit: ignored},
+				channel.UnitUse{Channel: other.Key(), Unit: ignored},
+			))
+		})
+
 		DescribeTable("Should change no calculation",
 			func(ctx SpecContext, old, text string, keep func(gorp.Target) bool) {
 				c := MustSucceed(output(ctx, "calc", "return in * 2.0"))

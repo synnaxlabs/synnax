@@ -11,6 +11,7 @@ package compiler_test
 
 import (
 	"fmt"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -739,6 +740,68 @@ var _ = Describe("HasDerivative", func() {
 			{Variant: calculation.MaxOperation{Window: window}},
 			{Variant: calculation.DerivativeOperation{}},
 		}, true),
+	)
+})
+
+var _ = Describe("CompileIn", func() {
+	// compile compiles expression over in and other, which name their units with uses,
+	// and gives its result to a channel with no unit.
+	var in, other, out channel.Channel
+	BeforeEach(func(ctx SpecContext) {
+		in, other = channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.Float64T,
+			Virtual:  true,
+			Units:    map[channel.UnitKey]string{0: "bar"},
+		}, channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.Float64T,
+			Virtual:  true,
+		}
+		Create(ctx, db, channelSvc, &in)
+		Create(ctx, db, channelSvc, &other)
+		out = MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+			Name:       UniqueChannelName(),
+			DataType:   telem.Float64T,
+			Expression: "return 1.0",
+		}))
+	})
+	compile := func(
+		ctx SpecContext,
+		expression string,
+		uses ...channel.UnitUse,
+	) (compiler.Module, error) {
+		return compiler.CompileIn(ctx, db, compiler.Config{
+			ChannelService: channelSvc,
+			Channel:        out,
+			Calculation: calculation.Calculation{
+				Output:     out.Key(),
+				Expression: expression,
+				Units:      uses,
+			},
+		})
+	}
+
+	It("Should refuse an expression that does not compile", func(ctx SpecContext) {
+		Expect(compile(ctx, "return "+in.Name+" + 5K")).Error().
+			To(MatchError(ContainSubstring("incompatible dimensions")))
+	})
+
+	DescribeTable("Should tell whether a unit changes the code of",
+		func(ctx SpecContext, format string, same bool) {
+			expression := strings.NewReplacer("in", in.Name, "other", other.Name).
+				Replace(format)
+			before := MustSucceed(compile(ctx, expression, channel.UnitUse{
+				Channel: in.Key(),
+				Unit:    channel.UnitKey(telem.UnknownUnit),
+			}))
+			after := MustSucceed(compile(ctx, expression))
+			Expect(before.SameCode(after)).To(Equal(same))
+			Expect(after.SameCode(after)).To(BeTrue())
+		},
+		Entry("a product with a plain number", "return in * 2.0", true),
+		Entry("a sum with a channel with no unit", "return in + other", true),
+		Entry("a sum with a number with a unit", "return in + 50psi", false),
 	)
 })
 

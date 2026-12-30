@@ -12,6 +12,7 @@
 package compiler
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"math"
@@ -124,20 +125,7 @@ func Check(
 	if err != nil {
 		return err
 	}
-	_, err = compileAnalyzed(
-		ctx,
-		snap,
-		cfg,
-		resolver.NewConsistent(
-			resolver.New(
-				cfg.ChannelService,
-				snap,
-				cfg.Channel.Project,
-				cfg.Calculation.Units...,
-			),
-		),
-		result,
-	)
+	_, err = compileAnalyzed(ctx, snap, cfg, consistentSymbols(snap, cfg), result)
 	return err
 }
 
@@ -166,6 +154,37 @@ type Module struct {
 	// stamps time Channel. Each output takes the clock of the series of Primary it came
 	// from. It is zero when Channel has a clock of its own, or none.
 	Primary channel.Key
+}
+
+// SameCode reports whether m and other compute the same values from the same samples.
+// The names of their channels can differ.
+func (m Module) SameCode(other Module) bool { return bytes.Equal(m.WASM, other.WASM) }
+
+// CompileIn compiles the calculation of cfg against snap, as Compile does without its
+// retries.
+func CompileIn(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	cfgs ...Config,
+) (Module, error) {
+	cfg, err := config.New(Config{}, cfgs...)
+	if err != nil {
+		return Module{}, err
+	}
+	return compile(ctx, snap, cfg, consistentSymbols(snap, cfg), nil)
+}
+
+// consistentSymbols returns the resolver of the channels that the calculation of cfg
+// reads through snap.
+func consistentSymbols(snap gorp.Snapshot, cfg Config) arc.SymbolResolver {
+	return resolver.NewConsistent(
+		resolver.New(
+			cfg.ChannelService,
+			snap,
+			cfg.Channel.Project,
+			cfg.Calculation.Units...,
+		),
+	)
 }
 
 // Compile builds a full execution Module for the given calculated channel. The module
