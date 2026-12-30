@@ -58,8 +58,8 @@ export const OPEN_KEYBOARD_COMMAND = "keyboard_settings_open";
 
 const OpenKeyboardCommand = Command.create({
   key: OPEN_KEYBOARD_COMMAND,
-  name: "Change keyboard shortcuts",
-  aliases: ["hotkeys", "keybindings", "remap"],
+  name: "Edit keyboard shortcuts",
+  aliases: ["hotkeys", "keybindings", "change"],
   icon: <Icon.Keyboard.Command />,
   useOnSelect: useOpenKeyboard,
 });
