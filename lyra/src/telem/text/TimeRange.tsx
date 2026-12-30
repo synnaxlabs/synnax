@@ -38,13 +38,13 @@ const formatTime = (
   if (tr.start.equals(TimeStamp.MAX)) return null;
   const today = tr.start.isSameDay(now, displayTimeZone);
   const startFormat = today ? "time" : "dateTime";
-  const startTime = new TimeStamp(tr.start).toString(startFormat, displayTimeZone);
+  const startTime = new TimeStamp(tr.start).toString(startFormat, displayTimeZone, now);
   if (tr.end.equals(TimeStamp.MAX)) {
     const verb = tr.start.beforeEq(now) ? "Started" : "Starts";
     return today ? `${verb} today ${startTime}` : `${verb} ${startTime}`;
   }
   const endFormat = tr.end.span(tr.start) < TimeSpan.DAY ? "time" : "dateTime";
-  const endTime = new TimeStamp(tr.end).toString(endFormat, displayTimeZone);
+  const endTime = new TimeStamp(tr.end).toString(endFormat, displayTimeZone, now);
   return [today ? `Today ${startTime}` : startTime, endTime];
 };
 

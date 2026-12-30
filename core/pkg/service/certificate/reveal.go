@@ -22,6 +22,7 @@ import (
 	xpem "github.com/synnaxlabs/x/encoding/pem"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
 )
 
 // PEM is a certificate chain and its private key, as PEM.
@@ -36,8 +37,10 @@ type PEM struct {
 // It is for Core code that connects with a certificate itself, which must never send
 // the private keys to a client. Reveal reads a file certificate of the Core's rack from
 // its path, and its private key from the Core's secrets folder. It returns
-// query.ErrNotFound when a certificate or the secret of its private key does not exist,
-// and a validation error for a file certificate of another rack.
+// query.ErrNotFound when a certificate or the stored secret of its private key does not
+// exist, and a validation error for a file certificate of another rack. When it cannot
+// read a file, it logs each new cause once, and returns a validation error that is the
+// same for each cause.
 func (s *Service) Reveal(ctx context.Context, snap gorp.Snapshot, keys ...Key) (
 	map[Key]PEM,
 	error,
@@ -89,20 +92,50 @@ func (s *Service) reveal(c Certificate, values map[secret.Key][]byte) (PEM, erro
 		}
 		chain, err := readChainFile(v.Path)
 		if err != nil {
-			return PEM{}, err
+			// Clients read this error in a status, so only the log has the cause.
+			s.logReadFailure(v, v.Path, err)
+			return PEM{}, validate.Errorf(
+				"the Core cannot read a certificate from `%s`. Make sure that the file "+
+					"exists, that the user who runs the Core can read it, and that it "+
+					"is a PEM or DER certificate of at most 1 MiB. The log of the Core "+
+					"gives the cause",
+				v.Path,
+			)
 		}
 		p := PEM{Chain: chain}
 		if v.PrivateKeyFile != nil {
 			if p.PrivateKey, err = s.cfg.Secret.ReadFile(
 				*v.PrivateKeyFile,
 			); err != nil {
-				return PEM{}, err
+				s.logReadFailure(v, *v.PrivateKeyFile, err)
+				return PEM{}, validate.Errorf(
+					"the Core cannot read the private key file `%s`. Make sure that "+
+						"the Core has a secrets folder, that the folder holds the "+
+						"file, and that the user who runs the Core can read it. The "+
+						"log of the Core gives the cause",
+					*v.PrivateKeyFile,
+				)
 			}
 		}
+		s.failures.remove(v.Key)
 		return p, nil
 	default:
 		return PEM{}, errors.Newf("unknown certificate variant %T", v)
 	}
+}
+
+// logReadFailure logs why the Core cannot read file, a file of c. It logs again only
+// when the file or the cause changes, or when a read of c succeeded in between.
+func (s *Service) logReadFailure(c FileCertificate, file string, err error) {
+	if !s.failures.add(c.Key, readFailure{file: file, cause: err.Error()}) {
+		return
+	}
+	s.cfg.L.Warn(
+		"failed to read a file of a certificate",
+		zap.String("name", c.Name),
+		zap.String("file", file),
+		zap.Error(err),
+	)
 }
 
 // maxChainFileSize is the size in bytes of the largest certificate file that Reveal
