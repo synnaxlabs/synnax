@@ -116,7 +116,7 @@ func (s *Service) writeSlots(
 		case PlainWriteTarget:
 			prefix := channel.EscapeName(b.Name) + "_" + channel.EscapeName(t.Topic)
 			ofTarget, err := s.writes.writes.Slots(ctx, snap, []write.SlotWrite{{
-				Write:    writeOf(i, t),
+				Write:    write.ToTopic(i, t.Topic, t.ICD, t.Message),
 				Keys:     []string{"targets", t.Key, "message"},
 				Prefix:   prefix,
 				Disabled: t.Disabled,

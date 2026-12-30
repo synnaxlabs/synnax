@@ -85,7 +85,7 @@ func (w SlotWrite) slots(msg icd.Message) []config.Slot {
 		accepts := lo.Filter(codec.ChannelTypes(), func(dt telem.DataType, _ int) bool {
 			return codec.Encodes(f.kind, dt, f.scaled)
 		})
-		dataType := f.dataType()
+		dataType := codec.DefaultType(f.kind, f.scaled)
 		if bound.DataType != nil && slices.Contains(accepts, *bound.DataType) {
 			dataType = *bound.DataType
 		}

@@ -217,6 +217,24 @@ func requestOf(key icd.Key, wm icd.WriteMessage) write.Write {
 	}
 }
 
+var _ = Describe("ToTopic", func() {
+	message := icd.WriteMessage{Message: uuid.New()}
+
+	It("Should return the write of a target at its place in the config", func() {
+		key := uuid.New()
+		Expect(write.ToTopic(2, "plant/x", key, message)).To(Equal(write.Write{
+			Path:    []string{"targets", "2", "message"},
+			Name:    "target plant/x",
+			ICD:     key,
+			Message: message,
+		}))
+	})
+
+	It("Should give no name to the write of a target with no topic", func() {
+		Expect(write.ToTopic(0, "", uuid.New(), message).Name).To(BeEmpty())
+	})
+})
+
 var _ = Describe("Resolver", func() {
 	var (
 		resolver write.Resolver

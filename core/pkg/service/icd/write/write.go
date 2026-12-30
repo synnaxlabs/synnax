@@ -26,20 +26,6 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// defaultDataTypes holds the data type of the command channel that a client creates for
-// an unscaled field of each kind, when the binding of the field names none.
-var defaultDataTypes = map[payload.Kind]telem.DataType{
-	payload.KindFloat:     telem.Float64T,
-	payload.KindInteger:   telem.Int64T,
-	payload.KindUnsigned:  telem.Uint64T,
-	payload.KindBoolean:   telem.Uint8T,
-	payload.KindString:    telem.StringT,
-	payload.KindTimestamp: telem.TimestampT,
-	payload.KindJSON:      telem.JSONT,
-	payload.KindUUID:      telem.UUIDT,
-	payload.KindBytes:     telem.BytesT,
-}
-
 // encoder encodes the payloads of one message, in any format.
 type encoder interface {
 	Encode(dst []byte, samples [][]byte) ([]byte, error)
@@ -361,7 +347,10 @@ func bind(
 			dt, found := dataTypes[v.Channel]
 			// The encoder refuses a binding to a field that does not exist.
 			if !found && ok {
-				dt = lo.FromPtrOr(v.DataType, fields[i].dataType())
+				dt = lo.FromPtrOr(
+					v.DataType,
+					codec.DefaultType(fields[i].kind, fields[i].scaled),
+				)
 			}
 			bindings = append(bindings, codec.Binding{Field: key, DataType: dt})
 		case icd.ValueWriteBinding:
@@ -422,16 +411,6 @@ func newField(b icd.BaseField, k payload.Kind) field {
 		kind:   k,
 		scaled: b.Scale != 1 || b.Offset != 0,
 	}
-}
-
-// dataType returns the data type of the command channel that a client creates for f
-// when its binding names none. A scaled field takes float64, because the codec writes a
-// scaled field only from a float channel.
-func (f field) dataType() telem.DataType {
-	if f.scaled {
-		return telem.Float64T
-	}
-	return defaultDataTypes[f.kind]
 }
 
 // unsent returns the validation error of a write of msg that puts no field on a

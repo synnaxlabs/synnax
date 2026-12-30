@@ -43,8 +43,6 @@ type step struct {
 	change  change
 }
 
-var floatTypes = config.FloatTypes()
-
 // Plan returns the slots of t, each with the name of the channel that the next Apply
 // makes for it as snap sees it, or no name when the slot keeps what it has.
 func (s *Service) Plan(
@@ -335,13 +333,13 @@ func rawSlot(st *step, input channel.Channel) bool {
 	}
 	st.slot.Name = strings.TrimSuffix(input.Name, "_scaled") + "_raw"
 	st.slot.Virtual = input.Virtual
-	st.slot.Accepts = floatTypes
+	st.slot.Accepts = config.FloatTypes()
 	// Volts need the fraction that an integer drops.
 	st.slot.DataType = telem.Float64T
-	if slices.Contains(floatTypes, input.DataType) {
+	if slices.Contains(st.slot.Accepts, input.DataType) {
 		st.slot.DataType = input.DataType
 	} else {
-		st.slot.Accepts = append(slices.Clone(floatTypes), input.DataType)
+		st.slot.Accepts = append(st.slot.Accepts, input.DataType)
 	}
 	return true
 }

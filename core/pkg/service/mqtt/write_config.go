@@ -11,7 +11,6 @@ package mqtt
 
 import (
 	"context"
-	"strconv"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
@@ -143,21 +142,8 @@ func writesOf(cfg *WriteConfig) []write.Write {
 	var writes []write.Write
 	for i, tg := range cfg.Targets {
 		if t, ok := tg.Variant.(PlainWriteTarget); ok && !t.Disabled {
-			writes = append(writes, writeOf(i, t))
+			writes = append(writes, write.ToTopic(i, t.Topic, t.ICD, t.Message))
 		}
 	}
 	return writes
-}
-
-// writeOf returns the write of t, the plain target at i of a config.
-func writeOf(i int, t PlainWriteTarget) write.Write {
-	w := write.Write{
-		Path:    []string{"targets", strconv.Itoa(i), "message"},
-		ICD:     t.ICD,
-		Message: t.Message,
-	}
-	if t.Topic != "" {
-		w.Name = "target " + t.Topic
-	}
-	return w
 }

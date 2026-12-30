@@ -10,6 +10,7 @@
 package codec
 
 import (
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -23,6 +24,36 @@ func ChannelTypes() []telem.DataType {
 		telem.Uint64T, telem.Uint32T, telem.Uint16T, telem.Uint8T,
 		telem.BooleanT, telem.TimestampT, telem.UUIDT,
 		telem.StringT, telem.JSONT, telem.BytesT,
+	}
+}
+
+// DefaultType returns the data type of a new channel of a message field of kind k. A
+// scaled field takes float64, because it converts to and from floats only.
+func DefaultType(k payload.Kind, scaled bool) telem.DataType {
+	if scaled {
+		return telem.Float64T
+	}
+	switch k {
+	case payload.KindFloat:
+		return telem.Float64T
+	case payload.KindInteger:
+		return telem.Int64T
+	case payload.KindUnsigned:
+		return telem.Uint64T
+	case payload.KindBoolean:
+		return telem.Uint8T
+	case payload.KindTimestamp:
+		return telem.TimestampT
+	case payload.KindUUID:
+		return telem.UUIDT
+	case payload.KindString:
+		return telem.StringT
+	case payload.KindJSON:
+		return telem.JSONT
+	case payload.KindBytes:
+		return telem.BytesT
+	default:
+		panic(errors.Newf("codec: unknown kind %s", k))
 	}
 }
 

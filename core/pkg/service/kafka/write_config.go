@@ -11,7 +11,6 @@ package kafka
 
 import (
 	"context"
-	"strconv"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
@@ -138,21 +137,8 @@ func writesOf(cfg *WriteConfig) []write.Write {
 	var writes []write.Write
 	for i, t := range cfg.Targets {
 		if !t.Disabled {
-			writes = append(writes, writeOf(i, t))
+			writes = append(writes, write.ToTopic(i, t.Topic, t.ICD, t.Message))
 		}
 	}
 	return writes
-}
-
-// writeOf returns the write of t, the target at i of a config.
-func writeOf(i int, t WriteTarget) write.Write {
-	w := write.Write{
-		Path:    []string{"targets", strconv.Itoa(i), "message"},
-		ICD:     t.ICD,
-		Message: t.Message,
-	}
-	if t.Topic != "" {
-		w.Name = "target " + t.Topic
-	}
-	return w
 }

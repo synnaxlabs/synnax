@@ -88,7 +88,7 @@ func (s *Service) writeSlots(
 	return s.writes.writes.Slots(
 		ctx, snap, lo.Map(cfg.Targets, func(t WriteTarget, i int) write.SlotWrite {
 			return write.SlotWrite{
-				Write:    writeOf(i, t),
+				Write:    write.ToTopic(i, t.Topic, t.ICD, t.Message),
 				Keys:     []string{"targets", t.Key, "message"},
 				Prefix:   prefix(t.Topic, t.RecordKey),
 				Disabled: t.Disabled,

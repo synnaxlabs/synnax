@@ -21,8 +21,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd/codec"
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
-	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -151,7 +149,7 @@ func (rd SlotRead) slots(
 // slot returns the slot of b, a binding of message i, with what b and its field alone
 // decide.
 func (rd SlotRead) slot(i int, b boundField, msg icd.Message) config.Slot {
-	accepts, dataType := b.accepts(), defaultType(b.field)
+	accepts, dataType := b.accepts(), codec.DefaultType(b.field.kind, b.field.scaled)
 	if len(accepts) == 0 {
 		// The check of the deploy refuses a scale that the field cannot take.
 		b.binding.Scale = nil
@@ -244,37 +242,9 @@ func stores(
 		if ch, ok := channels[b.binding.Channel]; ok {
 			return !ch.Virtual
 		}
-		return b.binding.Scale != nil || !defaultType(b.field).IsVariable()
+		return b.binding.Scale != nil ||
+			!codec.DefaultType(b.field.kind, b.field.scaled).IsVariable()
 	})
-}
-
-// defaultType returns the data type of a new channel of f, read with no scale.
-func defaultType(f field) telem.DataType {
-	if f.scaled {
-		return telem.Float64T
-	}
-	switch f.kind {
-	case payload.KindFloat:
-		return telem.Float64T
-	case payload.KindInteger:
-		return telem.Int64T
-	case payload.KindUnsigned:
-		return telem.Uint64T
-	case payload.KindBoolean:
-		return telem.Uint8T
-	case payload.KindTimestamp:
-		return telem.TimestampT
-	case payload.KindUUID:
-		return telem.UUIDT
-	case payload.KindString:
-		return telem.StringT
-	case payload.KindJSON:
-		return telem.JSONT
-	case payload.KindBytes:
-		return telem.BytesT
-	default:
-		panic(errors.Newf("read: unknown kind %s", f.kind))
-	}
 }
 
 // kindOf returns what tells msg from the other messages of its ICD: the name of the

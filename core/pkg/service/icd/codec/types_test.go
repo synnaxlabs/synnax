@@ -40,6 +40,30 @@ var _ = Describe("Types", func() {
 	})
 
 	DescribeTable(
+		"DefaultType",
+		func(k payload.Kind, scaled bool, expected telem.DataType) {
+			Expect(codec.DefaultType(k, scaled)).To(Equal(expected))
+			Expect(codec.Converts(k, expected, scaled)).To(BeTrue())
+			Expect(codec.Encodes(k, expected, scaled)).To(BeTrue())
+		},
+		Entry("a float", payload.KindFloat, false, telem.Float64T),
+		Entry("an integer", payload.KindInteger, false, telem.Int64T),
+		Entry("an unsigned integer", payload.KindUnsigned, false, telem.Uint64T),
+		Entry("a boolean", payload.KindBoolean, false, telem.Uint8T),
+		Entry("a timestamp", payload.KindTimestamp, false, telem.TimestampT),
+		Entry("a UUID", payload.KindUUID, false, telem.UUIDT),
+		Entry("text", payload.KindString, false, telem.StringT),
+		Entry("JSON", payload.KindJSON, false, telem.JSONT),
+		Entry("bytes", payload.KindBytes, false, telem.BytesT),
+		Entry("a scaled integer", payload.KindInteger, true, telem.Float64T),
+	)
+
+	It("Should panic on the default type of a kind that does not exist", func() {
+		Expect(func() { codec.DefaultType("shape", false) }).
+			To(PanicWith(MatchError(ContainSubstring("unknown kind shape"))))
+	})
+
+	DescribeTable(
 		"Encodes",
 		func(k payload.Kind, dt telem.DataType, scaled, encodes bool) {
 			Expect(codec.Encodes(k, dt, scaled)).To(Equal(encodes))
