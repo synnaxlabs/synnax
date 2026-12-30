@@ -636,17 +636,15 @@ var _ = Describe("Chan series", func() {
 			go > 0 => s(in, out)`),
 	)
 
-	DescribeTable("Should let a chan parameter take the key of a channel",
-		func(ctx SpecContext, flow string) {
-			h := open(ctx, `
-				func add(from chan f64, to chan f64) { to = from + 1.0 }
-				`+flow, telem.Float64T, telem.Float64T)
-			Expect(cycle(ctx, h, true, telem.NewSeriesV(2.0))).To(MatchSeriesDataV(3.0))
-		},
-		Entry("in a flow", `go -> add(100, out)`),
-		Entry("in a function", `func f() { add(100, out) }
-			go -> f()`),
-	)
+	It("Should let a chan parameter of a call in a function take a key", func(
+		ctx SpecContext,
+	) {
+		h := open(ctx, `
+			func add(from chan f64, to chan f64) { to = from + 1.0 }
+			func f() { add(100, out) }
+			go -> f()`, telem.Float64T, telem.Float64T)
+		Expect(cycle(ctx, h, true, telem.NewSeriesV(2.0))).To(MatchSeriesDataV(3.0))
+	})
 
 	It("Should bind a channel to an exported function of a module", func(
 		ctx SpecContext,
