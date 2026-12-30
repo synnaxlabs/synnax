@@ -978,7 +978,7 @@ func (s *session) SubscribeMultiple(
 
 // subscribe returns a token for call, which subscribes the client to filters.
 func (s *session) subscribe(filters []string, call func() paho.Token) paho.Token {
-	d := &subscribeDelivery{delivery: delivery{done: make(chan struct{})}}
+	d := &subscribeDelivery{done: make(chan struct{})}
 	// The client stays connected after it refuses an invalid filter.
 	if err := (&packets.SubscribePacket{Topics: filters}).Validate(); err != nil {
 		d.err = err
