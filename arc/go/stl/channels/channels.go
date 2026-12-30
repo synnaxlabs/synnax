@@ -57,9 +57,11 @@ func NewSymbols() []*symbol.Symbol {
 	return []*symbol.Symbol{
 		mod,
 		{
-			Name: "on",
-			Kind: symbol.KindFunction,
-			Exec: symbol.ExecFlow,
+			Name:     "on",
+			Kind:     symbol.KindFunction,
+			Exec:     symbol.ExecFlow,
+			Internal: true,
+			Instead:  "write the name of the channel at the start of the flow",
 			Type: types.Function(types.FunctionProperties{
 				Outputs: types.Params{
 					{Name: ir.DefaultOutputParam, Type: types.Variable("T", nil)},
@@ -71,9 +73,11 @@ func NewSymbols() []*symbol.Symbol {
 			Trigger: symbol.TriggerOnly,
 		},
 		{
-			Name: "write",
-			Kind: symbol.KindFunction,
-			Exec: symbol.ExecFlow,
+			Name:     "write",
+			Kind:     symbol.KindFunction,
+			Exec:     symbol.ExecFlow,
+			Internal: true,
+			Instead:  "write the name of the channel at the end of the flow",
 			Type: types.Function(types.FunctionProperties{
 				Inputs: types.Params{
 					{Name: ir.DefaultInputParam, Type: types.Variable("T", nil)},

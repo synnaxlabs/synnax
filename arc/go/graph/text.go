@@ -32,18 +32,27 @@ import (
 var ErrNoText = errors.New("graph has no text form")
 
 // ToText returns Arc text whose program, compiled against root, writes the values that
-// the program of g writes. root must resolve the channels that the nodes of g name. The
+// the program of g writes. nodes holds the nodes of the program of g, which give the
+// types of its comparisons. root must resolve the channels that the nodes of g name.
+// The
 // text leaves out each node with no edges that reads a channel, holds a constant, or
 // writes a channel. A constant that an edge carries into a param other than the trigger
 // becomes a value of that param, a comparison of a constant with a node turns around,
-// and a not becomes a call of a function that the text declares, so the programs then
-// differ. ToText returns an error that wraps ErrNoText and names each node and function
+// and a comparison and a not become calls of functions that the text declares, so the
+// programs then differ. ToText returns an error that wraps ErrNoText and names each
+// node and function
 // with no text form. It returns a lookup error of root that is not about a missing
 // symbol as it is.
-func ToText(ctx context.Context, g Graph, root *symbol.Symbol) (string, error) {
+func ToText(
+	ctx context.Context,
+	g Graph,
+	nodes ir.Nodes,
+	root *symbol.Symbol,
+) (string, error) {
 	w := textWriter{
 		ctx:     ctx,
 		g:       g,
+		typed:   nodes,
 		root:    root,
 		nodes:   make(map[string]*textNode, len(g.Nodes)),
 		imports: make(set.Set[string]),
@@ -96,8 +105,10 @@ type textNode struct {
 }
 
 type textWriter struct {
-	ctx       context.Context
-	g         Graph
+	ctx context.Context
+	g   Graph
+	// typed holds the nodes of the program of g.
+	typed     ir.Nodes
 	root      *symbol.Symbol
 	nodes     map[string]*textNode
 	imports   set.Set[string]
@@ -207,6 +218,7 @@ func (w *textWriter) resolveNodes() {
 	}
 	w.turnComparisons()
 	w.inlineConstants()
+	w.declareComparisons()
 }
 
 // turned maps each comparison to the one that gives the same result when its inputs
@@ -231,6 +243,64 @@ func (w *textWriter) turnComparisons() {
 				n.in[i].Target.Param = ir.LHSInputParam
 			}
 		}
+	}
+}
+
+// signs maps each comparison to its operator.
+var signs = map[string]string{
+	"ge": ">=", "gt": ">", "le": "<=", "lt": "<", "eq": "==", "ne": "!=",
+}
+
+// declareComparisons makes each comparison a call of a function that the text declares
+// for its operator and type. An operator in the flow would read only the newest sample
+// of a batch, where the node compares each sample.
+func (w *textWriter) declareComparisons() {
+	names := make(map[string]string)
+	for _, key := range w.order() {
+		n := w.nodes[key]
+		sign, ok := signs[n.name]
+		if !ok || w.isFunction(n.name) {
+			continue
+		}
+		var typ string
+		if node, found := w.typed.Find(key); found {
+			if p, has := node.Inputs.Get(ir.LHSInputParam); has {
+				typ = p.Type.String()
+			}
+		}
+		if typ == "" {
+			w.failf("node %s (%s) has no type", n.key, n.name)
+			continue
+		}
+		base := n.name + "_" + typ
+		name, ok := names[base]
+		if !ok {
+			name = w.freeName(base)
+			names[base] = name
+			w.functions = append(w.functions, fmt.Sprintf(
+				"func %s(b %s) {a %s} bool {\n\treturn a %s b\n}",
+				name, typ, typ, sign,
+			))
+		}
+		n.name = name
+	}
+}
+
+// freeName returns base, or base with a number at its end, that names no function of
+// the graph and no symbol of root.
+func (w *textWriter) freeName(base string) string {
+	name := base
+	for i := 1; ; i++ {
+		if !w.isFunction(name) {
+			_, err := w.root.Resolve(w.ctx, name)
+			if err != nil {
+				if !missing(err) && w.err == nil {
+					w.err = err
+				}
+				return name
+			}
+		}
+		name = fmt.Sprintf("%s_%d", base, i)
 	}
 }
 

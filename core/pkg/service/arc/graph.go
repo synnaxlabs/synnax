@@ -48,18 +48,21 @@ func (s *Service) ConvertGraph(ctx context.Context, tx gorp.Tx, a *Arc) error {
 			r, standardSymbols(), symbol.WithChannelNamesHidden(true),
 		)
 	}
-	raw, textErr := graph.ToText(ctx, src.Graph, newRoot())
-	_, graphErr := arc.CompileGraph(ctx, src.Graph, newRoot())
+	prog, err := arc.CompileGraph(ctx, src.Graph, newRoot())
 	if r.err != nil {
 		return r.err
 	}
-	if graphErr != nil {
-		return errors.Wrap(ErrGraphCompile, graphErr.Error())
+	if err != nil {
+		return errors.Wrap(ErrGraphCompile, err.Error())
 	}
-	if textErr != nil {
-		return textErr
+	raw, err := graph.ToText(ctx, src.Graph, prog.Nodes, newRoot())
+	if r.err != nil {
+		return r.err
 	}
-	_, err := arc.CompileText(ctx, arc.Text{Raw: raw}, newRoot())
+	if err != nil {
+		return err
+	}
+	_, err = arc.CompileText(ctx, arc.Text{Raw: raw}, newRoot())
 	if r.err != nil {
 		return r.err
 	}
