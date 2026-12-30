@@ -14,7 +14,7 @@ import {
   type UnaryClient,
   viaTLSProxy,
 } from "@synnaxlabs/freighter";
-import { errors, url, zod } from "@synnaxlabs/x";
+import { errors, sync, url, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { apiKey } from "@/auth/apikey";
@@ -346,6 +346,9 @@ export class Client {
   private authState: AuthState = { authenticated: false };
   authenticating: Promise<Error | null> | undefined;
   private generation = 0;
+  // held for a whole rotation, so that a second one never sends a token that the first
+  // one replaces
+  private readonly rotation = sync.createMutex({});
   // the key of the session this client opened with credentials; a resumed session
   // belongs to whoever saved its token or cookie
   private ownedSession?: string;
@@ -496,7 +499,7 @@ export class Client {
    * Gives the API key that the client logged in with a new secret. The session stays
    * open, and later logins use the new token. The old token logs in until the new
    * token does. The key lasts as long as it did before, at most the Core's lifetime
-   * limit.
+   * limit. Waits for a rotation that already runs.
    * @param save - Stores the new token, before the client uses it. When it fails, later
    * logins keep the old token, and rotateAPIKey throws its error.
    * @throws {ValidationError} when the client did not log in with an API key, or when
@@ -509,16 +512,18 @@ export class Client {
         "cannot rotate an API key that the client loads; rotate it where it is stored",
       );
     const generation = this.generation;
-    const rotated = await this.client.send(
-      API_KEY_ROTATE_ENDPOINT,
-      { token: this.apiKey ?? "" },
-      rotateAPIKeyReqZ,
-      rotateAPIKeyResZ,
-    );
-    await save?.(rotated.token);
-    // a logout or new credentials during the request forgot the old key
-    if (generation === this.generation) this.apiKey = rotated.token;
-    return rotated;
+    return await this.rotation.runExclusive(async () => {
+      const rotated = await this.client.send(
+        API_KEY_ROTATE_ENDPOINT,
+        { token: this.apiKey ?? "" },
+        rotateAPIKeyReqZ,
+        rotateAPIKeyResZ,
+      );
+      await save?.(rotated.token);
+      // a logout or new credentials during the request forgot the old key
+      if (generation === this.generation) this.apiKey = rotated.token;
+      return rotated;
+    });
   }
 
   /**
