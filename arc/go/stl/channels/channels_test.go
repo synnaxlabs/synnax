@@ -2098,6 +2098,7 @@ var _ = Describe("Channel", func() {
 					upstream := progState.Node("upstream")
 					// cycle sends each of series and returns what the cycle writes.
 					cycle := func(now telem.TimeStamp, series ...telem.Series) telem.Frame[uint32] {
+						GinkgoHelper()
 						data := make([][]byte, len(series))
 						stamps := make([]telem.TimeStamp, len(series))
 						for i, s := range series {

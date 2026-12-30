@@ -356,6 +356,8 @@ class Write : public runtime::node::Node {
     std::optional<x::telem::DataType> element;
     /// @brief views each sample of an input that carries series.
     std::vector<std::string_view> samples;
+    /// @brief the bytes of the elements of every series of the cycle.
+    std::string elements;
 
     /// @brief buffers data for the channel of k. The elements of a series have no time
     /// of their own, so they get stamps as the writes of a function body do.
@@ -367,14 +369,17 @@ class Write : public runtime::node::Node {
         if (!this->element.has_value())
             return this->channels->write_value(k, data, time);
         data->view_samples(this->samples);
+        // One write converts all of the elements or none.
+        this->elements.clear();
         for (const auto sample: this->samples)
-            if (!sample.empty())
-                this->channels->write_value(
-                    k,
-                    x::mem::make_local_shared<x::telem::Series>(
-                        series::unpack(*this->element, sample)
-                    )
-                );
+            this->elements.append(sample);
+        if (this->elements.empty()) return x::errors::NIL;
+        this->channels->write_value(
+            k,
+            x::mem::make_local_shared<x::telem::Series>(
+                series::unpack(*this->element, this->elements)
+            )
+        );
         return this->channels->take_write_error();
     }
 

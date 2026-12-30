@@ -525,6 +525,8 @@ type sink struct {
 	// element is the data type of the elements when the input carries series, else
 	// empty.
 	element telem.DataType
+	// elements holds the elements of every series of the cycle. It is reused.
+	elements []byte
 }
 
 // write buffers data for the channel of key. The elements of a series have no time of
@@ -533,11 +535,15 @@ func (s *sink) write(key uint32, data, time telem.Series) error {
 	if s.element == "" {
 		return s.state.writeChannel(key, data, time)
 	}
+	// One write converts all of the elements or none.
+	s.elements = s.elements[:0]
 	for sample := range data.Samples() {
-		if len(sample) > 0 {
-			s.state.writeValue(key, telem.Series{DataType: s.element, Data: sample})
-		}
+		s.elements = append(s.elements, sample...)
 	}
+	if len(s.elements) == 0 {
+		return nil
+	}
+	s.state.writeValue(key, telem.Series{DataType: s.element, Data: s.elements})
 	return s.state.TakeWriteError()
 }
 

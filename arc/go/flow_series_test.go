@@ -134,6 +134,17 @@ var _ = Describe("Series in a flow", func() {
 			func routed() {v f64} (o series f64) { o = [v] }
 			stage main() { x -> out }
 			x -> routed() -> {o: main()}`, "a series f64 cannot be a condition"),
+		Entry("a channel of another element type", `
+			func names() {v f64} series str { return ["a"] }
+			x -> names() -> out`,
+			"func names output type series str does not match channel out value "+
+				"type f64"),
+		Entry("a variable", `
+			sequence main() {
+				held := 0.0
+				x -> pair() -> held
+			}
+			x > 0.0 => main()`, "series f64"),
 		Entry("the end of a step", `
 			sequence main() {
 				x -> pair()
@@ -160,6 +171,18 @@ var _ = Describe("Series in a flow", func() {
 		fr, changed := h.Flush()
 		Expect(changed).To(BeTrue())
 		Expect(readAll[float32](fr, 200)).To(Equal([]float32{1, 1.5, 2, 2.5}))
+	})
+
+	It("Should write no element of a cycle when one does not convert", func(
+		ctx SpecContext,
+	) {
+		h := newFlowHarness(
+			ctx, prelude+`x -> pair() -> out`, telem.Float64T, telem.Int32T,
+		)
+		defer h.Close(ctx)
+		h.Step(ctx, 100, telem.NewSeriesV(1.0, 1e20))
+		_, changed := h.Flush()
+		Expect(changed).To(BeFalse())
 	})
 
 	It("Should run a flow that ends with a series", func(ctx SpecContext) {

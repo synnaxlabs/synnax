@@ -129,7 +129,8 @@ tank_pt -> window() -> peak() -> tank_pt_peak
 - Each function gets its own series. Writing to an item does not change the series of a
   different function.
 - A channel gets each item of a series, 1 ns apart: `window() -> tank_pt_history`. An
-  empty series writes nothing.
+  empty series writes nothing. Give the channel its own index, unless each channel of
+  the index gets the same number of samples.
 - A series is not a condition: `window() => vent()` fails with
   `invalid flow connection: a series f64 cannot be a condition`.
 
