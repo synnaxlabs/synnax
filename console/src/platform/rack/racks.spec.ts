@@ -170,6 +170,13 @@ describe("getBlockedReason", () => {
     });
   });
 
+  it("should not block a task that the Core runs itself on a Driver", () => {
+    const args = { integration: "link", name: "Linked Core" } as const;
+    const racks = [createRackWithStatus("disabled", false)];
+    expect(Rack.getBlockedReason(racks, args)).toBeNull();
+    expect(Rack.getBlockedReason(racks, { ...args, rack: 1 })).toBeNull();
+  });
+
   describe("for an integration that some platforms cannot run", () => {
     it("should name the platform when no rack runs CAN", () => {
       const racks = [createRack(1, ["opc"], true)];
