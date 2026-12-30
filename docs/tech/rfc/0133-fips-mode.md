@@ -238,7 +238,8 @@ reaches a Core through the webview's TLS unless the Core uses `cnsa2`
 which does not run in FIPS mode.
 
 - **Module**: Every Console build uses the OpenSSL FIPS provider 3.5.9 of phase 17 in
-  both modes and drops aws-lc-rs. TLS goes through `rustls-openssl`. The SHA-512 and
+  both modes and drops aws-lc-rs. TLS goes through `rustls-openssl`, which has no ML-DSA
+  certificates, so `console/src-tauri/src/crypto.rs` adds them. The SHA-512 and
   ML-DSA-87 check of update statements (`console/src-tauri/src/release/statement.rs`)
   moves to the `openssl` crate, since the module has both. NIST tested the module on
   Windows, macOS, Ubuntu, and Debian. On other Linux, Red Hat included, the Console logs
@@ -265,7 +266,7 @@ which does not run in FIPS mode.
   direct connection. Phase 30 measures streaming through the proxy, with analytics
   running, against a direct connection before it merges.
 - **Proxy modes**: Today the proxy has one connector, for `cnsa2`
-  (`tls_proxy::provider`). The request path gets the mode,
+  (`crypto::cnsa2_provider`). The request path gets the mode,
   `/<secret>/<mode>/<host>/<port>/<path>`, and the proxy builds a second connector with
   the module's default groups and suites. The mode is part of `Target`. Today a webview
   connection holds one upstream and replaces it when the target changes
