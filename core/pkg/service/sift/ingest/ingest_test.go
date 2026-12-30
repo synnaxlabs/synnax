@@ -695,7 +695,7 @@ var _ = Describe("Engine", func() {
 			var ch channel.Channel
 			BeforeEach(func(ctx SpecContext) {
 				ch = channel.Channel{
-					Name:     UniqueChannelName(),
+					Name:     "units_" + uuid.New().String()[:8],
 					DataType: telem.Float64T,
 					Units:    map[channel.UnitKey]string{channel.UnlabeledUnit: "kPa"},
 				}
@@ -796,7 +796,7 @@ var _ = Describe("Engine", func() {
 			It("Should send a whole-number channel with converted samples as decimals",
 				func(ctx SpecContext) {
 					count := channel.Channel{
-						Name:     UniqueChannelName(),
+						Name:     "units_" + uuid.New().String()[:8],
 						DataType: telem.Int32T,
 						Units: map[channel.UnitKey]string{
 							channel.UnlabeledUnit: "m",
