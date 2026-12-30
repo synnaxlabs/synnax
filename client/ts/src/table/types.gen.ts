@@ -310,6 +310,12 @@ const cellZSchema = z.object({
    * cell, so it has no place.
    */
   align: zod.nullToUndefined(spatial.locationXYZ),
+  /**
+   * merge is the same for each cell of a merged cell. The cells that share it show as
+   * one cell when they fill a rectangle and only the first one has content. Else each
+   * one shows on its own.
+   */
+  merge: zod.nullToUndefined(z.string().min(1, "Merge is required")),
 });
 type CellZSchema = typeof cellZSchema;
 export interface CellZ extends CellZSchema {}

@@ -240,4 +240,7 @@ LinePlot struct extends v10.LinePlot {
             folder.
         """
     }
+    ranges {
+        @go imex omit
+    }
 }

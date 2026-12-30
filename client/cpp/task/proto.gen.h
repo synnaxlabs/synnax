@@ -178,8 +178,9 @@ ChannelSlot::to_proto() const {
     for (const auto &item: this->path)
         pb.add_path(item);
     pb.set_name(this->name);
-    for (const auto &item: this->data_types) {
-        pb.add_data_types(item.to_proto());
+    if (this->data_type.has_value()) pb.set_data_type(this->data_type->to_proto());
+    for (const auto &item: this->accepts) {
+        pb.add_accepts(item.to_proto());
     }
     return {pb, x::errors::NIL};
 }
@@ -190,8 +191,10 @@ ChannelSlot::from_proto(const ::service::task::pb::ChannelSlot &pb) {
     for (const auto &item: pb.path())
         cpp.path.push_back(item);
     cpp.name = pb.name();
-    for (const auto &item: pb.data_types()) {
-        cpp.data_types.push_back(::x::telem::DataType::from_proto(item));
+    if (pb.has_data_type())
+        cpp.data_type = ::x::telem::DataType::from_proto(pb.data_type());
+    for (const auto &item: pb.accepts()) {
+        cpp.accepts.push_back(::x::telem::DataType::from_proto(item));
     }
     return {cpp, x::errors::NIL};
 }
