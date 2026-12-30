@@ -13,6 +13,7 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/gorp/migrate"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
 )
 
@@ -31,3 +32,11 @@ func MigrateTask(ctx context.Context, old v4.Task) (Task, error) {
 
 // Migration lifts stored tasks from v4 to v5.
 var Migration = migrate.NewEntry("v63_task_optional_rack", MigrateTask)
+
+// NameMigration corrects the name of each stored task that breaks the rule of
+// resource.Name.
+var NameMigration = resource.NewNameMigration[Key](
+	"Task",
+	func(t *Task) string { return t.Name },
+	func(t *Task, name string) { t.Name = name },
+)

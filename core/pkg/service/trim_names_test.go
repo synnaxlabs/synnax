@@ -10,21 +10,83 @@
 package service_test
 
 import (
+	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/can/bus"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
+	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
+	pagerdutyv1 "github.com/synnaxlabs/synnax/pkg/service/pagerduty/versions/v1"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
+	taskv2 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
+	taskv4 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
+
+// weatherReadConfig returns an HTTP read config with one field and no channel.
+func weatherReadConfig() map[string]any {
+	return map[string]any{
+		"device": "weather-api",
+		"rate":   2,
+		"endpoints": []any{map[string]any{
+			"key": "wind", "method": "GET", "path": "/wind",
+			"fields": []any{map[string]any{
+				"key": "speed", "pointer": "/speed", "data_type": "float32",
+			}},
+		}},
+	}
+}
+
+// storeTasksV4 stores an HTTP read and a PagerDuty alert, both named name, as Core
+// v0.62 leaves them.
+func storeTasksV4(ctx SpecContext, db *gorp.DB, read, alert task.Key, name string) {
+	GinkgoHelper()
+	Expect(gorp.WrapWriter[taskv4.Key, *taskv4.Task](db).Set(
+		ctx,
+		&taskv4.Task{Key: read, Name: name, Type: "http_read"},
+		&taskv4.Task{Key: alert, Name: name, Type: pagerduty.AlertTaskType},
+	)).To(Succeed())
+	Expect(storeReadConfigV4(ctx, db, read, weatherReadConfig())).To(Succeed())
+	Expect(gorp.WrapWriter[uuid.UUID, *pagerdutyv1.TaskConfig](db).Set(
+		ctx,
+		&pagerdutyv1.TaskConfig{Key: alert, RoutingKey: "rk"},
+	)).To(Succeed())
+}
+
+// storeInlineTasks stores an HTTP read and a PagerDuty alert, both named name, with
+// their configs in the tasks.
+func storeInlineTasks(
+	ctx SpecContext,
+	db *gorp.DB,
+	read, alert task.Key,
+	name string,
+) {
+	GinkgoHelper()
+	Expect(gorp.WrapWriter[taskv2.Key, *taskv2.Task](db).Set(
+		ctx,
+		&taskv2.Task{
+			Key: read, Name: name, Type: "http_read", Config: weatherReadConfig(),
+		},
+		&taskv2.Task{
+			Key:    alert,
+			Name:   name,
+			Type:   pagerduty.AlertTaskType,
+			Config: msgpack.EncodedJSON{"routing_key": "rk"},
+		},
+	)).To(Succeed())
+}
 
 var _ = Describe("Names with spaces at an end of an older release", func() {
 	It("Should number a label whose trimmed name is taken", func(ctx SpecContext) {
@@ -74,5 +136,65 @@ var _ = Describe("Names with spaces at an end of an older release", func() {
 		},
 		Entry("with only spaces", "  ", "Device 1a2b3c4d"),
 		Entry("with a space at the end", "Engine bus ", "Engine bus"),
+	)
+
+	DescribeTable("Should name an ICD and a secret after the corrected name of a task",
+		func(
+			ctx SpecContext,
+			lastApplied string,
+			storeTasks func(ctx SpecContext, db *gorp.DB, read, alert task.Key, name string),
+			name, expectedICD, expectedSecret string,
+		) {
+			n, _ := newLegacyDeviceNode(ctx, device.Device{
+				Key:        "weather-api",
+				Location:   "api.example.com:8443",
+				Make:       "http",
+				Model:      "HTTP server",
+				Name:       "Weather API",
+				Properties: msgpack.EncodedJSON{"version": 1, "secure": false},
+			})
+			var (
+				read  = uuid.MustParse("1a2b3c4d-0000-4000-8000-000000000000")
+				alert = uuid.MustParse("5e6f7a8b-0000-4000-8000-000000000000")
+			)
+			markTaskChain(ctx, n.DB, lastApplied)
+			storeTasks(ctx, n.DB, read, alert, name)
+
+			l := MustOpenContext(layer.Open(ctx, n))
+			var icds []icd.ICD
+			Expect(l.ICD.NewRetrieve().Entries(&icds).Exec(ctx, n.DB)).To(Succeed())
+			Expect(icds).To(ConsistOf(HaveField("Name", expectedICD)))
+			var secrets []secret.Secret
+			Expect(l.Secret.NewRetrieve().Entries(&secrets).Exec(ctx, n.DB)).
+				To(Succeed())
+			Expect(lo.Map(secrets, func(s secret.Secret, _ int) string {
+				return s.Base().Name
+			})).To(ConsistOf(expectedSecret))
+			var tasks []task.Task
+			Expect(l.Task.NewRetrieve().
+				Where(task.MatchKeys(read, alert)).
+				Entries(&tasks).
+				Exec(ctx, n.DB)).To(Succeed())
+			Expect(tasks).To(HaveLen(2))
+			for _, t := range tasks {
+				Expect(t.Name).To(Equal(strings.TrimSpace(t.Name)))
+				Expect(t.Name).ToNot(BeEmpty())
+			}
+		},
+		Entry("from Core v0.62, with spaces at the ends",
+			"v62_task_drop_snapshot", storeTasksV4, " Weather ",
+			"Weather", "Weather routing key"),
+		Entry("from Core v0.62, with only spaces",
+			"v62_task_drop_snapshot", storeTasksV4, "  ",
+			"Task 1a2b3c4d", "Task 5e6f7a8b routing key"),
+		Entry("from a Core that kept configs in the task, with spaces at the ends",
+			"v56_task_uuid_key", storeInlineTasks, " Weather ",
+			"Weather", "Weather routing key"),
+		Entry("from a Core that kept configs in the task, with only spaces",
+			"v56_task_uuid_key", storeInlineTasks, "  ",
+			"http_read 1a2b3c4d", "pagerduty_alert 5e6f7a8b routing key"),
+		Entry("from a Core that kept configs in the task, with an empty name",
+			"v56_task_uuid_key", storeInlineTasks, "",
+			"http_read 1a2b3c4d", "pagerduty_alert 5e6f7a8b routing key"),
 	)
 })

@@ -39,7 +39,7 @@ func NewNameMigration[K gorp.Key, E gorp.Entry[K]](
 			var renamed []E
 			for e := range stored {
 				old := name(e)
-				if next := cleanName(
+				if next := CleanName(
 					old,
 					kind,
 					gorp.FormatKey(e.GorpKey()),
@@ -56,10 +56,10 @@ func NewNameMigration[K gorp.Key, E gorp.Entry[K]](
 	)
 }
 
-// cleanName returns name in a form that the rule of Name accepts: with no whitespace at
+// CleanName returns name in a form that the rule of Name accepts: with no whitespace at
 // its ends, or, when nothing is left, kind and the first eight characters of key, such
 // as "Range 1a2b3c4d".
-func cleanName(name Name, kind, key string) Name {
+func CleanName(name Name, kind, key string) Name {
 	if name = strings.TrimSpace(name); name != "" {
 		return name
 	}
