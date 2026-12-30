@@ -202,7 +202,7 @@ const DirectoryItem = Tree.createItem({
   ],
   canDrop: ({ moved }) => moved.every(({ id }) => ENTRY_TYPES.has(id.type)),
   drop: async ({ client, destination, items }) => {
-    await Arc.Directory.describeFailure(() =>
+    await Arc.describeFailure(() =>
       client.arcs.directories.move(destination.id, ...items.map(({ id }) => id)),
     );
   },

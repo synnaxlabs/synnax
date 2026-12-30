@@ -29,7 +29,7 @@ const base = Flux.createUpdate<CreateParams>({
       directory: { key, name },
     } = data;
     const { directories } = client.arcs;
-    await Arc.Directory.describeFailure(() =>
+    await Arc.describeFailure(() =>
       client.batch.send([
         directories.createRequest({ parent: ancestorID.key, key, name }),
         ...directories.moveRequests(arc.directory.resourceID(key), ...top),
