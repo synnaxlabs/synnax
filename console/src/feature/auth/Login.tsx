@@ -21,6 +21,7 @@ import {
   PasswordExistsError,
   RepeatedUsernameError,
   SessionEndedError,
+  SessionRevokedError,
   user,
   ValidationError,
 } from "@synnaxlabs/client";
@@ -81,11 +82,12 @@ const errorMessage = (status: connection.Status): string | undefined => {
   if (InvalidCredentialsError.matches(error)) return "Incorrect username or password.";
   if (PasswordChangedError.matches(error))
     return "Your password changed. Log in with the new one.";
-  if (
-    InvalidTokenError.matches(error) ||
-    ExpiredTokenError.matches(error) ||
-    SessionEndedError.matches(error)
-  )
+  if (SessionRevokedError.matches(error))
+    return "Your session was logged out. Log in again.";
+  if (ExpiredTokenError.matches(error))
+    return "Your session was idle for too long. Log in again.";
+  // the Core does not know why these sessions ended
+  if (InvalidTokenError.matches(error) || SessionEndedError.matches(error))
     return "Your session ended. Log in again.";
   return error.message;
 };

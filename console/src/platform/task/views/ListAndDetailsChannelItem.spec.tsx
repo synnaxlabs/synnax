@@ -49,7 +49,6 @@ const renderTareable = async (
     <Task.Views.List<Task.Channel>
       path={path.config.channels}
       createChannel={() => null}
-      resolve={() => null}
       tareable={tareable}
       listItem={Component.renderProp((p) => (
         <Task.Views.ListAndDetailsChannelItem
@@ -93,7 +92,6 @@ const renderItem = (
     <Task.Views.List<Task.Channel>
       path={path.config.channels}
       createChannel={() => null}
-      resolve={() => null}
       listItem={Component.renderProp(ChannelItem)}
     />,
     { values: { config: { channels: [{ key: "a", disabled: false }] } } },
