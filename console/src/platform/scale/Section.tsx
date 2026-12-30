@@ -176,7 +176,7 @@ export interface SectionProps extends Paths {
    * Where the task keeps the data type of a channel that a deploy creates. The first
    * scale sets it to float64, so the channel keeps the fraction of its values.
    */
-  dataTypePath?: deep.Target<string>;
+  dataTypePath?: deep.Target<string | undefined>;
 }
 
 /**

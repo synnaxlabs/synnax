@@ -18,7 +18,7 @@ import type { telem } from "@/telem/aether";
 const CONTEXT_KEY = aether.createContextKey<Provider>("pluto-vis-staleness");
 
 /** Nanoseconds without a sample before a source is considered stale. */
-export const DEFAULT_TIMEOUT = TimeSpan.seconds(5).nanoseconds;
+export const DEFAULT_TIMEOUT = TimeSpan.seconds(30).nanoseconds;
 
 // How many usual gaps a channel can stay quiet for before it counts as stopped.
 const GAPS = 3;

@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type color, table } from "@synnaxlabs/client";
-import { deep, type location } from "@synnaxlabs/x";
+import { deep, type direction, type location } from "@synnaxlabs/x";
 
 import { readRows, type RowsReader } from "@/table/readRows";
 
@@ -73,6 +73,13 @@ export const setCellLine = (
 /** @returns the action that sets when a table shows its gridlines. */
 export const setGridlines = (gridlines: table.Gridlines): table.Action =>
   write([], "gridlines", gridlines);
+
+/**
+ * @returns the action that keeps the first columns (x) or rows (y) in view, up to the
+ * one with the key. Undefined lets all of them scroll.
+ */
+export const setFrozen = (dir: direction.Direction, key?: string): table.Action =>
+  write([], dir === "x" ? "frozenColumn" : "frozenRow", key);
 
 /** @returns the actions that give cells a fill. Undefined clears it. */
 export const setFillColor = (

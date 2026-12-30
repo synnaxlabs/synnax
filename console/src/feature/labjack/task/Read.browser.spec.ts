@@ -1079,7 +1079,7 @@ describe("Read channel field", () => {
     await waitFor(() =>
       expect(list.getAllByRole("option").map((o) => o.textContent)).toEqual([
         fits.name,
-        "New channel",
+        "Create channel",
       ]),
     );
   });
