@@ -399,21 +399,21 @@ func (p *progress) release(ctx context.Context, key task.Key) error {
 	return nil
 }
 
-// know drops the channels that this Core no longer has, and those that the other Core
-// lost, which now has store and copies. It returns the channels of here that the
-// progress does not hold.
+// know drops the channels that this Core no longer has, and the channels and the pairs
+// of projects that the other Core, which holds there, lost. It returns the channels of
+// here that the progress does not hold.
 func (p *progress) know(
 	here []copied,
 	stored set.Set[channel.Key],
-	store string,
-	copies map[channel.Key]thereChannel,
+	there holdings,
 ) []copied {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	maps.DeleteFunc(p.positions, func(key channel.Key, _ telem.TimeStamp) bool {
-		return !stored.Contains(key) || p.isLostLocked(key, store, copies)
+		return !stored.Contains(key) || p.isLostLocked(key, there)
 	})
-	p.status.Details.Store = store
+	p.status.Details.Projects = p.pairsLocked(there)
+	p.status.Details.Store = there.store
 	p.trackLocked()
 	copied := set.New(lo.Map(here, func(c copied, _ int) channel.Key {
 		return c.Key()
@@ -424,31 +424,37 @@ func (p *progress) know(
 			p.left.Add(key)
 		}
 	}
-	return p.unknownLocked(here, store, copies)
+	return p.unknownLocked(here, there)
 }
 
-// isLostLocked reports whether the other Core, which now has store and copies, lost the
-// samples of the channel with key, and maybe its copy, when it was rebuilt. A copy that
-// a person deleted there before is not lost. p.mu must be held.
-func (p *progress) isLostLocked(
-	key channel.Key,
-	store string,
-	copies map[channel.Key]thereChannel,
-) bool {
-	return p.status.Details.Store != store &&
-		(!p.deleted.Contains(key) || lo.HasKey(copies, key))
+// isLostLocked reports whether the other Core, which holds there, lost the samples of
+// the channel with key, and maybe its copy, when it was rebuilt. A copy that a person
+// deleted there before is not lost. p.mu must be held.
+func (p *progress) isLostLocked(key channel.Key, there holdings) bool {
+	return p.status.Details.Store != there.store &&
+		(!p.deleted.Contains(key) || lo.HasKey(there.copies, key))
+}
+
+// pairsLocked returns the pairs of projects without those that the other Core, which
+// holds there, lost when it was rebuilt. p.mu must be held.
+func (p *progress) pairsLocked(there holdings) []ProjectPair {
+	if p.status.Details.Store == there.store {
+		return p.status.Details.Projects
+	}
+	return lo.Filter(p.status.Details.Projects, func(pair ProjectPair, _ int) bool {
+		return lo.HasKey(there.layout.projects, pair.There)
+	})
 }
 
 // next returns the pairs of projects, and the channels of here that the progress does
 // not hold, as the next start of a task that uses the link with key finds them. The
-// other Core now has store and copies. A start forgets a progress whose status is gone,
-// and that of a task that copies no more.
+// other Core holds there. A start forgets a progress whose status is gone, and that of
+// a task that copies no more.
 func (p *progress) next(
 	ctx context.Context,
 	key link.Key,
 	here []copied,
-	store string,
-	copies map[channel.Key]thereChannel,
+	there holdings,
 ) (map[project.Key]project.Key, []copied, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -463,20 +469,14 @@ func (p *progress) next(
 	if p.stored && !held || !works && cfg.Link != key {
 		return nil, here, nil
 	}
-	return toPairs(p.status.Details.Projects),
-		p.unknownLocked(here, store, copies), nil
+	return toPairs(p.pairsLocked(there)), p.unknownLocked(here, there), nil
 }
 
 // unknownLocked returns the channels of here that the progress does not hold, or that
-// the other Core lost, which now has store and copies. p.mu must be held.
-func (p *progress) unknownLocked(
-	here []copied,
-	store string,
-	copies map[channel.Key]thereChannel,
-) []copied {
+// the other Core, which holds there, lost. p.mu must be held.
+func (p *progress) unknownLocked(here []copied, there holdings) []copied {
 	return lo.Filter(here, func(c copied, _ int) bool {
-		return !lo.HasKey(p.positions, c.Key()) ||
-			p.isLostLocked(c.Key(), store, copies)
+		return !lo.HasKey(p.positions, c.Key()) || p.isLostLocked(c.Key(), there)
 	})
 }
 
@@ -501,7 +501,7 @@ func (p *progress) pair(pairs map[project.Key]project.Key) {
 	p.status.Details.Projects = held
 }
 
-// toPairs returns pairs by the project here, with the zero key for the Global tier.
+// toPairs returns pairs by the project here, with the zero key for Global.
 func toPairs(pairs []ProjectPair) map[project.Key]project.Key {
 	return lo.SliceToMap(pairs, func(p ProjectPair) (project.Key, project.Key) {
 		return lo.FromPtr(p.Project), p.There

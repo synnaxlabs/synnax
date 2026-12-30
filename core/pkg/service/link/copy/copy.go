@@ -345,7 +345,7 @@ func (f *Factory) Plan(ctx context.Context, cfg Config) (Plan, error) {
 	if id.ClusterKey == there.here {
 		return Plan{}, errSelf
 	}
-	copies, err := there.copies(ctx)
+	held, err := there.holdings(ctx, id.Store)
 	if err != nil {
 		return Plan{}, err
 	}
@@ -359,12 +359,12 @@ func (f *Factory) Plan(ctx context.Context, cfg Config) (Plan, error) {
 	unknown := p.here
 	if known, ok := f.progress.find(id.ClusterKey); ok {
 		if p.paired, unknown, err = known.next(
-			ctx, cfg.Link, p.here, id.Store, copies,
+			ctx, cfg.Link, p.here, held,
 		); err != nil {
 			return Plan{}, err
 		}
 	}
-	if err = there.plan(ctx, p, copies, unknown); err != nil {
+	if err = there.plan(ctx, p, held, unknown); err != nil {
 		return Plan{}, err
 	}
 	return p.plan(), nil

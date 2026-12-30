@@ -299,16 +299,16 @@ func (t *copyTask) prepare(
 	if err != nil {
 		return target{}, err
 	}
-	copies, err := there.copies(ctx)
+	held, err := there.holdings(ctx, id.Store)
 	if err != nil {
 		return target{}, err
 	}
+	unknown := to.progress.know(p.here, p.stored, held)
 	p.paired = to.progress.pairs()
-	unknown := to.progress.know(p.here, p.stored, id.Store, copies)
-	if err = there.plan(ctx, p, copies, unknown); err != nil {
+	if err = there.plan(ctx, p, held, unknown); err != nil {
 		return target{}, err
 	}
-	if err = there.update(ctx, p, copies); err != nil {
+	if err = there.update(ctx, p, held.copies); err != nil {
 		return target{}, err
 	}
 	if err = there.create(ctx, p); err != nil {
@@ -321,8 +321,7 @@ func (t *copyTask) prepare(
 		return ch.Origin.Channel
 	})...)
 	to.progress.add(lo.Filter(unknown, func(c copied, _ int) bool {
-		_, ok := copies[c.Key()]
-		return ok || made.Contains(c.Key())
+		return lo.HasKey(held.copies, c.Key()) || made.Contains(c.Key())
 	}))
 	return to, nil
 }
@@ -386,14 +385,14 @@ func (t *copyTask) follow(ctx context.Context, there *there, to *target) bool {
 	if len(to.taken) > 0 {
 		return true
 	}
-	copies, err := there.copies(ctx)
+	held, err := there.holdings(ctx, to.id.Store)
 	if err != nil {
 		return true
 	}
-	if err = there.plan(ctx, p, copies, nil); err != nil {
+	if err = there.plan(ctx, p, held, nil); err != nil {
 		return true
 	}
-	if err = there.update(ctx, p, copies); err != nil {
+	if err = there.update(ctx, p, held.copies); err != nil {
 		return true
 	}
 	p.unlicensed, p.layout = to.unlicensed, nil

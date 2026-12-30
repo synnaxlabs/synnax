@@ -60,13 +60,13 @@ export interface SpanZ extends SpanZSchema {}
 export const spanZ: SpanZ = spanZSchema;
 export interface Span extends z.infer<typeof spanZ> {}
 const plannedProjectZSchema = z.object({
-  /** project is the project on this Core. Absent for the Global tier. */
+  /** project is the project on this Core. Absent for Global. */
   project: project.keyZ.optional(),
   /**
    * there is the key of the project on the other Core. Absent when the start of the
-   * task creates the project, and for the Global tier when no person picked a project
-   * for it. The key of a project that is gone there, or that the user of the link
-   * cannot see, stays until a person picks another one.
+   * task creates the project, and for Global when no person picked a project for it.
+   * The key of a project that is gone there, or that the user of the link cannot see,
+   * stays until a person picks another one.
    */
   there: z.uuid().optional(),
   /**

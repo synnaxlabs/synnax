@@ -118,12 +118,12 @@ func (d Details) Validate() error {
 
 // PlannedProject is where the copies of the channels of a project go.
 type PlannedProject struct {
-	// Project is the project on this Core. Absent for the Global tier.
+	// Project is the project on this Core. Absent for Global.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 	// There is the key of the project on the other Core. Absent when the start of the
-	// task creates the project, and for the Global tier when no person picked a project
-	// for it. The key of a project that is gone there, or that the user of the link
-	// cannot see, stays until a person picks another one.
+	// task creates the project, and for Global when no person picked a project for it.
+	// The key of a project that is gone there, or that the user of the link cannot see,
+	// stays until a person picks another one.
 	There *uuid.UUID `json:"there,omitzero" msgpack:"there,omitempty"`
 	// Name is the name of the project on the other Core, or Global. For a project that
 	// is gone there, it is the name on this Core.

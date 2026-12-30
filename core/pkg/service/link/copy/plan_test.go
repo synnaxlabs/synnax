@@ -51,7 +51,7 @@ func newProject(ctx context.Context, c testutil.Core, name string) project.Key {
 }
 
 // newFolder creates a folder of channels with the given name in the record in on c, or
-// at the top of the Global tier without one.
+// at the top of Global without one.
 func newFolder(
 	ctx context.Context,
 	c testutil.Core,
@@ -252,11 +252,12 @@ var _ = Describe("Plan", func() {
 	It("Should plan the copies that a Core lost when it was rebuilt", func(
 		ctx SpecContext,
 	) {
-		backup := other.Backup(ctx)
 		through, proxy := here.LinkThrough(ctx, other, "Lab")
+		backup := other.Backup(ctx)
 		cfg := wholeCore(through)
 		first := MustSucceed(here.factory.Plan(ctx, cfg))
-		stop := here.start(ctx, here.newTask(ctx, "Copy", cfg))
+		t := here.newTask(ctx, "Copy", cfg)
+		stop := here.start(ctx, t)
 		here.arrive(ctx, other, channel.Keys{p01}, 1, 2, 3)
 		stop()
 		Expect(here.factory.Plan(ctx, cfg)).ToNot(Equal(first))
@@ -267,6 +268,9 @@ var _ = Describe("Plan", func() {
 		Eventually(here.factory.Plan).WithArguments(ctx, cfg).
 			WithTimeout(20 * time.Second).
 			Should(Equal(first))
+		DeferCleanup(here.start(ctx, t))
+		here.arrive(ctx, other, channel.Keys{p01}, 1, 2, 3)
+		Expect(pathOf(ctx, p01)).To(Equal("Engine 1.2.Tanks.p_01"))
 	})
 
 	It("Should refuse a second pair of one project", func(ctx SpecContext) {
@@ -357,7 +361,7 @@ var _ = Describe("Plan", func() {
 					)
 					return func() { deleteChannel(ctx, other, key) }
 				}, "Engine 1.2.Tanks", "A channel of Core B has this path."),
-			Entry("with the name of its folder at the top of the Global tier",
+			Entry("with the name of its folder at the top of Global",
 				func(ctx context.Context, _ project.Key) func() {
 					key := newFolder(ctx, other, "Tanks", nil)
 					return func() { deleteFolder(ctx, other, key) }
