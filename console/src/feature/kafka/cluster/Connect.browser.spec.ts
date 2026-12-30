@@ -31,6 +31,11 @@ const openEdit = async (key: string) =>
     client,
   });
 
+const middle = (el: HTMLElement): number => {
+  const { top, height } = el.getBoundingClientRect();
+  return top + height / 2;
+};
+
 describe("Kafka.Cluster.useConnectModal", () => {
   it("should populate the form from an existing cluster", async () => {
     const rack = await createRack();
@@ -45,9 +50,12 @@ describe("Kafka.Cluster.useConnectModal", () => {
     await renderModalOpener(Kafka.Cluster.useConnectModal, [{ rack: rack.key }], {
       client,
     });
-    await screen.findByRole("dialog");
+    const host = await screen.findByLabelText(/^Host/);
     pressSubmit();
-    expect(await screen.findByText("Host is required")).toBeTruthy();
+    await waitFor(() => expect(host.getAttribute("aria-invalid")).toBe("true"));
+    expect(screen.queryByText("Host is required")).toBeNull();
+    fireEvent.pointerOver(host, { pointerType: "mouse" });
+    expect((await screen.findByRole("tooltip")).textContent).toBe("Host is required");
   });
 
   it("should keep Remove broker on the line of the host when it needs a host", async () => {
@@ -58,13 +66,12 @@ describe("Kafka.Cluster.useConnectModal", () => {
     fireEvent.click(await screen.findByText("Add broker"));
     const [host] = await screen.findAllByLabelText(/^Host/);
     const [remove] = screen.getAllByRole("button", { name: "Remove broker" });
-    const offset = (): number =>
-      remove.getBoundingClientRect().top - host.getBoundingClientRect().top;
+    const offset = (): number => middle(remove) - middle(host);
     const before = offset();
+    // The small button ends on the bottom edge of the host.
+    expect(Math.abs(before)).toBeLessThanOrEqual(2);
     pressSubmit();
-    await waitFor(() =>
-      expect(screen.getAllByText("Host is required").length).toBeGreaterThan(0),
-    );
+    await waitFor(() => expect(host.getAttribute("aria-invalid")).toBe("true"));
     expect(offset()).toBe(before);
   });
 

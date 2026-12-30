@@ -65,27 +65,25 @@ const BrokersField = (): ReactElement => {
       {brokers.map((_, i) => {
         const focused = i === focus?.index;
         return (
-          <Flex.Box x key={focused ? `focus-${focus.generation}` : i} align="start">
+          <Flex.Box x key={focused ? `focus-${focus.generation}` : i} align="end">
             <Flex.Box grow>
               <Address.Field
                 path={path.brokers[i]}
                 defaultPort={DEFAULT_PORT}
                 autoFocus={focused}
+                showHelpText={false}
               />
             </Flex.Box>
             {brokers.length > 1 && (
-              // As tall as the host, whose error shows under it and moves nothing.
-              <Flex.Box x align="end" size="medium">
-                <Button.Button
-                  variant="text"
-                  size="small"
-                  tooltip="Remove broker"
-                  aria-label="Remove broker"
-                  onClick={() => handleRemove(i)}
-                >
-                  <Icon.Close />
-                </Button.Button>
-              </Flex.Box>
+              <Button.Button
+                variant="text"
+                size="small"
+                tooltip="Remove broker"
+                aria-label="Remove broker"
+                onClick={() => handleRemove(i)}
+              >
+                <Icon.Close />
+              </Button.Button>
             )}
           </Flex.Box>
         );

@@ -14,7 +14,7 @@ import type { ReactElement } from "react";
 
 import { PortInput } from "@/platform/address/Port";
 
-export interface PortFieldProps {
+export interface PortFieldProps extends Pick<Form.FieldProps, "showHelpText"> {
   /** The path to the port in the form values. */
   path: deep.Target<number | undefined>;
   /** The port that an empty field takes. */
@@ -22,10 +22,19 @@ export interface PortFieldProps {
 }
 
 /** A port field. An empty field removes the port, so its owner takes the default. */
-export const PortField = ({ path, defaultPort }: PortFieldProps): ReactElement => {
+export const PortField = ({
+  path,
+  defaultPort,
+  showHelpText,
+}: PortFieldProps): ReactElement => {
   const { remove } = Form.useContext();
   return (
-    <Form.Field<number | undefined> path={path} label="Port" padHelpText={false}>
+    <Form.Field<number | undefined>
+      path={path}
+      label="Port"
+      padHelpText={false}
+      showHelpText={showHelpText}
+    >
       {({ value, onChange }) => (
         <PortInput
           value={value}
@@ -38,7 +47,7 @@ export const PortField = ({ path, defaultPort }: PortFieldProps): ReactElement =
   );
 };
 
-export interface FieldProps {
+export interface FieldProps extends Pick<Form.FieldProps, "showHelpText"> {
   /** The path to the address in the form values. */
   path: deep.Path<net.Address>;
   /** The port that an empty port field takes. */
@@ -52,15 +61,17 @@ export const Field = ({
   path,
   defaultPort,
   autoFocus = false,
+  showHelpText,
 }: FieldProps): ReactElement => (
   <Flex.Box x>
     <Form.TextField
       path={path.host}
       label="Host"
       padHelpText={false}
+      showHelpText={showHelpText}
       grow
       inputProps={{ autoFocus }}
     />
-    <PortField path={path.port} defaultPort={defaultPort} />
+    <PortField path={path.port} defaultPort={defaultPort} showHelpText={showHelpText} />
   </Flex.Box>
 );
