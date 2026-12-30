@@ -181,10 +181,9 @@ var _ = Describe("Lines", func() {
 	)
 
 	It("Should fix the lines beside a line that can hold a channel path", func() {
-		fixed, ok := parser.FixLines(
+		fixed := MustBeOK(parser.FixLines(
 			"stage s {\n    W q.pt_01 -> b\n    f() -> c, g() -> d\n}",
-		)
-		Expect(ok).To(BeTrue())
+		))
 		Expect(fixed).To(Equal(
 			"stage s {\n    W q.pt_01 -> b\n    f() -> c\n    g() -> d\n}",
 		))
@@ -192,9 +191,7 @@ var _ = Describe("Lines", func() {
 
 	DescribeTable("Should split a line with a value that is no part of a channel path",
 		func(source, want string) {
-			fixed, ok := parser.FixLines(source)
-			Expect(ok).To(BeTrue())
-			Expect(fixed).To(Equal(want))
+			Expect(MustBeOK(parser.FixLines(source))).To(Equal(want))
 		},
 		Entry("after a call", "sequence s {\n    f() x > 50\n}",
 			"sequence s {\n    f()\n    x > 50\n}"),

@@ -138,21 +138,21 @@ func (w *loneValueRewrite) rewrite(
 	value parser.IExpressionContext,
 ) error {
 	var (
-		first      = value.GetStart()
-		start      = first.GetStart() - w.Shift
-		end        = value.GetStop().GetStop() + 1 - w.Shift
-		stage      = parser.InStage(value)
-		inner      = w.inner(value)
-		effectless bool
-		err        error
+		first    = value.GetStart()
+		start    = first.GetStart() - w.Shift
+		end      = value.GetStop().GetStop() + 1 - w.Shift
+		stage    = parser.InStage(value)
+		inner    = w.inner(value)
+		harmless bool
+		err      error
 	)
 	// The "*/" of a comment or a string in the value would end the new comment.
 	if !strings.Contains(string(w.runes[start:end]), "*/") {
-		if effectless, err = w.hasNoEffect(ctx, value, stage); err != nil {
+		if harmless, err = w.hasNoEffect(ctx, value, stage); err != nil {
 			return err
 		}
 	}
-	if effectless {
+	if harmless {
 		w.wrap(start, end, "/* ", " */")
 		return nil
 	}
@@ -165,18 +165,14 @@ func (w *loneValueRewrite) rewrite(
 		line.Column -= w.Shift
 	}
 	if stage {
-		fn, err := w.Scope.Root().GetChildByParserRule(value)
-		// A value that a v0.62 Core could not analyze has no function, and the name of
-		// a function is no value. Neither compiled, so the line stays.
-		if err != nil || len(fn.Type.Outputs) == 0 ||
-			fn.Type.Outputs[0].Type.Kind == types.KindFunction {
-			//nolint:nilerr // The miss is the answer.
+		valueType, reads, ok := w.stageValue(value)
+		if !ok {
 			return nil
 		}
-		if len(fn.Channels.Read) > 0 {
+		if reads {
 			line.Unused = UnusedSampled
 		}
-		w.wrap(start, end, "", " -> "+w.sink(fn.Type.Outputs[0].Type.String())+"()")
+		w.wrap(start, end, "", " -> "+w.sink(valueType.String())+"()")
 	} else if parser.IsCall(inner) {
 		w.unwrap(value, inner)
 		return nil
@@ -189,6 +185,20 @@ func (w *loneValueRewrite) rewrite(
 	}
 	w.unused = append(w.unused, line)
 	return nil
+}
+
+// stageValue returns the type of value, a line of a stage, and whether value names a
+// channel or calls a function that reads one. It returns false for a value that a v0.62
+// Core could not analyze and for the name of a function. Neither compiled.
+func (w *loneValueRewrite) stageValue(
+	value parser.IExpressionContext,
+) (t types.Type, reads, ok bool) {
+	fn, err := w.Scope.Root().GetChildByParserRule(value)
+	if err != nil || len(fn.Type.Outputs) == 0 {
+		return types.Type{}, false, false
+	}
+	t = fn.Type.Outputs[0].Type
+	return t, len(fn.Channels.Read) > 0, t.Kind != types.KindFunction
 }
 
 func (w *loneValueRewrite) wrap(start, end int, before, after string) {
