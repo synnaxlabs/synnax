@@ -10,10 +10,10 @@
 /// <reference types="vitest/config" />
 
 import {
-  focusWithin,
   layers,
   plutoLayers,
   reactCompiler,
+  stateClasses,
   testCore,
 } from "@synnaxlabs/vite-plugin";
 import react from "@vitejs/plugin-react";
@@ -345,7 +345,7 @@ export default defineConfig({
   },
   envPrefix: ["VITE_", "TAURI_ENV_"],
   // The Console's own CSS, left unlayered, overrides every layer.
-  css: { postcss: { plugins: [focusWithin(), layers(plutoLayers(repoRoot))] } },
+  css: { postcss: { plugins: [stateClasses(), layers(plutoLayers(repoRoot))] } },
   plugins: [
     react(),
     reactCompiler(),
