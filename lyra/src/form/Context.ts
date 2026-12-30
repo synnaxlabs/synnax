@@ -33,6 +33,11 @@ export interface SetOptions {
   notifyOnChange?: boolean;
   /** Whether the write counts as a user edit. Defaults to true. */
   markTouched?: boolean;
+  /**
+   * Whether the user is still typing the value. The field then keeps showing the text as
+   * typed when the form trims it. Defaults to false.
+   */
+  typing?: boolean;
 }
 
 export interface SetFunc {

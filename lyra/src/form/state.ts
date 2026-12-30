@@ -107,6 +107,7 @@ const getVariant = (issue: z.core.$ZodIssue): Status.Variant => {
 
 interface SetValueOptions {
   markTouched?: boolean;
+  typing?: boolean;
 }
 
 interface Check {
@@ -183,7 +184,7 @@ export class State<Z extends z.ZodType> implements observe.Observable<void> {
   }
 
   setValue(path: string, value: unknown, options?: SetValueOptions) {
-    value = this.trim(path, value);
+    value = this.trim(path, value, options?.typing);
     this.write(() => {
       if (path === "") this.store.set("", deep.copy(value));
       else {
@@ -204,17 +205,20 @@ export class State<Z extends z.ZodType> implements observe.Observable<void> {
 
   /**
    * @returns the value to save at the path. Text for a field that `zod.trimmed` marks
-   * loses the whitespace at its ends, and the field keeps the text as its draft.
+   * loses the whitespace at its ends. While the user types, the field keeps the text as
+   * its draft.
    */
-  private trim(path: string, value: unknown): unknown {
+  private trim(path: string, value: unknown, typing = false): unknown {
     this.clearDraft(path);
     if (typeof value !== "string") return value;
     const saved = strings.trimSpace(value);
     if (saved === value) return value;
     const schema = this.fieldSchema(path);
     if (schema == null || !zod.isTrimmed(schema)) return value;
-    this.drafts.set(path, value);
-    this.markStale(path);
+    if (typing) {
+      this.drafts.set(path, value);
+      this.markStale(path);
+    }
     return saved;
   }
 
