@@ -53,7 +53,7 @@ var _ = Describe("Channel aliases in functions", func() {
 	DescribeTable("Should not run again for a channel that it only writes",
 		func(ctx SpecContext, body, call string) {
 			Expect(run(ctx, `
-func write(target chan i64) {
+func send(target chan i64) {
     `+body+`
     alias = 5
 }
@@ -65,21 +65,21 @@ stage hold() {
 trig > 0 => hold()
 `)).To(Equal([]int64{5}))
 		},
-		Entry("a parameter", "alias := target", "write(out)"),
-		Entry("a parameter with a type", "alias chan i64 := target", "write(out)"),
-		Entry("a channel with a type", "alias chan i64 := out", "write(out)"),
+		Entry("a parameter", "alias := target", "send(out)"),
+		Entry("a parameter with a type", "alias chan i64 := target", "send(out)"),
+		Entry("a channel with a type", "alias chan i64 := out", "send(out)"),
 	)
 
 	DescribeTable("Should run again for a channel that it reads",
 		func(ctx SpecContext, body string) {
 			Expect(run(ctx, `
-func write(source chan f32) {
+func send(source chan f32) {
     `+body+`
     out = i64(alias)
 }
 
 stage hold() {
-    write(pt)
+    send(pt)
 }
 
 trig > 0 => hold()
