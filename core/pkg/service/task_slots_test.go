@@ -173,4 +173,42 @@ var _ = Describe("Task entries that are not ready", Ordered, ContinueOnFailure, 
 			},
 			"config.path: enter the path of a stream"),
 	)
+
+	// The update from 0.62 clears the device of an entry when it drops that device, and
+	// an import leaves it out on a Core that has no such device.
+	DescribeTable("Should deploy a disabled one with no device and create no channel",
+		func(ctx SpecContext, taskType string, entry map[string]any) {
+			entry["device"], entry["disabled"] = nil, true
+			t := task.Task{
+				Name: uuid.New().String(), Type: taskType, Config: list(entry),
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := layer.TaskProvision.NewWriter(tx).
+					Create(ctx, &t); err != nil {
+					return err
+				}
+				slots := MustSucceed(layer.TaskProvision.Plan(ctx, tx, t))
+				Expect(slots).To(HaveLen(2))
+				for _, s := range slots {
+					Expect(s.Channel).To(BeZero())
+					Expect(s.Slot.Name).To(BeEmpty())
+					Expect(s.Slot.DataType).To(BeNil())
+				}
+				return nil
+			})).To(Succeed())
+		},
+		Entry("an NI input that saves raw readings", "ni_analog_read", map[string]any{
+			"type": "ai_voltage", "raw": map[string]any{"channel": 0},
+		}),
+		Entry("an NI output", "ni_digital_write", map[string]any{"line": 1}),
+		Entry("an EtherCAT input that saves raw readings", "ethercat_read",
+			map[string]any{
+				"type": "entry", "index": 0x6000, "data_type": "int16",
+				"raw": map[string]any{"channel": 0},
+			},
+		),
+		Entry("an EtherCAT output", "ethercat_write", map[string]any{
+			"type": "entry", "index": 0x7000, "data_type": "int16",
+		}),
+	)
 })
