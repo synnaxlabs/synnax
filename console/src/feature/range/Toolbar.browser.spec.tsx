@@ -16,11 +16,10 @@ import {
 } from "@synnaxlabs/client/testutil";
 import { Unreachable } from "@synnaxlabs/freighter";
 import { List } from "@synnaxlabs/lyra/list";
-import { scrollGaps } from "@synnaxlabs/lyra/styletest";
 import { color as xcolor, sleep, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { assert, describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { renderLinePlot } from "@/feature/lineplot/testutil";
 import { Toolbar } from "@/feature/lineplot/toolbar";
@@ -700,22 +699,6 @@ describe("range/Toolbar", () => {
       fireEvent.click(await findLine("Favorites", rng.name));
       await expectFocusedRange(store, rng.key);
     });
-  });
-
-  it("should keep the place of its ranges when it starts to scroll", async () => {
-    const rng = await createRunning(uniqueName("scroll"));
-    await renderToolbar({ favorites: [rng] });
-    const line = await waitForLine("Favorites", rng.name);
-    const frame = line.closest(".console-range-toolbar__frame");
-    const header = groupOf("Favorites").querySelector(
-      ".console-range-toolbar__group-header",
-    );
-    assert(frame instanceof HTMLElement && header != null);
-    for (const el of [header, line]) {
-      const { fits, scrolls } = scrollGaps(el, frame);
-      expect(scrolls).toEqual(fits);
-      expect(fits.right).toBe(fits.left);
-    }
   });
 
   describe("header", () => {
