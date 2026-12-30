@@ -21,9 +21,10 @@ import type { Device } from "@/platform/device";
 const KINDS: PDOType[] = ["inputs", "outputs"];
 
 /** The PDO entries of EtherCAT slaves, which channels can move between. */
-export const PORT_SOURCE: Device.PortSource = {
+export const SOURCE_CONFIG: Device.SourceConfig = {
   List: SelectList,
-  ports: {
+  label: "Entry",
+  addresses: {
     retrieve: async (client, key) => {
       const [slave, channels] = await Promise.all([
         client.ethercat.slaves.retrieve({ key }),

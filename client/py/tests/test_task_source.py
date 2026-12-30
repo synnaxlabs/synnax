@@ -75,11 +75,11 @@ def rig(client: sy.Synnax) -> Rig:
 
 
 @pytest.mark.task
-class TestChangePort:
+class TestChangeSource:
     def test_same_device(self, client: sy.Synnax, rig: Rig) -> None:
         """Should put a channel that its path names on a port that a number names."""
         task = rig.read(AIN0=rig.a, AIN1=rig.b)
-        res = client.tasks.change_port(rig.a.name, 9)
+        res = client.tasks.change_source(rig.a.name, 9)
         assert [m.channels for m in res.moved] == [[rig.a.key]]
         assert res.moved[0].from_.address == "AIN0"
         assert res.moved[0].to.address == "AIN9"
@@ -106,23 +106,23 @@ class TestChangePort:
             config={"device": rig.daq.key, "channels": [entry]},
         )
         with pytest.raises(MultipleFoundError):
-            client.tasks.change_port(name, 9)
-        client.tasks.change_port(name, 9, project=projects[1].name)
+            client.tasks.change_source(name, 9)
+        client.tasks.change_source(name, 9, project=projects[1].name)
         assert rig.ports(task.key) == {chs[1].key: "AIN9"}
 
     def test_dry_run(self, client: sy.Synnax, rig: Rig) -> None:
         """Should return the same answer as the change, and change nothing."""
         task = rig.read(AIN0=rig.a)
-        planned = client.tasks.change_port(rig.a, "AIN9", dry_run=True)
+        planned = client.tasks.change_source(rig.a, "AIN9", dry_run=True)
         assert rig.ports(task.key) == {rig.a.key: "AIN0"}
-        assert client.tasks.change_port(rig.a, "AIN9") == planned
+        assert client.tasks.change_source(rig.a, "AIN9") == planned
 
     def test_taken_port(self, client: sy.Synnax, rig: Rig) -> None:
-        """Should name the channel on a taken port, and swap the two when told to."""
+        """Should name the channel at an address in use, and swap when told to."""
         task = rig.read(AIN0=rig.a, AIN1=rig.b)
         with pytest.raises(ValidationError, match=f"AIN1 is taken by {rig.b.name}"):
-            client.tasks.change_port(rig.a.key, 1)
-        assert len(client.tasks.change_port(rig.a.key, 1, swap=True).moved) == 2
+            client.tasks.change_source(rig.a.key, 1)
+        assert len(client.tasks.change_source(rig.a.key, 1, swap=True).moved) == 2
         assert rig.ports(task.key) == {rig.a.key: "AIN1", rig.b.key: "AIN0"}
 
     @pytest.mark.parametrize("by", ["name", "key"])
@@ -130,7 +130,7 @@ class TestChangePort:
         """Should make a task on the device that the name or the key gives."""
         task = rig.read(AIN0=rig.a, AIN1=rig.b)
         other = rig.device()
-        res = client.tasks.change_port(rig.a, 4, device=getattr(other, by))
+        res = client.tasks.change_source(rig.a, 4, device=getattr(other, by))
         assert res.emptied == []
         assert res.deploy == []
         [created] = res.created
@@ -143,19 +143,19 @@ class TestChangePort:
         """Should move the channel only on the device that it leaves."""
         other = rig.device()
         stays, moves = rig.read(AIN0=rig.a), rig.read(other.key, AIN0=rig.a)
-        with pytest.raises(ValidationError, match="at several ports"):
-            client.tasks.change_port(rig.a, 4)
-        client.tasks.change_port(rig.a, 4, from_device=getattr(other, by))
+        with pytest.raises(ValidationError, match="at several addresses"):
+            client.tasks.change_source(rig.a, 4)
+        client.tasks.change_source(rig.a, 4, from_device=getattr(other, by))
         assert rig.ports(stays.key) == {rig.a.key: "AIN0"}
         assert rig.ports(moves.key) == {rig.a.key: "AIN4"}
 
     def test_several(self, client: sy.Synnax, rig: Rig) -> None:
-        """Should let channels pass their ports on to each other."""
+        """Should let channels take the places of each other."""
         task = rig.read(AIN0=rig.a, AIN1=rig.b)
-        client.tasks.change_port(
+        client.tasks.change_source(
             [
-                sy.task.PortChange(channel=rig.a.key, port=1),
-                sy.task.PortChange(channel=rig.b.name, port=0),
+                sy.task.SourceChange(channel=rig.a.key, address=1),
+                sy.task.SourceChange(channel=rig.b.name, address=0),
             ]
         )
         assert rig.ports(task.key) == {rig.a.key: "AIN1", rig.b.key: "AIN0"}
@@ -197,7 +197,7 @@ class TestChangePort:
                         set_reply(client, cmd, sy.status.VARIANT_SUCCESS)
 
         d = Driver(driver)
-        client.tasks.change_port(rig.a, 4, device=other.name, deploy=True)
+        client.tasks.change_source(rig.a, 4, device=other.name, deploy=True)
         d.join()
         assert commands == [(old.key, "stop"), (new.key, "start")]
 
@@ -205,13 +205,13 @@ class TestChangePort:
         """Should fail for a channel and for a device that do not exist."""
         rig.read(AIN0=rig.a)
         with pytest.raises(NotFoundError):
-            client.tasks.change_port(random_name(), 1)
+            client.tasks.change_source(random_name(), 1)
         name = str(uuid4())[:8]
         with pytest.raises(ValidationError, match=f"is named {name}"):
-            client.tasks.change_port(rig.a, 1, device=name)
+            client.tasks.change_source(rig.a, 1, device=name)
 
     def test_no_port(self, client: sy.Synnax, rig: Rig) -> None:
-        """Should fail for one channel with no port."""
-        change_port: Any = client.tasks.change_port
-        with pytest.raises(TypeError, match="needs the port"):
-            change_port(rig.a.key)
+        """Should fail for one channel with no address."""
+        change_source: Any = client.tasks.change_source
+        with pytest.raises(TypeError, match="needs the new address"):
+            change_source(rig.a.key)

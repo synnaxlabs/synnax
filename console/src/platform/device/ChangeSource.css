@@ -9,12 +9,12 @@
  * included in the file licenses/APL.txt.
  */
 
-.console-change-port__lines {
+.console-change-source__lines {
     max-height: 60rem;
     overflow-y: auto;
     overscroll-behavior: contain;
 }
 
-.console-change-port__port {
+.console-change-source__address {
     min-width: 20rem;
 }

@@ -17,9 +17,9 @@ import { createMaster, createRepeatedNamePDOs } from "@/feature/ethercat/testuti
 
 const client = createTestClient();
 
-const { ports } = EtherCAT.Task.PORT_SOURCE;
+const { addresses } = EtherCAT.Task.SOURCE_CONFIG;
 
-describe("PORT_SOURCE", () => {
+describe("SOURCE_CONFIG", () => {
   it("should list the entries of a slave by name, the free ones apart", async () => {
     const { key: rack } = await client.racks.create({ name: uniqueName("rack") });
     const master = await createMaster(client, rack);
@@ -56,7 +56,7 @@ describe("PORT_SOURCE", () => {
         ],
       },
     });
-    const listed = await ports?.retrieve(client, key, []);
+    const listed = await addresses?.retrieve(client, key, []);
     expect(listed).toHaveLength(16);
     expect(listed?.slice(0, 2)).toEqual([
       {
@@ -81,6 +81,6 @@ describe("PORT_SOURCE", () => {
     ["ethercat_read", "inputs"],
     ["ethercat_write", "outputs"],
   ])("should give an entry in a %s the kind %s", (taskType, kind) => {
-    expect(ports?.kindOf({ address: "0x6000:01", taskType })).toBe(kind);
+    expect(addresses?.kindOf({ address: "0x6000:01", taskType })).toBe(kind);
   });
 });

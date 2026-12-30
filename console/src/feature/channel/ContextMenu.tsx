@@ -117,7 +117,7 @@ export const ContextMenu = ({
             <Base.RenameItem onClick={() => onRename(single)} shortcut={rename} />
           )}
           {movable.length > 0 && <Channel.MoveToFolder channels={movable} />}
-          <Device.ChangePortMenuItem keys={keys} />
+          <Device.ChangeSourceMenuItem keys={keys} />
           {editMenuItems}
         </>
       )}

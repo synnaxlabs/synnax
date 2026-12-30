@@ -533,7 +533,7 @@ var _ = Describe("Writer", func() {
 			})
 		})
 
-		Describe("A channel that tasks use at several ports", func() {
+		Describe("A channel that tasks use at several addresses", func() {
 			var (
 				one, two task.Key
 				second   resource.ID
@@ -544,7 +544,7 @@ var _ = Describe("Writer", func() {
 				two = writeOn(ctx, second, output("a", "DAC1", keys[2], keys[1]))
 			})
 
-			It("Should ask which port it leaves", func(ctx SpecContext) {
+			It("Should ask which address it leaves", func(ctx SpecContext) {
 				Expect(apply(ctx, false, to(keys[1], dev, "DAC1"))).Error().
 					To(SatisfyAll(
 						refusal(
@@ -560,7 +560,7 @@ var _ = Describe("Writer", func() {
 					))
 			})
 
-			It("Should move the entry at the port it leaves", func(ctx SpecContext) {
+			It("Should move the entry at the address it leaves", func(ctx SpecContext) {
 				change := to(keys[1], dev, "DAC1")
 				change.From = "DAC0"
 				MustSucceed(apply(ctx, false, change))
@@ -603,7 +603,7 @@ var _ = Describe("Writer", func() {
 					"no task reads or writes "+nameOf(
 						ctx,
 						channel.ResourceID(keys[1]),
-					)+" at a port",
+					)+" on a device",
 				),
 				refusal("changes.1.channel", nameOf(ctx, channel.ResourceID(keys[2]))),
 			))

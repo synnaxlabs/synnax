@@ -10,25 +10,27 @@
 import { type channel, resource, type task } from "@synnaxlabs/client";
 import { compare } from "@synnaxlabs/x";
 
-import type { DevicePort } from "@/platform/device/portSource";
+import type { DeviceAddress } from "@/platform/device/sourceConfig";
 
-/** The channels of one task entry on a port, such as a command and its state. */
-export interface PortLine {
+/** The channels of one task entry at an address, such as a command and its state. */
+export interface SourceLine {
   key: string;
   channels: Pick<channel.Payload, "key" | "name">[];
   task: task.Key;
   device: resource.ID;
   address: string;
+  /** Whether the task sends a channel to the device, as the command of a valve. */
+  output: boolean;
 }
 
 /**
- * Returns the ports that tasks use the channels at, in the order of the ports. On one
- * port, the command that a task reads comes before the state that it writes.
+ * Returns the addresses that tasks use the channels at, in order. At one address, the
+ * command that a task reads comes before the state that it writes.
  */
-export const portLinesOf = (
+export const sourceLinesOf = (
   channels: readonly Pick<channel.Channel, "key" | "name" | "uses">[],
-): PortLine[] => {
-  const lines = new Map<string, PortLine>();
+): SourceLine[] => {
+  const lines = new Map<string, SourceLine>();
   const uses = channels
     .flatMap(({ key, name, uses = [] }) => uses.map((use) => ({ key, name, ...use })))
     .toSorted(
@@ -36,7 +38,7 @@ export const portLinesOf = (
         Number(a.direction === "write") - Number(b.direction === "write") ||
         compare.natural(a.name, b.name),
     );
-  uses.forEach(({ key, name, id, points }) => {
+  uses.forEach(({ key, name, id, points, direction }) => {
     if (id.type !== "task") return;
     points.forEach(({ device, address }) => {
       if (device == null || address === "") return;
@@ -49,6 +51,7 @@ export const portLinesOf = (
           task: id.key,
           device,
           address,
+          output: direction === "read",
         });
       // A task that reads and writes a channel is two of its uses.
       else if (line.channels.every((c) => c.key !== key))
@@ -62,34 +65,39 @@ export const portLinesOf = (
   );
 };
 
-export const nameOfLine = ({ channels }: Pick<PortLine, "channels">): string =>
+/** Names what the lines change, as the page of a channel does. */
+export const wordFor = (
+  lines: readonly Pick<SourceLine, "output">[],
+): "source" | "output" => (lines.every(({ output }) => output) ? "output" : "source");
+
+export const nameOfLine = ({ channels }: Pick<SourceLine, "channels">): string =>
   channels.map(({ name }) => name).join(", ");
 
-export interface LineToPlace extends Pick<PortLine, "key" | "address"> {
+export interface LineToPlace extends Pick<SourceLine, "key" | "address"> {
   kind: string;
 }
 
 /**
- * Finds a port on another device for each line: the port with the same name when it is
- * free, or else the next free one of its kind. A line that no port is left for is
- * absent, and a port that needs an accessory is never picked.
+ * Finds a place on another device for each line: the one with the same address when it
+ * is free, or else the next free one of its kind. A line that no place is left for is
+ * absent, and a place that needs an accessory is never picked.
  */
 export const placeLines = (
   lines: readonly LineToPlace[],
-  ports: readonly DevicePort[],
+  addresses: readonly DeviceAddress[],
 ): Map<string, string> => {
   const placed = new Map<string, string>();
   const taken = new Set<string>();
   const place = (
     { key, kind }: LineToPlace,
-    fits: (port: DevicePort) => boolean,
+    fits: (to: DeviceAddress) => boolean,
   ): void => {
-    const port = ports.find(
+    const to = addresses.find(
       (p) => p.kind === kind && p.free && !taken.has(p.terminal) && fits(p),
     );
-    if (port == null) return;
-    placed.set(key, port.address);
-    taken.add(port.terminal);
+    if (to == null) return;
+    placed.set(key, to.address);
+    taken.add(to.terminal);
   };
   lines.forEach((line) => place(line, ({ address }) => address === line.address));
   lines.forEach((line) => {
@@ -98,16 +106,16 @@ export const placeLines = (
   return placed;
 };
 
-export interface DescribePortChangesArgs {
-  changes: task.PortChanges;
-  /** Every port in the dialog, which gives the channels their names. */
-  lines: readonly PortLine[];
-  /** The channels that the person picked a new port for. */
+export interface DescribeChangesArgs {
+  changes: task.SourceChanges;
+  /** Every line in the dialog, which gives the channels their names. */
+  lines: readonly SourceLine[];
+  /** The channels that the person picked a new address for. */
   picked: ReadonlySet<channel.Key>;
-  /** Names the channels at a port before the change. */
-  nameAt: (port: task.Port) => string | undefined;
-  /** Names a port as a person calls it. */
-  labelAt: (port: task.Port) => string;
+  /** Names the channels at a place before the change. */
+  nameAt: (place: task.Place) => string | undefined;
+  /** Names a place as a person calls it. */
+  labelAt: (place: task.Place) => string;
   /** The channels whose tare a task holds. */
   tared: ReadonlySet<channel.Key>;
 }
@@ -116,27 +124,27 @@ const MOST_SWAPS = 3;
 
 /** Returns the moves that make room for the channels that the person picked. */
 export const swapsOf = (
-  moved: task.PortChanges["moved"],
+  moved: task.SourceChanges["moved"],
   picked: ReadonlySet<channel.Key>,
-): task.PortChanges["moved"] =>
+): task.SourceChanges["moved"] =>
   moved.filter(({ channels }) => !channels.some((key) => picked.has(key)));
 
-/** Says what a change of ports does besides the moves that the person picked. */
-export const describePortChanges = ({
+/** Says what a change of source does besides the moves that the person picked. */
+export const describeChanges = ({
   changes: { moved, created, emptied, needs },
   lines,
   picked,
   nameAt,
   labelAt,
   tared,
-}: DescribePortChangesArgs): string[] => {
+}: DescribeChangesArgs): string[] => {
   const names = new Map(
     lines.flatMap(({ channels }) => channels.map(({ key, name }) => [key, name])),
   );
   const swaps = swapsOf(moved, picked);
   const sentences =
     swaps.length > MOST_SWAPS
-      ? [`${swaps.length} other channels take the ports that these leave.`]
+      ? [`${swaps.length} other channels swap with these.`]
       : swaps.map(({ channels, from, to }) => {
           const [noun, verb] =
             channels.length > 1 ? ["channels", "go"] : ["channel", "goes"];

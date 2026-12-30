@@ -372,7 +372,7 @@ describe("channels of a device", () => {
     );
   });
 
-  it("should offer Change port in the menu of a channel", async () => {
+  it("should offer Change source in the menu of a channel", async () => {
     const on = await createRack();
     const device = await createLabJack(on);
     const ch = await newStoredChannel(client);
@@ -380,12 +380,12 @@ describe("channels of a device", () => {
     await renderRecords(toResource(device));
     await open(device.name);
     await openTreeRowContextMenu(ch.name);
-    fireEvent.click(await screen.findByText("Change port"));
+    fireEvent.click(await screen.findByText("Change source"));
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText(`Change port of ${ch.name}`)).toBeVisible();
+    expect(within(dialog).getByText(`Change source of ${ch.name}`)).toBeVisible();
   });
 
-  it("should change the ports of the selected channels dropped on a device", async () => {
+  it("should change the sources of the selected channels dropped on a device", async () => {
     const on = await createRack();
     const [device, other] = [await createLabJack(on), await createLabJack(on)];
     const [a, b] = [await newStoredChannel(client), await newStoredChannel(client)];
@@ -404,11 +404,11 @@ describe("channels of a device", () => {
     expect(row).toHaveAttribute("data-drag-over");
     fireEvent.drop(row, { dataTransfer: new DataTransfer() });
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText("Change ports of 2 channels")).toBeVisible();
+    expect(within(dialog).getByText("Change sources of 2 channels")).toBeVisible();
     expect(await within(dialog).findByText(other.name)).toBeVisible();
   });
 
-  it("should change only the port on the device that the drag left", async () => {
+  it("should change only the source on the device that the drag left", async () => {
     const on = await createRack();
     const [left, right] = [await createLabJack(on), await createLabJack(on)];
     const other = await createLabJack(on);
@@ -424,12 +424,12 @@ describe("channels of a device", () => {
     fireEvent.dragOver(row, { dataTransfer: new DataTransfer() });
     fireEvent.drop(row, { dataTransfer: new DataTransfer() });
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText(`Change port of ${ch.name}`)).toBeVisible();
+    expect(within(dialog).getByText(`Change source of ${ch.name}`)).toBeVisible();
     const port = within(dialog).getByLabelText(`Port of ${ch.name}`);
     await waitFor(() => expect(port).toHaveTextContent("AIN0"));
   });
 
-  it("should show the ports of a channel that uses several as a count", async () => {
+  it("should show the addresses of a channel that has several as a count", async () => {
     const on = await createRack();
     const device = await createLabJack(on);
     const ch = await newStoredChannel(client);
@@ -437,8 +437,8 @@ describe("channels of a device", () => {
     await createReadTask(on, device, [{ port: "AIN3", channel: ch }]);
     await renderRecords(toResource(device));
     await open(device.name);
-    const ports = await screen.findByText("2 ports");
-    fireEvent.pointerOver(ports, { pointerType: "mouse" });
+    const count = await screen.findByText("2 addresses");
+    fireEvent.pointerOver(count, { pointerType: "mouse" });
     expect((await screen.findByRole("tooltip")).textContent).toBe("AIN3, AIN12");
     expect(linesOf(ch)).toHaveLength(1);
   });

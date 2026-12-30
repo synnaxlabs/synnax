@@ -5,7 +5,7 @@ section: feature
 ### Move a sensor to another port and keep everything else
 
 A port goes bad an hour before the test, so the sensor moves to the next one.
-Right-click its channel, select **Change port**, and pick where it went. The name, the
+Right-click its channel, select **Change source**, and pick where it went. The name, the
 history, the plots, and the schematics stay. If another channel holds that port, the two
 swap in one step.
 
@@ -14,7 +14,8 @@ onto the other device: Synnax finds the free ports and shows what changes before
 save. From a script, it is one line:
 
 ```python
-client.tasks.change_port("engine.ox_pt_1", 9, device="DAQ right", deploy=True)
+client.tasks.change_source("engine.ox_pt_1", 9, device="DAQ right", deploy=True)
 ```
 
-See [Change port](/reference/hardware/devices#change-port).
+See
+[Change the source of a channel](/reference/hardware/devices#change-the-source-of-a-channel).

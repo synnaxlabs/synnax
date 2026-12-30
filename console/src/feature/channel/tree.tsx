@@ -93,18 +93,18 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
 const B = "channel-tree-item";
 
 const addressOf = (addresses: string[]): string =>
-  addresses.length > 1 ? `${addresses.length} ports` : (addresses.at(0) ?? "");
+  addresses.length > 1 ? `${addresses.length} addresses` : (addresses.at(0) ?? "");
 
-interface PortProps {
+interface PlaceProps {
   place: Tree.Place;
 }
 
 /**
- * Where a channel sits on the device above it. Several ports show as their count. A
- * tooltip gives what the line leaves out: each port, a long address, or that the port
- * is disabled.
+ * Where a channel sits on the device above it. Several addresses show as their count. A
+ * tooltip gives what the line leaves out: each address, a long one, or that the channel
+ * is disabled there.
  */
-const Port = ({ place: { addresses, disabled, wide } }: PortProps): ReactElement => {
+const Place = ({ place: { addresses, disabled, wide } }: PlaceProps): ReactElement => {
   const address = addressOf(addresses);
   const names = addresses.join(", ");
   const shown = (
@@ -137,7 +137,7 @@ interface NewestProps {
 const Newest = ({ channel: key }: NewestProps): ReactElement | null => {
   const { data: ch } = PChannel.useResult({ key });
   if (ch == null) return null;
-  // As gray as the port, so the names are what stands out in a long list.
+  // As gray as the address, so the names are what stands out in a long list.
   return <Channel.Value channel={ch} color={9} className={CSS.BE(B, "value")} />;
 };
 
@@ -154,14 +154,14 @@ const Content = ({ resource, icon: _, className, ...rest }: Tree.ContentProps) =
   const highlight = Tree.useHighlight();
   const { place } = resource;
   const address = addressOf(place?.addresses ?? []);
-  // Ports line up in front of the names. A longer address would push the names away.
+  // Addresses line up in front of the names. A long one would push the names away.
   const leads = address !== "" && !Channel.isLongAddress(address);
   return (
     <PTree.Item
       {...rest}
       className={CSS.cls(className, place != null && CSS.BM(B, "placed"))}
     >
-      {place != null && leads ? <Port place={place} /> : <DataTypeIcon color={10} />}
+      {place != null && leads ? <Place place={place} /> : <DataTypeIcon color={10} />}
       <Text.MaybeEditable
         id={List.itemNameID(resource.key)}
         allowDoubleClick={false}
@@ -177,7 +177,7 @@ const Content = ({ resource, icon: _, className, ...rest }: Tree.ContentProps) =
         highlight={highlight}
       />
       <Tree.MatchGroup id={resource.id} />
-      {place != null && Channel.isLongAddress(address) && <Port place={place} />}
+      {place != null && Channel.isLongAddress(address) && <Place place={place} />}
       {statusVariant != null && (
         <Tooltip.Dialog location="right">
           <Status.Summary

@@ -44,16 +44,16 @@ var (
 	node   testutil.Node
 	svc    *service.Layer
 	binder *bind.Service
-	// create, dispatch, provision, changePort, tare, retrieve, importFile, and
+	// create, dispatch, provision, changeSource, tare, retrieve, importFile, and
 	// importBundle run
 	// their routes as the API layer binds them.
-	create     freighter.UnaryHandler[apitask.CreateRequest, apitask.CreateResponse]
-	dispatch   freighter.UnaryHandler[apitask.DispatchRequest, apitask.DispatchResponse]
-	provision  freighter.UnaryHandler[apitask.ProvisionRequest, apitask.ProvisionResponse]
-	tare       freighter.UnaryHandler[apitask.TareRequest, struct{}]
-	changePort freighter.UnaryHandler[
-		apitask.ChangePortRequest,
-		apitask.ChangePortResponse,
+	create       freighter.UnaryHandler[apitask.CreateRequest, apitask.CreateResponse]
+	dispatch     freighter.UnaryHandler[apitask.DispatchRequest, apitask.DispatchResponse]
+	provision    freighter.UnaryHandler[apitask.ProvisionRequest, apitask.ProvisionResponse]
+	tare         freighter.UnaryHandler[apitask.TareRequest, struct{}]
+	changeSource freighter.UnaryHandler[
+		apitask.ChangeSourceRequest,
+		apitask.ChangeSourceResponse,
 	]
 	retrieve freighter.UnaryHandler[
 		apitask.RetrieveRequest,
@@ -90,7 +90,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	create = apitestutil.BindCreate(binder, apiSvc.Create, apiSvc.Replay())
 	dispatch = bind.Write(binder, apiSvc.Dispatch)
 	provision = bind.Write(binder, apiSvc.Provision)
-	changePort = bind.WriteRetrievable(binder, apiSvc.ChangePort)
+	changeSource = bind.WriteRetrievable(binder, apiSvc.ChangeSource)
 	tare = bind.Write(binder, apiSvc.Tare)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)
 	imexSvc := MustSucceed(apiimex.NewService(apiimex.ServiceConfig{

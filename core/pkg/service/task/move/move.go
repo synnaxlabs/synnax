@@ -7,8 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package move puts the channels of tasks on other ports. A channel stays the same
-// channel: only the task config that reads or writes it changes.
+// Package move puts the channels of tasks at other addresses, on the same device or on
+// another one. A channel stays the same channel: only the task config that reads or
+// writes it changes.
 package move
 
 import (
@@ -186,7 +187,7 @@ type Result struct {
 	// Needs holds the channels to check.
 	Needs []Need `json:"needs"`
 	// Stop holds the running tasks that lost their last entry, and those that give an
-	// entry or a port to a task before them in Deploy. The change takes effect once
+	// entry or an address to a task before them in Deploy. The change takes effect once
 	// each one stops, and then each task of Deploy starts.
 	Stop []task.Key `json:"stop"`
 	// Deploy holds the changed tasks that run, and those that took an entry from one

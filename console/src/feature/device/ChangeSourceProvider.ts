@@ -15,12 +15,12 @@ import { NI } from "@/feature/ni";
 import { OPCUA } from "@/feature/opcua";
 import { Device } from "@/platform/device";
 
-/** Provides the dialog that changes the ports of channels on every kind of device. */
-export const ChangePortProvider = Device.createChangePortProvider({
-  labjack_device: LabJack.Task.PORT_SOURCE,
-  ni_device: NI.Task.PORT_SOURCE,
-  ethercat_slave: EtherCAT.Task.PORT_SOURCE,
-  modbus_server: { List: Modbus.Server.TYPED_SOURCE.List },
-  opcua_server: { List: OPCUA.Server.TYPED_SOURCE.List },
-  logix_controller: { List: Logix.Controller.SelectList },
+/** Provides the dialog that changes the source of channels on every kind of device. */
+export const ChangeSourceProvider = Device.createChangeSourceProvider({
+  labjack_device: LabJack.Task.SOURCE_CONFIG,
+  ni_device: NI.Task.SOURCE_CONFIG,
+  ethercat_slave: EtherCAT.Task.SOURCE_CONFIG,
+  modbus_server: { List: Modbus.Server.TYPED_SOURCE.List, label: "Address" },
+  opcua_server: { List: OPCUA.Server.TYPED_SOURCE.List, label: "Node ID" },
+  logix_controller: { List: Logix.Controller.SelectList, label: "Tag" },
 });

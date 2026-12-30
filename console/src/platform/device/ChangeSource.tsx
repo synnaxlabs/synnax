@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "@/platform/device/ChangePort.css";
+import "@/platform/device/ChangeSource.css";
 
 import {
   type channel,
@@ -34,31 +34,36 @@ import {
 } from "react";
 
 import { CSS } from "@/platform/css";
+import type {
+  DeviceAddress,
+  SourceConfig,
+  SourceConfigs,
+} from "@/platform/device/sourceConfig";
 import {
-  describePortChanges,
+  describeChanges,
   nameOfLine,
   placeLines,
-  type PortLine,
-  portLinesOf,
+  type SourceLine,
+  sourceLinesOf,
   swapsOf,
-} from "@/platform/device/portLines";
-import type { DevicePort, PortSource, PortSources } from "@/platform/device/portSource";
+  wordFor,
+} from "@/platform/device/sourceLines";
 import { Modals } from "@/platform/modals";
 
 /** A device that channels can go to. */
 interface Target {
-  /** Absent when a person types the address, or when no scan has found the ports. */
-  ports?: DevicePort[];
+  /** Absent when a person types the address, or when no scan has found the places. */
+  addresses?: DeviceAddress[];
   /** Names the channels at each address in use. */
   holders: Record<string, string>;
-  /** Names the channels at each terminal in use, whichever port they use it by. */
+  /** Names the channels at each terminal in use, whichever address they use it by. */
   terminals: Record<string, string>;
   tasks: Pick<task.Payload, "key" | "name" | "type">[];
 }
 
 const retrieveTarget = async (
   client: Synnax,
-  { ports }: PortSource,
+  { addresses }: SourceConfig,
   id: resource.ID,
 ): Promise<Target> => {
   const where = { devices: [id] };
@@ -66,11 +71,11 @@ const retrieveTarget = async (
     client.channels.retrieve({ where, includeUses: true }),
     client.tasks.retrieve({ where }),
   ]);
-  const held = portLinesOf(channels).filter(({ device }) => device.key === id.key);
+  const held = sourceLinesOf(channels).filter(({ device }) => device.key === id.key);
   const holders = Object.fromEntries(held.map((l) => [l.address, nameOfLine(l)]));
-  const listed = await ports?.retrieve(client, id.key, tasks);
+  const listed = await addresses?.retrieve(client, id.key, tasks);
   return {
-    ports: listed,
+    addresses: listed,
     holders,
     terminals: Object.fromEntries(
       (listed ?? [])
@@ -84,9 +89,9 @@ const retrieveTarget = async (
 /** A change of one line, as a query can hold it. */
 type Change = {
   channel: channel.Key;
-  port: string;
+  address: string;
   device: string;
-  from: { port: string; device: string };
+  from: { address: string; device: string };
   task?: task.Key;
 };
 
@@ -97,16 +102,16 @@ interface Refusal {
 }
 
 interface Plan {
-  changes?: task.PortChanges;
+  changes?: task.SourceChanges;
   refusal?: Refusal;
 }
 
 const { useResult: usePlan } = Flux.createRetrieve<{ changes: Change[] }, Plan>({
-  name: "Port change",
+  name: "Source change",
   retrieve: async ({ client, query: { changes } }) => {
     try {
       const options = { swap: true, dryRun: true };
-      return { changes: await client.tasks.changePort(changes, options) };
+      return { changes: await client.tasks.changeSource(changes, options) };
     } catch (e) {
       const err = errors.fromUnknown(e);
       if (!PathError.matchExact(err)) throw err;
@@ -129,7 +134,7 @@ interface SaveParams {
 }
 
 interface SaveResult {
-  changes: task.PortChanges;
+  changes: task.SourceChanges;
   /** Whether the running tasks restarted with the change. */
   deployed: boolean;
   /** Why the changed tasks did not restart. */
@@ -137,10 +142,10 @@ interface SaveResult {
 }
 
 const { useUpdate: useSave } = Flux.createUpdate<SaveParams, SaveResult>({
-  name: "port",
+  name: "source",
   verbs: VERBS,
   update: async ({ client, data: { changes, swap, deploy } }) => {
-    const saved = await client.tasks.changePort(changes, { swap });
+    const saved = await client.tasks.changeSource(changes, { swap });
     if (!deploy) return { changes: saved, deployed: false };
     try {
       await client.tasks.redeploy(saved);
@@ -151,15 +156,15 @@ const { useUpdate: useSave } = Flux.createUpdate<SaveParams, SaveResult>({
   },
 });
 
-const useReport = (): ((name: string, result: SaveResult) => void) => {
+const useReport = (word: string): ((name: string, result: SaveResult) => void) => {
   const addStatus = Status.useAdder();
   const handleError = Status.useErrorHandler();
   return (name, { changes: { stop, deploy, moved }, deployed, deployError }) => {
     if (deployError != null) {
       handleError(deployError, {
         name,
-        message: "Failed to deploy the new port",
-        description: "The port changed. Open the task and deploy it again.",
+        message: `Failed to deploy the new ${word}`,
+        description: `The ${word} changed. Open the task and deploy it again.`,
       });
       return;
     }
@@ -170,7 +175,7 @@ const useReport = (): ((name: string, result: SaveResult) => void) => {
     addStatus({
       variant: "success",
       name,
-      message: "Changed port",
+      message: `Changed ${word}`,
       description:
         deployed || names.length === 0
           ? undefined
@@ -179,70 +184,73 @@ const useReport = (): ((name: string, result: SaveResult) => void) => {
   };
 };
 
-export interface ChangePortParams {
-  /** The ports to change, all on devices of one type. */
-  lines: PortLine[];
+export interface ChangeSourceParams {
+  /** The lines to change, all on devices of one type. */
+  lines: SourceLine[];
   /** The device that the select starts with. */
   device?: string;
 }
 
-interface ChangePortValue {
-  /** The resource types of the devices whose ports can change. */
+interface ChangeSourceValue {
+  /** The resource types of the devices whose channels can change their source. */
   types: ReadonlySet<resource.Type>;
-  open: (params: ChangePortParams) => void;
+  open: (params: ChangeSourceParams) => void;
 }
 
-// Without sources, no port can change.
-const [Context, useContext] = context.create<ChangePortValue>({
+// Without configs, no source can change.
+const [Context, useContext] = context.create<ChangeSourceValue>({
   defaultValue: { types: new Set(), open: () => {} },
-  displayName: "Device.ChangePortContext",
+  displayName: "Device.ChangeSourceContext",
 });
 
 /**
- * Returns the ports of the channels that the dialog can change, or none when their
+ * Returns the lines of the channels that the dialog can change, or none when their
  * devices are of several types.
  */
-const useChangeablePorts = (keys: channel.Key[]): PortLine[] => {
+const useChangeableLines = (keys: channel.Key[]): SourceLine[] => {
   const { types } = useContext();
   const { data: channels = [] } = Channel.useResultMultiple({
     where: { key: { in: keys } },
     includeUses: true,
   });
-  const lines = portLinesOf(channels).filter(({ device }) => types.has(device.type));
+  const lines = sourceLinesOf(channels).filter(({ device }) => types.has(device.type));
   return new Set(lines.map(({ device }) => device.type)).size === 1 ? lines : [];
 };
 
-/** Returns a function that opens the dialog that changes the ports of channels. */
-export const useChangePort = (): ((params: ChangePortParams) => void) =>
+/** Returns a function that opens the dialog that changes the source of channels. */
+export const useChangeSource = (): ((params: ChangeSourceParams) => void) =>
   useContext().open;
 
-interface PortSelectProps {
+interface AddressSelectProps {
+  /** What the task form calls an address, such as "Port". */
+  label: string;
   name: string;
   value?: string;
   onChange: (address: string) => void;
-  ports: DevicePort[];
+  addresses: DeviceAddress[];
   holders: Record<string, string>;
   terminals: Record<string, string>;
 }
 
-const PortSelect = ({
+const AddressSelect = ({
+  label: noun,
   name,
   value,
   onChange,
-  ports,
+  addresses,
   holders,
   terminals,
-}: PortSelectProps): ReactElement => (
+}: AddressSelectProps): ReactElement => (
   <Select.Simple
-    resourceName="port"
+    resourceName={noun.toLowerCase()}
     value={value}
     onChange={onChange}
     triggerProps={{
-      "aria-label": `Port of ${name}`,
-      className: CSS.BE("change-port", "port"),
+      "aria-label": `${noun} of ${name}`,
+      className: CSS.BE("change-source", "address"),
     }}
   >
-    {ports.map(({ address, terminal, label = address, connector }) => (
+    {addresses.map(({ address, terminal, label = address, connector }) => (
       <Select.Item
         key={address}
         itemKey={address}
@@ -263,42 +271,43 @@ const PortSelect = ({
 );
 
 /**
- * Creates the provider of the dialog that changes the ports of channels, given the
- * sources of all devices whose ports can change.
+ * Creates the provider of the dialog that changes the source of channels, or the output
+ * of commands, given the configs of all devices whose channels can change it.
  */
-export const createChangePortProvider = (
-  sources: PortSources,
+export const createChangeSourceProvider = (
+  configs: SourceConfigs,
 ): ComponentType<PropsWithChildren> => {
-  const sourceOf = (type: resource.Type): PortSource => {
-    const source = sources[type];
-    if (source == null) throw new Error(`no ports for devices of type ${type}`);
-    return source;
+  const configOf = (type: resource.Type): SourceConfig => {
+    const config = configs[type];
+    if (config == null) throw new Error(`no source config for devices of type ${type}`);
+    return config;
   };
 
   const { useResult: useTargets } = Flux.createRetrieve<
     { devices: resource.ID[] },
     Record<string, Target>
   >({
-    name: "Ports",
+    name: "Addresses",
     retrieve: async ({ client, query: { devices } }) => {
       const targets = await Promise.all(
-        devices.map(async (id) => await retrieveTarget(client, sourceOf(id.type), id)),
+        devices.map(async (id) => await retrieveTarget(client, configOf(id.type), id)),
       );
       return Object.fromEntries(devices.map(({ key }, i) => [key, targets[i]]));
     },
   });
 
-  const ChangePort = ({
+  const ChangeSource = ({
     lines,
     device: initial,
     close,
-  }: Modals.ContentProps<ChangePortParams, void>): ReactElement => {
+  }: Modals.ContentProps<ChangeSourceParams, void>): ReactElement => {
     const { type } = lines[0].device;
-    const { List, ports: listed } = sourceOf(type);
+    const { List, label, addresses: listed } = configOf(type);
+    const word = wordFor(lines);
     const [device, setDevice] = useState(initial);
     const [picks, setPicks] = useState<Record<string, string>>({});
     const [taskPicks, setTaskPicks] = useState<Record<string, task.Key>>({});
-    const report = useReport();
+    const report = useReport(word);
     const keys = lines.flatMap(({ channels }) => channels.map(({ key }) => key));
     const names = unique.unique(lines.map(nameOfLine));
     const name =
@@ -321,24 +330,24 @@ export const createChangePortProvider = (
     const { data: tasks } = Task.useResultMultiple({
       where: { key: { in: unique.unique(lines.map((line) => line.task)) } },
     });
-    const typeOf = ({ task }: PortLine): string =>
+    const typeOf = ({ task }: SourceLine): string =>
       tasks?.find(({ key }) => key === task)?.type ?? "";
-    const kindOf = (line: PortLine): string =>
+    const kindOf = (line: SourceLine): string =>
       listed?.kindOf({ address: line.address, taskType: typeOf(line) }) ?? "";
 
-    const homeOf = (line: PortLine): string => device ?? line.device.key;
+    const homeOf = (line: SourceLine): string => device ?? line.device.key;
     const leaving = lines.filter((line) => homeOf(line) !== line.device.key);
     const target = device == null ? undefined : targets?.[device];
     const isTyped = (at?: Target): boolean =>
-      listed == null || (at != null && at.ports == null);
+      listed == null || (at != null && at.addresses == null);
     const placed =
-      target?.ports == null || tasks == null
+      target?.addresses == null || tasks == null
         ? new Map(isTyped(target) ? leaving.map((l) => [l.key, l.address]) : [])
         : placeLines(
             leaving.map((line) => ({ ...line, kind: kindOf(line) })),
-            target.ports,
+            target.addresses,
           );
-    const addressOf = (line: PortLine): string | undefined =>
+    const addressOf = (line: SourceLine): string | undefined =>
       picks[line.key] ??
       (homeOf(line) === line.device.key ? line.address : placed.get(line.key));
 
@@ -346,14 +355,14 @@ export const createChangePortProvider = (
       (line) => homeOf(line) !== line.device.key || addressOf(line) !== line.address,
     );
     const changes = changed.flatMap((line): Change[] => {
-      const port = addressOf(line);
-      if (port == null) return [];
+      const address = addressOf(line);
+      if (address == null) return [];
       return [
         {
           channel: line.channels[0].key,
-          port,
+          address,
           device: homeOf(line),
-          from: { port: line.address, device: line.device.key },
+          from: { address: line.address, device: line.device.key },
           task: taskPicks[typeOf(line)],
         },
       ];
@@ -367,14 +376,15 @@ export const createChangePortProvider = (
     const refusedLine = changed[Number(refused?.path[1])];
     const refusedField = refused?.path[2];
 
-    const nameAt = ({ device: at, address }: task.Port): string | undefined =>
+    const nameAt = ({ device: at, address }: task.Place): string | undefined =>
       targets?.[at.key]?.holders[address];
-    const labelAt = ({ device: at, address }: task.Port): string =>
-      targets?.[at.key]?.ports?.find((p) => p.address === address)?.label ?? address;
+    const labelAt = ({ device: at, address }: task.Place): string =>
+      targets?.[at.key]?.addresses?.find((p) => p.address === address)?.label ??
+      address;
     const effects =
       plan?.changes == null
         ? []
-        : describePortChanges({
+        : describeChanges({
             changes: plan.changes,
             lines,
             picked,
@@ -397,12 +407,12 @@ export const createChangePortProvider = (
 
     return (
       <Modals.ConfirmLayout
-        title="Channel.Change port"
+        title={`Channel.Change ${word}`}
         icon={<Icon.Channel />}
-        message={`Change ${lines.length === 1 ? "port" : "ports"} of ${name}`}
+        message={`Change ${word}${lines.length === 1 ? "" : "s"} of ${name}`}
         description="The name, data, plots, and schematics stay."
         confirm={{
-          label: "Change port",
+          label: `Change ${word}`,
           variant: busy ? "loading" : "success",
           disabled: !ready,
         }}
@@ -434,7 +444,7 @@ export const createChangePortProvider = (
             }}
           />
         </Input.Item>
-        <Flex.Box y className={CSS.BE("change-port", "lines")}>
+        <Flex.Box y className={CSS.BE("change-source", "lines")}>
           {lines.map((line) => {
             const lineName = nameOfLine(line);
             const address = addressOf(line);
@@ -444,37 +454,38 @@ export const createChangePortProvider = (
               refusedField !== "device" &&
               refusedField !== "task";
             const none = at != null && tasks != null && address == null;
-            const options = (at?.ports ?? []).filter(
+            const options = (at?.addresses ?? []).filter(
               ({ kind }) => kind === kindOf(line),
             );
-            const noPort =
+            const noAddress =
               options.length > 0
-                ? "No free port. Pick one to swap."
-                : "This device has no port for this channel.";
+                ? `No free ${label.toLowerCase()}. Pick one to swap.`
+                : `This device has no ${label.toLowerCase()} for this channel.`;
             const handleChange = (next: string): void =>
               setPicks((prev) => ({ ...prev, [line.key]: next }));
             return (
               <Input.Item
                 key={line.key}
-                label={lines.length === 1 ? "Port" : lineName}
+                label={lines.length === 1 ? label : lineName}
                 x={lines.length > 1}
                 justify="between"
                 status={wrong || none ? "error" : undefined}
-                helpText={wrong ? refused?.message : none ? noPort : undefined}
+                helpText={wrong ? refused?.message : none ? noAddress : undefined}
               >
                 {isTyped(at) ? (
                   <Input.Text
                     value={address ?? ""}
                     onChange={handleChange}
                     onlyChangeOnBlur
-                    aria-label={`Port of ${lineName}`}
+                    aria-label={`${label} of ${lineName}`}
                   />
                 ) : (
-                  <PortSelect
+                  <AddressSelect
+                    label={label}
                     name={lineName}
                     value={address}
                     onChange={handleChange}
-                    ports={options}
+                    addresses={options}
                     holders={at?.holders ?? {}}
                     terminals={at?.terminals ?? {}}
                   />
@@ -521,34 +532,37 @@ export const createChangePortProvider = (
       </Modals.ConfirmLayout>
     );
   };
-  const useOpen = Modals.create<ChangePortParams>(ChangePort);
-  const types = new Set(Object.keys(sources) as resource.Type[]);
+  const useOpen = Modals.create<ChangeSourceParams>(ChangeSource);
+  const types = new Set(Object.keys(configs) as resource.Type[]);
 
-  const ChangePortProvider = ({ children }: PropsWithChildren): ReactElement => {
+  const ChangeSourceProvider = ({ children }: PropsWithChildren): ReactElement => {
     const open = useOpen();
     return <Context value={{ types, open }}>{children}</Context>;
   };
-  return ChangePortProvider;
+  return ChangeSourceProvider;
 };
 
-export interface ChangePortMenuItemProps {
+export interface ChangeSourceMenuItemProps {
   keys: channel.Key[];
 }
 
-/** Opens the dialog that changes the ports of the channels. Hidden without ports. */
-export const ChangePortMenuItem = ({
+/**
+ * Opens the dialog that changes the source of the channels, or the output of commands.
+ * Hidden when no task uses them on a device.
+ */
+export const ChangeSourceMenuItem = ({
   keys,
-}: ChangePortMenuItemProps): ReactElement | null => {
-  const lines = useChangeablePorts(keys);
-  const open = useChangePort();
+}: ChangeSourceMenuItemProps): ReactElement | null => {
+  const lines = useChangeableLines(keys);
+  const open = useChangeSource();
   const canUpdate = Access.useUpdateGranted(
     unique.unique(lines.map((line) => line.task)).map((key) => task.resourceID(key)),
   );
   if (lines.length === 0 || !canUpdate) return null;
   return (
-    <Menu.Item itemKey="changePort" onClick={() => open({ lines })}>
+    <Menu.Item itemKey="changeSource" onClick={() => open({ lines })}>
       <Icon.Hardware />
-      Change port
+      Change {wordFor(lines)}
     </Menu.Item>
   );
 };

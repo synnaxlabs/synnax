@@ -30,7 +30,13 @@ from synnax.task.client import (
     Task,
     assign_keys,
 )
-from synnax.task.ports import Port, PortChange, PortChanges, PortMove, PortNeed
+from synnax.task.source import (
+    Place,
+    SourceChange,
+    SourceChanges,
+    SourceMove,
+    SourceNeed,
+)
 from synnax.task.types_gen import (
     TYPE_RESOURCE_ID,
     Command,
@@ -67,16 +73,16 @@ __all__ = [
     "Order",
     "Payload",
     "PersistConfig",
-    "Port",
-    "PortChange",
-    "PortChanges",
-    "PortMove",
-    "PortNeed",
+    "Place",
     "Protocol",
     "ReadConfig",
     "RemovePayload",
     "ScanConfig",
     "SetPayload",
+    "SourceChange",
+    "SourceChanges",
+    "SourceMove",
+    "SourceNeed",
     "StartConfig",
     "StarterStopperMixin",
     "Status",

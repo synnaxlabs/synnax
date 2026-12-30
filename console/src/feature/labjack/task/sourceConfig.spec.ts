@@ -27,7 +27,7 @@ const createDevice = async (model: "t4" | "t7"): Promise<labjack.device.Device> 
   });
 };
 
-const { ports } = LabJack.Task.PORT_SOURCE;
+const { addresses } = LabJack.Task.SOURCE_CONFIG;
 
 const retrieve = async (
   device: labjack.device.Device,
@@ -40,12 +40,12 @@ const retrieve = async (
     rack: device.rack,
     config: { device: device.key, channels },
   });
-  const listed = await ports?.retrieve(client, device.key, [t]);
+  const listed = await addresses?.retrieve(client, device.key, [t]);
   if (listed == null) throw new Error("the source lists no ports");
   return new Map(listed.map((port) => [`${port.kind} ${port.address}`, port]));
 };
 
-describe("PORT_SOURCE", () => {
+describe("SOURCE_CONFIG", () => {
   it("should list every port of the model, the free ones apart", async () => {
     const listed = await retrieve(await createDevice("t7"), "labjack_read", [
       { key: "a", type: "analog", port: "AIN0", channel: 0 },
@@ -70,6 +70,6 @@ describe("PORT_SOURCE", () => {
     ["DIO4", "labjack_read", "DI"],
     ["DIO4", "labjack_write", "DO"],
   ])("should give %s in a %s the kind %s", (address, taskType, kind) => {
-    expect(ports?.kindOf({ address, taskType })).toBe(kind);
+    expect(addresses?.kindOf({ address, taskType })).toBe(kind);
   });
 });

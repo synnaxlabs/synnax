@@ -16,16 +16,17 @@ import type { Device as PlatformDevice } from "@/platform/device";
 const kindOf = ({
   address,
   taskType,
-}: PlatformDevice.PortKindArgs): Device.PortType => {
+}: PlatformDevice.AddressKindArgs): Device.PortType => {
   if (Device.AIN_PORT_REGEX.test(address)) return Device.AI_PORT_TYPE;
   if (Device.DAC_PORT_REGEX.test(address)) return Device.AO_PORT_TYPE;
   return taskType === WRITE_TYPE ? Device.DO_PORT_TYPE : Device.DI_PORT_TYPE;
 };
 
 /** The ports of LabJack devices, which channels can move between. */
-export const PORT_SOURCE: PlatformDevice.PortSource = {
+export const SOURCE_CONFIG: PlatformDevice.SourceConfig = {
   List: Device.TYPED_SOURCE.List,
-  ports: {
+  label: "Port",
+  addresses: {
     retrieve: async (client, key, tasks) => {
       const device = await client.labjack.devices.retrieve({ key });
       const used = devicePorts(device, tasks)?.used;

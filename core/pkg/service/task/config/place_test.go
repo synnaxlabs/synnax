@@ -178,7 +178,7 @@ var _ = Describe("Placement", func() {
 			Expect(store.Place(ctx, db, key, config.Point{})).Error().
 				To(SatisfyAll(
 					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring("have no port to change")),
+					MatchError(ContainSubstring("have no address to change")),
 				))
 		})
 	})

@@ -21,7 +21,7 @@ import { createTestClient } from "@/testutil";
 
 const client = createTestClient();
 
-describe("changePort", () => {
+describe("changeSource", () => {
   let r: rack.Rack;
   beforeAll(async () => {
     r = await client.racks.create({ name: uniqueName("ports") });
@@ -72,7 +72,7 @@ describe("changePort", () => {
     return channels.map(({ port }) => port);
   };
 
-  it("should put a channel on another port and cache the task", async () => {
+  it("should change the source of a channel and cache the task", async () => {
     const device = await createDevice();
     const [a, b] = await createChannels(2);
     const { key, name } = await createRead(device.key, [a, b]);
@@ -81,7 +81,7 @@ describe("changePort", () => {
       deviceName: device.name,
       task: key,
     };
-    expect(await client.tasks.changePort({ channel: a.name, port: 9 })).toEqual({
+    expect(await client.tasks.changeSource({ channel: a.name, address: 9 })).toEqual({
       moved: [
         {
           channels: [a.key],
@@ -114,42 +114,42 @@ describe("changePort", () => {
     );
     const device = await createDevice();
     const { key } = await createRead(device.key, [ch], projects[1].key);
-    const change = { channel: name, port: 9 };
-    await expect(client.tasks.changePort(change)).rejects.toThrow(MultipleFoundError);
-    await client.tasks.changePort(change, { project: projects[1].name });
+    const change = { channel: name, address: 9 };
+    await expect(client.tasks.changeSource(change)).rejects.toThrow(MultipleFoundError);
+    await client.tasks.changeSource(change, { project: projects[1].name });
     expect(await ports(key)).toEqual(["AIN9"]);
   });
 
   it("should change nothing in a dry run", async () => {
     const [a] = await createChannels(1);
     const { key } = await createRead((await createDevice()).key, [a]);
-    const change = { channel: a.key, port: "AIN9" };
-    const planned = await client.tasks.changePort(change, { dryRun: true });
+    const change = { channel: a.key, address: "AIN9" };
+    const planned = await client.tasks.changeSource(change, { dryRun: true });
     expect(await ports(key)).toEqual(["AIN0"]);
-    expect(await client.tasks.changePort(change)).toEqual(planned);
+    expect(await client.tasks.changeSource(change)).toEqual(planned);
   });
 
-  it("should refuse a taken port, or swap the two channels", async () => {
+  it("should refuse an address in use, or swap the two channels", async () => {
     const [a, b] = await createChannels(2);
     const { key } = await createRead((await createDevice()).key, [a, b]);
-    const change = { channel: a.key, port: "AIN1" };
-    await expect(client.tasks.changePort(change)).rejects.toSatisfy(
+    const change = { channel: a.key, address: "AIN1" };
+    await expect(client.tasks.changeSource(change)).rejects.toSatisfy(
       (e) =>
         PathError.matches(e) &&
         e.path.join(".") === "changes.0.to" &&
         e.message.includes(`AIN1 is taken by ${b.name}`),
     );
-    const { moved } = await client.tasks.changePort(change, { swap: true });
+    const { moved } = await client.tasks.changeSource(change, { swap: true });
     expect(moved.map(({ channels }) => channels)).toEqual([[a.key], [b.key]]);
     expect(await ports(key)).toEqual(["AIN1", "AIN0"]);
   });
 
-  it("should let channels pass their ports on to each other", async () => {
+  it("should let channels take the places of each other", async () => {
     const [a, b] = await createChannels(2);
     const { key } = await createRead((await createDevice()).key, [a, b]);
-    await client.tasks.changePort([
-      { channel: a.key, port: 1 },
-      { channel: b.key, port: 0 },
+    await client.tasks.changeSource([
+      { channel: a.key, address: 1 },
+      { channel: b.key, address: 0 },
     ]);
     expect(await ports(key)).toEqual(["AIN1", "AIN0"]);
   });
@@ -160,9 +160,9 @@ describe("changePort", () => {
       const [a, b] = await createChannels(2);
       const { key } = await createRead((await createDevice()).key, [a, b]);
       const other = await createDevice();
-      const res = await client.tasks.changePort({
+      const res = await client.tasks.changeSource({
         channel: a.key,
-        port: 4,
+        address: 4,
         device: other[by],
       });
       expect(res.created).toHaveLength(1);
@@ -172,7 +172,7 @@ describe("changePort", () => {
     },
   );
 
-  it("should ask for the port that a channel leaves when it has two", async () => {
+  it("should ask for the address that a channel leaves when it has two", async () => {
     const [state, a, b] = await createChannels(3);
     const { key: device } = await createDevice();
     const write = async (port: string, command: channel.Channel) =>
@@ -194,9 +194,11 @@ describe("changePort", () => {
       });
     const { key } = await write("DIO4", a);
     await write("DIO5", b);
-    const change = { channel: state.key, port: 7 };
-    await expect(client.tasks.changePort(change)).rejects.toThrow("at several ports");
-    await client.tasks.changePort({ ...change, from: { port: "DIO4" } });
+    const change = { channel: state.key, address: 7 };
+    await expect(client.tasks.changeSource(change)).rejects.toThrow(
+      "at several addresses",
+    );
+    await client.tasks.changeSource({ ...change, from: { address: "DIO4" } });
     expect(await ports(key)).toEqual(["DIO7"]);
   });
 
@@ -205,9 +207,11 @@ describe("changePort", () => {
     const [left, right] = [await createDevice(), await createDevice()];
     const { key: stays } = await createRead(left.key, [a]);
     const { key: moves } = await createRead(right.key, [a]);
-    const change = { channel: a.key, port: 7 };
-    await expect(client.tasks.changePort(change)).rejects.toThrow("at several ports");
-    await client.tasks.changePort({ ...change, from: { device: right.name } });
+    const change = { channel: a.key, address: 7 };
+    await expect(client.tasks.changeSource(change)).rejects.toThrow(
+      "at several addresses",
+    );
+    await client.tasks.changeSource({ ...change, from: { device: right.name } });
     expect(await ports(stays)).toEqual(["AIN0"]);
     expect(await ports(moves)).toEqual(["AIN7"]);
   });
@@ -243,8 +247,8 @@ describe("changePort", () => {
     try {
       await Promise.all([
         drive(),
-        client.tasks.changePort(
-          { channel: a.key, port: 4, device: other.name },
+        client.tasks.changeSource(
+          { channel: a.key, address: 4, device: other.name },
           { deploy: true },
         ),
       ]);
@@ -259,7 +263,7 @@ describe("changePort", () => {
 
   it("should fail for a channel that does not exist", async () => {
     await expect(
-      client.tasks.changePort({ channel: uniqueName("none"), port: 1 }),
+      client.tasks.changeSource({ channel: uniqueName("none"), address: 1 }),
     ).rejects.toSatisfy(NotFoundError.matches);
   });
 });

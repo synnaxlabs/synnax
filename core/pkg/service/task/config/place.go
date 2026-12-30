@@ -109,7 +109,7 @@ func (s *Service[T, E]) Place(
 ) ([]patch.Set, error) {
 	if !s.Places() {
 		return nil, validate.Errorf(
-			"the channels of a task of type %q have no port to change", s.cfg.Type,
+			"the channels of a task of type %q have no address to change", s.cfg.Type,
 		)
 	}
 	e, err := s.retrieve(ctx, snap, key)

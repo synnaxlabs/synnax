@@ -20,24 +20,25 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task/move"
 )
 
-// ChangePortRequest moves channels to other ports.
-type ChangePortRequest struct {
+// ChangeSourceRequest changes where channels get their values, or where outputs send
+// them.
+type ChangeSourceRequest struct {
 	// Changes are the moves. The Core makes all of them or none.
 	Changes []move.Change `json:"changes"`
-	// Swap gives a channel that holds the target of a change the port that the change
-	// leaves. Without it, a taken port fails the request.
+	// Swap gives a channel that holds the target of a change the address that the
+	// change leaves. Without it, an address in use fails the request.
 	Swap bool `json:"swap"`
 	// DryRun returns what the request would change, and changes nothing.
 	DryRun bool `json:"dry_run"`
 }
 
 var (
-	_ bind.Named     = ChangePortRequest{}
-	_ bind.Rehearsal = ChangePortRequest{}
+	_ bind.Named     = ChangeSourceRequest{}
+	_ bind.Rehearsal = ChangeSourceRequest{}
 )
 
 // Named implements bind.Named.
-func (r ChangePortRequest) Named() []resource.ID {
+func (r ChangeSourceRequest) Named() []resource.ID {
 	var ids []resource.ID
 	for _, c := range r.Changes {
 		ids = append(ids, channel.ResourceID(c.Channel))
@@ -49,17 +50,17 @@ func (r ChangePortRequest) Named() []resource.ID {
 }
 
 // Rehearses implements bind.Rehearsal.
-func (r ChangePortRequest) Rehearses() bool { return r.DryRun }
+func (r ChangeSourceRequest) Rehearses() bool { return r.DryRun }
 
-// ChangePortResponse is what a request changed.
-type ChangePortResponse = move.Result
+// ChangeSourceResponse is what a request changed.
+type ChangeSourceResponse = move.Result
 
-// ChangePort moves channels to other ports in tx, as move.Writer does.
-func (s *Service) ChangePort(
+// ChangeSource changes the sources and outputs of channels in tx, as move.Writer does.
+func (s *Service) ChangeSource(
 	ctx context.Context,
 	tx gorp.Tx,
 	visible bind.Retrievable,
-	req ChangePortRequest,
-) (ChangePortResponse, error) {
+	req ChangeSourceRequest,
+) (ChangeSourceResponse, error) {
 	return s.move.NewWriter(tx, visible).Apply(ctx, req.Changes, req.Swap)
 }

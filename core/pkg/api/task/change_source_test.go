@@ -31,7 +31,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = Describe("ChangePort", func() {
+var _ = Describe("ChangeSource", func() {
 	var (
 		u    user.User
 		dev  ljdevice.Device
@@ -98,8 +98,8 @@ var _ = Describe("ChangePort", func() {
 		)
 		allow(ctx, access.ActionUpdate, resource.ID{Type: resource.TypeTask})
 	}
-	request := func(address string) apitask.ChangePortRequest {
-		return apitask.ChangePortRequest{Changes: []move.Change{{
+	request := func(address string) apitask.ChangeSourceRequest {
+		return apitask.ChangeSourceRequest{Changes: []move.Change{{
 			Channel: chs[0].Key(), To: address,
 		}}}
 	}
@@ -121,7 +121,7 @@ var _ = Describe("ChangePort", func() {
 
 	It("Should move a channel and return where it went", func(ctx SpecContext) {
 		all(ctx)
-		res := MustSucceed(changePort(AuthedCtx(ctx, u), request("AIN5")))
+		res := MustSucceed(changeSource(AuthedCtx(ctx, u), request("AIN5")))
 		Expect(res.Moved).To(HaveLen(1))
 		Expect(res.Moved[0].To).To(Equal(move.Place{
 			Device:     ljdevice.ResourceID(dev.Key),
@@ -139,22 +139,22 @@ var _ = Describe("ChangePort", func() {
 		all(ctx)
 		req := request("AIN5")
 		req.DryRun = true
-		planned := MustSucceed(changePort(AuthedCtx(ctx, u), req))
+		planned := MustSucceed(changeSource(AuthedCtx(ctx, u), req))
 		Expect(port(ctx)).To(Equal("AIN0"))
 		req.DryRun = false
-		Expect(changePort(AuthedCtx(ctx, u), req)).To(Equal(planned))
+		Expect(changeSource(AuthedCtx(ctx, u), req)).To(Equal(planned))
 	})
 
 	It("Should swap only when the request says so", func(ctx SpecContext) {
 		all(ctx)
 		req := request("AIN1")
-		Expect(changePort(AuthedCtx(ctx, u), req)).Error().To(SatisfyAll(
+		Expect(changeSource(AuthedCtx(ctx, u), req)).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("AIN1 is taken by "+chs[1].Name)),
 		))
 		Expect(port(ctx)).To(Equal("AIN0"))
 		req.Swap = true
-		Expect(MustSucceed(changePort(AuthedCtx(ctx, u), req)).Moved).To(HaveLen(2))
+		Expect(MustSucceed(changeSource(AuthedCtx(ctx, u), req)).Moved).To(HaveLen(2))
 		Expect(port(ctx)).To(Equal("AIN1"))
 	})
 
@@ -167,7 +167,7 @@ var _ = Describe("ChangePort", func() {
 			)
 			req := request("AIN5")
 			req.DryRun = dryRun
-			Expect(changePort(AuthedCtx(ctx, u), req)).Error().
+			Expect(changeSource(AuthedCtx(ctx, u), req)).Error().
 				To(MatchError(access.ErrDenied))
 			Expect(port(ctx)).To(Equal("AIN0"))
 		},
@@ -178,14 +178,14 @@ var _ = Describe("ChangePort", func() {
 	It("Should deny a user who cannot retrieve the channel", func(ctx SpecContext) {
 		allow(ctx, access.ActionRetrieve, resource.ID{Type: resource.TypeTask})
 		allow(ctx, access.ActionUpdate, resource.ID{Type: resource.TypeTask})
-		Expect(changePort(AuthedCtx(ctx, u), request("AIN5"))).Error().
+		Expect(changeSource(AuthedCtx(ctx, u), request("AIN5"))).Error().
 			To(MatchError(access.ErrDenied))
 	})
 
 	It("Should name each record that a request names", func() {
 		other := task.ResourceID(uuid.New())
 		key := MustSucceed(uuid.Parse(other.Key))
-		Expect(apitask.ChangePortRequest{Changes: []move.Change{{
+		Expect(apitask.ChangeSourceRequest{Changes: []move.Change{{
 			Channel: chs[0].Key(), To: "AIN5", Task: &key,
 		}}}.Named()).To(ConsistOf(channel.ResourceID(chs[0].Key()), other))
 		Expect(request("AIN5").Named()).To(ConsistOf(

@@ -442,7 +442,7 @@ type Layer struct {
 	TaskStopper *task.Stopper
 	// TaskProvision makes the channels that the configs of tasks leave out.
 	TaskProvision *provision.Service
-	// TaskMove puts the channels of tasks on other ports.
+	// TaskMove puts the channels of tasks at other addresses.
 	TaskMove *move.Service
 	// Activity finds what a stop of the Core interrupts.
 	Activity *activity.Service

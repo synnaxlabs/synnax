@@ -59,7 +59,7 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Provision *provision.Service
-	// Move puts channels on other ports.
+	// Move puts channels at other addresses.
 	//
 	// [REQUIRED]
 	Move *move.Service

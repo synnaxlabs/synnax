@@ -56,13 +56,13 @@ import {
 } from "@/task/hold";
 import {
   changedTasks,
-  type ChangePortOptions,
-  changePortReq,
-  changePortReqZ,
-  type PortChange,
-  type PortChanges,
-  portChangesZ,
-} from "@/task/ports";
+  type ChangeSourceOptions,
+  changeSourceReq,
+  changeSourceReqZ,
+  type SourceChange,
+  type SourceChanges,
+  sourceChangesZ,
+} from "@/task/source";
 import {
   type ChannelSlot,
   type Command,
@@ -833,10 +833,11 @@ export class Client extends query.Retriever<
   }
 
   /**
-   * Puts channels on other ports, of the same device or of another one. A channel keeps
+   * Changes where channels get their values, or where outputs send them: to another
+   * place on the same device, or on another device of the same type. A channel keeps
    * its name, its data, and every plot and schematic that shows it. The Core makes all
-   * the changes or none, so channels can pass their ports on to each other. A running
-   * task keeps its old ports until its next start.
+   * the changes or none, so channels can take the places of each other. A running
+   * task uses the old source until its next start.
    *
    * On another device, a channel joins the task that uses the device. When no task
    * does, it gets a new task with the same settings, or its task changes its device if
@@ -845,27 +846,27 @@ export class Client extends query.Retriever<
    * @throws {NotFoundError} if a channel does not exist.
    * @throws {MultipleFoundError} if several projects hold a channel at a path, and no
    * project is given.
-   * @throws {PathError} at `changes.<index>` if a port is taken or does not fit the
-   * channel, or if no device has the name.
+   * @throws {PathError} at `changes.<index>` if an address is in use or does not fit
+   * the channel, or if no device has the name.
    */
-  async changePort(
-    changes: PortChange | PortChange[],
-    options: ChangePortOptions = {},
-  ): Promise<PortChanges> {
+  async changeSource(
+    changes: SourceChange | SourceChange[],
+    options: ChangeSourceOptions = {},
+  ): Promise<SourceChanges> {
     const all = array.toArray(changes);
     const channels = await this.cfg.lookUpChannels(
       all.map((c) => c.channel),
       options.project,
     );
     const res = await this.cfg.unary.send(
-      "/task/change-port",
-      changePortReq(
+      "/task/change-source",
+      changeSourceReq(
         all,
         channels.map(({ key }) => key),
         options,
       ),
-      changePortReqZ,
-      portChangesZ,
+      changeSourceReqZ,
+      sourceChangesZ,
     );
     if (options.dryRun === true) return res;
     await this.store.retrieve(changedTasks(res), { refresh: true });
@@ -874,13 +875,14 @@ export class Client extends query.Retriever<
   }
 
   /**
-   * Restarts the running tasks that a change of ports touches, so that it takes effect.
+   * Restarts the running tasks that a change of source touches, so that it takes
+   * effect.
    * @throws if a Driver refuses a stop or a start, or does not answer in time.
    */
   async redeploy({
     stop,
     deploy,
-  }: Pick<PortChanges, "stop" | "deploy">): Promise<void> {
+  }: Pick<SourceChanges, "stop" | "deploy">): Promise<void> {
     // One after the other: a task lets go of a channel before the next one takes it.
     const commands = [
       ...stop.map((task) => ({ task, type: "stop" })),

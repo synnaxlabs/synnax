@@ -16,6 +16,6 @@ export interface ContextProps extends PropsWithChildren<{}> {}
 
 export const Context = ({ children }: ContextProps): ReactElement => (
   <Task.RegistryProvider registry={Task.REGISTRY}>
-    <Device.ChangePortProvider>{children}</Device.ChangePortProvider>
+    <Device.ChangeSourceProvider>{children}</Device.ChangeSourceProvider>
   </Task.RegistryProvider>
 );

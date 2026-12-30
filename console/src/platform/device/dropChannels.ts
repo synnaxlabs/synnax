@@ -10,8 +10,8 @@
 import { resource } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
 
-import { useChangePort } from "@/platform/device/ChangePort";
-import { portLinesOf } from "@/platform/device/portLines";
+import { useChangeSource } from "@/platform/device/ChangeSource";
+import { sourceLinesOf } from "@/platform/device/sourceLines";
 import type { Tree } from "@/platform/tree";
 
 /** Lets the channels of a device drop on another device of the same type. */
@@ -23,33 +23,33 @@ export const canDropChannels: Tree.CanDrop = ({ destination, moved }) =>
 
 /**
  * Returns the drop of channels on a device. It opens the dialog that changes their
- * ports, with the device picked, and changes nothing on its own.
+ * source, with the device picked, and changes nothing on its own.
  */
 export const useDropChannels = (): Tree.Drop => {
-  const changePort = useChangePort();
+  const changeSource = useChangeSource();
   const addStatus = Status.useAdder();
   return async ({ client, destination: { id, name }, items }) => {
     const channels = await client.channels.retrieve({
       where: { key: { in: items.map((item) => Number(item.id.key)) } },
       includeUses: true,
     });
-    // A channel can use ports of several devices, and only the one it left changes.
+    // Tasks can use a channel on several devices, and only the one it left changes.
     const left = new Set(
       items.map((item) => `${item.id.key}/${resource.idToString(item.ancestors[0])}`),
     );
-    const lines = portLinesOf(channels).filter(
+    const lines = sourceLinesOf(channels).filter(
       ({ channels, device }) =>
         device.key !== id.key &&
         channels.some(({ key }) => left.has(`${key}/${resource.idToString(device)}`)),
     );
     if (lines.length > 0) {
-      changePort({ lines, device: id.key });
+      changeSource({ lines, device: id.key });
       return;
     }
     addStatus({
       variant: "warning",
       name,
-      message: "No port to change",
+      message: "No source to change",
       description:
         "A channel can only go to a device of the kind that its task reads or writes.",
     });

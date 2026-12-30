@@ -15,9 +15,9 @@ export * from "@/feature/labjack/task/commands";
 export * from "@/feature/labjack/task/create";
 export * from "@/feature/labjack/task/devicePorts";
 export * from "@/feature/labjack/task/integration";
-export * from "@/feature/labjack/task/portSource";
 export * from "@/feature/labjack/task/SelectReadChannelTypeField";
 export * from "@/feature/labjack/task/SelectWriteChannelType";
+export * from "@/feature/labjack/task/sourceConfig";
 export * from "@/feature/labjack/task/types";
 
 export const FORMS: Task.Forms = {

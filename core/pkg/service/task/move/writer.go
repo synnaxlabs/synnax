@@ -31,20 +31,21 @@ import (
 )
 
 // Writer moves channels in one transaction. It deploys nothing: a running task keeps
-// its ports until the next deploy.
+// its addresses until the next deploy.
 type Writer struct {
 	svc     *Service
 	tx      gorp.Tx
 	visible func(resource.ID) bool
 }
 
-// Apply makes all changes or none. It checks the ports after the last change, so the
-// order of changes that swap ports or pass one on does not matter. When swap is true,
-// an entry that holds the target of a change goes to the port that the change leaves.
+// Apply makes all changes or none. It checks the addresses after the last change, so
+// the order of changes that swap addresses or pass one on does not matter. When swap is
+// true, an entry that holds the target of a change goes to the address that the change
+// leaves.
 //
 // Apply returns an error wrapping validate.ErrValidation, with the path of each change
 // that fails, when no entry or several hold the channel, the entry cannot use the
-// address, several tasks could take the channel, or another entry holds the port and
+// address, several tasks could take the channel, or another entry holds the address and
 // swap is false.
 func (w Writer) Apply(
 	ctx context.Context,
@@ -275,7 +276,7 @@ func (m *mover) resolve(ctx context.Context, changes []Change) ([]*entry, error)
 			entries = append(entries, e)
 		} else if o := entries[j]; o.to != e.to || !samePointee(o.join, e.join) {
 			errs = append(errs, e.fail(validate.Errorf(
-				"the channel shares its port with another channel of the changes, "+
+				"the channel shares its address with another channel of the changes, "+
 					"which goes to %s", o.to.Address,
 			), "to"))
 		}
@@ -346,7 +347,7 @@ func (m *mover) find(ctx context.Context, i int, c Change) (*entry, error) {
 	case len(found) > 1:
 		slices.Sort(places)
 		return nil, failAt(i, validate.Errorf(
-			"%s is at several ports: %v. Say which one it leaves", name, places,
+			"%s is at several addresses: %v. Say which one it leaves", name, places,
 		), "from")
 	case used:
 		return nil, failAt(i, validate.Errorf(
@@ -355,7 +356,7 @@ func (m *mover) find(ctx context.Context, i int, c Change) (*entry, error) {
 		), "from")
 	default:
 		return nil, failAt(i, validate.Errorf(
-			"no task reads or writes %s at a port", name,
+			"no task reads or writes %s on a device", name,
 		), "channel")
 	}
 }
@@ -536,7 +537,7 @@ func (m *mover) assign(
 	}), nil
 }
 
-// place returns the edits that put e on its new port.
+// place returns the edits that put e at its new address.
 func (m *mover) place(ctx context.Context, l *loaded, e *entry) ([]patch.Set, error) {
 	sets, err := l.store.Place(ctx, m.tx, l.Key, config.Point{
 		Entry: e.key, Device: e.to.Device, Address: e.to.Address,
@@ -835,18 +836,18 @@ func (m *mover) write(ctx context.Context, out *edits) error {
 	return nil
 }
 
-// conflict is an entry on a port that another entry holds.
+// conflict is an entry at an address that another entry holds.
 type conflict struct {
 	entry  *entry
 	holder *loaded
 	point  config.Point
 }
 
-// shared returns whether the two ports have different names on one terminal. The two
+// shared returns whether the two addresses are different names of one terminal. The two
 // entries are then of different kinds and cannot swap.
 func (c conflict) shared() bool { return c.point.Address != c.entry.to.Address }
 
-// conflicts returns the entries that share a port that only one can use.
+// conflicts returns the entries that share an address that only one can use.
 func (m *mover) conflicts(ctx context.Context, entries []*entry) ([]conflict, error) {
 	var found []conflict
 	for _, e := range entries {
@@ -885,26 +886,27 @@ func (m *mover) conflicts(ctx context.Context, entries []*entry) ([]conflict, er
 	return found, nil
 }
 
-// holding returns the point of o that keeps the entry of l at at from its port, where
-// terminal is the other names of the port.
+// holding returns the point of o that keeps the entry of l at at from its address,
+// where
+// terminal is the other names of the address.
 func holding(
 	o, l *loaded,
 	at config.Point,
 	terminal []string,
 ) (config.Point, bool) {
-	port := o.Key == l.Key ||
+	exclusive := o.Key == l.Key ||
 		(o.Type == l.Type && l.store.Sharing() == config.NotShared)
 	return lo.Find(o.points, func(p config.Point) bool {
 		if p.Disabled || p.Device != at.Device ||
 			(o.Key == l.Key && p.Entry == at.Entry) {
 			return false
 		}
-		return (port && p.Address == at.Address) ||
+		return (exclusive && p.Address == at.Address) ||
 			slices.Contains(terminal, p.Address)
 	})
 }
 
-// swap returns the moves of the holders in conflicts to the ports that the entries
+// swap returns the moves of the holders in conflicts to the addresses that the entries
 // left.
 func (m *mover) swap(
 	ctx context.Context,
@@ -997,7 +999,7 @@ func (m *mover) result(ctx context.Context, entries []*entry) (Result, error) {
 }
 
 // needs adds to res the channels to check after the move of e: its own when it is on
-// another device, and each one that needs the port that it left.
+// another device, and each one that needs the address that it left.
 func (m *mover) needs(ctx context.Context, res *Result, e *entry) error {
 	if e.from.Device != e.to.Device {
 		l, err := m.load(ctx, e.task)
@@ -1060,7 +1062,7 @@ func (r *Result) need(channels channel.Keys, address string) {
 
 // redeploy sets what res stops and deploys.
 func (m *mover) redeploy(ctx context.Context, res *Result) error {
-	// A task gives an entry to another, or a port that the other then takes.
+	// A task gives an entry to another, or an address that the other then takes.
 	type gift struct{ from, to task.Key }
 	var (
 		gives, takes, stays []task.Key

@@ -33,8 +33,8 @@ const ch = (key: channel.Key, name: string, ...uses: channel.Use[]) => ({
 
 const port = (
   address: string,
-  { free = true, ...rest }: Partial<Device.DevicePort> = {},
-): Device.DevicePort => ({
+  { free = true, ...rest }: Partial<Device.DeviceAddress> = {},
+): Device.DeviceAddress => ({
   address,
   terminal: address,
   kind: address.replace(/\d+$/, ""),
@@ -48,10 +48,10 @@ const line = (address: string) => ({
   kind: address.replace(/\d+$/, ""),
 });
 
-describe("portLines", () => {
-  describe("portLinesOf", () => {
+describe("sourceLines", () => {
+  describe("sourceLinesOf", () => {
     it("should put a command and its state on one line", () => {
-      const lines = Device.portLinesOf([
+      const lines = Device.sourceLinesOf([
         ch(1, "valve_cmd", usedBy("w", "DIO4", { direction: "read" })),
         ch(2, "valve_state", usedBy("w", "DIO4")),
       ]);
@@ -60,7 +60,7 @@ describe("portLines", () => {
     });
 
     it("should put the command first, in any order of the channels", () => {
-      const [first] = Device.portLinesOf([
+      const [first] = Device.sourceLinesOf([
         ch(2, "ox_open", usedBy("w", "DIO4")),
         ch(1, "ox_valve", usedBy("w", "DIO4", { direction: "read" })),
       ]);
@@ -68,14 +68,14 @@ describe("portLines", () => {
     });
 
     it("should name a channel once that a task reads and writes", () => {
-      const [first] = Device.portLinesOf([
+      const [first] = Device.sourceLinesOf([
         ch(1, "valve", usedBy("w", "DIO4"), usedBy("w", "DIO4", { direction: "read" })),
       ]);
       expect(first.channels).toEqual([{ key: 1, name: "valve" }]);
     });
 
-    it("should give a channel a line for each of its ports", () => {
-      const lines = Device.portLinesOf([
+    it("should give a channel a line for each of its addresses", () => {
+      const lines = Device.sourceLinesOf([
         ch(1, "pt", usedBy("a", "AIN10"), usedBy("b", "AIN2", { device: T4 })),
         ch(2, "tc", usedBy("a", "AIN9")),
       ]);
@@ -86,14 +86,31 @@ describe("portLines", () => {
       ]);
     });
 
-    it("should leave out records and tasks that name no port", () => {
+    it("should leave out records and tasks that name no address", () => {
       const plot = {
         ...usedBy("p", "AIN0"),
         id: { type: "lineplot", key: "p" },
       } as const;
       expect(
-        Device.portLinesOf([ch(1, "pt", plot, usedBy("a", "")), ch(2, "plain")]),
+        Device.sourceLinesOf([ch(1, "pt", plot, usedBy("a", "")), ch(2, "plain")]),
       ).toEqual([]);
+    });
+  });
+
+  describe("wordFor", () => {
+    const [output] = Device.sourceLinesOf([
+      ch(1, "valve_cmd", usedBy("w", "DIO4", { direction: "read" })),
+      ch(2, "valve_state", usedBy("w", "DIO4")),
+    ]);
+    const [state] = Device.sourceLinesOf([ch(2, "valve_state", usedBy("w", "DIO4"))]);
+
+    it("should call the place of a command an output", () => {
+      expect(Device.wordFor([output])).toBe("output");
+    });
+
+    it("should call every other place a source, also beside an output", () => {
+      expect(Device.wordFor([state])).toBe("source");
+      expect(Device.wordFor([output, state])).toBe("source");
     });
   });
 
@@ -148,15 +165,15 @@ describe("portLines", () => {
     });
   });
 
-  describe("describePortChanges", () => {
-    const at = (task: string, address: string, device = T7): task.Port => ({
+  describe("describeChanges", () => {
+    const at = (task: string, address: string, device = T7): task.Place => ({
       device,
       deviceName: `DAQ ${device.key}`,
       address,
       task,
       taskName: `Task ${task}`,
     });
-    const NONE: task.PortChanges = {
+    const NONE: task.SourceChanges = {
       moved: [],
       created: [],
       emptied: [],
@@ -164,13 +181,13 @@ describe("portLines", () => {
       stop: [],
       deploy: [],
     };
-    const lines = Device.portLinesOf([ch(1, "pt", usedBy("a", "AIN0"))]);
+    const lines = Device.sourceLinesOf([ch(1, "pt", usedBy("a", "AIN0"))]);
     const describeChanges = (
-      changes: Partial<task.PortChanges>,
+      changes: Partial<task.SourceChanges>,
       tared: number[] = [],
       pickedKeys: number[] = [1],
     ) =>
-      Device.describePortChanges({
+      Device.describeChanges({
         changes: { ...NONE, ...changes },
         lines,
         picked: new Set(pickedKeys),
@@ -238,7 +255,7 @@ describe("portLines", () => {
         to: at("a", `AIN${c + 10}`),
       }));
       expect(describeChanges({ moved: [picked, ...swaps] })).toEqual([
-        "4 other channels take the ports that these leave.",
+        "4 other channels swap with these.",
       ]);
     });
 

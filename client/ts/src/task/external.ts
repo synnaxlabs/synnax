@@ -12,11 +12,11 @@ export * from "@/task/actions.gen";
 export * from "@/task/client";
 export { StartSupersededError } from "@/task/hold";
 export {
-  type ChangePortOptions,
-  type Port,
-  type PortChange,
-  type PortChanges,
-  type PortMove,
-  type PortNeed,
-} from "@/task/ports";
+  type ChangeSourceOptions,
+  type Place,
+  type SourceChange,
+  type SourceChanges,
+  type SourceMove,
+  type SourceNeed,
+} from "@/task/source";
 export * from "@/task/types.gen";

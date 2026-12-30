@@ -21,22 +21,23 @@ import type { Device as PlatformDevice } from "@/platform/device";
 
 const NUMBERED = [ANALOG_INPUT, ANALOG_OUTPUT, COUNTER_INPUT];
 
-const kindOf = ({ address, taskType }: PlatformDevice.PortKindArgs): string => {
+const kindOf = ({ address, taskType }: PlatformDevice.AddressKindArgs): string => {
   const numbered = NUMBERED.find(({ prefix }) => address.startsWith(prefix));
   if (numbered != null) return numbered.prefix;
   return taskType === DIGITAL_WRITE_TYPE ? "output" : "input";
 };
 
 /** The ports of NI devices, which channels can move between. */
-export const PORT_SOURCE: PlatformDevice.PortSource = {
+export const SOURCE_CONFIG: PlatformDevice.SourceConfig = {
   List: Device.TYPED_SOURCE.List,
-  ports: {
+  label: "Port",
+  addresses: {
     retrieve: async (client, key, tasks) => {
       const device = await client.ni.devices.retrieve(key);
       const { hardware } = device;
       if (hardware == null) return undefined;
       const used = devicePorts(device, tasks)?.used;
-      const portOf = (address: string, kind: string): PlatformDevice.DevicePort => ({
+      const portOf = (address: string, kind: string): PlatformDevice.DeviceAddress => ({
         address,
         terminal: address,
         kind,

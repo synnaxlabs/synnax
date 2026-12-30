@@ -160,7 +160,7 @@ const renderItem = async (channels: channel.Channel[], as: Synnax = client) => {
           notices = next;
         }}
       />
-      <Device.ChangePortMenuItem keys={channels.map(({ key }) => key)} />
+      <Device.ChangeSourceMenuItem keys={channels.map(({ key }) => key)} />
       <span>rendered</span>
     </Task.Context>,
     { client: as },
@@ -169,9 +169,12 @@ const renderItem = async (channels: channel.Channel[], as: Synnax = client) => {
   return { notices: () => notices };
 };
 
+/** The menu item, for an input and for an output. */
+const ITEM = /^Change (source|output)$/;
+
 const openDialog = async (...channels: channel.Channel[]) => {
   const { notices } = await renderItem(channels);
-  fireEvent.click(await screen.findByText("Change port"));
+  fireEvent.click(await screen.findByText(ITEM));
   const dialog = await screen.findByRole("dialog");
   const select = async (label: string | RegExp, option: RegExp): Promise<void> => {
     fireEvent.click(await within(dialog).findByLabelText(label));
@@ -206,13 +209,13 @@ const typeAddress = (input: HTMLElement, text: string): void => {
   fireEvent.blur(input);
 };
 
-const SAVE = /^Change port/;
+const SAVE = /^Change (source|output)/;
 
-describe("ChangePort", () => {
+describe("ChangeSource", () => {
   describe("menu item", () => {
     it("should show nothing for a channel that no device uses", async () => {
       await renderItem(await createChannels(1));
-      expect(screen.queryByText("Change port")).toBeNull();
+      expect(screen.queryByText(ITEM)).toBeNull();
     });
 
     it("should show nothing without permission to update the task", async () => {
@@ -220,7 +223,7 @@ describe("ChangePort", () => {
       const [ch] = await createChannels(1);
       await createRead(on, await createLabJack(on), { AIN0: ch });
       await renderItem([ch], await roles.get("Viewer"));
-      expect(screen.queryByText("Change port")).toBeNull();
+      expect(screen.queryByText(ITEM)).toBeNull();
     });
 
     it("should show nothing for channels on two kinds of device", async () => {
@@ -230,11 +233,11 @@ describe("ChangePort", () => {
       const { key } = await createModbusServer(client, { rack: on.key });
       await createModbusRead(on, key, { 4: b });
       await renderItem([a, b]);
-      expect(screen.queryByText("Change port")).toBeNull();
+      expect(screen.queryByText(ITEM)).toBeNull();
     });
   });
 
-  it("should put a channel on another port of its device", async () => {
+  it("should change the source of a channel to another port of its device", async () => {
     const on = await createRack();
     const device = await createLabJack(on);
     const [a, b] = await createChannels(2);
@@ -245,12 +248,12 @@ describe("ChangePort", () => {
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
     expect((await stored(key)).ports).toEqual({ [a.key]: "AIN5", [b.key]: "AIN1" });
     expect(notices()).toMatchObject([
-      { variant: "success", name: a.name, message: "Changed port" },
+      { variant: "success", name: a.name, message: "Changed source" },
     ]);
     expect(notices()[0].description).toBeUndefined();
   });
 
-  it("should not save before a port changes", async () => {
+  it("should not save before the source changes", async () => {
     const on = await createRack();
     const [ch] = await createChannels(1);
     await createRead(on, await createLabJack(on), { AIN0: ch });
@@ -403,6 +406,23 @@ describe("ChangePort", () => {
     ).toBeVisible();
   });
 
+  it("should say output for a command, and source for its state", async () => {
+    const on = await createRack();
+    const [cmd, state] = await createChannels(2);
+    await createWrite(on, await createLabJack(on), { DAC0: [cmd, state] });
+    const { dialog, pickPort, press, notices } = await openDialog(cmd);
+    expect(within(dialog).getByText(`Change output of ${cmd.name}`)).toBeVisible();
+    await pickPort(cmd.name, /^DAC1$/);
+    await press(/^Change output$/);
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(notices()).toMatchObject([{ name: cmd.name, message: "Changed output" }]);
+    cleanup();
+    const second = await openDialog(state);
+    expect(
+      within(second.dialog).getByText(`Change source of ${state.name}`),
+    ).toBeVisible();
+  });
+
   it("should offer to deploy a running task, and say what waits without it", async () => {
     const on = await createRack();
     const [ch] = await createChannels(1);
@@ -415,7 +435,7 @@ describe("ChangePort", () => {
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
     expect(notices()).toMatchObject([
       {
-        message: "Changed port",
+        message: "Changed source",
         description: `Deploy ${read.name} for the change to take effect.`,
       },
     ]);
@@ -426,11 +446,12 @@ describe("ChangePort", () => {
     const [ch] = await createChannels(1);
     const { key: server } = await createModbusServer(client, { rack: on.key });
     const { key } = await createModbusRead(on, server, { 4: ch });
-    const { dialog, portOf, press } = await openDialog(ch);
-    await waitFor(() => expect(portOf(ch.name)).toHaveValue("Holding register 4"));
-    typeAddress(portOf(ch.name), "nothing");
+    const { dialog, press } = await openDialog(ch);
+    const address = await within(dialog).findByLabelText(`Address of ${ch.name}`);
+    await waitFor(() => expect(address).toHaveValue("Holding register 4"));
+    typeAddress(address, "nothing");
     await within(dialog).findByText(/nothing/);
-    typeAddress(portOf(ch.name), "Holding register 9");
+    typeAddress(address, "Holding register 9");
     await press(SAVE);
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
     const { config } = await client.tasks.retrieve({ key });
