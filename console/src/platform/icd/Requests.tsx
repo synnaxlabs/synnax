@@ -164,7 +164,7 @@ const RequestRow = ({
   return (
     <>
       <Input.Item label={label} padHelpText={false}>
-        <Flex.Box x align="start" className={CSS.BE("request", "row")}>
+        <Flex.Box x align="start">
           <Select.Simple<icd.MessageKey>
             resourceName="message"
             value={value?.message}
@@ -184,7 +184,12 @@ const RequestRow = ({
             ))}
           </Select.Simple>
           {message != null && (
-            <OpenInEditor icdKey={icdKey} message={message.key} iconOnly />
+            <OpenInEditor
+              icdKey={icdKey}
+              message={message.key}
+              iconOnly
+              className={CSS.BE("request", "button")}
+            />
           )}
           {(message == null || typed != null) && (
             <FormattedInput<icd.Payload>
@@ -208,6 +213,7 @@ const RequestRow = ({
             <Button.Button
               variant="text"
               size="small"
+              className={CSS.BE("request", "button")}
               tooltip={`Remove ${label.toLowerCase()}`}
               aria-label={`Remove ${label.toLowerCase()}`}
               onClick={() => set(undefined)}
