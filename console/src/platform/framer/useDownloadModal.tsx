@@ -64,8 +64,18 @@ export interface DownloadModalParams {
   icon?: Icon.ReactElement;
 }
 
-// Each channel with data that a file can hold: a stored channel or the output of a
-// calculation, but no video.
+/**
+ * @returns whether a file can hold the samples of the channel: a stored channel or the
+ * output of a calculation, but no video.
+ */
+export const isDownloadable = ({
+  virtual,
+  calculated,
+  dataType,
+}: channel.Channel): boolean =>
+  (!virtual || calculated) && !dataType.equals(DataType.VIDEO);
+
+// Matches the channels that isDownloadable accepts.
 const CHANNEL_QUERY: PChannel.ListQuery = {
   where: {
     not: { dataType: { eq: DataType.VIDEO } },

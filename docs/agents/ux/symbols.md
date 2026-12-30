@@ -431,7 +431,8 @@
   entry shows as its number. With no data it shows the dashes of a readout, and so does
   the state beside a setpoint or a select.
 - A table cell shows the stale badge as a 14 px tab in its top left corner, on a solid
-  background, and the text keeps its color and place. It is smaller than the badge of a
+  background, and the text keeps its color and place. The badge moves to the top right
+  corner in a cell whose reading starts at the left. It is smaller than the badge of a
   symbol and stays inside the cell, because the cell beside it is another value. A cell
   with a deleted channel says so and has no stale badge. Rejected: a staleness color,
   because it looks the same as a color that a person picks or a redline.
@@ -1072,6 +1073,8 @@
   row 24 px below, under the first of the row, and lands at the view center when that
   row leaves the view too. The add and the landing are one undo step. The canvas takes
   the focus, so ⌘D, R, and the arrow keys act on the new symbol at once.
+- A drag of a symbol from the Symbols tab puts no highlight on the canvas. A drag of
+  channels does.
 - ⌘D and Duplicate, after Paste in the menu of symbols, copy the selection right of
   itself by its width plus 24 px, with each line between two copies, and select the
   copy. A ⌘D on that copy repeats the person's move of it. ⌥-drag leaves a copy at the

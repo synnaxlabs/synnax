@@ -9,9 +9,9 @@
 
 #include <cerrno>
 #include <cstdlib>
-#include <cstring>
 #include <filesystem>
 #include <string>
+#include <system_error>
 
 #include <fcntl.h>
 #include <pwd.h>
@@ -39,7 +39,10 @@ struct FD {
 };
 
 x::errors::Error errno_error(const std::string &action) {
-    return x::errors::Error(STATE_ERROR, action + ": " + std::strerror(errno));
+    return x::errors::Error(
+        STATE_ERROR,
+        action + ": " + std::generic_category().message(errno)
+    );
 }
 
 /// @brief writes all of data to fd, retrying short writes.
