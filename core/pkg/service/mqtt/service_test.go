@@ -356,7 +356,9 @@ var _ = Describe("Service", func() {
 			))
 		})
 
-		It("Should store a Sparkplug read entry", func(ctx SpecContext) {
+		It("Should store no data type for a Sparkplug read entry that names none", func(
+			ctx SpecContext,
+		) {
 			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
 				"entries": []any{map[string]any{
 					"key":       "entry-1",
@@ -369,7 +371,7 @@ var _ = Describe("Service", func() {
 			data := MustSucceed(svc.Read.Read(ctx, db, key))
 			Expect(data["entries"]).To(HaveExactElements(SatisfyAll(
 				HaveKeyWithValue("edge_node", "line1"),
-				HaveKeyWithValue("data_type", "float64"),
+				Not(HaveKey("data_type")),
 			)))
 		})
 
