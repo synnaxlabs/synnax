@@ -14,7 +14,11 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { HTTP } from "@/feature/http";
-import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
+import {
+  findPromptInput,
+  pressSubmit,
+  renderModalOpener,
+} from "@/platform/modals/testutil";
 import { createSecret } from "@/platform/secret/testutil";
 import {
   answerNextCommand,
@@ -111,7 +115,7 @@ describe("HTTP.Server.useConnectModal", () => {
     fireEvent.click(getSwitchInput("Client certificate"));
     fireEvent.click(await findDialogTriggerByText("Select a certificate"));
     fireEvent.click(await screen.findByText("Create certificate"));
-    const input = await screen.findByLabelText("Name *");
+    const input = await findPromptInput("Name *");
     expect(input).toHaveProperty("value", "HTTP server client certificate");
   });
 

@@ -31,6 +31,7 @@ import {
   getSwitch,
   type ModalOpenerHandle,
   renderModalOpener,
+  findPromptInput,
 } from "@/platform/modals/testutil";
 import {
   CaptureStatuses,
@@ -364,7 +365,7 @@ describe("useCreateModal", () => {
       fireEvent.click(screen.getByRole("button", { name: /^Folder / }));
       fireEvent.click(await screen.findByText("Create folder"));
       const name = uniqueName("folder");
-      fireEvent.change(await screen.findByLabelText("Name *"), {
+      fireEvent.change(await findPromptInput("Name *"), {
         target: { value: name },
       });
       await act(async () => {
