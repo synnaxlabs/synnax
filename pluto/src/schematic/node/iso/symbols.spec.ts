@@ -108,15 +108,18 @@ describe("Iso", () => {
       },
     );
 
-    it.each(STATEFUL)("should fill %s in ink, then in the symbol color", (name) => {
-      const fills = specOf(name).looks.filter((l) => l.when != null);
-      expect(fills.length).toBeGreaterThan(0);
-      expect(fills.map((l) => l.fill)).toEqual(
-        fills.map((_, i) =>
-          i % 2 === 0 ? { type: "theme", role: "key" } : { type: "node" },
-        ),
-      );
-    });
+    it.each(STATEFUL)(
+      "should fill %s in the default color, then in its own",
+      (name) => {
+        const fills = specOf(name).looks.filter((l) => l.when != null);
+        expect(fills.length).toBeGreaterThan(0);
+        expect(fills.map((l) => l.fill)).toEqual(
+          fills.map((_, i) =>
+            i % 2 === 0 ? { type: "theme", role: "text" } : { type: "node" },
+          ),
+        );
+      },
+    );
 
     it.each(Object.keys(Iso.DEFINITIONS))(
       "should fill only the parts of %s that bound an area",

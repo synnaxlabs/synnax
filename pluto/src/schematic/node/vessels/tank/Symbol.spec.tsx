@@ -106,9 +106,9 @@ describe("Tank.Symbol", () => {
 
   it("should fill an Auto level and the empty part in the color of the wall", async () => {
     await renderTank(7);
-    // The default theme is light, and an unset stroke is the theme's l11 gray.
+    // The default theme is light, and the stroke is not set.
     const t = theme.themeZ.parse(theme.SYNNAX_LIGHT);
-    const wall = theme.legible(t.colors.gray.l11, t);
+    const wall = theme.symbolColor(t);
     await waitFor(() =>
       expect(colored).toHaveBeenLastCalledWith({
         color: xcolor.over(wall, t.colors.gray.l0, Flow.TINT.level),

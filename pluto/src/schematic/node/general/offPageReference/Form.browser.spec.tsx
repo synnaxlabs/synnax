@@ -82,7 +82,7 @@ describe("OffPageReferenceForm", () => {
   });
 
   it.each([
-    { reads: "on the page", key: "", shown: LIGHT.colors.gray.l11 },
+    { reads: "on the page", key: "", shown: LIGHT.colors.text },
     { reads: "on the fill", key: uuid.create(), shown: LIGHT.colors.gray.l0 },
   ])("should show an Auto label color that reads $reads", ({ key, shown }) => {
     const { container } = renderForm(
