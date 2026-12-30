@@ -166,6 +166,22 @@ var _ = Describe("Control job", func() {
 			Expect(filepath.Join(launchctl.dir, "calls")).ToNot(BeAnExistingFile())
 		})
 
+		It("Should start no Core that a move of its data needs stopped", func() {
+			move := installation.Move{
+				From:  "/old",
+				To:    "/new",
+				Phase: installation.MovePhaseSwitching,
+			}
+			Expect(installation.WriteMove(host.StateDir(), move)).To(Succeed())
+			Expect(ask("start\n")).To(Equal(
+				"a move of the data to /new is in progress\n",
+			))
+			Expect(filepath.Join(launchctl.dir, "calls")).ToNot(BeAnExistingFile())
+			move.Phase = installation.MovePhaseCopying
+			Expect(installation.WriteMove(host.StateDir(), move)).To(Succeed())
+			Expect(ask("start\n")).To(Equal("ok\n"))
+		})
+
 		It("Should tell why the start failed, in one line", func() {
 			Expect(host.TurnOff()).To(Succeed())
 			answer := MustSucceed(ask("start\n"))
@@ -186,6 +202,7 @@ var _ = Describe("Control job", func() {
 			Entry("an argument of an administrator", "stop /tmp/evil\n"),
 			Entry("the log", "log\n"),
 			Entry("a setting with no value", "set port\n"),
+			Entry("a move with a path", "move /tmp/evil\n"),
 			Entry("a setting with two values", "set port 9091 9092\n"),
 			Entry("an update with no version", "update\n"),
 			Entry("an update to a path", "update /tmp/evil\n"),
@@ -230,6 +247,16 @@ var _ = Describe("Control job", func() {
 			Expect(answer).To(BeEmpty())
 			Expect(filepath.Join(launchctl.dir, "calls")).ToNot(BeAnExistingFile())
 		})
+	})
+
+	It("Should detach a process that goes on without this one", func() {
+		core := newCore(host.Binary())
+		Expect(host.Detach("service", "move", "--resume")).To(Succeed())
+		Expect(core.args()).To(Equal("service move --resume"))
+		Expect(core.read("group")).To(Equal("own group\n"))
+		Expect(os.Remove(host.Binary())).To(Succeed())
+		Expect(host.Detach("service")).
+			To(MatchError(HavePrefix("failed to start synnax service: ")))
 	})
 
 	Describe("RequestStart", func() {
@@ -355,7 +382,8 @@ var _ = Describe("Control job", func() {
 		}
 		resumeNow := func() (uint32, error) { return host.RequestResumeNow() }
 
-		longest := "0.64.0-" + strings.Repeat("a", installation.MaxVersion-7)
+		// A client can ask for a version of 40 characters.
+		longest := "0.64.0-" + strings.Repeat("a", 33)
 
 		DescribeTable("Should start the update only for root",
 			func(request func() (uint32, error), args string) {

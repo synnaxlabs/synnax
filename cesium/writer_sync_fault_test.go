@@ -145,11 +145,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 	stored := func(ctx context.Context) []int64 {
 		GinkgoHelper()
 		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
-		values := make([]int64, 0, fr.Get(data).Len())
-		for _, s := range fr.Get(data).Series {
-			values = append(values, s.Unmarshal[int64]()...)
-		}
-		return values
+		return int64s(fr, data)
 	}
 
 	It("Should start a new segment at the open after a session whose segment sync "+

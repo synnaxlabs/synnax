@@ -1706,6 +1706,23 @@ describe("LinePlot", () => {
       await waitFor(() => expect(reported()?.openBreaks).toEqual([]));
     });
 
+    it("should count each reset of the view and each new home view, and no gesture", async () => {
+      const home = { initial: box.DECIMAL };
+      const { result, rerender, plot } = await renderFrame({
+        extra: () => <LinePlot.Viewport initial={home.initial} />,
+      });
+      const first = plot.state.resets;
+      act(() => result.current.setViewport(pan(PANNED)));
+      await waitFor(() => expect(plot.state.viewport).toEqual(PANNED));
+      expect(plot.state.resets).toBe(first);
+      act(() => result.current.setViewport(ZOOM_RESET));
+      await waitFor(() => expect(plot.state.resets).toBe(first + 1));
+      home.initial = decimal(0.2, 0.8);
+      rerender();
+      await waitFor(() => expect(plot.state.resets).toBe(first + 2));
+      expect(plot.state.viewport).toEqual(home.initial);
+    });
+
     it("should close the breaks that a change in flight opens", async () => {
       const { result, plot, getBreakChange, onOpenBreaksChange, reported } =
         await renderFrame();

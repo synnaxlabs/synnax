@@ -62,11 +62,10 @@ func (c ServiceConfig) Validate() error {
 // Service stores retention rules. A rule goes when its target is deleted. Open the
 // service after the project, group, channel, and label services.
 type Service struct {
-	closer  xio.MultiCloser
-	clock   xtime.Clock
-	table   *gorp.Table[Key, *Rule]
-	indexes indexes
-	// coverages holds what each rule covered in the last day.
+	closer    xio.MultiCloser
+	clock     xtime.Clock
+	table     *gorp.Table[Key, *Rule]
+	indexes   indexes
 	coverages *gorp.Table[Key, *Coverage]
 	state     *actions.State[Key, Action]
 }

@@ -9,8 +9,8 @@
 
 import type { channel, framer, Synnax } from "@synnaxlabs/client";
 import { useAsyncEffect } from "@synnaxlabs/lyra/hooks";
-import { errors, sleep, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
-import { useState } from "react";
+import { errors, Size, sleep, TimeRange, TimeSpan } from "@synnaxlabs/x";
+import { useEffect, useState } from "react";
 
 import {
   binsOf,
@@ -25,18 +25,14 @@ import {
  * undefined when they hold no data.
  */
 export const storedIn = ({ channels }: framer.DiskUsage): TimeRange | undefined => {
-  let all: TimeRange | undefined;
-  channels.forEach(({ stored }) => {
-    if (stored == null) return;
-    if (all == null) all = stored;
-    else
-      all = new TimeRange(
-        TimeStamp.min(all.start, stored.start),
-        TimeStamp.max(all.end, stored.end),
-      );
-  });
-  return all;
+  const stored = channels.flatMap(({ stored }) => stored ?? []);
+  if (stored.length === 0) return undefined;
+  return stored.reduce((all, r) => TimeRange.merge(all, r));
 };
+
+/** Names a size that comes from a sum or a rate, so it can hold a part of a byte. */
+export const nameSize = (size: number): string =>
+  new Size(Math.round(size)).toString("semantic");
 
 /** A stretch of time whose data the bars measure apart from the rest. */
 export interface Piece extends View {
@@ -46,7 +42,7 @@ export interface Piece extends View {
 /** The size of the data in one step of time. */
 export interface Bar extends View {
   size: number;
-  /** The part of size that is in the pieces of each kind. */
+  /** The part of size that is of each kind. */
   parts: ReadonlyMap<string, number>;
 }
 
@@ -104,6 +100,8 @@ const SETTLE = TimeSpan.milliseconds(60);
 export interface Loaded<T> {
   /** The newest answer. While a load is under way, that of an earlier key. */
   value?: T;
+  /** The newest answer. Unlike value, it stays when a later load fails. */
+  last?: T;
   /** Whether value is the answer for the key now. */
   current: boolean;
   /** Why the load for the key now failed. */
@@ -113,24 +111,42 @@ export interface Loaded<T> {
 
 interface Answer<T> {
   key: string;
+  /** When it came, in the milliseconds of performance.now. */
+  at: number;
   value?: T;
+  last?: T;
   error?: Error;
 }
 
 const answer = async <T>(key: string, load: () => Promise<T>): Promise<Answer<T>> => {
   try {
-    return { key, value: await load() };
+    const value = await load();
+    return { key, at: performance.now(), value, last: value };
   } catch (e) {
-    return { key, error: errors.fromUnknown(e) };
+    return { key, at: performance.now(), error: errors.fromUnknown(e) };
   }
 };
+
+export interface LoadOptions {
+  /**
+   * How long after each answer to load again. Absent for never. When it comes back, as
+   * with a tab that shows again, an answer that is older loads at once.
+   */
+  refresh?: TimeSpan;
+  /** Loads again when it changes. The answer stays current until the next one comes. */
+  version?: string;
+}
 
 /**
  * Loads a value for each key that settles, and keeps the last one while the next one
  * loads. Nothing outlives the component, because the size of saved data changes with
  * every write. A null key loads nothing.
  */
-export const useLoaded = <T>(key: string | null, load: () => Promise<T>): Loaded<T> => {
+export const useLoaded = <T>(
+  key: string | null,
+  load: () => Promise<T>,
+  { refresh, version }: LoadOptions = {},
+): Loaded<T> => {
   const [state, setState] = useState<Answer<T>>();
   const [attempt, setAttempt] = useState(0);
   useAsyncEffect(
@@ -142,15 +158,24 @@ export const useLoaded = <T>(key: string | null, load: () => Promise<T>): Loaded
       await sleep.sleep(SETTLE);
       if (signal.aborted) return;
       const next = await answer(key, load);
-      if (!signal.aborted) setState(next);
+      if (signal.aborted) return;
+      setState((prev) => (next.error == null ? next : { ...next, last: prev?.last }));
     },
-    [key, attempt],
+    [key, attempt, version],
   );
   const retry = () => setAttempt((n) => n + 1);
+  const delay = refresh?.milliseconds;
+  useEffect(() => {
+    if (delay == null || state == null) return;
+    const age = performance.now() - state.at;
+    const timer = setTimeout(() => setAttempt((n) => n + 1), Math.max(0, delay - age));
+    return () => clearTimeout(timer);
+  }, [state, delay]);
   if (key == null || state == null) return { current: false, retry };
   const mine = state.key === key;
   return {
     value: state.value,
+    last: state.last,
     current: mine && state.error == null,
     error: mine ? state.error : undefined,
     retry,

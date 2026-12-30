@@ -10,6 +10,7 @@
 package types_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -2315,6 +2316,36 @@ var _ = Describe("C++ Types Plugin", func() {
 							`stream_rate = ::x::telem::Rate(2.500000);`,
 						)
 				},
+			)
+
+			DescribeTable(
+				"Should zero a required telem-typed field through its constructor",
+				func(name, base string) {
+					loader.Add("schemas/telem", fmt.Sprintf(`
+					@cpp output "x/cpp/telem"
+
+					%s %s {
+						@cpp hand
+					}
+				`, name, base))
+					source := fmt.Sprintf(`
+					import "schemas/telem"
+
+					@cpp output "out"
+
+					Config struct {
+						field telem.%s
+					}
+				`, name)
+					resp := MustGenerate(source, "config", loader, cppPlugin)
+					ExpectContent(resp, "out/types.gen.h").ToContain(
+						fmt.Sprintf("::x::telem::%s field = x::telem::%s(0);", name, name),
+					)
+				},
+				Entry("TimeSpan", "TimeSpan", "int64"),
+				Entry("Rate", "Rate", "float64"),
+				Entry("Size", "Size", "int64"),
+				Entry("Alignment", "Alignment", "uint64"),
 			)
 
 			It(

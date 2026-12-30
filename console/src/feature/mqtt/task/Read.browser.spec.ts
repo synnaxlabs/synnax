@@ -486,6 +486,28 @@ const STATE_TOPIC = {
   retained: true,
 };
 
+/** A browsed topic with one float temperature. */
+const TEMPERATURE_TOPIC = {
+  topic: TOPIC,
+  payload: '{"temperature": 1}',
+  shapes: [
+    {
+      fields: [
+        {
+          pointer: "/temperature",
+          type: "number",
+          kind: "float",
+          sample: "1",
+          enumLabels: [],
+          optional: false,
+        },
+      ],
+      count: 1,
+    },
+  ],
+  retained: true,
+};
+
 /** Opens Add data on a broker that publishes the state topic. */
 const openStateTopic = async (rackKey: rack.Key) => {
   const scanner = await openScanner(client, rackKey);
@@ -2640,27 +2662,7 @@ describe("MQTT read form", () => {
     const { dev } = await renderRead();
     const scanner = await openScanner(client, dev.rack);
     const dialog = await openAddData();
-    const scanned = {
-      topic: TOPIC,
-      payload: '{"temperature": 1}',
-      shapes: [
-        {
-          fields: [
-            {
-              pointer: "/temperature",
-              type: "number",
-              kind: "float",
-              sample: "1",
-              enumLabels: [],
-              optional: false,
-            },
-          ],
-          count: 1,
-        },
-      ],
-      retained: true,
-    };
-    await scanner.answer({ data: { topics: [scanned], truncated: false } });
+    await scanner.answer({ data: { topics: [TEMPERATURE_TOPIC], truncated: false } });
     expect(treatment(await dialog.findByText("plant"))).toBe("prose");
   });
 
@@ -5742,27 +5744,9 @@ describe("MQTT read form", () => {
       const { dev } = await renderRead();
       const scanner = await openScanner(client, dev.rack);
       const dialog = await openAddData();
-      const topic = {
-        topic: TOPIC,
-        payload: '{"temperature": 1}',
-        shapes: [
-          {
-            fields: [
-              {
-                pointer: "/temperature",
-                type: "number",
-                kind: "float",
-                sample: "1",
-                enumLabels: [],
-                optional: false,
-              },
-            ],
-            count: 1,
-          },
-        ],
-        retained: true,
-      };
-      await scanner.answer({ data: { topics: [topic], truncated: false } });
+      await scanner.answer({
+        data: { topics: [TEMPERATURE_TOPIC], truncated: false },
+      });
       const temperature = await dialog.findByRole("checkbox", {
         name: "Record temperature",
       });

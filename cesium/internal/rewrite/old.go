@@ -29,16 +29,13 @@ import (
 // compactor takes whole files only. They are no candidates of the state, which would
 // hold each of their records in memory until the last copy.
 type oldFiles struct {
-	// room returns the free space of the disk that a copy which frees nothing may use.
-	// It is nil without WithVersion0Rewritable, and then files stays empty.
-	room func() telem.Size
+	// copies is true with WithVersion0Rewritable. Without it, files stays empty.
+	copies bool
 	// threshold is the share of dead bytes from which a file goes first.
 	threshold float32
 	// files holds the files in rising order of key, then of number. Only the start and
 	// Run of the compactor use it.
 	files []*oldData
-	// short is true once a pass ended for want of room.
-	short bool
 }
 
 // oldData is an old data file with its live version 0 segments. Its size is zero until
@@ -62,22 +59,19 @@ type oldSegment struct {
 // oldSegmentOf returns seg, a live version 0 segment of key.
 func oldSegmentOf(e *store.Engine, key channel.Key, seg state.Segment) oldSegment {
 	_, ready := e.State.OldCandidate(key, seg)
-	s := oldSegment{
+	tr := seg.Pointers.TimeRange()
+	return oldSegment{
 		id:     seg.ID,
-		first:  telem.TimeStampMax,
-		last:   telem.TimeStampMin,
+		first:  tr.Start,
+		last:   tr.End - 1,
 		copied: read.CopySize(e, key, seg, int64(seg.Pointers.Size())),
 		ready:  ready,
 	}
-	for _, p := range seg.Pointers.All() {
-		s.first, s.last = min(s.first, p.First), max(s.last, p.Last)
-	}
-	return s
 }
 
 // AddOld gives c a live version 0 segment of key. Call it only before Run.
 func (c *Compactor) AddOld(key channel.Key, seg state.Segment) {
-	if c.olds.room == nil || seg.File == 0 {
+	if !c.olds.copies || seg.File == 0 {
 		return
 	}
 	// A delete can change the records from the end of the orphan pass on.
@@ -155,7 +149,7 @@ func (c *Compactor) refreshKey(key channel.Key, tr telem.TimeRange) error {
 		kept := d.segs[:0]
 		for _, s := range d.segs {
 			if s.first < tr.End && s.last >= tr.Start {
-				seg, ok, err := recordOfOld(c.e, key, s)
+				seg, ok, err := read.SegmentReaching(c.e, key, s.id, s.first, s.last)
 				if err != nil {
 					return err
 				}
@@ -169,25 +163,6 @@ func (c *Compactor) refreshKey(key channel.Key, tr telem.TimeRange) error {
 		d.segs = kept
 	}
 	return nil
-}
-
-// recordOfOld returns the live record of s, a segment of key, and false when it is
-// gone. Call it between a register and its unregister. It returns the errors of
-// SegmentsReaching.
-func recordOfOld(
-	e *store.Engine,
-	key channel.Key,
-	s oldSegment,
-) (state.Segment, bool, error) {
-	segs, _, err := read.SegmentsReaching(e, key, s.first, s.last)
-	if err != nil {
-		return state.Segment{}, false, err
-	}
-	i := slices.IndexFunc(segs, func(seg state.Segment) bool { return seg.ID == s.id })
-	if i < 0 {
-		return state.Segment{}, false, nil
-	}
-	return segs[i], true, nil
 }
 
 // giveUp leaves the old data files of key as they are until the next open, for err, a
@@ -260,7 +235,7 @@ func (c *Compactor) copyOldSegment(
 ) (bool, error) {
 	count := c.e.Register()
 	defer c.e.Unregister(count)
-	seg, ok, err := recordOfOld(c.e, key, s)
+	seg, ok, err := read.SegmentReaching(c.e, key, s.id, s.first, s.last)
 	if err != nil {
 		return false, err
 	}
