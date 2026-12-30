@@ -192,7 +192,10 @@ export const Swatch = ({
       variant="floating"
     >
       {swatch}
-      <Dialog.Dialog className={CSS.BE("color-swatch", "dialog")}>
+      <Dialog.Dialog
+        aria-label="Color picker"
+        className={CSS.BE("color-swatch", "dialog")}
+      >
         <Input.ItemBoundary>
           <Picker
             value={shownValue}

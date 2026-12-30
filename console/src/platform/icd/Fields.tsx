@@ -781,7 +781,7 @@ interface ConversionProps {
   commanded?: boolean;
 }
 
-const WRITE_CONVERSION = "The task sends (value − offset) ÷ scale.";
+const WRITE_CONVERSION = "The task sends (value − offset) ÷ scale";
 
 /** The scale with the offset beside it, then the units. */
 const Conversion = ({ path, commanded = false }: ConversionProps): ReactElement => (

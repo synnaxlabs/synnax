@@ -8,6 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import type { ranger } from "@synnaxlabs/client";
+import { useNow } from "@synnaxlabs/lyra/hooks";
+import { Telem } from "@synnaxlabs/lyra/telem";
 import { type LinePlot, Ranger } from "@synnaxlabs/pluto";
 import {
   type color,
@@ -80,10 +82,10 @@ const windowKey = (w: Window): string =>
 export const keyOf = (ref: ranger.Ref): string =>
   ref.variant === "key" ? ref.key : windowKey(ref.window);
 
-const windowLabel = (w: Window): string =>
+const windowLabel = (w: Window, now: TimeStamp): string =>
   w.variant === "dynamic"
     ? `Rolling ${new TimeSpan(w.timeSpan).toString("semantic")}`
-    : TimeStamp.z.parse(w.timeRange.start).toString("preciseDate", "local");
+    : TimeStamp.z.parse(w.timeRange.start).toString("preciseDate", "local", now);
 
 /**
  * @returns the range a line plot shows for each reference, in order. A key reference is
@@ -94,6 +96,7 @@ export const useResolveRanges = (
   refs: ranger.Ref[],
   colors: color.Crude[],
 ): LinePlot.RangeSpec[] => {
+  const now = useNow(Telem.Text.nextMidnight);
   const keys = refs.filter((r) => r.variant === "key").map((r) => r.key);
   const { data } = Ranger.useResultMultiple(keys.length === 0 ? null : { keys });
   const found = new Map((data ?? []).map((r) => [r.key, r]));
@@ -104,7 +107,7 @@ export const useResolveRanges = (
         {
           key: windowKey(window),
           window,
-          label: windowLabel(window),
+          label: windowLabel(window, now),
           color: colors[i],
           zero:
             window.variant === "static"
