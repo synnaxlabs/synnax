@@ -57,9 +57,10 @@ class TestLabelClient:
             untyped(client.labels.create)(**kwargs)
 
     def test_create_one(self, client: sy.Synnax) -> None:
-        """Should create a single label and return it."""
-        lbl = sy.Label(name=str(uuid4()), color=color.to_ref("#00FF00"))
-        assert client.labels.create(lbl) == lbl
+        """Should create a single label and return it with a handle from its name."""
+        lbl = sy.Label(name=f"Abort {uuid4()}", color=color.to_ref("#00FF00"))
+        handle = lbl.name.lower().replace(" ", "_").replace("-", "_")
+        assert client.labels.create(lbl) == lbl.model_copy(update={"handle": handle})
 
     def test_create_many(self, client: sy.Synnax) -> None:
         """Should create a list of labels and return a list."""
@@ -100,6 +101,12 @@ class TestLabelClient:
         """Should retrieve a label by its name."""
         lbl = client.labels.create(name=str(uuid4()), color="#FF0000")
         assert client.labels.retrieve(name=lbl.name) == lbl
+
+    def test_retrieve_by_handle(self, client: sy.Synnax) -> None:
+        """Should retrieve the label that has the handle."""
+        lbl = client.labels.create(name=f"Abort {uuid4()}", color="#FF0000")
+        assert client.labels.retrieve(handle=lbl.handle) == lbl
+        assert client.labels.retrieve(handle=[lbl.handle]) == [lbl]
 
     def test_retrieve_by_names(self, client: sy.Synnax) -> None:
         """Should retrieve several labels by their names."""
