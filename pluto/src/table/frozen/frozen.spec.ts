@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { renderHook } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Frozen } from "@/table/frozen";
@@ -37,10 +38,10 @@ describe("Frozen", () => {
       });
     });
 
-    // The first two rows are 66 px, and 72 px beside them can scroll.
+    // The first two rows are 66 px, and 78 px beside them can scroll.
     it.each([
-      ["give up the rows when less can scroll beside them", 164, 0],
-      ["keep the rows when enough can scroll beside them", 165, 2],
+      ["give up the rows when less can scroll beside them", 170, 0],
+      ["keep the rows when enough can scroll beside them", 171, 2],
     ])("should %s", (_, height, y) => {
       const { count } = construct({ view: { ...VIEW, height } });
       expect(count).toEqual({ x: 1, y });
@@ -50,6 +51,22 @@ describe("Frozen", () => {
       const { count, size } = construct({ count: { x: 3, y: 1 } });
       expect(count).toEqual({ x: 0, y: 1 });
       expect(size).toEqual({ x: 0, y: 36 });
+    });
+  });
+
+  describe("use", () => {
+    it("should keep its object until what stays in view changes", () => {
+      const props = { sizes: SIZES, count: { x: 1, y: 2 }, view: VIEW, inset: INSET };
+      const { result, rerender } = renderHook((p) => Frozen.use(p), {
+        initialProps: props,
+      });
+      const before = result.current;
+      rerender({ ...props, view: { ...VIEW, width: 500 } });
+      expect(result.current).toBe(before);
+      rerender({ ...props, sizes: { ...SIZES, y: [36, 30, 90, 30] } });
+      expect(result.current).toBe(before);
+      rerender({ ...props, sizes: { ...SIZES, y: [50, 30, 30, 30] } });
+      expect(result.current.size).toEqual({ x: 100, y: 80 });
     });
   });
 

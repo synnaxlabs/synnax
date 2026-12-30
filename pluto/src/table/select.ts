@@ -259,14 +259,16 @@ export const useSelect = ({
     const at = findCellPosition(rowsRef.current, cell);
     if (view == null || el == null || at == null) return;
     const shown = view.getBoundingClientRect();
+    // The scrollbars cover what is past the client size.
+    const { clientWidth, clientHeight } = view;
     const { left, right, top, bottom } = el.getBoundingClientRect();
     const stays = Frozen.staysOf(frozen, at);
     const by = (dir: direction.Direction, start: number, end: number): number => {
       if (stays[dir]) return 0;
-      const [from, to] =
-        dir === "x" ? [shown.left, shown.right] : [shown.top, shown.bottom];
+      const [from, size] =
+        dir === "x" ? [shown.left, clientWidth] : [shown.top, clientHeight];
       const before = start - from - inset - frozen.size[dir];
-      return before < 0 ? before : Math.min(before, Math.max(0, end - to));
+      return before < 0 ? before : Math.min(before, Math.max(0, end - from - size));
     };
     view.scrollBy(by("x", left, right), by("y", top, bottom));
   };

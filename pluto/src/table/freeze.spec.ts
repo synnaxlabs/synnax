@@ -79,7 +79,10 @@ describe("useFreeze", () => {
   });
 
   it("should let every column scroll at zero, and undo that", async () => {
-    const { freeze, stored, undo } = await setup({ frozenRow: "r0", frozenColumn: "c1" });
+    const { freeze, stored, undo } = await setup({
+      frozenRow: "r0",
+      frozenColumn: "c1",
+    });
     await freeze("x", 0);
     await waitFor(() =>
       expect(stored()).toEqual({ frozenRow: "r0", frozenColumn: undefined }),

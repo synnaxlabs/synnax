@@ -22,9 +22,9 @@ export interface Frozen {
 export type Stays = Record<direction.Direction, boolean>;
 
 // The least space beside the frozen part, in px. The controls that add rows and columns
-// take 69 px after the table. With less space, the end of the table would push the
-// frozen part out of view.
-const LEAST_BODY = 72;
+// take 69 px after the table, and a scrollbar 6 px. With less space, the end of the table
+// would push the frozen part out of view.
+const LEAST_BODY = 78;
 
 export interface ConstructArgs {
   sizes: Sizes;

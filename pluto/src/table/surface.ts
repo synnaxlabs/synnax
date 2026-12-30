@@ -69,7 +69,7 @@ export interface UseSurfaceReturn {
   /** Where the table starts in its container. */
   offset: xy.XY;
   /** Whether the table is scrolled past its first cells, on each axis. */
-  scrolled: Frozen.Stays;
+  scrolled: Record<direction.Direction, boolean>;
   scroll: ScrollSource;
   send: Aether.UseLifecycleReturn<typeof table.Table.stateZ>["setState"];
   /** Goes on the element that scrolls the table. */
