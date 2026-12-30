@@ -2713,7 +2713,7 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 				}
 			`, "x", loader, goPlugin)
 			ExpectContent(resp, "types.gen.go").ToContain(
-				`"github.com/google/uuid"`,
+				`"uuid"`,
 				"v0 := NamedRef{}",
 				`v0.Key = Key(uuid.MustParse("7b0b5b0e-6f0a-4f0e-9a53-0d8a3a1c9f01"))`,
 				"t.Style.Variant = v0",

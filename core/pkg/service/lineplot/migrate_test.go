@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/text"
 	"github.com/synnaxlabs/x/spatial"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -60,6 +61,7 @@ func openSynced(
 	changed ...channel.Key,
 ) {
 	GinkgoHelper()
+	MustOpen(text.OpenService(ctx, text.ServiceConfig{DB: db}))
 	svc := MustOpen(lineplot.OpenService(ctx, lineplot.ServiceConfig{
 		DB:      db,
 		ImEx:    imex.NewService(),
@@ -139,6 +141,7 @@ var _ = Describe("Stored v7 line plots", func() {
 			Expect(gorp.NewCreate[string, *ontology.Relationship]().
 				Entry(&owner).
 				Exec(ctx, db)).To(Succeed())
+			MustOpen(text.OpenService(ctx, text.ServiceConfig{DB: db}))
 			MustOpen(lineplot.OpenService(ctx, lineplot.ServiceConfig{
 				DB:      db,
 				ImEx:    imex.NewService(),

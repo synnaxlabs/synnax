@@ -21,7 +21,6 @@ import (
 	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/defaults"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
-	text "github.com/synnaxlabs/x/text/versions/v0"
 )
 
 var _ = Describe("LinePlot", func() {
@@ -45,7 +44,9 @@ var _ = Describe("LinePlot", func() {
 		It("Should fill schema-declared defaults", func() {
 			lp := v11.LinePlot{Lines: []v11.Line{{}}, Rules: []v11.Rule{{}}}
 			lp = defaults.Fill(lp)
-			Expect(lp.Title.Level).To(Equal(text.LevelH4))
+			Expect(lp.Title.TextStyle).To(Equal(named("Heading")))
+			Expect(lp.Axes.X1.LabelStyle).To(Equal(named("Note")))
+			Expect(lp.Axes.Y4.LabelStyle).To(Equal(named("Note")))
 			Expect(lp.Axes.X1.Key).To(Equal(v11.XAxisKeyX1))
 			Expect(lp.Axes.X1.TickSpacing).To(Equal(75.0))
 			Expect(lp.Lines[0].StrokeWidth).To(Equal(2.0))
