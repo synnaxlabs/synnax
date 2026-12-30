@@ -106,16 +106,16 @@ fn main() {
                 let _ = win.show();
                 let _ = win.set_focus();
             }
-        }));
-    #[cfg(feature = "desktop")]
-    let builder = builder.plugin(tauri_plugin_deep_link::init());
-    builder
+        }))
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_store::Builder::default().build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_os::init())
-        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_process::init());
+    #[cfg(feature = "desktop")]
+    let builder = builder.plugin(tauri_plugin_deep_link::init());
+    builder
         .setup(|app| {
             if let Ok((proxy, _)) = proxy {
                 tauri::async_runtime::spawn(proxy.serve());
