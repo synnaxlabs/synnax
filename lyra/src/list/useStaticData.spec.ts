@@ -301,7 +301,7 @@ describe("useStaticData", () => {
       });
 
       it("should put a name with a typo before another text with one", () => {
-        expect(find("togle")).toEqual(["toolbar", "theme_dark"]);
+        expect(find("toggles")).toEqual(["toolbar", "theme_dark"]);
       });
 
       it("should put a name first when no item matches the whole term", () => {

@@ -326,7 +326,7 @@ describe("Command.create", () => {
 
     it.each([
       { term: "toggle", shown: "toggle" },
-      { term: "togg", shown: "toggle" },
+      { term: "tog", shown: "toggle" },
       { term: "toggle theme", shown: "toggle" },
       { term: "toggle-theme", shown: "toggle" },
       { term: "dark", shown: "dark mode" },
