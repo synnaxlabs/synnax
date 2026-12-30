@@ -16,6 +16,7 @@ import (
 	"github.com/antlr4-go/antlr/v4"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/x/diagnostics"
@@ -1112,20 +1113,73 @@ any(ox_pt_1, ox_pt_2) -> average() -> ox_pt_avg`)
 				Entry("a target on the next line", "x\n-> out", "x", "out"),
 			)
 
-			// A newline does not end an expression, so a value that starts with '-' or
-			// '[' needs parentheses after a call.
-			DescribeTable("Should split a call and the write on the next line",
-				func(write string, values ...string) {
-					block := MustSucceed(parser.ParseBlock("{\nf()\n" + write + "\n}"))
-					Expect(block.AllStatement()).To(HaveLen(len(values)))
-					for i, stmt := range block.AllStatement() {
-						Expect(stmt.Expression().GetText()).To(Equal(values[i]))
-					}
+			DescribeTable("Should read a line of a body",
+				func(body string, statements ...string) {
+					block := MustSucceed(parser.ParseBlock("{\n" + body + "\n}"))
+					Expect(lo.Map(
+						block.AllStatement(),
+						func(s parser.IStatementContext, _ int) string { return s.GetText() },
+					)).To(Equal(statements))
 				},
-				Entry("for a value in parentheses", "(-1) -> out", "f()", "(-1)"),
-				Entry("not for a value that starts with '-'", "-1 -> out", "f()-1"),
-				Entry("not for a value that starts with '['", "[1][0] -> out",
-					"f()[1][0]"),
+				Entry("with a negative write under a call",
+					"f()\n-1 -> out", "f()", "-1->out"),
+				Entry("with a write of a series under a call",
+					"f()\n[1, 2] -> out", "f()", "[1,2]->out"),
+				Entry("with a write of one element under a series",
+					"s\n[1] -> out", "s", "[1]->out"),
+				Entry("with a write that ends on a later line",
+					"f()\n[\n1,\n-2\n]\n-> out", "f()", "[1,-2]->out"),
+				Entry("with a write that continues at an operator",
+					"f()\n-x\n+ 1 -> out", "f()", "-x+1->out"),
+				Entry("with a write under a comment",
+					"f() // a\n// b\n-1 -> out", "f()", "-1->out"),
+				Entry("with a write under a comment that ends on its line",
+					"f() /* a\n*/-1 -> out", "f()", "-1->out"),
+				Entry(
+					"with a write under each other statement",
+					"y := x\n-1 -> a\ny = 2\n[1] -> a\ny += x\n-1 -> a\nbreak\n-1 -> a",
+					"y:=x",
+					"-1->a",
+					"y=2",
+					"[1]->a",
+					"y+=x",
+					"-1->a",
+					"break",
+					"-1->a",
+				),
+				Entry("with a write in a nested block",
+					"if x {\nf()\n-1 -> a\n}\n-2 -> a", "ifx{f()\n-1->a}", "-2->a"),
+				Entry("with a write under a line that starts with '-'",
+					"y := x\n-1\n-2 -> a", "y:=x-1", "-2->a"),
+
+				// These lines read as before `->` was a statement.
+				Entry("that starts with '-' and is no write", "y := x\n-1", "y:=x-1"),
+				Entry("that starts with '-' under a call", "f()\n-1", "f()-1"),
+				Entry("that starts with '[' and is no write", "y := s\n[0]", "y:=s[0]"),
+				Entry("that starts with '-' above a write",
+					"y := x\n-1\n2 -> a", "y:=x-1", "2->a"),
+				Entry("that starts with '-' above an assignment",
+					"y := x\n-1\nz = 2", "y:=x-1", "z=2"),
+				Entry("that ends with '-'", "f() -\n1 -> out", "f()-1->out"),
+				Entry("in parentheses", "(f()\n-1) -> out", "(f()-1)->out"),
+				Entry("in the inputs of a call", "f(x\n-1) -> out", "f(x-1)->out"),
+			)
+
+			// Old programs hold these, so they keep their meaning.
+			DescribeTable("Should not split a flow outside a function",
+				func(open string) {
+					program := MustSucceed(parser.Parse(
+						"func f() {v f64} f64 {\nreturn v\n}\n" + open +
+							"x -> a\n-1 -> b\n" +
+							strings.Repeat("}\n", strings.Count(open, "{")),
+					))
+					Expect(program.GetText()).To(ContainSubstring("x->a-1->b"))
+					Expect(countFlows(program)).To(Equal(1))
+				},
+				Entry("at the top level", ""),
+				Entry("in a stage", "stage s() {\n"),
+				Entry("in a sequence", "sequence s() {\n"),
+				Entry("in a stage of a sequence", "sequence s() {\nstage t {\n"),
 			)
 
 			DescribeTable("Should give no write for another statement",
@@ -3281,6 +3335,17 @@ var _ = Describe("Limits", func() {
 			To(MatchError(ContainSubstring("error [E1001]: source limit exceeded: source is")))
 	})
 })
+
+func countFlows(node antlr.Tree) int {
+	n := 0
+	if _, ok := node.(parser.IFlowStatementContext); ok {
+		n++
+	}
+	for _, child := range node.GetChildren() {
+		n += countFlows(child)
+	}
+	return n
+}
 
 func BenchmarkParse(b *testing.B) {
 	src := strings.Repeat(`

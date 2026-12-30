@@ -222,6 +222,21 @@ trig -> f()
 		Expect(readAll[int32](fr, count)).To(Equal([]int32{-1, 8}))
 	})
 
+	It("Should write a negative value under a call", func(ctx SpecContext) {
+		h := newRuntimeHarness(
+			ctx,
+			"func five() f64 {\nreturn 5.0\n}\n"+
+				"func f() {\nfive()\n-1.0 -> out\nfive()\n[7, 8][1] -> count\n}\ntrig -> f()\n",
+			resolver, digests...,
+		)
+		defer h.Close(ctx)
+		h.Ingest(trig, telem.NewSeriesV[uint8](1))
+		h.Tick(ctx, telem.Millisecond)
+		fr, _ := h.Flush()
+		Expect(readAll[float64](fr, out)).To(Equal([]float64{-1}))
+		Expect(readAll[int32](fr, count)).To(Equal([]int32{8}))
+	})
+
 	It("Should end a statement before a write that starts with '-' or '['", func(
 		ctx SpecContext,
 	) {

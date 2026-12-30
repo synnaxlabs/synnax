@@ -302,6 +302,7 @@ func parseWithContext[T any](
 	}
 	markCallParens(stream.GetAllTokens())
 	MarkStructBraces(stream.GetAllTokens())
+	markWriteBreaks(stream.GetAllTokens())
 	limit := &depthLimit{}
 	result, exceeded, ok := parseFast(stream, limit, parseFn)
 	if !ok {
