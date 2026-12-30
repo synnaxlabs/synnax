@@ -3308,8 +3308,9 @@ class Forwarder {
         return x::errors::NIL;
     }
 
-    /// @brief removes from config the channels of dropped, with their authorities and
-    /// data types, and from its time groups, with the groups that lose every channel.
+    /// @brief removes from config the channels of dropped, with their authorities, data
+    /// types, and units, and from its time groups, with the groups that lose every
+    /// channel.
     /// @param dropped sorted.
     /// @returns the new position of each time group of config, or x::telem::NO_GROUP
     /// for a group it removed, as spool::remap takes it.
@@ -3329,11 +3330,14 @@ class Forwarder {
         }
         config.channels = std::move(channels);
         if (each) config.authorities = std::move(authorities);
-        // The Core refuses a writer with the type of a channel that it does not open.
-        std::erase_if(config.data_types, [&config](const auto &type) {
-            return std::ranges::find(config.channels, type.first) ==
+        // The Core refuses a writer with the type or the unit of a channel that it does
+        // not open.
+        const auto gone = [&config](const auto &named) {
+            return std::ranges::find(config.channels, named.first) ==
                    config.channels.end();
-        });
+        };
+        std::erase_if(config.data_types, gone);
+        std::erase_if(config.units, gone);
         std::vector<std::uint32_t> map;
         std::vector<std::vector<synnax::channel::Key>> groups;
         for (const auto &group: config.time_groups) {

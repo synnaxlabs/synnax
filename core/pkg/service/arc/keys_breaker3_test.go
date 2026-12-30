@@ -100,7 +100,7 @@ var _ = Describe("Compile keys breaker 3", Ordered, ContinueOnFailure, func() {
 			"    return 1.0\n}")))
 		Expect(svc.DeployProgram(ctx, key, testRack.Key)).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("modules cannot be deployed independently")),
+			MatchError(HaveSuffix("from an automation instead.")),
 		))
 	})
 

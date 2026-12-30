@@ -7,11 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, id } from "@synnaxlabs/x";
+import { DataType, id, TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { channel } from "@/channel";
-import { createTestClient } from "@/testutil";
+import { createTestClient, waitForCacheCurrent } from "@/testutil";
 
 // A client with no change stream gets no echo, so its cache shows the reduce.
 const client = createTestClient({ cache: false });
@@ -135,6 +135,26 @@ describe("unit", () => {
       stored.unitKey,
       stored.units,
     ]);
+  });
+
+  it("should learn a unit that a writer adds", async () => {
+    const live = createTestClient();
+    await waitForCacheCurrent(live);
+    const ch = await create("psi");
+    await live.channels.retrieve(ch.key);
+    const writer = await client.openWriter({
+      start: TimeStamp.now(),
+      channels: ch.key,
+      unit: "bar",
+    });
+    try {
+      await expect
+        .poll(() => live.channels.store.get(ch.key)?.units)
+        .toEqual({ [channel.UNLABELED_UNIT]: "psi", 1: "bar" });
+      expect(live.channels.store.get(ch.key)?.unit).toEqual("psi");
+    } finally {
+      await writer.close();
+    }
   });
 
   it("should read the unit that a create action carries", () => {

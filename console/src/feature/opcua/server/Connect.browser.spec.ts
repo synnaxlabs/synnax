@@ -1024,7 +1024,7 @@ describe("OPCUA.Server.useConnectModal", () => {
     expect(cmd.args).toMatchObject({
       serverConnection: { endpoint: "opc.tcp://plc:4840" },
     });
-    expect(await screen.findByText("The server lists no endpoints.")).toBeTruthy();
+    expect(await screen.findByText("The server lists no endpoints")).toBeTruthy();
   });
 
   it("should wait twice the request timeout and a margin for the connection test", async () => {

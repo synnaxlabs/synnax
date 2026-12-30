@@ -208,7 +208,6 @@ export const Sheet = (): ReactElement => {
       bordered={false}
     >
       <Modal.Frame
-        aria-label={TITLE}
         className={CSS.BE("shortcut-sheet", "dialog")}
         style={
           { "--pluto-shortcut-sheet-columns": countColumns(sections) } as CSSProperties

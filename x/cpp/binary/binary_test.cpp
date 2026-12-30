@@ -27,6 +27,16 @@ TEST(BinaryWriter, testUint8Write) {
     ASSERT_EQ(buffer, (std::vector<uint8_t>{0x12, 0x34, 0x56}));
 }
 
+/// @brief it should correctly write a uint16 value in little-endian byte order.
+TEST(BinaryWriter, testUint16Write) {
+    std::vector<uint8_t> buffer;
+    Writer writer(buffer, 3);
+
+    writer.uint16(0x1234);
+
+    ASSERT_EQ(buffer, (std::vector<uint8_t>{0x34, 0x12, 0x00}));
+}
+
 /// @brief it should correctly write a uint32 value in little-endian byte order.
 TEST(BinaryWriter, testUint32Write) {
     std::vector<uint8_t> buffer;

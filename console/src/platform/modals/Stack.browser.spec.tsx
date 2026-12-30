@@ -179,7 +179,7 @@ describe("Stack", () => {
     };
     renderWithModals(<CrashOpener />);
     clickText("open-crash");
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await screen.findByRole("dialog", { name: "Error" });
     const message = dialog.querySelector(".pluto-error-fallback__message");
     expect(message?.textContent).toBe("boom\nCore: none");
     errorSpy.mockRestore();

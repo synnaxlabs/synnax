@@ -132,6 +132,9 @@ describe("Palette", () => {
   it("should open in search mode from its keyboard trigger", async () => {
     await renderAppPalette();
     const input = await pressChord("p");
+    expect(screen.getByRole("dialog", { name: "Command palette" })).toContainElement(
+      input,
+    );
     expect(input.value).toBe("");
   });
 

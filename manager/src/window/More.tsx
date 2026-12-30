@@ -85,7 +85,7 @@ export const More = (props: MoreProps): ReactElement => (
       <Icon.KebabMenu />
       More
     </Dialog.Trigger>
-    <Menu.Dialog>
+    <Menu.Dialog aria-label="Core actions">
       <Items {...props} />
     </Menu.Dialog>
   </Dialog.Frame>

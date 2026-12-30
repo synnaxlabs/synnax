@@ -484,7 +484,7 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 			Expect(d.Notes).To(HaveLen(1))
 			Expect(d.Notes[0].Message).To(Equal(
 				"sequence steps can be reached at any depth, but a stage must start " +
-					"as a whole. Use " + use,
+					"as a whole. Use " + use + ".",
 			))
 		},
 		Entry("a member of the copy of a stage",

@@ -18,8 +18,10 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/x/observe"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -175,23 +177,50 @@ var _ = Describe("Records", func() {
 		Expect(recordOf(sample)).To(Equal(testResource(key)))
 	})
 
-	It("Should publish the channels of a table and not of a JSON publisher", func(
-		ctx SpecContext,
-	) {
-		setName, deleteName, jsonName := nextName(), nextName(), nextName()
+	It("Should publish the channels of a table", func(ctx SpecContext) {
+		setName, deleteName := nextName(), nextName()
 		Expect(sigs.PublishTable(ctx, signals.TableConfig[uuid.UUID, *testUUIDEntry]{
 			Changes:    uuidTable.Changes,
 			Resource:   testResource[uuid.UUID],
 			SetName:    setName,
 			DeleteName: deleteName,
 		})).To(Succeed())
-		MustOpen(sigs.PublishJSON(ctx, signals.JSONPublisherConfig[string]{
-			Observable: observe.New[string](),
-			SetName:    jsonName,
-		}))
 		Expect(sigs.Publishes(retrieveChannel(ctx, setName).Key())).To(BeTrue())
 		Expect(sigs.Publishes(retrieveChannel(ctx, deleteName).Key())).To(BeTrue())
-		Expect(sigs.Publishes(retrieveChannel(ctx, jsonName).Key())).To(BeFalse())
+	})
+
+	It("Should publish the channel of a JSON publisher", func(ctx SpecContext) {
+		name := nextName()
+		MustOpen(sigs.PublishJSON(ctx, signals.JSONPublisherConfig[string]{
+			Observable: observe.New[string](),
+			SetName:    name,
+		}))
+		Expect(sigs.Publishes(retrieveChannel(ctx, name).Key())).To(BeTrue())
+	})
+
+	It("Should publish both channels of an observable after its pipeline closes", func(
+		ctx SpecContext,
+	) {
+		setName, deleteName := nextName(), nextName()
+		closer := MustSucceed(sigs.PublishFromObservable(
+			ctx,
+			signals.ObservablePublisherConfig{
+				Observable:    observe.New[[]signals.Change](),
+				SetChannel:    channel.Channel{Name: setName, DataType: telem.JSONT},
+				DeleteChannel: channel.Channel{Name: deleteName, DataType: telem.UUIDT},
+			},
+		))
+		Expect(closer.Close()).To(Succeed())
+		Expect(sigs.Publishes(retrieveChannel(ctx, setName).Key())).To(BeTrue())
+		Expect(sigs.Publishes(retrieveChannel(ctx, deleteName).Key())).To(BeTrue())
+	})
+
+	It("Should not publish a channel that it did not create", func(ctx SpecContext) {
+		ch := channel.Channel{Name: nextName(), DataType: telem.JSONT, Virtual: true}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return channelSvc.NewWriter(tx).Create(ctx, &ch)
+		})).To(Succeed())
+		Expect(sigs.Publishes(ch.Key())).To(BeFalse())
 	})
 
 	It("Should hold no channel of a JSON publisher", func(ctx SpecContext) {
