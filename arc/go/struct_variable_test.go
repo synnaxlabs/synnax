@@ -387,6 +387,20 @@ trig > 0 => hold()
 		Entry("in a variable", "p"),
 	)
 
+	It("Should follow the channel of a variable that a typed variable names", func(
+		ctx SpecContext,
+	) {
+		Expect(lastI64(run(ctx, `
+stage hold() {
+    p := b_pt * 2
+    x f32 := p
+    i64(a_pt + x) -> a_out
+}
+
+trig > 0 => hold()
+`), aOut)).To(Equal(int64(19)))
+	})
+
 	It("Should follow a channel in a stage of the sequence that has the field", func(
 		ctx SpecContext,
 	) {
