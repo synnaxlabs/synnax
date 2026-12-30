@@ -23,3 +23,10 @@
 :has(> .console-port-input) {
     --pluto-control-width: fit-content;
 }
+
+/* A message wraps to the width of the input, so it never widens the port or narrows the
+   field beside it. */
+.console-port-input ~ .lyra-input-help-text {
+    contain: inline-size;
+    min-width: 100%;
+}

@@ -184,6 +184,22 @@ describe("TCP.Server.useConnectModal", () => {
     expect(await screen.findByText("Port must be between 1 and 65535")).toBeTruthy();
   });
 
+  it("should keep the width of the host and the port when a long port error shows", async () => {
+    const rack = await createRunningRack(client, TCP.Server.INTEGRATION_KEY);
+    await renderModalOpener(TCP.Server.useConnectModal, [{ rack: rack.key }], {
+      client,
+    });
+    const host = await screen.findByPlaceholderText("192.168.1.20");
+    const widths = (): number[] =>
+      [host, portInput()].map((input) => input.getBoundingClientRect().width);
+    const before = widths();
+    pressSubmit();
+    const message = await screen.findByText("Port must be between 1 and 65535");
+    expect(widths()).toEqual(before);
+    expect(message.getBoundingClientRect().height).toBeGreaterThan(0);
+    expect(message.scrollWidth).toBeLessThanOrEqual(message.clientWidth);
+  });
+
   it("should be only as wide as the top port", async () => {
     const server = await createServer();
     await renderModalOpener(TCP.Server.useConnectModal, [{ deviceKey: server.key }], {

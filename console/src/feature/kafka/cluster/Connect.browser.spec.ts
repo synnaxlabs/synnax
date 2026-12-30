@@ -50,12 +50,9 @@ describe("Kafka.Cluster.useConnectModal", () => {
     await renderModalOpener(Kafka.Cluster.useConnectModal, [{ rack: rack.key }], {
       client,
     });
-    const host = await screen.findByLabelText(/^Host/);
+    await screen.findByRole("dialog");
     pressSubmit();
-    await waitFor(() => expect(host.getAttribute("aria-invalid")).toBe("true"));
-    expect(screen.queryByText("Host is required")).toBeNull();
-    fireEvent.pointerOver(host, { pointerType: "mouse" });
-    expect((await screen.findByRole("tooltip")).textContent).toBe("Host is required");
+    expect(await screen.findByText("Host is required")).toBeTruthy();
   });
 
   it("should keep Remove broker on the line of the host when it needs a host", async () => {
@@ -71,7 +68,7 @@ describe("Kafka.Cluster.useConnectModal", () => {
     // The small button ends on the bottom edge of the host.
     expect(Math.abs(before)).toBeLessThanOrEqual(2);
     pressSubmit();
-    await waitFor(() => expect(host.getAttribute("aria-invalid")).toBe("true"));
+    expect(await screen.findAllByText("Host is required")).toHaveLength(2);
     expect(offset()).toBe(before);
   });
 

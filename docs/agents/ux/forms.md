@@ -125,11 +125,11 @@ keeps the select.
   sits beside that field ("Find endpoints" beside Mode), not on a line of its own.
 - A value in a dialog field, such as a thumbprint, sits on one line with its actions as
   icon buttons at the end. Each icon button has a tooltip that names it.
-- A field in a row, or beside another field, has no help text. Its control shows the
-  error, and the message shows on hover. A control with a border gets a red border. A
-  control with no border, such as a text select or a button group, gets red text. But a
-  row that creates a record, such as a secret, shows its errors under its fields; grid
-  cells and field rows in dialogs keep the hover.
+- A field shows its error as text under it, also in a row or beside another field. An
+  error is never only in a tooltip. The other controls of the row stay on the line of
+  the input, and the text widens no input. A control with a border gets a red border. A
+  control with no border, such as a text select or a button group, gets red text. This
+  rule does not cover grid cells.
 - A line under a pair of fields can explain the pair as a whole, such as "The task sends
   (value − offset) ÷ scale." under the Scale and Offset of a commanded write field. It
   starts at the first control.

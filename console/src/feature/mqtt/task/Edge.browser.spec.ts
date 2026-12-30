@@ -64,15 +64,6 @@ const middle = (el: HTMLElement): number => {
   return top + height / 2;
 };
 
-/** @returns the text of the tooltip that a hover on el shows. */
-const hoverTip = async (el: HTMLElement): Promise<string | null> => {
-  fireEvent.pointerOver(el, { pointerType: "mouse" });
-  const { textContent } = await screen.findByRole("tooltip");
-  fireEvent.pointerOut(el, { pointerType: "mouse" });
-  await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
-  return textContent;
-};
-
 const createDataChannel = async (dataType: string = "float64") =>
   await client.channels.create({
     name: uniqueName("mqtt_tag"),
@@ -372,7 +363,7 @@ describe("MQTT Edge form", () => {
       const before = offsets();
       before.forEach((offset) => expect(Math.abs(offset)).toBeLessThan(1));
       await clickDeploy(container);
-      await waitFor(() => expect(name.getAttribute("aria-invalid")).toBe("true"));
+      await screen.findByText("Name is required");
       expect(offsets()).toEqual(before);
     });
 
@@ -387,12 +378,11 @@ describe("MQTT Edge form", () => {
           taskKey: draft.key,
         },
       );
-      const name = await screen.findByLabelText("Tag name");
-      const ch = await findDialogTriggerByText("Channel");
+      await screen.findByLabelText("Tag name");
       await clickDeploy(container);
       await screen.findByText("Group must not hold /, +, or #");
-      expect(await hoverTip(name)).toBe("Name is required");
-      expect(await hoverTip(ch)).toBe("A channel is required");
+      expect(screen.getByText("Name is required")).toBeTruthy();
+      expect(screen.getByText("A channel is required")).toBeTruthy();
     });
 
     it("should keep the config and take the rack of the broker", async () => {
