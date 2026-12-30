@@ -75,20 +75,24 @@ func (s *Service) NumberDuplicateNames(
 			to = from + " (" + strconv.Itoa(i) + ")"
 		}
 		stored.add(place, to)
-		if err := s.table.NewUpdate().
-			Where(gorp.MatchKeys[Key, *Arc](a.Base().Key)).
-			Change(func(_ gorp.Context, a *Arc) *Arc {
-				b := a.Base()
-				b.Name = to
-				a.SetBase(b)
-				return a
-			}).
-			Exec(ctx, tx); err != nil {
+		if err := s.setName(ctx, tx, a.Base().Key, to); err != nil {
 			return nil, err
 		}
 		renames = append(renames, group.Rename{ID: a.ResourceID(), From: from, To: to})
 	}
 	return renames, nil
+}
+
+func (s *Service) setName(ctx context.Context, tx gorp.Tx, key Key, name string) error {
+	return s.table.NewUpdate().
+		Where(gorp.MatchKeys[Key, *Arc](key)).
+		Change(func(_ gorp.Context, a *Arc) *Arc {
+			b := a.Base()
+			b.Name = name
+			a.SetBase(b)
+			return a
+		}).
+		Exec(ctx, tx)
 }
 
 func placementOf(a Arc) placement {
