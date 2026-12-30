@@ -238,24 +238,17 @@ func (w Writer) validateEntry(
 		if other == id || held != name {
 			return nil
 		}
-		kind, here := "an Arc", "in this folder"
-		if other.Type == resource.TypeArcDirectory {
-			kind, here = "a folder", "here"
+		if owner != nil && at.project != nil && !sameProject(owner, at.project) {
+			return nil
 		}
-		label := "with this name"
+		kind, label := "an Arc", "with this name"
+		if other.Type == resource.TypeArcDirectory {
+			kind = "a folder"
+		}
 		if quoted {
 			label = fmt.Sprintf("named %q", name)
 		}
-		const format = "%s %s already exists %s"
-		switch {
-		case sameProject(owner, at.project):
-			return errName(format, kind, label, here)
-		case owner == nil:
-			return errName(format, kind, label, "in Global")
-		case at.project == nil:
-			return errName(format, kind, label, "in a project")
-		}
-		return nil
+		return w.errNameHeld(ctx, at, owner, kind+" "+label+" already exists")
 	}
 	for _, a := range arcs {
 		b := a.Base()
@@ -269,6 +262,68 @@ func (w Writer) validateEntry(
 		}
 	}
 	return nil
+}
+
+// errNameHeld returns the error for a name that an entry of the project owner holds at
+// at: text, then the place of the holder. The error does not name a project, as the
+// caller may not be able to retrieve it (NameProject).
+func (w Writer) errNameHeld(
+	ctx context.Context,
+	at placement,
+	owner *project.Key,
+	text string,
+) error {
+	if at.directory != w.root {
+		var d directory.Directory
+		if err := w.directories.NewRetrieve().
+			Where(directory.MatchKeys(at.directory)).
+			Entry(&d).
+			Exec(ctx, w.tx); err != nil {
+			return err
+		}
+		return errName("%s in the folder %q", text, d.Name)
+	}
+	if owner == nil {
+		return errName("%s in Global", text)
+	}
+	where := "a project"
+	if at.project != nil {
+		where = "this project"
+	}
+	return validate.PathedError(validate.WithCause(
+		heldInProject{project: *owner, text: text}, "%s in %s", text, where,
+	), "name")
+}
+
+// heldInProject is the cause of the error for a name that a project holds directly
+// under the root.
+type heldInProject struct {
+	project project.Key
+	// text is the message without the place.
+	text string
+}
+
+func (h heldInProject) Error() string { return h.text }
+
+// NameProject returns err, an error for the name of an Arc or a directory that a
+// project holds outside every directory, with the name of the project in its text. name
+// returns that name, or false to leave the text as it is. NameProject returns any other
+// error unchanged, and calls name for none.
+func NameProject(err error, name func(project.Key) (string, bool)) error {
+	held, ok := errors.AsType[heldInProject](err)
+	if !ok {
+		return err
+	}
+	path, ok := errors.AsType[validate.PathError](err)
+	if !ok {
+		return err
+	}
+	n, ok := name(held.project)
+	if !ok {
+		return err
+	}
+	path.Err = validate.WithCause(held, "%s in the project %q", held.text, n)
+	return path
 }
 
 // errName returns a validation error at the path of a name.

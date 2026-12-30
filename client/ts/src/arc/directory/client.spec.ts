@@ -12,7 +12,7 @@ import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, vi } from "vitest";
 
 import { arc } from "@/arc";
-import { NotFoundError, type Synnax, ValidationError } from "@/index";
+import { NotFoundError, PathError, type Synnax, ValidationError } from "@/index";
 import { query } from "@/query";
 import { createTestClient, waitForStreamLive } from "@/testutil";
 
@@ -287,11 +287,10 @@ describe("arc.directory", () => {
         arc.resourceID(a.key),
         arc.directory.resourceID(clash.key),
       ),
-    ).rejects.toSatisfy(
-      (e) =>
-        ValidationError.matches(e) &&
-        e.message.includes(`a folder named "${name}" already exists here`),
-    );
+    ).rejects.toMatchObject({
+      type: PathError.TYPE,
+      path: ["requests", "1", "name"],
+    });
     const res = await createTestClient().arcs.retrieve({ key: a.key });
     expect(res.directory).toBe(root.key);
   });

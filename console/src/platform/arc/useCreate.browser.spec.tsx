@@ -146,7 +146,7 @@ describe("arc useCreate", () => {
     const { open, statuses } = await setup();
     await open();
     await submit(name);
-    await screen.findByText("An Arc with this name already exists in this folder");
+    await screen.findByText("An Arc with this name already exists in Global");
     expect(statuses()).not.toContainEqual(
       expect.objectContaining({ variant: "error" }),
     );

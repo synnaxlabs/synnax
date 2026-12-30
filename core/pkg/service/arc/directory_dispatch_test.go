@@ -132,13 +132,13 @@ var _ = Describe("Directory dispatch", func() {
 		) directory.Action {
 			createDirectory(ctx, "taken", a.Key)
 			return set("name", "taken")
-		}, "name: a folder with this name already exists here"),
+		}, `name: a folder with this name already exists in the folder "a"`),
 		Entry("to a parent that uses the name", func(
 			ctx context.Context,
 		) directory.Action {
 			createDirectory(ctx, "lib", b.Key)
 			return set("parent", b.Key)
-		}, `name: a folder named "lib" already exists here`),
+		}, `name: a folder named "lib" already exists in the folder "b"`),
 		Entry("to a parent below the directory", func(
 			ctx context.Context,
 		) directory.Action {

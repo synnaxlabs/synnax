@@ -1059,7 +1059,7 @@ var _ = Describe("Import", func() {
 		// A client reads the encoded error, which drops the path of the file.
 		codec := errors.NewCodec(validate.ErrorProvider())
 		Expect(codec.Decode(codec.Encode(err, false))).To(MatchError(HavePrefix(
-			`name: an Arc named "Startup" already exists in this folder`,
+			`name: an Arc named "Startup" already exists in Global`,
 		)))
 	})
 
