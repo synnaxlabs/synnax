@@ -295,9 +295,7 @@ describe("Rack", () => {
       expect(r.integrations).toContain("pagerduty");
     });
     it("should follow the integrations of the embedded racks", async () => {
-      const local = createTestClient();
-      await local.connect();
-      await waitForStreamLive(local.connection);
+      const reader = createTestClient();
       const racks = await client.racks.retrieve({ embedded: true });
       racks.sort((a, b) => b.key - a.key);
       const setIntegrations = async (r: rack.Rack, value: rack.Integration[]) =>
@@ -310,23 +308,19 @@ describe("Rack", () => {
       onTestFinished(async () => {
         for (const { r, original } of others) await setIntegrations(r, original);
       });
-      const retrieveKey = async () => {
-        try {
-          return (await local.racks.retrieveEmbedded("ethercat")).key;
-        } catch (e) {
-          if (NotFoundError.matches(e)) return null;
-          throw e;
-        }
-      };
+      const expectMissing = async () =>
+        await expect(reader.racks.retrieveEmbedded("ethercat")).rejects.toThrow(
+          new NotFoundError("No embedded rack runs the ethercat integration"),
+        );
       for (const { r, kept } of others) await setIntegrations(r, kept);
-      await expect.poll(retrieveKey).toBeNull();
+      await expectMissing();
       // Each rack has a lower key than the one before it.
       for (const { r, kept } of others) {
         await setIntegrations(r, [...kept, "ethercat"]);
-        await expect.poll(retrieveKey).toBe(r.key);
+        expect((await reader.racks.retrieveEmbedded("ethercat")).key).toBe(r.key);
       }
       for (const { r, kept } of others) await setIntegrations(r, kept);
-      await expect.poll(retrieveKey).toBeNull();
+      await expectMissing();
     });
     it("should throw a not found error when no embedded rack matches", async () => {
       // This user can retrieve no racks, so the Core answers with an empty list.
