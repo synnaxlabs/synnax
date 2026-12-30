@@ -193,10 +193,14 @@ a new secrets key must encrypt both data keys again.
   `backups/` hold metadata without the key. An undo first checks that the current key
   opens the data keys in the backup. When it does not, the undo refuses before it
   changes anything, and says that it needs the old key. The operator can name a file
-  with that key. The undo then adds a line for the current key to
-  `<data>/secrets-key-rotations`, as a rotation does, and puts back the old key with the
-  data. When a setting gives the key, the operator changes the setting back. The rotate
-  command names the backups that need the old key before it starts.
+  with that key. The undo then uses the order of a rotation: it adds a line for the
+  current key to `<data>/secrets-key-rotations`, writes the old key to
+  `secrets.key.new`, syncs both, restores the backup, and renames the file over
+  `secrets.key`. After a crash, the next start keeps the key file that opens the data.
+  An undo that runs again after a finished restore also finishes the key step. When a
+  setting gives the key, the undo writes no key file, and the operator changes the
+  setting back. The rotate command names the backups that need the old key before it
+  starts.
 - **Create requests**: The Core hashes each keyed create, and seals the token of a new
   API key for a replay, under keys that it derives from the secrets key. It keeps these
   records for 14 days by default (RFC 0122). The new key cannot open or compare them, so
