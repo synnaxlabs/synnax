@@ -129,7 +129,7 @@ var _ = Describe("ImEx", func() {
 		Expect(id.Type).To(Equal(resource.TypeVideo))
 		Expect(id.Key).ToNot(Equal(v.Key.String()))
 		v.Key = MustSucceed(uuid.Parse(id.Key))
-		v.Name = "Exported (1)"
+		v.Name, v.Handle = "Exported (1)", "exported_2"
 		Expect(retrieveVideo(ctx, v.Key)).To(Equal(v))
 	})
 
