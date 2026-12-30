@@ -38,6 +38,7 @@ apicontrol
 apicontroller
 apidevice
 apienumeration
+apifolder
 apiframer
 apigroup
 apiicd
@@ -90,6 +91,7 @@ arctask
 arctext
 arctransport
 arctypes
+arcv
 arcversions
 argjson
 armhf
@@ -353,6 +355,7 @@ flatnonzero
 flippable
 flowmeters
 fmock
+folderv
 forbidigo
 formspree
 framecodec
