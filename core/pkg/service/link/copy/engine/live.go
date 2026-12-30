@@ -242,8 +242,9 @@ func (s *liveSender) makeDeletes(
 	}
 }
 
-// onSkip keeps the spans that the writer left out.
+// onSkip keeps the spans that the writer left out, and moves each position past them.
 func (s *liveSender) onSkip(fills []late.Fill) {
+	skipped := slices.Clone(fills)
 	for i, f := range fills {
 		fills[i].TimeRange.Start = max(f.TimeRange.Start, s.known[f.Channel])
 	}
@@ -259,6 +260,16 @@ func (s *liveSender) onSkip(fills []late.Fill) {
 		s.dropped[f.Channel] = fills[i].TimeRange
 	}
 	s.owe(fills)
+	s.update(func(st *State) {
+		for _, f := range skipped {
+			// Samples between the position and the span still wait for an answer.
+			if st.Positions[f.Channel] >= f.TimeRange.Start {
+				st.Positions[f.Channel] = max(
+					st.Positions[f.Channel], f.TimeRange.End,
+				)
+			}
+		}
+	})
 }
 
 func (s *liveSender) onStore(fills []late.Fill) {
