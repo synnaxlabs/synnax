@@ -45,6 +45,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	svctext "github.com/synnaxlabs/synnax/pkg/service/text"
+	texttestutil "github.com/synnaxlabs/synnax/pkg/service/text/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/synnax/pkg/service/video"
 	xcolor "github.com/synnaxlabs/x/color"
@@ -54,6 +56,16 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
+
+// newReadout returns a readout that points at the channel and at nothing else.
+func newReadout(key channel.Key) schematic.ReadoutNodeConfig {
+	var readout schematic.ReadoutNodeConfig
+	readout.SetDefaults()
+	readout.Channel = key
+	readout.TextStyle = texttestutil.Fixed(14, 400)
+	readout.Label.TextStyle = texttestutil.Fixed(14, 400)
+	return readout
+}
 
 // change makes a change to a readable and a denied record in one commit.
 type change func(ctx SpecContext)
@@ -174,6 +186,16 @@ var _ = Describe("Change channels", func() {
 			Name:  key.String(),
 			Curve: curve.Curve{Variant: curve.LinearCurve{Slope: 1}},
 		}
+	}
+	createStyles := func(ctx SpecContext, styles ...svctext.Style) {
+		GinkgoHelper()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Text.NewWriter(tx).CreateMany(ctx, styles)
+		})).To(Succeed())
+	}
+	newStyle := func() svctext.Style {
+		key := uuid.New()
+		return svctext.Style{Key: key, Name: key.String(), Size: 16, Weight: 600}
 	}
 	newRange := func(ctx SpecContext) ranger.Range {
 		GinkgoHelper()
@@ -414,6 +436,49 @@ var _ = Describe("Change channels", func() {
 			},
 		),
 		Entry(
+			"a text style set",
+			"sy_text_style_set",
+			func(SpecContext) (resource.ID, change) {
+				GinkgoHelper()
+				readable, denied := newStyle(), newStyle()
+				return svctext.ResourceID(readable.Key), func(ctx SpecContext) {
+					GinkgoHelper()
+					createStyles(ctx, readable, denied)
+				}
+			},
+		),
+		Entry(
+			"a text style action",
+			"sy_text_style_action_set",
+			func(SpecContext) (resource.ID, change) {
+				GinkgoHelper()
+				readable, denied := newStyle(), newStyle()
+				return svctext.ResourceID(readable.Key), func(ctx SpecContext) {
+					GinkgoHelper()
+					createStyles(ctx, readable, denied)
+				}
+			},
+		),
+		Entry(
+			"a text style delete",
+			"sy_text_style_delete",
+			func(ctx SpecContext) (resource.ID, change) {
+				GinkgoHelper()
+				readable, denied := newStyle(), newStyle()
+				createStyles(ctx, readable, denied)
+				return svctext.ResourceID(readable.Key), func(ctx SpecContext) {
+					GinkgoHelper()
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return svc.Text.NewWriter(tx).Delete(
+							ctx,
+							readable.Key,
+							denied.Key,
+						)
+					})).To(Succeed())
+				}
+			},
+		),
+		Entry(
 			"a range metadata set",
 			"sy_range_metadata_set",
 			func(ctx SpecContext) (resource.ID, change) {
@@ -499,12 +564,9 @@ var _ = Describe("Change channels", func() {
 					return w.Create(ctx, &denied)
 				})).To(Succeed())
 				valueNode := func(key string, ch channel.Key) schematic.Node {
-					var value schematic.ReadoutNodeConfig
-					value.SetDefaults()
-					value.Channel = ch
 					return schematic.Node{
 						Key:    key,
-						Config: schematic.NodeConfig{Variant: value},
+						Config: schematic.NodeConfig{Variant: newReadout(ch)},
 					}
 				}
 				// The subject cannot retrieve the schematic that holds both channels,
@@ -612,14 +674,14 @@ var _ = Describe("Change channels", func() {
 		)
 		createSchematic := func(name string, key channel.Key) {
 			GinkgoHelper()
-			var value schematic.ReadoutNodeConfig
-			value.SetDefaults()
-			value.Channel = key
 			sch := schematic.Schematic{
 				Name:    name,
 				Project: &proj.Key,
 				Nodes: []schematic.Node{
-					{Key: "value", Config: schematic.NodeConfig{Variant: value}},
+					{
+						Key:    "value",
+						Config: schematic.NodeConfig{Variant: newReadout(key)},
+					},
 				},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -684,14 +746,14 @@ var _ = Describe("Change channels", func() {
 			}
 			createReading := func(name string, key channel.Key) schematic.Schematic {
 				GinkgoHelper()
-				var value schematic.ReadoutNodeConfig
-				value.SetDefaults()
-				value.Channel = key
 				sch := schematic.Schematic{
 					Name:    name,
 					Project: &proj.Key,
 					Nodes: []schematic.Node{
-						{Key: "value", Config: schematic.NodeConfig{Variant: value}},
+						{
+							Key:    "value",
+							Config: schematic.NodeConfig{Variant: newReadout(key)},
+						},
 					},
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -704,6 +766,7 @@ var _ = Describe("Change channels", func() {
 			var setpoint schematic.SetpointNodeConfig
 			setpoint.SetDefaults()
 			setpoint.CommandChannel = used.Key()
+			setpoint.Label.TextStyle = texttestutil.Fixed(14, 400)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				_, err := svc.Schematic.NewWriter(tx).Apply(
 					ctx,
@@ -950,6 +1013,24 @@ var _ = Describe("Change channels", func() {
 		Expect(MustSucceed(client.Receive()).Frame.Get(deletes.Key()).Series).
 			ToNot(BeEmpty())
 	}, SpecTimeout(10*time.Second))
+
+	It("Should send a change to a built-in text style to every subject", func(
+		ctx SpecContext,
+	) {
+		stream(ctx, "sy_text_style_action_set")
+		denied, heading := newStyle(), svctext.Builtins()[1]
+		createStyles(ctx, denied)
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Text.NewWriter(tx).Apply(
+				ctx,
+				heading.Key,
+				svctext.NewSetAction(
+					svctext.SetPayload{Path: []string{"size"}, Value: 20},
+				),
+			)
+		})).To(Succeed())
+		Expect(received()).To(Equal([]resource.ID{heading.ResourceID()}))
+	})
 
 	It("Should stop sending a record once a policy no longer allows it", func(
 		ctx SpecContext,

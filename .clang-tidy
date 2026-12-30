@@ -30,6 +30,24 @@
 # - include-cleaner and inconsistent-declaration-parameter-name: the result differs
 #   between libc++ and libstdc++.
 # - Brace, parameter, literal, and declaration style: clang-format and review own it.
+# - Names, function size, pragma once, preprocessor form, and std::print: style only.
+# - const-correctness: over 5000 findings, most on test locals and lock guards.
+# - use-designated-initializers: over 1500 findings, most on short pairs such as
+#   {value, error}.
+# - use-internal-linkage and use-anonymous-namespace: over 900 findings, 95% in tests,
+#   where each file is its own binary.
+# - no-recursion and multiple-inheritance: the JSON walkers recurse, and the write task
+#   sinks have two bases, by design.
+# - enum-size: it saves a few bytes on enums that are held one at a time.
+# - no-int-to-ptr: only test doubles make a pointer from an integer.
+# - template-virtual-member-function: its one finding is a method that a source file
+#   instantiates.
+# - easily-swappable-parameters, implicit-bool-conversion, and
+#   non-private-member-variables-in-classes: they flag normal code, such as if (ptr).
+# - special-member-functions: over half of its findings only ask for a defaulted
+#   destructor. custom-copyable-owner flags the risky ones.
+# - avoid-const-or-ref-data-members: a const or reference member is normal here.
+# - concurrency-mt-unsafe: most findings are getenv and exit.
 #
 # CustomChecks at the end holds our own checks, written as clang-query AST matchers.
 # Each runs as custom-<Name>. The wrapper passes --experimental-custom-checks to enable
@@ -38,16 +56,17 @@
 Checks: |
     -*,
     bugprone-*,
-    -bugprone-derived-method-shadowing-base-method,
     -bugprone-easily-swappable-parameters,
     -bugprone-signed-bitwise,
     -bugprone-throwing-static-initialization,
     cppcoreguidelines-avoid-non-const-global-variables,
     cppcoreguidelines-init-variables,
+    cppcoreguidelines-misleading-capture-default-by-value,
     cppcoreguidelines-missing-std-forward,
     cppcoreguidelines-prefer-member-initializer,
     cppcoreguidelines-pro-type-cstyle-cast,
     cppcoreguidelines-pro-type-member-init,
+    cppcoreguidelines-pro-type-static-cast-downcast,
     cppcoreguidelines-rvalue-reference-param-not-moved,
     cppcoreguidelines-slicing,
     cppcoreguidelines-virtual-class-destructor,
@@ -105,10 +124,6 @@ HeaderFilterRegex: "^$"
 ExtraArgs: ["-w"]
 FormatStyle: file
 CheckOptions:
-    # GoogleTest macros declare globals, use old type traits, and override TestBody.
-    cppcoreguidelines-avoid-non-const-global-variables.IgnoreMacros: true
-    modernize-type-traits.IgnoreMacros: true
-    misc-override-with-different-visibility.IgnoredFunctions: ::testing::Test::TestBody
     # A private override only hides a method that the base class makes public.
     misc-override-with-different-visibility.DisallowedVisibilityChange: widening
     cppcoreguidelines-init-variables.MathHeader: <cmath>
@@ -126,8 +141,6 @@ CheckOptions:
     bugprone-unchecked-optional-access.IgnoreValueCalls: true
     # std::lock_guard is fine for one mutex.
     modernize-use-scoped-lock.WarnOnSingleLocks: false
-    # Vendor headers include each other.
-    misc-header-include-cycle.IgnoredFilesList: /curl/curl\.h$;(^|/)vendor/
     # std::from_chars takes the end of the range.
     bugprone-suspicious-stringview-data-usage.AllowedCallees: ::std::from_chars
 CustomChecks:
@@ -248,4 +261,29 @@ CustomChecks:
       Diagnostic:
           - BindName: constant
             Message: define an x::errors::Error constant in a header as inline
+            Level: Warning
+    # A copy of a class whose destructor releases something releases it twice. Members
+    # that cannot be copied already block the copy, except in a template, where the
+    # matcher cannot see them. Tests and benchmarks are exempt: a double release there
+    # reaches no user.
+    - Name: copyable-owner
+      Query: |
+          match cxxRecordDecl(
+              isDefinition(),
+              unless(isImplicit()),
+              unless(isTemplateInstantiation()),
+              unless(isExpansionInFileMatching("_(test|bench)[.]cpp$")),
+              has(cxxDestructorDecl(unless(isImplicit()), unless(isDefaulted()))),
+              unless(has(cxxConstructorDecl(
+                  isCopyConstructor(),
+                  anyOf(isDeleted(), unless(isImplicit()))))),
+              unless(has(cxxConstructorDecl(
+                  isMoveConstructor(),
+                  unless(isImplicit())))),
+              unless(has(cxxMethodDecl(
+                  isMoveAssignmentOperator(),
+                  unless(isImplicit()))))).bind("owner")
+      Diagnostic:
+          - BindName: owner
+            Message: delete or define the copy operations of a class with a destructor
             Level: Warning

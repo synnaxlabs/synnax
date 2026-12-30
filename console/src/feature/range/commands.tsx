@@ -17,6 +17,7 @@ import { Range } from "@/platform/range";
 const CreateCommand = Command.create({
   key: "range_create",
   name: "Create range",
+  aliases: ["new"],
   icon: <Ranger.CreateIcon />,
   useOnSelect: Range.useCreateModal,
   useVisible: () => Access.useCreateGranted(ranger.TYPE_RESOURCE_ID),
@@ -25,6 +26,7 @@ const CreateCommand = Command.create({
 const OpenExplorerCommand = Command.create({
   key: "range_explorer_open",
   name: "Open range explorer",
+  aliases: ["browse", "manage"],
   icon: <Ranger.ExplorerIcon />,
   useOnSelect: Explorer.useOpenTab,
   useVisible: () => Access.useRetrieveGranted(ranger.TYPE_RESOURCE_ID),

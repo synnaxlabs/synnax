@@ -22,9 +22,20 @@ export interface KeysProps {
   level?: text.Level;
 }
 
+const isWord = (symbol: ReactElement | string): boolean =>
+  typeof symbol === "string" && symbol.length > 1;
+
 /** Renders the keys of one chord as one chip, sized to the running text. */
 export const Keys = ({ symbols, level }: KeysProps): ReactElement => (
-  <Text.Text level={level} className={CSS.BE("shortcut", "keys")} el="span" gap="tiny">
+  <Text.Text
+    level={level}
+    className={CSS.cls(
+      CSS.BE("shortcut", "keys"),
+      symbols.slice(0, -1).some(isWord) && CSS.BEM("shortcut", "keys", "spelled"),
+    )}
+    el="span"
+    gap="tiny"
+  >
     {symbols.map((symbol, i) => (
       <Text.Text key={i} el="span" variant="keyboard" level={level}>
         {symbol}

@@ -151,6 +151,20 @@ type LayerConfig struct {
 	//
 	// [OPTIONAL] - Defaults to the smaller of 1 GB and 5 % of the disk.
 	DiskReserve *telem.Size
+	// CompressionDisabled leaves new telemetry as it is on the disk, instead of
+	// compressing it in the background. Compressed telemetry still reads, and a later
+	// open with compression compresses what this one left. When very much telemetry
+	// waits, some of it stays uncompressed for good.
+	//
+	// [OPTIONAL] - Defaults to false.
+	CompressionDisabled *bool
+	// BackgroundDiskRate is the most bytes a second that the background work of the
+	// time-series engine reads: the compression, the copies that free the space of
+	// deleted telemetry, and the check of data from before 0.63. It writes no more than
+	// it reads. The rate must be positive.
+	//
+	// [OPTIONAL] - Defaults to DefaultBackgroundDiskRate.
+	BackgroundDiskRate *telem.Size
 	// GorpWaitWarning is the wait for a lock, a commit delivery, or the start of the
 	// index populates past which the key-value layer logs a warning. It must not be
 	// negative.
@@ -175,6 +189,9 @@ type LayerConfig struct {
 	SpaceHandler func(telemetry telem.Size, disk DiskSpace)
 }
 
+// DefaultBackgroundDiskRate is the default of LayerConfig.BackgroundDiskRate.
+const DefaultBackgroundDiskRate = 64 * telem.Megabyte
+
 var _ config.Config[LayerConfig] = LayerConfig{}
 
 func defaultLayerConfig() LayerConfig {
@@ -184,6 +201,8 @@ func defaultLayerConfig() LayerConfig {
 		UpdateBackupDisabled: new(false),
 		UpdateDisabled:       new(false),
 		ReadsChecked:         new(false),
+		CompressionDisabled:  new(false),
+		BackgroundDiskRate:   new(DefaultBackgroundDiskRate),
 	}
 }
 
@@ -213,6 +232,14 @@ func (cfg LayerConfig) Override(other LayerConfig) LayerConfig {
 	)
 	cfg.UpdateDisabled = override.Nil(cfg.UpdateDisabled, other.UpdateDisabled)
 	cfg.DiskReserve = override.Nil(cfg.DiskReserve, other.DiskReserve)
+	cfg.CompressionDisabled = override.Nil(
+		cfg.CompressionDisabled,
+		other.CompressionDisabled,
+	)
+	cfg.BackgroundDiskRate = override.Nil(
+		cfg.BackgroundDiskRate,
+		other.BackgroundDiskRate,
+	)
 	cfg.ErrorHandler = override.Nil(cfg.ErrorHandler, other.ErrorHandler)
 	cfg.ClearHandler = override.Nil(cfg.ClearHandler, other.ClearHandler)
 	cfg.SpaceHandler = override.Nil(cfg.SpaceHandler, other.SpaceHandler)
@@ -234,6 +261,11 @@ func (cfg LayerConfig) Validate() error {
 		cfg.DiskReserve != nil && *cfg.DiskReserve < 0,
 		"must not be negative",
 	)
+	v.Ternary(
+		"background_disk_rate",
+		cfg.BackgroundDiskRate != nil && *cfg.BackgroundDiskRate <= 0,
+		"must be positive",
+	)
 	v.Ternaryf(
 		"version",
 		!*cfg.InMemory && !version.IsDev(cfg.Version) && !version.Valid(cfg.Version),
@@ -252,6 +284,8 @@ func (cfg LayerConfig) Report() alamos.Report {
 		"version":                cfg.Version,
 		"update_backup_disabled": cfg.UpdateBackupDisabled,
 		"reads_checked":          cfg.ReadsChecked,
+		"compression_disabled":   cfg.CompressionDisabled,
+		"background_disk_rate":   cfg.BackgroundDiskRate,
 		"update_disabled":        cfg.UpdateDisabled,
 	}
 }
@@ -862,6 +896,10 @@ func tsOptions(
 	}
 	if *cfg.ReadsChecked {
 		opts = append(opts, cesium.WithReadsChecked())
+	}
+	opts = append(opts, cesium.WithMaxRewriteRate(*cfg.BackgroundDiskRate))
+	if *cfg.CompressionDisabled {
+		opts = append(opts, cesium.WithEncodingDisabled())
 	}
 	if cfg.LogFileSize != 0 {
 		opts = append(opts, cesium.WithLogFileSize(cfg.LogFileSize))

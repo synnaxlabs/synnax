@@ -27,7 +27,7 @@ import { Labels } from "@/platform/range/menu/Labels";
 import { Parent } from "@/platform/range/menu/Parent";
 import { NextIcon, useStart, useStop } from "@/platform/range/stage";
 import { useAddToNewPlot } from "@/platform/range/useAddToNewPlot";
-import { useCreateModal } from "@/platform/range/useCreateModal";
+import { useCreateChildModal } from "@/platform/range/useCreateModal";
 import { useOpen } from "@/platform/range/useOpen";
 import { Session } from "@/session";
 
@@ -79,7 +79,7 @@ export const ContextMenu = ({
   const plot = useAddToNewPlot();
   const start = useStart();
   const stop = useStop();
-  const openCreate = useCreateModal();
+  const openCreateChild = useCreateChildModal();
   const openDownload = Framer.useDownloadModal();
   const handleError = Status.useErrorHandler();
   const confirm = Modals.useConfirmDelete({
@@ -101,7 +101,7 @@ export const ContextMenu = ({
   const handleDownload = () => {
     if (onDownload != null) return onDownload(ranges);
     openDownload({
-      timeRanges: ranges.map((r) => r.timeRange),
+      ranges: ranges.map((r) => r.key),
       name: single?.name ?? `${ranges.length} ranges`,
       channels: [],
       icon: <Icon.Range />,
@@ -189,9 +189,7 @@ export const ContextMenu = ({
         <Menu.Item
           itemKey="startChild"
           onClick={() =>
-            onStartChild == null
-              ? void openCreate({ parent: single.key })
-              : onStartChild(single)
+            onStartChild == null ? void openCreateChild(single) : onStartChild(single)
           }
         >
           <Ranger.CreateIcon />

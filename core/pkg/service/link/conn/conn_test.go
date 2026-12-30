@@ -168,9 +168,12 @@ func hangUp(c net.Conn) {
 // beHungUp matches the error of a connection that the other side closed. A close resets
 // a TCP connection while bytes still come in.
 func beHungUp() OmegaMatcher {
+	// Windows has its own number for a reset, and syscall names it only there.
+	const windowsReset = syscall.Errno(10054)
 	return Or(
 		MatchError(io.EOF),
 		MatchError(syscall.ECONNRESET),
+		MatchError(windowsReset),
 		MatchError(syscall.EPIPE),
 	)
 }

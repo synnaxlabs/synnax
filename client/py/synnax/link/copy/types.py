@@ -24,8 +24,8 @@ class Task(task.StarterStopperMixin, task.JSONConfigMixin[Config], task.Protocol
     :param internal: An existing task for deserialization.
     :param name: A human-readable name for the task.
     :param link: The key of the link to the Core that gets the copy.
-    :param sources: The channels to copy. None copies the whole Core, except its own
-        metrics.
+    :param sources: The channels to copy. ``[Source()]`` copies the whole Core, except
+        its own metrics.
     :param projects: The projects picked on the other Core. The channels of any other
         project go to the project with its name.
     :param start: The time from which on samples are copied. None copies every stored
@@ -44,7 +44,7 @@ class Task(task.StarterStopperMixin, task.JSONConfigMixin[Config], task.Protocol
         *,
         name: str = "",
         link: LinkKey | None = None,
-        sources: Sequence[Source] | None = None,
+        sources: Sequence[Source] = (),
         projects: Sequence[ProjectPair] = (),
         start: CrudeTimestamp | None = None,
         keeps_deleted: bool = False,
@@ -56,7 +56,7 @@ class Task(task.StarterStopperMixin, task.JSONConfigMixin[Config], task.Protocol
             raise ValueError("a link copy task needs a link")
         self.config = Config(
             link=link,
-            sources=[Source()] if sources is None else list(sources),
+            sources=list(sources),
             projects=list(projects),
             from_=Timestamp(0 if start is None else start),
             keeps_deleted=keeps_deleted,

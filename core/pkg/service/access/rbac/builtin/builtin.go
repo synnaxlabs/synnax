@@ -102,6 +102,7 @@ var allObjects = []resource.ID{
 	{Type: resource.TypeColor},
 	{Type: resource.TypeEnumeration},
 	{Type: resource.TypeScale},
+	{Type: resource.TypeTextStyle},
 	{Type: resource.TypeCalculation},
 	{Type: resource.TypeICD},
 }
@@ -199,6 +200,7 @@ var (
 				{Type: resource.TypeColor},
 				{Type: resource.TypeEnumeration},
 				{Type: resource.TypeScale},
+				{Type: resource.TypeTextStyle},
 				{Type: resource.TypeCalculation},
 				{Type: resource.TypeICD},
 			},

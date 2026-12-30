@@ -15,7 +15,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from synnax import channel as channel_, color as color_
+from synnax import channel as channel_, color as color_, text
 from synnax.log.types_gen import ChannelEntry, Log
 from x import notation as notation_, patch, telem
 
@@ -122,6 +122,20 @@ class SwapChannelPayload(BaseModel):
     to: channel_.Key = Field(ge=0, le=4294967295)
 
 
+class SetTextStylePayload(BaseModel):
+    """Sets the size and weight of every line of the log."""
+
+    text_style: text.Ref
+
+
+class SetTextColorPayload(BaseModel):
+    """Sets the color of the text to a named or a fixed color. Null gives the text the
+    color of its text style, or else the text color of the theme.
+    """
+
+    text_color: color_.Ref | None = None
+
+
 class SetTimestampPrecisionPayload(BaseModel):
     """Sets the precision of displayed timestamps (0-9)."""
 
@@ -217,6 +231,16 @@ class SwapChannelAction(BaseModel):
     swap_channel: SwapChannelPayload
 
 
+class SetTextStyleAction(BaseModel):
+    type: Literal["set_text_style"] = "set_text_style"
+    set_text_style: SetTextStylePayload
+
+
+class SetTextColorAction(BaseModel):
+    type: Literal["set_text_color"] = "set_text_color"
+    set_text_color: SetTextColorPayload
+
+
 class SetTimestampPrecisionAction(BaseModel):
     type: Literal["set_timestamp_precision"] = "set_timestamp_precision"
     set_timestamp_precision: SetTimestampPrecisionPayload
@@ -270,6 +294,8 @@ Action = Annotated[
     | SetChannelTimestampFormatAction
     | SetChannelTimestampTimeZoneAction
     | SwapChannelAction
+    | SetTextStyleAction
+    | SetTextColorAction
     | SetTimestampPrecisionAction
     | SetChannelNamesHiddenAction
     | SetTimestampsHiddenAction
@@ -332,6 +358,14 @@ def set_channel_timestamp_time_zone(
 
 def swap_channel(payload: SwapChannelPayload) -> SwapChannelAction:
     return SwapChannelAction(swap_channel=payload)
+
+
+def set_text_style(payload: SetTextStylePayload) -> SetTextStyleAction:
+    return SetTextStyleAction(set_text_style=payload)
+
+
+def set_text_color(payload: SetTextColorPayload) -> SetTextColorAction:
+    return SetTextColorAction(set_text_color=payload)
 
 
 def set_timestamp_precision(

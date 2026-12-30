@@ -54,18 +54,6 @@ type NullResponse = v0.NullResponse
 // HealthCheck is the request that the Driver sends to check that a server answers.
 type HealthCheck = v0.HealthCheck
 
-// Request identifies the request that a write task sends.
-type Request = v0.Request
-
-// ReadRequest identifies the request that a read task polls.
-type ReadRequest = v0.ReadRequest
-
-// Read binds a value in the responses of a request to a channel.
-type Read = v0.Read
-
-// Write binds a request to the channel whose commands send it.
-type Write = v0.Write
-
 // StatusDetails identifies the server and rack that a status pertains to.
 type StatusDetails = v0.StatusDetails
 

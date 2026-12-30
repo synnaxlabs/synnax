@@ -26,16 +26,6 @@ describe("clusterZ", () => {
     expect(cluster.brokers).toEqual([{ host: "kafka.example.com" }]);
     expect(cluster.transport).toEqual({ type: "plaintext" });
     expect(cluster.auth).toEqual({ mechanism: "none" });
-    expect(cluster.reads).toEqual([]);
-  });
-
-  it("should apply the defaults of a read", () => {
-    const cluster = kafka.cluster.clusterZ.parse({
-      ...CLUSTER,
-      reads: [{ topic: "plant", message: SECRET, channel: 2 }],
-    });
-    expect(cluster.reads[0].recordKey).toBeUndefined();
-    expect(cluster.reads[0].pointer).toEqual("");
   });
 
   it("should parse SCRAM credentials that name their password by secret", () => {
@@ -56,14 +46,6 @@ describe("clusterZ", () => {
     });
   });
 
-  it("should parse a read of one record key", () => {
-    const cluster = kafka.cluster.clusterZ.parse({
-      ...CLUSTER,
-      reads: [{ topic: "plant", recordKey: "pump", message: SECRET, channel: 2 }],
-    });
-    expect(cluster.reads[0].recordKey).toEqual("pump");
-  });
-
   const INVALID: [string, Record<string, unknown>][] = [
     ["an empty name", { name: "" }],
     ["no brokers", { brokers: undefined }],
@@ -78,12 +60,6 @@ describe("clusterZ", () => {
     [
       "credentials with no user name",
       { auth: { mechanism: "plain", password: SECRET } },
-    ],
-    [
-      "a read with an empty record key",
-      {
-        reads: [{ topic: "a", recordKey: "", message: SECRET, channel: 2 }],
-      },
     ],
   ];
   it.each(INVALID)("should reject %s", (_, change) => {

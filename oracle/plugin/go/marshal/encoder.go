@@ -1358,7 +1358,6 @@ func (b *encoderBuilder) processLeaf(
 			goTypeCast,
 			writerMethod,
 			goPrim,
-			goPrim+"(%s)",
 		)
 	}
 	return nil
@@ -1380,21 +1379,17 @@ func numericGoType(primName string) (string, bool) {
 }
 
 func (b *encoderBuilder) addIntLeaf(
-	ind, getPath, setPath, goTypeCast, writerMethod, goPrimType, encodeCast string,
+	ind, getPath, setPath, goTypeCast, writerMethod, goPrim string,
 ) {
 	b.encodeLines = append(b.encodeLines,
-		ind+fmt.Sprintf("w.%s(%s)", writerMethod, fmt.Sprintf(encodeCast, getPath)))
-	cast := goPrimType
-	if goTypeCast != "" {
-		cast = goTypeCast
-	}
+		ind+fmt.Sprintf("w.%s(%s(%s))", writerMethod, goPrim, getPath))
 	if goTypeCast != "" {
 		b.decodeLine(
 			ind + fmt.Sprintf(
 				"{ rawV, err := r.%s(); if err != nil { return err }; %s = %s(rawV) }",
 				writerMethod,
 				setPath,
-				cast,
+				goTypeCast,
 			),
 		)
 	} else {

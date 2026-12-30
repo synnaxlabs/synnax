@@ -56,17 +56,19 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	WeakHashes *bool
-	// MaxConcurrentHashes is the most password checks that run at once. A check
-	// includes the hash that upgrades the stored password or, in HashProven, hashes the
-	// new one. Without FIPS, a failed check also checks an Argon2id hash, which holds
-	// about 19 MiB.
+	// MaxConcurrentHashes is the most password checks and new hashes that run at once.
+	// A check includes the hash that upgrades the stored password or, in HashProven,
+	// hashes the new one. Without FIPS, a failed check also checks an Argon2id hash,
+	// which holds about 19 MiB.
 	//
-	// [OPTIONAL] - Defaults to the number of CPUs.
+	// [OPTIONAL] - Defaults to half of the CPUs, and at least 1, so that a flood of
+	// logins leaves CPU time for the rest of the Core.
 	MaxConcurrentHashes int
-	// HashWait is how long a password check waits for a free slot before it fails with
-	// [auth.ErrBusy].
+	// HashWait is how long a password check or a new hash waits for a free slot before
+	// it fails with [auth.ErrBusy]. HashQueued has no such limit.
 	//
-	// [OPTIONAL] - Defaults to 2 seconds.
+	// [OPTIONAL] - Defaults to 3 seconds, which leaves a slow check 2 seconds of the 5
+	// second read timeout of the Python client.
 	HashWait time.Duration
 	// Instrumentation is for logging, tracing, metrics, etc.
 	//
@@ -115,6 +117,9 @@ type Service struct {
 	// same for an unknown username as for a known one, whatever the stored algorithm.
 	pads  []pad
 	slots chan struct{}
+	// queued has room for one call of HashQueued. The others wait for it, so that a
+	// script that creates many users puts one hash at a time in the line of the logins.
+	queued chan struct{}
 }
 
 var _ auth.Authenticator = (*Service)(nil)
@@ -125,8 +130,8 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 		ServiceConfig{
 			FIPS:                new(false),
 			WeakHashes:          new(false),
-			MaxConcurrentHashes: runtime.NumCPU(),
-			HashWait:            2 * time.Second,
+			MaxConcurrentHashes: max(1, runtime.GOMAXPROCS(0)/2),
+			HashWait:            3 * time.Second,
 		},
 		cfgs...,
 	)
@@ -140,7 +145,8 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 			"folded_username",
 			func(p *Password) string { return foldUsername(p.Username) },
 		),
-		slots: make(chan struct{}, cfg.MaxConcurrentHashes),
+		slots:  make(chan struct{}, cfg.MaxConcurrentHashes),
+		queued: make(chan struct{}, 1),
 	}
 	s.current, s.accepted, s.pads = hashers(*cfg.FIPS, *cfg.WeakHashes)
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Password]{
@@ -385,22 +391,78 @@ func (h Hash) check(stored Password) error {
 }
 
 // Hash hashes plaintext, a password to set, with the current algorithm. It returns a
-// validation error that names the limit when plaintext breaks a limit of [Plaintext].
-func (s *Service) Hash(plaintext string) (Hash, error) {
-	if err := (Plaintext{Password: plaintext}).Validate(); err != nil {
+// validation error that names the limit when plaintext breaks a limit of [Plaintext],
+// and one that says so when plaintext is a common password. It returns [auth.ErrBusy]
+// when no hash slot frees within the configured wait.
+func (s *Service) Hash(ctx context.Context, plaintext string) (Hash, error) {
+	if err := validateNew(plaintext); err != nil {
 		return Hash{}, err
 	}
+	release, err := s.acquire(ctx)
+	if err != nil {
+		return Hash{}, err
+	}
+	defer release()
 	return Hash{value: s.current.hash(plaintext)}, nil
 }
 
-// HashProven checks proof against the stored passwords, then hashes plaintext. A write
-// of the hash returns auth.ErrInvalidCredentials when the proven password changes
-// first. HashProven returns the errors of Authenticate and Hash.
+// HashQueued hashes plaintext as Hash does, but never fails with [auth.ErrBusy]. Calls
+// run one at a time, and wait until ctx ends. The wait has no other limit, so the
+// caller must first check that the request may set the passwords of other users.
+func (s *Service) HashQueued(ctx context.Context, plaintext string) (Hash, error) {
+	if err := validateNew(plaintext); err != nil {
+		return Hash{}, err
+	}
+	leave, err := enter(ctx, s.queued)
+	if err != nil {
+		return Hash{}, err
+	}
+	defer leave()
+	release, err := enter(ctx, s.slots)
+	if err != nil {
+		return Hash{}, err
+	}
+	defer release()
+	return Hash{value: s.current.hash(plaintext)}, nil
+}
+
+// enter waits for room in line until ctx ends. It returns the function that gives the
+// room back.
+func enter(ctx context.Context, line chan struct{}) (leave func(), err error) {
+	select {
+	case line <- struct{}{}:
+		return func() { <-line }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// validateNew checks that plaintext may become a password.
+func validateNew(plaintext string) error {
+	if err := (Plaintext{Password: plaintext}).Validate(); err != nil {
+		return err
+	}
+	if isCommon(plaintext) {
+		return validate.PathedError(
+			validate.Errorf("is too common, use a different one"),
+			"password",
+		)
+	}
+	return nil
+}
+
+// HashProven checks proof against the stored passwords and hashes plaintext. A write of
+// the hash returns auth.ErrInvalidCredentials when the proven password changes first.
+// HashProven returns the errors of Authenticate and Hash, and a validation error of
+// plaintext before any error of proof.
 func (s *Service) HashProven(
 	ctx context.Context,
 	proof auth.PasswordProof,
 	plaintext string,
 ) (Hash, error) {
+	if err := validateNew(plaintext); err != nil {
+		return Hash{}, err
+	}
 	release, err := s.acquire(ctx)
 	if err != nil {
 		return Hash{}, err
@@ -411,12 +473,7 @@ func (s *Service) HashProven(
 		return Hash{}, err
 	}
 	identity := identityOf(p)
-	h, err := s.Hash(plaintext)
-	if err != nil {
-		return Hash{}, err
-	}
-	h.proven = &identity
-	return h, nil
+	return Hash{value: s.current.hash(plaintext), proven: &identity}, nil
 }
 
 func identityOf(p Password) auth.Identity {

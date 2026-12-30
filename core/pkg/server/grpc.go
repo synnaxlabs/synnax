@@ -33,8 +33,8 @@ const (
 	// every 10 s to find a silent network loss in seconds, not minutes.
 	keepaliveMinTime = 5 * time.Second
 	// An HTTP device of the Driver takes responses of up to 16 MiB, so a frame with one
-	// of them fits. A task with several endpoints puts all their responses in one
-	// frame, which can be larger. The Driver drops such a frame and goes on.
+	// of them fits. The Driver splits a larger frame of several endpoints by its
+	// MAX_MESSAGE_SIZE, which must not be more than this limit.
 	defaultMessageSizeLimit = 32 << 20
 )
 
