@@ -112,7 +112,9 @@ const Field = ({
   onSend,
 }: AskProps & { target: Bind.Target }): ReactElement => {
   const { channel = 0, units } = target.type === "channel" ? target : {};
-  const { unit } = Readout.useUnit(channel, units);
+  const { unit, mismatched } = Readout.useUnit(channel, units);
+  // The command goes out in its own unit, and is refused in one that does not convert.
+  const sent = mismatched ? units : unit;
   const [text, setText] = useState("");
   const value = parse(text);
   const send = (): void => {
@@ -128,7 +130,7 @@ const Field = ({
           if (e.key === "Enter") send();
         }}
         autoFocus
-        endContent={unit === "" ? undefined : unit}
+        endContent={sent === "" ? undefined : sent}
       >
         <Button.Button variant="filled" disabled={Number.isNaN(value)} onClick={send}>
           {command.name}

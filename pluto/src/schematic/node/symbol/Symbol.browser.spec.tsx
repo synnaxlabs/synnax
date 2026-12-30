@@ -637,7 +637,10 @@ describe("Symbol node", () => {
     await expect.element(set).toHaveAttribute("aria-disabled", "true");
   });
 
-  it("should ask for a number in the unit of its state", async () => {
+  it.each([
+    ["converts", "bar"],
+    ["does not convert, which the command refuses", "°C"],
+  ])("should ask for a number in a unit that %s", async (_, units) => {
     const client = createTestClient();
     const { key } = await client.channels.create({
       name: id.create(),
@@ -653,10 +656,10 @@ describe("Symbol node", () => {
     });
     await renderAsk(client, symbol, {
       source: { type: "channel", key, command: key },
-      units: "bar",
+      units,
     });
     await expect.element(page.getByRole("textbox")).toBeVisible();
-    await expect.element(page.getByText("bar", { exact: true })).toBeVisible();
+    await expect.element(page.getByText(units, { exact: true })).toBeVisible();
   });
 
   it("should give an enumeration state with no enumeration a number field", async () => {
