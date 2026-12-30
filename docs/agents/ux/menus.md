@@ -78,6 +78,9 @@
   (`Icon.None`), such as "No parent". It is pinned under the list, below a divider, and
   it shows during a search. A click on the current value to clear it is not sufficient,
   because users do not find it.
+- One divider separates the list of a select from the options and buttons pinned under
+  it, as wide as an option. `Select` draws it above each option or button in its
+  `footer`, so a caller never adds one. A text hint there has no divider.
 - A select of things users make, such as labels or ranges, creates them in place. With
   an empty search, a pinned "New <noun>" opens the create modal. While the user types,
   it changes to "Create <noun> "text"", which creates the item at once and picks it. An

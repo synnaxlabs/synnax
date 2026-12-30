@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { scheduler } from "@synnaxlabs/x";
-import { type ReactElement, useState } from "react";
+import { Fragment, type ReactElement, type ReactNode, useState } from "react";
 import {
   afterEach,
   assert,
@@ -163,17 +163,16 @@ const renderCheckable = async (
 const FOOTER_HEIGHT = 100;
 const KEYS = Array.from({ length: 30 }, (_, i) => `key-${i}`);
 
-const renderFooter = async (): Promise<Element> => {
+const renderFooter = async (
+  footer: ReactNode = <div id="footer" style={{ height: FOOTER_HEIGHT }} />,
+): Promise<HTMLElement> => {
   const { getByText } = await renderThemed(
     <Shortcut.Provider>
       <Dialog.Frame>
         <Select.Frame<string, undefined> data={KEYS} onChange={() => {}}>
           <Select.SingleTrigger placeholder="Pick" />
           <Select.Dialog>
-            <Select.Body<string>
-              resourceName="key"
-              footer={<div id="footer" style={{ height: FOOTER_HEIGHT }} />}
-            >
+            <Select.Body<string> resourceName="key" footer={footer}>
               {({ key, ...p }) => (
                 <Select.Item key={key} {...p}>
                   {p.itemKey}
@@ -189,7 +188,7 @@ const renderFooter = async (): Promise<Element> => {
   const dialog = page.getByRole("dialog");
   await expect.element(dialog).toBeVisible();
   await placed(dialog.element());
-  return document.getElementById("footer") as Element;
+  return document.querySelector(".lyra-select__body") as HTMLElement;
 };
 
 const MANY_KEYS = Array.from({ length: 60 }, (_, i) => `key-${i}`);
@@ -273,12 +272,9 @@ const renderPinnedOptions = async (
             <Select.Body<string>
               resourceName="key"
               footer={
-                <>
-                  <Menu.Divider />
-                  <Select.Item<string> itemKey="none" textValue="No key">
-                    No key
-                  </Select.Item>
-                </>
+                <Select.Item<string> itemKey="none" textValue="No key">
+                  No key
+                </Select.Item>
               }
             >
               {({ key, ...p }) => (
@@ -305,7 +301,7 @@ const renderPinnedOptions = async (
       .getByRole("option", { name: "alpha" })
       .element()
       .getBoundingClientRect(),
-    divider: rect(".lyra-select__body > .lyra-menu__divider"),
+    divider: rect(".lyra-select__body > .lyra-select__divider"),
     pinned: page
       .getByRole("option", { name: "No key" })
       .element()
@@ -1401,8 +1397,8 @@ describe("Select", () => {
 
   describe("footer", () => {
     it("should keep its height when the list overflows the dialog", async () => {
-      const footer = await renderFooter();
-      expect(footer.getBoundingClientRect().height).toBe(FOOTER_HEIGHT);
+      const { lastElementChild: footer } = await renderFooter();
+      expect(footer?.getBoundingClientRect().height).toBe(FOOTER_HEIGHT);
     });
 
     it("should line up its options and divider with the options of the list", async () => {
@@ -1424,11 +1420,33 @@ describe("Select", () => {
     });
 
     it("should not inset a footer that pins no option", async () => {
-      const footer = await renderFooter();
-      const body = footer.parentElement as HTMLElement;
-      expect(footer.getBoundingClientRect().left).toBe(
+      const body = await renderFooter();
+      expect(body.lastElementChild?.getBoundingClientRect().left).toBe(
         body.getBoundingClientRect().left + body.clientLeft,
       );
+    });
+
+    it("should set a create button apart with the space it has at its sides", async () => {
+      const body = await renderFooter(
+        <Button.CreateListItem size="small">Create key</Button.CreateListItem>,
+      );
+      const button = page.getByRole("button", { name: "Create key" }).element();
+      const line = body.querySelector(".lyra-select__divider") as Element;
+      const { left, top } = button.getBoundingClientRect();
+      const { left: lineLeft, bottom } = line.getBoundingClientRect();
+      expect(lineLeft).toBe(left);
+      expect(top - bottom).toBe(
+        left - body.getBoundingClientRect().left - body.clientLeft,
+      );
+    });
+
+    it.each([
+      ["a hint", <Text.Text key="hint">Or type a time</Text.Text>],
+      ["nothing", <Fragment key="empty">{null}</Fragment>],
+    ])("should draw no divider above %s", async (_, footer) => {
+      const body = await renderFooter(footer);
+      const line = body.querySelector(".lyra-select__divider") as Element;
+      expect(computed(line, "display")).toBe("none");
     });
   });
 
