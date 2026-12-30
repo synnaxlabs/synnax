@@ -360,7 +360,7 @@ var _ = Describe("Plan", func() {
 			here.arrive(ctx, other, keys, 1)
 			stop()
 			for i, name := range []string{"p_03", "p_01", "p_02"} {
-				here.rename(ctx, map[channel.Key]string{keys[i%2]: name})
+				here.rename(ctx, keys[i%2], name)
 			}
 			DeferCleanup(here.start(ctx, t))
 			here.store(ctx, keys, 5)
@@ -384,7 +384,7 @@ var _ = Describe("Plan", func() {
 			stop()
 			// The first channel in the list needs the name that the last one frees.
 			for i, name := range []string{"p_04", "p_03", "p_02"} {
-				here.rename(ctx, map[channel.Key]string{keys[2-i]: name})
+				here.rename(ctx, keys[2-i], name)
 			}
 			Expect(here.factory.Plan(ctx, wholeCore(line))).
 				To(HaveField("Taken", BeEmpty()))

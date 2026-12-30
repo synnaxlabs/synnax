@@ -76,7 +76,10 @@ func serve(
 		ClusterKey: node.Identity.Key,
 		Layer: MustOpenContext(layer.Open(
 			ctx, node, append(cfgs, service.LayerConfig{
-				RootCredentials: auth.Credentials{Username: "root", Password: "p"},
+				RootCredentials: auth.Credentials{
+					Username: "root",
+					Password: "synnax-password",
+				},
 			})...,
 		)),
 		Errors: api.NewErrorCodec(),
