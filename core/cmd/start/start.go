@@ -1069,8 +1069,8 @@ func (b *boot) announce() {
 }
 
 // announceRootPassword logs who can log in, and which file holds the password, when
-// this
-// start generated the root password. It comes last, so a new administrator sees it.
+// this start generated the root password. It comes last, so a new administrator sees
+// it.
 func (b *boot) announceRootPassword() {
 	file := b.cfg.rootPasswordFile()
 	if !b.service.RootPasswordGenerated || file == "" {
