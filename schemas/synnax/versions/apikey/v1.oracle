@@ -13,19 +13,19 @@ import "schemas/x/versions/telem/v0"
 Key = v0.Key
 
 APIKey struct extends v0.APIKey {
-    created       telem.TimeStamp {
+    created       telem.TimeStamp  {
         @doc value "is when the key was created."
     }
-    expires       telem.TimeStamp {
+    expires       telem.TimeStamp  {
         @doc value "is when the key stops logging in. TimeStamp max means never."
     }
-    previous_hash bytes           {
+    previous_hash bytes            {
         @doc value """
             is the hash of the secret that the last rotation was sent with, in the
             format of hash, or empty. It logs in until a newer secret logs in.
         """
     }
-    rotated       telem.TimeStamp {
+    rotated       telem.TimeStamp  {
         @doc value """
             is when the key's current secret was set: at its last rotation, or at its
             creation when it has none.
@@ -37,7 +37,7 @@ APIKey struct extends v0.APIKey {
             Absent when neither happened since the Core began to record it.
         """
     }
-    created_by    resource.ID?    {
+    created_by    resource.ID?     {
         @doc value """
             is the user or rack that created the key. Absent when the Core created it,
             when the creator was deleted, or when an earlier release created it.
