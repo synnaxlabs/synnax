@@ -23,10 +23,11 @@
 
 ## Create button under a list
 
-- A button pinned under a list in a page, such as "Add channel", matches the list's
-  items: their height, text size, and inset (`Button.CreateListItem` at its default
-  size). It is small under a list of small items, such as the symbol library's, and at
-  the foot of a dialog (`menus.md`).
+- A button pinned under a list in a page, such as "Add channel", matches a one-line item
+  of the list: 33 px, with 13 px text and the inset of the items
+  (`Button.CreateListItem` at its default size). It keeps that height under taller
+  items, such as messages. It is small under a list of small items, such as the groups
+  of the symbol library, and at the foot of a dialog (`menus.md`).
 
 ## Group headings
 

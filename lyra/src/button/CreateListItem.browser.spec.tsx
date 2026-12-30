@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { assertDefined } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 import { page } from "vitest/browser";
 
@@ -33,7 +34,7 @@ describe("CreateListItem", () => {
     expect(getComputedStyle(create).fontSize).toBe(getComputedStyle(save).fontSize);
   });
 
-  it("should match the items of the list above it by default", async () => {
+  it("should match a one-line item of the list above it by default", async () => {
     await renderThemed(
       <Flex.Box y empty>
         <Select.Frame<string, undefined> data={["alpha"]} onChange={() => {}}>
@@ -54,11 +55,13 @@ describe("CreateListItem", () => {
     const create = page.getByRole("button", { name: "Create" }).element();
     const item = page.getByRole("option", { name: "alpha" }).element();
     const layout = (el: Element) => {
-      const { left, right, height } = el.getBoundingClientRect();
-      const icon = el.querySelector("svg")?.getBoundingClientRect().left;
+      const svg = el.querySelector("svg");
+      assertDefined(svg);
       const range = document.createRange();
       range.selectNodeContents(el);
-      range.setStartAfter(el.querySelector("svg") ?? el);
+      range.setStartAfter(svg);
+      const { left, right, height } = el.getBoundingClientRect();
+      const icon = svg.getBoundingClientRect().left;
       // WebKit places text at fractions of a pixel.
       const text = Math.round(range.getBoundingClientRect().left);
       return { left, right, height, icon, text, fontSize: computed(el, "font-size") };
