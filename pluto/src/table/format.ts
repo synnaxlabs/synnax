@@ -39,8 +39,8 @@ const write = (path: string[], key: string, value: unknown): table.Action =>
     ? table.remove({ path, key })
     : table.set({ path: [...path, key], value });
 
-// The format that a cell does not share with the cells beside it. A paste, a fill, a new
-// row or column, and a merged cell all carry these fields.
+// The format that a cell does not share with the cells beside it. A paste, a fill, a
+// new row or column, and a merged cell all carry these fields.
 const LOOK_FIELDS = ["fillColor", "align"] as const;
 
 /** The format of a cell without its lines. */
@@ -84,7 +84,9 @@ export const setCellLook = (
 ): table.Action[] =>
   LOOK_FIELDS.flatMap((field) => setCellField(row, cell, field, look[field]));
 
-/** @returns the actions that make a cell part of a merged cell. Undefined takes it out. */
+/**
+ * @returns the actions that make a cell part of a merged cell. Undefined takes it out.
+ */
 export const setCellMerge = (
   row: string,
   cell: Pick<table.Cell, "key" | "merge">,

@@ -22,7 +22,9 @@ import { Table } from "@/table";
 import { table as aetherTable } from "@/table/aether";
 import { Indicator } from "@/table/indicator";
 import { createAsyncSynnaxWrapper } from "@/testutil";
+import { bandStrip } from "@/vis/bandStrip/aether";
 import { canvasTest } from "@/vis/render/testutil";
+import { setpoint } from "@/vis/setpoint/aether";
 import { value } from "@/vis/value/aether";
 
 const client = createTestClient();
@@ -140,7 +142,12 @@ const setup = async ({
   const recorder = canvasTest.record();
   const Synnax = await createAsyncSynnaxWrapper({
     client,
-    additionalRegistry: { ...aetherTable.REGISTRY, ...value.REGISTRY },
+    additionalRegistry: {
+      ...aetherTable.REGISTRY,
+      ...value.REGISTRY,
+      ...bandStrip.REGISTRY,
+      ...setpoint.REGISTRY,
+    },
     renderContext: recorder,
   });
   const onSelectionChange = vi.fn<(cells: string[]) => void>();
@@ -302,6 +309,41 @@ describe("Merged cells", () => {
       await scrollTo(scroll.x, scroll.y);
       await expect.poll(() => rectOf(contentOf(keys[0]))).toEqual(place);
       await expect.poll(drawn).toEqual(place);
+    });
+
+    const REDLINE = {
+      bands: [
+        {
+          key: "high",
+          threshold: 5,
+          color: color.construct("#ff0000"),
+          flashing: false,
+          normal: false,
+        },
+      ],
+      smooth: false,
+    };
+
+    it.each([
+      ["a redline bar", { variant: "readout", redline: REDLINE }, ".pluto-table__bar"],
+      ["a setpoint", { variant: "setpoint" }, ".pluto-table__control--setpoint"],
+    ])("should fit %s to what shows of the cell", async (_, config, part) => {
+      await setup({
+        ...FROZEN,
+        merged: [WIDE],
+        holds: table.cellConfigZ.parse(config),
+      });
+      const rightOf = (selector: string) => box.right(box.construct(get(selector)));
+      const { left } = view().getBoundingClientRect();
+      for (const x of [0, 100]) {
+        await scrollTo(x, 0);
+        const end = left + INSET + 300 - x;
+        await expect
+          .poll(() => Math.round(rightOf("#x0y5 > .pluto-table__cell--content")))
+          .toBe(Math.round(end));
+        expect(rightOf(part)).toBeLessThanOrEqual(end);
+        expect(rightOf(part)).toBeGreaterThan(left + INSET + COLUMN);
+      }
     });
 
     it("should keep a title behind the first column, and in front of its line", async () => {

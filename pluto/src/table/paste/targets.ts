@@ -26,8 +26,8 @@ export interface Target<C extends BlockCell> extends xy.XY {
   copy: number;
 }
 
-// tile returns how far each copy of a block goes from the first one, to fill a selection
-// that holds a whole number of copies.
+// tile returns how far each copy of a block goes from the first one, to fill a
+// selection that holds a whole number of copies.
 const tile = (cells: BlockCell[], { start, end }: Block): xy.XY[] => {
   const rows = end.y - start.y + 1;
   const cols = end.x - start.x + 1;
