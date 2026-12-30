@@ -14,6 +14,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"slices"
+	"strings"
 	"uuid"
 
 	"github.com/samber/lo"
@@ -48,7 +49,8 @@ func NewPendingInterner() *Interner {
 // that links them.
 func (in *Interner) Pending() []Enumeration { return in.pending }
 
-// Intern returns an enumeration named name with entries. It returns the enumeration
+// Intern returns an enumeration named name with entries. It removes the whitespace at
+// the ends of name, and a blank name becomes "Enumeration". It returns the enumeration
 // that an earlier call made when the entries are equal, and otherwise makes one. When
 // entries repeat a value, the first entry stays. The entries of a returned enumeration
 // can carry other keys than entries, so find an entry by its value. It returns an error
@@ -66,7 +68,10 @@ func (in *Interner) Intern(
 	if e, ok := in.made[id]; ok {
 		return e, nil
 	}
-	e := Enumeration{Name: name, Entries: kept}
+	e := Enumeration{
+		Name:    cmp.Or(strings.TrimSpace(name), "Enumeration"),
+		Entries: kept,
+	}
 	if err := in.add(ctx, &e); err != nil {
 		return Enumeration{}, err
 	}
