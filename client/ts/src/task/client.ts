@@ -1338,7 +1338,7 @@ export class Client extends query.Retriever<
         retrieveResZ(),
       );
       if (tasks.length === 0) throw new NotFoundError(`task ${key} not found`);
-      const [task] = tasks as Payload[];
+      const [task] = tasks;
       const slots = (task.channelSlots ?? []).map((slot) => {
         const path = decodePath(task, slot.path);
         return [path.join(deep.SEPARATOR), { ...slot, path }] as const;
