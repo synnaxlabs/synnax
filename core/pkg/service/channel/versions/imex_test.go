@@ -48,6 +48,15 @@ var _ = Describe("DecodeImExEnvelope", func() {
 			}))
 	})
 
+	It("Should decode the text of a unit as the one of a new channel", func(
+		ctx SpecContext,
+	) {
+		got := MustSucceed(versions.DecodeImExEnvelope(ctx, read(3, fields+
+			`,"unit":"psi","units":{"4":"bar"}`)))
+		Expect(got.Unit).To(BeZero())
+		Expect(got.Units).To(Equal(map[versions.UnitKey]string{0: "psi"}))
+	})
+
 	It("Should drop the place that a file names", func(ctx SpecContext) {
 		got := MustSucceed(versions.DecodeImExEnvelope(ctx, read(3, fields+
 			`,"group":"11111111-2222-3333-4444-555555555555"`+
