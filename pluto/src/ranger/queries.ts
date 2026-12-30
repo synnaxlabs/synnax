@@ -269,7 +269,7 @@ export const useCreateMetadataForm = Flux.createForm<null, typeof metadataFormSc
   // The refusal of a taken key names the key itself, so it needs no field name.
   refusalText: (path, message) =>
     path === String(metadataFormPath.key) && message.endsWith(" already exists")
-      ? strings.capitalize(message)
+      ? strings.startSentence(message)
       : null,
   update: async ({ client, value: getPair }) => {
     // The form holds the text as typed, so the schema trims it.
