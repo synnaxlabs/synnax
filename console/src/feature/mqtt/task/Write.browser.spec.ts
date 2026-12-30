@@ -516,8 +516,8 @@ describe("MQTT Write form", () => {
       ]);
       const { draft } = await renderWrite([target]);
       fireEvent.change(await promptTopic(), { target: { value: "   " } });
-      const add = screen.getByRole("button", { name: "Add" });
-      expect(add.getAttribute("aria-disabled")).toBe("true");
+      fireEvent.click(screen.getByRole("button", { name: "Add" }));
+      await screen.findByText("Topic is required");
       // The prompt opens over the dialog, so its close button comes last.
       fireEvent.click(screen.getAllByRole("button", { name: "Close" }).at(-1)!);
       await waitFor(() => expect(screen.queryByLabelText("Topic *")).toBeNull());

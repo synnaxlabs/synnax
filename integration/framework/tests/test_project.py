@@ -24,6 +24,9 @@ class Element:
     def get_by_role(self, *_: object, **__: object) -> Self:
         return self
 
+    def get_by_label(self, *_: object, **__: object) -> Self:
+        return self
+
     def filter(self, **_: object) -> Self:
         return self
 

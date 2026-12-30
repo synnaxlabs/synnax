@@ -261,8 +261,8 @@ describe("Sift.Range.useUploadModal", () => {
     fireEvent.change(await screen.findByLabelText("Name *"), {
       target: { value: "   " },
     });
-    const create = screen.getByRole("button", { name: "Create" });
-    expect(create.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    await screen.findByText("Name is required");
     // The prompt opens over the dialog, so its close button comes last.
     fireEvent.click(screen.getAllByRole("button", { name: "Close" }).at(-1)!);
     await waitFor(() => expect(screen.queryByLabelText("Name *")).toBeNull());

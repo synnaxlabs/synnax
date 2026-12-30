@@ -450,7 +450,7 @@ describe("range/Toolbar", () => {
         await screen.findByRole("menuitem", { name: "Start child range" }),
       );
       const name = createTestRangeName(client, "child");
-      fireEvent.change(await screen.findByLabelText("Range name"), {
+      fireEvent.change(await screen.findByLabelText("Name *"), {
         target: { value: name },
       });
       fireEvent.click(await screen.findByRole("button", { name: "Create" }));

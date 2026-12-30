@@ -76,7 +76,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   await session.click(create, { text: true });
 
   const modal = page.locator(capture.MODAL).first();
-  const nameInput = modal.getByLabel("Label name", { exact: true });
+  const nameInput = modal.getByLabel("Name *", { exact: true });
   await session.waitFor(nameInput);
   await session.hold(400);
   await session.zoom(modal);

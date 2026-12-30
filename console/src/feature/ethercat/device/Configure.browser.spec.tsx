@@ -201,7 +201,7 @@ const setup = async ({
 };
 
 const nameInput = (): HTMLInputElement =>
-  screen.getByRole<HTMLInputElement>("textbox", { name: "Name" });
+  screen.getByRole<HTMLInputElement>("textbox", { name: "Name *" });
 const identifierInput = (): HTMLInputElement =>
   screen.getByRole<HTMLInputElement>("textbox", { name: /^Identifier/ });
 

@@ -274,10 +274,7 @@ const useSlot = (
   return data == null ? null : slotOf(data, key);
 };
 
-const NAME_INPUT_PROPS = {
-  autoFocus: false,
-  placeholder: "EtherCAT module",
-} as const;
+const NAME_INPUT_PROPS = { autoFocus: false } as const;
 
 const General = (): ReactElement => {
   const key = Form.useFieldValue(path.key);

@@ -220,7 +220,7 @@ export interface Rename<K> {
 
 /**
  * Returns the Cmd+E action of a result: it asks for a new name, then saves it.
- * @param typeName - Names the type in the title and the field of the rename modal.
+ * @param typeName - Names the type in the title of the rename modal.
  * @param parseKey - Converts the key of the resource to the key the rename takes.
  * @returns null when the user may not rename the result.
  */
