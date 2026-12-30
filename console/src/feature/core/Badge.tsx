@@ -151,6 +151,7 @@ const Content = ({ items }: ItemsProps): ReactElement => {
               <Icon.Edit />
               Edit connection
             </Menu.Item>
+            <Menu.Divider />
             <Menu.Item itemKey="logout" onClick={logOut}>
               <Icon.Logout />
               Log out
