@@ -126,6 +126,14 @@ describe("gauge/aether/Gauge", () => {
       expect(valueEnd(recorder)).toBe(valueEnd(empty.recorder));
       expect(textsOf(recorder)).toContain("50.00");
     });
+
+    it("should round the bounds that a unit converted", () => {
+      const { recorder } = setup({
+        state: { bounds: { lower: 0, upper: 68.94757293168361 }, units: "bar" },
+      });
+      expect(textsOf(recorder)).toContain("0");
+      expect(textsOf(recorder)).toContain("68.948");
+    });
   });
 
   describe("value arc", () => {

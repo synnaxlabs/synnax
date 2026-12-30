@@ -15,6 +15,7 @@ import {
   color,
   endpoints,
   location,
+  math,
   notation,
   type scale,
   text,
@@ -191,8 +192,18 @@ export class Gauge
         gray.l10,
       ),
       label(units ?? this.state.units, i.unitsTextPos, i.unitsFont, gray.l8),
-      label(lower.toString(), i.minLabelPos, i.labelFont, gray.l7),
-      label(upper.toString(), i.maxLabelPos, i.labelFont, gray.l7),
+      label(
+        math.smartRound(lower, this.state.bounds).toString(),
+        i.minLabelPos,
+        i.labelFont,
+        gray.l7,
+      ),
+      label(
+        math.smartRound(upper, this.state.bounds).toString(),
+        i.maxLabelPos,
+        i.labelFont,
+        gray.l7,
+      ),
     ];
     const r = i.outerRadius;
     const ring = box.construct(xy.translate(i.centerPos, { x: -r, y: -r }), {
