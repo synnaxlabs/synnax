@@ -122,12 +122,12 @@ var _ = Describe("Claim", func() {
 		It("Should name the writer that is left when another one closes", func(
 			ctx SpecContext,
 		) {
-			cfg.ControlSubject = control.Subject{Key: "first"}
+			cfg.ControlSubject = control.Subject{Key: "first", Name: "First"}
 			first := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), cfg))
-			cfg.ControlSubject = control.Subject{Key: "second"}
+			cfg.ControlSubject = control.Subject{Key: "second", Name: "Second"}
 			second := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), cfg))
 			Expect(first.Close()).To(Succeed())
-			Expect(db.svc.ClaimUnit(keys[0])).Error().To(refusal("<second>"))
+			Expect(db.svc.ClaimUnit(keys[0])).Error().To(refusal("[Second]<second>"))
 			Expect(second.Close()).To(Succeed())
 		})
 
