@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "@/platform/core/useConnectModal.css";
+
 import { installation } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
@@ -96,6 +98,7 @@ const ProxyStopped = ({ id, reason }: ProxyStoppedProps): ReactElement => (
     id={id}
     variant={proxyStatusOf(Form.useFieldValue<Security>(path.security))}
     flow
+    className={CSS.BE("connect-core", "proxy-stopped")}
   >
     <ProxyReason parts={reason} />
   </Input.HelpText>

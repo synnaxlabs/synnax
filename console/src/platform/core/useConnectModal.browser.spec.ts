@@ -194,6 +194,11 @@ describe("useConnectModal", () => {
       );
       assertDefined(reason, "The reason does not show");
       expectProxyReason(reason);
+      const dialog = screen.getByRole("dialog");
+      const { width } = dialog.getBoundingClientRect();
+      reason.style.display = "none";
+      expect(dialog.getBoundingClientRect().width).toBe(width);
+      reason.style.display = "";
       expect(await securityValues("None")).toEqual(["None", "TLS", "TLS (CNSA 2.0)"]);
     });
 
