@@ -223,6 +223,49 @@ func applyFix(source string, fix xdiagnostics.Fix) string {
 }
 
 var _ = Describe("Text", func() {
+	DescribeTable("Should reject a number where the text needs a channel",
+		func(ctx SpecContext, source, message string) {
+			channel := func(name string, id int) symbol.Symbol {
+				return symbol.Symbol{
+					Name: name,
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.F64()),
+					ID:   id,
+				}
+			}
+			_, diagnostics := text.Analyze(
+				ctx,
+				MustSucceed(text.Parse(text.Text{Raw: `
+					struct rig { pt chan f64 }
+					func set(c chan f64) { c = 5.0 }
+					func fill(r rig) { r.pt = 5.0 }
+					` + source})),
+				NewRoot(nil, channel("in", 100), channel("out", 200)),
+			)
+			Expect(*diagnostics).To(HaveLen(1), diagnostics.String())
+			d := (*diagnostics)[0]
+			Expect(d.Message).To(ContainSubstring(message))
+			Expect(d.Notes).To(ContainElement(
+				HaveField("Message", codes.ChannelNameNote),
+			))
+			Expect(d.Range.Start.Line).To(BeNumerically(">=", 4))
+		},
+		Entry("a flow argument", `in -> set(100)`,
+			"argument for parameter 'c' of func 'set' must be a channel"),
+		Entry("a named flow argument", `in -> set(c=100)`,
+			"argument for parameter 'c' of func 'set' must be a channel"),
+		Entry("a float flow argument", `in -> set(1.0)`,
+			"argument for parameter 'c' of func 'set' must be a channel"),
+		Entry("a flow argument that names a variable of a number", `x := 100
+			in -> set(x)`,
+			"argument for parameter 'c' of func 'set' must be a channel"),
+		Entry("an argument in a function", `func f() { set(100) }
+			in -> f()`,
+			"argument for parameter 'c' of func 'set' must be a channel"),
+		Entry("a struct field", `in -> fill(rig{pt=100})`,
+			"field 'pt' of struct 'rig' must be a channel"),
+	)
+
 	Describe("Variables", func() {
 		varResolver := []symbol.Symbol{
 			{
