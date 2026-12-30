@@ -121,3 +121,39 @@ static void BM_CodecEncodeTimeGroupsInTurn(benchmark::State &state) {
         benchmark::DoNotOptimize(codec.encode(frames[++i % 2], out, clocks));
 }
 BENCHMARK(BM_CodecEncodeTimeGroupsInTurn)->Arg(1)->Arg(40)->Arg(400);
+
+/// @brief decodes one frame of a single string or float64 channel.
+static void BM_CodecDecode(benchmark::State &state) {
+    const auto n = static_cast<size_t>(state.range(0));
+    const bool text = state.range(1) != 0;
+    const auto dt = text ? x::telem::STRING_T : x::telem::FLOAT64_T;
+    synnax::framer::Codec encoder({1}, {dt});
+    synnax::framer::Codec decoder({1}, {dt});
+    x::telem::Frame fr(1);
+    if (text)
+        fr.emplace(
+            1,
+            x::telem::Series(std::vector<std::string>(n, "sixteen bytes ok"))
+        );
+    else
+        fr.emplace(1, x::telem::Series(std::vector<double>(n, 1.0)));
+    std::vector<uint8_t> first, next;
+    // The first frame declares the data types, which later frames omit.
+    if (const auto err = encoder.encode(fr, first)) {
+        state.SkipWithError(err.message());
+        return;
+    }
+    if (const auto err = encoder.encode(fr, next)) {
+        state.SkipWithError(err.message());
+        return;
+    }
+    if (const auto err = decoder.decode(first).second) {
+        state.SkipWithError(err.message());
+        return;
+    }
+    for (auto _: state)
+        benchmark::DoNotOptimize(decoder.decode(next));
+}
+BENCHMARK(BM_CodecDecode)
+    ->ArgNames({"n", "text"})
+    ->ArgsProduct({{1, 40, 4000}, {0, 1}});
