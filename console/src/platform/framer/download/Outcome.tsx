@@ -31,6 +31,8 @@ export interface ChosenProps {
   shown: TimeRange[];
   /** The size of the saved data in the times. Absent until it loads. */
   size?: Size;
+  /** Whether a read of how much data is saved failed. */
+  failed: boolean;
   /** Whether the channels have only saved samples, with no calculated channel. */
   allSaved: boolean;
   now: TimeStamp;
@@ -64,7 +66,8 @@ const Dates = ({
 const precisionOf = (length: TimeSpan): TimeSpan => {
   if (length.greaterThanOrEqual(TimeSpan.DAY)) return TimeSpan.MINUTE;
   if (length.greaterThanOrEqual(TimeSpan.HOUR)) return TimeSpan.SECOND;
-  return TimeSpan.MILLISECOND;
+  if (length.greaterThanOrEqual(TimeSpan.SECOND)) return TimeSpan.MILLISECOND;
+  return TimeSpan.MICROSECOND;
 };
 
 /** Says how long the chosen time is, when it is, and how much data is saved in it. */
@@ -72,6 +75,7 @@ export const Chosen = ({
   time: { kind, last },
   shown,
   size,
+  failed,
   allSaved,
   now,
 }: ChosenProps): ReactElement => {
@@ -115,6 +119,11 @@ export const Chosen = ({
         <Text.Text level="small" status="warning">
           <Icon.Warning />
           No saved data at this time
+        </Text.Text>
+      )}
+      {failed && (
+        <Text.Text level="small" status="error">
+          Failed to read the saved data
         </Text.Text>
       )}
     </SavedData.Total>
@@ -165,6 +174,7 @@ export const Times = ({
         <Button.Button
           variant="text"
           size="tiny"
+          tooltip="Leave out"
           aria-label={`Leave out ${range?.name ?? "this time"}`}
           onClick={() => onRemove(i)}
           className={CSS.BE(B, "remove")}

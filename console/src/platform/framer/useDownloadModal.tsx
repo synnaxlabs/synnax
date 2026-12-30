@@ -169,10 +169,16 @@ const Download = ({
   let shown = timeRanges.map((timeRange) => closed(timeRange, now));
   const valid = shown.every(({ isValid }) => isValid);
   if (time.kind === "all") shown = stored == null ? [] : [stored];
-  else if (valid && shown.length > 1)
+  // The union below rounds its times, so what "Between" reads never comes from it.
+  const span =
+    shown.length === 0
+      ? new TimeRange(now.sub(time.last), now)
+      : TimeRange.merge(...shown);
+  if (valid && shown.length > 1)
     shown = SavedData.union(shown.map(SavedData.viewOf)).map(SavedData.toTimeRange);
+  // It waits for the source, so that a retry of the source brings it back too.
   const total = SavedData.useLoaded(
-    selection == null || !valid || shown.length === 0
+    selection == null || saved == null || !valid || shown.length === 0
       ? null
       : `${selection} ${shown.join()}`,
     async () => {
@@ -186,7 +192,6 @@ const Download = ({
     channels.length > 0 &&
     valid &&
     timeRanges.length > 0 &&
-    (!inRange || chosen.length === time.ranges.length) &&
     // The newest sample of the channels before a change is not that of these.
     (time.kind !== "last" || source.current || unknown);
 
@@ -243,11 +248,7 @@ const Download = ({
           <TimeFields
             value={time}
             onChange={handleTimeChange}
-            shown={
-              shown.length === 0
-                ? new TimeRange(now.sub(time.last), now)
-                : TimeRange.merge(...shown)
-            }
+            shown={span}
             now={now}
             onLight={setLit}
           />
@@ -298,6 +299,7 @@ const Download = ({
               time={time}
               shown={shown}
               size={total.value}
+              failed={total.error != null || held.error != null}
               allSaved={saved?.calculated === false}
               now={now}
             />

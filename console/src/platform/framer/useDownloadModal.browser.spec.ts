@@ -206,6 +206,14 @@ describe("useDownloadModal", () => {
       expect(await downloadSamples()).toEqual([8, 9, 10]);
     });
 
+    it("should not take a last time of zero", async () => {
+      const { ch } = await createTestSavedData(client);
+      await open({ channels: [ch.key] });
+      await typeTime(findButton("Other"), "0s");
+      expect(await screen.findByText("Must be longer than 0s")).toBeTruthy();
+      expect(await downloadSamples()).toEqual(ALL);
+    });
+
     it("should read between two typed times", async () => {
       const { ch, at, between } = await createTestSavedData(client);
       await open({ channels: [ch.key], timeRanges: [between(1, 9)] });
@@ -230,6 +238,24 @@ describe("useDownloadModal", () => {
       await waitFor(() => expect(isEnabled()).toBe(true));
       await chooseTime("Between");
       expect(await downloadSamples()).toEqual([3, 4, 5]);
+    });
+
+    it("should start typed times from the start of the first of several ranges", async () => {
+      const { ch } = await createTestSavedData(client);
+      const minute = TimeStamp.now().sub(TimeSpan.MINUTE).valueOf();
+      // A float of this start rounds up past it.
+      const start = new TimeStamp((minute / 256n) * 256n + 200n);
+      const at = (second: number): TimeStamp => start.add(TimeSpan.seconds(second));
+      const time = [at(0), at(3), at(5)];
+      await client.write(start, { time, [ch.key]: [11, 12, 13] });
+      const ranges = await Promise.all([
+        createTestRange(client, { timeRange: new TimeRange(at(0), at(1)) }),
+        createTestRange(client, { timeRange: new TimeRange(at(5), at(6)) }),
+      ]);
+      await open({ channels: [ch.key], ranges: ranges.map(({ key }) => key) });
+      await waitFor(() => expect(listedTimes()).toHaveLength(2));
+      await chooseTime("Between");
+      expect(await downloadSamples()).toEqual([11, 12, 13]);
     });
 
     it("should keep the time of a plot while the user looks at another one", async () => {
@@ -322,6 +348,32 @@ describe("useDownloadModal", () => {
       expect(await downloadSamples()).toEqual([1, 2, 8, 9]);
     });
 
+    it("should go on without a range that is deleted", async () => {
+      const { ch, between } = await createTestSavedData(client);
+      const [gone, kept] = await Promise.all([
+        createTestRange(client, { timeRange: between(1, 3) }),
+        createTestRange(client, { timeRange: between(4, 6) }),
+      ]);
+      await open({ channels: [ch.key], ranges: [gone.key, kept.key] });
+      await waitFor(() => expect(listedTimes()).toHaveLength(2));
+      await client.ranges.delete(gone.key);
+      await waitFor(() => expect(listedTimes()).toHaveLength(0));
+      expect(await downloadSamples()).toEqual([4, 5]);
+    });
+
+    it("should count the time that two ranges share once", async () => {
+      const { ch, between } = await createTestSavedData(client);
+      const ranges = await Promise.all([
+        createTestRange(client, { timeRange: between(1, 4) }),
+        createTestRange(client, { timeRange: between(3, 6) }),
+      ]);
+      await open({ channels: [ch.key], ranges: ranges.map(({ key }) => key) });
+      expect(await screen.findByText("5s")).toBeTruthy();
+      expect(await screen.findByText("80 B of saved data")).toBeTruthy();
+      expect(listedTimes()).toHaveLength(2);
+      expect(await downloadSamples()).toEqual([1, 2, 3, 4, 5]);
+    });
+
     it("should read the times of a plot in time order", async () => {
       const { ch, between } = await createTestSavedData(client);
       await open({
@@ -366,6 +418,32 @@ describe("useDownloadModal", () => {
       const { ch, between } = await createTestSavedData(client);
       await open({ channels: [ch.key], timeRanges: [between(20, 30)] });
       expect(await screen.findByText(NO_DATA)).toBeTruthy();
+    });
+
+    it("should say how long a time below a millisecond is", async () => {
+      const { ch, at } = await createTestSavedData(client);
+      const timeRange = new TimeRange(at(1), at(1).add(TimeSpan.microseconds(500)));
+      await open({ channels: [ch.key], timeRanges: [timeRange] });
+      expect(
+        await screen.findByText(TimeSpan.microseconds(500).toString()),
+      ).toBeTruthy();
+    });
+
+    it("should say that it cannot read the size of a time, and still download", async () => {
+      const { ch, between } = await createTestSavedData(client);
+      failRequests(
+        client,
+        (target, req) =>
+          target === "/frame/disk-usage" &&
+          (req as framer.DiskUsageRequest).timeRanges.length > 0,
+        new Error("the records are gone"),
+      );
+      await open({ channels: [ch.key], timeRanges: [between(3, 6)] });
+      // The timeline says so for its bars, and the outcome for the time.
+      await waitFor(() =>
+        expect(screen.getAllByText("Failed to read the saved data")).toHaveLength(2),
+      );
+      expect(await downloadSamples()).toEqual([3, 4, 5]);
     });
 
     it("should say that the channels hold no data", async () => {
@@ -433,6 +511,7 @@ describe("useDownloadModal", () => {
       fails = false;
       fireEvent.click(findButton("Try again"));
       await findSurface();
+      expect(await screen.findByText("48 B of saved data")).toBeTruthy();
       expect(await downloadSamples()).toEqual([3, 4, 5]);
     });
 
@@ -509,6 +588,22 @@ describe("useDownloadModal", () => {
       expect(screen.getByRole("checkbox", check(calculated.name))).toBeTruthy();
       expect(screen.queryByRole("checkbox", check(plain.name))).toBeNull();
       expect(screen.queryByRole("checkbox", check(video.name))).toBeNull();
+    });
+
+    it("should not say that a calculated channel has no data", async () => {
+      const prefix = uniqueName("csv_dl_sizes");
+      const { ch } = await createTestSavedData(client, { name: `${prefix}_data` });
+      const calculated = await newCalculatedChannel(
+        client,
+        `return ${ch.name} * 2`,
+        `${prefix}_calc`,
+      );
+      await open({});
+      await searchChooser(prefix);
+      const check = { name: `Select ${calculated.name}` };
+      expect(await screen.findByRole("checkbox", check)).toBeTruthy();
+      expect(await screen.findAllByText("160 B")).not.toHaveLength(0);
+      expect(screen.queryByText("No data")).toBeNull();
     });
   });
 
