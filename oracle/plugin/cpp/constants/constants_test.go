@@ -83,10 +83,10 @@ var _ = Describe("C++ Constants Plugin", func() {
 				"inline const std::vector<Unit> &units() {\n"+
 				"    static const std::vector<Unit> VALUES = {\n",
 			`        {.symbol = "psi", .kind = KIND_PRESSURE, `+
-				`.factor = 6894.757293168362, .offset = 0, `+
+				`.factor = 6894.757293168362, .offset = 0.000000, `+
 				`.aliases = {"lbf/in²", "lb/in²"}},`,
-			`        {.symbol = "°C", .kind = KIND_TEMPERATURE, .factor = 1, `+
-				`.offset = 273.15, .aliases = {}},`,
+			`        {.symbol = "°C", .kind = KIND_TEMPERATURE, .factor = 1.000000, `+
+				`.offset = 273.150000, .aliases = {}},`,
 			"\n    };\n    return VALUES;\n}\n",
 		)
 	})
@@ -108,7 +108,7 @@ var _ = Describe("C++ Constants Plugin", func() {
 			Empty const string[] = []
 		`, "words", loader, p)
 		ExpectContent(resp, file).ToContain(
-			"#include <cstdint>\n#include <string>\n#include <vector>\n",
+			"#include <vector>\n#include <string>\n#include <cstdint>\n",
 			"const std::vector<std::string> &names() {",
 			"VALUES = {\n        \"a\",\n        \"b\",\n    };",
 			"const std::vector<std::uint8_t> &counts() {",
