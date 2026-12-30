@@ -47,15 +47,13 @@ FunctionEnd
 
   System::Call 'msi::MsiEnumRelatedProductsW(w "${MSI_UPGRADE_CODE}", i 0, i 0, w .r0) i .r1'
   ${If} $1 = 0
-    ${If} ${Silent}
-      ExecWait '"$SYSDIR\msiexec.exe" /x $0 /qn /norestart' $1
-    ${Else}
-      ExecWait '"$SYSDIR\msiexec.exe" /x $0 /passive /norestart' $1
-      ; 3010 is a success that needs a restart.
-      ${If} $1 <> 0
-      ${AndIf} $1 <> 3010
-        Abort "$(unableToUninstall)"
-      ${EndIf}
+    StrCpy $1 "/passive"
+    ${IfThen} ${Silent} ${|} StrCpy $1 "/qn" ${|}
+    ExecWait '"$SYSDIR\msiexec.exe" /x $0 $1 /norestart' $1
+    ; 3010 is a success that needs a restart.
+    ${If} $1 <> 0
+    ${AndIf} $1 <> 3010
+      Abort "$(unableToUninstall)"
     ${EndIf}
   ${EndIf}
 !macroend

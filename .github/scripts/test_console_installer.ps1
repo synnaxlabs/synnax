@@ -72,18 +72,16 @@ function Get-Shortcuts([string[]]$folders) {
 }
 
 # Fails unless Windows shows one Console with the new name, which runs from the folder.
-function Assert-Console([string]$folder, [bool]$desktop = $true, [int]$entries = 1) {
+function Assert-Console([string]$folder, [bool]$desktop = $true) {
     # Without @, one entry has no count.
     $found = @(Get-Entries)
     $shown = ($found | ForEach-Object {
         "$($_.DisplayName) $($_.DisplayVersion)"
     }) -join ", "
-    Assert ($found.Count -eq $entries) "Windows lists: $shown"
-    foreach ($entry in $found) {
-        Assert ($entry.DisplayName -eq $name) "Windows lists: $shown"
-        $at = $entry.InstallLocation.Trim('"').TrimEnd('\')
-        Assert ($at -eq $folder) "$($entry.DisplayName) is in $at, not $folder"
-    }
+    Assert ($found.Count -eq 1) "Windows lists: $shown"
+    Assert ($found[0].DisplayName -eq $name) "Windows lists: $shown"
+    $at = $found[0].InstallLocation.Trim('"').TrimEnd('\')
+    Assert ($at -eq $folder) "$name is in $at, not $folder"
     Assert (Test-Path "$folder\$program") "$folder has no $program"
     foreach ($place in $default, "$env:LOCALAPPDATA\$name", $custom, $other,
         $machineDefault, "$env:ProgramFiles\$name") {
@@ -100,7 +98,7 @@ function Assert-Console([string]$folder, [bool]$desktop = $true, [int]$entries =
     } else {
         Assert (@(Get-Shortcuts $desktops).Count -eq 0) "the desktop has a Console"
     }
-    Assert ($links.Count -le $entries * 2) "there are $($links.Count) shortcuts"
+    Assert ($links.Count -le 2) "there are $($links.Count) shortcuts"
     foreach ($link in $links) {
         Assert ($link.BaseName -eq $name) "$($link.FullName) has the old name"
         $target = $shell.CreateShortcut($link.FullName).TargetPath
@@ -240,6 +238,12 @@ Test-Check "An MSI makes no desktop shortcut that a person deleted" {
 Test-Check "A setup file replaces the old MSI" {
     Install-Msi $Stable
     Install-Setup $New "/P"
+    Assert-Console "$env:LOCALAPPDATA\$name"
+}
+
+Test-Check "A silent setup file replaces the old MSI" {
+    Install-Msi $Stable
+    Install-Setup $New "/S"
     Assert-Console "$env:LOCALAPPDATA\$name"
 }
 
