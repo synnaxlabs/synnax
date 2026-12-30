@@ -81,5 +81,5 @@ func NewLayer(cfgs ...LayerConfig) (Layer, error) {
 		return Layer{}, err
 	}
 	http.Bind(cfg.API, cfg.Router)
-	return Layer{GRPC: grpc.Bind(cfg.API, cfg.Router.StreamMessageSizeLimit())}, nil
+	return Layer{GRPC: grpc.Bind(cfg.API)}, nil
 }

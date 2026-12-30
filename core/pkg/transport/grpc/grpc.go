@@ -106,12 +106,16 @@ import (
 	grpcwebsocketserver "github.com/synnaxlabs/synnax/pkg/transport/grpc/websocket/server"
 )
 
+// frameDecodeLimit is the most bytes that a frame of a client can decode to. It is the
+// default limit of the frame streams of the HTTP router.
+const frameDecodeLimit = 256 << 20
+
 // Bind constructs the gRPC transport for every API service, binds the API layer's
 // handlers and middleware to it, and returns the bindable transports for registration
 // with the server's gRPC branch. The framer codec resolves channel data types through
-// the API layer's channel service and rejects a frame that decodes to more than
-// frameDecodeLimit bytes. The services encode errors with the API layer's codec.
-func Bind(layer *api.Layer, frameDecodeLimit int64) []grpc.BindableTransport {
+// the API layer's channel service, and the services encode errors with the API layer's
+// codec.
+func Bind(layer *api.Layer) []grpc.BindableTransport {
 	var (
 		t    api.Transport
 		errs = layer.Errors()

@@ -118,18 +118,12 @@ var expectedServiceNames = []string{
 var _ = Describe("GRPC", func() {
 	Describe("Bind", func() {
 		It("Should register every gRPC service", func() {
-			Expect(
-				serviceNames(grpc.Bind(apiLayer, 1<<20)),
-			).To(Equal(expectedServiceNames))
+			Expect(serviceNames(grpc.Bind(apiLayer))).To(Equal(expectedServiceNames))
 		})
 
 		It("Should register the same services when bound repeatedly", func() {
-			Expect(
-				serviceNames(grpc.Bind(apiLayer, 1<<20)),
-			).To(Equal(expectedServiceNames))
-			Expect(
-				serviceNames(grpc.Bind(apiLayer, 1<<20)),
-			).To(Equal(expectedServiceNames))
+			Expect(serviceNames(grpc.Bind(apiLayer))).To(Equal(expectedServiceNames))
+			Expect(serviceNames(grpc.Bind(apiLayer))).To(Equal(expectedServiceNames))
 		})
 	})
 })
