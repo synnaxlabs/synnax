@@ -517,7 +517,7 @@ const Legend = ({
   };
   const handleLineLabelChange = (entryKey: string, label: string) => {
     const line = parseLine(entryKey);
-    if (!editable || line == null) return;
+    if (line == null) return;
     dispatch({ key, actions: [lineplot.setLineLabel({ key: line, label })] });
   };
   const isFaded = (entryKey: string): boolean => {
@@ -530,7 +530,7 @@ const Legend = ({
     <BaseLegend
       isFaded={isFaded}
       onLineColorChange={editable ? handleLineColorChange : undefined}
-      onLineLabelChange={handleLineLabelChange}
+      onLineLabelChange={editable ? handleLineLabelChange : undefined}
       onLineVisibleChange={onLineVisibleChange}
       position={moved ? legend.position : LEGEND_START}
       style={moved ? undefined : PLOT_AREA_STYLE}
