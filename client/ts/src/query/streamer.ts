@@ -35,7 +35,8 @@ export interface Listener<Z extends z.ZodType = z.ZodType> {
   /**
    * Reads a JSON sample before the schema does, in the form that the Core sent. Returns
    * the value for onChange when it needs only a part of the sample, so that nothing
-   * converts or parses the rest. Undefined leaves the sample to the schema.
+   * converts or parses the rest. Undefined leaves the sample to the schema. Must not
+   * change raw, which every listener of the channel reads.
    */
   skim?(this: void, raw: unknown): z.output<Z> | undefined;
   /** Receives the frame's parsed values for the channel as one batch. */
@@ -194,14 +195,16 @@ export const createStreamer = ({
           const json = series.dataType?.equals(DataType.JSON) === true;
           const samples: unknown[] = json ? series.toStrings() : Array.from(series);
           const parseOpts = { label: `${name} sample` };
+          // Each listener of the channel reads the same decoded samples.
+          const decoded: unknown[] = [];
           for (const { onChange, onInvalid, records, schema, skim } of listeners) {
             const parsed: z.output<typeof schema>[] = [];
             let reported = false;
-            for (const sample of samples) {
+            for (const [i, sample] of samples.entries()) {
               let raw = sample;
               try {
                 if (json) {
-                  raw = JSON.parse(sample as string);
+                  raw = decoded[i] ??= JSON.parse(sample as string);
                   const skimmed = skim?.(raw);
                   if (skimmed !== undefined) {
                     parsed.push(skimmed);

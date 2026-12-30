@@ -377,6 +377,31 @@ describe("openStreamer", () => {
       await close();
     });
 
+    it("gives each listener of a channel the same decoded sample", async () => {
+      const skims = [vi.fn((raw: unknown) => raw), vi.fn((raw: unknown) => raw)];
+      const onChange = vi.fn();
+      const close = await openStreamer(
+        createCacheArgs({
+          openStreamer: createFrameStreamer([
+            new framer.Frame({
+              test: new Series({ data: [{ key: "k" }], dataType: DataType.JSON }),
+            }),
+          ]),
+          listeners: skims.map((skim) => ({
+            channel: "test",
+            records: "documents",
+            schema: z.unknown(),
+            skim,
+            onChange,
+          })),
+        }),
+      );
+      await expect.poll(() => onChange.mock.calls.length).toBe(2);
+      expect(skims[0].mock.calls[0][0]).toEqual({ key: "k" });
+      expect(skims[1].mock.calls[0][0]).toBe(skims[0].mock.calls[0][0]);
+      await close();
+    });
+
     it("should continue streaming after a listener throws an error", async () => {
       const listener1 = vi.fn().mockImplementation(() => {
         throw new Error("Listener 1 error");
