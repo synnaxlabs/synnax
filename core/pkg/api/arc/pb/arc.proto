@@ -21,6 +21,7 @@ option go_package = "github.com/synnaxlabs/synnax/pkg/api/arc/pb";
 enum OrderField {
   ORDER_FIELD_UNSPECIFIED = 0;
   ORDER_FIELD_NAME = 1;
+  ORDER_FIELD_HANDLE = 2;
 }
 
 // Cursor is a position in an order of arcs: the sort value and the key of a arc.
@@ -29,6 +30,8 @@ message Cursor {
   string key = 1;
   // name is the name of the arc at the position, when the order sorts by it.
   optional string name = 2;
+  // handle is the handle of the arc at the position, when the order sorts by it.
+  optional string handle = 3;
 }
 
 // Order is a sort of arcs.

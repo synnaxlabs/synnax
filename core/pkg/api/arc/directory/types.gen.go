@@ -25,19 +25,26 @@ type Cursor struct {
 	Key arcdirectory.Key `json:"key" msgpack:"key"`
 	// Name is the name of the directory at the position, when the order sorts by it.
 	Name *string `json:"name,omitzero" msgpack:"name,omitempty"`
+	// Handle is the handle of the directory at the position, when the order sorts by
+	// it.
+	Handle *string `json:"handle,omitzero" msgpack:"handle,omitempty"`
 }
 
 // OrderField is a field that directories can be sorted by.
 type OrderField string
 
-// OrderFieldName sorts the directories by name.
-const OrderFieldName OrderField = "name"
+const (
+	// OrderFieldName sorts the directories by name.
+	OrderFieldName OrderField = "name"
+	// OrderFieldHandle sorts the directories by handle.
+	OrderFieldHandle OrderField = "handle"
+)
 
 // IsValid reports whether o is one of the defined OrderField
 // values.
 func (o OrderField) IsValid() bool {
 	switch o {
-	case OrderFieldName:
+	case OrderFieldName, OrderFieldHandle:
 		return true
 	default:
 		return false

@@ -21,22 +21,22 @@ func (CreatePayload) Handle(Directory) (Directory, error) {
 	return Directory{}, actions.CoreOnlyError("a directory create")
 }
 
-// Handle applies the set to the directory's name, parent, or project.
+// Handle applies the set to the directory's name, handle, parent, or project.
 func (p SetPayload) Handle(d Directory) (Directory, error) {
 	return edit(d, patch.Set(p))
 }
 
-// Handle applies the remove to the directory's name, parent, or project.
+// Handle applies the remove to the directory's name, handle, parent, or project.
 func (p RemovePayload) Handle(d Directory) (Directory, error) {
 	return edit(d, patch.Remove(p))
 }
 
-// Handle applies the insert to the directory's name, parent, or project.
+// Handle applies the insert to the directory's name, handle, parent, or project.
 func (p InsertPayload) Handle(d Directory) (Directory, error) {
 	return edit(d, patch.Insert(p))
 }
 
-// Handle applies the move to the directory's name, parent, or project.
+// Handle applies the move to the directory's name, handle, parent, or project.
 func (p MovePayload) Handle(d Directory) (Directory, error) {
 	return edit(d, patch.Move(p))
 }
@@ -44,6 +44,7 @@ func (p MovePayload) Handle(d Directory) (Directory, error) {
 // document is the part of a directory that path actions edit.
 type document struct {
 	Name    string       `json:"name"`
+	Handle  string       `json:"handle"`
 	Parent  *Key         `json:"parent,omitzero"`
 	Project *project.Key `json:"project,omitzero"`
 }
@@ -52,12 +53,15 @@ type document struct {
 // the document, such as a path to the directory's key, is rejected.
 func edit(d Directory, a patch.Action) (Directory, error) {
 	doc, err := patch.Edit(
-		document{Name: d.Name, Parent: d.Parent, Project: d.Project},
+		document{
+			Name: d.Name, Handle: d.Handle, Parent: d.Parent, Project: d.Project,
+		},
 		a,
 	)
 	if err != nil {
 		return Directory{}, err
 	}
-	d.Name, d.Parent, d.Project = doc.Name, doc.Parent, doc.Project
+	d.Name, d.Handle = doc.Name, doc.Handle
+	d.Parent, d.Project = doc.Parent, doc.Project
 	return d, nil
 }

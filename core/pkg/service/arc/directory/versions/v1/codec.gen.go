@@ -20,18 +20,19 @@ import (
 func (d Directory) EncodeOrc(w *orc.Writer) error {
 	w.Write(d.Key[:])
 	w.String(d.Name)
-	if d.Parent != nil {
-		w.Bool(true)
-		w.Write((*d.Parent)[:])
-	} else {
-		w.Bool(false)
-	}
 	if d.Project != nil {
 		w.Bool(true)
 		w.Write((*d.Project)[:])
 	} else {
 		w.Bool(false)
 	}
+	if d.Parent != nil {
+		w.Bool(true)
+		w.Write((*d.Parent)[:])
+	} else {
+		w.Bool(false)
+	}
+	w.String(d.Handle)
 	return nil
 }
 
@@ -50,11 +51,11 @@ func (d *Directory) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 		if present {
-			var hv Key
+			var hv project.Key
 			if _, err := r.Read(hv[:]); err != nil {
 				return err
 			}
-			d.Parent = &hv
+			d.Project = &hv
 		}
 	}
 	{
@@ -63,12 +64,15 @@ func (d *Directory) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 		if present {
-			var hv project.Key
+			var hv Key
 			if _, err := r.Read(hv[:]); err != nil {
 				return err
 			}
-			d.Project = &hv
+			d.Parent = &hv
 		}
+	}
+	if d.Handle, err = r.String(); err != nil {
+		return err
 	}
 	return nil
 }

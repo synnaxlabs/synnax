@@ -15,7 +15,7 @@ import * as z from "zod";
 import { project } from "@/project";
 import { resource } from "@/resource";
 
-export const ORDER_FIELDS = ["name"] as const;
+export const ORDER_FIELDS = ["name", "handle"] as const;
 const orderFieldZSchema = z.enum(ORDER_FIELDS);
 type OrderFieldZSchema = typeof orderFieldZSchema;
 export interface OrderFieldZ extends OrderFieldZSchema {}
@@ -33,15 +33,28 @@ export type Key = z.infer<typeof keyZ>;
 const directoryZSchema = z.object({
   /** key is the unique identifier for this directory. */
   key: keyZ,
-  /** name is the name of the directory, one segment of an import path. */
+  /** name is a human-readable name for the directory. */
   name: z.string().min(1, "Name is required"),
-  /** parent is the directory that holds this directory. The root has none. */
-  parent: keyZ.optional(),
   /**
    * project is the project that holds the directory. Absent when the directory is
    * global.
    */
   project: project.keyZ.optional(),
+  /** parent is the directory that holds this directory. The root has none. */
+  parent: keyZ.optional(),
+  /**
+   * handle names the directory in files, links, and scripts, and is one segment of an
+   * import path. It is unique in its parent. In a create, an empty handle asks the Core
+   * to make one from the name.
+   */
+  handle: z
+    .string()
+    .check(zod.maxLength(128, { label: "Handle" }))
+    .regex(
+      /^([A-Za-z_][A-Za-z0-9_]*)?$/u,
+      "Handle must hold only letters, digits, and underscores, and not start with a digit",
+    )
+    .default(""),
 });
 type DirectoryZSchema = typeof directoryZSchema;
 export interface DirectoryZ extends DirectoryZSchema {}
@@ -55,6 +68,7 @@ export type Where = {
   or?: Where[];
   not?: Where;
   key?: filter.Set<typeof keyZ>;
+  handle?: filter.String;
   name?: filter.String;
   parents?: Key[];
   nested?: boolean;
@@ -64,6 +78,8 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   {
     /** key selects by key. */
     key: filter.setZ(keyZ).optional(),
+    /** handle selects by handle. */
+    handle: filter.stringZ.optional(),
     /** name selects by name. */
     name: filter.stringZ.optional(),
     /** parents matches the directories that any of the given directories hold. */
@@ -83,6 +99,10 @@ const cursorZSchema = z.object({
   key: keyZ,
   /** name is the name of the directory at the position, when the order sorts by it. */
   name: z.string().optional(),
+  /**
+   * handle is the handle of the directory at the position, when the order sorts by it.
+   */
+  handle: z.string().optional(),
 });
 type CursorZSchema = typeof cursorZSchema;
 export interface CursorZ extends CursorZSchema {}

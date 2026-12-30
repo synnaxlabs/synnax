@@ -25,18 +25,10 @@ Directory struct {
         @key
     }
     name    string       {
-        @doc value         """
-            is the name of the directory, one segment of an import path.
-        """
+        @doc value         "is a human-readable name for the directory."
         @index sorted
         @search
         @validate required
-    }
-    parent  Key?         {
-        @doc value     "is the directory that holds this directory. The root has none."
-        @ref acyclic
-        @ref kind      place
-        @ref on_delete restrict
     }
     project project.Key? {
         @doc value     """
@@ -46,6 +38,21 @@ Directory struct {
         @ref kind      place
         @ref on_delete cascade
         @ref owner
+    }
+    parent  Key?         {
+        @doc value     "is the directory that holds this directory. The root has none."
+        @ref acyclic
+        @ref kind      place
+        @ref on_delete restrict
+    }
+    handle  string = "" {
+        @doc value    """
+            names the directory in files, links, and scripts, and is one segment of an
+            import path. It is unique in its parent. In a create, an empty handle asks
+            the Core to make one from the name.
+        """
+        @index sorted
+        @search
     }
 
     action Create {
@@ -75,6 +82,7 @@ Directory struct {
 
 Where filter Directory {
     key
+    handle
     name
     parents  Key[]         {
         @doc value "matches the directories that any of the given directories hold."

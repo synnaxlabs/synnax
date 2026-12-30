@@ -102,6 +102,7 @@ inline std::pair<::api::arc::pb::OrderField, x::errors::Error>
 order_field_to_pb(const std::string &cpp) {
     static const std::unordered_map<std::string, ::api::arc::pb::OrderField> kMap = {
         {ORDER_FIELD_NAME, ::api::arc::pb::ORDER_FIELD_NAME},
+        {ORDER_FIELD_HANDLE, ::api::arc::pb::ORDER_FIELD_HANDLE},
     };
     auto it = kMap.find(cpp);
     if (it == kMap.end())
@@ -114,6 +115,8 @@ order_field_from_pb(::api::arc::pb::OrderField pb) {
     switch (pb) {
         case ::api::arc::pb::ORDER_FIELD_NAME:
             return {ORDER_FIELD_NAME, x::errors::NIL};
+        case ::api::arc::pb::ORDER_FIELD_HANDLE:
+            return {ORDER_FIELD_HANDLE, x::errors::NIL};
         default:
             return {
                 {},
@@ -199,6 +202,7 @@ inline std::pair<::service::arc::pb::Base, x::errors::Error> Base::to_proto() co
         *pb.mutable_source() = v;
     }
     if (this->directory.has_value()) pb.set_directory(this->directory->to_string());
+    pb.set_handle(this->handle);
     for (const auto &item: this->reads)
         pb.add_reads(item);
     for (const auto &item: this->writes)
@@ -225,6 +229,7 @@ Base::from_proto(const ::service::arc::pb::Base &pb) {
         if (err) return {{}, err};
         cpp.directory = v;
     }
+    cpp.handle = pb.handle();
     for (const auto &item: pb.reads())
         cpp.reads.push_back(item);
     for (const auto &item: pb.writes())
@@ -294,6 +299,11 @@ inline std::pair<::service::arc::pb::Where, x::errors::Error> Where::to_proto() 
         if (err) return {{}, err};
         *pb.mutable_key() = v;
     }
+    if (this->handle.has_value()) {
+        auto [v, err] = this->handle->to_proto();
+        if (err) return {{}, err};
+        *pb.mutable_handle() = v;
+    }
     if (this->name.has_value()) {
         auto [v, err] = this->name->to_proto();
         if (err) return {{}, err};
@@ -330,6 +340,11 @@ Where::from_proto(const ::service::arc::pb::Where &pb) {
         auto [v, err] = uuid_set_from_proto(pb.key());
         if (err) return {{}, err};
         cpp.key = v;
+    }
+    if (pb.has_handle()) {
+        auto [v, err] = ::x::filter::String::from_proto(pb.handle());
+        if (err) return {{}, err};
+        cpp.handle = v;
     }
     if (pb.has_name()) {
         auto [v, err] = ::x::filter::String::from_proto(pb.name());
@@ -379,6 +394,7 @@ inline std::pair<::api::arc::pb::Cursor, x::errors::Error> Cursor::to_proto() co
     ::api::arc::pb::Cursor pb;
     pb.set_key(this->key.to_string());
     if (this->name.has_value()) pb.set_name(*this->name);
+    if (this->handle.has_value()) pb.set_handle(*this->handle);
     return {pb, x::errors::NIL};
 }
 
@@ -391,6 +407,7 @@ Cursor::from_proto(const ::api::arc::pb::Cursor &pb) {
         cpp.key = v;
     }
     if (pb.has_name()) cpp.name = pb.name();
+    if (pb.has_handle()) cpp.handle = pb.handle();
     return {cpp, x::errors::NIL};
 }
 

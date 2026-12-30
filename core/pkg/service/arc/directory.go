@@ -13,7 +13,6 @@ import (
 	"context"
 	"slices"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -21,23 +20,21 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// CreateDirectory creates d in the directory parent, giving d a key when it has none.
-// When parent is not the root, d takes the project of parent.
+// CreateDirectory creates d in the directory parent, giving d a key when it has none,
+// and a handle from its name when it has none. When parent is not the root, d takes the
+// project of parent.
 func (w Writer) CreateDirectory(
 	ctx context.Context,
 	d *directory.Directory,
 	parent directory.Key,
 ) error {
-	at, err := w.placeEntry(
-		ctx,
-		placement{},
-		placement{directory: parent, project: d.Project},
-		true,
-		directory.ResourceID(d.Key),
-		d.Name,
-		true,
+	at, err := w.place(
+		ctx, placement{}, placement{directory: parent, project: d.Project},
 	)
 	if err != nil {
+		return err
+	}
+	if d.Handle, err = w.createEntry(ctx, at, directoryEntry(*d)); err != nil {
 		return err
 	}
 	d.Parent, d.Project = &at.directory, at.project
@@ -65,8 +62,8 @@ func (w Writer) RenameDirectory(
 // transaction of w. A move into another directory takes the directory into the project
 // of its parent, and a new project alone moves it to the root. Everything below the
 // directory takes its new project. A second batch with an empty dispatch key holds the
-// changes that acts do not name. A change to the root, and a name that the directory's
-// parent cannot hold, are validation errors.
+// changes that acts do not name. A change to the root, and a name or a handle that the
+// directory's parent cannot hold, are validation errors.
 func (w Writer) ApplyDirectory(
 	ctx context.Context,
 	key directory.Key,
@@ -93,13 +90,7 @@ func (w Writer) ApplyDirectory(
 			)
 		}
 		at, err := w.placeEntry(
-			ctx,
-			placement{directory: lo.FromPtr(d.Parent), project: d.Project},
-			placement{directory: *next.Parent, project: next.Project},
-			next.Name != d.Name,
-			directory.ResourceID(key),
-			next.Name,
-			true,
+			ctx, directoryEntry(d), directoryEntry(next),
 		)
 		if err != nil {
 			return directory.Directory{}, err

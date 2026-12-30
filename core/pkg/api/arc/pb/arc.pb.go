@@ -39,6 +39,7 @@ type OrderField int32
 const (
 	OrderField_ORDER_FIELD_UNSPECIFIED OrderField = 0
 	OrderField_ORDER_FIELD_NAME        OrderField = 1
+	OrderField_ORDER_FIELD_HANDLE      OrderField = 2
 )
 
 // Enum value maps for OrderField.
@@ -46,10 +47,12 @@ var (
 	OrderField_name = map[int32]string{
 		0: "ORDER_FIELD_UNSPECIFIED",
 		1: "ORDER_FIELD_NAME",
+		2: "ORDER_FIELD_HANDLE",
 	}
 	OrderField_value = map[string]int32{
 		"ORDER_FIELD_UNSPECIFIED": 0,
 		"ORDER_FIELD_NAME":        1,
+		"ORDER_FIELD_HANDLE":      2,
 	}
 )
 
@@ -86,7 +89,9 @@ type Cursor struct {
 	// key is the key of the arc at the position.
 	Key string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
 	// name is the name of the arc at the position, when the order sorts by it.
-	Name          *string `protobuf:"bytes,2,opt,name=name,proto3,oneof" json:"name,omitempty"`
+	Name *string `protobuf:"bytes,2,opt,name=name,proto3,oneof" json:"name,omitempty"`
+	// handle is the handle of the arc at the position, when the order sorts by it.
+	Handle        *string `protobuf:"bytes,3,opt,name=handle,proto3,oneof" json:"handle,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -131,6 +136,13 @@ func (x *Cursor) GetKey() string {
 func (x *Cursor) GetName() string {
 	if x != nil && x.Name != nil {
 		return *x.Name
+	}
+	return ""
+}
+
+func (x *Cursor) GetHandle() string {
+	if x != nil && x.Handle != nil {
+		return *x.Handle
 	}
 	return ""
 }
@@ -360,11 +372,13 @@ var File_core_pkg_api_arc_pb_arc_proto protoreflect.FileDescriptor
 const file_core_pkg_api_arc_pb_arc_proto_rawDesc = "" +
 	"\n" +
 	"\x1dcore/pkg/api/arc/pb/arc.proto\x12\n" +
-	"api.arc.pb\x1a!core/pkg/service/arc/pb/arc.proto\"<\n" +
+	"api.arc.pb\x1a!core/pkg/service/arc/pb/arc.proto\"d\n" +
 	"\x06Cursor\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x17\n" +
-	"\x04name\x18\x02 \x01(\tH\x00R\x04name\x88\x01\x01B\a\n" +
-	"\x05_name\"U\n" +
+	"\x04name\x18\x02 \x01(\tH\x00R\x04name\x88\x01\x01\x12\x1b\n" +
+	"\x06handle\x18\x03 \x01(\tH\x01R\x06handle\x88\x01\x01B\a\n" +
+	"\x05_nameB\t\n" +
+	"\a_handle\"U\n" +
 	"\x05Order\x12,\n" +
 	"\x05field\x18\x01 \x01(\x0e2\x16.api.arc.pb.OrderFieldR\x05field\x12\x1e\n" +
 	"\n" +
@@ -386,11 +400,12 @@ const file_core_pkg_api_arc_pb_arc_proto_rawDesc = "" +
 	"\x06_limit\"M\n" +
 	"\x10RetrieveResponse\x12'\n" +
 	"\x04arcs\x18\x01 \x03(\v2\x13.service.arc.pb.ArcR\x04arcs\x12\x10\n" +
-	"\x03seq\x18\x02 \x01(\x04R\x03seq*?\n" +
+	"\x03seq\x18\x02 \x01(\x04R\x03seq*W\n" +
 	"\n" +
 	"OrderField\x12\x1b\n" +
 	"\x17ORDER_FIELD_UNSPECIFIED\x10\x00\x12\x14\n" +
-	"\x10ORDER_FIELD_NAME\x10\x01B\x91\x01\n" +
+	"\x10ORDER_FIELD_NAME\x10\x01\x12\x16\n" +
+	"\x12ORDER_FIELD_HANDLE\x10\x02B\x91\x01\n" +
 	"\x0ecom.api.arc.pbB\bArcProtoP\x01Z+github.com/synnaxlabs/synnax/pkg/api/arc/pb\xa2\x02\x03AAP\xaa\x02\n" +
 	"Api.Arc.Pb\xca\x02\n" +
 	"Api\\Arc\\Pb\xe2\x02\x16Api\\Arc\\Pb\\GPBMetadata\xea\x02\fApi::Arc::Pbb\x06proto3"

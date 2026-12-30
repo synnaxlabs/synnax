@@ -13,7 +13,6 @@ import (
 	"context"
 	"slices"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -44,7 +43,8 @@ import (
 // the new project does not see.
 //
 // Apply returns a validation error when the reduced Arc fails Arc.Validate, or when a
-// rename or a move leaves a name that the directory of the Arc cannot hold.
+// rename, a new handle, or a move leaves a name or a handle that the directory of the
+// Arc cannot hold.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	var (
 		sweep, added []Action
@@ -108,19 +108,17 @@ func (w Writer) placeArc(
 	a *Arc,
 ) ([]Action, bool, error) {
 	next := a.Base()
-	from := placement{directory: lo.FromPtr(prev.Directory), project: prev.Project}
-	to := placement{directory: lo.FromPtr(next.Directory), project: next.Project}
-	renamed := next.Name != prev.Name
-	if !renamed && to.directory == from.directory &&
-		sameProject(to.project, from.project) {
+	was, is := baseEntry(prev), baseEntry(next)
+	from, to := was.placement(), is.placement()
+	pathChanged := is.handle != was.handle || to.directory != from.directory ||
+		!sameProject(to.project, from.project)
+	if !pathChanged && is.name == was.name {
 		return nil, false, nil
 	}
 	if next.Directory == nil {
 		return nil, true, nil
 	}
-	at, err := w.placeEntry(
-		ctx, from, to, renamed, a.ResourceID(), next.Name, a.Type() == TypeModule,
-	)
+	at, err := w.placeEntry(ctx, was, is)
 	if err != nil {
 		return nil, false, err
 	}
@@ -135,7 +133,7 @@ func (w Writer) placeArc(
 	}
 	next.Directory, next.Project = &at.directory, at.project
 	a.SetBase(next)
-	return added, true, nil
+	return added, pathChanged, nil
 }
 
 func newArcProjectAction(p *project.Key) Action {

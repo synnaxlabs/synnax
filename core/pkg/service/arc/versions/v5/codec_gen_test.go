@@ -33,9 +33,10 @@ var (
 		Name:      "test_2",
 		Source:    v5.Source{Variant: v5.TextSource{Text: text.Text{Doc: text.Document{}}}},
 		Directory: new(uuid.UUID(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
-		Reads:     []channel.Key{channel.Key(8)},
-		Writes:    []channel.Key{channel.Key(9)},
-		Project:   new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
+		Handle:    "test_7",
+		Reads:     []channel.Key{channel.Key(9)},
+		Writes:    []channel.Key{channel.Key(10)},
+		Project:   new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"))),
 	}
 )
 
@@ -80,6 +81,7 @@ var _ = Describe("Codec", func() {
 					},
 				}},
 				Directory: nil,
+				Handle:    "",
 				Reads:     []channel.Key{},
 				Writes:    []channel.Key{},
 				Project:   nil,
@@ -93,9 +95,10 @@ var _ = Describe("Codec", func() {
 					},
 				}},
 				Directory: new(uuid.UUID(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
+				Handle:    "test_9",
 				Reads:     []channel.Key{},
 				Writes:    []channel.Key{},
-				Project:   new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"))),
+				Project:   new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
 			}),
 		)
 	})
@@ -193,6 +196,7 @@ func FuzzDecodeBase(f *testing.F) {
 				},
 			}},
 			Directory: nil,
+			Handle:    "",
 			Reads:     []channel.Key{},
 			Writes:    []channel.Key{},
 			Project:   nil,
@@ -213,9 +217,10 @@ func FuzzDecodeBase(f *testing.F) {
 				},
 			}},
 			Directory: new(uuid.UUID(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
+			Handle:    "test_9",
 			Reads:     []channel.Key{},
 			Writes:    []channel.Key{},
-			Project:   new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"))),
+			Project:   new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

@@ -37,6 +37,7 @@ type Retrieve struct {
 // instead of relying on package-level state.
 type indexes struct {
 	name    *gorp.SortedIndex[Key, *Arc, string]
+	handle  *gorp.SortedIndex[Key, *Arc, string]
 	project *gorp.KeyReference[Key, *Arc, project.Key]
 	search  *gorp.SearchIndex[Key, *Arc]
 }
@@ -49,6 +50,10 @@ func newIndexes() indexes {
 		name: gorp.NewSortedIndex[Key, *Arc, string](
 			"name",
 			func(e *Arc) string { return compare.TextKey(string(e.Base().Name)) },
+		),
+		handle: gorp.NewSortedIndex[Key, *Arc, string](
+			"handle",
+			func(e *Arc) string { return compare.TextKey(string(e.Base().Handle)) },
 		),
 		project: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Arc, project.Key]{
 			Name:     "project",
@@ -112,7 +117,7 @@ func newIndexes() indexes {
 		search: gorp.NewSearchIndex[Key, *Arc](
 			"search",
 			func(e *Arc) []string {
-				return []string{e.Base().Name}
+				return []string{e.Base().Name, e.Base().Handle}
 			},
 		),
 	}
@@ -123,6 +128,7 @@ func newIndexes() indexes {
 func (i indexes) all() []gorp.Index[Key, *Arc] {
 	return []gorp.Index[Key, *Arc]{
 		i.name,
+		i.handle,
 		i.search,
 	}
 }
@@ -168,6 +174,28 @@ func OrderByNameAfter(
 ) Order {
 	return func(r Retrieve) gorp.OrderQuery[Key, *Arc] {
 		return r.indexes.name.Ordered(dir).After(
+			compare.TextKey(string(value)),
+			key,
+		)
+	}
+}
+
+// OrderByHandle returns an Order by handle in lower case, then in storage order.
+func OrderByHandle(dir gorp.Direction) Order {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Arc] {
+		return r.indexes.handle.Ordered(dir)
+	}
+}
+
+// OrderByHandleAfter returns an Order like OrderByHandle that starts strictly past the
+// position of value and key.
+func OrderByHandleAfter(
+	dir gorp.Direction,
+	value string,
+	key Key,
+) Order {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Arc] {
+		return r.indexes.handle.Ordered(dir).After(
 			compare.TextKey(string(value)),
 			key,
 		)
@@ -240,6 +268,25 @@ func MatchNames(vals ...string) Filter {
 			r.indexes.name.Filter(keys...),
 			gorp.Match(func(_ gorp.Context, e *Arc) (bool, error) {
 				return want.Contains(e.Base().Name), nil
+			}),
+		)
+	}
+}
+
+// MatchHandles returns a filter for
+// arcs whose Handle matches any of the
+// provided values.
+func MatchHandles(vals ...string) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Arc] {
+		keys := make([]string, len(vals))
+		for i, v := range vals {
+			keys[i] = compare.TextKey(string(v))
+		}
+		want := set.New(vals...)
+		return gorp.And(
+			r.indexes.handle.Filter(keys...),
+			gorp.Match(func(_ gorp.Context, e *Arc) (bool, error) {
+				return want.Contains(e.Base().Handle), nil
 			}),
 		)
 	}

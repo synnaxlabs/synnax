@@ -37,8 +37,9 @@ type Retrieve struct {
 // instead of relying on package-level state.
 type indexes struct {
 	name    *gorp.SortedIndex[Key, *Directory, string]
-	parent  *gorp.KeyReference[Key, *Directory, Key]
+	handle  *gorp.SortedIndex[Key, *Directory, string]
 	project *gorp.KeyReference[Key, *Directory, project.Key]
+	parent  *gorp.KeyReference[Key, *Directory, Key]
 	search  *gorp.SearchIndex[Key, *Directory]
 }
 
@@ -51,32 +52,10 @@ func newIndexes() indexes {
 			"name",
 			func(e *Directory) string { return compare.TextKey(string(e.Name)) },
 		),
-		parent: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Directory, Key]{
-			Name:     "parent",
-			Table:    "arc_directory",
-			OnDelete: gorp.Restrict,
-			Kind:     gorp.Place,
-			Acyclic:  true,
-			Targets: func(e *Directory) []Key {
-				if e.Parent == nil {
-					return nil
-				}
-				return []Key{*e.Parent}
-			},
-			Retarget: func(
-				_ context.Context,
-				_ gorp.Tx,
-				e *Directory,
-				to map[Key]Key,
-			) error {
-				if e.Parent != nil {
-					if t, ok := to[*e.Parent]; ok {
-						*e.Parent = t
-					}
-				}
-				return nil
-			},
-		}),
+		handle: gorp.NewSortedIndex[Key, *Directory, string](
+			"handle",
+			func(e *Directory) string { return compare.TextKey(string(e.Handle)) },
+		),
 		project: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Directory, project.Key]{
 			Name:     "project",
 			Table:    "project",
@@ -103,10 +82,36 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
+		parent: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Directory, Key]{
+			Name:     "parent",
+			Table:    "arc_directory",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Place,
+			Acyclic:  true,
+			Targets: func(e *Directory) []Key {
+				if e.Parent == nil {
+					return nil
+				}
+				return []Key{*e.Parent}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Directory,
+				to map[Key]Key,
+			) error {
+				if e.Parent != nil {
+					if t, ok := to[*e.Parent]; ok {
+						*e.Parent = t
+					}
+				}
+				return nil
+			},
+		}),
 		search: gorp.NewSearchIndex[Key, *Directory](
 			"search",
 			func(e *Directory) []string {
-				return []string{e.Name}
+				return []string{e.Name, e.Handle}
 			},
 		),
 	}
@@ -117,6 +122,7 @@ func newIndexes() indexes {
 func (i indexes) all() []gorp.Index[Key, *Directory] {
 	return []gorp.Index[Key, *Directory]{
 		i.name,
+		i.handle,
 		i.search,
 	}
 }
@@ -125,8 +131,8 @@ func (i indexes) all() []gorp.Index[Key, *Directory] {
 // gorp.TableConfig.References when opening the underlying table.
 func (i indexes) references() []gorp.Reference[Key, *Directory] {
 	return []gorp.Reference[Key, *Directory]{
-		i.parent,
 		i.project,
+		i.parent,
 	}
 }
 
@@ -163,6 +169,28 @@ func OrderByNameAfter(
 ) Order {
 	return func(r Retrieve) gorp.OrderQuery[Key, *Directory] {
 		return r.indexes.name.Ordered(dir).After(
+			compare.TextKey(string(value)),
+			key,
+		)
+	}
+}
+
+// OrderByHandle returns an Order by handle in lower case, then in storage order.
+func OrderByHandle(dir gorp.Direction) Order {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Directory] {
+		return r.indexes.handle.Ordered(dir)
+	}
+}
+
+// OrderByHandleAfter returns an Order like OrderByHandle that starts strictly past the
+// position of value and key.
+func OrderByHandleAfter(
+	dir gorp.Direction,
+	value string,
+	key Key,
+) Order {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Directory] {
+		return r.indexes.handle.Ordered(dir).After(
 			compare.TextKey(string(value)),
 			key,
 		)
@@ -240,6 +268,23 @@ func MatchNames(vals ...string) Filter {
 	}
 }
 
+// MatchProjects returns a filter for directories
+// whose Project matches any of the provided
+// values.
+func MatchProjects(vals ...project.Key) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Directory] {
+		return r.indexes.project.Filter(vals...)
+	}
+}
+
+// MatchHasProject returns a filter for directories whose
+// Project holds a target when has is true, and holds none when has is false.
+func MatchHasProject(has bool) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Directory] {
+		return r.indexes.project.FilterHolding(has)
+	}
+}
+
 // MatchParents returns a filter for directories
 // whose Parent matches any of the provided
 // values.
@@ -257,20 +302,22 @@ func MatchHasParent(has bool) Filter {
 	}
 }
 
-// MatchProjects returns a filter for directories
-// whose Project matches any of the provided
-// values.
-func MatchProjects(vals ...project.Key) Filter {
+// MatchHandles returns a filter for
+// directories whose Handle matches any of the
+// provided values.
+func MatchHandles(vals ...string) Filter {
 	return func(r Retrieve) gorp.Filter[Key, *Directory] {
-		return r.indexes.project.Filter(vals...)
-	}
-}
-
-// MatchHasProject returns a filter for directories whose
-// Project holds a target when has is true, and holds none when has is false.
-func MatchHasProject(has bool) Filter {
-	return func(r Retrieve) gorp.Filter[Key, *Directory] {
-		return r.indexes.project.FilterHolding(has)
+		keys := make([]string, len(vals))
+		for i, v := range vals {
+			keys[i] = compare.TextKey(string(v))
+		}
+		want := set.New(vals...)
+		return gorp.And(
+			r.indexes.handle.Filter(keys...),
+			gorp.Match(func(_ gorp.Context, e *Directory) (bool, error) {
+				return want.Contains(e.Handle), nil
+			}),
+		)
 	}
 }
 

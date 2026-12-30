@@ -14,6 +14,7 @@ package v5
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"regexp"
 	"strconv"
 	"uuid"
 
@@ -25,6 +26,8 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
 )
+
+var validatePattern0 = regexp.MustCompile("^([A-Za-z_][A-Za-z0-9_]*)?$")
 
 // Key is a unique identifier for an Arc module.
 type Key = v4.Key
@@ -70,6 +73,10 @@ type Base struct {
 	Source Source `json:"source" msgpack:"source"`
 	// Directory is the key of the directory that holds the Arc.
 	Directory *uuid.UUID `json:"directory,omitzero" msgpack:"directory,omitempty"`
+	// Handle names the Arc in files, links, and scripts. The handle of a module is the
+	// last segment of its import path. It is unique in its directory. In a create, an
+	// empty handle asks the Core to make one from the name.
+	Handle string `json:"handle" msgpack:"handle"`
 	// Reads are the channels that the Arc reads, as the last compile of its source that
 	// succeeded found them. A graph holds only the channels its functions read, since
 	// each node config holds its own.
@@ -92,6 +99,8 @@ func (b *Base) SetDefaults() {
 func (b Base) Validate() error {
 	v := validate.New()
 	v.NotEmptyString("name", b.Name)
+	v.MaxLength("handle", b.Handle, 128)
+	v.Ternary("handle", !validatePattern0.MatchString(string(b.Handle)), "Handle must hold only letters, digits, and underscores, and not start with a digit")
 	v.Exec(func() error { return validate.PathedError(b.Source.Validate(), "source") })
 	return v.Error()
 }

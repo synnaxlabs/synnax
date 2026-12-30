@@ -12,10 +12,14 @@
 package v1
 
 import (
+	"regexp"
+
 	v0 "github.com/synnaxlabs/synnax/pkg/service/arc/directory/versions/v0"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	"github.com/synnaxlabs/x/validate"
 )
+
+var validatePattern0 = regexp.MustCompile("^([A-Za-z_][A-Za-z0-9_]*)?$")
 
 // Key is a unique identifier for a directory of Arcs.
 type Key = v0.Key
@@ -24,13 +28,17 @@ type Key = v0.Key
 type Directory struct {
 	// Key is the unique identifier for this directory.
 	Key Key `json:"key" msgpack:"key"`
-	// Name is the name of the directory, one segment of an import path.
+	// Name is a human-readable name for the directory.
 	Name string `json:"name" msgpack:"name"`
-	// Parent is the directory that holds this directory. The root has none.
-	Parent *Key `json:"parent,omitzero" msgpack:"parent,omitempty"`
 	// Project is the project that holds the directory. Absent when the directory is
 	// global.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
+	// Parent is the directory that holds this directory. The root has none.
+	Parent *Key `json:"parent,omitzero" msgpack:"parent,omitempty"`
+	// Handle names the directory in files, links, and scripts, and is one segment of an
+	// import path. It is unique in its parent. In a create, an empty handle asks the
+	// Core to make one from the name.
+	Handle string `json:"handle" msgpack:"handle"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -38,5 +46,7 @@ type Directory struct {
 func (d Directory) Validate() error {
 	v := validate.New()
 	v.NotEmptyString("name", d.Name)
+	v.MaxLength("handle", d.Handle, 128)
+	v.Ternary("handle", !validatePattern0.MatchString(string(d.Handle)), "Handle must hold only letters, digits, and underscores, and not start with a digit")
 	return v.Error()
 }

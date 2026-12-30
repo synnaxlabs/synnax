@@ -11,6 +11,7 @@ package arc
 
 import (
 	"context"
+	"strings"
 	"uuid"
 
 	"github.com/samber/lo"
@@ -20,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
@@ -67,6 +69,9 @@ func (w Writer) Move(
 	}); len(dups) > 0 {
 		return errNameUsed(dups[0].name)
 	}
+	if dups := lo.FindDuplicatesBy(entries, entry.foldedHandle); len(dups) > 0 {
+		return errHandleUsed(dups[0].handle, "in this directory")
+	}
 	for _, e := range entries {
 		if e.parent == nil || *e.parent != from {
 			return errors.Wrapf(
@@ -92,9 +97,20 @@ func (w Writer) Move(
 
 // entry is an Arc or a directory as the directory that holds it sees it.
 type entry struct {
-	id     resource.ID
-	name   string
-	parent *directory.Key
+	id      resource.ID
+	name    string
+	handle  string
+	parent  *directory.Key
+	project *project.Key
+}
+
+// foldedHandle returns the handle of e as a disk that ignores case compares it. An
+// entry that an upgrade has not reached has no handle, so its key stands for it.
+func (e entry) foldedHandle() string {
+	if e.handle == "" {
+		return e.id.String()
+	}
+	return strings.ToLower(e.handle)
 }
 
 func (w Writer) retrieveEntries(
@@ -130,13 +146,26 @@ func (w Writer) retrieveEntries(
 	return entries, nil
 }
 
-func arcEntry(a Arc) entry {
-	b := a.Base()
-	return entry{id: a.ResourceID(), name: b.Name, parent: b.Directory}
+func arcEntry(a Arc) entry { return baseEntry(a.Base()) }
+
+func baseEntry(b Base) entry {
+	return entry{
+		id:      ResourceID(b.Key),
+		name:    b.Name,
+		handle:  b.Handle,
+		parent:  b.Directory,
+		project: b.Project,
+	}
 }
 
 func directoryEntry(d directory.Directory) entry {
-	return entry{id: d.ResourceID(), name: d.Name, parent: d.Parent}
+	return entry{
+		id:      d.ResourceID(),
+		name:    d.Name,
+		handle:  d.Handle,
+		parent:  d.Parent,
+		project: d.Project,
+	}
 }
 
 // placement is the place of an entry: the directory that holds it, and its project, nil
@@ -172,51 +201,88 @@ func (w Writer) place(ctx context.Context, prev, next placement) (placement, err
 	return next, nil
 }
 
-// placeEntry returns where an edit that moves the entry id from prev to next leaves it
-// (Writer.place), and checks its name there as validateEntry does. A change of the
-// project alone, below the root, needs no check: the whole directory changed project.
-func (w Writer) placeEntry(
-	ctx context.Context,
-	prev, next placement,
-	renamed bool,
-	id resource.ID,
-	name string,
-	identifier bool,
-) (placement, error) {
-	at, err := w.place(ctx, prev, next)
+// placeEntry returns where an edit that turns the entry prev into next leaves it
+// (Writer.place), and checks its name and handle there. A change of the project alone,
+// below the root, needs no check: the whole directory changed project.
+func (w Writer) placeEntry(ctx context.Context, prev, next entry) (placement, error) {
+	from, to := prev.placement(), next.placement()
+	at, err := w.place(ctx, from, to)
 	if err != nil {
 		return placement{}, err
 	}
-	if !renamed && at.directory == prev.directory && at.directory != w.root {
+	if err := validate.PathedError(
+		handle.CheckChange(prev.handle, next.handle), "handle",
+	); err != nil {
+		return placement{}, err
+	}
+	moved := at.directory != from.directory ||
+		at.directory == w.root && !sameProject(at.project, from.project)
+	renamed := next.name != prev.name
+	changed := next.handle != prev.handle
+	if !moved && !renamed && !changed {
 		return at, nil
 	}
-	return at, w.validateEntry(ctx, at, id, name, identifier)
+	near, err := w.neighbors(ctx, at, next.id)
+	if err != nil {
+		return placement{}, err
+	}
+	if moved || renamed {
+		if err := near.checkName(next.name); err != nil {
+			return placement{}, err
+		}
+	}
+	if moved || changed {
+		return at, near.checkHandle(next.handle)
+	}
+	return at, nil
 }
 
-// validateEntry checks name for the entry id placed at. The name of an identifier entry
-// must be an identifier. Directly below the root, the entries of another project may
-// hold name, and the global entries may not.
-func (w Writer) validateEntry(
+// placement returns the place of e. A directory of zero stands for none.
+func (e entry) placement() placement {
+	return placement{directory: lo.FromPtr(e.parent), project: e.project}
+}
+
+// createEntry checks the name and the handle of the new entry e at the place at. It
+// returns the handle of e, which it makes from the name when e has none: the first of
+// Startup, Startup_2, and so on that is free.
+func (w Writer) createEntry(
+	ctx context.Context,
+	at placement,
+	e entry,
+) (string, error) {
+	if err := validate.PathedError(handle.Check(e.handle), "handle"); err != nil {
+		return "", err
+	}
+	near, err := w.neighbors(ctx, at, e.id)
+	if err != nil {
+		return "", err
+	}
+	if err := near.checkName(e.name); err != nil {
+		return "", err
+	}
+	if e.handle != "" {
+		return e.handle, near.checkHandle(e.handle)
+	}
+	return near.freeHandle(e), nil
+}
+
+// neighbors are the entries that share names and handles with an entry at a place.
+type neighbors struct {
+	at      placement
+	entries []entry
+	// reserved holds the names of the standard modules when at is directly below the
+	// root, where an import path finds them.
+	reserved set.Set[string]
+}
+
+// neighbors returns the entries beside the place at, without the entry id. Directly
+// below the root, the entries of two projects do not share names, and each of them
+// shares names with the global entries.
+func (w Writer) neighbors(
 	ctx context.Context,
 	at placement,
 	id resource.ID,
-	name string,
-	identifier bool,
-) error {
-	if identifier && !validate.IsIdentifier(name) {
-		return errors.Wrapf(
-			validate.ErrValidation,
-			"name %q must contain only letters, digits, and underscores",
-			name,
-		)
-	}
-	if at.directory == w.root && w.reserved.Contains(name) {
-		return errors.Wrapf(
-			validate.ErrValidation,
-			"%q is a standard module name and cannot go directly under Arcs",
-			name,
-		)
-	}
+) (neighbors, error) {
 	var (
 		arcs []Arc
 		dirs []directory.Directory
@@ -226,43 +292,102 @@ func (w Writer) validateEntry(
 			return inDirectories(a, at.directory), nil
 		})), &arcs).
 		Exec(ctx, w.tx); err != nil {
-		return err
+		return neighbors{}, err
 	}
 	if err := w.directories.NewRetrieve().
 		Where(directory.MatchParents(at.directory)).
 		Entries(&dirs).
 		Exec(ctx, w.tx); err != nil {
-		return err
+		return neighbors{}, err
 	}
-	check := func(other resource.ID, held string, owner *project.Key) error {
-		switch {
-		case other == id || held != name:
-			return nil
-		case sameProject(owner, at.project):
-			return errNameUsed(name)
-		case owner == nil:
-			return errors.Wrapf(
-				validate.ErrValidation, "name %q is already used in Global", name,
-			)
-		case at.project == nil:
-			return errors.Wrapf(
-				validate.ErrValidation, "name %q is already used in a project", name,
-			)
+	near := neighbors{at: at}
+	if at.directory == w.root {
+		near.reserved = w.reserved
+	}
+	add := func(e entry) {
+		if e.id != id && meets(e.project, at.project) {
+			near.entries = append(near.entries, e)
 		}
-		return nil
 	}
 	for _, a := range arcs {
-		b := a.Base()
-		if err := check(a.ResourceID(), b.Name, b.Project); err != nil {
-			return err
-		}
+		add(arcEntry(a))
 	}
 	for _, d := range dirs {
-		if err := check(d.ResourceID(), d.Name, d.Project); err != nil {
-			return err
-		}
+		add(directoryEntry(d))
 	}
-	return nil
+	return near, nil
+}
+
+// meets reports whether entries of the projects a and b beside each other share names
+// and handles.
+func meets(a, b *project.Key) bool { return a == nil || b == nil || *a == *b }
+
+func (n neighbors) checkName(name string) error {
+	e, ok := lo.Find(n.entries, func(e entry) bool { return e.name == name })
+	switch {
+	case !ok:
+		return nil
+	case sameProject(e.project, n.at.project):
+		return errNameUsed(name)
+	default:
+		return errors.Wrapf(
+			validate.ErrValidation, "name %q is already used %s", name, n.tierOf(e),
+		)
+	}
+}
+
+// checkHandle returns an error wrapping validate.ErrValidation when h is the name of a
+// standard module that n cannot hold, or when an entry has it in any case. A file of
+// each entry has its handle as the name, and a disk can ignore case.
+func (n neighbors) checkHandle(h string) error {
+	if n.reserved.Contains(h) {
+		return validate.PathedError(errors.Wrapf(
+			validate.ErrValidation,
+			"%q is a standard module name and cannot go directly under Arcs",
+			h,
+		), "handle")
+	}
+	e, ok := n.holder(h)
+	if !ok {
+		return nil
+	}
+	return errHandleUsed(e.handle, n.tierOf(e))
+}
+
+func (n neighbors) holder(h string) (entry, bool) {
+	return lo.Find(n.entries, func(e entry) bool {
+		return h != "" && strings.EqualFold(e.handle, h)
+	})
+}
+
+// freeHandle returns the first handle made from the name of e that n can hold.
+func (n neighbors) freeHandle(e entry) string {
+	base := handle.FromCased(e.name, string(e.id.Type))
+	h := base
+	for i := 2; ; i++ {
+		if _, held := n.holder(h); !held && !n.reserved.Contains(h) {
+			return h
+		}
+		h = handle.NumberedCased(base, i)
+	}
+}
+
+// tierOf says where e is, as an entry at n.at sees it.
+func (n neighbors) tierOf(e entry) string {
+	switch {
+	case sameProject(e.project, n.at.project):
+		return "in this directory"
+	case e.project == nil:
+		return "in Global"
+	default:
+		return "in a project"
+	}
+}
+
+func errHandleUsed(h, where string) error {
+	return validate.PathedError(errors.Wrapf(
+		validate.ErrValidation, "handle %q is already used %s", h, where,
+	), "handle")
 }
 
 func errNameUsed(name string) error {

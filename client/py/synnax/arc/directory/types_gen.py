@@ -23,8 +23,10 @@ from x.filter import shorthand
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
 
+ORDER_FIELD_HANDLE: Literal["handle"] = "handle"
 
-OrderField = Literal["name"]
+
+OrderField = Literal["name", "handle"]
 
 Key: TypeAlias = UUID
 
@@ -46,16 +48,22 @@ class Directory(BaseModel):
 
     Attributes:
         key: Is the unique identifier for this directory.
-        name: Is the name of the directory, one segment of an import path.
-        parent: Is the directory that holds this directory. The root has none.
+        name: Is a human-readable name for the directory.
         project: Is the project that holds the directory. Absent when the directory is
             global.
+        parent: Is the directory that holds this directory. The root has none.
+        handle: Names the directory in files, links, and scripts, and is one segment of
+            an import path. It is unique in its parent. In a create, an empty handle
+            asks the Core to make one from the name.
     """
 
     key: Key
     name: str = Field(min_length=1)
-    parent: Key | None = None
     project: project_.Key | None = None
+    parent: Key | None = None
+    handle: str = Field(
+        max_length=128, pattern="^([A-Za-z_][A-Za-z0-9_]*)?$", default=""
+    )
 
     @_override
     def __hash__(self) -> int:
@@ -70,6 +78,7 @@ class Where(BaseModel):
         or_: Matches when any child matches.
         not_: Matches when the child does not match.
         key: Selects by key.
+        handle: Selects by handle.
         name: Selects by name.
         parents: Matches the directories that any of the given directories hold.
         nested: Matches the directories that another directory holds, or the root when
@@ -83,6 +92,7 @@ class Where(BaseModel):
     or_: list[Where] | None = Field(default=None, alias="or")
     not_: Where | None = Field(default=None, alias="not")
     key: filter.Set[Key] | None = None
+    handle: filter.String | None = None
     name: filter.String | None = None
     parents: list[Key] | None = None
     nested: bool | None = None
@@ -103,6 +113,7 @@ WhereInput = TypedDict(
         "or": list["WhereInput"],
         "not": "WhereInput",
         "key": filter.SetInput[Key],
+        "handle": filter.StringInput,
         "name": filter.StringInput,
         "parents": Key | list[Key],
         "nested": bool,
@@ -119,10 +130,13 @@ class Cursor(BaseModel):
     Attributes:
         key: Is the key of the directory at the position.
         name: Is the name of the directory at the position, when the order sorts by it.
+        handle: Is the handle of the directory at the position, when the order sorts by
+            it.
     """
 
     key: Key
     name: str | None = None
+    handle: str | None = None
 
 
 class RetrieveResponse(BaseModel):

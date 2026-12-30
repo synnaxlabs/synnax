@@ -71,6 +71,7 @@ constexpr const char *CHANGE_KIND_ADDED = "added";
 constexpr const char *CHANGE_KIND_REMOVED = "removed";
 
 constexpr const char *ORDER_FIELD_NAME = "name";
+constexpr const char *ORDER_FIELD_HANDLE = "handle";
 
 constexpr const char *MODE_TEXT = "text";
 constexpr const char *MODE_GRAPH = "graph";
@@ -116,6 +117,8 @@ struct Where {
     x::mem::indirect<Where> not_;
     /// @brief key selects by key.
     ::x::filter::Field<::x::filter::Set<Key>> key;
+    /// @brief handle selects by handle.
+    ::x::filter::Field<::x::filter::String> handle;
     /// @brief name selects by name.
     ::x::filter::Field<::x::filter::String> name;
     /// @brief directories matches the Arcs in any of the given directories.
@@ -163,6 +166,9 @@ struct Cursor {
     Key key;
     /// @brief name is the name of the arc at the position, when the order sorts by it.
     std::optional<std::string> name;
+    /// @brief handle is the handle of the arc at the position, when the order sorts by
+    /// it.
+    std::optional<std::string> handle;
 
     static Cursor parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -262,6 +268,10 @@ struct Base {
     Source source = Source{std::in_place_type<TextSource>};
     /// @brief directory is the key of the directory that holds the Arc.
     std::optional<x::uuid::UUID> directory;
+    /// @brief handle names the Arc in files, links, and scripts. The handle of a module
+    /// is the last segment of its import path. It is unique in its directory. In a
+    /// create, an empty handle asks the Core to make one from the name.
+    std::string handle = "";
     /// @brief reads are the channels that the Arc reads, as the last compile of its
     /// source that succeeded found them. A graph holds only the channels its functions
     /// read, since each node config holds its own.

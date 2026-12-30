@@ -11,10 +11,19 @@
 
 #pragma once
 
-#include <cstdint>
 #include <string>
-#include <variant>
 #include <vector>
+// GCC 13 reports a false maybe-uninitialized warning in <regex>.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
+#endif
+#include <regex>
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+#include <cstdint>
+#include <variant>
 
 #include "client/cpp/arc/types.gen.h"
 #include "client/cpp/channel/json.gen.h"
@@ -30,12 +39,13 @@
 namespace synnax::arc {
 
 inline Base Base::parse(x::json::Parser parser) {
-    return Base{
+    Base result{
         .key = parser.field<Key>("key", x::uuid::create()),
         .name = parser.required_field<std::string>("name"),
         .source = parser.has("source") ? parse_source(parser.child("source"))
                                        : Source{std::in_place_type<TextSource>},
         .directory = parser.field<std::optional<x::uuid::UUID>>("directory"),
+        .handle = parser.field<std::string>("handle", ""),
         .reads = parser.field<std::vector<::synnax::channel::Key>>(
             "reads",
             std::vector<::synnax::channel::Key>{}
@@ -45,6 +55,16 @@ inline Base Base::parse(x::json::Parser parser) {
             std::vector<::synnax::channel::Key>{}
         ),
     };
+    static const std::regex handle_pattern(R"re(^([A-Za-z_][A-Za-z0-9_]*)?$)re");
+    if (!parser.field_has_err("handle") &&
+        !std::regex_search(result.handle, handle_pattern))
+        parser.field_err(
+            "handle",
+            "Handle must hold only letters, digits, and underscores, and not start with a digit"
+        );
+    if (!parser.field_has_err("handle") && x::json::code_points(result.handle) > 128)
+        parser.field_err("handle", "must be at most 128 characters long");
+    return result;
 }
 
 inline x::json::json Base::to_json() const {
@@ -53,6 +73,7 @@ inline x::json::json Base::to_json() const {
     j["name"] = this->name;
     j["source"] = ::synnax::arc::to_json(this->source);
     if (this->directory.has_value()) j["directory"] = this->directory->to_json();
+    j["handle"] = this->handle;
     j["reads"] = this->reads;
     j["writes"] = this->writes;
     return j;
@@ -80,6 +101,7 @@ inline Where Where::parse(x::json::Parser parser) {
         .or_ = parser.field<std::optional<std::vector<Where>>>("or"),
         .not_ = parser.field<x::mem::indirect<Where>>("not"),
         .key = parser.field<std::optional<::x::filter::Set<Key>>>("key"),
+        .handle = parser.field<std::optional<::x::filter::String>>("handle"),
         .name = parser.field<std::optional<::x::filter::String>>("name"),
         .directories = parser.field<std::optional<std::vector<x::uuid::UUID>>>(
             "directories"
@@ -93,6 +115,7 @@ inline x::json::json Where::to_json() const {
     if (this->or_.has_value()) j["or"] = x::json::to_array(*this->or_);
     if (this->not_.has_value()) j["not"] = this->not_->to_json();
     if (this->key.has_value()) j["key"] = this->key->to_json();
+    if (this->handle.has_value()) j["handle"] = this->handle->to_json();
     if (this->name.has_value()) j["name"] = this->name->to_json();
     if (this->directories.has_value()) {
         auto arr = x::json::json::array();
@@ -125,6 +148,7 @@ inline Cursor Cursor::parse(x::json::Parser parser) {
     return Cursor{
         .key = parser.field<Key>("key"),
         .name = parser.field<std::optional<std::string>>("name"),
+        .handle = parser.field<std::optional<std::string>>("handle"),
     };
 }
 
@@ -132,6 +156,7 @@ inline x::json::json Cursor::to_json() const {
     x::json::json j = x::json::json::object();
     j["key"] = this->key.to_json();
     if (this->name.has_value()) j["name"] = *this->name;
+    if (this->handle.has_value()) j["handle"] = *this->handle;
     return j;
 }
 

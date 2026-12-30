@@ -203,14 +203,18 @@ type Base struct {
 	Source *Source `protobuf:"bytes,3,opt,name=source,proto3" json:"source,omitempty"`
 	// directory is the key of the directory that holds the Arc.
 	Directory *string `protobuf:"bytes,4,opt,name=directory,proto3,oneof" json:"directory,omitempty"`
+	// handle names the Arc in files, links, and scripts. The handle of a module is the
+	// last segment of its import path. It is unique in its directory. In a create, an
+	// empty handle asks the Core to make one from the name.
+	Handle string `protobuf:"bytes,5,opt,name=handle,proto3" json:"handle,omitempty"`
 	// reads are the channels that the Arc reads, as the last compile of its source that
 	// succeeded found them. A graph holds only the channels its functions read, since
 	// each node config holds its own.
-	Reads []uint32 `protobuf:"varint,5,rep,packed,name=reads,proto3" json:"reads,omitempty"`
+	Reads []uint32 `protobuf:"varint,6,rep,packed,name=reads,proto3" json:"reads,omitempty"`
 	// writes are the channels that the Arc writes, as the last compile of its source that
 	// succeeded found them. A graph holds only the channels its functions write, since
 	// each node config holds its own.
-	Writes        []uint32 `protobuf:"varint,6,rep,packed,name=writes,proto3" json:"writes,omitempty"`
+	Writes        []uint32 `protobuf:"varint,7,rep,packed,name=writes,proto3" json:"writes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -269,6 +273,13 @@ func (x *Base) GetSource() *Source {
 func (x *Base) GetDirectory() string {
 	if x != nil && x.Directory != nil {
 		return *x.Directory
+	}
+	return ""
+}
+
+func (x *Base) GetHandle() string {
+	if x != nil {
+		return x.Handle
 	}
 	return ""
 }
@@ -506,10 +517,12 @@ type Where struct {
 	Not *Where `protobuf:"bytes,3,opt,name=not,proto3,oneof" json:"not,omitempty"`
 	// key selects by key.
 	Key *UuidSet `protobuf:"bytes,4,opt,name=key,proto3,oneof" json:"key,omitempty"`
+	// handle selects by handle.
+	Handle *pb.String `protobuf:"bytes,5,opt,name=handle,proto3,oneof" json:"handle,omitempty"`
 	// name selects by name.
-	Name *pb.String `protobuf:"bytes,5,opt,name=name,proto3,oneof" json:"name,omitempty"`
+	Name *pb.String `protobuf:"bytes,6,opt,name=name,proto3,oneof" json:"name,omitempty"`
 	// directories matches the Arcs in any of the given directories.
-	Directories   *UuidList `protobuf:"bytes,6,opt,name=directories,proto3" json:"directories,omitempty"`
+	Directories   *UuidList `protobuf:"bytes,7,opt,name=directories,proto3" json:"directories,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -568,6 +581,13 @@ func (x *Where) GetNot() *Where {
 func (x *Where) GetKey() *UuidSet {
 	if x != nil {
 		return x.Key
+	}
+	return nil
+}
+
+func (x *Where) GetHandle() *pb.String {
+	if x != nil {
+		return x.Handle
 	}
 	return nil
 }
@@ -1031,16 +1051,17 @@ var File_core_pkg_service_arc_pb_arc_proto protoreflect.FileDescriptor
 
 const file_core_pkg_service_arc_pb_arc_proto_rawDesc = "" +
 	"\n" +
-	"!core/pkg/service/arc/pb/arc.proto\x12\x0eservice.arc.pb\x1a\x1barc/go/graph/pb/graph.proto\x1a\x1farc/go/program/pb/program.proto\x1a\x19arc/go/text/pb/text.proto\x1a'core/pkg/service/status/pb/status.proto\x1a\x1bx/go/filter/pb/filter.proto\"\xc1\x01\n" +
+	"!core/pkg/service/arc/pb/arc.proto\x12\x0eservice.arc.pb\x1a\x1barc/go/graph/pb/graph.proto\x1a\x1farc/go/program/pb/program.proto\x1a\x19arc/go/text/pb/text.proto\x1a'core/pkg/service/status/pb/status.proto\x1a\x1bx/go/filter/pb/filter.proto\"\xd9\x01\n" +
 	"\x04Base\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12.\n" +
 	"\x06source\x18\x03 \x01(\v2\x16.service.arc.pb.SourceR\x06source\x12!\n" +
-	"\tdirectory\x18\x04 \x01(\tH\x00R\tdirectory\x88\x01\x01\x12\x14\n" +
-	"\x05reads\x18\x05 \x03(\rR\x05reads\x12\x16\n" +
-	"\x06writes\x18\x06 \x03(\rR\x06writesB\f\n" +
+	"\tdirectory\x18\x04 \x01(\tH\x00R\tdirectory\x88\x01\x01\x12\x16\n" +
+	"\x06handle\x18\x05 \x01(\tR\x06handle\x12\x14\n" +
+	"\x05reads\x18\x06 \x03(\rR\x05reads\x12\x16\n" +
+	"\x06writes\x18\a \x03(\rR\x06writesB\f\n" +
 	"\n" +
-	"_directoryJ\x04\b\a\x10\b\"v\n" +
+	"_directoryJ\x04\b\b\x10\t\"v\n" +
 	"\x06Change\x12(\n" +
 	"\x04type\x18\x01 \x01(\x0e2\x14.service.arc.pb.TypeR\x04type\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12.\n" +
@@ -1052,17 +1073,19 @@ const file_core_pkg_service_arc_pb_arc_proto_rawDesc = "" +
 	"\aUuidSet\x12\x13\n" +
 	"\x02eq\x18\x01 \x01(\tH\x00R\x02eq\x88\x01\x01\x12(\n" +
 	"\x02in\x18\x02 \x01(\v2\x18.service.arc.pb.UuidListR\x02inB\x05\n" +
-	"\x03_eq\"\xc6\x02\n" +
+	"\x03_eq\"\x83\x03\n" +
 	"\x05Where\x12+\n" +
 	"\x03and\x18\x01 \x01(\v2\x19.service.arc.pb.WhereListR\x03and\x12)\n" +
 	"\x02or\x18\x02 \x01(\v2\x19.service.arc.pb.WhereListR\x02or\x12,\n" +
 	"\x03not\x18\x03 \x01(\v2\x15.service.arc.pb.WhereH\x00R\x03not\x88\x01\x01\x12.\n" +
-	"\x03key\x18\x04 \x01(\v2\x17.service.arc.pb.UuidSetH\x01R\x03key\x88\x01\x01\x12,\n" +
-	"\x04name\x18\x05 \x01(\v2\x13.x.filter.pb.StringH\x02R\x04name\x88\x01\x01\x12:\n" +
-	"\vdirectories\x18\x06 \x01(\v2\x18.service.arc.pb.UuidListR\vdirectoriesB\x06\n" +
+	"\x03key\x18\x04 \x01(\v2\x17.service.arc.pb.UuidSetH\x01R\x03key\x88\x01\x01\x120\n" +
+	"\x06handle\x18\x05 \x01(\v2\x13.x.filter.pb.StringH\x02R\x06handle\x88\x01\x01\x12,\n" +
+	"\x04name\x18\x06 \x01(\v2\x13.x.filter.pb.StringH\x03R\x04name\x88\x01\x01\x12:\n" +
+	"\vdirectories\x18\a \x01(\v2\x18.service.arc.pb.UuidListR\vdirectoriesB\x06\n" +
 	"\x04_notB\x06\n" +
-	"\x04_keyB\a\n" +
-	"\x05_nameJ\x04\b\a\x10\b\"\x94\x01\n" +
+	"\x04_keyB\t\n" +
+	"\a_handleB\a\n" +
+	"\x05_nameJ\x04\b\b\x10\t\"\x94\x01\n" +
 	"\vCalculation\x12\x18\n" +
 	"\achannel\x18\x01 \x01(\rR\achannel\x12\x18\n" +
 	"\aprimary\x18\x02 \x01(\rR\aprimary\x121\n" +
@@ -1157,24 +1180,25 @@ var file_core_pkg_service_arc_pb_arc_proto_depIdxs = []int32{
 	5,  // 6: service.arc.pb.Where.or:type_name -> service.arc.pb.WhereList
 	8,  // 7: service.arc.pb.Where.not:type_name -> service.arc.pb.Where
 	7,  // 8: service.arc.pb.Where.key:type_name -> service.arc.pb.UuidSet
-	16, // 9: service.arc.pb.Where.name:type_name -> x.filter.pb.String
-	6,  // 10: service.arc.pb.Where.directories:type_name -> service.arc.pb.UuidList
-	17, // 11: service.arc.pb.Calculation.program:type_name -> arc.program.pb.Program
-	18, // 12: service.arc.pb.SourceTextPayload.text:type_name -> arc.text.pb.Text
-	19, // 13: service.arc.pb.SourceGraphPayload.graph:type_name -> arc.graph.pb.Graph
-	17, // 14: service.arc.pb.ArcAutomationPayload.program:type_name -> arc.program.pb.Program
-	4,  // 15: service.arc.pb.ArcAutomationPayload.changes:type_name -> service.arc.pb.Change
-	20, // 16: service.arc.pb.ArcModulePayload.status:type_name -> service.status.pb.Status
-	10, // 17: service.arc.pb.Source.text:type_name -> service.arc.pb.SourceTextPayload
-	11, // 18: service.arc.pb.Source.graph:type_name -> service.arc.pb.SourceGraphPayload
-	3,  // 19: service.arc.pb.Arc.base:type_name -> service.arc.pb.Base
-	12, // 20: service.arc.pb.Arc.automation:type_name -> service.arc.pb.ArcAutomationPayload
-	13, // 21: service.arc.pb.Arc.module:type_name -> service.arc.pb.ArcModulePayload
-	22, // [22:22] is the sub-list for method output_type
-	22, // [22:22] is the sub-list for method input_type
-	22, // [22:22] is the sub-list for extension type_name
-	22, // [22:22] is the sub-list for extension extendee
-	0,  // [0:22] is the sub-list for field type_name
+	16, // 9: service.arc.pb.Where.handle:type_name -> x.filter.pb.String
+	16, // 10: service.arc.pb.Where.name:type_name -> x.filter.pb.String
+	6,  // 11: service.arc.pb.Where.directories:type_name -> service.arc.pb.UuidList
+	17, // 12: service.arc.pb.Calculation.program:type_name -> arc.program.pb.Program
+	18, // 13: service.arc.pb.SourceTextPayload.text:type_name -> arc.text.pb.Text
+	19, // 14: service.arc.pb.SourceGraphPayload.graph:type_name -> arc.graph.pb.Graph
+	17, // 15: service.arc.pb.ArcAutomationPayload.program:type_name -> arc.program.pb.Program
+	4,  // 16: service.arc.pb.ArcAutomationPayload.changes:type_name -> service.arc.pb.Change
+	20, // 17: service.arc.pb.ArcModulePayload.status:type_name -> service.status.pb.Status
+	10, // 18: service.arc.pb.Source.text:type_name -> service.arc.pb.SourceTextPayload
+	11, // 19: service.arc.pb.Source.graph:type_name -> service.arc.pb.SourceGraphPayload
+	3,  // 20: service.arc.pb.Arc.base:type_name -> service.arc.pb.Base
+	12, // 21: service.arc.pb.Arc.automation:type_name -> service.arc.pb.ArcAutomationPayload
+	13, // 22: service.arc.pb.Arc.module:type_name -> service.arc.pb.ArcModulePayload
+	23, // [23:23] is the sub-list for method output_type
+	23, // [23:23] is the sub-list for method input_type
+	23, // [23:23] is the sub-list for extension type_name
+	23, // [23:23] is the sub-list for extension extendee
+	0,  // [0:23] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_service_arc_pb_arc_proto_init() }
