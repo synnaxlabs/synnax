@@ -14,6 +14,9 @@ import { Session } from "@/session";
 
 type Copied = Session.Table.CopiedCell[][];
 
+const isAlignable = ({ variant }: Table.Cell.Config): boolean =>
+  Table.Cell.REGISTRY[variant].alignable === true;
+
 /**
  * @returns which copied cell each cell takes its properties from. The copied block
  * repeats from the top left of the selection to fill it. A selected block that is
@@ -93,11 +96,14 @@ export const useClipboard = (): Clipboard => {
       const { start, end } = block;
       const borders = Table.Borders.shown(current.rows);
       const cells = current.rows.slice(start.y, end.y + 1).map((row) =>
-        row.cells.slice(start.x, end.x + 1).map(({ key, config, fillColor }) => ({
-          config,
-          fillColor,
-          borders: borders.get(key) ?? {},
-        })),
+        row.cells
+          .slice(start.x, end.x + 1)
+          .map(({ key, config, fillColor, align }) => ({
+            config,
+            fillColor,
+            align,
+            borders: borders.get(key) ?? {},
+          })),
       );
       sessionDispatch(Session.Table.copyProperties({ cells }));
     },
@@ -121,8 +127,10 @@ export const useClipboard = (): Clipboard => {
         rows.forEach((row) =>
           row.cells.forEach((cell) => {
             const source = sources.get(cell.key);
-            if (source != null)
-              actions.push(...Table.setCellFillColor(row.key, cell, source.fillColor));
+            if (source == null) return;
+            actions.push(...Table.setCellFillColor(row.key, cell, source.fillColor));
+            if (isAlignable(source.config) && isAlignable(cell.config))
+              actions.push(...Table.setCellAlign(row.key, cell, source.align));
           }),
         );
         const borders = new Map([...sources].map(([k, c]) => [k, c.borders]));

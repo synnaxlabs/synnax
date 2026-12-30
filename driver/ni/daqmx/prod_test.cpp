@@ -114,7 +114,15 @@ TEST(ProdAPITest, testCallsTimingReadAndWriteFunctions) {
 /// @brief it should return an error from a function that the library lacks.
 TEST(ProdAPITest, testMissingFunctionReturnsError) {
     SugaredAPI dmx(ASSERT_NIL_P(ProdAPI::load(FAKE_LIBRARY)));
-    const auto err = dmx.CreateLinScale("scale", 2, 1, DAQmx_Val_Volts, "Pascals");
+    const auto err = dmx.CreateAOVoltageChan(
+        nullptr,
+        "Dev1/ao0",
+        "ao_0",
+        -10,
+        10,
+        DAQmx_Val_Volts,
+        nullptr
+    );
     ASSERT_OCCURRED_AS(err, FUNCTION_NOT_IN_LIBRARY);
     EXPECT_THAT(err.data(), ::testing::HasSubstr("Install a newer version"));
 }

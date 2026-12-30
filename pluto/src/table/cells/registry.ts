@@ -47,6 +47,8 @@ export interface Spec<V extends Variant = Variant> {
   Content: FC<VariantProps<ConfigOf<V>>>;
   /** The least width in px of a column that shows every part of the cell. */
   minWidth?: number;
+  /** Whether the cell can align its content. A control fills its cell instead. */
+  alignable?: boolean;
   schema: z.ZodType<ConfigOf<V>>;
 }
 
@@ -57,6 +59,7 @@ export const REGISTRY: { [V in Variant]: Spec<V> } = {
     Icon: Icon.Text,
     Form: TextForm,
     Content: Text,
+    alignable: true,
     schema: table.CELL_CONFIG_SCHEMAS.text,
   },
   readout: {
@@ -64,6 +67,7 @@ export const REGISTRY: { [V in Variant]: Spec<V> } = {
     Icon: Icon.Channel,
     Form: ReadoutForm,
     Content: Readout,
+    alignable: true,
     schema: table.CELL_CONFIG_SCHEMAS.readout,
   },
   button: {
@@ -216,15 +220,11 @@ export const clearChannelFacts = (config: Config): Config => {
 export const isEmpty = (config: Config): boolean =>
   deep.equal(config, clearContent(config));
 
-const TEXT_ALIGNMENT = { left: "start", center: "center", right: "end" } as const;
-const READOUT_X = { start: "left", end: "right" } as const;
-
 /**
  * @returns the config of a cell after a change to another variant. A field that both
  * variants have keeps its value. The channel that a readout shows and the channel that
- * reports the state of a control carry over to each other, and so do the alignment of
- * text and the side that a readout is on. No channel that a cell only reads becomes one
- * that it sends commands to.
+ * reports the state of a control carry over to each other. No channel that a cell only
+ * reads becomes one that it sends commands to.
  */
 export const changeConfig = <V extends Variant>(
   config: Config,
@@ -233,10 +233,6 @@ export const changeConfig = <V extends Variant>(
   const from: record.Unknown = { ...config };
   if ("channel" in config) from.stateChannel = config.channel;
   if ("stateChannel" in config) from.channel = config.stateChannel;
-  if (config.variant === "readout" && config.location != null)
-    from.align = TEXT_ALIGNMENT[config.location.x];
-  if (config.variant === "text" && (config.align === "start" || config.align === "end"))
-    from.location = { x: READOUT_X[config.align], y: "center" };
   return deep.overrideValidItems(
     defaultConfig(variant),
     from,
