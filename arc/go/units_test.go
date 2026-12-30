@@ -1,0 +1,71 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package arc_test
+
+import (
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/analyzer/units"
+	"github.com/synnaxlabs/arc/stl/channels"
+	"github.com/synnaxlabs/arc/types"
+	"github.com/synnaxlabs/x/telem"
+)
+
+var _ = Describe("Units of channels", func() {
+	const (
+		psiKey uint32 = 100
+		barKey uint32 = 101
+		// bar is 50 psi in bar.
+		bar = 3.4473786465841805
+	)
+	DescribeTable("Should convert a value on its way to a channel in another unit",
+		func(ctx SpecContext, source string, expected float64) {
+			h := newRuntimeHarness(
+				ctx,
+				source,
+				channelSymbols(map[string]channelDef{
+					"p_psi": {
+						dt: types.WithUnit(types.F64(), units.Find("psi")),
+						id: int(psiKey),
+					},
+					"out_bar": {
+						dt: types.WithUnit(types.F64(), units.Find("bar")),
+						id: int(barKey),
+					},
+				}),
+				channels.Digest{Key: psiKey, DataType: telem.Float64T},
+				channels.Digest{Key: barKey, DataType: telem.Float64T},
+			)
+			defer h.Close(ctx)
+			h.Ingest(psiKey, telem.NewSeriesV(50.0))
+			advance(h, ctx, telem.Millisecond)
+			out, _ := h.Flush()
+			written := out.Get(barKey)
+			Expect(written.Series).To(HaveLen(1))
+			Expect(telem.UnmarshalSeries[float64](written.Series[0])).
+				To(HaveExactElements(BeNumerically("~", expected, 1e-12)))
+		},
+		Entry("from a channel", "p_psi -> out_bar", bar),
+		Entry("from a calculation", "p_psi * 2.0 -> out_bar", 2*bar),
+		Entry("from a literal", "p_psi -> 50psi -> out_bar", bar),
+		Entry("from an average", "import math\np_psi -> math.avg() -> out_bar", bar),
+		Entry("from a function output",
+			"func f(v f64 psi) f64 psi { return v }\np_psi -> f(v=p_psi) -> out_bar",
+			bar),
+		Entry("from an output of a function with several",
+			"func f(v f64 psi) (hi f64 psi) { hi = v }\n"+
+				"p_psi -> f(v=p_psi) -> { hi: out_bar }", bar),
+		Entry("from a function body",
+			"func f(v f64 psi) { out_bar = v }\np_psi -> f(v=p_psi)", bar),
+		Entry("from a sequence",
+			"sequence main() {\nstage s {\np_psi -> out_bar\n}\n}\np_psi => main()",
+			bar),
+	)
+})

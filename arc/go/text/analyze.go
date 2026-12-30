@@ -3804,7 +3804,7 @@ func (p *flowChainProcessor) connect(
 		return false
 	}
 	from := p.prevNode.Outputs[0].Type
-	if scale, ok := sinkScale(from, node, isSink, p.kg); ok {
+	if scale, ok := sinkScale(p.ctx.Child(flowNode), from, node, isSink, p.kg); ok {
 		p.edges = append(p.edges, ir.Edge{
 			Source: p.prevOutput,
 			Target: scale.input,
@@ -3844,21 +3844,28 @@ func (p *flowChainProcessor) addArgs(args []ir.Node) {
 	}
 }
 
-// sinkScale returns the node that converts a value of type from for node when node is
-// a sink in another unit, such as a variable or a channel. It returns false when the
-// value needs no conversion.
+// sinkScale returns the node that converts a value of type from for node when node, the
+// node of the flow node of ctx, is a sink in another unit, such as a variable or a
+// channel. It returns false when the value needs no conversion.
 func sinkScale(
+	ctx acontext.Context[parser.IFlowNodeContext],
 	from types.Type,
 	node nodeResult,
 	isSink bool,
 	kg *keyGenerator,
 ) (nodeResult, bool) {
+	if !isSink {
+		return nodeResult{}, false
+	}
+	if t, ok := ctx.TypeMap[ctx.AST.Identifier()]; ok {
+		from = t
+	}
 	to := node.node.Outputs
 	// The output of a channel write is its trigger, not the value.
 	if node.node.Type == channelWriteType {
 		to = node.node.Inputs
 	}
-	if !isSink || len(to) == 0 || !types.WriteConverts(from.Unit, to[0].Type.Unit) {
+	if len(to) == 0 || !types.WriteConverts(from.Unit, to[0].Type.Unit) {
 		return nodeResult{}, false
 	}
 	return buildScaleNode(from, to[0].Type, kg), true
@@ -4471,7 +4478,7 @@ func analyzeOutputRoutingEntry(
 		if isLast && !retargetRoute(ctx, &result.node) {
 			return nil, nil, nil, false
 		}
-		chain.add(result.node, isSink, edgeKinds[i], kg)
+		chain.add(ctx.Child(flowNode), result.node, isSink, edgeKinds[i], kg)
 	}
 	return chain.nodes, chain.edges, chain.members, true
 }
@@ -4489,12 +4496,13 @@ type routeChain struct {
 // add wires the output of c to node over an edge of kind, through a node that converts
 // its value when node is a sink in another unit, and makes node the end of c.
 func (c *routeChain) add(
+	ctx acontext.Context[parser.IFlowNodeContext],
 	node nodeResult,
 	isSink bool,
 	kind ir.EdgeKind,
 	kg *keyGenerator,
 ) {
-	if scale, ok := sinkScale(c.outputType, node, isSink, kg); ok {
+	if scale, ok := sinkScale(ctx, c.outputType, node, isSink, kg); ok {
 		c.connect(scale.input, kind)
 		c.nodes = append(c.nodes, scale.node)
 		c.output = scale.output

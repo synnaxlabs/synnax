@@ -670,6 +670,9 @@ func checkFlowSink(
 	}
 	if converts {
 		check = atypes.CheckConverted
+		// The lowering converts from this type. The type of a generic block's own node
+		// is not known until every node has a type.
+		ctx.TypeMap[ctx.AST] = source.Unwrap()
 	}
 	if err := check(
 		ctx.Constraints,

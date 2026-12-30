@@ -311,18 +311,20 @@ var _ = Describe("Units on screens", func() {
 				Exec(ctx, node.DB)).To(Succeed())
 			return stored.Base()
 		}
-		program := func() []byte {
+		// hash is the one that marks a running automation as out of date.
+		hash := func() string {
 			GinkgoHelper()
-			return MustSucceed(l.Arc.CompileProgram(ctx, a.Base().Key)).Program.WASM
+			compiled := MustSucceed(l.Arc.CompileProgram(ctx, a.Base().Key))
+			return MustSucceed(arc.HashProgram(*compiled.Program))
 		}
 		// The Core stores the channels that a program reads a moment after a save.
 		Eventually(func() []channel.Key { return automation().Reads }).
 			WithTimeout(10 * time.Second).
 			Should(ConsistOf(key))
-		before := program()
+		before := hash()
 		Expect(dispatch(ctx, label("K"))).To(Succeed())
 		Expect(automation().Units).To(Equal(ignored))
-		Expect(program()).To(Equal(before))
+		Expect(hash()).To(Equal(before))
 		Expect(l.Calculation.NewRetrieve().
 			Where(calculation.MatchKeys(calc.Key)).
 			Entry(&calc).

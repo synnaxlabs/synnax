@@ -70,7 +70,7 @@ var _ = Describe("Units of channels", func() {
 		Entry("an average into a unit that converts",
 			"import math\np_psi -> math.avg() -> out_bar"),
 		Entry("a plain write in a function that converts",
-			"func f(v f64 psi) { out_bar = v }\np_psi -> f()"),
+			"func f(v f64 psi) { out_bar = v }\np_psi -> f(v=p_psi)"),
 		Entry("an average into no unit", "import math\np_psi -> math.avg() -> out"),
 		Entry(
 			"an average into the same unit",
@@ -95,7 +95,7 @@ var _ = Describe("Units of channels", func() {
 			"import math\np_psi -> math.avg() -> temp_k",
 			"cannot write psi to 'temp_k' (K)"),
 		Entry("a plain write in a function that does not convert",
-			"func f(v f64 psi) { temp_k = v }\np_psi -> f()",
+			"func f(v f64 psi) { temp_k = v }\np_psi -> f(v=p_psi)",
 			"cannot write psi to 'temp_k' (K)"),
 		Entry("a unit that does not convert", "temp > temp_k -> out_bool",
 			"incompatible units: °C vs K"),

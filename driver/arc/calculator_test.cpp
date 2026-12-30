@@ -1764,9 +1764,11 @@ TEST(CalculatorJoinTest, LeavesOutLiveSamplesInAUnitThatDoesNotConvert) {
     for (size_t i = 0; i < frame.size(); i++)
         if (frame.channels->at(i) == JOINED) EXPECT_EQ(frame.series->at(i).unit_key, 1);
     EXPECT_EQ(joined_of(compute(300, 2, 0)), std::vector<double>{7});
-    ASSERT_EQ(heard->missing.size(), 1U);
+    // The first compute sends that nothing is wrong.
+    ASSERT_EQ(heard->missing.size(), 2U);
+    EXPECT_TRUE(heard->missing[0].empty());
     EXPECT_EQ(
-        heard->missing[0],
+        heard->missing[1],
         (common::Warning{
             "Skipped samples of a channel",
             "joined left out samples of the channel b (" + std::to_string(B) +
