@@ -113,7 +113,7 @@ describe("License.Guard", () => {
     });
     expect(Session.Core.selectSelected(store.getState())?.key).toBe("LOCAL");
     fireEvent.click(findButton("Log out"));
-    expect(Session.Core.selectSelected(store.getState())?.key).toBeUndefined();
+    expect(store.getState().core.selected).toBeUndefined();
   });
 
   it("should enable activation only once a license key is entered", async () => {

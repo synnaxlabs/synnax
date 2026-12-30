@@ -584,7 +584,7 @@ describe("auth guard", () => {
       );
       const { cores } = store.getState()[Session.Core.SLICE_NAME];
       expect(cores[CORE_KEY]).toEqual(changed);
-      expect(Session.Core.selectSelected(store.getState())?.key).toBeUndefined();
+      expect(store.getState().core.selected).toBeUndefined();
     });
 
     it("should explain a refused code and open no session", async () => {
@@ -600,7 +600,7 @@ describe("auth guard", () => {
           }),
         ),
       );
-      expect(Session.Core.selectSelected(store.getState())?.key).toBeUndefined();
+      expect(store.getState().core.selected).toBeUndefined();
       const record = store.getState()[Session.Core.SLICE_NAME].cores[CORE_KEY];
       expect(record.token).toBeUndefined();
     });

@@ -330,9 +330,7 @@ describe("Core.Badge", () => {
     expect(Session.Core.selectSelected(store.getState())?.key).toBe(CORE_KEY);
     clickAccountBadge(container);
     fireEvent.click(await screen.findByText("Log out"));
-    await waitFor(() =>
-      expect(Session.Core.selectSelected(store.getState())?.key).toBeUndefined(),
-    );
+    await waitFor(() => expect(store.getState().core.selected).toBeUndefined());
   });
 
   it("should end the session from Disconnect", async () => {
@@ -342,8 +340,6 @@ describe("Core.Badge", () => {
     });
     clickCoreBadge(container);
     fireEvent.click(await screen.findByText("Disconnect"));
-    await waitFor(() =>
-      expect(Session.Core.selectSelected(store.getState())?.key).toBeUndefined(),
-    );
+    await waitFor(() => expect(store.getState().core.selected).toBeUndefined());
   });
 });
