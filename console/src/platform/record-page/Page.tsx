@@ -28,6 +28,16 @@ export interface PageProps {
   children: ReactNode;
 }
 
+// Only a crumb names another record. A list item, whose id is its own key, is a part of
+// the page.
+const keysOf = (
+  { keys, target }: Menu.ContextMenuMenuProps,
+  pageKey: string,
+): string[] =>
+  target == null || target.id === "" || target.dataset.menuKey != null
+    ? keys
+    : [pageKey];
+
 /** The page of one record: a header, then its sections, in one scrolling column. */
 export const Page = ({ itemKey, menu, children }: PageProps): ReactElement => {
   const menuProps = Menu.useContextMenu();
@@ -37,7 +47,10 @@ export const Page = ({ itemKey, menu, children }: PageProps): ReactElement => {
       menuProps.open(e);
   };
   return (
-    <Menu.ContextMenu menu={menu} {...menuProps}>
+    <Menu.ContextMenu
+      menu={(props) => menu({ ...props, keys: keysOf(props, itemKey) })}
+      {...menuProps}
+    >
       <div
         className={CSS.cls(CSS.BE("record-page", "scroll"), Menu.CONTEXT_TARGET)}
         data-menu-key={itemKey}

@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { sideGaps } from "@synnaxlabs/lyra/styletest";
 import { fireEvent, render, screen } from "@testing-library/react";
@@ -92,6 +93,31 @@ describe("RecordPage.Page", () => {
     expect(screen.queryByRole("menuitem")).toBeNull();
     fireEvent.contextMenu(screen.getByText("Content"));
     expect(screen.getByRole("menuitem").textContent).toBe("Copy record");
+  });
+
+  it.each([
+    { on: "a list item of the page", text: "Upload", copies: "Copy record" },
+    { on: "a parent", text: "Campaign", copies: "Copy parent" },
+    { on: "another record", text: "Task", copies: "Copy " },
+  ])("should copy the right record on a right click on $on", ({ text, copies }) => {
+    render(
+      <RecordPage.Page
+        itemKey="record"
+        menu={({ keys }) => (
+          <Menu.Menu>
+            <Menu.Item itemKey="copy">Copy {keys.join()}</Menu.Item>
+          </Menu.Menu>
+        )}
+      >
+        <RecordPage.Crumb itemKey="parent" onClick={() => {}}>
+          Campaign
+        </RecordPage.Crumb>
+        <List.Item<string> itemKey="upload">Upload</List.Item>
+        <p className={Menu.CONTEXT_TARGET}>Task</p>
+      </RecordPage.Page>,
+    );
+    fireEvent.contextMenu(screen.getByText(text));
+    expect(screen.getByRole("menuitem").textContent).toBe(copies);
   });
 });
 
