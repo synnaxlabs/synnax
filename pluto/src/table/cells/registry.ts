@@ -233,9 +233,10 @@ export const isEmpty = (config: Config): boolean =>
 
 /**
  * @returns the config of a cell after a change to another variant. A field that both
- * variants have keeps its value. The channel that a readout shows and the channel that
- * reports the state of a control carry over to each other. No channel that a cell only
- * reads becomes one that it sends commands to.
+ * variants have keeps its value, but a cell on the text style that its variant starts
+ * with moves to the one that the new variant starts with. The channel that a readout
+ * shows and the channel that reports the state of a control carry over to each other.
+ * No channel that a cell only reads becomes one that it sends commands to.
  */
 export const changeConfig = <V extends Variant>(
   config: Config,
@@ -244,6 +245,8 @@ export const changeConfig = <V extends Variant>(
   const from: record.Unknown = { ...config };
   if ("channel" in config) from.stateChannel = config.channel;
   if ("stateChannel" in config) from.channel = config.stateChannel;
+  const start: record.Unknown = { ...defaultConfig(config.variant) };
+  if (deep.equal(from.textStyle, start.textStyle)) delete from.textStyle;
   return deep.overrideValidItems(
     defaultConfig(variant),
     from,

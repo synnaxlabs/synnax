@@ -62,6 +62,8 @@ export const useCurrent = Scope.bindHook(createSelector((t) => t));
 
 export const useName = Scope.bindHook(createSelector(({ name }) => name));
 
+export const useProject = Scope.bindHook(createSelector(({ project }) => project));
+
 // Value equality keeps the layout's reference stable across edits that change only a
 // cell config.
 export const useRows = Scope.bindHook(createSelector(layoutOf, deep.equal));
@@ -96,6 +98,7 @@ const copySourcesIn = (
   { rows }: table.Table,
   { selected }: Omit<CopyParams, "key">,
 ): CopySources => {
+  if (selected.length === 0) return { drawn: [], reads: [] };
   const keys = new Set(selected);
   const isAllDrawn = isWhole(rows);
   const drawn: string[] = [];
