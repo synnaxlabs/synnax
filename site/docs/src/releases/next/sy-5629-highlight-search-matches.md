@@ -2,5 +2,5 @@
 section: minor
 ---
 
-- A log now highlights each match of your search in the channel names and values, also
-  when it shows all lines.
+- A log now highlights each match of your search in the lines, also when **Show only
+  matching lines** is off.

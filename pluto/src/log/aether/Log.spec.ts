@@ -1000,7 +1000,7 @@ describe("log/aether/Log", () => {
         { x: 0, y: 0 },
         { width: PADDING * 2 + 6 + 10 * CHAR, height: 500 },
       );
-      const drawn = highlights("aaaaaaaabbbbcc", { text: "bbbb" }, BARE, region);
+      const drawn = highlights("11111111222233", { text: "2222" }, BARE, region);
       expect(drawn.map(({ column, columns }) => [column, columns])).toEqual([
         [8, 2],
         [0, 2],
