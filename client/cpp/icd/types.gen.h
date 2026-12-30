@@ -1663,14 +1663,14 @@ struct ICD {
     Key key;
     /// @brief name is a human-readable name for the ICD.
     ::synnax::resource::Name name;
+    /// @brief messages are the messages the ICD holds.
+    std::vector<Message> messages = {};
     /// @brief framing is how a byte stream splits into the ICD's messages, or absent
     /// when each message arrives whole.
     std::optional<Framing> framing;
     /// @brief uses are the tasks that use the ICD and that the caller can read, filled
     /// only when a retrieve request asks for them.
     std::optional<std::vector<::synnax::resource::ID>> uses;
-    /// @brief messages are the messages the ICD holds.
-    std::vector<Message> messages = {};
 
     static ICD parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

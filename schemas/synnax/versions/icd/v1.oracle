@@ -588,10 +588,6 @@ Framing union on type {
 }
 
 ICD struct extends v0.ICD {
-    name    resource.Name  {
-        @doc value           "is a human-readable name for the ICD."
-        @validate min_length 1
-    }
     framing Framing?       {
         @doc value """
             is how a byte stream splits into the ICD's messages, or absent when each
@@ -607,6 +603,10 @@ ICD struct extends v0.ICD {
     }
     project project.Key?   {
         @doc value "is the project that holds the ICD. Absent when global."
+    }
+    name    resource.Name  {
+        @doc value           "is a human-readable name for the ICD."
+        @validate min_length 1
     }
 
     @go imex hand

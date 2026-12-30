@@ -204,16 +204,16 @@ inline ICD ICD::parse(x::json::Parser parser) {
     ICD result{
         .key = parser.field<Key>("key", x::uuid::create()),
         .name = parser.field<::synnax::resource::Name>("name"),
+        .messages = parser.field<std::vector<Message>>(
+            "messages",
+            std::vector<Message>{}
+        ),
         .framing = parser.has("framing") &&
                            !parser.field<x::json::json>("framing").is_null()
                      ? std::optional<Framing>(parse_framing(parser.child("framing")))
                      : std::nullopt,
         .uses = parser.field<std::optional<std::vector<::synnax::resource::ID>>>(
             "uses"
-        ),
-        .messages = parser.field<std::vector<Message>>(
-            "messages",
-            std::vector<Message>{}
         ),
     };
     if (!parser.field_has_err("name") && result.name.empty())
@@ -225,10 +225,10 @@ inline x::json::json ICD::to_json() const {
     x::json::json j = x::json::json::object();
     j["key"] = this->key.to_json();
     j["name"] = this->name;
+    j["messages"] = x::json::to_array(this->messages);
     if (this->framing.has_value())
         j["framing"] = ::synnax::icd::to_json(*this->framing);
     if (this->uses.has_value()) j["uses"] = x::json::to_array(*this->uses);
-    j["messages"] = x::json::to_array(this->messages);
     return j;
 }
 

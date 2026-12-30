@@ -260,63 +260,63 @@ var _ = Describe("Codec", func() {
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("fully populated", v1.ICD{
-				Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Name:    "test_2",
-				Framing: new(v1.Framing{Variant: v1.DelimitedFraming{Delimiter: "test_4"}}),
-				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"))),
+				Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				Name: "test_2",
 				Messages: []v1.Message{
 					{
-						Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"),
-						Name: "test_8",
+						Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
+						Name: "test_5",
 						Payload: v1.Payload{Variant: v1.BinaryPayload{
-							Length: new(uint16(11)),
+							Length: new(uint16(8)),
 							Identifier: new(v1.Identifier{Variant: v1.CANIdentifier{
-								ID:              13,
-								Extended:        true,
-								Fd:              false,
-								BitrateSwitched: true,
-								Mask:            new(uint32(17)),
+								ID:              10,
+								Extended:        false,
+								Fd:              true,
+								BitrateSwitched: false,
+								Mask:            new(uint32(14)),
 								Transport:       v1.Transport{Variant: v1.FrameTransport{}},
 							}}),
 							Fields: []v1.BinaryField{
 								{Variant: v1.FloatBinaryField{
 									BinaryBaseField: fullyPopulatedBinaryBaseField,
-									Default:         new(payload.Float(19.5)),
+									Default:         new(payload.Float(16.5)),
 								}},
 							},
 						}},
-						CycleTime: new(telem.TimeSpan(21)),
-						Replies:   []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567815")},
-						ReplyTime: new(telem.TimeSpan(23)),
+						CycleTime: new(telem.TimeSpan(18)),
+						Replies:   []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567812")},
+						ReplyTime: new(telem.TimeSpan(20)),
 						HTTP: new(v1.HTTPRequest{
 							Method: http.Method("GET"),
-							Path:   "test_25",
+							Path:   "test_22",
 							Parameters: []v1.HTTPParameter{
 								{
-									Key:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781b"),
-									Name:     "test_28",
+									Key:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567818"),
+									Name:     "test_25",
 									Location: v1.HTTPParameterLocation("header"),
-									Default:  new(string("test_30")),
+									Default:  new(string("test_27")),
 								},
 							},
-							Idempotent: true,
+							Idempotent: false,
 						}),
 					},
 				},
+				Framing: new(v1.Framing{Variant: v1.DelimitedFraming{Delimiter: "test_30"}}),
+				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781f"))),
 			}),
 			Entry("zero values", v1.ICD{
 				Key:      uuid.Nil(),
 				Name:     "",
+				Messages: []v1.Message{},
 				Framing:  nil,
 				Project:  nil,
-				Messages: []v1.Message{},
 			}),
 			Entry("empty collections", v1.ICD{
 				Key:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 				Name:     "test_2",
-				Framing:  new(v1.Framing{Variant: v1.DelimitedFraming{Delimiter: "test_4"}}),
-				Project:  new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"))),
 				Messages: []v1.Message{},
+				Framing:  new(v1.Framing{Variant: v1.DelimitedFraming{Delimiter: "test_5"}}),
+				Project:  new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
 			}),
 		)
 		It("should keep the stored name", func() {
@@ -1003,49 +1003,49 @@ func BenchmarkEncodeDecodeHTTPRequest(b *testing.B) {
 
 func BenchmarkEncodeDecodeICD(b *testing.B) {
 	seed := v1.ICD{
-		Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-		Name:    "test_2",
-		Framing: new(v1.Framing{Variant: v1.DelimitedFraming{Delimiter: "test_4"}}),
-		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"))),
+		Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+		Name: "test_2",
 		Messages: []v1.Message{
 			{
-				Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"),
-				Name: "test_8",
+				Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
+				Name: "test_5",
 				Payload: v1.Payload{Variant: v1.BinaryPayload{
-					Length: new(uint16(11)),
+					Length: new(uint16(8)),
 					Identifier: new(v1.Identifier{Variant: v1.CANIdentifier{
-						ID:              13,
-						Extended:        true,
-						Fd:              false,
-						BitrateSwitched: true,
-						Mask:            new(uint32(17)),
+						ID:              10,
+						Extended:        false,
+						Fd:              true,
+						BitrateSwitched: false,
+						Mask:            new(uint32(14)),
 						Transport:       v1.Transport{Variant: v1.FrameTransport{}},
 					}}),
 					Fields: []v1.BinaryField{
 						{Variant: v1.FloatBinaryField{
 							BinaryBaseField: fullyPopulatedBinaryBaseField,
-							Default:         new(payload.Float(19.5)),
+							Default:         new(payload.Float(16.5)),
 						}},
 					},
 				}},
-				CycleTime: new(telem.TimeSpan(21)),
-				Replies:   []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567815")},
-				ReplyTime: new(telem.TimeSpan(23)),
+				CycleTime: new(telem.TimeSpan(18)),
+				Replies:   []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567812")},
+				ReplyTime: new(telem.TimeSpan(20)),
 				HTTP: new(v1.HTTPRequest{
 					Method: http.Method("GET"),
-					Path:   "test_25",
+					Path:   "test_22",
 					Parameters: []v1.HTTPParameter{
 						{
-							Key:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781b"),
-							Name:     "test_28",
+							Key:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567818"),
+							Name:     "test_25",
 							Location: v1.HTTPParameterLocation("header"),
-							Default:  new(string("test_30")),
+							Default:  new(string("test_27")),
 						},
 					},
-					Idempotent: true,
+					Idempotent: false,
 				}),
 			},
 		},
+		Framing: new(v1.Framing{Variant: v1.DelimitedFraming{Delimiter: "test_30"}}),
+		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781f"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -1856,49 +1856,49 @@ func FuzzDecodeHTTPRequest(f *testing.F) {
 func FuzzDecodeICD(f *testing.F) {
 	{
 		seed := v1.ICD{
-			Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Name:    "test_2",
-			Framing: new(v1.Framing{Variant: v1.DelimitedFraming{Delimiter: "test_4"}}),
-			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"))),
+			Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			Name: "test_2",
 			Messages: []v1.Message{
 				{
-					Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"),
-					Name: "test_8",
+					Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
+					Name: "test_5",
 					Payload: v1.Payload{Variant: v1.BinaryPayload{
-						Length: new(uint16(11)),
+						Length: new(uint16(8)),
 						Identifier: new(v1.Identifier{Variant: v1.CANIdentifier{
-							ID:              13,
-							Extended:        true,
-							Fd:              false,
-							BitrateSwitched: true,
-							Mask:            new(uint32(17)),
+							ID:              10,
+							Extended:        false,
+							Fd:              true,
+							BitrateSwitched: false,
+							Mask:            new(uint32(14)),
 							Transport:       v1.Transport{Variant: v1.FrameTransport{}},
 						}}),
 						Fields: []v1.BinaryField{
 							{Variant: v1.FloatBinaryField{
 								BinaryBaseField: fullyPopulatedBinaryBaseField,
-								Default:         new(payload.Float(19.5)),
+								Default:         new(payload.Float(16.5)),
 							}},
 						},
 					}},
-					CycleTime: new(telem.TimeSpan(21)),
-					Replies:   []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567815")},
-					ReplyTime: new(telem.TimeSpan(23)),
+					CycleTime: new(telem.TimeSpan(18)),
+					Replies:   []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567812")},
+					ReplyTime: new(telem.TimeSpan(20)),
 					HTTP: new(v1.HTTPRequest{
 						Method: http.Method("GET"),
-						Path:   "test_25",
+						Path:   "test_22",
 						Parameters: []v1.HTTPParameter{
 							{
-								Key:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781b"),
-								Name:     "test_28",
+								Key:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567818"),
+								Name:     "test_25",
 								Location: v1.HTTPParameterLocation("header"),
-								Default:  new(string("test_30")),
+								Default:  new(string("test_27")),
 							},
 						},
-						Idempotent: true,
+						Idempotent: false,
 					}),
 				},
 			},
+			Framing: new(v1.Framing{Variant: v1.DelimitedFraming{Delimiter: "test_30"}}),
+			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781f"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1910,9 +1910,9 @@ func FuzzDecodeICD(f *testing.F) {
 		seed := v1.ICD{
 			Key:      uuid.Nil(),
 			Name:     "",
+			Messages: []v1.Message{},
 			Framing:  nil,
 			Project:  nil,
-			Messages: []v1.Message{},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1924,9 +1924,9 @@ func FuzzDecodeICD(f *testing.F) {
 		seed := v1.ICD{
 			Key:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 			Name:     "test_2",
-			Framing:  new(v1.Framing{Variant: v1.DelimitedFraming{Delimiter: "test_4"}}),
-			Project:  new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"))),
 			Messages: []v1.Message{},
+			Framing:  new(v1.Framing{Variant: v1.DelimitedFraming{Delimiter: "test_5"}}),
+			Project:  new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

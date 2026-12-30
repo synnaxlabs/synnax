@@ -36,13 +36,13 @@ type Enumeration struct {
 	Key Key `json:"key" msgpack:"key"`
 	// Name is the name of the enumeration.
 	Name resource.Name `json:"name" msgpack:"name"`
-	// Project is the project that holds the enumeration. Absent when global.
-	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 	// Entries are the states of the enumeration.
 	Entries []Entry `json:"entries" msgpack:"entries"`
 	// Uses are the resources that use the enumeration and that the caller can read,
 	// filled only when a retrieve request asks for them.
 	Uses []resource.ID `json:"uses,omitzero" msgpack:"uses,omitempty"`
+	// Project is the project that holds the enumeration. Absent when global.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
