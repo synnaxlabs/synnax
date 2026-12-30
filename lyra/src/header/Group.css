@@ -61,6 +61,7 @@
     z-index: 2;
 }
 
+/* Margins fit the caret to its column, so it keeps its one size in any column. */
 .lyra-header-group > .lyra-header-group__caret {
-    width: var(--pluto-header-group-caret-width);
+    margin-inline: calc((var(--pluto-header-group-caret-width) - 2.5rem) / 2);
 }

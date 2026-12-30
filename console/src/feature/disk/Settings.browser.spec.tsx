@@ -47,8 +47,11 @@ import { Modals } from "@/platform/modals";
 import { findButton } from "@/platform/modals/testutil";
 import { createTestSavedData } from "@/platform/saved-data/testutil";
 import {
+  centerOf,
   createConsoleWrapper,
   getBySelector,
+  getCaret,
+  guideLineOf,
   openContextMenu,
   queryIcon,
   readMenuLabels,
@@ -322,6 +325,15 @@ describe("Disk.Settings", () => {
     expect(cellsOf(more)).toEqual(["9 more", "720 B"]);
     await press("9 more");
     await waitFor(() => expect(namesOf()).toHaveLength(1 + 21));
+  });
+
+  it("should draw a guide line under the caret of an open folder", async () => {
+    const folder = await createFolder();
+    const [ch] = await createWrittenTogether([[folder.key, 1]]);
+    await renderDisk(await createReader([ch]));
+    const caret = centerOf(getCaret(await findLine(folder.name)));
+    await press(folder.name);
+    expect(Math.abs(guideLineOf(await findLine(ch.name)) - caret)).toBeLessThan(1);
   });
 
   it("should show the rule that applies, and follow each change to it", async () => {

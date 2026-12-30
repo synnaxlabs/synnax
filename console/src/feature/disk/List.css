@@ -12,6 +12,7 @@
 .console-disk-list__line {
     --pluto-tree-rules-step: 3rem;
     --pluto-tree-rules-center: 1.25rem;
+    --pluto-tree-rules-left: 3rem;
 
     position: relative;
     display: grid;
@@ -19,7 +20,7 @@
     align-items: center;
     gap: 4rem;
     height: 6rem;
-    padding: 0 2rem 0 3rem;
+    padding: 0 2rem 0 var(--pluto-tree-rules-left);
 
     /* The name keeps its room. The number of channels goes first, then the bar. */
     @container page-card (width < 110rem) {

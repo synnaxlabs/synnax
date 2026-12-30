@@ -118,7 +118,13 @@ const Section = ({ title, count, children }: SectionProps): ReactElement => {
       className={CSS.BE("used-by", "section")}
     >
       {title != null && (
-        <Header.Group size="small" level="small" open={open} onOpenChange={setOpen}>
+        <Header.Group
+          size="small"
+          level="small"
+          open={open}
+          onOpenChange={setOpen}
+          className={CSS.BE("used-by", "heading")}
+        >
           {title}
           <Text.Text level="tiny" color={9} className={CSS.BE("used-by", "count")}>
             {count}

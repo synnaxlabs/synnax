@@ -46,6 +46,7 @@
 
         &.lyra--margin {
             --pluto-tree-rules-left: calc(-1 * var(--pluto-tree-item-offset));
+
             /* The margin leaves the item the 2rem of padding of a button. */
             --pluto-tree-rules-center: 4.25rem;
 
