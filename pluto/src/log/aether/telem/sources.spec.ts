@@ -1969,7 +1969,7 @@ describe("StreamMultiChannelLog", () => {
           return await core.readLatestTimed(keys, count, tr);
         },
       });
-      const statuses: cstatus.Crude[] = [];
+      const statuses: status.Crude[] = [];
       const log = open(
         core,
         client,
