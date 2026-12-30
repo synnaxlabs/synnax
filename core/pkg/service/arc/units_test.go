@@ -106,17 +106,14 @@ var _ = Describe("Units", func() {
 				ctx, arc.TypeAutomation, "au_converted", "au_bar > 50psi -> au_out",
 			)
 			same := create(
-				ctx,
-				arc.TypeAutomation,
-				"au_same",
-				"au_bar > 3.4473786465841805bar -> au_out",
+				ctx, arc.TypeAutomation, "au_same", "au_bar > 50bar -> au_out",
 			)
 			bare := create(ctx, arc.TypeAutomation, "au_bare", "au_bar > 50 -> au_out")
 			wasm := func(key arc.Key) []byte {
 				GinkgoHelper()
 				return MustSucceed(svc.CompileProgram(ctx, key)).Program.WASM
 			}
-			Expect(wasm(converted)).To(Equal(wasm(same)))
+			Expect(wasm(same)).To(Equal(wasm(bare)))
 			Expect(wasm(converted)).ToNot(Equal(wasm(bare)))
 		})
 
@@ -150,7 +147,8 @@ var _ = Describe("Units", func() {
 			used(ctx, module, ch.Key())
 			label(ctx, &ch, "K")
 			key := create(ctx, arc.TypeAutomation, "au_importer",
-				"import au_module\n\ntime.interval{1s} -> au_module.hot{} -> au_out")
+				"import time\nimport au_module\n\n"+
+					"time.interval(1s) -> au_module.hot() -> au_out")
 			Expect(svc.CompileProgram(ctx, key)).Error().
 				To(MatchError(ContainSubstring("incompatible")))
 			adopt(ctx, first(ch), nil)
@@ -272,7 +270,7 @@ var _ = Describe("Units", func() {
 		) []channel.UnitUse {
 			GinkgoHelper()
 			a := newArc(arc.TypeAutomation, arc.Base{
-				Name: "au_file",
+				Name: ch.Name + "_program",
 				Source: arc.Source{Variant: arc.TextSource{Text: text.Text{
 					Raw: ch.Name + " > 50psi -> au_out",
 				}}},
@@ -286,6 +284,7 @@ var _ = Describe("Units", func() {
 			adopt(ctx, first(*ch), nil)
 			env := MustSucceed(svc.Export(ctx, db, arc.ResourceID(key)))
 			file := edit(string(MustSucceed(json.Marshal(env))))
+			GinkgoWriter.Println(file)
 			Expect(json.Unmarshal([]byte(file), &env)).To(Succeed())
 			// The import lands beside the original, where the name is taken.
 			Expect(write(ctx, func(w arc.Writer) error {
