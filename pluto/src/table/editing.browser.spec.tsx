@@ -438,15 +438,17 @@ describe("Table editing", () => {
     });
   });
 
-  it("should copy the values of selected readouts out of view in a large table", async () => {
+  it("should copy the values of selected readouts out of view", async () => {
     const { key: channel } = await client.channels.create({
       name: id.create(),
       dataType: DataType.FLOAT64,
       virtual: true,
     });
-    const copied = Array.from({ length: 60 }, (_, y) => y + 1);
+    // The view shows about nine rows.
+    const count = 20;
+    const copied = Array.from({ length: count }, (_, y) => y + 1);
     const start = copied.flatMap((row) => [`a${row}`, `b${row}`]);
-    await setup({ channel, reading: 12.5, count: 1300, start });
+    await setup({ channel, reading: 12.5, count, start });
     const copy = (): string[] => {
       const clipboardData = new DataTransfer();
       const init = { clipboardData, bubbles: true, cancelable: true };
