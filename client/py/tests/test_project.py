@@ -19,7 +19,7 @@ import freighter
 import synnax as sy
 from freighter import http as freighter_http
 from synnax import project
-from synnax.exceptions import NotFoundError
+from synnax.exceptions import NotFoundError, ValidationError
 from x import filter
 from x.testutil import assert_eventually, untyped
 
@@ -149,6 +149,17 @@ class TestProject:
         retrieve = untyped(client.projects.retrieve)
         with pytest.raises(pydantic.ValidationError, match="author"):
             retrieve(author=uuid4())
+
+    def test_look_up_key_of_project(self, client: sy.Synnax) -> None:
+        """Should return the key of the project."""
+        p = client.projects.create(name=f"Lookup {uuid4()}")
+        assert project.look_up_key(client._transport.unary, p) == p.key
+
+    def test_look_up_key_refuses_project_with_no_key(self, client: sy.Synnax) -> None:
+        """Should refuse a project with no key."""
+        p = client.projects.create(name=f"Lookup {uuid4()}")
+        with pytest.raises(ValidationError):
+            project.look_up_key(client._transport.unary, project.Project(name=p.name))
 
     def test_delete(self, client: sy.Synnax) -> None:
         """Should delete a project."""

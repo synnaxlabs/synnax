@@ -11,7 +11,7 @@ from typing import TypeAlias
 from uuid import UUID
 
 from freighter import UnaryClient
-from synnax.exceptions import NotFoundError
+from synnax.exceptions import NotFoundError, ValidationError
 from synnax.project.types_gen import (
     Key,
     Project,
@@ -40,9 +40,13 @@ def look_up_key(client: UnaryClient, project: Lookup) -> Key:
     project has it.
 
     :param project: The key or the name of the project, or the project.
+    :raises ValidationError: If the project has no key.
     :raises NotFoundError: If no project has the name.
     """
     if isinstance(project, Project):
+        # The key has a random default, so a project made with no key names no project.
+        if "key" not in project.model_fields_set:
+            raise ValidationError("project has no key")
         return project.key
     if not isinstance(project, str):
         return project
