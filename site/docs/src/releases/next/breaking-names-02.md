@@ -3,7 +3,7 @@ section: breaking
 topic: Names
 ---
 
-- The name of a label, group, project, schematic, symbol, line plot, log, table, video,
+- The name of a label, folder, project, schematic, symbol, line plot, log, table, video,
   panel, task, Arc, color, enumeration, ICD, role, policy, secret, certificate, range,
   rack, user, view, API key, scale, or device can no longer be blank, or start or end
   with a space. When the Core first starts on this version, it removes such spaces from
