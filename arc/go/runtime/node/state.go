@@ -483,8 +483,7 @@ func (s *State) InputFresh(i int) bool {
 
 // LastChanged returns the series of the most-recently-changed input and marks every
 // input consumed, so an older write never follows a newer one. ok is false when no
-// input
-// has new data.
+// input has new data.
 func (s *State) LastChanged() (telem.Series, bool) {
 	var best *input
 	for i := range s.inputs {
