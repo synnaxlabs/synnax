@@ -118,17 +118,23 @@ describe("Ranger.Select", () => {
     const name = option.getByText(rng.name);
     const time = option.getByText(/^Dec 30, 2020 18:00:00/);
     const boxOf = (l: Locator): DOMRect => l.element().getBoundingClientRect();
+    // The part of the name in view: its segment fades out the rest.
+    const nameBox = (): DOMRect => {
+      const segment = name.element().closest(".lyra-breadcrumb__segment");
+      if (segment == null) throw new Error("the name has no segment");
+      return segment.getBoundingClientRect();
+    };
     const shown = (): number =>
       labels.filter((l) => option.getByText(l.name).element().checkVisibility()).length;
     const settled = async (labelsShown: number): Promise<void> => {
       await expect.poll(shown).toBe(labelsShown);
-      expect(boxOf(name).right).toBeLessThan(boxOf(time).left);
+      expect(nameBox().right).toBeLessThan(boxOf(time).left);
       expect(boxOf(time).right).toBeLessThan(boxOf(option).right);
     };
 
     await expect.element(option.getByText(labels[1].name)).toBeInTheDocument();
     await settled(2);
-    const [fullName, fullTime] = [boxOf(name), boxOf(time)];
+    const [fullName, fullTime] = [nameBox(), boxOf(time)];
 
     await page.viewport(620, 600);
     await settled(0);
@@ -136,13 +142,13 @@ describe("Ranger.Select", () => {
     expect(boxOf(time).left - (count?.getBoundingClientRect().right ?? 0)).toBeLessThan(
       boxOf(time).height * 2,
     );
-    expect(boxOf(name).width).toBeCloseTo(fullName.width);
+    expect(nameBox().width).toBeCloseTo(fullName.width);
     expect(boxOf(time).width).toBeCloseTo(fullTime.width);
 
     await page.viewport(420, 600);
-    await expect.poll(() => boxOf(name).width).toBeLessThan(fullName.width - 1);
+    await expect.poll(() => nameBox().width).toBeLessThan(fullName.width - 1);
     await settled(0);
-    expect(boxOf(name).width).toBeGreaterThan(0);
+    expect(nameBox().width).toBeGreaterThan(0);
     expect(boxOf(time).width).toBeCloseTo(fullTime.width);
     expect(boxOf(time).height).toBeCloseTo(fullTime.height);
   });

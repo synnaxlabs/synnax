@@ -412,9 +412,13 @@ describe("lineplot/toolbar/Data", () => {
       const time = await screen.findByText(/^Dec 30, 2020 18:00:00/);
       const option = time.closest<HTMLElement>("[role=option]");
       assertDefined(option);
-      const name = within(option).getByText(range.name).getBoundingClientRect();
+      // The segment of the name fades out the part that does not fit.
+      const segment = within(option).getByText(range.name).parentElement;
+      assertDefined(segment);
+      const name = segment.getBoundingClientRect();
       const box = time.getBoundingClientRect();
       expect(name.width).toBeGreaterThan(0);
+      expect(name.width).toBeLessThan(segment.scrollWidth);
       expect(name.right).toBeLessThan(box.left);
       expect(box.right).toBeLessThan(option.getBoundingClientRect().right);
       const line = parseFloat(getComputedStyle(time).lineHeight);
