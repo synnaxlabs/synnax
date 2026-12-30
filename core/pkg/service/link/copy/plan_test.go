@@ -498,7 +498,7 @@ var _ = Describe("Plan", func() {
 			Entries(&metrics).
 			Exec(ctx, here.DB)).To(Succeed())
 		// A calculation reads the two sizes, so they cannot move into a project.
-		moved := MustBeOk(lo.Find(metrics, func(ch channel.Channel) bool {
+		moved := MustBeOK(lo.Find(metrics, func(ch channel.Channel) bool {
 			return strings.HasSuffix(ch.Name, "_cpu_percentage")
 		}))
 		move := func(ctx context.Context, to *group.Key) {
