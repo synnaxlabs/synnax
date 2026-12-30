@@ -50,7 +50,7 @@ var _ = Describe("Batches of a channel with no clock", func() {
 		},
 		Entry("from a channel", "x -> out"),
 		Entry("through a function", `
-			func same(v f64) f64 {
+			func same() {v f64} f64 {
 				return v
 			}
 			x -> same() -> out`),
