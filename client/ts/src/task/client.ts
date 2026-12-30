@@ -48,11 +48,11 @@ import {
 } from "@/task/actions.gen";
 import {
   isStarting,
+  type MismatchFinder,
   type RackOf,
   type StartCall,
   StartHolds,
   type StatusOpener,
-  takesCommands,
 } from "@/task/hold";
 import {
   changedTasks,
@@ -336,7 +336,8 @@ export class Task<S extends PayloadSchemas = PayloadSchemas> {
    * @returns the key of the command.
    * @throws {StartSupersededError} if a newer command for the task replaced a start
    * before it was sent.
-   * @throws {Error} if the Driver did not start in time. The start is not sent then.
+   * @throws {Error} if the Driver of a start that waits did not start in time, or runs
+   * on another minor version than the Core. The start is not sent then.
    */
   async executeCommand(params: TaskExecuteCommandParams): Promise<string> {
     const command = { ...params, task: this.key, configHash: this.configHash };
@@ -347,8 +348,9 @@ export class Task<S extends PayloadSchemas = PayloadSchemas> {
   /**
    * Sends a command and waits for the reply of the task.
    * @throws once the timeout passes, or with the status of the rack once the Driver
-   * that runs the task goes down, or once the connection to the Core drops. When that
-   * Driver is starting, a start waits for it as in {@link executeCommand}, and any
+   * that runs the task goes down, or once that Driver runs on another minor version
+   * than the Core, or once the connection to the Core drops. When that Driver is
+   * starting, a start waits for it as in {@link executeCommand}, and any
    * other command throws the status of the rack and is not sent.
    */
   async executeCommandSync(
@@ -518,6 +520,8 @@ export interface ClientConfig {
   ) => Promise<channel.Payload[]>;
   /** Aborts once the client closes, which drops each start that waits for a Driver. */
   closing?: AbortSignal;
+  /** Finds a Driver on another minor than the Core. Without it, none is found. */
+  findMismatch?: MismatchFinder;
   /** Receives the keys of tasks whose config changed on the Core. */
   onConfigChange?: (tasks: ReadonlySet<Key>) => void;
 }
@@ -675,6 +679,7 @@ export class Client extends query.Retriever<
     this.holds = new StartHolds({
       openStatuses: this.openStatuses,
       retrieveOwned: this.retrieveOwned,
+      findMismatch: cfg.findMismatch ?? (async () => undefined),
       show: (task) => this.showHeldStart(task),
       isLive: () => cache.live,
       closing: cfg.closing,
@@ -1458,7 +1463,8 @@ export class Client extends query.Retriever<
    * @returns the key of the command.
    * @throws {StartSupersededError} if a newer command for the task replaced a start
    * before it was sent.
-   * @throws {Error} if the Driver did not start in time. The start is not sent then.
+   * @throws {Error} if the Driver of a start that waits did not start in time, or runs
+   * on another minor version than the Core. The start is not sent then.
    */
   async executeCommand(params: ExecuteCommandParams): Promise<string>;
 
@@ -1466,8 +1472,9 @@ export class Client extends query.Retriever<
    * Sends commands. While a Driver is starting, the starts of its tasks wait for it,
    * for at most five seconds from the call. The other commands do not wait.
    * @returns the key of each command, in the order of the commands.
-   * @throws once each command is sent or dropped, if a start was not sent. It throws a
-   * {@link StartSupersededError} only when that is the one reason.
+   * @throws once each command is sent or dropped, if a start was not sent, for a reason
+   * that the call with one command gives. It throws a {@link StartSupersededError} only
+   * when that is the one reason.
    */
   async executeCommand(params: ExecuteCommandsParams): Promise<string[]>;
 
@@ -1486,7 +1493,8 @@ export class Client extends query.Retriever<
    * Sends commands and waits for the reply of each task.
    * @returns the final status of each command, in the order of the commands.
    * @throws once the timeout passes, or with the status of a rack once the Driver
-   * that runs one of the tasks goes down, or once the connection to the Core drops.
+   * that runs one of the tasks goes down, or once such a Driver runs on another minor
+   * version than the Core, or once the connection to the Core drops.
    * While the Driver of a start is starting, every command waits for it, as in
    * {@link executeCommand}. When the Driver of any other command is starting, it throws
    * the status of the rack and sends nothing.
@@ -1498,8 +1506,9 @@ export class Client extends query.Retriever<
   /**
    * Sends a command and waits for the reply of the task.
    * @throws once the timeout passes, or with the status of the rack once the Driver
-   * that runs the task goes down, or once the connection to the Core drops. When that
-   * Driver is starting, a start waits for it as in {@link executeCommand}, and any
+   * that runs the task goes down, or once that Driver runs on another minor version
+   * than the Core, or once the connection to the Core drops. When that Driver is
+   * starting, a start waits for it as in {@link executeCommand}, and any
    * other command throws the status of the rack and is not sent.
    */
   async executeCommandSync<StatusData extends z.ZodType = z.ZodNever>(
@@ -1730,8 +1739,8 @@ const executeCommandsSync = async <StatusData extends z.ZodType = z.ZodNever>({
   // No reply would ever end the wait, and no timeout would start.
   if (commands.length === 0) return [];
   const rackKeys = racksOf(commands, rackOf);
-  const rackOwners = new Set(
-    rackKeys.map((r) => resource.idToString(rack.resourceID(r))),
+  const rackOwners = new Map(
+    rackKeys.map((r) => [resource.idToString(rack.resourceID(r)), r]),
   );
   const cmds = keyCommands(commands);
   const cmdKeys = cmds.map((c) => c.key);
@@ -1764,18 +1773,28 @@ const executeCommandsSync = async <StatusData extends z.ZodType = z.ZodNever>({
     timeOutAfter(finalTimeout);
   };
   const replies = new Map<string, Status<StatusData>>();
+  const checked = new Set<rack.Key>();
+  // The versions of the Driver and the Core do not change in one wait: a restart of
+  // the Driver sets a status that ends it, and one of the Core drops the connection.
+  const checkVersion = (key: rack.Key): void => {
+    if (checked.has(key)) return;
+    checked.add(key);
+    holds?.cfg.findMismatch(key).then((error) => {
+      if (error != null) reject(error);
+    }, reject);
+  };
   // Statuses for other tasks and racks arrive too. Rack details parse as task details,
   // so the owner tells a rack status apart.
   const onStatus = (decoded: unknown): void => {
     const rackRes = rack.statusZ.safeParse(decoded);
-    if (
-      rackRes.success &&
-      rackRes.data.owner != null &&
-      rackOwners.has(resource.idToString(rackRes.data.owner))
-    ) {
-      // A Driver that takes no commands never replies, so its rack's problem ends the
-      // wait. Most errors of a Driver that runs leave it able to reply.
-      if (!takesCommands(rackRes.data)) reject(status.toError(rackRes.data));
+    const owner = rackRes.data?.owner;
+    const rackKey =
+      owner == null ? undefined : rackOwners.get(resource.idToString(owner));
+    if (rackRes.success && rackKey != null) {
+      // A Driver that is down or on another minor runs no command, so it ends the wait.
+      // Most errors of a Driver that runs leave it able to reply.
+      if (rackRes.data.details.running) checkVersion(rackKey);
+      else reject(status.toError(rackRes.data));
       return;
     }
     const res = statusZ(statusDataZ).safeParse(decoded);

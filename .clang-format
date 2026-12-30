@@ -32,10 +32,10 @@ IncludeCategories:
     # external - Third-party libraries with quotes (from MODULE.bazel and vendor/)
     - Regex: '^"(absl|asio|benchmark|gmock|google|grpc(pp)?)/'
       Priority: 2
-    - Regex: '^"(gtest|libplctag|mbedtls|modbus|nlohmann|open62541|soem|vendor)/'
+    - Regex: '^"(gtest|libplctag|modbus|nlohmann|open62541|openssl|soem|vendor)/'
       Priority: 2
     # external - Third-party single-file and SDK headers with quotes
-    - Regex: '^"(httplib\.h|wasmtime\.hh|nisyscfg|LJM_|LabJackM)'
+    - Regex: '^"(httplib\.h|wasmtime(\.hh|/)|nisyscfg|LJM_|LabJackM)'
       Priority: 2
     # module - Synnax cross-component headers (x/cpp, client, freighter)
     - Regex: '^"(x/cpp|client|freighter)/'

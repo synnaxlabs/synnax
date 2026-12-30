@@ -239,6 +239,55 @@ describe("Problems", () => {
     expect(cause.textContent).toContain(unfed.name);
   });
 
+  describe("symbols with no channel", () => {
+    const createGauge = (key: string, y: number): schematic.Node =>
+      schematic.nodeZ.parse({
+        key,
+        name: key,
+        position: { x: 0, y },
+        config: PSchematic.Node.createConfig({ variant: "gauge" }),
+      });
+
+    const renderGauges = async (...nodes: schematic.Node[]): Promise<void> => {
+      await renderSchematic(Content, {
+        schematic: { nodes: [createGauge("PT-3", 200), ...nodes] },
+        additionalRegistry: STUB_REGISTRY,
+        sessionState: { editable: false },
+        visible: true,
+        connectionStatus: CONNECTED,
+      });
+    };
+
+    const findCountOf = async (name: string): Promise<HTMLElement> =>
+      await screen.findByRole("button", { name }, { timeout: 5000 });
+
+    it("should count in gray while no data is lost", async () => {
+      await renderGauges(createGauge("PT-4", 400));
+      const count = await findCountOf("1 data problem");
+      expect(count.classList).not.toContain("lyra--status-warning");
+      await userEvent.hover(count);
+      const line = await findLine("No channel set");
+      expect(within(line).getByText("2")).toBeTruthy();
+      expect(line.querySelector(".lyra--status-warning")).toBeNull();
+    });
+
+    it("should come after lost data, and leave the count yellow", async () => {
+      await renderGauges(
+        createGauge("PT-4", 400),
+        createReadout("PT-1", await createSensor(), 0),
+      );
+      const count = await findCountOf("2 data problems");
+      expect(count.classList).toContain("lyra--status-warning");
+      await userEvent.hover(count);
+      await findLine("No channel set");
+      const lines = within(queryDialog()!).getAllByRole("button");
+      expect(lines.map(({ textContent }) => textContent)).toEqual([
+        expect.stringContaining("No data yet"),
+        expect.stringContaining("No channel set"),
+      ]);
+    });
+  });
+
   it("should show no count while a person edits the schematic", async () => {
     await renderProblems(true);
     await new Promise((resolve) => setTimeout(resolve, 1500));

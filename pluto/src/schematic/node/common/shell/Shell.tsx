@@ -38,6 +38,8 @@ export interface ShellProps
   >;
   /** deleted is true when the Core deleted a channel of the symbol. */
   deleted?: boolean;
+  /** unset is true when the symbol needs a channel and has none. */
+  unset?: boolean;
   /** Where the label sits until a person moves it. */
   labelLocation?: location.Location;
   /** leading holds the items that come before the label on a side that has both. */
@@ -62,6 +64,7 @@ export const Shell = ({
   unmatched = NONE,
   unreadable = NONE,
   deleted = false,
+  unset = false,
   labelLocation = "top",
   leading,
   children,
@@ -75,8 +78,9 @@ export const Shell = ({
     unmatched,
     unreadable,
     deleted,
+    unset,
   });
-  const indicated = Problem.isShown(report);
+  const indicated = unset || Problem.isShown(report);
   Problem.useReport(nodeKey, indicated || deleted ? report : null);
   const named = report.name !== "";
   const inside = Places.isLabelInside(places, labelLocation, grid?.allowCenter);
