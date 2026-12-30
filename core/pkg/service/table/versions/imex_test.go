@@ -19,6 +19,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/table/versions"
 	"github.com/synnaxlabs/x/color"
+	"github.com/synnaxlabs/x/spatial"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -91,6 +92,10 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		Expect(txt.Value).To(Equal("Pressure"))
 		Expect(cell(t, "text").FillColor).To(Equal(fixed(1)))
 		Expect(txt.TextColor).To(BeNil())
+		Expect(cell(t, "text").Align).To(Equal(&spatial.LocationXY{
+			X: spatial.XCenterLocationRight, Y: spatial.YCenterLocationCenter,
+		}))
+		Expect(cell(t, "value").Align).To(BeNil())
 		value, ok := cell(t, "value").Config.Variant.(versions.ReadoutCellConfig)
 		Expect(ok).To(BeTrue())
 		Expect(cell(t, "value").FillColor).To(BeNil())
@@ -165,9 +170,7 @@ var _ = Describe("DecodeImExEnvelope", func() {
 			"C0sVTFh81T3", "QghGMReXEch", "qp8JeDfJs10",
 		}))
 		Expect(t.Columns).To(HaveLen(3))
-		Expect(
-			text(cell(t, "C0sVTFh81T3").Config).Align,
-		).To(Equal(versions.FlexAlignmentCenter))
+		Expect(cell(t, "C0sVTFh81T3").Align).To(BeNil())
 	})
 
 	It("Should drop the key on the wire", func(ctx SpecContext) {

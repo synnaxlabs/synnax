@@ -208,21 +208,23 @@ class Table(ConsolePage):
         if not toggle.is_checked():
             toggle.click()
 
-    def set_value_position(self, row: int, col: int, position: str) -> None:
-        """Pick the place of the number in a readout cell that shows a sparkline.
+    def align(self, row: int, col: int, *places: str) -> None:
+        """Align the content of a cell.
 
         :param row: Row index (0-based)
         :param col: Column index (0-based)
-        :param position: The name of the place, such as "Top right"
+        :param places: The name of each side to pick, such as "Right" or "Bottom"
         """
         self._open_style(row, col)
-        self.page.get_by_role("button", name=position, exact=True).click()
+        for place in places:
+            self.page.get_by_role("button", name=place, exact=True).click()
 
-    def expect_value_position(self, row: int, col: int, position: str) -> None:
-        """Wait until the form of a readout cell shows the place of its number."""
+    def expect_aligned(self, row: int, col: int, *places: str) -> None:
+        """Wait until the form of a cell shows each side as picked."""
         self._open_style(row, col)
-        spot = self.page.get_by_role("button", name=position, exact=True)
-        expect(spot).to_have_class(re.compile(r"lyra--selected"))
+        for place in places:
+            button = self.page.get_by_role("button", name=place, exact=True)
+            expect(button).to_have_class(re.compile(r"lyra--selected"))
 
     def _open_style(self, row: int, col: int) -> None:
         """Open the style tab of a cell."""
