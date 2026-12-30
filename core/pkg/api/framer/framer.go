@@ -784,6 +784,10 @@ type WriterConfig struct {
 	// by key. A channel with no entry takes the unit that it has at the open. The units
 	// of a channel get an entry for a new unit, and the unit of the channel stays.
 	Units map[channel.Key]string `json:"units"`
+	// UnitKeys names the unit as Units does, by its key in the units of the channel. A
+	// label that is corrected keeps its key, so a writer that opens again with a key
+	// writes the unit that it wrote before.
+	UnitKeys map[channel.Key]uint16 `json:"unit_keys"`
 	// SkipsLate keeps the writer open when the time of a write does not fit. The write
 	// then leaves out the samples that do not fit, and stores and streams the rest. It
 	// also stores and does not stream each sample that is more than 1 s older than the
@@ -1074,6 +1078,7 @@ func (c WriterConfig) framerConfig(subject resource.ID) framer.WriterConfig {
 		ArrivalTimed:             new(c.ArrivalTimed),
 		DataTypes:                c.DataTypes,
 		Units:                    c.Units,
+		UnitKeys:                 c.UnitKeys,
 		SkipsLate:                new(c.SkipsLate),
 	}
 }

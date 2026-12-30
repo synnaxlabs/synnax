@@ -120,31 +120,45 @@ var _ = Describe("Units", func() {
 
 	DescribeTable("Should fail an open whose units do not fit its channels", func(
 		ctx SpecContext,
-		units func(ch, other channel.Key) map[channel.Key]string,
-		msg string,
+		name func(cfg *writer.Config, ch, other channel.Key),
+		field, msg string,
 	) {
 		db := mustOpenDBOnFS(ctx, fs.NewMem())
 		ch := channel.Key(db.createStored(ctx, telem.Float64T))
 		other := channel.Key(db.createStored(ctx, telem.Float64T))
-		Expect(db.svc.Open(ctx, writer.Config{
+		cfg := writer.Config{
 			ControlSubject: testSubject,
 			Keys:           channel.Keys{ch},
-			Units:          units(ch, other),
 			Start:          10 * telem.SecondTS,
-		})).Error().To(SatisfyAll(
+		}
+		name(&cfg, ch, other)
+		Expect(db.svc.Open(ctx, cfg)).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("units: ")),
+			MatchError(ContainSubstring(field+": ")),
 			MatchError(ContainSubstring(msg)),
 		))
 	},
 		Entry("a unit for a channel that the writer does not open",
-			func(_, other channel.Key) map[channel.Key]string {
-				return map[channel.Key]string{other: "psi"}
-			}, "has a unit, but the writer does not open it"),
+			func(cfg *writer.Config, _, other channel.Key) {
+				cfg.Units = map[channel.Key]string{other: "psi"}
+			}, "units", "has a unit, but the writer does not open it"),
 		Entry("a unit that the channel never had",
-			func(ch, _ channel.Key) map[channel.Key]string {
-				return map[channel.Key]string{ch: "psi"}
-			}, `never had the unit "psi"`),
+			func(cfg *writer.Config, ch, _ channel.Key) {
+				cfg.Units = map[channel.Key]string{ch: "psi"}
+			}, "units", `never had the unit "psi"`),
+		Entry("the key of a unit for a channel that the writer does not open",
+			func(cfg *writer.Config, _, other channel.Key) {
+				cfg.UnitKeys = map[channel.Key]uint16{other: 1}
+			}, "unit_keys", "has a unit, but the writer does not open it"),
+		Entry("the key of a unit that the channel never had",
+			func(cfg *writer.Config, ch, _ channel.Key) {
+				cfg.UnitKeys = map[channel.Key]uint16{ch: 9}
+			}, "unit_keys", "never had the unit 9"),
+		Entry("a unit by text and by key",
+			func(cfg *writer.Config, ch, _ channel.Key) {
+				cfg.Units = map[channel.Key]string{ch: "psi"}
+				cfg.UnitKeys = map[channel.Key]uint16{ch: 0}
+			}, "unit_keys", "has a unit by text and by key"),
 	)
 
 	Describe("On the relay", func() {
@@ -175,13 +189,11 @@ var _ = Describe("Units", func() {
 				{Name: "no_unit", DataType: telem.Float64T},
 			}))
 		})
-		// stream writes a sample to each of keys, in a series with the unit given, and
-		// returns the unit of the series of each key that a streamer gets.
-		stream := func(
-			ctx SpecContext,
-			cfg writer.Config,
-			given uint16,
-		) map[channel.Key]uint16 {
+		// given is the unit of each series that stream writes.
+		const given uint16 = 9
+		// stream writes a sample to each of keys, and returns the unit of the series of
+		// each key that a streamer gets.
+		stream := func(ctx SpecContext, cfg writer.Config) map[channel.Key]uint16 {
 			GinkgoHelper()
 			streamer := MustSucceed(dist.Framer.NewStreamer(framer.StreamerConfig{
 				Keys:        cfg.Keys,
@@ -227,7 +239,7 @@ var _ = Describe("Units", func() {
 			ctx SpecContext,
 		) {
 			keys := testutil.ChannelKeys(channels)
-			Expect(stream(ctx, writer.Config{Keys: keys}, 9)).
+			Expect(stream(ctx, writer.Config{Keys: keys})).
 				To(Equal(map[channel.Key]uint16{
 					keys[0]: 3, keys[1]: 4, keys[2]: 5, keys[3]: 0,
 				}))
@@ -242,8 +254,22 @@ var _ = Describe("Units", func() {
 				Units: map[channel.Key]string{
 					keys[0]: "BAR", keys[1]: "kPa", keys[2]: "psi", keys[3]: " ",
 				},
-			}, 9)).To(Equal(map[channel.Key]uint16{
+			})).To(Equal(map[channel.Key]uint16{
 				keys[0]: 4, keys[1]: 5, keys[2]: 3, keys[3]: 0,
+			}))
+		})
+
+		It("Should stream each channel in the unit whose key the writer names", func(
+			ctx SpecContext,
+		) {
+			keys := testutil.ChannelKeys(channels)
+			Expect(stream(ctx, writer.Config{
+				Keys: keys,
+				UnitKeys: map[channel.Key]uint16{
+					keys[0]: 4, keys[1]: 5, keys[2]: 0, keys[3]: 0,
+				},
+			})).To(Equal(map[channel.Key]uint16{
+				keys[0]: 4, keys[1]: 5, keys[2]: 0, keys[3]: 0,
 			}))
 		})
 
@@ -254,7 +280,7 @@ var _ = Describe("Units", func() {
 			Expect(stream(ctx, writer.Config{
 				Keys:    channel.Keys{free},
 				Aligned: new(true),
-			}, 9)).To(Equal(map[channel.Key]uint16{free: 9}))
+			})).To(Equal(map[channel.Key]uint16{free: given}))
 		})
 	})
 })

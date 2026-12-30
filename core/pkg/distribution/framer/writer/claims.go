@@ -44,13 +44,15 @@ type hold struct {
 // holdOf returns what a writer with cfg holds.
 func holdOf(cfg Config) hold {
 	h := hold{subject: cfg.ControlSubject, keys: cfg.Keys}
+	if n := len(cfg.Units) + len(cfg.UnitKeys); n > 0 {
+		h.units = make(set.Set[channel.Key], n)
+	}
 	for k, text := range cfg.Units {
-		if unit.Normalize(text) == "" {
-			continue
+		if unit.Normalize(text) != "" {
+			h.units.Add(k)
 		}
-		if h.units == nil {
-			h.units = make(set.Set[channel.Key], len(cfg.Units))
-		}
+	}
+	for k := range cfg.UnitKeys {
 		h.units.Add(k)
 	}
 	return h

@@ -55,7 +55,7 @@ func (s *Service) newStorage(
 		return nil, nil, err
 	}
 	cfg.DataTypes = dataTypes(cfg, channels)
-	if err = nameUnits(cfg.Units, channels); err != nil {
+	if err = nameUnits(cfg, channels); err != nil {
 		releaseStored()
 		return nil, nil, err
 	}

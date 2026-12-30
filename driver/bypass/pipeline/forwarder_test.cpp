@@ -6952,6 +6952,12 @@ public:
                     nullptr,
                     x::errors::Error(x::errors::VALIDATION, "a type of no channel")
                 };
+        for (const auto &[key, unit]: config.units)
+            if (std::ranges::find(config.channels, key) == config.channels.end())
+                return {
+                    nullptr,
+                    x::errors::Error(x::errors::VALIDATION, "a unit of no channel")
+                };
         if (this->refusal == Refusal::OPEN &&
             std::ranges::any_of(config.channels, [&](const auto key) {
                 return this->holds(key, config.start);
@@ -7069,6 +7075,7 @@ protected:
             .clock = [clock = this->clock] { return clock->now(); },
         };
         if (budget != nullptr) config.budget = budget;
+        const synnax::channel::Unit psi{.key = 1, .text = "psi"};
         return std::make_unique<Forwarder>(
             this->server,
             synnax::framer::WriterConfig{
@@ -7077,7 +7084,8 @@ protected:
                 .data_types =
                     {{1, header.data_types[0]},
                      {2, header.data_types[1]},
-                     {3, header.data_types[2]}}
+                     {3, header.data_types[2]}},
+                .units = {{1, psi}, {2, psi}, {3, psi}},
             },
             std::move(config)
         );

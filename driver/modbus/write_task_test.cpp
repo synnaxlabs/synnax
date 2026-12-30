@@ -203,6 +203,21 @@ TEST(ModbusChannels, OutputRegisterResolvesDeviceOrder) {
     EXPECT_TRUE(overridden.words_swapped);
 }
 
+/// @brief it should read the commands of each output in the unit of its channel.
+TEST_F(ModbusWriteTest, testReadsCommandsInTheUnitsOfItsChannels) {
+    this->reg_ch.unit = "psi";
+    ASSERT_NO_FATAL_FAILURE(this->setup_task_config());
+    ASSERT_NO_FATAL_FAILURE(this->parse_coil_and_register());
+    const WriteTaskSink sink(this->devs, std::move(*this->cfg));
+    EXPECT_EQ(
+        sink.streamer_config().units,
+        (synnax::framer::Units{
+            {this->coil_ch.key, {}},
+            {this->reg_ch.key, {.key = this->reg_ch.unit_key, .text = "psi"}},
+        })
+    );
+}
+
 /// @brief it should write coil and register values to Modbus device.
 TEST_F(ModbusWriteTest, testBasicWrite) {
     this->setup_task_config();

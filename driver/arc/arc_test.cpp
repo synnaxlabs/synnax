@@ -1380,7 +1380,10 @@ public:
 
     x::errors::Error close() override { return x::errors::NIL; }
 
-    x::errors::Error set_channels(const std::vector<synnax::channel::Key> &) override {
+    x::errors::Error set_channels(
+        const std::vector<synnax::channel::Key> &,
+        const synnax::framer::Units &
+    ) override {
         return x::errors::NIL;
     }
 };
@@ -5501,10 +5504,12 @@ class RejectingStreamerFactory final : public pipeline::StreamerFactory {
 
         void close_send() override { this->closed = true; }
 
-        x::errors::Error
-        set_channels(const std::vector<synnax::channel::Key> &channels) override {
+        x::errors::Error set_channels(
+            const std::vector<synnax::channel::Key> &channels,
+            const synnax::framer::Units &units
+        ) override {
             if (this->rejects) return freighter::UNREACHABLE;
-            this->factory.sets->push(channels);
+            this->factory.sets->push(channels, units);
             return x::errors::NIL;
         }
     };
@@ -5556,10 +5561,13 @@ class HeldSetStreamerFactory final : public pipeline::StreamerFactory {
 
         void close_send() override { this->closed = true; }
 
-        x::errors::Error
-        set_channels(const std::vector<synnax::channel::Key> &channels) override {
+        x::errors::Error set_channels(
+            const std::vector<synnax::channel::Key> &channels,
+            const synnax::framer::Units &units
+        ) override {
             std::unique_lock lock(this->factory.mu);
             this->factory.sets.push_back(channels);
+            this->factory.unit_sets.push_back(units);
             if (!this->factory.holding) return x::errors::NIL;
             while (!this->factory.released.has_value())
                 this->factory.cv.wait(lock);
@@ -5571,6 +5579,8 @@ class HeldSetStreamerFactory final : public pipeline::StreamerFactory {
     std::condition_variable cv;
     x::telem::Frame next;
     std::vector<std::vector<synnax::channel::Key>> sets;
+    /// @brief the units of each open and of each set_channels() call.
+    std::vector<synnax::framer::Units> unit_sets;
     bool holding = false;
     std::optional<x::errors::Error> released;
     std::uint32_t domain = 0;
@@ -5607,10 +5617,18 @@ public:
         return std::ranges::find(this->sets, channels) != this->sets.end();
     }
 
+    /// @returns the units of the open and of each set_channels() call, in order.
+    [[nodiscard]] std::vector<synnax::framer::Units> units() const {
+        std::lock_guard lock(this->mu);
+        return this->unit_sets;
+    }
+
     std::pair<std::unique_ptr<pipeline::Streamer>, x::errors::Error> open_streamer(
-        synnax::framer::StreamerConfig,
+        synnax::framer::StreamerConfig config,
         const std::shared_ptr<freighter::Canceler> &
     ) override {
+        std::lock_guard lock(this->mu);
+        this->unit_sets.push_back(std::move(config.units));
         return {std::make_unique<Streamer>(*this), x::errors::NIL};
     }
 };
@@ -5677,8 +5695,10 @@ class CoreFeed final : public pipeline::StreamerFactory {
 
         x::errors::Error close() override { return x::errors::NIL; }
 
-        x::errors::Error
-        set_channels(const std::vector<synnax::channel::Key> &) override {
+        x::errors::Error set_channels(
+            const std::vector<synnax::channel::Key> &,
+            const synnax::framer::Units &
+        ) override {
             return x::errors::NIL;
         }
     };
@@ -5749,6 +5769,18 @@ protected:
             data_type,
             true
         ));
+    }
+
+    /// @brief creates a virtual FLOAT32 channel whose samples are in unit.
+    [[nodiscard]] synnax::channel::Channel
+    create_channel_in(const std::string &name, const std::string &unit) const {
+        synnax::channel::Channel ch;
+        ch.name = make_unique_channel_name(name);
+        ch.data_type = x::telem::FLOAT32_T;
+        ch.is_virtual = true;
+        ch.unit = unit;
+        EXPECT_NIL(this->client->channels.create(ch));
+        return ch;
     }
 
     /// @brief creates a calculated channel that returns expression.
@@ -6771,6 +6803,38 @@ TEST_F(OutageTest, DoesNotRetryRejectedReloadWhenControlReopens) {
     // A retry would follow the reopen after the 100 ms reload delay.
     std::this_thread::sleep_for(std::chrono::milliseconds(500));
     EXPECT_EQ(this->warnings("Failed to reload calculations"), 1);
+}
+
+/// @brief it should name the unit of each channel that it reads at the open, and of
+/// each channel that a reload adds, so a channel that stays keeps the unit it has.
+TEST_F(OutageTest, NamesTheUnitsOfTheChannelsItReads) {
+    const auto a = this->create_channel_in("a", "psi");
+    const auto b = this->create_channel_in("b", "V");
+    const auto out = this->create_channel_in("out", "bar");
+    const auto calc = this->create_calculated("calc", a.name + " * 2");
+    const auto control = std::make_shared<HeldSetStreamerFactory>();
+    const auto task = this->create_task(
+        calc.name + " -> " + out.name,
+        ::arc::runtime::wasm::DEFAULT_LOOP_BUDGET,
+        nullptr,
+        control
+    );
+    task->start("test_start");
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    const synnax::framer::Units opened{{a.key, {.key = 0, .text = "psi"}}};
+    ASSERT_EVENTUALLY_TRUE(control->units() == std::vector{opened});
+    ASSERT_EVENTUALLY_GE(
+        this->mock_writer->writer_opens.load(std::memory_order_acquire),
+        1
+    );
+    EXPECT_EQ(
+        this->mock_writer->config.units,
+        (synnax::framer::Units{{out.key, {.key = 0, .text = "bar"}}})
+    );
+    wait_out_open_reload();
+    this->set_expression(calc, a.name + " + " + b.name);
+    const synnax::framer::Units added{{b.key, {.key = 0, .text = "V"}}};
+    ASSERT_EVENTUALLY_TRUE((control->units() == std::vector{opened, added}));
 }
 
 /// @brief it should put the old calculations back when a channel change fails after

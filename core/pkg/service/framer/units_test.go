@@ -59,6 +59,23 @@ var _ = Describe("Units", func() {
 	})
 	// write writes a sample to ch at second, in unit, or in the unit of ch when unit is
 	// empty.
+	writeWith := func(
+		ctx context.Context,
+		second telem.TimeStamp,
+		value float64,
+		cfg framer.WriterConfig,
+	) {
+		GinkgoHelper()
+		cfg.ControlSubject = testSubject
+		cfg.Keys = channel.Keys{ch.Key()}
+		cfg.Start = second * telem.SecondTS
+		w := MustSucceed(svc.OpenWriter(ctx, cfg))
+		Expect(w.Write(frame.NewMulti(
+			channel.Keys{w.Clocks()[ch.Key()], ch.Key()},
+			[]telem.Series{telem.NewSeriesSecondsTSV(second), telem.NewSeriesV(value)},
+		))).To(BeTrue())
+		Expect(w.Close()).To(Succeed())
+	}
 	write := func(
 		ctx context.Context,
 		second telem.TimeStamp,
@@ -66,17 +83,9 @@ var _ = Describe("Units", func() {
 		unit string,
 	) {
 		GinkgoHelper()
-		w := MustSucceed(svc.OpenWriter(ctx, framer.WriterConfig{
-			ControlSubject: testSubject,
-			Keys:           channel.Keys{ch.Key()},
-			Units:          map[channel.Key]string{ch.Key(): unit},
-			Start:          second * telem.SecondTS,
-		}))
-		Expect(w.Write(frame.NewMulti(
-			channel.Keys{w.Clocks()[ch.Key()], ch.Key()},
-			[]telem.Series{telem.NewSeriesSecondsTSV(second), telem.NewSeriesV(value)},
-		))).To(BeTrue())
-		Expect(w.Close()).To(Succeed())
+		writeWith(ctx, second, value, framer.WriterConfig{
+			Units: map[channel.Key]string{ch.Key(): unit},
+		})
 	}
 	retrieve := func(ctx context.Context) channel.Channel {
 		GinkgoHelper()
@@ -194,6 +203,22 @@ var _ = Describe("Units", func() {
 			batches := rec.Snapshot()
 			Expect(batches).To(HaveLen(1))
 			Expect(batches[0].Actions).To(Equal([]channel.Action{label(1, "bar")}))
+		})
+
+		It("Should write the unit whose key it names, after a label fix too", func(
+			ctx SpecContext,
+		) {
+			first := framer.WriterConfig{
+				UnitKeys: map[channel.Key]uint16{
+					ch.Key(): uint16(channel.UnlabeledUnit),
+				},
+			}
+			writeWith(ctx, 1, 1, first)
+			apply(ctx, label(channel.UnlabeledUnit, "bar"))
+			writeWith(ctx, 2, 2, first)
+			Expect(retrieve(ctx).Units).To(Equal(units{0: "bar"}))
+			Expect(values(MustSucceed(read(ctx, ch.Key(), in("bar"))))).
+				To(HaveExactElements(1.0, 2.0))
 		})
 
 		It("Should add no unit for a channel that it does not open", func(
