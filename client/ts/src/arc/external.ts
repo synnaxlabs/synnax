@@ -11,7 +11,7 @@ export * from "@/arc/actions";
 export * from "@/arc/actions.gen";
 export * from "@/arc/client";
 export * from "@/arc/compiler";
-export * from "@/arc/directory";
+export * from "@/arc/folder";
 export * from "@/arc/graph";
 export * from "@/arc/identifier";
 export * from "@/arc/ir";

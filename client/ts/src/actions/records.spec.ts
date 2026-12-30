@@ -162,12 +162,12 @@ const CASES: Case[] = [
     "name: required",
   ),
   defineCase(
-    "Arc directory",
-    (c) => c.arcs.directories,
-    arc.directory.set,
+    "Arc folder",
+    (c) => c.arcs.folders,
+    arc.folder.set,
     async (c) => {
-      const root = await c.arcs.directories.retrieveRoot();
-      return await c.arcs.directories.create({
+      const root = await c.arcs.folders.retrieveRoot();
+      return await c.arcs.folders.create({
         parent: root.key,
         name: uniqueName("dispatch"),
       });

@@ -27,7 +27,7 @@ anypb
 anys
 apiapikey
 apiarc
-apiarcdirectory
+apiarcfolder
 apiauth
 apibus
 apicalculation
@@ -80,7 +80,7 @@ apiview
 appindicator
 approvable
 aqid
-arcdirectory
+arcfolder
 arcjoin
 arclang
 arcparser

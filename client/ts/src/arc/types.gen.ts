@@ -143,7 +143,7 @@ export type Where = {
   not?: Where;
   key?: filter.Set<typeof keyZ>;
   name?: filter.String;
-  directories?: string[];
+  folders?: string[];
   projects?: project.Key[];
 };
 export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
@@ -152,8 +152,8 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
     key: filter.setZ(keyZ).optional(),
     /** name selects by name. */
     name: filter.stringZ.optional(),
-    /** directories matches the Arcs in any of the given directories. */
-    directories: zod.nullToUndefined(z.uuid().array()),
+    /** folders matches the Arcs in any of the given folders. */
+    folders: zod.nullToUndefined(z.uuid().array()),
     /** projects matches the Arcs in any of the given projects. */
     projects: zod.nullToUndefined(project.keyZ.array()),
   },
@@ -177,8 +177,8 @@ const baseZSchema = z.object({
   name: z.string().min(1, "Name is required"),
   /** source is the Arc's source code, written as text or drawn as a graph. */
   source: sourceZ.prefault({ mode: "text" }),
-  /** directory is the key of the directory that holds the Arc. */
-  directory: z.uuid().optional(),
+  /** folder is the key of the folder that holds the Arc. */
+  folder: z.uuid().optional(),
   /**
    * reads are the channels that the Arc reads, as the last compile of its source that
    * succeeded found them. A graph holds only the channels its functions read, since

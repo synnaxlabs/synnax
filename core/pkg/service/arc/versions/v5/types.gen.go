@@ -68,8 +68,8 @@ type Base struct {
 	Name string `json:"name" msgpack:"name"`
 	// Source is the Arc's source code, written as text or drawn as a graph.
 	Source Source `json:"source" msgpack:"source"`
-	// Directory is the key of the directory that holds the Arc.
-	Directory *uuid.UUID `json:"directory,omitzero" msgpack:"directory,omitempty"`
+	// Folder is the key of the folder that holds the Arc.
+	Folder *uuid.UUID `json:"folder,omitzero" msgpack:"folder,omitempty"`
 	// Reads are the channels that the Arc reads, as the last compile of its source that
 	// succeeded found them. A graph holds only the channels its functions read, since
 	// each node config holds its own.

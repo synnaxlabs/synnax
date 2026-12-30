@@ -1,0 +1,36 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/versions/project/v4"
+
+Key = v0.Key
+
+Folder struct {
+    key     Key          {
+        @doc value "is the unique identifier for this folder."
+        @key
+    }
+    name    string       {
+        @doc value "is the name of the folder, one segment of an import path."
+    }
+    parent  Key?         {
+        @doc value "is the folder that holds this folder. The root has none."
+    }
+    project project.Key? {
+        @doc value """
+            is the project that holds the folder. Absent when the folder is global.
+        """
+    }
+
+    @doc value     "holds Arcs and other folders below the Arcs root."
+    @go entry
+    @go marshal
+    @go migrate
+    @resource type "arc_folder"
+}

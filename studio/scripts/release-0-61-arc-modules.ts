@@ -32,7 +32,7 @@ const WORK = { x: 560, y: 290 };
 /** Empty editor space inside WORK, where the cursor rests clear of the code. */
 const REST = { x: 900, y: 470 };
 
-/** createFixtures creates the channels, the lib directory, and the automation. */
+/** createFixtures creates the channels, the lib folder, and the automation. */
 const createFixtures = async (): Promise<void> => {
   const client = fixtures.connect();
   try {
@@ -40,8 +40,8 @@ const createFixtures = async (): Promise<void> => {
       { name: "tank_pt", dataType: "float64" },
       { name: "tank_pt_kpa", dataType: "float64" },
     ]);
-    const root = await client.arcs.directories.retrieveRoot();
-    await client.arcs.directories.create({ parent: root.key, name: "lib" });
+    const root = await client.arcs.folders.retrieveRoot();
+    await client.arcs.folders.create({ parent: root.key, name: "lib" });
     const { key } = await client.arcs.create({
       name: AUTOMATION,
       type: "automation",
@@ -82,7 +82,7 @@ const lastLine = async (page: Page) => {
 
 /**
  * Video for the Arc modules section of the v0.61 release notes: create a module named
- * tank, move it into the lib directory, and export a function from it. Then the Tank
+ * tank, move it into the lib folder, and export a function from it. Then the Tank
  * pressurization automation imports lib.tank from the editor's completion and calls
  * the function in a flow.
  */
@@ -92,7 +92,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   await capture.logIn(session);
   await capture.clearPanel(session);
   await capture.openToolbar(session, "arc");
-  const lib = capture.treeItem(page, "arc_directory:", "lib");
+  const lib = capture.treeItem(page, "arc_folder:", "lib");
   const automation = capture.treeItem(page, "arc:", AUTOMATION);
   await session.waitFor(automation);
   await session.moveTo(capture.PARK);

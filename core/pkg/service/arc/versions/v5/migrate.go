@@ -21,7 +21,9 @@ import (
 // MigrateBase lifts a v4 Base with no channel lists. The next compile of the Arc fills
 // them.
 func MigrateBase(ctx context.Context, old v4.Base) (Base, error) {
-	return autoMigrateBase(ctx, old)
+	b, err := autoMigrateBase(ctx, old)
+	b.Folder = old.Directory
+	return b, err
 }
 
 // MigrateArc lifts a v4 Arc as MigrateBase lifts its Base.

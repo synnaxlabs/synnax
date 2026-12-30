@@ -46,6 +46,7 @@ var Migrations = []gorp.Migration{
 	v5.NameMigration,
 	v6.Migration,
 	v6.RangeAliasTabsMigration,
+	v6.ArcDirectoryTabsMigration,
 }
 
 // CompositionMigrations returns the migrations the service layer runs after every

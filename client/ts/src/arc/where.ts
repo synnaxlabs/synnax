@@ -11,5 +11,5 @@ import type { Lines } from "@/arc/where.gen";
 
 /** The typed lines of an Arc Where. */
 export const LINES: Lines = {
-  directories: ({ directory }, keys) => directory != null && keys.includes(directory),
+  folders: ({ folder }, keys) => folder != null && keys.includes(folder),
 };

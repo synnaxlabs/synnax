@@ -189,11 +189,11 @@ func (p ForgetCharsPayload) Handle(state Arc) (Arc, error) {
 	})
 }
 
-// Handle sets the directory that holds the Arc. Writer.Apply checks the Arc's name in
-// that directory.
-func (p SetDirectoryPayload) Handle(state Arc) (Arc, error) {
+// Handle sets the folder that holds the Arc. Writer.Apply checks the Arc's name in
+// that folder.
+func (p SetFolderPayload) Handle(state Arc) (Arc, error) {
 	b := state.Base()
-	b.Directory = &p.Directory
+	b.Folder = &p.Folder
 	state.SetBase(b)
 	return state, nil
 }

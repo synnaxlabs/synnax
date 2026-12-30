@@ -86,8 +86,8 @@ func MatchWhere(w Where) (Filter, error) {
 			}))
 		}
 	}
-	if l := w.Directories; l != nil {
-		fs = append(fs, MatchDirectories(l...))
+	if l := w.Folders; l != nil {
+		fs = append(fs, MatchFolders(l...))
 	}
 	if l := w.Projects; l != nil {
 		fs = append(fs, MatchProjects(l...))

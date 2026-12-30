@@ -201,8 +201,8 @@ type Base struct {
 	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
 	// source is the Arc's source code, written as text or drawn as a graph.
 	Source *Source `protobuf:"bytes,3,opt,name=source,proto3" json:"source,omitempty"`
-	// directory is the key of the directory that holds the Arc.
-	Directory *string `protobuf:"bytes,4,opt,name=directory,proto3,oneof" json:"directory,omitempty"`
+	// folder is the key of the folder that holds the Arc.
+	Folder *string `protobuf:"bytes,4,opt,name=folder,proto3,oneof" json:"folder,omitempty"`
 	// reads are the channels that the Arc reads, as the last compile of its source that
 	// succeeded found them. A graph holds only the channels its functions read, since
 	// each node config holds its own.
@@ -266,9 +266,9 @@ func (x *Base) GetSource() *Source {
 	return nil
 }
 
-func (x *Base) GetDirectory() string {
-	if x != nil && x.Directory != nil {
-		return *x.Directory
+func (x *Base) GetFolder() string {
+	if x != nil && x.Folder != nil {
+		return *x.Folder
 	}
 	return ""
 }
@@ -508,8 +508,8 @@ type Where struct {
 	Key *UuidSet `protobuf:"bytes,4,opt,name=key,proto3,oneof" json:"key,omitempty"`
 	// name selects by name.
 	Name *pb.String `protobuf:"bytes,5,opt,name=name,proto3,oneof" json:"name,omitempty"`
-	// directories matches the Arcs in any of the given directories.
-	Directories   *UuidList `protobuf:"bytes,6,opt,name=directories,proto3" json:"directories,omitempty"`
+	// folders matches the Arcs in any of the given folders.
+	Folders       *UuidList `protobuf:"bytes,6,opt,name=folders,proto3" json:"folders,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -579,9 +579,9 @@ func (x *Where) GetName() *pb.String {
 	return nil
 }
 
-func (x *Where) GetDirectories() *UuidList {
+func (x *Where) GetFolders() *UuidList {
 	if x != nil {
-		return x.Directories
+		return x.Folders
 	}
 	return nil
 }
@@ -1031,16 +1031,15 @@ var File_core_pkg_service_arc_pb_arc_proto protoreflect.FileDescriptor
 
 const file_core_pkg_service_arc_pb_arc_proto_rawDesc = "" +
 	"\n" +
-	"!core/pkg/service/arc/pb/arc.proto\x12\x0eservice.arc.pb\x1a\x1barc/go/graph/pb/graph.proto\x1a\x1farc/go/program/pb/program.proto\x1a\x19arc/go/text/pb/text.proto\x1a'core/pkg/service/status/pb/status.proto\x1a\x1bx/go/filter/pb/filter.proto\"\xc1\x01\n" +
+	"!core/pkg/service/arc/pb/arc.proto\x12\x0eservice.arc.pb\x1a\x1barc/go/graph/pb/graph.proto\x1a\x1farc/go/program/pb/program.proto\x1a\x19arc/go/text/pb/text.proto\x1a'core/pkg/service/status/pb/status.proto\x1a\x1bx/go/filter/pb/filter.proto\"\xb8\x01\n" +
 	"\x04Base\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12.\n" +
-	"\x06source\x18\x03 \x01(\v2\x16.service.arc.pb.SourceR\x06source\x12!\n" +
-	"\tdirectory\x18\x04 \x01(\tH\x00R\tdirectory\x88\x01\x01\x12\x14\n" +
+	"\x06source\x18\x03 \x01(\v2\x16.service.arc.pb.SourceR\x06source\x12\x1b\n" +
+	"\x06folder\x18\x04 \x01(\tH\x00R\x06folder\x88\x01\x01\x12\x14\n" +
 	"\x05reads\x18\x05 \x03(\rR\x05reads\x12\x16\n" +
-	"\x06writes\x18\x06 \x03(\rR\x06writesB\f\n" +
-	"\n" +
-	"_directoryJ\x04\b\a\x10\b\"v\n" +
+	"\x06writes\x18\x06 \x03(\rR\x06writesB\t\n" +
+	"\a_folderJ\x04\b\a\x10\b\"v\n" +
 	"\x06Change\x12(\n" +
 	"\x04type\x18\x01 \x01(\x0e2\x14.service.arc.pb.TypeR\x04type\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12.\n" +
@@ -1052,14 +1051,14 @@ const file_core_pkg_service_arc_pb_arc_proto_rawDesc = "" +
 	"\aUuidSet\x12\x13\n" +
 	"\x02eq\x18\x01 \x01(\tH\x00R\x02eq\x88\x01\x01\x12(\n" +
 	"\x02in\x18\x02 \x01(\v2\x18.service.arc.pb.UuidListR\x02inB\x05\n" +
-	"\x03_eq\"\xc6\x02\n" +
+	"\x03_eq\"\xbe\x02\n" +
 	"\x05Where\x12+\n" +
 	"\x03and\x18\x01 \x01(\v2\x19.service.arc.pb.WhereListR\x03and\x12)\n" +
 	"\x02or\x18\x02 \x01(\v2\x19.service.arc.pb.WhereListR\x02or\x12,\n" +
 	"\x03not\x18\x03 \x01(\v2\x15.service.arc.pb.WhereH\x00R\x03not\x88\x01\x01\x12.\n" +
 	"\x03key\x18\x04 \x01(\v2\x17.service.arc.pb.UuidSetH\x01R\x03key\x88\x01\x01\x12,\n" +
-	"\x04name\x18\x05 \x01(\v2\x13.x.filter.pb.StringH\x02R\x04name\x88\x01\x01\x12:\n" +
-	"\vdirectories\x18\x06 \x01(\v2\x18.service.arc.pb.UuidListR\vdirectoriesB\x06\n" +
+	"\x04name\x18\x05 \x01(\v2\x13.x.filter.pb.StringH\x02R\x04name\x88\x01\x01\x122\n" +
+	"\afolders\x18\x06 \x01(\v2\x18.service.arc.pb.UuidListR\afoldersB\x06\n" +
 	"\x04_notB\x06\n" +
 	"\x04_keyB\a\n" +
 	"\x05_nameJ\x04\b\a\x10\b\"\x94\x01\n" +
@@ -1158,7 +1157,7 @@ var file_core_pkg_service_arc_pb_arc_proto_depIdxs = []int32{
 	8,  // 7: service.arc.pb.Where.not:type_name -> service.arc.pb.Where
 	7,  // 8: service.arc.pb.Where.key:type_name -> service.arc.pb.UuidSet
 	16, // 9: service.arc.pb.Where.name:type_name -> x.filter.pb.String
-	6,  // 10: service.arc.pb.Where.directories:type_name -> service.arc.pb.UuidList
+	6,  // 10: service.arc.pb.Where.folders:type_name -> service.arc.pb.UuidList
 	17, // 11: service.arc.pb.Calculation.program:type_name -> arc.program.pb.Program
 	18, // 12: service.arc.pb.SourceTextPayload.text:type_name -> arc.text.pb.Text
 	19, // 13: service.arc.pb.SourceGraphPayload.graph:type_name -> arc.graph.pb.Graph

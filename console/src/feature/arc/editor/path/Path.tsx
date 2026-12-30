@@ -17,33 +17,33 @@ import type { ReactElement } from "react";
 import { Arc as PlatformArc } from "@/platform/arc";
 import { CSS } from "@/platform/css";
 
-// foldersOf returns the directories from below the root down to the directory with the
-// key, root side first.
-const foldersOf = (
-  directories: arc.directory.Directory[],
-  key: arc.directory.Key,
-): arc.directory.Directory[] => {
-  const byKey = new Map(directories.map((d) => [d.key, d]));
-  const folders: arc.directory.Directory[] = [];
+// pathOf returns the folders from below the root down to the folder with the key, root
+// side first.
+const pathOf = (
+  folders: arc.folder.Folder[],
+  key: arc.folder.Key,
+): arc.folder.Folder[] => {
+  const byKey = new Map(folders.map((d) => [d.key, d]));
+  const path: arc.folder.Folder[] = [];
   let d = byKey.get(key);
   while (d?.parent != null) {
-    folders.unshift(d);
+    path.unshift(d);
     d = byKey.get(d.parent);
   }
-  return folders;
+  return path;
 };
 
-/** The directories that hold the Arc, then the Arc, as a read-only breadcrumb. */
+/** The folders that hold the Arc, then the Arc, as a read-only breadcrumb. */
 export const Path = (): ReactElement => {
   const name = Arc.useName();
   const TypeIcon = PlatformArc.TYPE_ICONS[Arc.useType()];
-  const directory = Arc.useDirectory();
-  const ancestors = Arc.Directory.useResultAncestors(
-    directory == null ? null : { keys: [directory] },
+  const folder = Arc.useFolder();
+  const ancestors = Arc.Folder.useResultAncestors(
+    folder == null ? null : { keys: [folder] },
   );
   const folders =
-    directory != null && ancestors.variant === "success"
-      ? foldersOf(ancestors.data, directory)
+    folder != null && ancestors.variant === "success"
+      ? pathOf(ancestors.data, folder)
       : [];
   return (
     <Breadcrumb.Breadcrumb className={CSS.BE("arc-editor", "path")} level="small">

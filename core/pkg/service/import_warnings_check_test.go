@@ -107,7 +107,7 @@ var _ = Describe("Check: the warnings of an imported Arc of v0.62", func() {
 				access.ActionRetrieve: {
 					{Type: resource.TypeChannel}, {Type: resource.TypeGroup},
 				},
-				access.ActionUpdate: {{Type: resource.TypeArcDirectory}},
+				access.ActionUpdate: {{Type: resource.TypeArcFolder}},
 			},
 		)
 		return sourceOf(ctx, n, uuid.MustParse(id.Key))

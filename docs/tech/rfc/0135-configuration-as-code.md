@@ -157,7 +157,7 @@ projects/stand_3/panels/operations.json
 | Type                                                         | Tier                   |
 | ------------------------------------------------------------ | ---------------------- |
 | Views (schematic, line plot, log, table), shared panels      | One project, or Global |
-| Tasks; Arc programs, modules, and directories                | One project, or Global |
+| Tasks; Arc programs, modules, and folders                    | One project, or Global |
 | Channels and channel folders                                 | One project, or Global |
 | Devices                                                      | One project, or Global |
 | Enumerations, named colors, custom symbols, ICDs             | One project, or Global |
@@ -222,15 +222,15 @@ moves the folder's tombstones too. A top-level channel folder of a project has t
 project as its parent, as a view folder does. The sibling index exempts such a folder
 today (`sibling.go:87-117`), and it must take it in.
 
-**Arc names gain the owner**: Every Arc program and directory sits below one root
-directory, and the name check and the module lookup start there with no owner
+**Arc names gain the owner**: Every Arc program and folder sits below one root folder,
+and the name check and the module lookup start there with no owner
 (`core/pkg/service/arc/placement.go:141-190`,
 `core/pkg/service/arc/modules.go:141-181`). So two projects could not each hold a
 `pressure_interlock`. The one root stays, and the `project` field of each entry tells
-the projects apart. An entry deeper down has the project of its directory, and a move
-between tiers sets the project of all that a directory holds. Such a move is a path
-change, so it checks every importer again (`core/pkg/service/arc/dispatch.go:128`).
-Phase 2 adds two rules with the field:
+the projects apart. An entry deeper down has the project of its folder, and a move
+between tiers sets the project of all that a folder holds. Such a move is a path change,
+so it checks every importer again (`core/pkg/service/arc/dispatch.go:128`). Phase 2 adds
+two rules with the field:
 
 - **Names**: Directly below the root, the name check refuses a name that the same
   project or the other tier holds.
@@ -615,7 +615,7 @@ a tree from the last stable release.
 | Phase | Scope                                                     | Touches                                                                                                                                                                                        | Depends on                   |
 | ----- | --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
 | 1     | Write the same bytes on every export                      | `oracle`, `schemas/synnax`, `core/pkg/service/imex`, `core/pkg/api/imex`                                                                                                                       | -                            |
-| 2     | Add a project to tasks and Arc, and plan project deletes  | `schemas/synnax/task.oracle`, `schemas/synnax/arc.oracle`, `schemas/synnax/arc_directory.oracle`, `core/pkg/service/task`, `core/pkg/service/arc`, `core/pkg/service/impact`                   | -                            |
+| 2     | Add a project to tasks and Arc, and plan project deletes  | `schemas/synnax/task.oracle`, `schemas/synnax/arc.oracle`, `schemas/synnax/arc_folder.oracle`, `core/pkg/service/task`, `core/pkg/service/arc`, `core/pkg/service/impact`                      | -                            |
 | 3     | Add an optional project to every typed device             | `schemas/synnax`, `core/pkg/service`                                                                                                                                                           | -                            |
 | 4     | Add an optional project to shared items                   | `schemas/synnax/enumeration.oracle`, `schemas/synnax/color.oracle`, `schemas/synnax/symbol.oracle`, `schemas/synnax/icd.oracle`                                                                | -                            |
 | 5     | Key channel paths and tombstones by their owner           | `gorp`, `schemas/synnax/channel.oracle`, `core/pkg/service/group`, `core/pkg/service/channel`                                                                                                  | -                            |
@@ -659,9 +659,9 @@ a tree from the last stable release.
    files.
 3. **Two tiers**: Project-only records cannot share a cooling-water channel between
    stands. Global-only records let one team's change reach every stand. Two tiers serve
-   both, at the cost of an optional `project` field on tasks, Arc programs and
-   directories, channels, enumerations, named colors, custom symbols, ICDs, and every
-   typed device. Views and panels have the field today.
+   both, at the cost of an optional `project` field on tasks, Arc programs and folders,
+   channels, enumerations, named colors, custom symbols, ICDs, and every typed device.
+   Views and panels have the field today.
 4. **Links go one way**: Links between projects would let one team's delete break
    another team's view. The cost: no view in one project can show another project's
    channels. A global view of global channels serves a site overview.

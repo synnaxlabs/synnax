@@ -13,9 +13,9 @@ import { uniqueName } from "@synnaxlabs/x/testutil";
 
 export const client = createTestClient();
 
-/** Resolves the root Arcs directory, which no other directory holds. */
-export const retrieveRootDirectoryID = async (client: Synnax): Promise<resource.ID> =>
-  arc.directory.resourceID((await client.arcs.directories.retrieveRoot()).key);
+/** Resolves the root Arcs folder, which no other folder holds. */
+export const retrieveRootFolderID = async (client: Synnax): Promise<resource.ID> =>
+  arc.folder.resourceID((await client.arcs.folders.retrieveRoot()).key);
 
 /** Creates an empty text Arc with a unique name. */
 export const createArc = async (c: Synnax = client): Promise<arc.Arc> =>

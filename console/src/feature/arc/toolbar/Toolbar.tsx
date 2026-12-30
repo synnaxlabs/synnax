@@ -37,8 +37,8 @@ const EmptyContent = ({ onCreate }: EmptyContentProps) => {
 };
 
 const Content = (): ReactElement => {
-  const rootKey = Arc.Directory.useRootKey({});
-  return <Loaded root={arc.directory.resourceID(rootKey)} />;
+  const rootKey = Arc.Folder.useRootKey({});
+  return <Loaded root={arc.folder.resourceID(rootKey)} />;
 };
 
 interface LoadedProps {

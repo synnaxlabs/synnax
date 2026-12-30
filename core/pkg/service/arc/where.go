@@ -13,17 +13,17 @@ import (
 	"slices"
 
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 )
 
-// MatchDirectories returns a filter for the Arcs in any of the directories with keys.
-func MatchDirectories(keys ...directory.Key) Filter {
+// MatchFolders returns a filter for the Arcs in any of the folders with keys.
+func MatchFolders(keys ...folder.Key) Filter {
 	return Match(func(_ gorp.Context, _ Retrieve, a *Arc) (bool, error) {
-		return inDirectories(a, keys...), nil
+		return inFolders(a, keys...), nil
 	})
 }
 
-func inDirectories(a *Arc, keys ...directory.Key) bool {
-	d := a.Base().Directory
+func inFolders(a *Arc, keys ...folder.Key) bool {
+	d := a.Base().Folder
 	return d != nil && slices.Contains(keys, *d)
 }
