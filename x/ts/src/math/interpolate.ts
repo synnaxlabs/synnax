@@ -9,20 +9,25 @@
 
 import type { xy } from "@/spatial";
 
+type Point = Readonly<xy.Couple>;
+
 /**
  * Reads a curve of points at x: on a straight line between two points, and past the
  * first or the last point at the ratio of y to x of that point.
- * @param points - At least one point, in ascending order of x. No x is zero.
+ * @param points - The points in ascending order of x. No x is zero.
+ * @returns NaN when there are no points.
  */
-export const interpolate = (
-  points: readonly Readonly<xy.Couple>[],
-  x: number,
-): number => {
-  const i = points.findIndex(([px]) => px >= x);
-  if (i <= 0) {
-    const [px, py] = points[i === 0 ? 0 : points.length - 1];
-    return (x * py) / px;
+export const interpolate = (points: readonly Point[], x: number): number => {
+  const inRatio = ([px, py]: Point): number => (x * py) / px;
+  let below: Point | undefined;
+  for (const above of points) {
+    const [x1, y1] = above;
+    if (x <= x1) {
+      if (below == null) return inRatio(above);
+      const [x0, y0] = below;
+      return y1 - ((x1 - x) * (y1 - y0)) / (x1 - x0);
+    }
+    below = above;
   }
-  const [[x0, y0], [x1, y1]] = [points[i - 1], points[i]];
-  return y1 - ((x1 - x) * (y1 - y0)) / (x1 - x0);
+  return below == null ? NaN : inRatio(below);
 };

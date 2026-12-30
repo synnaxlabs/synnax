@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { color, type group } from "@synnaxlabs/client";
+import { color, type group, type project } from "@synnaxlabs/client";
 import type { Color } from "@synnaxlabs/lyra/color";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { type color as xcolor, compare, unique } from "@synnaxlabs/x";
@@ -28,10 +28,24 @@ const useAll = (): color.Named[] => {
   return list.variant === "success" ? list.data : [];
 };
 
+/** Returns the project that holds the palette, at the top of its chain of groups. */
+const projectOf = (
+  { key, parent }: group.Group,
+  groups: ReadonlyMap<group.Key, group.Group>,
+): project.Key | undefined => {
+  const passed = new Set([key]);
+  let above = parent;
+  while (above?.type === "group" && !passed.has(above.key)) {
+    passed.add(above.key);
+    above = groups.get(above.key)?.parent;
+  }
+  return above?.type === "project" ? above.key : undefined;
+};
+
 /**
  * Returns the named colors as the palettes of a color picker: the palettes by name,
  * then the colors in no palette under "No palette". Each palette lists its colors in
- * palette order. In a document, it leaves out the colors of other projects.
+ * palette order. In a document, it leaves out the palettes and colors of other projects.
  */
 export const usePalettes = (): Color.Palette[] => {
   const all = useAll();
@@ -44,7 +58,9 @@ export const usePalettes = (): Color.Palette[] => {
     all.filter(usable).sort(color.compare),
     (c): group.Key => c.group ?? NO_PALETTE,
   );
-  const palettes = [...groups.data]
+  const byKey = new Map(groups.data.map((g) => [g.key, g]));
+  const palettes = groups.data
+    .filter((g) => usable({ project: projectOf(g, byKey) }))
     .sort(compare.by((g) => g.name))
     .map(({ key, name }) => ({ key, name, colors: members.get(key) ?? [] }));
   const loose = members.get(NO_PALETTE);

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { color, type group, NotFoundError } from "@synnaxlabs/client";
+import { color, group, NotFoundError, project } from "@synnaxlabs/client";
 import { createTestClient, waitForStreamLive } from "@synnaxlabs/client/testutil";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { color as xcolor, compare, id, uuid } from "@synnaxlabs/x";
@@ -81,40 +81,65 @@ describe("queries", () => {
       expect(names).toEqual([...names].sort(compare.text));
     });
 
-    it("should leave out the colors of other projects in a document only", async () => {
-      const [own, other] = await remote.projects.create([
+    it("should leave out the palettes and colors of other projects in a document only", async () => {
+      const projects = await remote.projects.create([
         { name: `project-${id.create()}` },
         { name: `project-${id.create()}` },
       ]);
-      const palette = await createPalette();
-      const create = async (position: string, project?: string): Promise<color.Key> => {
-        const { key } = await remote.colors.create({
-          name: `color-${id.create()}`,
-          light: "#00FF00",
-          group: palette.key,
-          position,
-          project,
-        });
-        return key;
-      };
-      const global = await create("a0");
-      const mine = await create("a1", own.key);
-      const foreign = await create("a2", other.key);
+      const [own, other] = await Promise.all(
+        projects.map(async ({ key }) => {
+          const palette = await remote.groups.create({
+            scope: "color",
+            name: `palette-${id.create()}`,
+            parent: project.resourceID(key),
+          });
+          const nested = await remote.groups.create({
+            scope: "color",
+            name: `palette-${id.create()}`,
+            parent: group.resourceID(palette.key),
+          });
+          const inPalette = await createInPalette(nested);
+          expect(inPalette.project).toBe(key);
+          const loose = await remote.colors.create({
+            name: `color-${id.create()}`,
+            light: "#00FF00",
+            project: key,
+          });
+          return { key, palettes: [palette.key, nested.key], loose: loose.key };
+        }),
+      );
+      const shared = await createPalette();
       const Document: FC<PropsWithChildren> = ({ children }) =>
         createElement(
           wrapper,
           null,
           createElement(Project.DocumentProvider, { value: own.key }, children),
         );
-      const listed = async (within: FC<PropsWithChildren>, expected: color.Key[]) => {
+      const listed = async (
+        within: FC<PropsWithChildren>,
+        expected: { palettes: group.Key[]; loose: color.Key[] },
+      ) => {
         const { result } = renderHook(() => Color.usePalettes(), { wrapper: within });
+        const created = [shared.key, ...own.palettes, ...other.palettes];
         await waitFor(() => {
-          const found = result.current.find((p) => p.key === palette.key);
-          expect(found?.colors.map((c) => c.key)).toEqual(expected);
+          const palettes = result.current
+            .map(({ key }) => key)
+            .filter((key) => created.includes(key));
+          expect(palettes.sort()).toEqual(expected.palettes.sort());
+          const loose = (result.current.at(-1)?.colors ?? [])
+            .map(({ key }) => key)
+            .filter((key) => key === own.loose || key === other.loose);
+          expect(loose.sort()).toEqual(expected.loose.sort());
         });
       };
-      await listed(wrapper, [global, mine, foreign]);
-      await listed(Document, [global, mine]);
+      await listed(wrapper, {
+        palettes: [shared.key, ...own.palettes, ...other.palettes],
+        loose: [own.loose, other.loose],
+      });
+      await listed(Document, {
+        palettes: [shared.key, ...own.palettes],
+        loose: [own.loose],
+      });
     });
   });
 

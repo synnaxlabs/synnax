@@ -31,4 +31,8 @@ describe("interpolate", () => {
   it("should keep one ratio on a curve of one point", () => {
     expect([1, 4, 8].map((x) => math.interpolate([[4, 6]], x))).toEqual([1.5, 6, 12]);
   });
+
+  it("should return NaN with no points", () => {
+    expect(math.interpolate([], 1)).toBeNaN();
+  });
 });

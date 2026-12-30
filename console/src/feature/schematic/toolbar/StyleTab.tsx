@@ -182,7 +182,9 @@ export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
   const textColored = texted.filter(
     ({ config }) => Category.mainColorOf(config) !== "textColor",
   );
-  const textFieldProps = (items: Texted[]): MultiEdit.TextFieldsProps => ({
+  const textFieldProps = (
+    items: MultiEdit.Texted<Config>[],
+  ): MultiEdit.TextFieldsProps => ({
     values: items.map(({ config }) => ({
       ...config,
       fallback: Schematic.colorFallback(
