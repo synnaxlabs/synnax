@@ -234,7 +234,7 @@ export const SearchField = ({ search }: SearchFieldProps): ReactElement => {
         <Toolbar.ToggleAction
           value={layout === "groups"}
           onChange={(groups) => setLayout(groups ? "groups" : "flat")}
-          tooltip="Show in groups"
+          tooltip="Show in folders"
         >
           <Icon.TreeView />
         </Toolbar.ToggleAction>

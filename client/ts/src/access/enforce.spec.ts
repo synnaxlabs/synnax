@@ -21,6 +21,7 @@ const policy = (
   key = uuid.create(),
 ): access.policy.Policy => ({
   key,
+  handle: "test",
   name: "test",
   objects,
   actions,

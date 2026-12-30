@@ -1092,7 +1092,6 @@ describe("Secret", () => {
               rack: r.key,
               brokers: [{ host: "127.0.0.1", port: 1 }],
               auth: { mechanism: "plain", username: "user", password: s.key },
-              reads: [],
             },
           },
         },

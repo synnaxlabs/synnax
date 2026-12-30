@@ -14,7 +14,6 @@ import type { Bus } from "@/platform/bus";
 
 /** What the bus task forms need from the serial port module. */
 export const DEVICE: Bus.DeviceModule<ReturnType<typeof Port.useConfigured>> = {
-  channels: Port.CHANNELS,
   use: Port.useConfigured,
   resourceID: serial.port.resourceID,
   useConnectModal: Port.useConnectModal,

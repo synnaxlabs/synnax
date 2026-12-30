@@ -207,6 +207,7 @@ export const SingleTrigger = <K extends record.Key>({
   const trigger = (
     <Dialog.Trigger
       id={id}
+      field
       variant={triggerVariant}
       gap="small"
       className={CSS.cls(

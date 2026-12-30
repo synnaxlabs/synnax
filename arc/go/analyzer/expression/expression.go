@@ -784,7 +784,7 @@ func AnalyzeCallSite[T antlr.ParserRuleContext](
 	if callerFn != nil && callee.Exec == symbol.ExecFlow {
 		ctx.Diagnostics.Add(codes.NotCallable.Atf(
 			ctx.AST,
-			"function '%s' cannot be called inside a func block. Use it as a flow statement instead: %s()",
+			"function '%s' cannot be called inside a func block. Use it as a flow statement instead: %s().",
 			funcName,
 			funcName,
 		))
