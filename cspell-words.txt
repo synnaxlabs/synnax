@@ -493,6 +493,7 @@ infof
 ingesters
 ingestionconfigsv
 ingestv
+insertmacro
 instdir
 interleavings
 interner
