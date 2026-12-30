@@ -192,7 +192,7 @@ const Connect = ({
   const handleTrust = ({ pem }: CertificateInfo) => {
     // The offer goes away, so a second click cannot save a second certificate.
     setFailure(null);
-    trust({ name: `${form.get(path.name).value} server certificate`, pem });
+    trust({ name: `${form.get(path.name).value} server certificate`.trim(), pem });
   };
   const connection = Form.useFieldValue(path.connection, { ctx: form });
   // A failure shows only while the connection is the one that the test failed for.
