@@ -187,3 +187,14 @@ var _ = Describe("Interner", func() {
 		})
 	})
 })
+
+var _ = DescribeTable("CleanName", func(name, expected string) {
+	Expect(enumeration.CleanName(name)).To(Equal(expected))
+},
+	Entry("Should keep a clean name", "Vent  mode", "Vent  mode"),
+	Entry("Should remove a space at the start", " Vent", "Vent"),
+	Entry("Should remove a tab at the end", "Vent\t", "Vent"),
+	Entry("Should remove a non-breaking space", "\u00A0Vent", "Vent"),
+	Entry("Should replace an empty name", "", "Enumeration"),
+	Entry("Should replace a name of only spaces", "  ", "Enumeration"),
+)
