@@ -118,7 +118,7 @@ const useFound = (): Found[] | undefined =>
     configured: d.identifier != null,
     connected: d.status?.details.connected === true,
     status: d.status,
-    fit: `${d.rack}/${d.model}`,
+    fit: d.rack.toString(),
   }));
 
 /**
@@ -169,7 +169,7 @@ export const ChangeIdentifierMenuItem = createChangeIdentifierMenuItem({
 /** The replace menu item of the test devices, through {@link ADAPTER}. */
 export const ReplaceMenuItem = createReplaceMenuItem({
   adapter: ADAPTER,
-  icon: <Icon.Device />,
+  hardware: { icon: <Icon.Device /> },
 });
 
 export interface CreateGrantProbeProps {

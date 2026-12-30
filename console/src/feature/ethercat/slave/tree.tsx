@@ -35,7 +35,7 @@ const useRenameSlave = Tree.createUseRename({
 
 const ReplaceMenuItem = Device.createReplaceMenuItem({
   adapter: ADAPTER,
-  icon: HARDWARE.icon,
+  hardware: HARDWARE,
 });
 
 const ChangeIdentifierMenuItem = Device.createChangeIdentifierMenuItem({

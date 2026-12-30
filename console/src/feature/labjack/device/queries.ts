@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { labjack } from "@synnaxlabs/client";
+import { labjack, type Synnax, type task } from "@synnaxlabs/client";
 import { Flux } from "@synnaxlabs/pluto";
 import { verbs } from "@synnaxlabs/x";
 
@@ -102,10 +102,17 @@ export const { useUpdate: useChangeIdentifier } =
 
 export const useReplace = Device.createUseReplace({
   name: RESOURCE_NAME,
-  replace: async (client, { key, replacement }) =>
-    await client.labjack.devices.replace(key, replacement),
+  replace: async (client, { key, replacement, ports }) =>
+    await client.labjack.devices.replace(key, replacement, { ports }),
   affected: (_, key) => [labjack.device.resourceID(key)],
 });
+
+/** Returns what a replace of the device would change in its tasks. */
+export const planReplace = async (
+  client: Synnax,
+  { key, replacement, ports }: Device.ReplaceParams,
+): Promise<task.Refit> =>
+  await client.labjack.devices.replace(key, replacement, { ports, dryRun: true });
 
 export type DeleteParams = labjack.device.Key | labjack.device.Key[];
 

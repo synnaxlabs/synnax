@@ -36,7 +36,8 @@ const ConfigureMenuItem = PlatformDevice.createConfigureMenuItem(Device.ADAPTER)
 
 const ReplaceMenuItem = PlatformDevice.createReplaceMenuItem({
   adapter: Device.ADAPTER,
-  icon: Device.HARDWARE.icon,
+  hardware: Device.HARDWARE,
+  refit: { source: Task.SOURCE_CONFIG, plan: Device.planReplace },
 });
 
 const ChangeIdentifierMenuItem = PlatformDevice.createChangeIdentifierMenuItem({

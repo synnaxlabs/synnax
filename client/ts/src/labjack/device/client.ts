@@ -108,8 +108,8 @@ export class Client extends statused.GroupedClient<
    * @returns what changed in the tasks of the device. It is empty when the devices have
    * the same model.
    * @throws {NotFoundError} if either device or a channel does not exist.
-   * @throws {PathError} if the devices differ in rack, or a channel that does not fit is
-   * not in `ports`.
+   * @throws {PathError} if the devices differ in rack, or a channel that does not fit
+   * is not in `ports`.
    * @throws {ValidationError} if a task uses the replacement.
    */
   async replace(

@@ -120,6 +120,22 @@ export interface DescribeChangesArgs {
   tared: ReadonlySet<channel.Key>;
 }
 
+/** Says what channels lose at their new places. */
+export const describeNotes = (
+  adjusted: task.SourceChanges["adjusted"],
+  names: ReadonlyMap<channel.Key, string>,
+): string[] =>
+  adjusted.map(({ channels, note }) => {
+    const name = channels.length === 1 ? names.get(channels[0]) : undefined;
+    return `${name ?? `${channels.length} channels`}: ${note}.`;
+  });
+
+/** Says that the tasks with the names have no channels on. */
+export const describeAllOff = (names: readonly string[]): string =>
+  names.length === 1
+    ? `${names[0]} has no channels on, so it cannot start.`
+    : `${names.join(", ")} have no channels on, so they cannot start.`;
+
 const MOST_SWAPS = 3;
 
 /** Returns the moves that make room for the channels that the person picked. */
@@ -131,7 +147,7 @@ export const swapsOf = (
 
 /** Says what a change of source does besides the moves that the person picked. */
 export const describeChanges = ({
-  changes: { moved, created, emptied, needs },
+  changes: { moved, created, emptied, allOff, adjusted, needs },
   lines,
   picked,
   nameAt,
@@ -173,6 +189,9 @@ export const describeChanges = ({
     sentences.push(
       `${namesOf(emptied)} ${emptied.length > 1 ? "have" : "has"} no channels left.`,
     );
+  if (allOff.length > 0)
+    sentences.push(describeAllOff(allOff.map((key) => tasks.get(key) ?? key)));
+  sentences.push(...describeNotes(adjusted, names));
   needs.forEach(({ channel, address }) =>
     sentences.push(
       `Check ${names.get(channel) ?? "another channel"}, which still uses ${address}.`,

@@ -177,6 +177,8 @@ describe("sourceLines", () => {
       moved: [],
       created: [],
       emptied: [],
+      allOff: [],
+      adjusted: [],
       needs: [],
       stop: [],
       deploy: [],

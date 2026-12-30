@@ -16,18 +16,24 @@ const byConfigured = (a: Found, b: Found): number =>
   Number(a.configured) - Number(b.configured);
 
 /**
- * Returns the connected devices that fit in the place of the old device: the ones that
- * nobody configured first, then in order of name.
+ * Returns the connected devices that fit in the place of the old device: the ones of
+ * its model first, then the ones that nobody configured, then in order of name.
  */
 export const findReplacements = (old: Found, found: Found[]): Found[] =>
   found
     .filter((d) => d.key !== old.key && d.fit === old.fit && d.connected)
-    .sort(compare.chain(byConfigured, byName));
+    .sort(
+      compare.chain(
+        (a, b) => Number(a.model !== old.model) - Number(b.model !== old.model),
+        byConfigured,
+        byName,
+      ),
+    );
 
 /**
- * Returns the devices whose place the new device can take, in order of name: the
- * configured ones that are on but not connected. A device that is not connected or that
- * the user configured takes the place of none.
+ * Returns the devices of its model whose place the new device can take, in order of
+ * name: the configured ones that are on but not connected. A device that is not
+ * connected or that the user configured takes the place of none.
  */
 export const findReplaceable = (device: Found, found: Found[]): Found[] => {
   if (!device.connected || device.configured) return [];
@@ -36,6 +42,7 @@ export const findReplaceable = (device: Found, found: Found[]): Found[] => {
       (d) =>
         d.key !== device.key &&
         d.fit === device.fit &&
+        d.model === device.model &&
         d.configured &&
         d.disabled !== true &&
         !d.connected,
