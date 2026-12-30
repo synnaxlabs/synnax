@@ -15,7 +15,7 @@ import { Hold } from "@/feature/lineplot/hold";
 import { Command } from "@/platform/command";
 import { LinePlot as PlatformLinePlot } from "@/platform/lineplot";
 
-const MEASURE = "Turn on measuring in a line plot";
+const MEASURE = "Click a line plot with its measure tool open";
 
 const CreateCommand = Command.create({
   key: "lineplot_create",
@@ -34,7 +34,7 @@ const HoldCommand = Command.create({
   icon: <Icon.Pause />,
   keys: ["H"],
   job: "View",
-  requires: "Open a line plot that you can edit",
+  requires: "Click a line plot that you can edit",
 });
 
 const FirstPointCommand = Command.create({

@@ -14,7 +14,7 @@ import { Access, Table } from "@synnaxlabs/pluto";
 import { Command } from "@/platform/command";
 import { Table as PlatformTable } from "@/platform/table";
 
-const CELL = "Edit a table and select a cell";
+const CELL = "Edit a table and click a cell";
 
 const CreateCommand = Command.create({
   key: "table_create",
@@ -43,7 +43,7 @@ const EditTextCommand = Command.create({
   useVisible: Command.useHidden,
   keys: ["Enter", "F2"],
   job: "Edit",
-  requires: "Edit a table and select one text cell",
+  requires: "Edit a table and click a text cell",
 });
 
 const ClearSelectionCommand = Command.create({
@@ -62,7 +62,7 @@ const SelectAllCommand = Command.create({
   icon: <Icon.Selection />,
   keys: ["Mod+A"],
   job: "Selection",
-  requires: "Edit a table",
+  requires: CELL,
 });
 
 const SelectVariantCommand = Command.create({

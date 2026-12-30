@@ -242,9 +242,10 @@ export interface CreateParams {
    */
   job?: Job;
   /**
-   * What a person does first to use the keys, such as "Open a log". The shortcut sheet
-   * shows it when a search finds only keys that do not work now. Leave it out when the
-   * keys work everywhere.
+   * What a person does first to use the keys, such as "Click a log". The shortcut sheet
+   * shows it when a search finds only keys that do not work now. Name the click that
+   * gives a view the focus, since "Open a log" can be true while another tab has it.
+   * Leave it out when the keys work everywhere.
    */
   requires?: string;
 }

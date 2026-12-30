@@ -63,26 +63,35 @@ const createEditCommand = (
     useVisible: Command.useHidden,
   });
 
-const EDIT = "Edit a visualization";
-const SELECT = "Select text or symbols";
+const EDIT = "Edit a visualization and click it";
 
 /** The editing commands of Lyra's parts, listed so a person can change their keys. */
 export const EDIT_COMMANDS = [
   createEditCommand(Shortcut.UNDO_COMMAND, "Undo", <Icon.Undo />, EDIT),
   createEditCommand(Shortcut.REDO_COMMAND, "Redo", <Icon.Redo />, EDIT),
-  createEditCommand(Shortcut.CUT_COMMAND, "Cut", <Icon.Cut />, SELECT),
-  createEditCommand(Shortcut.COPY_COMMAND, "Copy", <Icon.Copy />, SELECT),
+  createEditCommand(
+    Shortcut.CUT_COMMAND,
+    "Cut",
+    <Icon.Cut />,
+    "Select symbols or text in a field",
+  ),
+  createEditCommand(
+    Shortcut.COPY_COMMAND,
+    "Copy",
+    <Icon.Copy />,
+    "Select text or symbols",
+  ),
   createEditCommand(
     Shortcut.PASTE_COMMAND,
     "Paste",
     <Icon.Paste />,
-    "Click a text field or a canvas",
+    "Click a text field, or edit a schematic and click its canvas",
   ),
   createEditCommand(
     Shortcut.SUBMIT_COMMAND,
     "Submit",
     <Icon.Check />,
-    "Open a form or a confirmation",
+    "Open a dialog with a form",
   ),
   createEditCommand(
     Shortcut.CANCEL_COMMAND,

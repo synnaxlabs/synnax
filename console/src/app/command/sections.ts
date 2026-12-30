@@ -52,23 +52,19 @@ export const collect = (ctx: Shortcut.ContextValue, gestures: Entry[]): Section[
  * a person does first to use them.
  */
 export const collectUnavailable = (ctx: Shortcut.ContextValue): Section[] => {
-  const sections = new Map<string, Entry[]>();
-  for (const { key, commandName, requires } of COMMANDS) {
+  const unavailable = COMMANDS.flatMap(({ key, commandName: name, requires }) => {
     const bindings = ctx.bindings(key);
     const running = bindings.map((b) => ctx.commandOf(b));
-    if (bindings.length === 0 || running.includes(key)) continue;
-    let name: string;
-    if (requires != null) name = `${requires} to use:`;
-    else {
-      const other = COMMANDS.find((c) => running.includes(c.key));
-      if (other == null) continue;
-      name = `${other.commandName} uses these keys here:`;
-    }
-    const entries = sections.get(name) ?? [];
-    entries.push({ key, name: commandName, bindings });
-    sections.set(name, entries);
-  }
-  return [...sections].map(([name, entries]) => ({ name, entries }));
+    if (bindings.length === 0 || running.includes(key)) return [];
+    if (requires != null)
+      return { key, name, bindings, heading: `${requires} to use:` };
+    const other = COMMANDS.find((c) => running.includes(c.key));
+    if (other == null) return [];
+    const heading = `${other.commandName} uses these keys here:`;
+    return { key, name, bindings, heading };
+  });
+  const sections = Map.groupBy(unavailable, ({ heading }) => heading);
+  return Array.from(sections, ([name, entries]) => ({ name, entries }));
 };
 
 /** @returns whether the name holds every word of the term, in any case. */

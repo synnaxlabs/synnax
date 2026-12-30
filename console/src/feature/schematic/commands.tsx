@@ -15,9 +15,7 @@ import { Command } from "@/platform/command";
 import { Schematic } from "@/platform/schematic";
 
 const CANVAS = "Click the canvas of a schematic";
-const EDIT = "Edit a schematic";
 const EDIT_CANVAS = "Edit a schematic and click its canvas";
-const SELECT = "Edit a schematic and select a symbol";
 
 const CreateCommand = Command.create({
   key: "schematic_create",
@@ -212,7 +210,7 @@ export const CANVAS_COMMANDS = [
     icon: <Icon.Selection />,
     keys: ["Mod+A"],
     job: "Selection",
-    requires: EDIT,
+    requires: EDIT_CANVAS,
   }),
   Command.create({
     key: Diagram.SELECT_KIND_COMMAND,
@@ -230,7 +228,7 @@ export const CANVAS_COMMANDS = [
     icon: <Icon.ClearSelection />,
     keys: ["Escape"],
     job: "Selection",
-    requires: SELECT,
+    requires: "Edit a schematic and click a symbol",
   }),
   Command.create({
     key: Diagram.DUPLICATE_COMMAND,
@@ -257,7 +255,7 @@ export const CANVAS_COMMANDS = [
     icon: <Icon.Group />,
     keys: ["Mod+G"],
     job: "Selection",
-    requires: EDIT,
+    requires: EDIT_CANVAS,
   }),
   Command.create({
     key: Diagram.UNGROUP_COMMAND,
@@ -266,7 +264,7 @@ export const CANVAS_COMMANDS = [
     icon: <Icon.Ungroup />,
     keys: ["Mod+Shift+G"],
     job: "Selection",
-    requires: EDIT,
+    requires: EDIT_CANVAS,
   }),
   Command.create({
     key: Diagram.TOGGLE_LOCK_COMMAND,
@@ -275,7 +273,7 @@ export const CANVAS_COMMANDS = [
     icon: <Icon.Lock />,
     keys: ["Mod+Shift+L"],
     job: "Selection",
-    requires: EDIT,
+    requires: EDIT_CANVAS,
   }),
   Command.create({
     key: Diagram.TOGGLE_SNAP_COMMAND,
@@ -284,7 +282,7 @@ export const CANVAS_COMMANDS = [
     icon: <Icon.Snap />,
     keys: ["Mod+'"],
     job: "View",
-    requires: EDIT,
+    requires: EDIT_CANVAS,
   }),
   Command.create({
     key: Diagram.ZOOM_COMMANDS.in,

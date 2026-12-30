@@ -85,7 +85,7 @@ const RenameTabCommand = Command.create({
   icon: <Icon.Rename />,
   keys: ["Mod+E"],
   job: "Tabs",
-  requires: "Open a tab that you can rename",
+  requires: "Click a tab that you can rename",
 });
 
 const OverlayCommand = Command.create({

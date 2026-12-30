@@ -56,12 +56,6 @@
     padding: 0.5rem var(--pluto-modal-body-inset);
 }
 
-/* It lies over the hidden columns, so the dialog keeps its size. */
-.console-shortcut-sheet__body--unavailable {
-    position: absolute;
-    inset: 0;
-}
-
 .console-shortcut-sheet__requirement {
     padding-bottom: 1.5rem;
 }
@@ -75,6 +69,8 @@
     visibility: hidden;
 }
 
+/* Each lies over the hidden columns, so the dialog keeps its size. */
+.console-shortcut-sheet__body--unavailable,
 .console-shortcut-sheet__empty {
     position: absolute;
     inset: 0;

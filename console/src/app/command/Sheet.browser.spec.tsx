@@ -35,6 +35,7 @@ import { page } from "vitest/browser";
 import { Command } from "@/app/command";
 import { Panel } from "@/app/panel";
 import { Settings } from "@/app/settings";
+import { ContextMenu } from "@/platform/context-menu";
 import { focusResource, primePanel } from "@/platform/panel/testutil";
 import { Session } from "@/session";
 import { createConsoleWrapper, type TestStore } from "@/testutil";
@@ -445,6 +446,28 @@ describe("Command.Sheet", () => {
         });
       });
 
+      // Mod+E renames the item of a toolbar while the toolbar has the focus.
+      it("should say what to do first when another command has their keys", async () => {
+        await renderSheet(<Provide command={ContextMenu.RENAME_COMMAND} />);
+        toggleSheet();
+        searchFor("rename tab");
+        expect(instructions()).toEqual({
+          "Click a tab that you can rename to use:": ["Rename tab"],
+        });
+      });
+
+      it("should leave out a command whose keys a person removed", async () => {
+        await renderSheet(<Canvas />, {
+          ...Command.BINDINGS,
+          schematic_rotate_right: [],
+        });
+        toggleSheet();
+        searchFor("rotate");
+        expect(instructions()).toEqual({
+          "Edit a schematic and click its canvas to use:": ["Rotate left"],
+        });
+      });
+
       it("should find them by the keys a person presses", async () => {
         await renderSheet(<Canvas />);
         toggleSheet();
@@ -454,7 +477,7 @@ describe("Command.Sheet", () => {
           screen.getByPlaceholderText("Press keys"),
         );
         expect(instructions()).toEqual({
-          "Edit a table and select a cell to use:": ["Make text bold"],
+          "Edit a table and click a cell to use:": ["Make text bold"],
         });
       });
 

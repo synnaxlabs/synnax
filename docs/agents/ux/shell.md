@@ -203,6 +203,7 @@
 - A search that finds no key that works now lists the matches that work elsewhere, each
   under what to do to use it: "Edit a schematic and click its canvas to use:". Each
   command holds that text (`requires`), so change it when the condition of the keys
-  changes. When another command has the keys, the heading names it: "Align left uses
-  these keys here:". Rejected: a heading or a note that says "not available", since it
-  gives no reason, and a link to Settings.
+  changes. The text names a click ("Click a log", never "Open a log"), since only the
+  focused tab takes keys and an open log can sit beside it. When another command has the
+  keys, the heading names it: "Align left uses these keys here:". Rejected: a heading or
+  a note that says "not available", since it gives no reason, and a link to Settings.

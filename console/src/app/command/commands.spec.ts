@@ -11,20 +11,25 @@ import { describe, expect, it } from "vitest";
 
 import { Command } from "@/app/command";
 
-// The commands with keys that work only in some views.
-const VIEW_COMMANDS = Command.GROUPS.filter(({ everywhere }) => everywhere !== true)
-  .flatMap(({ commands }) => commands)
-  .filter(({ keys }) => keys.length > 0);
-
 describe("app/command/commands", () => {
   it("should give the keys of a view a job of that view", () => {
     const everyView = ["Tabs", "General", "Toolbars"];
-    const misplaced = VIEW_COMMANDS.filter(({ job }) => everyView.includes(job));
-    expect(misplaced.map(({ commandName }) => commandName)).toEqual([]);
+    const misplaced = Command.GROUPS.filter(({ everywhere }) => everywhere !== true)
+      .flatMap(({ commands }) => commands)
+      .filter(({ keys, job }) => keys.length > 0 && everyView.includes(job))
+      .map(({ commandName }) => commandName);
+    expect(misplaced).toEqual([]);
   });
 
-  it("should say what a person does first to use the keys of a view", () => {
-    const silent = VIEW_COMMANDS.filter(({ requires }) => requires == null);
-    expect(silent.map(({ commandName }) => commandName)).toEqual([]);
+  it("should say what a person does first for the keys that need it, and no others", () => {
+    // The window provides each command that has a handler, and those of these two jobs.
+    const everyView = ["General", "Toolbars"];
+    const wrong = Command.COMMANDS.filter(({ keys }) => keys.length > 0)
+      .filter(
+        ({ Handler, job, requires }) =>
+          (requires == null) !== (Handler != null || everyView.includes(job)),
+      )
+      .map(({ commandName }) => commandName);
+    expect(wrong).toEqual([]);
   });
 });
