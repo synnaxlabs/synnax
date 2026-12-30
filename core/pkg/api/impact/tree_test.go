@@ -88,6 +88,8 @@ var _ = Describe("ExportTree", func() {
 			return layer.Arc.NewWriter(tx).Create(ctx, &program)
 		})).To(Succeed())
 	})
+	// reader makes a user who can read objects and, as each built-in role can, the text
+	// styles.
 	reader := func(ctx SpecContext, objects ...resource.ID) user.User {
 		GinkgoHelper()
 		u := MustSucceed(rbactestutil.CreateUser(
@@ -100,7 +102,7 @@ var _ = Describe("ExportTree", func() {
 			layer.User,
 			u.Key,
 			[]access.Action{access.ActionRetrieve},
-			objects...,
+			append(objects, resource.ID{Type: resource.TypeTextStyle})...,
 		))
 		return u
 	}
