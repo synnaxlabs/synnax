@@ -514,8 +514,8 @@ var _ = Describe("Name upgrade", func() {
 			stored[1].Key(): "doubled",
 			stored[2].Key(): "temp",
 		}))
-		Expect(expressionOf(ctx, n, stored[1].Key())).To(Equal("return pressure * 2"))
-		Expect(sourceOf(ctx, n, arcs[0])).To(Equal("x := pressure * temp"))
+		Expect(expressionOf(ctx, n, stored[1].Key())).To(Equal("return 'pressure' * 2"))
+		Expect(sourceOf(ctx, n, arcs[0])).To(Equal("x := 'pressure' * temp"))
 		statuses := renameStatuses(ctx, n)
 		Expect(statuses).To(HaveLen(2))
 		Expect(statuses["pressure"].Description).To(Equal(
