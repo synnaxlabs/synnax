@@ -18,6 +18,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/unit"
@@ -34,29 +35,29 @@ func convert(value float64, from, to string) float64 {
 	return conversion(from, to).Value(value)
 }
 
+type convertCase struct {
+	Name     string  `json:"name"`
+	From     string  `json:"from"`
+	To       string  `json:"to"`
+	Value    float64 `json:"value"`
+	Expected float64 `json:"expected"`
+}
+
+func convertEntries() []TableEntry {
+	GinkgoHelper()
+	return lo.Map(
+		readCases[convertCase]("convert.json"),
+		func(c convertCase, _ int) TableEntry { return Entry(c.Name, c) },
+	)
+}
+
 var _ = Describe("Conversion", func() {
 	// These have a round answer that a person expects to see with no stray digits.
 	DescribeTable("Should give the exact answer",
-		func(value float64, from, to string, expected float64) {
-			Expect(convert(value, from, to)).To(Equal(expected))
+		func(c convertCase) {
+			Expect(convert(c.Value, c.From, c.To)).To(Equal(c.Expected))
 		},
-		Entry("the boiling point of water", 100.0, "°C", "°F", 212.0),
-		Entry("the freezing point of water", 0.0, "°C", "°F", 32.0),
-		Entry("the boiling point of water in °F", 212.0, "°F", "°C", 100.0),
-		Entry("the freezing point of water in °F", 32.0, "°F", "°C", 0.0),
-		Entry("the point where °C and °F meet", -40.0, "°F", "°C", -40.0),
-		Entry("0 °C in kelvins", 0.0, "°C", "K", 273.15),
-		Entry("millivolts to volts", 4700.0, "mV", "V", 4.7),
-		Entry("volts to millivolts", 4.7, "V", "mV", 4700.0),
-		Entry("atmospheres to torr", 1.0, "atm", "torr", 760.0),
-		Entry("12 °C to °F", 12.0, "°C", "°F", 53.6),
-		Entry("70 °F to °C", 70.0, "°F", "°C", 190.0/9),
-		Entry("millikelvins to kelvins", 15.0, "mK", "K", 0.015),
-		Entry("nanokelvins to kelvins", 100.0, "nK", "K", 1e-7),
-		Entry("femtokelvins to kelvins", 3.0, "fK", "K", 3e-15),
-		Entry("kelvins to °R", 100.0, "K", "°R", 180.0),
-		Entry("feet to inches", 3.0, "ft", "in", 36.0),
-		Entry("a difference of 10 °C to °F", 10.0, "Δ°C", "Δ°F", 18.0),
+		convertEntries(),
 	)
 
 	DescribeTable("Should turn a value into another unit of its kind",

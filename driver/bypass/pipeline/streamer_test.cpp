@@ -279,7 +279,7 @@ TEST(StreamerTest, SetChannelsNamesTheUnitOfAnAddedChannel) {
         {1, {.key = 2, .text = "bar"}},
         {2, {.key = 1, .text = "mV"}},
     };
-    bus->publish(std::move(frame), Origin(1, {}, written));
+    bus->publish(frame, Origin(1, {}, written));
     const auto read = ASSERT_NIL_P(streamer->read());
     EXPECT_FLOAT_EQ(read.at<float>(1, 0), 14.503774F);
     EXPECT_FLOAT_EQ(read.at<float>(2, 0), 0.001F);

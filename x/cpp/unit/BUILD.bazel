@@ -29,8 +29,10 @@ cc_library(
 cc_test(
     name = "unit_test",
     srcs = ["unit_test.cpp"],
+    data = ["//x/testdata/unit:convert"],
     deps = [
         ":unit",
+        "//x/cpp/json",
         "//x/cpp/telem",
         "@googletest//:gtest_main",
     ],

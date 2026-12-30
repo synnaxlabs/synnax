@@ -475,7 +475,8 @@ that nothing guards. A first unit and a label fix work from phase 2, and a perso
 clears the unit on the channel page then empties the label of each entry with that text.
 No automation reads a unit before phase 6, which adds the list that a label fix shows.
 Until phase 5, the Console draws a sample that does not convert as if it did, so phases
-3 and 5 ship in one release.
+3 and 5 ship in one release. An automation on a Driver still reads such a sample until
+phase 6, which gives it the warning of §3.3.
 
 - **Upgrade**: A channel, calculation, Arc, and plot from v0.62 get empty units.
   Migration specs start from v0.62.2 data. A v0.62 client cannot decode a frame of this
@@ -504,7 +505,7 @@ Until phase 5, the Console draws a sample that does not convert as if it did, so
 | 1     | Store a unit number with each segment              | `cesium`, `x/go/telem`                                                                                                                                                                                   | -          |
 | 2     | Give a channel a unit                              | `oracle`, `schemas`, `x/go/unit`, `x/ts/src/unit`, `core/pkg/service/channel`, `core/pkg/distribution/framer`, `core/pkg/api`, `core/cmd/repair`, `client`, `console/src/feature/channel`, `docs/agents` | 1          |
 | 3     | Read and stream a channel in one unit              | `core/pkg/distribution`, `core/pkg/service/framer`, `core/pkg/service/sift`, `core/pkg/api`, `core/pkg/transport`, `arc/go`, `x/go/telem`, `client`, `site/docs`                                         | 2          |
-| 4     | Keep units on the local bus of a Driver            | `oracle`, `x/cpp`, `client/cpp`, `driver`                                                                                                                                                                | 3          |
+| 4     | Keep units on the local bus of a Driver            | `oracle`, `schemas`, `x/cpp`, `client/cpp`, `driver`, `core/pkg/distribution/framer/writer`, `core/pkg/service/framer`, `core/pkg/api/framer`, `core/pkg/transport/grpc/framer`                          | 3          |
 | 5     | Show and pick the unit of a readout, cell, or axis | `schemas/synnax`, `core/pkg/service`, `client`, `pluto/src`, `console/src/feature`, `docs/agents/ux`, `site/docs`                                                                                        | 3          |
 | 6     | Check units in Arc automations                     | `schemas/synnax`, `arc`, `core/pkg/service/arc`, `core/pkg/service/channel/resolver`, `core/pkg/api/impact`, `driver/arc`, `client`, `console/src`, `site/docs`                                          | 4          |
 | 7     | Change a unit and keep what people wrote           | `schemas/synnax`, `core/pkg/service`, `core/pkg/api/impact`, `driver`, `client`, `console/src`, `docs/agents`, `site/docs`                                                                               | 5, 6       |

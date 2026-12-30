@@ -8,11 +8,13 @@
 // included in the file licenses/APL.txt.
 
 #include <cstdint>
+#include <fstream>
 #include <string>
 #include <vector>
 
 #include "gtest/gtest.h"
 
+#include "x/cpp/json/json.h"
 #include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/series.h"
 #include "x/cpp/telem/telem.h"
@@ -32,11 +34,6 @@ Conversion conversion(const std::string &from, const std::string &to) {
     return c.value();
 }
 
-struct Case {
-    double value;
-    std::string from, to;
-    double expected;
-};
 }
 
 /// @brief it should find each unit of the list by its symbol and by each alias.
@@ -57,23 +54,17 @@ TEST(Unit, FindsNothingForOtherText) {
     EXPECT_EQ(find("widgets"), nullptr);
 }
 
-/// @brief it should convert to the round answer that a person expects.
+/// @brief it should give the exact answer that the Core also gives.
 TEST(Conversion, GivesTheExactAnswer) {
-    const std::vector<Case> cases{
-        {100, "°C", "°F", 212},
-        {212, "°F", "°C", 100},
-        {-40, "°F", "°C", -40},
-        {0, "°C", "K", 273.15},
-        {4700, "mV", "V", 4.7},
-        {1, "atm", "torr", 760},
-        {100, "nK", "K", 1e-7},
-        {3, "ft", "in", 36},
-        {10, "Δ°C", "Δ°F", 18},
-        {7, "psi", "psi", 7},
-    };
+    std::ifstream file("x/testdata/unit/convert.json");
+    ASSERT_TRUE(file.good());
+    const auto cases = x::json::json::parse(file);
+    ASSERT_FALSE(cases.empty());
     for (const auto &c: cases)
-        EXPECT_EQ(conversion(c.from, c.to).value(c.value), c.expected)
-            << c.value << " " << c.from << " in " << c.to;
+        EXPECT_EQ(
+            conversion(c["from"], c["to"]).value(c["value"]),
+            c["expected"].get<double>()
+        ) << c["name"];
 }
 
 /// @brief it should convert between units whose ratio is not a round number.
