@@ -279,10 +279,8 @@ fn search_path(dir: &Path) -> io::Result<CString> {
         return Err(on_file("use the path", dir)(error));
     }
     if lossy != 0 {
-        return Err(io::Error::other(format!(
-            "Windows cannot encode the path of the FIPS module: {}",
-            dir.display()
-        )));
+        let error = io::Error::other("Windows cannot encode it");
+        return Err(on_file("use the path", dir)(error));
     }
     out.truncate(usize::try_from(len).unwrap_or_default());
     Ok(CString::new(out)?)

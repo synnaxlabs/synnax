@@ -68,11 +68,13 @@ export const TLS_PROXY = readTLSProxy();
 /**
  * Why the loopback proxy of the desktop Console did not start, as the desktop shell
  * sets it. `kind` is `missing`, `unreadable`, or `no_certificate` for a bad CA file,
- * with its `path` and the `variable` that names it, else `other`. `error` holds the
- * text of the cause.
+ * with its `path` and the `variable` that names it. It is `file` for another file or
+ * folder, with its `path` and the `step` that failed, such as "write to", else `other`.
+ * `error` holds the text of the cause.
  */
 const tlsProxyErrorZ = z.object({
-  kind: z.enum(["missing", "unreadable", "no_certificate", "other"]),
+  kind: z.enum(["missing", "unreadable", "no_certificate", "file", "other"]),
+  step: z.string().optional(),
   path: z.string().optional(),
   variable: z.string().optional(),
   error: z.string().optional(),

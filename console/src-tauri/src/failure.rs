@@ -13,14 +13,16 @@ use std::error::Error;
 use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 /// A failed step on a file or folder. Its text names the step and the path, so that a
 /// user can fix the cause.
 #[derive(Debug)]
-struct FileError {
-    step: &'static str,
-    path: PathBuf,
-    source: io::Error,
+pub struct FileError {
+    /// What the Console tried to do, such as "write to".
+    pub step: &'static str,
+    pub path: PathBuf,
+    pub source: io::Error,
 }
 
 impl fmt::Display for FileError {
@@ -40,12 +42,22 @@ impl Error for FileError {
     }
 }
 
-/// Returns a function that adds the step, such as "write to", and the path to an error.
+/// Returns a function that puts an error in a [`FileError`] with the step and the path.
 /// The new error has the kind of the first one, and the first one as its source.
 pub fn on_file(step: &'static str, path: &Path) -> impl FnOnce(io::Error) -> io::Error {
     move |source| {
         let path = path.to_path_buf();
         io::Error::new(source.kind(), FileError { step, path, source })
+    }
+}
+
+/// Returns the T in the error, also when the error is a shared one, as from
+/// [`Background`](crate::background::Background).
+pub fn find<T: Error + 'static>(error: &io::Error) -> Option<&T> {
+    let inner = error.get_ref()?;
+    match inner.downcast_ref::<Arc<io::Error>>() {
+        Some(shared) => find(shared),
+        None => inner.downcast_ref(),
     }
 }
 
@@ -134,9 +146,20 @@ mod tests {
             format!("The Console cannot write to /data/fips.so: {source}")
         );
         assert_eq!(error.kind(), source.kind());
-        let kept = error.get_ref().and_then(|e| e.source()).unwrap();
-        let kept = kept.downcast_ref::<io::Error>().unwrap();
-        assert_eq!(kept.raw_os_error(), Some(5));
+        assert!(error.get_ref().unwrap().source().is_some());
+        // As when work in the background waits for other work.
+        let shared = io::Error::other(Arc::new(io::Error::other(Arc::new(error))));
+        let file: &FileError = find(&shared).unwrap();
+        assert_eq!((file.step, file.path.as_path()), ("write to", path));
+        assert_eq!(file.source.raw_os_error(), Some(5));
+    }
+
+    #[test]
+    fn finds_no_file_error_in_another_error() {
+        let shared = io::Error::other(Arc::new(io::Error::other("address in use")));
+        for error in [shared, io::Error::from_raw_os_error(5)] {
+            assert!(find::<FileError>(&error).is_none(), "{error}");
+        }
     }
 
     #[test]

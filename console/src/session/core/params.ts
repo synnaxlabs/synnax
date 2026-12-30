@@ -100,6 +100,20 @@ const caFileParts = ({
   }
 };
 
+const fileParts = ({
+  kind,
+  step,
+  path,
+  error,
+}: Runtime.TLSProxyError): TextPart[] | undefined => {
+  if (kind !== "file" || step == null || path == null) return undefined;
+  return [
+    { text: `The Console cannot ${step} ` },
+    { text: path, code: true },
+    { text: `: ${causeOf(error)}.` },
+  ];
+};
+
 const proxyNameOf = ({ cnsa2 }: Trust): string =>
   cnsa2 === true ? "CNSA 2.0 proxy" : "TLS proxy";
 
@@ -108,9 +122,10 @@ const proxyReasonOf = (
   error?: Runtime.TLSProxyError,
 ): TextPart[] | undefined => {
   if (!usesProxy(trust) || error == null) return undefined;
-  const cause = caFileParts(error) ?? [
-    { text: `It failed with this error: ${causeOf(error.error)}.` },
-  ];
+  const cause = caFileParts(error) ??
+    fileParts(error) ?? [
+      { text: `It failed with this error: ${causeOf(error.error)}.` },
+    ];
   return [
     { text: `The Console's ${proxyNameOf(trust)} did not start. ` },
     ...cause,

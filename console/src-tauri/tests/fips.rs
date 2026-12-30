@@ -17,7 +17,6 @@
     all(windows, target_arch = "x86_64")
 ))]
 
-use std::error::Error;
 use std::ffi::{CStr, c_char, c_void};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -25,7 +24,7 @@ use std::sync::LazyLock;
 use std::{env, fs, io, ptr, thread};
 
 use aws_lc_rs::signature::{KeyPair, ML_DSA_87_SIGNING, PqdsaKeyPair};
-use desktop::{background::Background, crypto, fips, tls_proxy};
+use desktop::{background::Background, crypto, failure, fips, tls_proxy};
 use openssl::hash::{MessageDigest, hash};
 use openssl::pkey::{KeyType, PKey};
 use openssl::sign::Verifier;
@@ -190,9 +189,9 @@ fn runs_no_setup_without_the_command() {
 fn assert_names(error: &io::Error, step: &str, path: &Path) {
     let start = format!("The Console cannot {step} {}: ", path.display());
     assert!(error.to_string().starts_with(&start), "{error}");
-    let source = error.get_ref().and_then(|e| e.source()).unwrap();
-    let source = source.downcast_ref::<io::Error>().unwrap();
-    assert_eq!(source.kind(), error.kind());
+    let file: &failure::FileError = failure::find(error).unwrap();
+    assert_eq!((file.step, file.path.as_path()), (step, path));
+    assert_eq!(file.source.kind(), error.kind());
 }
 
 #[test]

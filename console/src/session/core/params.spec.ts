@@ -150,6 +150,37 @@ describe("useProxyReason", () => {
     ]);
   });
 
+  describe("a file that the Console cannot use", () => {
+    const path = "C:\\data\\fips.dll";
+
+    it.each(["Access is denied.", "Access is denied"])(
+      "should name the step and the path for the error %s",
+      (error) => {
+        mocks.tlsProxyError = { kind: "file", step: "write to", path, error };
+        expect(reason()).toEqual([
+          START,
+          { text: "The Console cannot write to " },
+          { text: path, code: true },
+          { text: ": Access is denied." },
+          END,
+        ]);
+      },
+    );
+
+    it("should give plain text to the status", () => {
+      mocks.tlsProxyError = {
+        kind: "file",
+        step: "write to",
+        path,
+        error: "Access is denied.",
+      };
+      expect(Core.proxyStatusOf({ cnsa2: true })?.description).toEqual(
+        "The Console's CNSA 2.0 proxy did not start. The Console cannot write to " +
+          `${path}: Access is denied. Restart the Console after you fix it.`,
+      );
+    });
+  });
+
   it("should give the error of another failure", () => {
     mocks.tlsProxyError = { kind: "other", error: "address in use" };
     expect(Core.proxyStatusOf({ cnsa2: true })?.description).toEqual(

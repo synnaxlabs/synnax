@@ -54,7 +54,7 @@ use tokio_rustls::TlsConnector;
 use crate::background::Background;
 use crate::certificate::{self, Fingerprint};
 use crate::crypto::cnsa2_provider;
-use crate::failure;
+use crate::failure::{self, FileError};
 
 type Body = BoxBody<Bytes, hyper::Error>;
 
@@ -64,9 +64,11 @@ pub const GLOBAL: &str = "__SYNNAX_TLS_PROXY__";
 /// The name of the global that holds why the proxy did not start, in each webview. Its
 /// value is an object, so the page can style the path and the variable:
 ///
-/// - `kind`: `"missing"`, `"unreadable"`, or `"no_certificate"` for a bad CA file, else
-///   `"other"`.
-/// - `path`, `variable`: the CA file and the variable that names it. A bad CA file only.
+/// - `kind`: `"missing"`, `"unreadable"`, or `"no_certificate"` for a bad CA file,
+///   `"file"` for another file or folder, else `"other"`.
+/// - `path`: the file or folder. Absent for `"other"`.
+/// - `variable`: the variable that names the file. A bad CA file only.
+/// - `step`: what the Console cannot do, such as `"write to"`. For `"file"` only.
 /// - `error`: the text of the cause. Absent for `"no_certificate"`.
 pub const ERROR_GLOBAL: &str = "__SYNNAX_TLS_PROXY_ERROR__";
 
@@ -197,20 +199,26 @@ fn ca_roots(path: &Path) -> io::Result<Vec<CertificateDer<'static>>> {
 /// Returns the value of [`ERROR_GLOBAL`] for an error from [`start`]. Its text is for a
 /// user.
 fn error_value(error: &io::Error) -> serde_json::Value {
-    match error.get_ref().and_then(|e| e.downcast_ref::<CaError>()) {
-        Some(ca) => {
-            let mut value = serde_json::json!({
-                "kind": ca.kind,
-                "path": ca.path.display().to_string(),
-                "variable": CA_CERT_VAR,
-            });
-            if let Some(cause) = &ca.cause {
-                value["error"] = failure::text(cause).into();
-            }
-            value
+    if let Some(ca) = failure::find::<CaError>(error) {
+        let mut value = serde_json::json!({
+            "kind": ca.kind,
+            "path": ca.path.display().to_string(),
+            "variable": CA_CERT_VAR,
+        });
+        if let Some(cause) = &ca.cause {
+            value["error"] = failure::text(cause).into();
         }
-        None => serde_json::json!({ "kind": "other", "error": failure::text(error) }),
+        return value;
     }
+    if let Some(file) = failure::find::<FileError>(error) {
+        return serde_json::json!({
+            "kind": "file",
+            "step": file.step,
+            "path": file.path.display().to_string(),
+            "error": failure::text(&file.source),
+        });
+    }
+    serde_json::json!({ "kind": "other", "error": failure::text(error) })
 }
 
 pub(crate) fn config_with(
@@ -1391,8 +1399,10 @@ mod tests {
         assert_eq!(
             value,
             serde_json::json!({
-                "kind": "other",
-                "error": format!("The Console cannot write to /data/fips.so: {reason}"),
+                "kind": "file",
+                "step": "write to",
+                "path": "/data/fips.so",
+                "error": reason,
             })
         );
     }
