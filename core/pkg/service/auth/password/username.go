@@ -52,14 +52,14 @@ func SameUsername(a, b string) bool {
 	if a == b {
 		return true
 	}
-	key := foldUsername(a)
-	return key != "" && key == foldUsername(b)
+	key := FoldUsername(a)
+	return key != "" && key == FoldUsername(b)
 }
 
-// foldUsername returns the key that compares usernames without case under the RFC 8265
+// FoldUsername returns the key that compares usernames without case under the RFC 8265
 // UsernameCaseMapped profile. It returns "" for a name the profile refuses, so such a
 // name matches only itself.
-func foldUsername(name string) string {
+func FoldUsername(name string) string {
 	key, err := precis.UsernameCaseMapped.CompareKey(name)
 	if err != nil {
 		return ""

@@ -21,6 +21,7 @@ import (
 	apioidc "github.com/synnaxlabs/synnax/pkg/api/auth/oidc"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/session"
 	authtestutil "github.com/synnaxlabs/synnax/pkg/api/auth/testutil"
+	"github.com/synnaxlabs/synnax/pkg/api/auth/throttle"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
@@ -154,6 +155,7 @@ func newService(svc *auth.Service) *apioidc.Service {
 			Auth:     svc,
 			Password: passwordSvc,
 			User:     userSvc,
+			Throttle: MustSucceed(throttle.New()),
 		})),
 	}))
 }
