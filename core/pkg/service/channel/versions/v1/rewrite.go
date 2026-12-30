@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/arc/analyzer/authority"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	acontext "github.com/synnaxlabs/arc/analyzer/context"
+	"github.com/synnaxlabs/arc/analyzer/expression"
 	"github.com/synnaxlabs/arc/analyzer/statement"
 	"github.com/synnaxlabs/arc/literal"
 	"github.com/synnaxlabs/arc/parser"
@@ -194,6 +195,9 @@ type Result struct {
 	// parse or bind, they are each bare identifier and quoted name that holds the old
 	// name of a renamed channel.
 	References []Reference
+	// RateCasts are the casts from a rate to a time span that the upgrade warns about
+	// (RateCasts), in order.
+	RateCasts []RateCast
 }
 
 // TextRewriter rewrites the texts of one holder, such as the bodies of one graph.
@@ -872,6 +876,8 @@ type parsed struct {
 	ast   antlr.ParserRuleContext
 	// diag gets what the analysis reports.
 	diag *diagnostics.Diagnostics
+	// rateCasts returns each cast from a rate to a time span. Call it after analyze.
+	rateCasts func() []expression.RateCast
 }
 
 // channels returns the channels that the analysis of p read and wrote. Call it after
@@ -898,6 +904,8 @@ type Analysis struct {
 	Shift int
 	// Diagnostics is what the analysis reported.
 	Diagnostics *diagnostics.Diagnostics
+	// RateCasts is each cast from a rate to a time span.
+	RateCasts []expression.RateCast
 }
 
 // Analyze binds the text of src as Rewrite does, with the channels that names resolves,
@@ -918,6 +926,7 @@ func (w Rewriter) Analyze(
 		AST:         p.ast,
 		Shift:       p.shift,
 		Diagnostics: p.diag,
+		RateCasts:   p.rateCasts(),
 	}, true, nil
 }
 
@@ -951,6 +960,9 @@ func (w Rewriter) parse(
 				block:   block,
 				ast:     block,
 				diag:    aCtx.Diagnostics,
+				rateCasts: func() []expression.RateCast {
+					return expression.RateCasts(aCtx)
+				},
 			}, true, nil
 		}
 	case FormBody:
@@ -970,6 +982,9 @@ func (w Rewriter) parse(
 				},
 				ast:  t.AST,
 				diag: aCtx.Diagnostics,
+				rateCasts: func() []expression.RateCast {
+					return expression.RateCasts(aCtx)
+				},
 			}, true, nil
 		}
 	default:
@@ -1025,6 +1040,9 @@ func (w Rewriter) parseBody(
 		analyze: func() { analyzer.AnalyzeBlock(aCtx) },
 		ast:     block,
 		diag:    aCtx.Diagnostics,
+		rateCasts: func() []expression.RateCast {
+			return expression.RateCasts(aCtx)
+		},
 	}, true, nil
 }
 
@@ -1070,8 +1088,9 @@ func position(text string, offset int) (int, int) {
 	return line, utf8.RuneCountInString(text[lineStart:offset])
 }
 
-// TextSites returns each kept reference of res, and each with a Dash, as a text site of
-// holder. function names the graph function that holds the text, or is empty for none.
+// TextSites returns each kept reference of res, each with a Dash, and each of its
+// RateCasts as a text site of holder. function names the graph function that holds the
+// text, or is empty for none.
 func (res Result) TextSites(holder resource.ID, function string) []TextSite {
 	var sites []TextSite
 	for _, r := range res.References {
@@ -1089,6 +1108,15 @@ func (res Result) TextSites(holder resource.ID, function string) []TextSite {
 			// A bound reference that is not captured is kept because another one is.
 			BesideCapture: r.Bound && !r.Captured,
 			Dash:          r.Dash,
+		})
+	}
+	for _, c := range res.RateCasts {
+		sites = append(sites, TextSite{
+			Holder:   holder,
+			Function: function,
+			Line:     c.Line,
+			Column:   c.Column,
+			RateCast: &c,
 		})
 	}
 	return sites
