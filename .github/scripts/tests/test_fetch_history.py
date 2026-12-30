@@ -63,13 +63,13 @@ FETCH = (
     "+refs/heads/*:refs/remotes/origin/* +refs/tags/*:refs/tags/*"
 )
 
-DIFF = "git diff base-of-origin/main-HEAD"
+DIFF = "git -C core diff --relative base-of-origin/main-HEAD"
 
 
 def fetch(
     tmp_path: Path,
     fails: int,
-    *refs: str,
+    *args: str,
     completes: bool = False,
     failing: str = "fetch",
 ) -> tuple[subprocess.CompletedProcess[str], list[str]]:
@@ -79,7 +79,7 @@ def fetch(
     fails_file.write_text(str(fails))
     log = tmp_path / "log"
     result = subprocess.run(
-        [str(SCRIPT), *refs],
+        [str(SCRIPT), *args],
         cwd=tmp_path,
         env=stub_env(
             bin_dir,
@@ -124,19 +124,19 @@ class TestFetchHistory:
         assert "::error::git fetch of the history failed 3 times" in result.stdout
 
     def test_should_read_the_diff_against_a_ref(self, tmp_path: Path) -> None:
-        result, calls = fetch(tmp_path, 0, "origin/main")
+        result, calls = fetch(tmp_path, 0, "origin/main", "core")
         assert result.returncode == 0
         assert calls == [LIMIT, FETCH, LIMIT, DIFF]
 
     def test_should_retry_only_the_diff_when_it_fails(self, tmp_path: Path) -> None:
-        result, calls = fetch(tmp_path, 1, "origin/main", failing="diff")
+        result, calls = fetch(tmp_path, 1, "origin/main", "core", failing="diff")
         assert result.returncode == 0
         assert calls == [LIMIT, FETCH, LIMIT, DIFF, "sleep 15", LIMIT, DIFF]
 
     def test_should_fail_after_three_failed_diffs(self, tmp_path: Path) -> None:
-        result, _ = fetch(tmp_path, 3, "origin/main", failing="diff")
+        result, _ = fetch(tmp_path, 3, "origin/main", "core", failing="diff")
         assert result.returncode == 1
-        message = "::error::git diff against origin/main failed 3 times"
+        message = "::error::git diff of core against origin/main failed 3 times"
         assert message in result.stdout
 
     def test_should_leave_the_diff_of_a_module_readable_without_the_remote(
@@ -154,7 +154,7 @@ class TestFetchHistory:
         git(tmp_path, "clone", "-q", "--depth", "1", "-b", "change", url, "work")
         bin_dir = write_stubs(tmp_path / "bin", {"timeout": TIMEOUT})
         subprocess.run(
-            [str(SCRIPT), "origin/main"],
+            [str(SCRIPT), "origin/main", "core"],
             cwd=tmp_path / "work",
             env=stub_env(bin_dir, LOG=str(tmp_path / "log")),
             check=True,

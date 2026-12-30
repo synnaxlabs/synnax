@@ -14,10 +14,11 @@
 # filter instead fetches all blobs of the tree in one request that git never retries,
 # and GitHub drops that stream at times. A fetch normally takes 15 seconds. One that
 # moves under 1 KB/s for 60 s stops, and so does one that takes 2 minutes, because a
-# stream can stay slow for the whole job. With a ref, the script also reads the diff
-# against the merge base with it, because Git never retries the fetch of old blobs that
-# a command starts. A failed fetch or read runs again, up to three attempts in total.
-# Usage: fetch_history.sh [ref]
+# stream can stay slow for the whole job. With a ref and a folder, the script also reads
+# the diff of the folder against the merge base with the ref, because Git never retries
+# the fetch of old blobs that a command starts. A failed fetch or read runs again, up to
+# three attempts in total.
+# Usage: fetch_history.sh [ref folder]
 
 set -euo pipefail
 
@@ -33,7 +34,8 @@ fetch() {
 }
 
 read_diff() {
-    timeout -k 10 120 git diff "$(git merge-base "$1" HEAD)" > /dev/null
+    timeout -k 10 120 git -C "$2" diff --relative "$(git merge-base "$1" HEAD)" \
+        > /dev/null
 }
 
 retry() {
@@ -53,5 +55,5 @@ retry() {
 
 retry "git fetch of the history" fetch
 if [ "$#" -gt 0 ]; then
-    retry "git diff against $1" read_diff "$1"
+    retry "git diff of $2 against $1" read_diff "$1" "$2"
 fi
