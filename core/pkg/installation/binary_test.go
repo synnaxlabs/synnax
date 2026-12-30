@@ -38,3 +38,17 @@ var _ = Describe("MoveBinary", func() {
 		Expect(installation.MoveBinary(from, to)).To(MatchError(os.ErrNotExist))
 	})
 })
+
+var _ = Describe("RemoveBinary", func() {
+	It("Should remove the binary", func() {
+		path := filepath.Join(GinkgoT().TempDir(), "synnax")
+		Expect(os.WriteFile(path, []byte("core"), 0o600)).To(Succeed())
+		Expect(installation.RemoveBinary(path)).To(Succeed())
+		Expect(path).ToNot(BeAnExistingFile())
+	})
+
+	It("Should do nothing when there is no binary", func() {
+		path := filepath.Join(GinkgoT().TempDir(), "synnax")
+		Expect(installation.RemoveBinary(path)).To(Succeed())
+	})
+})
