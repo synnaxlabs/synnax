@@ -54,7 +54,8 @@ type PassedCall struct {
 
 // Pass sends r to the other Core of a link and writes its answer to w. The other Core
 // sees a session of its own that can do what both the person here and the user of the
-// link can. It never sees the token of the person.
+// link can. It never sees the token of the person. It takes the call for one with TLS
+// only when each connection from the person to it has TLS.
 //
 // Pass returns an error only before it writes to w: a validation error for a path that
 // it refuses, ErrDown when the call never left this Core, and an error that wraps
@@ -105,6 +106,9 @@ func (s *Service) Pass(
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.Out.Header = keepHeaders(pr.Out.Header, requestHeaders)
 			http.DropCredentials(pr.Out)
+			if !http.UsesTLS(pr.In) {
+				http.MarkUnencrypted(pr.Out)
+			}
 			target.RawQuery = pr.Out.URL.RawQuery
 			pr.Out.URL, pr.Out.Host = target, ""
 			pr.Out.Header.Set("Authorization", "Bearer "+g.session.token)
