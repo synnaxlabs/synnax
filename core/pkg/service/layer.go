@@ -593,7 +593,11 @@ func revokePasswordSessions(
 			Exec(ctx, tx); err != nil {
 			return errors.Wrap(err, "load the root password")
 		}
-		return sessions.NewWriter(tx).RevokeCredential(ctx, p.Key)
+		return sessions.NewWriter(tx).RevokeCredential(
+			ctx,
+			auth.EndReasonPasswordChanged,
+			p.Key,
+		)
 	})
 }
 

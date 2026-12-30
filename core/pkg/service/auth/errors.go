@@ -35,6 +35,12 @@ var (
 	// ErrSessionEnded closes a stream whose session was revoked or timed out while the
 	// stream was open.
 	ErrSessionEnded = errors.Wrap(ErrInvalidToken, "session ended")
+	// errSessionRevoked is returned when a person ended the session of a token. A
+	// client must not log in again with a password it holds.
+	errSessionRevoked = errors.Wrap(ErrInvalidToken, "session revoked")
+	// errPasswordChanged is returned when a session ended because the password that
+	// opened it changed.
+	errPasswordChanged = errors.Wrap(ErrInvalidToken, "password changed")
 	// ErrAccessDenied is returned when a subject does not have permission to
 	// perform an action on a resource.
 	ErrAccessDenied = errors.Wrap(ErrAuth, "access denied")
@@ -48,6 +54,8 @@ const (
 	invalidCredentialsType = errorType + ".invalid-credentials"
 	missingCredentialsType = errorType + ".missing_credentials"
 	invalidTokenType       = errorType + ".invalid_token"
+	sessionRevokedType     = invalidTokenType + ".session_revoked"
+	passwordChangedType    = invalidTokenType + ".password_changed"
 	sessionEndedType       = errorType + ".session_ended"
 	expiredTokenType       = errorType + ".expired_token"
 	repeatedUsernameType   = errorType + ".repeated-username"
@@ -73,6 +81,12 @@ func encode(_ *errors.Codec, err error) (errors.Payload, bool) {
 			Type: sessionEndedType,
 			Data: err.Error(),
 		}, true
+	}
+	if errors.CheapIs(err, errSessionRevoked) {
+		return errors.Payload{Type: sessionRevokedType, Data: err.Error()}, true
+	}
+	if errors.CheapIs(err, errPasswordChanged) {
+		return errors.Payload{Type: passwordChangedType, Data: err.Error()}, true
 	}
 	if errors.CheapIs(err, ErrInvalidToken) {
 		return errors.Payload{
@@ -133,6 +147,10 @@ func decode(_ *errors.Codec, p errors.Payload) (error, bool) {
 		return wrap(ErrMissingCredentials, p.Data), true
 	case invalidTokenType:
 		return wrap(ErrInvalidToken, p.Data), true
+	case sessionRevokedType:
+		return wrap(errSessionRevoked, p.Data), true
+	case passwordChangedType:
+		return wrap(errPasswordChanged, p.Data), true
 	case sessionEndedType:
 		return wrap(ErrSessionEnded, p.Data), true
 	case repeatedUsernameType:

@@ -317,10 +317,22 @@ func (s *Service) Set(
 		return SetResponse{}, err
 	}
 	w := s.auth.NewWriter(tx)
-	if err := w.RevokeCredential(ctx, current.Key); err != nil {
+	own := apiauth.GetSession(ctx)
+	replaced := own.Credential == current.Key
+	if replaced {
+		// The caller gets a new session, so its other requests in flight log in again.
+		if err := w.Delete(ctx, own.Key); err != nil {
+			return SetResponse{}, err
+		}
+	}
+	if err := w.RevokeCredential(
+		ctx,
+		auth.EndReasonPasswordChanged,
+		current.Key,
+	); err != nil {
 		return SetResponse{}, err
 	}
-	if apiauth.GetSession(ctx).Credential != current.Key {
+	if !replaced {
 		return SetResponse{}, nil
 	}
 	session, token, err := w.Open(ctx, subject, current.Key)
