@@ -18,7 +18,7 @@ export const formatSince = (since: TimeStamp, now: TimeStamp): string => {
   return `${day === "Yesterday" ? "yesterday" : day} ${time}`;
 };
 
-/** Names how long ago a time was, in its largest unit: "5 minutes ago". */
+/** Names how long ago a time was, in its largest unit: "5m ago". */
 export const formatAgo = (time: TimeStamp, now: TimeStamp): string =>
   `${now.span(time).toString("semantic")} ago`;
 

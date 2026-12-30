@@ -22,7 +22,7 @@ import { primitive, type record, verbs } from "@synnaxlabs/x";
 import { type ReactElement, type ReactNode, useState } from "react";
 
 import { useDeleteModal } from "@/feature/core-link/Delete";
-import { Details, KeptBackup } from "@/feature/core-link/Details";
+import { Backups, Details } from "@/feature/core-link/Details";
 import type { Problem } from "@/feature/core-link/problems";
 import { HereReader, LinkReader, type Reading } from "@/feature/core-link/Reader";
 import { formatSince, nextMinute } from "@/feature/core-link/since";
@@ -199,7 +199,7 @@ const LinkItem = ({ reading, service, ...props }: ItemProps): ReactElement | nul
       details={
         <Flex.Box y gap="huge">
           {details}
-          <KeptBackup linkKey={itemKey} />
+          <Backups linkKey={itemKey} />
         </Flex.Box>
       }
     >

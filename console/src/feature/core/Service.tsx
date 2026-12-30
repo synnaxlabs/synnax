@@ -141,6 +141,8 @@ interface FactsProps {
 
 const Facts = ({ info, refresh }: FactsProps): ReactElement => {
   const { state, lastBackup } = info;
+  // This Core keeps the backups of a linked one, so the list shows them there.
+  const scope = Core.useScope();
   const diskFull = Core.useConnected() && state.diskFull;
   return (
     <Page.Card>
@@ -179,11 +181,13 @@ const Facts = ({ info, refresh }: FactsProps): ReactElement => {
           </Text.Text>
         </Settings.Entry>
       )}
-      <Settings.Entry label="Last backup">
-        <Text.Text color={lastBackup == null ? 9 : 10}>
-          {lastBackup == null ? "None" : formatBackup(lastBackup)}
-        </Text.Text>
-      </Settings.Entry>
+      {scope == null && (
+        <Settings.Entry label="Last backup">
+          <Text.Text color={lastBackup == null ? 9 : 10}>
+            {lastBackup == null ? "None" : formatBackup(lastBackup)}
+          </Text.Text>
+        </Settings.Entry>
+      )}
       <RestartEntry />
     </Page.Card>
   );

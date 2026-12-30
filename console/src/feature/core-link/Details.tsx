@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { link, status, Synnax } from "@synnaxlabs/client";
+import { link, type status } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { useNow } from "@synnaxlabs/lyra/hooks";
 import { Status } from "@synnaxlabs/lyra/status";
@@ -76,11 +76,23 @@ const Drivers = (): ReactElement | null => {
   );
 };
 
-interface TasksProps {
+interface ProblemsProps {
   problems: Problem[];
 }
 
-const Tasks = ({ problems }: TasksProps): ReactElement | null => {
+const Storage = ({ problems }: ProblemsProps): ReactElement | null => {
+  const faults = problems.filter(({ kind }) => kind === "storage");
+  if (faults.length === 0) return null;
+  return (
+    <Page.Card>
+      {faults.map(({ key, since, ...rest }) => (
+        <StateEntry key={key} {...rest} name="Storage" time={since} />
+      ))}
+    </Page.Card>
+  );
+};
+
+const Tasks = ({ problems }: ProblemsProps): ReactElement | null => {
   const tasks = problems.filter(({ kind }) => kind === "task");
   if (tasks.length === 0) return null;
   return (
@@ -92,23 +104,49 @@ const Tasks = ({ problems }: TasksProps): ReactElement | null => {
   );
 };
 
-export interface KeptBackupProps {
+export interface BackupsProps {
   linkKey: link.Key;
 }
 
-const retrieveBackups = async (client: Synnax): Promise<link.backup.Backup[]> =>
-  await client.links.backups.retrieve();
+/** What this Core does to back up a linked one. */
+interface Backups {
+  last?: TimeStamp;
+  /** Whether its task works. Undefined when no task backs up the linked Core. */
+  running?: boolean;
+}
 
-/** The newest backup that this Core keeps of a linked one. Shows nothing without one. */
-export const KeptBackup = ({ linkKey }: KeptBackupProps): ReactElement | null => {
+/** Shows the age of the last backup that this Core keeps of a linked one. */
+export const Backups = ({ linkKey }: BackupsProps): ReactElement | null => {
   const now = useNow(nextMinute);
-  const { data } = Core.usePoll(retrieveBackups);
-  const last = data?.findLast(({ link }) => link === linkKey);
-  if (last == null) return null;
+  const { data } = Core.usePoll(async (client): Promise<Backups> => {
+    const [backups, tasks] = await Promise.all([
+      client.links.backups.retrieve(),
+      client.tasks.retrieve({
+        where: { type: { eq: link.backup.TASK_TYPE } },
+        includeStatus: true,
+      }),
+    ]);
+    const keeps = tasks.find(
+      ({ config }) => link.backup.taskConfigZ.safeParse(config).data?.link === linkKey,
+    );
+    return {
+      last: backups.findLast((b) => b.link === linkKey)?.time,
+      running: keeps && (keeps.status?.details.running ?? false),
+    };
+  });
+  if (data == null) return null;
+  const { last, running } = data;
+  const states: string[] = [];
+  if (last != null) states.push(formatAgo(last, now));
+  if (running === false || (running == null && last != null))
+    states.push("Backups stopped");
+  else if (last == null) states.push(running === true ? "None yet" : "No backup");
   return (
     <Page.Card>
-      <Settings.Entry label="Last backup kept on this Core">
-        <Text.Text color={10}>{formatAgo(last.time, now)}</Text.Text>
+      <Settings.Entry label="Last backup">
+        <Text.Text color={running === true && last != null ? 10 : 9}>
+          {states.join(", ")}
+        </Text.Text>
       </Settings.Entry>
     </Page.Card>
   );
@@ -119,11 +157,12 @@ export interface DetailsProps extends PropsWithChildren {
 }
 
 /**
- * What one Core holds: its Drivers, the tasks that failed, and its children, which show
- * the service that runs it.
+ * What one Core holds: the faults of its storage, its Drivers, the tasks that failed,
+ * and its children, which show the service that runs it.
  */
 export const Details = ({ problems, children }: DetailsProps): ReactElement => (
   <Flex.Box y gap="huge">
+    <Storage problems={problems} />
     <Drivers />
     <Tasks problems={problems} />
     {children}

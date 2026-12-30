@@ -25,6 +25,7 @@ import {
   createTestClientWithPolicy,
 } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
+import { Size, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
   cleanup,
@@ -445,6 +446,71 @@ describe("CoreLink.Cores", () => {
       expect(details.queryByText(made.name)).toBeNull();
     });
 
+    describe("last backup", () => {
+      const tasks: task.Key[] = [];
+
+      afterEach(async () => {
+        // A link that a task uses cannot go.
+        cleanup();
+        await client.tasks.delete(tasks.splice(0));
+      });
+
+      const createBackupTask = async (key: link.Key): Promise<task.Key> => {
+        const made = await client.tasks.create({
+          name: uniqueName("Back up"),
+          type: link.backup.TASK_TYPE,
+          config: { link: key },
+        });
+        tasks.push(made.key);
+        return made.key;
+      };
+
+      const openBackups = async (name: string) => {
+        await renderCores();
+        fireEvent.click(await findLine(name));
+        const details = within(await screen.findByLabelText(`${name} details`));
+        await details.findByText("Last backup");
+        return details;
+      };
+
+      it("should say that nothing backs up the Core", async () => {
+        const { name } = await createLink();
+        (await openBackups(name)).getByText("No backup");
+      });
+
+      it("should say that a person stopped the backups", async () => {
+        const { key, name } = await createLink();
+        await createBackupTask(key);
+        (await openBackups(name)).getByText("Backups stopped");
+      });
+
+      it("should show the age of the newest backup while the task works", async () => {
+        const { key, name } = await createLink();
+        const made = await createBackupTask(key);
+        await client.statuses.set({
+          key: `task:${made}`,
+          owner: task.resourceID(made),
+          name: "Back up",
+          variant: "success",
+          message: "Backed up",
+          details: { running: true },
+        });
+        const now = TimeStamp.now();
+        vi.spyOn(client.links.backups, "retrieve").mockResolvedValue(
+          [3, 2].map((days) => ({
+            link: key,
+            name,
+            time: now.sub(TimeSpan.days(days)),
+            version: "0.63.0",
+            size: new Size(1e6),
+          })),
+        );
+        const details = await openBackups(name);
+        details.getByText("2d ago");
+        expect(details.queryByText(/stopped/)).toBeNull();
+      });
+    });
+
     it("should name the version of a linked Core only when it differs", async () => {
       const { name } = await createLive();
       const { version } = await renderCores();
@@ -457,7 +523,12 @@ describe("CoreLink.Cores", () => {
       const { name } = await createLive("Engineer");
       await setProblem("low", "Disk almost full");
       await renderCores();
-      await within(await findLine(name)).findByText("Disk almost full");
+      const line = await findLine(name);
+      await within(line).findByText("Disk almost full");
+      fireEvent.click(line);
+      const details = within(await screen.findByLabelText(`${name} details`));
+      await details.findByText("Storage");
+      details.getByText("Disk almost full");
     });
   });
 
