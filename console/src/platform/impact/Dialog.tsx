@@ -214,7 +214,7 @@ const CHANGES_BELOW = "The records below change to match.";
 
 const destinationOf = (to: string | undefined, plural: boolean): string => {
   if (to != null) return `to ${to}`;
-  return plural ? "out of their groups" : "out of its group";
+  return plural ? "out of their folders" : "out of its folder";
 };
 
 interface PathSubject {
@@ -339,17 +339,17 @@ const CHANGE_SPECS: Record<Change["type"], ChangeSpec> = {
   },
   delete_groups: {
     icon: GROUP_ICON,
-    breadcrumb: "Group.Delete",
+    breadcrumb: "Folder.Delete",
     noun: "delete",
     verb: "Delete",
     destructive: true,
-    message: (names) => nameOrCount(names, "Delete group", "Delete", "groups"),
+    message: (names) => nameOrCount(names, "Delete folder", "Delete", "folders"),
     description: (names) =>
-      `${names.length === 1 ? "Deletes the group." : "Deletes the groups."} ${PERMANENT}`,
+      `${names.length === 1 ? "Deletes the folder." : "Deletes the folders."} ${PERMANENT}`,
     failure: (names) =>
-      names.length === 1 ? "Failed to delete group" : "Failed to delete groups",
+      names.length === 1 ? "Failed to delete folder" : "Failed to delete folders",
     denied: (names) =>
-      nameOrCount(names, "Cannot delete group", "Cannot delete", "groups"),
+      nameOrCount(names, "Cannot delete folder", "Cannot delete", "folders"),
     groups: (_, countOf) => {
       const one = countOf("delete") === 1;
       return [
@@ -365,21 +365,22 @@ const CHANGE_SPECS: Record<Change["type"], ChangeSpec> = {
   },
   ungroup_groups: {
     icon: GROUP_ICON,
-    breadcrumb: "Group.Ungroup",
-    noun: "ungroup",
-    verb: "Ungroup",
+    breadcrumb: "Folder.Delete",
+    noun: "delete",
+    verb: "Delete",
     destructive: false,
-    message: (names) => nameOrCount(names, "Ungroup", "Ungroup", "groups"),
+    message: (names) => nameOrCount(names, "Delete folder", "Delete", "folders"),
     description: (names, _, changes) =>
       pathDescription(
         names.length === 1
-          ? "Moves what the group holds to its parent, then deletes the group."
-          : "Moves what the groups hold to their parents, then deletes the groups.",
+          ? "Moves what the folder holds to its parent, then deletes the folder."
+          : "Moves what the folders hold to their parents, then deletes the folders.",
         changes,
       ),
     failure: (names) =>
-      names.length === 1 ? "Failed to ungroup group" : "Failed to ungroup groups",
-    denied: (names) => nameOrCount(names, "Cannot ungroup", "Cannot ungroup", "groups"),
+      names.length === 1 ? "Failed to delete folder" : "Failed to delete folders",
+    denied: (names) =>
+      nameOrCount(names, "Cannot delete folder", "Cannot delete", "folders"),
     groups: (_, countOf) => {
       const oneDrop = countOf("drop") === 1;
       const oneRetarget = countOf("retarget") === 1;
@@ -392,8 +393,8 @@ const CHANGE_SPECS: Record<Change["type"], ChangeSpec> = {
             ? "Older deleted channel that cannot move"
             : "Older deleted channels that cannot move",
           note: oneDrop
-            ? `The parent already holds its name, so the ungroup deletes it. ${NO_RECONNECT_ONE}`
-            : `The parent already holds each name, so the ungroup deletes them. ${NO_RECONNECT}`,
+            ? `The parent already holds its name, so the move deletes it. ${NO_RECONNECT_ONE}`
+            : `The parent already holds each name, so the move deletes them. ${NO_RECONNECT}`,
         },
         {
           effect: "retarget",
@@ -471,18 +472,18 @@ const CHANGE_SPECS: Record<Change["type"], ChangeSpec> = {
   },
   rename_group: {
     icon: GROUP_ICON,
-    breadcrumb: "Group.Rename",
+    breadcrumb: "Folder.Rename",
     noun: "rename",
     verb: "Rename",
     destructive: false,
-    message: (names, to) => `Rename group ${names[0]} to ${to}`,
+    message: (names, to) => `Rename folder ${names[0]} to ${to}`,
     description: (_, __, changes) =>
       pathDescription(
-        "Renames the group, which changes the path of each channel in it.",
+        "Renames the folder, which changes the path of each channel in it.",
         changes,
       ),
-    failure: () => "Failed to rename group",
-    denied: (names) => `Cannot rename group ${names[0]}`,
+    failure: () => "Failed to rename folder",
+    denied: (names) => `Cannot rename folder ${names[0]}`,
     groups: (_, countOf) => pathGroups(MOVED_CHANNELS, "the new paths", countOf),
     kept: (count) => keptOf(count, true),
     applyEmpty: true,
@@ -490,22 +491,23 @@ const CHANGE_SPECS: Record<Change["type"], ChangeSpec> = {
   },
   move_groups: {
     icon: GROUP_ICON,
-    breadcrumb: "Group.Move",
+    breadcrumb: "Folder.Move",
     noun: "move",
     verb: "Move",
     destructive: false,
     message: (names, to) =>
-      `${nameOrCount(names, "Move group", "Move", "groups")} ${destinationOf(to, names.length > 1)}`,
+      `${nameOrCount(names, "Move folder", "Move", "folders")} ${destinationOf(to, names.length > 1)}`,
     description: (names, _, changes) =>
       pathDescription(
         names.length === 1
-          ? "Moves the group, which changes the path of each channel in it."
-          : "Moves the groups, which changes the path of each channel in them.",
+          ? "Moves the folder, which changes the path of each channel in it."
+          : "Moves the folders, which changes the path of each channel in them.",
         changes,
       ),
     failure: (names) =>
-      names.length === 1 ? "Failed to move group" : "Failed to move groups",
-    denied: (names) => nameOrCount(names, "Cannot move group", "Cannot move", "groups"),
+      names.length === 1 ? "Failed to move folder" : "Failed to move folders",
+    denied: (names) =>
+      nameOrCount(names, "Cannot move folder", "Cannot move", "folders"),
     groups: (_, countOf) => pathGroups(MOVED_CHANNELS, "the new paths", countOf),
     kept: (count) => keptOf(count, true),
     applyEmpty: true,
@@ -987,7 +989,7 @@ const noteTextOf = (note: impact.Note, noun: string): string => {
       );
     case "bare_rebind":
       return (
-        "The text names a channel without its group, so its next compile can bind " +
+        "The text names a channel without its folder, so its next compile can bind " +
         "another channel with that name."
       );
     case "unparsed":

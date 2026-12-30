@@ -9,7 +9,7 @@ topic: Channels
   TypeScript call that takes a channel name, such as `channels.retrieve`,
   `channels.delete`, reads, writes, and streamers. To find a channel in a group, use its
   path, such as `stand_a.pt_01`. See
-  [groups and paths](/reference/channels#groups-and-paths). Change the names in your
+  [folders and paths](/reference/channels#folders-and-paths). Change the names in your
   scripts to paths.
 - To find a channel in a group by its path, a user now needs `retrieve` access to that
   group and to each group above it. Without it, the Core answers that the channel does

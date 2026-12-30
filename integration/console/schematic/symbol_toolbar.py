@@ -57,11 +57,11 @@ class SymbolToolbar:
         ).filter(has=self.page.get_by_text(name, exact=True))
 
     def _open_new_group(self) -> Locator:
-        """Open the Create group dialog and return its name input."""
+        """Open the Create folder dialog and return its name input."""
         self.show()
         self._select_symbols_tab()
         new_group = self.group_list.get_by_role(
-            "button", name="Create group", exact=True
+            "button", name="Create folder", exact=True
         )
         new_group.wait_for(state="visible", timeout=5000)
         click_past(new_group)
@@ -227,7 +227,7 @@ class SymbolToolbar:
         fc_info.value.set_files(path)
 
     def import_group(self, zip_path: str) -> None:
-        """Import a symbol group bundle zip through Import group in Create group.
+        """Import a symbol group bundle zip through Import folder in Create folder.
 
         Only drives the modal and file chooser; callers assert the outcome via
         ``group_exists`` or the notifications client.
@@ -236,7 +236,7 @@ class SymbolToolbar:
         """
         self._open_new_group()
         button = self.layout.dialog.get_by_role(
-            "button", name="Import group", exact=True
+            "button", name="Import folder", exact=True
         )
         button.wait_for(state="visible", timeout=5000)
         click_past(button)

@@ -45,7 +45,7 @@
   Otherwise it says "No device selected" and offers "Select device", which opens the
   device select.
 - A task that reads fields of an ICD message, such as MQTT read, lists them in a tree
-  under their topic, like a group tree. Each field shows once, in the tree. The topic
+  under their topic, like a folder tree. Each field shows once, in the tree. The topic
   details hold the subscription and the timestamp. A field's details hold its format,
   which saves to the ICD, then its channel. A field that the task does not read is
   struck through, and its dot starts reading it. Rejected: a list of topics with a

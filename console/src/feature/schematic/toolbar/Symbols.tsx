@@ -357,7 +357,7 @@ export const Symbols = ({
     handleError(async () => {
       const created = await createGroup({ offerImport: true });
       if (created != null) handleSelect(created);
-    }, "Failed to create group");
+    }, "Failed to create folder");
   let list: ReactElement;
   if (searching)
     list = (
@@ -402,7 +402,7 @@ export const Symbols = ({
           </Menu.ContextMenu>
           {canCreateGroup && (
             <Button.CreateListItem size="small" onClick={handleCreateGroup}>
-              Create group
+              Create folder
             </Button.CreateListItem>
           )}
         </Flex.Box>

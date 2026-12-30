@@ -27,6 +27,11 @@
   - Say "equipment drawing", not "picture symbol". The parts of a drawing are parts,
     looks, interactions, and handles, never "ports". A "component" is a group of
     schematic items, never a piece of a drawing.
+  - What holds other records in a tree is a "folder", never a "group" or a "directory":
+    channels, Arcs, devices, tasks, visualizations, and the symbols that a user adds.
+    "Delete folder only" keeps what the folder holds, never "Ungroup". "Group" names
+    schematic items that move as one, the headings of "Group by", and the built-in sets
+    of symbols. Code, schemas, routes, and the clients say "group".
   - The panel pill menu item is "Change icon".
   - To users a rack is a Driver, and the UI says "Driver". Code, schemas, routes, and
     the resource type say "rack".
