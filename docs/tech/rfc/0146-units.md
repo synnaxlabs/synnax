@@ -243,12 +243,12 @@ These rules hold for every reader and writer:
   then psi. A series that cannot convert comes back as stored, with its unit, and the
   codec never joins it to one in another unit (`mergeable`). A read of the whole array
   is an error that names both units, as for text against numbers, and so are an array of
-  the stored numbers over two units and a CSV or TDMS file of such samples. A plot
-  breaks its line there. A readout shows the number in its own unit, with no redline. An
-  automation or calculation never gets the sample: its node fails with a warning that
-  names both units, and the automation goes on, as it does for text in a channel that it
-  reads as a number. An abort at 50 psi then watches nothing, so the plan of §3.5 lists
-  it before the change.
+  the stored numbers over two units and a CSV or TDMS file of such samples. From phase 5
+  on, a plot breaks its line there, and a readout shows the number in its own unit, with
+  no redline. An automation or calculation never gets the sample: its node fails with a
+  warning that names both units, and the automation goes on, as it does for text in a
+  channel that it reads as a number. An abort at 50 psi then watches nothing, so the
+  plan of §3.5 lists it before the change.
 - **No unit against a unit**: The numbers come back as stored, with no error, as today.
   Two known units still never mix. A channel that went from psi to bar and then to no
   unit has both under a reader with none, and that is the case above.
@@ -469,6 +469,8 @@ to move a channel that has a unit to another one or to none, so no reader sees a
 that nothing guards. A first unit and a label fix work from phase 2, and a person who
 clears the unit on the channel page then empties the label of each entry with that text.
 No automation reads a unit before phase 6, which adds the list that a label fix shows.
+Until phase 5, the Console draws a sample that does not convert as if it did, so phases
+3 and 5 ship in one release.
 
 - **Upgrade**: A channel, calculation, Arc, and plot from v0.62 get empty units.
   Migration specs start from v0.62.2 data. A v0.62 client cannot decode a frame of this
@@ -496,7 +498,7 @@ No automation reads a unit before phase 6, which adds the list that a label fix 
 | ----- | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
 | 1     | Store a unit number with each segment              | `cesium`, `x/go/telem`                                                                                                                                                                                   | -          |
 | 2     | Give a channel a unit                              | `oracle`, `schemas`, `x/go/unit`, `x/ts/src/unit`, `core/pkg/service/channel`, `core/pkg/distribution/framer`, `core/pkg/api`, `core/cmd/repair`, `client`, `console/src/feature/channel`, `docs/agents` | 1          |
-| 3     | Read and stream a channel in one unit              | `core/pkg/distribution`, `core/pkg/service/framer`, `core/pkg/service/sift`, `core/pkg/api`, `core/pkg/transport`, `arc/go`, `x/go/telem`, `client`, `pluto/src/telem`, `site/docs`                      | 2          |
+| 3     | Read and stream a channel in one unit              | `core/pkg/distribution`, `core/pkg/service/framer`, `core/pkg/service/sift`, `core/pkg/api`, `core/pkg/transport`, `arc/go`, `x/go/telem`, `client`, `site/docs`                                         | 2          |
 | 4     | Keep units on the local bus of a Driver            | `oracle`, `x/cpp`, `client/cpp`, `driver`                                                                                                                                                                | 3          |
 | 5     | Show and pick the unit of a readout, cell, or axis | `schemas/synnax`, `core/pkg/service`, `client`, `pluto/src`, `console/src/feature`, `docs/agents/ux`, `site/docs`                                                                                        | 3          |
 | 6     | Check units in Arc automations                     | `schemas/synnax`, `arc`, `core/pkg/service/arc`, `core/pkg/service/channel/resolver`, `core/pkg/api/impact`, `driver/arc`, `client`, `console/src`, `site/docs`                                          | 4          |
