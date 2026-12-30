@@ -44,7 +44,7 @@ const ClearSelectionCommand = Command.create({
   key: Table.CLEAR_SELECTION_COMMAND,
   name: "Clear selection",
   aliases: ["deselect", "unselect"],
-  icon: <Icon.Close />,
+  icon: <Icon.ClearSelection />,
   keys: ["Escape"],
 });
 

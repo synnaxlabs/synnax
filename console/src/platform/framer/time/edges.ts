@@ -11,7 +11,7 @@ import { TimeStamp } from "@synnaxlabs/x";
 
 import { SavedData } from "@/platform/saved-data";
 
-/** An end of the time to delete, with a handle on the timeline. */
+/** An end of the chosen time, with a handle on the timeline. */
 export type Edge = "start" | "end";
 
 export const EDGES: Edge[] = ["start", "end"];

@@ -94,7 +94,7 @@ const NewSymbolCell = ({ groupKey }: NewSymbolCellProps): ReactElement => {
         <Icon.Add />
       </Flex.Box>
       <Text.Text level="small" justify="center">
-        New symbol
+        Create symbol
       </Text.Text>
     </Button.Button>
   );
@@ -357,7 +357,7 @@ export const Symbols = ({
     handleError(async () => {
       const created = await createGroup({ offerImport: true });
       if (created != null) handleSelect(created);
-    }, "Failed to create group");
+    }, "Failed to create folder");
   let list: ReactElement;
   if (searching)
     list = (
@@ -406,7 +406,7 @@ export const Symbols = ({
               className={CSS.BE("schematic", "symbols", "groups-create")}
               onClick={handleCreateGroup}
             >
-              New group
+              Create folder
             </Button.CreateListItem>
           )}
         </Flex.Box>

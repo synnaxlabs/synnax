@@ -107,6 +107,6 @@ export const useCreateFromSelection = () => {
         ancestors,
       });
       done();
-    }, "Failed to create group");
+    }, "Failed to create folder");
   };
 };

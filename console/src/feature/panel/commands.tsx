@@ -72,7 +72,7 @@ const CloseTabCommand = Command.create({
   key: CLOSE_TAB_COMMAND,
   name: "Close tab",
   aliases: ["exit"],
-  icon: <Icon.Close />,
+  icon: <Icon.CloseTab />,
   keys: ["Mod+W"],
 });
 
