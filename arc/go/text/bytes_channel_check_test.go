@@ -140,7 +140,5 @@ var _ = Describe("Bytes channel check", func() {
 		Entry("for a channel argument",
 			"func g(c chan f64) f64 {\n    return c\n}\n\n"+
 				"func f() f64 {\n    return g(frame)\n}"),
-		Entry("for an on node", "on(channel=frame) -> out"),
-		Entry("for a write node", "sensor -> write(channel=frame)"),
 	)
 })

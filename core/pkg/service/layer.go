@@ -1222,7 +1222,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}
 	coreRack, err := l.Rack.RetrieveOrCreateEmbedded(
 		ctx,
-		fmt.Sprintf("Node %d", cfg.Distribution.Identity.HostKey),
+		rack.CoreName(cfg.Distribution.Identity.HostKey),
 	)
 	if !ok(err, nil) {
 		return nil, err
@@ -2105,7 +2105,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				stream:       streamedChannels,
 				unlist:       unlistStreamed(l.Sift.Stream),
 			}.migration(),
-			newGraphMigration(l.Arc, l.Status),
+			newGraphMigration(l.Arc, l.Rack, l.Status),
+			newCallMigration(l.Arc, l.Rack, l.Status),
 			newDuplicateNameMigration(
 				l.Status,
 				l.Project,

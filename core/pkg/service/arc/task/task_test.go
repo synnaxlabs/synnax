@@ -2160,9 +2160,13 @@ var _ = Describe("Task", func() {
 				resolver.New(channelSvc, db, nil),
 				slices.Concat(stl.NewSymbols(), arcstatus.NewSymbols()),
 			)
-			text := MustSucceed(graph.ToText(ctx, alarm(textName), root))
-			Expect(text).To(Equal("import ( status )\n\n" + ch.Name +
-				" -> gt(b=500) -> status.set(key_or_name=\"" + textName +
+			program := MustSucceed(arc.CompileGraph(ctx, alarm(textName), root))
+			text := MustSucceed(
+				graph.ToText(ctx, alarm(textName), program.Nodes, root),
+			)
+			Expect(text).To(Equal("import ( status )\n\n" +
+				"func gt_f32(b f32) {a f32} bool {\n\treturn a > b\n}\n\n" + ch.Name +
+				" -> gt_f32(b=500) -> status.set(key_or_name=\"" + textName +
 				"\", message=\"Pressure high\", variant=\"error\")\n"))
 			fromGraph := run(newGraphFactory(alarm(fromName)), fromName)
 			fromText := run(newTextFactory(ctx, arc.Text{Raw: text}), textName)

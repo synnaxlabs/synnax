@@ -129,6 +129,9 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 					return resource.ID{}, err
 				}
 			}
+			if _, _, err = s.ConvertCalls(ctx, tx, &a); err != nil {
+				return resource.ID{}, err
+			}
 		}
 		// A file can hold the channel keys of another Core.
 		if _, err := s.table.DropDangling(ctx, tx, &a); err != nil {
@@ -176,7 +179,7 @@ func (s *Service) writePaths(
 	if err != nil {
 		return nil, nil, err
 	}
-	w := channelv1.Rewriter{Renames: renames, Ambient: standardSymbols()}
+	w := channelv1.Rewriter{Renames: renames, Ambient: NewStoredSymbols()}
 	used := make(set.Set[channel.Key])
 	done := func(src channelv1.Source, res channelv1.Result) error {
 		r, wr, err := w.Held(ctx, src, res)
@@ -230,7 +233,7 @@ func (s *Service) quoteDashes(
 		return err
 	}
 	b := a.Base()
-	ambient := standardSymbols()
+	ambient := NewStoredSymbols()
 	dashes, err := channelv1.NewDashes(ctx, renames, ambient, Texts(a.Type(), b.Source))
 	if err != nil {
 		return err

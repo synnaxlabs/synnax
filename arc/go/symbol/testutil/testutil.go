@@ -27,7 +27,20 @@ import (
 
 // NewRoot builds a root with all STL symbols plus extras in the ambient prelude.
 func NewRoot(resolver symbol.Resolver, extras ...symbol.Symbol) *symbol.Symbol {
-	stlSyms := stl.NewSymbols()
+	return newRoot(resolver, stl.NewSymbols(), extras)
+}
+
+// NewStoredRoot is NewRoot for text that a release before v0.63 stored
+// (stl.NewStoredSymbols).
+func NewStoredRoot(resolver symbol.Resolver, extras ...symbol.Symbol) *symbol.Symbol {
+	return newRoot(resolver, stl.NewStoredSymbols(), extras)
+}
+
+func newRoot(
+	resolver symbol.Resolver,
+	stlSyms []*symbol.Symbol,
+	extras []symbol.Symbol,
+) *symbol.Symbol {
 	syms := make([]*symbol.Symbol, 0, len(stlSyms)+len(extras))
 	syms = append(syms, stlSyms...)
 	for i := range extras {

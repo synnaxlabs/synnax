@@ -679,7 +679,7 @@ var _ = Describe("NaN and infinity", func() {
 
 	DescribeTable("Should widen an integer argument to a float upstream",
 		func(ctx SpecContext, source string) {
-			root := symbol.NewRoot(nil, append(stl.NewSymbols(), &symbol.Symbol{
+			root := symbol.NewRoot(nil, append(stl.NewStoredSymbols(), &symbol.Symbol{
 				Name: "x",
 				Kind: symbol.KindChannel,
 				Type: types.Chan(types.F64()),

@@ -102,6 +102,12 @@ func IsComparison(name string) bool {
 	return ok
 }
 
+// DeclarationName returns a name for the Declaration of the comparison name for typ,
+// such as gt_f32.
+func DeclarationName(name string, typ types.Type) string {
+	return name + "_" + types.WithUnit(typ, nil).String()
+}
+
 // Declaration returns a function of Arc text, named as, that gives the result of the
 // comparison name for each sample of its trigger, which holds values of type typ. The
 // operator in a flow would read only the newest sample of a batch.

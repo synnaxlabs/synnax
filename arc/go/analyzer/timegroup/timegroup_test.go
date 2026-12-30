@@ -185,11 +185,6 @@ v := x * 2.0
 v -> a
 v -> b
 `, []ir.TimeGroup{group(1, 2)}),
-		Entry("the sinks of one port written by explicit nodes", `
-v := x * 2.0
-v -> write(channel=b)
-v -> write(channel=a)
-`, []ir.TimeGroup{group(1, 2)}),
 	)
 
 	DescribeTable("Should keep apart the channels that a program can write alone",

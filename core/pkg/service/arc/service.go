@@ -290,6 +290,7 @@ func (s *Service) checkedRoot(
 		channels,
 		s.checkedModuleSource(snap, lookups, base.Project),
 		nil,
+		standardSymbols,
 		true,
 	)
 	guard.Bind(root)
@@ -304,27 +305,31 @@ func (s *Service) newRoot(
 	channels, modules symbol.Resolver,
 	source func(context.Context, string) (arctext.Text, error),
 	paths func(context.Context) ([]string, error),
+	ambient func() []*symbol.Symbol,
 	hidden bool,
 ) *symbol.Symbol {
 	loader := arctext.NewLoader(arctext.LoaderConfig{
 		Source:             source,
 		Paths:              paths,
 		Channels:           modules,
-		Ambient:            standardSymbols,
+		Ambient:            ambient,
 		ChannelNamesHidden: hidden,
 	})
 	return symbol.NewRoot(
 		channels,
-		standardSymbols(),
+		ambient(),
 		symbol.WithModules(loader),
 		symbol.WithLocalChannelLimit(s.cfg.LocalChannelLimit),
 		symbol.WithChannelNamesHidden(hidden),
 	)
 }
 
-func standardSymbols() []*symbol.Symbol {
+func standardSymbols() []*symbol.Symbol { return ambientSymbols(stl.NewSymbols()) }
+
+// ambientSymbols returns std and the symbols that the Core adds to it.
+func ambientSymbols(std []*symbol.Symbol) []*symbol.Symbol {
 	return slices.Concat(
-		stl.NewSymbols(),
+		std,
 		arcstatus.NewSymbols(),
 		program.NewSymbols(),
 		ranges.NewSymbols(),
@@ -488,6 +493,7 @@ func (s *Service) lspRoot(
 		modules,
 		s.moduleSource(s.cfg.DB, reader, access.readable()),
 		s.modulePaths(reader, access.allows),
+		standardSymbols,
 		false,
 	)
 }

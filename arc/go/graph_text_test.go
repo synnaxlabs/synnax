@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/stl/channels"
+	"github.com/synnaxlabs/arc/stl/op"
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
@@ -166,6 +167,12 @@ func faultFrom(op string) graph.Graph {
 	return g
 }
 
+// declared returns the declaration that text holds for the comparison name of f32
+// values.
+func declared(name string) string {
+	return op.Declaration(name, name+"_f32", types.F32()) + "\n\n"
+}
+
 // pressureSteps holds samples below, at, and above 500.
 var pressureSteps = []textGraphStep{
 	{pressureKey, telem.NewSeriesV[float32](100)},
@@ -177,8 +184,8 @@ var _ = Describe("Graph to text", func() {
 	DescribeTable("Should write text whose program writes what the graph writes",
 		func(ctx SpecContext, g graph.Graph, text string, steps []textGraphStep) {
 			root := func() *symbol.Symbol { return NewRoot(textGraphChannels) }
-			Expect(graph.ToText(ctx, g, root())).To(Equal(text))
 			fromGraph := MustSucceed(arc.CompileGraph(ctx, g, root()))
+			Expect(graph.ToText(ctx, g, fromGraph.Nodes, root())).To(Equal(text))
 			fromText := MustSucceed(arc.CompileText(ctx, arc.Text{Raw: text}, root()))
 			want := run(ctx, fromGraph, steps)
 			Expect(want).To(ContainElement(Not(BeEmpty())))
@@ -206,7 +213,7 @@ var _ = Describe("Graph to text", func() {
 				[4]string{"gt", "output", "s", "output"},
 				[4]string{"s", "true", "w", "input"},
 			),
-			"pressure -> gt(b=500) -> select() -> armed\n",
+			declared("gt")+"pressure -> gt_f32(b=500) -> select() -> armed\n",
 			[]textGraphStep{
 				{pressureKey, telem.NewSeriesV[float32](100)},
 				{pressureKey, telem.NewSeriesV[float32](600)},
@@ -214,27 +221,27 @@ var _ = Describe("Graph to text", func() {
 			},
 		),
 		Entry("gt written to a channel", faultBy("gt"),
-			"pressure -> gt(b=500) -> fault\n", pressureSteps),
+			declared("gt")+"pressure -> gt_f32(b=500) -> fault\n", pressureSteps),
 		Entry("lt written to a channel", faultBy("lt"),
-			"pressure -> lt(b=500) -> fault\n", pressureSteps),
+			declared("lt")+"pressure -> lt_f32(b=500) -> fault\n", pressureSteps),
 		Entry("ge written to a channel", faultBy("ge"),
-			"pressure -> ge(b=500) -> fault\n", pressureSteps),
+			declared("ge")+"pressure -> ge_f32(b=500) -> fault\n", pressureSteps),
 		Entry("le written to a channel", faultBy("le"),
-			"pressure -> le(b=500) -> fault\n", pressureSteps),
+			declared("le")+"pressure -> le_f32(b=500) -> fault\n", pressureSteps),
 		Entry("eq written to a channel", faultBy("eq"),
-			"pressure -> eq(b=500) -> fault\n", pressureSteps),
+			declared("eq")+"pressure -> eq_f32(b=500) -> fault\n", pressureSteps),
 		Entry("gt of a constant and a channel", faultFrom("gt"),
-			"pressure -> lt(b=500) -> fault\n", pressureSteps),
+			declared("lt")+"pressure -> lt_f32(b=500) -> fault\n", pressureSteps),
 		Entry("lt of a constant and a channel", faultFrom("lt"),
-			"pressure -> gt(b=500) -> fault\n", pressureSteps),
+			declared("gt")+"pressure -> gt_f32(b=500) -> fault\n", pressureSteps),
 		Entry("ge of a constant and a channel", faultFrom("ge"),
-			"pressure -> le(b=500) -> fault\n", pressureSteps),
+			declared("le")+"pressure -> le_f32(b=500) -> fault\n", pressureSteps),
 		Entry("le of a constant and a channel", faultFrom("le"),
-			"pressure -> ge(b=500) -> fault\n", pressureSteps),
+			declared("ge")+"pressure -> ge_f32(b=500) -> fault\n", pressureSteps),
 		Entry("eq of a constant and a channel", faultFrom("eq"),
-			"pressure -> eq(b=500) -> fault\n", pressureSteps),
+			declared("eq")+"pressure -> eq_f32(b=500) -> fault\n", pressureSteps),
 		Entry("ne of a constant and a channel", faultFrom("ne"),
-			"pressure -> ne(b=500) -> fault\n", pressureSteps),
+			declared("ne")+"pressure -> ne_f32(b=500) -> fault\n", pressureSteps),
 		Entry(
 			"a comparison that a stable_for follows",
 			comparison(
@@ -254,10 +261,12 @@ var _ = Describe("Graph to text", func() {
 				[4]string{"cmp", "output", "st", "input"},
 				[4]string{"st", "output", "w", "input"},
 			),
-			"import ( stable )\n\npressure -> gt(b=500) -> stable.for(duration=0) -> fault\n",
+			"import ( stable )\n\n"+declared("gt")+
+				"pressure -> gt_f32(b=500) -> stable.for(duration=0) -> fault\n",
 			pressureSteps,
 		),
-		Entry("a select that routes to two channels",
+		Entry(
+			"a select that routes to two channels",
 			comparison(
 				"gt",
 				[]textGraphNode{
@@ -277,7 +286,9 @@ var _ = Describe("Graph to text", func() {
 				[4]string{"s", "true", "t", "input"},
 				[4]string{"s", "false", "f", "input"},
 			),
-			"pressure -> gt(b=500) -> select() -> { true: armed, false: safe }\n",
+			declared(
+				"gt",
+			)+"pressure -> gt_f32(b=500) -> select() -> { true: armed, false: safe }\n",
 			pressureSteps,
 		),
 		Entry(
@@ -296,7 +307,7 @@ var _ = Describe("Graph to text", func() {
 				[4]string{"n", "output", "w", "input"},
 			),
 			"func negate() {input bool} bool {\n\treturn not input\n}\n\n"+
-				"pressure -> gt(b=500) -> negate() -> fault\n",
+				declared("gt")+"pressure -> gt_f32(b=500) -> negate() -> fault\n",
 			pressureSteps,
 		),
 	)

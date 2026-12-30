@@ -135,8 +135,9 @@ var _ = Describe("ConvertGraph", func() {
 				},
 			})
 			Expect(convert(ctx, &a)).To(Succeed())
-			Expect(rawOf(a)).To(Equal("import ( status )\n\n" + ch.Name +
-				" -> gt(b=500) -> status.set(" +
+			Expect(rawOf(a)).To(Equal("import ( status )\n\n" +
+				"func gt_f32(b f32) {a f32} bool {\n\treturn a > b\n}\n\n" + ch.Name +
+				" -> gt_f32(b=500) -> status.set(" +
 				`key_or_name="alarm", message="Pressure high", variant="error")` + "\n"))
 		})
 

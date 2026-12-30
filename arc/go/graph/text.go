@@ -21,6 +21,7 @@ import (
 
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/parser"
+	"github.com/synnaxlabs/arc/stl/op"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/errors"
@@ -34,15 +35,14 @@ var ErrNoText = errors.New("graph has no text form")
 // ToText returns Arc text whose program, compiled against root, writes the values that
 // the program of g writes. nodes holds the nodes of the program of g, which give the
 // types of its comparisons. root must resolve the channels that the nodes of g name.
-// The
-// text leaves out each node with no edges that reads a channel, holds a constant, or
-// writes a channel. A constant that an edge carries into a param other than the trigger
-// becomes a value of that param, a comparison of a constant with a node turns around,
-// and a comparison and a not become calls of functions that the text declares, so the
-// programs then differ. ToText returns an error that wraps ErrNoText and names each
-// node and function
-// with no text form. It returns a lookup error of root that is not about a missing
-// symbol as it is.
+// The text leaves out each node with no edges that reads a channel, holds a constant,
+// or writes a channel. A constant that an edge carries into a param other than the
+// trigger becomes a value of that param, a comparison of a constant with a node turns
+// around, and a comparison and a not become calls of functions that the text declares,
+// so the programs then differ. The Driver starts no graph with a comparison, and it
+// starts the text. ToText returns an error that wraps ErrNoText and names each node and
+// function with no text form. It returns a lookup error of root that is not about a
+// missing symbol as it is.
 func ToText(
 	ctx context.Context,
 	g Graph,
@@ -196,9 +196,10 @@ func (w *textWriter) resolveNodes() {
 		}
 		w.nodes[n.Key] = tn
 	}
-	// The Driver has no node for not or for a comparison, so it refuses a graph with
-	// one. It takes the function that replaces not, so text would start there, unless a
-	// comparison stops the text too.
+	// The Driver has no node for not, so it refuses a graph with one, and would start
+	// the text. A caller must expect that of a graph with a comparison, so one with
+	// both
+	// gets text.
 	if !compares {
 		for _, key := range negations {
 			w.failf(
@@ -246,11 +247,6 @@ func (w *textWriter) turnComparisons() {
 	}
 }
 
-// signs maps each comparison to its operator.
-var signs = map[string]string{
-	"ge": ">=", "gt": ">", "le": "<=", "lt": "<", "eq": "==", "ne": "!=",
-}
-
 // declareComparisons makes each comparison a call of a function that the text declares
 // for its operator and type. An operator in the flow would read only the newest sample
 // of a batch, where the node compares each sample.
@@ -258,31 +254,23 @@ func (w *textWriter) declareComparisons() {
 	names := make(map[string]string)
 	for _, key := range w.order() {
 		n := w.nodes[key]
-		sign, ok := signs[n.name]
-		if !ok || w.isFunction(n.name) {
+		if !op.IsComparison(n.name) || w.isFunction(n.name) {
 			continue
 		}
-		var typ string
-		if node, found := w.typed.Find(key); found {
-			if p, has := node.Inputs.Get(ir.LHSInputParam); has {
-				typ = p.Type.String()
-			}
-		}
-		if typ == "" {
+		node, _ := w.typed.Find(key)
+		p, ok := node.Inputs.Get(ir.LHSInputParam)
+		if !ok {
 			w.failf("node %s (%s) has no type", n.key, n.name)
 			continue
 		}
-		base := n.name + "_" + typ
-		name, ok := names[base]
-		if !ok {
-			name = w.freeName(base)
-			names[base] = name
-			w.functions = append(w.functions, fmt.Sprintf(
-				"func %s(b %s) {a %s} bool {\n\treturn a %s b\n}",
-				name, typ, typ, sign,
-			))
+		call := n.name + " " + p.Type.String()
+		if _, ok = names[call]; !ok {
+			names[call] = w.freeName(op.DeclarationName(n.name, p.Type))
+			w.functions = append(
+				w.functions, op.Declaration(n.name, names[call], p.Type),
+			)
 		}
-		n.name = name
+		n.name = names[call]
 	}
 }
 
