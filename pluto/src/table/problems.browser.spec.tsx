@@ -237,9 +237,13 @@ const setup = async (
       await expect.poll(() => causes.length, TIMEOUT).toBe(count),
     focus: async (...keys: string[]) =>
       await rerender(view(keys.length === 0 ? null : new Set(keys))),
-    send: async (channel: channel.Key, sample: number) => {
+    /** Sends a sample from the given time, or from now. */
+    send: async (channel: channel.Key, sample: number, end?: TimeStamp) => {
       await expect.poll(() => sources.has(channel)).toBe(true);
-      await act(async () => sources.get(channel)?.setValue(sample));
+      const source = sources.get(channel);
+      assertDefined(source);
+      source.end = end;
+      await act(async () => source.setValue(sample));
     },
     fadedValues,
     read,
@@ -303,13 +307,15 @@ describe("problems of a table", () => {
 
     it("should come to a cell that loses its data under the pointer", async () => {
       const { key: channel } = await createChannel();
-      const stalenessTimeout = TimeSpan.SECOND.nanoseconds;
       const s = await setup(
-        { cell: { variant: "readout", channel, stalenessTimeout } },
+        { cell: { variant: "readout", channel, stalenessTimeout: NEVER_STALE } },
         { values: { [channel]: 1 } },
       );
       await userEvent.hover(s.cell("cell"));
       expect(reasons()).toEqual([]);
+      // This sample goes stale a moment after it arrives.
+      const almostStale = TimeSpan.HOUR.sub(TimeSpan.milliseconds(100));
+      await s.send(channel, 1, TimeStamp.now().sub(almostStale));
       await expect.poll(reasons, TIMEOUT).toHaveLength(1);
       await s.send(channel, 2);
       await expect.poll(reasons, TIMEOUT).toEqual([]);
