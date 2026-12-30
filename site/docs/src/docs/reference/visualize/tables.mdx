@@ -407,24 +407,24 @@ channel shows as text. A channel of numbers shows the name of its state when the
 has an enumeration, and shows the number when it has none. **Averaging window**,
 **Format**, **Sparkline**, and **Redline** apply only to a number.
 
-| Tab       | Group     | Field            | Description                                                                            |
-| --------- | --------- | ---------------- | -------------------------------------------------------------------------------------- |
-| Telemetry | Source    | Channel          | The channel to show.                                                                   |
-| Telemetry | Source    | Enumeration      | Shows the name and color of the state that matches the value, not the number.          |
-| Telemetry | Source    | Averaging window | Shows the mean of the last N samples, from 1 to 100.                                   |
-| Telemetry | Format    | Notation         | Standard, scientific, or engineering.                                                  |
-| Telemetry | Format    | Precision        | The number of decimal places, from 0 to 17. Default 2.                                 |
-| Telemetry | Format | Units | The unit of the number, such as psi. A visible sparkline hides it, unless the cell converts the number. |
-| Telemetry | Staleness | Timeout          | How long with no new sample before the cell shows the stale indicator. Default 30 s.   |
-| Style     | Text      | Style            | The size and weight of the value: a text style, or your own. Default **Readout**.      |
-| Style     | Text      | Color            | The color of the value. **Auto** is the color of the style, or suits the fill.         |
-| Style     | Text      | Alignment        | Where the value sits in the cell. Default center, or left beside a sparkline.          |
-| Style     | Sparkline | Visible, Style   | Draws the recent samples of the channel as a line, or as a line and fill. Default off. |
-| Style     | Sparkline | Overlay          | Draws the sparkline across the whole cell, behind the value.                           |
-| Style     | Sparkline | Redline          | Draws the bands of the cell's redline behind the line.                                 |
-| Style     | Sparkline | Time span        | How far back the sparkline goes, from 1 s to 1 h. Default 2 min.                       |
-| Style     | Sparkline | Extra channels   | Up to four more channels to draw, as gray lines on the same scale.                     |
-| Redline   |           |                  | Color bands. See [redlines](/reference/alarms/redlines).                               |
+| Tab       | Group     | Field            | Description                                                                                             |
+| --------- | --------- | ---------------- | ------------------------------------------------------------------------------------------------------- |
+| Telemetry | Source    | Channel          | The channel to show.                                                                                    |
+| Telemetry | Source    | Enumeration      | Shows the name and color of the state that matches the value, not the number.                           |
+| Telemetry | Source    | Averaging window | Shows the mean of the last N samples, from 1 to 100.                                                    |
+| Telemetry | Format    | Notation         | Standard, scientific, or engineering.                                                                   |
+| Telemetry | Format    | Precision        | The number of decimal places, from 0 to 17. Default 2.                                                  |
+| Telemetry | Format    | Units            | The unit of the number, such as psi. A visible sparkline hides it, unless the cell converts the number. |
+| Telemetry | Staleness | Timeout          | How long with no new sample before the cell shows the stale indicator. Default 30 s.                    |
+| Style     | Text      | Style            | The size and weight of the value: a text style, or your own. Default **Readout**.                       |
+| Style     | Text      | Color            | The color of the value. **Auto** is the color of the style, or suits the fill.                          |
+| Style     | Text      | Alignment        | Where the value sits in the cell. Default center, or left beside a sparkline.                           |
+| Style     | Sparkline | Visible, Style   | Draws the recent samples of the channel as a line, or as a line and fill. Default off.                  |
+| Style     | Sparkline | Overlay          | Draws the sparkline across the whole cell, behind the value.                                            |
+| Style     | Sparkline | Redline          | Draws the bands of the cell's redline behind the line.                                                  |
+| Style     | Sparkline | Time span        | How far back the sparkline goes, from 1 s to 1 h. Default 2 min.                                        |
+| Style     | Sparkline | Extra channels   | Up to four more channels to draw, as gray lines on the same scale.                                      |
+| Redline   |           |                  | Color bands. See [redlines](/reference/alarms/redlines).                                                |
 
 When the table opens, each readout cell shows the latest stored sample of its channel.
 If that sample is older than the timeout, the cell shows the stale indicator, a clock in
