@@ -48,6 +48,7 @@ import {
   useColumns,
   useFormats,
   useGridlines,
+  useRead,
   useRedo,
   useRows,
   useUndo,
@@ -152,6 +153,7 @@ export const Table = ({
   const columns = useColumns();
   const formats = useFormats();
   const merges = Merge.use();
+  const getCurrent = useRead();
   const gridlines = useGridlines();
   const { base, border } = Theming.use().sizes;
   const { undo } = useUndo();
@@ -247,7 +249,10 @@ export const Table = ({
     confirmLosses,
     chooseList,
     onPaste: (overwritten) => {
-      if (overwritten.length > 0) selection.select(overwritten);
+      // Read after the paste, which can split a merged cell.
+      const current = getCurrent();
+      if (overwritten.length > 0 && current != null)
+        selection.select(Merge.allOf(Merge.mergesOf(current), overwritten));
     },
     onCut: editable ? erase : undefined,
     container: tableElRef,

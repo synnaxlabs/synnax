@@ -149,8 +149,7 @@ const useClipboardBase = ({
     if (client == null || t == null) return [];
     const rows = layoutOf(t);
     const shown = Borders.shown(t.rows);
-    const merges = Merge.mergesOf(t);
-    const chosen = new Set(selectedRef.current);
+    const held = Merge.heldIn(Merge.mergesOf(t), selectedRef.current);
     const keys: string[] = [];
     const copied: CellPayload[] = [];
     for (const cellKey of selectedRef.current) {
@@ -158,9 +157,7 @@ const useClipboardBase = ({
       if (p == null) continue;
       const { config, fillColor, align } = t.rows[p.y].cells[p.x];
       const borders = shown.get(cellKey) ?? {};
-      const merged = merges.get(cellKey);
-      const isWhole = merged?.cells.every((key) => chosen.has(key)) === true;
-      const merge = isWhole ? merged?.mark : undefined;
+      const merge = held.get(cellKey)?.mark;
       keys.push(cellKey);
       copied.push({ row: p.y, col: p.x, config, fillColor, align, borders, merge });
     }
@@ -240,20 +237,37 @@ const useClipboardBase = ({
       at.map(({ cell: { merge: mark }, copy }) => ({ mark, copy })),
       (mark) => cells.filter(({ merge }) => merge === mark).length,
     );
-    const copies = at.map(({ x, y, cell }, i): Copy => {
+    const merges = Merge.mergesOf(grown);
+    const copies = at.flatMap(({ x, y, cell }, i): Copy[] => {
       const { config, fillColor, align, borders } = cell;
       const { minWidth = 0 } = Cell.REGISTRY[config.variant];
-      return {
+      const linesAt = (place: xy.XY): table.Borders => ({
+        ...outerLinesOf(grown, place),
+        ...borders,
+      });
+      const copy: Copy = {
         x,
         y,
         config,
         fillColor,
         align,
-        borders: { ...outerLinesOf(grown, { x, y }), ...borders },
-        // One cell fills a merged cell, and any other block brings its own.
-        merge: cells.length === 1 ? targets[i].merge : marks[i],
+        borders: linesAt({ x, y }),
+        merge: marks[i],
         width: config.variant === targets[i].config.variant ? 0 : minWidth,
       };
+      const merged = merges.get(targets[i].key);
+      if (cells.length > 1 || merged == null) return [copy];
+      // One cell fills a merged cell, and its lines go round all of it.
+      const [, ...covered] = Merge.placesIn(grown, merged);
+      return [
+        { ...copy, merge: merged.mark },
+        ...covered.map(({ cell, ...place }) => ({
+          ...cell,
+          ...place,
+          borders: linesAt(place),
+          width: 0,
+        })),
+      ];
     });
     dispatch([...added, ...place(grown, copies)]);
     onPaste?.(targets.map(({ key }) => key));

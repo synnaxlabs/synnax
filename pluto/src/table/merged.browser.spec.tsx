@@ -29,6 +29,8 @@ import { value } from "@/vis/value/aether";
 
 const client = createTestClient();
 
+const BINDINGS = { [Table.ERASE_COMMAND]: ["Delete"] };
+
 const ROW = 40;
 const COLUMN = 100;
 const INSET = Indicator.SIZE;
@@ -169,7 +171,7 @@ const setup = async ({
   };
   await renderThemed(
     <Synnax>
-      <Shortcut.Provider bindings={{}} os="Windows">
+      <Shortcut.Provider bindings={BINDINGS} os="Windows">
         <Suspense>
           <div style={VIEW}>
             <Table.Suspended tableKey={key}>
@@ -213,6 +215,20 @@ const marksIn = (t: table.Table, keys: string[]): (string | undefined)[] => {
 };
 
 const FROZEN = { frozenRow: "r1", frozenColumn: "c0" };
+
+/** Whether a line is on a point of the table, in px from its first cell. */
+const hasLine = (x: number, y: number): boolean => {
+  const corner = xy.translate(viewCorner(), { x: INSET + x, y: INSET + y });
+  return [...document.querySelectorAll(".pluto-table-borders line")].some((el) => {
+    const { left, right, top, bottom } = el.getBoundingClientRect();
+    return (
+      corner.x >= left - 1 &&
+      corner.x <= right + 1 &&
+      corner.y >= top - 1 &&
+      corner.y <= bottom + 1
+    );
+  });
+};
 
 describe("Merged cells", () => {
   describe("place", () => {
@@ -348,6 +364,21 @@ describe("Merged cells", () => {
       }
     });
 
+    it("should keep its lines, its outline, and the fill handle at its end", async () => {
+      await setup({ ...FROZEN, merged: [WIDE], start: WIDE });
+      await scrollTo(60, 50);
+      const [top, bottom, right] = [150, 190, 240];
+      for (const x of [20, 150, 220])
+        expect([top, bottom].map((y) => hasLine(x, y))).toEqual([true, true]);
+      expect(hasLine(right, top + ROW / 2)).toBe(true);
+      const handle = box.center(box.construct(get(".pluto-table-frame__fill-handle")));
+      const corner = xy.translate(viewCorner(), {
+        x: INSET + right,
+        y: INSET + bottom,
+      });
+      expect(xy.distance(handle, corner)).toBeLessThan(4);
+    });
+
     it("should keep a title behind the first column, and in front of its line", async () => {
       await setup({ ...FROZEN, merged: [block({ x: 1, y: 0 }, { x: 3, y: 0 })] });
       await scrollTo(150, 130);
@@ -374,20 +405,6 @@ describe("Merged cells", () => {
   });
 
   describe("look", () => {
-    /** Whether a line is on a point of the table, in px from its first cell. */
-    const hasLine = (x: number, y: number): boolean => {
-      const corner = xy.translate(viewCorner(), { x: INSET + x, y: INSET + y });
-      return [...document.querySelectorAll(".pluto-table-borders line")].some((el) => {
-        const { left, right, top, bottom } = el.getBoundingClientRect();
-        return (
-          corner.x >= left - 1 &&
-          corner.x <= right + 1 &&
-          corner.y >= top - 1 &&
-          corner.y <= bottom + 1
-        );
-      });
-    };
-
     it("should take the fill of the first cell in all its cells", async () => {
       await setup({ fillColor: RED });
       const fills = TITLE.map(
@@ -464,6 +481,11 @@ describe("Merged cells", () => {
   });
 
   describe("edits", () => {
+    const fireClipboard = (type: "copy" | "paste", clipboardData: DataTransfer) =>
+      document.activeElement?.dispatchEvent(
+        new ClipboardEvent(type, { clipboardData, bubbles: true, cancelable: true }),
+      );
+
     it("should stay one cell, with its number, when its first column moves in it", async () => {
       const { retrieve, drawn } = await setup({ holds: NUMBER });
       const place = rectOf(contentOf("x1y3"));
@@ -489,7 +511,7 @@ describe("Merged cells", () => {
       await userEvent.dblClick(get("#x1y3"), { position: { x: 270, y: 20 } });
       const text = get("#x1y3-text");
       await expect.poll(() => document.activeElement).toBe(text);
-      await userEvent.keyboard("{End} tank");
+      await userEvent.keyboard("{ArrowRight} tank");
       const { top } = text.getBoundingClientRect();
       const cellTemplate = { key: "new", config: EMPTY };
       await client.tables.dispatch(
@@ -503,17 +525,85 @@ describe("Merged cells", () => {
       expect(text.textContent).toBe("Fuel tank");
     });
 
+    it("should keep the text under edit while another person merges its cell", async () => {
+      const { key, retrieve } = await setup({ merged: [] });
+      await userEvent.dblClick(get("#x1y3"));
+      const text = get("#x1y3-text");
+      await expect.poll(() => document.activeElement).toBe(text);
+      await userEvent.keyboard("{ArrowRight} tank");
+      const other = createTestClient();
+      await other.tables.retrieve(key);
+      await other.tables.dispatch(key, Table.Merge.merge(await retrieve(), TITLE));
+      await expect.poll(() => rectOf(contentOf("x1y3")).width).toBe(300);
+      expect(document.activeElement).toBe(text);
+      expect(text.textContent).toBe("x1y3 tank");
+    });
+
+    it("should keep the text that another person gives it when an undo cannot apply", async () => {
+      const { key, retrieve } = await setup();
+      const remove = Table.Merge.settle(await retrieve(), [
+        table.removeCol({ key: "c1" }),
+      ]);
+      await client.tables.dispatch(key, remove);
+      const config = table.cellConfigZ.parse({ variant: "text", value: "Ox" });
+      const other = createTestClient();
+      await other.tables.retrieve(key);
+      await other.tables.dispatch(
+        key,
+        table.setCell({ cell: { key: "x2y3", config } }),
+      );
+      const valueOf = async () => (await retrieve()).rows[3].cells[1].config;
+      await expect.poll(valueOf).toMatchObject({ value: "Ox" });
+      await client.tables.undo(key);
+      expect(await valueOf()).toMatchObject({ value: "Ox" });
+      expect((await retrieve()).columns).toHaveLength(7);
+    });
+
+    it("should take the lines of one pasted cell round it, and be selected whole", async () => {
+      const { key, retrieve, onSelectionChange } = await setup();
+      const line: table.Line = { style: "solid", width: 3, color: RED };
+      const { rows } = await retrieve();
+      const { Borders, Merge } = Table;
+      await client.tables.dispatch(
+        key,
+        Borders.set(rows, Merge.NONE, ["x0y0"], "outside", line),
+      );
+      await userEvent.click(get("#x0y0"));
+      await userEvent.click(get("#x0y0"));
+      const data = new DataTransfer();
+      fireClipboard("copy", data);
+      await userEvent.click(get("#x1y3"));
+      fireClipboard("paste", data);
+      await expect
+        .poll(async () => (await retrieve()).rows[3].cells[1].config)
+        .toMatchObject({ value: "x0y0" });
+      const t = await retrieve();
+      const merges = Merge.mergesOf(t);
+      expect(merges.get(TITLE[0])?.cells).toEqual(TITLE);
+      expect(Borders.summarize(t.rows, merges, TITLE).has("outside")).toBe(true);
+      expect(onSelectionChange).toHaveBeenLastCalledWith(TITLE);
+    });
+
+    it("should go with a column that it covers but for one cell", async () => {
+      const titles = Array.from({ length: 11 }, (_, y) =>
+        block({ x: 1, y }, { x: 3, y }),
+      );
+      const { retrieve } = await setup({ merged: titles });
+      await userEvent.click(get("#resizer-x-c2 .pluto-table__label"));
+      await userEvent.keyboard("{Delete}");
+      await expect
+        .poll(async () => (await retrieve()).columns.slice(0, 3).map(({ key }) => key))
+        .toEqual(["c0", "c1", "c3"]);
+      await expect.poll(() => rectOf(contentOf("x1y3")).width).toBe(200);
+    });
+
     it("should come with its color and its size in a copy", async () => {
       const { retrieve } = await setup({ fillColor: RED, start: TITLE });
       await userEvent.click(get("#x1y3"));
-      const fire = (type: "copy" | "paste", clipboardData: DataTransfer) =>
-        document.activeElement?.dispatchEvent(
-          new ClipboardEvent(type, { clipboardData, bubbles: true, cancelable: true }),
-        );
       const data = new DataTransfer();
-      fire("copy", data);
+      fireClipboard("copy", data);
       await userEvent.click(get("#x1y5"));
-      fire("paste", data);
+      fireClipboard("paste", data);
       const pasted = block({ x: 1, y: 5 }, { x: 3, y: 5 });
       await expect.poll(async () => marksIn(await retrieve(), pasted)[0]).toBeDefined();
       const t = await retrieve();

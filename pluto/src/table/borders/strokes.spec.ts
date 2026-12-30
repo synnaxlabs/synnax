@@ -210,6 +210,18 @@ describe("Borders", () => {
       expect(edgesOf({ x: 1 })).toEqual({ x: NOWHERE, y });
     });
 
+    it("should leave out the inside of a merged cell", () => {
+      const merges = Merge.construct([
+        ["a1", "b1"].map((key, x) => ({ key, x, mark: "m", isEmpty: true })),
+      ]);
+      const rows = createRows({ a1: { borders: { right: THICK } } });
+      const { y } = Borders.showEdges(Borders.construct(rows, { ...ON, merges }), {
+        x: 1,
+      });
+      expect(y[1][0]).toBeNull();
+      expect(y[1][1]?.edge).toBe(true);
+    });
+
     it("should keep a line that a person set", () => {
       const x = [
         [false, false],

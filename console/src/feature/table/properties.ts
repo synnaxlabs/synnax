@@ -101,6 +101,12 @@ export const useClipboard = (): Clipboard => {
       if (block == null) return;
       const { start, end } = block;
       const borders = Table.Borders.shown(current.rows);
+      if (shown.length === 1) {
+        // The lines at the end of a merged cell are on its last cell.
+        const last = merges.get(shown[0])?.cells.at(-1) ?? shown[0];
+        const { right, bottom } = borders.get(last) ?? {};
+        borders.set(shown[0], { ...borders.get(shown[0]), right, bottom });
+      }
       const cells = current.rows.slice(start.y, end.y + 1).map((row) =>
         row.cells
           .slice(start.x, end.x + 1)
@@ -149,7 +155,7 @@ export const useClipboard = (): Clipboard => {
           }),
         );
         const borders = new Map([...sources].map(([k, c]) => [k, c.borders]));
-        actions.push(...Table.Borders.replace(rows, borders));
+        actions.push(...Table.Borders.replace(rows, merges, borders));
       }
       if (actions.length > 0) dispatch(actions);
     },

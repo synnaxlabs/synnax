@@ -202,7 +202,7 @@ export const planOf = (t: table.Table, options: PlanOptions): Plan | null => {
   const cells: PlannedCell[] = [];
   const copies: Copy[] = [];
   const merges = Merge.mergesOf(t);
-  const chosen = new Set(selected);
+  const whole = Merge.heldIn(merges, selected);
   const copied: Merge.Copied[] = [];
 
   for (let lane = start[across]; lane <= end[across]; lane++) {
@@ -234,9 +234,7 @@ export const planOf = (t: table.Table, options: PlanOptions): Plan | null => {
       // A column never grows past the one that it repeats, whose width a person set.
       const { size: like } = t.columns[at(lane, start[dir] + from).x];
       const { minWidth = 0 } = Cell.REGISTRY[config.variant];
-      const merged = merges.get(source.key);
-      const isWhole = merged?.cells.every((key) => chosen.has(key)) === true;
-      copied.push({ mark: isWhole ? merged?.mark : undefined, copy: cycle });
+      copied.push({ mark: whole.get(source.key)?.mark, copy: cycle });
       copies.push({
         x,
         y,
@@ -252,10 +250,10 @@ export const planOf = (t: table.Table, options: PlanOptions): Plan | null => {
       });
     }
   }
-  const marks = Merge.remark(
-    copied,
-    (mark) => t.rows.flatMap((row) => row.cells.filter((c) => c.merge === mark)).length,
+  const counts = new Map(
+    [...whole.values()].map(({ mark, cells }) => [mark, cells.length]),
   );
+  const marks = Merge.remark(copied, (mark) => counts.get(mark) ?? 0);
   const placed = place(
     grown,
     copies.map((copy, i) => ({ ...copy, merge: marks[i] })),

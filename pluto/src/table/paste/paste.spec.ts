@@ -164,6 +164,28 @@ describe("a paste of text on a table", () => {
     });
   });
 
+  describe("a merged cell", () => {
+    // a1 and b1 show as one cell.
+    const TITLE = tableOf([
+      [text("Fuel"), text(), text()],
+      [text(), text(), text()],
+    ]);
+    for (const cell of TITLE.rows[0].cells.slice(0, 2)) cell.merge = "m";
+
+    it.each<[string, string[]]>([
+      ["when it is selected", ["a1", "b1"]],
+      ["when a part of it is the last selected cell", ["a2", "b1"]],
+    ])("should take one cell once %s", (_, selected) => {
+      expect(paste(TITLE, "Ox", selected).cells).toEqual(["a1"]);
+    });
+
+    it("should take each cell of a block, also in the cells that it covers", () => {
+      const plan = paste(TITLE, "Ox\tFuel", ["a1", "b1"]);
+      expect(plan.cells).toEqual(["a1", "b1"]);
+      expect(shown(TITLE, plan)[0]).toEqual(["Ox", "Fuel", ""]);
+    });
+  });
+
   describe("namesInList", () => {
     it.each<[string, string, string[]]>([
       ["two names", "pressure\nflow", ["pressure", "flow"]],

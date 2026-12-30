@@ -14,8 +14,8 @@ import { useSyncExternalStore } from "react";
 import type { Borders } from "@/table/borders";
 import type { RowFormat } from "@/table/format";
 import { Frozen } from "@/table/frozen";
-import type { Block } from "@/table/layout";
-import type { Merged, Merges } from "@/table/merge/merge";
+import { boundsOf } from "@/table/layout";
+import type { Merges } from "@/table/merge/merge";
 import { offsetOf, type Sizes } from "@/table/sizing";
 import type { ScrollSource } from "@/table/surface";
 
@@ -164,9 +164,10 @@ export const drawnOf = ({
     const [holder] = merged.cells;
     const own = places.get(holder);
     if (own == null) continue;
-    const { start, end, cells }: Pick<Merged, "cells"> & Block = after.get(
-      merged.mark,
-    ) ?? { start: own, end: own, cells: [holder] };
+    // Another session can remove some of the cells after the last step of the move.
+    const left = after.get(merged.mark)?.cells.filter((key) => places.has(key)) ?? [];
+    const cells = left.length > 0 ? left : [holder];
+    const { start, end } = boundsOf(cells.flatMap((key) => places.get(key) ?? []));
     const startStays = Frozen.staysOf(frozen, start);
     const endStays = Frozen.staysOf(frozen, end);
     const ownStays = Frozen.staysOf(frozen, own);

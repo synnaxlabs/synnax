@@ -41,5 +41,9 @@ export const place = (t: table.Table, copies: Copy[]): table.Action[] => {
   const needs = copies.map(({ x, y, width }) =>
     Merge.needOf(merges, columns, rows[y].cells[x].key, { x, width }),
   );
-  return [...contents, ...widen(columns, needs), ...Borders.replace(rows, borders)];
+  return [
+    ...contents,
+    ...widen(columns, needs),
+    ...Borders.replace(rows, merges, borders),
+  ];
 };

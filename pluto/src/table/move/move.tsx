@@ -157,8 +157,10 @@ export const useDirection = ({
       const before = indices.filter((i) => i < pressed);
       const edge = offsetOf(sizes, pressed) - math.sum(before.map((i) => sizes[i]));
       grabRef.current = at[dir] - edge;
-      askedRef.current = placeAt(sizes, indices, edge);
-      heldRef.current = { keys, to: askedRef.current };
+      const to = placeAt(sizes, indices, edge);
+      askedRef.current = to;
+      // Rows or columns with a gap close up at once, which can change a merged cell.
+      heldRef.current = { keys, ...landRef.current({ indices, to }) };
       setHeld(heldRef.current);
       Cursor.setGlobalStyle("grabbing");
     },
@@ -267,8 +269,8 @@ export const actionsOf = (
 
 /**
  * @returns where a move lands: at the nearest place to the one it asks for that takes
- * no merged cell apart. Beside the first row or column nothing comes between the cells
- * of a merged cell, so there is always such a place.
+ * no merged cell apart. Rows or columns with a gap close up, and then every place can
+ * take one apart. Such a move lands where it asks to.
  */
 export const landingOf = (
   t: table.Table,
@@ -281,7 +283,7 @@ export const landingOf = (
   places.sort((a, b) => Math.abs(a - move.to) - Math.abs(b - move.to));
   const cuts = (to: number): boolean =>
     Merge.cuts(t, actionsOf(t, dir, { ...move, to }));
-  const to = places.find((to) => !cuts(to)) ?? 0;
+  const to = places.find((to) => !cuts(to)) ?? move.to;
   const actions = Merge.settle(t, actionsOf(t, dir, { ...move, to }));
   return { to, merges: Merge.mergesOf(after(t, actions)) };
 };
