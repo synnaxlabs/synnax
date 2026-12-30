@@ -310,32 +310,9 @@ func splitTimes(
 		_, exists := found[read.Bindings[first].Channel]
 		missing = !exists
 	}
-	written := make(set.Set[channel.Key])
-	for _, b := range read.Bindings {
-		if found[b.Channel].Index {
-			written.Add(b.Channel)
-		}
-	}
-	// standIn is the key of the missing index channel, one that no field writes.
-	standIn := channel.Key(1)
-	for written.Contains(standIn) {
-		standIn++
-	}
 	all := slices.Concat(read.Bindings, off)
 	parts := config.SplitTimes(
-		lo.Map(all, func(b icdv0.ReadBinding, i int) config.TimedEntry {
-			ch, ok := found[b.Channel]
-			var fact servicechannel.IndexFact
-			switch {
-			case missing && i == first:
-				fact.Key, fact.Index, fact.IsIndex = standIn, standIn, true
-			case missing && !ch.Index && !written.Contains(ch.IndexKey):
-				fact.Key, fact.Index = b.Channel, standIn
-			case ok:
-				fact.Key, fact.Index, fact.IsIndex = b.Channel, ch.IndexKey, ch.Index
-			}
-			return config.TimedEntry{Fact: fact, Disabled: i >= len(read.Bindings)}
-		}),
+		timedEntries(all, len(read.Bindings), found, first, missing),
 		first,
 	)
 	reads := make([]icdv1.ReadMessage, len(parts))
@@ -369,6 +346,43 @@ func splitTimes(
 		}
 	}
 	return reads, nil
+}
+
+// timedEntries returns the entry of each of bindings, of which the first enabled ones
+// are enabled, with the index facts in found. When missing is true, the binding at
+// position first writes an index channel that found lacks. That channel then times each
+// binding whose index channel no enabled binding writes.
+func timedEntries(
+	bindings []icdv0.ReadBinding,
+	enabled int,
+	found map[channel.Key]icdv0.Channel,
+	first int,
+	missing bool,
+) []config.TimedEntry {
+	written := make(set.Set[channel.Key])
+	for _, b := range bindings[:enabled] {
+		if found[b.Channel].Index {
+			written.Add(b.Channel)
+		}
+	}
+	// standIn is the key of the missing index channel, one that no field writes.
+	standIn := channel.Key(1)
+	for written.Contains(standIn) {
+		standIn++
+	}
+	return lo.Map(bindings, func(b icdv0.ReadBinding, i int) config.TimedEntry {
+		ch, ok := found[b.Channel]
+		var fact servicechannel.IndexFact
+		switch {
+		case missing && i == first:
+			fact.Key, fact.Index, fact.IsIndex = standIn, standIn, true
+		case missing && !ch.Index && !written.Contains(ch.IndexKey):
+			fact.Key, fact.Index = b.Channel, standIn
+		case ok:
+			fact.Key, fact.Index, fact.IsIndex = b.Channel, ch.IndexKey, ch.Index
+		}
+		return config.TimedEntry{Fact: fact, Disabled: i >= enabled}
+	})
 }
 
 // readFields returns the fields of e to lift, the key of its index field, and the keys
