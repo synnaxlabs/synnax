@@ -116,7 +116,7 @@ export const { useUpdate: useDelete } = Flux.createUpdate<arc.Key | arc.Key[]>({
 export const formSchema = z
   .object({
     key: arc.keyZ.optional(),
-    name: z.string().min(1, "Name is required"),
+    name: z.string().trim().min(1, "Name is required"),
     mode: arc.modeZ,
     type: arc.typeZ,
   })
@@ -146,8 +146,12 @@ export const useForm = Flux.createForm<FormQuery, typeof formSchema>({
   schema: formSchema,
   initialValues: ZERO_FORM_VALUES,
   update: async ({ client, value, set }) => {
-    const { mode, ...rest } = value();
-    const res = await client.arcs.create({ ...rest, source: { mode } });
+    const { mode, name, ...rest } = value();
+    const res = await client.arcs.create({
+      ...rest,
+      name: name.trim(),
+      source: { mode },
+    });
     set(formPath.key, res.key);
   },
 });
