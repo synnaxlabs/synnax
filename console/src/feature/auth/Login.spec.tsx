@@ -333,6 +333,18 @@ describe("Auth login", () => {
     expect(screen.getByText(`${BETA.host}:${BETA.port}`)).toBeTruthy();
   });
 
+  it.each([
+    ["a remote Core without TLS", { host: "core.invalid", insecure: true }, true],
+    ["a remote Core with TLS", { host: "core.invalid", insecure: false }, false],
+    ["a loopback address without TLS", { host: "127.0.0.1", insecure: true }, false],
+  ])("should decide on a plain text warning for %s", async (_, address, warned) => {
+    await renderLogin(ALPHA, undefined, { ...BETA, ...address });
+    fireEvent.click(await screen.findByText(BETA.name));
+    await screen.findByLabelText(USERNAME_LABEL);
+    const warning = screen.queryByText(/others on the network can read your password/);
+    expect(warning != null).toBe(warned);
+  });
+
   it("should keep the password form when the Core accepts passwords", async () => {
     let served!: () => void;
     const answered = new Promise<void>((resolve) => (served = resolve));
