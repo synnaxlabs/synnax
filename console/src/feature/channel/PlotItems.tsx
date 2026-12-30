@@ -48,10 +48,8 @@ export const PlotItems = ({
   const payloads = channels.map(({ payload }) => payload);
   const { project, refusal } = ChannelView.inOneProject(payloads);
   const canAdd = refusal == null && (project == null || project === openProject);
-  const keysIn = (view: ChannelView.View): channel.Key[] =>
-    channels.filter((ch) => ChannelView.of(ch.payload) === view).map(({ key }) => key);
   const { plotted, refusal: reason } = LinePlot.plan(payloads);
-  if (plotted.length > 0) {
+  if (plotted.length > 0)
     return (
       <>
         {!newHidden && (
@@ -86,9 +84,8 @@ export const PlotItems = ({
         )}
       </>
     );
-  }
   if (newHidden) return null;
-  const logged = keysIn("log");
+  const logged = payloads.filter((ch) => ChannelView.of(ch) === "log");
   if (logged.length > 0)
     return (
       <Menu.Item
@@ -97,7 +94,7 @@ export const PlotItems = ({
         tooltip={refusal}
         tooltipLocation="right"
         onClick={() =>
-          createLog({ project, channels: logged.map((key) => ({ channel: key })) })
+          createLog({ project, channels: logged.map(({ key }) => ({ channel: key })) })
         }
       >
         <Icon.Log />
