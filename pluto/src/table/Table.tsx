@@ -238,11 +238,7 @@ export const Table = ({
       indicators: showIndicators,
     });
   const strokes = strokesOf(formats);
-  const bottomInsets = Borders.bottomInsets(strokes);
-  const corners = Borders.corners(strokes, {
-    indicators: showIndicators,
-    radius: border.radius.small * base,
-  });
+  const bottomInsets = Borders.bottomInsets(strokes, frozen.count.y);
   // The lines take the order that a move previews, as its cells do.
   const drawnSizes = {
     x: Move.arrange(sizes.x, movedColumns),
@@ -285,10 +281,16 @@ export const Table = ({
   const previewAt = { offset, inset, frozen, scroll };
   // Not a transform, which a sticky element does not count.
   const frameStyle = { marginLeft: offset.x, marginTop: offset.y };
-  const covered = {
-    x: scrolled.x ? shown.count.x : undefined,
-    y: scrolled.y ? shown.count.y : undefined,
+  const covered: Borders.Covered = {
+    x: scrolled.x && shown.count.x > 0 ? shown.count.x : undefined,
+    y: scrolled.y && shown.count.y > 0 ? shown.count.y : undefined,
   };
+  const shownStrokes = Borders.showEdges(drawnStrokes, covered);
+  const corners = Borders.corners(strokes, {
+    indicators: showIndicators,
+    radius: border.radius.small * base,
+    covered,
+  });
 
   const filling = fill.extent?.count === 0 ? null : fill.extent;
   const previewing = filling != null || drop.hover != null;
@@ -409,7 +411,12 @@ export const Table = ({
           <LyraMenu.ContextMenu menu={renderMenu} {...contextMenu}>
             <table
               ref={tableElRef}
-              className={CSS.cls(CSS.B("table"), contextMenu.className)}
+              className={CSS.cls(
+                CSS.B("table"),
+                scrolled.x && CSS.BM("table", "scrolled-x"),
+                scrolled.y && CSS.BM("table", "scrolled-y"),
+                contextMenu.className,
+              )}
               style={total}
               onCopy={onCopy}
               onCut={onCut}
@@ -476,7 +483,6 @@ export const Table = ({
               frozen={shown}
               total={total}
               inset={inset}
-              scrolled={scrolled}
               over={
                 fill.block != null &&
                 !isMoving &&
@@ -490,9 +496,10 @@ export const Table = ({
               }
             >
               <Borders.Overlay
-                strokes={drawnStrokes}
+                strokes={shownStrokes}
                 corners={corners}
                 sizes={drawnSizes}
+                frozen={shown.count}
               />
               {selected.length > 0 && (
                 <Borders.Overlay
@@ -504,6 +511,7 @@ export const Table = ({
                   )}
                   corners={corners}
                   sizes={drawnSizes}
+                  frozen={shown.count}
                 />
               )}
               {drop.droppable && (

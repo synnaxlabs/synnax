@@ -166,10 +166,18 @@ describe("Frozen rows and columns", () => {
   });
 
   describe("edge", () => {
-    const edges = () => ({
-      right: document.querySelector(".pluto-table-part__content--edge-right") != null,
-      bottom: document.querySelector(".pluto-table-part__content--edge-bottom") != null,
-    });
+    // The lines of the corner part tell of both axes.
+    const edges = () => {
+      const lines = [
+        ...document.querySelectorAll(
+          ".pluto-table-part--corner .pluto-table-borders__line--edge",
+        ),
+      ].map(box.construct);
+      return {
+        right: lines.some((b) => box.height(b) > box.width(b)),
+        bottom: lines.some((b) => box.width(b) > box.height(b)),
+      };
+    };
 
     it("should show a line only where cells are out of view", async () => {
       await setup(FROZEN);
@@ -178,6 +186,32 @@ describe("Frozen rows and columns", () => {
       await expect.poll(edges).toEqual({ right: false, bottom: true });
       await scrollTo(50, 0);
       await expect.poll(edges).toEqual({ right: true, bottom: false });
+    });
+
+    // Cells that go under a round corner show beside its curve.
+    it("should square the corners of the strips only while cells go under them", async () => {
+      await setup();
+      const radius = (selector: string, corner: string): boolean =>
+        Number.parseFloat(
+          getComputedStyle(get(selector)).getPropertyValue(`border-${corner}-radius`),
+        ) > 0;
+      const round = () => ({
+        topLeft: radius(".pluto-table__select-all", "top-left"),
+        topRight: radius(
+          ".pluto-table__row:first-child > :last-child:not(.pluto-table__cell)",
+          "top-right",
+        ),
+        bottomLeft: radius(".pluto-table__row:last-child > :first-child", "bottom-left"),
+      });
+      expect(round()).toEqual({ topLeft: true, topRight: true, bottomLeft: true });
+      await scrollTo(0, 50);
+      await expect
+        .poll(round)
+        .toEqual({ topLeft: false, topRight: false, bottomLeft: true });
+      await scrollTo(50, 0);
+      await expect
+        .poll(round)
+        .toEqual({ topLeft: false, topRight: true, bottomLeft: false });
     });
   });
 
@@ -220,6 +254,20 @@ describe("Frozen rows and columns", () => {
       expect(onSelectionChange).toHaveBeenLastCalledWith(["x1y0"]);
       await nextFrame();
       expect(view().scrollTop).toBe(130);
+    });
+
+    it("should show the whole line round a selection of frozen cells", async () => {
+      await setup({ ...FROZEN, start: ["x0y0"] });
+      await scrollTo(50, 50);
+      const cell = box.construct(get("#x0y0"));
+      const lines = [
+        ...document.querySelectorAll(
+          ".pluto-table-part--corner .pluto-table-borders--selection line",
+        ),
+      ].map(box.construct);
+      expect(lines).toHaveLength(4);
+      // The right line is on the edge of the frozen column, which cuts what is past it.
+      expect(Math.max(...lines.map(box.right))).toBeLessThanOrEqual(box.right(cell));
     });
 
     it("should draw the fill handle with the cell that it is on", async () => {

@@ -47,21 +47,4 @@
     .pluto-table-part--frozen > & {
         overflow: hidden;
     }
-
-    /* Shows where the cells go on under the frozen ones. */
-    &.pluto-table-part__content--edge-right::before,
-    &.pluto-table-part__content--edge-bottom::after {
-        content: "";
-        position: absolute;
-        inset: 0;
-        z-index: 2;
-    }
-
-    &.pluto-table-part__content--edge-right::before {
-        border-right: var(--pluto-border-l6);
-    }
-
-    &.pluto-table-part__content--edge-bottom::after {
-        border-bottom: var(--pluto-border-l6);
-    }
 }

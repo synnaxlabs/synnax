@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type color, table } from "@synnaxlabs/client";
-import { deep, type location, type direction } from "@synnaxlabs/x";
+import { deep, type direction,type location } from "@synnaxlabs/x";
 
 /** The fill, the lines, and the alignment of a cell. */
 export interface CellFormat extends Pick<

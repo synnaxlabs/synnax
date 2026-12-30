@@ -139,15 +139,23 @@
             border-top: var(--pluto-border-l6);
         }
 
-        .pluto-table__row:first-child > &:first-child {
+        /* A corner is square while cells go under it, which would show beside the
+           curve. */
+        .pluto-table:not(.pluto-table--scrolled-x, .pluto-table--scrolled-y)
+            .pluto-table__row:first-child
+            > &:first-child {
             border-top-left-radius: var(--pluto-border-radius-small);
         }
 
-        .pluto-table__row:first-child > &:last-child {
+        .pluto-table:not(.pluto-table--scrolled-y)
+            .pluto-table__row:first-child
+            > &:last-child {
             border-top-right-radius: var(--pluto-border-radius-small);
         }
 
-        .pluto-table__row:last-child > &:first-child {
+        .pluto-table:not(.pluto-table--scrolled-x)
+            .pluto-table__row:last-child
+            > &:first-child {
             border-bottom-left-radius: var(--pluto-border-radius-small);
         }
     }

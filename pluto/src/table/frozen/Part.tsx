@@ -22,8 +22,6 @@ export interface PartProps extends PropsWithChildren {
   total: dimensions.Dimensions;
   /** The size of the strips with the letters and the numbers, in px. */
   inset: number;
-  /** Whether cells are out of view under the frozen ones, on each axis. */
-  scrolled: Stays;
   /** What reaches over the edge of the part, which cuts its children. */
   over?: ReactNode;
 }
@@ -37,7 +35,6 @@ export const Part = ({
   frozen: { size },
   total,
   inset,
-  scrolled,
   over,
   children,
 }: PartProps): ReactElement => {
@@ -64,15 +61,7 @@ export const Part = ({
         />
       )}
       <div className={className} style={style}>
-        <div
-          className={CSS.cls(
-            CSS.BE("table-part", "content"),
-            stays.x && scrolled.x && CSS.BEM("table-part", "content", "edge-right"),
-            stays.y && scrolled.y && CSS.BEM("table-part", "content", "edge-bottom"),
-          )}
-        >
-          {children}
-        </div>
+        <div className={CSS.BE("table-part", "content")}>{children}</div>
         {over}
       </div>
     </>
