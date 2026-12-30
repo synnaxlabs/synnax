@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, modbus, type Synnax, type task } from "@synnaxlabs/client";
+import { channel, modbus, type Synnax, task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -28,6 +28,7 @@ import {
   clickFailedDeploy,
   commitFieldInput,
   createTaskReadOnlyClient,
+  createTaskStatus,
   createWithHook,
   deployAndAwaitTask,
   expectRedeployTooltip,
@@ -718,6 +719,37 @@ describe("Read", () => {
       "Holding register 10: Another channel reads the same address and data type",
     );
     expect(onStatuses.mock.calls.flat(2)).not.toContainEqual(START_FAILURE);
+  });
+
+  it("should name the channel whose data type the Driver refuses", async () => {
+    const dev = await createModbusServer(client);
+    const draft = await createDraft(client, {
+      ...Modbus.Task.READ_SCHEMAS.config.parse({}),
+      device: dev.key,
+      channels: [
+        Modbus.Task.READ_CHANNEL_SCHEMAS.holding_register.parse({
+          type: "holding_register",
+          key: id.create(),
+          address: 10,
+          dataType: "uint16",
+        }),
+      ],
+    });
+    await renderRead({ client, taskKey: draft.key });
+    await screen.findByText("uint16");
+    const message = "Unsupported data type";
+    await client.statuses.set(
+      createTaskStatus({
+        owner: task.resourceID(draft.key),
+        variant: "error",
+        message: "Failed to configure task",
+        details: { data: { errors: [{ path: "channels.0.data_type", message }] } },
+      }),
+    );
+    const text = `Holding register 10 data type: ${message}`;
+    await screen.findByText(text);
+    const select = screen.getByText("uint16").closest(".lyra-dialog__trigger");
+    await expectRowError(select, text);
   });
 
   describe("byte and word order", () => {
