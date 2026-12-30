@@ -167,6 +167,31 @@ var _ = Describe("Compile", func() {
 			calculation.Operation{Variant: calculation.DerivativeOperation{}}),
 	)
 
+	It("Should read a relabeled channel in its new unit", func(ctx SpecContext) {
+		base := channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.Float32T,
+			Virtual:  true,
+			Units:    map[channel.UnitKey]string{0: "psi"},
+		}
+		Create(ctx, db, channelSvc, &base)
+		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+			Name:       UniqueChannelName(),
+			Expression: "return " + base.Name + " + 50psi",
+		}))
+		cfg := compiler.Config{
+			ChannelService: channelSvc,
+			Channel:        calc,
+			Calculation:    MustSucceed(creator.CalculationOf(ctx, calc.Key())),
+		}
+		before := MustSucceed(compiler.CompileIn(ctx, db, cfg))
+		cfg.Relabeled = new(MustSucceed(channel.LabelUnit(base, 0, "bar")))
+		after := MustSucceed(compiler.CompileIn(ctx, db, cfg))
+		Expect(after.SameCode(before)).To(BeFalse())
+		Expect(after.Functions[0].Inputs[0].Type.Unit).
+			To(HaveValue(HaveField("Name", "bar")))
+	})
+
 	It("Should compile an expression whose last line ends in a comment", func(
 		ctx SpecContext,
 	) {

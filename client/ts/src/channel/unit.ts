@@ -12,6 +12,9 @@ import type { UnitKey } from "@/channel/types.gen";
 /** The entry of a channel's units for the samples from before it had a unit. */
 export const UNLABELED_UNIT: UnitKey = 0;
 
+/** The unit that a program names for a channel whose unit it ignores. */
+export const IGNORED_UNIT: UnitKey = 65535;
+
 const keysOf = (units: Record<UnitKey, string>): UnitKey[] =>
   Object.keys({ [UNLABELED_UNIT]: "", ...units }).map(Number);
 

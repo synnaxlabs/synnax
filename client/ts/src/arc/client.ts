@@ -136,9 +136,16 @@ const unitChangesReqZ = z.union([
 export type UnitChangesParams = z.input<typeof unitChangesReqZ>;
 
 const unitChangesZ = z.object({
-  effects: array.nullishToEmpty(channel.unitEffectZ),
+  effects: channel.unitEffectZ.array(),
   hidden: z.number(),
 });
+
+/**
+ * @returns whether the Arc ignores the unit of a channel, because the channel got it
+ * after the Arc first used the channel, and the unit would change what the Arc does.
+ */
+export const ignoresUnits = ({ units }: Pick<Arc, "units">): boolean =>
+  units.some(({ unit }) => unit === channel.IGNORED_UNIT);
 
 /** The records whose programs take other numbers when a unit changes. */
 export interface UnitChanges {

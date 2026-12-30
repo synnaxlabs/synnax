@@ -15,3 +15,4 @@ export * from "@/platform/arc/useCreate";
 export * from "@/platform/arc/useCreateDirectory";
 export * from "@/platform/arc/useCreateDirectoryFromSelection";
 export * from "@/platform/arc/useCreateModal";
+export * from "@/platform/arc/useRedeploy";
