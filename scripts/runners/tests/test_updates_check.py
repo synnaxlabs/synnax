@@ -8,7 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 from collections.abc import Iterator
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 
 import pytest
@@ -16,7 +16,7 @@ import synnax as sy
 
 from updates_check import behind, main
 
-NOW = datetime.now(UTC)
+NOW = datetime(2026, 12, 30, 12, tzinfo=UTC)
 
 
 class SSM:
@@ -74,6 +74,15 @@ class TestBehind:
             "i-none": "no report",
         }
 
+    def test_should_print_a_local_report_time_in_utc(self) -> None:
+        report = compliance("i-old")
+        local = datetime(2026, 12, 1, 20, 30, tzinfo=timezone(timedelta(hours=-5)))
+        report["ExecutionSummary"]["ExecutionTime"] = local
+        aws = AWS({"i-old": instance()}, use1=SSM(report))
+        assert behind(aws, now=sy.TimeStamp(NOW)) == {
+            "i-old": "last report at 2026-12-02 01:30 UTC"
+        }
+
     @pytest.mark.parametrize(
         "changes", [{"tags": {}}, {"windows": True}, {"state": "terminated"}]
     )
@@ -94,4 +103,6 @@ class TestMain:
         )
 
     def test_should_pass_when_every_runner_is_up_to_date(self) -> None:
-        assert main(AWS({"i-ok": instance()}, use1=SSM(compliance("i-ok")))) == 0
+        report = compliance("i-ok")
+        report["ExecutionSummary"]["ExecutionTime"] = datetime.now(UTC)
+        assert main(AWS({"i-ok": instance()}, use1=SSM(report))) == 0

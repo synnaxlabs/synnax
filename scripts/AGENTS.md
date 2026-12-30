@@ -245,10 +245,12 @@ The agent deploy skips a stopped runner that AWS has no capacity to start, spot 
 on-demand, and puts a warning on the run. That runner updates its agent when it starts,
 but it keeps its old start scripts and services until a later agent deploy reaches it.
 
-On Ubuntu, `runner-updates.service` runs `security_updates.py` at boot, once a day at
-most, and the GitHub runner starts after it. The package timers of Ubuntu stay masked,
-because they fire minutes after a boot, during a job. A run stops after 90 s and goes on
-at the next boot. Packages from outside Ubuntu, such as Docker and LLVM, never change.
+On Ubuntu, `runner-updates.service` runs `security_updates.py` at boot, once a day, and
+the GitHub runner starts once it reports ready. The package timers of Ubuntu stay
+masked, because they fire minutes after a boot, during a job. A run that is not done 110
+s after the boot stops, and goes on at a boot at least an hour later. The runner starts
+150 s after the boot at the latest, which must stay below `--boot-grace` in
+`controller.py`. Packages from outside Ubuntu, such as Docker and LLVM, never change.
 `uv run updates_check.py` lists the runners that are behind, stopped ones included, from
 the reports in SSM Compliance.
 

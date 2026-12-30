@@ -18,6 +18,7 @@ output names machines that lack updates, so keep it out of public logs.
 """
 
 from collections.abc import Iterable, Mapping
+from datetime import UTC
 from typing import Any, Protocol
 
 import synnax as sy
@@ -73,7 +74,7 @@ def behind(aws: Fleet, *, now: sy.TimeStamp) -> dict[str, str]:
             continue
         at = item["ExecutionSummary"]["ExecutionTime"]
         if now - sy.TimeStamp(at) > LIMIT:
-            why[iid] = f"last report at {at:%Y-%m-%d %H:%M} UTC"
+            why[iid] = f"last report at {at.astimezone(UTC):%Y-%m-%d %H:%M} UTC"
         elif item["Status"] != "COMPLIANT":
             why[iid] = "security updates left"
     return why

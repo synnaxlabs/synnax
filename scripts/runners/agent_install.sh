@@ -156,8 +156,10 @@ EOF
     # cancels the job. The next boot loads the new libraries.
     mkdir -p /etc/needrestart/conf.d
     echo "\$nrconf{restart} = 'l';" > /etc/needrestart/conf.d/runners.conf
-    # Runs at boot only, so an install during a job never starts it. A stop signals
-    # Python alone, which lets the package in progress finish.
+    # Runs at boot only, so an install during a job never starts it. The GitHub runner
+    # waits until the script reports ready, or until the start times out, such as when
+    # uv hangs. A stop signals uv alone, which passes it to the script, so the package in
+    # progress can finish.
     cat > /etc/systemd/system/runner-updates.service << EOF
 [Unit]
 Description=Security updates before the GitHub runner starts
@@ -165,10 +167,11 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
-Type=oneshot
+Type=notify
+NotifyAccess=all
 Environment=UV_CACHE_DIR=$dir/uv-cache DEBIAN_FRONTEND=noninteractive
 ExecStart=$dir/uv run --project $dir --frozen --no-dev $dir/security_updates.py
-TimeoutStartSec=5min
+TimeoutStartSec=170
 TimeoutStopSec=90
 KillMode=mixed
 

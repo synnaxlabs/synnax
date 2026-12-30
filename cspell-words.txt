@@ -112,8 +112,10 @@ coldflow
 collab
 colorpb
 colorv
+confdef
 configdc
 configmarker
+confold
 copyrightignore
 coredumpctl
 coverprofile
@@ -430,6 +432,7 @@ navigations
 nbirth
 ncmd
 ndeath
+needrestart
 neondatabase
 nestif
 nethttp
@@ -467,6 +470,7 @@ npcap
 nport
 nprocessors
 nptdms
+nrconf
 nrse
 nsis
 ntdll

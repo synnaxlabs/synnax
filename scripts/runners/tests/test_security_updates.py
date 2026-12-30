@@ -10,9 +10,15 @@
 import io
 import json
 import os
+import re
 import signal
+import socket
 import subprocess
+import tempfile
+import threading
+import time
 import urllib.request
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -20,21 +26,49 @@ from typing import Any
 import pytest
 
 import security_updates
-from security_updates import INTERVAL, due, identity, install, main, pending, report
+from security_updates import (
+    INTERVAL,
+    READY_AT,
+    RETRY,
+    STOP_AT,
+    Updates,
+    due,
+    identity,
+    main,
+    notify_ready,
+    pending,
+    postpone,
+    report,
+)
 
 ME = {"region": "us-east-2", "instanceId": "i-0f44"}
 NOW = datetime(2026, 12, 30, tzinfo=UTC)
-# Ends at a SIGTERM after it logs that the package in progress is done.
-SLOW = "trap 'echo finished >> \"$CALLS\"; exit 0' TERM\nwhile :; do sleep 0.02; done"
+# Reports that it runs, then ends at a SIGTERM once the package in progress is done.
+UPGRADE = """trap 'echo finished >> "$CALLS"; kill $!; exit 0' TERM
+sleep 30 &
+echo > "$RUNS"
+wait"""
+# Reports that it runs, then finishes its work once the spec lets it.
+CONFIGURE = """echo > "$RUNS"
+read -r < "$GO"
+echo configured >> "$CALLS"
+"""
+DPKG = "dpkg --force-confdef --force-confold --configure -a"
+UPDATE = "apt-get update -qq"
 
 
 class Host:
-    """A PATH whose package tools log each call, and run a script when one is set."""
+    """A PATH whose package tools log each call, and run a script when one is set. The
+    pipes runs and go order a script and a spec without a clock."""
 
     def __init__(self, path: Path) -> None:
         self.bin = path / "bin"
         self.bin.mkdir()
         self.log = path / "calls"
+        self.runs = path / "runs"
+        self.go = path / "go"
+        os.mkfifo(self.runs)
+        os.mkfifo(self.go)
         for name in ("dpkg", "apt-get", "unattended-upgrade"):
             self.set(name)
 
@@ -44,17 +78,28 @@ class Host:
         tool.chmod(0o755)
         return tool
 
+    def wait_until_runs(self) -> None:
+        self.runs.read_text()
+
+    def let_go(self) -> None:
+        self.go.write_text("\n")
+
     @property
     def calls(self) -> list[str]:
-        return self.log.read_text().splitlines() if self.log.exists() else []
+        return [c.strip() for c in self.log.read_text().splitlines()]
 
 
 @pytest.fixture
-def host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Host:
+def host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Host]:
     h = Host(tmp_path)
     monkeypatch.setenv("PATH", f"{h.bin}:{os.environ['PATH']}")
     monkeypatch.setenv("CALLS", str(h.log))
-    return h
+    monkeypatch.setenv("RUNS", str(h.runs))
+    monkeypatch.setenv("GO", str(h.go))
+    # A SIGTERM that main does not handle fails the spec, not the test process.
+    before = signal.signal(signal.SIGTERM, lambda *_: pytest.fail("no handler"))
+    yield h
+    signal.signal(signal.SIGTERM, before)
 
 
 class SSM:
@@ -74,55 +119,87 @@ class TestDue:
     def test_should_be_due_with_no_earlier_run(self, tmp_path: Path) -> None:
         assert due(tmp_path / "stamp", now=0)
 
-    def test_should_be_due_again_after_the_interval(self, tmp_path: Path) -> None:
+    def test_should_be_due_from_the_time_it_was_postponed_to(
+        self, tmp_path: Path
+    ) -> None:
         stamp = tmp_path / "stamp"
-        stamp.touch()
-        os.utime(stamp, (1000, 1000))
-        assert not due(stamp, now=1000 + INTERVAL - 1)
-        assert due(stamp, now=1000 + INTERVAL)
+        postpone(stamp, until=1000)
+        assert not due(stamp, now=999)
+        assert due(stamp, now=1000)
 
 
-class TestInstall:
+class TestNotifyReady:
+    def test_should_send_ready_to_the_socket(self) -> None:
+        # The path of a socket is short, and tmp_path can be too long.
+        with (
+            tempfile.TemporaryDirectory(dir="/tmp") as directory,
+            socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as s,
+        ):
+            address = f"{directory}/notify"
+            s.bind(address)
+            notify_ready(address)
+            assert s.recv(64) == b"READY=1"
+
+    def test_should_send_to_an_abstract_socket(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        sent: list[str] = []
+
+        class Socket(socket.socket):
+            def sendto(self, data: Any, address: Any) -> int:  # type: ignore[override]
+                sent.append(address)
+                return len(data)
+
+        monkeypatch.setattr(socket, "socket", Socket)
+        notify_ready("@notify")
+        assert sent == ["\0notify"]
+
+
+class TestUpdates:
     def test_should_repair_dpkg_and_read_the_lists_before_the_upgrade(
         self, host: Host
     ) -> None:
-        assert install(budget=30)
-        assert host.calls == [
-            "dpkg --force-confdef --force-confold --configure -a",
-            "apt-get update -qq",
-            "unattended-upgrade ",
-        ]
+        assert Updates(lambda: 30).run()
+        assert host.calls == [DPKG, UPDATE, "unattended-upgrade"]
 
-    def test_should_let_the_package_in_progress_finish_at_the_end_of_the_budget(
+    def test_should_let_the_package_in_progress_finish_when_no_time_is_left(
         self, host: Host
     ) -> None:
-        host.set("unattended-upgrade", SLOW)
-        assert not install(budget=1)
+        host.set("unattended-upgrade", UPGRADE)
+
+        def left() -> Iterator[float]:
+            yield 30
+            host.wait_until_runs()
+            yield 0
+
+        assert not Updates(left().__next__).step("unattended-upgrade")
         assert host.calls[-1] == "finished"
 
-    def test_should_let_the_package_in_progress_finish_when_the_machine_stops(
-        self, host: Host
-    ) -> None:
-        host.set(
-            "unattended-upgrade",
-            f"{SLOW.splitlines()[0]}\nkill -TERM $PPID\n{SLOW.splitlines()[1]}",
-        )
-        before = signal.getsignal(signal.SIGTERM)
-        assert not install(budget=30)
-        assert host.calls[-1] == "finished"
-        assert signal.getsignal(signal.SIGTERM) == before
+    def test_should_not_start_a_step_with_no_time_left(self, host: Host) -> None:
+        assert not Updates(lambda: 0).run()
+        assert host.calls == [DPKG]
 
-    def test_should_report_an_upgrade_that_fails(self, host: Host) -> None:
-        host.set("unattended-upgrade", "exit 1")
-        assert not install(budget=30)
+    def test_should_end_a_step_that_a_stop_met_at_its_start(self, host: Host) -> None:
+        host.set("apt-get", "exec sleep 30")
+        calls = 0
 
-    @pytest.mark.parametrize("body", ["exit 100", "exec sleep 30"])
-    def test_should_not_upgrade_without_new_package_lists(
-        self, host: Host, body: str
-    ) -> None:
-        host.set("apt-get", body)
-        assert not install(budget=0.5)
-        assert host.calls[-1] == "apt-get update -qq"
+        def left() -> float:
+            nonlocal calls
+            calls += 1
+            # The first call is the check, right before the process starts.
+            if calls == 1:
+                updates.stopped = False
+                updates.stop()
+            return 30
+
+        updates = Updates(left)
+        assert not updates.step("apt-get", "update")
+
+    @pytest.mark.parametrize("tool", ["apt-get", "unattended-upgrade"])
+    def test_should_report_a_step_that_fails(self, host: Host, tool: str) -> None:
+        host.set(tool, "exit 1")
+        assert not Updates(lambda: 30).run()
+        assert host.calls[-1].startswith(tool)
 
 
 class TestPending:
@@ -180,38 +257,142 @@ class TestReport:
         assert len(sent) == 1
 
 
-class TestMain:
-    def test_should_install_then_report_what_is_left(
-        self, host: Host, tmp_path: Path
-    ) -> None:
-        ssm, stamp = SSM(), tmp_path / "stamp"
-        args: dict[str, Any] = {
-            "stamp": stamp,
-            "budget": 30,
-            "count": lambda: 2,
-            "whoami": lambda: ME,
-            "connect": ssm.connect,
-        }
-        assert main(**args) == 0
-        assert ssm.region == "us-east-2"
-        assert ssm.items[0]["ResourceId"] == "i-0f44"
-        assert stamp.exists()
-        calls = len(host.calls)
-        assert main(**args) == 0
-        assert len(host.calls) == calls
-        assert len(ssm.items) == 1
+class Boot:
+    """Runs main in a boot, with the calls to systemd and SSM recorded."""
 
-    def test_should_go_on_at_the_next_boot_after_a_run_that_was_cut_short(
-        self, host: Host, tmp_path: Path
-    ) -> None:
-        host.set("unattended-upgrade", SLOW)
-        ssm, stamp = SSM(), tmp_path / "stamp"
-        main(
-            stamp=stamp,
-            budget=1,
-            count=lambda: 9,
+    def __init__(self, stamp: Path) -> None:
+        self.stamp = stamp
+        self.ssm = SSM()
+        self.ready = threading.Event()
+        # What the machine had done when the runner could start.
+        self.reports_at_ready = -1
+
+    def on_ready(self) -> None:
+        if not self.ready.is_set():
+            self.reports_at_ready = len(self.ssm.items)
+        self.ready.set()
+
+    def run(self, *, uptime: float = 10, count: int = 0) -> int:
+        return main(
+            ready=self.on_ready,
+            stamp=self.stamp,
+            uptime=lambda: uptime,
+            count=lambda: count,
             whoami=lambda: ME,
-            connect=ssm.connect,
+            connect=self.ssm.connect,
         )
-        assert not stamp.exists()
-        assert ssm.items[0]["Items"][0]["Status"] == "NON_COMPLIANT"
+
+    @property
+    def next_run(self) -> float:
+        return self.stamp.stat().st_mtime - time.time()
+
+
+@pytest.fixture
+def boot(host: Host, tmp_path: Path) -> Boot:
+    return Boot(tmp_path / "stamp")
+
+
+class TestMain:
+    def test_should_start_the_runner_before_it_reports(
+        self, host: Host, boot: Boot
+    ) -> None:
+        assert boot.run(count=2) == 0
+        assert boot.reports_at_ready == 0
+        assert boot.ssm.region == "us-east-2"
+        assert boot.ssm.items[0]["ResourceId"] == "i-0f44"
+        assert boot.ssm.items[0]["Items"][0]["Details"] == {"Count": "2"}
+
+    def test_should_run_once_in_the_interval(self, host: Host, boot: Boot) -> None:
+        boot.run()
+        assert INTERVAL - 60 < boot.next_run <= INTERVAL
+        calls = len(host.calls)
+        boot.ready.clear()
+        assert boot.run() == 0
+        assert boot.ready.is_set()
+        assert len(host.calls) == calls
+        assert len(boot.ssm.items) == 1
+
+    def test_should_start_the_runner_while_dpkg_hangs(
+        self, host: Host, boot: Boot
+    ) -> None:
+        host.set("dpkg", CONFIGURE)
+
+        def runner() -> None:
+            host.wait_until_runs()
+            started.append(boot.ready.wait(5))
+            host.let_go()
+
+        started: list[bool] = []
+        thread = threading.Thread(target=runner)
+        thread.start()
+        boot.run(uptime=READY_AT, count=9)
+        thread.join()
+        assert started == [True]
+        # The repair ended by itself, and no later step started.
+        assert host.calls == [DPKG, "configured"]
+
+    def test_should_start_the_runner_when_the_updates_raise(
+        self, host: Host, boot: Boot
+    ) -> None:
+        (host.bin / "dpkg").write_text("#!/no/such/shell\n")
+        with pytest.raises(FileNotFoundError):
+            boot.run()
+        assert boot.ready.is_set()
+
+    def test_should_go_on_later_after_a_run_that_did_not_end(
+        self, host: Host, boot: Boot
+    ) -> None:
+        boot.run(uptime=STOP_AT, count=9)
+        assert RETRY - 60 < boot.next_run <= RETRY
+        assert boot.ssm.items[0]["Items"][0]["Status"] == "NON_COMPLIANT"
+        os.utime(boot.stamp, (0, 0))
+        boot.run()
+        assert host.calls[-1] == "unattended-upgrade"
+
+    def test_should_let_dpkg_finish_its_repair_when_the_machine_stops(
+        self, host: Host, boot: Boot
+    ) -> None:
+        def machine() -> None:
+            host.wait_until_runs()
+            os.kill(os.getpid(), signal.SIGTERM)
+            host.let_go()
+
+        host.set("dpkg", CONFIGURE)
+        thread = threading.Thread(target=machine)
+        thread.start()
+        boot.run()
+        thread.join()
+        assert host.calls == [DPKG, "configured"]
+
+    def test_should_end_the_upgrade_after_its_package_when_the_machine_stops(
+        self, host: Host, boot: Boot
+    ) -> None:
+        def machine() -> None:
+            host.wait_until_runs()
+            os.kill(os.getpid(), signal.SIGTERM)
+
+        host.set("unattended-upgrade", UPGRADE)
+        thread = threading.Thread(target=machine)
+        thread.start()
+        boot.run()
+        thread.join()
+        assert host.calls[-1] == "finished"
+
+
+class TestService:
+    """Tests for the unit that agent_install.sh writes."""
+
+    def test_should_start_the_runner_before_the_scaler_stops_the_instance(self) -> None:
+        folder = Path(security_updates.__file__).parent
+        unit = (folder / "agent_install.sh").read_text()
+        unit = unit[unit.index("Description=Security updates") :]
+        found = re.search(r"TimeoutStartSec=(\d+)", unit)
+        grace = re.search(
+            r'"--boot-grace",\n.*\n\s+default=(\d+) \* sy.TimeSpan.MINUTE',
+            (folder / "controller.py").read_text(),
+        )
+        assert found is not None
+        assert grace is not None
+        assert "Type=notify\nNotifyAccess=all\n" in unit
+        # A minute for the start of the instance and of the runner.
+        assert STOP_AT < READY_AT < int(found[1]) <= int(grace[1]) * 60 - 60

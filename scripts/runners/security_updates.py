@@ -11,35 +11,46 @@
 whether any are left. updates_check.py reads the reports.
 
 Runs on each Ubuntu runner at boot, from runner-updates.service. The GitHub runner
-starts after it, so no job is on the machine and none can meet an apt lock or a service
-that restarts. The timers of Ubuntu cannot do this: a runner is stopped between jobs, so
-a missed timer fires minutes after a boot, in the middle of a job.
+starts once this reports ready, so no job is on the machine during the updates. The
+timers of Ubuntu cannot do this: a runner is stopped between jobs, so a missed timer
+fires minutes after a boot, in the middle of a job.
+
+Whatever happens, this reports ready READY_AT seconds after the boot. A package still in
+progress then finishes beside the runner, because a dpkg that is killed breaks apt.
 
 unattended-upgrade installs only from the origins that Ubuntu allows by default, so
-packages from other sources, such as Docker and LLVM, keep their versions. One run that
-ends in its budget is enough for INTERVAL. A run that does not goes on at the next boot.
+packages from other sources, such as Docker and LLVM, keep their versions. The packages
+that a run installed before it was cut short stay, so the next run has fewer left.
 """
 
 import json
+import os
 import signal
+import socket
 import subprocess
+import threading
 import time
 import urllib.request
 from collections.abc import Callable
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import Any, Protocol
 
 import boto3
 from botocore.config import Config
 
-# The scaler stops a runner that is still offline 4 minutes after its start, so this
-# leaves time for the boot, the package in progress, and the start of the runner.
-BUDGET = 90  # seconds
-INTERVAL = 24 * 60 * 60  # seconds
+# Seconds after the boot. The scaler stops a runner that is offline 4 minutes after its
+# start, so READY_AT leaves time for the start of the instance and of the runner.
+STOP_AT = 110
+READY_AT = 150
+# Seconds from a run that ended by itself to the next one, and from one that did not. A
+# run that always fails then slows one boot an hour, not each one.
+INTERVAL = 24 * 60 * 60
+RETRY = 60 * 60
 COMPLIANCE_TYPE = "Custom:SecurityUpdates"
-# Holds the time of the last run that ended in its budget, as its change time.
-STAMP = Path(__file__).with_name("security_updates.stamp")
+# Its change time is the time from which the next run is due.
+STAMP = Path(__file__).with_name("security_updates.next")
 # Prints "<updates>;<security updates>" on stderr.
 APT_CHECK = "/usr/lib/update-notifier/apt-check"
 IDENTITY = "http://169.254.169.254/latest/dynamic/instance-identity/document"
@@ -53,43 +64,70 @@ class Compliance(Protocol):
 
 def due(stamp: Path, *, now: float) -> bool:
     try:
-        return now - stamp.stat().st_mtime >= INTERVAL
+        return now >= stamp.stat().st_mtime
     except FileNotFoundError:
         return True
 
 
-def install(*, budget: float) -> bool:
-    """Installs the security updates for up to budget seconds, then ends after the
-    package in progress. A SIGTERM to this process ends it in the same way.
+def postpone(stamp: Path, *, until: float) -> None:
+    stamp.touch()
+    os.utime(stamp, (until, until))
 
-    :returns: whether every step ended by itself, with no error.
+
+def notify_ready(address: str) -> None:
+    """Tells systemd, at its notify socket, that the GitHub runner can start."""
+    if address.startswith("@"):
+        address = "\0" + address[1:]
+    with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as s:
+        s.sendto(b"READY=1", address)
+
+
+class Updates:
+    """One run of the package tools. After stop(), dpkg and the package in progress
+    finish, and no later step starts.
+
+    :param left: The seconds left for the run. At 0 it stops by itself.
     """
-    end = time.monotonic() + budget
-    # A stop of the machine can cut dpkg short, and apt refuses to work until this runs.
-    subprocess.run(
-        ["dpkg", "--force-confdef", "--force-confold", "--configure", "-a"], check=False
-    )
-    try:
-        subprocess.run(["apt-get", "update", "-qq"], check=True, timeout=budget)
-    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
-        print(f"no new package lists: {e}", flush=True)
-        return False
-    upgrade = subprocess.Popen(["unattended-upgrade"])
-    stopped = False
 
-    def stop(*_: object) -> None:
-        nonlocal stopped
-        stopped = True
-        upgrade.terminate()
+    def __init__(self, left: Callable[[], float]) -> None:
+        self.left = left
+        self.stopped = False
+        self.process: subprocess.Popen[bytes] | None = None
 
-    previous = signal.signal(signal.SIGTERM, stop)
-    try:
-        upgrade.wait(max(end - time.monotonic(), 0))
-    except subprocess.TimeoutExpired:
-        stop()
-    code = upgrade.wait()
-    signal.signal(signal.SIGTERM, previous)
-    return code == 0 and not stopped
+    def stop(self, *_: object) -> None:
+        self.stopped = True
+        if self.process is not None:
+            self.process.terminate()
+
+    def step(self, *command: str) -> bool:
+        """Runs a command that a SIGTERM ends cleanly.
+
+        :returns: whether it ended by itself, with no error."""
+        if self.stopped or self.left() <= 0:
+            return False
+        self.process = subprocess.Popen(command)
+        # A stop between the check and the start found no process to end.
+        if self.stopped:
+            self.process.terminate()
+        try:
+            self.process.wait(max(self.left(), 0))
+        except subprocess.TimeoutExpired:
+            self.stop()
+        code = self.process.wait()
+        self.process = None
+        return code == 0 and not self.stopped
+
+    def run(self) -> bool:
+        """Installs the security updates.
+
+        :returns: whether every step ended by itself, with no error."""
+        # A crash of the machine can cut dpkg short, and apt refuses to work until this
+        # runs. A kill would cut it short again, so nothing stops it.
+        subprocess.run(
+            ["dpkg", "--force-confdef", "--force-confold", "--configure", "-a"],
+            check=False,
+        )
+        return self.step("apt-get", "update", "-qq") and self.step("unattended-upgrade")
 
 
 def pending(apt_check: str = APT_CHECK) -> int:
@@ -139,17 +177,32 @@ def client(region: str) -> Any:
 
 def main(
     *,
+    ready: Callable[[], None],
     stamp: Path = STAMP,
-    budget: float = BUDGET,
+    # On Linux, the monotonic clock starts at the boot.
+    uptime: Callable[[], float] = time.monotonic,
     count: Callable[[], int] = pending,
     whoami: Callable[[], dict[str, str]] = identity,
     connect: Callable[[str], Compliance] = client,
 ) -> int:
-    if not due(stamp, now=time.time()):
-        print("security updates ran in the last day", flush=True)
-        return 0
-    if install(budget=budget):
-        stamp.touch()
+    updates = Updates(lambda: STOP_AT - uptime())
+    # Before the first dpkg, which must not end with this process.
+    signal.signal(signal.SIGTERM, updates.stop)
+    timer = threading.Timer(max(READY_AT - uptime(), 0), ready)
+    timer.daemon = True
+    timer.start()
+    try:
+        if not due(stamp, now=time.time()):
+            print("the next security updates are not due", flush=True)
+            return 0
+        # Before the run, so a run that the machine does not survive counts too.
+        postpone(stamp, until=time.time() + RETRY)
+        if updates.run():
+            postpone(stamp, until=time.time() + INTERVAL)
+    finally:
+        timer.cancel()
+        ready()
+    # The runner starts now, so nothing below delays it.
     left = count()
     print(f"{left} security updates left", flush=True)
     me = whoami()
@@ -163,4 +216,6 @@ def main(
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    # Taken out, so no package tool can report ready.
+    notify_socket = os.environ.pop("NOTIFY_SOCKET")
+    raise SystemExit(main(ready=partial(notify_ready, notify_socket)))
