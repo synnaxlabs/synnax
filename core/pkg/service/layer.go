@@ -1798,6 +1798,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	arcTable, err := arc.OpenTable(ctx, arc.TableConfig{
 		Instrumentation: cfg.Child("arc"),
 		DB:              cfg.Distribution.DB,
+		Status:          l.Status,
 	})
 	if !ok(err, arcTable) {
 		return nil, err
