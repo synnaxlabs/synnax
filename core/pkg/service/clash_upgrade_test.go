@@ -157,12 +157,12 @@ var _ = Describe("Clash upgrade", func() {
 				folder(channelv1.MetricsFolder),
 			)
 			storeArcs(ctx, n, nil, nil)
-			isRoot := func(_ gorp.Context, d *arcfolder.Directory) (bool, error) {
+			isRoot := func(_ gorp.Context, d *arcfolder.Folder) (bool, error) {
 				return d.Parent == nil, nil
 			}
-			var root arcfolder.Directory
+			var root arcfolder.Folder
 			Expect(
-				gorp.BindValue(gorp.NewRetrieve[arcfolder.Key, *arcfolder.Directory]().
+				gorp.BindValue(gorp.NewRetrieve[arcfolder.Key, *arcfolder.Folder]().
 					Where(gorp.Match(isRoot)), &root).
 					Exec(ctx, n.DB),
 			).To(Succeed())

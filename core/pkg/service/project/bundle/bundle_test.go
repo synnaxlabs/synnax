@@ -440,14 +440,14 @@ var _ = Describe("Export", func() {
 			})).To(Succeed())
 		}
 		a := createArc(ctx, "purge", "")
-		var root folder.Directory
+		var root folder.Folder
 		Expect(arcSvc.NewFolderRetrieve().
 			Where(folder.MatchNested(false)).
 			Entry(&root).
 			Exec(ctx, db)).To(Succeed())
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			w := arcSvc.NewWriter(tx)
-			d := folder.Directory{Name: "interlocks", Project: &proj.Key}
+			d := folder.Folder{Name: "interlocks", Project: &proj.Key}
 			if err := w.CreateFolder(ctx, &d, root.Key); err != nil {
 				return err
 			}
@@ -1037,7 +1037,7 @@ var _ = Describe("Import", func() {
 			Exec(ctx, tx)).To(Succeed())
 		Expect(res.Base().Name).To(Equal("Startup"))
 		Expect(textOf(res.Base()).Materialize().Raw).To(Equal("x := 1"))
-		var root folder.Directory
+		var root folder.Folder
 		Expect(arcSvc.NewFolderRetrieve().
 			Where(folder.MatchNested(false)).
 			Entry(&root).

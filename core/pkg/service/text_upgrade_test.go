@@ -34,11 +34,11 @@ func storeGraph(ctx context.Context, n testutil.Node, fns ir.Functions) svcarc.K
 	GinkgoHelper()
 	Expect(MustSucceed(svcarc.OpenTable(ctx, svcarc.TableConfig{DB: n.DB})).Close()).
 		To(Succeed())
-	isRoot := func(_ gorp.Context, d *arcfolder.Directory) (bool, error) {
+	isRoot := func(_ gorp.Context, d *arcfolder.Folder) (bool, error) {
 		return d.Parent == nil, nil
 	}
-	var root arcfolder.Directory
-	Expect(gorp.BindValue(gorp.NewRetrieve[arcfolder.Key, *arcfolder.Directory]().
+	var root arcfolder.Folder
+	Expect(gorp.BindValue(gorp.NewRetrieve[arcfolder.Key, *arcfolder.Folder]().
 		Where(gorp.Match(isRoot)), &root).
 		Exec(ctx, n.DB)).To(Succeed())
 	a := svcarc.Arc{Variant: svcarc.AutomationArc{Base: svcarc.Base{
