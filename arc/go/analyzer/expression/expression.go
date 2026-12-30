@@ -711,6 +711,9 @@ func analyzePostfix(ctx context.Context[parser.IPostfixExpressionContext]) {
 			ctx.Diagnostics.Add(diagnostics.Error(err, arg.Expr))
 		}
 	}
+	for _, arg := range passed {
+		recordStructRead(ctx, arg.Expr)
+	}
 	AnalyzeCallSite(ctx, scope, funcName, fnType, args, passed, funcCalls[0])
 }
 
@@ -898,18 +901,49 @@ func analyzeNamedPrimary(
 	if !n.Callee && rejectNonValue(ctx, n, resolved) {
 		return
 	}
-	if resolved.Kind == symbol.KindVariable && resolved.AST != nil &&
-		resolved.IsComputed() && ctx.Scope.InFunctionBody() {
-		*ctx.VarReads = append(
-			*ctx.VarReads,
-			context.VarRead{Var: resolved, Site: ctx.AST},
-		)
-	}
+	recordComputedRead(ctx, resolved, n.String())
 	if tracksChannelRead(resolved) {
 		if !ctx.KeyOnly {
 			types.CheckChannel(ctx, resolved)
 		}
 		recordChannelRead(ctx.Scope, resolved)
+	}
+}
+
+// recordComputedRead records the read of sym, called name, when sym is a computed
+// variable that the body of a func declaration reads.
+func recordComputedRead[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	sym *symbol.Symbol,
+	name string,
+) {
+	if sym.Kind != symbol.KindVariable || sym.AST == nil || !sym.IsComputed() ||
+		!ctx.Scope.InFunctionBody() {
+		return
+	}
+	*ctx.VarReads = append(
+		*ctx.VarReads,
+		context.VarRead{Var: sym, Site: ctx.AST, Name: name},
+	)
+}
+
+// recordStructRead records the reads of the computed fields of the struct variable that
+// expr passes to a call.
+func recordStructRead[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	expr parser.IExpressionContext,
+) {
+	holder := structs.Holder(ctx, expr)
+	if holder == nil {
+		return
+	}
+	name := parser.ExpressionName(parser.Unparen(expr)).String()
+	for _, param := range holder.Struct.Type.Inputs {
+		if field := holder.Field(param.Name); field != nil {
+			recordComputedRead(
+				ctx.Child(expr), field, symbol.FieldName(name, param.Name),
+			)
+		}
 	}
 }
 

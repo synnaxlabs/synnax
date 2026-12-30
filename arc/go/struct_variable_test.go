@@ -340,6 +340,34 @@ trig > 0 => main(3)
 		),
 	)
 
+	DescribeTableSubtree("The value of a field at the top level",
+		func(value string) {
+			DescribeTable("Should reach",
+				func(ctx SpecContext, use string) {
+					Expect(lastI64(run(ctx, `
+base f32 := 6
+
+func six() f32 {
+    return 6
+}
+
+top := tank{pt = a_pt, out = a_out, limit = `+value+`}
+
+`+use), aOut)).To(Equal(int64(11)))
+				},
+				Entry("a flow of a stage", "stage hold() {\n"+
+					"    i64(top.pt + top.limit) -> top.out\n}\ntrig > 0 => hold()\n"),
+				Entry("a function in a stage", "stage hold() {\n    report(top)\n}\n"+
+					"trig > 0 => hold()\n"),
+				Entry("a sequence", "trig > 0 => fill(top)\n"),
+				Entry("a named sequence", "a_run := fill(top)\ntrig > 0 => a_run\n"),
+			)
+		},
+		Entry("from a calculation", "2 * 3"),
+		Entry("from a top-level constant", "base"),
+		Entry("from a call", "six()"),
+	)
+
 	It("Should make a value of the struct that a module exports", func(
 		ctx SpecContext,
 	) {
@@ -492,6 +520,18 @@ trig -> f()
 			"stage hold() {\n    1 -> a_out\n"+
 				"    t := tank{pt = a_pt, out = a_out, limit = 1}\n}",
 			"declare 't' at the top of the stage",
+		),
+		Entry(
+			"a function that reads a computed field of a top-level struct",
+			"t := tank{pt = a_pt, out = a_out, limit = 2 * 3}\n"+
+				"func f() {\n    a_out = i64(t.limit)\n}",
+			"cannot read 't.limit': its initializer is not a compile-time constant",
+		),
+		Entry(
+			"a function that passes a top-level struct with a computed field",
+			"t := tank{pt = a_pt, out = a_out, limit = 2 * 3}\n"+
+				"func f() {\n    report(t)\n}",
+			"cannot read 't.limit': its initializer is not a compile-time constant",
 		),
 		Entry(
 			"a value field that reads a channel in a stage",

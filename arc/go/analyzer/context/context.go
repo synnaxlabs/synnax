@@ -82,7 +82,9 @@ type CallEdge struct {
 // declaration.
 type VarRead struct {
 	Var  *symbol.Symbol
-	Site parser.IPrimaryExpressionContext
+	Site antlr.ParserRuleContext
+	// Name is the name that the source gives Var.
+	Name string
 }
 
 // FieldValue is a value that a value field of a struct gets outside a function.
