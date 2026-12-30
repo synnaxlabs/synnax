@@ -150,8 +150,12 @@ a new secrets key must encrypt both data keys again.
 
 - **Command**: `synnax secrets-key rotate` runs while the Core is stopped, and holds the
   lock of the data folder. No running Core then holds the old key in memory. The command
-  finds the current key as a start does: `SYNNAX_SECRETS_KEY`, then
-  `--secrets-key-file`, then `<data>/secrets.key`.
+  reads its settings as `synnax update` does, so on an installed Core it uses the
+  service config file. It runs as the owner of the data folder, and refuses while the
+  service runs. It finds the current key as a start does: the `secrets-key` setting,
+  then `secrets-key-file`, then `<data>/secrets.key`. It never makes a current key: when
+  the file is missing or its key does not open the data, the command fails and changes
+  nothing.
 - **Pending update**: The command refuses to run while an update has not committed or a
   restore has not finished. The next start could put back a backup whose data keys are
   under the old key.
@@ -163,7 +167,8 @@ a new secrets key must encrypt both data keys again.
   the data and deletes the other. So no crash leaves a Core without its key.
 - **Key file setting**: A `--secrets-key-file` key rotates in the same way, with the new
   file beside it.
-- **Key that the Core cannot change**: This is `SYNNAX_SECRETS_KEY`, or a key file in a
+- **Key that the Core cannot change**: This is the `secrets-key` setting, from
+  `SYNNAX_SECRETS_KEY`, a flag, or the service config file. It is also a key file in a
   folder that the Core cannot write. The operator makes the new key first, and names its
   file to the command. After the command commits, the operator changes the setting. Only
   the new key starts the Core then.
@@ -188,9 +193,10 @@ a new secrets key must encrypt both data keys again.
   `backups/` hold metadata without the key. An undo first checks that the current key
   opens the data keys in the backup. When it does not, the undo refuses before it
   changes anything, and says that it needs the old key. The operator can name a file
-  with that key. The undo then puts back the key with the data. When a setting gives the
-  key, the operator changes the setting back. The rotate command names the backups that
-  need the old key before it starts.
+  with that key. The undo then adds a line for the current key to
+  `<data>/secrets-key-rotations`, as a rotation does, and puts back the old key with the
+  data. When a setting gives the key, the operator changes the setting back. The rotate
+  command names the backups that need the old key before it starts.
 - **Create requests**: The Core hashes each keyed create, and seals the token of a new
   API key for a replay, under keys that it derives from the secrets key. It keeps these
   records for 14 days by default (RFC 0122). The new key cannot open or compare them, so
