@@ -78,8 +78,8 @@ func NewErrUnsupportedVersion(typ string, given, supported Version) error {
 	return validate.PathedError(
 		errors.Wrapf(
 			validate.ErrValidation,
-			"%s version %d is newer than this Core supports (latest: %d)",
-			typ, given, supported,
+			"version %d of %q is newer than this Core supports (latest: %d)",
+			given, typ, supported,
 		),
 		"version",
 	)

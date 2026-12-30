@@ -215,7 +215,7 @@ func Redact(err error, visible Retrievable) error {
 	}
 	return errors.Wrapf(
 		access.ErrDenied,
-		"%s cannot %s a record that it cannot retrieve",
+		"subject %s cannot %s a record that it cannot retrieve",
 		denied.Subject,
 		denied.Action,
 	)
@@ -642,7 +642,7 @@ func (s *Service) checkVouched(
 		if added {
 			return errors.Wrapf(
 				access.ErrDenied,
-				"%s cannot make a record use %s",
+				"subject %s cannot make a record use %s",
 				subject,
 				target,
 			)
@@ -693,7 +693,7 @@ func (s *Service) vouchedUse(
 func errMove(subject, target resource.ID) error {
 	return errors.Wrapf(
 		access.ErrDenied,
-		"%s cannot move a record that uses %s onto a rack",
+		"subject %s cannot move a record that uses %s onto a rack",
 		subject,
 		target,
 	)

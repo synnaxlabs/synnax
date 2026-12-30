@@ -116,7 +116,7 @@ func (w Writer) ownedKey(ctx context.Context, owner resource.ID) (Key, error) {
 		return "", err
 	}
 	if len(keys) == 0 {
-		return "", errors.Wrapf(query.ErrNotFound, "%s holds no status", owner)
+		return "", errors.Wrapf(query.ErrNotFound, "owner %s holds no status", owner)
 	}
 	return keys[0], nil
 }

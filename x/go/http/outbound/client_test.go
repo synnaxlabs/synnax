@@ -107,7 +107,7 @@ var _ = Describe("Client", func() {
 			Expect(get(ctx, c, "https://localhost:"+serve(hello).Port(), "")).Error().
 				To(SatisfyAll(
 					MatchError(ContainSubstring("request refused")),
-					MatchError(ContainSubstring("is not a public address")),
+					MatchError(ContainSubstring("is not public")),
 				))
 		})
 		It("Should refuse plain HTTP to an origin that is not trusted with it", func(
@@ -150,7 +150,7 @@ var _ = Describe("Client", func() {
 				).Error().
 					To(SatisfyAll(
 						MatchError(ContainSubstring("request refused")),
-						MatchError(ContainSubstring("is not a public address")),
+						MatchError(ContainSubstring("is not public")),
 					))
 			},
 			Entry("loopback", "127.0.0.1"),

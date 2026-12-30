@@ -583,7 +583,7 @@ var _ = Describe("Service", func() {
 				apichannel.DeleteRequest{Names: []string{missing}},
 			)).Error().To(And(
 				MatchError(query.ErrNotFound),
-				MatchError(missing+" does not exist"),
+				MatchError("channel "+missing+" does not exist"),
 			))
 			Expect(exists(ctx, inFolder)).To(BeTrue())
 			Expect(exists(ctx, kept)).To(BeTrue())
@@ -731,7 +731,7 @@ var _ = Describe("Service", func() {
 				grant(ctx, onChannel, typ, onFolder)
 				Expect(lookUp(ctx, path)).Error().To(And(
 					MatchError(query.ErrNotFound),
-					MatchError(path+" does not exist"),
+					MatchError("channel "+path+" does not exist"),
 				))
 			},
 			Entry(

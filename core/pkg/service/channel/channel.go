@@ -36,7 +36,7 @@ func ParseKey(s string) (Key, error) {
 	k, err := strconv.ParseUint(s, 10, 32)
 	if err != nil {
 		return Key(0), errors.Wrapf(
-			validate.ErrValidation, "%s is not a valid channel key", s,
+			validate.ErrValidation, "%q is not a valid channel key", s,
 		)
 	}
 	return Key(k), nil

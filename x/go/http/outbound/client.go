@@ -183,13 +183,13 @@ func (g guard) check(u *url.URL) error {
 		return nil
 	}
 	if !strings.EqualFold(u.Scheme, "https") {
-		return errors.Wrapf(errRefused, "%s does not use HTTPS", Origin(u))
+		return errors.Wrapf(errRefused, "the address %s does not use HTTPS", Origin(u))
 	}
 	if g.addresses.Contains(address(u)) {
 		return nil
 	}
 	if ip, err := netip.ParseAddr(u.Hostname()); err == nil && !public(ip) {
-		return errors.Wrapf(errRefused, "%s is not a public address", ip)
+		return errors.Wrapf(errRefused, "the address %s is not public", ip)
 	}
 	return nil
 }
@@ -201,7 +201,7 @@ func checkAddress(addr string) error {
 		return errors.Wrapf(errRefused, "cannot read the address %q", addr)
 	}
 	if !public(resolved.Addr()) {
-		return errors.Wrapf(errRefused, "%s is not a public address", resolved.Addr())
+		return errors.Wrapf(errRefused, "the address %s is not public", resolved.Addr())
 	}
 	return nil
 }

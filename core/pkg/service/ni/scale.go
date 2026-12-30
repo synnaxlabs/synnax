@@ -10,7 +10,6 @@
 package ni
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"reflect"
@@ -213,8 +212,12 @@ func scaledAnalogInputs(c *AnalogReadConfig) []scale.Use {
 		if key == nil || aiDisabled(ch) {
 			return scale.Use{}, false
 		}
+		name := "the built-in temperature sensor"
+		if address := analogReadAddress(ch); address != "" {
+			name = "port " + address
+		}
 		return scale.Use{
-			Name:  cmp.Or(analogReadAddress(ch), "the built-in temperature sensor"),
+			Name:  name,
 			Unit:  portUnit(ch.Variant),
 			Scale: *key,
 		}, true
@@ -229,7 +232,7 @@ func scaledCounterInputs(c *CounterReadConfig) []scale.Use {
 			return scale.Use{}, false
 		}
 		return scale.Use{
-			Name:  fmt.Sprintf("ctr%d", base.Port),
+			Name:  fmt.Sprintf("port ctr%d", base.Port),
 			Unit:  portUnit(ch.Variant),
 			Scale: *base.Scale,
 		}, true
@@ -245,7 +248,7 @@ func scaledAnalogOutputs(c *AnalogWriteConfig) []scale.Use {
 			return scale.Use{}, false
 		}
 		return scale.Use{
-			Name:  fmt.Sprintf("ao%d", base.Port),
+			Name:  fmt.Sprintf("port ao%d", base.Port),
 			Unit:  portUnit(ch.Variant),
 			Scale: *commanded.Scale,
 		}, true

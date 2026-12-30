@@ -85,7 +85,7 @@ var _ = Describe("Strict retrieve", func() {
 		Expect(retrieve(ctx, byName(name), true)).Error().To(SatisfyAll(
 			MatchError(query.ErrNotFound),
 			MatchError(fmt.Sprintf(
-				"%s does not exist. Did you mean %s.%s?",
+				"channel %s does not exist. Did you mean %s.%s?",
 				name,
 				shown.Name,
 				name,
@@ -258,7 +258,7 @@ var _ = Describe("Strict retrieve", func() {
 				}
 				Expect(lookUp(ctx, byName(names...))).To(SatisfyAll(
 					MatchError(query.ErrNotFound),
-					MatchError(missing+" does not exist"),
+					MatchError("channel "+missing+" does not exist"),
 				))
 			},
 			Entry("before it", true),

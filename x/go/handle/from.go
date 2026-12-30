@@ -40,7 +40,7 @@ func Check(h Handle) error {
 	if reserved(h) {
 		return errors.Wrapf(
 			validate.ErrValidation,
-			"%s is a reserved word. Use another handle, such as _%s",
+			`"%s" is a reserved word. Use another handle, such as "_%s"`,
 			h,
 			h,
 		)

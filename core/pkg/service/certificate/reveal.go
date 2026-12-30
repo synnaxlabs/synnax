@@ -119,7 +119,7 @@ func readChainFile(path string) ([]byte, error) {
 	if !info.Mode().IsRegular() {
 		return nil, errors.Wrapf(
 			validate.ErrValidation,
-			"%s is not a regular file",
+			`"%s" is not a regular file`,
 			path,
 		)
 	}
@@ -134,7 +134,7 @@ func readChainFile(path string) ([]byte, error) {
 	if len(data) > maxChainFileSize {
 		return nil, errors.Wrapf(
 			validate.ErrValidation,
-			"%s is larger than %d bytes",
+			`"%s" is larger than %d bytes`,
 			path,
 			maxChainFileSize,
 		)

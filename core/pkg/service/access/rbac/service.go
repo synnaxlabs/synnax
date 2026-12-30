@@ -265,7 +265,7 @@ func (s *Service) roleOf(
 	default:
 		return uuid.Nil(), errors.Wrapf(
 			validate.ErrValidation,
-			"%s cannot hold a role",
+			"subject %s cannot hold a role",
 			subject,
 		)
 	}

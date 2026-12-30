@@ -231,9 +231,9 @@ var _ = Describe("Service", func() {
 						s.Decode(ctx, 1, msgpack.EncodedJSON{}),
 					).Normalize(ctx, db),
 				)
-				newer := " version 2 is newer than this Core supports (latest: 1)"
+				newer := "version 2 of %q is newer than this Core supports (latest: 1)"
 				Expect(s.Decode(ctx, 2, msgpack.EncodedJSON{})).Error().
-					To(MatchError(ContainSubstring(s.Type() + newer)))
+					To(MatchError(ContainSubstring(newer, s.Type())))
 			},
 			Entry("read", func(s *kafka.Service) config.Store { return s.Read }),
 			Entry("write", func(s *kafka.Service) config.Store { return s.Write }),

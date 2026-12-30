@@ -433,7 +433,7 @@ class TestClient:
         )
         with pytest.raises(
             sy.ValidationError,
-            match=r"edges\.0\.key: a is the key of another element of the schematic",
+            match=r'the key "a" of edges\.0 is the key of another element',
         ):
             client.schematics.create(diagram)
 
