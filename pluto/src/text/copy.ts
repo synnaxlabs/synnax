@@ -7,18 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  type project,
-  query,
-  type Synnax as Client,
-  type text,
-} from "@synnaxlabs/client";
+import { type project, query, type Synnax, type text } from "@synnaxlabs/client";
 
 /** The size and the weight of each text style that a copy uses, by the style's key. */
 export type Looks = Record<text.Key, text.FixedRef>;
 
 // The style as the client holds it, or as it was before its delete.
-const lastOf = (client: Client, key: text.Key): text.Style | undefined => {
+const lastOf = (client: Synnax, key: text.Key): text.Style | undefined => {
   const style = client.textStyles.watch(key).getCached();
   return query.Deleted.matches(style) ? style.corpse : style;
 };
@@ -30,7 +25,7 @@ const fixed = ({ size, weight }: text.Style): text.FixedRef => ({
 });
 
 /** @returns the look of each text style that the value uses, for a copy to carry. */
-export const looksIn = (client: Client, value: unknown): Looks => {
+export const looksIn = (client: Synnax, value: unknown): Looks => {
   const looks: Looks = {};
   query.mapNamed(value, (ref) => {
     const style = lastOf(client, ref.key);
@@ -49,7 +44,7 @@ export const looksIn = (client: Client, value: unknown): Looks => {
  * @returns undefined when the key is of no known text style, as for a named color.
  */
 export const pasteRef = (
-  client: Client,
+  client: Synnax,
   ref: query.NamedRef,
   project?: project.Key,
   looks: Looks = {},

@@ -31,7 +31,7 @@ const BOX: Curve = [
   [27, 48],
 ];
 
-/** Follows the curve in whole pixels. Past either end it keeps the ratio of that end. */
+/** Follows the curve in whole pixels. Past an end it keeps the ratio of that end. */
 const follow = (curve: Curve, fontSize: number): number => {
   const i = curve.findIndex(([at]) => at >= fontSize);
   if (i <= 0) {
