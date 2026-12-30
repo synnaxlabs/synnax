@@ -38,7 +38,9 @@
     &:focus-within:not(
             .lyra-btn--text,
             .lyra--flush,
-            :is(.lyra--status-warning, .lyra--status-error):not(.lyra-btn--outlined)
+            :is(.lyra--status-warning, .lyra--status-error):where(
+                :not(.lyra-btn--outlined)
+            )
         ) {
         --pluto-btn-border-color: rgb(
             var(--pluto-btn-color, var(--pluto-primary-z-rgb))
