@@ -43,8 +43,9 @@ export interface UseTriggerMenuReturn {
 
 /**
  * Opens the context menu of a chosen item over the trigger that shows it. The trigger
- * marks each item that has the menu with {@link targetProps}. A right click on anything
- * else goes to the surface behind the trigger.
+ * gives each item that has the menu the `CONTEXT_TARGET` class and its key in
+ * `data-menu-key`. A right click on anything else goes to the surface behind the
+ * trigger.
  */
 export const useTriggerMenu = (menu?: MenuProp): UseTriggerMenuReturn => {
   const openRef: RefObject<Menu.ContextMenuOpen | null> = useRef(null);
