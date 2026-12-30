@@ -296,9 +296,7 @@ var _ = Describe("MigrateNodeConfig", func() {
 			400,
 		),
 		Entry("a scale, on the canvas",
-			v13.ScaleNodeConfig{
-				ScaleIndicatorConfig: v13.ScaleIndicatorConfig{Level: text.LevelH5},
-			}, 14, 400),
+			v13.ScaleNodeConfig{Level: text.LevelH5}, 14, 400),
 	)
 
 	DescribeTable("Should keep the settings that a node shares with a table cell",

@@ -81,19 +81,30 @@ const useHandlePageChange = (): ((v: string | null) => void) => {
   };
 };
 
-// A reference with a page is filled, so its label takes a color that reads on the fill.
-const LabelTextFields = (): ReactElement => {
+/**
+ * Returns a function that gives the color a reference paints its label while nothing
+ * sets one. A reference with a page is filled, so its label reads on the fill.
+ */
+export const useLabelFallback = (): ((
+  config: Pick<schematic.OffPageReferenceNodeConfig, "page" | "fillColor">,
+) => color.Color) => {
   const t = Theming.use();
   const resolve = Color.useResolve();
-  const linked = Base.useFieldValue(path.page).key.length > 0;
+  return ({ page, fillColor }) =>
+    theme.textOn(
+      t,
+      t.colors.gray.l11,
+      page.key.length > 0
+        ? (resolve(fillColor) ?? colorFallbacks.fillColor(t))
+        : undefined,
+    );
+};
+
+const LabelTextFields = (): ReactElement => {
+  const page = Base.useFieldValue(path.page);
   const fillColor = Base.useFieldValue(path.fillColor, { optional: true }) ?? undefined;
-  const fill = resolve(fillColor) ?? colorFallbacks.fillColor(t);
-  return (
-    <Text.FormFields
-      path={path.label}
-      fallback={theme.textOn(t, t.colors.gray.l11, linked ? fill : undefined)}
-    />
-  );
+  const fallback = useLabelFallback()({ page, fillColor });
+  return <Text.FormFields path={path.label} fallback={fallback} />;
 };
 
 export const OffPageReferenceForm = ({ schematicKey }: FormProps): ReactElement => {

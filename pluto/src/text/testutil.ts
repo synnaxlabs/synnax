@@ -10,7 +10,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 
 /** Opens the picker of the text field with the label, and returns its dialog. */
-export const openPicker = async (label: string): Promise<HTMLElement> => {
+const openPicker = async (label: string): Promise<HTMLElement> => {
   const trigger = await screen.findByRole<HTMLButtonElement>("button", {
     name: new RegExp(`^${label} `),
   });

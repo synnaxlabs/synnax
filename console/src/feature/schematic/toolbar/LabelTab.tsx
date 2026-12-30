@@ -58,6 +58,7 @@ export const hasLabel = (configs: Map<string, Schematic.ElementConfig>): boolean
  */
 export const LabelTab = ({ configs, total }: TabProps): ReactElement => {
   const { colors } = Theming.use();
+  const pageLabelFallback = Schematic.Node.OffPageReference.useLabelFallback();
   const handleChange = useChange();
   const labels = labelsOf(configs);
   const common = <K extends keyof Label>(key: K): Label[K] | undefined =>
@@ -75,9 +76,16 @@ export const LabelTab = ({ configs, total }: TabProps): ReactElement => {
         ? base
         : { ...base, label: { ...base.label, [key]: value } },
     );
-  const styled = [...labels]
-    .filter(([key]) => takesTextStyle(configs.get(key)))
-    .map(([, label]) => label);
+  const styled = [...configs.values()]
+    .filter(isLabeled)
+    .filter(takesTextStyle)
+    .map((config) => ({
+      ...config.label,
+      fallback:
+        config.variant === "off_page_reference"
+          ? pageLabelFallback(config)
+          : colors.gray.l11,
+    }));
   const handleText = (edit: MultiEdit.EditText): void =>
     update((base) =>
       takesTextStyle(base) ? { ...base, label: edit(base.label) } : base,
@@ -111,10 +119,7 @@ export const LabelTab = ({ configs, total }: TabProps): ReactElement => {
             />
           </Input.Item>
           {styled.length > 0 && (
-            <MultiEdit.TextFields
-              values={styled.map((l) => ({ ...l, fallback: colors.gray.l11 }))}
-              onChange={handleText}
-            />
+            <MultiEdit.TextFields values={styled} onChange={handleText} />
           )}
           <Input.Item label="Alignment">
             <Select.Flex.Alignment

@@ -63,7 +63,9 @@ export const useClipboard = (): Clipboard => {
     copy: (keys) => {
       const s = read();
       const config = s == null ? null : sourceOf(targetsIn(s, keys));
-      if (config != null) sessionDispatch(Session.Schematic.copyProperties({ config }));
+      if (client == null || config == null) return;
+      const looks = Text.looksIn(client, config);
+      sessionDispatch(Session.Schematic.copyProperties({ config, looks }));
     },
     paste: (keys, categories) => {
       const copied = getCopied();
@@ -80,8 +82,8 @@ export const useClipboard = (): Clipboard => {
       };
       edit((s) => {
         const source = query.mapNamed(
-          copied,
-          (ref) => Text.pasteRef(client, ref, s.project) ?? ref,
+          copied.config,
+          (ref) => Text.pasteRef(client, ref, s.project, copied.looks) ?? ref,
         );
         return [...targetsIn(s, keys)].flatMap(([key, base]) =>
           schematic.setChanged({

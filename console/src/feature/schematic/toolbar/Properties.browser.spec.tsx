@@ -20,8 +20,18 @@ import {
   waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
+import { theme } from "@synnaxlabs/lyra/theme";
 import { Schematic } from "@synnaxlabs/pluto";
-import { box, color, DataType, location, sleep, TimeSpan, xy } from "@synnaxlabs/x";
+import {
+  box,
+  color,
+  DataType,
+  location,
+  sleep,
+  TimeSpan,
+  uuid,
+  xy,
+} from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { ReactElement } from "react";
@@ -113,6 +123,7 @@ const createBoxConfig = (): Record<string, unknown> =>
 const createLineNodeConfig = (): Record<string, unknown> =>
   Schematic.Node.createConfig({ variant: "line" });
 
+const LIGHT = theme.themeZ.parse(theme.SYNNAX_LIGHT);
 const RED = "#ff0000";
 const GREEN = "#00ff00";
 const BLUE = "#0000ff";
@@ -2677,6 +2688,26 @@ describe("Schematic toolbar Properties", () => {
         await expect
           .poll(async () => await labelsOf(key))
           .toMatchObject([button, { textStyle: { type: "named", key: style.key } }]);
+      });
+
+      it.each([
+        { reads: "on the page", key: "", shown: LIGHT.colors.gray.l11 },
+        { reads: "on the fill", key: uuid.create(), shown: LIGHT.colors.gray.l0 },
+      ])("shows an Auto color for page references that reads $reads", async (page) => {
+        await renderProperties({
+          nodeKeys: ["n1", "n2"],
+          createConfig: () =>
+            Schematic.Node.createConfig({
+              variant: "off_page_reference",
+              page: { type: "schematic", key: page.key },
+              fillColor: fixed(BLUE),
+            }),
+        });
+        await openTab("Label");
+        await screen.findByText("Wrap width");
+        await waitFor(() =>
+          expect(shownColor("Color")).toBe(color.cssString(page.shown)),
+        );
       });
 
       it("shows no text style for buttons alone", async () => {
