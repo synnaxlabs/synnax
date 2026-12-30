@@ -11,7 +11,7 @@
 
 .console-layout-selector__frame {
     container-type: size;
-    overflow-y: scroll;
+    overflow-y: var(--pluto-scrollbar-overflow);
     justify-content: safe center;
     padding: 5rem calc(4rem - var(--pluto-scrollbar-width)) 5rem 4rem;
 

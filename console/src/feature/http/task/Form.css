@@ -16,7 +16,7 @@
     }
 
     .console-endpoint-details {
-        overflow-y: scroll;
+        overflow-y: var(--pluto-scrollbar-overflow);
 
         .console-endpoint-form {
             padding: var(--console-details-padding);

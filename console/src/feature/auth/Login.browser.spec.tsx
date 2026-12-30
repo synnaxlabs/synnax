@@ -8,9 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import type { auth } from "@synnaxlabs/client";
+import { sideGaps } from "@synnaxlabs/lyra/styletest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { assert, describe, expect, it, onTestFinished, vi } from "vitest";
-import { page, userEvent } from "vitest/browser";
+import { page, server, userEvent } from "vitest/browser";
 
 // A serving Core skips the Core step, and detection reports one for every browser
 // build. The module is the only seam.
@@ -65,14 +66,14 @@ const cardHeight = (): number => {
   return card.getBoundingClientRect().height;
 };
 
-const renderCores = async () => {
+const renderCores = async (cores = [CORE]) => {
   const { wrapper, store } = await createSessionConsoleWrapper({
     client: null,
     preloadedState: {
       [Session.Core.SLICE_NAME]: {
         ...Session.Core.ZERO_SLICE_STATE,
-        cores: { [CORE.key]: CORE },
-        order: [CORE.key],
+        cores: Object.fromEntries(cores.map((c) => [c.key, c])),
+        order: cores.map(({ key }) => key),
         selected: undefined,
       },
     },
@@ -83,7 +84,7 @@ const renderCores = async () => {
     </Auth.Guard>,
     { wrapper },
   );
-  await screen.findByText(CORE.name);
+  await screen.findByText(cores[0].name);
   return store;
 };
 
@@ -121,6 +122,20 @@ describe("auth/Login", () => {
     fireEvent.click(screen.getByText(CORE.name));
     await screen.findByText("I have an invite code");
     await vi.waitFor(() => expect(cardHeight()).toBeCloseTo(height, 0));
+  });
+
+  it("should scroll a list of more Cores than the card holds", async () => {
+    const cores = Array.from({ length: 20 }, (_, i) =>
+      createCore(`core-${i}`, { name: `Core ${i}`, port: CORE.port }),
+    );
+    await renderCores(cores);
+    const last = screen.getByText("Core 19").closest(".lyra-list__item");
+    assert(last instanceof HTMLElement);
+    const list = scrollParent(last);
+    expect(list.scrollHeight).toBeGreaterThan(list.clientHeight);
+    const { left, right } = sideGaps(last, list);
+    // Only WebKit shows a scroll bar here.
+    if (server.browser === "webkit") expect(right).toBe(left);
   });
 
   it("should scroll many providers in a window of three whole buttons", async () => {

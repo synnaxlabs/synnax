@@ -31,7 +31,7 @@
 
 .console-range-toolbar__frame {
     height: 100%;
-    overflow: hidden scroll;
+    overflow: hidden var(--pluto-scrollbar-overflow);
     overscroll-behavior: contain;
     container: range-toolbar / inline-size;
 }
@@ -225,7 +225,8 @@
 }
 
 .console-range-toolbar__error {
-    padding: 0.75rem 1rem 0.75rem calc(var(--mark-x) - 0.25rem);
+    padding: 0.75rem calc(1rem - var(--pluto-scrollbar-width)) 0.75rem
+        calc(var(--mark-x) - 0.25rem);
 }
 
 .console-range-toolbar__hint {

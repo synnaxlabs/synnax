@@ -74,7 +74,7 @@
     margin: 0 calc(-1.5rem - var(--pluto-scrollbar-width)) -2.5rem -1.5rem;
     padding-bottom: 2.5rem;
     mask-image: linear-gradient(to top, transparent, black 4rem);
-    overflow-y: scroll;
+    overflow-y: var(--pluto-scrollbar-overflow);
     overscroll-behavior: contain;
 }
 

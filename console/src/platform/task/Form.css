@@ -53,7 +53,7 @@
     > div {
         padding: 5rem calc(5rem - var(--pluto-scrollbar-width)) 5rem 5rem;
         max-width: var(--console-task-form-max-width, 1000px);
-        overflow-y: scroll;
+        overflow-y: var(--pluto-scrollbar-overflow);
         width: 100%;
 
         .console-task-properties {
@@ -82,7 +82,7 @@
             padding-right: calc(
                 var(--console-details-padding) - var(--pluto-scrollbar-width)
             );
-            overflow: auto scroll;
+            overflow: auto var(--pluto-scrollbar-overflow);
             height: 100%;
         }
     }

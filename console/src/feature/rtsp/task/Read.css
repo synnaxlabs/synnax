@@ -13,7 +13,7 @@
 .console-rtsp-read {
     flex-grow: 1;
     padding: 3.5rem calc(3.5rem - var(--pluto-scrollbar-width)) 3.5rem 3.5rem;
-    overflow-y: scroll;
+    overflow-y: var(--pluto-scrollbar-overflow);
 
     /* The name is as tall as a control, so it lines up with its label. */
     .console-task__channel-name {

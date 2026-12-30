@@ -56,7 +56,8 @@
             background: var(--pluto-gray-l1);
             border: var(--pluto-border);
             border-radius: var(--pluto-border-radius);
-            padding: 1rem;
+            padding: 1rem calc(1rem - var(--pluto-scrollbar-width, 0px)) 1rem 1rem;
+            overflow-y: var(--pluto-scrollbar-overflow, auto);
         }
 
         .pluto-error-fallback__causes {
@@ -72,8 +73,8 @@
 
         .pluto-error-fallback__stack-container {
             width: 100%;
-            padding: 1rem;
-            overflow: auto;
+            padding: 1rem calc(1rem - var(--pluto-scrollbar-width, 0px)) 1rem 1rem;
+            overflow: auto var(--pluto-scrollbar-overflow, auto);
             max-height: 250px;
             min-height: 4rem;
         }

@@ -79,7 +79,7 @@
 
     .console-task-status__description {
         max-height: 150px;
-        overflow: hidden scroll;
+        overflow: hidden var(--pluto-scrollbar-overflow);
         white-space: pre-wrap;
         word-break: normal;
         overflow-wrap: anywhere;

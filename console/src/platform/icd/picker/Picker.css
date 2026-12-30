@@ -104,9 +104,10 @@
         padding-left: calc(var(--console-depth, 0) * 3rem + 1.5rem);
     }
 
+    /* Each part of the pane takes the bar's width from its own right space. */
     .console-icd-picker__pane {
         min-width: 0;
-        overflow: auto scroll;
+        overflow: auto var(--pluto-scrollbar-overflow);
     }
 
     .console-icd-picker__pane-header {
@@ -166,8 +167,10 @@
         border-bottom: var(--console-divider);
     }
 
+    /* As tall as its values, so the pane scrolls and the list never does. */
     .console-icd-picker__value-list {
         padding: 1rem;
+        overflow-y: auto;
     }
 
     .console-icd-picker__value-skeleton {

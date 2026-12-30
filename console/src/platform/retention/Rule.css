@@ -17,7 +17,7 @@
 .console-retention-rule__form {
     gap: 3rem;
     padding: 2.5rem calc(2.5rem - var(--pluto-scrollbar-width)) 2.5rem 2.5rem;
-    overflow-y: scroll;
+    overflow-y: var(--pluto-scrollbar-overflow);
 }
 
 .console-retention-rule__select {

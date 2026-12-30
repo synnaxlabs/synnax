@@ -26,6 +26,6 @@
 
     width: 96rem;
     padding: 2rem calc(2rem - var(--pluto-scrollbar-width)) 2rem 2rem;
-    overflow-y: scroll;
+    overflow-y: var(--pluto-scrollbar-overflow);
     overscroll-behavior: contain;
 }

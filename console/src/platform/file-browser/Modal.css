@@ -31,7 +31,7 @@
     padding: 2rem calc(1rem - var(--pluto-scrollbar-width)) 2rem 1rem;
     background: var(--pluto-gray-l2);
     border-right: var(--console-file-browser-line);
-    overflow-y: scroll;
+    overflow-y: var(--pluto-scrollbar-overflow);
 }
 
 .console-file-browser__heading {

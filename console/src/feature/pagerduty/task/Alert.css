@@ -23,7 +23,7 @@
 .console-pagerduty-alert-details {
     padding: var(--console-details-padding);
     padding-right: calc(var(--console-details-padding) - var(--pluto-scrollbar-width));
-    overflow-y: scroll;
+    overflow-y: var(--pluto-scrollbar-overflow);
 }
 
 .console-task-configure--pagerduty_alert .console-panes {

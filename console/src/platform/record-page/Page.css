@@ -13,12 +13,12 @@
     container: record-page / inline-size;
     width: 100%;
     height: 100%;
-    overflow-y: scroll;
+    overflow-y: var(--pluto-scrollbar-overflow);
 }
 
 .console-record-page {
     width: 100%;
-    max-width: 175rem;
+    max-width: calc(175rem - var(--pluto-scrollbar-width));
     margin: 0 auto;
     padding: 7rem calc(7rem - var(--pluto-scrollbar-width)) 12rem 7rem;
 

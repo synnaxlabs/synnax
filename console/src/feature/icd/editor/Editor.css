@@ -52,7 +52,7 @@
 
 .console-icd-editor__message {
     min-height: 0;
-    overflow-y: scroll;
+    overflow-y: var(--pluto-scrollbar-overflow);
 }
 
 .console-icd-editor__details {
