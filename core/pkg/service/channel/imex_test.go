@@ -214,6 +214,13 @@ var _ = Describe("ImEx", func() {
 			}`))))).To(MatchJSON(pt1))
 		})
 
+		It("Should write the symbol of a unit that Synnax knows", func(
+			ctx SpecContext,
+		) {
+			env := read(strings.Replace(inPsi, "psi", " PSI", 1))
+			Expect(json.Marshal(MustSucceed(svc.Lift(ctx, env)))).To(MatchJSON(inPsi))
+		})
+
 		It("Should refuse a version that no export wrote", func(ctx SpecContext) {
 			Expect(svc.Lift(ctx, read(`{
 				"version": 99,
