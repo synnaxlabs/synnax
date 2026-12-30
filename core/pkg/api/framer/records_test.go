@@ -55,6 +55,19 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
+// fixedText points at no text style, so its holder sends no change for one.
+var fixedText = svctext.Ref{Variant: svctext.FixedRef{Size: 14, Weight: 400}}
+
+// newReadout returns a readout that points at the channel and at nothing else.
+func newReadout(key channel.Key) schematic.ReadoutNodeConfig {
+	var readout schematic.ReadoutNodeConfig
+	readout.SetDefaults()
+	readout.Channel = key
+	readout.TextStyle = fixedText
+	readout.Label.TextStyle = fixedText
+	return readout
+}
+
 // change makes a change to a readable and a denied record in one commit.
 type change func(ctx SpecContext)
 
@@ -552,12 +565,9 @@ var _ = Describe("Change channels", func() {
 					return w.Create(ctx, &denied)
 				})).To(Succeed())
 				valueNode := func(key string, ch channel.Key) schematic.Node {
-					var value schematic.ReadoutNodeConfig
-					value.SetDefaults()
-					value.Channel = ch
 					return schematic.Node{
 						Key:    key,
-						Config: schematic.NodeConfig{Variant: value},
+						Config: schematic.NodeConfig{Variant: newReadout(ch)},
 					}
 				}
 				// The subject cannot retrieve the schematic that holds both channels,
@@ -665,14 +675,14 @@ var _ = Describe("Change channels", func() {
 		)
 		createSchematic := func(name string, key channel.Key) {
 			GinkgoHelper()
-			var value schematic.ReadoutNodeConfig
-			value.SetDefaults()
-			value.Channel = key
 			sch := schematic.Schematic{
 				Name:    name,
 				Project: &proj.Key,
 				Nodes: []schematic.Node{
-					{Key: "value", Config: schematic.NodeConfig{Variant: value}},
+					{
+						Key:    "value",
+						Config: schematic.NodeConfig{Variant: newReadout(key)},
+					},
 				},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -737,14 +747,14 @@ var _ = Describe("Change channels", func() {
 			}
 			createReading := func(name string, key channel.Key) schematic.Schematic {
 				GinkgoHelper()
-				var value schematic.ReadoutNodeConfig
-				value.SetDefaults()
-				value.Channel = key
 				sch := schematic.Schematic{
 					Name:    name,
 					Project: &proj.Key,
 					Nodes: []schematic.Node{
-						{Key: "value", Config: schematic.NodeConfig{Variant: value}},
+						{
+							Key:    "value",
+							Config: schematic.NodeConfig{Variant: newReadout(key)},
+						},
 					},
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -757,6 +767,7 @@ var _ = Describe("Change channels", func() {
 			var setpoint schematic.SetpointNodeConfig
 			setpoint.SetDefaults()
 			setpoint.CommandChannel = used.Key()
+			setpoint.Label.TextStyle = fixedText
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				_, err := svc.Schematic.NewWriter(tx).Apply(
 					ctx,
