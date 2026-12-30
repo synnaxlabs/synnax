@@ -12,6 +12,7 @@ import "@/text/Picker.css";
 import type { project, text } from "@synnaxlabs/client";
 import type { CSS as LyraCSS } from "@synnaxlabs/lyra/css";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
+import { Divider } from "@synnaxlabs/lyra/divider";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
@@ -147,11 +148,10 @@ const Content = ({
       ) : (
         <Custom value={value} onChange={onChange} />
       )}
-      <Flex.Box y empty className={CSS.BE("text-picker", "footer")}>
-        <CreateItem draft={value} onCreate={onCreate}>
-          {tab === "library" ? "Create style" : "Save to library"}
-        </CreateItem>
-      </Flex.Box>
+      <Divider.Divider x className={CSS.BE("text-picker", "divider")} />
+      <CreateItem draft={value} onCreate={onCreate}>
+        {tab === "library" ? "Create style" : "Save to library"}
+      </CreateItem>
     </Flex.Box>
   );
 };

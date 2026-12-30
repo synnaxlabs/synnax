@@ -112,6 +112,13 @@ const listed = (dialog: HTMLElement, styles: text.Style[]): string[] => {
     .filter((name) => names.has(name));
 };
 
+/** @returns the line above the create button. */
+const getDivider = (dialog: HTMLElement): HTMLElement => {
+  const line = dialog.querySelector<HTMLElement>(".pluto-text-picker__divider");
+  if (line == null) throw new Error("the picker has no divider");
+  return line;
+};
+
 const setSize = (dialog: HTMLElement, size: string): void => {
   const field = within(dialog).getByRole("textbox", { name: "Size" });
   fireEvent.focus(field);
@@ -270,6 +277,21 @@ describe("Text.Picker", () => {
       });
     });
 
+    it("should set the create button apart with a line as wide as an option", async () => {
+      const style = await createStyle();
+      const c = await renderFields({ value: named(style) });
+      const dialog = await c.open();
+      const option = await within(dialog).findByRole("option", { name: style.name });
+      const button = await within(dialog).findByRole("button", {
+        name: "Create style",
+      });
+      const line = getDivider(dialog).getBoundingClientRect();
+      for (const el of [option, button]) {
+        const { left, right } = el.getBoundingClientRect();
+        expect([line.left, line.right]).toEqual([left, right]);
+      }
+    });
+
     it("should offer no create to a user who cannot create", async () => {
       const style = await createStyle();
       const c = await renderFields({
@@ -280,6 +302,7 @@ describe("Text.Picker", () => {
       await within(dialog).findByRole("option", { name: style.name });
       await act(async () => {});
       expect(within(dialog).queryByText("Create style")).toBeNull();
+      expect(getDivider(dialog)).not.toBeVisible();
     });
   });
 

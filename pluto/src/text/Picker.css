@@ -59,8 +59,11 @@
     padding: 1.5rem;
 }
 
-/* The create item keeps its own margin from the sides and the bottom. */
-.pluto-text-picker__footer:not(:empty) {
-    padding-top: 1rem;
-    border-top: var(--pluto-border);
+/* As wide as an option, as in a select. A user who cannot create a style sees none. */
+.pluto-text-picker__divider {
+    margin: 0.5rem 1rem 1rem;
+
+    &:last-child {
+        display: none;
+    }
 }
