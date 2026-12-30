@@ -365,10 +365,10 @@ describe("Cell.Readout", () => {
       return parsed.success ? xcolor.hex(parsed.data) : undefined;
     };
     const sent = (): Array<string | undefined> => {
-      const state = CapturingValue.states.at(-1);
+      const { fill, look } = value.Value.z.parse(CapturingValue.states.at(-1));
       const background = container.querySelector("td")?.style.backgroundColor;
-      expect(hex(state?.fill)).toBe(hex(background));
-      return [hex(state?.color), hex(background)];
+      expect(hex(fill)).toBe(hex(background));
+      return [hex(look.color), hex(background)];
     };
     await waitFor(() => expect(sent()).toEqual(["#111111", "#222222"]));
     await client.colors.dispatch(

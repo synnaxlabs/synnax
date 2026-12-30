@@ -13,6 +13,7 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"strconv"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
@@ -48,6 +49,20 @@ type Write struct {
 	// of the message. The message must then have an HTTP request, and a value binding
 	// may fill a parameter of it. An edit to the request changes the hash.
 	HTTP bool
+}
+
+// ToTopic returns the write that sends message to topic for the target at index i of a
+// config.
+func ToTopic(i int, topic string, key icd.Key, message icd.WriteMessage) Write {
+	w := Write{
+		Path:    []string{"targets", strconv.Itoa(i), "message"},
+		ICD:     key,
+		Message: message,
+	}
+	if topic != "" {
+		w.Name = "target " + topic
+	}
+	return w
 }
 
 // Resolver checks and hashes writes against the ICDs and the channels that they name.
