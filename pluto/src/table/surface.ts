@@ -27,7 +27,6 @@ import type { z } from "zod";
 
 import { Aether } from "@/aether";
 import { table } from "@/table/aether";
-import type { Frozen } from "@/table/frozen";
 import { Canvas } from "@/vis/canvas";
 
 type State = z.infer<typeof table.Table.stateZ>;

@@ -63,8 +63,8 @@ const Source = ({ items }: Pick<Haul.DraggingState, "items">): ReactElement => {
   );
 };
 
-const get = (selector: string): Element => {
-  const el = document.querySelector(selector);
+const get = <E extends Element = Element>(selector: string): E => {
+  const el = document.querySelector<E>(selector);
   assertDefined(el, `${selector} did not render`);
   return el;
 };
@@ -444,6 +444,9 @@ describe("Table editing", () => {
 
     it("should scroll to the cell that a key selects, and back to the start", async () => {
       await setup({ view });
+      // A headless browser draws no scrollbars. A border takes the same space.
+      const { style } = get<HTMLElement>(".pluto-table-surface__scroll");
+      style.borderRight = style.borderBottom = "6px solid transparent";
       await clickInPage(cellOf("a1"));
       await userEvent.keyboard("{ArrowDown}{ArrowDown}{ArrowRight}");
       await expect.poll(() => isInView("b3")).toBe(true);
