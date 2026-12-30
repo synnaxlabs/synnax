@@ -308,7 +308,6 @@ Section "MainSection" SEC01
     DetailPrint "Resolved INSTALL DIR: $INSTDIR"
 
     CreateDirectory "$INSTDIR"
-    Delete "${FAILURE}"
     DetailPrint "Installing to: $INSTDIR"
 
     ; The tool comes with the service.
@@ -332,6 +331,7 @@ Section "MainSection" SEC01
             StrCpy $1 $1 -1
         ${EndIf}
         ${GetParent} $1 $INSTDIR
+        Delete "${FAILURE}"
         ; An update that lost power between its two renames leaves a service with no Core.
         ${IfNot} ${FileExists} "$1"
             SetOutPath "$INSTDIR"
@@ -352,6 +352,7 @@ Section "MainSection" SEC01
         ; An update to the same version does not start a service that is stopped.
         Call StartCore
     ${Else}
+        Delete "${FAILURE}"
         !insertmacro RemoveCore
 
         SetOutPath "$INSTDIR"
