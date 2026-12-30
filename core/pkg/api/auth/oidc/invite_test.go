@@ -343,6 +343,17 @@ var _ = Describe("OIDC invites", func() {
 			Expect(MustSucceed(authSvc.Authenticate(ctx, next)).Subject).
 				To(Equal(carol.ResourceID()))
 		})
+		It("Should link an account again that a reset unlinked", func(
+			ctx SpecContext,
+		) {
+			sub := uuid.New().String()
+			MustSucceed(redeem(ctx, create(ctx).Token, grantAccount(sub)))
+			resetLinks(ctx, carol.Key)
+			MustSucceed(redeem(ctx, create(ctx).Token, grantAccount(sub)))
+			next := logIn(ctx, oidcProof(grantAccount(sub)))
+			Expect(MustSucceed(authSvc.Authenticate(ctx, next)).Subject).
+				To(Equal(carol.ResourceID()))
+		})
 		It("Should hand the account's picture over once redeemed", func(
 			ctx SpecContext,
 		) {

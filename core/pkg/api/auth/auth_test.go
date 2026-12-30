@@ -101,18 +101,28 @@ var _ = Describe("HeldTables", func() {
 })
 
 var _ = Describe("MirrorTables", func() {
-	It("Should name the tables that a revocation writes besides the session", func(
+	It("Should name the tables that a reset writes besides the session and link", func(
 		ctx SpecContext,
 	) {
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			_, err := oidcSvc.NewWriter(tx).Create(ctx, root.Key, oidc.Account{
+				Provider: "idp",
+				Issuer:   provider.Issuer(),
+				ID:       uuid.New().String(),
+			})
+			return err
+		})).To(Succeed())
 		session, _ := MustSucceed2(authSvc.LogIn(ctx, auth.Proof{
 			Variant: auth.PasswordProof{Credentials: creds},
 		}, auth.Origin{}))
 		tx := DeferClose(db.OpenTx())
 		Expect(authSvc.NewWriter(tx).
 			Revoke(ctx, auth.EndReasonRevoked, session.Key)).To(Succeed())
+		Expect(oidcSvc.NewWriter(tx).Reset(ctx, root.Key)).To(Succeed())
 		Expect(changedTables(tx)).To(ConsistOf(append(
 			apiauth.MirrorTables(),
 			types.Name[auth.Session](),
+			types.Name[oidc.Link](),
 		)))
 	})
 })

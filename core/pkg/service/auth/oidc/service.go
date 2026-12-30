@@ -302,7 +302,18 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 		return nil, err
 	}
 	if s.unlinked, err = gorp.OpenTable(ctx, gorp.TableConfig[string, *UnlinkedAccount]{
-		DB:              cfg.DB,
+		DB: cfg.DB,
+		References: []gorp.Reference[string, *UnlinkedAccount]{
+			gorp.NewKeyReference(
+				gorp.KeyReferenceConfig[string, *UnlinkedAccount, user.Key]{
+					Name:     "user",
+					Table:    "user",
+					OnDelete: gorp.Cascade,
+					Kind:     gorp.Place,
+					Targets:  func(u *UnlinkedAccount) []user.Key { return []user.Key{u.User} },
+				},
+			),
+		},
 		Instrumentation: cfg.Instrumentation,
 	}); err != nil {
 		return nil, errors.Combine(err, s.table.Close())
@@ -609,16 +620,11 @@ func (s *Service) heldForUser(
 	tx gorp.Tx,
 	account Account,
 ) (bool, error) {
-	var u UnlinkedAccount
-	if err := gorp.BindValue(s.unlinked.NewRetrieve().Where(
-		gorp.MatchKeys[string, *UnlinkedAccount](
+	return s.unlinked.NewRetrieve().
+		Where(gorp.MatchKeys[string, *UnlinkedAccount](
 			accountKey(account.Issuer, account.ID),
-		),
-	),
-		&u).Exec(ctx, tx); err != nil {
-		return false, errors.Skip(err, query.ErrNotFound)
-	}
-	return s.cfg.User.NewRetrieve().Where(user.MatchKeys(u.User)).Exists(ctx, tx)
+		)).
+		Exists(ctx, tx)
 }
 
 func (s *Service) createUser(
