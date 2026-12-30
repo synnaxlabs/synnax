@@ -174,6 +174,27 @@ type shutdownCase struct {
 	stop  func()
 }
 
+func openShutdownDB(
+	t *testing.T,
+	dir string,
+	reads *shutdownReads,
+	chunkSize int64,
+) *cesium.DB {
+	t.Helper()
+	g := NewWithT(t)
+	disk, err := fs.Default.Sub(dir)
+	g.Expect(err).NotTo(HaveOccurred())
+	db, err := cesium.Open(
+		t.Context(),
+		"",
+		cesium.WithFS(shutdownDisk{disk, reads}),
+		cesium.WithChunkSize(chunkSize),
+		cesium.WithLogFileSize(minLogFileSize),
+	)
+	g.Expect(err).NotTo(HaveOccurred())
+	return db
+}
+
 // wholeRead is a chunk size that holds the samples of writeShutdownPair in one chunk.
 const wholeRead = 8
 
@@ -200,16 +221,7 @@ func duringShutdown(
 		ctx := t.Context()
 		reads := &shutdownReads{}
 		block := reads.hold()
-		disk, err := fs.Default.Sub(dir)
-		g.Expect(err).NotTo(HaveOccurred())
-		db, err := cesium.Open(
-			ctx,
-			"",
-			cesium.WithFS(shutdownDisk{disk, reads}),
-			cesium.WithChunkSize(chunkSize),
-			cesium.WithLogFileSize(minLogFileSize),
-		)
-		g.Expect(err).NotTo(HaveOccurred())
+		db := openShutdownDB(t, dir, reads, chunkSize)
 		runCtx, cancel := context.WithCancel(ctx)
 		var runErr error
 		var stopped bool
