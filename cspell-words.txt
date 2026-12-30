@@ -470,6 +470,7 @@ nolint
 nolintnextline
 nologo
 nonroot
+noownercopy
 norecursedirs
 norestart
 noservice
