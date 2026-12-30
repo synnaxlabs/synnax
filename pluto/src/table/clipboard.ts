@@ -18,7 +18,6 @@ import type { ClipboardEvent, ClipboardEventHandler, RefObject } from "react";
 import { Borders } from "@/table/borders";
 import { Cell } from "@/table/cells";
 import { growTo } from "@/table/insert";
-import { findCellPosition, layoutOf } from "@/table/layout";
 import { Paste } from "@/table/paste";
 import { type Copy, place } from "@/table/place";
 import { useRead, useSingleDispatch } from "@/table/queries";
@@ -127,12 +126,14 @@ const useClipboardBase = ({
     if (marked != null && marked.length > 0) return [];
     const t = getTable();
     if (t == null) return [];
-    const rows = layoutOf(t);
+    const places = new Map(
+      t.rows.flatMap(({ cells }, y) => cells.map(({ key }, x) => [key, { x, y }])),
+    );
     const shown = Borders.shown(t.rows);
     const keys: string[] = [];
     const copied: CellPayload[] = [];
     for (const cellKey of selectedRef.current) {
-      const p = findCellPosition(rows, cellKey);
+      const p = places.get(cellKey);
       if (p == null) continue;
       const { config, fillColor, align } = t.rows[p.y].cells[p.x];
       const borders = shown.get(cellKey) ?? {};
