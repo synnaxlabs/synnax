@@ -101,5 +101,5 @@ UnitSelection struct {
     """
     @go hand
     @go output "core/pkg/service/framer"
-    @py output "client/py/synnax/framer"
+    @py output "client/py/synnax/channel"
 }
