@@ -179,14 +179,13 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 // returns for the proof's username. An unknown username, a wrong password, and a hash
 // made by an algorithm the service does not accept all return the same
 // [auth.ErrInvalidCredentials], and the last one also logs a warning. A password whose
-// hash is not
-// current, or has weaker parameters than a current hash, is stored again with the
-// current algorithm. A password whose hash a reset of the secrets key cleared fails
-// with [auth.ErrInvalidCredentials]. When too many checks run at once and none ends
-// within the configured wait, Authenticate returns [auth.ErrBusy]. A stored hash that
-// the cipher cannot decrypt is corrupt, as a malformed hash is: Authenticate returns
-// an error that is not [auth.ErrInvalidCredentials], so a caller does not take it for a
-// wrong password.
+// hash is not current, or has weaker parameters than a current hash, is stored again
+// with the current algorithm. A password whose hash a reset of the secrets key cleared
+// fails with [auth.ErrInvalidCredentials]. When too many checks run at once and none
+// ends within the configured wait, Authenticate returns [auth.ErrBusy]. A stored hash
+// that the cipher cannot decrypt is corrupt, as a malformed hash is: Authenticate
+// returns an error that is not [auth.ErrInvalidCredentials], so a caller does not take
+// it for a wrong password.
 func (s *Service) Authenticate(
 	ctx context.Context,
 	proof auth.Proof,

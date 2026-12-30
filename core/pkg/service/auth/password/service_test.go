@@ -1008,13 +1008,14 @@ var _ = Describe("Service with FIPS", func() {
 		func(ctx SpecContext, stored func() []byte) {
 			name := uuid.New().String()
 			createHash(ctx, db, subject(), name, stored())
-			_, unknown := svc.Authenticate(ctx, proof("nobody", "p"))
-			Expect(unknown).To(MatchError(auth.ErrInvalidCredentials))
-			Expect(logs.Len()).To(BeZero())
-			Expect(svc.Authenticate(ctx, proof(name, "p"))).Error().To(SatisfyAll(
+			// The text and not only the kind of the error must be the same.
+			same := SatisfyAll(
 				MatchError(auth.ErrInvalidCredentials),
-				MatchError(unknown.Error()),
-			))
+				MatchError(auth.ErrInvalidCredentials.Error()),
+			)
+			Expect(svc.Authenticate(ctx, proof("nobody", "p"))).Error().To(same)
+			Expect(logs.Len()).To(BeZero())
+			Expect(svc.Authenticate(ctx, proof(name, "p"))).Error().To(same)
 			Expect(logs.All()).To(ConsistOf(SatisfyAll(
 				HaveField("Message", ContainSubstring("FIPS mode does not accept")),
 				WithTransform(
