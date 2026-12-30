@@ -502,20 +502,24 @@ func (s *State) InputFresh(i int) bool {
 	return i >= 0 && i < len(s.inputs) && s.inputs[i].pending()
 }
 
-// LastChanged returns the series of the most-recently-changed input, marking it
-// consumed for last-write-wins. ok is false when no input has new data.
+// LastChanged returns the series of the most-recently-changed input and marks every
+// input consumed, so an older write never follows a newer one. ok is false when no
+// input has new data.
 func (s *State) LastChanged() (telem.Series, bool) {
 	var best *input
 	for i := range s.inputs {
 		in := &s.inputs[i]
-		if in.pending() && (best == nil || in.source.rev > best.source.rev) {
+		if !in.pending() {
+			continue
+		}
+		in.consume()
+		if best == nil || in.taken.rev > best.taken.rev {
 			best = in
 		}
 	}
 	if best == nil {
 		return telem.Series{}, false
 	}
-	best.consume()
 	return best.taken.data, true
 }
 

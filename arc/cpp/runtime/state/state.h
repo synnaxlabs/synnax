@@ -308,8 +308,9 @@ public:
     /// @brief reports whether input i has unconsumed data, without consuming it.
     [[nodiscard]] bool input_fresh(size_t i) const;
 
-    /// @brief returns the series of the most-recently-changed input, marking it
-    /// consumed for last-write-wins. ok is false when no input has new data.
+    /// @brief returns the series of the most-recently-changed input and marks every
+    /// input consumed, so an older write never follows a newer one. ok is false when no
+    /// input has new data.
     [[nodiscard]] std::pair<Series, bool> last_changed();
 
     /// @brief returns the position of the named input, or a NOT_FOUND error if

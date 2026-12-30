@@ -426,16 +426,12 @@ bool Node::input_fresh(const size_t i) const {
 
 std::pair<Series, bool> Node::last_changed() {
     Input *best = nullptr;
-    uint64_t best_rev = 0;
     for (auto &in: this->inputs) {
         if (!this->pending(in)) continue;
-        const auto rev = this->state.values[in.source].rev;
-        if (best != nullptr && rev <= best_rev) continue;
-        best = &in;
-        best_rev = rev;
+        this->consume(in);
+        if (best == nullptr || in.taken.rev > best->taken.rev) best = &in;
     }
     if (best == nullptr) return {Series(), false};
-    this->consume(*best);
     return {best->taken.data, true};
 }
 

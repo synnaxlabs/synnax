@@ -298,6 +298,16 @@ TEST_F(RegisterTest, TakesTheNewestValueWhenMultipleArePending) {
     EXPECT_EQ(p.node("v").output(0)->values<int64_t>(), std::vector<int64_t>{7});
 }
 
+/// @brief it should not return to a value that a newer write replaced.
+TEST_F(RegisterTest, DropsThePendingValuesThatANewerOneReplaces) {
+    const auto n = make_register(p, "stateful_variable");
+    emit(p.node("f"), int64_t(7), seconds(10));
+    ASSERT_NIL(n->next(ctx));
+    ASSERT_NIL(n->next(ctx));
+    EXPECT_EQ(marked, std::vector<size_t>{0});
+    EXPECT_EQ(p.node("v").output(0)->values<int64_t>(), std::vector<int64_t>{7});
+}
+
 /// @brief it should stamp each sample of a feeder's value, so a reader can pair each
 /// sample with its timestamp.
 TEST_F(RegisterTest, StampsEachSampleOfAFeedersValue) {
