@@ -52,7 +52,6 @@ func openMoveBench(b *testing.B) moveBench {
 	stop := xtestutil.GoRun(ctx, db.Run)
 	m := moveBench{db: db}
 	services := make(io.MultiCloser, 0, 5)
-	var err error
 	closeAll := func() error {
 		return errors.Join(services.Close(), stop(), db.Close(), node.Close())
 	}
@@ -61,19 +60,16 @@ func openMoveBench(b *testing.B) moveBench {
 			b.Errorf("failed to close: %v", err)
 		}
 	})
-	if m.groups, err = group.OpenService(ctx, group.ServiceConfig{
+	m.groups = xtestutil.MustSucceed(group.OpenService(ctx, group.ServiceConfig{
 		DB:        db,
 		NameRules: channeltestutil.NameRules(),
-	}); err != nil {
-		b.Fatalf("failed to open the groups: %v", err)
-	}
+	}))
 	services = append(services, m.groups)
-	statuses, err := status.OpenService(ctx, status.ServiceConfig{DB: db})
-	if err != nil {
-		b.Fatalf("failed to open the statuses: %v", err)
-	}
+	statuses := xtestutil.MustSucceed(
+		status.OpenService(ctx, status.ServiceConfig{DB: db}),
+	)
 	services = append(services, statuses)
-	if m.channels, err = channel.OpenService(ctx, channel.ServiceConfig{
+	m.channels = xtestutil.MustSucceed(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel:   node.Channel,
 		Framer:    node.Framer,
 		TS:        node.Storage.TS,
@@ -82,30 +78,23 @@ func openMoveBench(b *testing.B) moveBench {
 		Status:    statuses,
 		Group:     m.groups,
 		Retargets: func(gorp.ReferenceID) bool { return true },
-	}); err != nil {
-		b.Fatalf("failed to open the channels: %v", err)
-	}
+	}))
 	services = append(services, m.channels)
 	m.bindings = openBindings(b, db)
 	services = append(services, m.bindings)
-	if err = m.channels.Heal(ctx); err != nil {
-		b.Fatalf("failed to start healing: %v", err)
-	}
-	rules, err := retention.OpenService(ctx, retention.ServiceConfig{DB: db})
-	if err != nil {
-		b.Fatalf("failed to open the retention rules: %v", err)
-	}
+	gomega.Expect(m.channels.Heal(ctx)).To(gomega.Succeed())
+	rules := xtestutil.MustSucceed(
+		retention.OpenService(ctx, retention.ServiceConfig{DB: db}),
+	)
 	services = append(services, rules)
-	if m.svc, err = tree.OpenService(ctx, tree.ServiceConfig{
+	m.svc = xtestutil.MustSucceed(tree.OpenService(ctx, tree.ServiceConfig{
 		Channel:     m.channels,
 		Group:       m.groups,
 		Retention:   rules,
 		RecordOf:    recordOf,
 		DB:          m.db,
 		TextHolders: map[resource.Type]tree.TextHolder{},
-	}); err != nil {
-		b.Fatalf("failed to open the tree: %v", err)
-	}
+	}))
 	return m
 }
 
