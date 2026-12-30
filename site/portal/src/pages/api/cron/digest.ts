@@ -9,6 +9,7 @@
 
 import type { APIRoute } from "astro";
 
+import { authorized } from "@/bearer";
 import { digest } from "@/server/slack";
 import { DAY_MS } from "@/server/usage";
 import { summarize } from "@/server/user";
@@ -19,7 +20,7 @@ import { summarize } from "@/server/user";
  */
 export const GET: APIRoute = async (context) => {
   const { portal } = context.locals;
-  if (context.request.headers.get("authorization") !== `Bearer ${portal.cronSecret}`)
+  if (!authorized(context.request, portal.cronSecret))
     return new Response("Unauthorized", { status: 401 });
   const yesterday = new Date(portal.now().getTime() - DAY_MS);
   const summary = await summarize(portal.store, portal.directory, yesterday);

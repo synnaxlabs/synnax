@@ -3622,7 +3622,7 @@ var _ = Describe("Decode-time default generation", func() {
 				x int32
 				y int32
 			}
-			Parent struct { pos XY = { x = 5 } }
+			Parent struct { pos XY = { x = 5, y = 0 } }
 			Child struct extends Parent { pos XY = { x = 0, y = 3 } }
 		`
 			resp := MustGenerate(source, "x", loader, goPlugin)

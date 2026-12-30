@@ -248,8 +248,12 @@ describe("a fill of a table", () => {
   });
 
   describe("the format", () => {
-    it("should copy the fill, the lines, and the settings", () => {
-      const format = { fillColor: RED, borders: { left: THICK, bottom: THIN } };
+    it("should copy the fill, the lines, the alignment, and the settings", () => {
+      const format = {
+        fillColor: RED,
+        borders: { left: THICK, bottom: THIN },
+        align: { x: "right", y: "center" },
+      };
       const t = tableOf([
         [readout(HT_1, format as Partial<table.Cell>)],
         [text()],
@@ -278,15 +282,17 @@ describe("a fill of a table", () => {
       ]);
     });
 
-    it("should clear the fill and the lines of a cell that it covers", () => {
+    it("should clear the format of a cell that it covers", () => {
       const format = {
         fillColor: RED,
         borders: { left: THICK },
+        align: { x: "right", y: "center" },
       } as Partial<table.Cell>;
       const t = tableOf([[text("1")], [text("9", format)]]);
       const [, { cells }] = fill(t, ["a1"], 1).next.rows;
       expect(cells[0]).toMatchObject({ config: { value: "1" }, borders: {} });
       expect(cells[0].fillColor).toBeUndefined();
+      expect(cells[0].align).toBeUndefined();
     });
   });
 

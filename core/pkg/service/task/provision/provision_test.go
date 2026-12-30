@@ -24,11 +24,15 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
+	"github.com/synnaxlabs/synnax/pkg/service/modbus/server"
+	nidevice "github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	scaletestutil "github.com/synnaxlabs/synnax/pkg/service/scale/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/provision"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -66,6 +70,24 @@ func createDevice(ctx SpecContext, identifier string) device.Key {
 		return labjackSvc.Devices.NewWriter(tx).Create(ctx, &d)
 	})).To(Succeed())
 	return d.Key
+}
+
+func createServer(ctx SpecContext) server.Key {
+	GinkgoHelper()
+	s := server.Server{
+		Rack: racks.EmbeddedKey,
+		Name: uuid.New().String(),
+		Connection: server.Connection{Variant: server.TCPConnection{
+			Timeout: telem.Second,
+			Address: net.Address{Host: "localhost"},
+			UnitID:  1,
+		}},
+	}
+	s.RequestPolicy.SetDefaults()
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return modbusSvc.Servers.NewWriter(tx).Create(ctx, &s)
+	})).To(Succeed())
+	return s.Key
 }
 
 // newIdentifier returns a prefix of channel names that no other spec uses.
@@ -129,6 +151,32 @@ func readTask(dev device.Key, entries ...entry) task.Task {
 
 func writeTask(dev device.Key, entries ...entry) task.Task {
 	return newTask("labjack_write", dev, entries)
+}
+
+func labjackOutput(ctx SpecContext, held entry) task.Task {
+	GinkgoHelper()
+	return writeTask(createDevice(ctx, newIdentifier()), analog("a", "DAC0", held))
+}
+
+func niOutput(ctx SpecContext, held entry) task.Task {
+	GinkgoHelper()
+	module := nidevice.Device{
+		Rack:         racks.EmbeddedKey,
+		Name:         "Module " + uuid.New().String(),
+		ResourceName: newIdentifier(),
+		Model:        "USB-6001",
+		Identifier:   new(newIdentifier()),
+	}
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return niSvc.Devices.NewWriter(tx).Create(ctx, &module)
+	})).To(Succeed())
+	return task.Task{
+		Name: uuid.New().String(),
+		Type: "ni_analog_write",
+		Config: msgpack.EncodedJSON{"channels": []entry{merge(entry{
+			"key": "a", "type": "ao_voltage", "port": 0, "device": module.Key.String(),
+		}, held)}},
+	}
 }
 
 func newTask(taskType string, dev device.Key, entries []entry) task.Task {
@@ -302,11 +350,22 @@ var _ = Describe("Service", func() {
 			)
 			Expect(create(ctx, &t)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("config.channels.1.channel")),
+				MatchError(ContainSubstring("config.channels.1.name")),
 			))
 			Expect(countNamed(ctx, id+"_AIN0")).To(BeZero())
 			Expect(tasks.NewRetrieve().Where(task.MatchNames(t.Name)).Exists(ctx, db)).
 				To(BeFalse())
+		})
+
+		It("Should put a refused output name on its field", func(ctx SpecContext) {
+			t := writeTask(
+				createDevice(ctx, newIdentifier()),
+				digital("a", "DIO4", entry{"state_channel_name": "tank.level"}),
+			)
+			Expect(create(ctx, &t)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("config.channels.0.state_channel_name")),
+			))
 		})
 
 		It("Should refuse a new channel of a device with no identifier", func(
@@ -644,18 +703,34 @@ var _ = Describe("Service", func() {
 				))
 			})
 
-			It("Should allow a channel in two slots that are not exclusive", func(
+			It("Should refuse two enabled outputs on one command channel", func(
+				ctx SpecContext,
+			) {
+				ch := createChannel(ctx, channel.Channel{DataType: telem.Uint8T})
+				on := entry{"cmd_channel": ch.Key()}
+				t := writeTask(dev, digital("a", "DIO4", on), digital("b", "DIO5", on))
+				Expect(create(ctx, &t)).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("config.channels.0.cmd_channel")),
+					MatchError(ContainSubstring("config.channels.1.cmd_channel")),
+					MatchError(ContainSubstring(
+						"DIO4 and DIO5 both use channel "+ch.Name,
+					)),
+				))
+			})
+
+			It("Should allow one channel as a command and as a state", func(
 				ctx SpecContext,
 			) {
 				key := createChannel(ctx, channel.Channel{DataType: telem.Uint8T}).Key()
 				t := writeTask(
 					dev,
 					digital("a", "DIO4", entry{"cmd_channel": key}),
-					digital("b", "DIO5", entry{"cmd_channel": key}),
+					digital("b", "DIO5", entry{"state_channel": key}),
 				)
 				Expect(create(ctx, &t)).To(Succeed())
 				Expect(keyAt(t, "a", "cmd_channel")).To(Equal(key))
-				Expect(keyAt(t, "b", "cmd_channel")).To(Equal(key))
+				Expect(keyAt(t, "b", "state_channel")).To(Equal(key))
 			})
 		})
 
@@ -768,6 +843,32 @@ var _ = Describe("Service", func() {
 			})
 		})
 
+		DescribeTable("Should make the channel of decimals a float", func(
+			ctx SpecContext,
+			dataType telem.DataType,
+			virtual bool,
+			expected telem.DataType,
+		) {
+			held := createChannel(
+				ctx,
+				channel.Channel{DataType: dataType, Virtual: virtual},
+			)
+			t := readTask(dev, analog("a", "AIN0", entry{"channel": held.Key()}))
+			Expect(create(ctx, &t)).To(Succeed())
+			Expect(keyAt(t, "a", "channel")).To(Equal(held.Key()))
+			held.DataType = expected
+			Expect(retrieveChannel(ctx, held.Key())).To(Equal(held))
+			Expect(MustSucceed(apply(ctx, t.Key)).Config).To(Equal(t.Config))
+			Expect(retrieveChannel(ctx, held.Key())).To(Equal(held))
+		},
+			Entry("int16", telem.Int16T, false, telem.Float32T),
+			Entry("uint8", telem.Uint8T, false, telem.Float32T),
+			Entry("virtual int16", telem.Int16T, true, telem.Float32T),
+			Entry("virtual uint8", telem.Uint8T, true, telem.Float32T),
+			Entry("float64", telem.Float64T, false, telem.Float64T),
+			Entry("virtual float32", telem.Float32T, true, telem.Float32T),
+		)
+
 		DescribeTable("Should keep the virtual channel of a slot", func(
 			ctx SpecContext,
 			dataType telem.DataType,
@@ -809,14 +910,6 @@ var _ = Describe("Service", func() {
 			Entry(
 				"read",
 				telem.Float32T,
-				func(dev device.Key, held, _ channel.Key) task.Task {
-					return readTask(dev, analog("a", "AIN0", entry{"channel": held}))
-				},
-				[]string{"channel"},
-			),
-			Entry(
-				"analog read of digital values",
-				telem.Uint8T,
 				func(dev device.Key, held, _ channel.Key) task.Task {
 					return readTask(dev, analog("a", "AIN0", entry{"channel": held}))
 				},
@@ -888,6 +981,29 @@ var _ = Describe("Service", func() {
 			Entry("UUID, analog output", telem.UUIDT, analog("a", "DAC0")),
 			Entry("time, analog output", telem.TimestampT, analog("a", "DAC0")),
 			Entry("video, analog output", telem.VideoT, analog("a", "DAC0")),
+		)
+
+		DescribeTable("Should keep the number channels of an output that gets a scale",
+			func(
+				ctx SpecContext,
+				dataType telem.DataType,
+				build func(ctx SpecContext, held entry) task.Task,
+			) {
+				command := createChannel(ctx, channel.Channel{DataType: dataType})
+				state := createChannel(ctx, channel.Channel{DataType: dataType})
+				t := build(ctx, entry{
+					"cmd_channel": command.Key(), "state_channel": state.Key(),
+				})
+				Expect(create(ctx, &t)).To(Succeed())
+				volts := MustSucceed(scaletestutil.Create(ctx, db, scales, "V"))
+				MustSucceed(apply(ctx, t.Key, setAt(volts, "channels", "a", "scale")))
+				Expect(retrieveChannel(ctx, command.Key())).To(Equal(command))
+				Expect(retrieveChannel(ctx, state.Key())).To(Equal(state))
+			},
+			Entry("LabJack, int16", telem.Int16T, labjackOutput),
+			Entry("LabJack, uint8", telem.Uint8T, labjackOutput),
+			Entry("NI, int16", telem.Int16T, niOutput),
+			Entry("NI, uint8", telem.Uint8T, niOutput),
 		)
 
 		It("Should offer boolean channels for a digital output only", func(
@@ -1081,14 +1197,36 @@ var _ = Describe("Service", func() {
 				To(BeTrue())
 		})
 
+		// register returns a task that reads whole numbers from a register.
+		register := func(ctx SpecContext, input, raw channel.Key) task.Task {
+			GinkgoHelper()
+			return newTask("modbus_read", createServer(ctx), []entry{{
+				"key": "a", "type": "holding_register", "data_type": "int16",
+				"channel": input, "raw": entry{"channel": raw},
+			}})
+		}
+
 		It("Should save the readings of an integer channel with their fraction", func(
 			ctx SpecContext,
 		) {
-			t := deploy(ctx, createChannel(ctx, channel.Channel{
-				DataType: telem.Int16T,
-			}))
+			input := createChannel(ctx, channel.Channel{DataType: telem.Int16T})
+			t := register(ctx, input.Key(), 0)
+			Expect(create(ctx, &t)).To(Succeed())
+			Expect(retrieveChannel(ctx, input.Key())).To(Equal(input))
 			Expect(retrieveChannel(ctx, keyAt(t, "a", "raw", "channel")).DataType).
 				To(Equal(telem.Float64T))
+		})
+
+		It("Should make the raw channel of decimals a float", func(ctx SpecContext) {
+			integer := channel.Channel{DataType: telem.Int16T}
+			input, raw := createChannel(ctx, integer), createChannel(ctx, integer)
+			t := readTask(dev, analog("a", "AIN0", entry{
+				"channel": input.Key(), "raw": entry{"channel": raw.Key()},
+			}))
+			Expect(create(ctx, &t)).To(Succeed())
+			Expect(keyAt(t, "a", "raw", "channel")).To(Equal(raw.Key()))
+			raw.DataType = telem.Float32T
+			Expect(retrieveChannel(ctx, raw.Key())).To(Equal(raw))
 		})
 
 		DescribeTable("Should keep a raw channel of the type of its input", func(
@@ -1097,9 +1235,7 @@ var _ = Describe("Service", func() {
 		) {
 			integer := channel.Channel{DataType: telem.Int16T, Virtual: virtual}
 			input, raw := createChannel(ctx, integer), createChannel(ctx, integer)
-			t := readTask(dev, analog("a", "AIN0", entry{
-				"channel": input.Key(), "raw": entry{"channel": raw.Key()},
-			}))
+			t := register(ctx, input.Key(), raw.Key())
 			Expect(create(ctx, &t)).To(Succeed())
 			Expect(keyAt(t, "a", "raw", "channel")).To(Equal(raw.Key()))
 			Expect(retrieveChannel(ctx, raw.Key())).To(Equal(raw))
@@ -1146,6 +1282,32 @@ var _ = Describe("Service", func() {
 			Expect(made.Project).To(Equal(p))
 			Expect(retrieveChannel(ctx, kept.Key())).To(Equal(kept))
 		})
+
+		It(
+			"Should number only a name that its own folder holds",
+			func(ctx SpecContext) {
+				id := newIdentifier()
+				dev := createDevice(ctx, id)
+				ours, theirs := createProject(ctx), createProject(ctx)
+				ourFolder, theirFolder := createFolder(
+					ctx,
+					ours,
+				), createFolder(
+					ctx,
+					theirs,
+				)
+				nameIn := func(p *project.Key, folder *group.Key) string {
+					GinkgoHelper()
+					t := readTask(dev, analog("a", "AIN0"))
+					t.Project, t.ChannelGroup = p, folder
+					Expect(create(ctx, &t)).To(Succeed())
+					return retrieveChannel(ctx, keyAt(t, "a", "channel")).Name
+				}
+				Expect(nameIn(ours, ourFolder)).To(Equal(id + "_AIN0"))
+				Expect(nameIn(theirs, theirFolder)).To(Equal(id + "_AIN0"))
+				Expect(nameIn(ours, ourFolder)).To(Equal(id + "_AIN0_2"))
+			},
+		)
 
 		It("Should allow a Core-wide folder for a task in a project", func(
 			ctx SpecContext,

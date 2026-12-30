@@ -833,13 +833,24 @@ inline x::errors::Error apply(
     );
 }
 
+/// @returns the physical channel of an analog output on its device, such as "ao0".
+inline std::string location(const ::synnax::ni::BaseAOChannel &ch) {
+    return "ao" + std::to_string(ch.port);
+}
+
+/// @returns the physical channel of a digital output on its device, such as
+/// "port0/line3".
+inline std::string location(const ::synnax::ni::DOChannel &ch) {
+    return "port" + std::to_string(ch.port) + "/line" + std::to_string(ch.line);
+}
+
 inline x::errors::Error apply(
     const ::synnax::ni::AOCurrentChannel &ch,
     const ApplyContext &ctx,
     const std::shared_ptr<daqmx::SugaredAPI> &dmx,
     TaskHandle task_handle
 ) {
-    const auto loc = ctx.dev_loc + "/ao" + std::to_string(ch.port);
+    const auto loc = ctx.dev_loc + "/" + location(ch);
     const auto max_val = ch.range.upper;
     const auto min_val = ch.range.lower;
     return dmx->CreateAOCurrentChan(
@@ -859,7 +870,7 @@ inline x::errors::Error apply(
     const std::shared_ptr<daqmx::SugaredAPI> &dmx,
     TaskHandle task_handle
 ) {
-    const auto loc = ctx.dev_loc + "/ao" + std::to_string(ch.port);
+    const auto loc = ctx.dev_loc + "/" + location(ch);
     const auto amplitude = ch.amplitude;
     const auto frequency = ch.frequency;
     const auto offset = ch.offset;
@@ -881,7 +892,7 @@ inline x::errors::Error apply(
     const std::shared_ptr<daqmx::SugaredAPI> &dmx,
     TaskHandle task_handle
 ) {
-    const auto loc = ctx.dev_loc + "/ao" + std::to_string(ch.port);
+    const auto loc = ctx.dev_loc + "/" + location(ch);
     const auto max_val = ch.range.upper;
     const auto min_val = ch.range.lower;
     return dmx->CreateAOVoltageChan(
@@ -1283,8 +1294,7 @@ inline x::errors::Error apply(
     const std::shared_ptr<daqmx::SugaredAPI> &dmx,
     TaskHandle task_handle
 ) {
-    const auto loc = ctx.dev_loc + "/port" + std::to_string(ch.port) + "/line" +
-                     std::to_string(ch.line);
+    const auto loc = ctx.dev_loc + "/" + location(ch);
     return dmx->CreateDOChan(
         task_handle,
         loc.c_str(),
@@ -1466,6 +1476,14 @@ struct Output {
     [[nodiscard]] bool has(const std::string &field) const {
         return visit_leaf(
             [&](const auto &cfg) { return has_field(cfg, field); },
+            this->channel
+        );
+    }
+
+    /// @returns the physical channel of the output on its device, such as "ao0".
+    [[nodiscard]] std::string port_name() const {
+        return visit_leaf(
+            [](const auto &cfg) { return channel::location(cfg); },
             this->channel
         );
     }

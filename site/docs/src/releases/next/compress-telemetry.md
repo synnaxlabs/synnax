@@ -9,6 +9,8 @@ The Core now compresses stored telemetry in the background. In our tests, a nois
 almost none. There is nothing to set up. Each sample reads back exactly as it was
 written, and live writes do not wait for the compression. To plan a disk, see
 [calculate your disk space](/reference/enterprise/requirements#calculate-your-disk-space).
+To slow this work on a hard disk that spins, or to turn it off, see
+[`--background-disk-rate` and `--no-compression`](/reference/enterprise/cli-reference#start).
 
 The Core compresses telemetry from before 0.63 once no backup from before 0.63 is left.
 To start earlier, see

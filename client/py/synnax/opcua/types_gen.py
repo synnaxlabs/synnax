@@ -30,7 +30,9 @@ class BaseChannel(BaseModel):
         disabled: Is true when the channel is excluded from the task.
         node_id: Is the OPC UA node ID the channel is bound to.
         node_name: Is the browse name of the OPC UA node.
-        data_type: Is the data type of the Synnax channel.
+        data_type: Is the data type of the values of the node. Absent takes the type of
+            the channel that the entry holds, or float32 for a new channel. With a
+            scale, a new channel is a float64.
     """
 
     key: str = Field(default_factory=lambda: str(uuid4()))
@@ -38,7 +40,7 @@ class BaseChannel(BaseModel):
     disabled: bool = False
     node_id: str = ""
     node_name: str = ""
-    data_type: telem.DataType = telem.DataType("float32")
+    data_type: telem.DataType | None = None
 
     @_override
     def __hash__(self) -> int:

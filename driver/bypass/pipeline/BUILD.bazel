@@ -133,6 +133,7 @@ cc_test(
         "//driver/task",
         "//freighter/cpp:freighter",
         "//x/cpp/defer",
+        "//x/cpp/sync",
         "//x/cpp/testutil",
         "//x/cpp/uuid",
         "@googletest//:gtest_main",

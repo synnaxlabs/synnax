@@ -81,7 +81,7 @@ const validateNegativeChannel = ({
 
 const deployReadChannelZ = z.discriminatedUnion("type", [
   labjack.analogReadChannelZ
-    .extend({ range: z.number().positive().default(10), port: deployAIPortZ })
+    .extend({ port: deployAIPortZ })
     .check(validateNegativeChannel),
   labjack.digitalReadChannelZ.extend({ port: deployDigitalPortZ }),
   labjack.thermocoupleReadChannelZ
