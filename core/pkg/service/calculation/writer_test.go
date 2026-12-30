@@ -792,6 +792,22 @@ var _ = Describe("Writer", func() {
 			Expect(err).To(MatchError(ContainSubstring("incompatible dimensions")))
 		})
 
+		It(
+			"Should refuse at the expression a result that does not convert to the unit "+
+				"of the output",
+			func(ctx SpecContext) {
+				label(ctx, in, "", "K", nil)
+				out := createVirtual(ctx, "out")
+				label(ctx, out, "", "bar", nil)
+				err := create(ctx, &calculation.Calculation{
+					Output: out.Key(), Expression: "return in * 2.0",
+				})
+				Expect(err).To(MatchError(ContainSubstring("cannot write K to")))
+				Expect(MustBeOK(errors.AsType[validate.PathError](err)).Path).
+					To(Equal([]string{"expression"}))
+			},
+		)
+
 		It("Should ignore the first unit of a channel that it read before", func(
 			ctx SpecContext,
 		) {

@@ -1052,8 +1052,7 @@ func (s *Service) checkedModuleKey(
 
 // programChannels returns the channels of each node, function, declared stage and
 // sequence, and top-level name for a channel of program. For a graph, only its
-// functions
-// and declarations count: the node configs reference their own channels.
+// functions and declarations count: the node configs reference their own channels.
 func programChannels(program ir.IR, graph bool) []types.Channels {
 	// A body or a name for a channel that no line uses has no node, so its symbol holds
 	// its channels.
