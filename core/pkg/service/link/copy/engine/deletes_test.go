@@ -59,6 +59,7 @@ var _ = Describe("Deletes", func() {
 		Expect(d.AddKept(2, early, 4)).To(BeTrue())
 		Expect(d.Add(1, early, 5)).To(BeTrue())
 		Expect(d.AddKept(3, early, 1)).To(BeFalse())
+		Expect(d.Count()).To(Equal(uint64(1)))
 		Expect(d.All()).To(Equal([]engine.Delete{
 			{Channels: channel.Keys{1, 2}, TimeRange: early, Kept: true},
 			{Channels: channel.Keys{1}, TimeRange: early},

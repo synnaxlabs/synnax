@@ -156,7 +156,9 @@ func (d *Deletes) add(
 		own.count++
 	}
 	d.byChannel[key] = own
-	d.count++
+	if !kept {
+		d.count++
+	}
 	d.signal()
 	return true
 }

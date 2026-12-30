@@ -424,11 +424,11 @@ func loseInSync(
 	MustSucceed(w.Write(secondsFrame(w, keys, 5, 6)))
 	s.arrive(ctx, to, keys, 1, 5, 6)
 	var segments []string
-	for _, dir := range MustSucceed(fs.List("cesium")) {
+	for _, dir := range MustSucceed(fs.List("data/cesium")) {
 		if !dir.IsDir() {
 			continue
 		}
-		for _, info := range MustSucceed(fs.List("cesium/" + dir.Name())) {
+		for _, info := range MustSucceed(fs.List("data/cesium/" + dir.Name())) {
 			if strings.HasSuffix(info.Name(), ".seg") {
 				segments = append(segments, dir.Name()+"/"+info.Name())
 			}
