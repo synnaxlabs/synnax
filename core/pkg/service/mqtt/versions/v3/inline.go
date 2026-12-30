@@ -64,7 +64,7 @@ func ResolveReadConfig(
 	)
 	for i, e := range staged {
 		paths[i] = "entries." + strconv.Itoa(int(e.At))
-		msg, read := icdv0.LiftMessage(
+		msg, read, off := icdv0.LiftMessage(
 			lo.Map(e.Fields, toInline),
 			e.Index,
 			found,
@@ -73,7 +73,7 @@ func ResolveReadConfig(
 		)
 		msg.Name = icdv0.UniqueName(names, lo.CoalesceOrEmpty(e.Topic, "Untitled"))
 		old.Messages[i] = msg
-		lifted, err := icd.LiftReadMessage(ctx, read, found)
+		lifted, err := icd.LiftReadMessage(ctx, read, off, found)
 		if err != nil {
 			return icd.ICD{}, false, err
 		}

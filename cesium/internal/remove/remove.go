@@ -175,14 +175,14 @@ func logIntents(e *store.Engine, d *state.Delete) ([]channel.Key, error) {
 	return d.EndedClocks, nil
 }
 
-// RemoveDeleted removes the files of each key with a live delete intent that no open
-// writer claims. The close of a writer asks for it again. A clock goes only once no
-// other key stores a segment on it and no channel names it as its index, so it keeps
-// its intent until then. A key whose removal failed waits for its next delete or the
-// next Open. RemoveDeleted returns when ctx ends.
+// RemoveDeleted removes the files of each key in Keys.Deleting with a live delete
+// intent that no open writer claims. The close of a writer asks for it again. A clock
+// goes only once no other key stores a segment on it and no channel names it as its
+// index, so it keeps its intent until then. A key whose removal failed waits for its
+// next delete or the next Open. RemoveDeleted returns when ctx ends.
 func RemoveDeleted(ctx context.Context, e *store.Engine) {
-	idle, failed := e.Keys.Removals()
-	if idle {
+	deleting, failed := e.Keys.Removals()
+	if len(deleting) == 0 {
 		return
 	}
 	// A key with a live intent gains no writer claim, as OpenWriter refuses it. A
@@ -195,7 +195,11 @@ func RemoveDeleted(ctx context.Context, e *store.Engine) {
 		))
 		return
 	}
-	pending := set.New(snapshot.Intents...).Difference(failed)
+	// A range delete marks the clocks that it ends once their intents are durable, so
+	// a key whose intent is not marked yet waits for the pass that the mark asks for.
+	pending := set.New(lo.Filter(snapshot.Intents, func(key channel.Key, _ int) bool {
+		return deleting.Contains(key)
+	})...).Difference(failed)
 	users := store.SnapshotClockUsers(snapshot)
 	kills := lo.GroupBy(
 		snapshot.Kills,

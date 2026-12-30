@@ -19,6 +19,7 @@ import (
 
 	"github.com/synnaxlabs/gorp/migrate"
 	v10 "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/v10"
+	text "github.com/synnaxlabs/synnax/pkg/service/text/versions/v0"
 	xmath "github.com/synnaxlabs/x/math"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 )
@@ -39,6 +40,17 @@ func MigrateLinePlot(ctx context.Context, old v10.LinePlot) (LinePlot, error) {
 	lp.Ranges = UniqueRanges(lp.Ranges)
 	lp.Lines = ReconcileLines(lp.Key, lp.Channels, lp.Lines)
 	return lp, nil
+}
+
+// MigrateTitle migrates old to v11. The title keeps the size and the weight that its
+// level gave it.
+func MigrateTitle(ctx context.Context, old v10.Title) (Title, error) {
+	t, err := autoMigrateTitle(ctx, old)
+	if err != nil {
+		return Title{}, err
+	}
+	t.TextStyle = text.FromPageLevel(old.Level)
+	return t, nil
 }
 
 // MigrateChannels migrates old to v11. An x1 channel of 0 becomes absent.
@@ -65,13 +77,15 @@ func MigrateRule(ctx context.Context, old v10.Rule) (Rule, error) {
 
 // MigrateAxes migrates old to v11. The x1 axis plots against values when its tick
 // type is linear, and against absolute time otherwise. The Core fixes a kind that
-// does not match the x1 channel when it opens the line plot service. A tick spacing
-// below the least of its axis rises to that least.
+// does not match the x1 channel when it opens the line plot service. Each label keeps
+// the size and the weight that its level gave it. A tick spacing below the least of its
+// axis rises to that least.
 func MigrateAxes(_ context.Context, old v10.Axes) (Axes, error) {
 	var a Axes
 	a.SetDefaults()
 	x := old.X1
-	a.X1.Label, a.X1.LabelDirection, a.X1.LabelLevel = x.Label, x.LabelDirection, x.LabelLevel
+	a.X1.Label, a.X1.LabelDirection = x.Label, x.LabelDirection
+	a.X1.LabelStyle = text.FromPageLevel(x.LabelLevel)
 	a.X1.TickSpacing = migrateTickSpacing(x.TickSpacing, 50)
 	a.X1.Bounds, a.X1.ManualBounds = migrateBounds(x)
 	if x.Type != nil && *x.Type == v10.TickTypeLinear {
@@ -82,7 +96,8 @@ func MigrateAxes(_ context.Context, old v10.Axes) (Axes, error) {
 		from v10.Axis
 	}{{&a.Y1, old.Y1}, {&a.Y2, old.Y2}, {&a.Y3, old.Y3}, {&a.Y4, old.Y4}} {
 		f := y.from
-		y.to.Label, y.to.LabelDirection, y.to.LabelLevel = f.Label, f.LabelDirection, f.LabelLevel
+		y.to.Label, y.to.LabelDirection = f.Label, f.LabelDirection
+		y.to.LabelStyle = text.FromPageLevel(f.LabelLevel)
 		y.to.TickSpacing = migrateTickSpacing(f.TickSpacing, 15)
 		y.to.Bounds, y.to.ManualBounds = migrateBounds(f)
 	}

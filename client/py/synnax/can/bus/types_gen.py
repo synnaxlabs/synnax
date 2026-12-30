@@ -16,12 +16,7 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from synnax import (
-    channel as channel_,
-    project as project_,
-    rack as rack_,
-    status as status_,
-)
+from synnax import project as project_, rack as rack_, status as status_
 from synnax.resource import ID
 from x import filter
 from x.filter import shorthand
@@ -73,29 +68,6 @@ class FD(BaseModel):
     """
 
     data_bitrate: int = Field(default=2000000, gt=0, le=4294967295)
-
-
-class ReadChannels(BaseModel):
-    """Holds the channels that a deploy made for one message.
-
-    Attributes:
-        channels: Maps the pointer of each JSON field, and the key of each other field,
-            to the channel that holds it.
-    """
-
-    channels: dict[str, Annotated[channel_.Key, Field(ge=0, le=4294967295)]] = Field(
-        default_factory=dict
-    )
-
-
-class WriteChannel(BaseModel):
-    """Holds the command channel that a deploy made for one bound field.
-
-    Attributes:
-        channel: Is the command channel of the bound field.
-    """
-
-    channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
 
 
 class Order(BaseModel):
@@ -276,12 +248,6 @@ class Bus(BaseModel):
         fd: Configures CAN FD. Absent when the bus carries only classic frames.
         listen_only: Is true when the Driver never sends or acknowledges a frame on the
             bus. Only read tasks that send no requests can use the bus.
-        reads: Holds the channels that deploying read tasks made for each message, keyed
-            by the key of the read entry and the key of the message joined as
-            <entry>#<message>. The next deploy reuses them.
-        writes: Holds the command channel that deploying write tasks made for each bound
-            field, keyed by the key of the write target and the key of the field joined
-            as <target>#<field>. The next deploy reuses them.
         status: Is the current status of the bus.
         project: Is the project that holds the bus. Absent when the bus is global.
     """
@@ -293,8 +259,6 @@ class Bus(BaseModel):
     bitrate: int = Field(default=500000, gt=0, le=4294967295)
     fd: FD | None = None
     listen_only: bool = False
-    reads: dict[str, ReadChannels] = Field(default_factory=dict)
-    writes: dict[str, WriteChannel] = Field(default_factory=dict)
     status: Status | None = None
     project: project_.Key | None = None
 

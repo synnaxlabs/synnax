@@ -303,7 +303,7 @@ describe("OPCUA.Server.useConnectModal", () => {
     });
     fireEvent.click(await screen.findByText("User name"));
     fireEvent.click(await findDialogTriggerByText("No secret"));
-    fireEvent.click(await screen.findByText("New secret"));
+    fireEvent.click(await screen.findByText("Create secret"));
     const input = await screen.findByLabelText("Secret name");
     expect(input).toHaveProperty("value", "OPC UA server password");
   });
@@ -316,7 +316,7 @@ describe("OPCUA.Server.useConnectModal", () => {
     fireEvent.click(await screen.findByText("Sign"));
     fireEvent.click(await screen.findByText("Saved certificate"));
     fireEvent.click(await findDialogTriggerByText("Select a certificate"));
-    fireEvent.click(await screen.findByText("New certificate"));
+    fireEvent.click(await screen.findByText("Create certificate"));
     const input = await screen.findByLabelText("Certificate name");
     expect(input).toHaveProperty("value", "OPC UA server client certificate");
   });

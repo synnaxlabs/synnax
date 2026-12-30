@@ -15,7 +15,6 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
-import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { color as xcolor, uuid } from "@synnaxlabs/x";
@@ -187,13 +186,10 @@ const CreateView = ({ palette: initialPalette }: CreateViewProps): ReactElement 
             triggerProps={{ size: "small" }}
             grow
             footer={
-              <>
-                <Menu.Divider />
-                <Select.Item<group.Key> itemKey={NO_PALETTE} textValue="No palette">
-                  <Icon.None />
-                  No palette
-                </Select.Item>
-              </>
+              <Select.Item<group.Key> itemKey={NO_PALETTE} textValue="No palette">
+                <Icon.None />
+                No palette
+              </Select.Item>
             }
           >
             {palettes.map(({ key, name }) => (
@@ -235,7 +231,7 @@ const Add = (): ReactElement => {
       tooltip="Create color"
       aria-label={`Create a color in ${palette.name}`}
       onClick={(e) =>
-        open("New color", <CreateView palette={palette.key} />, e.currentTarget)
+        open("Create color", <CreateView palette={palette.key} />, e.currentTarget)
       }
     >
       <Icon.Add />
@@ -269,7 +265,7 @@ export const SaveToLibrary = (): ReactElement => {
   return (
     <Button.CreateListItem
       size="small"
-      onClick={(e) => open("New color", <CreateView />, e.currentTarget)}
+      onClick={(e) => open("Create color", <CreateView />, e.currentTarget)}
     >
       Save to library
     </Button.CreateListItem>

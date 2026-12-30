@@ -124,6 +124,15 @@ class TestNIDeviceClient:
         with pytest.raises(sy.NotFoundError):
             client.ni.devices.retrieve(dev.key)
 
+    def test_replace(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should move the hardware of a device into another and delete the first."""
+        old, new = _create_device(client, rack), _create_device(client, rack)
+        client.ni.devices.replace(old.key, new.key)
+        got = client.ni.devices.retrieve(old.key)
+        assert (got.name, got.resource_name) == (old.name, new.resource_name)
+        with pytest.raises(sy.NotFoundError):
+            client.ni.devices.retrieve(new.key)
+
     def test_dispatch_identity(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should set an identity field and keep the name."""
         dev = _create_device(client, rack)
