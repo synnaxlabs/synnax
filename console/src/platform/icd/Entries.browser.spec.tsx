@@ -925,11 +925,10 @@ describe("ICD.Entries", () => {
       );
     });
 
-    it("should show the error of a rate only on hover", async () => {
+    it("should show the error of a rate under it", async () => {
       await renderEntry();
       await typeText(/^Add request bytes/, "01");
       const rate = await typeText(/^Request 1 rate/, "0");
-      await waitFor(() => expect(rate.getAttribute("aria-invalid")).toBe("true"));
       expect(screen.queryByText(RATE_ERROR)).toBeNull();
       await expectRefused(rate, "0", RATE_ERROR);
     });

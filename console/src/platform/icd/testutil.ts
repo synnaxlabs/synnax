@@ -16,7 +16,6 @@ import { type payload, uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, onTestFinished, vi } from "vitest";
-import { userEvent } from "vitest/browser";
 
 import { Session } from "@/session";
 import { documentIn } from "@/session/window/testutil";
@@ -190,7 +189,7 @@ export const typeText = async (
   return input;
 };
 
-/** Waits for input to refuse text, then checks that a hover shows error. */
+/** Waits for input to refuse text, then checks that error shows. */
 export const expectRefused = async (
   input: HTMLInputElement,
   text: string,
@@ -198,7 +197,6 @@ export const expectRefused = async (
 ): Promise<void> => {
   await waitFor(() => expect(input.getAttribute("aria-invalid")).toBe("true"));
   expect(input.value).toBe(text);
-  await userEvent.hover(input);
   await screen.findByText(error);
 };
 

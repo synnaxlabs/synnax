@@ -9,7 +9,7 @@
 
 import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
-import type { Status } from "@synnaxlabs/lyra/status";
+import { Status } from "@synnaxlabs/lyra/status";
 import type { deep } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
@@ -29,6 +29,8 @@ export interface FormattedInputProps<V> {
   label: string;
   /** Whether the label shows above the input. A hidden label names the input. */
   showLabel?: boolean;
+  /** Whether the space of the error shows while there is none. */
+  padHelpText?: boolean;
   /** The value, or undefined for none. */
   value?: V;
   /** Called with a value that the text parses to, or undefined when it is cleared. */
@@ -47,14 +49,14 @@ export interface FormattedInputProps<V> {
 }
 
 /**
- * A text input for a value the user writes in a format, such as a hexadecimal ID, in a
- * row of fields. The text commits on blur or Enter. Text that does not parse stays in
- * the input with its error until the next edit, and the value stays as it was. The
- * input shows an error, and hover shows its message.
+ * A text input for a value the user writes in a format, such as a hexadecimal ID. The
+ * text commits on blur or Enter. Text that does not parse stays in the input, with its
+ * error under it, until the next edit, and the value stays as it was.
  */
 export const FormattedInput = <V,>({
   label,
   showLabel = true,
+  padHelpText = true,
   value,
   onChange,
   placeholder,
@@ -73,13 +75,14 @@ export const FormattedInput = <V,>({
     if ("error" in parsed) setRefused({ text, error: parsed.error });
     else onChange(parsed.value);
   };
+  const variant = refused == null ? status?.variant : "error";
   return (
     <Input.Item
       label={label}
       showLabel={showLabel}
-      showHelpText={false}
+      padHelpText={padHelpText}
       helpText={refused?.error ?? status?.message}
-      status={refused == null ? status?.variant : "error"}
+      status={variant}
     >
       <Input.Text
         aria-label={showLabel ? undefined : label}
@@ -92,6 +95,7 @@ export const FormattedInput = <V,>({
         endContent={unit}
         onlyChangeOnBlur
         preview={preview}
+        status={Status.removeVariants(variant, "success")}
       />
     </Input.Item>
   );

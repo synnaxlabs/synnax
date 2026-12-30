@@ -9,6 +9,12 @@
  * included in the file licenses/APL.txt.
  */
 
+/* An error grows a row down from its fields, so a small button centers on the line of
+   the fields, not on the row. */
+.console-request__row > .lyra--height-small {
+    margin-block: calc((var(--pluto-height-medium) - var(--pluto-height-small)) / 2);
+}
+
 /* A rate ends its row, so the rates of all requests line up. */
 .console-request__rate {
     flex: none;
