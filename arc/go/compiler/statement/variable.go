@@ -244,26 +244,34 @@ func compileCompoundValue(
 		right, err := expression.CompileOperand(
 			ctx, op, target, expr, expression.Compile,
 		)
-		if err != nil || right.Calculation.Kind != elem.Kind {
-			return right.Type, right.Calculation, err
+		if err != nil {
+			return types.Type{}, types.Type{}, err
+		}
+		if right.Calculation.Kind != elem.Kind {
+			return right.Type, right.Calculation, nil
 		}
 		exprType, elem.Unit = right.Type, right.Type.Unwrap().Unit
 	} else {
 		if op == "%" && target.Kind != types.KindSeries {
-			var ok bool
-			if calc, ok, err = expression.CompileRemainder(
-				ctx, target, expr,
-			); ok || err != nil {
-				return elem, calc, err
+			calc, ok, err := expression.CompileRemainder(ctx, target, expr)
+			if err != nil {
+				return types.Type{}, types.Type{}, err
+			}
+			if ok {
+				return elem, calc, nil
 			}
 		}
 		exprType, err = expression.Compile(ctx.Child(expr).WithHint(elem))
+		if err != nil {
+			return types.Type{}, types.Type{}, err
+		}
 	}
-	if err != nil || exprType.Kind == types.KindSeries ||
-		types.Equal(elem, exprType) {
-		return exprType, elem, err
+	if exprType.Kind != types.KindSeries && !types.Equal(elem, exprType) {
+		if err = expression.EmitCast(ctx, exprType, elem); err != nil {
+			return types.Type{}, types.Type{}, err
+		}
 	}
-	return exprType, elem, expression.EmitCast(ctx, exprType, elem)
+	return exprType, elem, nil
 }
 
 // compileIndexedCompoundAssignment handles indexed compound assignment statements

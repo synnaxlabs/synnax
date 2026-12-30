@@ -132,10 +132,13 @@ var _ = Describe("Unit literals in arithmetic", func() {
 			"a % b", 3000),
 		Entry("a remainder by a large unit", "a i32 d := 2000000000\nb i32 ns := 7",
 			"b % a", 7),
-		Entry("a compound quotient", "a i32 min := 100000\nb i32 ms := 7\nb /= a",
-			"b", 0),
+		Entry("a compound quotient", "a i8 min := 3\nb i8 s := 100\nb /= a", "b", 0),
 		Entry("a compound remainder", "a i8 min := 3\nb i8 s := 100\nb %= a",
 			"b", 100),
+		Entry("a compound quotient of an element",
+			"a i8 min := 3\nb series i8 s := [100]\nb[0] /= a", "b[0]", 0),
+		Entry("a compound remainder of an element",
+			"a i8 min := 3\nb series i8 s := [100]\nb[0] %= a", "b[0]", 100),
 		Entry("a sum that wraps", "a i8 min := 3\nb i8 s := 1", "a + b", -75),
 	)
 
