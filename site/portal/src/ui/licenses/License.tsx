@@ -161,18 +161,12 @@ export const License = ({
       {mailFailed && (
         <Status.Summary
           variant="error"
-          className="portal-error"
           level="small"
           message={`"${label}" is ${changed}, but the email about it failed.`}
         />
       )}
       {rename.error != null && (
-        <Status.Summary
-          variant="error"
-          className="portal-error"
-          level="small"
-          message={rename.error}
-        />
+        <Status.Summary variant="error" level="small" message={rename.error} />
       )}
       <LicenseFacts license={lic} held={held.length} clock={clock} />
       <Section title="Machines">

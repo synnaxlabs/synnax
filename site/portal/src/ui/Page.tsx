@@ -89,12 +89,7 @@ export const Page = ({
         )}
       </Flex.Box>
       {error != null ? (
-        <Status.Summary
-          variant="error"
-          className="portal-error"
-          level="p"
-          message={error}
-        />
+        <Status.Summary variant="error" level="p" message={error} />
       ) : (
         children
       )}

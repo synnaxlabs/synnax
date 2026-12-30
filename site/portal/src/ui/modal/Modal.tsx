@@ -178,7 +178,6 @@ export const Confirm = ({
         <Button.Button
           variant="filled"
           status={action.loading ? "loading" : "error"}
-          className={action.loading ? undefined : "portal-confirm"}
           onClick={action.run}
           onClickDelay={delay}
         >

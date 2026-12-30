@@ -65,12 +65,7 @@ export const StaffActions = ({
   return (
     <>
       {error != null && (
-        <Status.Summary
-          variant="error"
-          className="portal-error"
-          level="small"
-          message={error}
-        />
+        <Status.Summary variant="error" level="small" message={error} />
       )}
       {lic.revokedAt != null && enterprise && (
         <Button.Button
@@ -100,12 +95,7 @@ export const StaffActions = ({
           name={`${lic.label}.Revoke`}
           icon={<Icon.Disable />}
           trigger={
-            <Dialog.Trigger
-              variant="outlined"
-              status="error"
-              className="portal-error"
-              hideCaret
-            >
+            <Dialog.Trigger variant="outlined" status="error" hideCaret>
               <Icon.Disable />
               Revoke
             </Dialog.Trigger>
@@ -130,12 +120,7 @@ export const StaffActions = ({
         name={`${lic.label}.Delete`}
         icon={<Icon.Delete />}
         trigger={
-          <Dialog.Trigger
-            variant="outlined"
-            status="error"
-            className="portal-error"
-            hideCaret
-          >
+          <Dialog.Trigger variant="outlined" status="error" hideCaret>
             <Icon.Delete />
             Delete
           </Dialog.Trigger>

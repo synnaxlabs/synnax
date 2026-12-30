@@ -200,12 +200,7 @@ const BanDialog = ({ account, reload }: BanProps): ReactElement => (
     name={`${account.name}.Ban`}
     icon={<Icon.Disable />}
     trigger={
-      <Dialog.Trigger
-        variant="outlined"
-        status="error"
-        className="portal-error"
-        hideCaret
-      >
+      <Dialog.Trigger variant="outlined" status="error" hideCaret>
         <Icon.Disable />
         Ban
       </Dialog.Trigger>
@@ -235,12 +230,7 @@ const UnbanButton = ({ account, reload }: BanProps): ReactElement => {
   return (
     <>
       {unban.error != null && (
-        <Status.Summary
-          variant="error"
-          className="portal-error"
-          level="small"
-          message={unban.error}
-        />
+        <Status.Summary variant="error" level="small" message={unban.error} />
       )}
       <Button.Button
         variant="outlined"
@@ -260,12 +250,7 @@ const DeleteDialog = ({ account }: { account: Account }): ReactElement => (
     name={`${account.name}.Delete`}
     icon={<Icon.Delete />}
     trigger={
-      <Dialog.Trigger
-        variant="outlined"
-        status="error"
-        className="portal-error"
-        hideCaret
-      >
+      <Dialog.Trigger variant="outlined" status="error" hideCaret>
         <Icon.Delete />
         Delete
       </Dialog.Trigger>

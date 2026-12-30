@@ -33,11 +33,11 @@ describe("Modal.Confirm", () => {
       </Modal.Frame>,
     );
     const button = screen.getByRole("button", { name: "Revoke" });
-    expect(button.className).toContain("portal-confirm");
+    expect(button.className).toContain("lyra--status-error");
     fireEvent.click(button);
-    await waitFor(() => expect(button.className).not.toContain("portal-confirm"));
+    await waitFor(() => expect(button.className).not.toContain("lyra--status-error"));
     run.reject(new Error("Clerk is down"));
     expect(await screen.findByText("Clerk is down")).toBeTruthy();
-    expect(button.className).toContain("portal-confirm");
+    expect(button.className).toContain("lyra--status-error");
   });
 });

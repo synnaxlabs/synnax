@@ -154,13 +154,7 @@ const Join = ({
       footer={
         <Text.Text level="small" color={9}>
           Logged in as {viewer.email}.{" "}
-          <Text.Text
-            el="button"
-            level="small"
-            variant="link"
-            className="portal-link"
-            onClick={logOut}
-          >
+          <Text.Text el="button" level="small" variant="link" onClick={logOut}>
             Log out
           </Text.Text>
         </Text.Text>

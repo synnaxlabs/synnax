@@ -193,7 +193,7 @@ describe("Admin.User", () => {
       renderUser(personalOf(null, NOW));
       fireEvent.click(screen.getByRole("button", { name: /Unban/ }));
       expect((await screen.findByText("Clerk is down")).className).toContain(
-        "portal-error",
+        "lyra--status-error",
       );
     });
   });

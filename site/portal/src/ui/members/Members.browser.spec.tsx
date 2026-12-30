@@ -77,15 +77,17 @@ describe("Members", () => {
   });
 
   it("should mark only an expired invitation as an error", () => {
-    expect(screen.getByText("Expired").className).toContain("portal-error");
-    expect(screen.getByText("2026-10-01").className).not.toContain("portal-error");
+    expect(screen.getByText("Expired").className).toContain("lyra--status-error");
+    expect(screen.getByText("2026-10-01").className).not.toContain(
+      "lyra--status-error",
+    );
   });
 
   it("should show why an invitation could not be sent again", async () => {
     const [resend] = screen.getAllByRole("button", { name: "Resend invitation" });
     fireEvent.click(resend);
     expect((await screen.findByText("Clerk is down")).className).toContain(
-      "portal-error",
+      "lyra--status-error",
     );
   });
 
@@ -93,7 +95,7 @@ describe("Members", () => {
     fireEvent.click(screen.getByRole("button", { name: /Member$/ }));
     fireEvent.click(await screen.findByRole("option", { name: "Admin" }));
     expect((await screen.findByText("Clerk is down")).className).toContain(
-      "portal-error",
+      "lyra--status-error",
     );
   });
 });

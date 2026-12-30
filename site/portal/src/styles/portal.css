@@ -40,44 +40,6 @@
     --pluto-height-large: 5.5rem;
     --pluto-height-medium: 4.5rem;
     --pluto-height-small: 4rem;
-
-    /* Labels on filled buttons and hints in inputs reach a contrast of 4.5:1. */
-    --pluto-text-on-primary: var(--pluto-white);
-    --pluto-text-placeholder: var(--pluto-gray-l9);
-}
-
-/* Lyra gives the error of a field no class of its own. No control in a modal or an auth
-   card takes a hover or press color from this step. */
-.portal-modal,
-.portal-auth {
-    --pluto-error-z: var(--pluto-error-text);
-}
-
-.portal-link {
-    color: var(--pluto-primary-text);
-}
-
-.portal-error:not(:disabled) {
-    color: var(--pluto-error-text);
-}
-
-/* White text reads on each of these steps of red in both themes. */
-.lyra-btn.portal-confirm {
-    --portal-confirm-hover: color-mix(
-        in srgb,
-        var(--pluto-error-m1),
-        var(--pluto-error-m2)
-    );
-    --pluto-bg: var(--pluto-error-m1);
-    --pluto-border-color: var(--pluto-error-m1);
-    --pluto-hover-bg: var(--portal-confirm-hover);
-    --pluto-hover-border-color: var(--portal-confirm-hover);
-    --pluto-active-bg: var(--pluto-error-m2);
-    --pluto-active-border-color: var(--pluto-error-m2);
-}
-
-.portal-seats-taken {
-    color: var(--pluto-warning-text);
 }
 
 .portal-bar {
@@ -182,19 +144,19 @@
     border-color: var(--portal-tag-z-50);
     background: var(--portal-tag-z-20);
     box-shadow: none;
-    color: var(--portal-tag-text);
+    color: var(--portal-tag-p1);
 }
 
 .portal-scope__tag--personal {
     --portal-tag-z-50: var(--pluto-primary-z-50);
     --portal-tag-z-20: var(--pluto-primary-z-20);
-    --portal-tag-text: var(--pluto-primary-text);
+    --portal-tag-p1: var(--pluto-primary-p1);
 }
 
 .portal-scope__tag--team {
     --portal-tag-z-50: var(--pluto-secondary-z-50);
     --portal-tag-z-20: var(--pluto-secondary-z-20);
-    --portal-tag-text: var(--pluto-secondary-p1);
+    --portal-tag-p1: var(--pluto-secondary-p1);
 }
 
 /* Phones scroll the tab row sideways instead of wrapping it. */

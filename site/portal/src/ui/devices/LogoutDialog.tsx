@@ -26,13 +26,7 @@ export const LogoutDialog = ({
     name="Log out this machine"
     icon={<Icon.Logout />}
     trigger={
-      <Dialog.Trigger
-        variant="text"
-        size="small"
-        hideCaret
-        status="error"
-        className="portal-error"
-      >
+      <Dialog.Trigger variant="text" size="small" hideCaret status="error">
         Log out
       </Dialog.Trigger>
     }

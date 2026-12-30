@@ -62,7 +62,7 @@ describe("License", () => {
       await screen.findByRole("menuitem", { name: "Download license key" }),
     );
     expect((await screen.findByText("No signing key")).className).toContain(
-      "portal-error",
+      "lyra--status-error",
     );
   });
 
@@ -71,7 +71,7 @@ describe("License", () => {
     renderLicense(true);
     fireEvent.click(screen.getByRole("button", { name: /Floating license key/ }));
     expect((await screen.findByText("No signing key")).className).toContain(
-      "portal-error",
+      "lyra--status-error",
     );
   });
 });

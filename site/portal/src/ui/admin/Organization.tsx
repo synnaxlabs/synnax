@@ -198,12 +198,7 @@ const DeleteDialog = ({ team }: { team: Team }): ReactElement => (
     name={`${team.name}.Delete`}
     icon={<Icon.Delete />}
     trigger={
-      <Dialog.Trigger
-        variant="outlined"
-        status="error"
-        className="portal-error"
-        hideCaret
-      >
+      <Dialog.Trigger variant="outlined" status="error" hideCaret>
         <Icon.Delete />
         Delete
       </Dialog.Trigger>

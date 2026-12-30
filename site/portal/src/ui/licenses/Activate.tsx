@@ -283,7 +283,7 @@ const Fields = ({
   else if (full)
     seats = (
       <Flex.Box x align="center" justify="between" gap="small">
-        <Text.Text level="small" status="warning" className="portal-seats-taken">
+        <Text.Text level="small" status="warning">
           Every seat is taken. Only a machine that holds one can activate.
         </Text.Text>
         <Button.Button

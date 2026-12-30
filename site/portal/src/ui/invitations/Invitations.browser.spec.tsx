@@ -47,7 +47,7 @@ describe("Invitations", () => {
     render(<Invitations.List invitations={[{ invitation: INVITATION, team: TEAM }]} />);
     fireEvent.click(screen.getByRole("button", { name: "Join" }));
     expect((await screen.findByText("The invitation expired")).className).toContain(
-      "portal-error",
+      "lyra--status-error",
     );
   });
 });

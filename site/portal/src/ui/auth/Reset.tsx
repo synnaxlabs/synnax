@@ -81,13 +81,7 @@ export const Reset = ({ target }: ResetProps): ReactElement => {
   if (second.card != null) return second.card;
 
   const footer = (
-    <Text.Text
-      el="a"
-      level="small"
-      variant="link"
-      className="portal-link"
-      href={withTarget("/login", target)}
-    >
+    <Text.Text el="a" level="small" variant="link" href={withTarget("/login", target)}>
       Back to login
     </Text.Text>
   );

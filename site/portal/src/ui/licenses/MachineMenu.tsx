@@ -39,12 +39,7 @@ export const MachineMenu = ({ activation, label }: MachineMenuProps): ReactEleme
   return (
     <>
       {download.error != null && (
-        <Status.Summary
-          variant="error"
-          className="portal-error"
-          level="small"
-          message={download.error}
-        />
+        <Status.Summary variant="error" level="small" message={download.error} />
       )}
       <Dialog.Frame variant="floating" location={{ x: "right", y: "bottom" }}>
         <Dialog.Trigger
@@ -77,7 +72,7 @@ export const MachineMenu = ({ activation, label }: MachineMenuProps): ReactEleme
               <Icon.Rename />
               Rename
             </Menu.Item>
-            <Menu.Item itemKey="release" status="error" className="portal-error">
+            <Menu.Item itemKey="release" status="error">
               <Icon.Release />
               Release seat
             </Menu.Item>

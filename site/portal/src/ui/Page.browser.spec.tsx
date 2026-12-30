@@ -44,7 +44,9 @@ describe("Page", () => {
         Machines
       </Page>,
     );
-    expect(screen.getByText("No such license").className).toContain("portal-error");
+    expect(screen.getByText("No such license").className).toContain(
+      "lyra--status-error",
+    );
     expect(screen.queryByText("Machines")).toBeNull();
   });
 

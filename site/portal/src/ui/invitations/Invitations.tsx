@@ -34,12 +34,7 @@ const Item = ({ invitation, team }: Invited): ReactElement => {
           {team.name}
         </Text.Text>
         {join.error != null && (
-          <Status.Summary
-            variant="error"
-            className="portal-error"
-            level="small"
-            message={join.error}
-          />
+          <Status.Summary variant="error" level="small" message={join.error} />
         )}
       </Flex.Box>
       <Button.Button
