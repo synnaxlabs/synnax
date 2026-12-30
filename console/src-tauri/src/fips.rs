@@ -19,6 +19,8 @@ use std::{env, fs, ptr};
 
 use openssl::error::ErrorStack;
 
+use crate::failure::on_file;
+
 include!(concat!(env!("OUT_DIR"), "/fips/module.rs"));
 
 /// The sections that make the module the only source of algorithms. The base provider
@@ -81,8 +83,10 @@ pub fn setup(dir: &Path, program: &Path) -> io::Result<Module> {
         .ok_or("the Console has no OpenSSL FIPS module for this system")
         .map_err(io::Error::other)?;
     // OpenSSL finds a provider by its file name, so the folder has the hash.
-    let dir = std::path::absolute(dir)?.join(format!("openssl-fips-{ID}"));
-    fs::create_dir_all(&dir)?;
+    let dir = std::path::absolute(dir)
+        .map_err(on_file("find", dir))?
+        .join(format!("openssl-fips-{ID}"));
+    fs::create_dir_all(&dir).map_err(on_file("create the folder", &dir))?;
     for (name, bytes) in FILES {
         write(&dir.join(name), bytes)?;
     }
@@ -118,6 +122,7 @@ fn write(path: &Path, data: &[u8]) -> io::Result<()> {
             // file and loaded it.
             if same() { Ok(()) } else { Err(e) }
         })
+        .map_err(on_file("write to", path))
 }
 
 fn configured(config: &Path) -> bool {
@@ -145,19 +150,24 @@ fn install(
         .env_remove("OPENSSL_MODULES")
         .env_remove("OPENSSL_WIN32_UTF8")
         .stdin(Stdio::null())
-        .output()?;
+        .output()
+        .map_err(on_file("run", program))?;
     let result = if !output.status.success() {
         Err(io::Error::other(format!(
             "the setup of the FIPS module failed, {}: {}",
             output.status,
             String::from_utf8_lossy(&output.stderr).trim()
         )))
+    } else if let Err(e) = fs::read(&tmp)
+        && e.kind() != io::ErrorKind::NotFound
+    {
+        Err(on_file("read", &tmp)(e))
     } else if !configured(&tmp) {
         Err(io::Error::other(
             "the setup of the FIPS module wrote another checksum than the pinned one",
         ))
     } else {
-        fs::rename(&tmp, config)
+        fs::rename(&tmp, config).map_err(on_file("write to", config))
     };
     result.or_else(|e| {
         let _ = fs::remove_file(&tmp);
@@ -169,7 +179,8 @@ fn install(
 /// Loads the module and makes it the only source of algorithms in this process. It must
 /// run before any other use of OpenSSL, and reads no OpenSSL settings of the system.
 pub fn load(module: &Module) -> io::Result<()> {
-    let config = format!("{CONFIG}{}", fs::read_to_string(&module.config)?);
+    let setup = fs::read_to_string(&module.config).map_err(on_file("read", &module.config))?;
+    let config = format!("{CONFIG}{setup}");
     let dir = search_path(&module.dir)?;
     // SAFETY: the pointers are valid for each call, and NCONF_free frees the config.
     unsafe {
@@ -264,7 +275,8 @@ fn search_path(dir: &Path) -> io::Result<CString> {
         )
     };
     if len <= 0 {
-        return Err(io::Error::last_os_error());
+        let error = io::Error::last_os_error();
+        return Err(on_file("use the path", dir)(error));
     }
     if lossy != 0 {
         return Err(io::Error::other(format!(
@@ -287,15 +299,12 @@ fn load_libraries(dir: &Path) -> io::Result<()> {
         fn LoadLibraryW(name: *const u16) -> *mut c_void;
     }
     for (name, _) in &FILES[1..] {
-        let path: Vec<u16> = dir
-            .join(name)
-            .as_os_str()
-            .encode_wide()
-            .chain([0])
-            .collect();
-        // SAFETY: path ends with a null. The library stays loaded.
-        if unsafe { LoadLibraryW(path.as_ptr()) }.is_null() {
-            return Err(io::Error::last_os_error());
+        let path = dir.join(name);
+        let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+        // SAFETY: wide ends with a null. The library stays loaded.
+        if unsafe { LoadLibraryW(wide.as_ptr()) }.is_null() {
+            let error = io::Error::last_os_error();
+            return Err(on_file("load", &path)(error));
         }
     }
     Ok(())

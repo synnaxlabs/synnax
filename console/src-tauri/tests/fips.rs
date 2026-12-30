@@ -17,11 +17,12 @@
     all(windows, target_arch = "x86_64")
 ))]
 
+use std::error::Error;
 use std::ffi::{CStr, c_char, c_void};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::LazyLock;
-use std::{env, fs, ptr, thread};
+use std::{env, fs, io, ptr, thread};
 
 use aws_lc_rs::signature::{KeyPair, ML_DSA_87_SIGNING, PqdsaKeyPair};
 use desktop::{background::Background, crypto, fips, tls_proxy};
@@ -185,6 +186,46 @@ fn runs_no_setup_without_the_command() {
     fips::run_setup_command();
 }
 
+/// Checks that the error names the step and the path, and keeps its cause.
+fn assert_names(error: &io::Error, step: &str, path: &Path) {
+    let start = format!("The Console cannot {step} {}: ", path.display());
+    assert!(error.to_string().starts_with(&start), "{error}");
+    let source = error.get_ref().and_then(|e| e.source()).unwrap();
+    let source = source.downcast_ref::<io::Error>().unwrap();
+    assert_eq!(source.kind(), error.kind());
+}
+
+#[test]
+fn reports_a_folder_that_it_cannot_create() {
+    let dir = tempfile::tempdir().unwrap();
+    fips::setup(dir.path(), Path::new(PROGRAM)).unwrap();
+    let name = folder(&dir).file_name().unwrap().to_owned();
+    let file = dir.path().join("file");
+    fs::write(&file, b"").unwrap();
+    let error = fips::setup(&file, Path::new(PROGRAM)).unwrap_err();
+    assert_names(&error, "create the folder", &file.join(name));
+}
+
+#[test]
+fn reports_a_program_that_it_cannot_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let missing = dir.path().join("missing");
+    let error = fips::setup(dir.path(), &missing).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::NotFound);
+    assert_names(&error, "run", &missing);
+}
+
+#[test]
+fn reports_a_setup_that_it_cannot_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let module = fips::setup(dir.path(), Path::new(PROGRAM)).unwrap();
+    let config = folder(&dir).join("fipsmodule.cnf");
+    fs::remove_file(&config).unwrap();
+    // It fails before it uses OpenSSL.
+    let error = fips::load(&module).unwrap_err();
+    assert_names(&error, "read", &config);
+}
+
 #[test]
 fn reports_a_file_that_it_cannot_write() {
     let dir = tempfile::tempdir().unwrap();
@@ -193,7 +234,8 @@ fn reports_a_file_that_it_cannot_write() {
     let library = folder.join(library());
     fs::remove_file(&library).unwrap();
     fs::create_dir_all(library.join("in the way")).unwrap();
-    fips::setup(dir.path(), Path::new(PROGRAM)).unwrap_err();
+    let error = fips::setup(dir.path(), Path::new(PROGRAM)).unwrap_err();
+    assert_names(&error, "write to", &library);
     let mut names = fs::read_dir(&folder)
         .unwrap()
         .map(|f| f.unwrap().file_name().into_string().unwrap());

@@ -54,6 +54,7 @@ use tokio_rustls::TlsConnector;
 use crate::background::Background;
 use crate::certificate::{self, Fingerprint};
 use crate::crypto::cnsa2_provider;
+use crate::failure;
 
 type Body = BoxBody<Bytes, hyper::Error>;
 
@@ -193,7 +194,8 @@ fn ca_roots(path: &Path) -> io::Result<Vec<CertificateDer<'static>>> {
     Ok(certs)
 }
 
-/// Returns the value of [`ERROR_GLOBAL`] for an error from [`start`].
+/// Returns the value of [`ERROR_GLOBAL`] for an error from [`start`]. Its text is for a
+/// user.
 fn error_value(error: &io::Error) -> serde_json::Value {
     match error.get_ref().and_then(|e| e.downcast_ref::<CaError>()) {
         Some(ca) => {
@@ -203,11 +205,11 @@ fn error_value(error: &io::Error) -> serde_json::Value {
                 "variable": CA_CERT_VAR,
             });
             if let Some(cause) = &ca.cause {
-                value["error"] = cause.as_str().into();
+                value["error"] = failure::text(cause).into();
             }
             value
         }
-        None => serde_json::json!({ "kind": "other", "error": error.to_string() }),
+        None => serde_json::json!({ "kind": "other", "error": failure::text(error) }),
     }
 }
 
@@ -1358,6 +1360,41 @@ mod tests {
         assert_eq!(value["path"], ca.display().to_string());
         assert_eq!(value["variable"], CA_CERT_VAR);
         assert!(!value["error"].as_str().unwrap().is_empty(), "{value}");
+    }
+
+    #[test]
+    fn describes_a_ca_file_that_it_cannot_read_without_the_system_number() {
+        let err = |io_kind, cause: &str| {
+            let (kind, path) = (CaErrorKind::Unreadable, PathBuf::from("ca.pem"));
+            let cause = Some(cause.to_string());
+            error_value(&io::Error::new(io_kind, CaError { kind, path, cause }))
+        };
+        let kind = io::ErrorKind::PermissionDenied;
+        let unix = err(kind, "Permission denied (os error 13)");
+        assert_eq!(unix["error"], "Permission denied");
+        let windows = err(kind, "Access is denied. (os error 5)");
+        assert_eq!(windows["error"], "Access is denied.");
+    }
+
+    #[tokio::test]
+    async fn describes_a_module_file_that_it_cannot_write() {
+        let (proxy, _) = start(None, None).unwrap();
+        let openssl = Background::run(|| {
+            let denied = io::Error::from_raw_os_error(5);
+            Err(failure::on_file("write to", Path::new("/data/fips.so"))(
+                denied,
+            ))
+        });
+        let value = failure(&proxy.connector(&openssl)).await.unwrap();
+        let reason = failure::text(&io::Error::from_raw_os_error(5));
+        assert!(!reason.contains("os error"), "{reason}");
+        assert_eq!(
+            value,
+            serde_json::json!({
+                "kind": "other",
+                "error": format!("The Console cannot write to /data/fips.so: {reason}"),
+            })
+        );
     }
 
     #[test]

@@ -13,7 +13,7 @@
 
 mod statement;
 
-use desktop::background::Background;
+use desktop::{background::Background, failure::report};
 use serde::Serialize;
 use serde_json::Value;
 use tauri::ipc::Channel;
@@ -96,6 +96,15 @@ pub struct Latest {
 pub async fn updater_check_latest<R: Runtime>(
     webview: Webview<R>,
     openssl: State<'_, Background<()>>,
+) -> Result<Option<Latest>, String> {
+    check_latest(webview, &openssl)
+        .await
+        .map_err(report("check for an update"))
+}
+
+async fn check_latest<R: Runtime>(
+    webview: Webview<R>,
+    openssl: &Background<()>,
 ) -> Result<Option<Latest>, Error> {
     openssl.get().await?;
     let Some(update) = webview.updater()?.check().await? else {
@@ -136,7 +145,7 @@ pub async fn updater_download<R: Runtime>(
             },
         )
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(report("download the update"))?;
     verify(&update, &bytes).map_err(|e| e.to_string())?;
     Ok(webview.resources_table().add(Verified { rid, bytes }))
 }
@@ -160,7 +169,9 @@ pub async fn updater_install<R: Runtime>(
     if verified.rid != rid {
         return Err("The downloaded file belongs to another update.".to_string());
     }
-    update.install(&verified.bytes).map_err(|e| e.to_string())
+    update
+        .install(&verified.bytes)
+        .map_err(report("install the update"))
 }
 
 #[cfg(test)]
@@ -336,11 +347,12 @@ mod tests {
     #[test]
     fn finds_no_release_when_openssl_does_not_load() {
         let console = Console::with_endpoints(&[serve(SIGNED, None)]);
-        let failed = Background::<()>::run(|| Err(io::Error::other("no module")));
+        let failed =
+            Background::<()>::run(|| Err(io::Error::other("Access is denied. (os error 5)")));
         console.webview.manage(failed);
         let openssl = console.webview.state();
         let error = block_on(updater_check_latest(console.webview.clone(), openssl)).unwrap_err();
-        assert_eq!(error.to_string(), "no module");
+        assert_eq!(error, "Access is denied.");
     }
 
     #[test]

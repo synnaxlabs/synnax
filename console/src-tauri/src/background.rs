@@ -10,19 +10,20 @@
 //! Work that a program starts in the background, so its window opens at once.
 
 use std::io;
+use std::sync::Arc;
 
 use tokio::sync::watch;
 
 /// The result of work that runs on a thread of its own. Each clone waits for the same
 /// work.
 #[derive(Clone)]
-pub struct Background<T>(watch::Receiver<Option<Result<T, String>>>);
+pub struct Background<T>(watch::Receiver<Option<Result<T, Arc<io::Error>>>>);
 
 impl<T: Clone + Send + Sync + 'static> Background<T> {
     /// Starts the work.
     pub fn run(work: impl FnOnce() -> io::Result<T> + Send + 'static) -> Self {
         let (sender, receiver) = watch::channel(None);
-        std::thread::spawn(move || sender.send(Some(work().map_err(|e| e.to_string()))));
+        std::thread::spawn(move || sender.send(Some(work().map_err(Arc::new))));
         Self(receiver)
     }
 
@@ -45,7 +46,7 @@ impl<T: Clone + Send + Sync + 'static> Background<T> {
             .map_err(|_| io::Error::other("the work ended with a panic"))?;
         match &*done {
             Some(Ok(value)) => Ok(value.clone()),
-            Some(Err(e)) => Err(io::Error::other(e.clone())),
+            Some(Err(e)) => Err(io::Error::new(e.kind(), e.clone())),
             None => unreachable!("wait_for returns only a result"),
         }
     }
@@ -75,10 +76,14 @@ mod tests {
 
     #[tokio::test]
     async fn gives_the_error_of_the_first_work_to_the_next() {
-        let work = Background::<()>::run(|| Err(io::Error::other("no module")));
+        let work = Background::<()>::run(|| {
+            Err(io::Error::new(io::ErrorKind::PermissionDenied, "no module"))
+        });
         let more = work.then(|()| -> io::Result<()> { panic!("it must not run") });
         for result in [work.get().await, more.get().await] {
-            assert_eq!(result.unwrap_err().to_string(), "no module");
+            let error = result.unwrap_err();
+            assert_eq!(error.to_string(), "no module");
+            assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
         }
     }
 

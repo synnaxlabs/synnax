@@ -13,6 +13,7 @@ pub mod background;
 pub mod certificate;
 pub mod crypto;
 pub mod discovery;
+pub mod failure;
 pub mod fips;
 pub mod tls_proxy;
 #[cfg(target_os = "linux")]
