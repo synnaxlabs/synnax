@@ -122,7 +122,7 @@ static void BM_CodecEncodeTimeGroupsInTurn(benchmark::State &state) {
 }
 BENCHMARK(BM_CodecEncodeTimeGroupsInTurn)->Arg(1)->Arg(40)->Arg(400);
 
-/// @brief decodes one frame of a string channel and a float64 channel.
+/// @brief decodes one frame of a single string or float64 channel.
 static void BM_CodecDecode(benchmark::State &state) {
     const auto n = static_cast<size_t>(state.range(0));
     const bool text = state.range(1) != 0;
