@@ -72,53 +72,81 @@ export const useColumns = Scope.bindHook(createSelector(({ columns }) => columns
 // or a size, so they redraw no line.
 export const useFormats = Scope.bindHook(createSelector(formatOf, deep.equal));
 
-// How many readouts a copy can add to the page. A readout has to be on it before the
-// copy: a clipboard write after the event loses the cells for a table.
-const MAX_ADDED = 500;
-
-export interface ReadParams extends KeyParams {
+export interface CopyParams extends KeyParams {
   editable: boolean;
   selected: string[];
 }
 
-const readIn = (
+export interface CopyRead extends Pick<
+  table.ReadoutCellConfig,
+  "channel" | "precision" | "notation" | "enumeration"
+> {
+  key: string;
+  /** The cells that show the value. */
+  cells: string[];
+}
+
+export interface CopySources {
+  /** The cells that are always on the page, which draw their values. */
+  drawn: string[];
+  /** The values of the cells that can be off the page. */
+  reads: CopyRead[];
+}
+
+const copySourcesIn = (
   { rows }: table.Table,
-  { editable, selected }: Omit<ReadParams, "key">,
-): string[] => {
+  { editable, selected }: Omit<CopyParams, "key">,
+): CopySources => {
   const keys = new Set(selected);
-  const values = rows.flatMap(({ cells }) =>
-    cells.filter(({ key, config }) => keys.has(key) && Cell.textOf(config) == null),
-  );
-  const staying = values.filter(({ config }) => Cell.staysMounted(config, !editable));
-  const isOver = !isWhole(rows) && values.length - staying.length > MAX_ADDED;
-  return (isOver ? staying : values).map(({ key }) => key);
+  const isAllDrawn = isWhole(rows);
+  const drawn: string[] = [];
+  const reads = new Map<string, CopyRead>();
+  for (const { cells } of rows)
+    for (const { key: cell, config } of cells) {
+      if (!keys.has(cell) || Cell.textOf(config) != null) continue;
+      if (
+        isAllDrawn ||
+        config.variant !== "readout" ||
+        Cell.staysMounted(config, editable)
+      ) {
+        drawn.push(cell);
+        continue;
+      }
+      const { channel, precision, notation, enumeration } = config;
+      const key = [channel, precision, notation, enumeration].join(" ");
+      const read = reads.get(key);
+      if (read != null) read.cells.push(cell);
+      else
+        reads.set(key, {
+          key,
+          channel,
+          precision,
+          notation,
+          enumeration,
+          cells: [cell],
+        });
+    }
+  return { drawn, reads: [...reads.values()] };
 };
 
-/**
- * @returns the selected cells whose values a copy reads, because their configs hold no
- * text. Over the limit, these are only the cells that stay on the page anyway.
- */
-export const useCopyReads = Scope.bindHook(
-  createSelector<string[], ReadParams>(readIn, deep.equal),
+/** @returns where a copy gets the values that the configs of its cells do not hold. */
+export const useCopySources = Scope.bindHook(
+  createSelector<CopySources, CopyParams>(copySourcesIn, deep.equal),
 );
 
 export interface KeptParams extends KeyParams {
   editable: boolean;
-  /** The cells whose values a copy reads. */
-  read: string[];
 }
 
 const keptIn = (
   { rows }: table.Table,
-  { editable, read }: Omit<KeptParams, "key">,
-): xy.XY[] => {
-  const keys = new Set(read);
-  return rows.flatMap(({ cells }, y) =>
-    cells.flatMap(({ key, config }, x) =>
-      Cell.staysMounted(config, !editable || keys.has(key)) ? [{ x, y }] : [],
+  { editable }: Omit<KeptParams, "key">,
+): xy.XY[] =>
+  rows.flatMap(({ cells }, y) =>
+    cells.flatMap(({ config }, x) =>
+      Cell.staysMounted(config, editable) ? [{ x, y }] : [],
     ),
   );
-};
 
 /** @returns the places of the cells that stay on the page out of view. */
 export const useKept = Scope.bindHook(

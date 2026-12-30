@@ -38,6 +38,7 @@ import {
   SELECT_ALL_COMMAND,
   SELECT_VARIANT_COMMAND,
 } from "@/table/commands";
+import { CopyReads } from "@/table/CopyReads";
 import { SCROLL_CLASS } from "@/table/drag";
 import { useDrawn } from "@/table/drawn";
 import { Drop } from "@/table/drop";
@@ -52,7 +53,7 @@ import { Menu } from "@/table/menu";
 import { Move } from "@/table/move";
 import {
   useColumns,
-  useCopyReads,
+  useCopySources,
   useFormats,
   useGridlines,
   useKept,
@@ -289,9 +290,10 @@ export const Table = ({
     confirmLosses,
   });
   const isWindowed = !isWhole(rows);
-  const read = useCopyReads({ editable, selected });
-  const { publish, textOf } = useTexts({
-    cells: read,
+  const { drawn: drawnValues, reads } = useCopySources({ editable, selected });
+  const { publish, textOf, receiveReads } = useTexts({
+    drawn: drawnValues,
+    reads,
     visible,
     request: requestTexts,
   });
@@ -346,7 +348,7 @@ export const Table = ({
   const handleHold = ({ target }: React.PointerEvent) =>
     setHeld(target instanceof Element ? (target.closest("td")?.id ?? null) : null);
   const pinned = usePinned(rows, columns, focused, lone, held);
-  const kept = useKept({ editable, read });
+  const kept = useKept({ editable });
   const keptByRow = useKeptByRow(kept);
   const lanes = useLanes({
     rows,
@@ -434,6 +436,7 @@ export const Table = ({
       {...rest}
     >
       <div ref={canvasRef} className={CSS.BE("table-surface", "canvas")} />
+      {visible && <CopyReads reads={reads} receiveReads={receiveReads} />}
       {!editable && <HoverReason tableRef={tableElRef} />}
       {editable && (
         <>

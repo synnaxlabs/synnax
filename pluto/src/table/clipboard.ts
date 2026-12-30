@@ -162,8 +162,7 @@ const useClipboardBase = ({
       addStatus({
         variant: "warning",
         message: "Some values were not copied",
-        description:
-          "The table had not read them. Copy the cells again, or fewer at a time.",
+        description: "The table had not read them yet. Copy the cells again.",
       });
     return keys;
   };

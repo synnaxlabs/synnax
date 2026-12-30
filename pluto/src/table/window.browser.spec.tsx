@@ -10,7 +10,6 @@
 import { DataType, table } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
-import { Status } from "@synnaxlabs/lyra/status";
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
 import { box, id, location, xy } from "@synnaxlabs/x";
 import { act, fireEvent } from "@testing-library/react";
@@ -54,12 +53,6 @@ const ADD = [
 ];
 const REMOVE = [table.removeCol({ key: "added" })];
 
-const Messages = (): ReactElement => (
-  <div id="messages" hidden>
-    {Status.useNotifications().statuses.map(({ message }) => message)}
-  </div>
-);
-
 interface SetupOptions
   extends
     Partial<Table.TableProps>,
@@ -69,6 +62,7 @@ interface SetupOptions
   align?: table.Cell["align"];
   /** What each channel reads, by its key. */
   values?: Record<number, number>;
+  texts?: Record<number, string>;
 }
 
 const setup = async ({
@@ -76,6 +70,7 @@ const setup = async ({
   configs = {},
   align,
   values = {},
+  texts,
   frozenRow,
   frozenColumn,
   ...props
@@ -106,7 +101,7 @@ const setup = async ({
       ...value.REGISTRY,
       ...bandStrip.REGISTRY,
     },
-    telemFactories: [TelemTest.createChannels(values).factory],
+    telemFactories: [TelemTest.createChannels(values, texts).factory],
     controlled: true,
     renderContext: canvasTest.record(),
   });
@@ -124,7 +119,6 @@ const setup = async ({
   };
   await renderThemed(
     <Synnax>
-      <Messages />
       <Shortcut.Provider bindings={{ [Shortcut.UNDO_COMMAND]: ["Mod+Z"] }} os="Windows">
         <Suspense>
           <div style={REGION}>
@@ -428,11 +422,11 @@ describe("Table window", () => {
     const LAST = 59;
 
     const tableEl = (): Element => document.querySelector("table.pluto-table")!;
-    const createChannel = async (): Promise<number> => {
+    const createChannel = async (dataType = DataType.FLOAT32): Promise<number> => {
       const name = `window_${id.create()}`;
       const { key } = await client.channels.create({
         name,
-        dataType: DataType.FLOAT32,
+        dataType,
         virtual: true,
       });
       return key;
@@ -513,46 +507,78 @@ describe("Table window", () => {
       await selectAll();
       await expect.poll(() => gridOf(take("copy"))[45][50]).toBe("12.50");
       expect(gridOf(take("copy"))[1][1]).toBe("12.50");
-      // It leaves the page again with the selection.
-      await userEvent.click(cellAt(2, 2)!);
-      await expect.poll(() => cellAt(50, 45)).toBeNull();
+      expect(cellAt(50, 45)).toBeNull();
       expect(view.scrollTop).toBe(0);
     });
 
     describe("with 600 live values out of view", () => {
-      const setupValues = async (props: Partial<SetupOptions> = {}): Promise<void> => {
-        const channel = await createChannel();
-        const readout = table.cellConfigZ.parse({ variant: "readout", channel });
-        const average = { ...readout, rollingAverage: 2 };
-        const places = Array.from({ length: 600 }, (_, i) => i);
-        const configs = Object.fromEntries(
-          places.map((i) => [cellKey(i % 60, 45 + Math.floor(i / 60)), readout]),
-        );
-        configs[cellKey(50, 58)] = average;
-        await setup({ configs, values: { [channel]: 12.5 }, ...props });
-      };
-      const messages = (): string => document.querySelector("#messages")!.textContent;
+      const places = Array.from({ length: 600 }, (_, i) => i);
+      const at = (i: number): string => cellKey(i % 60, 45 + Math.floor(i / 60));
+      const readoutOf = (config: Record<string, unknown>): table.CellConfig =>
+        table.cellConfigZ.parse({ variant: "readout", ...config });
 
-      it("should keep the page small and warn in a copy", async () => {
-        await setupValues();
+      it("should copy every value and add no cell to the page", async () => {
+        const channel = await createChannel();
+        const readout = readoutOf({ channel });
+        await setup({
+          configs: Object.fromEntries(places.map((i) => [at(i), readout])),
+          values: { [channel]: 12.5 },
+        });
         const before = cells().length;
         await selectAll();
-        expect(cells()).toHaveLength(before);
-        // The average is on the page without the selection, so the copy reads it.
-        await expect.poll(() => gridOf(take("copy"))[58][50]).toBe("12.50");
+        await expect.poll(() => gridOf(take("copy"))[50][5]).toBe("12.50");
         const data = take("copy");
         expect(cells()).toHaveLength(before);
         expect(payloadOf(data)).toHaveLength(3600);
-        expect(gridOf(data)[40][45]).toBe("45 40");
-        expect(gridOf(data)[50][5]).toBe("");
-        await expect.poll(messages).toContain("Some values were not copied");
+        const expected = Array.from({ length: 60 }, (_, y) =>
+          Array.from({ length: 60 }, (_, x) =>
+            y >= 45 && y < 55 ? "12.50" : `${x} ${y}`,
+          ),
+        );
+        expect(gridOf(data)).toEqual(expected);
+      });
+
+      it("should copy each value as its cell shows it", async () => {
+        const [number, text, state, empty] = await Promise.all([
+          createChannel(),
+          createChannel(DataType.STRING),
+          createChannel(DataType.UINT8),
+          createChannel(),
+        ]);
+        const { key: enumeration } = await client.enumerations.create({
+          name: id.create(),
+          entries: [{ key: id.create(), name: "Open", value: 1 }],
+        });
+        await setup({
+          configs: {
+            [cellKey(10, 50)]: readoutOf({ channel: number, precision: 1 }),
+            [cellKey(11, 50)]: readoutOf({ channel: number, notation: "scientific" }),
+            [cellKey(12, 50)]: readoutOf({ channel: text }),
+            [cellKey(13, 50)]: readoutOf({ channel: state, enumeration }),
+            [cellKey(14, 50)]: readoutOf({ channel: number, enumeration }),
+            [cellKey(15, 50)]: readoutOf({ channel: empty }),
+            [cellKey(16, 50)]: readoutOf({ channel: number, rollingAverage: 2 }),
+          },
+          values: { [number]: 12.5, [state]: 1 },
+          texts: { [text]: "Armed" },
+        });
+        await selectAll();
+        await expect
+          .poll(() => gridOf(take("copy"))[50].slice(10, 17))
+          .toEqual(["12.5", "1.25E1", "Armed", "Open", "12.50", "", "12.50"]);
       });
 
       it("should copy every value of a selection that outlives the edit", async () => {
-        const all = Array.from({ length: 3600 }, (_, i) =>
-          cellKey(i % 60, Math.floor(i / 60)),
-        );
-        await setupValues({ editable: false, selected: all });
+        const channel = await createChannel();
+        const readout = readoutOf({ channel });
+        await setup({
+          configs: Object.fromEntries(places.map((i) => [at(i), readout])),
+          values: { [channel]: 12.5 },
+          editable: false,
+          selected: Array.from({ length: 3600 }, (_, i) =>
+            cellKey(i % 60, Math.floor(i / 60)),
+          ),
+        });
         await expect.poll(() => gridOf(take("copy"))[50][5]).toBe("12.50");
         const grid = gridOf(take("copy"));
         expect(grid.slice(45, 55).flat()).toEqual(new Array(600).fill("12.50"));

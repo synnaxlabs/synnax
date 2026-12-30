@@ -15,6 +15,7 @@ import { control } from "@/telem/control/aether";
 
 const CHANNEL_VALUE_TYPE = telem.streamChannelValue({ channel: 0 }).type;
 const CHANNEL_TEXT_TYPE = telem.streamChannelStringValue({ channel: 0 }).type;
+const CHANNEL_SAMPLE_TYPE = telem.streamChannelSample({ channel: 0 }).type;
 const CHANNEL_POINTS_TYPE = telem.channelPoints({
   channel: 0,
   window: { variant: "dynamic" },
@@ -50,7 +51,8 @@ export const createChannels = (
         sinks.set(channel, sink);
         return sink;
       }
-      if (spec.type === CHANNEL_TEXT_TYPE) {
+      const isSample = spec.type === CHANNEL_SAMPLE_TYPE;
+      if (spec.type === CHANNEL_TEXT_TYPE || (isSample && channel in texts)) {
         const source =
           textSources.get(channel) ?? telemTest.source(texts[channel] ?? "");
         textSources.set(channel, source);
@@ -62,7 +64,7 @@ export const createChannels = (
           bounds.construct(0, 0),
           new MultiSeries([]),
         ]);
-      if (spec.type !== CHANNEL_VALUE_TYPE) return null;
+      if (spec.type !== CHANNEL_VALUE_TYPE && !isSample) return null;
       const source = sources.get(channel) ?? telemTest.source(values[channel] ?? NaN);
       sources.set(channel, source);
       arrive(source, values[channel]);

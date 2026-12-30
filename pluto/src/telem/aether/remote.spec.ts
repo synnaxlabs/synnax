@@ -300,6 +300,37 @@ describe("remote", () => {
         .toBe(`valve ${NEWEST}: open, 3.5 bar!`);
     });
 
+    describe("sample", () => {
+      const createSample = (
+        core: SyntheticCore,
+        ch: channel.Key,
+      ): telem.Source<number | string> => {
+        const spec = telem.streamChannelSample({ channel: ch });
+        const source = new telem.RemoteFactory(connect(core), BREAKER).create(
+          spec,
+        ) as telem.Source<number | string>;
+        closers.push(() => source.cleanup?.());
+        return source;
+      };
+
+      it("should read a number as a number", async () => {
+        const core = createCore();
+        const { key } = core.data[0];
+        const source = createSample(core, key);
+        await expect
+          .poll(() => source.value().data, POLL)
+          .toBe(newest(core, key).at(-1));
+      });
+
+      it("should read a string as text", async () => {
+        const core = createCore({ text: (i) => `sample ${i}` });
+        const { key } = core.data[0];
+        core.retype(key, DataType.STRING);
+        const source = createSample(core, key);
+        await expect.poll(() => source.value().data, POLL).toBe(`sample ${NEWEST}`);
+      });
+    });
+
     it("should read a bytes channel as text", async () => {
       const core = createCore({ text: (i) => `sample ${i}` });
       const { key } = core.data[0];

@@ -12,6 +12,7 @@ import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { status } from "@/status/aether";
+import { Reads } from "@/table/aether/Reads";
 import type { draw2d } from "@/vis/draw2d";
 import { render } from "@/vis/render";
 
@@ -325,7 +326,10 @@ export class Table
   }
 }
 
+export { Reads };
+
 export const REGISTRY = {
   [Table.TYPE]: Table,
   [Cell.TYPE]: Cell,
+  [Reads.TYPE]: Reads,
 };
