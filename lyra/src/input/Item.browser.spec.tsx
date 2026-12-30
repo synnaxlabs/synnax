@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -304,19 +304,13 @@ describe("Input.Item", () => {
     });
 
     describe.each(["error", "warning"] as const)("%s border", (status) => {
+      const marked = (control: ReactElement): ReactElement =>
+        item({ showLabel: true, showHelpText: true, status, helpText: "Bad", control });
       const show = async (control: ReactElement): Promise<void> => {
-        await renderThemed(
-          item({
-            showLabel: true,
-            showHelpText: true,
-            status,
-            helpText: "Bad",
-            control,
-          }),
-        );
+        await renderThemed(marked(control));
       };
       const border = (el: Element): string => computed(el, "border-top-color");
-      const marked = (): string => resolve(`var(--pluto-${status}-z)`);
+      const statusColor = (): string => resolve(`var(--pluto-${status}-z)`);
 
       it.each([
         ["a text input", input(), "lyra-input"],
@@ -361,16 +355,17 @@ describe("Input.Item", () => {
           "lyra-color-swatch",
         ],
       ])("should show on %s, not on its value", async (_, control, className) => {
-        const { container } = await renderThemed(control);
+        const { container } = await renderThemed(
+          <>
+            {control}
+            {marked(control)}
+          </>,
+        );
+        const [plain, el] = container.querySelectorAll(`.${className}`);
         const colors = (root: Element): string[] =>
-          [...root.querySelectorAll(`.${className} *`)].map((el) =>
-            computed(el, "color"),
-          );
-        const plain = colors(container);
-        cleanup();
-        await show(control);
-        expect(border(byClass(className))).toBe(marked());
-        expect(colors(document.body)).toEqual(plain);
+          [...root.querySelectorAll("*")].map((e) => computed(e, "color"));
+        expect(border(el)).toBe(statusColor());
+        expect(colors(el)).toEqual(colors(plain));
       });
 
       it("should stay on a focused input, with its text color and the focus ring", async () => {
@@ -378,7 +373,7 @@ describe("Input.Item", () => {
         expect(computed(frame(), "outline-style")).toBe("none");
         act(() => textbox().focus());
         expect(computed(textbox(), "color")).toBe(resolve("var(--pluto-text-color)"));
-        expect(border(frame())).toBe(marked());
+        expect(border(frame())).toBe(statusColor());
         expect(computed(frame(), "outline-style")).toBe("solid");
         expect(computed(frame(), "outline-color")).toBe(
           resolve("var(--pluto-primary-z)", "outline-color"),
