@@ -356,9 +356,9 @@ const NewColorForm = ({
   return (
     <Collection.CreateProvider close={onClose} creating={onCreated} created={onCreated}>
       <Form.Form<typeof Color.createFormSchema> {...form}>
-        <div className={CSS.BE("color-settings", "form")}>
+        <div className={CSS.BE("color-settings", "form")} aria-live="polite">
           <span className={CSS.BE("color-settings", "form-check")} />
-          <List.Cells>
+          <Collection.CreateCells>
             <List.Cell>
               <Form.Field
                 path={createPath.name}
@@ -380,7 +380,7 @@ const NewColorForm = ({
                 <Collection.CreateActions onSave={handleSave} status={variant} />
               </Flex.Box>
             </List.Cell>
-          </List.Cells>
+          </Collection.CreateCells>
         </div>
       </Form.Form>
     </Collection.CreateProvider>

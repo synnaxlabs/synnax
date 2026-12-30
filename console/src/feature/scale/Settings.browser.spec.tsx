@@ -120,6 +120,50 @@ describe("Scale.Settings", () => {
       .toBe(1);
   });
 
+  it("should create one scale when the user saves again during a save", async () => {
+    await renderScales();
+    await clickAndSettle("Create scale");
+    const name = uniqueName("scale");
+    onTestFinished(async () => {
+      const names = [name, `${name} (1)`];
+      const made = await client.scales.retrieve({ name: names });
+      await client.scales.delete(made.map((s) => s.key));
+    });
+    const send = vi.spyOn(client.scales, "create");
+    onTestFinished(() => send.mockRestore());
+    const field = await screen.findByLabelText("Scale name");
+    fireEvent.change(field, { target: { value: name } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+      // The form joins a second save to one that has not started, so let it start.
+      await Promise.resolve();
+      await Promise.resolve();
+      fireEvent.keyDown(field, { key: "Enter" });
+    });
+    await screen.findByRole("region", { name: `${name} fields` });
+    expect(send).toHaveBeenCalledOnce();
+  });
+
+  it("should say under the name field that a scale needs a name", async () => {
+    await renderScales();
+    await clickAndSettle("Create scale");
+    const field = await screen.findByLabelText("Scale name");
+    const controls = [
+      field,
+      screen.getByRole("button", { name: "Create" }),
+      screen.getByRole("button", { name: "Cancel" }),
+    ];
+    const tops = (): number[] => controls.map((c) => c.getBoundingClientRect().top);
+    const before = tops();
+    fireEvent.change(field, { target: { value: "  " } });
+    fireEvent.click(controls[1]);
+    const help = await screen.findByText("Name is required");
+    expect(field.getAttribute("aria-describedby")).toBe(help.id);
+    expect(tops()).toEqual(before);
+    fireEvent.change(field, { target: { value: "PT-1" } });
+    expect(screen.queryByText("Name is required")).toBeNull();
+  });
+
   it("should show the units and the serial number of a scale", async () => {
     const s = await createScale({ serialNumber: uniqueName("sn") });
     await renderScales();

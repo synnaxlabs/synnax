@@ -111,7 +111,10 @@ const Item = ({
   );
 };
 
-type CreateFormProps = Pick<Collection.NameFormProps, "onCreated">;
+interface CreateFormProps {
+  /** Called once the table lists the new enumeration. */
+  onCreated: (key: enumeration.Key) => void;
+}
 
 const CreateForm = ({ onCreated }: CreateFormProps): ReactElement => {
   const { close, creating, created } = Collection.useCreate();
