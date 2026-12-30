@@ -28,6 +28,7 @@ import pytest
 
 import security_updates
 from security_updates import (
+    CLEAN_UP,
     GROUP,
     INTERVAL,
     READY_AT,
@@ -59,7 +60,7 @@ echo configured >> "$CALLS"
 """
 DPKG = "dpkg --force-confdef --force-confold --configure -a"
 UPDATE = "apt-get update -qq"
-LIST = "apt-get upgrade -s -qq --with-new-pkgs"
+LIST = f"apt-get upgrade -s -qq --with-new-pkgs {security_updates.SECURITY}"
 DOWNLOAD = f"{' '.join(security_updates.INSTALL)} --download-only"
 INSTALL = f"{' '.join(security_updates.INSTALL)} --no-download"
 FIX = "--fix-broken"
@@ -187,13 +188,13 @@ class TestNotifyReady:
 
 class TestUpdates:
     def test_should_read_the_lists_before_the_upgrade(self, host: Host) -> None:
-        assert Updates(lambda: 30).install()
+        assert Updates(lambda: CLEAN_UP).install()
         assert host.calls == [UPDATE, LIST, "unattended-upgrade"]
 
     def test_should_install_the_backlog_in_groups(self, host: Host) -> None:
         names = [f"lib{i}" for i in range(GROUP + 5)]
         host.backlog(*names)
-        assert Updates(lambda: 30).install()
+        assert Updates(lambda: CLEAN_UP).install()
         assert host.groups == [names[:GROUP], names[GROUP:]]
         assert host.calls[2:4] == [
             f"{DOWNLOAD} {' '.join(names[:GROUP])}",
@@ -210,8 +211,12 @@ class TestUpdates:
         assert not Updates(lambda: 0 if host.groups else 30).install()
         assert host.groups == [names[:GROUP]]
         assert "unattended-upgrade" not in host.calls
-        assert Updates(lambda: 30).install()
+        assert Updates(lambda: CLEAN_UP).install()
         assert host.groups[1:] == [names[GROUP:]]
+
+    def test_should_not_clean_up_when_it_may_run_into_a_job(self, host: Host) -> None:
+        assert not Updates(lambda: CLEAN_UP - 1).install()
+        assert host.calls == [UPDATE, LIST]
 
     def test_should_not_end_a_group_that_a_stop_meets(self, host: Host) -> None:
         def machine() -> None:
@@ -222,7 +227,7 @@ class TestUpdates:
         host.backlog(
             "tar", body=f'[[ "$*" == "{INSTALL[8:]} tar" ]] && {{\n{CONFIGURE}}}'
         )
-        updates = Updates(lambda: 30)
+        updates = Updates(lambda: CLEAN_UP)
         thread = threading.Thread(target=machine, daemon=True)
         thread.start()
         assert not updates.install()
@@ -239,7 +244,7 @@ class TestUpdates:
         host.backlog(
             *names, body=f'[[ "$*" == *" lib0 "* ]] && set -- "$@" {names[-1]}'
         )
-        assert Updates(lambda: 30).install()
+        assert Updates(lambda: CLEAN_UP).install()
         assert host.groups == [names[:GROUP], [names[GROUP]]]
 
     def test_should_end_the_download_of_a_group_at_a_stop(self, host: Host) -> None:
@@ -251,7 +256,7 @@ class TestUpdates:
             host.wait_until_runs()
             updates.stop()
 
-        updates = Updates(lambda: 30)
+        updates = Updates(lambda: CLEAN_UP)
         thread = threading.Thread(target=machine, daemon=True)
         thread.start()
         assert not updates.install()
@@ -261,9 +266,9 @@ class TestUpdates:
 
     def test_should_not_install_a_group_whose_download_fails(self, host: Host) -> None:
         host.backlog("tar", body='[[ "$*" == *--download-only* ]] && exit 100')
-        assert not Updates(lambda: 30).install()
+        assert not Updates(lambda: CLEAN_UP).install()
         assert host.groups == []
-        assert host.calls[-1] == "unattended-upgrade"
+        assert "unattended-upgrade" not in host.calls
 
     def test_should_repair_apt_when_it_cannot_list_the_updates(
         self, host: Host
@@ -273,21 +278,21 @@ class TestUpdates:
             body=f"""[[ "$*" == *--no-download*{FIX} ]] && echo > "$LEFT.fixed"
 [[ "$1" == upgrade && ! -e "$LEFT.fixed" ]] && exit 100""",
         )
-        assert Updates(lambda: 30).install()
+        assert Updates(lambda: CLEAN_UP).install()
         assert host.calls[2:6] == [DPKG, f"{DOWNLOAD} {FIX}", f"{INSTALL} {FIX}", LIST]
         assert host.groups[1:] == [["tar"]]
 
-    def test_should_go_on_when_apt_stays_broken(self, host: Host) -> None:
+    def test_should_end_when_apt_stays_broken(self, host: Host) -> None:
         host.set("apt-get", '[[ "$1" != upgrade ]] || exit 100')
-        assert not Updates(lambda: 30).install()
-        assert host.calls[-1] == "unattended-upgrade"
+        assert not Updates(lambda: CLEAN_UP).install()
+        assert "unattended-upgrade" not in host.calls
 
     def test_should_go_on_after_a_group_that_fails(self, host: Host) -> None:
         names = [f"lib{i}" for i in range(GROUP + 5)]
         host.backlog(*names, body='[[ "$*" == *"-download lib0 "* ]] && exit 1')
-        assert not Updates(lambda: 30).install()
+        assert not Updates(lambda: CLEAN_UP).install()
         assert host.groups == [names[:GROUP], names[GROUP:]]
-        assert host.calls[-1] == "unattended-upgrade"
+        assert "unattended-upgrade" not in host.calls
 
     def test_should_let_the_package_in_progress_finish_when_no_time_is_left(
         self, host: Host
@@ -325,7 +330,7 @@ class TestUpdates:
     @pytest.mark.parametrize("tool", ["apt-get", "unattended-upgrade"])
     def test_should_report_a_step_that_fails(self, host: Host, tool: str) -> None:
         host.set(tool, "exit 1")
-        assert not Updates(lambda: 30).install()
+        assert not Updates(lambda: CLEAN_UP).install()
         assert host.calls[-1].startswith(tool)
 
 

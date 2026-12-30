@@ -19,11 +19,11 @@ Whatever happens, this reports ready READY_AT seconds after the boot. Packages s
 progress then finish beside the runner, because a dpkg that is killed breaks apt.
 
 apt-get installs the updates in small groups. The groups that a run installed before it
-was cut short stay, so the next run has fewer left. unattended-upgrade then does what
-apt-get leaves, such as the removal of old kernels. It cannot do a large backlog: it
-plans for minutes before it installs the first package. Both take only the security
-updates of Ubuntu, so packages from other sources, such as Docker and LLVM, keep their
-versions.
+was cut short stay, so the next run has fewer left. Once none is left,
+unattended-upgrade removes the old kernels. It cannot do a backlog: it plans for minutes
+before it installs the first package, and a stop takes it up to a minute. Both take only
+the security updates of Ubuntu, so packages from other sources, such as Docker and LLVM,
+keep their versions.
 """
 
 import json
@@ -55,10 +55,14 @@ RETRY = 60 * 60
 # Packages in one apt-get install, which nothing stops. One that starts at STOP_AT must
 # end by READY_AT.
 GROUP = 10
+# The seconds that unattended-upgrade needs when no security update is left.
+CLEAN_UP = 60
+# Takes the version from the security pocket, also when noble-updates has a newer one.
+SECURITY = "--target-release=/-security$/"
 # Keeps the changed config files of the machine, with no question.
 KEEP_CONFIG = ("--force-confdef", "--force-confold")
 INSTALL = (
-    *("apt-get", "install", "-qq", "--yes", "--only-upgrade", "--no-remove"),
+    *("apt-get", "install", "-qq", "--yes", "--only-upgrade", "--no-remove", SECURITY),
     *(f"--option=Dpkg::Options::={option}" for option in KEEP_CONFIG),
 )
 # A line of apt-get -s for an update, not a new package:
@@ -191,13 +195,14 @@ class Updates:
         :returns: whether every step ended by itself, with no error."""
         if not self.step("apt-get", "update", "-qq"):
             return False
-        ok = self.install_groups()
-        return self.step("unattended-upgrade") and ok
+        if not self.install_groups() or self.left() < CLEAN_UP:
+            return False
+        return self.step("unattended-upgrade")
 
 
 def available() -> list[str] | None:
     """The packages that have a security update, or None when apt-get fails."""
-    command = ["apt-get", "upgrade", "-s", "-qq", "--with-new-pkgs"]
+    command = ["apt-get", "upgrade", "-s", "-qq", "--with-new-pkgs", SECURITY]
     result = subprocess.run(command, stdout=subprocess.PIPE, text=True, check=False)
     return UPDATE.findall(result.stdout) if result.returncode == 0 else None
 
