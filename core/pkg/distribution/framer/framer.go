@@ -15,11 +15,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/units"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 )
 
 type (
-	Frame = frame.Frame
+	Frame         = frame.Frame
+	UnitSelection = units.Selection
 
 	Iterator                = iterator.Iterator
 	StreamIterator          = iterator.StreamIterator

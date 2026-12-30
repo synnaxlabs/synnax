@@ -6,6 +6,7 @@
 // As of the Change Date specified in that file, in accordance with the Business Source
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
+
 // Package units gives a reader the samples of each channel in one unit. Every series
 // holds the key of the unit that it was recorded in, and a Reader converts the ones
 // whose unit is not the reader's.
