@@ -409,8 +409,8 @@ const linearCoverLimit = 16
 type grants struct {
 	rights Rights
 	action access.Action
-	// types and ids are nil when grants scans policies. Else types holds each type
-	// that a policy grants, and ids holds each other object that a policy grants.
+	// types and ids are nil when grants scans rights. Else types holds each type that a
+	// policy grants, and ids holds each other record that rights cover.
 	types set.Set[resource.Type]
 	ids   set.Set[resource.ID]
 }

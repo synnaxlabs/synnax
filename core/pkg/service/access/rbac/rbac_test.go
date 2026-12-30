@@ -527,8 +527,8 @@ var _ = Describe("Service", func() {
 				return MustSucceed(rbacSvc.NewEnforcer(tx).Rights(ctx, subject))
 			}
 
-			// pad grants retrieve and update on enough schematics that Allows checks
-			// sets instead of scanning the policies.
+			// pad grants each action on enough schematics that Allowed checks sets
+			// instead of scanning the policies.
 			pad := policy.Policy{Key: uuid.New(), Actions: access.AllActions}
 			for i := range 16 {
 				pad.Objects = append(pad.Objects, resource.ID{
