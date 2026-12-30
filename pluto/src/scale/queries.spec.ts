@@ -16,7 +16,11 @@ import { beforeAll, describe, expect, it } from "vitest";
 
 import { Flux } from "@/flux";
 import { Scale } from "@/scale";
-import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
+import {
+  createAsyncSynnaxWrapper,
+  createSynnaxWrapper,
+  renderHookSuspended,
+} from "@/testutil";
 
 const client = createTestClient();
 const remote = createTestClient();
@@ -150,6 +154,47 @@ describe("queries", () => {
       expect(result.current.variant).toEqual("success");
       expect((await createTestClient().scales.retrieve(`${name} (1)`)).rawUnit).toBe(
         "V",
+      );
+    });
+  });
+
+  describe("useCreateForm", () => {
+    const renderCreateForm = (name: string, as = wrapper) => {
+      const draft = Scale.createDraft(name, "V", { lower: 0, upper: 10 });
+      const { result } = renderHook(
+        () => Scale.useCreateForm({ query: null, initialValues: draft }),
+        { wrapper: as },
+      );
+      return result;
+    };
+
+    it("should create a scale with the trimmed name", async () => {
+      const name = `created-${id.create()}`;
+      const result = renderCreateForm(` ${name} `);
+      await act(async () => {
+        expect(await result.current.saveAsync()).toBe(true);
+      });
+      const stored = await createTestClient().scales.retrieve(name);
+      expect(stored.key).toBe(result.current.form.value().key);
+      expect(stored.rawUnit).toBe("V");
+    });
+
+    it("should number a name that another scale has", async () => {
+      const { name } = await createScale();
+      const result = renderCreateForm(name);
+      await act(async () => {
+        expect(await result.current.saveAsync()).toBe(true);
+      });
+      expect(result.current.form.value().name).toBe(`${name} (1)`);
+    });
+
+    it("should refuse a name of only spaces", () => {
+      const result = renderCreateForm("  ", createSynnaxWrapper({ client: null }));
+      act(() => {
+        expect(result.current.form.validate()).toBe(false);
+      });
+      expect(result.current.form.get(Scale.createFormPath.name).status.message).toBe(
+        "Name is required",
       );
     });
   });

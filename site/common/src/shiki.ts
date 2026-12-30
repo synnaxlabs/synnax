@@ -21,14 +21,22 @@ import {
 export const color = ({ light, dark }: Token): string =>
   `light-dark(${light}, ${dark})`;
 
+// The CSS of a site colors the comments of the other languages.
+const arcScope = (scope: string): string =>
+  scope === "comment" ? "source.arc comment" : scope;
+
 const arcRules = Object.values(tokens).flatMap((token) =>
-  token.scopes.map((scope) => ({ scope, settings: { foreground: color(token) } })),
+  token.scopes.map((scope) => ({
+    scope: arcScope(scope),
+    settings: { foreground: color(token) },
+  })),
 );
 
 /**
- * Astro's css-variables theme, extended with the Arc colors the Console uses. Every Arc
- * scope ends in `.arc`, so the added rules outrank the generic ones and reach no other
- * language. `light-dark()` needs `color-scheme` on the root element.
+ * Astro's css-variables theme, extended with the Arc colors the Console uses. The added
+ * rules outrank the generic ones and reach only Arc, except `constant.numeric`, which
+ * colors the numbers of every language. `light-dark()` needs `color-scheme` on the root
+ * element.
  */
 export const theme = createCssVariablesTheme({ variablePrefix: "--astro-code-" });
 theme.tokenColors = [...(theme.tokenColors ?? []), ...arcRules];
