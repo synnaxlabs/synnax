@@ -1012,8 +1012,9 @@ describe("Table editing", () => {
     });
 
     it("should show a name in one line in the column that it widens", async () => {
-      // The widest letters, so a width that counts letters is too small.
-      const { items, channels } = await createChannels(`_${"W".repeat(8)}`);
+      // The widest letters, so a width that counts letters is too small. More of them
+      // can reach the most that a name gets, as the ID before them is random.
+      const { items, channels } = await createChannels(`_${"W".repeat(6)}`);
       const { retrieve } = await setup({ items, confirmLosses: allow() });
       startDrag();
       fireDragEvent(blank(), "drop", dragOver(blank()));

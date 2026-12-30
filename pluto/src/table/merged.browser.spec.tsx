@@ -148,6 +148,8 @@ const setup = async ({
       ...bandStrip.REGISTRY,
       ...setpoint.REGISTRY,
     },
+    telemFactories: [],
+    controlled: true,
     renderContext: recorder,
   });
   const onSelectionChange = vi.fn<(cells: string[]) => void>();
