@@ -11,7 +11,7 @@
 
 .lyra-modal.console-channel-edit-calculated {
     width: 145rem;
-    height: 100rem;
+    height: 108rem;
     max-height: 80vh;
 
     /* height: 0 + grow makes the editor fill exactly the free space in the body.
