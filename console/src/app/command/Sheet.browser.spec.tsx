@@ -249,6 +249,11 @@ describe("Command.Sheet", () => {
         expect(field.top).toBeGreaterThanOrEqual(Math.max(title.bottom, close.bottom));
         expect(field.right).toBeLessThan(edit.left);
         expect(edit.height).toEqual(field.height);
+        const byKeys = boxOf(
+          screen.getByRole("button", { name: "Search by pressed keys" }),
+        );
+        expect(byKeys.right).toBeCloseTo(field.right, 1);
+        expect(byKeys.height).toEqual(field.height);
         const input = searchField();
         const context = document.createElement("canvas").getContext("2d");
         if (context == null) throw new Error("no canvas");
@@ -523,10 +528,9 @@ describe("Command.Sheet", () => {
       await renderSheet(<Canvas />);
       toggleSheet();
       fireEvent.click(screen.getByRole("button", { name: "Search by pressed keys" }));
-      press(
-        { key: "z", code: "KeyZ", ctrlKey: true },
-        screen.getByPlaceholderText("Press keys"),
-      );
+      const field = screen.getByPlaceholderText("Press keys");
+      expect(document.activeElement).toBe(field);
+      press({ key: "z", code: "KeyZ", ctrlKey: true }, field);
       expect(matched()).toEqual(["Undo"]);
     });
 

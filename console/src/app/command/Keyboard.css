@@ -14,8 +14,9 @@
     padding: 1rem;
 }
 
-/* As far from its first command as from the group above. */
-.console-keyboard__heading {
+/* As far from its first command as from the group above. A closed group has no
+   commands. */
+.console-keyboard__heading:not(:last-child) {
     margin-bottom: 0.5rem;
 }
 
@@ -40,6 +41,7 @@
     text-decoration: line-through;
 }
 
+/* Ends where the keys end, 1.5rem inside their button. */
 .console-keyboard__note,
 .console-keyboard__conflict {
     padding: 0.25rem 2.25rem 1rem 2rem;
