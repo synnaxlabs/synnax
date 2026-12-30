@@ -534,11 +534,17 @@ func (p *progress) write(
 		Where(link.MatchKeys(m.Link)).
 		Entry(&l).
 		Exec(ctx, tx); err != nil {
-		// Without its link, the copy waits for the next start of the task.
-		return true, errors.Skip(err, query.ErrNotFound)
+		if errors.Is(err, query.ErrNotFound) {
+			// Without its link, the copy waits for the next start of the task.
+			return true, nil
+		}
+		return false, err
 	}
 	s.Name, s.Message = t.Name, Message(l.Name)
-	return true, p.cfg.Status.NewWriter(tx).Set(ctx, &s)
+	if err := p.cfg.Status.NewWriter(tx).Set(ctx, &s); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 const messagePrefix = "Progress of the ranges to "

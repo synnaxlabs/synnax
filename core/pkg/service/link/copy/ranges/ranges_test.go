@@ -973,6 +973,18 @@ var _ = Describe("Ranges", func() {
 				"all codecs failed to decode",
 			)))
 		})
+		It("Should erase a progress that it cannot read", func(ctx SpecContext) {
+			stop()
+			b.close()
+			testutil.Corrupt[uuid.UUID, *ranges.Memory](ctx, b.here.DB)
+			b.open(ctx)
+			Expect(b.registry.Cores(b.here.DB)).To(ConsistOf(b.there.ClusterKey))
+			inTx(ctx, b.here, func(tx gorp.Tx) error {
+				return b.registry.Erase(ctx, tx, b.there.ClusterKey)
+			})
+			Expect(b.registry.Cores(b.here.DB)).To(BeEmpty())
+			Expect(b.progress(ctx)).Error().To(MatchError(query.ErrNotFound))
+		})
 		It("Should end when its task copies to another Core", func(ctx SpecContext) {
 			stop()
 			b.startTo(ctx, remote.Identity{ClusterKey: uuid.New()}, 0)

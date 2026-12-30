@@ -11,6 +11,7 @@ package gorp_test
 
 import (
 	"context"
+	"slices"
 	"sync"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -39,6 +40,29 @@ var _ = Describe("Table", func() {
 	BeforeEach(func() {
 		kvs = memkv.New()
 		db = DeferClose(gorp.Wrap(kvs, gorp.WithCodec(msgpack.Codec)))
+	})
+
+	Describe("Keys", func() {
+		It("Should return the key of each entry, also of one that no read decodes",
+			func(ctx SpecContext) {
+				table := MustOpen(
+					gorp.OpenTable(ctx, gorp.TableConfig[int32, *entry]{DB: db}),
+				)
+				Expect(table.Keys(db)).To(BeEmpty())
+				Expect(table.NewCreate().
+					Entries(&[]*entry{{ID: 300}, {ID: 2}}).
+					Exec(ctx, db)).To(Succeed())
+				iter := MustSucceed(gorp.WrapReader[int32, *entry](db).
+					OpenIterator(gorp.IterOptions{}))
+				Expect(iter.First()).To(BeTrue())
+				key := slices.Clone(iter.Key())
+				Expect(iter.Close()).To(Succeed())
+				Expect(kvs.Set(ctx, key, []byte("damaged"))).To(Succeed())
+				var read []*entry
+				Expect(table.NewRetrieve().Entries(&read).Exec(ctx, db)).
+					ToNot(Succeed())
+				Expect(table.Keys(db)).To(Equal([]int32{2, 300}))
+			})
 	})
 
 	Describe("OpenTable", func() {

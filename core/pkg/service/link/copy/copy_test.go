@@ -257,6 +257,23 @@ func (s *sender) memoryOf(
 	return stored.Get(ctx, to.ClusterKey)
 }
 
+// memories returns how many records s stores of its copies, also of damaged ones.
+func (s *sender) memories(context.Context) int {
+	GinkgoHelper()
+	return countEntries[uuid.UUID, *linkcopy.Memory](s.DB) +
+		countEntries[uuid.UUID, *ranges.Memory](s.DB)
+}
+
+func countEntries[K gorp.Key, E gorp.Entry[K]](db *gorp.DB) (n int) {
+	GinkgoHelper()
+	iter := MustSucceed(gorp.WrapReader[K, E](db).OpenIterator(gorp.IterOptions{}))
+	for iter.First(); iter.Valid(); iter.Next() {
+		n++
+	}
+	Expect(iter.Close()).To(Succeed())
+	return n
+}
+
 // start starts t and returns the function that stops it.
 func (s *sender) start(ctx context.Context, t task.Task) (stop func()) {
 	GinkgoHelper()
@@ -1135,6 +1152,7 @@ var _ = Describe("Copy", func() {
 			keys := here.channels(ctx, nil, "p_01")
 			here.store(ctx, keys, 1)
 			t := here.newTask(ctx, "Copy", wholeCore(through))
+			second := here.newTask(ctx, "Other", everything())
 			stop := here.start(ctx, t)
 			here.arrive(ctx, other, keys, 1)
 			stop()
@@ -1144,29 +1162,93 @@ var _ = Describe("Copy", func() {
 			proxy.Cut()
 			here.reopen(ctx)
 			here.store(ctx, keys, 5)
-			DeferCleanup(here.start(ctx, t))
+			stop = here.start(ctx, t)
 			Expect(here.statusOf(ctx, t)).To(SatisfyAll(
 				HaveField("Variant", status.VariantError),
 				HaveField("Message", "Failed to start task"),
 				HaveField("Description", SatisfyAll(
-					ContainSubstring("cannot read what it knows of the other Core"),
+					ContainSubstring("cannot read what it knows of the other Cores"),
 					ContainSubstring("retention rules can delete samples here that "+
 						"are not copied yet"),
-					ContainSubstring("delete the task and make it again"),
+					ContainSubstring("delete each copy task of this Core and make "+
+						"it again"),
 				)),
 			))
-			Expect(here.factory.Plan(ctx, wholeCore(through))).Error().
-				To(MatchError(ContainSubstring("Cannot read the progress of the copy")))
+			isUnread := MatchError(
+				ContainSubstring("Cannot read the progress of the copy"),
+			)
+			Expect(here.factory.Plan(ctx, wholeCore(through))).Error().To(isUnread)
 
 			By("Copying nothing once the link is back")
 			proxy.Restore()
 			here.arrive(ctx, other, keys, 1)
 
-			By("Still deleting tasks")
-			here.deleteTask(ctx, here.newTask(ctx, "Other", everything()))
+			By("Clearing nothing while a copy task from before is left")
+			here.deleteTask(ctx, second)
+			Expect(here.factory.Plan(ctx, wholeCore(through))).Error().To(isUnread)
+
+			By("Copying everything in a task that is made at once after the last one")
+			stop()
+			here.deleteTask(ctx, t)
+			again := here.newTask(ctx, "Again", wholeCore(through))
+			DeferCleanup(here.start(ctx, again))
+			here.arrive(ctx, other, keys, 1, 5)
+			Eventually(here.memoryOf).WithArguments(ctx, other).
+				WithTimeout(10 * time.Second).
+				Should(HaveField("Task", again.Key))
 		},
 		Entry("of the channels", testutil.Corrupt[uuid.UUID, *linkcopy.Memory]),
 		Entry("of the ranges", testutil.Corrupt[uuid.UUID, *ranges.Memory]),
+	)
+
+	DescribeTable("Should delete a progress that it cannot read, and its statuses",
+		func(
+			ctx SpecContext,
+			corrupt func(context.Context, *gorp.DB),
+			restarts bool,
+		) {
+			keys := here.channels(ctx, nil, "p_01")
+			here.store(ctx, keys, 1)
+			t := here.newTask(ctx, "Copy", everything())
+			stop := here.start(ctx, t)
+			here.arrive(ctx, other, keys, 1)
+			rangesKey := status.Key("link_copy_ranges:" + other.ClusterKey.String())
+			statuses := func(g Gomega, ctx context.Context) []status.Status[any] {
+				var found []status.Status[any]
+				g.Expect(here.Status.NewRetrieve[any]().
+					Where(status.MatchKeys[any](progressKey(other), rangesKey)).
+					SkipMissingKeys().
+					Entries(&found).
+					Exec(ctx, here.DB)).To(Succeed())
+				return found
+			}
+			Eventually(statuses).WithArguments(ctx).WithTimeout(10 * time.Second).
+				Should(HaveLen(2))
+			stop()
+			here.close()
+			corrupt(ctx, here.DB)
+			if restarts {
+				here.deleteTask(ctx, t)
+				here.reopen(ctx)
+			} else {
+				here.reopen(ctx)
+				Expect(here.memories(ctx)).ToNot(BeZero())
+				here.deleteTask(ctx, t)
+			}
+			Eventually(here.memories).WithArguments(ctx).
+				WithTimeout(10 * time.Second).
+				Should(BeZero())
+			Eventually(statuses).WithArguments(ctx).Should(BeEmpty())
+			Expect(MustSucceed(here.factory.Plan(ctx, everything()))).ToNot(BeZero())
+		},
+		Entry("of the channels, once the last copy task is deleted",
+			testutil.Corrupt[uuid.UUID, *linkcopy.Memory], false),
+		Entry("of the ranges, once the last copy task is deleted",
+			testutil.Corrupt[uuid.UUID, *ranges.Memory], false),
+		Entry("of the channels, at a start with no copy task",
+			testutil.Corrupt[uuid.UUID, *linkcopy.Memory], true),
+		Entry("of the ranges, at a start with no copy task",
+			testutil.Corrupt[uuid.UUID, *ranges.Memory], true),
 	)
 
 	DescribeTable("Should end the progress with its task",

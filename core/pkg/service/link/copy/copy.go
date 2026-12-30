@@ -210,9 +210,6 @@ func OpenFactory(ctx context.Context, cfgs ...FactoryConfig) (*Factory, error) {
 		return nil, err
 	}
 	f := &Factory{cfg: cfg}
-	if f.progress, err = openRegistry(ctx, cfg); err != nil {
-		return nil, err
-	}
 	if f.ranges, err = ranges.Open(ctx, ranges.Config{
 		Instrumentation: cfg.Instrumentation,
 		DB:              cfg.DB,
@@ -226,10 +223,10 @@ func OpenFactory(ctx context.Context, cfgs ...FactoryConfig) (*Factory, error) {
 		ClusterKey:      cfg.ClusterKey,
 		Retry:           cfg.Retry,
 	}); err != nil {
-		return nil, errors.Combine(err, f.progress.close())
+		return nil, err
 	}
-	if err = f.ranges.Unread(); err != nil && f.progress.unread == nil {
-		f.progress.unread = unreadError(err)
+	if f.progress, err = openRegistry(ctx, cfg, f.ranges); err != nil {
+		return nil, errors.Combine(err, f.ranges.Close())
 	}
 	f.disconnects = []observe.Disconnect{
 		cfg.Framer.OnHistoryChange(f.progress.onHistoryChange),
@@ -331,8 +328,8 @@ func (f *Factory) Plan(ctx context.Context, cfg Config) (Plan, error) {
 	if len(cfg.Sources) == 0 {
 		return Plan{}, errNoSources
 	}
-	if f.progress.unread != nil {
-		return Plan{}, f.progress.unread
+	if err := f.progress.readable(ctx); err != nil {
+		return Plan{}, err
 	}
 	var l link.Link
 	if err := f.cfg.Link.NewRetrieve().
