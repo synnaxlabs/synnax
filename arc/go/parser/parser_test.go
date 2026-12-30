@@ -2852,7 +2852,7 @@ stage s { y := tank{limit = 300} }`)
 					Expect(
 						parser.Parse("func f(t tank) {\n    " + write + "\n}"),
 					).Error().
-						To(HaveOccurred())
+						To(MatchError(ContainSubstring("syntax error")))
 				},
 				Entry("with =", "t.v[0] = 1"),
 				Entry("with an operator", "t.v[0] += 1"),
