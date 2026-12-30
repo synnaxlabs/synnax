@@ -103,8 +103,7 @@ func parseErrors(form Form, raw string) *diagnostics.Diagnostics {
 
 // hasNoEffect reports whether the text under scope does the same without node, a part
 // of a value. It allows only what is known to be safe: literals, variables that hold
-// one
-// number, bool, or string, and operators that cannot stop the program with them. An
+// one number, bool, or string, and operators that cannot stop the program with them. An
 // operator on two series of different lengths stops it.
 func hasNoEffect(
 	ctx context.Context,
