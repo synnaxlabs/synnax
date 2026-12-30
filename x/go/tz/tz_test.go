@@ -182,7 +182,7 @@ var _ = Describe("Database", func() {
 					MatchError(ContainSubstring(strconv.Quote(name))),
 				))
 			},
-			Entry("an unknown zone", "America/Denvr"),
+			Entry("an unknown zone", "America/Nowhere"),
 			Entry("an empty name", ""),
 			Entry("an abbreviation the database does not define", "PST"),
 		)

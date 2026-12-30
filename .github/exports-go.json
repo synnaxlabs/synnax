@@ -53,6 +53,13 @@
       "caller": "translators that Oracle writes for a map with enum keys (oracle/plugin/go/pb)"
     },
     {
+      "module": "x/go",
+      "package": "github.com/synnaxlabs/x/validate",
+      "receiver": "Validator",
+      "name": "MaxBytes",
+      "caller": "validators that Oracle writes for a max_bytes rule (oracle/plugin/go/types)"
+    },
+    {
       "module": "core",
       "package": "github.com/synnaxlabs/synnax/pkg/service/auth",
       "name": "ErrSessionRevoked",
