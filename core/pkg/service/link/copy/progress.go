@@ -327,11 +327,7 @@ func (p *progress) claim(
 	p.status.Details.Start = cfg.From
 	p.keepsDeleted = cfg.KeepsDeleted
 	p.trackLocked()
-	// A late write between All and Start would be lost, so a task that only starts
-	// again leaves the late data as it is.
-	if !p.fills.Started() || start != cfg.From {
-		p.fills.Start(cfg.From, p.fills.All()...)
-	}
+	p.fills.SetStart(cfg.From)
 	for key, sent := range p.positions {
 		p.positions[key] = max(sent, cfg.From)
 		// The samples between the new start and the old one were never sent.
@@ -619,6 +615,8 @@ func (p *progress) describeLocked() string {
 		}
 	}
 	switch {
+	case !p.counted && p.engine == nil:
+		text += " Older samples are counted when the task starts."
 	case !p.counted:
 		text += " Older samples are not counted yet."
 	case len(owed) > 0:

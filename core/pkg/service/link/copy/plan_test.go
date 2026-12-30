@@ -510,6 +510,42 @@ var _ = Describe("Plan", func() {
 		Expect(pathOf(ctx, p01)).To(Equal("Engine 3.Tanks.p_01"))
 	})
 
+	It("Should go on with copies that the user of the link cannot change", func(
+		ctx SpecContext,
+	) {
+		as := other.CreateUser(ctx)
+		for typ, actions := range map[resource.Type][]access.Action{
+			resource.TypeProject: access.AllActions,
+			resource.TypeGroup:   access.AllActions,
+			resource.TypeFramer:  access.AllActions,
+			resource.TypeChannel: {access.ActionCreate, access.ActionRetrieve},
+		} {
+			MustSucceed(rbactestutil.Grant(
+				ctx, other.DB, other.RBAC, other.User, as, actions,
+				resource.ID{Type: typ},
+			))
+		}
+		keys := append(here.channels(ctx, nil, "ambient"), p01)
+		here.store(ctx, keys[:1], 1, 2, 3)
+		t := here.newTask(ctx, "Copy", wholeCore(here.LinkAs(ctx, other, "Weak", as)))
+		DeferCleanup(here.start(ctx, t))
+		here.arrive(ctx, other, keys, 1, 2, 3)
+		Expect(here.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			w := here.Channel.NewWriter(tx)
+			if err := w.Rename(ctx, keys[0], "ambient_2", false); err != nil {
+				return err
+			}
+			_, err := w.Apply(ctx, p01, channel.NewSetAction(channel.SetPayload{
+				Path: []string{"description"}, Value: "Fuel",
+			}))
+			return err
+		})).To(Succeed())
+		statusIs(ctx, t, "2 paths are not free on Weak", "Weak refused it")
+		here.store(ctx, keys, 10)
+		here.arrive(ctx, other, keys, 1, 2, 3, 10)
+		Expect(pathOf(ctx, keys[0])).To(Equal("ambient"))
+	})
+
 	It("Should copy as many channels as the license there allows", func(
 		ctx SpecContext,
 	) {

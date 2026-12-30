@@ -118,20 +118,12 @@ func newCopyTask(
 	return ct, nil
 }
 
-// open refuses sources that cannot be copied. The link can be down at a start, such as
-// that of the Core, so the run reaches the other Core.
-func (t *copyTask) open(ctx context.Context) (func(context.Context) error, error) {
+// open refuses only a task without sources. What a source names and no task can copy is
+// a warning, since a channel can change that way after the deploy, and the others go
+// on. The link can be down at a start, so the run reaches the other Core.
+func (t *copyTask) open(context.Context) (func(context.Context) error, error) {
 	if len(t.cfg.Sources) == 0 {
 		return nil, errNoSources
-	}
-	if err := t.factoryCfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		f, err := t.factoryCfg.resolve(ctx, snap, t.cfg.Sources)
-		if err != nil {
-			return err
-		}
-		return f.validate()
-	}); err != nil {
-		return nil, err
 	}
 	return t.run, nil
 }
@@ -388,6 +380,7 @@ func (t *copyTask) follow(ctx context.Context, there *there, to *target) bool {
 		return true
 	}
 	if p.isNamed(to.placement) {
+		to.gone, to.refused = p.gone, p.refused
 		return false
 	}
 	// Only a start finds again which paths are taken.
