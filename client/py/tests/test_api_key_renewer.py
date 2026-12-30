@@ -162,8 +162,11 @@ class TestAPIKeyRenewer:
         renewer = sy.auth.APIKeyRenewer(keyed.auth, save=lambda _: None)
         renewer.start()
         _join(renewer)
-        assert [r.levelname for r in caplog.records] == ["ERROR"]
-        assert "the Core refused the key" in caplog.text
+        assert renewer._thread is not None
+        # The renewer of the client itself can find the key deleted too.
+        (record,) = [r for r in caplog.records if r.thread == renewer._thread.ident]
+        assert record.levelname == "ERROR"
+        assert "the Core refused the key" in record.getMessage()
         keyed.close()
 
     def test_close_stops_renewal(self, create_key: CreateKey) -> None:
