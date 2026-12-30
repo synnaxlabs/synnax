@@ -37,6 +37,7 @@ import {
   preloadForms,
   renderTaskFormTab,
   reportTaskRunning,
+  reportTaskStopped,
 } from "@/platform/task/testutil";
 import { getInputItem } from "@/testutil";
 
@@ -820,7 +821,7 @@ describe("cURL", () => {
     const { draft, statuses } = await renderCapturing();
     await addEndpoint();
     expect(
-      await screen.findByText("Paste a cURL command to fill in the endpoint."),
+      await screen.findByText("Paste a cURL command to fill in the endpoint"),
     ).toBeTruthy();
     pasteText(
       await screen.findByLabelText(/^Path/),
@@ -836,6 +837,36 @@ describe("cURL", () => {
     );
     await screen.findByRole("treeitem", { name: /PUT \/valve/ });
     expect(statuses).toEqual([]);
+  });
+
+  it("should keep the command channels of an endpoint when a later cURL command changes its path", async () => {
+    const { container, draft, httpServer } = await renderWrite();
+    await addEndpoint();
+    fireEvent.click(await screen.findByRole("button", { name: "Add field" }));
+    await screen.findByDisplayValue("Field 1");
+    fireEvent.click(await screen.findByRole("treeitem", { name: /New endpoint/ }));
+    pasteText(
+      await screen.findByLabelText(/^Path/),
+      "curl -X PUT https://api.example.com/valve",
+    );
+    await selectField("Field 1");
+    await screen.findByDisplayValue(
+      `${channel.escapeInvalidName(httpServer.name)}_valve_Field_1_cmd`,
+    );
+    const deploy = async () =>
+      await deployAndAwaitTask(client, container, draft.key, HTTP.Task.WRITE_SCHEMAS);
+    const first = await deploy();
+    const [created] = firstChannels(first.config.endpoints);
+    expect(created).not.toBe(0);
+    await reportTaskStopped(client, first);
+    fireEvent.click(await screen.findByRole("treeitem", { name: /PUT \/valve/ }));
+    pasteText(
+      await screen.findByLabelText(/^Path/),
+      "curl -X PUT https://api.example.com/pump",
+    );
+    await screen.findByRole("treeitem", { name: /PUT \/pump/ });
+    const second = await deploy();
+    expect(firstChannels(second.config.endpoints)).toEqual([created]);
   });
 
   it("should leave the body of a cURL command to the message", async () => {

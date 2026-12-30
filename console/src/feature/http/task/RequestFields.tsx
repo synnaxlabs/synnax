@@ -42,7 +42,7 @@ const NON_IDEMPOTENT_METHODS: ReadonlySet<http.Method> = new Set(["POST", "PATCH
 
 const PATH_INPUT_PROPS = { placeholder: "None" } as const;
 
-const PATH_HELP = "Paste a cURL command to fill in the endpoint.";
+const PATH_HELP = "Paste a cURL command to fill in the endpoint";
 
 /**
  * @returns what the request sends for a header or a query parameter that shows no

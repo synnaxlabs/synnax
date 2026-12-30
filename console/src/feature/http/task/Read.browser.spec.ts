@@ -364,7 +364,7 @@ describe("Read", () => {
     expect(screen.getByRole("button", { name: "POST" })).toBeTruthy();
     expect(screen.getByLabelText<HTMLInputElement>(/^Path/).placeholder).toBe("None");
     expect(
-      screen.getByText("Paste a cURL command to fill in the endpoint."),
+      screen.getByText("Paste a cURL command to fill in the endpoint"),
     ).toBeTruthy();
     expect(screen.getByText("Headers")).toBeTruthy();
     expect(screen.getByText("Query parameters")).toBeTruthy();
@@ -1842,6 +1842,25 @@ describe("cURL", () => {
     ]);
   });
 
+  it("should create the channels of an endpoint filled in from a cURL command", async () => {
+    const { container, draft, httpServer } = await renderWithServer();
+    await addEndpoint();
+    fireEvent.click(await screen.findByRole("button", { name: "Add field" }));
+    await screen.findByDisplayValue("Field 1");
+    fireEvent.click(await screen.findByRole("treeitem", { name: /New endpoint/ }));
+    pasteText(
+      await screen.findByLabelText(/^Path/),
+      "curl -X POST https://api.example.com/api/v1/data -d '{}'",
+    );
+    const name = `${channel.escapeInvalidName(httpServer.name)}_api_v1_data_Field_1`;
+    fireEvent.click(await screen.findByRole("treeitem", { name: /^Field 1/ }));
+    await screen.findByDisplayValue(name);
+    const deployed = await deploy(container, draft.key);
+    const [binding] = deployed.config.endpoints[0].messages[0].bindings;
+    expect(binding.channel).not.toBe(0);
+    expect((await client.channels.retrieve(binding.channel)).name).toBe(name);
+  });
+
   it("should keep the channels of the reply when a paste changes the request", async () => {
     const ch = await createFloat("temperature");
     const ep = await createEndpoint({
@@ -2023,7 +2042,7 @@ describe("cURL", () => {
     fireEvent.click(await screen.findByRole("treeitem", { name: /\/a/ }));
     await screen.findByText("Request");
     expect(
-      screen.queryByText("Paste a cURL command to fill in the endpoint."),
+      screen.queryByText("Paste a cURL command to fill in the endpoint"),
     ).toBeNull();
     fireEvent.contextMenu(await screen.findByRole("treeitem", { name: /\/a/ }));
     fireEvent.click(await screen.findByRole("menuitem", { name: "Copy as cURL" }));
