@@ -914,6 +914,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		DB:              cfg.Distribution.DB,
 		Framer:          cfg.Distribution.Framer,
 		Calculation:     l.Calculation,
+		Channel:         l.Channel,
 		Signals:         l.Signals,
 	}); !ok(err, l.History) {
 		return nil, err
