@@ -172,6 +172,7 @@ interface EndpointDetailsProps {
   endpoint: string;
   /** The open form of the ICD of the endpoint. Absent when the endpoint reads none. */
   format?: ICD.FormatForm;
+  device: http.server.Server;
   /** Adds a field to the message of an endpoint that reads one. */
   onAddField: () => void;
   /** Adds a message to the endpoint, for responses that its messages do not cover. */
@@ -193,6 +194,7 @@ interface EndpointDetailsProps {
 const EndpointDetails: FC<EndpointDetailsProps> = ({
   endpoint,
   format,
+  device,
   onAddField,
   onAddMessage,
   onAddRequest,
@@ -598,6 +600,7 @@ const Endpoints: FC<EndpointsProps> = ({
         key={ep.key}
         endpoint={ep.key}
         format={format}
+        device={device}
         onAddField={() => addField(ep.key, 0)}
         onAddMessage={() => handleAddMessage(ep.key)}
         onAddRequest={() => handleAddRequest(ep.key)}
