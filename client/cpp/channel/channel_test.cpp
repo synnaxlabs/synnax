@@ -162,7 +162,7 @@ TEST(TestChannel, testRetrieveByNameNotFound) {
     const auto name = make_unique_channel_name("not_found");
     const auto [_, err] = client.channels.retrieve(name);
     ASSERT_MATCHES(err, x::errors::NOT_FOUND);
-    ASSERT_EQ(err.data(), name + " does not exist");
+    ASSERT_EQ(err.data(), "channel " + name + " does not exist");
 }
 
 /// @brief it should read a string that holds only digits as a path, not as a key.
@@ -172,7 +172,7 @@ TEST(TestChannel, testRetrieveDigitsAsPath) {
     const auto digits = std::to_string(ch.key);
     const auto [_, err] = client.channels.retrieve(digits);
     ASSERT_MATCHES(err, x::errors::NOT_FOUND);
-    ASSERT_EQ(err.data(), digits + " does not exist");
+    ASSERT_EQ(err.data(), "channel " + digits + " does not exist");
     const auto got = ASSERT_NIL_P(client.channels.retrieve(ch.key));
     ASSERT_EQ(got.key, ch.key);
 }
