@@ -299,10 +299,12 @@ const Download = ({
               shown={shown}
               size={total.value}
               allSaved={saved?.calculated === false}
+              now={now}
             />
             {several && (
               <Times
                 times={times}
+                now={now}
                 onRemove={handleRemove}
                 hovered={hovered}
                 onHover={setHovered}

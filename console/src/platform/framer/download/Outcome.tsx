@@ -16,7 +16,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
-import { type Size, type TimeRange, TimeSpan } from "@synnaxlabs/x";
+import { type Size, type TimeRange, TimeSpan, type TimeStamp } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
@@ -33,7 +33,33 @@ export interface ChosenProps {
   size?: Size;
   /** Whether the channels have only saved samples, with no calculated channel. */
   allSaved: boolean;
+  now: TimeStamp;
 }
+
+interface DatesProps extends Pick<Text.TextProps, "level" | "color"> {
+  timeRange: TimeRange;
+  now: TimeStamp;
+}
+
+/** The start and the end of a time, with the year when it is not this year. */
+const Dates = ({
+  timeRange: { start, end },
+  now,
+  color = 9,
+  level,
+}: DatesProps): ReactElement => {
+  const startTime = `${Telem.Text.formatDate(start, now)} ${start.toString("time", "local")}`;
+  let endTime = end.toString("time", "local");
+  if (!end.isSameDay(start, "local"))
+    endTime = `${Telem.Text.formatDate(end, now)} ${endTime}`;
+  return (
+    <Text.Text level={level} color={color} weight={450} gap="tiny">
+      {startTime}
+      <Icon.Arrow.Right color={9} size="1em" />
+      {endTime}
+    </Text.Text>
+  );
+};
 
 const precisionOf = (length: TimeSpan): TimeSpan => {
   if (length.greaterThanOrEqual(TimeSpan.DAY)) return TimeSpan.MINUTE;
@@ -47,6 +73,7 @@ export const Chosen = ({
   shown,
   size,
   allSaved,
+  now,
 }: ChosenProps): ReactElement => {
   if (!shown.every((time) => time.isValid))
     return (
@@ -75,7 +102,7 @@ export const Chosen = ({
   return (
     <SavedData.Total title={length.truncate(precisionOf(length)).toString()}>
       {shown.length === 1 ? (
-        <Telem.Text.TimeRange color={11}>{shown[0]}</Telem.Text.TimeRange>
+        <Dates timeRange={shown[0]} now={now} color={11} />
       ) : (
         <Text.Text color={11}>in {shown.length} separate times</Text.Text>
       )}
@@ -102,6 +129,7 @@ export interface ListedTime {
 
 export interface TimesProps {
   times: ListedTime[];
+  now: TimeStamp;
   onRemove: (index: number) => void;
   hovered?: ranger.Key;
   onHover: (key?: ranger.Key) => void;
@@ -110,6 +138,7 @@ export interface TimesProps {
 /** The chosen times, when there are several, with a button to leave each one out. */
 export const Times = ({
   times,
+  now,
   onRemove,
   hovered,
   onHover,
@@ -127,7 +156,7 @@ export const Times = ({
         onPointerEnter={() => onHover(range?.key)}
       >
         {range == null ? (
-          <Telem.Text.TimeRange level="small">{timeRange}</Telem.Text.TimeRange>
+          <Dates timeRange={timeRange} now={now} level="small" />
         ) : (
           <Text.Text overflow="fade">
             <SavedData.Swatch color={range.color}>{range.name}</SavedData.Swatch>

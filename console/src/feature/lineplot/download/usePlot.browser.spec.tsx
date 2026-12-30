@@ -33,7 +33,7 @@ describe("Download.usePlot", () => {
       });
       fireEvent.click(screen.getByRole("button", { name: "Download plot" }));
       const dialog = await findDownloadDialog();
-      expect(within(dialog).getByPlaceholderText("Other")).toBeTruthy();
+      expect(within(dialog).getByText("Other")).toBeTruthy();
     },
   );
 });
