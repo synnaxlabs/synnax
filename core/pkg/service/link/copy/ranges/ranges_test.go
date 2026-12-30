@@ -252,13 +252,9 @@ func pairsOf(
 }
 
 // memory returns what the Core stores of its ranges on the other one.
-func (b *bench) memory(ctx context.Context) (ranges.Memory, error) {
-	var m ranges.Memory
-	err := gorp.NewRetrieve[uuid.UUID, *ranges.Memory]().
-		Where(gorp.MatchKeys[uuid.UUID, *ranges.Memory](b.there.ClusterKey)).
-		Entry(&m).
-		Exec(ctx, b.here.DB)
-	return m, err
+func (b *bench) memory(ctx context.Context) (*ranges.Memory, error) {
+	stored := gorp.WrapReader[uuid.UUID, *ranges.Memory](b.here.DB)
+	return stored.Get(ctx, b.there.ClusterKey)
 }
 
 // progress returns the status with the progress.

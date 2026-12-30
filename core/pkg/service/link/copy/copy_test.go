@@ -248,13 +248,9 @@ func (s *sender) progressTo(
 func (s *sender) memoryOf(
 	ctx context.Context,
 	to testutil.Core,
-) (linkcopy.Memory, error) {
-	var m linkcopy.Memory
-	err := gorp.NewRetrieve[uuid.UUID, *linkcopy.Memory]().
-		Where(gorp.MatchKeys[uuid.UUID, *linkcopy.Memory](to.ClusterKey)).
-		Entry(&m).
-		Exec(ctx, s.DB)
-	return m, err
+) (*linkcopy.Memory, error) {
+	stored := gorp.WrapReader[uuid.UUID, *linkcopy.Memory](s.DB)
+	return stored.Get(ctx, to.ClusterKey)
 }
 
 // start starts t and returns the function that stops it.
