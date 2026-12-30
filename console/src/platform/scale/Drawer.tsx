@@ -82,7 +82,7 @@ export const Drawer = ({ channels, ...rest }: DrawerProps): ReactElement => {
     <div
       ref={ref}
       role="region"
-      aria-label={`Scaling of ${rest.defaultName}`}
+      aria-label="Scaling"
       className={CSS.B("scale-drawer")}
       onContextMenu={(ev) => ev.stopPropagation()}
     >

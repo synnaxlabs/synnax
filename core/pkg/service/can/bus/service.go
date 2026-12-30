@@ -43,17 +43,10 @@ func OpenService(ctx context.Context, cfgs ...hardware.Config) (s *Service, err 
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Bus]{
-		DB:         cfg.DB,
-		Name:       tableName,
-		Indexes:    s.indexes.all(),
-		References: s.indexes.references(),
-		// A channel delete rewrites the bus outside any bus write, so the service sends
-		// it as a create.
-		OnRewrite: func(_ context.Context, tx gorp.Tx, b *Bus) error {
-			s.state.Dispatcher().
-				Attach(tx, b.Key, NewCreateAction(CreatePayload{Bus: *b}))
-			return nil
-		},
+		DB:              cfg.DB,
+		Name:            tableName,
+		Indexes:         s.indexes.all(),
+		References:      s.indexes.references(),
 		Instrumentation: cfg.Instrumentation,
 	}); !ok(err, s.table) {
 		return nil, err
@@ -73,12 +66,6 @@ func OpenService(ctx context.Context, cfgs ...hardware.Config) (s *Service, err 
 // Close closes the service and releases the resources it holds. Close is not safe to
 // call concurrently with any other service methods.
 func (s *Service) Close() error { return s.closer.Close() }
-
-// DropDangling removes from b each channel of its reads and writes that does not exist
-// in tx. It reports whether it removed one.
-func (s *Service) DropDangling(ctx context.Context, tx gorp.Tx, b *Bus) (bool, error) {
-	return s.table.DropDangling(ctx, tx, b)
-}
 
 // NewWriter opens a writer that runs its operations in tx.
 func (s *Service) NewWriter(tx gorp.Tx) Writer {

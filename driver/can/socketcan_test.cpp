@@ -124,7 +124,7 @@ TEST(SocketCAN, OpenRefusesInterfaceThatIsNotCAN) {
     const auto [port, err] = Backend().open(props("lo"), {});
     EXPECT_EQ(port, nullptr);
     ASSERT_OCCURRED_AS(err, transport::CONFIG_ERROR);
-    EXPECT_EQ(err.data(), "lo is not a CAN interface.");
+    EXPECT_EQ(err.data(), "Interface lo is not a CAN interface.");
 }
 
 /// @brief it should read a virtual CAN interface as rtnetlink reports it, with no bit
@@ -241,7 +241,10 @@ TEST_F(VCANTest, ReportsFiltersThatTheKernelRefuses) {
     const auto [port, err] = Backend(calls).open(props(), {});
     EXPECT_EQ(port, nullptr);
     ASSERT_OCCURRED_AS(err, transport::CONFIG_ERROR);
-    EXPECT_NE(err.data().find(VCAN + ": failed to set the filters"), std::string::npos);
+    EXPECT_NE(
+        err.data().find("Interface " + VCAN + ": failed to set the filters"),
+        std::string::npos
+    );
 }
 
 /// @brief it should report an error filter that the kernel refuses as a config error.
@@ -256,7 +259,7 @@ TEST_F(VCANTest, ReportsErrorFilterThatTheKernelRefuses) {
     EXPECT_EQ(port, nullptr);
     ASSERT_OCCURRED_AS(err, transport::CONFIG_ERROR);
     EXPECT_NE(
-        err.data().find(VCAN + ": failed to set the error filter"),
+        err.data().find("Interface " + VCAN + ": failed to set the error filter"),
         std::string::npos
     );
 }
@@ -272,7 +275,10 @@ TEST_F(VCANTest, ReportsFailedBindAsCritical) {
     const auto [port, err] = Backend(calls).open(props(), {});
     EXPECT_EQ(port, nullptr);
     ASSERT_OCCURRED_AS(err, transport::CRITICAL_ERROR);
-    EXPECT_NE(err.data().find(VCAN + ": failed to bind"), std::string::npos);
+    EXPECT_NE(
+        err.data().find("Interface " + VCAN + ": failed to bind"),
+        std::string::npos
+    );
 }
 
 /// @brief it should report a full send queue as unreachable once the timeout passes.
@@ -288,7 +294,10 @@ TEST_F(VCANTest, ReportsFullSendQueueAsUnreachable) {
         x::telem::TimeSpan(0)
     );
     ASSERT_OCCURRED_AS(err, transport::UNREACHABLE_ERROR);
-    EXPECT_NE(err.data().find(VCAN + " cannot queue more frames"), std::string::npos);
+    EXPECT_NE(
+        err.data().find("Interface " + VCAN + " cannot queue more frames"),
+        std::string::npos
+    );
 }
 
 /// @brief it should report an interface that goes down during a write as
@@ -302,7 +311,7 @@ TEST_F(VCANTest, ReportsInterfaceThatGoesDownOnWrite) {
     const auto port = ASSERT_NIL_P(Backend(calls).open(props(), {}));
     const auto err = port->write(testutil::data_frame(0x123, {1}), TIMEOUT);
     ASSERT_OCCURRED_AS(err, transport::UNREACHABLE_ERROR);
-    EXPECT_EQ(err.data(), VCAN + " went down.");
+    EXPECT_EQ(err.data(), "Interface " + VCAN + " went down.");
 }
 
 namespace {
@@ -714,7 +723,7 @@ TEST_F(KernelTest, BringsInterfaceUpAfterFailedRestart) {
     this->restart_code = ETIMEDOUT;
     const auto err = port->restart();
     ASSERT_OCCURRED_AS(err, transport::CONFIG_ERROR);
-    EXPECT_TRUE(err.data().starts_with("can0: failed to restart: ")) << err;
+    EXPECT_TRUE(err.data().starts_with("Interface can0: failed to restart: ")) << err;
     this->link.up = false;
     this->link.state = ErrorState::ACTIVE;
     EXPECT_EQ(this->state_after(*port, 0, 0), ErrorState::BUS_OFF);
@@ -1004,7 +1013,7 @@ TEST_F(SetupTest, SetsUpAfterRefusedBitrateIsCorrected) {
     ASSERT_OCCURRED_AS(err, transport::CONFIG_ERROR);
     EXPECT_EQ(
         err.data(),
-        "can0 cannot run at 2000000 bit/s. Change the bitrate of the bus."
+        "Interface can0 cannot run at 2000000 bit/s. Change the bitrate of the bus."
     );
     EXPECT_FALSE(this->link.up);
     ASSERT_NIL(this->open_bus(bus_at(500000)));
@@ -1023,7 +1032,7 @@ TEST_F(SetupTest, NamesModeThatAdapterDoesNotSupport) {
         ASSERT_OCCURRED_AS(err, transport::CONFIG_ERROR);
         EXPECT_EQ(
             err.data(),
-            "can0 does not support CAN FD. Turn off CAN FD on the bus."
+            "Interface can0 does not support CAN FD. Turn off CAN FD on the bus."
         );
         EXPECT_FALSE(this->link.up);
     }
@@ -1042,7 +1051,7 @@ TEST_F(SetupTest, KeepsInterfaceDownWithoutListenOnlyMode) {
     ASSERT_OCCURRED_AS(err, transport::CONFIG_ERROR);
     EXPECT_EQ(
         err.data(),
-        "can0 does not support listen-only mode. Turn off listen-only on the bus, or "
+        "Interface can0 does not support listen-only mode. Turn off listen-only on the bus, or "
         "use another adapter."
     );
     EXPECT_FALSE(this->link.up);
@@ -1057,12 +1066,12 @@ TEST_F(SetupTest, TriesFailedAdapterAgain) {
     this->on_configure = [this] { this->link.bitrate = 500000; };
     auto err = this->open_bus(bus);
     ASSERT_OCCURRED_AS(err, transport::UNREACHABLE_ERROR);
-    EXPECT_TRUE(err.data().starts_with("can0: failed to set up: ")) << err;
+    EXPECT_TRUE(err.data().starts_with("Interface can0: failed to set up: ")) << err;
     this->configure_code = 0;
     this->start_code = ETIMEDOUT;
     err = this->open_bus(bus);
     ASSERT_OCCURRED_AS(err, transport::UNREACHABLE_ERROR);
-    EXPECT_TRUE(err.data().starts_with("can0 did not start: ")) << err;
+    EXPECT_TRUE(err.data().starts_with("Interface can0 did not start: ")) << err;
     this->start_code = 0;
     ASSERT_NIL(this->open_bus(bus));
 }

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, ethercat, type task } from "@synnaxlabs/client";
+import { type channel, ethercat, task } from "@synnaxlabs/client";
 import { DataType, id, primitive } from "@synnaxlabs/x";
 import * as z from "zod";
 
@@ -53,7 +53,7 @@ export const deployReadConfigZ = ethercat.readConfigZ
     sampleRate: z.number().positive(),
     streamRate: z.number().positive(),
   })
-  .check(Task.validateStreamRate);
+  .check(task.validateReadConfigStreamRate);
 
 export const READ_SCHEMAS = {
   type: z.literal(READ_TYPE),
@@ -141,8 +141,6 @@ const isAt =
   ({ index, subIndex }: Device.Settings.Address) =>
   (b: Device.Settings.Address): boolean =>
     b.index === index && b.subIndex === subIndex;
-
-const isScaled = (ch: EntryReadChannel): boolean => ch.scale != null;
 
 /**
  * @returns whether the Driver turns the samples of the input entry at the address into
@@ -282,51 +280,4 @@ export const getPortLabel = (ch: Channel): string => {
   if (ch.type === "unresolved") return ch.pdo;
   if (!hasEntry(ch)) return "No entry";
   return ethercat.formatAddress(ch);
-};
-
-/**
- * @returns a valid Synnax channel name for the entry at the address on a slave. The
- * entry name alone is used when it is unique among the slave's entries; otherwise the
- * PDO name, or the address when the slave has no PDO name, tells it apart.
- * @throws {Error} if the slave has no entry at the address.
- */
-const getEntryChannelName = (
-  identifier: string,
-  entries: ethercat.PDOEntry[],
-  address: Device.Settings.Address,
-): string => {
-  const entry = entryAt(entries, address);
-  if (entry == null)
-    throw new Error(`The module has no entry at ${ethercat.formatAddress(address)}`);
-  let part: string;
-  if (uniqueEntries(entries).filter((e) => e.name === entry.name).length === 1)
-    part = entry.name;
-  else if (entry.pdoName != null && entry.pdoName !== "")
-    part = `${entry.pdoName}_${entry.name}`;
-  else {
-    const hex = ethercat.formatAddress(address).slice(2).replace(":", "_");
-    part = `${entry.name}_${hex}`;
-  }
-  return channel.escapeInvalidName(`${identifier}_${part}`);
-};
-
-/** @returns the name that a read channel asks for: its own, or the default one. */
-export const readChannelName = (slave: Slave, ch: EntryReadChannel): string => {
-  if (primitive.isNonZero(ch.name)) return ch.name;
-  const name = getEntryChannelName(slave.identifier, slave.pdos.inputs, ch);
-  return isScaled(ch) ? `${name}_scaled` : name;
-};
-
-/** The names that a write channel asks for its command and state channels. */
-export const writeChannelNames = (
-  slave: Slave,
-  ch: EntryWriteChannel,
-): { cmd: string; state: string } => {
-  const base = getEntryChannelName(slave.identifier, slave.pdos.outputs, ch);
-  return {
-    cmd: primitive.isNonZero(ch.cmdChannelName) ? ch.cmdChannelName : `${base}_cmd`,
-    state: primitive.isNonZero(ch.stateChannelName)
-      ? ch.stateChannelName
-      : `${base}_state`,
-  };
 };

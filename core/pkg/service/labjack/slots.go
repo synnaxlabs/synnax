@@ -11,7 +11,6 @@ package labjack
 
 import (
 	"context"
-	"strconv"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
@@ -38,10 +37,8 @@ func (s *Service) slotDevice(
 	snap gorp.Snapshot,
 	key *device.Key,
 ) (device.Device, error) {
-	if key == nil {
-		return device.Device{}, validate.PathedError(
-			errors.Wrap(validate.ErrValidation, "choose a device"), "device",
-		)
+	if err := config.CheckChosen(key, "device"); err != nil {
+		return device.Device{}, err
 	}
 	var dev device.Device
 	if err := s.Devices.NewRetrieve().
@@ -99,19 +96,10 @@ func (s *Service) readSlots(
 			digital = true
 		}
 		base := ch.Base()
-		slot := named(typed(config.Slot{
-			Path:         []string{"channels", base.Key, "channel"},
-			Position:     []string{"channels", strconv.Itoa(i), "channel"},
-			Channel:      base.Channel,
-			Entry:        base.Port,
-			Disabled:     base.Disabled,
-			Exclusive:    true,
-			NamePosition: []string{"channels", strconv.Itoa(i), "name"},
-		}, digital), base.Name, dev, "")
-		if scaled != nil {
-			slot = slot.Scaled()
-		}
-		slot = slot.Decimals()
+		slot := config.EntrySlot(base.Key, i, "channel", "name")
+		slot.Channel, slot.Entry = base.Channel, base.Port
+		slot.Disabled = base.Disabled
+		slot = named(typed(slot, digital), base.Name, dev, "").Input(scaled != nil)
 		slots = append(slots, slot)
 		if raw != nil {
 			slots = append(slots, slot.Raw(raw.Channel))
@@ -139,19 +127,11 @@ func (s *Service) writeSlots(
 		analog, _ := ch.Variant.(AnalogWriteChannel)
 		base := ch.Base()
 		slot := func(field, name, suffix string) config.Slot {
-			s := named(typed(config.Slot{
-				Path:     []string{"channels", base.Key, field},
-				Position: []string{"channels", strconv.Itoa(i), field},
-				NamePosition: []string{
-					"channels",
-					strconv.Itoa(i),
-					config.NameField(field),
-				},
-				Entry:    base.Port,
-				Disabled: base.Disabled,
-			}, digital), name, dev, suffix)
+			s := config.EntrySlot(base.Key, i, field, config.NameField(field))
+			s.Entry, s.Disabled = base.Port, base.Disabled
+			s = named(typed(s, digital), name, dev, suffix)
 			// The Driver skips a command that it cannot convert.
-			s.AnyKind = true
+			s.Misfit = config.MisfitKeep
 			if digital {
 				s.Accepts = config.SwitchTypes()
 			}

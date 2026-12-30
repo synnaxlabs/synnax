@@ -148,10 +148,11 @@ TEST(BusStatus, DescribesBusOff) {
             .state = synnax::can::bus::STATE_BUS_OFF,
             .variant = synnax::status::VARIANT_ERROR,
             .message = "Bus off",
-            .description = "can0 is bus-off after too many errors on the bus. Check "
-                           "the wiring, the termination, and the bitrate, and that "
-                           "another node acknowledges frames. The Driver restarts it "
-                           "until it stays on the bus.",
+            .description =
+                "Interface can0 is bus-off after too many errors on the bus. Check "
+                "the wiring, the termination, and the bitrate, and that "
+                "another node acknowledges frames. The Driver restarts it "
+                "until it stays on the bus.",
         }
     );
     EXPECT_FALSE(s.details.connected);
@@ -165,7 +166,7 @@ TEST(BusStatus, DescribesRefusedRestart) {
     const x::errors::Error refused(transport::CONFIG_ERROR, "Restart it by hand.");
     EXPECT_EQ(
         open_status(bus(), ErrorState::BUS_OFF, std::nullopt, refused).description,
-        "can0 is bus-off after too many errors on the bus. Check the wiring, the "
+        "Interface can0 is bus-off after too many errors on the bus. Check the wiring, the "
         "termination, and the bitrate, and that another node acknowledges frames. "
         "Restart it by hand."
     );

@@ -58,6 +58,10 @@ export const CONTROL_NAMES = {
 
 type Variant = keyof typeof CONTROL_NAMES;
 
+// How the state beside a select draws.
+const STATE_LEVEL = "h5";
+const STATE_WEIGHT = 450;
+
 /** The least width in px of a cell that shows every part of its control. */
 export const MIN_WIDTHS = {
   button: 100,
@@ -346,19 +350,21 @@ const useNumberState = ({
   stateChannel,
   stalenessTimeout,
   level,
-}: NumberStateProps): Value.UseReturn =>
-  Value.use({
+}: NumberStateProps): Value.UseReturn => {
+  const t = Theming.use();
+  return Value.use({
     aetherKey: stateKey(cellKey),
     box: stateBox(b),
     telem: telem.streamChannelValue({ channel: stateChannel }),
     fill,
     stalenessTimeout,
-    level,
+    look: { size: theme.fontSize(t, level), weight: 400 },
     location: location.CENTER,
     clip: true,
     placeholder: Readout.PLACEHOLDER,
     faded: Problem.useIsFaded(cellKey),
   });
+};
 
 const NumberState = (props: NumberStateProps): ReactElement => {
   const { cellKey, box: b, stateChannel } = props;
@@ -434,13 +440,17 @@ const OptionState = (props: VariantProps<table.SelectCellConfig>): ReactElement 
   return (
     <>
       <State box={b}>
-        {unnamed && <Unnamed {...props} level="h5" />}
+        {unnamed && <Unnamed {...props} level={STATE_LEVEL} />}
         {ready && entry == null && !unnamed && (
-          <Readout.Placeholder level="h5" fill={fill} />
+          <Readout.Placeholder
+            look={{ size: theme.fontSize(t, STATE_LEVEL), weight: STATE_WEIGHT }}
+            fill={fill}
+          />
         )}
         {entry != null && (
           <Text.Text
-            level="h5"
+            level={STATE_LEVEL}
+            weight={STATE_WEIGHT}
             overflow="fade"
             color={theme.textOn(t, t.colors.gray.l11, fill)}
           >

@@ -275,7 +275,7 @@ var _ = Describe("OIDC links", func() {
 			Expect(oidcSvc.NewRetrieve().Where(oidc.MatchKeys(link.Key)).
 				Entry(&oidc.Link{}).Exec(ctx, db)).To(MatchError(query.ErrNotFound))
 			Expect(authSvc.Authenticate(ctx, linkedToken)).Error().
-				To(MatchError(auth.ErrInvalidToken))
+				To(HaveWireType("sy.auth.invalid_token.session_revoked"))
 		})
 		It("Should refuse a login and an invite of a disabled user", func(
 			ctx SpecContext,

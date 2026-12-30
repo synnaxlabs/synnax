@@ -166,6 +166,27 @@ describe("Color.Settings", () => {
     expect(field.getAttribute("aria-invalid")).toBeNull();
   });
 
+  it("should keep the controls of a new color in place when it needs a name", async () => {
+    const palette = await createPalette();
+    await createColor(palette, "a0");
+    await renderColors();
+    fireEvent.click(
+      await screen.findByRole("button", { name: `Create a color in ${palette.name}` }),
+    );
+    const field = await screen.findByPlaceholderText("Color name");
+    const create = screen.getByRole("button", { name: "Create" });
+    const form = create.closest("[aria-live=polite]");
+    if (!(form instanceof HTMLElement)) throw new Error("The form is not live");
+    const controls = [field, within(form).getByText("Auto"), create];
+    const tops = (): number[] => controls.map((c) => c.getBoundingClientRect().top);
+    const before = tops();
+    fireEvent.change(field, { target: { value: "  " } });
+    fireEvent.click(create);
+    const help = await within(form).findByText("Name is required");
+    expect(field.getAttribute("aria-describedby")).toBe(help.id);
+    expect(tops()).toEqual(before);
+  });
+
   it("should put new colors at the start of a palette in the order typed", async () => {
     const palette = await createPalette();
     const existing = await createColor(palette, "a0");

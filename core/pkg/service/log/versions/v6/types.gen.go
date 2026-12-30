@@ -128,6 +128,7 @@ type Log struct {
 
 // SetDefaults sets every field that has a schema default to that default.
 func (l *Log) SetDefaults() {
+	l.TimestampPrecision = 3
 	{
 		v0 := text.NamedRef{}
 		v0.Key = text.Key(uuid.MustParse("53b88f4a-efdf-4134-8473-fe70bbf77182"))

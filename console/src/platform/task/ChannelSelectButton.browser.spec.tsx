@@ -34,7 +34,6 @@ const ChannelItem = ({ itemKey, ...rest }: Task.ChannelListItemProps) => (
     itemKey={itemKey}
     path={path[itemKey]}
     channel={0}
-    defaultName={itemKey}
     selectable
   >
     {itemKey}
@@ -48,7 +47,6 @@ const renderList = () =>
     <Task.Views.List<Item>
       path={path}
       createChannel={() => null}
-      resolve={() => null}
       listItem={listItem}
       columns={[]}
     />,

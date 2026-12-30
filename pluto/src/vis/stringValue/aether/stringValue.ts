@@ -8,11 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import { theme } from "@synnaxlabs/lyra/theme";
-import { box, color, type scale, text, xy } from "@synnaxlabs/x";
+import { box, color, type scale, xy } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { telem } from "@/telem/aether";
+import { text } from "@/text/aether";
 import { draw2d } from "@/vis/draw2d";
 import { fade } from "@/vis/fade/aether";
 import { live } from "@/vis/live/aether";
@@ -25,9 +26,8 @@ export const stateZ = live.stateZ.extend({
   // justify places text that fits. Text that overflows starts at the left edge.
   justify: z.enum(["left", "center", "right"]).default("left"),
   telem: telem.stringSourceSpecZ.default(telem.noopStringSourceSpec),
-  level: text.levelZ.default("p"),
-  // color is the text color. Absent, the text takes the theme's text color.
-  color: color.colorZ.optional(),
+  // look is how the text draws. With no color, it takes the theme's text color.
+  look: text.lookZ.default(text.UNLOADED),
   // fill is the color that the host draws behind the text. Absent, the text draws on
   // the theme's background.
   fill: color.colorZ.optional(),
@@ -76,10 +76,8 @@ export class StringValue
   override afterUpdate(ctx: aether.Context): void {
     const { internal: i } = this;
     i.live = new live.Live(ctx, i.live, this, { source: this.state.telem });
-    i.fontString = theme.fontString(i.live.theme, {
-      level: this.state.level,
-      variant: "numeric",
-    });
+    const { size, weight } = this.state.look;
+    i.fontString = theme.fontString(i.live.theme, { size, weight, variant: "numeric" });
   }
 
   override afterDelete(): void {
@@ -96,7 +94,7 @@ export class StringValue
   }
 
   private get textColor(): color.Color {
-    return this.state.color ?? this.internal.live.theme.colors.text;
+    return this.state.look.color ?? this.internal.live.theme.colors.text;
   }
 
   private get placeholderColor(): color.Color {

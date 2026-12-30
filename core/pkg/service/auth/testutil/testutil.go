@@ -18,7 +18,7 @@ import (
 )
 
 // HaveWireType matches an error that reaches a client with the given type, such as
-// "sy.auth.session_ended".
+// "sy.auth.invalid_token.session_revoked".
 func HaveWireType(expected string) types.GomegaMatcher {
 	codec := errors.NewCodec(auth.ErrorProvider())
 	return gomega.WithTransform(

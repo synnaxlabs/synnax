@@ -27,7 +27,7 @@ describe("Readout primitive", () => {
           strokeColor={color.construct("#00ff00")}
           units="psi"
           orientation="left"
-          level="h4"
+          look={{ size: 16, weight: 500 }}
           width={80}
         />,
       );
@@ -42,7 +42,7 @@ describe("Readout primitive", () => {
           strokeColor={color.construct("#00ff00")}
           units=""
           orientation="left"
-          level="h4"
+          look={{ size: 16, weight: 500 }}
           width={80}
         />,
       );

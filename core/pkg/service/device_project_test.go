@@ -293,12 +293,11 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 			apply: func(
 				ctx context.Context, w httpserver.Writer, key httpserver.Key, s patch.Set,
 			) error {
-				_, err := w.Apply(
+				return w.Apply(
 					ctx,
 					key,
 					httpserver.NewSetAction(httpserver.SetPayload(s)),
 				)
-				return err
 			},
 			query: func(p project.Key) httpserver.Retrieve {
 				return layer.HTTP.Servers.NewRetrieve().

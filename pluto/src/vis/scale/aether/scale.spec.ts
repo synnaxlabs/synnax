@@ -495,7 +495,10 @@ describe("scale/aether/Scale", () => {
     });
 
     it("should fill the tick labels with the text color", () => {
-      const { recorder } = setup({ showCaret: false, textColor: ACCENT });
+      const { recorder } = setup({
+        showCaret: false,
+        look: { size: 12, weight: 400, color: ACCENT },
+      });
       expect(styles(recorder, "fillStyle")).toContain(color.hex(ACCENT));
     });
   });

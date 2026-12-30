@@ -187,6 +187,7 @@ func (s *Service) openRead(
 		},
 		HashedTables:  append(controller.HashedTables(), scale.HashedTables()...),
 		ValidateEntry: validateReadConfig,
+		ValidateSave:  (*ReadConfig).ValidateSave,
 	})
 }
 

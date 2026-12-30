@@ -29,6 +29,7 @@ import {
   saveRawReading,
 } from "@/platform/scale/testutil";
 import {
+  awaitChannelSlots,
   awaitTare,
   clickDeploy,
   commitFieldInput,
@@ -43,8 +44,10 @@ import {
   selectFromDropdown,
 } from "@/platform/task/testutil";
 import {
+  expectFieldStatus,
   findDialogTriggerByText,
   findIconButton,
+  getFieldStatus,
   getIconButton,
   getLabeledInput,
 } from "@/testutil";
@@ -224,6 +227,7 @@ describe("AnalogRead", () => {
       channels: [channel],
     });
     fireEvent.click(await findChannelListItem("chan"));
+    await awaitChannelSlots(client, draft.key);
     await clickNewScale();
     const s = await awaitScaleOf(client, draft.key);
     expect(s.name).toMatch(/^chan/);
@@ -880,7 +884,15 @@ describe("AnalogRead ports", () => {
     ).toBeTruthy();
   });
 
-  it.each<[string, (device: string) => NI.Task.AIChannel[], number, string, string]>([
+  it.each<
+    [
+      string,
+      (device: string) => NI.Task.AIChannel[],
+      number,
+      string,
+      "error" | "warning",
+    ]
+  >([
     [
       "an error below the minimum",
       (device) => [createChannel("ai_voltage", 0, { device })],
@@ -917,12 +929,10 @@ describe("AnalogRead ports", () => {
     async (_, channels, rate, message, variant) => {
       const dev = await createDevice();
       await renderAnalogRead({
-        ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),
-        sampleRate: rate,
+        ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({ sampleRate: rate }),
         channels: channels(dev.key),
       });
-      const text = await screen.findByText(`${dev.model} ${message}`);
-      expect(text.className).toContain(variant);
+      await expectFieldStatus("Sample rate", variant, `${dev.model} ${message}`);
     },
   );
 
@@ -931,12 +941,11 @@ describe("AnalogRead ports", () => {
     hardware.aiMinRate = undefined;
     const dev = await createNIDevice(client, { hardware });
     await renderAnalogRead({
-      ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),
-      sampleRate: 0.5,
+      ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({ sampleRate: 0.5 }),
       channels: [createChannel("ai_voltage", 0, { device: dev.key })],
     });
     await screen.findByText("Ports");
-    expect(screen.queryByText(/samples at least/)).toBeNull();
+    expect(getFieldStatus("Sample rate")).toBeUndefined();
   });
 
   it("should round the displayed minimum rate up to a rate that passes", async () => {
@@ -944,11 +953,14 @@ describe("AnalogRead ports", () => {
     hardware.aiMinRate = 20e6 / 2 ** 32;
     const dev = await createNIDevice(client, { hardware });
     await renderAnalogRead({
-      ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),
-      sampleRate: 0.00465661,
+      ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({ sampleRate: 0.00465661 }),
       channels: [createChannel("ai_voltage", 0, { device: dev.key })],
     });
-    expect(await screen.findByText(/samples at least 0.00465662 Hz/)).toBeTruthy();
+    await expectFieldStatus(
+      "Sample rate",
+      "error",
+      `${dev.model} samples at least 0.00465662 Hz`,
+    );
   });
 
   it("should not mark the sample rate of a device that reports no rates", async () => {
@@ -958,15 +970,14 @@ describe("AnalogRead ports", () => {
     hardware.aiMaxMultiChannelRate = undefined;
     const dev = await createNIDevice(client, { hardware });
     await renderAnalogRead({
-      ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),
-      sampleRate: 10_000_000,
+      ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({ sampleRate: 10_000_000 }),
       channels: [
         createChannel("ai_voltage", 0, { device: dev.key }),
         createChannel("ai_voltage", 1, { device: dev.key }),
       ],
     });
     await screen.findByText("Ports");
-    expect(screen.queryByText(/samples at most|may not sample/)).toBeNull();
+    expect(getFieldStatus("Sample rate")).toBeUndefined();
   });
 
   it("should deploy channels on free ports of the device", async () => {
