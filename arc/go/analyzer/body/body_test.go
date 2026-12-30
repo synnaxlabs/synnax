@@ -11,6 +11,7 @@ package body_test
 
 import (
 	"fmt"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -1784,7 +1785,7 @@ var _ = Describe("A stage that goes to a parameter and to a step of it", func() 
 	It("Should warn at each line that goes to a step of the parameter", func(
 		bCtx SpecContext,
 	) {
-		reported := analyze(bCtx, `stage run(f sequence) {
+		reported := analyze(bCtx, `stage run(f sequence fill) {
 			pressure > 10.0 => f
 			pressure > 20.0 => f.pump
 			pressure > 30.0 => f.open
@@ -1806,20 +1807,24 @@ var _ = Describe("A stage that goes to a parameter and to a step of it", func() 
 		}
 	})
 
-	DescribeTable("Should not warn",
+	DescribeTable(
+		"Should not warn",
 		func(bCtx SpecContext, stage string) {
 			Expect(analyze(bCtx, stage)).To(BeEmpty())
 		},
-		Entry("two lines that go to the parameter", `stage run(f sequence) {
+		Entry("two lines that go to the parameter", `stage run(f sequence fill) {
 			pressure > 10.0 => f
 			pressure > 20.0 => f
 		}`),
-		Entry("two lines that go to steps of the parameter", `stage run(f sequence) {
+		Entry(
+			"two lines that go to steps of the parameter",
+			`stage run(f sequence fill) {
 			pressure > 10.0 => f.open
 			pressure > 20.0 => f.pump
-		}`),
+		}`,
+		),
 		Entry("a line that goes to the parameter and a line with next",
-			`stage run(f sequence) {
+			`stage run(f sequence fill) {
 			pressure > 10.0 => f
 			pressure > 20.0 => next
 		}`),
@@ -1836,4 +1841,112 @@ var _ = Describe("A stage that goes to a parameter and to a step of it", func() 
 			HaveField("Code", codes.RoutingTable.Code),
 		))
 	})
+})
+
+var _ = Describe("The type of a stage or sequence parameter", func() {
+	const declarations = `
+		sequence hotfire() {
+			stage s1 {
+				1.0 -> valve_cmd
+			}
+		}
+		stage safe() {
+			0.0 -> valve_cmd
+		}
+		x := hotfire()
+	`
+	analyze := func(
+		bCtx SpecContext,
+		source string,
+	) context.Context[parser.IProgramContext] {
+		GinkgoHelper()
+		ast := MustSucceed(parser.Parse(declarations + source))
+		ctx := context.NewRoot(bCtx, ast, NewRoot(nil, resolver...))
+		analyzer.AnalyzeProgram(ctx)
+		return ctx
+	}
+	// reported returns the one diagnostic of source and the text that it starts at.
+	reported := func(bCtx SpecContext, source string) (diagnostics.Diagnostic, string) {
+		GinkgoHelper()
+		ctx := analyze(bCtx, source)
+		Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+		d := (*ctx.Diagnostics)[0]
+		line := strings.Split(declarations+source, "\n")[d.Range.Start.Line]
+		return d, line[d.Range.Start.Character:]
+	}
+
+	It("Should keep each member of a list, and of the list of a member", func(
+		bCtx SpecContext,
+	) {
+		ctx := analyze(bCtx, `
+			stage vent_down(v sequence { stage s1, sequence s3 { stage close } }) {
+				start_cmd => v.s3.close
+			}
+		`)
+		Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
+		list := MustSucceed(ctx.Scope.Resolve(ctx, "vent_down")).BodyTypes["v"]
+		Expect(list.FindChild("s1")).To(HaveField("Kind", symbol.KindStage))
+		s3 := list.FindChild("s3")
+		Expect(s3).To(HaveField("Kind", symbol.KindSequence))
+		Expect(s3.FindChild("close")).To(HaveField("Kind", symbol.KindStage))
+	})
+
+	DescribeTable("Should report a name that is no stage or sequence of that kind",
+		func(bCtx SpecContext, source, message, at string) {
+			d, text := reported(bCtx, source)
+			Expect(d.Message).To(Equal(message))
+			Expect(text).To(HavePrefix(at))
+		},
+		Entry("a name that is not declared", `
+			stage bad(run sequence nope) {
+				start_cmd => run
+			}
+		`, "undefined symbol: nope", "nope)"),
+		Entry("a stage after the word sequence", `
+			stage bad(run sequence safe) {
+				start_cmd => run
+			}
+		`, "invalid stage or sequence declaration: 'safe' is not a sequence", "safe)"),
+		Entry("a sequence after the word stage", `
+			stage bad(target stage hotfire) {
+				start_cmd => target
+			}
+		`, "invalid stage or sequence declaration: 'hotfire' is not a stage",
+			"hotfire)"),
+		Entry("a channel", `
+			stage bad(run sequence pressure) {
+				start_cmd => run
+			}
+		`, "invalid stage or sequence declaration: 'pressure' is not a sequence",
+			"pressure)"),
+		Entry("a variable that names a copy", `
+			stage bad(run sequence x) {
+				start_cmd => run
+			}
+		`, "invalid stage or sequence declaration: 'x' is not a sequence", "x)"),
+		Entry("a member of a sequence", `
+			stage bad(target stage hotfire.s1) {
+				start_cmd => target
+			}
+		`, "undefined symbol: hotfire.s1", "hotfire.s1)"),
+	)
+
+	DescribeTable("Should report a list",
+		func(bCtx SpecContext, source, message, at string) {
+			d, text := reported(bCtx, source)
+			Expect(d.Message).To(HavePrefix(message))
+			Expect(text).To(HavePrefix(at))
+		},
+		Entry("on a stage parameter", `
+			stage bad(t stage { stage s1 }) {
+				start_cmd => t
+			}
+		`, "invalid stage or sequence declaration: a stage parameter cannot have a "+
+			"list of members", "{ stage s1 }"),
+		Entry("that names a member two times", `
+			stage bad(v sequence { stage s1, stage s1 }) {
+				start_cmd => v
+			}
+		`, "name conflict: name s1 conflicts with existing stage", "stage s1 }"),
+	)
 })

@@ -137,6 +137,18 @@ func (s *BaseArcParserListener) EnterBodyType(ctx *BodyTypeContext) {}
 // ExitBodyType is called when production bodyType is exited.
 func (s *BaseArcParserListener) ExitBodyType(ctx *BodyTypeContext) {}
 
+// EnterMemberList is called when production memberList is entered.
+func (s *BaseArcParserListener) EnterMemberList(ctx *MemberListContext) {}
+
+// ExitMemberList is called when production memberList is exited.
+func (s *BaseArcParserListener) ExitMemberList(ctx *MemberListContext) {}
+
+// EnterMemberType is called when production memberType is entered.
+func (s *BaseArcParserListener) EnterMemberType(ctx *MemberTypeContext) {}
+
+// ExitMemberType is called when production memberType is exited.
+func (s *BaseArcParserListener) ExitMemberType(ctx *MemberTypeContext) {}
+
 // EnterStructDeclaration is called when production structDeclaration is entered.
 func (s *BaseArcParserListener) EnterStructDeclaration(ctx *StructDeclarationContext) {}
 

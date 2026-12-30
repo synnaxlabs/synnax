@@ -112,6 +112,7 @@ func extractSemanticTokens(
 	channels := pathChannelIdents(ctx, allTokens, importIdents, docIR)
 	members := pathMemberIdents(ctx, allTokens, importIdents, docIR.Symbols)
 	parameterMembers := parameterMemberIdents(allTokens, importIdents, docIR)
+	listed := listedMembers(docIR.Symbols)
 	structFields := structIdents(allTokens)
 	var tokens []lsp.Token
 	for i, t := range allTokens {
@@ -138,7 +139,11 @@ func extractSemanticTokens(
 			tokens = appendTokenPerLine(tokens, t, SemanticTokenTypeChannel)
 			continue
 		}
-		if member, ok := members[i]; ok {
+		member, ok := members[i]
+		if !ok {
+			member, ok = listed[diagnostics.TokenStart(t)]
+		}
+		if ok {
 			tokens = appendTokenPerLine(tokens, t, *mapSymbolKind(member.Kind))
 			continue
 		}

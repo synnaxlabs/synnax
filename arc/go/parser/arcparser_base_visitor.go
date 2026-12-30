@@ -88,6 +88,14 @@ func (v *BaseArcParserVisitor) VisitBodyType(ctx *BodyTypeContext) interface{} {
 	return v.VisitChildren(ctx)
 }
 
+func (v *BaseArcParserVisitor) VisitMemberList(ctx *MemberListContext) interface{} {
+	return v.VisitChildren(ctx)
+}
+
+func (v *BaseArcParserVisitor) VisitMemberType(ctx *MemberTypeContext) interface{} {
+	return v.VisitChildren(ctx)
+}
+
 func (v *BaseArcParserVisitor) VisitStructDeclaration(ctx *StructDeclarationContext) interface{} {
 	return v.VisitChildren(ctx)
 }

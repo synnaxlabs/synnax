@@ -128,10 +128,19 @@ structType
     : identifier
     ;
 
-// The type of a parameter that takes a stage or a sequence.
+// The type of a parameter that takes a stage or a sequence, such as sequence abort.
 bodyType
-    : STAGE
-    | SEQUENCE
+    : (STAGE | SEQUENCE) (identifier | memberList)?
+    ;
+
+// The members that a parameter needs.
+memberList
+    : LBRACE memberType (COMMA memberType)* COMMA? RBRACE
+    ;
+
+memberType
+    : STAGE IDENTIFIER
+    | SEQUENCE IDENTIFIER memberList?
     ;
 
 // =============================================================================

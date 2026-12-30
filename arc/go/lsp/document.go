@@ -319,6 +319,11 @@ func (d *document) resolveSymbolAtPosition(
 	if word == "" {
 		return nil, nil
 	}
+	if r := d.getWordRangeAtPosition(pos); r != nil {
+		if member, ok := listedMembers(d.IR.Symbols)[r.Start]; ok {
+			return member, nil
+		}
+	}
 	return scope.ResolveName(
 		ctx,
 		parser.Name{Head: word, Callee: d.calleeAt(at)},

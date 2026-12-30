@@ -70,7 +70,7 @@ start_cmd => watch(§target=vent())
 		sequence = `sequence hot() {
     stage s1 { 1 -> vent_cmd }
 }
-sequence monitor(§hf sequence) {
+sequence monitor(§hf sequence hot) {
     stage a { start_cmd => §hf.s1 }
 }
 start_cmd => monitor(§hf=hot())
@@ -199,7 +199,7 @@ start_cmd => main()
 			Expect(HoverContents(h)).To(ContainSubstring("Type: `" + typ + "`"))
 		},
 		Entry("of a function", value, "gain", "f64"),
-		Entry("of a sequence", sequence, "hf", "sequence"),
+		Entry("of a sequence", sequence, "hf", "sequence hot"),
 		Entry("of the standard library",
 			"interval(§period=1s) -> out", "period", "i64 ns"),
 	)
