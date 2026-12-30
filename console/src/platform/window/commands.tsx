@@ -47,7 +47,7 @@ const CloseCommand = Command.create({
   key: "window_close",
   name: "Close window",
   aliases: ["exit", "quit"],
-  icon: <Icon.Close />,
+  icon: <Icon.CloseWindow />,
   useOnSelect: useClose,
   useOnKey: useHoldToClose,
   useVisible: useIsTauri,

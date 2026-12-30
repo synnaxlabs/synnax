@@ -559,9 +559,9 @@ describe("Select.CreateItem", () => {
     });
   };
 
-  it("should read New and the noun with an empty search", () => {
+  it("should read Create and the noun with an empty search", () => {
     const c = renderCreatable({ onCreate: vi.fn() });
-    expect(c.getByRole("option", { name: "New fruit" })).toBeTruthy();
+    expect(c.getByRole("option", { name: "Create fruit" })).toBeTruthy();
   });
 
   it("should name the trimmed search text while the user types", () => {
@@ -609,7 +609,7 @@ describe("Select.CreateItem", () => {
     const onCreate = vi.fn();
     const onVisibleChange = vi.fn();
     const c = renderCreatable({ onCreate, onVisibleChange });
-    fireEvent.click(c.getByRole("option", { name: "New fruit" }));
+    fireEvent.click(c.getByRole("option", { name: "Create fruit" }));
     expect(onCreate).toHaveBeenCalledWith("");
     expect(onVisibleChange).toHaveBeenCalledWith(false);
   });

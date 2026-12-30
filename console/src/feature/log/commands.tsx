@@ -35,7 +35,7 @@ const ClearSelectionCommand = Command.create({
   key: Log.CLEAR_SELECTION_COMMAND,
   name: "Clear log selection",
   aliases: ["deselect", "unselect"],
-  icon: <Icon.Close />,
+  icon: <Icon.ClearSelection />,
   keys: ["Escape"],
 });
 

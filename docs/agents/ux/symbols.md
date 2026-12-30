@@ -932,8 +932,8 @@
 
 - The full set has 15 groups, in this order: General, Vessels, Valves, Pumps and
   compressors, Fittings, Flowmeters, Sensors, Safety, Heat exchangers, Mixers and
-  agitators, Control hardware, Power, Propulsion, Test equipment, and Cryogenics. Custom
-  groups come after them.
+  agitators, Control hardware, Power, Propulsion, Test equipment, and Cryogenics. The
+  folders that a user adds come after them.
 - A part goes in the group of what it is, whatever field uses it. A vacuum gauge is a
   sensor, a vacuum chamber and a gas bottle are vessels, a cryopump and a fan are pumps,
   and a vent stack is a safety part. A heater goes with the heat exchangers.
@@ -950,9 +950,10 @@
   The symbols of the picked group fill the rest. Rejected: a vertical toolbar of groups.
 - The symbol search and the Full and ISO switch sit in the toolbar header, after the
   schematic's name.
-- New group is pinned at the end of the group list. Its dialog also offers Import group.
-- A custom group ends in a New symbol cell. The editor of a new symbol has Import symbol
-  in its footer.
+- A set of symbols that a user makes is a folder, and it follows the built-in groups.
+  Create folder is pinned at the end of the list. Its dialog also offers Import folder.
+- A folder ends in a Create symbol cell. The editor of a new symbol has Import symbol in
+  its footer.
 
 ## ISO set
 
@@ -985,9 +986,9 @@
 - An ISO name is `iso_` and the name of the drawing it comes from, such as
   `iso_ball_valve`. The check valve, cap, filter, and burst disc keep the names a
   release shipped, such as `iso_check_valve`. No name in the set says ISO.
-- A pick of a set keeps the selected group when the set holds it, or a group of custom
-  symbols, else selects its twin, such as Valves for ISO Valves, else General. A search
-  looks through the picked set.
+- A pick of a set keeps the selected group when the set holds it, or a folder of the
+  user's symbols, else selects its twin, such as Valves for ISO Valves, else General. A
+  search looks through the picked set.
 
 ## Names and labels
 

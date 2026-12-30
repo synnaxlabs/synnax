@@ -26,7 +26,7 @@
 - A button pinned under a list in a page, such as "Add channel", matches a one-line item
   of the list: 33 px, with 13 px text and the inset of the items
   (`Button.CreateListItem` at its default size). It keeps that height under taller
-  items, such as messages. It is small under a list of small items, such as the groups
+  items, such as messages. It is small under a list of small items, such as the folders
   of the symbol library, and at the foot of a dialog (`menus.md`).
 
 ## Group headings
@@ -100,7 +100,7 @@
   list, its tooltip says that deploying skips it.
 - A missing channel shows the name deploying will use, and a rename edits that name. Its
   data type unlocks too, because deploying creates a new channel.
-- A channel name input shows the same state icons at its start. An item in a group tree
+- A channel name input shows the same state icons at its start. An item in a folder tree
   shows them at its end, before its switch, so the pointers keep one left edge. Neither
   shows an icon or a tooltip for a skipped channel: the tree strikes through the item or
-  its group.
+  its folder.
