@@ -9,8 +9,8 @@
 
 """HTTP invalid configuration integration tests.
 
-Each test saves a task with an invalid setting and verifies the driver rejects
-it with an error status when the task is started.
+Each test deploys a task with an invalid setting. The Core refuses it at the deploy, or
+the Driver rejects it with a status once it starts.
 """
 
 from uuid import UUID, uuid4
@@ -22,7 +22,6 @@ from framework.utils import create_channel
 from tests.driver.http_task import create_read_endpoint
 from tests.driver.simulator_case import SimulatorCase
 from tests.driver.task import (
-    assert_configure_not_found,
     assert_create_refused,
     assert_duplicate_channel_rejected,
     assert_start_rejected,
@@ -30,7 +29,7 @@ from tests.driver.task import (
 
 
 class HTTPInvalidConfig(SimulatorCase):
-    """Verify the driver rejects invalid HTTP task configurations.
+    """Verify that the Core or the Driver refuses invalid HTTP task configurations.
 
     Tests (run sequentially):
         1. Nonexistent server: a server key that doesn't exist.
@@ -57,28 +56,34 @@ class HTTPInvalidConfig(SimulatorCase):
         self.test_duplicate_channel()
 
     def test_nonexistent_server(self) -> None:
-        """Save a read task with a missing server key. Configure refuses it."""
+        """Save a read task with a missing server key. The Core refuses the device with
+        a validation error."""
         self.log("Testing: Nonexistent server key")
+        server = uuid4()
         task = self._read_task(
             "HTTP Invalid Device Test",
             self._float_channel("http_inv_dev_ch"),
-            device=uuid4(),
+            device=server,
         )
-        assert_configure_not_found(self, task, "a nonexistent server")
+        message = assert_create_refused(self.client, task, "a nonexistent server")
+        expected = f"config.device: http_server {server} does not exist"
+        assert message == expected, f"Expected {expected!r}, got {message!r}"
+        self.log(f"  Correctly refused (a nonexistent server): {message}")
 
     def test_no_messages(self) -> None:
-        """Start a read task whose endpoint reads no ICD messages."""
+        """Deploy a read task whose endpoint reads no ICD messages. The Core refuses it
+        with a validation error, before the Driver gets it."""
         self.log("Testing: No messages")
         task = self._read_task(
             "HTTP No Messages Test",
             self._float_channel("http_no_msg_ch"),
         )
         task.config.endpoints[0].messages = []
-        message = assert_start_rejected(self.client, task, "no messages")
+        message = assert_create_refused(self.client, task, "no messages")
         assert "reads no messages" in message, (
-            f"Rejection should say the endpoint reads no messages, got {message!r}"
+            f"Refusal should say the endpoint reads no messages, got {message!r}"
         )
-        self.log(f"  Correctly rejected (no messages): {message}")
+        self.log(f"  Correctly refused (no messages): {message}")
 
     def test_open_parameter(self) -> None:
         """Save a read task whose request has a path parameter with no value and no
