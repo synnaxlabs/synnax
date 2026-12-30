@@ -31,7 +31,8 @@ func conversion(from, to string) unit.Conversion {
 // convert returns value, which is in the unit from, in the unit to.
 func convert(value float64, from, to string) float64 {
 	GinkgoHelper()
-	return conversion(from, to).Value(value)
+	s := conversion(from, to).Series(telem.NewSeriesV(value))
+	return s.Unmarshal[float64]()[0]
 }
 
 var _ = Describe("Conversion", func() {

@@ -45,8 +45,7 @@ func NewConversion(from, to Unit) (Conversion, bool) {
 	return c, true
 }
 
-// Value returns v in the new unit.
-func (c Conversion) Value(v float64) float64 {
+func (c Conversion) value(v float64) float64 {
 	return (v-c.from)*c.up/c.down + c.to
 }
 
@@ -109,7 +108,7 @@ func convert[S telem.NumericSample, T float32 | float64](
 	s.Data = make([]byte, len(src)*int(s.DataType.Density()))
 	dst := unsafe.CastSlice[byte, T](s.Data)
 	for i, v := range src {
-		dst[i] = T(c.Value(float64(v)))
+		dst[i] = T(c.value(float64(v)))
 	}
 	return s
 }
