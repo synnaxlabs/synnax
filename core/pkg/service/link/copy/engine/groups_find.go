@@ -36,6 +36,20 @@ type start struct {
 	after telem.TimeSpan
 }
 
+// newStart returns the last of stamps, which are the times of starts, or the first one
+// when last is false.
+func newStart(stamps telem.Series, last bool) start {
+	if !last {
+		return start{at: stamps.ValueAt[telem.TimeStamp](0)}
+	}
+	n := int(stamps.Len())
+	st := start{at: stamps.ValueAt[telem.TimeStamp](n - 1)}
+	if n > 1 {
+		st.after = telem.TimeSpan(st.at - stamps.ValueAt[telem.TimeStamp](n-2))
+	}
+	return st
+}
+
 // findStarts returns the last start of each of keys in tr, or the first one when last
 // is false. The result does not hold a channel with none.
 func (s *groupSender) findStarts(
@@ -95,15 +109,7 @@ func (s *groupSender) findSome(
 				if !ok {
 					return false, errNoTimes
 				}
-				st := start{at: stamps.ValueAt[telem.TimeStamp](0)}
-				if n := int(d.Len()); last {
-					st.at = stamps.ValueAt[telem.TimeStamp](n - 1)
-					if n > 1 {
-						st.after = telem.TimeSpan(
-							st.at - stamps.ValueAt[telem.TimeStamp](n-2),
-						)
-					}
-				}
+				st := newStart(stamps, last)
 				if f, ok := found[key]; !ok || (st.at > f.at) == last {
 					found[key], some = st, true
 				}
