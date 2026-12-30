@@ -241,9 +241,10 @@ These rules hold for every reader and writer:
   change the channel's unit.
 - **An integer channel in another unit gives `float64`**: The codec sends the type of a
   series that differs from its channel's, also on a live stream, and every client reads
-  it. From phase 6 on, an automation or calculation that reads such a channel compiles
-  it as `float64`. One that runs during the change drops the fractions until its next
-  deploy, and an automation warns once, as after a type change (RFC 0120 §4.6).
+  it. An automation or calculation reads the channel in the type of its record, so it
+  drops the fractions, and an automation warns once, as after a type change (RFC 0120
+  §4.6). From phase 7 on, the one whose unit is not the channel's own compiles the
+  channel as `float64`. One that runs during the change does so at its next deploy.
 - **A unit that cannot convert**: After a person adds a scale, a channel holds volts and
   then psi. A series that cannot convert comes back as stored, with its unit, and the
   codec never joins it to one in another unit (`mergeable`). A read of the whole array
