@@ -2718,24 +2718,13 @@ func googleDocstring(docText string, fields []fieldData) string {
 	return doc.FormatPyDocstringGoogle(docText, fds)
 }
 
-func hasFieldOrTypeDoc(docText string, fields []fieldData) bool {
-	if docText != "" {
-		return true
-	}
-	for _, f := range fields {
-		if f.Doc != "" {
-			return true
-		}
-	}
-	return false
-}
-
 func formatGoogleDocstring(s structData) string {
 	return googleDocstring(s.Doc, s.Fields)
 }
 
 func hasDocumentation(s structData) bool {
-	return hasFieldOrTypeDoc(s.Doc, s.Fields)
+	return s.Doc != "" ||
+		lo.ContainsBy(s.Fields, func(f fieldData) bool { return f.Doc != "" })
 }
 
 // formatVariantDocstring renders a union variant's summary docstring. A variant
