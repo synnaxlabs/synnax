@@ -24,6 +24,12 @@
 - In a field that commits on blur, Enter or a blur commits the typed text. Esc discards
   it and puts back the stored value.
 - Dialogs, drawers, and dropdown lists set `overscroll-behavior: contain`.
+- An area that scrolls up and down always keeps the space of its scroll bar, taken from
+  its right padding, so its content does not move when the bar shows. It sets
+  `overflow-y: scroll` and subtracts `--pluto-scrollbar-width` from the padding. An area
+  with no right padding, such as a table, a log, or code, keeps `overflow-y: auto`, and
+  so does a context menu. Rejected: `scrollbar-gutter`, which moves the content in
+  WebKit.
 - An empty state has one primary action, named as a verb and a noun ("Create channel").
 - An open that lands on the tab already in focus changes nothing, so the tab and the
   frame of its split flash once: a primary fill and line on the tab, and a 1 px primary

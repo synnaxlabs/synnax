@@ -49,7 +49,7 @@ const serveProviders = (providers = PROVIDERS): void => {
 
 const scrollParent = (el: HTMLElement): HTMLElement => {
   for (let p = el.parentElement; p != null; p = p.parentElement)
-    if (getComputedStyle(p).overflowY === "auto") return p;
+    if (["auto", "scroll"].includes(getComputedStyle(p).overflowY)) return p;
   throw new Error("no scrolling ancestor");
 };
 

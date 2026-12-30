@@ -14,7 +14,7 @@
     height: 600px;
 
     .console-diagnostics__body {
-        padding: 3rem 4rem;
+        padding: 3rem calc(4rem - var(--pluto-scrollbar-width)) 3rem 4rem;
         min-height: 0;
     }
 

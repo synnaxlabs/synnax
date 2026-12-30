@@ -15,12 +15,12 @@
     position: absolute;
     cursor: grabbing;
     z-index: 4;
-    padding: 0.5rem 1rem;
+    padding: 0.5rem calc(1rem - var(--pluto-scrollbar-width, 0px)) 0.5rem 1rem;
     -webkit-backdrop-filter: var(--pluto-frost);
     backdrop-filter: var(--pluto-frost);
     border-radius: var(--pluto-border-radius-small);
     max-height: 50%;
-    overflow: visible auto;
+    overflow: visible var(--pluto-scrollbar-overflow, auto);
     width: fit-content;
 
     .lyra-text {

@@ -14,5 +14,6 @@
 
     .lyra-modal__body {
         padding: 0;
+        overflow-y: auto;
     }
 }

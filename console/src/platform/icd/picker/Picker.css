@@ -106,17 +106,17 @@
 
     .console-icd-picker__pane {
         min-width: 0;
-        overflow: auto;
+        overflow: auto scroll;
     }
 
     .console-icd-picker__pane-header {
         flex-shrink: 0;
-        padding: 2.5rem 3rem 0;
+        padding: 2.5rem calc(3rem - var(--pluto-scrollbar-width)) 0 3rem;
     }
 
     .console-icd-picker__hint {
         flex-shrink: 0;
-        padding: 0.5rem 3rem 2rem;
+        padding: 0.5rem calc(3rem - var(--pluto-scrollbar-width)) 2rem 3rem;
     }
 
     .console-icd-picker__values.console--defaults {
@@ -130,7 +130,7 @@
             var(--console-type-column);
 
         flex-shrink: 0;
-        margin: 0 3rem;
+        margin: 0 calc(3rem - var(--pluto-scrollbar-width)) 0 3rem;
         border: var(--console-divider);
         border-radius: var(--pluto-border-radius-large);
         background: var(--pluto-gray-l1);
