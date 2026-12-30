@@ -79,7 +79,7 @@ describe("a field that zod.trimmed marks", () => {
     const input = screen.getByLabelText<HTMLInputElement>("on blur");
     act(() => input.focus());
     fireEvent.change(input, { target: { value: "Hot fire " } });
-    act(() => input.blur());
+    act(() => screen.getByLabelText("note").focus());
     expect(form().value().name).toBe("Hot fire");
     expect(input.value).toBe("Hot fire");
   });

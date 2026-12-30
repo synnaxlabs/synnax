@@ -200,10 +200,10 @@ export const use = <Z extends z.ZodType>(params: UseParams<Z>): UseReturn<Z> => 
 
   const set: SetFunc = (target, value, options): void => {
     const path = String(target);
-    const { notifyOnChange = true, markTouched = true } = options ?? {};
+    const { notifyOnChange = true, markTouched = true, typing } = options ?? {};
     commit(
       path,
-      () => ref.current.setValue(path, value, { markTouched }),
+      () => ref.current.setValue(path, value, { markTouched, typing }),
       !notifyOnChange,
     );
   };
