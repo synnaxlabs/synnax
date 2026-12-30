@@ -10,7 +10,7 @@
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import type { deep, net } from "@synnaxlabs/x";
-import type { ReactElement } from "react";
+import type { PropsWithChildren, ReactElement } from "react";
 
 import { PortInput } from "@/platform/address/Port";
 
@@ -38,7 +38,7 @@ export const PortField = ({ path, defaultPort }: PortFieldProps): ReactElement =
   );
 };
 
-export interface FieldProps {
+export interface FieldProps extends PropsWithChildren {
   /** The path to the address in the form values. */
   path: deep.Path<net.Address>;
   /** The port that an empty port field takes. */
@@ -47,11 +47,15 @@ export interface FieldProps {
   autoFocus?: boolean;
 }
 
-/** A host field and a port field. An empty port takes the default port. */
+/**
+ * A host field and a port field. An empty port takes the default port. The children go
+ * at the end of the host input, such as a button that removes the address.
+ */
 export const Field = ({
   path,
   defaultPort,
   autoFocus = false,
+  children,
 }: FieldProps): ReactElement => (
   <Flex.Box x>
     <Form.TextField
@@ -59,7 +63,7 @@ export const Field = ({
       label="Host"
       padHelpText={false}
       grow
-      inputProps={{ autoFocus }}
+      inputProps={{ autoFocus, children }}
     />
     <PortField path={path.port} defaultPort={defaultPort} />
   </Flex.Box>

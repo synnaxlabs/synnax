@@ -9,7 +9,13 @@
  * included in the file licenses/APL.txt.
  */
 
-/* With the 4rem gap of the modal body, this matches the spacing of one grid. */
-.console-modbus-connect__sections + .console-modbus-connect__sections {
-    margin-top: 3.5rem;
+/* The method and the path are one request line. The longest method is OPTIONS. */
+.console-health-check-request {
+    display: grid;
+    grid-template-columns: 19rem 1fr;
+    gap: 1.5rem;
+
+    & * {
+        grid-column: auto;
+    }
 }

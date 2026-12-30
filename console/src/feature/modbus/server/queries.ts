@@ -92,7 +92,7 @@ export const INITIAL_CONNECTIONS: Record<
 > = {
   tcp: {
     ...modbus.server.tcpConnectionZ.omit({ address: true }).parse({ transport: "tcp" }),
-    address: { host: "", port: 502 },
+    address: { host: "" },
   },
   rtu: {
     ...modbus.server.rtuConnectionZ

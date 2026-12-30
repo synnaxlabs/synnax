@@ -46,12 +46,13 @@ const Connect = (props: Device.ConnectProps): ReactElement => {
     <Device.ConnectForm
       {...result}
       icon={<Icon.Network />}
-      header={HEADER}
+      title={TITLE}
       namePlaceholder="Device name"
       onCancel={() => props.close()}
       onBack={props.onBack}
     >
-      <Form.Section title="Server">
+      <Form.Section title="Connection">
+        <Device.RackField integration={INTEGRATION_KEY} />
         <Flex.Box x>
           <Form.TextField
             path={formPath.address.host}
@@ -59,7 +60,6 @@ const Connect = (props: Device.ConnectProps): ReactElement => {
             padHelpText={false}
             required
             grow
-            inputProps={HOST_INPUT_PROPS}
           />
           <Form.Field<number>
             path={formPath.address.port}
@@ -70,7 +70,6 @@ const Connect = (props: Device.ConnectProps): ReactElement => {
             {(p) => <Address.PortInput {...p} emptyValue={0} />}
           </Form.Field>
         </Flex.Box>
-        <Device.RackField integration={INTEGRATION_KEY} />
       </Form.Section>
     </Device.ConnectForm>
   );
@@ -78,14 +77,12 @@ const Connect = (props: Device.ConnectProps): ReactElement => {
 
 export const useConnectModal = Device.createConnectModal(Connect, INTEGRATION_KEY);
 
-const HEADER = ["Device", "Connect", "TCP device"];
-
-const HOST_INPUT_PROPS = { placeholder: "192.168.1.20" } as const;
+const TITLE = "TCP device";
 
 export const NETWORK: Device.Network = {
   key: INTEGRATION_KEY,
   name: "TCP",
-  title: "TCP device",
+  title: TITLE,
   description: "Read and write ICD messages on a TCP connection.",
   icon: <Icon.Network />,
   make: MAKE,

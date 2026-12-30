@@ -8,11 +8,9 @@
 // included in the file licenses/APL.txt.
 
 import { type certificate, type opcua, status, TimeSpan } from "@synnaxlabs/client";
-import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
-import { Modal } from "@synnaxlabs/lyra/modal";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Certificate as PCertificate, Flux } from "@synnaxlabs/pluto";
 import { deep, verbs } from "@synnaxlabs/x";
@@ -200,65 +198,54 @@ const Connect = ({
     rack,
   });
   return (
-    <Device.ConnectFrame fullHeight={Device.CONNECT_FULL_HEIGHT}>
-      <Modal.Header icon={<Icon.Logo.OPCUA />}>{HEADER}</Modal.Header>
-      <Modal.Body gap="large">
-        <Form.Form<typeof formSchema> {...form}>
-          <Form.TextField
-            path={path.name}
-            showLabel={false}
-            padHelpText={false}
-            inputProps={NAME_INPUT_PROPS}
-          />
-          <Form.Sections>
-            <Form.Section title="Connection">
-              <Form.TextField
-                path={path.connection.endpoint}
-                label="Endpoint"
-                padHelpText={false}
-              />
-              <Device.RackField integration={INTEGRATION_KEY} />
-              <AuthFields />
-            </Form.Section>
-            <Form.Section title="Security">
-              <Security
-                offer={shown?.offer ?? null}
-                onTrust={handleTrust}
-                onConfirm={handleConfirm}
-                rejection={shown?.rejection ?? null}
-              />
-            </Form.Section>
-            <Form.Section title="Advanced">
-              <Flex.Box x>
-                <TimeoutField
-                  path={path.connection.clientTimeout}
-                  label="Request timeout"
-                  lower={TimeSpan.milliseconds(100)}
-                />
-                <TimeoutField
-                  path={path.connection.sessionTimeout}
-                  label="Session timeout"
-                  lower={TimeSpan.SECOND}
-                />
-                <TimeoutField
-                  path={path.connection.secureChannelLifetime}
-                  label="Channel lifetime"
-                  lower={TimeSpan.SECOND}
-                />
-              </Flex.Box>
-            </Form.Section>
-          </Form.Sections>
-        </Form.Form>
-      </Modal.Body>
-      <Device.ConnectFooter
-        reason={reason}
-        variant={variant}
-        message={stat.description}
-        onConnect={() => save()}
-        onCancel={() => close()}
-        onBack={onBack}
-      />
-    </Device.ConnectFrame>
+    <Device.ConnectForm<typeof formSchema>
+      fullHeight={Device.CONNECT_FULL_HEIGHT}
+      form={form}
+      save={save}
+      status={stat}
+      variant={variant}
+      reason={reason}
+      icon={<Icon.Logo.OPCUA />}
+      title={DEVICE_NETWORK.title}
+      namePlaceholder="Server name"
+      onCancel={() => close()}
+      onBack={onBack}
+    >
+      <Form.Section title="Connection">
+        <Device.RackField integration={INTEGRATION_KEY} />
+        <Form.TextField
+          path={path.connection.endpoint}
+          label="Endpoint"
+          padHelpText={false}
+        />
+      </Form.Section>
+      <Form.Section title="Security">
+        <AuthFields />
+        <Security
+          offer={shown?.offer ?? null}
+          onTrust={handleTrust}
+          onConfirm={handleConfirm}
+          rejection={shown?.rejection ?? null}
+        />
+      </Form.Section>
+      <Form.Section title="Timing">
+        <TimeoutField
+          path={path.connection.clientTimeout}
+          label="Request timeout"
+          lower={TimeSpan.milliseconds(100)}
+        />
+        <TimeoutField
+          path={path.connection.sessionTimeout}
+          label="Session timeout"
+          lower={TimeSpan.SECOND}
+        />
+        <TimeoutField
+          path={path.connection.secureChannelLifetime}
+          label="Channel lifetime"
+          lower={TimeSpan.SECOND}
+        />
+      </Form.Section>
+    </Device.ConnectForm>
   );
 };
 
@@ -282,13 +269,17 @@ const AuthFields = () => {
   const type = Form.useFieldValue(path.connection.auth.type);
   return (
     <>
-      <Form.Field path={path.connection.auth} label="Login" padHelpText={false}>
+      <Form.Field
+        path={path.connection.auth}
+        label="Authentication"
+        padHelpText={false}
+      >
         {({ value, onChange }) => (
           <Select.Buttons<AuthType>
             value={value.type}
             onChange={(type: AuthType) => onChange(AUTH_DEFAULTS[type])}
           >
-            <Select.Item<AuthType> itemKey="anonymous">Anonymous</Select.Item>
+            <Select.Item<AuthType> itemKey="anonymous">None</Select.Item>
             <Select.Item<AuthType> itemKey="username">Username</Select.Item>
             <Select.Item<AuthType> itemKey="certificate">Certificate</Select.Item>
           </Select.Buttons>
@@ -343,13 +334,3 @@ const TimeoutField = ({ path: fieldPath, label, lower }: TimeoutFieldProps) => {
     </Form.Field>
   );
 };
-
-const HEADER = ["Device", "Connect", "OPC UA server"];
-
-const NAME_INPUT_PROPS = {
-  level: "h2",
-  variant: "text",
-  autoFocus: true,
-  placeholder: "Server name",
-  "aria-label": "Name",
-} as const;

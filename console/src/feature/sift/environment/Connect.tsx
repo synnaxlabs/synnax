@@ -10,7 +10,6 @@
 import { sift } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Select } from "@synnaxlabs/lyra/select";
 import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
@@ -31,34 +30,20 @@ const DEFAULT_PORT = 443;
 
 const path = deep.path<FormValues>();
 
-const TRANSPORT_ITEMS = (
-  <>
-    <Select.Item itemKey="tls">TLS</Select.Item>
-    <Select.Item itemKey="plaintext">Plaintext</Select.Item>
-  </>
-);
-
-const TransportFields = (): ReactElement => {
-  const name = Form.useFieldValue(path.name);
+const EncryptionFields = (): ReactElement => {
+  const name = Form.useFieldValue(path.name) || DEFAULT_NAME;
   const rack = Form.useFieldValue(path.rack);
-  return (
-    <TLS.TransportField
-      path={path.transport}
-      rack={rack}
-      name={name || DEFAULT_NAME}
-      items={TRANSPORT_ITEMS}
-    />
-  );
+  return <TLS.EncryptionField path={path.transport} rack={rack} name={name} />;
 };
 
 const APIKeyField = (): ReactElement => {
-  const name = Form.useFieldValue(path.name);
+  const name = Form.useFieldValue(path.name) || DEFAULT_NAME;
   const rack = Form.useFieldValue(path.rack);
   return (
     <Secret.Field
       path={path.apiKey}
       label="API key"
-      defaultName={`${name || DEFAULT_NAME} API key`}
+      defaultName={`${name} API key`}
       rack={rack}
       padHelpText={false}
       required
@@ -79,26 +64,24 @@ export const Connect = (props: Device.ConnectProps): ReactElement => {
     <Device.ConnectForm
       {...result}
       icon={<Icon.Logo.Sift />}
-      header={HEADER}
+      title="Sift environment"
       namePlaceholder="Environment name"
       onCancel={() => props.close()}
       onBack={props.onBack}
     >
       <Form.Section title="Connection">
-        <Address.Field path={path.address} defaultPort={DEFAULT_PORT} />
-        <APIKeyField />
         <Device.RackField integration={INTEGRATION} />
+        <Address.Field path={path.address} defaultPort={DEFAULT_PORT} />
       </Form.Section>
       <Form.Section title="Security">
-        <TransportFields />
+        <APIKeyField />
+        <EncryptionFields />
       </Form.Section>
     </Device.ConnectForm>
   );
 };
 
 export const useConnectModal = Device.createConnectModal(Connect, INTEGRATION);
-
-const HEADER = ["Sift environment", "Connect"];
 
 export const NETWORK: Device.Network = {
   key: INTEGRATION,
