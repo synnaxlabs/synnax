@@ -169,6 +169,9 @@ export const retrieveMethods = async (client: UnaryClient): Promise<Method[]> =>
 export const retrieveProviders = async (client: UnaryClient): Promise<OIDCLogin[]> =>
   (await sendMethods(client)).providers;
 
+/** Stores the new token of a rotated API key. It throws or rejects when it fails. */
+export type SaveAPIKey = (token: string) => void | Promise<void>;
+
 export interface RotatedAPIKey {
   /** The token to log in with. It is the only copy of the key's new secret. */
   token: string;
@@ -441,6 +444,11 @@ export class Client {
     return this.authState.authenticated;
   }
 
+  /** The key of the API key the client logs in with, when it logs in with one. */
+  get apiKeyID(): apiKey.Key | undefined {
+    return this.apiKey == null ? undefined : apiKey.keyOf(this.apiKey);
+  }
+
   /** Whether the next login can load an API key, so a failed login may work later. */
   get apiKeyLoadable(): boolean {
     return this.loadAPIKey != null;
@@ -489,11 +497,13 @@ export class Client {
    * open, and later logins use the new token. The old token logs in until the new
    * token does. The key lasts as long as it did before, at most the Core's lifetime
    * limit.
+   * @param save - Stores the new token, before the client uses it. When it fails, later
+   * logins keep the old token, and rotateAPIKey throws its error.
    * @throws {ValidationError} when the client did not log in with an API key, or when
    * it loads its key, since the loader keeps giving the old token.
    * @throws {AuthError} when the key has expired.
    */
-  async rotateAPIKey(): Promise<RotatedAPIKey> {
+  async rotateAPIKey(save?: SaveAPIKey): Promise<RotatedAPIKey> {
     if (this.loadAPIKey != null)
       throw new ValidationError(
         "cannot rotate an API key that the client loads; rotate it where it is stored",
@@ -505,6 +515,7 @@ export class Client {
       rotateAPIKeyReqZ,
       rotateAPIKeyResZ,
     );
+    await save?.(rotated.token);
     // a logout or new credentials during the request forgot the old key
     if (generation === this.generation) this.apiKey = rotated.token;
     return rotated;
