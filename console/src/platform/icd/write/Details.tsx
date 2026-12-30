@@ -387,7 +387,6 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
                 ) : (
                   String(field.default)
                 )}
-                .
               </Text.Text>
             ))}
         </Form.Section>

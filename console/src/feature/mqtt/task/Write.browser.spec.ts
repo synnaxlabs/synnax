@@ -799,7 +799,7 @@ describe("MQTT Write form", () => {
         ]),
       );
       const modeGroup = await fieldGroup(mode.name);
-      expect(modeGroup.getByText('Sends its default, "auto".')).toBeTruthy();
+      expect(modeGroup.getByText('Sends its default, "auto"')).toBeTruthy();
     });
 
     it("should send the write time from a timestamp field with no default when a message is picked", async () => {
@@ -985,7 +985,7 @@ describe("MQTT Write form", () => {
       await renderPayload({ format: "json", fields: [setpoint, valve] });
       const group = await fieldGroup(valve.name);
       fireEvent.click(group.getByRole("button", { name: "Default" }));
-      expect(await group.findByText("Sends its default, OPEN.")).toBeTruthy();
+      expect(await group.findByText("Sends its default, OPEN")).toBeTruthy();
     });
 
     it("should send the value of the entry whose word the user picks", async () => {
@@ -1812,7 +1812,7 @@ describe("MQTT Write form", () => {
         const mode = createField("mode", "string", { default: "auto" });
         const { ic, message, target } = await createFormatTarget([setpoint, mode]);
         const { draft } = await renderWrite([target]);
-        await (await fieldGroup(mode.name)).findByText('Sends its default, "auto".');
+        await (await fieldGroup(mode.name)).findByText('Sends its default, "auto"');
         await client.icds.dispatch(
           ic.key,
           icd.set({
@@ -1881,7 +1881,7 @@ describe("MQTT Write form", () => {
       ]);
       const modeGroup = await fieldGroup(mode.name);
       fireEvent.click(modeGroup.getByRole("button", { name: "Default" }));
-      await modeGroup.findByText('Sends its default, "auto".');
+      await modeGroup.findByText('Sends its default, "auto"');
       await waitFor(async () =>
         expect((await retrieveTargets(draft.key))[0]).toMatchObject({
           message: { bindings: [{ type: "channel", field: setpoint.key }] },
@@ -1906,7 +1906,7 @@ describe("MQTT Write form", () => {
       expect(
         openGroup.queryByText("A message needs at least one field on a channel"),
       ).toBeNull();
-      expect(openGroup.getByText("Sends its default, False.")).toBeTruthy();
+      expect(openGroup.getByText("Sends its default, False")).toBeTruthy();
     });
 
     const retrieveFields = async (ic: icd.ICD, message: icd.Message) => {
