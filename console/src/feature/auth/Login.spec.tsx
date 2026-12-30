@@ -345,6 +345,16 @@ describe("Auth login", () => {
     expect(warning != null).toBe(warned);
   });
 
+  // 0.0.0.0 reaches the local server but is not a loopback address.
+  it("should not warn about plain text when the Core accepts no passwords", async () => {
+    disableActEnvironment();
+    const { address } = await serveOIDC({ methods: ["oidc"], providers: [PROVIDER] });
+    await renderLogin(ALPHA, undefined, { ...BETA, ...address, host: "0.0.0.0" });
+    fireEvent.click(await screen.findByText(BETA.name));
+    await screen.findByText("Log in with company-sso");
+    expect(screen.queryByText(/others on the network can read/)).toBeNull();
+  });
+
   it("should keep the password form when the Core accepts passwords", async () => {
     let served!: () => void;
     const answered = new Promise<void>((resolve) => (served = resolve));
