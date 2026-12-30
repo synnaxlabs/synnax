@@ -3936,14 +3936,6 @@ var _ = Describe("A variable with a type that reads a channel", func() {
 				Name: "sensor", Kind: symbol.KindChannel,
 				Type: types.Chan(types.F64()), ID: 1,
 			},
-			&symbol.Symbol{
-				Name: "count", Kind: symbol.KindChannel,
-				Type: types.Chan(types.I32()), ID: 2,
-			},
-			&symbol.Symbol{
-				Name: "samples", Kind: symbol.KindChannel,
-				Type: types.Chan(types.F32()), ID: 3,
-			},
 		))
 		aCtx := context.NewRoot(ctx, MustSucceed(parser.Parse(source)), root)
 		analyzer.AnalyzeProgram(aCtx)
@@ -3993,20 +3985,27 @@ var _ = Describe("A variable with a type that reads a channel", func() {
 			"x f64 := twice()",
 			"x := twice()",
 		),
-		Entry(
-			"a value of a different type",
-			"x f32 := sensor * 2",
-			"x := f32(sensor * 2)",
-		),
-		Entry("a channel of a different type", "x f64 := samples", "x := f64(samples)"),
 		Entry("a value with a unit", "x f64 := sensor * 1psi", "x := sensor * 1psi"),
 		Entry(
 			"a value that gets a unit", "x f64 psi := sensor * 2",
 			"x := f64 psi(sensor * 2)",
 		),
+		Entry(
+			"a value of a different unit", "x f64 kPa := sensor * 1psi",
+			"x := f64 kPa(sensor * 1psi)",
+		),
 		Entry("a condition", "x bool := sensor > 5", "x := sensor > 5"),
-		Entry("a condition as a number", "x u8 := sensor > 5", "x := u8(sensor > 5)"),
 		Entry("a text", `x str := f"{sensor}"`, `x := f"{sensor}"`),
+	)
+
+	DescribeTable("Should give only the error of the type when it is wrong",
+		func(ctx SpecContext, source string) {
+			d := analyze(ctx, source)
+			Expect(d).To(HaveLen(1), d.String())
+			Expect(d[0].Code).To(Equal(codes.TypeMismatch.Code))
+		},
+		Entry("for a calculation", "x f32 := sensor * 2\n"),
+		Entry("for a channel", "x f32 := sensor\n"),
 	)
 
 	It("Should give each variable of a chain its own error", func(ctx SpecContext) {

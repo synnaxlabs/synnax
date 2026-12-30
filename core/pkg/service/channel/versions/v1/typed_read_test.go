@@ -24,13 +24,7 @@ import (
 var _ = Describe("UntypeChannelReads", func() {
 	names := symtestutil.StaticResolver{
 		{Name: "raw", Kind: symbol.KindChannel, Type: types.Chan(types.F64()), ID: 1},
-		{Name: "out", Kind: symbol.KindChannel, Type: types.Chan(types.F32()), ID: 2},
-		{
-			Name: "log",
-			Kind: symbol.KindChannel,
-			Type: types.Chan(types.String()),
-			ID:   3,
-		},
+		{Name: "out", Kind: symbol.KindChannel, Type: types.Chan(types.F64()), ID: 2},
 	}
 	analyze := func(ctx SpecContext, src v1.Source) v1.Analysis {
 		GinkgoHelper()
@@ -51,11 +45,11 @@ var _ = Describe("UntypeChannelReads", func() {
 		Entry("at the top level", "x f64 := raw * 2\n", "x := raw * 2\n"),
 		Entry(
 			"in a stage",
-			"stage hold() {\n    x f32 := raw * 2\n    x -> out\n}\nraw > 1 => hold()\n",
-			"stage hold() {\n    x := f32(raw * 2)\n    x -> out\n}\nraw > 1 => hold()\n",
+			"stage hold() {\n    x f64 kPa := raw * 1psi\n    x -> out\n}\nraw > 1 => hold()\n",
+			"stage hold() {\n    x := f64 kPa(raw * 1psi)\n    x -> out\n}\nraw > 1 => hold()\n",
 		),
 		Entry("of each variable of a chain",
-			"x f64 := raw * 2\ny f32 := x + 1\n", "x := raw * 2\ny := f32(x + 1)\n",
+			"x f64 := raw * 2\ny f64 := x + 1\n", "x := raw * 2\ny := x + 1\n",
 		),
 		Entry("of a variable that calls a function below it",
 			"x f64 := twice()\nfunc twice() f64 {\n    return raw * 2\n}\n",

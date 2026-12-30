@@ -399,7 +399,7 @@ func rejectTypedChannelRead[T antlr.ParserRuleContext](
 	switch {
 	case types.Equal(value, sym.Type):
 		d = d.WithEdits("Remove the type", removeType)
-	case sym.Type.IsNumeric():
+	case sym.Type.Kind != types.KindSeries:
 		start, end := expr.GetStart(), expr.GetStop()
 		cast := sym.Type.String() + "(" +
 			start.GetInputStream().GetText(start.GetStart(), end.GetStop()) + ")"
