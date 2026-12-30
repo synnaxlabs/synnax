@@ -55,7 +55,6 @@ import (
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/kv"
-	"github.com/synnaxlabs/x/stringer"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -1005,7 +1004,7 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 
 		DescribeTable(
 			"Should keep the text, with a warning, when the Core refuses it",
-			func(ctx SpecContext, refusal error) {
+			func(ctx SpecContext, refusal error, cause string) {
 				l := upgrade(ctx)
 				id := MustSucceed(importFull(ctx, l, refusal))
 				Expect(sourceOf(ctx, n, uuid.MustParse(id.Key))).To(Equal(marks))
@@ -1015,17 +1014,20 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 						"Message",
 						"Failed to move to the time of a data channel",
 					),
-					HaveField("Description", HaveSuffix(
-						"The cause: "+stringer.Sentence(refusal.Error()),
-					)),
+					HaveField("Description", HaveSuffix("The cause: "+cause)),
 				)))
 				Expect(names(ctx, l)).ToNot(ContainElement("daq_time_extra"))
 			},
 			Entry(
 				"for the license",
 				errors.Wrap(license.ErrLicense, "too many channels"),
+				"Too many channels: "+license.ErrLicense.Error()+".",
 			),
-			Entry("for its name", errors.Wrap(validate.ErrValidation, "name is taken")),
+			Entry(
+				"for its name",
+				errors.Wrap(validate.ErrValidation, "name is taken"),
+				"Name is taken.",
+			),
 		)
 
 		It("Should fail the import when storage cannot take it", func(ctx SpecContext) {

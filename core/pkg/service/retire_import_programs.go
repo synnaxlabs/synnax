@@ -344,7 +344,7 @@ func (p importPass) convert(ctx context.Context, a *arc.Arc) error {
 				"uses an old time channel. To read one, write `time.of` and a data "+
 				"channel, such as `time.of(ai_0)`. The cause: "+
 				stringer.Sentence(
-					err.Error(),
+					errors.MessageWithout(err, validate.ErrValidation),
 				),
 		); err != nil {
 			return err
