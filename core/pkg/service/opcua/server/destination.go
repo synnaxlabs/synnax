@@ -25,7 +25,7 @@ func (s *Service) Destination() secret.Destination {
 			srv.Name, srv.Status, srv.Group, srv.Project = "", nil, nil, nil
 			c := &srv.Connection
 			c.ClientTimeout, c.SecureChannelLifetime = 0, 0
-			c.SessionTimeout, c.ReadNodeTimeout = 0, nil
+			c.SessionTimeout, c.ReadNodeTimeout = 0, 0
 			// A confirmed pin trusts the same certificate as an unconfirmed one.
 			channel, ok := securedChannel(*c)
 			if !ok {

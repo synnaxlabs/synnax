@@ -22,6 +22,8 @@ import (
 
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/stringer"
+	"github.com/synnaxlabs/x/validate"
 	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kgo"
@@ -159,9 +161,12 @@ func testCluster(ctx context.Context, conn probeConnection) error {
 // settingsFailure returns the failure for err, the reason that the cluster settings
 // cannot open a client.
 func settingsFailure(err error) error {
+	// The text can start with a field path, which keeps its case.
+	reason := errors.MessageWithout(err, validate.ErrValidation)
+	reason = strings.TrimSuffix(reason, ".")
 	return driver.Failure{
 		Message:     "Invalid cluster settings",
-		Description: err.Error() + ". Edit the cluster settings.",
+		Description: reason + ". Edit the cluster settings.",
 	}
 }
 
@@ -172,9 +177,8 @@ func clusterFailure(conn probeConnection, auth *authHook, err error) error {
 		(saslFailure(err) || auth.dropped.Load()) {
 		return driver.Failure{
 			Message: "Authentication failed",
-			Description: fmt.Sprintf(
-				"%s. Check the username, the password, and the SASL mechanism.", err,
-			),
+			Description: stringer.Sentence(err.Error()) +
+				" Check the username, the password, and the SASL mechanism.",
 		}
 	}
 	return metadataFailure(err, conn.stageTimeout)
@@ -207,9 +211,8 @@ func metadataFailure(err error, timeout time.Duration) error {
 		errors.Is(err, kerr.TopicAuthorizationFailed):
 		return driver.Failure{
 			Message: "Not authorized to read metadata",
-			Description: fmt.Sprintf(
-				"%s. Grant the user the Describe operation on the cluster.", err,
-			),
+			Description: stringer.Sentence(err.Error()) +
+				" Grant the user the Describe operation on the cluster.",
 		}
 	case errors.Is(err, context.DeadlineExceeded):
 		return driver.Failure{
@@ -221,7 +224,7 @@ func metadataFailure(err error, timeout time.Duration) error {
 	default:
 		return driver.Failure{
 			Message:     "Failed to read cluster metadata",
-			Description: fmt.Sprintf("%s. %s", err, hint),
+			Description: stringer.Sentence(err.Error()) + " " + hint,
 		}
 	}
 }

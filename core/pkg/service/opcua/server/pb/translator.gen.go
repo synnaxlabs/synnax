@@ -122,12 +122,9 @@ func ConnectionToPB(r server.Connection) (*Connection, error) {
 		ClientTimeout:         int64(r.ClientTimeout),
 		SecureChannelLifetime: int64(r.SecureChannelLifetime),
 		SessionTimeout:        int64(r.SessionTimeout),
+		ReadNodeTimeout:       int64(r.ReadNodeTimeout),
 		Auth:                  authVal,
 		Security:              securityVal,
-	}
-	if r.ReadNodeTimeout != nil {
-		v := int64(*r.ReadNodeTimeout)
-		pb.ReadNodeTimeout = &v
 	}
 	return pb, nil
 }
@@ -159,10 +156,7 @@ func ConnectionFromPB(pb *Connection) (server.Connection, error) {
 	r.ClientTimeout = telem.TimeSpan(pb.ClientTimeout)
 	r.SecureChannelLifetime = telem.TimeSpan(pb.SecureChannelLifetime)
 	r.SessionTimeout = telem.TimeSpan(pb.SessionTimeout)
-	if pb.ReadNodeTimeout != nil {
-		v := telem.TimeSpan(*pb.ReadNodeTimeout)
-		r.ReadNodeTimeout = &v
-	}
+	r.ReadNodeTimeout = telem.TimeSpan(pb.ReadNodeTimeout)
 	defaults.FillGroups(&r)
 	return r, nil
 }

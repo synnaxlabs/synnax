@@ -802,7 +802,9 @@ describe("Kafka read form", () => {
         "plant",
         browse,
       );
-      await dialog.findByText(`Could not measure every partition. ${error}`);
+      await dialog.findByText(
+        `Could not measure every partition. Partition 1: NOT_LEADER_FOR_PARTITION.`,
+      );
       expect(dialog.queryByText("Empty")).toBeNull();
       dialog.getByRole("checkbox", { name: "Record /temperature" });
     });
@@ -4015,7 +4017,9 @@ describe("Kafka read form", () => {
         truncated: false,
       };
       const dialog = await openAddData(dev, { data });
-      await dialog.findByText(`Could not read every record. ${error}`);
+      await dialog.findByText(
+        `Could not read every record. Partition 2: OFFSET_OUT_OF_RANGE.`,
+      );
       dialog.getByRole("checkbox", { name: "Record /temperature" });
     });
 
