@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <cstring>
+#include <functional>
 #include <map>
 #include <string>
 #include <vector>
@@ -94,50 +95,6 @@ std::vector<uint8_t> encode_strings(const std::vector<std::string> &strings) {
     return buf;
 }
 
-/// @brief writes a string buffer to a fresh writer and expects a validation error whose
-/// message holds the given text.
-void expect_string_write_rejected(
-    const std::vector<uint8_t> &buffer,
-    const std::string &message
-) {
-    auto cpp_client = new_test_client();
-    auto data = ASSERT_NIL_P(cpp_client.channels.create(
-        make_unique_channel_name("str_data"),
-        x::telem::STRING_T
-    ));
-
-    SynnaxError err;
-    SynnaxClient *client = open_test_client(&err);
-    ASSERT_NE(client, nullptr) << err.message;
-    SynnaxWriter *writer = open_test_writer(
-        client,
-        x::telem::Timestamp::now().nanoseconds(),
-        {data.key},
-        &err
-    );
-    ASSERT_NE(writer, nullptr) << err.message;
-
-    const uint32_t channels[] = {data.key};
-    const int64_t timestamps[] = {x::telem::Timestamp::now().nanoseconds()};
-    const int32_t code = synnax_writer_write_strings(
-        writer,
-        0,
-        timestamps,
-        channels,
-        1,
-        buffer.data(),
-        buffer.size(),
-        1,
-        &err
-    );
-    EXPECT_EQ(code, SYNNAX_CODE_VALIDATION);
-    EXPECT_STREQ(err.type, "sy.validation");
-    EXPECT_NE(std::strstr(err.message, message.c_str()), nullptr);
-
-    synnax_writer_close(writer, &err);
-    synnax_client_close(client);
-}
-
 template<typename T>
 void accumulate_values(
     synnax::framer::Streamer &streamer,
@@ -187,19 +144,17 @@ void accumulate_strings(
     }
 }
 
-/// @brief writes values to one float32 channel through the C ABI with the given buffer
-/// size, sample count, and data type, and expects a validation error whose message
-/// holds the given text.
-void expect_fixed_write_rejected(
-    const std::vector<float> &values,
-    const size_t data_size,
-    const size_t sample_count,
-    const std::string &data_type,
+/// @brief opens a writer of a new channel of data_type through the C ABI, and expects
+/// write to fail with a validation error whose message holds the given text. write
+/// gets the writer, the channel key, a timestamp, and the error to fill.
+void expect_write_rejected(
+    const x::telem::DataType &data_type,
+    const std::function<
+        int32_t(SynnaxWriter *, const uint32_t *, const int64_t *, SynnaxError *)>
+        &write,
     const std::string &message
 ) {
-    auto cpp_client = new_test_client();
-    const auto data = create_stored_channel(cpp_client);
-
+    const auto data = create_stored_channel(new_test_client(), data_type);
     SynnaxError err;
     SynnaxClient *client = open_test_client(&err);
     ASSERT_NE(client, nullptr) << err.message;
@@ -213,24 +168,73 @@ void expect_fixed_write_rejected(
 
     const uint32_t channels[] = {data.key};
     const int64_t timestamps[] = {x::telem::Timestamp::now().nanoseconds()};
-    const int32_t code = synnax_writer_write(
-        writer,
-        0,
-        timestamps,
-        channels,
-        1,
-        values.data(),
-        data_size,
-        sample_count,
-        data_type.c_str(),
-        &err
-    );
-    EXPECT_EQ(code, SYNNAX_CODE_VALIDATION);
+    EXPECT_EQ(write(writer, channels, timestamps, &err), SYNNAX_CODE_VALIDATION);
     EXPECT_STREQ(err.type, "sy.validation");
     EXPECT_NE(std::strstr(err.message, message.c_str()), nullptr);
 
     synnax_writer_close(writer, &err);
     synnax_client_close(client);
+}
+
+/// @brief writes a string buffer to a fresh writer and expects a validation error whose
+/// message holds the given text.
+void expect_string_write_rejected(
+    const std::vector<uint8_t> &buffer,
+    const std::string &message
+) {
+    expect_write_rejected(
+        x::telem::STRING_T,
+        [&](SynnaxWriter *writer,
+            const uint32_t *channels,
+            const int64_t *timestamps,
+            SynnaxError *err) {
+            return synnax_writer_write_strings(
+                writer,
+                0,
+                timestamps,
+                channels,
+                1,
+                buffer.data(),
+                buffer.size(),
+                1,
+                err
+            );
+        },
+        message
+    );
+}
+
+/// @brief writes values to one float32 channel through the C ABI with the given buffer
+/// size, sample count, and data type, and expects a validation error whose message
+/// holds the given text.
+void expect_fixed_write_rejected(
+    const std::vector<float> &values,
+    const size_t data_size,
+    const size_t sample_count,
+    const std::string &data_type,
+    const std::string &message
+) {
+    expect_write_rejected(
+        x::telem::FLOAT32_T,
+        [&](SynnaxWriter *writer,
+            const uint32_t *channels,
+            const int64_t *timestamps,
+            SynnaxError *err) {
+            return synnax_writer_write(
+                writer,
+                0,
+                timestamps,
+                channels,
+                1,
+                values.data(),
+                data_size,
+                sample_count,
+                data_type.c_str(),
+                err
+            );
+        },
+        message
+    );
 }
 
 /// @brief writes values to a new channel of data type dt through the C ABI, and expects
@@ -279,7 +283,9 @@ void expect_fixed_round_trip(
         ),
         OK
     ) << err.message;
-    ASSERT_EQ(synnax_writer_commit(writer, nullptr, &err), OK) << err.message;
+    int64_t end_ts = 0;
+    ASSERT_EQ(synnax_writer_commit(writer, &end_ts, &err), OK) << err.message;
+    EXPECT_GT(end_ts, base.nanoseconds());
 
     std::vector<T> received;
     accumulate_values<T>(streamer, data.key, received, values.size());
@@ -530,21 +536,21 @@ TEST(ClibWriter, testAutoCommitOffStoresNothingWithoutCommit) {
     synnax_client_close(client);
 }
 
-/// @brief it should keep auto commit on by default, as the C++ writer does, so a
-/// writer that closes without a commit stores its writes and a later writer cannot
-/// open at the same start.
-TEST(ClibWriter, testAutoCommitIsOnByDefault) {
-    auto cpp_client = new_test_client();
-    const auto data = create_stored_channel(cpp_client);
+/// @brief writes one sample at start to key with a writer of options, and closes it
+/// without a commit. Then it expects a writer of the same options to fail to open,
+/// since the first writer stored the sample.
+void expect_reopen_refused(
+    const WriterOptions &options,
+    const uint32_t key,
+    const int64_t start
+) {
     SynnaxError err;
     SynnaxClient *client = open_test_client(&err);
     ASSERT_NE(client, nullptr) << err.message;
-    const int64_t start = x::telem::Timestamp::now().nanoseconds();
-    const auto options = new_test_writer_options(start, {data.key});
     SynnaxWriter *writer = nullptr;
     ASSERT_EQ(synnax_writer_open(client, options.get(), &writer, &err), OK)
         << err.message;
-    ASSERT_EQ(write_sample(writer, data.key, start, &err), OK) << err.message;
+    ASSERT_EQ(write_sample(writer, key, start, &err), OK) << err.message;
     ASSERT_EQ(synnax_writer_close(writer, &err), OK) << err.message;
     SynnaxWriter *overlap = nullptr;
     EXPECT_EQ(
@@ -555,14 +561,20 @@ TEST(ClibWriter, testAutoCommitIsOnByDefault) {
     synnax_client_close(client);
 }
 
+/// @brief it should keep auto commit on by default, as the C++ writer does, so a
+/// writer that closes without a commit stores its writes and a later writer cannot
+/// open at the same start.
+TEST(ClibWriter, testAutoCommitIsOnByDefault) {
+    const auto data = create_stored_channel(new_test_client());
+    const int64_t start = x::telem::Timestamp::now().nanoseconds();
+    const auto options = new_test_writer_options(start, {data.key});
+    expect_reopen_refused(options, data.key, start);
+}
+
 /// @brief it should send an auto index persist interval of -1 to the Core, which
 /// then makes every auto commit durable.
 TEST(ClibWriter, testAutoIndexPersistIntervalOfMinusOneReachesCore) {
-    auto cpp_client = new_test_client();
-    const auto data = create_stored_channel(cpp_client);
-    SynnaxError err;
-    SynnaxClient *client = open_test_client(&err);
-    ASSERT_NE(client, nullptr) << err.message;
+    const auto data = create_stored_channel(new_test_client());
     const int64_t start = x::telem::Timestamp::now().nanoseconds();
     const auto options = new_test_writer_options(start, {data.key});
     ASSERT_EQ(
@@ -573,18 +585,7 @@ TEST(ClibWriter, testAutoIndexPersistIntervalOfMinusOneReachesCore) {
         ),
         OK
     );
-    SynnaxWriter *writer = nullptr;
-    ASSERT_EQ(synnax_writer_open(client, options.get(), &writer, &err), OK)
-        << err.message;
-    ASSERT_EQ(write_sample(writer, data.key, start, &err), OK) << err.message;
-    ASSERT_EQ(synnax_writer_close(writer, &err), OK) << err.message;
-    SynnaxWriter *overlap = nullptr;
-    EXPECT_EQ(
-        synnax_writer_open(client, options.get(), &overlap, &err),
-        SYNNAX_CODE_ERROR
-    );
-    EXPECT_EQ(overlap, nullptr);
-    synnax_client_close(client);
+    expect_reopen_refused(options, data.key, start);
 }
 
 /// @brief it should reject a write on a null writer.
@@ -647,56 +648,7 @@ TEST(ClibWriter, testCloseWriterOnNullReturnsOk) {
 
 /// @brief it should write fixed-width samples that read back unchanged.
 TEST(ClibWriter, testWritesFixedWidthRoundTrip) {
-    auto cpp_client = new_test_client();
-    const auto data = create_stored_channel(cpp_client);
-    auto streamer = ASSERT_NIL_P(cpp_client.telem.open_streamer(
-        synnax::framer::StreamerConfig{std::vector{data.key}}
-    ));
-
-    SynnaxError err;
-    SynnaxClient *client = open_test_client(&err);
-    ASSERT_NE(client, nullptr) << err.message;
-
-    const auto base = x::telem::Timestamp::now();
-    std::vector<int64_t> timestamps;
-    for (int i = 1; i <= 4; i++)
-        timestamps.push_back((base + x::telem::SECOND * i).nanoseconds());
-    const std::vector<float> values{1.5f, 2.5f, 3.5f, 4.5f};
-
-    SynnaxWriter
-        *writer = open_test_writer(client, base.nanoseconds(), {data.key}, &err);
-    ASSERT_NE(writer, nullptr) << err.message;
-
-    const uint32_t channels[] = {data.key};
-    ASSERT_EQ(
-        synnax_writer_write(
-            writer,
-            0,
-            timestamps.data(),
-            channels,
-            1,
-            values.data(),
-            values.size() * sizeof(float),
-            values.size(),
-            "float32",
-            &err
-        ),
-        OK
-    ) << err.message;
-
-    int64_t end_ts = 0;
-    ASSERT_EQ(synnax_writer_commit(writer, &end_ts, &err), OK) << err.message;
-    EXPECT_GT(end_ts, base.nanoseconds());
-
-    std::vector<float> received;
-    accumulate_values<float>(streamer, data.key, received, values.size());
-    ASSERT_EQ(received.size(), values.size());
-    for (size_t i = 0; i < values.size(); i++)
-        EXPECT_FLOAT_EQ(received[i], values[i]);
-
-    ASSERT_EQ(synnax_writer_close(writer, &err), OK) << err.message;
-    ASSERT_NIL(streamer.close());
-    synnax_client_close(client);
+    expect_fixed_round_trip<float>(x::telem::FLOAT32_T, {1.5f, 2.5f, 3.5f, 4.5f});
 }
 
 /// @brief it should reject a fixed-width write with an unknown data type.
