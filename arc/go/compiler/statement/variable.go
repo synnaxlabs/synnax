@@ -244,7 +244,7 @@ func compileCompoundValue(
 		right, err := expression.CompileOperand(
 			ctx, op, target, expr, expression.Compile,
 		)
-		if err != nil || right.Calculation.Kind != target.Kind {
+		if err != nil || right.Calculation.Kind != elem.Kind {
 			return right.Type, right.Calculation, err
 		}
 		exprType, elem.Unit = right.Type, right.Type.Unwrap().Unit

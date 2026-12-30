@@ -140,6 +140,23 @@ var _ = Describe("Unit literals in arithmetic", func() {
 	)
 
 	DescribeTable(
+		"Should convert a scalar in a larger unit to the unit of a series",
+		func(ctx SpecContext, elem, expression string, expected int) {
+			expectI64(ctx, "xs series "+elem+" ms := [500, 3000]\na "+elem+
+				" s := 2\nn "+elem+" s := -2\nr := "+expression+
+				"\nif r[1] {\nreturn 1\n}\nreturn 0", expected)
+		},
+		Entry("i64 series on the left", "i64", "xs > a", 1),
+		Entry("i64 scalar on the left", "i64", "a > xs", 0),
+		Entry("f64 series on the left", "f64", "xs > a", 1),
+		Entry("f64 scalar on the left", "f64", "a > xs", 0),
+		Entry("i32 series and a negative scalar", "i32", "xs < n", 0),
+		Entry("a sum in i64", "i64", "(xs + a) > 4000", 1),
+		Entry("a sum in f64", "f64", "(xs + a) > 4000", 1),
+		Entry("a sum in i32 and a negative scalar", "i32", "(xs + n) == 1000", 1),
+	)
+
+	DescribeTable(
 		"Should scale an integer expression one time",
 		expectI64,
 		Entry("a literal times a number", "s i64 ms := 1s * 2\nreturn i64(s)", 2000),
