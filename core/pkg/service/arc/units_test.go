@@ -11,8 +11,6 @@ package arc_test
 
 import (
 	"context"
-	"encoding/json/v2"
-	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -22,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -262,16 +261,12 @@ var _ = Describe("Units", func() {
 	})
 
 	Describe("Import", func() {
-		// imported exports an automation that ignores the unit of ch, edits the file,
-		// imports it, and returns the units of the new automation.
-		imported := func(
-			ctx SpecContext, ch *channel.Channel, edit func(file string) string,
-		) []channel.UnitUse {
-			GinkgoHelper()
+		It("Should keep that a program ignores a unit", func(ctx SpecContext) {
+			ch := late(ctx, "au_file")
 			a := newArc(arc.TypeAutomation, arc.Base{
-				Name: ch.Name + "_program",
+				Name: "au_file_program",
 				Source: arc.Source{Variant: arc.TextSource{Text: text.Text{
-					Raw: ch.Name + " > 50psi -> au_out",
+					Raw: "au_file > 50psi -> au_out",
 				}}},
 			})
 			Expect(write(ctx, func(w arc.Writer) error {
@@ -279,11 +274,11 @@ var _ = Describe("Units", func() {
 			})).To(Succeed())
 			key := a.Base().Key
 			used(ctx, key, ch.Key())
-			label(ctx, ch, "K")
-			adopt(ctx, first(*ch), nil)
-			env := MustSucceed(svc.Export(ctx, db, arc.ResourceID(key)))
-			file := edit(string(MustSucceed(json.Marshal(env))))
-			Expect(json.Unmarshal([]byte(file), &env)).To(Succeed())
+			label(ctx, &ch, "K")
+			adopt(ctx, first(ch), nil)
+			env := WireRoundTrip(
+				MustSucceed(svc.Export(ctx, db, arc.ResourceID(key))),
+			)
 			// The import lands beside the original, where the name is taken.
 			Expect(write(ctx, func(w arc.Writer) error {
 				return w.Delete(ctx, key)
@@ -295,22 +290,8 @@ var _ = Describe("Units", func() {
 				)
 				return err
 			})).To(Succeed())
-			return units(ctx, MustSucceed(uuid.Parse(id.Key)))
-		}
-
-		It("Should keep that a program ignores a unit", func(ctx SpecContext) {
-			ch := late(ctx, "au_file_ignored")
-			same := func(file string) string { return file }
-			Expect(imported(ctx, &ch, same)).
+			Expect(units(ctx, MustSucceed(uuid.Parse(id.Key)))).
 				To(ConsistOf(channel.UnitUse{Channel: ch.Key(), Unit: ignored}))
-		})
-
-		It("Should drop the key of a unit of another Core", func(ctx SpecContext) {
-			ch := late(ctx, "au_file_named")
-			Expect(imported(ctx, &ch, func(file string) string {
-				Expect(file).To(ContainSubstring(`"unit":65535`))
-				return strings.ReplaceAll(file, `"unit":65535`, `"unit":3`)
-			})).To(BeEmpty())
 		})
 	})
 })

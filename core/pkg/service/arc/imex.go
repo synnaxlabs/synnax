@@ -24,7 +24,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/set"
-	"github.com/synnaxlabs/x/telem"
 )
 
 var _ imex.ImportExporter = (*Service)(nil)
@@ -103,11 +102,6 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 	}
 	b := a.Base()
 	b.Project = nil
-	// The key of a unit means nothing on another Core. That the program is from before
-	// its channel had a unit does.
-	b.Units = lo.Filter(b.Units, func(u channel.UnitUse, _ int) bool {
-		return u.Channel != 0 && u.Unit == channel.UnitKey(telem.UnknownUnit)
-	})
 	a.SetBase(b)
 	return func(
 		ctx context.Context,

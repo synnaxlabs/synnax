@@ -21,6 +21,7 @@ import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
 	channelv3 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -67,12 +68,14 @@ var _ = Describe("Arc", func() {
 			),
 		)
 
-		It("Should carry the units that the numbers of the Arc are in", func() {
+		It("Should carry a channel whose unit the Arc is older than", func() {
 			with := base
-			with.Units = []channelv3.UnitUse{{Channel: 1, Unit: 65535}}
+			with.Units = []channelv3.UnitUse{
+				{Channel: 1, Unit: channelv3.UnitKey(telem.UnknownUnit)},
+			}
 			b := body(v5.Arc{Variant: v5.AutomationArc{Base: with}})
 			Expect(b).To(HaveKeyWithValue("units", ConsistOf(map[string]any{
-				"channel": 1.0, "unit": 65535.0,
+				"channel": 1.0, "unit": "",
 			})))
 			delete(b, "units")
 			Expect(b).To(Equal(body(v4.Arc{Variant: v4.AutomationArc{Base: old}})))

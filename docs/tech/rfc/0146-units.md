@@ -361,9 +361,9 @@ error in it, which the links of its last good compile can miss.
 - **Records that come in later**: A file, a commit of a project, and a copy on a linked
   Core can hold numbers from before the change. An export writes the text of the unit
   that each number is in, and an import writes it into `units` when the channel is in
-  another one. It adds the entry when the channel never had that unit. A file that
-  states none takes the channel's unit, and the import lists each such automation of a
-  channel that changed its unit.
+  another one. It adds the entry when the channel never had that unit. An entry of 65535
+  (§3.8) is an empty text in the file. A file that states none takes the channel's unit,
+  and the import lists each such automation of a channel that changed its unit.
 - **The rest follow the channel**: A plot axis with no limit from a person, a log, and a
   video hold no such number. A new scale already drops a tare (RFC 0143 §3.6). A Sift
   stream starts a new flow, as for a type change.
