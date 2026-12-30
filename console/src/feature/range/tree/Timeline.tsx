@@ -27,6 +27,7 @@ import { Store } from "@synnaxlabs/lyra/store";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
+import { Tree } from "@synnaxlabs/lyra/tree";
 import { Access, Color, Ranger } from "@synnaxlabs/pluto";
 import { box, color, type TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import {
@@ -455,7 +456,7 @@ const Frame = ({
       <List.Scroll
         ref={scrollRef}
         grow
-        className={CSS.B("range-timeline")}
+        className={CSS.cls(CSS.B("range-timeline"), Tree.RULED_CLASS)}
         style={style}
         onContextMenu={onContextMenu}
       >
