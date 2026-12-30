@@ -79,7 +79,7 @@ TEST(Conversion, GivesTheExactAnswer) {
 /// @brief it should convert between units whose ratio is not a round number.
 TEST(Conversion, ConvertsAcrossSystems) {
     EXPECT_DOUBLE_EQ(conversion("psi", "bar").value(100), 6.894757293168361);
-    EXPECT_DOUBLE_EQ(conversion("bar", "psi").value(50), 725.1886886510489);
+    EXPECT_DOUBLE_EQ(conversion("bar", "psi").value(50), 725.188688651046);
     EXPECT_DOUBLE_EQ(conversion("K", "°F").value(0), -459.67);
     EXPECT_DOUBLE_EQ(conversion("rpm", "°/s").value(1), 6);
 }

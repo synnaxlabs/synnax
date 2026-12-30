@@ -15,11 +15,13 @@ cc_library(
     srcs = ["unit.cpp"],
     hdrs = [
         "constants.gen.h",
+        "json.gen.h",
         "types.gen.h",
         "unit.h",
     ],
     visibility = ["//visibility:public"],
     deps = [
+        "//x/cpp/json",
         "//x/cpp/telem",
     ],
 )
