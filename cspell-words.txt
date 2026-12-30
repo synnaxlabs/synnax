@@ -713,7 +713,6 @@ testpass
 testpaths
 testutil
 testuuidentry
-texttestutil
 textutil
 thans
 thermowell
@@ -845,7 +844,6 @@ xmsgpack
 xstg
 xtce
 xtest
-xtext
 xtime
 xtypes
 xyflow
