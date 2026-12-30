@@ -43,9 +43,9 @@ output values.
 - **Data type** -> the return value sets the output type. For example, `return 1` gives
   `int64` and `return 1.0` gives `float64`. A derivative always gives `float64`.
 - **Unit** -> you set the unit of the output. When the channels in the expression have a
-  unit, the result converts to it: `return p_psi` into a channel in bar gives bar.
-  A calculation from before an input got its unit keeps its results. The editor marks
-  each number that the unit would change.
+  unit, the result converts to it: `return p_psi` into a channel in bar gives bar. A
+  calculation from before an input got its unit keeps its results. The editor marks each
+  number that the unit would change.
 - **Timestamps** -> a calculation of one input, or one with a
   [primary input](#primary-input), has the timestamps of that input. Any other
   calculation has timestamps of its own. A read or a stream of the output also returns
