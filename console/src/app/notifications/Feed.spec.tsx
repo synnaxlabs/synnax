@@ -10,7 +10,9 @@
 import {
   can,
   labjack,
+  link,
   type rack,
+  type resource,
   rtsp,
   serial,
   task,
@@ -22,10 +24,11 @@ import { TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, render, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { Notifications } from "@/app/notifications";
 import { createCalculation } from "@/feature/channel/testutil";
+import { CoreLink } from "@/feature/core-link";
 import { EtherCAT } from "@/feature/ethercat";
 import { HTTP } from "@/feature/http";
 import { Kafka } from "@/feature/kafka";
@@ -34,6 +37,7 @@ import { OPCUA } from "@/feature/opcua";
 import { createPort, createPortRack } from "@/feature/serial/testutil";
 import { Sift } from "@/feature/sift";
 import { createServer } from "@/feature/tcp/testutil";
+import { createWaitingLink } from "@/platform/core-link/testutil";
 import { createFileRack } from "@/platform/file-browser/testutil";
 import {
   settleWrites,
@@ -88,6 +92,11 @@ const createScanner = async (serverConnected: boolean): Promise<task.Task> => {
 };
 
 describe("Notifications.useForward", () => {
+  beforeAll(async () => {
+    // A Core with no name holds no link.
+    await client.core.rename("Core B");
+  });
+
   afterEach(() => {
     vi.useRealTimers();
   });
@@ -342,6 +351,44 @@ describe("Notifications.useForward", () => {
         name: "",
         variant,
         message: uniqueName("progress"),
+        time: TimeStamp.now(),
+      });
+      return message;
+    };
+    const progress = await write("info");
+    await settleWrites(client);
+    expect(screen.queryByText(progress)).toBeNull();
+    expect(await screen.findByText(await write("error"))).toBeTruthy();
+  });
+
+  it("should notify a link only on a problem, and on a warning only after 5 s", async () => {
+    const create = async (): Promise<resource.ID> =>
+      link.resourceID((await createWaitingLink(client, uniqueName("Central"))).key);
+    const [calm, slow, broken] = [await create(), await create(), await create()];
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout"],
+      shouldAdvanceTime: true,
+    });
+    await renderForward();
+    const info = await writeStatus(client, calm, "info");
+    const warning = await writeStatus(client, slow, "warning");
+    const error = await writeStatus(client, broken, "error");
+    expect(await screen.findByText(error)).toBeTruthy();
+    expect(screen.queryByText(warning)).toBeNull();
+    act(() => void vi.advanceTimersByTime(TimeSpan.seconds(5).milliseconds));
+    expect(await screen.findByText(warning)).toBeTruthy();
+    expect(screen.queryByText(info)).toBeNull();
+  });
+
+  it("should notify the progress of a copy only on an error", async () => {
+    await renderForward();
+    const key = `${CoreLink.Task.PROGRESS_KEY_PREFIX}${uniqueName("core")}`;
+    const write = async (variant: "info" | "error"): Promise<string> => {
+      const { message } = await client.statuses.set({
+        key,
+        name: "",
+        variant,
+        message: uniqueName("copied"),
         time: TimeStamp.now(),
       });
       return message;
