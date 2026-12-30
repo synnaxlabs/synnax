@@ -1523,7 +1523,6 @@ var _ = Describe("Scan task", func() {
 				broker := startBroker()
 				broker.publish(topic, `{"time":1767225600000,"state":"open"}`, true)
 				late := &lateMessages{done: make(chan struct{})}
-				// A failed answer must also end the stream, or the client never stops.
 				DeferCleanup(late.end)
 				cfg := factoryConfig(64)
 				cfg.NewClient = late.newClient
@@ -1533,9 +1532,11 @@ var _ = Describe("Scan task", func() {
 				stat := answer(ctx, configured, t, task.Command{
 					Type: command, Key: command, Args: args,
 				})
-				late.end()
 				Expect(stat.Variant).To(Equal(status.VariantSuccess))
-				Expect(late.delivered.Load()).To(BeNumerically(">", 1))
+				// The second delivery from here on starts after the answer.
+				answeredAt := late.delivered.Load()
+				Eventually(late.delivered.Load).
+					Should(BeNumerically(">", answeredAt+1))
 			},
 			Entry("in a browse", "plant/a", "browse",
 				msgpack.EncodedJSON{"duration": 200},
