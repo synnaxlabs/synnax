@@ -21,9 +21,15 @@ export interface AcceptedMethods {
   password: boolean;
   /** Whether the Core accepts an OpenID Connect provider. */
   oidc: boolean;
+  /** Whether the Core accepts an API key. */
+  apiKey: boolean;
 }
 
-const DEFAULT_ACCEPTED: AcceptedMethods = { password: true, oidc: false };
+const DEFAULT_ACCEPTED: AcceptedMethods = {
+  password: true,
+  oidc: false,
+  apiKey: true,
+};
 
 interface Read {
   address: string;
@@ -34,8 +40,8 @@ interface Read {
  * Reads the login methods a Core accepts, without a session.
  * @param core - The address of the Core. Undefined reports the default methods.
  * @returns The accepted methods. An unreachable Core, or one older than the methods
- * endpoint, reports passwords only: a connection status reports the first, and the
- * second accepts passwords.
+ * endpoint, reports the default methods: a connection status reports the first, and
+ * the second accepts passwords.
  */
 export const useAcceptedMethods = (core?: Target): AcceptedMethods => {
   const host = core?.host;
@@ -55,6 +61,7 @@ export const useAcceptedMethods = (core?: Target): AcceptedMethods => {
         methods: {
           password: methods.includes("password"),
           oidc: methods.includes("oidc"),
+          apiKey: methods.includes("api_key"),
         },
       });
     },

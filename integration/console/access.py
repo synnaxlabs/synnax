@@ -312,8 +312,9 @@ class AccessClient(ResourceClient):
     def _user_items(self, name: str) -> Locator:
         """The lines on the Users page whose name is ``name``."""
         page = self.layout.page
-        return page.locator(self.USER_ITEM_SELECTOR).filter(
-            has=page.get_by_text(name, exact=True)
+        # The line also shows the username, so match the name of the line, not its text.
+        return page.locator(self.USER_ITEM_SELECTOR).and_(
+            page.get_by_role("option", name=name, exact=True)
         )
 
     def _role_picker(self, scope: Locator) -> Locator:

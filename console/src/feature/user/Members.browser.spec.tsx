@@ -29,6 +29,7 @@ import type { PropsWithChildren, ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 
 import { User } from "@/feature/user";
+import { answerMethods } from "@/platform/core/testutil";
 import { Modals } from "@/platform/modals";
 import { findButton } from "@/platform/modals/testutil";
 import {
@@ -85,6 +86,10 @@ const search = async (term: string, count = 1): Promise<void> => {
   await awaitOptionCount(count);
 };
 
+// A username can equal the name of its user, so the text alone does not find the line.
+const openMenu = async (name: string): Promise<void> =>
+  await openContextMenu(() => screen.getByRole("option", { name }));
+
 const confirmDelete = async (): Promise<void> => {
   await clickAndSettle("Delete");
   const confirm = await screen.findByRole("button", { name: "Delete" });
@@ -125,6 +130,80 @@ describe("User.Members", () => {
     expect(await screen.findByText("Operator")).toBeTruthy();
   });
 
+  describe("logins", () => {
+    const createBare = async (): Promise<user.User> =>
+      await client.users.create({
+        name: uniqueName("user"),
+        role: await roleKey("Viewer"),
+      });
+
+    const findMember = async (name: string) =>
+      within(await screen.findByRole("option", { name }));
+
+    it("should show the username and the login methods of a user", async () => {
+      const username = uniqueName("ada");
+      const u = await createUser("Viewer", username);
+      const name = uniqueName("Ada");
+      await client.users.rename(u.key, name);
+      await client.auth.apiKeys.create({
+        subject: user.resourceID(u.key),
+        name: "script",
+      });
+      await renderMembers();
+      await search(name);
+      const member = await findMember(name);
+      expect(await member.findByText("Password, API key")).toBeTruthy();
+      expect(member.getByText(username)).toBeTruthy();
+      expect(member.queryByText("Cannot log in")).toBeNull();
+    });
+
+    it("should mark a user who cannot log in until they get a password", async () => {
+      const u = await createBare();
+      await renderMembers();
+      await search(u.name);
+      const member = await findMember(u.name);
+      expect(await member.findByText("Cannot log in")).toBeTruthy();
+      await openMenu(u.name);
+      await clickAndSettle("Manage sign-in");
+      const username = uniqueName("ada");
+      fireEvent.change(await screen.findByLabelText(/^Username/), {
+        target: { value: username },
+      });
+      fireEvent.change(screen.getByLabelText(/^Password/), {
+        target: { value: "synnax-password" },
+      });
+      fireEvent.click(findButton("Create password"));
+      await screen.findByText("Successfully created password");
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      expect(await member.findByText("Password")).toBeTruthy();
+      expect(member.getByText(username)).toBeTruthy();
+      expect(member.queryByText("Cannot log in")).toBeNull();
+    });
+
+    it("should show a user with an invite as invited", async () => {
+      const u = await createBare();
+      await client.auth.oidc.invites.create(u.key);
+      await renderMembers();
+      await search(u.name);
+      const member = await findMember(u.name);
+      expect(await member.findByText("Invited")).toBeTruthy();
+      expect(member.queryByText("Cannot log in")).toBeNull();
+    });
+
+    it("should not count a password or a key that the Core refuses", async () => {
+      const u = await createUser("Viewer");
+      await client.auth.apiKeys.create({
+        subject: user.resourceID(u.key),
+        name: "script",
+      });
+      answerMethods(["oidc"]);
+      await renderMembers();
+      await search(u.name);
+      const member = await findMember(u.name);
+      expect(await member.findByText("Cannot log in")).toBeTruthy();
+    });
+  });
+
   it("should show the initials of a user beside their name", async () => {
     const u = await createUser("Operator");
     // A digit at the end of a name takes the place of the second initial.
@@ -153,7 +232,7 @@ describe("User.Members", () => {
     await search(u.name);
     const member = await screen.findByRole("option", { name: u.name });
     await waitFor(() => expect(member.querySelector("img")).not.toBeNull());
-    await openContextMenu(u.name);
+    await openMenu(u.name);
     await clickAndSettle("Remove picture");
     await waitFor(() => expect(member.querySelector("img")).toBeNull());
     const [stored] = await client.avatars.retrieve({ users: [u.key] });
@@ -164,7 +243,7 @@ describe("User.Members", () => {
     const u = await createUser("Operator");
     await renderMembers();
     await search(u.name);
-    await openContextMenu(u.name);
+    await openMenu(u.name);
     expect(await screen.findByText("Manage sign-in")).toBeTruthy();
     expect(screen.queryByText("Remove picture")).toBeNull();
   });
@@ -182,7 +261,7 @@ describe("User.Members", () => {
     await search(u.name);
     const member = await screen.findByRole("option", { name: u.name });
     await waitFor(() => expect(member.querySelector("img")).not.toBeNull());
-    await openContextMenu(u.name);
+    await openMenu(u.name);
     expect(await screen.findByText("Reload Console")).toBeTruthy();
     expect(screen.queryByText("Remove picture")).toBeNull();
   });
@@ -207,7 +286,7 @@ describe("User.Members", () => {
     const u = await createUser("Operator");
     await renderMembers();
     await search(u.name);
-    await openContextMenu(u.name);
+    await openMenu(u.name);
     await clickAndSettle("Rename");
     const name = uniqueName("renamed");
     commitTextEdit(await awaitTextEditingElement(), name);
@@ -218,7 +297,7 @@ describe("User.Members", () => {
     const u = await createUser("Operator");
     await renderMembers();
     await search(u.name);
-    await openContextMenu(u.name);
+    await openMenu(u.name);
     await confirmDelete();
     await expect.poll(async () => await deleted(u.key)).toBe(true);
   });
@@ -230,7 +309,7 @@ describe("User.Members", () => {
     await renderMembers();
     await search(prefix, 2);
     selectAll();
-    await openContextMenu(a.name);
+    await openMenu(a.name);
     await confirmDelete();
     await expect.poll(async () => await deleted(a.key)).toBe(true);
     await expect.poll(async () => await deleted(b.key)).toBe(true);
@@ -251,7 +330,7 @@ describe("User.Members", () => {
     await renderMembers();
     await search(prefix, 2);
     selectAll();
-    await openContextMenu(a.name);
+    await openMenu(a.name);
     expect(await screen.findByText("Delete")).toBeTruthy();
     expect(screen.queryByText("Rename")).toBeNull();
     expect(screen.queryByText("Manage sign-in")).toBeNull();
@@ -263,7 +342,7 @@ describe("User.Members", () => {
     await client.auth.apiKeys.create({ subject: user.resourceID(u.key), name });
     await renderMembers();
     await search(u.name);
-    await openContextMenu(u.name);
+    await openMenu(u.name);
     await clickAndSettle("Manage sign-in");
     expect(await screen.findByText(name)).toBeTruthy();
   });
@@ -291,7 +370,7 @@ describe("User.Members", () => {
     await renderMembers(as);
     await search(root.name);
     const line = screen.getByRole("option", { name: root.name });
-    await openContextMenu(root.name);
+    await openMenu(root.name);
     expect(await screen.findByText("Manage sign-in")).toBeTruthy();
     expect(screen.queryByText("Delete")).toBeNull();
     const picker = await within(line).findByRole("button", { name: /Owner/ });
@@ -312,7 +391,7 @@ describe("User.Members", () => {
       const { owner, as } = await logInAsOwner();
       await renderMembers(as);
       await search(owner.name);
-      await openContextMenu(owner.name);
+      await openMenu(owner.name);
       expect(await screen.findByText("Manage sign-in")).toBeTruthy();
       expect(screen.queryByText("Delete")).toBeNull();
     });
@@ -323,10 +402,10 @@ describe("User.Members", () => {
       const peer = await createUser("Operator", `${username}-peer`);
       await renderMembers(as);
       await search(username, 2);
-      await openContextMenu(peer.name);
+      await openMenu(peer.name);
       expect(await screen.findByText("Delete")).toBeTruthy();
       selectAll();
-      await openContextMenu(peer.name);
+      await openMenu(peer.name);
       expect(await screen.findByText("Reload Console")).toBeTruthy();
       expect(screen.queryByText("Delete")).toBeNull();
     });

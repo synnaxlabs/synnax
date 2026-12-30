@@ -17,7 +17,7 @@ import { Nav } from "@synnaxlabs/lyra/nav";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Credential, Synnax } from "@synnaxlabs/pluto";
-import { type ReactElement, useState } from "react";
+import { type ReactElement, useEffect, useState } from "react";
 
 import { Core } from "@/platform/core";
 import { APIKey } from "@/platform/credential/apikey";
@@ -54,6 +54,9 @@ const Credentials = ({
   const client = Synnax.use();
   const { password, oidc } = Core.useAcceptedMethods(client?.params);
   const [message, setMessage] = useState<string | null>(null);
+  const refreshLogins = Credential.Logins.useRefresh();
+  // A list of users behind the dialog has no live updates of the logins it changes.
+  useEffect(() => () => refreshLogins({}), []);
   return (
     <Modal.Frame className={CSS.B("credential")}>
       <Modal.Header icon={<Icon.Lock />}>{title ?? "Sign-in"}</Modal.Header>

@@ -28,10 +28,28 @@ import { User as PlatformUser } from "@/platform/user";
 
 const COLUMNS: List.Column[] = [
   { name: "Name", width: "minmax(24rem, 1fr)" },
+  { name: "Username", width: "24rem" },
+  { name: "Login", width: "30rem" },
   { name: "Role", width: "30rem", field: true },
 ];
 
-const Member = (props: List.ItemProps<user.Key>): ReactElement | null => {
+interface MethodsProps {
+  login: Credential.Login;
+}
+
+const Methods = ({ login: { methods, invited } }: MethodsProps): ReactElement => {
+  if (methods.length > 0)
+    return <Text.Text overflow="fade">{methods.join(", ")}</Text.Text>;
+  if (invited) return <Badge.Badge>Invited</Badge.Badge>;
+  return <Badge.Badge status="warning">Cannot log in</Badge.Badge>;
+};
+
+interface MemberProps extends List.ItemProps<user.Key> {
+  /** How the user can log in, undefined until it is known. */
+  login?: Credential.Login;
+}
+
+const Member = ({ login, ...props }: MemberProps): ReactElement | null => {
   const { itemKey } = props;
   const item = List.useItem<user.Key, user.User>(itemKey);
   const itemClass = Collection.useItemClass(itemKey);
@@ -67,6 +85,10 @@ const Member = (props: List.ItemProps<user.Key>): ReactElement | null => {
             {self && <Badge.Badge>You</Badge.Badge>}
           </Flex.Box>
         </List.Cell>
+        <List.Cell>
+          <Text.Text overflow="fade">{login?.username}</Text.Text>
+        </List.Cell>
+        <List.Cell>{login != null && <Methods login={login} />}</List.Cell>
         <List.Cell>
           <Access.Role.Select
             value={item.role}
@@ -142,8 +164,8 @@ const MembersMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => {
 const menu = Component.renderProp(MembersMenu);
 
 /**
- * Every user, with their role. The menu of the selected users renames them, manages
- * their sign-in, removes their picture, or deletes them.
+ * Every user, with how they log in and their role. The menu of the selected users
+ * renames them, manages their sign-in, removes their picture, or deletes them.
  */
 export const Members = (): ReactElement => {
   const list = Flux.useList((client) => client.users, {
@@ -152,6 +174,7 @@ export const Members = (): ReactElement => {
     pageSize: 100,
   });
   const openRegister = PlatformUser.useRegisterModal();
+  const loginOf = Credential.useLogins();
   const canCreate = PlatformUser.useRegisterGranted();
   return (
     <Collection.Table<user.Key, user.User>
@@ -162,7 +185,7 @@ export const Members = (): ReactElement => {
       createLabel={canCreate ? "Register user" : undefined}
       onCreate={() => openRegister()}
     >
-      {({ key, ...p }) => <Member key={key} {...p} />}
+      {({ key, ...p }) => <Member key={key} login={loginOf(p.itemKey)} {...p} />}
     </Collection.Table>
   );
 };
