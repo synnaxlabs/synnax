@@ -11,8 +11,6 @@ package labjack
 
 import (
 	"context"
-	"slices"
-	"strconv"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
@@ -23,23 +21,12 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var (
-	digitalTypes = append(slices.Clone(analogTypes), telem.Uint8T)
-	// A uint8 channel comes from a port that was digital, so an analog port changes it.
-	analogTypes = []telem.DataType{
-		telem.Float32T, telem.Float64T,
-		telem.Int8T, telem.Int16T, telem.Int32T, telem.Int64T,
-		telem.Uint16T, telem.Uint32T, telem.Uint64T,
-	}
-	digitalOutputTypes = append(slices.Clone(digitalTypes), telem.BooleanT)
-)
-
 // typed returns s with the data types of a digital or an analog port.
 func typed(s config.Slot, digital bool) config.Slot {
 	s.Converts = true
-	s.DataType, s.Accepts = telem.Float32T, analogTypes
+	s.DataType, s.Accepts = telem.Float32T, config.AnalogTypes()
 	if digital {
-		s.DataType, s.Accepts = telem.Uint8T, digitalTypes
+		s.DataType, s.Accepts = telem.Uint8T, config.DigitalTypes()
 	}
 	return s
 }
@@ -50,10 +37,8 @@ func (s *Service) slotDevice(
 	snap gorp.Snapshot,
 	key *device.Key,
 ) (device.Device, error) {
-	if key == nil {
-		return device.Device{}, validate.PathedError(
-			errors.Wrap(validate.ErrValidation, "choose a device"), "device",
-		)
+	if err := config.CheckChosen(key, "device"); err != nil {
+		return device.Device{}, err
 	}
 	var dev device.Device
 	if err := s.Devices.NewRetrieve().
@@ -99,35 +84,25 @@ func (s *Service) readSlots(
 		}
 		var (
 			raw     *scale.RawReadings
+			scaled  *scale.Key
 			digital bool
 		)
 		switch v := ch.Variant.(type) {
 		case AnalogReadChannel:
-			raw = v.Raw
+			scaled, raw = v.Scale, v.Raw
 		case ThermocoupleReadChannel:
-			raw = v.Raw
+			scaled, raw = v.Scale, v.Raw
 		case DigitalReadChannel:
 			digital = true
 		}
 		base := ch.Base()
-		slots = append(slots, named(typed(config.Slot{
-			Path:      []string{"channels", base.Key, "channel"},
-			Position:  []string{"channels", strconv.Itoa(i), "channel"},
-			Channel:   base.Channel,
-			Entry:     base.Port,
-			Disabled:  base.Disabled,
-			Exclusive: true,
-		}, digital), base.Name, dev, ""))
+		slot := config.EntrySlot(base.Key, i, "channel", "name")
+		slot.Channel, slot.Entry = base.Channel, base.Port
+		slot.Disabled = base.Disabled
+		slot = named(typed(slot, digital), base.Name, dev, "").Input(scaled != nil)
+		slots = append(slots, slot)
 		if raw != nil {
-			slots = append(slots, config.Slot{
-				Path:      []string{"channels", base.Key, "raw", "channel"},
-				Position:  []string{"channels", strconv.Itoa(i), "raw", "channel"},
-				Channel:   raw.Channel,
-				Entry:     "the raw reading of " + base.Port,
-				Disabled:  base.Disabled,
-				Exclusive: true,
-				RawOf:     true,
-			})
+			slots = append(slots, slot.Raw(raw.Channel))
 		}
 	}
 	return slots, nil
@@ -149,23 +124,24 @@ func (s *Service) writeSlots(
 			continue
 		}
 		_, digital := ch.Variant.(DigitalWriteChannel)
+		analog, _ := ch.Variant.(AnalogWriteChannel)
 		base := ch.Base()
 		slot := func(field, name, suffix string) config.Slot {
-			s := named(typed(config.Slot{
-				Path:     []string{"channels", base.Key, field},
-				Position: []string{"channels", strconv.Itoa(i), field},
-				Entry:    base.Port,
-				Disabled: base.Disabled,
-			}, digital), name, dev, suffix)
+			s := config.EntrySlot(base.Key, i, field, config.NameField(field))
+			s.Entry, s.Disabled = base.Port, base.Disabled
+			s = named(typed(s, digital), name, dev, suffix)
 			// The Driver skips a command that it cannot convert.
-			s.AnyKind = true
+			s.Misfit = config.MisfitKeep
 			if digital {
-				s.Accepts = digitalOutputTypes
+				s.Accepts = config.SwitchTypes()
+			}
+			if analog.Scale != nil {
+				s.DataType = telem.Float64T
 			}
 			return s
 		}
 		command := slot("cmd_channel", base.CmdChannelName, "_cmd")
-		command.Channel = base.CmdChannel
+		command.Channel, command.Exclusive = base.CmdChannel, true
 		state := slot("state_channel", base.StateChannelName, "_state")
 		state.Channel, state.Exclusive = base.StateChannel, true
 		slots = append(slots, command, state)

@@ -292,10 +292,11 @@ describe("Range.useCreateChildModal", () => {
     const parent = await createParent(new TimeRange(ONE, TWO));
     const reader = createTestClient();
     await reader.ranges.watch(childrenOf(parent)).retrieve();
-    const { sent } = holdRequests(reader, isChildrenRead);
+    // The dialog can read the children again to confirm them. The Core never gets that
+    // read, so the time comes from the cache.
+    holdRequests(reader, isChildrenRead);
     await openChild(parent, reader);
     await findTime("Start", 14);
-    expect(sent()).toBe(0);
   });
 
   it("should show the time of the parent until the children load", async () => {

@@ -17,6 +17,7 @@ import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Command } from "@/platform/command";
+import { Palette } from "@/platform/palette";
 import { createConsoleWrapper } from "@/testutil";
 
 const BINDINGS = { cc: ["Mod+O"] };
@@ -280,6 +281,73 @@ describe("Command.create", () => {
     await renderHandler(Cmd, {});
     expect(useOnSelect).not.toHaveBeenCalled();
     expect(useVisible).not.toHaveBeenCalled();
+  });
+
+  describe("aliases", () => {
+    const Theme = Command.create({
+      key: "theme",
+      name: "Change color theme",
+      icon: <Icon.DarkMode />,
+      aliases: ["toggle", "dark mode", "light mode"],
+      useOnSelect: () => () => {},
+    });
+
+    const Logout = Command.create({
+      key: "log_out",
+      name: "Log out",
+      icon: <Icon.Logout />,
+      aliases: ["logout", "disconnect"],
+      useOnSelect: () => () => {},
+    });
+
+    const renderSearch = async (
+      term: string,
+      Cmd: Command.Command = Theme,
+    ): Promise<string | null> => {
+      const { wrapper } = await createConsoleWrapper({ client: null });
+      render(
+        <Palette.BaseList<Command.Command>
+          data={[Cmd.key]}
+          getItem={
+            ((key: string | string[]) =>
+              Array.isArray(key) ? [Cmd] : Cmd) as List.GetItem<string, Command.Command>
+          }
+          search={() => {}}
+          value={`>${term}`}
+          onChange={() => {}}
+          prefix=">"
+          inputPlaceholder={<>Search</>}
+          listItem={Component.renderProp(Cmd)}
+        />,
+        { wrapper },
+      );
+      return (await screen.findByRole("option")).textContent;
+    };
+
+    it.each([
+      { term: "toggle", shown: "toggle" },
+      { term: "tog", shown: "toggle" },
+      { term: "toggle theme", shown: "toggle" },
+      { term: "toggle-theme", shown: "toggle" },
+      { term: "dark", shown: "dark mode" },
+      { term: "light mode", shown: "light mode" },
+    ])("should show $shown after the name for $term", async ({ term, shown }) => {
+      expect(await renderSearch(term)).toBe(`Change color theme${shown}`);
+    });
+
+    it.each([
+      { term: "log file", shown: "" },
+      { term: "log disconnect", shown: "disconnect" },
+    ])("should explain only the words that the name lacks for $term", async (c) => {
+      expect(await renderSearch(c.term, Logout)).toBe(`Log out${c.shown}`);
+    });
+
+    it.each(["", "theme", "change color", "colour"])(
+      "should show only the name for '%s'",
+      async (term) => {
+        expect(await renderSearch(term)).toBe("Change color theme");
+      },
+    );
   });
 
   describe("icon", () => {

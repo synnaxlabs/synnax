@@ -138,6 +138,12 @@ name it. The limit is about 100,000 pointers, and a segment seals at 4,096.
   of §4, a live write beside a pack at 16 or 64 MiB/s is as fast as on `main`. The p99
   of 1 channel is 7 to 8 ms, and 6 to 10 ms alone. That of 32 channels is 11 to 13 ms,
   and 10 to 13 ms alone.
+- **Two settings**: `--background-disk-rate` sets the most that the limit grows to, in
+  megabytes a second, for a spinning disk or a Core that always takes in more. Its
+  default of 64 is 5 % under the 64 MiB/s above, and one under 16 MiB/s also lowers the
+  start. `--no-compression` is a way out if the format has a fault in the field. New
+  segments then stay raw, and wait under the bound below until a start without the flag
+  packs them. What a delete leaves of a packed segment is still packed again.
 - **Room**: The job packs a segment only when four fifths of its raw size fit in the
   free space above twice the disk reserve. Today only the copy of an old file that frees
   too little space waits for room, by its whole size, and it ends the pass. So the room

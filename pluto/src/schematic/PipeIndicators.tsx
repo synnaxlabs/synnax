@@ -21,7 +21,6 @@ import { Channel } from "@/channel";
 import { CSS } from "@/css";
 import { Edge } from "@/schematic/edge";
 import { Lens } from "@/schematic/lens";
-import { Node } from "@/schematic/node";
 import { useAllEdges } from "@/schematic/queries";
 import { Problem } from "@/vis/problem";
 
@@ -70,7 +69,7 @@ const PipeIndicator = memo(
       return <Problem.Reason key={cause.key} cause={cause} part={line.key} />;
     });
     const lost = keys.flatMap((key) => reports.get(key) ?? []);
-    const badges = lost.map(Node.Indicator.badgesOf);
+    const badges = lost.map(Problem.badgesOf);
     return (
       <Tooltip.Dialog hide={!explained || reasons.length === 0}>
         <Flex.Box y>{reasons}</Flex.Box>
@@ -84,7 +83,7 @@ const PipeIndicator = memo(
           {lost.some(({ deleted }) => deleted) ? (
             <Badge.Badge>{Channel.DELETED_TEXT}</Badge.Badge>
           ) : (
-            <Node.Indicator.Badges
+            <Problem.Badges
               stale={badges.some(({ stale }) => stale)}
               unknown={badges.some(({ unknown }) => unknown)}
             />
