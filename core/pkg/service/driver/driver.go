@@ -39,6 +39,7 @@ import (
 	"github.com/synnaxlabs/x/service"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
+	"github.com/synnaxlabs/x/stringer"
 	"github.com/synnaxlabs/x/telem"
 	"go.uber.org/zap"
 	"golang.org/x/sync/errgroup"
@@ -601,7 +602,7 @@ func (d *Driver) reportConfigureFailure(
 		d.ackFailure(ctx, tsk, cmd, "Failed to configure task", fmt.Sprintf(
 			"No integration on this Core runs '%s' tasks. Move the task to a "+
 				"Driver that has the integration. %s",
-			tsk.Type, err,
+			tsk.Type, stringer.Sentence(err.Error()),
 		))
 	case errors.Is(err, context.DeadlineExceeded):
 		ConfigReporter{

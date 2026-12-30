@@ -48,17 +48,42 @@ const historyChangeZSchema = z.object({
   key: channel.keyZ,
   /** timeRange holds every sample that the change added or removed. */
   timeRange: telem.timeRangeZ,
+  /**
+   * unitChanged is true when the channel got another unit, or a unit of it got another
+   * label. A reader then asks for the unit of the channel again.
+   */
+  unitChanged: z.boolean().default(false),
 });
 type HistoryChangeZSchema = typeof historyChangeZSchema;
 export interface HistoryChangeZ extends HistoryChangeZSchema {}
 /**
  * HistoryChange names a time range of a channel's history that changed: by a delete or
- * a write before the channel's newest data, or by a change to a calculation or a stored
- * channel that the channel depends on. The Core publishes lists of history changes on
- * the sy_history_change channel.
+ * a write before the channel's newest data, by a change to a calculation or a stored
+ * channel that the channel depends on, or by a change of its unit. The Core publishes
+ * lists of history changes on the sy_history_change channel.
  */
 export const historyChangeZ: HistoryChangeZ = historyChangeZSchema;
 export interface HistoryChange extends z.infer<typeof historyChangeZ> {}
+const unitSelectionZSchema = z.object({
+  /** stored is true to get each sample in the unit that it was recorded in. */
+  stored: z.boolean().default(false),
+  /** texts are the units of channels as text, such as psi. */
+  texts: z.record(channel.keyZ, z.string()).default(() => ({})),
+  /**
+   * keys are the units of channels as keys of the units of each channel. A reader that
+   * opens again names the keys that it got, so a new unit or a new label of a channel
+   * does not change its numbers.
+   */
+  keys: z.record(channel.keyZ, channel.unitKeyZ).default(() => ({})),
+});
+type UnitSelectionZSchema = typeof unitSelectionZSchema;
+export interface UnitSelectionZ extends UnitSelectionZSchema {}
+/**
+ * UnitSelection names the unit that a reader gets each channel in. A channel that it
+ * does not name comes in the unit that the channel has when the reader opens.
+ */
+export const unitSelectionZ: UnitSelectionZ = unitSelectionZSchema;
+export interface UnitSelection extends z.infer<typeof unitSelectionZ> {}
 const deleteRequestZSchema = z.object({
   /** keys are the keys of the channels to delete samples from. */
   keys: channel.keyZ.array().default(() => []),

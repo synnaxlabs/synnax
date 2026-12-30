@@ -13,6 +13,7 @@ import "schemas/synnax/versions/group/v1"
 import "schemas/synnax/versions/project/v3"
 import "schemas/synnax/versions/ranger/v1"
 import "schemas/synnax/versions/resource/v0"
+import "schemas/synnax/versions/text/v0"
 import "schemas/synnax/versions/vis/v0"
 import "schemas/x/versions/color/v3"
 import "schemas/x/versions/notation/v0"
@@ -140,18 +141,29 @@ CellConfig union on variant extends v6.CellConfig {
     text {
         -fill_color
         -align
+        -level
+        -weight
+        text_style text.Ref = {
+            type = "named",
+            key = "53b88f4a-efdf-4134-8473-fe70bbf77182"
+        } {
+            @doc value "is the size and weight of the cell text."
+        }
         text_color color.Ref? {
             @doc value """
-                is the color of the cell text, a named color or a fixed color. When
-                absent the theme picks the color.
+                is the color of the cell text, a named color or a fixed color. Absent
+                uses the color of the text style, or else the text color of the theme.
             """
         }
     }
     readout extends vis.ReadoutConfig {
-        level     text.Level = text.LevelH5 {
-            @doc value "is the typography level of the displayed content."
+        text_style text.Ref = {
+            type = "named",
+            key = "6872c917-96da-4ec1-9353-f997de10c101"
+        } {
+            @doc value "is the size and weight of the displayed content."
         }
-        sparkline Sparkline = {} {
+        sparkline  Sparkline = {} {
             @doc value "is the plot of recent samples that the cell draws."
         }
 
