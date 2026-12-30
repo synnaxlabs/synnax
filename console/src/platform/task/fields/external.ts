@@ -9,6 +9,7 @@
 
 export * from "@/platform/task/fields/ExecutionRate";
 export * from "@/platform/task/fields/NaNFill";
+export { Numeric } from "@/platform/task/fields/Numeric";
 export * from "@/platform/task/fields/SampleRate";
 export * from "@/platform/task/fields/StateUpdateRate";
 export * from "@/platform/task/fields/StreamRate";

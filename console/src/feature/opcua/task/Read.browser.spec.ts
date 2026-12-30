@@ -355,7 +355,7 @@ describe("Read", () => {
     expect(browser.getBoundingClientRect().width).toBe(width);
   });
 
-  it("should show the error of the array size in its tooltip", async () => {
+  it("should show the error of the array size under it", async () => {
     const { device } = await createScannedDevice(client);
     const config = createReadConfig(device.key, [createReadChannel()]);
     const draft = await createDraft(client, {
@@ -365,11 +365,7 @@ describe("Read", () => {
     await renderRead({ client, taskKey: draft.key });
     await screen.findByText("Array size");
     commitFieldInput(getLabeledInput("Array size"), "0");
-    await expectFieldStatus(
-      "Array size",
-      "error",
-      "Size must be greater than or equal to 1",
-    );
+    await expectFieldStatus("Array size", "error", "Must be at least 1");
   });
 
   it("should tare a float channel from its button while the task runs", async () => {

@@ -122,9 +122,11 @@ keeps the select.
 - A field in a row, or beside another field, has no help text. Its control shows the
   error, and the message shows on hover. A control with a border gets a red border, and
   the value typed in an input with a border keeps its normal color. A control with no
-  border, such as a text select or a button group, gets red text. But a row that creates
-  a record, such as a secret, shows its errors under its fields; grid cells and field
-  rows in dialogs keep the hover.
+  border, such as a text select or a button group, gets red text. Grid cells and field
+  rows in dialogs keep the hover. Two rows show the whole message under the field
+  instead, and grow by its lines: a row that creates a record, such as a secret, and the
+  header row of a task form, with its rates. A message under a rate leaves out the name
+  that the label shows: "Must be at least 0".
 - A line under a pair of fields can explain the pair as a whole, such as "The task sends
   (value − offset) ÷ scale." under the Scale and Offset of a commanded write field. It
   starts at the first control.

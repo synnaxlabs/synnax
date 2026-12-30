@@ -7,7 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { describe, it } from "vitest";
+import { Flex } from "@synnaxlabs/lyra/flex";
+import { deep } from "@synnaxlabs/x";
+import { act, screen, waitFor } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
 import * as z from "zod";
 
 import { Task } from "@/platform/task";
@@ -16,9 +19,51 @@ import {
   findFieldInput,
   renderInTaskForm,
 } from "@/platform/task/testutil";
-import { expectFieldStatus } from "@/testutil";
+import {
+  expectFieldStatus,
+  getBySelector,
+  getFieldStatus,
+  getInputItem,
+  getLabeledInput,
+} from "@/testutil";
 
 const { ExecutionRate, SampleRate, StateUpdateRate, StreamRate } = Task.Fields;
+
+const LONG = "USB-6289 may not sample 3 channels faster than 333,333 Hz";
+
+const numberZ = z.number();
+
+/** @returns the help text element of the field with the label. */
+const helpOf = (label: string): HTMLElement =>
+  getBySelector(getInputItem(label), ".lyra-input-help-text");
+
+const boxOf = (el: Element): DOMRect => el.getBoundingClientRect();
+
+const renderRow = async (sample: z.ZodType, stream: z.ZodType) =>
+  await renderInTaskForm(
+    <>
+      <Flex.Box x wrap style={{ width: 600 }}>
+        <SampleRate />
+        <StreamRate />
+      </Flex.Box>
+      <div data-testid="below" />
+    </>,
+    {
+      values: { config: { sampleRate: 25, streamRate: 5 } },
+      schema: z.object({
+        config: z.object({ sampleRate: sample, streamRate: stream }),
+      }),
+    },
+  );
+
+const below = (): number => boxOf(screen.getByTestId("below")).top;
+
+/** Expects each word of the text to show inside its element, and no part to be cut. */
+const expectWhole = (el: HTMLElement): void => {
+  expect(el.scrollWidth).toBeLessThanOrEqual(el.clientWidth);
+  expect(el.scrollHeight).toBeLessThanOrEqual(el.clientHeight);
+  expect(boxOf(el).bottom).toBeLessThanOrEqual(below());
+};
 
 describe("fields.Rate", () => {
   it.each([
@@ -26,13 +71,53 @@ describe("fields.Rate", () => {
     ["Stream rate", "streamRate", StreamRate],
     ["State update rate", "stateRate", StateUpdateRate],
     ["Execution rate", "executionRate", ExecutionRate],
-  ])("should show the whole error of %s in its tooltip", async (label, key, Field) => {
-    const message = `${label} must be greater than or equal to 0`;
+  ])("should show the error of %s without its name", async (label, key, Field) => {
     await renderInTaskForm(<Field />, {
       values: { config: { [key]: 25 } },
-      schema: z.object({ config: z.object({ [key]: z.number().min(0, message) }) }),
+      schema: z.object({ config: z.object({ [key]: numberZ.min(0).max(50) }) }),
     });
     commitFieldInput(findFieldInput(), "-3");
-    await expectFieldStatus(label, "error", message);
+    await expectFieldStatus(label, "error", "Must be at least 0");
+    commitFieldInput(findFieldInput(), "51");
+    await expectFieldStatus(label, "error", "Must be at most 50");
+  });
+
+  it("should wrap a long message in full and give the room back", async () => {
+    await renderRow(numberZ.max(100, LONG), numberZ);
+    const before = below();
+    commitFieldInput(getLabeledInput("Sample rate"), "101");
+    await expectFieldStatus("Sample rate", "error", LONG);
+    const help = helpOf("Sample rate");
+    expectWhole(help);
+    expect(boxOf(help).right).toBeLessThanOrEqual(
+      boxOf(getInputItem("Stream rate")).left,
+    );
+    expect(below()).toBeGreaterThan(before);
+    commitFieldInput(getLabeledInput("Sample rate"), "100");
+    await waitFor(() => expect(getFieldStatus("Sample rate")).toBeUndefined());
+    expect(below()).toBe(before);
+  });
+
+  it("should keep two fields with errors aligned at the top", async () => {
+    await renderRow(numberZ.max(100, LONG), numberZ.min(0));
+    const sample = getLabeledInput("Sample rate");
+    const stream = getLabeledInput("Stream rate");
+    const { top } = boxOf(sample);
+    commitFieldInput(sample, "101");
+    commitFieldInput(stream, "-3");
+    await expectFieldStatus("Sample rate", "error", LONG);
+    await expectFieldStatus("Stream rate", "error", "Must be at least 0");
+    expect(boxOf(sample).top).toBe(top);
+    expect(boxOf(stream).top).toBe(top);
+    expect(boxOf(helpOf("Sample rate")).top).toBe(boxOf(helpOf("Stream rate")).top);
+    expectWhole(helpOf("Stream rate"));
+  });
+
+  it("should show a warning in full under the field", async () => {
+    const { form } = await renderRow(numberZ, numberZ);
+    const path = deep.path<{ config: { sampleRate: number } }>().config.sampleRate;
+    act(() => form.current?.setStatus(path, { variant: "warning", message: LONG }));
+    await expectFieldStatus("Sample rate", "warning", LONG);
+    expectWhole(helpOf("Sample rate"));
   });
 });
