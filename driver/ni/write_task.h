@@ -230,7 +230,7 @@ struct WriteTaskConfig : ::synnax::ni::WriteConfig {
             out.path,
             "the device " + out.dev_loc +
                 " names more than one physical channel. Give the device an NI-MAX "
-                "alias with no comma, colon, or slash"
+                "alias with no comma, colon, or slash."
         );
     }
 
