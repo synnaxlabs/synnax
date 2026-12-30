@@ -107,7 +107,7 @@ export const ZERO_FORM_VALUES: FormValues = {
   rack: 0,
   name: "",
   address: { host: "" },
-  transport: { type: "plaintext" },
+  transport: rtsp.camera.cameraZ.shape.transport.parse(undefined),
   auth: { type: "none" },
 };
 
