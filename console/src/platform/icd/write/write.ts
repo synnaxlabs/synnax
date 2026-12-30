@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, DisconnectedError, icd, type Synnax } from "@synnaxlabs/client";
+import { DisconnectedError, icd, type Synnax } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
 import { ICD, Synnax as PSynnax } from "@synnaxlabs/pluto";
 import { bounds, deep, payload, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
@@ -35,10 +35,6 @@ const channelBinding = (field: icd.FieldKey): icd.ChannelWriteBinding => ({
   field,
   channel: 0,
 });
-
-/** @returns the name that deploying gives the command channel of field after prefix. */
-export const commandName = (prefix: string, { name }: Pick<Field, "name">): string =>
-  `${prefix}_${channel.escapeInvalidName(name)}_cmd`;
 
 const unbindField = (b: icd.WriteBinding): icd.WriteBinding =>
   b.type === "channel" ? { ...b, channel: 0 } : b;

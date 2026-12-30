@@ -11,7 +11,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal, TypeAlias, TypedDict, override as _override
+from typing import Annotated, Any, Literal, TypeAlias, TypedDict, override as _override
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -21,6 +21,8 @@ from x import control, filter, telem
 from x.filter import shorthand
 
 Key: TypeAlias = int
+
+UnitKey: TypeAlias = int
 
 DIRECTION_READ: Literal["read"] = "read"
 
@@ -253,6 +255,12 @@ class Payload(BaseModel):
         calculated: Is true if a calculation writes the channel, whether or not the
             caller can retrieve the calculation.
         project: Is the project that holds the channel. Absent when global.
+        unit: Is the unit of new samples and of reads, such as psi. Empty means no unit.
+        units: Is the text of each unit that the channel has had. Key 0 is for the
+            samples from before the channel had a unit. Samples whose unit a repair lost
+            have key 65535, which never has an entry.
+        unit_key: Is the entry of units that new samples are in. Its text is unit. Two
+            entries can have one text, so the text alone does not name the entry.
     """
 
     key: Key = Field(default=Key(0), ge=0, le=4294967295)
@@ -268,6 +276,9 @@ class Payload(BaseModel):
     description: str = Field(max_length=1024, default="")
     calculated: bool = False
     project: project_.Key | None = None
+    unit: str = ""
+    units: dict[Annotated[UnitKey, Field(ge=0, le=65535)], str] | None = None
+    unit_key: UnitKey = Field(default=UnitKey(0), ge=0, le=65535)
 
     @_override
     def __hash__(self) -> int:
@@ -285,11 +296,20 @@ class New(Payload):
         path: Is the names of the channel's folders from the top, then its name, joined
             by '.'. It is filled only when a retrieve request asks for it, and only when
             the caller can retrieve every folder on it.
+        units: Is the text of each unit that the channel has had. Key 0 is for the
+            samples from before the channel had a unit. Samples whose unit a repair lost
+            have key 65535, which never has an entry.
+        unit_key: Is the entry of units that new samples are in. Its text is unit. Two
+            entries can have one text, so the text alone does not name the entry.
     """
 
     uses: list[Use] | None = Field(default=None, exclude=True)
     builtin: bool = Field(default=False, exclude=True)
     path: str | None = Field(default=None, exclude=True)
+    units: dict[Annotated[UnitKey, Field(ge=0, le=65535)], str] | None = Field(
+        default=None, exclude=True
+    )
+    unit_key: UnitKey = Field(default=UnitKey(0), ge=0, le=65535, exclude=True)
 
     @_override
     def __hash__(self) -> int:

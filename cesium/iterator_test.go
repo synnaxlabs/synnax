@@ -562,45 +562,33 @@ var _ = Describe("Reads that a commit races", func() {
 		return out
 	}
 
-	It("Should read the samples that another writer commits after the read "+
-		"during a call", func(ctx SpecContext) {
-		write(ctx, 10, 20)
-		Expect(read(ctx, false, func() { write(ctx, 20, 30) })).
-			To(Equal(seconds(10, 30)))
-	})
-
-	It("Should read the samples that the writer of the last range commits "+
-		"during a call", func(ctx SpecContext) {
+	DescribeTable("Should read what a commit adds in the call when it comes", func(
+		ctx SpecContext,
+		later, own, back bool,
+	) {
+		want := seconds(10, 30)
+		if later {
+			write(ctx, 40, 50)
+			want = append(want, seconds(40, 50)...)
+		}
 		w := open(ctx, 10)
 		commit(ctx, w, 10, 20)
-		Expect(read(ctx, false, func() { commit(ctx, w, 20, 30) })).
-			To(Equal(seconds(10, 30)))
-		Expect(w.Close(ctx)).To(Succeed())
-	})
-
-	It("Should read the samples that another writer commits into a gap before "+
-		"a later range during a call", func(ctx SpecContext) {
-		write(ctx, 10, 20)
-		write(ctx, 40, 50)
-		Expect(read(ctx, false, func() { write(ctx, 20, 30) })).
-			To(Equal(append(seconds(10, 30), seconds(40, 50)...)))
-	})
-
-	It("Should read the samples that the writer of a range before a gap "+
-		"commits during a call", func(ctx SpecContext) {
-		write(ctx, 40, 50)
-		w := open(ctx, 10)
-		commit(ctx, w, 10, 20)
-		Expect(read(ctx, false, func() { commit(ctx, w, 20, 30) })).
-			To(Equal(append(seconds(10, 30), seconds(40, 50)...)))
-		Expect(w.Close(ctx)).To(Succeed())
-	})
-
-	It("Should read the samples that another writer commits into a gap after "+
-		"an earlier range during a backward call", func(ctx SpecContext) {
-		write(ctx, 10, 20)
-		write(ctx, 40, 50)
-		Expect(read(ctx, true, func() { write(ctx, 20, 30) })).
-			To(Equal(append(seconds(10, 30), seconds(40, 50)...)))
-	})
+		grow := func() { commit(ctx, w, 20, 30) }
+		if !own {
+			Expect(w.Close(ctx)).To(Succeed())
+			grow = func() { write(ctx, 20, 30) }
+		}
+		Expect(read(ctx, back, grow)).To(Equal(want))
+		if own {
+			Expect(w.Close(ctx)).To(Succeed())
+		}
+	},
+		Entry("from another writer, after the last range", false, false, false),
+		Entry("from the writer of the last range", false, true, false),
+		Entry("from another writer, in a gap before a later range",
+			true, false, false),
+		Entry("from the writer of a range before a gap", true, true, false),
+		Entry("from another writer, in a gap, and the call goes back",
+			true, false, true),
+	)
 })

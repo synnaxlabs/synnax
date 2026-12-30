@@ -69,6 +69,7 @@ describe("a document field that lost its parent", () => {
     const tasks = new task.Client({
       unary,
       cache,
+      channels: cache.createTable({ name: "channels" }),
       statuses,
       framer: client,
       lookUpChannels: async (lookups) => await client.channels.lookUp(lookups),

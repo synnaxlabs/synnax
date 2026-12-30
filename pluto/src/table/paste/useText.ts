@@ -14,6 +14,7 @@ import { strings, unique } from "@synnaxlabs/x";
 import { Synnax } from "@/synnax";
 import type { ChooseList, ConfirmLosses } from "@/table/change";
 import { Drop } from "@/table/drop";
+import { Merge } from "@/table/merge";
 import { describeMissing, findByName } from "@/table/names";
 import {
   entryOf,
@@ -26,7 +27,7 @@ import {
   type TextCell,
 } from "@/table/paste/plan";
 import { targetsOf } from "@/table/paste/targets";
-import { type KeyParams, useRead, useSingleDispatch } from "@/table/queries";
+import { type KeyParams, useRead } from "@/table/queries";
 
 // A column copied whole in a spreadsheet can hold a million rows.
 const MAX_CELLS = 5_000;
@@ -59,7 +60,7 @@ export const useText = ({
 }: UseTextParams): ((text: string, selected: string[]) => void) => {
   const client = Synnax.use();
   const getCurrent = useRead({ key });
-  const dispatch = useSingleDispatch({ key });
+  const dispatch = Merge.useDispatch({ key });
   const widthOf = Drop.useNameWidth();
   const handleError = Status.useErrorHandler();
   const addStatus = Status.useAdder();
@@ -108,7 +109,7 @@ export const useText = ({
     const final = plan();
     if (final == null) return;
     const { actions, cells, missing } = final;
-    if (actions.length > 0) dispatch(actions);
+    dispatch(actions);
     onPaste?.(cells);
     if (missing.length === 0) return;
     warn(
