@@ -51,6 +51,12 @@
       "package": "github.com/synnaxlabs/x/pb",
       "name": "Enum",
       "caller": "translators that Oracle writes for a map with enum keys (oracle/plugin/go/pb)"
+    },
+    {
+      "module": "core",
+      "package": "github.com/synnaxlabs/synnax/pkg/service/auth",
+      "name": "ErrUserDisabled",
+      "caller": "the TypeScript, Python, and C++ clients, which decode the type of the error"
     }
   ]
 }
