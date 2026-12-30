@@ -219,8 +219,7 @@ var _ = Describe("Throttle", func() {
 			return entered, result
 		}
 		// drop sends a wrong password from the local network, and drops the request
-		// once
-		// the check ran.
+		// once the check ran.
 		drop := func(ctx context.Context, username string) {
 			GinkgoHelper()
 			dropped, cancel := context.WithCancel(ctx)
