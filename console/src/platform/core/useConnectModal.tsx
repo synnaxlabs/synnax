@@ -95,7 +95,7 @@ const ProxyStopped = ({ id, reason }: ProxyStoppedProps): ReactElement => (
   <Input.HelpText
     id={id}
     variant={proxyStatusOf(Form.useFieldValue<Security>(path.security))}
-    overflow="wrap"
+    flow
   >
     <ProxyReason parts={reason} />
   </Input.HelpText>
