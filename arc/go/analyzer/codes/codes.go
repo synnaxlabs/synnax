@@ -411,6 +411,19 @@ func b() {
 
 tank_a := tank{pt = tank_pt}`,
 	}
+	// TypedChannelRead is a variable with a type whose value reads a channel, outside a
+	// function.
+	TypedChannelRead = diagnostics.Kind{
+		Code:     "E3013",
+		Severity: protocol.DiagnosticSeverityError,
+		Message:  "variable with a type reads a channel",
+		Problem: "Outside a function, a variable has a type and its value reads a " +
+			"channel. A type such as `f32` is for a value that does not change by " +
+			"itself. A variable with no type follows the channel.",
+		Example: `sequence main() {
+    limit f64 := sensor * 2
+}`,
+	}
 	// OutputNeverAssigned is a named output that no path of its function sets.
 	OutputNeverAssigned = diagnostics.Kind{
 		Code:     "W3000",
@@ -883,6 +896,7 @@ var All = []diagnostics.Kind{
 	AssignmentTarget,
 	CircularCall,
 	StructValue,
+	TypedChannelRead,
 	OutputNeverAssigned,
 	ImportFailed,
 	ImportOrder,

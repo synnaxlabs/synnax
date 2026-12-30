@@ -542,19 +542,6 @@ var _ = Describe("Statement", func() {
 					Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				},
 			)
-
-			It(
-				"makes an explicitly-typed alias to a reactive variable reactive",
-				func(bCtx SpecContext) {
-					root := NewRoot(nil, sensorChan...)
-					declareIn(bCtx, root, "derived := sensor + 1")
-					ctx := declareIn(bCtx, root, "mirror f64 := derived")
-					Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
-					Expect(
-						MustSucceed(ctx.Scope.Resolve(ctx, "mirror")).IsReactive(),
-					).To(BeTrue())
-				},
-			)
 		})
 	})
 
@@ -3938,4 +3925,108 @@ var _ = Describe("A write of a scalar to a series or a series to a scalar", func
 			"type mismatch: cannot return integer from 'f': expected series i64",
 		))
 	})
+})
+
+var _ = Describe("A variable with a type that reads a channel", func() {
+	// analyze returns the diagnostics of source.
+	analyze := func(ctx SpecContext, source string) diagnostics.Diagnostics {
+		GinkgoHelper()
+		root := symbol.NewRoot(nil, append(stl.NewSymbols(),
+			&symbol.Symbol{
+				Name: "sensor", Kind: symbol.KindChannel,
+				Type: types.Chan(types.F64()), ID: 1,
+			},
+			&symbol.Symbol{
+				Name: "count", Kind: symbol.KindChannel,
+				Type: types.Chan(types.I32()), ID: 2,
+			},
+			&symbol.Symbol{
+				Name: "samples", Kind: symbol.KindChannel,
+				Type: types.Chan(types.F32()), ID: 3,
+			},
+		)...)
+		aCtx := context.NewRoot(ctx, MustSucceed(parser.Parse(source)), root)
+		analyzer.AnalyzeProgram(aCtx)
+		return *aCtx.Diagnostics
+	}
+	const twice = "\nfunc twice() f64 {\n    return sensor * 2\n}\n"
+
+	DescribeTableSubtree(
+		"Should get one error whose fix compiles",
+		func(before, after string) {
+			DescribeTable("In",
+				func(ctx SpecContext, start, end string) {
+					source := start + before + end + twice
+					d := analyze(ctx, source)
+					Expect(d).To(HaveLen(1), d.String())
+					Expect(d[0].Code).To(Equal(codes.TypedChannelRead.Code))
+					Expect(d[0].Message).To(MatchRegexp(
+						`'x' has the type .*, which cannot follow a channel$`,
+					))
+					Expect(d[0].Notes[0].Message).To(Equal(
+						"a variable with no type follows the channel",
+					))
+					Expect(d[0].Fixes).To(HaveLen(1))
+					fixed := testutil.ApplyFix(source, d[0].Fixes[0])
+					Expect(fixed).To(Equal(start + after + end + twice))
+					d = analyze(ctx, fixed)
+					Expect(d.Ok()).To(BeTrue(), d.String())
+				},
+				Entry("the top level", "p := sensor * 2\n", "\n"),
+				Entry(
+					"a stage",
+					"stage hold() {\n    p := sensor * 2\n    ", "\n}\n",
+				),
+				Entry(
+					"a sequence",
+					"sequence main() {\n    p := sensor * 2\n    ",
+					"\n    stage hold {\n    }\n}\n",
+				),
+			)
+		},
+		Entry("a calculation", "x f64 := sensor * 2", "x := sensor * 2"),
+		Entry("a channel", "x f64 := sensor", "x := sensor"),
+		Entry("a variable that reads a channel", "x f64 := p", "x := p"),
+		Entry("a calculation with such a variable", "x f64 := p + 1", "x := p + 1"),
+		Entry(
+			"a function that a later line declares",
+			"x f64 := twice()",
+			"x := twice()",
+		),
+		Entry(
+			"a value of a different type",
+			"x f32 := sensor * 2",
+			"x := f32(sensor * 2)",
+		),
+		Entry("a channel of a different type", "x f64 := samples", "x := f64(samples)"),
+		Entry("a value with a unit", "x f64 := sensor * 1psi", "x := sensor * 1psi"),
+		Entry(
+			"a value that gets a unit", "x f64 psi := sensor * 2",
+			"x := f64 psi(sensor * 2)",
+		),
+		Entry("a condition", "x bool := sensor > 5", "x := sensor > 5"),
+		Entry("a condition as a number", "x u8 := sensor > 5", "x := u8(sensor > 5)"),
+		Entry("a text", `x str := f"{sensor}"`, `x := f"{sensor}"`),
+	)
+
+	It("Should give each variable of a chain its own error", func(ctx SpecContext) {
+		d := analyze(ctx, "a f64 := sensor * 2\nb f64 := a + 1\n")
+		Expect(d).To(HaveLen(2), d.String())
+		Expect(d[0].Message).To(ContainSubstring("'a' has the type f64"))
+		Expect(d[1].Message).To(ContainSubstring("'b' has the type f64"))
+	})
+
+	DescribeTable("Should accept",
+		func(ctx SpecContext, source string) {
+			d := analyze(ctx, source)
+			Expect(d.Ok()).To(BeTrue(), d.String())
+		},
+		Entry("a value that reads no channel", "x f32 := 2 * 3\n"),
+		Entry("a channel in a function", "func f() {\n    x f64 := sensor\n}\n"),
+		Entry(
+			"a calculation in a function",
+			"func f() {\n    x f64 := sensor * 2\n}\n",
+		),
+		Entry("a `chan` type", "x chan f64 := sensor\n"),
+	)
 })

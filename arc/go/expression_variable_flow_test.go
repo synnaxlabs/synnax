@@ -34,7 +34,7 @@ var _ = Describe("Expression variables in flows", func() {
 	It("Should send a sequence variable derived from a channel", func(ctx SpecContext) {
 		h := newFlowHarness(ctx, `
 		sequence main() {
-			a f64 := x + 1.0
+			a := x + 1.0
 			stage s {
 				a -> out
 			}
@@ -96,7 +96,7 @@ var _ = Describe("Expression variables in flows", func() {
 		),
 		Entry(
 			"value variable derived from a reactive variable",
-			"sequence main() {\n a f64 := x + 1.0\n y f64 := a + 2.0\n stage s {\n"+
+			"sequence main() {\n a := x + 1.0\n y := a + 2.0\n stage s {\n"+
 				" y -> out\n }\n}\nx => main()",
 			[]float64{6, 8},
 		),

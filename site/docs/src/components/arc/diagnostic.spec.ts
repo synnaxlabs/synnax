@@ -24,9 +24,9 @@ describe("kinds", () => {
       "W2001",
       "W2002",
     ]);
-    const from = codes.indexOf("E3012");
+    const from = codes.indexOf("E3013");
     expect(codes.slice(from, from + 5)).toEqual([
-      "E3012",
+      "E3013",
       "W4000",
       "W4001",
       "E4000",

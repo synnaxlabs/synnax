@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	"go.lsp.dev/protocol"
 )
 
 // AnalyzeBlock validates a block of statements in a new scope.
@@ -338,10 +339,14 @@ func inferVarKind(ctx context.Context[parser.IVariableDeclarationContext]) {
 			return
 		}
 		if ref.IsReactive() {
-			sym.Type = types.ReadChan(sym.Type)
+			followChannel(ctx, sym, local)
 			return
 		}
 		if !ref.IsValueVariable() && !ref.IsSequenceInput() {
+			// A name with no type is an alias of its channel, and is not here.
+			if ref.Kind == symbol.KindChannel || ref.Type.Kind == types.KindChan {
+				rejectTypedChannelRead(ctx, sym, local)
+			}
 			return
 		}
 	}
@@ -352,9 +357,57 @@ func inferVarKind(ctx context.Context[parser.IVariableDeclarationContext]) {
 		flow.BindOutput(ctx, expr, sym.Type)
 		if synth, serr := ctx.Scope.Root().GetChildByParserRule(expr); serr == nil &&
 			len(synth.Channels.Read) > 0 {
-			sym.Type = types.ReadChan(sym.Type)
+			followChannel(ctx, sym, local)
 		}
 	}
+}
+
+// followChannel retypes sym, the variable of decl, as a read of the channel that its
+// value reads. It reports an error when decl has a type.
+func followChannel[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	sym *symbol.Symbol,
+	decl parser.ILocalVariableContext,
+) {
+	if decl.Type_() != nil {
+		rejectTypedChannelRead(ctx, sym, decl)
+	}
+	sym.Type = types.ReadChan(sym.Type)
+}
+
+// rejectTypedChannelRead reports that sym, which decl gives a type, reads a channel.
+// The fix removes the type. It adds a cast when the value has a different type.
+func rejectTypedChannelRead[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	sym *symbol.Symbol,
+	decl parser.ILocalVariableContext,
+) {
+	if !sym.Type.IsValid() {
+		return
+	}
+	expr := decl.Expression()
+	d := codes.TypedChannelRead.Atf(
+		decl, "'%s' has the type %s, which cannot follow a channel", sym.Name, sym.Type,
+	).WithNote("a variable with no type follows the channel")
+	removeType := protocol.TextEdit{Range: protocol.Range{
+		Start: diagnostics.TokenStart(decl.Type_().GetStart()),
+		End:   diagnostics.TokenStart(decl.DECLARE().GetSymbol()),
+	}}
+	value := ctx.Constraints.ApplySubstitutions(
+		atypes.InferFromExpression(ctx.Child(expr)),
+	).UnwrapChan()
+	switch {
+	case types.Equal(value, sym.Type):
+		d = d.WithEdits("Remove the type", removeType)
+	case sym.Type.IsNumeric() && (value.IsNumeric() || value.Kind == types.KindBool):
+		start, end := expr.GetStart(), expr.GetStop()
+		cast := sym.Type.String() + "(" +
+			start.GetInputStream().GetText(start.GetStart(), end.GetStop()) + ")"
+		d = d.WithEdits(
+			"Change the type to a cast", removeType, formatter.Replace(expr, cast),
+		)
+	}
+	ctx.Diagnostics.Add(d)
 }
 
 // bindStatefulInit binds the output of the initializer expr of the stateful variable
@@ -459,7 +512,7 @@ func PromoteChannelReadLocals[T antlr.ParserRuleContext](ctx context.Context[T])
 			if err != nil || !sym.IsComputed() || !synthReadsChannel(ctx, c, expr) {
 				continue
 			}
-			sym.Type = types.ReadChan(sym.Type)
+			followChannel(ctx.WithScope(c), sym, decl)
 			changed = true
 		}
 	}

@@ -259,7 +259,10 @@ A variable's kind is inferred from its initializer:
   (`scaled := raw * 2`). It is reactive: when any channel it reads produces new data,
   the variable updates and every flow that reads it re-runs with the new value. A flow
   write is rejected; reassigning with `=` rebinds the expression rather than replacing a
-  value.
+  value. It cannot have a type: `x f32 := raw * 2` and `x f32 := raw` fail with `E3013`,
+  because an `f32` does not change by itself. To change the type of the value, cast it:
+  `x := f32(raw * 2)`. In a function, a variable takes the value one time, so it can
+  have a type.
 - **Channel read/write**: a bare channel reference (`c := valve_cmd`). Reads and writes
   the channel; `=` rebinds it to another channel of the same type.
 - **Stage or sequence**: the name or a call of a top-level sequence or stage

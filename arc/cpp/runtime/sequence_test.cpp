@@ -185,7 +185,7 @@ void drain(Sequence &h, const std::string &name, std::vector<T> &got) {
 namespace reactive_re_expression {
 const std::string SRC = R"(
     sequence main() {
-        rx f32 := %rx_src% + 1
+        rx := %rx_src% + 1
         stage rx_entry {
             rx -> %rx_out%
             %e_to_b% >= 1 => rx_b
