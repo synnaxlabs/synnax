@@ -1194,8 +1194,10 @@ const client = new Synnax({
 The client uses the new token only after the save succeeds. When the save fails, the
 client keeps the old token and tries again. Without `saveAPIKey`, the client does not
 renew the key, and gives [`onWarning`](#typescript-on-warning) a message before the key
-expires. Give each process its own key: after a renewal, a process with the old token
-fails at its next login. Do not renew the key of Synnax Desktop, which does that itself.
+expires. Give each client its own key: after a renewal, another client with the old
+token fails at its next login. Do not renew the key of Synnax Desktop, also when you
+copied it to `apiKey`. Synnax Desktop makes a new key before the old one expires, so
+create the client again to use it.
 
 </Field.Item>
 

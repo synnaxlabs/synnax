@@ -206,6 +206,43 @@ describe("APIKeyRenewer", () => {
       expect(answers).toEqual([]);
     });
 
+    it("should wait out the lifetime of a new key when the host clock is ahead", async () => {
+      const lifetime = TimeSpan.milliseconds(600);
+      // The Core creates each key an hour before the time of this host.
+      const createEarlyKey = (): auth.apiKey.APIKey => {
+        const created = TimeStamp.now().sub(TimeSpan.hours(1));
+        return { ...createAPIKey(created.add(lifetime)), created };
+      };
+      let key = createEarlyKey();
+      const times: TimeStamp[] = [];
+      const { promise: done, resolve } = Promise.withResolvers<void>();
+      const unary: UnaryClient = {
+        use: () => {},
+        send: async (target, _, __, resZ) => {
+          if (target !== "/auth/api-key/rotate") return resZ.parse({ keys: [key] });
+          key = createEarlyKey();
+          return resZ.parse({ token: TOKEN, key });
+        },
+      };
+      const renewer = new auth.APIKeyRenewer(
+        new auth.Client(unary, { apiKey: TOKEN }),
+        {
+          renewLead: 0.5,
+          onWarning: () => {},
+          save: () => {
+            times.push(TimeStamp.now());
+            if (times.length === 2) resolve();
+          },
+        },
+      );
+      renewer.start();
+      await done;
+      await renewer.stop();
+      expect(times[0].span(times[1]).greaterThan(TimeSpan.milliseconds(250))).toBe(
+        true,
+      );
+    });
+
     it("should not warn when another client renewed the key during the wait", async () => {
       const onWarning = vi.fn();
       const soon = TimeStamp.now().add(TimeSpan.milliseconds(100));

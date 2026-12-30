@@ -512,8 +512,8 @@ export default class Synnax extends framer.Client {
    * @param params.saveAPIKey - Stores a new token of the API key. With it, the client
    * renews the key before it expires, for as long as the client is open. It needs
    * params.apiKey, and the next start must read the token that it stored. Without it,
-   * the client warns before the key expires. Give each process its own key, because a
-   * renewal ends the use of the old token in every other process.
+   * the client warns before the key expires. Give each client its own key, because a
+   * renewal ends the use of the old token in every other client.
    * @param params.apiKeyRenewLead - The part of the key's lifetime that is left when
    * the client renews it, or warns. The default, 0.2, renews a key of 30 days 6 days
    * before its expiry.

@@ -21,6 +21,8 @@ import type { Client, SaveAPIKey } from "@/auth/auth";
 import { AuthError, BusyError, NotFoundError } from "@/errors";
 
 const DEFAULT_RENEW_LEAD = 0.2;
+const DOCS =
+  "https://docs.synnaxlabs.com/reference/client/connect#typescript-save-api-key";
 
 export interface APIKeyRenewerConfig {
   /**
@@ -55,6 +57,9 @@ export class APIKeyRenewer {
   private readonly stopping = new AbortController();
   private readonly stopped: Promise<void>;
   private running?: Promise<void>;
+  // How far this host's clock is ahead of the Core's, by the last rotation. Without it,
+  // a host clock far ahead would find each new key due at once.
+  private clockSkew = TimeSpan.ZERO;
 
   constructor(
     client: Client,
@@ -108,7 +113,7 @@ export class APIKeyRenewer {
     while (key != null && !key.expires.equals(TimeStamp.MAX)) {
       const lead = key.created.span(key.expires).mult(this.renewLead);
       const due = key.expires.sub(lead);
-      const now = TimeStamp.now();
+      const now = TimeStamp.now().sub(this.clockSkew);
       if (now.before(due)) {
         await this.wait(now.span(due));
         // Another client can have rotated the key during the wait.
@@ -116,9 +121,8 @@ export class APIKeyRenewer {
       } else if (this.save == null) {
         this.onWarning(
           `The API key ${key.name} expires at ${key.expires.toString()}. The Core ` +
-            "then ends the session of this client and closes its streams. Replace " +
-            "the key before then, or give apiKey and saveAPIKey to the client so " +
-            "that it renews the key.",
+            "then ends the session of this client and closes its streams. To keep " +
+            `them open, see ${DOCS}`,
         );
         return;
       } else {
@@ -150,6 +154,7 @@ export class APIKeyRenewer {
           retryAuth: true,
         }),
     );
+    this.clockSkew = new TimeSpan(TimeStamp.now().valueOf() - key.created.valueOf());
     return key;
   }
 
