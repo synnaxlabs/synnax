@@ -37,14 +37,19 @@ func (o output) Write(p []byte) (int, error) {
 	return n, errors.Mark(err, ErrOutput)
 }
 
+// explain names the folder at path in the error of a person who cannot read it.
+func explain(err error, path string) error {
+	if errors.Is(err, os.ErrPermission) {
+		return errors.Wrapf(err, "you cannot read all of %s", path)
+	}
+	return err
+}
+
 // open returns the folder at path with what this computer knows about its Core.
 func (c Config) open(ctx context.Context, path string) (*folder, error) {
 	f, err := c.look(ctx, candidate{path: path})
-	if errors.Is(err, os.ErrPermission) {
-		err = errors.Wrapf(err, "you cannot read all of %s", path)
-	}
 	if err != nil {
-		return nil, err
+		return nil, explain(err, path)
 	}
 	if f == nil {
 		return nil, validate.Errorf("%s does not hold the data of a Core", path)
@@ -67,8 +72,9 @@ func (c Config) open(ctx context.Context, path string) (*folder, error) {
 	return f, nil
 }
 
-// Look returns the data of a Core in the folder at path, as Find does. It returns
-// validate.ErrValidation when the folder does not hold the data of an older Core.
+// Look returns the data of a Core in the folder at path, as Find does. The size is nil
+// when a look at each file takes too long. Look returns validate.ErrValidation when the
+// folder does not hold the data of an older Core.
 func Look(
 	ctx context.Context,
 	cfg Config,
@@ -80,6 +86,9 @@ func Look(
 	f, err := cfg.open(ctx, path)
 	if err != nil {
 		return installation.OlderData{}, err
+	}
+	if err = cfg.weigh(ctx, f); err != nil && !errors.Is(err, errSlow) {
+		return installation.OlderData{}, explain(err, path)
 	}
 	return f.record(), nil
 }
@@ -162,7 +171,7 @@ func Send(ctx context.Context, w io.Writer, cfg SendConfig) (err error) {
 	}
 	extent, err := storage.Measure(cfg.Folder)
 	if err != nil {
-		return err
+		return explain(err, cfg.Folder)
 	}
 	if cfg.CheckRoom != nil {
 		if err = cfg.CheckRoom(extent.Size); err != nil {

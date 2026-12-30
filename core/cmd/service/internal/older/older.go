@@ -127,6 +127,9 @@ func Find(
 		wg.Go(func() {
 			var err error
 			folders[i], err = cfg.look(ctx, from)
+			if folders[i] != nil && err == nil {
+				err = cfg.weigh(ctx, folders[i])
+			}
 			unread[i] = errors.Wrapf(err, "failed to read all of %s", from.path)
 		})
 	}
@@ -240,6 +243,9 @@ func (l *list) read() []candidate {
 	return slices.Clone(l.found)
 }
 
+// errSlow marks the error of within for a limit that passed.
+var errSlow = errors.New("it took too long")
+
 // within returns what do returns, or an error when do takes longer than limit. A call
 // of the operating system can hang, such as on a disk of the network, and then do goes
 // on in the background.
@@ -266,7 +272,7 @@ func within[T any](
 		r.err = limited.Err()
 	}
 	if errors.Is(r.err, context.DeadlineExceeded) && ctx.Err() == nil {
-		r.err = errors.Newf("it took longer than %s", limit)
+		r.err = errors.Mark(errors.Newf("it took longer than %s", limit), errSlow)
 	}
 	return r.value, r.err
 }

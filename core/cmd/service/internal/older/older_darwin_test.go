@@ -123,6 +123,10 @@ printf '%s\0%s\0' '` + data + `' '` + empty + `'`)
 				ContainSubstring("failed to read all of "+data),
 				ContainSubstring("permission denied"),
 			))
+			Expect(older.Look(ctx, cfg, data)).Error().To(And(
+				MatchError(os.ErrPermission),
+				MatchError(ContainSubstring("you cannot read all of "+data)),
+			))
 		},
 		Entry("the lock", "kv/LOCK"),
 		Entry("a store", "cesium"),

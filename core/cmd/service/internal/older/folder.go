@@ -67,8 +67,9 @@ func (f *folder) record() installation.OlderData {
 	}
 }
 
-// look returns what the folder at from.path holds, or nil when that is not the data of
-// a Core. The error says what look could not read, also beside a folder.
+// look returns what the folder at from.path holds, without its size, or nil when that
+// is not the data of a Core. The error says what look could not read, also beside a
+// folder.
 func (c Config) look(ctx context.Context, from candidate) (*folder, error) {
 	f, err := within(ctx, c.AccessTimeout, func(context.Context) (*folder, error) {
 		return openFolder(from)
@@ -80,20 +81,23 @@ func (c Config) look(ctx context.Context, from candidate) (*folder, error) {
 	f.lock, err = within(ctx, c.AccessTimeout, func(context.Context) (lock, error) {
 		return readLock(filepath.Join(kv, "LOCK"))
 	})
-	if err != nil {
-		return f, err
-	}
+	return f, err
+}
+
+// weigh adds the size of the files in f, and when the last write to one was. Its error
+// has the mark errSlow when that takes too long.
+func (c Config) weigh(ctx context.Context, f *folder) error {
 	used, err := within(ctx, c.Timeout, func(ctx context.Context) (usage, error) {
-		return measure(ctx, from.path)
+		return measure(ctx, f.path)
 	})
 	if err != nil {
-		return f, err
+		return err
 	}
 	f.size = &used.size
 	if used.written.After(f.written) {
 		f.written = used.written
 	}
-	return f, nil
+	return nil
 }
 
 // openFolder returns nil when the folder at from.path does not have the stores of a

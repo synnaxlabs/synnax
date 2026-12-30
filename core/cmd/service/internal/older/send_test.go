@@ -118,6 +118,17 @@ var _ = Describe("The data in one folder", func() {
 			))
 		})
 
+		It("Should give no size when a look at each file takes too long", func(
+			ctx SpecContext,
+		) {
+			cfg.Timeout = time.Nanosecond
+			Expect(older.Look(ctx, cfg.Config, data)).To(And(
+				HaveField("Path", data),
+				HaveField("Size", BeNil()),
+				HaveField("Written", Not(BeZero())),
+			))
+		})
+
 		DescribeTable("Should refuse another folder",
 			func(ctx SpecContext, change func(), text string) {
 				change()
