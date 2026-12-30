@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { zod } from "@synnaxlabs/x";
+import { deep, zod } from "@synnaxlabs/x";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -21,8 +21,10 @@ const formSchema = z.object({
   note: z.string(),
 });
 
+const path = deep.path<z.infer<typeof formSchema>>();
+
 const OnBlur = (): ReactElement => {
-  const { value, onChange } = Form.useField<string>("name");
+  const { value, onChange } = Form.useField(path.name);
   return (
     <Input.Text
       aria-label="on blur"
@@ -40,9 +42,9 @@ const setup = (name = "") => {
     form = Form.use({ schema: formSchema, values: { name, note: "" }, onChange });
     return (
       <Form.Form<typeof formSchema> {...form}>
-        <Form.TextField path="name" inputProps={{ "aria-label": "name" }} />
+        <Form.TextField path={path.name} inputProps={{ "aria-label": "name" }} />
         <OnBlur />
-        <Form.TextField path="note" inputProps={{ "aria-label": "note" }} />
+        <Form.TextField path={path.note} inputProps={{ "aria-label": "note" }} />
       </Form.Form>
     );
   };
@@ -92,7 +94,7 @@ describe("a field that zod.trimmed marks", () => {
   it("should show a value that something else sets in place of the typed text", () => {
     const { form, input, type } = setup();
     type("name", "Hot ");
-    act(() => form().set("name", "Cold"));
+    act(() => form().set(path.name, "Cold"));
     expect(input.value).toBe("Cold");
   });
 
