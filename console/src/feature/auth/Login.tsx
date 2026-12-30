@@ -17,6 +17,7 @@ import {
   InvalidCredentialsError,
   InvalidTokenError,
   MissingCredentialsError,
+  PasswordChangedError,
   PasswordExistsError,
   RepeatedUsernameError,
   SessionEndedError,
@@ -78,6 +79,8 @@ const errorMessage = (status: connection.Status): string | undefined => {
   const { error } = status.details;
   if (error == null || MissingCredentialsError.matches(error)) return undefined;
   if (InvalidCredentialsError.matches(error)) return "Incorrect username or password.";
+  if (PasswordChangedError.matches(error))
+    return "Your password changed. Log in with the new one.";
   if (
     InvalidTokenError.matches(error) ||
     ExpiredTokenError.matches(error) ||
