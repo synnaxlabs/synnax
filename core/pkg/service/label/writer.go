@@ -23,6 +23,7 @@ type Writer struct {
 	tx         gorp.Tx
 	table      *gorp.Table[Key, *Label]
 	named      group.NamedTable[Key, *Label]
+	handled    group.HandledTable[Key, *Label]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -46,6 +47,9 @@ func (w Writer) WithRenameIfTaken(rename bool) Writer {
 func (w Writer) Create(ctx context.Context, l *Label) error {
 	if l.Key == uuid.Nil() {
 		l.Key = uuid.New()
+	}
+	if err := w.handled.Take(ctx, w.tx, l); err != nil {
+		return err
 	}
 	if err := l.Validate(); err != nil {
 		return err
