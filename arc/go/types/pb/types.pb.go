@@ -607,7 +607,8 @@ type Unit struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// dimensions contains physical dimension exponents.
 	Dimensions *Dimensions `protobuf:"bytes,1,opt,name=dimensions,proto3" json:"dimensions,omitempty"`
-	// scale is the scale factor relative to SI base units.
+	// scale is the scale factor relative to SI base units, or zero for a unit that
+	// converts to no other, such as °C.
 	Scale float64 `protobuf:"fixed64,2,opt,name=scale,proto3" json:"scale,omitempty"`
 	// name is the unit name (e.g., 'psi', 'ns', 'm/s').
 	Name          string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`

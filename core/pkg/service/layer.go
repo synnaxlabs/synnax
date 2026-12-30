@@ -834,6 +834,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			return gorp.Derive(tx, func() error {
 				return adoptUnits(
 					ctx, tx, labels, keep, l.Schematic, l.Table, l.LinePlot, l.Arc,
+					l.Calculation,
 				)
 			})
 		},

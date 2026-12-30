@@ -104,13 +104,26 @@ var _ = Describe("Registry", func() {
 			Entry("an alias", "PSI", "psi"),
 			Entry("an absolute temperature", "K", "K"),
 		)
+		It("Should convert a unit that has no name in Arc", func() {
+			inches := units.Find("inHg")
+			Expect(inches.Name).To(Equal("inHg"))
+			Expect(units.ScaleFactor(inches, MustBeOK(units.Resolve("Pa")))).
+				To(BeNumerically("~", 3386.389, 1e-3))
+		})
 		DescribeTable(
-			"Should return nil for a unit that it cannot hold",
-			func(text string) { Expect(units.Find(text)).To(BeNil()) },
+			"Should give no size to a unit that Arc cannot convert",
+			func(text string) {
+				Expect(units.Find(text)).To(Equal(&types.Unit{Name: text}))
+			},
 			Entry("a temperature with an offset", "°C"),
 			Entry("a gauge pressure", "psig"),
 			Entry("an absolute pressure", "psia"),
-			Entry("a unit of another size here", "ton"),
+			Entry("a unit of a quantity that Arc has no name for", "kg/s"),
+		)
+		DescribeTable(
+			"Should return nil for text that names no unit",
+			func(text string) { Expect(units.Find(text)).To(BeNil()) },
+			Entry("a unit that means two sizes", "ton"),
 			Entry("text that is no unit", "of max"),
 			Entry("no text", ""),
 		)

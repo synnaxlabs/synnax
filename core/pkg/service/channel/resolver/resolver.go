@@ -44,18 +44,8 @@ func New(
 	units ...channel.UnitUse,
 ) arc.SymbolResolver {
 	return &symbolResolver{
-		channels: channels, snap: snap, reader: reader, units: unitKeys(units),
+		channels: channels, snap: snap, reader: reader, units: units,
 	}
-}
-
-// unitKeys returns the unit of each channel of units.
-func unitKeys(units []channel.UnitUse) map[channel.Key]channel.UnitKey {
-	return lo.SliceToMap(
-		units,
-		func(u channel.UnitUse) (channel.Key, channel.UnitKey) {
-			return u.Channel, u.Unit
-		},
-	)
 }
 
 // Text is the text of a record that names channels, and where it reads the names.
@@ -70,19 +60,20 @@ type Text struct {
 	Output channel.Key
 }
 
-// ByReader returns a function that returns New of channels and snap for a reader.
-func ByReader(
-	channels *channel.Service,
-	snap gorp.Snapshot,
-) func(reader *project.Key) arc.SymbolResolver {
-	return func(reader *project.Key) arc.SymbolResolver {
-		return New(channels, snap, reader)
+// Source returns the resolver of the channels for a program of the project reader that
+// names units.
+type Source = func(reader *project.Key, units ...channel.UnitUse) arc.SymbolResolver
+
+// ByReader returns a Source that returns New of channels and snap.
+func ByReader(channels *channel.Service, snap gorp.Snapshot) Source {
+	return func(reader *project.Key, units ...channel.UnitUse) arc.SymbolResolver {
+		return New(channels, snap, reader, units...)
 	}
 }
 
-// ForEvery returns a function that returns r for every reader.
-func ForEvery(r arc.SymbolResolver) func(reader *project.Key) arc.SymbolResolver {
-	return func(*project.Key) arc.SymbolResolver { return r }
+// ForEvery returns a Source that returns r for every program.
+func ForEvery(r arc.SymbolResolver) Source {
+	return func(*project.Key, ...channel.UnitUse) arc.SymbolResolver { return r }
 }
 
 // NewSubject returns a resolver like New that sees only the channels that a subject can
@@ -100,7 +91,7 @@ func NewSubject(
 		snap:     snap,
 		reader:   reader,
 		access:   access,
-		units:    unitKeys(units),
+		units:    units,
 	}
 }
 
@@ -115,8 +106,8 @@ type symbolResolver struct {
 	// access returns a check of whether the subject of the resolver can retrieve a
 	// record, or is nil when the resolver sees every channel and folder.
 	access func(context.Context) (func(resource.ID) bool, error)
-	// units holds the unit of each channel that the record names one for.
-	units map[channel.Key]channel.UnitKey
+	// units holds the units that the program names for its channels.
+	units []channel.UnitUse
 }
 
 var _ symbol.Resolver = (*symbolResolver)(nil)
@@ -128,11 +119,7 @@ func (r *symbolResolver) valueType(ch channel.Channel) types.Type {
 	if !unit.Measures(ch.DataType) {
 		return t
 	}
-	key, ok := r.units[ch.Key()]
-	if !ok {
-		key = ch.Unit
-	}
-	return types.WithUnit(t, arcunits.Find(ch.Units[key]))
+	return types.WithUnit(t, arcunits.Find(channel.UnitOf(ch, r.units)))
 }
 
 func (r *symbolResolver) toSymbol(ch channel.Channel) *symbol.Symbol {

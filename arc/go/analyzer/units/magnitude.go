@@ -41,8 +41,8 @@ func checkAdditiveScaleSafety[AST antlr.ParserRuleContext](
 		return
 	}
 
-	// Skip if dimensions don't match (will be caught by dimensional validation)
-	if !left.Unit.Dimensions.Equal(right.Unit.Dimensions) {
+	// Skip units that do not convert (will be caught by dimensional validation)
+	if types.UnitsIncompatible(left.Unit, right.Unit) {
 		return
 	}
 
@@ -80,8 +80,8 @@ func CheckAssignmentScaleSafety[AST antlr.ParserRuleContext](
 		return
 	}
 
-	// Skip if dimensions don't match (will be caught by dimensional validation)
-	if !sourceType.Unit.Dimensions.Equal(targetType.Unit.Dimensions) {
+	// Skip units that do not convert (will be caught by dimensional validation)
+	if types.UnitsIncompatible(sourceType.Unit, targetType.Unit) {
 		return
 	}
 

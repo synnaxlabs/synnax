@@ -202,13 +202,13 @@ timestamp := time.now() // i64 ns
 - **Addition/Subtraction**: Operands must have compatible dimensions
 - **Multiplication/Division**: Always valid; two values with units give no unit, and so
   does a number divided by a value with a unit
-- **Exponentiation**: If base has dimensions, exponent must be a literal integer
+- **Exponentiation**: The exponent must have no unit, and the result has none
 
 ```arc
 distance f64 m := 10.0
 time f64 s := 2.0
 speed := distance / time // f64 with no unit
-area := distance ^ 2 // f64 with no unit (literal exponent required)
+area := distance ^ 2 // f64 with no unit
 ```
 
 A number written alone takes the unit of the variable that it is written to. In a sum, a
@@ -1074,8 +1074,8 @@ These simplify implementation while maintaining expressiveness:
 - **Name resolution**: Undefined identifiers, duplicates, shadowing
 - **Structural**: Missing returns, unreachable code, wrong argument count
 - **Flow graph**: Cycles in non-transition flows, unconnected triggers, type mismatches
-- **Dimensional**: Unknown unit names (`E2002`), incompatible units in operations,
-  non-literal exponent with dimensioned base
+- **Dimensional**: Unknown unit names (`E2002`), incompatible units in operations, an
+  exponent with a unit
 - **Operands**: Non-`bool` logical operands, series literals of different lengths
   (`E2012`)
 - **Constants**: An expression made only of integer literals that overflows its type

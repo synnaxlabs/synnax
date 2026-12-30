@@ -196,7 +196,8 @@ class Base(BaseModel):
             that succeeded found them. A graph holds only the channels its functions
             write, since each node config holds its own.
         units: Are the units that the numbers of the Arc are in, at most one for each
-            channel. A channel of reads or writes with none here has no unit in the Arc.
+            channel. 65535 is no unit: the numbers are from before the channel had one.
+            A channel of reads or writes with none here has the unit of its new samples.
         project: Is the project that holds the Arc. Absent when the Arc is global.
     """
 

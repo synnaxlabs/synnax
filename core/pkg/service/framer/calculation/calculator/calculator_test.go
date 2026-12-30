@@ -3551,6 +3551,7 @@ var _ = Describe("Calculator", Ordered, func() {
 						channel.Channel{Name: calc.Name, Virtual: true},
 						calc.Expression,
 						false,
+						nil,
 					),
 			)
 			calc.DataType = res.ChanDataType

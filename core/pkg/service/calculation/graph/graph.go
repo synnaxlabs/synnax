@@ -828,6 +828,7 @@ func (p *pass) inspect(
 		ch,
 		c.Expression,
 		compiler.HasDerivative(c.Operations),
+		c.Units,
 		c.Reads...,
 	)
 	nd := node{

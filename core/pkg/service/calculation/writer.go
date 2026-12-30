@@ -84,6 +84,11 @@ func (w Writer) Create(ctx context.Context, c *Calculation) error {
 
 // create creates c, which must be valid, as Create does.
 func (w Writer) create(ctx context.Context, c *Calculation) error {
+	if len(c.Units) > 0 {
+		return errors.Wrap(
+			validate.ErrValidation, "units: set by the Core when a unit changes",
+		)
+	}
 	if c.Key == uuid.Nil() {
 		c.Key = uuid.New()
 	}
@@ -158,6 +163,7 @@ func (w Writer) CreateOutput(
 		placed,
 		c.Expression,
 		compiler.HasDerivative(c.Operations),
+		c.Units,
 	)
 	if err != nil {
 		return nil, validate.PathedError(err, "expression")
@@ -256,6 +262,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 	if err != nil {
 		return nil, err
 	}
+	next.Units = c.Units
 	if err = next.Validate(); err != nil {
 		return nil, err
 	}
@@ -287,6 +294,12 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 		computed = append(computed, NewSetAction(SetPayload{
 			Path:  []string{"reads"},
 			Value: next.Reads,
+		}))
+	}
+	if len(next.Units) != len(c.Units) {
+		computed = append(computed, NewSetAction(SetPayload{
+			Path:  []string{"units"},
+			Value: next.Units,
 		}))
 	}
 	if !samePrimary(next.Primary, reduced) {
@@ -356,6 +369,7 @@ func (w Writer) compile(
 		output,
 		c.Expression,
 		compiler.HasDerivative(c.Operations),
+		c.Units,
 		c.Reads...,
 	)
 	if err != nil {
@@ -400,6 +414,7 @@ func (w Writer) compileAnalyzed(
 		return err
 	}
 	c.Reads = result.Deps
+	c.Units = channel.KeepUnits(c.Units, c.Reads)
 	return nil
 }
 
@@ -438,6 +453,7 @@ func (w Writer) recompile(
 		output,
 		c.Expression,
 		compiler.HasDerivative(c.Operations),
+		c.Units,
 		c.Reads...,
 	)
 	_, unanalyzed := errors.AsType[*diagnostics.Diagnostics](err)
@@ -566,9 +582,12 @@ func (w Writer) newAnalyzer() *compiler.Analyzer {
 	if w.allowed == nil {
 		return w.svc.newAnalyzer(w.tx, symbols, nil)
 	}
-	suggest := func(reader *project.Key) arc.SymbolResolver {
+	suggest := func(
+		reader *project.Key,
+		units ...channel.UnitUse,
+	) arc.SymbolResolver {
 		return suggesting{
-			SymbolResolver: symbols(reader),
+			SymbolResolver: symbols(reader, units...),
 			search: resolver.NewSubject(w.channels, w.tx, reader, func(
 				context.Context,
 			) (func(resource.ID) bool, error) {

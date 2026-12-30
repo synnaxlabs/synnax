@@ -86,7 +86,7 @@ var _ = Describe("Units", func() {
 				ctx,
 				arc.TypeAutomation,
 				"au_same",
-				"au_bar > 3.4473786465841966bar -> au_out",
+				"au_bar > 3.4473786465841805bar -> au_out",
 			)
 			bare := create(ctx, arc.TypeAutomation, "au_bare", "au_bar > 50 -> au_out")
 			wasm := func(key arc.Key) []byte {
@@ -113,7 +113,7 @@ var _ = Describe("Units", func() {
 			key := create(
 				ctx, arc.TypeAutomation, "au_none", "au_plain > 50psi -> au_out",
 			)
-			Expect(svc.CompileProgram(ctx, key)).Error().ToNot(HaveOccurred())
+			MustSucceed(svc.CompileProgram(ctx, key))
 		})
 
 		It("Should give a module the units of its own record", func(ctx SpecContext) {
@@ -130,7 +130,7 @@ var _ = Describe("Units", func() {
 			used(ctx, module, kelvin.Key())
 			adopt(ctx, first(kelvin), nil)
 			Expect(units(ctx, module)).To(HaveLen(1))
-			Expect(svc.CompileProgram(ctx, key)).Error().ToNot(HaveOccurred())
+			MustSucceed(svc.CompileProgram(ctx, key))
 		})
 	})
 
@@ -153,7 +153,7 @@ var _ = Describe("Units", func() {
 			Expect(units(ctx, key)).To(ConsistOf(
 				channel.UnitUse{Channel: kelvin.Key(), Unit: ignored},
 			))
-			Expect(svc.CompileProgram(ctx, key)).Error().ToNot(HaveOccurred())
+			MustSucceed(svc.CompileProgram(ctx, key))
 		})
 
 		It("Should make an automation ignore the first unit of a channel it writes",

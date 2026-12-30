@@ -49,22 +49,6 @@ var own = map[string]types.Unit{
 	"GB":  {Dimensions: types.DimData, Scale: 8 * 1024 * 1024 * 1024, Name: "GB"},
 }
 
-// bySymbol maps the symbol of a unit in the shared list to the name of the unit here.
-var bySymbol = newSymbols()
-
-func newSymbols() map[string]string {
-	symbols := make(map[string]string)
-	for _, names := range shared {
-		for _, name := range names {
-			symbol := lo.Must(unit.Find(name)).Symbol
-			if _, ok := symbols[symbol]; !ok {
-				symbols[symbol] = name
-			}
-		}
-	}
-	return symbols
-}
-
 // registry maps each unit name to its dimensions, its scale to the base unit of its
 // dimensions, and its display name.
 var registry = newRegistry()
@@ -72,21 +56,53 @@ var registry = newRegistry()
 func newRegistry() map[string]types.Unit {
 	units := lo.Assign(own)
 	for dimensions, names := range shared {
-		// The time of Arc counts nanoseconds, and the shared list counts seconds.
-		perBase := 1.0
-		if dimensions == types.DimTime {
-			perBase = 1e9
-		}
 		for _, name := range names {
-			u := lo.Must(unit.Find(name))
-			units[name] = types.Unit{
-				Dimensions: dimensions,
-				Scale:      u.Factor * perBase / u.Divisor,
-				Name:       name,
-			}
+			units[name] = newUnit(lo.Must(unit.Find(name)), dimensions, name)
 		}
 	}
 	return units
+}
+
+func newUnit(u unit.Unit, dimensions types.Dimensions, name string) types.Unit {
+	// The time of Arc counts nanoseconds, and the shared list counts seconds.
+	perBase := 1.0
+	if dimensions == types.DimTime {
+		perBase = 1e9
+	}
+	return types.Unit{
+		Dimensions: dimensions,
+		Scale:      u.Factor * perBase / u.Divisor,
+		Name:       name,
+	}
+}
+
+// bySymbol maps the symbol of each unit in the shared list to its unit here.
+var bySymbol = newSymbols()
+
+func newSymbols() map[string]types.Unit {
+	symbols := make(map[string]types.Unit)
+	byKind := make(map[unit.Kind]types.Dimensions)
+	for dimensions, names := range shared {
+		for _, name := range names {
+			u := lo.Must(unit.Find(name))
+			byKind[u.Kind] = dimensions
+			if _, ok := symbols[u.Symbol]; !ok {
+				symbols[u.Symbol] = registry[name]
+			}
+		}
+	}
+	// The other temperatures have another zero than K.
+	delete(byKind, unit.KindTemperature)
+	for _, u := range unit.Units() {
+		if _, ok := symbols[u.Symbol]; ok {
+			continue
+		}
+		symbols[u.Symbol] = types.Unit{Name: u.Symbol}
+		if dimensions, ok := byKind[u.Kind]; ok {
+			symbols[u.Symbol] = newUnit(u, dimensions, u.Symbol)
+		}
+	}
+	return symbols
 }
 
 // Resolve finds a unit by name. It returns the unit and true if found, or a pointer to
@@ -97,16 +113,12 @@ func Resolve(name string) (*types.Unit, bool) {
 }
 
 // Find returns the unit that has the meaning of text in the rest of Synnax, such as pct
-// for %. It returns nil when Arc has no such unit. A gauge pressure and a temperature
-// in °C have none, since their zero is not the zero of a unit of Arc.
+// for %, or nil when text names no unit. A unit whose size Arc cannot hold, such as °C
+// or psig, has no scale, so it converts to no other unit.
 func Find(text string) *types.Unit {
 	u, ok := unit.Find(text)
 	if !ok {
 		return nil
 	}
-	name, ok := bySymbol[u.Symbol]
-	if !ok {
-		return nil
-	}
-	return new(registry[name])
+	return new(bySymbol[u.Symbol])
 }

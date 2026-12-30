@@ -213,7 +213,8 @@ type Base struct {
 	// each node config holds its own.
 	Writes []uint32 `protobuf:"varint,6,rep,packed,name=writes,proto3" json:"writes,omitempty"`
 	// units are the units that the numbers of the Arc are in, at most one for each
-	// channel. A channel of reads or writes with none here has no unit in the Arc.
+	// channel. 65535 is no unit: the numbers are from before the channel had one. A
+	// channel of reads or writes with none here has the unit of its new samples.
 	Units         []*pb.UnitUse `protobuf:"bytes,7,rep,name=units,proto3" json:"units,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

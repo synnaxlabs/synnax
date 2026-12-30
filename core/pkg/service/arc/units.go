@@ -17,7 +17,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/x/telem"
 )
 
 // AdoptUnits makes each Arc that uses a channel of labels which gets its first unit
@@ -30,10 +29,7 @@ func (s *Service) AdoptUnits(
 	labels map[channel.Key]channel.UnitLabel,
 	keep func(holder gorp.Target) bool,
 ) error {
-	first := maps.Clone(labels)
-	maps.DeleteFunc(first, func(_ channel.Key, l channel.UnitLabel) bool {
-		return l.Old != "" || l.New == ""
-	})
+	first := channel.FirstUnits(labels)
 	if len(first) == 0 {
 		return nil
 	}
@@ -53,7 +49,7 @@ func (s *Service) AdoptUnits(
 		if keep != nil && keep(gorp.NewTarget(string(resource.TypeArc), b.Key)) {
 			continue
 		}
-		units := ignoreUnits(b, first)
+		units := channel.IgnoreUnits(b.Units, slices.Concat(b.Reads, b.Writes), first)
 		if len(units) == len(b.Units) {
 			continue
 		}
@@ -64,24 +60,4 @@ func (s *Service) AdoptUnits(
 		}
 	}
 	return nil
-}
-
-// ignoreUnits returns the units of b with an unknown one for each channel of first that
-// b uses and names no unit for.
-func ignoreUnits(
-	b Base,
-	first map[channel.Key]channel.UnitLabel,
-) []channel.UnitUse {
-	units := slices.Clone(b.Units)
-	for _, k := range slices.Concat(b.Reads, b.Writes) {
-		named := slices.ContainsFunc(units, func(u channel.UnitUse) bool {
-			return u.Channel == k
-		})
-		if _, ok := first[k]; ok && !named {
-			units = append(units, channel.UnitUse{
-				Channel: k, Unit: channel.UnitKey(telem.UnknownUnit),
-			})
-		}
-	}
-	return units
 }

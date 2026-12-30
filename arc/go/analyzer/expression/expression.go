@@ -98,61 +98,6 @@ func tracksChannelRead(resolved *symbol.Symbol) bool {
 	}
 }
 
-// getSignedIntegerLiteral extracts a signed integer value from a node.
-// Supports both plain integer literals (2) and negated ones (-2).
-// Returns (value, true) if successful, (0, false) otherwise.
-func getSignedIntegerLiteral(node antlr.ParserRuleContext) (int64, bool) {
-	if node == nil {
-		return 0, false
-	}
-	var (
-		sign    int64 = 1
-		current       = node
-	)
-	if unary, ok := current.(parser.IUnaryExpressionContext); ok {
-		if unary.MINUS() != nil {
-			sign = -1
-			current = unary.UnaryExpression()
-		} else if unary.NOT() != nil {
-			// NOT doesn't make sense for integer exponent
-			return 0, false
-		}
-	}
-	if power, ok := current.(parser.IPowerExpressionContext); ok {
-		if power.CARET() != nil {
-			return 0, false
-		}
-		current = power.PostfixExpression()
-	}
-	lit := parser.GetLiteralNode(current)
-	if lit == nil {
-		return 0, false
-	}
-	numLit := lit.NumericLiteral()
-	if numLit == nil {
-		return 0, false
-	}
-	intLit := numLit.INTEGER_LITERAL()
-	if intLit == nil {
-		return 0, false
-	}
-	if numLit.IDENTIFIER() != nil {
-		return 0, false
-	}
-	parsed, err := literal.ParseNumeric(numLit, basetypes.I64())
-	if err != nil {
-		return 0, false
-	}
-	if parsed.Type.Unit != nil {
-		return 0, false
-	}
-	intVal, ok := parsed.Value.(int64)
-	if !ok {
-		return 0, false
-	}
-	return sign * intVal, true
-}
-
 // Analyze validates type correctness of an expression and accumulates constraints.
 func Analyze(ctx context.Context[parser.IExpressionContext]) {
 	if logicalOr := ctx.AST.LogicalOrExpression(); logicalOr != nil {
@@ -549,14 +494,8 @@ func analyzePower(ctx context.Context[parser.IPowerExpressionContext]) {
 		))
 		return
 	}
-	baseType, expType := base.Unwrap(), exp.Unwrap()
-
-	if baseType.Unit != nil || expType.Unit != nil {
-		_, isLiteral := getSignedIntegerLiteral(exponent)
-		if err := units.ValidatePowerOp(baseType, expType, isLiteral); err != nil {
-			ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
-			return
-		}
+	if err := units.ValidatePowerOp(exp.Unwrap()); err != nil {
+		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
 	}
 }
 

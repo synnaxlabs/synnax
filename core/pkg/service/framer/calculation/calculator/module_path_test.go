@@ -114,7 +114,7 @@ var _ = Describe("Module member names in a calculation", Ordered, func() {
 		}
 		const expression = "return math.nan * 2.0"
 		_, saveErr := compiler.NewAnalyzer(resolver.ByReader(channels, db), db).
-			AnalyzeExpression(ctx, calc, expression, false)
+			AnalyzeExpression(ctx, calc, expression, false, nil)
 		Expect(saveErr).To(MatchError(ContainSubstring("math.nan does not exist")))
 		Expect(compiler.Compile(ctx, db, compiler.Config{
 			ChannelService: channels,

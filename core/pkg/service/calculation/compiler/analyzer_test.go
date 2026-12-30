@@ -80,6 +80,7 @@ func analyze(
 		c.output(),
 		c.Expression,
 		compiler.HasDerivative(c.Operations),
+		nil,
 	)
 }
 
@@ -125,7 +126,7 @@ var _ = Describe("Kept channels", func() {
 		kept ...channel.Key,
 	) (compiler.AnalysisResult, error) {
 		out := formula{Name: "doubled", RawKey: distchannel.NewKey(1, 9)}
-		return a.AnalyzeExpression(ctx, out.output(), expression, false, kept...)
+		return a.AnalyzeExpression(ctx, out.output(), expression, false, nil, kept...)
 	}
 
 	DescribeTable("Should refuse a bare name of a kept channel in a folder, and "+
@@ -666,6 +667,7 @@ var _ = Describe("Analyze", func() {
 					channel.Channel{Name: "calc", Group: new(uuid.New())},
 					"return 1.0",
 					false,
+					nil,
 				)).Error().To(MatchError(
 					`cannot analyze channel "calc": it is in a folder and not stored ` +
 						"yet",
@@ -1026,7 +1028,7 @@ var _ = Describe("Projects", func() {
 			key channel.Key,
 		) (compiler.AnalysisResult, error) {
 			output := channel.Channel{Name: "doubled", Project: reader, RawKey: key}
-			return a.AnalyzeExpression(ctx, output, "return pt_01 * 2", false)
+			return a.AnalyzeExpression(ctx, output, "return pt_01 * 2", false, nil)
 		}
 		Expect(MustSucceed(analyzeIn(&stand3, distchannel.NewKey(1, 9))).Deps).
 			To(ConsistOf(channel.Key(at3.ID)))
@@ -1046,7 +1048,7 @@ var _ = Describe("Projects", func() {
 			name, expression string,
 		) (compiler.AnalysisResult, error) {
 			output := channel.Channel{Name: name, Project: reader}
-			return a.AnalyzeExpression(ctx, output, expression, false)
+			return a.AnalyzeExpression(ctx, output, expression, false, nil)
 		}
 		MustSucceed(analyzeIn(&stand3, "total", "return 1.0"))
 		MustSucceed(analyzeIn(&stand4, "total", "return 1"))
@@ -1064,10 +1066,10 @@ var _ = Describe("Projects", func() {
 	) {
 		a := compiler.NewAnalyzer(resolver.ForEvery(StaticResolver{}), nil)
 		MustSucceed(a.AnalyzeExpression(
-			ctx, channel.Channel{Name: "total"}, "return 1", false,
+			ctx, channel.Channel{Name: "total"}, "return 1", false, nil,
 		))
 		copied := channel.Channel{Name: "copy", Project: &stand3}
-		res := MustSucceed(a.AnalyzeExpression(ctx, copied, "return total", false))
+		res := MustSucceed(a.AnalyzeExpression(ctx, copied, "return total", false, nil))
 		Expect(res.ChanDataType).To(Equal(telem.Int64T))
 	})
 })

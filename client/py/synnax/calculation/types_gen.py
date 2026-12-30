@@ -150,8 +150,8 @@ class Calculation(BaseModel):
             succeeded found them, or as the upgrade from v0.62 set them. A compile
             refuses a bare name that reads a channel in a folder of reads.
         units: Are the units that the numbers of the expression are in, at most one for
-            each channel. A channel of reads with none here has no unit in the
-            expression.
+            each channel. 65535 is no unit: the numbers are from before the channel had
+            one. A channel of reads with none here has the unit of its new samples.
         status: Is the status of the calculation, joined on retrieve.
     """
 

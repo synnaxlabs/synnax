@@ -79,7 +79,8 @@ type Base struct {
 	// since each node config holds its own.
 	Writes []channel.Key `json:"writes" msgpack:"writes"`
 	// Units are the units that the numbers of the Arc are in, at most one for each
-	// channel. A channel of reads or writes with none here has no unit in the Arc.
+	// channel. 65535 is no unit: the numbers are from before the channel had one. A
+	// channel of reads or writes with none here has the unit of its new samples.
 	Units []channel.UnitUse `json:"units" msgpack:"units"`
 	// Project is the project that holds the Arc. Absent when the Arc is global.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`

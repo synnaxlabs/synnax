@@ -129,7 +129,12 @@ func Check(
 		snap,
 		cfg,
 		resolver.NewConsistent(
-			resolver.New(cfg.ChannelService, snap, cfg.Channel.Project),
+			resolver.New(
+				cfg.ChannelService,
+				snap,
+				cfg.Channel.Project,
+				cfg.Calculation.Units...,
+			),
 		),
 		result,
 	)
@@ -181,7 +186,11 @@ func Compile(ctx context.Context, db *gorp.DB, cfgs ...Config) (Module, error) {
 			snap,
 			cfg,
 			resolver.NewChecked(
-				cfg.ChannelService, snap, cfg.Channel.Project, lookups,
+				cfg.ChannelService,
+				snap,
+				cfg.Channel.Project,
+				lookups,
+				cfg.Calculation.Units...,
 			),
 			lookups,
 		)
@@ -432,6 +441,7 @@ func compile(
 			cfg.Channel,
 			cfg.Calculation.Expression,
 			HasDerivative(cfg.Calculation.Operations),
+			cfg.Calculation.Units,
 			cfg.Calculation.Reads...,
 		)
 	if err != nil {

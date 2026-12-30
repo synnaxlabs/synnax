@@ -120,14 +120,22 @@ func QuotientUnit(a, b *Unit) *Unit {
 	return nil
 }
 
-// UnitsIncompatible reports whether a and b are units of different dimensions.
+// UnitsIncompatible reports whether a and b are different units that do not convert:
+// their dimensions differ, or one of them has no scale.
 func UnitsIncompatible(a, b *Unit) bool {
-	return a != nil && b != nil && !a.Dimensions.Equal(b.Dimensions)
+	return unitsDiffer(a, b) && !unitsConvert(a, b)
 }
 
-// UnitsConvertible reports whether a and b are different units of the same dimensions.
+// UnitsConvertible reports whether a and b are different units of the same dimensions
+// that both have a scale.
 func UnitsConvertible(a, b *Unit) bool {
-	return a != nil && b != nil && !a.Equal(*b) && a.Dimensions.Equal(b.Dimensions)
+	return unitsDiffer(a, b) && unitsConvert(a, b)
+}
+
+func unitsDiffer(a, b *Unit) bool { return a != nil && b != nil && !a.Equal(*b) }
+
+func unitsConvert(a, b *Unit) bool {
+	return a.Dimensions.Equal(b.Dimensions) && a.Scale != 0 && b.Scale != 0
 }
 
 // UnitsReciprocal reports whether from is a rate that converts to the time span to.

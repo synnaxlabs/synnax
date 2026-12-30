@@ -461,13 +461,7 @@ func (w Writer) storeKeys(
 ) error {
 	return w.storeBase(ctx, key, func(b *Base) {
 		b.Reads, b.Writes = reads, writes
-		b.Units = slices.DeleteFunc(
-			slices.Clone(b.Units),
-			func(u channel.UnitUse) bool {
-				return !slices.Contains(reads, u.Channel) &&
-					!slices.Contains(writes, u.Channel)
-			},
-		)
+		b.Units = channel.KeepUnits(b.Units, slices.Concat(reads, writes))
 	})
 }
 

@@ -635,6 +635,7 @@ var _ = Describe("Check", func() {
 			out,
 			c.Expression,
 			compiler.HasDerivative(c.Operations),
+			nil,
 		))
 		out.DataType = result.ChanDataType
 		c.Output = out.Key()
@@ -702,7 +703,7 @@ var _ = Describe("Check", func() {
 		}
 		result := MustSucceed(
 			compiler.NewAnalyzer(resolver.ByReader(channelSvc, db), db).
-				AnalyzeExpression(ctx, out, c.Expression, false),
+				AnalyzeExpression(ctx, out, c.Expression, false, nil),
 		)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return channelSvc.NewWriter(tx).

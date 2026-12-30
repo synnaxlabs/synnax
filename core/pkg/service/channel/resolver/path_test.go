@@ -57,6 +57,7 @@ var _ = Describe("Arc paths", Ordered, func() {
 			channel.Channel{Name: UniqueChannelName(), Virtual: true},
 			expression,
 			false,
+			nil,
 		)
 	}
 	// analyzeError returns only the error, since a refused analysis has a result too.
@@ -194,6 +195,7 @@ var _ = Describe("Arc paths", Ordered, func() {
 				first,
 				"return 1.0",
 				false,
+				nil,
 			); err != nil {
 				return err
 			}
@@ -206,6 +208,7 @@ var _ = Describe("Arc paths", Ordered, func() {
 				},
 				"return "+reads(first.Name)+" * 2",
 				false,
+				nil,
 			)
 			return err
 		}

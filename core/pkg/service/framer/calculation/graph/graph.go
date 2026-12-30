@@ -650,6 +650,7 @@ func (g *Graph) compile(
 		ch,
 		c.Expression,
 		compiler.HasDerivative(c.Operations),
+		c.Units,
 		c.Reads...,
 	); analyzeErr == nil {
 		g.examined.Add(result.Deps...)

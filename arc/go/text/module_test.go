@@ -172,12 +172,9 @@ var _ = Describe("Loader", func() {
 					"a": channelIn("psi"), "b": channelIn("K"),
 				})
 				Expect(diag.Errors()).To(HaveLen(1), diag.String())
-				Expect(diag.Errors()[0].Message).To(And(
-					ContainSubstring(
-						"b",
-					),
-					ContainSubstring("bar"),
-					ContainSubstring("K"),
+				Expect(diag.Errors()[0].Message).To(ContainSubstring(
+					`module "b" does not compile: 1:33 incompatible dimensions: ` +
+						"temperature^1 vs length^-1 mass^1 time^-2",
 				))
 			},
 		)

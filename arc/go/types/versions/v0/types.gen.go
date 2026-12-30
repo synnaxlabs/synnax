@@ -233,7 +233,8 @@ type Dimensions struct {
 type Unit struct {
 	// Dimensions contains physical dimension exponents.
 	Dimensions Dimensions `json:"dimensions" msgpack:"dimensions"`
-	// Scale is the scale factor relative to SI base units.
+	// Scale is the scale factor relative to SI base units, or zero for a unit that
+	// converts to no other, such as °C.
 	Scale float64 `json:"scale" msgpack:"scale"`
 	// Name is the unit name (e.g., 'psi', 'ns', 'm/s').
 	Name string `json:"name" msgpack:"name"`
