@@ -11,9 +11,7 @@ package user
 
 import (
 	"context"
-	"strings"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
@@ -151,7 +149,7 @@ func (s *Service) resolveRoot(
 	p, err := passwords.Find(ctx, tx, username)
 	if errors.Is(err, query.ErrNotFound) {
 		created, err := s.NewWriter(tx).create(ctx, User{
-			Name:     lo.CoalesceOrEmpty(strings.TrimSpace(username), "Unnamed user"),
+			Name:     username,
 			RootUser: true,
 			Role:     rootRole,
 		})

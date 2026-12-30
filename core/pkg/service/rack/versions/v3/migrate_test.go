@@ -90,12 +90,14 @@ var _ = Describe("NewNameMigration", func() {
 		owner := resource.ID{Type: resource.TypeRack, Key: r.Key.String()}
 		Expect(gorp.NewCreate[v3.Key, *v3.Rack]().Entry(&r).Exec(ctx, db)).
 			To(Succeed())
-		Expect(statuses.NewWriter(nil).Set(ctx, &status.Status[any]{
-			Owner:   &owner,
-			Name:    r.Name,
-			Variant: status.VariantSuccess,
-			Message: "Driver running",
-			Time:    telem.Now(),
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return statuses.NewWriter(tx).Set(ctx, &status.Status[any]{
+				Owner:   &owner,
+				Name:    r.Name,
+				Variant: status.VariantSuccess,
+				Message: "Driver running",
+				Time:    telem.Now(),
+			})
 		})).To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
