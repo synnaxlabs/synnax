@@ -1521,6 +1521,20 @@ var _ = Describe("Copy", func() {
 	})
 
 	Describe("Unsent", func() {
+		It("Should answer again and again while the progress saves", func(
+			ctx SpecContext,
+		) {
+			here.saveInterval = telem.Millisecond
+			here.reopen(ctx)
+			keys := here.channels(ctx, nil, "p_01")
+			here.store(ctx, keys, 1)
+			DeferCleanup(here.start(ctx, here.newTask(ctx, "Copy", everything())))
+			here.arrive(ctx, other, keys, 1)
+			for range 2000 {
+				Expect(here.factory.Unsent(ctx)).To(HaveLen(1))
+			}
+		})
+
 		It("Should hold what the other Core does not have, also while stopped", func(
 			ctx SpecContext,
 		) {

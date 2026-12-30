@@ -230,7 +230,8 @@ type progress struct {
 	deletes *engine.Deletes
 	// unsaved is set while a change waits for the next save of the registry.
 	unsaved atomic.Bool
-	mu      sync.Mutex
+	// mu is taken before a transaction or a snapshot of the DB, never inside one.
+	mu sync.Mutex
 	// stored is true once a status holds the progress.
 	stored bool
 	// status holds the text, the task, the start, the store, and the pairs of projects.
@@ -759,15 +760,24 @@ func countWere(n int, noun string) string {
 }
 
 // unsent returns what the task of the progress still copies.
-func (p *progress) unsent(ctx context.Context, snap gorp.Snapshot) ([]Unsent, error) {
+func (p *progress) unsent(ctx context.Context) ([]Unsent, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	t, cfg, copies, err := p.taskLocked(ctx, snap)
-	if err != nil || !copies {
-		return nil, err
-	}
-	found, err := p.cfg.resolve(ctx, snap, cfg.Sources)
-	if err != nil {
+	var (
+		t     task.Task
+		found found
+	)
+	if err := p.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
+		var (
+			cfg    Config
+			copies bool
+		)
+		if t, cfg, copies, err = p.taskLocked(ctx, snap); err != nil || !copies {
+			return err
+		}
+		found, err = p.cfg.resolve(ctx, snap, cfg.Sources)
+		return err
+	}); err != nil {
 		return nil, err
 	}
 	if p.engine != nil {
