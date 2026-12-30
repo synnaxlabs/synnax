@@ -190,7 +190,7 @@ TEST(StatusCacheTest, StartsTheDescriptionWithACapital) {
     auto status = message_status(task, "Failed to start task");
     status.description = "failed to open serial port COM3";
     cache->set(status);
-    const auto latest = cache->latest(synnax::task::resource_id(task.key));
+    const auto latest = cache->latest(task.key);
     EXPECT_EQ(latest.value().description, "Failed to open serial port COM3");
 }
 
