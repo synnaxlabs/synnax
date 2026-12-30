@@ -1167,7 +1167,7 @@ var _ = Describe("Decode", func() {
 			svc.Decode(ctx, files, "Fallback.zip", readAll, nil),
 		).Error().
 			To(SatisfyAll(
-				MatchError(ContainSubstring("project version 2")),
+				MatchError(ContainSubstring(`version 2 of "project"`)),
 				MatchError(ContainSubstring("newer than this Core supports")),
 			))
 	})

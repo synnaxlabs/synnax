@@ -146,7 +146,7 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		Expect(versions.DecodeImExEnvelope(
 			ctx, LoadEnvelope("testdata/import_bad_version.json"),
 		)).Error().To(SatisfyAll(
-			MatchError(ContainSubstring("lineplot version 99")),
+			MatchError(ContainSubstring(`version 99 of "lineplot"`)),
 			MatchError(ContainSubstring("newer than this Core supports")),
 		))
 	})

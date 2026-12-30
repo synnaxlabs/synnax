@@ -509,7 +509,7 @@ var _ = Describe("ImportGroup", func() {
 			`{"version":3,"type":"symbol_group","name":"Valves"}`,
 		)}
 		Expect(svc.ImportGroup(ctx, tx, files)).Error().To(SatisfyAll(
-			MatchError(ContainSubstring("symbol_group version 3")),
+			MatchError(ContainSubstring(`version 3 of "symbol_group"`)),
 			MatchError(ContainSubstring("newer than this Core supports")),
 		))
 	})

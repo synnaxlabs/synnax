@@ -54,7 +54,7 @@ func (v DateTimeValue) String() string { return telem.TimeStamp(v).String() }
 var errValue = errors.Wrap(validate.ErrValidation, "value does not fit the data type")
 
 func misfit(v Value, dt any) error {
-	return errors.Wrapf(errValue, "cannot send %v as %s", v, dt)
+	return errors.Wrapf(errValue, "%v as %s", v, dt)
 }
 
 type numberKind uint8

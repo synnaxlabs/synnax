@@ -27,7 +27,7 @@ var _ = Describe("Denied", func() {
 		)
 		Expect(err).To(MatchError(access.ErrDenied))
 		Expect(err).To(MatchError(
-			"user:u1 cannot update range:r1: access denied: auth error",
+			"subject user:u1 cannot update range:r1: access denied: auth error",
 		))
 	})
 

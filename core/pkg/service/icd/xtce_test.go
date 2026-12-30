@@ -699,7 +699,7 @@ var _ = Describe("Import XTCE", func() {
 		Entry("a missing parameter", xtceDoc(xtceTypes+`<ContainerSet>
 <SequenceContainer name="M">
 <EntryList><ParameterRefEntry parameterRef="Nope"/></EntryList>
-</SequenceContainer></ContainerSet>`), `/S/M: parameter "Nope" does not exist`),
+</SequenceContainer></ContainerSet>`), `"/S/M": parameter "Nope" does not exist`),
 		Entry("a missing type", xtceDoc(xtceTypes+`
 <ParameterSet><Parameter name="A" parameterTypeRef="Nope"/></ParameterSet>
 <ContainerSet><SequenceContainer name="M">
@@ -707,7 +707,7 @@ var _ = Describe("Import XTCE", func() {
 </SequenceContainer></ContainerSet>`), `parameter A: type "Nope" does not exist`),
 		Entry("a missing base container", xtceDoc(xtceTypes+`<ContainerSet>
 <SequenceContainer name="M"><EntryList/><BaseContainer containerRef="Nope"/>
-</SequenceContainer></ContainerSet>`), `/S/M: base container "Nope" does not exist`),
+</SequenceContainer></ContainerSet>`), `"/S/M": base container "Nope" does not exist`),
 		Entry("a container that includes itself", xtceDoc(xtceTypes+`<ContainerSet>
 <SequenceContainer name="A">
 <EntryList><ContainerRefEntry containerRef="B"/></EntryList>
@@ -894,7 +894,7 @@ name="T"><IntegerDataEncoding sizeInBits="12" byteOrder="leastSignificantByteFir
 		Entry("a comparison on a parameter that does not exist", xtceRestricted(
 			`<IntegerParameterType name="T"><IntegerDataEncoding/></IntegerParameterType>`,
 			`<Comparison parameterRef="Z" value="1"/>`,
-		), `/S/M: parameter "Z" does not exist`),
+		), `"/S/M": parameter "Z" does not exist`),
 		Entry(
 			"a comparison on a parameter the message does not hold",
 			xtceDoc(xtceTypes+`

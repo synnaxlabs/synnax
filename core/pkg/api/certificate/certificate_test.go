@@ -368,7 +368,7 @@ var _ = Describe("Service", func() {
 						Rack:   svc.Rack.EmbeddedKey,
 					}}},
 				)).Error().To(MatchError(
-					u.ResourceID().String() + " cannot retrieve " +
+					"subject " + u.ResourceID().String() + " cannot retrieve " +
 						svc.Rack.EmbeddedKey.ResourceID().String() +
 						": access denied: auth error",
 				))

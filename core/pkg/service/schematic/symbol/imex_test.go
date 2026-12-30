@@ -267,7 +267,7 @@ var _ = Describe("ImEx", func() {
 					LoadEnvelope("versions/testdata/import_bad_version.json"),
 					imex.ImportOptions{Group: createImportGroup(ctx, tx, nil)},
 				)).Error().To(SatisfyAll(
-					MatchError(ContainSubstring("schematic_symbol version 99")),
+					MatchError(ContainSubstring(`version 99 of "schematic_symbol"`)),
 					MatchError(ContainSubstring("newer than this Core supports")),
 				))
 			},
