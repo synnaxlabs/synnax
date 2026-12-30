@@ -121,7 +121,7 @@ const renderSection = (
       wrapper,
       null,
       createElement(OIDC.Section, { subject, onMessage }),
-      createElement(OIDC.Invite, { subject, onMessage }),
+      createElement(OIDC.Invite, { subject, onMessage, onIssuedChange: () => {} }),
       onStatuses != null && createElement(CaptureStatuses, { onStatuses }),
     ),
   );
