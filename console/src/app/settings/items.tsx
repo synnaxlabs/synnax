@@ -16,7 +16,7 @@ import {
   user,
 } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Access, Installation } from "@synnaxlabs/pluto";
+import { Access, Installation, Link } from "@synnaxlabs/pluto";
 
 import {
   DISK_SPACE_SECTION,
@@ -67,6 +67,16 @@ export const DISK_SPACE: Item = {
   name: "Disk space",
   icon: <Icon.Database />,
   useVisible: useDiskSpaceVisible,
+};
+
+// Only a Core with a link has something to copy to or from.
+const useReplicationVisible = (): boolean => Link.useList().data.length > 0;
+
+export const REPLICATION: Item = {
+  key: "replication",
+  name: "Replication",
+  icon: <Icon.Sync />,
+  useVisible: useReplicationVisible,
 };
 
 export const USERS: Item = {
