@@ -225,8 +225,8 @@ var _ = Describe("Set", func() {
 				Password:        "the-new-password",
 				CurrentPassword: "the-old-password",
 			}))
-			Expect(res.Session.Client).To(Equal(expected))
-			Expect(res.Session.Address).To(Equal("192.0.2.7"))
+			Expect(res.Session.Origin.Client).To(Equal(expected))
+			Expect(res.Session.Origin.Address).To(Equal("192.0.2.7"))
 		},
 		Entry("as the old session", "Test bench", "Test bench"),
 		Entry("from its user agent when the old one has no name", "", "Mozilla/5.0"),

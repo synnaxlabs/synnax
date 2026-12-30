@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type auth, type resource, TimeStamp } from "@synnaxlabs/client";
+import type { auth, resource } from "@synnaxlabs/client";
 import { Badge } from "@synnaxlabs/lyra/badge";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
@@ -18,19 +18,16 @@ import { type ReactElement, useEffect } from "react";
 
 import { Modals } from "@/platform/modals";
 
-const nameOf = ({ client }: auth.Session): string =>
-  client === "" ? "Unknown client" : client;
+const nameOf = ({ origin }: auth.Session): string =>
+  origin == null || origin.client === "" ? "Unknown client" : origin.client;
 
-// A session from an earlier release has no created time and no address.
-const originOf = ({ created, address }: auth.Session): string =>
-  [
-    address === "" ? null : address,
-    created.equals(TimeStamp.ZERO)
-      ? null
-      : `Opened ${created.toString("dateTime", "local")}`,
-  ]
-    .filter((part) => part != null)
-    .join(", ");
+// A session with no origin is from an earlier release, so it is older than the others.
+const createdOf = ({ origin }: auth.Session): bigint => origin?.created.valueOf() ?? 0n;
+
+const describe = ({ created, address }: auth.Origin): string => {
+  const opened = `Opened ${created.toString("dateTime", "local")}`;
+  return address === "" ? opened : `${address}, ${opened}`;
+};
 
 interface RowProps {
   session: auth.Session;
@@ -47,9 +44,11 @@ const Row = ({ session, current, onLogOut }: RowProps): ReactElement => (
         </Text.Text>
         {current && <Badge.Badge>This session</Badge.Badge>}
       </Flex.Box>
-      <Text.Text level="small" color={9}>
-        {originOf(session)}
-      </Text.Text>
+      {session.origin != null && (
+        <Text.Text level="small" color={9}>
+          {describe(session.origin)}
+        </Text.Text>
+      )}
     </Flex.Box>
     {onLogOut != null && (
       <Button.Button variant="text" tooltip="Log out session" onClick={onLogOut}>
@@ -94,7 +93,7 @@ export const Section = ({ subject, onMessage }: SectionProps): ReactElement => {
   useEffect(() => () => invalidate(query), []);
   const currentKey = client?.auth.session?.key;
   const sorted = [...(sessions.data ?? [])].sort((a, b) =>
-    Number(b.created.valueOf() - a.created.valueOf()),
+    Number(createdOf(b) - createdOf(a)),
   );
   const others = sorted.filter((s) => s.key !== currentKey).map((s) => s.key);
   const confirm = Modals.useConfirm();
