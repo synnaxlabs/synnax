@@ -50,6 +50,7 @@ export const LookFields = ({
   fallback,
   onChange,
   onColorChange,
+  disabled,
   ...rest
 }: LookFieldsProps): ReactElement => {
   const keys = value.type === "named" ? [value.key] : [];
@@ -60,13 +61,14 @@ export const LookFields = ({
   return (
     <>
       <Input.Item label={label(name, "Style")}>
-        <Picker value={value} onChange={handleChange} {...rest} />
+        <Picker value={value} onChange={handleChange} disabled={disabled} {...rest} />
       </Input.Item>
       <Input.Item label={label(name, "Color")} align="start">
         <Color.Input
           value={color}
           fallback={resolved ?? fallback}
           onChange={onColorChange}
+          disabled={disabled}
           className={CSS.BE("text-look", "color")}
         />
       </Input.Item>

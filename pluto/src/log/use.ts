@@ -83,14 +83,13 @@ export interface UseReturn {
 
 export const use = ({
   aetherKey,
-  font,
+  look,
   visible = true,
   channelNamesHidden = false,
   timestampsHidden = false,
   timestampPrecision = 0,
   timeZone = "local",
   channels: rawChannels,
-  color,
   telem,
   hold,
   onHold,
@@ -117,8 +116,7 @@ export const use = ({
   }
 
   const memoProps = useMemoDeepEqual({
-    font,
-    color,
+    look,
     telem,
     visible,
     channelNamesHidden,
