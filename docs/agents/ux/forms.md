@@ -127,8 +127,9 @@ keeps the select.
   icon buttons at the end. Each icon button has a tooltip that names it.
 - A field shows its error as text under it, also in a row or beside another field. An
   error is never only in a tooltip. The other controls of the row stay on the line of
-  the input, and the text widens no input. A control with a border gets a red border. A
-  control with no border, such as a text select or a button group, gets red text. This
+  the input, and the text widens no input. Older rows, such as the password form, still
+  show the error on hover. Do not copy them. A control with a border gets a red border.
+  A control with no border, such as a text select or a button group, gets red text. This
   rule does not cover grid cells.
 - A line under a pair of fields can explain the pair as a whole, such as "The task sends
   (value − offset) ÷ scale." under the Scale and Offset of a commanded write field. It

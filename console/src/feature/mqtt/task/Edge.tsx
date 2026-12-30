@@ -113,7 +113,7 @@ const TagListItem = (props: Task.ChannelListItemProps) => {
         <SparkplugTypeField
           path={path.tagType}
           showLabel={false}
-          showHelpText={false}
+          padHelpText={false}
           className={CSS.B("field-data-type")}
         />
         {/* As tall as the name, whose error shows under it and moves nothing. */}

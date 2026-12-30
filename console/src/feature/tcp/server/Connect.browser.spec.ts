@@ -184,7 +184,7 @@ describe("TCP.Server.useConnectModal", () => {
     expect(await screen.findByText("Port must be between 1 and 65535")).toBeTruthy();
   });
 
-  it("should keep the width of the host and the port when a long port error shows", async () => {
+  it("should show a long port error on one line and keep the input widths", async () => {
     const rack = await createRunningRack(client, TCP.Server.INTEGRATION_KEY);
     await renderModalOpener(TCP.Server.useConnectModal, [{ rack: rack.key }], {
       client,
@@ -196,8 +196,13 @@ describe("TCP.Server.useConnectModal", () => {
     pressSubmit();
     const message = await screen.findByText("Port must be between 1 and 65535");
     expect(widths()).toEqual(before);
-    expect(message.getBoundingClientRect().height).toBeGreaterThan(0);
-    expect(message.scrollWidth).toBeLessThanOrEqual(message.clientWidth);
+    const range = document.createRange();
+    range.selectNodeContents(message);
+    const text = range.getBoundingClientRect();
+    const hostError = screen.getByText("Host is required").getBoundingClientRect();
+    expect(message.getBoundingClientRect().height).toBe(hostError.height);
+    expect(text.right).toBeLessThanOrEqual(portInput().getBoundingClientRect().right);
+    expect(text.left).toBeGreaterThan(host.getBoundingClientRect().left);
   });
 
   it("should be only as wide as the top port", async () => {
