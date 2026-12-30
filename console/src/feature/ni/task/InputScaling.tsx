@@ -9,11 +9,9 @@
 
 import type { channel, scale } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
-import type { closedBounds, deep } from "@synnaxlabs/x";
+import { type closedBounds, deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-import type { Device } from "@/feature/ni/device";
-import type { PortKind } from "@/feature/ni/task/ports";
 import { Scale } from "@/platform/scale";
 import type { Task } from "@/platform/task";
 
@@ -26,15 +24,13 @@ interface InputChannel extends Task.Channel {
 
 export interface InputScalingProps<C extends InputChannel> {
   /** The path of the input. */
-  path: deep.Target<C>;
+  path: deep.Path<C>;
   /** The path of the input's scale. */
   scalePath: deep.Target<scale.Key | undefined>;
   /** The path of the input's raw readings. */
   rawPath: deep.Target<scale.RawReadings | undefined>;
   /** The path of the task's channels. */
   channelsPath: deep.Target<C[]>;
-  device?: Device.View;
-  kind: PortKind<C>;
   /** @returns the symbol of the unit that the input reads in. */
   unitOf: (channel: C) => string | undefined;
   /** @returns the readings that the input expects. */
@@ -47,8 +43,6 @@ export const InputScaling = <C extends InputChannel>({
   scalePath,
   rawPath,
   channelsPath,
-  device,
-  kind,
   unitOf,
   rangeOf,
 }: InputScalingProps<C>): ReactElement => {
@@ -58,8 +52,7 @@ export const InputScaling = <C extends InputChannel>({
     <Scale.Section
       path={scalePath}
       rawPath={rawPath}
-      channel={channel.channel}
-      defaultName={device == null ? channel.name : kind.name(channel, device)}
+      channelPath={deep.widen<InputChannel>(path).channel}
       unit={unitOf(channel)}
       range={rangeOf(channel)}
       scales={scales}
