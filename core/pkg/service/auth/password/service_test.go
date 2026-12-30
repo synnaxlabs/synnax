@@ -69,12 +69,12 @@ func pbkdf2SHA256(plaintext string) []byte {
 	)
 }
 
-// pbkdf2SHA512 returns the PBKDF2 hash with HMAC-SHA-512 of plaintext.
-func pbkdf2SHA512(plaintext string, iterations int) []byte {
+// pbkdf2SHA512 returns the PBKDF2 hash with HMAC-SHA-512 of "p".
+func pbkdf2SHA512(iterations int) []byte {
 	GinkgoHelper()
 	salt := []byte("0123456789abcdef")
 	key := MustSucceed(
-		pbkdf2.Key(sha512.New, plaintext, salt, iterations, sha512.Size),
+		pbkdf2.Key(sha512.New, "p", salt, iterations, sha512.Size),
 	)
 	return fmt.Appendf(nil,
 		"$pbkdf2-sha512$i=%d$%s$%s",
@@ -410,7 +410,7 @@ var _ = Describe("Service", func() {
 				)
 			}),
 			Entry("PBKDF2 with HMAC-SHA-512, now", func() []byte {
-				return pbkdf2SHA512("p", 220_000)
+				return pbkdf2SHA512(220_000)
 			}),
 		)
 		DescribeTable(
@@ -457,7 +457,7 @@ var _ = Describe("Service", func() {
 				Expect(storedHash(ctx, svc, bob)).To(Equal(hash))
 			},
 			Entry("PBKDF2 with HMAC-SHA-512", func() []byte {
-				return pbkdf2SHA512("p", 1)
+				return pbkdf2SHA512(1)
 			}),
 			Entry(
 				"PBKDF2 with HMAC-SHA-256",
@@ -707,7 +707,7 @@ var _ = Describe("Service", func() {
 				createHash(ctx, ownDB, owner(), name, hash())
 				Expect(ownSvc.Unapproved(ctx, ownDB)).ToNot(ContainElement(name))
 			},
-			Entry("HMAC-SHA-512", func() []byte { return pbkdf2SHA512("p", 1) }),
+			Entry("HMAC-SHA-512", func() []byte { return pbkdf2SHA512(1) }),
 			Entry("HMAC-SHA-256", func() []byte { return pbkdf2SHA256("p") }),
 		)
 		It("Should skip a cleared hash without an error", func(ctx SpecContext) {
@@ -966,7 +966,7 @@ var _ = Describe("Weak hashes", func() {
 			}))
 			alice := subject()
 			name := uuid.New().String()
-			createHash(ctx, db, alice, name, pbkdf2SHA512("p", 210_000))
+			createHash(ctx, db, alice, name, pbkdf2SHA512(210_000))
 			MustSucceed(svc.Authenticate(ctx, proof(name, "p")))
 			Expect(storedHash(ctx, svc, alice)).
 				To(HavePrefix("$pbkdf2-sha512$i=220000$"))
