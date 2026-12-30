@@ -550,17 +550,10 @@ jobs:
         if:
           inputs.driver && inputs.nilinuxrt && inputs.release_tag != '' && matrix.os ==
           'ubuntu-build-bot'
-        env:
-          BINARY: synnax-driver-v${{ needs.setup.outputs.VERSION }}-nilinuxrt
         run: |
-          cat > install-driver-nilinuxrt.sh <<EOF
-          #!/bin/bash
-          curl -LO "https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/${BINARY}"
-          chmod +x ${BINARY}
-          ./${BINARY} stop
-          sudo ./${BINARY} install
-          ./${BINARY} start
-          EOF
+          .github/scripts/nilinuxrt_install_script.sh \
+            "bazel-bin/driver/synnax-driver-v$VERSION-nilinuxrt" \
+            > install-driver-nilinuxrt.sh
           gh release upload --clobber "$RELEASE_TAG" install-driver-nilinuxrt.sh
 
       - name: Build Driver (Linux)

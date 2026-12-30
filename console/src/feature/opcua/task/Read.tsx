@@ -9,7 +9,7 @@
 
 import "@/feature/opcua/task/Task.css";
 
-import { channel, type opcua } from "@synnaxlabs/client";
+import type { opcua } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
@@ -24,7 +24,6 @@ import type { FC, ReactElement } from "react";
 import { Device } from "@/feature/opcua/device";
 import {
   type ChannelGetter,
-  type ChannelNamer,
   createForm,
   type ExtraItemProps,
 } from "@/feature/opcua/task/Form";
@@ -197,7 +196,7 @@ const Properties = (): ReactElement => {
         <TimeField />
         <Task.Fields.SampleRate />
         {samplingType === "array" ? (
-          <Form.NumericField
+          <Task.Fields.Numeric
             label="Array size"
             path={deep.variant(path.config.sampling, "type", "array").size}
             className={CSS.B("opc-array-size-field")}
@@ -218,16 +217,10 @@ const getChannel: ChannelGetter<ReadChannel> = (entry, key) => ({
   id: Task.getChannelNameID(key),
 });
 
-const channelName: ChannelNamer = ({ name, nodeName }) => {
-  if (primitive.isNonZero(name)) return name;
-  return nodeName === "" ? undefined : channel.escapeInvalidName(nodeName);
-};
-
 const TaskForm: FC = createForm<ReadChannel>({
   path: path.config.channels,
   convertNodeToChannel,
   getChannel,
-  channelName,
   contextMenuItems: Task.readChannelContextMenuItem,
   getScaling: ({ scale, raw }) => ({ path: scale, rawPath: raw }),
   children: timeItem,

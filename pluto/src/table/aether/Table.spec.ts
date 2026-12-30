@@ -47,8 +47,8 @@ const createNumber = (
 ): MountChild => ({
   type: value.Value.TYPE,
   state: {
-    ...state,
     box: box.construct(xy.ZERO, size),
+    ...state,
     clip: true,
     telem: telemTest.numberSourceSpec(source),
   },
@@ -64,9 +64,12 @@ const createText = (source: telemTest.TestSource<string>): MountChild => ({
 
 const valueKey = (at: string): string => `${at}-value`;
 
-/** Mounts a table with a number in each cell named, such as "A1". */
+/**
+ * Mounts a table with a number in each cell named, such as "A1", or in the children
+ * given.
+ */
 const mount = (
-  cells: string[],
+  cells: string[] | Record<string, MountChild>,
   state: Partial<z.input<typeof table.tableStateZ>> = {},
 ) => {
   const recorder = canvasTest.record();
@@ -74,9 +77,11 @@ const mount = (
     state: { region: REGION, columns: lanes(COLUMNS), rows: lanes(ROWS), ...state },
     render: recorder,
     registry: { ...table.REGISTRY, ...value.REGISTRY },
-    children: Object.fromEntries(
-      cells.map((at) => [at, cellChild(at, { [valueKey(at)]: createNumber() })]),
-    ),
+    children: Array.isArray(cells)
+      ? Object.fromEntries(
+          cells.map((at) => [at, cellChild(at, { [valueKey(at)]: createNumber() })]),
+        )
+      : cells,
   });
   const draw = (): void => {
     recorder.clear();
@@ -212,6 +217,65 @@ describe("aether Table", () => {
       h.setState((p) => ({ ...p, scroll: { x: 90, y: 90 } }));
       draw();
       expect(drawn()).toEqual([{ x: 120, y: 70 }]);
+    });
+  });
+
+  describe("merged cells", () => {
+    // Column A stays in view, after a strip of 20 px.
+    const FROZEN = {
+      inset: 20,
+      offset: { x: 20, y: 20 },
+      frozen: { x: COLUMNS.A, y: 0 },
+    };
+
+    /**
+     * A number at the right of a merged cell of one row, as wide as what shows of it.
+     */
+    const merged = (at: string, lastColumn: string, width: number) => {
+      const number = createNumber(undefined, {
+        box: box.construct(xy.ZERO, { width, height: size.height }),
+        location: { x: "right", y: "center" },
+      });
+      const { type, state } = cellChild(at, {});
+      return {
+        [at]: {
+          type,
+          state: { ...state, lastRow: at[1], lastColumn },
+          children: { [valueKey(at)]: number },
+        },
+      };
+    };
+    // The first clip is the one of the cell, when what stays in view covers a part. The
+    // number then clips to its own box.
+    const cutOf = ({ recorder }: ReturnType<typeof mount>): number | null => {
+      const { calls } = recorder.upper2d;
+      const at = calls.findIndex(({ op }) => op === "scissor");
+      const isOfCell = at < calls.findIndex(({ op }) => op === "setTransform");
+      return isOfCell ? box.left(calls[at].args[0] as box.Box) : null;
+    };
+
+    it("draws one while only its last column is in view", () => {
+      const { draw, drawn } = mount(merged("A1", "B", 400), {
+        scroll: { x: 70, y: 0 },
+      });
+      draw();
+      expect(drawn()).toEqual([{ x: 30, y: 50 }]);
+    });
+
+    it("keeps one that starts in the frozen column at its place", () => {
+      const scroll = { x: 400, y: 0 };
+      const h = mount(merged("A1", "B", COLUMNS.A), { ...FROZEN, scroll });
+      h.draw();
+      expect(h.drawn()).toEqual([{ x: 120, y: 70 }]);
+      expect(cutOf(h)).toBeNull();
+    });
+
+    it("cuts one that starts after the frozen column where it scrolls under it", () => {
+      const scroll = { x: 40, y: 0 };
+      const h = mount(merged("B1", "C", 400), { ...FROZEN, scroll });
+      h.draw();
+      expect(h.drawn()).toEqual([{ x: 140, y: 70 }]);
+      expect(cutOf(h)).toBe(180);
     });
   });
 

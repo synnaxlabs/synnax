@@ -23,6 +23,7 @@ import (
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	apipassword "github.com/synnaxlabs/synnax/pkg/api/auth/password"
 	authtestutil "github.com/synnaxlabs/synnax/pkg/api/auth/testutil"
+	"github.com/synnaxlabs/synnax/pkg/api/auth/throttle"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
@@ -47,6 +48,7 @@ var _ = Describe("ServiceConfig", func() {
 			Password: &password.Service{},
 			User:     &user.Service{},
 			RBAC:     &rbac.Service{},
+			Throttle: &throttle.Throttle{},
 		}
 	}
 
@@ -83,6 +85,11 @@ var _ = Describe("ServiceConfig", func() {
 				"user: must be non-nil",
 			),
 			Entry(
+				"throttle",
+				func(c *apipassword.ServiceConfig) { c.Throttle = nil },
+				"throttle: must be non-nil",
+			),
+			Entry(
 				"rbac",
 				func(c *apipassword.ServiceConfig) { c.RBAC = nil },
 				"rbac: must be non-nil",
@@ -98,6 +105,7 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.Auth).To(BeIdenticalTo(cfg.Auth))
 			Expect(merged.Password).To(BeIdenticalTo(cfg.Password))
 			Expect(merged.User).To(BeIdenticalTo(cfg.User))
+			Expect(merged.Throttle).To(BeIdenticalTo(cfg.Throttle))
 			Expect(merged.RBAC).To(BeIdenticalTo(cfg.RBAC))
 			Expect(apipassword.ServiceConfig{}.Override(apipassword.ServiceConfig{
 				RootUsername: "root",
@@ -111,6 +119,7 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.Auth).To(BeIdenticalTo(cfg.Auth))
 			Expect(merged.Password).To(BeIdenticalTo(cfg.Password))
 			Expect(merged.User).To(BeIdenticalTo(cfg.User))
+			Expect(merged.Throttle).To(BeIdenticalTo(cfg.Throttle))
 			Expect(merged.RBAC).To(BeIdenticalTo(cfg.RBAC))
 		})
 	})
@@ -141,7 +150,7 @@ var _ = Describe("Disabled password method", func() {
 			Authenticators: auth.Authenticators{
 				APIKey: apiKeySvc,
 			},
-		})))
+		})), newClock())
 	})
 	It("Should refuse to set a password and keep the old one", func(ctx SpecContext) {
 		Expect(disabled.PrepareSet(
@@ -253,6 +262,32 @@ var _ = Describe("Set", func() {
 			CurrentPassword: "wrong",
 		})).Error().To(MatchError(auth.ErrInvalidCredentials))
 		logIn(ctx, passwordProof(bob.Name, "the-old-password"))
+	})
+	It("Should hold the answer to the fourth wrong current password", func(
+		ctx SpecContext,
+	) {
+		clock := newClock()
+		svc := newService(authSvc, clock)
+		attempt := func() error {
+			GinkgoHelper()
+			hash, err := svc.PrepareSet(authed(ctx, bobToken), apipassword.SetRequest{
+				Password:        "the-new-password",
+				CurrentPassword: "wrong",
+			})
+			Expect(hash).To(BeZero())
+			return err
+		}
+		for range 3 {
+			Expect(attempt()).To(MatchError(auth.ErrInvalidCredentials))
+		}
+		result := make(chan error, 1)
+		go func() {
+			defer GinkgoRecover()
+			result <- attempt()
+		}()
+		Eventually(clock.Pending).Should(Equal(1))
+		clock.Advance(time.Second)
+		Eventually(result).Should(Receive(MatchError(auth.ErrInvalidCredentials)))
 	})
 	It("Should refuse a short new password of the caller", func(ctx SpecContext) {
 		Expect(set(ctx, bobToken, apipassword.SetRequest{
@@ -591,6 +626,7 @@ var _ = Describe("A Core with no free hash slot", func() {
 			Password: core.Password,
 			User:     core.User,
 			RBAC:     core.RBAC,
+			Throttle: MustSucceed(throttle.New()),
 		}))
 		bob := core.CreateUser(ctx, "bob", "the-old-password")
 		alice := MustSucceed(rbactestutil.CreateUser(

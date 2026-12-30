@@ -16,26 +16,24 @@ import { getChannelNameID } from "@/platform/task/getChannelNameID";
 
 export interface WriteChannelNamesProps extends Omit<
   ChannelNameProps,
-  "channel" | "defaultName" | "id" | "namePath"
+  "channel" | "id" | "namePath" | "path"
 > {
   cmdChannel: channel.Key;
+  cmdPath: deep.Target<channel.Key>;
   cmdNamePath: deep.Target<string | undefined>;
-  /** The name deploying the task gives the command channel. */
-  cmdDefaultName?: string;
   stateChannel: channel.Key;
+  statePath: deep.Target<channel.Key>;
   stateNamePath: deep.Target<string | undefined>;
-  /** The name deploying the task gives the state channel. */
-  stateDefaultName?: string;
   itemKey: string;
 }
 
 export const WriteChannelNames = ({
   cmdChannel,
+  cmdPath,
   cmdNamePath,
-  cmdDefaultName,
-  stateNamePath,
   stateChannel,
-  stateDefaultName,
+  statePath,
+  stateNamePath,
   itemKey,
   ...rest
 }: WriteChannelNamesProps) => (
@@ -44,14 +42,14 @@ export const WriteChannelNames = ({
       {...rest}
       channel={cmdChannel}
       id={getChannelNameID(itemKey, "cmd")}
-      defaultName={cmdDefaultName}
+      path={cmdPath}
       namePath={cmdNamePath}
     />
     <ChannelName
       {...rest}
       channel={stateChannel}
       className={CSS.B("state-channel")}
-      defaultName={stateDefaultName}
+      path={statePath}
       namePath={stateNamePath}
       id={getChannelNameID(itemKey, "state")}
     />

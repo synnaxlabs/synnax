@@ -101,13 +101,16 @@ func output(name string, index int) map[string]any {
 
 // createLegacySlaves creates, on the embedded rack of cfg, two legacy slave devices
 // for the device cutover to move: "slave" with a unique input and output name, and
-// "el1008" with eight inputs named "Input".
+// "el1008" with eight inputs named "Input", the third in a PDO named "Channel 3".
 func createLegacySlaves(ctx SpecContext, cfg tasktestutil.TasksConfig) {
 	GinkgoHelper()
 	inputs := make([]any, 8)
 	for i := range inputs {
 		inputs[i] = input("Input", 0x6000+i*0x10)
 	}
+	third := input("Input", 0x6020)
+	third["pdo_name"] = "Channel 3"
+	inputs[2] = third
 	legacySlave := func(key string, position int, pdos map[string]any) device.Device {
 		return device.Device{
 			Key:      key,
@@ -860,11 +863,11 @@ var _ = Describe("Service", func() {
 			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
 				"channels": []any{
 					raw, entryAt("b", "el1008", 0x6010), calibrated,
-					entryAt("d", "slave", 0x6050), off,
+					entryAt("d", "slave", 0x6050), off, entryAt("f", "el1008", 0x6020),
 				},
 			}))
 			found := MustSucceed(svc.Read.Slots(ctx, db, key))
-			Expect(found).To(HaveLen(6))
+			Expect(found).To(HaveLen(7))
 			Expect(found[0]).To(Equal(config.Slot{
 				Name:         "s1_Value",
 				Entry:        "0x6000:01 of slave",
@@ -891,6 +894,7 @@ var _ = Describe("Service", func() {
 			Expect(found[4].Name).To(Equal("s1_6050_01"))
 			Expect(found[5].Disabled).To(BeTrue())
 			Expect(found[5].Channel).To(Equal(channels[1]))
+			Expect(found[6].Name).To(Equal("di_Channel_3_Input"))
 		})
 
 		It("Should take only a float for a calibrated input that has a scale", func(
@@ -929,7 +933,7 @@ var _ = Describe("Service", func() {
 					DataType:     telem.Int16T,
 					Accepts:      config.AnalogTypes(),
 					Converts:     true,
-					AnyKind:      true,
+					Misfit:       config.MisfitKeep,
 					Path:         []string{"channels", "a", field},
 					Position:     []string{"channels", "0", field},
 					NamePosition: []string{"channels", "0", field + "_name"},
@@ -961,14 +965,26 @@ var _ = Describe("Service", func() {
 			Expect(accepts(svc.Read, "uint8")).To(Equal(config.DigitalTypes()))
 		})
 
-		DescribeTable("Should refuse the slots of an entry that a deploy cannot name",
+		DescribeTable(
+			"Should keep the names of the other entries when one is not ready",
 			func(ctx SpecContext, ch map[string]any, message string) {
+				identify(ctx, "slave", "s1")
 				ch["key"] = "a"
+				off := entryAt("b", "slave", 0x6000)
+				off["disabled"] = true
 				key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
-					"channels": []any{ch},
+					"channels": []any{ch, off, entryAt("c", "slave", 0x6000)},
 				}))
-				Expect(svc.Read.Slots(ctx, db, key)).Error().
-					To(MatchError(ContainSubstring(message)))
+				found := MustSucceed(svc.Read.Slots(ctx, db, key))
+				Expect(found).To(HaveLen(3))
+				Expect(found[0].Name).To(BeEmpty())
+				Expect(found[0].NotReady).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(message)),
+				))
+				Expect(found[1].Name).ToNot(BeEmpty())
+				Expect(found[2].Name).To(Equal(found[1].Name))
+				Expect(found[2].NotReady).ToNot(HaveOccurred())
 			},
 			Entry("no slave", map[string]any{"type": "entry"},
 				"channels.0.device: choose a slave"),

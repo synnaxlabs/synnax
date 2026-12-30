@@ -101,6 +101,7 @@ describe("Command.Sheet", () => {
     await renderSheet();
     expect(screen.queryByText("Show keyboard shortcuts")).toBeNull();
     toggleSheet();
+    expect(screen.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeTruthy();
     const everywhere = section("Everywhere");
     const entry = within(everywhere)
       .getByText("Show keyboard shortcuts")

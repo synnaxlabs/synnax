@@ -52,6 +52,6 @@ export const Preview = ({
     named: found == null ? NONE : byName(names, found),
   });
   if (held == null || plan == null) return null;
-  const { grown, cells } = plan;
-  return <Base.Cells cells={cells} sizes={sizesOf(grown)} at={at} />;
+  const { grown, merges, cells } = plan;
+  return <Base.Cells cells={cells} merges={merges} sizes={sizesOf(grown)} at={at} />;
 };

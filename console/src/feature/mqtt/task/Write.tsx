@@ -30,14 +30,10 @@ import { Broker } from "@/feature/mqtt/broker";
 import type { Format, Kind } from "@/feature/mqtt/task/discover/Discover";
 import { createDiscoverModal } from "@/feature/mqtt/task/discover/modal";
 import { formatOf, type TopicPick } from "@/feature/mqtt/task/discover/Topics";
-import { namePrefix } from "@/feature/mqtt/task/entries";
 import { EntryItem, EntryLabel } from "@/feature/mqtt/task/EntryLabel";
 import type { Leaf } from "@/feature/mqtt/task/leaves";
 import { QoSField } from "@/feature/mqtt/task/QoSField";
-import {
-  sparkplugChannelName,
-  toSparkplugDataType,
-} from "@/feature/mqtt/task/sparkplug";
+import { toSparkplugDataType } from "@/feature/mqtt/task/sparkplug";
 import { SparkplugTagFields } from "@/feature/mqtt/task/SparkplugTagFields";
 import { SparkplugTypeField } from "@/feature/mqtt/task/SparkplugTypeField";
 import {
@@ -65,10 +61,6 @@ const Properties = () => (
   </>
 );
 
-/** The name deploying gives a tag's command channel while it has none. */
-const defaultCommandName = (devName: string, target: SparkplugWriteTarget): string =>
-  `${sparkplugChannelName(devName, target)}_cmd`;
-
 const NO_COMMAND: mqtt.WriteCommand = { type: "none" };
 
 const plainPath = (key: string) =>
@@ -90,21 +82,15 @@ const TargetItem = (props: Tree.ItemRenderProps<string>) => (
 
 interface PaneProps<T> {
   path: deep.Path<T>;
-  deviceName: string;
 }
 
-const SparkplugTargetPane = ({ path, deviceName }: PaneProps<SparkplugWriteTarget>) => {
+const SparkplugTargetPane = ({ path }: PaneProps<SparkplugWriteTarget>) => {
   const target = PForm.useFieldValue(path);
   const { set } = PForm.useContext();
   const { command } = target;
   const channelPath = deep.variant(path.command, "type", "channel").channel;
-  const defaultName = defaultCommandName(deviceName, target);
   const name = command.type === "create" ? command.name : "";
-  const planned = Task.usePlannedChannelName(
-    channelPath,
-    name === "" ? defaultName : name,
-  );
-  // An empty name gives the channel the default name.
+  // The Core names the channel of an empty name.
   const handleNameChange = (next: string) =>
     set(path.command, next === "" ? NO_COMMAND : { type: "create", name: next });
   const handlePick = (key: channel.Key) =>
@@ -129,10 +115,9 @@ const SparkplugTargetPane = ({ path, deviceName }: PaneProps<SparkplugWriteTarge
         <Task.ChannelNameField
           label="Name"
           channel={command.type === "channel" ? command.channel : 0}
+          path={channelPath}
           name={name}
           onNameChange={handleNameChange}
-          defaultName={name === "" ? planned : defaultName}
-          plannedName={planned}
           skipped={target.disabled}
         />
         <SparkplugTypeField
@@ -223,7 +208,7 @@ interface TargetPaneProps
     PaneProps<WriteTarget>,
     Pick<PlainTargetPaneProps, "onAddField" | "created"> {}
 
-const TargetPane: FC<TargetPaneProps> = ({ path, deviceName, onAddField, created }) => {
+const TargetPane: FC<TargetPaneProps> = ({ path, onAddField, created }) => {
   const type = PForm.useFieldValue(path.type);
   return (
     <Flex.Box y grow empty className={CSS.BE("details", "form")}>
@@ -234,10 +219,7 @@ const TargetPane: FC<TargetPaneProps> = ({ path, deviceName, onAddField, created
           created={created}
         />
       ) : (
-        <SparkplugTargetPane
-          path={deep.variant(path, "type", "sparkplug")}
-          deviceName={deviceName}
-        />
+        <SparkplugTargetPane path={deep.variant(path, "type", "sparkplug")} />
       )}
     </Flex.Box>
   );
@@ -359,12 +341,10 @@ const Targets = ({
   const treeRef = useRef<HTMLDivElement>(null);
   const messageOf = (target: WriteTarget): ICD.Write.TargetMessage | null => {
     if (target.type !== "plain") return null;
-    const prefix = namePrefix(device.name, target.topic);
     return {
       icd: target.icd,
       message: target.message.message,
       path: plainPath(target.key).message,
-      channelName: (field) => ICD.Write.commandName(prefix, field),
     };
   };
   const { tree, handleSelect, contextMenu, renderItem, pane } = ICD.Write.useTree({
@@ -378,7 +358,6 @@ const Targets = ({
         <TargetPane
           key={target.key}
           path={root.config.targets[target.key]}
-          deviceName={device.name}
           created={created}
           onAddField={onAddField}
         />

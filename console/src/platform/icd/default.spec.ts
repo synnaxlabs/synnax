@@ -85,13 +85,13 @@ describe("ICD.parseDefault", () => {
 
     it("should refuse a text that is no word", () => {
       expect(() => ICD.parseDefault(field, "2", ENTRIES)).toThrow(
-        "Enter one of: OFF, 1.",
+        "Enter one of: OFF, 1",
       );
     });
 
     it("should throw for a word whose entry is not given", () => {
       expect(() => ICD.parseDefault(field, "OFF", ENTRIES.slice(1))).toThrow(
-        "No entry has the word OFF.",
+        "No entry has the word OFF",
       );
     });
   });
@@ -102,20 +102,20 @@ describe("ICD.parseDefault", () => {
   });
 
   it.each([
-    ["float", "warm", "Enter a number."],
-    ["float", " ", "Enter a number."],
-    ["integer", "1.5", "Enter a whole number."],
-    ["unsigned", "-1", "Enter a whole number of 0 or more."],
-    ["bytes", "not base64", "Enter base64."],
-    ["boolean", "yes", "Enter true or false."],
-    ["timestamp", "soon", "Enter a date."],
+    ["float", "warm", "Enter a number"],
+    ["float", " ", "Enter a number"],
+    ["integer", "1.5", "Enter a whole number"],
+    ["unsigned", "-1", "Enter a whole number of 0 or more"],
+    ["bytes", "not base64", "Enter base64"],
+    ["boolean", "yes", "Enter true or false"],
+    ["timestamp", "soon", "Enter a date"],
     // A read fills only from a constant, so the text never spells a generated default.
-    ["timestamp", "now", "Enter a date."],
-    ["timestamp", "2026", "Enter a date."],
-    ["timestamp", "1781000060000000003", "Enter a date."],
-    ["uuid", "pump", "Enter a UUID."],
-    ["uuid", "Random", "Enter a UUID."],
-    ["json", "{", "Enter JSON."],
+    ["timestamp", "now", "Enter a date"],
+    ["timestamp", "2026", "Enter a date"],
+    ["timestamp", "1781000060000000003", "Enter a date"],
+    ["uuid", "pump", "Enter a UUID"],
+    ["uuid", "Random", "Enter a UUID"],
+    ["json", "{", "Enter JSON"],
   ] as const)("should refuse a %s field the text %j", (type, text, message) => {
     expect(() => ICD.parseDefault(fieldOf(type), text)).toThrow(message);
   });

@@ -9,13 +9,7 @@
 
 import "@/feature/kafka/task/Task.css";
 
-import {
-  type batch,
-  channel,
-  DisconnectedError,
-  type icd,
-  kafka,
-} from "@synnaxlabs/client";
+import { type batch, DisconnectedError, type icd, kafka } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
@@ -144,25 +138,6 @@ const topicMessageName = (topic: string, recordKey: string): string => {
   return recordKey === "" ? topic : `${topic} ${recordKey}`;
 };
 
-/** The prefix of the names of the channels that deploying creates for a record. */
-const recordPrefix = (deviceName: string, topic: string, recordKey: string): string => {
-  const prefix = `${channel.escapeInvalidName(deviceName)}_${channel.escapeInvalidName(topic)}`;
-  return recordKey === ""
-    ? prefix
-    : `${prefix}_${channel.escapeInvalidName(recordKey)}`;
-};
-
-/** @returns the prefix of the channel names of a record, current with its key. */
-const usePrefix = (
-  deviceName: string,
-  topicKey: string,
-  path: deep.Path<ReadRecord>,
-): string => {
-  const topic = PForm.useFieldValue(topicPath(topicKey).name);
-  const recordKey = PForm.useFieldValue(path.recordKey);
-  return recordPrefix(deviceName, topic, recordKey);
-};
-
 const TopicItem = (props: Tree.ItemRenderProps<string>) => {
   const path = topicPath(props.itemKey);
   const name = PForm.useFieldValue(path.name, { optional: true });
@@ -200,61 +175,6 @@ const RecordItem = (props: Tree.ItemRenderProps<string>) => {
       )}
       <Task.EnabledCheckbox path={path.disabled} />
     </Task.Views.TreeGroupItem>
-  );
-};
-
-/** @returns the props that the panels of a message of a record share. */
-const useMessageProps = (
-  device: kafka.cluster.Cluster,
-  topic: string,
-  path: deep.Path<ReadRecord>,
-  read: number,
-): Omit<ICD.MessageSectionsProps, "format"> => {
-  const prefix = usePrefix(device.name, topic, path);
-  return {
-    path,
-    read,
-    prefix,
-    sourceLabel: "Kafka timestamp",
-  };
-};
-
-interface MessagePanelProps {
-  /** The key of the topic of the record. */
-  topic: string;
-  path: deep.Path<ReadRecord>;
-  /** The index of the message in the record's reads. */
-  read: number;
-  format: ICD.FormatForm;
-  device: kafka.cluster.Cluster;
-}
-
-const MessageSections = ({ device, topic, path, read, format }: MessagePanelProps) => {
-  const props = useMessageProps(device, topic, path, read);
-  return <ICD.MessageSections {...props} format={format} />;
-};
-
-interface MessageDetailsProps extends MessagePanelProps {
-  onAddField: () => void;
-}
-
-const MessageDetails = ({
-  device,
-  topic,
-  path,
-  read,
-  format,
-  onAddField,
-}: MessageDetailsProps) => {
-  const props = useMessageProps(device, topic, path, read);
-  return (
-    <ICD.MessageDetails
-      {...props}
-      format={format}
-      matchTitle="Values"
-      anyLabel="Any value"
-      onAddField={onAddField}
-    />
   );
 };
 
@@ -297,14 +217,18 @@ const LastPayload = ({ name, recordKey, claimed, ...rest }: LastPayloadProps) =>
   />
 );
 
-interface FieldDetailsProps
-  extends MessagePanelProps, Pick<ICD.FieldDetailsProps, "field" | "scales"> {
+interface FieldDetailsProps extends Pick<
+  ICD.FieldDetailsProps,
+  "read" | "field" | "format" | "scales"
+> {
+  /** The key of the topic of the record. */
+  topic: string;
+  path: deep.Path<ReadRecord>;
   /** The listen of the record, when it listens. */
   lastPayload?: ICD.LastPayloadState;
 }
 
-const FieldDetails = ({ device, topic, lastPayload, ...rest }: FieldDetailsProps) => {
-  const prefix = usePrefix(device.name, topic, rest.path);
+const FieldDetails = ({ topic, lastPayload, ...rest }: FieldDetailsProps) => {
   const name = PForm.useFieldValue(topicPath(topic).name);
   const recordKey = PForm.useFieldValue(rest.path.recordKey);
   const siblings = PForm.useFieldValue(topicPath(topic).records);
@@ -314,7 +238,7 @@ const FieldDetails = ({ device, topic, lastPayload, ...rest }: FieldDetailsProps
     ctx: rest.format,
   });
   return (
-    <ICD.FieldDetails {...rest} prefix={prefix}>
+    <ICD.FieldDetails {...rest}>
       {lastPayload != null && read != null && read.format !== "json" && (
         <LastPayload
           state={lastPayload}
@@ -344,7 +268,6 @@ interface RecordDetailsProps {
   topic: string;
   path: deep.Path<ReadRecord>;
   format: ICD.FormatForm;
-  device: kafka.cluster.Cluster;
   /** Adds a field to the message of a record that reads one. */
   onAddField: () => void;
   /** Adds a message to the record, for values that its messages do not cover. */
@@ -365,7 +288,6 @@ const RecordDetails: FC<RecordDetailsProps> = ({
   topic,
   path,
   format,
-  device,
   onAddField,
   onAddMessage,
   onFormatChange,
@@ -427,12 +349,11 @@ const RecordDetails: FC<RecordDetailsProps> = ({
           />
         )}
         {reads.length === 1 && (
-          <MessageSections
-            topic={topic}
+          <ICD.MessageSections
             path={path}
             read={0}
+            sourceLabel="Kafka timestamp"
             format={format}
-            device={device}
           />
         )}
       </PForm.Sections>
@@ -814,7 +735,6 @@ const Records: FC<RecordsProps> = ({
         read={current.read}
         field={current.field}
         format={format}
-        device={device}
         lastPayload={lastPayload}
         scales={ICD.scalesOf(records)}
       />
@@ -823,13 +743,14 @@ const Records: FC<RecordsProps> = ({
     detailsPath = recordPath(topic, rec.key).messages[current.read];
     title = <ICD.MessageLabel path={recordPath(topic, rec.key)} read={current.read} />;
     details = (
-      <MessageDetails
+      <ICD.MessageDetails
         key={selected[0]}
-        topic={topic}
         path={recordPath(topic, rec.key)}
         read={current.read}
         format={format}
-        device={device}
+        sourceLabel="Kafka timestamp"
+        matchTitle="Values"
+        anyLabel="Any value"
         onAddField={() => addField(rec.key, current.read)}
       />
     );
@@ -850,7 +771,6 @@ const Records: FC<RecordsProps> = ({
           topic={topic}
           path={recordPath(topic, rec.key)}
           format={format}
-          device={device}
           onAddField={() => addField(rec.key, 0)}
           onAddMessage={() => addMessage(rec.key)}
           onFormatChange={(icdKey, message) => setMessage(rec.key, icdKey, message)}

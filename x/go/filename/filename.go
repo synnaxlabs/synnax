@@ -70,7 +70,7 @@ func Sanitize(name, extension string) (string, error) {
 	}
 	name = fit(unsafeChars.ReplaceAllString(name, "_"), budget)
 	// A leading dot hides the file on Unix-like systems, so it gets a prefix too.
-	if reservedNames.MatchString(name) || strings.HasPrefix(name, ".") {
+	if IsReserved(name) || strings.HasPrefix(name, ".") {
 		// Hold a byte back for the prefix so the whole name still fits.
 		name = "_" + fit(name, budget-1)
 	}
@@ -79,6 +79,10 @@ func Sanitize(name, extension string) (string, error) {
 	}
 	return name + extension, nil
 }
+
+// IsReserved reports whether name is a device name that Windows refuses to open a file
+// under, such as con or com1, in any case, bare or carrying an extension.
+func IsReserved(name string) bool { return reservedNames.MatchString(name) }
 
 // WithSuffix inserts suffix between name's base and extension, shortening the base
 // until the result fits the longest path element a filesystem takes. name must carry
