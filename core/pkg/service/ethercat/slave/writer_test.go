@@ -156,7 +156,7 @@ var _ = Describe("Writer", func() {
 				return lo.ToSlicePtr(es), err
 			},
 			FillHandles: svc.FillHandles,
-			Text:        func(name string) string { return string(m.Handle) + " " + name },
+			Text:        func(name string) string { return m.Handle + " " + name },
 		}
 	})
 
