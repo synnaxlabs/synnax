@@ -319,6 +319,16 @@ var _ = Describe("Update", func() {
 		Expect(h.installed()).To(Equal("0.61.0"))
 	})
 
+	It("Should keep no binary when it cannot show the wait", func(ctx SpecContext) {
+		// As above, no system can make this folder.
+		h.cfg.StateDir += strings.Repeat("e", 300)
+		Expect(from(ctx, true)).To(MatchError(
+			HavePrefix("failed to show the update in the management tool: "),
+		))
+		expectOld()
+		Expect(h.calls).To(BeEmpty())
+	})
+
 	Describe("A signed file", func() {
 		signed := func(ctx context.Context, check error) error {
 			GinkgoHelper()
@@ -472,17 +482,6 @@ var _ = Describe("Update", func() {
 				"Core 0.61.0 waits until nothing records. To end the wait, run " +
 					"`synnax update cancel`.\n",
 			))
-		})
-
-		It("Should keep no binary when it cannot show the wait", func(ctx SpecContext) {
-			Expect(updater.New(h.cfg).Cancel()).To(Succeed())
-			// As above, no system can make this folder.
-			h.cfg.StateDir += strings.Repeat("e", 300)
-			Expect(from(ctx, true)).To(MatchError(
-				HavePrefix("failed to show the update in the management tool: "),
-			))
-			expectOld()
-			Expect(h.calls).To(BeEmpty())
 		})
 
 		It("Should install when nothing records", func(ctx SpecContext) {
