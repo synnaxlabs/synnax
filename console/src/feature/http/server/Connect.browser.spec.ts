@@ -110,7 +110,7 @@ describe("HTTP.Server.useConnectModal", () => {
     await screen.findByText("Server trust");
     fireEvent.click(getSwitchInput("Client certificate"));
     fireEvent.click(await findDialogTriggerByText("Select a certificate"));
-    fireEvent.click(await screen.findByText("New certificate"));
+    fireEvent.click(await screen.findByText("Create certificate"));
     const input = await screen.findByLabelText("Certificate name");
     expect(input).toHaveProperty("value", "HTTP server client certificate");
   });

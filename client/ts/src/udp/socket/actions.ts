@@ -19,7 +19,7 @@ import {
   type HandlerResult,
   type Handlers,
 } from "@/udp/socket/actions.gen";
-import { type Socket, socketZ } from "@/udp/socket/types.gen";
+import type { Socket } from "@/udp/socket/types.gen";
 
 const documentZ = z.object({
   rack: rack.keyZ,
@@ -27,8 +27,6 @@ const documentZ = z.object({
   local: net.bindAddressZ,
   remote: zod.nullToUndefined(net.endpointZ),
   group: zod.nullToUndefined(z.string()),
-  reads: socketZ.shape.reads,
-  writes: socketZ.shape.writes,
   project: zod.nullToUndefined(z.string()),
 });
 

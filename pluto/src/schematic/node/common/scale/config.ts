@@ -10,6 +10,7 @@
 import type { schematic } from "@synnaxlabs/client";
 
 import { Color } from "@/color";
+import { Text } from "@/text";
 import type { Scale } from "@/vis/scale";
 
 /** Stored shape of a live scale indicator, shared by every symbol that renders one. */
@@ -21,6 +22,7 @@ export type VisConfig = Pick<
   | "bounds"
   | "levelColor"
   | "axisColor"
+  | "textStyle"
   | "textColor"
   | "units"
   | "stalenessTimeout"
@@ -28,7 +30,6 @@ export type VisConfig = Pick<
   | "precision"
   | "side"
   | "caretSide"
-  | "level"
   | "levelHidden"
   | "caretHidden"
   | "scaleHidden"
@@ -42,6 +43,7 @@ export const useVisProps = ({
   caretHidden,
   scaleHidden,
   bounds,
+  textStyle,
   textColor,
   units,
   stalenessTimeout,
@@ -49,23 +51,22 @@ export const useVisProps = ({
   precision,
   side,
   caretSide,
-  level,
 }: VisConfig): Omit<Scale.UseProps, "aetherKey" | "box"> & {
   showScale: boolean;
 } => {
   const resolve = Color.useResolve();
+  const look = Text.useLook(textStyle, textColor);
   return {
     bounds,
     color: resolve(levelColor),
     axisColor: resolve(axisColor),
-    textColor: resolve(textColor),
+    look,
     units,
     stalenessTimeout,
     notation,
     precision,
     side,
     caretSide,
-    level,
     showFill: !levelHidden,
     showCaret: !caretHidden,
     showScale: !scaleHidden,

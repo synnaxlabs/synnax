@@ -85,25 +85,6 @@ describe("pastEnd", () => {
   });
 });
 
-describe("isOpenBelow", () => {
-  it.each<[string, color.Band[], boolean]>([
-    ["an off-nominal band under a normal one", LOW, true],
-    ["only off-nominal bands", HIGH, false],
-    ["a normal band at the bottom", [band(0, "normal"), band(80)], false],
-    [
-      "a band with no color at the bottom",
-      [band(0, "plain"), band(20, "normal")],
-      false,
-    ],
-    ["no bands", [], false],
-  ])(
-    "should tell whether the lowest band has no low end with %s",
-    (_, bands, expected) => {
-      expect(bandStrip.isOpenBelow(bands)).toBe(expected);
-    },
-  );
-});
-
 describe("zones", () => {
   it("should cover each band up to the next", () => {
     const [low, high] = bandStrip.zones(HIGH);
