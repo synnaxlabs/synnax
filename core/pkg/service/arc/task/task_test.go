@@ -1473,6 +1473,20 @@ var _ = Describe("Task", func() {
 				ConfigureTask(ctx, svcTask, "cmd-1"))
 			Expect(t.Exec(ctx, task.Command{Type: "start", Key: "cmd-start"})).
 				To(Succeed())
+			// The first writer in the process reserves its segments in the log and does
+			// not wait for it, so faults could fail that entry and the first write with
+			// it. The log keeps its order, so a later durable entry proves the reserve.
+			after := createStored(ctx, "after_open")
+			durable := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				ControlSubject: testSubject,
+				Keys:           []channel.Key{after.Key()},
+				ArrivalTimed:   new(true),
+			}))
+			Expect(durable.Write(frame.NewUnary(
+				after.Key(),
+				telem.NewSeriesV[uint8](1),
+			))).To(BeTrue())
+			Expect(durable.Close()).To(Succeed())
 			faultyFS.SetOptions(faults(out)...)
 			DeferCleanup(func() { faultyFS.SetOptions() })
 			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
