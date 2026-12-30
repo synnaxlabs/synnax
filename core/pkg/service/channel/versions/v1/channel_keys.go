@@ -22,8 +22,7 @@ import (
 
 // ChannelKeys rewrites the text of an automation that a v0.62 Core stored, which could
 // give a chan parameter a channel by its key. It writes the path of the channel in
-// place
-// of the key.
+// place of the key.
 type ChannelKeys struct {
 	// Paths holds the path of each channel.
 	Paths map[Key]string
@@ -47,9 +46,8 @@ func (c ChannelKeys) RewriteAll(ctx context.Context, srcs []Source) ([]Result, e
 
 // Rewrite writes the path of the channel in place of each key that a call in a flow
 // gives a chan parameter. It also does so in a function, but only for a parameter that
-// the called function never uses: a v0.62 Core did not start a program that used one,
-// so
-// the new text would write to channels that the program never wrote. A key with no
+// the called function never uses. A v0.62 Core did not start a program that used one,
+// so the new text could write to channels that the program never wrote. A key with no
 // channel stays, and so does every key of a text that is not an automation or does not
 // parse.
 func (c ChannelKeys) Rewrite(ctx context.Context, src Source) (Result, error) {

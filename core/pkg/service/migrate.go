@@ -175,8 +175,7 @@ var arcTextMigration = migrate.New(
 // channelKeyMigration writes the path of a channel in place of its key in the text of
 // each automation (channelv1.ChannelKeys). It runs after newPathMigration, since a path
 // is the last name that the upgrade gives a channel, and before the migrations that
-// look
-// for the names of index channels in the texts.
+// look for the names of index channels in the texts.
 var channelKeyMigration = migrate.New(
 	"v63_arc_channel_keys",
 	func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
