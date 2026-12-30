@@ -168,8 +168,8 @@ TEST(ErrorTest, ParseErrorDescribesUnknownCode) {
 /// @brief it should name the channel, the status, and the reason for a bad status.
 TEST(ErrorTest, ChannelStatusBad) {
     EXPECT_EQ(
-        channel_status("valve", UA_STATUSCODE_BADNOTWRITABLE),
-        "valve returned BadNotWritable. The access level does not allow writing to the "
+        value_status("Channel valve", UA_STATUSCODE_BADNOTWRITABLE),
+        "Channel valve returned BadNotWritable. The access level does not allow writing to the "
         "Node."
     );
 }
@@ -178,8 +178,8 @@ TEST(ErrorTest, ChannelStatusBad) {
 /// status.
 TEST(ErrorTest, ChannelStatusUncertain) {
     EXPECT_EQ(
-        channel_status("pressure", UA_STATUSCODE_UNCERTAINLASTUSABLEVALUE),
-        "pressure returned UncertainLastUsableValue."
+        value_status("Channel pressure", UA_STATUSCODE_UNCERTAINLASTUSABLEVALUE),
+        "Channel pressure returned UncertainLastUsableValue."
     );
 }
 }

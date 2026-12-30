@@ -32,6 +32,8 @@ export { useFreeze } from "@/table/freeze";
 export * from "@/table/Icons";
 export * from "@/table/layout";
 export { Menu } from "@/table/menu";
+export { Merge } from "@/table/merge";
+export { useMergeCells, type UseMergeCellsReturn } from "@/table/mergeCells";
 export * from "@/table/queries";
 export { Scope } from "@/table/scope";
 export type { Sized } from "@/table/sizing";

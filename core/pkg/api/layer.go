@@ -32,6 +32,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/auth/oidc"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/session"
+	"github.com/synnaxlabs/synnax/pkg/api/auth/throttle"
 	"github.com/synnaxlabs/synnax/pkg/api/avatar"
 	"github.com/synnaxlabs/synnax/pkg/api/batch"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
@@ -1706,7 +1707,9 @@ func (l *Layer) BindTo(t Transport) {
 	bind.Retrieve(l.binder, t.StatusRetrieve, l.Status.Retrieve)
 	t.StatusDelete.BindHandler(bind.Write(l.binder, l.Status.Delete))
 	t.StatusDispatch.BindHandler(bind.Write(l.binder, l.Status.Dispatch))
-	t.StatusSetByKeyOrName.BindHandler(bind.Write(l.binder, l.Status.SetByKeyOrName))
+	t.StatusSetByKeyOrName.BindHandler(
+		bind.WriteRights(l.binder, l.Status.SetByKeyOrName),
+	)
 
 	// VIEW
 	bind.Create(l.binder, t.ViewCreate, l.View.Create, l.View.Replay())
@@ -1811,11 +1814,16 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	}); err != nil {
 		return nil, err
 	}
+	passwordThrottle, err := throttle.New()
+	if err != nil {
+		return nil, err
+	}
 	if l.Session, err = session.NewService(session.ServiceConfig{
 		DB:       cfg.Distribution.DB,
 		Auth:     cfg.Service.Auth,
 		Password: cfg.Service.Password,
 		User:     cfg.Service.User,
+		Throttle: passwordThrottle,
 	}); err != nil {
 		return nil, err
 	}
@@ -1832,6 +1840,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Password:     cfg.Service.Password,
 		User:         cfg.Service.User,
 		RBAC:         cfg.Service.RBAC,
+		Throttle:     passwordThrottle,
 		RootUsername: cfg.RootUsername,
 	}); err != nil {
 		return nil, err

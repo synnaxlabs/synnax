@@ -511,13 +511,14 @@ Use a channel with a number type, or select **No scale** for the input.
 <Problem.Item message={"... saves its raw readings, but has no channel for them"}>
 <Problem.Cause>
 
-The `raw` of the input has no `channel`. The Core makes the channel when you deploy the
-task in the Console or call `configure` in code.
+The `raw` of the input has no `channel`.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Set `channel` to the key of a `float64` channel, or leave out `raw`.
+Deploy the task in the Console, or call `configure` in code. The Core then makes the
+channel. You can also set `channel` to the key of a `float64` channel, or leave out
+`raw`.
 
 </Problem.Fix>
 </Problem.Item>

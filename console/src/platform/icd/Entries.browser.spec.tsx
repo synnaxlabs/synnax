@@ -12,7 +12,7 @@ import {
   createTestClient,
   createTestClientWithRole,
 } from "@synnaxlabs/client/testutil";
-import { DataType, uuid } from "@synnaxlabs/x";
+import { DataType, deep, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -32,6 +32,7 @@ import {
   awaitEditableForm,
   clickListButton,
   findDetailsPane,
+  planChannelNames,
   renderTaskFormTab,
 } from "@/platform/task/testutil";
 import { findDialogTriggerByText } from "@/testutil";
@@ -613,26 +614,43 @@ describe("ICD.Entries", () => {
     expect(within(details).queryByRole("button", { name: "Add entry" })).toBeNull();
   });
 
-  it("should preview a channel name with the device and the position of each entry", async () => {
+  /** Gives the form the planned channel name of the first field of each entry. */
+  const planNames = (
+    key: task.Key,
+    entries: bus.ReadEntry[],
+    names: string[],
+  ): void => {
+    const { config } = deep.path<Task.Values<typeof schemas>>();
+    planChannelNames(
+      client,
+      entries.map((entry, i) => [
+        config.entries[entry.key].messages[0].bindings[0].channel,
+        names[i],
+      ]),
+      { key, config: { entries } },
+    );
+  };
+
+  it("should show the planned channel name of each entry", async () => {
     const pressure = icd.textPayloadZ.parse({
       format: "text",
       fields: [
         icd.delimitedTextFieldZ.parse({ name: "pressure", encoding: "delimited" }),
       ],
     });
-    const { device } = await renderEntries({
-      entries: [
-        await createEntry(client, TEMPERATURE),
-        await createEntry(client, pressure),
-      ],
-    });
+    const entries = [
+      await createEntry(client, TEMPERATURE),
+      await createEntry(client, pressure),
+    ];
+    const { key } = await renderEntries({ entries });
+    planNames(key, entries, ["port_1_temperature", "port_2_pressure"]);
     fireEvent.click(await screen.findByRole("treeitem", { name: /^temperature/ }));
-    await screen.findByDisplayValue(`${device}_1_temperature`);
+    await screen.findByDisplayValue("port_1_temperature");
     fireEvent.click(await screen.findByRole("treeitem", { name: /^pressure/ }));
-    await screen.findByDisplayValue(`${device}_2_pressure`);
+    await screen.findByDisplayValue("port_2_pressure");
   });
 
-  it("should preview the channel name of a time field that a message reads alone", async () => {
+  it("should show the planned channel name of a time field that a message reads alone", async () => {
     const time = icd.jsonFieldZ.parse({
       key: uuid.create(),
       name: "time",
@@ -643,10 +661,11 @@ describe("ICD.Entries", () => {
     const payload = icd.jsonPayloadZ.parse({ format: "json", fields: [time] });
     const entry = await createEntry(client, payload);
     entry.messages[0].time = time.key;
-    const { device } = await renderEntries({ entries: [entry] });
+    const { key } = await renderEntries({ entries: [entry] });
+    planNames(key, [entry], ["port_1_time"]);
     const { name } = await client.icds.retrieve(entry.icd);
     fireEvent.click(await screen.findByRole("treeitem", { name: new RegExp(name) }));
-    await screen.findByDisplayValue(`${device}_1_time`);
+    await screen.findByDisplayValue("port_1_time");
   });
 
   describe("requests", () => {

@@ -1513,7 +1513,7 @@ describe("Auth login", () => {
           expect.objectContaining({
             message: "Failed to save session",
             description: expect.stringMatching(
-              /^Your username and password work now\. Log in with them\. /,
+              /^Your username and password work now\. Log in with them\. .*[^.]\.$/,
             ),
           }),
         ),

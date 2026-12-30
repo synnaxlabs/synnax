@@ -174,6 +174,19 @@ the Core holds. There are no rules for its characters and no forced change, as
 [NIST SP 800-63B](https://pages.nist.gov/800-63-4/sp800-63b.html) says. An older
 password that breaks these rules still logs in.
 
+**Failed logins.** The Core checks every password proof and slows down the answer to a
+wrong one. It counts failures by username, and by address (an IPv4 address or an IPv6
+`/64` network). After 3 failures of a username or 20 of an address, the next answers
+wait 1, 2, and then 4 seconds. A correct password clears the count of its username. The
+count is the same for a username that does not exist.
+
+Each check first takes a place: one of 4 for its username and address, and one of 16 for
+its address. A wrong password keeps its places until its delay ends, also when the
+client drops the request, so a client gains nothing when it does not wait. A correct one
+frees them at once. A check that finds no free place waits up to 1.5 seconds, and then
+runs without one, so nobody can lock a person out. API keys, session tokens, and
+provider logins use no places and have no delay.
+
 **API keys.** A key is `syk_`, the record key, and 32 random bytes. The Core finds the
 record by its key and compares the hash. The key is shown once and acts as its subject
 with no permissions of its own. A subject creates its own keys. A key for a rack takes
@@ -583,7 +596,6 @@ The config file the Core writes for the embedded Driver changes the same way.
 - Authentication between Core nodes.
 - Smart cards without a provider, SAML, and LDAP.
 - Second factors.
-- A limit on failed logins.
 - A Console screen lock after a person is inactive.
 - FIPS mode beyond password hashing, which RFC 0133 covers.
 

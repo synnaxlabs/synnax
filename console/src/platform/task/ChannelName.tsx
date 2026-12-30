@@ -19,6 +19,7 @@ import type { ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
 import { Impact } from "@/platform/impact";
+import { usePlannedChannelName } from "@/platform/task/channelSlots";
 import {
   type Anchor,
   type Deploy,
@@ -37,17 +38,11 @@ export interface ChannelNameProps extends optional.Optional<
   "level"
 > {
   channel: channel.Key;
-  /** The name deploying the task gives the channel; shown while the form has none. */
-  defaultName?: string;
+  /** Holds the key of the channel. The Core names a new channel by its path. */
+  path: deep.Target<channel.Key>;
   /**
-   * Ends the name in the form when shown, as deploying the task ends it. A rename
-   * stores the name without it.
-   */
-  suffix?: string;
-  /**
-   * Holds the name deploying the task gives the channel, shown until the channel
-   * resolves. Without it, a channel of 0 shows the default name, read only. One of the
-   * two is required while the channel is 0.
+   * Holds the name that the user gives the channel, shown until the channel resolves.
+   * Without it, or while it is empty, the name is the one that the Core plans.
    */
   namePath?: deep.Target<string | undefined>;
   /** Leads the name. A new or missing channel shows its state icon in its place. */
@@ -57,10 +52,11 @@ export interface ChannelNameProps extends optional.Optional<
 }
 
 const NO_CHANNEL = "No channel";
+const NEW_CHANNEL = "New channel";
 
 interface NameProps extends Omit<
   ChannelNameProps,
-  "channel" | "defaultName" | "namePath" | "icon" | "skipped"
+  "channel" | "path" | "namePath" | "icon" | "skipped"
 > {
   name: string;
   /**
@@ -86,31 +82,44 @@ const Name = ({ name, onRename, className, ...rest }: NameProps) => {
   );
 };
 
-interface StoredProps extends Omit<NameProps, "name" | "onRename"> {
-  namePath: deep.Target<string | undefined>;
-  defaultName?: string;
+interface UnresolvedProps extends Omit<NameProps, "name" | "onRename"> {
+  path: deep.Target<channel.Key>;
+  namePath?: deep.Target<string | undefined>;
+  /** Shows, dim, while the channel has no name. */
+  unnamed: string;
 }
 
-/** The name the form carries for a channel whose record isn't in hand. */
-const Stored = ({ namePath, defaultName = NO_CHANNEL, ...rest }: StoredProps) => {
+interface TypedProps extends Omit<NameProps, "name" | "onRename"> {
+  namePath: deep.Target<string | undefined>;
+  planned?: string;
+  unnamed: string;
+}
+
+/** The name that the form carries, or else the planned one. A rename stores it. */
+const Typed = ({ namePath, planned, unnamed, ...rest }: TypedProps) => {
   // Use optional values here because for some reason, the namePath is not always
   // populated.
   const field = Form.useField(namePath, { optional: true });
-  const name = primitive.isNonZero(field?.value) ? field.value : defaultName;
-  return <Name {...rest} name={name} onRename={field?.onChange} />;
+  const name = primitive.isNonZero(field?.value) ? field.value : planned;
+  return (
+    <Name
+      {...rest}
+      {...(name == null && UNNAMED)}
+      name={name ?? unnamed}
+      onRename={field?.onChange}
+    />
+  );
 };
 
-interface UnresolvedProps extends Omit<StoredProps, "namePath" | "defaultName"> {
-  namePath?: deep.Target<string | undefined>;
-  defaultName: string;
-}
+const UNNAMED = { color: 8 } as const;
 
-const Unresolved = ({ namePath, defaultName, ...rest }: UnresolvedProps) =>
-  namePath == null ? (
-    <Name {...rest} name={defaultName} />
-  ) : (
-    <Stored {...rest} namePath={namePath} defaultName={defaultName} />
-  );
+/** The name of a channel whose record isn't in hand. */
+const Unresolved = ({ path, namePath, unnamed, ...rest }: UnresolvedProps) => {
+  const planned = usePlannedChannelName(path);
+  if (namePath != null)
+    return <Typed {...rest} namePath={namePath} planned={planned} unnamed={unnamed} />;
+  return <Name {...rest} {...(planned == null && UNNAMED)} name={planned ?? unnamed} />;
+};
 
 // A plain function, not a component, so a wrapping tooltip's handlers reach the DOM.
 const lead = (icon: ReactElement | undefined, name: Anchor): Anchor =>
@@ -129,8 +138,8 @@ interface ResolvedProps extends Omit<ChannelNameProps, "skipped"> {
 
 const Resolved = ({
   channel,
+  path,
   namePath,
-  defaultName = NO_CHANNEL,
   icon,
   deploy,
   ...rest
@@ -146,7 +155,7 @@ const Resolved = ({
       : undefined;
     return lead(icon, <Name {...rest} name={result.data} onRename={handleRename} />);
   }
-  const unresolved = { ...rest, namePath, defaultName };
+  const unresolved = { ...rest, path, namePath, unnamed: NO_CHANNEL };
   if (isMissing(result))
     return (
       <Message
@@ -170,49 +179,35 @@ const Resolved = ({
   );
 };
 
-interface UnboundProps extends StoredProps {
+interface UnboundProps extends Omit<UnresolvedProps, "unnamed"> {
   icon?: ReactElement;
   skipped: boolean;
 }
 
-const Unbound = ({ namePath, defaultName, icon, skipped, ...rest }: UnboundProps) => {
-  const field = Form.useFieldState(namePath, { optional: true });
-  Form.useStatusDisplay(namePath);
-  const stored = field?.value;
-  if (field?.status.variant === "error")
-    return (
-      <Message
-        variant="error"
-        message={strings.startSentence(field.status.message)}
-        description="Rename the channel, then deploy the task."
-      >
-        {lead(
-          icon,
-          <Stored
-            {...rest}
-            namePath={namePath}
-            defaultName={defaultName}
-            status="error"
-          />,
-        )}
-      </Message>
-    );
-  if (defaultName == null && !primitive.isNonZero(stored))
-    return (
-      <Message
-        variant="info"
-        message={NO_CHANNEL}
-        description={
-          skipped ? SKIPPED_DESCRIPTION : "Deploying the task creates and names it."
-        }
-      >
-        {lead(icon, <Stored {...rest} namePath={namePath} color={8} />)}
-      </Message>
-    );
+/** The name of a channel that deploying creates, or skips. */
+const Unbound = ({ icon, skipped, ...rest }: UnboundProps) => (
+  <Pending icon={icon} skipped={skipped}>
+    <Unresolved {...rest} unnamed={NEW_CHANNEL} />
+  </Pending>
+);
+
+interface NamedProps extends UnboundProps {
+  namePath: deep.Target<string | undefined>;
+}
+
+const Named = ({ icon, skipped, ...rest }: NamedProps) => {
+  const field = Form.useFieldState(rest.namePath, { optional: true });
+  Form.useStatusDisplay(rest.namePath);
+  if (field?.status.variant !== "error")
+    return <Unbound {...rest} icon={icon} skipped={skipped} />;
   return (
-    <Pending icon={icon} skipped={skipped}>
-      <Stored {...rest} namePath={namePath} defaultName={defaultName} />
-    </Pending>
+    <Message
+      variant="error"
+      message={strings.startSentence(field.status.message)}
+      description="Rename the channel, then deploy the task."
+    >
+      {lead(icon, <Unresolved {...rest} unnamed={NEW_CHANNEL} status="error" />)}
+    </Message>
   );
 };
 
@@ -237,23 +232,18 @@ const Pending = ({ icon, skipped, children }: PendingProps) =>
 export const ChannelName = ({
   channel,
   namePath,
-  defaultName,
-  icon,
   skipped = false,
   ...rest
 }: ChannelNameProps): ReactElement => {
-  const named = { ...rest, namePath, defaultName, icon };
   if (channel !== 0)
     return (
-      <Resolved {...named} channel={channel} deploy={skipped ? "skips" : "creates"} />
+      <Resolved
+        {...rest}
+        namePath={namePath}
+        channel={channel}
+        deploy={skipped ? "skips" : "creates"}
+      />
     );
-  if (namePath != null)
-    return <Unbound {...named} namePath={namePath} skipped={skipped} />;
-  if (defaultName == null)
-    throw new Error("ChannelName needs a namePath or a defaultName for channel 0");
-  return (
-    <Pending icon={icon} skipped={skipped}>
-      <Name {...rest} name={defaultName} />
-    </Pending>
-  );
+  if (namePath == null) return <Unbound {...rest} skipped={skipped} />;
+  return <Named {...rest} namePath={namePath} skipped={skipped} />;
 };

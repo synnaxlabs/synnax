@@ -40,13 +40,15 @@ import { useFreeze } from "@/table/freeze";
 import { Frozen } from "@/table/frozen";
 import { HoverReason } from "@/table/HoverReason";
 import { Indicator } from "@/table/indicator";
-import { coverageOf, findCellPosition } from "@/table/layout";
+import { coverageOf, findCellPosition, type RowLayout } from "@/table/layout";
 import { Menu } from "@/table/menu";
+import { Merge } from "@/table/merge";
 import { Move } from "@/table/move";
 import {
   useColumns,
   useFormats,
   useGridlines,
+  useRead,
   useRedo,
   useRows,
   useUndo,
@@ -67,6 +69,7 @@ const useSizes = (rows: Sized[], columns: Sized[]): Sizes => {
   const y = useSizesOf(rows);
   return { x, y };
 };
+const useKeysOf = (items: Sized[]): string[] => items.map(({ key }) => key);
 
 interface EditTextHandlerProps extends Pick<Shortcut.HandlerProps, "onRun"> {
   selected: string[];
@@ -79,6 +82,12 @@ const EditTextHandler = ({
 }: EditTextHandlerProps): ReactElement | null => {
   if (!useCanEditText(selected)) return null;
   return <Shortcut.Handler command={EDIT_TEXT_COMMAND} onRun={onRun} />;
+};
+
+const presentIn = (rows: RowLayout[], keys: string[]): string[] => {
+  if (keys.length === 0) return keys;
+  const present = new Set(rows.flatMap(({ cells }) => cells));
+  return keys.filter((key) => present.has(key));
 };
 
 export interface TableProps
@@ -149,12 +158,15 @@ export const Table = ({
   const rows = useRows();
   const columns = useColumns();
   const formats = useFormats();
+  const merges = Merge.use();
+  const getCurrent = useRead();
   const gridlines = useGridlines();
   const { base, border } = Theming.use().sizes;
   const { undo } = useUndo();
   const { redo } = useRedo();
   const inset = showIndicators ? Indicator.SIZE : 0;
   const sizes = useSizes(rows, columns);
+  const columnKeys = useKeysOf(columns);
   const total = totalOf(sizes);
   const {
     path,
@@ -180,13 +192,13 @@ export const Table = ({
   const frozen = Frozen.use({ sizes, count: frozenCount, view, inset });
   // The caller can still hold cells that are gone. An undo brings them back selected,
   // unless the person clears the selection first.
-  const present = new Set(rows.flatMap(({ cells }) => cells));
-  const selected = given.filter((key) => present.has(key));
+  const selected = presentIn(rows, given);
   const { touched, whole } = coverageOf(rows, selected);
 
   const tableElRef = useRef<HTMLTableElement>(null);
   const selection = useSelect({
     rows,
+    merges,
     columns,
     inset,
     frozen,
@@ -224,6 +236,7 @@ export const Table = ({
   });
   const drop = Drop.use({
     rows,
+    merges,
     selected,
     enabled: editable,
     onSelect: selection.select,
@@ -241,7 +254,10 @@ export const Table = ({
     confirmLosses,
     chooseList,
     onPaste: (overwritten) => {
-      if (overwritten.length > 0) selection.select(overwritten);
+      // Read after the paste, which can split a merged cell.
+      const current = getCurrent();
+      if (overwritten.length > 0 && current != null)
+        selection.select(Merge.allOf(Merge.mergesOf(current), overwritten));
     },
     onCut: editable ? erase : undefined,
     container: tableElRef,
@@ -250,11 +266,15 @@ export const Table = ({
   const drawn = useDrawn({
     sizes,
     formats,
+    columns: columnKeys,
+    merges,
     frozen,
     count: frozenCount,
     view,
     inset,
     scrolled,
+    scroll,
+    offset,
     gridlines: gridlines === "always" || (gridlines === "editing" && editable),
     indicators: showIndicators,
     radius: border.radius.small * base,
@@ -270,7 +290,7 @@ export const Table = ({
     : outline;
   // The canvas does not slide, so what the cells that a move displaces draw on it hides
   // until the move ends.
-  const hidden = Move.displaced(rows, movedRows?.shifts, movedColumns?.shifts);
+  const hidden = Move.displaced(rows, merges, movedRows?.shifts, movedColumns?.shifts);
   useShown({ send, hidden, frozen: drawn.frozen.size });
   const previewAt = { offset, inset, frozen, scroll };
   // Not a transform, which a sticky element does not count.
@@ -316,7 +336,10 @@ export const Table = ({
 
   const tableHasFocus = (): boolean =>
     tableElRef.current?.contains(document.activeElement) === true;
-  const editText = (): void => Text.edit(Cell.textID(selected[0]), tableElRef.current);
+  const editText = (): void => {
+    const [cell] = Merge.shownOf(merges, selected);
+    Text.edit(Cell.textID(cell), tableElRef.current);
+  };
 
   // A method call would make the whole move object, new on each render, a dependency.
   const { consumeMoved: consumeRowMoved } = moves.rows;
@@ -453,6 +476,7 @@ export const Table = ({
                             colShifts={movedColumns?.shifts}
                             top={tops?.[rowIndex]}
                             lefts={lefts}
+                            merged={drawn.merged[rowIndex]}
                           />
                         ))}
                       </Selection.Context>

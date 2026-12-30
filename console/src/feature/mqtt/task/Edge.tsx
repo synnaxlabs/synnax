@@ -42,7 +42,7 @@ const Properties = () => (
     <Broker.Select />
     <SparkplugNodeFields path={root.config} />
     <Flex.Box x grow>
-      <PForm.NumericField
+      <Task.Fields.Numeric
         path={root.config.authority}
         label="Authority"
         helpText="The control authority of the writes that commands make"
@@ -72,7 +72,6 @@ const TagListItem = (props: Task.ChannelListItemProps) => {
   const { set } = PForm.useContext();
   const commandName = deriveCommandChannelName(tag);
   const commandPath = deep.variant(path.command, "type", "channel").channel;
-  const plannedCommand = Task.usePlannedChannelName(commandPath, commandName);
   const handleCommandPick = (key: channel.Key) =>
     set(
       path.command,
@@ -130,12 +129,12 @@ const TagListItem = (props: Task.ChannelListItemProps) => {
           <>
             <Task.ChannelName
               channel={command.type === "channel" ? command.channel : 0}
+              path={commandPath}
               namePath={
                 command.type === "create"
                   ? deep.variant(path.command, "type", "create").name
                   : undefined
               }
-              defaultName={plannedCommand}
               skipped={tag.disabled}
               id={Task.getChannelNameID(itemKey, "cmd")}
             />

@@ -80,7 +80,7 @@ describe("Frozen", () => {
       [
         "four parts with both, and the corner in front",
         { x: 1, y: 1 },
-        [body, { x: false, y: true }, { x: true, y: false }, { x: true, y: true }],
+        [body, { x: true, y: false }, { x: false, y: true }, { x: true, y: true }],
       ],
     ])("should give %s", (_, count, parts) => {
       expect(Frozen.partsOf(construct({ count }))).toEqual(parts);

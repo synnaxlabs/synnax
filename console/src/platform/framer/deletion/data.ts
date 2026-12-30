@@ -30,6 +30,19 @@ export interface Source {
 
 const LIVE = TimeSpan.seconds(15);
 
+const MIN_PAUSE = TimeSpan.seconds(10);
+const MAX_PAUSE = TimeSpan.minutes(1);
+
+/**
+ * Keeps the reads to about 1 % of the time, because an answer for many thousands of
+ * channels costs the Core much more.
+ */
+export const pauseAfter: SavedData.Pause = (took) => {
+  const pause = took.mult(100);
+  if (pause.lessThan(MIN_PAUSE)) return MIN_PAUSE;
+  return pause.greaterThan(MAX_PAUSE) ? MAX_PAUSE : pause;
+};
+
 export const loadSource = async (
   client: Synnax,
   channels: channel.Key[],

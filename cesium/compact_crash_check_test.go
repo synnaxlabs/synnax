@@ -12,7 +12,6 @@ package cesium_test
 import (
 	"context"
 	"fmt"
-	"os"
 	"slices"
 	"sync"
 	"time"
@@ -20,7 +19,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	. "github.com/synnaxlabs/x/testutil"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
@@ -82,76 +81,12 @@ func (im *rewriteImages) take() {
 	)
 }
 
-type rewriteFS struct {
-	xfs.FS
-	im *rewriteImages
-}
-
-func (f *rewriteFS) Open(name string, flag int) (xfs.File, error) {
-	h, err := f.FS.Open(name, flag)
-	if flag&os.O_CREATE != 0 {
-		f.im.take()
-	}
-	if err != nil {
-		return h, err
-	}
-	return &rewriteFile{File: h, im: f.im}, nil
-}
-
-func (f *rewriteFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil {
-		return sub, err
-	}
-	f.im.take()
-	return &rewriteFS{FS: sub, im: f.im}, nil
-}
-
-func (f *rewriteFS) Remove(name string) error {
-	err := f.FS.Remove(name)
-	f.im.take()
-	return err
-}
-
-func (f *rewriteFS) Rename(oldPath, newPath string) error {
-	err := f.FS.Rename(oldPath, newPath)
-	f.im.take()
-	return err
-}
-
-func (f *rewriteFS) SyncDir(name string) error {
-	err := f.FS.SyncDir(name)
-	f.im.take()
-	return err
-}
-
-type rewriteFile struct {
-	xfs.File
-	im *rewriteImages
-}
-
-func (f *rewriteFile) Write(p []byte) (int, error) {
-	n, err := f.File.Write(p)
-	f.im.take()
-	return n, err
-}
-
-func (f *rewriteFile) WriteAt(p []byte, off int64) (int, error) {
-	n, err := f.File.WriteAt(p, off)
-	f.im.take()
-	return n, err
-}
-
-func (f *rewriteFile) Truncate(size int64) error {
-	err := f.File.Truncate(size)
-	f.im.take()
-	return err
-}
-
-func (f *rewriteFile) Sync() error {
-	err := f.File.Sync()
-	f.im.take()
-	return err
+// watch returns a file system over the disk that takes an image after each change.
+func (im *rewriteImages) watch() *fstestutil.Interceptor {
+	GinkgoHelper()
+	calls := fstestutil.Intercept(im.disk)
+	calls.After(fstestutil.Changes, im.take)
+	return calls
 }
 
 // check opens each image, and expects it to hold one of its wants, also once every
@@ -198,7 +133,7 @@ var _ = Describe("Check: a crash at each disk call of a rewrite", func() {
 		im := &rewriteImages{disk: disk}
 		w := &waitDB{
 			disk:  disk,
-			fs:    &rewriteFS{FS: disk, im: im},
+			fs:    im.watch(),
 			clock: timetestutil.NewClock(time.Unix(1_000_000, 0)),
 			rate:  unpaced,
 		}

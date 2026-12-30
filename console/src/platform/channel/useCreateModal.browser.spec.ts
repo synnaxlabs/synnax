@@ -12,6 +12,7 @@ import {
   DataType,
   group,
   NotFoundError,
+  type project,
   type Synnax,
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
@@ -32,6 +33,7 @@ import {
   type ModalOpenerHandle,
   renderModalOpener,
 } from "@/platform/modals/testutil";
+import { createActiveState } from "@/platform/project/testutil";
 import {
   CaptureStatuses,
   createTestClientWithGrants,
@@ -46,6 +48,8 @@ interface OpenModalOptions {
   client?: Synnax;
   analytics?: Analytics.Sink;
   params?: Channel.CreateParams;
+  /** The project that is open. Defaults to none. */
+  open?: project.Project;
   /** Receives the status notifications on each change. */
   onStatuses?: (statuses: Status.NotificationSpec[]) => void;
 }
@@ -54,6 +58,7 @@ const openModal = async ({
   client: modalClient = client,
   analytics,
   params,
+  open,
   onStatuses,
 }: OpenModalOptions = {}): Promise<ModalOpenerHandle<void>> => {
   const handle = await renderModalOpener(
@@ -62,6 +67,7 @@ const openModal = async ({
     {
       client: modalClient,
       analytics,
+      preloadedState: open == null ? undefined : { project: createActiveState(open) },
       extra:
         onStatuses == null ? undefined : createElement(CaptureStatuses, { onStatuses }),
     },
@@ -239,6 +245,71 @@ describe("useCreateModal", () => {
       await userEvent.keyboard("{ArrowDown}{Enter}");
       await waitFor(() => expect(data.getAttribute("aria-pressed")).toBe("true"));
       expect(getKind("Virtual").getAttribute("aria-pressed")).toBe("false");
+    });
+  });
+
+  describe("projects", () => {
+    const createOpen = async (): Promise<project.Project> =>
+      await client.projects.create({ name: uniqueName("open") });
+
+    const retrieve = async (name: string) =>
+      await client.channels.retrieve({ where: { name: { eq: name } } });
+
+    it("should create each channel at the top of the open project when create more is enabled", async () => {
+      const open = await createOpen();
+      await openModal({ open });
+      fireEvent.click(getSwitch("Create more"));
+      for (const name of [uniqueName("first"), uniqueName("second")]) {
+        setName(name);
+        selectKind("Virtual");
+        await clickCreate();
+        await waitFor(async () => {
+          const [ch] = await retrieve(name);
+          expect(ch.project).toBe(open.key);
+          expect(ch.group).toBeUndefined();
+        });
+        await waitFor(() =>
+          expect(screen.getByPlaceholderText("Channel name")).toHaveValue(""),
+        );
+      }
+    });
+
+    it("should create a Global channel in a Global folder while a project is open", async () => {
+      const folder = await client.groups.create({
+        name: uniqueName("folder"),
+        scope: "channel",
+      });
+      await openModal({ open: await createOpen(), params: { group: folder.key } });
+      const name = uniqueName("global");
+      setName(name);
+      selectKind("Virtual");
+      await clickCreate();
+      await waitFor(async () => {
+        const [ch] = await retrieve(name);
+        expect(ch.group).toBe(folder.key);
+        expect(ch.project).toBeUndefined();
+      });
+    });
+
+    it("should create a folder of the select in the open project", async () => {
+      const open = await createOpen();
+      await openModal({ open });
+      const folder = uniqueName("folder");
+      fireEvent.click(screen.getByRole("button", { name: /^Folder / }));
+      fireEvent.change(await screen.findByPlaceholderText("Search folders..."), {
+        target: { value: folder },
+      });
+      fireEvent.click(await screen.findByText(`Create folder "${folder}"`));
+      await screen.findByRole("button", { name: `Folder ${folder}` });
+      const name = uniqueName("nested");
+      setName(name);
+      selectKind("Virtual");
+      await clickCreate();
+      await waitFor(async () => {
+        const [ch] = await retrieve(name);
+        expect(ch.project).toBe(open.key);
+        expect(ch.group).toBeDefined();
+      });
     });
   });
 
