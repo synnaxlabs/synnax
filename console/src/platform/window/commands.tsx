@@ -46,6 +46,7 @@ const useIsTauri = (): boolean => Session.Runtime.ENGINE === "tauri";
 const CloseCommand = Command.create({
   key: "window_close",
   name: "Close window",
+  aliases: ["exit", "quit"],
   icon: <Icon.Close />,
   useOnSelect: useClose,
   useOnKey: useHoldToClose,
