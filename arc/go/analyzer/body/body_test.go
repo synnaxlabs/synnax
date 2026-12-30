@@ -826,11 +826,6 @@ var _ = Describe("Sequence Analyzer", func() {
 				"sequence my_seq { 1 -> abort_btn }",
 				"sequence { 1 -> abort_btn }",
 			),
-			Entry(
-				"name on the line before the body",
-				"stage my_stage\n{ 1 -> abort_btn }",
-				"stage { 1 -> abort_btn }",
-			),
 		)
 	})
 

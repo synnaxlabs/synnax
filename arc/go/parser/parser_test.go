@@ -2478,7 +2478,7 @@ stage hold() { }`)
 				prog := mustParseProgram(`
 sequence seq() {
     stage hold {
-        condition1 => next,
+        condition1 => next
         condition2 => next
     }
 }`)
@@ -2518,8 +2518,8 @@ sequence seq() {
 				prog := mustParseProgram(`
 sequence seq() {
     stage test {
-        condition1 => next,
-        condition2 => target,
+        condition1 => next
+        condition2 => target
         pressure > target => next
     }
 }`)
@@ -2542,11 +2542,11 @@ sequence seq() {
 				prog := mustParseProgram(`
 sequence main() {
     stage precheck {
-        sensor_ok => next,
+        sensor_ok => next
         abort_btn => abort
     }
     stage pressurize {
-        pressure > target => next,
+        pressure > target => next
         timeout => abort
     }
     stage complete { }
@@ -2564,11 +2564,11 @@ sequence main() {
 			})
 		})
 
-		Context("Optional Commas In Stage Bodies", func() {
+		Context("Commas In v0.62 Stage Bodies", func() {
 			DescribeTable(
 				"Should parse stage bodies with any mix of comma / newline separators",
 				func(code string, expectedItems int) {
-					prog := mustParseProgram(code)
+					prog := MustSucceed(parser.Parse(code, freeLines))
 					seq := prog.TopLevelItem(0).SequenceDeclaration()
 					stages := allStageDecls(seq)
 					Expect(stages).To(HaveLen(1))
@@ -2629,11 +2629,11 @@ sequence seq() {
 			)
 		})
 
-		Context("Optional Commas In Stageless Sequence Bodies", func() {
+		Context("Commas In v0.62 Stageless Sequence Bodies", func() {
 			DescribeTable(
 				"Should parse stageless sequence bodies with any mix of separators",
 				func(code string, expectedItems int) {
-					prog := mustParseProgram(code)
+					prog := MustSucceed(parser.Parse(code, freeLines))
 					seq := prog.TopLevelItem(0).SequenceDeclaration()
 					Expect(seq.Body().AllBodyItem()).To(HaveLen(expectedItems))
 				},

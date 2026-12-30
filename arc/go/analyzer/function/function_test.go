@@ -322,7 +322,7 @@ var _ = Describe("Function Analyzer", func() {
 			It("should collect multiple outputs in order", func(bCtx SpecContext) {
 				ctx := analyzeExpectSuccess(
 					bCtx,
-					`func foo() (a i32, b f64) { a = 0 b = 0.0 }`,
+					"func foo() (a i32, b f64) {\na = 0\nb = 0.0\n}",
 					nil,
 				)
 				fn := ctx.Scope.Children()[0]
@@ -356,7 +356,7 @@ var _ = Describe("Function Analyzer", func() {
 		)
 		Describe("error conditions", func() {
 			It("should fail on duplicate function names", func(bCtx SpecContext) {
-				ctx := analyzeProgram(bCtx, `func foo() {} func foo() {}`, nil)
+				ctx := analyzeProgram(bCtx, "func foo() {}\nfunc foo() {}", nil)
 				Expect(*ctx.Diagnostics).To(HaveLen(1))
 				Expect(
 					(*ctx.Diagnostics)[0].Message,
@@ -365,7 +365,7 @@ var _ = Describe("Function Analyzer", func() {
 			It("should add functions to root scope", func(bCtx SpecContext) {
 				ctx := analyzeExpectSuccess(
 					bCtx,
-					`func outer() { } func inner() { }`,
+					"func outer() { }\nfunc inner() { }",
 					nil,
 				)
 				Expect(ctx.Scope.Children()).To(HaveLen(2))
@@ -576,8 +576,7 @@ var _ = Describe("Function Analyzer", func() {
 			Entry(
 				"missing return in deeply nested branch",
 				`func dog() f64 {
-					if (5 > 3) { return 2.3 }
-					else {
+					if (5 > 3) { return 2.3 } else {
 						if (12 > 14) {
 							if (5 < 7) { return 7 }
 						} else { return 5 }
@@ -719,8 +718,7 @@ var _ = Describe("Function Analyzer", func() {
 				func(bCtx SpecContext) {
 					analyzeExpectSuccess(bCtx, `
 					func dog() f64 {
-						if (5 > 3) { return 2.3 }
-						else { return 1.0 }
+						if (5 > 3) { return 2.3 } else { return 1.0 }
 					}
 				`, nil)
 				},
@@ -731,9 +729,7 @@ var _ = Describe("Function Analyzer", func() {
 				func(bCtx SpecContext) {
 					analyzeExpectSuccess(bCtx, `
 					func dog() f64 {
-						if (5 > 3) { return 2.3 }
-						else if (12 > 14) { return 7.0 }
-						else { return 5.0 }
+						if (5 > 3) { return 2.3 } else if (12 > 14) { return 7.0 } else { return 5.0 }
 					}
 				`, nil)
 				},
@@ -1351,7 +1347,7 @@ var _ = Describe("Function Analyzer", func() {
 				`func f() i64 { if 1 > 0 { if 2 > 0 { return 1 } else { return 2 } } else { return 3 } }`,
 			),
 			Entry("return after non-returning statement",
-				`func f() i64 { x := 1 return x }`),
+				"func f() i64 {\nx := 1\nreturn x\n}"),
 		)
 		DescribeTable("should reject a function when some paths do not return",
 			func(bCtx SpecContext, src string) {

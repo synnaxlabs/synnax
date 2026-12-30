@@ -132,9 +132,9 @@ var _ = Describe("Check: the expression of a calculated channel", func() {
 		),
 		Entry(
 			"an unknown name on the last line",
-			"a := ox\na * nope",
+			"a := ox\nreturn a * nope",
 			"nope",
-			wrapCheckRange(1, 4, 1, 8),
+			wrapCheckRange(1, 11, 1, 15),
 		),
 		Entry(
 			"spaces only",
