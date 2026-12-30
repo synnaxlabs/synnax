@@ -559,6 +559,17 @@ var _ = Describe("Completion", func() {
 			},
 		)
 
+		It("should not offer a function that only the compiler calls",
+			func(ctx SpecContext) {
+				for _, name := range []string{
+					"on", "write", "gt", "ge", "lt", "le", "eq", "ne",
+				} {
+					OpenArcDocument(server, ctx, docURI, name)
+					completions := Completion(server, ctx, docURI, 0, uint32(len(name)))
+					Expect(HasCompletion(completions.Items, name)).To(BeFalse(), name)
+				}
+			})
+
 		It(
 			"should not treat a new line after 'import math' as an import-path slot",
 			func(ctx SpecContext) {

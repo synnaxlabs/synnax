@@ -30,8 +30,7 @@ import (
 // (arc.Service.ConvertGraph). An Arc whose graph no text replaces stays as it is, and a
 // warning says so. The migration runs after indexRetirement, which changes the nodes of
 // a graph that names an index channel, so a graph that stops there stays a graph. An
-// Arc
-// that the Driver could not start as a graph waits for a person (holdCompared).
+// Arc that the Driver could not start as a graph waits for a person (holdCompared).
 func newGraphMigration(
 	arcs *arc.Service,
 	racks *rack.Service,

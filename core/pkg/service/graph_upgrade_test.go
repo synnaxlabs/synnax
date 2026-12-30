@@ -19,6 +19,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
+	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
@@ -28,6 +29,7 @@ import (
 	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	taskversions "github.com/synnaxlabs/synnax/pkg/service/task/versions"
@@ -254,6 +256,111 @@ var _ = Describe("Graph upgrade", func() {
 		MustOpenContext(layer.Open(ctx, n))
 		Expect(sourceIn(ctx, stays)).To(BeAssignableToTypeOf(svcarc.GraphSource{}))
 		Expect(sourceOf(ctx, n, goes)).To(Equal("pressure -> limit\n"))
+	})
+
+	Describe("A comparison that the Driver could not run", func() {
+		// place opens n once, which makes the rack of the Core, and puts the task with
+		// key on that rack, or on the rack of a Driver.
+		place := func(ctx context.Context, key task.Key, onCore bool) {
+			GinkgoHelper()
+			racks := MustSucceed(gorp.OpenTable(
+				ctx, gorp.TableConfig[rack.Key, *rack.Rack]{DB: n.DB},
+			))
+			defer func() { Expect(racks.Close()).To(Succeed()) }()
+			r := rack.Rack{
+				Key:      rack.NewKey(n.Identity.HostKey, 7),
+				Name:     "Test stand",
+				Embedded: onCore,
+			}
+			if onCore {
+				r.Name = rack.CoreName(n.Identity.HostKey)
+			}
+			Expect(gorp.WrapWriter[rack.Key, *rack.Rack](n.DB).Set(ctx, &r)).
+				To(Succeed())
+			var t task.Task
+			Expect(gorp.BindValue(gorp.NewRetrieve[task.Key, *task.Task]().
+				Where(gorp.MatchKeys[task.Key, *task.Task](key)), &t).
+				Exec(ctx, n.DB)).To(Succeed())
+			t.Rack = lo.ToPtr(r.Key)
+			Expect(gorp.WrapWriter[task.Key, *task.Task](n.DB).Set(ctx, &t)).
+				To(Succeed())
+		}
+		// storeText makes the Arc with key hold raw.
+		storeText := func(ctx context.Context, key svcarc.Key, raw string) {
+			GinkgoHelper()
+			b := arcIn(ctx, key)
+			b.Source = svcarc.Source{Variant: svcarc.TextSource{
+				Text: text.Text{Doc: text.Create(raw)},
+			}}
+			Expect(gorp.WrapWriter[svcarc.Key, *svcarc.Arc](n.DB).Set(
+				ctx, &svcarc.Arc{Variant: svcarc.AutomationArc{Base: b}},
+			)).To(Succeed())
+		}
+		byHand := SatisfyAll(
+			HaveField("Variant", status.VariantWarning),
+			HaveField("Message", "Start this Arc by hand"),
+			HaveField("Description", SatisfyAll(
+				ContainSubstring("The Driver could not start this Arc before"),
+				ContainSubstring("The Arc works now"),
+				ContainSubstring("turned off its automatic start"),
+			)),
+		)
+
+		DescribeTable("Should wait for a person on a Driver and not on the Core",
+			func(ctx SpecContext, raw string, onCore, starts bool) {
+				storeV062(
+					ctx, n, []string{"pressure", "limit"}, func([]channelv1.Channel) {},
+				)
+				key, tks := storeGraphArc(ctx, n, graph.Graph{}, "Pressure task")
+				storeText(ctx, key, raw)
+				place(ctx, tks[0], onCore)
+				first := MustSucceed(layer.Open(ctx, n))
+				Expect(autoStarts(ctx, n, tks[0])).To(Equal(starts))
+				if starts {
+					Expect(kept(ctx, first)).To(BeEmpty())
+				} else {
+					Expect(kept(ctx, first)).To(HaveExactElements(byHand))
+				}
+				Expect(first.Close(ctx)).To(Succeed())
+				// The next open changes nothing, so a setting that a person makes
+				// stays.
+				second := MustOpenContext(layer.Open(ctx, n))
+				Expect(autoStarts(ctx, n, tks[0])).To(Equal(starts))
+				Expect(kept(ctx, second)).To(HaveLen(lo.Ternary(starts, 0, 1)))
+			},
+			Entry("a comparison on a Driver",
+				"import ( status )\n\npressure -> gt(b=5) -> "+
+					"status.set(key_or_name=\"a\", variant=\"error\", message=\"m\")\n",
+				false, false),
+			Entry("a comparison on the Core",
+				"import ( status )\n\npressure -> gt(b=5) -> "+
+					"status.set(key_or_name=\"a\", variant=\"error\", message=\"m\")\n",
+				true, true),
+			Entry("no comparison on a Driver",
+				"on(channel=pressure) -> limit\n", false, true),
+			Entry("a comparison of a function that the Arc declares, on a Driver",
+				"func gt(b f32) {a f32} f32 {\n\treturn a + b\n}\n\n"+
+					"pressure -> gt(b=5) -> limit\n", false, true),
+		)
+
+		It("Should wait for a person on a Driver when it was a graph",
+			func(ctx SpecContext) {
+				cs := storeV062(
+					ctx, n, []string{"pressure", "limit"}, func([]channelv1.Channel) {},
+				)
+				markApplied(
+					ctx, n.DB, "Composition", "v63_clear_unissued_channel_links",
+				)
+				g := comparison(cs[0], cs[1])
+				g.Inputs["b"] = msgpack.EncodedJSON{"type": "constant", "value": 5.0}
+				key, tks := storeGraphArc(ctx, n, g, "Pressure task")
+				place(ctx, tks[0], false)
+				l := MustOpenContext(layer.Open(ctx, n))
+				Expect(sourceOf(ctx, n, key)).
+					To(ContainSubstring("pressure -> ge_f32(b=5)"))
+				Expect(autoStarts(ctx, n, tks[0])).To(BeFalse())
+				Expect(kept(ctx, l)).To(HaveExactElements(byHand))
+			})
 	})
 
 	DescribeTable("Should use its channels as a new Arc with the same source does",
