@@ -13,34 +13,32 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/stl"
-	"github.com/synnaxlabs/arc/symbol"
-	symtestutil "github.com/synnaxlabs/arc/symbol/testutil"
-	"github.com/synnaxlabs/arc/text"
-	"github.com/synnaxlabs/arc/types"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("UntypeChannelReads", func() {
-	names := symtestutil.StaticResolver{
-		{Name: "raw", Kind: symbol.KindChannel, Type: types.Chan(types.F64()), ID: 1},
-		{Name: "out", Kind: symbol.KindChannel, Type: types.Chan(types.F64()), ID: 2},
-	}
-	analyze := func(ctx SpecContext, src v1.Source) v1.Analysis {
+var _ = Describe("TypedReads", func() {
+	rewrite := func(ctx SpecContext, src v1.Source) v1.Result {
 		GinkgoHelper()
-		w := v1.Rewriter{Ambient: stl.NewSymbols()}
-		return MustBeOK(MustSucceed2(w.Analyze(ctx, src, names)))
+		w := v1.TypedReads{
+			Renames: v1.PathRename(map[v1.Key]v1.TextChannel{
+				1: {Name: "raw", DataType: telem.Float64T},
+				2: {Name: "out", DataType: telem.Float64T},
+			}, nil),
+			Ambient: stl.NewSymbols(),
+		}
+		return MustSucceed(w.RewriteAll(ctx, []v1.Source{src}))[0]
 	}
 
 	DescribeTable("Should remove the type",
 		func(ctx SpecContext, old, want string) {
 			src := v1.Source{Text: old, Form: v1.FormProgram}
-			got := text.Rewrite(old, v1.UntypeChannelReads(src, analyze(ctx, src)))
-			Expect(got).To(Equal(want))
-			src.Text = got
-			a := analyze(ctx, src)
-			Expect(a.Diagnostics.Errors()).To(BeEmpty())
-			Expect(v1.UntypeChannelReads(src, a)).To(BeEmpty())
+			got := rewrite(ctx, src)
+			Expect(got.Parsed).To(BeTrue())
+			Expect(got.Text).To(Equal(want))
+			src.Text = want
+			Expect(rewrite(ctx, src)).To(Equal(got))
 		},
 		Entry("at the top level", "x f64 := raw * 2\n", "x := raw * 2\n"),
 		Entry(
@@ -74,8 +72,8 @@ var _ = Describe("UntypeChannelReads", func() {
 	DescribeTable(
 		"Should keep",
 		func(ctx SpecContext, form v1.Form, old string) {
-			src := v1.Source{Text: old, Form: form}
-			Expect(v1.UntypeChannelReads(src, analyze(ctx, src))).To(BeEmpty())
+			got := rewrite(ctx, v1.Source{Text: old, Form: form})
+			Expect(got).To(Equal(v1.Result{Text: old, Parsed: true}))
 		},
 		Entry(
 			"a type in a function",
@@ -92,5 +90,14 @@ var _ = Describe("UntypeChannelReads", func() {
 			v1.FormProgram,
 			"x f64 := 2 * 3\n",
 		),
+	)
+
+	DescribeTable("Should keep and report a text that",
+		func(ctx SpecContext, old string) {
+			got := rewrite(ctx, v1.Source{Text: old, Form: v1.FormProgram})
+			Expect(got).To(Equal(v1.Result{Text: old}))
+		},
+		Entry("does not parse", "x f64 := := raw\n"),
+		Entry("has another error", "x f64 := raw * 2\ny := missing + 1\n"),
 	)
 })
