@@ -138,6 +138,13 @@ func response(
 		) ([]telem.DataType, error) {
 			return channelSvc.DataTypes(ctx, key, readBounds)
 		},
+		MixedUnits: func(
+			ctx context.Context,
+			ch svcchannel.Channel,
+			ranges []telem.TimeRange,
+		) ([]string, error) {
+			return framerSvc.MixedUnits(ctx, cfg.Units, ch, ranges)
+		},
 		Name: func(_ context.Context, err error) error { return err },
 	}
 }
@@ -155,6 +162,7 @@ func splitRecords(body []byte) (data [][]byte, terminator []byte) {
 			Expect(body).To(BeEmpty())
 			return data, payload
 		}
+		Expect(kind).To(BeZero())
 		data = append(data, payload)
 	}
 	Fail("body ended without a terminator record")

@@ -284,14 +284,6 @@ func (tcc *TextCellConfig) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "value":
 		return patch.Value(&tcc.Value, c.Next())
-	case "level":
-		return patch.Defaulted(&tcc.Level, c.Next(), func(def *TextCellConfig) {
-			tcc.Level = def.Level
-		})
-	case "weight":
-		return patch.Defaulted(&tcc.Weight, c.Next(), func(def *TextCellConfig) {
-			tcc.Weight = def.Weight
-		})
 	case "text_color":
 		if c = c.Next(); c.Done() || tcc.TextColor == nil {
 			return patch.OptionalValue(&tcc.TextColor, c)
@@ -302,6 +294,13 @@ func (tcc *TextCellConfig) Patch(c patch.Cursor) error {
 		}
 		tcc.TextColor = &next
 		return nil
+	case "text_style":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&tcc.TextStyle, c, func(def *TextCellConfig) {
+				tcc.TextStyle = def.TextStyle
+			})
+		}
+		return tcc.TextStyle.Patch(c)
 	default:
 		return c.UnknownField()
 	}
@@ -347,10 +346,13 @@ func (rcc *ReadoutCellConfig) Patch(c patch.Cursor) error {
 		}
 		rcc.ReadoutConfig.TextColor = &next
 		return nil
-	case "level":
-		return patch.Defaulted(&rcc.Level, c.Next(), func(def *ReadoutCellConfig) {
-			rcc.Level = def.Level
-		})
+	case "text_style":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&rcc.TextStyle, c, func(def *ReadoutCellConfig) {
+				rcc.TextStyle = def.TextStyle
+			})
+		}
+		return rcc.TextStyle.Patch(c)
 	case "sparkline":
 		if c = c.Next(); c.Done() {
 			return patch.Defaulted(&rcc.Sparkline, c, func(def *ReadoutCellConfig) {
