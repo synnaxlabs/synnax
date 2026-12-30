@@ -63,14 +63,15 @@ var _ = Describe("Compression of stored telemetry", func() {
 	) {
 		prepare(ctx)
 		disk := &spaceFS{FS: vfs.Default, free: 2*gb + 1, total: 1000 * gb}
+		// The clock stands still, so after the reading of the open, only the engine
+		// reads the space, once for each file that waits.
+		clock := timetestutil.NewClock(time.Now())
 		cfg := storage.LayerConfig{
 			Dirname:     dir,
 			Version:     "0.63.0",
 			LogFileSize: LogFileSize,
 			KVFS:        disk,
-			// The clock stands still, so after the reading of the open, only the engine
-			// reads the space, once for each file that waits.
-			Clock: timetestutil.NewClock(time.Now()),
+			Clock:       clock,
 		}
 		l, stop := MustSucceed2(openOnLog(ctx, cfg))
 		stamps := make([]telem.TimeStamp, n)
@@ -84,14 +85,18 @@ var _ = Describe("Compression of stored telemetry", func() {
 		writeSeries(ctx, l, 10, written)
 		before := disk.readings()
 		write(ctx, l, far, indexCh.Key, dataCh.Key)
-		Eventually(disk.readings).Should(BeNumerically(">=", before+2))
+		Eventually(disk.readings).
+			Should(BeNumerically(">=", before+2), "a file did not wait for space")
 		Expect(stop()).To(Succeed())
-		Expect(largest()).To(BeNumerically(">=", 8*n))
+		Expect(largest()).To(BeNumerically(">=", 8*n), "a copy took the reserve")
 
 		disk.set(3*gb, nil)
-		cfg.Clock = nil
 		l, stop = MustSucceed2(openOnLog(ctx, cfg))
-		Eventually(largest).Should(BeNumerically("<", 8*n/2))
+		Eventually(func() (int64, error) {
+			// The engine spreads its copies over time.
+			clock.Advance(time.Second)
+			return largest()
+		}).Should(BeNumerically("<", 8*n/2), "a file with space was not compressed")
 		want := make(map[cesium.ChannelKey][]byte)
 		for key, s := range written {
 			want[key] = slices.Concat(old[key], s.Data, samples(far, key).Data)
