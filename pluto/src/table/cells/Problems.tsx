@@ -12,12 +12,12 @@ import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
 import { primitive } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-import { StaleBadge } from "@/table/cells/StaleBadge";
+import { StaleBadge, type StaleBadgeProps } from "@/table/cells/StaleBadge";
 import { Problem } from "@/vis/problem";
 
 const NONE: channel.Key[] = [];
 
-export interface ProblemsProps {
+export interface ProblemsProps extends StaleBadgeProps {
   cellKey: string;
   /** The channel that the cell reads, or 0 for none. */
   channel?: channel.Key;
@@ -44,6 +44,7 @@ export const Problems = ({
   unmatched = false,
   unreadable = false,
   deleted = false,
+  side,
 }: ProblemsProps): ReactElement | null => {
   // A deleted channel explains the rest, so the cell never gives two causes for it.
   const read = deleted || primitive.isZero(channel) ? NONE : [channel];
@@ -57,5 +58,5 @@ export const Problems = ({
     deleted,
   });
   Problem.useReport(cellKey, Problem.isShown(report) || deleted ? report : null);
-  return stale && !deleted ? <StaleBadge /> : null;
+  return stale && !deleted ? <StaleBadge side={side} /> : null;
 };

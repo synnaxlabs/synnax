@@ -36,6 +36,9 @@ class Shared {
 public:
     explicit Shared(const std::string &name): name(name) {}
 
+    Shared(const Shared &) = delete;
+    Shared &operator=(const Shared &) = delete;
+
     ~Shared() { this->unload(); }
 
     bool load() {
@@ -64,6 +67,9 @@ class Shared {
 
 public:
     explicit Shared(std::string name): name(std::move(name)) {}
+
+    Shared(const Shared &) = delete;
+    Shared &operator=(const Shared &) = delete;
 
     ~Shared() { this->unload(); }
 

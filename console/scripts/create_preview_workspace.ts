@@ -29,7 +29,7 @@ import {
   table,
   user,
 } from "@synnaxlabs/client";
-import { dynamicWindow, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { dynamicWindow, location, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 
 import { KEYS as SAMPLE } from "../src/feature/project/sample.ts";
 import { parse } from "./coreURL.ts";
@@ -113,7 +113,8 @@ const createLog = (key: string, name: string, ch: Channels): log.New => ({
 
 const textCell = (key: string, value: string): table.Cell => ({
   key,
-  config: table.textCellConfigZ.parse({ variant: "text", value, align: "start" }),
+  config: table.textCellConfigZ.parse({ variant: "text", value }),
+  align: location.CENTER_LEFT,
   borders: {},
 });
 

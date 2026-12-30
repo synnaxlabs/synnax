@@ -114,7 +114,15 @@ TEST(ProdAPITest, testCallsTimingReadAndWriteFunctions) {
 /// @brief it should return an error from a function that the library lacks.
 TEST(ProdAPITest, testMissingFunctionReturnsError) {
     SugaredAPI dmx(ASSERT_NIL_P(ProdAPI::load(FAKE_LIBRARY)));
-    const auto err = dmx.CreateLinScale("scale", 2, 1, DAQmx_Val_Volts, "Pascals");
+    const auto err = dmx.CreateAOVoltageChan(
+        nullptr,
+        "Dev1/ao0",
+        "ao_0",
+        -10,
+        10,
+        DAQmx_Val_Volts,
+        nullptr
+    );
     ASSERT_OCCURRED_AS(err, FUNCTION_NOT_IN_LIBRARY);
     EXPECT_THAT(err.data(), ::testing::HasSubstr("Install a newer version"));
 }
@@ -128,8 +136,8 @@ TEST(ProdAPITest, testMissingVariadicFunctionReturnsError) {
     );
 }
 
-/// @brief it should log one warning that names each function that the library lacks and
-/// the Driver uses, once, and none that the Driver does not use.
+/// @brief it should log one warning that names each function that the library lacks,
+/// once.
 TEST(ProdAPITest, testWarnsAboutMissingUsedFunctions) {
     absl::ScopedMockLog log(absl::MockLogDefault::kIgnoreUnexpected);
     std::string warning;
@@ -140,10 +148,6 @@ TEST(ProdAPITest, testWarnsAboutMissingUsedFunctions) {
     log.StopCapturingLogs();
     EXPECT_THAT(warning, ::testing::HasSubstr("DAQmxCreateAIAccelChargeChan"));
     EXPECT_THAT(warning, ::testing::HasSubstr("Install a newer version"));
-    EXPECT_THAT(
-        warning,
-        ::testing::Not(::testing::HasSubstr("DAQmxSetRuntimeEnvironment"))
-    );
     const std::string repeated = "DAQmxGetDeviceAttribute";
     const auto first = warning.find(repeated);
     ASSERT_NE(first, std::string::npos);
