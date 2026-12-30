@@ -205,24 +205,21 @@ var _ = Describe("Units", func() {
 			Expect(batches[0].Actions).To(Equal([]channel.Action{label(1, "bar")}))
 		})
 
-		It(
-			"Should write the unit whose key it names, after a corrected label too",
-			func(
-				ctx SpecContext,
-			) {
-				first := framer.WriterConfig{
-					UnitKeys: map[channel.Key]uint16{
-						ch.Key(): uint16(channel.UnlabeledUnit),
-					},
-				}
-				writeWith(ctx, 1, 1, first)
-				apply(ctx, label(channel.UnlabeledUnit, "bar"))
-				writeWith(ctx, 2, 2, first)
-				Expect(retrieve(ctx).Units).To(Equal(units{0: "bar"}))
-				Expect(values(MustSucceed(read(ctx, ch.Key(), in("bar"))))).
-					To(HaveExactElements(1.0, 2.0))
-			},
-		)
+		It("Should write the unit whose key it names, after a label fix too", func(
+			ctx SpecContext,
+		) {
+			first := framer.WriterConfig{
+				UnitKeys: map[channel.Key]uint16{
+					ch.Key(): uint16(channel.UnlabeledUnit),
+				},
+			}
+			writeWith(ctx, 1, 1, first)
+			apply(ctx, label(channel.UnlabeledUnit, "bar"))
+			writeWith(ctx, 2, 2, first)
+			Expect(retrieve(ctx).Units).To(Equal(units{0: "bar"}))
+			Expect(values(MustSucceed(read(ctx, ch.Key(), in("bar"))))).
+				To(HaveExactElements(1.0, 2.0))
+		})
 
 		It("Should add no unit for a channel that it does not open", func(
 			ctx SpecContext,
