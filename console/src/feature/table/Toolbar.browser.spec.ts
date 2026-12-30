@@ -874,14 +874,20 @@ describe("table/Toolbar", () => {
           propertiesTab: "redline",
         }),
     });
-    fireEvent.click(await screen.findByText("Steps"));
+    const steps = await screen.findByRole("button", { name: "Steps" });
+    const smooth = screen.getByRole("button", { name: "Smooth" });
+    expect([steps, smooth].map((b) => b.getAttribute("aria-pressed"))).toEqual([
+      "false",
+      "false",
+    ]);
+    fireEvent.click(steps);
     await waitFor(async () => {
       const t = await client.tables.retrieve(key);
-      const smooth = ["a", "b"].map((k) => {
+      const stored = ["a", "b"].map((k) => {
         const c = configOf(t, k);
         return c?.variant === "readout" ? c.redline.smooth : undefined;
       });
-      expect(smooth).toEqual([false, false]);
+      expect(stored).toEqual([false, false]);
     });
   });
 
