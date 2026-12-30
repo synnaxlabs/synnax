@@ -9,13 +9,17 @@
 
 import { TimeSpan } from "@synnaxlabs/x";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { z } from "zod";
+import * as z from "zod";
 
+import { aether } from "@/aether/aether";
 import { table } from "@/table/aether";
+import { telem } from "@/telem/aether";
 import { TelemTest } from "@/telem/testutil";
 import { renderAether } from "@/testutil/internal";
 
 type State = z.input<typeof table.Watch.stateZ>;
+
+const coresZ = z.object({ count: z.number() });
 
 const readOf = (channel: number, seconds = 30): State["reads"][number] => ({
   key: `r${channel}-${seconds}`,
@@ -94,6 +98,37 @@ describe("table/aether/Watch", () => {
     // A read that comes back starts again.
     h.setState((s) => ({ ...s, reads: [readOf(2), readOf(1)] }));
     expect(after().received).toEqual(["r2-30"]);
+  });
+
+  it("starts again when the page connects to another Core", () => {
+    const cores = [TelemTest.createChannels(), TelemTest.createChannels()];
+    let current = 0;
+    class Cores extends aether.Composite<typeof coresZ> {
+      static readonly TYPE = "Cores";
+      static readonly z = coresZ;
+      override schema = coresZ;
+      override afterUpdate(ctx: aether.Context): void {
+        const factory = new telem.CompoundFactory([cores[current].factory]);
+        telem.setContext(ctx, new telem.Context(factory));
+      }
+    }
+    const h = renderAether(Cores, {
+      state: { count: 0 },
+      registry: { [table.Watch.TYPE]: table.Watch },
+      children: { w: { type: table.Watch.TYPE, state: { reads: [readOf(1)] } } },
+    });
+    const received = () => {
+      vi.advanceTimersByTime(1);
+      return h.child<table.Watch>("w").state.received;
+    };
+    cores[0].sources.get(1)?.setValue(5);
+    expect(received()).toEqual(["r1-30"]);
+    current = 1;
+    h.setState({ count: 1 });
+    cores[0].sources.get(1)?.setValue(6);
+    expect(received()).toEqual([]);
+    cores[1].sources.get(1)?.setValue(7);
+    expect(received()).toEqual(["r1-30"]);
   });
 
   it("sends nothing after it is gone", () => {
