@@ -28,27 +28,15 @@ import (
 	"go.uber.org/zap"
 )
 
-const (
-	// logoutWindow is how far the issue time of a logout token may be from now, which
-	// also bounds how long the Core remembers the token. A provider sends it at once.
-	logoutWindow = 10 * time.Minute
-	// maxLogouts is the most logout tokens that the Core checks at once.
-	maxLogouts = 4
-)
+// logoutWindow is how far the issue time of a logout token may be from now, which also
+// bounds how long the Core remembers the token. A provider sends it at once.
+const logoutWindow = 10 * time.Minute
 
 // logouts holds the logout tokens that ended sessions, so a repeated one ends none.
 type logouts struct {
-	slots chan struct{}
-	mu    sync.Mutex
+	mu sync.Mutex
 	// used maps each token to the time after which its age alone refuses it.
 	used map[string]time.Time
-}
-
-func newLogouts() *logouts {
-	return &logouts{
-		slots: make(chan struct{}, maxLogouts),
-		used:  make(map[string]time.Time),
-	}
 }
 
 // use reports whether id is new, and remembers it until expiry.
@@ -74,27 +62,44 @@ func (l *logouts) forget(id string) {
 // Logout 1.0 describes, and calls end with the link of its account in a transaction. An
 // account with no link succeeds without the call. A token that fails a check, has no
 // `sub` claim, or was used before returns a validation error. When end or the
-// transaction fails, the provider can send the token again. LogOut logs why it refused
-// a token, and never logs the token.
+// transaction fails, the provider can send the token again. LogOut logs each error, and
+// never logs the token.
 func (s *Service) LogOut(
 	ctx context.Context,
 	token string,
 	end func(gorp.Tx, LinkKey) error,
 ) error {
-	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
-	defer cancel()
 	// Anyone can send a token, so one that names no provider costs no signature check
 	// and no request to a provider.
 	p, err := s.logoutProvider(token)
 	if err != nil {
-		return s.refuseLogout("", err)
+		err = invalidLogout(err)
+		s.cfg.L.Warn("Refused an OIDC logout token", zap.Error(err))
+		return err
 	}
-	select {
-	case s.logouts.slots <- struct{}{}:
-		defer func() { <-s.logouts.slots }()
-	case <-ctx.Done():
-		return ctx.Err()
+	if err = s.logOut(ctx, p, token, end); err != nil {
+		s.cfg.L.Warn(
+			"An OIDC provider could not end the sessions of an account",
+			zap.String("provider", p.Name),
+			zap.Error(err),
+		)
+		return err
 	}
+	s.cfg.L.Info(
+		"An OIDC provider logged an account out",
+		zap.String("provider", p.Name),
+	)
+	return nil
+}
+
+func (s *Service) logOut(
+	ctx context.Context,
+	p *provider,
+	token string,
+	end func(gorp.Tx, LinkKey) error,
+) error {
+	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	defer cancel()
 	discovered, err := s.discover(ctx, p)
 	if err != nil {
 		return err
@@ -105,11 +110,11 @@ func (s *Service) LogOut(
 		err = checkLogout(t)
 	}
 	if err != nil {
-		return s.refuseLogout(p.Name, err)
+		return invalidLogout(err)
 	}
 	id := p.Issuer + "\n" + t.TokenID
 	if !s.logouts.use(id, t.IssuedAt.Add(logoutWindow)) {
-		return s.refuseLogout(p.Name, errors.New("the token was used before"))
+		return invalidLogout(errors.New("the token was used before"))
 	}
 	if err = s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		var link Link
@@ -123,22 +128,12 @@ func (s *Service) LogOut(
 		return end(tx, link.Key)
 	}); err != nil {
 		s.logouts.forget(id)
-		return err
 	}
-	s.cfg.L.Info(
-		"OIDC provider ended the sessions of an account",
-		zap.String("provider", p.Name),
-	)
-	return nil
+	return err
 }
 
-func (s *Service) refuseLogout(provider string, cause error) error {
-	s.cfg.L.Warn(
-		"Refused an OIDC logout token",
-		zap.String("provider", provider),
-		zap.Error(cause),
-	)
-	return errors.Wrap(validate.ErrValidation, "the logout token is not valid")
+func invalidLogout(cause error) error {
+	return errors.Wrapf(validate.ErrValidation, "invalid logout token: %v", cause)
 }
 
 // logoutProvider returns the provider that token names. It does not check the token.

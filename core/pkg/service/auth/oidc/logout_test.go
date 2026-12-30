@@ -12,6 +12,7 @@ package oidc_test
 import (
 	"context"
 	"encoding/base64"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -21,6 +22,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc/testutil"
@@ -28,18 +30,29 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 var _ = Describe("LogOut", func() {
 	var (
 		svc   *oidc.Service
+		logs  *observer.ObservedLogs
 		sub   string
 		link  oidc.LinkKey
 		ended []oidc.LinkKey
 	)
 	open := func(ctx SpecContext, issuer string) *oidc.Service {
 		GinkgoHelper()
+		var core zapcore.Core
+		core, logs = observer.New(zap.InfoLevel)
 		cfg := oidc.ServiceConfig{
+			Instrumentation: alamos.New("oidc", alamos.WithLogger(
+				MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
+					ZapLogger: zap.New(core),
+				})),
+			)),
 			DB: DeferClose(gorp.Wrap(memkv.New())),
 			Providers: []oidc.Provider{
 				{Name: "idp", Issuer: issuer, ClientID: testutil.ClientID},
@@ -88,14 +101,23 @@ var _ = Describe("LogOut", func() {
 		Expect(svc.LogOut(ctx, token, func(gorp.Tx, oidc.LinkKey) error {
 			return failure
 		})).To(MatchError(failure))
+		Expect(logs.FilterLevelExact(zap.WarnLevel).All()).To(ConsistOf(
+			HaveField("ContextMap()", HaveKeyWithValue("error", "disk full")),
+		))
 		Expect(svc.LogOut(ctx, token, end)).To(Succeed())
 		Expect(ended).To(HaveLen(1))
 	})
 	DescribeTable("Should refuse a token with a wrong claim",
 		func(ctx SpecContext, changes map[string]any) {
-			Expect(svc.LogOut(ctx, provider.LogoutToken(sub, changes), end)).
-				To(refused)
+			token := provider.LogoutToken(sub, changes)
+			Expect(svc.LogOut(ctx, token, end)).To(refused)
 			Expect(ended).To(BeEmpty())
+			entries := logs.FilterLevelExact(zap.WarnLevel).All()
+			Expect(entries).To(HaveLen(1))
+			Expect(fmt.Sprint(entries[0].ContextMap())).To(And(
+				ContainSubstring("invalid logout token: "),
+				Not(ContainSubstring(token)),
+			))
 		},
 		Entry("another issuer", map[string]any{"iss": "https://sso.example.com"}),
 		Entry("no issuer", map[string]any{"iss": nil}),
@@ -143,6 +165,20 @@ var _ = Describe("LogOut", func() {
 		token := other.LogoutToken(sub, map[string]any{"iss": provider.Issuer()})
 		Expect(svc.LogOut(ctx, token, end)).To(refused)
 		Expect(ended).To(BeEmpty())
+	})
+	It("Should read the keys of the provider once for many forged tokens", func(
+		ctx SpecContext,
+	) {
+		own, forger := testutil.NewProvider(), testutil.NewProvider()
+		DeferCleanup(own.Close)
+		DeferCleanup(forger.Close)
+		flooded := open(ctx, own.Issuer())
+		for range 5 {
+			forged := forger.LogoutToken(sub, map[string]any{"iss": own.Issuer()})
+			Expect(flooded.LogOut(ctx, forged, end)).To(refused)
+		}
+		Expect(own.KeyReads()).To(Equal(int64(1)))
+		Expect(flooded.LogOut(ctx, own.LogoutToken(sub, nil), end)).To(Succeed())
 	})
 	It("Should refuse a token with no signature", func(ctx SpecContext) {
 		parts := strings.Split(provider.LogoutToken(sub, nil), ".")

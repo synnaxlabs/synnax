@@ -47,11 +47,11 @@ var _ = Describe("BackchannelLogout", func() {
 		Expect(send(http.MethodPost, form).Code).To(Equal(http.StatusOK))
 		Expect(token).To(Equal("a.b.c"))
 	})
-	It("Should answer 400 with no cause for a refused token", func() {
+	It("Should answer 400 with no cause when the logout fails", func() {
 		result = errors.New("the token was used before")
 		rec := send(http.MethodPost, form)
 		Expect(rec.Code).To(Equal(http.StatusBadRequest))
-		Expect(rec.Body.String()).To(MatchJSON(`{"error": "invalid_request"}`))
+		Expect(rec.Body.String()).To(BeEmpty())
 	})
 	It("Should refuse a method other than POST", func() {
 		rec := send(http.MethodGet, "")

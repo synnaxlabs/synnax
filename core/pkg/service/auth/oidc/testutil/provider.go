@@ -18,6 +18,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"uuid"
 
@@ -63,8 +64,10 @@ type Provider struct {
 	key    *rsa.PrivateKey
 	// omitted are the fields that the discovery document leaves out.
 	omitted []string
-	mu      sync.Mutex
-	grants  map[string]Grant
+	// keyReads counts the reads of the signing keys.
+	keyReads atomic.Int64
+	mu       sync.Mutex
+	grants   map[string]Grant
 }
 
 // NewProvider starts a Provider whose discovery document leaves out the omitted fields.
@@ -106,6 +109,9 @@ func (p *Provider) Serve(path string, handler http.HandlerFunc) string {
 // AccessToken returns the access token that the provider issues for code.
 func AccessToken(code string) string { return "access-" + code }
 
+// KeyReads returns how often the signing keys were read.
+func (p *Provider) KeyReads() int64 { return p.keyReads.Load() }
+
 // Close stops the provider.
 func (p *Provider) Close() { p.server.Close() }
 
@@ -135,6 +141,7 @@ func (p *Provider) userInfo(w http.ResponseWriter, r *http.Request) {
 }
 
 func (p *Provider) keys(w http.ResponseWriter, _ *http.Request) {
+	p.keyReads.Add(1)
 	writeJSON(w, http.StatusOK, jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{
 		Key:       &p.key.PublicKey,
 		KeyID:     "key",
@@ -186,7 +193,7 @@ func (p *Provider) sign(g Grant) string {
 			claims[k] = v
 		}
 	}
-	return p.Sign(claims)
+	return p.sign(claims)
 }
 
 // LogoutEvent is the event that each logout token names.
@@ -212,11 +219,11 @@ func (p *Provider) LogoutToken(subject string, changes map[string]any) string {
 			claims[k] = v
 		}
 	}
-	return p.Sign(claims)
+	return p.sign(claims)
 }
 
-// Sign returns a JWT with the claims, signed with the key of the provider.
-func (p *Provider) Sign(claims map[string]any) string {
+// sign returns a JWT with the claims, signed with the key of the provider.
+func (p *Provider) sign(claims map[string]any) string {
 	signer := lo.Must(jose.NewSigner(
 		jose.SigningKey{Algorithm: jose.RS256, Key: p.key},
 		(&jose.SignerOptions{}).WithType("JWT").WithHeader("kid", "key"),

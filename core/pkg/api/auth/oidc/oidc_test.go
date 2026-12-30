@@ -325,17 +325,5 @@ var _ = Describe("OIDC links", func() {
 			Expect(authSvc.Authenticate(ctx, linkedToken)).Error().
 				ToNot(HaveOccurred())
 		})
-		It("Should refuse a token when the Core accepts no OIDC logins", func(
-			ctx SpecContext,
-		) {
-			other := DeferClose(gorp.Wrap(memkv.New()))
-			StartRun(other.Run)
-			disabled := newService(MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
-				DB:             other,
-				Authenticators: auth.Authenticators{Password: passwordSvc},
-			})))
-			Expect(disabled.LogOut(ctx, provider.LogoutToken("ada", nil))).
-				To(MatchError(ContainSubstring("not accepted")))
-		})
 	})
 })
