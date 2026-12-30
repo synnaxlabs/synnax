@@ -185,12 +185,12 @@ var _ = Describe("Calculator", Ordered, func() {
 		}}
 		c, out := open(ctx, nil, &bases, calctestutil.Calculation{
 			Name:       UniqueChannelName(),
-			Expression: "return " + bases[0].Name + " + 100kPa",
+			Expression: "if " + bases[0].Name + " > 150kPa { return 1.0 } return 0.0",
 		})
 		fr := frame.NewUnary(bases[0].Key(), telem.NewSeriesV[float64](1, 2))
 		of, _ := MustSucceed2(c.Next(ctx, clocked(fr), frame.Frame{}))
 		Expect(of.Get(out.Key()).Series).
-			To(ConsistOf(MatchSeriesDataV[float64](2, 3)))
+			To(ConsistOf(MatchSeriesDataV[float64](0, 1)))
 	})
 
 	Describe("Module", func() {

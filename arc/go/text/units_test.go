@@ -1,0 +1,84 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package text_test
+
+import (
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/analyzer/units"
+	"github.com/synnaxlabs/arc/stl"
+	"github.com/synnaxlabs/arc/symbol"
+	. "github.com/synnaxlabs/arc/symbol/testutil"
+	"github.com/synnaxlabs/arc/text"
+	"github.com/synnaxlabs/arc/types"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
+)
+
+var _ = Describe("Units of channels", func() {
+	channelIn := func(name, unit string, id int) *symbol.Symbol {
+		return &symbol.Symbol{
+			Name: name,
+			Kind: symbol.KindChannel,
+			Type: types.WithUnit(types.Chan(types.F64()), units.Find(unit)),
+			ID:   id,
+		}
+	}
+	analyze := func(ctx SpecContext, raw string) error {
+		GinkgoHelper()
+		t, diag := text.Parse(text.Text{Raw: raw})
+		if diag != nil {
+			Expect(diag).To(HaveNoDiagnostics())
+		}
+		_, diag = text.Analyze(ctx, t, symbol.NewRoot(StaticResolver{
+			channelIn("p_psi", "psi", 1),
+			channelIn("p_bar", "bar", 2),
+			channelIn("temp", "°C", 3),
+			channelIn("temp_k", "K", 4),
+			channelIn("plain", "", 5),
+			channelIn("out", "", 6),
+			channelIn("out_psi", "psi", 7),
+			channelIn("out_bar", "bar", 8),
+			{
+				Name: "out_bool",
+				Kind: symbol.KindChannel,
+				Type: types.Chan(types.Bool()),
+				ID:   9,
+			},
+		}, stl.NewSymbols()))
+		if diag == nil || diag.Ok() {
+			return nil
+		}
+		return diag
+	}
+
+	DescribeTable("Should accept",
+		func(ctx SpecContext, raw string) { Expect(analyze(ctx, raw)).To(Succeed()) },
+		Entry("a write to a channel with no unit", "p_psi -> out"),
+		Entry("a write from a channel with no unit", "plain -> out_psi"),
+		Entry("a write to a channel in the same unit", "p_psi -> out_psi"),
+		Entry("a computed write to a unit that converts", "p_psi * 2.0 -> out_bar"),
+		Entry("an average into no unit", "p_psi -> math.avg() -> out"),
+		Entry("an average into the same unit", "p_psi -> math.avg() -> out_psi"),
+		Entry("a rate into another unit", "p_psi -> math.derivative() -> out_bar"),
+		Entry("two units that convert", "p_psi > p_bar -> out_bool"),
+		Entry("a root of a value with a unit", "p_psi ^ 0.5 -> out"),
+		Entry("a number beside a unit that Arc cannot convert", "temp * 2.0 -> out"),
+	)
+
+	DescribeTable("Should refuse",
+		func(ctx SpecContext, raw, message string) {
+			Expect(analyze(ctx, raw)).To(MatchError(ContainSubstring(message)))
+		},
+		Entry("an average into another unit",
+			"p_psi -> math.avg() -> out_bar", "type mismatch"),
+		Entry("a unit that does not convert", "temp > temp_k -> out_bool",
+			"incompatible units: °C vs K"),
+	)
+})

@@ -214,6 +214,8 @@ var _ = Describe("InputScale", func() {
 		},
 		Entry("s variable into an ns input",
 			withUnit(types.VarRef(seconds, "v"), "ns", 1), 1e9),
+		Entry("a unit with no scale into itself",
+			withUnit(types.VarRef(withUnit(types.F64(), "°C", 0), "v"), "°C", 0), 1.0),
 		Entry(
 			"ns variable into an s input",
 			withUnit(

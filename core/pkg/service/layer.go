@@ -2437,13 +2437,14 @@ var movedDevices = []resource.Type{
 
 // channelPolicies returns what a heal does with each reference to the channel table:
 // the channels of line plots, logs, and video views, the display fields of schematics
-// and tables, the lists and read inputs of Arcs, and the reads, primary, and reset of
-// calculations move onto the channel that takes the path, while the command fields of
-// schematics and tables, the Arc inputs that can write, the records that holders names,
-// statuses, tares, and calculation outputs keep the deleted key. A command field and an
-// Arc input that can write keep it because a heal with no dialog, such as a create,
-// must never send commands or Arc output to a channel that no person picked. The lists
-// of an Arc only cache the channels that its text or functions name at each compile.
+// and tables, the lists, units, and read inputs of Arcs, and the reads, units, primary,
+// and reset of calculations move onto the channel that takes the path, while the
+// command fields of schematics and tables, the Arc inputs that can write, the records
+// that holders names, statuses, tares, and calculation outputs keep the deleted key. A
+// command field and an Arc input that can write keep it because a heal with no dialog,
+// such as a create, must never send commands or Arc output to a channel that no person
+// picked. The lists of an Arc only cache the channels that its text or functions name
+// at each compile.
 func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 	retarget, keep := tree.PolicyRetarget, tree.PolicyKeep
 	return tree.Policies{
@@ -2466,11 +2467,13 @@ func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 			{Table: "arc", Name: "reads"}:                                    retarget,
 			{Table: "arc", Name: "writes"}:                                   retarget,
 			{Table: "arc", Name: "write_inputs"}:                             keep,
+			{Table: "arc", Name: "units.channel"}:                            retarget,
 			{Table: "status", Name: "owner"}:                                 keep,
 			{Table: "task", Name: "tares.channel"}:                           keep,
 			{Table: "retention_rule", Name: "target"}:                        keep,
 			{Table: "calculation", Name: "output"}:                           keep,
 			{Table: "calculation", Name: "reads"}:                            retarget,
+			{Table: "calculation", Name: "units.channel"}:                    retarget,
 			{Table: "calculation", Name: "primary"}:                          retarget,
 			{Table: "calculation", Name: "operations.reset"}:                 retarget,
 		},

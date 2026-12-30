@@ -320,6 +320,7 @@ constexpr double NANOSECONDS_PER_SECOND = 1e9;
 /// @brief returns what to multiply a value in from by to get its value in to. A factor
 /// that floating point puts next to a whole number is that whole number.
 double unit_factor(const Unit &from, const Unit &to) {
+    if (from.scale == to.scale) return 1;
     const double factor = from.scale / to.scale;
     const double whole = std::round(factor);
     const double tolerance = 4 * std::numeric_limits<double>::epsilon();

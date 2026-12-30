@@ -66,6 +66,9 @@ func PeriodFactor(from, to *Unit) float64 {
 // UnitFactor returns what to multiply a value in from by to get its value in to. A
 // factor that floating point puts next to a whole number is that whole number.
 func UnitFactor(from, to *Unit) float64 {
+	if from.Scale == to.Scale {
+		return 1
+	}
 	factor := from.Scale / to.Scale
 	if whole := math.Round(factor); whole != 0 &&
 		math.Abs(factor-whole) <= wholeFactorTolerance*math.Abs(whole) {

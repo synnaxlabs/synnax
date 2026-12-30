@@ -120,10 +120,10 @@ var _ = Describe("Analysis", func() {
 		DescribeTable("Should refuse an exponent with a unit",
 			func(unit *types.Unit, message string) {
 				Expect(units.ValidatePowerOp(types.WithUnit(types.F64(), unit))).
-					To(MatchError(SatisfyAll(
+					To(SatisfyAll(
 						MatchError(units.ErrDimensions),
 						MatchError(ContainSubstring(message)),
-					)))
+					))
 			},
 			Entry("with a size", MustBeOK(units.Resolve("s")), "dimensionless, got s"),
 			Entry("with no size", units.Find("°C"), "dimensionless, got °C"),

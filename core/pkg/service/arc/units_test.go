@@ -75,6 +75,24 @@ var _ = Describe("Units", func() {
 		return labels
 	}
 
+	// late creates a channel with no unit, for an Arc that is older than the unit.
+	late := func(ctx SpecContext, name string) channel.Channel {
+		GinkgoHelper()
+		chs := []channel.Channel{{Name: name, Virtual: true, DataType: telem.Float64T}}
+		createChannels(ctx, chs)
+		return chs[0]
+	}
+	// label gives ch its first unit, and tells no Arc.
+	label := func(ctx context.Context, ch *channel.Channel, unit string) {
+		GinkgoHelper()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			_, err := channelSvc.NewWriter(tx).Apply(ctx, ch.Key(),
+				channel.NewLabelUnitAction(channel.LabelUnitPayload{Unit: unit}))
+			return err
+		})).To(Succeed())
+		ch.Units = map[channel.UnitKey]string{0: unit}
+	}
+
 	Describe("CompileProgram", func() {
 		It("Should convert a number with a unit to the unit of the channel", func(
 			ctx SpecContext,
@@ -117,41 +135,50 @@ var _ = Describe("Units", func() {
 		})
 
 		It("Should give a module the units of its own record", func(ctx SpecContext) {
+			ch := late(ctx, "au_module_late")
 			module := create(
 				ctx,
 				arc.TypeModule,
 				"au_module",
-				"export func hot() u8 { return au_kelvin > 50psi }",
+				"export func hot() bool { return au_module_late > 50psi }",
 			)
+			used(ctx, module, ch.Key())
+			label(ctx, &ch, "K")
 			key := create(ctx, arc.TypeAutomation, "au_importer",
 				"import au_module\n\ntime.interval{1s} -> au_module.hot{} -> au_out")
 			Expect(svc.CompileProgram(ctx, key)).Error().
 				To(MatchError(ContainSubstring("incompatible")))
-			used(ctx, module, kelvin.Key())
-			adopt(ctx, first(kelvin), nil)
+			adopt(ctx, first(ch), nil)
 			Expect(units(ctx, module)).To(HaveLen(1))
 			MustSucceed(svc.CompileProgram(ctx, key))
 		})
 	})
 
 	Describe("AdoptUnits", func() {
-		var key arc.Key
+		var (
+			key arc.Key
+			ch  channel.Channel
+		)
 		BeforeEach(func(ctx SpecContext) {
+			ch = late(ctx, "au_late")
 			key = create(
 				ctx,
 				arc.TypeAutomation,
 				"au_adopt",
-				"au_kelvin > 50psi or au_bar > 50psi -> au_out",
+				"au_late > 50psi or au_bar > 50psi -> au_out",
 			)
-			used(ctx, key, kelvin.Key(), bar.Key())
+			used(ctx, key, ch.Key(), bar.Key())
+			label(ctx, &ch, "K")
 		})
 
 		It("Should make an automation ignore the first unit of a channel", func(
 			ctx SpecContext,
 		) {
-			adopt(ctx, first(kelvin), nil)
+			Expect(svc.CompileProgram(ctx, key)).Error().
+				To(MatchError(ContainSubstring("incompatible")))
+			adopt(ctx, first(ch), nil)
 			Expect(units(ctx, key)).To(ConsistOf(
-				channel.UnitUse{Channel: kelvin.Key(), Unit: ignored},
+				channel.UnitUse{Channel: ch.Key(), Unit: ignored},
 			))
 			MustSucceed(svc.CompileProgram(ctx, key))
 		})
@@ -167,10 +194,10 @@ var _ = Describe("Units", func() {
 			})
 
 		It("Should name each channel once", func(ctx SpecContext) {
-			adopt(ctx, first(kelvin), nil)
-			adopt(ctx, first(kelvin, bar), nil)
+			adopt(ctx, first(ch), nil)
+			adopt(ctx, first(ch, bar), nil)
 			Expect(units(ctx, key)).To(ConsistOf(
-				channel.UnitUse{Channel: kelvin.Key(), Unit: ignored},
+				channel.UnitUse{Channel: ch.Key(), Unit: ignored},
 				channel.UnitUse{Channel: bar.Key(), Unit: ignored},
 			))
 		})
@@ -194,7 +221,7 @@ var _ = Describe("Units", func() {
 		})
 
 		It("Should leave an Arc that keep accepts", func(ctx SpecContext) {
-			adopt(ctx, first(kelvin), func(holder gorp.Target) bool {
+			adopt(ctx, first(ch), func(holder gorp.Target) bool {
 				return holder == gorp.NewTarget("arc", key)
 			})
 			Expect(units(ctx, key)).To(BeEmpty())
@@ -203,7 +230,7 @@ var _ = Describe("Units", func() {
 		It("Should drop the unit of a channel that the text no longer names", func(
 			ctx SpecContext,
 		) {
-			adopt(ctx, first(kelvin, bar), nil)
+			adopt(ctx, first(ch, bar), nil)
 			replaceText(
 				ctx,
 				retrieveArc(ctx, key).Base(),
