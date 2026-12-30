@@ -87,9 +87,9 @@ type RetiredIndexes struct {
 
 // Decode decodes env into an Arc that its Write persists. The key and the handle on the
 // wire are discarded so every import mints a new resource. Each channel input of a
-// graph node
-// decodes with the envelope's decode options, so a path in the file reads as the key
-// of its channel. An unknown envelope version is a path-scoped validation error.
+// graph node decodes with the envelope's decode options, so a path in the file reads as
+// the key of its channel. An unknown envelope version is a path-scoped validation
+// error.
 //
 // The Write ignores the place in opts: the writer puts every new Arc in the root
 // directory, and an import is Core-wide.

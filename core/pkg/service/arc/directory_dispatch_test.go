@@ -102,6 +102,7 @@ var _ = Describe("Directory dispatch", func() {
 		Expect(retrieve(ctx)).To(Equal(directory.Directory{
 			Key:    lib.Key,
 			Name:   "core",
+			Handle: "lib",
 			Parent: &b.Key,
 		}))
 	})
@@ -122,11 +123,20 @@ var _ = Describe("Directory dispatch", func() {
 		Entry("that clears the parent", func(context.Context) directory.Action {
 			return set("parent", nil)
 		}, "parent: required"),
-		Entry("to a name that is not an identifier", func(
+		Entry("to a handle that is not an identifier", func(
 			context.Context,
 		) directory.Action {
-			return set("name", "my lib")
-		}, "must contain only letters, digits, and underscores"),
+			return set("handle", "my lib")
+		}, "handle: Handle must hold only letters, digits, and underscores"),
+		Entry("that clears the handle", func(context.Context) directory.Action {
+			return set("handle", "")
+		}, "handle: a handle can change, but it cannot be empty"),
+		Entry("to a handle used in the parent in other letters", func(
+			ctx context.Context,
+		) directory.Action {
+			createDirectory(ctx, "taken", a.Key)
+			return set("handle", "Taken")
+		}, `handle "taken" is already used in this directory`),
 		Entry("to a name used in the parent", func(
 			ctx context.Context,
 		) directory.Action {

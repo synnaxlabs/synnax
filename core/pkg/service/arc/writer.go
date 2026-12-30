@@ -82,9 +82,8 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 
 // Create creates the given Arc in the root directory. If the Arc does not have a key, a
 // new key will be generated. If it has no handle, Create makes one from its name.
-// Create
-// returns an error wrapping validate.ErrValidation when an Arc with the key exists, or
-// when another entry of the root directory has the name or the handle.
+// Create returns an error wrapping validate.ErrValidation when an Arc with the key
+// exists, or when another entry of the root directory has the name or the handle.
 func (w Writer) Create(ctx context.Context, a *Arc) error {
 	if a.Variant == nil {
 		return errors.Wrap(

@@ -135,13 +135,4 @@ describe("arc useCreate", () => {
       expect.objectContaining({ variant: "error" }),
     );
   });
-
-  it("should reject a module name that is not an identifier", async () => {
-    const { open } = await setup();
-    await open();
-    await submit("bad name", true);
-    await waitFor(() =>
-      expect(screen.getByText(/must start with a letter or underscore/)).toBeTruthy(),
-    );
-  });
 });

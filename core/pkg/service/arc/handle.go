@@ -24,9 +24,8 @@ import (
 // FillHandles gives each stored Arc and directory with no handle one from its name. An
 // import path in a text names modules and directories, so a module or a directory whose
 // name can be a handle takes its name as it is. The other modules and directories
-// choose
-// next, and the automations last. In each of these groups the global entries choose
-// first, then the lowest key.
+// choose next, and the automations last. In each of these groups the global entries
+// choose first, then the lowest key.
 func (s *Service) FillHandles(ctx context.Context, tx gorp.Tx) error {
 	var (
 		arcs []Arc

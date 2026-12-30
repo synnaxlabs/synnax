@@ -58,6 +58,7 @@ describe("arc.directory", () => {
     const created = client.arcs.directories.create({ parent: root.key, key, name });
     expect(client.arcs.directories.watch(key).getCached()).toEqual({
       key,
+      handle: "",
       name,
       parent: root.key,
     });
@@ -76,37 +77,30 @@ describe("arc.directory", () => {
     expect(query.isLive(client.arcs.directories.watch(key).getCached())).toBe(false);
   });
 
-  describe("name", () => {
-    const rejection = 'Name "bad name" must start with a letter or underscore';
+  it("should make the handle of a directory from its name", async () => {
+    const root = await client.arcs.directories.retrieveRoot();
+    const name = uniqueName("My dir ");
+    const d = await client.arcs.directories.create({ parent: root.key, name });
+    expect(d.name).toBe(name);
+    expect(d.handle).toBe(name.replaceAll(" ", "_"));
+    await client.arcs.directories.rename(d.key, uniqueName("d"));
+    const [res] = await client.arcs.directories.retrieve({ handle: [d.handle] });
+    expect(res.key).toBe(d.key);
+  });
 
-    it("should reject a create whose name is not an identifier", async () => {
-      const root = await client.arcs.directories.retrieveRoot();
-      const key = uuid.create();
-      const created = client.arcs.directories.create({
-        parent: root.key,
-        key,
-        name: "bad name",
-      });
-      await expect(created).rejects.toSatisfy(ValidationError.matches);
-      await expect(created).rejects.toThrow(rejection);
-      expect(query.isLive(client.arcs.directories.watch(key).getCached())).toBe(false);
+  it("should create a directory with a given handle", async () => {
+    const root = await client.arcs.directories.retrieveRoot();
+    const params = { parent: root.key, handle: uniqueName("h") };
+    const d = await client.arcs.directories.create({
+      ...params,
+      name: uniqueName("d"),
     });
-
-    it("should reject a batched create whose name is not an identifier", async () => {
-      const root = await client.arcs.directories.retrieveRoot();
-      expect(() =>
-        client.arcs.directories.createRequest({ parent: root.key, name: "bad name" }),
-      ).toThrow(rejection);
-    });
-
-    it("should reject a rename to a name that is not an identifier", async () => {
-      const d = await createInRoot();
-      const renamed = client.arcs.directories.rename(d.key, "bad name");
-      await expect(renamed).rejects.toSatisfy(ValidationError.matches);
-      await expect(renamed).rejects.toThrow(rejection);
-      const [res] = await client.arcs.directories.retrieve([d.key]);
-      expect(res.name).toBe(d.name);
-    });
+    expect(d.handle).toBe(params.handle);
+    const taken = client.arcs.directories.create({ ...params, name: uniqueName("d") });
+    await expect(taken).rejects.toSatisfy(ValidationError.matches);
+    await expect(taken).rejects.toThrow(
+      `handle "${params.handle}" is already used in this directory`,
+    );
   });
 
   it("should rename a directory", async () => {
