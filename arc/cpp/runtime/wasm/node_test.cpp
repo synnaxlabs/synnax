@@ -3073,6 +3073,41 @@ func labeler() {x i64} (label str, value i64) {
     ASSERT_EQ(held_time->size(), 1);
 }
 
+/// @brief it should not change a string output that a reader copied when later cycles
+/// reuse its buffer.
+TEST(NodeTest, LaterCyclesKeepACopiedStringOutput) {
+    const auto client = new_test_client();
+    auto input_ch = create_stored_channel(client, "input");
+    const auto mod = testutil::compile_text(
+        client,
+        "func text() {x i64} str {\n    return f\"v{x}\"\n}\n" + input_ch.name +
+            " -> text()"
+    );
+    const auto wasm_mod = open_with_stl(mod);
+    const auto *on_node = find_node_by_type(mod, "on");
+    ASSERT_NE(on_node, nullptr);
+    const auto *func_node = find_node_by_type(mod, "text");
+    ASSERT_NE(func_node, nullptr);
+    const auto state = ASSERT_NIL_P(state::State::open(mod));
+    const auto on_state = ASSERT_NIL_P(state->node(on_node->key));
+    const auto node_state = ASSERT_NIL_P(state->node(func_node->key));
+    auto node = open_node(mod, *wasm_mod, *state, *func_node);
+    auto ctx = make_context();
+
+    write_output(on_state, x::telem::Series(int64_t{1}), {x::telem::SECOND});
+    ASSERT_NIL(node.next(ctx));
+    const auto held = node_state.output(0)->shallow_copy();
+    for (const int64_t v: {2, 3}) {
+        write_output(on_state, x::telem::Series(v), {v * x::telem::SECOND});
+        ASSERT_NIL(node.next(ctx));
+        EXPECT_EQ(
+            node_state.output(0)->strings(),
+            std::vector{"v" + std::to_string(v)}
+        );
+        EXPECT_EQ(held.strings(), std::vector<std::string>{"v1"});
+    }
+}
+
 /// @brief it should keep the values and stamps of each output when a call traps on a
 /// sample after the first.
 TEST(NodeTest, TrapAfterFirstSampleKeepsOutputs) {

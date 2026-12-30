@@ -18,7 +18,7 @@ import { Device } from "@/feature/ni/device";
 import { createTypeFields } from "@/feature/ni/task/createTypeFields";
 import { MinMaxValueFields } from "@/feature/ni/task/MinMaxValueFields";
 import { PortField } from "@/feature/ni/task/PortField";
-import { ANALOG_OUTPUT } from "@/feature/ni/task/ports";
+import { ANALOG_OUTPUT, analogOutputStateName } from "@/feature/ni/task/ports";
 import { aoDeviceRanges, aoRangeUnits } from "@/feature/ni/task/rangeUnits";
 import {
   channelTypeItems,
@@ -36,6 +36,7 @@ import {
 } from "@/feature/ni/task/types";
 import { allowedTypes, useChannelDevice } from "@/feature/ni/task/usePort";
 import { Scale } from "@/platform/scale";
+import { Task } from "@/platform/task";
 
 interface SelectWaveTypeProps extends Select.ButtonsProps<WaveType> {}
 
@@ -134,6 +135,33 @@ const TypeFields = createTypeFields<AOChannel>(CHANNEL_FORMS);
 
 const deviceOf = (c: AOChannel) => c.device;
 
+/** The command and state channels of the output at path. A waveform has neither. */
+const Channels = ({ path }: Pick<AOChannelFormProps, "path">) => {
+  const output = Form.useFieldValue(path);
+  const device = useChannelDevice(path);
+  if (isGenerated(output)) return null;
+  const commanded = deep.variant(path, "type", output.type);
+  const unnamed = { ...output, cmdChannelName: "", stateChannelName: "" };
+  return (
+    <>
+      <Form.Section title="Command channel">
+        <Task.ChannelField
+          path={commanded.cmdChannel}
+          namePath={commanded.cmdChannelName}
+          defaultName={device == null ? "" : ANALOG_OUTPUT.name(unnamed, device)}
+        />
+      </Form.Section>
+      <Form.Section title="State channel">
+        <Task.ChannelField
+          path={commanded.stateChannel}
+          namePath={commanded.stateChannelName}
+          defaultName={device == null ? "" : analogOutputStateName(unnamed, device)}
+        />
+      </Form.Section>
+    </>
+  );
+};
+
 /** The scale of the output at path. A generated waveform follows no command. */
 const Scaling = ({ path, channelsPath }: Omit<AOChannelFormProps, "type">) => {
   const output = Form.useFieldValue(path);
@@ -180,6 +208,7 @@ export const AOChannelForm = ({ type, path, channelsPath }: AOChannelFormProps) 
         />
         <TypeFields type={type} path={path} />
       </Form.Section>
+      <Channels path={path} />
       <Scaling path={path} channelsPath={channelsPath} />
     </Form.Sections>
   );

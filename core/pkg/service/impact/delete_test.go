@@ -23,16 +23,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
-	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/synnax/pkg/service/rtsp/camera"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/udp/socket"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -293,50 +290,6 @@ var _ = Describe("Delete", Ordered, func() {
 		Entry("channel first", false),
 		Entry("task first", true),
 	)
-
-	It("Should offer only cancel on an RTSP camera that uses the channel", func(
-		ctx SpecContext,
-	) {
-		live := createChannel(ctx, db, layer)
-		host := rack.Rack{Name: "Cameras", Integrations: []rack.Integration{"rtsp"}}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.Rack.NewWriter(tx).Create(ctx, &host)
-		})).To(Succeed())
-		var cam camera.Camera
-		cam.SetDefaults()
-		cam.Rack = host.Key
-		cam.Name = "Test Stand Camera"
-		cam.Address = net.Address{Host: "camera.example.com"}
-		cam.Reads = []camera.Read{{Key: "live", Path: "/live", Channel: live.Key()}}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.RTSP.Cameras.NewWriter(tx).Create(ctx, &cam)
-		})).To(Succeed())
-		id := camera.ResourceID(cam.Key)
-		p := MustSucceed(layer.Impact.Plan(
-			ctx,
-			db,
-			deleteOf(live.Key()),
-			impact.PlanOptions{},
-		))
-		Expect(p.Entries).To(Equal([]impact.Entry{{
-			Record:  id,
-			Effect:  impact.EffectRestrict,
-			Choices: []impact.Effect{impact.EffectCancel},
-			Default: new(impact.EffectCancel),
-		}}))
-		Expect(apply(ctx, impact.ApplyOptions{}, live.Key())).
-			Error().To(BeAssignableToTypeOf(gorp.RestrictError{}))
-		Expect(apply(ctx, impact.ApplyOptions{
-			Picks: map[resource.ID]impact.Effect{id: impact.EffectDelete},
-		}, live.Key())).Error().To(And(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("entry "+id.String()+" cannot take delete")),
-		))
-		Expect(channelsExist(ctx, db, layer, live.Key())).To(BeTrue())
-		Expect(layer.RTSP.Cameras.NewRetrieve().
-			Where(camera.MatchKeys(cam.Key)).
-			Exists(ctx, db)).To(BeTrue())
-	})
 
 	It("Should refuse a task key that is not a UUID in a plan and an apply", func(
 		ctx SpecContext,

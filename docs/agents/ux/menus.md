@@ -62,8 +62,8 @@
   there ends the task, so it closes the whole menu. A submenu that toggles values, such
   as Labels, stays open.
 - The heading of a group in an explorer has its own menu: it opens the task or device,
-  selects the items of the group, and expands or collapses every group. It never
-  deletes, renames, or moves.
+  selects the items of the group, downloads the data of its channels, and expands or
+  collapses every group. It never deletes, renames, or moves.
 - An item for an integration, such as "Upload to Sift", shows only while the Core has
   that integration.
 - A submenu of targets keeps a target that already has the change, with a check, and
