@@ -19,6 +19,9 @@ import (
 const (
 	// ActionTypeCreate is the Type of an Action that carries CreatePayload.
 	ActionTypeCreate = "create"
+	// ActionTypeConfigurationAttached is the Type of an Action that carries
+	// ConfigurationAttachedPayload.
+	ActionTypeConfigurationAttached = "configuration_attached"
 	// ActionTypeSet is the Type of an Action that carries SetPayload.
 	ActionTypeSet = "set"
 	// ActionTypeRemove is the Type of an Action that carries RemovePayload.
@@ -33,6 +36,12 @@ const (
 // when a range is created; clients never dispatch it.
 type CreatePayload struct {
 	Range Range `json:"range" msgpack:"range"`
+}
+
+// ConfigurationAttachedPayload reports that the configuration of the range changed, or
+// that a create in the same batch left it out. A client reads the range again to get
+// the commits that its user may see. Emitted by the Core; clients never dispatch it.
+type ConfigurationAttachedPayload struct {
 }
 
 // SetPayload replaces the value at a path. It creates the absent objects on the path,
@@ -52,12 +61,13 @@ type MovePayload patch.Move
 // Action is a discriminated union for all Range mutations. Type names
 // the variant; the matching pointer field carries the payload and others are nil.
 type Action struct {
-	Type   string         `json:"type" msgpack:"type"`
-	Create *CreatePayload `json:"create,omitzero" msgpack:"create,omitempty"`
-	Set    *SetPayload    `json:"set,omitzero" msgpack:"set,omitempty"`
-	Remove *RemovePayload `json:"remove,omitzero" msgpack:"remove,omitempty"`
-	Insert *InsertPayload `json:"insert,omitzero" msgpack:"insert,omitempty"`
-	Move   *MovePayload   `json:"move,omitzero" msgpack:"move,omitempty"`
+	Type                  string                        `json:"type" msgpack:"type"`
+	Create                *CreatePayload                `json:"create,omitzero" msgpack:"create,omitempty"`
+	ConfigurationAttached *ConfigurationAttachedPayload `json:"configuration_attached,omitzero" msgpack:"configuration_attached,omitempty"`
+	Set                   *SetPayload                   `json:"set,omitzero" msgpack:"set,omitempty"`
+	Remove                *RemovePayload                `json:"remove,omitzero" msgpack:"remove,omitempty"`
+	Insert                *InsertPayload                `json:"insert,omitzero" msgpack:"insert,omitempty"`
+	Move                  *MovePayload                  `json:"move,omitzero" msgpack:"move,omitempty"`
 }
 
 // Reduce applies the given actions sequentially to state by dispatching on each
@@ -73,6 +83,11 @@ func Reduce(state Range, actions ...Action) (Range, error) {
 				return Range{}, union.MissingPayload(a.Type)
 			}
 			state, err = a.Create.Handle(state)
+		case ActionTypeConfigurationAttached:
+			if a.ConfigurationAttached == nil {
+				return Range{}, union.MissingPayload(a.Type)
+			}
+			state, err = a.ConfigurationAttached.Handle(state)
 		case ActionTypeSet:
 			if a.Set == nil {
 				return Range{}, union.MissingPayload(a.Type)
@@ -106,6 +121,11 @@ func Reduce(state Range, actions ...Action) (Range, error) {
 // NewCreateAction wraps a CreatePayload in an Action envelope.
 func NewCreateAction(p CreatePayload) Action {
 	return Action{Type: ActionTypeCreate, Create: &p}
+}
+
+// NewConfigurationAttachedAction wraps a ConfigurationAttachedPayload in an Action envelope.
+func NewConfigurationAttachedAction(p ConfigurationAttachedPayload) Action {
+	return Action{Type: ActionTypeConfigurationAttached, ConfigurationAttached: &p}
 }
 
 // NewSetAction wraps a SetPayload in an Action envelope.

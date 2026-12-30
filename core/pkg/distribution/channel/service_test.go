@@ -90,7 +90,7 @@ var _ = Describe("Service key cap", func() {
 			DeferCleanup(release)
 			svc := openService(ctx, db, cfg.HostKey)
 			tryAllocate := func() error {
-				_, err := svc.Allocate(ctx, []channel.Channel{stored})
+				_, err := svc.Allocate(ctx, 1, stored)
 				return err
 			}
 			first, second := make(chan error, 1), make(chan error, 1)

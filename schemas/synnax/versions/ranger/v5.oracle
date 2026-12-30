@@ -9,17 +9,66 @@
 
 import "schemas/synnax/versions/color/v1"
 import "schemas/synnax/versions/label/v0"
+import "schemas/synnax/versions/project/v4"
 import "schemas/x/versions/telem/v0"
 
 Key = v0.Key
 
 Range struct extends v3.Range {
-    color color.Ref? {
+    color         color.Ref?     {
         @doc value """
             is an optional display color for visual identification of the range in user
             interfaces, a named color or a fixed color.
         """
     }
+    parent
+    configuration Configuration? {
+        @doc value """
+            is the configuration that the range used. Absent until a person attaches it.
+        """
+    }
+}
+
+Configuration struct {
+    time    telem.TimeStamp {
+        @doc value "is when a person attached the configuration."
+    }
+    commits UnitCommit[]    {
+        @doc value """
+            are the commits that the units of the Core had applied at that time. A unit
+            that had applied none is not in the list.
+        """
+    }
+
+    @doc value  """
+        is the configuration of the Core at one time: the commit of each unit. A unit is
+        one project, or the Global tier.
+    """
+    @go marshal
+}
+
+UnitCommit struct {
+    project project.Key? {
+        @doc value        """
+            is the project that is the unit. Absent for the Global tier. A project that
+            is deleted later keeps its place.
+        """
+        @validate non_nil
+    }
+    hash    string       {
+        @doc value        "is the hash of the commit."
+        @validate pattern "^([0-9a-f]{40}|[0-9a-f]{64})$" "must be a full commit hash"
+    }
+    path    string       {
+        @doc value """
+            is the folder of the unit at that commit, from the root of the repository.
+            Empty for the root. It starts at the root of the tree when the Core followed
+            no repository.
+        """
+    }
+
+    @doc value  "is the commit that a unit had applied when a range recorded it."
+    @go marshal
 }
 
 Stage = v3.Stage

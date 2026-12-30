@@ -60,6 +60,11 @@
             margin-top: 1rem;
         }
 
+        /* In a short pane, the form scrolls before the channels get too low to use. */
+        > .console-task-channel-form-container {
+            min-height: 50rem;
+        }
+
         .console-channel-list {
             overflow: hidden;
         }

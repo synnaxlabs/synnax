@@ -27,6 +27,7 @@ import { page } from "vitest/browser";
 
 import type { aether } from "@/aether/aether";
 import { Channel } from "@/channel";
+import { CSS } from "@/css";
 import { Errors } from "@/errors";
 import { Schematic } from "@/schematic";
 import { TestProvider } from "@/schematic/control/testutil";
@@ -309,6 +310,16 @@ export const query = (selector: string): Element => {
   return el;
 };
 
+const OPENED = `.${CSS.BM("diagram", "opened")}`;
+
+/** isOpened returns whether the schematic has opened, which gives it its layers. */
+export const isOpened = (): boolean => document.querySelector(OPENED) != null;
+
+/** opened waits until the schematic has opened. */
+export const opened = async (): Promise<void> => {
+  await waitFor(() => query(OPENED));
+};
+
 export const port = (node: string, param: string): xy.XY =>
   center(query(`.react-flow__handle[data-nodeid="${node}"][data-handleid="${param}"]`));
 
@@ -334,15 +345,27 @@ export const pointsOf = (edge: string): xy.XY[] =>
 
 export const midpoint = (edge: string): xy.XY => {
   const [a, b] = pointsOf(edge);
-  return xy.scale(xy.translate(a, b), 0.5);
+  return xy.average(a, b);
+};
+
+/** flowOf returns where the origin of the diagram sits on the screen, and its zoom. */
+const flowOf = (): { origin: xy.XY; zoom: number } => {
+  const viewport = query(".react-flow__viewport") as HTMLElement;
+  const m = new DOMMatrix(getComputedStyle(viewport).transform);
+  const r = viewport.parentElement!.getBoundingClientRect();
+  return { origin: { x: r.left + m.e, y: r.top + m.f }, zoom: m.a };
 };
 
 /** toFlow converts a point on the screen to the coordinates of the diagram. */
 export const toFlow = (p: xy.XY): xy.XY => {
-  const viewport = query(".react-flow__viewport") as HTMLElement;
-  const m = new DOMMatrix(getComputedStyle(viewport).transform);
-  const r = viewport.parentElement!.getBoundingClientRect();
-  return { x: (p.x - r.left - m.e) / m.a, y: (p.y - r.top - m.f) / m.a };
+  const { origin, zoom } = flowOf();
+  return xy.scale(xy.sub(p, origin), 1 / zoom);
+};
+
+/** toScreen converts a point of the diagram to where it sits on the screen. */
+export const toScreen = (p: xy.XY): xy.XY => {
+  const { origin, zoom } = flowOf();
+  return xy.translate(origin, xy.scale(p, zoom));
 };
 
 export const near = (a: xy.XY, b: xy.XY): boolean => xy.distance(a, b) < 1;
@@ -354,13 +377,8 @@ export const viewOf = (): string =>
 // React Flow zooms ten times as far for the same pinch step on macOS.
 const PINCH = navigator.userAgent.includes("Mac") ? 1 : 10;
 
-/**
- * zoomOut zooms the view out around a point, as a pinch does. The view opens fitted, so
- * a fit after it moves the view.
- * @returns the transform of the view after the zoom.
- */
-export const zoomOut = async (at: xy.XY, deltaY = 100): Promise<string> => {
-  const before = viewOf();
+/** pinchOut sends one step of a pinch that zooms the view out around a point. */
+export const pinchOut = async (at: xy.XY, deltaY = 100): Promise<void> =>
   await act(async () => {
     (document.elementFromPoint(at.x, at.y) ?? document.body).dispatchEvent(
       new WheelEvent("wheel", {
@@ -373,6 +391,15 @@ export const zoomOut = async (at: xy.XY, deltaY = 100): Promise<string> => {
       }),
     );
   });
+
+/**
+ * zoomOut zooms the view out around a point, as a pinch does. The view opens fitted, so
+ * a fit after it moves the view.
+ * @returns the transform of the view after the zoom.
+ */
+export const zoomOut = async (at: xy.XY, deltaY = 100): Promise<string> => {
+  const before = viewOf();
+  await pinchOut(at, deltaY);
   await waitFor(() => expect(viewOf()).not.toEqual(before));
   return viewOf();
 };
@@ -446,12 +473,17 @@ export interface Rendered {
   haul: (items: Haul.Item[], at: xy.XY) => Promise<void>;
   /** Drags the channels from outside the schematic and drops them at a point. */
   drop: (channels: number[], at: xy.XY) => Promise<void>;
+  /** Starts a drag of the items from outside the schematic, with no drop. */
+  lift: (items: Haul.Item[]) => Promise<void>;
   /** Starts a drag of the channels from outside the schematic, with no drop. */
   drag: (channels: number[]) => Promise<void>;
   onSelectionChange: ReturnType<
     typeof vi.fn<NonNullable<Schematic.SchematicProps["onSelectionChange"]>>
   >;
   edit: () => void;
+  /** toggleVisible hides the schematic, as a switch to another tab does, or shows it
+   * again. */
+  toggleVisible: () => void;
   order: (step: Schematic.Order.Step) => Promise<void>;
   flip: (dir: direction.Direction) => Promise<void>;
   /** change changes the selection to a built-in, as Change symbol does. */
@@ -626,6 +658,7 @@ export const renderSchematic = async (
   const View = (): ReactElement => {
     const [keys, setKeys] = useState(selected);
     const [edit, setEdit] = useState(editable);
+    const [visible, setVisible] = useState(true);
     const [snapState, setSnapState] = useState(snap);
     const handleSelectionChange: NonNullable<
       Schematic.SchematicProps["onSelectionChange"]
@@ -646,9 +679,16 @@ export const renderSchematic = async (
             >
               Edit
             </button>
+            <button
+              type="button"
+              onClick={() => setVisible((v) => !v)}
+              style={{ position: "fixed", bottom: 0, left: 180 }}
+            >
+              Hide or show
+            </button>
             <Schematic.Schematic
               editable={edit}
-              visible
+              visible={visible}
               onEditableChange={() => {}}
               viewportMode="zoom"
               onViewportModeChange={() => {}}
@@ -713,6 +753,8 @@ export const renderSchematic = async (
     await frame();
     await frame();
   });
+  // Opening draws the canvas once more, which must not land in the middle of a spec.
+  await opened();
   const haul = async (items: Haul.Item[], at: xy.XY): Promise<void> => {
     hauled = items;
     const target = document.elementFromPoint(at.x, at.y) ?? document.body;
@@ -722,6 +764,15 @@ export const renderSchematic = async (
       fireEvent.dragStart(screen.getByLabelText("Channels"), { dataTransfer });
       fireEvent.dragOver(target, pointer);
       fireEvent.drop(target, pointer);
+      await frame();
+    });
+  };
+  const lift = async (items: Haul.Item[]): Promise<void> => {
+    hauled = items;
+    await act(async () => {
+      fireEvent.dragStart(screen.getByLabelText("Channels"), {
+        dataTransfer: new DataTransfer(),
+      });
       await frame();
     });
   };
@@ -741,17 +792,12 @@ export const renderSchematic = async (
         channels.map((key) => Channel.createHaulItem(key)),
         at,
       ),
-    drag: async (channels) => {
-      hauled = channels.map((key) => Channel.createHaulItem(key));
-      await act(async () => {
-        fireEvent.dragStart(screen.getByLabelText("Channels"), {
-          dataTransfer: new DataTransfer(),
-        });
-        await frame();
-      });
-    },
+    lift,
+    drag: async (channels) =>
+      await lift(channels.map((key) => Channel.createHaulItem(key))),
     onSelectionChange,
     edit: () => fireEvent.click(screen.getByText("Edit")),
+    toggleVisible: () => fireEvent.click(screen.getByText("Hide or show")),
     order: async (step) => await arranged((a) => a.order(step)),
     flip: async (dir) => await arranged((a) => a.flip(dir)),
     change: async (name) => await arranged((a) => a.change(name)),

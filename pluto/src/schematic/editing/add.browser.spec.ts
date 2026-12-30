@@ -36,6 +36,7 @@ import {
   query,
   type Rendered,
   renderSchematic,
+  step,
   tap,
   toFlow,
   valve,
@@ -389,6 +390,22 @@ describe("Schematic editing", () => {
       );
     });
 
+    it("should leave no copy when the drag moves nothing", async () => {
+      const s = await renderSchematic(NODES, [PIPE], ["b"]);
+      const drawn = (): number => document.querySelectorAll(".react-flow__node").length;
+      const from = body("b");
+      // Just past the drag threshold, so the drag starts and the valve stays in place.
+      const held = xy.translate(from, { x: 0, y: 6 });
+      await step("pointerdown", from, 1, ALT);
+      await step("pointermove", held, 1, ALT);
+      await waitFor(() => expect(drawn()).toBe(3));
+      await step("pointerup", held, 0, ALT);
+      await waitFor(() => expect(drawn()).toBe(2));
+      const { nodes, edges } = await s.stored();
+      expect(nodes).toHaveLength(2);
+      expect(ends(edges)).toEqual(["a:2>b:1"]);
+    });
+
     it("should move a symbol without a copy when Option is not held", async () => {
       const s = await renderSchematic(NODES, [PIPE], ["b"]);
       const from = body("b");
@@ -699,6 +716,19 @@ describe("Schematic editing", () => {
         expect(canvas()).toHaveAttribute("data-droppable");
         fireEvent.dragEnter(canvas());
         expect(canvas()).toHaveAttribute("data-drag-over");
+      });
+
+      it("should not mark the canvas while a symbol drags over it", async () => {
+        const s = await renderSchematic(FAR);
+        await s.lift([
+          Schematic.createHaulItem({
+            key: uuid.create(),
+            config: { variant: "symbol", spec: { type: "builtin", name: "valve" } },
+          }),
+        ]);
+        fireEvent.dragEnter(canvas());
+        expect(canvas()).not.toHaveAttribute("data-droppable");
+        expect(canvas()).not.toHaveAttribute("data-drag-over");
       });
 
       it("should not mark the canvas while channels drag in view mode", async () => {

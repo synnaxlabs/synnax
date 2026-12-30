@@ -438,7 +438,12 @@ describe("Schematic editing", () => {
       const node: NewNode = {
         key: "r",
         position: { x: 200, y: 200 },
-        config: { variant: "readout", enumeration, inlineSize: 60, level: "h2" },
+        config: {
+          variant: "readout",
+          enumeration,
+          inlineSize: 60,
+          textStyle: { type: "fixed", size: 27, weight: 400 },
+        },
       };
       const s = await renderSchematic([node], [], ["r"]);
       const content = query(".pluto-readout__content") as HTMLElement;
@@ -613,23 +618,31 @@ describe("Schematic editing", () => {
       });
     });
 
-    it("should keep the bottom of a tank on legs where a tank with none keeps it", async () => {
-      const dimensions = { width: 125, height: 200 };
-      const tank = (key: string, x: number, legs: boolean): NewNode => ({
-        key,
-        position: { x, y: 100 },
-        config: {
-          variant: "tank",
-          heads: "dished",
-          dimensions,
-          ...(legs ? { supports: "legs" } : {}),
-        },
-      });
-      const s = await renderSchematic(
-        [tank("t", 100, true), tank("u", 400, false)],
+    const HEIGHT = 200;
+
+    // Two tanks of one size: t stands on legs, and u has no supports.
+    const renderStanding = async (): Promise<Rendered> => {
+      const config = {
+        variant: "tank",
+        heads: "dished",
+        dimensions: { width: 125, height: HEIGHT },
+      } as const;
+      return await renderSchematic(
+        [
+          {
+            key: "t",
+            position: { x: 100, y: 100 },
+            config: { ...config, supports: "legs" },
+          },
+          { key: "u", position: { x: 400, y: 100 }, config },
+        ],
         [],
         ["t"],
       );
+    };
+
+    it("should keep the bottom of a tank on legs where a tank with none keeps it", async () => {
+      const s = await renderStanding();
       // Each top edge passes the tank's least height.
       const from = grab("t", "line.top");
       await resizeTo(from, xy.translate(from, { x: 0, y: 400 }), "125 × 10 px");
@@ -651,22 +664,7 @@ describe("Schematic editing", () => {
     });
 
     it("should keep the bottom of a tank on legs when its top left corner keeps its aspect", async () => {
-      const dimensions = { width: 125, height: 200 };
-      const tank = (key: string, x: number, legs: boolean): NewNode => ({
-        key,
-        position: { x, y: 100 },
-        config: {
-          variant: "tank",
-          heads: "dished",
-          dimensions,
-          ...(legs ? { supports: "legs" } : {}),
-        },
-      });
-      const s = await renderSchematic(
-        [tank("t", 100, true), tank("u", 400, false)],
-        [],
-        ["t"],
-      );
+      const s = await renderStanding();
       const corner = (key: string): xy.XY => {
         const c = center(
           query(
@@ -687,7 +685,7 @@ describe("Schematic editing", () => {
           const node = nodes.find((n) => n.key === key);
           if (node == null) throw new Error(`no ${key}`);
           const { height } = schematic.tankNodeConfigZ.parse(node.config).dimensions;
-          expect(height).toBeLessThan(dimensions.height);
+          expect(height).toBeLessThan(HEIGHT);
           return node.position.y + height;
         };
         expect(Math.abs(bottom("t") - bottom("u"))).toBeLessThan(1);

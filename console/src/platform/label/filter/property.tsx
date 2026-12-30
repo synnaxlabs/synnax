@@ -129,13 +129,13 @@ const createPicker = (unlabeled: boolean) => {
             resourceName="label"
             onSearch={search}
             status={status}
-            fixedItems={
-              unlabeled ? (
+            footer={
+              unlabeled && (
                 <Select.Item<label.Key> itemKey={NO_LABELS} textValue="No labels">
-                  <Icon.Label />
+                  <Icon.None />
                   No labels
                 </Select.Item>
-              ) : undefined
+              )
             }
           >
             {labelItem}

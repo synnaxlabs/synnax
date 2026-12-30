@@ -468,13 +468,12 @@ class TestMQTTBrokerClient:
         self, client: sy.Synnax, mqtt_broker: sy.mqtt.broker.Broker
     ) -> None:
         """Should apply a set action to a stored broker."""
+        name = f"Renamed {uuid4()}"
         client.mqtt.brokers.dispatch(
             mqtt_broker.key,
-            sy.mqtt.broker.set(
-                sy.mqtt.broker.SetPayload(path=["name"], value="Renamed")
-            ),
+            sy.mqtt.broker.set(sy.mqtt.broker.SetPayload(path=["name"], value=name)),
         )
-        assert client.mqtt.brokers.retrieve(mqtt_broker.key).name == "Renamed"
+        assert client.mqtt.brokers.retrieve(mqtt_broker.key).name == name
 
     def test_dispatch_to_a_missing_broker(self, client: sy.Synnax) -> None:
         """Should raise a NotFoundError for a broker that does not exist."""
@@ -511,7 +510,7 @@ class TestMQTTTaskRack:
         dev = client.mqtt.brokers.create(
             sy.mqtt.broker.Broker(
                 rack=rack.key,
-                name="Rack Test Broker",
+                name=f"Rack Test Broker {uuid4()}",
                 address=net.Address(host="127.0.0.1"),
             )
         )
@@ -567,52 +566,6 @@ class TestMQTTBrokerResource:
         assert broker.keep_alive == 30 * sy.TimeSpan.SECOND
         assert isinstance(broker.sparkplug.mode, sy.mqtt.broker.PassiveSparkplugMode)
         assert broker.sparkplug.groups == []
-        assert broker.reads == []
-        assert broker.writes == []
-        assert broker.edge_commands == []
-
-    def test_parses_bindings(self) -> None:
-        """Should parse plain and Sparkplug bindings by their type."""
-        message, field = uuid4(), uuid4()
-        broker = sy.mqtt.broker.Broker.model_validate(
-            {
-                **self.BROKER,
-                "reads": [
-                    {
-                        "type": "plain",
-                        "topic": "plant/temp",
-                        "message": message,
-                        "channel": 2,
-                    },
-                    {
-                        "type": "sparkplug",
-                        "group": "Plant",
-                        "edge_node": "Line1",
-                        "tag": "Pressure",
-                        "channel": 3,
-                    },
-                ],
-                "writes": [
-                    {
-                        "type": "plain",
-                        "topic": "plant/valve",
-                        "field": field,
-                        "channel": 4,
-                    },
-                    {"type": "message", "topic": "plant/pump", "channel": 6},
-                ],
-                "edge_commands": [
-                    {"group": "Plant", "edge_node": "Synnax", "tag": "Sp", "channel": 5}
-                ],
-            }
-        )
-        assert isinstance(broker.reads[0], sy.mqtt.broker.PlainRead)
-        assert broker.reads[0].pointer == ""
-        assert isinstance(broker.reads[1], sy.mqtt.broker.SparkplugRead)
-        assert broker.reads[1].device == ""
-        assert isinstance(broker.writes[0], sy.mqtt.broker.PlainWrite)
-        assert isinstance(broker.writes[1], sy.mqtt.broker.MessageWrite)
-        assert broker.edge_commands[0].channel == 5
 
     def test_parses_tls_and_credentials(self) -> None:
         """Should parse TLS with optional certificates and a secret password."""
@@ -640,7 +593,6 @@ class TestMQTTBrokerResource:
             {"keep_alive": 65536 * sy.TimeSpan.SECOND},
             {"auth": {"type": "username", "username": "a", "password": "plain"}},
             {"sparkplug": {"mode": {"type": "primary"}}},
-            {"writes": [{"type": "plain", "topic": "a", "channel": 3}]},
         ],
     )
     def test_rejects_an_invalid_broker(self, change: dict[str, Any]) -> None:

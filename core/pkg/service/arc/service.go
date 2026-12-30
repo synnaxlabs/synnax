@@ -1388,6 +1388,7 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		root:                s.root,
 		directories:         s.directories,
 		reserved:            s.reserved,
+		channels:            s.cfg.Channel,
 		tasks:               s.cfg.Task,
 		matchTasks:          s.cfg.MatchTasks,
 		status:              s.cfg.Status,

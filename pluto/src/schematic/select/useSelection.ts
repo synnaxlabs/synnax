@@ -114,10 +114,7 @@ export const useSelection = ({
   // A press on a member takes its whole group, or inside a group the item of the group
   // that holds it. A junction is a grip of its lines, so a press takes it alone.
   const closureOf = (keys: string[], { parentOf }: Doc): string[] => {
-    const isJunction = (key: string): boolean => {
-      const config = readConfig(key);
-      return config != null && Node.isConfig(config) && Node.isJunction(config);
-    };
+    const isJunction = (key: string): boolean => Node.isJunction(readConfig(key));
     return unique.unique([
       ...Group.closure(
         keys.filter((k) => !isJunction(k)),

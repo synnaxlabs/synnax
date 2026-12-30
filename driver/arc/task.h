@@ -517,6 +517,11 @@ class Task final : public task::Task {
             return x::errors::NIL;
         }
 
+        x::telem::Frame reuse(x::telem::Frame used) override {
+            if (used.series != nullptr) this->task.runtime->reuse(std::move(used));
+            return {};
+        }
+
         void writer_opened() override {
             {
                 std::lock_guard lock(this->task.state_mu);
@@ -1295,9 +1300,7 @@ public:
             if (const auto states = ctx->control_states(); states != nullptr) {
                 std::unordered_set<synnax::channel::Key> shared;
                 for (const auto &ch: channels)
-                    if (ch.is_virtual ||
-                        ch.concurrency == x::control::Concurrency::Shared)
-                        shared.insert(ch.key);
+                    if (control::shares_control(ch)) shared.insert(ch.key);
                 task->blocked = std::make_unique<blocked::Tracker>(
                     states,
                     control::local_subject(subject),

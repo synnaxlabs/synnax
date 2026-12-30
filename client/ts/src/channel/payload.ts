@@ -27,6 +27,7 @@ export const newZ = z.strictObject(
     group: true,
     description: true,
     project: true,
+    unit: true,
   }).shape,
 );
 

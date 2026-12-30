@@ -445,6 +445,37 @@ var _ = Describe("Output", func() {
 		Entry("its primary", "primary", func(b channel.Key) any { return b }, 7.0),
 	)
 
+	It("Should follow an edit of its primary between inputs with no stamps", func(
+		ctx SpecContext,
+	) {
+		inputs := virtuals(ctx, telem.Int64T, 2)
+		output := calculateWith(ctx, calctestutil.Calculation{
+			Expression: expr("return %s + %s", inputs[0], inputs[1]),
+			Primary:    new(inputs[0].Key()),
+		})
+		openRequest(ctx, live, output)
+		w := openSource(ctx, inputs)
+		out := openStream(output)
+		w.writeOnce(inputs[1], ints(10))
+		w.writeOnce(inputs[0], ints(1))
+		out.expect(output, ints(11))
+		calcs := MustSucceed(svcs.Calculation.Outputs(ctx, dist.DB, output.Key()))
+		commit(ctx, func(tx gorp.Tx) error {
+			_, err := svcs.Calculation.NewWriter(tx).Apply(
+				ctx,
+				calcs[output.Key()].Key,
+				calcsvc.NewSetAction(calcsvc.SetPayload{
+					Path: []string{"primary"}, Value: inputs[1].Key(),
+				}),
+			)
+			return err
+		})
+		settle(ctx)
+		w.writeOnce(inputs[0], ints(2))
+		w.writeOnce(inputs[1], ints(20))
+		out.expect(output, ints(22))
+	})
+
 	DescribeTable("Should clear a maximum at a sample of its reset channel", func(
 		ctx SpecContext,
 		off, on telem.Series,
@@ -864,7 +895,7 @@ var _ = Describe("Output", func() {
 			expectEach(live, 0.5, 12, 13, 14, 40, 41, 42, 1000)
 			// A day later, on a stream that opens then.
 			expectEach(live, 0.5, 86_400, 86_401)
-			expectEach(openService(ctx), 0.5, 172_800)
+			expectEach(openService(), 0.5, 172_800)
 			Expect(storedStatus(ctx, output)).Error().To(MatchError(query.ErrNotFound))
 		})
 

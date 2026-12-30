@@ -22,12 +22,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
 )
 
 // MatchPaths returns a filter for the channels at paths. A path is the names of the
 // folders from the top of a unit that Retrieve.InUnit gives, then the name of the
 // channel, joined by '.', in any normal form. A path that no channel is at, or that
-// passes a folder that Retrieve.AllowFolders refuses, matches nothing. Each folder and
+// passes a folder that Retrieve.Allow refuses, matches nothing. Each folder and
 // channel of a path matches as storage holds it, also while a commit is in flight: each
 // segment reads the folder that holds its name, and the filter checks the folder and
 // the name of each channel that it decodes.
@@ -36,7 +37,7 @@ func MatchPaths(paths ...string) Filter { return matchPaths(nil, paths...) }
 // matchPaths returns the filter of MatchPaths. When known is not nil, it holds the keys
 // of the folders found at a path, one for each unit, by the path, so the paths of one
 // folder read the folder once. A folder in known skips its read and its access check,
-// so one map serves only one snapshot, one Retrieve.AllowFolders, and one
+// so one map serves only one snapshot, one Retrieve.Allow, and one
 // Retrieve.InUnit.
 func matchPaths(known map[string][]group.Key, paths ...string) Filter {
 	return func(r Retrieve) gorp.Filter[Key, *Channel] {
@@ -72,13 +73,13 @@ func MatchSiblings(places ...group.Sibling) Filter {
 
 // MatchWithin returns a filter for the channels in any of the groups with keys or in
 // any group under them. A key with no group matches nothing. A group that
-// Retrieve.AllowFolders refuses matches nothing, and the walk does not go below it. The
+// Retrieve.Allow refuses matches nothing, and the walk does not go below it. The
 // filter reads the groups when the query runs, through the snapshot it reads, and then
 // matches as MatchGroups does.
 func MatchWithin(keys ...group.Key) Filter {
 	return func(r Retrieve) gorp.Filter[Key, *Channel] {
 		return r.indexes.group.FilterFunc(func(ctx gorp.Context) ([]group.Key, error) {
-			return r.groups.Within(ctx, ctx.Snapshot, r.paths.allowed, keys...)
+			return r.groups.Within(ctx, ctx.Snapshot, r.access.allowed, keys...)
 		})
 	}
 }
@@ -184,7 +185,7 @@ func (r Retrieve) topsAt(
 	name string,
 ) ([]top, error) {
 	at := group.Sibling{Name: name}
-	if unit := r.paths.unit; unit != nil {
+	if unit := r.access.unit; unit != nil {
 		if *unit == uuid.Nil() {
 			holder, found, err := r.indexes.sibling.Holder(ctx, snap, at)
 			if err != nil || !found {
@@ -223,7 +224,7 @@ func (r Retrieve) folderOf(holder gorp.Target) (group.Key, bool, error) {
 		if err != nil {
 			return group.Key{}, false, err
 		}
-		return key, r.paths.allowed == nil || r.paths.allowed(id), nil
+		return key, r.access.allowed == nil || r.access.allowed(id), nil
 	default:
 		return group.Key{}, false, errors.Newf(
 			"%s %s holds a name among channels",
@@ -280,6 +281,28 @@ func (s *Service) VacantPlace(
 		p.Group = &at.Parent
 	}
 	return p, true, nil
+}
+
+// FreeName returns the name that a new channel can take in place p of project, or of
+// the Core-wide part when project is nil: the name of p, or the name with _2, _3, and
+// so on when a channel, folder, or tombstone holds it. It steps over the names of
+// promised, which are in the form that FreeName returns.
+func (s *Service) FreeName(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	project *uuid.UUID,
+	p Place,
+	promised set.Set[string],
+) (string, error) {
+	p.Name = normalizeName(p.Name)
+	at := placeOf(Channel{Name: p.Name, Group: p.Group, Project: project})
+	if !promised.Contains(p.Name) {
+		held, err := s.placeHeld(ctx, snap, at)
+		if err != nil || !held {
+			return p.Name, err
+		}
+	}
+	return s.freeName(ctx, snap, at, promised)
 }
 
 // Path is where a channel sits: the folders from the top down to its folder, then its
@@ -367,15 +390,7 @@ func PathRename(
 			folded = append(folded, c)
 		}
 	}
-	paths, err := Paths(ctx, snap, folded)
-	if err != nil {
-		return nil, err
-	}
-	byKey := make(map[Key]string, len(folded))
-	for i, path := range PathTexts(paths) {
-		byKey[folded[i].Key()] = path
-	}
-	return channelv1.PathRename(texts, byKey), nil
+	return pathRename(ctx, snap, texts, folded)
 }
 
 // ImportRename returns how text in a file from a Core that read a bare name as a
@@ -406,6 +421,17 @@ func ImportRename(
 			folded = append(folded, c)
 		}
 	}
+	return pathRename(ctx, snap, texts, folded)
+}
+
+// pathRename returns the renames of texts in which each channel of folded reads its
+// path.
+func pathRename(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	texts map[Key]channelv1.TextChannel,
+	folded []Channel,
+) (*channelv1.Renames, error) {
 	paths, err := Paths(ctx, snap, folded)
 	if err != nil {
 		return nil, err
@@ -444,7 +470,7 @@ func (s *Service) KeysByPaths(
 	allowed = allowAll(allowed)
 	keys := make(Keys, 0, len(paths))
 	for _, path := range paths {
-		q := s.NewRetrieve().AllowFolders(allowed)
+		q := s.NewRetrieve().Allow(allowed)
 		if project != nil {
 			q = q.InUnit(*project)
 		}

@@ -27,7 +27,7 @@ import (
 // one for each project, and the device scope has one for each rack. A name at the top
 // of the global tree is at the top of no project. A namespaced scope keeps each Sibling
 // unique among its records and its groups. Any other scope keeps it unique among its
-// groups, and NewNameIndex keeps it unique among the records of one type.
+// groups, and NewNameIndex keeps it unique among the records of one space.
 type Sibling struct {
 	// Project is the project whose tree has Name at its top, and the zero key in a
 	// group and at the top of any other tree.
@@ -46,8 +46,8 @@ func (s Sibling) Unowned() (Sibling, bool) {
 	return s, owned
 }
 
-// SiblingSpace returns the name of the unique space of the siblings of scope.
-func SiblingSpace(scope resource.Type) string { return "namespace." + string(scope) }
+// siblingSpace returns the name of the unique space of the siblings of scope.
+func siblingSpace(scope resource.Type) string { return "namespace." + string(scope) }
 
 // NewMemberIndex returns the index that keeps the name of each record of the namespaced
 // scope unique among the records and the groups in its group. sibling returns the
@@ -59,7 +59,7 @@ func NewMemberIndex[K gorp.Key, E gorp.Entry[K]](
 ) *gorp.UniqueIndex[K, E, Sibling] {
 	return gorp.NewOwnedUniqueIndex(
 		"sibling",
-		SiblingSpace(scope),
+		siblingSpace(scope),
 		func(e E) (Sibling, bool) { return sibling(e), true },
 	)
 }
@@ -90,16 +90,24 @@ func SiblingError(err error) error {
 	case s.Project != uuid.Nil() && held.Project == uuid.Nil():
 		where = " in Global"
 	}
-	return validate.PathedError(siblingText(err, clash, s, where), "name")
+	field := "name"
+	if isHandleSpace(clash.Space) {
+		field = "handle"
+	}
+	return validate.PathedError(siblingText(err, clash, s, where), field)
 }
 
 // siblingText returns the validation error of cause, the clash of s, whose holder is at
 // where.
 func siblingText(cause error, clash gorp.UniqueError, s Sibling, where string) error {
+	format := "%s named %s already exists%s"
+	if isHandleSpace(clash.Space) {
+		format = "%s with the handle %s already exists%s"
+	}
 	return validate.WithCause(
 		cause,
-		"%s named %s already exists%s",
-		kindOf(resource.Type(clash.Holder.Table)),
+		format,
+		holderKind(clash),
 		s.Name,
 		where,
 	)
@@ -133,7 +141,28 @@ func NameProject(err error, name func(project uuid.UUID) (string, bool)) error {
 }
 
 // vowelTypes holds the types whose words take "an".
-var vowelTypes = set.New(resource.TypeEnumeration, resource.TypeICD)
+var vowelTypes = set.New(
+	resource.TypeEnumeration,
+	resource.TypeEtherCATMaster,
+	resource.TypeEtherCATSlave,
+	resource.TypeHTTPServer,
+	resource.TypeICD,
+	resource.TypeMqttBroker,
+	resource.TypeNIChassis,
+	resource.TypeNIDevice,
+	resource.TypeOPCUAServer,
+	resource.TypeRTSPCamera,
+)
+
+// holderKind returns the words for the holder of the clashing name, with their article.
+// A group of named colors is a palette.
+func holderKind(clash gorp.UniqueError) string {
+	t := resource.Type(clash.Holder.Table)
+	if t == resource.TypeGroup && clash.Space == siblingSpace(resource.TypeColor) {
+		return "a palette"
+	}
+	return kindOf(t)
+}
 
 // kindOf returns the words for a record of type t, with their article.
 func kindOf(t resource.Type) string {
@@ -166,7 +195,7 @@ func newSiblingIndexes() map[resource.Type]siblingIndex {
 func newSiblingIndex(scope resource.Type) siblingIndex {
 	return gorp.NewOwnedUniqueIndex(
 		"sibling_"+string(scope),
-		SiblingSpace(scope),
+		siblingSpace(scope),
 		siblingInScope(scope),
 	)
 }

@@ -12,7 +12,6 @@
 import { filter, spatial, uuid, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
-import { channel } from "@/channel";
 import { group } from "@/group";
 import { niChassis } from "@/ni/chassis";
 import { project } from "@/project";
@@ -38,30 +37,21 @@ export const AI_CHANNEL_TYPES = [
   "ai_accel",
   "ai_bridge",
   "ai_current",
-  "ai_force_bridge_table",
-  "ai_force_bridge_two_point_lin",
   "ai_force_iepe",
   "ai_microphone",
-  "ai_pressure_bridge_table",
-  "ai_pressure_bridge_two_point_lin",
   "ai_resistance",
   "ai_rtd",
   "ai_strain_gauge",
   "ai_temp_builtin",
   "ai_thermocouple",
-  "ai_torque_bridge_table",
-  "ai_torque_bridge_two_point_lin",
   "ai_velocity_iepe",
   "ai_accel_4_wire_dc_voltage",
   "ai_accel_charge",
   "ai_charge",
   "ai_current_rms",
-  "ai_force_bridge_polynomial",
   "ai_freq_voltage",
-  "ai_pressure_bridge_polynomial",
   "ai_thermistor_iex",
   "ai_thermistor_vex",
-  "ai_torque_bridge_polynomial",
   "ai_voltage_rms",
   "ai_voltage_with_excit",
 ] as const;
@@ -103,56 +93,20 @@ type OrderFieldZSchema = typeof orderFieldZSchema;
 export interface OrderFieldZ extends OrderFieldZSchema {}
 export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
 export type OrderField = z.infer<typeof orderFieldZ>;
-const analogInputPortsZSchema = z.object({
-  /** temperature is the channel that holds the built-in temperature of the device. */
-  temperature: zod.nullToUndefined(channel.keyZ),
-  /** channels maps a port number to the channel that holds its samples. */
-  channels: z.record(zod.uint16, channel.keyZ).default(() => ({})),
+const configurationZSchema = z.object({
+  /** name is a human-readable name for the device. */
+  name: z.string().min(1, "Name is required"),
+  /**
+   * identifier is the prefix of the device's channel names. Absent while the device is
+   * unconfigured.
+   */
+  identifier: z.string().optional(),
 });
-type AnalogInputPortsZSchema = typeof analogInputPortsZSchema;
-export interface AnalogInputPortsZ extends AnalogInputPortsZSchema {}
-/** AnalogInputPorts holds the channels that a device reads analog input into. */
-export const analogInputPortsZ: AnalogInputPortsZ = analogInputPortsZSchema;
-export interface AnalogInputPorts extends z.infer<typeof analogInputPortsZ> {}
-const analogOutputChannelsZSchema = z.object({
-  /** command is the channel that commands the port. */
-  command: zod.nullToUndefined(channel.keyZ),
-  /** state is the channel that holds the state of the port. */
-  state: zod.nullToUndefined(channel.keyZ),
-});
-type AnalogOutputChannelsZSchema = typeof analogOutputChannelsZSchema;
-export interface AnalogOutputChannelsZ extends AnalogOutputChannelsZSchema {}
-/** AnalogOutputChannels holds the channels of one analog output port. */
-export const analogOutputChannelsZ: AnalogOutputChannelsZ = analogOutputChannelsZSchema;
-export interface AnalogOutputChannels extends z.infer<typeof analogOutputChannelsZ> {}
-const counterInputChannelsZSchema = z.object({
-  /** channel is the channel that holds the samples of the counter. */
-  channel: zod.nullToUndefined(channel.keyZ),
-});
-type CounterInputChannelsZSchema = typeof counterInputChannelsZSchema;
-export interface CounterInputChannelsZ extends CounterInputChannelsZSchema {}
-/** CounterInputChannels holds the channels of one counter input. */
-export const counterInputChannelsZ: CounterInputChannelsZ = counterInputChannelsZSchema;
-export interface CounterInputChannels extends z.infer<typeof counterInputChannelsZ> {}
-const digitalInputChannelsZSchema = z.object({
-  /** lines maps a line number to the channel that holds its samples. */
-  lines: z.record(zod.uint8, channel.keyZ).default(() => ({})),
-});
-type DigitalInputChannelsZSchema = typeof digitalInputChannelsZSchema;
-export interface DigitalInputChannelsZ extends DigitalInputChannelsZSchema {}
-/** DigitalInputChannels holds the channels of one digital input port. */
-export const digitalInputChannelsZ: DigitalInputChannelsZ = digitalInputChannelsZSchema;
-export interface DigitalInputChannels extends z.infer<typeof digitalInputChannelsZ> {}
-const digitalOutputChannelsZSchema = z.object({
-  /** lines maps a line number to the channels that write to it. */
-  lines: z.record(zod.uint8, channel.commandStatePairZ).default(() => ({})),
-});
-type DigitalOutputChannelsZSchema = typeof digitalOutputChannelsZSchema;
-export interface DigitalOutputChannelsZ extends DigitalOutputChannelsZSchema {}
-/** DigitalOutputChannels holds the channels of one digital output port. */
-export const digitalOutputChannelsZ: DigitalOutputChannelsZ =
-  digitalOutputChannelsZSchema;
-export interface DigitalOutputChannels extends z.infer<typeof digitalOutputChannelsZ> {}
+type ConfigurationZSchema = typeof configurationZSchema;
+export interface ConfigurationZ extends ConfigurationZSchema {}
+/** Configuration holds the device fields that the user owns. */
+export const configurationZ: ConfigurationZ = configurationZSchema;
+export interface Configuration extends z.infer<typeof configurationZ> {}
 const analogInputPortZSchema = z.object({
   /** port is the number in the DAQmx name of the port, such as 3 for ai3. */
   port: zod.uint16,
@@ -224,30 +178,6 @@ export interface Order extends z.infer<typeof orderZ> {}
 
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
-const configurationZSchema = z.object({
-  /** name is a human-readable name for the device. */
-  name: z.string().min(1, "Name is required"),
-  /**
-   * identifier is the prefix of the device's channel names. Absent while the device is
-   * unconfigured.
-   */
-  identifier: z.string().optional(),
-  /** analogInput are the channels of the analog input ports. */
-  analogInput: analogInputPortsZ.prefault({}),
-  /** analogOutput maps an analog output port number to its channels. */
-  analogOutput: z.record(zod.uint16, analogOutputChannelsZ).default(() => ({})),
-  /** counterInput maps a counter number to its channels. */
-  counterInput: z.record(zod.uint16, counterInputChannelsZ).default(() => ({})),
-  /** digitalInput maps a digital port number to its input channels. */
-  digitalInput: z.record(zod.uint16, digitalInputChannelsZ).default(() => ({})),
-  /** digitalOutput maps a digital port number to its output channels. */
-  digitalOutput: z.record(zod.uint16, digitalOutputChannelsZ).default(() => ({})),
-});
-type ConfigurationZSchema = typeof configurationZSchema;
-export interface ConfigurationZ extends ConfigurationZSchema {}
-/** Configuration holds the device fields that the user owns. */
-export const configurationZ: ConfigurationZ = configurationZSchema;
-export interface Configuration extends z.infer<typeof configurationZ> {}
 const hardwareZSchema = z.object({
   /** analogInputs are the analog input ports of the device. */
   analogInputs: analogInputPortZ.array().default(() => []),
@@ -465,16 +395,6 @@ const deviceZSchema = z.object({
    * unconfigured.
    */
   identifier: zod.nullToUndefined(z.string()),
-  /** analogInput are the channels of the analog input ports. */
-  analogInput: analogInputPortsZ.prefault({}),
-  /** analogOutput maps an analog output port number to its channels. */
-  analogOutput: z.record(zod.uint16, analogOutputChannelsZ).default(() => ({})),
-  /** counterInput maps a counter number to its channels. */
-  counterInput: z.record(zod.uint16, counterInputChannelsZ).default(() => ({})),
-  /** digitalInput maps a digital port number to its input channels. */
-  digitalInput: z.record(zod.uint16, digitalInputChannelsZ).default(() => ({})),
-  /** digitalOutput maps a digital port number to its output channels. */
-  digitalOutput: z.record(zod.uint16, digitalOutputChannelsZ).default(() => ({})),
   /** status is the current operational status of the device. */
   status: statusZ.optional(),
   /** group is the group the device sits in, if any. */

@@ -17,7 +17,6 @@ import { type PropsWithChildren, type ReactElement, useRef } from "react";
 
 import { CSS } from "@/css";
 import { Commands } from "@/schematic/Commands";
-import { Control } from "@/schematic/control";
 import { Convert } from "@/schematic/Convert";
 import { Copy } from "@/schematic/copy";
 import { DimensionGrips } from "@/schematic/DimensionGrips";
@@ -32,6 +31,7 @@ import { LinesProvider, type LinesProviderProps } from "@/schematic/LinesProvide
 import { useLock } from "@/schematic/lock";
 import { Menu } from "@/schematic/menu";
 import { Node } from "@/schematic/node";
+import { PipeIndicators } from "@/schematic/PipeIndicators";
 import { Placement } from "@/schematic/placement";
 import { port } from "@/schematic/port";
 import {
@@ -62,6 +62,7 @@ import { useDrop } from "@/schematic/useDrop";
 import { useHits } from "@/schematic/useHits";
 import { useMeasured } from "@/schematic/useMeasured";
 import { Diagram } from "@/vis/diagram";
+import { Problem } from "@/vis/problem";
 
 /** SelectionOptions tell how a selection came about. */
 export interface SelectionOptions {
@@ -69,23 +70,22 @@ export interface SelectionOptions {
   placed?: boolean;
 }
 
-export interface SchematicProps extends Omit<
+export interface SchematicProps extends Pick<
   Diagram.DiagramProps,
-  | "nodeTypes"
-  | "edgeTypes"
-  | "dragHandle"
-  | "isJunction"
-  | "pointedNode"
-  | "nodes"
-  | "edges"
-  | "onMove"
-  | "onConnect"
-  | "onDelete"
-  | "onChange"
-  | "onSelectionChange"
-  | "onNodeDragStop"
-  | "onSelectionDragStart"
-  | "onSelectionDragStop"
+  | "className"
+  | "children"
+  | "visible"
+  | "selected"
+  | "editable"
+  | "onEditableChange"
+  | "viewportMode"
+  | "onViewportModeChange"
+  | "gestures"
+  | "snap"
+  | "onSnapChange"
+  | "onDoubleClick"
+  | "onNodeClick"
+  | "onNodeDoubleClick"
 > {
   onSelectionChange?: (selected: string[], options?: SelectionOptions) => void;
   /**
@@ -176,10 +176,6 @@ const Canvas = ({
       port.free(lines, c.target, source, portsOf(c.source))
     );
   };
-  const isJunction = (key: string): boolean => {
-    const config = readConfig(key);
-    return config != null && Node.isConfig(config) && Node.isJunction(config);
-  };
 
   // A copy lands outside the group that a person is inside.
   const onSelect = (keys: string[]): void => void selection.select(keys, null);
@@ -241,6 +237,7 @@ const Canvas = ({
           edgeTypes={EDGE_TYPES}
           className={CSS.cls(
             CSS.B("schematic"),
+            CSS.BE("symbol", "container"),
             multi && CSS.BM("schematic", "multi"),
             className,
           )}
@@ -255,7 +252,7 @@ const Canvas = ({
           onNodeDoubleClick={handleNodeDoubleClick}
           onContextMenu={onContextMenu}
           pointedNode={(client, hit) => (editable ? hits.pointedAt(client, hit) : null)}
-          isJunction={isJunction}
+          isJunction={(key) => Node.isJunction(readConfig(key))}
           onCopy={onCopy}
           onCut={onCut}
           onPaste={onPaste}
@@ -289,6 +286,7 @@ const Canvas = ({
           {editable && <Convert />}
           {filter}
           {!editable && lens !== "all" && <LineHover />}
+          <PipeIndicators explained={!editable && !tooltipsDisabled} />
           {!editable && !tooltipsDisabled && <HoverTooltip />}
           {nodes.length === 0 && emptyContent != null && (
             <Flex.Box center className={CSS.BE("schematic", "empty")}>
@@ -302,10 +300,19 @@ const Canvas = ({
   );
 };
 
-interface ProviderProps extends PropsWithChildren, Pick<LinesProviderProps, "snap"> {}
+interface ProviderProps
+  extends
+    PropsWithChildren,
+    Pick<LinesProviderProps, "snap">,
+    Pick<Problem.ProviderProps, "visible" | "editable"> {}
 
 /** Provider holds what the symbols and the lines of the schematic read. */
-const Provider = ({ snap, children }: ProviderProps): ReactElement => {
+const Provider = ({
+  snap,
+  visible,
+  editable,
+  children,
+}: ProviderProps): ReactElement => {
   const parentOf = useParentOf();
   const locked = useLocked();
   const lock = useLock();
@@ -317,9 +324,12 @@ const Provider = ({ snap, children }: ProviderProps): ReactElement => {
       >
         <HighlightProvider>
           <DragScope>
-            <LinesProvider snap={snap}>
-              <Tooltip.Provider>{children}</Tooltip.Provider>
-            </LinesProvider>
+            <Problem.Provider visible={visible} editable={editable}>
+              <Lens.Focus />
+              <LinesProvider snap={snap}>
+                <Tooltip.Provider>{children}</Tooltip.Provider>
+              </LinesProvider>
+            </Problem.Provider>
           </DragScope>
         </HighlightProvider>
       </Node.GroupBox.Locked.Context>
@@ -329,12 +339,11 @@ const Provider = ({ snap, children }: ProviderProps): ReactElement => {
 
 /** Schematic draws the schematic in scope, for a person to operate or to edit. */
 export const Schematic = (props: SchematicProps): ReactElement => {
-  const { editable, lens = "all", snap } = props;
+  const { editable, visible, lens = "all", snap } = props;
   return (
     <Lens.Provider lens={editable ? "all" : lens}>
-      <Control.Focus />
       <Diagram.Provider>
-        <Provider snap={snap}>
+        <Provider snap={snap} visible={visible} editable={editable}>
           <Canvas {...props} />
         </Provider>
       </Diagram.Provider>

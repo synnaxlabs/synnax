@@ -24,6 +24,7 @@ import {
   type NewEdge,
   type NewNode,
   part,
+  pinchOut,
   pipe,
   port,
   press,
@@ -135,7 +136,8 @@ describe("Schematic editing", () => {
     const PAIRS = 10;
     const SIZES = [PAIRS, 2 * PAIRS];
 
-    /** pairs returns count pairs of valves with a pipe in each, in columns of ten. */
+    /** pairs returns count pairs of parts with a pipe in each, in columns of ten. A
+     * part has no state, so no late answer from the Core draws it again. */
     const pairs = (count: number): [NewNode[], NewEdge[]] => {
       const at = (i: number): xy.XY => ({
         x: 20 + 480 * Math.floor(i / PAIRS),
@@ -144,8 +146,8 @@ describe("Schematic editing", () => {
       const indexes = Array.from({ length: count }, (_, i) => i);
       return [
         indexes.flatMap((i) => [
-          valve(`a${i}`, at(i)),
-          valve(`b${i}`, xy.translate(at(i), { x: 250, y: 0 })),
+          part(`a${i}`, at(i)),
+          part(`b${i}`, xy.translate(at(i), { x: 250, y: 0 })),
         ]),
         indexes.map((i) => pipe(`p${i}`, [`a${i}`, "2"], [`b${i}`, "1"])),
       ];
@@ -212,10 +214,16 @@ describe("Schematic editing", () => {
 
     it.each(SIZES)("should change no symbol to zoom among %d pairs", async (count) => {
       await renderSchematic(...pairs(count));
+      const before = viewOf();
+      // A pause in a zoom gives each symbol the new zoom. The clock stands still, so a
+      // slow machine makes no pause.
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      onTestFinished(() => void vi.useRealTimers());
       const { changed, elements, reads } = await workOf(async () => {
-        await zoomOut({ x: 480, y: 580 }, 20);
+        await pinchOut({ x: 480, y: 580 }, 20);
         await step("pointermove", { x: 481, y: 580 }, 0);
       });
+      expect(viewOf()).not.toEqual(before);
       expect(changed).toEqual([]);
       expect(elements).toBeLessThanOrEqual(4);
       expect(reads).toBeLessThanOrEqual(4);

@@ -32,9 +32,6 @@ type Key = v1.Key
 // it is the number of the channel on the node in the first 12 bits.
 type LocalKey = v1.LocalKey
 
-// CommandStatePair is the pair of channels that writes to one port.
-type CommandStatePair = v1.CommandStatePair
-
 // Channel is an internal representation of a channel containing all storage and
 // cluster-routing metadata. This type is used internally by the server; clients should
 // use APIChannel instead.

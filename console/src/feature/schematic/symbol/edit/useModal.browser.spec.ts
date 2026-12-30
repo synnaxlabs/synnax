@@ -56,7 +56,6 @@ import {
   pressSubmit,
   renderModalOpener,
 } from "@/platform/modals/testutil";
-import { Vis } from "@/platform/vis";
 import {
   awaitTextEditingElement,
   CaptureStatuses,
@@ -104,7 +103,7 @@ const createParentGroup = async (): Promise<group.Group> =>
   });
 
 // The keys of the editor's commands: the diagram's zoom, and group to make a part.
-const BINDINGS = Command.createBindings(Vis.DIAGRAM_COMMANDS);
+const BINDINGS = Command.createBindings(Schematic.CANVAS_COMMANDS);
 
 // The one symbol that a spec saved in its group.
 const retrieveCreated = async (grp: group.Group): Promise<schematic.symbol.Symbol> => {

@@ -45,8 +45,9 @@ const NODE_SPECS = [
   "src/framer/codec/codec.spec.ts",
   // Reads the orphan vectors from the file system.
   "src/schematic/orphans.spec.ts",
-  // Reads the reduce vectors from the file system.
+  // Read the reduce vectors from the file system.
   "src/schematic/reduce.vectors.spec.ts",
+  "src/table/reduce.vectors.spec.ts",
   // Reads the path vectors from the file system.
   "src/channel/paths.vectors.spec.ts",
   // Reads the username names from the file system.
@@ -83,6 +84,7 @@ const browserProject = (
       enabled: true,
       headless: true,
       provider: playwright(),
+      commands: { collectGarbage: async ({ page }) => await page.requestGC() },
       instances: [{ browser }],
     },
   },

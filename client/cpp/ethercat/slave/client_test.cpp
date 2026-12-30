@@ -20,7 +20,7 @@ master::Master create_master(const Synnax &client) {
     EXPECT_NIL(client.racks.create(r));
     auto m = master::Master{
         .rack = r.key,
-        .name = "Bus",
+        .name = make_unique_name("Bus"),
         .interface = "e" + x::uuid::create().to_string().substr(0, 8),
     };
     EXPECT_NIL(client.ethercat.masters.create(m));
@@ -30,7 +30,7 @@ master::Master create_master(const Synnax &client) {
 Slave new_slave(const master::Master &m, const std::uint32_t serial) {
     return Slave{
         .rack = m.rack,
-        .name = "EL3102",
+        .name = make_unique_name("EL3102"),
         .serial = serial,
         .vendor_id = 2,
         .product_code = 0x0C1E3052,
@@ -47,7 +47,7 @@ TEST(Client, CreatesRetrievesAndDeletes) {
     ASSERT_NIL(client.ethercat.slaves.create(s));
     ASSERT_FALSE(s.key.is_nil());
     const auto got = ASSERT_NIL_P(client.ethercat.slaves.retrieve(s.key));
-    ASSERT_EQ(got.name, "EL3102");
+    ASSERT_EQ(got.name, s.name);
     ASSERT_EQ(got.serial, 1U);
     ASSERT_EQ(got.product_code, 0x0C1E3052U);
     ASSERT_EQ(got.master, m.key);
@@ -65,6 +65,22 @@ TEST(Client, CreatesABatch) {
         const auto got = ASSERT_NIL_P(client.ethercat.slaves.retrieve(s.key));
         ASSERT_EQ(got.serial, s.serial);
     }
+}
+
+/// @brief it should refuse a slave whose name is taken, or number the name when the
+/// options ask for a free one.
+TEST(Client, CreatesWithATakenName) {
+    const auto client = new_test_client();
+    auto first = new_slave(create_master(client), 1);
+    ASSERT_NIL(client.ethercat.slaves.create(first));
+    auto again = first;
+    again.key = x::uuid::UUID();
+    again.serial = 2;
+    ASSERT_OCCURRED_AS(client.ethercat.slaves.create(again), x::errors::VALIDATION);
+    ASSERT_NIL(client.ethercat.slaves.create(again, {.rename_if_taken = true}));
+    ASSERT_EQ(again.name, first.name + " (1)");
+    const auto got = ASSERT_NIL_P(client.ethercat.slaves.retrieve(again.key));
+    ASSERT_EQ(got.name, again.name);
 }
 
 /// @brief it should retrieve the slaves on the bus of a master.
@@ -110,12 +126,13 @@ TEST(Client, DispatchesAnAction) {
     const auto m = create_master(client);
     auto s = new_slave(m, 1);
     ASSERT_NIL(client.ethercat.slaves.create(s));
+    const auto name = make_unique_name("Thermocouples");
     ASSERT_NIL(client.ethercat.slaves.dispatch(
         s.key,
-        {set(SetPayload{.path = {"name"}, .value = "Thermocouples"})}
+        {set(SetPayload{.path = {"name"}, .value = name})}
     ));
     const auto got = ASSERT_NIL_P(client.ethercat.slaves.retrieve(s.key));
-    ASSERT_EQ(got.name, "Thermocouples");
+    ASSERT_EQ(got.name, name);
     ASSERT_EQ(got.serial, 1U);
 }
 

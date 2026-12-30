@@ -7,13 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  panel,
-  project,
-  query,
-  schematic,
-  type Synnax as Client,
-} from "@synnaxlabs/client";
+import { panel, project, query, schematic, type Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { type Flux, Schematic } from "@synnaxlabs/pluto";
@@ -108,16 +102,20 @@ describe("Panel tab", () => {
       });
       const schem = await client.schematics.create({ project, name: "Guarded" });
       const tabKey = uuid.create();
-      const existing = await createServerPanel(client, {
-        variant: "leaf",
-        tabs: [
-          {
-            variant: "resource",
-            key: tabKey,
-            resource: schematic.resourceID(schem.key),
-          },
-        ],
-      });
+      const existing = await createServerPanel(
+        client,
+        {
+          variant: "leaf",
+          tabs: [
+            {
+              variant: "resource",
+              key: tabKey,
+              resource: schematic.resourceID(schem.key),
+            },
+          ],
+        },
+        project,
+      );
       const { wrapper: Base } = await createPanelWrapper({
         client,
         panelKey: existing.key,
@@ -183,7 +181,7 @@ describe("Panel tab", () => {
   describe("createEditableTabName", () => {
     const renderName = async (
       mount: (Name: Panel.TabName) => ReactElement = (Name) => <Name />,
-      as: Client = client,
+      as: Synnax = client,
       overrides: Partial<Panel.EditableTabNameService> = {},
     ) => {
       const project = (await client.projects.create({ name: uniqueName("proj") })).key;
@@ -192,16 +190,20 @@ describe("Panel tab", () => {
         project,
       });
       const tabKey = uuid.create();
-      const existing = await createServerPanel(client, {
-        variant: "leaf",
-        tabs: [
-          {
-            variant: "resource",
-            key: tabKey,
-            resource: schematic.resourceID(resourceKey),
-          },
-        ],
-      });
+      const existing = await createServerPanel(
+        client,
+        {
+          variant: "leaf",
+          tabs: [
+            {
+              variant: "resource",
+              key: tabKey,
+              resource: schematic.resourceID(resourceKey),
+            },
+          ],
+        },
+        project,
+      );
       const { wrapper: Base } = await createPanelWrapper({
         client: as,
         panelKey: existing.key,

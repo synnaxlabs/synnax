@@ -51,11 +51,10 @@ type legacyProperties struct {
 
 // DeviceMigration returns the migration that moves each Kafka device of legacy into the
 // cluster table, under device.TypedKey of its key. Its SASL password becomes a secret,
-// its CA becomes a stored certificate, the reads of its tasks become reads of the
-// cluster, and it keeps its status. A device whose properties do not decode, whose
-// broker does not parse, or whose cluster is invalid is dropped. A device that
-// already has a cluster is skipped. Every Kafka device leaves legacy, and a task config
-// whose cluster did not move loses its cluster.
+// its CA becomes a stored certificate, and it keeps its status. A device whose
+// properties do not decode, whose broker does not parse, or whose cluster is invalid is
+// dropped. A device that already has a cluster is skipped. Every Kafka device leaves
+// legacy, and a task config whose cluster did not move loses its cluster.
 func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 	return migrate.New(
 		"v63_kafka_typed_clusters",
@@ -73,18 +72,18 @@ func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 			).Exec(ctx, tx); err != nil {
 				return err
 			}
-			reads, err := s.taskReads(ctx, tx)
-			if err != nil {
-				return err
-			}
+			var renames device.Renames
 			for _, d := range rows {
-				m := move{svc: s, tx: tx, ins: ins, d: d, reads: reads}
+				m := move{svc: s, tx: tx, ins: ins, d: d, renames: &renames}
 				if err := m.run(ctx); err != nil {
 					return err
 				}
 				if err := legacy.Delete(ctx, tx, d.Key); err != nil {
 					return err
 				}
+			}
+			if err := renames.Report(ctx, tx, ins, s.cfg.Status); err != nil {
+				return err
 			}
 			if err := clearMissingClusters(
 				ctx, tx, s.Clusters, ins, func(c *ReadConfig) **cluster.Key {
@@ -107,8 +106,8 @@ type move struct {
 	tx      gorp.Tx
 	ins     alamos.Instrumentation
 	d       device.Device
-	reads   map[cluster.Key][]cluster.Read
 	secrets []secret.Key
+	renames *device.Renames
 	certs   []certificate.Key
 }
 
@@ -131,9 +130,6 @@ func (m *move) run(ctx context.Context) error {
 		return m.dropDevice(ctx, err)
 	}
 	next.Brokers = brokers
-	if next.Reads, err = m.readsOf(ctx, key); err != nil {
-		return err
-	}
 	if next.Group, err = device.KeepGroup(
 		ctx, m.tx, m.ins, m.d, resource.TypeKafkaCluster, next.Rack.ResourceID(),
 	); err != nil {
@@ -141,23 +137,22 @@ func (m *move) run(ctx context.Context) error {
 	}
 	if next.Transport, err = m.transport(ctx, p); err == nil {
 		if next.Auth, err = m.auth(ctx, p.Sasl); err == nil {
-			err = m.svc.Clusters.NewWriter(m.tx).Create(ctx, &next)
+			err = m.svc.Clusters.NewWriter(m.tx).
+				WithRenameIfTaken(true).
+				Create(ctx, &next)
 		}
 	}
 	if err != nil {
 		if !errors.Is(err, validate.ErrValidation) {
 			return err
 		}
-		if dErr := m.svc.cfg.Certificate.NewWriter(m.tx).
-			Delete(ctx, m.certs...); dErr != nil {
-			return dErr
-		}
-		if dErr := m.svc.cfg.Secret.NewWriter(m.tx).
-			Delete(ctx, m.secrets...); dErr != nil {
+		if dErr := m.deleteCredentials(ctx); dErr != nil {
 			return dErr
 		}
 		return m.dropDevice(ctx, err)
 	}
+	m.renames.Add(next.ResourceID(), m.d.Name, next.Name)
+	m.d.Name = next.Name
 	if len(left) > 0 {
 		if err = device.Report(
 			ctx, m.tx, m.svc.cfg.Status, m.d, "Removed brokers in the update",
@@ -173,6 +168,15 @@ func (m *move) run(ctx context.Context) error {
 	return device.CarryStatus[cluster.StatusDetails](
 		ctx, m.tx, m.svc.cfg.Status, m.d.Key, next.ResourceID(),
 	)
+}
+
+// deleteCredentials deletes the certificates and the secrets that m created.
+func (m *move) deleteCredentials(ctx context.Context) error {
+	if err := m.svc.cfg.Certificate.NewWriter(m.tx).
+		Delete(ctx, m.certs...); err != nil {
+		return err
+	}
+	return m.svc.cfg.Secret.NewWriter(m.tx).Delete(ctx, m.secrets...)
 }
 
 func (m *move) dropDevice(ctx context.Context, reason error) error {

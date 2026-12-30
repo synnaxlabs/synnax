@@ -7,12 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  type ethercat,
-  NotFoundError,
-  rack as clientRack,
-  task,
-} from "@synnaxlabs/client";
+import { type ethercat, rack as clientRack, task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { caseconv, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -26,7 +21,6 @@ import {
   createBusSlave,
   createIdentifier,
   createMaster,
-  createReachedStatus,
   STATUS_ENTRY,
 } from "@/feature/ethercat/testutil";
 import { createTestSink, wrapWithSink } from "@/platform/analytics/testutil";
@@ -81,10 +75,10 @@ describe("useToggleEnabled", () => {
   };
 
   it("should disable a slave and keep its other fields", async () => {
-    const slave = await createSlaveDevice(rack.key, { name: "Toggle Test Device" });
+    const slave = await createSlaveDevice(rack.key);
     await toggle([slave.key], false);
     expect(await retrieveSlave(slave.key)).toMatchObject({
-      name: "Toggle Test Device",
+      name: slave.name,
       identifier: slave.identifier,
       master: slave.master,
       disabled: true,
@@ -113,6 +107,13 @@ const createReadTask = async (r: clientRack.Rack, device: string) =>
     config: EtherCAT.Task.READ_SCHEMAS.config.parse({
       channels: [EtherCAT.Task.createEntryReadChannel(device, STATUS_ENTRY)],
     }),
+  });
+
+const createScanTask = async (r: clientRack.Rack) =>
+  await r.createTask({
+    name: uniqueName("ecat_scan"),
+    type: EtherCAT.Device.HARDWARE.scanType,
+    config: {},
   });
 
 describe("useRestartTasks", () => {
@@ -152,11 +153,7 @@ describe("useSetStandalone", () => {
     });
     const readElsewhere = await createReadTask(r, elsewhere.key);
     const stoppedHere = await createReadTask(r, neighbor.key);
-    const scan = await r.createTask({
-      name: uniqueName("ecat_scan"),
-      type: EtherCAT.Device.HARDWARE.scanType,
-      config: {},
-    });
+    const scan = await createScanTask(r);
     for (const tsk of [readHere, writeHere, readElsewhere])
       await reportTaskRunning(client, tsk);
     const driver = await answerCommandsUntil(
@@ -181,6 +178,16 @@ describe("useSetStandalone", () => {
     });
   });
 
+  /** Creates a slave on a new rack, a running read task on it, and a scan task. */
+  const createRunningRead = async () => {
+    const r = await client.racks.create({ name: uniqueName("ecat_rack") });
+    const slave = await createSlaveDevice(r.key, { network: "eth0" });
+    const read = await createReadTask(r, slave.key);
+    const scan = await createScanTask(r);
+    await reportTaskRunning(client, read);
+    return { r, slave, read, scan };
+  };
+
   /**
    * Runs a read task on the network of a slave, then switches the slave while the
    * Driver gives answers. Resolves with the commands in the order they arrive.
@@ -188,15 +195,7 @@ describe("useSetStandalone", () => {
   const switchWithAnswers = async (
     answers: Record<string, Omit<CommandAnswer, "type">>,
   ): Promise<{ commands: string[]; switched: boolean }> => {
-    const r = await client.racks.create({ name: uniqueName("ecat_rack") });
-    const slave = await createSlaveDevice(r.key, { network: "eth0" });
-    const read = await createReadTask(r, slave.key);
-    const scan = await r.createTask({
-      name: uniqueName("ecat_scan"),
-      type: EtherCAT.Device.HARDWARE.scanType,
-      config: {},
-    });
-    await reportTaskRunning(client, read);
+    const { slave, read, scan } = await createRunningRead();
     const driver = await answerCommandsUntil(client, [read, scan], "start", answers);
     const { result } = renderHook(() => EtherCAT.Device.useSetStandalone(), {
       wrapper,
@@ -218,11 +217,7 @@ describe("useSetStandalone", () => {
   it("should scan for devices after a switch, so the device shows it at once", async () => {
     const r = await client.racks.create({ name: uniqueName("ecat_rack") });
     const slave = await createSlaveDevice(r.key, { network: "eth0" });
-    const scan = await r.createTask({
-      name: uniqueName("ecat_scan"),
-      type: EtherCAT.Device.HARDWARE.scanType,
-      config: {},
-    });
+    const scan = await createScanTask(r);
     const driver = await answerCommandsUntil(client, [scan], "scan");
     const { result } = renderHook(() => EtherCAT.Device.useSetStandalone(), {
       wrapper,
@@ -235,15 +230,7 @@ describe("useSetStandalone", () => {
   });
 
   it("should tell the user to start the stopped tasks again after a switch", async () => {
-    const r = await client.racks.create({ name: uniqueName("ecat_rack") });
-    const slave = await createSlaveDevice(r.key, { network: "eth0" });
-    const read = await createReadTask(r, slave.key);
-    const scan = await r.createTask({
-      name: uniqueName("ecat_scan"),
-      type: EtherCAT.Device.HARDWARE.scanType,
-      config: {},
-    });
-    await reportTaskRunning(client, read);
+    const { slave, read, scan } = await createRunningRead();
     const driver = await answerCommandsUntil(client, [read, scan], "set_standalone", {
       set_standalone: {
         message: "Switched the card to Synnax only",
@@ -287,15 +274,7 @@ describe("useSetStandalone", () => {
   });
 
   it("should keep the tasks stopped when the Driver gives no answer to the switch", async () => {
-    const r = await client.racks.create({ name: uniqueName("ecat_rack") });
-    const slave = await createSlaveDevice(r.key, { network: "eth0" });
-    const read = await createReadTask(r, slave.key);
-    const scan = await r.createTask({
-      name: uniqueName("ecat_scan"),
-      type: EtherCAT.Device.HARDWARE.scanType,
-      config: {},
-    });
-    await reportTaskRunning(client, read);
+    const { r, slave, read, scan } = await createRunningRead();
     const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
     const types: string[] = [];
     const driver = (async () => {
@@ -338,137 +317,15 @@ describe("useSetStandalone", () => {
   });
 });
 
-describe("useReplace", () => {
-  /** Creates a configured slave that the last scan did not find on the bus. */
-  const createOld = async (
-    r: clientRack.Rack,
-    overrides: Partial<ethercat.slave.New> = {},
-  ): Promise<ethercat.slave.Slave> => {
-    const master = await createMaster(client, r.key);
-    return await client.ethercat.slaves.create({
-      rack: r.key,
-      master: master.key,
-      name: uniqueName("ecat_old"),
-      vendorId: 2,
-      productCode: 203304018,
-      revision: 1,
-      identifier: createIdentifier(),
-      ...overrides,
-    });
-  };
-
-  /** Creates a new, connected, unconfigured slave on the bus of the old slave. */
-  const createNew = async (
-    old: ethercat.slave.Slave,
-    overrides: Partial<ethercat.slave.New> = {},
-  ): Promise<ethercat.slave.Slave> => {
-    const master = await client.ethercat.masters.retrieve({ key: old.master });
-    const slave = await createBusSlave(client, master, {
-      identifier: "",
-      ...overrides,
-    });
-    await createReachedStatus(client, slave);
-    return slave;
-  };
-
-  it("should give the old slave the module of the new slave, then delete the new slave", async () => {
-    const r = await client.racks.create({ name: uniqueName("ecat_rack") });
-    const old = await createOld(r, {
-      name: "Thermocouples",
-      identifier: "tc",
-      serial: 0,
-      switchedAt: TimeStamp.seconds(5),
-    });
-    const slave = await createNew(old, { serial: 77 });
-    const { result } = renderHook(() => EtherCAT.Device.useReplace(), { wrapper });
-    await act(async () => {
-      await result.current.updateAsync({ old: old.key, slave: slave.key });
-    });
-    const kept = await retrieveSlave(old.key);
-    expect(kept).toMatchObject({
-      name: "Thermocouples",
-      identifier: "tc",
-      master: slave.master,
-      serial: 77,
-    });
-    expect(kept.switchedAt).toBeUndefined();
-    const master = await client.ethercat.masters.retrieve({ key: slave.master });
-    expect(master.slaves).toEqual([old.key]);
-    await expect(retrieveSlave(slave.key)).rejects.toThrow(NotFoundError);
-  });
-
-  it("should stop the running tasks on the bus of the old slave and leave them stopped", async () => {
-    const r = await client.racks.create({ name: uniqueName("ecat_rack") });
-    const old = await createOld(r);
-    const neighbor = await createBusSlave(
-      client,
-      await client.ethercat.masters.retrieve({ key: old.master }),
-    );
-    const slave = await createNew(old);
-    const read = await createReadTask(r, neighbor.key);
-    await reportTaskRunning(client, read);
-    const driver = await answerCommandsUntil(client, [read], "stop");
-    let stopped: task.Key[] = [];
-    const { result } = renderHook(
-      () =>
-        EtherCAT.Device.useReplace({
-          afterSuccess: ({ data }) => {
-            stopped = data.stopped.map((t) => t.key);
-          },
-        }),
-      { wrapper },
-    );
-    await act(async () => {
-      expect(await result.current.updateAsync({ old: old.key, slave: slave.key })).toBe(
-        true,
-      );
-    });
-    expect((await driver.answered).map((c) => c.type)).toEqual(["stop"]);
-    expect(stopped).toEqual([read.key]);
-  });
-
-  it("should change neither slave when a task fails to stop", async () => {
-    const r = await client.racks.create({ name: uniqueName("ecat_rack") });
-    const old = await createOld(r);
-    const slave = await createNew(old, { serial: 77 });
-    const read = await createReadTask(r, old.key);
-    await reportTaskRunning(client, read);
-    const driver = await answerCommandsUntil(client, [read], "start", {
-      stop: { variant: "error", message: "Failed to stop" },
-    });
-    const { result } = renderHook(() => EtherCAT.Device.useReplace(), { wrapper });
-    await act(async () => {
-      expect(await result.current.updateAsync({ old: old.key, slave: slave.key })).toBe(
-        false,
-      );
-    });
-    expect((await driver.answered).map((c) => c.type)).toEqual(["stop", "start"]);
-    expect((await retrieveSlave(old.key)).serial).toEqual(old.serial);
-    expect((await retrieveSlave(slave.key)).key).toEqual(slave.key);
-  });
-
-  it("should change neither slave when the old module is back on the bus", async () => {
-    const r = await client.racks.create({ name: uniqueName("ecat_rack") });
-    const old = await createOld(r);
-    const slave = await createNew(old, { serial: 77 });
-    await createReachedStatus(client, old);
-    const { result } = renderHook(() => EtherCAT.Device.useReplace(), { wrapper });
-    await act(async () => {
-      expect(await result.current.updateAsync({ old: old.key, slave: slave.key })).toBe(
-        false,
-      );
-    });
-    expect((await retrieveSlave(old.key)).serial).toEqual(old.serial);
-    expect((await retrieveSlave(slave.key)).key).toEqual(slave.key);
-  });
-});
-
 describe("useConfigureMany", () => {
   it("should give each new slave a free identifier from its name", async () => {
     const master = await createMaster(client, rack.key);
     const name = createIdentifier();
     const first = await createBusSlave(client, master, { name, identifier: "" });
-    const second = await createBusSlave(client, master, { name, identifier: "" });
+    const second = await createBusSlave(client, master, {
+      name: name.toUpperCase(),
+      identifier: "",
+    });
     const configured = await createBusSlave(client, master, { identifier: "kept" });
     const analytics = createTestSink();
     const { result } = renderHook(() => EtherCAT.Device.useConfigureMany(), {

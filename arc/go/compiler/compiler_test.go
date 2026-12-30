@@ -154,7 +154,7 @@ func bindDefaultModules(
 	seriesState := series.NewProgramState()
 	channelState := stlchannels.NewProgramState(nil, nil)
 	MustSucceed(stateful.NewHost(ctx, r, seriesState, stringsState))
-	MustSucceed(series.NewHost(ctx, r, seriesState))
+	MustSucceed(series.NewHost(ctx, r, seriesState, stringsState))
 	stringsMod := MustSucceed(stlstrings.NewHost(ctx, r, stringsState, nil))
 	MustSucceed(stlmath.NewHost(ctx, r))
 	MustSucceed(stlerrors.NewHost(ctx, r, nil))

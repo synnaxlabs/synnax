@@ -12,7 +12,7 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 import * as z from "zod";
 
 import { channel } from "@/channel";
-import { DataType, NotFoundError } from "@/index";
+import { DataType, NotFoundError, ValidationError } from "@/index";
 import type { query } from "@/query";
 import { status } from "@/status";
 import {
@@ -640,7 +640,7 @@ describe("Status", () => {
           key,
           status.set({ path: ["message"], value: "changed" }),
         ),
-      ).rejects.toThrow();
+      ).rejects.toSatisfy(ValidationError.matches);
       expect((await createTestClient().statuses.retrieve({ key })).message).toBe(
         "keep me",
       );
@@ -849,7 +849,9 @@ describe("Status", () => {
 
       await client.statuses.delete(s.key);
 
-      await expect(async () => await client.statuses.retrieve(s.key)).rejects.toThrow();
+      await expect(async () => await client.statuses.retrieve(s.key)).rejects.toThrow(
+        NotFoundError,
+      );
     });
 
     it("should delete multiple statuses", async () => {

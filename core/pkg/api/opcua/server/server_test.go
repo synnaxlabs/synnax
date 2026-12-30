@@ -10,6 +10,7 @@
 package server_test
 
 import (
+	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -19,8 +20,6 @@ import (
 	apiserver "github.com/synnaxlabs/synnax/pkg/api/opcua/server"
 	"github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -35,8 +34,6 @@ import (
 var (
 	serverType = resource.ID{Type: resource.TypeOPCUAServer}
 	statusType = resource.ID{Type: resource.TypeStatus}
-	// channelType lets a user bind any channel, which a write needs to use it.
-	channelType = resource.ID{Type: resource.TypeChannel}
 )
 
 var _ = Describe("Service", func() {
@@ -226,17 +223,36 @@ var _ = Describe("Service", func() {
 					if err != nil {
 						return nil, err
 					}
-					named := make([]testutil.Named[server.Key], len(res.Servers))
-					for i, e := range res.Servers {
-						named[i] = testutil.Named[server.Key]{Key: e.Key, Name: e.Name}
-					}
-					return named, nil
+					return lo.Map(
+						res.Servers,
+						func(e server.Server, _ int) testutil.Named[server.Key] {
+							return testutil.Named[server.Key]{Key: e.Key, Name: e.Name}
+						},
+					), nil
 				},
 			}
 		})
 	})
 
 	Describe("Create", func() {
+		testutil.ItRenamesIfTaken(func(
+			ctx context.Context, name string, renameIfTaken bool,
+		) (string, error) {
+			testutil.GrantWrites(
+				ctx, db, svc, u, serverType, svc.Rack.EmbeddedKey.ResourceID(),
+			)
+			record := newServer()
+			record.Key, record.Name = uuid.Nil(), name
+			res, err := create(testutil.AuthedCtx(ctx, u), apiserver.CreateRequest{
+				Servers:       []server.Server{record},
+				RenameIfTaken: renameIfTaken,
+			})
+			if err != nil {
+				return "", err
+			}
+			return res.Servers[0].Name, nil
+		})
+
 		testutil.ItFailsMissingReplay(&db, &apiSvc)
 
 		It(
@@ -357,22 +373,6 @@ var _ = Describe("Service", func() {
 			}
 		}
 
-		// bindValve returns a dispatch that inserts a write of the node Valve from the
-		// channel ch.
-		bindValve := func(s server.Server, ch channel.Key) apiserver.DispatchRequest {
-			return apiserver.DispatchRequest{
-				Key: s.Key,
-				Actions: []server.Action{server.NewInsertAction(server.InsertPayload{
-					Path: []string{"writes"},
-					Value: map[string]any{
-						"key":     ch.String(),
-						"node":    "nsu=urn:plc;s=Valve",
-						"channel": ch,
-					},
-				})},
-			}
-		}
-
 		It("Should rename the server and keep its connection", func(ctx SpecContext) {
 			s := createServer(ctx)
 			grantWrites(ctx, s.Rack)
@@ -380,30 +380,6 @@ var _ = Describe("Service", func() {
 			got := retrieveServer(ctx, s.Key)
 			Expect(got.Name).To(Equal("Renamed"))
 			Expect(got.Connection).To(Equal(s.Connection))
-		})
-
-		It("Should bind a write to a channel the user can retrieve", func(
-			ctx SpecContext,
-		) {
-			ch := MustSucceed(channeltestutil.CreateVirtual(ctx, db, svc.Channel, 1))[0]
-			s := createServer(ctx)
-			grantWrites(ctx, s.Rack)
-			testutil.GrantRetrieve(ctx, db, svc, u, channelType)
-			MustSucceed(dispatch(testutil.AuthedCtx(ctx, u), bindValve(s, ch)))
-			Expect(retrieveServer(ctx, s.Key).Writes).To(Equal([]server.Write{
-				{Key: ch.String(), Node: "nsu=urn:plc;s=Valve", Channel: ch},
-			}))
-		})
-
-		It("Should reject a write to a channel the user cannot retrieve", func(
-			ctx SpecContext,
-		) {
-			ch := MustSucceed(channeltestutil.CreateVirtual(ctx, db, svc.Channel, 1))[0]
-			s := createServer(ctx)
-			grantWrites(ctx, s.Rack)
-			Expect(dispatch(testutil.AuthedCtx(ctx, u), bindValve(s, ch))).
-				Error().To(MatchError(access.ErrDenied))
-			Expect(retrieveServer(ctx, s.Key).Writes).To(BeEmpty())
 		})
 
 		It("Should reject the request when update is not granted", func(

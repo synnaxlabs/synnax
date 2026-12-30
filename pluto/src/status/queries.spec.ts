@@ -123,7 +123,9 @@ describe("Status queries", () => {
         await result.current.updateAsync(statusToDelete.key);
       });
 
-      await expect(client.statuses.retrieve(statusToDelete.key)).rejects.toThrow();
+      await expect(client.statuses.retrieve(statusToDelete.key)).rejects.toThrow(
+        NotFoundError,
+      );
     });
 
     it("should run afterOptimistic before the delete commits", async () => {

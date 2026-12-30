@@ -28,8 +28,10 @@ class OffPageReference(Symbol):
         super().__init__(label=label, symbol_type="Off page")
         self._page_name = page_name
 
-    def _open_label_tab(self) -> None:
-        """Does nothing, since the form has no tabs."""
+    def open_form_tab(self, tab: str) -> None:
+        """Select the symbol and open its form, which has no tabs."""
+        self.click()
+        self.open_properties_tab()
 
     def _apply_properties(self) -> None:
         self.set_properties(page_name=self._page_name)

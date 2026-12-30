@@ -44,7 +44,7 @@ var _ = Describe("ClockMigration", func() {
 				channeltestutil.OpenGroups(ctx, node.DB),
 			)
 			svc     = openCalculations(ctx, node, channels)
-			upgrade = openPickUpgrade(ctx, node.DB, channels, statuses, svc)
+			upgrade = openPickUpgrade(ctx, node, channels, statuses, svc)
 		)
 		for _, name := range []string{"a", "b"} {
 			index := channel.Channel{

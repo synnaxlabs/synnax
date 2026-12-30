@@ -12,6 +12,7 @@ package read_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
@@ -38,6 +39,16 @@ var _ = Describe("Points", func() {
 			icd.ReadMessage{},
 			icd.ReadMessage{Bindings: []icd.ReadBinding{{Channel: 2}}},
 		)).To(Equal([]config.Point{of(3), of(1), of(2)}))
+	})
+
+	It("Should return the point for the channel of the raw readings", func() {
+		channels := lo.Map(
+			read.Points(at, icd.ReadMessage{Bindings: []icd.ReadBinding{
+				saving(icd.ReadBinding{Channel: 3}, 4), {Channel: 1},
+			}}),
+			func(p config.Point, _ int) channel.Key { return p.Channel },
+		)
+		Expect(channels).To(Equal([]channel.Key{3, 4, 1}))
 	})
 
 	It("Should return no points for no messages", func() {

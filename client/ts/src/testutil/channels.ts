@@ -38,15 +38,13 @@ export const newCalculatedChannel = async (
 export const newVirtualChannel = async (
   client: Synnax,
   folder?: group.Group,
-): Promise<channel.Channel> => {
-  const ch = await client.channels.create({
+): Promise<channel.Channel> =>
+  await client.channels.create({
     name: id.create(),
     dataType: DataType.FLOAT64,
     virtual: true,
     group: folder?.key,
   });
-  return ch;
-};
 
 /** @returns a new channel folder, in parent when given, or at the top. */
 export const createChannelGroup = async (
@@ -59,16 +57,12 @@ export const createChannelGroup = async (
       : { name: id.create(), parent: group.resourceID(parent.key) },
   );
 
-export const newVirtualBoolChannel = async (
-  client: Synnax,
-): Promise<channel.Channel> => {
-  const ch = await client.channels.create({
+export const newVirtualBoolChannel = async (client: Synnax): Promise<channel.Channel> =>
+  await client.channels.create({
     name: id.create(),
     dataType: DataType.BOOLEAN,
     virtual: true,
   });
-  return ch;
-};
 
 /** @returns whether a request is a client's fetch of the built-in channel keys. */
 export const isBuiltinsFetch = (target: string, req: unknown): boolean =>

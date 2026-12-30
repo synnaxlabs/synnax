@@ -290,14 +290,14 @@ export class Client<
    * @throws {Error} if a resource does not parse, before any send.
    * @throws {ValidationError} if the Core refuses a resource.
    */
-  async create(record: New, opts?: query.WriteOptions): Promise<S & { status?: St }>;
+  async create(record: New, opts?: query.CreateOptions): Promise<S & { status?: St }>;
   async create(
     records: New[],
-    opts?: query.WriteOptions,
+    opts?: query.CreateOptions,
   ): Promise<(S & { status?: St })[]>;
   async create(
     records: New | New[],
-    opts: query.WriteOptions = {},
+    opts: query.CreateOptions = {},
   ): Promise<(S & { status?: St }) | (S & { status?: St })[]> {
     const { spec } = this;
     const isSingle = !Array.isArray(records);
@@ -315,7 +315,7 @@ export class Client<
     records: (S & { status?: St })[],
     inputs: I[],
     inputZ: z.ZodType<I>,
-    opts: query.WriteOptions,
+    opts: query.CreateOptions,
   ): Promise<(S & { status?: St })[]> {
     const { spec } = this;
     const rollbacks = [this.store.set(records.map(strip))];
@@ -328,10 +328,15 @@ export class Client<
           commit: async () =>
             await this.cfg.unary.send(
               `${spec.path}/create`,
-              { [spec.records]: inputs, dispatchKey },
+              {
+                [spec.records]: inputs,
+                dispatchKey,
+                renameIfTaken: opts.renameIfTaken,
+              },
               z.object({
                 [spec.records]: inputZ.array(),
                 dispatchKey: z.string().optional(),
+                renameIfTaken: z.boolean().optional(),
               }),
               z.object({ [spec.records]: spec.recordZ.array() }),
             ),
@@ -390,6 +395,24 @@ export class Client<
           z.object({}),
         ),
     });
+  }
+
+  /**
+   * Asks the Core to give the resource under key the hardware of the one under
+   * replacement and to delete the replacement, then caches the result. The replacement
+   * stays in the cache until the Core answers, since a replace can wait for tasks to
+   * stop.
+   */
+  protected async replaceRequest(key: Key, replacement: Key): Promise<void> {
+    const { keyZ, path } = this.spec;
+    await this.cfg.unary.send(
+      `${path}/replace`,
+      { key, replacement },
+      z.object({ key: keyZ, replacement: keyZ }),
+      z.object({}),
+    );
+    this.store.delete([replacement]);
+    await this.fetchThrough({ ...query.keysRequest([key]), includeStatus: true });
   }
 
   /**

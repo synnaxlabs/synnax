@@ -17,6 +17,7 @@
 
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/logix/controller/types.gen.h"
+#include "client/cpp/scale/types.gen.h"
 #include "client/cpp/task/types.gen.h"
 #include "x/cpp/json/json.h"
 
@@ -60,9 +61,10 @@ struct BaseChannel {
     /// Program:<name>.<tag> for a program tag. Members follow a dot, array indexes go
     /// in brackets, and a bit number comes last, as in Flags.4.
     std::string tag = "";
-    /// @brief data_type is the data type of the channel that a deploy creates for the
-    /// tag. A channel that exists keeps its own.
-    std::string data_type = DATA_TYPE_FLOAT_32;
+    /// @brief data_type is the data type of the values of the entry. Absent takes the
+    /// type of the channel that the entry holds, or float32 for a new channel. With a
+    /// scale, a new channel is a float64.
+    std::optional<std::string> data_type;
 
     static BaseChannel parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -72,6 +74,11 @@ struct BaseChannel {
 struct ReadChannel : public BaseChannel {
     /// @brief channel is the Synnax channel that samples are written to.
     ::synnax::channel::Key channel = ::synnax::channel::Key(0);
+    /// @brief scale is the key of the scale that turns the reading into the value of
+    /// the channel, if any.
+    std::optional<::synnax::scale::Key> scale;
+    /// @brief raw says where the task saves the readings, if it does.
+    std::optional<::synnax::scale::RawReadings> raw;
 
     static ReadChannel parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

@@ -7,14 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, log, panel, type resource } from "@synnaxlabs/client";
+import { type channel, panel, type resource } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
 import { LinePlot as PLinePlot, Synnax } from "@synnaxlabs/pluto";
 import { DataType } from "@synnaxlabs/x";
 
 import { LinePlot } from "@/platform/lineplot";
 import { Log } from "@/platform/log";
-import { Panel } from "@/platform/panel";
 import { Video } from "@/platform/video";
 import { Session } from "@/session";
 
@@ -48,33 +47,37 @@ export interface OpenOptions {
 /**
  * Returns a handler that opens a channel in a visualization. A video channel goes to a
  * new video view. Any other channel goes to a focused log the user can edit. Otherwise,
- * the channel goes to the focused plot that fits it, or a new plot or log.
+ * the channel goes to the focused plot that fits it, or a new plot or log. A channel of
+ * another project always goes to a new view, in its own project.
  */
 export const use = (): ((
   resource: resource.Resource,
   options?: OpenOptions,
 ) => void) => {
   const client = Synnax.use();
-  const openTab = Panel.useOpenTab();
   const getFocusedTab = Session.Panel.useGetFocusedTab();
   const getSelectedPanel = Session.Panel.useGetSelected();
   const getSelectedProject = Session.Project.useGetSelected();
-  const store = Session.useStore();
   const handleError = Status.useErrorHandler();
   const createPlot = LinePlot.useCreate();
+  const createLog = Log.useCreate();
   const createVideo = Video.useCreate();
   return (item, { newView = false } = {}) => {
     if (client == null) return;
     const channelKey = Number(item.id.key);
     handleError(async () => {
-      const view = viewOf(await client.channels.retrieve(channelKey));
+      const ch = await client.channels.retrieve(channelKey);
+      const view = viewOf(ch);
+      const selected = getSelectedProject();
+      const project = ch.project ?? selected;
       if (view === "video") {
-        createVideo({ channel: channelKey });
+        createVideo({ project, channel: channelKey });
         return;
       }
       const focusedTab = getFocusedTab();
       const panelKey = getSelectedPanel();
-      if (!newView && focusedTab != null && panelKey != null) {
+      const reuse = !newView && project === selected;
+      if (reuse && focusedTab != null && panelKey != null) {
         const doc = await client.panels.retrieve(panelKey);
         const tab = panel.findTab(doc.root, focusedTab);
         if (tab?.variant === "resource") {
@@ -94,17 +97,11 @@ export const use = (): ((
           }
         }
       }
-      const project = getSelectedProject();
       if (view === "log") {
-        const { key } = await client.logs.create(
-          { project, name: "Log", channels: [{ channel: channelKey }] },
-          { renameIfTaken: true },
-        );
-        store.dispatch(Session.Log.create({ key }));
-        openTab({ variant: "resource", resource: log.resourceID(key) });
+        createLog({ project, channels: [{ channel: channelKey }] });
         return;
       }
-      createPlot({ channels: { y1: [channelKey] } });
+      createPlot({ project, channels: { y1: [channelKey] } });
     }, "Failed to open channel");
   };
 };
