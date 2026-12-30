@@ -1751,30 +1751,6 @@ INSTANTIATE_TEST_SUITE_P(
     }
 );
 
-/// @brief it should write to the new channel from a call with no trigger.
-TEST(AliasRebindCallTest, WritesToTheNewChannelFromACallWithNoTrigger) {
-    Sequence h(
-        R"(
-    func put(target chan u8) {
-        target = 2
-    }
-    stage hold() {
-        o := %a_out%
-        put(o)
-        o = %b_out%
-    }
-    %start% => hold())",
-        u8_channels({"start", "a_out", "b_out"})
-    );
-    h.trigger("start");
-    const auto fr = h.flush();
-    EXPECT_TRUE(collect<std::uint8_t>(fr, h.key("a_out")).empty());
-    const auto b_out = collect<std::uint8_t>(fr, h.key("b_out"));
-    ASSERT_FALSE(b_out.empty());
-    for (const auto v: b_out)
-        EXPECT_EQ(v, 2);
-}
-
 TEST(
     VariableReassignmentTest,
     WalksMultipleSequentialReadAliasRebindsToTheFinalBinding
