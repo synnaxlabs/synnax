@@ -15,17 +15,13 @@ describe("version format", () => {
   it.each([
     ["a release", "0.62.1", "v0.62.1"],
     ["a release candidate", "0.63.0-rc.2", "v0.63.0-rc.2"],
-    ["a dev build with no known commit", "0.0.0", "dev build"],
-    ["a dev build", "0.0.0-dev.b0fd339", "dev build b0fd339"],
-    [
-      "a dev build with changes",
-      "0.0.0-dev.b0fd339-modified",
-      "dev build b0fd339-modified",
-    ],
+    ["a dev build with no known commit", "0.0.0", "dev"],
+    ["a dev build", "0.0.0-dev.b0fd339", "dev b0fd339"],
+    ["a dev build with changes", "0.0.0-dev.b0fd339-modified", "dev b0fd339-modified"],
     [
       "a dev build from CI, with the release before it",
       "0.0.0-dev.0.62.0.b0fd339",
-      "dev build 0.62.0.b0fd339",
+      "dev 0.62.0.b0fd339",
     ],
   ])("should show %s", (_, version, expected) => {
     expect(Version.format(version)).toBe(expected);

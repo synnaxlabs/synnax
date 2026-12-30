@@ -17,6 +17,6 @@ const DEV_PREFIX = "0.0.0-dev.";
  */
 export const format = (version: string): string => {
   if (!isDev(version)) return `v${version}`;
-  if (!version.startsWith(DEV_PREFIX)) return "dev build";
-  return `dev build ${version.slice(DEV_PREFIX.length)}`;
+  if (!version.startsWith(DEV_PREFIX)) return "dev";
+  return `dev ${version.slice(DEV_PREFIX.length)}`;
 };

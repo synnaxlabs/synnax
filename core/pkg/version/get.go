@@ -21,7 +21,7 @@ import (
 	"go.uber.org/zap"
 )
 
-const unknown = "unknown"
+const unknown = dev.Unknown
 
 var (
 	version   string
@@ -29,17 +29,9 @@ var (
 	buildDate string
 )
 
-// readBuild prefers the injected commit, since a build outside a Git checkout, such as
-// one for a Docker image, records none.
 var readBuild = sync.OnceValue(func() dev.Build {
-	if gitCommit != "" && gitCommit != unknown {
-		return dev.Build{Commit: gitCommit}
-	}
-	info, ok := debug.ReadBuildInfo()
-	if !ok {
-		return dev.Build{}
-	}
-	return dev.ParseBuild(info)
+	info, _ := debug.ReadBuildInfo()
+	return dev.ParseBuild(gitCommit, info)
 })
 
 // Get returns the version injected at build time. A build without one is a dev build,

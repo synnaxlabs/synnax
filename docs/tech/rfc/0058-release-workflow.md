@@ -211,8 +211,9 @@ Every binary manifest carries `0.0.0` and the build injects the resolved `versio
 
 - **Core**: The existing `-ldflags -X` in `build.synnax.yaml`. The `VERSION` file and
   `//go:embed` fallback in `get.go` are deleted. When unset, `Get()` names the commit
-  that `go build` records, as in `0.0.0-dev.b0fd339`, or `0.0.0-dev.b0fd339-modified`
-  for a checkout with uncommitted changes. It returns `0.0.0` when Go records none.
+  that the Docker build injects or `go build` records, as in `0.0.0-dev.b0fd339`, or
+  `0.0.0-dev.b0fd339-modified` for a checkout with uncommitted changes. It returns
+  `0.0.0` when there is no commit, as with a plain `go run`.
 - **Driver**: A `SYNNAX_DRIVER_VERSION` Bazel define, `0.0.0` in `.bazelrc`, that the
   release build overrides. A genrule in the `//driver/version` library writes it into
   one source file, so a new version recompiles that file and relinks.
@@ -231,7 +232,7 @@ Console's guard reports the Console's version. Each Desktop build stamps the ver
 the Core that it embeds.
 
 `check_versions.sh` and `bump_versions.sh` are deleted. A dev build of a client runs at
-`0.0.0`, like a dev binary.
+`0.0.0`.
 
 ### 2.3 Updater manifest and docs site
 

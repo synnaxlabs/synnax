@@ -11,6 +11,9 @@ package dev
 
 import "runtime/debug"
 
+// Unknown is what a build injects for a fact about itself that it does not know.
+const Unknown = "unknown"
+
 const (
 	unknownVersion = "0.0.0"
 	shortHash      = 7
@@ -24,10 +27,18 @@ type Build struct {
 	Modified bool
 }
 
-// ParseBuild returns the state of the checkout that the go command recorded in info. It
-// records none for a test or for go run.
-func ParseBuild(info *debug.BuildInfo) Build {
+// ParseBuild returns the state of the checkout that a binary was built from. The Docker
+// build injects its commit and turns off the record of the go command, so an injected
+// commit comes first. Without one, the state is what the go command recorded in info,
+// which is nothing for a test or a plain go run. info can be nil.
+func ParseBuild(injected string, info *debug.BuildInfo) Build {
+	if injected != "" && injected != Unknown {
+		return Build{Commit: injected}
+	}
 	var b Build
+	if info == nil {
+		return b
+	}
 	for _, s := range info.Settings {
 		switch s.Key {
 		case "vcs.revision":
@@ -46,7 +57,7 @@ func (b Build) Version() string {
 	if b.Commit == "" {
 		return unknownVersion
 	}
-	v := unknownVersion + "-dev." + b.Commit[:shortHash]
+	v := unknownVersion + "-dev." + b.Commit[:min(shortHash, len(b.Commit))]
 	if b.Modified {
 		v += "-modified"
 	}
