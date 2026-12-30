@@ -158,13 +158,16 @@ type runningCore struct {
 	connecting http.HandlerFunc
 	// isStuck is true for a Core that answers no connectivity check.
 	isStuck atomic.Bool
+	// checkGate is what the next connectivity check waits for, or nil. held then gets a
+	// value.
+	checkGate atomic.Pointer[chan struct{}]
 	// scoped is false for a Core that opens each session without the scope.
 	scoped bool
 	// scope is the scope that the last login asked for.
 	scope atomic.Pointer[auth.Scope]
 	// hold is what the route /hold waits for.
 	hold chan struct{}
-	// held gets a value for each request that waits on /hold.
+	// held gets a value for each request that waits on /hold or checkGate.
 	held chan struct{}
 	// api answers the calls of a guest. Set it before the first call.
 	api    http.HandlerFunc
@@ -324,6 +327,10 @@ func (c *runningCore) check(w http.ResponseWriter, r *http.Request) {
 		MustSucceed(io.Copy(io.Discard, r.Body))
 		<-r.Context().Done()
 		return
+	}
+	if gate := c.checkGate.Swap(nil); gate != nil {
+		c.held <- struct{}{}
+		<-*gate
 	}
 	c.respond(w, http.StatusOK, map[string]string{
 		"node_version": *c.version.Load(), "cluster_key": c.cluster.String(),
@@ -1747,7 +1754,9 @@ var _ = Describe("Connections", func() {
 				ended := make(chan error, 1)
 				go func() {
 					ended <- conn.NewCaller(alamos.Instrumentation{}).
-						Use(next, func() error { return nil })
+						Use(
+							next, func(conn.Calls) error { return nil }, func() {},
+						)
 				}()
 				Eventually(ended).WithTimeout(10 * time.Second).
 					Should(Receive(MatchError(conn.ErrShutDown)))

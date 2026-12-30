@@ -903,6 +903,7 @@ func translateChannelsForward(
 			Description: ch.Description,
 			Project:     ch.Project,
 			Origin:      ch.Origin,
+			Reduced:     ch.Reduced,
 			Unit:        ch.UnitText(),
 			Units:       ch.Units,
 			UnitKey:     ch.Unit,
@@ -933,6 +934,7 @@ func (s *Service) translateBackward(channels []Channel) ([]channel.Channel, erro
 			Description: ch.Description,
 			Project:     ch.Project,
 			Origin:      ch.Origin,
+			Reduced:     ch.Reduced,
 		}, channel.UnlabeledUnit, ch.Unit)
 		if err != nil {
 			return nil, validate.PathedError(err, strconv.Itoa(i))

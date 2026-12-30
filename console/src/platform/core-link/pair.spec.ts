@@ -11,6 +11,7 @@ import {
   type access,
   type link,
   NotFoundError,
+  query,
   type Synnax,
   user,
 } from "@synnaxlabs/client";
@@ -84,6 +85,40 @@ const withoutStatus = (): Synnax => {
   return client;
 };
 
+/** Makes a client to which the other Core of each link runs another minor release. */
+const withOtherRelease = (): Synnax => {
+  const client = createTestClient();
+  const watch = client.links.watch.bind(client.links);
+  const change = (status?: link.Status): link.Status | undefined =>
+    status?.details.state !== "connected"
+      ? status
+      : {
+          ...status,
+          variant: "warning",
+          message: "Needs an update",
+          details: { ...status.details, state: "other_release" },
+        };
+  vi.spyOn(client.links, "watch").mockImplementation((params) => {
+    const live = watch(params);
+    const { retrieve, onChange } = live;
+    vi.spyOn(live, "retrieve").mockImplementation(async (...args) => {
+      const held = await retrieve.apply(live, args);
+      return { ...held, status: change(held.status) };
+    });
+    vi.spyOn(live, "onChange").mockImplementation((handler) =>
+      onChange.call(live, (changed) =>
+        handler(
+          query.isLive(changed)
+            ? { ...changed, status: change(changed.status) }
+            : changed,
+        ),
+      ),
+    );
+    return live;
+  });
+  return client;
+};
+
 /** Waits until {@link withoutStatus} stops the clock. The steps before are real. */
 const waitForFakeTimers = async (): Promise<void> => {
   await vi.waitUntil(() => vi.isFakeTimers(), { timeout: 10_000 });
@@ -146,6 +181,13 @@ describe("CoreLink", () => {
       ]);
       expect(secrets.map((s) => s.name)).toEqual([`${name} API key`]);
       expect(links.map((l) => l.name)).toEqual([name]);
+    });
+
+    it("should keep a link to a Core of another minor release", async () => {
+      const { name, hereName, made } = await pair({ here: withOtherRelease() });
+      const { key } = await made;
+      const { links } = await retrieveMade(here, [name, hereName]);
+      expect(links.map((l) => l.key)).toEqual([key]);
     });
 
     it("should let the other Core view this one", async () => {

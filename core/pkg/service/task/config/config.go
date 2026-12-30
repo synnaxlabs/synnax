@@ -294,6 +294,11 @@ type ServiceConfig[T any, E entry[T]] struct {
 	//
 	// [OPTIONAL]
 	References []gorp.Reference[uuid.UUID, E]
+	// LinksAnyOwner lets the records reference the records of any project, whatever the
+	// project of their task.
+	//
+	// [OPTIONAL]
+	LinksAnyOwner bool
 	// Ladder decodes typed config blobs at every version the type has exported and
 	// migrates them to the current shape. Its Latest is stamped on exports.
 	//
@@ -412,6 +417,7 @@ func (c ServiceConfig[T, E]) Override(other ServiceConfig[T, E]) ServiceConfig[T
 	c.DetachReferences = override.Nil(c.DetachReferences, other.DetachReferences)
 	c.Migrations = override.Slice(c.Migrations, other.Migrations)
 	c.References = override.Slice(c.References, other.References)
+	c.LinksAnyOwner = c.LinksAnyOwner || other.LinksAnyOwner
 	c.Ladder = override.If(c.Ladder, other.Ladder, other.Ladder.Decode != nil)
 	c.LegacyVersion = override.Numeric(c.LegacyVersion, other.LegacyVersion)
 	c.Legacy = override.Nil(c.Legacy, other.Legacy)
@@ -503,6 +509,7 @@ func OpenService[T any, E entry[T]](
 			[]gorp.Reference[uuid.UUID, E]{newTaskReference[E]()},
 			cfg.References...,
 		),
+		LinksAnyOwner: cfg.LinksAnyOwner,
 		OnRewrite: func(ctx context.Context, tx gorp.Tx, e E) error {
 			if s.hooks.OnRewrite == nil {
 				return nil

@@ -502,6 +502,61 @@ var _ = Describe("Pass", func() {
 		})
 	})
 
+	Describe("On a link that Core A opens", func() {
+		// release lets Core A answer the check of Core B.
+		var release func()
+		BeforeEach(func(ctx SpecContext) {
+			b.remove(ctx, key)
+			key = b.create(
+				ctx, "Core A", link.Route{Variant: link.AnswerRoute{User: b.user}},
+			)
+			Eventually(func() error {
+				_, err := b.get(ctx, key, "/name")
+				return err
+			}).Should(MatchError(ContainSubstring("Core A: the link is down")))
+			gate := make(chan struct{})
+			release = sync.OnceFunc(func() { close(gate) })
+			DeferCleanup(release)
+			a.checkGate.Store(&gate)
+			a.dial(ctx, b, "Core B", true)
+		})
+
+		// openingStream is a request that begins a WebSocket.
+		openingStream := func(ctx context.Context) *http.Request {
+			GinkgoHelper()
+			req := newRequest(ctx, http.MethodGet, "frame/stream", "")
+			req.Header.Set("Connection", "Upgrade")
+			req.Header.Set("Upgrade", "websocket")
+			return req
+		}
+
+		DescribeTable("Should pass no call before the release of Core A is known",
+			func(ctx SpecContext, theirs string, isPassed bool) {
+				a.version.Store(&theirs)
+				a.keep()
+				Eventually(a.held).Should(Receive())
+				isDown := MatchError(ContainSubstring("Core A: the link is down"))
+				Expect(refusal(ctx, "channel/retrieve")).To(isDown)
+				Expect(refusalOf(openingStream(ctx))).To(isDown)
+				Expect(b.get(ctx, key, "/name")).Error().To(isDown)
+				release()
+				if isPassed {
+					Eventually(b.statusOf).WithArguments(ctx, key).Should(beConnected())
+					Expect(call(ctx).StatusCode).To(Equal(http.StatusOK))
+					Expect(send(openingStream(ctx)).StatusCode).To(Equal(http.StatusOK))
+					return
+				}
+				Eventually(b.statusOf).WithArguments(ctx, key).
+					Should(passOnlyUpdate("Core A"))
+				isRefused := MatchError(ContainSubstring("Core A runs 9.41.0"))
+				Expect(refusal(ctx, "channel/retrieve")).To(isRefused)
+				Expect(refusalOf(openingStream(ctx))).To(isRefused)
+			},
+			Entry("another minor", "9.41.0", false),
+			Entry("the same minor", version.Get(), true),
+		)
+	})
+
 	Describe("The request", func() {
 		It("Should reach the other Core as the person sent it", func(ctx SpecContext) {
 			req := newRequest(ctx, http.MethodPut, "a%2Fb/c%20d?x=1&y=%2F", "the body")

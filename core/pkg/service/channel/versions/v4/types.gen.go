@@ -103,6 +103,9 @@ type Channel struct {
 	// Origin is the channel on another Core that this channel is a copy of. Absent for
 	// a channel that was made on this Core. Only a create sets it.
 	Origin *Origin `json:"origin,omitzero" msgpack:"origin,omitempty"`
+	// Reduced is true for a copy that holds, or once held, averages, minimums, or
+	// maximums of the samples of its origin.
+	Reduced bool `json:"reduced" msgpack:"reduced"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

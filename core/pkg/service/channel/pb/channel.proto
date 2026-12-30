@@ -54,6 +54,9 @@ message Channel {
   // origin is the channel on another Core that this channel is a copy of. Absent for a
   // channel that was made on this Core. Only a create sets it.
   optional Origin origin = 10;
+  // reduced is true for a copy that holds, or once held, averages, minimums, or
+  // maximums of the samples of its origin.
+  bool reduced = 11;
 }
 message WhereList {
   repeated Where values = 1;

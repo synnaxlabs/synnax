@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/link"
 	linkcopy "github.com/synnaxlabs/synnax/pkg/service/link/copy"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -82,6 +83,46 @@ func (s *sender) regain(ctx context.Context, keys channel.Keys, values ...int64)
 	}
 }
 
+// createTask stores a copy task with cfg and its config, without which a rebuilt Core
+// does not start.
+func (s *sender) createTask(ctx context.Context, cfg linkcopy.Config) task.Task {
+	GinkgoHelper()
+	t := task.Task{
+		Rack:   new(s.Rack.EmbeddedKey),
+		Name:   "Copy",
+		Type:   "link_copy",
+		Config: encode(cfg),
+	}
+	Expect(s.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		return s.Task.NewWriter(tx).Create(ctx, &t)
+	})).To(Succeed())
+	return t
+}
+
+// rebuild returns the Core that takes the place of s, which was rebuilt from backup and
+// has no samples. s loses t and the link to, as a Core that is gone does.
+func (s *sender) rebuild(
+	ctx context.Context,
+	backup []byte,
+	t task.Task,
+	to link.Key,
+) *sender {
+	GinkgoHelper()
+	Expect(s.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		if err := s.Task.NewWriter(tx).Delete(ctx, t.Key, false); err != nil {
+			return err
+		}
+		return s.Link.NewWriter(tx).Delete(ctx, to)
+	})).To(Succeed())
+	rebuilt := &sender{
+		Core:         testutil.ServeRebuilt(ctx, "Engine", backup),
+		saveInterval: s.saveInterval,
+	}
+	StartRun(rebuilt.beat)
+	rebuilt.reopen(ctx)
+	return rebuilt
+}
+
 var _ = Describe("Read back", func() {
 	var (
 		here  *sender
@@ -101,34 +142,12 @@ var _ = Describe("Read back", func() {
 		keys := here.channels(ctx, nil, "p_01", "p_02")
 		here.store(ctx, keys, 1, 2)
 		to := here.LinkTo(ctx, other, "Lab")
-		// A Core starts only while each of its tasks has a stored config.
-		t := task.Task{
-			Rack:   new(here.Rack.EmbeddedKey),
-			Name:   "Copy",
-			Type:   "link_copy",
-			Config: encode(wholeCore(to)),
-		}
-		Expect(here.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return here.Task.NewWriter(tx).Create(ctx, &t)
-		})).To(Succeed())
+		t := here.createTask(ctx, wholeCore(to))
 		stop := here.start(ctx, t)
 		here.arrive(ctx, other, keys, 1, 2)
 		stop()
-		backup := here.Backup(ctx)
-		// The Core that is lost holds the link no more.
-		Expect(here.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := here.Task.NewWriter(tx).Delete(ctx, t.Key, false); err != nil {
-				return err
-			}
-			return here.Link.NewWriter(tx).Delete(ctx, to)
-		})).To(Succeed())
 
-		rebuilt := &sender{
-			Core:         testutil.ServeRebuilt(ctx, "Engine", backup),
-			saveInterval: here.saveInterval,
-		}
-		StartRun(rebuilt.beat)
-		rebuilt.reopen(ctx)
+		rebuilt := here.rebuild(ctx, here.Backup(ctx), t, to)
 		Expect(rebuilt.Stored(ctx, keys[0])).To(BeEmpty())
 		running, stop := rebuilt.open(ctx, t)
 		defer stop()
@@ -182,7 +201,7 @@ var _ = Describe("Read back", func() {
 		here.arrive(ctx, other, keys, 1, 2)
 		here.lose(ctx, keys)
 		w := MustOpen(here.openWriter(ctx, keys))
-		StartRun(func(ctx context.Context) error {
+		stopWriting := StartRun(func(ctx context.Context) error {
 			ticker := time.NewTicker(5 * time.Millisecond)
 			defer ticker.Stop()
 			for {
@@ -199,6 +218,8 @@ var _ = Describe("Read back", func() {
 				}
 			}
 		})
+		// The writer ends with ctx, before the cleanup.
+		defer stopWriting()
 		held := MustSucceed(here.copyOf(ctx, other, keys[0]))
 		Eventually(func() []int64 { return other.Stored(ctx, held.Key()) }).
 			WithTimeout(20 * time.Second).
@@ -361,6 +382,75 @@ var _ = Describe("Read back", func() {
 		here.store(ctx, keys, 5)
 		here.arrive(ctx, other, keys, 1, 2, 5)
 		Expect(here.Stored(ctx, keys[0])).To(HaveExactElements(int64(5)))
+	})
+
+	It("Should leave out a copy that held averages, also once it holds samples", func(
+		ctx SpecContext,
+	) {
+		keys := here.channels(ctx, nil, "plain", "mean")
+		here.store(ctx, keys, 1, 2, 3, 4, 5)
+		cfg := wholeCore(here.LinkTo(ctx, other, "Lab"))
+		averages := cfg
+		averages.Sources = append(averages.Sources, linkcopy.Source{
+			Item: item(keys[1]), Every: 2, Aggregation: telem.AggregationAverage,
+		})
+		t := here.newTask(ctx, "Copy", averages)
+		stop := here.start(ctx, t)
+		here.arrive(ctx, other, keys[:1], 1, 2, 3, 4, 5)
+		here.arrive(ctx, other, keys[1:], 1, 3)
+		stop()
+		here.lose(ctx, keys)
+		t.Config = encode(cfg)
+		here.setTask(ctx, t)
+		running, stop := here.open(ctx, t)
+		defer stop()
+		here.store(ctx, keys, 9)
+		here.arrive(ctx, other, keys[1:], 1, 3, 9)
+		here.readBack(ctx, running, t, all)
+		here.regain(ctx, keys[:1], 1, 2, 3, 4, 5, 9)
+		Eventually(here.progressTo).WithArguments(ctx, other).
+			WithTimeout(10 * time.Second).
+			Should(describes("This leaves out 1 channel whose copy holds, or once " +
+				"held, averages, minimums, or maximums."))
+		Expect(here.Stored(ctx, keys[1])).To(HaveExactElements(int64(9)))
+	})
+
+	It("Should leave out a copy that took averages after the backup", func(
+		ctx SpecContext,
+	) {
+		keys := here.channels(ctx, nil, "plain", "mean")
+		here.store(ctx, keys, 1, 2)
+		to := here.LinkTo(ctx, other, "Lab")
+		cfg := wholeCore(to)
+		t := here.createTask(ctx, cfg)
+		stop := here.start(ctx, t)
+		here.arrive(ctx, other, keys, 1, 2)
+		stop()
+		backup := here.Backup(ctx)
+		averages := t
+		cfg.Sources = append(cfg.Sources, linkcopy.Source{
+			Item: item(keys[1]), Every: 2, Aggregation: telem.AggregationAverage,
+		})
+		averages.Config = encode(cfg)
+		stop = here.start(ctx, averages)
+		Eventually(here.copyOf).WithArguments(ctx, other, keys[1]).
+			WithTimeout(20 * time.Second).
+			Should(HaveField("Reduced", true))
+		stop()
+
+		// The task of the rebuilt Core copies each sample, as the backup says.
+		rebuilt := here.rebuild(ctx, backup, t, to)
+		running, stop := rebuilt.open(ctx, t)
+		defer stop()
+		rebuilt.store(ctx, keys, 5)
+		rebuilt.arrive(ctx, other, keys, 1, 2, 5)
+		rebuilt.readBack(ctx, running, t, all)
+		rebuilt.regain(ctx, keys[:1], 1, 2, 5)
+		Eventually(rebuilt.progressTo).WithArguments(ctx, other).
+			WithTimeout(10 * time.Second).
+			Should(describes("This leaves out 1 channel whose copy holds, or once " +
+				"held, averages, minimums, or maximums."))
+		Expect(rebuilt.Stored(ctx, keys[1])).To(HaveExactElements(int64(5)))
 	})
 
 	It("Should stop while the task does not reach the other Core", func(

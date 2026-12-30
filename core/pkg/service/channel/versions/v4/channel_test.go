@@ -94,6 +94,13 @@ var _ = Describe("Channel", func() {
 		Expect(stored.ToPayload()).ToNot(HaveKey("origin"))
 	})
 
+	It("Should give signals that a copy held averages, minimums, or maximums", func() {
+		ch := stored
+		ch.Reduced = true
+		Expect(ch.ToPayload()).To(HaveKeyWithValue("reduced", true))
+		Expect(stored.ToPayload()).ToNot(HaveKey("reduced"))
+	})
+
 	DescribeTable(
 		"Should refuse an origin that does not name a channel of a Core",
 		func(origin v4.Origin, message string) {
