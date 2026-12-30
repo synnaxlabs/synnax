@@ -292,24 +292,32 @@ describe("Command.create", () => {
       useOnSelect: () => () => {},
     });
 
-    const renderSearch = async (term: string): Promise<string | null> => {
+    const Logout = Command.create({
+      key: "log_out",
+      name: "Log out",
+      icon: <Icon.Logout />,
+      aliases: ["logout", "disconnect"],
+      useOnSelect: () => () => {},
+    });
+
+    const renderSearch = async (
+      term: string,
+      Cmd: Command.Command = Theme,
+    ): Promise<string | null> => {
       const { wrapper } = await createConsoleWrapper({ client: null });
       render(
         <Palette.BaseList<Command.Command>
-          data={[Theme.key]}
+          data={[Cmd.key]}
           getItem={
             ((key: string | string[]) =>
-              Array.isArray(key) ? [Theme] : Theme) as List.GetItem<
-              string,
-              Command.Command
-            >
+              Array.isArray(key) ? [Cmd] : Cmd) as List.GetItem<string, Command.Command>
           }
           search={() => {}}
           value={`>${term}`}
           onChange={() => {}}
           prefix=">"
           inputPlaceholder={<>Search</>}
-          listItem={Component.renderProp(Theme)}
+          listItem={Component.renderProp(Cmd)}
         />,
         { wrapper },
       );
@@ -324,6 +332,13 @@ describe("Command.create", () => {
       { term: "light mode", shown: "light mode" },
     ])("should show $shown after the name for $term", async ({ term, shown }) => {
       expect(await renderSearch(term)).toBe(`Change color theme${shown}`);
+    });
+
+    it.each([
+      { term: "log file", shown: "" },
+      { term: "log disconnect", shown: "disconnect" },
+    ])("should explain only the words that the name lacks for $term", async (c) => {
+      expect(await renderSearch(c.term, Logout)).toBe(`Log out${c.shown}`);
     });
 
     it.each(["", "theme", "change color", "colour"])(

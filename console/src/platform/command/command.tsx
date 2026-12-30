@@ -56,18 +56,20 @@ export interface ListItemProps extends Omit<Palette.ListItemProps, "children"> {
   endContent?: ReactElement;
 }
 
-// The alias that explains a match the name alone does not: the one with the most words
-// of the term.
+// The alias that explains a match the name alone does not: the one with the most of the
+// words that the name lacks.
 const matchAlias = (
   name: string,
   aliases: string[],
   term: string,
 ): string | undefined => {
-  if (search.matches(name, term, { typos: false })) return undefined;
+  const missing = term
+    .split(/\s+/)
+    .filter((word) => !search.matches(name, word, { typos: false }));
   let best: string | undefined;
   let most = 0;
   for (const alias of aliases) {
-    const count = search.words(alias, term).filter(({ matched }) => matched > 0).length;
+    const count = missing.filter((word) => search.matches(alias, word)).length;
     if (count <= most) continue;
     best = alias;
     most = count;

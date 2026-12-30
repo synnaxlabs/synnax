@@ -8,19 +8,16 @@
 // included in the file licenses/APL.txt.
 
 import { task } from "@synnaxlabs/client";
-import type { Icon } from "@synnaxlabs/lyra/icon";
 import { Access } from "@synnaxlabs/pluto";
 
 import { Command } from "@/platform/command";
 import type { UseCreate } from "@/platform/task/useCreate";
 
-export interface CreateCommandParams {
-  key: string;
-  name: string;
-  icon: Icon.ReactElement;
+export interface CreateCommandParams extends Pick<
+  Command.CreateParams,
+  "key" | "name" | "icon" | "aliases"
+> {
   useOnSelect: UseCreate;
-  /** Other words that find the command. */
-  aliases?: string[];
 }
 
 const useVisible = () => Access.useCreateGranted(task.TYPE_RESOURCE_ID);

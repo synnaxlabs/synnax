@@ -35,10 +35,11 @@ const createUseConnect = (integration: string) => {
   return useConnect;
 };
 
-const HARDWARE_COMMANDS = FIND_HARDWARE.map(({ key, title, icon }) =>
+const HARDWARE_COMMANDS = FIND_HARDWARE.map(({ key, title, icon, aliases }) =>
   Command.create({
     key: `device_connect_${key}`,
     name: `Connect ${title}`,
+    aliases,
     icon,
     useOnSelect: createUseConnect(key),
     useVisible,

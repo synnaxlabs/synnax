@@ -68,8 +68,15 @@ describe("app/command/List", () => {
       ["deselect", "Clear explorer selection"],
       ["plc", "Connect Allen-Bradley controller"],
       ["manual", "Read documentation"],
+      ["docs", "Read documentation"],
+      ["opcua", "Connect OPC UA server"],
+      ["national instruments", "Connect NI hardware"],
     ])("should find a command first by %s", (term, name) => {
       expect(createSearch()(term)[0]).toBe(name);
+    });
+
+    it("should put a name with a part of the term before another word", () => {
+      expect(createSearch()("add channel")[0]).toBe("Create channel");
     });
 
     it.each(["new", "remove", "alarm", "sensor"])(
