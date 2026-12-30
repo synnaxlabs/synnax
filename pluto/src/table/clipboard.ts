@@ -25,9 +25,9 @@ import { Scope } from "@/table/scope";
 // The "web " prefix is required: Chrome silently drops custom MIME types from
 // the clipboard without it.
 const MIME = "web application/synnax-table+json";
-const VERSION = 2;
+const VERSION = 3;
 
-interface CellPayload extends Pick<table.Cell, "config" | "fillColor" | "borders"> {
+interface CellPayload extends Omit<table.Cell, "key"> {
   row: number;
   col: number;
 }
@@ -125,10 +125,10 @@ const useClipboardBase = ({
     for (const cellKey of selectedRef.current) {
       const p = findCellPosition(rows, cellKey);
       if (p == null) continue;
-      const { config, fillColor } = t.rows[p.y].cells[p.x];
+      const { config, fillColor, align } = t.rows[p.y].cells[p.x];
       const borders = shown.get(cellKey) ?? {};
       keys.push(cellKey);
-      copied.push({ row: p.y, col: p.x, config, fillColor, borders });
+      copied.push({ row: p.y, col: p.x, config, fillColor, align, borders });
     }
     if (copied.length === 0) return [];
     const minRow = Math.min(...copied.map(({ row }) => row));
@@ -194,12 +194,13 @@ const useClipboardBase = ({
       Math.max(...at.map(({ x }) => x)) + 1,
     );
     const targets = at.map(({ x, y }) => grown.rows[y].cells[x]);
-    const copies = pasted.map(({ config, fillColor, borders }, i): Copy => {
+    const copies = pasted.map(({ config, fillColor, align, borders }, i): Copy => {
       const { minWidth = 0 } = Cell.REGISTRY[config.variant];
       return {
         ...at[i],
         config,
         fillColor,
+        align,
         borders: { ...outerLinesOf(grown, at[i]), ...borders },
         width: config.variant === targets[i].config.variant ? 0 : minWidth,
       };

@@ -57,6 +57,7 @@ hyper = { version = "1.13.1", features = ["client", "http1", "server"] }
 hyper-util = { version = "0.1.22", features = ["tokio"] }
 keyring = "4.2.0"
 keyring-core = "1.1.0"
+openssl = { version = "0.10.83", features = ["vendored"] }
 percent-encoding = "2.3.2"
 rustls = { version = "0.23.49", default-features = false, features = [
     "aws_lc_rs",
@@ -111,6 +112,9 @@ default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]
 # Synnax Desktop: the app bundles a Core and supervises it.
 desktop = ["dep:getrandom", "dep:zip"]
+
+[patch.crates-io]
+openssl-src = { path = "openssl-src" }
 
 [lints.cargo]
 unused_dependencies = "deny"
