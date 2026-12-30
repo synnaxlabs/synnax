@@ -69,8 +69,6 @@ const channelName = (
 
 interface ChannelListItemProps extends Task.ChannelListItemProps {
   model: Device.Model;
-  /** The device's identifier, escaped for channel names. */
-  identifier: string;
 }
 
 const ChannelListItem = ({ model, ...rest }: ChannelListItemProps) => {
@@ -282,7 +280,7 @@ const ChannelsForm = ({ device }: ChannelsFormProps) => {
   const createChannel = (channels: ReadChannel[], copy?: string) =>
     createNextChannel(channels, model, copy);
   const listItem = ({ key, ...p }: Task.ChannelListItemProps) => (
-    <ChannelListItem key={key} {...p} model={model} identifier={identifier} />
+    <ChannelListItem key={key} {...p} model={model} />
   );
   const details = (p: Task.Views.DetailsProps<ReadChannel>) => (
     <ChannelDetails {...p} device={device} />

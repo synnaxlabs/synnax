@@ -41,11 +41,6 @@ export interface ChannelNameProps extends optional.Optional<
   /** Holds the key of the channel. The Core names a new channel by its path. */
   path: deep.Target<channel.Key>;
   /**
-   * Ends the name in the form when shown, as deploying the task ends it. A rename
-   * stores the name without it.
-   */
-  suffix?: string;
-  /**
    * Holds the name that the user gives the channel, shown until the channel resolves.
    * Without it, or while it is empty, the name is the one that the Core plans.
    */

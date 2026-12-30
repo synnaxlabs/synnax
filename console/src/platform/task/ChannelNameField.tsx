@@ -45,7 +45,7 @@ interface StoredProps extends Omit<ChannelNameFieldProps, "channel" | "label"> {
   startContent?: ReactNode;
 }
 
-/** The name of a channel that is new or missing, which the form holds. */
+/** The name of a channel that is new or missing: the typed one, or the planned one. */
 const Stored = ({
   label,
   path,
