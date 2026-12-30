@@ -16,9 +16,10 @@ const TRIMMED_SYMBOL = "synnax.zod.trimmed";
 
 /**
  * Marks a text schema whose value a form saves without the whitespace at its ends, such
- * as a name. The schema itself still accepts and returns such whitespace. The form trims
- * a write to the field itself, not a write of a list or an object that holds it. The mark
- * carries through wrappers, such as optional, and through later checks, such as min.
+ * as a name. The schema itself still accepts and returns such whitespace. The form
+ * trims a write to the field itself, not a write of a list or an object that holds it.
+ * The mark carries through wrappers, such as optional, and through later checks, such
+ * as min.
  */
 export const trimmed = <S extends z.ZodType>(schema: S): S =>
   mark(schema, TRIMMED_SYMBOL);
