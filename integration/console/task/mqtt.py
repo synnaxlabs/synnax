@@ -203,21 +203,6 @@ class MQTTRead(MQTTTask):
         box.dispatch_event("click")
         expect(box).to_be_checked(checked=read, timeout=5000)
 
-    def set_channel(self, title: str, field: str, channel: str) -> None:
-        """Give a new field of a listed entry a channel that exists.
-
-        :param title: Title of the entry.
-        :param field: Name of the field in the message format.
-        :param channel: Name of the channel.
-        """
-        self.select_entry(title)
-        self._read_boxes(title)
-        self._rows().get_by_text(field, exact=True).first.click()
-        select = self._details().get_by_role("button", name="Channel", exact=True)
-        select.click()
-        self.layout.select_from_dropdown(channel, exact=True)
-        expect(select).to_contain_text(channel, timeout=5000)
-
 
 class MQTTWrite(MQTTTask):
     """MQTT write task page. The tree lists each target, with the fields of the message
