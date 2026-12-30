@@ -65,7 +65,7 @@ var _ = Describe("MigrateCellConfig", func() {
 				RollingAverage:   4,
 				Precision:        new(uint8(3)),
 				Notation:         notation.NotationScientific,
-				StalenessTimeout: 5 * telem.Second,
+				StalenessTimeout: 30 * telem.Second,
 				Units:            "psi",
 				Redline:          noBands,
 				TextColor:        fixed,
@@ -84,7 +84,7 @@ var _ = Describe("MigrateCellConfig", func() {
 			}},
 			v7.CellConfig{Variant: v7.ReadoutCellConfig{
 				RollingAverage:   1,
-				StalenessTimeout: 5 * telem.Second,
+				StalenessTimeout: 30 * telem.Second,
 				TextColor:        fixed,
 				Redline: colorv3.Scale{Bands: []colorv3.Band{
 					{Key: "b", Threshold: 7, Color: c},
@@ -101,7 +101,7 @@ var _ = Describe("MigrateCellConfig", func() {
 			v7.CellConfig{Variant: v7.ReadoutCellConfig{
 				Channel:          1,
 				RollingAverage:   1,
-				StalenessTimeout: 5 * telem.Second,
+				StalenessTimeout: 30 * telem.Second,
 				Redline:          noBands,
 				Sparkline:        sparkline,
 			}},
@@ -116,14 +116,16 @@ var _ = Describe("MigrateCellConfig", func() {
 			Expect(ok).To(BeTrue())
 			Expect(v.StalenessTimeout).To(Equal(expected))
 		},
-		Entry("whole", 5.0, 5*telem.Second),
+		Entry("the old default", 5.0, 30*telem.Second),
+		Entry("whole", 4.0, 4*telem.Second),
+		Entry("just over the old default", 5.1, 5100*telem.Millisecond),
 		Entry("fraction", 1.5, 1500*telem.Millisecond),
 		Entry("sub-nanosecond fraction", 2.0000000004, 2*telem.Second),
 		Entry("one second", 1.0, telem.Second),
 		Entry("below a second", 0.5, telem.Second),
-		Entry("zero", 0.0, 5*telem.Second),
-		Entry("negative", -2.0, 5*telem.Second),
-		Entry("NaN", math.NaN(), 5*telem.Second),
+		Entry("zero", 0.0, 30*telem.Second),
+		Entry("negative", -2.0, 30*telem.Second),
+		Entry("NaN", math.NaN(), 30*telem.Second),
 		Entry("too large", 1e12, telem.TimeSpan(1<<53-1)),
 		Entry("infinite", math.Inf(1), telem.TimeSpan(1<<53-1)),
 	)
