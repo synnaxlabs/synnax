@@ -20,12 +20,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 )
 
 // NumberDuplicateNames gives a free name, such as "Pump (1)", to each stored automation
-// whose name another entry of its directory holds, and returns the renames. A module or
-// a directory keeps the name, which the text of an Arc can import. Of the automations,
-// the global one keeps it, or else the one with the lowest key.
+// whose name another entry of its directory holds, and to its task, and returns the
+// renames of the Arcs. A module or a directory keeps the name, which the text of an Arc
+// can import. Of the automations, the global one keeps it, or else the one with the
+// lowest key.
 func (s *Service) NumberDuplicateNames(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -75,7 +77,7 @@ func (s *Service) NumberDuplicateNames(
 			to = from + " (" + strconv.Itoa(i) + ")"
 		}
 		stored.add(place, to)
-		if err := s.setName(ctx, tx, a.Base().Key, to); err != nil {
+		if err := s.rename(ctx, tx, a.Base().Key, to); err != nil {
 			return nil, err
 		}
 		renames = append(renames, group.Rename{ID: a.ResourceID(), From: from, To: to})
@@ -83,8 +85,9 @@ func (s *Service) NumberDuplicateNames(
 	return renames, nil
 }
 
-func (s *Service) setName(ctx context.Context, tx gorp.Tx, key Key, name string) error {
-	return s.table.NewUpdate().
+// rename gives name to the stored Arc with key and to its task, whose name is a copy.
+func (s *Service) rename(ctx context.Context, tx gorp.Tx, key Key, name string) error {
+	if err := s.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, *Arc](key)).
 		Change(func(_ gorp.Context, a *Arc) *Arc {
 			b := a.Base()
@@ -92,7 +95,22 @@ func (s *Service) setName(ctx context.Context, tx gorp.Tx, key Key, name string)
 			a.SetBase(b)
 			return a
 		}).
-		Exec(ctx, tx)
+		Exec(ctx, tx); err != nil {
+		return err
+	}
+	tasks, err := s.TaskKeys(ctx, tx, key)
+	if err != nil {
+		return err
+	}
+	w := s.cfg.Task.NewWriter(tx)
+	for _, t := range tasks {
+		if _, err = w.Apply(ctx, t, task.NewSetAction(
+			task.SetPayload{Path: []string{"name"}, Value: name},
+		)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func placementOf(a Arc) placement {
@@ -126,8 +144,7 @@ func (h heldNames) taken(at placement, name string) bool {
 }
 
 // namesClash reports whether two entries of one directory with the projects a and b
-// need
-// different names. Entries of two projects do not.
+// need different names. Entries of two projects do not.
 func namesClash(a, b *project.Key) bool {
 	return a == nil || b == nil || sameProject(a, b)
 }
