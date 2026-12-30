@@ -41,9 +41,13 @@ const cellChild = (at: string, children: Record<string, MountChild>): MountChild
 const size = { width: 60, height: 30 };
 
 // A value with no text draws nothing, so each cell shows one.
-const createNumber = (source = telemTest.source<number>(1)): MountChild => ({
+const createNumber = (
+  source = telemTest.source<number>(1),
+  state: Record<string, unknown> = {},
+): MountChild => ({
   type: value.Value.TYPE,
   state: {
+    ...state,
     box: box.construct(xy.ZERO, size),
     clip: true,
     telem: telemTest.numberSourceSpec(source),
@@ -520,6 +524,12 @@ describe("aether Table", () => {
         B1: createText(telemTest.source("Armed")),
       };
       expect(textsOf(parts, ["A1", "B1"])()).toEqual({ A1: "12.50", B1: "Armed" });
+    });
+
+    it("gives an exponent that another program reads as a number", () => {
+      const number = createNumber(telemTest.source(12345), { notation: "scientific" });
+      const { A1 } = textsOf({ A1: number }, ["A1"])();
+      expect(Number(A1)).toBeCloseTo(12345, -2);
     });
 
     it("follows the last value", () => {
