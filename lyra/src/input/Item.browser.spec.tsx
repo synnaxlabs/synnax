@@ -360,9 +360,10 @@ describe("Input.Item", () => {
         expect(border(byClass(className))).toBe(marked());
       });
 
-      it("should stay on a focused input, with the focus ring inside it", async () => {
+      it("should stay on a focused input, with its text color and the focus ring", async () => {
         await show(input());
         act(() => textbox().focus());
+        expect(computed(textbox(), "color")).toBe(resolve("var(--pluto-text-color)"));
         expect(border(frame())).toBe(marked());
         await expect
           .poll(() => computed(frame(), "box-shadow"))
