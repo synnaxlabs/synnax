@@ -1346,6 +1346,7 @@ describe("useRuleModal", () => {
       it("should save the time that the user chose when old data comes", async () => {
         const folder = await createFolder();
         await createHistory(folder.id.key);
+        const old = await createHistory(undefined, 100);
         const range = await createOldRange();
         const rule = await createRule(folder, {
           keep: TimeSpan.days(50),
@@ -1353,7 +1354,9 @@ describe("useRuleModal", () => {
         });
         await open(folder);
         await expectHeld(rule, async () => {
-          await createHistory(folder.id.key, 100);
+          // The dialog reads the data of a channel once, when it joins the folder.
+          const { key } = await client.channels.retrieve(old.name);
+          await client.channels.setGroup(key, folder.id.key);
           await screen.findAllByText(range.name);
         });
       });

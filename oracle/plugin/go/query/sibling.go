@@ -28,10 +28,12 @@ import (
 const (
 	groupKeyType   = "group.Key"
 	projectKeyType = "project.Key"
+	nameField      = "name"
+	handleField    = "handle"
 )
 
-// siblingPlace is what the @index sibling, @index space, and @index exempt marks of a
-// name declare.
+// siblingPlace is what the @index sibling, @index space, and @index exempt marks of the
+// name or the handle of a record declare.
 type siblingPlace struct {
 	// Group qualifies the names of the group package, such as "group.", or is empty in
 	// that package.
@@ -40,6 +42,9 @@ type siblingPlace struct {
 	// Base().Name when IsUnion is true.
 	Name    string
 	IsUnion bool
+	// Handle is the selector that reads the record's handle, and HandleType its Go
+	// type. Both are empty when the marks are on the name.
+	Handle, HandleType string
 	// Parent is the selector of the record's group, and Project the one of its project.
 	// Each reads a pointer, and is empty when the mark does not name it.
 	Parent, Project string
@@ -50,18 +55,20 @@ type siblingPlace struct {
 	Exempt string
 }
 
-// placeOf returns the place that newSiblingPlace returns for typ, whose table is named
-// tableName, and adds the import of the group package to imps when it returns one.
+// placeOf returns the place that newSiblingPlace returns for the field of typ called
+// field, and adds the import of the group package to imps when it returns one. The
+// table of typ is named tableName.
 func placeOf(
 	typ resolution.Type,
-	tableName string,
+	field, tableName string,
 	groups *group.Data,
+	r *resolver.Resolver,
 	ctx *resolver.Context,
 	table *resolution.Table,
 	imps *imports.Manager,
 	aliasOverrides map[string]string,
 ) (*siblingPlace, error) {
-	place, err := newSiblingPlace(typ, table)
+	place, err := newSiblingPlace(typ, field, r, ctx, table)
 	if err != nil || place == nil {
 		return nil, err
 	}
@@ -83,37 +90,61 @@ func placeOf(
 	return place, nil
 }
 
-// newSiblingPlace returns the place that the @index sibling mark of a field of typ
-// declares, or nil when no field has one.
+// checkSiblingMarks returns an error when a field of fields, the fields of typ, has a
+// sibling mark that it cannot take, or an exempt or space mark with no sibling mark.
+func checkSiblingMarks(
+	typ resolution.Type,
+	fields []resolution.Field,
+	table *resolution.Table,
+) error {
+	for _, f := range fields {
+		if !plugindomain.HasExprFromField(f, "index", "sibling") {
+			for _, mark := range []string{"exempt", "space"} {
+				if plugindomain.HasExprFromField(f, "index", mark) {
+					return errors.Newf(
+						"%s: @index %s needs @index sibling",
+						typ.QualifiedName,
+						mark,
+					)
+				}
+			}
+			continue
+		}
+		isName := f.Name == nameField && isString(f.Type, table)
+		if f.Optional || (!isName && f.Name != handleField) {
+			return errors.Newf(
+				"%s: @index sibling goes on a required string called name or on a "+
+					"required handle, not on %s",
+				typ.QualifiedName,
+				f.Name,
+			)
+		}
+	}
+	return nil
+}
+
+// newSiblingPlace returns the place that the @index sibling mark of the field of typ
+// called field declares, or nil when that field has none.
 func newSiblingPlace(
 	typ resolution.Type,
+	field string,
+	r *resolver.Resolver,
+	ctx *resolver.Context,
 	table *resolution.Table,
 ) (*siblingPlace, error) {
 	fields, _ := resolution.RecordFields(typ, table)
+	if err := checkSiblingMarks(typ, fields, table); err != nil {
+		return nil, err
+	}
 	i := slices.IndexFunc(fields, func(f resolution.Field) bool {
-		return plugindomain.HasExprFromField(f, "index", "sibling")
+		return f.Name == field && plugindomain.HasExprFromField(f, "index", "sibling")
 	})
 	if i < 0 {
-		for _, mark := range []string{"exempt", "space"} {
-			if slices.ContainsFunc(fields, func(f resolution.Field) bool {
-				return plugindomain.HasExprFromField(f, "index", mark)
-			}) {
-				return nil, errors.Newf(
-					"%s: @index %s needs @index sibling",
-					typ.QualifiedName,
-					mark,
-				)
-			}
-		}
 		return nil, nil
 	}
-	name := fields[i]
-	if name.Name != "name" || name.Optional || !isString(name.Type, table) {
-		return nil, errors.Newf(
-			"%s: @index sibling goes on a required string called name, not on %s",
-			typ.QualifiedName,
-			name.Name,
-		)
+	name, err := findField(typ, fields, "sibling", nameField)
+	if err != nil {
+		return nil, err
 	}
 	selector, err := accessOf(typ, name, table)
 	if err != nil {
@@ -121,7 +152,13 @@ func newSiblingPlace(
 	}
 	_, isUnion := typ.Form.(resolution.UnionForm)
 	place := &siblingPlace{Name: selector, IsUnion: isUnion}
-	index := name.Domains["index"]
+	if field == handleField {
+		if place.Handle, err = accessOf(typ, fields[i], table); err != nil {
+			return nil, err
+		}
+		place.HandleType = r.ResolveTypeRef(fields[i].Type, ctx)
+	}
+	index := fields[i].Domains["index"]
 	sibling, _ := index.Expressions.Find("sibling")
 	for _, value := range sibling.Values {
 		if err := place.add(typ, fields, value.IdentValue, table); err != nil {

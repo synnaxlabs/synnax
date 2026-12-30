@@ -65,7 +65,7 @@ describe("Theming.Provider", () => {
       </Theming.Provider>,
       { theming: false },
     );
-    await expect.poll(() => loads.length).toBe(11);
+    await expect.poll(() => loads.length).toBe(15);
     await Promise.allSettled(loads);
     await expect.poll(() => countFaces("Inter Seven")).toBe(1);
     const provider = findProvider(root);
@@ -74,7 +74,7 @@ describe("Theming.Provider", () => {
     // The provider starts each load when it takes the new theme.
     act(() => toggle());
     await waitFor(() => expect(provider.state.theme.key).not.toBe(before));
-    expect(loads).toHaveLength(11);
+    expect(loads).toHaveLength(15);
     expect(countFaces("Inter Seven")).toBe(1);
   });
 

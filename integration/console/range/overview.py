@@ -238,7 +238,7 @@ class Overview(Surface):
         click_past(
             self.layout.page.get_by_role("button", name="Download data", exact=True)
         )
-        self.layout.page.get_by_text("Download data for").wait_for(
+        self.layout.page.get_by_text("Downsample factor").wait_for(
             state="visible", timeout=5000
         )
 

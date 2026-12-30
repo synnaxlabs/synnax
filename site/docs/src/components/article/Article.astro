@@ -48,14 +48,12 @@ const publishedLabel =
             <Breadcrumb url={url} title={title} />
         )}
         {edition && <Edition.Badge edition={edition} />}
-    </div>
-    {published && (
-        <div class="blog-meta">
+        {published && (
             <time class="blog-published" datetime={published}>
                 {publishedLabel}
             </time>
-        </div>
-    )}
+        )}
+    </div>
     <Text.Text
         className="article-title"
         el="h1"

@@ -8,12 +8,9 @@
 #  included in the file licenses/APL.txt.
 
 from collections.abc import Sequence
-from typing import override
 
-from freighter import UnaryClient
 from synnax import task
-from synnax.exceptions import ValidationError
-from synnax.logix import bindings, controller
+from synnax.logix import controller
 from synnax.logix.types_gen import (
     ReadChannel,
     ReadConfig,
@@ -77,16 +74,6 @@ class ReadTask(
         )
         task.assign_keys(self.config.channels)
 
-    @override
-    def write_bindings(self, client: UnaryClient) -> None:
-        """Binds the read channels of the task to their tags on the controller.
-
-        :raises ValidationError: If the task has no controller.
-        """
-        if self.config.device is None:
-            raise ValidationError("Select a controller for the task")
-        bindings.write(client, self.config.device, reads=self.config.channels)
-
 
 class WriteTask(
     task.StarterStopperMixin, task.JSONConfigMixin[WriteConfig], task.Protocol
@@ -123,13 +110,3 @@ class WriteTask(
             channels=list(channels) if channels is not None else [],
         )
         task.assign_keys(self.config.channels)
-
-    @override
-    def write_bindings(self, client: UnaryClient) -> None:
-        """Binds the command channels of the task to their tags on the controller.
-
-        :raises ValidationError: If the task has no controller.
-        """
-        if self.config.device is None:
-            raise ValidationError("Select a controller for the task")
-        bindings.write(client, self.config.device, writes=self.config.channels)

@@ -300,7 +300,8 @@ export const Editor = <V,>({
         <Dialog.Trigger
           hideCaret
           variant={variant === "outlined" ? "outlined" : "text"}
-          tooltipLocation="bottom"
+          // Below the field, the tooltip would cover the help text of its item.
+          tooltipLocation={itemStatus["aria-describedby"] == null ? "bottom" : "top"}
           textVariant="numeric"
           className={CSS.BE("time-editor", "trigger")}
           {...rest}
@@ -315,6 +316,7 @@ export const Editor = <V,>({
         </Dialog.Trigger>
       )}
       <Dialog.Dialog
+        aria-label="Edit time"
         className={CSS.cls(DIALOG_CLASS, inline && CSS.M("inline"))}
         bordered={false}
       >

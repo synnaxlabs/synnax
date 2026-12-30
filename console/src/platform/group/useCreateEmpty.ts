@@ -53,6 +53,6 @@ export const useCreateEmpty = ({
     handleError(async () => {
       await updateAsync({ key: id.key, name: "", ...placement(parent, root) });
       done();
-    }, "Failed to create group");
+    }, "Failed to create folder");
   };
 };

@@ -56,6 +56,13 @@ export interface Found {
   configured: boolean;
   /** Whether the last scan found the device. */
   connected: boolean;
+  /** Whether the user turned the device off. */
+  disabled?: boolean;
+  /**
+   * Equal for two devices when one can take the place of the other, such as two of one
+   * model on one rack.
+   */
+  fit: string;
   status?: status.Status;
 }
 

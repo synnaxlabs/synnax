@@ -169,6 +169,15 @@ var _ = Describe("Codec", func() {
 										Raw:      new(scale.RawReadings{}),
 									},
 								},
+								DisabledBindings: []icd.ReadBinding{
+									{
+										Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567814"),
+										Channel:  channel.Key(22),
+										DataType: new(telem.DataType("test_22")),
+										Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567817"))),
+										Raw:      new(scale.RawReadings{}),
+									},
+								},
 							},
 						},
 					}},
@@ -224,6 +233,15 @@ var _ = Describe("Codec", func() {
 								Raw:      new(scale.RawReadings{}),
 							},
 						},
+						DisabledBindings: []icd.ReadBinding{
+							{
+								Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"),
+								Channel:  channel.Key(17),
+								DataType: new(telem.DataType("test_17")),
+								Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567812"))),
+								Raw:      new(scale.RawReadings{}),
+							},
+						},
 					},
 				},
 			}}),
@@ -235,7 +253,7 @@ var _ = Describe("Codec", func() {
 				Tag:           "test_4",
 				Channel:       channel.Key(6),
 				Name:          "test_6",
-				DataType:      telem.DataType("test_7"),
+				DataType:      new(telem.DataType("test_7")),
 				Scale:         new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
 				Raw:           new(scale.RawReadings{Channel: channel.Key(11)}),
 			}}),
@@ -290,6 +308,15 @@ var _ = Describe("Codec", func() {
 									DataType: new(telem.DataType("test_14")),
 								}},
 							},
+							DisabledBindings: []icd.WriteBinding{
+								{Variant: icd.ChannelWriteBinding{
+									WriteBaseBinding: icd.WriteBaseBinding{
+										Field: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"),
+									},
+									Channel:  channel.Key(18),
+									DataType: new(telem.DataType("test_18")),
+								}},
+							},
 						},
 					}},
 				},
@@ -338,6 +365,15 @@ var _ = Describe("Codec", func() {
 							},
 							Channel:  channel.Key(10),
 							DataType: new(telem.DataType("test_10")),
+						}},
+					},
+					DisabledBindings: []icd.WriteBinding{
+						{Variant: icd.ChannelWriteBinding{
+							WriteBaseBinding: icd.WriteBaseBinding{
+								Field: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"),
+							},
+							Channel:  channel.Key(14),
+							DataType: new(telem.DataType("test_14")),
 						}},
 					},
 				},
@@ -456,6 +492,15 @@ func BenchmarkEncodeDecodeReadConfig(b *testing.B) {
 								Raw:      new(scale.RawReadings{}),
 							},
 						},
+						DisabledBindings: []icd.ReadBinding{
+							{
+								Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567814"),
+								Channel:  channel.Key(22),
+								DataType: new(telem.DataType("test_22")),
+								Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567817"))),
+								Raw:      new(scale.RawReadings{}),
+							},
+						},
 					},
 				},
 			}},
@@ -493,6 +538,15 @@ func BenchmarkEncodeDecodeReadEntry(b *testing.B) {
 						Channel:  channel.Key(11),
 						DataType: new(telem.DataType("test_11")),
 						Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
+						Raw:      new(scale.RawReadings{}),
+					},
+				},
+				DisabledBindings: []icd.ReadBinding{
+					{
+						Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"),
+						Channel:  channel.Key(17),
+						DataType: new(telem.DataType("test_17")),
+						Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567812"))),
 						Raw:      new(scale.RawReadings{}),
 					},
 				},
@@ -554,6 +608,15 @@ func BenchmarkEncodeDecodeWriteConfig(b *testing.B) {
 							DataType: new(telem.DataType("test_14")),
 						}},
 					},
+					DisabledBindings: []icd.WriteBinding{
+						{Variant: icd.ChannelWriteBinding{
+							WriteBaseBinding: icd.WriteBaseBinding{
+								Field: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"),
+							},
+							Channel:  channel.Key(18),
+							DataType: new(telem.DataType("test_18")),
+						}},
+					},
 				},
 			}},
 		},
@@ -589,6 +652,15 @@ func BenchmarkEncodeDecodeWriteTarget(b *testing.B) {
 					},
 					Channel:  channel.Key(10),
 					DataType: new(telem.DataType("test_10")),
+				}},
+			},
+			DisabledBindings: []icd.WriteBinding{
+				{Variant: icd.ChannelWriteBinding{
+					WriteBaseBinding: icd.WriteBaseBinding{
+						Field: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"),
+					},
+					Channel:  channel.Key(14),
+					DataType: new(telem.DataType("test_14")),
 				}},
 			},
 		},
@@ -815,6 +887,15 @@ func FuzzDecodeReadConfig(f *testing.F) {
 									Raw:      new(scale.RawReadings{}),
 								},
 							},
+							DisabledBindings: []icd.ReadBinding{
+								{
+									Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567814"),
+									Channel:  channel.Key(22),
+									DataType: new(telem.DataType("test_22")),
+									Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567817"))),
+									Raw:      new(scale.RawReadings{}),
+								},
+							},
 						},
 					},
 				}},
@@ -897,6 +978,15 @@ func FuzzDecodeReadEntry(f *testing.F) {
 							Raw:      new(scale.RawReadings{}),
 						},
 					},
+					DisabledBindings: []icd.ReadBinding{
+						{
+							Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"),
+							Channel:  channel.Key(17),
+							DataType: new(telem.DataType("test_17")),
+							Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567812"))),
+							Raw:      new(scale.RawReadings{}),
+						},
+					},
 				},
 			},
 		}}
@@ -915,7 +1005,7 @@ func FuzzDecodeReadEntry(f *testing.F) {
 			Tag:           "test_4",
 			Channel:       channel.Key(6),
 			Name:          "test_6",
-			DataType:      telem.DataType("test_7"),
+			DataType:      new(telem.DataType("test_7")),
 			Scale:         new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
 			Raw:           new(scale.RawReadings{Channel: channel.Key(11)}),
 		}}
@@ -1018,6 +1108,15 @@ func FuzzDecodeWriteConfig(f *testing.F) {
 								DataType: new(telem.DataType("test_14")),
 							}},
 						},
+						DisabledBindings: []icd.WriteBinding{
+							{Variant: icd.ChannelWriteBinding{
+								WriteBaseBinding: icd.WriteBaseBinding{
+									Field: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"),
+								},
+								Channel:  channel.Key(18),
+								DataType: new(telem.DataType("test_18")),
+							}},
+						},
 					},
 				}},
 			},
@@ -1093,6 +1192,15 @@ func FuzzDecodeWriteTarget(f *testing.F) {
 						},
 						Channel:  channel.Key(10),
 						DataType: new(telem.DataType("test_10")),
+					}},
+				},
+				DisabledBindings: []icd.WriteBinding{
+					{Variant: icd.ChannelWriteBinding{
+						WriteBaseBinding: icd.WriteBaseBinding{
+							Field: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"),
+						},
+						Channel:  channel.Key(14),
+						DataType: new(telem.DataType("test_14")),
 					}},
 				},
 			},

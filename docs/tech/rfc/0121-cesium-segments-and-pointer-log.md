@@ -51,8 +51,8 @@ names another one or a tag.
   of a clock and the data channels that it timed.
 - **Group**: The keys of a writer that share one clock in each frame. Cesium picks the
   clock of each group at open (§5.8), and no record outside Cesium holds it.
-- **Segment**: A file of samples of one key, with one data type, one clock key, and one
-  format version. It is open, or sealed and never changed again.
+- **Segment**: A file of samples of one key, with one data type, one unit, one clock
+  key, and one format version. It is open, or sealed and never changed again.
 - **Stretch**: Samples of a clock that follow one another with no gap. Today's code
   calls it a domain.
 - **Progression**: Stamps that rise by one fixed step, stored as the first stamp, its
@@ -72,8 +72,8 @@ names another one or a tag.
 3. **A durable byte is written once**: Nothing below a durable length is written again
    with other bytes. A change is a new file and a log record. The one exception is
    recovery, which writes again, unchanged, the bytes it read (§5.5).
-4. **One home per fact**: The type, clock key, and version of stored data live on the
-   segment record. The channel record holds the type of new writes only.
+4. **One home per fact**: The type, unit, clock key, and version of stored data live on
+   the segment record. The channel record holds the type of new writes only.
 5. **The system stays operational**: Integrity work (syncs, checks, repair) adds no cost
    to the live write and stream path. A storage fault raises a status and never stops
    the Core, and the Core gets past start damage by itself (§6). A failed background
@@ -405,8 +405,8 @@ so a crash never gives a value out twice. A generation rises by one per switch.
 
 A segment file has no header. File offset 0 is sample byte 0. The Create record in the
 log, and the segment record of the checkpoint, are the one home of the data type, clock
-key, and format version. Every length and offset in a record or a pointer counts stream
-bytes: sample bytes with no trailers.
+key, unit, and format version. Every length and offset in a record or a pointer counts
+stream bytes: sample bytes with no trailers.
 
 **Version 1, raw samples**: The sample stream is cut into blocks of `B` = 65,536 bytes.
 A trailer of `T` bytes follows each full block: 4 for a fixed-density type, 16 for a
@@ -426,9 +426,9 @@ the block, stored in the log with each commit. A writer continues from that valu
 
 - **Limits**: A segment seals at 2^30 sample bytes, at 7 days between its first and last
   stamp, at 4,096 pointers (all config defaults; version 4 can pass them, as below),
-  before 2^32 samples, on a change of type or clock key, after an unclean stop, after a
-  failed sync, and early after a delete (§5.6). Files are not preallocated: the file
-  length is never data.
+  before 2^32 samples, on a change of type, unit, or clock key, after an unclean stop,
+  after a failed sync, and early after a delete (§5.6). Files are not preallocated: the
+  file length is never data.
 - **Write**: `WriteAt` at the end, split at block ends, with the trailer of a full block
   in the same append. A failed write or a refused commit puts the length and the running
   CRC back to the last commit.
@@ -647,7 +647,7 @@ not know. Without the bit, that binary refuses to open.
 | Reserve (1)   | 0        | 16   | `uint64` each           | Segment identity limit, then alignment count limit. The count never wraps, and an alignment number is the count modulo 2^31 - 1, plus 1. Every value given out is below a limit that a durable Reserve holds; the log reserves ahead, so a writer seldom waits for one |
 | Create (2)    | 0        | 8    | `uint64`                | Segment identity                                                                                                                                                                                                                                                       |
 |               | 8        | 8    | `uint32` each           | Key, then clock key. They are equal for a clock                                                                                                                                                                                                                        |
-|               | 16       | 8    | mixed                   | Segment format version (`uint16`), data type code of RFC 0120 (`uint8`), zero (5 bytes)                                                                                                                                                                                |
+|               | 16       | 8    | mixed                   | Segment format version (`uint16`), data type code of RFC 0120 (`uint8`), unit key (`uint16`, 0 with no unit, 65535 when a repair lost it), zero (3 bytes)                                                                                                              |
 | Commit (3)    | 0        | 8    | `uint32` each           | Slot count `k`, then the samples that each slot gains                                                                                                                                                                                                                  |
 |               | 8        | 8    | `uint64`                | Alignment of the first sample                                                                                                                                                                                                                                          |
 |               | 16       | 16   | `int64` each            | Stamp of the first sample, then stamp of the last sample                                                                                                                                                                                                               |
@@ -746,7 +746,7 @@ file depend on the state alone. A count is the index of the next record minus it
 | 3 Kills (head)    | 24          | Key and flags (4 each; bit 0: every segment of the key), segment identity (8), generation (8). A dead mark for parts of that generation or older that is not yet in a bitmap                                                                                                       |
 | 4 Channels (head) | 32          | Key, index of its first segment record, oldest and newest part that hold or can hold the key (indexes in section 1, read by history lookups) (4 each); size of the samples of the key in parts, and a stamp that none of its samples in parts comes after, 0 with no part (8 each) |
 | 4 Channels (part) | 8           | Key, index of its first segment record (4 each)                                                                                                                                                                                                                                    |
-| 5 Segments        | 32          | Identity (8); clock key, length, `tail_crc`, index of its first pointer record (4 each); format version (2); type code (1); flags (1; bit 0 sealed, bit 1 has a check file, bit 2 kept); old file number `N` of a version 0 segment (2); zero (2)                                  |
+| 5 Segments        | 32          | Identity (8); clock key, length, `tail_crc`, index of its first pointer record (4 each); format version (2); type code (1); flags (1; bit 0 sealed, bit 1 has a check file, bit 2 kept); old file number `N` of a version 0 segment (2); unit key (2)                              |
 | 6 Pointers        | 36          | First stamp, last stamp, alignment (8 each); stream offset, byte length, samples (4 each)                                                                                                                                                                                          |
 | 7                 | -           | Not used, so sections 8 and 9 keep their numbers                                                                                                                                                                                                                                   |
 | 8 Clocks          | 4           | The distinct clock keys that data segments in the file name, in rising order. `Delete`, `Keys`, and the delete guard read it                                                                                                                                                       |
@@ -1326,56 +1326,56 @@ it on a failing log (§4.2), so the first write takes over only durable commits.
   before the claims move leaves the keys on their clock, starts their counts again, and
   sends the error to the error handler.
 - **Segments**: An open segment belongs to one writer, its holder (§5.4, invariant 6).
-  At open, a later session with the same key, type, and clock key takes it over only
-  after the commits of the earlier writer are durable, and only when the writer's start
-  is after the segment's last stamp, so stamps still rise within it. If not, as for a
-  backfill into a gap of an index group, the key starts a new segment on that clock. A
-  write can still come before that last stamp: a first write can lie before the writer's
-  start, a gained key can hold later samples, and a writer can end a stretch and go back
-  in time. Such a write seals the segment and starts a new one, since the repair relies
-  on stamps that rise (§5.5). At a handoff, the gainer takes the segment over at once,
-  with the loser's records of the clock that are not yet queued (§4.2). Crash tests
-  cover it: two open writers, a handoff, the gainer's sync first, then a restart; and a
-  handoff while the loser's `Sync` waits on its segment syncs, once with the gainer's
-  sync first and once with the loser's segment sync failed after the gainer's sync of
-  the same segment passed; and a pause move of keys with old stamps, then a switch
-  before the writer's next `Sync`. A takeover appends at the committed length, and a
-  takeover of a segment at a §5.1 limit seals it and starts the next segment instead, in
-  its spare when it has one. It judges the time limit by the span from the segment's
-  first stamp to the writer's start, as the spare step does, so a live session after a
-  quiet week seals at open and a backfill session goes on; the switch keeps its own test
-  for unheld segments. A spec makes 1,000 `client.write` calls of old, contiguous chunks
-  and finds one segment per key. It first checks the tail through the same helper as the
-  open check (§5.5 step 9), and for a variable type rebuilds the sample cursor from the
-  file. A tail that fails its check takes the path of the open check (§5.5 step 9): a
-  short file gets the same Tombstones on every key that the clock times, a failed
-  checksum alone cuts nothing, then a Seal, and an error to the error handler (§7). A
-  cut that reaches the stamps of samples that the taking writer committed refuses the
-  takeover with a validation error instead, since the cut would drop those samples. The
-  key then starts a new segment. At a handoff the gainer takes the loser's running CRC
-  and sample cursor from memory instead and checks nothing, so a handoff does no file
-  I/O on the frame path. Two writers on one key at once have two open segments. A
-  background step makes and opens one spare file for each held segment past three
-  quarters of a §5.1 limit, by its pointers, its sample bytes, or the span of its
-  stamps, and a roll at that limit, or a takeover at it, takes it for the next segment.
-  A spare belongs to its segment, not to a session: a close keeps the spare of each
-  segment that stays open, and the next takeover inherits it. A segment that §5.4 step 4
-  seals keeps its spare for its key's next segment, and the writer's close removes such
-  a spare that no segment took. Else only a seal, the roll or takeover that takes it, or
-  the orphan pass removes a spare, so each segment makes at most one spare. A spare's
-  handle closes with its holder's `Close` and opens again when its roll takes it, as the
-  writer's own handle, outside the budget. A spare takes its identity when the step
-  makes it, since a file name is its identity and no file is renamed. A segment that its
-  holder no longer writes, such as a left segment of a pause move or a kept segment of a
-  cross-clock loser, gets no spare. So a call of a `client.write` loop makes and removes
-  no file. A roll with no spare, such as a burst that crosses the last quarter before
-  the step runs, makes its file in the write. A writer makes at open the files of its
-  new clocks and of each key new to a clock. For a key that another writer holds, the
-  open takes over the key's newest open segment on the writer's clock that no writer
-  holds, with the checks of a takeover, and makes a file only when there is none. So
-  handoffs onto a clock continue one open segment per key until a §5.1 limit, and a move
-  back to the loser continues the segment that it kept. The orphan pass (§5.5 step 10)
-  removes a spare that a crash leaves.
+  At open, a later session with the same key, type, unit, and clock key takes it over
+  only after the commits of the earlier writer are durable, and only when the writer's
+  start is after the segment's last stamp, so stamps still rise within it. If not, as
+  for a backfill into a gap of an index group, the key starts a new segment on that
+  clock. A write can still come before that last stamp: a first write can lie before the
+  writer's start, a gained key can hold later samples, and a writer can end a stretch
+  and go back in time. Such a write seals the segment and starts a new one, since the
+  repair relies on stamps that rise (§5.5). At a handoff, the gainer takes the segment
+  over at once, with the loser's records of the clock that are not yet queued (§4.2).
+  Crash tests cover it: two open writers, a handoff, the gainer's sync first, then a
+  restart; and a handoff while the loser's `Sync` waits on its segment syncs, once with
+  the gainer's sync first and once with the loser's segment sync failed after the
+  gainer's sync of the same segment passed; and a pause move of keys with old stamps,
+  then a switch before the writer's next `Sync`. A takeover appends at the committed
+  length, and a takeover of a segment at a §5.1 limit seals it and starts the next
+  segment instead, in its spare when it has one. It judges the time limit by the span
+  from the segment's first stamp to the writer's start, as the spare step does, so a
+  live session after a quiet week seals at open and a backfill session goes on; the
+  switch keeps its own test for unheld segments. A spec makes 1,000 `client.write` calls
+  of old, contiguous chunks and finds one segment per key. It first checks the tail
+  through the same helper as the open check (§5.5 step 9), and for a variable type
+  rebuilds the sample cursor from the file. A tail that fails its check takes the path
+  of the open check (§5.5 step 9): a short file gets the same Tombstones on every key
+  that the clock times, a failed checksum alone cuts nothing, then a Seal, and an error
+  to the error handler (§7). A cut that reaches the stamps of samples that the taking
+  writer committed refuses the takeover with a validation error instead, since the cut
+  would drop those samples. The key then starts a new segment. At a handoff the gainer
+  takes the loser's running CRC and sample cursor from memory instead and checks
+  nothing, so a handoff does no file I/O on the frame path. Two writers on one key at
+  once have two open segments. A background step makes and opens one spare file for each
+  held segment past three quarters of a §5.1 limit, by its pointers, its sample bytes,
+  or the span of its stamps, and a roll at that limit, or a takeover at it, takes it for
+  the next segment. A spare belongs to its segment, not to a session: a close keeps the
+  spare of each segment that stays open, and the next takeover inherits it. A segment
+  that §5.4 step 4 seals keeps its spare for its key's next segment, and the writer's
+  close removes such a spare that no segment took. Else only a seal, the roll or
+  takeover that takes it, or the orphan pass removes a spare, so each segment makes at
+  most one spare. A spare's handle closes with its holder's `Close` and opens again when
+  its roll takes it, as the writer's own handle, outside the budget. A spare takes its
+  identity when the step makes it, since a file name is its identity and no file is
+  renamed. A segment that its holder no longer writes, such as a left segment of a pause
+  move or a kept segment of a cross-clock loser, gets no spare. So a call of a
+  `client.write` loop makes and removes no file. A roll with no spare, such as a burst
+  that crosses the last quarter before the step runs, makes its file in the write. A
+  writer makes at open the files of its new clocks and of each key new to a clock. For a
+  key that another writer holds, the open takes over the key's newest open segment on
+  the writer's clock that no writer holds, with the checks of a takeover, and makes a
+  file only when there is none. So handoffs onto a clock continue one open segment per
+  key until a §5.1 limit, and a move back to the loser continues the segment that it
+  kept. The orphan pass (§5.5 step 10) removes a spare that a crash leaves.
 - **At open**: Cesium refuses a writer whose start lies in stored data of one of its
   keys, a `Bounded` claim that starts inside another claim, and a group whose key of
   stored stamps times itself, naming that key, so no data takes a self-timed key as its
@@ -1510,13 +1510,13 @@ the damage; as RocksDB `RepairDB` does, it rebuilds what the files allow; as SQL
 `.recover` does, it lists what it cannot save. Fault 5b means that valid frames follow
 the bad one, so repair loses only the records of the bad frame.
 
-| A pointer needs  | Repair finds it in                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Key, clock, type | The Create record or the segment record of a head or part. With neither: the key from the directory name, and the one type code and clock key under which its full blocks pass, or, with no full block, its bytes pass the tail checksum of the first later Commit or Seal that names it, tried over every type code and over the candidate clocks: those of the key's own segments, the key of each orphan, and the clock of the first valid Commit after the damage that names the segment. For a data Commit against stored stamps, that is the clock whose pointers hold its alignment. A data segment also tries the index in its key's channel file, until Phase 8 removes that file. A 32-bit check passes a wrong guess with chance 2^-32, and because CRC32C is linear each other type code has exactly one clock key that passes every block, so the narrow list keeps such keys out, and two passing candidates place nothing |
-| Segment, version | The file name, and the place check: a block passes only with its segment identity, offset, and format version                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| Alignment        | The Commit record. A rebuilt extent that no record names takes a fresh alignment number, so it reads as its own stretch and never joins another by mistake                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| Time range       | The Commit record, or the stamps of the clock segment, read from checked blocks                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| Committed length | The Commit record. A rebuilt extent ends at the last full block that passes its check in the clock segment and in every data segment of the clock write                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| A pointer needs  | Repair finds it in                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Key, clock, type | The Create record or the segment record of a head or part. With neither: the key from the directory name, and the one type code and clock key under which its full blocks pass, or, with no full block, its bytes pass the tail checksum of the first later Commit or Seal that names it, tried over every type code and over the candidate clocks: those of the key's own segments, the key of each orphan, and the clock of the first valid Commit after the damage that names the segment. For a data Commit against stored stamps, that is the clock whose pointers hold its alignment. A data segment also tries the index in its key's channel file, until Phase 8 removes that file. A 32-bit check passes a wrong guess with chance 2^-32, and because CRC32C is linear each other type code has exactly one clock key that passes every block, so the narrow list keeps such keys out, and two passing candidates place nothing. No checksum holds the unit: for a data segment, repair takes it from the Create of a later copy, else it writes 65535, and a clock segment keeps 0 |
+| Segment, version | The file name, and the place check: a block passes only with its segment identity, offset, and format version                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Alignment        | The Commit record. A rebuilt extent that no record names takes a fresh alignment number, so it reads as its own stretch and never joins another by mistake                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Time range       | The Commit record, or the stamps of the clock segment, read from checked blocks                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Committed length | The Commit record. A rebuilt extent ends at the last full block that passes its check in the clock segment and in every data segment of the clock write                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 
 Repair sets a segment aside in one way only, and each step below that sets a segment
 aside means this. The segment leaves the state, and the list names its file, with the

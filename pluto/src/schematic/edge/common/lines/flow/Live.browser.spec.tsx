@@ -34,7 +34,6 @@ import { render } from "vitest-browser-react";
 import { CSS } from "@/css";
 import { Edge } from "@/schematic/edge";
 import { Flow } from "@/schematic/flow";
-import { Node } from "@/schematic/node";
 import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { Problem } from "@/vis/problem";
@@ -108,11 +107,7 @@ const line = (e: schematic.Edge, x = 0, length = 180): Edge.Lines.Line => {
 const Reported = (): ReactElement[] =>
   [...Problem.useReports()].map(([key, report]) => (
     <div key={key} data-testid={`${key} report`}>
-      {report.deleted ? (
-        "Deleted"
-      ) : (
-        <Node.Indicator.Badges {...Node.Indicator.badgesOf(report)} />
-      )}
+      {report.deleted ? "Deleted" : <Problem.Badges {...Problem.badgesOf(report)} />}
     </div>
   ));
 
@@ -172,7 +167,7 @@ describe("Live lines", () => {
             text: "LOX",
             at: { x: 290, y: 10 },
             angle: 0,
-            size: 12,
+            look: { size: 12, weight: 400 },
             along: 0.5,
             below: false,
             index: -1,

@@ -31,6 +31,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
+	taskversions "github.com/synnaxlabs/synnax/pkg/service/task/versions"
 	xconfig "github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/content"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -68,8 +69,9 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL]
 	Legacy *legacydevice.Service
-	// Channel reads the channels of read configs and of the read bindings that open
-	// moves from Legacy, to find which entry gives the time of a task.
+	// Channel reads the channels of configs and of the read bindings that open moves
+	// from Legacy, to find the data types of the slots and which entry gives the time
+	// of a task.
 	//
 	// [REQUIRED]
 	Channel *channel.Service
@@ -195,6 +197,7 @@ func writeServiceConfig(
 		DB:              cfg.DB,
 		References:      writeConfigReferences(),
 		Points:          writePoints,
+		Slots:           writeSlots(cfg.Channel),
 		Instrumentation: cfg.Instrumentation,
 		Type:            "opc_write",
 		Migrations: []gorp.Migration{
@@ -206,6 +209,11 @@ func writeServiceConfig(
 		SetEntryKey:   (*WriteConfig).SetKey,
 		PatchEntry:    (*WriteConfig).Patch,
 		HashEntry:     (*WriteConfig).HashContent,
+		ImportEntry: taskversions.ImportReplaced(
+			cfg.Status, cfg.Instrumentation,
+			func(c *WriteConfig) []taskversions.Output { return outputsOf(c.Channels) },
+			func(c *WriteConfig, i int) { c.Channels[i].Disabled = true },
+		),
 	}
 }
 
@@ -217,6 +225,7 @@ func readServiceConfig(
 		DB:              cfg.DB,
 		References:      readConfigReferences(),
 		Points:          readPoints,
+		Slots:           readSlots(cfg.Channel),
 		Instrumentation: cfg.Instrumentation,
 		Type:            "opc_read",
 		Rates:           readRates,
@@ -264,8 +273,21 @@ func readServiceConfig(
 				return nil
 			}
 			warning, ok, err := importTimes(ctx, tx, name, c)
-			if err != nil || !ok {
+			if err != nil {
 				return err
+			}
+			held, err := heldTypes(ctx, tx, cfg.Channel, c)
+			if err != nil {
+				return err
+			}
+			f := nodeFiller{held: held}
+			for i, ch := range c.Channels {
+				if ch.DataType != nil && f.clearType(ch.DataType, ch.Channel) {
+					c.Channels[i].DataType = nil
+				}
+			}
+			if !ok {
+				return nil
 			}
 			return opts.Report(ctx, tx, cfg.Status, cfg.Instrumentation, warning)
 		},
