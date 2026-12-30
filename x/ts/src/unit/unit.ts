@@ -127,8 +127,8 @@ export class Conversion {
   }
 
   /**
-   * @returns the conversion from one unit to another, by the texts that name them. It is
-   * undefined when either names no unit that Synnax knows, and when the two measure
+   * @returns the conversion from one unit to another, by the texts that name them. It
+   * is undefined when either names no unit that Synnax knows, and when the two measure
    * different things, such as psi and psig.
    */
   static between(from: string, to: string): Conversion | undefined {
