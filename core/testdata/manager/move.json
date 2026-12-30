@@ -1,0 +1,10 @@
+{
+  "from": "/Library/Application Support/synnax-core/data",
+  "to": "/Volumes/Data/Synnax Core",
+  "phase": "copying",
+  "copied": 12000000000,
+  "total": 48000000000,
+  "process": 512,
+  "started": "1766500000123000000",
+  "updated": "1766500360000000000"
+}

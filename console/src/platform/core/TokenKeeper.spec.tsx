@@ -119,9 +119,9 @@ describe("Core.TokenKeeper", () => {
     const { user: u } = await createTestUser(admin, {
       role: role.key,
       username,
-      password: "pass",
+      password: "synnax-password",
     });
-    const core = createCore("Local", { username, password: "pass" });
+    const core = createCore("Local", { username, password: "synnax-password" });
     const first = await renderKeeper(core);
     await waitFor(() => expect(sessionStorage).toHaveLength(1));
     first.unmount();
@@ -314,8 +314,13 @@ describe("Core.TokenKeeper", () => {
     const username = `keeper-${id.create()}`;
     const admin = createTestClient();
     const { key: role } = await createEmptyRole(admin);
-    await createTestUser(admin, { role, username, password: "old", name: "Keeper" });
-    const core = createCore("Local", { username, password: "old" });
+    await createTestUser(admin, {
+      role,
+      username,
+      password: "the-old-password",
+      name: "Keeper",
+    });
+    const core = createCore("Local", { username, password: "the-old-password" });
     const grabbed: { client?: Client | null } = {};
     const Grab = (): null => {
       grabbed.client = Synnax.use();
@@ -335,8 +340,8 @@ describe("Core.TokenKeeper", () => {
     await waitFor(() => expect(calls).toHaveLength(1));
     await act(async () => {
       await grabbed.client?.auth.passwords.set({
-        password: "new",
-        currentPassword: "old",
+        password: "the-new-password",
+        currentPassword: "the-old-password",
       });
     });
     await waitFor(() => expect(calls).toHaveLength(2));
@@ -588,9 +593,9 @@ describe("Core.TokenKeeper", () => {
       const { user: u } = await createTestUser(admin, {
         role,
         username,
-        password: "old",
+        password: "the-old-password",
       });
-      const opener = createTestClient({ username, password: "old" });
+      const opener = createTestClient({ username, password: "the-old-password" });
       await opener.auth.sessions.retrieve();
       const core = createCore("Local", { username, password: "" });
       const token = opener.auth.token;
@@ -620,7 +625,10 @@ describe("Core.TokenKeeper", () => {
 
     // window A sets its own password, which ends the session both windows resumed
     const setPassword = async (a: Client, b: Client): Promise<string> => {
-      await a.auth.passwords.set({ password: "new", currentPassword: "old" });
+      await a.auth.passwords.set({
+        password: "the-new-password",
+        currentPassword: "the-old-password",
+      });
       const fresh = a.auth.token;
       if (fresh == null) throw new Error("no new session");
       // window B's next request finds its session ended
@@ -643,7 +651,10 @@ describe("Core.TokenKeeper", () => {
       const { a, b, windows, keychain, race, core, clients, token } =
         await openWindows();
       race.armed = true;
-      await a.auth.passwords.set({ password: "new", currentPassword: "old" });
+      await a.auth.passwords.set({
+        password: "the-new-password",
+        currentPassword: "the-old-password",
+      });
       const fresh = a.auth.token;
       // window B's next request finds its session ended and reads the keychain
       b.auth.sessions.retrieve().catch(() => undefined);
@@ -661,7 +672,10 @@ describe("Core.TokenKeeper", () => {
       const { a, b, windows, keychain, race, core, clients, token } =
         await openWindows();
       race.armed = true;
-      await a.auth.passwords.set({ password: "new", currentPassword: "old" });
+      await a.auth.passwords.set({
+        password: "the-new-password",
+        currentPassword: "the-old-password",
+      });
       const fresh = a.auth.token;
       b.auth.sessions.retrieve().catch(() => undefined);
       await Promise.all([race.read.promise, race.write.promise]);

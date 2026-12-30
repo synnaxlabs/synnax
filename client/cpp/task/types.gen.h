@@ -27,6 +27,7 @@
 #include "x/cpp/filter/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/rate.h"
 #include "x/cpp/telem/timestamp.h"
 #include "x/cpp/uuid/uuid.h"
@@ -39,6 +40,7 @@ class RetrieveResponse;
 }
 
 namespace service::task::pb {
+class ChannelSlot;
 class Command;
 class StatusDetails;
 class Tare;
@@ -49,6 +51,7 @@ class Where;
 namespace synnax::task {
 
 struct Tare;
+struct ChannelSlot;
 struct KeyedConfig;
 struct Where;
 struct Command;
@@ -113,6 +116,29 @@ struct Tare {
     to_proto() const;
     static std::pair<Tare, x::errors::Error>
     from_proto(const ::service::task::pb::Tare &pb);
+};
+
+/// @brief ChannelSlot is a place in the config of a task that holds the key of a
+/// channel.
+struct ChannelSlot {
+    /// @brief path is the path of the slot in the task, in the form of the path of a
+    /// set action: a segment into a list names the key of the entry. The path of a
+    /// validation error names the position of the entry instead.
+    std::vector<std::string> path;
+    /// @brief name is the name of the channel that the next deploy creates for the
+    /// slot. Empty when the slot keeps its channel, or when the task skips it.
+    std::string name = "";
+    /// @brief data_types are the data types that a channel of the slot may have.
+    std::vector<::x::telem::DataType> data_types;
+
+    static ChannelSlot parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::task::pb::ChannelSlot;
+    [[nodiscard]] std::pair<::service::task::pb::ChannelSlot, x::errors::Error>
+    to_proto() const;
+    static std::pair<ChannelSlot, x::errors::Error>
+    from_proto(const ::service::task::pb::ChannelSlot &pb);
 };
 
 /// @brief KeyedConfig is the base for every stored task configuration record.

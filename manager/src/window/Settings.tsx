@@ -16,6 +16,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
+import { Size } from "@synnaxlabs/x";
 import { type PropsWithChildren, type ReactElement, useState } from "react";
 
 import { Change } from "@/change";
@@ -24,12 +25,11 @@ import { CSS } from "@/css";
 import { Native } from "@/native";
 import { Card, Message } from "@/window/Card";
 import { ErrorText } from "@/window/ErrorText";
-import { Field, Note, Section } from "@/window/Field";
-import { Network, type NetworkProps } from "@/window/Network";
+import { Field, type FormProps, Note, Section } from "@/window/Field";
+import { Network } from "@/window/Network";
 import { Prompt } from "@/window/Prompt";
 
-const MEGABYTES = 1000;
-// The Core takes a whole number of megabytes in 32 bits.
+// In gigabytes. The Core takes a whole number of megabytes in 32 bits.
 const RESERVES = { lower: 0, upper: 4294967 };
 
 /** @returns whether the Core would stop saving at once with the new reserve. */
@@ -41,7 +41,7 @@ const isReserveTooLarge = (
   state?.disk != null &&
   diskReserve >= state.disk.free.megabytes;
 
-const Reserve = ({ used, value, onChange }: NetworkProps): ReactElement | null => {
+const Reserve = ({ used, value, onChange }: FormProps): ReactElement | null => {
   const core = Native.useCore();
   const { diskReserve } = value;
   if (diskReserve == null) return null;
@@ -63,8 +63,10 @@ const Reserve = ({ used, value, onChange }: NetworkProps): ReactElement | null =
       <Input.Numeric
         aria-label="Free space to keep"
         className={CSS.BE("settings", "number")}
-        value={diskReserve / MEGABYTES}
-        onChange={(size) => onChange({ diskReserve: Math.round(size * MEGABYTES) })}
+        value={Size.megabytes(diskReserve).gigabytes}
+        onChange={(size) =>
+          onChange({ diskReserve: Math.round(Size.gigabytes(size).megabytes) })
+        }
         bounds={RESERVES}
         showDragHandle={false}
         unit="GB"
@@ -93,16 +95,47 @@ const Check = ({ value = false, onChange, ...rest }: CheckProps): ReactElement =
   </Field>
 );
 
-const Form = (props: NetworkProps): ReactElement => {
+interface FolderProps {
+  /** The path of the folder with the data of the Core. */
+  data: string;
+}
+
+/** Where the data is. The save leaves it out, because a move is a change of its own. */
+const Folder = ({ data }: FolderProps): ReactElement => {
+  const { chooseFolder } = Native.useBridge();
+  const core = Native.useCore();
+  const { move, request } = core;
+  let note: ReactElement | undefined;
+  if (move != null && Core.isMoving(core))
+    note = (
+      <Change.Progress
+        className={CSS.BE("settings", "note")}
+        {...Core.measureMove(move)}
+      />
+    );
+  else if (request?.change.type === "move")
+    note = <Change.Failure center={false} className={CSS.BE("settings", "note")} />;
+  return (
+    <Field label="Folder" description={data} note={note}>
+      <Button.Button
+        disabled={Core.isWaiting(core) || !Core.isSettled(core)}
+        onClick={chooseFolder}
+      >
+        Move…
+      </Button.Button>
+    </Field>
+  );
+};
+
+const Form = ({ data, ...props }: FormProps & FolderProps): ReactElement => {
   const { value, onChange } = props;
   return (
     <>
       <Network {...props} />
-      {value.diskReserve != null && (
-        <Section title="Data">
-          <Reserve {...props} />
-        </Section>
-      )}
+      <Section title="Data">
+        <Folder data={data} />
+        <Reserve {...props} />
+      </Section>
       <Section title="General">
         <Check
           label="Built-in Driver"
@@ -202,6 +235,12 @@ interface SummaryProps {
 const Summary = ({ changes, saving }: SummaryProps): ReactElement => {
   const core = Native.useCore();
   const { variant, title } = Core.describe(core);
+  if (Core.isMoving(core))
+    return (
+      <Text.Text level="small" status="warning" overflow="wrap">
+        Save once the data has moved.
+      </Text.Text>
+    );
   if (variant === "loading")
     return <Status.Summary level="small" variant={variant} message={title} />;
   if (saving)
@@ -241,9 +280,10 @@ export const Settings = ({ edits, onEdit, close }: SettingsProps): ReactElement 
   // A Core that restarts has no state for a moment. The page then keeps the last one.
   const [last, setLast] = useState(core.state);
   if (core.state != null && core.state !== last) setLast(core.state);
-  const used = Core.readSettings(core.state ?? last);
+  const state = core.state ?? last;
+  const used = Core.readSettings(state);
   const [confirming, setConfirming] = useState(false);
-  if (used == null)
+  if (state == null || used == null)
     return (
       <Page close={close}>
         <Unreadable />
@@ -287,11 +327,13 @@ export const Settings = ({ edits, onEdit, close }: SettingsProps): ReactElement 
     !changed ||
     isReserveTooLarge(changes, core) ||
     Core.describe(core).variant === "loading" ||
+    Core.isMoving(core) ||
     (restarts && core.condition === "held");
   return (
     <Page close={close}>
       <div className={CSS.BE("settings", "page")}>
         <Form
+          data={state.data}
           used={used}
           value={{ ...used, ...changes }}
           onChange={(next) => onEdit({ ...changes, ...next })}

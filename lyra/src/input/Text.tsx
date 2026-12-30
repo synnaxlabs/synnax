@@ -64,7 +64,7 @@ export interface TextProps
  * focused. With `autoFocus`, the input selects them when it mounts.
  * @param props.centerPlaceholder - Whether the placeholder should be centered.
  * @param props.resetOnBlurIfEmpty - Whether the input should reset to its previous
- * value if blurred while empty.
+ * value if blurred while it is empty or holds only spaces.
  * @param props.onlyChangeOnBlur - If true, the input calls `onChange` only when the
  * user blurs it or presses 'Enter', and only when the text differs from `value`. In an
  * area, 'Enter' adds a line, and Mod+Enter commits. Esc discards the typed text.
@@ -141,7 +141,7 @@ export const Text = ({
     focusedRef.current = false;
     let committed: string | null = null;
     // Only the user's edit commits, so a change from elsewhere while focused stays.
-    if (resetOnBlurIfEmpty && e.target.value === "")
+    if (resetOnBlurIfEmpty && e.target.value.trim() === "")
       committed = onlyChangeOnBlur ? null : cachedFocusRef.current;
     else if (
       onlyChangeOnBlur &&
