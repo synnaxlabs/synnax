@@ -317,7 +317,10 @@ the old unit.
 unit. When the expression has a unit of its own, such as psi from its inputs, the result
 converts to the one of the output, and a unit that does not convert is an error. Synnax
 works the data out at each read, so all of it is in the current unit, and each
-automation of the output keeps the old one (§3.5).
+automation of the output keeps the old one (§3.5). The first unit of an output converts
+nothing: it says what the results already are, so the calculation gets 65535 for its
+output, as an automation does for a channel that it writes (§3.8). A calculation made
+for a channel that has a unit converts to it.
 
 **A first unit** on a channel with none converts nothing. The old data stays unlabeled,
 and the channel page offers to label it. It makes the plan of §3.5 too, which lists each

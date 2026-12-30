@@ -116,7 +116,9 @@ var _ = Describe("Compile", func() {
 	DescribeTable("Should give the result in the unit of the output channel",
 		func(
 			ctx SpecContext,
-			expression, unit, expected string,
+			expression, unit string,
+			ignored bool,
+			expected string,
 			dt telem.DataType,
 			ops ...calculation.Operation,
 		) {
@@ -134,22 +136,18 @@ var _ = Describe("Compile", func() {
 			}))
 			calc.DataType = dt
 			if unit != "" {
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					_, err := channelSvc.NewWriter(tx).Apply(
-						ctx,
-						calc.Key(),
-						channel.NewLabelUnitAction(
-							channel.LabelUnitPayload{Unit: unit},
-						),
-					)
-					return err
-				})).To(Succeed())
 				calc.Units = map[channel.UnitKey]string{0: unit}
+			}
+			record := MustSucceed(creator.CalculationOf(ctx, calc.Key()))
+			if ignored {
+				record.Units = []channel.UnitUse{
+					{Channel: calc.Key(), Unit: channel.UnitKey(telem.UnknownUnit)},
+				}
 			}
 			mod := MustSucceed(compiler.Compile(ctx, db, compiler.Config{
 				ChannelService: channelSvc,
 				Channel:        calc,
-				Calculation:    MustSucceed(creator.CalculationOf(ctx, calc.Key())),
+				Calculation:    record,
 			}))
 			result := mod.Functions[0].Outputs[0].Type
 			if expected == "" {
@@ -158,12 +156,15 @@ var _ = Describe("Compile", func() {
 				Expect(result.Unit).To(HaveValue(HaveField("Name", expected)))
 			}
 		},
-		Entry("a unit that converts", "return %s", "bar", "bar", telem.Float32T),
-		Entry("an output with no unit", "return %s", "", "psi", telem.Float32T),
+		Entry("a unit that converts", "return %s", "bar", false, "bar", telem.Float32T),
+		Entry("a unit that the calculation ignores",
+			"return %s", "bar", true, "psi", telem.Float32T),
+		Entry("an output with no unit",
+			"return %s", "", false, "psi", telem.Float32T),
 		Entry("an expression with no unit",
-			"return %s / %s", "bar", "", telem.Float32T),
+			"return %s / %s", "bar", false, "", telem.Float32T),
 		Entry("a derivative, whose unit is not the one of the expression",
-			"return %s", "psi/s", "psi", telem.Float64T,
+			"return %s", "psi/s", false, "psi", telem.Float64T,
 			calculation.Operation{Variant: calculation.DerivativeOperation{}}),
 	)
 

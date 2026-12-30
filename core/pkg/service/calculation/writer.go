@@ -416,7 +416,7 @@ func (w Writer) compileAnalyzed(
 		return err
 	}
 	c.Reads = result.Deps
-	c.Units = channel.KeepUnits(c.Units, c.Reads)
+	c.Units = channel.KeepUnits(c.Units, channelsOf(*c))
 	return nil
 }
 

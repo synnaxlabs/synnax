@@ -330,34 +330,81 @@ var _ = Describe("Output", func() {
 	})
 
 	Describe("Units", func() {
+		// label gives ch the unit, and tells the calculations as the Core does.
 		label := func(ctx context.Context, ch channel.Channel, unit string) {
 			GinkgoHelper()
 			commit(ctx, func(tx gorp.Tx) error {
-				_, err := svcs.Channel.NewWriter(tx).Apply(
+				var stored channel.Channel
+				if err := svcs.Channel.NewRetrieve().
+					Where(channel.MatchKeys(ch.Key())).
+					Entry(&stored).
+					Exec(ctx, tx); err != nil {
+					return err
+				}
+				if _, err := svcs.Channel.NewWriter(tx).Apply(
 					ctx,
 					ch.Key(),
 					channel.NewLabelUnitAction(channel.LabelUnitPayload{Unit: unit}),
+				); err != nil {
+					return err
+				}
+				return svcs.Calculation.AdoptUnits(
+					ctx,
+					tx,
+					map[channel.Key]channel.UnitLabel{
+						ch.Key(): {Old: stored.Units[0], New: unit},
+					},
+					nil,
 				)
-				return err
 			})
+		}
+
+		// inPSI returns a channel in psi that a calculation of input writes.
+		inPSI := func(ctx context.Context, input channel.Channel) channel.Channel {
+			GinkgoHelper()
+			output := virtual(ctx, telem.Float32T)
+			label(ctx, output, "psi")
+			save(ctx, output, "return %s", input)
+			return output
 		}
 
 		It("Should give the result in the unit of the output", func(ctx SpecContext) {
 			input := virtual(ctx, telem.Float32T)
-			label(ctx, input, "psi")
-			output := calculate(ctx, "return %s", input)
-			label(ctx, output, "kPa")
+			label(ctx, input, "kPa")
+			output := inPSI(ctx, input)
 			openRequest(ctx, live, output)
 			w := openSource(ctx, []channel.Channel{input})
 			out := openStream(output)
-			w.writeOnce(input, floats(0, 100))
-			out.expect(output, floats(0, 689.4757))
+			w.writeOnce(input, floats(0, 689.4757))
+			out.expect(output, floats(0, 100))
 		})
 
-		It("Should follow a label of the output while it runs", func(ctx SpecContext) {
+		It("Should keep the result when the output gets its first unit", func(
+			ctx SpecContext,
+		) {
 			input := virtual(ctx, telem.Float32T)
 			label(ctx, input, "psi")
-			output := calculate(ctx, "return %s", input)
+			output := calculate(ctx, "return %s * 6.895", input)
+			reader := calculate(ctx, "return %s + 1.0", output)
+			openRequest(ctx, live, output, reader)
+			w := openSource(ctx, []channel.Channel{input})
+			out, read := openStream(output), openStream(reader)
+			w.writeOnce(input, floats(100))
+			out.expect(output, floats(689.5))
+			read.expect(reader, floats(690.5))
+			label(ctx, output, "kPa")
+			settle(ctx)
+			w.writeOnce(input, floats(100))
+			out.expect(output, floats(689.5))
+			read.expect(reader, floats(690.5))
+		})
+
+		It("Should follow a corrected unit of the output while it runs", func(
+			ctx SpecContext,
+		) {
+			input := virtual(ctx, telem.Float32T)
+			label(ctx, input, "psi")
+			output := inPSI(ctx, input)
 			openRequest(ctx, live, output)
 			w := openSource(ctx, []channel.Channel{input})
 			out := openStream(output)

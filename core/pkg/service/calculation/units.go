@@ -19,10 +19,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 )
 
-// AdoptUnits makes each calculation that reads a channel of labels which gets its first
-// unit ignore that unit. The expression has numbers from before the unit, so a unit in
-// it, such as 50psi beside a channel in bar, would change its results. A calculation
-// whose output keep accepts does not change, and nil keep accepts none.
+// AdoptUnits makes each calculation that uses a channel of labels which gets its first
+// unit ignore that unit, so its results do not change. The expression has numbers from
+// before the unit, such as 50psi beside a channel in bar, and the unit of an output
+// says
+// what its samples are already in. A calculation that keep accepts does not change, and
+// nil keep accepts none.
 func (s *Service) AdoptUnits(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -33,9 +35,10 @@ func (s *Service) AdoptUnits(
 	if len(first) == 0 {
 		return nil
 	}
+	keys := slices.Collect(maps.Keys(first))
 	var calcs []Calculation
 	if err := s.NewRetrieve().
-		Where(MatchReads(slices.Collect(maps.Keys(first))...)).
+		Where(Or(MatchReads(keys...), MatchOutputs(keys...))).
 		Entries(&calcs).
 		Exec(ctx, tx); err != nil {
 		return err
@@ -46,7 +49,7 @@ func (s *Service) AdoptUnits(
 			keep(gorp.NewTarget(string(resource.TypeCalculation), c.Key)) {
 			continue
 		}
-		units := channel.IgnoreUnits(c.Units, c.Reads, first)
+		units := channel.IgnoreUnits(c.Units, channelsOf(c), first)
 		if len(units) == len(c.Units) {
 			continue
 		}
@@ -55,6 +58,11 @@ func (s *Service) AdoptUnits(
 		}
 	}
 	return nil
+}
+
+// channelsOf returns the channels that c reads and the one that it writes.
+func channelsOf(c Calculation) []channel.Key {
+	return append(slices.Clone(c.Reads), c.Output)
 }
 
 // setUnits stores units as the units of the calculation with key, and broadcasts a set

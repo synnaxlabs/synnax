@@ -833,6 +833,23 @@ var _ = Describe("Writer", func() {
 				To(MatchError(ContainSubstring("incompatible dimensions")))
 		})
 
+		It("Should keep the results of a calculation whose output gets its first unit",
+			func(ctx SpecContext) {
+				label(ctx, in, "", "K", nil)
+				c := MustSucceed(output(ctx, "calc", "return in * 2.0"))
+				var out channel.Channel
+				Expect(channels.NewRetrieve().
+					Where(channel.MatchKeys(c.Output)).
+					Entry(&out).
+					Exec(ctx, node.DB)).To(Succeed())
+				kept := channel.UnitUse{Channel: out.Key(), Unit: ignored}
+				label(ctx, out, "", "bar", nil)
+				Expect(stored(ctx, c.Key).Units).To(ConsistOf(kept))
+				By("Compiling the expression again")
+				Expect(edit(ctx, c.Key, "return in * 3.0")).To(Succeed())
+				Expect(stored(ctx, c.Key).Units).To(ConsistOf(kept))
+			})
+
 		DescribeTable("Should change no calculation",
 			func(ctx SpecContext, old, text string, keep func(gorp.Target) bool) {
 				c := MustSucceed(output(ctx, "calc", "return in * 2.0"))
