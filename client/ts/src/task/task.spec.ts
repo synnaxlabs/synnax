@@ -47,6 +47,7 @@ import {
   createTestClientWithPolicy,
   expectLive,
   holdResponses,
+  readsChannelSlots,
   RECONCILE_RETRY,
   recordResponses,
   requestsTo,
@@ -650,171 +651,308 @@ describe("Task", async () => {
         streamer.close();
       });
 
-      it("should name the channels that the next deploy makes", async () => {
-        const dev = await createDevice();
-        const { key } = await testRack.createTask({
-          name: `task-slots ${id.create()}`,
-          type: "labjack_read",
-          config: { device: dev.key, channels: [analog("a", "AIN0", { raw: {} })] },
-        });
-        const slots = await client.tasks.retrieveChannelSlots(key);
-        expect(slots.map(({ path, name }) => ({ path, name }))).toEqual([
-          {
-            path: ["config", "channels", "a", "channel"],
-            name: `${dev.identifier}_AIN0`,
-          },
-          {
-            path: ["config", "channels", "a", "raw", "channel"],
-            name: `${dev.identifier}_AIN0_raw`,
-          },
-        ]);
-        expect(slots[0].accepts.some((t) => t.equals(DataType.FLOAT32))).toBe(true);
-      });
+      describe("channel slots", () => {
+        const CHANNEL = "config.channels.a.channel";
+        // Longer than the wait for a burst of changes to end.
+        const QUIET = TimeSpan.milliseconds(500);
 
-      it("should give the path of a slot in the form that a dispatch takes", async () => {
-        const dev = await createDevice();
-        const { key } = await testRack.createTask({
-          name: `task-slots-output ${id.create()}`,
-          type: "labjack_write",
-          config: {
-            device: dev.key,
-            channels: [{ type: "analog", key: "a", port: "DAC0" }],
-          },
-        });
-        const slots = await client.tasks.retrieveChannelSlots(key);
-        expect(slots.map(({ path }) => path.at(-1))).toEqual(
-          expect.arrayContaining(["cmdChannel", "stateChannel"]),
-        );
-      });
-
-      it("should return no slots for a config that cannot deploy", async () => {
-        const { key } = await testRack.createTask({
-          name: `task-slots-draft ${id.create()}`,
-          type: "labjack_read",
-          config: { channels: [analog("a", "AIN0")] },
-        });
-        expect(await client.tasks.retrieveChannelSlots(key)).toEqual([]);
-      });
-
-      it("should tell of a change to a record that the config names", async () => {
-        const [dev, other] = [await createDevice(), await createDevice()];
-        const { key } = await testRack.createTask({
-          name: `task-slots-device ${id.create()}`,
-          type: "labjack_read",
-          config: { device: dev.key, channels: [analog("a", "AIN0")] },
-        });
-        const handler = vi.fn();
-        onTestFinished(client.tasks.onConfigRecordChange(key, handler));
-        const rename = async (device: string) =>
-          await client.labjack.devices.dispatch(
-            device,
-            labjack.device.set({ path: ["identifier"], value: id.create() }),
-          );
-        await rename(other.key);
-        expect(handler).not.toHaveBeenCalled();
-        await rename(dev.key);
-        expect(handler).toHaveBeenCalled();
-      });
-
-      describe("the last answer", () => {
-        const PATH = "config.channels.a.channel";
-        const TRANSPORT = "transport";
-        const CACHE = "cache";
-
-        const createRead = async (reader: Synnax) => {
+        const createRead = async (extra: object = {}) => {
           const dev = await createDevice();
           const { key } = await testRack.createTask({
-            name: `task-slots-kept ${id.create()}`,
+            name: `task-slots ${id.create()}`,
             type: "labjack_read",
-            config: { device: dev.key, channels: [analog("a", "AIN0")] },
+            config: { device: dev.key, channels: [analog("a", "AIN0", extra)] },
           });
+          return { key, dev };
+        };
+
+        const setPort = async (key: task.Key, value: string, as = client) =>
+          await as.tasks.dispatch(
+            key,
+            task.set({ path: ["config", "channels", "a", "port"], value }),
+          );
+
+        const setIdentifier = async (device: string, value = id.create()) => {
+          await client.labjack.devices.dispatch(
+            device,
+            labjack.device.set({ path: ["identifier"], value }),
+          );
+          return value;
+        };
+
+        /** @returns the name of the first channel in the last answer about the task. */
+        const heldName = (reader: Synnax, key: task.Key): string | null => {
+          const answer = reader.tasks.channelSlots.watch(key).getCached();
+          return query.isLive(answer) ? (answer?.slots[CHANNEL]?.name ?? null) : null;
+        };
+
+        /** Creates a task, and a client that holds the first answer about its slots. */
+        const createReader = async () => {
+          const reader = createTestClient();
+          await waitForStreamLive(reader.connection);
+          const { key, dev } = await createRead();
           await reader.tasks.retrieve(key);
-          const nameHeld = () =>
-            reader.tasks.channelSlots.get(key)?.slots[PATH]?.name ?? null;
-          return { key, dev, nameHeld };
+          // The stream brings the new device, which counts as a change to it.
+          const identifierHeld = () => {
+            const held = reader.labjack.devices.watch(dev.key).getCached();
+            return query.isLive(held) ? held.identifier : null;
+          };
+          await expect.poll(identifierHeld).toBe(dev.identifier);
+          const { channelSlots } = reader.tasks;
+          const subscribe = (handler = () => {}) => {
+            const stop = channelSlots.watch(key).onChange(handler);
+            onTestFinished(stop);
+            return stop;
+          };
+          const nameHeld = () => heldName(reader, key);
+          return {
+            reader,
+            key,
+            dev,
+            channelSlots,
+            subscribe,
+            nameHeld,
+            identifierHeld,
+          };
         };
 
-        /** Reads the slots of the task. The answer waits for a call of release. */
-        const readHeld = async (reader: Synnax, key: task.Key) => {
-          const { unary } = reader[TRANSPORT];
-          const send = unary.send.bind(unary);
-          const arrived = Promise.withResolvers<void>();
-          const gate = Promise.withResolvers<void>();
-          const spy = vi.spyOn(unary, "send");
-          spy.mockImplementationOnce(async (...args) => {
-            const res = await send(...args);
-            arrived.resolve();
-            await gate.promise;
-            return res;
+        /** Counts the reads of channel slots that reader sends from now on. */
+        const countReads = (reader: Synnax) => {
+          const send = spyOnSend(reader);
+          onTestFinished(() => send.mockRestore());
+          return () =>
+            send.mock.calls.filter(([target, req]) => readsChannelSlots(target, req))
+              .length;
+        };
+
+        it("should name the channels that the next deploy makes", async () => {
+          const { key, dev } = await createRead({ raw: {} });
+          const answer = await client.tasks.channelSlots.retrieve(key);
+          const slots = Object.values(answer?.slots ?? {});
+          expect(slots.map(({ path, name }) => ({ path, name }))).toEqual([
+            {
+              path: ["config", "channels", "a", "channel"],
+              name: `${dev.identifier}_AIN0`,
+            },
+            {
+              path: ["config", "channels", "a", "raw", "channel"],
+              name: `${dev.identifier}_AIN0_raw`,
+            },
+          ]);
+          expect(slots[0].accepts.some((t) => t.equals(DataType.FLOAT32))).toBe(true);
+        });
+
+        it("should give the path of a slot in the form that a dispatch takes", async () => {
+          const dev = await createDevice();
+          const { key } = await testRack.createTask({
+            name: `task-slots-output ${id.create()}`,
+            type: "labjack_write",
+            config: {
+              device: dev.key,
+              channels: [{ type: "analog", key: "a", port: "DAC0" }],
+            },
           });
-          onTestFinished(() => spy.mockRestore());
-          const answer = reader.tasks.retrieveChannelSlots(key);
-          await arrived.promise;
-          return { answer, release: gate.resolve };
-        };
+          const answer = await client.tasks.channelSlots.retrieve(key);
+          const slots = Object.values(answer?.slots ?? {});
+          expect(slots.map(({ path }) => path.at(-1))).toEqual(
+            expect.arrayContaining(["cmdChannel", "stateChannel"]),
+          );
+        });
 
-        it("should stay until an answer that has slots", async () => {
-          const { key, dev, nameHeld } = await createRead(client);
-          expect(nameHeld()).toBeNull();
-          await client.tasks.retrieveChannelSlots(key);
-          expect(nameHeld()).toBe(`${dev.identifier}_AIN0`);
+        it("should return no slots for a config that cannot deploy", async () => {
+          const { key } = await testRack.createTask({
+            name: `task-slots-draft ${id.create()}`,
+            type: "labjack_read",
+            config: { channels: [analog("a", "AIN0")] },
+          });
+          expect(await client.tasks.channelSlots.retrieve(key)).toBeNull();
+        });
+
+        it("should throw a NotFoundError for the slots of no task", async () => {
+          await expect(
+            client.tasks.channelSlots.retrieve(uuid.create()),
+          ).rejects.toThrow(NotFoundError);
+        });
+
+        it("should answer a client that does not hold the task", async () => {
+          const { key, dev } = await createRead();
+          const answer = await createTestClient().tasks.channelSlots.retrieve(key);
+          expect(answer?.slots[CHANNEL].name).toBe(`${dev.identifier}_AIN0`);
+        });
+
+        it("should keep the last answer until one that has slots", async () => {
+          const { key, dev } = await createRead();
+          const name = `${dev.identifier}_AIN0`;
+          expect(heldName(client, key)).toBeNull();
+          await client.tasks.channelSlots.retrieve(key);
+          expect(heldName(client, key)).toBe(name);
           await client.tasks.dispatch(
             key,
             task.remove({ path: ["config"], key: "device" }),
           );
-          expect(await client.tasks.retrieveChannelSlots(key)).toEqual([]);
-          expect(nameHeld()).toBe(`${dev.identifier}_AIN0`);
+          await client.tasks.channelSlots.retrieve(key);
+          expect(heldName(client, key)).toBe(name);
           await client.tasks.dispatch(key, [
             task.set({ path: ["config", "device"], value: dev.key }),
             task.set({ path: ["config", "channels", "a", "port"], value: "AIN1" }),
           ]);
-          await client.tasks.retrieveChannelSlots(key);
-          expect(nameHeld()).toBe(`${dev.identifier}_AIN1`);
+          await client.tasks.channelSlots.retrieve(key);
+          expect(heldName(client, key)).toBe(`${dev.identifier}_AIN1`);
         });
 
-        it("should ignore an answer to an older read", async () => {
-          const reader = createTestClient();
-          const { key, dev, nameHeld } = await createRead(reader);
-          const older = await readHeld(reader, key);
-          await client.tasks.dispatch(
-            key,
-            task.set({ path: ["config", "channels", "a", "port"], value: "AIN1" }),
-          );
-          await reader.tasks.retrieveChannelSlots(key);
-          older.release();
-          expect((await older.answer)[0].name).toBe(`${dev.identifier}_AIN0`);
-          expect(nameHeld()).toBe(`${dev.identifier}_AIN1`);
-        });
-
-        it("should go when any client deletes the task", async () => {
-          const reader = createTestClient();
-          await expect
-            .poll(() => reader.connection.status.details.streamLive)
-            .toBe(true);
-          const { key, nameHeld } = await createRead(reader);
-          await reader.tasks.retrieveChannelSlots(key);
-          const late = await readHeld(reader, key);
+        it("should drop the answer when any client deletes the task", async () => {
+          const { reader, key, channelSlots, nameHeld } = await createReader();
+          await channelSlots.retrieve(key);
+          const late = holdResponses(reader, readsChannelSlots);
+          const answer = channelSlots.retrieve(key);
+          await late.responded;
           await client.tasks.delete(key);
           await expect.poll(nameHeld).toBeNull();
           late.release();
-          expect(await late.answer).toHaveLength(1);
+          expect(await answer).toBeNull();
           expect(nameHeld()).toBeNull();
         });
 
-        it("should go when the cache resets", async () => {
-          const reader = createTestClient();
-          const { key, nameHeld } = await createRead(reader);
-          await reader.tasks.retrieveChannelSlots(key);
+        it("should drop the answer when the cache resets", async () => {
+          const CACHE = "cache";
+          const { reader, key, channelSlots, nameHeld } = await createReader();
+          await channelSlots.retrieve(key);
           expect(nameHeld()).not.toBeNull();
           await reader[CACHE].reset();
           expect(nameHeld()).toBeNull();
         });
-      });
 
-      it("should throw a NotFoundError for the slots of no task", async () => {
-        await expect(client.tasks.retrieveChannelSlots(uuid.create())).rejects.toThrow(
-          NotFoundError,
-        );
+        describe("while someone subscribes", () => {
+          it("should read again for a subscriber that comes back", async () => {
+            const { reader, key, dev, channelSlots, subscribe, ...held } =
+              await createReader();
+            await channelSlots.retrieve(key);
+            const identifier = await setIdentifier(dev.key);
+            await expect.poll(held.identifierHeld).toBe(identifier);
+            const reads = countReads(reader);
+            subscribe();
+            subscribe();
+            expect(held.nameHeld()).toBe(`${dev.identifier}_AIN0`);
+            await expect.poll(held.nameHeld).toBe(`${identifier}_AIN0`);
+            await sleep.sleep(QUIET);
+            expect(reads()).toBe(1);
+          });
+
+          it("should read again after an edit of the task by another client", async () => {
+            const { key, dev, channelSlots, subscribe, nameHeld } =
+              await createReader();
+            subscribe();
+            await channelSlots.retrieve(key);
+            await setPort(key, "AIN5");
+            await expect.poll(nameHeld).toBe(`${dev.identifier}_AIN5`);
+          });
+
+          it("should read again after a change to the channel folder", async () => {
+            const { reader, key, channelSlots, subscribe } = await createReader();
+            subscribe();
+            await channelSlots.retrieve(key);
+            const reads = countReads(reader);
+            const { key: folder } = await client.groups.create({
+              name: id.create(),
+              scope: "channel",
+            });
+            await client.tasks.dispatch(
+              key,
+              task.set({ path: ["channelGroup"], value: folder }),
+            );
+            await expect.poll(reads).toBe(1);
+          });
+
+          it("should follow the device that the config names now", async () => {
+            const { reader, key, dev, channelSlots, subscribe, nameHeld } =
+              await createReader();
+            const next = await createDevice();
+            subscribe();
+            await channelSlots.retrieve(key);
+            await client.tasks.dispatch(
+              key,
+              task.set({ path: ["config", "device"], value: next.key }),
+            );
+            await expect.poll(nameHeld).toBe(`${next.identifier}_AIN0`);
+            await reader.labjack.devices.retrieve([dev.key, next.key]);
+            await sleep.sleep(QUIET);
+            const reads = countReads(reader);
+            await setIdentifier(dev.key);
+            await sleep.sleep(QUIET);
+            expect(reads()).toBe(0);
+            const identifier = await setIdentifier(next.key);
+            await expect.poll(nameHeld).toBe(`${identifier}_AIN0`);
+          });
+
+          it("should read once after a burst of channel changes", async () => {
+            const { reader, key, dev, channelSlots, subscribe, nameHeld } =
+              await createReader();
+            subscribe();
+            await channelSlots.retrieve(key);
+            const name = `${dev.identifier}_AIN0`;
+            const reads = countReads(reader);
+            const others = Array.from({ length: 9 }, () => id.create());
+            const [{ key: taken }] = await client.channels.create(
+              [name, ...others].map((name) => ({ name, dataType: "float32" })),
+            );
+            await expect.poll(nameHeld).toBe(`${name}_2`);
+            await sleep.sleep(QUIET);
+            expect(reads()).toBe(1);
+            await client.channels.delete(taken);
+            await expect.poll(nameHeld).toBe(name);
+          });
+
+          it("should end at the newest config when edits come during a read", async () => {
+            const { reader, key, dev, channelSlots, subscribe, nameHeld } =
+              await createReader();
+            const seen: (string | null)[] = [];
+            await channelSlots.retrieve(key);
+            subscribe(() => seen.push(nameHeld()));
+            let [open, mostOpen] = [0, 0];
+            const TRANSPORT = "transport";
+            const { unary } = reader[TRANSPORT];
+            const send = unary.send.bind(unary);
+            const spy = vi.spyOn(unary, "send").mockImplementation(async (...args) => {
+              if (!readsChannelSlots(args[0], args[1])) return await send(...args);
+              mostOpen = Math.max(mostOpen, ++open);
+              const res = await send(...args);
+              await sleep.sleep(TimeSpan.milliseconds(150));
+              open--;
+              return res;
+            });
+            onTestFinished(() => spy.mockRestore());
+            for (let port = 1; port <= 8; port++) {
+              await setPort(key, `AIN${port}`, reader);
+              await sleep.sleep(TimeSpan.milliseconds(60));
+            }
+            await expect.poll(nameHeld).toBe(`${dev.identifier}_AIN8`);
+            await sleep.sleep(QUIET);
+            expect(nameHeld()).toBe(`${dev.identifier}_AIN8`);
+            expect(mostOpen).toBe(1);
+            // No answer goes back to an earlier config, and none empties the name.
+            expect(seen).toEqual([...seen].sort());
+            expect(seen).not.toContain(null);
+          });
+
+          it("should not read when nobody subscribes", async () => {
+            const { reader, key, dev, channelSlots, subscribe } = await createReader();
+            const change = async () => {
+              await setPort(key, `AIN${Math.floor(Math.random() * 10)}`);
+              await setIdentifier(dev.key);
+              await client.channels.create({ name: id.create(), dataType: "float32" });
+              await sleep.sleep(QUIET);
+            };
+            const reads = countReads(reader);
+            await change();
+            expect(reads()).toBe(0);
+            const stops = [subscribe(), subscribe()];
+            await channelSlots.retrieve(key);
+            stops.forEach((stop) => stop());
+            const before = reads();
+            await change();
+            expect(reads()).toBe(before);
+          });
+        });
       });
     });
   });

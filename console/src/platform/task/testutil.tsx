@@ -424,6 +424,8 @@ interface PlanOptions {
   config: unknown;
 }
 
+const SLOT_ANSWERS = "slotAnswers";
+
 /**
  * Gives client an answer of the Core with the planned name of each channel path.
  * @returns the key of the task that the answer is about, for the values of its form.
@@ -442,9 +444,8 @@ export const planChannelNames = (
       accepts: [DataType.FLOAT32],
     },
   ]);
-  client.tasks.channelSlots.set(key, {
+  client.tasks[SLOT_ANSWERS].set(key, {
     key,
-    read: 0,
     config,
     slots: Object.fromEntries(slots),
   });
@@ -453,7 +454,9 @@ export const planChannelNames = (
 
 /** Waits until the Core has named the channels of the task. */
 export const awaitChannelSlots = async (client: Synnax, key: task.Key): Promise<void> =>
-  await waitFor(() => expect(client.tasks.channelSlots.has(key)).toBe(true));
+  await waitFor(() =>
+    expect(client.tasks.channelSlots.watch(key).getCached()).toBeTruthy(),
+  );
 
 export interface RenderInTaskFormWithClientOptions extends RenderInTaskFormOptions {
   client?: Synnax | null;

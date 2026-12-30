@@ -11,8 +11,8 @@ import type { channel, Synnax, task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { treatment } from "@synnaxlabs/lyra/styletest";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
 import type { z } from "zod";
 
 import { LabJack } from "@/feature/labjack";
@@ -1150,35 +1150,6 @@ describe("Read channel field", () => {
       LabJack.Task.READ_SCHEMAS,
     );
     expect(await nameOf(config.channels[0].channel)).toBe(`${taken}_2`);
-  });
-
-  it("should keep the newest name when an older answer comes late", async () => {
-    const name = uniqueName("lj_late");
-    await openField([createAnalogReadChannel("AIN0")]);
-    const read = client.tasks.retrieveChannelSlots.bind(client.tasks);
-    const gate = Promise.withResolvers<void>();
-    const late = vi.fn();
-    const spy = vi.spyOn(client.tasks, "retrieveChannelSlots");
-    onTestFinished(() => spy.mockRestore());
-    spy.mockImplementation(async (key) => {
-      const slots = await read(key);
-      if (slots[0]?.name === name) {
-        late();
-        await gate.promise;
-      }
-      return slots;
-    });
-    fireEvent.change(screen.getByLabelText("Channel name"), {
-      target: { value: name },
-    });
-    await waitFor(() => expect(late).toHaveBeenCalled());
-    await client.channels.create({ name, dataType: "float32" });
-    expect(await screen.findByText(`Saves as ${name}_2`)).toBeTruthy();
-    await act(async () => {
-      gate.resolve();
-      await Promise.all(spy.mock.results.map(({ value }) => value));
-    });
-    expect(screen.getByText(`Saves as ${name}_2`)).toBeTruthy();
   });
 
   it("should show a virtual channel that a script gave the task", async () => {

@@ -7,8 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, labjack, type Synnax, task } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { type channel, labjack, task } from "@synnaxlabs/client";
+import {
+  createTestClient,
+  holdRequests,
+  readsChannelSlots,
+} from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
 import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
 import { deep, id } from "@synnaxlabs/x";
@@ -123,18 +127,6 @@ describe("channelSlots", () => {
     expect(counts.get("c")).toBeUndefined();
   });
 
-  /** Holds each read of the slots by the client until release. */
-  const holdReads = (as: Synnax) => {
-    const read = as.tasks.retrieveChannelSlots.bind(as.tasks);
-    const { promise, resolve: release } = Promise.withResolvers<void>();
-    const spy = vi.spyOn(as.tasks, "retrieveChannelSlots");
-    spy.mockImplementation(async (key) => {
-      await promise;
-      return await read(key);
-    });
-    return { spy, release };
-  };
-
   const Lines = () =>
     KEYS.map((key) => (
       <Task.ChannelName
@@ -148,7 +140,7 @@ describe("channelSlots", () => {
   it("should open before the first answer, which names all lines at once", async () => {
     const as = createTestClient();
     const stored = await createTask();
-    const { spy, release } = holdReads(as);
+    const { sent, release } = holdRequests(as, readsChannelSlots);
     const handleRender = vi.fn();
     await openForm(
       () => (
@@ -159,7 +151,7 @@ describe("channelSlots", () => {
       stored,
       as,
     );
-    expect(spy).toHaveBeenCalledTimes(1);
+    expect(sent()).toBe(1);
     expect(screen.getAllByText("New channel")).toHaveLength(3);
     handleRender.mockClear();
     release();
@@ -173,7 +165,7 @@ describe("channelSlots", () => {
     await openForm(Lines, stored, as);
     await screen.findByText(stored.names[0]);
     cleanup();
-    holdReads(as);
+    holdRequests(as, readsChannelSlots);
     const seen: (string | undefined)[] = [];
     const First = () => {
       seen.push(Task.usePlannedChannelName(channels.a.channel));
@@ -194,9 +186,9 @@ describe("channelSlots", () => {
     };
     await openForm(Fields, stored, as);
     await screen.findByText(stored.names[0]);
-    const { spy, release } = holdReads(as);
+    const { sent, release } = holdRequests(as, readsChannelSlots);
     act(() => form?.set(channels.a.port, "AIN9"));
-    await waitFor(() => expect(spy).toHaveBeenCalled());
+    await waitFor(() => expect(sent()).toBeGreaterThan(0));
     expect(screen.getByText(stored.names[0])).toBeTruthy();
     release();
     await screen.findByText(stored.names[0].replace("AIN0", "AIN9"));
@@ -206,7 +198,7 @@ describe("channelSlots", () => {
     const as = createTestClient();
     const stored = await createTask();
     const error = new Error("no answer");
-    vi.spyOn(as.tasks, "retrieveChannelSlots").mockRejectedValueOnce(error);
+    vi.spyOn(as.tasks.channelSlots, "retrieve").mockRejectedValueOnce(error);
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     onTestFinished(() => log.mockRestore());
     await openForm(Lines, stored, as);
@@ -251,7 +243,7 @@ describe("channelSlots", () => {
           }),
         );
       await as.tasks.settled(stored.taskKey);
-      holdReads(as);
+      holdRequests(as, readsChannelSlots);
       seen.length = 0;
       await openForm(Count, stored, as);
       await screen.findByText("creates 0");

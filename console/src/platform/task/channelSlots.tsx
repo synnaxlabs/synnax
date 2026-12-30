@@ -7,22 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel, task } from "@synnaxlabs/client";
+import { type channel, query, type task } from "@synnaxlabs/client";
 import { context } from "@synnaxlabs/lyra/context";
 import { Form } from "@synnaxlabs/lyra/form";
-import {
-  useDebouncedCallback,
-  useSyncExternalStoreWithSelector,
-} from "@synnaxlabs/lyra/hooks";
+import { useSyncExternalStoreWithSelector } from "@synnaxlabs/lyra/hooks";
 import { Synnax } from "@synnaxlabs/pluto";
-import { deep, primitive, TimeSpan } from "@synnaxlabs/x";
-import { type PropsWithChildren, type ReactElement, useEffect, useRef } from "react";
+import { deep, primitive } from "@synnaxlabs/x";
+import { type PropsWithChildren, type ReactElement, useEffect } from "react";
 
 import { formPath } from "@/platform/task/types";
 import { useKey } from "@/platform/task/useKey";
-
-// Edits and new channels come in groups, and each answer replaces the last one.
-const SETTLE = TimeSpan.milliseconds(300);
 
 const [HeldContext, useHeldContext] = context.create<ReadonlySet<channel.Key>>({
   displayName: "Task.HeldChannelsContext",
@@ -63,14 +57,14 @@ const placed = (config: unknown, path: string[]): unknown[] =>
   });
 
 /** Reads a part of the last answer of the Core. Renders only when that part changes. */
-const useAnswer = <T,>(select: (answer?: task.ChannelSlots) => T): T => {
-  const table = Synnax.use()?.tasks.channelSlots;
+const useAnswer = <T,>(select: (answer?: task.ChannelSlots | null) => T): T => {
+  const slots = Synnax.use()?.tasks.channelSlots;
   const key = useKey();
+  const live = key == null ? undefined : slots?.watch(key);
   return useSyncExternalStoreWithSelector(
-    (handler) =>
-      table == null || key == null ? () => {} : table.subscribe(handler, key),
-    () => (key == null ? undefined : table?.get(key)),
-    select,
+    (handler) => live?.onChange(handler) ?? (() => {}),
+    () => live?.getCached(),
+    (answer) => select(query.isLive(answer) ? answer : undefined),
     deep.equal,
   );
 };
@@ -86,7 +80,7 @@ const useConfig = <T,>(select: (config: unknown) => T): T => {
   );
 };
 
-const slotsOf = (answer?: task.ChannelSlots): task.ChannelSlot[] =>
+const slotsOf = (answer?: task.ChannelSlots | null): task.ChannelSlot[] =>
   Object.values(answer?.slots ?? {});
 
 /** @returns the channels that the slots of the task hold in the config of the form. */
@@ -106,10 +100,8 @@ export interface ChannelSlotsProviderProps extends PropsWithChildren {
 }
 
 /**
- * Reads the channel slots of the task of a form from the Core: as the form opens, after
- * each stored edit, and after a change to a channel, which can take or free a name, or
- * to a record that the config names, such as a device. The last answer shows until the
- * next one.
+ * Reads the channel slots of the task of a form as the form opens. The client keeps the
+ * answer current from then on.
  */
 export const ChannelSlotsProvider = ({
   taskKey,
@@ -117,36 +109,16 @@ export const ChannelSlotsProvider = ({
 }: ChannelSlotsProviderProps): ReactElement => {
   const client = Synnax.use();
   const held = useHeld();
-  const configHash = Form.useFieldValue(formPath.configHash);
-  const folder = Form.useFieldValue(formPath.channelGroup, { optional: true });
-  const opened = useRef<typeof client>(null);
-  const read = (signal: AbortSignal): void => {
-    client?.tasks
-      .retrieveChannelSlots(taskKey)
-      // The slots only name what a deploy makes, and a deploy reports each failure.
-      .catch((e: unknown) => {
-        if (!signal.aborted) console.error("failed to read the channel slots", e);
-      });
-  };
-  const refresh = useDebouncedCallback(read, SETTLE, [client, taskKey]);
   useEffect(() => {
-    if (client == null) return;
-    const controller = new AbortController();
-    const { signal } = controller;
-    if (opened.current === client) refresh(signal);
-    else read(signal);
-    opened.current = client;
-    const stops = [
-      client.channels.store.subscribe((event) => {
-        if (event.variant === "delete" || event.origin !== "fetch") refresh(signal);
-      }),
-      client.tasks.onConfigRecordChange(taskKey, () => refresh(signal)),
-    ];
+    let isOpen = true;
+    client?.tasks.channelSlots.retrieve(taskKey).catch((e: unknown) => {
+      // The slots only name what a deploy makes, and a deploy reports each failure.
+      if (isOpen) console.error("failed to read the channel slots", e);
+    });
     return () => {
-      controller.abort();
-      stops.forEach((stop) => stop());
+      isOpen = false;
     };
-  }, [client, taskKey, refresh, configHash, folder]);
+  }, [client, taskKey]);
   return <HeldContext value={held}>{children}</HeldContext>;
 };
 

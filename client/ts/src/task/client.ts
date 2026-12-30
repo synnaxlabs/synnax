@@ -503,6 +503,7 @@ export interface ClientConfig {
   unary: UnaryClient;
   framer: framer.Client;
   cache: query.Cache;
+  channels: query.Table<channel.Key, channel.Channel>;
   statuses: status.Client;
   /** Aborts once the client closes, which drops each start that waits for a Driver. */
   closing?: AbortSignal;
@@ -534,8 +535,6 @@ interface Parsed {
  */
 export interface ChannelSlots {
   key: Key;
-  /** The number of the read that gave the answer. A read that starts later is higher. */
-  read: number;
   /** The config that the answer is about. */
   config: unknown;
   /** The slots by path, with its segments joined as {@link deep.get} takes them. */
@@ -557,12 +556,16 @@ export class Client extends query.Retriever<
   /** The task record table; injected into sibling clients at wiring. */
   readonly store: query.Table<Key, Omit<Task, "status">>;
   /**
-   * The last answer of {@link retrieveChannelSlots} for each task. An edit of the task
-   * keeps it until the next answer, and a delete drops it.
+   * The places in the config of a stored task that hold the key of a channel, or null
+   * when the config does not name its device yet. Each slot carries the name of the
+   * channel that a deploy makes for it, the data type of its channel after the next
+   * deploy, and the data types that its channel can have. The path of a slot is the path
+   * of the {@link set} that changes it. The Core computes the slots. A watched answer
+   * stays until the next one that has slots, and a delete of the task drops it.
    * @internal
    */
-  readonly channelSlots: query.Table<Key, ChannelSlots>;
-  private slotReads = 0;
+  readonly channelSlots: query.Retrieves<Key, ChannelSlots | null>;
+  private readonly slotAnswers: query.Table<Key, ChannelSlots>;
   private readonly cfg: ClientConfig;
   private readonly dispatcher: actions.Controller<Key, Omit<Task, "status">, Action>;
   private readonly pendingCommands = new Map<Key, PendingCommand>();
@@ -584,9 +587,9 @@ export class Client extends query.Retriever<
       listen: [query.createDeleteListener(DELETE_CHANNEL_NAME, keyZ)],
     });
     // The slots show in forms of the tasks, so a failure names the tasks.
-    const channelSlots = cache.createTable<Key, ChannelSlots>({ name: store.name });
+    const slotAnswers = cache.createTable<Key, ChannelSlots>({ name: store.name });
     store.subscribe((event) => {
-      if (event.variant === "delete") channelSlots.evict(event.key);
+      if (event.variant === "delete") slotAnswers.evict(event.key);
     });
     // Every write to a task reaches the client as actions, the config hash included.
     const dispatcher = new actions.Controller<Key, Omit<Task, "status">, Action>({
@@ -697,7 +700,15 @@ export class Client extends query.Retriever<
     });
     this.cfg = cfg;
     this.store = store;
-    this.channelSlots = channelSlots;
+    this.slotAnswers = slotAnswers;
+    this.channelSlots = cache.queries<Key, ChannelSlots | null, Key, ChannelSlots>({
+      name: "channel slots",
+      table: slotAnswers,
+      keyOf: (key) => key,
+      fetch: async (key) => await this.fetchChannelSlots(key),
+      compose: (records) => records[0] ?? null,
+      triggers: [this.createSlotTrigger()],
+    });
     this.dispatcher = dispatcher;
     this.holds = new StartHolds({
       openStatuses: this.openStatuses,
@@ -819,56 +830,6 @@ export class Client extends query.Retriever<
     );
     await this.store.retrieve([task.key], { refresh: true });
     return task.key;
-  }
-
-  /**
-   * Reads the places in the config of a stored task that hold the key of a channel.
-   * Each slot carries the name of the channel that a deploy makes for it, the data type
-   * of its channel after the next deploy, and the data types that its channel can have.
-   * The path of a slot is the path of the {@link set} that changes it. The Core computes
-   * the slots at each call, and {@link channelSlots} keeps the last answer that has any.
-   * @returns the slots, or none when the config does not name its device yet.
-   * @throws {NotFoundError} if no task has the key.
-   */
-  async retrieveChannelSlots(key: Key): Promise<ChannelSlot[]> {
-    const read = ++this.slotReads;
-    const { tasks } = await this.cfg.unary.send(
-      "/task/retrieve",
-      { where: { key: { eq: key } }, includeChannelSlots: true },
-      retrieveRequestZ,
-      retrieveResZ(),
-    );
-    if (tasks.length === 0) throw new NotFoundError(`task ${key} not found`);
-    const [task] = tasks as Payload[];
-    const slots = (task.channelSlots ?? []).map((slot) => ({
-      ...slot,
-      path: decodePath(task, slot.path),
-    }));
-    // Answers can come out of order, or after the task is deleted.
-    const held = this.channelSlots.get(key);
-    const newest = held == null || held.read < read;
-    if (slots.length > 0 && newest && this.store.has(key))
-      this.channelSlots.set(key, {
-        key,
-        read,
-        config: task.config,
-        slots: Object.fromEntries(slots.map((s) => [s.path.join(deep.SEPARATOR), s])),
-      });
-    return slots;
-  }
-
-  /**
-   * Calls the handler when a record changes that the config of the task names now, such
-   * as a device or an ICD. The names and the data types of {@link retrieveChannelSlots}
-   * can come from such a record.
-   * @returns a destructor that unsubscribes.
-   * @internal
-   */
-  onConfigRecordChange(key: Key, handler: () => void): destructor.Destructor {
-    const named = new Set<record.Key>(textsIn(this.store.get(key)?.config));
-    return this.cfg.cache.onRecordChange((changed) => {
-      if (named.has(changed)) handler();
-    });
   }
 
   /**
@@ -1327,6 +1288,72 @@ export class Client extends query.Retriever<
     this.store.ingest(task, { since, seq });
     if (task.status != null && !this.holdsLocal(task.key))
       this.cfg.statuses.store.ingest(task.status, { since: statusSince });
+  }
+
+  /**
+   * @returns a trigger that reads the channel slots of a task again after each change
+   * that can give a slot another name or data type: to the stored task, to a channel,
+   * which can take or free a name, or to a record that the config names, such as a
+   * device or an ICD.
+   */
+  private createSlotTrigger(): query.Trigger<Key, Key> {
+    const { cache, channels } = this.cfg;
+    const attach: query.Trigger<Key, Key>["attach"] = (key, onEvent) => {
+      // The config holds the key of its task, which is the key of each answer too.
+      const namedIn = (config: unknown): ReadonlySet<record.Key> =>
+        new Set(textsIn(config).filter((text) => text !== key));
+      let stored = this.store.get(key);
+      let named = namedIn(stored?.config);
+      const stops = [
+        this.store.subscribe((event) => {
+          const value = event.variant === "set" ? event.value : undefined;
+          // The Core gives the hash, so an edit counts once the Core has stored it.
+          const isSame =
+            value?.configHash === stored?.configHash &&
+            value?.channelGroup === stored?.channelGroup;
+          stored = value;
+          if (isSame || value == null) return;
+          named = namedIn(value.config);
+          onEvent("refetch");
+        }, key),
+        channels.subscribeBatch((events) => {
+          if (events.some(query.isChange)) onEvent("refetch");
+        }),
+        cache.onRecordChange((changed) => {
+          if (named.has(changed)) onEvent("refetch");
+        }),
+      ];
+      // An answer from before the subscription is served with no read, and can be old.
+      if (this.slotAnswers.has(key)) onEvent("refetch");
+      return () => stops.forEach((stop) => stop());
+    };
+    return { attach, version: () => this.store.version() };
+  }
+
+  /** @returns the key when slotAnswers holds an answer after the read. */
+  private async fetchChannelSlots(key: Key): Promise<Key[]> {
+    return await this.slotAnswers.track(async (since) => {
+      const { tasks } = await this.cfg.unary.send(
+        "/task/retrieve",
+        { where: { key: { eq: key } }, includeChannelSlots: true },
+        retrieveRequestZ,
+        retrieveResZ(),
+      );
+      if (tasks.length === 0) throw new NotFoundError(`task ${key} not found`);
+      const [task] = tasks as Payload[];
+      const slots = (task.channelSlots ?? []).map((slot) => {
+        const path = decodePath(task, slot.path);
+        return [path.join(deep.SEPARATOR), { ...slot, path }] as const;
+      });
+      // The answer can come after the task is deleted.
+      if (slots.length > 0 && this.store.status(key) !== "tombstoned")
+        this.slotAnswers.ingest(
+          key,
+          { key, config: task.config, slots: Object.fromEntries(slots) },
+          { since },
+        );
+      return this.slotAnswers.has(key) ? [key] : [];
+    });
   }
 
   private async fetchThrough(req: RetrieveRequest): Promise<query.Answer<Task>> {

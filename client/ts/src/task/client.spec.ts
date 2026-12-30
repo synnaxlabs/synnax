@@ -53,7 +53,13 @@ const createStreamedClient = async (recordCap?: number) => {
     lookUpProject: async () => "",
   });
   const statuses = new status.Client({ unary, cache });
-  const tasks = new task.Client({ unary, framer: frames, cache, statuses });
+  const tasks = new task.Client({
+    unary,
+    framer: frames,
+    cache,
+    channels: cache.createTable({ name: "channels" }),
+    statuses,
+  });
   await cache.ensureStreaming();
   return { stream, tasks, statuses };
 };
