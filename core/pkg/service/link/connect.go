@@ -281,14 +281,14 @@ func (s *Service) dial(p *peer, route DialRoute, onUp func()) error {
 			return use()
 		})
 	}
-	up := func() error {
+	check := func(calls conn.Calls) error {
 		// A Core that shuts down can still open a connection, but answers no call.
-		if _, err := s.reach(opening, p, "http://core", p.caller); err != nil {
-			return err
-		}
+		_, err := s.reach(opening, p, "http://core", calls)
+		return err
+	}
+	up := func() {
 		onUp()
 		s.report(p, nil)
-		return nil
 	}
 	if route.User != nil {
 		cfg.URL += "?" + serveParam + "=true"
@@ -303,7 +303,7 @@ func (s *Service) dial(p *peer, route DialRoute, onUp func()) error {
 	}
 	var called error
 	hold(calls, func() error {
-		called = p.caller.Use(calls, up)
+		called = p.caller.Use(calls, check, up)
 		return called
 	})
 	err = g.Wait()
@@ -476,21 +476,20 @@ func (s *Service) Accept(
 	}
 	defer context.AfterFunc(r.Context(), func() { s.close(c) })()
 	defer context.AfterFunc(p.ctx, func() { s.close(c) })()
-	err = p.caller.Use(c, func() error {
+	var session openedSession
+	err = p.caller.Use(c, func(calls conn.Calls) error {
 		ctx, cancel := context.WithTimeout(p.ctx, openTimeout)
 		defer cancel()
-		client, err := s.reach(ctx, p, "http://core", p.caller)
+		client, err := s.reach(ctx, p, "http://core", calls)
 		if err != nil {
 			return err
 		}
-		session, err := s.logIn(ctx, p, client)
-		if err != nil {
-			return err
-		}
+		session, err = s.logIn(ctx, p, client)
+		return err
+	}, func() {
 		// The login only shows which Core this is.
 		s.logOut(p, session)
 		s.report(p, nil)
-		return nil
 	})
 	s.report(p, openedError{err})
 	return nil
@@ -596,13 +595,15 @@ func (p *peer) refuse(path string) error {
 
 // RoundTrip implements http.RoundTripper.
 func (p *peer) RoundTrip(r *nethttp.Request) (*nethttp.Response, error) {
+	// refusal is set before the calls of a connection are here, so read it after them.
+	calls := p.caller.Calls()
 	if err := p.refuse(r.URL.EscapedPath()); err != nil {
 		if r.Body != nil {
 			err = errors.Combine(err, r.Body.Close())
 		}
 		return nil, err
 	}
-	res, err := p.caller.RoundTrip(r)
+	res, err := calls.RoundTrip(r)
 	return res, p.explain(err)
 }
 
@@ -612,10 +613,12 @@ func (p *peer) dial(
 	ctx context.Context,
 	network, address string,
 ) (net.Conn, error) {
+	// As in RoundTrip, read refusal after the calls.
+	calls := p.caller.Calls()
 	if refusal := p.refusal.Load(); refusal != nil {
 		return nil, *refusal
 	}
-	c, err := p.caller.Dial(ctx, network, address)
+	c, err := calls.Dial(ctx, network, address)
 	return c, p.explain(err)
 }
 

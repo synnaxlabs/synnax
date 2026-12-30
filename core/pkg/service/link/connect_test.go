@@ -1754,7 +1754,9 @@ var _ = Describe("Connections", func() {
 				ended := make(chan error, 1)
 				go func() {
 					ended <- conn.NewCaller(alamos.Instrumentation{}).
-						Use(next, func() error { return nil })
+						Use(
+							next, func(conn.Calls) error { return nil }, func() {},
+						)
 				}()
 				Eventually(ended).WithTimeout(10 * time.Second).
 					Should(Receive(MatchError(conn.ErrShutDown)))

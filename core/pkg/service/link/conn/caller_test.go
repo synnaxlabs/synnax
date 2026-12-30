@@ -42,6 +42,9 @@ type core struct {
 	used, served chan error
 }
 
+// accept is a check that passes.
+func accept(conn.Calls) error { return nil }
+
 func unchanged(ctx context.Context) context.Context { return ctx }
 
 // startCore serves handler behind a Listener with no connection.
@@ -89,7 +92,7 @@ func (handedListener) Addr() net.Addr { return &net.TCPAddr{} }
 // connect carries requests from calling to serving, and waits until they pass.
 func (c *core) connect(calling, serving *conn.Conn) {
 	GinkgoHelper()
-	go func() { c.used <- c.caller.Use(calling, func() error { return nil }) }()
+	go func() { c.used <- c.caller.Use(calling, accept, func() {}) }()
 	go func() { c.served <- c.lis.Serve(serving, unchanged) }()
 	Eventually(func() error {
 		_, err := c.post(context.Background(), "/ping")
@@ -99,13 +102,17 @@ func (c *core) connect(calling, serving *conn.Conn) {
 
 // post sends "open" to path and returns the answer.
 func (c *core) post(ctx context.Context, path string) (string, error) {
+	return postOver(ctx, c.caller.Calls(), path)
+}
+
+func postOver(ctx context.Context, calls conn.Calls, path string) (string, error) {
 	req, err := http.NewRequestWithContext(
 		ctx, http.MethodPost, "http://any"+path, strings.NewReader("open"),
 	)
 	if err != nil {
 		return "", err
 	}
-	res, err := c.caller.RoundTrip(req)
+	res, err := calls.RoundTrip(req)
 	if err != nil {
 		return "", err
 	}
@@ -124,7 +131,7 @@ func (c *core) get(ctx context.Context, path string, client io.Writer) error {
 	if err != nil {
 		return err
 	}
-	res, err := c.caller.RoundTrip(req)
+	res, err := c.caller.Calls().RoundTrip(req)
 	if err != nil {
 		return err
 	}
@@ -140,7 +147,7 @@ func (c *core) upload(ctx context.Context, path string) error {
 	if err != nil {
 		return err
 	}
-	res, err := c.caller.RoundTrip(req)
+	res, err := c.caller.Calls().RoundTrip(req)
 	if err != nil {
 		return err
 	}
@@ -162,7 +169,7 @@ func (c *core) exchange(
 	}
 	req.Header.Set("Connection", "Upgrade")
 	req.Header.Set("Upgrade", "echo")
-	res, err := c.caller.RoundTrip(req)
+	res, err := c.caller.Calls().RoundTrip(req)
 	if err != nil {
 		return nil, err
 	}
@@ -293,7 +300,7 @@ var _ = Describe("Caller and Listener", func() {
 		})
 		Expect(srv.Serve(l)).To(MatchError(net.ErrClosed))
 		c := startCore(http.NotFoundHandler())
-		go func() { c.used <- c.caller.Use(dialed, func() error { return nil }) }()
+		go func() { c.used <- c.caller.Use(dialed, accept, func() {}) }()
 		Eventually(func() (string, error) { return c.post(ctx, "/ping") }).
 			Should(Equal("OPEN"))
 	})
@@ -337,7 +344,7 @@ var _ = Describe("Caller and Listener", func() {
 			}
 		}))
 		dialed, accepted, _ := open(ctx, conn.DialConfig{})
-		go func() { c.used <- c.caller.Use(dialed, func() error { return nil }) }()
+		go func() { c.used <- c.caller.Use(dialed, accept, func() {}) }()
 		go func() {
 			c.served <- c.lis.Serve(accepted,
 				func(ctx context.Context) context.Context {
@@ -349,45 +356,55 @@ var _ = Describe("Caller and Listener", func() {
 			Should(Equal("Core A"))
 	})
 
-	It("Should call up once requests can go out", func(ctx SpecContext) {
+	It("Should pass only the calls of the check before that ends", func(
+		ctx SpecContext,
+	) {
 		c := startCore(http.HandlerFunc(echo))
 		dialed, accepted, _ := open(ctx, conn.DialConfig{})
 		go func() { c.served <- c.lis.Serve(accepted, unchanged) }()
-		var answer string
-		up := func() (err error) {
-			answer, err = c.post(ctx, "/ping")
-			return errors.Combine(err, dialed.Close())
-		}
-		Expect(c.caller.Use(dialed, up)).To(MatchError(net.ErrClosed))
-		Expect(answer).To(Equal("OPEN"))
+		var checked, called string
+		Expect(c.caller.Use(dialed, func(calls conn.Calls) (err error) {
+			defer GinkgoRecover()
+			Expect(c.post(ctx, "/ping")).Error().To(MatchError(conn.ErrDown))
+			Expect(c.caller.Calls().Dial(ctx, "tcp", "any")).Error().
+				To(MatchError(conn.ErrDown))
+			checked, err = postOver(ctx, calls, "/ping")
+			return err
+		}, func() {
+			defer GinkgoRecover()
+			called = MustSucceed(c.post(ctx, "/ping"))
+			Expect(dialed.Close()).To(Succeed())
+		})).To(MatchError(net.ErrClosed))
+		Expect([]string{checked, called}).To(Equal([]string{"OPEN", "OPEN"}))
 		Eventually(c.served).Should(Receive())
 	})
 
-	It("Should end the connection when up fails", func(ctx SpecContext) {
+	It("Should end the connection when the check fails", func(ctx SpecContext) {
 		c := startCore(http.HandlerFunc(echo))
 		dialed, accepted, _ := open(ctx, conn.DialConfig{})
 		go func() { c.served <- c.lis.Serve(accepted, unchanged) }()
 		refused := errors.New("refused")
-		Expect(c.caller.Use(dialed, func() error { return refused })).
-			To(MatchError(refused))
+		Expect(c.caller.Use(
+			dialed, func(conn.Calls) error { return refused }, func() { Fail("up") },
+		)).To(MatchError(refused))
 		Eventually(c.served).Should(Receive())
 		Expect(c.post(ctx, "/ping")).Error().To(MatchError(conn.ErrDown))
 	})
 
-	It("Should say why the connection ended when that made up fail", func(
+	It("Should say why the connection ended when that made the check fail", func(
 		ctx SpecContext,
 	) {
 		c := startCore(http.HandlerFunc(echo))
 		dialed, accepted, l := open(ctx, conn.DialConfig{})
 		go func() { c.served <- c.lis.Serve(accepted, unchanged) }()
 		unanswered := errors.New("no answer")
-		Expect(c.caller.Use(dialed, func() error {
+		Expect(c.caller.Use(dialed, func(calls conn.Calls) error {
 			l.isHeld.Store(true)
-			if _, err := c.post(ctx, "/ping"); err != nil {
+			if _, err := postOver(ctx, calls, "/ping"); err != nil {
 				return unanswered
 			}
 			return nil
-		})).To(MatchError(conn.ErrStale))
+		}, func() {})).To(MatchError(conn.ErrStale))
 		Eventually(c.served).Should(Receive())
 	})
 
@@ -406,10 +423,10 @@ var _ = Describe("Caller and Listener", func() {
 			By("saying it again to a Core that connects later")
 			calling, serving, _ = open(ctx, conn.DialConfig{})
 			go func() { c.served <- c.lis.Serve(serving, unchanged) }()
-			Expect(c.caller.Use(calling, func() error {
-				_, err := c.post(ctx, "/ping")
+			Expect(c.caller.Use(calling, func(calls conn.Calls) error {
+				_, err := postOver(ctx, calls, "/ping")
 				return err
-			})).To(MatchError(conn.ErrShutDown))
+			}, func() {})).To(MatchError(conn.ErrShutDown))
 			Eventually(c.served).Should(Receive(MatchError(net.ErrClosed)))
 		},
 		Entry("the Core that dialed calls", true),
@@ -465,14 +482,17 @@ var _ = Describe("Caller and Listener", func() {
 		Expect(c.post(ctx, "/ping")).Error().To(SatisfyAll(
 			MatchError(conn.ErrDown), Not(MatchError(freighter.ErrInterrupted)),
 		))
-		Expect(c.caller.Dial(ctx, "tcp", "any")).Error().To(MatchError(conn.ErrDown))
+		Expect(
+			c.caller.Calls().Dial(ctx, "tcp", "any"),
+		).Error().
+			To(MatchError(conn.ErrDown))
 	})
 
 	It("Should open a plain connection to the server", func(ctx SpecContext) {
 		dialed, accepted, _ := open(ctx, conn.DialConfig{})
 		c := startCore(http.HandlerFunc(echo))
 		c.connect(dialed, accepted)
-		plain := DeferClose(MustSucceed(c.caller.Dial(ctx, "tcp", "any")))
+		plain := DeferClose(MustSucceed(c.caller.Calls().Dial(ctx, "tcp", "any")))
 		Expect(io.WriteString(
 			plain, "POST /ping HTTP/1.0\r\nContent-Length: 4\r\n\r\nopen",
 		)).To(BeNumerically(">", 0))
