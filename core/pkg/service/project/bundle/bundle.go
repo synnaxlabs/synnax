@@ -136,6 +136,7 @@ var sharedTypes = set.New(
 	resource.TypeICD,
 	resource.TypeScale,
 	resource.TypeSchematicSymbol,
+	resource.TypeTextStyle,
 )
 
 // Export serializes the project identified by key, as snap holds it, and the groups and

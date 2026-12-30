@@ -1017,7 +1017,7 @@ describe("Kafka Write form", () => {
       expect(dialog.queryByText(/^Adds to /)).toBeNull();
     });
 
-    it("should keep the add on for a held message that fits, and turn it off for New message, when the user cannot update its ICD", async () => {
+    it("should keep the add on for a held message that fits, and turn it off for Create message, when the user cannot update its ICD", async () => {
       const { ic, target } = await createTarget([createField("speed", "float")]);
       const { dev } = await renderWrite([target], {
         as: await createICDReaderClient(client),
@@ -1030,7 +1030,7 @@ describe("Kafka Write form", () => {
       const add = () => dialog.getByRole("button", { name: "Add 1 target" });
       expect(add().getAttribute("aria-disabled")).toBeNull();
       fireEvent.click(getMessageSelect());
-      fireEvent.click(await screen.findByRole("option", { name: "New message" }));
+      fireEvent.click(await screen.findByRole("option", { name: "Create message" }));
       await waitFor(() => expect(add().getAttribute("aria-disabled")).toBe("true"));
       fireEvent.pointerOver(add(), { pointerType: "mouse" });
       expect((await screen.findByRole("tooltip")).textContent).toBe(
@@ -1063,7 +1063,7 @@ describe("Kafka Write form", () => {
       expect(saved.messages.map(({ key }) => key)).toEqual([message.key]);
     });
 
-    it("should make a new message for a topic when the user picks New message", async () => {
+    it("should make a new message for a topic when the user picks Create message", async () => {
       const { ic, message, target } = await createTarget([
         createField("speed", "float"),
       ]);
@@ -1073,7 +1073,7 @@ describe("Kafka Write form", () => {
         createShape(["pump-1"], 2, "/speed"),
       ]);
       fireEvent.click(getMessageSelect());
-      fireEvent.click(await screen.findByRole("option", { name: "New message" }));
+      fireEvent.click(await screen.findByRole("option", { name: "Create message" }));
       await waitFor(() => expect(getMessageSelect().textContent).toBe("New message"));
       const [, added] = await pickAndAdd(dialog, draft.key, 2);
       expect(added.icd).toBe(ic.key);
