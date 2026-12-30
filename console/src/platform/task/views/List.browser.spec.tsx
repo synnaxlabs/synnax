@@ -33,8 +33,6 @@ const SelectItem = ({ itemKey, ...p }: Task.ChannelListItemProps) => (
 
 const selectItem = Component.renderProp(SelectItem);
 
-const resolve = () => null;
-
 const map = ({ onSelect }: Task.Views.PortsProps<Task.Channel>) => (
   <button type="button" onClick={() => onSelect(["a"])}>
     pick-a
@@ -47,7 +45,6 @@ const renderWithMap = () =>
       path={path.config.channels}
       createChannel={() => null}
       listItem={selectItem}
-      resolve={resolve}
       map={map}
     />,
     { values: { config: { channels: [{ key: "a", disabled: false }] } } },
@@ -60,7 +57,6 @@ describe("layouts.List", () => {
         path={path.config.channels}
         createChannel={() => null}
         listItem={listItem}
-        resolve={resolve}
       />,
       {
         values: {
@@ -84,7 +80,6 @@ describe("layouts.List", () => {
         path={path.config.channels}
         createChannel={createChannel}
         listItem={listItem}
-        resolve={resolve}
       />,
       { values: { config: { channels: [] } } },
     );
@@ -107,7 +102,6 @@ describe("layouts.List", () => {
         path={path.config.channels}
         createChannel={createChannel}
         listItem={selectItem}
-        resolve={resolve}
       />,
       { values: { config: { channels } } },
     );
@@ -128,7 +122,6 @@ describe("layouts.List", () => {
         path={path.config.channels}
         createChannel={createChannel}
         listItem={listItem}
-        resolve={resolve}
       />,
       { values: { config: { channels: [] } } },
     );
@@ -157,7 +150,6 @@ describe("layouts.List", () => {
           path={path.config.channels}
           createChannel={() => ({ key: "new", disabled: false })}
           listItem={listItem}
-          resolve={resolve}
         />
       </Form.Form>,
     );
@@ -176,7 +168,6 @@ describe("layouts.List", () => {
         path={path.config.channels}
         createChannel={() => null}
         listItem={listItem}
-        resolve={resolve}
       />,
       { values: { config: { channels: [] } } },
     );
@@ -191,7 +182,6 @@ describe("layouts.List", () => {
         path={path.config.channels}
         createChannel={() => ({ key: "new", disabled: false })}
         listItem={listItem}
-        resolve={resolve}
         header={<Task.Views.Header title="Tags" />}
         emptyContent={<span>No tags</span>}
         addLabel="Add tag"
@@ -212,7 +202,6 @@ describe("layouts.List", () => {
         path={path.config.channels}
         createChannel={() => null}
         listItem={selectItem}
-        resolve={resolve}
       />,
       { values: { config: { channels: [{ key: "a", disabled: false }] } } },
     );
@@ -242,7 +231,6 @@ describe("layouts.List", () => {
         path={path.config.channels}
         createChannel={() => null}
         listItem={listItem}
-        resolve={resolve}
       />,
       { values: { config: { channels: [] } }, mode: "preview" },
     );

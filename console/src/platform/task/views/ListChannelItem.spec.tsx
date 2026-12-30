@@ -46,7 +46,6 @@ const renderList = (listItem = createListItem(), channelColumns?: List.Column[])
     <Task.Views.List
       path={path.config.channels}
       createChannel={() => ({ key: "b", disabled: false })}
-      resolve={() => null}
       listItem={listItem}
       columns={COLUMNS}
       channelColumns={channelColumns}
