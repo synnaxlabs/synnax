@@ -149,9 +149,10 @@ export const useCompleteBrowserLogin = (): void => {
   const reportUnfinished = Core.useReportUnfinished();
   const [notice, setNotice] = useNotice();
   const connected = Synnax.useConnectionStatus().variant === "success";
+  const invited = Session.Link.useSelectInvite() != null;
   useEffect(() => {
-    // no card shows over an open session
-    if (!connected || notice == null) return;
+    // over an open session, only an invite shows the card
+    if (!connected || invited || notice == null) return;
     const unfinished = notice.variant === "warning";
     addStatus({
       variant: unfinished ? "info" : "error",
@@ -159,7 +160,7 @@ export const useCompleteBrowserLogin = (): void => {
       description: notice.message,
     });
     setNotice(null);
-  }, [connected, notice]);
+  }, [connected, invited, notice]);
   // Gives the card the reason of a refused login. Returns false when the error has no
   // such reason, or when the Core list shows in place of the card.
   const showOnCard = (e: unknown): boolean => {
