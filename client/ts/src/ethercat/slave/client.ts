@@ -89,4 +89,17 @@ export class Client extends statused.Client<
       actions: { dispatchReqZ, dispatchResZ, scopedActionZ, reduceAll, createOf },
     });
   }
+
+  /**
+   * Gives the slave the module of another slave of the same product on its bus, such as
+   * the unit that takes the place of a broken one, then deletes the other slave. The
+   * slave keeps its name, tasks, and channels. The Core first stops the tasks that run
+   * on the bus, and they stay stopped.
+   * @throws {NotFoundError} if either slave does not exist.
+   * @throws {PathError} if the slaves differ in product or bus.
+   * @throws {ValidationError} if a task uses the replacement or does not stop in time.
+   */
+  async replace(key: Key, replacement: Key): Promise<void> {
+    await this.replaceRequest(key, replacement);
+  }
 }

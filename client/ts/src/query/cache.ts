@@ -11,6 +11,7 @@ import {
   breaker,
   type destructor,
   errors,
+  narrow,
   observe,
   type record,
   type state,
@@ -98,6 +99,11 @@ export interface TableConfig<
 > extends Omit<TableParams<Key, Value>, "onError"> {
   /** Mirror listeners keeping this table current from stream channels. */
   listen?: Array<ListenerSpec<Key, Value>>;
+  /**
+   * Returns what the Core writes in place of a named reference to a record that it
+   * deletes. Omit it for records that no document refers to this way.
+   */
+  inline?: (deleted: Value) => record.Unknown;
 }
 
 interface RegisteredTable {
@@ -129,6 +135,8 @@ interface SpaceLifecycle {
 export class Cache {
   private readonly tables: RegisteredTable[] = [];
   private readonly reactions: Listener[] = [];
+  /** By table that inlines, returns what replaces a reference to a deleted record. */
+  private readonly inlines: Array<(key: record.Key) => record.Unknown | undefined> = [];
   private readonly spaces: SpaceLifecycle[] = [];
   private readonly detachers: destructor.Destructor[] = [];
   private readonly epochObserver = new observe.Observer<number>();
@@ -177,9 +185,14 @@ export class Cache {
   ): Table<Key, Value> {
     if (this.streamer != null)
       throw new Error(`cannot create table ${config.name} after streaming has started`);
-    const { name, listen, ...params } = config;
+    const { name, listen, inline, ...params } = config;
     const table = new Table<Key, Value>({ ...params, name, onError: this.onError });
     this.register(table);
+    if (inline != null)
+      this.inlines.push((key) => {
+        const deleted = table.getTombstone(key as Key);
+        return deleted == null ? undefined : inline(deleted.corpse);
+      });
     this.tables.push({
       name,
       trim: (cap) => {
@@ -220,6 +233,31 @@ export class Cache {
       close: () => table.close(),
     });
     return table;
+  }
+
+  /**
+   * Replaces each named reference in value to a record that this cache saw deleted, as
+   * the Core does in every document when it deletes the record.
+   * @returns value itself when it holds no such reference, and a copy otherwise.
+   */
+  inlineDeleted<T>(value: T): T {
+    if (Array.isArray(value)) {
+      const next = value.map((v: unknown) => this.inlineDeleted(v));
+      return next.some((v, i) => v !== value[i]) ? (next as T) : value;
+    }
+    if (!narrow.isPlainObject(value)) return value;
+    const { type, key } = value;
+    if (type === "named" && typeof key === "string")
+      for (const inline of this.inlines) {
+        const inlined = inline(key);
+        if (inlined != null) return inlined as T;
+      }
+    let next: record.Unknown | undefined;
+    for (const [field, v] of Object.entries(value)) {
+      const inlined: unknown = this.inlineDeleted(v);
+      if (inlined !== v) (next ??= { ...value })[field] = inlined;
+    }
+    return next == null ? value : (next as T);
   }
 
   /** Trims the cache after each write that grows the table past the cap. */
