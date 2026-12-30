@@ -282,7 +282,7 @@ var _ = Describe("Channel alias that a stage points at another channel", func() 
 			}
 			stage hold() {
 				o := a_out
-				1 -> add{} -> add{} -> o
+				1 -> add() -> add() -> o
 				o = b_out
 			}
 			start_cmd => hold()`,

@@ -37,8 +37,8 @@ var _ = Describe("Line order of the switches of a channel alias", func() {
 			Kind: ir.EdgeKindConditional,
 		}}
 	}
-	edgeTo := func(src, tgt, param string) ir.Edge {
-		e := edge(src, tgt)
+	switchBy := func(src, param string) ir.Edge {
+		e := edge(src, "alias")
 		e.Target.Param = param
 		return e
 	}
@@ -71,7 +71,7 @@ var _ = Describe("Line order of the switches of a channel alias", func() {
 					"write",
 				),
 				edge("alias", "write"),
-				edgeTo("switch", "alias", "f1"),
+				switchBy("switch", "f1"),
 			},
 			node("value"), node("write"), node("switch"),
 		)
@@ -88,7 +88,7 @@ var _ = Describe("Line order of the switches of a channel alias", func() {
 					"write",
 				),
 				edge("alias", "write"),
-				edgeTo("switch", "alias", "f1"),
+				switchBy("switch", "f1"),
 			},
 			node("value"), node("write"), node("switch"),
 		)
@@ -107,7 +107,7 @@ var _ = Describe("Line order of the switches of a channel alias", func() {
 					"write",
 				),
 				edge("alias", "write"),
-				edgeTo("switch", "alias", "f1"),
+				switchBy("switch", "f1"),
 			},
 			node("switch"), node("value"), node("write"),
 		)
@@ -119,7 +119,7 @@ var _ = Describe("Line order of the switches of a channel alias", func() {
 			[]ir.Edge{
 				edge("value", "write"),
 				edge("alias", "write"),
-				edgeTo("switch", "alias", "f1"),
+				switchBy("switch", "f1"),
 				edge("alias", "call"),
 			},
 			node("value"), node("write"), node("switch"), node("call"),
@@ -134,8 +134,8 @@ var _ = Describe("Line order of the switches of a channel alias", func() {
 			[]ir.Edge{
 				edge("value", "write"),
 				edge("alias", "write"),
-				edgeTo("first", "alias", "f1"),
-				edgeTo("second", "alias", "f2"),
+				switchBy("first", "f1"),
+				switchBy("second", "f2"),
 			},
 			node("value"), node("write"), node("first"), node("second"),
 		)
@@ -151,7 +151,7 @@ var _ = Describe("Line order of the switches of a channel alias", func() {
 					"on",
 				),
 				edge("alias", "on"),
-				edgeTo("switch", "alias", "f1"),
+				switchBy("switch", "f1"),
 			},
 			node("source"), node("on"), node("switch"),
 		)
@@ -176,7 +176,7 @@ var _ = Describe("Line order of the switches of a channel alias", func() {
 				edge("source", "value"),
 				edge("value", "write"),
 				edge("alias", "write"),
-				edgeTo("switch", "alias", "f1"),
+				switchBy("switch", "f1"),
 			},
 			node("source"), scope("body", nil, node("value"), node("write")),
 			node("switch"),
@@ -191,7 +191,7 @@ var _ = Describe("Line order of the switches of a channel alias", func() {
 			[]ir.Edge{
 				edge("value", "write"),
 				edge("alias", "write"),
-				edgeTo("switch", "alias", "f1"),
+				switchBy("switch", "f1"),
 				edge("alias", "call"),
 			},
 			scope("body", startedBy("call"), node("value"), node("write")),
