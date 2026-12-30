@@ -662,6 +662,7 @@ var _ = Describe("Service", func() {
 		It("Should keep the reason across a restart", func(ctx SpecContext) {
 			session, token := logIn(ctx)
 			revoke(ctx, auth.EndReasonRevoked, session.Key)
+			Expect(svc.Close()).To(Succeed())
 			restarted := MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
 				DB:             db,
 				Authenticators: authenticators,
@@ -704,8 +705,8 @@ var _ = Describe("Service", func() {
 		It("Should tell a stream that opens as it ends", func(ctx SpecContext) {
 			session, _ := logIn(ctx)
 			revoke(ctx, auth.EndReasonRevoked, session.Key)
-			_, _, err := svc.Hold(ctx, session.Key)
-			Expect(err).To(MatchError(auth.ErrSessionRevoked))
+			Expect(svc.Hold(ctx, session.Key)).Error().
+				To(MatchError(auth.ErrSessionRevoked))
 		})
 		It("Should ignore an unknown key", func(ctx SpecContext) {
 			_, token := logIn(ctx)
