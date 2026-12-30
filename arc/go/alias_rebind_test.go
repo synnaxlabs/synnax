@@ -276,6 +276,81 @@ var _ = Describe("Channel alias that a stage points at another channel", func() 
 			}
 			start_cmd => hold()`,
 			[]uint32{start}, []uint8{2}, []uint8{3}, nil),
+		Entry("a chain of calls above the assignment", `
+			func add(v u8) u8 {
+				return v + 1
+			}
+			stage hold() {
+				o := a_out
+				1 -> add{} -> add{} -> o
+				o = b_out
+			}
+			start_cmd => hold()`,
+			[]uint32{start}, []uint8{3}, nil, nil),
+		Entry("a write in a body below the assignment", `
+			stage hold() {
+				o := a_out
+				o = b_out
+				stage {
+					u8(2) -> o
+				}
+			}
+			start_cmd => hold()`,
+			[]uint32{start}, nil, []uint8{2}, nil),
+		Entry("a body that writes above a body that has the assignment", `
+			stage hold() {
+				o := a_out
+				stage {
+					u8(2) -> o
+				}
+				stage {
+					o = b_out
+				}
+			}
+			start_cmd => hold()`,
+			[]uint32{start}, []uint8{2}, nil, nil),
+		Entry("a body that writes below a body that has the assignment", `
+			stage hold() {
+				o := a_out
+				stage {
+					o = b_out
+				}
+				stage {
+					u8(2) -> o
+				}
+			}
+			start_cmd => hold()`,
+			[]uint32{start}, nil, []uint8{2}, nil),
+		Entry("a body that a constant starts below the assignment", `
+			stage hold() {
+				o := a_out
+				o = b_out
+				1 => stage {
+					u8(2) -> o
+				}
+			}
+			start_cmd => hold()`,
+			[]uint32{start}, nil, []uint8{2}, nil),
+		Entry("a constant above, between and below two assignments", `
+			stage hold() {
+				o := a_out
+				1 -> o
+				o = b_out
+				2 -> o
+				o = c_out
+				3 -> o
+			}
+			start_cmd => hold()`,
+			[]uint32{start}, []uint8{1}, []uint8{2}, []uint8{3}),
+		Entry("a copy of the alias above the assignment", `
+			stage hold() {
+				o := a_out
+				p := o
+				u8(2) -> p
+				o = b_out
+			}
+			start_cmd => hold()`,
+			[]uint32{start}, []uint8{2}, nil, nil),
 		Entry("a flat sequence", `
 			sequence main() {
 				o := a_out
