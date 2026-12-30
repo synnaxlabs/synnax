@@ -44,7 +44,8 @@ type Negation struct {
 
 // UnsignedNegations returns each '-' on a value or a series of an unsigned type that
 // the analysis of ctx found, in the order of the source. '-' and an integer are one
-// signed literal, so the result does not have them.
+// signed literal, so the result does not have them. Analysis of the operand rejects a
+// channel of series.
 func UnsignedNegations[T antlr.ParserRuleContext](ctx context.Context[T]) []Negation {
 	var found []Negation
 	for node, typ := range ctx.TypeMap {
@@ -56,11 +57,11 @@ func UnsignedNegations[T antlr.ParserRuleContext](ctx context.Context[T]) []Nega
 		if !ok || negation.MINUS() == nil {
 			continue
 		}
-		typ = ctx.Constraints.ResolveExpression(typ).UnwrapChan()
+		typ = ctx.Constraints.ResolveExpression(typ)
 		if !typ.Unwrap().IsUnsignedInteger() || isInteger(operand) {
 			continue
 		}
-		found = append(found, Negation{AST: negation, Type: typ})
+		found = append(found, Negation{AST: negation, Type: typ.UnwrapChan()})
 	}
 	slices.SortFunc(found, func(a, b Negation) int {
 		at, other := a.AST.GetStart(), b.AST.GetStart()
