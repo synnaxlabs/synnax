@@ -161,8 +161,9 @@ func (r *registry) all() []*progress {
 }
 
 // onHistoryChange adds a change of stored data to the progress of each other Core. A
-// writer waits for it, so it does no I/O. A loss of samples stays here: the other Core
-// then has the only good ones.
+// writer waits for it, so it does no I/O, except that a delete can read the newest part
+// of the channel. A loss of samples stays here: the other Core then has the only good
+// ones.
 func (r *registry) onHistoryChange(_ context.Context, c framer.HistoryChange) {
 	switch c.Kind {
 	case framer.HistoryAdded:
