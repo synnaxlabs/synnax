@@ -31,6 +31,21 @@ The control cells of a table are in `symbols.md`.
 - A drag that selects, fills, or moves a row or column scrolls the table while the
   pointer waits at the edge of the view.
 
+## Frozen rows and columns
+
+- The first rows and columns can stay in view while the rest scrolls. They belong to the
+  table, so each person who opens it sees them. The column letters and row numbers
+  always stay in view.
+- A person sets them from the menu of a row number or a column letter, **Freeze up to
+  row 2**, or in the settings of the table. Each menu item names the row or column that
+  it freezes up to.
+- A row that moves in among the frozen ones joins them, and one that moves out leaves
+  them. A new row among them is frozen too.
+- **A 2 px gray line marks the edge, only while cells are hidden under it.** A gridline
+  there reads as any other line, so nothing would tell that rows are out of view. A line
+  that a person set stays as it is.
+- In a tab too small to scroll beside them, the whole table scrolls.
+
 ## Keys
 
 These keys work while a person edits the table.
