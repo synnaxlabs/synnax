@@ -437,6 +437,33 @@ describe("queries", () => {
     });
   });
 
+  describe("retrieveList", () => {
+    it("should make the first answer of useResultList current", async () => {
+      const prefix = `rl${id.create()}`;
+      const query = { where: { name: { startsWith: prefix } } };
+      const viewer = createTestClient();
+      const create = async (suffix: string): Promise<channel.Key> => {
+        const { key } = await client.channels.create({
+          name: `${prefix}_${suffix}`,
+          dataType: DataType.FLOAT32,
+          virtual: true,
+        });
+        return key;
+      };
+      const keysOf = (channels: channel.Channel[] = []): channel.Key[] =>
+        channels.map(({ key }) => key).sort((a, b) => a - b);
+      const first = await create("a");
+      expect(keysOf(await Channel.retrieveList(viewer, query))).toEqual([first]);
+      // No reader watches the list of the viewer, so it misses this channel.
+      const second = await create("b");
+      await Channel.retrieveList(viewer, query);
+      const { result } = renderHook(() => Channel.useResultList(query), {
+        wrapper: await createAsyncSynnaxWrapper({ client: viewer }),
+      });
+      expect(keysOf(result.current.data)).toEqual([first, second]);
+    });
+  });
+
   describe("useMultiple", () => {
     it("should fetch the full answer when only part of it is cached", async () => {
       const ch1 = await newVirtualChannel(client);

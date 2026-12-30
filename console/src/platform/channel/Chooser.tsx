@@ -64,13 +64,16 @@ const NO_PROJECTS: resource.Resource[] = [];
 
 /** What a {@link Chooser} chooses from: channels in the tree of their folders. */
 export interface Choices {
-  /** Absent until the channels load. The first tree is current, so it is safe to keep. */
+  /**
+   * Absent until the channels load. The first tree is current, so a caller can take its
+   * first choice from it.
+   */
   root?: Branch;
   /** Why the channels did not load. */
   error?: Flux.ErrorResult["status"];
 }
 
-/** A read of the lists behind the choices, from the Core when a list is old. */
+/** A finished read of the lists behind the choices. */
 interface ChoicesRead extends Pick<Choices, "error"> {
   client: Client;
   query: Channel.ListQuery;
@@ -102,7 +105,7 @@ export const useChoices = (query: Channel.ListQuery): Choices => {
   const projects = Resource.useResultMultiple(ids.length === 0 ? null : { ids });
   if (channels.variant === "error") return { error: channels.status };
   if (folders.variant === "error") return { error: folders.status };
-  // A list that was not watched for a while starts with an old answer.
+  // A list that nobody watched for a while starts with an old answer.
   if (read == null || read.client !== client || read.query !== query) return {};
   if (read.error != null) return { error: read.error };
   if (channels.data == null || folders.data == null) return {};
