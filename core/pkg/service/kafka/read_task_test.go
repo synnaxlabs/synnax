@@ -465,7 +465,7 @@ var _ = Describe("Read task", func() {
 		Expect(stat.Variant).To(Equal(status.VariantWarning))
 		Expect(stat.Message).To(Equal("Skipped 1 of 2 records"))
 		Expect(stat.Description).
-			To(Equal("Record value: field v: no value at /v: validation error " +
+			To(Equal("Record value: field v: no value at /v " +
 				"(topic " + topic + ", partition 0, offset 0)."))
 		Expect(stat.Details.Running).To(BeTrue())
 	})
@@ -1494,7 +1494,7 @@ var _ = Describe("Read task", func() {
 					Expect(stat.Message).To(Equal("Skipped 1 of 2 records"))
 					Expect(stat.Description).To(Equal(
 						"Record value: field plain: the payload has 2 bytes and the " +
-							"field needs 3: validation error (topic " + topic +
+							"field needs 3 (topic " + topic +
 							", partition 0, offset 0).",
 					))
 				},
@@ -1952,7 +1952,7 @@ var _ = Describe("Read task", func() {
 			stat := taskStatus(ctx, t)
 			Expect(stat.Message).To(HavePrefix("Skipped"))
 			Expect(stat.Description).
-				To(HavePrefix("Record value: field v: no value at /v: validation error " +
+				To(HavePrefix("Record value: field v: no value at /v " +
 					"(topic " + topic + ", partition 0, offset "))
 			Expect(stat.Variant).To(Equal(status.VariantWarning))
 			Expect(stat.Details.Running).To(BeTrue())
@@ -1979,7 +1979,7 @@ var _ = Describe("Read task", func() {
 			WithTimeout(15 * time.Second).Should(Equal("Skipped 3 of 3 records"))
 		stat := taskStatus(ctx, t)
 		Expect(stat.Description).
-			To(Equal("Record value: field v: no value at /v: validation error " +
+			To(Equal("Record value: field v: no value at /v " +
 				"(topic " + topic + ", partition 0, offset 2)."))
 		Expect(stat.Details.Data).To(HaveKeyWithValue("stats", SatisfyAll(
 			HaveKeyWithValue("read", BeNumerically("==", 3)),
@@ -2186,8 +2186,8 @@ var _ = Describe("Read task", func() {
 		Expect(producer.ProduceSync(ctx, rec).FirstErr()).To(Succeed())
 		Eventually(func() string { return taskStatus(ctx, t).Description }).
 			WithTimeout(15 * time.Second).
-			Should(Equal("Record value: jsontext: unexpected EOF after offset 1: " +
-				"validation error (topic " + topic + ", partition 0, offset 0)."))
+			Should(Equal("Record value: jsontext: unexpected EOF after offset 1 " +
+				"(topic " + topic + ", partition 0, offset 0)."))
 		produceJSON(ctx, producer, topic, "", map[string]any{"ts": 10e9, "v": 1.0})
 		Expect(floats(expectStored(ctx, data.Key(), 1))).To(Equal([]float64{1}))
 	})
@@ -2337,7 +2337,7 @@ var _ = Describe("Read task", func() {
 			Eventually(func() string { return taskStatus(ctx, t).Description }).
 				WithTimeout(15 * time.Second).
 				Should(Equal(
-					"Record value: field v: no value at /vals/01: validation error " +
+					"Record value: field v: no value at /vals/01 " +
 						"(topic " + topic + ", partition 0, offset 0).",
 				))
 		},
@@ -2531,8 +2531,8 @@ var _ = Describe("Read task", func() {
 			produceJSON(ctx, producer, topic, "", map[string]any{"ts": 10e9, "v": 256})
 			Eventually(func() string { return taskStatus(ctx, t).Description }).
 				WithTimeout(15 * time.Second).
-				Should(Equal("Record value: field v: 256 is out of range for uint8: " +
-					"validation error (topic " + topic + ", partition 0, offset 0)."))
+				Should(Equal("Record value: field v: 256 is out of range for uint8 " +
+					"(topic " + topic + ", partition 0, offset 0)."))
 			stat := taskStatus(ctx, t)
 			Expect(stat.Variant).To(Equal(status.VariantWarning))
 			Expect(stat.Details.Running).To(BeTrue())

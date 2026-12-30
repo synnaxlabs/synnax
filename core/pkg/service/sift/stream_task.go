@@ -152,7 +152,7 @@ func (t *streamTask) open(
 func leftOut(dropped []error) string {
 	reasons := make([]string, len(dropped))
 	for i, err := range dropped {
-		reasons[i] = err.Error()
+		reasons[i] = task.ErrorText(err)
 	}
 	return "Sift did not get these channels: " + strings.Join(reasons, "; ") + "."
 }
@@ -189,7 +189,7 @@ func (t *streamTask) newEngine(
 		},
 		OnRetry: func(ctx context.Context, err error) { runs.health.setSend(ctx, err) },
 		OnRunRetry: func(ctx context.Context, err error) {
-			runs.health.setRun(ctx, err.Error())
+			runs.health.setRun(ctx, task.ErrorText(err))
 		},
 	})
 }
@@ -295,7 +295,7 @@ func (r *runSync) run(ctx context.Context) error {
 		if st, ok := statusOf(err); ok && denied(st) {
 			return failure(r.uri, st.Err())
 		}
-		r.health.setRun(ctx, err.Error())
+		r.health.setRun(ctx, task.ErrorText(err))
 	}
 }
 

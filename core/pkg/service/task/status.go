@@ -29,6 +29,13 @@ func NewStatusDetails(t Task, running bool) StatusDetails {
 	}
 }
 
+// ErrorText returns the message of err with no validation suffix, for a task status
+// that
+// shows it as it is or inside a longer text.
+func ErrorText(err error) string {
+	return errors.MessageWithout(err, validate.ErrValidation)
+}
+
 // Describe returns the text of err for the description of a task status. A validation
 // error reads as sentences with no config path, one line per joined error, then says to
 // change the config and deploy the task. Its text must name its subject. Any other
@@ -50,7 +57,7 @@ func Sentences(err error) string {
 		}
 		return strings.Join(lines, "\n")
 	}
-	text := errors.MessageWithout(err, validate.ErrValidation)
+	text := ErrorText(err)
 	if p, ok := errors.AsType[validate.PathError](err); ok {
 		// The text that wraps p, such as the target it names, stays.
 		text = strings.Replace(text, strings.Join(p.Path, ".")+": ", "", 1)

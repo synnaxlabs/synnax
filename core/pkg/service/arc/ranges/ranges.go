@@ -29,6 +29,7 @@ import (
 	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
@@ -289,7 +290,7 @@ func dispatchCreate(
 	if err := db.WithTx(ctx, func(tx gorp.Tx) error {
 		return rng.NewWriter(tx).Create(ctx, &r)
 	}); err != nil {
-		report(ctx, status.VariantWarning, createFailed, err.Error())
+		report(ctx, status.VariantWarning, createFailed, task.ErrorText(err))
 		return ""
 	}
 	return r.Key.String()
@@ -338,7 +339,7 @@ func dispatchEnd(
 			Value: telem.Now(),
 		}))
 	}); err != nil {
-		report(ctx, status.VariantWarning, endFailed, err.Error())
+		report(ctx, status.VariantWarning, endFailed, task.ErrorText(err))
 		return ""
 	}
 	return uid.String()

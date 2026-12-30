@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/ingest"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/fault"
@@ -507,7 +508,7 @@ func (u *uploader) finish(
 	case err != nil:
 		s.Variant = status.VariantError
 		s.Message = "Failed to upload to Sift"
-		s.Description = err.Error()
+		s.Description = task.ErrorText(err)
 	default:
 		s.Variant = status.VariantSuccess
 		s.Message = "Uploaded to Sift"
@@ -547,7 +548,7 @@ func (u *uploader) open(
 	retrying := func(ctx context.Context, err error) {
 		s.Variant = status.VariantWarning
 		s.Message = "Retrying upload to Sift"
-		s.Description = err.Error()
+		s.Description = task.ErrorText(err)
 		u.write(ctx, s)
 	}
 	e, err := ingest.New(ctx, ingest.Config{

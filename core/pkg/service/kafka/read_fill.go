@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
@@ -119,7 +120,9 @@ func (f *filler) warn(ctx context.Context, wait time.Duration, err error) {
 	case err != nil && wait >= fillWarnAfter && !errors.Is(err, storage.ErrDiskFull):
 		w = driver.Warning{
 			Message: "Failed to save records from the time of the full disk",
-			Description: f.live.factoryCfg.Channel.NameErrors(ctx, err, nil).Error() +
+			Description: task.ErrorText(
+				f.live.factoryCfg.Channel.NameErrors(ctx, err, nil),
+			) +
 				". The task tries again.",
 		}
 	case f.deleted > 0 || f.late > 0:

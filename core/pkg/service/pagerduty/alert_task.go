@@ -269,7 +269,7 @@ func (t *alertTask) sendEvent(
 			zap.Any("event", event),
 			zap.Error(err),
 		)
-		t.ReportError(ctx, "Failed to send PagerDuty event", err.Error())
+		t.ReportError(ctx, "Failed to send PagerDuty event", task.ErrorText(err))
 		return
 	}
 	t.factoryCfg.L.Debug(

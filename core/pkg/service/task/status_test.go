@@ -65,6 +65,30 @@ var _ = Describe("Describe", func() {
 	)
 })
 
+var _ = DescribeTable("ErrorText",
+	func(err error, text string) {
+		Expect(task.ErrorText(err)).To(Equal(text))
+	},
+	Entry("Should keep an error that is not a validation error",
+		errors.New("connection refused"), "connection refused",
+	),
+	Entry("Should keep the config path and drop the validation suffix",
+		validate.PathedError(validate.Errorf("must be non-empty"), "topics"),
+		"topics: must be non-empty",
+	),
+	Entry("Should drop the suffix of a wrapped and marked validation error",
+		errors.Mark(
+			errors.Wrap(validate.Errorf("1.5 does not fit"), "tag count"),
+			errors.New("temporary"),
+		),
+		"tag count: 1.5 does not fit",
+	),
+	Entry("Should drop the suffix of each member of a joined error",
+		errors.Join(validate.Errorf("tag a"), validate.Errorf("tag b")),
+		"tag a\ntag b",
+	),
+)
+
 var _ = Describe("Sentences", func() {
 	DescribeTable("Should return an error as sentences with no config path",
 		func(err error, text string) {
