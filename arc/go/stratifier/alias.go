@@ -16,51 +16,49 @@ import (
 
 // alias holds the nodes that depend on which channel a channel alias names.
 type alias struct {
-	// switches holds the key of each node that points the alias at a channel.
+	// switches holds the key of each node that points the alias at another channel.
 	switches set.Set[string]
-	// uses holds the key of each node that reads or writes through the alias.
+	// uses holds the key of each node that takes the channel of the alias. An "on" node
+	// is not one: it gives only samples that come after its scope starts.
 	uses set.Set[string]
 }
 
 // collectAliases returns the channel aliases of prog that a node switches.
 func collectAliases(prog *ir.IR) []alias {
-	holders := set.New[string]()
+	// initial maps the key of each node that holds a channel to its input for the
+	// first channel, which is not a switch.
+	initial := make(map[string]string)
+	readers := set.New[string]()
 	for _, n := range prog.Nodes {
-		if n.HoldsChannel() {
-			holders.Add(n.Key)
+		if n.HoldsChannel() && len(n.Inputs) > 0 {
+			initial[n.Key] = n.Inputs[0].Name
+		} else if n.Type == "on" {
+			readers.Add(n.Key)
 		}
 	}
-	if len(holders) == 0 {
+	if len(initial) == 0 {
 		return nil
 	}
-	targets := make(map[string][]string, len(holders))
-	switches := make(map[string]set.Set[string], len(holders))
+	uses := make(map[string]set.Set[string], len(initial))
+	switches := make(map[string]set.Set[string], len(initial))
+	add := func(to map[string]set.Set[string], holder, node string) {
+		if to[holder] == nil {
+			to[holder] = set.New[string]()
+		}
+		to[holder].Add(node)
+	}
 	for _, e := range prog.Edges {
 		src, tgt := e.Source.Node, e.Target.Node
-		if holders.Contains(src) {
-			targets[src] = append(targets[src], tgt)
-		} else if holders.Contains(tgt) {
-			if switches[tgt] == nil {
-				switches[tgt] = set.New[string]()
-			}
-			switches[tgt].Add(src)
+		if _, ok := initial[src]; ok && !readers.Contains(tgt) {
+			add(uses, src, tgt)
+		}
+		if first, ok := initial[tgt]; ok && e.Target.Param != first {
+			add(switches, tgt, src)
 		}
 	}
 	aliases := make([]alias, 0, len(switches))
 	for holder, s := range switches {
-		uses, seen := set.New[string](), set.New(holder)
-		// A parameter that takes the alias follows it, so its uses count too.
-		for pending := []string{holder}; len(pending) > 0; pending = pending[1:] {
-			for _, t := range targets[pending[0]] {
-				if !holders.Contains(t) {
-					uses.Add(t)
-				} else if !seen.Contains(t) {
-					seen.Add(t)
-					pending = append(pending, t)
-				}
-			}
-		}
-		aliases = append(aliases, alias{switches: s, uses: uses})
+		aliases = append(aliases, alias{switches: s, uses: uses[holder]})
 	}
 	return aliases
 }

@@ -276,17 +276,6 @@ var _ = Describe("Channel alias that a stage points at another channel", func() 
 			}
 			start_cmd => hold()`,
 			[]uint32{start}, []uint8{2}, []uint8{3}, nil),
-		Entry("a stage that takes the alias above the assignment", `
-			stage sub(target chan u8) {
-				u8(2) -> target
-			}
-			stage hold() {
-				o := a_out
-				sub(o)
-				o = b_out
-			}
-			start_cmd => hold()`,
-			[]uint32{start}, []uint8{2}, nil, nil),
 		Entry("a flat sequence", `
 			sequence main() {
 				o := a_out
@@ -297,10 +286,10 @@ var _ = Describe("Channel alias that a stage points at another channel", func() 
 			[]uint32{start}, nil, []uint8{2}, nil),
 	)
 
-	It("Should write to the new channel from a call with no trigger", func(
+	It("Should write to the earlier channel from a call above the assignment", func(
 		ctx SpecContext,
 	) {
-		written := run(ctx, `
+		Expect(run(ctx, `
 			func put(target chan u8) {
 				target = 2
 			}
@@ -309,9 +298,25 @@ var _ = Describe("Channel alias that a stage points at another channel", func() 
 				put(o)
 				o = b_out
 			}
+			start_cmd => hold()`, start)[0]).To(Equal([]uint8{2}))
+	})
+
+	It("Should write to the new channel from a call below a late assignment", func(
+		ctx SpecContext,
+	) {
+		written := run(ctx, `
+			func put(target chan u8) {
+				target = 3
+			}
+			stage hold() {
+				o := a_out
+				u8(2) -> o
+				o = b_out
+				put(o)
+			}
 			start_cmd => hold()`, start)
-		Expect(written[0]).To(BeEmpty())
-		Expect(written[1]).To(And(Not(BeEmpty()), HaveEach(uint8(2))))
+		Expect(written[0]).To(Equal([]uint8{2}))
+		Expect(written[1]).To(And(Not(BeEmpty()), HaveEach(uint8(3))))
 	})
 
 	It("Should read from the new channel", func(ctx SpecContext) {
@@ -325,8 +330,8 @@ var _ = Describe("Channel alias that a stage points at another channel", func() 
 					again => next
 				}
 				stage two {
-					1 -> copy(i, a_out)
 					i = sensor_b
+					1 -> copy(i, a_out)
 				}
 			}
 			start_cmd => main()`, start, sensB, again)).

@@ -37,14 +37,23 @@ var _ = Describe("Line order of the switches of a channel alias", func() {
 			Kind: ir.EdgeKindConditional,
 		}}
 	}
-	// order stratifies members, where alias and param hold a channel, and returns the
+	edgeTo := func(src, tgt, param string) ir.Edge {
+		e := edge(src, tgt)
+		e.Target.Param = param
+		return e
+	}
+	// order stratifies members beside alias, which holds a channel, and returns the
 	// root.
 	order := func(edges []ir.Edge, members ...ir.Member) ir.Scope {
 		GinkgoHelper()
 		prog := programOf(append([]ir.Member{node("alias")}, members...), edges)
 		for i, n := range prog.Nodes {
-			if n.Key == "alias" || n.Key == "param" {
+			switch n.Key {
+			case "on":
+				prog.Nodes[i].Type = "on"
+			case "alias":
 				prog.Nodes[i].Type = "variable"
+				prog.Nodes[i].Inputs = types.Params{{Name: ir.DefaultInputParam}}
 				prog.Nodes[i].Outputs = types.Params{{
 					Name: ir.DefaultOutputParam,
 					Type: types.Chan(types.U8()),
@@ -57,7 +66,12 @@ var _ = Describe("Line order of the switches of a channel alias", func() {
 	It("Should keep a switch after a write above it", func() {
 		root := order(
 			[]ir.Edge{
-				edge("value", "write"), edge("alias", "write"), edge("switch", "alias"),
+				edge(
+					"value",
+					"write",
+				),
+				edge("alias", "write"),
+				edgeTo("switch", "alias", "f1"),
 			},
 			node("value"), node("write"), node("switch"),
 		)
@@ -69,7 +83,12 @@ var _ = Describe("Line order of the switches of a channel alias", func() {
 	It("Should put a moved switch in stratum zero of its own scope", func() {
 		root := order(
 			[]ir.Edge{
-				edge("value", "write"), edge("alias", "write"), edge("switch", "alias"),
+				edge(
+					"value",
+					"write",
+				),
+				edge("alias", "write"),
+				edgeTo("switch", "alias", "f1"),
 			},
 			node("value"), node("write"), node("switch"),
 		)
@@ -83,7 +102,12 @@ var _ = Describe("Line order of the switches of a channel alias", func() {
 	It("Should keep a switch above each write in stratum zero", func() {
 		root := order(
 			[]ir.Edge{
-				edge("value", "write"), edge("alias", "write"), edge("switch", "alias"),
+				edge(
+					"value",
+					"write",
+				),
+				edge("alias", "write"),
+				edgeTo("switch", "alias", "f1"),
 			},
 			node("switch"), node("value"), node("write"),
 		)
@@ -95,7 +119,7 @@ var _ = Describe("Line order of the switches of a channel alias", func() {
 			[]ir.Edge{
 				edge("value", "write"),
 				edge("alias", "write"),
-				edge("switch", "alias"),
+				edgeTo("switch", "alias", "f1"),
 				edge("alias", "call"),
 			},
 			node("value"), node("write"), node("switch"), node("call"),
@@ -110,8 +134,8 @@ var _ = Describe("Line order of the switches of a channel alias", func() {
 			[]ir.Edge{
 				edge("value", "write"),
 				edge("alias", "write"),
-				edge("first", "alias"),
-				edge("second", "alias"),
+				edgeTo("first", "alias", "f1"),
+				edgeTo("second", "alias", "f2"),
 			},
 			node("value"), node("write"), node("first"), node("second"),
 		)
@@ -119,17 +143,31 @@ var _ = Describe("Line order of the switches of a channel alias", func() {
 		Expect(root.Strata[1][2].Key()).To(Equal("second"))
 	})
 
-	It("Should count a use through a parameter that takes the alias", func() {
+	It("Should not move a switch after a node that reads the alias", func() {
 		root := order(
 			[]ir.Edge{
-				edge("alias", "param"),
-				edge("value", "write"),
-				edge("param", "write"),
-				edge("switch", "alias"),
+				edge(
+					"source",
+					"on",
+				),
+				edge("alias", "on"),
+				edgeTo("switch", "alias", "f1"),
 			},
-			node("param"), node("value"), node("write"), node("switch"),
+			node("source"), node("on"), node("switch"),
 		)
-		Expect(stratumOf(root, "switch")).To(Equal(1))
+		Expect(stratumOf(root, "on")).To(Equal(1))
+		Expect(stratumOf(root, "switch")).To(Equal(0))
+	})
+
+	It("Should not move the node of the initial value", func() {
+		root := order(
+			[]ir.Edge{
+				edge("value", "write"), edge("alias", "write"),
+				edge("initial", "alias"),
+			},
+			node("value"), node("write"), node("initial"),
+		)
+		Expect(stratumOf(root, "initial")).To(Equal(0))
 	})
 
 	It("Should keep a switch after a nested scope that writes above it", func() {
@@ -138,7 +176,7 @@ var _ = Describe("Line order of the switches of a channel alias", func() {
 				edge("source", "value"),
 				edge("value", "write"),
 				edge("alias", "write"),
-				edge("switch", "alias"),
+				edgeTo("switch", "alias", "f1"),
 			},
 			node("source"), scope("body", nil, node("value"), node("write")),
 			node("switch"),
@@ -153,7 +191,7 @@ var _ = Describe("Line order of the switches of a channel alias", func() {
 			[]ir.Edge{
 				edge("value", "write"),
 				edge("alias", "write"),
-				edge("switch", "alias"),
+				edgeTo("switch", "alias", "f1"),
 				edge("alias", "call"),
 			},
 			scope("body", startedBy("call"), node("value"), node("write")),
