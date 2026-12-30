@@ -36,9 +36,6 @@ type LocalKey = v1.LocalKey
 // and no invisible character. A name is unique in its group.
 type Name = v1.Name
 
-// CommandStatePair is the pair of channels that writes to one port.
-type CommandStatePair = v1.CommandStatePair
-
 // Channel is an internal representation of a channel containing all storage and
 // cluster-routing metadata. This type is used internally by the server; clients should
 // use APIChannel instead.

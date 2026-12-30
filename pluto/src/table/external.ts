@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+export { useAlign } from "@/table/align";
 export { Borders } from "@/table/borders";
 export * from "@/table/cells";
 export { type ConfirmLosses, type Loss, useChangeVariant } from "@/table/change";
@@ -16,6 +17,7 @@ export { useFit } from "@/table/fit";
 export {
   type CellFormat,
   type RowFormat,
+  setCellAlign,
   setCellFillColor,
   setFillColor,
   setGridlines,

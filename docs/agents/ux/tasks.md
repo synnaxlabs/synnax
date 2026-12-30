@@ -28,9 +28,12 @@
   With New channel, a **Name** field shows below, with the default name as its
   placeholder. For a taken name it says "Saves as tank_2". A rename of an existing
   channel stays in the task's list.
-- An output has two channels, so its line has a caret beside each name, Command and
-  State, that opens the same select. The cell shows the name alone, and the list shows
-  the folder. A pick of one never changes the other.
+- A list line that shows a command and a state has a caret beside each name that opens
+  the same select. The cell shows the name alone, and the list shows the folder. A pick
+  of one never changes the other.
+- A task whose entry details hold no channel field puts the same select behind a caret
+  in each line (`Task.ChannelSelectButton`), for inputs too: Modbus, Logix, OPC UA, and
+  NI digital.
 - A port or device change keeps the channel of an entry. A pick of another channel gives
   its raw readings a new channel too.
 - **Folder** (`Task.FolderField`) sits with the task's own settings and holds only the

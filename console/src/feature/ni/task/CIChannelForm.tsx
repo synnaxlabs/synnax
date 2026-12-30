@@ -574,6 +574,7 @@ const rangeOf = (c: CIChannel): closedBounds.ClosedBounds | undefined => {
 const TypeFields = createTypeFields<CIChannel>(CHANNEL_FORMS);
 
 export const CIChannelForm = ({ type, path, channelsPath }: CIChannelFormProps) => {
+  const value = Form.useFieldValue(path);
   const device = useChannelDevice(path);
   const port = Form.useFieldValue(path.port);
   const counter = device?.hardware?.counterInputs.find((c) => c.port === port);
@@ -596,6 +597,16 @@ export const CIChannelForm = ({ type, path, channelsPath }: CIChannelFormProps) 
           inputProps={{ allowNone: false, children: channelTypeItems(types) }}
         />
         <TypeFields type={type} path={path} />
+      </Form.Section>
+      <Form.Section title="Channel">
+        <Task.ChannelField
+          path={path.channel}
+          namePath={path.name}
+          rawPath={path.raw}
+          defaultName={
+            device == null ? "" : COUNTER_INPUT.name({ ...value, name: "" }, device)
+          }
+        />
       </Form.Section>
       <InputScaling
         path={path}
