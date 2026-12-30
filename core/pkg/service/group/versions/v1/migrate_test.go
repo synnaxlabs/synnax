@@ -25,12 +25,26 @@ import (
 
 var _ = DescribeNameMigration(
 	v1.NameMigration,
-	"Group",
+	"Folder",
 	func(name string) *v1.Group {
 		return &v1.Group{Key: uuid.New(), Name: name, Scope: resource.TypeDevice}
 	},
 	func(g *v1.Group) string { return g.Name },
 )
+
+var _ = Describe("NameMigration of a palette", func() {
+	It("Should name a blank palette after its key", func(ctx SpecContext) {
+		db := DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
+		tx := DeferClose(db.OpenTx())
+		g := v1.Group{Key: uuid.New(), Name: "  ", Scope: resource.TypeColor}
+		Expect(gorp.WrapWriter[v1.Key, *v1.Group](tx).Set(ctx, &g)).To(Succeed())
+		Expect(v1.NameMigration.Run(ctx, tx, alamos.Instrumentation{})).To(Succeed())
+		reader := gorp.WrapReader[v1.Key, *v1.Group](tx)
+		Expect(MustSucceed(reader.Get(ctx, g.Key)).Name).
+			To(Equal("Palette " + g.Key.String()[:8]))
+	})
+})
 
 var _ = Describe("NameMigration of a channel folder", func() {
 	It("Should leave the name to the channel table", func(ctx SpecContext) {

@@ -22,14 +22,19 @@ import (
 var Migration = migrate.NewEntry("v61_add_parent_and_scope", autoMigrateGroup)
 
 // NameMigration corrects the name of each stored group that breaks the rule of
-// resource.Name. It leaves the channel folders to the channel table, whose migration
-// reports each rename. Two groups can then share a name, so the migration that numbers
-// duplicate names must run after it.
+// resource.Name. The name of a group with nothing left starts with "Folder", or with
+// "Palette" for a group of colors. NameMigration leaves the channel folders to the
+// channel table, whose migration reports each rename. Two groups can then share a name,
+// so the migration that numbers duplicate names must run after it.
 var NameMigration = migrate.NewEntry(
 	"v63_trim_names",
 	func(_ context.Context, g Group) (Group, error) {
 		if g.Scope != resource.TypeChannel {
-			g.Name = resource.CleanName(g.Name, "Group", g.Key.String())
+			kind := "Folder"
+			if g.Scope == resource.TypeColor {
+				kind = "Palette"
+			}
+			g.Name = resource.CleanName(g.Name, kind, g.Key.String())
 		}
 		return g, nil
 	},

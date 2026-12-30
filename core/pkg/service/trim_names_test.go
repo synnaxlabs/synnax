@@ -187,7 +187,7 @@ var _ = Describe("Names with spaces at an end of an older release", func() {
 			&label.Label{Key: uuid.New(), Name: "Tank ", Color: c},
 		)).To(Succeed())
 		forgetApplied(ctx, n.DB, "Label", "v63_trim_names")
-		forgetApplied(ctx, n.DB, "Composition", "v63_number_duplicate_names")
+		forgetApplied(ctx, n.DB, "Composition", "v63_number_trimmed_names")
 		l := MustOpenContext(layer.Open(ctx, n))
 		var stored []label.Label
 		Expect(l.Label.NewRetrieve().Entries(&stored).Exec(ctx, n.DB)).To(Succeed())
@@ -213,7 +213,9 @@ var _ = Describe("Names with spaces at an end of an older release", func() {
 			ctx, &parent, inRig("Tank"), inRig(" Tank"),
 		)).To(Succeed())
 		forgetApplied(ctx, n.DB, "Group", "v63_trim_names")
-		forgetApplied(ctx, n.DB, "Composition", "v63_number_duplicate_names")
+		forgetApplied(ctx, n.DB, "Composition", "v63_number_trimmed_names")
+		// A build of main numbered names under this key before it trimmed any.
+		markApplied(ctx, n.DB, "Composition", "v63_number_duplicate_names")
 		l := MustOpenContext(layer.Open(ctx, n))
 		var stored []group.Group
 		Expect(l.Group.NewRetrieve().

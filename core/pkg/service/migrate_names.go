@@ -31,13 +31,13 @@ type namedService interface {
 // "Overview (1)", to each stored record of services whose name another record holds at
 // its place, and to the status of the record. It logs each rename, and one warning
 // status lists them. Of the services that share their names, the last one keeps a name.
-// The migration runs after every migration that makes a record.
+// The migration runs after every migration that makes a record or trims a name.
 func newDuplicateNameMigration(
 	statuses *status.Service,
 	services ...namedService,
 ) gorp.Migration {
 	return migrate.New(
-		"v63_number_duplicate_names",
+		"v63_number_trimmed_names",
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
 			var renames device.Renames
 			for _, s := range services {

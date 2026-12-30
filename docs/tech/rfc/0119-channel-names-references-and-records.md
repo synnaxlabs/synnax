@@ -669,7 +669,7 @@ change:
   as stored, and the skip rule keeps it writable (§4.1). A built-in is never renamed.
   The same pass runs on channel folders in the channel chain, with a frozen copy of the
   rule, in key order, and the group chain trims the names of other folders, where a
-  blank name becomes `Group <key>` and a taken one gets a number such as `Rigs (1)`;
+  blank name becomes `Folder <key>` and a taken one gets a number such as `Rigs (1)`;
   after both tables open, in a clash of a folder and a sibling channel, the name that a
   pass rewrote takes a suffix, and the folder does when both or neither were rewritten.
   A folder that the Core makes by name (`Metrics`) never takes the suffix; the clashing
