@@ -845,7 +845,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/ni/device/delete",
 		),
-		NIDeviceReplace: unary[nidevice.ReplaceRequest, struct{}](
+		NIDeviceReplace: unary[nidevice.ReplaceRequest, nidevice.ReplaceResponse](
 			router,
 			"/api/v1/ni/device/replace",
 		),
@@ -973,7 +973,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/labjack/device/delete",
 		),
-		LabJackDeviceReplace: unary[labjackdevice.ReplaceRequest, struct{}](
+		LabJackDeviceReplace: unary[labjackdevice.ReplaceRequest, labjackdevice.ReplaceResponse](
 			router,
 			"/api/v1/labjack/device/replace",
 		),

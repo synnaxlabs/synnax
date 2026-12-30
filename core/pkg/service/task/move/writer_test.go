@@ -26,7 +26,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	ni "github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/move"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -720,25 +719,6 @@ var _ = Describe("Writer", func() {
 					)
 					into = readOn(ctx, other, input("b", "AIN1", keys[1]))
 				})
-
-				run := func(ctx SpecContext, keys ...task.Key) {
-					GinkgoHelper()
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						w := statuses.NewWriter(tx)
-						for _, key := range keys {
-							if err := w.Set(ctx, &task.Status{
-								Owner:   new(task.ResourceID(key)),
-								Variant: status.VariantSuccess,
-								Message: "Running",
-								Time:    telem.Now(),
-								Details: task.StatusDetails{Running: true},
-							}); err != nil {
-								return err
-							}
-						}
-						return nil
-					})).To(Succeed())
-				}
 
 				It("Should deploy no task when none runs", func(ctx SpecContext) {
 					res := MustSucceed(apply(ctx, false, to(keys[0], other, "AIN0")))

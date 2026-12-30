@@ -65,8 +65,10 @@ var _ = Describe("Placement", func() {
 		_ gorp.Snapshot,
 		c *arctask.Config,
 		at config.Point,
-	) ([]patch.Set, error) {
-		return []patch.Set{{Path: []string{at.Entry}, Value: c.Key.String()}}, nil
+	) (config.Fit, error) {
+		return config.Fit{Edits: []patch.Set{
+			{Path: []string{at.Entry}, Value: c.Key.String()},
+		}}, nil
 	}
 	one := &config.Placement[*arctask.Config]{Place: place}
 	several := &config.Placement[*arctask.Config]{
@@ -164,7 +166,9 @@ var _ = Describe("Placement", func() {
 		It("Should return the edits for the stored config", func(ctx SpecContext) {
 			store, key := open(ctx, one)
 			Expect(store.Place(ctx, db, key, config.Point{Entry: "x"})).
-				To(Equal([]patch.Set{{Path: []string{"x"}, Value: key.String()}}))
+				To(HaveField("Edits", Equal([]patch.Set{
+					{Path: []string{"x"}, Value: key.String()},
+				})))
 		})
 
 		It("Should return an error when no config has the key", func(ctx SpecContext) {
@@ -215,7 +219,7 @@ var _ = Describe("NewTextPlacement", func() {
 	place := func(
 		ctx SpecContext,
 		at config.Point,
-	) ([]patch.Set, error) {
+	) (config.Fit, error) {
 		return config.NewTextPlacement(
 			"tag",
 			func(points []point) []point { return points },
@@ -226,7 +230,9 @@ var _ = Describe("NewTextPlacement", func() {
 
 	It("Should return the edit of the text field", func(ctx SpecContext) {
 		Expect(place(ctx, config.Point{Entry: "b", Address: "Torque"})).
-			To(Equal([]patch.Set{{Path: []string{"tag"}, Value: "Torque"}}))
+			To(HaveField("Edits", Equal([]patch.Set{
+				{Path: []string{"tag"}, Value: "Torque"},
+			})))
 	})
 
 	It("Should return no edits for an entry that is already there", func(

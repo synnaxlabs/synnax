@@ -391,7 +391,7 @@ type Transport struct {
 	NIDeviceRetrieve freighter.UnaryServer[nidevice.RetrieveRequest, nidevice.RetrieveResponse]
 	NIDeviceDispatch freighter.UnaryServer[nidevice.DispatchRequest, nidevice.DispatchResponse]
 	NIDeviceDelete   freighter.UnaryServer[nidevice.DeleteRequest, struct{}]
-	NIDeviceReplace  freighter.UnaryServer[nidevice.ReplaceRequest, struct{}]
+	NIDeviceReplace  freighter.UnaryServer[nidevice.ReplaceRequest, nidevice.ReplaceResponse]
 
 	// NI CHASSIS
 	NIChassisCreate   freighter.UnaryServer[nichassis.CreateRequest, nichassis.CreateResponse]
@@ -422,7 +422,7 @@ type Transport struct {
 	LabJackDeviceRetrieve freighter.UnaryServer[labjackdevice.RetrieveRequest, labjackdevice.RetrieveResponse]
 	LabJackDeviceDispatch freighter.UnaryServer[labjackdevice.DispatchRequest, labjackdevice.DispatchResponse]
 	LabJackDeviceDelete   freighter.UnaryServer[labjackdevice.DeleteRequest, struct{}]
-	LabJackDeviceReplace  freighter.UnaryServer[labjackdevice.ReplaceRequest, struct{}]
+	LabJackDeviceReplace  freighter.UnaryServer[labjackdevice.ReplaceRequest, labjackdevice.ReplaceResponse]
 
 	// ETHERCAT MASTER
 	EtherCATMasterCreate   freighter.UnaryServer[ethercatmaster.CreateRequest, ethercatmaster.CreateResponse]
@@ -1506,7 +1506,7 @@ func (l *Layer) BindTo(t Transport) {
 	bind.Retrieve(l.binder, t.NIDeviceRetrieve, l.NIDevice.Retrieve)
 	t.NIDeviceDispatch.BindHandler(bind.Write(l.binder, l.NIDevice.Dispatch))
 	t.NIDeviceDelete.BindHandler(bind.Write(l.binder, l.NIDevice.Delete))
-	t.NIDeviceReplace.BindHandler(bind.Write(l.binder, l.NIDevice.Replace))
+	t.NIDeviceReplace.BindHandler(bind.WriteRetrievable(l.binder, l.NIDevice.Replace))
 
 	// NI CHASSIS
 	bind.Create(l.binder, t.NIChassisCreate, l.NIChassis.Create, l.NIChassis.Replay())
@@ -1582,7 +1582,9 @@ func (l *Layer) BindTo(t Transport) {
 		bind.Write(l.binder, l.LabJackDevice.Dispatch),
 	)
 	t.LabJackDeviceDelete.BindHandler(bind.Write(l.binder, l.LabJackDevice.Delete))
-	t.LabJackDeviceReplace.BindHandler(bind.Write(l.binder, l.LabJackDevice.Replace))
+	t.LabJackDeviceReplace.BindHandler(
+		bind.WriteRetrievable(l.binder, l.LabJackDevice.Replace),
+	)
 	// MQTT BROKER
 	bind.Create(
 		l.binder,
@@ -2073,6 +2075,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	if l.LabJackDevice, err = labjackdevice.NewService(labjackdevice.ServiceConfig{
 		Device: cfg.Service.LabJack.Devices,
 		Status: cfg.Service.Status,
+		Move:   cfg.Service.TaskMove,
 	}); err != nil {
 		return nil, err
 	}
@@ -2149,6 +2152,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	if l.NIDevice, err = nidevice.NewService(nidevice.ServiceConfig{
 		Device: cfg.Service.NI.Devices,
 		Status: cfg.Service.Status,
+		Move:   cfg.Service.TaskMove,
 	}); err != nil {
 		return nil, err
 	}

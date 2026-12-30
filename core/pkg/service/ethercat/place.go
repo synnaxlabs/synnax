@@ -105,10 +105,10 @@ func (p placer) entry(
 	held heldEntry,
 	entries func(slave.PDOs) []slave.PDOEntry,
 	at config.Point,
-) ([]patch.Set, error) {
+) (config.Fit, error) {
 	index, subIndex, err := parseEntryAddress(at.Address)
 	if err != nil {
-		return nil, err
+		return config.Fit{}, err
 	}
 	var sets []patch.Set
 	if config.DeviceID(held.slave, slave.ResourceID) != at.Device {
@@ -121,17 +121,17 @@ func (p placer) entry(
 		sets = append(sets, patch.Set{Path: []string{"sub_index"}, Value: subIndex})
 	}
 	if len(sets) == 0 {
-		return nil, nil
+		return config.Fit{}, nil
 	}
 	s, err := p.slave(ctx, snap, at.Device)
 	if err != nil {
-		return nil, err
+		return config.Fit{}, err
 	}
 	to, ok := lo.Find(entries(s.PDOs), func(e slave.PDOEntry) bool {
 		return e.Index == index && e.SubIndex == subIndex
 	})
 	if !ok {
-		return nil, validate.Errorf(
+		return config.Fit{}, validate.Errorf(
 			"%s has no entry %s for the channel",
 			s.Name,
 			at.Address,
@@ -140,7 +140,7 @@ func (p placer) entry(
 	if held.dataType == nil || *held.dataType != to.DataType {
 		sets = append(sets, patch.Set{Path: []string{"data_type"}, Value: to.DataType})
 	}
-	return sets, nil
+	return config.Fit{Edits: sets}, nil
 }
 
 // errUnresolved is returned for a channel that has no address to move from.
@@ -153,16 +153,16 @@ func (p placer) read(
 	snap gorp.Snapshot,
 	c *ReadConfig,
 	at config.Point,
-) ([]patch.Set, error) {
+) (config.Fit, error) {
 	ch, ok := lo.Find(c.Channels, func(ch ReadChannel) bool {
 		return ch.Variant != nil && ch.Base().Key == at.Entry
 	})
 	if !ok {
-		return nil, config.EntryNotFound(at.Entry)
+		return config.Fit{}, config.EntryNotFound(at.Entry)
 	}
 	v, ok := ch.Variant.(EntryReadChannel)
 	if !ok {
-		return nil, errUnresolved
+		return config.Fit{}, errUnresolved
 	}
 	return p.entry(ctx, snap, heldEntry{
 		slave: v.Device, index: v.Index, subIndex: v.SubIndex, dataType: v.DataType,
@@ -178,16 +178,16 @@ func (p placer) write(
 	snap gorp.Snapshot,
 	c *WriteConfig,
 	at config.Point,
-) ([]patch.Set, error) {
+) (config.Fit, error) {
 	ch, ok := lo.Find(c.Channels, func(ch WriteChannel) bool {
 		return ch.Variant != nil && ch.Base().Key == at.Entry
 	})
 	if !ok {
-		return nil, config.EntryNotFound(at.Entry)
+		return config.Fit{}, config.EntryNotFound(at.Entry)
 	}
 	v, ok := ch.Variant.(EntryWriteChannel)
 	if !ok {
-		return nil, errUnresolved
+		return config.Fit{}, errUnresolved
 	}
 	return p.entry(ctx, snap, heldEntry{
 		slave: v.Device, index: v.Index, subIndex: v.SubIndex, dataType: v.DataType,

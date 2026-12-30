@@ -17,9 +17,11 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task/move"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/validate"
@@ -35,6 +37,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Status *status.Service
+	// Move fits the tasks of a device to another model.
+	//
+	// [REQUIRED]
+	Move *move.Service
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -43,6 +49,7 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Device = override.Nil(c.Device, other.Device)
 	c.Status = override.Nil(c.Status, other.Status)
+	c.Move = override.Nil(c.Move, other.Move)
 	return c
 }
 
@@ -51,6 +58,7 @@ func (c ServiceConfig) Validate() error {
 	v := validate.New()
 	v.NotNil("device", c.Device)
 	v.NotNil("status", c.Status)
+	v.NotNil("move", c.Move)
 	return v.Error()
 }
 
@@ -230,19 +238,69 @@ type ReplaceRequest struct {
 	// Replacement selects the device whose hardware moves to the first one. The Core
 	// deletes it.
 	Replacement device.Key `json:"replacement"`
+	// Changes give channels another address. The Core reads it only when the models
+	// differ.
+	Changes []move.Change `json:"changes"`
+	// Disable are the channels to switch off when they do not fit the other model.
+	Disable channel.Keys `json:"disable"`
+	// DryRun returns what the request would change, and changes nothing.
+	DryRun bool `json:"dry_run"`
 }
 
-// Named returns both devices, since a refusal gives their names and models.
+var (
+	_ bind.Named     = ReplaceRequest{}
+	_ bind.Rehearsal = ReplaceRequest{}
+)
+
+// Named returns both devices, since a refusal gives their names, and the channels of
+// the request.
 func (r ReplaceRequest) Named() []resource.ID {
-	return []resource.ID{device.ResourceID(r.Key), device.ResourceID(r.Replacement)}
+	ids := []resource.ID{device.ResourceID(r.Key), device.ResourceID(r.Replacement)}
+	for _, c := range r.Changes {
+		ids = append(ids, channel.ResourceID(c.Channel))
+	}
+	return ids
 }
 
-// Replace gives a device the hardware of another device of the same model, then deletes
-// the other one.
+// Rehearses implements bind.Rehearsal.
+func (r ReplaceRequest) Rehearses() bool { return r.DryRun }
+
+// ReplaceResponse is what a request changed in the tasks of the device. It is empty
+// when the two devices have the same model.
+type ReplaceResponse = move.Refitted
+
+// Replace gives a device the hardware of another device, then deletes the other one.
+// When the models differ, it first fits the tasks of the device to the new one, as
+// move.Writer.Refit does.
 func (s *Service) Replace(
 	ctx context.Context,
 	tx gorp.Tx,
+	visible bind.Retrievable,
 	req ReplaceRequest,
-) (struct{}, error) {
-	return struct{}{}, s.cfg.Device.NewWriter(tx).Replace(ctx, req.Key, req.Replacement)
+) (ReplaceResponse, error) {
+	var devices []device.Device
+	if err := s.cfg.Device.NewRetrieve().
+		Where(device.MatchKeys(req.Key, req.Replacement)).
+		Entries(&devices).
+		Exec(ctx, tx); err != nil {
+		return ReplaceResponse{}, err
+	}
+	var res ReplaceResponse
+	if len(devices) == 2 && devices[0].Model != devices[1].Model {
+		var err error
+		if res, err = s.cfg.Move.NewWriter(tx, visible).Refit(ctx, move.Refit{
+			Device:      device.ResourceID(req.Key),
+			Replacement: device.ResourceID(req.Replacement),
+			Changes:     req.Changes,
+			Disable:     req.Disable,
+			DryRun:      req.DryRun,
+		}); err != nil {
+			return ReplaceResponse{}, err
+		}
+	}
+	if err := s.cfg.Device.NewWriter(tx).
+		Replace(ctx, req.Key, req.Replacement); err != nil {
+		return ReplaceResponse{}, err
+	}
+	return res, nil
 }

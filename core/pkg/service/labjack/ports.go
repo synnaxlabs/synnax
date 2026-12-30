@@ -64,6 +64,14 @@ var ports = map[device.Model]map[portKind][]portRange{
 	},
 }
 
+// The inputs of a T4 have fixed ranges: ±10 V up to t4LastHighVoltage, and 0 V to 2.5 V
+// on the others.
+const (
+	t4LastHighVoltage uint16  = 3
+	t4HighVoltage     float64 = 10
+	t4LowVoltage      float64 = 2.5
+)
+
 func hasPort(model device.Model, kind portKind, number uint16) bool {
 	return slices.ContainsFunc(ports[model][kind], func(r portRange) bool {
 		return r.first <= number && number <= r.last
