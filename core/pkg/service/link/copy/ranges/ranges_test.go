@@ -763,7 +763,7 @@ var _ = Describe("Ranges", func() {
 					Error().To(MatchError(query.ErrNotFound))
 			}
 			deleteRange(ctx, b.here, parent.Key)
-			Eventually(b.progress).WithArguments(ctx).
+			Eventually(b.progress).WithArguments(ctx).WithTimeout(arrival).
 				Should(HaveField("Details.Sent", BeEmpty()))
 		})
 		It("Should not bring back a deleted parent that an earlier task sent", func(

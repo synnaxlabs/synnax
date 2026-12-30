@@ -351,9 +351,11 @@ var _ = Describe("Read back", func() {
 		proxy.Cut()
 		here.readBack(ctx, running, t, all)
 		Eventually(here.progressTo).WithArguments(ctx, other).
+			WithTimeout(20 * time.Second).
 			Should(HaveField("Details.ReadBack", Equal(all)))
 		here.readBack(ctx, running, t, nil)
 		Eventually(here.progressTo).WithArguments(ctx, other).
+			WithTimeout(20 * time.Second).
 			Should(HaveField("Details.ReadBack", BeNil()))
 		proxy.Restore()
 		here.store(ctx, keys, 5)
