@@ -13,7 +13,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -1419,8 +1418,7 @@ var _ = Describe("HTTP", func() {
 			req.Header.Set("Content-Type", "application/json")
 			res := httptestutil.Serve(app, req)
 			Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
-			Expect(MustSucceed(io.ReadAll(res.Body))).
-				To(ContainSubstring("sy.auth.missing_credentials"))
+			Expect(string(res.Body)).To(ContainSubstring("sy.auth.missing_credentials"))
 		})
 
 		It("Should leave out the routes for a client that holds their hash", func() {
