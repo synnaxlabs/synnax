@@ -266,6 +266,11 @@ describe("Form", () => {
                   {textField("Password")}
                 </Form.Halves>
               </Input.Item>
+              <Input.Item label="Encryption">
+                <Form.Halves>
+                  <Input.Text value="" onChange={() => {}} />
+                </Form.Halves>
+              </Input.Item>
             </Form.Section>
           </Form.Sections>
         </div>
@@ -289,8 +294,9 @@ describe("Form", () => {
 
       it("should split a control into equal halves", async () => {
         await renderThemed(lines("150rem"));
-        const halves = document.querySelector(`.${CSS.BE("form-section", "halves")}`)!;
-        const username = halves.firstElementChild!.getBoundingClientRect();
+        const [username, encryption] = [
+          ...document.querySelectorAll(`.${CSS.BE("form-section", "halves")}`),
+        ].map((halves) => halves.firstElementChild!.getBoundingClientRect());
         const password = rect("Password");
         expect(username.left).toBe(rect("Host").control.left);
         expect(password.control.top).toBe(username.top);
@@ -298,6 +304,9 @@ describe("Form", () => {
         expect(password.control.right).toBeCloseTo(rect("Port").control.right, 0);
         expect(password.label.left).toBeGreaterThan(username.right);
         expect(password.label.right).toBeLessThan(password.control.left);
+        // A second field that comes or goes leaves the first in place.
+        expect(encryption.left).toBe(username.left);
+        expect(encryption.width).toBeCloseTo(username.width, 0);
       });
 
       it("should put every field on its own line in a narrow form", async () => {

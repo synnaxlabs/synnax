@@ -121,7 +121,7 @@ const Connect = (props: Device.ConnectProps): ReactElement => {
 };
 
 /** The height with every choice shown, in pixels. */
-const FULL_HEIGHT = 569;
+const FULL_HEIGHT = 612;
 
 export const useConnectModal = Device.createConnectModal(Connect, PREFIX);
 

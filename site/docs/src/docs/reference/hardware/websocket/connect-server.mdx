@@ -223,9 +223,9 @@ await client.websocket.servers.create({
 
 ## Maximum message size
 
-**Max message size** is the largest message, in bytes, that the Driver reads. The
-default is 16 MiB, and the largest value is 256 MiB. In the Console, you can also enter
-a size with a unit, such as `512 KiB`.
+**Max size** is the largest message, in bytes, that the Driver reads. The default is 16
+MiB, and the largest value is 256 MiB. In the Console, you can also enter a size with a
+unit, such as `512 KiB`.
 
 - **A larger message** -> the Driver drops it, and the connection stays open. The read
   task shows a warning.

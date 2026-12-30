@@ -11,7 +11,7 @@ import { tls } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
 import { deep, uuid } from "@synnaxlabs/x";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, type Mock, vi } from "vitest";
 import * as z from "zod";
@@ -21,6 +21,7 @@ import { TLS } from "@/platform/tls";
 import {
   createConsoleWrapper,
   findDialogTriggerByText,
+  getInputItem,
   renderWithConsole,
 } from "@/testutil";
 
@@ -44,6 +45,7 @@ const Fixture = ({ value, onChange }: FixtureProps): ReactElement => {
   return (
     <Form.Form<typeof schema> {...form}>
       <TLS.EncryptionField path={path.transport} rack={0} name="Broker" />
+      <button onClick={() => form.validate()}>Save</button>
     </Form.Form>
   );
 };
@@ -107,6 +109,15 @@ describe("TLS.EncryptionField", () => {
     await renderField(SYSTEM_ROOTS);
     await selectFromDropdown("System roots", "Any server");
     expect(await screen.findByText(/accepts any server/)).toBeTruthy();
+  });
+
+  it("should show an error of the client certificate on its field", async () => {
+    await renderField({ ...SYSTEM_ROOTS, clientCertificate: "key" });
+    fireEvent.click(screen.getByText("Save"));
+    const field = getInputItem("Client certificate");
+    expect(
+      await within(field).findByText("Client certificate is not valid"),
+    ).toBeTruthy();
   });
 
   it("should leave a cleared client certificate out of the values", async () => {
