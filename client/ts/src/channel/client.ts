@@ -150,6 +150,11 @@ export class Channel {
   readonly project?: project.Key;
   /** The channel on another Core that this channel is a copy of, if any. */
   readonly origin?: Origin;
+  /**
+   * Whether the channel is a copy that holds, or once held, averages, minimums, or
+   * maximums of the samples of its origin.
+   */
+  readonly reduced: boolean;
 
   constructor({
     dataType,
@@ -169,6 +174,7 @@ export class Channel {
     description = "",
     project: projectKey,
     origin,
+    reduced = false,
   }: Omit<z.input<typeof payloadZ>, "uses" | "origin"> & {
     frameClient?: framer.Client;
     channelClient?: Client;
@@ -190,6 +196,7 @@ export class Channel {
     this.description = description;
     this.project = projectKey;
     this.origin = origin;
+    this.reduced = reduced;
     this.frameClient = frameClient ?? null;
     this.channelClient = channelClient ?? null;
   }
@@ -223,6 +230,7 @@ export class Channel {
         description: this.description,
         project: this.project,
         origin: this.origin,
+        reduced: this.reduced,
       },
       { label: "channel payload" },
     );

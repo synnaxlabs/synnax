@@ -110,7 +110,10 @@ type Channel struct {
 	Project *string `protobuf:"bytes,7,opt,name=project,proto3,oneof" json:"project,omitempty"`
 	// origin is the channel on another Core that this channel is a copy of. Absent for a
 	// channel that was made on this Core. Only a create sets it.
-	Origin        *Origin `protobuf:"bytes,8,opt,name=origin,proto3,oneof" json:"origin,omitempty"`
+	Origin *Origin `protobuf:"bytes,8,opt,name=origin,proto3,oneof" json:"origin,omitempty"`
+	// reduced is true for a copy that holds, or once held, averages, minimums, or
+	// maximums of the samples of its origin.
+	Reduced       bool `protobuf:"varint,9,opt,name=reduced,proto3" json:"reduced,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -199,6 +202,13 @@ func (x *Channel) GetOrigin() *Origin {
 		return x.Origin
 	}
 	return nil
+}
+
+func (x *Channel) GetReduced() bool {
+	if x != nil {
+		return x.Reduced
+	}
+	return false
 }
 
 // CommandStatePair is the pair of channels that writes to one port.
@@ -1034,7 +1044,7 @@ const file_core_pkg_service_channel_pb_channel_proto_rawDesc = "" +
 	")core/pkg/service/channel/pb/channel.proto\x12\x12service.channel.pb\x1a+core/pkg/service/resource/pb/resource.proto\x1a\x1bx/go/filter/pb/filter.proto\"6\n" +
 	"\x06Origin\x12\x12\n" +
 	"\x04core\x18\x01 \x01(\tR\x04core\x12\x18\n" +
-	"\achannel\x18\x02 \x01(\rR\achannel\"\x9c\x02\n" +
+	"\achannel\x18\x02 \x01(\rR\achannel\"\xb6\x02\n" +
 	"\aChannel\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\rR\x03key\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1b\n" +
@@ -1043,7 +1053,8 @@ const file_core_pkg_service_channel_pb_channel_proto_rawDesc = "" +
 	"\vdescription\x18\x05 \x01(\tR\vdescription\x12\x19\n" +
 	"\x05group\x18\x06 \x01(\tH\x00R\x05group\x88\x01\x01\x12\x1d\n" +
 	"\aproject\x18\a \x01(\tH\x01R\aproject\x88\x01\x01\x127\n" +
-	"\x06origin\x18\b \x01(\v2\x1a.service.channel.pb.OriginH\x02R\x06origin\x88\x01\x01B\b\n" +
+	"\x06origin\x18\b \x01(\v2\x1a.service.channel.pb.OriginH\x02R\x06origin\x88\x01\x01\x12\x18\n" +
+	"\areduced\x18\t \x01(\bR\areducedB\b\n" +
 	"\x06_groupB\n" +
 	"\n" +
 	"\b_projectB\t\n" +

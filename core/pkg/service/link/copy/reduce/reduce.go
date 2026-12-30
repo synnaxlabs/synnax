@@ -90,6 +90,16 @@ func (r *Reducer) Add(fr framer.Frame) (points framer.Frame, apart []late.Fill) 
 	return points, apart
 }
 
+// IsOpen reports whether a group waits for more samples.
+func (r *Reducer) IsOpen() bool {
+	for _, open := range r.open {
+		if len(open) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // End returns what Add does for the groups that are still open, and forgets them.
 func (r *Reducer) End() (points framer.Frame, apart []late.Fill) {
 	for clock, open := range r.open {

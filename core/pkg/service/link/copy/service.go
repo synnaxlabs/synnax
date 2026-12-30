@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -84,7 +85,10 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 		PatchEntry:      (*Config).Patch,
 		HashEntry:       (*Config).HashContent,
 		ValidateEntry:   (*Config).Validate,
-		ResolveEntry:    s.checkItems,
+		ResolveEntry:    s.checkEntry,
+		// A task copies the whole Core by default, so it can name a part of any
+		// project to leave out or to copy with fewer samples.
+		LinksAnyOwner: true,
 	}); err != nil {
 		return nil, err
 	}
@@ -97,10 +101,12 @@ func (s *Service) Close() error { return s.Config.Close() }
 // Stores returns the config stores that the Service owns.
 func (s *Service) Stores() []config.Store { return []config.Store{s.Config} }
 
-// checkItems returns a validation error for each source with the item of an earlier one
-// or with a folder of another type than channels, and for each second pair of one
-// project. A folder that does not exist passes, since a delete of it leaves its source.
-func (s *Service) checkItems(
+// checkEntry returns a validation error for each source with the item of an earlier
+// one,
+// with a folder of another type than channels, or with groups that cannot give two
+// extremes, and for each second pair of one project. A folder that does not exist
+// passes, since a delete of it leaves its source.
+func (s *Service) checkEntry(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	_ string,
@@ -131,6 +137,16 @@ func (s *Service) checkItems(
 			})
 		}
 		items.Add(id)
+		// The two extremes take the place of two samples of their group.
+		if source.Aggregation == telem.AggregationMinMax && source.Every != 1 &&
+			(source.Every < 4 || source.Every%2 != 0) {
+			v.Exec(func() error {
+				return validate.PathedError(errors.Wrap(
+					validate.ErrValidation,
+					"must be an even number above 2 for a minimum and maximum",
+				), "sources", strconv.Itoa(i), "every")
+			})
+		}
 		if source.Item == nil {
 			continue
 		}

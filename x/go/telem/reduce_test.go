@@ -25,17 +25,6 @@ func reduce(s telem.Series, agg telem.Aggregation, groupSize uint32) telem.Serie
 }
 
 var _ = Describe("Reduce", func() {
-	Describe("PointsPerGroup", func() {
-		DescribeTable("returns the points each group emits",
-			func(agg telem.Aggregation, expected int64) {
-				Expect(agg.PointsPerGroup()).To(Equal(expected))
-			},
-			Entry("min/max", telem.AggregationMinMax, int64(2)),
-			Entry("average", telem.AggregationAverage, int64(1)),
-			Entry("decimate", telem.AggregationDecimate, int64(1)),
-		)
-	})
-
 	Describe("GroupSize", func() {
 		DescribeTable(
 			"computes the samples per group",

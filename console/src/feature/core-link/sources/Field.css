@@ -50,7 +50,7 @@
 
 .console-copy-sources__choice {
     flex: none;
-    width: 22rem;
+    width: 24rem;
     margin-left: auto;
 }
 
@@ -59,8 +59,12 @@
     --pluto-text-color: var(--pluto-gray-l8);
 }
 
-.console-copy-sources__number {
-    align-items: center;
+/* Every option shows above the foot with no scroll. */
+.console-copy-sources__choices {
+    --pluto-dialog-max-height: 340px;
+}
+
+.console-copy-sources__more {
     padding: 1rem;
     border-top: 1px solid var(--pluto-gray-l4);
 }

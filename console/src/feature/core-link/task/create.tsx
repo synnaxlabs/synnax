@@ -21,7 +21,9 @@ import { CoreLink } from "@/platform/core-link";
 import type { Selector } from "@/platform/selector";
 import { Task } from "@/platform/task";
 
-const WHOLE_CORE: link.copy.Source[] = [{ every: 1, excluded: false }];
+const WHOLE_CORE: link.copy.Source[] = [
+  { every: 1, aggregation: "decimate", excluded: false },
+];
 
 const getCopyInitialValues: Task.GetInitialValues<CopySchemas> = async ({
   client,

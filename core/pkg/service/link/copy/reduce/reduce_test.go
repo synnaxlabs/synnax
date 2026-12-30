@@ -264,6 +264,24 @@ var _ = Describe("Reducer", func() {
 		Expect(open.Empty()).To(BeTrue())
 	})
 
+	It("Should say whether a group waits for more samples", func() {
+		r := reduce.New(telem.AggregationAverage, 4, 1)
+		add := func(from, to uint32, samples ...int32) {
+			r.Add(timed(from, to, map[channel.Key]telem.Series{
+				first: place(telem.NewSeries(samples), 1, from),
+			}))
+		}
+		Expect(r.IsOpen()).To(BeFalse())
+		add(0, 2, 10, 20)
+		Expect(r.IsOpen()).To(BeTrue())
+		add(2, 4, 30, 40)
+		Expect(r.IsOpen()).To(BeFalse())
+		add(4, 5, 50)
+		Expect(r.IsOpen()).To(BeTrue())
+		r.End()
+		Expect(r.IsOpen()).To(BeFalse())
+	})
+
 	It("Should forget the open groups once it ended them", func() {
 		r := reduce.New(telem.AggregationAverage, 4, 1)
 		add := func(from, to uint32, samples ...int32) framer.Frame {

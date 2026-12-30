@@ -363,6 +363,37 @@ var _ = Describe("Read back", func() {
 		Expect(here.Stored(ctx, keys[0])).To(HaveExactElements(int64(5)))
 	})
 
+	It("Should leave out a copy that held averages, also once it holds samples", func(
+		ctx SpecContext,
+	) {
+		keys := here.channels(ctx, nil, "plain", "mean")
+		here.store(ctx, keys, 1, 2, 3, 4)
+		cfg := wholeCore(here.LinkTo(ctx, other, "Lab"))
+		averages := cfg
+		averages.Sources = append(averages.Sources, linkcopy.Source{
+			Item: item(keys[1]), Every: 2, Aggregation: telem.AggregationAverage,
+		})
+		t := here.newTask(ctx, "Copy", averages)
+		stop := here.start(ctx, t)
+		here.arrive(ctx, other, keys[:1], 1, 2, 3, 4)
+		here.arrive(ctx, other, keys[1:], 1, 3)
+		stop()
+		here.lose(ctx, keys)
+		t.Config = encode(cfg)
+		here.setTask(ctx, t)
+		running, stop := here.open(ctx, t)
+		defer stop()
+		here.store(ctx, keys, 9)
+		here.arrive(ctx, other, keys[1:], 1, 3, 9)
+		here.readBack(ctx, running, t, all)
+		here.regain(ctx, keys[:1], 1, 2, 3, 4, 9)
+		Eventually(here.progressTo).WithArguments(ctx, other).
+			WithTimeout(10 * time.Second).
+			Should(describes("This leaves out 1 channel whose copy holds, or once " +
+				"held, averages, minimums, or maximums."))
+		Expect(here.Stored(ctx, keys[1])).To(HaveExactElements(int64(9)))
+	})
+
 	It("Should refuse the command while the task does not copy", func(
 		ctx SpecContext,
 	) {

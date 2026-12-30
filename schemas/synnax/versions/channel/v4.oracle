@@ -44,10 +44,16 @@ Origin struct {
 }
 
 Channel struct extends v3.Channel {
-    origin Origin? {
+    origin  Origin? {
         @doc value """
             is the channel on another Core that this channel is a copy of. Absent for a
             channel that was made on this Core. Only a create sets it.
+        """
+    }
+    reduced bool = false {
+        @doc value """
+            is true for a copy that holds, or once held, averages, minimums, or maximums
+            of the samples of its origin.
         """
     }
 }

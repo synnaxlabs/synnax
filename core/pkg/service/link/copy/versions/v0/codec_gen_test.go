@@ -44,19 +44,20 @@ var _ = Describe("Codec", func() {
 				Link:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
 				Sources: []v0.Source{
 					{
-						Item:     new(v0.Item{Variant: v0.ProjectItem{Project: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806")}}),
-						Every:    8,
-						Excluded: false,
+						Item:        new(v0.Item{Variant: v0.ProjectItem{Project: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806")}}),
+						Every:       8,
+						Aggregation: telem.Aggregation("min_max"),
+						Excluded:    true,
 					},
 				},
 				Projects: []v0.ProjectPair{
 					{
-						Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"))),
-						There:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"),
+						Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"))),
+						There:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"),
 					},
 				},
-				From:         telem.TimeStamp(13),
-				KeepsDeleted: true,
+				From:         telem.TimeStamp(14),
+				KeepsDeleted: false,
 			}),
 			Entry("zero values", v0.Config{
 				Key:          uuid.Nil(),
@@ -128,14 +129,16 @@ var _ = Describe("Codec", func() {
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("fully populated", v0.Source{
-				Item:     new(v0.Item{Variant: v0.ProjectItem{Project: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802")}}),
-				Every:    4,
-				Excluded: false,
+				Item:        new(v0.Item{Variant: v0.ProjectItem{Project: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802")}}),
+				Every:       4,
+				Aggregation: telem.Aggregation("min_max"),
+				Excluded:    true,
 			}),
 			Entry("zero values", v0.Source{
-				Item:     nil,
-				Every:    0,
-				Excluded: false,
+				Item:        nil,
+				Every:       0,
+				Aggregation: telem.Aggregation(""),
+				Excluded:    false,
 			}),
 		)
 	})
@@ -148,19 +151,20 @@ func BenchmarkEncodeDecodeConfig(b *testing.B) {
 		Link:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
 		Sources: []v0.Source{
 			{
-				Item:     new(v0.Item{Variant: v0.ProjectItem{Project: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806")}}),
-				Every:    8,
-				Excluded: false,
+				Item:        new(v0.Item{Variant: v0.ProjectItem{Project: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806")}}),
+				Every:       8,
+				Aggregation: telem.Aggregation("min_max"),
+				Excluded:    true,
 			},
 		},
 		Projects: []v0.ProjectPair{
 			{
-				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"))),
-				There:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"),
+				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"))),
+				There:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"),
 			},
 		},
-		From:         telem.TimeStamp(13),
-		KeepsDeleted: true,
+		From:         telem.TimeStamp(14),
+		KeepsDeleted: false,
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -216,9 +220,10 @@ func BenchmarkEncodeDecodeProjectPair(b *testing.B) {
 
 func BenchmarkEncodeDecodeSource(b *testing.B) {
 	seed := v0.Source{
-		Item:     new(v0.Item{Variant: v0.ProjectItem{Project: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802")}}),
-		Every:    4,
-		Excluded: false,
+		Item:        new(v0.Item{Variant: v0.ProjectItem{Project: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802")}}),
+		Every:       4,
+		Aggregation: telem.Aggregation("min_max"),
+		Excluded:    true,
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -243,19 +248,20 @@ func FuzzDecodeConfig(f *testing.F) {
 			Link:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
 			Sources: []v0.Source{
 				{
-					Item:     new(v0.Item{Variant: v0.ProjectItem{Project: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806")}}),
-					Every:    8,
-					Excluded: false,
+					Item:        new(v0.Item{Variant: v0.ProjectItem{Project: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806")}}),
+					Every:       8,
+					Aggregation: telem.Aggregation("min_max"),
+					Excluded:    true,
 				},
 			},
 			Projects: []v0.ProjectPair{
 				{
-					Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"))),
-					There:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"),
+					Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"))),
+					There:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"),
 				},
 			},
-			From:         telem.TimeStamp(13),
-			KeepsDeleted: true,
+			From:         telem.TimeStamp(14),
+			KeepsDeleted: false,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -409,9 +415,10 @@ func FuzzDecodeProjectPair(f *testing.F) {
 func FuzzDecodeSource(f *testing.F) {
 	{
 		seed := v0.Source{
-			Item:     new(v0.Item{Variant: v0.ProjectItem{Project: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802")}}),
-			Every:    4,
-			Excluded: false,
+			Item:        new(v0.Item{Variant: v0.ProjectItem{Project: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802")}}),
+			Every:       4,
+			Aggregation: telem.Aggregation("min_max"),
+			Excluded:    true,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -421,9 +428,10 @@ func FuzzDecodeSource(f *testing.F) {
 	}
 	{
 		seed := v0.Source{
-			Item:     nil,
-			Every:    0,
-			Excluded: false,
+			Item:        nil,
+			Every:       0,
+			Aggregation: telem.Aggregation(""),
+			Excluded:    false,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

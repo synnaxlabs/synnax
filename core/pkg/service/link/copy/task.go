@@ -380,7 +380,7 @@ func (t *copyTask) copiesOf(
 		if there, ok := held[c.Key()]; ok {
 			copies[c.Key()] = engine.Copy{Copy: writer.Copy{
 				Key: there.Key, DataType: c.DataType, Every: c.every,
-			}}
+			}, Aggregation: c.aggregation}
 		}
 	}
 	return copies, nil

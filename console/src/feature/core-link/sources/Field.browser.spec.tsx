@@ -74,7 +74,11 @@ const Harness = ({ sources }: { sources: link.copy.Source[] }): ReactElement => 
   );
 };
 
-const EVERYTHING: link.copy.Source = { every: 1, excluded: false };
+const EVERYTHING: link.copy.Source = {
+  every: 1,
+  aggregation: "decimate",
+  excluded: false,
+};
 
 const renderField = async (sources: link.copy.Source[]): Promise<void> => {
   const { wrapper } = await createConsoleWrapper({ client });
@@ -113,7 +117,12 @@ describe("Sources.Field", () => {
     const [group] = await client.groups.retrieve({ where: { name: { eq: folder } } });
     await expectSources([
       EVERYTHING,
-      { item: { type: "group", group: group.key }, every: 1, excluded: true },
+      {
+        item: { type: "group", group: group.key },
+        every: 1,
+        aggregation: "decimate",
+        excluded: true,
+      },
     ]);
     const choice = await findChoice(channels[0].name);
     await waitFor(() => expect(choice.textContent).toEqual("Do not copy"));
@@ -137,7 +146,12 @@ describe("Sources.Field", () => {
     const { folder, project } = await createFixture();
     await renderField([
       EVERYTHING,
-      { item: { type: "project", project: project.key }, every: 10, excluded: false },
+      {
+        item: { type: "project", project: project.key },
+        every: 10,
+        aggregation: "decimate",
+        excluded: false,
+      },
     ]);
     search(folder);
     const choice = await findChoice(project.name);
@@ -158,7 +172,12 @@ describe("Sources.Field", () => {
     await userEvent.click(await screen.findByRole("option", { name: "1 of 10" }));
     await expectSources([
       EVERYTHING,
-      { item: { type: "channel", channel: key }, every: 10, excluded: false },
+      {
+        item: { type: "channel", channel: key },
+        every: 10,
+        aggregation: "decimate",
+        excluded: false,
+      },
     ]);
   });
 
@@ -174,10 +193,54 @@ describe("Sources.Field", () => {
     fireEvent.blur(input);
     await expectSources([
       EVERYTHING,
-      { item: { type: "channel", channel: key }, every: 25, excluded: false },
+      {
+        item: { type: "channel", channel: key },
+        every: 25,
+        aggregation: "decimate",
+        excluded: false,
+      },
     ]);
     const choice = await findChoice(name);
     await waitFor(() => expect(choice.textContent).toEqual("1 of 25"));
+  });
+
+  it("should copy averages once a number is picked", async () => {
+    const { channels } = await createFixture();
+    const [{ key, name }] = channels;
+    await renderField([EVERYTHING]);
+    search(name);
+    fireEvent.click(await findChoice(name));
+    await userEvent.click(await screen.findByRole("button", { name: "Average" }));
+    await expectSources([EVERYTHING]);
+    await userEvent.click(await screen.findByRole("option", { name: "Average of 10" }));
+    await expectSources([
+      EVERYTHING,
+      {
+        item: { type: "channel", channel: key },
+        every: 10,
+        aggregation: "average",
+        excluded: false,
+      },
+    ]);
+    const choice = await findChoice(name);
+    await waitFor(() => expect(choice.textContent).toEqual("Average of 10"));
+  });
+
+  it("should take an even number of samples for the extremes", async () => {
+    const { channels } = await createFixture();
+    const item: link.copy.Item = { type: "channel", channel: channels[0].key };
+    const { name } = channels[0];
+    await renderField([
+      EVERYTHING,
+      { item, every: 25, aggregation: "decimate", excluded: false },
+    ]);
+    search(name);
+    fireEvent.click(await findChoice(name));
+    await userEvent.click(await screen.findByRole("button", { name: "Min/max" }));
+    await expectSources([
+      EVERYTHING,
+      { item, every: 26, aggregation: "min_max", excluded: false },
+    ]);
   });
 
   it("should offer to remove the choice of something that is gone", async () => {
@@ -185,6 +248,7 @@ describe("Sources.Field", () => {
     const gone: link.copy.Source = {
       item: { type: "channel", channel: channels[0].key },
       every: 10,
+      aggregation: "decimate",
       excluded: false,
     };
     await client.channels.delete(channels[0].key);

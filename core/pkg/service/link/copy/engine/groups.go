@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// other end of a link.
 package engine
 
 import (
@@ -69,10 +68,13 @@ type groupSender struct {
 type lane struct {
 	keys    channel.Keys
 	reducer *reduce.Reducer
-	// open is the time of the first sample of the last group, from which on a new
-	// reducer must read, and read the end of what the reducer read.
+	// open is the time from which on a new reducer must read: that of the first sample
+	// of the last group, or read once that group is full. read is the end of what the
+	// reducer read.
 	open, read telem.TimeStamp
-	// length is how long the group before the last one took.
+	// start is the time of the first sample of the last group, and length is how long
+	// the group before it took.
+	start  telem.TimeStamp
 	length telem.TimeSpan
 	// ends holds the end of what this Core stored for each channel at the last scan.
 	ends map[channel.Key]telem.TimeStamp
@@ -180,7 +182,8 @@ func (s *groupSender) begin(ctx context.Context, l *lane) error {
 	)
 	l.reducer = reduce.New(s.aggregation, s.size, len(l.keys))
 	l.ends = make(map[channel.Key]telem.TimeStamp, len(l.keys))
-	l.open, l.read, l.sent, l.length, l.ended, l.stale = 0, 0, 0, 0, true, true
+	l.open, l.read, l.sent, l.ended, l.stale = 0, 0, 0, true, true
+	l.start, l.length = 0, 0
 	for _, key := range l.keys {
 		ranges, err := s.cfg.Channel.TimesWithData(
 			ctx, key, telem.TimeRange{Start: positions[key], End: telem.TimeStampMax},
@@ -205,7 +208,7 @@ func (s *groupSender) begin(ctx context.Context, l *lane) error {
 	if err != nil {
 		return err
 	}
-	l.open, l.read, l.since = open, open, time.Now()
+	l.open, l.read, l.start, l.since = open, open, open, time.Now()
 	for _, key := range l.keys {
 		if tr := positions[key].Range(min(open, l.ends[key])); tr.Start < tr.End {
 			s.owe([]late.Fill{{Channel: key, TimeRange: tr}})
@@ -389,7 +392,7 @@ func (s *groupSender) advance(ctx context.Context, l *lane) (framer.Frame, error
 			starts := stamps.Downsample(s.size)
 			for i := range int(starts.Len()) {
 				start := starts.ValueAt[telem.TimeStamp](i)
-				l.length, l.open = telem.TimeSpan(start-l.open), start
+				l.length, l.start = telem.TimeSpan(start-l.start), start
 			}
 		}
 		points, apart := l.reducer.Add(fr)
@@ -397,7 +400,10 @@ func (s *groupSender) advance(ctx context.Context, l *lane) (framer.Frame, error
 		s.owe(apart)
 		return nil
 	})
-	l.read = tr.End
+	l.open, l.read = l.start, tr.End
+	if !l.reducer.IsOpen() {
+		l.open = l.read
+	}
 	return values, err
 }
 

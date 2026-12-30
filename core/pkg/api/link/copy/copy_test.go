@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -34,7 +35,10 @@ var _ = Describe("Service", func() {
 	BeforeEach(func(ctx SpecContext) {
 		u = CreateUser(ctx, db, svc)
 		req = apicopy.PlanRequest{Config: linkcopy.Config{
-			Link: uuid.New(), Sources: []linkcopy.Source{{Every: 1}},
+			Link: uuid.New(),
+			Sources: []linkcopy.Source{
+				{Every: 1, Aggregation: telem.AggregationDecimate},
+			},
 		}}
 	})
 

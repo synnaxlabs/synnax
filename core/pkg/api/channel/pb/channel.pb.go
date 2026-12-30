@@ -122,7 +122,10 @@ type Channel struct {
 	Project *string `protobuf:"bytes,16,opt,name=project,proto3,oneof" json:"project,omitempty"`
 	// origin is the channel on another Core that this channel is a copy of. Absent for a
 	// channel that was made on this Core. Only a create sets it.
-	Origin        *pb1.Origin `protobuf:"bytes,17,opt,name=origin,proto3,oneof" json:"origin,omitempty"`
+	Origin *pb1.Origin `protobuf:"bytes,17,opt,name=origin,proto3,oneof" json:"origin,omitempty"`
+	// reduced is true for a copy that holds, or once held, averages, minimums, or
+	// maximums of the samples of its origin. Nothing takes it back.
+	Reduced       bool `protobuf:"varint,18,opt,name=reduced,proto3" json:"reduced,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -253,6 +256,13 @@ func (x *Channel) GetOrigin() *pb1.Origin {
 		return x.Origin
 	}
 	return nil
+}
+
+func (x *Channel) GetReduced() bool {
+	if x != nil {
+		return x.Reduced
+	}
+	return false
 }
 
 // Cursor is a position in an order of channels: the sort value and the key of a
@@ -551,7 +561,7 @@ var File_core_pkg_api_channel_pb_channel_proto protoreflect.FileDescriptor
 
 const file_core_pkg_api_channel_pb_channel_proto_rawDesc = "" +
 	"\n" +
-	"%core/pkg/api/channel/pb/channel.proto\x12\x0eapi.channel.pb\x1a)core/pkg/service/channel/pb/channel.proto\x1a\x1dx/go/control/pb/control.proto\"\xa0\x04\n" +
+	"%core/pkg/api/channel/pb/channel.proto\x12\x0eapi.channel.pb\x1a)core/pkg/service/channel/pb/channel.proto\x1a\x1dx/go/control/pb/control.proto\"\xba\x04\n" +
 	"\aChannel\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\rR\x03key\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12 \n" +
@@ -569,7 +579,8 @@ const file_core_pkg_api_channel_pb_channel_proto_rawDesc = "" +
 	"calculated\x12%\n" +
 	"\vcalculation\x18\x0f \x01(\tH\x02R\vcalculation\x88\x01\x01\x12\x1d\n" +
 	"\aproject\x18\x10 \x01(\tH\x03R\aproject\x88\x01\x01\x127\n" +
-	"\x06origin\x18\x11 \x01(\v2\x1a.service.channel.pb.OriginH\x04R\x06origin\x88\x01\x01B\b\n" +
+	"\x06origin\x18\x11 \x01(\v2\x1a.service.channel.pb.OriginH\x04R\x06origin\x88\x01\x01\x12\x18\n" +
+	"\areduced\x18\x12 \x01(\bR\areducedB\b\n" +
 	"\x06_groupB\a\n" +
 	"\x05_pathB\x0e\n" +
 	"\f_calculationB\n" +

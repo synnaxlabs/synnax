@@ -74,6 +74,7 @@ func (s *Source) HashContent(h *content.Hash) {
 		s.Item.HashContent(h)
 	}
 	h.Uint(uint64(s.Every))
+	h.String(string(s.Aggregation))
 	h.Bool(s.Excluded)
 }
 

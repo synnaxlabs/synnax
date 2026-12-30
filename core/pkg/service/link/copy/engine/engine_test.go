@@ -1099,6 +1099,22 @@ var _ = Describe("Engine", func() {
 			Expect(attempts.Load()).To(BeEquivalentTo(1))
 		})
 
+		It("Should move the positions past a full group", func(ctx SpecContext) {
+			reduceTo(telem.AggregationAverage)
+			cfg.QuietTime = telem.Hour
+			e, _ := start(ctx)
+			w := open(ctx, svcframer.WriterModePersistStream)
+			position := func() telem.TimeStamp { return e.State().Positions[keys[0]] }
+			write(w, seconds(10, 14)...)
+			arrive(ctx, point{10, 11})
+			Eventually(position).Should(Equal(13*telem.SecondTS + 1))
+			write(w, 14)
+			Consistently(position).Should(Equal(13*telem.SecondTS + 1))
+			write(w, seconds(15, 18)...)
+			arrive(ctx, point{10, 11}, point{14, 15})
+			Eventually(position).Should(Equal(17*telem.SecondTS + 1))
+		})
+
 		It("Should go on inside a group after a stop", func(ctx SpecContext) {
 			reduceTo(telem.AggregationAverage)
 			cfg.QuietTime = telem.Hour
@@ -1246,30 +1262,20 @@ var _ = Describe("Engine", func() {
 			arriveOn(ctx, 0, point{10, 11}, point{14, 15}, point{18, 18})
 			arriveOn(ctx, 1, point{10, 11}, point{15, 16}, point{19, 19})
 			write(w, seconds(20, 27)...)
-			arriveOn(
-				ctx,
-				0,
-				point{
-					10,
-					11,
-				},
-				point{14, 15},
-				point{18, 19},
-				point{22, 23},
-				point{26, 26},
-			)
-			arriveOn(
-				ctx,
-				1,
-				point{
-					10,
-					11,
-				},
-				point{15, 16},
-				point{19, 20},
-				point{22, 23},
-				point{26, 26},
-			)
+			arriveOn(ctx, 0, []point{
+				{10, 11}, {14, 15}, {18, 19}, {22, 23}, {26, 26},
+			}...)
+			arriveOn(ctx, 1, []point{
+				{10, 11}, {15, 16}, {19, 20}, {22, 23}, {26, 26},
+			}...)
+		})
+
+		It("Should start new groups with each writer", func(ctx SpecContext) {
+			reduceTo(telem.AggregationAverage)
+			start(ctx)
+			store(ctx, svcframer.WriterModePersistStream, seconds(10, 15)...)
+			store(ctx, svcframer.WriterModePersistStream, seconds(15, 21)...)
+			arrive(ctx, point{10, 11}, point{14, 14}, point{15, 16}, point{19, 19})
 		})
 
 		It("Should send both kinds and plain samples side by side", func(
