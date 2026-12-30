@@ -987,9 +987,10 @@ var _ = Describe("New password hashes", func() {
 			HashWait:            wait,
 		}))
 		name = uuid.New().String()
+		alice := subject()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).
-				Set(ctx, subject(), name, hash(ctx, svc, "synnax-password"))
+				Set(ctx, alice, name, hash(ctx, svc, "synnax-password"))
 		})).To(Succeed())
 		logins, hashes = make(chan error, 2), make(chan error, 20)
 	}

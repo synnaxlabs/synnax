@@ -67,7 +67,8 @@ type ServiceConfig struct {
 	// HashWait is how long a password check waits for a free slot before it fails with
 	// [auth.ErrBusy].
 	//
-	// [OPTIONAL] - Defaults to 2 seconds.
+	// [OPTIONAL] - Defaults to 3 seconds, which leaves a slow check 2 seconds of the 5
+	// second read timeout of the Python client.
 	HashWait time.Duration
 	// Instrumentation is for logging, tracing, metrics, etc.
 	//
@@ -130,7 +131,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 			FIPS:                new(false),
 			WeakHashes:          new(false),
 			MaxConcurrentHashes: max(1, runtime.GOMAXPROCS(0)/2),
-			HashWait:            2 * time.Second,
+			HashWait:            3 * time.Second,
 		},
 		cfgs...,
 	)
