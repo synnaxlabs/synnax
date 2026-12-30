@@ -780,6 +780,7 @@ export default class Synnax extends framer.Client {
       unary,
       framer: this,
       cache,
+      channels: this.channels.store,
       statuses: this.statuses,
       closing: this.closing.signal,
       findMismatch: createMismatchFinder({

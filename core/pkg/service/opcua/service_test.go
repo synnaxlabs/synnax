@@ -496,7 +496,7 @@ var _ = Describe("Service", func() {
 				Entry:        "2nd valve (NS=2;S=V)",
 				DataType:     telem.StringT,
 				Accepts:      []telem.DataType{telem.StringT},
-				AnyKind:      true,
+				Misfit:       config.MisfitKeep,
 				Exclusive:    true,
 				Path:         []string{"channels", "a", "cmd_channel"},
 				Position:     []string{"channels", "0", "cmd_channel"},

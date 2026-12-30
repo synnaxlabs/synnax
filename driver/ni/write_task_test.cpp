@@ -1838,7 +1838,7 @@ TEST(WriteTaskSinkTest, testSinkRefusesAnOutputOfAnotherTask) {
     common::OutputClaims outputs;
     const synnax::task::Task press{.key = x::uuid::create(), .name = "press"};
     auto held = ASSERT_NIL_P(
-        outputs.claim(press, device, "rig", {{location, location}})
+        outputs.claim(press, {{device, "rig", location, location}})
     );
     const auto &free = *cfg.channels.at(1);
     const auto free_device = free.dev_key.value().to_string();
@@ -1855,7 +1855,7 @@ TEST(WriteTaskSinkTest, testSinkRefusesAnOutputOfAnotherTask) {
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
     EXPECT_EQ(err.data(), expected);
     ASSERT_NIL_P(
-        outputs.claim(press, free_device, "rig", {{free_location, free_location}})
+        outputs.claim(press, {{free_device, "rig", free_location, free_location}})
     );
     held.clear();
     ASSERT_NIL(s.start("", cancel));
@@ -1872,7 +1872,7 @@ TEST(WriteTaskSinkTest, testSinkHoldsItsOutputsUntilItStops) {
     const synnax::task::Task oven{.key = x::uuid::create(), .name = "oven"};
     const synnax::task::Task press{.key = x::uuid::create(), .name = "press"};
     const auto claim = [&](const synnax::task::Task &task) {
-        return outputs.claim(task, device, "rig", {{location, location}});
+        return outputs.claim(task, {{device, "rig", location, location}});
     };
     const auto sink = create_sink(
         std::move(cfg),

@@ -2333,6 +2333,23 @@ describe("MQTT read form", () => {
     expect(screen.queryByDisplayValue("/temperature")).toBeNull();
   });
 
+  it("should name a new channel after a field that another client renames", async () => {
+    const temperature = createField("temperature", "float");
+    const { draft } = await renderRead({
+      fields: [temperature],
+      as: createTestClient(),
+    });
+    await selectField("temperature");
+    await screen.findByPlaceholderText(/_temperature$/);
+    const { icd: icdKey, messages } = plainOf((await retrieveEntries(draft.key))[0]);
+    const path = ["messages", messages[0].message, "payload", "fields"];
+    await client.icds.dispatch(
+      icdKey,
+      icd.set({ path: [...path, temperature.key, "name"], value: "heat" }),
+    );
+    expect(await screen.findByPlaceholderText(/_heat$/)).toBeTruthy();
+  });
+
   it("should add a field to the message of a topic, read it, and select it", async () => {
     const temperature = createField("temperature", "float");
     const { draft } = await renderRead({ fields: [temperature] });
@@ -2413,7 +2430,7 @@ describe("MQTT read form", () => {
     await screen.findByRole("button", { name: "Payload value" });
     await retype(client, messageOf(entry), time, "float");
     await screen.findByText(
-      "The field time is no longer a timestamp, so it cannot be the time field.",
+      "The field time is no longer a timestamp, so it cannot be the time field",
     );
     fireEvent.click(screen.getByRole("button", { name: "Arrival time" }));
     await waitFor(async () => {
@@ -2451,7 +2468,7 @@ describe("MQTT read form", () => {
     await screen.findByText("int64");
     const scale = await screen.findByLabelText("Scale");
     // A read multiplies, as the label says, so only a write field explains its scale.
-    expect(screen.queryByText("The task sends (value − offset) ÷ scale.")).toBeNull();
+    expect(screen.queryByText("The task sends (value − offset) ÷ scale")).toBeNull();
     fireEvent.change(scale, { target: { value: "0.5" } });
     fireEvent.blur(scale);
     await screen.findByText("float64");
@@ -3519,7 +3536,7 @@ describe("MQTT read form", () => {
       });
       await openText();
       await screen.findByText(
-        "A text message has no timestamp field to read the time from.",
+        "A text message has no timestamp field to read the time from",
       );
       await edit("Prefix", "$GP");
       await edit(/^Delimiter/, ";");
