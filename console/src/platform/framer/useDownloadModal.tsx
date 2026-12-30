@@ -27,7 +27,7 @@ import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { type Channel as PChannel, Synnax } from "@synnaxlabs/pluto";
-import { DataType, Size, TimeRange } from "@synnaxlabs/x";
+import { DataType, Size, TimeRange, TimeStamp } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
 import { Channel } from "@/platform/channel";
@@ -150,12 +150,14 @@ const Download = ({
     },
   );
   const sizes = held.value ?? NO_SIZES;
-  const drawn = useDrawnRanges(
-    ranges
-      .map(({ key }) => key)
-      .filter((key) => time.ranges.includes(key) || sizes.get(key)?.isZero === false),
-  );
-  const chosen = useDrawnRanges(time.ranges).toSorted((a, b) =>
+  const drawn =
+    useDrawnRanges(
+      ranges
+        .map(({ key }) => key)
+        .filter((key) => time.ranges.includes(key) || sizes.get(key)?.isZero === false),
+    ) ?? [];
+  const existing = useDrawnRanges(time.ranges);
+  const chosen = (existing ?? []).toSorted((a, b) =>
     TimeRange.sort(a.timeRange, b.timeRange),
   );
 
@@ -221,10 +223,15 @@ const Download = ({
         const opts = {
           reduction: { variant: "stride" as const, factor: downsampleFactor },
         };
+        // "Last" also holds the samples that were saved since the dialog opened.
+        const read =
+          time.kind === "last"
+            ? timeRanges.map(({ start }) => new TimeRange(start, TimeStamp.MAX))
+            : timeRanges;
         const stream =
           format === "tdms"
-            ? await client.readTDMS(timeRanges, channels, opts)
-            : await client.readCSV(timeRanges, channels, opts);
+            ? await client.readTDMS(read, channels, opts)
+            : await client.readCSV(read, channels, opts);
         await download({ stream, name, extension: format, onDownloadStart: close });
       },
       { message: `Failed to download ${FORMAT_NAMES[format]} data`, name },
@@ -251,7 +258,7 @@ const Download = ({
         }
         fields={
           <TimeFields
-            value={time}
+            value={{ ...time, ranges: existing?.map(({ key }) => key) ?? time.ranges }}
             onChange={handleTimeChange}
             shown={span}
             now={now}

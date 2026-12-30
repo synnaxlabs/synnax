@@ -13,11 +13,16 @@ import { color } from "@synnaxlabs/x";
 
 import type { SavedData } from "@/platform/saved-data";
 
-/** @returns the ranges as the timeline draws them. Empty until they load. */
-export const useDrawnRanges = (keys: ranger.Key[]): SavedData.DrawnRange[] => {
-  const ranges = Ranger.useResultMultiple({ keys }).data ?? [];
+/**
+ * @returns the ranges as the timeline draws them, without the deleted ones. Undefined
+ * until they load.
+ */
+export const useDrawnRanges = (
+  keys: ranger.Key[],
+): SavedData.DrawnRange[] | undefined => {
+  const ranges = Ranger.useResultMultiple({ keys }).data;
   const resolve = Color.useResolve();
-  return ranges.map(({ key, name, timeRange, color: ref }) => {
+  return ranges?.map(({ key, name, timeRange, color: ref }) => {
     const resolved = resolve(ref);
     const hex = resolved == null ? undefined : color.hex(resolved);
     return { key, name, timeRange, color: hex };

@@ -125,7 +125,7 @@ const DeleteData = ({
     taken == null || taken.size.isZero ? undefined : taken.size.toString("semantic");
 
   const held = source.value?.ranges ?? [];
-  const drawn = useDrawnRanges(held.map(({ key }) => key));
+  const drawn = useDrawnRanges(held.map(({ key }) => key)) ?? [];
 
   const handleDelete = (): void => {
     if (timeRange == null) return;

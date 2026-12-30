@@ -266,13 +266,32 @@ describe("useDownloadModal", () => {
       expect(await downloadSamples()).toEqual([3, 4, 5]);
     });
 
-    it("should read data that is saved after the dialog opens for all time", async () => {
-      const { ch, at } = await createTestSavedData(client);
-      await open({ channels: [ch.key] });
-      await chooseTime("All time");
-      await waitFor(() => expect(isEnabled()).toBe(true));
-      await client.write(at(11), { time: [at(11)], [ch.key]: [11] });
-      expect(await downloadSamples()).toEqual([...ALL, 11]);
+    it.each(["Last", "All time"])(
+      "should read data that is saved after the dialog opens for the time %s",
+      async (kind) => {
+        const { ch, at } = await createTestSavedData(client);
+        await open({ channels: [ch.key] });
+        await chooseTime(kind);
+        await waitFor(() => expect(isEnabled()).toBe(true));
+        await client.write(at(11), { time: [at(11)], [ch.key]: [11] });
+        expect(await downloadSamples()).toEqual([...ALL, 11]);
+      },
+    );
+
+    it("should end the last time at the newest sample of a calculated channel", async () => {
+      const { ch: input, at } = await createTestSavedData(client);
+      const old = await client.channels.create({
+        name: uniqueName("old"),
+        dataType: DataType.FLOAT64,
+      });
+      await client.write(at(-7200), { time: [at(-7200)], [old.key]: [-1] });
+      const calculated = await newCalculatedChannel(
+        client,
+        `return ${input.name} * 2`,
+        uniqueName("calculated"),
+      );
+      await open({ channels: [old.key, calculated.key] });
+      expect(await downloadSamples()).toEqual(ALL.map((sample) => sample * 2));
     });
   });
 
@@ -351,7 +370,22 @@ describe("useDownloadModal", () => {
       await waitFor(() => expect(listedTimes()).toHaveLength(2));
       await client.ranges.delete(gone.key);
       await waitFor(() => expect(listedTimes()).toHaveLength(0));
+      expect(findButton(`Range ${kept.name}`)).toBeTruthy();
       expect(await downloadSamples()).toEqual([4, 5]);
+    });
+
+    it("should ask for a range when all of them are deleted", async () => {
+      const { ch, between } = await createTestSavedData(client);
+      const ranges = await Promise.all([
+        createTestRange(client, { timeRange: between(1, 3) }),
+        createTestRange(client, { timeRange: between(4, 6) }),
+      ]);
+      await open({ channels: [ch.key], ranges: ranges.map(({ key }) => key) });
+      await waitFor(() => expect(listedTimes()).toHaveLength(2));
+      await client.ranges.delete(ranges.map(({ key }) => key));
+      expect(await screen.findByText("Choose a range.")).toBeTruthy();
+      expect(screen.queryByText("2 ranges")).toBeNull();
+      expect(isEnabled()).toBe(false);
     });
 
     it("should count the time that two ranges share once", async () => {
