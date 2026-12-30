@@ -18,7 +18,7 @@ const report = (props: Partial<Reports.Report> = {}): Reports.Report => ({
   missing: [],
   unmatched: [],
   unreadable: [],
-  deleted: false,
+  deleted: [],
   ...props,
 });
 

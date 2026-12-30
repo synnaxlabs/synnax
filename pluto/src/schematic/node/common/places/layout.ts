@@ -157,14 +157,9 @@ export const spots = <I extends Placeable>(
       return;
     }
     const directions = shown.length === 1 ? DIRECTIONS : [side.direction];
-    // An item that cannot move stays last.
-    const movable = shown.filter(({ item }) => item.fixed !== true);
     directions.forEach((dir) => {
-      for (let i = 0; i <= movable.length; i++) {
-        const last = i === movable.length;
-        const at = last
-          ? rest.findLastIndex(({ item }) => item.fixed !== true) + 1
-          : rest.indexOf(movable[i]);
+      for (let i = 0; i <= shown.length; i++) {
+        const at = i === shown.length ? rest.length : rest.indexOf(shown[i]);
         const items = [...rest.slice(0, at), entry, ...rest.slice(at)];
         const before = i === 0;
         add({ ...side, direction: dir, items }, { direction: dir, before });

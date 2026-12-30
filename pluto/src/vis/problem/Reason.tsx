@@ -24,6 +24,7 @@ export const ICONS: Record<Kind, Icon.FC> = {
   missing: Icon.QuestionMark,
   failed: Icon.Warning,
   setup: Icon.Settings,
+  deleted: Icon.Close,
   unset: Icon.None,
 };
 

@@ -20,7 +20,7 @@ const FINE: Problem.Report = {
   missing: [],
   unmatched: [],
   unreadable: [],
-  deleted: false,
+  deleted: [],
 };
 
 describe("reports of parts", () => {
@@ -172,7 +172,7 @@ describe("reports of parts", () => {
       ["never sent", { missing: [1] }],
       ["names no entry", { unmatched: [1] }],
       ["could not load", { unreadable: [1] }],
-      ["is deleted", { deleted: true }],
+      ["is deleted", { deleted: [1] }],
       ["is not set", { unset: true }],
     ])("should hold a part whose channel %s, until it is fine", (_, wrong) => {
       const { reported, draw } = setup();
@@ -180,6 +180,23 @@ describe("reports of parts", () => {
       expect(reported).toEqual([null, { ...FINE, ...wrong }]);
       draw({});
       expect(reported).toEqual([null, { ...FINE, ...wrong }, null]);
+    });
+
+    it("should count a deleted channel as deleted alone", () => {
+      const { reported, draw } = setup();
+      draw({
+        stale: [1, 2],
+        missing: [1],
+        unmatched: [1],
+        unreadable: [1, 3],
+        deleted: [1],
+      });
+      expect(reported.at(-1)).toEqual({
+        ...FINE,
+        stale: [2],
+        unreadable: [3],
+        deleted: [1],
+      });
     });
 
     it("should wake no reader while the part draws again with one problem", () => {

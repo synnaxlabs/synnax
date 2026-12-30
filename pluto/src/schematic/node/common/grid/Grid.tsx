@@ -296,7 +296,7 @@ const nudgeStyle = (nudge: xy.XY): CSSProperties =>
   xy.equals(nudge, xy.ZERO) ? {} : { translate: `${nudge.x}px ${nudge.y}px` };
 
 interface PlacedItemProps
-  extends xy.XY, Pick<ItemProps, "itemKey" | "fixed">, Pick<SlotProps, "onDrag"> {
+  extends xy.XY, Pick<ItemProps, "itemKey">, Pick<SlotProps, "onDrag"> {
   children: ItemElement;
   held: boolean;
 }
@@ -308,7 +308,6 @@ const PlacedItem = ({
   x,
   y,
   itemKey,
-  fixed = false,
   held,
   onDrag,
   children,
@@ -316,7 +315,7 @@ const PlacedItem = ({
   const props: ElementProps = {
     style: { ...children.props.style, ...nudgeStyle({ x, y }) },
   };
-  if (onDrag != null && !fixed) {
+  if (onDrag != null) {
     props.className = CSS.cls(
       children.props.className,
       CSS.BE("grid", "movable"),
@@ -353,11 +352,10 @@ const Slot = ({
         style={style}
         {...flexOf(side)}
       >
-        {side.items.map(({ item: { itemKey, fixed, children }, nudge }) => (
+        {side.items.map(({ item: { itemKey, children }, nudge }) => (
           <PlacedItem
             key={itemKey}
             itemKey={itemKey}
-            fixed={fixed}
             x={nudge.x}
             y={nudge.y}
             held={held === itemKey}

@@ -654,6 +654,30 @@ describe("Tooltip.Panel", () => {
       expect(tooltip.textContent).toContain("Lost connection");
       await waitFor(() => expect(tooltip.textContent).toContain(ch.name));
     });
+
+    it("should show alone when the symbol's one channel is deleted", async () => {
+      const ch = await createChannel();
+      await client.channels.delete(ch.key);
+      renderHeader(Node.createConfig({ variant: "readout", channel: ch.key }));
+      const tooltip = await findTooltip();
+      await waitFor(() => expect(tooltip.textContent).toBe("Lost connection"));
+    });
+
+    it("should show above the row that says which of two channels is deleted", async () => {
+      const [command, state] = await Promise.all([createChannel(), createChannel()]);
+      await client.channels.delete(state.key);
+      renderHeader(
+        schematic.nodeConfigZ.parse({
+          variant: "setpoint",
+          commandChannel: command.key,
+          stateChannel: state.key,
+        }),
+      );
+      const tooltip = await findTooltip();
+      await within(tooltip).findByText(command.name);
+      const deleted = labelOf(tooltip, "Deleted channel");
+      expect(deleted.querySelector(".lyra-icon--channel")).not.toBeNull();
+    });
   });
 
   describe("dividers", () => {

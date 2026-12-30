@@ -207,6 +207,9 @@ export const Panel = ({
   const keys = channelRows.map(({ key }) => key);
   // The symbol reads the same answers, so the tooltip and the symbol agree.
   const deleted = Channel.useDeletedKeys(keys);
+  // The header then says it all: the symbol has no channel left to name or to time out.
+  const isGone =
+    header != null && keys.length > 0 && keys.every((key) => deleted.has(key));
   // A null query holds the fetch until the delay passes, so mouse sweeps fire nothing.
   const { data } = Channel.useResultMultiple(
     visible && keys.length > 0 ? { where: { key: { in: keys } } } : null,
@@ -217,7 +220,7 @@ export const Panel = ({
     const ch = data?.find((c) => c.key === key);
     if (ch == null) {
       // A retrieve also leaves out a channel the user cannot read.
-      if (!deleted.has(key)) return [];
+      if (!deleted.has(key) || isGone) return [];
       return (
         <Row
           key={`${role}-${key}`}
@@ -258,6 +261,7 @@ export const Panel = ({
   const fields = FIELD_ROWS.flatMap(({ field, label }) => {
     const value = values[field];
     if (value == null) return [];
+    if (field === "stalenessTimeout" && isGone) return [];
     // A zero click delay means none, so the row would only be noise.
     if (field === "onClickDelay" && value === 0) return [];
     const text = SPAN_FIELDS.has(field)

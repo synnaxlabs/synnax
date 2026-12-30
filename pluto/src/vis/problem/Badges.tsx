@@ -44,8 +44,23 @@ const Unset = (): ReactElement => (
   </Badge.Badge>
 );
 
+/** Deleted shows a part whose channel the Core deleted. */
+const Deleted = (): ReactElement => (
+  <Badge.Badge
+    status="warning"
+    className={CSS.B("problem-badge")}
+    role="img"
+    aria-label="Deleted channel"
+  >
+    <Status.Indicator variant="warning">
+      <Icon.Close className={CSS.BE("problem-badge", "icon")} />
+    </Status.Indicator>
+  </Badge.Badge>
+);
+
 export interface BadgesProps {
   stale: boolean;
+  deleted?: boolean;
   unknown?: boolean;
   unset?: boolean;
 }
@@ -53,11 +68,13 @@ export interface BadgesProps {
 /** Badges shows the badges of a part side by side. */
 export const Badges = ({
   stale,
+  deleted = false,
   unknown = false,
   unset = false,
 }: BadgesProps): ReactElement => (
   <Flex.Box x align="center" gap="tiny">
     {unset && <Unset />}
+    {deleted && <Deleted />}
     {stale && <Staleness.Badge />}
     {unknown && <Unknown />}
   </Flex.Box>
@@ -69,9 +86,11 @@ export const badgesOf = ({
   missing,
   unmatched,
   unreadable,
+  deleted,
   unset,
 }: Lost & Pick<Report, "unset">): BadgesProps => ({
   unset,
+  deleted: deleted.length > 0,
   stale: stale.length > 0,
   unknown: missing.length > 0 || unmatched.length > 0 || unreadable.length > 0,
 });

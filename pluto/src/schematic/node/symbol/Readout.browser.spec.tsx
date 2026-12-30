@@ -49,8 +49,8 @@ const createChannel = async (): Promise<channel.Key> =>
     })
   ).key;
 
-// A symbol shows a deleted badge once the Core answers that it does not hold a channel,
-// which moves the readout in the middle of a spec. So these channels exist.
+// A symbol whose channel the Core does not hold shows a badge in the middle of a spec,
+// so these channels exist.
 const READING = await createChannel();
 const COMMAND = await createChannel();
 

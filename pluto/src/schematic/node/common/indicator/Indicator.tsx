@@ -47,14 +47,16 @@ export const Unnamed = ({
   missing,
   unmatched,
   unreadable,
+  deleted,
   unset = false,
 }: Problems): ReactElement | null => {
   const showsStale = !Problem.useIsRepeated("stale", stale);
   const showsMissing = !Problem.useIsRepeated("missing", missing);
   const showsUnmatched = !Problem.useIsRepeated("unmatched", unmatched);
   const showsUnreadable = !Problem.useIsRepeated("unreadable", unreadable);
+  const showsDeleted = !Problem.useIsRepeated("deleted", deleted);
   const showsUnknown = showsMissing || showsUnmatched || showsUnreadable;
-  if (!showsStale && !showsUnknown && !unset) return null;
+  if (!showsStale && !showsUnknown && !showsDeleted && !unset) return null;
   return (
     <div
       className={CSS.cls(
@@ -62,7 +64,12 @@ export const Unnamed = ({
         CSS.BM("node-indicator", "beside-body"),
       )}
     >
-      <Problem.Badges stale={showsStale} unknown={showsUnknown} unset={unset} />
+      <Problem.Badges
+        stale={showsStale}
+        deleted={showsDeleted}
+        unknown={showsUnknown}
+        unset={unset}
+      />
     </div>
   );
 };

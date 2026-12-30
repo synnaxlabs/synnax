@@ -90,6 +90,6 @@ describe("Bind.use", () => {
         ? { states: [{ key: "active", source: { type: "channel", key } }] }
         : { states: [], commands: [key] },
     );
-    await waitFor(() => expect(result.current.deleted).toBe(true));
+    await waitFor(() => expect(result.current.deleted).toEqual([key]));
   });
 });

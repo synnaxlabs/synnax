@@ -33,7 +33,7 @@ const report = (props: Partial<Problem.Report> = {}): Problem.Report => ({
   missing: [],
   unmatched: [],
   unreadable: [],
-  deleted: false,
+  deleted: [],
   ...props,
 });
 
@@ -129,7 +129,7 @@ describe("Problem.resolve", () => {
     it("should give one cause for every part while the Core is away", () => {
       const { variant, message, description } = connection.DEFAULT_STATUS;
       const causes = resolve(
-        { a: report({ stale: [1] }), b: report({ deleted: true }), c: report() },
+        { a: report({ stale: [1] }), b: report({ deleted: [2] }), c: report() },
         { connection: { variant, message, description } },
       );
       expect(causes).toHaveLength(1);
@@ -147,18 +147,13 @@ describe("Problem.resolve", () => {
 
   it("should put deleted channels in one cause", () => {
     const causes = resolve({
-      a: report({ deleted: true }),
-      b: report({ deleted: true }),
+      a: report({ deleted: [1, 2] }),
+      b: report({ deleted: [3] }),
     });
     expect(causes).toHaveLength(1);
-    expect(causes[0]).toMatchObject({ kind: "setup", message: "Deleted channel" });
+    expect(causes[0]).toMatchObject({ kind: "deleted", message: "Deleted channel" });
     expect(causes[0].parts).toHaveLength(2);
     expect(causes[0].opens).toBeUndefined();
-  });
-
-  it("should not list a part twice when its one channel is deleted", () => {
-    const causes = resolve({ a: report({ deleted: true, stale: [1] }) });
-    expect(causes.map(({ message }) => message)).toEqual(["Deleted channel"]);
   });
 
   describe("no channel", () => {
@@ -191,7 +186,7 @@ describe("Problem.resolve", () => {
         a: report({ unset: true }),
         b: report({ unset: true }),
         c: report({ stale: [1] }),
-        d: report({ deleted: true }),
+        d: report({ deleted: [2] }),
       });
       expect(causes.map(({ message }) => message)).toEqual([
         "Deleted channel",
@@ -487,7 +482,7 @@ describe("Problem.resolve", () => {
   describe("parts", () => {
     it("should list a part in each of its causes", () => {
       const causes = resolve(
-        { a: report({ deleted: true, stale: [2] }) },
+        { a: report({ deleted: [1], stale: [2] }) },
         { channels: [newChannel(2)] },
       );
       expect(causes).toHaveLength(2);

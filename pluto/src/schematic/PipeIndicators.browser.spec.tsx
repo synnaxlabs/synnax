@@ -302,18 +302,47 @@ describe("PipeIndicators", () => {
     expect(indicator.querySelector('[aria-label="Unknown"]')).toBeNull();
   });
 
-  it("should say that a channel was deleted", async () => {
-    const [gone] = await client.channels.create([
-      { name: `gone_${id.create()}`, dataType: DataType.FLOAT64, virtual: true },
-    ]);
-    await client.channels.delete(gone.key);
-    const { nodes } = inline("check_valve");
-    const { find } = await draw({
-      nodes,
-      edges: [line("long", ["middle", "2"], ["right", "1"], gone.key)],
+  describe("deleted channel", () => {
+    const createDeleted = async (): Promise<channel.Key> => {
+      const { key } = await client.channels.create({
+        name: `gone_${id.create()}`,
+        dataType: DataType.FLOAT64,
+        virtual: true,
+      });
+      await client.channels.delete(key);
+      return key;
+    };
+
+    const badgesOf = (indicator: Element): Array<string | null> =>
+      [...indicator.querySelectorAll('[role="img"]')].map((el) =>
+        el.getAttribute("aria-label"),
+      );
+
+    it("should show one badge, and no text", async () => {
+      const { nodes } = inline("check_valve");
+      const { find } = await draw({
+        nodes,
+        edges: [line("long", ["middle", "2"], ["right", "1"], await createDeleted())],
+      });
+      const [indicator] = await find(1);
+      expect(badgesOf(indicator)).toEqual(["Deleted channel"]);
+      expect(indicator.textContent).toBe("");
     });
-    const [indicator] = await find(1);
-    expect(indicator.textContent).toBe("Deleted channel");
+
+    it("should show beside the problem of another line of the pipe", async () => {
+      const { nodes } = inline("check_valve");
+      const { find } = await draw({
+        nodes,
+        edges: [
+          line("short", ["left", "2"], ["middle", "1"], flows[0]),
+          line("long", ["middle", "2"], ["right", "1"], await createDeleted()),
+        ],
+      });
+      const [indicator] = await find(1);
+      await expect
+        .poll(() => badgesOf(indicator))
+        .toEqual(["Deleted channel", "Unknown"]);
+    });
   });
 
   describe("beside a symbol that lost data", () => {

@@ -34,8 +34,8 @@ export interface UseReturn extends Pick<SymbolNode.UseReturn, "set"> {
   readings: Custom.Readings;
   /** commanded holds the newest value on each command channel, by its key. */
   commanded: Record<string, number>;
-  /** deleted is whether the Core deleted a channel that the symbol reads or writes. */
-  deleted: boolean;
+  /** deleted holds the channels of the symbol that the Core deleted. */
+  deleted: channel.Key[];
 }
 
 const NO_COMMANDS: channel.Key[] = [];
@@ -51,11 +51,11 @@ export const use = ({
     sources: sources(channels(states)),
     sinks: sinks(commands),
   });
-  const deleted = Channel.useAnyDeleted([...channels(states), ...commands]);
+  const deleted = Channel.useDeletedKeys([...channels(states), ...commands]);
   return {
     readings: read(states, readings),
     commanded: commanded(states, readings),
-    deleted,
+    deleted: [...deleted],
     set,
   };
 };

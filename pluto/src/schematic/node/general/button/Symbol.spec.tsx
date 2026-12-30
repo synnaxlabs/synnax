@@ -27,14 +27,14 @@ const client = createTestClient();
 const Reports = (): ReactElement => (
   <output data-testid="deleted">
     {[...Problem.useReports()]
-      .filter(([, { deleted }]) => deleted)
+      .filter(([, { deleted }]) => deleted.length > 0)
       .map(([key, { name }]) => `${key}: ${name}`)
       .join()}
   </output>
 );
 
 describe("Button.Symbol", () => {
-  it("should report its deleted channel by the text that it shows", async () => {
+  it("should show a badge for its deleted channel, and report it by its text", async () => {
     const { key } = await client.channels.create({
       name: `abort_${id.create()}`,
       dataType: DataType.UINT8,
@@ -73,6 +73,7 @@ describe("Button.Symbol", () => {
     await waitFor(() => expect(getByTestId("deleted").textContent).toBe("n1: Abort"), {
       timeout: 5000,
     });
+    expect(queryByRole("img", { name: "Deleted channel" })).not.toBeNull();
     expect(queryByRole("img", { name: "No channel set" })).toBeNull();
   });
 });

@@ -70,8 +70,8 @@ const watchDeleted = (
 const NONE: ReadonlySet<channel.Key> = new Set();
 
 /**
- * @returns the keys of the channels that the Core no longer holds, as useDeleted reads
- * each of keys. keys can change in number.
+ * @returns the keys among keys whose channels the Core no longer holds, as useDeleted
+ * reads each. keys can change in number.
  */
 export const useDeletedKeys = (keys: channel.Key[]): ReadonlySet<channel.Key> => {
   const client = Synnax.use();
@@ -94,16 +94,8 @@ export const useDeletedKeys = (keys: channel.Key[]): ReadonlySet<channel.Key> =>
     );
     return () => stops.forEach((stop) => stop());
   }, [client, watched]);
-  return deleted;
-};
-
-/**
- * @returns true once the Core holds no channel with one of keys, as useDeleted reads
- * each. keys can change in number.
- */
-export const useAnyDeleted = (keys: channel.Key[]): boolean => {
-  const deleted = useDeletedKeys(keys);
-  return keys.some((key) => deleted.has(key));
+  // The answers for keys that left stay in deleted.
+  return new Set(watched.filter((key) => deleted.has(key)));
 };
 
 /** Says that the Core deleted the channel, in a view of its value. */

@@ -62,7 +62,7 @@ export const Line = ({
     missing,
     unmatched: [],
     unreadable: lostBy("unreadable"),
-    deleted: lost.x === "deleted" || lost.y === "deleted",
+    deleted: lostBy("deleted"),
     group: problemGroup,
   });
   return null;
