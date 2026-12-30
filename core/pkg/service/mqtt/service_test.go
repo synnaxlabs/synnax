@@ -856,6 +856,35 @@ var _ = Describe("Service", func() {
 				}}}
 			}
 
+			DescribeTable("Should take the float64 that v0.62 stored for a tag off an "+
+				"imported tag on another channel",
+				func(
+					ctx SpecContext,
+					version imex.Version,
+					held telem.DataType,
+					expected OmegaMatcher,
+				) {
+					ch := createChannel(ctx, held)
+					data := MustSucceed(MustSucceed(svc.Read.Decode(
+						ctx,
+						version,
+						msgpack.EncodedJSON{"entries": []any{map[string]any{
+							"key": "entry-1", "type": "sparkplug", "tag": "flow",
+							"channel": ch.Key(), "data_type": "float64",
+						}}},
+					)).Import(ctx, db, "Plant", imex.ImportOptions{}))
+					Expect(data["entries"]).To(HaveExactElements(expected))
+				},
+				Entry("an integer channel", imex.Version(2), telem.Int16T,
+					Not(HaveKey("data_type"))),
+				Entry("a text channel", imex.Version(2), telem.StringT,
+					Not(HaveKey("data_type"))),
+				Entry("but not on a float channel", imex.Version(2), telem.Float32T,
+					HaveKeyWithValue("data_type", "float64")),
+				Entry("but not out of a file of this version", imex.Version(3),
+					telem.Int16T, HaveKeyWithValue("data_type", "float64")),
+			)
+
 			It("Should move the fields of a v1 config into an ICD named after its task",
 				func(ctx SpecContext) {
 					at := createChannel(ctx, telem.TimestampT)

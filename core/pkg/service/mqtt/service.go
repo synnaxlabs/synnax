@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/write"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/versions"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/mqtt/versions/v2"
@@ -250,7 +251,24 @@ func (s *Service) readServiceConfig(
 		DetachReferences: resolver.detachReferences,
 		HashedTables:     hashedTables(),
 		ResolveEntry:     resolver.resolve,
-		ValidateEntry:    (*ReadConfig).Validate,
+		ImportEntry: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			_ string,
+			_ imex.ImportOptions,
+			older bool,
+			c *ReadConfig,
+		) error {
+			if !older {
+				return nil
+			}
+			types, err := config.ChannelTypes(
+				ctx, tx, cfg.Channel, heldByTags(c.Entries),
+			)
+			clearTypes(c, types)
+			return err
+		},
+		ValidateEntry: (*ReadConfig).Validate,
 	}
 }
 

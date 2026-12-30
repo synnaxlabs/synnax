@@ -374,7 +374,7 @@ A tag in a read task has these settings:
 | `device`    | `""`        | Empty for a tag of the edge node.                                                                    |
 | `tag`       |             | The name of the tag.                                                                                 |
 | `channel`   |             | The channel that records the value.                                                                  |
-| `data_type` | `"float64"` | The data type of the channel.                                                                        |
+| `data_type` |             | The data type of the channel. Absent uses the type of `channel`, or `float64` for a new channel. |
 | `scale`     |             | The key of a [scale](/reference/hardware/scales) for a number tag. Absent writes the value as it is. |
 | `raw`       |             | Saves the [raw readings](/reference/hardware/scales#save-raw-readings) to a second channel.          |
 

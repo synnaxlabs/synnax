@@ -542,8 +542,8 @@ var _ = Describe("Channels of task messages", Ordered, ContinueOnFailure, func()
 	})
 
 	DescribeTable(
-		"Should give a Sparkplug tag on an integer channel the type that its "+
-			"entry names, in place",
+		"Should keep the integer channel of a Sparkplug tag, unless its entry "+
+			"names a decimal",
 		func(ctx SpecContext, named *telem.DataType, expected telem.DataType) {
 			held := channel.Channel{
 				Name: channeltestutil.UniqueChannelName(), DataType: telem.Int16T,

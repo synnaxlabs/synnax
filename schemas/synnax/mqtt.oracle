@@ -182,7 +182,7 @@ ReadEntry union on type extends BaseReadEntry {
             @doc value """
                 is the data type of the values of the tag. Absent takes the type of the
                 channel that the entry holds, or float64 for a new channel. With a
-                scale, the channel is a float64.
+                scale, a new channel is a float64.
             """
             @ts type   "string"
         }
