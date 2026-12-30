@@ -1095,10 +1095,11 @@ These simplify implementation while maintaining expressiveness:
 
 A runtime error traps the node. The runtime reports the error and ends that node's
 cycle: the node emits no samples and marks no output changed, so nodes downstream of it
-do not run. A node processing a series discards the samples before the trap along with
-the rest, so output never depends on where in the series the trap occurred. Stateful
-variables keep what the body wrote before the trap, and the node runs again from that
-state on the next cycle.
+do not run. That includes a call that takes the result of the node as an argument: it
+does not run on an earlier value. A node processing a series discards the samples before
+the trap along with the rest, so output never depends on where in the series the trap
+occurred. Stateful variables keep what the body wrote before the trap, and the node runs
+again from that state on the next cycle.
 
 ## Compilation target
 
