@@ -16,7 +16,7 @@ interface OffProps extends SVGProps<SVGSVGElement> {
   d: string;
 }
 
-// The Tabler freeze glyphs in the form of Tabler's off icons, which it lacks.
+// The icon set has no off form of its freeze glyphs, so this draws one.
 const Off = ({ d, ...props }: OffProps): ReactElement => (
   <svg
     viewBox="0 0 24 24"

@@ -301,12 +301,14 @@ const handlers: Handlers = {
     if (from === -1) return actions.NO_OP_RESULT;
     const { rows, frozenRow } = state;
     const clamped = Math.min(to, rows.length - 1);
-    const inverse = [moveRow({ key, to: from })];
-    // The move back can cross the edge of the frozen rows where this move did not.
-    if (frozenRow != null) inverse.push(freezeRow(frozenRow));
     SEARCHES.delete(state);
     state.frozenRow = frozenAfterMove(rows, frozenRow, from, clamped);
     move(rows, from, clamped);
+    const inverse = [moveRow({ key, to: from })];
+    // The undo sets the edge only when the move back leaves another one, so it keeps a
+    // freeze that someone else made after this move.
+    const restored = frozenAfterMove(rows, state.frozenRow, clamped, from);
+    if (frozenRow != null && restored !== frozenRow) inverse.push(freezeRow(frozenRow));
     return { inverse, targets: [key] };
   },
 
@@ -315,12 +317,14 @@ const handlers: Handlers = {
     if (from === -1) return actions.NO_OP_RESULT;
     const { columns, frozenColumn } = state;
     const clamped = Math.min(to, columns.length - 1);
-    const inverse = [moveCol({ key, to: from })];
-    if (frozenColumn != null) inverse.push(freezeCol(frozenColumn));
     SEARCHES.delete(state);
     state.frozenColumn = frozenAfterMove(columns, frozenColumn, from, clamped);
     move(columns, from, clamped);
     for (const row of state.rows) move(row.cells, from, clamped);
+    const inverse = [moveCol({ key, to: from })];
+    const restored = frozenAfterMove(columns, state.frozenColumn, clamped, from);
+    if (frozenColumn != null && restored !== frozenColumn)
+      inverse.push(freezeCol(frozenColumn));
     return { inverse, targets: [key] };
   },
 
