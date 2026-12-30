@@ -24,8 +24,9 @@ func (n Node) IsEntryNode(edges Edges) bool {
 	if len(n.Channels.Read) > 0 {
 		return false
 	}
-	for _, e := range edges {
-		if e.Target.Node == n.Key && !n.TakesChannel(e.Target.Param) {
+	for i := range edges {
+		target := &edges[i].Target
+		if target.Node == n.Key && !n.TakesChannel(target.Param) {
 			return false
 		}
 	}
@@ -35,8 +36,12 @@ func (n Node) IsEntryNode(edges Edges) bool {
 // TakesChannel reports whether the input param of n names a channel. An edge into it
 // gives the channel to n and never runs n.
 func (n Node) TakesChannel(param string) bool {
-	input, ok := n.Inputs.Get(param)
-	return ok && input.Type.Kind == types.KindChan
+	for i := range n.Inputs {
+		if n.Inputs[i].Name == param {
+			return n.Inputs[i].Type.Kind == types.KindChan
+		}
+	}
+	return false
 }
 
 // HoldsChannel reports whether n is the variable node of a channel alias, which holds
