@@ -7,6 +7,7 @@ actool
 adaptert
 addf
 addopts
+admindir
 advapi
 advfirewall
 adyen
@@ -93,6 +94,7 @@ chans
 checkpointer
 ches
 choco
+chrony
 chst
 cigps
 CISA
@@ -436,6 +438,7 @@ nethttp
 netsh
 networkidle
 newermt
+nicaiu
 nichassis
 nico
 nidaqmx
@@ -532,6 +535,7 @@ prefault
 prerendered
 prerenders
 pressurant
+procthrottlemin
 projectv
 prosys
 prrt
@@ -828,6 +832,7 @@ wdac
 webglcontextlost
 webglcontextrestored
 wght
+windir
 wita
 withcount
 withresolvers
