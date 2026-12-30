@@ -223,9 +223,8 @@ timeout = 1s + 5 // holds 6000
 
 An integer that converts to a unit in which it does not fit its type wraps, as integer
 math does: `s i8 s := a` with `a i8 min` of 3 holds -76, not 180. An operator on two
-units uses the values before they wrap, and its arithmetic result wraps. A factor above
-the `i32` range, such as `min` to `ns`, converts an integer of 32 bits or less through a
-float, so the value stops at the limit of the type.
+units uses the values before they wrap, and its arithmetic result wraps: `a > s`
+compares 180 with `s`.
 
 ## Variables
 
