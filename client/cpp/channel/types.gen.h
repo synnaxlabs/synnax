@@ -42,9 +42,9 @@ class Where;
 
 namespace synnax::channel {
 
-struct Channel;
 struct Where;
 struct Cursor;
+struct Channel;
 struct Order;
 struct RetrieveResponse;
 struct RetrieveRequest;
@@ -57,49 +57,6 @@ using Key = std::uint32_t;
 
 /// @brief UnitKey is the number of a unit in the units of its channel.
 using UnitKey = std::uint16_t;
-
-/// @brief Channel is a logical collection of samples emitted by or representing values
-/// from a single source. Channels are the fundamental unit of telemetry storage and
-/// streaming in Synnax.
-struct Channel {
-    /// @brief key is the unique identifier for this channel, automatically assigned by
-    /// Synnax.
-    Key key = Key(0);
-    /// @brief name is the human-readable channel name.
-    std::string name;
-    /// @brief leaseholder is the node that holds the lease for this channel. Mostly for
-    /// internal use.
-    ::synnax::node::Key leaseholder = ::synnax::node::Key(0);
-    /// @brief data_type is the data type of samples stored in this channel (e.g.,
-    /// float64, int32, timestamp).
-    ::x::telem::DataType data_type;
-    /// @brief is_virtual is true if this channel does not store data in the database
-    /// but can still be used for streaming purposes.
-    bool is_virtual = false;
-    /// @brief builtin is true for a channel that a Core service makes for its own work.
-    bool builtin = false;
-    /// @brief concurrency sets the policy for concurrent writes to the channel's data.
-    /// Only virtual channels can have a policy of shared concurrency.
-    ::x::control::Concurrency concurrency = ::x::control::Concurrency::Exclusive;
-    /// @brief path is the names of the channel's folders from the top, then its name,
-    /// joined by '.'. It is filled only when a retrieve request asks for it, and only
-    /// when the caller can retrieve every folder on it.
-    std::optional<std::string> path;
-    /// @brief description is free text that says what the channel holds.
-    std::string description = "";
-    /// @brief unit is the unit of new samples and of reads, such as psi. Empty means no
-    /// unit.
-    std::string unit = "";
-
-    static Channel parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::api::channel::pb::Channel;
-    [[nodiscard]] std::pair<::api::channel::pb::Channel, x::errors::Error>
-    to_proto() const;
-    static std::pair<Channel, x::errors::Error>
-    from_proto(const ::api::channel::pb::Channel &pb);
-};
 
 /// @brief Where is a filter that selects channels.
 struct Where {
@@ -178,6 +135,52 @@ struct Cursor {
     to_proto() const;
     static std::pair<Cursor, x::errors::Error>
     from_proto(const ::api::channel::pb::Cursor &pb);
+};
+
+/// @brief Channel is a logical collection of samples emitted by or representing values
+/// from a single source. Channels are the fundamental unit of telemetry storage and
+/// streaming in Synnax.
+struct Channel {
+    /// @brief key is the unique identifier for this channel, automatically assigned by
+    /// Synnax.
+    Key key = Key(0);
+    /// @brief name is the human-readable channel name.
+    std::string name;
+    /// @brief leaseholder is the node that holds the lease for this channel. Mostly for
+    /// internal use.
+    ::synnax::node::Key leaseholder = ::synnax::node::Key(0);
+    /// @brief data_type is the data type of samples stored in this channel (e.g.,
+    /// float64, int32, timestamp).
+    ::x::telem::DataType data_type;
+    /// @brief is_virtual is true if this channel does not store data in the database
+    /// but can still be used for streaming purposes.
+    bool is_virtual = false;
+    /// @brief builtin is true for a channel that a Core service makes for its own work.
+    bool builtin = false;
+    /// @brief concurrency sets the policy for concurrent writes to the channel's data.
+    /// Only virtual channels can have a policy of shared concurrency.
+    ::x::control::Concurrency concurrency = ::x::control::Concurrency::Exclusive;
+    /// @brief path is the names of the channel's folders from the top, then its name,
+    /// joined by '.'. It is filled only when a retrieve request asks for it, and only
+    /// when the caller can retrieve every folder on it.
+    std::optional<std::string> path;
+    /// @brief description is free text that says what the channel holds.
+    std::string description = "";
+    /// @brief unit is the unit of new samples and of reads, such as psi. Empty means no
+    /// unit.
+    std::string unit = "";
+    /// @brief unit_key is the entry of units that new samples are in. Its text is unit.
+    /// Two entries can have one text, so the text alone does not name the entry.
+    UnitKey unit_key = UnitKey(0);
+
+    static Channel parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::channel::pb::Channel;
+    [[nodiscard]] std::pair<::api::channel::pb::Channel, x::errors::Error>
+    to_proto() const;
+    static std::pair<Channel, x::errors::Error>
+    from_proto(const ::api::channel::pb::Channel &pb);
 };
 
 /// @brief Order is a sort of channels.

@@ -271,18 +271,26 @@ export class SyntheticCore {
    */
   rewrite(key: channel.Key, tr: TimeRange, delta: number): void {
     this.rewrites.push({ key, tr, delta });
-    const signal = new Series({
-      data: [caseconv.camelToSnake([{ key, timeRange: tr }])],
-      dataType: DataType.JSON,
-    });
-    this.stream(new framer.Frame(this.historyChange.key, signal));
+    this.streamHistoryChanges([{ key, timeRange: tr }]);
+  }
+
+  /** Streams the history change of a channel that got another unit. */
+  changeUnit(key: channel.Key): void {
+    this.streamHistoryChanges([{ key, timeRange: TimeRange.MAX, unitChanged: true }]);
   }
 
   /** Deletes every index and data sample from the time on, and streams the change. */
   truncate(from: TimeStamp): void {
     this.end = this.end == null ? from : TimeStamp.min(this.end, from);
     const timeRange = new TimeRange(from, TimeStamp.MAX);
-    const changes = [this.index, ...this.data].map(({ key }) => ({ key, timeRange }));
+    this.streamHistoryChanges(
+      [this.index, ...this.data].map(({ key }) => ({ key, timeRange })),
+    );
+  }
+
+  private streamHistoryChanges(
+    changes: { key: channel.Key; timeRange: TimeRange; unitChanged?: boolean }[],
+  ): void {
     const signal = new Series({
       data: [caseconv.camelToSnake(changes)],
       dataType: DataType.JSON,

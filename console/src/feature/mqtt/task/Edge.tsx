@@ -42,7 +42,7 @@ const Properties = () => (
     <Broker.Select />
     <SparkplugNodeFields path={root.config} />
     <Flex.Box x grow>
-      <PForm.NumericField
+      <Task.Fields.Numeric
         path={root.config.authority}
         label="Authority"
         helpText="The control authority of the writes that commands make"

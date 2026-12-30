@@ -359,7 +359,7 @@ var _ = Describe("Time", func() {
 		"Should keep a repeated clock only beside a kept series that names it",
 		func(keys, untimed channel.Keys, want []channel.Key) {
 			writes := confluence.NewStream[relay.Response](10)
-			r := MustSucceed(relay.Open(relay.Config{Writes: writes}))
+			r := openRelay(relay.Config{Writes: writes})
 			StartRun(r.Run)
 			s := MustSucceed(r.NewStreamer(relay.StreamerConfig{
 				Keys:        keys,
