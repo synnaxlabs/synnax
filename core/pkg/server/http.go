@@ -139,8 +139,7 @@ func bindPprof(mux *http.ServeMux) {
 }
 
 // setReferrerPolicy keeps the address of the Core, which can name an internal host,
-// from
-// the sites that a page links to.
+// from the sites that a page links to.
 func setReferrerPolicy(h http.Header) { h.Set("Referrer-Policy", "same-origin") }
 
 // setSecurityHeaders sets Referrer-Policy on each response of next. When hstsMaxAge is
