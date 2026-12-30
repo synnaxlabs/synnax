@@ -11,6 +11,7 @@ package grpc_test
 
 import (
 	"context"
+	"sync/atomic"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -22,8 +23,14 @@ import (
 	v1 "github.com/synnaxlabs/freighter/grpc/v1"
 	"github.com/synnaxlabs/freighter/testutil"
 	"github.com/synnaxlabs/x/address"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/encoding"
+	"google.golang.org/grpc/encoding/proto"
+	"google.golang.org/grpc/mem"
+	"google.golang.org/grpc/status"
 )
 
 func newUnaryServer() *fgrpc.UnaryServer[
@@ -135,4 +142,103 @@ var _ = Describe("Unary", Ordered, Serial, func() {
 			Error().
 			To(MatchError(context.DeadlineExceeded))
 	})
+})
+
+// countingCodec counts the messages that a server decodes.
+type countingCodec struct {
+	encoding.CodecV2
+	decoded atomic.Int32
+}
+
+func (c *countingCodec) Unmarshal(data mem.BufferSlice, v any) error {
+	c.decoded.Add(1)
+	return c.CodecV2.Unmarshal(data, v)
+}
+
+// rawCodec sends the bytes of a message as they are.
+type rawCodec struct{}
+
+func (rawCodec) Name() string { return proto.Name }
+
+func (rawCodec) Marshal(v any) (mem.BufferSlice, error) {
+	b, ok := v.([]byte)
+	if !ok {
+		return nil, errors.Newf("message is %T, not bytes", v)
+	}
+	return mem.BufferSlice{mem.SliceBuffer(b)}, nil
+}
+
+func (rawCodec) Unmarshal(mem.BufferSlice, any) error { return nil }
+
+var _ = Describe("Unary request", func() {
+	var (
+		server  *fgrpc.UnaryServer[testutil.Request, *v1.Request, testutil.Response, *v1.Response]
+		decoder *countingCodec
+		conn    *grpc.ClientConn
+	)
+
+	BeforeEach(func() {
+		server = newUnaryServer()
+		server.BindHandler(func(
+			_ context.Context,
+			req testutil.Request,
+		) (testutil.Response, error) {
+			return testutil.Response(req), nil
+		})
+		decoder = &countingCodec{CodecV2: encoding.GetCodecV2(proto.Name)}
+		var pool *Pool
+		addr := StartServer(func(reg grpc.ServiceRegistrar, p *Pool) {
+			server.BindTo(reg)
+			pool = p
+		}, grpc.ForceServerCodecV2(decoder), grpc.MaxRecvMsgSize(1<<10))
+		conn = MustSucceed(pool.Acquire(addr))
+	})
+
+	It("Should decode the request once the middleware passes", func(ctx SpecContext) {
+		var before int32
+		server.Use(freighter.MiddlewareFunc(func(
+			ctx freighter.Context,
+			next freighter.Next,
+		) (freighter.Context, error) {
+			before = decoder.decoded.Load()
+			return next(ctx)
+		}))
+		res := MustSucceed(v1.NewTestUnaryServiceClient(conn).Exec(
+			ctx,
+			&v1.Request{Id: 3, Message: "hello"},
+		))
+		Expect(res.Id).To(Equal(int32(3)))
+		Expect(res.Message).To(Equal("hello"))
+		Expect(before).To(BeZero())
+		Expect(decoder.decoded.Load()).To(Equal(int32(1)))
+	})
+
+	It("Should not decode a request that the middleware refuses", func(
+		ctx SpecContext,
+	) {
+		server.Use(freighter.MiddlewareFunc(func(
+			ctx freighter.Context,
+			_ freighter.Next,
+		) (freighter.Context, error) {
+			return ctx, testutil.ErrCustom
+		}))
+		Expect(v1.NewTestUnaryServiceClient(conn).Exec(ctx, &v1.Request{Id: 1})).
+			Error().To(MatchError(ContainSubstring(testutil.ErrCustom.Error())))
+		Expect(decoder.decoded.Load()).To(BeZero())
+	})
+
+	DescribeTable("Should keep the status code of a request that it cannot receive",
+		func(ctx SpecContext, req []byte, code codes.Code) {
+			err := conn.Invoke(
+				ctx,
+				v1.TestUnaryService_Exec_FullMethodName,
+				req,
+				nil,
+				grpc.ForceCodecV2(rawCodec{}),
+			)
+			Expect(status.Code(err)).To(Equal(code))
+		},
+		Entry("over the size limit", make([]byte, 1<<10+1), codes.ResourceExhausted),
+		Entry("not a protobuf message", []byte{0xff}, codes.Internal),
+	)
 })

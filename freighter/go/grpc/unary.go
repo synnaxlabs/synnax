@@ -11,6 +11,7 @@ package grpc
 
 import (
 	"context"
+	"slices"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/freighter"
@@ -44,15 +45,66 @@ func (*UnaryServer[RQ, RQT, RS, RST]) Report() alamos.Report {
 	return report()
 }
 
-// BindTo implements the BindableTransport interface.
+// BindTo implements BindableTransport. It registers each method of the service as a
+// stream of one request and one response, which is the same on the wire. gRPC decodes
+// the request of a unary method before it calls any handler, and a stream handler
+// receives the request itself, so the middleware runs first.
 func (u *UnaryServer[RQ, RQT, RS, RST]) BindTo(reg grpc.ServiceRegistrar) {
-	reg.RegisterService(u.ServiceDesc, u)
+	desc := *u.ServiceDesc
+	desc.Methods = nil
+	desc.Streams = slices.Clone(desc.Streams)
+	for _, m := range u.ServiceDesc.Methods {
+		desc.Streams = append(desc.Streams, grpc.StreamDesc{
+			StreamName: m.MethodName,
+			Handler:    u.streamHandler(m.Handler),
+		})
+	}
+	reg.RegisterService(&desc, u)
 }
 
-// Exec implements the gRPC service interface.
+// requestCapture is a server whose Exec keeps the request that a generated method
+// handler decodes.
+type requestCapture[RQT, RST freighter.Payload] struct{ req RQT }
+
+// Exec keeps req.
+func (c *requestCapture[RQT, RST]) Exec(_ context.Context, req RQT) (RST, error) {
+	c.req = req
+	var zero RST
+	return zero, nil
+}
+
+// streamHandler returns a handler that receives the request of its stream through
+// decode, the generated handler of the unary method, once the middleware passes.
+func (u *UnaryServer[RQ, RQT, RS, RST]) streamHandler(
+	decode grpc.MethodHandler,
+) grpc.StreamHandler {
+	return func(_ any, stream grpc.ServerStream) error {
+		ctx := stream.Context()
+		res, err := u.exec(ctx, func() (RQT, error) {
+			var c requestCapture[RQT, RST]
+			_, err := decode(&c, ctx, stream.RecvMsg, nil)
+			return c.req, err
+		})
+		if err != nil {
+			return err
+		}
+		return stream.SendMsg(res)
+	}
+}
+
+// Exec runs the middleware and the handler for tReq. It implements the generated server
+// interface of the service.
 func (u *UnaryServer[RQ, RQT, RS, RST]) Exec(
 	ctx context.Context,
 	tReq RQT,
+) (RST, error) {
+	return u.exec(ctx, func() (RQT, error) { return tReq, nil })
+}
+
+// exec runs the middleware, and then the handler for the request that receive returns.
+func (u *UnaryServer[RQ, RQT, RS, RST]) exec(
+	ctx context.Context,
+	receive func() (RQT, error),
 ) (tRes RST, err error) {
 	_, err = u.MiddlewareCollector.Exec(
 		parseServerContext(ctx, u.ServiceDesc.ServiceName, freighter.VariantUnary),
@@ -67,6 +119,10 @@ func (u *UnaryServer[RQ, RQT, RS, RST]) Exec(
 			}
 			if u.handler == nil {
 				return oCtx, errors.New("[freighter] - no handler registered")
+			}
+			tReq, err := receive()
+			if err != nil {
+				return oCtx, err
 			}
 			req, err := u.RequestTranslator.Backward(ctx, tReq)
 			if err != nil {
