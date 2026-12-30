@@ -96,18 +96,23 @@ const readDrivers = async (client: UpdateCaller): Promise<PlannedDriver[] | null
   }
 };
 
+/** What a link tells of a Core before the client reads the Core itself. */
+interface KnownCore extends Pick<PlannedCore, "key" | "path" | "name" | "version"> {}
+
+const createPlanned = (core: KnownCore): PlannedCore => ({
+  ...core,
+  activities: [],
+  drivers: null,
+  obstacles: [],
+  hasUnreadLinks: true,
+});
+
 const readCore = async (
   client: UpdateCaller,
   version: string,
-  core: Pick<PlannedCore, "key" | "path" | "name" | "version">,
+  core: KnownCore,
 ): Promise<PlannedCore> => {
-  const base: PlannedCore = {
-    ...core,
-    activities: [],
-    drivers: null,
-    obstacles: [],
-    hasUnreadLinks: true,
-  };
+  const base = createPlanned(core);
   try {
     const info = await installation.retrieveUpdate(client.installation);
     if (info == null) return { ...base, obstacles: ["no_service"] };
@@ -132,7 +137,8 @@ const readCore = async (
 
 /** A Core whose links the plan still has to follow. */
 interface Visit {
-  client: UpdateCaller;
+  /** Null when the client could not open the link to the Core. */
+  client: UpdateCaller | null;
   core: PlannedCore;
 }
 
@@ -162,6 +168,7 @@ export const planUpdate = async (
   const opened: LinkedCaller[] = [];
 
   const follow = async ({ client, core }: Visit): Promise<Visit[]> => {
+    if (client == null) return [];
     let links: Awaited<ReturnType<UpdateCaller["links"]["retrieve"]>>;
     try {
       links = await client.links.retrieve({ includeStatus: true });
@@ -172,18 +179,25 @@ export const planUpdate = async (
     core.hasUnreadLinks = false;
     return await Promise.all(
       links.map(async ({ key, name, status }): Promise<Visit> => {
-        const linked = await client.links.open(key);
-        opened.push(linked);
         const { cluster, version: last } = status?.details ?? {};
-        return {
-          client: linked,
-          core: await readCore(linked, version, {
-            key: cluster ?? key,
-            path: [...core.path, key],
-            name,
-            version: last,
-          }),
+        const known: KnownCore = {
+          key: cluster ?? key,
+          path: [...core.path, key],
+          name,
+          version: last,
         };
+        let linked: LinkedCaller;
+        try {
+          linked = await client.links.open(key);
+        } catch {
+          // The Core before it went away, or someone deleted the link.
+          return {
+            client: null,
+            core: { ...createPlanned(known), obstacles: ["unreachable"] },
+          };
+        }
+        opened.push(linked);
+        return { client: linked, core: await readCore(linked, version, known) };
       }),
     );
   };

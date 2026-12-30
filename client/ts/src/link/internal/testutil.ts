@@ -209,6 +209,9 @@ export class ScriptedCore implements OwnCaller, LinkedCaller {
   /** Fails each read of the links. */
   linksError?: Error;
 
+  /** Fails each open of a link. */
+  openError?: Error;
+
   readonly links: OwnCaller["links"] = {
     retrieve: async () => {
       if (this.linksError != null) throw this.linksError;
@@ -221,6 +224,7 @@ export class ScriptedCore implements OwnCaller, LinkedCaller {
       );
     },
     open: async (key) => {
+      if (this.openError != null) throw this.openError;
       const found = this.linked.find((l) => l.key === key);
       if (found == null) throw new NotFoundError(`no link ${key}`);
       found.core.clients++;

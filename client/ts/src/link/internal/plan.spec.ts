@@ -9,7 +9,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { AccessDeniedError, LinkReleaseError } from "@/index";
+import { AccessDeniedError, LinkDownError, LinkReleaseError } from "@/index";
 import { link } from "@/link/internal";
 import { ScriptedCore } from "@/link/internal/testutil";
 import { createTestClient } from "@/testutil";
@@ -68,6 +68,20 @@ describe("planUpdate", () => {
       drivers: null,
       obstacles: ["unreachable"],
     });
+  });
+
+  it("should name a Core when the one before it goes away", async () => {
+    const own = new ScriptedCore("Own", OLD);
+    const middle = new ScriptedCore("Middle", OLD);
+    own.linkTo("middle", middle);
+    middle.linkTo("far", new ScriptedCore("Far", OLD));
+    middle.openError = new LinkDownError("Middle: the link is down");
+    await expect(link.planUpdate(own, NEW)).resolves.toMatchObject([
+      { name: "Far", version: OLD, obstacles: ["unreachable"], hasUnreadLinks: true },
+      { name: "Middle", obstacles: [] },
+      { name: "Own", obstacles: [] },
+    ]);
+    expect(middle.isOpen).toBe(false);
   });
 
   it("should tell when it cannot read the links of a Core", async () => {
