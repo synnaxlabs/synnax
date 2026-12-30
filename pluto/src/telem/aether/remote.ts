@@ -298,8 +298,10 @@ abstract class ChannelSubscriber<
       this.labels = labels;
       this.observer.notify();
     });
-    // The Core can delete the channel between its retrieval and the watch.
-    if (query.Deleted.matches(live.getCached())) return this.delete();
+    // The Core can change or delete the channel between its retrieval and the watch.
+    const latest = live.getCached();
+    if (query.Deleted.matches(latest)) return this.delete();
+    this.labels = labelsOf(latest, this.labels);
     subscription.onChange(() => {
       const snapshot = subscription.value(key);
       if (this.failures.observe(snapshot.status)) return this.delete();
@@ -1108,8 +1110,11 @@ export class ChannelData
           this.channel.units = units;
           this.observer.notify();
         });
-        // The Core can delete the channel between its retrieval and the watch.
-        if (query.Deleted.matches(live.getCached())) return this.delete();
+        // The Core can change or delete the channel between its retrieval and the
+        // watch.
+        const latest = live.getCached();
+        if (query.Deleted.matches(latest)) return this.delete();
+        this.channel.units = labelsOf(latest, units);
         return this.observer.notify();
       } catch (e) {
         if (generation !== this.generation) return;

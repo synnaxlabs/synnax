@@ -451,6 +451,32 @@ describe("remote", () => {
       expect(statuses).toEqual([]);
     });
 
+    it("should take a label that changes between the retrieve and the watch of its channel", async () => {
+      const core = createCore();
+      const { key } = core.data[0];
+      core.setUnit(key, "psi");
+      const client = connect(core, {
+        // A reader that opened before the label keeps the old text.
+        readLatest: async (keys, count, tr) => {
+          const frame = core.readLatest(keys, count, tr);
+          frame.forEach((_, series) => (series.unit = "psi"));
+          return frame;
+        },
+      });
+      const retrieve = client.channels.retrieve.bind(client.channels);
+      vi.spyOn(client.channels, "retrieve").mockImplementation(async (ch) => {
+        const found = await retrieve(ch);
+        // The label lands before the source watches the channel, so no change of the
+        // watch reports it.
+        core.labelUnit(key, "kPa");
+        return found;
+      });
+      const source = createNumber(client, key, {});
+      source.value();
+      await expect.poll(() => source.value().data, POLL).not.toBeNaN();
+      expect(source.value().unit).toBe("kPa");
+    });
+
     it("should retry a channel retrieval that fails to connect", async () => {
       const core = createCore();
       const { key } = core.data[0];
@@ -948,6 +974,24 @@ describe("remote", () => {
       props?: telem.ValueProps,
     ): Promise<void> =>
       await expect.poll(() => source.value(props).status.variant, POLL).toBe("success");
+
+    it("should take a label that changes between the retrieve and the watch of its channel", async () => {
+      const core = createCore();
+      const { key } = core.data[0];
+      core.setUnit(key, "psi");
+      const client = connect(core);
+      const retrieve = client.channels.retrieve.bind(client.channels);
+      vi.spyOn(client.channels, "retrieve").mockImplementation(async (ch) => {
+        const found = await retrieve(ch);
+        // The label lands before the source watches the channel, so no change of the
+        // watch reports it.
+        core.labelUnit(key, "kPa");
+        return found;
+      });
+      const source = create(client, { channel: key });
+      await settle(source);
+      expect(source.value().labels).toEqual({ 1: "kPa" });
+    });
 
     it("should give the text that the unit of its samples has now", async () => {
       const core = createCore();
