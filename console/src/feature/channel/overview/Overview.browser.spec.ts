@@ -969,7 +969,8 @@ describe("Channel.Overview", () => {
     const ch = await createChannel();
     await renderOverview(ch.key);
     fireEvent.click(await screen.findByRole("button", { name: "More" }));
-    await screen.findByText("Copy");
+    const menu = await screen.findByRole("dialog", { name: "Channel actions" });
+    await within(menu).findByText("Copy");
     expect(screen.queryByText("Open")).toBeNull();
   });
 
