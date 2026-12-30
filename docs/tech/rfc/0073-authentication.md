@@ -251,7 +251,7 @@ Session struct {
     last_active timestamp
 }
 
-SessionOrigin struct {
+StoredOrigin struct {
     key     Key
     subject ontology.ID
     created timestamp
@@ -265,7 +265,7 @@ the JWT, which cannot be revoked, gives a stream nothing to watch, and needs a s
 key on every node. The cost is one replicated write per login. `credential` lets a
 deleted credential end its sessions.
 
-`SessionOrigin` helps a person recognize a session, and nothing grants access by it. It
+`StoredOrigin` helps a person recognize a session, and nothing grants access by it. It
 is a record of its own, because the check of each request reads the session. `client` is
 what the client says at login, or its user agent. `address` is the peer of the
 connection, so behind a proxy it is the proxy. The Core reads no `X-Forwarded-For`,

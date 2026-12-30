@@ -19,9 +19,9 @@ type SessionKey = v3.SessionKey
 // Origin is when and from where a session opened. Nothing grants access by it.
 type Origin = v3.Origin
 
-// SessionOrigin stores the origin of a session beside it, so the check of each request
+// StoredOrigin stores the origin of a session beside it, so the check of each request
 // does not read the origin.
-type SessionOrigin = v3.SessionOrigin
+type StoredOrigin = v3.StoredOrigin
 
 // Session is a logged-in subject. It ends when it is revoked or when no request has
 // used it for the idle timeout.
