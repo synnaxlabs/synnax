@@ -646,11 +646,12 @@ TEST(TestAuth, RotateAPIKeyFromSeveralThreads) {
     for (int i = 0; i < COUNT; i++)
         threads.emplace_back([&] {
             start.arrive_and_wait();
-            EXPECT_NIL(mw->rotate_api_key().second);
+            ASSERT_NIL_P(mw->rotate_api_key());
         });
     for (auto &thread: threads)
         thread.join();
     std::vector<std::string> tokens;
+    tokens.reserve(sent->requests.size());
     for (const auto &req: sent->requests)
         tokens.push_back(req.token());
     ASSERT_EQ(tokens, expected);
