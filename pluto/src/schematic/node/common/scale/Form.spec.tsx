@@ -9,11 +9,13 @@
 
 import { schematic } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
+import { theme } from "@synnaxlabs/lyra/theme";
 import { color } from "@synnaxlabs/x";
 import { fireEvent, render } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { assert, describe, expect, it, vi } from "vitest";
 
+import { Flow } from "@/schematic/flow";
 import { Node } from "@/schematic/node";
 import { Box } from "@/schematic/node/general/box";
 import { Scale } from "@/schematic/node/general/scale";
@@ -114,6 +116,39 @@ describe("tank colors", () => {
     expect(swatchColor(container, "Stroke")).toBe("#ff0000");
     fireEvent.click(getByRole("tab", { name: "Fill" }));
     expect(swatchColor(container, "Axis")).toBe("#00ff00");
+  });
+});
+
+describe("Auto level color", () => {
+  const LIGHT = theme.themeZ.parse(theme.SYNNAX_LIGHT);
+  const levelOver = (wall: color.Color): string =>
+    color.cssString(color.over(wall, LIGHT.colors.gray.l0, Flow.TINT.level));
+
+  const shownFor = (strokeColor?: string): string => {
+    const { container, getByRole } = render(
+      <FormWrapper
+        values={{
+          ...Node.createConfig({ variant: "tank" }),
+          channel: 1,
+          strokeColor:
+            strokeColor == null
+              ? undefined
+              : { type: "fixed", value: color.construct(strokeColor) },
+        }}
+      >
+        <Tank.spec.Form />
+      </FormWrapper>,
+    );
+    fireEvent.click(getByRole("tab", { name: "Fill" }));
+    return swatchColor(container, "Level");
+  };
+
+  it("should show the tint of the default color for a tank with no color", () => {
+    expect(shownFor()).toBe(levelOver(theme.symbolColor(LIGHT)));
+  });
+
+  it("should show the tint of the color of the wall", () => {
+    expect(shownFor("#336699")).toBe(levelOver(theme.symbolColor(LIGHT, "#336699")));
   });
 });
 

@@ -112,11 +112,13 @@
   the gray of the symbol names. `theme.symbolColor` holds it. Rejected: the brightest
   ink on pipes and tanks, which is too bright, and tanks brighter than their pipes.
 - A signal line with no color stays one step lighter, at gray l9, so the pipes lead.
-- A color that a person picks never changes with this default. A picked gray draws as
-  black or white, whichever the theme reads as ink.
+- A color that a person picks never changes with this default. A gray picked for a
+  symbol draws as black or white, whichever the theme reads as ink. A gray picked for a
+  line draws as picked.
 - The text of a text box and of a readout stays gray l11. The border of a readout is
   gray l6.
-- The color picker shows the color that the part draws in while its color is Auto.
+- The color picker shows the color that the part draws in while its color is Auto. For
+  the level of a tank, that is the tint of its wall.
 
 ## Line parts
 

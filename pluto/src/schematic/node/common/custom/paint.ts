@@ -157,6 +157,7 @@ const resolvePaint = (
   if (c == null) return undefined;
   // A gray of the theme is already the gray the theme gives its role.
   if (paint.type === "theme") return c;
+  // The default is compared by identity, since a picked gray of its value still bands.
   const show = (f: Field, type: schematic.symbol.Paint["type"]): color.Color =>
     band != null && c !== ctx.defaultColor && banded(f, type, band.builtin)
       ? theme.legible(c, band.theme)
@@ -274,7 +275,8 @@ const enumerationKeys = (
 /**
  * @returns the context that resolves the looks of spec, with no readings, or undefined
  * while the enumerations of its states load. An entry with no color draws nodeColor,
- * else the theme gray. An enumeration that fails to load gives its entries no color.
+ * else the default color of a symbol. An enumeration that fails to load gives its
+ * entries no color.
  */
 const usePaintContext = (
   spec: Pick<schematic.symbol.Spec, "states"> | undefined,
@@ -345,7 +347,7 @@ const NO_PAINTS: Paint[] = [];
 export interface UsePaintsParams {
   /**
    * nodeColor is the color that `node` paint draws. An entry with no color draws it,
-   * else the theme gray.
+   * else the default color of a symbol.
    */
   nodeColor?: color.Crude;
   /**
