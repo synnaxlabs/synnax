@@ -643,19 +643,7 @@ func analyzePostfix(ctx context.Context[parser.IPostfixExpressionContext]) {
 	}
 
 	funcCalls := ctx.AST.AllFunctionCallSuffix()
-
-	for c, funcCall := range funcCalls {
-		if argList := funcCall.ArgumentList(); argList != nil {
-			for i, expr := range argList.AllExpression() {
-				// The check of the call analyzes the fields of a struct argument.
-				if c == 0 && takesStruct(ctx, i) {
-					continue
-				}
-				Analyze(ctx.Child(expr))
-			}
-		}
-	}
-
+	analyzeCallArguments(ctx, funcCalls)
 	if len(funcCalls) == 0 {
 		return
 	}
@@ -696,6 +684,35 @@ func analyzePostfix(ctx context.Context[parser.IPostfixExpressionContext]) {
 		passed,
 		"",
 	)
+	analyzeStructFieldValues(ctx, fnType, args)
+	AnalyzeCallSite(ctx, scope, funcName, fnType, args, passed, funcCalls[0])
+}
+
+// analyzeCallArguments analyzes each argument of funcCalls that is not a struct.
+func analyzeCallArguments(
+	ctx context.Context[parser.IPostfixExpressionContext],
+	funcCalls []parser.IFunctionCallSuffixContext,
+) {
+	for c, funcCall := range funcCalls {
+		if argList := funcCall.ArgumentList(); argList != nil {
+			for i, expr := range argList.AllExpression() {
+				// The check of the call analyzes the fields of a struct argument.
+				if c == 0 && takesStruct(ctx, i) {
+					continue
+				}
+				Analyze(ctx.Child(expr))
+			}
+		}
+	}
+}
+
+// analyzeStructFieldValues analyzes the values in args that a call gives to the fields
+// of its struct parameters.
+func analyzeStructFieldValues(
+	ctx context.Context[parser.IPostfixExpressionContext],
+	fnType basetypes.Type,
+	args []symbol.Argument,
+) {
 	for _, arg := range args {
 		if _, field := arg.AST.(parser.IStructFieldValueContext); !field {
 			continue
@@ -711,7 +728,6 @@ func analyzePostfix(ctx context.Context[parser.IPostfixExpressionContext]) {
 			ctx.Diagnostics.Add(diagnostics.Error(err, arg.Expr))
 		}
 	}
-	AnalyzeCallSite(ctx, scope, funcName, fnType, args, passed, funcCalls[0])
 }
 
 // takesStruct reports whether argument i of the call in ctx is for a struct parameter.
