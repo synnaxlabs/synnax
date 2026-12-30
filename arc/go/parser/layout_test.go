@@ -180,6 +180,18 @@ var _ = Describe("Lines", func() {
 		Entry("at the start of a flow in a stage", "stage s {\n    W q.pt_01 -> b\n}"),
 	)
 
+	DescribeTable("Should split a line with a value that is no part of a channel path",
+		func(source, want string) {
+			fixed, ok := parser.FixLines(source)
+			Expect(ok).To(BeTrue())
+			Expect(fixed).To(Equal(want))
+		},
+		Entry("after a call", "sequence s {\n    f() x > 50\n}",
+			"sequence s {\n    f()\n    x > 50\n}"),
+		Entry("after a comma", "sequence s {\n    y > 1, x > 50\n}",
+			"sequence s {\n    y > 1\n    x > 50\n}"),
+	)
+
 	DescribeTable(
 		"Should start a new item at a line that starts with '-' or '['",
 		func(open, above, below string, flows ...string) {

@@ -144,9 +144,10 @@ func (w *loneValueRewrite) rewrite(
 	}
 	if stage {
 		fn, err := w.Scope.Root().GetChildByParserRule(value)
-		// A value that a v0.62 Core could not analyze has no function. It did not
-		// compile, so the line stays.
-		if err != nil || len(fn.Type.Outputs) == 0 {
+		// A value that a v0.62 Core could not analyze has no function, and the name of
+		// a function is no value. Neither compiled, so the line stays.
+		if err != nil || len(fn.Type.Outputs) == 0 ||
+			fn.Type.Outputs[0].Type.Kind == types.KindFunction {
 			//nolint:nilerr // The miss is the answer.
 			return nil
 		}

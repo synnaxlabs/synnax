@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/analyzer/codes"
@@ -303,8 +304,27 @@ func (l *layout) shared(
 	l.add(ruleItems, item.GetStart(), l.breakAt(
 		item.GetStart().GetStart(), l.indent(items[0].GetStart(), open),
 	))
-	l.found[len(l.found)-1].path = itemValue(item) != nil ||
-		itemValue(items[len(items)-1]) != nil
+	above := items[len(items)-1]
+	l.found[len(l.found)-1].path = (itemValue(above) != nil || itemValue(item) != nil) &&
+		l.spaced(above.GetStop().GetStop(), item.GetStart().GetStart())
+}
+
+// spaced reports whether only spaces are between the words that end at the offset end
+// and start at the offset start, as in a path with a space in it.
+func (l *layout) spaced(end, start int) bool {
+	if !isWordRune(l.source[end]) || !isWordRune(l.source[start]) {
+		return false
+	}
+	for i := end + 1; i < start; i++ {
+		if !l.isSpace(i) {
+			return false
+		}
+	}
+	return true
+}
+
+func isWordRune(r rune) bool {
+	return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r)
 }
 
 // unused adds the violation of item when item is only a value, and reports whether it

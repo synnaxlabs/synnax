@@ -689,6 +689,40 @@ var _ = Describe("Sequence Analyzer", func() {
 		)
 	})
 
+	Describe("A name alone in a stage", func() {
+		analyze := func(
+			bCtx SpecContext, source string, cfg parser.Config,
+		) *diagnostics.Diagnostics {
+			GinkgoHelper()
+			ast := MustSucceed(parser.Parse(source, cfg))
+			ctx := context.NewRoot(bCtx, ast, NewRoot(nil, resolver...)).WithConfig(cfg)
+			analyzer.AnalyzeProgram(ctx)
+			return ctx.Diagnostics
+		}
+		const channel = "stage main() {\n    pressure\n}"
+
+		It("Should reject a channel, with a note about the write", func(
+			bCtx SpecContext,
+		) {
+			diag := analyze(bCtx, channel, parser.Config{})
+			Expect(*diag).To(HaveLen(1))
+			Expect((*diag)[0].Code).To(Equal(codes.UnusedValue.Code))
+			Expect((*diag)[0].Notes[0].Message).To(Equal(codes.UnusedStageValueNote))
+		})
+
+		It("Should accept a channel in a text of a v0.62 Core", func(bCtx SpecContext) {
+			Expect(analyze(bCtx, channel, parser.Config{FreeLines: true})).
+				To(HaveNoDiagnostics())
+		})
+
+		It("Should not report a sequence as an unused value", func(bCtx SpecContext) {
+			diag := analyze(bCtx, "sequence fill() {\n    1.0 -> valve_cmd\n}\n"+
+				"stage main() {\n    fill\n}", parser.Config{})
+			Expect(*diag).To(HaveLen(1))
+			Expect((*diag)[0].Code).ToNot(Equal(codes.UnusedValue.Code))
+		})
+	})
+
 	Describe("Anonymous Routing Case Bodies", func() {
 		DescribeTable("Valid Anonymous Routing",
 			analyzeAndExpectSuccess,
