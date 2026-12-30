@@ -341,6 +341,7 @@ keycaps
 keyout
 keyspace
 kfake
+kinfo
 kolkata
 krat
 kratos
@@ -756,6 +757,7 @@ undoable
 undoables
 undos
 undraggable
+undrawn
 undurable
 unfavoriting
 unfetched

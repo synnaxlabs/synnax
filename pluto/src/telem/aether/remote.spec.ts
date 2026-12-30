@@ -661,6 +661,115 @@ describe("remote", () => {
     });
   });
 
+  describe("units", () => {
+    // Returns a source in units of a channel whose samples are in recorded.
+    const setup = async (
+      recorded: string,
+      props: Partial<Parameters<typeof telem.streamChannelValue>[0]>,
+    ) => {
+      const core = createCore();
+      const { key } = core.data[0];
+      core.setUnit(key, recorded);
+      const source = new telem.RemoteFactory(connect(core), BREAKER).create(
+        telem.streamChannelValue({ channel: key, ...props }),
+      ) as telem.NumberSource;
+      closers.push(() => source.cleanup?.());
+      const handler = vi.fn();
+      source.onChange(handler);
+      source.value();
+      await expect.poll(() => handler.mock.calls.length, POLL).toBe(1);
+      const push = async (): Promise<void> => {
+        const next = handler.mock.calls.length + 1;
+        core.advance(RATE.period);
+        await expect.poll(() => handler.mock.calls.length, POLL).toBe(next);
+      };
+      const recordedValue = (): number => Number(newest(core, key).at(-1, true));
+      return { core, key, source, handler, push, recordedValue };
+    };
+
+    it("should convert the newest sample from its own unit", async () => {
+      const { source, recordedValue } = await setup("bar", { units: "kPa" });
+      const { data, unit, converted, mismatched } = source.value();
+      expect(data).toBeCloseTo(recordedValue() * 100, 6);
+      expect({ unit, converted, mismatched }).toEqual({
+        unit: "kPa",
+        converted: true,
+        mismatched: false,
+      });
+    });
+
+    it.each([
+      ["no unit asked", "psi", "", "psi", false],
+      ["the unit that it was recorded in", "psi", "PSI", "PSI", false],
+      ["a text that names no unit", "psi", "of water", "of water", false],
+      ["a sample with no unit", "", "psi", "psi", false],
+      ["a unit of another kind", "psi", "°C", "psi", true],
+    ])(
+      "should keep the number for %s",
+      async (_, recorded, units, unit, mismatched) => {
+        const { source, recordedValue } = await setup(recorded, { units });
+        expect(source.value()).toMatchObject({
+          data: recordedValue(),
+          unit,
+          converted: false,
+          mismatched,
+        });
+      },
+    );
+
+    it("should report no unit before the first sample", () => {
+      const core = createCore();
+      const source = new telem.RemoteFactory(connect(core), BREAKER).create(
+        telem.streamChannelValue({ channel: core.data[0].key, units: "psi" }),
+      ) as telem.NumberSource;
+      closers.push(() => source.cleanup?.());
+      expect(source.value().unit).toBeUndefined();
+    });
+
+    it("should follow the unit of the samples while the number stays in its own", async () => {
+      const { core, key, source, push, recordedValue } = await setup("bar", {
+        units: "kPa",
+      });
+      core.setUnit(key, "MPa");
+      await push();
+      expect(source.value().data).toBeCloseTo(recordedValue() * 1_000, 5);
+      expect(source.value().unit).toBe("kPa");
+    });
+
+    it("should take a new unit in place, with no new sample", async () => {
+      const { key, source, handler, recordedValue } = await setup("bar", {
+        units: "kPa",
+      });
+      const calls = handler.mock.calls.length;
+      expect(source.update?.({ channel: key, units: "mbar" })).toBe(true);
+      expect(source.value().data).toBeCloseTo(recordedValue() * 1_000, 5);
+      expect(source.value().unit).toBe("mbar");
+      expect(handler).toHaveBeenCalledTimes(calls);
+    });
+
+    it("should average the recorded numbers, then convert the average", async () => {
+      const { source, push, recordedValue } = await setup("bar", {
+        units: "kPa",
+        rollingAverage: 2,
+      });
+      const before = recordedValue();
+      await push();
+      const mean = (before + recordedValue()) / 2;
+      expect(source.value().data).toBeCloseTo(mean * 100, 5);
+    });
+
+    it("should start its average again when the unit of the samples changes", async () => {
+      const { core, key, source, push, recordedValue } = await setup("bar", {
+        units: "kPa",
+        rollingAverage: 10,
+      });
+      await push();
+      core.setUnit(key, "MPa");
+      await push();
+      expect(source.value().data).toBeCloseTo(recordedValue() * 1_000, 5);
+    });
+  });
+
   describe("channel points", () => {
     const WINDOW = TimeSpan.minutes(2);
 
@@ -740,6 +849,44 @@ describe("remote", () => {
         .poll(() => source.value({ points: 64 }).end, POLL)
         .toEqual(newest(core, key).timeRange.end);
       expect(changed).toHaveBeenCalled();
+    });
+
+    describe("units", () => {
+      const read = async (recorded: string, units: string) => {
+        const core = createCore();
+        const { key } = core.data[0];
+        const stored = create(connect(core), { channel: key });
+        await settle(stored, 64);
+        core.setUnit(key, recorded);
+        const source = create(connect(core), { channel: key, units });
+        await settle(source, 64);
+        const [plain, shown] = [stored, source].map(
+          (s) => s.value({ points: 64 }).data,
+        );
+        return { plain, shown, value: source.value({ points: 64 }) };
+      };
+
+      it("should convert its points and their bounds", async () => {
+        const { plain, shown } = await read("bar", "kPa");
+        expect(shown[1].length).toBe(plain[1].length);
+        expect(Number(shown[1].at(0))).toBeCloseTo(Number(plain[1].at(0)) * 100, 4);
+        expect(shown[0].upper).toBeCloseTo(plain[0].upper * 100, 4);
+        expect(shown[1].series[0].unit).toBe("kPa");
+      });
+
+      it("should leave out points whose unit does not convert", async () => {
+        const { shown, value } = await read("psi", "°C");
+        expect(shown[1].length).toBe(0);
+        expect(value.time?.length).toBe(0);
+        expect(value.status.variant).toBe("success");
+      });
+
+      it("should keep points with no unit, or with no unit asked", async () => {
+        const unlabeled = await read("", "psi");
+        expect(unlabeled.shown[1].length).toBe(unlabeled.plain[1].length);
+        const asRecorded = await read("psi", "");
+        expect(asRecorded.shown[1].length).toBe(asRecorded.plain[1].length);
+      });
     });
 
     it("should return nothing when no channel is set", () => {

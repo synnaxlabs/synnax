@@ -16,6 +16,7 @@ import {
   type scale,
   TimeSpan,
   TimeStamp,
+  unit,
 } from "@synnaxlabs/x";
 import * as z from "zod";
 
@@ -29,6 +30,7 @@ import { theming } from "@/theming/aether";
 import { axis } from "@/vis/axis";
 import { grid } from "@/vis/grid";
 import type { line } from "@/vis/line/aether";
+import { convert } from "@/vis/line/aether/convert";
 import { render } from "@/vis/render";
 
 export const baseAxisStateZ = axis.axisStateZ
@@ -43,6 +45,10 @@ export const baseAxisStateZ = axis.axisStateZ
       .prefault({}),
     autoBoundPadding: z.number().optional(),
     label: z.string().default(""),
+    /** The unit of the axis and its bounds. Empty when nobody knows it. */
+    units: z.string().default(""),
+    /** What the page shows after the label for the units of the axis and its lines. */
+    unitsText: z.string().default(""),
     /** How the label draws beside the plot, to measure it. */
     labelLook: text.lookZ.default(text.UNLOADED),
     /** The direction the label text runs in. It runs along the axis when unset. */
@@ -132,11 +138,27 @@ const autoBounds = (
   return { lower: lower - _padding, upper: upper + _padding };
 };
 
+/**
+ * @returns the bounds b in the unit to, or null when from does not convert to it. An
+ * axis that gets its unit or loses it keeps its numbers.
+ */
+export const inUnits = (
+  b: bounds.Bounds,
+  from: string,
+  to: string,
+): bounds.Bounds | null => {
+  if (from === to || from === "" || to === "") return b;
+  const conversion = unit.Conversion.between(from, to);
+  return conversion == null ? null : convert.bounds(b, conversion);
+};
+
 /** The segments of an axis that a hold keeps. */
 export interface SegmentSnapshot {
   segments: bounds.Bounds[];
   /** True when the segments were cut with the gaps between them collapsed. */
   collapsed: boolean;
+  /** The unit of the segments. */
+  units: string;
 }
 
 /** The bounds that a y axis keeps between frames, since the reset they count from. */
@@ -256,7 +278,8 @@ export abstract class BaseAxis<
   // draws the label in.
   private measureLabel(): number {
     const { internal: i } = this;
-    const { label, labelLook, location } = this.state;
+    const { labelLook, location } = this.state;
+    const label = `${this.state.label} ${this.state.unitsText}`.trim();
     const dir = direction.swap(location);
     const labelDirection = this.state.labelDirection ?? dir;
     const { size: fontSize, weight } = labelLook;
@@ -311,14 +334,19 @@ export abstract class BaseAxis<
     collapsed: boolean,
   ): [bounds.Bounds[], Error | null, SegmentSnapshot | null] {
     // A snapshot cut with its gaps collapsed means nothing with them shown.
+    const { manualBounds, bounds: manual, type, units } = this.state;
     const snapshot = this.internal.segmentSnapshot;
-    if (hold && snapshot?.collapsed === collapsed)
-      return [snapshot.segments, null, null];
-    const { manualBounds, bounds: manual, type } = this.state;
+    if (hold && snapshot?.collapsed === collapsed) {
+      const held = snapshot.segments
+        .map((s) => inUnits(s, snapshot.units, units))
+        .filter((s) => s != null);
+      const next = { segments: held, collapsed, units };
+      if (held.length > 0) return [held, null, snapshot.units === units ? null : next];
+    }
     const autoLower = !manualBounds.lower || manual == null;
     const autoUpper = !manualBounds.upper || manual == null;
     if (!collapsed && !autoLower && !autoUpper)
-      return [[manual], null, { segments: [manual], collapsed }];
+      return [[manual], null, { segments: [manual], collapsed, units }];
     let clipped: bounds.Bounds[];
     let err: Error | null = null;
     let loading = false;
@@ -331,7 +359,7 @@ export abstract class BaseAxis<
       err = err_ as Error;
     }
     // A hold keeps segments of loaded data, never of data still loading.
-    return [clipped, err, loading ? null : { segments: clipped, collapsed }];
+    return [clipped, err, loading ? null : { segments: clipped, collapsed, units }];
   }
 
   /** @returns the segments of dataBounds on the axis, clipped to its manual bounds. */

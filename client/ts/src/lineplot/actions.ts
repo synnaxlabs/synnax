@@ -30,6 +30,7 @@ import {
   setAxisLabelDirection,
   setAxisLabelStyle,
   setAxisTickSpacing,
+  setAxisUnits,
   setChannels,
   setLegendHidden,
   setLegendPosition,
@@ -431,6 +432,13 @@ const handlers: Handlers = {
     const axis = state.axes[payload.key];
     const inverse = [setAxisLabel({ key: payload.key, label: axis.label })];
     axis.label = payload.label;
+    return { inverse, targets: [`axis:${payload.key}`] };
+  },
+
+  setAxisUnits: (state, payload) => {
+    const axis = state.axes[payload.key];
+    const inverse = [setAxisUnits({ key: payload.key, units: axis.units })];
+    axis.units = payload.units;
     return { inverse, targets: [`axis:${payload.key}`] };
   },
 

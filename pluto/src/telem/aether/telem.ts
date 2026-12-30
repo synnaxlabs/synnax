@@ -114,6 +114,15 @@ export interface Result<V> {
   edge?: Edge;
   /** The end of the newest sample's span. */
   end?: TimeStamp;
+  /**
+   * The unit that data is in, empty when it has none. Undefined when the source serves
+   * no unit, or before its first sample.
+   */
+  unit?: string;
+  /** True when data was converted from the unit of its samples. */
+  converted?: boolean;
+  /** True when data is not in the unit that the props ask for, as it cannot convert. */
+  mismatched?: boolean;
   /** True while the window that the source serves can still take new samples. */
   streaming?: boolean;
   /**

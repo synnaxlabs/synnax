@@ -26,6 +26,7 @@ import {
   primitive,
   scheduler,
   TimeSpan,
+  unit,
   verbs,
 } from "@synnaxlabs/x";
 import { useEffect } from "react";
@@ -161,6 +162,11 @@ export const useResultCalculation = createResultSelector(
 export const useResultDataType = createResultSelector(
   ({ dataType }) => dataType,
   (a, b) => a.equals(b),
+);
+
+/** The unit of the numbers in the channel, empty when it has none. */
+export const useResultUnit = createResultSelector((ch) =>
+  unit.measures(ch.dataType) ? ch.unit : "",
 );
 
 /**
@@ -529,6 +535,17 @@ export const { useResult: useResultList } = Flux.createRetrieve<
   normalizeQuery: normalizeListQuery,
   ...flux.listReads(({ client, query }) => client.channels.watch(query)),
 });
+
+/**
+ * Reads the channels that {@link useResultList} gives for the query. The hook can start
+ * with an old answer, from when its list was last watched. This read gets such a list
+ * from the Core again.
+ */
+export const retrieveList = async (
+  client: Client,
+  query: ListQuery,
+): Promise<channel.Channel[]> =>
+  (await client.channels.watch(normalizeListQuery(query)).retrieve()).records;
 
 export interface RenameParams extends Pick<channel.Payload, "key" | "name"> {}
 

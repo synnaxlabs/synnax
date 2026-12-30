@@ -348,7 +348,7 @@ describe("lines that lost data", () => {
           start: Number(NOW.sub(TimeSpan.seconds(90)).valueOf()),
           end: Number(NOW.sub(TimeSpan.seconds(80)).valueOf()),
         },
-        y: { [Y_AXIS]: { lower: 2, upper: 4, lines: ["l0"] } },
+        y: { [Y_AXIS]: { lower: 2, upper: 4, lines: ["l0"], units: "" } },
       };
       const m = mount(core, [{ y: core.data[0].key }], {
         xAxis,

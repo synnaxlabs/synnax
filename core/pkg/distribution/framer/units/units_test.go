@@ -402,8 +402,7 @@ var _ = Describe("Units", func() {
 						seriesIn(2, 14.7),
 					},
 				)
-				kept, errs, err := reader.ConvertStrict(ctx, in)
-				Expect(err).To(Succeed())
+				kept, errs := MustSucceed2(reader.ConvertStrict(ctx, in))
 				Expect(kept).To(Equal(frame.NewMulti(
 					channel.Keys{pt2, pt1},
 					[]telem.Series{seriesIn(0, 7), seriesIn(1, 30)},
@@ -418,10 +417,9 @@ var _ = Describe("Units", func() {
 			It("Should convert the series that do", func(ctx SpecContext) {
 				r := newRecords(channelWith(1, map[uint16]string{0: "kPa", 1: "Pa"}))
 				reader := open(ctx, r, units.Selection{}, pt1)
-				kept, errs, err := reader.ConvertStrict(
+				kept, errs := MustSucceed2(reader.ConvertStrict(
 					ctx, frame.NewUnary(pt1, seriesIn(0, 2.5)),
-				)
-				Expect(err).To(Succeed())
+				))
 				Expect(kept).To(Equal(frame.NewUnary(pt1, seriesIn(1, 2500))))
 				Expect(errs).To(BeEmpty())
 			})
@@ -434,10 +432,9 @@ var _ = Describe("Units", func() {
 					in telem.Series,
 				) {
 					reader := open(ctx, newRecords(ch), s, pt1)
-					kept, errs, err := reader.ConvertStrict(
+					kept, errs := MustSucceed2(reader.ConvertStrict(
 						ctx, frame.NewUnary(pt1, in),
-					)
-					Expect(err).To(Succeed())
+					))
 					Expect(kept).To(Equal(frame.NewUnary(pt1, in)))
 					Expect(errs).To(BeEmpty())
 				},

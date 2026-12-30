@@ -56,8 +56,15 @@ export const Number = ({
     BasePrimitive.useCanvasBox<HTMLDivElement>(position);
   const [offNominal, setOffNominal] = useState(false);
   const faded = Lens.useFaded(nodeKey);
-  const source = telem.streamChannelValue({ channel, rollingAverage });
-  const { width, groupWidth, stale, received } = Value.use({
+  const source = telem.streamChannelValue({ channel, rollingAverage, units });
+  const { unit } = Readout.useUnit(channel, units);
+  const {
+    width,
+    groupWidth,
+    stale,
+    received,
+    units: shown = unit,
+  } = Value.use({
     aetherKey: nodeKey,
     faded,
     look,
@@ -68,8 +75,8 @@ export const Number = ({
     notation,
     group: {
       width: inlineSize,
-      range: units === "%" ? PERCENT : undefined,
-      units,
+      range: unit === "%" ? PERCENT : undefined,
+      units: unit,
     },
     location: location.CENTER,
     stalenessTimeout,
@@ -89,7 +96,7 @@ export const Number = ({
       unreadable={unreadable}
       width={groupWidth == null ? undefined : width}
       minWidth={groupWidth ?? inlineSize}
-      units={units}
+      units={shown}
       strokeColor={resolve(strokeColor)}
       fillColor={resolve(fillColor)}
       strip={

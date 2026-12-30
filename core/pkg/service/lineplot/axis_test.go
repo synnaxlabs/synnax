@@ -57,6 +57,26 @@ var _ = Describe("Axis actions", func() {
 		Expect(res.Axes.Y1.LabelColor).To(BeNil())
 	})
 
+	It("Should set the unit of an axis and keep its bounds", func() {
+		bounds := &spatial.ClosedBounds{Lower: 0, Upper: 800}
+		res := MustSucceed(lineplot.Reduce(
+			plot,
+			lineplot.NewSetAxisBoundsAction(lineplot.SetAxisBoundsPayload{
+				Key: lineplot.AxisKeyY2, Bounds: bounds,
+			}),
+			lineplot.NewSetAxisUnitsAction(
+				lineplot.SetAxisUnitsPayload{Key: lineplot.AxisKeyY2, Units: "psi"},
+			),
+			lineplot.NewSetAxisUnitsAction(
+				lineplot.SetAxisUnitsPayload{Key: lineplot.AxisKeyX1, Units: "bar"},
+			),
+		))
+		Expect(res.Axes.Y2.Units).To(Equal("psi"))
+		Expect(res.Axes.Y2.Bounds).To(Equal(bounds))
+		Expect(res.Axes.X1.Units).To(Equal("bar"))
+		Expect(res.Axes.Y1.Units).To(BeEmpty())
+	})
+
 	It("Should set the label layout of a y axis", func() {
 		res := MustSucceed(lineplot.Reduce(
 			plot,
@@ -109,6 +129,9 @@ var _ = Describe("Axis actions", func() {
 		)),
 		Entry("on bounds", lineplot.NewSetAxisBoundsAction(
 			lineplot.SetAxisBoundsPayload{Key: unknown},
+		)),
+		Entry("on units", lineplot.NewSetAxisUnitsAction(
+			lineplot.SetAxisUnitsPayload{Key: unknown, Units: "bar"},
 		)),
 		Entry("on a tick spacing", lineplot.NewSetAxisTickSpacingAction(
 			lineplot.SetAxisTickSpacingPayload{Key: unknown, TickSpacing: 10},

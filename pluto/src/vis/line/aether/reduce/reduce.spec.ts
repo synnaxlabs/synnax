@@ -14,6 +14,7 @@ import {
   Series,
   TimeRange,
   TimeStamp,
+  unit,
 } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
@@ -538,6 +539,36 @@ describe("reduce.Reducer", () => {
         expect(values(parts, "y")).toEqual(values(w, "y"));
         expect(values(parts, "x")).toEqual(values(w, "x"));
         expect(parts.map((o) => o.y.alignment)).toEqual([0n, 16n]);
+      },
+    );
+
+    it.each<Aggregation>(["min_max", "average", "decimate"])(
+      "should reduce %s ops in two units apart, each with its conversion",
+      (aggregation) => {
+        const [a, b] = cut([10]);
+        const conversion = unit.Conversion.between("psi", "bar");
+        const psi: line.DrawOperation = {
+          ...a,
+          y: new Series({
+            data: new Float32Array(YS.slice(0, 10)),
+            alignment: 0n,
+            unit: "psi",
+          }),
+          conversion,
+        };
+        const parts = new reduce.Reducer(new render.GLData()).reduce(
+          [psi, b],
+          aggregation,
+          8,
+        );
+        const runs = [
+          ...new reduce.Reducer(new render.GLData()).reduce([psi], aggregation, 8),
+          ...new reduce.Reducer(new render.GLData()).reduce([b], aggregation, 8),
+        ];
+        expect(values(parts, "y")).toEqual(values(runs, "y"));
+        expect(parts.map((o) => o.conversion)).toEqual(runs.map((o) => o.conversion));
+        expect(parts[0].conversion).toBe(conversion);
+        expect(parts.at(-1)?.conversion).toBeUndefined();
       },
     );
 

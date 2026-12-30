@@ -43,6 +43,7 @@ const FOUND: line.FindResult = {
   value: { x: 1, y: 2 },
   color: color.construct("#ff0000"),
   label: "line",
+  units: "",
   bounds: { lower: 0, upper: 4 },
 };
 

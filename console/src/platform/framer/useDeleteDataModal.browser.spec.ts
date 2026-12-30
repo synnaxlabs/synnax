@@ -21,7 +21,7 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { createElement } from "react";
 import { describe, expect, it } from "vitest";
 
-import { searchChooser } from "@/platform/channel/testutil";
+import { cacheFolders, searchChooser } from "@/platform/channel/testutil";
 import { Framer } from "@/platform/framer";
 import {
   chooseTime,
@@ -319,6 +319,18 @@ describe("useDeleteDataModal", () => {
     ]);
     await open({ folders: [outer.key] });
     expect(await screen.findByText("2 selected")).toBeTruthy();
+  });
+
+  it("should start with a folder that is newer than the cached folders", async () => {
+    const viewer = createTestClient();
+    await cacheFolders(viewer);
+    const folder = await client.groups.create({
+      name: uniqueName("folder"),
+      scope: "channel",
+    });
+    await createWritten({ group: folder.key });
+    await open({ folders: [folder.key] }, { client: viewer });
+    expect(await screen.findByText("1 selected")).toBeTruthy();
   });
 
   it("should leave out a channel that joins the folder later", async () => {

@@ -476,6 +476,47 @@ describe("LinePlot", () => {
     });
   });
 
+  describe("units of an axis", () => {
+    const createChannel = async (unit: string): Promise<channel.Key> => {
+      const ch = await client.channels.create({
+        name: `units_${uuid.create().replaceAll("-", "_")}`,
+        dataType: "float64",
+        virtual: true,
+        unit,
+      });
+      return ch.key;
+    };
+
+    const renderPlot = async (units: string[], editable: boolean = true) => {
+      const key = await createPlot();
+      const channels = await Promise.all(units.map(createChannel));
+      const action = lineplotClient.setChannels({ axisKey: "y1", channels });
+      await client.linePlots.dispatch(key, action);
+      return render(
+        <LinePlot.Scope.Provider value={key}>
+          <LinePlot.LinePlot editable={editable} />
+        </LinePlot.Scope.Provider>,
+        { wrapper },
+      );
+    };
+
+    it("should show the unit of the first channel that has one", async () => {
+      const result = await renderPlot(["", "bar"]);
+      expect(await result.findByRole("button", { name: "Unit bar" })).toBeTruthy();
+    });
+
+    it("should name the lines that cannot draw in the unit of the axis", async () => {
+      const result = await renderPlot(["psi", "°C", ""]);
+      expect(await result.findByText(/, °C, no unit/)).toBeTruthy();
+    });
+
+    it("should show the unit as text when the plot is not editable", async () => {
+      const result = await renderPlot(["psi"], false);
+      expect(await result.findByText("psi")).toBeTruthy();
+      expect(result.queryByRole("button", { name: "Unit psi" })).toBeNull();
+    });
+  });
+
   describe("traces", () => {
     const ZERO = TimeStamp.seconds(1000);
     const RED = color.construct("#ff0000");
@@ -2048,7 +2089,7 @@ describe("LinePlot", () => {
       const held: lineplot.HeldView = {
         variant: "time",
         timeRange: { start: 100, end: 200 },
-        y: { y1: { lower: -5, upper: 5, lines: ["l1"] } },
+        y: { y1: { lower: -5, upper: 5, lines: ["l1"], units: "psi" } },
       };
       const { result, plot } = await renderFrame({
         extra: () => <LinePlot.Viewport initial={held} />,
