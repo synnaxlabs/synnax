@@ -13,6 +13,7 @@ import {
   channel,
   DisconnectedError,
   impact,
+  project,
   query,
   status,
   type Synnax,
@@ -231,8 +232,23 @@ export const GROUP_MEMBER: Group.Member = {
   CreateItems,
 };
 
-/** Lists the top level of the channel tree: its groups and the channels in no group. */
-export const listTreeRoot = (client: Synnax): Tree.Source[] => [
+/**
+ * Lists the top level of the channel tree: the folders of the open project, the global
+ * folders, and the channels in no folder.
+ */
+export const listTreeRoot = (
+  client: Synnax,
+  projectKey?: project.Key,
+): Tree.Source[] => [
+  ...(projectKey == null
+    ? []
+    : [
+        Tree.createSource(
+          client.groups,
+          { scope: "channel", parents: [project.resourceID(projectKey)] },
+          Tree.toResource("group"),
+        ),
+      ]),
   Tree.createSource(
     client.groups,
     { scope: "channel", nested: false },

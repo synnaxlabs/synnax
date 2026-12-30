@@ -79,6 +79,8 @@ mask := data > 2.0 // [false, false, true] (series bool)
   a compile error (`E2012`), such as `[1, 2] + [1]` or `[] + [1]`. Any other mismatch,
   such as one with the length of a variable, a slice, or a call, is a runtime error
 - Comparisons return `series bool` elementwise
+- A `series str` has `+`, `==`, and `!=`, with a series or a `str` on either side. It
+  has no other operators
 - `and` and `or` apply elementwise to `series bool` operands. A `bool` operand on either
   side applies to each element. When any operand is a series, every operand runs: there
   is no short-circuit
@@ -218,6 +220,12 @@ timeout i64 ms := 5 // holds 5
 timeout = 1s * 2 // holds 2000
 timeout = 1s + 5 // holds 6000
 ```
+
+An integer that converts to a unit in which it does not fit its type wraps, as integer
+math does: `s i8 s := a` with `a i8 min` of 3 holds -76, not 180. An operator on two
+units uses the values before they wrap, and its arithmetic result wraps. A factor above
+the `i32` range, such as `min` to `ns`, converts an integer of 32 bits or less through a
+float, so the value stops at the limit of the type.
 
 ## Variables
 
@@ -677,6 +685,9 @@ An output routing entry's case body is a sink, a full flow statement, or a stage
 sequence with no name. The routed output feeds a sink or a func at the head of a flow,
 and starts a stage, sequence, or `next` only on a true value. Otherwise it only runs the
 entry.
+
+A node of a flow cannot give a series. A func that returns a series runs only in the
+body of another func.
 
 ### Simple pipelines
 

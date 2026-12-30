@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 // Declarations of the exports below name the color schema types of the client.
-import type { color as _color } from "@synnaxlabs/client";
+import type { color as _color, Synnax } from "@synnaxlabs/client";
 import { type bounds, box, deep, type destructor, xy } from "@synnaxlabs/x";
 import * as z from "zod";
 
@@ -37,10 +37,12 @@ import { range } from "@/lineplot/range/aether";
 import { rule } from "@/lineplot/rule/aether";
 import { tooltip } from "@/lineplot/tooltip/aether";
 import { status } from "@/status/aether";
+import { synnax } from "@/synnax/aether";
 import { draw2d } from "@/vis/draw2d";
 import { grid } from "@/vis/grid";
 import { line } from "@/vis/line/aether";
 import { render } from "@/vis/render";
+import { staleness } from "@/vis/staleness/aether";
 
 export type AxesBounds = Record<string, bounds.Bounds>;
 
@@ -138,6 +140,8 @@ interface InternalState {
   pointer: render.PointerContext;
   stopListeningRestore?: destructor.Destructor;
   stopListeningPointer?: destructor.Destructor;
+  client: Synnax | null;
+  stopSweeping?: destructor.Destructor;
   // The pointer was over the plot or one of its parts when it last moved.
   pointed?: boolean;
   // The entries of the last frame, which a pick asks.
@@ -243,6 +247,12 @@ export class LinePlot
       this.internal.pointed = pointed;
       if (this.state.visible) this.requestRender("tool");
     });
+    this.internal.client = synnax.use(ctx);
+    this.internal.stopSweeping = staleness.useSweep(
+      ctx,
+      this.internal.stopSweeping,
+      () => this.checkLost(),
+    );
     if (!this.state.visible) {
       this.internal.renderCtx.loop.remove(this.renderKey);
       this.syncLoading();
@@ -254,6 +264,7 @@ export class LinePlot
   override afterDelete(ctx: aether.Context): void {
     this.internal.stopListeningRestore?.();
     this.internal.stopListeningPointer?.();
+    this.internal.stopSweeping?.();
     render.Context.use(ctx).loop.remove(this.renderKey);
   }
 
@@ -286,6 +297,13 @@ export class LinePlot
     const { loading, fetching } = this;
     if (loading !== this.state.loading || fetching !== this.state.fetching)
       this.setState((p) => ({ ...p, loading, fetching }));
+  }
+
+  // A plot that does not show asks nothing, and keeps what its lines lost before.
+  private checkLost(): void {
+    if (!this.state.visible) return;
+    const now = synnax.now(this.internal.client);
+    this.axes.forEach((a) => a.checkLost(now));
   }
 
   private syncBreaks(x1: Axis | undefined): void {

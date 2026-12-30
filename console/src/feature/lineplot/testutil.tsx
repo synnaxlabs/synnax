@@ -7,11 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { lineplot, type Synnax } from "@synnaxlabs/client";
+import { type connection, lineplot, type Synnax as Client } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { MAIN_WINDOW } from "@synnaxlabs/drift";
 import { ClockProvider } from "@synnaxlabs/lyra/hooks";
-import { LinePlot, Panel } from "@synnaxlabs/pluto";
+import { LinePlot, Panel, Synnax } from "@synnaxlabs/pluto";
 import { aether, lineplot as pLineplot } from "@synnaxlabs/pluto/ether";
 import { type bounds, box, deep, id, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -29,7 +29,7 @@ import { COMMANDS } from "@/feature/lineplot/commands";
 import { TABS } from "@/feature/lineplot/external";
 import { Command } from "@/platform/command";
 import { Modals } from "@/platform/modals";
-import { createResourceTab, primePanel } from "@/platform/panel/testutil";
+import { createResourceTab, focusTab, primePanel } from "@/platform/panel/testutil";
 import { inPointer, POINTER_REGISTRY } from "@/platform/vis/testutil";
 import { Session } from "@/session";
 import {
@@ -66,6 +66,8 @@ export interface WorkerAnswers {
   breakChange?: pLineplot.BreaksChange;
   /** The range that the strip of x1 reads as under the pointer. */
   hoveredRange?: Omit<LinePlot.Range.MenuProps, "zoomed" | "onZoom">;
+  /** What the channel of each line lost, as the sweep of a drawn plot finds it. */
+  loss?: "stale";
 }
 
 const plotMethodsZ = {
@@ -135,10 +137,20 @@ export const STUB_REGISTRY: aether.ComponentRegistry = {
  */
 export const createStubRegistry = ({
   hoveredRange,
+  loss,
   ...plot
 }: WorkerAnswers): aether.ComponentRegistry => ({
   ...STUB_REGISTRY,
   LinePlot: linePlotStub(plot),
+  line: class extends aether.Leaf<typeof stubStateZ> {
+    static readonly TYPE = "line";
+    override schema = stubStateZ;
+    override afterUpdate(): void {
+      const lost = { x: null, y: loss };
+      if (loss != null && !deep.equal(this.state.lost, lost))
+        this.setState((s) => ({ ...s, lost }));
+    }
+  },
   "range-provider": class extends aether.Leaf<typeof stubStateZ> {
     static readonly TYPE = "range-provider";
     override schema = stubStateZ;
@@ -192,11 +204,15 @@ export interface RenderLinePlotOptions {
   linePlot?: Partial<lineplot.New>;
   preloadedState?: (key: string) => ConsolePreloadedState;
   /** The client the component renders against; defaults to the root client. */
-  as?: Synnax;
+  as?: Client;
   /** Extra Aether components, for a component that needs the worker. */
   additionalRegistry?: aether.ComponentRegistry;
   /** The fixed time the component reads as now; defaults to the real clock. */
   now?: TimeStamp;
+  /** Selects the panel and its tab, so the plot shows. */
+  visible?: boolean;
+  /** The connection status that the component sees. Defaults to disconnected. */
+  connectionStatus?: connection.Status;
 }
 
 const { Content } = TABS[lineplot.TYPE_RESOURCE_ID.type];
@@ -264,7 +280,7 @@ export const renderLinePlot = async (
     wrapper: Wrapper,
     store,
   } = await createLinePlotWrapper(options);
-  const { now } = options;
+  const { now, visible = false, as = client, connectionStatus } = options;
   const clock = () => now ?? TimeStamp.now();
   const { panelKey, tabKey } = await createResourceTab(
     client,
@@ -272,6 +288,15 @@ export const renderLinePlot = async (
     projectKey,
   );
   await primePanel(Wrapper, panelKey);
+  if (visible) focusTab(store, panelKey, tabKey);
+  const Shown = (): ReactElement =>
+    connectionStatus == null ? (
+      <Component />
+    ) : (
+      <Synnax.TestProvider client={as} status={connectionStatus}>
+        <Component />
+      </Synnax.TestProvider>
+    );
   // React counts a `use` read as a suspend even when it is cached. A sync act leaves
   // the work it queues unflushed.
   let result!: ReturnType<typeof render>;
@@ -280,7 +305,7 @@ export const renderLinePlot = async (
       <Panel.Scope.Provider value={panelKey}>
         <Panel.TabScope.Provider value={tabKey}>
           <ClockProvider value={clock}>
-            <Component />
+            <Shown />
           </ClockProvider>
           <Modals.Stack />
         </Panel.TabScope.Provider>

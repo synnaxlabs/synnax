@@ -69,6 +69,12 @@ class StubLine extends aether.Leaf<typeof stubLineStateZ> {
     return this.state.fetching;
   }
 
+  findLost(): null {
+    return null;
+  }
+
+  reportLost(): void {}
+
   override afterUpdate(ctx: aether.Context): void {
     const { request, priority } = this.state;
     if (request != null) render.request(ctx, request, priority);
