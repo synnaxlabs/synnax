@@ -26,9 +26,11 @@ export const FreezeItems = (): ReactElement | null => {
   const rows = useRows();
   const { count, most, freeze } = useFreeze();
   const targets = targetsOf(rows, cells);
-  // The cells of a whole table, or of a single cell, name no axis.
-  if (!editable || targets.rows.length > 0 === targets.columns.length > 0) return null;
-  const isRows = targets.rows.length > 0;
+  // The cells of a whole table, or of a single cell, name no axis. In a table with one
+  // column, each cell is a whole row, and the column cannot freeze.
+  const isRows = targets.columns.length === 0 || (most.x === 0 && most.y > 0);
+  const isColumns = targets.rows.length === 0 || (most.y === 0 && most.x > 0);
+  if (!editable || isRows === isColumns) return null;
   const dir = isRows ? "y" : "x";
   const last = (isRows ? targets.rows : targets.columns).at(-1) ?? 0;
   const name = isRows ? `row ${last + 1}` : `column ${Indicator.getCellColumn(last)}`;

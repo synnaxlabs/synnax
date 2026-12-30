@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type color, table } from "@synnaxlabs/client";
-import { deep, type direction,type location } from "@synnaxlabs/x";
+import { deep, type direction, type location } from "@synnaxlabs/x";
 
 import { readRows, type RowsReader } from "@/table/readRows";
 

@@ -279,7 +279,10 @@ describe("Frozen rows and columns", () => {
           ".pluto-table__row:first-child > :last-child:not(.pluto-table__cell)",
           "top-right",
         ),
-        bottomLeft: radius(".pluto-table__row:last-child > :first-child", "bottom-left"),
+        bottomLeft: radius(
+          ".pluto-table__row:last-child > :first-child",
+          "bottom-left",
+        ),
       });
       expect(round()).toEqual({ topLeft: true, topRight: true, bottomLeft: true });
       await scrollTo(0, 50);
@@ -312,6 +315,22 @@ describe("Frozen rows and columns", () => {
       const moved = await retrieve();
       expect(keysOf(moved, 3).toSorted()).toEqual(["r0", "r1", "r5"]);
       expect(moved.frozenRow).toBe(moved.rows[2].key);
+    });
+
+    it("should let a frozen row that moves out scroll", async () => {
+      const { retrieve } = await setup(FROZEN);
+      const start = at(5, INSET + 20);
+      const end = at(5, INSET + 4 * ROW - 5);
+      const label = get("#resizer-y-r0 .pluto-table__label");
+      fireEvent.pointerDown(label, { ...POINTER, ...start });
+      fireEvent.pointerMove(window, { ...POINTER, ...end });
+      await expect.poll(() => placeOf("#x3y0").y).toBeGreaterThan(INSET + ROW);
+      fireEvent.pointerUp(window, { ...POINTER, buttons: 0, ...end });
+      await expect.poll(async () => keysOf(await retrieve(), 1)).toEqual(["r1"]);
+      expect((await retrieve()).frozenRow).toBe("r1");
+      await scrollTo(0, 130);
+      expect(placeOf("#x3y1").y).toBe(INSET);
+      expect(placeOf("#x3y0").y).toBeLessThan(INSET + ROW);
     });
   });
 
@@ -347,6 +366,36 @@ describe("Frozen rows and columns", () => {
       expect(onSelectionChange).toHaveBeenLastCalledWith(
         ["0", "1", "2", "3", "4", "5"].map((row) => `x1y${row}`),
       );
+    });
+
+    it("should stay on the headings in a drag along them, and not scroll", async () => {
+      const { onSelectionChange } = await setup(FROZEN);
+      await scrollTo(0, 130);
+      fireEvent.pointerDown(get("#x1y1"), {
+        ...POINTER,
+        ...at(INSET + 150, INSET + ROW + 20),
+      });
+      // A little past their edge is still on them.
+      const past = at(INSET + 150, INSET + 2 * ROW + 5);
+      fireEvent.pointerMove(window, { ...POINTER, ...past });
+      await nextFrame();
+      expect(onSelectionChange).toHaveBeenLastCalledWith(["x1y1"]);
+      const top = at(INSET + 150, INSET + 2);
+      fireEvent.pointerMove(window, { ...POINTER, ...top });
+      await nextFrame();
+      expect(onSelectionChange).toHaveBeenLastCalledWith(["x1y0", "x1y1"]);
+      expect(view().scrollTop).toBe(130);
+      fireEvent.pointerUp(window, { ...POINTER, buttons: 0, ...top });
+    });
+
+    it("should show the cell that a key moves to beside the first columns", async () => {
+      const { onSelectionChange } = await setup({ ...FROZEN, start: ["x3y3"] });
+      await scrollTo(150, 0);
+      await userEvent.click(get("#x3y3"));
+      await userEvent.keyboard("{ArrowLeft}");
+      expect(onSelectionChange).toHaveBeenLastCalledWith(["x2y3"]);
+      await nextFrame();
+      expect(placeOf("#x2y3").x).toBe(INSET + COLUMN);
     });
 
     it("should show the cell that a key moves to beside the headings", async () => {

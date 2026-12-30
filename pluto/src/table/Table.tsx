@@ -56,13 +56,18 @@ import { useResize } from "@/table/resize";
 import { Row } from "@/table/Row";
 import { useSelect } from "@/table/select";
 import { Selection } from "@/table/selection";
-import { type Sized, type Sizes, sizesOf, totalOf } from "@/table/sizing";
+import { type Sized, type Sizes, totalOf } from "@/table/sizing";
 import { useShown, useSurface, type UseSurfaceProps } from "@/table/surface";
 import { useTexts } from "@/table/texts";
 
-// useSizes is a hook because the compiler caches a hook's result, which keeps the rows
-// from rendering on each change of the selection.
-const useSizes = (rows: Sized[], columns: Sized[]): Sizes => sizesOf({ rows, columns });
+// These are hooks because the compiler caches a hook's result. Each axis keeps its own,
+// so a row that changes size renders no other row.
+const useSizesOf = (items: Sized[]): number[] => items.map(({ size }) => size);
+const useSizes = (rows: Sized[], columns: Sized[]): Sizes => {
+  const x = useSizesOf(columns);
+  const y = useSizesOf(rows);
+  return { x, y };
+};
 
 interface EditTextHandlerProps extends Pick<Shortcut.HandlerProps, "onRun"> {
   selected: string[];
@@ -257,7 +262,13 @@ export const Table = ({
     movedRows,
     movedColumns,
   });
-  const { corners, lefts, tops } = drawn;
+  const { corners, lefts, tops, covered } = drawn;
+  // Each part shows the selection, and only a frozen one ends it at its edge.
+  const outline = Borders.outline(drawn.formats, selected);
+  const isCovering = covered.x != null || covered.y != null;
+  const frozenOutline = isCovering
+    ? Borders.outline(drawn.formats, selected, covered)
+    : outline;
   // The canvas does not slide, so what the cells that a move displaces draw on it hides
   // until the move ends.
   const hidden = Move.displaced(rows, movedRows?.shifts, movedColumns?.shifts);
@@ -480,11 +491,7 @@ export const Table = ({
               {selected.length > 0 && (
                 <Borders.Overlay
                   className={CSS.BM("table-borders", "selection")}
-                  strokes={Borders.outline(
-                    drawn.formats,
-                    selected,
-                    stays.x || stays.y ? drawn.covered : undefined,
-                  )}
+                  strokes={stays.x || stays.y ? frozenOutline : outline}
                   corners={corners}
                   sizes={drawn.sizes}
                   frozen={drawn.frozen.count}

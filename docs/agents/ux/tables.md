@@ -150,8 +150,8 @@ other.
 A table works like a spreadsheet made for instruments. A person can style every cell,
 and there is no fixed set of looks.
 
-- Each cell holds its own fill and four optional lines. The table holds only its
-  gridlines setting: always, while editing, or never.
+- Each cell holds its own fill and four optional lines. The table holds its gridlines
+  setting (always, while editing, or never) and its last frozen row and column.
 - An edge shows one line. A drawn line beats no line, then the thicker line wins, then
   the line of the cell above or to the left.
 - An edge with no line shows the gridline, except beside a filled cell. **None** hides

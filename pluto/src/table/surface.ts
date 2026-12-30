@@ -27,7 +27,6 @@ import type { z } from "zod";
 
 import { Aether } from "@/aether";
 import { table } from "@/table/aether";
-import type { Frozen } from "@/table/frozen";
 import { Canvas } from "@/vis/canvas";
 
 type State = z.infer<typeof table.Table.stateZ>;
@@ -73,7 +72,7 @@ export interface UseSurfaceReturn {
   /** Where the table starts in its container. */
   offset: xy.XY;
   /** Whether the table is scrolled past its first cells, on each axis. */
-  scrolled: Frozen.Stays;
+  scrolled: Record<direction.Direction, boolean>;
   scroll: ScrollSource;
   send: Aether.UseLifecycleReturn<typeof table.Table.stateZ>["setState"];
   /** Asks the worker for the values that cells draw, by the key of the cell. */

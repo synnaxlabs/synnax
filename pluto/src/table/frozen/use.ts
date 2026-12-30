@@ -10,4 +10,9 @@
 import { construct, type ConstructArgs, type Frozen } from "@/table/frozen/frozen";
 
 /** @returns the rows and columns that stay in view, the same object while they do. */
-export const use = (args: ConstructArgs): Frozen => construct(args);
+export const use = (args: ConstructArgs): Frozen => {
+  const { count, size } = construct(args);
+  // The compiler caches an object on the values in it, so a new view or a new size of
+  // another row makes no new object.
+  return { count: { x: count.x, y: count.y }, size: { x: size.x, y: size.y } };
+};

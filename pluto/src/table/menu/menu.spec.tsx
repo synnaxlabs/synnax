@@ -250,7 +250,9 @@ describe("Table.Menu", () => {
       return itemNames();
     };
 
-    const freeze = async (change: Partial<Record<"frozenRow" | "frozenColumn", string>>) => {
+    const freeze = async (
+      change: Partial<Record<"frozenRow" | "frozenColumn", string>>,
+    ) => {
       const { project, rows, columns } = await client.tables.retrieve({ key });
       const name = `menu_table ${id.create()}`;
       const created = await client.tables.create({
@@ -282,6 +284,29 @@ describe("Table.Menu", () => {
       expect(freezeNames(cells)).toEqual([]);
     });
 
+    it.each([
+      ["row of a table with one column", 3, 1, ["Freeze up to row 2"]],
+      ["column of a table with one row", 1, 3, ["Freeze up to column B"]],
+    ])("should freeze up to a %s", async (_, height, width, expected) => {
+      const { project } = await client.tables.retrieve({ key });
+      const created = await client.tables.create({
+        project,
+        name: `menu_table ${id.create()}`,
+        rows: Array.from({ length: height }, (_, y) => ({
+          key: `row-${y}`,
+          size: 36,
+          cells: Array.from({ length: width }, (_, x) => textCell(`x${x}y${y}`)),
+        })),
+        columns: Array.from({ length: width }, (_, x) => ({
+          key: `col-${x}`,
+          size: 72,
+        })),
+      });
+      key = created.key;
+      await renderResolved(() => Table.useEnsure({ key }), wrapper);
+      expect(freezeNames([width === 1 ? "x0y1" : "x1y0"])).toEqual(expected);
+    });
+
     it("should offer nothing in view mode", () => {
       expect(freezeNames(["a", "b", "c"], { editable: false })).toEqual([]);
     });
@@ -295,7 +320,10 @@ describe("Table.Menu", () => {
 
     it("should move the edge of the frozen columns", async () => {
       await freeze({ frozenColumn: "col-0" });
-      expect(freezeNames(["b", "e"])).toEqual(["Freeze up to column B", "Unfreeze columns"]);
+      expect(freezeNames(["b", "e"])).toEqual([
+        "Freeze up to column B",
+        "Unfreeze columns",
+      ]);
       fireEvent.click(screen.getByText("Freeze up to column B"));
       await waitFor(async () =>
         expect((await client.tables.retrieve({ key })).frozenColumn).toBe("col-1"),

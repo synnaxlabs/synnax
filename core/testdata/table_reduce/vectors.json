@@ -424,6 +424,53 @@
       }
     },
     {
+      "name": "freeze nothing when every frozen row moves out in one edit",
+      "before": {
+        "frozen_row": "b"
+      },
+      "actions": [
+        {
+          "type": "move_row",
+          "move_row": {
+            "key": "a",
+            "to": 3
+          }
+        },
+        {
+          "type": "move_row",
+          "move_row": {
+            "key": "b",
+            "to": 3
+          }
+        }
+      ],
+      "after": {
+        "rows": [
+          {
+            "key": "c",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "d",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "a",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "b",
+            "size": 36,
+            "cells": []
+          }
+        ],
+        "frozen_row": null
+      }
+    },
+    {
       "name": "end the frozen rows at the row that moves to their end",
       "before": {
         "frozen_row": "b"
@@ -576,6 +623,53 @@
           },
           {
             "key": "c",
+            "size": 36,
+            "cells": []
+          }
+        ],
+        "frozen_row": "b"
+      }
+    },
+    {
+      "name": "freeze both rows that move in among the frozen ones in one edit",
+      "before": {
+        "frozen_row": "b"
+      },
+      "actions": [
+        {
+          "type": "move_row",
+          "move_row": {
+            "key": "c",
+            "to": 0
+          }
+        },
+        {
+          "type": "move_row",
+          "move_row": {
+            "key": "d",
+            "to": 1
+          }
+        }
+      ],
+      "after": {
+        "rows": [
+          {
+            "key": "c",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "d",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "a",
+            "size": 36,
+            "cells": []
+          },
+          {
+            "key": "b",
             "size": 36,
             "cells": []
           }

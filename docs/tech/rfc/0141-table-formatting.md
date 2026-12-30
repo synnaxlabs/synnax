@@ -238,7 +238,7 @@ list of cases, `core/testdata/table_reduce/vectors.json`. A count in place of a 
 rejected: two people who edit at once would each move the edge.
 
 The letters and the numbers stay in view too. A line of 2 px marks the edge while cells
-are hidden under it, unless a person set a line there. An axis freezes only while 72 px
+are hidden under it, unless a person set a line there. An axis freezes only while 78 px
 beside the frozen part can scroll. In a smaller tab the table scrolls as one, and
 nothing stored changes.
 

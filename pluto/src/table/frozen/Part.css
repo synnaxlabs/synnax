@@ -15,13 +15,15 @@
  * same for the corner (5 to 7), the letters and numbers (8 to 10), and a move (11).
  */
 .pluto-table-part {
-    position: sticky;
+    /* In the flow, it makes WebKit drop frames in the first scroll of a table. */
+    position: absolute;
     z-index: 1;
     grid-area: 1 / 1;
     place-self: start;
     pointer-events: none;
 
     &.pluto-table-part--frozen {
+        position: sticky;
         z-index: 4;
     }
 
