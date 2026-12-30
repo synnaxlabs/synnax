@@ -299,6 +299,9 @@ func (w *unitApply) readBase(
 func (w *unitApply) nameDefaults(recs []*unitRecord) ([]*unitRecord, error) {
 	out := slices.Clone(recs)
 	for i, r := range recs {
+		if r.typ == resource.TypeProject {
+			continue
+		}
 		format, err := w.cfg.ImEx.Format(r.env)
 		if err != nil {
 			return nil, r.at(err)
