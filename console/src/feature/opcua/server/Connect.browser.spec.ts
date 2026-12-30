@@ -27,9 +27,9 @@ import type { Device } from "@/platform/device";
 import {
   findButton,
   findLastButton,
+  findPromptInput,
   pressSubmit,
   renderModalOpener,
-  findPromptInput,
 } from "@/platform/modals/testutil";
 import { findOption } from "@/platform/picker/testutil";
 import {

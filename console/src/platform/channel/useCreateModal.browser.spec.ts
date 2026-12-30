@@ -28,10 +28,10 @@ import { Channel } from "@/platform/channel";
 import {
   findButton,
   findLastButton,
+  findPromptInput,
   getSwitch,
   type ModalOpenerHandle,
   renderModalOpener,
-  findPromptInput,
 } from "@/platform/modals/testutil";
 import {
   CaptureStatuses,
