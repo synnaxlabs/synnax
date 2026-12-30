@@ -50,8 +50,8 @@ var _ = svctestutil.DescribeHandles(func(
 			}
 		},
 		Handle: func(e *chassis.Chassis) handle.Handle { return e.Handle },
-		Create: func(ctx context.Context, e *chassis.Chassis) error {
-			return svc.NewWriter(tx).Create(ctx, e)
+		Create: func(ctx context.Context, e *chassis.Chassis, rename bool) error {
+			return svc.NewWriter(tx).WithRenameIfTaken(rename).Create(ctx, e)
 		},
 		CreateLater: func(ctx context.Context, e *chassis.Chassis) error {
 			return svc.NewWriter(tx).WithHandlesLater().Create(ctx, e)

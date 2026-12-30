@@ -37,8 +37,8 @@ var _ = svctestutil.DescribeHandles(func(
 			}
 		},
 		Handle: func(e *video.Video) handle.Handle { return e.Handle },
-		Create: func(ctx context.Context, e *video.Video) error {
-			return svc.NewWriter(tx).Create(ctx, e)
+		Create: func(ctx context.Context, e *video.Video, rename bool) error {
+			return svc.NewWriter(tx).WithRenameIfTaken(rename).Create(ctx, e)
 		},
 		SetHandle: func(ctx context.Context, key video.Key, h handle.Handle) error {
 			_, err := svc.NewWriter(tx).Apply(ctx, key, video.NewSetAction(

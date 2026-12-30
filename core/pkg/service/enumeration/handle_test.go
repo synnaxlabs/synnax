@@ -37,8 +37,8 @@ var _ = svctestutil.DescribeHandles(func(
 			return &enumeration.Enumeration{Key: uuid.New(), Name: name, Handle: h}
 		},
 		Handle: func(e *enumeration.Enumeration) handle.Handle { return e.Handle },
-		Create: func(ctx context.Context, e *enumeration.Enumeration) error {
-			return createOne(ctx, svc.NewWriter(tx), e)
+		Create: func(ctx context.Context, e *enumeration.Enumeration, rename bool) error {
+			return createOne(ctx, svc.NewWriter(tx).WithRenameIfTaken(rename), e)
 		},
 		SetHandle: func(ctx context.Context, key enumeration.Key, h handle.Handle) error {
 			return svc.NewWriter(tx).Apply(ctx, key, enumeration.NewSetAction(

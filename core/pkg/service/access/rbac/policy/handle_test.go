@@ -40,8 +40,8 @@ var _ = svctestutil.DescribeHandles(func(
 			}
 		},
 		Handle: func(e *policy.Policy) handle.Handle { return e.Handle },
-		Create: func(ctx context.Context, e *policy.Policy) error {
-			return svc.NewWriter(tx, false).Create(ctx, e)
+		Create: func(ctx context.Context, e *policy.Policy, rename bool) error {
+			return svc.NewWriter(tx, false).WithRenameIfTaken(rename).Create(ctx, e)
 		},
 		SetHandle: func(ctx context.Context, key policy.Key, h handle.Handle) error {
 			return svc.NewWriter(tx, false).Apply(ctx, key, policy.NewSetAction(

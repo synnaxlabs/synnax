@@ -41,9 +41,9 @@ var _ = svctestutil.DescribeHandles(func(
 			}
 		},
 		Handle: func(e *text.Style) handle.Handle { return e.Handle },
-		Create: func(ctx context.Context, e *text.Style) error {
+		Create: func(ctx context.Context, e *text.Style, rename bool) error {
 			styles := []text.Style{*e}
-			err := svc.NewWriter(tx).CreateMany(ctx, styles)
+			err := svc.NewWriter(tx).WithRenameIfTaken(rename).CreateMany(ctx, styles)
 			*e = styles[0]
 			return err
 		},

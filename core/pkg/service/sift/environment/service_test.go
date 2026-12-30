@@ -155,8 +155,8 @@ var _ = Describe("Service", func() {
 				return &r
 			},
 			Handle: func(r *environment.Environment) handle.Handle { return r.Handle },
-			Create: func(ctx context.Context, r *environment.Environment) error {
-				return svc.NewWriter(tx).Create(ctx, r)
+			Create: func(ctx context.Context, r *environment.Environment, rename bool) error {
+				return svc.NewWriter(tx).WithRenameIfTaken(rename).Create(ctx, r)
 			},
 			CreateLater: func(ctx context.Context, r *environment.Environment) error {
 				return svc.NewWriter(tx).WithHandlesLater().Create(ctx, r)

@@ -42,8 +42,8 @@ var _ = svctestutil.DescribeHandles(func(
 			}
 		},
 		Handle: func(e *label.Label) handle.Handle { return e.Handle },
-		Create: func(ctx context.Context, e *label.Label) error {
-			return svc.NewWriter(tx).Create(ctx, e)
+		Create: func(ctx context.Context, e *label.Label, rename bool) error {
+			return svc.NewWriter(tx).WithRenameIfTaken(rename).Create(ctx, e)
 		},
 		SetHandle: func(ctx context.Context, key label.Key, h handle.Handle) error {
 			return svc.NewWriter(tx).Apply(ctx, key, label.NewSetAction(

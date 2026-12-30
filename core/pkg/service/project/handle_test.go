@@ -32,8 +32,8 @@ var _ = svctestutil.DescribeHandles(func(
 			return &project.Project{Key: uuid.New(), Name: name, Handle: h}
 		},
 		Handle: func(e *project.Project) handle.Handle { return e.Handle },
-		Create: func(ctx context.Context, e *project.Project) error {
-			return svc.NewWriter(tx).Create(ctx, e)
+		Create: func(ctx context.Context, e *project.Project, rename bool) error {
+			return svc.NewWriter(tx).WithRenameIfTaken(rename).Create(ctx, e)
 		},
 		SetHandle: func(ctx context.Context, key project.Key, h handle.Handle) error {
 			return svc.NewWriter(tx).Apply(ctx, key, project.NewSetAction(

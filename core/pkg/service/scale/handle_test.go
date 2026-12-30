@@ -37,8 +37,8 @@ var _ = svctestutil.DescribeHandles(func(
 			return &scale.Scale{Key: uuid.New(), Name: name, Handle: h, Curve: line}
 		},
 		Handle: func(e *scale.Scale) handle.Handle { return e.Handle },
-		Create: func(ctx context.Context, e *scale.Scale) error {
-			return createOne(ctx, svc.NewWriter(tx), e)
+		Create: func(ctx context.Context, e *scale.Scale, rename bool) error {
+			return createOne(ctx, svc.NewWriter(tx).WithRenameIfTaken(rename), e)
 		},
 		SetHandle: func(ctx context.Context, key scale.Key, h handle.Handle) error {
 			return svc.NewWriter(tx).Apply(ctx, key, scale.NewSetAction(

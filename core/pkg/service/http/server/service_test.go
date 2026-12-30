@@ -120,8 +120,8 @@ var _ = Describe("Service", func() {
 				return &r
 			},
 			Handle: func(r *server.Server) handle.Handle { return r.Handle },
-			Create: func(ctx context.Context, r *server.Server) error {
-				return svc.NewWriter(tx).Create(ctx, r)
+			Create: func(ctx context.Context, r *server.Server, rename bool) error {
+				return svc.NewWriter(tx).WithRenameIfTaken(rename).Create(ctx, r)
 			},
 			CreateLater: func(ctx context.Context, r *server.Server) error {
 				return svc.NewWriter(tx).WithHandlesLater().Create(ctx, r)

@@ -38,8 +38,8 @@ var _ = svctestutil.DescribeHandles(func(
 			}}
 		},
 		Handle: func(e *certificate.Certificate) handle.Handle { return e.Base().Handle },
-		Create: func(ctx context.Context, e *certificate.Certificate) error {
-			return env.svc.NewWriter(tx).Create(ctx, e, nil)
+		Create: func(ctx context.Context, e *certificate.Certificate, rename bool) error {
+			return env.svc.NewWriter(tx).WithRenameIfTaken(rename).Create(ctx, e, nil)
 		},
 		SetHandle: func(ctx context.Context, key certificate.Key, h handle.Handle) error {
 			_, err := env.svc.NewWriter(tx).Apply(ctx, key, certificate.NewSetAction(

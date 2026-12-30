@@ -129,8 +129,10 @@ var _ = Describe("Writer", func() {
 				r.Key, r.Name, r.Handle = uuid.New(), name, h
 				return &r
 			},
-			Handle:      func(r *slave.Slave) handle.Handle { return r.Handle },
-			Create:      w.Create,
+			Handle: func(r *slave.Slave) handle.Handle { return r.Handle },
+			Create: func(ctx context.Context, e *slave.Slave, rename bool) error {
+				return w.WithRenameIfTaken(rename).Create(ctx, e)
+			},
 			CreateLater: w.WithHandlesLater().Create,
 			SetHandle: func(
 				ctx context.Context,

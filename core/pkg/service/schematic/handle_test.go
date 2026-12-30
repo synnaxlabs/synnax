@@ -37,8 +37,8 @@ var _ = svctestutil.DescribeHandles(func(
 			}
 		},
 		Handle: func(e *schematic.Schematic) handle.Handle { return e.Handle },
-		Create: func(ctx context.Context, e *schematic.Schematic) error {
-			return svc.NewWriter(tx).Create(ctx, e)
+		Create: func(ctx context.Context, e *schematic.Schematic, rename bool) error {
+			return svc.NewWriter(tx).WithRenameIfTaken(rename).Create(ctx, e)
 		},
 		SetHandle: func(ctx context.Context, key schematic.Key, h handle.Handle) error {
 			_, err := svc.NewWriter(tx).Apply(ctx, key, schematic.NewSetAction(

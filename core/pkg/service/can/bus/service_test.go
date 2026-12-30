@@ -97,8 +97,8 @@ var _ = Describe("Service", func() {
 				return &r
 			},
 			Handle: func(r *bus.Bus) handle.Handle { return r.Handle },
-			Create: func(ctx context.Context, r *bus.Bus) error {
-				return svc.NewWriter(tx).Create(ctx, r)
+			Create: func(ctx context.Context, r *bus.Bus, rename bool) error {
+				return svc.NewWriter(tx).WithRenameIfTaken(rename).Create(ctx, r)
 			},
 			CreateLater: func(ctx context.Context, r *bus.Bus) error {
 				return svc.NewWriter(tx).WithHandlesLater().Create(ctx, r)
