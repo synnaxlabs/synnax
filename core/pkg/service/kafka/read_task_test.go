@@ -1063,6 +1063,12 @@ var _ = Describe("Read task", func() {
 			expectValues(ctx, r, 10, 11, 12, 13)
 		})
 
+		It("Should word the warning with no validation suffix", func() {
+			err := errors.Wrap(validate.ErrValidation, "no password")
+			Expect(kafka.GapWarning(err).Description).
+				To(Equal("no password. The task tries again."))
+		})
+
 		It("Should warn while it cannot save the records", func(ctx SpecContext) {
 			r := open(ctx, 1)
 			openGap(ctx, r)

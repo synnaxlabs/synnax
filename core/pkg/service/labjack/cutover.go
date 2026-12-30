@@ -108,6 +108,19 @@ type legacyProperties struct {
 	} `json:"DO"`
 }
 
+// drop is legacy.Drop with the text of err as the reason.
+func drop(
+	ctx context.Context,
+	tx gorp.Tx,
+	ins alamos.Instrumentation,
+	statuses *status.Service,
+	d legacy.Device,
+	err error,
+) error {
+	reason := errors.MessageWithout(err, validate.ErrValidation)
+	return legacy.Drop(ctx, tx, ins, statuses, d, reason)
+}
+
 func (s *Service) move(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -118,7 +131,7 @@ func (s *Service) move(
 ) error {
 	next, err := typedDevice(d)
 	if err != nil {
-		return legacy.Drop(ctx, tx, ins, statuses, d, err.Error())
+		return drop(ctx, tx, ins, statuses, d, err)
 	}
 	var found []device.Device
 	if err = s.Devices.NewRetrieve().
@@ -136,7 +149,7 @@ func (s *Service) move(
 	}
 	if err = w.Create(ctx, &next); err != nil {
 		if errors.Is(err, validate.ErrValidation) {
-			return legacy.Drop(ctx, tx, ins, statuses, d, err.Error())
+			return drop(ctx, tx, ins, statuses, d, err)
 		}
 		return err
 	}

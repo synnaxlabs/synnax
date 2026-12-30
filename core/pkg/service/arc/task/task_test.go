@@ -6310,6 +6310,23 @@ var _ = Describe("Task", func() {
 			}).Should(Succeed())
 		})
 
+		It("Should report a period that is not positive", func(ctx SpecContext) {
+			out := createVirtualCh(ctx, "zero_live_period", telem.Uint8T)
+			svcTask := startText(ctx, arc.Text{Raw: fmt.Sprintf(
+				"import time\nd i64 ms := 0ms\ntime.interval(period=d) -> %s\n",
+				out.Name,
+			)}, "test-zero-live-period")
+			Eventually(func(g Gomega) {
+				var stat task.Status
+				g.Expect(statusSvc.NewRetrieve[task.StatusDetails]().
+					Where(status.MatchOwners[task.StatusDetails](svcTask.ResourceID())).
+					Entry(&stat).Exec(ctx, db)).To(Succeed())
+				g.Expect(stat.Message).To(Equal("Node failed"))
+				g.Expect(stat.Description).
+					To(HaveSuffix("The interval period must be positive, not 0s"))
+			}).Should(Succeed())
+		})
+
 		It(
 			"Should report WASM division by zero via status service",
 			func(ctx SpecContext) {

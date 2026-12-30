@@ -189,7 +189,7 @@ func (t *streamTask) newEngine(
 		},
 		OnRetry: func(ctx context.Context, err error) { runs.health.setSend(ctx, err) },
 		OnRunRetry: func(ctx context.Context, err error) {
-			runs.health.setRun(ctx, task.ErrorText(err))
+			runs.health.setRun(ctx, err.Error())
 		},
 	})
 }
@@ -295,7 +295,7 @@ func (r *runSync) run(ctx context.Context) error {
 		if st, ok := statusOf(err); ok && denied(st) {
 			return failure(r.uri, st.Err())
 		}
-		r.health.setRun(ctx, task.ErrorText(err))
+		r.health.setRun(ctx, err.Error())
 	}
 }
 

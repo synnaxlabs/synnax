@@ -263,7 +263,9 @@ func dispatchCreate(
 				ctx,
 				status.VariantWarning,
 				createFailed,
-				fmt.Sprintf("The color %q is not valid: %v", colorHex, err),
+				fmt.Sprintf(
+					"The color %q is not valid: %s", colorHex, task.ErrorText(err),
+				),
 			)
 			return ""
 		}
@@ -381,6 +383,6 @@ func checkColorLiteral(diags *diagnostics.Diagnostics, expr parser.IExpressionCo
 		return
 	}
 	if _, err := color.Parse(value); err != nil {
-		diags.Add(codes.FuncArgValue.Atf(expr, "%v", err))
+		diags.Add(codes.FuncArgValue.Atf(expr, "%s", task.ErrorText(err)))
 	}
 }

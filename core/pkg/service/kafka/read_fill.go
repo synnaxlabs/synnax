@@ -111,6 +111,15 @@ func (f *filler) run(ctx context.Context) error {
 	return nil
 }
 
+// GapWarning returns the warning of a read task that err keeps from saving the records
+// of its gaps.
+func GapWarning(err error) driver.Warning {
+	return driver.Warning{
+		Message:     "Failed to save records from the time of the full disk",
+		Description: task.ErrorText(err) + ". The task tries again.",
+	}
+}
+
 // warn shows what keeps the task from saving the records of its gaps, or the count of
 // records that are lost. err is the error of the last pass and wait the wait after it.
 func (f *filler) warn(ctx context.Context, wait time.Duration, err error) {
@@ -118,13 +127,7 @@ func (f *filler) warn(ctx context.Context, wait time.Duration, err error) {
 	switch {
 	// The Core shows the status of a full disk.
 	case err != nil && wait >= fillWarnAfter && !errors.Is(err, storage.ErrDiskFull):
-		w = driver.Warning{
-			Message: "Failed to save records from the time of the full disk",
-			Description: task.ErrorText(
-				f.live.factoryCfg.Channel.NameErrors(ctx, err, nil),
-			) +
-				". The task tries again.",
-		}
+		w = GapWarning(f.live.factoryCfg.Channel.NameErrors(ctx, err, nil))
 	case f.deleted > 0 || f.late > 0:
 		w.Message = "Skipped records from the time of the full disk"
 		var causes []string

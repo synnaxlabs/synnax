@@ -35,6 +35,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
 	xuuid "github.com/synnaxlabs/x/uuid"
+	"github.com/synnaxlabs/x/validate"
 	"google.golang.org/grpc/codes"
 	grpcstatus "google.golang.org/grpc/status"
 )
@@ -637,6 +638,17 @@ var _ = Describe("Upload", func() {
 		server.Resume()
 		Eventually(returned).WithTimeout(10 * time.Second).Should(Receive(Succeed()))
 	})
+
+	DescribeTable("Should word an error with no validation suffix",
+		func(set func(*sift.UploadStatus, error), variant status.Variant) {
+			var s sift.UploadStatus
+			set(&s, errors.Wrap(validate.ErrValidation, "samples have no clock"))
+			Expect(s.Variant).To(Equal(variant))
+			Expect(s.Description).To(Equal("samples have no clock"))
+		},
+		Entry("of a failed upload", sift.SetUploadFailed, status.VariantError),
+		Entry("of a retry", sift.SetUploadRetrying, status.VariantWarning),
+	)
 
 	It("Should fail an upload that Sift rejects", func(ctx SpecContext) {
 		dev = createEnvironment(ctx, sift.Properties{

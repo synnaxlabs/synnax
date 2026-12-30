@@ -767,7 +767,7 @@ func (d *Driver) exec(ctx context.Context, t Task, cmd task.Command) {
 	if err == nil || ctx.Err() != nil {
 		return
 	}
-	description := err.Error()
+	description := task.ErrorText(err)
 	switch {
 	case errors.Is(err, ErrUnsupportedCommand):
 		d.cfg.L.Warn(

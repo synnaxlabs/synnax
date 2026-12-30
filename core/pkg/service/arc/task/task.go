@@ -1085,7 +1085,9 @@ func (t *impl) setRuntimeError(ctx context.Context, nodeKey string, err error) {
 		))
 		return
 	}
-	t.warn(ctx, "Node failed", fmt.Sprintf("The %s node failed: %s", nodeType, err))
+	t.warn(ctx, "Node failed", fmt.Sprintf(
+		"The %s node failed: %s", nodeType, task.ErrorText(err),
+	))
 }
 
 func (t *impl) warnTruncated(ctx context.Context, tr channels.Truncation) {

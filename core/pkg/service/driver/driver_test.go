@@ -3894,7 +3894,9 @@ var _ = Describe("Driver", func() {
 					return &mockTask{
 						key: t.Key,
 						execFunc: func(context.Context, task.Command) error {
-							return errors.New("execution failed")
+							return errors.Wrap(
+								validate.ErrValidation, "execution failed",
+							)
 						},
 					}, nil
 				},

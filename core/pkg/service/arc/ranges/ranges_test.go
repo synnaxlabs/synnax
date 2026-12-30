@@ -421,6 +421,7 @@ var _ = Describe("createNode.Next", func() {
 			Expect(calls[0].message).To(Equal("Failed to create range"))
 			Expect(calls[0].description).To(HavePrefix("The color "))
 			Expect(calls[0].description).To(ContainSubstring(" is not valid: "))
+			Expect(calls[0].description).To(HaveSuffix(`"not-a-color"`))
 		},
 	)
 
@@ -591,6 +592,7 @@ var _ = Describe("Analyzer hooks", func() {
 		for _, e := range diags.Errors() {
 			if matchesColor(e.Message) {
 				Expect(e.Code).To(Equal(codes.FuncArgValue.Code))
+				Expect(e.Message).To(HaveSuffix(`"not-a-color"`))
 				return true
 			}
 		}
