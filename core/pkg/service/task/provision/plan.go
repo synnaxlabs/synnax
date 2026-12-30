@@ -43,8 +43,6 @@ type step struct {
 	change  change
 }
 
-var floatTypes = []telem.DataType{telem.Float32T, telem.Float64T}
-
 // Plan returns the slots of t, each with the name of the channel that the next Apply
 // makes for it as snap sees it, or no name when the slot keeps what it has.
 func (s *Service) Plan(
@@ -168,8 +166,7 @@ func checkKeys(steps []step) error {
 			if slices.Equal(other.slot.Position[:i+1], s.Position[:i+1]) {
 				continue
 			}
-			err := errors.Wrapf(
-				validate.ErrValidation,
+			err := validate.Errorf(
 				"%s and %s have the same key, so neither can get a new channel. Remove "+
 					"both, add them again with the channels they had, then deploy the task.",
 				entryName(other),
@@ -194,21 +191,25 @@ func entryName(st step) string {
 }
 
 // checkShared returns a path error on both slots when two enabled slots of steps that
-// are Exclusive keep one channel.
+// are Exclusive keep one channel in the same field.
 func checkShared(steps []step) error {
-	first := make(map[channel.Key]config.Slot, len(steps))
+	type use struct {
+		channel channel.Key
+		field   string
+	}
+	first := make(map[use]config.Slot, len(steps))
 	for _, st := range steps {
 		s := st.slot
 		if st.change == changeCreate || s.Channel == 0 || s.Disabled || !s.Exclusive {
 			continue
 		}
-		other, ok := first[s.Channel]
+		u := use{channel: s.Channel, field: s.Path[len(s.Path)-1]}
+		other, ok := first[u]
 		if !ok {
-			first[s.Channel] = s
+			first[u] = s
 			continue
 		}
-		err := errors.Wrapf(
-			validate.ErrValidation,
+		err := validate.Errorf(
 			"%s and %s both use channel %s. Give each its own channel, or switch one "+
 				"off, then deploy the task.",
 			other.Entry,
@@ -222,19 +223,14 @@ func checkShared(steps []step) error {
 
 // fits reports whether the slot of st takes its channel as it is.
 func fits(st step) bool {
-	return slices.Contains(st.slot.Accepts, st.channel.DataType) ||
+	return st.slot.AnyKind ||
+		slices.Contains(st.slot.Accepts, st.channel.DataType) ||
 		st.slot.Converts && st.channel.Virtual && bothNumbers(st)
 }
 
 // bothNumbers reports whether the slot of st and its channel both hold numbers.
 func bothNumbers(st step) bool {
-	return isNumber(st.channel.DataType) && isNumber(st.slot.DataType)
-}
-
-// isNumber reports whether samples of dt are numbers. A time is none, and a boolean is
-// none.
-func isNumber(dt telem.DataType) bool {
-	return telem.Reducible(dt) && dt != telem.TimestampT && dt != telem.BooleanT
+	return config.IsNumber(st.channel.DataType) && config.IsNumber(st.slot.DataType)
 }
 
 // checkTypes returns a path error on each enabled slot of steps that keeps a channel
@@ -242,12 +238,11 @@ func isNumber(dt telem.DataType) bool {
 func checkTypes(steps []step) error {
 	var errs []error
 	for _, st := range steps {
-		if st.slot.Disabled || st.slot.AnyKind || fits(st) {
+		if st.slot.Disabled || fits(st) {
 			continue
 		}
-		errs = append(errs, slotError(errors.Wrapf(
-			validate.ErrValidation,
-			"channel %s holds %s, but %s needs %s. Pick another channel or New channel, "+
+		errs = append(errs, slotError(validate.Errorf(
+			"channel %s holds %s, but %s needs %s. Pick another channel or Create channel, "+
 				"then deploy the task.",
 			st.channel.Name,
 			st.channel.DataType,
@@ -280,8 +275,10 @@ func (p planner) settle(
 ) error {
 	if ch, ok := p.stored[st.slot.Channel]; ok {
 		st.channel = ch
-		if !st.slot.Disabled && !fits(*st) && bothNumbers(*st) {
+		if !st.slot.Disabled && !st.slot.KeepsType && !fits(*st) && bothNumbers(*st) {
 			st.channel.DataType, st.change = st.slot.DataType, changeType
+			// A later slot of the same channel starts from the new type.
+			p.stored[st.slot.Channel] = st.channel
 		}
 		return nil
 	}
@@ -328,18 +325,18 @@ func (p planner) settle(
 // rawSlot fills the slot of st, which saves the raw readings of input, from input. It
 // returns false when input holds no numbers, or is not made yet and st is disabled.
 func rawSlot(st *step, input channel.Channel) bool {
-	if !isNumber(input.DataType) {
+	if !config.IsNumber(input.DataType) {
 		return false
 	}
 	st.slot.Name = strings.TrimSuffix(input.Name, "_scaled") + "_raw"
 	st.slot.Virtual = input.Virtual
-	st.slot.Accepts = floatTypes
+	st.slot.Accepts = config.FloatTypes()
 	// Volts need the fraction that an integer drops.
 	st.slot.DataType = telem.Float64T
-	if slices.Contains(floatTypes, input.DataType) {
+	if slices.Contains(st.slot.Accepts, input.DataType) {
 		st.slot.DataType = input.DataType
 	} else {
-		st.slot.Accepts = append(slices.Clone(floatTypes), input.DataType)
+		st.slot.Accepts = append(st.slot.Accepts, input.DataType)
 	}
 	return true
 }

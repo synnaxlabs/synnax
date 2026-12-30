@@ -8,34 +8,29 @@
 // included in the file licenses/APL.txt.
 
 import { modbus, type Synnax, type task } from "@synnaxlabs/client";
-import { countRequests, createTestClient } from "@synnaxlabs/client/testutil";
+import { createTestClient } from "@synnaxlabs/client/testutil";
 import { id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Modbus } from "@/feature/modbus";
 import { createModbusServer, saveTaskChannels } from "@/feature/modbus/testutil";
 import {
   awaitEditableForm,
-  clickFailedDeploy,
   createChannelReadOnlyClient,
   createTaskReadOnlyClient,
   createWithHook,
   deployAndAwaitTask,
   expectRedeployTooltip,
+  pickChannel,
   preloadForms,
   renderTaskFormTab,
   type RenderTaskFormTabOptions,
   reportTaskRunning,
   reportTaskStopped,
 } from "@/platform/task/testutil";
-import {
-  awaitTextEditingElement,
-  commitTextEdit,
-  getIconButton,
-  selectTestProject,
-} from "@/testutil";
+import { awaitTextEditingElement, commitTextEdit, getIconButton } from "@/testutil";
 
 const client = createTestClient();
 
@@ -131,46 +126,9 @@ describe("Write", () => {
     const holdingCmd = await client.channels.retrieve(holding.channel);
     expect(holdingCmd.name).toBe(`${dev.name}_holding_register_output_1_u16_cmd`);
     expect(holdingCmd.dataType.toString()).toBe("uint16");
-
-    const updated = await client.modbus.servers.retrieve({ key: dev.key });
-    expect(updated.writes).toContainEqual({
-      key: expect.any(String),
-      location: { table: "coil", address: 0 },
-      channel: coil.channel,
-    });
   });
 
-  it("should bind a new entry to the channel the server already binds", async () => {
-    const dev = await createModbusServer(client);
-    const config = { ...Modbus.Task.WRITE_SCHEMAS.config.parse({}), device: dev.key };
-    const firstDraft = await createDraft(client, config);
-    const first = await renderWrite({ client, taskKey: firstDraft.key });
-    await screen.findByText(dev.name);
-    fireEvent.click(getIconButton(first.container, "add"));
-    await waitFor(() => expect(getItems()).toHaveLength(1));
-    const firstTask = await deployAndAwaitTask(
-      client,
-      first.container,
-      firstDraft.key,
-      Modbus.Task.WRITE_SCHEMAS,
-    );
-    first.unmount();
-    const cmd = await client.channels.retrieve(firstTask.config.channels[0].channel);
-    const secondDraft = await createDraft(client, config);
-    const second = await renderWrite({ client, taskKey: secondDraft.key });
-    await screen.findByText(dev.name);
-    fireEvent.click(getIconButton(second.container, "add"));
-    await screen.findByText(cmd.name);
-    await waitFor(async () => {
-      const saved = await client.tasks.retrieve({
-        key: secondDraft.key,
-        schemas: Modbus.Task.WRITE_SCHEMAS,
-      });
-      expect(saved.config.channels[0].channel).toBe(cmd.key);
-    });
-  });
-
-  it("should reuse existing command channels when redeploying", async () => {
+  it("should keep the command channels when redeploying", async () => {
     const dev = await createModbusServer(client);
     const draft = await createDraft(client, {
       ...Modbus.Task.WRITE_SCHEMAS.config.parse({}),
@@ -189,7 +147,6 @@ describe("Write", () => {
       draft.key,
       Modbus.Task.WRITE_SCHEMAS,
     );
-    const afterFirst = await client.modbus.servers.retrieve({ key: dev.key });
     await reportTaskStopped(client, deployed.payload);
     first.unmount();
 
@@ -198,14 +155,13 @@ describe("Write", () => {
       taskKey: draft.key,
     });
     await waitFor(() => expect(getItems()).toHaveLength(1));
-    await deployAndAwaitTask(
+    const redeployed = await deployAndAwaitTask(
       client,
       second.container,
       draft.key,
       Modbus.Task.WRITE_SCHEMAS,
     );
-    const afterSecond = await client.modbus.servers.retrieve({ key: dev.key });
-    expect(afterSecond.writes).toEqual(afterFirst.writes);
+    expect(redeployed.config.channels).toEqual(deployed.config.channels);
     const matches = await client.channels.retrieve([`${dev.name}_coil_output_0_cmd`]);
     expect(matches).toHaveLength(1);
   });
@@ -379,175 +335,36 @@ describe("Write", () => {
       await save((c) => ({ disabled: c.key !== first.key }));
       expect(await deploy()).toEqual([firstKey, secondKey]);
     });
-
-    it("should not bind a write to a channel that a disabled write also holds", async () => {
-      const { first, save, deploy } = await setup();
-      const [firstKey] = await deploy();
-      await save((c) => ({ disabled: c.key === first.key, channel: firstKey }));
-      const [kept, secondKey] = await deploy();
-      expect(kept).toBe(firstKey);
-      expect(secondKey).not.toBe(firstKey);
-    });
   });
 
-  it("should reuse a holding register command channel when redeploying", async () => {
+  it("should command from the channel that the user picks", async () => {
+    const picked = await client.channels.create({
+      name: uniqueName("modbus_pick"),
+      dataType: "uint8",
+    });
     const dev = await createModbusServer(client);
     const draft = await createDraft(client, {
       ...Modbus.Task.WRITE_SCHEMAS.config.parse({}),
       device: dev.key,
       channels: [
-        Modbus.Task.WRITE_CHANNEL_SCHEMAS.holding_register.parse({
-          type: "holding_register",
+        Modbus.Task.WRITE_CHANNEL_SCHEMAS.coil.parse({
+          type: "coil",
           key: id.create(),
-          dataType: "uint16",
         }),
       ],
     });
-    for (let i = 0; i < 2; i++) {
-      const { container, unmount } = await renderWrite({ client, taskKey: draft.key });
-      const deployed = await deployAndAwaitTask(
-        client,
-        container,
-        draft.key,
-        Modbus.Task.WRITE_SCHEMAS,
-      );
-      await reportTaskStopped(client, deployed.payload);
-      unmount();
-    }
-    const updated = await client.modbus.servers.retrieve({ key: dev.key });
-    expect(updated.writes.map(({ location }) => location)).toEqual([
-      {
-        table: "holding_register",
-        address: 0,
-        value: { type: "whole", dataType: "uint16" },
-      },
-    ]);
-    const matches = await client.channels.retrieve([
-      `${dev.name}_holding_register_output_0_u16_cmd`,
-    ]);
-    expect(matches).toHaveLength(1);
-  });
-
-  it("should create a new command channel when the data type changes", async () => {
-    const dev = await createModbusServer(client);
-    const deployRegister = async (dataType: string) => {
-      const draft = await createDraft(client, {
-        ...Modbus.Task.WRITE_SCHEMAS.config.parse({}),
-        device: dev.key,
-        channels: [
-          Modbus.Task.WRITE_CHANNEL_SCHEMAS.holding_register.parse({
-            type: "holding_register",
-            key: id.create(),
-            dataType,
-          }),
-        ],
-      });
-      const { container, unmount } = await renderWrite({ client, taskKey: draft.key });
-      const deployed = await deployAndAwaitTask(
-        client,
-        container,
-        draft.key,
-        Modbus.Task.WRITE_SCHEMAS,
-      );
-      await reportTaskStopped(client, deployed.payload);
-      unmount();
-      return deployed.config.channels[0].channel;
-    };
-    const first = await deployRegister("uint16");
-    const second = await deployRegister("float32");
-    expect(second).not.toBe(first);
-    const cmd = await client.channels.retrieve(second);
-    expect(cmd.dataType.toString()).toBe("float32");
-    expect(await deployRegister("uint16")).toBe(first);
-  });
-
-  describe("command channel names", () => {
-    const coilDraft = async (device: modbus.server.Key, name = "") =>
-      await createDraft(client, {
-        ...Modbus.Task.WRITE_SCHEMAS.config.parse({}),
-        device,
-        channels: [
-          {
-            ...Modbus.Task.WRITE_CHANNEL_SCHEMAS.coil.parse({ type: "coil" }),
-            key: id.create(),
-            name,
-          },
-        ],
-      });
-
-    const deployCoil = async (draft: task.Task<Modbus.Task.WriteSchemas>) => {
-      const { container, unmount } = await renderWrite({ client, taskKey: draft.key });
-      const deployed = await deployAndAwaitTask(
-        client,
-        container,
-        draft.key,
-        Modbus.Task.WRITE_SCHEMAS,
-      );
-      await reportTaskStopped(client, deployed.payload);
-      unmount();
-      return deployed.config.channels[0].channel;
-    };
-
-    const expectDeployFails = async (draft: task.Task<Modbus.Task.WriteSchemas>) => {
-      const { container } = await renderWrite({ client, taskKey: draft.key });
-      await clickFailedDeploy(container);
-    };
-
-    it("should reuse the unbound channel of a generated name", async () => {
-      const dev = await createModbusServer(client);
-      const [existing] = await client.channels.create([
-        {
-          name: `${dev.name}_coil_output_0_cmd`,
-          dataType: "uint8",
-        },
-      ]);
-      expect(await deployCoil(await coilDraft(dev.key))).toBe(existing.key);
-    });
-
-    it("should look up a generated name in the open project", async () => {
-      const dev = await createModbusServer(client);
-      const draft = await coilDraft(dev.key);
-      const { container, store } = await renderWrite({ client, taskKey: draft.key });
-      const project = await act(async () => await selectTestProject(store, client));
-      const count = await countRequests(client);
-      await deployAndAwaitTask(client, container, draft.key, Modbus.Task.WRITE_SCHEMAS);
-      const name = `${dev.name}_coil_output_0_cmd`;
-      const lookups = count
-        .to("/channel/retrieve")
-        // The search for a free name holds the name inside a regex.
-        .filter((req) => JSON.stringify(req).includes(`"${name}"`));
-      expect(lookups.length).toBeGreaterThan(0);
-      lookups.forEach((req) => expect(req).toMatchObject({ project }));
-    });
-
-    it("should number a generated name whose channel another server binds", async () => {
-      const first = await createModbusServer(client);
-      const bound = await deployCoil(await coilDraft(first.key));
-      await client.modbus.servers.dispatch(
-        first.key,
-        modbus.server.set({ path: ["name"], value: uniqueName("modbus_server") }),
-      );
-      const second = await client.modbus.servers.create({
-        rack: first.rack,
-        name: first.name,
-        connection: first.connection,
-      });
-      const created = await deployCoil(await coilDraft(second.key));
-      expect(created).not.toBe(bound);
-      const ch = await client.channels.retrieve(created);
-      expect(ch.name).toBe(`${first.name}_coil_output_0_cmd_2`);
-      const stored = await client.modbus.servers.retrieve({ key: second.key });
-      expect(stored.writes.map(({ channel }) => channel)).toEqual([created]);
-    });
-
-    it("should not reuse a channel that has the typed name", async () => {
-      const dev = await createModbusServer(client);
-      const name = uniqueName("modbus_sensor");
-      const sensor = await client.channels.create({ name, dataType: "uint8" });
-      await expectDeployFails(await coilDraft(dev.key, name));
-      const stored = await client.modbus.servers.retrieve({ key: dev.key });
-      expect(stored.writes.map(({ channel }) => channel)).not.toContain(sensor.key);
-    });
+    const { container } = await renderWrite({ client, taskKey: draft.key });
+    await pickChannel(
+      await screen.findByRole("button", { name: "Command channel" }),
+      picked.name,
+    );
+    const { config } = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      Modbus.Task.WRITE_SCHEMAS,
+    );
+    expect(config.channels[0].channel).toBe(picked.key);
   });
 
   it("should rename and remove a channel through the context menu", async () => {
@@ -651,8 +468,6 @@ describe("Write", () => {
     const cmd = await client.channels.retrieve(bit.channel);
     expect(cmd.name).toBe(`${dev.name}_holding_register_bit_output_4_3_cmd`);
     expect(cmd.dataType.toString()).toBe("uint8");
-    const updated = await client.modbus.servers.retrieve({ key: dev.key });
-    expect(updated.writes.map(({ channel }) => channel)).toEqual([bit.channel]);
   });
 
   describe("address", () => {

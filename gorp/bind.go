@@ -199,9 +199,14 @@ func nextIn[T any](s *[]T) *T {
 // keepIn extends s over the element that nextIn returned.
 func keepIn[T any](s *[]T) { *s = (*s)[:len(*s)+1] }
 
-// resetIn empties s and makes room for n elements.
+// resetIn empties s and makes room for n elements when n is over one.
 func resetIn[T any](s *[]T, n int) {
 	if cap(*s) < n {
+		// The first append makes the room for one element, so a read of one key that
+		// finds nothing allocates nothing.
+		if n == 1 {
+			n = 0
+		}
 		*s = make([]T, 0, n)
 		return
 	}

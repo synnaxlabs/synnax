@@ -14,11 +14,8 @@ import { Channel } from "@/channel";
 import { Synnax } from "@/synnax";
 import type { ConfirmLosses } from "@/table/change";
 import { planOf, type PlanOptions } from "@/table/drop/plan";
-import { useTextWidth } from "@/table/fit";
+import { useNameWidth } from "@/table/drop/useNameWidth";
 import { useRead, useSingleDispatch } from "@/table/queries";
-
-// The widest that a column gets for a name, in px. A longer name wraps.
-const MAX_WIDTH = 280;
 
 export interface UseChannelsParams {
   /** Without it, a drop does nothing. */
@@ -41,7 +38,7 @@ export const useChannels = ({
   const client = Synnax.use();
   const getCurrent = useRead();
   const dispatch = useSingleDispatch();
-  const textWidth = useTextWidth();
+  const widthOf = useNameWidth();
   const handleError = Status.useErrorHandler();
   return (keys, options) =>
     handleError(async () => {
@@ -54,8 +51,6 @@ export const useChannels = ({
         keys.flatMap((k) => retrieved.get(k) ?? []),
       );
       if (entries.length === 0) return;
-      const widthOf: PlanOptions["widthOf"] = (config) =>
-        Math.min(MAX_WIDTH, textWidth(config));
       const plan = () => {
         const current = getCurrent();
         return current == null

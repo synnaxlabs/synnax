@@ -30,9 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/table"
 	tableversions "github.com/synnaxlabs/synnax/pkg/service/table/versions"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
-	"github.com/synnaxlabs/synnax/pkg/service/udp/socket"
 	"github.com/synnaxlabs/x/defaults"
-	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -63,9 +61,7 @@ var _ = Describe("References across holders", Ordered, func() {
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.Channel.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		Create(ctx, db, layer.Channel, &ch)
 		return ch
 	}
 
@@ -326,7 +322,7 @@ var _ = Describe("References across holders", Ordered, func() {
 	})
 
 	It(
-		"Should keep the weak uses of a deleted channel and drop the detached ones",
+		"Should keep the weak uses of a deleted channel",
 		func(
 			ctx SpecContext,
 		) {
@@ -338,24 +334,12 @@ var _ = Describe("References across holders", Ordered, func() {
 			}
 			plot := defaults.Fill(lineplot.LinePlot{Name: "plot", Project: &proj.Key})
 			plot.Channels.Y1 = []channel.Key{ch.Key()}
-			sock := socket.Socket{
-				Rack:  layer.Rack.EmbeddedKey,
-				Name:  "Telemetry downlink",
-				Local: net.BindAddress{Port: new(uint16(5020))},
-				Reads: map[string]socket.ReadChannels{
-					"entry#message": {
-						Channels: map[string]channel.Key{"/rpm": ch.Key()},
-					},
-				},
-			}
+
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				if err := layer.Schematic.NewWriter(tx).Create(ctx, &sch); err != nil {
 					return err
 				}
-				if err := layer.LinePlot.NewWriter(tx).Create(ctx, &plot); err != nil {
-					return err
-				}
-				return layer.UDP.Sockets.NewWriter(tx).Create(ctx, &sock)
+				return layer.LinePlot.NewWriter(tx).Create(ctx, &plot)
 			})).To(Succeed())
 			Expect(deleteChannel(ctx, ch.Key())).To(Succeed())
 			uses := MustSucceed(layer.Channel.Uses(ctx, db, []channel.Key{ch.Key()}))

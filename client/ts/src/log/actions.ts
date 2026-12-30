@@ -28,6 +28,8 @@ import {
   setChannelPrecision,
   setChannelTimestampFormat,
   setChannelTimestampTimeZone,
+  setTextColor,
+  setTextStyle,
   setTimestampPrecision,
   setTimestampsHidden,
   setTimeZone,
@@ -174,6 +176,18 @@ const handlers: Handlers = {
       inverse: [swapChannel({ from: payload.to, to: payload.from })],
       targets: [`channel:${payload.from}`, `channel:${payload.to}`],
     };
+  },
+
+  setTextStyle: (state, payload) => {
+    const oldStyle = actions.snapshotDraft(state.textStyle);
+    state.textStyle = payload.textStyle;
+    return { inverse: [setTextStyle({ textStyle: oldStyle })], targets: [state.key] };
+  },
+
+  setTextColor: (state, payload) => {
+    const oldColor = actions.snapshotDraft(state.textColor);
+    state.textColor = payload.textColor;
+    return { inverse: [setTextColor({ textColor: oldColor })], targets: [state.key] };
   },
 
   setTimestampPrecision: (state, payload) => {
