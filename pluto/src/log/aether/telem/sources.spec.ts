@@ -150,8 +150,14 @@ describe("StreamMultiChannelLog", () => {
 
   const entriesOf = (log: StreamMultiChannelLog): LogEntry[] => log.value().data;
 
+  // A log that still loads can pass count and go on.
   const settle = async (log: StreamMultiChannelLog, count: number): Promise<void> =>
-    await expect.poll(() => entriesOf(log).length, POLL).toBe(count);
+    await expect
+      .poll(() => {
+        const { data, status } = log.value();
+        return { count: data.length, loading: status.variant === "loading" };
+      }, POLL)
+      .toEqual({ count, loading: false });
 
   it("should show no entries when no channels are set", () => {
     const core = createCore();
