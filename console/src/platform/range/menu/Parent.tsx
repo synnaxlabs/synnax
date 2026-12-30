@@ -20,10 +20,10 @@ import type { ReactElement } from "react";
 
 import { Analytics } from "@/platform/analytics";
 import { CSS } from "@/platform/css";
+import { NEWEST } from "@/platform/range/order";
 import { useCreateModal } from "@/platform/range/useCreateModal";
 
 const NONE = "none";
-const NEWEST: ranger.Order = { field: "time_range_start", descending: true };
 
 const ParentName = ({ parent }: { parent: ranger.Key }): ReactElement | null => {
   const range = Ranger.useResult({ key: parent }).data;
@@ -162,7 +162,6 @@ export const Parent = ({ ranges }: ParentProps): ReactElement => {
             fixedItems={current != null && <Current parent={current} />}
             footer={
               <>
-                <Menu.Divider />
                 {canCreate && (
                   <Select.CreateItem<ranger.Key, ranger.Range>
                     resourceName="range"

@@ -127,6 +127,7 @@ func NewHost(
 	bindSeries(builder, h, "f32", setSample[float32, float32])
 	bindSeries(builder, h, "f64", setSample[float64, float64])
 	bindSeries(builder, h, "bool", setBool)
+	bindStrSeries(builder, h)
 	if _, err := builder.Instantiate(ctx); err != nil {
 		return nil, err
 	}
@@ -284,12 +285,15 @@ func setSample[T sample, W wasmValue](s telem.Series, i int, v W) {
 // setBool writes v to sample i of the bool series s.
 func setBool(s telem.Series, i int, v uint32) { s.SetValueAt(i, v != 0) }
 
-func bindSeries[W wasmValue](
-	builder wazero.HostModuleBuilder,
-	h *Host,
-	suffix string,
-	set func(telem.Series, int, W),
-) {
+// sharesData returns true when a and b start at the same sample in memory, as a view of
+// a stateful series does.
+func sharesData(a, b telem.Series) bool {
+	return len(a.Data) > 0 && len(b.Data) > 0 && &a.Data[0] == &b.Data[0]
+}
+
+// bindSeriesStorage registers the load and the store of a series variable whose element
+// type has suffix.
+func bindSeriesStorage(builder wazero.HostModuleBuilder, h *Host, suffix string) {
 	builder.NewFunctionBuilder().
 		WithFunc(func(_ context.Context, varID, initHandle uint32) uint32 {
 			inner := nodeState(h, h.stateSeries)
@@ -308,13 +312,46 @@ func bindSeries[W wasmValue](
 				inner[varID] = s.DeepCopy()
 			}
 		}).Export("store_series_" + suffix)
+}
+
+// bindStrSeries registers the host functions of a str series variable. A str sample can
+// change its length, so a write replaces the series of the state.
+func bindStrSeries(builder wazero.HostModuleBuilder, h *Host) {
+	bindSeriesStorage(builder, h, "str")
+	builder.NewFunctionBuilder().
+		WithFunc(func(_ context.Context, varID, handle, index, value uint32) uint32 {
+			str, ok := h.strings.Get(value)
+			if !ok {
+				return handle
+			}
+			h.series.SetString(handle, index, str)
+			inner := h.stateSeries[h.currentNodeKey]
+			if state, ok := inner[varID]; ok {
+				inner[varID] = series.ReplaceString(
+					state, series.MustIndex(state, index), str,
+				)
+			}
+			return handle
+		}).Export("set_series_element_str")
+}
+
+func bindSeries[W wasmValue](
+	builder wazero.HostModuleBuilder,
+	h *Host,
+	suffix string,
+	set func(telem.Series, int, W),
+) {
+	bindSeriesStorage(builder, h, suffix)
 	builder.NewFunctionBuilder().
 		WithFunc(func(_ context.Context, varID, handle, index uint32, value W) uint32 {
-			if s, ok := h.series.Get(handle); ok {
+			state, hasState := h.stateSeries[h.currentNodeKey][varID]
+			s, ok := h.series.Get(handle)
+			if ok && (!hasState || !sharesData(s, state)) {
+				s, _ = h.series.Mutable(handle)
 				set(s, series.MustIndex(s, index), value)
 			}
-			if s, ok := h.stateSeries[h.currentNodeKey][varID]; ok {
-				set(s, series.MustIndex(s, index), value)
+			if hasState {
+				set(state, series.MustIndex(state, index), value)
 			}
 			return handle
 		}).Export("set_series_element_" + suffix)

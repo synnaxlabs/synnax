@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	node "github.com/synnaxlabs/synnax/pkg/service/node/versions/v0"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	control "github.com/synnaxlabs/x/control/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	filter "github.com/synnaxlabs/x/filter/versions/v0"
@@ -92,6 +93,44 @@ var _ = Describe("Codec", func() {
 			Expect(types.Name[*v2.PendingDrop]()).To(Equal("PendingDrop"))
 		})
 	})
+	Describe("RetiredClock", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v2.RetiredClock) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v2.RetiredClock
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v2.RetiredClock{
+				Key:    v2.Key(2),
+				Path:   "test_2",
+				Extra:  new(v2.Key(4)),
+				Copied: false,
+				Users:  []v2.Key{v2.Key(6)},
+			}),
+			Entry("zero values", v2.RetiredClock{
+				Key:    v2.Key(0),
+				Path:   "",
+				Extra:  nil,
+				Copied: false,
+				Users:  []v2.Key{},
+			}),
+			Entry("empty collections", v2.RetiredClock{
+				Key:    v2.Key(2),
+				Path:   "test_2",
+				Extra:  new(v2.Key(4)),
+				Copied: false,
+				Users:  []v2.Key{},
+			}),
+		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v2.RetiredClock]()).To(Equal("retired_clock"))
+			Expect(types.Name[*v2.RetiredClock]()).To(Equal("retired_clock"))
+		})
+	})
 	Describe("Tombstone", func() {
 		DescribeTable("should round-trip encode and decode",
 			func(original v2.Tombstone) {
@@ -104,14 +143,16 @@ var _ = Describe("Codec", func() {
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("fully populated", v2.Tombstone{
-				Key:   v2.Key(2),
-				Name:  "test_2",
-				Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
+				Key:     v2.Key(2),
+				Name:    "test_2",
+				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
+				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
 			}),
 			Entry("zero values", v2.Tombstone{
-				Key:   v2.Key(0),
-				Name:  "",
-				Group: nil,
+				Key:     v2.Key(0),
+				Name:    "",
+				Group:   nil,
+				Project: nil,
 			}),
 		)
 		It("should keep the stored name", func() {
@@ -368,11 +409,35 @@ func BenchmarkEncodeDecodePendingDrop(b *testing.B) {
 	}
 }
 
+func BenchmarkEncodeDecodeRetiredClock(b *testing.B) {
+	seed := v2.RetiredClock{
+		Key:    v2.Key(2),
+		Path:   "test_2",
+		Extra:  new(v2.Key(4)),
+		Copied: false,
+		Users:  []v2.Key{v2.Key(6)},
+	}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v2.RetiredClock
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 func BenchmarkEncodeDecodeTombstone(b *testing.B) {
 	seed := v2.Tombstone{
-		Key:   v2.Key(2),
-		Name:  "test_2",
-		Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
+		Key:     v2.Key(2),
+		Name:    "test_2",
+		Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
+		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -632,12 +697,78 @@ func FuzzDecodePendingDrop(f *testing.F) {
 	})
 }
 
+func FuzzDecodeRetiredClock(f *testing.F) {
+	{
+		seed := v2.RetiredClock{
+			Key:    v2.Key(2),
+			Path:   "test_2",
+			Extra:  new(v2.Key(4)),
+			Copied: false,
+			Users:  []v2.Key{v2.Key(6)},
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v2.RetiredClock{
+			Key:    v2.Key(0),
+			Path:   "",
+			Extra:  nil,
+			Copied: false,
+			Users:  []v2.Key{},
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v2.RetiredClock{
+			Key:    v2.Key(2),
+			Path:   "test_2",
+			Extra:  new(v2.Key(4)),
+			Copied: false,
+			Users:  []v2.Key{},
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v2.RetiredClock
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v2.RetiredClock
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
 func FuzzDecodeTombstone(f *testing.F) {
 	{
 		seed := v2.Tombstone{
-			Key:   v2.Key(2),
-			Name:  "test_2",
-			Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
+			Key:     v2.Key(2),
+			Name:    "test_2",
+			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
+			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -647,9 +778,10 @@ func FuzzDecodeTombstone(f *testing.F) {
 	}
 	{
 		seed := v2.Tombstone{
-			Key:   v2.Key(0),
-			Name:  "",
-			Group: nil,
+			Key:     v2.Key(0),
+			Name:    "",
+			Group:   nil,
+			Project: nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

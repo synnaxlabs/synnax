@@ -12,7 +12,8 @@ import { type Call, Recorder } from "@/vis/render/testutil/Recorder";
 /** Construct a fresh canvas {@link Recorder}. Returns an object that can be passed as
  * the `render` option to `renderAether` (or `render`), or used standalone to record
  * draw calls from non-aether code. */
-export const record = (): Recorder => new Recorder();
+export const record = (...args: ConstructorParameters<typeof Recorder>): Recorder =>
+  new Recorder(...args);
 
 /** The setTransform arguments of a canvas with no transform set. */
 export const IDENTITY_TRANSFORM = [1, 0, 0, 1, 0, 0];
@@ -113,3 +114,7 @@ export const labeledValues = (recorder: Recorder): LabeledValue[] => {
 /** @returns the font that drew text on the upper canvas, or undefined if none did. */
 export const fontOf = (recorder: Recorder, text: string): string | undefined =>
   drawnTexts(recorder).find((d) => d.text === text)?.font;
+
+/** @returns the number of glyphs that the text atlas copies onto a canvas. */
+export const countGlyphs = (calls: Call[]): number =>
+  calls.filter((c) => c.op === "drawImage").length;

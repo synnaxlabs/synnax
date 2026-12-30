@@ -12,6 +12,7 @@ import {
   DataType,
   group,
   NotFoundError,
+  type project,
   type Synnax,
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
@@ -32,6 +33,8 @@ import {
   type ModalOpenerHandle,
   renderModalOpener,
 } from "@/platform/modals/testutil";
+import { createActiveState } from "@/platform/project/testutil";
+import { Session } from "@/session";
 import {
   CaptureStatuses,
   createTestClientWithGrants,
@@ -46,6 +49,8 @@ interface OpenModalOptions {
   client?: Synnax;
   analytics?: Analytics.Sink;
   params?: Channel.CreateParams;
+  /** The project that is open. Defaults to none. */
+  open?: project.Project;
   /** Receives the status notifications on each change. */
   onStatuses?: (statuses: Status.NotificationSpec[]) => void;
 }
@@ -54,6 +59,7 @@ const openModal = async ({
   client: modalClient = client,
   analytics,
   params,
+  open,
   onStatuses,
 }: OpenModalOptions = {}): Promise<ModalOpenerHandle<void>> => {
   const handle = await renderModalOpener(
@@ -62,6 +68,7 @@ const openModal = async ({
     {
       client: modalClient,
       analytics,
+      preloadedState: open == null ? undefined : { project: createActiveState(open) },
       extra:
         onStatuses == null ? undefined : createElement(CaptureStatuses, { onStatuses }),
     },
@@ -96,44 +103,73 @@ const clickCreate = async (): Promise<void> => {
 
 describe("useCreateModal", () => {
   describe("kind", () => {
-    it("should start as a data channel and offer no index", async () => {
+    it("should start as a data channel", async () => {
       await openModal();
       expect(getKind("Data").getAttribute("aria-pressed")).toBe("true");
       expect(getKind("Virtual").getAttribute("aria-pressed")).toBe("false");
-      expect(screen.queryByRole("button", { name: "Index" })).toBeNull();
-      expect(screen.queryByText("No index")).toBeNull();
+    });
+  });
+
+  describe("data type", () => {
+    const openDataTypes = async (): Promise<void> => {
+      fireEvent.click(screen.getByRole("button", { name: "Data type float32" }));
+      await screen.findByText("Timestamp");
+    };
+
+    const pickDataType = async (name: string): Promise<void> => {
+      await openDataTypes();
+      fireEvent.click(await screen.findByText(name));
+      await screen.findByRole("button", { name: `Data type ${name}` });
+    };
+
+    it.each([
+      { kind: "Data", virtual: false },
+      { kind: "Virtual", virtual: true },
+    ])("should create a video channel of the kind $kind", async ({ kind, virtual }) => {
+      await openModal();
+      const name = uniqueName("video");
+      setName(name);
+      selectKind(kind);
+      await pickDataType("Video");
+      await clickCreate();
+      await waitFor(async () => {
+        const created = await client.channels.retrieve(name);
+        expect(created.virtual).toBe(virtual);
+        expect(created.dataType.equals(DataType.VIDEO)).toBe(true);
+      });
+    });
+
+    it("should keep the data type when the kind changes", async () => {
+      await openModal();
+      const name = uniqueName("kept");
+      setName(name);
+      selectKind("Virtual");
+      await pickDataType("int16");
+      selectKind("Data");
+      await clickCreate();
+      await waitFor(async () => {
+        const created = await client.channels.retrieve(name);
+        expect(created.virtual).toBe(false);
+        expect(created.dataType.equals(DataType.INT16)).toBe(true);
+      });
     });
   });
 
   describe("creation", () => {
-    it("should create a stored data channel with no index and close the modal", async () => {
+    it("should create a stored data channel at the top and close the modal", async () => {
       await openModal();
-      const name = uniqueName("noidx");
+      const name = uniqueName("stored");
       setName(name);
       await clickCreate();
       await waitFor(async () => {
         const created = await client.channels.retrieve(name);
-        expect(created.index).toEqual(0);
         expect(created.virtual).toBe(false);
-        expect(created.isIndex).toBe(false);
         expect(created.dataType.equals(DataType.FLOAT32)).toBe(true);
+        expect(created.group).toBeUndefined();
       });
       await waitFor(() =>
         expect(screen.queryByPlaceholderText("Channel name")).toBeNull(),
       );
-    });
-
-    it("should create a virtual channel", async () => {
-      await openModal();
-      const name = uniqueName("virt");
-      setName(name);
-      selectKind("Virtual");
-      await clickCreate();
-      await waitFor(async () => {
-        const created = await client.channels.retrieve(name);
-        expect(created.virtual).toBe(true);
-        expect(created.index).toEqual(0);
-      });
     });
 
     it("should store the description without its outer white space", async () => {
@@ -205,20 +241,24 @@ describe("useCreateModal", () => {
       });
     });
 
-    it("should copy the kind of a saved virtual channel when create more is enabled", async () => {
+    it("should copy a saved virtual video channel when create more is enabled", async () => {
       await openModal();
       fireEvent.click(getSwitch("Create more"));
       setName(uniqueName("virt"));
       selectKind("Virtual");
+      fireEvent.click(screen.getByRole("button", { name: "Data type float32" }));
+      fireEvent.click(await screen.findByRole("option", { name: "Video" }));
       await clickCreate();
       await emptyName();
       expect(getKind("Virtual").getAttribute("aria-pressed")).toBe("true");
       const second = uniqueName("virt");
       setName(second);
       await clickCreate();
-      await waitFor(async () =>
-        expect((await client.channels.retrieve(second)).virtual).toBe(true),
-      );
+      await waitFor(async () => {
+        const created = await client.channels.retrieve(second);
+        expect(created.virtual).toBe(true);
+        expect(created.dataType.equals(DataType.VIDEO)).toBe(true);
+      });
     });
   });
 
@@ -239,6 +279,119 @@ describe("useCreateModal", () => {
       await userEvent.keyboard("{ArrowDown}{Enter}");
       await waitFor(() => expect(data.getAttribute("aria-pressed")).toBe("true"));
       expect(getKind("Virtual").getAttribute("aria-pressed")).toBe("false");
+    });
+  });
+
+  describe("projects", () => {
+    const createOpen = async (): Promise<project.Project> =>
+      await client.projects.create({ name: uniqueName("open") });
+
+    const retrieve = async (name: string) =>
+      await client.channels.retrieve({ where: { name: { eq: name } } });
+
+    it("should create each channel at the top of the open project when create more is enabled", async () => {
+      const open = await createOpen();
+      await openModal({ open });
+      fireEvent.click(getSwitch("Create more"));
+      for (const name of [uniqueName("first"), uniqueName("second")]) {
+        setName(name);
+        selectKind("Virtual");
+        await clickCreate();
+        await waitFor(async () => {
+          const [ch] = await retrieve(name);
+          expect(ch.project).toBe(open.key);
+          expect(ch.group).toBeUndefined();
+        });
+        await waitFor(() =>
+          expect(screen.getByPlaceholderText("Channel name")).toHaveValue(""),
+        );
+      }
+    });
+
+    it("should create a Global channel in a Global folder while a project is open", async () => {
+      const folder = await client.groups.create({
+        name: uniqueName("folder"),
+        scope: "channel",
+      });
+      await openModal({ open: await createOpen(), params: { group: folder.key } });
+      const name = uniqueName("global");
+      setName(name);
+      selectKind("Virtual");
+      await clickCreate();
+      await waitFor(async () => {
+        const [ch] = await retrieve(name);
+        expect(ch.group).toBe(folder.key);
+        expect(ch.project).toBeUndefined();
+      });
+    });
+
+    it("should create the next channel in the project that is open at that time", async () => {
+      const { store } = await openModal({ open: await createOpen() });
+      fireEvent.click(getSwitch("Create more"));
+      setName(uniqueName("first"));
+      const next = await createOpen();
+      act(() => {
+        store.dispatch(Session.Project.select(next.key));
+      });
+      await clickCreate();
+      await waitFor(() =>
+        expect(screen.getByPlaceholderText("Channel name")).toHaveValue(""),
+      );
+      const name = uniqueName("second");
+      setName(name);
+      await clickCreate();
+      await waitFor(async () => {
+        const [ch] = await retrieve(name);
+        expect(ch.project).toBe(next.key);
+      });
+    });
+
+    it("should create the next channel in the open project when the user clears a Global folder", async () => {
+      const folder = await client.groups.create({
+        name: uniqueName("folder"),
+        scope: "channel",
+      });
+      const open = await createOpen();
+      await openModal({ open, params: { group: folder.key } });
+      fireEvent.click(getSwitch("Create more"));
+      setName(uniqueName("global"));
+      await clickCreate();
+      await waitFor(() =>
+        expect(screen.getByPlaceholderText("Channel name")).toHaveValue(""),
+      );
+      fireEvent.click(
+        await screen.findByRole("button", { name: `Folder ${folder.name}` }),
+      );
+      fireEvent.click(await screen.findByRole("option", { name: "No folder" }));
+      const name = uniqueName("top");
+      setName(name);
+      await clickCreate();
+      await waitFor(async () => {
+        const [ch] = await retrieve(name);
+        expect(ch.project).toBe(open.key);
+        expect(ch.group).toBeUndefined();
+      });
+    });
+
+    it("should create a folder of the select in the open project", async () => {
+      const open = await createOpen();
+      await openModal({ open });
+      const folder = uniqueName("folder");
+      fireEvent.click(screen.getByRole("button", { name: /^Folder / }));
+      fireEvent.change(await screen.findByPlaceholderText("Search folders..."), {
+        target: { value: folder },
+      });
+      fireEvent.click(await screen.findByText(`Create folder "${folder}"`));
+      await screen.findByRole("button", { name: `Folder ${folder}` });
+      const name = uniqueName("nested");
+      setName(name);
+      selectKind("Virtual");
+      await clickCreate();
+      await waitFor(async () => {
+        const [ch] = await retrieve(name);
+        expect(ch.project).toBe(open.key);
+        expect(ch.group).toBeDefined();
+      });
     });
   });
 
@@ -278,16 +431,6 @@ describe("useCreateModal", () => {
       await waitFor(async () => expect(await folderOf(name)).toEqual(folder.key));
     });
 
-    it("should create a channel at the top when no folder is picked", async () => {
-      await openModal();
-      const name = uniqueName("virt");
-      createVirtual(name);
-      await clickCreate();
-      await waitFor(async () =>
-        expect((await client.channels.retrieve(name)).group).toBeUndefined(),
-      );
-    });
-
     it("should keep the folder for the next channel when create more is enabled", async () => {
       const folder = await createFolder();
       await openModal({ params: { group: folder.key } });
@@ -307,31 +450,48 @@ describe("useCreateModal", () => {
       await waitFor(async () => expect(await folderOf(second)).toEqual(folder.key));
     });
 
-    it("should refuse a name that a channel in the folder holds and create nothing", async () => {
-      const folder = await createFolder();
-      const taken = await client.channels.create({
-        name: uniqueName("taken"),
-        dataType: DataType.FLOAT32,
-        virtual: true,
-        group: folder.key,
-      });
-      let statuses: Status.NotificationSpec[] = [];
-      await openModal({
-        params: { group: folder.key },
-        onStatuses: (next) => (statuses = next),
-      });
-      createVirtual(taken.name);
-      await clickCreate();
-      await screen.findByText(
-        `A channel named ${taken.name} already exists in the same group`,
-      );
-      expect(statuses.filter(({ variant }) => variant === "error")).toEqual([]);
-      expect(document.activeElement).toBe(screen.getByPlaceholderText("Channel name"));
-      const named = await client.channels.retrieve({
-        where: { name: { eq: taken.name } },
-      });
-      expect(named.map(({ key }) => key)).toEqual([taken.key]);
-    });
+    it.each([
+      {
+        holder: "channel",
+        hold: async (name: string, folder: group.Group) =>
+          await client.channels.create({
+            name,
+            dataType: DataType.FLOAT32,
+            virtual: true,
+            group: folder.key,
+          }),
+      },
+      {
+        holder: "group",
+        hold: async (name: string, folder: group.Group) =>
+          await client.groups.create({ name, parent: group.resourceID(folder.key) }),
+      },
+    ])(
+      "should refuse a name that a $holder in the folder holds and create nothing",
+      async ({ holder, hold }) => {
+        const folder = await createFolder();
+        const name = uniqueName("taken");
+        await hold(name, folder);
+        const named = async () =>
+          await client.channels.retrieve({ where: { name: { eq: name } } });
+        const before = (await named()).map(({ key }) => key);
+        let statuses: Status.NotificationSpec[] = [];
+        await openModal({
+          params: { group: folder.key },
+          onStatuses: (next) => (statuses = next),
+        });
+        createVirtual(name);
+        await clickCreate();
+        await screen.findByText(
+          `A ${holder} named ${name} already exists in the same group`,
+        );
+        expect(statuses.filter(({ variant }) => variant === "error")).toEqual([]);
+        expect(document.activeElement).toBe(
+          screen.getByPlaceholderText("Channel name"),
+        );
+        expect((await named()).map(({ key }) => key)).toEqual(before);
+      },
+    );
 
     const findFolder = async (name: string): Promise<group.Group> =>
       await waitFor(async () => {
@@ -360,10 +520,10 @@ describe("useCreateModal", () => {
       await waitFor(async () => expect(await folderOf(ch)).toEqual(folder.key));
     });
 
-    it("should open New folder and create the channel in the folder it names", async () => {
+    it("should open Create folder and create the channel in the folder it names", async () => {
       await openModal();
       fireEvent.click(screen.getByRole("button", { name: /^Folder / }));
-      fireEvent.click(await screen.findByText("New folder"));
+      fireEvent.click(await screen.findByText("Create folder"));
       const name = uniqueName("folder");
       fireEvent.change(await screen.findByPlaceholderText("Name"), {
         target: { value: name },
@@ -380,7 +540,7 @@ describe("useCreateModal", () => {
       await waitFor(async () => expect(await folderOf(ch)).toEqual(folder.key));
     });
 
-    it("should withhold New folder from a subject who cannot create folders", async () => {
+    it("should withhold Create folder from a subject who cannot create folders", async () => {
       const as = await createTestClientWithGrants(client, {
         retrieve: [group.TYPE_RESOURCE_ID, channel.TYPE_RESOURCE_ID],
         create: [channel.TYPE_RESOURCE_ID],
@@ -388,7 +548,7 @@ describe("useCreateModal", () => {
       await openModal({ client: as });
       fireEvent.click(screen.getByRole("button", { name: /^Folder / }));
       await screen.findByPlaceholderText("Search folders...");
-      expect(screen.queryByText("New folder")).toBeNull();
+      expect(screen.queryByText("Create folder")).toBeNull();
     });
 
     const openFolders = async (): Promise<HTMLElement> => {
@@ -410,11 +570,11 @@ describe("useCreateModal", () => {
       expect(none.getAttribute("aria-selected")).toBe("true");
     });
 
-    it("should list New folder above No folder under the divider", async () => {
+    it("should list Create folder above No folder under the divider", async () => {
       await openModal();
       const options = within(await openFolders()).getAllByRole("option");
       expect(options.slice(-2).map((o) => o.textContent)).toEqual([
-        "New folder",
+        "Create folder",
         "No folder",
       ]);
     });
@@ -425,7 +585,7 @@ describe("useCreateModal", () => {
       fireEvent.change(within(dialog).getByPlaceholderText("Search folders..."), {
         target: { value: uniqueName("absent") },
       });
-      expect(await within(dialog).findByText(/^Create folder/)).toBeTruthy();
+      expect(await within(dialog).findByText(/^Create folder "/)).toBeTruthy();
       expect(within(dialog).getByText("No folder")).toBeTruthy();
     });
 
@@ -443,25 +603,6 @@ describe("useCreateModal", () => {
       await waitFor(async () =>
         expect((await client.channels.retrieve(name)).group).toBeUndefined(),
       );
-    });
-
-    it("should refuse a name that a folder beside the channel holds", async () => {
-      const folder = await createFolder();
-      const sibling = await client.groups.create({
-        name: uniqueName("sibling"),
-        parent: group.resourceID(folder.key),
-      });
-      let statuses: Status.NotificationSpec[] = [];
-      await openModal({
-        params: { group: folder.key },
-        onStatuses: (next) => (statuses = next),
-      });
-      createVirtual(sibling.name);
-      await clickCreate();
-      await screen.findByText(
-        `A group named ${sibling.name} already exists in the same group`,
-      );
-      expect(statuses.filter(({ variant }) => variant === "error")).toEqual([]);
     });
   });
 

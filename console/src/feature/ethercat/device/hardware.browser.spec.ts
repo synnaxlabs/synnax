@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { ethercat } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createRunningRack, createTestClient } from "@synnaxlabs/client/testutil";
 import { id } from "@synnaxlabs/x";
 import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -16,7 +16,6 @@ import { describe, expect, it } from "vitest";
 import { EtherCAT } from "@/feature/ethercat";
 import { createBusSlave, createMaster } from "@/feature/ethercat/testutil";
 import { Device } from "@/platform/device";
-import { createRunningRack } from "@/platform/device/testutil";
 import { renderModalOpener } from "@/platform/modals/testutil";
 
 const client = createTestClient();

@@ -18,10 +18,7 @@ import { CSS } from "@/platform/css";
 
 const CLASS = CSS.BE("channel", "description");
 
-export interface DescriptionInputProps extends Omit<
-  Input.TextProps,
-  "area" | "placeholder"
-> {}
+export interface DescriptionInputProps extends Omit<Input.TextProps, "area"> {}
 
 /** A text area for the description of a channel. It grows with its text to a cap. */
 export const DescriptionInput = ({

@@ -13,7 +13,6 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/gorp/internal/index"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/search"
 )
 
@@ -87,8 +86,8 @@ func (s *SearchIndex[K, E]) stageDelete(tx Tx, key K) {
 // search.Index.Search does. Search merges committed index state with the changes staged
 // against snap; pass the DB to read committed state only. Search panics if snap is nil.
 //
-// Search blocks until the index has finished populating. If population failed, Search
-// scans every entry through snap instead, so it returns the same result at scan cost.
+// Search blocks until the index has finished populating. It fails if population
+// failed.
 func (s *SearchIndex[K, E]) Search(
 	ctx context.Context,
 	snap Snapshot,
@@ -98,13 +97,7 @@ func (s *SearchIndex[K, E]) Search(
 	if err := checkOpen(snap); err != nil {
 		return search.Result[K]{}, err
 	}
-	if err := s.store.Wait(ctx); errors.Is(err, ErrIndexInvalid) {
-		idx, err := s.scan(ctx, snap)
-		if err != nil {
-			return search.Result[K]{}, err
-		}
-		return idx.Search(q), nil
-	} else if err != nil {
+	if err := s.store.Wait(ctx); err != nil {
 		return search.Result[K]{}, err
 	}
 	return s.store.Get(scopeOf(snap), q)
@@ -121,13 +114,7 @@ func (s *SearchIndex[K, E]) tiers(
 	if err := checkOpen(snap); err != nil {
 		return search.Tiers[K]{}, err
 	}
-	if err := s.store.Wait(ctx); errors.Is(err, ErrIndexInvalid) {
-		idx, err := s.scan(ctx, snap)
-		if err != nil {
-			return search.Tiers[K]{}, err
-		}
-		return idx.Match(term, nil), nil
-	} else if err != nil {
+	if err := s.store.Wait(ctx); err != nil {
 		return search.Tiers[K]{}, err
 	}
 	return s.store.Tiers(scopeOf(snap), term)
@@ -148,23 +135,4 @@ func (s *SearchIndex[K, E]) Filter(term string) Filter[K, E] {
 		},
 		tiers: tiers,
 	}
-}
-
-// scan returns an index of every entry that snap reads.
-func (s *SearchIndex[K, E]) scan(
-	ctx context.Context,
-	snap Snapshot,
-) (*search.Index[K], error) {
-	entries, closer, err := wrapReader[K, E](snap, nil).OpenNexter(ctx)
-	if err != nil {
-		return nil, err
-	}
-	idx := search.New[K]()
-	for e := range entries {
-		idx.SetText(e.GorpKey(), s.textOf(e))
-	}
-	if err = closer.Close(); err != nil {
-		return nil, err
-	}
-	return idx, nil
 }

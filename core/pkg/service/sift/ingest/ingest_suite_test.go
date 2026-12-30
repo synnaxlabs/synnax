@@ -21,14 +21,13 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/calculation"
-	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
+	framertestutil "github.com/synnaxlabs/synnax/pkg/service/framer/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
@@ -38,6 +37,7 @@ import (
 var (
 	node       testutil.Node
 	db         *gorp.DB
+	groups     *group.Service
 	channelSvc *channel.Service
 	creator    calctestutil.Creator
 	framerSvc  *framer.Service
@@ -53,40 +53,42 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node = testutil.NewNode(ctx)
 	db = node.DB
-	MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
-	statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
-	groups := channeltestutil.OpenGroups(ctx, node.DB)
-	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-		Channel: node.Channel,
-		TS:      node.Storage.TS,
-		Framer:  node.Framer,
-		DB:      db,
-		HostKey: node.Identity.HostKey,
-		Status:  statusSvc,
-		Group:   groups,
-	}))
-	calcSvc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
-		DB:      db,
-		Channel: channelSvc,
-		Framer:  node.Framer,
-	}))
-	creator = calctestutil.Creator{DB: db, Channel: channelSvc, Calculation: calcSvc}
-	channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
-		DB:          node.DB,
-		Calculation: calcSvc,
+	svcs := framertestutil.OpenServices(ctx, node)
+	groups = svcs.Group
+	channelSvc = svcs.Channel
+	MustOpen(project.OpenService(ctx, project.ServiceConfig{DB: db}))
+	creator = calctestutil.Creator{
+		DB:          db,
 		Channel:     channelSvc,
-		Status:      statusSvc,
-		Group:       groups,
-	}))
-	framerSvc = MustOpen(framer.OpenService(ctx, framer.ServiceConfig{
-		DB:           node.DB,
-		Framer:       node.Framer,
-		Channel:      channelSvc,
-		Calculation:  calcSvc,
-		ChannelGraph: channelGraph,
-	}))
+		Calculation: svcs.Calculation,
+	}
+	framerSvc = svcs.OpenFramer(ctx, node)
+
 	StartRun(framerSvc.Run)
 })
+
+// createFolder creates a channel folder with a unique name.
+func createFolder(ctx context.Context) group.Group {
+	GinkgoHelper()
+	g := group.Group{
+		Name:  "folder_" + uuid.New().String()[:8],
+		Scope: resource.TypeChannel,
+	}
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return groups.NewWriter(tx).Create(ctx, &g)
+	})).To(Succeed())
+	return g
+}
+
+// createIn creates a data channel named temp in folder.
+func createIn(ctx context.Context, folder group.Group) channel.Channel {
+	GinkgoHelper()
+	ch := channel.Channel{Name: "temp", DataType: telem.Float64T, Group: &folder.Key}
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return channelSvc.NewWriter(tx).Create(ctx, &ch)
+	})).To(Succeed())
+	return ch
+}
 
 // createData creates a data channel of dt with a unique name.
 func createData(ctx context.Context, dt telem.DataType) channel.Channel {
@@ -96,19 +98,6 @@ func createData(ctx context.Context, dt telem.DataType) channel.Channel {
 		return channelSvc.NewWriter(tx).Create(ctx, &ch)
 	})).To(Succeed())
 	return ch
-}
-
-// createIndex stores an index channel, as a v0.62 Core left it, that timed channels.
-func createIndex(ctx context.Context, channels ...*channel.Channel) channel.Channel {
-	GinkgoHelper()
-	idx := createData(ctx, telem.TimestampT)
-	idx.Name = "time_" + uuid.New().String()[:8]
-	idx.IsIndex, idx.LocalIndex = true, idx.LocalKey
-	for _, ch := range channels {
-		ch.LocalIndex = idx.LocalKey
-	}
-	store(ctx, append(channels, &idx)...)
-	return idx
 }
 
 // store stores the records of channels as they are.

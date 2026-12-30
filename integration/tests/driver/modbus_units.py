@@ -31,7 +31,7 @@ from tests.driver.task import (
 from x.telem import to_float
 
 DEMOTED = (
-    "Failed to read data: unit 3 timed out 3 times in a row, so its requests fail "
+    "Failed to read data: Unit 3 timed out 3 times in a row, so its requests fail "
     "for 10s"
 )
 
@@ -57,7 +57,8 @@ class ModbusUnits(SimulatorCase):
             [
                 self.units_sim.create_server(self.client, rack.key, unit_id=2),
                 self.units_sim.create_server(self.client, rack.key, unit_id=3),
-            ]
+            ],
+            rename_if_taken=True,
         )
         self.track_test_modbus_servers([unit_2.key, unit_3.key])
         self.units = {1: unit_1.key, 2: unit_2.key, 3: unit_3.key}
@@ -82,7 +83,7 @@ class ModbusUnits(SimulatorCase):
     ) -> sy.modbus.ReadTask:
         """Configure a task that reads holding registers of a unit."""
         task = sy.modbus.ReadTask(
-            name=f"{self.prefix} {unit}",
+            name=f"{self.prefix} {unit} from {addresses[0]}",
             device=self.units[unit],
             sample_rate=10 * sy.Rate.HZ,
             stream_rate=5 * sy.Rate.HZ,
@@ -155,7 +156,8 @@ class ModbusUnits(SimulatorCase):
         rejected = self.create_task(2, addresses=(50,))
         message = run_and_expect_rejection(self.client, rejected)
         expected = (
-            f"Failed to read data: {self.channel_name(2, 50)} (holding registers 50): "
+            f"Failed to read data: Channel {self.channel_name(2, 50)} "
+            "(holding registers 50): "
             "Illegal data address"
         )
         assert message == expected, f"Rejection should be {expected!r}, got {message!r}"

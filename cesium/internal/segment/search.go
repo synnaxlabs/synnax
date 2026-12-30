@@ -27,19 +27,19 @@ type Tail struct {
 	CRC    uint32
 }
 
-// Search finds which of candidates is the config of the version 1 segment file in r of
-// size bytes. It checks the full blocks in order until one passes for a candidate,
-// which must be the only one to pass that block. When none passes one, it checks the
-// unfinished last block at tail the same way, if tail is not nil. It returns that
-// config. When it finds no config, it returns why instead: the file holds no block to
-// check, no candidate passes, or two pass one block.
+// Search finds which of candidates is the config of the raw segment file in r of size
+// bytes, of RawVersion or KeyframeVersion. It checks the full blocks in order until one
+// passes for a candidate, which must be the only one to pass that block. When none
+// passes one, it checks the unfinished last block at tail the same way, if tail is not
+// nil. It returns that config. When it finds no config, it returns why instead: the
+// file holds no block to check, no candidate passes, or two pass one block.
 func Search(
 	r io.ReaderAt,
 	size int64,
 	candidates []Config,
 	tail *Tail,
 ) (cfg Config, reason string, err error) {
-	buf := make([]byte, BlockSize+variableTrailer)
+	buf := make([]byte, BlockSize+maxTrailer)
 	for k := int64(0); ; k++ {
 		passing, full, err := passingAt(r, size, buf, k, candidates)
 		switch {
@@ -91,10 +91,10 @@ func passingTail(
 ) (passing []Config, err error) {
 	start := tail.Length - tail.Length%BlockSize
 	b := buf[:tail.Length-start]
-	for _, variable := range []bool{false, true} {
+	for _, trailer := range [...]int64{fixedTrailer, variableTrailer, keyframeTrailer} {
 		var sum func(uint32) uint32
 		for _, c := range candidates {
-			if c.Variable != variable {
+			if c.trailer() != trailer {
 				continue
 			}
 			if c.StreamLength(size) < tail.Length {
@@ -127,13 +127,13 @@ func passingAt(
 	k int64,
 	candidates []Config,
 ) (passing []Config, full bool, err error) {
-	for _, variable := range []bool{false, true} {
+	for _, trailer := range [...]int64{fixedTrailer, variableTrailer, keyframeTrailer} {
 		var sum func(uint32) uint32
 		for _, c := range candidates {
-			if c.Variable != variable {
+			if c.trailer() != trailer {
 				continue
 			}
-			n := BlockSize + c.trailer()
+			n := BlockSize + trailer
 			start := k * n
 			if start+n > size {
 				break
@@ -160,8 +160,8 @@ func (c Config) trailerPasses(t []byte, off int64, sum func(uint32) uint32) bool
 	if !c.Variable {
 		return binary.LittleEndian.Uint32(t) == crc
 	}
-	body := variableTrailer - 4
-	return binary.LittleEndian.Uint32(t[8:]) == crc &&
+	body := len(t) - 4
+	return binary.LittleEndian.Uint32(t[c.crcOffset():]) == crc &&
 		binary.LittleEndian.Uint32(t[body:]) == c.place(off+BlockSize).Sum(t[:body])
 }
 

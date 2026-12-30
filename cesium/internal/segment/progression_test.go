@@ -59,7 +59,7 @@ func encode(
 	h := MustSucceed(MustSucceed(segment.NewBudget(4, 4, goExec)).Create(fs, "9.seg"))
 	DeferCleanup(func() { Expect(h.Close()).To(Succeed()) })
 	w := MustSucceed(segment.NewWriter(h, clockCfg))
-	e := segment.NewEncoder(w, limit)
+	e := segment.NewProgressionEncoder(w, limit)
 	b := stampBytes(stamps)
 	add := func() {
 		GinkgoHelper()
@@ -343,7 +343,7 @@ var _ = Describe("Progressions", func() {
 						Create(makeFS(), "9.seg"),
 				)
 				DeferCleanup(func() { Expect(h.Close()).To(Succeed()) })
-				e := segment.NewEncoder(
+				e := segment.NewProgressionEncoder(
 					MustSucceed(segment.NewWriter(h, clockCfg)),
 					math.MaxInt64,
 				)
@@ -450,9 +450,11 @@ var _ = Describe("Pad", func() {
 		w := MustSucceed(segment.NewWriter(h, cfg))
 		Expect(w.Write(pattern(100))).To(Succeed())
 		Expect(w.Pad()).To(Succeed())
-		Expect(w.Len()).To(BeEquivalentTo(segment.BlockSize))
+		padded, _ := w.Pending()
+		Expect(padded).To(BeEquivalentTo(segment.BlockSize))
 		Expect(w.Pad()).To(Succeed())
-		Expect(w.Len()).To(BeEquivalentTo(segment.BlockSize))
+		padded, _ = w.Pending()
+		Expect(padded).To(BeEquivalentTo(segment.BlockSize))
 		length, tail := w.Commit()
 		got := make([]byte, segment.BlockSize)
 		s := segment.Committed{Config: cfg, Length: int64(length), TailCRC: tail}

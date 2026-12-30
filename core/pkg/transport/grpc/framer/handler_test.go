@@ -30,12 +30,30 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
 	grpcframer "github.com/synnaxlabs/synnax/pkg/transport/grpc/framer"
+	"github.com/synnaxlabs/x/control"
+	controlpb "github.com/synnaxlabs/x/control/pb"
 	"github.com/synnaxlabs/x/telem"
 	telempb "github.com/synnaxlabs/x/telem/pb"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 	"google.golang.org/grpc"
+	"google.golang.org/protobuf/proto"
+)
+
+// selection names a unit in each of the ways that a reader can, and selectionPB is its
+// message.
+var (
+	selection = framer.UnitSelection{
+		Stored: true,
+		Texts:  map[channel.Key]string{3: "psi"},
+		Keys:   map[channel.Key]uint16{7: 2},
+	}
+	selectionPB = &grpcframer.UnitSelection{
+		Stored: true,
+		Texts:  map[uint32]string{3: "psi"},
+		Keys:   map[uint32]uint32{7: 2},
+	}
 )
 
 func createVirtualChannel(ctx context.Context, dt telem.DataType) channel.Keys {
@@ -352,6 +370,35 @@ var _ = Describe("gRPC Framer Transport", func() {
 			))
 		})
 
+		It("Should translate the control subject of an open command", func(
+			ctx SpecContext,
+		) {
+			keys := createVirtualChannel(ctx, telem.Int32T)
+			requests, _ := serve(transport.FrameWriter, 1)
+			exchange(
+				MustSucceed(client.Exec(ctx)),
+				0,
+				&grpcframer.WriterRequest{
+					Command: int32(framer.WriterCommandOpen),
+					Config: &grpcframer.WriterConfig{
+						Keys: keys.Uint32(),
+						ControlSubject: &controlpb.WriterSubject{
+							Name:   "rig",
+							Group:  3,
+							Source: &controlpb.Reference{Type: "task", Key: "1"},
+						},
+					},
+				},
+			)
+			var open framer.WriterRequest
+			Eventually(requests).Should(Receive(&open))
+			Expect(open.Config.ControlSubject).To(Equal(control.WriterSubject{
+				Name:   "rig",
+				Group:  3,
+				Source: &control.Reference{Type: "task", Key: "1"},
+			}))
+		})
+
 		It("Should translate the data types of an open command", func(
 			ctx SpecContext,
 		) {
@@ -398,6 +445,44 @@ var _ = Describe("gRPC Framer Transport", func() {
 			Entry("unauthorized", false),
 		)
 
+		It("Should say that a commit has unsaved writes", func(ctx SpecContext) {
+			serve(transport.FrameWriter, 1, framer.WriterResponse{
+				Command: framer.WriterCommandCommit,
+				Unsaved: true,
+			})
+			res := exchange(
+				MustSucceed(client.Exec(ctx)),
+				1,
+				&grpcframer.WriterRequest{
+					Command: int32(framer.WriterCommandCommit),
+				},
+			)[0]
+			Expect(res.Unsaved).To(BeTrue())
+		})
+
+		It("Should translate the units of an open command", func(ctx SpecContext) {
+			keys := createVirtualChannel(ctx, telem.Int32T)
+			requests, _ := serve(transport.FrameWriter, 1)
+			exchange(
+				MustSucceed(client.Exec(ctx)),
+				0,
+				&grpcframer.WriterRequest{
+					Command: int32(framer.WriterCommandOpen),
+					Config: &grpcframer.WriterConfig{
+						Keys:     keys.Uint32(),
+						Units:    map[uint32]string{uint32(keys[0]): "psi"},
+						UnitKeys: map[uint32]uint32{7: 2, 8: 65538},
+					},
+				},
+			)
+			var open framer.WriterRequest
+			Eventually(requests).Should(Receive(&open))
+			Expect(open.Config.Units).
+				To(Equal(map[channel.Key]string{keys[0]: "psi"}))
+			Expect(open.Config.UnitKeys).
+				To(Equal(map[channel.Key]uint16{7: 2, 8: telem.UnknownUnit}))
+		})
+
 		It("Should send the clocks of the open reply", func(ctx SpecContext) {
 			serve(transport.FrameWriter, 1, framer.WriterResponse{
 				Command: framer.WriterCommandOpen,
@@ -411,6 +496,21 @@ var _ = Describe("gRPC Framer Transport", func() {
 				},
 			)[0]
 			Expect(res.Clocks).To(Equal([]uint32{3, 7}))
+		})
+
+		It("Should send the subject key of the open reply", func(ctx SpecContext) {
+			serve(transport.FrameWriter, 1, framer.WriterResponse{
+				Command:    framer.WriterCommandOpen,
+				SubjectKey: "7f0c",
+			})
+			res := exchange(
+				MustSucceed(client.Exec(ctx)),
+				1,
+				&grpcframer.WriterRequest{
+					Command: int32(framer.WriterCommandOpen),
+				},
+			)[0]
+			Expect(res.SubjectKey).To(Equal("7f0c"))
 		})
 
 		It("Should send the late samples of a write", func(ctx SpecContext) {
@@ -507,6 +607,24 @@ var _ = Describe("gRPC Framer Transport", func() {
 			Expect(
 				SeriesAt(fr, 0),
 			).To(MatchSeriesData(telem.NewSeriesV[int32](1, 2, 3)))
+		})
+
+		It("Should translate the units of the request and of the ack", func(
+			ctx SpecContext,
+		) {
+			keys := createVirtualChannel(ctx, telem.Int32T)
+			requests, _ := serve(transport.FrameIterator, 1, framer.IteratorResponse{
+				Variant: framer.IteratorResponseVariantAck,
+				Ack:     true,
+				Units:   selection,
+			})
+			open := openRequest(keys)
+			open.Units = selectionPB
+			res := exchange(MustSucceed(client.Exec(ctx)), 1, open)[0]
+			var req framer.IteratorRequest
+			Eventually(requests).Should(Receive(&req))
+			Expect(req.Units).To(Equal(selection))
+			Expect(proto.Equal(res.Units, selectionPB)).To(BeTrue())
 		})
 
 		It("Should send an ack without a frame or a buffer", func(ctx SpecContext) {
@@ -805,6 +923,34 @@ var _ = Describe("gRPC Framer Transport", func() {
 			Expect(
 				SeriesAt(fr, 0),
 			).To(MatchSeriesData(telem.NewSeriesV[int64](7, 8, 9)))
+		})
+
+		It("Should translate the units of a request and of an ack", func(
+			ctx SpecContext,
+		) {
+			requests, _ := serve(transport.FrameStreamer, 1, framer.StreamerResponse{
+				Ack:   true,
+				Units: selection,
+			})
+			res := exchange(
+				MustSucceed(client.Exec(ctx)),
+				1,
+				&grpcframer.StreamerRequest{Units: selectionPB},
+			)[0]
+			var req framer.StreamerRequest
+			Eventually(requests).Should(Receive(&req))
+			Expect(req.Units).To(Equal(selection))
+			Expect(proto.Equal(res.Units, selectionPB)).To(BeTrue())
+		})
+
+		It("Should send no units when a response names none", func(ctx SpecContext) {
+			serve(transport.FrameStreamer, 1, framer.StreamerResponse{Ack: true})
+			res := exchange(
+				MustSucceed(client.Exec(ctx)),
+				1,
+				&grpcframer.StreamerRequest{},
+			)[0]
+			Expect(res.Units).To(BeNil())
 		})
 
 		It("Should receive a request for an ack", func(ctx SpecContext) {

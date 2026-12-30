@@ -46,9 +46,7 @@ var _ = Describe("Stored samples of an input", func() {
 			Name:     channeltestutil.UniqueChannelName(),
 			DataType: dataType,
 		}
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return channels.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, node.DB, channels, &ch)
 		return ch
 	}
 
@@ -67,7 +65,7 @@ var _ = Describe("Stored samples of an input", func() {
 			ControlSubject: control.Subject{Name: "stored_samples"},
 		}))
 		Expect(w.Write(frame.NewMulti(
-			channel.Keys{w.Clocks[ch.Key()], ch.Key()},
+			channel.Keys{w.Clocks()[ch.Key()], ch.Key()},
 			[]telem.Series{telem.NewSeries(stamps), samples},
 		))).To(BeTrue())
 		_, authorized := MustSucceed2(w.Commit())
@@ -108,13 +106,11 @@ var _ = Describe("Stored samples of an input", func() {
 		index := channel.Channel{
 			Name:     channeltestutil.UniqueChannelName(),
 			DataType: telem.TimestampT,
-			IsIndex:  true,
 		}
 		channeltestutil.Create(ctx, node.DB, channels, &index)
 		data := channel.Channel{
-			Name:       channeltestutil.UniqueChannelName(),
-			DataType:   telem.Float64T,
-			LocalIndex: index.LocalKey,
+			Name:     channeltestutil.UniqueChannelName(),
+			DataType: telem.Float64T,
 		}
 		channeltestutil.Create(ctx, node.DB, channels, &data)
 		keys := []cesium.ChannelKey{uint32(index.Key()), uint32(data.Key())}
@@ -254,9 +250,9 @@ var _ = Describe("Stored samples of an input", func() {
 				Start:          seconds(first, first)[0],
 				Sync:           new(true),
 				Authorities:    []control.Authority{auth},
-				ControlSubject: control.Subject{Name: name, Key: name},
+				ControlSubject: control.Subject{Name: name},
 			}))
-			clock := w.Clocks[data.Key()]
+			clock := w.Clocks()[data.Key()]
 			Expect(w.Write(frame.NewMulti(
 				channel.Keys{clock, data.Key()},
 				[]telem.Series{
@@ -604,9 +600,7 @@ var _ = Describe("Stored samples of an input", func() {
 			DataType: telem.Float64T,
 			Virtual:  true,
 		}
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return channels.NewWriter(tx).Create(ctx, &virtual)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, node.DB, channels, &virtual)
 		d, t := joined(MustSucceed(
 			calculation.SamplesBefore(ctx, node.Framer, virtual, telem.TimeStampMax, 1),
 		))

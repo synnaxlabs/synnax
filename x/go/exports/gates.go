@@ -19,18 +19,24 @@ import (
 	"github.com/synnaxlabs/x/errors"
 )
 
-// ReadGates reads the gated modules and usages of the JSON file at path, which holds
-// {"gated": [...]}. A key the file should not hold, such as a pending list, is an
-// error.
-func ReadGates(path string) ([]Gate, error) {
-	var file struct {
-		Gated []Gate `json:"gated"`
-	}
+// Gates is the content of the gates file.
+type Gates struct {
+	// Gated are the modules and usages whose findings Check returns beside a base.
+	Gated []Gate `json:"gated"`
+	// Kept are the identifiers whose caller is not Go code, such as the golangci-lint
+	// plugin build, so that caller never lands. Check drops them like pending entries.
+	Kept []Pending `json:"kept"`
+}
+
+// ReadGates reads the gates file at path, which holds {"gated": [...], "kept": [...]}.
+// A key the file should not hold, such as a pending list, is an error.
+func ReadGates(path string) (Gates, error) {
+	var gates Gates
 	dir, name := filepath.Split(path)
-	if err := decodeStrict(os.DirFS(filepath.Clean(dir)), name, &file); err != nil {
-		return nil, err
+	if err := decodeStrict(os.DirFS(filepath.Clean(dir)), name, &gates); err != nil {
+		return Gates{}, err
 	}
-	return file.Gated, nil
+	return gates, nil
 }
 
 // ReadPending reads the entries of every JSON file in dir. Each file holds a list of

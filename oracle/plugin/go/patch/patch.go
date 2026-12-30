@@ -32,6 +32,7 @@ import (
 	"github.com/synnaxlabs/oracle/plugin/go/internal/naming"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/typemap"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/versioning"
+	"github.com/synnaxlabs/oracle/plugin/go/keywords"
 	gotypes "github.com/synnaxlabs/oracle/plugin/go/types"
 	"github.com/synnaxlabs/oracle/plugin/output"
 	"github.com/synnaxlabs/oracle/plugin/resolver"
@@ -1145,16 +1146,17 @@ func typeParams(typ resolution.Type) string {
 	return "[" + strings.Join(names, ", ") + "]"
 }
 
-// receiver returns the initials of goName, with a "v" suffix when they would shadow a
-// name that a generated method uses.
+// receiver returns the initials of goName, with a "Val" suffix when they form a Go
+// keyword or builtin, and a "v" suffix when they would shadow a name that a generated
+// method uses.
 func receiver(goName string) string {
 	var initials []byte
 	for i, c := range goName {
 		if i == 0 || (c >= 'A' && c <= 'Z') {
-			initials = append(initials, byte((c|0x20)&0xff))
+			initials = append(initials, byte(c|0x20))
 		}
 	}
-	name := string(initials)
+	name := keywords.Escape(string(initials))
 	if reserved.Contains(name) {
 		return name + "v"
 	}

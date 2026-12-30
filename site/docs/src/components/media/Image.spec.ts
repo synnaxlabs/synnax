@@ -10,7 +10,7 @@
 // @vitest-environment node
 
 import { stubImageSize } from "@synnaxlabs/site-common/testutil/image";
-import { experimental_AstroContainer as AstroContainer } from "astro/container";
+import { experimental_AstroContainer } from "astro/container";
 import type { ComponentProps } from "astro/types";
 import type { Element, Root } from "hast";
 import { fromHtml } from "hast-util-from-html";
@@ -21,7 +21,7 @@ import Image from "@/components/media/Image.astro";
 import { IMAGES } from "@/util/images";
 
 const render = async (props: ComponentProps<typeof Image>): Promise<Root> => {
-  const container = await AstroContainer.create();
+  const container = await experimental_AstroContainer.create();
   return fromHtml(await container.renderToString(Image, { props }), { fragment: true });
 };
 

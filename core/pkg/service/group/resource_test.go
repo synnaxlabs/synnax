@@ -79,15 +79,6 @@ var _ = Describe("Resources", func() {
 	})
 })
 
-var _ = Describe("ResourceIDsFromGroups", func() {
-	It("Should map a slice of groups to resource IDs", func() {
-		a := group.Group{Key: uuid.New(), Name: "a"}
-		b := group.Group{Key: uuid.New(), Name: "b"}
-		Expect(group.ResourceIDsFromGroups([]group.Group{a, b})).
-			To(ConsistOf(a.ResourceID(), b.ResourceID()))
-	})
-})
-
 var _ = Describe("KeyFromResourceID", func() {
 	It("Should return the key of a group ID", func() {
 		key := uuid.New()

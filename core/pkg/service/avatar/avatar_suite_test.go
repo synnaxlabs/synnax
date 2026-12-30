@@ -109,5 +109,5 @@ func retrieve(
 func pictureOf(a avatar.Avatar) []byte {
 	GinkgoHelper()
 	uploaded, ok := a.Variant.(avatar.UploadedAvatar)
-	return MustBeOk(uploaded, ok).Image
+	return MustBeOK(uploaded, ok).Image
 }

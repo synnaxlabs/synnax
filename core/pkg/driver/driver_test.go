@@ -90,6 +90,18 @@ func notLoaded(err error) bool { return errors.Is(err, driver.ErrNotLoaded) }
 // coreAddress is the address the mock Driver connects to.
 var coreAddress = net.Address{Host: "localhost", Port: new(uint16(9090))}
 
+// binaryDir makes a directory for the binary of a Driver. At the end of the spec it
+// deletes the directory, and tries again while Windows still holds the binary.
+func binaryDir() string {
+	GinkgoHelper()
+	dir := MustSucceed(os.MkdirTemp("", "driver"))
+	DeferCleanup(func() {
+		Eventually(os.RemoveAll).WithArguments(dir).WithTimeout(10 * time.Second).
+			Should(Succeed())
+	})
+	return dir
+}
+
 // mockConfig returns a config that starts the mock Driver in new directories.
 func mockConfig(logger *alamos.Logger) driver.Config {
 	return driver.Config{
@@ -98,7 +110,7 @@ func mockConfig(logger *alamos.Logger) driver.Config {
 		Insecure:        new(true),
 		Address:         coreAddress,
 		ParentDirname:   GinkgoT().TempDir(),
-		BinaryDirname:   GinkgoT().TempDir(),
+		BinaryDirname:   binaryDir(),
 		Keys:            keys,
 		DB:              db,
 		License:         licenses,
@@ -165,8 +177,20 @@ func (r racingFS) Rename(oldPath, newPath string) error {
 var _ = Describe("Integrations", func() {
 	It("Should hold each integration that the Driver runs on some platform", func() {
 		Expect(driver.Integrations()).To(Equal([]string{
-			"arc", "can", "ethercat", "file", "http", "labjack", "modbus", "ni", "opc",
-			"serial", "tcp", "udp", "websocket",
+			"arc",
+			"can",
+			"ethercat",
+			"file",
+			"http",
+			"labjack",
+			"logix",
+			"modbus",
+			"ni",
+			"opc",
+			"serial",
+			"tcp",
+			"udp",
+			"websocket",
 		}))
 	})
 })
@@ -197,7 +221,7 @@ var _ = Describe("Open", func() {
 					License:         licenses,
 					RackKey:         rackKey,
 					ParentDirname:   GinkgoT().TempDir(),
-					BinaryDirname:   GinkgoT().TempDir(),
+					BinaryDirname:   binaryDir(),
 					StartTimeout:    100 * time.Millisecond,
 					StopTimeout:     500 * time.Millisecond,
 				})
@@ -268,7 +292,7 @@ var _ = Describe("Open", func() {
 					License:         licenses,
 					RackKey:         rackKey,
 					ParentDirname:   GinkgoT().TempDir(),
-					BinaryDirname:   GinkgoT().TempDir(),
+					BinaryDirname:   binaryDir(),
 					StartTimeout:    500 * time.Millisecond,
 					StopTimeout:     500 * time.Millisecond,
 				})
@@ -403,7 +427,7 @@ var _ = Describe("Open", func() {
 					License:         licenses,
 					RackKey:         rackKey,
 					ParentDirname:   GinkgoT().TempDir(),
-					BinaryDirname:   GinkgoT().TempDir(),
+					BinaryDirname:   binaryDir(),
 				}))
 				Expect(d.Close()).To(Succeed())
 				Expect(buffer.String()).To(ContainSubstring(
@@ -426,7 +450,7 @@ var _ = Describe("Open", func() {
 					License:             licenses,
 					RackKey:             rackKey,
 					ParentDirname:       GinkgoT().TempDir(),
-					BinaryDirname:       GinkgoT().TempDir(),
+					BinaryDirname:       binaryDir(),
 					RestartBaseInterval: -time.Second,
 				})).Error().To(MatchError(ContainSubstring("base_interval")))
 			},
@@ -448,7 +472,7 @@ var _ = Describe("Open", func() {
 					License:         licenses,
 					RackKey:         rackKey,
 					ParentDirname:   GinkgoT().TempDir(),
-					BinaryDirname:   GinkgoT().TempDir(),
+					BinaryDirname:   binaryDir(),
 					StartTimeout:    2 * time.Second,
 					StopTimeout:     500 * time.Millisecond,
 				})).Error().
@@ -462,7 +486,7 @@ var _ = Describe("Open", func() {
 			"Should fail to start when the binary cannot be extracted",
 			func(ctx SpecContext, opt fstestutil.FaultyFSOption) {
 				logger, _ := newTestLogger()
-				binDir := GinkgoT().TempDir()
+				binDir := binaryDir()
 				binFS := fstestutil.WrapFaultyFS(xfs.Default, opt)
 				Expect(driver.Open(ctx, mockConfig(logger), driver.Config{
 					BinaryDirname: binDir,
@@ -746,7 +770,7 @@ var _ = Describe("Open", func() {
 				GinkgoHelper()
 				Expect(openMockDriver(ctx, logger, driver.Config{
 					ParentDirname: GinkgoT().TempDir(),
-					BinaryDirname: GinkgoT().TempDir(),
+					BinaryDirname: binaryDir(),
 					KeyDirname:    keyDir,
 				}).Close()).To(Succeed())
 				return readSavedKey(keyDir)
@@ -817,15 +841,12 @@ var _ = Describe("Open", func() {
 		It(
 			"Should delete the new API key when it cannot save it",
 			func(ctx SpecContext) {
-				if runtime.GOOS == "windows" {
-					Skip("Windows reports another error for a write to a directory")
-				}
 				logger, _ := newTestLogger()
 				keyDir := GinkgoT().TempDir()
-				Expect(os.MkdirAll(keptState(keyDir)+".tmp", 0o700)).To(Succeed())
+				blockState(keyDir)
 				Expect(driver.Open(ctx, mockConfig(logger), driver.Config{
 					KeyDirname: keyDir,
-				})).Error().To(MatchError(ContainSubstring("is a directory")))
+				})).Error().To(MatchError(os.ErrExist))
 				Expect(embeddedKeys(ctx)).To(BeEmpty())
 			},
 		)
@@ -838,6 +859,8 @@ var _ = Describe("Open", func() {
 			keyDir := GinkgoT().TempDir()
 			cfg := driver.Config{KeyDirname: keyDir}
 			Expect(openMockDriver(ctx, logger, cfg).Close()).To(Succeed())
+			Expect(MustSucceed(os.Stat(keptState(keyDir))).Mode().Perm()).
+				To(Equal(os.FileMode(0o600)))
 			Expect(os.Chmod(keptState(keyDir), 0o640)).To(Succeed())
 			Expect(os.Chmod(filepath.Dir(keptState(keyDir)), 0o750)).To(Succeed())
 			Expect(openMockDriver(ctx, logger, cfg).Close()).To(Succeed())
@@ -879,7 +902,7 @@ var _ = Describe("Open", func() {
 		It("Should delete the API key it could not save", func(ctx SpecContext) {
 			logger, _ := newTestLogger()
 			keyDir := GinkgoT().TempDir()
-			Expect(os.MkdirAll(keptState(keyDir)+".tmp", 0o700)).To(Succeed())
+			blockState(keyDir)
 			before := embeddedKeys(ctx)
 			Expect(driver.Open(ctx, driver.Config{
 				Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
@@ -887,13 +910,13 @@ var _ = Describe("Open", func() {
 				Insecure:        new(true),
 				Address:         coreAddress,
 				ParentDirname:   GinkgoT().TempDir(),
-				BinaryDirname:   GinkgoT().TempDir(),
+				BinaryDirname:   binaryDir(),
 				KeyDirname:      keyDir,
 				Keys:            keys,
 				DB:              db,
 				License:         licenses,
 				RackKey:         rackKey,
-			})).Error().To(MatchError(syscall.EISDIR))
+			})).Error().To(MatchError(os.ErrExist))
 			for _, k := range embeddedKeys(ctx) {
 				Expect(before).To(ContainElement(k))
 			}
@@ -914,7 +937,7 @@ var _ = Describe("Open", func() {
 		) {
 			logger, _ := newTestLogger()
 			// Each open gets its own work directory, as each Core process does.
-			cfg := driver.Config{BinaryDirname: GinkgoT().TempDir()}
+			cfg := driver.Config{BinaryDirname: binaryDir()}
 			Expect(openMockDriver(ctx, logger, cfg).Close()).To(Succeed())
 			first := MustSucceed(os.Stat(extractedBinary(cfg.BinaryDirname)))
 			Expect(openMockDriver(ctx, logger, cfg).Close()).To(Succeed())
@@ -926,7 +949,7 @@ var _ = Describe("Open", func() {
 			ctx SpecContext,
 		) {
 			logger, _ := newTestLogger()
-			binDir := GinkgoT().TempDir()
+			binDir := binaryDir()
 			Expect(openMockDriver(ctx, logger, driver.Config{BinaryDirname: binDir}).
 				Close()).To(Succeed())
 			old := extractedBinary(binDir)
@@ -945,7 +968,7 @@ var _ = Describe("Open", func() {
 		It("Should remove old binaries and keep temp files", func(ctx SpecContext) {
 			logger, _ := newTestLogger()
 			// A '[' is pattern syntax to filepath.Glob.
-			binDir := filepath.Join(GinkgoT().TempDir(), "cache[")
+			binDir := filepath.Join(binaryDir(), "cache[")
 			Expect(os.Mkdir(binDir, 0o700)).To(Succeed())
 			stale := filepath.Join(binDir, oldBinaryName())
 			Expect(os.WriteFile(stale, []byte("old"), 0o700)).To(Succeed())
@@ -962,7 +985,7 @@ var _ = Describe("Open", func() {
 			"Should start when old binaries cannot be cleaned up",
 			func(ctx SpecContext, opt fstestutil.FaultyFSOption, message string) {
 				logger, buffer := newTestLogger()
-				binDir := GinkgoT().TempDir()
+				binDir := binaryDir()
 				stale := filepath.Join(binDir, oldBinaryName())
 				Expect(os.WriteFile(stale, []byte("old"), 0o700)).To(Succeed())
 				Expect(openMockDriver(ctx, logger, driver.Config{
@@ -988,7 +1011,7 @@ var _ = Describe("Open", func() {
 			ctx SpecContext,
 		) {
 			logger, _ := newTestLogger()
-			binDir := GinkgoT().TempDir()
+			binDir := binaryDir()
 			Expect(openMockDriver(ctx, logger, driver.Config{
 				BinaryDirname: binDir,
 				BinaryFS:      racingFS{FS: xfs.Default},
@@ -1071,6 +1094,14 @@ func writeStateKey(path, key string) {
 	conn := MustSucceed(json.Marshal(map[string]any{"api_key": key, "port": 9090}))
 	state := MustSucceed(json.Marshal(map[string]string{"conn_params": string(conn)}))
 	Expect(os.WriteFile(path, state, 0o600)).To(Succeed())
+}
+
+// blockState makes each write of the state file that the Driver keeps in keyDir fail,
+// with a folder that is not empty in the place of the new file.
+func blockState(keyDir string) {
+	GinkgoHelper()
+	Expect(os.MkdirAll(filepath.Join(keptState(keyDir)+".tmp", "full"), 0o700)).
+		To(Succeed())
 }
 
 // keptState returns the state file that the Driver keeps in keyDir.
@@ -1244,7 +1275,7 @@ var _ = Describe("restart", func() {
 			License:         licenses,
 			RackKey:         rackKey,
 			ParentDirname:   GinkgoT().TempDir(),
-			BinaryDirname:   GinkgoT().TempDir(),
+			BinaryDirname:   binaryDir(),
 			// The Driver never starts, so Open returns as soon as the policy gives up.
 			// StartTimeout only has to outlast three subprocess launches on a loaded
 			// machine; it is never actually waited out.
@@ -1313,7 +1344,7 @@ var _ = Describe("restart", func() {
 		Expect(os.Setenv("MOCK_EXIT_AFTER_MS", "100")).To(Succeed())
 		defer func() { Expect(os.Unsetenv("MOCK_EXIT_AFTER_MS")).To(Succeed()) }()
 		logger, buffer := newTestLogger()
-		binDir := GinkgoT().TempDir()
+		binDir := binaryDir()
 		d := openMockDriver(ctx, logger, driver.Config{
 			BinaryDirname:       binDir,
 			StartTimeout:        5 * time.Second,

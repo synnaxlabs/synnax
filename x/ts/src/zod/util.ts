@@ -12,6 +12,7 @@ import { type $ZodType, type $ZodTypeDef, getDiscriminatedOption } from "zod/v4/
 
 import { deep } from "@/deep";
 import { narrow } from "@/narrow";
+import { record } from "@/record";
 
 /** Options for {@link getFieldSchema}. */
 export interface GetFieldSchemaOptions<
@@ -82,9 +83,8 @@ export interface Discriminator {
 /** Reads one path part off a document. A list entry is found by key, then by index. */
 const child = (values: unknown, part: string): unknown => {
   if (Array.isArray(values)) {
-    const entry = values.find((e: unknown) => narrow.isObject(e) && e.key === part);
-    if (entry != null) return entry;
-    const i = deep.getIndex(part);
+    const keyed = record.indexOfKey(values, part);
+    const i = keyed >= 0 ? keyed : deep.getIndex(part);
     return i == null ? undefined : values[i];
   }
   return narrow.isObject(values) ? values[part] : undefined;

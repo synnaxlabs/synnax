@@ -35,6 +35,7 @@ const std::vector<std::pair<x::errors::Error, Kind>> KINDS = {
     {freighter::ERR_EOF, Kind::TRANSIENT},
     {LICENSE_MISSING, Kind::TRANSIENT},
     {LICENSE_EXPIRED, Kind::TRANSIENT},
+    {DISK_FULL, Kind::TRANSIENT},
     {IN_PROGRESS, Kind::TRANSIENT},
     {auth::ERR_INVALID_TOKEN, Kind::TRANSIENT},
     {auth::ERR_EXPIRED_TOKEN, Kind::TRANSIENT},

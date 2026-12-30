@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { installation } from "@synnaxlabs/client";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
@@ -61,6 +62,8 @@ const openConnect = async (
   await waitFor(() => expect(connectNameInput()).toBeTruthy());
   return handle;
 };
+
+const CA = "a1".repeat(32);
 
 // Picks a value of the Security select, which shows shown.
 const pickSecurity = async (shown: string, value: string): Promise<void> => {
@@ -344,6 +347,56 @@ describe("useConnectModal", () => {
           cnsa2: true,
         }),
       );
+    });
+
+    it("should keep the accepted certificate of a Core that moves", async () => {
+      const alpha = createCore("Alpha", { insecure: false, ca: CA });
+      const { store } = await openConnect(
+        [{ coreKey: alpha.key }],
+        createCoreState([alpha], alpha.key),
+      );
+      expect(screen.getByText(installation.certificateCode(CA))).toBeTruthy();
+      fireEvent.change(connectHostInput(), { target: { value: "moved.lan" } });
+      fireEvent.click(findButton("Save"));
+      await waitFor(() =>
+        expect(Session.Core.selectState(store.getState(), alpha.key)).toMatchObject({
+          host: "moved.lan",
+          ca: CA,
+        }),
+      );
+    });
+
+    it("should forget the accepted certificate only on a save", async () => {
+      const alpha = createCore("Alpha", { insecure: false, ca: CA });
+      const { store } = await openConnect(
+        [{ coreKey: alpha.key }],
+        createCoreState([alpha], alpha.key),
+      );
+      fireEvent.click(findButton("Forget"));
+      await waitFor(() =>
+        expect(screen.queryByText(installation.certificateCode(CA))).toBeNull(),
+      );
+      const saved = (): Session.Core.Core | undefined =>
+        Session.Core.selectState(store.getState(), alpha.key);
+      expect(saved()?.ca).toBe(CA);
+      fireEvent.click(findButton("Save"));
+      await waitFor(() => expect(saved()?.ca).toBeUndefined());
+    });
+
+    it("should drop the accepted certificate of a Core set to no TLS", async () => {
+      const alpha = createCore("Alpha", { insecure: false, ca: CA });
+      const { store } = await openConnect(
+        [{ coreKey: alpha.key }],
+        createCoreState([alpha], alpha.key),
+      );
+      await pickSecurity("TLS", "None");
+      expect(screen.queryByText(installation.certificateCode(CA))).toBeNull();
+      fireEvent.click(findButton("Save"));
+      await waitFor(() => {
+        const saved = Session.Core.selectState(store.getState(), alpha.key);
+        expect(saved?.insecure).toBe(true);
+        expect(saved?.ca).toBeUndefined();
+      });
     });
 
     it("should save the Security that the user picks for an edited Core", async () => {

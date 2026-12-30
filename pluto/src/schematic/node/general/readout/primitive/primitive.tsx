@@ -9,10 +9,10 @@
 
 import "@/schematic/node/general/readout/readout.css";
 
-import { Component } from "@synnaxlabs/lyra/component";
 import { Text } from "@synnaxlabs/lyra/text";
-import type { theme } from "@synnaxlabs/lyra/theme";
-import { color, type location, text } from "@synnaxlabs/x";
+import { theme } from "@synnaxlabs/lyra/theme";
+import { Theming } from "@synnaxlabs/lyra/theming";
+import { color, type location } from "@synnaxlabs/x";
 import type {
   ComponentPropsWithRef,
   CSSProperties,
@@ -24,33 +24,19 @@ import type {
 import { CSS } from "@/css";
 import { Handle } from "@/schematic/node/common/handle";
 import { Primitive } from "@/schematic/node/common/primitive";
-import { size } from "@/schematic/node/common/size";
+import { Text as PText } from "@/text";
+import type { text } from "@/text/aether";
+import { value } from "@/vis/value/aether";
 
 const FILL = CSS.variable("readout-fill");
 const STATE = CSS.variable("readout-state");
 const STRIP_HEIGHT = CSS.variable("readout-strip-height");
-
-const heightOf = (level: text.Level): number => Component.HEIGHTS[size.BY_LEVEL[level]];
 
 /** The width of the border of a readout. */
 const BORDER = 1;
 
 /** The width inside the border of a readout whose content sets none. */
 export const DEFAULT_WIDTH = 70;
-
-/** PLACEHOLDER shows in a readout while it has no data. */
-export const PLACEHOLDER = "--";
-
-export interface PlaceholderProps {
-  level: text.Level;
-}
-
-/** Placeholder is the {@link PLACEHOLDER} of a readout that shows on the page. */
-export const Placeholder = ({ level }: PlaceholderProps): ReactElement => (
-  <Text.Text level={level} variant="numeric" color={9}>
-    {PLACEHOLDER}
-  </Text.Text>
-);
 
 interface StateStripProps {
   /** The color of the state. A state with no color leaves the strip empty. */
@@ -67,7 +53,8 @@ export const contentRadius = (t: theme.Theme): number =>
   Math.round(t.sizes.border.radius.tiny * t.sizes.base) - BORDER;
 
 export interface BoxProps extends Omit<ComponentPropsWithRef<"div">, "color"> {
-  level: text.Level;
+  /** How the content draws, which sets the height of the box. */
+  look: text.Look;
   /** The width of the content, which leaves out the border and the units. */
   width?: number;
   /** The least width inside the border, for the content and its units. */
@@ -96,7 +83,7 @@ export interface BoxProps extends Omit<ComponentPropsWithRef<"div">, "color"> {
 export const Box = ({
   className,
   style,
-  level,
+  look,
   width,
   minWidth,
   names,
@@ -110,9 +97,11 @@ export const Box = ({
   children,
   ...rest
 }: BoxProps): ReactElement => {
+  const t = Theming.use();
   const symbolColor = color.rgbaString(strokeColor);
-  const unitsLevel = text.downLevel(level);
-  const height = heightOf(level);
+  const height = value.boxHeight(look.size);
+  const nameProps = PText.usePageProps(look);
+  const unitsProps = PText.usePageProps(value.unitsLook(look.size));
   const readingStyle: CSSProperties = { [FILL]: color.hex(fillColor), minWidth };
   const contentStyle: CSSProperties = {
     minWidth: width,
@@ -151,7 +140,7 @@ export const Box = ({
           {children}
           {names != null && (
             <Text.Text
-              level={level}
+              {...nameProps}
               variant="numeric"
               className={CSS.BE("readout", "names")}
               data-names={names.join("\n")}
@@ -161,7 +150,11 @@ export const Box = ({
         </div>
         {units.length > 0 && (
           <div className={CSS.BE("readout", "units")}>
-            <Text.Text level={unitsLevel} weight={400} color={9}>
+            <Text.Text
+              {...unitsProps}
+              // A drag preview has no theme, so units on no fill take a page color.
+              color={fillColor == null ? 9 : theme.mutedTextOn(t, fillColor)}
+            >
               {units}
             </Text.Text>
           </div>

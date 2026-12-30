@@ -22,4 +22,20 @@ var _ = Describe("Size", func() {
 			Expect(s.Gigabytes()).To(Equal(1.001001042))
 		})
 	})
+
+	DescribeTable("String", func(s v0.Size, expected string) {
+		Expect(s.String()).To(Equal(expected))
+	},
+		Entry("nothing", v0.Size(0), "0 B"),
+		Entry("bytes", 999*v0.Byte, "999 B"),
+		Entry("a whole unit", v0.Kilobyte, "1 KB"),
+		Entry("one decimal", 1540*v0.Kilobyte, "1.5 MB"),
+		Entry("three digits, with no decimal", 268_400*v0.Megabyte, "268 GB"),
+		Entry("a value just below three digits", 99_949*v0.Kilobyte, "99.9 MB"),
+		Entry("a value that rounds to three digits", 99_950*v0.Kilobyte, "100 MB"),
+		Entry("a value just below the next unit", 999_499*v0.Byte, "999 KB"),
+		Entry("a value that rounds to the next unit", 999_500*v0.Byte, "1 MB"),
+		Entry("the largest unit", 2500*v0.Terabyte, "2500 TB"),
+		Entry("a negative size", -1540*v0.Kilobyte, "-1.5 MB"),
+	)
 })

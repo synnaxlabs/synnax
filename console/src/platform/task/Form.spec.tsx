@@ -18,6 +18,7 @@ import { deep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
+  cleanup,
   fireEvent,
   getConfig,
   screen,
@@ -40,14 +41,15 @@ import {
   reportTaskRunning,
 } from "@/platform/task/testutil";
 import { Session } from "@/session";
-import { findIconButton, getLabeledInput } from "@/testutil";
+import { findIconButton, getLabeledInput, selectTestProject } from "@/testutil";
 
 const path = deep.path<Task.Values<typeof schemas>>();
 
 const schemas = {
-  type: z.literal("opc_read"),
+  type: z.enum(["opc_read", "http_read"]),
   config: z.object({
     device: z.string().optional(),
+    dataSavingDisabled: z.boolean().optional(),
     channels: z.array(z.object({ key: z.string(), disabled: z.boolean() })).default([]),
   }),
   statusData: z.object({ running: z.boolean() }).nullish(),
@@ -71,7 +73,8 @@ DeviceField.displayName = "DeviceField";
 
 interface MakeRendererParams {
   showControls?: boolean;
-  onConfigure?: Task.OnConfigure<(typeof schemas)["config"]>;
+  /** Null for a form whose channels the Core makes. */
+  onConfigure?: Task.OnConfigure<(typeof schemas)["config"]> | null;
   Form?: FC;
   deployConfigZ?: z.ZodType;
 }
@@ -81,6 +84,17 @@ const INITIAL_VALUES = {
   type: "opc_read",
   config: { channels: [] },
 };
+
+/** @returns values that deploy: a task on a server, with no endpoint. */
+const deployableOn = (device: string) => ({
+  ...INITIAL_VALUES,
+  type: "http_read",
+  config: { channels: [], device },
+});
+
+const HTTP_SERVER = uuid.create();
+
+const DEPLOYABLE_VALUES = deployableOn(HTTP_SERVER);
 
 const createRenderer = ({
   showControls = true,
@@ -93,20 +107,20 @@ const createRenderer = ({
     schemas,
     deployConfigZ,
     type: "opc_read",
-    onConfigure,
+    onConfigure: onConfigure ?? undefined,
     showControls,
   });
 
 const createTask = async (client: Synnax) =>
   await client.tasks.create({
-    name: "New Test Task",
+    name: uniqueName("New Test Task"),
     type: "opc_read",
     config: { channels: [] },
   });
 
 const findNameInput = (): HTMLInputElement => {
   const input = document.body.querySelector<HTMLInputElement>(
-    "input[value='New Test Task']",
+    "input[value^='New Test Task']",
   );
   if (input == null) throw new Error("name input not found");
   return input;
@@ -140,12 +154,31 @@ const createServers = async (client: Synnax, rack: rack.Key, keys: string[]) =>
     })),
   );
 
+/**
+ * Creates an HTTP server on a new rack. The Core puts a task on the rack of its server.
+ * @returns the rack, and the values of a task that deploys.
+ */
+const createHTTPServer = async (client: Synnax, key: string = uuid.create()) => {
+  const rack = await client.racks.create({
+    name: uniqueName("rack"),
+    integrations: ["http"],
+  });
+  await client.http.servers.create({
+    key,
+    rack: rack.key,
+    name: uniqueName("server"),
+    address: { host: "http.example.com" },
+  });
+  return { rack, values: deployableOn(key) };
+};
+
 describe("wrapForm", () => {
   // The Core refuses a config that names a device it does not hold.
   beforeAll(async () => {
     const client = createTestClient();
     const rack = await client.racks.create({ name: uniqueName("rack") });
     await createServers(client, rack.key, Object.values(DEVICES));
+    await createHTTPServer(client, HTTP_SERVER);
   });
 
   it("should produce a renderer whose displayName references the child form", () => {
@@ -188,10 +221,11 @@ describe("wrapForm", () => {
     const Renderer = createRenderer();
     await renderTaskFormTab(Renderer, { client, taskKey: tsk.key });
     const input = await waitFor(findNameInput);
-    await act(async () => commitFieldInput(input, "Renamed Test Task"));
+    const name = uniqueName("Renamed Test Task");
+    await act(async () => commitFieldInput(input, name));
     await waitFor(async () => {
       const updated = await client.tasks.retrieve({ key: tsk.key });
-      expect(updated.name).toBe("Renamed Test Task");
+      expect(updated.name).toBe(name);
     });
     expect(screen.queryByText(/updating task|updated task/iu)).toBeNull();
     expect(
@@ -218,13 +252,14 @@ describe("wrapForm", () => {
       taskKey: tsk.key,
     });
     const input = await waitFor(findNameInput);
-    await act(async () => commitFieldInput(input, "Renamed Test Task"));
+    const name = uniqueName("Renamed Test Task");
+    await act(async () => commitFieldInput(input, name));
     await waitFor(() => expect(flush).toHaveBeenCalled());
     // The form's client caches the edit before it sends, so another client reads.
     const stored = async () => (await createTestClient().tasks.retrieve(tsk.key)).name;
     expect(await stored()).toBe(tsk.name);
     gate.resolve();
-    await waitFor(async () => expect(await stored()).toBe("Renamed Test Task"));
+    await waitFor(async () => expect(await stored()).toBe(name));
   });
 
   describe("rack", () => {
@@ -269,7 +304,9 @@ describe("wrapForm", () => {
 
     it("should block deploy and surface field errors for an invalid config", async () => {
       const client = createTestClient();
-      const draft = await client.tasks.create(INITIAL_VALUES);
+      const draft = await client.tasks.create(INITIAL_VALUES, undefined, {
+        renameIfTaken: true,
+      });
       let configured = false;
       const Renderer = createRenderer({
         Form: DeviceStatusProbe,
@@ -292,7 +329,9 @@ describe("wrapForm", () => {
 
     it("should show an error that no field shows in a toast", async () => {
       const client = createTestClient();
-      const draft = await client.tasks.create(INITIAL_VALUES);
+      const draft = await client.tasks.create(INITIAL_VALUES, undefined, {
+        renameIfTaken: true,
+      });
       const statuses: Status.NotificationSpec[] = [];
       const { container } = await renderTaskFormTab(
         createRenderer({ deployConfigZ: requiredDeviceZ }),
@@ -318,7 +357,9 @@ describe("wrapForm", () => {
 
     it("should leave an error to the field that shows it", async () => {
       const client = createTestClient();
-      const draft = await client.tasks.create(INITIAL_VALUES);
+      const draft = await client.tasks.create(INITIAL_VALUES, undefined, {
+        renameIfTaken: true,
+      });
       const statuses: Status.NotificationSpec[] = [];
       const { container } = await renderTaskFormTab(
         createRenderer({ Form: DeviceField, deployConfigZ: requiredDeviceZ }),
@@ -352,10 +393,14 @@ describe("wrapForm", () => {
       };
       ChannelStatusProbe.displayName = "ChannelStatusProbe";
       const client = createTestClient();
-      const draft = await client.tasks.create({
-        ...INITIAL_VALUES,
-        config: { device: DEVICES.dev, channels: [{ key: "ch1", disabled: false }] },
-      });
+      const draft = await client.tasks.create(
+        {
+          ...INITIAL_VALUES,
+          config: { device: DEVICES.dev, channels: [{ key: "ch1", disabled: false }] },
+        },
+        undefined,
+        { renameIfTaken: true },
+      );
       const Renderer = createRenderer({
         Form: ChannelStatusProbe,
         deployConfigZ: schemas.config.extend({
@@ -374,7 +419,9 @@ describe("wrapForm", () => {
 
     it("should block deploy on an error from a check the form runs", async () => {
       const client = createTestClient();
-      const draft = await client.tasks.create(INITIAL_VALUES);
+      const draft = await client.tasks.create(INITIAL_VALUES, undefined, {
+        renameIfTaken: true,
+      });
       let configured = false;
       const Renderer = createRenderer({
         Form: PortCheckProbe,
@@ -397,7 +444,9 @@ describe("wrapForm", () => {
 
     it("should not show a deploy error before the first deploy", async () => {
       const client = createTestClient();
-      const draft = await client.tasks.create(INITIAL_VALUES);
+      const draft = await client.tasks.create(INITIAL_VALUES, undefined, {
+        renameIfTaken: true,
+      });
       const Renderer = createRenderer({
         Form: DeviceStatusProbe,
         deployConfigZ: requiredDeviceZ,
@@ -408,7 +457,9 @@ describe("wrapForm", () => {
 
     it("should clear a deploy error once an edit fixes it", async () => {
       const client = createTestClient();
-      const draft = await client.tasks.create(INITIAL_VALUES);
+      const draft = await client.tasks.create(INITIAL_VALUES, undefined, {
+        renameIfTaken: true,
+      });
       const Renderer = createRenderer({
         Form: DeviceStatusProbe,
         deployConfigZ: requiredDeviceZ,
@@ -425,7 +476,9 @@ describe("wrapForm", () => {
 
     it("should deploy when the only issues are warnings", async () => {
       const client = createTestClient();
-      const draft = await client.tasks.create(INITIAL_VALUES);
+      const draft = await client.tasks.create(INITIAL_VALUES, undefined, {
+        renameIfTaken: true,
+      });
       let configured = false;
       const Renderer = createRenderer({
         deployConfigZ: schemas.config.check(({ value, issues }) => {
@@ -450,9 +503,30 @@ describe("wrapForm", () => {
       await waitFor(() => expect(configured).toBe(true));
     });
 
+    it("should configure with the project that is open at the deploy", async () => {
+      const client = createTestClient();
+      const draft = await client.tasks.create(INITIAL_VALUES, undefined, {
+        renameIfTaken: true,
+      });
+      const onConfigure = vi.fn<Task.OnConfigure<(typeof schemas)["config"]>>(
+        async (_client, config) => [config, 0],
+      );
+      const Renderer = createRenderer({ deployConfigZ: z.unknown(), onConfigure });
+      const { container, store } = await renderTaskFormTab(Renderer, {
+        client,
+        taskKey: draft.key,
+      });
+      const openProject = await act(async () => await selectTestProject(store, client));
+      await clickDeploy(container);
+      await waitFor(() => expect(onConfigure).toHaveBeenCalledOnce());
+      expect(onConfigure.mock.calls[0][4]).toEqual(openProject);
+    });
+
     it("should flush a nested form before it configures", async () => {
       const client = createTestClient();
-      const draft = await client.tasks.create(INITIAL_VALUES);
+      const draft = await client.tasks.create(INITIAL_VALUES, undefined, {
+        renameIfTaken: true,
+      });
       const order: string[] = [];
       const NestedForm: FC = () => {
         Task.useFlushFirst(async () => {
@@ -480,7 +554,9 @@ describe("wrapForm", () => {
 
     it("should not deploy while a nested form holds an unsent edit", async () => {
       const client = createTestClient();
-      const draft = await client.tasks.create(INITIAL_VALUES);
+      const draft = await client.tasks.create(INITIAL_VALUES, undefined, {
+        renameIfTaken: true,
+      });
       const flush = vi.fn(async () => false);
       const NestedForm: FC = () => {
         Task.useFlushFirst(flush);
@@ -506,7 +582,9 @@ describe("wrapForm", () => {
 
     it("should not deploy while a field holds a value that fails its schema", async () => {
       const client = createTestClient();
-      const draft = await client.tasks.create(INITIAL_VALUES);
+      const draft = await client.tasks.create(INITIAL_VALUES, undefined, {
+        renameIfTaken: true,
+      });
       const DeviceForm: FC = () => {
         const { set } = PForm.useContext();
         return (
@@ -543,7 +621,9 @@ describe("wrapForm", () => {
 
     it("should keep a deploy error after an edit to another field", async () => {
       const client = createTestClient();
-      const draft = await client.tasks.create(INITIAL_VALUES);
+      const draft = await client.tasks.create(INITIAL_VALUES, undefined, {
+        renameIfTaken: true,
+      });
       const Renderer = createRenderer({
         Form: DeviceStatusProbe,
         deployConfigZ: requiredDeviceZ,
@@ -556,18 +636,20 @@ describe("wrapForm", () => {
       await waitFor(() =>
         expect(screen.getByText("device-status:Device is required")).toBeTruthy(),
       );
-      const input = findNameInput();
-      await act(async () => commitFieldInput(input, "Renamed Test Task"));
+      const name = uniqueName("Renamed Test Task");
+      await act(async () => commitFieldInput(findNameInput(), name));
       await waitFor(async () => {
         const updated = await client.tasks.retrieve({ key: draft.key });
-        expect(updated.name).toBe("Renamed Test Task");
+        expect(updated.name).toBe(name);
       });
       expect(screen.getByText("device-status:Device is required")).toBeTruthy();
     });
 
     it("should keep a deploy warning after the task deploys", async () => {
       const client = createTestClient();
-      const draft = await client.tasks.create(INITIAL_VALUES);
+      const draft = await client.tasks.create(DEPLOYABLE_VALUES, undefined, {
+        renameIfTaken: true,
+      });
       const Renderer = createRenderer({
         Form: DeviceStatusProbe,
         deployConfigZ: schemas.config.check(({ value, issues }) => {
@@ -597,7 +679,14 @@ describe("wrapForm", () => {
 
     it("should clear a fixed deploy error on the next deploy", async () => {
       const client = createTestClient();
-      const draft = await client.tasks.create(INITIAL_VALUES);
+      const draft = await client.tasks.create(
+        {
+          ...INITIAL_VALUES,
+          config: { ...INITIAL_VALUES.config, device: DEVICES.valid },
+        },
+        undefined,
+        { renameIfTaken: true },
+      );
       let offline = true;
       let configured = false;
       const Renderer = createRenderer({
@@ -635,7 +724,9 @@ describe("wrapForm", () => {
     it("should persist the configured rack and issue a pinned start", async () => {
       const client = createTestClient();
       const rack = await client.racks.create({ name: uniqueName("rack") });
-      const draft = await client.tasks.create(INITIAL_VALUES);
+      const draft = await client.tasks.create(DEPLOYABLE_VALUES, undefined, {
+        renameIfTaken: true,
+      });
       const Renderer = createRenderer({
         onConfigure: async (_client, config) => [config, rack.key],
       });
@@ -651,7 +742,7 @@ describe("wrapForm", () => {
         expect(cmd.pinned).toBe(true);
         const updated = await createTestClient().tasks.retrieve({ key: draft.key });
         expect(cmd.configHash).toBe(updated.configHash);
-        expect(updated.name).toBe("New Test Task");
+        expect(updated.name).toBe(draft.name);
         expect(updated.rack).toBe(rack.key);
       } finally {
         streamer.close();
@@ -660,7 +751,9 @@ describe("wrapForm", () => {
 
     it("should write the config fields that onConfigure fills", async () => {
       const client = createTestClient();
-      const draft = await client.tasks.create(INITIAL_VALUES);
+      const draft = await client.tasks.create(INITIAL_VALUES, undefined, {
+        renameIfTaken: true,
+      });
       const Renderer = createRenderer({
         onConfigure: async (_client, config) => [
           { ...config, device: DEVICES.filled },
@@ -685,7 +778,9 @@ describe("wrapForm", () => {
 
     it("should keep a field another client edits while onConfigure runs", async () => {
       const client = createTestClient();
-      const draft = await client.tasks.create(INITIAL_VALUES);
+      const draft = await client.tasks.create(INITIAL_VALUES, undefined, {
+        renameIfTaken: true,
+      });
       const other = createTestClient();
       await other.tasks.retrieve({ key: draft.key });
       // A wait in onConfigure can overlap the act of the deploy click and leave the act
@@ -724,7 +819,9 @@ describe("wrapForm", () => {
 
     it("should report the type of the task it started", async () => {
       const client = createTestClient();
-      const draft = await client.tasks.create(INITIAL_VALUES);
+      const draft = await client.tasks.create(DEPLOYABLE_VALUES, undefined, {
+        renameIfTaken: true,
+      });
       const analytics = createTestSink();
       const { container } = await renderTaskFormTab(createRenderer(), {
         client,
@@ -743,10 +840,14 @@ describe("wrapForm", () => {
       const client = createTestClient();
       const operator = await createTestClientWithRole(client, "Operator");
       const rack = await client.racks.create({ name: uniqueName("rack") });
-      const deployed = await client.tasks.create({
-        ...INITIAL_VALUES,
-        rack: rack.key,
-      });
+      const deployed = await client.tasks.create(
+        {
+          ...INITIAL_VALUES,
+          rack: rack.key,
+        },
+        undefined,
+        { renameIfTaken: true },
+      );
       const onConfigure = vi.fn<Task.OnConfigure<(typeof schemas)["config"]>>(
         async (_client, config) => [config, 0],
       );
@@ -774,8 +875,12 @@ describe("wrapForm", () => {
         vi.useRealTimers();
       });
       const client = createTestClient();
-      const running = await client.racks.create({ name: uniqueName("rack") });
-      const draft = await client.tasks.create({ ...INITIAL_VALUES, rack: running.key });
+      const { rack: running, values } = await createHTTPServer(client);
+      const draft = await client.tasks.create(
+        { ...values, rack: running.key },
+        undefined,
+        { renameIfTaken: true },
+      );
       // The rack reports a running Driver, so the client waits for a reply.
       const beat = async () =>
         await client.statuses.set({
@@ -810,10 +915,10 @@ describe("wrapForm", () => {
       // clock with each check, so no wait depends on how fast a busy runner ticks.
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       await act(async () => fireEvent.click(start));
-      await sent;
       await vi.waitFor(() => screen.getByText("Sending start command"), {
         timeout: getConfig().asyncUtilTimeout,
       });
+      await sent;
       await act(
         async () =>
           await vi.advanceTimersByTimeAsync(TimeSpan.seconds(10).milliseconds),
@@ -826,9 +931,45 @@ describe("wrapForm", () => {
       expect((await awaitCommand(streamer, draft.key)).type).toBe("start");
     });
 
+    it("should deploy again after the Driver failed to configure the task", async () => {
+      const client = createTestClient();
+      const rack = await client.racks.create({ name: uniqueName("rack") });
+      const draft = await client.tasks.create(
+        { ...DEPLOYABLE_VALUES, rack: rack.key },
+        undefined,
+        { renameIfTaken: true },
+      );
+      const onConfigure = vi.fn<Task.OnConfigure<(typeof schemas)["config"]>>(
+        async (_client, config) => [config, rack.key],
+      );
+      const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
+      onTestFinished(() => streamer.close());
+      const { container } = await renderTaskFormTab(createRenderer({ onConfigure }), {
+        client,
+        taskKey: draft.key,
+      });
+      await clickDeploy(container);
+      const { key: cmd } = await awaitCommand(streamer, draft.key);
+      await client.statuses.set(
+        createTaskStatus({
+          owner: task.resourceID(draft.key),
+          variant: "error",
+          message: "Failed to configure task",
+          details: { cmd, rack: rack.key },
+        }),
+      );
+      await screen.findByText("Failed to configure task");
+      await screen.findByRole("button", { name: "Deploy and start" });
+      await clickDeploy(container);
+      expect((await awaitCommand(streamer, draft.key)).type).toBe("start");
+      expect(onConfigure).toHaveBeenCalledTimes(2);
+    });
+
     it("should start a task whose status fails its status data schema", async () => {
       const client = createTestClient();
-      const draft = await client.tasks.create(INITIAL_VALUES);
+      const draft = await client.tasks.create(DEPLOYABLE_VALUES, undefined, {
+        renameIfTaken: true,
+      });
       const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
       try {
         const { container } = await renderTaskFormTab(createRenderer(), {
@@ -853,7 +994,9 @@ describe("wrapForm", () => {
 
     it("should not start a redeploy that a stop cancels while it configures", async () => {
       const client = createTestClient();
-      const draft = await client.tasks.create(INITIAL_VALUES);
+      const draft = await client.tasks.create(INITIAL_VALUES, undefined, {
+        renameIfTaken: true,
+      });
       const { promise: released, resolve: release } = Promise.withResolvers<void>();
       const Renderer = createRenderer({
         onConfigure: async (_client, config) => {
@@ -885,7 +1028,9 @@ describe("wrapForm", () => {
 
     it("should show that a start configures until its command goes out", async () => {
       const client = createTestClient();
-      const draft = await client.tasks.create(INITIAL_VALUES);
+      const draft = await client.tasks.create(DEPLOYABLE_VALUES, undefined, {
+        renameIfTaken: true,
+      });
       const { promise: released, resolve: release } = Promise.withResolvers<void>();
       const Renderer = createRenderer({
         onConfigure: async (_client, config) => {
@@ -913,6 +1058,82 @@ describe("wrapForm", () => {
         streamer.close();
       }
     });
+
+    describe("while the Driver starts", () => {
+      const startWhileDriverStarts = async (coreMakesChannels: boolean) => {
+        const client = createTestClient();
+        const { rack: starting, values } = await createHTTPServer(client);
+        const rackKey = starting.key;
+        const setDriver = async (running: boolean) =>
+          await client.statuses.set({
+            owner: rack.resourceID(rackKey),
+            name: "Rack Status",
+            variant: running ? "success" : "loading",
+            message: running ? "Driver is running" : "Driver is starting",
+            time: TimeStamp.now(),
+            details: { running },
+          });
+        await setDriver(false);
+        const draft = await client.tasks.create(
+          { ...values, rack: coreMakesChannels ? rackKey : undefined },
+          undefined,
+          { renameIfTaken: true },
+        );
+        const Renderer = createRenderer({
+          onConfigure: coreMakesChannels
+            ? null
+            : async (_client, config) => [config, rackKey],
+        });
+        const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
+        onTestFinished(() => streamer.close());
+        const { container } = await renderTaskFormTab(Renderer, {
+          client,
+          taskKey: draft.key,
+        });
+        await clickDeploy(container);
+        await screen.findByText("Waiting for the Driver to start");
+        const nextCommand = async () => (await awaitCommand(streamer, draft.key)).type;
+        return { container, setDriver, nextCommand };
+      };
+
+      it("should show that a start waits, and send it once the Driver runs", async () => {
+        const { setDriver, nextCommand } = await startWhileDriverStarts(false);
+        await setDriver(true);
+        expect(await nextCommand()).toBe("start");
+      });
+
+      it.each([
+        ["the Console", false],
+        ["the Core", true],
+      ])(
+        "should drop the start on a stop and show no failure when %s makes the channels",
+        async (_, coreMakesChannels) => {
+          const { container, setDriver, nextCommand } =
+            await startWhileDriverStarts(coreMakesChannels);
+          fireEvent.click(await findIconButton(container, "stop"));
+          expect(await nextCommand()).toBe("stop");
+          await setDriver(true);
+          await waitFor(() =>
+            expect(screen.queryByText("Waiting for the Driver to start")).toBeNull(),
+          );
+          expect(screen.queryByText("Failed to start task")).toBeNull();
+        },
+      );
+    });
+  });
+
+  it("should log no failed read of the channel slots once the form closes", async () => {
+    const client = createTestClient();
+    const { key: taskKey } = await createTask(client);
+    const answer = Promise.withResolvers<task.ChannelSlots | null>();
+    const read = vi.spyOn(client.tasks.channelSlots, "retrieve");
+    onTestFinished(() => read.mockRestore());
+    read.mockReturnValue(answer.promise);
+    await renderTaskFormTab(createRenderer({ onConfigure: null }), { client, taskKey });
+    await waitFor(() => expect(read).toHaveBeenCalled());
+    cleanup();
+    answer.reject(new Error("The client closed"));
+    await expect(answer.promise).rejects.toThrow("The client closed");
   });
 
   describe("deploy failure", () => {
@@ -923,7 +1144,9 @@ describe("wrapForm", () => {
 
     it("should show a failed start in the footer until the task status changes", async () => {
       const client = createTestClient();
-      const draft = await client.tasks.create(INITIAL_VALUES);
+      const draft = await client.tasks.create(INITIAL_VALUES, undefined, {
+        renameIfTaken: true,
+      });
       const { container } = await renderTaskFormTab(failing, {
         client,
         taskKey: draft.key,
@@ -938,7 +1161,9 @@ describe("wrapForm", () => {
 
     it("should clear a failed start from the footer once the config it tried changes", async () => {
       const client = createTestClient();
-      const draft = await client.tasks.create(INITIAL_VALUES);
+      const draft = await client.tasks.create(INITIAL_VALUES, undefined, {
+        renameIfTaken: true,
+      });
       const Renderer = createRenderer({
         Form: DeviceStatusProbe,
         onConfigure: failConfigure,
@@ -961,17 +1186,20 @@ describe("wrapForm", () => {
 
     it("should keep a failed start in the footer through a rename", async () => {
       const client = createTestClient();
-      const draft = await client.tasks.create(INITIAL_VALUES);
+      const draft = await client.tasks.create(INITIAL_VALUES, undefined, {
+        renameIfTaken: true,
+      });
       const { container } = await renderTaskFormTab(failing, {
         client,
         taskKey: draft.key,
       });
       await clickDeploy(container);
       await screen.findByText("Failed to start task");
-      await act(async () => commitFieldInput(findNameInput(), "Renamed Test Task"));
+      const name = uniqueName("Renamed Test Task");
+      await act(async () => commitFieldInput(findNameInput(), name));
       await waitFor(async () => {
         const updated = await client.tasks.retrieve({ key: draft.key });
-        expect(updated.name).toBe("Renamed Test Task");
+        expect(updated.name).toBe(name);
       });
       // The form reads the Core's echo of the rename before the footer is checked.
       await act(async () => await client.tasks.settled(draft.key));
@@ -988,7 +1216,9 @@ describe("wrapForm", () => {
         },
       });
       const client = createTestClient();
-      const draft = await client.tasks.create(INITIAL_VALUES);
+      const draft = await client.tasks.create(INITIAL_VALUES, undefined, {
+        renameIfTaken: true,
+      });
       const statuses: Status.NotificationSpec[] = [];
       const { container, store, panelKey, tabKey } = await renderTaskFormTab(counted, {
         client,
@@ -1021,7 +1251,9 @@ describe("wrapForm", () => {
 
     it("should toast a failed start when the shown check fails", async () => {
       const client = createTestClient();
-      const draft = await client.tasks.create(INITIAL_VALUES);
+      const draft = await client.tasks.create(INITIAL_VALUES, undefined, {
+        renameIfTaken: true,
+      });
       const statuses: Status.NotificationSpec[] = [];
       const { container, store } = await renderTaskFormTab(failing, {
         client,
@@ -1054,7 +1286,9 @@ describe("wrapForm", () => {
 
     it("should say that a failed redeploy leaves the last deployed config running", async () => {
       const client = createTestClient();
-      const draft = await client.tasks.create(INITIAL_VALUES);
+      const draft = await client.tasks.create(INITIAL_VALUES, undefined, {
+        renameIfTaken: true,
+      });
       const statuses: Status.NotificationSpec[] = [];
       await renderTaskFormTab(failing, {
         client,
@@ -1074,7 +1308,7 @@ describe("wrapForm", () => {
       ).toBeTruthy();
       expect(statuses).toContainEqual(
         expect.objectContaining({
-          name: "New Test Task",
+          name: draft.name,
           message: "Failed to deploy changes",
           description: "The device has no port 7",
         }),
@@ -1083,7 +1317,9 @@ describe("wrapForm", () => {
 
     it("should clear a failed deploy from the footer on the next deploy", async () => {
       const client = createTestClient();
-      const draft = await client.tasks.create(INITIAL_VALUES);
+      const draft = await client.tasks.create(INITIAL_VALUES, undefined, {
+        renameIfTaken: true,
+      });
       let offline = false;
       const Renderer = createRenderer({
         Form: DeviceField,
@@ -1115,12 +1351,167 @@ describe("wrapForm", () => {
   });
 });
 
+describe("deploy with the form closed", () => {
+  const { signal } = new AbortController();
+
+  it("should throw the first field that fails a check of the form", async () => {
+    const client = createTestClient();
+    const { key } = await client.tasks.create(INITIAL_VALUES, undefined, {
+      renameIfTaken: true,
+    });
+    const onConfigure = vi.fn<Task.OnConfigure<(typeof schemas)["config"]>>();
+    const Renderer = createRenderer({
+      onConfigure,
+      deployConfigZ: z.object({ device: z.string("Device is required") }),
+    });
+    await expect(Renderer.deploy({ client, key, signal })).rejects.toMatchObject({
+      path: "device",
+      message: "Device is required",
+    });
+    expect(onConfigure).not.toHaveBeenCalled();
+  });
+
+  it("should store what onConfigure fills and pin that config", async () => {
+    const client = createTestClient();
+    const { rack, values } = await createHTTPServer(client);
+    const { key } = await client.tasks.create(values, undefined, {
+      renameIfTaken: true,
+    });
+    const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
+    onTestFinished(() => streamer.close());
+    const Renderer = createRenderer({
+      onConfigure: async (_client, config) => [
+        { ...config, dataSavingDisabled: true },
+        rack.key,
+      ],
+    });
+    expect(await Renderer.deploy({ client, key, signal })).toBe(true);
+    const cmd = await awaitCommand(streamer, key);
+    const stored = await createTestClient().tasks.retrieve({ key });
+    expect(stored.rack).toBe(rack.key);
+    expect(stored.config).toMatchObject({ dataSavingDisabled: true });
+    expect(cmd).toMatchObject({
+      type: "start",
+      pinned: true,
+      configHash: stored.configHash,
+    });
+  });
+
+  it("should configure with the open project", async () => {
+    const client = createTestClient();
+    const { key } = await client.tasks.create(DEPLOYABLE_VALUES, undefined, {
+      renameIfTaken: true,
+    });
+    const onConfigure = vi.fn<Task.OnConfigure<(typeof schemas)["config"]>>(
+      async (_client, config) => [config, 0],
+    );
+    const openProject = uuid.create();
+    await createRenderer({ onConfigure }).deploy({ client, key, signal, openProject });
+    expect(onConfigure.mock.calls[0][4]).toBe(openProject);
+  });
+
+  it("should not start a task whose config changes while it configures", async () => {
+    const client = createTestClient();
+    const { key } = await client.tasks.create(INITIAL_VALUES, undefined, {
+      renameIfTaken: true,
+    });
+    const Renderer = createRenderer({
+      onConfigure: async (_client, config) => {
+        await client.tasks.dispatch(
+          key,
+          task.set({
+            path: ["config", "channels"],
+            value: [{ key: "added", disabled: false }],
+          }),
+        );
+        return [config, 0];
+      },
+    });
+    await expect(Renderer.deploy({ client, key, signal })).rejects.toThrow(
+      "The task changed while it deployed",
+    );
+  });
+
+  it("should not start a task once its signal aborts", async () => {
+    const client = createTestClient();
+    const { key } = await client.tasks.create(DEPLOYABLE_VALUES, undefined, {
+      renameIfTaken: true,
+    });
+    const controller = new AbortController();
+    const Renderer = createRenderer({
+      onConfigure: async (_client, config) => {
+        controller.abort();
+        return [config, 0];
+      },
+    });
+    expect(await Renderer.deploy({ client, key, signal: controller.signal })).toBe(
+      false,
+    );
+  });
+
+  // Renders the form beside a button that deploys its task as a list does.
+  const renderBesideList = async (deploy: () => Promise<void>) => {
+    const client = createTestClient();
+    const draft = await client.tasks.create(INITIAL_VALUES, undefined, {
+      renameIfTaken: true,
+    });
+    const Form = createRenderer({ Form: DeviceStatusProbe });
+    const Beside: FC<Task.FormTabProps> = (props) => {
+      const runDeploy = Task.useDeploy();
+      const start = () =>
+        void runDeploy(props.taskKey, {
+          deploy,
+          read: () => draft.payload,
+          hint: "Open the task.",
+        });
+      return (
+        <>
+          <button onClick={start}>Start from list</button>
+          <Form {...props} />
+        </>
+      );
+    };
+    const rendered = await renderTaskFormTab(Beside, { client, taskKey: draft.key });
+    fireEvent.click(await screen.findByText("Start from list"));
+    return { ...rendered, client, draft };
+  };
+
+  it("should show in the open form while it runs", async () => {
+    const { promise: released, resolve: release } = Promise.withResolvers<void>();
+    await renderBesideList(async () => await released);
+    await screen.findByText("Configuring task");
+    await act(async () => release());
+    await waitFor(() => expect(screen.queryByText("Configuring task")).toBeNull());
+  });
+
+  it("should show its failure in the footer and on the field of the open form", async () => {
+    const { container } = await renderBesideList(async () => {
+      throw new Task.ConfigFieldError("device", "Device is required");
+    });
+    await screen.findByText("Failed to start task");
+    await screen.findByText("device-status:Device is required");
+    await clickDeploy(container);
+    await waitFor(() => expect(screen.queryByText("Failed to start task")).toBeNull());
+    expect(screen.queryByText("device-status:Device is required")).toBeNull();
+  });
+});
+
 describe("Driver field errors", () => {
   const readSchemas = {
     type: z.literal("opc_read"),
     config: z.object({
+      device: z.string(),
       sampleRate: z.number().min(1, "Must be at least 1").default(50),
-      channels: z.array(z.object({ key: z.string(), nodeId: z.string() })).default([]),
+      channels: z
+        .array(
+          z.object({
+            key: z.string(),
+            nodeId: z.string(),
+            nodeName: z.string(),
+            dataType: z.string(),
+          }),
+        )
+        .default([]),
     }),
     statusData: Task.fieldErrorsZ.nullish(),
   };
@@ -1145,18 +1536,27 @@ describe("Driver field errors", () => {
 
   const RATE_ERROR = "Device would run at 1612.9 Hz";
 
-  const createReadTask = async (client: Synnax) =>
-    await client.tasks.create({
-      name: "Read Task",
+  const createReadTask = async (client: Synnax) => {
+    const { key: rack } = await client.racks.create({ name: uniqueName("rack") });
+    const { key: device } = await client.opcua.servers.create({
+      rack,
+      name: uniqueName("server"),
+      connection: { endpoint: "opc.tcp://localhost:4840" },
+    });
+    const node = { nodeName: uniqueName("node"), dataType: "float32" };
+    return await client.tasks.create({
+      name: uniqueName("Read Task"),
       type: "opc_read",
       config: {
+        device,
         sampleRate: 10,
         channels: [
-          { key: "first", nodeId: "ns=2;i=1" },
-          { key: "second", nodeId: "ns=2;i=2" },
+          { ...node, key: "first", nodeId: "ns=2;i=1" },
+          { ...node, key: "second", nodeId: "ns=2;i=2" },
         ],
       },
     });
+  };
 
   const setStatus = async (
     client: Synnax,

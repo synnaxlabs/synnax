@@ -419,7 +419,7 @@ describe("Retriever", () => {
       const client = new Client(cache, async () => [], fetchRequest);
       await cache.ensureStreaming();
       const pending = client.retrieve({ minSize: 1 });
-      await vi.waitFor(() => expect(fetchRequest).toHaveBeenCalledTimes(1));
+      await expect.poll(() => fetchRequest).toHaveBeenCalledTimes(1);
       client.store.set([{ ...thing("a"), name: "renamed" }]);
       release([thing("a")]);
       await pending;

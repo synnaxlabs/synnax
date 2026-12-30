@@ -1,0 +1,123 @@
+{
+  "columns": [
+    {
+      "key": "e10f2240-ee0c-48af-a378-231ae40ba296",
+      "size": 320
+    }
+  ],
+  "name": "index table",
+  "rows": [
+    {
+      "key": "bf395709-1a01-4021-b8c3-57218b62a23e",
+      "size": 36,
+      "cells": [
+        {
+          "key": "a",
+          "config": {
+            "variant": "value",
+            "channel": 1048584,
+            "rolling_average": 1,
+            "notation": "standard",
+            "redline": {
+              "bands": [],
+              "smooth": false
+            },
+            "level": "h5",
+            "units": "",
+            "staleness_timeout": 5
+          }
+        }
+      ]
+    },
+    {
+      "key": "72010a13-2684-4eb0-af51-2eeeba9393c8",
+      "size": 36,
+      "cells": [
+        {
+          "key": "feed",
+          "config": {
+            "variant": "value",
+            "channel": 1048583,
+            "rolling_average": 1,
+            "notation": "standard",
+            "redline": {
+              "bands": [],
+              "smooth": false
+            },
+            "level": "h5",
+            "units": "",
+            "staleness_timeout": 5
+          }
+        }
+      ]
+    },
+    {
+      "key": "0f0a207c-1ae9-4a46-8d69-7914f88fe48c",
+      "size": 36,
+      "cells": [
+        {
+          "key": "lone",
+          "config": {
+            "variant": "value",
+            "channel": 1048586,
+            "rolling_average": 1,
+            "notation": "standard",
+            "redline": {
+              "bands": [],
+              "smooth": false
+            },
+            "level": "h5",
+            "units": "",
+            "staleness_timeout": 5
+          }
+        }
+      ]
+    },
+    {
+      "key": "1b93a7f6-c537-42dd-94be-a89eae96df73",
+      "size": 36,
+      "cells": [
+        {
+          "key": "empty",
+          "config": {
+            "variant": "value",
+            "channel": 1048587,
+            "rolling_average": 1,
+            "notation": "standard",
+            "redline": {
+              "bands": [],
+              "smooth": false
+            },
+            "level": "h5",
+            "units": "",
+            "staleness_timeout": 5
+          }
+        }
+      ]
+    },
+    {
+      "key": "3278579a-786a-4ee1-9d9b-8c6d4504bb66",
+      "size": 36,
+      "cells": [
+        {
+          "key": "ca",
+          "config": {
+            "variant": "value",
+            "channel": 1048588,
+            "rolling_average": 1,
+            "notation": "standard",
+            "redline": {
+              "bands": [],
+              "smooth": false
+            },
+            "level": "h5",
+            "units": "",
+            "staleness_timeout": 5
+          }
+        }
+      ]
+    }
+  ],
+  "type": "table",
+  "version": 6
+}

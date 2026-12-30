@@ -7,9 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { CSS as Base } from "@synnaxlabs/lyra/css";
+import { CSS } from "@synnaxlabs/lyra/css";
 
-export const { B, M, BE, BM, BEM } = Base.newBEM("pluto");
+export const { B, M, BE, BM, BEM } = CSS.newBEM("pluto");
 
 // Lyra's helpers emit Lyra's modifiers, which Lyra's stylesheets style.
 export const {
@@ -23,6 +23,6 @@ export const {
   selected,
   symbolColored,
   variable,
-} = Base;
+} = CSS;
 
-export type VarProperties = Base.VarProperties;
+export type VarProperties = CSS.VarProperties;

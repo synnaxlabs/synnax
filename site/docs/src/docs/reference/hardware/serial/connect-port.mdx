@@ -43,14 +43,18 @@ and the [write task](/reference/hardware/serial/write-task) add the messages.
    <Icon.Add /> (**Connect device**), then select **Serial device**. You can also run
    the "Connect serial device" command.
 2. Enter a name for the device.
-3. In **Port**, enter the port, such as `/dev/ttyUSB0` on Linux, `/dev/cu.usbserial-10`
-   on macOS, or `COM3` on Windows.
-4. Set the **Baud rate**. The default is `9600`.
-5. In **Connect from**, select the Driver on the computer that has the port. If only one
+3. In **Connect from**, select the Driver on the computer that has the port. If only one
    running Driver has serial enabled, the Console selects it for you.
+4. In **Port**, click <Icon.Search /> (**Find ports**), then select a port that the
+   Driver found. You can also type the port, such as `/dev/ttyUSB0` on Linux,
+   `/dev/cu.usbserial-10` on macOS, or `COM3` on Windows.
+5. Set the **Baud rate**. The default is `9600`.
 6. Under **Line**, set the **Data bits**, **Parity**, **Stop bits**, and **Flow
    control** of the device.
 7. Click **Connect**.
+
+On Linux, the list shows a USB adapter by its `/dev/serial/by-id` name when it has one.
+When <Icon.Search /> is off, hover over it for the reason.
 
 The Console saves the device, but it does not open the port. The Driver opens the port
 when a task on the device starts, and closes it when the last task stops.
@@ -120,6 +124,34 @@ to start:
 
 One serial device holds its port. Two devices cannot use the same port. All tasks on one
 device use its line settings.
+
+<Divider.Divider x />
+
+## List ports from a script
+
+A script can ask the Driver which ports it finds, as **Find ports** does in the Console.
+To connect a port, set its `path` as the `path` of the new device. The `description` is
+what the operating system says is plugged in, such as the name of a USB adapter. Some
+ports have none.
+
+<Client.Tabs exclude={["console"]}>
+  <Fragment slot="python">
+
+```python
+for port in client.serial.list_ports(rack.key):
+    print(port.path, port.description)
+```
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+```typescript
+for (const { path, description } of await client.serial.listPorts(rack.key))
+  console.log(path, description);
+```
+
+  </Fragment>
+</Client.Tabs>
 
 <Divider.Divider x />
 

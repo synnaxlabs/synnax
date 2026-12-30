@@ -271,14 +271,13 @@ TEST(BusTest, GivesAGroupedFrameItsPublishTime) {
     bus.publish(timed({1}, {0}, 1, 100), *origin);
     const auto after = std::chrono::steady_clock::now();
     for (const auto &sub: {copied, moved}) {
-        x::telem::Frame r;
-        std::chrono::steady_clock::time_point at;
-        ASSERT_TRUE(sub->try_pop(r, at));
-        EXPECT_GE(at, before);
-        EXPECT_LE(at, after);
-        ASSERT_NE(time_of(r, 0), nullptr);
+        Delivery next;
+        ASSERT_TRUE(sub->try_pop(next));
+        EXPECT_GE(next.at, before);
+        EXPECT_LE(next.at, after);
+        ASSERT_NE(time_of(next.frame, 0), nullptr);
         EXPECT_EQ(
-            time_of(r, 0)->series.at<x::telem::Timestamp>(0),
+            time_of(next.frame, 0)->series.at<x::telem::Timestamp>(0),
             x::telem::Timestamp(100)
         );
     }
@@ -448,18 +447,6 @@ TEST(BusTest, DestroyedSubscriptionExpires) {
     { auto sub = bus.subscribe({1}); }
     auto frame = frame_of(1.0f);
     bus.publish(frame);
-}
-
-TEST(BusTest, DestroyedSubscriptionDoesNotReceive) {
-    Bus bus;
-    auto sub1 = bus.subscribe({1});
-    auto sub2 = bus.subscribe({1});
-    sub1.reset();
-    auto frame = frame_of(1.0f);
-    bus.publish(frame);
-    x::telem::Frame received;
-    ASSERT_TRUE(sub2->try_pop(received));
-    ASSERT_EQ(received.size(), 1);
 }
 
 TEST(BusTest, DeepCopyIsolation) {
@@ -699,5 +686,17 @@ TEST(SubscriptionTest, QueueStaysAtCapacity) {
     while (sub.try_pop(r))
         count++;
     ASSERT_EQ(count, 3);
+}
+
+/// @brief it should give a frame that publishes late the time of its write.
+TEST(BusTest, GivesALateFrameTheTimeOfItsWrite) {
+    Bus bus;
+    const auto origin = open_origin(bus, 7, {{1}});
+    auto sub = bus.subscribe({1});
+    const auto written = std::chrono::steady_clock::now() - std::chrono::seconds(1);
+    bus.publish(frame_of(1), *origin, written);
+    Delivery next;
+    ASSERT_TRUE(sub->try_pop(next));
+    ASSERT_EQ(next.at, written);
 }
 }

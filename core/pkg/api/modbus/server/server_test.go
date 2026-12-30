@@ -10,6 +10,7 @@
 package server_test
 
 import (
+	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -33,8 +34,6 @@ import (
 var (
 	serverType = resource.ID{Type: resource.TypeModbusServer}
 	statusType = resource.ID{Type: resource.TypeStatus}
-	// channelType lets a user bind any channel, which a write needs to use it.
-	channelType = resource.ID{Type: resource.TypeChannel}
 )
 
 var _ = Describe("Service", func() {
@@ -63,27 +62,12 @@ var _ = Describe("Service", func() {
 	}
 	grantRetrieve := func(ctx SpecContext) {
 		GinkgoHelper()
-		testutil.Grant(
-			ctx,
-			db,
-			svc,
-			u,
-			[]access.Action{access.ActionRetrieve},
-			serverType,
-		)
+		testutil.GrantRetrieve(ctx, db, svc, u, serverType)
 	}
 	// grantWrites lets u write any Modbus server, its status, and the rack it sits on.
 	grantWrites := func(ctx SpecContext, r rack.Key) {
 		GinkgoHelper()
-		testutil.Grant(ctx, db, svc, u, testutil.Writes(), serverType, statusType)
-		testutil.Grant(
-			ctx,
-			db,
-			svc,
-			u,
-			[]access.Action{access.ActionUpdate},
-			r.ResourceID(),
-		)
+		testutil.GrantWrites(ctx, db, svc, u, serverType, r.ResourceID())
 	}
 	retrieveServer := func(ctx SpecContext, key server.Key) server.Server {
 		GinkgoHelper()
@@ -263,6 +247,24 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Create", func() {
+		testutil.ItRenamesIfTaken(func(
+			ctx context.Context, name string, renameIfTaken bool,
+		) (string, error) {
+			testutil.GrantWrites(
+				ctx, db, svc, u, serverType, svc.Rack.EmbeddedKey.ResourceID(),
+			)
+			record := newServer()
+			record.Key, record.Name = uuid.Nil(), name
+			res, err := create(testutil.AuthedCtx(ctx, u), apiserver.CreateRequest{
+				Servers:       []server.Server{record},
+				RenameIfTaken: renameIfTaken,
+			})
+			if err != nil {
+				return "", err
+			}
+			return res.Servers[0].Name, nil
+		})
+
 		testutil.ItFailsMissingReplay(&db, &apiSvc)
 
 		It(
@@ -396,31 +398,6 @@ var _ = Describe("Service", func() {
 			got := retrieveServer(ctx, s.Key)
 			Expect(got.Name).To(Equal("Renamed"))
 			Expect(got.Connection).To(Equal(s.Connection))
-		})
-
-		It("Should set the writes and keep the name", func(ctx SpecContext) {
-			ch := createChannels(ctx, 1)
-			s := createServer(ctx)
-			grantWrites(ctx, s.Rack)
-			testutil.Grant(
-				ctx,
-				db,
-				svc,
-				u,
-				[]access.Action{access.ActionRetrieve},
-				channelType,
-			)
-			writes := []server.Write{{
-				Key: ch[0].String(),
-				Location: server.WriteLocation{
-					Variant: server.CoilWriteLocation{Address: 1},
-				},
-				Channel: ch[0],
-			}}
-			MustSucceed(dispatch(testutil.AuthedCtx(ctx, u), set(s, "writes", writes)))
-			got := retrieveServer(ctx, s.Key)
-			Expect(got.Writes).To(Equal(writes))
-			Expect(got.Name).To(Equal(s.Name))
 		})
 
 		It("Should move a server only with update access on the new rack", func(

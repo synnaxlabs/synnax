@@ -85,7 +85,7 @@ var _ = Describe("Scope", func() {
 				Name: "f",
 				Kind: symbol.KindFunction,
 			}))
-			Expect(MustBeOk(errors.AsType[*symbol.UndefinedSymbolError](
+			Expect(MustBeOK(errors.AsType[*symbol.UndefinedSymbolError](
 				resolveErr(bCtx, child, "pressur"),
 			)).GetHint()).To(Equal(
 				`no channel has the name "pressur". open it in the editor to see ` +
@@ -775,7 +775,7 @@ var _ = Describe("Scope", func() {
 					root := buildShadowedRoot()
 					_, err := root.ResolveCallee(bCtx, "ch", "")
 					Expect(
-						MustBeOk(errors.AsType[*symbol.UndefinedSymbolError](err)).Name,
+						MustBeOK(errors.AsType[*symbol.UndefinedSymbolError](err)).Name,
 					).
 						To(Equal("ch"))
 				},
@@ -794,7 +794,7 @@ var _ = Describe("Scope", func() {
 						To(Equal(symbol.KindVariable))
 					_, err := fn.ResolveCallee(bCtx, "ch", "")
 					Expect(
-						MustBeOk(errors.AsType[*symbol.UndefinedSymbolError](err)).Name,
+						MustBeOK(errors.AsType[*symbol.UndefinedSymbolError](err)).Name,
 					).To(Equal("ch"))
 				},
 			)
@@ -857,7 +857,7 @@ var _ = Describe("Scope", func() {
 					symbol.Symbol{Name: "inner", Kind: symbol.KindBlock},
 				))
 				_, err := innerScope.Resolve(bCtx, "missing")
-				undefinedErr := MustBeOk(
+				undefinedErr := MustBeOK(
 					errors.AsType[*symbol.UndefinedSymbolError](err),
 				)
 				Expect(undefinedErr.Name).To(Equal("missing"))

@@ -108,6 +108,21 @@ func isTable(name string) bool { return filepath.Ext(name) == ".sst" }
 
 func isLock(name string) bool { return name == "LOCK" }
 
+var _ = Describe("Dirs", func() {
+	It("Should return each directory that a Core makes", func(ctx SpecContext) {
+		dir := newDataDir()
+		openAt(ctx, dir, "0.60.0")
+		openAt(ctx, dir, "0.61.0")
+		var made []string
+		for _, entry := range MustSucceed(os.ReadDir(dir)) {
+			if entry.IsDir() {
+				made = append(made, filepath.Join(dir, entry.Name()))
+			}
+		}
+		Expect(storage.Dirs(dir)).To(ConsistOf(made))
+	})
+})
+
 var _ = Describe("Recorded version", func() {
 	var dir string
 	BeforeEach(func() { dir = newDataDir() })

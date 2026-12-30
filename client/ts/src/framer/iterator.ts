@@ -23,12 +23,22 @@ import {
 import * as z from "zod";
 
 import { channel } from "@/channel";
-import { type ChannelRetriever, ReadAdapter, scopeAlignments } from "@/framer/adapter";
-import type { ClockReader } from "@/framer/clockAccess";
+import {
+  type ChannelRetriever,
+  inProject,
+  ReadAdapter,
+  type ReadUnitOptions,
+  scopeAlignments,
+  unitParamsZ,
+} from "@/framer/adapter";
 import { createIteratorCodec } from "@/framer/codec";
 import { Frame, frameZ, seriesFromPayload } from "@/framer/frame";
 import { StreamProxy } from "@/framer/streamProxy";
-import { IteratorCommand, IteratorResponseVariant } from "@/framer/types.gen";
+import {
+  IteratorCommand,
+  IteratorResponseVariant,
+  unitSelectionZ,
+} from "@/framer/types.gen";
 
 /** Span that makes an iterator step by its chunk size instead of a fixed duration. */
 export const AUTO_SPAN = new TimeSpan(-1);
@@ -42,6 +52,7 @@ export const iteratorReqZ = z.object({
   chunkSize: z.number().optional(),
   contiguous: z.boolean().optional(),
   reduction: reductionZ.optional(),
+  units: unitSelectionZ.optional(),
 });
 
 export interface IteratorRequest extends z.infer<typeof iteratorReqZ> {}
@@ -56,9 +67,10 @@ export const iteratorResZ = z.object({
 
 export interface IteratorResponse extends z.infer<typeof iteratorResZ> {}
 
-export const iteratorConfigZ = z.object({
+export const iteratorConfigZ = channel.projectOptionsZ.extend({
   /** chunkSize is the maximum number of samples contained per channel in the frame
-   * resulting from a call to next with {@link AUTO_SPAN}.
+   * resulting from a call to next with {@link AUTO_SPAN}. A frame of many channels
+   * holds fewer.
    */
   chunkSize: z.number().default(1e5),
   /**
@@ -68,10 +80,13 @@ export const iteratorConfigZ = z.object({
    * Each reduced series carries its alignment multiple.
    */
   reduction: reductionZ.optional(),
+  /** unit is the unit to get the samples in. See {@link ReadUnitOptions}. */
+  unit: unitParamsZ.optional(),
 });
 
 /** Config for an iterator. Pass it to `client.openIterator`. */
-export interface IteratorConfig extends z.input<typeof iteratorConfigZ> {}
+export interface IteratorConfig
+  extends z.input<typeof iteratorConfigZ>, ReadUnitOptions {}
 
 /**
  * Iterates over a cluster's telemetry in time order. Open one with
@@ -106,7 +121,6 @@ export class Iterator {
    * with the given keys within the provided time range.
    * @param retrieveChannels - Resolves channel names to keys and data types.
    * @param client - The stream client allowing streaming of iterated data.
-   * @param readClock - Asks the Core to read a clock.
    * @param opts - See {@link IteratorConfig}.
    */
   static async _open(
@@ -114,11 +128,14 @@ export class Iterator {
     channels: channel.Params,
     retrieveChannels: ChannelRetriever,
     client: WebSocketClient,
-    readClock: ClockReader,
     opts: IteratorConfig = {},
   ): Promise<Iterator> {
     const cfg = zod.parse(iteratorConfigZ, opts, { label: "iterator config" });
-    const adapter = await ReadAdapter.open(retrieveChannels, channels, readClock);
+    const adapter = await ReadAdapter.open(
+      inProject(retrieveChannels, cfg.project),
+      channels,
+      cfg.unit,
+    );
     client = client.withCodec(createIteratorCodec(adapter.codec));
     const stream = await client.stream("/frame/iterate", iteratorReqZ, iteratorResZ);
     const iter = new Iterator(stream, adapter);
@@ -129,6 +146,7 @@ export class Iterator {
       chunkSize: cfg.chunkSize,
       contiguous: true,
       reduction: cfg.reduction,
+      units: adapter.takeUnits(),
     });
     return iter;
   }
@@ -251,7 +269,9 @@ export class Iterator {
       const { keys } = res.frame;
       const series = res.frame.series.map(seriesFromPayload);
       scopeAlignments(series);
-      this.value.push(await this.adapter.adaptStored(new Frame(keys, series)));
+      const frame = new Frame(keys, series);
+      await this.adapter.learnUnits(frame);
+      this.value.push(this.adapter.adapt(frame));
     }
   }
 }

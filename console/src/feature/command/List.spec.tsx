@@ -59,4 +59,19 @@ describe("Command.List", () => {
       alpha.compareDocumentPosition(zeta) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
   });
+
+  it("should put the exact name first when a longer name sorts before it", async () => {
+    const { openCommandPalette } = await renderPalette({
+      commands: [
+        command("create_calculated", "Create calculated channel"),
+        command("create", "Create channel"),
+      ],
+    });
+    await openCommandPalette("Create channel");
+    const exact = await screen.findByText("Create channel");
+    const longer = screen.getByText("Create calculated channel");
+    expect(
+      exact.compareDocumentPosition(longer) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
 });

@@ -28,8 +28,6 @@ import {
 
 const path = deep.path<{ config: { channels: Task.Channel[] } }>();
 
-const resolve = () => null;
-
 const ListItem = ({ itemKey, tareable, ...p }: Task.ChannelListItemProps) => (
   <Select.Item itemKey={itemKey} {...p}>
     item-{itemKey}
@@ -56,7 +54,6 @@ const Harness = ({
   const { data, remove } = Form.useFieldList(path.config.channels);
   return (
     <Task.ChannelList<Task.Channel>
-      resolve={resolve}
       data={data}
       remove={remove}
       path={path.config.channels}

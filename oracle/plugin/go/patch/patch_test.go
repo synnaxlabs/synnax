@@ -348,6 +348,26 @@ var _ = Describe("Go Patch Plugin", func() {
 			},
 		)
 
+		DescribeTable(
+			"Should not name a receiver after a Go keyword or builtin",
+			func(name, receiver string) {
+				resp := MustGenerate(`
+				@go output "core/pkg/service/cell"
+
+				`+name+` struct {
+					labels string[]
+
+					@patch
+				}
+			`, "cell", loader, p)
+				ExpectContent(resp, "patch.gen.go").
+					ToBeValidGoSource().
+					ToContain("func (" + receiver + " *" + name + ") Patch(")
+			},
+			Entry("a keyword", "GraphOverlay", "goVal"),
+			Entry("a builtin", "LabelEntryName", "lenVal"),
+		)
+
 		It(
 			"Should set a struct with a hand-written JSON decoder only as a whole",
 			func() {

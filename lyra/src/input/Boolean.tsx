@@ -9,10 +9,11 @@
 
 import "@/input/Boolean.css";
 
-import type { ReactElement, ReactNode } from "react";
+import { type ReactElement, type ReactNode, useLayoutEffect, useRef } from "react";
 
 import { Button } from "@/button";
 import { CSS } from "@/css";
+import { useCombinedRefs } from "@/hooks";
 import { useItemStatus, useLabelledBy } from "@/input/Item";
 import type { InputProps } from "@/input/types";
 import { preventDefault } from "@/util";
@@ -21,6 +22,11 @@ export interface BooleanProps
   extends Omit<InputProps<boolean>, "onClick">, Omit<Button.ExtensionProps, "variant"> {
   inputType: "switch" | "checkbox";
   onClick?: (e: React.MouseEvent<HTMLElement>) => void;
+  /**
+   * Draws the input between its two values, for a value that is partly made or not
+   * known.
+   */
+  indeterminate?: boolean;
   /** When set, replaces the box indicator with this glyph in the checked state. */
   checkedIcon?: ReactNode;
   /** Glyph shown in the unchecked state when {@link checkedIcon} is set. */
@@ -47,6 +53,7 @@ export const Boolean = ({
   disabled,
   onChange,
   inputType,
+  indeterminate = false,
   size,
   variant = "text",
   preview,
@@ -67,6 +74,13 @@ export const Boolean = ({
   hideTooltip,
   ...rest
 }: BooleanProps): ReactElement => {
+  const inputRef = useRef<HTMLInputElement>(null);
+  // A screen reader reads the mixed state only from this property, which has no
+  // attribute. It runs on each render, as a preview swaps in a new input.
+  useLayoutEffect(() => {
+    if (inputRef.current != null) inputRef.current.indeterminate = indeterminate;
+  });
+  const combinedRef = useCombinedRefs(ref, inputRef);
   const ariaLabelledBy = useLabelledBy(rest);
   const itemStatus = useItemStatus({
     status,
@@ -82,6 +96,7 @@ export const Boolean = ({
       className={CSS.cls(
         CSS.BE("input", inputType),
         checkedIcon != null && CSS.M("icon"),
+        indeterminate && CSS.M("indeterminate"),
         className,
       )}
       reveal={reveal}
@@ -108,7 +123,7 @@ export const Boolean = ({
           <input
             className={CSS.BE("input", inputType, "input")}
             type="checkbox"
-            ref={ref}
+            ref={combinedRef}
             checked={value ?? false}
             onChange={(e) => {
               e.stopPropagation();

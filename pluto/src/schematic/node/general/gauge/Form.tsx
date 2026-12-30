@@ -17,14 +17,14 @@ import type { ReactElement } from "react";
 
 import { Form } from "@/schematic/node/common/form";
 import type { ColorFallbacks, FormProps } from "@/schematic/node/spec";
-import { Gauge as VisGauge } from "@/vis/gauge";
+import { Gauge } from "@/vis/gauge";
 import { Properties } from "@/vis/properties";
 import { Value } from "@/vis/value";
 
 const path = deep.path<schematic.GaugeNodeConfig>();
 
 export const colorFallbacks = {
-  strokeColor: VisGauge.colorFallback,
+  strokeColor: Gauge.colorFallback,
 } satisfies ColorFallbacks;
 
 const GAUGE_BAR_WIDTH_INPUT_PROPS: Partial<Input.NumericProps> = {

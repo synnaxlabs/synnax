@@ -9,7 +9,7 @@
 
 import { arc } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { Panel as PlutoPanel } from "@synnaxlabs/pluto";
+import { Panel } from "@synnaxlabs/pluto";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, render, screen } from "@testing-library/react";
 import { Suspense } from "react";
@@ -30,13 +30,13 @@ const renderToolbar = async (arcKey: string): Promise<void> => {
   const { panelKey, tabKey } = await createResourceTab(client, arc.resourceID(arcKey));
   await act(async () => {
     render(
-      <PlutoPanel.Scope.Provider value={panelKey}>
-        <PlutoPanel.TabScope.Provider value={tabKey}>
+      <Panel.Scope.Provider value={panelKey}>
+        <Panel.TabScope.Provider value={tabKey}>
           <Suspense fallback={null}>
             <Toolbar />
           </Suspense>
-        </PlutoPanel.TabScope.Provider>
-      </PlutoPanel.Scope.Provider>,
+        </Panel.TabScope.Provider>
+      </Panel.Scope.Provider>,
       { wrapper },
     );
   });
@@ -51,7 +51,7 @@ describe("arc editor toolbar", () => {
     });
     await renderToolbar(arc.key);
     expect(await screen.findByText(arc.name)).toBeTruthy();
-    expect(await screen.findByText("No content")).toBeTruthy();
+    expect(await screen.findByText("No properties to configure")).toBeTruthy();
   });
 
   it("renders the toolbar for a graph-mode arc", async () => {

@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/versions/group/v1"
-import "schemas/synnax/versions/role/v0"
+import "schemas/synnax/versions/role/v1"
 import "schemas/synnax/versions/status/v2"
 
 Key = v0.Key
@@ -44,6 +44,9 @@ Integration enum {
     }
     labjack   = "labjack" {
         @doc value "reads and writes LabJack devices."
+    }
+    logix     = "logix" {
+        @doc value "reads and writes Allen-Bradley Logix controllers."
     }
     modbus    = "modbus" {
         @doc value "reads and writes Modbus devices."

@@ -7,10 +7,4 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-export { coil, coilDimensions, coilLimits } from "@/schematic/node/exchangers/drawing";
-export {
-  BUILTINS,
-  FIXED_ENDS,
-  NAMES,
-  SIZED,
-} from "@/schematic/node/exchangers/symbols";
+export { DEFINITIONS } from "@/schematic/node/exchangers/symbols";

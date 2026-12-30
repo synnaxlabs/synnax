@@ -73,9 +73,9 @@ func (createRequestTranslator) Backward(
 ) (device.CreateRequest, error) {
 	devices, err := devicepb.DevicesFromPB(req.Devices)
 	if err != nil {
-		return device.CreateRequest{}, err
+		return device.CreateRequest{}, common.Invalid(err, "devices")
 	}
-	return device.CreateRequest{Devices: devices}, nil
+	return device.CreateRequest{Devices: devices, RenameIfTaken: req.RenameIfTaken}, nil
 }
 
 func (createResponseTranslator) Forward(
@@ -97,7 +97,7 @@ func (deleteRequestTranslator) Backward(
 		return uuid.Parse(k)
 	})
 	if err != nil {
-		return device.DeleteRequest{}, err
+		return device.DeleteRequest{}, common.Invalid(err, "keys")
 	}
 	return device.DeleteRequest{Keys: keys}, nil
 }

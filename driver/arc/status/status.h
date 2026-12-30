@@ -55,6 +55,12 @@ enum class Refusal {
     Repeat,
 };
 
+/// @returns whether the outbox refuses the same set each time, so a retry cannot help.
+[[nodiscard]] inline bool always_refused(const x::errors::Error &err) {
+    return err.matches(::driver::journal::TOO_LARGE) ||
+           err.matches(x::errors::VALIDATION);
+}
+
 /// @brief returns the description for sets the outbox refused. held tells whether the
 /// sets wait to be tried again or are dropped.
 inline std::string refused_description(
@@ -154,8 +160,8 @@ public:
 /// @brief queues a status set stamped with time, and reports a failure through sets.
 /// Reports a set the outbox refuses from the send thread of the outbox. Never waits for
 /// the Core.
-/// @param refusal what to count when the outbox refuses the set. A set too large for
-/// the outbox always counts as dropped.
+/// @param refusal what to count when the outbox refuses the set. A set that it
+/// always refuses counts as dropped.
 /// @returns the key of the last resolved set of key_or_name, or "" when none has
 /// resolved, and the error of the outbox when it refused the set.
 std::pair<std::string, x::errors::Error> queue_set(
@@ -191,8 +197,8 @@ inline x::errors::Error validate_string(
 /// @brief Flow node for `status.set`. Queues a set on every trigger and emits the
 /// last resolved key on Output(0). Inputs are read at fire time so var-bound params
 /// track the referenced variable's latest value. Its output is truthy once it queues a
-/// set, or drops one too large for the outbox, so a sequence step moves on before the
-/// set resolves.
+/// set, or drops one that the outbox always refuses, so a sequence step moves on before
+/// the set resolves.
 class SetStatus : public ::arc::runtime::node::Node {
     ::arc::runtime::state::Node state;
     std::shared_ptr<::driver::outbox::Outbox> outbox;
@@ -238,8 +244,7 @@ public:
         );
         *this->state.output(0) = x::telem::Series(resolved_key);
         *this->state.output_time(0) = x::telem::Series(ctx.cycle.now);
-        // A retry never fits a set that is too large, so the node drops it.
-        this->queued = !err || err.matches(::driver::journal::TOO_LARGE);
+        this->queued = !err || always_refused(err);
         // A refused set tries again while the node is active, so a step that has no
         // trigger moves on once the outbox takes it.
         if (!this->queued) {

@@ -43,6 +43,21 @@ func HeldTables() []string {
 	}
 }
 
+// CredentialTables returns the tables of HeldTables whose records let a caller log in
+// as the holder, for bind.ServiceConfig.Credentials.
+func CredentialTables() []string {
+	return []string{
+		types.Name[apikey.APIKey](),
+		types.Name[password.Password](),
+		types.Name[oidc.Link](),
+		types.Name[invite.Invite](),
+	}
+}
+
+// MirrorTables returns the tables of the records that an ended session leaves behind,
+// for bind.ServiceConfig.Mirrors.
+func MirrorTables() []string { return []string{types.Name[auth.EndedSession]()} }
+
 // ClusterInfo is general information about the cluster and node that the request was
 // sent to.
 type ClusterInfo struct {

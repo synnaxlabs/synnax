@@ -168,8 +168,8 @@ The channel is free rather than leased because a free channel has one static nam
 subscriber can hold without knowing the node set, which the TypeScript query cache
 requires: it freezes its channel list before streaming and throws on late registration
 (`client/ts/src/query/cache.ts:172-177`). A free write reaches only the local relay
-(`core/pkg/distribution/framer/writer/free.go:69`, `relay/tap.go:130`), which is why the
-distribution service republishes peer updates locally rather than relying on
+(`core/pkg/distribution/framer/writer/free.go:69`, `relay/relay.go:198`), which is why
+the distribution service republishes peer updates locally rather than relying on
 propagation: each node's `sy_control` carries the whole cluster, so a client sees the
 same thing wherever it connects.
 

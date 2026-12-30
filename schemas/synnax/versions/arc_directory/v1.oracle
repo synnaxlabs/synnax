@@ -1,0 +1,21 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/versions/project/v4"
+
+Key = v0.Key
+
+Directory struct extends v0.Directory {
+    project project.Key? {
+        @doc value """
+            is the project that holds the directory. Absent when the directory is
+            global.
+        """
+    }
+}

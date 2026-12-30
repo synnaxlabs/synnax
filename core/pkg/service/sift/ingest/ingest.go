@@ -44,10 +44,7 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// Positions maps each data channel to the time before which every sample of it was
-// sent. Positions that an Engine takes can also hold an index channel of a v0.62 Core,
-// whose position counts for each channel that the index timed and that has none of its
-// own.
+// Positions maps each channel to the time before which every sample of it was sent.
 type Positions map[channel.Key]telem.TimeStamp
 
 // Checkpoint reports what Sift confirmed.
@@ -65,6 +62,9 @@ type Checkpoint struct {
 
 // Config configures an Engine.
 type Config struct {
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 	// DB reads the channels in Keys.
 	//
@@ -86,15 +86,12 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Asset string
-	// Keys are the channels to send. Index channels in Keys send nothing.
+	// Keys are the channels to send. The channels whose samples in TimeRange are on the
+	// same clocks share one Sift flow. A TimeRange with no end groups them by the clock
+	// of their newest sample instead.
 	//
 	// [REQUIRED]
 	Keys channel.Keys
-	// Flow is the name of the Sift flow that carries the channels that no index timed
-	// on a v0.62 Core.
-	//
-	// [OPTIONAL] - Defaults to the name of the first of those channels, by key.
-	Flow string
 	// TimeRange holds the stored samples that the engine sends, except the ones that
 	// Since and Fills add. Each channel goes to Sift in the one type that holds its
 	// declared type and the type of each of these samples of it.
@@ -179,7 +176,6 @@ func (c Config) Override(other Config) Config {
 	c.Conn = override.Nil(c.Conn, other.Conn)
 	c.Asset = override.String(c.Asset, other.Asset)
 	c.Keys = override.Slice(c.Keys, other.Keys)
-	c.Flow = override.String(c.Flow, other.Flow)
 	c.TimeRange = override.Zero(c.TimeRange, other.TimeRange)
 	c.Since = override.If(c.Since, other.Since, len(other.Since) > 0)
 	c.Fills = override.Nil(c.Fills, other.Fills)
@@ -234,7 +230,10 @@ var errStopped = errors.Wrap(context.Canceled, "the engine stopped")
 // not safe for concurrent use, except that SetRun, UpdateRun, and Stop may run during
 // Upload or Stream.
 type Engine struct {
-	cfg     Config
+	cfg Config
+	// units holds the unit that each channel had when New got it. Each read and each
+	// streamer opens in these units, and only Upload and Stream use it.
+	units   *framer.UnitReader
 	flows   []flow
 	dropped []error
 	ingest  ingestv1.IngestServiceClient
@@ -266,7 +265,7 @@ func New(ctx context.Context, cfgs ...Config) (*Engine, error) {
 	if cfg.Fills == nil {
 		cfg.Fills = NewFills()
 	}
-	flows, err := loadFlows(ctx, cfg.DB, cfg.Channel, cfg.Keys, cfg.Flow)
+	flows, err := loadFlows(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -276,12 +275,17 @@ func New(ctx context.Context, cfgs ...Config) (*Engine, error) {
 			since[f.Channel] = min(s, f.TimeRange.Start)
 		}
 	}
-	flows, dropped, err := widen(ctx, cfg.Channel, flows, cfg.TimeRange, since)
+	units, err := cfg.Framer.NewUnitReader(ctx, framer.UnitSelection{}, cfg.Keys)
+	if err != nil {
+		return nil, err
+	}
+	flows, dropped, err := widen(ctx, cfg.Channel, units, flows, cfg.TimeRange, since)
 	if err != nil {
 		return nil, err
 	}
 	return &Engine{
 		cfg:     cfg,
+		units:   units,
 		flows:   flows,
 		dropped: dropped,
 		ingest:  ingestv1.NewIngestServiceClient(cfg.Conn),
@@ -298,43 +302,53 @@ func Validate(
 	channels *channel.Service,
 	keys channel.Keys,
 ) error {
-	_, err := loadFlows(ctx, db, channels, keys, "")
+	_, err := retrieve(ctx, db, channels, keys)
 	return err
 }
 
-func loadFlows(
+// retrieve returns the channels of keys. It returns a validation error when Sift cannot
+// take one of them, and query.ErrNotFound when a key has no channel.
+func retrieve(
 	ctx context.Context,
 	db *gorp.DB,
 	svc *channel.Service,
 	keys channel.Keys,
-	name string,
-) ([]flow, error) {
-	var (
-		channels       []channel.Channel
-		facts, indexes map[channel.Key]channel.IndexFact
-	)
-	if err := db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
-		if err = svc.NewRetrieve().
-			Where(channel.MatchKeys(keys...)).
-			Entries(&channels).
-			Exec(ctx, snap); err != nil {
-			return err
-		}
-		if facts, err = channel.IndexFactsOf(ctx, snap, keys); err != nil {
-			return err
-		}
-		timers := make(set.Set[channel.Key])
-		for _, fact := range facts {
-			if !fact.IsIndex && fact.Index != 0 {
-				timers.Add(fact.Index)
-			}
-		}
-		indexes, err = channel.IndexFactsOf(ctx, snap, timers.Slice())
-		return err
-	}); err != nil {
+) ([]channel.Channel, error) {
+	var channels []channel.Channel
+	if err := svc.NewRetrieve().
+		Where(channel.MatchKeys(keys...)).
+		Entries(&channels).
+		Exec(ctx, db); err != nil {
 		return nil, err
 	}
-	return buildFlows(channels, facts, indexes, name)
+	for _, ch := range channels {
+		if err := validateChannel(ch); err != nil {
+			return nil, err
+		}
+	}
+	if err := validateNames(ctx, db, channels); err != nil {
+		return nil, err
+	}
+	return channels, nil
+}
+
+// loadFlows returns the flows of the channels of cfg.
+func loadFlows(ctx context.Context, cfg Config) ([]flow, error) {
+	channels, err := retrieve(ctx, cfg.DB, cfg.Channel, cfg.Keys)
+	if err != nil {
+		return nil, err
+	}
+	keys := channel.KeysFromChannels(channels)
+	var groups []channel.Keys
+	if cfg.TimeRange.End == telem.TimeStampMax {
+		groups, err = cfg.Framer.LatestClockGroups(ctx, keys)
+	} else {
+		groups, err = cfg.Framer.ClockGroups(ctx, keys, cfg.TimeRange)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return buildFlows(channels, groups), nil
 }
 
 // Dropped returns a validation error for each channel that the engine leaves out,
@@ -342,7 +356,7 @@ func loadFlows(
 func (e *Engine) Dropped() []error { return e.dropped }
 
 // Positions returns the position of each channel that the engine sends: its own in
-// from, else the one in from of the index that timed it on a v0.62 Core, else start.
+// from, else start.
 func (e *Engine) Positions(from Positions, start telem.TimeStamp) Positions {
 	return starts(e.flows, from, start)
 }
@@ -460,6 +474,7 @@ func (e *Engine) openRead(
 ) (*storedRead, error) {
 	it, err := e.cfg.Framer.OpenIterator(ctx, framer.IteratorConfig{
 		Keys:      channel.Keys{ch.Key()},
+		Units:     e.units.Selection(),
 		Bounds:    tr,
 		ChunkSize: e.cfg.ChunkSize,
 	})
@@ -530,7 +545,11 @@ func (e *Engine) read(
 			r.through = tr.End
 			continue
 		}
-		for key, series := range newKeyed(r.it.Value()) {
+		chunk, err := e.keyed(ctx, r.it.Value())
+		if err != nil {
+			return err
+		}
+		for key, series := range chunk {
 			rest[key] = append(rest[key], series...)
 			// The iterator ends a chunk at the stamp of the next sample of the channel.
 			if n := len(series); n > 0 && data.Contains(key) {
@@ -937,7 +956,11 @@ func (l *live) open(ctx context.Context) (*streamer, error) {
 	}
 	fs, err := e.cfg.Framer.NewStreamer(
 		ctx,
-		framer.StreamerConfig{Keys: keys, SendOpenAck: true},
+		framer.StreamerConfig{
+			Keys:        keys,
+			Units:       e.units.Selection(),
+			SendOpenAck: true,
+		},
 	)
 	if err != nil {
 		return nil, err

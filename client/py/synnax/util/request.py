@@ -20,6 +20,13 @@ class DeleteRequest[K](BaseModel):
     keys: list[K]
 
 
+class ReplaceRequest[K](BaseModel):
+    """Asks the Core to give the record with key the hardware of replacement."""
+
+    key: K
+    replacement: K
+
+
 class DispatchRequest[K, A](BaseModel):
     """Asks the Core to apply actions, in order, to the record with key."""
 

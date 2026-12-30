@@ -1162,7 +1162,7 @@ describe("viaTLSProxy", () => {
       .send("/x", { message: "a" }, messageZ, messageZ)
       .catch((e: unknown) => e);
     expect(err).toBeInstanceOf(Unreachable);
-    expect((err as Unreachable).url?.host).toEqual("core.lan");
+    expect((err as Unreachable).url.host).toEqual("core.lan");
   });
 });
 

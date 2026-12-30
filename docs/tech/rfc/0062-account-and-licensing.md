@@ -239,11 +239,11 @@ Core before NTP syncs therefore unlocks itself within a minute of the sync.
 
 The gate lives in one place. `BindTo` in `core/pkg/api/layer.go` keeps three endpoint
 rosters. Login and the connectivity check skip the session token check.
-`license.retrieve` and `license.activate` need a session token but skip the license.
-Every other endpoint also carries `license.Middleware`, which answers `ErrMissing` or
-`ErrExpired` without calling the handler. The middleware never reads the request target.
-License errors register with freighter under the `sy.license` family, so clients decode
-them by type.
+`license.retrieve`, `license.activate`, and `auth.password.set` need a session token but
+skip the license. Every other endpoint also carries `license.Middleware`, which answers
+`ErrMissing` or `ErrExpired` without calling the handler. The middleware never reads the
+request target. License errors register with freighter under the `sy.license` family, so
+clients decode them by type.
 
 The connectivity check carries the state as one word, `ok`, `missing`, or `expired`,
 without authentication. Every client learns it on the round trip it already makes, and

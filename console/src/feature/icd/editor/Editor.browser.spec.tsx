@@ -19,7 +19,7 @@ import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Portal } from "@synnaxlabs/lyra/portal";
 import { pressInPage } from "@synnaxlabs/lyra/testutil";
-import { Panel as PlutoPanel } from "@synnaxlabs/pluto";
+import { Panel } from "@synnaxlabs/pluto";
 import { TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -85,11 +85,11 @@ const renderEditor = async (
   const { panelKey, tabKey } = await createResourceTab(client, icd.resourceID(ic.key));
   await primePanel(wrapper, panelKey);
   const ui = (
-    <PlutoPanel.Scope.Provider value={panelKey}>
-      <PlutoPanel.TabScope.Provider value={tabKey}>
+    <Panel.Scope.Provider value={panelKey}>
+      <Panel.TabScope.Provider value={tabKey}>
         <Content />
-      </PlutoPanel.TabScope.Provider>
-    </PlutoPanel.Scope.Provider>
+      </Panel.TabScope.Provider>
+    </Panel.Scope.Provider>
   );
   // A panel hosts each tab through a portal, so a hidden tab is detached.
   const tree = (hosted: boolean) => (
@@ -1793,7 +1793,9 @@ describe("ICD editor", () => {
       await renderEditor(ic);
       await openOptions(1);
       await openPicker();
-      fireEvent.click(await screen.findByRole("option", { name: "New enumeration" }));
+      fireEvent.click(
+        await screen.findByRole("option", { name: "Create enumeration" }),
+      );
       const input = await screen.findByLabelText<HTMLInputElement>("Enumeration name");
       expect(input.value).toBe(name);
       fireEvent.click(findLastButton("Create"));
@@ -2120,7 +2122,8 @@ describe("ICD editor", () => {
     const ic = await createICD([createJSONMessage([createJSONField("Temp", "/temp")])]);
     await renderEditor(ic);
     await openOptions(1);
-    fireEvent.click(await screen.findByRole("checkbox", { name: "Optional" }));
+    const dialog = await screen.findByRole("dialog", { name: "Field options" });
+    fireEvent.click(await within(dialog).findByRole("checkbox", { name: "Optional" }));
     await waitFor(async () =>
       expect(await retrieveJSONField(ic.key)).toMatchObject({ default: 0 }),
     );

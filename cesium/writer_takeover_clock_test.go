@@ -12,7 +12,6 @@ package cesium_test
 import (
 	"fmt"
 	"slices"
-	"sync"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -21,6 +20,7 @@ import (
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -287,14 +287,8 @@ var _ = Describe("Takeover", func() {
 
 	It("Should take a channel that a pause moves while the takeover waits for a sync",
 		func(ctx SpecContext) {
-			hold := &syncHold{
-				dirs:    []string{channelKeyToPath(d2)},
-				held:    make(chan struct{}),
-				release: make(chan struct{}),
-			}
-			release := sync.OnceFunc(func() { close(hold.release) })
-			DeferCleanup(release)
-			start(ctx, holdSyncFS{FS: xfs.NewMem(), h: hold})
+			fs := fstestutil.Intercept(xfs.NewMem())
+			start(ctx, fs)
 			from := DeferCloseContext(
 				open(ctx, cesium.Group{Keys: both, Adaptive: true}),
 			)
@@ -304,16 +298,16 @@ var _ = Describe("Takeover", func() {
 			mustCommit(ctx, from)
 			want := stored(ctx, d1)
 			to := DeferCloseContext(open(ctx, cesium.Group{Keys: moving}))
-			hold.armed.Store(true)
+			hold := fs.Hold(syncsIn(d2))
 			synced, taken := make(chan error, 1), make(chan error, 1)
 			go func() { synced <- from.Sync(ctx) }()
-			Eventually(ctx, hold.held).Should(BeClosed())
+			Eventually(ctx, hold.Held).Should(BeClosed())
 			go func() { taken <- db.Takeover(ctx, from, to, d1) }()
 			Consistently(taken).ShouldNot(Receive())
 			want = append(want, int64(next))
 			fr := mustWrite(ctx, from, frame(from, both...))
 			Expect(fr.Get(d1).Series[0].Clock).ToNot(Equal(from.Clocks()[0]))
-			release()
+			hold.Release()
 			Eventually(ctx, synced).Should(Receive(Succeed()))
 			Eventually(ctx, taken).Should(Receive(Succeed()))
 			expectLost(ctx, from)
@@ -335,10 +329,10 @@ var _ = Describe("Takeover", func() {
 			Expect(source.Sync(ctx)).To(Succeed())
 			next = 10
 			from := DeferCloseContext(open(ctx, cesium.Group{Keys: moving, TimeOf: d3}))
-			mustWrite(ctx, from, telem.UnaryFrame(d1, telem.NewSeriesV[int64](10)))
+			step(ctx, from, d1)
 			g := cesium.Group{Keys: moving}
 			if sameSource {
-				g.TimeOf = d3
+				g.TimeOf, next = d3, 10
 			} else {
 				next = 20
 			}
@@ -346,7 +340,7 @@ var _ = Describe("Takeover", func() {
 			Expect(db.Takeover(ctx, from, to, d1)).To(SatisfyAll(
 				MatchError(errors.ErrUnsupported),
 				MatchError(ContainSubstring(fmt.Sprintf("channel <%d>", d1))),
-				Not(beMarked(cesium.ErrHandoffRefused)),
+				Not(beMarked(cesium.ErrTakeoverRefused)),
 			))
 			mustCommit(ctx, from)
 			Expect(stored(ctx, d1)).To(Equal([]int64{10}))
@@ -363,7 +357,7 @@ var _ = Describe("Takeover", func() {
 		start(ctx, xfs.NewMem())
 		from, to := arrange(ctx)
 		Expect(db.Takeover(ctx, from, to, d1)).
-			To(SatisfyAll(matcher, beMarked(cesium.ErrHandoffRefused)))
+			To(SatisfyAll(matcher, beMarked(cesium.ErrTakeoverRefused)))
 	},
 		Entry("because it is bounded", func(ctx SpecContext) (from, to *cesium.Writer) {
 			// A later writer holds d1, so to does not claim it at its open.
@@ -438,11 +432,11 @@ var _ = Describe("Takeover", func() {
 		Expect(db.Takeover(ctx, from, to, d1)).To(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("store samples on two clocks")),
-			Not(beMarked(cesium.ErrHandoffRefused)),
+			Not(beMarked(cesium.ErrTakeoverRefused)),
 		))
 		Expect(db.Takeover(ctx, from, from, d1)).To(SatisfyAll(
 			MatchError(validate.ErrValidation),
-			beMarked(cesium.ErrHandoffRefused),
+			beMarked(cesium.ErrTakeoverRefused),
 		))
 		step(ctx, from, both...)
 		mustCommit(ctx, from)

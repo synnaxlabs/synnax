@@ -43,6 +43,7 @@ import { validateIdentifier } from "@/arc/identifier";
 import type { Arc, Key as ArcKey } from "@/arc/types.gen";
 import type { batch } from "@/batch";
 import { NotFoundError } from "@/errors";
+import { project } from "@/project";
 import { query } from "@/query";
 import type { resource } from "@/resource";
 
@@ -51,7 +52,12 @@ export const DELETE_CHANNEL_NAME = "sy_arc_directory_delete";
 
 const createReqZ = z.object({
   directories: z.array(
-    z.object({ key: keyZ.optional(), name: z.string(), parent: keyZ }),
+    z.object({
+      key: keyZ.optional(),
+      name: z.string(),
+      parent: keyZ,
+      project: project.keyZ.optional(),
+    }),
   ),
 });
 const createResZ = z.object({ directories: directoryZ.array() });
@@ -73,6 +79,11 @@ export interface CreateParams {
   key?: Key;
   /** name is the name of the new directory. */
   name: string;
+  /**
+   * project is the project that holds the new directory. When parent is not the root,
+   * the new directory takes the project of parent instead.
+   */
+  project?: project.Key;
 }
 
 export interface ClientConfig {
@@ -197,14 +208,15 @@ export class Client extends query.Retriever<
     parent,
     key,
     name,
+    project,
   }: CreateParams): batch.Request<z.infer<typeof createReqZ>> {
     validateIdentifier(name);
-    const payload = { directories: [{ key, name, parent }] };
+    const payload = { directories: [{ key, name, parent, project }] };
     if (key == null) return { endpoint: "/arc/directory/create", payload };
     return {
       endpoint: "/arc/directory/create",
       payload,
-      apply: () => this.store.set({ key, name, parent }),
+      apply: () => this.store.set({ key, name, parent, project }),
     };
   }
 

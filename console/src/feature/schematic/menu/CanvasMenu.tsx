@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { Menu } from "@synnaxlabs/lyra/menu";
-import { Control, Diagram, Schematic } from "@synnaxlabs/pluto";
+import { Diagram, Schematic } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { ArrangeItems } from "@/feature/schematic/menu/ArrangeItems";
@@ -48,7 +48,7 @@ export const CanvasMenu = (): ReactElement => {
       <Schematic.Menu.DeleteItem />
       <Menu.Divider />
       {canEdit && <Diagram.Menu.ToggleEditItem />}
-      {canCommand && <Control.Menu.ToggleItem />}
+      {canCommand && <Schematic.Menu.ControlItems />}
     </>
   );
 };

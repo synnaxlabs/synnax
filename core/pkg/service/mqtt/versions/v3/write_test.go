@@ -48,7 +48,7 @@ func observe() (alamos.Instrumentation, *observer.ObservedLogs) {
 func variantOf[T icd.JSONFieldVariant](f icd.JSONField) T {
 	GinkgoHelper()
 	v, ok := f.Variant.(T)
-	return MustBeOk(v, ok)
+	return MustBeOK(v, ok)
 }
 
 // fields returns the fields of the JSON message msg.
@@ -614,7 +614,7 @@ var _ = Describe("WriteMigration", func() {
 				read(ctx, old.Key).Targets,
 				func(t v3.WriteTarget, _ int) v3.WriteCommandVariant {
 					sp, ok := t.Variant.(v3.SparkplugWriteTarget)
-					return MustBeOk(sp, ok).Command.Variant
+					return MustBeOK(sp, ok).Command.Variant
 				},
 			)
 			Expect(commands).To(HaveExactElements(

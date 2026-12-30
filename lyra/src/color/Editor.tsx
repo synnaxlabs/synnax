@@ -83,14 +83,17 @@ interface UseHSVAReturn {
 /**
  * Holds the color as HSVA so the hue survives a move to gray, black, or white, where
  * RGB cannot carry it. Resyncs when the value changes to a color the HSVA does not
- * produce.
+ * produce at the value's alpha.
  */
 const useHSVA = (value: color.Crude): UseHSVAReturn => {
   const [hsva, setHSVA] = useState(() => color.hsva(value));
   const [prev, setPrev] = useState(value);
   if (!color.equals(prev, value)) {
     setPrev(value);
-    if (!color.equals(color.fromHSVA(hsva), value)) setHSVA(color.hsva(value));
+    const [h, s, v] = hsva;
+    const kept: color.HSVA = [h, s, v, color.opacity(value)];
+    if (color.equals(color.fromHSVA(kept), value)) setHSVA(kept);
+    else setHSVA(color.hsva(value));
   }
   return { value: hsva, set: setHSVA };
 };

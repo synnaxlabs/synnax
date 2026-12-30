@@ -12,10 +12,57 @@
 package v5
 
 import (
-	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
+	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v1"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	"github.com/synnaxlabs/x/encoding/orc"
+	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"uuid"
 )
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (c Configuration) EncodeOrc(w *orc.Writer) error {
+	w.Int64(int64(c.Time))
+	w.Bool(c.Commits != nil)
+	if c.Commits != nil {
+		w.Uint32(uint32(len(c.Commits)))
+		for i := range c.Commits {
+			if err := c.Commits[i].EncodeOrc(w); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (c *Configuration) DecodeOrc(r *orc.Reader) error {
+	{
+		rawV, err := r.Int64()
+		if err != nil {
+			return err
+		}
+		c.Time = telem.TimeStamp(rawV)
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			c.Commits = make([]UnitCommit, n)
+			for i := range c.Commits {
+				if err = c.Commits[i].DecodeOrc(r); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
 
 // EncodeOrc writes the value to w in the Orc binary format.
 func (rv Range) EncodeOrc(w *orc.Writer) error {
@@ -42,6 +89,14 @@ func (rv Range) EncodeOrc(w *orc.Writer) error {
 	if rv.Parent != nil {
 		w.Bool(true)
 		w.Write((*rv.Parent)[:])
+	} else {
+		w.Bool(false)
+	}
+	if rv.Configuration != nil {
+		w.Bool(true)
+		if err := rv.Configuration.EncodeOrc(w); err != nil {
+			return err
+		}
 	} else {
 		w.Bool(false)
 	}
@@ -103,6 +158,57 @@ func (rv *Range) DecodeOrc(r *orc.Reader) error {
 			}
 			rv.Parent = &hv
 		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv Configuration
+			if err = hv.DecodeOrc(r); err != nil {
+				return err
+			}
+			rv.Configuration = &hv
+		}
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (uc UnitCommit) EncodeOrc(w *orc.Writer) error {
+	if uc.Project != nil {
+		w.Bool(true)
+		w.Write((*uc.Project)[:])
+	} else {
+		w.Bool(false)
+	}
+	w.String(uc.Hash)
+	w.String(uc.Path)
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (uc *UnitCommit) DecodeOrc(r *orc.Reader) error {
+	var err error
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv project.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			uc.Project = &hv
+		}
+	}
+	if uc.Hash, err = r.String(); err != nil {
+		return err
+	}
+	if uc.Path, err = r.String(); err != nil {
+		return err
 	}
 	return nil
 }

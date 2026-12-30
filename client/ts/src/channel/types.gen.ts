@@ -14,6 +14,7 @@ import * as z from "zod";
 
 import { group } from "@/group";
 import { node } from "@/node";
+import { project } from "@/project";
 import { resource } from "@/resource";
 
 export const keyZ = z.uint32().or(
@@ -26,6 +27,9 @@ export type Key = z.infer<typeof keyZ>;
 
 export const localKeyZ = zod.uint20;
 export type LocalKey = z.infer<typeof localKeyZ>;
+
+export const unitKeyZ = zod.uint16;
+export type UnitKey = z.infer<typeof unitKeyZ>;
 
 export const DIRECTIONS = ["read", "write"] as const;
 const directionZSchema = z.enum(DIRECTIONS);
@@ -40,28 +44,25 @@ type OrderFieldZSchema = typeof orderFieldZSchema;
 export interface OrderFieldZ extends OrderFieldZSchema {}
 export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
 export type OrderField = z.infer<typeof orderFieldZ>;
-const commandStatePairZSchema = z.object({
-  /** command is the channel that commands the port. */
-  command: keyZ.refine((v) => v !== 0, "Command is required"),
-  /** state is the channel that holds the state of the port. */
-  state: zod.nullToUndefined(keyZ),
+const pointZSchema = z.object({
+  /**
+   * device is the device. Absent when the task names none, or when the caller cannot
+   * retrieve it.
+   */
+  device: resource.idZ.optional(),
+  /**
+   * address names the place on the device, such as a port, a register, or a topic.
+   * Empty when the task names only the device.
+   */
+  address: z.string().default(""),
+  /** disabled is whether the task skips the point. */
+  disabled: z.boolean().default(false),
 });
-type CommandStatePairZSchema = typeof commandStatePairZSchema;
-export interface CommandStatePairZ extends CommandStatePairZSchema {}
-/** CommandStatePair is the pair of channels that writes to one port. */
-export const commandStatePairZ: CommandStatePairZ = commandStatePairZSchema;
-export interface CommandStatePair extends z.infer<typeof commandStatePairZ> {}
-const useZSchema = z.object({
-  /** id is the record that uses the channel. */
-  id: resource.idZ,
-  /** direction is how the record uses the channel. */
-  direction: directionZ,
-});
-type UseZSchema = typeof useZSchema;
-export interface UseZ extends UseZSchema {}
-/** Use is a record that reads or writes a channel. */
-export const useZ: UseZ = useZSchema;
-export interface Use extends z.infer<typeof useZ> {}
+type PointZSchema = typeof pointZSchema;
+export interface PointZ extends PointZSchema {}
+/** Point is a place where a task reads or writes a channel. */
+export const pointZ: PointZ = pointZSchema;
+export interface Point extends z.infer<typeof pointZ> {}
 const countLimitedResponseZSchema = z.object({
   /** count is how many channels count against the license channel limit. */
   count: z.uint32(),
@@ -84,7 +85,6 @@ export type Where = {
   name?: filter.String;
   leaseholder?: filter.Set<typeof node.keyZ>;
   dataType?: filter.Set<typeof telem.dataTypeZ>;
-  isIndex?: filter.Bool;
   builtin?: filter.Bool;
   virtual?: boolean;
   path?: filter.Set<z.ZodString>;
@@ -93,6 +93,9 @@ export type Where = {
   grouped?: boolean;
   calculated?: boolean;
   used?: filter.Bool;
+  projects?: project.Key[];
+  devices?: resource.ID[];
+  global?: boolean;
 };
 export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   {
@@ -100,12 +103,12 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
     key: filter.setZ(keyZ).optional(),
     /** name selects by name. */
     name: filter.stringZ.optional(),
-    /** leaseholder selects by leaseholder. */
+    /**
+     * leaseholder matches the channels that any of the given nodes holds the lease of.
+     */
     leaseholder: filter.setZ(node.keyZ).optional(),
     /** dataType selects by data_type. */
     dataType: filter.setZ(telem.dataTypeZ).optional(),
-    /** isIndex matches the index channels, or every other channel when false. */
-    isIndex: filter.boolZ.optional(),
     /** builtin matches the built-in channels, or every other channel when false. */
     builtin: filter.boolZ.optional(),
     /** virtual matches virtual channels, or every other channel when false. */
@@ -135,6 +138,19 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
      * channels with no such link when false. Records the caller cannot retrieve count.
      */
     used: filter.boolZ.optional(),
+    /** projects matches the channels in any of the given projects. */
+    projects: zod.nullToUndefined(project.keyZ.array()),
+    /**
+     * devices matches the channels that tasks read or write on any of the given
+     * devices. Tasks the caller cannot retrieve count. A device the caller cannot
+     * retrieve matches no channel.
+     */
+    devices: zod.nullToUndefined(resource.idZ.array()),
+    /**
+     * global matches the channels in no project, or the channels in a project when
+     * false.
+     */
+    global: z.boolean().optional(),
   },
   () => whereZ,
 );
@@ -147,6 +163,36 @@ export interface Order extends z.infer<typeof orderZ> {}
 
 export const nameZ = z.string().min(1, "Name is required");
 export type Name = z.infer<typeof nameZ>;
+const useZSchema = z.object({
+  /** id is the record that uses the channel. */
+  id: resource.idZ,
+  /** direction is how the record uses the channel. */
+  direction: directionZ,
+  /**
+   * points are the places where the record, a task, uses the channel, in the order of
+   * its config. Empty for a record that names no place, such as a line plot.
+   */
+  points: pointZ.array().default(() => []),
+});
+type UseZSchema = typeof useZSchema;
+export interface UseZ extends UseZSchema {}
+/** Use is a record that reads or writes a channel. */
+export const useZ: UseZ = useZSchema;
+export interface Use extends z.infer<typeof useZ> {}
+const cursorZSchema = z.object({
+  /** key is the key of the channel at the position. */
+  key: keyZ,
+  /** name is the name of the channel at the position, when the order sorts by it. */
+  name: nameZ.optional(),
+});
+type CursorZSchema = typeof cursorZSchema;
+export interface CursorZ extends CursorZSchema {}
+/**
+ * Cursor is a position in an order of channels: the sort value and the key of a
+ * channel.
+ */
+export const cursorZ: CursorZ = cursorZSchema;
+export interface Cursor extends z.infer<typeof cursorZ> {}
 const payloadZSchema = z.object({
   /**
    * key is the unique identifier for this channel, automatically assigned by Synnax.
@@ -164,17 +210,6 @@ const payloadZSchema = z.object({
    * timestamp).
    */
   dataType: telem.dataTypeZ,
-  /**
-   * isIndex is true if this is an index channel. Index channels must have int64 values
-   * (TIMESTAMP data type) written in ascending order, and are most commonly Unix
-   * nanosecond timestamps.
-   */
-  isIndex: z.boolean().default(false),
-  /**
-   * index is the channel used to index this channel's values, associating each value
-   * with a timestamp.
-   */
-  index: keyZ.default(0),
   /**
    * virtual is true if this channel does not store data in the database but can still
    * be used for streaming purposes.
@@ -216,6 +251,21 @@ const payloadZSchema = z.object({
    * when the caller can retrieve the calculation.
    */
   calculation: z.uuid().optional(),
+  /** project is the project that holds the channel. Absent when global. */
+  project: project.keyZ.optional(),
+  /** unit is the unit of new samples and of reads, such as psi. Empty means no unit. */
+  unit: z.string().default(""),
+  /**
+   * units is the text of each unit that the channel has had. Key 0 is for the samples
+   * from before the channel had a unit. Samples whose unit a repair lost have key
+   * 65535, which never has an entry.
+   */
+  units: zod.nullToUndefined(z.record(unitKeyZ, z.string())),
+  /**
+   * unitKey is the entry of units that new samples are in. Its text is unit. Two
+   * entries can have one text, so the text alone does not name the entry.
+   */
+  unitKey: unitKeyZ.default(0),
 });
 type PayloadZSchema = typeof payloadZSchema;
 export interface PayloadZ extends PayloadZSchema {}
@@ -226,29 +276,6 @@ export interface PayloadZ extends PayloadZSchema {}
  */
 export const payloadZ: PayloadZ = payloadZSchema;
 export interface Payload extends z.infer<typeof payloadZ> {}
-const cursorZSchema = z.object({
-  /** key is the key of the channel at the position. */
-  key: keyZ,
-  /** name is the name of the channel at the position, when the order sorts by it. */
-  name: nameZ.optional(),
-});
-type CursorZSchema = typeof cursorZSchema;
-export interface CursorZ extends CursorZSchema {}
-/**
- * Cursor is a position in an order of channels: the sort value and the key of a
- * channel.
- */
-export const cursorZ: CursorZ = cursorZSchema;
-export interface Cursor extends z.infer<typeof cursorZ> {}
-const retrieveResponseZSchema = /* @__PURE__ */ filter.retrieveResponseZ({
-  /** channels are the channels the request selects. */
-  channels: payloadZ.array().default(() => []),
-});
-type RetrieveResponseZSchema = typeof retrieveResponseZSchema;
-export interface RetrieveResponseZ extends RetrieveResponseZSchema {}
-/** RetrieveResponse holds the channels a RetrieveRequest selects. */
-export const retrieveResponseZ: RetrieveResponseZ = retrieveResponseZSchema;
-export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the channels that match the term, closest match first. */
   searchTerm: z.string().optional(),
@@ -261,11 +288,17 @@ const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** includePath includes the path of each record. */
   includePath: z.boolean().optional(),
   /**
+   * project is the project to read each path of the where in, and each name of a strict
+   * where: from the top of the project and of the Global tier. An absent project reads
+   * them in every project. A project that does not exist fails as not found.
+   */
+  project: project.keyZ.optional(),
+  /**
    * strict looks up each key, name, and path of the where as the Core does: a name is
    * the channel of that name at the top level, and a missing one fails as not found. A
    * strict where holds only key, name, and path matches, at the top level or as the
    * branches of one or. A strict retrieve takes no search term, order, cursor, or
-   * limit.
+   * limit. A name or path at which several projects hold a channel fails.
    */
   strict: z.boolean().optional(),
 });
@@ -274,6 +307,15 @@ export interface RetrieveRequestZ extends RetrieveRequestZSchema {}
 /** RetrieveRequest is a request to retrieve channels. */
 export const retrieveRequestZ: RetrieveRequestZ = retrieveRequestZSchema;
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
+const retrieveResponseZSchema = /* @__PURE__ */ filter.retrieveResponseZ({
+  /** channels are the channels the request selects. */
+  channels: payloadZ.array().default(() => []),
+});
+type RetrieveResponseZSchema = typeof retrieveResponseZSchema;
+export interface RetrieveResponseZ extends RetrieveResponseZSchema {}
+/** RetrieveResponse holds the channels a RetrieveRequest selects. */
+export const retrieveResponseZ: RetrieveResponseZ = retrieveResponseZSchema;
+export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 
 export const resourceID = resource.createIDFactory<Key>("channel");
 export const TYPE_RESOURCE_ID = resourceID(0);

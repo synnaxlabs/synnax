@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/x/content"
 )
 
@@ -128,8 +129,11 @@ func HashChannelTypes(
 }
 
 // HashedTables returns the tables of the records that the hash of an ICD message
-// depends on: ICDs, and the enumerations that their fields link.
-func HashedTables() []string { return []string{tableName, "enumeration"} }
+// depends on: ICDs, the enumerations that their fields link, and the scales of the read
+// bindings.
+func HashedTables() []string {
+	return append(scale.HashedTables(), tableName, "enumeration")
+}
 
 // HashFraming writes to h the framing of ic, so an edit to how ic splits a byte stream
 // changes the hash.

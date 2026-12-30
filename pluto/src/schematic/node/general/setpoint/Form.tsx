@@ -11,6 +11,7 @@ import type { ReactElement } from "react";
 
 import { Form } from "@/schematic/node/common/form";
 import type { ColorFallbacks, FormProps } from "@/schematic/node/spec";
+import { Command } from "@/vis/command";
 
 export const colorFallbacks = {
   fillColor: Form.primaryFallback,
@@ -19,7 +20,7 @@ export const colorFallbacks = {
 export const SetpointForm = (props: FormProps): ReactElement => (
   <Form.Command
     {...props}
-    stateSection={<Form.StateSection />}
+    stateSection={<Command.StateSection />}
     appearance={<Form.UnitsField />}
   />
 );

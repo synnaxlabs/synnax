@@ -21,6 +21,9 @@
 #include "driver/ethercat/pdo/pdo.h"
 
 namespace driver::ethercat::coe {
+/// @brief the most entries that sub-index 0 of an object can count.
+constexpr uint32_t MAX_SUB_INDEX = 254;
+
 /// @brief an SDO read of an object that the slave does not have.
 inline const x::errors::Error OBJECT_MISSING = errors::SDO_READ_ERROR.sub(
     "object_missing"

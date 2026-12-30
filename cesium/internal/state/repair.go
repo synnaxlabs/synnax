@@ -33,8 +33,9 @@ type Skipped struct {
 
 // ReplayEach applies the records of the durable entry of sequence in replay mode, as
 // Replay does, but each record alone: it skips a record that breaks a rule, applies the
-// rest, and returns the skipped records in order. It also skips each record of records
-// that stale holds.
+// rest, and returns the skipped records in order. Tombstones of one key in a row that
+// break no rule together apply together. It also skips each record of records that
+// stale holds.
 //
 // Of a Commit that breaks a rule, it applies each slot that breaks none, as Rebuild
 // does with the pieces of a lost commit, and no slot when the slot of the clock or the
@@ -62,8 +63,14 @@ func (c *core) applyEach(
 		return nil, refuse("entry %d follows entry %d", sequence, c.sequence)
 	}
 	var skipped []Skipped
-	for _, r := range records {
+	for i := 0; i < len(records); i++ {
+		ts := tombstonesOf(records[i:])
+		if len(ts) > 1 && c.tombstones(ts) == nil {
+			i += len(ts) - 1
+			continue
+		}
 		var err error
+		r := records[i]
 		if !slices.Contains(stale, r) {
 			if err = c.record(r); err == nil {
 				continue

@@ -15,89 +15,6 @@ import { NI } from "@/feature/ni";
 
 const DEVICE = "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90";
 
-interface ScaleExpectation {
-  scale: NI.Task.Scale;
-  result: boolean;
-}
-
-describe("scales", () => {
-  const expectations: ScaleExpectation[] = [
-    { scale: NI.Task.createScale("none"), result: true },
-    { scale: NI.Task.createScale("linear"), result: true },
-    { scale: NI.Task.createScale("map"), result: true },
-    { scale: NI.Task.createScale("table"), result: true },
-    {
-      scale: {
-        type: "linear",
-        slope: Infinity,
-        yIntercept: 0,
-        preScaledUnits: "Volts",
-        scaledUnits: "Volts",
-      },
-      result: false,
-    },
-    {
-      scale: {
-        type: "linear",
-        slope: Infinity,
-        yIntercept: 0,
-        preScaledUnits: "Volts",
-        scaledUnits: "Volts",
-      },
-      result: false,
-    },
-    {
-      scale: {
-        type: "map",
-        preScaledUnits: "Volts",
-        scaledUnits: "Volts",
-        preScaledMin: 2,
-        preScaledMax: 1,
-        scaledMin: 0,
-        scaledMax: 1,
-      },
-      result: false,
-    },
-    {
-      scale: {
-        type: "map",
-        preScaledUnits: "Volts",
-        scaledUnits: "Volts",
-        preScaledMin: 0,
-        preScaledMax: 1,
-        scaledMin: 1,
-        scaledMax: 0,
-      },
-      result: false,
-    },
-    {
-      scale: {
-        type: "table",
-        preScaledUnits: "Volts",
-        scaledUnits: "Volts",
-        preScaledVals: [0, -1],
-        scaledVals: [0, 1],
-      },
-      result: false,
-    },
-    { scale: NI.Task.createScale("polynomial"), result: false },
-    {
-      scale: {
-        ...NI.Task.createScale("polynomial"),
-        reverseCoeffs: [0, 1],
-      } as NI.Task.Scale,
-      result: true,
-    },
-  ];
-
-  expectations.forEach(({ scale, result }) => {
-    const { type } = scale;
-    it(`should be able to parse ${type} scale`, () => {
-      expect(z.validate(NI.Task.SCALE_SCHEMAS[type], scale)).toEqual(result);
-    });
-  });
-});
-
 describe("analog read task", () => {
   it("should be able to parse a valid task", () => {
     expect(
@@ -544,76 +461,59 @@ describe("default ranges", () => {
   });
 });
 
-describe("custom scales on deploy", () => {
-  const REVERSED_MAP: NI.Task.Scale = {
-    type: "map",
-    preScaledUnits: "Volts",
-    scaledUnits: "Volts",
-    preScaledMin: 2,
-    preScaledMax: 1,
-    scaledMin: 0,
-    scaledMax: 1,
-  };
-  const DECREASING_TABLE: NI.Task.Scale = {
-    type: "table",
-    preScaledUnits: "Volts",
-    scaledUnits: "Volts",
-    preScaledVals: [0, -1],
-    scaledVals: [0, 1],
-  };
-  const analogRead = (customScale: NI.Task.Scale) => ({
-    ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),
-    channels: [{ ...NI.Task.createAIChannel(), key: "0", device: DEVICE, customScale }],
-  });
-  const counterRead = (customScale: NI.Task.Scale) => ({
-    ...NI.Task.COUNTER_READ_SCHEMAS.config.parse({}),
-    channels: [{ ...NI.Task.createCIChannel(), key: "0", device: DEVICE, customScale }],
-  });
-  const analogWrite = (customScale: NI.Task.Scale) => ({
-    ...NI.Task.ANALOG_WRITE_SCHEMAS.config.parse({ device: DEVICE, channels: [] }),
-    channels: [{ ...NI.Task.createAOChannel(), key: "0", customScale }],
-  });
-  const scalePaths = (deployZ: z.ZodType, config: unknown) =>
-    deployZ
-      .safeParse(config)
-      .error?.issues.map(({ path }) => path)
-      .filter((path) => path.includes("customScale")) ?? [];
+describe("shared channels", () => {
+  const FIX = "Give each its own channel, or switch one off, then deploy the task.";
+  const READ_RATES = { sampleRate: 10, streamRate: 5 };
 
   it.each([
-    ["analog read", NI.Task.deployAnalogReadConfigZ, analogRead],
-    ["counter read", NI.Task.deployCounterReadConfigZ, counterRead],
-    ["analog write", NI.Task.deployAnalogWriteConfigZ, analogWrite],
-  ] as const)("should reject a reversed map scale on a %s channel", (_, z, create) => {
-    expect(scalePaths(z, create(REVERSED_MAP))).toContainEqual([
-      "channels",
-      0,
-      "customScale",
-      "preScaledMin",
-    ]);
-  });
-
-  it.each([
-    ["analog read", NI.Task.deployAnalogReadConfigZ, analogRead],
-    ["counter read", NI.Task.deployCounterReadConfigZ, counterRead],
-    ["analog write", NI.Task.deployAnalogWriteConfigZ, analogWrite],
-  ] as const)(
-    "should reject a decreasing table scale on a %s channel",
-    (_, z, create) => {
-      expect(scalePaths(z, create(DECREASING_TABLE))).toContainEqual([
-        "channels",
-        0,
-        "customScale",
-        "preScaledVals",
-      ]);
+    {
+      ports: "ai0 and temperature sensor",
+      schema: NI.Task.deployAnalogReadConfigZ,
+      field: "channel",
+      channels: [
+        NI.Task.createAIChannel("ai_voltage"),
+        NI.Task.createAIChannel("ai_temp_builtin"),
+      ],
     },
-  );
-
-  it("should accept a valid map scale", () => {
-    expect(
-      scalePaths(
-        NI.Task.deployAnalogReadConfigZ,
-        analogRead(NI.Task.createScale("map")),
-      ),
-    ).toEqual([]);
+    {
+      ports: "ctr0 and ctr1",
+      schema: NI.Task.deployCounterReadConfigZ,
+      field: "channel",
+      channels: [NI.Task.createCIChannel(), { ...NI.Task.createCIChannel(), port: 1 }],
+    },
+    {
+      ports: "port0/line0 and port0/line1",
+      schema: NI.Task.deployDigitalReadConfigZ,
+      field: "channel",
+      channels: [NI.Task.createDIChannel(), { ...NI.Task.createDIChannel(), line: 1 }],
+    },
+    {
+      ports: "ao0 and ao1",
+      schema: NI.Task.deployAnalogWriteConfigZ,
+      field: "cmdChannel",
+      channels: [NI.Task.createAOChannel(), { ...NI.Task.createAOChannel(), port: 1 }],
+    },
+    {
+      ports: "port0/line0 and port0/line1",
+      schema: NI.Task.deployDigitalWriteConfigZ,
+      field: "cmdChannel",
+      channels: [NI.Task.createDOChannel(), { ...NI.Task.createDOChannel(), line: 1 }],
+    },
+  ])("should name $ports of a $field", ({ ports, schema, field, channels }) => {
+    const issues = schema.safeParse({
+      ...READ_RATES,
+      stateRate: 10,
+      channels: channels.map((c, i) => ({
+        ...c,
+        key: `k${i}`,
+        device: DEVICE,
+        [field]: 55,
+      })),
+    }).error?.issues;
+    const message = `${ports} both use one channel. ${FIX}`;
+    expect(issues).toEqual([
+      expect.objectContaining({ path: ["channels", 0, field], message }),
+      expect.objectContaining({ path: ["channels", 1, field], message }),
+    ]);
   });
 });

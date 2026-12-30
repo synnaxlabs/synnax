@@ -287,7 +287,6 @@ const Bar = ({ range }: BarProps): ReactElement | null => {
       <div
         className={CSS.cls(
           CSS.BE("range-timeline", "bar"),
-          hue == null && CSS.BEM("range-timeline", "bar", "plain"),
           open && CSS.BEM("range-timeline", "bar", "open"),
         )}
         style={style}

@@ -10,6 +10,7 @@
 package device_test
 
 import (
+	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -27,10 +28,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var (
-	deviceType = resource.ID{Type: resource.TypeNIDevice}
-	statusType = resource.ID{Type: resource.TypeStatus}
-)
+var deviceType = resource.ID{Type: resource.TypeNIDevice}
 
 var _ = Describe("Service", func() {
 	var u user.User
@@ -39,32 +37,17 @@ var _ = Describe("Service", func() {
 	// grantWrites lets u write any NI device, its status, and the rack it sits on.
 	grantWrites := func(ctx SpecContext, r rack.Key) {
 		GinkgoHelper()
-		testutil.Grant(ctx, db, svc, u, testutil.Writes(), deviceType, statusType)
-		testutil.Grant(
-			ctx,
-			db,
-			svc,
-			u,
-			[]access.Action{access.ActionUpdate},
-			r.ResourceID(),
-		)
+		testutil.GrantWrites(ctx, db, svc, u, deviceType, r.ResourceID())
 	}
 	grantRetrieve := func(ctx SpecContext) {
 		GinkgoHelper()
-		testutil.Grant(
-			ctx,
-			db,
-			svc,
-			u,
-			[]access.Action{access.ActionRetrieve},
-			deviceType,
-		)
+		testutil.GrantRetrieve(ctx, db, svc, u, deviceType)
 	}
 	createDevice := func(ctx SpecContext, overrides ...func(*device.Device)) device.Device {
 		GinkgoHelper()
 		d := device.Device{
 			Rack:         svc.Rack.EmbeddedKey,
-			Name:         "PXI-6255",
+			Name:         "PXI-6255 " + uuid.New().String(),
 			Serial:       new(uuid.New().String()),
 			ResourceName: uuid.New().String(),
 			Model:        "PXI-6255",
@@ -126,6 +109,30 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Create", func() {
+		testutil.ItRenamesIfTaken(func(
+			ctx context.Context, name string, renameIfTaken bool,
+		) (string, error) {
+			testutil.GrantWrites(
+				ctx, db, svc, u, deviceType, svc.Rack.EmbeddedKey.ResourceID(),
+			)
+			record := device.Device{
+				Rack:         svc.Rack.EmbeddedKey,
+				Name:         name,
+				Serial:       new(uuid.New().String()),
+				ResourceName: uuid.New().String(),
+				Model:        "PXI-6255",
+			}
+			res, err := create(testutil.AuthedCtx(ctx, u), apidevice.CreateRequest{
+				Devices:       []device.Device{record},
+				RenameIfTaken: renameIfTaken,
+			})
+			if err != nil {
+				return "", err
+			}
+			DeferCleanup(deleteDevice, res.Devices[0].Key)
+			return res.Devices[0].Name, nil
+		})
+
 		testutil.ItFailsMissingReplay(&db, &apiSvc)
 
 		It(
@@ -420,6 +427,48 @@ var _ = Describe("Service", func() {
 				apidevice.DeleteRequest{Keys: []device.Key{d.Key}},
 			)).Error().To(MatchError(access.ErrDenied))
 			Expect(retrieveDevice(ctx, d.Key).Key).To(Equal(d.Key))
+		})
+	})
+
+	Describe("Replace", func() {
+		It("Should move the hardware of the replacement into the device", func(
+			ctx SpecContext,
+		) {
+			old, next := createDevice(ctx), createDevice(ctx)
+			grantWrites(ctx, old.Rack)
+			grantRetrieve(ctx)
+			Expect(replace(
+				testutil.AuthedCtx(ctx, u),
+				apidevice.ReplaceRequest{Key: old.Key, Replacement: next.Key},
+			)).Error().ToNot(HaveOccurred())
+			got := retrieveDevice(ctx, old.Key)
+			Expect(got.Name).To(Equal(old.Name))
+			Expect(got.Serial).To(Equal(next.Serial))
+			Expect(svc.NI.Devices.NewRetrieve().
+				Where(device.MatchKeys(next.Key)).
+				Exists(ctx, db)).To(BeFalse())
+		})
+
+		It("Should reject the request when the subject can only retrieve", func(
+			ctx SpecContext,
+		) {
+			old, next := createDevice(ctx), createDevice(ctx)
+			grantRetrieve(ctx)
+			Expect(replace(
+				testutil.AuthedCtx(ctx, u),
+				apidevice.ReplaceRequest{Key: old.Key, Replacement: next.Key},
+			)).Error().To(MatchError(access.ErrDenied))
+			Expect(retrieveDevice(ctx, old.Key).Serial).To(Equal(old.Serial))
+		})
+
+		It("Should reject the request before it names a device that the subject "+
+			"cannot retrieve", func(ctx SpecContext) {
+			old, next := createDevice(ctx), createDevice(ctx)
+			grantWrites(ctx, old.Rack)
+			Expect(replace(
+				testutil.AuthedCtx(ctx, u),
+				apidevice.ReplaceRequest{Key: old.Key, Replacement: next.Key},
+			)).Error().To(MatchError(access.ErrDenied))
 		})
 	})
 })

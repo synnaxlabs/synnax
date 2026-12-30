@@ -33,6 +33,7 @@ DELETE_CHANNEL = "sy_http_server_delete"
 
 class _CreateRequest(BaseModel):
     servers: list[Server]
+    rename_if_taken: bool = False
 
 
 class _CreateResponse(BaseModel):
@@ -48,22 +49,29 @@ class Client:
         self._client = client
 
     @overload
-    def create(self, servers: Server) -> Server: ...
+    def create(self, servers: Server, *, rename_if_taken: bool = ...) -> Server: ...
 
     @overload
-    def create(self, servers: list[Server]) -> list[Server]: ...
+    def create(
+        self, servers: list[Server], *, rename_if_taken: bool = ...
+    ) -> list[Server]: ...
 
-    def create(self, servers: Server | list[Server]) -> Server | list[Server]:
+    def create(
+        self, servers: Server | list[Server], *, rename_if_taken: bool = False
+    ) -> Server | list[Server]:
         """Creates HTTP servers. Use ``dispatch`` to edit a server that exists.
 
         :param servers: The server to create, or a list of servers.
+        :param rename_if_taken: Whether a server whose name is taken gets the first free
+            number, such as ``"PLC (1)"``. When False, a taken name raises a
+            ValidationError.
         :returns: The created server, or the list of created servers.
         :raises ValidationError: If a server is invalid, its key exists, or it names a
             rack or secret that does not exist.
         """
         res = self._client.send(
             "/http/server/create",
-            _CreateRequest(servers=normalize(servers)),
+            _CreateRequest(servers=normalize(servers), rename_if_taken=rename_if_taken),
             _CreateResponse,
         )
         return res.servers[0] if isinstance(servers, Server) else res.servers

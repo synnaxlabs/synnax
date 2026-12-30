@@ -9,7 +9,10 @@
 
 //! The parts of the Console shell that its programs and tests share.
 
+pub mod certificate;
+pub mod crypto;
 pub mod discovery;
+pub mod fips;
 pub mod tls_proxy;
 #[cfg(target_os = "linux")]
 pub mod webkit;

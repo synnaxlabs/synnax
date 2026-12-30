@@ -235,6 +235,15 @@ std::pair<Receiver, x::errors::Error> receiver(
     return Receiver::create(entries, icds, channels, {}, datagram, std::move(now));
 }
 
+/// @brief returns channels a merged with channels b.
+std::map<synnax::channel::Key, synnax::channel::Channel> merged(
+    std::map<synnax::channel::Key, synnax::channel::Channel> a,
+    const std::map<synnax::channel::Key, synnax::channel::Channel> &b
+) {
+    a.insert(b.begin(), b.end());
+    return a;
+}
+
 /// @brief returns the receiver of the entry of cfg on a stream, which sends requests.
 Receiver create(
     const Config &cfg,
@@ -257,6 +266,26 @@ x::errors::Error refused(
     const std::map<synnax::channel::Key, synnax::channel::Channel> &channels = {}
 ) {
     return receiver(entries, icds, channels, false).second;
+}
+
+/// @brief returns the receiver of the entries of a and b, in that order, on a stream.
+Receiver create(const Config &a, const Config &b) {
+    return ASSERT_NIL_P(receiver(
+        {a.entry(), b.entry()},
+        {a.ic, b.ic},
+        merged(a.channels, b.channels),
+        false
+    ));
+}
+
+/// @brief returns the error of creating a receiver of the entries of a and b on a
+/// stream.
+x::errors::Error refused(const Config &a, const Config &b) {
+    return refused(
+        {a.entry(), b.entry()},
+        {a.ic, b.ic},
+        merged(a.channels, b.channels)
+    );
 }
 
 /// @brief returns an unsigned binary field named name in the byte at offset.
@@ -952,15 +981,6 @@ TEST(Receiver, DropsBytesWhenRequestFails) {
     ASSERT_EQ(fr.series->at(0).values<double>(), (std::vector{7.0}));
 }
 
-/// @brief returns channels a merged with channels b.
-std::map<synnax::channel::Key, synnax::channel::Channel> merged(
-    std::map<synnax::channel::Key, synnax::channel::Channel> a,
-    const std::map<synnax::channel::Key, synnax::channel::Channel> &b
-) {
-    a.insert(b.begin(), b.end());
-    return a;
-}
-
 /// @returns the entry of cfg, which sends a message of start when the transport opens,
 /// and sends requests.
 synnax::bus::ReadEntry starting(
@@ -1165,12 +1185,7 @@ TEST(Receiver, SendsStartRequestsThatFailedAtNextRead) {
 TEST(Receiver, GivesFrameToEntryWithMatchingMessage) {
     const auto a = lines("A", 2, "first");
     const auto b = lines("B", 3, "second");
-    auto r = ASSERT_NIL_P(receiver(
-        {a.entry(), b.entry()},
-        {a.ic, b.ic},
-        merged(a.channels, b.channels),
-        false
-    ));
+    auto r = create(a, b);
     Memory t;
     t.push("B,2\nA,1\n");
     x::telem::Frame fr;
@@ -1186,12 +1201,7 @@ TEST(Receiver, GivesFrameToEntryWithMatchingMessage) {
 TEST(Receiver, ListsChannelsOfEachEntry) {
     const auto a = lines("A", 2, "first");
     const auto b = lines("B", 3, "second");
-    const auto r = ASSERT_NIL_P(receiver(
-        {a.entry(), b.entry()},
-        {a.ic, b.ic},
-        merged(a.channels, b.channels),
-        false
-    ));
+    const auto r = create(a, b);
     ASSERT_EQ(r.channels(), (std::vector<synnax::channel::Key>{2, 3}));
     ASSERT_EQ(
         r.time_groups(),
@@ -1205,12 +1215,7 @@ TEST(Source, WritesBoundChannels) {
     for (const bool disabled: {false, true}) {
         const auto a = lines("A", 2, "first");
         const auto b = lines("B", 3, "second");
-        auto r = ASSERT_NIL_P(receiver(
-            {a.entry(), b.entry()},
-            {a.ic, b.ic},
-            merged(a.channels, b.channels),
-            false
-        ));
+        auto r = create(a, b);
         const Source src(nullptr, nullptr, std::move(r), {}, disabled);
         const auto cfg = src.writer_config();
         ASSERT_EQ(cfg.channels, (std::vector<synnax::channel::Key>{2, 3}));
@@ -1248,11 +1253,7 @@ TEST(Receiver, GivesLineToLongestPrefixAcrossEntries) {
 TEST(Receiver, RejectsEntriesWithOnePrefix) {
     const auto a = lines("T", 2, "first");
     const auto b = lines("T", 3, "second");
-    const auto err = refused(
-        {a.entry(), b.entry()},
-        {a.ic, b.ic},
-        merged(a.channels, b.channels)
-    );
+    const auto err = refused(a, b);
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
     ASSERT_EQ(
         err.data(),
@@ -1265,11 +1266,7 @@ TEST(Receiver, RejectsEntriesWithOnePrefix) {
 TEST(Receiver, RejectsJSONAndTextEntries) {
     const auto a = documents(std::nullopt, 2, "first");
     const auto b = lines("T", 3, "second");
-    const auto err = refused(
-        {a.entry(), b.entry()},
-        {a.ic, b.ic},
-        merged(a.channels, b.channels)
-    );
+    const auto err = refused(a, b);
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
     ASSERT_EQ(
         err.data(),
@@ -1286,12 +1283,7 @@ TEST(Receiver, WarnsAboutFrameThatNoEntryMatches) {
     second.value = "b";
     const auto a = documents(first, 2, "first");
     const auto b = documents(second, 3, "second");
-    auto r = ASSERT_NIL_P(receiver(
-        {a.entry(), b.entry()},
-        {a.ic, b.ic},
-        merged(a.channels, b.channels),
-        false
-    ));
+    auto r = create(a, b);
     Memory t;
     t.push("not json\n");
     x::telem::Frame fr;
@@ -1356,12 +1348,7 @@ TEST(Receiver, WarnsWhenTimeFieldStalls) {
 TEST(Receiver, GivesBinaryFrameToEntryWithMatchingIdentifier) {
     const auto a = tagged(1, 2, "first");
     const auto b = tagged(2, 3, "second");
-    auto r = ASSERT_NIL_P(receiver(
-        {a.entry(), b.entry()},
-        {a.ic, b.ic},
-        merged(a.channels, b.channels),
-        false
-    ));
+    auto r = create(a, b);
     Memory t;
     t.push(std::vector<std::uint8_t>{2, 7, 1, 5});
     x::telem::Frame fr;
@@ -1382,12 +1369,7 @@ TEST(Receiver, GivesJSONFrameToEntryWhoseRuleItMeets) {
     second.value = "b";
     const auto a = documents(first, 2, "first");
     const auto b = documents(second, 3, "second");
-    auto r = ASSERT_NIL_P(receiver(
-        {a.entry(), b.entry()},
-        {a.ic, b.ic},
-        merged(a.channels, b.channels),
-        false
-    ));
+    auto r = create(a, b);
     Memory t;
     t.push(std::string(R"({"type": "b", "v": 7})") + "\n");
     x::telem::Frame fr;
@@ -1815,12 +1797,7 @@ TEST(Receiver, RejectsEntriesThatReadOneMessage) {
 TEST(Receiver, GivesFrameOfNoOtherEntryToEarlierBinaryCatchAll) {
     const auto a = pairs();
     const auto b = tagged(1, 3, "second");
-    auto r = ASSERT_NIL_P(receiver(
-        {a.entry(), b.entry()},
-        {a.ic, b.ic},
-        merged(a.channels, b.channels),
-        false
-    ));
+    auto r = create(a, b);
     Memory t;
     t.push(std::vector<std::uint8_t>{1, 5, 2, 7});
     x::telem::Frame fr;
@@ -1837,12 +1814,7 @@ TEST(Receiver, GivesFrameOfNoOtherEntryToEarlierBinaryCatchAll) {
 TEST(Receiver, GivesFrameOfNoOtherEntryToEarlierTextCatchAll) {
     const auto a = lines("", 2, "first");
     const auto b = lines("T", 3, "second");
-    auto r = ASSERT_NIL_P(receiver(
-        {a.entry(), b.entry()},
-        {a.ic, b.ic},
-        merged(a.channels, b.channels),
-        false
-    ));
+    auto r = create(a, b);
     Memory t;
     t.push("T,5\nX,7\n");
     x::telem::Frame fr;
@@ -1862,12 +1834,7 @@ TEST(Receiver, GivesDocumentOfNoOtherEntryToEarlierJSONCatchAll) {
     rule.pointer = "/type";
     rule.value = "b";
     const auto b = documents(rule, 3, "second");
-    auto r = ASSERT_NIL_P(receiver(
-        {a.entry(), b.entry()},
-        {a.ic, b.ic},
-        merged(a.channels, b.channels),
-        false
-    ));
+    auto r = create(a, b);
     Memory t;
     t.push(
         std::string(R"({"type": "b", "v": 5})") + "\n" + R"({"type": "a", "v": 7})" +
@@ -1887,12 +1854,7 @@ TEST(Receiver, GivesDocumentOfNoOtherEntryToEarlierJSONCatchAll) {
 TEST(Receiver, GivesFrameOfNoOtherEntryToLastCatchAll) {
     const auto a = lines("T", 2, "first");
     const auto b = lines("", 3, "second");
-    auto r = ASSERT_NIL_P(receiver(
-        {a.entry(), b.entry()},
-        {a.ic, b.ic},
-        merged(a.channels, b.channels),
-        false
-    ));
+    auto r = create(a, b);
     Memory t;
     t.push("T,5\nX,7\n");
     x::telem::Frame fr;
@@ -1910,11 +1872,7 @@ TEST(Receiver, RejectsJSONAndBinaryEntries) {
     const auto a = documents(std::nullopt, 2, "first");
     Config b{synnax::icd::BinaryPayload{}, synnax::icd::DelimitedFraming{}, "second"};
     b.bind<synnax::icd::BinaryPayload>(byte_field("v", 1), 3);
-    const auto err = refused(
-        {a.entry(), b.entry()},
-        {a.ic, b.ic},
-        merged(a.channels, b.channels)
-    );
+    const auto err = refused(a, b);
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
     ASSERT_EQ(
         err.data(),
@@ -1947,11 +1905,7 @@ TEST(Receiver, RejectsICDsWithDifferentFramings) {
     const auto a = lines("A", 2, "first");
     auto b = lines("B", 3, "second");
     b.ic.framing = synnax::icd::DelimitedFraming{.delimiter = "\r\n"};
-    const auto err = refused(
-        {a.entry(), b.entry()},
-        {a.ic, b.ic},
-        merged(a.channels, b.channels)
-    );
+    const auto err = refused(a, b);
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
     ASSERT_EQ(err.data(), "ICDs first and second frame the stream differently");
 }
@@ -2135,12 +2089,7 @@ TEST(Receiver, KeepsFrameThatMatchingEntryFailsToDecode) {
     v.position = 2;
     a.bind<synnax::icd::TextPayload>(v, 2);
     const auto b = lines("T", 3, "second");
-    auto r = ASSERT_NIL_P(receiver(
-        {a.entry(), b.entry()},
-        {a.ic, b.ic},
-        merged(a.channels, b.channels),
-        false
-    ));
+    auto r = create(a, b);
     Memory t;
     t.push("TT,5\n");
     x::telem::Frame fr;
@@ -2165,12 +2114,7 @@ TEST(Receiver, SkipsFrameWhoseFieldMatchingEntryFailsToDecode) {
     w.pointer = "/w";
     a.bind<synnax::icd::JSONPayload>(w, 3);
     const auto b = documents(std::nullopt, 5, "second");
-    auto r = ASSERT_NIL_P(receiver(
-        {a.entry(), b.entry()},
-        {a.ic, b.ic},
-        merged(a.channels, b.channels),
-        false
-    ));
+    auto r = create(a, b);
     Memory t;
     t.push(std::string(R"({"v": 1, "w": {}})") + "\n");
     x::telem::Frame fr;
@@ -2191,12 +2135,7 @@ TEST(Receiver, SkipsFrameWhoseFieldMatchingEntryFailsToDecode) {
 TEST(Receiver, KeepsBinaryFrameThatMatchingEntryFailsToDecode) {
     const auto a = tagged(1, 3, "first", 2);
     const auto b = pairs();
-    auto r = ASSERT_NIL_P(receiver(
-        {a.entry(), b.entry()},
-        {a.ic, b.ic},
-        merged(a.channels, b.channels),
-        false
-    ));
+    auto r = create(a, b);
     Memory t;
     t.push(std::vector<std::uint8_t>{1, 5});
     x::telem::Frame fr;
@@ -2220,12 +2159,7 @@ TEST(Receiver, WarnsAboutJSONFrameThatMeetsRulesOfTwoEntries) {
     auto w = v;
     w.pointer = "/w";
     const auto b = documents(w, 3, "second");
-    auto r = ASSERT_NIL_P(receiver(
-        {a.entry(), b.entry()},
-        {a.ic, b.ic},
-        merged(a.channels, b.channels),
-        false
-    ));
+    auto r = create(a, b);
     Memory t;
     t.push(std::string(R"({"v": 1, "w": 2})") + "\n");
     x::telem::Frame fr;

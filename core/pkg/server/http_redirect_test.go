@@ -11,6 +11,7 @@ package server_test
 
 import (
 	"bufio"
+	"context"
 	"crypto/tls"
 	"fmt"
 	"net"
@@ -23,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/security/cert/file"
 	"github.com/synnaxlabs/synnax/pkg/security/testutil"
 	"github.com/synnaxlabs/synnax/pkg/server"
+	servertestutil "github.com/synnaxlabs/synnax/pkg/server/testutil"
 	httptestutil "github.com/synnaxlabs/x/http/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	xnet "github.com/synnaxlabs/x/net"
@@ -42,28 +44,35 @@ var _ = Describe("HttpRedirect", func() {
 			"/usr/local/synnax/certs/node.key",
 		))
 		received := false
-		b := MustSucceed(server.Serve(server.Config{
+		b := run(server.Config{
 			Listeners: []server.Listener{{
-				Address: localhost,
-				TLS:     prov.TLSConfigFor(src),
+				Address:  localhost,
+				TLS:      prov.TLSConfigFor(src),
+				Loopback: true,
 			}},
 			Security: server.SecurityConfig{Insecure: new(false)},
 			Branches: []server.Branch{
 				server.NewHTTPRedirectBranch(),
-				server.NewSimpleHTTPBranch(
-					http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-						received = true
-						w.WriteHeader(http.StatusOK)
-					}),
-					server.RoutingPolicyServeAlwaysPreferSecure,
-				),
+				&servertestutil.Branch{
+					Handler: http.HandlerFunc(
+						func(w http.ResponseWriter, r *http.Request) {
+							received = true
+							w.WriteHeader(http.StatusOK)
+						},
+					),
+					Policy: server.RoutingPolicyServeAlwaysPreferSecure,
+				},
 			},
-		}))
+		})
 
 		l := MustSucceed(cert.NewLoader(cert.LoaderConfig{FS: fs}))
 		tr := &http.Transport{
 			TLSClientConfig: &tls.Config{
 				RootCAs: certPool(MustSucceed(l.TrustAnchorsPEM())),
+			},
+			// The Core may not hold [::1] on its port: see loopbackAddress.
+			DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(ctx, "tcp4", addr)
 			},
 		}
 		client := &http.Client{Transport: tr}
@@ -79,7 +88,6 @@ var _ = Describe("HttpRedirect", func() {
 		))
 		Expect(resp.StatusCode).To(Equal(http.StatusOK))
 		Expect(received).To(BeTrue())
-		Expect(b.Close()).To(Succeed())
 	})
 
 	Describe("Redirect target", func() {
@@ -95,20 +103,25 @@ var _ = Describe("HttpRedirect", func() {
 				"/usr/local/synnax/certs/node.crt",
 				"/usr/local/synnax/certs/node.key",
 			))
-			b = MustOpen(server.Serve(server.Config{
+			b = run(server.Config{
 				Listeners: []server.Listener{
-					{Address: localhost, TLS: prov.TLSConfigFor(src)},
+					{
+						Address:  localhost,
+						TLS:      prov.TLSConfigFor(src),
+						Loopback: true,
+					},
 					{
 						Address: xnet.Address{
 							Host: "synnax.test",
 							Port: new(uint16(0)),
 						},
-						TLS: prov.TLSConfigFor(src),
+						TLS:      prov.TLSConfigFor(src),
+						Loopback: true,
 					},
 				},
 				Security: server.SecurityConfig{Insecure: new(false)},
 				Branches: []server.Branch{server.NewHTTPRedirectBranch()},
-			}))
+			})
 		})
 		const (
 			loopback = 0
@@ -116,7 +129,6 @@ var _ = Describe("HttpRedirect", func() {
 		)
 		respond := func(listener int, host string) httptestutil.Response {
 			GinkgoHelper()
-			// These Listeners bind all interfaces, so loopback reaches them.
 			addr := b.Addresses()[listener]
 			conn := MustOpen(net.Dial("tcp", onLoopback(addr)))
 			MustSucceed(fmt.Fprintf(
@@ -182,6 +194,20 @@ var _ = Describe("HttpRedirect", func() {
 		})
 	})
 })
+
+var _ = DescribeTable("Reachable",
+	func(host string, reachable bool) {
+		Expect(server.Reachable(host)).To(Equal(reachable))
+	},
+	Entry("no host", "", false),
+	Entry("localhost", "localhost", false),
+	Entry("an IPv4 loopback address", "127.0.0.2", false),
+	Entry("the IPv6 loopback address", "::1", false),
+	Entry("each IPv4 interface", "0.0.0.0", false),
+	Entry("each IPv6 interface", "::", false),
+	Entry("a name", "test-cell-2", true),
+	Entry("a network address", "192.168.1.5", true),
+)
 
 // receive reads the response to a raw request on conn.
 func receive(conn net.Conn) httptestutil.Response {

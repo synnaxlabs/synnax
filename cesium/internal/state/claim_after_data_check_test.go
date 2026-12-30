@@ -59,7 +59,7 @@ var _ = Describe("Check: a claim that starts after the stored data of its key", 
 				Expect(from.Close()).To(Succeed())
 				closed = true
 			}
-			d := MustSucceed(s.BeginDelete([]uint32{6}, s.Drops(), 12, 20))
+			d := MustSucceed(beginDelete(s, []uint32{6}, s.Drops(), 12, 20))
 			DeferCleanup(func() { Expect(d.Release()).To(Succeed()) })
 			soon, cancel := context.WithTimeout(ctx, 2*time.Second)
 			defer cancel()
@@ -97,6 +97,6 @@ var _ = Describe("Check: a claim that starts after the stored data of its key", 
 		from := MustOpen(s.OpenWriter(ctx, clockWriter(100, false, 5, 6)))
 		to := inheriting(ctx, 9, 6)
 		Expect(from.MoveTo(ctx, to, []uint32{6})).To(BeTrue())
-		Expect(MustBeOk(MustSucceed2(to.Held(6))).ID).To(Equal(uint64(8)))
+		Expect(MustBeOK(MustSucceed2(to.Held(6))).ID).To(Equal(uint64(8)))
 	})
 })

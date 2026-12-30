@@ -81,7 +81,7 @@ var _ = Describe("Dispatch", func() {
 			key = newKey()
 			c = e.create(
 				ctx,
-				stored("Before", newCertificate(key, "a", time.Hour)),
+				stored("Replaced", newCertificate(key, "a", time.Hour)),
 				encodeKey(key),
 			)
 		})
@@ -135,10 +135,10 @@ var _ = Describe("Dispatch", func() {
 			}, "a PEM change"),
 			Entry("with an empty PEM", func() certificate.Action {
 				return replace("")
-			}, "holds no certificate"),
+			}, "must be PEM text that starts with -----BEGIN CERTIFICATE-----"),
 			Entry("with a PEM that holds a private key", func() certificate.Action {
 				return replace(string(encodeKey(newKey())))
-			}, "Send a private key as private_key_pem"),
+			}, "contains a private key. Remove it, and keep only certificates."),
 		)
 
 		It(

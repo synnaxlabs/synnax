@@ -93,11 +93,15 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		if err := s.fitLines(&sch); err != nil {
 			return resource.ID{}, err
 		}
+		if err = s.table.MoveTargets(ctx, tx, &sch, opts.Move); err != nil {
+			return resource.ID{}, err
+		}
 		if _, err = s.table.DropDangling(ctx, tx, &sch); err != nil {
 			return resource.ID{}, err
 		}
 		sch.Group, sch.Project = opts.Group, &proj
-		if err := s.NewWriter(tx).Create(ctx, &sch); err != nil {
+		w := s.NewWriter(tx).WithRenameIfTaken(opts.RenameIfTaken)
+		if err := w.Create(ctx, &sch); err != nil {
 			return resource.ID{}, err
 		}
 		return ResourceID(sch.Key), nil
@@ -136,7 +140,7 @@ func (s *Service) importOld(
 		func(id resource.ID) bool { return retrievable != nil && retrievable(id) },
 		intern,
 		func(ctx context.Context, sym *symbol.Symbol) error {
-			return s.Symbol.NewWriter(tx).Create(ctx, sym)
+			return s.Symbol.NewWriter(tx).WithRenameIfTaken(true).Create(ctx, sym)
 		},
 	)
 }

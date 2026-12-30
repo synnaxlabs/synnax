@@ -10,7 +10,7 @@
 // @vitest-environment node
 
 import reactRenderer from "@astrojs/react/server.js";
-import { experimental_AstroContainer as AstroContainer } from "astro/container";
+import { experimental_AstroContainer } from "astro/container";
 import { renderToString } from "react-dom/server";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { builtinEnvironments } from "vitest/runtime";
@@ -62,7 +62,7 @@ const scrub = (value: number): void => {
 
 describe("lightbox", () => {
   beforeAll(async () => {
-    const container = await AstroContainer.create();
+    const container = await experimental_AstroContainer.create();
     container.addServerRenderer({ name: "@astrojs/react", renderer: reactRenderer });
     dialogHTML = await container.renderToString(Lightbox);
     // Astro renders only outside the browser, so the DOM arrives after the render.

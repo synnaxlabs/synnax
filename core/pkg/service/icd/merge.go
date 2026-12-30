@@ -22,8 +22,9 @@ import (
 // fields keeps the key of the existing field with its name. Each existing message and
 // field matches once, so repeated names match in order. All other values come from
 // imported, and existing messages and fields that imported does not hold are dropped,
-// with each reply to a dropped message. Multiplexor references within an imported
-// message are rewritten to the kept keys. merge does not modify its arguments.
+// with each reply to a dropped message. Field identifiers and multiplexor references
+// within an imported message are rewritten to the kept keys. merge does not modify its
+// arguments.
 func merge(existing ICD, imported []Message) ICD {
 	old := make(map[string][]Message, len(existing.Messages))
 	for _, m := range existing.Messages {
@@ -72,7 +73,8 @@ func keepFieldKeys(p *Payload, old Payload) map[FieldKey]FieldKey {
 	return keys
 }
 
-// remap rewrites the multiplexor references of m through the given key map.
+// remap rewrites the field identifier and the multiplexor references of m through the
+// given key map.
 func remap(
 	m Message,
 	fieldKeys map[FieldKey]FieldKey,
@@ -80,6 +82,14 @@ func remap(
 	p, ok := m.Payload.Variant.(BinaryPayload)
 	if !ok {
 		return m
+	}
+	if p.Identifier != nil {
+		if id, ok := p.Identifier.Variant.(FieldIdentifier); ok {
+			if key, ok := fieldKeys[id.Field]; ok {
+				id.Field = key
+				p.Identifier = &Identifier{Variant: id}
+			}
+		}
 	}
 	p.Fields = slices.Clone(p.Fields)
 	for i, f := range p.Fields {

@@ -273,7 +273,8 @@ std::string name_of(const icd::Message &msg, const icd::FieldKey &key) {
 
 /// @brief replaces the sample of last with sample i of s, in the data type of s.
 void set_last(x::telem::Series &last, const x::telem::Series &s, const std::size_t i) {
-    if (last.data_type() != s.data_type()) {
+    // A copy_from of a wider data type can leave last with no room for one sample.
+    if (last.data_type() != s.data_type() || last.cap() == 0) {
         last = s.sample(static_cast<int>(i));
         return;
     }

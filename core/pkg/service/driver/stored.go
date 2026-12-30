@@ -62,7 +62,7 @@ func lastStoredIn(
 			}
 		}
 	}
-	if err = errors.Combine(it.Error(), it.Close()); err != nil {
+	if err := errors.Combine(it.Error(), it.Close()); err != nil {
 		return 0, err
 	}
 	return last, nil

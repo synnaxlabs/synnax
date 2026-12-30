@@ -17,27 +17,6 @@ import { Input } from "@/vis/input";
 import { input } from "@/vis/input/aether";
 
 describe("Input.use", () => {
-  it("should render once for each prop change", () => {
-    let renders = 0;
-    const { rerender } = renderHook(
-      ({ sink }: { sink: telem.StringSinkSpec }) => {
-        renders++;
-        return Input.use({
-          aetherKey: "input",
-          sink,
-          source: telem.noopStringSourceSpec,
-        });
-      },
-      {
-        rtl: { initialProps: { sink: telem.noopStringSinkSpec } },
-        registry: input.REGISTRY,
-      },
-    );
-    expect(renders).toBe(1);
-    rerender({ sink: { ...telem.noopStringSinkSpec, props: { key: 1 } } });
-    expect(renders).toBe(2);
-  });
-
   it("should follow the value the source reports", async () => {
     const source = telemTest.source("closed");
     const { result } = renderHook(

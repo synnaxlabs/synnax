@@ -38,7 +38,6 @@ import type {
   Streamer,
   StreamerConfig,
   StreamerUpdateOptions,
-  StreamOpener,
 } from "@/framer/streamer";
 
 type NormalizedStreamerConfig = Extract<StreamerConfig, { channels: unknown }>;
@@ -49,6 +48,11 @@ const normalizeConfig = (config: StreamerConfig): NormalizedStreamerConfig =>
   typeof config === "object" && !Array.isArray(config) && "channels" in config
     ? { ...config }
     : { channels: config };
+
+/** Opens a stream of a {@link HardenedStreamer} with the channels that it has now. */
+export type HardenedStreamOpener = (
+  config: NormalizedStreamerConfig,
+) => Promise<Streamer>;
 
 /** Options for {@link HardenedStreamer}. */
 export interface HardenedStreamerOptions {
@@ -82,7 +86,7 @@ export class HardenedStreamer implements Streamer {
 
   private current: Streamer | null = null;
   private readonly breaker: breaker.Breaker;
-  private readonly opener: StreamOpener;
+  private readonly opener: HardenedStreamOpener;
   private readonly config: NormalizedStreamerConfig;
   private readonly onReopen?: () => void;
   private readonly onDrop?: (error: Error) => void;
@@ -94,9 +98,13 @@ export class HardenedStreamer implements Streamer {
   private openedAt = TimeStamp.now();
   private closed = false;
   private reconnecting: Promise<void> | null = null;
+  // unanswered is true from an update until the Core acks it or a new stream opens.
+  private unanswered = false;
+  // refusal is the last rejection of an update on the current stream.
+  private refusal: Error | null = null;
 
   constructor(
-    opener: StreamOpener,
+    opener: HardenedStreamOpener,
     config: StreamerConfig,
     {
       breaker: breakerConfig = {},
@@ -139,7 +147,7 @@ export class HardenedStreamer implements Streamer {
    * @returns A promise that resolves to a new hardened streamer
    */
   static async open(
-    opener: StreamOpener,
+    opener: HardenedStreamOpener,
     config: StreamerConfig,
     options?: HardenedStreamerOptions,
   ): Promise<HardenedStreamer> {
@@ -151,24 +159,26 @@ export class HardenedStreamer implements Streamer {
   /**
    * Opens the underlying stream, retrying connectivity failures under the breaker.
    * Call once after construction; {@link open} does both.
-   * @throws the open failure when it is not retriable or the breaker is exhausted.
+   * @throws the open failure when a retry cannot fix it or the breaker is exhausted.
    */
   async start(): Promise<void> {
-    await this.runStreamer(false);
+    await this.runStreamer("start");
   }
 
-  private async runStreamer(notifyReopen: boolean = true): Promise<void> {
-    // A long-lived stream that dropped is a fresh incident: reconnect immediately. A
-    // short-lived one is a failing cycle (e.g. a server that accepts streams and
-    // instantly ends them): keep backing off, or the loop dials hot.
-    if (notifyReopen)
-      if (TimeStamp.since(this.openedAt).greaterThan(this.stableAfter))
+  private async runStreamer(cause: "start" | "drop" | "refusal"): Promise<void> {
+    // A long-lived stream that dropped is a fresh incident, and one that ended on a
+    // refused update had a good connection: reconnect immediately. Another short-lived
+    // one is a failing cycle (e.g. a server that accepts streams and instantly ends
+    // them): keep backing off, or the loop dials hot.
+    if (cause !== "start")
+      if (
+        cause === "refusal" ||
+        TimeStamp.since(this.openedAt).greaterThan(this.stableAfter)
+      )
         this.breaker.reset();
       else if (!(await this.breaker.wait())) throw new EOF();
     while (!this.closed)
       try {
-        if (this.current != null) this.current.close();
-        this.current = null;
         const next = await this.opener(this.config);
         // closed while the open was in flight: the fresh stream is already
         // retired and must not be handed to callers
@@ -178,7 +188,9 @@ export class HardenedStreamer implements Streamer {
         }
         this.current = next;
         this.openedAt = TimeStamp.now();
-        if (notifyReopen) this.onReopen?.();
+        this.unanswered = false;
+        this.refusal = null;
+        if (cause !== "start") this.onReopen?.();
         return;
       } catch (e) {
         this.current = null;
@@ -213,11 +225,15 @@ export class HardenedStreamer implements Streamer {
   }
 
   // A failure during an in-flight reconnect joins it; a second run would open a
-  // competing stream and leak the loser.
-  private async reconnect(error: Error): Promise<void> {
-    if (this.reconnecting == null) {
+  // competing stream and leak the loser. A failure of a stream that another one already
+  // replaced does nothing.
+  private async reconnect(error: Error, failed: Streamer | null): Promise<void> {
+    if (this.reconnecting == null && this.current === failed) {
       this.onDrop?.(error);
-      this.reconnecting = this.runStreamer().finally(() => {
+      this.current?.close();
+      this.current = null;
+      const cause = this.unanswered && isDefinitive(error) ? "refusal" : "drop";
+      this.reconnecting = this.runStreamer(cause).finally(() => {
         this.reconnecting = null;
       });
     }
@@ -229,25 +245,29 @@ export class HardenedStreamer implements Streamer {
     options?: StreamerUpdateOptions,
   ): Promise<void> {
     if (this.closed) throw new EOF();
-    const prev = this.config.channels;
-    const prevUntimed = this.config.untimedKeys;
-    this.config.channels = channels;
-    this.config.untimedKeys = options?.untimedKeys;
+    const { current } = this;
     try {
+      this.unanswered = true;
       await this.wrapped.update(channels, options);
     } catch (e) {
       if (this.closed) throw new EOF();
       const err = errors.fromUnknown(e);
-      // A rejection of the keys recurs on every retry, and leaves the stream as it was.
-      if (isDefinitive(err)) {
-        this.config.channels = prev;
-        this.config.untimedKeys = prevUntimed;
+      // A rejection of the keys recurs on every retry. The Core ends the stream with
+      // it, so the stream reopens with the keys accepted before. Until then the ended
+      // stream fails each update with the same error, which does not answer it.
+      if (isDefinitive(err) && err !== this.refusal) {
+        this.refusal = err;
         throw err;
       }
       // an EOF the client did not ask for is a drop, as in read
-      await this.reconnect(err);
+      await this.reconnect(err, current);
       return await this.update(channels, options);
     }
+    // A stream that dropped right after the ack reopens with the keys from before.
+    if (this.current !== current) return await this.update(channels, options);
+    this.unanswered = false;
+    this.config.channels = channels;
+    this.config.untimedKeys = options?.untimedKeys;
   }
 
   async next(): Promise<IteratorResult<Frame>> {
@@ -261,13 +281,14 @@ export class HardenedStreamer implements Streamer {
 
   async read(): Promise<Frame> {
     if (this.closed) throw new EOF();
+    const { current } = this;
     try {
       return await this.wrapped.read();
     } catch (e) {
       if (this.closed) throw new EOF();
       // an EOF the client did not ask for is a drop: the server ended the
       // stream, so reconnect like any other failure
-      await this.reconnect(errors.fromUnknown(e));
+      await this.reconnect(errors.fromUnknown(e), current);
       return await this.read();
     }
   }

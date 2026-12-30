@@ -146,6 +146,7 @@ CI_PATHS = (
     ".github/actions/",
     ".github/scripts/",
     ".github/agents/",
+    "infra/agent-cli/",
     "scripts/agent/",
 )
 # GitHub runs a workflow from any pushed branch with the secrets of the repository, so

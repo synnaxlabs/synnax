@@ -28,9 +28,7 @@ import {
   useForm,
 } from "@/feature/can/bus/queries";
 import { INTEGRATION_KEY, MAKE } from "@/feature/can/bus/types";
-import { Analytics } from "@/platform/analytics";
-import { Device as PlatformDevice } from "@/platform/device";
-import { Rack } from "@/platform/rack";
+import { Device } from "@/platform/device";
 
 const beforeValidate = ({
   get,
@@ -83,46 +81,32 @@ const FDFields = (): ReactElement => {
   );
 };
 
+const useConnectForm = Device.createUseConnectForm({
+  useForm,
+  integration: INTEGRATION_KEY,
+  name: "CAN",
+  initialValues: INITIAL_VALUES,
+  beforeValidate,
+});
+
 /** The connect form of a typed CAN bus. Closes with the key of the bus. */
-const Connect = ({
-  deviceKey,
-  rack: defaultRack,
-  close,
-  onBack,
-}: PlatformDevice.ConnectProps): ReactElement => {
-  const { capture } = Analytics.use();
-  const result = useForm({
-    query: deviceKey == null ? null : { key: deviceKey },
-    initialValues: { ...INITIAL_VALUES, rack: defaultRack ?? 0 },
-    beforeValidate,
-    afterSave: ({ get }) => {
-      if (deviceKey == null)
-        capture("device_connected", { integration: INTEGRATION_KEY });
-      close(get(formPath.key).value);
-    },
-  });
-  const rackKey = Form.useFieldValue(formPath.rack, { ctx: result.form });
-  const reason = Rack.useBlockedReason({
-    integration: INTEGRATION_KEY,
-    name: "CAN",
-    rack: rackKey,
-  });
+const Connect = (props: Device.ConnectProps): ReactElement => {
+  const result = useConnectForm(props);
   return (
-    <PlatformDevice.ConnectForm
+    <Device.ConnectForm
       {...result}
       icon={<Icon.CAN />}
       header={HEADER}
       namePlaceholder="Bus name"
-      reason={reason}
-      onCancel={() => close()}
-      onBack={onBack}
+      onCancel={() => props.close()}
+      onBack={props.onBack}
     >
       <Form.Section title="Interface">
         <Flex.Box x>
-          <InterfaceField blocked={reason} />
+          <InterfaceField blocked={result.reason} />
           <BackendField path={formPath.adapter.backend} />
         </Flex.Box>
-        <PlatformDevice.RackField integration={INTEGRATION_KEY} />
+        <Device.RackField integration={INTEGRATION_KEY} />
       </Form.Section>
       <Form.Section title="Bus">
         <Flex.Box x>
@@ -140,20 +124,17 @@ const Connect = ({
         </Flex.Box>
         <FDFields />
       </Form.Section>
-    </PlatformDevice.ConnectForm>
+    </Device.ConnectForm>
   );
 };
 
-export const useConnectModal = PlatformDevice.createConnectModal(
-  Connect,
-  INTEGRATION_KEY,
-);
+export const useConnectModal = Device.createConnectModal(Connect, INTEGRATION_KEY);
 
 const HEADER = ["Device", "Connect", "CAN bus"];
 
 const BITRATE_INPUT_PROPS = { endContent: "bit/s" } as const;
 
-export const NETWORK: PlatformDevice.Network = {
+export const NETWORK: Device.Network = {
   key: INTEGRATION_KEY,
   name: "CAN",
   title: "CAN bus",

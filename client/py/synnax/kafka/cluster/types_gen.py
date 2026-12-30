@@ -17,16 +17,15 @@ from uuid import UUID, uuid4
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
 from synnax import (
-    channel as channel_,
     group as group_,
-    icd,
+    project as project_,
     rack as rack_,
     secret,
     status as status_,
     tls,
 )
 from synnax.resource import ID
-from x import filter, net, payload, validate
+from x import filter, net, validate
 from x.filter import shorthand
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
@@ -47,26 +46,6 @@ class Credentials(BaseModel):
 
     username: str = Field(min_length=1)
     password: Annotated[secret.Key, AfterValidator(validate.non_nil_uuid)]
-
-
-class Read(BaseModel):
-    """Binds a value in the records of a topic to a channel.
-
-    Attributes:
-        topic: Is the topic to consume.
-        record_key: Is the Kafka key of the records read here, never empty. Absent reads
-            each record of the topic whose key no other read of the topic names, keyless
-            records included.
-        message: Is the ICD message that the values of the records hold.
-        pointer: Is the JSON Pointer to the value in the message.
-        channel: Is the channel that holds the samples of the value.
-    """
-
-    topic: str = Field(min_length=1)
-    record_key: str | None = Field(default=None, min_length=1)
-    message: Annotated[icd.MessageKey, AfterValidator(validate.non_nil_uuid)]
-    pointer: payload.Pointer = ""
-    channel: channel_.Key = Field(gt=0, le=4294967295)
 
 
 class Order(BaseModel):
@@ -126,6 +105,7 @@ class Where(BaseModel):
         rack: Selects by rack.
         groups: Matches the clusters in any of the given groups.
         grouped: Matches the clusters in a group, or in no group when false.
+        projects: Matches the clusters in any of the given projects.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -138,8 +118,9 @@ class Where(BaseModel):
     rack: filter.Set[rack_.Key] | None = None
     groups: list[group_.Key] | None = None
     grouped: bool | None = None
+    projects: list[project_.Key] | None = None
 
-    @field_validator("groups", mode="before")
+    @field_validator("groups", "projects", mode="before")
     @classmethod
     def _read_lists(cls, value: Any) -> Any:
         return shorthand.read_list(value)
@@ -158,6 +139,7 @@ WhereInput = TypedDict(
         "rack": filter.SetInput[rack_.Key],
         "groups": group_.Key | list[group_.Key],
         "grouped": bool,
+        "projects": project_.Key | list[project_.Key],
     },
     total=False,
 )
@@ -241,9 +223,10 @@ class Cluster(BaseModel):
             and a broker with no port takes 9092.
         transport: Is the transport that the Core connects to the brokers over.
         auth: Is the authentication that the brokers require.
-        reads: Bind the values that read tasks consume to channels.
         status: Is the current connection status of the cluster.
         group: Is the group the cluster sits in, if any.
+        project: Is the project that holds the cluster. Absent when the cluster is
+            global.
     """
 
     key: Key = Field(default_factory=uuid4)
@@ -254,9 +237,9 @@ class Cluster(BaseModel):
         default_factory=lambda: PlaintextTransport(type="plaintext")
     )
     auth: Auth = Field(default_factory=lambda: NoneAuth(mechanism="none"))
-    reads: list[Read] = Field(default_factory=list)
     status: Status | None = None
     group: group_.Key | None = None
+    project: project_.Key | None = None
 
     @_override
     def __hash__(self) -> int:

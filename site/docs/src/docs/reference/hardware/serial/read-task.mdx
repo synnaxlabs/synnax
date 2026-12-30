@@ -44,9 +44,9 @@ one device on an RS-485 line.
 - **Timestamps** -> the task stamps each message with the time that its bytes arrived. A
   JSON message can instead take its time from a timestamp field.
 - **Bad values** -> when a field of a message fails to decode, the task writes no sample
-  for that message to the index channel of the field, or to any channel on that index. A
-  virtual channel loses only its own sample. The task shows the warning "Failed to
-  decode message".
+  for that message to any data channel. A virtual channel loses only its own sample.
+  Fields that different multiplexor values select drop separately. The task shows the
+  warning "Failed to decode message".
 - **One read task** -> a serial device runs one read task at a time. To read more
   messages, add entries to that task.
 
@@ -62,7 +62,8 @@ one device on an RS-485 line.
 2. Click **Add entry**. The entry reads a new message with no fields. The message goes
    into the ICD that most entries read, or into a new ICD named after the device.
 3. Select the entry. In **Message format**, select the message that the device sends, or
-   select **New JSON message**, **New text message**, or **New binary message**.
+   select **Create JSON message**, **Create text message**, or **Create binary
+   message**.
 4. Click **Open in editor** next to **Message format**. In the ICD editor, set the
    **Framing** at the top. See [framing](/reference/hardware/icds/reference#framing).
 5. Back in the task, click **Add field** for each value of the message. Select a field
@@ -72,9 +73,9 @@ one device on an RS-485 line.
    crossed out.
 8. Click <Icon.Play /> (**Deploy and start**).
 
-The Console creates a channel for each field that the task reads. It names the channel
+The Core creates a channel for each field that the task reads. It names the channel
 after the device, the position of the entry, and the field, such as `Scale_1_weight`.
-After the task creates the channel, you can rename it in the **Channel** field.
+After the task creates the channel, you can rename it in **Name**.
 
 To read more than one message in an entry, select the entry and click **Add message**.
 
@@ -83,7 +84,8 @@ To read more than one message in an entry, select the entry and click **Add mess
   </Fragment>
   <Fragment slot="python">
 
-Python does not create channels. Create the channels and the ICD first.
+Create the ICD first. When you configure the task, the Core creates each channel that a
+binding leaves out. To choose the name of a channel, create it first.
 
 ```python
 import synnax as sy
@@ -129,7 +131,8 @@ task.start()
   </Fragment>
   <Fragment slot="typescript">
 
-TypeScript does not create channels. Create the channels and the ICD first.
+Create the ICD first. When you configure the task, the Core creates each channel that a
+binding leaves out. To choose the name of a channel, create it first.
 
 ```typescript
 import { icd, serial } from "@synnaxlabs/client";
@@ -269,6 +272,20 @@ ICD.
 
 <Divider.Divider x />
 
+## Tare channels
+
+Tare sets the current value of a `float32` or `float64` channel to zero. The task must
+be running.
+
+1. In the entry list, click **Tare** on a field with a float channel. To tare several
+   fields, select them, right-click, and select **Tare**.
+2. The values of those channels start from zero.
+
+The tare stays, also after a restart, until you clear it or change how the task reads
+the channel. See [tares](/reference/hardware/scales#tare-an-input).
+
+<Divider.Divider x />
+
 ## Task options
 
 | Field                  | Default | Notes                                                         |
@@ -279,13 +296,13 @@ ICD.
 
 An entry has these settings:
 
-| Field           | Default | Notes                                                                                           |
-| --------------- | ------- | ----------------------------------------------------------------------------------------------- |
-| `icd`           |         | The ICD that holds the messages. **Message format** in the Console.                             |
-| `messages`      | `[]`    | The messages that the entry reads, and the channel of each field.                               |
-| `start_request` |         | The message that the task sends each time the port opens. Absent when the device needs none.    |
-| `requests`      | `[]`    | The messages that the task sends, each with the values of its open fields and its `rate` in Hz. |
-| `disabled`      | `false` | The task does not read a disabled entry.                                                        |
+| Field           | Default | Notes                                                                                                                                                                    |
+| --------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `icd`           |         | The ICD that holds the messages. **Message format** in the Console.                                                                                                      |
+| `messages`      | `[]`    | The messages that the entry reads, and the channel, [scale](/reference/hardware/scales), and [raw readings](/reference/hardware/scales#save-raw-readings) of each field. |
+| `start_request` |         | The message that the task sends each time the port opens. Absent when the device needs none.                                                                             |
+| `requests`      | `[]`    | The messages that the task sends, each with the values of its open fields and its `rate` in Hz.                                                                          |
+| `disabled`      | `false` | The task does not read a disabled entry.                                                                                                                                 |
 
 <Divider.Divider x />
 

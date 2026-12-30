@@ -47,9 +47,8 @@ type controls struct {
 	// groups holds, for each stored channel, its group in each session that writes it.
 	groups   map[cesium.ChannelKey][]*group
 	commands commands
-	// left counts the closes and the failed opens of shared writers. Each count comes
-	// after the claims of the writer are free, and before the session gives up the
-	// entries.
+	// left counts the closes and the failed opens of the sessions. Each count comes
+	// after the claims of the session are free, and before it gives up the entries.
 	left atomic.Uint64
 	mu   sync.Mutex
 }
@@ -64,21 +63,18 @@ type controlled struct {
 
 // groupEntry returns the entry of the group whose first channel is ch, creating it with
 // the controller of ch. It holds the controller as a gate does, until releaseGroups.
-func (cs *controls) groupEntry(ch channel.Channel) (*groupEntry, error) {
-	ctl, err := cs.acquire(ch)
-	if err != nil {
-		return nil, err
-	}
+func (cs *controls) groupEntry(ch channel.Channel) *groupEntry {
+	ctl := cs.acquire(ch)
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
 	if ctl.entry == nil {
 		ctl.entry = &groupEntry{
 			first:   cesium.ChannelKey(ch.Key()),
-			members: make(map[string]*groupMember),
+			members: make(set.Set[*groupMember]),
 			ins:     cs.ins,
 		}
 	}
-	return ctl.entry, nil
+	return ctl.entry
 }
 
 // releaseGroups drops the group of each handle of ws, and its hold on the controller
@@ -86,7 +82,7 @@ func (cs *controls) groupEntry(ch channel.Channel) (*groupEntry, error) {
 func (cs *controls) releaseGroups(ws []*clockWriter) {
 	for _, c := range ws {
 		cs.leaveGroup(c.group, c.member.keys)
-		cs.release(channel.Key(c.entry.first))
+		cs.release(channel.Key(c.group.entry.first))
 	}
 }
 
@@ -123,13 +119,12 @@ func (cs *controls) joinGroup(g *group, keys []cesium.ChannelKey) {
 	}
 }
 
-// storeGroups records the writer that stores each group of ws: the shared writer of the
-// session, or else the own writer of the handle.
-func (cs *controls) storeGroups(ws []*clockWriter, shared *cesium.Writer) {
+// storeGroups records w, the Cesium writer of the session, for each group of ws.
+func (cs *controls) storeGroups(ws []*clockWriter, w *cesium.Writer) {
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
 	for _, c := range ws {
-		c.group.w, c.group.clock = cmp.Or(shared, c.own), c.clock
+		c.group.w, c.group.clock = w, c.clock
 	}
 }
 
@@ -207,26 +202,23 @@ func (cs *controls) entriesOf(keys []cesium.ChannelKey) []*groupEntry {
 	return entries
 }
 
-// acquire returns the controller of ch, creating it with the concurrency of ch.
-func (cs *controls) acquire(ch channel.Channel) (*controlled, error) {
+// acquire returns the controller of ch, creating it with shared concurrency for a
+// virtual channel and exclusive concurrency for a stored one.
+func (cs *controls) acquire(ch channel.Channel) *controlled {
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
 	key := ch.Key()
 	if c, ok := cs.byKey[key]; ok {
 		c.gates++
-		return c, nil
+		return c
 	}
-	concurrency := ch.Concurrency
+	concurrency := control.ConcurrencyExclusive
 	if ch.Virtual {
 		concurrency = control.ConcurrencyShared
 	}
-	c, err := controller.New(controller.Config{Key: key, Concurrency: concurrency})
-	if err != nil {
-		return nil, err
-	}
-	ctl := &controlled{c: c, gates: 1}
+	ctl := &controlled{c: controller.New(key, concurrency), gates: 1}
 	cs.byKey[key] = ctl
-	return ctl, nil
+	return ctl
 }
 
 // release drops one gate from the controller of key, and the controller with its last
@@ -285,9 +277,6 @@ func (cs *controls) openGates(
 	cfg Config,
 	channels []channel.Channel,
 ) (g *gates, transfers []transfer, err error) {
-	if cfg.Start.IsZero() {
-		cfg.Start = telem.Now()
-	}
 	g = &gates{
 		controls: cs,
 		byKey:    make(map[channel.Key]*gate, len(channels)),
@@ -339,17 +328,15 @@ func (g *gates) open(
 	if cfg.Mode == ModePersistOnly {
 		return transfers, nil
 	}
-	ctl, err := g.controls.acquire(ch)
-	if err != nil {
-		return transfers, err
-	}
 	key := ch.Key()
-	gt, t, err := ctl.c.OpenGate(controller.GateConfig{
-		TimeRange:             cfg.Start.Range(telem.TimeStampMax),
-		Subject:               cfg.ControlSubject,
-		Authority:             auth,
-		ErrOnUnauthorizedOpen: cfg.ErrOnUnauthorized,
-		Flight:                g.flight,
+	// The group only filters streams, so control states leave it out.
+	subject := cfg.ControlSubject
+	subject.Group = 0
+	gt, t, err := g.controls.acquire(ch).c.OpenGate(controller.GateConfig{
+		Subject:           subject,
+		Authority:         auth,
+		ErrOnUnauthorized: *cfg.ErrOnUnauthorized,
+		Flight:            g.flight,
 	})
 	if err != nil {
 		g.controls.release(key)
@@ -366,8 +353,8 @@ func (g *gates) leads(key cesium.ChannelKey) bool {
 }
 
 // lacks reports whether the session lacks control of key. It takes only the read lock
-// of the channel's region, which no caller holds while it calls Cesium, so Cesium can
-// call it under a claim lock.
+// of the channel's controller, which no caller holds while it calls Cesium, so Cesium
+// can call it under a claim lock.
 func (g *gates) lacks(key cesium.ChannelKey) bool {
 	gt, ok := g.byKey[channel.Key(key)]
 	return ok && !gt.Authorized()
@@ -375,7 +362,7 @@ func (g *gates) lacks(key cesium.ChannelKey) bool {
 
 // skipWrite reports whether a write skips key because the session lacks control of it.
 // When the session has control, skipWrite marks the write of key in flight until end.
-// Like lacks, it takes only the read lock of the channel's region.
+// Like lacks, it takes only the read lock of the channel's controller.
 func (g *gates) skipWrite(key cesium.ChannelKey) bool {
 	gt, ok := g.byKey[channel.Key(key)]
 	return ok && !gt.Enter()

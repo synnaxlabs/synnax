@@ -14,8 +14,6 @@ from console.schematic.off_page_reference import OffPageReference
 from console.schematic.readout import Readout
 from console.schematic.schematic import (
     SCHEMATIC_VERSION,
-    AlignmentType,
-    DistributionType,
     Schematic,
     stored_node,
 )
@@ -26,10 +24,8 @@ from console.schematic.valve import Valve
 
 __all__ = [
     "SCHEMATIC_VERSION",
-    "AlignmentType",
     "Button",
     "CustomSymbol",
-    "DistributionType",
     "Light",
     "OffPageReference",
     "Properties",

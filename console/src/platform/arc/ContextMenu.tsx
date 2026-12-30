@@ -31,7 +31,7 @@ export type MenuItemKey = "edit";
 export interface ContextMenuProps {
   /** The keys of the Arcs the menu acts on. */
   keys: arc.Key[];
-  /** Items the surface puts first, such as New directory in a tree. */
+  /** Items the surface puts first, such as Move to new folder in a tree. */
   primaryMenuItems?: ReactNode;
   /** Items the menu leaves out because the primary items of the surface do the same. */
   replacedItems?: readonly MenuItemKey[];
@@ -64,7 +64,7 @@ export const ContextMenu = ({
   const canControl = Framer.useCanCommand();
   const captureDeploy = useCaptureDeploy();
   const { update: runCommand } = Task.useCommand({ afterSuccess: captureDeploy });
-  const openTab = Panel.useOpenTab();
+  const openResource = Panel.useOpenResource();
   const handleLink = Core.useCopyLinkToClipboard();
   const confirm = Modals.useConfirmDelete({ type: "Arc" });
   const { update: handleDelete } = Arc.useDelete({
@@ -117,9 +117,7 @@ export const ContextMenu = ({
       {canUpdate && single != null && !replacedItems.includes("edit") && (
         <Menu.Item
           itemKey="edit"
-          onClick={() =>
-            openTab({ variant: "resource", resource: arc.resourceID(single.key) })
-          }
+          onClick={() => openResource({ id: arc.resourceID(single.key) })}
         >
           <Icon.Edit />
           Edit

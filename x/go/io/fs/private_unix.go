@@ -14,3 +14,5 @@ package fs
 import "os"
 
 func mkdirPrivate(path string) error { return os.Mkdir(path, UserRWX) }
+
+func ownByAdmins(string) error { return nil }

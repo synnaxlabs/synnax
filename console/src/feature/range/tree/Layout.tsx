@@ -29,6 +29,7 @@ import {
 import { useLabelsRoom } from "@/feature/range/tree/room";
 import { Timeline } from "@/feature/range/tree/Timeline";
 import { type Node, NodeProvider } from "@/feature/range/tree/tree";
+import { ContextMenu as BaseContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
 import { View } from "@/platform/view";
 
@@ -135,7 +136,7 @@ export const Layout = ({
   footer,
   caretless = false,
 }: LayoutProps): ReactElement => {
-  const menuProps = Menu.useContextMenu();
+  const menuProps = BaseContextMenu.useSelection<ranger.Key>();
   const listRef = useLabelsRoom();
   const content =
     layout === "timeline" ? (

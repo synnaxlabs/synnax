@@ -22,6 +22,8 @@ mod supervisor;
 #[cfg(not(feature = "desktop"))]
 mod updater;
 
+#[cfg(not(feature = "desktop"))]
+use desktop::certificate;
 use desktop::tls_proxy;
 use tauri::Manager;
 
@@ -30,6 +32,9 @@ use tauri_plugin_prevent_default::KeyboardShortcut;
 use tauri_plugin_prevent_default::ModifierKey::MetaKey;
 
 fn main() {
+    desktop::fips::run_setup_command();
+    // The updater plugin takes ring when the process names no provider.
+    let _ = desktop::crypto::default_provider().install_default();
     // WebKitGTK's DMABUF renderer draws a black window when the WebKitGTK bundled in an
     // AppImage runs on the host's graphics stack.
     #[cfg(target_os = "linux")]
@@ -52,6 +57,7 @@ fn main() {
         #[cfg(target_os = "macos")]
         mouse::mouse_release,
         updater::updater_check,
+        core_certificate,
         release::updater_download,
         release::updater_install,
         oidc::oidc_listen,
@@ -165,8 +171,26 @@ fn main() {
         });
 }
 
-/// Binds the CNSA 2.0 proxy and returns it with its base URL. Without it, only a
-/// connection to a CNSA 2.0 Core fails, so the Console starts anyway and shows why.
+/// Returns what the certificate of the Core at the address means for a connection to it.
+/// `accepted` is the SHA-256 of the CA that a person accepted for the Core.
+#[cfg(not(feature = "desktop"))]
+#[tauri::command]
+async fn core_certificate(
+    host: String,
+    port: u16,
+    accepted: Option<String>,
+) -> Result<certificate::Verdict, String> {
+    let accepted = accepted
+        .map(|ca| ca.parse::<certificate::Fingerprint>())
+        .transpose()
+        .map_err(|e| e.to_string())?;
+    certificate::inspect(&host, port, accepted)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Binds the TLS proxy and returns it with its base URL. Without it, only the
+/// connections that need it fail, so the Console starts anyway and shows why.
 fn open_tls_proxy<R: tauri::Runtime>(
     context: &tauri::Context<R>,
 ) -> std::io::Result<(tls_proxy::Proxy, String)> {
@@ -176,5 +200,5 @@ fn open_tls_proxy<R: tauri::Runtime>(
         .map(|url| url.origin().ascii_serialization());
     let ca = std::env::var_os(tls_proxy::CA_CERT_VAR);
     tls_proxy::start(dev, ca.as_deref())
-        .inspect_err(|e| eprintln!("failed to start the CNSA 2.0 proxy: {e}"))
+        .inspect_err(|e| eprintln!("failed to start the TLS proxy: {e}"))
 }

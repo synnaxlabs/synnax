@@ -130,7 +130,7 @@ var _ = Describe("Write task", func() {
 		}))
 		defer func() { Expect(w.Close()).To(Succeed()) }()
 		e := Eventually(func(g Gomega) {
-			g.Expect(w.Write(fr.ShallowCopy())).To(BeTrue())
+			g.Expect(w.Write(frame.Alloc(fr.Count()).Extend(fr))).To(BeTrue())
 			check(g)
 		})
 		if len(intervals) > 0 {
@@ -551,7 +551,7 @@ var _ = Describe("Write task", func() {
 						To(MatchRegexp(`^Skipped [\d,]+ of [\d,]+ commands?$`))
 					g.Expect(stat.Description).To(Equal(
 						"Command for target plant/nan: message Command: field v: " +
-							"NaN is not a JSON number: validation error",
+							"NaN is not a JSON number",
 					))
 					g.Expect(stat.Details.Running).To(BeTrue())
 				})
@@ -579,7 +579,7 @@ var _ = Describe("Write task", func() {
 				g.Expect(stat.Variant).To(Equal(status.VariantWarning))
 				g.Expect(stat.Description).To(Equal(
 					"Command for target plant/max: message Command: field v: " +
-						"120 is above the max 100: validation error",
+						"120 is above the max 100",
 				))
 			})
 			command(ctx, ch, telem.NewSeriesV(100.0), func(g Gomega) {
@@ -921,7 +921,7 @@ var _ = Describe("Write task", func() {
 					ch := createVirtual(ctx, telem.Float64T)
 					return writeConfig(dev, messageTarget(
 						"plant/x", ic, m, channelBinding(m, 0, ch),
-					)), "target plant/x: the ICD Plant does not have the message"
+					)), "target plant/x: the ICD " + ic.Name + " does not have the message"
 				},
 			),
 			Entry("a message that binds no channels",

@@ -22,7 +22,6 @@ import {
 } from "react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
-import { Component } from "@/component";
 import { Dialog } from "@/dialog";
 import { Haul } from "@/haul";
 import { Icon } from "@/icon";
@@ -30,10 +29,10 @@ import { Input } from "@/input";
 import { List } from "@/list";
 import { Menu } from "@/menu";
 import { Select } from "@/select";
+import { renderTestItem, TEST_DATA, type TestEntry } from "@/select/testutil";
 import { Shortcut } from "@/shortcut";
 import { dropHighlight, renderThemed } from "@/styletest";
 import { mockGeometry } from "@/testutil";
-import { Text } from "@/text";
 
 // Shortcut closes the dialog and menu on Escape.
 const Providers = ({ children }: PropsWithChildren): ReactElement => (
@@ -43,41 +42,21 @@ const Providers = ({ children }: PropsWithChildren): ReactElement => (
 describe("Select.Single", () => {
   beforeAll(() => mockGeometry(100, 100));
 
-  interface TestEntry {
-    key: string;
-    name: string;
-  }
-
-  const testData: TestEntry[] = [
-    { key: "1", name: "First Item" },
-    { key: "2", name: "Second Item" },
-    { key: "3", name: "Third Item" },
-  ];
-
-  const listItemRenderProp = Component.renderProp((props: List.ItemProps<string>) => {
-    const { itemKey } = props;
-    const item = testData.find((i) => i.key === itemKey);
-    return (
-      <Select.Item {...props}>
-        <Text.Text>{item?.name} Option</Text.Text>
-      </Select.Item>
-    );
-  });
-
   const createSelectSingle = (
     initialValue?: string,
     /** Replaces the keys of the data, as a list that has not loaded every page. */
-    dataKeys?: string[],
+    initialKeys?: string[],
   ) => {
     const onChange = vi.fn();
-    const SelectSingle = (
-      props: Omit<
-        Select.SingleProps<string, TestEntry>,
-        "data" | "value" | "onChange" | "children" | "resourceName"
-      >,
-    ) => {
+    const SelectSingle = ({
+      dataKeys = initialKeys,
+      ...props
+    }: Omit<
+      Select.SingleProps<string, TestEntry>,
+      "data" | "value" | "onChange" | "children" | "resourceName"
+    > & { dataKeys?: string[] }) => {
       const { data, getItem, search } = List.useStaticData<string, TestEntry>({
-        data: testData,
+        data: TEST_DATA,
       });
       const [value, setValue] = useState<string | undefined>(initialValue);
       const handleChange = (key: string | undefined) => {
@@ -94,7 +73,7 @@ describe("Select.Single", () => {
           onSearch={search}
           {...props}
         >
-          {listItemRenderProp}
+          {renderTestItem}
         </Select.Single>
       );
     };
@@ -108,6 +87,14 @@ describe("Select.Single", () => {
     const { SelectSingle } = createSelectSingle();
     const c = render(<SelectSingle />);
     expect(c.getByText("Test Item")).toBeTruthy();
+  });
+
+  it("should name its dialog and its list after the trigger", () => {
+    const { SelectSingle } = createSelectSingle();
+    const c = render(<SelectSingle initialVisible />);
+    const name = "Options for Test Item";
+    expect(c.getByRole("dialog", { name })).toBeTruthy();
+    expect(c.getByRole("listbox", { name })).toBeTruthy();
   });
 
   it("should select the first entry when autoSelectOnNone is set", () => {
@@ -220,6 +207,165 @@ describe("Select.Single", () => {
     expect(c.queryByText("Third Item Option")).toBeNull();
   });
 
+  describe("highlight and search", () => {
+    const openSelect = (props: { initialHover?: number } = {}, dataKeys?: string[]) => {
+      const { SelectSingle, onChange } = createSelectSingle();
+      const Component = ({ keys }: { keys?: string[] }) => (
+        <SelectSingle virtual={false} {...props} dataKeys={keys} />
+      );
+      const c = render(<Component keys={dataKeys} />);
+      fireEvent.click(c.getByText("Test Item"));
+      const field = c.getByPlaceholderText("Search Test Items...");
+      return {
+        onChange,
+        type: (value: string) => fireEvent.change(field, { target: { value } }),
+        press: (key: string) => {
+          fireEvent.keyDown(field, { key });
+          fireEvent.keyUp(field, { key });
+        },
+        load: (keys: string[]) => c.rerender(<Component keys={keys} />),
+      };
+    };
+
+    describe("Enter before the options answer the text", () => {
+      const onCreate = vi.fn();
+      const footer = (
+        <Select.Item itemKey="create" onClick={onCreate}>
+          Create
+        </Select.Item>
+      );
+      const enterEarly = () => {
+        onCreate.mockClear();
+        const { SelectSingle, onChange } = createSelectSingle();
+        const show = (searchVariant: Select.SearchVariant, dataKeys: string[]) => (
+          <SelectSingle
+            virtual={false}
+            initialHover={0}
+            searchVariant={searchVariant}
+            dataKeys={dataKeys}
+            footer={footer}
+          />
+        );
+        const c = render(show("success", ["1", "2"]), { wrapper: Providers });
+        fireEvent.click(c.getByText("Test Item"));
+        const field = c.getByPlaceholderText("Search Test Items...");
+        const type = (value: string) => fireEvent.change(field, { target: { value } });
+        const press = (key: string) => {
+          fireEvent.keyDown(field, { key, code: key });
+          fireEvent.keyUp(field, { key, code: key });
+        };
+        type("Item");
+        c.rerender(show("loading", ["1", "2"]));
+        press("Enter");
+        expect(onChange).not.toHaveBeenCalled();
+        const answer = (keys: string[]) => c.rerender(show("success", keys));
+        const fail = () => c.rerender(show("error", ["1", "2"]));
+        return { onChange, type, press, answer, fail };
+      };
+
+      it("should pick the first match once it arrives", () => {
+        const { onChange, press, answer } = enterEarly();
+        press("Enter");
+        answer(["3", "1"]);
+        expect(onChange).toHaveBeenCalledExactlyOnceWith("3");
+      });
+
+      it("should click a footer option when nothing matches", () => {
+        const { answer } = enterEarly();
+        answer([]);
+        expect(onCreate).toHaveBeenCalledOnce();
+      });
+
+      it.each(["ArrowDown", "Escape"])("should pick nothing after %s", (key) => {
+        const { onChange, press, answer } = enterEarly();
+        press(key);
+        answer(["3"]);
+        expect(onChange).not.toHaveBeenCalled();
+      });
+
+      it("should pick nothing after the text changes", () => {
+        const { onChange, type, answer } = enterEarly();
+        type("Item O");
+        answer(["3"]);
+        expect(onChange).not.toHaveBeenCalled();
+      });
+
+      it("should pick nothing when an answer comes after a failure", () => {
+        const { onChange, answer, fail } = enterEarly();
+        fail();
+        answer(["3"]);
+        expect(onChange).not.toHaveBeenCalled();
+      });
+
+      it("should give the keys back when the search fails", () => {
+        const { onChange, press, fail } = enterEarly();
+        fail();
+        press("ArrowDown");
+        press("Enter");
+        expect(onChange).toHaveBeenCalledExactlyOnceWith("2");
+      });
+
+      it("should pick only the option that the pointer picks", () => {
+        const { onChange, answer } = enterEarly();
+        fireEvent.click(screen.getByText("Second Item Option"));
+        answer(["3"]);
+        expect(onChange).toHaveBeenCalledExactlyOnceWith("2");
+      });
+    });
+
+    it("should pick the first match of a text typed after the arrow keys", () => {
+      const { onChange, type, press } = openSelect({ initialHover: 0 });
+      press("ArrowDown");
+      press("ArrowDown");
+      type("Item");
+      press("Enter");
+      expect(onChange).toHaveBeenCalledExactlyOnceWith("1");
+    });
+
+    it("should pick nothing after typing when no option starts highlighted", () => {
+      const { onChange, type, press } = openSelect();
+      press("ArrowDown");
+      press("ArrowDown");
+      type("Item");
+      press("Enter");
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it("should not go back to the old highlight with the old text", () => {
+      const { onChange, type, press } = openSelect();
+      press("ArrowDown");
+      type("I");
+      type("");
+      press("Enter");
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it("should keep the highlight when the options change under one text", () => {
+      const { onChange, type, press, load } = openSelect({ initialHover: 0 }, [
+        "1",
+        "2",
+      ]);
+      type("Item");
+      press("ArrowDown");
+      load(["3", "1", "2"]);
+      press("Enter");
+      expect(onChange).toHaveBeenCalledExactlyOnceWith("2");
+    });
+
+    it("should pick no old option while the matches load", () => {
+      const { onChange, type, press, load } = openSelect({}, ["1", "2"]);
+      press("ArrowDown");
+      type("Third");
+      press("Enter");
+      load(["3"]);
+      press("Enter");
+      expect(onChange).not.toHaveBeenCalled();
+      press("ArrowDown");
+      press("Enter");
+      expect(onChange).toHaveBeenCalledExactlyOnceWith("3");
+    });
+  });
+
   it("should show every item again after a search and a close", () => {
     const { SelectSingle } = createSelectSingle();
     const c = render(<SelectSingle />);
@@ -237,7 +383,7 @@ describe("Select.Single", () => {
     const onChange = vi.fn();
     const SelectSingle = () => {
       const { data, getItem, search } = List.useStaticData<string, TestEntry>({
-        data: testData,
+        data: TEST_DATA,
       });
       return (
         <Select.Single<string, TestEntry>
@@ -248,7 +394,7 @@ describe("Select.Single", () => {
           resourceName="Test Item"
           onSearch={search}
         >
-          {listItemRenderProp}
+          {renderTestItem}
         </Select.Single>
       );
     };
@@ -562,7 +708,7 @@ describe("Select.Single", () => {
     // Holds a fixed value, which may have no entry in the data.
     const Stored = ({ value, onChange = vi.fn() }: StoredProps) => {
       const { data, getItem } = List.useStaticData<string, TestEntry>({
-        data: testData,
+        data: TEST_DATA,
       });
       return (
         <Select.Single<string, TestEntry>
@@ -574,7 +720,7 @@ describe("Select.Single", () => {
           allowNone
           icon={<Icon.Add />}
         >
-          {listItemRenderProp}
+          {renderTestItem}
         </Select.Single>
       );
     };
@@ -665,7 +811,7 @@ describe("Select.Single", () => {
       const onMultipleChange = vi.fn();
       const Pair = () => {
         const { data, getItem } = List.useStaticData<string, TestEntry>({
-          data: testData,
+          data: TEST_DATA,
         });
         return (
           <Haul.Provider>
@@ -678,7 +824,7 @@ describe("Select.Single", () => {
               haulType={HAUL_TYPE}
               {...singleProps}
             >
-              {listItemRenderProp}
+              {renderTestItem}
             </Select.Single>
             <Select.Multiple<string, TestEntry>
               getItem={getItem}
@@ -689,7 +835,7 @@ describe("Select.Single", () => {
               haulType={HAUL_TYPE}
               {...multipleProps}
             >
-              {listItemRenderProp}
+              {renderTestItem}
             </Select.Multiple>
             <MixedSource />
           </Haul.Provider>
@@ -740,7 +886,7 @@ describe("Select.Single", () => {
       const onChange = vi.fn();
       const Pair = () => {
         const { data, getItem } = List.useStaticData<string, TestEntry>({
-          data: testData,
+          data: TEST_DATA,
         });
         return (
           <Haul.Provider>
@@ -752,7 +898,7 @@ describe("Select.Single", () => {
               resourceName="Source"
               haulType={HAUL_TYPE}
             >
-              {listItemRenderProp}
+              {renderTestItem}
             </Select.Single>
             <Source />
           </Haul.Provider>

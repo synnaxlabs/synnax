@@ -134,7 +134,7 @@ func newTextEncoder(m TextMessage, report Report) (*TextEncoder, error) {
 		if !ok {
 			binding = -1
 		}
-		if err = e.addField(i, f, binding, m, fixed, report); err != nil {
+		if err := e.addField(i, f, binding, m, fixed, report); err != nil {
 			return nil, err
 		}
 	}

@@ -128,6 +128,28 @@ describe("arc.directory", () => {
     expect(res.name).toBe(name);
   });
 
+  it("should move a directory and its Arcs into a project and back", async () => {
+    const { key: project } = await client.projects.create({ name: uniqueName("p") });
+    const d = await createInRoot();
+    const a = await createArc();
+    await client.arcs.directories.move(
+      arc.directory.resourceID(d.key),
+      arc.resourceID(a.key),
+    );
+    await client.arcs.directories.dispatch(
+      d.key,
+      arc.directory.set({ path: ["project"], value: project }),
+    );
+    expect((await createTestClient().arcs.retrieve(a.key)).project).toBe(project);
+    await client.arcs.directories.dispatch(
+      d.key,
+      arc.directory.remove({ path: [], key: "project" }),
+    );
+    const [res] = await createTestClient().arcs.directories.retrieve([d.key]);
+    expect(res.project).toBeUndefined();
+    expect((await createTestClient().arcs.retrieve(a.key)).project).toBeUndefined();
+  });
+
   it("should retrieve a directory by name", async () => {
     const d = await createInRoot();
     const res = await client.arcs.directories.retrieve(d.name);

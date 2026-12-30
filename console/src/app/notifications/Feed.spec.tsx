@@ -33,7 +33,7 @@ import { MQTT } from "@/feature/mqtt";
 import { OPCUA } from "@/feature/opcua";
 import { createPort, createPortRack } from "@/feature/serial/testutil";
 import { Sift } from "@/feature/sift";
-import { createServer as createTCPServer } from "@/feature/tcp/testutil";
+import { createServer } from "@/feature/tcp/testutil";
 import { createFileRack } from "@/platform/file-browser/testutil";
 import {
   settleWrites,
@@ -181,6 +181,7 @@ describe("Notifications.useForward", () => {
         }),
     ],
     ["MQTT", MQTT.Broker.SCAN_TYPE, async () => {}],
+    ["Serial", serial.SCAN_TYPE, async () => {}],
   ])("should not notify a reply of the %s scanner", async (_, scanType, connect) => {
     const r = await client.racks.create({
       name: uniqueName("rack"),
@@ -237,7 +238,7 @@ describe("Notifications.useForward", () => {
     });
     await renderForward();
     const r = await client.racks.create({ name: uniqueName("rack") });
-    const s = await createTCPServer(client, r.key);
+    const s = await createServer(client, r.key);
     await settleWrites(client);
     const message = await writeStatus(client, tcp.server.resourceID(s.key), "warning");
     await settleWrites(client);
@@ -303,7 +304,6 @@ describe("Notifications.useForward", () => {
       serial: Math.floor(Math.random() * 0xfffffffe) + 1,
       connection: "LJM_ctUSB",
       model: "t7",
-      ports: { model: "t7" },
       identifier: "dev1",
     });
     await settleWrites(client);

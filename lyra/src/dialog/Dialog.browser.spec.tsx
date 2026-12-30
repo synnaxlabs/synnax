@@ -30,10 +30,13 @@ import {
 } from "vitest";
 import { type Locator, page, userEvent } from "vitest/browser";
 
+import { Button } from "@/button";
 import { CSS } from "@/css";
 import { Dialog } from "@/dialog";
+import { Flex } from "@/flex";
 import { Input } from "@/input";
 import { List } from "@/list";
+import { renderKeyItem } from "@/list/testutil";
 import { Menu } from "@/menu";
 import { Portal } from "@/portal";
 import { Shortcut } from "@/shortcut";
@@ -269,13 +272,7 @@ const VirtualList = (): ReactElement => (
       <Dialog.Dialog>
         <List.Frame data={ITEMS} virtual itemHeight={27}>
           <List.Scroll>
-            <List.Items>
-              {({ key, ...rest }: List.ItemProps<string>) => (
-                <List.Item key={key} {...rest}>
-                  {key}
-                </List.Item>
-              )}
-            </List.Items>
+            <List.Items>{renderKeyItem}</List.Items>
           </List.Scroll>
         </List.Frame>
       </Dialog.Dialog>
@@ -329,6 +326,14 @@ const MenuTarget = (): ReactElement => {
       <input aria-label="Search" autoFocus onContextMenu={ctx.open} />
     </Menu.ContextMenu>
   );
+};
+
+const PAGE_KEYS = { page: ["R"] };
+
+/** Runs on "R", as a command of the view behind a dialog does. */
+const PageCommand = ({ onRun }: { onRun: () => void }): null => {
+  Shortcut.useCommand("page", onRun);
+  return null;
 };
 
 /**
@@ -456,6 +461,84 @@ const Chain = (): ReactElement => {
 };
 
 describe("Dialog", () => {
+  describe.each(["connected", "floating", "modal"] as const)(
+    "plain keys over a %s dialog",
+    (variant) => {
+      it("should not reach the page until the dialog closes", async () => {
+        const onRun = vi.fn();
+        const { getByText } = await renderThemed(
+          <Shortcut.Provider bindings={PAGE_KEYS}>
+            <PageCommand onRun={onRun} />
+            <Dialog.Frame variant={variant}>
+              <Dialog.Trigger>Toggle</Dialog.Trigger>
+              <Dialog.Dialog>
+                <p>Content</p>
+              </Dialog.Dialog>
+            </Dialog.Frame>
+          </Shortcut.Provider>,
+        );
+        await userEvent.click(getByText("Toggle").element());
+        await expect.element(page.getByRole("dialog")).toBeVisible();
+        // A click on empty space of the dialog leaves the focus on the page.
+        await userEvent.click(getByText("Content").element());
+        await userEvent.keyboard("r");
+        expect(onRun).not.toHaveBeenCalled();
+        await userEvent.keyboard("{Escape}");
+        await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+        await userEvent.keyboard("r");
+        expect(onRun).toHaveBeenCalledOnce();
+      });
+    },
+  );
+
+  describe("a trigger in a pack", () => {
+    const CORNERS = ["top-left", "bottom-left", "top-right", "bottom-right"] as const;
+
+    const cornersOf = async (children: ReactNode): Promise<string[]> => {
+      const { getByRole } = await renderThemed(
+        <Shortcut.Provider>
+          <Flex.Box x pack>
+            {children}
+          </Flex.Box>
+        </Shortcut.Provider>,
+      );
+      const trigger = getByRole("button", { name: "Pick" }).element();
+      return CORNERS.map((corner) => computed(trigger, `border-${corner}-radius`));
+    };
+
+    const round = () => resolve("var(--pluto-border-radius)", "border-top-left-radius");
+
+    const picker = (
+      <Dialog.Frame>
+        <Dialog.Trigger>Pick</Dialog.Trigger>
+      </Dialog.Frame>
+    );
+
+    it("should square the corners that meet the next control", async () => {
+      const corners = await cornersOf(
+        <>
+          {picker}
+          <Button.Button>Set</Button.Button>
+        </>,
+      );
+      expect(corners).toEqual([round(), round(), "0px", "0px"]);
+    });
+
+    it("should square the corners that meet the control before it", async () => {
+      const corners = await cornersOf(
+        <>
+          <Button.Button>Set</Button.Button>
+          {picker}
+        </>,
+      );
+      expect(corners).toEqual(["0px", "0px", round(), round()]);
+    });
+
+    it("should keep every corner round when it is alone", async () => {
+      expect(await cornersOf(picker)).toEqual([round(), round(), round(), round()]);
+    });
+  });
+
   describe("shadow trigger", () => {
     const renderShadow = async (disabled = false): Promise<Element> => {
       const { getByText } = await renderThemed(
@@ -825,6 +908,46 @@ describe("Dialog", () => {
         await userEvent.click(page.getByLabelText("Before"));
         await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
         expect(document.activeElement).toBe(field("Before"));
+      });
+
+      describe("openOnFocusOutside", () => {
+        const dialog = page.getByRole("dialog");
+
+        beforeEach(async () => {
+          await renderThemed(
+            <Shortcut.Provider>
+              <input aria-label="Before" />
+              <Dialog.Frame initialVisible openOnFocusOutside>
+                <input aria-label="Count" />
+                <Dialog.Dialog>Message</Dialog.Dialog>
+              </Dialog.Frame>
+            </Shortcut.Provider>,
+          );
+          await expect.element(dialog).toBeVisible();
+          field("Count").focus();
+        });
+
+        it("should stay open on a focus outside until a click outside", async () => {
+          field("Before").focus();
+          await scheduler.nextFrame();
+          await expect.element(dialog).toBeVisible();
+          await userEvent.click(page.getByLabelText("Before"));
+          await expect.element(dialog).not.toBeInTheDocument();
+        });
+
+        it("should close on a key press outside, which still types", async () => {
+          await userEvent.keyboard("1");
+          await expect.element(dialog).toBeVisible();
+          field("Before").focus();
+          await userEvent.keyboard("2");
+          await expect.element(dialog).not.toBeInTheDocument();
+          await expect.element(page.getByLabelText("Before")).toHaveValue("2");
+        });
+
+        it("should close on Escape inside", async () => {
+          await userEvent.keyboard("{Escape}");
+          await expect.element(dialog).not.toBeInTheDocument();
+        });
       });
     });
   });

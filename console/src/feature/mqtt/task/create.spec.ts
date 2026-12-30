@@ -22,7 +22,7 @@ describe("MQTT.Task create", () => {
     const tsk = await createWithHook(MQTT.Task.useCreateRead, MQTT.Task.READ_SCHEMAS, {
       deviceKey: dev.key,
     });
-    expect(tsk.name).toBe("MQTT read task");
+    expect(tsk.name).toMatch(/^MQTT read task( \(\d+\))?$/);
     expect(tsk.config.device).toBe(dev.key);
   });
 

@@ -213,6 +213,45 @@ describe("Cache", () => {
     });
   });
 
+  describe("onRecordChange", () => {
+    it("should give the key of each record that changes in any table", () => {
+      const cache = makeEngine();
+      const docs = cache.createTable<string, Doc>({ name: "docs" });
+      const counts = cache.createTable<number, number>({ name: "counts" });
+      const changed: unknown[] = [];
+      const stop = cache.onRecordChange((key) => changed.push(key));
+      docs.set("a", { key: "a", name: "first" });
+      counts.set(7, 1);
+      docs.delete("a");
+      expect(changed).toEqual(["a", 7, "a"]);
+      stop();
+      counts.set(7, 2);
+      expect(changed).toHaveLength(3);
+    });
+
+    it("should report a table that is created after the subscription", () => {
+      const cache = makeEngine();
+      const handler = vi.fn();
+      cache.onRecordChange(handler);
+      const docs = cache.createTable<string, Doc>({ name: "docs" });
+      docs.set("a", { key: "a", name: "first" });
+      expect(handler).toHaveBeenCalledExactlyOnceWith("a");
+    });
+
+    it("should leave out a record that a fetch finds", async () => {
+      const cache = makeEngine();
+      const docs = cache.createTable<string, Doc>({
+        name: "docs",
+        fetch: async (keys) => keys.map((key) => ({ key, name: "found" })),
+      });
+      const handler = vi.fn();
+      cache.onRecordChange(handler);
+      await docs.retrieve(["a"]);
+      expect(docs.has("a")).toBe(true);
+      expect(handler).not.toHaveBeenCalled();
+    });
+  });
+
   describe("createTable", () => {
     it("returns a live table owned by the cache", () => {
       const cache = makeEngine();
@@ -268,6 +307,48 @@ describe("Cache", () => {
       table.set("k1", { key: "k1", name: "A" });
       table.set("k1", { key: "k1", name: "a" });
       expect(listener).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("inlineDeleted", () => {
+    const setup = () => {
+      const cache = makeEngine();
+      const styles = cache.createTable<string, Doc>({
+        name: "styles",
+        inline: ({ name }) => ({ type: "fixed", name }),
+      });
+      const docs = cache.createTable<string, Doc>({ name: "docs" });
+      for (const table of [styles, docs]) {
+        table.set("deleted", { key: "deleted", name: "Heading" });
+        table.set("live", { key: "live", name: "Note" });
+      }
+      return { cache, styles, docs };
+    };
+    const named = (key: string) => ({ type: "named", key });
+    const fixed = { type: "fixed", name: "Heading" };
+
+    it("should replace each reference to a deleted record, at any depth", () => {
+      const { cache, styles } = setup();
+      styles.delete("deleted");
+      const live = { style: named("live") };
+      const value = [{ title: { style: named("deleted") }, axes: [live] }, live];
+      const inlined = cache.inlineDeleted(value);
+      expect(inlined).toEqual([{ title: { style: fixed }, axes: [live] }, live]);
+      expect(inlined[1]).toBe(live);
+      expect(value[0]).toEqual({ title: { style: named("deleted") }, axes: [live] });
+    });
+
+    it("should return the value itself when no record in it is deleted", () => {
+      const { cache } = setup();
+      const value = [{ style: named("deleted"), at: TimeSpan.seconds(1), n: null }];
+      expect(cache.inlineDeleted(value)).toBe(value);
+    });
+
+    it("should leave a reference to a deleted record of a table without inline", () => {
+      const { cache, docs } = setup();
+      docs.delete("deleted");
+      const value = named("deleted");
+      expect(cache.inlineDeleted(value)).toBe(value);
     });
   });
 
@@ -521,7 +602,7 @@ describe("Cache", () => {
       const cache = makeEngine();
       const table = cache.createTable<string, Doc>({ name: "docs", fetch });
       const retrieved = table.retrieve(["k1"]);
-      await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+      await expect.poll(() => fetch).toHaveBeenCalledTimes(1);
       name = "fresh";
       await cache.ensureStreaming();
       release();

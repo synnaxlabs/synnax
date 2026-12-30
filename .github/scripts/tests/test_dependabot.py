@@ -7,6 +7,8 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import tomllib
+from fnmatch import fnmatch
 from pathlib import Path
 
 import pytest
@@ -27,7 +29,24 @@ def npm_directories() -> list[str]:
     return found
 
 
+def uv_workspace_packages() -> list[str]:
+    """Returns the name of each member of the root uv workspace."""
+    root = tomllib.loads((ROOT / "pyproject.toml").read_text())
+    return [
+        tomllib.loads((ROOT / member / "pyproject.toml").read_text())["project"]["name"]
+        for member in root["tool"]["uv"]["workspace"]["members"]
+    ]
+
+
 class TestDependabot:
+    @pytest.mark.parametrize("package", uv_workspace_packages())
+    def test_should_ignore_each_package_of_the_uv_workspace(self, package: str) -> None:
+        # Dependabot otherwise tries the published version, which cannot resolve.
+        config = yaml.safe_load((ROOT / ".github" / "dependabot.yml").read_text())
+        [uv] = [u for u in config["updates"] if u["package-ecosystem"] == "uv"]
+        ignored = [rule["dependency-name"] for rule in uv["ignore"]]
+        assert any(fnmatch(package, pattern) for pattern in ignored)
+
     @pytest.mark.parametrize("directory", npm_directories())
     def test_should_give_each_npm_directory_its_own_pnpm_workspace(
         self, directory: str
@@ -38,6 +57,13 @@ class TestDependabot:
         assert (path / "pnpm-workspace.yaml").is_file()
         assert (path / "pnpm-lock.yaml").is_file()
         assert not (path / "package-lock.json").exists()
+
+    @pytest.mark.parametrize("directory", npm_directories())
+    def test_should_keep_each_npm_directory_out_of_the_github_folder(
+        self, directory: str
+    ) -> None:
+        # GitHub refuses a Dependabot pull request that changes an npm file there.
+        assert not directory.startswith("/.github/")
 
     def test_should_skip_the_copyright_check_for_every_pnpm_lockfile(self) -> None:
         # pnpm drops comments when it rewrites a lockfile, so a header cannot stay.

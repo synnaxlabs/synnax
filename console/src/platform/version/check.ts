@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type resource, status } from "@synnaxlabs/client";
+import { installation, status } from "@synnaxlabs/client";
 import { Access, Synnax } from "@synnaxlabs/pluto";
 import { semver, url } from "@synnaxlabs/x";
 import { getVersion } from "@tauri-apps/api/app";
@@ -17,9 +17,6 @@ import { check, Update } from "@tauri-apps/plugin-updater";
 import { isDev, isDevBuild } from "@/platform/version/build";
 import { format } from "@/platform/version/format";
 import { Session } from "@/session";
-
-// A user with update on this object may take the Console past the minor of its Core.
-const RESOURCE_ID: resource.ID = { type: "builtin", key: "version" };
 
 const MANIFEST_PATH = "/console/update/latest.json";
 
@@ -57,6 +54,8 @@ export interface Target {
   secure: boolean;
   /** True when the Console reaches the Core through its CNSA 2.0 proxy. */
   cnsa2: boolean;
+  /** The SHA-256 of the CA certificate that a person accepted for the Core. */
+  ca?: string;
   /** True when the user may take the Console past the minor version of the Core. */
   latestGranted: boolean;
 }
@@ -65,7 +64,7 @@ export interface Target {
 export const useTarget = (): Target | null => {
   const core = Session.Core.useSelectSelected();
   const { nodeVersion } = Synnax.useConnectionStatus().details;
-  const latestGranted = Access.useUpdateGranted(RESOURCE_ID);
+  const latestGranted = Access.useUpdateGranted(installation.RESOURCE_ID);
   if (core == null || nodeVersion == null) return null;
   const scheme = core.insecure ? "http" : "https";
   return {
@@ -73,6 +72,7 @@ export const useTarget = (): Target | null => {
     version: nodeVersion,
     secure: !core.insecure,
     cnsa2: core.cnsa2,
+    ca: core.ca,
     latestGranted,
   };
 };
@@ -97,6 +97,7 @@ export const find = async (
     coreVersion: target.version,
     secure: target.secure,
     cnsa2: target.cnsa2,
+    ca: target.ca,
   });
   if (served != null) {
     const update = new Update(served);

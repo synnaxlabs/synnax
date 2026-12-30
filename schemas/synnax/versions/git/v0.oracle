@@ -1,0 +1,56 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+Hash = string {
+    @doc value        "is the hash of an object of the repository, as hex."
+    @validate pattern "^([0-9a-f]{40}|[0-9a-f]{64})$" "must be a full hash"
+}
+
+ObjectType enum {
+    commit = "commit"
+    tree   = "tree"
+    blob   = "blob"
+    tag    = "tag"
+
+    @doc value "is what an object of the repository holds, as Git names it."
+}
+
+Object struct {
+    hash    Hash       {
+        @doc value "is the hash of the object: Git's hash of its type and content."
+        @key
+    }
+    type    ObjectType {
+        @doc value "is what the object holds."
+    }
+    content bytes      {
+        @doc value "is the content of the object in Git's format."
+    }
+
+    @doc value  """
+        is one object of the Git repository of the Core. An object never changes, since
+        its hash names its content.
+    """
+    @go entry   "git_object"
+    @go marshal
+}
+
+Ref struct {
+    name string {
+        @doc value "is the full name of the ref, such as refs/heads/main."
+        @key
+    }
+    hash Hash   {
+        @doc value "is the hash of the commit that the ref points at."
+    }
+
+    @doc value  "is a name that points at a commit of the Git repository of the Core."
+    @go entry   "git_ref"
+    @go marshal
+}

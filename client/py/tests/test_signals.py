@@ -11,6 +11,7 @@ import asyncio
 import contextlib
 from collections.abc import AsyncIterator, Callable
 
+import numpy as np
 import pytest
 
 import synnax as sy
@@ -194,6 +195,53 @@ class TestRegistry:
         await process_until(4)
         assert asked == [missing]
 
+    @pytest.mark.asyncio
+    async def test_one_path_in_two_projects(self, fresh_client: sy.Synnax) -> None:
+        """Should read one path in the project of each handler, in the filter and in
+        the function, whether or not the handler registered the path."""
+        folder = random_name()
+        path = f"{folder}.pt_01"
+        values: dict[int, list[SampleValue]] = {1: [], 2: []}
+
+        def register(want: int) -> sy.Channel:
+            stand = fresh_client.projects.create(name=f"stand_{random_name()}")
+            g = fresh_client.groups.create(
+                folder, scope="channel", parent=sy.project.resource_id(stand.key)
+            )
+            ch = fresh_client.channels.create(
+                name="pt_01",
+                data_type=sy.DataType.FLOAT64,
+                virtual=True,
+                group=g.key,
+            )
+
+            @fresh_client.signals.on(
+                path if want == 1 else ch.key,
+                filter_f=lambda state: state[path] == want,
+                project=stand,
+            )
+            def handler(state: Latest) -> None:
+                values[want].append(state[path])
+
+            return ch
+
+        first, second = register(1), register(2)
+        async with processing(fresh_client):
+            await write_until(fresh_client, first, 1, lambda: len(values[1]) > 0)
+            await write_until(fresh_client, second, 2, lambda: len(values[2]) > 0)
+        assert set(values[1]) == {1}
+        assert set(values[2]) == {2}
+
+    def test_missing_project(
+        self, fresh_client: sy.Synnax, virtual_channel: sy.Channel
+    ) -> None:
+        """Should refuse a project that no name finds before the handler runs."""
+        name = f"stand_{random_name()}"
+        with pytest.raises(sy.NotFoundError, match=f"project {name} not found"):
+            fresh_client.signals.on(
+                virtual_channel.key, filter_f=lambda _: True, project=name
+            )
+
 
 @pytest.mark.signals
 class TestRegistryDispatch:
@@ -249,6 +297,28 @@ class TestRegistryDispatch:
             await write_until(fresh_client, a, 2, lambda: len(a_values) > 0)
             await write_until(fresh_client, b, 3, lambda: len(sums) > 0)
         assert sums[-1] == 5
+
+    @pytest.mark.asyncio
+    async def test_empty_series(self, fresh_client: sy.Synnax) -> None:
+        """Should not run a filter on an empty series, and should keep processing."""
+        a = create_channel(fresh_client)
+        values: list[SampleValue] = []
+
+        @fresh_client.signals.on(a.key, filter_f=lambda _: True)
+        def on_a(state: Latest) -> None:
+            values.append(state[a.key])
+
+        async with processing(fresh_client):
+            await write_until(fresh_client, a, 1, lambda: len(values) > 0)
+            with fresh_client.open_writer(sy.Timestamp.now(), a.key) as w:
+                w.write({a.key: [2.0]})
+                w.write({a.key: np.array([], dtype=np.float64)})
+                w.write({a.key: [3.0]})
+            async with asyncio.timeout(TIMEOUT):
+                while values[-1] != 3:
+                    await asyncio.sleep(POLL)
+        assert values[-2:] == [2, 3]
+        assert values.count(2) == 1
 
 
 @pytest.mark.signals

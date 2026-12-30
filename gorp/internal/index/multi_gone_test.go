@@ -107,7 +107,7 @@ var _ = Describe("Multi gone keys", func() {
 		Expect(m.CommittingHolding(false)).NotTo(ContainElement(7))
 		Expect(m.Current(txn, 7, nil)).To(BeFalse())
 		Expect(m.Current(&scope{}, 7, nil)).To(BeTrue())
-		Expect(MustBeOk(m.Held(txn, 7))).To(BeEmpty())
+		Expect(MustBeOK(m.Held(txn, 7))).To(BeEmpty())
 		txn.end(true)
 		Expect(m.Holding(nil, false)).To(ConsistOf(8))
 		Expect(m.Current(nil, 7, nil)).To(BeFalse())

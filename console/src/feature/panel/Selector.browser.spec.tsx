@@ -13,8 +13,9 @@ import {
   createTestClient,
   createTestClientWithPolicy,
 } from "@synnaxlabs/client/testutil";
-import { CSS as PCSS } from "@synnaxlabs/lyra/css";
+import { CSS } from "@synnaxlabs/lyra/css";
 import { Haul } from "@synnaxlabs/lyra/haul";
+import type { Status } from "@synnaxlabs/lyra/status";
 import { dropHighlight } from "@synnaxlabs/lyra/styletest";
 import { fireDragEvent } from "@synnaxlabs/lyra/testutil";
 import { Mosaic, Panel as PPanel } from "@synnaxlabs/pluto";
@@ -29,7 +30,7 @@ import {
   within,
 } from "@testing-library/react";
 import type { FC, PropsWithChildren, ReactElement } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Panel } from "@/feature/panel";
 
@@ -47,9 +48,13 @@ import { createPanelWrapper } from "@/platform/panel/testutil";
 import { findModalButton } from "@/platform/tree/testutil";
 import { Session } from "@/session";
 import {
+  awaitTextEditingElement,
+  CaptureStatuses,
+  commitTextEdit,
   countEditableText,
   getIconButton,
   HaulProvider,
+  openSubmenu,
   type TestStore,
 } from "@/testutil";
 
@@ -105,9 +110,24 @@ const pillNames = (): (string | null)[] =>
 // from the rendered pills instead of assumed from creation order.
 const BINDINGS = Command.createBindings(Panel.COMMANDS);
 
+// A user who can read panels and projects but change nothing.
+const createViewer = async () =>
+  await createTestClientWithPolicy(client, {
+    name: uuid.create(),
+    objects: [
+      panel.TYPE_RESOURCE_ID,
+      project.TYPE_RESOURCE_ID,
+      user.TYPE_RESOURCE_ID,
+      access.role.TYPE_RESOURCE_ID,
+      access.policy.TYPE_RESOURCE_ID,
+    ],
+    actions: ["retrieve"],
+  });
+
 const renderStrip = async (
   panels: panel.Panel[],
   projectKey: project.Key,
+  extra?: ReactElement,
 ): Promise<{ store: TestStore; row: panel.Panel[] }> => {
   const { wrapper, store } = await createPanelWrapper({
     client,
@@ -128,6 +148,7 @@ const renderStrip = async (
       <>
         <Panel.Selector />
         <Modals.Stack />
+        {extra}
       </>,
       { wrapper },
     );
@@ -549,6 +570,37 @@ describe("Panel.Selector", () => {
     });
   });
 
+  describe("rename", () => {
+    it.each([
+      ["click", () => fireEvent.pointerDown(document.body)],
+      ["key", () => fireEvent.keyDown(document.body, { key: "a" })],
+    ])(
+      "should show why the Core refuses a taken name until a %s",
+      async (_, dismiss) => {
+        const proj = await client.projects.create({ name: uniqueName("project") });
+        const target = await createProjectPanel(proj.key, { name: "target" });
+        const other = await createProjectPanel(proj.key, { name: "other" });
+        let statuses: Status.NotificationSpec[] = [];
+        await renderStrip(
+          [target, other],
+          proj.key,
+          <CaptureStatuses onStatuses={(s) => (statuses = s)} />,
+        );
+        fireEvent.contextMenu(screen.getByText(target.name));
+        fireEvent.click(await screen.findByText("Rename"));
+        const field = await awaitTextEditingElement();
+        await act(async () => commitTextEdit(field, other.name));
+        const reason = `A panel named ${other.name} already exists`;
+        expect((await screen.findByRole("alert")).textContent).toBe(reason);
+        expect(pillNames().sort()).toEqual([other.name, target.name].sort());
+        expect((await client.panels.retrieve(target.key)).name).toBe(target.name);
+        expect(statuses).toEqual([]);
+        dismiss();
+        await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+      },
+    );
+  });
+
   // Deleting the selected panel hands the window to the panel beside it in the
   // strip, the way closing a browser tab does.
   describe("delete", () => {
@@ -570,6 +622,44 @@ describe("Panel.Selector", () => {
       });
       expect(Session.Panel.selectSelected(store.getState())).toEqual(pan.key);
     };
+
+    it("should say that the components in the panel stay", async () => {
+      const { row } = await createStrip();
+      fireEvent.contextMenu(screen.getByText(row[0].name));
+      fireEvent.click(await screen.findByText("Delete"));
+      expect(
+        await screen.findByText(/only the layout, not the components in it/),
+      ).toBeTruthy();
+    });
+
+    const createDraft = async (tab: panel.Tab): Promise<panel.Panel> => {
+      const { key } = await client.projects.create({ name: uniqueName("project") });
+      const owner = (await client.users.current.retrieve()).key;
+      const draft = await createProjectPanel(key, { name: "draft", owner, tab });
+      await renderStrip([draft], key);
+      fireEvent.contextMenu(screen.getByText(draft.name));
+      fireEvent.click(await screen.findByText("Delete"));
+      return draft;
+    };
+
+    it("should delete a draft of only view tabs with no prompt", async () => {
+      const draft = await createDraft(createTab());
+      await waitFor(() => expect(screen.queryByText(draft.name)).toBeNull());
+      await waitFor(async () =>
+        expect(await client.panels.retrieve({ key: [draft.key] })).toHaveLength(0),
+      );
+    });
+
+    it("should ask before it deletes a draft that holds a resource", async () => {
+      const draft = await createDraft({
+        variant: "resource",
+        key: uuid.create(),
+        resource: { type: "lineplot", key: uuid.create() },
+      });
+      expect(
+        await screen.findByText(`Are you sure you want to delete ${draft.name}?`),
+      ).toBeTruthy();
+    });
 
     // Each test visits the far end of the strip first, so the neighbor and the
     // most recently used panel are different panels.
@@ -594,23 +684,132 @@ describe("Panel.Selector", () => {
     });
   });
 
+  describe("move to project", () => {
+    const createStrip = async () => {
+      const { key: projectKey } = await client.projects.create({
+        name: uniqueName("project"),
+      });
+      const panels = [
+        await createProjectPanel(projectKey),
+        await createProjectPanel(projectKey),
+      ];
+      const to = await client.projects.create({ name: uniqueName("destination") });
+      return { ...(await renderStrip(panels, projectKey)), to };
+    };
+
+    const pickProject = async (
+      pan: panel.Panel,
+      to: project.Project,
+    ): Promise<void> => {
+      fireEvent.contextMenu(screen.getByText(pan.name));
+      const projects = await openSubmenu("Move to project");
+      fireEvent.change(within(projects).getByPlaceholderText("Search projects..."), {
+        target: { value: to.name },
+      });
+      fireEvent.click(await within(projects).findByText(to.name));
+    };
+
+    const moveTo = async (pan: panel.Panel, to: project.Project): Promise<void> => {
+      await pickProject(pan, to);
+      await waitFor(async () =>
+        expect((await client.panels.retrieve(pan.key)).project).toEqual(to.key),
+      );
+    };
+
+    it("should take a moved selected panel off the strip and select its neighbor", async () => {
+      const { store, row, to } = await createStrip();
+      await act(async () => {
+        fireEvent.click(screen.getByText(row[0].name));
+      });
+      await moveTo(row[0], to);
+      await waitFor(() => expect(screen.queryByText(row[0].name)).toBeNull());
+      await waitFor(() =>
+        expect(Session.Panel.selectSelected(store.getState())).toEqual(row[1].key),
+      );
+    });
+
+    // A second window renders from the same store, so its state stands in for it.
+    it("should take a moved panel out of another window that shows it", async () => {
+      const { store, row, to } = await createStrip();
+      act(() => {
+        store.dispatch(Session.Panel.select({ key: row[0].key, windowKey: "other" }));
+      });
+      await moveTo(row[0], to);
+      await waitFor(() =>
+        expect(store.getState().panels.windows.other.selected).toEqual(row[1].key),
+      );
+      expect(store.getState().panels.windows.other.panels[row[0].key]).toBeUndefined();
+    });
+
+    it("should say why the Core refuses to move a panel to a taken name", async () => {
+      const from = await client.projects.create({ name: uniqueName("project") });
+      const to = await client.projects.create({ name: uniqueName("destination") });
+      const pan = await createProjectPanel(from.key);
+      await client.panels.create({ name: pan.name, project: to.key });
+      let statuses: Status.NotificationSpec[] = [];
+      await renderStrip(
+        [pan],
+        from.key,
+        <CaptureStatuses onStatuses={(s) => (statuses = s)} />,
+      );
+      await pickProject(pan, to);
+      await waitFor(() =>
+        expect(statuses).toEqual([
+          expect.objectContaining({
+            message: "Failed to move to project",
+            description: `A panel named ${pan.name} already exists`,
+          }),
+        ]),
+      );
+      expect(pillNames()).toEqual([pan.name]);
+      expect((await client.panels.retrieve(pan.key)).project).toBe(from.key);
+    });
+
+    it("should keep a panel on the strip and selected when its move fails", async () => {
+      const { store, row, to } = await createStrip();
+      await act(async () => {
+        fireEvent.click(screen.getByText(row[0].name));
+      });
+      const send = vi
+        .spyOn(client.batch, "send")
+        .mockRejectedValueOnce(new Error("move refused"));
+      onTestFinished(() => send.mockRestore());
+      await pickProject(row[0], to);
+      await waitFor(() => expect(send).toHaveBeenCalled());
+      await act(async () => {});
+      expect(screen.getByText(row[0].name)).toBeTruthy();
+      expect(Session.Panel.selectSelected(store.getState())).toEqual(row[0].key);
+      expect((await client.panels.retrieve(row[0].key)).project).not.toEqual(to.key);
+    });
+
+    it("should hide the item from a user who cannot edit the panel", async () => {
+      const proj = await client.projects.create({ name: uniqueName("project") });
+      await client.projects.create({ name: uniqueName("destination") });
+      const pan = await createProjectPanel(proj.key);
+      const viewer = await createViewer();
+      // The item shows once two projects load. Loading them first leaves only the
+      // permission to hide it.
+      await viewer.projects.watch({ limit: 2 }).retrieve();
+      const { wrapper } = await createPanelWrapper({
+        client: viewer,
+        project: proj.key,
+      });
+      await act(async () => {
+        render(<Panel.Selector />, { wrapper });
+      });
+      fireEvent.contextMenu(await screen.findByText(pan.name));
+      await screen.findByText("Reload Console");
+      expect(screen.queryByText("Move to project")).toBeNull();
+    });
+  });
+
   describe("without create permission", () => {
     it("should offer no create button", async () => {
       const proj = await client.projects.create({
         name: uniqueName("project"),
       });
       const pan = await createProjectPanel(proj.key, { name: "alpha" });
-      const viewer = await createTestClientWithPolicy(client, {
-        name: uuid.create(),
-        objects: [
-          panel.TYPE_RESOURCE_ID,
-          project.TYPE_RESOURCE_ID,
-          user.TYPE_RESOURCE_ID,
-          access.role.TYPE_RESOURCE_ID,
-          access.policy.TYPE_RESOURCE_ID,
-        ],
-        actions: ["retrieve"],
-      });
+      const viewer = await createViewer();
       const { wrapper } = await createPanelWrapper({
         client: viewer,
         project: proj.key,
@@ -620,7 +819,7 @@ describe("Panel.Selector", () => {
       });
       await waitFor(() => expect(screen.getByText(pan.name)).toBeTruthy());
       expect(screen.queryByRole("button")).toBeNull();
-      expect(countEditableText(PCSS.B(`tab-${pan.key}`))).toBe(0);
+      expect(countEditableText(CSS.B(`tab-${pan.key}`))).toBe(0);
     });
   });
 
@@ -791,17 +990,7 @@ describe("Panel.Selector", () => {
     it("should hide the item from a user who cannot edit the panel", async () => {
       const proj = await client.projects.create({ name: uniqueName("project") });
       const pan = await createProjectPanel(proj.key);
-      const viewer = await createTestClientWithPolicy(client, {
-        name: uuid.create(),
-        objects: [
-          panel.TYPE_RESOURCE_ID,
-          project.TYPE_RESOURCE_ID,
-          user.TYPE_RESOURCE_ID,
-          access.role.TYPE_RESOURCE_ID,
-          access.policy.TYPE_RESOURCE_ID,
-        ],
-        actions: ["retrieve"],
-      });
+      const viewer = await createViewer();
       const { wrapper } = await createPanelWrapper({
         client: viewer,
         project: proj.key,
@@ -816,17 +1005,7 @@ describe("Panel.Selector", () => {
 
     it("should offer the edits of a draft to its owner without update access", async () => {
       const proj = await client.projects.create({ name: uniqueName("project") });
-      const viewer = await createTestClientWithPolicy(client, {
-        name: uuid.create(),
-        objects: [
-          panel.TYPE_RESOURCE_ID,
-          project.TYPE_RESOURCE_ID,
-          user.TYPE_RESOURCE_ID,
-          access.role.TYPE_RESOURCE_ID,
-          access.policy.TYPE_RESOURCE_ID,
-        ],
-        actions: ["retrieve"],
-      });
+      const viewer = await createViewer();
       const me = (await viewer.users.current.retrieve()).key;
       const draft = await viewer.panels.create({
         name: uniqueName("draft"),

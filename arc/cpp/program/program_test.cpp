@@ -58,9 +58,7 @@ TEST(ProgramTest, testTimeGroupsRoundTrip) {
     );
     EXPECT_EQ(from_pb.wasm.size(), 2);
 
-    x::json::Parser parser(original.to_json());
-    const auto from_json = Program::parse(parser);
-    ASSERT_NIL(parser.error());
+    const auto from_json = x::testutil::expect_json_round_trip(original);
     ASSERT_TRUE(from_json.time_groups.has_value());
     ASSERT_EQ(from_json.time_groups.value().size(), 1);
     EXPECT_EQ(

@@ -9,15 +9,6 @@
  * included in the file licenses/APL.txt.
  */
 
-.pluto-control-state.lyra--direction-x {
-    padding: 0;
-    max-width: 12rem;
-}
-
-.pluto-control-state.lyra--direction-y {
-    padding: 0 1rem 1rem;
-}
-
 .pluto-grid__bounds {
     position: absolute;
     inset: var(--pluto-grid-inset-top) var(--pluto-grid-inset-right)
@@ -29,7 +20,8 @@
    keeps insets from the node's edges. An item beside the body centers on the body above
    its foot. */
 .pluto-grid__item,
-.pluto-grid__rotate {
+.pluto-grid__rotate,
+.pluto-node-indicator--beside-body {
     --pluto-grid-center-x: calc(
         50% + (var(--pluto-grid-inset-left, 0px) - var(--pluto-grid-inset-right, 0px)) /
             2
@@ -51,6 +43,10 @@
     width: max-content;
     height: max-content;
     position: absolute;
+
+    /* An item inside a drawing, or moved onto one, paints over it, also when the drawing
+       makes its own stacking context, as it does while a person edits. */
+    z-index: 1;
 
     --offset: calc(2rem / 3);
 
@@ -134,19 +130,16 @@
 
     /* The alignment of a label places it on a side that nobody laid out. On another,
        the side places it. */
-    &.pluto-grid__item--laid-out > .pluto-symbol__label {
+    &.pluto-grid__item--laid-out > .pluto-symbol__label-item {
         align-self: auto;
     }
 
-    /* A label inside a drawing paints over its face, also when the drawing makes its
-       own stacking context, as it does while a person edits. */
     &.lyra--location-center {
         left: var(--pluto-grid-center-x);
         top: var(--pluto-grid-center-y);
         transform: translate(-50%, -50%);
         min-height: 5rem;
         min-width: 5rem;
-        z-index: 1;
     }
 }
 
@@ -165,9 +158,12 @@
     }
 
     /* A name that a person edits takes the caret and a selection, as any text. */
-    &[contenteditable="true"] {
-        cursor: text;
+    &:has(> [contenteditable="true"]) {
         outline: none;
+    }
+
+    & > [contenteditable="true"] {
+        cursor: text;
         -webkit-user-select: text;
         user-select: text;
     }
@@ -196,6 +192,18 @@
 
     & line {
         stroke: var(--pluto-primary-z);
+    }
+}
+
+/* Holds the name and its indicator, in the writing mode of the name. */
+.pluto-symbol__label-item {
+    position: relative;
+    pointer-events: none;
+    width: max-content;
+    height: max-content;
+
+    &.lyra--direction-y {
+        writing-mode: vertical-rl;
     }
 }
 

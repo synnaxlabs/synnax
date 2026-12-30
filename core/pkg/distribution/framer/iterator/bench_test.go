@@ -46,7 +46,7 @@ func openStreamData(
 			DataType: telem.Float32T,
 		}
 	}
-	keys := channel.KeysFromChannels(
+	keys := testutil.ChannelKeys(
 		xtestutil.MustSucceed(dist.CreateChannels(b.Context(), channels)),
 	)
 	start := telem.SecondTS
@@ -56,7 +56,7 @@ func openStreamData(
 		Sync:           new(true),
 		ControlSubject: testSubject,
 	}))
-	clock := w.Clocks[keys[0]]
+	clock := w.Clocks()[keys[0]]
 	const batch = 100_000
 	for written := 0; written < samples; written += batch {
 		n := min(batch, samples-written)

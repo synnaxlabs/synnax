@@ -1,0 +1,54 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# The Linux tower. It runs the Linux Driver with a LabJack T7 and a serial device.
+# `.github/scripts/check_station.py` describes the fields.
+
+system = "linux"
+
+[items.os]
+read = "os"
+minimum = "24.04.5"
+
+[items.openssh]
+read = "dpkg"
+name = "openssh-server"
+minimum = "1:9.6p1-3ubuntu13.20"
+
+# The Arc timing limits need the PREEMPT_RT kernel.
+[items.realtime-kernel]
+read = "sys"
+name = "kernel/realtime"
+value = "1"
+
+[items.chrony]
+read = "dpkg"
+name = "chrony"
+
+[items.ni-daqmx]
+read = "dpkg"
+name = "ni-daqmx"
+version = "26.8.1"
+
+[items.labjack-ljm]
+read = "link"
+name = "/usr/local/lib/libLabJackM.so"
+version = "1.23.4"
+
+# A person builds the IgH master from source for one kernel. After a kernel update, build
+# it again before the restart.
+[items.igh-ethercat]
+read = "next-kernel-module"
+name = "ec_master"
+version = "1.7.0"
+
+[items.igh-ethercat-service]
+read = "unit"
+name = "ethercat.service"
+value = "enabled"

@@ -22,9 +22,7 @@ import {
 } from "@/feature/tcp/server/queries";
 import { INTEGRATION_KEY, MAKE } from "@/feature/tcp/server/types";
 import { Address } from "@/platform/address";
-import { Analytics } from "@/platform/analytics";
-import { Device as PlatformDevice } from "@/platform/device";
-import { Rack } from "@/platform/rack";
+import { Device } from "@/platform/device";
 
 const beforeValidate = ({
   get,
@@ -33,39 +31,25 @@ const beforeValidate = ({
   set(formPath.address.host, get(formPath.address.host).value.trim());
 };
 
+const useConnectForm = Device.createUseConnectForm({
+  useForm,
+  integration: INTEGRATION_KEY,
+  name: "TCP",
+  initialValues: INITIAL_VALUES,
+  beforeValidate,
+});
+
 /** The connect form of a typed TCP server. Closes with the key of the server. */
-const Connect = ({
-  deviceKey,
-  rack: defaultRack,
-  close,
-  onBack,
-}: PlatformDevice.ConnectProps): ReactElement => {
-  const { capture } = Analytics.use();
-  const result = useForm({
-    query: deviceKey == null ? null : { key: deviceKey },
-    initialValues: { ...INITIAL_VALUES, rack: defaultRack ?? 0 },
-    beforeValidate,
-    afterSave: ({ get }) => {
-      if (deviceKey == null)
-        capture("device_connected", { integration: INTEGRATION_KEY });
-      close(get(formPath.key).value);
-    },
-  });
-  const rackKey = Form.useFieldValue(formPath.rack, { ctx: result.form });
-  const reason = Rack.useBlockedReason({
-    integration: INTEGRATION_KEY,
-    name: "TCP",
-    rack: rackKey,
-  });
+const Connect = (props: Device.ConnectProps): ReactElement => {
+  const result = useConnectForm(props);
   return (
-    <PlatformDevice.ConnectForm
+    <Device.ConnectForm
       {...result}
       icon={<Icon.Network />}
       header={HEADER}
       namePlaceholder="Device name"
-      reason={reason}
-      onCancel={() => close()}
-      onBack={onBack}
+      onCancel={() => props.close()}
+      onBack={props.onBack}
     >
       <Form.Section title="Server">
         <Flex.Box x>
@@ -86,22 +70,19 @@ const Connect = ({
             {(p) => <Address.PortInput {...p} emptyValue={0} />}
           </Form.Field>
         </Flex.Box>
-        <PlatformDevice.RackField integration={INTEGRATION_KEY} />
+        <Device.RackField integration={INTEGRATION_KEY} />
       </Form.Section>
-    </PlatformDevice.ConnectForm>
+    </Device.ConnectForm>
   );
 };
 
-export const useConnectModal = PlatformDevice.createConnectModal(
-  Connect,
-  INTEGRATION_KEY,
-);
+export const useConnectModal = Device.createConnectModal(Connect, INTEGRATION_KEY);
 
 const HEADER = ["Device", "Connect", "TCP device"];
 
 const HOST_INPUT_PROPS = { placeholder: "192.168.1.20" } as const;
 
-export const NETWORK: PlatformDevice.Network = {
+export const NETWORK: Device.Network = {
   key: INTEGRATION_KEY,
   name: "TCP",
   title: "TCP device",

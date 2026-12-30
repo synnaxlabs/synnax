@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type query, rack, task } from "@synnaxlabs/client";
-import { array, type optional, verbs } from "@synnaxlabs/x";
+import { group, project, type query, rack, task } from "@synnaxlabs/client";
+import { array, errors, type optional, verbs } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { Flux } from "@/flux";
@@ -95,7 +95,10 @@ const createFormSchema = <S extends task.Schemas = task.Schemas>(
     type: schemas.type,
     config: schemas.config,
     configHash: z.string(),
-    // The Core writes the status, so the user cannot fix a status that fails a check.
+    project: project.keyZ.optional(),
+    channelGroup: group.keyZ.optional(),
+    // The Core writes these, so the user cannot fix one that fails a check.
+    tares: z.unknown(),
     status: z.unknown(),
   }) as unknown as FormSchema<S>;
 
@@ -106,6 +109,10 @@ export interface FormSchema<S extends task.Schemas = task.Schemas> extends z.Zod
   type: z.infer<S["type"]>;
   config: z.infer<S["config"]>;
   configHash: string;
+  project?: project.Key;
+  /** The folder of the channels that deploying creates. */
+  channelGroup?: group.Key;
+  tares: task.Tare[];
   status?: task.Status<S["statusData"]>;
 }> {}
 
@@ -117,7 +124,7 @@ export interface InitialValues<
   S extends task.Schemas = task.Schemas,
 > extends optional.Optional<
   task.Payload<S>,
-  "key" | "rack" | "internal" | "configHash"
+  "key" | "rack" | "internal" | "configHash" | "tares"
 > {}
 
 /** Builds the hook for a task's form. */
@@ -138,6 +145,9 @@ export const createForm = <S extends task.Schemas = task.Schemas>({
       type: payload.type as z.infer<S["type"]>,
       config: payload.config as z.infer<S["config"]>,
       configHash: payload.configHash ?? "",
+      project: payload.project,
+      channelGroup: payload.channelGroup,
+      tares: payload.tares,
       status: payload.status,
     }),
   });
@@ -183,7 +193,13 @@ export const { useUpdate: useCommand } = Flux.createUpdate<CommandParams>({
     const keys = commands.map(({ task }) => task);
     // Warm the cache so command listeners can update the tasks' statuses.
     await client.tasks.retrieve({ key: keys, includeStatus: true });
-    await client.tasks.executeCommand({ commands });
+    try {
+      await client.tasks.executeCommand({ commands });
+    } catch (e) {
+      // The user replaced the start, for example with a stop, so nothing failed.
+      if (task.StartSupersededError.matches(e)) return false;
+      throw errors.fromUnknown(e);
+    }
     return data;
   },
 });

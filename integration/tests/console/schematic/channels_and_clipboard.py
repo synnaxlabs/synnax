@@ -146,7 +146,7 @@ class ChannelsAndClipboard(ConsoleCase):
         """
         self.log("Testing copy and paste of properties")
         key = Schematic.node_key(target)
-        source.set_properties(show_control_chip=False)
+        source.set_properties(show_control_icon=False)
         source_key = Schematic.node_key(source)
         schematic.wait_for_stored(
             lambda s: _control_hidden(stored_node(s, source_key)),

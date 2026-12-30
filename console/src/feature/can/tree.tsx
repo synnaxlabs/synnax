@@ -26,6 +26,7 @@ const TreeItem = Device.createStatusTreeItem({
   useConnectModal: Bus.useConnectModal,
   taskItems: TASK_ITEMS,
   linkable: true,
+  children: Device.listChannels,
   location: {
     value: ({ adapter }) => Bus.nameAdapter(adapter),
     format: Bus.NETWORK.location,

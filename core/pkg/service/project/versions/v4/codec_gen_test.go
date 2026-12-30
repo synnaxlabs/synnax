@@ -36,10 +36,15 @@ var _ = Describe("Codec", func() {
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("fully populated", v4.Project{
-				Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Name: "test_2",
+				Key:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				Handle: "test_2",
+				Name:   "test_3",
 			}),
-			Entry("zero values", v4.Project{Key: uuid.Nil(), Name: ""}),
+			Entry("zero values", v4.Project{
+				Key:    uuid.Nil(),
+				Handle: "",
+				Name:   "",
+			}),
 		)
 		It("should keep the stored name", func() {
 			Expect(types.Name[v4.Project]()).To(Equal("Project"))
@@ -50,8 +55,9 @@ var _ = Describe("Codec", func() {
 
 func BenchmarkEncodeDecodeProject(b *testing.B) {
 	seed := v4.Project{
-		Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-		Name: "test_2",
+		Key:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+		Handle: "test_2",
+		Name:   "test_3",
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -71,8 +77,9 @@ func BenchmarkEncodeDecodeProject(b *testing.B) {
 func FuzzDecodeProject(f *testing.F) {
 	{
 		seed := v4.Project{
-			Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Name: "test_2",
+			Key:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			Handle: "test_2",
+			Name:   "test_3",
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -81,7 +88,11 @@ func FuzzDecodeProject(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v4.Project{Key: uuid.Nil(), Name: ""}
+		seed := v4.Project{
+			Key:    uuid.Nil(),
+			Handle: "",
+			Name:   "",
+		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)

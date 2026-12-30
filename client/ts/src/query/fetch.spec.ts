@@ -48,11 +48,11 @@ const DOMAINS: Domain[] = [
   {
     name: "lineplot",
     create: async () =>
-      (await writer.lineplots.create({ project: proj.key, name: `lp-${id.create()}` }))
+      (await writer.linePlots.create({ project: proj.key, name: `lp-${id.create()}` }))
         .key,
-    del: async (key) => await writer.lineplots.delete(key),
+    del: async (key) => await writer.linePlots.delete(key),
     retrieveKeys: async (reader, keys) =>
-      await reader.lineplots.retrieve({ key: keys }),
+      await reader.linePlots.retrieve({ key: keys }),
   },
   {
     name: "log",

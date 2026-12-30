@@ -10,5 +10,18 @@
  */
 
 .console-sift-upload {
-    width: 120rem;
+    --pluto-modal-body-inset: var(--pluto-modal-inset);
+
+    width: min(160rem, calc(100vw - 8rem));
+    height: min(100rem, calc(100vh - 8rem));
+}
+
+.console-sift-upload__destination {
+    padding: 4rem 4.5rem;
+    overflow-y: auto;
+
+    /* The fixed basis of the environment is a width, and these fields stack. */
+    .console-device-select {
+        flex-basis: auto;
+    }
 }

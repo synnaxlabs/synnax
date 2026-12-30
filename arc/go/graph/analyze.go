@@ -93,7 +93,7 @@ func Analyze(
 		return ir.IR{}, aCtx.Diagnostics
 	}
 	for node, typ := range aCtx.TypeMap {
-		aCtx.TypeMap[node] = aCtx.Constraints.ApplySubstitutions(typ)
+		aCtx.TypeMap[node] = aCtx.Constraints.ResolveExpression(typ)
 	}
 	for _, fn := range g.Functions {
 		if fn.Body.Raw != "" {

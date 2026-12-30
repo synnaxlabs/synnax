@@ -8,13 +8,13 @@
 // included in the file licenses/APL.txt.
 
 import type { icd } from "@synnaxlabs/client";
-import type { http as xhttp } from "@synnaxlabs/x";
+import type { http } from "@synnaxlabs/x";
 
 /** A request that a task sends to a server. */
 export interface Request {
-  method: xhttp.Method;
+  method: http.Method;
   path: string;
-  query: xhttp.QueryParam[];
+  query: http.QueryParam[];
 }
 
 const NO_REQUEST: Request = { method: "GET", path: "", query: [] };

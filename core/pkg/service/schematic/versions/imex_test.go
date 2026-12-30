@@ -19,12 +19,13 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/versions"
+	texttestutil "github.com/synnaxlabs/synnax/pkg/service/text/testutil"
+	vis "github.com/synnaxlabs/synnax/pkg/service/vis/versions/v0"
 	"github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/spatial"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/text"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -55,7 +56,7 @@ var _ = Describe("DecodeImExEnvelope", func() {
 
 	defaultValve := versions.SymbolNodeConfig{
 		Label: versions.LabelConfig{
-			Level:         "h5",
+			TextStyle:     texttestutil.Fixed(14, 450),
 			Direction:     "x",
 			MaxInlineSize: 150,
 			Align:         "center",
@@ -66,7 +67,7 @@ var _ = Describe("DecodeImExEnvelope", func() {
 			Sides: []versions.SideLayout{},
 		},
 		Scale:            1,
-		StalenessTimeout: 5 * telem.Second,
+		StalenessTimeout: 30 * telem.Second,
 		Spec:             symbol.Ref{Variant: symbol.BuiltinRef{Name: "valve"}},
 		States: []versions.StateBinding{{
 			Key:    "active",
@@ -89,12 +90,14 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		Expect(s.Edges[0].Config).To(Equal(versions.EdgeConfig{
 			Variant: versions.PipeEdgeConfig{
 				SegmentedEdgeConfig: versions.SegmentedEdgeConfig{
-					StalenessConfig: versions.StalenessConfig{
-						StalenessTimeout: 5 * telem.Second,
+					StalenessConfig: vis.StalenessConfig{
+						StalenessTimeout: 30 * telem.Second,
 					},
 					Segments:    []versions.Segment{},
 					StrokeWidth: 2,
-					Label:       versions.EdgeLabel{Level: text.LevelSmall},
+					Label: versions.EdgeLabel{
+						TextStyle: texttestutil.Builtin("Note"),
+					},
 				},
 			},
 		}))
@@ -281,12 +284,12 @@ var _ = Describe("DecodeImExEnvelope", func() {
 	)
 
 	DescribeTable(
-		"Should import a zero scale as 1, a zero timeout as 5s, and keep other zeros",
+		"Should import a zero scale as 1, a zero timeout as 30s, and keep other zeros",
 		func(ctx SpecContext, path string) {
 			sch := decode(ctx, path)
 			valve := valveConfig(sch, "v1")
 			Expect(valve.Scale).To(Equal(1.0))
-			Expect(valve.StalenessTimeout).To(Equal(5 * telem.Second))
+			Expect(valve.StalenessTimeout).To(Equal(30 * telem.Second))
 			Expect(gaugeConfig(sch, "g1").Bounds).
 				To(Equal(spatial.Endpoints{Lower: -10, Upper: 0}))
 		},

@@ -240,8 +240,8 @@ class Endpoints(BaseModel):
         upper: Is the value at the end of the scale.
     """
 
-    lower: float
-    upper: float
+    lower: float = Field(allow_inf_nan=False)
+    upper: float = Field(allow_inf_nan=False)
 
 
 class ClosedBounds(BaseModel):
@@ -255,8 +255,8 @@ class ClosedBounds(BaseModel):
         upper: Is the inclusive upper bound.
     """
 
-    lower: float
-    upper: float
+    lower: float = Field(allow_inf_nan=False)
+    upper: float = Field(allow_inf_nan=False)
 
     @model_validator(mode="after")
     def _check_lower_lt(self) -> Self:

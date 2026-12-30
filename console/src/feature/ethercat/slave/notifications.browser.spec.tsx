@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createTestClient, waitForStreamLive } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
@@ -26,6 +26,9 @@ import { Notifications } from "@/platform/notifications";
 import { createConsoleWrapper, installPortalRoot } from "@/testutil";
 
 const client = createTestClient();
+// Writes slaves as the Driver does, so the client under test receives them from the
+// change stream.
+const driver = createTestClient();
 
 const Listener = (): null => {
   EtherCAT.Slave.useListenForChanges();
@@ -45,8 +48,9 @@ describe("EtherCAT.Slave.NOTIFICATIONS", () => {
       </>,
       { wrapper },
     );
-    const rack = await client.racks.create({ name: uniqueName("ethercat_rack") });
-    const slave = await createSlave(client, await createMaster(client, rack.key));
+    await waitForStreamLive(client.connection);
+    const rack = await driver.racks.create({ name: uniqueName("ethercat_rack") });
+    const slave = await createSlave(driver, await createMaster(driver, rack.key));
     // Other specs share the Core, and their slaves also give notices. These can push
     // the notice of this slave past the cards that the feed shows.
     const notice = await waitFor(() => {

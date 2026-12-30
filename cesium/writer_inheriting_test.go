@@ -23,11 +23,13 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/index"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/invariants"
 	"github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -37,22 +39,17 @@ import (
 var _ = Describe("An inheriting writer", func() {
 	var (
 		db          *cesium.DB
-		syncs       *atomic.Int64
 		clock, data cesium.ChannelKey
 		dataTypes   map[cesium.ChannelKey]telem.DataType
 		// files is the file system of db.
-		files fs.FS
+		files *fstestutil.Interceptor
 	)
 	BeforeEach(func() {
-		DeferCleanup(func() { db, syncs, dataTypes, files = nil, nil, nil, nil })
+		DeferCleanup(func() { db, dataTypes, files = nil, nil, nil })
 	})
 	BeforeEach(func(ctx SpecContext) {
-		syncs, files = &atomic.Int64{}, fs.NewMem()
-		db = mustOpenDBOnFS(
-			ctx,
-			segmentSyncFS{FS: files, syncs: syncs},
-			cesium.WithRandom(rand.NewPCG(1, 2)),
-		)
+		files = fstestutil.Intercept(fs.NewMem())
+		db = mustOpenDBOnFS(ctx, files, cesium.WithRandom(rand.NewPCG(1, 2)))
 		clock, data = GenerateChannelKey(), GenerateChannelKey()
 		dataTypes = testutil.Types(withIndex(clock, data, telem.Int64T)...)
 	})
@@ -496,22 +493,6 @@ var _ = Describe("An inheriting writer", func() {
 		Expect(series[0].Len()).To(Equal(int64(5)))
 	})
 
-	It("Should claim a channel from the end of the last commit of the holder that "+
-		"closed", func(ctx SpecContext) {
-		first := committedFirst(ctx, clock)
-		w := MustSucceed(db.OpenWriter(ctx, next(clock)))
-		mustWrite(ctx, first, telem.UnaryFrame(
-			clock,
-			telem.NewSeriesSecondsTSV(14, 25),
-		))
-		MustSucceed2(first.Commit(ctx, nil))
-		Expect(first.Close(ctx)).To(Succeed())
-		mustWrite(ctx, w, telem.UnaryFrame(clock, telem.NewSeriesSecondsTSV(26)))
-		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close(ctx)).To(Succeed())
-		Expect(stored(ctx, clock)).To(Equal(int64(7)))
-	})
-
 	It("Should skip, and not refuse, a channel that another writer claims when skip "+
 		"skips it", func(ctx SpecContext) {
 		other := newOther()
@@ -536,6 +517,35 @@ var _ = Describe("An inheriting writer", func() {
 		Expect(holder.Close(ctx)).To(Succeed())
 		Expect(stored(ctx, data)).To(Equal(int64(5)))
 		Expect(stored(ctx, other)).To(BeZero())
+	})
+
+	It("Should end a domain beside a channel that another writer claims", func(
+		ctx SpecContext,
+	) {
+		other := newOther()
+		Expect(committedFirst(ctx, clock, data).Close(ctx)).To(Succeed())
+		holder := openOther(ctx, other)
+		w := MustSucceed(db.OpenWriter(ctx, next(clock, data, other)))
+		// domain writes a sample at second at, and returns its alignment domain.
+		domain := func(at telem.TimeStamp) uint32 {
+			GinkgoHelper()
+			fr, skipped := MustSucceed2(w.Write(ctx, telem.MultiFrame(
+				[]cesium.ChannelKey{clock, data, other},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(at),
+					telem.NewSeriesV[int64](5),
+					telem.NewSeriesV[int64](5),
+				},
+			), func(k cesium.ChannelKey) bool { return k == other }))
+			Expect(skipped).To(BeTrue())
+			return fr.Get(data).Series[0].Alignment.DomainIndex()
+		}
+		first := domain(14)
+		Expect(domain(15)).To(Equal(first))
+		Expect(w.EndDomain(ctx, nil)).To(BeFalse())
+		Expect(domain(16)).To(BeNumerically(">", first))
+		Expect(w.Close(ctx)).To(Succeed())
+		Expect(holder.Close(ctx)).To(Succeed())
 	})
 
 	It("Should allocate nothing for a write that skips a channel that another writer "+
@@ -612,6 +622,8 @@ var _ = Describe("An inheriting writer", func() {
 			Expect(w.Close(ctx)).To(Succeed())
 			Expect(stored(ctx, clock)).To(Equal(int64(7)))
 		},
+		Entry("with a start right after the data stored before the open",
+			13*telem.SecondTS+1),
 		Entry("with a start inside data stored after the open", 20*telem.SecondTS),
 		Entry("with a start before the segment of the writer", 5*telem.SecondTS),
 	)
@@ -642,55 +654,70 @@ var _ = Describe("An inheriting writer", func() {
 			return MustSucceed(db.OpenWriter(ctx, cfg))
 		}
 
-		It("Should drop the samples that the clock has not stamped at a takeover, and "+
-			"count them in the error of the Close of the writer that gave them",
-			func(ctx SpecContext) {
-				var reports []error
-				db = mustOpenDBOnFS(
-					ctx,
-					fs.NewMem(),
-					cesium.WithErrorHandler(func(err error) {
-						reports = append(reports, err)
-					}),
-				)
-				holder := committedFirst(ctx, clock)
-				Expect(holder.Sync(ctx)).To(Succeed())
-				first := openData(ctx, 12*telem.SecondTS, data)
-				mustWrite(ctx, first, telem.UnaryFrame(
+		It("Should refuse a write past the stamps, and store each sample that a "+
+			"writer accepted when a takeover moves its channel", func(ctx SpecContext) {
+			holder := committedFirst(ctx, clock)
+			Expect(holder.Sync(ctx)).To(Succeed())
+			first := openData(ctx, 11*telem.SecondTS, data)
+			Expect(first.Write(
+				ctx,
+				telem.UnaryFrame(data, telem.NewSeriesV[int64](1, 2, 3, 4, 5)),
+				nil,
+			)).Error().To(SatisfyAll(
+				MatchError(index.ErrDiscontinuous),
+				MatchError(ContainSubstring(
+					"channel <%d>: clock <%d> has no stamp after %v for the last 2 "+
+						"samples",
 					data,
-					telem.NewSeriesV[int64](1, 2, 3, 4, 5),
-				))
-				w := openTaker(ctx, 13*telem.SecondTS)
-				Expect(db.Takeover(ctx, first, w, data)).To(Succeed())
-				Expect(reports).To(BeEmpty())
-				Expect(stored(ctx, data)).To(Equal(int64(2)))
-				Expect(first.Close(ctx)).To(SatisfyAll(
-					MatchError(cesium.ErrSamplesDropped),
-					MatchError(ContainSubstring(
-						"channel <%d>: count 3: dropped samples with no timestamps "+
-							"from channel <%d>: write and commit its samples before "+
-							"the other channel moves to another writer",
-						data,
-						clock,
-					)),
-				))
-				for _, open := range []*cesium.Writer{w, holder} {
-					Expect(open.Close(ctx)).To(Succeed())
-				}
-			})
+					clock,
+					13*telem.SecondTS,
+				)),
+			))
+			mustWrite(ctx, first, telem.UnaryFrame(
+				data,
+				telem.NewSeriesV[int64](1, 2),
+			))
+			Expect(MustSucceed2(first.Commit(ctx, nil))).
+				To(Equal(12*telem.SecondTS + 1))
+			mustWrite(ctx, first, telem.UnaryFrame(data, telem.NewSeriesV[int64](3)))
+			w := openTaker(ctx, 14*telem.SecondTS)
+			Expect(db.Takeover(ctx, first, w, data)).To(Succeed())
+			Expect(first.Close(ctx)).To(Succeed())
+			mustWrite(ctx, w, telem.MultiFrame(
+				[]cesium.ChannelKey{w.Clocks()[0], data},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(14),
+					telem.NewSeriesV[int64](4),
+				},
+			))
+			MustSucceed2(w.Commit(ctx, nil))
+			for _, open := range []*cesium.Writer{w, holder} {
+				Expect(open.Close(ctx)).To(Succeed())
+			}
+			Expect(DataOf(
+				MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data),
+			)).To(Equal(telem.NewSeriesV[int64](1, 2, 3, 4).Data))
+		})
 
-		It(
-			"Should count the kept samples of a channel that a takeover moves before the "+
-				"stamp at the start in the Close, and store those of the channel it keeps",
+		It("Should store nothing of a channel that a takeover moves before the stamp "+
+			"at the start, and store the channel that the writer keeps",
 			func(ctx SpecContext) {
 				other := newOther()
 				first := openData(ctx, 20*telem.SecondTS, data, other)
-				mustWrite(ctx, first, telem.MultiFrame(
+				frame := telem.MultiFrame(
 					[]cesium.ChannelKey{data, other},
 					[]telem.Series{
 						telem.NewSeriesV[int64](1, 2, 3),
 						telem.NewSeriesV[int64](4, 5, 6),
 					},
+				)
+				Expect(first.Write(ctx, frame, nil)).Error().To(SatisfyAll(
+					MatchError(index.ErrDiscontinuous),
+					MatchError(ContainSubstring(
+						"channel <%d>: clock <%d>: the timestamp",
+						data,
+						clock,
+					)),
 				))
 				MustSucceed2(first.Commit(ctx, nil))
 				w := openTaker(ctx, 20*telem.SecondTS)
@@ -704,17 +731,19 @@ var _ = Describe("An inheriting writer", func() {
 				))
 				MustSucceed2(later.Commit(ctx, nil))
 				Expect(later.Close(ctx)).To(Succeed())
-				Expect(first.Close(ctx)).To(SatisfyAll(
-					MatchError(cesium.ErrSamplesDropped),
-					MatchError(ContainSubstring("channel <%d>: count 3:", data)),
-					Not(MatchError(ContainSubstring("channel <%d>:", other))),
+				_, skipped := MustSucceed2(first.Write(
+					ctx,
+					frame,
+					func(key cesium.ChannelKey) bool { return key == data },
 				))
+				Expect(skipped).To(BeTrue())
+				MustSucceed2(first.Commit(ctx, nil))
+				Expect(first.Close(ctx)).To(Succeed())
 				Expect(w.Close(ctx)).To(Succeed())
 				Expect(stored(ctx, data)).To(BeZero())
 				Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, other)).Get(other).
 					Series).To(ConsistOf(MatchSeriesDataV[int64](4, 5, 6)))
-			},
-		)
+			})
 
 		DescribeTable("Should place the samples of the next writer after the last "+
 			"sample of the writer that closed, or at its start when that is later",
@@ -805,6 +834,8 @@ var _ = Describe("An inheriting writer", func() {
 
 	DescribeTable("Should sync only the clock that SyncClock names",
 		func(ctx SpecContext, other bool, want types.GomegaMatcher) {
+			var syncs atomic.Int64
+			files.After(segmentSync, func() { syncs.Add(1) })
 			w := committedFirst(ctx, clock)
 			key := clock
 			if other {

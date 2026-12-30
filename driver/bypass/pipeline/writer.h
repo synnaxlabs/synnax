@@ -126,6 +126,8 @@ class Writer final : public ::driver::pipeline::Writer {
     std::unique_ptr<Forwarder> forwarder;
     std::shared_ptr<control::States> states;
     synnax::framer::WriterConfig cfg;
+    /// @brief the subject of this writer in states.
+    x::control::Subject subject;
     /// @brief the id of this writer in states.
     std::uint64_t id;
     /// @brief the spool filter of the forwarder, or null without a spool.
@@ -142,7 +144,7 @@ class Writer final : public ::driver::pipeline::Writer {
     /// group with no channel left.
     control::Routed route(const x::telem::Frame &fr) {
         return with_groups(*this->origin, fr, [this](const x::telem::Frame &f) {
-            return this->states->route(f, this->cfg.subject, this->publish);
+            return this->states->route(f, this->subject, this->publish);
         });
     }
 
@@ -158,12 +160,16 @@ public:
         forwarder(std::move(forwarder)),
         states(std::move(states)),
         cfg(std::move(cfg)),
+        subject(control::local_subject(this->cfg.subject)),
         id(id),
         filter(std::move(filter)),
         bus(std::move(bus)),
-        origin(std::make_shared<const Origin>(id, this->cfg.time_groups)),
-        publish([bus = this->bus, origin = this->origin](const x::telem::Frame &f) {
-            bus->publish(f, *origin);
+        origin(
+            std::make_shared<const Origin>(id, this->cfg.time_groups, this->cfg.units)
+        ),
+        publish([bus = this->bus,
+                 origin = this->origin](const x::telem::Frame &f, const auto at) {
+            bus->publish(f, *origin, at);
         }) {
         this->bus->open_writer(this->id);
     }
@@ -179,15 +185,13 @@ public:
 
     /// @brief publishes fr to the bus and moves it into the queue for the Core.
     /// @returns the Core error that stopped delivery, if any.
-    [[nodiscard]] x::errors::Error write_and_clear(x::telem::Frame &fr) override {
+    [[nodiscard]] x::errors::Error write_and_swap(x::telem::Frame &fr) override {
         auto routed = this->route(fr);
-        if (auto err = this->forwarder->write(fr, std::move(routed))) return err;
-        fr.clear();
-        return x::errors::NIL;
+        return this->forwarder->write(fr, std::move(routed));
     }
 
     /// @brief the bus already has the frame, so it goes to the Core only.
-    [[nodiscard]] x::errors::Error rewrite(const x::telem::Frame &fr) override {
+    [[nodiscard]] x::errors::Error rewrite(x::telem::Frame &fr) override {
         return this->forwarder->write(fr);
     }
 
@@ -202,13 +206,22 @@ public:
         Filter before;
         if (this->filter != nullptr) before = this->filter->pin(this->cfg.channels);
         auto err = this->forwarder->set_authority(authorities, std::move(before));
-        this->states->set_authority(
-            this->cfg.subject,
+        const auto tied = this->states->set_authority(
+            this->subject,
             this->id,
             authorities.keys.empty() ? this->cfg.channels : authorities.keys,
             authorities.authorities
         );
-        return err;
+        if (err || tied.channels.empty()) return err;
+        // The forwarder can send the first change before the tie waits, so a second
+        // one, which changes nothing in the Core, asks who holds the channels.
+        return this->forwarder->set_authority(
+            {.keys = tied.channels, .authorities = tied.authorities},
+            nullptr,
+            [states = this->states, subject = this->subject, id = tied.id](
+                const auto &holders
+            ) { states->settle(subject, id, holders); }
+        );
     }
 
     ~Writer() override { this->close_gate(); }
@@ -224,7 +237,7 @@ private:
     /// queue spools with it.
     void close_gate() {
         if (this->filter != nullptr) this->filter->freeze(this->cfg.channels);
-        this->states->close_gate(this->cfg.subject, this->id);
+        this->states->close_gate(this->subject, this->id);
         this->bus->close_writer(this->id);
     }
 };
@@ -274,6 +287,14 @@ public:
         std::lock_guard lock(this->mu);
         return this->retrieved;
     }
+
+    /// @returns the channels of the writer that share control.
+    [[nodiscard]] std::unordered_set<synnax::channel::Key> shared() const {
+        std::unordered_set<synnax::channel::Key> out;
+        for (const auto &ch: this->channels())
+            if (control::shares_control(ch)) out.insert(ch.key);
+        return out;
+    }
 };
 
 /// @brief where a WriterFactory spools the frames that the Core could not take.
@@ -285,14 +306,15 @@ struct SpoolConfig {
 };
 
 /// @returns the header of a segment for a writer: base with the channels, time groups,
-/// and subject of the writer, and the time now. A channel takes the type that
-/// data_types names for it, else its retrieved type.
+/// and subject of the writer, and the time now. A channel takes the type and the unit
+/// that data_types and units name for it, else its retrieved ones.
 inline spool::Header segment_header(
     spool::Header base,
     const std::vector<synnax::channel::Channel> &channels,
-    const x::control::Subject &subject,
+    const x::control::WriterSubject &subject,
     const std::vector<std::vector<synnax::channel::Key>> &time_groups,
-    const std::unordered_map<synnax::channel::Key, x::telem::DataType> &data_types
+    const std::unordered_map<synnax::channel::Key, x::telem::DataType> &data_types,
+    const synnax::framer::Units &units
 ) {
     for (const auto &ch: channels) {
         base.channels.push_back(ch.key);
@@ -300,6 +322,8 @@ inline spool::Header segment_header(
         base.data_types.push_back(
             named == data_types.end() ? ch.data_type : named->second
         );
+        const auto unit = units.find(ch.key);
+        base.unit_keys.push_back(unit == units.end() ? ch.unit_key : unit->second.key);
     }
     base.time_groups.assign(time_groups.begin(), time_groups.end());
     base.subject = subject;
@@ -344,37 +368,47 @@ public:
         const synnax::framer::WriterConfig &config,
         const std::shared_ptr<freighter::Canceler> &canceler
     ) override {
+        if (control::task_key(config.subject.source).empty())
+            return {
+                nullptr,
+                x::errors::Error(
+                    x::errors::VALIDATION,
+                    "writer \"" + config.subject.name + "\" names no task as its source"
+                )
+            };
         auto cfg = config;
         if (this->group != 0 && cfg.subject.group == 0) cfg.subject.group = this->group;
         auto forwarder_cfg = this->forwarder;
         const auto id = this->states->writer_id();
-        forwarder_cfg.on_open = [states = this->states, subject = cfg.subject, id] {
-            states->opened_on_core(subject, id);
-        };
-        forwarder_cfg.on_close = [states = this->states, subject = cfg.subject, id] {
-            states->closed_on_core(subject, id);
-        };
+        const auto local = control::local_subject(cfg.subject);
         auto opener = std::make_shared<ChannelFactory>(
             this->server,
             this->retrieve_channels
         );
+        forwarder_cfg.on_open = [states = this->states, subject = local, id, opener] {
+            states->opened_on_core(subject, id, opener->shared());
+        };
+        forwarder_cfg.on_close = [states = this->states, subject = local, id] {
+            states->closed_on_core(subject, id);
+        };
         std::shared_ptr<SubjectFilter> filter;
         if (this->spool.spool != nullptr) {
             filter = std::make_shared<SubjectFilter>(
                 this->states,
-                cfg.subject,
+                local,
                 cfg.time_groups
             );
             forwarder_cfg.filter = [filter](const x::telem::Frame &fr) {
                 return (*filter)(fr);
             };
             forwarder_cfg.spool = this->spool.spool;
-            forwarder_cfg.segment_header = [opener,
-                                            base = this->spool.header,
-                                            subject = cfg.subject,
-                                            time_groups = cfg.time_groups,
-                                            data_types = cfg.data_types]()
-                -> std::pair<spool::Header, x::errors::Error> {
+            forwarder_cfg.segment_header =
+                [opener,
+                 base = this->spool.header,
+                 subject = cfg.subject,
+                 time_groups = cfg.time_groups,
+                 data_types = cfg.data_types,
+                 units = cfg.units]() -> std::pair<spool::Header, x::errors::Error> {
                 const auto channels = opener->channels();
                 if (channels.empty())
                     return {
@@ -386,7 +420,14 @@ public:
                         )
                     };
                 return {
-                    segment_header(base, channels, subject, time_groups, data_types),
+                    segment_header(
+                        base,
+                        channels,
+                        subject,
+                        time_groups,
+                        data_types,
+                        units
+                    ),
                     x::errors::NIL
                 };
             };
@@ -400,7 +441,7 @@ public:
         if (auto err = forwarder->opened()) return {nullptr, err};
         // Writer closes the gate before it destroys the forwarder.
         this->states->open_gate(
-            cfg.subject,
+            local,
             id,
             cfg.channels,
             cfg.authorities,

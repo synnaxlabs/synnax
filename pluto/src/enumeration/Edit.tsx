@@ -9,7 +9,7 @@
 
 import "@/enumeration/Edit.css";
 
-import { enumeration, icd, type resource, schematic } from "@synnaxlabs/client";
+import { enumeration, icd, type resource, schematic, table } from "@synnaxlabs/client";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
@@ -24,18 +24,22 @@ import { Entries } from "@/enumeration/Entries";
 import { useRename, useResult } from "@/enumeration/queries";
 import { Synnax } from "@/synnax";
 
+// The types whose uses of an enumeration the note counts.
+const USE_TYPES = [
+  { type: schematic.TYPE_RESOURCE_ID.type, name: "schematic" },
+  { type: table.TYPE_RESOURCE_ID.type, name: "table" },
+  { type: icd.TYPE_RESOURCE_ID.type, name: "ICD" },
+];
+
 const note = (uses: resource.ID[]): string => {
-  const schematics = uses.filter(
-    ({ type }) => type === schematic.TYPE_RESOURCE_ID.type,
-  );
-  const icds = uses.filter(({ type }) => type === icd.TYPE_RESOURCE_ID.type);
-  if (schematics.length + icds.length < 2)
+  const counts = USE_TYPES.map(({ type, name }) => ({
+    name,
+    count: uses.filter((use) => use.type === type).length,
+  })).filter(({ count }) => count > 0);
+  if (counts.reduce((total, { count }) => total + count, 0) < 2)
     return "Changes every use of this enumeration.";
-  const places = [
-    schematics.length > 0 ? strings.count(schematics.length, "schematic") : null,
-    icds.length > 0 ? strings.count(icds.length, "ICD") : null,
-  ].filter((place) => place != null);
-  return `Changes every use of this enumeration, in ${places.join(" and ")}.`;
+  const places = counts.map(({ name, count }) => strings.count(count, name));
+  return `Changes every use of this enumeration, in ${strings.naturalLanguageJoin(places)}.`;
 };
 
 interface EditViewProps {

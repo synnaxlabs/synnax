@@ -8,18 +8,18 @@
 // included in the file licenses/APL.txt.
 
 import { Select } from "@synnaxlabs/lyra/select";
-import type { Status as Base } from "@synnaxlabs/lyra/status";
+import type { Status } from "@synnaxlabs/lyra/status";
 import type { ReactElement } from "react";
 
 import { VARIANT_ITEMS } from "@/status/variantItems";
 
 export interface SelectVariantProps extends Omit<
-  Select.SingleSimpleProps<Base.Variant>,
+  Select.SingleSimpleProps<Status.Variant>,
   "children" | "resourceName"
 > {}
 
 export const SelectVariant = (props: SelectVariantProps): ReactElement => (
-  <Select.Simple<Base.Variant> {...props} resourceName="variant">
+  <Select.Simple<Status.Variant> {...props} resourceName="variant">
     {VARIANT_ITEMS}
   </Select.Simple>
 );

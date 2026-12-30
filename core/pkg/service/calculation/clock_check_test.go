@@ -40,9 +40,7 @@ var _ = Describe("Check: the clock of a calculated input", func() {
 	unique := channeltestutil.UniqueChannelName
 	createChannel := func(ctx SpecContext, ch channel.Channel) channel.Channel {
 		GinkgoHelper()
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return channels.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, node.DB, channels, &ch)
 		return ch
 	}
 	// stored creates a channel that holds 17 samples a second apart.
@@ -63,7 +61,7 @@ var _ = Describe("Check: the clock of a calculated input", func() {
 			ControlSubject: control.Subject{Name: "clock_check"},
 		}))
 		Expect(w.Write(frame.NewMulti(
-			channel.Keys{w.Clocks[data.Key()], data.Key()},
+			channel.Keys{w.Clocks()[data.Key()], data.Key()},
 			[]telem.Series{
 				telem.NewSeriesV(stamps...),
 				telem.MakeSeries(telem.Float32T, len(stamps)),
@@ -115,7 +113,6 @@ var _ = Describe("Check: the clock of a calculated input", func() {
 		GinkgoHelper()
 		v := virtual(ctx, unique())
 		_, out := MustSucceed2(calculate(ctx, unique(), "return "+v.Name+" * 2", nil))
-		Expect(out.Index()).To(BeZero())
 		Expect(clockOf(ctx, out)).To(BeZero())
 		return out
 	}
@@ -149,7 +146,6 @@ var _ = Describe("Check: the clock of a calculated input", func() {
 			nil,
 		))
 		Expect(c.Primary).To(BeNil())
-		Expect(next.Index()).To(BeZero())
 		Expect(clockOf(ctx, next)).To(BeZero())
 	})
 
@@ -157,7 +153,6 @@ var _ = Describe("Check: the clock of a calculated input", func() {
 		"its chain of primaries", func(ctx SpecContext) {
 		s := stored(ctx, unique())
 		_, out := MustSucceed2(calculate(ctx, unique(), "return "+s.Name+" * 2", nil))
-		Expect(out.Index()).To(BeZero())
 		Expect(clockOf(ctx, out)).To(Equal(compiler.PickedClock))
 		s2 := stored(ctx, unique())
 		c, next := MustSucceed2(calculate(
@@ -167,7 +162,6 @@ var _ = Describe("Check: the clock of a calculated input", func() {
 			new(out.Key()),
 		))
 		Expect(c.Primary).To(HaveValue(Equal(out.Key())))
-		Expect(next.Index()).To(BeZero())
 		Expect(clockOf(ctx, next)).To(Equal(compiler.PickedClock))
 	})
 })

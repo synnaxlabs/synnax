@@ -16,6 +16,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/oracle/analyzer"
 	"github.com/synnaxlabs/oracle/plugin"
 	"github.com/synnaxlabs/oracle/plugin/go/migrate"
@@ -120,6 +121,43 @@ Channel struct {
 		Expect(content).To(ContainSubstring("Key: old.Key"))
 		Expect(content).To(ContainSubstring("Name: old.Name"))
 	})
+
+	DescribeTable(
+		"Should copy a string that gains or loses a type name when Go takes it",
+		func(declaration, old, next string, matcher types.GomegaMatcher) {
+			schema := func(typ string) string {
+				return declaration + `
+Rack struct {
+	key  uint32 @key
+	name ` + typ + `
+
+	@go marshal
+	@go migrate
+}
+`
+			}
+			files := generateChain("rack", schema(old), schema(next), schema(next))
+			Expect(files["core/pkg/service/rack/versions/v1/migrate.gen.go"]).
+				To(SatisfyAll(ContainSubstring("old.Key"), matcher))
+		},
+		Entry("an alias", "Name = string\n", "string", "Name",
+			ContainSubstring("old.Name")),
+		Entry(
+			"an alias of an alias",
+			"Text = string\n\nName = Text\n",
+			"string",
+			"Name",
+			ContainSubstring("old.Name"),
+		),
+		Entry("an optional alias", "Name = string\n", "string?", "Name?",
+			ContainSubstring("old.Name")),
+		Entry("an alias that becomes a string", "Name = string\n", "Name", "string",
+			ContainSubstring("old.Name")),
+		Entry("an alias of a number", "Name = uint32\n", "string", "Name",
+			Not(ContainSubstring("old.Name"))),
+		Entry("a distinct type", "Name string\n", "string", "Name",
+			Not(ContainSubstring("old.Name"))),
+	)
 
 	It("Should drop unknown values of a string list typed as an enum", func() {
 		files := generateChain("rack", `
@@ -589,6 +627,47 @@ Node struct {
 			"baseVal, err := base.MigrateBase(ctx, old.BaseVal)",
 		))
 		Expect(content).To(MatchRegexp(`Base:\s+baseValVal,`))
+	})
+
+	It("Should rename migration variables that take a name the body declares", func() {
+		inner := func(fields string) string {
+			return "Inner struct {\n" + fields + "\n}\n"
+		}
+		probe := `
+Probe struct {
+	key uint32 @key
+	ctx Inner
+	err Inner
+	v Inner?
+	k map<string, Inner>
+	i Inner[4]
+	nv map<string, Inner>
+`
+		entry := probe + "\n\t@go marshal\n\t@go migrate\n}\n"
+		next := inner("\ta int32\n\tb int32")
+		files := generateChain(
+			"probe", inner("\ta int32")+entry, next+entry, next+probe+"}\n",
+		)
+		content := files["core/pkg/service/probe/versions/v1/migrate.gen.go"]
+		Expect(content).ToNot(BeEmpty())
+		for _, want := range []string{
+			"ctxVal, err := MigrateInner(ctx, old.Ctx)",
+			"errVal, err := MigrateInner(ctx, old.Err)",
+			"var vVal *Inner",
+			"vVal = &v",
+			"kVal := make(map[string]Inner, len(old.K))",
+			"kVal[k] = nv",
+			"var iVal [4]Inner",
+			"iVal[i] = nv",
+			"nvVal[k] = nv",
+		} {
+			Expect(content).To(ContainSubstring(want))
+		}
+		for _, want := range []string{"Ctx", "Err", "V", "K", "I", "Nv"} {
+			Expect(content).To(MatchRegexp(
+				`%s:\s+%sVal,`, want, strings.ToLower(want[:1])+want[1:],
+			))
+		}
 	})
 
 	DescribeTable(
@@ -5623,6 +5702,105 @@ Node struct {
 		))
 		Expect(content).To(ContainSubstring("var oldVal *shared.Format"))
 		Expect(content).To(MatchRegexp(`Old:\s+oldVal,`))
+	})
+
+	Describe("a parent that moved", func() {
+		const (
+			extended = `
+Node struct extends Entry {
+	key uuid @key
+
+	@go marshal
+	@go migrate
+}
+`
+			moved = `
+Node struct extends shared.Entry {
+	key uuid @key
+`
+		)
+		generateParent := func(shared string) (string, error) {
+			return generateMove(
+				shared, types+extended, moved+"\n\t@go marshal\n\t@go migrate\n}\n",
+				moved+"}\n",
+			)
+		}
+
+		It("Should copy a parent of the same shape", func() {
+			content := MustSucceed(generateParent(types))
+			Expect(content).To(ContainSubstring(
+				"entry, err := autoMigrateV0EntryToSharedEntry(ctx, old.Entry)",
+			))
+			Expect(content).To(MatchRegexp(`Entry:\s+entry,`))
+		})
+
+		It("Should require a hand-written step when the parent changes shape", func() {
+			content := MustSucceed(generateParent(
+				strings.Replace(types, "value float64", "value int64", 1),
+			))
+			Expect(content).To(ContainSubstring(
+				"entry, err := migrateNodeEntry(ctx, old.Entry)",
+			))
+			Expect(content).To(MatchRegexp(`Entry:\s+entry,`))
+		})
+	})
+
+	Describe("a union variant payload that moved", func() {
+		const shape = `
+Shape union on type {
+	entry shared.Entry
+
+	@go marshal
+}
+`
+		oldShape := strings.Replace(shape, "shared.Entry", "Entry", 1)
+		liveShape := strings.Replace(shape, "\n\t@go marshal\n", "", 1)
+		node := func(field string) string {
+			return "\nNode struct {\n\tkey uuid @key\n\tshape " + field + "\n"
+		}
+		stored := func(field string) string {
+			return node(field) + "\n\t@go marshal\n\t@go migrate\n}\n"
+		}
+
+		It("Should copy a payload of the same shape", func() {
+			content := MustSucceed(generateMove(
+				types,
+				types+oldShape+stored("Shape"),
+				shape+stored("Shape"),
+				liveShape+node("Shape")+"}\n",
+			))
+			Expect(content).To(ContainSubstring(
+				"entry, err := autoMigrateV0EntryToSharedEntry(ctx, variant.Entry)",
+			))
+			Expect(content).To(MatchRegexp(`Entry:\s+entry,`))
+		})
+
+		It("Should require a hand-written step when the payload changes shape", func() {
+			content := MustSucceed(generateMove(
+				strings.Replace(types, "value float64", "value int64", 1),
+				types+oldShape+stored("Shape"),
+				shape+stored("Shape"),
+				liveShape+node("Shape")+"}\n",
+			))
+			Expect(content).To(ContainSubstring(
+				"entry, err := migrateEntryShapeEntry(ctx, variant.Entry)",
+			))
+			Expect(content).To(MatchRegexp(`Entry:\s+entry,`))
+		})
+
+		It("Should copy the payload through a wrapper of the union", func() {
+			const wrapped = "\nWrapped Shape {}\n"
+			content := MustSucceed(generateMove(
+				types,
+				types+oldShape+wrapped+stored("Wrapped"),
+				shape+wrapped+stored("Wrapped"),
+				liveShape+wrapped+node("Wrapped")+"}\n",
+			))
+			Expect(content).To(ContainSubstring(
+				"entry, err := autoMigrateV0EntryToSharedEntry(ctx, variant.Entry)",
+			))
+			Expect(content).ToNot(ContainSubstring("migrateWrapped(ctx, old)"))
+		})
 	})
 
 	DescribeTable("Should require a hand-written step when a moved type changes shape",

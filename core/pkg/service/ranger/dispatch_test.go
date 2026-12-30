@@ -114,6 +114,41 @@ var _ = Describe("Dispatch", func() {
 		Expect(retrieve(ctx, hotFire.Key).Name).To(Equal("Hot fire"))
 	})
 
+	It("Should reject an attached configuration", func(ctx SpecContext) {
+		Expect(dispatch(ctx, hotFire.Key, "dk", []ranger.Action{
+			ranger.NewConfigurationAttachedAction(
+				ranger.ConfigurationAttachedPayload{},
+			),
+		})).To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring(
+				"only the Core dispatches an attached configuration",
+			)),
+		))
+	})
+
+	DescribeTable(
+		"Should reject a change of the configuration",
+		func(ctx SpecContext, action ranger.Action) {
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).
+					AttachConfiguration(ctx, hotFire.Key, stand3AtHash)
+			})).To(Succeed())
+			Expect(dispatch(ctx, hotFire.Key, "dk", []ranger.Action{action})).
+				To(MatchError(validate.ErrValidation))
+			Expect(retrieve(ctx, hotFire.Key).Configuration).
+				To(HaveValue(Equal(stand3AtHash)))
+		},
+		Entry("a set", set([]string{"configuration"}, nil)),
+		Entry("a set of a hash", set(
+			[]string{"configuration", "commits", "0", "hash"},
+			"22a413e3577f0c1d2e3f405162738495a6b7c8d9",
+		)),
+		Entry("a remove", ranger.NewRemoveAction(ranger.RemovePayload{
+			Path: []string{"configuration"},
+		})),
+	)
+
 	It("Should return not found for a missing range", func(ctx SpecContext) {
 		Expect(dispatch(ctx, uuid.New(), "dk", []ranger.Action{
 			set([]string{"name"}, "Cold flow"),

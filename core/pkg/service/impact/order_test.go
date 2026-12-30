@@ -109,4 +109,78 @@ var _ = Describe("Delete order", func() {
 			impact.PlanOptions{},
 		)).To(HaveField("Kept", Equal(uint32(1))))
 	})
+
+	Describe("A cascade", func() {
+		var deleted []resource.ID
+		cascade := func(e *gorp.DeleteEffects, d gorp.DeleteEffect) {
+			e.Cascades = append(e.Cascades, d)
+		}
+		// recording returns d with a Delete that adds the records it takes to deleted.
+		recording := func(d impact.Deleter) impact.Deleter {
+			d.Delete = func(
+				_ context.Context,
+				_ gorp.Tx,
+				ids []resource.ID,
+				_ gorp.DeleteEffects,
+			) error {
+				deleted = append(deleted, ids...)
+				return nil
+			}
+			return d
+		}
+		BeforeEach(func() { deleted = nil })
+		aOne, bOne := resource.ID{Type: a, Key: "1"}, resource.ID{Type: b, Key: "1"}
+
+		It("Should delete a cascaded record through its Deleter, before its target",
+			func(ctx SpecContext) {
+				svc := MustSucceed(impact.OpenService(impact.ServiceConfig{
+					Deleters: map[resource.Type]impact.Deleter{
+						a: recording(held(b, cascade)),
+						b: recording(held(a, nothing)),
+					},
+					RecordOf: recordOf,
+					Names:    noNames,
+				}))
+				tx := DeferClose(db.OpenTx())
+				MustSucceed(svc.Apply(
+					ctx, tx, []resource.ID{aOne}, impact.ApplyOptions{},
+				))
+				Expect(deleted).To(Equal([]resource.ID{bOne, aOne}))
+			},
+		)
+
+		It("Should leave a cascaded record of a type with no Deleter to the delete of "+
+			"its target", func(ctx SpecContext) {
+			svc := MustSucceed(impact.OpenService(impact.ServiceConfig{
+				Deleters: map[resource.Type]impact.Deleter{
+					a: recording(held(b, cascade)),
+				},
+				RecordOf: recordOf,
+				Names:    noNames,
+			}))
+			tx := DeferClose(db.OpenTx())
+			MustSucceed(svc.Apply(
+				ctx, tx, []resource.ID{aOne}, impact.ApplyOptions{},
+			))
+			Expect(deleted).To(Equal([]resource.ID{aOne}))
+		})
+
+		It("Should list a cascaded record once, as a cascade", func(ctx SpecContext) {
+			svc := MustSucceed(impact.OpenService(impact.ServiceConfig{
+				Deleters: map[resource.Type]impact.Deleter{
+					a: held(b, cascade),
+					b: held(a, nothing),
+				},
+				RecordOf: recordOf,
+				Names:    noNames,
+			}))
+			plan := MustSucceed(svc.Plan(
+				ctx, db, []resource.ID{aOne}, impact.PlanOptions{},
+			))
+			Expect(plan.Records).To(Equal([]resource.ID{aOne}))
+			Expect(plan.Entries).To(Equal([]impact.Entry{
+				{Record: bOne, Effect: impact.EffectCascade},
+			}))
+		})
+	})
 })

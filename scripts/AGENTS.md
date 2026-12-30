@@ -9,10 +9,11 @@ easy to get wrong by hand.
 - `fix.sh` — adds copyright headers to files and formats them with Prettier, Ruff,
   `golangci-lint fmt`, and clang-format. With no arguments it fixes files changed
   against the merge base with `origin/main`; `--staged` fixes staged files and stages
-  the fixes; file arguments fix only those files. With no Prettier, it fails for a file
-  that CI checks with Prettier: run `pnpm install`. It skips any other formatter it
-  cannot find. It leaves Go files under `testdata` unformatted, as a module run of
-  `golangci-lint fmt` does, because analyzer fixtures need their long lines.
+  the fixes, in a merge only the files that differ from both sides; file arguments fix
+  only those files. With no Prettier, it fails for a file that CI checks with Prettier:
+  run `pnpm install`. It skips any other formatter it cannot find. It leaves Go files
+  under `testdata` unformatted, as a module run of `golangci-lint fmt` does, because
+  analyzer fixtures need their long lines.
 - Go has no repo script: format with `golangci-lint fmt` in the module (dry run:
   `--diff`), driven by the formatters in the root `.golangci.yaml`.
 - `clang_format.sh <path>` / `clang_format.sh --files <f1> <f2> ...` — formats
@@ -33,6 +34,9 @@ easy to get wrong by hand.
 - `python3 scripts/check_client_includes_cpp.py` reports C++ files in `driver` and
   `arc/cpp` that include `client/cpp/synnax.h` but do not use the `Synnax` client.
   Include the client modules the file uses instead. The C++ test job runs it.
+- `python3 scripts/check_test_briefs_cpp.py [paths...]` reports C++ tests with no
+  `/// @brief it should ...` comment above their `TEST` or `TEST_F`. No CI job runs it
+  until the existing tests have briefs.
 
 Prettier (TS) and Ruff (Python) run via each toolchain's own CLI, not a repo script.
 
@@ -104,6 +108,10 @@ the current year. Both scripts source the rule from `common/copyright.sh`.
   relative), then `git add --intent-to-add` so new generated files show up in
   `git diff`. Verifies generated Go output is checked in and current; not a fix-up.
 
+- `python3 scripts/common_passwords.py` writes the list of common passwords that the
+  Core refuses, `core/pkg/service/auth/password/common.txt`. It downloads about 150 MB
+  from pinned commits.
+
 ## Agents
 
 - `dispatch_agent_task.sh [--dry-run] [--agent claude|codex] SY-####` — sends an
@@ -128,9 +136,9 @@ the current year. Both scripts source the rule from `common/copyright.sh`.
 ## Bazel
 
 - `run_bazel.sh <bazel arguments...>` — runs Bazel, and recovers once from an external
-  repo that a repo contents cache deletion left unloadable, or from a link against
-  archives a dependency bump made stale. Only the Windows CI steps use it, because those
-  runners hold one output base for weeks.
+  repo that a repo contents cache deletion left unloadable, or from an external link or
+  compile against outputs of another dependency version. Only the Windows CI steps use
+  it, because those runners hold one output base for weeks.
 
 ## Coding agents
 
@@ -236,6 +244,15 @@ again. `agent_boot.py` downloads the agent at the deployed commit on each start.
 The agent deploy skips a stopped runner that AWS has no capacity to start, spot or
 on-demand, and puts a warning on the run. That runner updates its agent when it starts,
 but it keeps its old start scripts and services until a later agent deploy reaches it.
+
+On Ubuntu, `runner-updates.service` runs `security_updates.py` at boot, once a day, and
+the GitHub runner starts once it reports ready. The package timers of Ubuntu stay
+masked, because they fire minutes after a boot, during a job. A run that is not done 110
+s after the boot stops, and goes on at a boot at least an hour later. The runner starts
+150 s after the boot at the latest, which must stay below `--boot-grace` in
+`controller.py`. Packages from outside Ubuntu, such as Docker and LLVM, never change.
+`uv run updates_check.py` lists the runners that are behind, stopped ones included, from
+the reports in SSM Compliance.
 
 A host with no GitHub runner, such as the Bazel cache, gets the agent alone. Give its
 instance the `RunnerAgent` tag, with the name its agent reports under as the value. It

@@ -36,6 +36,7 @@ const (
 type CreateRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Slaves        []*pb.Slave            `protobuf:"bytes,1,rep,name=slaves,proto3" json:"slaves,omitempty"`
+	RenameIfTaken bool                   `protobuf:"varint,2,opt,name=rename_if_taken,json=renameIfTaken,proto3" json:"rename_if_taken,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -75,6 +76,13 @@ func (x *CreateRequest) GetSlaves() []*pb.Slave {
 		return x.Slaves
 	}
 	return nil
+}
+
+func (x *CreateRequest) GetRenameIfTaken() bool {
+	if x != nil {
+		return x.RenameIfTaken
+	}
+	return false
 }
 
 type CreateResponse struct {
@@ -232,9 +240,10 @@ var File_core_pkg_transport_grpc_ethercat_slave_slave_proto protoreflect.FileDes
 
 const file_core_pkg_transport_grpc_ethercat_slave_slave_proto_rawDesc = "" +
 	"\n" +
-	"2core/pkg/transport/grpc/ethercat/slave/slave.proto\x12\x13grpc.ethercat_slave\x1a3core/pkg/api/ethercat/slave/pb/ethercat_slave.proto\x1a7core/pkg/service/ethercat/slave/pb/ethercat_slave.proto\x1a\x1bgoogle/protobuf/empty.proto\"I\n" +
+	"2core/pkg/transport/grpc/ethercat/slave/slave.proto\x12\x13grpc.ethercat_slave\x1a3core/pkg/api/ethercat/slave/pb/ethercat_slave.proto\x1a7core/pkg/service/ethercat/slave/pb/ethercat_slave.proto\x1a\x1bgoogle/protobuf/empty.proto\"q\n" +
 	"\rCreateRequest\x128\n" +
-	"\x06slaves\x18\x01 \x03(\v2 .service.ethercat_slave.pb.SlaveR\x06slaves\"J\n" +
+	"\x06slaves\x18\x01 \x03(\v2 .service.ethercat_slave.pb.SlaveR\x06slaves\x12&\n" +
+	"\x0frename_if_taken\x18\x02 \x01(\bR\rrenameIfTaken\"J\n" +
 	"\x0eCreateResponse\x128\n" +
 	"\x06slaves\x18\x01 \x03(\v2 .service.ethercat_slave.pb.SlaveR\x06slaves\"`\n" +
 	"\x0fDispatchRequest\x12\x10\n" +

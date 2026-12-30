@@ -62,7 +62,7 @@ const redeemInviteReqZ = z.object({
   cookie: z.boolean().optional(),
 });
 const redeemInviteWithPasswordReqZ = redeemInviteReqZ.extend({
-  credentials: credentialsZ,
+  credentials: credentialsZ.extend(password.plaintextZ.shape),
 });
 const renewResZ = z.object({ session: sessionZ, user: user.userZ.optional() });
 const rotateAPIKeyReqZ = z.object({ token: zod.sensitive(z.string()) });
@@ -252,8 +252,10 @@ export interface RedeemInviteWithPasswordParams extends Omit<
  * @throws {RepeatedUsernameError} when another user or the Core's root user has the
  * username.
  * @throws {PasswordExistsError} when the user already has a password.
- * @throws {ValidationError} when the Core does not accept the password method or a
- * credential is empty.
+ * @throws {ValidationError} when the Core does not accept the password method, or the
+ * password is too common.
+ * @throws {Error} when the username is empty or the password does not have 15 to 256
+ * characters. The client checks both before it sends the request.
  * @throws {Unreachable} if the Core cannot be reached.
  */
 export const redeemInviteWithPassword = async (
@@ -496,13 +498,15 @@ export class Client {
       throw new ValidationError(
         "cannot rotate an API key that the client loads; rotate it where it is stored",
       );
+    const generation = this.generation;
     const rotated = await this.client.send(
       API_KEY_ROTATE_ENDPOINT,
       { token: this.apiKey ?? "" },
       rotateAPIKeyReqZ,
       rotateAPIKeyResZ,
     );
-    this.apiKey = rotated.token;
+    // a logout or new credentials during the request forgot the old key
+    if (generation === this.generation) this.apiKey = rotated.token;
     return rotated;
   }
 

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type crdt, patch, type record } from "@synnaxlabs/x";
+import { type crdt, patch, record } from "@synnaxlabs/x";
 import type { Draft } from "immer";
 
 import { actions } from "@/actions";
@@ -85,7 +85,7 @@ const handlers: Handlers = {
 
   setNode: (state, payload) => {
     const graph = graphOf(state);
-    const idx = graph.nodes.findIndex((n) => n.key === payload.node.key);
+    const idx = record.indexOfKey(graph.nodes, payload.node.key);
     if (idx === -1) {
       graph.nodes.push(payload.node);
       return {
@@ -99,8 +99,9 @@ const handlers: Handlers = {
   },
   setNodePosition: (state, payload) => {
     const graph = graphOf(state);
-    const node = graph.nodes.find((n) => n.key === payload.key);
-    if (node == null) return actions.NO_OP_RESULT;
+    const idx = record.indexOfKey(graph.nodes, payload.key);
+    if (idx === -1) return actions.NO_OP_RESULT;
+    const node = graph.nodes[idx];
     const oldPosition = { x: node.position.x, y: node.position.y };
     node.position = payload.position;
     return {
@@ -134,7 +135,7 @@ const handlers: Handlers = {
   },
   removeNode: (state, payload) => {
     const graph = graphOf(state);
-    const idx = graph.nodes.findIndex((n) => n.key === payload.key);
+    const idx = record.indexOfKey(graph.nodes, payload.key);
     if (idx === -1) return actions.NO_OP_RESULT;
     const oldNode = actions.snapshotDraft(graph.nodes[idx]);
     const oldInputs = actions.snapshotDraft(graph.inputs[payload.key]);
@@ -162,7 +163,7 @@ const handlers: Handlers = {
   },
   removeEdge: (state, payload) => {
     const graph = graphOf(state);
-    const idx = graph.edges.findIndex((e) => e.key === payload.key);
+    const idx = record.indexOfKey(graph.edges, payload.key);
     if (idx === -1) return actions.NO_OP_RESULT;
     const oldEdge = actions.snapshotDraft(graph.edges[idx]);
     graph.edges.splice(idx, 1);
@@ -170,8 +171,9 @@ const handlers: Handlers = {
   },
   reconnectEdge: (state, payload) => {
     const graph = graphOf(state);
-    const edge = graph.edges.find((e) => e.key === payload.key);
-    if (edge == null) return actions.NO_OP_RESULT;
+    const idx = record.indexOfKey(graph.edges, payload.key);
+    if (idx === -1) return actions.NO_OP_RESULT;
+    const edge = graph.edges[idx];
     const oldSource = actions.snapshotDraft(edge.source);
     const oldTarget = actions.snapshotDraft(edge.target);
     edge.source = payload.source;
@@ -248,6 +250,14 @@ export const isUndoable = (action: Action): boolean =>
   action.type !== "insert_char" &&
   action.type !== "delete_char" &&
   action.type !== "forget_chars";
+
+/** Drops each move of a node that a later one replaces. */
+export const compact = (list: Action[]): Action[] =>
+  actions.compact(
+    list,
+    (a) => (a.type === "set_node_position" ? a.setNodePosition.key : undefined),
+    () => true,
+  );
 
 // kindOf classifies an action batch for the undo coalesce window. A
 // node drag dispatches a stream of set_node_position actions for a single

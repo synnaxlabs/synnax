@@ -16,6 +16,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
@@ -54,6 +55,7 @@ var _ = Describe("Service", func() {
 		))
 		store.TS.SetRecordedClocks(nil)
 		svc = MustSucceed(framer.OpenService(framer.ServiceConfig{TS: store.TS}))
+		svc.SetChannelResolver(records{})
 	})
 	stream := func(
 		ctx SpecContext,
@@ -109,17 +111,15 @@ var _ = Describe("Service", func() {
 			func(ctx SpecContext, stored bool) {
 				key := channel.NewKey(node.KeyFree, 1)
 				resolved := records{key: {
-					Leaseholder: node.KeyFree,
-					LocalKey:    1,
-					Virtual:     true,
-					DataType:    telem.TimestampT,
+					RawKey:   key,
+					Virtual:  true,
+					DataType: telem.TimestampT,
 				}}
 				if stored {
 					key = channel.NewKey(1, 1)
 					resolved = records{key: {
-						Leaseholder: 1,
-						LocalKey:    1,
-						DataType:    telem.TimestampT,
+						RawKey:   key,
+						DataType: telem.TimestampT,
 					}}
 				}
 				svc.SetChannelResolver(resolved)
@@ -138,7 +138,7 @@ var _ = Describe("Service", func() {
 						stamp := telem.SecondTS + telem.TimeStamp(i)
 						fr := frame.NewUnary(key, telem.NewSeriesV(stamp))
 						if stored {
-							fr = fr.Append(w.Clocks[key], telem.NewSeriesV(stamp))
+							fr = fr.Append(w.Clocks()[key], telem.NewSeriesV(stamp))
 						}
 						MustSucceed(w.Write(fr))
 					}
@@ -168,9 +168,8 @@ var _ = Describe("Service", func() {
 				)
 				key := channel.NewKey(1, 1)
 				svc.SetChannelResolver(records{key: {
-					Leaseholder: 1,
-					LocalKey:    key.LocalKey(),
-					DataType:    telem.Int64T,
+					RawKey:   key,
+					DataType: telem.Int64T,
 				}})
 				StartRun(svc.Run)
 				w, picked := MustSucceed2(svc.NewTimedStreamWriter(
@@ -192,25 +191,127 @@ var _ = Describe("Service", func() {
 		)
 	})
 
+	Describe("DiskSpace", func() {
+		It("Should return the space that the storage layer tells", func() {
+			space := framer.DiskSpace{Size: 100, Free: 40, Reserve: 5}
+			svc := MustSucceed(framer.OpenService(framer.ServiceConfig{
+				TS:        store.TS,
+				DiskSpace: func() (framer.DiskSpace, bool) { return space, true },
+			}))
+			Expect(MustBeOK(svc.DiskSpace())).To(Equal(space))
+		})
+
+		It("Should know no disk by default", func() {
+			_, ok := svc.DiskSpace()
+			Expect(ok).To(BeFalse())
+		})
+	})
+
+	Describe("Stored samples", func() {
+		var (
+			used, empty = channel.NewKey(1, 1), channel.NewKey(1, 2)
+			clock       channel.Key
+			all         = []telem.TimeRange{telem.TimeRangeMax}
+		)
+		BeforeEach(func(ctx SpecContext) {
+			stored := records{
+				used:  {RawKey: used, DataType: telem.Int64T},
+				empty: {RawKey: empty, DataType: telem.Int64T},
+			}
+			svc.SetChannelResolver(stored)
+			svc.SetClocks(stored)
+			StartRun(svc.Run)
+			w := MustSucceed(svc.OpenWriter(ctx, framer.WriterConfig{
+				Keys:           channel.Keys{used},
+				Start:          telem.SecondTS,
+				ControlSubject: testSubject,
+			}))
+			clock = w.Clocks()[used]
+			MustSucceed(w.Write(frame.NewMulti(
+				channel.Keys{used, clock},
+				[]telem.Series{
+					telem.NewSeriesV[int64](1, 2, 3, 4),
+					telem.NewSeriesSecondsTSV(1, 2, 3, 4),
+				},
+			)))
+			MustSucceed2(w.Commit())
+			Expect(w.Close()).To(Succeed())
+		})
+
+		Describe("DiskUsage", func() {
+			It("Should return the usage of each channel, its clock, and each time",
+				func(ctx SpecContext) {
+					u := MustSucceed(svc.DiskUsage(
+						ctx,
+						channel.Keys{used, empty},
+						(1 * telem.SecondTS).Range(5*telem.SecondTS),
+						(10 * telem.SecondTS).Range(20*telem.SecondTS),
+					))
+					Expect(u.Channels).To(HaveLen(2))
+					Expect(u.Channels[uint32(used)].Size).
+						To(BeNumerically(">=", 4*telem.Int64T.Density()))
+					Expect(u.Channels[uint32(used)].Stored.Start).
+						To(Equal(telem.SecondTS))
+					Expect(u.Channels[uint32(empty)]).To(BeZero())
+					Expect(u.Clocks.Size).To(BeNumerically(">", 0))
+					Expect(u.TimeRanges).To(Equal([]telem.Size{
+						u.Channels[uint32(used)].Size + u.Clocks.Size, 0,
+					}))
+					Expect(u.Unread).To(BeEmpty())
+				})
+
+			It("Should return no usage for no channel", func(ctx SpecContext) {
+				u := MustSucceed(svc.DiskUsage(ctx, nil))
+				Expect(u.Channels).To(BeEmpty())
+				Expect(u.Clocks).To(BeZero())
+			})
+		})
+
+		Describe("PreviewDelete", func() {
+			It("Should return what a delete takes, and delete nothing",
+				func(ctx SpecContext) {
+					keys := channel.Keys{used}
+					before := MustSucceed(svc.DiskUsage(ctx, keys))
+					p := MustSucceed(svc.PreviewDelete(ctx, keys, all, all))
+					Expect(p.Size).To(Equal(
+						before.Channels[uint32(used)].Size + before.Clocks.Size,
+					))
+					Expect(p.Inside).To(Equal([]telem.Size{p.Size}))
+					Expect(svc.DiskUsage(ctx, keys)).To(Equal(before))
+				})
+
+			It("Should take nothing from a channel with no samples",
+				func(ctx SpecContext) {
+					p := MustSucceed(svc.PreviewDelete(
+						ctx, channel.Keys{empty}, all, nil,
+					))
+					Expect(p.Size).To(BeZero())
+					Expect(p.Freed).To(BeZero())
+				})
+		})
+	})
+
 	Describe("Control", func() {
 		var (
 			a    = channel.NewKey(1, 1)
 			b    = channel.NewKey(1, 2)
 			keys = channel.Keys{a, b}
-			low  = control.Subject{Key: "low", Name: "Low", Person: true}
+			low  = control.Subject{
+				Key: "low", Name: "Low",
+				Source: &control.Reference{Type: "schematic", Key: "1"},
+				Owner:  &control.Reference{Type: "user", Key: "2"},
+			}
 			high = control.Subject{Key: "high", Name: "High"}
 		)
 		BeforeEach(func() {
 			svc.SetChannelResolver(records{
 				a: {
-					Leaseholder: 1,
-					LocalKey:    a.LocalKey(),
-					DataType:    telem.Float64T,
+					RawKey:   a,
+					DataType: telem.Float64T,
 				},
 				b: {
-					Leaseholder: 1,
-					LocalKey:    b.LocalKey(),
-					DataType:    telem.Int64T,
+					RawKey:   b,
+					DataType: telem.Int64T,
 				},
 			})
 		})
@@ -278,10 +379,9 @@ var _ = Describe("Service", func() {
 			)
 			BeforeEach(func() {
 				svc.SetChannelResolver(records{v: {
-					Leaseholder: 1,
-					LocalKey:    3,
-					Virtual:     true,
-					DataType:    telem.Float64T,
+					RawKey:   v,
+					Virtual:  true,
+					DataType: telem.Float64T,
 				}})
 			})
 			openLeased := func(ctx context.Context) (*framer.Writer, error) {
@@ -321,11 +421,82 @@ var _ = Describe("Service", func() {
 			)
 		})
 
+		Describe("NewUnitReader", func() {
+			v := channel.NewKey(1, 5)
+			BeforeEach(func() {
+				svc.SetChannelResolver(records{v: {
+					RawKey:   v,
+					Name:     "pt_1",
+					Virtual:  true,
+					DataType: telem.Float64T,
+					Unit:     1,
+					Units:    map[uint16]string{1: "psi", 2: "bar"},
+				}})
+			})
+
+			It("Should convert samples into the unit of their channel", func(
+				ctx SpecContext,
+			) {
+				r := MustSucceed(svc.NewUnitReader(
+					ctx,
+					framer.UnitSelection{},
+					channel.Keys{v},
+				))
+				s := telem.NewSeriesV(1.0)
+				s.Unit = 2
+				converted := MustSucceed(r.Convert(ctx, frame.NewUnary(v, s))).Get(v)
+				Expect(converted.Series[0].Unit).To(Equal(uint16(1)))
+				Expect(converted.Series[0].Unmarshal[float64]()).
+					To(HaveExactElements(BeNumerically("~", 14.503773773, 1e-9)))
+			})
+
+			It("Should refuse a unit that the channel does not have", func(
+				ctx SpecContext,
+			) {
+				Expect(svc.NewUnitReader(
+					ctx,
+					framer.UnitSelection{Keys: map[channel.Key]uint16{v: 9}},
+					channel.Keys{v},
+				)).Error().To(MatchError(ContainSubstring(
+					`channel "pt_1" has no unit 9`,
+				)))
+			})
+		})
+
+		Describe("ClaimUnit", func() {
+			It("Should refuse a claim on a channel that a writer has open", func(
+				ctx SpecContext,
+			) {
+				v := channel.NewKey(1, 4)
+				svc.SetChannelResolver(records{v: {
+					RawKey:   v,
+					Virtual:  true,
+					DataType: telem.Float64T,
+				}})
+				w := MustSucceed(svc.OpenWriter(ctx, framer.WriterConfig{
+					ControlSubject: low,
+					Keys:           channel.Keys{v},
+					Start:          10 * telem.SecondTS,
+				}))
+				Expect(svc.ClaimUnit(v)).Error().To(MatchError(ContainSubstring(
+					`cannot change the unit while "Low" has the channel open`,
+				)))
+				Expect(w.Close()).To(Succeed())
+				release := MustSucceed(svc.ClaimUnit(v))
+				release()
+			})
+		})
+
 		Describe("DeleteTimeRange", func() {
 			It(
-				"Should name the writer that holds part of the time range",
+				"Should name the persist only writer that holds part of the time range",
 				func(ctx SpecContext) {
-					w := open(ctx, low, 10)
+					w := MustSucceed(svc.OpenWriter(ctx, framer.WriterConfig{
+						ControlSubject: low,
+						Keys:           keys,
+						Start:          10 * telem.SecondTS,
+						Mode:           writer.ModePersistOnly,
+					}))
 					Expect(svc.DeleteTimeRange(
 						ctx,
 						keys,
@@ -334,7 +505,7 @@ var _ = Describe("Service", func() {
 						MatchError(control.ErrUnauthorized),
 						MatchError(ContainSubstring(fmt.Sprintf(
 							"cannot access time range %v because writer %v holds it",
-							(10*telem.SecondTS).Range(30*telem.SecondTS),
+							(10*telem.SecondTS).SpanRange(telem.Nanosecond),
 							low,
 						))),
 					))
@@ -370,4 +541,15 @@ func (r records) Resolve(
 		}
 	}
 	return resolved, nil
+}
+
+// Unheld returns the clocks with no channel in r.
+func (r records) Unheld(
+	_ context.Context,
+	clocks []cesium.ChannelKey,
+) ([]cesium.ChannelKey, error) {
+	return lo.Reject(clocks, func(k cesium.ChannelKey, _ int) bool {
+		_, ok := r[channel.Key(k)]
+		return ok
+	}), nil
 }

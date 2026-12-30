@@ -15,6 +15,7 @@ import { Task } from "@/platform/task";
 const CreateReadCommand = Task.createCommand({
   key: "opcua_create_read_task",
   name: "Create OPC UA read task",
+  aliases: ["OPCUA"],
   icon: <Icon.Logo.OPCUA />,
   useOnSelect: useCreateRead,
 });
@@ -22,6 +23,7 @@ const CreateReadCommand = Task.createCommand({
 const CreateWriteCommand = Task.createCommand({
   key: "opcua_create_write_task",
   name: "Create OPC UA write task",
+  aliases: ["OPCUA"],
   icon: <Icon.Logo.OPCUA />,
   useOnSelect: useCreateWrite,
 });

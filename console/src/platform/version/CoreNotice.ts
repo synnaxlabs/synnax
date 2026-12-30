@@ -7,26 +7,60 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { Synnax as Client } from "@synnaxlabs/client";
 import { useAsyncEffect } from "@synnaxlabs/lyra/hooks";
 import { Status } from "@synnaxlabs/lyra/status";
-import { semver } from "@synnaxlabs/x";
+import { Synnax } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
-import * as z from "zod";
 
-import { isDev } from "@/platform/version/build";
 import type { Target } from "@/platform/version/check";
 import { format } from "@/platform/version/format";
+import { fetchNewerCore } from "@/platform/version/latestCore";
 import { Session } from "@/session";
 
-const RELEASE_URL = "https://docs.synnaxlabs.com/releases/core/latest.json";
-const UPGRADE_URL = "https://docs.synnaxlabs.com/reference/enterprise/upgrade";
+/** The page of the docs that says how to update a Core on each system. */
+export const UPDATE_GUIDE_URL =
+  "https://docs.synnaxlabs.com/reference/enterprise/upgrade";
 
-const releaseZ = z.object({ version: semver.versionZ });
+/** The start of the key of a status about a Core that the Console can update. */
+export const CORE_UPDATE_KEY_PREFIX = "coreUpdateFromConsole";
 
-const fetchLatest = async (signal: AbortSignal): Promise<string> => {
-  const res = await fetch(RELEASE_URL, { signal });
-  if (!res.ok) throw new Error(`${RELEASE_URL} returned ${res.status}`);
-  return releaseZ.parse(await res.json()).version;
+/** The start of the key of a status about a version that the Core refuses. */
+export const CORE_REFUSED_KEY_PREFIX = "coreRefusesUpdate";
+
+interface Notice {
+  keyPrefix: string;
+  description: string;
+}
+
+/**
+ * @returns the notice that leads to the Core page in Settings, or null when only the
+ * command can install the version.
+ */
+const describePage = async (
+  client: Client | null,
+  to: string,
+): Promise<Notice | null> => {
+  if (client == null) return null;
+  try {
+    const info = await client.installation.retrieve();
+    if (info == null) return null;
+    // The command refuses this version too, and the page says how to allow it again.
+    if (info.refusedVersion === to)
+      return {
+        keyPrefix: CORE_REFUSED_KEY_PREFIX,
+        description: "An update to this version failed. See the Core page in Settings.",
+      };
+    if (info.updateBlocks.length > 0) return null;
+    return {
+      keyPrefix: CORE_UPDATE_KEY_PREFIX,
+      description: "Install it on the Core page in Settings.",
+    };
+  } catch (error) {
+    // The command works also when the Console cannot tell.
+    console.warn(error);
+    return null;
+  }
 };
 
 interface CoreNoticeProps {
@@ -39,34 +73,35 @@ interface CoreNoticeProps {
  * version, or the grant changes. Renders nothing.
  */
 export const CoreNotice = ({ target }: CoreNoticeProps): ReactElement | null => {
+  const client = Synnax.use();
   const addStatus = Status.useAdder();
   useAsyncEffect(
     async (signal) => {
-      if (
-        Session.Runtime.CORE_EMBEDDED ||
-        target == null ||
-        !target.latestGranted ||
-        isDev(target.version)
-      )
+      if (Session.Runtime.CORE_EMBEDDED || target == null || !target.latestGranted)
         return;
-      let latest: string;
+      let latest: string | null;
       try {
-        latest = await fetchLatest(signal);
+        latest = await fetchNewerCore(target.version, signal);
       } catch (error) {
         // A network with no internet access cannot reach the docs site.
         if (!signal.aborted) console.warn(error);
         return;
       }
-      if (signal.aborted || !semver.newer(latest, target.version)) return;
+      if (signal.aborted || latest == null) return;
+      const { keyPrefix, description } = (await describePage(client, latest)) ?? {
+        keyPrefix: "coreUpdate",
+        description: `Run ${Status.inlineCode(`synnax update ${latest}`)} as an administrator on the computer that runs the Core. In Docker, or if the command fails, follow the update guide at ${UPDATE_GUIDE_URL}.`,
+      };
+      if (signal.aborted) return;
       addStatus({
-        key: `coreUpdate-${latest}`,
+        key: `${keyPrefix}-${latest}`,
         variant: "info",
         name: "Core",
         message: `Version ${format(latest)} available`,
-        description: `Run ${Status.inlineCode(`synnax update ${latest}`)} as an administrator on the computer that runs the Core. In Docker, or if the command fails, follow the upgrade guide at ${UPGRADE_URL}.`,
+        description,
       });
     },
-    [target?.endpoint, target?.version, target?.latestGranted],
+    [client, target?.endpoint, target?.version, target?.latestGranted],
   );
   return null;
 };

@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -61,81 +62,6 @@ func (c *crashPoint) take() {
 	c.synced = c.lastSynced
 }
 
-type crashPointFS struct {
-	xfs.FS
-	dir string
-	c   *crashPoint
-}
-
-func (f crashPointFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil {
-		return nil, err
-	}
-	return crashPointFS{FS: sub, dir: path.Join(f.dir, name), c: f.c}, nil
-}
-
-func (f crashPointFS) Open(name string, flag int) (xfs.File, error) {
-	file, err := f.FS.Open(name, flag)
-	if err != nil {
-		return nil, err
-	}
-	return crashPointFile{File: file, path: path.Join(f.dir, name), c: f.c}, nil
-}
-
-type crashPointFile struct {
-	xfs.File
-	path string
-	c    *crashPoint
-}
-
-func (f crashPointFile) WriteAt(p []byte, off int64) (int, error) {
-	if strings.HasSuffix(f.path, ".log") {
-		f.c.take()
-	}
-	return f.File.WriteAt(p, off)
-}
-
-func (f crashPointFile) Sync() error {
-	err := f.File.Sync()
-	if err == nil && strings.HasSuffix(f.path, ".seg") {
-		f.c.mu.Lock()
-		f.c.lastSynced = f.path
-		f.c.segSynced = f.c.armed
-		f.c.mu.Unlock()
-	}
-	return err
-}
-
-// readFaultFS fails each read of a segment file with err.
-type readFaultFS struct {
-	xfs.FS
-	err error
-}
-
-func (f readFaultFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil {
-		return nil, err
-	}
-	return readFaultFS{FS: sub, err: f.err}, nil
-}
-
-func (f readFaultFS) Open(name string, flag int) (xfs.File, error) {
-	file, err := f.FS.Open(name, flag)
-	if err != nil || !strings.HasSuffix(name, ".seg") {
-		return file, err
-	}
-	return readFaultFile{File: file, err: f.err}, nil
-}
-
-type readFaultFile struct {
-	xfs.File
-	err error
-}
-
-func (f readFaultFile) ReadAt([]byte, int64) (int, error) { return 0, f.err }
-
 var _ = Describe("A crash that zeroes a synced block", func() {
 	// crashImage writes and commits in one session, or in two, and returns the disk at
 	// the first log write after the last commit, with the segment file that the newest
@@ -144,7 +70,21 @@ var _ = Describe("A crash that zeroes a synced block", func() {
 		GinkgoHelper()
 		mem := xfs.NewMem()
 		c := &crashPoint{root: mem}
-		db := openDBOnFS(ctx, crashPointFS{FS: mem, c: c})
+		disk := fstestutil.Intercept(mem)
+		disk.Add(logWrite, func(_ *fstestutil.Call, next func() error) error {
+			c.take()
+			return next()
+		})
+		disk.Add(segmentSync, func(call *fstestutil.Call, next func() error) error {
+			err := next()
+			if err == nil {
+				c.mu.Lock()
+				defer c.mu.Unlock()
+				c.lastSynced, c.segSynced = call.Path, c.armed
+			}
+			return err
+		})
+		db := openDBOnFS(ctx, disk)
 		stop := StartRun(db.Run)
 		clock, data := GenerateChannelKey(), GenerateChannelKey()
 		keys := []cesium.ChannelKey{clock, data}
@@ -253,10 +193,14 @@ var _ = Describe("A crash that zeroes a synced block", func() {
 		image, synced := crashImage(ctx, true)
 		fault := errors.New("read fault")
 		reported := make(chan error, 4)
+		unreadable := fstestutil.Intercept(image)
+		failEach(unreadable, func(c *fstestutil.Call) bool {
+			return c.Op == fstestutil.OpReadAt && strings.HasSuffix(c.Path, ".seg")
+		}, fault)
 		re := MustSucceed(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(readFaultFS{FS: image, err: fault}), heldIdentity(image),
+			cesium.WithFS(unreadable), heldIdentity(image),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithErrorHandler(func(err error) { reported <- err }),
 		))

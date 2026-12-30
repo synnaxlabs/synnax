@@ -345,7 +345,7 @@ describe("arc", () => {
       expect(tsk?.type).toEqual("arc");
       expect(tsk?.config.arcKey).toEqual(created.key);
       expect(tsk?.config.hash).not.toEqual("");
-      expect(await client.arcs.task.retrieve(created.key)).not.toBeNull();
+      expect((await client.arcs.task.retrieve(created.key))?.key).toEqual(tsk?.key);
     });
 
     it("finds the task through the task client by its Arc", async () => {
@@ -566,7 +566,7 @@ describe("arc", () => {
       const deployed = await client.arcs.updateTask(created.key, { rack: rack.key });
       if (deployed == null) throw new Error("expected a deployment task");
       await expect(client.arcs.rename(created.key, taken.name)).rejects.toThrow(
-        "is already used in this directory",
+        "is already used in this folder",
       );
       const fresh = createTestClient();
       expect((await fresh.arcs.retrieve(created.key)).name).toEqual(created.name);

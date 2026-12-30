@@ -19,7 +19,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 )
 
-func syncDir(name string) (err error) {
+func (s *syncer) syncDir(name string) (err error) {
 	// O_DIRECTORY fails a name that is not a directory before the open can block on it
 	// or need read permission.
 	dir, err := os.OpenFile(filepath.Clean(name), os.O_RDONLY|syscall.O_DIRECTORY, 0)
@@ -27,5 +27,5 @@ func syncDir(name string) (err error) {
 		return err
 	}
 	defer func() { err = errors.Combine(err, dir.Close()) }()
-	return syncFile(dir)
+	return s.syncFile(dir)
 }

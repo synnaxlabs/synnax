@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
 	arcversions "github.com/synnaxlabs/synnax/pkg/service/arc/task/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/http/versions/legacy"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	ontology "github.com/synnaxlabs/synnax/pkg/service/ontology/versions/v0"
 	racktask "github.com/synnaxlabs/synnax/pkg/service/rack/task"
@@ -350,6 +351,61 @@ var _ = Describe("NewMigration", func() {
 		Expect(string(staged)).To(ContainSubstring("Bogus Task"))
 		Expect(closer.Close()).To(Succeed())
 	})
+
+	It(
+		"Should stage the raw config of a task that the legacy rewrite changes",
+		func(ctx SpecContext) {
+			MustOpen(arc.OpenTable(ctx, arc.TableConfig{DB: db}))
+			store := MustOpen(config.OpenService(
+				ctx,
+				config.ServiceConfig[arctask.Config, *arctask.Config]{
+					DB:          db,
+					Type:        "arc",
+					Ladder:      arcversions.ConfigLadder,
+					SetEntryKey: (*arctask.Config).SetKey,
+					PatchEntry:  (*arctask.Config).Patch,
+					HashEntry:   (*arctask.Config).HashContent,
+					Legacy:      &legacy.Read,
+					References: []gorp.Reference[uuid.UUID, *arctask.Config]{
+						gorp.NewKeyReference(gorp.KeyReferenceConfig[
+							uuid.UUID, *arctask.Config, arc.Key,
+						]{
+							Name:     "arc_key",
+							Table:    "arc",
+							OnDelete: gorp.Restrict,
+							Kind:     gorp.Use,
+							Targets: func(c *arctask.Config) []arc.Key {
+								return []arc.Key{c.ArcKey}
+							},
+						}),
+					},
+				},
+			))
+			key := uuid.New()
+			seed(ctx, v2.Task{
+				Key:  key,
+				Name: "Orphaned Task",
+				Type: "arc",
+				Config: msgpack.EncodedJSON{
+					"arcKey": uuid.New().String(),
+					"endpoints": []any{
+						map[string]any{"headers": map[string]any{"Accept": "json"}},
+					},
+				},
+			})
+			run(ctx, store)
+
+			staged, closer := MustSucceed2(db.Get(v3.QuarantineKVKey(key)))
+			var row struct {
+				Config map[string]any `json:"config"`
+			}
+			Expect(json.Unmarshal(staged, &row)).To(Succeed())
+			Expect(closer.Close()).To(Succeed())
+			Expect(row.Config).To(HaveKeyWithValue("endpoints", []any{
+				map[string]any{"headers": map[string]any{"Accept": "json"}},
+			}))
+		},
+	)
 
 	It("Should quarantine a task whose Arc does not exist", func(ctx SpecContext) {
 		store := openArcStore(ctx)

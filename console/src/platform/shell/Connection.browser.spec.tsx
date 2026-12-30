@@ -9,7 +9,8 @@
 
 import { connection } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import type { Runtime } from "@/session/runtime";
@@ -65,11 +66,23 @@ describe("Connection", () => {
   });
 
   it("should check a Core that shares the host and port but not the TLS mode", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    onTestFinished(() => warn.mockRestore());
+    mockIPC((cmd) => {
+      if (cmd === "core_certificate") throw new Error("connection refused");
+    });
+    onTestFinished(clearMocks);
     const { wrapper } = await createConnectedConsoleWrapper({
       client: null,
       connParams: CONNECTION_PARAMS,
     });
     render(<Shell.Connection core={{ ...CORE, insecure: false }} />, { wrapper });
+    await waitFor(() =>
+      expect(warn).toHaveBeenCalledWith(
+        "Failed to read the certificate of the Core",
+        expect.any(Error),
+      ),
+    );
     expect(await screen.findByRole("button", { name: "Unreachable" })).toBeTruthy();
   });
 

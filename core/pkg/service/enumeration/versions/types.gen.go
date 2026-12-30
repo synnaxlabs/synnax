@@ -11,14 +11,14 @@
 
 package versions
 
-import "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v0"
+import "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v1"
 
 // Key is the key of an enumeration.
-type Key = v0.Key
+type Key = v1.Key
 
 // Entry is one state of an enumeration: a value with a name and a color.
-type Entry = v0.Entry
+type Entry = v1.Entry
 
 // Enumeration is a set of states that maps exact values to names and colors. A record
 // that shows states holds its key, so an edit to the enumeration changes each user.
-type Enumeration = v0.Enumeration
+type Enumeration = v1.Enumeration

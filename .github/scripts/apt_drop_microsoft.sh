@@ -10,8 +10,8 @@
 # included in the file licenses/APL.txt.
 
 # Removes the apt sources of packages.microsoft.com, which the GitHub-hosted Ubuntu
-# images add. That repository can answer 403, and then each apt-get update fails, the
-# one that Playwright runs too. No job installs a package from it.
+# images add. That repository can answer 403, and then each apt-get update fails. No job
+# installs a package from it.
 #
 # Environment: APT_SOURCES_DIR (optional) names the directory of the source files.
 

@@ -47,19 +47,13 @@ class NIAnalogReadForms(NIRackCase):
             self.verify_accel_inputs,
             self.verify_bridge_inputs,
             self.verify_current_inputs,
-            self.verify_force_bridge_table_inputs,
-            self.verify_force_bridge_two_point_linear_inputs,
             self.verify_force_iepe_inputs,
             self.verify_microphone_inputs,
-            self.verify_pressure_bridge_table_inputs,
-            self.verify_pressure_bridge_two_point_linear_inputs,
             self.verify_resistance_inputs,
             self.verify_rtd_inputs,
             self.verify_strain_gauge_inputs,
             self.verify_temperature_builtin_sensor_inputs,
             self.verify_thermocouple_inputs,
-            self.verify_torque_bridge_table_inputs,
-            self.verify_torque_bridge_two_point_linear_inputs,
             self.verify_velocity_iepe_inputs,
         ]
 
@@ -215,96 +209,6 @@ class NIAnalogReadForms(NIRackCase):
             shunt_resistor="External",
         )
 
-    def verify_force_bridge_table_inputs(
-        self, ni_ai: AnalogRead, *, device_name: str
-    ) -> None:
-        """Validate Force Bridge Table inputs"""
-        self.log("Configuring channels of type Force Bridge Table")
-        channel_type = analog_input.ForceBridgeTable
-
-        ni_ai.add_channel(
-            name="ForceBridge_1",
-            chan_type=channel_type,
-            device=device_name,
-        )
-        ni_ai.add_channel(
-            name="ForceBridge_2",
-            chan_type=channel_type,
-            device=device_name,
-            units="Newtons",
-            bridge_configuration="FullBridge",
-            resistance=350.0,
-            excitation_source="Internal",
-            excitation_value=5.0,
-            physical_units="Newtons",
-            electrical_units="mVoltsPerVolt",
-        )
-        ni_ai.add_channel(
-            name="ForceBridge_3",
-            chan_type=channel_type,
-            device=device_name,
-            units="Pounds",
-            bridge_configuration="HalfBridge",
-            excitation_source="External",
-            physical_units="Pounds",
-            electrical_units="VoltsPerVolt",
-        )
-        ni_ai.add_channel(
-            name="ForceBridge_4",
-            chan_type=channel_type,
-            device=device_name,
-            units="KilogramForce",
-            physical_units="KilogramForce",
-        )
-
-    def verify_force_bridge_two_point_linear_inputs(
-        self, ni_ai: AnalogRead, *, device_name: str
-    ) -> None:
-        """Validate Force Bridge Two Point Linear inputs"""
-        self.log("Configuring channels of type Force Bridge Two-Point Linear")
-        channel_type = analog_input.ForceBridgeTwoPointLinear
-
-        ni_ai.add_channel(
-            name="ForceBridge2Pt_1",
-            chan_type=channel_type,
-            device=device_name,
-        )
-        ni_ai.add_channel(
-            name="ForceBridge2Pt_2",
-            chan_type=channel_type,
-            device=device_name,
-            units="Newtons",
-            bridge_configuration="FullBridge",
-            resistance=350.0,
-            excitation_source="Internal",
-            excitation_value=5.0,
-            physical_units="Newtons",
-            electrical_units="mVoltsPerVolt",
-            physical_value_one=0.0,
-            physical_value_two=100.0,
-            electrical_value_one=0.0,
-            electrical_value_two=2.5,
-        )
-        ni_ai.add_channel(
-            name="ForceBridge2Pt_3",
-            chan_type=channel_type,
-            device=device_name,
-            units="Pounds",
-            bridge_configuration="HalfBridge",
-            excitation_source="External",
-            physical_units="Pounds",
-            electrical_units="VoltsPerVolt",
-        )
-        ni_ai.add_channel(
-            name="ForceBridge2Pt_4",
-            chan_type=channel_type,
-            device=device_name,
-            units="KilogramForce",
-            bridge_configuration="QuarterBridge",
-            excitation_source="None",
-            physical_units="KilogramForce",
-        )
-
     def verify_force_iepe_inputs(self, ni_ai: AnalogRead, *, device_name: str) -> None:
         """Validate Force IEPE inputs"""
         self.log("Configuring channels of type Force IEPE")
@@ -355,7 +259,6 @@ class NIAnalogReadForms(NIRackCase):
             name="Microphone_2",
             chan_type=channel_type,
             device=device_name,
-            sound_pressure_units="Pascals",
             sensitivity=2.5,
             max_sound_pressure_level=120.0,
             current_excitation_source="Internal",
@@ -372,95 +275,6 @@ class NIAnalogReadForms(NIRackCase):
             chan_type=channel_type,
             device=device_name,
             current_excitation_source="None",
-        )
-
-    def verify_pressure_bridge_table_inputs(
-        self, ni_ai: AnalogRead, *, device_name: str
-    ) -> None:
-        """Validate Pressure Bridge Table inputs"""
-        self.log("Configuring channels of type Pressure Bridge Table")
-        channel_type = analog_input.PressureBridgeTable
-
-        ni_ai.add_channel(
-            name="PressureBridge_1",
-            chan_type=channel_type,
-            device=device_name,
-        )
-        ni_ai.add_channel(
-            name="PressureBridge_2",
-            chan_type=channel_type,
-            device=device_name,
-            units="Pascals",
-            bridge_configuration="FullBridge",
-            resistance=350.0,
-            excitation_source="Internal",
-            excitation_value=5.0,
-            physical_units="Pascals",
-            electrical_units="mVoltsPerVolt",
-        )
-        ni_ai.add_channel(
-            name="PressureBridge_3",
-            chan_type=channel_type,
-            device=device_name,
-            units="PoundsPerSquareInch",
-            bridge_configuration="HalfBridge",
-            excitation_source="External",
-            physical_units="PoundsPerSquareInch",
-            electrical_units="VoltsPerVolt",
-        )
-        ni_ai.add_channel(
-            name="PressureBridge_4",
-            chan_type=channel_type,
-            device=device_name,
-            bridge_configuration="QuarterBridge",
-            excitation_source="None",
-            electrical_units="mVoltsPerVolt",
-        )
-
-    def verify_pressure_bridge_two_point_linear_inputs(
-        self, ni_ai: AnalogRead, *, device_name: str
-    ) -> None:
-        """Validate Pressure Bridge Two-Point Linear inputs"""
-        self.log("Configuring channels of type Pressure Bridge Two-Point Linear")
-        channel_type = analog_input.PressureBridgeTwoPointLinear
-
-        ni_ai.add_channel(
-            name="PressureBridge2Pt_1",
-            chan_type=channel_type,
-            device=device_name,
-        )
-        ni_ai.add_channel(
-            name="PressureBridge2Pt_2",
-            chan_type=channel_type,
-            device=device_name,
-            units="Pascals",
-            bridge_configuration="FullBridge",
-            resistance=350.0,
-            excitation_source="Internal",
-            excitation_value=5.0,
-            physical_units="Pascals",
-            electrical_units="mVoltsPerVolt",
-            physical_value_one=0.0,
-            physical_value_two=100.0,
-            electrical_value_one=0.0,
-            electrical_value_two=2.5,
-        )
-        ni_ai.add_channel(
-            name="PressureBridge2Pt_3",
-            chan_type=channel_type,
-            device=device_name,
-            units="PoundsPerSquareInch",
-            bridge_configuration="HalfBridge",
-            excitation_source="External",
-            physical_units="PoundsPerSquareInch",
-            electrical_units="VoltsPerVolt",
-        )
-        ni_ai.add_channel(
-            name="PressureBridge2Pt_4",
-            chan_type=channel_type,
-            device=device_name,
-            bridge_configuration="QuarterBridge",
-            excitation_source="None",
         )
 
     def verify_resistance_inputs(self, ni_ai: AnalogRead, *, device_name: str) -> None:
@@ -654,99 +468,6 @@ class NIAnalogReadForms(NIRackCase):
             device=device_name,
             temperature_units="DegR",
             thermocouple_type="E",
-        )
-
-    def verify_torque_bridge_table_inputs(
-        self, ni_ai: AnalogRead, *, device_name: str
-    ) -> None:
-        """Validate Torque Bridge Table inputs"""
-        self.log("Configuring channels of type Torque Bridge Table")
-        channel_type = analog_input.TorqueBridgeTable
-
-        ni_ai.add_channel(
-            name="TorqueBridgeTable_1",
-            chan_type=channel_type,
-            device=device_name,
-        )
-        ni_ai.add_channel(
-            name="TorqueBridgeTable_2",
-            chan_type=channel_type,
-            device=device_name,
-            units="NewtonMeters",
-            bridge_configuration="FullBridge",
-            resistance=350.0,
-            excitation_source="Internal",
-            excitation_value=5.0,
-            physical_units="NewtonMeters",
-        )
-        ni_ai.add_channel(
-            name="TorqueBridgeTable_3",
-            chan_type=channel_type,
-            device=device_name,
-            units="FootPounds",
-            bridge_configuration="HalfBridge",
-            excitation_source="External",
-            physical_units="FootPounds",
-            electrical_units="VoltsPerVolt",
-        )
-        ni_ai.add_channel(
-            name="TorqueBridgeTable_4",
-            chan_type=channel_type,
-            device=device_name,
-            units="InchOunces",
-            bridge_configuration="QuarterBridge",
-            excitation_source="None",
-            physical_units="InchOunces",
-            electrical_units="mVoltsPerVolt",
-        )
-
-    def verify_torque_bridge_two_point_linear_inputs(
-        self, ni_ai: AnalogRead, *, device_name: str
-    ) -> None:
-        """Validate Torque Bridge Two-Point Linear inputs"""
-        self.log("Configuring channels of type Torque Bridge Two-Point Linear")
-        channel_type = analog_input.TorqueBridgeTwoPointLinear
-
-        ni_ai.add_channel(
-            name="TorqueBridge2Pt_1",
-            chan_type=channel_type,
-            device=device_name,
-        )
-        ni_ai.add_channel(
-            name="TorqueBridge2Pt_2",
-            chan_type=channel_type,
-            device=device_name,
-            units="NewtonMeters",
-            bridge_configuration="FullBridge",
-            resistance=350.0,
-            excitation_source="Internal",
-            excitation_value=5.0,
-            physical_units="NewtonMeters",
-            electrical_units="mVoltsPerVolt",
-            physical_value_one=0.0,
-            physical_value_two=100.0,
-            electrical_value_one=0.0,
-            electrical_value_two=2.5,
-        )
-        ni_ai.add_channel(
-            name="TorqueBridge2Pt_3",
-            chan_type=channel_type,
-            device=device_name,
-            units="FootPounds",
-            bridge_configuration="HalfBridge",
-            excitation_source="External",
-            physical_units="FootPounds",
-            electrical_units="VoltsPerVolt",
-        )
-        ni_ai.add_channel(
-            name="TorqueBridge2Pt_4",
-            chan_type=channel_type,
-            device=device_name,
-            units="InchOunces",
-            bridge_configuration="QuarterBridge",
-            excitation_source="None",
-            physical_units="InchOunces",
-            electrical_units="mVoltsPerVolt",
         )
 
     def verify_velocity_iepe_inputs(

@@ -14,6 +14,7 @@ package server
 import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/x/filter"
 )
@@ -59,18 +60,6 @@ type NullResponse = versions.NullResponse
 // HealthCheck is the request that the Driver sends to check that a server answers.
 type HealthCheck = versions.HealthCheck
 
-// Request identifies the request that a write task sends.
-type Request = versions.Request
-
-// ReadRequest identifies the request that a read task polls.
-type ReadRequest = versions.ReadRequest
-
-// Read binds a value in the responses of a request to a channel.
-type Read = versions.Read
-
-// Write binds a request to the channel whose commands send it.
-type Write = versions.Write
-
 // StatusDetails identifies the server and rack that a status pertains to.
 type StatusDetails = versions.StatusDetails
 
@@ -98,4 +87,6 @@ type Where struct {
 	Groups []group.Key `json:"groups,omitzero" msgpack:"groups,omitempty"`
 	// Grouped matches the servers in a group, or in no group when false.
 	Grouped *bool `json:"grouped,omitzero" msgpack:"grouped,omitempty"`
+	// Projects matches the servers in any of the given projects.
+	Projects []project.Key `json:"projects,omitzero" msgpack:"projects,omitempty"`
 }

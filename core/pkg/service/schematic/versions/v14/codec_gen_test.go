@@ -18,21 +18,22 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
-	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
-	enumeration "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v0"
+	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color/versions/v1"
+	enumeration "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v1"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
 	symbol "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v5"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v14"
+	servicetext "github.com/synnaxlabs/synnax/pkg/service/text/versions/v0"
+	vis "github.com/synnaxlabs/synnax/pkg/service/vis/versions/v0"
 	border "github.com/synnaxlabs/x/border/versions/v0"
 	xcolor "github.com/synnaxlabs/x/color/versions/v3"
-	control "github.com/synnaxlabs/x/control/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	notation "github.com/synnaxlabs/x/notation/versions/v0"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
-	text "github.com/synnaxlabs/x/text/versions/v0"
+	xtext "github.com/synnaxlabs/x/text/versions/v0"
 	"github.com/synnaxlabs/x/types"
 )
 
@@ -46,33 +47,43 @@ var (
 		StrokeWidth: 8,
 		Bends:       []spatial.XY{{X: 9.5, Y: 10.5}},
 		Label: v14.EdgeLabel{
-			Text:      "test_12",
-			Hidden:    true,
-			Level:     text.Level("h1"),
-			Positions: []v14.EdgeLabelPosition{{Along: 16.5, Below: true}},
+			Text:   "test_12",
+			Hidden: true,
+			TextStyle: servicetext.Ref{Variant: servicetext.NamedRef{
+				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"),
+			}},
+			TextColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"),
+			}}),
+			Positions: []v14.EdgeLabelPosition{{Along: 19.5, Below: false}},
 		},
 		States: []v14.StateBinding{
 			{
-				Units:       new(string("test_19")),
-				Precision:   new(uint8(21)),
+				Units:       new(string("test_22")),
+				Precision:   new(uint8(24)),
 				Notation:    new(notation.Notation("standard")),
-				Key:         "test_22",
-				Source:      new(v14.Source{Variant: v14.ChannelSource{Key: new(channel.Key(25)), Command: new(channel.Key(26))}}),
-				Enumeration: new(enumeration.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781a"))),
+				Key:         "test_25",
+				Source:      new(v14.Source{Variant: v14.ChannelSource{Key: new(channel.Key(28)), Command: new(channel.Key(29))}}),
+				Enumeration: new(enumeration.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781d"))),
 				Match:       new(symbol.Matcher{Variant: symbol.ExactMatcher{}}),
-				Bounds:      new(spatial.ClosedBounds{Lower: 29.5, Upper: 30.5}),
-				Default:     new(float64(31.5)),
+				Bounds:      new(spatial.ClosedBounds{Lower: 32.5, Upper: 33.5}),
+				Default:     new(float64(34.5)),
 			},
 		},
 	}
 	fullyPopulatedLabeledConfig = v14.LabeledConfig{
 		Label: v14.LabelConfig{
-			Level:         text.Level("h1"),
 			Direction:     spatial.Direction("x"),
-			MaxInlineSize: 5,
+			MaxInlineSize: 4,
 			Align:         v14.FlexAlignment("start"),
-			Text:          "test_6",
-			Hidden:        true,
+			Text:          "test_5",
+			TextStyle: servicetext.Ref{Variant: servicetext.NamedRef{
+				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"),
+			}},
+			TextColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"),
+			}}),
+			Hidden: false,
 		},
 		Orientation: spatial.OuterLocation("top"),
 		Places: v14.Places{
@@ -92,13 +103,178 @@ var (
 			},
 		},
 	}
-	fullyPopulatedNumericTelemConfig = v14.NumericTelemConfig{
-		Channel:        channel.Key(2),
-		RollingAverage: 3,
-		Precision:      new(uint8(4)),
-		Notation:       notation.Notation("standard"),
+	fullyPopulatedButtonSymbolConfig = v14.ButtonSymbolConfig{
+		Label: v14.LabelConfig{
+			Direction:     spatial.Direction("x"),
+			MaxInlineSize: 4,
+			Align:         v14.FlexAlignment("start"),
+			Text:          "test_5",
+			TextStyle: servicetext.Ref{Variant: servicetext.NamedRef{
+				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"),
+			}},
+			TextColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"),
+			}}),
+			Hidden: false,
+		},
+		Orientation: spatial.OuterLocation("top"),
+		Places: v14.Places{
+			Items: []v14.PlacedItem{
+				{
+					Item:  v14.ItemKind("label"),
+					Side:  spatial.Location("top"),
+					Nudge: spatial.XY{},
+				},
+			},
+			Sides: []v14.SideLayout{
+				{
+					Side:      spatial.Location("top"),
+					Direction: spatial.Direction("x"),
+					Align:     v14.SideAlign("start"),
+				},
+			},
+		},
+		CommandChannel: channel.Key(22),
+		OnClickDelay:   telem.TimeSpan(23),
+		FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+			Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567818"),
+		}}),
+		Mode:    vis.ButtonMode("fire"),
+		Size:    v14.ComponentSize("tiny"),
+		Control: v14.ControlStateConfig{Hidden: false},
 	}
-	fullyPopulatedStalenessConfig      = v14.StalenessConfig{StalenessTimeout: telem.TimeSpan(2)}
+	fullyPopulatedGaugeSymbolConfig = v14.GaugeSymbolConfig{
+		Label: v14.LabelConfig{
+			Direction:     spatial.Direction("x"),
+			MaxInlineSize: 4,
+			Align:         v14.FlexAlignment("start"),
+			Text:          "test_5",
+			TextStyle: servicetext.Ref{Variant: servicetext.NamedRef{
+				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"),
+			}},
+			TextColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"),
+			}}),
+			Hidden: false,
+		},
+		Orientation: spatial.OuterLocation("top"),
+		Places: v14.Places{
+			Items: []v14.PlacedItem{
+				{
+					Item:  v14.ItemKind("label"),
+					Side:  spatial.Location("top"),
+					Nudge: spatial.XY{},
+				},
+			},
+			Sides: []v14.SideLayout{
+				{
+					Side:      spatial.Location("top"),
+					Direction: spatial.Direction("x"),
+					Align:     v14.SideAlign("start"),
+				},
+			},
+		},
+		Channel:          channel.Key(22),
+		RollingAverage:   23,
+		Precision:        new(uint8(24)),
+		Notation:         notation.Notation("standard"),
+		StalenessTimeout: telem.TimeSpan(26),
+		StrokeColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+			Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781b"),
+		}}),
+		Bounds:   spatial.Endpoints{Lower: 29.5, Upper: 30.5},
+		BarWidth: 32,
+		Units:    "test_32",
+		Level:    xtext.Level("h1"),
+	}
+	fullyPopulatedInputSymbolConfig = v14.InputSymbolConfig{
+		Label: v14.LabelConfig{
+			Direction:     spatial.Direction("x"),
+			MaxInlineSize: 4,
+			Align:         v14.FlexAlignment("start"),
+			Text:          "test_5",
+			TextStyle: servicetext.Ref{Variant: servicetext.NamedRef{
+				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"),
+			}},
+			TextColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"),
+			}}),
+			Hidden: false,
+		},
+		Orientation: spatial.OuterLocation("top"),
+		Places: v14.Places{
+			Items: []v14.PlacedItem{
+				{
+					Item:  v14.ItemKind("label"),
+					Side:  spatial.Location("top"),
+					Nudge: spatial.XY{},
+				},
+			},
+			Sides: []v14.SideLayout{
+				{
+					Side:      spatial.Location("top"),
+					Direction: spatial.Direction("x"),
+					Align:     v14.SideAlign("start"),
+				},
+			},
+		},
+		CommandChannel: channel.Key(22),
+		OnClickDelay:   telem.TimeSpan(23),
+		FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+			Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567818"),
+		}}),
+		StalenessTimeout: telem.TimeSpan(26),
+		StateChannel:     channel.Key(27),
+		Disabled:         true,
+		Size:             v14.ComponentSize("tiny"),
+		Dimensions:       spatial.Dimensions{Width: 30.5, Height: 31.5},
+		Control:          v14.ControlStateConfig{Hidden: true},
+		InlineSize:       35,
+	}
+	fullyPopulatedSelectSymbolConfig = v14.SelectSymbolConfig{
+		Label: v14.LabelConfig{
+			Direction:     spatial.Direction("x"),
+			MaxInlineSize: 4,
+			Align:         v14.FlexAlignment("start"),
+			Text:          "test_5",
+			TextStyle: servicetext.Ref{Variant: servicetext.NamedRef{
+				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"),
+			}},
+			TextColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"),
+			}}),
+			Hidden: false,
+		},
+		Orientation: spatial.OuterLocation("top"),
+		Places: v14.Places{
+			Items: []v14.PlacedItem{
+				{
+					Item:  v14.ItemKind("label"),
+					Side:  spatial.Location("top"),
+					Nudge: spatial.XY{},
+				},
+			},
+			Sides: []v14.SideLayout{
+				{
+					Side:      spatial.Location("top"),
+					Direction: spatial.Direction("x"),
+					Align:     v14.SideAlign("start"),
+				},
+			},
+		},
+		CommandChannel: channel.Key(22),
+		OnClickDelay:   telem.TimeSpan(23),
+		FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+			Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567818"),
+		}}),
+		StalenessTimeout: telem.TimeSpan(26),
+		StateChannel:     channel.Key(27),
+		Enumeration:      new(enumeration.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781b"))),
+		Disabled:         false,
+		Size:             v14.ComponentSize("tiny"),
+		Control:          v14.ControlStateConfig{Hidden: true},
+		InlineSize:       33,
+	}
 	fullyPopulatedScaleIndicatorConfig = v14.ScaleIndicatorConfig{
 		Channel:          channel.Key(2),
 		RollingAverage:   3,
@@ -121,12 +297,117 @@ var (
 		ScaleHidden: false,
 		Side:        spatial.OuterLocation("top"),
 		CaretSide:   spatial.OuterLocation("top"),
-		Level:       text.Level("h1"),
+		TextStyle: servicetext.Ref{Variant: servicetext.NamedRef{
+			Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567816"),
+		}},
 	}
-	fullyPopulatedScaledConfig = v14.ScaledConfig{Scale: 1.5}
+	fullyPopulatedSetpointSymbolConfig = v14.SetpointSymbolConfig{
+		Label: v14.LabelConfig{
+			Direction:     spatial.Direction("x"),
+			MaxInlineSize: 4,
+			Align:         v14.FlexAlignment("start"),
+			Text:          "test_5",
+			TextStyle: servicetext.Ref{Variant: servicetext.NamedRef{
+				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"),
+			}},
+			TextColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"),
+			}}),
+			Hidden: false,
+		},
+		Orientation: spatial.OuterLocation("top"),
+		Places: v14.Places{
+			Items: []v14.PlacedItem{
+				{
+					Item:  v14.ItemKind("label"),
+					Side:  spatial.Location("top"),
+					Nudge: spatial.XY{},
+				},
+			},
+			Sides: []v14.SideLayout{
+				{
+					Side:      spatial.Location("top"),
+					Direction: spatial.Direction("x"),
+					Align:     v14.SideAlign("start"),
+				},
+			},
+		},
+		CommandChannel: channel.Key(22),
+		OnClickDelay:   telem.TimeSpan(23),
+		FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+			Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567818"),
+		}}),
+		StalenessTimeout: telem.TimeSpan(26),
+		StateChannel:     channel.Key(27),
+		Units:            "test_27",
+		Disabled:         false,
+		Size:             v14.ComponentSize("tiny"),
+		Dimensions:       spatial.Dimensions{Width: 31.5, Height: 32.5},
+		Control:          v14.ControlStateConfig{Hidden: false},
+		InlineSize:       36,
+	}
+	fullyPopulatedReadoutConfig = vis.ReadoutConfig{
+		Channel:          channel.Key(2),
+		RollingAverage:   3,
+		Precision:        new(uint8(4)),
+		Notation:         notation.Notation("standard"),
+		StalenessTimeout: telem.TimeSpan(6),
+		Enumeration:      new(enumeration.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
+		Units:            "test_7",
+		Redline: xcolor.Scale{
+			Bands: []xcolor.Band{
+				{
+					Key:       "test_10",
+					Threshold: 11.5,
+					Color:     xcolor.Color{},
+					Flashing:  true,
+					Normal:    false,
+				},
+			},
+			Smooth: true,
+		},
+		TextColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+			Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"),
+		}}),
+	}
+	fullyPopulatedScaledConfig    = v14.ScaledConfig{Scale: 1.5}
+	fullyPopulatedStalenessConfig = vis.StalenessConfig{StalenessTimeout: telem.TimeSpan(2)}
 )
 
 var _ = Describe("Codec", func() {
+	Describe("ButtonSymbolConfig", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v14.ButtonSymbolConfig) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v14.ButtonSymbolConfig
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", fullyPopulatedButtonSymbolConfig),
+			Entry("zero values", v14.ButtonSymbolConfig{
+				Label: v14.LabelConfig{
+					Direction:     spatial.Direction(""),
+					MaxInlineSize: 0,
+					Align:         v14.FlexAlignment(""),
+					Text:          "",
+					TextStyle:     servicetext.Ref{Variant: servicetext.NamedRef{Key: uuid.Nil()}},
+					TextColor:     nil,
+					Hidden:        false,
+				},
+				Orientation:    spatial.OuterLocation(""),
+				Places:         v14.Places{Items: []v14.PlacedItem{}, Sides: []v14.SideLayout{}},
+				CommandChannel: channel.Key(0),
+				OnClickDelay:   telem.TimeSpan(0),
+				FillColor:      nil,
+				Mode:           vis.ButtonMode(""),
+				Size:           v14.ComponentSize(""),
+				Control:        v14.ControlStateConfig{Hidden: false},
+			}),
+		)
+	})
 	Describe("CommandBinding", func() {
 		DescribeTable("should round-trip encode and decode",
 			func(original v14.CommandBinding) {
@@ -153,18 +434,8 @@ var _ = Describe("Codec", func() {
 				Expect(decoded.DecodeOrc(r)).To(Succeed())
 				Expect(decoded).To(Equal(original))
 			},
-			Entry("fully populated", v14.ControlStateConfig{
-				Authority:       new(control.Authority(2)),
-				Hidden:          false,
-				ChipHidden:      true,
-				IndicatorHidden: false,
-			}),
-			Entry("zero values", v14.ControlStateConfig{
-				Authority:       nil,
-				Hidden:          false,
-				ChipHidden:      false,
-				IndicatorHidden: false,
-			}),
+			Entry("fully populated", v14.ControlStateConfig{Hidden: true}),
+			Entry("zero values", v14.ControlStateConfig{Hidden: false}),
 		)
 	})
 	Describe("Edge", func() {
@@ -202,7 +473,8 @@ var _ = Describe("Codec", func() {
 						Label: v14.EdgeLabel{
 							Text:      "",
 							Hidden:    false,
-							Level:     text.Level(""),
+							TextStyle: servicetext.Ref{Variant: servicetext.NamedRef{}},
+							TextColor: nil,
 							Positions: []v14.EdgeLabelPosition{},
 						},
 						States: []v14.StateBinding{},
@@ -247,21 +519,32 @@ var _ = Describe("Codec", func() {
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("fully populated", v14.EdgeLabel{
-				Text:      "test_1",
-				Hidden:    false,
-				Level:     text.Level("h1"),
-				Positions: []v14.EdgeLabelPosition{{Along: 5.5, Below: false}},
+				Text:   "test_1",
+				Hidden: false,
+				TextStyle: servicetext.Ref{Variant: servicetext.NamedRef{
+					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
+				}},
+				TextColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"),
+				}}),
+				Positions: []v14.EdgeLabelPosition{{Along: 8.5, Below: true}},
 			}),
 			Entry("zero values", v14.EdgeLabel{
 				Text:      "",
 				Hidden:    false,
-				Level:     text.Level(""),
+				TextStyle: servicetext.Ref{Variant: servicetext.NamedRef{Key: uuid.Nil()}},
+				TextColor: nil,
 				Positions: []v14.EdgeLabelPosition{},
 			}),
 			Entry("empty collections", v14.EdgeLabel{
-				Text:      "test_1",
-				Hidden:    false,
-				Level:     text.Level("h1"),
+				Text:   "test_1",
+				Hidden: false,
+				TextStyle: servicetext.Ref{Variant: servicetext.NamedRef{
+					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
+				}},
+				TextColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"),
+				}}),
 				Positions: []v14.EdgeLabelPosition{},
 			}),
 		)
@@ -304,6 +587,80 @@ var _ = Describe("Codec", func() {
 			}),
 		)
 	})
+	Describe("GaugeSymbolConfig", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v14.GaugeSymbolConfig) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v14.GaugeSymbolConfig
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", fullyPopulatedGaugeSymbolConfig),
+			Entry("zero values", v14.GaugeSymbolConfig{
+				Label: v14.LabelConfig{
+					Direction:     spatial.Direction(""),
+					MaxInlineSize: 0,
+					Align:         v14.FlexAlignment(""),
+					Text:          "",
+					TextStyle:     servicetext.Ref{Variant: servicetext.NamedRef{Key: uuid.Nil()}},
+					TextColor:     nil,
+					Hidden:        false,
+				},
+				Orientation:      spatial.OuterLocation(""),
+				Places:           v14.Places{Items: []v14.PlacedItem{}, Sides: []v14.SideLayout{}},
+				Channel:          channel.Key(0),
+				RollingAverage:   0,
+				Precision:        nil,
+				Notation:         notation.Notation(""),
+				StalenessTimeout: telem.TimeSpan(0),
+				StrokeColor:      nil,
+				Bounds:           spatial.Endpoints{Lower: 0, Upper: 0},
+				BarWidth:         0,
+				Units:            "",
+				Level:            xtext.Level(""),
+			}),
+		)
+	})
+	Describe("InputSymbolConfig", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v14.InputSymbolConfig) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v14.InputSymbolConfig
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", fullyPopulatedInputSymbolConfig),
+			Entry("zero values", v14.InputSymbolConfig{
+				Label: v14.LabelConfig{
+					Direction:     spatial.Direction(""),
+					MaxInlineSize: 0,
+					Align:         v14.FlexAlignment(""),
+					Text:          "",
+					TextStyle:     servicetext.Ref{Variant: servicetext.NamedRef{Key: uuid.Nil()}},
+					TextColor:     nil,
+					Hidden:        false,
+				},
+				Orientation:      spatial.OuterLocation(""),
+				Places:           v14.Places{Items: []v14.PlacedItem{}, Sides: []v14.SideLayout{}},
+				CommandChannel:   channel.Key(0),
+				OnClickDelay:     telem.TimeSpan(0),
+				FillColor:        nil,
+				StalenessTimeout: telem.TimeSpan(0),
+				StateChannel:     channel.Key(0),
+				Disabled:         false,
+				Size:             v14.ComponentSize(""),
+				Dimensions:       spatial.Dimensions{Width: 0, Height: 0},
+				Control:          v14.ControlStateConfig{Hidden: false},
+				InlineSize:       0,
+			}),
+		)
+	})
 	Describe("LabelConfig", func() {
 		DescribeTable("should round-trip encode and decode",
 			func(original v14.LabelConfig) {
@@ -316,19 +673,25 @@ var _ = Describe("Codec", func() {
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("fully populated", v14.LabelConfig{
-				Level:         text.Level("h1"),
 				Direction:     spatial.Direction("x"),
-				MaxInlineSize: 4,
+				MaxInlineSize: 3,
 				Align:         v14.FlexAlignment("start"),
-				Text:          "test_5",
-				Hidden:        false,
+				Text:          "test_4",
+				TextStyle: servicetext.Ref{Variant: servicetext.NamedRef{
+					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"),
+				}},
+				TextColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"),
+				}}),
+				Hidden: true,
 			}),
 			Entry("zero values", v14.LabelConfig{
-				Level:         text.Level(""),
 				Direction:     spatial.Direction(""),
 				MaxInlineSize: 0,
 				Align:         v14.FlexAlignment(""),
 				Text:          "",
+				TextStyle:     servicetext.Ref{Variant: servicetext.NamedRef{Key: uuid.Nil()}},
+				TextColor:     nil,
 				Hidden:        false,
 			}),
 		)
@@ -347,11 +710,12 @@ var _ = Describe("Codec", func() {
 			Entry("fully populated", fullyPopulatedLabeledConfig),
 			Entry("zero values", v14.LabeledConfig{
 				Label: v14.LabelConfig{
-					Level:         text.Level(""),
 					Direction:     spatial.Direction(""),
 					MaxInlineSize: 0,
 					Align:         v14.FlexAlignment(""),
 					Text:          "",
+					TextStyle:     servicetext.Ref{Variant: servicetext.NamedRef{Key: uuid.Nil()}},
+					TextColor:     nil,
 					Hidden:        false,
 				},
 				Orientation: spatial.OuterLocation(""),
@@ -397,11 +761,12 @@ var _ = Describe("Codec", func() {
 				Config: v14.NodeConfig{Variant: v14.BoxNodeConfig{
 					LabeledConfig: v14.LabeledConfig{
 						Label: v14.LabelConfig{
-							Level:         text.Level(""),
 							Direction:     spatial.Direction(""),
 							MaxInlineSize: 0,
 							Align:         v14.FlexAlignment(""),
 							Text:          "",
+							TextStyle:     servicetext.Ref{Variant: servicetext.NamedRef{Key: uuid.Nil()}},
+							TextColor:     nil,
 							Hidden:        false,
 						},
 						Orientation: spatial.OuterLocation(""),
@@ -442,22 +807,7 @@ var _ = Describe("Codec", func() {
 				BorderRadius: new(uint16(9)),
 				StrokeWidth:  new(uint8(10)),
 			}}),
-			Entry("button variant", v14.NodeConfig{Variant: v14.ButtonNodeConfig{
-				LabeledConfig:  fullyPopulatedLabeledConfig,
-				Size:           v14.ComponentSize("tiny"),
-				OnClickDelay:   telem.TimeSpan(3),
-				CommandChannel: channel.Key(4),
-				Mode:           v14.ButtonMode("fire"),
-				FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"),
-				}}),
-				Control: v14.ControlStateConfig{
-					Authority:       new(control.Authority(9)),
-					Hidden:          true,
-					ChipHidden:      false,
-					IndicatorHidden: true,
-				},
-			}}),
+			Entry("button variant", v14.NodeConfig{Variant: v14.ButtonNodeConfig{ButtonSymbolConfig: fullyPopulatedButtonSymbolConfig}}),
 			Entry("circle variant", v14.NodeConfig{Variant: v14.CircleNodeConfig{
 				LabeledConfig: fullyPopulatedLabeledConfig,
 				Radius:        2,
@@ -469,38 +819,8 @@ var _ = Describe("Codec", func() {
 				}}),
 				StrokeWidth: new(uint8(7)),
 			}}),
-			Entry("gauge variant", v14.NodeConfig{Variant: v14.GaugeNodeConfig{
-				LabeledConfig:      fullyPopulatedLabeledConfig,
-				NumericTelemConfig: fullyPopulatedNumericTelemConfig,
-				StalenessConfig:    fullyPopulatedStalenessConfig,
-				StrokeColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
-				}}),
-				Bounds:   spatial.Endpoints{Lower: 4.5, Upper: 5.5},
-				BarWidth: 7,
-				Units:    "test_7",
-				Level:    text.Level("h1"),
-			}}),
-			Entry("input variant", v14.NodeConfig{Variant: v14.InputNodeConfig{
-				LabeledConfig:   fullyPopulatedLabeledConfig,
-				StalenessConfig: fullyPopulatedStalenessConfig,
-				Size:            v14.ComponentSize("tiny"),
-				CommandChannel:  channel.Key(3),
-				StateChannel:    channel.Key(4),
-				Dimensions:      spatial.Dimensions{Width: 5.5, Height: 6.5},
-				FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"),
-				}}),
-				Disabled:     true,
-				InlineSize:   11,
-				OnClickDelay: telem.TimeSpan(12),
-				Control: v14.ControlStateConfig{
-					Authority:       new(control.Authority(14)),
-					Hidden:          false,
-					ChipHidden:      true,
-					IndicatorHidden: false,
-				},
-			}}),
+			Entry("gauge variant", v14.NodeConfig{Variant: v14.GaugeNodeConfig{GaugeSymbolConfig: fullyPopulatedGaugeSymbolConfig}}),
+			Entry("input variant", v14.NodeConfig{Variant: v14.InputNodeConfig{InputSymbolConfig: fullyPopulatedInputSymbolConfig}}),
 			Entry("line variant", v14.NodeConfig{Variant: v14.LineNodeConfig{
 				StrokeColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
 					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
@@ -531,52 +851,13 @@ var _ = Describe("Codec", func() {
 				}}),
 				StrokeWidth: new(uint8(10)),
 			}}),
-			Entry("select variant", v14.NodeConfig{Variant: v14.SelectNodeConfig{
-				LabeledConfig:   fullyPopulatedLabeledConfig,
-				StalenessConfig: fullyPopulatedStalenessConfig,
-				Size:            v14.ComponentSize("tiny"),
-				CommandChannel:  channel.Key(3),
-				StateChannel:    channel.Key(4),
-				FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"),
-				}}),
-				Enumeration:  new(enumeration.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
-				InlineSize:   8,
-				Disabled:     false,
-				OnClickDelay: telem.TimeSpan(10),
-				Control: v14.ControlStateConfig{
-					Authority:       new(control.Authority(12)),
-					Hidden:          false,
-					ChipHidden:      true,
-					IndicatorHidden: false,
-				},
-			}}),
+			Entry("select variant", v14.NodeConfig{Variant: v14.SelectNodeConfig{SelectSymbolConfig: fullyPopulatedSelectSymbolConfig}}),
 			Entry("scale variant", v14.NodeConfig{Variant: v14.ScaleNodeConfig{
 				LabeledConfig:        fullyPopulatedLabeledConfig,
 				ScaleIndicatorConfig: fullyPopulatedScaleIndicatorConfig,
 				Dimensions:           spatial.Dimensions{Width: 2.5, Height: 3.5},
 			}}),
-			Entry("setpoint variant", v14.NodeConfig{Variant: v14.SetpointNodeConfig{
-				LabeledConfig:   fullyPopulatedLabeledConfig,
-				StalenessConfig: fullyPopulatedStalenessConfig,
-				Size:            v14.ComponentSize("tiny"),
-				CommandChannel:  channel.Key(3),
-				StateChannel:    channel.Key(4),
-				Dimensions:      spatial.Dimensions{Width: 5.5, Height: 6.5},
-				FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"),
-				}}),
-				Units:        "test_9",
-				Disabled:     false,
-				InlineSize:   12,
-				OnClickDelay: telem.TimeSpan(13),
-				Control: v14.ControlStateConfig{
-					Authority:       new(control.Authority(15)),
-					Hidden:          true,
-					ChipHidden:      false,
-					IndicatorHidden: true,
-				},
-			}}),
+			Entry("setpoint variant", v14.NodeConfig{Variant: v14.SetpointNodeConfig{SetpointSymbolConfig: fullyPopulatedSetpointSymbolConfig}}),
 			Entry("text_box variant", v14.NodeConfig{Variant: v14.TextBoxNodeConfig{
 				LabeledConfig: fullyPopulatedLabeledConfig,
 				TextColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
@@ -585,38 +866,24 @@ var _ = Describe("Codec", func() {
 				InlineSize:      4,
 				Align:           v14.FlexAlignment("start"),
 				AutoFitDisabled: true,
-				Level:           text.Level("h1"),
-				Value:           "test_7",
+				Value:           "test_6",
+				TextStyle: servicetext.Ref{Variant: servicetext.NamedRef{
+					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"),
+				}},
 			}}),
 			Entry("readout variant", v14.NodeConfig{Variant: v14.ReadoutNodeConfig{
-				LabeledConfig:      fullyPopulatedLabeledConfig,
-				NumericTelemConfig: fullyPopulatedNumericTelemConfig,
-				StalenessConfig:    fullyPopulatedStalenessConfig,
-				Enumeration:        new(enumeration.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
-				StrokeColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
-				}}),
-				TextColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"),
-				}}),
+				LabeledConfig: fullyPopulatedLabeledConfig,
+				ReadoutConfig: fullyPopulatedReadoutConfig,
 				FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"),
+					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
 				}}),
-				Redline: xcolor.Scale{
-					Bands: []xcolor.Band{
-						{
-							Key:       "test_10",
-							Threshold: 11.5,
-							Color:     xcolor.Color{},
-							Flashing:  true,
-							Normal:    false,
-						},
-					},
-					Smooth: true,
-				},
-				Units:      "test_16",
-				InlineSize: new(uint16(18)),
-				Level:      text.Level("h1"),
+				StrokeColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
+				}}),
+				InlineSize: new(uint16(6)),
+				TextStyle: servicetext.Ref{Variant: servicetext.NamedRef{
+					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"),
+				}},
 			}}),
 			Entry("cylinder variant", v14.NodeConfig{Variant: v14.CylinderNodeConfig{
 				LabeledConfig: fullyPopulatedLabeledConfig,
@@ -655,35 +922,37 @@ var _ = Describe("Codec", func() {
 				Units:       "test_15",
 				LevelHidden: false,
 				CaretSide:   spatial.OuterLocation("top"),
-				Level:       text.Level("h1"),
+				TextStyle: servicetext.Ref{Variant: servicetext.NamedRef{
+					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567813"),
+				}},
 				StrokeColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567814"),
+					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567815"),
 				}}),
 				FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567816"),
+					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567817"),
 				}}),
-				Dimensions: spatial.Dimensions{Width: 24.5, Height: 25.5},
+				Dimensions: spatial.Dimensions{Width: 25.5, Height: 26.5},
 				BorderRadius: new(border.Radius{
-					TopLeft:     spatial.XY{X: 28.5, Y: 29.5},
-					TopRight:    spatial.XY{X: 31.5, Y: 32.5},
-					BottomLeft:  spatial.XY{X: 34.5, Y: 35.5},
-					BottomRight: spatial.XY{X: 37.5, Y: 38.5},
+					TopLeft:     spatial.XY{X: 29.5, Y: 30.5},
+					TopRight:    spatial.XY{X: 32.5, Y: 33.5},
+					BottomLeft:  spatial.XY{X: 35.5, Y: 36.5},
+					BottomRight: spatial.XY{X: 38.5, Y: 39.5},
 				}),
 				Shape:    new(v14.VesselShape("vertical")),
 				Heads:    new(v14.VesselHeads("flat")),
 				Supports: new(v14.VesselSupports("legs")),
 				Nozzles: map[string]v14.Nozzle{
-					"test_42": {
+					"test_43": {
 						Edge:  spatial.OuterLocation("top"),
-						At:    44.5,
-						Blind: true,
+						At:    45.5,
+						Blind: false,
 						Ends:  new(v14.Ends("plain")),
 					},
 				},
-				CaretVisible:   true,
-				ScaleVisible:   false,
+				CaretVisible:   false,
+				ScaleVisible:   true,
 				Side:           spatial.OuterLocation("top"),
-				JacketCoverage: new(float64(50.5)),
+				JacketCoverage: new(float64(51.5)),
 				Ends:           new(v14.Ends("plain")),
 			}}),
 			Entry("group_box variant", v14.NodeConfig{Variant: v14.GroupBoxNodeConfig{
@@ -732,14 +1001,9 @@ var _ = Describe("Codec", func() {
 					},
 				},
 				Commands: []v14.CommandBinding{{Key: "test_36", Channel: channel.Key(38)}},
-				Control: new(v14.ControlStateConfig{
-					Authority:       new(control.Authority(40)),
-					Hidden:          false,
-					ChipHidden:      true,
-					IndicatorHidden: false,
-				}),
-				Readout:  v14.ReadoutConfig{Hidden: new(bool(false))},
-				Mirrored: true,
+				Control:  new(v14.ControlStateConfig{Hidden: true}),
+				Readout:  v14.ReadoutConfig{Hidden: new(bool(true))},
+				Mirrored: false,
 			}}),
 		)
 	})
@@ -865,7 +1129,7 @@ var _ = Describe("Codec", func() {
 				ScaleHidden:      false,
 				Side:             spatial.OuterLocation(""),
 				CaretSide:        spatial.OuterLocation(""),
-				Level:            text.Level(""),
+				TextStyle:        servicetext.Ref{Variant: servicetext.NamedRef{Key: uuid.Nil()}},
 			}),
 		)
 	})
@@ -964,7 +1228,8 @@ var _ = Describe("Codec", func() {
 				Label: v14.EdgeLabel{
 					Text:      "",
 					Hidden:    false,
-					Level:     text.Level(""),
+					TextStyle: servicetext.Ref{Variant: servicetext.NamedRef{Key: uuid.Nil()}},
+					TextColor: nil,
 					Positions: []v14.EdgeLabelPosition{},
 				},
 				States: []v14.StateBinding{},
@@ -978,12 +1243,92 @@ var _ = Describe("Codec", func() {
 				StrokeWidth: 6,
 				Bends:       []spatial.XY{},
 				Label: v14.EdgeLabel{
-					Text:      "test_8",
-					Hidden:    true,
-					Level:     text.Level("h1"),
+					Text:   "test_8",
+					Hidden: true,
+					TextStyle: servicetext.Ref{Variant: servicetext.NamedRef{
+						Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"),
+					}},
+					TextColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+						Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"),
+					}}),
 					Positions: []v14.EdgeLabelPosition{},
 				},
 				States: []v14.StateBinding{},
+			}),
+		)
+	})
+	Describe("SelectSymbolConfig", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v14.SelectSymbolConfig) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v14.SelectSymbolConfig
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", fullyPopulatedSelectSymbolConfig),
+			Entry("zero values", v14.SelectSymbolConfig{
+				Label: v14.LabelConfig{
+					Direction:     spatial.Direction(""),
+					MaxInlineSize: 0,
+					Align:         v14.FlexAlignment(""),
+					Text:          "",
+					TextStyle:     servicetext.Ref{Variant: servicetext.NamedRef{Key: uuid.Nil()}},
+					TextColor:     nil,
+					Hidden:        false,
+				},
+				Orientation:      spatial.OuterLocation(""),
+				Places:           v14.Places{Items: []v14.PlacedItem{}, Sides: []v14.SideLayout{}},
+				CommandChannel:   channel.Key(0),
+				OnClickDelay:     telem.TimeSpan(0),
+				FillColor:        nil,
+				StalenessTimeout: telem.TimeSpan(0),
+				StateChannel:     channel.Key(0),
+				Enumeration:      nil,
+				Disabled:         false,
+				Size:             v14.ComponentSize(""),
+				Control:          v14.ControlStateConfig{Hidden: false},
+				InlineSize:       0,
+			}),
+		)
+	})
+	Describe("SetpointSymbolConfig", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v14.SetpointSymbolConfig) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v14.SetpointSymbolConfig
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", fullyPopulatedSetpointSymbolConfig),
+			Entry("zero values", v14.SetpointSymbolConfig{
+				Label: v14.LabelConfig{
+					Direction:     spatial.Direction(""),
+					MaxInlineSize: 0,
+					Align:         v14.FlexAlignment(""),
+					Text:          "",
+					TextStyle:     servicetext.Ref{Variant: servicetext.NamedRef{Key: uuid.Nil()}},
+					TextColor:     nil,
+					Hidden:        false,
+				},
+				Orientation:      spatial.OuterLocation(""),
+				Places:           v14.Places{Items: []v14.PlacedItem{}, Sides: []v14.SideLayout{}},
+				CommandChannel:   channel.Key(0),
+				OnClickDelay:     telem.TimeSpan(0),
+				FillColor:        nil,
+				StalenessTimeout: telem.TimeSpan(0),
+				StateChannel:     channel.Key(0),
+				Units:            "",
+				Disabled:         false,
+				Size:             v14.ComponentSize(""),
+				Dimensions:       spatial.Dimensions{Width: 0, Height: 0},
+				Control:          v14.ControlStateConfig{Hidden: false},
+				InlineSize:       0,
 			}),
 		)
 	})
@@ -1023,21 +1368,6 @@ var _ = Describe("Codec", func() {
 			},
 			Entry("channel variant", v14.Source{Variant: v14.ChannelSource{Key: new(channel.Key(2)), Command: new(channel.Key(3))}}),
 			Entry("local variant", v14.Source{Variant: v14.LocalSource{Value: 1.5}}),
-		)
-	})
-	Describe("StalenessConfig", func() {
-		DescribeTable("should round-trip encode and decode",
-			func(original v14.StalenessConfig) {
-				w := orc.NewWriter(0)
-				Expect(original.EncodeOrc(w)).To(Succeed())
-				var decoded v14.StalenessConfig
-				r := orc.NewReader(nil)
-				r.ResetBytes(w.Bytes())
-				Expect(decoded.DecodeOrc(r)).To(Succeed())
-				Expect(decoded).To(Equal(original))
-			},
-			Entry("fully populated", fullyPopulatedStalenessConfig),
-			Entry("zero values", v14.StalenessConfig{StalenessTimeout: telem.TimeSpan(0)}),
 		)
 	})
 	Describe("StateBinding", func() {
@@ -1100,6 +1430,23 @@ var _ = Describe("Codec", func() {
 	})
 })
 
+func BenchmarkEncodeDecodeButtonSymbolConfig(b *testing.B) {
+	seed := fullyPopulatedButtonSymbolConfig
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v14.ButtonSymbolConfig
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 func BenchmarkEncodeDecodeCommandBinding(b *testing.B) {
 	seed := v14.CommandBinding{Key: "test_1", Channel: channel.Key(3)}
 	w := orc.NewWriter(0)
@@ -1118,12 +1465,7 @@ func BenchmarkEncodeDecodeCommandBinding(b *testing.B) {
 }
 
 func BenchmarkEncodeDecodeControlStateConfig(b *testing.B) {
-	seed := v14.ControlStateConfig{
-		Authority:       new(control.Authority(2)),
-		Hidden:          false,
-		ChipHidden:      true,
-		IndicatorHidden: false,
-	}
+	seed := v14.ControlStateConfig{Hidden: true}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
 	for b.Loop() {
@@ -1182,10 +1524,15 @@ func BenchmarkEncodeDecodeEdgeConfig(b *testing.B) {
 
 func BenchmarkEncodeDecodeEdgeLabel(b *testing.B) {
 	seed := v14.EdgeLabel{
-		Text:      "test_1",
-		Hidden:    false,
-		Level:     text.Level("h1"),
-		Positions: []v14.EdgeLabelPosition{{Along: 5.5, Below: false}},
+		Text:   "test_1",
+		Hidden: false,
+		TextStyle: servicetext.Ref{Variant: servicetext.NamedRef{
+			Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
+		}},
+		TextColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+			Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"),
+		}}),
+		Positions: []v14.EdgeLabelPosition{{Along: 8.5, Below: true}},
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -1240,14 +1587,53 @@ func BenchmarkEncodeDecodeFormatConfig(b *testing.B) {
 	}
 }
 
+func BenchmarkEncodeDecodeGaugeSymbolConfig(b *testing.B) {
+	seed := fullyPopulatedGaugeSymbolConfig
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v14.GaugeSymbolConfig
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkEncodeDecodeInputSymbolConfig(b *testing.B) {
+	seed := fullyPopulatedInputSymbolConfig
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v14.InputSymbolConfig
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 func BenchmarkEncodeDecodeLabelConfig(b *testing.B) {
 	seed := v14.LabelConfig{
-		Level:         text.Level("h1"),
 		Direction:     spatial.Direction("x"),
-		MaxInlineSize: 4,
+		MaxInlineSize: 3,
 		Align:         v14.FlexAlignment("start"),
-		Text:          "test_5",
-		Hidden:        false,
+		Text:          "test_4",
+		TextStyle: servicetext.Ref{Variant: servicetext.NamedRef{
+			Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"),
+		}},
+		TextColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+			Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"),
+		}}),
+		Hidden: true,
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -1526,6 +1912,40 @@ func BenchmarkEncodeDecodeSegmentedEdgeConfig(b *testing.B) {
 	}
 }
 
+func BenchmarkEncodeDecodeSelectSymbolConfig(b *testing.B) {
+	seed := fullyPopulatedSelectSymbolConfig
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v14.SelectSymbolConfig
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkEncodeDecodeSetpointSymbolConfig(b *testing.B) {
+	seed := fullyPopulatedSetpointSymbolConfig
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v14.SetpointSymbolConfig
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 func BenchmarkEncodeDecodeSideLayout(b *testing.B) {
 	seed := v14.SideLayout{
 		Side:      spatial.Location("top"),
@@ -1557,23 +1977,6 @@ func BenchmarkEncodeDecodeSource(b *testing.B) {
 			b.Fatal(err)
 		}
 		var decoded v14.Source
-		r.ResetBytes(w.Bytes())
-		if err := decoded.DecodeOrc(r); err != nil {
-			b.Fatal(err)
-		}
-	}
-}
-
-func BenchmarkEncodeDecodeStalenessConfig(b *testing.B) {
-	seed := fullyPopulatedStalenessConfig
-	w := orc.NewWriter(0)
-	r := orc.NewReader(nil)
-	for b.Loop() {
-		w.Reset()
-		if err := seed.EncodeOrc(w); err != nil {
-			b.Fatal(err)
-		}
-		var decoded v14.StalenessConfig
 		r.ResetBytes(w.Bytes())
 		if err := decoded.DecodeOrc(r); err != nil {
 			b.Fatal(err)
@@ -1629,6 +2032,63 @@ func BenchmarkEncodeDecodeWall(b *testing.B) {
 	}
 }
 
+func FuzzDecodeButtonSymbolConfig(f *testing.F) {
+	{
+		seed := fullyPopulatedButtonSymbolConfig
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v14.ButtonSymbolConfig{
+			Label: v14.LabelConfig{
+				Direction:     spatial.Direction(""),
+				MaxInlineSize: 0,
+				Align:         v14.FlexAlignment(""),
+				Text:          "",
+				TextStyle:     servicetext.Ref{Variant: servicetext.NamedRef{Key: uuid.Nil()}},
+				TextColor:     nil,
+				Hidden:        false,
+			},
+			Orientation:    spatial.OuterLocation(""),
+			Places:         v14.Places{Items: []v14.PlacedItem{}, Sides: []v14.SideLayout{}},
+			CommandChannel: channel.Key(0),
+			OnClickDelay:   telem.TimeSpan(0),
+			FillColor:      nil,
+			Mode:           vis.ButtonMode(""),
+			Size:           v14.ComponentSize(""),
+			Control:        v14.ControlStateConfig{Hidden: false},
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v14.ButtonSymbolConfig
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v14.ButtonSymbolConfig
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
 func FuzzDecodeCommandBinding(f *testing.F) {
 	{
 		seed := v14.CommandBinding{Key: "test_1", Channel: channel.Key(3)}
@@ -1670,12 +2130,7 @@ func FuzzDecodeCommandBinding(f *testing.F) {
 
 func FuzzDecodeControlStateConfig(f *testing.F) {
 	{
-		seed := v14.ControlStateConfig{
-			Authority:       new(control.Authority(2)),
-			Hidden:          false,
-			ChipHidden:      true,
-			IndicatorHidden: false,
-		}
+		seed := v14.ControlStateConfig{Hidden: true}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -1683,12 +2138,7 @@ func FuzzDecodeControlStateConfig(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v14.ControlStateConfig{
-			Authority:       nil,
-			Hidden:          false,
-			ChipHidden:      false,
-			IndicatorHidden: false,
-		}
+		seed := v14.ControlStateConfig{Hidden: false}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -1750,7 +2200,8 @@ func FuzzDecodeEdge(f *testing.F) {
 					Label: v14.EdgeLabel{
 						Text:      "",
 						Hidden:    false,
-						Level:     text.Level(""),
+						TextStyle: servicetext.Ref{Variant: servicetext.NamedRef{}},
+						TextColor: nil,
 						Positions: []v14.EdgeLabelPosition{},
 					},
 					States: []v14.StateBinding{},
@@ -1899,10 +2350,15 @@ func FuzzDecodeEdgeConfig(f *testing.F) {
 func FuzzDecodeEdgeLabel(f *testing.F) {
 	{
 		seed := v14.EdgeLabel{
-			Text:      "test_1",
-			Hidden:    false,
-			Level:     text.Level("h1"),
-			Positions: []v14.EdgeLabelPosition{{Along: 5.5, Below: false}},
+			Text:   "test_1",
+			Hidden: false,
+			TextStyle: servicetext.Ref{Variant: servicetext.NamedRef{
+				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
+			}},
+			TextColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"),
+			}}),
+			Positions: []v14.EdgeLabelPosition{{Along: 8.5, Below: true}},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1914,7 +2370,8 @@ func FuzzDecodeEdgeLabel(f *testing.F) {
 		seed := v14.EdgeLabel{
 			Text:      "",
 			Hidden:    false,
-			Level:     text.Level(""),
+			TextStyle: servicetext.Ref{Variant: servicetext.NamedRef{Key: uuid.Nil()}},
+			TextColor: nil,
 			Positions: []v14.EdgeLabelPosition{},
 		}
 		w := orc.NewWriter(0)
@@ -1925,9 +2382,14 @@ func FuzzDecodeEdgeLabel(f *testing.F) {
 	}
 	{
 		seed := v14.EdgeLabel{
-			Text:      "test_1",
-			Hidden:    false,
-			Level:     text.Level("h1"),
+			Text:   "test_1",
+			Hidden: false,
+			TextStyle: servicetext.Ref{Variant: servicetext.NamedRef{
+				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
+			}},
+			TextColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"),
+			}}),
 			Positions: []v14.EdgeLabelPosition{},
 		}
 		w := orc.NewWriter(0)
@@ -2044,15 +2506,142 @@ func FuzzDecodeFormatConfig(f *testing.F) {
 	})
 }
 
+func FuzzDecodeGaugeSymbolConfig(f *testing.F) {
+	{
+		seed := fullyPopulatedGaugeSymbolConfig
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v14.GaugeSymbolConfig{
+			Label: v14.LabelConfig{
+				Direction:     spatial.Direction(""),
+				MaxInlineSize: 0,
+				Align:         v14.FlexAlignment(""),
+				Text:          "",
+				TextStyle:     servicetext.Ref{Variant: servicetext.NamedRef{Key: uuid.Nil()}},
+				TextColor:     nil,
+				Hidden:        false,
+			},
+			Orientation:      spatial.OuterLocation(""),
+			Places:           v14.Places{Items: []v14.PlacedItem{}, Sides: []v14.SideLayout{}},
+			Channel:          channel.Key(0),
+			RollingAverage:   0,
+			Precision:        nil,
+			Notation:         notation.Notation(""),
+			StalenessTimeout: telem.TimeSpan(0),
+			StrokeColor:      nil,
+			Bounds:           spatial.Endpoints{Lower: 0, Upper: 0},
+			BarWidth:         0,
+			Units:            "",
+			Level:            xtext.Level(""),
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v14.GaugeSymbolConfig
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v14.GaugeSymbolConfig
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
+func FuzzDecodeInputSymbolConfig(f *testing.F) {
+	{
+		seed := fullyPopulatedInputSymbolConfig
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v14.InputSymbolConfig{
+			Label: v14.LabelConfig{
+				Direction:     spatial.Direction(""),
+				MaxInlineSize: 0,
+				Align:         v14.FlexAlignment(""),
+				Text:          "",
+				TextStyle:     servicetext.Ref{Variant: servicetext.NamedRef{Key: uuid.Nil()}},
+				TextColor:     nil,
+				Hidden:        false,
+			},
+			Orientation:      spatial.OuterLocation(""),
+			Places:           v14.Places{Items: []v14.PlacedItem{}, Sides: []v14.SideLayout{}},
+			CommandChannel:   channel.Key(0),
+			OnClickDelay:     telem.TimeSpan(0),
+			FillColor:        nil,
+			StalenessTimeout: telem.TimeSpan(0),
+			StateChannel:     channel.Key(0),
+			Disabled:         false,
+			Size:             v14.ComponentSize(""),
+			Dimensions:       spatial.Dimensions{Width: 0, Height: 0},
+			Control:          v14.ControlStateConfig{Hidden: false},
+			InlineSize:       0,
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v14.InputSymbolConfig
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v14.InputSymbolConfig
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
 func FuzzDecodeLabelConfig(f *testing.F) {
 	{
 		seed := v14.LabelConfig{
-			Level:         text.Level("h1"),
 			Direction:     spatial.Direction("x"),
-			MaxInlineSize: 4,
+			MaxInlineSize: 3,
 			Align:         v14.FlexAlignment("start"),
-			Text:          "test_5",
-			Hidden:        false,
+			Text:          "test_4",
+			TextStyle: servicetext.Ref{Variant: servicetext.NamedRef{
+				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"),
+			}},
+			TextColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"),
+			}}),
+			Hidden: true,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -2062,11 +2651,12 @@ func FuzzDecodeLabelConfig(f *testing.F) {
 	}
 	{
 		seed := v14.LabelConfig{
-			Level:         text.Level(""),
 			Direction:     spatial.Direction(""),
 			MaxInlineSize: 0,
 			Align:         v14.FlexAlignment(""),
 			Text:          "",
+			TextStyle:     servicetext.Ref{Variant: servicetext.NamedRef{Key: uuid.Nil()}},
+			TextColor:     nil,
 			Hidden:        false,
 		}
 		w := orc.NewWriter(0)
@@ -2109,11 +2699,12 @@ func FuzzDecodeLabeledConfig(f *testing.F) {
 	{
 		seed := v14.LabeledConfig{
 			Label: v14.LabelConfig{
-				Level:         text.Level(""),
 				Direction:     spatial.Direction(""),
 				MaxInlineSize: 0,
 				Align:         v14.FlexAlignment(""),
 				Text:          "",
+				TextStyle:     servicetext.Ref{Variant: servicetext.NamedRef{Key: uuid.Nil()}},
+				TextColor:     nil,
 				Hidden:        false,
 			},
 			Orientation: spatial.OuterLocation(""),
@@ -2183,11 +2774,12 @@ func FuzzDecodeNode(f *testing.F) {
 			Config: v14.NodeConfig{Variant: v14.BoxNodeConfig{
 				LabeledConfig: v14.LabeledConfig{
 					Label: v14.LabelConfig{
-						Level:         text.Level(""),
 						Direction:     spatial.Direction(""),
 						MaxInlineSize: 0,
 						Align:         v14.FlexAlignment(""),
 						Text:          "",
+						TextStyle:     servicetext.Ref{Variant: servicetext.NamedRef{Key: uuid.Nil()}},
+						TextColor:     nil,
 						Hidden:        false,
 					},
 					Orientation: spatial.OuterLocation(""),
@@ -2252,22 +2844,7 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v14.NodeConfig{Variant: v14.ButtonNodeConfig{
-			LabeledConfig:  fullyPopulatedLabeledConfig,
-			Size:           v14.ComponentSize("tiny"),
-			OnClickDelay:   telem.TimeSpan(3),
-			CommandChannel: channel.Key(4),
-			Mode:           v14.ButtonMode("fire"),
-			FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"),
-			}}),
-			Control: v14.ControlStateConfig{
-				Authority:       new(control.Authority(9)),
-				Hidden:          true,
-				ChipHidden:      false,
-				IndicatorHidden: true,
-			},
-		}}
+		seed := v14.NodeConfig{Variant: v14.ButtonNodeConfig{ButtonSymbolConfig: fullyPopulatedButtonSymbolConfig}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -2293,18 +2870,7 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v14.NodeConfig{Variant: v14.GaugeNodeConfig{
-			LabeledConfig:      fullyPopulatedLabeledConfig,
-			NumericTelemConfig: fullyPopulatedNumericTelemConfig,
-			StalenessConfig:    fullyPopulatedStalenessConfig,
-			StrokeColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
-			}}),
-			Bounds:   spatial.Endpoints{Lower: 4.5, Upper: 5.5},
-			BarWidth: 7,
-			Units:    "test_7",
-			Level:    text.Level("h1"),
-		}}
+		seed := v14.NodeConfig{Variant: v14.GaugeNodeConfig{GaugeSymbolConfig: fullyPopulatedGaugeSymbolConfig}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -2312,26 +2878,7 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v14.NodeConfig{Variant: v14.InputNodeConfig{
-			LabeledConfig:   fullyPopulatedLabeledConfig,
-			StalenessConfig: fullyPopulatedStalenessConfig,
-			Size:            v14.ComponentSize("tiny"),
-			CommandChannel:  channel.Key(3),
-			StateChannel:    channel.Key(4),
-			Dimensions:      spatial.Dimensions{Width: 5.5, Height: 6.5},
-			FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"),
-			}}),
-			Disabled:     true,
-			InlineSize:   11,
-			OnClickDelay: telem.TimeSpan(12),
-			Control: v14.ControlStateConfig{
-				Authority:       new(control.Authority(14)),
-				Hidden:          false,
-				ChipHidden:      true,
-				IndicatorHidden: false,
-			},
-		}}
+		seed := v14.NodeConfig{Variant: v14.InputNodeConfig{InputSymbolConfig: fullyPopulatedInputSymbolConfig}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -2390,26 +2937,7 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v14.NodeConfig{Variant: v14.SelectNodeConfig{
-			LabeledConfig:   fullyPopulatedLabeledConfig,
-			StalenessConfig: fullyPopulatedStalenessConfig,
-			Size:            v14.ComponentSize("tiny"),
-			CommandChannel:  channel.Key(3),
-			StateChannel:    channel.Key(4),
-			FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"),
-			}}),
-			Enumeration:  new(enumeration.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
-			InlineSize:   8,
-			Disabled:     false,
-			OnClickDelay: telem.TimeSpan(10),
-			Control: v14.ControlStateConfig{
-				Authority:       new(control.Authority(12)),
-				Hidden:          false,
-				ChipHidden:      true,
-				IndicatorHidden: false,
-			},
-		}}
+		seed := v14.NodeConfig{Variant: v14.SelectNodeConfig{SelectSymbolConfig: fullyPopulatedSelectSymbolConfig}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -2429,27 +2957,7 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v14.NodeConfig{Variant: v14.SetpointNodeConfig{
-			LabeledConfig:   fullyPopulatedLabeledConfig,
-			StalenessConfig: fullyPopulatedStalenessConfig,
-			Size:            v14.ComponentSize("tiny"),
-			CommandChannel:  channel.Key(3),
-			StateChannel:    channel.Key(4),
-			Dimensions:      spatial.Dimensions{Width: 5.5, Height: 6.5},
-			FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"),
-			}}),
-			Units:        "test_9",
-			Disabled:     false,
-			InlineSize:   12,
-			OnClickDelay: telem.TimeSpan(13),
-			Control: v14.ControlStateConfig{
-				Authority:       new(control.Authority(15)),
-				Hidden:          true,
-				ChipHidden:      false,
-				IndicatorHidden: true,
-			},
-		}}
+		seed := v14.NodeConfig{Variant: v14.SetpointNodeConfig{SetpointSymbolConfig: fullyPopulatedSetpointSymbolConfig}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -2465,8 +2973,10 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 			InlineSize:      4,
 			Align:           v14.FlexAlignment("start"),
 			AutoFitDisabled: true,
-			Level:           text.Level("h1"),
-			Value:           "test_7",
+			Value:           "test_6",
+			TextStyle: servicetext.Ref{Variant: servicetext.NamedRef{
+				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"),
+			}},
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -2476,34 +2986,18 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 	}
 	{
 		seed := v14.NodeConfig{Variant: v14.ReadoutNodeConfig{
-			LabeledConfig:      fullyPopulatedLabeledConfig,
-			NumericTelemConfig: fullyPopulatedNumericTelemConfig,
-			StalenessConfig:    fullyPopulatedStalenessConfig,
-			Enumeration:        new(enumeration.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
-			StrokeColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
-			}}),
-			TextColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"),
-			}}),
+			LabeledConfig: fullyPopulatedLabeledConfig,
+			ReadoutConfig: fullyPopulatedReadoutConfig,
 			FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"),
+				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
 			}}),
-			Redline: xcolor.Scale{
-				Bands: []xcolor.Band{
-					{
-						Key:       "test_10",
-						Threshold: 11.5,
-						Color:     xcolor.Color{},
-						Flashing:  true,
-						Normal:    false,
-					},
-				},
-				Smooth: true,
-			},
-			Units:      "test_16",
-			InlineSize: new(uint16(18)),
-			Level:      text.Level("h1"),
+			StrokeColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
+			}}),
+			InlineSize: new(uint16(6)),
+			TextStyle: servicetext.Ref{Variant: servicetext.NamedRef{
+				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"),
+			}},
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -2556,35 +3050,37 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 			Units:       "test_15",
 			LevelHidden: false,
 			CaretSide:   spatial.OuterLocation("top"),
-			Level:       text.Level("h1"),
+			TextStyle: servicetext.Ref{Variant: servicetext.NamedRef{
+				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567813"),
+			}},
 			StrokeColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567814"),
+				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567815"),
 			}}),
 			FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567816"),
+				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567817"),
 			}}),
-			Dimensions: spatial.Dimensions{Width: 24.5, Height: 25.5},
+			Dimensions: spatial.Dimensions{Width: 25.5, Height: 26.5},
 			BorderRadius: new(border.Radius{
-				TopLeft:     spatial.XY{X: 28.5, Y: 29.5},
-				TopRight:    spatial.XY{X: 31.5, Y: 32.5},
-				BottomLeft:  spatial.XY{X: 34.5, Y: 35.5},
-				BottomRight: spatial.XY{X: 37.5, Y: 38.5},
+				TopLeft:     spatial.XY{X: 29.5, Y: 30.5},
+				TopRight:    spatial.XY{X: 32.5, Y: 33.5},
+				BottomLeft:  spatial.XY{X: 35.5, Y: 36.5},
+				BottomRight: spatial.XY{X: 38.5, Y: 39.5},
 			}),
 			Shape:    new(v14.VesselShape("vertical")),
 			Heads:    new(v14.VesselHeads("flat")),
 			Supports: new(v14.VesselSupports("legs")),
 			Nozzles: map[string]v14.Nozzle{
-				"test_42": {
+				"test_43": {
 					Edge:  spatial.OuterLocation("top"),
-					At:    44.5,
-					Blind: true,
+					At:    45.5,
+					Blind: false,
 					Ends:  new(v14.Ends("plain")),
 				},
 			},
-			CaretVisible:   true,
-			ScaleVisible:   false,
+			CaretVisible:   false,
+			ScaleVisible:   true,
 			Side:           spatial.OuterLocation("top"),
-			JacketCoverage: new(float64(50.5)),
+			JacketCoverage: new(float64(51.5)),
 			Ends:           new(v14.Ends("plain")),
 		}}
 		w := orc.NewWriter(0)
@@ -2647,14 +3143,9 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 				},
 			},
 			Commands: []v14.CommandBinding{{Key: "test_36", Channel: channel.Key(38)}},
-			Control: new(v14.ControlStateConfig{
-				Authority:       new(control.Authority(40)),
-				Hidden:          false,
-				ChipHidden:      true,
-				IndicatorHidden: false,
-			}),
-			Readout:  v14.ReadoutConfig{Hidden: new(bool(false))},
-			Mirrored: true,
+			Control:  new(v14.ControlStateConfig{Hidden: true}),
+			Readout:  v14.ReadoutConfig{Hidden: new(bool(true))},
+			Mirrored: false,
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -2907,7 +3398,7 @@ func FuzzDecodeScaleIndicatorConfig(f *testing.F) {
 			ScaleHidden:      false,
 			Side:             spatial.OuterLocation(""),
 			CaretSide:        spatial.OuterLocation(""),
-			Level:            text.Level(""),
+			TextStyle:        servicetext.Ref{Variant: servicetext.NamedRef{Key: uuid.Nil()}},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -3057,7 +3548,8 @@ func FuzzDecodeSegmentedEdgeConfig(f *testing.F) {
 			Label: v14.EdgeLabel{
 				Text:      "",
 				Hidden:    false,
-				Level:     text.Level(""),
+				TextStyle: servicetext.Ref{Variant: servicetext.NamedRef{Key: uuid.Nil()}},
+				TextColor: nil,
 				Positions: []v14.EdgeLabelPosition{},
 			},
 			States: []v14.StateBinding{},
@@ -3078,9 +3570,14 @@ func FuzzDecodeSegmentedEdgeConfig(f *testing.F) {
 			StrokeWidth: 6,
 			Bends:       []spatial.XY{},
 			Label: v14.EdgeLabel{
-				Text:      "test_8",
-				Hidden:    true,
-				Level:     text.Level("h1"),
+				Text:   "test_8",
+				Hidden: true,
+				TextStyle: servicetext.Ref{Variant: servicetext.NamedRef{
+					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"),
+				}},
+				TextColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"),
+				}}),
 				Positions: []v14.EdgeLabelPosition{},
 			},
 			States: []v14.StateBinding{},
@@ -3103,6 +3600,129 @@ func FuzzDecodeSegmentedEdgeConfig(f *testing.F) {
 			t.Fatalf("encode after successful decode failed: %v", err)
 		}
 		var redecoded v14.SegmentedEdgeConfig
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
+func FuzzDecodeSelectSymbolConfig(f *testing.F) {
+	{
+		seed := fullyPopulatedSelectSymbolConfig
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v14.SelectSymbolConfig{
+			Label: v14.LabelConfig{
+				Direction:     spatial.Direction(""),
+				MaxInlineSize: 0,
+				Align:         v14.FlexAlignment(""),
+				Text:          "",
+				TextStyle:     servicetext.Ref{Variant: servicetext.NamedRef{Key: uuid.Nil()}},
+				TextColor:     nil,
+				Hidden:        false,
+			},
+			Orientation:      spatial.OuterLocation(""),
+			Places:           v14.Places{Items: []v14.PlacedItem{}, Sides: []v14.SideLayout{}},
+			CommandChannel:   channel.Key(0),
+			OnClickDelay:     telem.TimeSpan(0),
+			FillColor:        nil,
+			StalenessTimeout: telem.TimeSpan(0),
+			StateChannel:     channel.Key(0),
+			Enumeration:      nil,
+			Disabled:         false,
+			Size:             v14.ComponentSize(""),
+			Control:          v14.ControlStateConfig{Hidden: false},
+			InlineSize:       0,
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v14.SelectSymbolConfig
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v14.SelectSymbolConfig
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
+func FuzzDecodeSetpointSymbolConfig(f *testing.F) {
+	{
+		seed := fullyPopulatedSetpointSymbolConfig
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v14.SetpointSymbolConfig{
+			Label: v14.LabelConfig{
+				Direction:     spatial.Direction(""),
+				MaxInlineSize: 0,
+				Align:         v14.FlexAlignment(""),
+				Text:          "",
+				TextStyle:     servicetext.Ref{Variant: servicetext.NamedRef{Key: uuid.Nil()}},
+				TextColor:     nil,
+				Hidden:        false,
+			},
+			Orientation:      spatial.OuterLocation(""),
+			Places:           v14.Places{Items: []v14.PlacedItem{}, Sides: []v14.SideLayout{}},
+			CommandChannel:   channel.Key(0),
+			OnClickDelay:     telem.TimeSpan(0),
+			FillColor:        nil,
+			StalenessTimeout: telem.TimeSpan(0),
+			StateChannel:     channel.Key(0),
+			Units:            "",
+			Disabled:         false,
+			Size:             v14.ComponentSize(""),
+			Dimensions:       spatial.Dimensions{Width: 0, Height: 0},
+			Control:          v14.ControlStateConfig{Hidden: false},
+			InlineSize:       0,
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v14.SetpointSymbolConfig
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v14.SetpointSymbolConfig
 		r.ResetBytes(w1.Bytes())
 		if err := redecoded.DecodeOrc(r); err != nil {
 			t.Fatalf("re-decode failed: %v", err)
@@ -3189,45 +3809,6 @@ func FuzzDecodeSource(f *testing.F) {
 			t.Fatalf("encode after successful decode failed: %v", err)
 		}
 		var redecoded v14.Source
-		r.ResetBytes(w1.Bytes())
-		if err := redecoded.DecodeOrc(r); err != nil {
-			t.Fatalf("re-decode failed: %v", err)
-		}
-		if !testutil.DeepEqual(decoded, redecoded) {
-			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
-		}
-	})
-}
-
-func FuzzDecodeStalenessConfig(f *testing.F) {
-	{
-		seed := fullyPopulatedStalenessConfig
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.StalenessConfig{StalenessTimeout: telem.TimeSpan(0)}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	f.Fuzz(func(t *testing.T, data []byte) {
-		var decoded v14.StalenessConfig
-		r := orc.NewReader(nil)
-		r.ResetBytes(data)
-		if err := decoded.DecodeOrc(r); err != nil {
-			return
-		}
-		w1 := orc.NewWriter(len(data))
-		if err := decoded.EncodeOrc(w1); err != nil {
-			t.Fatalf("encode after successful decode failed: %v", err)
-		}
-		var redecoded v14.StalenessConfig
 		r.ResetBytes(w1.Bytes())
 		if err := redecoded.DecodeOrc(r); err != nil {
 			t.Fatalf("re-decode failed: %v", err)

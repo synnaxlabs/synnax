@@ -14,6 +14,7 @@ from x.control import (
     Authority,
     Concurrency,
     CrudeAuthority,
+    Reference,
     State,
     Subject,
     Transfer,
@@ -63,15 +64,24 @@ class TestSubject:
         assert s.key == "test-key"
         assert s.name == "Test"
         assert s.group == 0
-        assert not s.person
+        assert s.source is None
+        assert s.owner is None
 
     def test_with_group(self) -> None:
         s = Subject(key="k", name="n", group=42)
         assert s.group == 42
 
-    def test_with_person(self) -> None:
-        s = Subject(key="k", name="n", person=True)
-        assert s.person
+    def test_with_source_and_owner(self) -> None:
+        s = Subject.model_validate(
+            {
+                "key": "k",
+                "name": "n",
+                "source": {"type": "schematic", "key": "1"},
+                "owner": {"type": "user", "key": "2"},
+            }
+        )
+        assert s.source == Reference(type="schematic", key="1")
+        assert s.owner == Reference(type="user", key="2")
 
     def test_empty_name(self) -> None:
         with pytest.raises(ValidationError):

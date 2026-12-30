@@ -68,19 +68,19 @@ export const useValues = (key: string): Values => {
 };
 
 /**
- * @returns the color that an entry paint on state shows at values, as the preview draws
- * it: the entry for the value of state, or else the entry for its default.
+ * @returns the color that an entry paint on state shows at readings, as the preview
+ * draws it: the entry for the value of state, or else the entry for its default.
  */
 export const useEntryColor = (
   state: schematic.symbol.EnumerationState | undefined,
-  values: Schematic.Node.Custom.StateValues,
+  readings: Schematic.Node.Custom.Readings,
 ): color.Color | undefined => {
   const res = Enumeration.useResult(
     state?.enumeration == null ? null : { key: state.enumeration },
   );
   const resolve = Color.useResolve();
   if (state == null || res.variant !== "success") return undefined;
-  const value = Schematic.Node.Custom.matched(state, values);
+  const value = Schematic.Node.Custom.matched(state, readings.get(state.key)?.value);
   const { entries } = res.data;
   const entry =
     entries.find((e) => e.value === value) ??

@@ -1,0 +1,53 @@
+---
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { Icon } from "@synnaxlabs/lyra/icon";
+import Buttons, { type Platform } from "@/components/download/Buttons.astro";
+
+export interface Props {
+    os: "macos" | "windows";
+}
+
+const { os } = Astro.props;
+const { releases } = Astro.locals;
+const version = await releases.documented("core");
+const platforms: Record<Props["os"], Platform> = {
+    macos: {
+        name: "macOS (Apple silicon)",
+        asset: `synnax-setup-v${version}.pkg`,
+        agent: /Macintosh/,
+        icon: Icon.Logo.Apple,
+    },
+    windows: {
+        name: "Windows",
+        asset: `synnax-setup-v${version}.exe`,
+        agent: /Windows NT/,
+        icon: Icon.Logo.Windows,
+    },
+};
+const platform = platforms[os];
+// Core 0.63 is the first with a macOS installer. The docs of `main` describe it before
+// the release has the file.
+const available = await releases.has("core", version, platform.asset);
+---
+
+{available ? (
+    <Buttons
+        product="core"
+        version={version}
+        platforms={[platform]}
+        label="Download Synnax Core"
+    />
+) : (
+    <p>
+        Synnax v{version} has no installer for {platform.name}. The next release has
+        one.
+    </p>
+)}

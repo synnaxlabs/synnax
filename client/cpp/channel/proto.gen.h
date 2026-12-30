@@ -183,22 +183,6 @@ string_set_from_proto(const ::service::channel::pb::StringSet &pb) {
     return {cpp, x::errors::NIL};
 }
 
-inline std::pair<::service::channel::pb::CommandStatePair, x::errors::Error>
-CommandStatePair::to_proto() const {
-    ::service::channel::pb::CommandStatePair pb;
-    pb.set_command(this->command);
-    if (this->state.has_value()) pb.set_state(*this->state);
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<CommandStatePair, x::errors::Error>
-CommandStatePair::from_proto(const ::service::channel::pb::CommandStatePair &pb) {
-    CommandStatePair cpp;
-    cpp.command = pb.command();
-    if (pb.has_state()) cpp.state = pb.state();
-    return {cpp, x::errors::NIL};
-}
-
 inline std::pair<::api::channel::pb::Channel, x::errors::Error>
 Channel::to_proto() const {
     ::api::channel::pb::Channel pb;
@@ -206,8 +190,6 @@ Channel::to_proto() const {
     pb.set_name(this->name);
     pb.set_leaseholder(this->leaseholder);
     pb.set_data_type(this->data_type.to_proto());
-    pb.set_is_index(this->is_index);
-    pb.set_index(this->index);
     pb.set_virtual_(this->is_virtual);
     pb.set_builtin(this->builtin);
     {
@@ -217,6 +199,8 @@ Channel::to_proto() const {
     }
     if (this->path.has_value()) pb.set_path(*this->path);
     pb.set_description(this->description);
+    pb.set_unit(this->unit);
+    pb.set_unit_key(this->unit_key);
     return {pb, x::errors::NIL};
 }
 
@@ -231,8 +215,6 @@ Channel::from_proto(const ::api::channel::pb::Channel &pb) {
         cpp.leaseholder = v;
     }
     cpp.data_type = ::x::telem::DataType::from_proto(pb.data_type());
-    cpp.is_index = pb.is_index();
-    cpp.index = pb.index();
     cpp.is_virtual = pb.virtual_();
     cpp.builtin = pb.builtin();
     {
@@ -242,6 +224,12 @@ Channel::from_proto(const ::api::channel::pb::Channel &pb) {
     }
     if (pb.has_path()) cpp.path = pb.path();
     cpp.description = pb.description();
+    cpp.unit = pb.unit();
+    {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.unit_key());
+        if (err) return {{}, err};
+        cpp.unit_key = v;
+    }
     return {cpp, x::errors::NIL};
 }
 
@@ -288,11 +276,6 @@ Where::to_proto() const {
         auto [v, err] = telem_data_type_set_to_proto(*this->data_type);
         if (err) return {{}, err};
         *pb.mutable_data_type() = v;
-    }
-    if (this->is_index.has_value()) {
-        auto [v, err] = this->is_index->to_proto();
-        if (err) return {{}, err};
-        *pb.mutable_is_index() = v;
     }
     if (this->builtin.has_value()) {
         auto [v, err] = this->builtin->to_proto();
@@ -345,11 +328,6 @@ Where::from_proto(const ::service::channel::pb::Where &pb) {
         auto [v, err] = telem_data_type_set_from_proto(pb.data_type());
         if (err) return {{}, err};
         cpp.data_type = v;
-    }
-    if (pb.has_is_index()) {
-        auto [v, err] = ::x::filter::Bool::from_proto(pb.is_index());
-        if (err) return {{}, err};
-        cpp.is_index = v;
     }
     if (pb.has_builtin()) {
         auto [v, err] = ::x::filter::Bool::from_proto(pb.builtin());
@@ -425,6 +403,7 @@ RetrieveRequest::to_proto() const {
     }
     if (this->limit.has_value()) pb.set_limit(*this->limit);
     pb.set_include_path(this->include_path);
+    if (this->project.has_value()) pb.set_project(this->project->to_string());
     pb.set_strict(this->strict);
     return {pb, x::errors::NIL};
 }
@@ -450,6 +429,11 @@ RetrieveRequest::from_proto(const ::api::channel::pb::RetrieveRequest &pb) {
     }
     if (pb.has_limit()) cpp.limit = pb.limit();
     cpp.include_path = pb.include_path();
+    if (pb.has_project()) {
+        auto [v, err] = x::uuid::UUID::parse(pb.project());
+        if (err) return {{}, err};
+        cpp.project = v;
+    }
     cpp.strict = pb.strict();
     return {cpp, x::errors::NIL};
 }

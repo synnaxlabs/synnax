@@ -19,6 +19,7 @@ import (
 	"encoding/asn1"
 	"encoding/hex"
 	"encoding/pem"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -26,12 +27,21 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
+	"github.com/synnaxlabs/x/encoding"
 	xpem "github.com/synnaxlabs/x/encoding/pem"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"golang.org/x/crypto/cryptobyte"
 	casn1 "golang.org/x/crypto/cryptobyte/asn1"
+)
+
+const (
+	damagedCertificate = "is damaged or incomplete. Copy the whole certificate again."
+	damagedKey         = "is damaged or incomplete. Copy the whole private key again."
+	protectedKey       = "has a password. Remove the password from the key first."
+	unsupportedKey     = "is not a supported type. " +
+		"Use an RSA, ECDSA, Ed25519, or seed-only ML-DSA key in PKCS #8 format."
 )
 
 // parseChain parses the leaf-first chain of CERTIFICATE blocks in text. It returns the
@@ -42,7 +52,7 @@ func parseChain(text string) (string, *x509.Certificate, error) {
 	var (
 		out  bytes.Buffer
 		leaf *x509.Certificate
-		rest = trimBOM([]byte(text))
+		rest = encoding.TrimBOM([]byte(text))
 	)
 	for {
 		var block *pem.Block
@@ -51,21 +61,26 @@ func parseChain(text string) (string, *x509.Certificate, error) {
 		}
 		if strings.HasSuffix(block.Type, "PRIVATE KEY") {
 			return "", nil, pemError(
-				"holds a %s block. Send a private key as private_key_pem",
-				block.Type,
+				"contains a private key. Remove it, and keep only certificates.",
 			)
 		}
 		if block.Type != "CERTIFICATE" {
-			return "", nil, pemError("holds a %s block, not a certificate", block.Type)
+			return "", nil, pemError(
+				"contains a block of type %s. Remove it, and keep only certificates.",
+				block.Type,
+			)
 		}
 		cert, err := parseCertificate(block.Bytes)
 		if err != nil {
-			return "", nil, pemError("%s", err.Error())
+			return "", nil, validate.PathedError(
+				validate.WithCause(err, damagedCertificate),
+				"pem",
+			)
 		}
 		if leaf == nil {
 			leaf = cert
 		}
-		if err = pem.Encode(&out, &pem.Block{
+		if err := pem.Encode(&out, &pem.Block{
 			Type:  "CERTIFICATE",
 			Bytes: block.Bytes,
 		}); err != nil {
@@ -73,7 +88,13 @@ func parseChain(text string) (string, *x509.Certificate, error) {
 		}
 	}
 	if leaf == nil {
-		return "", nil, pemError("holds no certificate")
+		// Decode skips a block that it cannot read, such as one cut before its end.
+		if strings.Contains(text, "-----BEGIN CERTIFICATE-----") {
+			return "", nil, pemError(damagedCertificate)
+		}
+		return "", nil, pemError(
+			"must be PEM text that starts with -----BEGIN CERTIFICATE-----",
+		)
 	}
 	return out.String(), leaf, nil
 }
@@ -91,7 +112,7 @@ func ParseDetails(data []byte) (Details, error) {
 		}
 		return newDetails(leaf), nil
 	}
-	data = trimBOM(data)
+	data = encoding.TrimBOM(data)
 	var leaf *x509.Certificate
 	for block, rest := pem.Decode(data); block != nil; block, rest = pem.Decode(rest) {
 		if block.Type != "CERTIFICATE" {
@@ -366,10 +387,6 @@ func readBMP(b []byte) (string, bool) {
 	return string(utf16.Decode(points)), true
 }
 
-// trimBOM returns data without a leading UTF-8 byte order mark, which hides a block on
-// the first line from pem.Decode.
-func trimBOM(data []byte) []byte { return bytes.TrimPrefix(data, []byte("\uFEFF")) }
-
 // isDER reports whether data starts with a SEQUENCE tag and a long-form length of one
 // to four bytes, as every DER certificate does. No text starts that way, so a DER
 // certificate that holds PEM text in an extension is never read as PEM.
@@ -392,11 +409,16 @@ func checkPrivateKey(leaf *x509.Certificate, key []byte) error {
 		block, rest = pem.Decode(rest)
 	}
 	if block == nil {
-		return keyError("is not a PEM private key")
+		if beginsPrivateKey.Match(key) {
+			return keyError(damagedKey)
+		}
+		return keyError(
+			"must be PEM text with a line such as -----BEGIN PRIVATE KEY-----",
+		)
 	}
-	priv, ok := parsePrivateKey(block)
-	if !ok {
-		return keyError("is a key type Synnax cannot read")
+	priv, err := parsePrivateKey(block)
+	if err != nil {
+		return validate.PathedError(err, "private_key_pem")
 	}
 	if !samePublicKey(priv.Public(), leaf.PublicKey) {
 		return keyError("does not match the certificate")
@@ -404,13 +426,38 @@ func checkPrivateKey(leaf *x509.Certificate, key []byte) error {
 	return nil
 }
 
-func parsePrivateKey(block *pem.Block) (crypto.Signer, bool) {
+// beginsPrivateKey matches the first line of a PEM private key of any type.
+var beginsPrivateKey = regexp.MustCompile(`-----BEGIN ([A-Z0-9]+ )*PRIVATE KEY-----`)
+
+// parsePrivateKey returns the key in block, or a validation error that says why the
+// Core cannot use it.
+func parsePrivateKey(block *pem.Block) (crypto.Signer, error) {
+	// A PKCS #1 or SEC 1 key with a password names its cipher in a header.
+	if block.Type == "ENCRYPTED PRIVATE KEY" || block.Headers["DEK-Info"] != "" {
+		return nil, validate.Errorf(protectedKey)
+	}
 	key, err := xpem.ToPrivateKey(block)
 	if err != nil {
-		return nil, false
+		// ToPrivateKey refuses the type of the block before it reads the key. Any
+		// other key that is one whole DER value is complete, so its type is refused.
+		if errors.Is(err, validate.ErrValidation) || isWholeDER(block.Bytes) {
+			return nil, validate.WithCause(err, unsupportedKey)
+		}
+		return nil, validate.WithCause(err, damagedKey)
 	}
+	// An X25519 key parses but cannot sign.
 	signer, ok := key.(crypto.Signer)
-	return signer, ok
+	if !ok {
+		return nil, validate.Errorf(unsupportedKey)
+	}
+	return signer, nil
+}
+
+// isWholeDER reports whether b is one DER value with nothing cut and nothing after it.
+func isWholeDER(b []byte) bool {
+	var v asn1.RawValue
+	rest, err := asn1.Unmarshal(b, &v)
+	return err == nil && len(rest) == 0
 }
 
 func keyError(msg string) error {

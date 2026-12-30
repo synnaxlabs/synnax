@@ -12,6 +12,7 @@ package server_test
 import (
 	"context"
 
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
@@ -24,7 +25,7 @@ var _ = racktestutil.DescribeWhere(
 	"name",
 	func(d server.Server) rack.Key { return d.Rack },
 	func(ctx context.Context, env *racktestutil.Services) func() server.Retrieve {
-		svc := MustOpen(server.OpenService(ctx, server.ServiceConfig{
+		svc := MustOpen(server.OpenService(ctx, hardware.Config{
 			DB:     env.DB,
 			Status: env.Status,
 		}))

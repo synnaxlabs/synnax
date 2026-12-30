@@ -93,7 +93,9 @@ class KafkaReadRecordKinds(KafkaReadTaskCase):
                 match=sy.icd.PresentJSONMatch(pointer="/fault"), fields=[fault_field]
             ),
         )
-        ic = client.icds.create(name="plant.events", messages=[speed_msg, fault_msg])
+        ic = client.icds.create(
+            name="plant.events", messages=[speed_msg, fault_msg], rename_if_taken=True
+        )
         return [
             kafka.ReadTopic(
                 name="plant.events",
@@ -174,7 +176,7 @@ class KafkaReadDecodeFailure(KafkaReadTaskCase):
                 )
         message = re.fullmatch(r"Skipped \d+ of \d+ records?", warning.message)
         description = re.fullmatch(
-            r'Record value: field value: invalid number "ERR": validation error '
+            r'Record value: field value: invalid number "ERR" '
             r"\(topic plant\.mixed, partition 0, offset \d+\)\.",
             warning.description,
         )

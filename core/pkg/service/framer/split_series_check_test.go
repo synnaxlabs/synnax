@@ -14,7 +14,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/x/control"
@@ -104,9 +103,11 @@ var _ = Describe("Check: an input that comes in several series of one frame", fu
 				Start:          useStamp(4.1),
 				Keys:           b,
 				TimeOf:         from[0],
-				ControlSubject: control.Subject{Name: "rig", Key: "rig"},
+				ControlSubject: control.Subject{Name: "rig"},
 			}))
-			Expect(MustSucceed(w.Write(frame.NewUnary(b[0], scaled(100))))).To(BeTrue())
+			Expect(MustSucceed(w.Write(framed(
+				w, []telem.Series{at(stamps...), scaled(100)}, b,
+			)))).To(BeTrue())
 			MustSucceed2(w.Commit())
 			Expect(w.Close()).To(Succeed())
 			in := input.next()

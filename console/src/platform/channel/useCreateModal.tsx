@@ -25,26 +25,33 @@ import { Analytics } from "@/platform/analytics";
 import { DescriptionField } from "@/platform/channel/DescriptionField";
 import { FolderSelect } from "@/platform/channel/FolderSelect";
 import { Modals } from "@/platform/modals";
+import { Session } from "@/session";
 
 const path = Channel.formPath;
 
 type Kind = "data" | "virtual";
 
 export interface CreateParams {
-  /** The folder that the new channel sits in. Absent, it sits at the top. */
+  /**
+   * The folder that the new channel sits in. Absent, it sits at the top of the open
+   * project.
+   */
   group?: group.Key;
 }
 
 const Create = ({ close, group }: Modals.ContentProps<CreateParams, void>) => {
   const [createMore, setCreateMore] = useState(false);
   const { capture } = Analytics.use();
+  const project = Session.Project.useSelectOptionalSelected();
+  const initialValues = { ...Channel.ZERO_FORM_VALUES, project };
   const { form, variant, save } = Channel.useForm({
     query: null,
-    initialValues: { ...Channel.ZERO_FORM_VALUES, group },
+    initialValues: { ...initialValues, group },
     afterSave: ({ reset, value }) => {
       capture("channel_created", { calculated: false });
-      // The next channel copies the saved one, except its name.
-      if (createMore) reset({ ...value(), key: 0, name: "" });
+      // The next channel copies the saved one, except its name. The open project can
+      // have changed since.
+      if (createMore) reset({ ...value(), key: 0, name: "", project });
       else close();
     },
   });
@@ -88,12 +95,12 @@ const Create = ({ close, group }: Modals.ContentProps<CreateParams, void>) => {
               </Select.Buttons>
             </Input.Item>
             <Form.Field path={path.dataType} label="Data type" grow>
-              {(p) => <Telem.SelectDataType {...p} full="x" />}
+              {(p) => <Telem.SelectDataType {...p} hideDataTypes={[]} full="x" />}
             </Form.Field>
           </Flex.Box>
           <Form.Field path={path.group} label="Folder">
             {({ value, onChange }) => (
-              <FolderSelect value={value} onChange={onChange} />
+              <FolderSelect value={value} onChange={onChange} project={project} />
             )}
           </Form.Field>
           <DescriptionField />

@@ -17,7 +17,7 @@
     padding: 2rem 3rem 3rem;
     overflow-y: auto;
 
-    > * + * {
+    > :where(:not(:first-child)) {
         padding-top: 2.5rem;
         border-top: var(--pluto-border);
     }
@@ -29,7 +29,7 @@
     padding: 1.5rem 3rem 2rem;
     overflow: visible;
 
-    > * + * {
+    > :where(:not(:first-child)) {
         padding-top: 1.5rem;
     }
 }

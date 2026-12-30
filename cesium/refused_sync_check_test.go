@@ -11,9 +11,7 @@ package cesium_test
 
 import (
 	"context"
-	"path"
 	"sync"
-	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -24,79 +22,12 @@ import (
 	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 var errNoNextLog = errors.Wrap(syscall.ENOSPC, "no room for log 2")
-
-// nextLogFS fails each open of the file of log 2, in any directory, as a full disk
-// does, until next closes, and keeps in end the furthest end of a synced write to the
-// file of log 1.
-type nextLogFS struct {
-	xfs.FS
-	next <-chan struct{}
-	end  *atomic.Int64
-}
-
-func (f nextLogFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil {
-		return nil, err
-	}
-	return nextLogFS{FS: sub, next: f.next, end: f.end}, nil
-}
-
-func (f nextLogFS) Open(name string, flag int) (xfs.File, error) {
-	switch path.Base(name) {
-	case log.Name(2):
-		select {
-		case <-f.next:
-		default:
-			return nil, errNoNextLog
-		}
-	case log.Name(1):
-		file, err := f.FS.Open(name, flag)
-		if err != nil {
-			return nil, err
-		}
-		return &liveLogFile{File: file, end: f.end}, nil
-	}
-	return f.FS.Open(name, flag)
-}
-
-// liveLogFile keeps in end the furthest end of a synced write, so a crash keeps each
-// byte before end.
-type liveLogFile struct {
-	xfs.File
-	end     *atomic.Int64
-	pending atomic.Int64
-}
-
-func (f *liveLogFile) WriteAt(p []byte, off int64) (int, error) {
-	n, err := f.File.WriteAt(p, off)
-	raise(&f.pending, off+int64(n))
-	return n, err
-}
-
-func (f *liveLogFile) Sync() error {
-	pending := f.pending.Swap(0)
-	err := f.File.Sync()
-	if err == nil {
-		raise(f.end, pending)
-	}
-	return err
-}
-
-// raise sets v to n when n is greater.
-func raise(v *atomic.Int64, n int64) {
-	for {
-		last := v.Load()
-		if n <= last || v.CompareAndSwap(last, n) {
-			return
-		}
-	}
-}
 
 var _ = Describe("Check: a Sync that the full log refuses", func() {
 	const (
@@ -165,10 +96,22 @@ var _ = Describe("Check: a Sync that the full log refuses", func() {
 		"another writer through the switch to make them durable in the next log",
 		func(ctx SpecContext) {
 			mem := xfs.NewMem()
-			next, end := make(chan struct{}), &atomic.Int64{}
+			next := make(chan struct{})
 			var once sync.Once
 			prepare := func() { once.Do(func() { close(next) }) }
-			db, stop := openDB(ctx, nextLogFS{FS: mem, next: next, end: end})
+			disk := fstestutil.Intercept(mem)
+			disk.Add(func(c *fstestutil.Call) bool {
+				return c.Op == fstestutil.OpOpen && c.Path == log.Name(2)
+			}, func(_ *fstestutil.Call, open func() error) error {
+				select {
+				case <-next:
+					return open()
+				default:
+					return errNoNextLog
+				}
+			})
+			end := syncedEnd(disk)
+			db, stop := openDB(ctx, disk)
 			// The open fills log 1 with zeros.
 			end.Store(0)
 			DeferCleanup(func(ctx SpecContext) {

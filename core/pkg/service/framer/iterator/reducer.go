@@ -121,7 +121,7 @@ func (g *groupSizer) samples(
 			}
 		}
 	}
-	if err = iter.Error(); err != nil {
+	if err := iter.Error(); err != nil {
 		return nil, err
 	}
 	maps.Copy(counts, whole)
@@ -146,8 +146,8 @@ type reducer struct {
 	limit       uint32
 	// sources is that of the group sizer. Its keys are the channels of the read.
 	sources map[channel.Key]channel.Keys
-	// timeKeys holds what the alignments on the clocks of calculations count.
-	timeKeys *calculator.TimeKeys
+	// numbering holds what the alignments on the clocks of calculations count.
+	numbering *calculator.Numbering
 	// groupSizes holds the group sizes. The request path replaces them before it
 	// forwards a request with new bounds, so every response to that request sees the
 	// new sizes.
@@ -290,13 +290,13 @@ func (r *reducer) addLast(out *reducedFrame, key channel.Key, w waitingSeries) {
 func newReducer(
 	sizer *groupSizer,
 	sizes groupSizes,
-	timeKeys *calculator.TimeKeys,
+	numbering *calculator.Numbering,
 ) *reducer {
 	r := &reducer{
 		aggregation: sizer.limit.Aggregation,
 		limit:       sizer.limit.PointLimit,
 		sources:     sizer.sources,
-		timeKeys:    timeKeys,
+		numbering:   numbering,
 		waiting:     make(map[channel.Key]waitingSeries),
 	}
 	r.groupSizes.Store(&sizes)
@@ -307,7 +307,7 @@ func newReducer(
 // calculation.
 func (r *reducer) sizeAt(clock, domain uint32) uint32 {
 	samples := r.groupSizes.Load().samples
-	total := r.timeKeys.Sum(clock, domain, func(clock uint32) uint64 {
+	total := r.numbering.Sum(clock, domain, func(clock uint32) uint64 {
 		return uint64(samples[channel.Key(clock)])
 	})
 	return telem.GroupSize(int64(total), r.limit, r.aggregation)
@@ -316,21 +316,7 @@ func (r *reducer) sizeAt(clock, domain uint32) uint32 {
 func (r *reducer) Flow(sCtx signal.Context, opts ...confluence.Option) {
 	o := confluence.NewOptions(opts)
 	o.AttachClosables(r.Out)
-	sCtx.Go(func(ctx context.Context) error {
-		for {
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case res, ok := <-r.In.Outlet():
-				if !ok {
-					return nil
-				}
-				if err := r.process(ctx, res); err != nil {
-					return err
-				}
-			}
-		}
-	}, o.Signal...)
+	signal.GoRange(sCtx, r.In.Outlet(), r.process, o.Signal...)
 }
 
 func (r *reducer) process(ctx context.Context, res paced) error {
@@ -529,7 +515,7 @@ func (r *reducer) wait(
 	if (continues || (sameClock && !w.own)) && prev.timed == w.timed &&
 		prev.values.tail != nil && w.values.head != nil &&
 		prev.values.tail.Start() == w.values.head.Start() &&
-		prev.values.DataType == w.values.DataType {
+		prev.values.DataType == w.values.DataType && prev.values.Unit == w.values.Unit {
 		whole := prev.values.absorb(&w.values)
 		if w.timed {
 			prev.stamps.absorb(&w.stamps)

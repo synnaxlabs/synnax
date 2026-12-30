@@ -23,8 +23,11 @@ import {
   AuthError,
   ContiguityError,
   ControlError,
+  CrossedLinkError,
   DisconnectedError,
+  DiskFullError,
   ExpiredLicenseError,
+  GlobalLinkError,
   InProgressError,
   InternalError,
   InvalidLicenseError,
@@ -45,8 +48,8 @@ import {
   QueryError,
   RepeatedUsernameError,
   RequiresTLS,
+  ReversalTooLargeError,
   RouteError,
-  SamplesDroppedError,
   Timeout,
   UnauthorizedError,
   UnexpectedError,
@@ -73,6 +76,7 @@ const NOT_SENT = new Set([
   FreighterError.TYPE,
   HTTPStatusError.TYPE,
   RequestTooLarge.TYPE,
+  ReversalTooLargeError.TYPE,
   UnsupportedRuntimeError.TYPE,
   UploadRejectedError.TYPE,
 ]);
@@ -102,18 +106,6 @@ describe("decode", () => {
     ["sy.auth.access_denied_other", AuthError],
   ])("does not decode %s as a refusal", (type, expected) => {
     expect(errors.decode({ type, data: "unknown" })).toBeInstanceOf(expected);
-  });
-
-  test("decodes dropped samples as a SamplesDroppedError and a ValidationError", () => {
-    const decoded = errors.decode({
-      type: "sy.validation.unstamped",
-      data: "channel 5: count 40: dropped samples that the index has no stamps for: discontinuous",
-    });
-    expect(SamplesDroppedError.matchExact(decoded)).toBe(true);
-    expect(ValidationError.matches(decoded)).toBe(true);
-    expect(decoded?.message).toBe(
-      "channel 5: count 40: dropped samples that the index has no stamps for: discontinuous",
-    );
   });
 
   test("decodes every error type the Core sends to its own class", async () => {
@@ -227,6 +219,15 @@ describe("error", () => {
       );
     });
 
+    test("decodes a write that the Core refused for its full disk", () => {
+      const decoded = errors.decode({
+        type: "sy.storage.full",
+        data: "the disk is full: no space left on device",
+      });
+      expect(decoded?.constructor).toBe(DiskFullError);
+      expect(decoded?.message).toEqual("the disk is full: no space left on device");
+    });
+
     test("decodes a unique violation of the Core as a plain query error", () => {
       const decoded = errors.decode({
         type: "sy.query.unique_violation",
@@ -268,6 +269,8 @@ describe("error", () => {
     test.each([
       ["provider linked", ProviderLinkedError],
       ["account linked", AccountLinkedError],
+      ["crossed link", CrossedLinkError],
+      ["global link", GlobalLinkError],
     ])("round trips a %s error as a validation error", (_, Err) => {
       const decoded = errors.decode(errors.encode(new Err("linked")));
       expect(Err.matches(decoded)).toBe(true);

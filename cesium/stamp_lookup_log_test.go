@@ -16,7 +16,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
@@ -24,7 +23,6 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
-	"go.uber.org/zap/zapcore"
 )
 
 // ownStamps returns the second of the stamp at the alignment of each value of data in
@@ -61,19 +59,11 @@ var _ = Describe("Stamps of a read on the pointer log", func() {
 		GinkgoHelper()
 		disk := xfs.NewMem()
 		Expect(oldlayout.Write(disk, keys...)).To(Succeed())
-		gate := newOpGateFS(disk)
-		ins, logs := ObservedInstrumentation(zapcore.DebugLevel)
-		db, _ = startPass(
-			ctx,
-			gate,
-			func() { gate.arm("read", ".domain") },
-			cesium.WithInstrumentation(ins),
-		)
-		Eventually(gate.waiting).Should(Receive())
-		return db, func() {
+		p := holdPass(ctx, disk)
+		return p.DB, func() {
 			GinkgoHelper()
-			close(gate.release)
-			Eventually(counted(logs, roundDone)).Should(Equal(1))
+			p.release()
+			p.rounds(1)
 		}
 	}
 	// openFallen opens a converted DB whose index holds stamps in the pointers of

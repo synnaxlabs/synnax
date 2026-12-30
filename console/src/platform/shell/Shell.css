@@ -83,31 +83,13 @@
     padding: 0;
 }
 
-/* Opaque, so orbital ring arcs passing behind the mark are occluded rather than
-   shining through it. */
-.console-shell__mark-ring {
-    width: 12rem;
-    height: 12rem;
-    min-width: 12rem;
-    min-height: 12rem;
-    max-width: 12rem;
-    max-height: 12rem;
-    flex-shrink: 0;
-    background: var(--pluto-gray-l0);
-    border: var(--pluto-border-width) solid var(--pluto-gray-l7);
-    border-radius: 50%;
-    margin: 2rem 0 1rem;
-}
+/* The title bar buttons end the island. Their click areas reach across the islands'
+   2rem inset to the window's top edge and corner. */
+.console-shell__window-buttons {
+    padding: 0 round(0.3333rem, 1px);
 
-/* The orbital centers the mark itself, so the standalone spacing comes off. */
-.lyra-orbital__stage .console-shell__mark-ring {
-    margin: 0;
-}
-
-/* The Lyra Logo's white/gradient color props are dead; only "auto" is implemented,
-   and it resolves this var. */
-.console-shell__mark {
-    height: 5.5rem;
-
-    --pluto-logo-color: var(--pluto-gray-l11);
+    --pluto-window-buttons-reach-top: calc(2rem + var(--pluto-border-width));
+    --pluto-window-buttons-reach-right: calc(
+        2rem + var(--pluto-border-width) + round(0.3333rem, 1px)
+    );
 }

@@ -30,7 +30,6 @@
 #include "driver/can/session.h"
 #include "driver/can/status.h"
 #include "driver/can/tasks.h"
-#include "driver/common/factory.h"
 #include "driver/errors/errors.h"
 #include "driver/task/task.h"
 #include "driver/transport/connection.h"
@@ -71,9 +70,8 @@ Report report_status(std::shared_ptr<task::Context> ctx) {
     };
 }
 
-namespace {
-/// @returns the factory of the tasks that read and send ICD messages on CAN buses.
-std::unique_ptr<task::Factory> create_buses(const std::shared_ptr<Sessions> &sessions) {
+std::unique_ptr<task::Factory> create_factory(std::shared_ptr<Backend> backend) {
+    auto sessions = std::make_shared<Sessions>(Session::Config{.backend = backend});
     return std::make_unique<bus::Factory<
         synnax::can::ReadConfig,
         synnax::can::WriteConfig,
@@ -126,52 +124,15 @@ std::unique_ptr<task::Factory> create_buses(const std::shared_ptr<Sessions> &ses
                     const std::vector<synnax::bus::ReadEntry> &entries,
                     const Device &dev
                 ) { return configure_entries(ctx, task, cfg, entries, dev, sessions); },
+        .scan =
+            bus::Scan{
+                .type = SCAN_TASK_TYPE,
+                .name = SCAN_TASK_NAME,
+                .create = [backend = std::move(backend)](
+                              const std::shared_ptr<task::Context> &ctx,
+                              const synnax::task::Task &task
+                          ) { return std::make_unique<ScanTask>(ctx, task, backend); },
+            },
     });
-}
-
-/// @brief Factory configures the scan task, and passes each other task to buses.
-class Factory final : public task::Factory {
-    std::unique_ptr<task::Factory> buses;
-    std::shared_ptr<Backend> backend;
-
-public:
-    Factory(std::unique_ptr<task::Factory> buses, std::shared_ptr<Backend> backend):
-        buses(std::move(buses)), backend(std::move(backend)) {}
-
-    std::string name() override { return INTEGRATION_NAME; }
-
-    std::pair<std::unique_ptr<task::Task>, bool> configure_task(
-        const std::shared_ptr<task::Context> &ctx,
-        const synnax::task::Task &task,
-        const std::string &cmd_key,
-        x::breaker::Breaker &cancel
-    ) override {
-        if (task.type != SCAN_TASK_TYPE)
-            return this->buses->configure_task(ctx, task, cmd_key, cancel);
-        return {std::make_unique<ScanTask>(ctx, task, this->backend), true};
-    }
-
-    std::vector<std::pair<synnax::task::Task, std::unique_ptr<task::Task>>>
-    configure_initial_tasks(
-        const std::shared_ptr<task::Context> &ctx,
-        const synnax::rack::Rack &rack,
-        x::breaker::Breaker &cancel
-    ) override {
-        return common::configure_initial_factory_tasks(
-            this,
-            ctx,
-            rack,
-            SCAN_TASK_NAME,
-            SCAN_TASK_TYPE,
-            INTEGRATION_NAME,
-            cancel
-        );
-    }
-};
-}
-
-std::unique_ptr<task::Factory> create_factory(std::shared_ptr<Backend> backend) {
-    auto sessions = std::make_shared<Sessions>(Session::Config{.backend = backend});
-    return std::make_unique<Factory>(create_buses(sessions), std::move(backend));
 }
 }

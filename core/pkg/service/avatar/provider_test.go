@@ -116,7 +116,7 @@ var _ = Describe("Provider pictures", func() {
 		avatars := retrieve(ctx, db, svc, subject)
 		Expect(avatars).To(HaveLen(1))
 		v, ok := avatars[0].Variant.(avatar.ProviderAvatar)
-		return MustBeOk(v, ok)
+		return MustBeOK(v, ok)
 	}
 	write := func(ctx context.Context, f func(avatar.Writer) error) {
 		GinkgoHelper()

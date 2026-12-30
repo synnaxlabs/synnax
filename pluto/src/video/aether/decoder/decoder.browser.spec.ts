@@ -17,35 +17,39 @@ const { colorOf, H264, H265, SMALL } = videoTest;
 
 describe("Decoder", () => {
   const pictures: VideoFrame[] = [];
+  const tags: number[] = [];
   const errors: Array<[string, VideoCodec | undefined]> = [];
-  let current: decoder.Decoder;
+  let current: decoder.Decoder<number>;
 
-  const open = (): decoder.Decoder => {
-    current = new decoder.Decoder({
-      onPicture: (p) => pictures.push(p),
+  const open = (lowLatency = true): decoder.Decoder<number> => {
+    current = new decoder.Decoder<number>({
+      lowLatency,
+      onPicture: (p, tag) => {
+        pictures.push(p);
+        tags.push(tag);
+      },
       onError: (e, unsupported) => errors.push([e.message, unsupported]),
     });
     return current;
   };
 
-  const decode = (d: decoder.Decoder, sample: VideoSample, time: number): void =>
-    d.decode(encodeVideoSample(sample), time);
+  const decode = (d: decoder.Decoder<number>, sample: VideoSample, tag: number): void =>
+    d.decode(encodeVideoSample(sample), tag);
 
-  const feed = (d: decoder.Decoder, samples: VideoSample[], start = 0): void =>
+  const feed = (d: decoder.Decoder<number>, samples: VideoSample[], start = 0): void =>
     samples.forEach((s, i) => decode(d, s, start + i * 1000));
 
   afterEach(() => {
     current.close();
     pictures.splice(0).forEach((p) => p.close());
+    tags.length = 0;
     errors.splice(0);
   });
 
-  it("should decode every H.264 sample in order, each at its time", async () => {
+  it("should decode every H.264 sample in order, each with its tag", async () => {
     feed(open(), H264, 5000);
     await expect.poll(() => pictures.length).toEqual(8);
-    expect(pictures.map((p) => p.timestamp)).toEqual(
-      H264.map((_, i) => 5000 + i * 1000),
-    );
+    expect(tags).toEqual(H264.map((_, i) => 5000 + i * 1000));
     expect(pictures.map(colorOf)).toEqual([
       ...Array.from({ length: 4 }, () => "red"),
       ...Array.from({ length: 4 }, () => "blue"),
@@ -61,23 +65,50 @@ describe("Decoder", () => {
     else expect(colorOf(pictures[7])).toEqual("blue");
   });
 
-  it("should give ascending times to samples with equal ones", async () => {
-    const d = open();
-    H264.slice(0, 4).forEach((s) => decode(d, s, 7000));
-    await expect.poll(() => pictures.length).toEqual(4);
-    expect(pictures.map((p) => p.timestamp)).toEqual([7000, 7001, 7002, 7003]);
+  it("should give every picture by the end of a flush, then decode on", async () => {
+    const d = open(false);
+    feed(d, H264.slice(0, 4));
+    await d.flush();
+    expect(pictures).toHaveLength(4);
+    feed(d, H264.slice(4), 10_000);
+    await d.flush();
+    expect(pictures.map(colorOf).at(-1)).toEqual("blue");
+    expect(pictures).toHaveLength(8);
   });
 
-  it("should follow a clock that goes back from the next keyframe", async () => {
+  it("should tell when fewer samples wait, also when they fail", async () => {
+    const waiting: number[] = [];
+    current = new decoder.Decoder<number>({
+      onPicture: (p) => p.close(),
+      onError: () => {},
+      onDequeue: () => waiting.push(current.pending),
+    });
+    feed(current, H264);
+    expect(current.pending).toBeGreaterThan(0);
+    await expect.poll(() => waiting.at(-1)).toBe(0);
+    const [keyframe, ...rest] = H264;
+    waiting.length = 0;
+    const broken = { ...keyframe, data: keyframe.data.slice(0, 40).fill(1, 12) };
+    feed(current, [broken, ...rest.slice(0, 3)], 10_000);
+    await expect.poll(() => waiting.at(-1)).toBe(0);
+  });
+
+  it("should end a flush that a close or a failed sample interrupts", async () => {
+    const d = open(false);
+    feed(d, H264);
+    const flushed = d.flush();
+    d.close();
+    await flushed;
+    await d.flush();
+    expect(errors).toEqual([]);
+  });
+
+  it("should give each picture the tag of its sample, in any order of tags", async () => {
     const d = open();
-    feed(d, H264.slice(0, 2), 1_000_000);
-    feed(d, H264.slice(2, 4), 2000);
-    await expect.poll(() => pictures.length).toEqual(4);
-    feed(d, H264.slice(4), 4000);
+    const order = [7000, 7000, 10, 9000, 3, 3, 2, 1];
+    H264.forEach((s, i) => decode(d, s, order[i]));
     await expect.poll(() => pictures.length).toEqual(8);
-    expect(pictures.map((p) => p.timestamp)).toEqual([
-      1_000_000, 1_001_000, 1_001_001, 1_001_002, 4000, 5000, 6000, 7000,
-    ]);
+    expect(tags).toEqual(order);
     expect(pictures.slice(4).map(colorOf)).toEqual(["blue", "blue", "blue", "blue"]);
     expect(errors).toEqual([]);
   });
