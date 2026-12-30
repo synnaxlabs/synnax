@@ -1071,7 +1071,11 @@ var _ = Describe("Connections", func() {
 					Should(passOnlyUpdate("Core A"))
 				a.link.Leave()
 				Eventually(b.statusOf).WithArguments(ctx, key).
-					Should(beShutDown("Core A"))
+					Should(SatisfyAll(
+						HaveField("Message", "Shut down"),
+						HaveField("Details.State", link.StateShutDown),
+						HaveField("Details.Version", HaveValue(Equal("9.41.0"))),
+					))
 			})
 
 			It("Should name both releases when it refuses the link",
