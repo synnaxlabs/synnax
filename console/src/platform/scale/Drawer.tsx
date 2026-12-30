@@ -42,11 +42,13 @@ export const Toggle = ({ path, open, onOpenChange }: ToggleProps): ReactElement 
     <Button.Button
       variant="text"
       full="x"
-      justify="between"
+      justify="start"
+      gap="small"
       aria-label={`Scaling: ${name}`}
       aria-expanded={open}
       onClick={() => onOpenChange(!open)}
     >
+      <Caret.Disclosure open={open} />
       <Text.Text
         el="span"
         overflow="fade"
@@ -55,7 +57,6 @@ export const Toggle = ({ path, open, onOpenChange }: ToggleProps): ReactElement 
       >
         {name}
       </Text.Text>
-      <Caret.Animated enabled={open} enabledLoc="bottom" disabledLoc="left" />
     </Button.Button>
   );
 };

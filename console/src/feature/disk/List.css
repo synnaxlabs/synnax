@@ -10,6 +10,10 @@
  */
 
 .console-disk-list__line {
+    --pluto-tree-rules-step: 3rem;
+    --pluto-tree-rules-center: 1.25rem;
+
+    position: relative;
     display: grid;
     grid-template-columns: minmax(0, 1fr) 40rem 18rem;
     align-items: center;
@@ -27,8 +31,9 @@
         grid-template-columns: minmax(0, 1fr) 12rem 14rem;
     }
 
+    /* An inset shadow, so the lines of the tree cross the divider unbroken. */
     & + & {
-        border-top: 1px solid var(--pluto-gray-l3);
+        box-shadow: inset 0 var(--pluto-border-width) 0 var(--pluto-gray-l3);
     }
 
     &.console-disk-list__line--head {
@@ -66,8 +71,6 @@
     display: flex;
     flex: none;
     width: 2.5rem;
-    font-size: 2rem;
-    color: var(--pluto-gray-l8);
 }
 
 .console-disk-list__swatch {

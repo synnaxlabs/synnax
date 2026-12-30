@@ -10,4 +10,5 @@
 export * from "@/tree/base";
 export { useContext } from "@/tree/Context";
 export * from "@/tree/Item";
+export * from "@/tree/Rules";
 export * from "@/tree/Tree";

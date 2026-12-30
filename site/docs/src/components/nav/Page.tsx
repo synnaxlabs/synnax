@@ -105,7 +105,7 @@ const Item = ({
       el="a"
       variant="text"
       href={node.href}
-      className={`${ITEM_CLASS} ${depth !== 0 ? "lyra--show-rules" : ""} ${selected ? SELECTED_CLASS : ""}`}
+      className={`${ITEM_CLASS} ${selected ? SELECTED_CLASS : ""}`}
       role="treeitem"
       aria-level={depth + 1}
       aria-expanded={parent ? expanded : undefined}

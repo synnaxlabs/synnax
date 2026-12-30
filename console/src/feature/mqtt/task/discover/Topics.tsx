@@ -9,6 +9,7 @@
 
 import type { icd, mqtt } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
+import { Caret } from "@synnaxlabs/lyra/caret";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
@@ -584,8 +585,14 @@ const TopicValues = ({
         }
       />
       <Flex.Box y align="start" className={CSS.BE("mqtt-discover", "raw")}>
-        <Button.Button variant="text" size="small" onClick={() => setRaw((r) => !r)}>
-          {raw ? <Icon.Caret.Bottom /> : <Icon.Caret.Right />}
+        <Button.Button
+          variant="text"
+          size="small"
+          gap="small"
+          aria-expanded={raw}
+          onClick={() => setRaw((r) => !r)}
+        >
+          <Caret.Disclosure open={raw} />
           Raw payload
         </Button.Button>
         {raw && (

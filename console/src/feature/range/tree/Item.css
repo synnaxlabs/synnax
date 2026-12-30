@@ -18,21 +18,9 @@
     width: calc(var(--console-range-depth, 0) * 3rem);
     margin-right: -1rem;
 
-    /* One line under the caret of each ancestor, as tall as the item. With no left, the
-       box starts where the indent does. */
-    &::before {
-        content: "";
-        position: absolute;
-        top: 0;
-        bottom: 0;
-        width: inherit;
-        background: repeating-linear-gradient(
-            to right,
-            transparent 0 calc(1.5rem - 0.5px),
-            var(--pluto-gray-l6) calc(1.5rem - 0.5px) calc(1.5rem + 0.5px),
-            transparent calc(1.5rem + 0.5px) 3rem
-        );
-    }
+    /* The caret after the indent is 3rem wide. */
+    --pluto-tree-rules-step: 3rem;
+    --pluto-tree-rules-center: 1.5rem;
 }
 
 .console-range-item__caret {
@@ -43,14 +31,6 @@
     height: 3rem;
     min-height: 3rem;
     padding: 0;
-
-    & svg {
-        transition: transform 0.1s ease;
-    }
-}
-
-.console-range-item__caret--expanded svg {
-    transform: rotate(90deg);
 }
 
 .console-range-item__swatch {
@@ -168,16 +148,9 @@
     }
 
     .console-range-item__indent {
-        width: calc(var(--console-range-depth, 0) * 1.5rem);
+        --pluto-tree-rules-step: 1.5rem;
 
-        &::before {
-            background: repeating-linear-gradient(
-                to right,
-                transparent 0 calc(0.75rem - 0.5px),
-                var(--pluto-gray-l6) calc(0.75rem - 0.5px) calc(0.75rem + 0.5px),
-                transparent calc(0.75rem + 0.5px) 1.5rem
-            );
-        }
+        width: calc(var(--console-range-depth, 0) * 1.5rem);
     }
 }
 

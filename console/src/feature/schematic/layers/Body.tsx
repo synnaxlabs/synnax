@@ -327,7 +327,6 @@ export const Body = ({ term }: BodyProps): ReactElement => {
           {...treeProps}
           onSelect={handleSelect}
           shape={shape}
-          showRules
           getItem={store.getItem}
           subscribe={store.subscribe}
         >
