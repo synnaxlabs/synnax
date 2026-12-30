@@ -634,7 +634,7 @@ describe("Points", () => {
       const points = h.subscribe(core.data[0].key);
       await expect.poll(() => points.value().status.variant, POLL).toBe("error");
       expect(points.value().status.description).toContain(
-        "cannot draw a string channel",
+        "Cannot draw a string channel",
       );
       expect(h.reads).toHaveLength(0);
     });

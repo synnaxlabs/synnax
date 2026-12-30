@@ -63,7 +63,7 @@ const TILED: framer.PlotLimit = {
 const DENIED = {
   variant: "error",
   message: "Failed to read channel data",
-  description: "You do not have permission to do that. no read access",
+  description: "You do not have permission to do that. No read access",
 };
 
 /** Returns the range between two times in minutes after the start. */

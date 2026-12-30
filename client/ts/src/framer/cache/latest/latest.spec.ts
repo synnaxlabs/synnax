@@ -422,10 +422,9 @@ describe("Latest", () => {
         },
       });
       const latest = h.open({ count: 1000 });
-      const { message: description } = FAILED;
       await expect
         .poll(() => latest.value().status.description, POLL)
-        .toBe(description);
+        .toBe("Stream closed unexpectedly");
       h.core.advance(TENTH);
       await holds(latest, 10);
       expect(latest.value().status).toMatchObject({

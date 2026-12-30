@@ -253,7 +253,7 @@ describe("Feed.subscribe", () => {
         .toMatchObject({
           variant: "error",
           message: "Failed to read channel data",
-          description: `You do not have permission to do that. access to channel ${denied} denied`,
+          description: `You do not have permission to do that. Access to channel ${denied} denied`,
         });
       await sleep.sleep(TimeSpan.milliseconds(200));
       // The refusal ends the stream, so the open block is read once more.
