@@ -119,22 +119,27 @@ type HoverHandlers = Pick<
 >;
 
 /**
- * @returns the pointer handlers that report the hover of the legend entry with key. An
- * entry that unmounts under the pointer gets no pointerleave, so it ends its hover.
+ * @returns the pointer handlers that report the hover of the legend entry with key. No
+ * entry is hovered while a color picker is open. React counts the picker as a part of
+ * its entry, and a picker or an entry that unmounts under the pointer gets no
+ * pointerleave.
  */
 export const useHover = (
   key: string,
   onHoverChange?: (key: string | null) => void,
+  colorPickerVisible: boolean = false,
 ): HoverHandlers => {
   const hovered = useRef(false);
   const onHoverChangeRef = useSyncedRef(onHoverChange);
-  useEffect(
-    () => () => {
-      if (hovered.current) onHoverChangeRef.current?.(null);
-    },
-    [onHoverChangeRef],
-  );
-  if (onHoverChange == null) return {};
+  useEffect(() => {
+    if (colorPickerVisible) return;
+    return () => {
+      if (!hovered.current) return;
+      hovered.current = false;
+      onHoverChangeRef.current?.(null);
+    };
+  }, [colorPickerVisible, onHoverChangeRef]);
+  if (onHoverChange == null || colorPickerVisible) return {};
   return {
     onPointerEnter: () => {
       hovered.current = true;
@@ -164,7 +169,7 @@ const Entry = ({
   ...rest
 }: EntryProps): ReactElement => {
   const { color, pickedColor, key, label, visible, start, end, faded = false } = entry;
-  const hover = useHover(key, onHoverChange);
+  const hover = useHover(key, onHoverChange, colorPickerVisible);
   return (
     <Flex.Box
       align="center"
