@@ -195,9 +195,8 @@ same when the caller gives it the key and a function that saves a new token, als
 the script only holds a stream. It rotates when 20% of the lifetime is left, by default.
 It uses the new token only after the save, so a failed save leaves the old token in use,
 and it tries again. Without that function, the next start would have only the old token,
-so the client logs a warning in place of the rotation. The Python client has this now,
-and the TypeScript and C++ clients get it next. Processes that share a key must not
-renew it: the first login with the new token locks out the others.
+so the client logs a warning in place of the rotation. Processes that share a key must
+not renew it: the first login with the new token locks out the others.
 
 **OIDC links.** `issuer` is the issuer URL of the provider, so a provider can get a new
 `name` in the settings and keep its links. `account` is the `sub` claim, the permanent
