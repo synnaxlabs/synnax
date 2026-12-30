@@ -14,6 +14,7 @@ import {
   type KeyboardEvent,
   type PropsWithChildren,
   type ReactElement,
+  type RefObject,
   type SyntheticEvent,
   useLayoutEffect,
   useRef,
@@ -50,10 +51,13 @@ type NameProps = Pick<
   "aria-label" | "aria-labelledby" | "aria-describedby"
 >;
 
-interface ModalProps extends PropsWithChildren, NameProps {
+interface ModalProps
+  extends PropsWithChildren, NameProps, Pick<DialogProps, "fullHeight"> {
   /** The id of the frame, so a click or focus in the modal counts as inside it. */
   owner: string;
   pending: boolean;
+  /** Holds the surface in the children. */
+  surfaceRef: RefObject<HTMLElement | null>;
   /** Called when the browser closes this dialog. */
   onClose: () => void;
   onKeyDown: (e: KeyboardEvent<HTMLDialogElement>) => void;
@@ -68,6 +72,8 @@ const Modal = ({
   children,
   owner,
   pending,
+  surfaceRef,
+  fullHeight,
   onClose,
   ...rest
 }: ModalProps): ReactElement => {
@@ -95,6 +101,7 @@ const Modal = ({
       notifyModalChange();
     };
   }, []);
+  useModalPlacement(surfaceRef, shown != null && !pending, fullHeight);
   // A pending dialog cannot take the focus, so it takes it once it draws.
   useLayoutEffect(() => {
     const dialog = ref.current;
@@ -191,14 +198,7 @@ export const Dialog = ({
   const surfaceRef = useRef<HTMLDivElement>(null);
   const portalTarget = Portal.useTarget();
   const dropdown = useDropdownFocus(!modal, trigger, close);
-  const placementRef = useModalPlacement(modal, pending, fullHeight);
-  const combinedRef = useCombinedRefs(
-    propsRef,
-    ref,
-    surfaceRef,
-    dropdown.ref,
-    placementRef,
-  );
+  const combinedRef = useCombinedRefs(propsRef, ref, surfaceRef, dropdown.ref);
   const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
     onKeyDown?.(e);
     dropdown.onKeyDown(e);
@@ -262,6 +262,8 @@ export const Dialog = ({
       onKeyDown={handleModalKeyDown}
       owner={id}
       pending={pending}
+      surfaceRef={surfaceRef}
+      fullHeight={fullHeight}
       {...name}
     >
       {dialog}
