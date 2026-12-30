@@ -15,6 +15,7 @@ import {
 } from "@synnaxlabs/client/testutil";
 import { CSS } from "@synnaxlabs/lyra/css";
 import { Haul } from "@synnaxlabs/lyra/haul";
+import type { Status } from "@synnaxlabs/lyra/status";
 import { dropHighlight } from "@synnaxlabs/lyra/styletest";
 import { fireDragEvent } from "@synnaxlabs/lyra/testutil";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
@@ -48,6 +49,9 @@ import { createPanelWrapper } from "@/platform/panel/testutil";
 import { findModalButton } from "@/platform/tree/testutil";
 import { Session } from "@/session";
 import {
+  awaitTextEditingElement,
+  CaptureStatuses,
+  commitTextEdit,
   countEditableText,
   getIconButton,
   HaulProvider,
@@ -123,10 +127,17 @@ const createViewer = async () =>
 
 const TOOLTIP_DELAY = TimeSpan.milliseconds(10);
 
+interface StripOptions {
+  /** The width of the box that holds the strip, in pixels. */
+  width?: number;
+  /** Rendered beside the strip. */
+  extra?: ReactElement;
+}
+
 const renderStrip = async (
   panels: panel.Panel[],
   projectKey: project.Key,
-  width?: number,
+  { width, extra }: StripOptions = {},
 ): Promise<{ store: TestStore; row: panel.Panel[] }> => {
   const { wrapper, store } = await createPanelWrapper({
     client,
@@ -150,6 +161,7 @@ const renderStrip = async (
           <Panel.Selector />
         </div>
         <Modals.Stack />
+        {extra}
       </Tooltip.Config>,
       { wrapper },
     );
@@ -163,6 +175,10 @@ const renderStrip = async (
     .filter((pan) => pan != null);
   expect(row).toHaveLength(panels.length);
   return { store, row };
+};
+
+const hover = (text: HTMLElement): void => {
+  fireEvent.pointerOver(text, { pointerType: "mouse" });
 };
 
 const deletePanel = async (pan: panel.Panel): Promise<void> => {
@@ -585,7 +601,7 @@ describe("Panel.Selector", () => {
         project: proj.key,
         root: { variant: "leaf", tabs: [createTab()] },
       });
-      await renderStrip([pan], proj.key, width);
+      await renderStrip([pan], proj.key, { width });
       return { tab: screen.getByRole("tab"), text: screen.getByText(name) };
     };
 
@@ -614,10 +630,6 @@ describe("Panel.Selector", () => {
         0,
       );
     });
-
-    const hover = (text: HTMLElement): void => {
-      fireEvent.pointerOver(text, { pointerType: "mouse" });
-    };
 
     it.each([
       ["short", SHORT_NAME],
@@ -667,6 +679,52 @@ describe("Panel.Selector", () => {
     });
   });
 
+  describe("rename", () => {
+    it.each([
+      ["click", () => fireEvent.pointerDown(document.body)],
+      ["key", () => fireEvent.keyDown(document.body, { key: "a" })],
+    ])(
+      "should show why the Core refuses a taken name until a %s",
+      async (_, dismiss) => {
+        const proj = await client.projects.create({ name: uniqueName("project") });
+        const target = await createProjectPanel(proj.key, { name: "target" });
+        const other = await createProjectPanel(proj.key, { name: "other" });
+        let statuses: Status.NotificationSpec[] = [];
+        await renderStrip([target, other], proj.key, {
+          extra: <CaptureStatuses onStatuses={(s) => (statuses = s)} />,
+        });
+        fireEvent.contextMenu(screen.getByText(target.name));
+        fireEvent.click(await screen.findByText("Rename"));
+        const field = await awaitTextEditingElement();
+        await act(async () => commitTextEdit(field, other.name));
+        const reason = `A panel named ${other.name} already exists`;
+        expect((await screen.findByRole("alert")).textContent).toBe(reason);
+        expect(pillNames().sort()).toEqual([other.name, target.name].sort());
+        expect((await client.panels.retrieve(target.key)).name).toBe(target.name);
+        expect(statuses).toEqual([]);
+        dismiss();
+        await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+      },
+    );
+
+    it("should keep the tooltip of a draft away from the reason", async () => {
+      const proj = await client.projects.create({ name: uniqueName("project") });
+      const owner = (await client.users.current.retrieve()).key;
+      const draft = await createProjectPanel(proj.key, { name: "draft", owner });
+      const other = await createProjectPanel(proj.key, { name: "other", owner });
+      await renderStrip([draft, other], proj.key, { width: 140 });
+      hover(screen.getByText(draft.name));
+      expect(await screen.findByRole("tooltip")).toBeTruthy();
+      fireEvent.contextMenu(screen.getByText(draft.name));
+      fireEvent.click(await screen.findByText("Rename"));
+      const field = await awaitTextEditingElement();
+      await act(async () => commitTextEdit(field, other.name));
+      const alert = await screen.findByRole("alert");
+      const tips = [...document.querySelectorAll(".lyra-tooltip")];
+      expect(tips).toEqual([alert.closest(".lyra-tooltip")]);
+    });
+  });
+
   // Deleting the selected panel hands the window to the panel beside it in the
   // strip, the way closing a browser tab does.
   describe("delete", () => {
@@ -688,6 +746,44 @@ describe("Panel.Selector", () => {
       });
       expect(Session.Panel.selectSelected(store.getState())).toEqual(pan.key);
     };
+
+    it("should say that the components in the panel stay", async () => {
+      const { row } = await createStrip();
+      fireEvent.contextMenu(screen.getByText(row[0].name));
+      fireEvent.click(await screen.findByText("Delete"));
+      expect(
+        await screen.findByText(/only the layout, not the components in it/),
+      ).toBeTruthy();
+    });
+
+    const createDraft = async (tab: panel.Tab): Promise<panel.Panel> => {
+      const { key } = await client.projects.create({ name: uniqueName("project") });
+      const owner = (await client.users.current.retrieve()).key;
+      const draft = await createProjectPanel(key, { name: "draft", owner, tab });
+      await renderStrip([draft], key);
+      fireEvent.contextMenu(screen.getByText(draft.name));
+      fireEvent.click(await screen.findByText("Delete"));
+      return draft;
+    };
+
+    it("should delete a draft of only view tabs with no prompt", async () => {
+      const draft = await createDraft(createTab());
+      await waitFor(() => expect(screen.queryByText(draft.name)).toBeNull());
+      await waitFor(async () =>
+        expect(await client.panels.retrieve({ key: [draft.key] })).toHaveLength(0),
+      );
+    });
+
+    it("should ask before it deletes a draft that holds a resource", async () => {
+      const draft = await createDraft({
+        variant: "resource",
+        key: uuid.create(),
+        resource: { type: "lineplot", key: uuid.create() },
+      });
+      expect(
+        await screen.findByText(`Are you sure you want to delete ${draft.name}?`),
+      ).toBeTruthy();
+    });
 
     // Each test visits the far end of the strip first, so the neighbor and the
     // most recently used panel are different panels.
@@ -767,6 +863,28 @@ describe("Panel.Selector", () => {
         expect(store.getState().panels.windows.other.selected).toEqual(row[1].key),
       );
       expect(store.getState().panels.windows.other.panels[row[0].key]).toBeUndefined();
+    });
+
+    it("should say why the Core refuses to move a panel to a taken name", async () => {
+      const from = await client.projects.create({ name: uniqueName("project") });
+      const to = await client.projects.create({ name: uniqueName("destination") });
+      const pan = await createProjectPanel(from.key);
+      await client.panels.create({ name: pan.name, project: to.key });
+      let statuses: Status.NotificationSpec[] = [];
+      await renderStrip([pan], from.key, {
+        extra: <CaptureStatuses onStatuses={(s) => (statuses = s)} />,
+      });
+      await pickProject(pan, to);
+      await waitFor(() =>
+        expect(statuses).toEqual([
+          expect.objectContaining({
+            message: "Failed to move to project",
+            description: `A panel named ${pan.name} already exists`,
+          }),
+        ]),
+      );
+      expect(pillNames()).toEqual([pan.name]);
+      expect((await client.panels.retrieve(pan.key)).project).toBe(from.key);
     });
 
     it("should keep a panel on the strip and selected when its move fails", async () => {

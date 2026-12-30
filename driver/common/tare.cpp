@@ -14,6 +14,7 @@
 #include <utility>
 
 #include "absl/log/log.h"
+#include "openssl/evp.h"
 
 #include "client/cpp/synnax.h"
 #include "freighter/cpp/freighter.h"
@@ -24,7 +25,6 @@
 
 #include "driver/common/tare.h"
 #include "driver/errors/errors.h"
-#include "openssl/evp.h"
 
 namespace driver::common {
 namespace {

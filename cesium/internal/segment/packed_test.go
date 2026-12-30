@@ -343,6 +343,7 @@ var _ = Describe("Packed", func() {
 				},
 				Entry("of 16 bytes", telem.UUIDT),
 				Entry("of variable density", telem.StringT),
+				Entry("of video, which is compressed already", telem.VideoT),
 			)
 
 			DescribeTable("Packable should take a type of 1, 2, 4, or 8 bytes",
