@@ -11,7 +11,6 @@ package http
 
 import (
 	"context"
-	"errors"
 	nethttp "net/http"
 	"time"
 
