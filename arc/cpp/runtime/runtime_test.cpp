@@ -1352,4 +1352,104 @@ TEST_P(RuntimeOutputQueueTest, SendsEachOutputOfALargeFrame) {
 }
 
 INSTANTIATE_TEST_SUITE_P(Stored, RuntimeOutputQueueTest, testing::Bool());
+
+/// @brief a node that copies each new value of channel 1 to channel 3, and ends the
+/// program at the value 3: with the loop budget of mod when it has one, else with
+/// ended.
+struct EndNode final : public node::Node {
+    std::shared_ptr<stl::channels::State> channels;
+    std::shared_ptr<wasm::Module> mod;
+    std::atomic<bool> &ended;
+    double last = 0;
+
+    EndNode(
+        std::shared_ptr<stl::channels::State> channels,
+        std::shared_ptr<wasm::Module> mod,
+        std::atomic<bool> &ended
+    ):
+        channels(std::move(channels)), mod(std::move(mod)), ended(ended) {}
+
+    x::errors::Error next(node::Context &ctx) override {
+        ctx.mark_self_changed();
+        const auto *newest = this->channels->newest(1);
+        if (newest == nullptr || newest->at<double>(-1) == this->last)
+            return x::errors::NIL;
+        this->last = newest->at<double>(-1);
+        this->channels->write_value(
+            3,
+            x::mem::make_local_shared<x::telem::Series>(this->last)
+        );
+        if (this->last != 3) return x::errors::NIL;
+        if (this->mod != nullptr) {
+            auto [spin, err] = this->mod->func("spin");
+            if (err) return err;
+            std::vector<wasm::Module::Function::Result> results;
+            std::ignore = spin.call({}, results);
+        }
+        this->ended = true;
+        return x::errors::NIL;
+    }
+
+    [[nodiscard]] bool is_output_truthy(size_t) const override { return false; }
+};
+
+/// @brief runs an EndNode on a frame with the values 1 to 5 of channel 1, each as its
+/// own series, and sets sent to the values that the runtime sends.
+void end_in_frame(const bool by_budget, std::vector<double> &sent) {
+    auto prog = arc::ir::testutil::Builder().node("end").strata({{"end"}}).build();
+    const auto state = ASSERT_NIL_P(state::State::open(prog));
+    const auto channels = channel_state_of(
+        {{.key = 1, .data_type = x::telem::FLOAT64_T, .is_virtual = true},
+         {.key = 3, .data_type = x::telem::FLOAT64_T, .is_virtual = true}}
+    );
+    const auto mod = by_budget ? testutil::spin_module() : testutil::empty_module();
+    std::atomic<bool> ended = false;
+    std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
+    node_impls["end"] = std::make_unique<EndNode>(
+        channels,
+        by_budget ? mod : nullptr,
+        ended
+    );
+    auto cfg = runtime_config();
+    if (!by_budget) cfg.exited = [&ended] { return ended.load(); };
+    Runtime runtime(
+        cfg,
+        mod,
+        state,
+        channels,
+        std::make_unique<scheduler::Scheduler>(prog, node_impls),
+        std::make_unique<testutil::MockLoop>(),
+        make_time_module(),
+        std::vector<arc::types::ChannelKey>{1},
+        std::vector<arc::types::ChannelKey>{3}
+    );
+    ASSERT_TRUE(runtime.start());
+    x::defer::defer stop([&] { runtime.stop(); });
+    x::telem::Frame frame(5);
+    for (const auto v: {1.0, 2.0, 3.0, 4.0, 5.0})
+        frame.emplace(1, x::telem::Series(v));
+    ASSERT_NIL(runtime.write(std::move(frame)));
+    ASSERT_EVENTUALLY_TRUE(ended.load());
+    ASSERT_TRUE(runtime.stop());
+    Output out;
+    while (runtime.read(out))
+        for (const auto v: out.frame.series->at(0).values<double>())
+            sent.push_back(v);
+}
+
+/// @brief it should send the outputs up to an exit in the middle of a frame, and read
+/// no later series.
+TEST(RuntimeSeriesTest, ExitEndsAFrame) {
+    std::vector<double> sent;
+    end_in_frame(false, sent);
+    EXPECT_EQ(sent, std::vector<double>({1, 2, 3}));
+}
+
+/// @brief it should send the outputs before a cycle that uses the whole loop budget in
+/// the middle of a frame, and read no later series.
+TEST(RuntimeSeriesTest, LoopBudgetEndsAFrame) {
+    std::vector<double> sent;
+    end_in_frame(true, sent);
+    EXPECT_EQ(sent, std::vector<double>({1, 2}));
+}
 }
