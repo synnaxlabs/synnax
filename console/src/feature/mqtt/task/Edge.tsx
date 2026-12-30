@@ -22,20 +22,14 @@ import { Access, Channel, Synnax } from "@synnaxlabs/pluto";
 import { deep } from "@synnaxlabs/x";
 
 import { Broker } from "@/feature/mqtt/broker";
-import {
-  fromSparkplugDataType,
-  sparkplugPropertiesKey,
-} from "@/feature/mqtt/task/sparkplug";
 import { SparkplugNodeFields } from "@/feature/mqtt/task/SparkplugTagFields";
 import { SparkplugTypeField } from "@/feature/mqtt/task/SparkplugTypeField";
-import { retrieveStored, saveStored } from "@/feature/mqtt/task/stored";
 import {
   deployEdgeConfigZ,
   EDGE_SCHEMAS,
   type EdgeSchemas,
   type EdgeTag,
 } from "@/feature/mqtt/task/types";
-import { wrapForm } from "@/feature/mqtt/task/wrapForm";
 import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
@@ -55,6 +49,7 @@ const Properties = () => (
         inputProps={AUTHORITY_INPUT_PROPS}
       />
     </Flex.Box>
+    <Task.FolderField />
   </>
 );
 
@@ -74,6 +69,16 @@ const TagListItem = (props: Task.ChannelListItemProps) => {
   const path = root.config.tags[itemKey];
   const tag = PForm.useFieldValue(path);
   const { command } = tag;
+  const { set } = PForm.useContext();
+  const commandName = deriveCommandChannelName(tag);
+  const commandPath = deep.variant(path.command, "type", "channel").channel;
+  const handleCommandPick = (key: channel.Key) =>
+    set(
+      path.command,
+      key === 0
+        ? { type: "create", name: commandName }
+        : { type: "channel", channel: key },
+    );
   const client = Synnax.use();
   const handleError = Status.useErrorHandler();
 
@@ -121,17 +126,25 @@ const TagListItem = (props: Task.ChannelListItemProps) => {
             No command channel
           </Text.Text>
         ) : (
-          <Task.ChannelName
-            channel={command.type === "channel" ? command.channel : 0}
-            namePath={
-              command.type === "create"
-                ? deep.variant(path.command, "type", "create").name
-                : undefined
-            }
-            defaultName={deriveCommandChannelName(tag)}
-            skipped={tag.disabled}
-            id={Task.getChannelNameID(itemKey, "cmd")}
-          />
+          <>
+            <Task.ChannelName
+              channel={command.type === "channel" ? command.channel : 0}
+              path={commandPath}
+              namePath={
+                command.type === "create"
+                  ? deep.variant(path.command, "type", "create").name
+                  : undefined
+              }
+              skipped={tag.disabled}
+              id={Task.getChannelNameID(itemKey, "cmd")}
+            />
+            <Task.ChannelSelectButton
+              path={commandPath}
+              fieldPath={path.command}
+              onPick={handleCommandPick}
+              aria-label="Command channel"
+            />
+          </>
         )}
         <Task.EnabledCheckbox path={path.disabled} />
       </Flex.Box>
@@ -221,39 +234,10 @@ const Content = () => (
     createChannel={createTag}
     listItem={listItem}
     contextMenuItems={contextMenuItems}
-    resolve={null}
   />
 );
 
-const Form = wrapForm(Content);
-
-const onConfigure: Task.OnConfigure<EdgeSchemas["config"]> = async (client, config) => {
-  if (config.device == null) throw new Error("Select a broker for the task");
-  const dev = await retrieveStored(client, config.device);
-  const before = deep.copy(dev.properties);
-  const { group, edgeNode } = config;
-  try {
-    for (const tag of config.tags) {
-      const { command } = tag;
-      if (tag.disabled || command.type === "none") continue;
-      const key = await Task.configureCommandChannel(client, dev.properties.edge, {
-        propertiesKey: sparkplugPropertiesKey({
-          group,
-          edgeNode,
-          device: "",
-          tag: tag.name,
-        }),
-        channel: command.type === "channel" ? command.channel : 0,
-        name: command.type === "create" ? command.name : deriveCommandChannelName(tag),
-        dataType: fromSparkplugDataType(tag.tagType),
-      });
-      tag.command = { type: "channel", channel: key };
-    }
-  } finally {
-    await saveStored(client, dev, before);
-  }
-  return [config, dev.rack];
-};
+const Form = Broker.wrapTaskForm(Content);
 
 export const Edge = Task.wrapForm({
   Properties,
@@ -261,5 +245,4 @@ export const Edge = Task.wrapForm({
   schemas: EDGE_SCHEMAS,
   deployConfigZ: deployEdgeConfigZ,
   type: "mqtt_sparkplug_edge",
-  onConfigure,
 });

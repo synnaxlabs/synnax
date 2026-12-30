@@ -29,8 +29,17 @@ import (
 )
 
 type ServiceConfig struct {
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
-	DB      *gorp.DB
+	// DB is the database that stores the policies.
+	//
+	// [REQUIRED]
+	DB *gorp.DB
+	// Signals publishes changes to the policies.
+	//
+	// [OPTIONAL]
 	Signals *signals.Provider
 	// Role holds the roles that policies belong to. Writers that do not allow internal
 	// writes read it to refuse changes to the policies of built-in roles.
@@ -113,6 +122,7 @@ func (s *Service) NewWriter(tx gorp.Tx, allowInternal bool) Writer {
 		allowInternal: allowInternal,
 		table:         s.table,
 		named:         s.indexes.named(s.table),
+		handled:       s.indexes.handled(s.table),
 		roles:         s.cfg.Role,
 		dispatcher:    s.state.Dispatcher(),
 	}
@@ -125,6 +135,13 @@ func (s *Service) NumberDuplicateNames(
 	tx gorp.Tx,
 ) ([]group.Rename, error) {
 	return s.indexes.named(s.table).NumberDuplicates(ctx, tx)
+}
+
+// FillHandles gives each stored policy with no handle one from its name. A built-in
+// policy chooses first.
+func (s *Service) FillHandles(ctx context.Context, tx gorp.Tx) error {
+	return s.indexes.handled(s.table).
+		Fill(ctx, tx, func(p *Policy) bool { return p.Internal })
 }
 
 // Actions returns the action batches that Writer attaches to its transactions.

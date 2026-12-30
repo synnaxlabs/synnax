@@ -36,14 +36,16 @@ func detach(ic icd.ICD, wm *icd.WriteMessage) bool {
 	for key := range parametersOf(msg) {
 		fields.Add(key)
 	}
-	bound := lo.Filter(wm.Bindings, func(b icd.WriteBinding, _ int) bool {
+	held := func(b icd.WriteBinding, _ int) bool {
 		f := b.Base().Field
 		return f == uuid.Nil() || fields.Contains(f)
-	})
-	if len(bound) == len(wm.Bindings) {
+	}
+	bound := lo.Filter(wm.Bindings, held)
+	disabled := lo.Filter(wm.DisabledBindings, held)
+	if len(bound) == len(wm.Bindings) && len(disabled) == len(wm.DisabledBindings) {
 		return false
 	}
-	wm.Bindings = bound
+	wm.Bindings, wm.DisabledBindings = bound, disabled
 	return true
 }
 

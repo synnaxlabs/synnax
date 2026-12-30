@@ -20,10 +20,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
-	"github.com/synnaxlabs/synnax/pkg/service/cleanup"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/retention"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
@@ -65,7 +65,7 @@ type env struct {
 	db       *gorp.DB
 	groups   *group.Service
 	channels *channel.Service
-	rules    *cleanup.Service
+	rules    *retention.Service
 	svc      *tree.Service
 }
 
@@ -96,11 +96,11 @@ func openEnv(ctx context.Context, cfgs ...channel.ServiceConfig) env {
 		},
 	}))
 	e.channels = openChannels(ctx, node, e.db, e.groups, cfgs...)
-	e.rules = MustOpen(cleanup.OpenService(ctx, cleanup.ServiceConfig{DB: e.db}))
+	e.rules = MustOpen(retention.OpenService(ctx, retention.ServiceConfig{DB: e.db}))
 	e.svc = MustSucceed(tree.OpenService(ctx, tree.ServiceConfig{
 		Channel:     e.channels,
 		Group:       e.groups,
-		Cleanup:     e.rules,
+		Retention:   e.rules,
 		RecordOf:    recordOf,
 		DB:          e.db,
 		TextHolders: map[resource.Type]tree.TextHolder{},

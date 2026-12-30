@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { group, type resource, type Synnax } from "@synnaxlabs/client";
-import type { record } from "@synnaxlabs/x";
+import { record } from "@synnaxlabs/x";
 import type { FC } from "react";
 
 import { Tree } from "@/platform/tree";
@@ -19,6 +19,13 @@ const SCOPES = new Set<resource.Type>(
 
 /** Returns whether a tree holds groups. A tree root names its scope by type. */
 export const isScope = (type: resource.Type): boolean => SCOPES.has(type);
+
+/** Returns whether a group of the scope can hold a record of the type. */
+export const canHold = (scope: resource.Type, type: resource.Type): boolean =>
+  type === "group" ||
+  record
+    .entries(group.MEMBER_RULES)
+    .some(([member, rule]) => member === type && rule.scope === scope);
 
 export interface CreateItemsProps {
   /** The group that the new record sits in. */

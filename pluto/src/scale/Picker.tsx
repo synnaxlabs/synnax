@@ -9,7 +9,6 @@
 
 import { scale } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import type { ReactElement } from "react";
 
@@ -25,7 +24,7 @@ export interface PickerProps {
   /** Creates a scale with the search text as its name, which can be empty. */
   onCreate: (name: string) => void;
   /** The unit of the input that the scale is for, or empty when nobody knows it. */
-  inputUnit?: string;
+  rawUnit?: string;
   /** Shows the scale without letting the user change it. */
   preview?: boolean;
 }
@@ -35,13 +34,12 @@ export const Picker = ({
   value,
   onChange,
   onCreate,
-  inputUnit,
+  rawUnit,
   preview,
 }: PickerProps): ReactElement => {
   const canCreate = Access.useCreateGranted(scale.TYPE_RESOURCE_ID);
   const footer = (
     <>
-      <Menu.Divider />
       {canCreate && (
         // The fields of the new scale show under the picker, so the options close.
         <Select.CreateItem<scale.Key, scale.Scale>
@@ -64,7 +62,7 @@ export const Picker = ({
       }
       allowNone
       footer={footer}
-      inputUnit={inputUnit}
+      rawUnit={rawUnit}
       triggerProps={{ placeholder: "No scale", "aria-label": "Library scale" }}
       preview={preview}
       grow

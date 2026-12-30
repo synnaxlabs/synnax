@@ -118,7 +118,16 @@ Scaled struct {
     @go marshal
 }
 
-BaseAIChannel struct extends v3.BaseAIChannel, Scaled {
+ScaledInput struct extends Scaled {
+    raw scale.RawReadings? {
+        @doc value "says where the task saves the readings, if it does."
+    }
+
+    @doc value  "holds the scale of an input and where its readings are saved."
+    @go marshal
+}
+
+BaseAIChannel struct extends v3.BaseAIChannel, ScaledInput {
     port   uint16 = 0 {
         @doc value "is the physical port the channel reads from."
     }
@@ -381,7 +390,7 @@ ZIndexPhase = v2.ZIndexPhase
 
 ZIndex = v2.ZIndex
 
-BaseCIChannel struct extends v3.BaseCIChannel, Scaled {
+BaseCIChannel struct extends v3.BaseCIChannel, ScaledInput {
     port   uint16 = 0 {
         @doc value "is the physical counter the channel uses."
     }

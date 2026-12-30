@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { project, Synnax } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createTestClient, TEST_CREDENTIALS } from "@synnaxlabs/client/testutil";
 import { Drift } from "@synnaxlabs/drift";
 import { Project } from "@synnaxlabs/pluto";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -54,11 +54,13 @@ await Settings.TABS.settings.Content.preload();
 const client: Synnax = createTestClient();
 
 const PROJECT_KEY = "f5d0a5c8-5a1e-4b1f-9c0e-0b0c1d2e3f40";
-const [CORE_KEY] = Object.keys(Session.Core.ZERO_SLICE_STATE.cores);
+const [[CORE_KEY, LOCAL]] = Object.entries(Session.Core.ZERO_SLICE_STATE.cores);
 
 const withWorkspace = (projectKey: string = PROJECT_KEY): ConsolePreloadedState => ({
   [Session.Core.SLICE_NAME]: {
     ...Session.Core.ZERO_SLICE_STATE,
+    // On the web, a Core with no login shows the login form in place of the workspace.
+    cores: { [CORE_KEY]: { ...LOCAL, password: TEST_CREDENTIALS.password } },
     selected: CORE_KEY,
   },
   [Session.Project.SLICE_NAME]: {

@@ -9,7 +9,9 @@
 
 import { type label, ranger } from "@synnaxlabs/client";
 import {
+  createProxiedTestClient,
   createTestClient,
+  FAST_RETRY,
   holdResponses,
   rejectRequests,
   spyOnSend,
@@ -816,6 +818,62 @@ describe("useList", () => {
     await waitFor(() => expect(result.current.variant).toEqual("error"));
   });
 
+  it.each([
+    ["success", "an unread list", { answered: false, settledTerm: undefined }, ""],
+    ["loading", "a first search", { answered: false, settledTerm: undefined }, "a"],
+    ["loading", "a new term", { answered: true, settledTerm: "a" }, "b"],
+    ["loading", "a term that is cleared", { answered: true, settledTerm: "a" }, ""],
+    ["success", "an answered term", { answered: true, settledTerm: "a" }, "a"],
+    ["error", "a failed term", { answered: false, settledTerm: "a" }, "a"],
+    [
+      "loading",
+      "a new term after a failure",
+      { answered: false, settledTerm: "a" },
+      "b",
+    ],
+  ])("should give %s for %s", (variant, _, list, term) => {
+    expect(Flux.searchVariant(list, term)).toBe(variant);
+  });
+
+  it("should name the search term that last ended, in an answer or a failure", async () => {
+    const [failing, name] = [randomWord(), randomWord()];
+    const match = await create(name);
+    const local = createTestClient();
+    const { result } = renderHook(
+      () => Flux.useList(ranges, { name: "ranges", query: byName() }),
+      { wrapper: createSynnaxWrapper({ client: local }) },
+    );
+    expect(result.current.settledTerm).toBeUndefined();
+    rejectRequests(
+      local,
+      (target, req) =>
+        target === "/range/retrieve" &&
+        ranger.retrieveRequestZ.parse(req).searchTerm === failing,
+      new Error("boom"),
+    );
+    act(() => result.current.search(failing));
+    await waitFor(() => expect(result.current.settledTerm).toEqual(failing));
+    expect(result.current.answered).toBe(false);
+    // The old failure stays the last read through the debounce of the next search.
+    act(() => result.current.search(name));
+    expect(result.current.variant).toEqual("error");
+    expect(result.current.settledTerm).toEqual(failing);
+    await waitFor(() => expect(result.current.settledTerm).toEqual(name));
+    expect(result.current.answered).toBe(true);
+    expect(result.current.data).toEqual([match.key]);
+  });
+
+  it("should end each search at once with no Core", async () => {
+    const { result } = renderHook(
+      () =>
+        Flux.useList(ranges, { name: "ranges", query: byName(), searchDebounce: 0 }),
+      { wrapper: createSynnaxWrapper({ client: null }) },
+    );
+    act(() => result.current.search("a"));
+    await waitFor(() => expect(result.current.settledTerm).toEqual("a"));
+    expect(result.current.answered).toBe(false);
+  });
+
   it("should read the first page again on more after it fails", async () => {
     const a = await create("a");
     const local = createTestClient();
@@ -838,6 +896,24 @@ describe("useList", () => {
       expect(result.current.variant).toEqual("success");
       expect(result.current.data).toEqual([a.key]);
     });
+  });
+
+  it("should answer once the Core comes back after the first page fails", async () => {
+    const a = await create("a");
+    const { proxy, client: local } = await createProxiedTestClient({
+      retry: FAST_RETRY,
+    });
+    await local.connect();
+    await proxy.sever();
+    const { result } = renderHook(
+      () => Flux.useList(ranges, { name: "ranges", query: byName(), eager: true }),
+      { wrapper: createSynnaxWrapper({ client: local }) },
+    );
+    await waitFor(() => expect(result.current.variant).toEqual("error"));
+    expect(result.current.answered).toBe(false);
+    await proxy.restore();
+    await waitFor(() => expect(result.current.answered).toBe(true));
+    expect(result.current.data).toEqual([a.key]);
   });
 
   it("should read nothing on more while a read runs", async () => {

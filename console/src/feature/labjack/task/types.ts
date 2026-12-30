@@ -81,7 +81,7 @@ const validateNegativeChannel = ({
 
 const deployReadChannelZ = z.discriminatedUnion("type", [
   labjack.analogReadChannelZ
-    .extend({ range: z.number().positive().default(10), port: deployAIPortZ })
+    .extend({ port: deployAIPortZ })
     .check(validateNegativeChannel),
   labjack.digitalReadChannelZ.extend({ port: deployDigitalPortZ }),
   labjack.thermocoupleReadChannelZ
@@ -99,7 +99,7 @@ export const deployReadConfigZ = labjack.readConfigZ
     device: deviceKeyZ,
     channels: z
       .array(deployReadChannelZ)
-      .check(Task.validateReadChannels)
+      .check(Task.validateReadChannels(({ port }) => port))
       .check(Task.validateEnabledChannel),
     sampleRate: z.number().positive().max(50000),
     streamRate: z.number().positive().max(50000),
@@ -127,7 +127,7 @@ export const deployWriteConfigZ = labjack.writeConfigZ.extend({
   device: deviceKeyZ,
   channels: z
     .array(deployWriteChannelZ)
-    .check(Task.validateWriteChannels)
+    .check(Task.validateWriteChannels(({ port }) => port))
     .check(Task.validateEnabledChannel),
   stateRate: z.number().positive().max(50000),
 });

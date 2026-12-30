@@ -609,3 +609,6 @@ type CommandedAOChannel = versions.CommandedAOChannel
 
 // Scaled holds the scale of a port.
 type Scaled = versions.Scaled
+
+// ScaledInput holds the scale of an input and where its readings are saved.
+type ScaledInput = versions.ScaledInput

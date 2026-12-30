@@ -12,11 +12,16 @@
 package v5
 
 import (
+	"strconv"
+
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v2"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -53,6 +58,46 @@ func (s StatusDetails) Validate() error {
 // task-specific data.
 type Status = status.Status[StatusDetails]
 
+// Tare is an offset that a task subtracts from each value of a channel, so that the
+// value at one time reads zero.
+type Tare struct {
+	// Channel is the channel whose values the offset is subtracted from.
+	Channel channel.Key `json:"channel" msgpack:"channel"`
+	// Offset is what the task subtracts from each value, in its unit.
+	Offset float64 `json:"offset" msgpack:"offset"`
+	// Input is the hash of all that makes the value of the channel before the tare: the
+	// settings of its input and its scale. A task drops a tare whose input changed.
+	Input string `json:"input" msgpack:"input"`
+	// Time is when the tare was taken.
+	Time telem.TimeStamp `json:"time" msgpack:"time"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (t Tare) Validate() error {
+	v := validate.New()
+	v.Finite("offset", t.Offset)
+	return v.Error()
+}
+
+// ChannelSlot is a place in the config of a task that holds the key of a channel.
+type ChannelSlot struct {
+	// Path is the path of the slot in the task, in the form of the path of a set
+	// action: a segment into a list names the key of the entry, or its position when
+	// the entry has no key, such as a message of an ICD. The path of a validation error
+	// always names the position.
+	Path []string `json:"path" msgpack:"path"`
+	// Name is the name of the channel that a deploy creates for the slot. A slot that
+	// the task skips has the name that it gets once it is enabled. Empty when the slot
+	// holds a channel, or when the name is not known yet.
+	Name string `json:"name" msgpack:"name"`
+	// DataType is the data type of the channel of the slot after the next deploy.
+	// Absent when the slot then has no channel.
+	DataType *telem.DataType `json:"data_type,omitzero" msgpack:"data_type,omitempty"`
+	// Accepts holds the data types that a channel of the slot may have.
+	Accepts []telem.DataType `json:"accepts" msgpack:"accepts"`
+}
+
 // Task is an executable unit of work in the Driver system. Tasks represent specific
 // hardware operations such as reading sensor data, writing control signals, or scanning
 // for devices.
@@ -74,12 +119,24 @@ type Task struct {
 	// ignored on writes from clients. Compare against a status's config_hash to detect
 	// drift.
 	ConfigHash string `json:"config_hash" msgpack:"config_hash"`
+	// Tares are the tares of the channels that the task writes, at most one for each.
+	// Only the tare commands of the task change them: a create stores none, and the
+	// Core refuses an action that sets them.
+	Tares []Tare `json:"tares" msgpack:"tares"`
 	// Internal is true if this is an internal system task.
 	Internal bool `json:"internal" msgpack:"internal"`
 	// Status is the current execution status of the task.
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
 	// Project is the project that holds the task. Absent when the task is global.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
+	// ChannelGroup is the group that takes the channels a deploy creates for the task.
+	// Without one, they go to the top of the channel tree. An exported task file does
+	// not carry it, and a task that creates no channels, such as an Arc or a scan task,
+	// does not read it.
+	ChannelGroup *group.Key `json:"channel_group,omitzero" msgpack:"channel_group,omitempty"`
+	// ChannelSlots are the places in the config that hold a channel, in deploy order.
+	// Only a retrieve that asks for them fills them.
+	ChannelSlots []ChannelSlot `json:"channel_slots,omitzero" msgpack:"channel_slots,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -90,6 +147,9 @@ func (t Task) Validate() error {
 		v.GreaterThanEq("rack", *t.Rack, 1)
 	}
 	v.NotEmptyString("name", t.Name)
+	for i := range t.Tares {
+		v.Exec(func() error { return validate.PathedError(t.Tares[i].Validate(), "tares", strconv.Itoa(i)) })
+	}
 	return v.Error()
 }
 

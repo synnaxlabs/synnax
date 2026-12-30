@@ -57,7 +57,7 @@ func ResolveReadConfig(
 	}
 	names := make(set.Set[string])
 	for i, e := range staged {
-		msg, read := icd.LiftMessage(
+		msg, read, _ := icd.LiftMessage(
 			lo.Map(e.Fields, toInline),
 			e.Index,
 			found,

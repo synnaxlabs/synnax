@@ -239,7 +239,7 @@ var _ = Describe("Binary Opcodes", func() {
 		It("Should error on float modulo", func() {
 			writer := wasm.NewWriter()
 			Expect(writer.WriteBinaryOpInferred("%", types.F32())).
-				To(MatchError(ContainSubstring("float modulo not yet implemented")))
+				To(MatchError(ContainSubstring("WASM has no float modulo")))
 		})
 	})
 

@@ -139,18 +139,32 @@ test("static week, hour view", async ({ bench }) => {
   await closeAll();
 });
 
+const createLive = (viewport: box.Box) => async (lines: number) => {
+  const plot = await mount(lines, { window: dynamicWindow(LIVE_SPAN) }, viewport);
+  plots.push(plot);
+  return async () => {
+    plot.core.advance(FRAME);
+    await yieldTask();
+    plot.frame();
+  };
+};
+
 // Each frame of a live plot draws 16 ms of new samples, which the stream lands before
 // it. The yield that lands them costs about 15 µs.
 test("live 10 minutes", async ({ bench }) => {
-  await compareLineCounts(bench, async (lines) => {
-    const plot = await mount(lines, { window: dynamicWindow(LIVE_SPAN) }, box.DECIMAL);
-    plots.push(plot);
-    return async () => {
-      plot.core.advance(FRAME);
-      await yieldTask();
-      plot.frame();
-    };
-  });
+  await compareLineCounts(bench, createLive(box.DECIMAL));
+  await closeAll();
+});
+
+// The newest sample is in the view, so the view follows it.
+test("live 10 minutes, newest minute view", async ({ bench }) => {
+  await compareLineCounts(bench, createLive(box.construct(0.9, 0, 0.1, 1)));
+  await closeAll();
+});
+
+// The newest sample is not in the view, so the view keeps its times.
+test("live 10 minutes, older minute view", async ({ bench }) => {
+  await compareLineCounts(bench, createLive(box.construct(0.5, 0, 0.1, 1)));
   await closeAll();
 });
 

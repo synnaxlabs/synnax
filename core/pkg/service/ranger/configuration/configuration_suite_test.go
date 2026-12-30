@@ -10,7 +10,6 @@
 package configuration_test
 
 import (
-	"context"
 	"testing"
 	"time"
 
@@ -49,7 +48,9 @@ var (
 	rangerSvc  *ranger.Service
 	projectSvc *project.Service
 	commitSvc  *commit.Service
+	gitSvc     *git.Service
 	secretSvc  *secret.Service
+	certSvc    *certificate.Service
 	remoteSvc  *remote.Service
 	svc        *configuration.Service
 )
@@ -68,33 +69,39 @@ var _ = BeforeEach(func(ctx SpecContext) {
 		DB:    db,
 		Clock: clock,
 	}))
-	secretSvc, remoteSvc = openRemote(ctx)
-	svc = MustSucceed(configuration.NewService(configuration.ServiceConfig{
-		Ranger:  rangerSvc,
-		Project: projectSvc,
-		Commit:  commitSvc,
-		Remote:  remoteSvc,
-		Clock:   clock,
+	gitSvc = MustOpen(git.OpenService(ctx, git.ServiceConfig{DB: db}))
+	secretSvc = secrettestutil.OpenService(ctx, db)
+	statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
+	certSvc = MustOpen(certificate.OpenService(ctx, certificate.ServiceConfig{
+		DB:      db,
+		Secret:  secretSvc,
+		Status:  statuses,
+		Rack:    secrettestutil.CoreRack,
+		HostKey: 1,
 	}))
+	remoteSvc = MustOpen(remote.OpenService(ctx, remote.ServiceConfig{
+		DB:          db,
+		Git:         gitSvc,
+		Status:      statuses,
+		Secret:      secretSvc,
+		Certificate: certSvc,
+		Rack:        secrettestutil.CoreRack,
+	}))
+	svc = open()
 })
 
-// openRemote opens the service of the Git remote, and the secrets that a remote names.
-func openRemote(ctx context.Context) (*secret.Service, *remote.Service) {
+// open opens the service under test, which waits long enough for a slow computer. cfgs
+// override its config.
+func open(cfgs ...configuration.ServiceConfig) *configuration.Service {
 	GinkgoHelper()
-	statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
-	secrets := secrettestutil.OpenService(ctx, db)
-	return secrets, MustOpen(remote.OpenService(ctx, remote.ServiceConfig{
-		DB:     db,
-		Git:    MustOpen(git.OpenService(ctx, git.ServiceConfig{DB: db})),
-		Status: statuses,
-		Secret: secrets,
-		Certificate: MustOpen(certificate.OpenService(ctx, certificate.ServiceConfig{
-			DB:      db,
-			Secret:  secrets,
-			Status:  statuses,
-			Rack:    secrettestutil.CoreRack,
-			HostKey: 1,
-		})),
-		Rack: secrettestutil.CoreRack,
-	}))
+	return MustSucceed(configuration.NewService(append([]configuration.ServiceConfig{{
+		DB:       db,
+		Ranger:   rangerSvc,
+		Project:  projectSvc,
+		Commit:   commitSvc,
+		Git:      gitSvc,
+		Remote:   remoteSvc,
+		MaxFetch: time.Minute,
+		Clock:    clock,
+	}}, cfgs...)...))
 }

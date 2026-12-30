@@ -272,7 +272,7 @@ describe("Scale.Settings", () => {
     await remote.scales.retrieve(s.key);
     await remote.scales.dispatch(
       s.key,
-      scale.set({ path: ["outputUnit"], value: "bar" }),
+      scale.set({ path: ["scaledUnit"], value: "bar" }),
     );
     expect(await screen.findByText("V → bar")).toBeTruthy();
   });

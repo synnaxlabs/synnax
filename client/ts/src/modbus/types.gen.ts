@@ -203,6 +203,8 @@ const holdingRegisterReadChannelZSchema = baseReadChannelZ
      * if any.
      */
     scale: zod.nullToUndefined(scale.keyZ),
+    /** raw says where the task saves the readings, if it does. */
+    raw: zod.nullToUndefined(scale.rawReadingsZ),
   });
 type HoldingRegisterReadChannelZSchema = typeof holdingRegisterReadChannelZSchema;
 export interface HoldingRegisterReadChannelZ extends HoldingRegisterReadChannelZSchema {}
@@ -224,6 +226,8 @@ const inputRegisterReadChannelZSchema = baseReadChannelZ
      * if any.
      */
     scale: zod.nullToUndefined(scale.keyZ),
+    /** raw says where the task saves the readings, if it does. */
+    raw: zod.nullToUndefined(scale.rawReadingsZ),
   });
 type InputRegisterReadChannelZSchema = typeof inputRegisterReadChannelZSchema;
 export interface InputRegisterReadChannelZ extends InputRegisterReadChannelZSchema {}

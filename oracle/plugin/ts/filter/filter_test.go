@@ -176,15 +176,17 @@ var _ = Describe("TS Filter Plugin", func() {
 					"  not?: WhereInput;\n};",
 				"const whereInputZ: z.ZodType<Where, WhereInput> = /* @__PURE__ */ "+
 					"filter.whereInputZ(\n  inputs,\n  () => whereInputZ,\n);",
-				"export const retrieveInputZ = <O extends z.core.$ZodShape>("+
-					"options: O) =>",
+				"export interface RetrieveInputZ<O extends z.core.$ZodShape> extends "+
+					"filter.FieldsInputZ<\n  TreeInputShape & Inputs & O,\n  "+
+					"keyof (TreeInputShape & Inputs)\n> {}",
+				"export const retrieveInputZ = <O extends z.core.$ZodShape>(\n"+
+					"  options: O,\n): RetrieveInputZ<O> =>",
 				"type InputsShape = typeof inputsShape;\ninterface Inputs extends "+
 					"InputsShape {}\nconst inputs: Inputs = inputsShape;",
 				"type TreeInputShape = ReturnType<typeof filter.treeInputShape<Where, "+
 					"WhereInput>>;",
-				".strictObject<TreeInputShape & Inputs & O>({",
-				`filter.split(input, ["and", "or", "not", "key", "name", "createdAt", `+
-					`"tags"]),`,
+				"{ ...filter.treeInputShape(whereInputZ), ...inputs, ...options },",
+				`["and", "or", "not", "key", "name", "createdAt", "tags"],`,
 			)
 		})
 
@@ -252,6 +254,44 @@ var _ = Describe("TS Filter Plugin", func() {
 					ToNotContain("OrderField")
 			},
 		)
+
+		It("Should order positions by an enum's members, then by text", func() {
+			resp := MustGenerate(`
+				import "schemas/x/filter"
+
+				@ts output "client/ts/src/thing"
+
+				Level enum {
+					low  = "low"
+					high = "high"
+				}
+				Thing struct {
+					key   uuid   { @key }
+					level Level  {
+						@index {
+							sorted high low
+							then name
+						}
+					}
+					name  string { @index sorted }
+				}
+				Where filter Thing {
+					key
+				}
+			`, "thing", loader, p)
+			ExpectContent(resp, "where.gen.ts").ToContain(
+				"    level: /* @__PURE__ */ filter.orderBy(\n" +
+					"      (record: Thing): Cursor => ({ key: record.key, level: " +
+					"record.level, name: record.name }),\n" +
+					"      (cursor: Cursor) => cursor.level,\n" +
+					"      compare.ranked([\"high\", \"low\"]),\n" +
+					"      {\n" +
+					"        field: \"name\",\n" +
+					"        value: (cursor: Cursor) => cursor.name,\n" +
+					"        compare: compare.text,\n" +
+					"      },\n    ),",
+			)
+		})
 
 		It(
 			"Should list a reference but not a field whose @ref sets only a direction",

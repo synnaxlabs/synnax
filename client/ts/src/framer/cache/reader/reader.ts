@@ -21,13 +21,13 @@ import {
 } from "@synnaxlabs/x";
 
 import type { channel } from "@/channel";
-import { isConnectionError, NotFoundError, UnexpectedError } from "@/errors";
+import { isConnectionError, UnexpectedError } from "@/errors";
 import type { ChannelRetriever } from "@/framer/adapter";
 import { block as cacheBlock } from "@/framer/cache/block";
 import { grid } from "@/framer/cache/grid";
 import { DEFAULT_BATCH_DEBOUNCE } from "@/framer/cache/reader/shared";
 import type { store as cacheStore } from "@/framer/cache/store";
-import type { Frame } from "@/framer/frame";
+import { type Frame, heldTime } from "@/framer/frame";
 
 /**
  * Reads a telemetry frame from the Core, reduced when a reduction is given. The frame
@@ -40,8 +40,7 @@ export interface Remote {
 export const DEFAULT_FETCH_TIMEOUT = TimeSpan.seconds(30);
 
 /**
- * @returns the answer of the call. A late answer never resumes the caller, so it
- * changes no block.
+ * @returns the answer of the call. A late answer never resumes the caller.
  * @throws {Unreachable} if the call, which name describes, outlasts the timeout.
  */
 export const withDeadline = async <T>(
@@ -54,21 +53,6 @@ export const withDeadline = async <T>(
     timeout,
     () => new Unreachable({ message: `${name} timed out after ${timeout.toString()}` }),
   );
-
-/**
- * Samples stamped this close to a fetch may commit after it answers, so a fetch never
- * marks them as covered.
- */
-export const COMMIT_MARGIN = TimeSpan.seconds(1);
-
-/**
- * The margin of a calculated channel. A later input can still add, drop, or change an
- * output for 1.5 s, and for 1.5 s more with each calculation that the channel reads
- * through. The margin is proven for three levels of calculations.
- */
-export const CALCULATION_COMMIT_MARGIN = COMMIT_MARGIN.add(
-  TimeSpan.milliseconds(3 * 1500),
-);
 
 // A request to fill a read's raw block up to at least end. A catch-up request trusts
 // the read up to the channel's newest sample, since the stream acked the channel before
@@ -298,14 +282,7 @@ export class Reader {
       `retrieve of channels ${channels.join(", ")}`,
     );
     if (this.closed) return refetch;
-    const known = new Set<channel.Key>();
-    payloads.forEach((p) => {
-      known.add(p.key);
-      store.setChannel(p);
-    });
-    channels.forEach((ch) => {
-      if (!known.has(ch)) throw new NotFoundError(`channel ${ch} not found`);
-    });
+    payloads.forEach((p) => store.setChannel(p));
     // rewritten holds the channels whose history changed over the read's blocks while
     // it ran, and null when every channel's did.
     const rewritten = new Set<channel.Key | null>();
@@ -411,16 +388,13 @@ const timeOf = (
   ch: channel.Key,
   s: Series,
 ): Series => {
-  try {
-    return frame.time(s);
-  } catch (e) {
-    if (!NotFoundError.matches(e)) throw errors.fromUnknown(e);
-    const name = store.nameOf(ch);
-    throw new UnexpectedError(
-      `channel ${name == null ? ch : `${name} (${ch})`} has samples on clock ` +
-        `${s.clock}, but the read brought no time for that clock`,
-    );
-  }
+  const time = heldTime(frame, s);
+  if (time != null) return time;
+  const name = store.nameOf(ch);
+  throw new UnexpectedError(
+    `channel ${name == null ? ch : `${name} (${ch})`} has samples on clock ` +
+      `${s.clock}, but the read brought no time for that clock`,
+  );
 };
 
 const NO_PART: cacheBlock.Part = { timestamps: [], series: [], newestEnd: null };

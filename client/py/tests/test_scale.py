@@ -27,10 +27,12 @@ def _create(client: sy.Synnax) -> scale.Scale:
     return client.scales.create(name=str(uuid4()), curve=sy.curve.linear())
 
 
-def _create_scaled_task(
-    client: sy.Synnax, task_targets: TaskTargets, key: scale.Key
+def _create_task(
+    client: sy.Synnax,
+    task_targets: TaskTargets,
+    channel: sy.labjack.AnalogReadChannel,
 ) -> sy.labjack.ReadTask:
-    """Creates a LabJack task that reads one input through the scale."""
+    """Creates a LabJack task that reads one input."""
     task = sy.labjack.ReadTask(
         name=f"Read {uuid4()}",
         device=client.labjack.devices.create(
@@ -40,14 +42,21 @@ def _create_scaled_task(
                 serial=random.randint(1, 2**32 - 1),
                 connection=sy.labjack.device.CONNECTION_USB,
                 model=sy.labjack.device.MODEL_T7,
-                ports=sy.labjack.device.T7Ports(),
             )
         ).key,
-        channels=[sy.labjack.AnalogReadChannel(port="AIN0", channel=1, scale=key)],
+        channels=[channel],
     )
     task_targets.attach(task.config)
     client.tasks.configure(task)
     return task
+
+
+def _create_scaled_task(
+    client: sy.Synnax, task_targets: TaskTargets, key: scale.Key
+) -> sy.labjack.ReadTask:
+    """Creates a LabJack task that reads one input through the scale."""
+    channel = sy.labjack.AnalogReadChannel(port="AIN0", channel=1, scale=key)
+    return _create_task(client, task_targets, channel)
 
 
 @pytest.mark.scale
@@ -60,8 +69,8 @@ class TestScaleClient:
         created = client.scales.create(
             name=f"PT-104 {uuid4()}",
             serial_number="88213",
-            input_unit="V",
-            output_unit="psi",
+            raw_unit="V",
+            scaled_unit="psi",
             curve=curve,
             calibrated=date(2026, 3, 3),
             due=date(2027, 3, 3),
@@ -70,7 +79,7 @@ class TestScaleClient:
         assert stored == created
         assert stored.curve == curve
         assert stored.serial_number == "88213"
-        assert (stored.input_unit, stored.output_unit) == ("V", "psi")
+        assert (stored.raw_unit, stored.scaled_unit) == ("V", "psi")
         assert stored.calibrated == _midnight_utc(2026, 3, 3)
         assert stored.due == _midnight_utc(2027, 3, 3)
 
@@ -222,3 +231,23 @@ class TestScaleClient:
     def test_delete_missing(self, client: sy.Synnax) -> None:
         """Should not fail on a key with no scale."""
         client.scales.delete(uuid4())
+
+
+@pytest.mark.scale
+class TestRawReadings:
+    """Tests for the raw readings of an input."""
+
+    def test_keep_raw_channel(
+        self, client: sy.Synnax, task_targets: TaskTargets
+    ) -> None:
+        """Should store the raw channel of an input, and refuse to delete it."""
+        channel = sy.labjack.AnalogReadChannel(
+            port="AIN0", channel=1, raw=sy.scale.RawReadings(channel=2)
+        )
+        task = _create_task(client, task_targets, channel)
+        stored = sy.labjack.ReadTask(internal=client.tasks.retrieve(key=task.key))
+        assert stored.config.channels == [channel]
+        assert channel.raw is not None
+        assert channel.raw.channel != channel.channel
+        with pytest.raises(sy.ValidationError, match="uses it"):
+            client.channels.delete([channel.raw.channel])

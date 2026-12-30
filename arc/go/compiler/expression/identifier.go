@@ -55,7 +55,8 @@ func compileIdentifier[ASTNode antlr.ParserRuleContext](
 	case symbol.KindConstant:
 		return compileFloatConstant(ctx, scope)
 	case symbol.KindFunction, symbol.KindBlock, symbol.KindSequence, symbol.KindStage,
-		symbol.KindLoop, symbol.KindModule, symbol.KindModuleAlias, symbol.KindAmbient:
+		symbol.KindLoop, symbol.KindModule, symbol.KindModuleAlias, symbol.KindAmbient,
+		symbol.KindStruct:
 	default:
 		panic("unknown symbol kind " + scope.Kind.String())
 	}
@@ -99,7 +100,7 @@ func compileChannelRead[ASTNode antlr.ParserRuleContext](
 	if ctx.Hint.Kind == types.KindChan {
 		return scope.Type
 	}
-	emitChannelRead(ctx, scope.Type)
+	ctx.Resolver.EmitChannelRead(ctx.Writer, ctx.WriterID, scope.Type)
 	return scope.Type.Unwrap()
 }
 
@@ -199,7 +200,7 @@ func foldConst(t types.Type, v any) any {
 	case types.KindInvalid, types.KindChan, types.KindSeries, types.KindVariable,
 		types.KindNumericConstant, types.KindIntegerConstant, types.KindFloatConstant,
 		types.KindExactIntegerFloatConstant, types.KindFunction, types.KindSequence,
-		types.KindStage, types.KindVarRef:
+		types.KindStage, types.KindVarRef, types.KindStruct:
 	default:
 		panic("unknown type kind " + t.Kind.String())
 	}
@@ -316,16 +317,9 @@ func emitZeroValue[ASTNode antlr.ParserRuleContext](
 		types.KindVariable, types.KindNumericConstant, types.KindIntegerConstant,
 		types.KindFloatConstant, types.KindExactIntegerFloatConstant,
 		types.KindFunction, types.KindSequence, types.KindStage, types.KindVarRef,
-		types.KindBool:
+		types.KindBool, types.KindStruct:
 		ctx.Writer.WriteI32Const(0)
 	default:
 		panic("unknown type kind " + t.Kind.String())
 	}
-}
-
-func emitChannelRead[ASTNode antlr.ParserRuleContext](
-	ctx context.Context[ASTNode],
-	t types.Type,
-) {
-	ctx.Resolver.EmitChannelRead(ctx.Writer, ctx.WriterID, t)
 }

@@ -85,7 +85,7 @@ const setupMixedSelection = async (as: Synnax = client): Promise<MixedSelection>
 describe("Group.SelectionContextMenu", () => {
   it("should offer grouping and reload for a mixed-type selection", async () => {
     await setupMixedSelection();
-    await screen.findByText("Group selection");
+    await screen.findByText("Move to new folder");
     await screen.findByText("Reload Console");
   });
 
@@ -97,7 +97,7 @@ describe("Group.SelectionContextMenu", () => {
 
   it("should group the mixed selection under a new group when the group item is clicked", async () => {
     const { child, ch } = await setupMixedSelection();
-    fireEvent.click(await screen.findByText("Group selection"));
+    fireEvent.click(await screen.findByText("Move to new folder"));
     const editable = await awaitTextEditingElement();
     const name = uniqueName("grp");
     await act(async () => {
@@ -126,7 +126,7 @@ describe("Group.SelectionContextMenu permissions", () => {
   it("should withhold grouping from a viewer", async () => {
     await setupMixedSelection(await roles.get("Viewer"));
     await screen.findByText("Reload Console");
-    expect(screen.queryByText("Group selection")).toBeNull();
+    expect(screen.queryByText("Move to new folder")).toBeNull();
   });
 
   it("should withhold grouping from a subject who cannot create groups", async () => {
@@ -140,12 +140,12 @@ describe("Group.SelectionContextMenu permissions", () => {
     });
     await setupMixedSelection(writer);
     await screen.findByText("Reload Console");
-    expect(screen.queryByText("Group selection")).toBeNull();
+    expect(screen.queryByText("Move to new folder")).toBeNull();
   });
 
   it("should offer grouping to an engineer", async () => {
     await setupMixedSelection(await roles.get("Engineer"));
-    expect(await screen.findByText("Group selection")).toBeTruthy();
+    expect(await screen.findByText("Move to new folder")).toBeTruthy();
   });
 });
 
@@ -163,13 +163,15 @@ describe("Group.SelectionContextMenu with typed devices", () => {
 
   it("should offer grouping for typed devices on a rack", async () => {
     await renderMenu([ethercat.master.resourceID("m"), opcua.server.resourceID("s")]);
-    expect(await screen.findByText("Group selection")).toBeTruthy();
+    expect(await screen.findByText("Move to new folder")).toBeTruthy();
   });
 
   it("should withhold grouping from a selection with an NI device", async () => {
     await renderMenu([ni.device.resourceID("d"), opcua.server.resourceID("s")]);
     await screen.findByText("Reload Console");
-    await expectAlways(() => expect(screen.queryByText("Group selection")).toBeNull());
+    await expectAlways(() =>
+      expect(screen.queryByText("Move to new folder")).toBeNull(),
+    );
   });
 });
 

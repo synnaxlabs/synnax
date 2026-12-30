@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { direction, location, xy } from "@synnaxlabs/x";
+import { array, direction, location, xy } from "@synnaxlabs/x";
 import * as z from "zod";
 
 /** The grid pitch, in diagram pixels. */
@@ -101,15 +101,7 @@ const pick = (
   const onAxis = handles.filter((h) => axisOf(h.side) === axis);
   const withEdge = onAxis.filter((h) => connected.has(h.id));
   const pool = withEdge.length > 0 ? withEdge : onAxis;
-  let best: Handle | undefined;
-  let bestDistance = Infinity;
-  for (const h of pool) {
-    const d = xy.distance(h.offset, grab);
-    if (d >= bestDistance) continue;
-    best = h;
-    bestDistance = d;
-  }
-  return best;
+  return array.minBy(pool, (h) => xy.distance(h.offset, grab));
 };
 
 // The point of the node that lands on the grid, relative to its top left corner. On

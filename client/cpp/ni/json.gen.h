@@ -131,7 +131,7 @@ inline x::json::json Resistance::to_json() const {
 
 inline BaseAIChannel BaseAIChannel::parse(x::json::Parser parser) {
     BaseAIChannel result;
-    static_cast<Scaled &>(result) = Scaled::parse(parser);
+    static_cast<ScaledInput &>(result) = ScaledInput::parse(parser);
     result.key = parser.field<std::string>("key", x::uuid::create().to_string());
     result.name = parser.field<std::string>("name", "");
     result.disabled = parser.field<bool>("disabled", false);
@@ -146,7 +146,8 @@ inline BaseAIChannel BaseAIChannel::parse(x::json::Parser parser) {
 
 inline x::json::json BaseAIChannel::to_json() const {
     x::json::json j = x::json::json::object();
-    if (const auto parent = Scaled::to_json(); parent.is_object()) j.update(parent);
+    if (const auto parent = ScaledInput::to_json(); parent.is_object())
+        j.update(parent);
     j["key"] = this->key;
     j["name"] = this->name;
     j["disabled"] = this->disabled;
@@ -176,7 +177,7 @@ inline x::json::json ZIndex::to_json() const {
 
 inline BaseCIChannel BaseCIChannel::parse(x::json::Parser parser) {
     BaseCIChannel result;
-    static_cast<Scaled &>(result) = Scaled::parse(parser);
+    static_cast<ScaledInput &>(result) = ScaledInput::parse(parser);
     result.key = parser.field<std::string>("key", x::uuid::create().to_string());
     result.name = parser.field<std::string>("name", "");
     result.disabled = parser.field<bool>("disabled", false);
@@ -191,7 +192,8 @@ inline BaseCIChannel BaseCIChannel::parse(x::json::Parser parser) {
 
 inline x::json::json BaseCIChannel::to_json() const {
     x::json::json j = x::json::json::object();
-    if (const auto parent = Scaled::to_json(); parent.is_object()) j.update(parent);
+    if (const auto parent = ScaledInput::to_json(); parent.is_object())
+        j.update(parent);
     j["key"] = this->key;
     j["name"] = this->name;
     j["disabled"] = this->disabled;
@@ -537,6 +539,20 @@ inline x::json::json Scaled::to_json() const {
     return j;
 }
 
+inline ScaledInput ScaledInput::parse(x::json::Parser parser) {
+    ScaledInput result;
+    static_cast<Scaled &>(result) = Scaled::parse(parser);
+    result.raw = parser.field<std::optional<::synnax::scale::RawReadings>>("raw");
+    return result;
+}
+
+inline x::json::json ScaledInput::to_json() const {
+    x::json::json j = x::json::json::object();
+    if (const auto parent = Scaled::to_json(); parent.is_object()) j.update(parent);
+    if (this->raw.has_value()) j["raw"] = this->raw->to_json();
+    return j;
+}
+
 inline BuiltinCJC BuiltinCJC::parse(x::json::Parser parser) {
     BuiltinCJC result;
     result.source = parser.field<std::string>("source");
@@ -819,6 +835,7 @@ inline x::json::json AIStrainGaugeChannel::to_json() const {
 inline AITempBuiltinChannel AITempBuiltinChannel::parse(x::json::Parser parser) {
     AITempBuiltinChannel result;
     result.scale = parser.field<std::optional<::synnax::scale::Key>>("scale");
+    result.raw = parser.field<std::optional<::synnax::scale::RawReadings>>("raw");
     result.key = parser.field<std::string>("key", x::uuid::create().to_string());
     result.name = parser.field<std::string>("name", "");
     result.disabled = parser.field<bool>("disabled", false);
@@ -835,6 +852,7 @@ inline AITempBuiltinChannel AITempBuiltinChannel::parse(x::json::Parser parser) 
 inline x::json::json AITempBuiltinChannel::to_json() const {
     x::json::json j = x::json::json::object();
     if (this->scale.has_value()) j["scale"] = this->scale->to_json();
+    if (this->raw.has_value()) j["raw"] = this->raw->to_json();
     j["key"] = this->key;
     j["name"] = this->name;
     j["disabled"] = this->disabled;

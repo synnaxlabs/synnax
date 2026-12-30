@@ -32,8 +32,8 @@ const client = createTestClient();
 const createScale = async (extra: Partial<scale.New> = {}): Promise<scale.Scale> =>
   await client.scales.create({
     name: `PT ${id.create()}`,
-    inputUnit: "V",
-    outputUnit: "psi",
+    rawUnit: "V",
+    scaledUnit: "psi",
     curve: { type: "linear", slope: 125, offset: 0 },
     ...extra,
   });
@@ -103,11 +103,11 @@ describe("Scale.Picker", () => {
     await waitFor(() => expect(c.value()).toBeUndefined());
   });
 
-  it("should create a scale with no name from New scale, and close", async () => {
+  it("should create a scale with no name from Create scale, and close", async () => {
     const onCreate = vi.fn();
     const c = renderPicker({ onCreate });
     await openPicker(c);
-    await pick("New scale");
+    await pick("Create scale");
     await waitFor(() => expect(onCreate).toHaveBeenCalledExactlyOnceWith(""));
     await waitFor(() =>
       expect(c.queryByPlaceholderText("Search scales...")).toBeNull(),
@@ -137,14 +137,14 @@ describe("Scale.Picker", () => {
     await openPicker(c);
     expect(await c.findByRole("option", { name: "No scale" })).toBeTruthy();
     await act(async () => {});
-    expect(c.queryByRole("option", { name: "New scale" })).toBeNull();
+    expect(c.queryByRole("option", { name: "Create scale" })).toBeNull();
   });
 
   it("should dim a scale that takes another unit, and still let the user pick it", async () => {
     const tag = id.create();
     const fits = await createScale({ name: `Fits ${tag}` });
-    const other = await createScale({ name: `Other ${tag}`, inputUnit: "mA" });
-    const c = renderPicker({ inputUnit: "V" });
+    const other = await createScale({ name: `Other ${tag}`, rawUnit: "mA" });
+    const c = renderPicker({ rawUnit: "V" });
     await openPicker(c, tag);
     const color = async ({ name }: scale.Scale): Promise<string> =>
       getComputedStyle(await c.findByText(name)).color;
