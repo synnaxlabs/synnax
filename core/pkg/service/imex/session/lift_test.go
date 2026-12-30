@@ -264,9 +264,12 @@ var _ = Describe("Files of an older version", func() {
 		var l lineplot.LinePlot
 		Expect(c.LinePlot.NewRetrieve().Entry(&l).Exec(ctx, c.db)).To(Succeed())
 		c.write(ctx, func(tx gorp.Tx) error {
-			return c.LinePlot.NewWriter(tx).Apply(ctx, l.Key, lineplot.NewSetAction(
-				lineplot.SetPayload{Path: []string{"title", "visible"}, Value: true},
-			))
+			_, err := c.LinePlot.NewWriter(tx).Apply(
+				ctx, l.Key, lineplot.NewSetTitleVisibleAction(
+					lineplot.SetTitleVisiblePayload{Visible: true},
+				),
+			)
+			return err
 		})
 		unit.Base, unit.BaseFiles = new(firstCommit), unit.Files
 		Expect(MustSucceed(plan(ctx, unit, session.UnitOptions{})).Lines).
