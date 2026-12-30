@@ -790,7 +790,7 @@ describe("Read", () => {
     );
   });
 
-  it("should number a folder variable whose name the task already has", async () => {
+  it("should number the new channels of folder variables that share a name", async () => {
     const folder = createFolder();
     const held = createReadChannel({ nodeName: `${folder.name}_Tank_Pressure` });
     const { scan, draft } = await renderWithNode(folder, [held]);
@@ -813,13 +813,16 @@ describe("Read", () => {
     });
     await dragNode(folder.name, held);
     fireEvent.click(await screen.findByRole("button", { name: "Add" }));
+    const name = held.nodeName;
     await waitFor(async () =>
       expect((await retrieveChannels(draft.key)).map((ch) => ch.nodeName)).toEqual([
-        held.nodeName,
-        `${folder.name}_Tank_Pressure_2`,
-        `${folder.name}_Tank_Pressure_3`,
+        name,
+        name,
+        name,
       ]),
     );
+    for (const planned of [name, `${name}_2`, `${name}_3`])
+      expect(await screen.findAllByText(planned)).not.toHaveLength(0);
   });
 
   it("should browse the server of a device the task moves to", async () => {
