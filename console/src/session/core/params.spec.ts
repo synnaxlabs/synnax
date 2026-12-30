@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { Runtime } from "@/session/runtime";
@@ -110,11 +111,13 @@ describe("proxyStatusOf", () => {
   });
 });
 
-describe("proxyReasonOf", () => {
+describe("useProxyReason", () => {
   afterEach(() => {
     mocks.tlsProxyError = undefined;
   });
 
+  const reason = () =>
+    renderHook(() => Core.useProxyReason({ cnsa2: true })).result.current;
   const FILE = { path: "/etc/ca.pem", variable: "SYNNAX_CLIENT_CA_CERT" };
   const START = { text: "The Console's CNSA 2.0 proxy did not start. " };
   const END = { text: " Restart the Console after you fix it." };
@@ -126,7 +129,7 @@ describe("proxyReasonOf", () => {
 
   it("should name a missing CA file", () => {
     mocks.tlsProxyError = { kind: "missing", ...FILE, error: "not found" };
-    expect(Core.proxyReasonOf({ cnsa2: true })).toEqual([
+    expect(reason()).toEqual([
       START,
       { text: "The CA file " },
       ...FILE_PARTS,
@@ -138,7 +141,7 @@ describe("proxyReasonOf", () => {
 
   it("should give the cause of a CA file the Console cannot read", () => {
     mocks.tlsProxyError = { kind: "unreadable", ...FILE, error: "bad base64." };
-    expect(Core.proxyReasonOf({ cnsa2: true })).toEqual([
+    expect(reason()).toEqual([
       START,
       { text: "The Console cannot read the CA file " },
       ...FILE_PARTS,

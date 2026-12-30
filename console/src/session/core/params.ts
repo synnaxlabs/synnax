@@ -103,14 +103,9 @@ const caFileParts = ({
 const proxyNameOf = ({ cnsa2 }: Trust): string =>
   cnsa2 === true ? "CNSA 2.0 proxy" : "TLS proxy";
 
-/**
- * Returns why the Console cannot reach a Core through its TLS proxy, in full sentences,
- * or undefined when it can: the Core needs no proxy, the proxy runs, or no proxy
- * exists.
- */
-export const proxyReasonOf = (
+const proxyReasonOf = (
   trust: Trust = {},
-  error: Runtime.TLSProxyError | undefined = Runtime.getTLSProxyError(),
+  error?: Runtime.TLSProxyError,
 ): TextPart[] | undefined => {
   if (!usesProxy(trust) || error == null) return undefined;
   const cause = caFileParts(error) ?? [
@@ -123,7 +118,11 @@ export const proxyReasonOf = (
   ];
 };
 
-/** Returns {@link proxyReasonOf}, and renders again when the proxy fails to start. */
+/**
+ * Returns why the Console cannot reach a Core through its TLS proxy, in full sentences,
+ * or undefined when it can: the Core needs no proxy, the proxy runs, or no proxy
+ * exists. It renders again when the proxy fails to start.
+ */
 export const useProxyReason = (trust?: Trust): TextPart[] | undefined =>
   proxyReasonOf(trust, Runtime.useTLSProxyError());
 
@@ -133,13 +132,14 @@ export const proxyMessageOf = (trust: Trust = {}): string =>
 
 /**
  * Returns the status of a Core that the Console cannot reach because its TLS proxy did
- * not start, or undefined when {@link proxyReasonOf} finds no such reason. The
+ * not start, or undefined when {@link useProxyReason} finds no such reason. The
  * description is plain text.
  */
 export const proxyStatusOf = (
   trust: Trust = {},
+  error: Runtime.TLSProxyError | undefined = Runtime.getTLSProxyError(),
 ): connection.ErrorStatus | undefined => {
-  const reason = proxyReasonOf(trust);
+  const reason = proxyReasonOf(trust, error);
   if (reason == null) return undefined;
   return {
     ...connection.DEFAULT_STATUS,
@@ -151,7 +151,5 @@ export const proxyStatusOf = (
 };
 
 /** Returns {@link proxyStatusOf}, and renders again when the proxy fails to start. */
-export const useProxyStatus = (trust?: Trust): connection.ErrorStatus | undefined => {
-  Runtime.useTLSProxyError();
-  return proxyStatusOf(trust);
-};
+export const useProxyStatus = (trust?: Trust): connection.ErrorStatus | undefined =>
+  proxyStatusOf(trust, Runtime.useTLSProxyError());
