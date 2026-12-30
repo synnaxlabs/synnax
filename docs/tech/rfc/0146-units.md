@@ -374,7 +374,9 @@ error in it, which the links of its last good compile can miss.
   many records keep psi.
 - **Access**: The person needs update on the channel and on each record that gets a
   unit, as for every write (`core/pkg/api/bind/write.go`). Else the Core refuses the
-  change and names the record.
+  change and names the record. A label (§3.7) follows the same rule. A writer that names
+  the first unit of a channel needs only the right to write, since a screen must never
+  stop data, and the Core then changes only the text beside each number.
 - **Scripts**: The Core cannot see a number in a Python script. An open stream keeps its
   unit, and the next open gets the new one unless the script names a unit. The docs say
   this.
