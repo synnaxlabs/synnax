@@ -56,7 +56,12 @@ const Credentials = ({
   const [message, setMessage] = useState<string | null>(null);
   const refreshLogins = Credential.Logins.useRefresh();
   // A list of users behind the dialog has no live updates of the logins it changes.
-  useEffect(() => () => refreshLogins({}), []);
+  useEffect(
+    () => () => {
+      if (subject.type === "user") refreshLogins({});
+    },
+    [],
+  );
   return (
     <Modal.Frame className={CSS.B("credential")}>
       <Modal.Header icon={<Icon.Lock />}>{title ?? "Sign-in"}</Modal.Header>

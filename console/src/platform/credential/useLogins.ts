@@ -12,7 +12,7 @@ import { Credential, Synnax } from "@synnaxlabs/pluto";
 import { useEffect } from "react";
 
 import { Core } from "@/platform/core";
-import { display } from "@/platform/credential/oidc/brand";
+import { OIDC } from "@/platform/credential/oidc";
 
 /** How a user can log in to the connected Core. */
 export interface Login {
@@ -32,21 +32,22 @@ export const useLogins = (): ((key: user.Key) => Login | undefined) => {
   const client = Synnax.use();
   const accepted = Core.useAcceptedMethods(client?.params);
   const { providers, pending } = Core.useProviders(client?.params, true);
-  const { data } = Credential.Logins.useResult({});
   const invalidate = Credential.Logins.useInvalidate();
-  // Drop the answer on unmount so the next mount shows changes made elsewhere.
-  useEffect(() => () => invalidate({}), []);
+  // Drop an older answer, so each mount reads again. Effects run in order, so this one
+  // stays above the read that fetches.
+  useEffect(() => invalidate({}), []);
+  const { data } = Credential.Logins.useResult({});
   const nameOf = ({ issuer }: auth.oidc.Link): string | undefined => {
     // When the read of the providers fails, no account can be ruled out.
     if (providers == null) return "Provider";
     const provider = providers.find((p) => p.issuer === issuer);
-    return provider == null ? undefined : display(provider).label;
+    return provider == null ? undefined : OIDC.display(provider).label;
   };
   return (key) => {
     const logins = data?.[key];
-    if (logins == null || pending) return undefined;
+    if (logins == null || accepted.pending || pending) return undefined;
     const { username, links, apiKey, invited } = logins;
-    const methods = links.map(nameOf).filter((name) => name != null);
+    const methods = [...new Set(links.map(nameOf).filter((name) => name != null))];
     if (accepted.password && username != null) methods.unshift("Password");
     if (accepted.apiKey && apiKey) methods.push("API key");
     return { username, methods, invited };

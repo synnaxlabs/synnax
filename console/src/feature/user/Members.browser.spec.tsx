@@ -180,6 +180,44 @@ describe("User.Members", () => {
       expect(member.queryByText("Cannot log in")).toBeNull();
     });
 
+    it("should show a login that changed while the page was closed", async () => {
+      const u = await createBare();
+      const as = createTestClient();
+      await renderMembers(as);
+      await search(u.name);
+      const before = await findMember(u.name);
+      expect(await before.findByText("Cannot log in")).toBeTruthy();
+      cleanup();
+      await client.auth.apiKeys.create({
+        subject: user.resourceID(u.key),
+        name: "script",
+      });
+      await renderMembers(as);
+      await search(u.name);
+      const after = await findMember(u.name);
+      expect(await after.findByText("API key")).toBeTruthy();
+    });
+
+    it("should show the login of a user who was just registered", async () => {
+      const name = uniqueName("user");
+      await renderMembers();
+      fireEvent.click(await screen.findByText("Register user"));
+      fireEvent.change(await screen.findByLabelText(/^Name/), {
+        target: { value: name },
+      });
+      fireEvent.click(screen.getByText("Select role"));
+      fireEvent.change(await screen.findByPlaceholderText("Search roles..."), {
+        target: { value: "Viewer" },
+      });
+      fireEvent.click(await screen.findByRole("option", { name: /^Viewer/ }));
+      fireEvent.click(findButton("Register"));
+      await screen.findByText("No API keys");
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      await search(name);
+      const member = await findMember(name);
+      expect(await member.findByText(/^(Cannot log in|Invited)$/)).toBeTruthy();
+    });
+
     it("should show a user with an invite as invited", async () => {
       const u = await createBare();
       await client.auth.oidc.invites.create(u.key);

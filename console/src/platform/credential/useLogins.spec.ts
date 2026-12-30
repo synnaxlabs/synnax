@@ -71,6 +71,17 @@ describe("useLogins", () => {
     await waitFor(() => expect(result.current(key)?.methods).toEqual([]));
   });
 
+  it("should name a provider once for two accounts", async () => {
+    const client = createTestClient();
+    const { key } = await createUser(client);
+    const other = { ...GOOGLE, issuer: "https://google.example.com" };
+    const result = await renderLogins(client, {
+      providers: [GOOGLE, other],
+      links: [createLink(key, GOOGLE.issuer), createLink(key, other.issuer)],
+    });
+    await waitFor(() => expect(result.current(key)?.methods).toEqual(["Google"]));
+  });
+
   it("should count every account when the providers cannot be read", async () => {
     const client = createTestClient();
     const { key } = await createUser(client);

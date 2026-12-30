@@ -17,6 +17,8 @@ import { Session } from "@/session";
 type Target = auth.TokenlessParams & Session.Core.Trust;
 
 export interface AcceptedMethods {
+  /** Whether the first read still runs, so the methods are the default ones. */
+  pending: boolean;
   /** Whether the Core accepts a username and password. */
   password: boolean;
   /** Whether the Core accepts an OpenID Connect provider. */
@@ -25,7 +27,7 @@ export interface AcceptedMethods {
   apiKey: boolean;
 }
 
-const DEFAULT_ACCEPTED: AcceptedMethods = {
+const DEFAULT_ACCEPTED: Read["methods"] = {
   password: true,
   oidc: false,
   apiKey: true,
@@ -33,7 +35,7 @@ const DEFAULT_ACCEPTED: AcceptedMethods = {
 
 interface Read {
   address: string;
-  methods: AcceptedMethods;
+  methods: Omit<AcceptedMethods, "pending">;
 }
 
 /**
@@ -55,17 +57,21 @@ export const useAcceptedMethods = (core?: Target): AcceptedMethods => {
       if (host == null || port == null) return;
       const tokenless = auth.createTokenlessClient({ host, port, insecure, tlsProxy });
       const methods = await auth.retrieveMethods(tokenless).catch(() => null);
-      if (methods == null || signal.aborted) return;
+      if (signal.aborted) return;
       setRead({
         address,
-        methods: {
-          password: methods.includes("password"),
-          oidc: methods.includes("oidc"),
-          apiKey: methods.includes("api_key"),
-        },
+        methods:
+          methods == null
+            ? DEFAULT_ACCEPTED
+            : {
+                password: methods.includes("password"),
+                oidc: methods.includes("oidc"),
+                apiKey: methods.includes("api_key"),
+              },
       });
     },
     [host, port, insecure, tlsProxy],
   );
-  return read?.address === address ? read.methods : DEFAULT_ACCEPTED;
+  if (read?.address !== address) return { ...DEFAULT_ACCEPTED, pending: true };
+  return { ...read.methods, pending: false };
 };
