@@ -1090,7 +1090,7 @@ TEST_F(OutboxTest, RefusesCallWithNoCluster) {
     const auto size = std::filesystem::file_size(this->segment());
     const auto err = Outbox::open({.dir = this->dir}).second;
     ASSERT_OCCURRED_AS(err, CORRUPT);
-    EXPECT_EQ(err.data(), this->segment().string() + " has no cluster");
+    EXPECT_EQ(err.data(), "the file " + this->segment().string() + " has no cluster");
     ASSERT_EQ(std::filesystem::file_size(this->segment()), size);
 }
 

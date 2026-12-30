@@ -23,12 +23,15 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
+	. "github.com/synnaxlabs/synnax/pkg/service/auth/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/testutil/hookkv"
 	"github.com/synnaxlabs/x/testutil/memkv"
 	xtime "github.com/synnaxlabs/x/time"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
@@ -71,6 +74,23 @@ func (c changingKeys) MarkUsed(
 	uses map[uuid.UUID]telem.TimeStamp,
 ) error {
 	return c.keys.MarkUsed(ctx, tx, uses)
+}
+
+// unreadable fails each read of a credential version with err, once err is set.
+type unreadable struct {
+	auth.Authenticator
+	err *error
+}
+
+func (u unreadable) Version(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	credential uuid.UUID,
+) (telem.TimeStamp, error) {
+	if *u.err != nil {
+		return 0, *u.err
+	}
+	return u.Authenticator.Version(ctx, snap, credential)
 }
 
 // hookedClock runs hook, when set, on each read of the time.
@@ -586,15 +606,19 @@ var _ = Describe("Service", func() {
 					); err != nil {
 						return err
 					}
-					return svc.NewWriter(tx).RevokeCredential(ctx, session.Credential)
+					return svc.NewWriter(tx).
+						RevokeCredential(ctx, auth.EndReasonRevoked, session.Credential)
 				})).To(Succeed())
 				// as an activity write that read the session before the change does
 				Expect(gorp.WrapWriter[auth.SessionKey, *auth.Session](db).
 					Set(ctx, &session)).To(Succeed())
 				Expect(svc.Authenticate(ctx, token)).Error().
-					To(MatchError(auth.ErrInvalidToken))
+					To(HaveWireType("sy.auth.invalid_token.password_changed"))
 				Expect(svc.NewRetrieve().Where(auth.MatchKeys(session.Key)).
 					Exists(ctx, db)).To(BeFalse())
+				By("Telling the other holders of the token too")
+				Expect(svc.Authenticate(ctx, token)).Error().
+					To(HaveWireType("sy.auth.invalid_token.password_changed"))
 			},
 		)
 		It(
@@ -687,6 +711,168 @@ var _ = Describe("Service", func() {
 	It("Should return the configured idle timeout", func() {
 		Expect(svc.IdleTimeout()).To(Equal(idle))
 	})
+	Describe("An ended session", func() {
+		revoke := func(
+			ctx context.Context,
+			reason auth.EndReason,
+			keys ...auth.SessionKey,
+		) {
+			GinkgoHelper()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Revoke(ctx, reason, keys...)
+			})).To(Succeed())
+		}
+		DescribeTable("Should tell the holder of its token why it ended",
+			func(ctx SpecContext, reason auth.EndReason, expected, other string) {
+				session, token := logIn(ctx)
+				revoke(ctx, reason, session.Key)
+				for range 2 {
+					Expect(svc.Authenticate(ctx, token)).Error().To(SatisfyAll(
+						HaveWireType(expected),
+						Not(HaveWireType(other)),
+						MatchError(auth.ErrInvalidToken),
+					))
+				}
+			},
+			Entry(
+				"revoked",
+				auth.EndReasonRevoked,
+				"sy.auth.invalid_token.session_revoked",
+				"sy.auth.invalid_token.password_changed",
+			),
+			Entry(
+				"password changed",
+				auth.EndReasonPasswordChanged,
+				"sy.auth.invalid_token.password_changed",
+				"sy.auth.invalid_token.session_revoked",
+			),
+		)
+		It("Should fail on a reason that it does not know", func(ctx SpecContext) {
+			session, token := logIn(ctx)
+			revoke(ctx, auth.EndReason("other"), session.Key)
+			Expect(svc.Authenticate(ctx, token)).Error().To(SatisfyAll(
+				MatchError(ContainSubstring(`unknown reason "other"`)),
+				Not(MatchError(auth.ErrInvalidToken)),
+			))
+		})
+		It("Should give no reason for a logout", func(ctx SpecContext) {
+			session, token := logIn(ctx)
+			Expect(endSessions(ctx, session.Key)).To(Succeed())
+			Expect(svc.Authenticate(ctx, token)).Error().To(SatisfyAll(
+				MatchError(auth.ErrInvalidToken),
+				Not(HaveWireType("sy.auth.invalid_token.session_revoked")),
+			))
+		})
+		It("Should give no reason to a caller without the secret", func(
+			ctx SpecContext,
+		) {
+			session, _ := logIn(ctx)
+			revoke(ctx, auth.EndReasonRevoked, session.Key)
+			forged, _ := MustSucceed2(auth.NewToken("sys_", session.Key))
+			Expect(svc.Authenticate(ctx, forged)).Error().To(SatisfyAll(
+				MatchError(auth.ErrInvalidToken),
+				Not(HaveWireType("sy.auth.invalid_token.session_revoked")),
+			))
+		})
+		It("Should keep the reason across a restart", func(ctx SpecContext) {
+			session, token := logIn(ctx)
+			revoke(ctx, auth.EndReasonRevoked, session.Key)
+			Expect(svc.Close()).To(Succeed())
+			restarted := MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
+				DB:             db,
+				Authenticators: authenticators,
+				IdleTimeout:    idleTimeout,
+				Clock:          clock,
+			}))
+			Expect(restarted.Authenticate(ctx, token)).Error().
+				To(HaveWireType("sy.auth.invalid_token.session_revoked"))
+		})
+		It("Should forget the reason after the idle timeout", func(ctx SpecContext) {
+			session, token := logIn(ctx)
+			revoke(ctx, auth.EndReasonRevoked, session.Key)
+			count := func() int {
+				GinkgoHelper()
+				return MustSucceed(
+					gorp.NewRetrieve[auth.SessionKey, *auth.EndedSession]().
+						Count(ctx, db),
+				)
+			}
+			clock.Advance(idle)
+			Expect(svc.Sweep(ctx)).To(Succeed())
+			Expect(count()).To(Equal(1))
+			clock.Advance(time.Second)
+			Expect(svc.Sweep(ctx)).To(Succeed())
+			Expect(count()).To(BeZero())
+			Expect(svc.Authenticate(ctx, token)).Error().To(SatisfyAll(
+				MatchError(auth.ErrInvalidToken),
+				Not(HaveWireType("sy.auth.invalid_token.session_revoked")),
+			))
+		})
+		It("Should give no reason for an idle end", func(ctx SpecContext) {
+			_, token := logIn(ctx)
+			clock.Advance(idle*5/4 + time.Second)
+			Expect(svc.Sweep(ctx)).To(Succeed())
+			Expect(svc.Authenticate(ctx, token)).Error().To(SatisfyAll(
+				MatchError(auth.ErrInvalidToken),
+				Not(HaveWireType("sy.auth.invalid_token.session_revoked")),
+			))
+		})
+		It("Should tell a stream that opens as it ends", func(ctx SpecContext) {
+			session, _ := logIn(ctx)
+			revoke(ctx, auth.EndReasonRevoked, session.Key)
+			Expect(svc.Hold(ctx, session.Key)).Error().
+				To(HaveWireType("sy.auth.invalid_token.session_revoked"))
+		})
+		It("Should ignore an unknown key", func(ctx SpecContext) {
+			_, token := logIn(ctx)
+			revoke(ctx, auth.EndReasonRevoked, uuid.New())
+			MustSucceed(svc.Authenticate(ctx, token))
+		})
+	})
+	Describe("An end reason that storage refuses", func() {
+		var (
+			failure = errors.New("disk failed")
+			session auth.Session
+			token   string
+			restore func()
+		)
+		JustBeforeEach(func(ctx SpecContext) {
+			session, token = logIn(ctx)
+			restore = store.FailOp(hookkv.OpSet, []byte("EndedSession"), failure)
+			DeferCleanup(restore)
+		})
+		changePassword := func(ctx SpecContext) {
+			GinkgoHelper()
+			changed := hash(ctx, pw, "another-password")
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return pw.NewWriter(tx).SetHash(ctx, alice, changed)
+			})).To(Succeed())
+		}
+		It("Should keep the session that a person revokes", func(ctx SpecContext) {
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).
+					Revoke(ctx, auth.EndReasonRevoked, session.Key)
+			})).To(MatchError(failure))
+			MustSucceed(svc.Authenticate(ctx, token))
+		})
+		It("Should keep refusing a changed password", func(ctx SpecContext) {
+			changePassword(ctx)
+			Expect(svc.Authenticate(ctx, token)).Error().To(MatchError(failure))
+			restore()
+			Expect(svc.Authenticate(ctx, token)).Error().
+				To(HaveWireType("sy.auth.invalid_token.password_changed"))
+		})
+		It("Should end a stream at the next check", func(ctx SpecContext) {
+			ended, release := MustSucceed2(svc.Hold(ctx, session.Key))
+			defer release()
+			changePassword(ctx)
+			Expect(svc.CheckHolds(ctx)).To(MatchError(failure))
+			Expect(ended).ToNot(BeClosed())
+			restore()
+			Expect(svc.CheckHolds(ctx)).To(Succeed())
+			Expect(ended).To(BeClosed())
+		})
+	})
 	Describe("Writer.Delete", func() {
 		It("Should ignore unknown keys", func(ctx SpecContext) {
 			Expect(endSessions(ctx, uuid.New())).To(Succeed())
@@ -714,7 +900,7 @@ var _ = Describe("Service", func() {
 		It(
 			"Should end a hold whose password changed after it was opened",
 			func(ctx SpecContext) {
-				session, _ := logIn(ctx)
+				session, token := logIn(ctx)
 				ended, release := MustSucceed2(svc.Hold(ctx, session.Key))
 				defer release()
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -724,6 +910,10 @@ var _ = Describe("Service", func() {
 					To(Succeed())
 				Expect(svc.CheckHolds(ctx)).To(Succeed())
 				Eventually(ended).Should(BeClosed())
+				Expect(svc.NewRetrieve().Where(auth.MatchKeys(session.Key)).
+					Exists(ctx, db)).To(BeFalse())
+				Expect(svc.Authenticate(ctx, token)).Error().
+					To(HaveWireType("sy.auth.invalid_token.password_changed"))
 			},
 		)
 		Context("With an API key that expires", func() {
@@ -757,6 +947,27 @@ var _ = Describe("Service", func() {
 				Eventually(ended).Should(BeClosed())
 				Expect(svc.Authenticate(ctx, sessionToken)).Error().
 					To(MatchError(auth.ErrInvalidToken))
+			})
+		})
+		Context("With a credential that the Core fails to read", func() {
+			var err error
+			BeforeEach(func() {
+				err = nil
+				authenticators.Password = unreadable{
+					Authenticator: authenticators.Password, err: &err,
+				}
+			})
+			It("Should return the error and keep the session", func(ctx SpecContext) {
+				session, token := logIn(ctx)
+				ended, release := MustSucceed2(svc.Hold(ctx, session.Key))
+				defer release()
+				err = errors.New("disk failed")
+				Expect(svc.CheckHolds(ctx)).To(MatchError(err))
+				Expect(svc.Authenticate(ctx, token)).Error().To(MatchError(err))
+				err = nil
+				Expect(ended).ToNot(BeClosed())
+				Expect(MustSucceed(svc.Authenticate(ctx, token)).Key).
+					To(Equal(session.Key))
 			})
 		})
 		It("Should check holds when nothing is held", func(ctx SpecContext) {
@@ -808,7 +1019,8 @@ var _ = Describe("Service", func() {
 				ended, release := MustSucceed2(svc.Hold(ctx, session.Key))
 				defer release()
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).RevokeCredential(ctx, session.Credential)
+					return svc.NewWriter(tx).
+						RevokeCredential(ctx, auth.EndReasonRevoked, session.Credential)
 				})).
 					To(Succeed())
 				Eventually(ended).Should(BeClosed())
@@ -1021,12 +1233,13 @@ var _ = Describe("Service", func() {
 				first, firstToken := logIn(ctx)
 				_, secondToken := logIn(ctx)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).RevokeCredential(ctx, first.Credential)
+					return svc.NewWriter(tx).
+						RevokeCredential(ctx, auth.EndReasonRevoked, first.Credential)
 				})).
 					To(Succeed())
 				for _, token := range []string{firstToken, secondToken} {
 					Expect(svc.Authenticate(ctx, token)).Error().
-						To(MatchError(auth.ErrInvalidToken))
+						To(HaveWireType("sy.auth.invalid_token.session_revoked"))
 				}
 			})
 			It("Should end the sessions of several credentials", func(ctx SpecContext) {
@@ -1042,6 +1255,7 @@ var _ = Describe("Service", func() {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.NewWriter(tx).RevokeCredential(
 						ctx,
+						auth.EndReasonRevoked,
 						a.Credential,
 						b.Credential,
 					)
@@ -1054,7 +1268,8 @@ var _ = Describe("Service", func() {
 			It("Should leave other credentials alone", func(ctx SpecContext) {
 				_, token := logIn(ctx)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).RevokeCredential(ctx, uuid.New())
+					return svc.NewWriter(tx).
+						RevokeCredential(ctx, auth.EndReasonRevoked, uuid.New())
 				})).
 					To(Succeed())
 				MustSucceed(svc.Authenticate(ctx, token))
@@ -1117,7 +1332,11 @@ var _ = Describe("Service", func() {
 							return err
 						}
 						w := svc.NewWriter(tx)
-						if err := w.RevokeCredential(ctx, old.Credential); err != nil {
+						if err := w.RevokeCredential(
+							ctx,
+							auth.EndReasonRevoked,
+							old.Credential,
+						); err != nil {
 							return err
 						}
 						var err error

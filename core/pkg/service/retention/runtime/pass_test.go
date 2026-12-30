@@ -877,7 +877,7 @@ var _ = Describe("Run", func() {
 			Expect(statusOf(ctx, key)).To(SatisfyAll(
 				HaveField("Variant", status.VariantError),
 				HaveField("Message", "Failed to delete old data"),
-				HaveField("Description", ContainSubstring("no answer")),
+				HaveField("Description", HaveSuffix("The error was: No answer.")),
 			))
 			broken = false
 			advance(telem.Hour)
@@ -922,7 +922,7 @@ var _ = Describe("Run", func() {
 			Expect(statusOf(ctx, keys[0])).To(SatisfyAll(
 				HaveField("Variant", status.VariantError),
 				HaveField("Message", "Failed to delete old data"),
-				HaveField("Description", ContainSubstring("disk fault")),
+				HaveField("Description", MatchRegexp(`(?i)disk fault\.$`)),
 			))
 			f.broken, failing = 0, false
 			advance(telem.Hour)

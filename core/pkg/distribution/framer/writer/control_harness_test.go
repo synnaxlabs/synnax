@@ -11,6 +11,7 @@ package writer_test
 
 import (
 	"context"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -357,6 +358,33 @@ func (db *testDB) dropRecord(key cesium.ChannelKey) {
 	defer db.mu.Unlock()
 	delete(db.virtual, channel.Key(key))
 	delete(db.stored, channel.Key(key))
+}
+
+// setUnit gives the record of the stored channel key the unit, as a committed change
+// does.
+func (db *testDB) setUnit(key channel.Key, unit uint16) {
+	db.mu.Lock()
+	defer db.mu.Unlock()
+	ch := db.stored[key]
+	ch.Unit = unit
+	db.stored[key] = ch
+}
+
+// addUnit gives the channel with key an entry for a unit with text.
+func (db *testDB) addUnit(key channel.Key, unit uint16, text string) {
+	db.mu.Lock()
+	defer db.mu.Unlock()
+	records := db.stored
+	if _, ok := db.virtual[key]; ok {
+		records = db.virtual
+	}
+	ch := records[key]
+	ch.Units = maps.Clone(ch.Units)
+	if ch.Units == nil {
+		ch.Units = make(map[uint16]string)
+	}
+	ch.Units[unit] = text
+	records[key] = ch
 }
 
 // Resolve implements channel.Resolver.

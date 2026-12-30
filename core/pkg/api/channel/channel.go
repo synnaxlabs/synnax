@@ -825,7 +825,7 @@ func matchesOther(w channel.Where) bool {
 		w.DataType != nil || w.Builtin != nil || w.Virtual != nil ||
 		w.Calculated != nil || len(w.Groups) > 0 || len(w.Within) > 0 ||
 		w.Grouped != nil || w.Used != nil || len(w.Projects) > 0 ||
-		len(w.Devices) > 0
+		len(w.Devices) > 0 || w.Global != nil
 }
 
 // translateForward returns the API form of channels. Each channel that a calculation in
@@ -898,6 +898,9 @@ func translateChannelsForward(
 			Group:       ch.Group,
 			Description: ch.Description,
 			Project:     ch.Project,
+			Unit:        ch.UnitText(),
+			Units:       ch.Units,
+			UnitKey:     ch.Unit,
 		}
 	}
 	return translated
@@ -916,7 +919,7 @@ func (s *Service) translateBackward(channels []Channel) ([]channel.Channel, erro
 		if err = validateConcurrency(ch); err != nil {
 			return nil, validate.PathedError(err, strconv.Itoa(i), "concurrency")
 		}
-		translated[i] = channel.Channel{
+		translated[i], err = channel.LabelUnit(channel.Channel{
 			RawKey:      key,
 			Name:        ch.Name,
 			DataType:    ch.DataType,
@@ -924,6 +927,9 @@ func (s *Service) translateBackward(channels []Channel) ([]channel.Channel, erro
 			Group:       ch.Group,
 			Description: ch.Description,
 			Project:     ch.Project,
+		}, channel.UnlabeledUnit, ch.Unit)
+		if err != nil {
+			return nil, validate.PathedError(err, strconv.Itoa(i))
 		}
 	}
 	return translated, nil

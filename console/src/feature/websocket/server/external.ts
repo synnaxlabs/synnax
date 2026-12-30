@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-export * from "@/feature/websocket/server/channels";
 export * from "@/feature/websocket/server/commands";
 export * from "@/feature/websocket/server/Connect";
 export * from "@/feature/websocket/server/link";

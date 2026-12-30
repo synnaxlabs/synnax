@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, mqtt } from "@synnaxlabs/client";
+import { mqtt } from "@synnaxlabs/client";
 import { json } from "@synnaxlabs/x";
 
 import type { Broker } from "@/feature/mqtt/broker";
@@ -17,10 +17,6 @@ import {
   toSparkplugDataType,
 } from "@/feature/mqtt/task/sparkplug";
 import type { SparkplugReadEntry, SparkplugTag } from "@/feature/mqtt/task/types";
-
-/** The prefix configure gives the channels of a topic's fields. */
-export const namePrefix = (devName: string, topic: string): string =>
-  `${channel.escapeInvalidName(devName)}_${channel.escapeInvalidName(topic)}`;
 
 export const createSparkplugEntry = (tag?: SparkplugTag): SparkplugReadEntry => {
   const entry = mqtt.sparkplugReadEntryZ.parse({ type: "sparkplug" });

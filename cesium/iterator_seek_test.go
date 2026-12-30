@@ -162,6 +162,40 @@ var _ = Describe("Seeks of an iterator", func() {
 		}
 	}, entries)
 
+	It("Should seek back past a segment that starts in the bounds but holds no sample "+
+		"there", func(ctx SpecContext) {
+		db := mustOpenDBOnFS(ctx, fs.NewMem(), cesium.WithFileSizeCap(1))
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types: map[cesium.ChannelKey]telem.DataType{
+				index: telem.TimestampT, data: telem.Int64T,
+			},
+			Channels: []cesium.ChannelKey{index, data},
+			Clock:    index,
+			Start:    10 * s,
+		}))
+		// The second segment goes on with the samples of the first, so its time range
+		// starts right after 11 s.
+		for _, first := range []int64{10, 25} {
+			mustWrite(ctx, w, telem.MultiFrame(
+				[]cesium.ChannelKey{index, data}, []telem.Series{
+					telem.NewSeriesSecondsTSV(
+						telem.TimeStamp(first), telem.TimeStamp(first+1),
+					),
+					telem.NewSeriesV(first, first+1),
+				},
+			))
+			MustSucceed2(w.Commit(ctx, nil))
+		}
+		Expect(w.Close(ctx)).To(Succeed())
+		iter := MustOpen(db.OpenIterator(cesium.IteratorConfig{
+			Channels: []cesium.ChannelKey{data}, Bounds: (10 * s).Range(22 * s),
+		}))
+		Expect(iter.SeekLast(ctx)).To(BeTrue())
+		Expect(iter.Prev(ctx, telem.Second)).To(BeTrue())
+		Expect(int64s(iter.Value(), data)).To(Equal([]int64{11}))
+		Expect(iter.Error()).To(Succeed())
+	})
+
 	DescribeTable("Should place each channel on its own clock",
 		func(
 			ctx SpecContext,

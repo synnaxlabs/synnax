@@ -273,8 +273,21 @@ func readServiceConfig(
 				return nil
 			}
 			warning, ok, err := importTimes(ctx, tx, name, c)
-			if err != nil || !ok {
+			if err != nil {
 				return err
+			}
+			held, err := heldTypes(ctx, tx, cfg.Channel, c)
+			if err != nil {
+				return err
+			}
+			f := nodeFiller{held: held}
+			for i, ch := range c.Channels {
+				if ch.DataType != nil && f.clearType(ch.DataType, ch.Channel) {
+					c.Channels[i].DataType = nil
+				}
+			}
+			if !ok {
+				return nil
 			}
 			return opts.Report(ctx, tx, cfg.Status, cfg.Instrumentation, warning)
 		},

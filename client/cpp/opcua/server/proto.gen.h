@@ -227,8 +227,7 @@ Connection::to_proto() const {
     pb.set_client_timeout(this->client_timeout.to_proto());
     pb.set_secure_channel_lifetime(this->secure_channel_lifetime.to_proto());
     pb.set_session_timeout(this->session_timeout.to_proto());
-    if (this->read_node_timeout.has_value())
-        pb.set_read_node_timeout(this->read_node_timeout->to_proto());
+    pb.set_read_node_timeout(this->read_node_timeout.to_proto());
     return {pb, x::errors::NIL};
 }
 
@@ -251,10 +250,7 @@ Connection::from_proto(const ::service::opcua_server::pb::Connection &pb) {
         pb.secure_channel_lifetime()
     );
     cpp.session_timeout = ::x::telem::TimeSpan::from_proto(pb.session_timeout());
-    if (pb.has_read_node_timeout())
-        cpp.read_node_timeout = ::x::telem::TimeSpan::from_proto(
-            pb.read_node_timeout()
-        );
+    cpp.read_node_timeout = ::x::telem::TimeSpan::from_proto(pb.read_node_timeout());
     return {cpp, x::errors::NIL};
 }
 

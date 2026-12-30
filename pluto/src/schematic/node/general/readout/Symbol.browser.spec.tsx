@@ -7,12 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, DataType, enumeration, schematic } from "@synnaxlabs/client";
+import {
+  type channel,
+  DataType,
+  enumeration,
+  schematic,
+  type text,
+} from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Component } from "@synnaxlabs/lyra/component";
 import { computed, renderThemed, resolve, treatment } from "@synnaxlabs/lyra/styletest";
 import { theme } from "@synnaxlabs/lyra/theme";
-import { box, color, id, type location, scale, type text, uuid } from "@synnaxlabs/x";
+import { box, color, id, type location, scale, uuid } from "@synnaxlabs/x";
 import { ReactFlow } from "@xyflow/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -366,19 +372,17 @@ describe("Readout", () => {
       expect(s.numberColor()).toEqual(THEME.colors.gray.l11);
     });
 
-    it.each<[string, text.Level | undefined, Component.Size, text.Level]>([
-      ["a new readout", undefined, "medium", "h4"],
-      ["a stored h5", "h5", "small", "h5"],
-      ["a stored h3", "h3", "large", "h3"],
-    ])("should size %s to its level", async (_, level, size, shown) => {
+    it.each<[string, text.Ref | undefined, number, Component.Size]>([
+      ["a new readout", undefined, 16, "medium"],
+      ["a readout of 14 px", { type: "fixed", size: 14, weight: 400 }, 14, "small"],
+      ["a readout of 21 px", { type: "fixed", size: 21, weight: 400 }, 21, "large"],
+    ])("should size the text and the box of %s", async (_, textStyle, px, size) => {
       const channel = await createChannel();
-      const s = await setup({ channel, level }, { values: { [channel]: 1 } });
+      const s = await setup({ channel, textStyle }, { values: { [channel]: 1 } });
       await expectShown(s, { number: "1.00" });
+      expect(s.fontHeight()).toBe(px);
       expect(s.find(".pluto-readout").getBoundingClientRect().height).toBe(
         Component.HEIGHTS[size],
-      );
-      expect(`${s.fontHeight()}px`).toBe(
-        resolve(`var(--pluto-${shown}-size)`, "font-size"),
       );
     });
   });

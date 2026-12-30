@@ -288,9 +288,10 @@ setting that a selected item has:
 - **Arrange** -> align and rotate the symbols, and space them evenly. **Route** resets
   the paths of the selected lines.
 - **Style** -> one **Color** field that sets the main color of each item, such as the
-  color of a valve or the stroke of a line. **Stroke**, **Fill**, and **Text** show for
-  items where they are a second color, such as the fill of a tank. The **Selection**
-  swatches list each color in use. Change a swatch to recolor every item that uses it.
+  color of a valve or the stroke of a line. **Stroke** and **Fill** show for items where
+  they are a second color, such as the fill of a tank. The **Selection** swatches list
+  each color in use. Change a swatch to recolor every item that uses it. **Text** sets
+  the text style of each item, and the text color of a readout, a scale, or a tank.
   **Valve**, **Symbol size**, **Pipe ends**, and **Line style** are also on this tab.
 - **Label** -> the labels of the symbols and the lines.
 - **Telemetry** -> **Readout**, **Staleness**, and **Number format**.
@@ -357,7 +358,7 @@ flip. The order and flip keys work only while the schematic has the focus.
 While editing is on, the **Layers** panel at the top left lists the symbols and groups,
 with the symbol in front first. A group lists its symbols, then a **Lines** item with
 the lines inside the group. The **Lines** item at the top holds the lines that join two
-groups or are in no group. Click <Icon.Layers /> to hide or show the panel. Drag its
+groups or are in no group. Click <Icon.Sidebar /> to hide or show the panel. Drag its
 right edge to change its width.
 
 - Click an item to select it. A click on a group or a **Lines** item selects all that it
@@ -501,9 +502,14 @@ The **Properties** tab shows different tabs for each kind of symbol.
 
 ### Style tab
 
-| Group      | Fields                                                                                    |
-| ---------- | ----------------------------------------------------------------------------------------- |
-| Appearance | **Stroke** and **Scale**. A readout also has **Fill**, **Text**, **Size**, and **Width**. |
+| Group      | Fields                                                                       |
+| ---------- | ---------------------------------------------------------------------------- |
+| Text       | On a readout, the **Style** and the **Color** of the text.                   |
+| Appearance | **Stroke** and **Scale**. A readout has **Stroke**, **Fill**, and **Width**. |
+
+**Style** is a text style of the Library, or your own size and weight. The box of a
+readout grows with the size of its text. For the numbers of a scale, use **Text style**
+and **Text color**. A tank has them on its **Fill** tab.
 
 A valve, pump, switch, light, or custom symbol has **Color**, **Scale**, **Motion**, and
 **Orientation** under **Appearance**. **Motion** turns the motion of the symbol on or
@@ -529,7 +535,8 @@ lists it.
 | **Text**       | Text that the label draws in place of the name. Leave it empty for the name. |
 | **Show**       | Shows or hides the label. A hidden label keeps its name in the Layers panel. |
 | **Wrap width** | The width at which the label wraps.                                          |
-| **Size**       | The text size of the label.                                                  |
+| **Style**      | The size and weight of the label: a text style, or your own.                 |
+| **Color**      | The color of the label. **Auto** is the color of the style, if it has one.   |
 | **Alignment**  | The side that the lines of the label line up on.                             |
 
 **Places** shows the symbol with the items around it: its name, its readout, and its
@@ -546,8 +553,9 @@ You can also turn on editing, select the symbol, and drag an item on the schemat
 puts it back on a side.
 
 A button and an **Off page** symbol have no **Show**, because the label is the text on
-them. A line has only **Name**, **Text**, **Show**, and **Size**. A drawn line, a text
-box, and a group have **Name** beside their other fields.
+them. The size of a button sets the size of its label, so a button has no **Style** or
+**Color**. A line has only **Name**, **Text**, **Show**, **Style**, and **Color**. A
+drawn line, a text box, and a group have **Name** beside their other fields.
 
 ### Telemetry tab
 

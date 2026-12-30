@@ -15,6 +15,7 @@ import {
   panel,
   project,
   schematic,
+  type text,
 } from "@synnaxlabs/client";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -29,6 +30,7 @@ import {
   type runtime,
   sleep,
   TimeSpan,
+  uuid,
   type xy,
 } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
@@ -871,6 +873,63 @@ describe("Schematic tab content", () => {
         });
       });
 
+      it("should paste the size and weight of a copied style that is deleted", async () => {
+        const style = await client.textStyles.create({
+          name: uniqueName("style"),
+          size: 31,
+          weight: 650,
+        });
+        const textStyle: text.Ref = { type: "named", key: style.key };
+        const { key, store } = await renderMenu(["a"], {
+          nodes: [tank("a", 0, { label: { textStyle } }), tank("b", 200)],
+          edges: [],
+        });
+        await copyFromA(key, store, ["b"]);
+        const { copied } = store.getState()[Session.Schematic.SLICE_NAME];
+        expect(copied?.looks).toMatchObject({
+          [style.key]: { type: "fixed", size: 31, weight: 650 },
+        });
+        await client.textStyles.delete(style.key);
+        await open(getElement("b"));
+        clickItem("Paste properties");
+        fireEvent.click(
+          await screen.findByRole("menuitem", { name: "Label", hidden: true }),
+        );
+        await waitFor(async () => {
+          const { b } = await retrieveConfigs(key);
+          expect(b).toMatchObject({
+            label: { textStyle: { type: "fixed", size: 31, weight: 650 } },
+          });
+        });
+      });
+
+      // A window opened after the delete never held the style.
+      it("should paste the size and weight of a copied style that the client does not know", async () => {
+        const { key, store } = await renderMenu(["b"], {
+          nodes: [tank("b", 200)],
+          edges: [],
+        });
+        const styleKey = uuid.create();
+        const { config } = tank("a", 0, {
+          label: { textStyle: { type: "named", key: styleKey } },
+        });
+        const looks = {
+          [styleKey]: { type: "fixed" as const, size: 31, weight: 650 },
+        };
+        act(() => {
+          store.dispatch(Session.Schematic.copyProperties({ config, looks }));
+        });
+        await open(getElement("b"));
+        clickItem("Paste properties");
+        fireEvent.click(
+          await screen.findByRole("menuitem", { name: "Label", hidden: true }),
+        );
+        await waitFor(async () => {
+          const { b } = await retrieveConfigs(key);
+          expect(b).toMatchObject({ label: { textStyle: looks[styleKey] } });
+        });
+      });
+
       it("should undo a paste onto several symbols in one step", async () => {
         const { key, store } = await renderMenu(["a"], {
           nodes: NODES_WITH_RED,
@@ -1010,7 +1069,7 @@ describe("Schematic tab content", () => {
           states: [{ ...copied, bounds: { lower: 0, upper: 20 } }],
         });
         act(() => {
-          store.dispatch(Session.Schematic.copyProperties({ config }));
+          store.dispatch(Session.Schematic.copyProperties({ config, looks: {} }));
         });
         getCanvas().focus();
         await act(async () => {

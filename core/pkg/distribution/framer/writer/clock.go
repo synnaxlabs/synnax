@@ -184,6 +184,8 @@ type clockWriter struct {
 	// lacked holds the keys of member that the session lacked control of when the
 	// running call read control.
 	lacked []cesium.ChannelKey
+	// units holds the key of the unit of each key of member that has one.
+	units map[cesium.ChannelKey]uint16
 }
 
 // readControl reads skip for each key of the session in the group under the entry's

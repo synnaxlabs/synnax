@@ -280,6 +280,32 @@ describe("Resource", () => {
       await expect.poll(() => latest?.name).toEqual("renamed");
     });
 
+    it("should read only the key of a change", () => {
+      const { cache } = createStreamedCache();
+      const createTable = vi.spyOn(cache, "createTable");
+      new resource.Client({
+        unary: { send: vi.fn(), use: vi.fn() },
+        cache,
+        channels: { table: { set: "table_set", delete: "table_delete" } } as Record<
+          resource.Type,
+          resource.Channels | null
+        >,
+      });
+      const [{ listen }] = createTable.mock.calls[0];
+      const listener = listen
+        ?.map((spec) => spec.bind(createTable.mock.results[0].value))
+        .find(({ channel }) => channel === "table_set");
+      const readActions = vi.fn(() => []);
+      const sample = {
+        key: "k",
+        get actions() {
+          return readActions();
+        },
+      };
+      expect(listener?.skim?.(sample)).toEqual({ key: "k" });
+      expect(readActions).not.toHaveBeenCalled();
+    });
+
     it("should show a rename that arrives during the first read", async () => {
       const target: resource.ID = { type: "range", key: uuid.create() };
       const named = (name: string) => ({
