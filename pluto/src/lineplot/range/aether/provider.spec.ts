@@ -218,19 +218,18 @@ describe("Provider", () => {
 
   it("shows the years of a range in another year in its tooltip", async () => {
     const start = createAnchor();
-    const end = start.add(TimeSpan.days(2));
-    await create([{ name: `old-${id.create()}`, timeRange: { start, end } }]);
+    const [{ timeRange }] = await createRanges(start, [[0, TimeSpan.days(2).seconds]]);
     const recorder = canvasTest.record();
     const { provider, point } = mount(recorder);
     point({ x: 500, y: -14 });
     const texts = (): string[] => {
       recorder.upper2d.calls.length = 0;
-      draw(provider, renderProps(new TimeRange(start, end)));
+      draw(provider, renderProps(timeRange));
       return recorder.upper2d.calls
         .filter((c) => c.op === "fillText")
         .map((c) => c.args[0] as string);
     };
-    const [from, to] = [start, end].map(
+    const [from, to] = [timeRange.start, timeRange.end].map(
       (t) =>
         `${t.toString("date", "local")}, ${t.localYear} ${t.toString("time", "local")}`,
     );

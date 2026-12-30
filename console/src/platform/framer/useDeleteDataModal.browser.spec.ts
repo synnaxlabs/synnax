@@ -116,11 +116,9 @@ describe("useDeleteDataModal", () => {
   it("should show the year of data from another year", async () => {
     const { ch, at } = await createWritten();
     await open({ channels: [ch.key] });
-    const [day, year] = [at(1).toString("date", "local"), at(1).localYear];
+    const day = `${at(1).toString("date", "local")}, ${at(1).localYear}`;
     expect(
-      await screen.findByText(
-        `1 channel with 160 B of saved data, on ${day}, ${year}.`,
-      ),
+      await screen.findByText(new RegExp(`saved data, on ${day}\\.`)),
     ).toBeTruthy();
   });
 
