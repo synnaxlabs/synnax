@@ -211,11 +211,6 @@ export interface RequestFieldsProps {
   body?: boolean;
   /** Shows whether the server takes a request sent twice as one. */
   idempotent?: boolean;
-  /**
-   * Called before an edit that changes where the request goes: its method, its path,
-   * or the value of a path parameter.
-   */
-  onAddressChange?: () => void;
   /** Fields after the path and the body. */
   children?: ReactNode;
 }
@@ -238,7 +233,6 @@ export const RequestFields = ({
   methods,
   body = false,
   idempotent = false,
-  onAddressChange,
   children,
 }: RequestFieldsProps): ReactElement | null => {
   const ctx = Form.useContext();
@@ -269,7 +263,6 @@ export const RequestFields = ({
       if (payload != null) format.set(messagePath.payload, payload);
     });
   const setLine = (next: Line) => {
-    onAddressChange?.();
     let payload: icd.Payload | undefined;
     if (body && typedBody && !sendsBody(next.method) && sendsBody(request.method)) {
       const cleared = parseBody(message.payload, "");
@@ -279,11 +272,8 @@ export const RequestFields = ({
   };
   const handleImport: Curl.Apply = (command) => {
     const next = fromCurl(message, write.bindings, command, { methods, body });
-    if (next.moved) onAddressChange?.();
     setRequest(next.http, next.payload);
-    // A move gives each channel binding of the write a new channel, so this keeps them.
-    const { value: held } = ctx.get(path.bindings);
-    ctx.set(path.bindings, next.bind(held));
+    ctx.set(path.bindings, next.bindings);
     return next.notes;
   };
   const statusAt = (statuses: Status.Crude[], at: string) =>
@@ -374,7 +364,6 @@ export const RequestFields = ({
                 <Input.Text
                   value={entry.value ?? ""}
                   onChange={(next: string) => {
-                    onAddressChange?.();
                     const { value: bindings } = ctx.get(path.bindings);
                     ctx.set(path.bindings, typeValue(bindings, entry, next));
                   }}

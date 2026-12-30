@@ -33,15 +33,22 @@ const (
 	windowSlots = 512
 )
 
-// packedDensity returns the number of bytes of a sample of c, or false when version 5
-// cannot hold the samples of c.
-func packedDensity(c Config) (int, bool) {
-	if c.Variable {
-		return 0, false
-	}
-	d := int(telem.DataTypeCode(c.DataType).DataType().Density())
+// packedDensity returns the number of bytes of a sample of the data type code dataType,
+// or false when version 5 cannot hold its samples.
+func packedDensity(dataType uint8) (int, bool) {
+	d := int(telem.DataTypeCode(dataType).DataType().Density())
 	return d, d == 1 || d == 2 || d == 4 || d == 8
 }
+
+// Packable reports whether version 5 can hold samples of the data type code dataType.
+func Packable(dataType uint8) bool {
+	_, ok := packedDensity(dataType)
+	return ok
+}
+
+// MaxPackedSize returns the most stream bytes that raw bytes of samples take in version
+// 5: those of blocks that packing does not shrink.
+func MaxPackedSize(raw int64) int64 { return packedSize(raw, raw) }
 
 // slotCount returns the number of entries of the table for raw bytes of samples.
 func slotCount(raw int64) int64 { return (raw+BlockSize-1)/BlockSize + 1 }
@@ -74,7 +81,7 @@ type Packer struct {
 // error that wraps validate.ErrValidation when a sample of w does not take 1, 2, 4, or
 // 8 bytes.
 func NewPacker(w *Writer, limit int64) (*Packer, error) {
-	d, ok := packedDensity(w.cfg)
+	d, ok := packedDensity(w.cfg.DataType)
 	v := validate.New()
 	v.Ternaryf("data_type", !ok, "a packed segment cannot hold data type %d",
 		w.cfg.DataType)
@@ -205,7 +212,7 @@ func (rd *Reader) loadPacked(r io.ReaderAt, s Committed) error {
 	}
 	t.id, t.held, t.from = 0, -1, -1
 	var ok bool
-	if t.density, ok = packedDensity(s.Config); !ok {
+	if t.density, ok = packedDensity(s.DataType); !ok {
 		return rd.corrupt(s, "it cannot hold data type %d", s.DataType)
 	}
 	if s.Length < BlockSize || s.Length%BlockSize != 0 {

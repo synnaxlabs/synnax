@@ -10,44 +10,13 @@
 import { Icon } from "@synnaxlabs/lyra/icon";
 
 import { Configure } from "@/feature/ethercat/device/Configure";
-import { formatLocation } from "@/feature/ethercat/device/location";
 import { ScanAction } from "@/feature/ethercat/device/ScanAction";
-import {
-  INTEGRATION_KEY,
-  isConfigured,
-  isConnected,
-  MAKE,
-  SLAVE_MODEL,
-} from "@/feature/ethercat/device/types";
-import { useRetrieveMultiple as useMasters } from "@/feature/ethercat/master/queries";
-import { slotOf } from "@/feature/ethercat/slave/hardware";
-import { useRetrieveMultiple } from "@/feature/ethercat/slave/queries";
+import { INTEGRATION_KEY, MAKE, SLAVE_MODEL } from "@/feature/ethercat/device/types";
+import { ADAPTER } from "@/feature/ethercat/slave/hardware";
 import { SCAN_TYPE } from "@/feature/ethercat/types";
 import type { Device } from "@/platform/device";
 
-const ALL = {};
-
-const useFound = (): Device.Found[] | undefined => {
-  const slaves = useRetrieveMultiple(ALL).data;
-  const masters = useMasters(ALL).data;
-  if (slaves == null || masters == null) return undefined;
-  return slaves.map((s) => {
-    const master = masters.find(({ key }) => key === s.master);
-    const slot = master == null ? null : slotOf(master, s.key);
-    return {
-      key: s.key,
-      name: s.name,
-      model: SLAVE_MODEL,
-      rack: s.rack,
-      location: slot == null ? "" : formatLocation("", slot),
-      configured: isConfigured(s),
-      connected: isConnected(s),
-      status: s.status,
-    };
-  });
-};
-
-const ListFound = ({ children }: Device.ListFoundProps) => children(useFound());
+const ListFound = ({ children }: Device.ListFoundProps) => children(ADAPTER.useFound());
 
 export const HARDWARE: Device.Hardware = {
   key: INTEGRATION_KEY,

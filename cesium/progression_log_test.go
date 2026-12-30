@@ -173,8 +173,8 @@ var _ = Describe("Progressions on the pointer log", func() {
 		}
 		return out
 	}
-	// irregular returns 40,000 stamps at random gaps of up to 1 ms, which do not
-	// encode.
+	// irregular returns 40,000 stamps at random gaps of up to 1 ms, which progressions
+	// do not halve.
 	irregular := func() []telem.TimeStamp {
 		r := rand.New(rand.NewPCG(3, 4))
 		out := make([]telem.TimeStamp, 40_000)
@@ -290,85 +290,43 @@ var _ = Describe("Progressions on the pointer log", func() {
 		})
 	}
 
-	It("Should keep an irregular clock at version 1, and read it no more after a "+
-		"reopen", func(ctx SpecContext) {
+	DescribeTable("Should pack an irregular clock, and read, search, and cut it as "+
+		"version 1 did", func(ctx SpecContext, readsChecked bool) {
 		stamps := irregular()
+		stop()
+		Expect(db.Close(ctx)).To(Succeed())
+		rate, checked = 1, readsChecked
+		open(ctx)
 		write(ctx, stamps, 1_000)
-		// The pass at open tries the sealed clock before the pass of the delete, which
-		// pads the 20,000 live samples of data to 3 blocks.
+		mid := stamps[1_000].Range(stamps[30_000])
+		s1, v1, a1 := read(ctx, telem.TimeRangeMax)
+		s2, v2, a2 := read(ctx, mid)
+		Expect(files(idx)()).To(ContainElements(int64(320_016), int64(8)))
+		rate = 1 << 30
 		reopen(ctx)
-		deleteData(ctx, stamps[0].Range(stamps[20_000]))
-		Eventually(files(data)).Should(ContainElement(int64(196_620)))
-		before := files(idx)()
-		Expect(before).To(ConsistOf(int64(320_016), int64(8)), "the try left no file")
-		reopen(ctx)
-		// The delete searches the clock, so the count starts after it. The pass of the
-		// delete then pads the 1,000 live samples of data to one block.
-		deleteData(ctx, stamps[20_000].Range(stamps[39_000]))
-		fs.reads.Store(0)
-		Eventually(files(data)).Should(ContainElement(int64(65_540)))
-		Expect(fs.reads.Load()).To(BeZero())
-		Expect(files(idx)()).To(Equal(before))
-		Expect(errs.sent()).To(BeEmpty())
-	})
-
-	// writeHalf writes the stamps of irregular, deletes the middle half of them from
-	// both channels, and seals their segments. It returns the stamps. The delete comes
-	// before the seal, so no try sees the whole clock.
-	writeHalf := func(ctx context.Context) []telem.TimeStamp {
-		GinkgoHelper()
-		stamps := irregular()
-		fill(ctx, stamps, 1_000)
+		// The gaps take 20 bits each, so the 320,000 bytes of stamps fit in 2 blocks.
+		Eventually(files(idx)).Should(ConsistOf(int64(131_080), int64(8)))
+		for range 2 {
+			s, v, a := read(ctx, telem.TimeRangeMax)
+			Expect(s).To(Equal(s1))
+			Expect(v).To(Equal(v1))
+			Expect(a).To(Equal(a1))
+			s, v, a = read(ctx, mid)
+			Expect(s).To(Equal(s2))
+			Expect(v).To(Equal(v2))
+			Expect(a).To(Equal(a2))
+			reopen(ctx)
+		}
 		dead := stamps[10_000].Range(stamps[30_000])
 		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data, idx}, nil, dead)).
 			To(Succeed())
-		seal(ctx, stamps)
-		return stamps
-	}
-
-	It("Should free the dead half of an irregular clock with a version 1 copy", func(
-		ctx SpecContext,
-	) {
-		writeHalf(ctx)
-		s1, v1, a1 := read(ctx, telem.TimeRangeMax)
-		Expect(v1).To(HaveLen(20_000 + 1))
-		Eventually(files(idx)).Should(ConsistOf(int64(196_620), int64(8)),
-			"20,000 live stamps padded to 3 blocks")
-		s, v, a := read(ctx, telem.TimeRangeMax)
-		Expect(s).To(Equal(s1))
-		Expect(v).To(Equal(v1))
-		Expect(a).To(Equal(a1))
-		reopen(ctx)
-		s, v, a = read(ctx, telem.TimeRangeMax)
-		Expect(s).To(Equal(s1))
-		Expect(v).To(Equal(v1))
-		Expect(a).To(Equal(a1))
+		Eventually(files(idx)).Should(ConsistOf(int64(65_540), int64(8)))
+		s, v, _ := read(ctx, telem.TimeRangeMax)
+		Expect(s).To(Equal(slices.Delete(slices.Clone(s1), 10_000, 30_000)))
+		Expect(v).To(Equal(slices.Delete(slices.Clone(v1), 10_000, 30_000)))
 		Expect(errs.sent()).To(BeEmpty())
-	})
-
-	It(
-		"Should try the version 1 copy of an irregular clock once, and never again",
-		func(
-			ctx SpecContext,
-		) {
-			stamps := writeHalf(ctx)
-			kept := ConsistOf(int64(196_620), int64(8))
-			Eventually(files(idx)).Should(kept)
-			// The signal of a small delete starts a pass that tries the copy. The
-			// writers created 2 files, and the compactor a try, the copy, and a try of
-			// the copy.
-			deleteData(ctx, stamps[0].Range(stamps[10]))
-			Eventually(fs.creates.Load).Should(BeEquivalentTo(5))
-			Eventually(files(idx)).Should(kept, "the last try left no file")
-			reopen(ctx)
-			// The second pass starts after the first one ends, with any try in it.
-			deleteData(ctx, stamps[10].Range(stamps[5_000]))
-			Eventually(files(data)).Should(ContainElement(int64(131_080)))
-			deleteData(ctx, stamps[5_000].Range(stamps[39_000]))
-			Eventually(files(data)).Should(ContainElement(int64(65_540)))
-			Expect(fs.creates.Load()).To(BeEquivalentTo(5))
-			Expect(files(idx)()).To(kept)
-			Expect(errs.sent()).To(BeEmpty())
-		},
+	},
+		Entry("with reads not checked", false),
+		Entry("with reads checked", true),
 	)
 })

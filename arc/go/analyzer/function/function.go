@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	acontext "github.com/synnaxlabs/arc/analyzer/context"
 	"github.com/synnaxlabs/arc/analyzer/statement"
+	"github.com/synnaxlabs/arc/analyzer/structs"
 	atypes "github.com/synnaxlabs/arc/analyzer/types"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/literal"
@@ -76,6 +77,7 @@ func CollectDeclarations(ctx acontext.Context[parser.IProgramContext]) {
 			}
 		}
 	}
+	narrowStructParams(ctx)
 }
 
 // CollectInputs extracts input parameter types without adding them to scope.
@@ -93,7 +95,11 @@ func CollectInputs[T antlr.ParserRuleContext](
 		inputType := inferInputType(ctx, cfg)
 
 		var defaultValue any
-		if lit := cfg.Literal(); lit != nil && cfg.BodyType() == nil {
+		if lit := cfg.Literal(); lit != nil && cfg.StructType() != nil {
+			ctx.Diagnostics.Add(codes.StructValue.Atf(
+				lit, "struct parameter '%s' cannot have a default", inputName,
+			))
+		} else if lit != nil && cfg.BodyType() == nil {
 			value, err := literal.Parse(ctx.Child(lit).AST, inputType)
 			if err != nil {
 				ctx.Diagnostics.Add(
@@ -151,6 +157,10 @@ func inferInputType[T antlr.ParserRuleContext](
 	}
 	if typeCtx := cfg.Type_(); typeCtx != nil {
 		return inferType(ctx, typeCtx)
+	}
+	if structType := cfg.StructType(); structType != nil {
+		t, _ := structs.ParamType(ctx, structType)
+		return t
 	}
 	return types.Type{}
 }
@@ -238,6 +248,17 @@ func collectOutputs[T antlr.ParserRuleContext](
 		return
 	}
 
+	// A struct is no return type, and a name that is no struct has its own error.
+	if structType := outputType.StructType(); structType != nil {
+		if _, decl := structs.ParamType(ctx, structType); decl != nil {
+			ctx.Diagnostics.Add(codes.StructValue.Atf(
+				structType, "a function cannot return the struct '%s'",
+				structType.GetText(),
+			).WithNote("a function returns a value, such as `f32`"))
+		}
+		return
+	}
+
 	// Case 3: Multiple or parenthesized outputs (e.g., "(result f64)" or "(a f64, b
 	// f64)")
 	if multiOutputBlock := outputType.MultiOutputBlock(); multiOutputBlock != nil {
@@ -284,13 +305,15 @@ func Analyze(ctx acontext.Context[parser.IFunctionDeclarationContext]) {
 				outputs[0].Type,
 			))
 		}
-		for _, output := range outputs {
-			if !returns && !checkOutputAssignedInBlock(block, output.Name) {
-				ctx.Diagnostics.Add(codes.OutputNeverAssigned.Atf(ctx.AST,
-					"output '%s' is never assigned in function '%s'",
-					output.Name,
-					name,
-				))
+		if !returns {
+			for _, output := range outputs {
+				if !checkOutputAssignedInBlock(block, output.Name) {
+					ctx.Diagnostics.Add(codes.OutputNeverAssigned.Atf(ctx.AST,
+						"output '%s' is never assigned in function '%s'",
+						output.Name,
+						name,
+					))
+				}
 			}
 		}
 	}
@@ -466,6 +489,10 @@ func AddInputsToScope[T antlr.ParserRuleContext](
 	}
 	for _, cfg := range inputList.AllInput() {
 		inputName := cfg.IDENTIFIER().GetText()
+		if cfg.StructType() != nil {
+			addStructInput(ctx, cfg, scope)
+			continue
+		}
 		inputType := inferInputType(ctx, cfg)
 
 		var defaultValue any
@@ -489,6 +516,47 @@ func AddInputsToScope[T antlr.ParserRuleContext](
 		}); err != nil {
 			ctx.Diagnostics.Add(diagnostics.Error(err, cfg))
 		}
+	}
+}
+
+// addStructInput adds the struct parameter cfg and each field that scope takes of it.
+func addStructInput[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	cfg parser.IInputContext,
+	scope *symbol.Symbol,
+) {
+	name := cfg.IDENTIFIER().GetText()
+	param, _ := scope.Type.Inputs.Get(name)
+	n := parser.IdentifierName(cfg.StructType().Identifier())
+	// The declaration of the parameter reports a name that is not a struct.
+	decl, err := ctx.Scope.ResolveMember(ctx, n.Head, n.Tail)
+	if err != nil || decl.Kind != symbol.KindStruct {
+		return
+	}
+	var fieldErrs []error
+	for _, field := range param.Type.Inputs {
+		if _, err := scope.Add(ctx, symbol.Symbol{
+			Name: symbol.FieldName(name, field.Name),
+			Kind: symbol.KindInput,
+			Type: field.Type,
+			AST:  cfg,
+		}); err != nil {
+			fieldErrs = append(fieldErrs, err)
+		}
+	}
+	// A clash of the name of the parameter gives one error, with no error for a field.
+	if _, err := scope.Add(ctx, symbol.Symbol{
+		Name:   name,
+		Kind:   symbol.KindInput,
+		Type:   param.Type,
+		Struct: decl,
+		AST:    cfg,
+	}); err != nil {
+		ctx.Diagnostics.Add(diagnostics.Error(err, cfg))
+		return
+	}
+	for _, err := range fieldErrs {
+		ctx.Diagnostics.Add(diagnostics.Error(err, cfg))
 	}
 }
 

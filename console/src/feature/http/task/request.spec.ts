@@ -40,18 +40,16 @@ const createMessage = (
 
 describe("HTTP.Task.Request", () => {
   describe("names", () => {
-    it("should name a request, its reply, and its endpoint as the Core does", () => {
+    it("should name a request and its reply", () => {
       const line = { method: "GET", path: "/a" } as const;
       expect(Request.messageName(line)).toBe("GET /a");
       expect(Request.replyName(line)).toBe("GET /a response");
-      expect(Request.endpointName(line)).toBe("endpoint GET /a");
     });
 
     it("should name a request with an empty path after its method", () => {
       const line = { method: "POST", path: "" } as const;
       expect(Request.messageName(line)).toBe("POST");
       expect(Request.replyName(line)).toBe("POST response");
-      expect(Request.endpointName(line)).toBe("new POST endpoint");
     });
   });
 
@@ -435,9 +433,10 @@ describe("HTTP.Task.Request", () => {
       const accept = createParameter("Accept", "header", "text/plain");
       const old = createParameter("old", "query");
       const message = createMessage("GET", { path: "/a", parameters: [accept, old] });
+      const channel: icd.WriteBinding = { type: "channel", field: "f", channel: 1 };
       const next = Request.fromCurl(
         message,
-        [],
+        [createValue(old.key, "1"), channel],
         {
           ...command,
           queryParams: [{ parameter: "page", value: "2" }],
@@ -449,13 +448,11 @@ describe("HTTP.Task.Request", () => {
         expect.objectContaining({ name: "page", location: "query" }),
         accept,
       ]);
-      const channel: icd.WriteBinding = { type: "channel", field: "f", channel: 1 };
-      expect(next.bind([createValue(old.key, "1"), channel])).toEqual([
+      expect(next.bindings).toEqual([
         channel,
         createValue(next.http.parameters[0].key, "2"),
         createValue(accept.key, "text/csv"),
       ]);
-      expect(next.moved).toBe(false);
     });
 
     it("should match a query parameter by case", () => {
@@ -483,8 +480,7 @@ describe("HTTP.Task.Request", () => {
           READ,
         );
         expect(next.http).toMatchObject({ path: "/units/{id}", parameters: [id] });
-        expect(next.bind(bindings)).toEqual(bindings);
-        expect(next.moved).toBe(false);
+        expect(next.bindings).toEqual(bindings);
       });
 
       it("should lose the parameter when the command sends to another path", () => {
@@ -495,8 +491,7 @@ describe("HTTP.Task.Request", () => {
           READ,
         );
         expect(next.http).toMatchObject({ path: "/units/4", parameters: [] });
-        expect(next.bind(bindings)).toEqual([]);
-        expect(next.moved).toBe(true);
+        expect(next.bindings).toEqual([]);
       });
     });
 
@@ -604,7 +599,7 @@ describe("HTTP.Task.Request", () => {
             expect.objectContaining({ name: "X-Unit" }),
             type,
           ]);
-          expect(next.bind(bindings)).toEqual([
+          expect(next.bindings).toEqual([
             bindings[0],
             createValue(next.http.parameters[0].key, "1"),
           ]);
@@ -651,14 +646,14 @@ describe("HTTP.Task.Request", () => {
           const sent = { ...post, body: "x=1", contentType: "text/plain" };
           const next = Request.fromCurl(write, [], sent, WRITE);
           expect(next.http.parameters).toEqual([type]);
-          expect(next.bind([])).toEqual([]);
+          expect(next.bindings).toEqual([]);
         });
 
         it("should become the one that the command gives with -H", () => {
           const headers = [{ name: "Content-Type", value: "text/plain" }];
           const next = Request.fromCurl(write, [], { ...post, headers }, WRITE);
           expect(next.http.parameters).toEqual([type]);
-          expect(next.bind([])).toEqual([createValue(type.key, "text/plain")]);
+          expect(next.bindings).toEqual([createValue(type.key, "text/plain")]);
         });
       });
 

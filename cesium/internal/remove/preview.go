@@ -188,7 +188,7 @@ func (c *deleteCount) add(
 	bytes := int64(seg.Pointers.Size())
 	left := bytes - int64(read.Scale(uint64(bytes), uint64(taken), uint64(live)))
 	if seg.File == 0 {
-		c.preview.Freed += freedBy(c.e, key, seg, left)
+		c.preview.Freed += freedBy(c.e, key, seg, left, split.LeftEnd(seg.Pointers))
 		return true
 	}
 	f := store.OldFile{Key: key, N: seg.File}
@@ -241,21 +241,25 @@ func (c *deleteCount) addOldFiles() error {
 }
 
 // freedBy returns the disk space that a delete from seg, a segment of key in a file of
-// its own, frees when it leaves left stream bytes of its samples. It leaves out what a
-// rewrite frees without the delete.
+// its own, frees when it leaves left bytes of its samples, the last of which ends at
+// offset end. It leaves out what a rewrite frees without the delete.
 func freedBy(
 	e *store.Engine,
 	key channel.Key,
 	seg state.Segment,
-	left int64,
+	left, end int64,
 ) telem.Size {
 	com := e.Files.Committed(key, seg)
 	before, after := com.Length, int64(0)
 	if seg.Part == 0 {
-		before = e.State.RewrittenLength(&seg, int64(seg.Pointers.Size()))
+		before = e.State.RewrittenLength(
+			&seg,
+			int64(seg.Pointers.Size()),
+			seg.Pointers.End(),
+		)
 	}
 	if left > 0 {
-		after = e.State.RewrittenLength(&seg, left)
+		after = e.State.RewrittenLength(&seg, left, end)
 	}
 	return telem.Size(com.FileOffset(before) - com.FileOffset(after))
 }

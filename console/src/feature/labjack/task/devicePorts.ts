@@ -50,7 +50,7 @@ const portsRead = (channel: ReadChannel): string[] => {
  * connector count only once a task uses one of them.
  */
 export const devicePorts = (
-  { model: name, ports }: Pick<labjack.device.Device, "model" | "ports">,
+  { model: name }: Pick<labjack.device.Device, "model">,
   tasks: Pick<task.Task, "type" | "config">[],
 ): PlatformDevice.Ports | null => {
   const model = Device.MODELS[name];
@@ -68,9 +68,7 @@ export const devicePorts = (
     ({ prefix, numbers, connector }) =>
       connector == null || numbers.some((n) => used.has(`${prefix}${n}`)),
   );
-  const mux80 =
-    ("mux80Attached" in ports && ports.mux80Attached) ||
-    banks.some(({ connector }) => connector != null);
-  if (mux80) terminals(Device.MUX80_ADDRESS_LINES).forEach((line) => used.add(line));
+  if (banks.some(({ connector }) => connector != null))
+    terminals(Device.MUX80_ADDRESS_LINES).forEach((line) => used.add(line));
   return { banks, used };
 };

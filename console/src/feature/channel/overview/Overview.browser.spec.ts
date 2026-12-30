@@ -10,7 +10,6 @@
 import {
   channel,
   DataType,
-  labjack,
   PathError,
   type rack,
   type Synnax,
@@ -34,6 +33,7 @@ import { createTaskStatus } from "@/platform/task/testutil";
 import { Tree } from "@/platform/tree";
 import {
   awaitTextEditingElement,
+  MONACO_TIMEOUT,
   queryIcon,
   resolveFocusedTab,
   uniqueToken,
@@ -45,7 +45,6 @@ await preloadOverview();
 
 const ITEMS: Tree.Items = {
   task: Tree.createItem({ typeName: "Task", useOnSelect: () => () => {} }),
-  labjack_device: Tree.createItem({ typeName: "LabJack device" }),
 };
 
 const createChannel = async (description = ""): Promise<channel.Channel> =>
@@ -63,21 +62,7 @@ const createLabJack = async (rackKey: rack.Key) =>
     serial: Math.floor(Math.random() * 0xfffffffe) + 1,
     connection: "LJM_ctUSB",
     model: "t7",
-    ports: { model: "t7" },
   });
-
-/** Makes the device keep the channel at a port, as a deploy of a task does. */
-const keepAtPort = async (
-  device: labjack.device.Device,
-  ports: "analog_input" | "digital_input",
-  value: Record<string, channel.Key>,
-): Promise<void> => {
-  const path = ["ports", ports];
-  await client.labjack.devices.dispatch(
-    device.key,
-    labjack.device.set({ path, value }),
-  );
-};
 
 /** Returns the client of a user who has only these actions on channels and panels. */
 const createChannelUser = async (
@@ -232,51 +217,7 @@ describe("Channel.Overview", () => {
       await waitFor(() => expect(queryIcon(entry, "refresh")).toBeNull());
     });
 
-    it("should show the device that keeps the channel once no task names it", async () => {
-      const ch = await createChannel();
-      const rack = await client.racks.create({ name: uniqueName("rack") });
-      const device = await createLabJack(rack.key);
-      await keepAtPort(device, "digital_input", { DIO2: ch.key });
-      await renderOverview(ch.key, { items: ITEMS });
-      const entry = await findEntry("Source", device.name);
-      expect(entry.textContent).toContain("LabJack device");
-      expect(entry.tagName).toBe("DIV");
-    });
-
-    it("should list a device that keeps the channel after its task moved under Used by", async () => {
-      const ch = await createChannel();
-      const { device, tsk } = await createLabJackRead(ch);
-      const rack = await client.racks.create({ name: uniqueName("rack") });
-      const old = await createLabJack(rack.key);
-      await keepAtPort(old, "analog_input", { AIN0: ch.key });
-      await renderOverview(ch.key, { items: ITEMS });
-      const entry = await findEntry("Source", tsk.name);
-      await waitFor(() => expect(entry.textContent).toContain(device.name));
-      expect(entry.textContent).not.toContain(old.name);
-      const usedBy = within(await findSection("Used by"));
-      await usedBy.findByText(old.name);
-      expect(usedBy.queryByText("Written by")).toBeNull();
-    });
-
-    it("should leave the device of its task out of Source and Used by", async () => {
-      const ch = await createChannel();
-      const { device, tsk } = await createLabJackRead(ch);
-      await keepAtPort(device, "analog_input", { AIN0: ch.key });
-      const [{ uses }] = await createTestClient().channels.retrieve({
-        where: { key: { eq: ch.key } },
-        includeUses: true,
-      });
-      expect(uses?.map(({ id }) => id.type).sort()).toEqual(["labjack_device", "task"]);
-      await renderOverview(ch.key, { items: ITEMS });
-      const entry = await findEntry("Source", tsk.name);
-      await waitFor(() => expect(entry.textContent).toContain(device.name));
-      expect(screen.queryByText("LabJack device")).toBeNull();
-      await within(await findSection("Used by")).findByText(
-        "Nothing uses this channel.",
-      );
-    });
-
-    it("should show the camera that writes a video channel", async () => {
+    it("should show the task that writes a video channel", async () => {
       const ch = await client.channels.create({
         name: uniqueName("video"),
         dataType: DataType.VIDEO,
@@ -290,10 +231,15 @@ describe("Channel.Overview", () => {
         rack: rack.key,
         name: uniqueName("camera"),
         address: { host: "10.0.0.5", port: 554 },
-        reads: [{ path: "/main", channel: ch.key }],
+      });
+      const read = await rack.createTask({
+        name: uniqueName("video_read"),
+        type: "rtsp_read",
+        config: { device: camera.key, path: "/main", channel: ch.key },
       });
       await renderOverview(ch.key, { items: ITEMS });
-      await findEntry("Source", camera.name);
+      const entry = await findEntry("Source", read.name);
+      await waitFor(() => expect(entry.textContent).toContain(camera.name));
     });
 
     it("should show the automation that writes a channel with no other writer", async () => {
@@ -346,17 +292,27 @@ describe("Channel.Overview", () => {
       expect(querySection("Calculation")).toBeNull();
     });
 
-    it("should show the expression of a calculated channel and open its editor", async () => {
-      const ch = await createTestCalculatedChannel(client);
-      await renderOverview(ch.key, { items: ITEMS });
-      const section = await findSection("Calculation");
-      await waitFor(() => expect(section.textContent).toContain("return 1"));
-      expect(querySection("Source")).toBeNull();
-      const edit = queryIcon(section, "edit")?.closest("button");
-      assertDefined(edit);
-      await act(async () => fireEvent.click(edit));
-      await waitFor(() => expect(isModalDrawn()).toBe(true));
-    });
+    it(
+      "should show the expression of a calculated channel and open its editor",
+      { timeout: MONACO_TIMEOUT },
+      async () => {
+        const ch = await createTestCalculatedChannel(client);
+        await renderOverview(ch.key, { items: ITEMS });
+        const section = await findSection("Calculation");
+        await waitFor(() => expect(section.textContent).toContain("return 1"));
+        expect(querySection("Source")).toBeNull();
+        const edit = queryIcon(section, "edit")?.closest("button");
+        assertDefined(edit);
+        await act(async () => fireEvent.click(edit));
+        await waitFor(() => expect(isModalDrawn()).toBe(true));
+        // Monaco loads after the modal draws, and slows the input of the next spec.
+        await waitFor(
+          () =>
+            expect(document.querySelector(".pluto-editor .view-lines")).not.toBeNull(),
+          { timeout: MONACO_TIMEOUT },
+        );
+      },
+    );
   });
 
   describe("name", () => {

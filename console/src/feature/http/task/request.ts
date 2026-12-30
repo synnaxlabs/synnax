@@ -36,14 +36,6 @@ export const messageName = ({ method, path }: Line): string =>
 /** @returns the name of a message that answers a request, such as `GET /a response`. */
 export const replyName = (line: Line): string => `${messageName(line)} response`;
 
-/**
- * @returns the name of an endpoint in a status by the method and the filled path of
- * the request it sends, as the Core and the Driver name it: `endpoint GET /units/3`,
- * or `new GET endpoint` for an empty path.
- */
-export const endpointName = ({ method, path }: Line): string =>
-  path === "" ? `new ${method} endpoint` : `endpoint ${method} ${path}`;
-
 const BODILESS: ReadonlySet<http.Method> = new Set(["GET", "HEAD", "DELETE"]);
 
 /** @returns whether a request of method sends its body. */
@@ -347,14 +339,9 @@ export interface FromCurlOptions {
 }
 
 /** The edits that give a message, and a write of it, the request of a cURL command. */
-export interface FromCurl {
-  http: icd.HTTPRequest;
+export interface FromCurl extends Edit {
   /** The new payload of the message, or undefined to keep the payload it has. */
   payload?: icd.Payload;
-  /** Whether the request goes to another method or path than before. */
-  moved: boolean;
-  /** @returns bindings of the write with the values of the command. */
-  bind: (bindings: icd.WriteBinding[]) => icd.WriteBinding[];
   notes: Curl.Note[];
 }
 
@@ -379,8 +366,7 @@ export const fromCurl = (
       `This endpoint sends ${METHOD_LIST.format(methods)}, and the command sends ${method}.`,
     );
   const held = httpOf(message);
-  const sent = Server.requestOf(message, bindings);
-  const keepsPath = path === sent.path;
+  const keepsPath = path === Server.requestOf(message, bindings).path;
   const notes: Curl.Note[] = [];
   const leaveOutBody = (description: string) =>
     notes.push({
@@ -457,12 +443,10 @@ export const fromCurl = (
   return {
     http: { ...held, method, path: keepsPath ? held.path : path, parameters },
     payload,
-    moved: !keepsPath || method !== sent.method,
-    bind: (current) =>
-      [...values].reduce(
-        (all, [key, value]) => setValue(all, key, value),
-        current.filter(({ field }) => !dropped.has(field)),
-      ),
+    bindings: [...values].reduce(
+      (all, [key, value]) => setValue(all, key, value),
+      bindings.filter(({ field }) => !dropped.has(field)),
+    ),
     notes,
   };
 };
