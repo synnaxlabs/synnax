@@ -42,18 +42,16 @@ const NO_COMMANDS: ChannelTarget[] = [];
 /** @returns what the channels bound to a symbol read, and a write to its commands. */
 export const use = ({
   states,
-  commands = NO_COMMANDS,
+  commands: bindings = NO_COMMANDS,
   ...rest
 }: UseProps): UseReturn => {
+  const commands = bindings.map(({ channel }) => channel);
   const { readings, set } = SymbolNode.use({
     ...rest,
     sources: sources(states),
-    sinks: sinks(commands),
+    sinks: sinks(bindings),
   });
-  const deleted = Channel.useAnyDeleted([
-    ...channels(states),
-    ...commands.map(({ channel }) => channel),
-  ]);
+  const deleted = Channel.useAnyDeleted([...channels(states), ...commands]);
   return {
     readings: read(states, readings),
     commanded: commanded(states, readings),
