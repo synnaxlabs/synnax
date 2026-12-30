@@ -746,20 +746,19 @@ func declareLocal[T antlr.ParserRuleContext](
 	if expr != nil && typeCtx == nil && declareChannelAlias(ctx, name, expr) {
 		return
 	}
+	supported := true
 	if expr != nil {
 		if channel := aliasedChannel(ctx, typeCtx, expr); channel != nil {
 			// An alias copies the key of its channel and reads no sample.
-			atypes.CheckChannel(ctx.Child(expr), channel)
+			supported = atypes.CheckChannel(ctx.Child(expr), channel)
 		} else {
 			expression.Analyze(ctx.Child(expr))
 		}
 	}
-	varType := analyzeVariableDeclarationType(
-		ctx,
-		name,
-		expr,
-		typeCtx,
-	)
+	var varType types.Type
+	if supported {
+		varType = analyzeVariableDeclarationType(ctx, name, expr, typeCtx)
+	}
 	if !varType.IsValid() {
 		if _, err := ctx.Scope.Add(ctx, symbol.Symbol{
 			Name: name,
