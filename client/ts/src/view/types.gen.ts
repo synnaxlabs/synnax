@@ -71,7 +71,7 @@ const baseZSchema = z.object({
   /** key is the unique identifier for this view. */
   key: keyZ.default(uuid.create),
   /** name is a human-readable name for the view. */
-  name: resource.nameZ.min(1, "Name is required"),
+  name: resource.nameZ,
   /**
    * icon is the key of the icon that marks the view in lists. When null, the Console
    * draws its default view icon.

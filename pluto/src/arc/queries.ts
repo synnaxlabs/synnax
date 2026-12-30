@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { arc, type rack, status, task } from "@synnaxlabs/client";
+import { arc, type rack, resource, status, task } from "@synnaxlabs/client";
 import { deep, verbs } from "@synnaxlabs/x";
 import * as z from "zod";
 
@@ -116,7 +116,7 @@ export const { useUpdate: useDelete } = Flux.createUpdate<arc.Key | arc.Key[]>({
 export const formSchema = z
   .object({
     key: arc.keyZ.optional(),
-    name: z.string().trim().min(1, "Name is required"),
+    name: resource.nameZ,
     mode: arc.modeZ,
     type: arc.typeZ,
   })
@@ -146,12 +146,8 @@ export const useForm = Flux.createForm<FormQuery, typeof formSchema>({
   schema: formSchema,
   initialValues: ZERO_FORM_VALUES,
   update: async ({ client, value, set }) => {
-    const { mode, name, ...rest } = value();
-    const res = await client.arcs.create({
-      ...rest,
-      name: name.trim(),
-      source: { mode },
-    });
+    const { mode, ...rest } = value();
+    const res = await client.arcs.create({ ...rest, source: { mode } });
     set(formPath.key, res.key);
   },
 });

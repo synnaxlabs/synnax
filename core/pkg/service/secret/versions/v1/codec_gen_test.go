@@ -28,8 +28,9 @@ import (
 var (
 	fullyPopulatedBase = v1.Base{
 		Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-		Name:    "test_2",
-		Updated: telem.TimeStamp(4),
+		Handle:  "test_2",
+		Name:    "test_3",
+		Updated: telem.TimeStamp(5),
 	}
 )
 
@@ -48,13 +49,15 @@ var _ = Describe("Codec", func() {
 			Entry("fully populated", fullyPopulatedBase),
 			Entry("zero values", v1.Base{
 				Key:     uuid.Nil(),
+				Handle:  "",
 				Name:    "",
 				Updated: telem.TimeStamp(0),
 			}),
 			Entry("empty collections", v1.Base{
 				Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Name:    "test_2",
-				Updated: telem.TimeStamp(4),
+				Handle:  "test_2",
+				Name:    "test_3",
+				Updated: telem.TimeStamp(5),
 			}),
 		)
 	})
@@ -129,6 +132,7 @@ func FuzzDecodeBase(f *testing.F) {
 	{
 		seed := v1.Base{
 			Key:     uuid.Nil(),
+			Handle:  "",
 			Name:    "",
 			Updated: telem.TimeStamp(0),
 		}
@@ -141,8 +145,9 @@ func FuzzDecodeBase(f *testing.F) {
 	{
 		seed := v1.Base{
 			Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Name:    "test_2",
-			Updated: telem.TimeStamp(4),
+			Handle:  "test_2",
+			Name:    "test_3",
+			Updated: telem.TimeStamp(5),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

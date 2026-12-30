@@ -49,7 +49,7 @@ const scaleZSchema = z.object({
   /** key is the key of the scale. */
   key: keyZ.default(uuid.create),
   /** name is the name of the scale. */
-  name: resource.nameZ.min(1, "Name is required"),
+  name: resource.nameZ,
   /** rawUnit is the unit of the raw readings that the scale takes, such as V. */
   rawUnit: z.string().default(""),
   /** scaledUnit is the unit of the scaled values that the scale gives, such as psi. */

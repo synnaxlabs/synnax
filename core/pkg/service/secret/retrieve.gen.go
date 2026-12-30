@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/compare"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -38,10 +39,11 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name    *gorp.SortedIndex[Key, *Secret, string]
-	rack    *gorp.KeyReference[Key, *Secret, rack.Key]
-	search  *gorp.SearchIndex[Key, *Secret]
-	sibling *gorp.UniqueIndex[Key, *Secret, group.Sibling]
+	name          *gorp.SortedIndex[Key, *Secret, string]
+	rack          *gorp.KeyReference[Key, *Secret, rack.Key]
+	search        *gorp.SearchIndex[Key, *Secret]
+	sibling       *gorp.UniqueIndex[Key, *Secret, group.Sibling]
+	handleSibling *gorp.UniqueIndex[Key, *Secret, group.Sibling]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -85,10 +87,11 @@ func newIndexes() indexes {
 		search: gorp.NewSearchIndex[Key, *Secret](
 			"search",
 			func(e *Secret) []string {
-				return []string{string(e.Base().Name)}
+				return []string{string(e.Base().Handle), string(e.Base().Name)}
 			},
 		),
-		sibling: group.NewNameIndex(tableName, siblingOf),
+		sibling:       group.NewNameIndex(tableName, siblingOf),
+		handleSibling: group.NewHandleIndex(tableName, handleSiblingOf),
 	}
 }
 
@@ -115,6 +118,31 @@ func (i indexes) named(
 	}
 }
 
+// handleSiblingOf returns the place of the handle of e among the Secret
+// records.
+func handleSiblingOf(e *Secret) (group.Sibling, bool) {
+	s := group.Sibling{Name: string(e.Base().Handle)}
+	return s, true
+}
+
+// handled returns table with the rule that keeps the handles of its records unique.
+func (i indexes) handled(
+	table *gorp.Table[Key, *Secret],
+) group.HandledTable[Key, *Secret] {
+	return group.HandledTable[Key, *Secret]{
+		Type:      tableName,
+		Table:     table,
+		Index:     i.handleSibling,
+		SiblingOf: handleSiblingOf,
+		NameOf:    func(e *Secret) string { return e.Base().Name },
+		SetHandle: func(e *Secret, handle handle.Handle) {
+			base := e.Base()
+			base.Handle = handle
+			e.SetBase(base)
+		},
+	}
+}
+
 // all returns the indexes packaged as a heterogeneous slice for registration
 // via gorp.TableConfig.Indexes when opening the underlying table.
 func (i indexes) all() []gorp.Index[Key, *Secret] {
@@ -122,6 +150,7 @@ func (i indexes) all() []gorp.Index[Key, *Secret] {
 		i.name,
 		i.search,
 		i.sibling,
+		i.handleSibling,
 	}
 }
 
@@ -221,6 +250,18 @@ func (r Retrieve) Search(term string) Retrieve {
 func MatchKeys(keys ...Key) Filter {
 	return func(Retrieve) gorp.Filter[Key, *Secret] {
 		return gorp.MatchKeys[Key, *Secret](keys...)
+	}
+}
+
+// MatchHandles returns a filter for
+// secrets whose Handle matches any of the
+// provided values.
+func MatchHandles(vals ...handle.Handle) Filter {
+	return func(Retrieve) gorp.Filter[Key, *Secret] {
+		want := set.New(vals...)
+		return gorp.Match(func(_ gorp.Context, e *Secret) (bool, error) {
+			return want.Contains(e.Base().Handle), nil
+		})
 	}
 }
 

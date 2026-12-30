@@ -37,7 +37,7 @@ const videoZSchema = z.object({
   /** key is the unique identifier for this video view. */
   key: keyZ.default(uuid.create),
   /** name is a human-readable name for the video view. */
-  name: resource.nameZ.min(1, "Name is required"),
+  name: resource.nameZ,
   /** channel is the channel whose video the view shows, if any. */
   channel: zod.nullToUndefined(channel.keyZ),
   /** range is the range that the view opens at. Absent opens at live video. */

@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	. "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/view"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
@@ -56,6 +57,27 @@ var _ = DescribeNames(func(ctx SpecContext) Names[project.Key, *project.Project]
 			))
 		},
 		NumberDuplicateNames: svc.NumberDuplicateNames,
+	}
+})
+
+// Two views can have one name.
+var _ = DescribeNames(func(ctx SpecContext) Names[view.Key, *view.View] {
+	db := DeferClose(gorp.Wrap(memkv.New()))
+	StartRun(db.Run)
+	svc := MustOpen(view.OpenService(ctx, view.ServiceConfig{DB: db}))
+	return Names[view.Key, *view.View]{
+		DB:          db,
+		SharedNames: true,
+		New: func(name string) *view.View {
+			return &view.View{Variant: view.StatusView{
+				Base: view.Base{Key: uuid.New(), Name: name},
+				Sort: view.StatusSortSeverity,
+			}}
+		},
+		Name: func(v *view.View) string { return v.Base().Name },
+		Create: func(ctx context.Context, tx gorp.Tx, v *view.View, _ bool) error {
+			return svc.NewWriter(tx).Create(ctx, v)
+		},
 	}
 })
 
