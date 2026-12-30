@@ -113,6 +113,14 @@ describe("fields.Rate", () => {
     expectWhole(helpOf("Stream rate"));
   });
 
+  it("should show a refusal that does not name the field", async () => {
+    const { form } = await renderRow(numberZ, numberZ);
+    const path = deep.path<{ config: { streamRate: number } }>().config.streamRate;
+    const message = "must be less than or equal to 50";
+    act(() => form.current?.setStatus(path, { variant: "error", message }));
+    await expectFieldStatus("Stream rate", "error", "Must be at most 50");
+  });
+
   it("should show a warning in full under the field", async () => {
     const { form } = await renderRow(numberZ, numberZ);
     const path = deep.path<{ config: { sampleRate: number } }>().config.sampleRate;

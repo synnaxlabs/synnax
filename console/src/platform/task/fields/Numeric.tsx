@@ -22,13 +22,15 @@ export interface NumericProps extends Pick<
 
 /**
  * @returns the message without the name of its field, which the label above it shows:
- * "Must be at least 0" for "Stream rate must be greater than or equal to 0".
+ * "Must be at least 0" for "Stream rate must be greater than or equal to 0". A refusal
+ * from a deploy has no name to leave out.
  */
 const shorten = (message: string, names: string[]): string => {
-  const name = names.find((n) => message.startsWith(`${n} must `));
-  if (name == null) return message;
+  const name = names.find((n) => message.startsWith(`${n} `));
+  const rule = name == null ? message : message.slice(name.length + 1);
+  if (!rule.startsWith("must ")) return message;
   return strings
-    .capitalize(message.slice(name.length + 1))
+    .capitalize(rule)
     .replace("greater than or equal to", "at least")
     .replace("less than or equal to", "at most");
 };
