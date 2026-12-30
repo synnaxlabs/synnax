@@ -57,6 +57,7 @@ func openPublisher(ctx context.Context, overrides ...history.Config) (
 		DB:            db,
 		Framer:        distFramer,
 		Calculation:   calcSvc,
+		Channel:       channelSvc,
 		Signals:       sigs,
 		FlushInterval: flushInterval,
 		Clock:         clock,
@@ -669,6 +670,31 @@ var _ = Describe("History", func() {
 			)
 		})
 
+		DescribeTable(
+			"Should publish the whole history of a channel that gets",
+			func(
+				ctx SpecContext,
+				act channel.Action,
+			) {
+				key := createChannel(ctx)
+				next := openStreamer(ctx, key, clock)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := channelSvc.NewWriter(tx).Apply(ctx, key, act)
+					return err
+				})).To(Succeed())
+				Expect(next()).To(Equal(distframer.HistoryChange{
+					Key: key, TimeRange: telem.TimeRangeMax, UnitChanged: true,
+				}))
+			},
+			Entry(
+				"a unit",
+				channel.NewSetUnitAction(channel.SetUnitPayload{Unit: "psi"}),
+			),
+			Entry("a label of its samples", channel.NewLabelUnitAction(
+				channel.LabelUnitPayload{Key: channel.UnlabeledUnit, Unit: "psi"},
+			)),
+		)
+
 		It("Should not publish a rename of a calculation", func(ctx SpecContext) {
 			calc := calculate(ctx, name+" * 2")
 			next := openStreamer(ctx, calc.Key(), clock)
@@ -690,13 +716,15 @@ var _ = Describe("History", func() {
 			"without a framer or signals",
 			history.Config{},
 			"framer: must be non-nil\ndb: must be non-nil\n"+
-				"calculation: must be non-nil\nsignals: must be non-nil",
+				"calculation: must be non-nil\nchannel: must be non-nil\n"+
+				"signals: must be non-nil",
 		),
 		Entry(
 			"with a negative flush interval",
 			history.Config{FlushInterval: -telem.Millisecond},
 			"framer: must be non-nil\ndb: must be non-nil\n"+
-				"calculation: must be non-nil\nsignals: must be non-nil\n"+
+				"calculation: must be non-nil\nchannel: must be non-nil\n"+
+				"signals: must be non-nil\n"+
 				"flush_interval: must be positive",
 		),
 	)

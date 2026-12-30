@@ -122,7 +122,7 @@ const logZSchema = z.object({
   /** channels are the channels displayed in this log. */
   channels: channelEntryZ.array().default(() => []),
   /** timestampPrecision is the precision of displayed timestamps (0-9). */
-  timestampPrecision: zod.uint8.max(9).default(0),
+  timestampPrecision: zod.uint8.max(9).default(3),
   /** textStyle is the size and weight of every line of the log. */
   textStyle: text.refZ.prefault({
     type: "named",

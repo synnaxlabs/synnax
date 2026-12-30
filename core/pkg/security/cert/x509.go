@@ -10,7 +10,9 @@
 package cert
 
 import (
+	"crypto"
 	"crypto/rand"
+	"crypto/rsa"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"math/big"
@@ -38,4 +40,15 @@ func newBasex509(now time.Time) (*x509.Certificate, error) {
 		NotBefore:    now.Add(-24 * time.Hour),
 		KeyUsage:     x509.KeyUsageKeyAgreement | x509.KeyUsageDigitalSignature,
 	}, nil
+}
+
+// signatureAlgorithm returns the algorithm to sign a certificate with, which depends on
+// the signing key, not on the key of the certificate. CNSA 1.0 asks for SHA-384 with
+// RSA, and Go defaults to SHA-256. For any other key it returns zero, since Go already
+// picks the algorithm that matches the curve or parameter set.
+func signatureAlgorithm(key crypto.PrivateKey) x509.SignatureAlgorithm {
+	if _, ok := key.(*rsa.PrivateKey); ok {
+		return x509.SHA384WithRSA
+	}
+	return x509.UnknownSignatureAlgorithm
 }

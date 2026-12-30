@@ -40,7 +40,7 @@ const DataType = ({ ch, canEdit }: PartProps): ReactElement => {
     afterSuccess: ({ data }) =>
       setPicked((prev) => (prev === data.dataType ? null : prev)),
   });
-  const lock = ch.payload.calculated ? "The calculation sets the data type." : null;
+  const lock = ch.payload.calculated ? "The calculation sets the data type" : null;
   const next = picked === stored ? null : picked;
   const note = next != null ? retypeNote(ch.payload.virtual) : lock;
   return (

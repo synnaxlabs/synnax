@@ -30,8 +30,10 @@
     flex: 1 1 0;
 }
 
-/* A status colors the trigger, and the placeholder takes that color. */
-:is(.lyra--status-warning, .lyra--status-error)
+/* A status colors a trigger with no border, and the placeholder takes that color. */
+:is(.lyra--status-warning, .lyra--status-error):not(
+        .lyra-btn--outlined:not(.lyra-btn--preview)
+    )
     > .lyra-text.lyra-select-multiple-trigger-placeholder {
     color: inherit;
 }

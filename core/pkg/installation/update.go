@@ -155,12 +155,12 @@ func (b UpdateBlock) err() error {
 	case UpdateBlockSettingOff:
 		return validate.Errorf(
 			"updates from the Console are off. An administrator can turn them on in " +
-				"Synnax Core Manager on the computer of the Core",
+				"Synnax Core Manager on the computer of the Core.",
 		)
 	case UpdateBlockNotEncrypted:
 		return validate.Errorf(
 			"the connection to the Core is not encrypted. Connect with TLS, or use " +
-				"Synnax Core Manager on the computer of the Core",
+				"Synnax Core Manager on the computer of the Core.",
 		)
 	default:
 		return validate.Errorf("the Core cannot update: %s", b)
@@ -196,7 +196,7 @@ func (s *Service) checkNotRefused(to string) error {
 	return validate.Errorf(
 		"an update to Core %s failed before. Fix the cause. Then allow this version "+
 			"again on the computer of the Core, in Synnax Core Manager or with "+
-			"`synnax update retry`",
+			"`synnax update retry`.",
 		to,
 	)
 }
@@ -227,7 +227,7 @@ func (s *Service) checkFree() error {
 	if update.Phase == UpdatePhaseWaiting {
 		return errors.Newf(
 			"the update to Core %s waits until nothing records. Install it now, or "+
-				"cancel it first",
+				"cancel it first.",
 			lo.FromPtr(update.To),
 		)
 	}
@@ -344,7 +344,7 @@ func (s *Service) startUpdater(
 	}
 	return errors.New(
 		"the updater ended before it began the update. Try again. If it ends again, " +
-			"use Synnax Core Manager on the computer of the Core",
+			"use Synnax Core Manager on the computer of the Core.",
 	)
 }
 
@@ -356,7 +356,7 @@ func (s *Service) awaitUpdater(
 	began telem.TimeStamp,
 ) (bool, error) {
 	ctx, cancel := context.WithTimeoutCause(ctx, s.cfg.UpdateTimeout, errors.Newf(
-		"the updater did not begin the update within %s. It can still begin",
+		"the updater did not begin the update within %s. It can still begin.",
 		s.cfg.UpdateTimeout,
 	))
 	defer cancel()

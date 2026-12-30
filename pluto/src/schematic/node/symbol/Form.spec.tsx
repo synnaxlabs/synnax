@@ -253,7 +253,7 @@ describe("Symbol form", () => {
       spec: VALVE,
       states: [schematic.stateBindingZ.parse({ key: "active", default: 5 })],
     });
-    expect(await findByText("No entry has the value 5.")).toBeDefined();
+    expect(await findByText("No entry has the value 5")).toBeDefined();
   });
 
   it.each(["Telemetry", "Control"] as const)(

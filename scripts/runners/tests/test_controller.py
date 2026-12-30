@@ -16,14 +16,16 @@ import synnax as sy
 
 from aws import AWS
 from common import BUSY, IDLE, Channels, channel_name
-from conftest import Client, Clock, Server, disabled_log, github
+from conftest import ChannelStore, Client, Clock, Server, disabled_log, github
 from controller import (
     EC2_TIME,
     FAILED_POLLS,
     GH_TIME,
+    HEARTBEAT,
     Controller,
     Health,
     Toggle,
+    main,
     scaled_states,
     wait_for_cmds,
 )
@@ -33,7 +35,7 @@ from heartbeat import Heartbeat
 from jobs import Jobs
 from log import Log
 from publisher import ANCHOR
-from registry import RunnerRegistry
+from registry import RunnerRegistry, known_runners
 from reruns import Reruns
 from scaler import SCALER_CMD, Scaler
 from subscription import Subscription
@@ -385,3 +387,67 @@ class TestScaledStates:
         found = {"i-0aaa": {"state": "stopping"}}
         labels = {"agent-claude-i-0aaa": {"agent-claude"}}
         assert scaled_states(set(labels), labels=labels, found=found) == {}
+
+
+class Listed(ChannelStore):
+    """Lists no channel of an instance type."""
+
+    def retrieve(self, channels: list[str], /) -> list[sy.Channel]:
+        return []
+
+
+class Core(Client):
+    """Records the channels that each read of last samples asks for."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.channels: Listed = Listed()
+        self.asked: list[str] = []
+
+    def read_latest(self, names: list[str]) -> dict:
+        self.asked += names
+        return super().read_latest(names)
+
+
+class Interrupted(Fleet):
+    """Presses Ctrl+C at the second read of the instances, which the first poll does."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.reads = 0
+
+    def instances(self) -> dict[str, dict]:
+        self.reads += 1
+        if self.reads > 1:
+            raise KeyboardInterrupt
+        return super().instances()
+
+
+class TestMain:
+    """Tests for the process from its start to Ctrl+C."""
+
+    @pytest.mark.usefixtures("interrupts")
+    def test_should_know_the_listed_runners_before_the_first_poll(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, github_app: Server
+    ) -> None:
+        github_app.registered[RUNNER] = 1
+        monkeypatch.setenv("GH_WEBHOOK_SECRET", "secret")
+        monkeypatch.setattr("sys.argv", ["controller.py", "--webhook-port", "0"])
+        client = Core()
+        aws = Interrupted()
+        role = {"Role": {"RoleId": "role-1"}}
+        monkeypatch.setattr(aws.iam, "get_role", lambda **_: role)
+        registry = tmp_path / "registry.json"
+        with pytest.raises(KeyboardInterrupt):
+            main(
+                connect=lambda args, store: client,
+                create_aws=lambda: aws,
+                send=github_app,
+                registry=registry,
+                reruns=tmp_path / "reruns.json",
+            )
+        assert known_runners(registry) == {RUNNER}
+        # The rates of a restart come from the last cost of each known runner.
+        assert channel_name(RATE, runner=RUNNER) in client.asked
+        assert client.written(HEARTBEAT)[-1] is False
+        assert client.closed == 1

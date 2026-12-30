@@ -449,7 +449,7 @@ export const createChangeSourceProvider = (
           <Input.Item
             key={asked}
             label="Task"
-            helpText={asked === taskType ? "Several tasks use this device." : undefined}
+            helpText={asked === taskType ? "Several tasks use this device" : undefined}
           >
             <Select.Simple
               resourceName="task"

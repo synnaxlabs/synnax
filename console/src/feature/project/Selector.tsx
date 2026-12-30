@@ -124,6 +124,7 @@ export const Selector = (): ReactElement | null => {
             <TriggerAvatar itemKey={activeKey} />
           </Dialog.Trigger>
           <Select.Dialog
+            aria-label="Projects"
             className={CSS.B("project-selector-dialog")}
             onContextMenu={menuProps.open}
           >

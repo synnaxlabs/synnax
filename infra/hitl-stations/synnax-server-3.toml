@@ -1,0 +1,35 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# The Mac. It runs the macOS build bots and no hardware tests.
+# `.github/scripts/check_station.py` describes the fields.
+
+system = "macos"
+
+[items.os]
+read = "os"
+minimum = "27.3.1"
+
+[items.openssh]
+read = "sshd"
+minimum = "10.6p1"
+
+[items.xcode]
+read = "xcode"
+version = "27.2"
+
+[items.github-runner-1]
+read = "runner"
+name = "actions-runner-1"
+minimum = "2.338.2"
+
+[items.github-runner-2]
+read = "runner"
+name = "actions-runner-2"
+minimum = "2.338.2"

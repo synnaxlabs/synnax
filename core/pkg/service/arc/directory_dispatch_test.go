@@ -155,7 +155,7 @@ var _ = Describe("Directory dispatch", func() {
 		err := apply(ctx, root, set("name", "Automations"))
 		Expect(err).To(MatchError(validate.ErrValidation))
 		Expect(err).
-			To(MatchError(ContainSubstring("root Arcs directory cannot be changed")))
+			To(MatchError(ContainSubstring("root Arcs folder cannot be changed")))
 	})
 
 	It("Should broadcast a create and an applied batch", func(ctx SpecContext) {

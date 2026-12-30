@@ -84,7 +84,7 @@ Log struct {
     channels             ChannelEntry[] = [] {
         @doc value "are the channels displayed in this log."
     }
-    timestamp_precision  uint8 = 0 {
+    timestamp_precision  uint8 = 3 {
         @doc value    "is the precision of displayed timestamps (0-9)."
         @validate max 9
     }
