@@ -635,9 +635,8 @@ func (s *Service) retrieveEditedArc(
 }
 
 // retrieveEditedCalculation returns the reads and units of the calculation whose output
-// is the
-// channel with key, and the project of the output. It returns false when access refuses
-// a retrieve of it or no calculation has that output.
+// is the channel with key, and the project of the output. It returns false when access
+// refuses a retrieve of it or no calculation has that output.
 func (s *Service) retrieveEditedCalculation(
 	ctx context.Context,
 	access *readAccess,
@@ -1408,6 +1407,7 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		directoryDispatcher: s.directoryState.Dispatcher(),
 		sweeper:             s.sweeper,
 		written:             s.written,
+		held:                heldChannels{params: s.params},
 		resyncs:             s.resyncs,
 		deletes:             s.deletes,
 		editedModules:       s.editedModules,

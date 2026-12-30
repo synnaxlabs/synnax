@@ -39,6 +39,7 @@ func (s *Service) AdoptUnits(
 		Where(gorp.Or(
 			s.channelRefs.reads.Filter(keys...),
 			s.channelRefs.writes.Filter(keys...),
+			s.channelRefs.writeInputs.Filter(keys...),
 		)), &arcs).
 		Exec(ctx, tx); err != nil {
 		return err
@@ -49,7 +50,7 @@ func (s *Service) AdoptUnits(
 		if keep != nil && keep(gorp.NewTarget(string(resource.TypeArc), b.Key)) {
 			continue
 		}
-		units := channel.IgnoreUnits(b.Units, slices.Concat(b.Reads, b.Writes), first)
+		units := channel.IgnoreUnits(b.Units, w.held.all(b), first)
 		if len(units) == len(b.Units) {
 			continue
 		}

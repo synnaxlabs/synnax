@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -193,6 +194,36 @@ var _ = Describe("Units", func() {
 				Expect(units(ctx, key)).To(ConsistOf(
 					channel.UnitUse{Channel: out.Key(), Unit: ignored},
 				))
+			})
+
+		It("Should make a graph ignore the first units of the channels of its nodes",
+			func(ctx SpecContext) {
+				source, sink := late(ctx, "au_source"), late(ctx, "au_sink")
+				graph := createDeleted(ctx, newAutomation(
+					pipeBase("au_graph", source.Key(), sink.Key()),
+				)).Base().Key
+				MustSucceed(svc.CompileProgram(ctx, graph))
+				label(ctx, &source, "K")
+				label(ctx, &sink, "psi")
+				Expect(svc.CompileProgram(ctx, graph)).Error().
+					To(MatchError(ContainSubstring("psi")))
+				adopt(ctx, first(source, sink), nil)
+				Expect(units(ctx, graph)).To(ConsistOf(
+					channel.UnitUse{Channel: source.Key(), Unit: ignored},
+					channel.UnitUse{Channel: sink.Key(), Unit: ignored},
+				))
+				MustSucceed(svc.CompileProgram(ctx, graph))
+				By("Dropping the unit of a channel that no node holds")
+				Expect(dispatch(ctx, graph, "au", []arc.Action{
+					arc.NewSetNodeInputsAction(arc.SetNodeInputsPayload{
+						Key:    "source",
+						Inputs: msgpack.EncodedJSON{"channel": float64(plain.Key())},
+					}),
+				})).To(Succeed())
+				Eventually(func() []channel.UnitUse { return units(ctx, graph) }).
+					Should(ConsistOf(
+						channel.UnitUse{Channel: sink.Key(), Unit: ignored},
+					))
 			})
 
 		It("Should name each channel once", func(ctx SpecContext) {

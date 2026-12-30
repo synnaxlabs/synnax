@@ -57,6 +57,7 @@ type Writer struct {
 	dispatcher  actions.Dispatcher[Key, Action]
 	sweeper     textSweeper
 	written     *stamp.Set[Key]
+	held        heldChannels
 	resyncs     *gorp.Attachment[Key]
 	deletes     *gorp.Attachment[Key]
 	// directoryDispatcher attaches the actions that change directories.
@@ -446,28 +447,37 @@ func (w Writer) sync(ctx context.Context, a Arc, b Build) error {
 }
 
 // syncKeys stores the channels that b found as the lists of the Arc with base, without
-// the units of the channels that it no longer uses. A build that failed keeps the
-// lists, and equal lists write nothing.
+// the units of the channels that it no longer uses. A build that failed changes
+// nothing, and a build that found the same channels writes nothing.
 func (w Writer) syncKeys(ctx context.Context, base Base, b Build) error {
-	if b.err != nil ||
-		slices.Equal(base.Reads, b.reads) && slices.Equal(base.Writes, b.writes) {
+	if b.err != nil {
+		return nil
+	}
+	next := w.withKeys(base, b.reads, b.writes)
+	if slices.Equal(base.Reads, next.Reads) &&
+		slices.Equal(base.Writes, next.Writes) &&
+		len(base.Units) == len(next.Units) {
 		return nil
 	}
 	return w.storeKeys(ctx, base.Key, b.reads, b.writes)
 }
 
-// storeKeys writes reads and writes as the channel lists of the Arc with key, drops the
-// units of the channels in neither, and attaches the change as an action so that every
-// cache sees it.
+// withKeys returns b with reads and writes as its channel lists, without the units of
+// the channels that it then no longer holds.
+func (w Writer) withKeys(b Base, reads, writes []channel.Key) Base {
+	b.Reads, b.Writes = reads, writes
+	b.Units = channel.KeepUnits(b.Units, w.held.all(b))
+	return b
+}
+
+// storeKeys stores the Arc with key as withKeys returns it, and attaches the change as
+// an action so that every cache sees it.
 func (w Writer) storeKeys(
 	ctx context.Context,
 	key Key,
 	reads, writes []channel.Key,
 ) error {
-	return w.storeBase(ctx, key, func(b *Base) {
-		b.Reads, b.Writes = reads, writes
-		b.Units = channel.KeepUnits(b.Units, slices.Concat(reads, writes))
-	})
+	return w.storeBase(ctx, key, func(b *Base) { *b = w.withKeys(*b, reads, writes) })
 }
 
 // storeBase changes what the Core keeps in the base of the Arc with key, and attaches
