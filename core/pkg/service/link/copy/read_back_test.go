@@ -201,7 +201,7 @@ var _ = Describe("Read back", func() {
 		here.arrive(ctx, other, keys, 1, 2)
 		here.lose(ctx, keys)
 		w := MustOpen(here.openWriter(ctx, keys))
-		StartRun(func(ctx context.Context) error {
+		stopWriting := StartRun(func(ctx context.Context) error {
 			ticker := time.NewTicker(5 * time.Millisecond)
 			defer ticker.Stop()
 			for {
@@ -218,6 +218,8 @@ var _ = Describe("Read back", func() {
 				}
 			}
 		})
+		// The writer ends with ctx, before the cleanup.
+		defer stopWriting()
 		held := MustSucceed(here.copyOf(ctx, other, keys[0]))
 		Eventually(func() []int64 { return other.Stored(ctx, held.Key()) }).
 			WithTimeout(20 * time.Second).
