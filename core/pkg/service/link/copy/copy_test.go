@@ -1083,6 +1083,7 @@ var _ = Describe("Copy", func() {
 		t := here.newTask(ctx, "Copy", everything())
 		stop := here.start(ctx, t)
 		here.arrive(ctx, other, keys, 1, 5)
+		here.settle(ctx, keys, 5)
 		stop()
 		wrong := everything()
 		wrong.Link = here.LinkTo(ctx, testutil.Serve(ctx, "Core C"), "Core C")
