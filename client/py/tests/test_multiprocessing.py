@@ -153,7 +153,13 @@ class _FakeCoreHandler(BaseHTTPRequestHandler):
         elif "/auth/password/set" in self.path:
             res = {"token": "token", "session": session}
         elif "/auth/api-key/rotate" in self.path:
-            key = {"subject": subject, "name": "k", "created": 0, "expires": 1}
+            key = {
+                "subject": subject,
+                "name": "k",
+                "created": 0,
+                "rotated": 0,
+                "expires": 1,
+            }
             res = {"token": "syk_rotated", "key": key}
         elif "/auth/session/delete" in self.path:
             core.logouts += 1

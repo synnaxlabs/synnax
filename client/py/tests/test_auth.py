@@ -696,6 +696,7 @@ class TestAPIKeys:
             subject=subject,
             name="rotated",
             created=sy.Timestamp(0),
+            rotated=sy.Timestamp(0),
             expires=sy.Timestamp.MAX,
         )
         transport = MockUnaryClient(
