@@ -297,6 +297,8 @@ import {
   TbEraser,
   TbFlipHorizontal,
   TbFlipVertical,
+  TbFreezeColumn,
+  TbFreezeRow,
   TbLayoutSidebar,
   TbLetterE,
   TbLivePhoto,
@@ -331,6 +333,7 @@ import { withBrandColor } from "@/icon/Colored";
 import { Device } from "@/icon/Device";
 import { EtherCAT } from "@/icon/EtherCAT";
 import { Fitting } from "@/icon/Fitting";
+import { FreezeColOff, FreezeRowOff } from "@/icon/Freeze";
 import {
   createFromPath,
   type IconProps,
@@ -616,6 +619,12 @@ export const Insert = {
     Left: wrapSVGIcon(TbColumnInsertLeft, "insert-col-left"),
     Right: wrapSVGIcon(TbColumnInsertRight, "insert-col-right"),
   },
+};
+export const Freeze = {
+  Row: wrapSVGIcon(TbFreezeRow, "freeze-row"),
+  Col: wrapSVGIcon(TbFreezeColumn, "freeze-col"),
+  RowOff: FreezeRowOff,
+  ColOff: FreezeColOff,
 };
 export const Wave = {
   Sawtooth: wrapSVGIcon(PiWaveSawtoothBold, "wave-sawtooth"),
