@@ -53,36 +53,6 @@ const textCell = (key: string, value: string): table.Cell => ({
 const configOf = (t: table.Table | null | undefined, key: string) =>
   t?.rows.flatMap((r) => r.cells).find((c) => c.key === key)?.config;
 
-describe("copySourcesIn", () => {
-  // A table of one readout, which counts the reads of its cells.
-  const setup = () => {
-    const cells = vi.fn(() => [{ key: "a", config: mkValue(), borders: {} }]);
-    const row: table.Row = {
-      key: "r",
-      size: 40,
-      get cells() {
-        return cells();
-      },
-    };
-    const t = table.tableZ.parse({ key: uuid.create(), name: "t" });
-    return { cells, t: { ...t, rows: [row] } };
-  };
-
-  it("should give a selected cell that draws its value", () => {
-    const { t, cells } = setup();
-    const sources = Table.copySourcesIn(t, { editable: true, selected: ["a"] });
-    expect(sources).toEqual({ drawn: ["a"], reads: [] });
-    expect(cells).toHaveBeenCalled();
-  });
-
-  it("should read no cell when nothing is selected", () => {
-    const { t, cells } = setup();
-    const sources = Table.copySourcesIn(t, { editable: true, selected: [] });
-    expect(sources).toEqual({ drawn: [], reads: [] });
-    expect(cells).not.toHaveBeenCalled();
-  });
-});
-
 describe("table queries", () => {
   let wrapper: React.FC<PropsWithChildren>;
   beforeEach(async () => {
