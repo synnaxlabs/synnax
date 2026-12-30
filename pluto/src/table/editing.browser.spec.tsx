@@ -63,8 +63,8 @@ const Source = ({ items }: Pick<Haul.DraggingState, "items">): ReactElement => {
   );
 };
 
-const get = (selector: string): Element => {
-  const el = document.querySelector(selector);
+const get = <E extends Element = Element>(selector: string): E => {
+  const el = document.querySelector<E>(selector);
   assertDefined(el, `${selector} did not render`);
   return el;
 };
@@ -434,11 +434,19 @@ describe("Table editing", () => {
   describe("in a view smaller than the table", () => {
     const view = { width: 180, height: 100 };
     const scroller = (): Element => get(".pluto-table-surface__scroll");
+    // The space inside the scrollbars, which cover what is past it.
+    const shown = (): box.Box => {
+      const { clientWidth: width, clientHeight: height } = scroller();
+      return box.construct(box.topLeft(box.construct(scroller())), { width, height });
+    };
     const isInView = (cell: string): boolean =>
-      box.contains(box.construct(scroller()), box.construct(cellOf(cell)));
+      box.contains(shown(), box.construct(cellOf(cell)));
 
     it("should scroll to the cell that a key selects, and back to the start", async () => {
       await setup({ view });
+      // A headless browser draws no scrollbars. A border takes the same space.
+      const { style } = get<HTMLElement>(".pluto-table-surface__scroll");
+      style.borderRight = style.borderBottom = "6px solid transparent";
       await clickInPage(cellOf("a1"));
       await userEvent.keyboard("{ArrowDown}{ArrowDown}{ArrowRight}");
       await expect.poll(() => isInView("b3")).toBe(true);

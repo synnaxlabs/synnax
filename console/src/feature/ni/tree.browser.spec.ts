@@ -253,7 +253,7 @@ describe("NI device tree item", async () => {
 
     it("should offer to group a device that no chassis holds", async () => {
       await renderGroupMenu(await createDevice(rack.key));
-      expect(await screen.findByText("Group selection")).toBeTruthy();
+      expect(await screen.findByText("Move to new folder")).toBeTruthy();
     });
 
     it("should not offer to group a module that a chassis holds", async () => {
@@ -273,7 +273,7 @@ describe("NI device tree item", async () => {
       await renderGroupMenu(module);
       await screen.findByText("Rename");
       await expectAlways(() =>
-        expect(screen.queryByText("Group selection")).toBeNull(),
+        expect(screen.queryByText("Move to new folder")).toBeNull(),
       );
     });
   });

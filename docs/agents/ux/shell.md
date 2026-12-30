@@ -17,9 +17,9 @@
   connection, and Disconnect. The copy button of the address shows on hover or focus.
 - The left bar holds toolbars only. Settings and the Library are tabs, not toolbars, so
   their buttons never go in the left bar.
-- The Library holds what users make to use again: labels, colors, enumerations, scales,
-  and ICDs. Settings holds who gets in and with what: preferences, users, secrets,
-  certificates, and the license.
+- The Library holds what users make to use again: labels, colors, text styles,
+  enumerations, scales, and ICDs. Settings holds who gets in and with what: preferences,
+  users, secrets, certificates, and the license.
 - A pre-workspace surface, such as login or the project splash, has one island in the
   look of the top bar: the theme toggle, the Settings gear on the project splash, then
   the Core badge at the far right. Before a login, the badge is only the status icon,
@@ -68,11 +68,11 @@
 - A search action in a resource toolbar header turns the title into a field. The search
   glyph sits where the title icon was, and the term starts at the title text.
 - While the field is open, the header holds a toggle that shows the results in their
-  groups, and a close button. Esc or the close button ends the search, and the tree
+  folders, and a close button. Esc or the close button ends the search, and the tree
   comes back as it was.
-- In the flat layout, each match shows the name of its group at gray step 8. The part of
-  each word that the term matches takes the primary color: its start for a prefix, and
-  the whole word for a match within one edit.
+- In the flat layout, each match shows the name of its folder at gray step 8. The part
+  of each word that the term matches takes the primary color: its start for a prefix,
+  and the whole word for a match within one edit.
 - At most 100 matches show. A closing line says when more exist.
 
 ## Ranges toolbar
@@ -118,14 +118,14 @@
 ## Visualizations toolbar
 
 - The toolbar lists the open project only, never every project. It holds the project's
-  groups, then its visualizations in no group. It never lists panels: the panel strip
+  folders, then its visualizations in no folder. It never lists panels: the panel strip
   does.
 - Its "+" opens a picker of visualizations only, "Create visualization".
-- A drop on empty space moves the visualizations out of their groups, to the top of the
+- A drop on empty space moves the visualizations out of their folders, to the top of the
   project. "Move to project" in a visualization's menu moves it to another project.
 - Projects are created, switched, renamed, and deleted in the project selector, not in
   this toolbar.
-- "By kind" sections (schematics, plots, logs) were rejected: the user's groups order
+- "By kind" sections (schematics, plots, logs) were rejected: the user's folders order
   the list.
 
 ## Search palette
@@ -139,6 +139,13 @@
   `menus.md`, and fades before the facts, which keep their place at the trailing edge.
   The pane shows the description first among the facts, with the line breaks its author
   typed, up to three lines.
+- A command MAY have up to three other words that find it, such as "preferences" for
+  "Open settings". A person chooses them one command at a time, from what people type,
+  and never by a rule that gives each verb its synonyms. A match on the name comes
+  first, then a match on another word, then a guess, such as a typo or only a part of
+  the term. A match that needs another word shows that word right after the name, in
+  small, muted text. Another word MAY be one that `words.md` keeps out of the UI, such
+  as "rack" for "Create Driver", since it shows only to a person who types it.
 - The pane beside the list shows the highlighted result: its name and type, the facts
   that describe it, then its actions at the foot.
 - A channel that opens in a plot shows its reading first, edge to edge under the name:
@@ -167,9 +174,9 @@
   go to a plot. Enter adds any channel except video to a focused log that the user can
   edit: "Add to log". Else Enter adds a plot channel to a focused plot: "Add to plot".
   Else Enter makes a new plot or log: "Plot" or "Log". Cmd+Enter always makes a new one:
-  "New plot" or "New log". A video channel always opens in a new video view: "Video" or
-  "New video". A channel of another project always opens in a new view of its own
-  project.
+  "Create plot" or "Create log". A video channel always opens in a new video view:
+  "Video" or "Create video". A channel of another project always opens in a new view of
+  its own project.
 - The palette is 81.5rem tall under its search field for every type of result, so it
   never changes size as a person types a name. The command list is as tall when it shows
   every command, and shrinks to the ones that match.

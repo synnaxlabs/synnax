@@ -354,6 +354,17 @@ const tableZSchema = z.object({
   project: zod.nullToUndefined(project.keyZ),
   /** gridlines is when the table shows the thin lines between its cells. */
   gridlines: gridlinesZ.default("always"),
+  /**
+   * frozenRow is the key of the last row that stays in view while the other rows
+   * scroll. The rows above it stay too. Absent, or the key of no row, keeps none.
+   */
+  frozenRow: zod.nullToUndefined(z.string().min(1, "Frozen row is required")),
+  /**
+   * frozenColumn is the key of the last column that stays in view while the other
+   * columns scroll. The columns to the left of it stay too. Absent, or the key of no
+   * column, keeps none.
+   */
+  frozenColumn: zod.nullToUndefined(z.string().min(1, "Frozen column is required")),
 });
 type TableZSchema = typeof tableZSchema;
 export interface TableZ extends TableZSchema {}
