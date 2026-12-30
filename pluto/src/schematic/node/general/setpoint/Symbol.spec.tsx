@@ -146,7 +146,7 @@ describe("Setpoint.Symbol staleness", () => {
     await act(async () => core.advance(TimeSpan.seconds(1)));
     await within(getByTestId("reading")).findByRole("img", { name: "Stale" });
     await act(async () => {
-      vi.advanceTimersByTime(TimeSpan.seconds(10).milliseconds);
+      vi.advanceTimersByTime(TimeSpan.minutes(1).milliseconds);
     });
     expect(
       within(getByTestId("idle")).queryByRole("img", { name: "Stale" }),

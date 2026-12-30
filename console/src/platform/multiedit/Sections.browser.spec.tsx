@@ -75,9 +75,9 @@ describe("TelemetrySections", () => {
   it("should read an element with no value as the default", async () => {
     await renderSections(
       { variant: "value" },
-      { variant: "value", stalenessTimeout: seconds(5), precision: 2 },
+      { variant: "value", stalenessTimeout: seconds(30), precision: 2 },
     );
-    expect(inputOf("Timeout").value).toBe("5s");
+    expect(inputOf("Timeout").value).toBe("30s");
     expect(inputOf("Precision").value).toBe("2");
   });
 

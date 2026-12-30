@@ -225,15 +225,14 @@ const handlers: Handlers = {
     };
   },
 
-  // removeChannel drops the y-channel and reconciles the line set; every line it
-  // produced is dropped. Dropped lines are restored verbatim on undo so user
+  // removeChannel drops each copy of the y-channel and reconciles the line set; every
+  // line it produced is dropped. Dropped lines are restored verbatim on undo so user
   // styling survives a remove/add cycle.
   removeChannel: (state, payload) => {
     const axis = payload.axisKey;
     const slice = state.channels[axis];
-    const idx = slice.indexOf(payload.channel);
-    if (idx === -1) return actions.NO_OP_RESULT;
-    slice.splice(idx, 1);
+    if (!slice.includes(payload.channel)) return actions.NO_OP_RESULT;
+    state.channels[axis] = slice.filter((c) => c !== payload.channel);
     const { lines, dropped } = reconcileLines(state.key, state.channels, state.lines);
     state.lines = lines;
     return {

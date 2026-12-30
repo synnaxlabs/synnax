@@ -496,6 +496,17 @@ var _ = Describe("Create", func() {
 			Username: "other", Password: "the-new-password",
 		})).Error().To(MatchError(auth.ErrPasswordExists))
 	})
+	It("Should refuse a user that already has a password before the hash", func(
+		ctx SpecContext,
+	) {
+		Expect(apiSvc.PrepareCreate(
+			authed(ctx, rootToken),
+			apipassword.CreateRequest{
+				Subject:  bob.ResourceID(),
+				Username: "other", Password: "the-new-password",
+			},
+		)).Error().To(MatchError(auth.ErrPasswordExists))
+	})
 	It("Should refuse a username another user holds", func(ctx SpecContext) {
 		Expect(create(ctx, rootToken, apipassword.CreateRequest{
 			Subject:  nopass.ResourceID(),
