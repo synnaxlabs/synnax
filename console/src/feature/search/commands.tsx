@@ -17,6 +17,7 @@ const SecondActionCommand = Command.create({
   name: "Run the second action",
   icon: <Icon.Play />,
   keys: ["Mod+Enter"],
+  job: "Selection",
 });
 
 const ThirdActionCommand = Command.create({
@@ -24,6 +25,7 @@ const ThirdActionCommand = Command.create({
   name: "Run the third action",
   icon: <Icon.Play />,
   keys: ["Alt+Enter"],
+  job: "Selection",
 });
 
 const MoreActionsCommand = Command.create({
@@ -31,6 +33,7 @@ const MoreActionsCommand = Command.create({
   name: "Show all actions",
   icon: <Icon.KebabMenu />,
   keys: ["Mod+K"],
+  job: "Selection",
 });
 
 /** The keys of the highlighted search result, which the action bar provides. */
