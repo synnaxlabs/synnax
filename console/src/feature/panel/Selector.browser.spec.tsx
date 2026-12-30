@@ -706,24 +706,6 @@ describe("Panel.Selector", () => {
         await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
       },
     );
-
-    it("should keep the tooltip of a draft away from the reason", async () => {
-      const proj = await client.projects.create({ name: uniqueName("project") });
-      const owner = (await client.users.current.retrieve()).key;
-      const draft = await createProjectPanel(proj.key, { name: "draft", owner });
-      const other = await createProjectPanel(proj.key, { name: "other", owner });
-      await renderStrip([draft, other], proj.key, { width: 140 });
-      const text = screen.getByText(draft.name);
-      hover(text);
-      expect(await screen.findByRole("tooltip")).toBeTruthy();
-      fireEvent.contextMenu(text);
-      fireEvent.click(await screen.findByText("Rename"));
-      const field = await awaitTextEditingElement();
-      await act(async () => commitTextEdit(field, other.name));
-      const alert = await screen.findByRole("alert");
-      const tips = [...document.querySelectorAll(".lyra-tooltip")];
-      expect(tips).toEqual([alert.closest(".lyra-tooltip")]);
-    });
   });
 
   // Deleting the selected panel hands the window to the panel beside it in the

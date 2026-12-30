@@ -290,7 +290,7 @@ const TabContent = ({ tabKey, dwell, onAnchorChange }: TabProps): ReactElement =
         // A full strip hides the badge, also from a screen reader.
         aria-label={draft ? `${name}, Draft` : undefined}
         tooltip={tooltip}
-        hideTooltip={refusal != null || draftShown}
+        hideTooltip={draftShown}
         draggable
         onDragStart={handleDragStart}
         onDragEnd={onDragEnd}
