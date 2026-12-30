@@ -94,8 +94,7 @@ func Open(
 
 // OpenAuth opens an auth service that accepts passwords and API keys, and OIDC tokens
 // when oidc is not nil. cfgs override the defaults of the service. The service closes
-// at
-// the end of the current Ginkgo scope.
+// at the end of the current Ginkgo scope.
 func (s Services) OpenAuth(
 	ctx context.Context,
 	oidc auth.Authenticator,
