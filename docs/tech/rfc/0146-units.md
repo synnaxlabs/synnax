@@ -64,28 +64,29 @@ Channel struct {
   A channel created with a unit has no such data, so its unit is the text of key 0.
   `unit` never moves back to key 0 while it has no text, so a later label of the old
   data never covers newer data.
-- **Key 65535**: The unit is not known, because a repair lost it (§3.1). With no text,
-  it is not the same as no unit: it never converts (§3.3). The one exception is a
-  channel whose other entries, key 0 included, all have one text, since the lost data
-  can have had no other. A person can label it too, but `unit` never points at it. When
-  a later repair loses a unit of the channel, the Core empties that label, since it was
-  for other data.
-- **Entries stay**: A new key is the highest one below 65535, plus one, and the Core
-  refuses a unit when none is left. Key 0 counts even when `units` is empty, so the
-  first unit of a channel from v0.62 gets key 1, and its old data stays unlabeled. It
-  never deletes an entry and never uses a key again, since stored data points at it.
-  Each path that adds an entry reads and writes the channel in one Gorp transaction,
-  which holds the write lock, so no two get one key.
+- **Key 65535**: The unit is not known, because a repair lost it (§3.1). It never has an
+  entry in `units`: two repairs can lose two units, and one label would cover both. It
+  is not the same as no unit: it never converts (§3.3). The one exception is a channel
+  whose entries, key 0 included, all have one text, since the lost data can have had no
+  other.
+- **Entries stay**: A new key is the highest one, plus one, and the Core refuses a unit
+  when that is 65535. Key 0 counts even when `units` is empty, so the first unit of a
+  channel from v0.62 gets key 1, and its old data stays unlabeled. It never deletes an
+  entry and never uses a key again, since stored data points at it. Each path that adds
+  an entry reads and writes the channel in one Gorp transaction, which holds the write
+  lock, so no two get one key.
 - **Text**: The Core trims it and stores the symbol of a unit that the list knows
-  (§3.2), so `PSI ` and `psi` are one unit. Empty text is no unit, except on key 65535.
+  (§3.2), so `PSI ` and `psi` are one unit. Empty text is no unit. The Core takes one
+  line of at most 128 characters, because each read of the channel sends the text.
 - **Two entries with one text are one unit**, such as psi and old data that a person
   labels psi. Every compare is by unit, never by key, so a read joins them and a plot
   draws one line. A text that a client names means the current entry when that has the
-  text, else the highest one below 65535 that does. A label never moves `unit`, so a
-  person can undo it: after a move, new data would sit under the wrong entry.
+  text, else the highest one that does. A label never moves `unit`, so a person can undo
+  it: after a move, new data would sit under the wrong entry.
 - **Size**: A channel that never had a unit stores one empty map.
-- **Clients**: `APIChannel` gets `unit` as text, and `units` for the channel page. Only
-  `set_unit` and `label_unit` (§3.4) write the two fields, never a patch action.
+- **Clients**: `APIChannel` gets `unit` as text, and `units` and `unit_key`, the entry
+  of new samples, for the channel page. Only `set_unit` and `label_unit` (§3.4) write
+  the two fields, never a patch action.
 - **Numbers only**: A unit on a channel that holds no numbers, such as text, does
   nothing. The Core accepts it, a change of the data type leaves both fields alone, and
   `APIChannel` gives the text as stored. Every reader ignores the unit of a series with
@@ -118,7 +119,8 @@ A segment stores a `uint16` unit beside its data type. Cesium never reads its me
 - **Repair can lose it**: A repair finds the data type and clock of a segment that lost
   both records from the checksum of its blocks (`cesium/internal/place`). The unit stays
   out of the checksum, since a search over it would be 65,536 times longer.
-  `repairer.apply` writes 65535, and the repair report names the channel.
+  `repairer.apply` takes the unit from a later rewrite of the segment, if the log holds
+  one. Otherwise it writes 65535, and `synnax repair` lists the channel.
 - **API**: `WriterConfig` gets `Units`, beside `Types`. `telem.Series` in Go gets
   `Unit`, beside `Clock`. `DB.Units` returns each unit of a channel in a time range with
   the range it covers, and reads no samples, as `DB.Types` does (`cesium/channel.go`).
@@ -265,8 +267,8 @@ with its own data type.
 ### 3.4 A new unit, no unit, and a wrong label
 
 - **A new unit** (`set_unit`): New data comes in another unit. It moves `unit` to the
-  highest entry below 65535 with that text, or adds one. When the current entry has the
-  text, it changes nothing. Old stretches keep their entry.
+  highest entry with that text, or adds one. When the current entry has the text, it
+  changes nothing. Old stretches keep their entry.
 - **No unit** (`set_unit` with empty text): New data comes in a unit that nobody knows.
   It always adds an entry, so a person can label each such stretch alone. It is a change
   of unit like any other, so each number that a person wrote keeps psi (§3.5), and a
@@ -277,9 +279,8 @@ with its own data type.
   right at once. No segment changes, and a bare number of an automation or a
   calculation, which hold the key (§3.5), goes with its data. A symbol, cell, or axis
   holds text, so a fix of the current unit gives it the new one where it named the old
-  one. It also labels key 0, for data from before units, and key 65535, for data that
-  lost its unit. Empty text is a label too: it says that the unit of those numbers was
-  never known.
+  one. It also labels key 0, for data from before units, but never key 65535 (§3.0).
+  Empty text is a label too: it says that the unit of those numbers was never known.
 - **A label fix and a number with a unit**: `ox_tank_pressure > 50psi` compares in the
   unit of the channel, so a fix from psi to bar moves that limit from 50 to 3.45. That
   is the limit that the person wrote, but they must not learn of it at a restart. So a
@@ -292,12 +293,15 @@ with its own data type.
 
 **Open writers**: A person who sets a new unit says what the next samples are in. A
 writer that named no unit would store them under the old one, so the Core refuses the
-change while such a writer has the channel open, as it refuses a delete
+change of a stored channel while such a writer has it open, as it refuses a delete
 (`core/pkg/distribution/framer/writer/claims.go`). It also refuses it while a task that
 feeds the channel and states no unit runs by its last status, because the Driver of that
 task can be offline. The error names the writer or the task, and the person stops it,
-sets the unit, and starts it. A label has no such limit, because it changes no key.
-Neither has a deploy: until the task restarts, its old writer does send the old unit.
+sets the unit, and starts it. Phase 2 checks the open writers, and phase 7 adds the
+running tasks. A virtual channel stores nothing, and no person can stop the writer of a
+calculated one, so its unit changes at any time. A label has no such limit, because it
+changes no key. Neither has a deploy: until the task restarts, its old writer does send
+the old unit.
 
 **A calculation**: A new unit on its output says that the expression now gives that
 unit. Synnax works the data out at each read, so all of it is in the current unit, and
@@ -483,13 +487,13 @@ No automation reads a unit before phase 6, which adds the list that a label fix 
 - **Rules**: `docs/agents/domain-model.md` says that units wait for a design. Phase 2
   changes that line.
 
-| Phase | Scope                                              | Touches                                                                                                                                                                               | Depends on |
-| ----- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| 1     | Store a unit number with each segment              | `cesium`, `x/go/telem`                                                                                                                                                                | -          |
-| 2     | Give a channel a unit                              | `oracle`, `schemas`, `x/go/unit`, `x/ts/src/unit`, `core/pkg/service/channel`, `core/pkg/distribution/framer`, `core/pkg/api`, `client`, `console/src/feature/channel`, `docs/agents` | 1          |
-| 3     | Read and stream a channel in one unit              | `core/pkg/distribution`, `core/pkg/service/framer`, `core/pkg/transport`, `client`, `pluto/src/telem`, `site/docs`                                                                    | 2          |
-| 4     | Keep units on the local bus of a Driver            | `oracle`, `x/cpp`, `client/cpp`, `driver`                                                                                                                                             | 3          |
-| 5     | Show and pick the unit of a readout, cell, or axis | `schemas/synnax`, `core/pkg/service`, `client`, `pluto/src`, `console/src/feature`, `docs/agents/ux`, `site/docs`                                                                     | 3          |
-| 6     | Check units in Arc automations                     | `schemas/synnax`, `arc`, `core/pkg/service/arc`, `core/pkg/service/channel/resolver`, `core/pkg/api/impact`, `driver/arc`, `client`, `console/src`, `site/docs`                       | 4          |
-| 7     | Change a unit and keep what people wrote           | `schemas/synnax`, `core/pkg/service`, `core/pkg/api/impact`, `driver`, `client`, `console/src`, `docs/agents`, `site/docs`                                                            | 5, 6       |
-| 8     | Set the unit of a channel at a deploy              | `core/pkg/service`, `driver`, `console/src/platform/task`, `site/docs`                                                                                                                | 7          |
+| Phase | Scope                                              | Touches                                                                                                                                                                                                  | Depends on |
+| ----- | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| 1     | Store a unit number with each segment              | `cesium`, `x/go/telem`                                                                                                                                                                                   | -          |
+| 2     | Give a channel a unit                              | `oracle`, `schemas`, `x/go/unit`, `x/ts/src/unit`, `core/pkg/service/channel`, `core/pkg/distribution/framer`, `core/pkg/api`, `core/cmd/repair`, `client`, `console/src/feature/channel`, `docs/agents` | 1          |
+| 3     | Read and stream a channel in one unit              | `core/pkg/distribution`, `core/pkg/service/framer`, `core/pkg/service/sift`, `core/pkg/api`, `core/pkg/transport`, `arc/go`, `x/go/telem`, `client`, `pluto/src/telem`, `site/docs`                      | 2          |
+| 4     | Keep units on the local bus of a Driver            | `oracle`, `x/cpp`, `client/cpp`, `driver`                                                                                                                                                                | 3          |
+| 5     | Show and pick the unit of a readout, cell, or axis | `schemas/synnax`, `core/pkg/service`, `client`, `pluto/src`, `console/src/feature`, `docs/agents/ux`, `site/docs`                                                                                        | 3          |
+| 6     | Check units in Arc automations                     | `schemas/synnax`, `arc`, `core/pkg/service/arc`, `core/pkg/service/channel/resolver`, `core/pkg/api/impact`, `driver/arc`, `client`, `console/src`, `site/docs`                                          | 4          |
+| 7     | Change a unit and keep what people wrote           | `schemas/synnax`, `core/pkg/service`, `core/pkg/api/impact`, `driver`, `client`, `console/src`, `docs/agents`, `site/docs`                                                                               | 5, 6       |
+| 8     | Set the unit of a channel at a deploy              | `core/pkg/service`, `driver`, `console/src/platform/task`, `site/docs`                                                                                                                                   | 7          |

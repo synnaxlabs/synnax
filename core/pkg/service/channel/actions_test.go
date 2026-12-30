@@ -226,6 +226,19 @@ var _ = Describe("Actions", Ordered, func() {
 		}))
 	})
 
+	It("Should apply only the payload that the type of an action names", func(
+		ctx SpecContext,
+	) {
+		ch := create(ctx, stored)
+		act := set("description", "Tank outlet")
+		act.Rename = &channel.RenamePayload{Name: UniqueChannelName()}
+		Expect(apply(ctx, ch.Key(), act)).To(BeEmpty())
+		Expect(retrieve(ctx, ch.Key())).To(SatisfyAll(
+			HaveField("Name", ch.Name),
+			HaveField("Description", "Tank outlet"),
+		))
+	})
+
 	DescribeTable("Should refuse a path outside the editable fields", func(
 		ctx SpecContext,
 		path string,
