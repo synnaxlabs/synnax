@@ -334,11 +334,12 @@ export class Value
   }
 
   /**
-   * The last value with all its decimals, or an empty string before one arrives. Other
-   * programs read it as a number, so an exponent has a plain E.
+   * The last value with all its decimals, an empty string when there is none, or null
+   * while it loads. Other programs read it as a number, so an exponent has a plain E.
    */
-  get text(): string {
-    const value = this.internal.live.source.value().data;
+  get text(): string | null {
+    const { data: value, status } = this.internal.live.source.value();
+    if (Number.isNaN(value) && status.variant === "loading") return null;
     return Number.isNaN(value) ? "" : this.format(value).replace("ᴇ", "E");
   }
 

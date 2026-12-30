@@ -122,12 +122,14 @@ export const defaultConfig = <V extends Variant>(variant: V): ConfigOf<V> =>
 /**
  * @returns whether a cell must stay on the page while it is out of view. A control
  * holds the control of its channel for the table, and a value that waits to be sent. A
- * sparkline and an average hold the samples that they are made of. While nobody edits,
- * each readout tells the table when its reading is no good, so all of them stay.
+ * sparkline and an average hold the samples that they are made of.
+ * @param isRead - Whether the table reads the value of the cell wherever it is. While
+ * nobody edits, each readout tells when its reading is no good. A copy takes the value
+ * of each selected one.
  */
-export const staysMounted = (config: Config, editable: boolean): boolean => {
+export const staysMounted = (config: Config, isRead: boolean): boolean => {
   if (config.variant === "text") return false;
-  if (config.variant !== "readout" || !editable) return true;
+  if (config.variant !== "readout" || isRead) return true;
   return config.rollingAverage > 1 || config.sparkline.visible;
 };
 

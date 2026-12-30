@@ -331,7 +331,7 @@ export const Table = ({
   const handleHold = ({ target }: React.PointerEvent) =>
     setHeld(target instanceof Element ? (target.closest("td")?.id ?? null) : null);
   const pinned = usePinned(rows, columns, focused, lone, held);
-  const kept = useKept({ editable });
+  const kept = useKept({ editable, selected });
   const keptByRow = useKeptByRow(kept);
   const lanes = useLanes({
     rows,

@@ -73,17 +73,21 @@ export const useFormats = Scope.bindHook(createSelector(formatOf, deep.equal));
 
 export interface KeptParams extends KeyParams {
   editable: boolean;
+  /** The cells that a copy can take. */
+  selected: string[];
 }
 
 const keptIn = (
   { rows }: table.Table,
-  { editable }: Pick<KeptParams, "editable">,
-): xy.XY[] =>
-  rows.flatMap(({ cells }, y) =>
-    cells.flatMap(({ config }, x) =>
-      Cell.staysMounted(config, editable) ? [{ x, y }] : [],
+  { editable, selected }: Omit<KeptParams, "key">,
+): xy.XY[] => {
+  const picked = new Set(selected);
+  return rows.flatMap(({ cells }, y) =>
+    cells.flatMap(({ key, config }, x) =>
+      Cell.staysMounted(config, !editable || picked.has(key)) ? [{ x, y }] : [],
     ),
   );
+};
 
 /** @returns the places of the cells that stay on the page out of view. */
 export const useKept = Scope.bindHook(

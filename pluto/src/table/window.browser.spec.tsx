@@ -7,17 +7,19 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { table } from "@synnaxlabs/client";
+import { DataType, table } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
 import { box, id, location, xy } from "@synnaxlabs/x";
-import { fireEvent } from "@testing-library/react";
+import { act, fireEvent } from "@testing-library/react";
 import { type ReactElement, Suspense, useState } from "react";
 import { beforeEach, describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { Table } from "@/table";
 import { table as aetherTable } from "@/table/aether";
+import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { bandStrip } from "@/vis/bandStrip/aether";
 import { button } from "@/vis/button/aether";
@@ -58,12 +60,15 @@ interface SetupOptions
   size?: number;
   configs?: Record<string, table.CellConfig>;
   align?: table.Cell["align"];
+  /** What each channel reads, by its key. */
+  values?: Record<number, number>;
 }
 
 const setup = async ({
   size = 60,
   configs = {},
   align,
+  values = {},
   frozenRow,
   frozenColumn,
   ...props
@@ -94,7 +99,7 @@ const setup = async ({
       ...value.REGISTRY,
       ...bandStrip.REGISTRY,
     },
-    telemFactories: [],
+    telemFactories: [TelemTest.createChannels(values).factory],
     controlled: true,
     renderContext: canvasTest.record(),
   });
@@ -112,13 +117,15 @@ const setup = async ({
   };
   await renderThemed(
     <Synnax>
-      <Suspense>
-        <div style={REGION}>
-          <Table.Suspended tableKey={key}>
-            <Selectable />
-          </Table.Suspended>
-        </div>
-      </Suspense>
+      <Shortcut.Provider bindings={{ [Shortcut.UNDO_COMMAND]: ["Mod+Z"] }} os="Windows">
+        <Suspense>
+          <div style={REGION}>
+            <Table.Suspended tableKey={key}>
+              <Selectable />
+            </Table.Suspended>
+          </div>
+        </Suspense>
+      </Shortcut.Provider>
     </Synnax>,
   );
   await expect.poll(() => cellAt(0, 0)).not.toBeNull();
@@ -406,6 +413,146 @@ describe("Table window", () => {
     await expect.poll(isInView).toBe(true);
     fireEvent.pointerUp(window, { ...end, buttons: 0 });
     await expect.poll(isInView).toBe(true);
+  });
+
+  describe("copy and paste", () => {
+    const TEXT = "text/plain";
+    const LAST = 59;
+
+    const tableEl = (): Element => document.querySelector("table.pluto-table")!;
+    const send = (event: string, clipboardData: DataTransfer): void => {
+      const init = { clipboardData, bubbles: true, cancelable: true };
+      act(() => void tableEl().dispatchEvent(new ClipboardEvent(event, init)));
+    };
+    /** @returns what a copy or a cut puts on the clipboard, by its type. */
+    const take = (event: "copy" | "cut"): Record<string, string> => {
+      const clipboardData = new DataTransfer();
+      send(event, clipboardData);
+      const { types } = clipboardData;
+      return Object.fromEntries(types.map((t) => [t, clipboardData.getData(t)]));
+    };
+    const paste = (data: Record<string, string>): void => {
+      const clipboardData = new DataTransfer();
+      for (const [type, value] of Object.entries(data))
+        clipboardData.setData(type, value);
+      send("paste", clipboardData);
+    };
+    const gridOf = (data: Record<string, string>): string[][] =>
+      data[TEXT].split("\n").map((line) => line.split("\t"));
+    const payloadOf = (data: Record<string, string>): table.Cell[] =>
+      JSON.parse(data[Object.keys(data).find((type) => type !== TEXT)!]).cells;
+    const selectAll = async (): Promise<void> => {
+      await userEvent.click(document.querySelector(".pluto-table__select-all")!);
+      await expect
+        .poll(() => cellAt(0, 0)!.classList.contains("lyra--selected"))
+        .toBe(true);
+    };
+    // Selects from a cell to the last one below it and on its right.
+    const selectToEnd = async (x: number, y: number): Promise<void> => {
+      await userEvent.click(cellAt(x, y)!);
+      const keys = "{Control>}{Shift>}{ArrowRight}{ArrowDown}{/Shift}{/Control}";
+      await userEvent.keyboard(keys);
+      await expect.poll(() => cellAt(LAST, LAST)).not.toBeNull();
+    };
+    const configsOf = async (key: string): Promise<table.CellConfig[][]> =>
+      (await client.tables.retrieve({ key })).rows.map(({ cells }) =>
+        cells.map(({ config }) => config),
+      );
+    const textsOf = async (key: string): Promise<string[][]> =>
+      (await configsOf(key)).map((row) =>
+        row.map((config) => (config.variant === "text" ? config.value : "")),
+      );
+
+    it("should copy every selected cell with its format", async () => {
+      await setup({ align: location.TOP_LEFT });
+      await selectAll();
+      expect(cells().length).toBeLessThan(400);
+      const data = take("copy");
+      const grid = gridOf(data);
+      expect(grid).toHaveLength(60);
+      expect(grid[45]).toEqual(Array.from({ length: 60 }, (_, x) => `${x} 45`));
+      const payload = payloadOf(data);
+      expect(payload).toHaveLength(3600);
+      expect(payload.every(({ align }) => align?.x === "left")).toBe(true);
+    });
+
+    it("should copy a block that goes past the view", async () => {
+      await setup();
+      await selectToEnd(1, 2);
+      const grid = gridOf(take("copy"));
+      expect(grid).toHaveLength(58);
+      expect(grid[0]).toHaveLength(59);
+      expect([grid[0][0], grid[57][58]]).toEqual(["1 2", "59 59"]);
+    });
+
+    it("should copy the live values of selected cells out of view", async () => {
+      const { key: channel } = await client.channels.create({
+        name: `window_${id.create()}`,
+        dataType: DataType.FLOAT32,
+        virtual: true,
+      });
+      const readout = table.cellConfigZ.parse({ variant: "readout", channel });
+      const { view } = await setup({
+        configs: { [cellKey(1, 1)]: readout, [cellKey(50, 45)]: readout },
+        values: { [channel]: 12.5 },
+      });
+      expect(cellAt(50, 45)).toBeNull();
+      await selectAll();
+      await expect.poll(() => gridOf(take("copy"))[45][50]).toBe("12.50");
+      expect(gridOf(take("copy"))[1][1]).toBe("12.50");
+      // It leaves the page again with the selection.
+      await userEvent.click(cellAt(2, 2)!);
+      await expect.poll(() => cellAt(50, 45)).toBeNull();
+      expect(view.scrollTop).toBe(0);
+    });
+
+    it("should paste a block that ends out of view", async () => {
+      const { key } = await setup();
+      const block = Array.from({ length: 50 }, (_, y) => `a${y}\tb${y}`).join("\n");
+      await userEvent.click(cellAt(1, 5)!);
+      paste({ [TEXT]: block });
+      await expect.poll(async () => (await textsOf(key))[54][2]).toBe("b49");
+      const texts = await textsOf(key);
+      expect(texts.map((row) => row[1]).slice(4, 56)).toEqual([
+        "1 4",
+        ...Array.from({ length: 50 }, (_, y) => `a${y}`),
+        "1 55",
+      ]);
+      await expect.poll(() => cellAt(1, 5)!.textContent).toBe("a0");
+    });
+
+    it("should paste copied cells out of view with their formats", async () => {
+      const title = table.cellConfigZ.parse({
+        variant: "text",
+        value: "Title",
+        level: "h2",
+      });
+      const { key, view } = await setup({ configs: { [cellKey(0, 40)]: title } });
+      await userEvent.click(document.querySelector("#resizer-x-k0")!);
+      await expect
+        .poll(() => cellAt(0, 0)!.classList.contains("lyra--selected"))
+        .toBe(true);
+      const data = take("copy");
+      await userEvent.click(cellAt(3, 0)!);
+      paste(data);
+      await expect.poll(async () => (await textsOf(key))[59][3]).toBe("0 59");
+      const configs = await configsOf(key);
+      expect(configs[40][3]).toEqual(title);
+      expect(configs[41][3]).toEqual(configs[41][0]);
+      expect(view.scrollTop).toBe(0);
+    });
+
+    it("should cut every selected cell, and bring them back in one undo", async () => {
+      const { key } = await setup();
+      const before = await configsOf(key);
+      await selectAll();
+      expect(gridOf(take("cut"))[59][59]).toBe("59 59");
+      await expect
+        .poll(async () => (await textsOf(key)).flat().every((text) => text === ""))
+        .toBe(true);
+      await userEvent.keyboard("{Control>}z{/Control}");
+      await expect.poll(async () => await configsOf(key)).toEqual(before);
+    });
   });
 
   describe("with frozen headings", () => {

@@ -19,7 +19,7 @@ const PERIOD = TimeSpan.milliseconds(500);
 interface Texts {
   publish: Cell.PublishText;
   /** Takes the texts that the worker sent for the cells. */
-  receive: (cells: string[], texts: Record<string, string>) => void;
+  receive: (cells: string[], texts: Record<string, string | null>) => void;
   /** Drops the texts of all but the cells, because no one keeps them up to date. */
   keep: (cells: string[]) => void;
   /** @returns the text that a cell shows, or null while it is not known. */
@@ -27,8 +27,8 @@ interface Texts {
 }
 
 const createTexts = (): Texts => {
-  const shown = new Map<string, string>();
-  let drawn = new Map<string, string>();
+  const shown = new Map<string, string | null>();
+  let drawn = new Map<string, string | null>();
   return {
     publish: (cellKey, text): destructor.Destructor => {
       shown.set(cellKey, text);
@@ -36,13 +36,15 @@ const createTexts = (): Texts => {
     },
     receive: (cells, texts) => {
       // The worker leaves out a cell with no value.
-      drawn = new Map(cells.map((key) => [key, texts[key] ?? ""]));
+      drawn = new Map(
+        cells.map((key) => [key, texts[key] === undefined ? "" : texts[key]]),
+      );
     },
     keep: (cells) => {
       const kept = new Set(cells);
       drawn = new Map([...drawn].filter(([key]) => kept.has(key)));
     },
-    textOf: (cellKey) => shown.get(cellKey) ?? drawn.get(cellKey) ?? null,
+    textOf: (cellKey) => (shown.has(cellKey) ? shown : drawn).get(cellKey) ?? null,
   };
 };
 
