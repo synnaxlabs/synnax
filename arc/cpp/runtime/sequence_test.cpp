@@ -5657,8 +5657,8 @@ TEST_P(RuntimeNameTest, RunsAFunctionWithTheName) {
         total f64 $= 0.0
         stage s {
             5.0 -> n
-            n -> total
-            total + 4.0 -> %c%
+            2.0 -> total
+            n + total + 2.0 -> %c%
         }
     }
     %x% -> NAME() -> %a%
