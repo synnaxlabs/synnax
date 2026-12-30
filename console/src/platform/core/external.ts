@@ -14,6 +14,7 @@ export * from "@/platform/core/list";
 export * from "@/platform/core/oidc";
 export * from "@/platform/core/ProxyReason";
 export * from "@/platform/core/savedParams";
+export * from "@/platform/core/Scope";
 export * from "@/platform/core/TokenKeeper";
 export * from "@/platform/core/useAcceptedMethods";
 export * from "@/platform/core/useConnectModal";

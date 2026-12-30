@@ -276,6 +276,7 @@ export const Update = ({ info, refresh }: UpdateProps): ReactElement | null => {
   const update = info.update == null ? undefined : withFormat(info.update);
   const client = Synnax.use();
   const connected = Core.useConnected();
+  const scope = Core.useScope();
   const confirm = useConfirmUpdate();
   const handleError = Status.useErrorHandler();
   const newer = Version.useNewerCore(state.version);
@@ -300,26 +301,30 @@ export const Update = ({ info, refresh }: UpdateProps): ReactElement | null => {
   };
 
   const handleUpdate = (to: string, waiting?: installation.Update): void =>
-    handleError(async () => {
-      if (client == null) throw new DisconnectedError();
-      // The recordings can be other ones than those of the last read.
-      const now = await client.installation.retrieve();
-      const { activities, diskFull } = now?.state ?? state;
-      const when = await confirm({
-        activities,
-        diskFull,
-        from: state.version,
-        to,
-        waiting: waiting != null,
-      });
-      if (when == null) return;
-      if (waiting == null) {
-        await change((c) => c.installation.update(to, { whenIdle: when === "idle" }));
-        return;
-      }
-      await change(resumeUpdate);
-      setResumed(waiting.updated.valueOf());
-    }, "Failed to update the Core");
+    handleError(
+      async () => {
+        if (client == null) throw new DisconnectedError();
+        // The recordings can be other ones than those of the last read.
+        const now = await client.installation.retrieve();
+        const { activities, diskFull } = now?.state ?? state;
+        const when = await confirm({
+          activities,
+          diskFull,
+          from: state.version,
+          to,
+          waiting: waiting != null,
+          scope,
+        });
+        if (when == null) return;
+        if (waiting == null) {
+          await change((c) => c.installation.update(to, { whenIdle: when === "idle" }));
+          return;
+        }
+        await change(resumeUpdate);
+        setResumed(waiting.updated.valueOf());
+      },
+      `Failed to update ${scope?.name ?? "the Core"}`,
+    );
 
   const handleCancel = (): void =>
     handleError(

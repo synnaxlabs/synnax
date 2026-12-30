@@ -73,7 +73,7 @@ const Certificates = (): ReactElement => {
 const About = (): ReactElement => (
   <>
     <Core.Settings />
-    <CoreLink.Cores />
+    <CoreLink.Cores service={<Core.Service />} />
     <Version.Settings />
   </>
 );

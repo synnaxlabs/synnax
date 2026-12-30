@@ -13,10 +13,11 @@ import {
   core,
   framer,
   link,
+  rack,
   secret,
   status,
   type Synnax,
-  type task,
+  task,
   user,
 } from "@synnaxlabs/client";
 import {
@@ -33,11 +34,26 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, assert, beforeAll, describe, expect, it, vi } from "vitest";
+import type { ReactElement } from "react";
+import {
+  afterEach,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 
 import { CoreLink } from "@/feature/core-link";
 import { Task } from "@/feature/task";
-import { createIdleLink, deleteMade } from "@/platform/core-link/testutil";
+import { Core } from "@/platform/core";
+import {
+  createIdleLink,
+  createLinkToItself,
+  deleteMade,
+} from "@/platform/core-link/testutil";
 import { Modals } from "@/platform/modals";
 import { findButton } from "@/platform/modals/testutil";
 import { Tree } from "@/platform/tree";
@@ -73,6 +89,9 @@ const stored = async <K,>(
   return found.map(({ key }) => key);
 };
 
+/** Stands for the service of a Core. It says which Core it would show and change. */
+const Name = (): ReactElement => <p>Service of {Core.useScope()?.name ?? "here"}</p>;
+
 interface RenderOptions {
   as?: Synnax;
   coreName?: string;
@@ -99,7 +118,7 @@ const renderCores = async ({
   // The delete dialog lists the tasks that use a link as tree items.
   render(
     <Tree.Provider items={Task.TREE_ITEMS}>
-      <CoreLink.Cores />
+      <CoreLink.Cores service={<Name />} />
       <Modals.Stack />
       <CaptureStatuses onStatuses={(s) => (statuses = s)} />
     </Tree.Provider>,
@@ -154,8 +173,7 @@ describe("CoreLink.Cores", () => {
     const { name } = await createLink();
     await renderCores({ isUnreachable: true });
     const line = within(await findLine(name));
-    // The status, and the version of a Core that never answered.
-    await waitFor(() => expect(line.getAllByText("Unknown")).toHaveLength(2));
+    await line.findByText("Unknown");
     expect(line.queryByText(/^since/)).toBeNull();
   });
 
@@ -304,6 +322,143 @@ describe("CoreLink.Cores", () => {
     await screen.findByText("Rename");
     await openContextMenu(name);
     await waitFor(() => expect(screen.queryByText("Rename")).toBeNull());
+  });
+
+  describe("state", () => {
+    const problems: status.Key[] = [];
+
+    afterEach(async () => {
+      await client.statuses.delete(problems.splice(0));
+    });
+
+    /** Links the Core to itself, so it is the linked Core too. */
+    const createLive = async (role?: string): Promise<link.Link> => {
+      const name = uniqueName("Bench");
+      names.push(name);
+      return await createLinkToItself(client, name, role);
+    };
+
+    /** Lets no read of the statuses of a linked Core come back. */
+    const holdLinkedStatuses = (): void => {
+      const real = globalThis.fetch;
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+        const url = input instanceof Request ? input.url : input.toString();
+        if (/\/link\/.*\/status\/retrieve/.test(url))
+          return await new Promise(() => {});
+        return await real(input, init);
+      });
+    };
+
+    const setProblem = async (
+      key: string,
+      message: string,
+      variant: "error" | "warning" = "error",
+    ): Promise<void> => {
+      const id = `storage_fault/${uniqueName(key)}`;
+      problems.push(id);
+      await client.statuses.set({ key: id, name: "", variant, message });
+    };
+
+    it("should name the worst problem, since when, and how many more", async () => {
+      const { name } = await createLive();
+      await setProblem("low", "Disk nearly full", "warning");
+      await setProblem("full", "Data is not being saved");
+      await renderCores();
+      const line = within(await findLine(name));
+      await line.findByText("Data is not being saved");
+      line.getByText(/^since \d\d:\d\d, and \d+ more$/);
+      expect(line.queryByText("Connected")).toBeNull();
+    });
+
+    it("should list a Core with a problem before one that is well", async () => {
+      const idle = await createLink(uniqueName("A Core"));
+      const { name } = await createLive();
+      await setProblem("full", "Data is not being saved");
+      await renderCores();
+      await within(await findLine(name)).findByText("Data is not being saved");
+      await waitFor(() => {
+        const lines = screen.getAllByRole("option").map((l) => l.ariaLabel);
+        expect(lines[0]).toBe("Engine");
+        expect(lines.indexOf(name)).toBeLessThan(lines.indexOf(idle.name));
+      });
+    });
+
+    it("should show the service of the Core that a person clicks", async () => {
+      const { name } = await createLive();
+      await renderCores();
+      const line = await findLine(name);
+      await within(line).findByText("Connected");
+      fireEvent.click(line);
+      await screen.findByText(`Service of ${name}`);
+      fireEvent.click(await findLine("Engine"));
+      await screen.findByText("Service of here");
+      expect(screen.queryByText(`Service of ${name}`)).toBeNull();
+    });
+
+    it("should not wait for a Core that does not answer", async () => {
+      const { name } = await createLive();
+      await setProblem("full", "Data is not being saved");
+      holdLinkedStatuses();
+      await renderCores();
+      const here = within(await findLine("Engine"));
+      await here.findByText("Data is not being saved");
+      const line = within(await findLine(name));
+      await line.findByText("No answer", {}, { timeout: 5_000 });
+    });
+
+    it("should count a stopped Driver and its tasks as one problem", async () => {
+      const { key: rackKey } = await client.racks.create({
+        name: uniqueName("Cabinet"),
+      });
+      const made = await client.tasks.create({
+        name: uniqueName("Pressures"),
+        type: "ni_analog_read",
+        rack: rackKey,
+        config: {},
+      });
+      onTestFinished(async () => {
+        await client.tasks.delete([made.key]);
+        await client.racks.delete([rackKey]);
+      });
+      await client.statuses.set({
+        key: `rack:${rackKey}`,
+        owner: rack.resourceID(rackKey),
+        name: "Cabinet",
+        variant: "warning",
+        message: "Driver not running",
+      });
+      await client.statuses.set({
+        key: `task:${made.key}`,
+        owner: task.resourceID(made.key),
+        name: made.name,
+        variant: "error",
+        message: "Task stopped responding",
+        details: { running: false, rack: rackKey },
+      });
+      const { name } = await createLive();
+      await renderCores();
+      const line = await findLine(name);
+      await within(line).findByText(/^since/);
+      fireEvent.click(line);
+      const details = within(await screen.findByLabelText(`${name} details`));
+      await details.findByText("Driver not running");
+      expect(details.queryByText(made.name)).toBeNull();
+    });
+
+    it("should name the version of a linked Core only when it differs", async () => {
+      const { name } = await createLive();
+      const { version } = await renderCores();
+      const line = within(await findLine(name));
+      await line.findByText("Connected");
+      expect(line.queryByText(`v${version}`)).toBeNull();
+    });
+
+    it("should let a link with the role Engineer show each problem", async () => {
+      const { name } = await createLive("Engineer");
+      await setProblem("low", "Disk almost full");
+      await renderCores();
+      await within(await findLine(name)).findByText("Disk almost full");
+    });
   });
 
   describe("delete", () => {

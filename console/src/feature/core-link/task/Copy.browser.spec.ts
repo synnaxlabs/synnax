@@ -7,10 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { link, status, type task, TimeStamp, user } from "@synnaxlabs/client";
+import { link, status, type task, TimeStamp } from "@synnaxlabs/client";
 import {
   createTestClient,
-  createTestUser,
   newStoredChannel,
   testCoreAddress,
 } from "@synnaxlabs/client/testutil";
@@ -29,7 +28,7 @@ import {
 } from "vitest";
 
 import { CoreLink } from "@/feature/core-link";
-import { createIdleLink } from "@/platform/core-link/testutil";
+import { createIdleLink, createLinkToItself } from "@/platform/core-link/testutil";
 import {
   answerNextCommand,
   awaitEditableForm,
@@ -48,39 +47,13 @@ const client = createTestClient();
 
 await preloadForms(CoreLink.Task.FORMS);
 
-/** Links the test Core to itself, so it is also the Core that gets the copy. */
-const linkToItself = async (): Promise<link.Link> => {
-  const [role] = await client.access.roles.retrieve({
-    where: { name: { eq: "Engineer" } },
-  });
-  const { user: visitor } = await createTestUser(client, { role: role.key });
-  const { token } = await client.auth.apiKeys.create({
-    name: "Link",
-    subject: user.resourceID(visitor.key),
-  });
-  const { key: secret } = await client.secrets.create({
-    name: uniqueName("API key"),
-    source: "stored",
-    value: token,
-  });
-  return await client.links.create({
-    name: uniqueName("Central"),
-    route: {
-      type: "dial",
-      address: testCoreAddress(),
-      transport: { type: "plaintext" },
-    },
-    secret,
-  });
-};
-
 describe("Copy form", () => {
   let target: link.Link;
 
   beforeAll(async () => {
     // A Core with no name holds no link.
     await client.core.rename("Core B");
-    target = await linkToItself();
+    target = await createLinkToItself(client, uniqueName("Central"));
   });
 
   const createTask = async (
@@ -431,7 +404,7 @@ describe("Copy form", () => {
     });
 
     it("should show how far the copy is while the link is down", async () => {
-      const own = await linkToItself();
+      const own = await createLinkToItself(client, uniqueName("Central"));
       const { key } = await createTask([{ every: 1, excluded: false }], own.key);
       await report(key, TimeStamp.now());
       await renderCopy(key);

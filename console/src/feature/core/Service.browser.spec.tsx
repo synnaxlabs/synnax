@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { connection } from "@synnaxlabs/client";
+import { AccessDeniedError, connection } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { Panel } from "@synnaxlabs/pluto";
@@ -17,6 +17,7 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Core } from "@/feature/core";
 import { answerAsService, createInfo, json } from "@/feature/core/testutil";
+import { Core as PlatformCore } from "@/platform/core";
 import { Modals } from "@/platform/modals";
 import { Session } from "@/session";
 import {
@@ -78,6 +79,24 @@ const openRestart = async (): Promise<HTMLElement> => {
   return await screen.findByRole("dialog");
 };
 
+/** Renders the service of a Core that a link named Engine leads to. */
+const renderLinkedService = async () => {
+  const client = createTestClient();
+  const there = createTestClient();
+  await there.connect();
+  onTestFinished(async () => await there.close());
+  await renderWithStatus(
+    <>
+      <PlatformCore.ScopeProvider scope={{ client: there, name: "Engine" }}>
+        <Core.Service />
+      </PlatformCore.ScopeProvider>
+      <Modals.Stack />
+    </>,
+    { client, status: CONNECTED },
+  );
+  return { client, there };
+};
+
 describe("Core.Service", () => {
   afterEach(() => vi.restoreAllMocks());
 
@@ -88,6 +107,31 @@ describe("Core.Service", () => {
     expect(screen.getByText("test-cell-2:9090")).toBeTruthy();
     expect(screen.getByText("v0.63.0")).toBeTruthy();
     expect(screen.getByText(/, before the update from v0\.62\.1$/)).toBeTruthy();
+  });
+
+  it("should name and restart the linked Core that the page is about", async () => {
+    answerAsService();
+    const { client, there } = await renderLinkedService();
+    const here = vi.spyOn(client.installation, "restart").mockResolvedValue();
+    const restart = vi.spyOn(there.installation, "restart").mockResolvedValue();
+    const dialog = within(await openRestart());
+    expect(dialog.getByText("Restart Engine")).toBeTruthy();
+    fireEvent.click(dialog.getByRole("button", { name: "Restart" }));
+    await waitFor(() => expect(restart).toHaveBeenCalledOnce());
+    expect(here).not.toHaveBeenCalled();
+  });
+
+  it("should name and update the linked Core that the page is about", async () => {
+    answerAsService({ latest: () => json({ version: "0.64.0" }) });
+    const { client, there } = await renderLinkedService();
+    const here = vi.spyOn(client.installation, "update").mockResolvedValue();
+    const update = vi.spyOn(there.installation, "update").mockResolvedValue();
+    fireEvent.click(await screen.findByRole("button", { name: "Update the Core" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByText("Update Engine")).toBeTruthy();
+    fireEvent.click(dialog.getByRole("button", { name: "Update now" }));
+    await waitFor(() => expect(update).toHaveBeenCalledOnce());
+    expect(here).not.toHaveBeenCalled();
   });
 
   it("should name no version of a backup that no Core recorded one for", async () => {
@@ -157,6 +201,24 @@ describe("Core.Service", () => {
     ).toBeTruthy();
     expect(screen.getByText("Running")).toBeTruthy();
     expect(log.textContent).toContain("opened the store");
+  });
+
+  it("should show the free disk", async () => {
+    answerAsService({ retrieve: () => json(createInfo({ free: 120e9 })) });
+    await renderService();
+    expect(await screen.findByText("120 GB")).toBeTruthy();
+  });
+
+  it("should show nothing to a user who may not see the service", async () => {
+    const client = createTestClient();
+    const retrieve = vi
+      .spyOn(client.installation, "retrieve")
+      .mockRejectedValue(new AccessDeniedError("denied"));
+    await renderWithStatus(<Core.Service />, { client, status: CONNECTED });
+    await waitFor(() => expect(retrieve).toHaveBeenCalled());
+    await act(async () => await Promise.resolve());
+    expect(screen.queryByText("Free disk")).toBeNull();
+    expect(screen.queryByText("Failed to read the state of the Core")).toBeNull();
   });
 
   it("should say why it cannot read the state", async () => {

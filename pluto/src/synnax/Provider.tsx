@@ -19,6 +19,7 @@ import {
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import * as z from "zod";
 
@@ -91,6 +92,33 @@ const StatusProvider = ({ status, children }: StatusProviderProps): ReactElement
     <StatusContext value={status}>
       <UnreachableContext value={unreachable}>{children}</UnreachableContext>
     </StatusContext>
+  );
+};
+
+export interface ClientProviderProps extends PropsWithChildren {
+  client: Synnax;
+}
+
+/**
+ * Gives its children the client of another Core, such as a linked one, and the status
+ * of its connection. The worker keeps the client of the page, so live values under it
+ * still come from the Core of the page. The caller closes the client.
+ */
+export const ClientProvider = ({
+  client,
+  children,
+}: ClientProviderProps): ReactElement => {
+  const { connection: handle } = client;
+  const status = useSyncExternalStore(
+    (notify) => handle.onChange(notify),
+    () => handle.status,
+  );
+  return (
+    <ClientContext value={client}>
+      <CurrentContext value>
+        <StatusProvider status={status}>{children}</StatusProvider>
+      </CurrentContext>
+    </ClientContext>
   );
 };
 

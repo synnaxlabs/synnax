@@ -13,6 +13,7 @@ import type { ReactElement } from "react";
 
 import { Activities, type ActivitiesProps } from "@/feature/core/Activities";
 import { useInfo } from "@/feature/core/poll";
+import { Core } from "@/platform/core";
 import { Modals } from "@/platform/modals";
 import { Version } from "@/platform/version";
 
@@ -20,6 +21,8 @@ import { Version } from "@/platform/version";
 export type When = "now" | "idle";
 
 interface ConfirmUpdateParams extends ActivitiesProps {
+  /** The Core to update, or null for this one. */
+  scope: Core.Scope | null;
   /** The version of the Core now. */
   from: string;
   to: string;
@@ -27,8 +30,9 @@ interface ConfirmUpdateParams extends ActivitiesProps {
   waiting: boolean;
 }
 
-const ConfirmUpdate = ({
+const Content = ({
   close,
+  scope,
   from,
   to,
   waiting,
@@ -49,7 +53,7 @@ const ConfirmUpdate = ({
   };
   return (
     <Modals.ConfirmLayout
-      title="Update the Core"
+      title={`Update ${scope?.name ?? "the Core"}`}
       icon={<Icon.Download />}
       message={message}
       description={detail}
@@ -62,6 +66,14 @@ const ConfirmUpdate = ({
     </Modals.ConfirmLayout>
   );
 };
+
+const ConfirmUpdate = (
+  props: Modals.ContentProps<ConfirmUpdateParams, When>,
+): ReactElement => (
+  <Core.ScopeProvider scope={props.scope}>
+    <Content {...props} />
+  </Core.ScopeProvider>
+);
 
 /**
  * Opens a confirm of an update that lists the recordings that it interrupts, and keeps

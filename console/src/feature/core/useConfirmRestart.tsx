@@ -13,18 +13,25 @@ import type { ReactElement } from "react";
 
 import { Activities, type ActivitiesProps } from "@/feature/core/Activities";
 import { useInfo } from "@/feature/core/poll";
+import { Core } from "@/platform/core";
 import { Modals } from "@/platform/modals";
 
-const ConfirmRestart = ({
+interface ConfirmRestartParams extends ActivitiesProps {
+  /** The Core to restart, or null for this one. */
+  scope: Core.Scope | null;
+}
+
+const Content = ({
   close,
+  scope,
   ...initial
-}: Modals.ContentProps<ActivitiesProps, boolean>): ReactElement => {
+}: Modals.ContentProps<ConfirmRestartParams, boolean>): ReactElement => {
   // A recording can start, and the disk can fill, while the question is open.
   const { activities, diskFull } = useInfo()?.state ?? initial;
   const { message, detail } = installation.describeRestart(activities);
   return (
     <Modals.ConfirmLayout
-      title="Restart the Core"
+      title={`Restart ${scope?.name ?? "the Core"}`}
       icon={<Icon.Refresh />}
       message={message}
       description={detail}
@@ -37,10 +44,18 @@ const ConfirmRestart = ({
   );
 };
 
+const ConfirmRestart = (
+  props: Modals.ContentProps<ConfirmRestartParams, boolean>,
+): ReactElement => (
+  <Core.ScopeProvider scope={props.scope}>
+    <Content {...props} />
+  </Core.ScopeProvider>
+);
+
 /**
  * Opens a confirm of a restart that lists the recordings that it interrupts, and keeps
  * the list current while it is open. Resolves with true when the person confirms.
  */
-export const useConfirmRestart = Modals.createPrompt<boolean, ActivitiesProps>(
+export const useConfirmRestart = Modals.createPrompt<boolean, ConfirmRestartParams>(
   ConfirmRestart,
 );

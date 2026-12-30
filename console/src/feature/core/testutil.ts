@@ -42,6 +42,8 @@ const ACTIVITIES = [
 ];
 
 interface InfoOptions {
+  /** The free space of the disk, in bytes. */
+  free?: number;
   activities?: object[];
   diskFull?: boolean;
   version?: string;
@@ -81,6 +83,7 @@ export const createInfo = ({
   refusedVersion,
   hosts = { host: "localhost", network_host: "test-cell-2" },
   backupVersion = "0.62.1",
+  free,
 }: InfoOptions = {}): object => ({
   installation: {
     state: {
@@ -96,6 +99,10 @@ export const createInfo = ({
       ],
       activities,
       disk_full: diskFull,
+      disk:
+        free == null
+          ? undefined
+          : { telemetry: "/var/lib/synnax", free, size: 500e9, reserve: 1e9 },
     },
     last_backup: { time: String(STARTED), version: backupVersion },
     update,

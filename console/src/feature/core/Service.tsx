@@ -30,6 +30,7 @@ import { CoreLog } from "@/platform/core-log";
 import { CSS } from "@/platform/css";
 import { Page } from "@/platform/page";
 import { Runtime } from "@/platform/runtime";
+import { SavedData } from "@/platform/saved-data";
 import { Settings } from "@/platform/settings";
 import { Version } from "@/platform/version";
 
@@ -101,20 +102,24 @@ const formatBackup = ({ time, version }: installation.Backup): string => {
 const RestartEntry = (): ReactElement => {
   const client = Synnax.use();
   const connected = Core.useConnected();
+  const scope = Core.useScope();
   const confirm = useConfirmRestart();
   const handleError = Status.useErrorHandler();
   const handleRestart = (): void =>
-    handleError(async () => {
-      if (client == null) throw new DisconnectedError();
-      // The recordings can be other ones than those of the last read.
-      const info = await client.installation.retrieve();
-      const { activities, diskFull } = info?.state ?? {
-        activities: [],
-        diskFull: false,
-      };
-      if ((await confirm({ activities, diskFull })) !== true) return;
-      await client.installation.restart();
-    }, "Failed to restart the Core");
+    handleError(
+      async () => {
+        if (client == null) throw new DisconnectedError();
+        // The recordings can be other ones than those of the last read.
+        const info = await client.installation.retrieve();
+        const { activities, diskFull } = info?.state ?? {
+          activities: [],
+          diskFull: false,
+        };
+        if ((await confirm({ activities, diskFull, scope })) !== true) return;
+        await client.installation.restart();
+      },
+      `Failed to restart ${scope?.name ?? "the Core"}`,
+    );
   return (
     <Settings.Entry
       label="Restart"
@@ -167,6 +172,13 @@ const Facts = ({ info, refresh }: FactsProps): ReactElement => {
         </Text.Text>
       </Settings.Entry>
       <Update info={info} refresh={refresh} />
+      {state.disk != null && (
+        <Settings.Entry label="Free disk">
+          <Text.Text color={10}>
+            {SavedData.nameSize(state.disk.free.valueOf())}
+          </Text.Text>
+        </Settings.Entry>
+      )}
       <Settings.Entry label="Last backup">
         <Text.Text color={lastBackup == null ? 9 : 10}>
           {lastBackup == null ? "None" : formatBackup(lastBackup)}
@@ -252,7 +264,7 @@ const Log = ({ state }: StateProps): ReactElement => {
 /**
  * The service that runs the Core, for its administrators: its state, its log, a support
  * file, an update, and a restart. Shows nothing for a Core that does not run as a
- * service.
+ * service, or to a user who may not see it.
  */
 export const Service = (): ReactElement | null => {
   const { data: info, error, refresh } = Core.usePoll(retrieveInfo);

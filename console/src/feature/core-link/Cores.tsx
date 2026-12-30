@@ -15,17 +15,21 @@ import { useNow } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import { Select } from "@synnaxlabs/lyra/select";
-import { Telem } from "@synnaxlabs/lyra/telem";
+import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Access, Flux, Link, Synnax } from "@synnaxlabs/pluto";
-import { primitive, type record, TimeSpan, type TimeStamp, verbs } from "@synnaxlabs/x";
-import type { ReactElement } from "react";
+import { primitive, type record, verbs } from "@synnaxlabs/x";
+import { type ReactElement, type ReactNode, useState } from "react";
 
 import { useDeleteModal } from "@/feature/core-link/Delete";
+import { Details, KeptBackup } from "@/feature/core-link/Details";
+import type { Problem } from "@/feature/core-link/problems";
+import { HereReader, LinkReader, type Reading } from "@/feature/core-link/Reader";
+import { formatSince, nextMinute } from "@/feature/core-link/since";
 import { Collection } from "@/platform/collection";
 import { Connection } from "@/platform/connection";
 import { ContextMenu } from "@/platform/context-menu";
+import { Core } from "@/platform/core";
 import { CoreLink } from "@/platform/core-link";
 import { Secret } from "@/platform/secret";
 import { Version } from "@/platform/version";
@@ -33,8 +37,8 @@ import { Session } from "@/session";
 
 const COLUMNS: List.Column[] = [
   { name: "Name", width: "minmax(24rem, 1fr)" },
-  { name: "Status", width: "34rem" },
-  { name: "Version", width: "16rem" },
+  { name: "Status", width: "50rem" },
+  { name: "Version", width: "18rem" },
 ];
 
 /** The key of the line of this Core, which has no link to itself. */
@@ -53,115 +57,169 @@ const { useUpdate: useRenameHere } = Flux.createUpdate<string>({
   },
 });
 
-interface VersionCellProps {
+type Readings = Partial<Record<link.Key, Reading>>;
+
+interface CellsProps extends Pick<Reading, "problems"> {
+  /** Shows while the Core tells of no problem. */
+  status: ReactNode;
+  /** The version to show. A linked Core shows its own only when it differs. */
   version?: string;
 }
 
-const VersionCell = ({ version }: VersionCellProps): ReactElement => (
-  <List.Cell>
-    <Text.Text color={9}>
-      {version == null ? "Unknown" : Version.format(version)}
-    </Text.Text>
-  </List.Cell>
+interface ProblemsProps {
+  problems: Problem[];
+}
+
+const Problems = ({ problems: [worst, ...rest] }: ProblemsProps): ReactElement => {
+  const { name, message, since, variant, kind } = worst;
+  const now = useNow(nextMinute);
+  const what = kind === "task" ? `${name}: ${message}` : message;
+  const others = rest.length === 0 ? "" : `, and ${rest.length} more`;
+  return (
+    <Flex.Box x align="center" gap="small">
+      <Text.Text status={variant} overflow="fade">
+        {what}
+      </Text.Text>
+      <Text.Text level="small" color={9} overflow="nowrap">
+        since {formatSince(since, now)}
+        {others}
+      </Text.Text>
+    </Flex.Box>
+  );
+};
+
+/** The cells of a Core after its name. */
+const Cells = ({ problems, status, version }: CellsProps): ReactElement => (
+  <>
+    <List.Cell>
+      {problems != null && problems.length > 0 ? (
+        <Problems problems={problems} />
+      ) : (
+        status
+      )}
+    </List.Cell>
+    <List.Cell>
+      {version != null && <Text.Text color={9}>{Version.format(version)}</Text.Text>}
+    </List.Cell>
+  </>
 );
 
-const HereItem = (props: List.ItemProps<link.Key>): ReactElement | null => {
-  const { itemKey } = props;
-  const item = List.useItem<link.Key, Line>(itemKey);
-  const itemClass = Collection.useItemClass(itemKey);
+interface ItemProps
+  extends
+    List.ItemProps<link.Key>,
+    Pick<Collection.ExpandableItemProps, "open" | "onOpenChange"> {
+  reading?: Reading;
+  /** The service of a Core, which reads from the Core around it. */
+  service: ReactNode;
+}
+
+const HereItem = ({ reading, service, ...props }: ItemProps): ReactElement | null => {
+  const item = List.useItem<link.Key, Line>(props.itemKey);
   const status = Synnax.useConnectionStatus();
   const canRename = Access.useUpdateGranted(core.RESOURCE_ID);
   const { update: rename } = useRenameHere();
   if (item == null) return null;
+  const problems = reading?.problems ?? null;
   return (
-    <Select.Item<link.Key>
+    <Collection.ExpandableItem
       {...props}
-      checkable
-      align="center"
-      aria-label={item.name}
-      className={itemClass}
+      name={item.name}
+      onRename={canRename && ((name) => rename(name))}
+      badges={<Badge.Badge>This Core</Badge.Badge>}
+      detailsProps={{ "aria-label": `${item.name} details` }}
+      details={
+        problems == null ? (
+          <Text.Text color={9}>{Connection.label(status)}</Text.Text>
+        ) : (
+          <Details problems={problems}>{service}</Details>
+        )
+      }
     >
-      <List.Cells>
-        <List.Cell>
-          <Flex.Box x align="center" gap="medium">
-            <Text.MaybeEditable
-              id={List.itemNameID(itemKey)}
-              value={item.name}
-              onChange={canRename && ((name) => rename(name))}
-              allowDoubleClick={false}
-              overflow="fade"
-            />
-            <Badge.Badge>This Core</Badge.Badge>
-          </Flex.Box>
-        </List.Cell>
-        <List.Cell>
-          <Flex.Box x align="center">
-            <Badge.Badge status={status.variant}>
-              {Connection.label(status)}
-            </Badge.Badge>
-          </Flex.Box>
-        </List.Cell>
-        <VersionCell version={status.details.nodeVersion} />
-      </List.Cells>
-    </Select.Item>
+      <Cells
+        problems={problems}
+        status={
+          <Badge.Badge status={status.variant}>{Connection.label(status)}</Badge.Badge>
+        }
+        version={status.details.nodeVersion}
+      />
+    </Collection.ExpandableItem>
   );
-};
-
-/** Names a time in the past: "14:05", "yesterday 14:05", or "Dec 24 14:05". */
-const formatSince = (since: TimeStamp, now: TimeStamp): string => {
-  const time = Telem.Text.formatTime(since, TimeSpan.MINUTE);
-  const day = Telem.Text.describeDay(since, now);
-  if (day === "Today") return time;
-  return `${day === "Yesterday" ? "yesterday" : day} ${time}`;
 };
 
 /** Whether the link is down, and not only on its first try. */
 const isDown = ({ details: { state } }: link.Status): boolean =>
   state === "disconnected" || state === "shut_down";
 
-const nextMinute = (now: TimeStamp): TimeStamp => now.add(TimeSpan.MINUTE);
-
-const LinkItem = (props: List.ItemProps<link.Key>): ReactElement | null => {
+const LinkItem = ({ reading, service, ...props }: ItemProps): ReactElement | null => {
   const { itemKey } = props;
   const item = List.useItem<link.Key, link.Link>(itemKey);
-  const itemClass = Collection.useItemClass(itemKey);
   const canRename = Access.useUpdateGranted(link.resourceID(itemKey));
   const { update: rename } = Link.useRename();
   const now = useNow(nextMinute);
   const unknown = Synnax.useUnknownStatus(item?.status);
+  const { nodeVersion } = Synnax.useConnectionStatus().details;
   if (item == null) return null;
   const { name, status } = item;
+  const { client = null, problems = null, error = null } = reading ?? {};
+  const silent = error != null && status?.details.state === "connected";
+  let badge = <CoreLink.StatusBadge status={status} />;
+  if (silent && unknown == null)
+    badge = <Badge.Badge status="warning">No answer</Badge.Badge>;
+  let details: ReactElement;
+  if (client != null && problems != null)
+    details = (
+      <Core.ScopeProvider scope={{ client, name }}>
+        <Details problems={problems}>{service}</Details>
+      </Core.ScopeProvider>
+    );
+  else if (silent)
+    details = (
+      <Status.Summary
+        level="small"
+        status={Status.fromException(error, `${name} does not answer`)}
+      />
+    );
+  else if (status == null || status.details.state === "connected")
+    details = <Text.Text color={9}>Reading {name}</Text.Text>;
+  else
+    details = (
+      <Status.Summary
+        level="small"
+        variant={status.variant}
+        message={status.message}
+        description={status.description}
+      />
+    );
   return (
-    <Select.Item<link.Key>
+    <Collection.ExpandableItem
       {...props}
-      checkable
-      align="center"
-      aria-label={name}
-      className={itemClass}
+      name={name}
+      onRename={canRename && ((name) => rename({ key: itemKey, name }))}
+      detailsProps={{ "aria-label": `${name} details` }}
+      details={
+        <Flex.Box y gap="huge">
+          {details}
+          <KeptBackup linkKey={itemKey} />
+        </Flex.Box>
+      }
     >
-      <List.Cells>
-        <List.Cell>
-          <Text.MaybeEditable
-            id={List.itemNameID(itemKey)}
-            value={name}
-            onChange={canRename && ((name) => rename({ key: itemKey, name }))}
-            allowDoubleClick={false}
-            overflow="fade"
-          />
-        </List.Cell>
-        <List.Cell>
+      <Cells
+        problems={problems}
+        status={
           <Flex.Box x align="center" gap="medium">
-            <CoreLink.StatusBadge status={status} />
+            {badge}
             {status != null && unknown == null && isDown(status) && (
               <Text.Text level="small" color={9} overflow="fade">
                 since {formatSince(status.time, now)}
               </Text.Text>
             )}
           </Flex.Box>
-        </List.Cell>
-        <VersionCell version={status?.details.version} />
-      </List.Cells>
-    </Select.Item>
+        }
+        version={
+          status?.details.version === nodeVersion ? undefined : status?.details.version
+        }
+      />
+    </Collection.ExpandableItem>
   );
 };
 
@@ -236,37 +294,76 @@ const useLines = (): Collection.TableData<link.Key, Line> => {
   };
 };
 
-const CoresTable = (): ReactElement => {
+/** How much a Core needs a person: the lower, the more. */
+const rank = ({ problems, error, state }: Reading): number => {
+  if (problems?.some(({ variant }) => variant === "error")) return 0;
+  if (state === "disconnected" || error != null) return 1;
+  if (problems != null && problems.length > 0) return 1;
+  return state === "shut_down" ? 3 : 2;
+};
+
+export interface CoresProps {
+  /** Shows the service that runs the Core around it. */
+  service: ReactNode;
+}
+
+const CoresTable = ({ service }: CoresProps): ReactElement => {
   const list = useLines();
   const canCreate = Access.useCreateGranted(link.TYPE_RESOURCE_ID);
   const openCreate = CoreLink.useCreateModal();
+  const [opened, setOpened] = useState<link.Key | null>(null);
+  const [readings, setReadings] = useState<Readings>({});
+  const read = (key: link.Key, reading: Reading | null): void =>
+    setReadings((prev) => ({ ...prev, [key]: reading ?? undefined }));
+  const rankOf = (key: link.Key): number => {
+    if (key === HERE) return -1;
+    const reading = readings[key];
+    return reading == null ? 2 : rank(reading);
+  };
   return (
     <Flex.Box y gap="medium">
       <Text.Text level="h5">Cores</Text.Text>
+      {list.data.map((key) =>
+        key === HERE ? (
+          <HereReader key={key} onChange={(r) => read(key, r)} />
+        ) : (
+          <LinkReader key={key} linkKey={key} onChange={(r) => read(key, r)} />
+        ),
+      )}
       <Collection.Table<link.Key, Line>
-        list={list}
+        list={{ ...list, data: list.data.toSorted((a, b) => rankOf(a) - rankOf(b)) }}
         columns={COLUMNS}
         noun="Cores"
         menu={menu}
         createLabel={canCreate ? "Link a Core" : undefined}
         onCreate={() => void openCreate()}
       >
-        {({ key, ...p }) =>
-          p.itemKey === HERE ? (
-            <HereItem key={key} {...p} />
+        {({ key, ...p }) => {
+          const { itemKey } = p;
+          const props = {
+            ...p,
+            service,
+            reading: readings[itemKey],
+            open: opened === itemKey,
+            onOpenChange: (open: boolean) => setOpened(open ? itemKey : null),
+          };
+          return itemKey === HERE ? (
+            <HereItem key={key} {...props} />
           ) : (
-            <LinkItem key={key} {...p} />
-          )
-        }
+            <LinkItem key={key} {...props} />
+          );
+        }}
       </Collection.Table>
     </Flex.Box>
   );
 };
 
 /**
- * This Core and every Core that it has a link to, with whether each link is up. The
- * menu of a line renames it, edits its connection, or deletes the link. It shows
- * nothing to a person who may not see links.
+ * This Core and every Core that it has a link to, with the worst problem of each, and
+ * its version where it differs. The Core that needs a person most comes
+ * first. A click shows what one Core holds and the service that runs it. The menu of a
+ * line renames it, edits its connection, or deletes the link. It shows nothing to a
+ * person who may not see links.
  */
-export const Cores = (): ReactElement | null =>
-  Access.useRetrieveGranted(link.TYPE_RESOURCE_ID) ? <CoresTable /> : null;
+export const Cores = (props: CoresProps): ReactElement | null =>
+  Access.useRetrieveGranted(link.TYPE_RESOURCE_ID) ? <CoresTable {...props} /> : null;

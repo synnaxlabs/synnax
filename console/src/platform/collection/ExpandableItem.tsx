@@ -27,8 +27,10 @@ import { CSS } from "@/platform/css";
 import { UsedBy } from "@/platform/used-by";
 
 export interface ExpandableItemProps
-  extends List.ItemProps<string>, Pick<UsedBy.PopoverProps, "kind" | "uses"> {
+  extends List.ItemProps<string>, Pick<UsedBy.PopoverProps, "uses"> {
   name: string;
+  /** What the item is, for the last cell with its uses. Without it, no such cell. */
+  kind?: UsedBy.PopoverProps["kind"];
   /** Renames the item, or false when the user cannot. */
   onRename: false | ((name: string) => void);
   open: boolean;
@@ -45,7 +47,7 @@ export interface ExpandableItemProps
 
 /**
  * An item of a {@link Table} that opens to show its details under it. Its first cell
- * holds the name, and its last cell the uses.
+ * holds the name, and its last cell the uses of an item that has a kind.
  */
 export const ExpandableItem = ({
   name,
@@ -100,14 +102,16 @@ export const ExpandableItem = ({
             </Flex.Box>
           </List.Cell>
           {children}
-          <List.Cell>
-            <UsedBy.Popover
-              itemKey={itemKey}
-              kind={kind}
-              uses={uses}
-              anchor={element}
-            />
-          </List.Cell>
+          {kind != null && (
+            <List.Cell>
+              <UsedBy.Popover
+                itemKey={itemKey}
+                kind={kind}
+                uses={uses}
+                anchor={element}
+              />
+            </List.Cell>
+          )}
         </List.Cells>
       </Select.Item>
       {open && (
