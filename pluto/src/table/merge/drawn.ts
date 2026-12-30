@@ -8,14 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { color } from "@synnaxlabs/client";
-import {
-  type border,
-  deep,
-  type dimensions,
-  type direction,
-  direction as xdirection,
-  xy,
-} from "@synnaxlabs/x";
+import { type border, deep, type dimensions, direction, xy } from "@synnaxlabs/x";
 import { useSyncExternalStore } from "react";
 
 import type { Borders } from "@/table/borders";
@@ -178,7 +171,7 @@ export const drawnOf = ({
     const endStays = Frozen.staysOf(frozen, end);
     const ownStays = Frozen.staysOf(frozen, own);
     const spanOf = (dir: direction.Direction): Span => {
-      const other = xdirection.swap(dir);
+      const other = direction.swap(dir);
       return {
         start: offsetOf(sizes[dir], start[dir]),
         end: offsetOf(sizes[dir], end[dir] + 1),
