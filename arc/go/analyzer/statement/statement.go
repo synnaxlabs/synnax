@@ -1491,7 +1491,7 @@ func analyzeChannelAssignment(
 	}
 	expression.Analyze(ctx.Child(expr))
 
-	exprType := atypes.InferFromExpression(ctx.Child(expr))
+	exprType := atypes.InferFromExpression(ctx.Child(expr)).UnwrapChan()
 	chanValueType := channelSym.Type.Unwrap()
 
 	if !exprType.IsValid() || !chanValueType.IsValid() {
