@@ -282,16 +282,15 @@ var _ = Describe("Placement", func() {
 					message string,
 					none bool,
 				) {
-					matchers := []OmegaMatcher{
-						MatchError(validate.ErrValidation),
-						MatchError(ContainSubstring(message)),
-					}
 					noAddress := MatchError(config.ErrNoAddress)
 					if !none {
 						noAddress = Not(noAddress)
 					}
-					Expect(put(ctx, name, address, entry)).Error().
-						To(SatisfyAll(append(matchers, noAddress)...))
+					Expect(put(ctx, name, address, entry)).Error().To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(ContainSubstring(message)),
+						noAddress,
+					))
 				},
 				Entry("a type that only another port takes", "analog read", "ai0",
 					map[string]any{

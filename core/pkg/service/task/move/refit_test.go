@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/move"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -64,13 +65,15 @@ var _ = Describe("Refit", func() {
 		})
 		return res, err
 	}
-	// disabled returns whether each entry of the task is off, by its key.
-	disabled := func(ctx SpecContext, key task.Key) map[string]bool {
+	// disabled returns the keys of the entries of the task that are off.
+	disabled := func(ctx SpecContext, key task.Key) set.Set[string] {
 		GinkgoHelper()
-		off := map[string]bool{}
+		off := make(set.Set[string])
 		store := MustBeOK(configs.Store(retrieve(ctx, key).Type))
 		for _, p := range MustSucceed(store.Points(ctx, db, key)) {
-			off[p.Entry] = p.Disabled
+			if p.Disabled {
+				off.Add(p.Entry)
+			}
 		}
 		return off
 	}
@@ -152,9 +155,7 @@ var _ = Describe("Refit", func() {
 			},
 		}))
 		Expect(res.Moved).To(BeEmpty())
-		Expect(disabled(ctx, key)).To(Equal(
-			map[string]bool{"a": false, "b": true, "c": true, "d": true},
-		))
+		Expect(disabled(ctx, key)).To(Equal(set.New("b", "c", "d")))
 	})
 
 	It("Should move a channel, keep it on its device, and switch another off", func(
@@ -181,9 +182,7 @@ var _ = Describe("Refit", func() {
 			HaveField("Channels", ConsistOf(keys[0], keys[1])),
 		)))
 		Expect(at(ctx, key, keys[1])).To(Equal([]move.Spot{spot("AIN2")}))
-		Expect(disabled(ctx, key)).To(Equal(
-			map[string]bool{"a": false, "b": false, "c": true},
-		))
+		Expect(disabled(ctx, key)).To(Equal(set.New("c")))
 	})
 
 	It("Should let a person keep an input at its port", func(ctx SpecContext) {
@@ -196,7 +195,7 @@ var _ = Describe("Refit", func() {
 			{Channels: keys[:1], Note: lowAIN5},
 			{Channels: keys[:1], Note: bits12},
 		}))
-		Expect(disabled(ctx, key)).To(Equal(map[string]bool{"a": false}))
+		Expect(disabled(ctx, key)).To(BeEmpty())
 	})
 
 	It("Should keep a channel that fits on when Disable names it", func(
@@ -204,7 +203,7 @@ var _ = Describe("Refit", func() {
 	) {
 		key := readOn(ctx, dev, input("a", "AIN0", keys[0]))
 		MustSucceed(refit(ctx, move.Refit{Disable: keys[:1]}))
-		Expect(disabled(ctx, key)).To(Equal(map[string]bool{"a": false}))
+		Expect(disabled(ctx, key)).To(BeEmpty())
 	})
 
 	DescribeTable("Should refuse an address for a channel",
