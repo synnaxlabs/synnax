@@ -397,21 +397,18 @@ describe("useDownloadModal", () => {
       expect(await downloadSamples()).toEqual([6, 7, 8]);
     });
 
-    it("should show both ends of each time on one line", async () => {
+    it("should not draw long times over each other", async () => {
       const { ch, between } = await createTestSavedData(client);
       // Each one goes past midnight, in a year that is not this one.
       const timeRanges = [between(0, 100_000), between(200_000, 300_000)];
       await open({ channels: [ch.key], timeRanges });
       await waitFor(() => expect(listedTimes()).toHaveLength(2));
-      const [button] = listedTimes();
-      const line = button.parentElement!.getBoundingClientRect();
-      const dates = button.previousElementSibling!.getBoundingClientRect();
-      expect(dates.height).toBeLessThan(line.height);
-      expect(dates.right).toBeLessThanOrEqual(button.getBoundingClientRect().left);
-      fireEvent.click(button);
-      const title = await screen.findByText("1d 3h 46min");
-      const chosen = title.nextElementSibling!.getBoundingClientRect();
-      expect(chosen.height).toBeLessThan(title.getBoundingClientRect().height);
+      const [first, second] = listedTimes().map((button) => {
+        const dates = button.previousElementSibling!.getBoundingClientRect();
+        expect(dates.right).toBeLessThanOrEqual(button.getBoundingClientRect().left);
+        return dates;
+      });
+      expect(first.bottom).toBeLessThanOrEqual(second.top);
     });
 
     it("should scroll a long list, with the footer in view", async () => {

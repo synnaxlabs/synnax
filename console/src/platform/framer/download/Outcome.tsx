@@ -55,7 +55,14 @@ const Dates = ({
   if (!end.isSameDay(start, "local"))
     endTime = `${Telem.Text.formatDate(end, now)} ${endTime}`;
   return (
-    <Text.Text level={level} color={color} weight={450} gap="tiny">
+    <Text.Text
+      level={level}
+      color={color}
+      weight={450}
+      gap="tiny"
+      overflow="nowrap"
+      wrap
+    >
       {startTime}
       <Icon.Arrow.Right color={9} size="1em" />
       {endTime}

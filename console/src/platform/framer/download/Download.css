@@ -23,11 +23,7 @@
 }
 
 .console-download__times {
-    display: grid;
-    flex: 1 1 0;
-    grid-auto-rows: max-content;
-    grid-template-columns: repeat(auto-fill, minmax(26rem, 1fr));
-    gap: 0 2rem;
+    flex: 1 1 50rem;
     min-width: 0;
     min-height: 0;
     overflow-y: auto;
@@ -35,7 +31,7 @@
 
 .console-download__time {
     gap: 1rem;
-    height: var(--pluto-height-small);
+    min-height: var(--pluto-height-small);
     padding: 0 0.5rem 0 1rem;
     border-radius: var(--pluto-border-radius-tiny);
 
