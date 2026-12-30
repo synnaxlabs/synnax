@@ -77,15 +77,15 @@ func (s TextSite) Report(holder string) (message, description string) {
 			where, s.Rejected, at,
 		)
 	}
-	switch s.Unused {
-	case UnusedKept:
+	if s.Unused == UnusedKept {
 		return "Changed a line that is only a value", fmt.Sprintf(
 			"%s had a line that is only a value, at %s, which Arc no longer accepts. "+
 				"The upgrade gave the value to a new name, so the text does the "+
 				"same. If you do not need the value, delete the line.",
 			where, at,
 		)
-	case UnusedSampled:
+	}
+	if s.Unused == UnusedSampled {
 		return "Changed when a line of a stage runs", fmt.Sprintf(
 			"%s had a line that is only a value, at %s, which Arc no longer accepts. "+
 				"The value ran in each cycle while its stage was active. It now runs "+

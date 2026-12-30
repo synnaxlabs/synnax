@@ -11,6 +11,7 @@ package v1
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -85,17 +86,16 @@ func (l LoneValues) RewriteAll(ctx context.Context, srcs []Source) ([]Result, er
 
 // parseErrors returns the errors that Arc now gives for the syntax of raw, or nil.
 func parseErrors(form Form, raw string) *diagnostics.Diagnostics {
-	switch form {
-	case FormCalculation:
+	if form == FormCalculation {
 		_, diag := parser.ParseBody(raw)
 		if diag == nil {
 			return nil
 		}
 		return parser.UnwrapDiagnostics(diag, raw)
-	case FormBody:
+	}
+	if form == FormBody {
 		_, diag := parser.ParseBlock(raw)
 		return diag
-	case FormProgram, FormModule:
 	}
 	_, diag := parser.Parse(raw)
 	return diag
@@ -164,7 +164,8 @@ func (w *loneValueRewrite) rewrite(
 	if line.Line == 1 {
 		line.Column -= w.Shift
 	}
-	if stage {
+	switch {
+	case stage:
 		valueType, reads, ok := w.stageValue(value)
 		if !ok {
 			return nil
@@ -173,10 +174,10 @@ func (w *loneValueRewrite) rewrite(
 			line.Unused = UnusedSampled
 		}
 		w.wrap(start, end, "", " -> "+w.sink(valueType.String())+"()")
-	} else if parser.IsCall(inner) {
+	case parser.IsCall(inner):
 		w.unwrap(value, inner)
 		return nil
-	} else {
+	default:
 		declared, err := w.channelType(ctx, inner)
 		if err != nil {
 			return err
@@ -339,20 +340,20 @@ func (w *loneValueRewrite) hasNoEffect(
 	if stage && sym.Kind == symbol.KindChannel {
 		return true, nil
 	}
-	switch sym.Kind {
-	case symbol.KindVariable, symbol.KindStatefulVariable, symbol.KindInput,
-		symbol.KindOutput, symbol.KindConstant, symbol.KindLoopVariable:
-		t := sym.Type
-		if stage {
-			t = t.UnwrapChan()
-		}
-		if t.Kind == types.KindChan || t.Kind == types.KindSeries {
-			return false, nil
-		}
-		return t.IsNumeric() || t.IsBool() || t.Kind == types.KindString, nil
-	default:
+	if !slices.Contains([]symbol.Kind{
+		symbol.KindVariable, symbol.KindStatefulVariable, symbol.KindInput,
+		symbol.KindOutput, symbol.KindConstant, symbol.KindLoopVariable,
+	}, sym.Kind) {
 		return false, nil
 	}
+	t := sym.Type
+	if stage {
+		t = t.UnwrapChan()
+	}
+	if t.Kind == types.KindChan || t.Kind == types.KindSeries {
+		return false, nil
+	}
+	return t.IsNumeric() || t.IsBool() || t.Kind == types.KindString, nil
 }
 
 // dividesFloats reports whether the operands of node are floats. A division or a
