@@ -85,9 +85,9 @@ const useReadStyle = (): ((ref: text.Ref) => text.Style | undefined) => {
 };
 
 /**
- * Returns a function that reads the size and the weight that a text draws at the time of
- * the call, or undefined while its style is not loaded. The caller does not re-render
- * when a style changes.
+ * Returns a function that reads the size and the weight that a text draws at the time
+ * of the call, or undefined while its style is not loaded. The caller does not
+ * re-render when a style changes.
  */
 export const useRead = (): ((
   ref: text.Ref,

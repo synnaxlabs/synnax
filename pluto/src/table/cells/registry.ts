@@ -223,9 +223,9 @@ export const isEmpty = (config: Config): boolean =>
 /**
  * @returns the config of a cell after a change to another variant. A field that both
  * variants have keeps its value, but a cell on the text style that its variant starts
- * with moves to the one that the new variant starts with. The channel that a readout shows and the channel that
- * reports the state of a control carry over to each other. No channel that a cell only
- * reads becomes one that it sends commands to.
+ * with moves to the one that the new variant starts with. The channel that a readout
+ * shows and the channel that reports the state of a control carry over to each other.
+ * No channel that a cell only reads becomes one that it sends commands to.
  */
 export const changeConfig = <V extends Variant>(
   config: Config,

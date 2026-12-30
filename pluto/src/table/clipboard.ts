@@ -20,6 +20,7 @@ import { isInputOrContentEditable } from "@synnaxlabs/lyra/util";
 import { csv, runtime, type xy } from "@synnaxlabs/x";
 import type { ClipboardEvent, ClipboardEventHandler, RefObject } from "react";
 
+import { Synnax } from "@/synnax";
 import { Borders } from "@/table/borders";
 import { Cell } from "@/table/cells";
 import { growTo } from "@/table/insert";
@@ -29,7 +30,6 @@ import { Paste } from "@/table/paste";
 import { type Copy, place } from "@/table/place";
 import { useRead } from "@/table/queries";
 import { Scope } from "@/table/scope";
-import { Synnax } from "@/synnax";
 import { Text } from "@/text";
 
 // The "web " prefix is required: Chrome silently drops custom MIME types from
