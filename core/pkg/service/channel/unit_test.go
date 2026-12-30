@@ -230,7 +230,7 @@ var _ = Describe("Unit", func() {
 						ControlSubject: control.Subject{Key: "read", Name: "PT Read"},
 						Keys:           channel.Keys{ch.Key()},
 						Start:          20 * telem.SecondTS,
-						ArrivalTimed:   new(true),
+						ArrivalTimed:   new(!ch.Virtual),
 					},
 				)))
 			}
@@ -254,25 +254,20 @@ var _ = Describe("Unit", func() {
 				Expect(stored.Units).To(BeEmpty())
 			})
 
-			It(
-				"Should set the unit of a virtual channel, which stores no samples",
-				func(
-					ctx SpecContext,
-				) {
-					ch := channel.Channel{
-						Name:     UniqueChannelName(),
-						DataType: telem.Float32T,
-						Virtual:  true,
-					}
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).Create(ctx, &ch)
-					})).To(Succeed())
-					open(ctx, ch)
-					Expect(apply(ctx, ch.Key(), set("psi"))).To(BeEmpty())
-					Expect(retrieveChannel(ctx, svc, db, ch.Key()).UnitText()).
-						To(Equal("psi"))
-				},
-			)
+			It("Should set the unit of a virtual channel", func(ctx SpecContext) {
+				ch := channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.Float32T,
+					Virtual:  true,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Create(ctx, &ch)
+				})).To(Succeed())
+				open(ctx, ch)
+				Expect(apply(ctx, ch.Key(), set("psi"))).To(BeEmpty())
+				Expect(retrieveChannel(ctx, svc, db, ch.Key()).UnitText()).
+					To(Equal("psi"))
+			})
 
 			It("Should label the samples that it writes", func(ctx SpecContext) {
 				ch := create(ctx)
