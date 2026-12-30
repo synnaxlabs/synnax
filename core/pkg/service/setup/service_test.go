@@ -181,13 +181,15 @@ var _ = Describe("Service", func() {
 		GinkgoHelper()
 		s := MustSucceed(setup.NewService(cfg))
 		reports := make(chan *installation.Setup, 10)
+		// The last call of looked can come after the spec, when looks is a new counter.
+		counter := looks
 		go func() {
 			defer GinkgoRecover()
 			defer close(reports)
 			Expect(s.Watch(
 				ctx,
 				func(left *installation.Setup) { reports <- left },
-				func() { looks.Add(1) },
+				func() { counter.Add(1) },
 			)).To(Succeed())
 		}()
 		return reports
