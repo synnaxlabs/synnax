@@ -62,12 +62,14 @@ class OIDCCredentials(SensitiveModel):
         provider: Is the name of the provider in the Core's settings.
         code: Is the authorization code the provider returned.
         verifier: Is the PKCE code verifier that matches the login request.
+        nonce: Is the random login nonce, which the ID token repeats.
         redirect_uri: Is the redirect URI the login request used.
     """
 
     provider: str = Field(min_length=1)
     code: str = Field(min_length=1, repr=False)
     verifier: str = Field(min_length=1, repr=False)
+    nonce: str = Field(min_length=1, repr=False)
     redirect_uri: str = Field(min_length=1)
 
 
