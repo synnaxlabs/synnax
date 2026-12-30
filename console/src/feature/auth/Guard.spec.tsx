@@ -12,6 +12,7 @@ import {
   connection,
   installation,
   ProviderLinkedError,
+  ProviderRefusedError,
   type Synnax as Client,
   user,
 } from "@synnaxlabs/client";
@@ -80,6 +81,7 @@ import {
   expectProxyReason,
   pinLocationOrigin,
   renderSuspended,
+  renderWithStatus,
   renderWithConsole,
   type TestStore,
   TLS_PROXY_ERROR,
@@ -399,6 +401,43 @@ describe("auth guard", () => {
     });
   });
 
+  it("should clear the reason of a failed login once a session opens", async () => {
+    const UNFINISHED = /^You cancelled the login, or the provider refused it\./;
+    sessionStorage.setItem(
+      "synnax-oidc-login",
+      JSON.stringify({
+        purpose: "login",
+        core: CORE_KEY,
+        provider: "company-sso",
+        verifier: "verifier",
+        state: "state",
+        redirectUri: "https://core.example.com/",
+      }),
+    );
+    window.history.replaceState(null, "", "/?error=access_denied&state=state");
+    onTestFinished(() => {
+      sessionStorage.clear();
+      window.history.replaceState(null, "", "/");
+    });
+    const { setStatus } = await renderWithStatus(
+      <Auth.Guard>
+        <span>authenticated content</span>
+      </Auth.Guard>,
+      {
+        client: null,
+        status: connection.DEFAULT_STATUS,
+        preloadedState: {
+          [Session.Core.SLICE_NAME]: { ...CoreState(), selected: CORE_KEY },
+        },
+      },
+    );
+    expect(await screen.findByText(UNFINISHED)).toBeTruthy();
+    act(() => setStatus({ ...connection.DEFAULT_STATUS, variant: "success" }));
+    act(() => setStatus(connection.DEFAULT_STATUS));
+    expect(await screen.findByLabelText("Password")).toBeTruthy();
+    expect(screen.queryByText(UNFINISHED)).toBeNull();
+  });
+
   describe("an invite's return", () => {
     const CODE = "syi_code";
     const REDEEM = "/auth/oidc/invite/redeem";
@@ -584,6 +623,15 @@ describe("auth guard", () => {
       );
       const { cores } = store.getState()[Session.Core.SLICE_NAME];
       expect(cores[CORE_KEY]).toEqual(changed);
+      expect(Session.Core.selectSelectedKey(store.getState())).toBeUndefined();
+    });
+
+    it("should say on the card that the provider refused the login", async () => {
+      const server = await serveOIDC({ loginRefusal: ProviderRefusedError.TYPE });
+      const { host, port } = server.address;
+      pinLocationOrigin(`http://${host}:${port}`, "?code=abc&state=state");
+      const { store } = await renderReturn(server);
+      expect(await screen.findByText(/^The provider refused the login\./)).toBeTruthy();
       expect(Session.Core.selectSelectedKey(store.getState())).toBeUndefined();
     });
 
