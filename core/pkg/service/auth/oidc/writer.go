@@ -51,13 +51,10 @@ func (w Writer) Create(
 		return Link{}, err
 	}
 	return l, w.svc.unlinked.NewDelete().
-		Where(gorp.MatchKeys[string, *UnlinkedAccount](accountKey(l.Issuer, l.Account))).
+		Where(w.svc.unlinkedAccounts.Filter(l.Account)).
+		Where(matchIssuer(l.Issuer)).
 		Exec(ctx, w.tx)
 }
-
-// accountKey returns the key of an [UnlinkedAccount]. An issuer is a URL, so it holds
-// no space.
-func accountKey(issuer, account string) string { return issuer + " " + account }
 
 // Reset removes each link of u. Unlike after [Writer.Delete], a later login with one of
 // the accounts creates no second user while u exists. The person logs in with the
@@ -71,7 +68,9 @@ func (w Writer) Reset(ctx context.Context, u user.Key) error {
 		return err
 	}
 	unlinked := lo.Map(links, func(l Link, _ int) *UnlinkedAccount {
-		return &UnlinkedAccount{Key: accountKey(l.Issuer, l.Account), User: u}
+		return &UnlinkedAccount{
+			Key: uuid.New(), Issuer: l.Issuer, Account: l.Account, User: u,
+		}
 	})
 	if err := w.svc.unlinked.NewCreate().
 		Entries(&unlinked).
