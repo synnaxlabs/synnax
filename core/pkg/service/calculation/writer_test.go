@@ -715,9 +715,10 @@ var _ = Describe("Writer", func() {
 
 	Describe("Units", func() {
 		const ignored = channel.UnitKey(telem.UnknownUnit)
-		var in, other channel.Channel
+		var in channel.Channel
 		BeforeEach(func(ctx SpecContext) {
-			in, other = createVirtual(ctx, "in"), createVirtual(ctx, "other")
+			in = createVirtual(ctx, "in")
+			createVirtual(ctx, "other")
 		})
 		// label gives ch the unit text, and tells svc as the Core does.
 		label := func(
