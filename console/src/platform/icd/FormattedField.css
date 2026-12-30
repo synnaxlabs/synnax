@@ -12,4 +12,5 @@
 /* An error wraps before it widens the column of its field. */
 .console-icd-formatted-field__error {
     contain: inline-size;
+    width: calc(100% - 1rem);
 }
