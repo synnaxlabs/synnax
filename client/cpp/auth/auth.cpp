@@ -76,6 +76,11 @@ Middleware::Middleware(
 
 Middleware::Middleware(const x::errors::Error &err): no_proof_err(err) {}
 
+bool Middleware::uses_api_key() {
+    std::lock_guard lock(this->mu);
+    return this->proof != nullptr && this->proof->method() == METHOD_API_KEY;
+}
+
 Middleware::~Middleware() = default;
 
 x::errors::Error Middleware::create_session(

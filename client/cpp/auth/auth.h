@@ -217,6 +217,9 @@ public:
 
     ~Middleware() override;
 
+    /// @returns whether the middleware logs in with an API key.
+    [[nodiscard]] bool uses_api_key();
+
     /// @brief opens a session with the proof provided when constructing the Synnax
     /// client, or the token of the last rotation.
     /// @param deadline the time at which the login gives up with freighter::TIMEOUT,

@@ -41,6 +41,22 @@ Renewer::Renewer(
     this->thread = std::thread([this] { this->run(); });
 }
 
+std::pair<std::unique_ptr<Renewer>, x::errors::Error> Renewer::open(
+    const Config &cfg,
+    std::shared_ptr<Synnax> client,
+    Save save,
+    Observe observe
+) {
+    if (const auto err = cfg.validate()) return {nullptr, err};
+    // The constructor is private, so make_unique cannot call it.
+    return {
+        std::unique_ptr<Renewer>(
+            new Renewer(cfg, std::move(client), std::move(save), std::move(observe))
+        ),
+        x::errors::NIL
+    };
+}
+
 Renewer::~Renewer() {
     this->stop();
 }
@@ -142,6 +158,7 @@ void Renewer::wait_until_due(const apikey::APIKey &key) {
 
 void Renewer::run() {
     x::thread::set_name("api_key");
+    if (!this->client->auth->uses_api_key()) return;
     auto key = this->own_key();
     while (key && key->expires != x::telem::TIMESTAMP_MAX) {
         this->wait_until_due(*key);

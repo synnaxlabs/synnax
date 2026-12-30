@@ -38,6 +38,7 @@ cc_test(
         ":renewer",
         "//client/cpp/testutil",
         "//x/cpp/testutil",
+        "@abseil-cpp//absl/log:scoped_mock_log",
         "@googletest//:gtest_main",
     ],
 )

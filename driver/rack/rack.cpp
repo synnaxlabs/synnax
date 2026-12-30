@@ -471,12 +471,15 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
                 return Config::save_api_key(args, conn);
             };
         // The gate can hold calls for days, so the renewer uses the client without it.
-        renewer = std::make_shared<synnax::auth::renewer::Renewer>(
+        auto [opened, renewer_err] = synnax::auth::renewer::Renewer::open(
             cfg.key_renewal,
             cfg.hold.client,
             std::move(save),
             key::raise_on(cfg.api_key_alert)
         );
+        // Config::load refuses each setting that open refuses.
+        if (renewer_err) LOG(FATAL) << renewer_err;
+        renewer = std::move(opened);
     }
     x::defer::defer stop_renewer([renewer] {
         if (renewer != nullptr) renewer->stop();

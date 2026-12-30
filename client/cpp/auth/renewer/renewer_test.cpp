@@ -18,6 +18,8 @@
 #include <thread>
 #include <vector>
 
+#include "absl/log/scoped_mock_log.h"
+#include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
 #include "client/cpp/auth/renewer/renewer.h"
@@ -186,6 +188,30 @@ TEST(RenewerTest, WaitsByTheClockOfTheCore) {
     ASSERT_EQ(wait(x::telem::TimeSpan(0) - x::telem::HOUR), 70 * x::telem::SECOND);
 }
 
+/// @brief it should refuse settings that would make it retry or rotate with no wait.
+TEST(RenewerTest, RefusesInvalidConfig) {
+    const auto client = std::make_shared<synnax::Synnax>(test_client_config());
+    for (const double lead: {0.0, 1.0})
+        ASSERT_OCCURRED_AS_P(
+            Renewer::open(Config{.renew_lead = lead}, client, nullptr),
+            x::errors::VALIDATION
+        );
+    const auto [_, err] = Renewer::open(
+        Config{
+            .retry_base_interval = x::telem::TimeSpan(0),
+            .retry_max_interval = x::telem::TimeSpan(-1),
+        },
+        client,
+        nullptr
+    );
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    ASSERT_EQ(
+        err.data(),
+        "renew_retry_base_interval must be positive, renew_retry_max_interval must be "
+        "at least renew_retry_base_interval"
+    );
+}
+
 /// @brief it should rotate the key before it expires, save the new token, and keep its
 /// session. The old token should log in until the new token does, and later logins
 /// should use the new token.
@@ -196,7 +222,9 @@ TEST(RenewerTest, RotatesBeforeExpiry) {
     const auto session = client->auth->current_session();
     HeldSaves saves;
     Events events;
-    const Renewer renewer(FAST, client, saves.save(), events.observe());
+    const auto renewer = ASSERT_NIL_P(
+        Renewer::open(FAST, client, saves.save(), events.observe())
+    );
     const CloseOnExit close{saves};
     const auto first = saves.wait_for(1);
     ASSERT_FALSE(first.empty());
@@ -221,7 +249,7 @@ TEST(RenewerTest, KeepsStreamPastFirstExpiry) {
     const auto client = rack_client(3 * x::telem::SECOND);
     const auto expires = x::telem::Timestamp::now() + 3 * x::telem::SECOND;
     Saved saved;
-    const Renewer renewer(FAST, client, saved.save());
+    const auto renewer = ASSERT_NIL_P(Renewer::open(FAST, client, saved.save()));
     auto streamer = ASSERT_NIL_P(
         client->telem.open_streamer(synnax::framer::StreamerConfig{{channel.key}})
     );
@@ -249,7 +277,9 @@ TEST(RenewerTest, KeepsOldKeyUntilSaved) {
     const auto client = token_client(token);
     ASSERT_NIL(client->auth->authenticate());
     HeldSaves saves;
-    const Renewer renewer(FAST, client, saves.save(), nullptr);
+    const auto renewer = ASSERT_NIL_P(
+        Renewer::open(FAST, client, saves.save(), nullptr)
+    );
     const CloseOnExit close{saves};
     ASSERT_FALSE(saves.wait_for(1).empty());
     ASSERT_NIL(client->auth->log_out());
@@ -262,7 +292,9 @@ TEST(RenewerTest, KeepsKeyThatNeverExpires) {
     const auto client = rack_client(std::nullopt);
     Saved saved;
     Events events;
-    const Renewer renewer(FAST, client, saved.save(), events.observe());
+    const auto renewer = ASSERT_NIL_P(
+        Renewer::open(FAST, client, saved.save(), events.observe())
+    );
     std::this_thread::sleep_for(std::chrono::milliseconds(500));
     ASSERT_EQ(saved.count(), 0);
     ASSERT_EQ(events.problems(), 0);
@@ -275,15 +307,17 @@ TEST(RenewerTest, RetriesFailedSave) {
     Saved saved;
     saved.fail_count = 3;
     Events events;
-    const Renewer renewer(
-        Config{
-            .renew_lead = 0.5,
-            .retry_base_interval = 300 * x::telem::MILLISECOND,
-            .retry_max_interval = 300 * x::telem::MILLISECOND,
-        },
-        client,
-        saved.save(),
-        events.observe()
+    const auto renewer = ASSERT_NIL_P(
+        Renewer::open(
+            Config{
+                .renew_lead = 0.5,
+                .retry_base_interval = 300 * x::telem::MILLISECOND,
+                .retry_max_interval = 300 * x::telem::MILLISECOND,
+            },
+            client,
+            saved.save(),
+            events.observe()
+        )
     );
     ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
         events.count(Event::SAVE_FAILED),
@@ -307,7 +341,9 @@ TEST(RenewerTest, WarnsWhenItCannotSave) {
     ASSERT_NIL(client->auth->authenticate());
     const auto credential = client->auth->current_session().credential;
     Events events;
-    const Renewer renewer(FAST, client, nullptr, events.observe());
+    const auto renewer = ASSERT_NIL_P(
+        Renewer::open(FAST, client, nullptr, events.observe())
+    );
     ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
         events.count(Event::EXPIRES_SOON),
         1,
@@ -327,7 +363,9 @@ TEST(RenewerTest, ReportsRefusedKey) {
     ASSERT_NIL(log_in(rotated.token));
     Saved saved;
     Events events;
-    const Renewer renewer(FAST, client, saved.save(), events.observe());
+    const auto renewer = ASSERT_NIL_P(
+        Renewer::open(FAST, client, saved.save(), events.observe())
+    );
     ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
         events.count(Event::REFUSED),
         1,
@@ -349,14 +387,12 @@ TEST(RenewerTest, ReportsKeyDeletedAfterSave) {
     ));
     std::atomic<int> saves = 0;
     Events events;
-    const Renewer renewer(
-        FAST,
-        token_client(created.token),
-        [&](const std::string &) {
-            saves++;
-            return admin.api_keys.del({created.key.key});
-        },
-        events.observe()
+    const auto save = [&](const std::string &) {
+        saves++;
+        return admin.api_keys.del({created.key.key});
+    };
+    const auto renewer = ASSERT_NIL_P(
+        Renewer::open(FAST, token_client(created.token), save, events.observe())
     );
     ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
         events.count(Event::REFUSED),
@@ -367,14 +403,21 @@ TEST(RenewerTest, ReportsKeyDeletedAfterSave) {
     ASSERT_EQ(saves, 1);
 }
 
-/// @brief it should never rotate when the client did not log in with an API key.
+/// @brief it should do nothing, and log nothing, when the client did not log in with an
+/// API key.
 TEST(RenewerTest, NeverRotatesWithoutAKey) {
     const auto client = std::make_shared<synnax::Synnax>(test_client_config());
+    absl::ScopedMockLog log(absl::MockLogDefault::kIgnoreUnexpected);
+    EXPECT_CALL(log, Log(::testing::_, ::testing::_, ::testing::HasSubstr("[api_key]")))
+        .Times(0);
+    log.StartCapturingLogs();
     Saved saved;
     Events events;
-    Renewer renewer(FAST, client, saved.save(), events.observe());
+    const auto renewer = ASSERT_NIL_P(
+        Renewer::open(FAST, client, saved.save(), events.observe())
+    );
     std::this_thread::sleep_for(std::chrono::milliseconds(300));
-    renewer.stop();
+    renewer->stop();
     ASSERT_EQ(saved.count(), 0);
     ASSERT_EQ(events.problems(), 0);
 }
@@ -384,9 +427,11 @@ TEST(RenewerTest, StopsPromptly) {
     const auto client = rack_client(x::telem::HOUR);
     Saved saved;
     Events events;
-    Renewer renewer(FAST, client, saved.save(), events.observe());
+    const auto renewer = ASSERT_NIL_P(
+        Renewer::open(FAST, client, saved.save(), events.observe())
+    );
     const auto start = std::chrono::steady_clock::now();
-    renewer.stop();
+    renewer->stop();
     ASSERT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(5));
     ASSERT_EQ(saved.count(), 0);
 }

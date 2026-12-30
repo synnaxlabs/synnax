@@ -17,6 +17,7 @@
 #include <ostream>
 #include <string>
 #include <thread>
+#include <utility>
 
 #include "client/cpp/auth/apikey/apikey.h"
 #include "client/cpp/synnax.h"
@@ -50,16 +51,20 @@ struct Config {
             this->retry_max_interval,
             x::telem::SECOND
         );
-        if (std::isnan(this->renew_lead) || this->renew_lead <= 0 ||
-            this->renew_lead >= 1)
-            p.field_err("renew_lead", "must be greater than 0 and less than 1");
-        if (this->retry_base_interval <= x::telem::TimeSpan(0))
-            p.field_err("renew_retry_base_interval", "must be positive");
-        if (this->retry_max_interval < this->retry_base_interval)
-            p.field_err(
-                "renew_retry_max_interval",
-                "must be at least renew_retry_base_interval"
-            );
+        this->check([&p](const std::string &field, const std::string &message) {
+            p.field_err(field, message);
+        });
+    }
+
+    /// @returns a validation error that names each setting out of range.
+    [[nodiscard]] x::errors::Error validate() const {
+        std::string message;
+        this->check([&message](const std::string &field, const std::string &problem) {
+            if (!message.empty()) message += ", ";
+            message += field + " " + problem;
+        });
+        if (message.empty()) return x::errors::NIL;
+        return x::errors::Error(x::errors::VALIDATION, message);
     }
 
     friend std::ostream &operator<<(std::ostream &os, const Config &cfg) {
@@ -68,6 +73,22 @@ struct Config {
            << "  " << x::log::SHALE() << "API key renew retry" << x::log::RESET()
            << ": " << cfg.retry_base_interval << " to " << cfg.retry_max_interval;
         return os;
+    }
+
+private:
+    /// @brief calls report with the name and the problem of each setting out of range.
+    template<typename Report>
+    void check(const Report &report) const {
+        if (std::isnan(this->renew_lead) || this->renew_lead <= 0 ||
+            this->renew_lead >= 1)
+            report("renew_lead", "must be greater than 0 and less than 1");
+        if (this->retry_base_interval <= x::telem::TimeSpan(0))
+            report("renew_retry_base_interval", "must be positive");
+        if (this->retry_max_interval < this->retry_base_interval)
+            report(
+                "renew_retry_max_interval",
+                "must be at least renew_retry_base_interval"
+            );
     }
 };
 
@@ -107,7 +128,8 @@ using Observe = std::function<
 );
 
 /// @brief rotates the API key that a client logged in with before the key expires, so
-/// its session and streams stay open. A key that never expires is never rotated. Give
+/// its session and streams stay open. A key that never expires is never rotated, and a
+/// client that logs in another way has nothing to renew. Give
 /// each process its own key: the first login with a new token ends the use of the old
 /// one in every other process.
 class Renewer {
@@ -134,14 +156,22 @@ class Renewer {
     /// @brief waits the backoff interval after the given number of failures.
     void back_off(size_t failures);
 
+    Renewer(
+        const Config &cfg,
+        std::shared_ptr<Synnax> client,
+        Save save,
+        Observe observe
+    );
+
 public:
-    /// @brief starts the renewer.
+    /// @brief makes a renewer and starts it.
     /// @param save saves each new token before the client uses it, and runs again when
     /// it fails. Null when the program cannot save a key: the renewer then does not
     /// rotate it, and warns before it expires.
     /// @param observe receives what happens to the key. The renewer also logs each
     /// event. Null means that nothing receives them.
-    Renewer(
+    /// @returns the renewer, or a validation error when cfg is not valid.
+    static std::pair<std::unique_ptr<Renewer>, x::errors::Error> open(
         const Config &cfg,
         std::shared_ptr<Synnax> client,
         Save save,
