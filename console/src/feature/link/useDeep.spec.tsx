@@ -219,7 +219,8 @@ describe("useDeep", () => {
   afterEach(() => vi.useRealTimers());
 
   it("should report a link that names no resource", async () => {
-    const { handlers, openURL, statuses } = await setupSettled();
+    const { handlers, openURL, settled, statuses } = await setupSettled();
+    await waitFor(() => expect(settled()).toBe(true));
     openURL([`${PAGE}?tab=2`]);
     await waitFor(() =>
       expect(statuses()).toContainEqual(
@@ -234,7 +235,8 @@ describe("useDeep", () => {
   });
 
   it("should report a link to an unknown resource type", async () => {
-    const { openURL, statuses } = await setupSettled();
+    const { openURL, settled, statuses } = await setupSettled();
+    await waitFor(() => expect(settled()).toBe(true));
     openURL([linkTo("widget", "w1")]);
     await waitFor(() =>
       expect(statuses()).toContainEqual(
