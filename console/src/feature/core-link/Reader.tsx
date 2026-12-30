@@ -23,8 +23,8 @@ export interface Reading {
   problems: Problem[] | null;
   /** Why the Core does not answer. */
   error: Error | null;
-  /** The state of the link. Absent for this Core. */
-  state?: link.State;
+  /** The status of the link. Absent for this Core. */
+  status?: link.Status;
 }
 
 export interface ReaderProps {
@@ -32,17 +32,17 @@ export interface ReaderProps {
   onChange: (reading: Reading | null) => void;
 }
 
-interface ProblemsReaderProps extends ReaderProps, Pick<Reading, "state"> {}
+interface ProblemsReaderProps extends ReaderProps, Pick<Reading, "status"> {}
 
-const ProblemsReader = ({ state, onChange }: ProblemsReaderProps): null => {
+const ProblemsReader = ({ status, onChange }: ProblemsReaderProps): null => {
   const client = Synnax.use();
   const connected = Core.useConnected();
   const { data, error } = Core.usePoll(retrieveProblems);
   // An old answer that still shows would look like good news.
   const problems = connected && error == null ? data : null;
   useEffect(() => {
-    onChange({ client, problems, error, state });
-  }, [client, problems, error, state]);
+    onChange({ client, problems, error, status });
+  }, [client, problems, error, status]);
   return null;
 };
 
@@ -103,16 +103,19 @@ export const LinkReader = ({
   onChange,
 }: LinkReaderProps): ReactElement | null => {
   const { data } = Link.useResult({ key: linkKey, includeStatus: true });
-  const state = data?.status?.details.state;
-  const { client, error } = useLinkedClient(linkKey, state === "connected");
+  const status = data?.status;
+  const { client, error } = useLinkedClient(
+    linkKey,
+    status?.details.state === "connected",
+  );
   useEffect(() => {
-    if (client == null) onChange({ client, problems: null, error, state });
-  }, [client, error, state]);
+    if (client == null) onChange({ client, problems: null, error, status });
+  }, [client, error, status]);
   useEffect(() => () => onChange(null), []);
   if (client == null) return null;
   return (
     <Synnax.ClientProvider client={client}>
-      <ProblemsReader state={state} onChange={onChange} />
+      <ProblemsReader status={status} onChange={onChange} />
     </Synnax.ClientProvider>
   );
 };

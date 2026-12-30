@@ -17,7 +17,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Synnax } from "@synnaxlabs/pluto";
+import { Access, Synnax } from "@synnaxlabs/pluto";
 import { semver, TimeStamp, url } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
@@ -265,12 +265,7 @@ const Log = ({ state }: StateProps): ReactElement => {
   );
 };
 
-/**
- * The service that runs the Core, for its administrators: its state, its log, a support
- * file, an update, and a restart. Shows nothing for a Core that does not run as a
- * service, or to a user who may not see it.
- */
-export const Service = (): ReactElement | null => {
+const Content = (): ReactElement | null => {
   const { data: info, error, refresh } = Core.usePoll(retrieveInfo);
   const failure = (
     <ReadFailure message="Failed to read the state of the Core" error={error} />
@@ -287,3 +282,12 @@ export const Service = (): ReactElement | null => {
     </>
   );
 };
+
+/**
+ * The service that runs the Core, for its administrators: its state, its log, a support
+ * file, an update, and a restart. Shows nothing for a Core that does not run as a
+ * service, or to a user who may not see it.
+ */
+export const Service = (): ReactElement | null =>
+  // The Core refuses each read of a user without this grant.
+  Access.useUpdateGranted(installation.RESOURCE_ID) ? <Content /> : null;

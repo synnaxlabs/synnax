@@ -174,7 +174,8 @@ describe("CoreLink.Cores", () => {
     const { name } = await createLink();
     await renderCores({ isUnreachable: true });
     const line = within(await findLine(name));
-    await line.findByText("Unknown");
+    // The state, and the version of a Core that never answered.
+    await waitFor(() => expect(line.getAllByText("Unknown")).toHaveLength(2));
     expect(line.queryByText(/^since/)).toBeNull();
   });
 
@@ -374,17 +375,52 @@ describe("CoreLink.Cores", () => {
       expect(line.queryByText("Connected")).toBeNull();
     });
 
-    it("should list a Core with a problem before one that is well", async () => {
-      const idle = await createLink(uniqueName("A Core"));
+    /** Waits until the Core knows that nothing answers behind the link. */
+    const createAway = async (prefix: string): Promise<string> => {
+      const { key, name } = await createLink(uniqueName(prefix));
+      await waitFor(async () => {
+        const { status } = await client.links.retrieve({ key, includeStatus: true });
+        expect(status?.details.state).toBe("disconnected");
+      });
+      return name;
+    };
+
+    const listed = (): (string | null)[] =>
+      screen.getAllByRole("option").map((line) => line.ariaLabel);
+
+    it("should list Cores that are away before one with a problem, the oldest first", async () => {
       const { name } = await createLive();
       await setProblem("full", "Data is not being saved");
+      const older = await createAway("Z Core");
+      const newer = await createAway("Y Core");
       await renderCores();
       await within(await findLine(name)).findByText("Data is not being saved");
       await waitFor(() => {
-        const lines = screen.getAllByRole("option").map((l) => l.ariaLabel);
+        const made = [older, newer, name];
+        const lines = listed();
         expect(lines[0]).toBe("Engine");
-        expect(lines.indexOf(name)).toBeLessThan(lines.indexOf(idle.name));
+        expect(lines.filter((l) => l != null && made.includes(l))).toEqual(made);
       });
+    });
+
+    it("should move no line while details are open or the pointer is there", async () => {
+      const { name } = await createLive();
+      await renderCores();
+      await within(await findLine(name)).findByText("Connected");
+      fireEvent.click(await findLine(name));
+      await screen.findByLabelText(`${name} details`);
+      const away = await createAway("A Core");
+      await within(await findLine(away)).findByText("Not connected");
+      const isFirst = (): boolean => listed().indexOf(away) < listed().indexOf(name);
+      expect(isFirst()).toBe(false);
+      fireEvent.pointerEnter(await findLine(name));
+      fireEvent.click(await findLine(name));
+      await waitFor(() =>
+        expect(screen.queryByLabelText(`${name} details`)).toBeNull(),
+      );
+      expect(isFirst()).toBe(false);
+      fireEvent.pointerLeave(await findLine(name));
+      await waitFor(() => expect(isFirst()).toBe(true));
     });
 
     it("should show the service of the Core that a person clicks", async () => {
@@ -553,12 +589,25 @@ describe("CoreLink.Cores", () => {
       });
     });
 
-    it("should name the version of a linked Core only when it differs", async () => {
+    it("should name the version of a linked Core", async () => {
       const { name } = await createLive();
       const { version } = await renderCores();
+      await within(await findLine(name)).findByText(`v${version}`);
+    });
+
+    it("should show each state as a dot with its words", async () => {
+      const idle = await createLink();
+      const { name } = await createLive();
+      await renderCores();
+      const isDotted = (text: HTMLElement): boolean =>
+        text.querySelector("svg") != null;
       const line = within(await findLine(name));
-      await line.findByText("Connected");
-      expect(line.queryByText(`v${version}`)).toBeNull();
+      expect(isDotted(await line.findByText("Connected"))).toBe(true);
+      const away = within(await findLine(idle.name));
+      expect(isDotted(await away.findByText("Not connected"))).toBe(true);
+      await setProblem("low", "Disk almost full", "warning");
+      const problem = await line.findByText("Disk almost full", {}, { timeout: 8_000 });
+      expect(isDotted(problem)).toBe(true);
     });
 
     it("should let a link with the role Engineer show each problem", async () => {

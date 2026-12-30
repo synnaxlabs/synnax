@@ -78,6 +78,17 @@ describe("the words about an installation", () => {
     ])("should say what a restart interrupts (%#)", (activities, message, detail) => {
       expect(installation.describeRestart(activities)).toEqual({ message, detail });
     });
+
+    it("should name the Core where a person could mean another one", () => {
+      expect(installation.describeRestart([], "Valves")).toEqual({
+        message: "Restart Valves?",
+        detail: "Valves is away for a moment.",
+      });
+      expect(installation.describeRestart([writer], "Valves")).toEqual({
+        message: "Interrupt 1 recording to restart Valves?",
+        detail: "Recording stops when Valves restarts.",
+      });
+    });
   });
 
   describe("describeDiskFull", () => {
@@ -94,6 +105,11 @@ describe("the words about an installation", () => {
       expect(message).toBe("Update from 0.63.0 to 0.64.0?");
       expect(detail).toMatch(/^The Core backs up its settings/);
       expect(detail).toContain("If the update fails, 0.63.0 comes back by itself.");
+    });
+
+    it("should name the Core where a person could mean another one", () => {
+      const { message } = installation.describeUpdate("0.63.0", "0.64.0", [], "Valves");
+      expect(message).toBe("Update Valves from 0.63.0 to 0.64.0?");
     });
 
     it("should first say what it interrupts, and what then stays stopped", () => {

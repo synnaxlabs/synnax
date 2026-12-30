@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { AccessDeniedError, connection } from "@synnaxlabs/client";
+import { connection, core } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { Panel } from "@synnaxlabs/pluto";
@@ -21,7 +21,9 @@ import { Core as PlatformCore } from "@/platform/core";
 import { Modals } from "@/platform/modals";
 import { Session } from "@/session";
 import {
+  awaitGranted,
   captureBrowserDownloads,
+  createTestClientWithGrants,
   renderWithStatus,
   type StatusHarness,
 } from "@/testutil";
@@ -116,6 +118,9 @@ describe("Core.Service", () => {
     const restart = vi.spyOn(there.installation, "restart").mockResolvedValue();
     const dialog = within(await openRestart());
     expect(dialog.getByText("Restart Engine")).toBeTruthy();
+    expect(
+      dialog.getByText(/^Interrupt 2 recordings to restart Engine\?$/),
+    ).toBeTruthy();
     fireEvent.click(dialog.getByRole("button", { name: "Restart" }));
     await waitFor(() => expect(restart).toHaveBeenCalledOnce());
     expect(here).not.toHaveBeenCalled();
@@ -129,6 +134,7 @@ describe("Core.Service", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Update the Core" }));
     const dialog = within(await screen.findByRole("dialog"));
     expect(dialog.getByText("Update Engine")).toBeTruthy();
+    expect(dialog.getByText("Update Engine from v0.63.0 to v0.64.0?")).toBeTruthy();
     fireEvent.click(dialog.getByRole("button", { name: "Update now" }));
     await waitFor(() => expect(update).toHaveBeenCalledOnce());
     expect(here).not.toHaveBeenCalled();
@@ -210,15 +216,15 @@ describe("Core.Service", () => {
   });
 
   it("should show nothing to a user who may not see the service", async () => {
-    const client = createTestClient();
-    const retrieve = vi
-      .spyOn(client.installation, "retrieve")
-      .mockRejectedValue(new AccessDeniedError("denied"));
+    const client = await createTestClientWithGrants(createTestClient(), {
+      retrieve: [core.RESOURCE_ID],
+    });
+    const { retrieve } = answerAsService();
     await renderWithStatus(<Core.Service />, { client, status: CONNECTED });
-    await waitFor(() => expect(retrieve).toHaveBeenCalled());
-    await act(async () => await Promise.resolve());
+    await awaitGranted(client, core.RESOURCE_ID, "retrieve");
+    // The Core would refuse the read, so the page does not ask.
+    expect(retrieve).not.toHaveBeenCalled();
     expect(screen.queryByText("Free disk")).toBeNull();
-    expect(screen.queryByText("Failed to read the state of the Core")).toBeNull();
   });
 
   it("should say why it cannot read the state", async () => {

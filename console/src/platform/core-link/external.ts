@@ -12,4 +12,3 @@ export * from "@/platform/core-link/Create";
 export * from "@/platform/core-link/Edit";
 export * from "@/platform/core-link/pair";
 export * from "@/platform/core-link/Select";
-export * from "@/platform/core-link/StatusBadge";

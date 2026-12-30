@@ -46,14 +46,23 @@ export interface Prompt {
   detail: string;
 }
 
-/** @returns the question before a restart of a Core with the given activities. */
-export const describeRestart = (activities: Activity[]): Prompt =>
-  activities.length > 0
-    ? {
-        message: `Interrupt ${countRecordings(activities)} to restart the Core?`,
-        detail: `Recording stops when the Core restarts.${describeLeftStopped(activities)}`,
-      }
-    : { message: "Restart the Core?", detail: "The Core is away for a moment." };
+/**
+ * @param activities - What the Core records now.
+ * @param name - The name of the Core, where a person could mean another one.
+ * @returns the question before a restart of a Core with the given activities.
+ */
+export const describeRestart = (activities: Activity[], name?: string): Prompt => {
+  const core = name ?? "the Core";
+  if (activities.length === 0)
+    return {
+      message: `Restart ${core}?`,
+      detail: `${name ?? "The Core"} is away for a moment.`,
+    };
+  return {
+    message: `Interrupt ${countRecordings(activities)} to restart ${core}?`,
+    detail: `Recording stops when ${core} restarts.${describeLeftStopped(activities)}`,
+  };
+};
 
 /** @returns what to say about a Core that saves nothing, because its disk is full. */
 export const describeDiskFull = ({ data }: Pick<State, "data">): Prompt => ({

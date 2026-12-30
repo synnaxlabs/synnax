@@ -24,6 +24,7 @@ export const describeInterruption = (activities: Activity[]): string =>
     : `An update now interrupts ${countRecordings(activities)}.${describeLeftStopped(activities)} `;
 
 /**
+ * @param name - The name of the Core, where a person could mean another one.
  * @returns the question before an update of a Core with the given activities from one
  * version to another.
  */
@@ -31,8 +32,9 @@ export const describeUpdate = (
   from: string,
   to: string,
   activities: Activity[],
+  name?: string,
 ): Prompt => ({
-  message: `Update from ${from} to ${to}?`,
+  message: `Update${name == null ? "" : ` ${name}`} from ${from} to ${to}?`,
   detail: `${describeInterruption(activities)}The Core backs up its settings, users, and channels first. If the update fails, ${from} comes back by itself. The backup does not include recorded data, which stays where it is.`,
 });
 

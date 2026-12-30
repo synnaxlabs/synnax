@@ -28,7 +28,7 @@ const Content = ({
 }: Modals.ContentProps<ConfirmRestartParams, boolean>): ReactElement => {
   // A recording can start, and the disk can fill, while the question is open.
   const { activities, diskFull } = useInfo()?.state ?? initial;
-  const { message, detail } = installation.describeRestart(activities);
+  const { message, detail } = installation.describeRestart(activities, scope?.name);
   return (
     <Modals.ConfirmLayout
       title={`Restart ${scope?.name ?? "the Core"}`}

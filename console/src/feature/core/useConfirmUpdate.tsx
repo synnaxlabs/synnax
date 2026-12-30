@@ -44,6 +44,7 @@ const Content = ({
     Version.format(from),
     Version.format(to),
     activities,
+    scope?.name,
   );
   const interrupts = activities.length > 0;
   const canWait = interrupts && !waiting;
