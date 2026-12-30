@@ -139,6 +139,8 @@ describe("Cell.Readout kinds", () => {
   };
   const RED = color.construct("#ff0000");
 
+  const styleOf = (size: number): text.Ref => ({ type: "fixed", size, weight: 400 });
+
   const createChannel = async (dataType = DataType.FLOAT32): Promise<channel.Key> =>
     (
       await client.channels.create({
@@ -605,7 +607,10 @@ describe("Cell.Readout kinds", () => {
     it("should cover no part of a number that fills its cell", async () => {
       const cell = box.construct(xy.ZERO, 110, 36);
       const channel = await createChannel();
-      const s = await setup({ channel, units: "°C", precision: 1, ...STALE }, { cell });
+      const s = await setup(
+        { channel, units: "°C", precision: 1, textStyle: styleOf(14), ...STALE },
+        { cell },
+      );
       await s.send(-183);
       await expectShown(s, { number: "183.0", page: "°C" });
       const badge = box.construct(await waitForBadge(s));
@@ -633,8 +638,6 @@ describe("Cell.Readout kinds", () => {
       /** The size of the reading in px. */
       size?: number;
     }
-
-    const styleOf = (size: number): text.Ref => ({ type: "fixed", size, weight: 400 });
 
     const showUnits = async ({ cell, size = 14 }: Args) => {
       const channel = await createChannel();
@@ -688,6 +691,8 @@ describe("Cell.Readout kinds", () => {
     const TALL = box.construct(xy.ZERO, 240, 72);
     // The space between the content of a cell and its side.
     const SIDE = 1.5 * THEME.sizes.base;
+    // One size for all kinds, so their text stands on lines of one height.
+    const textStyle = styleOf(14);
 
     // What a reader sees of an element: its text, without its padding.
     const inkOf = (el: Element): box.Box => {
@@ -699,7 +704,7 @@ describe("Cell.Readout kinds", () => {
     // Each kind returns its cell, and the box of the content in it.
     const showNumber = async (place: location.XY) => {
       const s = await setup(
-        { channel: await createChannel() },
+        { channel: await createChannel(), textStyle },
         { cell: TALL, align: place },
       );
       await s.send(12.34);
@@ -708,7 +713,10 @@ describe("Cell.Readout kinds", () => {
     };
     const showUnits = async (place: location.XY) => {
       const channel = await createChannel();
-      const s = await setup({ channel, units: "psi" }, { cell: TALL, align: place });
+      const s = await setup(
+        { channel, units: "psi", textStyle },
+        { cell: TALL, align: place },
+      );
       await s.send(12.34);
       await expectShown(s, { number: "12.34", page: "psi" });
       const units = s.find(".pluto-table__units");
@@ -725,7 +733,10 @@ describe("Cell.Readout kinds", () => {
     const showName = async (place: location.XY) => {
       const channel = await createChannel(DataType.UINT8);
       const enumeration = await createNames(createEntry("Open", 1));
-      const s = await setup({ channel, enumeration }, { cell: TALL, align: place });
+      const s = await setup(
+        { channel, enumeration, textStyle },
+        { cell: TALL, align: place },
+      );
       await s.send(1);
       await expectShown(s, { page: "Open" });
       const content = inkOf(s.find("td .lyra-text"));
@@ -733,7 +744,7 @@ describe("Cell.Readout kinds", () => {
     };
     const showChannelText = async (place: location.XY) => {
       const channel = await createChannel(DataType.STRING);
-      const s = await setup({ channel }, { cell: TALL, align: place });
+      const s = await setup({ channel, textStyle }, { cell: TALL, align: place });
       await s.sendText("Ready");
       await expectShown(s, { text: "Ready" });
       return { cell: box.construct(s.find("td")), content: s.textDrawn() };
@@ -744,7 +755,7 @@ describe("Cell.Readout kinds", () => {
           <tbody>
             <tr className="pluto-table__row">
               <TestCell
-                config={{ variant: "text", value: "Heading" }}
+                config={{ variant: "text", value: "Heading", textStyle }}
                 box={TALL}
                 align={place}
               />

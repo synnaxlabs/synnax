@@ -305,6 +305,10 @@ describe("Table editing", () => {
   });
 
   describe("keys", () => {
+    const { textStyle } = Table.Cell.defaultConfig("text");
+    const label = textStyle.type === "named" ? textStyle.key : null;
+
+    // The weight of each text, or the key of its style.
     const weights = async (stored: (cell: string) => Promise<table.Cell>) =>
       await Promise.all(
         ["a1", "a2"].map(async (key) => {
@@ -317,8 +321,6 @@ describe("Table editing", () => {
 
     it("should make text bold, and regular once all of it is bold", async () => {
       const { stored } = await setup();
-      const { textStyle } = Table.Cell.defaultConfig("text");
-      const label = textStyle.type === "named" ? textStyle.key : null;
       await clickInPage(cellOf("a1"));
       await userEvent.keyboard("{Control>}b{/Control}");
       await expect.poll(async () => await weights(stored)).toEqual([600, label]);
@@ -464,7 +466,7 @@ describe("Table editing", () => {
       await userEvent.keyboard("{Control>}b{/Control}");
       fireEvent.click(cellOf("a1"), { shiftKey: true });
       await userEvent.keyboard("{Control>}b{/Control}");
-      await expect.poll(async () => await weights(stored)).toEqual([600, 400]);
+      await expect.poll(async () => await weights(stored)).toEqual([600, label]);
       expect(await stored("b1")).toEqual(before);
     });
   });
