@@ -585,10 +585,14 @@ ci_scripts:
   - .github/workflows/**
   - deploy/preview/**
   - infra/agent-cli/**
+  - infra/agent-runner/*.sh
+  - infra/runner-fleet/*.sh
   - integration/scripts/download_artifacts.sh
   - oracle/install.sh
   - scripts/agent/**
   - scripts/common/**
+  - scripts/runners/agent_install.*
+  - scripts/runners/core.ps1
 
 release_notes:
   - scripts/release_notes.py

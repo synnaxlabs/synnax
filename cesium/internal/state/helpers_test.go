@@ -13,6 +13,7 @@ import (
 	"context"
 	"slices"
 	"sync"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -27,6 +28,12 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
+
+// between returns the text of the stamps from first to last in an error of the state.
+func between(first, last telem.TimeStamp) string {
+	return "from " + first.Time().UTC().Format(time.RFC3339Nano) +
+		" to " + last.Time().UTC().Format(time.RFC3339Nano)
+}
 
 // appended holds the entries that a state appends to its log, and the snapshots that it
 // hands to its OnHead hook. Once s is set, it acts as the log for Reserves and
