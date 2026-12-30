@@ -69,6 +69,12 @@ class StubLine extends aether.Leaf<typeof stubLineStateZ> {
     return this.state.fetching;
   }
 
+  findLost(): null {
+    return null;
+  }
+
+  reportLost(): void {}
+
   override afterUpdate(ctx: aether.Context): void {
     const { request, priority } = this.state;
     if (request != null) render.request(ctx, request, priority);
@@ -931,6 +937,8 @@ describe("LinePlot trace spans", () => {
     container: box.construct(0, 0, 1000, 500),
     viewport: box.DECIMAL,
     resets: 0,
+    open: null,
+    yFrame: 0,
     hold: false,
     breaksHidden: true,
     openBreaks: [],
@@ -986,7 +994,11 @@ describe("LinePlot against a Core", () => {
   };
 
   // mount mounts a plot of one line that reads the test Core, or core when given.
-  const mount = (props: telem.ChannelDataProps, core?: SyntheticCore) => {
+  const mount = (
+    props: telem.ChannelDataProps,
+    core?: SyntheticCore,
+    open: lineplot.HeldView | null = null,
+  ) => {
     const stack = buildStack({
       registry: {
         ...(core == null && { [telem.PROVIDER_TYPE]: telem.Provider }),
@@ -1008,9 +1020,13 @@ describe("LinePlot against a Core", () => {
       stack.driver.update(base, lineplot.LinePlot.TYPE, {
         container: box.construct(0, 0, 1000, 500),
         viewport,
+        open,
       });
     setViewport(box.DECIMAL);
-    stack.driver.update([...base, "x1"], lineplot.XAxis.TYPE, { location: "bottom" });
+    stack.driver.update([...base, "x1"], lineplot.XAxis.TYPE, {
+      location: "bottom",
+      type: "time",
+    });
     stack.driver.update([...base, "x1", "y1"], lineplot.YAxis.TYPE, {
       location: "left",
     });
@@ -1141,10 +1157,8 @@ describe("LinePlot against a Core", () => {
     const start = now.sub(TimeSpan.seconds(10));
     const core = new SyntheticCore({ rate: RATE, start, now });
     const span = TimeSpan.milliseconds(500);
-    const { plot, render, xBounds, find, setViewport } = mount(
-      { channel: core.data[0].key, window: dynamicWindow(span) },
-      core,
-    );
+    const props = { channel: core.data[0].key, window: dynamicWindow(span) };
+    const { plot, render, xBounds, find, setViewport } = mount(props, core);
     // Draws until the live window ends at the newest sample and every read landed.
     const settle = async (): Promise<void> => {
       const newest = core.now().sub(TimeSpan.milliseconds(1));
@@ -1176,6 +1190,17 @@ describe("LinePlot against a Core", () => {
       .toBeLessThan(Number(TimeSpan.milliseconds(20).valueOf()));
     // The box of the zoom still holds the same times.
     expect(plot.getXBounds(zoom).x1).toEqual(before);
+    // A new mount opens on the same times and loads their samples.
+    const held = lineplot.heldOf(plot.getPersistedView(box.construct(0.2, 0, 0.4, 1)));
+    expect(held).not.toBeNull();
+    const reopened = mount(props, core, held);
+    await expect
+      .poll(() => Math.max(...gaps(reopened.find, targets)))
+      .toBeLessThan(Number(TimeSpan.milliseconds(20).valueOf()));
+    const shown = reopened.plot.getXBounds(bounds.DECIMAL).x1;
+    expect(reopened.xBounds().lower).toBeGreaterThan(shown.upper);
+    expect(shown.lower).toBeCloseTo(before.lower, -4);
+    expect(shown.upper).toBeCloseTo(before.upper, -4);
   });
 });
 

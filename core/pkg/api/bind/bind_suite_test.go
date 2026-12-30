@@ -22,6 +22,7 @@ import (
 	apipanel "github.com/synnaxlabs/synnax/pkg/api/panel"
 	apiproject "github.com/synnaxlabs/synnax/pkg/api/project"
 	apisecret "github.com/synnaxlabs/synnax/pkg/api/secret"
+	apitext "github.com/synnaxlabs/synnax/pkg/api/text"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -62,6 +63,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Carriers:    apiproject.Carriers(),
 		Mirrors:     channel.MirrorTables(),
 		Compound:    apicalculation.CompoundTables(),
+		Shipped:     apitext.ShippedRecords(),
 		Vouched:     apisecret.Vouched(svc.Certificate),
 	}))
 })

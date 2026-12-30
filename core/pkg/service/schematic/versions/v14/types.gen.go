@@ -2001,7 +2001,7 @@ func (t *TankNodeConfig) SetDefaults() {
 	t.LabeledConfig.SetDefaults()
 	t.RollingAverage = 1
 	t.Notation = notation.NotationStandard
-	t.StalenessTimeout = 5000000000
+	t.StalenessTimeout = 30000000000
 	t.Bounds.Upper = 100
 	t.CaretSide = spatial.OuterLocationRight
 	t.Level = text.LevelSmall

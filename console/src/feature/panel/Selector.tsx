@@ -20,6 +20,7 @@ import { Menu } from "@synnaxlabs/lyra/menu";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { Text } from "@synnaxlabs/lyra/text";
+import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import {
   Access,
   Color,
@@ -29,8 +30,8 @@ import {
   Panel,
   Synnax,
 } from "@synnaxlabs/pluto";
-import { array } from "@synnaxlabs/x";
-import type { DragEvent, ReactElement } from "react";
+import { array, location } from "@synnaxlabs/x";
+import { type DragEvent, type ReactElement, useLayoutEffect, useState } from "react";
 import { useDispatch } from "react-redux";
 
 import { OPEN_WINDOW_COMMAND } from "@/feature/panel/commands";
@@ -51,9 +52,23 @@ import { useOpenWindow } from "@/feature/panel/useOpenWindow";
 import { Appearance } from "@/platform/appearance";
 import { ContextMenu as CMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
+import { Errors as PlatformErrors } from "@/platform/errors";
 import { Modals } from "@/platform/modals";
 import { Vis } from "@/platform/vis";
 import { Session } from "@/session";
+
+const CONFIRM_DELETE = {
+  type: "Panel",
+  description:
+    "This deletes only the layout, not the components in it. " +
+    "This action cannot be undone.",
+};
+
+// A view tab, such as Settings or an explorer, opens again from its button or command.
+// A draft of only view tabs holds nothing to lose, so it goes with no prompt, as it
+// does when its last tab closes.
+const isDisposable = ({ owner, root }: panel.Panel): boolean =>
+  owner != null && panel.tabs(root).every(({ variant }) => variant === "view");
 
 const ContextMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement | null => {
   const ids = panel.resourceID(keys);
@@ -61,24 +76,26 @@ const ContextMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement | null =
   const owned = Panel.useOwned({ key: keys.length === 1 ? keys[0] : null });
   const canUpdate = Access.useUpdateGranted(ids) || owned;
   const canDelete = Access.useDeleteGranted(ids) || owned;
-  const confirm = Modals.useConfirmDelete({ type: "Panel" });
+  const confirm = Modals.useConfirmDelete(CONFIRM_DELETE);
   const dispatch = useDispatch();
   const client = Synnax.use();
   const openWindow = useOpenWindow();
   const selected = Session.Panel.useSelectSelected();
   const openProject = Session.Project.useSelectOptionalSelected();
-  const handleError = Status.useErrorHandler();
+  const move = Vis.useMove();
   const { update: del } = Panel.useDelete({
     beforeUpdate: async ({
       data,
     }: Flux.BeforeUpdateParams<panel.Key | panel.Key[]>) => {
       const panelKeys = array.toArray(data);
       if (panelKeys.length === 0) return false;
-      const items = panelKeys.map((key) => {
+      const panels = panelKeys.map((key) => {
         const cached = client?.panels.watch(key).getCached();
-        return { name: query.isLive(cached) ? cached.name : "this panel" };
+        return query.isLive(cached) ? cached : undefined;
       });
-      if (!(await confirm(items))) return false;
+      const disposable = panels.every((pan) => pan != null && isDisposable(pan));
+      const items = panels.map((pan) => ({ name: pan?.name ?? "this panel" }));
+      if (!disposable && !(await confirm(items))) return false;
       dispatch(Session.Panel.remove({ keys: panelKeys }));
       return data;
     },
@@ -88,11 +105,10 @@ const ContextMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement | null =
   // A moved panel leaves the open project, so it leaves the session as a deleted one
   // does. A failed move leaves the strip as it was.
   const handleMove = (to: project.Key) =>
-    handleError(async () => {
-      if (client == null) return;
-      await client.batch.send(client.panels.setProjectRequest(keys, to));
-      dispatch(Session.Panel.remove({ keys }));
-    }, "Failed to move to project");
+    move(
+      ({ panels }) => panels.setProjectRequest(keys, to),
+      () => dispatch(Session.Panel.remove({ keys })),
+    );
   return (
     <CMenu.Menu>
       {canUpdate && keys.length === 1 && (
@@ -158,6 +174,33 @@ const useTabDrop = (
   return { ...props, "data-droppable": undefined, "data-drag-over": undefined };
 };
 
+interface RefusalProps {
+  /** The pill whose new name the Core refused. */
+  anchor: HTMLElement;
+  message: string;
+  onClose: () => void;
+}
+
+// A pill has no room for the reason, so it hangs below until the next click or key.
+const Refusal = ({ anchor, message, onClose }: RefusalProps): ReactElement => {
+  useLayoutEffect(() => {
+    const events = ["pointerdown", "keydown"];
+    events.forEach((e) => window.addEventListener(e, onClose, true));
+    return () => events.forEach((e) => window.removeEventListener(e, onClose, true));
+  }, [onClose]);
+  return (
+    <Tooltip.Frame
+      anchor={anchor}
+      location={location.BOTTOM_CENTER}
+      onAnchorLost={onClose}
+    >
+      <Text.Text level="small" status="error" role="alert">
+        {message}
+      </Text.Text>
+    </Tooltip.Frame>
+  );
+};
+
 interface TabProps {
   tabKey: panel.Key;
   dwell: Dwell;
@@ -183,8 +226,23 @@ const TabContent = ({ tabKey, dwell, onAnchorChange }: TabProps): ReactElement =
   const color = resolve(ref);
   const draft = Panel.useDraft({ key: tabKey });
   const canEdit = Panel.useCanEdit({ key: tabKey });
-  const { update: rename } = Panel.useRename();
-  const handleChange = (name: string) => rename({ key: tabKey, name });
+  const client = Synnax.use();
+  const addStatus = Status.useAdder();
+  const [pill, setPill] = useState<HTMLDivElement | null>(null);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const handleChange = async (next: string): Promise<boolean> => {
+    if (client == null) return false;
+    try {
+      await client.panels.rename(tabKey, next);
+      return true;
+    } catch (e) {
+      const reason = PlatformErrors.nameRefusal(e);
+      if (reason != null) setRefusal(reason);
+      else
+        addStatus(Status.fromException(e, { name, message: "Failed to rename panel" }));
+      return false;
+    }
+  };
   const { startDrag, onDragEnd } = Haul.useDrag({ type: "PanelSelector" });
   const handleDragStart = (event: DragEvent<HTMLDivElement>) =>
     startDrag({
@@ -206,35 +264,43 @@ const TabContent = ({ tabKey, dwell, onAnchorChange }: TabProps): ReactElement =
     onDragLeave(e);
     dwell.leave(tabKey);
   };
-  const handleRef = (pill: HTMLDivElement | null) => onAnchorChange(tabKey, pill);
+  const handleRef = (el: HTMLDivElement | null) => {
+    setPill(el);
+    onAnchorChange(tabKey, el);
+  };
   return (
-    <Tabs.Tab
-      ref={handleRef}
-      itemKey={tabKey}
-      draggable
-      onDragStart={handleDragStart}
-      onDragEnd={onDragEnd}
-      onDragLeave={handleDragLeave}
-      {...dropProps}
-    >
-      {Appearance.renderIcon({ icon, color, fallback: Icon.Panel })}
-      <Text.MaybeEditable
-        id={PCSS.B(`tab-${tabKey}`)}
-        className={CSS.BE("panel-selector", "name")}
-        value={name}
-        overflow="fade"
-        onChange={handleChange}
-        disabled={!canEdit}
-      />
-      {draft && (
-        <Badge.Badge className={CSS.BE("panel-selector", "draft")}>Draft</Badge.Badge>
+    <>
+      <Tabs.Tab
+        ref={handleRef}
+        itemKey={tabKey}
+        draggable
+        onDragStart={handleDragStart}
+        onDragEnd={onDragEnd}
+        onDragLeave={handleDragLeave}
+        {...dropProps}
+      >
+        {Appearance.renderIcon({ icon, color, fallback: Icon.Panel })}
+        <Text.MaybeEditable
+          id={PCSS.B(`tab-${tabKey}`)}
+          className={CSS.BE("panel-selector", "name")}
+          value={name}
+          overflow="fade"
+          onChange={handleChange}
+          disabled={!canEdit}
+        />
+        {draft && (
+          <Badge.Badge className={CSS.BE("panel-selector", "draft")}>Draft</Badge.Badge>
+        )}
+      </Tabs.Tab>
+      {pill != null && refusal != null && (
+        <Refusal anchor={pill} message={refusal} onClose={() => setRefusal(null)} />
       )}
-    </Tabs.Tab>
+    </>
   );
 };
 
 // The create button doubles as a drop target: releasing a tab on it mints a panel to
-// hold the tab, the drag twin of the picker's "New panel" entry.
+// hold the tab, the drag twin of the picker's "Create panel" entry.
 const CreateButton = (): ReactElement | null => {
   const selected = Session.Panel.useSelectSelected();
   const canCreate = Access.useCreateGranted(panel.TYPE_RESOURCE_ID);
