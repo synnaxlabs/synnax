@@ -46,6 +46,12 @@ export interface Prompt {
   detail: string;
 }
 
+/** @returns what a restart or an update costs while nothing records. */
+export const describePause = (name?: string): string =>
+  name == null
+    ? "Recording stops until the Core is back."
+    : `Recording on ${name} stops until it is back.`;
+
 /**
  * @param activities - What the Core records now.
  * @param name - The name of the Core, where a person could mean another one.
@@ -56,7 +62,7 @@ export const describeRestart = (activities: Activity[], name?: string): Prompt =
   if (activities.length === 0)
     return {
       message: `Restart ${core}?`,
-      detail: `${name ?? "The Core"} is away for a moment.`,
+      detail: describePause(name),
     };
   return {
     message: `Interrupt ${countRecordings(activities)} to restart ${core}?`,

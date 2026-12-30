@@ -59,7 +59,7 @@ describe("the words about an installation", () => {
 
   describe("describeRestart", () => {
     it.each<[installation.Activity[], string, string]>([
-      [[], "Restart the Core?", "The Core is away for a moment."],
+      [[], "Restart the Core?", "Recording stops until the Core is back."],
       [
         [writer],
         "Interrupt 1 recording to restart the Core?",
@@ -82,7 +82,7 @@ describe("the words about an installation", () => {
     it("should name the Core where a person could mean another one", () => {
       expect(installation.describeRestart([], "Valves")).toEqual({
         message: "Restart Valves?",
-        detail: "Valves is away for a moment.",
+        detail: "Recording on Valves stops until it is back.",
       });
       expect(installation.describeRestart([writer], "Valves")).toEqual({
         message: "Interrupt 1 recording to restart Valves?",
@@ -108,8 +108,14 @@ describe("the words about an installation", () => {
     });
 
     it("should name the Core where a person could mean another one", () => {
-      const { message } = installation.describeUpdate("0.63.0", "0.64.0", [], "Valves");
+      const { message, detail } = installation.describeUpdate(
+        "0.63.0",
+        "0.64.0",
+        [],
+        "Valves",
+      );
       expect(message).toBe("Update Valves from 0.63.0 to 0.64.0?");
+      expect(detail).toMatch(/^Recording on Valves stops until it is back\. /);
     });
 
     it("should first say what it interrupts, and what then stays stopped", () => {
