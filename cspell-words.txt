@@ -228,6 +228,7 @@ frametimes
 freighterctx
 freighterctxkeep
 freightfluence
+freqs
 fromdate
 fset
 fspath
