@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package ranges sends the ranges of this Core to the Core at the other end of a link.
 package ranges
 
 import (

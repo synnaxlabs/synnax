@@ -105,10 +105,9 @@ type pass struct {
 	there       map[ranger.Key]ranger.Range
 	labelsThere map[string]label.Key
 	colorsThere set.Set[color.Key]
-	// placed says of each range that the pass looked at if the other Core has it once
-	// creates are made.
-	placed  map[ranger.Key]bool
-	creates []ranger.Range
+	creates     []ranger.Range
+	// created holds the keys of creates.
+	created set.Set[ranger.Key]
 	updates []ranger.Range
 	refused map[ranger.Key]refusal
 }
@@ -124,7 +123,7 @@ func send(
 	s := &pass{
 		cfg: p.cfg, progress: p, to: t, batch: b,
 		here:    make(map[ranger.Key]ranger.Range),
-		placed:  make(map[ranger.Key]bool),
+		created: make(set.Set[ranger.Key]),
 		refused: make(map[ranger.Key]refusal),
 	}
 	if err := s.readHere(ctx); err != nil {
@@ -321,7 +320,7 @@ func (s *pass) plan() {
 				r.Parent = held.Parent
 			}
 			s.updates = append(s.updates, r)
-		case !isThere && s.batch.added.Contains(key) && !s.placed[key]:
+		case !isThere && s.batch.added.Contains(key) && !s.created.Contains(key):
 			s.create(r)
 		}
 	}
@@ -335,21 +334,20 @@ func keysOf(ranges []ranger.Range) []ranger.Key {
 // place reports whether the other Core has the range with key once creates are made. It
 // adds a parent that the task has not sent yet to them.
 func (s *pass) place(key ranger.Key) bool {
-	if isPlaced, ok := s.placed[key]; ok {
-		return isPlaced
+	if lo.HasKey(s.there, key) || s.created.Contains(key) {
+		return true
 	}
-	_, isThere := s.there[key]
-	s.placed[key] = isThere
-	if r, ok := s.here[key]; !isThere && ok && r.Origin == nil &&
-		s.progress.isUnsent(s.batch, r) {
-		s.create(r)
+	r, ok := s.here[key]
+	if !ok || r.Origin != nil || !s.progress.isUnsent(s.batch, r) {
+		return false
 	}
-	return s.placed[key]
+	s.create(r)
+	return true
 }
 
 // create adds r to the creates, after its parent.
 func (s *pass) create(r ranger.Range) {
-	s.placed[r.Key] = true
+	s.created.Add(r.Key)
 	if r.Parent != nil && !s.place(*r.Parent) {
 		r.Parent = nil
 	}

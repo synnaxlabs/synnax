@@ -12,6 +12,7 @@ package ranges_test
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -335,7 +336,7 @@ var _ = Describe("Ranges", func() {
 		It("Should keep here what ended before the start or came from elsewhere", func(
 			ctx SpecContext,
 		) {
-			stays := []ranger.Key{
+			before := []ranger.Key{
 				createRange(ctx, b.here, ranger.Range{
 					Name: "Old", TimeRange: seconds(10, 20),
 				}).Key,
@@ -345,8 +346,7 @@ var _ = Describe("Ranges", func() {
 			}
 			b.start(ctx, 20*telem.SecondTS)
 			b.settled(ctx)
-			stays = append(
-				stays,
+			after := []ranger.Key{
 				createRange(ctx, b.here, ranger.Range{
 					Name: "Also old", TimeRange: seconds(11, 20),
 				}).Key,
@@ -354,13 +354,13 @@ var _ = Describe("Ranges", func() {
 					Name: "Also copied", TimeRange: seconds(30, 40),
 					Origin: new(uuid.New()),
 				}).Key,
-			)
+			}
 			last := createRange(ctx, b.here, ranger.Range{
 				Name: "New", TimeRange: seconds(10, 21),
 			})
 			b.held(ctx, last.Key)
 			b.settled(ctx)
-			for _, key := range stays {
+			for _, key := range slices.Concat(before, after) {
 				Expect(find(ctx, b.there, key)).
 					Error().To(MatchError(query.ErrNotFound))
 			}
