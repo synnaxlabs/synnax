@@ -79,7 +79,7 @@ type Axes = versions.Axes
 // Line is the per-line styling and reduction configuration.
 type Line = versions.Line
 
-// Rule is a horizontal or vertical annotation line drawn over the plot.
+// Rule is a horizontal or vertical line drawn over the plot.
 type Rule = versions.Rule
 
 // LinePlot is a time-series visualization component for plotting telemetry data. Line
