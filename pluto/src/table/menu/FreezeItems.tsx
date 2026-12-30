@@ -9,14 +9,13 @@
 
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import { record } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-import { setFrozen } from "@/table/format";
+import { useFreeze } from "@/table/freeze";
 import { Indicator } from "@/table/indicator";
 import { useContext } from "@/table/menu/context";
 import { targetsOf } from "@/table/menu/targets";
-import { useColumns, useFrozen, useRows, useSingleDispatch } from "@/table/queries";
+import { useRows } from "@/table/queries";
 
 /**
  * The items that keep the first rows or columns in view, up to the last one of a
@@ -25,36 +24,25 @@ import { useColumns, useFrozen, useRows, useSingleDispatch } from "@/table/queri
 export const FreezeItems = (): ReactElement | null => {
   const { editable, cells } = useContext();
   const rows = useRows();
-  const columns = useColumns();
-  const frozen = useFrozen();
-  const dispatch = useSingleDispatch();
+  const { count, most, freeze } = useFreeze();
   const targets = targetsOf(rows, cells);
   // The cells of a whole table, or of a single cell, name no axis.
   if (!editable || targets.rows.length > 0 === targets.columns.length > 0) return null;
   const isRows = targets.rows.length > 0;
   const dir = isRows ? "y" : "x";
-  const items = isRows ? rows : columns;
-  const last = (isRows ? targets.rows : targets.columns).at(-1);
-  if (last == null) return null;
-  const end = record.indexOfKey(
-    items,
-    isRows ? (frozen.row ?? "") : (frozen.column ?? ""),
-  );
+  const last = (isRows ? targets.rows : targets.columns).at(-1) ?? 0;
   const name = isRows ? `row ${last + 1}` : `column ${Indicator.getCellColumn(last)}`;
   return (
     <>
-      {last !== end && last < items.length - 1 && (
-        <Menu.Item
-          itemKey="freeze"
-          onClick={() => dispatch(setFrozen(dir, items[last].key))}
-        >
+      {last + 1 !== count[dir] && last < most[dir] && (
+        <Menu.Item itemKey="freeze" onClick={() => freeze(dir, last + 1)}>
           {isRows ? <Icon.Freeze.Row /> : <Icon.Freeze.Col />}
           {`Freeze up to ${name}`}
         </Menu.Item>
       )}
-      {end !== -1 && (
-        <Menu.Item itemKey="unfreeze" onClick={() => dispatch(setFrozen(dir))}>
-          {isRows ? <Icon.Freeze.Row /> : <Icon.Freeze.Col />}
+      {count[dir] > 0 && (
+        <Menu.Item itemKey="unfreeze" onClick={() => freeze(dir, 0)}>
+          {isRows ? <Icon.Freeze.RowOff /> : <Icon.Freeze.ColOff />}
           {`Unfreeze ${isRows ? "rows" : "columns"}`}
         </Menu.Item>
       )}

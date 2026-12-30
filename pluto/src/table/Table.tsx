@@ -13,7 +13,7 @@ import { Menu as LyraMenu } from "@synnaxlabs/lyra/menu";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { deep, record } from "@synnaxlabs/x";
+import { deep } from "@synnaxlabs/x";
 import { type ComponentPropsWithRef, type ReactElement, useRef, useState } from "react";
 
 import { Aether } from "@/aether";
@@ -36,6 +36,7 @@ import { Drop } from "@/table/drop";
 import { useCanEditText, useEdits } from "@/table/edits";
 import { Fill } from "@/table/fill";
 import type { RowFormat } from "@/table/format";
+import { useFreeze } from "@/table/freeze";
 import { Frozen } from "@/table/frozen";
 import { HoverReason } from "@/table/HoverReason";
 import { Indicator } from "@/table/indicator";
@@ -45,7 +46,6 @@ import { Move } from "@/table/move";
 import {
   useColumns,
   useFormats,
-  useFrozen,
   useGridlines,
   useRedo,
   useRows,
@@ -163,11 +163,7 @@ export const Table = ({
     inset,
     onFreeSpaceChange,
   });
-  const last = useFrozen();
-  const frozenCount = {
-    x: last.column == null ? 0 : record.indexOfKey(columns, last.column) + 1,
-    y: last.row == null ? 0 : record.indexOfKey(rows, last.row) + 1,
-  };
+  const { count: frozenCount } = useFreeze();
   const frozen = Frozen.construct({ sizes, count: frozenCount, view, inset });
   // The caller can still hold cells that are gone. An undo brings them back selected,
   // unless the person clears the selection first.

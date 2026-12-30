@@ -203,6 +203,7 @@ export const BordersSection = ({ cellKeys }: SelectionProps): ReactElement => {
 /** Edits the settings of the whole table, for when no cell is selected. */
 export const TableForm = (): ReactElement => {
   const gridlines = Table.useGridlines();
+  const { count, most, freeze } = Table.useFreeze();
   const dispatch = Table.useSingleDispatch();
   return (
     <Flex.Box y full>
@@ -217,6 +218,24 @@ export const TableForm = (): ReactElement => {
               <Select.Item itemKey="editing">While editing</Select.Item>
               <Select.Item itemKey="never">Never</Select.Item>
             </Select.Buttons>
+          </Input.Item>
+          <Input.Item label="Frozen rows" padHelpText={false}>
+            <Input.Numeric
+              aria-label="Frozen rows"
+              value={count.y}
+              onChange={(value) => freeze("y", value)}
+              integer
+              bounds={{ lower: 0, upper: most.y }}
+            />
+          </Input.Item>
+          <Input.Item label="Frozen columns" padHelpText={false}>
+            <Input.Numeric
+              aria-label="Frozen columns"
+              value={count.x}
+              onChange={(value) => freeze("x", value)}
+              integer
+              bounds={{ lower: 0, upper: most.x }}
+            />
           </Input.Item>
         </Form.Section>
       </Form.Sections>

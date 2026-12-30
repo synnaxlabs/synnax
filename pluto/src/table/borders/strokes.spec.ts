@@ -217,6 +217,13 @@ describe("Borders", () => {
       expect(inset).toBe(6);
     });
 
+    it("should leave room for the edge under the last frozen row", () => {
+      expect(Borders.bottomInsets(Borders.construct(createRows(), ON), 1)).toEqual([
+        [2, 2],
+        [1, 1],
+      ]);
+    });
+
     it("should give all of a gridline to the cell above it", () => {
       expect(Borders.bottomInsets(Borders.construct(createRows(), ON))).toEqual([
         [1, 1],

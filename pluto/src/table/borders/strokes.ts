@@ -69,7 +69,8 @@ export const construct = (
 /** The first column (x) and row (y) after the frozen ones, when they are hidden. */
 export type Covered = Partial<xy.XY>;
 
-const EDGE: Stroke = { ...GRIDLINE, edge: true };
+// Thicker than a gridline, because it is the only sign that rows are out of view.
+const EDGE: Stroke = { ...GRIDLINE, width: 2, edge: true };
 
 /** @returns the strokes with a line where cells go on out of view. */
 export const showEdges = ({ x, y }: Strokes, covered: Covered): Strokes => {
@@ -118,16 +119,19 @@ const leading = (
 };
 
 /**
- * @returns the height that the bottom line of each cell takes from it, by row.
+ * @returns the height that the bottom line of each cell takes from it, by row. The last
+ * frozen row always leaves room for the line of {@link showEdges}, so nothing in it
+ * moves when the table scrolls.
  * @param frozen - How many rows stay in view.
  */
 export const bottomInsets = ({ x: lanes }: Strokes, frozen = 0): number[][] => {
   const last = lanes.length - 1;
-  return lanes
-    .slice(1)
-    .map((lane, y) =>
-      Array.from(lane, (stroke) => leading(stroke?.width ?? 0, y + 1, last, frozen)),
-    );
+  return lanes.slice(1).map((lane, i) =>
+    Array.from(lane, (stroke) => {
+      const least = i + 1 === frozen ? EDGE.width : 0;
+      return Math.max(leading(stroke?.width ?? 0, i + 1, last, frozen), least);
+    }),
+  );
 };
 
 /** The radius of each corner of the table in pixels. */

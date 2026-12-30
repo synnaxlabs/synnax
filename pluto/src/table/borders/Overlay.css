@@ -28,9 +28,12 @@
         stroke: var(--pluto-border-color);
     }
 
-    &.pluto-table-borders__line--outer,
-    &.pluto-table-borders__line--edge {
+    &.pluto-table-borders__line--outer {
         stroke: var(--pluto-gray-l6);
+    }
+
+    &.pluto-table-borders__line--edge {
+        stroke: var(--pluto-gray-l8);
     }
 }
 
