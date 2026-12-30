@@ -11,21 +11,27 @@ package password_test
 
 import (
 	"context"
+	"crypto/cipher"
 	"strings"
+	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	apipassword "github.com/synnaxlabs/synnax/pkg/api/auth/password"
+	authtestutil "github.com/synnaxlabs/synnax/pkg/api/auth/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -460,6 +466,17 @@ var _ = Describe("Create", func() {
 			Username: "other", Password: "the-new-password",
 		})).Error().To(MatchError(auth.ErrPasswordExists))
 	})
+	It("Should refuse a user that already has a password before the hash", func(
+		ctx SpecContext,
+	) {
+		Expect(apiSvc.PrepareCreate(
+			authed(ctx, rootToken),
+			apipassword.CreateRequest{
+				Subject:  bob.ResourceID(),
+				Username: "other", Password: "the-new-password",
+			},
+		)).Error().To(MatchError(auth.ErrPasswordExists))
+	})
 	It("Should refuse a username another user holds", func(ctx SpecContext) {
 		Expect(create(ctx, rootToken, apipassword.CreateRequest{
 			Subject:  nopass.ResourceID(),
@@ -533,6 +550,97 @@ var _ = Describe("Create", func() {
 			Subject:  nopass.ResourceID(),
 			Password: "synnax-password",
 		})).Error().To(MatchError(ContainSubstring("username: required")))
+	})
+})
+
+// heldAEAD reports an Open to entered, then holds it until release closes.
+type heldAEAD struct {
+	cipher.AEAD
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (a heldAEAD) Open([]byte, []byte, []byte, []byte) ([]byte, error) {
+	close(a.entered)
+	<-a.release
+	return nil, errors.New("held")
+}
+
+var _ = Describe("A Core with no free hash slot", func() {
+	It("Should refuse the own password of a user, and hash those of an owner", func(
+		ctx SpecContext,
+	) {
+		held := heldAEAD{
+			AEAD:    secrettestutil.NewCipher(),
+			entered: make(chan struct{}),
+			release: make(chan struct{}),
+		}
+		core := authtestutil.Open(ctx, creds, password.ServiceConfig{
+			Cipher:              held,
+			MaxConcurrentHashes: 1,
+			HashWait:            time.Millisecond,
+		})
+		logins := core.OpenAuth(ctx, nil)
+		svc := MustSucceed(apipassword.NewService(apipassword.ServiceConfig{
+			DB:       core.DB,
+			Auth:     logins,
+			Password: core.Password,
+			User:     core.User,
+			RBAC:     core.RBAC,
+		}))
+		bob := core.CreateUser(ctx, "bob", "the-old-password")
+		alice := MustSucceed(rbactestutil.CreateUser(
+			ctx,
+			core.DB,
+			core.RBAC,
+			core.User,
+			user.User{Name: "alice"},
+		))
+		as := func(u user.User) freighter.Context {
+			GinkgoHelper()
+			_, token := MustSucceed2(
+				logins.LogIn(ctx, keyProof(core.CreateKey(ctx, u.ResourceID()))),
+			)
+			return authtestutil.Authed(ctx, logins, token)
+		}
+		owner, asBob, asAlice := as(core.Root), as(bob), as(alice)
+		By("holding the slot with a login")
+		login, hashes := make(chan error, 1), make(chan error, 2)
+		go func() {
+			defer GinkgoRecover()
+			_, err := core.Password.Authenticate(
+				ctx,
+				passwordProof("bob", "the-old-password"),
+			)
+			login <- err
+		}()
+		Eventually(held.entered).Should(BeClosed())
+		go func() {
+			defer GinkgoRecover()
+			_, err := svc.PrepareCreate(owner, apipassword.CreateRequest{
+				Subject:  alice.ResourceID(),
+				Username: "alice", Password: "the-new-password",
+			})
+			hashes <- err
+		}()
+		go func() {
+			defer GinkgoRecover()
+			_, err := svc.PrepareSet(owner, apipassword.SetRequest{
+				Subject: bob.ResourceID(), Password: "the-new-password",
+			})
+			hashes <- err
+		}()
+		Expect(svc.PrepareCreate(asAlice, apipassword.CreateRequest{
+			Username: "alice", Password: "the-new-password",
+		})).Error().To(MatchError(auth.ErrBusy))
+		Expect(svc.PrepareSet(asBob, apipassword.SetRequest{
+			CurrentPassword: "the-old-password", Password: "the-new-password",
+		})).Error().To(MatchError(auth.ErrBusy))
+		close(held.release)
+		Eventually(login).Should(Receive(MatchError(ContainSubstring("held"))))
+		for range cap(hashes) {
+			Eventually(hashes).Should(Receive(BeNil()))
+		}
 	})
 })
 

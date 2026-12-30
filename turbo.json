@@ -54,6 +54,7 @@
       "dependsOn": ["^build"],
       "env": ["SYNNAX_TEST_CACHE_KEY"],
       "passThroughEnv": [
+        "SYNNAX_TEST_DRIVER",
         "SYNNAX_TEST_HOST",
         "SYNNAX_TEST_PORT",
         "SYNNAX_TEST_REQUEST_LOG"

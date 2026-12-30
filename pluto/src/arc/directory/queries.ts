@@ -10,11 +10,12 @@
 import { type arc, query, type Synnax } from "@synnaxlabs/client";
 import { verbs } from "@synnaxlabs/x";
 
+import { describeFailure } from "@/arc/describeFailure";
 import { Flux } from "@/flux";
 import { flux } from "@/flux/aether";
 
-export const RESOURCE_NAME = "directory";
-const PLURAL_RESOURCE_NAME = "directories";
+export const RESOURCE_NAME = "folder";
+const PLURAL_RESOURCE_NAME = "folders";
 
 export type RetrieveRootQuery = Record<string, never>;
 
@@ -23,7 +24,7 @@ export const { use: useRootKey } = Flux.createRetrieve<
   RetrieveRootQuery,
   arc.directory.Key
 >({
-  name: "root directory",
+  name: "root folder",
   retrieve: async ({ client }) => (await client.arcs.directories.retrieveRoot()).key,
 });
 
@@ -55,7 +56,7 @@ export const { useResult: useResultAncestors } = Flux.createRetrieve<
   RetrieveAncestorsQuery,
   arc.directory.Directory[]
 >({
-  name: "directory ancestors",
+  name: "folder ancestors",
   retrieve: async ({ client, query: { keys } }) => {
     const [directories, ancestors] = await Promise.all([
       client.arcs.directories.retrieve(keys),
@@ -76,7 +77,7 @@ export const { useUpdate: useCreate } = Flux.createUpdate<CreateParams>({
   name: RESOURCE_NAME,
   verbs: verbs.CREATE,
   update: async ({ data, client }) => {
-    const res = await client.arcs.directories.create(data);
+    const res = await describeFailure(() => client.arcs.directories.create(data));
     return { ...res, parent: data.parent };
   },
 });
@@ -87,7 +88,7 @@ export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({
   name: RESOURCE_NAME,
   verbs: verbs.RENAME,
   update: async ({ client, data }) => {
-    await client.arcs.directories.rename(data.key, data.name);
+    await describeFailure(() => client.arcs.directories.rename(data.key, data.name));
     return data;
   },
 });
@@ -98,7 +99,7 @@ export const { useUpdate: useDelete } = Flux.createUpdate<
   name: RESOURCE_NAME,
   verbs: verbs.DELETE,
   update: async ({ client, data }) => {
-    await client.arcs.directories.delete(data);
+    await describeFailure(() => client.arcs.directories.delete(data));
     return data;
   },
 });

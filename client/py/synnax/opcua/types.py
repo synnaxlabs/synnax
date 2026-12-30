@@ -8,11 +8,10 @@
 #  included in the file licenses/APL.txt.
 
 from collections.abc import Sequence
-from typing import Literal, override
+from typing import Literal
 
-from freighter import UnaryClient
 from synnax import task
-from synnax.opcua import bindings, server
+from synnax.opcua import server
 from synnax.opcua.types_gen import (
     ReadChannel,
     ReadConfig,
@@ -75,7 +74,7 @@ class ReadTask(
         *,
         device: server.Key | None = None,
         name: str = "",
-        sample_rate: CrudeRate = ReadConfig.model_fields["sample_rate"].default,
+        sample_rate: CrudeRate = 50,
         stream_rate: CrudeRate | None = None,
         data_saving_disabled: bool = False,
         auto_start: bool = False,
@@ -102,11 +101,6 @@ class ReadTask(
             time=time,
         )
         task.assign_keys(self.config.channels)
-
-    @override
-    def write_bindings(self, client: UnaryClient) -> None:
-        if self.config.device is not None:
-            bindings.write(client, self.config.device, reads=self.config.channels)
 
 
 class WriteTask(
@@ -143,11 +137,6 @@ class WriteTask(
             channels=list(channels) if channels is not None else [],
         )
         task.assign_keys(self.config.channels)
-
-    @override
-    def write_bindings(self, client: UnaryClient) -> None:
-        if self.config.device is not None:
-            bindings.write(client, self.config.device, writes=self.config.channels)
 
 
 MAKE = "opc"

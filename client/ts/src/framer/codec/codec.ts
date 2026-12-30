@@ -90,7 +90,8 @@ const CLOCKS_DECLARED = 1 << 3;
 const RESERVED_EXTENSION_FLAGS = 0b1111_0100;
 const TYPE_KIND = 1 << 0;
 const CLOCK_KIND = 1 << 1;
-const RESERVED_KINDS = 0b1111_1100;
+const UNIT_KIND = 1 << 2;
+const RESERVED_KINDS = 0b1111_1000;
 // The next override ordinal that ends the chain.
 const NO_OVERRIDE = 0xffffffff;
 
@@ -110,6 +111,8 @@ interface Agreement {
   dataTypes: DataType[];
   // The agreed clock of each requested key. Zero is no clock.
   clocks: number[];
+  // The agreed unit of each requested key. Zero is no unit.
+  units: number[];
   declared: channel.Key[];
   // The ascending union of the requested and the declared keys.
   all: channel.Key[];
@@ -154,6 +157,7 @@ const newAgreement = (keys: channel.Key[], dataTypes: DataType[]): Agreement => 
   dropped: false,
   dataTypes,
   clocks: new Array<number>(keys.length).fill(0),
+  units: new Array<number>(keys.length).fill(0),
   declared: [],
   all: keys,
 });
@@ -172,6 +176,7 @@ interface Plan {
   codes: number[];
   kinds: number[];
   clocks: number[];
+  units: number[];
   declared: channel.Key[];
   all: channel.Key[];
 }
@@ -200,6 +205,13 @@ class FrameReader {
   uint8(): number {
     this.need(1);
     return this.view.getUint8(this.index++);
+  }
+
+  uint16(): number {
+    this.need(2);
+    const v = this.view.getUint16(this.index, true);
+    this.index += 2;
+    return v;
   }
 
   uint32(): number {
@@ -309,6 +321,7 @@ export class Codec {
       codes: [],
       kinds: [],
       clocks: ag.clocks,
+      units: ag.units,
       declared: ag.declared,
       all: ag.all,
     };
@@ -324,6 +337,7 @@ export class Codec {
       if (index < 0) undeclared = true;
       else if (
         (series.clock ?? 0) !== ag.clocks[index] ||
+        (series.unitKey ?? 0) !== ag.units[index] ||
         needsTypeOverride(ag.dataTypes[index], series.dataType)
       )
         overrides = true;
@@ -331,6 +345,7 @@ export class Codec {
     if (overrides) {
       plan.ext |= OVERRIDES_PRESENT;
       plan.clocks = [...ag.clocks];
+      plan.units = [...ag.units];
       plan.kinds = entries.indices.map((index, i) => {
         if (index < 0) return 0;
         const series = entries.series[i];
@@ -343,6 +358,11 @@ export class Codec {
         if (clock !== plan.clocks[index]) {
           kinds |= CLOCK_KIND;
           plan.clocks[index] = clock;
+        }
+        const unit = series.unitKey ?? 0;
+        if (unit !== plan.units[index]) {
+          kinds |= UNIT_KIND;
+          plan.units[index] = unit;
         }
         return kinds;
       });
@@ -431,6 +451,7 @@ export class Codec {
       byteArraySize += 1 + 4;
       if ((kinds & TYPE_KIND) !== 0) byteArraySize += 1;
       if ((kinds & CLOCK_KIND) !== 0) byteArraySize += 4;
+      if ((kinds & UNIT_KIND) !== 0) byteArraySize += 2;
     });
 
     const buffer = new Uint8Array(byteArraySize);
@@ -484,6 +505,10 @@ export class Codec {
         buffer[offset++] = kinds;
         if ((kinds & TYPE_KIND) !== 0) buffer[offset++] = series.dataType.code;
         if ((kinds & CLOCK_KIND) !== 0) u32(series.clock ?? 0);
+        if ((kinds & UNIT_KIND) !== 0) {
+          view.setUint16(offset, series.unitKey ?? 0, true);
+          offset += 2;
+        }
         u32(nextOverride(i + 1));
       }
       if (!equalLengthsFlag)
@@ -512,7 +537,8 @@ export class Codec {
     }
     const ag = state.enc;
     ag.typesDeclared = true;
-    [ag.clocks, ag.declared, ag.all] = [plan.clocks, plan.declared, plan.all];
+    [ag.clocks, ag.units] = [plan.clocks, plan.units];
+    [ag.declared, ag.all] = [plan.declared, plan.all];
     return buffer;
   }
 
@@ -625,7 +651,7 @@ export class Codec {
       return kinds;
     };
 
-    const agreementOf = (key: channel.Key): [DataType, number] => {
+    const agreementOf = (key: channel.Key): [DataType, number, number] => {
       const i = state.index.get(key);
       if (i == null) {
         if (!ag.declared.includes(key))
@@ -636,25 +662,26 @@ export class Codec {
             `remote sent an override for declared clock ${key}`,
           );
         }
-        return [DataType.TIMESTAMP, key];
+        return [DataType.TIMESTAMP, key, 0];
       }
       let dataType = ag.dataTypes[i];
       if (ordinal === next) {
         const kinds = readKinds();
         if ((kinds & TYPE_KIND) !== 0) dataType = r.dataType();
         if ((kinds & CLOCK_KIND) !== 0) ag.clocks[i] = r.uint32();
+        if ((kinds & UNIT_KIND) !== 0) ag.units[i] = r.uint16();
         next = r.uint32();
         if (next !== NO_OVERRIDE && next <= ordinal)
           throw new ValidationError(
             `remote sent next override ${next}, which is not after series ${ordinal}`,
           );
       }
-      return [dataType, ag.clocks[i]];
+      return [dataType, ag.clocks[i], ag.units[i]];
     };
 
     const returnFrame: Payload = { keys: [], series: [] };
     const decodeSeries = (key: channel.Key): void => {
-      const [dataType, clock] = agreementOf(key);
+      const [dataType, clock, unit] = agreementOf(key);
       ordinal++;
       if (sizeFlag && dataType.isVariable)
         throw new ValidationError(
@@ -672,6 +699,7 @@ export class Codec {
         timeRange,
         alignment,
         clock,
+        unitKey: unit,
       };
       if (!equalTimeRangesFlag)
         series.timeRange = new TimeRange({ start: r.uint64(), end: r.uint64() });

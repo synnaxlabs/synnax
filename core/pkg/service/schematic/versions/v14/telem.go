@@ -149,7 +149,7 @@ func migrateGauge(
 	return GaugeNodeConfig{
 		LabeledConfig:      labeled,
 		NumericTelemConfig: numeric,
-		StalenessTimeout:   v.StalenessTimeout,
+		StalenessTimeout:   vis.MigrateStalenessTimeout(v.StalenessTimeout),
 		StrokeColor:        fixed(v.StrokeColor),
 		Bounds:             spatial.Endpoints(v.Bounds),
 		BarWidth:           v.BarWidth,
@@ -183,7 +183,7 @@ func migrateSettable(
 		CommandChannel:   command,
 		OnClickDelay:     onClickDelay,
 		FillColor:        fixed(fill),
-		StalenessTimeout: stalenessTimeout,
+		StalenessTimeout: vis.MigrateStalenessTimeout(stalenessTimeout),
 		StateChannel:     state,
 	}
 }

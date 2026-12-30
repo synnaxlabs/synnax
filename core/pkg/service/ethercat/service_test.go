@@ -11,6 +11,7 @@ package ethercat_test
 
 import (
 	"encoding/json/v2"
+	"slices"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -33,8 +34,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
+	"github.com/synnaxlabs/x/curve"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/patch"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 	"github.com/synnaxlabs/x/validate"
@@ -98,13 +101,16 @@ func output(name string, index int) map[string]any {
 
 // createLegacySlaves creates, on the embedded rack of cfg, two legacy slave devices
 // for the device cutover to move: "slave" with a unique input and output name, and
-// "el1008" with eight inputs named "Input".
+// "el1008" with eight inputs named "Input", the third in a PDO named "Channel 3".
 func createLegacySlaves(ctx SpecContext, cfg tasktestutil.TasksConfig) {
 	GinkgoHelper()
 	inputs := make([]any, 8)
 	for i := range inputs {
 		inputs[i] = input("Input", 0x6000+i*0x10)
 	}
+	third := input("Input", 0x6020)
+	third["pdo_name"] = "Channel 3"
+	inputs[2] = third
 	legacySlave := func(key string, position int, pdos map[string]any) device.Device {
 		return device.Device{
 			Key:      key,
@@ -146,10 +152,12 @@ var _ = Describe("Service", func() {
 		tasks      *tasktestutil.Tasks
 		db         *gorp.DB
 		statuses   *status.Service
+		scales     *scale.Service
 	)
 	BeforeEach(func(ctx SpecContext) {
 		node := testutil.NewNode(ctx)
 		db = node.DB
+		scales = MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db}))
 		var tasksCfg tasktestutil.TasksConfig
 		devices, tasksCfg = openDeps(ctx, node.DB)
 		createLegacySlaves(ctx, tasksCfg)
@@ -172,7 +180,7 @@ var _ = Describe("Service", func() {
 			Legacy:  devices,
 			Channel: channelSvc,
 			Status:  tasksCfg.Status,
-			Scale:   MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: node.DB})),
+			Scale:   scales,
 		}))
 		tasksCfg.Stores = svc.Stores()
 		tasks = MustOpen(tasktestutil.OpenTasks(ctx, tasksCfg))
@@ -805,6 +813,218 @@ var _ = Describe("Service", func() {
 				{Address: "0x6010:01"},
 			}))
 		})
+
+		identify := func(ctx SpecContext, key, identifier string) {
+			GinkgoHelper()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Slaves.NewWriter(tx).Apply(
+					ctx, device.TypedKey(key), slave.NewSetAction(slave.SetPayload(
+						patch.Set{Path: []string{"identifier"}, Value: identifier},
+					)),
+				)
+			})).To(Succeed())
+		}
+		entryAt := func(key, dev string, index int) map[string]any {
+			return map[string]any{
+				"type": "entry", "key": key, "device": typed(dev),
+				"index": index, "sub_index": 1, "data_type": "int16",
+			}
+		}
+
+		DescribeTable("Should take only a float for a PDO entry that is a float",
+			func(ctx SpecContext, dataType string, decimals bool) {
+				identify(ctx, "slave", "s1")
+				entry := entryAt("a", "slave", 0x6000)
+				entry["data_type"] = dataType
+				key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+					"channels": []any{entry},
+				}))
+				found := MustSucceed(svc.Read.Slots(ctx, db, key))
+				Expect(found).To(HaveLen(1))
+				Expect(found[0].DataType).To(Equal(telem.DataType(dataType)))
+				Expect(slices.Contains(found[0].Accepts, telem.Int16T)).
+					To(Equal(!decimals))
+				Expect(found[0].Converts).To(Equal(!decimals))
+			},
+			Entry("float32", "float32", true),
+			Entry("float64", "float64", true),
+			Entry("int16", "int16", false),
+		)
+
+		It("Should return the slots of a read task", func(ctx SpecContext) {
+			identify(ctx, "slave", "s1")
+			identify(ctx, "el1008", "di")
+			raw := entryAt("a", "slave", 0x6000)
+			raw["raw"] = map[string]any{"channel": channels[0]}
+			calibrated := entryAt("c", "slave", 0x6000)
+			calibrated["calibrated"] = true
+			off := entryAt("e", "slave", 0x6000)
+			off["disabled"], off["channel"] = true, channels[1]
+			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+				"channels": []any{
+					raw, entryAt("b", "el1008", 0x6010), calibrated,
+					entryAt("d", "slave", 0x6050), off, entryAt("f", "el1008", 0x6020),
+				},
+			}))
+			found := MustSucceed(svc.Read.Slots(ctx, db, key))
+			Expect(found).To(HaveLen(7))
+			Expect(found[0]).To(Equal(config.Slot{
+				Name:         "s1_Value",
+				Entry:        "0x6000:01 of slave",
+				DataType:     telem.Int16T,
+				Accepts:      config.AnalogTypes(),
+				Converts:     true,
+				Path:         []string{"channels", "a", "channel"},
+				Position:     []string{"channels", "0", "channel"},
+				NamePosition: []string{"channels", "0", "name"},
+				Exclusive:    true,
+			}))
+			Expect(found[1]).To(Equal(config.Slot{
+				Entry:     "the raw reading of 0x6000:01 of slave",
+				Path:      []string{"channels", "a", "raw", "channel"},
+				Position:  []string{"channels", "0", "raw", "channel"},
+				Channel:   channels[0],
+				Exclusive: true,
+				RawOf:     true,
+			}))
+			Expect(found[2].Name).To(Equal("di_Input_6010_01"))
+			Expect(found[3].DataType).To(Equal(telem.Float64T))
+			Expect(found[3].Accepts).To(ConsistOf(telem.Float32T, telem.Float64T))
+			Expect(found[3].Converts).To(BeFalse())
+			Expect(found[4].Name).To(Equal("s1_6050_01"))
+			Expect(found[5].Disabled).To(BeTrue())
+			Expect(found[5].Channel).To(Equal(channels[1]))
+			Expect(found[6].Name).To(Equal("di_Channel_3_Input"))
+		})
+
+		It("Should take only a float for a calibrated input that has a scale", func(
+			ctx SpecContext,
+		) {
+			identify(ctx, "slave", "s1")
+			stored := []scale.Scale{{
+				Name:  "line",
+				Curve: curve.Curve{Variant: curve.LinearCurve{Slope: 2}},
+			}}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return scales.NewWriter(tx).CreateMany(ctx, stored)
+			})).To(Succeed())
+			ch := entryAt("a", "slave", 0x6000)
+			ch["calibrated"], ch["scale"] = true, stored[0].Key
+			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+				"channels": []any{ch},
+			}))
+			found := MustSucceed(svc.Read.Slots(ctx, db, key))
+			Expect(found).To(HaveLen(1))
+			Expect(found[0].Name).To(Equal("s1_Value_scaled"))
+			Expect(found[0].DataType).To(Equal(telem.Float64T))
+			Expect(found[0].Accepts).To(Equal(config.FloatTypes()))
+			Expect(found[0].Converts).To(BeFalse())
+		})
+
+		It("Should return the slots of a write task", func(ctx SpecContext) {
+			identify(ctx, "slave", "s1")
+			key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+				"channels": []any{entryAt("a", "slave", 0x7000)},
+			}))
+			slot := func(field, name string) config.Slot {
+				return config.Slot{
+					Name:         name,
+					Entry:        "0x7000:01 of slave",
+					DataType:     telem.Int16T,
+					Accepts:      config.AnalogTypes(),
+					Converts:     true,
+					Misfit:       config.MisfitKeep,
+					Path:         []string{"channels", "a", field},
+					Position:     []string{"channels", "0", field},
+					NamePosition: []string{"channels", "0", field + "_name"},
+				}
+			}
+			Expect(svc.Write.Slots(ctx, db, key)).To(Equal([]config.Slot{
+				slot("cmd_channel", "s1_Output_cmd"),
+				slot("state_channel", "s1_Output_state"),
+			}))
+		})
+
+		It("Should accept a boolean channel only for an output of a few bits", func(
+			ctx SpecContext,
+		) {
+			entryOf := func(dt string) map[string]any {
+				ch := entryAt("a", "slave", 0x7000)
+				ch["data_type"] = dt
+				return ch
+			}
+			accepts := func(store config.Store, dt string) []telem.DataType {
+				GinkgoHelper()
+				key := MustSucceed(tasks.Create(ctx, store, msgpack.EncodedJSON{
+					"channels": []any{entryOf(dt)},
+				}))
+				return MustSucceed(store.Slots(ctx, db, key))[0].Accepts
+			}
+			Expect(accepts(svc.Write, "uint8")).To(Equal(config.SwitchTypes()))
+			Expect(accepts(svc.Write, "uint16")).To(Equal(config.AnalogTypes()))
+			Expect(accepts(svc.Read, "uint8")).To(Equal(config.DigitalTypes()))
+		})
+
+		DescribeTable(
+			"Should keep the names of the other entries when one is not ready",
+			func(ctx SpecContext, ch map[string]any, message string) {
+				identify(ctx, "slave", "s1")
+				ch["key"] = "a"
+				off := entryAt("b", "slave", 0x6000)
+				off["disabled"] = true
+				key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+					"channels": []any{ch, off, entryAt("c", "slave", 0x6000)},
+				}))
+				found := MustSucceed(svc.Read.Slots(ctx, db, key))
+				Expect(found).To(HaveLen(3))
+				Expect(found[0].Name).To(BeEmpty())
+				Expect(found[0].NotReady).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(message)),
+				))
+				Expect(found[1].Name).ToNot(BeEmpty())
+				Expect(found[2].Name).To(Equal(found[1].Name))
+				Expect(found[2].NotReady).ToNot(HaveOccurred())
+			},
+			Entry("no slave", map[string]any{"type": "entry"},
+				"channels.0.device: choose a slave"),
+			Entry("no entry", map[string]any{
+				"type": "entry", "device": typed("slave"),
+			}, "channels.0.index: choose a PDO entry"),
+		)
+
+		It(
+			"Should give a name on a slave with no identifier only when one is typed",
+			func(
+				ctx SpecContext,
+			) {
+				entryNamed := func(key, name string) map[string]any {
+					return map[string]any{
+						"type":      "entry",
+						"key":       key,
+						"name":      name,
+						"device":    typed("slave"),
+						"index":     0x6000,
+						"sub_index": 1,
+						"data_type": "int16",
+					}
+				}
+				key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+					"channels": []any{entryNamed("a", "speed"), entryNamed("b", "")},
+				}))
+				found := MustSucceed(svc.Read.Slots(ctx, db, key))
+				Expect(found).To(HaveLen(2))
+				Expect(found[0].Name).To(Equal("speed"))
+				Expect(found[0].Unnamed).ToNot(HaveOccurred())
+				Expect(found[1].Name).To(BeEmpty())
+				Expect(found[1].Unnamed).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(
+						"channels.1.device: configure slave \"slave\" first",
+					)),
+				))
+			},
+		)
 
 		It("Should return the entry that a write task drives for the command channel "+
 			"and the state channel", func(ctx SpecContext) {

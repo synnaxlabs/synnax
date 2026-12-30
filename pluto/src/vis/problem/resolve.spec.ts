@@ -161,6 +161,46 @@ describe("Problem.resolve", () => {
     expect(causes.map(({ message }) => message)).toEqual(["Deleted channel"]);
   });
 
+  describe("no channel", () => {
+    it("should put the parts that need a channel in one cause", () => {
+      const causes = resolve({
+        a: report({ name: "Abort", unset: true }),
+        b: report({ name: "PIC-602", unset: true }),
+        c: report({ unset: false }),
+      });
+      expect(causes).toHaveLength(1);
+      expect(causes[0]).toMatchObject({ kind: "unset", message: "No channel set" });
+      expect(causes[0].parts.map(({ name }) => name)).toEqual(["Abort", "PIC-602"]);
+      expect(causes[0].opens).toBeUndefined();
+    });
+
+    it("should not blame the Core while it is away", () => {
+      const { variant, message, description } = connection.DEFAULT_STATUS;
+      const causes = resolve(
+        { a: report({ stale: [1] }), b: report({ unset: true }) },
+        { connection: { variant, message, description } },
+      );
+      expect(causes.map(({ message, parts }) => [message, parts[0].key])).toEqual([
+        ["Disconnected", "a"],
+        ["No channel set", "b"],
+      ]);
+    });
+
+    it("should come after lost data, however many parts it has", () => {
+      const causes = resolve({
+        a: report({ unset: true }),
+        b: report({ unset: true }),
+        c: report({ stale: [1] }),
+        d: report({ deleted: true }),
+      });
+      expect(causes.map(({ message }) => message)).toEqual([
+        "Deleted channel",
+        "No new data",
+        "No channel set",
+      ]);
+    });
+  });
+
   it("should tell a live value with no state from a channel with no data", () => {
     const causes = resolve({
       a: report({ unmatched: [1] }),

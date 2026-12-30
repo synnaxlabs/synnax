@@ -9,7 +9,6 @@
 
 import { enumeration } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import type { ReactElement } from "react";
 
@@ -56,7 +55,6 @@ export const Picker = ({
   };
   const footer = (
     <>
-      <Menu.Divider />
       {canCreate && (
         <Select.CreateItem<enumeration.Key, enumeration.Enumeration>
           resourceName="enumeration"

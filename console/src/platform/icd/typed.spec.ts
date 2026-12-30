@@ -15,7 +15,7 @@ import { ICD } from "@/platform/icd";
 
 const UNSAFE_INTEGER_ERROR =
   "Integers must be from -9007199254740991 to 9007199254740991. Set a larger one " +
-  "in the ICD editor";
+  "in the ICD editor.";
 
 /** @returns the payload that text parses to, failing the spec when it is refused. */
 const parsed = (format: payload.Format, text: string): icd.Payload => {

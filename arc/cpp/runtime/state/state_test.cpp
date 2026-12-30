@@ -993,8 +993,8 @@ TEST(RefInputTest, ReturnsTheSourceSeriesForAnEdgeFedReferenceInput) {
     EXPECT_EQ(reader.ref_input(0)->at<uint32_t>(0), 7u);
 }
 
-/// @brief ref_sourced should report an unedged reference input as unsourced.
-TEST(RefInputTest, ReportsAnUnedgedReferenceInputAsUnsourced) {
+/// @brief it should report a reference input with no edge as having no source.
+TEST(RefInputTest, ReportsAReferenceInputWithNoEdgeAsHavingNoSource) {
     ir::IR prog;
     prog.nodes.push_back(
         make_node("reader", "reader", {chan_param("channel", types::Kind::F32)})
@@ -1329,8 +1329,9 @@ TEST(EmitTest, ReachesAReaderWhenTheNewBatchStampsEarlier) {
     EXPECT_EQ(dst.input(0)->at<int32_t>(0), 2);
 }
 
-/// @brief last_changed should return the most recently changed input and consume it.
-TEST(LastChangedTest, ReturnsTheMostRecentlyChangedInputAndConsumesIt) {
+/// @brief last_changed should return the most recently changed input and consume every
+/// input.
+TEST(LastChangedTest, ReturnsTheMostRecentlyChangedInputAndConsumesAll) {
     const auto s = new_pair_state();
     const auto a = ASSERT_NIL_P(s->node("a"));
     const auto b = ASSERT_NIL_P(s->node("b"));
@@ -1340,9 +1341,6 @@ TEST(LastChangedTest, ReturnsTheMostRecentlyChangedInputAndConsumesIt) {
     const auto [newest, newest_ok] = target.last_changed();
     ASSERT_TRUE(newest_ok);
     EXPECT_EQ(newest->at<int32_t>(0), 2);
-    const auto [older, older_ok] = target.last_changed();
-    ASSERT_TRUE(older_ok);
-    EXPECT_EQ(older->at<int32_t>(0), 1);
     EXPECT_FALSE(target.last_changed().second);
 }
 
@@ -1729,8 +1727,8 @@ TEST(GatingTest, GatesAValueFedNodeOnAnEdgeIntoAnUndeclaredParam) {
     ASSERT_FALSE(target.refresh_inputs());
 }
 
-/// @brief absorb_inputs should skip reference and unsourced inputs when absorbing.
-TEST(GatingTest, SkipsReferenceAndUnsourcedInputsWhenAbsorbing) {
+/// @brief it should skip reference inputs and inputs with no source when absorbing.
+TEST(GatingTest, SkipsReferenceInputsAndInputsWithNoSourceWhenAbsorbing) {
     ir::IR prog;
     prog.nodes.push_back(make_node(
         "bind",

@@ -157,7 +157,7 @@ const toLimits = (field: Field, value: number): { value: number; note?: Note } =
   const suffix = unit === "" ? "" : ` ${unit}`;
   const from = `${valueText(field, value)}${suffix}`;
   const to = `${valueText(field, moved)}${suffix}`;
-  const message = `${field.name} changed from ${from} to ${to}.`;
+  const message = `${field.name} changed from ${from} to ${to}`;
   return {
     value: moved,
     note: { index: field.index, subIndex: field.subIndex, message },
@@ -206,9 +206,9 @@ export const set = (
 const rangeMessage = ({ name, unit, min, max }: Field): string => {
   const suffix = unit === "" ? "" : ` ${unit}`;
   if (min != null && max != null)
-    return `${name} must be from ${min} to ${max}${suffix}.`;
-  if (min != null) return `${name} must be at least ${min}${suffix}.`;
-  return `${name} must be at most ${max}${suffix}.`;
+    return `${name} must be from ${min} to ${max}${suffix}`;
+  if (min != null) return `${name} must be at least ${min}${suffix}`;
+  return `${name} must be at most ${max}${suffix}`;
 };
 
 /** @returns the problems with the values of the shown fields. */
