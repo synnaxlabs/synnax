@@ -109,8 +109,9 @@ export interface ChannelSlotsProviderProps extends PropsWithChildren {
 
 /**
  * Reads the channel slots of the task of a form from the Core: as the form opens, after
- * each stored edit, and after a change to a channel, which can take or free a name. The
- * last answer shows until the next one.
+ * each stored edit, and after a change to a channel, which can take or free a name, or
+ * to a record that the config names, such as a device. The last answer shows until the
+ * next one.
  */
 export const ChannelSlotsProvider = ({
   taskKey,
@@ -137,14 +138,17 @@ export const ChannelSlotsProvider = ({
     if (opened.current === client) refresh(signal);
     else read(signal);
     opened.current = client;
-    const unsubscribe = client.channels.store.subscribe((event) => {
-      if (event.variant === "delete" || event.origin !== "fetch") refresh(signal);
-    });
+    const stops = [
+      client.channels.store.subscribe((event) => {
+        if (event.variant === "delete" || event.origin !== "fetch") refresh(signal);
+      }),
+      client.tasks.onConfigRecordChange(taskKey, () => refresh(signal)),
+    ];
     return () => {
       controller.abort();
-      unsubscribe();
+      stops.forEach((stop) => stop());
     };
-  }, [client, refresh, configHash, folder]);
+  }, [client, taskKey, refresh, configHash, folder]);
   return <HeldContext value={held}>{children}</HeldContext>;
 };
 

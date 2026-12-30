@@ -2315,6 +2315,23 @@ describe("MQTT read form", () => {
     expect(screen.queryByDisplayValue("/temperature")).toBeNull();
   });
 
+  it("should name a new channel after a field that another client renames", async () => {
+    const temperature = createField("temperature", "float");
+    const { draft } = await renderRead({
+      fields: [temperature],
+      as: createTestClient(),
+    });
+    await selectField("temperature");
+    await screen.findByPlaceholderText(/_temperature$/);
+    const { icd: icdKey, messages } = plainOf((await retrieveEntries(draft.key))[0]);
+    const path = ["messages", messages[0].message, "payload", "fields"];
+    await client.icds.dispatch(
+      icdKey,
+      icd.set({ path: [...path, temperature.key, "name"], value: "heat" }),
+    );
+    expect(await screen.findByPlaceholderText(/_heat$/)).toBeTruthy();
+  });
+
   it("should add a field to the message of a topic, read it, and select it", async () => {
     const temperature = createField("temperature", "float");
     const { draft } = await renderRead({ fields: [temperature] });

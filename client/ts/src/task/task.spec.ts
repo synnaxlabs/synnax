@@ -696,6 +696,26 @@ describe("Task", async () => {
         expect(await client.tasks.retrieveChannelSlots(key)).toEqual([]);
       });
 
+      it("should tell of a change to a record that the config names", async () => {
+        const [dev, other] = [await createDevice(), await createDevice()];
+        const { key } = await testRack.createTask({
+          name: `task-slots-device ${id.create()}`,
+          type: "labjack_read",
+          config: { device: dev.key, channels: [analog("a", "AIN0")] },
+        });
+        const handler = vi.fn();
+        onTestFinished(client.tasks.onConfigRecordChange(key, handler));
+        const rename = async (device: string) =>
+          await client.labjack.devices.dispatch(
+            device,
+            labjack.device.set({ path: ["identifier"], value: id.create() }),
+          );
+        await rename(other.key);
+        expect(handler).not.toHaveBeenCalled();
+        await rename(dev.key);
+        expect(handler).toHaveBeenCalled();
+      });
+
       describe("the last answer", () => {
         const PATH = "config.channels.a.channel";
         const TRANSPORT = "transport";

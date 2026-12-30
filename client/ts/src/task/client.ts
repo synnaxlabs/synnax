@@ -512,6 +512,16 @@ export interface ClientConfig {
   onConfigChange?: (tasks: ReadonlySet<Key>) => void;
 }
 
+/**
+ * @returns each text in the config, which holds the keys of the records that it names.
+ * A number key is unique only within its type, so it is left out.
+ */
+const textsIn = (config: unknown): string[] => {
+  if (typeof config === "string") return [config];
+  if (typeof config !== "object" || config === null) return [];
+  return Object.values(config).flatMap(textsIn);
+};
+
 interface Parsed {
   schema: z.ZodType;
   tasks: WeakMap<Task, Task | undefined>;
@@ -519,10 +529,9 @@ interface Parsed {
 }
 
 /**
- * Creates, reads, deletes, and commands tasks on a Core. Reach it through
- * `client.tasks`. Reads are served from a cache a change stream keeps current.
+ * The last answer of the Core about the channel slots of a task.
+ * @internal
  */
-/** The last answer of the Core about the channel slots of a task. */
 export interface ChannelSlots {
   key: Key;
   /** The number of the read that gave the answer. A read that starts later is higher. */
@@ -533,6 +542,10 @@ export interface ChannelSlots {
   slots: Record<string, ChannelSlot>;
 }
 
+/**
+ * Creates, reads, deletes, and commands tasks on a Core. Reach it through
+ * `client.tasks`. Reads are served from a cache a change stream keeps current.
+ */
 export class Client extends query.Retriever<
   typeof retrieveMultiParamsZ,
   Key,
@@ -546,6 +559,7 @@ export class Client extends query.Retriever<
   /**
    * The last answer of {@link retrieveChannelSlots} for each task. An edit of the task
    * keeps it until the next answer, and a delete drops it.
+   * @internal
    */
   readonly channelSlots: query.Table<Key, ChannelSlots>;
   private slotReads = 0;
@@ -841,6 +855,20 @@ export class Client extends query.Retriever<
         slots: Object.fromEntries(slots.map((s) => [s.path.join(deep.SEPARATOR), s])),
       });
     return slots;
+  }
+
+  /**
+   * Calls the handler when a record changes that the config of the task names now, such
+   * as a device or an ICD. The names and the data types of {@link retrieveChannelSlots}
+   * can come from such a record.
+   * @returns a destructor that unsubscribes.
+   * @internal
+   */
+  onConfigRecordChange(key: Key, handler: () => void): destructor.Destructor {
+    const named = new Set<record.Key>(textsIn(this.store.get(key)?.config));
+    return this.cfg.cache.onRecordChange((changed) => {
+      if (named.has(changed)) handler();
+    });
   }
 
   /**

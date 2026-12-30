@@ -26,7 +26,13 @@ import { list } from "@/query/list";
 import { isOffline } from "@/query/offline";
 import { space } from "@/query/space";
 import { createStreamer, type Listener, type Streamer } from "@/query/streamer";
-import { type Keyed, type ListenerSpec, Table, type TableParams } from "@/query/table";
+import {
+  isChange,
+  type Keyed,
+  type ListenerSpec,
+  Table,
+  type TableParams,
+} from "@/query/table";
 import type { Data, Params } from "@/query/types";
 
 export interface CacheParams {
@@ -134,6 +140,7 @@ export class Cache {
   private readonly epochObserver = new observe.Observer<number>();
   private readonly downObserver = new observe.Observer<void>();
   private readonly missedObserver = new observe.Observer<void>();
+  private readonly recordObserver = new observe.Observer<record.Key>();
   private readonly params: CacheParams;
   private streamer: Streamer | null = null;
   private epochCount = 0;
@@ -222,14 +229,17 @@ export class Cache {
     return table;
   }
 
-  /** Trims the cache after each write that grows the table past the cap. */
+  /** Trims the cache after a write that grows the table past the cap, and tells the
+   *  subscribers of {@link onRecordChange}. */
   private register<Key extends record.Key, Value extends state.State>(
     table: Table<Key, Value>,
   ): void {
     const cap = this.params.recordCap ?? DEFAULT_RECORD_CAP;
     this.detachers.push(
-      table.subscribeBatch(() => {
+      table.subscribeBatch((events) => {
         if (table.size > cap) this.scheduleTrim();
+        for (const event of events)
+          if (isChange(event)) this.recordObserver.notify(event.key);
       }),
     );
   }
@@ -412,6 +422,14 @@ export class Cache {
   /** Subscribes to epoch changes. Returns a destructor that unsubscribes. */
   onEpoch(callback: (epoch: number) => void): destructor.Destructor {
     return this.epochObserver.onChange(callback);
+  }
+
+  /**
+   * Subscribes to the key of each record that changes in any table that
+   * {@link createTable} made. Returns a destructor that unsubscribes.
+   */
+  onRecordChange(callback: (key: record.Key) => void): destructor.Destructor {
+    return this.recordObserver.onChange(callback);
   }
 
   /**
