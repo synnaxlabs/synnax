@@ -176,6 +176,62 @@ var _ = Describe("Disk statuses", func() {
 		Eventually(shown).WithArguments(ctx).Should(beFull(since))
 	})
 
+	It("Should keep the start of a low disk when it has fewer days left", func(
+		ctx SpecContext,
+	) {
+		const key = "storage_fault/disk_low"
+		reporter.Bind(store.db, store.statuses)
+		reporter.Handle(storage.DiskLowError{Days: 5})
+		Eventually(shown).WithArguments(ctx).Should(HaveKey(key))
+		began := shown(ctx)[key].Time
+		reporter.Handle(storage.DiskLowError{Days: 4})
+		Eventually(shown).WithArguments(ctx).Should(HaveKeyWithValue(key, SatisfyAll(
+			HaveField("Description", ContainSubstring("about 4 days")),
+			HaveField("Time", began),
+		)))
+	})
+
+	It("Should keep the start of a condition that lasts through a restart", func(
+		ctx SpecContext,
+	) {
+		const key = "storage_fault/clean"
+		reporter.Bind(store.db, store.statuses)
+		reporter.Handle(errors.Wrap(cesium.ErrCleanFailed, "first"))
+		Eventually(shown).WithArguments(ctx).Should(HaveKey(key))
+		began := shown(ctx)[key].Time
+		stop()
+		start()
+		reporter.Handle(errors.Wrap(cesium.ErrCleanFailed, "second"))
+		reporter.Bind(store.db, store.statuses)
+		Eventually(shown).WithArguments(ctx).Should(HaveKeyWithValue(key, SatisfyAll(
+			HaveField("Description", ContainSubstring("Second")),
+			HaveField("Time", began),
+		)))
+	})
+
+	It("Should keep the start of a condition when a new one comes with it", func(
+		ctx SpecContext,
+	) {
+		reporter.Bind(store.db, store.statuses)
+		reporter.Handle(errors.Wrap(cesium.ErrCleanFailed, "first"))
+		Eventually(shown).WithArguments(ctx).Should(HaveKey("storage_fault/clean"))
+		began := shown(ctx)["storage_fault/clean"].Time
+		stop()
+		start()
+		reporter.Handle(errors.Wrap(cesium.ErrCleanFailed, "second"))
+		reporter.Handle(errors.Wrap(cesium.ErrRemoveFailed, "second"))
+		reporter.Bind(store.db, store.statuses)
+		Eventually(shown).WithArguments(ctx).Should(SatisfyAll(
+			HaveKeyWithValue("storage_fault/clean", SatisfyAll(
+				HaveField("Description", ContainSubstring("Second")),
+				HaveField("Time", began),
+			)),
+			HaveKeyWithValue("storage_fault/remove",
+				HaveField("Time", BeNumerically(">", began)),
+			),
+		))
+	})
+
 	It("Should name the days of a stretch of more than one day", func(ctx SpecContext) {
 		since = telem.Now() - telem.TimeStamp(50*telem.Hour)
 		reporter.Bind(store.db, store.statuses)

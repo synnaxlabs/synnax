@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
@@ -250,6 +251,9 @@ func (r *Reporter) Run(ctx context.Context) error {
 					return err
 				}
 			}
+			if err := keepStarts(ctx, tx, pending); err != nil {
+				return err
+			}
 			return raise(ctx, w, pending, shown)
 		}); err != nil {
 			r.cfg.L.Error(
@@ -262,6 +266,36 @@ func (r *Reporter) Run(ctx context.Context) error {
 		}
 		cleared = true
 	}
+}
+
+// keepStarts gives each condition in pending that shows already the time of its stored
+// status, so the time says since when the condition holds. Storage reports a condition
+// again at each open, and a low disk each time that it has fewer days left.
+// trackDiskFull keeps the start of a full disk, which can also move back.
+func keepStarts(
+	ctx context.Context,
+	tx gorp.Tx,
+	pending map[string]status.Status[any],
+) error {
+	keys := lo.Filter(lo.Keys(pending), func(key string, _ int) bool {
+		return isCondition(key) && key != diskFullKey
+	})
+	if len(keys) == 0 {
+		return nil
+	}
+	var shown []status.Status[any]
+	if err := gorp.BindValues(gorp.NewRetrieve[status.Key, *status.Status[any]](), &shown).
+		Where(gorp.MatchKeys[status.Key, *status.Status[any]](keys...)).
+		SkipMissingKeys().
+		Exec(ctx, tx); err != nil {
+		return err
+	}
+	for _, was := range shown {
+		st := pending[was.Key]
+		st.Time = was.Time
+		pending[was.Key] = st
+	}
+	return nil
 }
 
 // raise writes the statuses in pending through w. When fullShown is true, a status of
