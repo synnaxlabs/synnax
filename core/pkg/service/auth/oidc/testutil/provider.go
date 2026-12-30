@@ -193,7 +193,7 @@ func (p *Provider) sign(g Grant) string {
 			claims[k] = v
 		}
 	}
-	return p.sign(claims)
+	return p.signClaims(claims)
 }
 
 // LogoutEvent is the event that each logout token names.
@@ -219,11 +219,11 @@ func (p *Provider) LogoutToken(subject string, changes map[string]any) string {
 			claims[k] = v
 		}
 	}
-	return p.sign(claims)
+	return p.signClaims(claims)
 }
 
-// sign returns a JWT with the claims, signed with the key of the provider.
-func (p *Provider) sign(claims map[string]any) string {
+// signClaims returns a JWT with the claims, signed with the key of the provider.
+func (p *Provider) signClaims(claims map[string]any) string {
 	signer := lo.Must(jose.NewSigner(
 		jose.SigningKey{Algorithm: jose.RS256, Key: p.key},
 		(&jose.SignerOptions{}).WithType("JWT").WithHeader("kid", "key"),
