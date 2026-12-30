@@ -38,9 +38,8 @@ func MigrateTask(ctx context.Context, old v4.Task) (Task, error) {
 var Migration = migrate.NewEntry("v63_task_optional_rack", MigrateTask)
 
 // NewNameMigration returns the migration that corrects the name of each stored task
-// that
-// breaks the rule of resource.Name. It gives the corrected name to the status that the
-// task owns in statuses.
+// that breaks the rule of resource.Name. It gives the corrected name to the status that
+// the task owns in statuses.
 func NewNameMigration(statuses *status.Service) gorp.Migration {
 	return resource.NewNameMigration[Key](
 		"Task",

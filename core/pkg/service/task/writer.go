@@ -61,8 +61,7 @@ func (w Writer) WithRenameIfTaken(rename bool) Writer {
 
 // check returns a validation error when t is not valid. The schema cannot give the name
 // the type resource.Name, because Oracle allows no pattern on a generic struct, so
-// check
-// applies the rule of that type.
+// check applies the rule of that type.
 func check(t Task) error {
 	if err := t.Validate(); err != nil {
 		return err

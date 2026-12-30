@@ -132,8 +132,8 @@ func migrateConfigsToRecords(
 	return ontology.DeleteResources(ctx, tx, removed...)
 }
 
-// migrateTask writes the config of t to the record of its store and returns t with
-// a clean name and the hash of the config in place of the config. ok is false when
+// migrateTask writes the config of t to the record of its store and returns t with a
+// clean name and the hash of the config in place of the config. ok is false when
 // migrateTask retires or quarantines t instead.
 func migrateTask(
 	ctx context.Context,
