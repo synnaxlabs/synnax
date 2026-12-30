@@ -591,7 +591,7 @@ describe("Panel.Mosaic", () => {
       const utils = await renderMosaic({
         panelKey: p.key,
         selected: [a2.key, b1.key],
-        flashing: a2.key,
+        flashing: { tabKey: a2.key, count: 1 },
       });
       await waitFor(() => expect(utils.getByText(contentText(a2))).toBeTruthy());
       const tab = tabEl(utils, a2.key);
@@ -619,7 +619,7 @@ describe("Panel.Mosaic", () => {
         panelKey: p.key,
         selected: [tab.key],
         overlaid: tab.key,
-        flashing: tab.key,
+        flashing: { tabKey: tab.key, count: 1 },
       });
       await waitFor(() => expect(utils.getByText(contentText(tab))).toBeTruthy());
       const [onTab, onLeaf] = flashes(utils.container);
@@ -627,6 +627,46 @@ describe("Panel.Mosaic", () => {
       const frame = utils.container.querySelector(".pluto-panel-mosaic__overlaid-leaf");
       assert(frame != null, "frame not found");
       expectCovers(onLeaf, frame);
+    });
+
+    // Renders a mosaic whose flash the spec sets after the mount.
+    const renderFlashing = async (props: Parameters<typeof renderMosaic>[0]) => {
+      let set!: (flashing: Panel.MosaicFlash) => void;
+      const FlashingMosaic = (rest: Panel.MosaicProps): ReactElement => {
+        const [flashing, setFlashing] = useState<Panel.MosaicFlash>();
+        set = setFlashing;
+        return <Panel.Mosaic {...rest} flashing={flashing} />;
+      };
+      const utils = await renderMosaic({ ...props, Mosaic: FlashingMosaic });
+      const flash = (flashing: Panel.MosaicFlash): Promise<void> =>
+        act(async () => set(flashing));
+      return { utils, flash };
+    };
+
+    it("should start again when the tab flashes before the last flash ended", async () => {
+      const tab = viewTab();
+      const p = await createPanel(tab);
+      await withMotionAsync(async () => {
+        const { utils, flash } = await renderFlashing({
+          panelKey: p.key,
+          selected: [tab.key],
+        });
+        const animations = (): Animation[] =>
+          flashes(utils.container).flatMap((el) => el.getAnimations());
+        await flash({ tabKey: tab.key, count: 1 });
+        const first = animations();
+        expect(first).toHaveLength(2);
+        first.forEach((animation) => {
+          animation.pause();
+          animation.currentTime = 600;
+        });
+        await flash({ tabKey: tab.key, count: 2 });
+        const second = animations();
+        expect(second).toHaveLength(2);
+        second.forEach((animation) =>
+          expect(Number(animation.currentTime)).toBeLessThan(600),
+        );
+      });
     });
 
     it("should fade, then report its end once", async () => {
@@ -637,7 +677,7 @@ describe("Panel.Mosaic", () => {
         const utils = await renderMosaic({
           panelKey: p.key,
           selected: [tab.key],
-          flashing: tab.key,
+          flashing: { tabKey: tab.key, count: 1 },
           onFlashEnd,
         });
         await waitFor(() => expect(onFlashEnd).toHaveBeenCalled(), ROUND_TRIP);
@@ -660,7 +700,7 @@ describe("Panel.Mosaic", () => {
         const utils = await renderMosaic({
           panelKey: p.key,
           selected: [tab.key],
-          flashing: tab.key,
+          flashing: { tabKey: tab.key, count: 1 },
           onFlashEnd,
         });
         const [onTab] = flashes(utils.container);
@@ -676,23 +716,16 @@ describe("Panel.Mosaic", () => {
       const tabs = Array.from({ length: 12 }, viewTab);
       const [first] = tabs;
       const p = await createPanel(...tabs);
-      const props = { selected: [first.key], style: { width: 560, height: 300 } };
-      let flash!: (tabKey: panel.TabKey) => void;
-      const FlashingMosaic = (rest: Panel.MosaicProps): ReactElement => {
-        const [flashing, setFlashing] = useState<panel.TabKey>();
-        flash = setFlashing;
-        return <Panel.Mosaic {...rest} flashing={flashing} />;
-      };
-      const utils = await renderMosaic({
+      const { utils, flash } = await renderFlashing({
         panelKey: p.key,
-        Mosaic: FlashingMosaic,
-        ...props,
+        selected: [first.key],
+        style: { width: 560, height: 300 },
       });
       await waitFor(() => expect(utils.getByText(contentText(first))).toBeTruthy());
       const strip = utils.getByRole("tablist");
       strip.scrollLeft = strip.scrollWidth;
       expect(strip.scrollLeft).toBeGreaterThan(0);
-      await act(async () => flash(first.key));
+      await flash({ tabKey: first.key, count: 1 });
       const { left } = tabEl(utils, first.key).getBoundingClientRect();
       // A scroll position is a whole pixel, and a tab can start between two.
       expect(left).toBeGreaterThan(strip.getBoundingClientRect().left - 1);
@@ -804,7 +837,7 @@ describe("Panel.Mosaic", () => {
       const b2 = resourceTab();
       const p = await splitPanel(a1, a2, b1, b2);
 
-      const make = (selected: string[], flashing?: string): ReactElement => (
+      const make = (selected: string[], flashing?: Panel.MosaicFlash): ReactElement => (
         <Shortcut.Provider bindings={CREATE_TAB_BINDINGS}>
           <Errors.SuspenseBoundary loading={<div>loading</div>}>
             <Panel.Suspended panelKey={p.key}>
@@ -850,7 +883,7 @@ describe("Panel.Mosaic", () => {
       expect(isTabFocused(utils, a2.key)).toBe(false);
 
       await act(async () => {
-        utils.rerender(make([b2.key, a2.key], b2.key));
+        utils.rerender(make([b2.key, a2.key], { tabKey: b2.key, count: 1 }));
       });
       expect(tabRenders).toEqual(baseline);
 

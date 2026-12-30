@@ -42,6 +42,13 @@ import {
 import { Scope, TabScope } from "@/panel/scope";
 import { Synnax } from "@/synnax";
 
+/** A flash of one tab of a {@link Mosaic}. */
+export interface MosaicFlash {
+  tabKey: panel.TabKey;
+  /** A new count starts the flash again, even while the last one still shows. */
+  count: number;
+}
+
 export interface MosaicProps extends Omit<
   Base.FrameProps,
   "onDrop" | "onCreate" | "onResize" | "onSelect" | "children" | "contextMenu"
@@ -64,8 +71,8 @@ export interface MosaicProps extends Omit<
   overlaid?: panel.TabKey;
   /** Called when the user requests to exit the overlaid state. */
   onStopOverlay?: () => void;
-  /** Tab that flashes once, together with the leaf that shows it. */
-  flashing?: panel.TabKey;
+  /** The tab that flashes once, together with the leaf that shows it. */
+  flashing?: MosaicFlash;
   /** Called when the flash ends. */
   onFlashEnd?: () => void;
   /** Called in place of onSelect when a drop opens the tab that already has the
@@ -96,9 +103,10 @@ interface FlashProps {
  */
 const Flash = ({ tabKey, part }: FlashProps): ReactElement | null => {
   const { flashing, onFlashEnd } = useFlash();
-  if (tabKey == null || flashing !== tabKey) return null;
+  if (flashing == null || flashing.tabKey !== tabKey) return null;
   return (
     <span
+      key={flashing.count}
       ref={part === "tab" ? scrollIntoView : undefined}
       className={CSS.cls(
         CSS.BE("panel-mosaic", "flash"),

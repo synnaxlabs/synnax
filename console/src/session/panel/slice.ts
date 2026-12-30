@@ -36,10 +36,11 @@ const windowStateZ = z.object({
    */
   mounted: panel.keyZ.array().default([]),
   /**
-   * The tab that flashes, because an open landed on it and changed nothing else.
-   * Transient: excluded from persistence, and ended by a change of selection.
+   * The tab that flashes, because an open landed on it and changed nothing else. The
+   * count rises when it flashes again before the last flash ended. Transient: excluded
+   * from persistence, and ended by a change of selection.
    */
-  flashing: panel.tabKeyZ.optional(),
+  flashing: z.object({ tabKey: panel.tabKeyZ, count: z.number() }).optional(),
 });
 
 export interface WindowState extends z.output<typeof windowStateZ> {}
@@ -186,7 +187,7 @@ const { actions, reducer } = createSlice({
     ),
     flashTab: withWindowKey<FlashTabPayload, SliceState>(
       (win, { payload: { tabKey } }) => {
-        win.flashing = tabKey;
+        win.flashing = { tabKey, count: (win.flashing?.count ?? 0) + 1 };
       },
     ),
     endFlash: withWindowKey<Window.OptionalKeyParams, SliceState>((win) => {

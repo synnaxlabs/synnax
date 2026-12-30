@@ -407,7 +407,7 @@ describe("Panel.useOpenTab", () => {
         controls: result.current,
         open: { variant: "resource", resource } satisfies panel.NewTab,
         flashing: () =>
-          Session.Panel.selectActiveWindow(store.getState())?.state.flashing,
+          Session.Panel.selectActiveWindow(store.getState())?.state.flashing?.tabKey,
         focus: () =>
           Session.Panel.selectSelectedTabs(store.getState(), existing.key)[0],
       };

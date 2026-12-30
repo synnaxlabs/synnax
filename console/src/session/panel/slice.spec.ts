@@ -49,8 +49,7 @@ const mounted = (state: TestState): panel.Key[] => activeWindow(state).mounted;
 
 const overlaid = (state: TestState): boolean => activeWindow(state).isOverlaid;
 
-const flashing = (state: TestState): panel.TabKey | undefined =>
-  activeWindow(state).flashing;
+const flashing = (state: TestState) => activeWindow(state).flashing;
 
 const PANEL = uuid.create();
 const OTHER_PANEL = uuid.create();
@@ -316,8 +315,14 @@ describe("Panel Slice", () => {
 
     it("should flash the tab in the active window alone", () => {
       const state = run(...FLASHING, Panel.select({ windowKey: "other", key: PANEL }));
-      expect(flashing(state)).toEqual(TAB);
+      expect(flashing(state)?.tabKey).toEqual(TAB);
       expect(state[Panel.SLICE_NAME].windows.other.flashing).toBeUndefined();
+    });
+
+    it("should start a new flash when the tab that flashes flashes again", () => {
+      const again = flashing(run(...FLASHING, Panel.flashTab({ tabKey: TAB })));
+      expect(again?.tabKey).toEqual(TAB);
+      expect(again?.count).not.toEqual(flashing(run(...FLASHING))?.count);
     });
 
     it("should end the flash", () => {
@@ -340,7 +345,7 @@ describe("Panel Slice", () => {
       ["tab", selectTab(TAB)],
       ["panel", Panel.select({ key: PANEL })],
     ])("should keep the flash when the %s in focus is selected again", (_, action) => {
-      expect(flashing(run(...FLASHING, action))).toEqual(TAB);
+      expect(flashing(run(...FLASHING, action))?.tabKey).toEqual(TAB);
     });
   });
 
