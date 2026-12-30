@@ -11,8 +11,6 @@ import { execFileSync } from "node:child_process";
 
 import { type Browser, chromium, type Page, webkit } from "playwright";
 
-export type Engine = "chromium" | "webkit";
-
 /** A page and the CPU time that it has used. */
 export interface Session {
   browser: Browser;
@@ -81,5 +79,8 @@ const openWebKit = async (): Promise<Session> => {
   return { browser, page, cpu };
 };
 
-export const openSession = async (engine: Engine): Promise<Session> =>
-  engine === "chromium" ? await openChromium() : await openWebKit();
+/** Opens a page in each browser engine. */
+export const ENGINES: Record<string, () => Promise<Session>> = {
+  chromium: openChromium,
+  webkit: openWebKit,
+};

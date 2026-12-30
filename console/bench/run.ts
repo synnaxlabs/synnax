@@ -13,18 +13,21 @@ import path from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { parseArgs } from "node:util";
 
+import { buildCommit, buildHead, resolveCommit } from "@synnaxlabs/bench/build";
+import { median } from "@synnaxlabs/bench/stats";
 import { Synnax } from "@synnaxlabs/client";
 import { testCore } from "@synnaxlabs/vite-plugin";
 import type { Page } from "playwright";
 
-import { median } from "../../pluto/bench/stats.ts";
-import { type Engine, openSession, type Session } from "./browser.ts";
-import { buildBase, buildHead } from "./build.ts";
+import { ENGINES, type Session } from "./browser.ts";
 import { forms } from "./forms.ts";
 import type { Action, Scenario } from "./scenario.ts";
 import { serve } from "./serve.ts";
 
 const SCENARIOS: Record<string, Scenario> = { forms };
+
+const CACHE = path.join(import.meta.dirname, ".cache");
+const TARGET = { name: "console" };
 
 const CORE = { ...testCore().synnaxTestCore, insecure: true };
 const LOGIN = { username: "synnax", password: "synnax-test-password" };
@@ -57,14 +60,14 @@ const settle = async (page: Page): Promise<void> => {
 const openArm = async (
   name: string,
   dir: string,
-  engine: Engine,
+  engine: string,
   scenario: Scenario,
   client: Synnax,
 ): Promise<Arm> => {
   // Each arm edits its own data, so no edit reaches the other page.
   const project = await scenario.create(client);
   const server = await serve(dir, CORE);
-  const session = await openSession(engine);
+  const session = await ENGINES[engine]();
   const { page, browser } = session;
   await page.goto(`http://localhost:${(server.address() as AddressInfo).port}/`);
   await page.getByLabel("Username", { exact: true }).fill(LOGIN.username);
@@ -83,20 +86,17 @@ const openArm = async (
 };
 
 const countFrames = async (page: Page): Promise<() => Promise<number>> => {
-  await page.evaluate(() => {
+  const count = await page.evaluateHandle(() => {
     const count = { frames: 0, start: performance.now(), done: false };
-    Object.assign(window, { benchFrames: count });
     const next = (): void => {
       count.frames++;
       if (!count.done) requestAnimationFrame(next);
     };
     requestAnimationFrame(next);
+    return count;
   });
   return async () =>
-    await page.evaluate(() => {
-      const { benchFrames: count } = window as unknown as {
-        benchFrames: { frames: number; start: number; done: boolean };
-      };
+    await count.evaluate((count) => {
       count.done = true;
       return (1000 * count.frames) / (performance.now() - count.start);
     });
@@ -119,7 +119,7 @@ const summarize = (values: number[]): string =>
   `${median(values).toFixed(1)} (${Math.min(...values).toFixed(1)} to ` +
   `${Math.max(...values).toFixed(1)})`;
 
-const report = (engine: Engine, arms: Arm[]): void => {
+const report = (engine: string, arms: Arm[]): void => {
   const lines = arms[0].actions.map(({ name, smooth }) => {
     const of = (arm: Arm, key: keyof Sample): number[] =>
       arm.samples.get(name)?.map((sample) => sample[key]) ?? [];
@@ -138,6 +138,11 @@ const report = (engine: Engine, arms: Arm[]): void => {
   console.table(lines);
 };
 
+const buildBase = (ref: string): string => {
+  const sha = resolveCommit(ref);
+  return buildCommit(TARGET, sha, path.join(CACHE, sha));
+};
+
 const { values } = parseArgs({
   options: {
     base: { type: "string", default: "main" },
@@ -151,12 +156,15 @@ const { values } = parseArgs({
 
 const scenario = SCENARIOS[values.scenario];
 if (scenario == null) throw new Error(`there is no scenario ${values.scenario}`);
+const engines = values.engine.split(",");
+for (const engine of engines)
+  if (!(engine in ENGINES)) throw new Error(`there is no engine ${engine}`);
 const dirs = {
   base: values["base-dir"] ?? buildBase(values.base),
-  head: values["head-dir"] ?? buildHead(),
+  head: values["head-dir"] ?? buildHead(TARGET, path.join(CACHE, "head")),
 };
 const client = new Synnax({ ...CORE, ...LOGIN });
-for (const engine of values.engine.split(",") as Engine[]) {
+for (const engine of engines) {
   const arms: Arm[] = [];
   try {
     for (const [name, dir] of Object.entries(dirs))
