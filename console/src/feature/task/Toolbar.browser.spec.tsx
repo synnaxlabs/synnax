@@ -71,7 +71,6 @@ import { createTestSink } from "@/platform/analytics/testutil";
 import { Device } from "@/platform/device";
 import { Modals } from "@/platform/modals";
 import { findButton } from "@/platform/modals/testutil";
-import { Panel } from "@/platform/panel";
 import {
   awaitCommand,
   awaitTaskResourceTab,
@@ -738,7 +737,9 @@ describe("task/Toolbar", () => {
     await waitFor(() => expect(onStatuses.mock.lastCall?.[0]).toHaveLength(1));
     expect(onStatuses.mock.lastCall?.[0][0]).toMatchObject({
       message: "Failed to open tab",
-      description: Panel.OTHER_PROJECT,
+      description:
+        "What you dropped belongs to another project. Open it from its toolbar to " +
+        "switch to that project.",
     });
     expect(await tabCount(created)).toBe(0);
     expect(Session.Panel.selectSelectedTabs(store.getState())).toEqual([]);

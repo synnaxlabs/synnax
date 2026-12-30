@@ -17,7 +17,6 @@ import { userEvent } from "vitest/browser";
 import { NI } from "@/feature/ni";
 import { ProbeMosaic, probeText } from "@/feature/panel/testutil";
 import { Task } from "@/feature/task";
-import { Panel } from "@/platform/panel";
 import { Tree } from "@/platform/tree";
 import { findTreeRow, renderLiveTree } from "@/platform/tree/testutil";
 import { Session } from "@/session";
@@ -87,7 +86,9 @@ describe("task tree item", () => {
     await waitFor(() => expect(onStatuses.mock.lastCall?.[0]).toHaveLength(1));
     expect(onStatuses.mock.lastCall?.[0][0]).toMatchObject({
       message: "Failed to open tab",
-      description: Panel.OTHER_PROJECT,
+      description:
+        "What you dropped belongs to another project. Open it from its toolbar to " +
+        "switch to that project.",
     });
     expect(Session.Panel.selectSelected(store.getState())).toBeUndefined();
     const open = Session.Project.selectSelected(store.getState());
