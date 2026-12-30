@@ -318,8 +318,8 @@ func (s *Service) check(hash []byte, creds auth.PasswordProof) (verifier, error)
 	h, ok := s.verifierFor(hash)
 	if !ok {
 		s.cfg.L.Warn(
-			"refused a login, because FIPS mode does not accept the hash of the "+
-				"stored password. Set the password of the user again",
+			"FIPS mode does not accept the hash of the stored password, so the user "+
+				"cannot log in. Set the password again",
 			zap.String("username", creds.Username),
 		)
 		return nil, errors.Combine(
