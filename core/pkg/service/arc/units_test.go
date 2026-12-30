@@ -262,8 +262,8 @@ var _ = Describe("Units", func() {
 	})
 
 	Describe("Import", func() {
-		// imported returns the units of an automation that ignores the unit of ch, after
-		// an export, edit of the file, and an import.
+		// imported exports an automation that ignores the unit of ch, edits the file,
+		// imports it, and returns the units of the new automation.
 		imported := func(
 			ctx SpecContext, ch *channel.Channel, edit func(file string) string,
 		) []channel.UnitUse {
