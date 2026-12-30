@@ -317,6 +317,23 @@ var _ = Describe("Engine", func() {
 		write(w, seconds...)
 		Expect(w.Close()).To(Succeed())
 	}
+	// storeLate stores samples of keys with a writer that names its start, so they can
+	// have a time that the clock of their newer samples holds for other channels.
+	storeLate := func(ctx context.Context, keys channel.Keys, ticks ...int64) {
+		GinkgoHelper()
+		w := MustOpen(from.Framer.OpenWriter(
+			context.WithoutCancel(ctx),
+			svcframer.WriterConfig{
+				Start:          at(ticks[0]),
+				Keys:           keys,
+				TimeGroups:     []channel.Keys{keys},
+				ControlSubject: control.Subject{Name: "Import"},
+				Mode:           svcframer.WriterModePersistOnly,
+			},
+		))
+		writeTo(w, keys, ticks...)
+		Expect(w.Close()).To(Succeed())
+	}
 	// arrive waits until to stores exactly values, and the Engine owes nothing.
 	arrive := func(ctx context.Context, values ...int64) {
 		GinkgoHelper()
@@ -786,12 +803,31 @@ var _ = Describe("Engine", func() {
 		Expect(e.State().Positions).To(HaveEach(at(10) + 1))
 	})
 
+	It("Should send late samples of one channel at times that the others hold", func(
+		ctx SpecContext,
+	) {
+		store(ctx, svcframer.WriterModePersistStream, 10, 11, 12, 13, 14)
+		Expect(
+			from.Framer.DeleteTimeRange(ctx, keys[:1], at(12).Range(at(13))),
+		).To(Succeed())
+		start(ctx)
+		Eventually(func(g Gomega) {
+			g.Expect(to.Stored(ctx, copies[0])).To(HaveExactElements(
+				int64(10), int64(11), int64(13), int64(14),
+			))
+			g.Expect(fills.All()).To(BeEmpty())
+		}).WithTimeout(20 * time.Second).Should(Succeed())
+		storeLate(ctx, keys[:1], 12)
+		arrive(ctx, 10, 11, 12, 13, 14)
+	})
+
 	It("Should send samples older than deleted ones that the copies keep", func(
 		ctx SpecContext,
 	) {
 		cfg.KeepsDeleted = true
 		start(ctx)
-		store(ctx, svcframer.WriterModePersistStream, 10, 11, 30, 31)
+		store(ctx, svcframer.WriterModePersistStream, 10, 11)
+		store(ctx, svcframer.WriterModePersistStream, 30, 31)
 		arrive(ctx, 10, 11, 30, 31)
 		Expect(
 			from.Framer.DeleteTimeRange(ctx, keys, at(30).Range(at(40))),
@@ -1433,9 +1469,7 @@ var _ = Describe("Engine", func() {
 						arriveOn(ctx, i, points...)
 					}
 				}
-				w := openOn(ctx, from, keys[:holed], svcframer.WriterModePersistOnly)
-				writeTo(w, keys[:holed], 14)
-				Expect(w.Close()).To(Succeed())
+				storeLate(ctx, keys[:holed], 14)
 				at := slices.IndexFunc(points, func(p point) bool { return p.At > 14 })
 				arriveOn(ctx, 0, slices.Insert(points, at, point{14, 14})...)
 				Expect(attempts.Load()).To(BeEquivalentTo(1))
