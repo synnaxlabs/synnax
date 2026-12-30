@@ -1765,7 +1765,7 @@ var _ = Describe("Layer", func() {
 			Expect(second.Close(ctx)).To(Succeed())
 			third := open("second-password-2")
 			Expect(third.Auth.Authenticate(ctx, token)).Error().
-				To(MatchError(auth.ErrInvalidToken))
+				To(MatchError(auth.ErrPasswordChanged))
 			Expect(third.Close(ctx)).To(Succeed())
 		},
 	)
