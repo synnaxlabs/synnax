@@ -14,14 +14,20 @@ from scripts_common import read_lines, stub_env, write_stubs
 
 SCRIPT = Path(__file__).resolve().parents[1] / "fetch_history.sh"
 
-# Logs each fetch, and fails it while the fails file holds a count above zero. With
-# $COMPLETES set, a failed fetch still leaves a complete repository.
+# Logs each fetch and diff, and fails the command that $FAILING names while the fails
+# file holds a count above zero. With $COMPLETES set, a failed fetch still leaves a
+# complete repository.
 GIT = """#!/usr/bin/env bash
 if [ "$1" = rev-parse ]; then
     if [ -e "$COMPLETE" ]; then echo false; else echo true; fi
     exit
 fi
+if [ "$1" = merge-base ]; then
+    echo "base-of-$2-$3"
+    exit
+fi
 echo "git $*" >> "$LOG"
+if [[ " $* " != *" $FAILING "* ]]; then exit; fi
 fails=$(cat "$FAILS")
 if [ "$fails" -gt 0 ]; then
     echo $((fails - 1)) > "$FAILS"
@@ -50,8 +56,15 @@ FETCH = (
 )
 
 
+DIFF = "git diff base-of-origin/main-HEAD"
+
+
 def fetch(
-    tmp_path: Path, fails: int, completes: bool = False
+    tmp_path: Path,
+    fails: int,
+    *refs: str,
+    completes: bool = False,
+    failing: str = "fetch",
 ) -> tuple[subprocess.CompletedProcess[str], list[str]]:
     stubs = {"git": GIT, "sleep": SLEEP, "timeout": TIMEOUT}
     bin_dir = write_stubs(tmp_path / "bin", stubs)
@@ -59,12 +72,13 @@ def fetch(
     fails_file.write_text(str(fails))
     log = tmp_path / "log"
     result = subprocess.run(
-        [str(SCRIPT)],
+        [str(SCRIPT), *refs],
         cwd=tmp_path,
         env=stub_env(
             bin_dir,
             LOG=str(log),
             FAILS=str(fails_file),
+            FAILING=failing,
             COMPLETE=str(tmp_path / "complete"),
             COMPLETES="1" if completes else "",
         ),
@@ -101,3 +115,19 @@ class TestFetchHistory:
         attempt = [LIMIT, FETCH]
         assert calls == [*attempt, "sleep 15", *attempt, "sleep 30", *attempt]
         assert "::error::git fetch of the history failed 3 times" in result.stdout
+
+    def test_should_read_the_diff_against_a_ref(self, tmp_path: Path) -> None:
+        result, calls = fetch(tmp_path, 0, "origin/main")
+        assert result.returncode == 0
+        assert calls == [LIMIT, FETCH, LIMIT, DIFF]
+
+    def test_should_retry_only_the_diff_when_it_fails(self, tmp_path: Path) -> None:
+        result, calls = fetch(tmp_path, 1, "origin/main", failing="diff")
+        assert result.returncode == 0
+        assert calls == [LIMIT, FETCH, LIMIT, DIFF, "sleep 15", LIMIT, DIFF]
+
+    def test_should_fail_after_three_failed_diffs(self, tmp_path: Path) -> None:
+        result, _ = fetch(tmp_path, 3, "origin/main", failing="diff")
+        assert result.returncode == 1
+        message = "::error::git diff against origin/main failed 3 times"
+        assert message in result.stdout

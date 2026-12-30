@@ -178,9 +178,10 @@ jobs:
           persist-credentials: false
 
       # Lint reports only issues since the merge base with origin/main, so it needs
-      # the history back to that commit.
+      # the history back to that commit, and the diff. When Git cannot fetch an old file
+      # of the diff, golangci-lint reports every line of the module as new.
       - name: Fetch the history
-        run: .github/scripts/fetch_history.sh
+        run: .github/scripts/fetch_history.sh origin/main
 
       # A module with code that only some operating systems build skips the type-check
       # for Windows and macOS, which a full run lints instead.
