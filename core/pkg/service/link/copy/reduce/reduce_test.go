@@ -293,6 +293,32 @@ var _ = Describe("Reducer", func() {
 		Expect(times).To(HaveEach(at(0)))
 	})
 
+	It("Should end a group where the samples of a channel become text", func() {
+		text := func(domain, from uint32) telem.Series {
+			return place(telem.NewSeriesV("open", "closed"), domain, from)
+		}
+		By("Giving the values and their times in one frame")
+		r := reduce.New(telem.AggregationAverage, 4)
+		ended := r.Add(frame.NewUnary(first,
+			on(other, place(telem.NewSeriesV[int32](1, 3), 1, 0))).
+			Append(other, on(other, stamps(1, 0, 2))).
+			Append(first, text(2, 0)).
+			Append(clock, stamps(2, 0, 2)))
+		expectTimed(ended)
+		ended = ended.Extend(r.End())
+		expectTimed(ended)
+		got, _ := values[int32](ended, first)
+		Expect(got).To(Equal([]int32{2}))
+		By("Leaving out the numbers of a group that goes on as text")
+		r = reduce.New(telem.AggregationAverage, 4)
+		Expect(reduced(r,
+			timed(0, 2, map[channel.Key]telem.Series{
+				first: place(telem.NewSeriesV[int32](1, 3), 1, 0),
+			}),
+			timed(2, 4, map[channel.Key]telem.Series{first: text(1, 2)}),
+		).Get(first).Series).To(BeEmpty())
+	})
+
 	It("Should forget the open groups once it ended them", func() {
 		r := reduce.New(telem.AggregationAverage, 4)
 		add := func(from, to uint32, samples ...int32) framer.Frame {

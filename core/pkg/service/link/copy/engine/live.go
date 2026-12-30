@@ -222,6 +222,7 @@ func (s *liveSender) makeDeletes(
 			since []late.Fill
 		)
 		for _, key := range d.Channels {
+			positions[key] = s.back(key, positions[key])
 			there = append(there, s.copies[key].Key)
 			tr := d.TimeRange
 			tr.End = min(tr.End, positions[key])
@@ -239,6 +240,7 @@ func (s *liveSender) makeDeletes(
 			}
 			s.owe(since)
 		}
+		s.update(func(st *State) { maps.Copy(st.Positions, positions) })
 		s.cfg.Deletes.made(d)
 	}
 }

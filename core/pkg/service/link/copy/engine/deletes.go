@@ -10,6 +10,8 @@
 package engine
 
 import (
+	"context"
+	"maps"
 	"slices"
 	"sync"
 
@@ -34,6 +36,8 @@ type Deletes struct {
 	mu   sync.Mutex
 	keys set.Set[channel.Key]
 	list []Delete
+	// ends holds, for each channel in list, the lowest end that Add got.
+	ends map[channel.Key]telem.TimeStamp
 	// count is how many times Add took a delete.
 	count uint64
 	// added holds a value after an Add that no Engine has seen.
@@ -41,7 +45,34 @@ type Deletes struct {
 }
 
 // NewDeletes returns Deletes that hold nothing and track no channel.
-func NewDeletes() *Deletes { return &Deletes{added: make(chan struct{}, 1)} }
+func NewDeletes() *Deletes {
+	return &Deletes{
+		ends:  make(map[channel.Key]telem.TimeStamp),
+		added: make(chan struct{}, 1),
+	}
+}
+
+// EndAfter returns the end of what this Core stores of the channel with key after a
+// delete in tr, or zero when it stores nothing.
+func EndAfter(
+	ctx context.Context,
+	channels *channel.Service,
+	key channel.Key,
+	tr telem.TimeRange,
+) (telem.TimeStamp, error) {
+	for _, part := range []telem.TimeRange{
+		{Start: tr.End, End: telem.TimeStampMax}, {End: tr.Start},
+	} {
+		held, err := channels.TimesWithData(ctx, key, part)
+		if err != nil {
+			return 0, err
+		}
+		if n := len(held); n > 0 {
+			return held[n-1].End, nil
+		}
+	}
+	return 0, nil
+}
 
 // Track sets the channels whose deletes the other Core makes. It drops the deletes of
 // every other channel.
@@ -67,18 +98,38 @@ func (d *Deletes) drop(keys set.Set[channel.Key]) {
 			func(key channel.Key) bool { return !keys.Contains(key) },
 		)
 	}
+	d.clean()
+}
+
+// clean drops each delete with no channels, and the ends of the channels with no
+// delete. d.mu must be held.
+func (d *Deletes) clean() {
 	d.list = slices.DeleteFunc(
 		d.list, func(del Delete) bool { return len(del.Channels) == 0 },
 	)
+	owed := make(set.Set[channel.Key])
+	for _, del := range d.list {
+		owed.Add(del.Channels...)
+	}
+	maps.DeleteFunc(d.ends, func(key channel.Key, _ telem.TimeStamp) bool {
+		return !owed.Contains(key)
+	})
 }
 
 // Add adds a delete of the samples of the channel with key in tr, and reports whether
 // the channel is tracked. A delete with the times of the last one joins it.
-func (d *Deletes) Add(key channel.Key, tr telem.TimeRange) bool {
+//
+// end is what EndAfter returned right after the delete. This Core reports a sample as
+// late only while it stores a newer one, so the position of the channel must go back to
+// end. For a position that did so before, end is telem.TimeStampMax.
+func (d *Deletes) Add(key channel.Key, tr telem.TimeRange, end telem.TimeStamp) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if !d.keys.Contains(key) {
 		return false
+	}
+	if held, ok := d.ends[key]; !ok || end < held {
+		d.ends[key] = end
 	}
 	if last := len(d.list) - 1; last >= 0 && d.list[last].TimeRange == tr {
 		if !slices.Contains(d.list[last].Channels, key) {
@@ -129,6 +180,26 @@ func (d *Deletes) All() []Delete {
 	return all
 }
 
+// Ends returns, for each channel with a delete, the lowest end that Add got. A caller
+// that saves the positions of an Engine must read the deletes first, then the ends, and
+// then the positions, which hold the ends of the deletes that the other Core made.
+func (d *Deletes) Ends() map[channel.Key]telem.TimeStamp {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return maps.Clone(d.ends)
+}
+
+// back returns the position of the channel with key once its deletes are made, which is
+// pos or an earlier one.
+func (d *Deletes) back(key channel.Key, pos telem.TimeStamp) telem.TimeStamp {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if end, ok := d.ends[key]; ok {
+		return min(pos, end)
+	}
+	return pos
+}
+
 // first returns the part for keys of the oldest delete that has one, and false when
 // there is none.
 func (d *Deletes) first(keys channel.Keys) (Delete, bool) {
@@ -146,18 +217,21 @@ func (d *Deletes) first(keys channel.Keys) (Delete, bool) {
 func (d *Deletes) made(made Delete) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	left := set.New(made.Channels...)
 	for i := range d.list {
 		if d.list[i].TimeRange != made.TimeRange {
 			continue
 		}
-		for _, key := range made.Channels {
-			if at := slices.Index(d.list[i].Channels, key); at >= 0 {
-				d.list[i].Channels = slices.Delete(d.list[i].Channels, at, at+1)
-			}
-		}
-		if len(d.list[i].Channels) == 0 {
-			d.list = slices.Delete(d.list, i, i+1)
-		}
-		return
+		// A channel of made can also be in a later delete with the same times.
+		d.list[i].Channels = slices.DeleteFunc(
+			d.list[i].Channels, func(key channel.Key) bool {
+				if !left.Contains(key) {
+					return false
+				}
+				left.Remove(key)
+				return true
+			},
+		)
 	}
+	d.clean()
 }

@@ -33,11 +33,18 @@ type Reducer struct {
 	open map[channel.Key]part
 }
 
-// part is what a series holds of one group.
+// part is a group, or what one stretch of a clock holds of it after samples of another
+// stretch divided it.
 type part struct {
 	points telem.Series
 	group  telem.Group
+	// first is the alignment of the first sample.
+	first telem.Alignment
 }
+
+// cutPlaces is the first of the places of parts that do not hold the first sample of
+// their group. It is above the place of every other point.
+const cutPlaces = 1 << 31
 
 // New returns a Reducer for groups of size samples. The size must be at least 2, and
 // even for extremes.
@@ -55,30 +62,44 @@ func New(aggregation telem.Aggregation, size uint32) *Reducer {
 //
 // An average has the time of the first sample of its group, and extremes have those of
 // the first and the last, so each point has the time of a sample. Extremes of one
-// sample are one point. The points of a clock are aligned one after another, with a gap
-// where a group is missing, and a point of a clock can come twice. Add leaves out
-// samples of a type that has no such values, and when the type changes inside a group,
-// those of the old type.
+// sample are one point. Samples of another stretch of the clock inside the time of a
+// group divide it, and each part gives points of its own.
+//
+// The points of a clock are aligned one after another, with a gap where a group is
+// missing. The points of a group without its first sample have a place that no other
+// point of the frame has. A point of a clock can come twice. Add leaves out samples of
+// a
+// type that has no such values, and when the type changes inside a group, those of the
+// old type.
 func (r *Reducer) Add(fr framer.Frame) (points framer.Frame) {
 	// left holds each clock that a channel moved away from, with the start of the last
 	// group of the channel on it.
 	left := make(map[channel.Key]telem.Alignment)
 	for key, s := range fr.Entries() {
-		if s.Len() == 0 || !Supports(r.aggregation, s.DataType) {
+		if s.Len() == 0 {
 			continue
 		}
-		if p, ok := r.open[key]; ok && p.points.Clock != s.Clock {
+		p, isOpen := r.open[key]
+		if isOpen && p.points.Clock != s.Clock {
 			left[channel.Key(p.points.Clock)] = p.group.Start()
 		}
+		if !Supports(r.aggregation, s.DataType) {
+			delete(r.open, key)
+			if isOpen && (p.points.Clock != s.Clock ||
+				p.group.Start() != telem.GroupStart(s.Alignment, r.size)) {
+				points = points.Append(key, r.end(p))
+			}
+			continue
+		}
 		for _, ended := range r.add(key, s) {
-			points = points.Append(key, r.place(ended))
+			points = points.Append(key, ended)
 		}
 	}
 	for clock, start := range left {
 		// The point that ended needs its time now. The group of the clock stays open,
 		// because another channel can go on in it.
 		if p, ok := r.open[clock]; ok && p.group.Start() == start {
-			points = points.Append(clock, r.place(p.end()))
+			points = points.Append(clock, r.end(p))
 		}
 	}
 	return points
@@ -87,7 +108,7 @@ func (r *Reducer) Add(fr framer.Frame) (points framer.Frame) {
 // End returns the points of the groups that are still open, and forgets them.
 func (r *Reducer) End() (points framer.Frame) {
 	for key, p := range r.open {
-		points = points.Append(key, r.place(p.end()))
+		points = points.Append(key, r.end(p))
 	}
 	clear(r.open)
 	return points
@@ -99,53 +120,56 @@ func (r *Reducer) add(key channel.Key, s telem.Series) (ended []telem.Series) {
 	if key == channel.Key(s.Clock) && aggregation == telem.AggregationAverage {
 		aggregation = telem.AggregationDecimate
 	}
-	perGroup := aggregation.PointsPerGroup()
+	perGroup, first := aggregation.PointsPerGroup(), s.Alignment
 	points, head, tail := s.ReduceCut(aggregation, r.size)
 	p, isOpen := r.open[key]
 	delete(r.open, key)
 	switch {
 	case !isOpen:
 	case head == nil || head.Start() != p.group.Start():
-		ended = append(ended, p.end())
+		ended = append(ended, r.end(p))
 	case p.points.DataType == s.DataType:
 		var whole telem.Group
 		points, _, whole = points.AbsorbPrev(p.points, p.group, *head)
-		head = &whole
+		head, first = &whole, p.first
 	}
 	if tail != nil {
+		last := part{group: *tail, first: tail.Start()}
 		if head != nil && head.Start() == tail.Start() {
-			head, tail = nil, head
+			last.group, last.first, head = *head, first, nil
 		}
-		var last telem.Series
-		points, last = points.SplitAt(points.Len() - perGroup)
-		r.open[key] = part{points: last, group: *tail}
+		points, last.points = points.SplitAt(points.Len() - perGroup)
+		r.open[key] = last
 	}
-	if head != nil && head.Len() == 1 {
-		// The second of two equal points follows on to the next group.
-		_, points = points.SplitAt(perGroup - 1)
+	if head != nil {
+		whole := part{group: *head, first: first}
+		whole.points, points = points.SplitAt(perGroup)
+		ended = append(ended, r.end(whole))
 	}
 	if points.Len() > 0 {
-		ended = append(ended, points)
+		ended = append(ended, place(
+			points, points.Alignment.SampleIndex()/points.Multiple(),
+		))
 	}
 	return ended
 }
 
 // end returns the points of p when no more of its samples come.
-func (p part) end() telem.Series {
+func (r *Reducer) end(p part) telem.Series {
+	points := p.points
 	if p.group.Len() == 1 {
-		first, _ := p.points.SplitAt(1)
-		return first
+		points, _ = points.SplitAt(1)
 	}
-	return p.points
+	at := points.Alignment.SampleIndex() / points.Multiple()
+	if first := p.first.SampleIndex(); first%r.size != 0 {
+		at = cutPlaces | first
+	}
+	return place(points, at)
 }
 
-// place returns points aligned one after another in place of the samples that they
-// stand for.
-func (r *Reducer) place(points telem.Series) telem.Series {
-	points.Alignment = telem.NewAlignment(
-		points.Alignment.DomainIndex(),
-		points.Alignment.SampleIndex()/points.Multiple(),
-	)
+// place returns points aligned one after another from at on.
+func place(points telem.Series, at uint32) telem.Series {
+	points.Alignment = telem.NewAlignment(points.Alignment.DomainIndex(), at)
 	points.AlignmentMultiple = 1
 	return points
 }

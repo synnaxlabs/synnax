@@ -1630,6 +1630,34 @@ var _ = Describe("Copy", func() {
 			here.arrive(ctx, other, keys, 1, 3)
 		})
 
+		DescribeTable(
+			"Should let samples cross that an import stores in place of the newest",
+			func(ctx SpecContext, reopens bool) {
+				keys := here.channels(ctx, nil, "p_01")
+				here.store(ctx, keys, 1)
+				here.store(ctx, keys, 5, 6)
+				t := here.newTask(ctx, "Copy", everything())
+				stop := here.start(ctx, t)
+				here.arrive(ctx, other, keys, 1, 5, 6)
+				stop()
+				Expect(here.Framer.DeleteTimeRange(
+					ctx, keys, (5 * telem.SecondTS).Range(9*telem.SecondTS),
+				)).To(Succeed())
+				if reopens {
+					here.reopen(ctx)
+				}
+				w := MustOpen(here.Framer.OpenWriter(ctx, framer.WriterConfig{
+					Keys: keys, Mode: framer.WriterModePersistOnly,
+				}))
+				MustSucceed(w.Write(secondsFrame(w, keys, 3, 4)))
+				Expect(w.Close()).To(Succeed())
+				DeferCleanup(here.start(ctx, t))
+				here.arrive(ctx, other, keys, 1, 3, 4)
+			},
+			Entry("while the task is stopped", false),
+			Entry("after the Core started again", true),
+		)
+
 		It("Should not cross when the copy keeps deleted samples", func(
 			ctx SpecContext,
 		) {

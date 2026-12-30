@@ -213,12 +213,15 @@ var _ = Describe("Engine", func() {
 			ScanInterval:   400 * telem.Millisecond,
 		}
 		disconnect := from.Framer.OnHistoryChange(
-			func(_ context.Context, c svcframer.HistoryChange) {
+			func(ctx context.Context, c svcframer.HistoryChange) {
+				defer GinkgoRecover()
 				switch c.Kind {
 				case svcframer.HistoryAdded:
 					fills.Add(late.Fill{Channel: c.Key, TimeRange: c.TimeRange})
 				case svcframer.HistoryDeleted:
-					deletes.Add(c.Key, c.TimeRange)
+					deletes.Add(c.Key, c.TimeRange, MustSucceed(
+						engine.EndAfter(ctx, source.Channel, c.Key, c.TimeRange),
+					))
 				case svcframer.HistoryLost, svcframer.HistoryExpired:
 				default:
 				}
@@ -720,6 +723,56 @@ var _ = Describe("Engine", func() {
 		arrive(ctx, 10, 21)
 	})
 
+	DescribeTable(
+		"Should send samples that an import stores in place of deleted ones",
+		func(
+			ctx SpecContext, works bool, begin, end int64, imported, held []int64,
+		) {
+			e, stop := start(ctx)
+			store(ctx, svcframer.WriterModePersistStream, 10, 11, 12)
+			store(ctx, svcframer.WriterModePersistStream, 30, 31)
+			arrive(ctx, 10, 11, 12, 30, 31)
+			if !works {
+				stop()
+			}
+			Expect(from.Framer.DeleteTimeRange(ctx, keys, at(begin).Range(at(end)))).
+				To(Succeed())
+			if works {
+				Eventually(deletes.All).Should(BeEmpty())
+			}
+			// No reader of live samples gets these.
+			store(ctx, svcframer.WriterModePersistOnly, imported...)
+			if !works {
+				cfg.Positions = e.State().Positions
+				start(ctx)
+			}
+			arrive(ctx, held...)
+		},
+		Entry("at the same times", true, int64(30), int64(40),
+			[]int64{30}, []int64{10, 11, 12, 30}),
+		Entry("before their time", true, int64(30), int64(40),
+			[]int64{25, 26}, []int64{10, 11, 12, 25, 26}),
+		Entry("after a delete of all samples", true, int64(0), int64(40),
+			[]int64{8, 9}, []int64{8, 9}),
+		Entry("before their time, while the Engine does not work", false,
+			int64(30), int64(40), []int64{25, 26}, []int64{10, 11, 12, 25, 26}),
+	)
+
+	It("Should take the positions back to what a delete left", func(ctx SpecContext) {
+		e, _ := start(ctx)
+		store(ctx, svcframer.WriterModePersistStream, 10, 11, 30)
+		arrive(ctx, 10, 11, 30)
+		Eventually(e.State).Should(HaveField("Positions", HaveEach(at(30)+1)))
+		Expect(from.Framer.DeleteTimeRange(ctx, keys, at(11).Range(at(20)))).
+			To(Succeed())
+		Eventually(deletes.All).Should(BeEmpty())
+		Expect(e.State().Positions).To(HaveEach(at(30) + 1))
+		Expect(from.Framer.DeleteTimeRange(ctx, keys, at(30).Range(at(40)))).
+			To(Succeed())
+		Eventually(deletes.All).Should(BeEmpty())
+		Expect(e.State().Positions).To(HaveEach(at(10) + 1))
+	})
+
 	It("Should make a delete while a late part waits for live frames", func(
 		ctx SpecContext,
 	) {
@@ -1038,6 +1091,26 @@ var _ = Describe("Engine", func() {
 				To(Succeed())
 		}
 		ticks := func(from, to int64) []int64 { return lo.RangeFrom(from, int(to-from)) }
+		setDataType := func(ctx context.Context, dt telem.DataType) {
+			GinkgoHelper()
+			Expect(from.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := from.Channel.NewWriter(tx).Apply(
+					ctx, keys[0], channel.NewSetAction(channel.SetPayload{
+						Path: []string{"data_type"}, Value: dt,
+					}),
+				)
+				return err
+			})).To(Succeed())
+		}
+		// storeText stores two samples of text for keys[0].
+		storeText := func(ctx context.Context, first, second int64) {
+			GinkgoHelper()
+			w := openOn(ctx, from, keys[:1], svcframer.WriterModePersistStream)
+			MustSucceed(w.Write(svcframer.Frame{}.
+				Append(w.Clocks()[keys[0]], telem.NewSeriesV(at(first), at(second))).
+				Append(keys[0], telem.NewSeriesV("open", "closed"))))
+			Expect(w.Close()).To(Succeed())
+		}
 		// pointsOf returns the values of samples of one stretch that began at begin.
 		pointsOf := func(a telem.Aggregation, begin int64, samples ...int64) []point {
 			var points []point
@@ -1263,6 +1336,124 @@ var _ = Describe("Engine", func() {
 			arrive(ctx, point{10, 11}, point{20, 21}, point{25, 25}, point{30, 31})
 		})
 
+		DescribeTable(
+			"Should divide a group at samples that came late in a hole of it",
+			func(ctx SpecContext, after bool, begin, end, came int64, points []point) {
+				reduceTo(telem.AggregationAverage)
+				store(ctx, svcframer.WriterModePersistStream, ticks(10, 20)...)
+				if !after {
+					remove(ctx, keys, begin, end)
+				}
+				start(ctx)
+				arrive(ctx, point{10, lo.Ternary[int64](after, 11, 10)},
+					point{14, 15}, point{18, 18})
+				if after {
+					remove(ctx, keys, begin, end)
+					Eventually(deletes.All).Should(BeEmpty())
+				}
+				store(ctx, svcframer.WriterModePersistOnly, came)
+				arrive(ctx, points...)
+				Expect(attempts.Load()).To(BeEquivalentTo(1))
+			},
+			Entry("from before the start", false, int64(12), int64(14), int64(12),
+				[]point{{10, 10}, {12, 12}, {14, 15}, {18, 18}}),
+			Entry("that a delete made", true, int64(15), int64(16), int64(15),
+				[]point{{10, 11}, {14, 14}, {15, 15}, {16, 16}, {18, 18}}),
+		)
+
+		It("Should leave out late samples where the copy keeps deleted ones", func(
+			ctx SpecContext,
+		) {
+			reduceTo(telem.AggregationAverage)
+			deletes.Track(nil)
+			store(ctx, svcframer.WriterModePersistStream, ticks(10, 30)...)
+			start(ctx)
+			all := []point{{10, 11}, {14, 15}, {18, 19}, {22, 23}, {26, 27}}
+			arrive(ctx, all...)
+			remove(ctx, keys, 14, 18)
+			store(ctx, svcframer.WriterModePersistOnly, 15)
+			arrive(ctx, all...)
+			store(ctx, svcframer.WriterModePersistOnly, 5)
+			arrive(ctx, append([]point{{5, 5}}, all...)...)
+			Expect(attempts.Load()).To(BeEquivalentTo(1))
+		})
+
+		It("Should leave out samples from before the start of the copy", func(
+			ctx SpecContext,
+		) {
+			reduceTo(telem.AggregationAverage)
+			store(ctx, svcframer.WriterModePersistStream, ticks(10, 14)...)
+			store(ctx, svcframer.WriterModePersistStream, ticks(20, 30)...)
+			cfg.Start = at(25)
+			fills.Start(cfg.Start)
+			cfg.Positions = map[channel.Key]telem.TimeStamp{
+				keys[0]: cfg.Start, keys[1]: cfg.Start,
+			}
+			start(ctx)
+			arrive(ctx, point{25, 26}, point{28, 28})
+			remove(ctx, keys, 0, 40)
+			arrive(ctx)
+			store(ctx, svcframer.WriterModePersistOnly, ticks(22, 28)...)
+			arrive(ctx, point{25, 25}, point{26, 26})
+		})
+
+		DescribeTable(
+			"Should send samples that came in place of the newest ones",
+			func(ctx SpecContext, cuts, came []int64, points []point) {
+				reduceTo(telem.AggregationAverage)
+				store(ctx, svcframer.WriterModePersistStream, ticks(10, 20)...)
+				store(ctx, svcframer.WriterModePersistStream, ticks(30, 34)...)
+				start(ctx)
+				before := []point{{10, 11}, {14, 15}, {18, 18}}
+				arrive(ctx, append(before, point{30, 31})...)
+				for i := range len(cuts) - 1 {
+					remove(ctx, keys, cuts[i], cuts[i+1])
+					Eventually(deletes.All).Should(BeEmpty())
+				}
+				arrive(ctx, before...)
+				store(ctx, svcframer.WriterModePersistOnly, came...)
+				arrive(ctx, append(before, points...)...)
+			},
+			Entry("older than the deleted ones", []int64{30, 40},
+				[]int64{25, 26, 27, 28}, []point{{25, 26}}),
+			Entry("at the times of two deletes", []int64{30, 32, 40},
+				[]int64{30, 31, 32, 33}, []point{{30, 31}}),
+		)
+
+		It("Should end a group where a channel changes to text and back", func(
+			ctx SpecContext,
+		) {
+			reduceTo(telem.AggregationAverage)
+			start(ctx)
+			store(ctx, svcframer.WriterModePersistStream, 10, 11, 12)
+			setDataType(ctx, telem.StringT)
+			storeText(ctx, 20, 21)
+			setDataType(ctx, telem.Int64T)
+			store(ctx, svcframer.WriterModePersistStream, 30, 31)
+			arrive(ctx, point{10, 11}, point{30, 30})
+			Expect(attempts.Load()).To(BeEquivalentTo(1))
+		})
+
+		It("Should send late samples while new ones take longer than a scan", func(
+			ctx SpecContext,
+		) {
+			reduceTo(telem.AggregationAverage)
+			line.set(func() { line.delay = 2 * cfg.ScanInterval.Duration() })
+			start(ctx)
+			w := open(ctx, svcframer.WriterModePersistStream)
+			next := int64(20)
+			more := func() {
+				write(w, ticks(next, next+4)...)
+				next += 4
+			}
+			more()
+			store(ctx, svcframer.WriterModePersistOnly, 10)
+			Eventually(func() []point {
+				more()
+				return stored(ctx, copies[0])
+			}).WithTimeout(10 * time.Second).Should(ContainElement(point{10, 10}))
+		})
+
 		It("Should keep there what cleanup rules delete here", func(ctx SpecContext) {
 			reduceTo(telem.AggregationAverage)
 			store(ctx, svcframer.WriterModePersistStream, ticks(10, 18)...)
@@ -1373,24 +1564,9 @@ var _ = Describe("Engine", func() {
 
 		It("Should leave out samples with no average", func(ctx SpecContext) {
 			reduceTo(telem.AggregationAverage)
-			setDataType := func(dt telem.DataType) {
-				GinkgoHelper()
-				Expect(from.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					_, err := from.Channel.NewWriter(tx).Apply(
-						ctx, keys[0], channel.NewSetAction(channel.SetPayload{
-							Path: []string{"data_type"}, Value: dt,
-						}),
-					)
-					return err
-				})).To(Succeed())
-			}
-			setDataType(telem.StringT)
-			w := openOn(ctx, from, keys[:1], svcframer.WriterModePersistStream)
-			MustSucceed(w.Write(svcframer.Frame{}.
-				Append(w.Clocks()[keys[0]], telem.NewSeriesV(at(1), at(2))).
-				Append(keys[0], telem.NewSeriesV("open", "closed"))))
-			Expect(w.Close()).To(Succeed())
-			setDataType(telem.Int64T)
+			setDataType(ctx, telem.StringT)
+			storeText(ctx, 1, 2)
+			setDataType(ctx, telem.Int64T)
 			store(ctx, svcframer.WriterModePersistStream, ticks(10, 15)...)
 			start(ctx)
 			arrive(ctx, point{10, 11}, point{14, 14})

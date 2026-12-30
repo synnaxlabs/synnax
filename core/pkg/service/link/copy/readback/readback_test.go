@@ -255,7 +255,11 @@ var _ = Describe("Run", func() {
 	) {
 		storeInOnePart(ctx)
 		onLast(func() {
-			deletes.Add(keys[0], telem.TimeStamp(0).Range(41*telem.SecondTS))
+			deletes.Add(
+				keys[0],
+				telem.TimeStamp(0).Range(41*telem.SecondTS),
+				telem.TimeStampMax,
+			)
 		})
 		Expect(readback.Run(ctx, cfg)).To(BeZero())
 		Expect(here.Stored(ctx, keys[0])).To(HaveExactElements(
@@ -272,7 +276,11 @@ var _ = Describe("Run", func() {
 	) {
 		store(ctx, other, copies, 1, 1, 2, 3)
 		from.onEnd = sync.OnceFunc(func() {
-			deletes.Add(keys[0], (2 * telem.SecondTS).Range(4*telem.SecondTS))
+			deletes.Add(
+				keys[0],
+				(2 * telem.SecondTS).Range(4*telem.SecondTS),
+				telem.TimeStampMax,
+			)
 		})
 		Expect(readback.Run(ctx, cfg)).To(BeZero())
 		Expect(here.Stored(ctx, keys[0])).To(HaveExactElements(int64(1)))
@@ -405,7 +413,11 @@ var _ = Describe("Run", func() {
 		ctx SpecContext,
 	) {
 		store(ctx, other, copies, 1, 1, 2, 3, 4)
-		deletes.Add(keys[0], (2 * telem.SecondTS).Range(4*telem.SecondTS))
+		deletes.Add(
+			keys[0],
+			(2 * telem.SecondTS).Range(4*telem.SecondTS),
+			telem.TimeStampMax,
+		)
 		Expect(readback.Run(ctx, cfg)).To(BeZero())
 		Expect(here.Stored(ctx, keys[0])).To(HaveExactElements(int64(1), int64(4)))
 		Expect(here.Stored(ctx, keys[1])).To(HaveExactElements(
@@ -451,7 +463,11 @@ var _ = Describe("Run", func() {
 		// The first download of the third channel alone comes after the refusal.
 		end := sync.OnceFunc(func() {
 			Expect(w.Close()).To(Succeed())
-			deletes.Add(keys[0], (50 * telem.SecondTS).Range(51*telem.SecondTS))
+			deletes.Add(
+				keys[0],
+				(50 * telem.SecondTS).Range(51*telem.SecondTS),
+				telem.TimeStampMax,
+			)
 		})
 		from.onDownload = func(req readback.ReadRequest) {
 			if slices.Equal(req.Keys, thirdCopy) {

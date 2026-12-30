@@ -173,21 +173,43 @@ func (r *registry) all() []*progress {
 // onHistoryChange adds a change of stored data to the progress of each other Core. A
 // writer waits for it, so it does no I/O. A loss of samples stays here: the other Core
 // then has the only good ones.
-func (r *registry) onHistoryChange(_ context.Context, c framer.HistoryChange) {
-	for _, p := range r.all() {
-		switch c.Kind {
-		case framer.HistoryAdded:
+func (r *registry) onHistoryChange(ctx context.Context, c framer.HistoryChange) {
+	switch c.Kind {
+	case framer.HistoryAdded:
+		for _, p := range r.all() {
 			if p.fills.Add(late.Fill{Channel: c.Key, TimeRange: c.TimeRange}) {
 				p.unsaved.Store(true)
 			}
-		case framer.HistoryDeleted:
-			if p.deletes.Add(c.Key, c.TimeRange) {
-				p.unsaved.Store(true)
-			}
-			p.kept.Add(c.Key, c.TimeRange)
-		case framer.HistoryLost, framer.HistoryExpired:
-		default:
 		}
+	case framer.HistoryDeleted:
+		r.onDelete(ctx, c.Key, c.TimeRange)
+	case framer.HistoryLost, framer.HistoryExpired:
+	default:
+	}
+}
+
+// onDelete adds a delete here to the progress of each other Core. Only the call that
+// deletes waits for it, so it may read what is left.
+func (r *registry) onDelete(ctx context.Context, key channel.Key, tr telem.TimeRange) {
+	all := r.all()
+	if len(all) == 0 {
+		return
+	}
+	end, err := engine.EndAfter(ctx, r.cfg.Channel, key, tr)
+	if err != nil {
+		// The copy then looks for new samples from the start of the delete on.
+		end = tr.Start
+		r.cfg.L.Error(
+			"failed to read what a delete left of a channel",
+			zap.Stringer("channel", key),
+			zap.Error(err),
+		)
+	}
+	for _, p := range all {
+		if p.deletes.Add(key, tr, end) {
+			p.unsaved.Store(true)
+		}
+		p.kept.Add(key, tr, end)
 	}
 }
 
@@ -307,7 +329,7 @@ func (p *progress) load(s status.Status[Details]) {
 	p.fills.Start(s.Details.Start, fills...)
 	for _, d := range s.Details.Deletes {
 		for _, key := range d.Channels {
-			p.deletes.Add(key, d.TimeRange)
+			p.deletes.Add(key, d.TimeRange, telem.TimeStampMax)
 		}
 	}
 }
@@ -686,6 +708,7 @@ func (p *progress) save(ctx context.Context) {
 	defer p.mu.Unlock()
 	// A change during the save sets unsaved again.
 	p.unsaved.Store(false)
+	deletes, ends := p.deletes.All(), p.deletes.Ends()
 	if p.engine != nil {
 		// The state comes before the late data, which then holds what the state left
 		// out.
@@ -693,11 +716,15 @@ func (p *progress) save(ctx context.Context) {
 		p.counted = state.Counted
 		maps.Copy(p.positions, state.Positions)
 	}
+	for key, end := range ends {
+		if sent, ok := p.positions[key]; ok {
+			p.positions[key] = max(min(sent, end), p.status.Details.Start)
+		}
+	}
 	p.status.Details.Positions = toPositions(p.positions)
 	p.status.Details.Fills = toSpans(p.fills.All())
 	p.status.Details.Deletes = lo.Map(
-		p.deletes.All(),
-		func(d engine.Delete, _ int) Span { return Span(d) },
+		deletes, func(d engine.Delete, _ int) Span { return Span(d) },
 	)
 	p.status.Details.Deleted = slices.Sorted(maps.Keys(p.deleted))
 	p.status.Details.Lost = slices.Sorted(maps.Keys(p.lost))

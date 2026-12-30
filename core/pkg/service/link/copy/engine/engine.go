@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package engine sends the stored and live samples of channels to copies of them on
-// another Core.
+// Package engine sends the stored and live samples of channels of this Core, or values
+// of groups of them, to their copies on another Core.
 package engine
 
 import (
@@ -100,10 +100,15 @@ type Config struct {
 	// [REQUIRED]
 	Copies func(context.Context) (map[channel.Key]Copy, error)
 	// Positions holds, for each channel here, the time before which the other Core has
-	// each sample that Fills does not hold. It must hold each channel of Copies.
+	// each sample that Fills does not hold. It must hold each channel of Copies, and no
+	// time before Start.
 	//
 	// [REQUIRED]
 	Positions map[channel.Key]telem.TimeStamp
+	// Start is the time before which the Engine copies no sample.
+	//
+	// [OPTIONAL]
+	Start telem.TimeStamp
 	// Name is the name that the other Core shows for the writers of the Engine.
 	//
 	// [REQUIRED]
@@ -162,6 +167,7 @@ func (c Config) Override(other Config) Config {
 	c.Deletes = override.Nil(c.Deletes, other.Deletes)
 	c.Copies = override.Nil(c.Copies, other.Copies)
 	c.Positions = override.Nil(c.Positions, other.Positions)
+	c.Start = override.Numeric(c.Start, other.Start)
 	c.Name = override.String(c.Name, other.Name)
 	c.MaxLag = override.Numeric(c.MaxLag, other.MaxLag)
 	c.CommitInterval = override.Numeric(c.CommitInterval, other.CommitInterval)
@@ -357,7 +363,10 @@ func (e *Engine) attempt(ctx context.Context) (err error) {
 	frames := newQueue(e.cfg.MaxLag.Duration(), func() {
 		e.update(func(s *State) { s.Dropped = telem.Now() })
 	})
-	start := func(key string, sender interface{ run(context.Context) error }) {
+	start := func(key string, sender interface {
+		run(ctx context.Context) error
+	},
+	) {
 		sCtx.Go(
 			sender.run,
 			signal.CancelOnFail(),
@@ -440,6 +449,12 @@ func (e *Engine) onRefuse(res writer.Response, fills []late.Fill) {
 			s.Refused = telem.Now()
 		}
 	})
+}
+
+// back returns the position of the channel with key once the other Core made its
+// deletes, which is pos or an earlier one.
+func (e *Engine) back(key channel.Key, pos telem.TimeStamp) telem.TimeStamp {
+	return max(e.cfg.Deletes.back(key, pos), e.cfg.Start)
 }
 
 // owe adds fills to the late spans.

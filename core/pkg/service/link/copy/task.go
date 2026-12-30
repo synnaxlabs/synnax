@@ -198,6 +198,7 @@ func (t *copyTask) copyTo(ctx context.Context, there *there, name string) error 
 		Fills:           to.progress.fills,
 		Deletes:         to.progress.deletes,
 		Positions:       to.progress.start(),
+		Start:           t.cfg.From,
 		Name:            t.task.Name,
 		Retry:           t.factoryCfg.Retry,
 		Copies: func(ctx context.Context) (map[channel.Key]engine.Copy, error) {
