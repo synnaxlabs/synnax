@@ -528,21 +528,22 @@ export class Store {
 
   private childrenOf(key: string, moved: Set<string>): string[] | undefined {
     const held = this.drafts.get(key);
+    const inDraft = held?.draft.children?.map((child) => this.resolve(child));
     let listed: string[] | undefined;
-    if (held?.done === false) listed = held.draft.children ?? [];
+    if (held?.done === false) listed = inDraft ?? [];
     else if (this.showsResults(key)) listed = this.resultChildren.get(key) ?? [];
     else {
       const merged = this.mergedOf(key);
-      if (merged == null) listed = this.resultChildren.get(key) ?? held?.draft.children;
+      if (merged == null) listed = this.resultChildren.get(key) ?? inDraft;
       else if (merged.pending.length === 0) listed = merged.keys;
       else listed = [...merged.keys, createMoreKey(key)];
     }
     const drafted = [...this.drafts.values()]
-      .filter(({ draft }) => draft.parent === key)
+      .filter(({ draft }) => this.resolve(draft.parent) === key)
       .map(({ draft }) => draft.resource.key);
     if (listed == null) return drafted.length > 0 ? drafted : undefined;
     const placed = new Set(drafted);
-    const own = new Set(held?.draft.children);
+    const own = new Set(inDraft);
     const kept = listed.filter(
       (child) => !placed.has(child) && (own.has(child) || !moved.has(child)),
     );
@@ -572,7 +573,9 @@ export class Store {
 
   private recompute(): void {
     const moved = new Set(
-      [...this.drafts.values()].flatMap(({ draft }) => draft.children ?? []),
+      [...this.drafts.values()].flatMap(({ draft }) =>
+        (draft.children ?? []).map((child) => this.resolve(child)),
+      ),
     );
     const children = new Map<string, string[]>();
     const parents = new Map<string, string>();

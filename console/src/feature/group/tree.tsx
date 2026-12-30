@@ -28,13 +28,16 @@ const useRenameInPlace = Tree.createUseRename({
   // A folder on several Cores keeps one name, so the other Cores take it first.
   useBefore: () => {
     const partsOf = Tree.useParts();
-    return async (id, name) => {
+    return async ({ id, name, previous, rollbacks }) => {
       const others = partsOf(id).filter((part) => !resource.idsEqual(part.id, id));
-      await Promise.all(
-        others.map(async ({ client, id: { key } }) => {
-          await client.batch.send([client.groups.renameRequest(key, name)]);
-        }),
-      );
+      for (const { client, id: other } of others) {
+        const rename = async (to: string) =>
+          await client.batch.send([client.groups.renameRequest(other.key, to)]);
+        await rename(name);
+        rollbacks.push(() => {
+          rename(previous).catch(console.error);
+        });
+      }
     };
   },
 });

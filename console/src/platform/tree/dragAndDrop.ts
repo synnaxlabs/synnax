@@ -153,10 +153,15 @@ export const useDragAndDrop = ({
       .map((item) => item.key)
       .filter((k) => moved.some(({ id }) => resource.idsEqual(id, Store.parseKey(k))));
     contract(...keys);
-    const linked = keys.some((k) => Store.coreOf(k) != null);
+    // A folder moves on every Core that has it.
+    const parts = keys.flatMap((k) => store.getParts(k));
+    const linked = parts.some((k) => Store.coreOf(k) != null);
     if (linked || store.partOn(key, null) == null) {
       handleError(async () => {
-        for (const [core, items] of byCore(keys)) {
+        const groups = [...byCore(parts)];
+        // The other Cores go first, so a Core that is away stops the move here.
+        groups.sort(([a], [b]) => Number(a == null) - Number(b == null));
+        for (const [core, items] of groups) {
           const at = atCore(core);
           const id = await ensurePart(key, core);
           if (at == null || id == null)
@@ -184,9 +189,9 @@ export const useDragAndDrop = ({
   };
 
   const onDragStart = (key: string, event: DragEvent): void => {
-    const dragged = Store.parseKeys(
-      selectedRef.current.includes(key) ? selectedRef.current : [key],
-    );
+    const dragged = (
+      selectedRef.current.includes(key) ? selectedRef.current : [key]
+    ).filter((k) => !Store.isMoreKey(k));
     const items = getResource(dragged).flatMap((res) => [
       Tree.createHaulItem(
         Store.coreOf(res.key) == null ? resource.idToString(res.id) : res.key,
