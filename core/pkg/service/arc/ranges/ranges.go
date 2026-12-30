@@ -14,7 +14,7 @@ package ranges
 import (
 	"context"
 	"fmt"
-	"strings"
+	stdstrings "strings"
 	"uuid"
 
 	"github.com/synnaxlabs/arc/analyzer/codes"
@@ -270,7 +270,7 @@ func dispatchCreate(
 		c = &servicecolor.Ref{Variant: servicecolor.FixedRef{Value: parsed}}
 	}
 	r := ranger.Range{
-		Name:      strings.TrimSpace(name),
+		Name:      stdstrings.TrimSpace(name),
 		TimeRange: telem.TimeRange{Start: telem.Now(), End: telem.TimeStampMax},
 		Color:     c,
 	}
