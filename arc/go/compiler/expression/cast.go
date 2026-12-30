@@ -191,13 +191,13 @@ func emitUnitScale[ASTNode antlr.ParserRuleContext](
 		if !exact {
 			return errors.Newf("cannot convert a series of %s to %s", elem, to.Name)
 		}
-		writeConst(ctx.Writer, elem, factor)
+		writeFactor(ctx.Writer, elem, factor, divide)
 		return ctx.Resolver.EmitSeriesArithmetic(
 			ctx.Writer, ctx.WriterID, op, elem, true,
 		)
 	}
 	if exact {
-		writeConst(ctx.Writer, elem, factor)
+		writeFactor(ctx.Writer, elem, factor, divide)
 		return ctx.Writer.WriteBinaryOpInferred(op, elem)
 	}
 	if err := emitKindCast(ctx, elem, types.F64()); err != nil {
@@ -208,6 +208,20 @@ func emitUnitScale[ASTNode antlr.ParserRuleContext](
 	return emitKindCast(ctx, types.F64(), elem)
 }
 
+// writeFactor pushes the factor or the divisor of a unit conversion of type t. A
+// divisor
+// above the range of a 64-bit type becomes the largest value of the type.
+func writeFactor(w *wasm.Writer, t types.Type, v float64, divide bool) {
+	switch {
+	case divide && t.Kind == types.KindI64 && v >= math.MaxInt64:
+		w.WriteI64Const(math.MaxInt64)
+	case divide && t.Kind == types.KindU64 && v >= math.MaxUint64:
+		w.WriteI64Const(-1)
+	default:
+		writeConst(w, t, v)
+	}
+}
+
 // writeConst pushes v as a constant of the numeric type t.
 func writeConst(w *wasm.Writer, t types.Type, v float64) {
 	switch {
@@ -216,7 +230,7 @@ func writeConst(w *wasm.Writer, t types.Type, v float64) {
 	case t.Kind == types.KindF32:
 		w.WriteF32Const(float32(v))
 	case t.Is64Bit():
-		w.WriteI64Const(int64(v))
+		w.WriteI64Const(lowBits(v))
 	default:
 		w.WriteI32Const(int32(v))
 	}

@@ -82,6 +82,13 @@ var _ = Describe("Unit literals in arithmetic", func() {
 			"a i8 psi := -100\nb i8 kPa := a\nreturn i64(b)", 79),
 		Entry("a large i32 to a larger unit",
 			"a i32 ns := 2147483647\ns i32 s := a\nreturn i64(s)", 2),
+		Entry("an i64 with a factor above the i64 range",
+			"a i64 GPa := 1\nb i64 pPa := a\nreturn b", 3875820019684212736),
+		Entry("an i64 with a divisor above the i64 range",
+			"a i64 pPa := 9000000000000000000\nb i64 GPa := a\nreturn b", 0),
+		Entry("a u32 time to a larger unit",
+			"a u32 us := 3600000000\nb u32 h := a\nreturn i64(b)", 1),
+		Entry("u16 psi to Pa", "a u16 psi := 10\nb u16 Pa := a\nreturn i64(b)", 3411),
 		Entry("a u32 to a larger unit",
 			"a u32 um := 4000000000\nb u32 km := a\nreturn i64(b)", 4),
 		Entry(
