@@ -15,10 +15,11 @@ import { auth } from "@/auth";
 import { password } from "@/auth/password";
 import {
   InvalidCredentialsError,
+  InvalidTokenError,
   NotFoundError,
+  PasswordChangedError,
   PasswordExistsError,
   RepeatedUsernameError,
-  SessionEndedError,
   ValidationError,
 } from "@/index";
 import {
@@ -228,7 +229,7 @@ describe("password", () => {
       });
       expect(resumed.token).not.toEqual(token);
       await resumed.sessions.retrieve();
-      await expect(opener.sessions.retrieve()).rejects.toThrow(InvalidCredentialsError);
+      await expect(opener.sessions.retrieve()).rejects.toThrow(PasswordChangedError);
     });
 
     it("should keep and own its new session when a login on the old one fails late", async () => {
@@ -263,7 +264,7 @@ describe("password", () => {
         currentPassword: "the-old-password",
       });
       await set.responded.promise;
-      // a stream that the Core closed with the old session reopens and logs in again
+      // a request that the Core refused with the old session logs in again
       const ctx: Context = {
         target: "test",
         role: "client",
@@ -273,7 +274,7 @@ describe("password", () => {
       let calls = 0;
       const reopen = self.middleware()(ctx, async (c) => {
         calls += 1;
-        if (calls === 1) throw new SessionEndedError();
+        if (calls === 1) throw new InvalidTokenError();
         return c;
       });
       await login.responded.promise;
@@ -291,6 +292,49 @@ describe("password", () => {
       });
       const sessions = await observer.sessions.retrieve();
       expect(sessions.map((s) => s.key)).not.toContain(replacement);
+    });
+
+    it("should wait for its own password change when the Core ended the old session", async () => {
+      const { username } = await createUser();
+      const { transport, client: self } = createAuth(username);
+      const responded = Promise.withResolvers<void>();
+      const released = Promise.withResolvers<void>();
+      transport.use(async (ctx, next) => {
+        if (!ctx.target.endsWith("/auth/password/set")) return await next(ctx);
+        try {
+          return await next(ctx);
+        } finally {
+          responded.resolve();
+          await released.promise;
+        }
+      });
+      await self.sessions.retrieve();
+      const old = self.token;
+      const change = self.passwords.set({
+        password: "the-new-password",
+        currentPassword: "the-old-password",
+      });
+      await responded.promise;
+      const refused = Promise.withResolvers<void>();
+      const ctx: Context = {
+        target: "test",
+        role: "client",
+        protocol: "http",
+        params: {},
+      };
+      const tokens: unknown[] = [];
+      const late = self.middleware()(ctx, async (c) => {
+        tokens.push(c.params.Authorization);
+        if (tokens.length > 1) return c;
+        refused.resolve();
+        throw new PasswordChangedError();
+      });
+      await refused.promise;
+      released.resolve();
+      await change;
+      await late;
+      expect(tokens).toEqual([`Bearer ${old}`, `Bearer ${self.token}`]);
+      await self.sessions.retrieve();
     });
 
     it("should stay logged out when a password change answers after a logout", async () => {

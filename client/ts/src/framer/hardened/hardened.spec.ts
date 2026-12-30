@@ -28,7 +28,9 @@ import {
   InvalidTokenError,
   MissingLicenseError,
   NotFoundError,
+  PasswordChangedError,
   SessionEndedError,
+  SessionRevokedError,
 } from "@/index";
 import { FAST_RETRY } from "@/testutil";
 
@@ -190,6 +192,8 @@ describe("HardenedStreamer", () => {
       ["give up on", new AccessDeniedError("no permission to stream"), 1],
       ["give up on", new NotFoundError("channel 1 not found"), 1],
       ["give up on", new AuthError("invalid credentials"), 1],
+      ["give up on", new SessionRevokedError("session revoked"), 1],
+      ["give up on", new PasswordChangedError("password changed"), 1],
       ["give up on", new MissingLicenseError("No license is active"), 1],
     ])("should %s an open that fails with %s", async (_, error, opens) => {
       const opener = createOpener(error);
