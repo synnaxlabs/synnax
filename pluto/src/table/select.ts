@@ -15,11 +15,14 @@ import { type RefObject, useLayoutEffect, useRef } from "react";
 import { SCROLL_CLASS, useDrag } from "@/table/drag";
 import { Frozen } from "@/table/frozen";
 import {
+  type Block,
+  boundsOf,
   cellsInRegion,
   findCellPosition,
   nextCellPosition,
   type RowLayout,
 } from "@/table/layout";
+import { Merge } from "@/table/merge";
 
 const ARROWS: Record<string, xy.XY> = {
   ArrowUp: { x: 0, y: -1 },
@@ -100,6 +103,7 @@ export const cellAt = (
 
 export interface UseSelectProps {
   rows: RowLayout[];
+  merges: Merge.Merges;
   columns: { size: number }[];
   /** The size of the strips with the letters and the numbers, in px. */
   inset: number;
@@ -133,6 +137,7 @@ export interface UseSelectReturn {
 /** Drives which cells of a table are selected, from the pointer and the keyboard. */
 export const useSelect = ({
   rows,
+  merges,
   columns,
   inset,
   frozen,
@@ -142,6 +147,7 @@ export const useSelect = ({
   onChange,
 }: UseSelectProps): UseSelectReturn => {
   const rowsRef = useSyncedRef(rows);
+  const mergesRef = useSyncedRef(merges);
   const selectedRef = useSyncedRef(selected);
   const columnsRef = useSyncedRef(columns);
   const blockRef = useRef<Ends | null>(null);
@@ -174,13 +180,21 @@ export const useSelect = ({
     commit(cells, anchor == null || head == null ? null : { anchor, head });
   };
 
-  const selectBlock = (block: Ends): boolean => {
+  // Selects the block between two cells, which holds all of each merged cell in it. The
+  // letters and the numbers select only their own columns and rows.
+  const selectBlock = (block: Ends, isWhole: boolean = true): boolean => {
     const from = findCellPosition(rowsRef.current, block.anchor);
     const to = findCellPosition(rowsRef.current, block.head);
     if (from == null || to == null) return false;
-    commit(cellsInRegion(rowsRef.current, from, to), block);
+    const region = boundsOf([from, to]);
+    const { start, end } = isWhole ? Merge.wholeOf(mergesRef.current, region) : region;
+    commit(cellsInRegion(rowsRef.current, start, end), block);
     return true;
   };
+
+  // The block of the merged cell that holds a cell, or of the cell alone.
+  const extentOf = (cell: string, at: xy.XY): Block =>
+    mergesRef.current.get(cell) ?? { start: at, end: at };
 
   const startDrag = useDrag({
     ref,
@@ -212,10 +226,11 @@ export const useSelect = ({
 
   // A press on a cell, a row, or a column acts on the cells it holds. With Shift, the
   // block starts at the cell that anchorOf takes from the position of the old anchor.
+  // Without anchorOf, the cells are one cell for the person.
   const press = (
     cells: string[],
     e: React.MouseEvent,
-    anchorOf: (at: xy.XY) => xy.XY,
+    anchorOf?: (at: xy.XY) => xy.XY,
   ): void => {
     if (!editable || cells.length === 0) return;
     const current = new Set(selectedRef.current);
@@ -229,13 +244,13 @@ export const useSelect = ({
     if (e.shiftKey && old != null) {
       const rows = rowsRef.current;
       const at = findCellPosition(rows, old.anchor);
-      const from = at == null ? null : anchorOf(at);
+      const from = at == null ? null : (anchorOf?.(at) ?? at);
       const anchor = from == null ? null : rows[from.y].cells[from.x];
-      if (anchor != null && selectBlock({ anchor, head })) return;
+      if (anchor != null && selectBlock({ anchor, head }, anchorOf == null)) return;
     }
     const block = { anchor: cells[0], head };
     if (e.ctrlKey || e.metaKey) {
-      if (cells.length === 1 && allSelected) current.delete(cells[0]);
+      if (anchorOf == null && allSelected) cells.forEach((k) => current.delete(k));
       else cells.forEach((k) => current.add(k));
       commit([...current], block);
       return;
@@ -245,7 +260,7 @@ export const useSelect = ({
 
   const handleClick = (e: React.MouseEvent): void => {
     const cell = cellAt(rowsRef.current, e.target);
-    if (cell != null) press([cell], e, (at) => at);
+    if (cell != null) press(Merge.allOf(mergesRef.current, [cell]), e);
   };
 
   const selectAll = (): void => {
@@ -255,13 +270,17 @@ export const useSelect = ({
   // Scrolls no further than it takes to show the cell beside the frozen ones.
   const reveal = (cell: string): void => {
     const view = ref.current?.closest(`.${SCROLL_CLASS}`);
-    const el = ref.current?.querySelector(`td[id="${cell}"]`);
-    const at = findCellPosition(rowsRef.current, cell);
-    if (view == null || el == null || at == null) return;
+    const cells = Merge.allOf(mergesRef.current, [cell]);
+    const [el, lastEl] = [cells[0], cells[cells.length - 1]].map((key) =>
+      ref.current?.querySelector(`td[id="${key}"]`),
+    );
+    const at = findCellPosition(rowsRef.current, cells[0]);
+    if (view == null || el == null || lastEl == null || at == null) return;
     const shown = view.getBoundingClientRect();
     // The scrollbars cover what is past the client size.
     const { clientWidth, clientHeight } = view;
-    const { left, right, top, bottom } = el.getBoundingClientRect();
+    const { left, top } = el.getBoundingClientRect();
+    const { right, bottom } = lastEl.getBoundingClientRect();
     const stays = Frozen.staysOf(frozen, at);
     const by = (dir: direction.Direction, start: number, end: number): number => {
       if (stays[dir]) return 0;
@@ -302,20 +321,34 @@ export const useSelect = ({
       const place = placeRef.current;
       if (place?.isTaken !== true) return;
       e.preventDefault();
-      select([place.cell]);
+      selectBlock({ anchor: place.cell, head: place.cell });
       reveal(place.cell);
       return;
     }
     e.preventDefault();
+    const merges = mergesRef.current;
     const back = e.shiftKey ? -1 : 1;
+    // A step leaves a merged cell from its far edge, in the row or column of the cell
+    // that an earlier step came to.
+    const { start, end } = extentOf(rows[at.y].cells[at.x], at);
+    const leave = ({ x, y }: xy.XY): xy.XY => ({
+      x: x === 0 ? at.x : x > 0 ? end.x : start.x,
+      y: y === 0 ? at.y : y > 0 ? end.y : start.y,
+    });
     let next: xy.XY | null;
-    if (arrow != null) next = stepFrom(rows, at, arrow, e.metaKey || e.ctrlKey);
-    else if (isEnter) next = xy.translate(at, { x: 0, y: back });
-    else next = nextCellPosition(rows, at, back);
+    if (arrow != null)
+      next = stepFrom(rows, leave(arrow), arrow, e.metaKey || e.ctrlKey);
+    else if (isEnter) {
+      const down = { x: 0, y: back };
+      next = xy.translate(leave(down), down);
+    } else {
+      next = nextCellPosition(rows, at, back);
+      while (next != null && Merge.isCovered(merges, rows[next.y].cells[next.x]))
+        next = nextCellPosition(rows, next, back);
+    }
     const key = next == null ? undefined : rows[next.y]?.cells[next.x];
     if (key == null) return;
-    if (extend && anchor != null) selectBlock({ anchor, head: key });
-    else select([key]);
+    selectBlock({ anchor: extend && anchor != null ? anchor : key, head: key });
     reveal(key);
   };
 
