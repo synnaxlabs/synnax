@@ -28,6 +28,7 @@ import (
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
 	. "github.com/synnaxlabs/x/diagnostics/testutil"
+	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -1772,6 +1773,33 @@ var _ = Describe("Statement Compiler", func() {
 					OpLocalSet, 2,
 				))
 			})
+
+			DescribeTable("Should return the error of a field value",
+				func(bCtx SpecContext, value string) {
+					block := MustSucceed(parser.ParseBlock("{t := " + value + "}"))
+					aCtx := acontext.NewRoot(bCtx, block, NewRoot(nil, symbol.Symbol{
+						Name: "sensor",
+						Kind: symbol.KindChannel,
+						Type: types.Chan(types.F64()),
+						ID:   100,
+					}, symbol.Symbol{
+						Name: "tank",
+						Kind: symbol.KindStruct,
+						Type: types.Type{FunctionProperties: types.FunctionProperties{
+							Inputs: types.Params{
+								{Name: "pt", Type: types.Chan(types.F64())},
+								{Name: "limit", Type: types.F64()},
+							},
+						}},
+					}))
+					analyzer.AnalyzeBlock(aCtx)
+					ctx := context.NewRoot(bCtx, aCtx.Scope, aCtx.TypeMap, nil)
+					Expect(statement.CompileBlock(ctx.Child(block))).Error().
+						To(MatchError(query.ErrNotFound))
+				},
+				Entry("for a channel field", "tank{pt = missing, limit = 1.5}"),
+				Entry("for a value field", "tank{pt = sensor, limit = missing}"),
+			)
 
 			It("Should copy the key of a channel that has the name of its alias", func(
 				bCtx SpecContext,
