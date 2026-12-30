@@ -22,6 +22,7 @@ import (
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
+	. "github.com/synnaxlabs/synnax/pkg/service/auth/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/json"
@@ -421,7 +422,7 @@ var _ = Describe("Sessions", func() {
 			)).Error().ToNot(HaveOccurred())
 			Expect(authSvc.Authenticate(ctx, bobToken)).Error().To(SatisfyAll(
 				MatchError(auth.ErrInvalidToken),
-				Not(MatchError(ContainSubstring("session revoked"))),
+				Not(HaveWireType("sy.auth.invalid_token.session_revoked")),
 			))
 		})
 		It("Should tell the caller's other clients of a revocation", func(
@@ -434,9 +435,9 @@ var _ = Describe("Sessions", func() {
 				session.DeleteRequest{Keys: []auth.SessionKey{own, other.Session.Key}},
 			))
 			Expect(authSvc.Authenticate(ctx, other.Token)).Error().
-				To(MatchError(ContainSubstring("session revoked")))
+				To(HaveWireType("sy.auth.invalid_token.session_revoked"))
 			Expect(authSvc.Authenticate(ctx, bobToken)).Error().
-				ToNot(MatchError(ContainSubstring("session revoked")))
+				ToNot(HaveWireType("sy.auth.invalid_token.session_revoked"))
 		})
 		It(
 			"Should deny a user ending another subject's session",
@@ -461,7 +462,7 @@ var _ = Describe("Sessions", func() {
 					session.DeleteRequest{Keys: []auth.SessionKey{key}},
 				)).Error().ToNot(HaveOccurred())
 				Expect(authSvc.Authenticate(ctx, engToken)).Error().
-					To(MatchError(ContainSubstring("session revoked")))
+					To(HaveWireType("sy.auth.invalid_token.session_revoked"))
 			},
 		)
 		It("Should let the owner end another subject's session", func(ctx SpecContext) {
