@@ -623,32 +623,9 @@ func (c Checker) message(
 	at := func(err error, segments ...string) error {
 		return pass(keep, validate.PathedError(err, slices.Concat(path, segments)...))
 	}
-	// writer names a field of the read in an error.
-	writer := func(field string) string {
-		if name == "" {
-			return field
-		}
-		return field + " (" + name + ")"
-	}
 	msg, ok := ic.Message(rm.Message)
 	if !ok {
-		err := validate.Errorf("the ICD %s does not have the message", ic.Name)
-		if name != "" {
-			err = errors.Wrap(err, name)
-		}
-		if err = at(err, "message"); err != nil {
-			return icd.Message{}, false, err
-		}
-		for j, b := range rm.Bindings {
-			bindingPath := slices.Concat(path, []string{"bindings", strconv.Itoa(j)})
-			w := writer(
-				"a field of a message that the ICD " + ic.Name + " does not have",
-			)
-			if err := c.claimBinding(b, w, bindingPath, keep); err != nil {
-				return icd.Message{}, false, err
-			}
-		}
-		return icd.Message{}, false, nil
+		return icd.Message{}, false, c.missingMessage(rm, ic, name, path, keep)
 	}
 	fields := fieldsOf(msg.Payload)
 	msgName := msg.Name
@@ -671,34 +648,88 @@ func (c Checker) message(
 			), "bindings", strconv.Itoa(j), "field"); err != nil {
 				return icd.Message{}, false, err
 			}
-			w := writer("a field that message " + msgName + " does not have")
+			w := writerOf("a field that message "+msgName+" does not have", name)
 			if err := c.claimBinding(b, w, bindingPath, keep); err != nil {
 				return icd.Message{}, false, err
 			}
 			continue
 		}
-		w := writer("field " + f.name + " of message " + msgName)
+		w := writerOf("field "+f.name+" of message "+msgName, name)
 		if err := c.checkBinding(b, f, w, bindingPath, keep); err != nil {
 			return icd.Message{}, false, err
 		}
 	}
+	if err := checkDisabled(rm, fields, path, keep); err != nil {
+		return icd.Message{}, false, err
+	}
+	return msg, true, nil
+}
+
+// checkDisabled checks that rm, at path, disables no field of fields that it also
+// enables. It returns the first validation error that keep, when not nil, does not go
+// on past.
+func checkDisabled(
+	rm icd.ReadMessage,
+	fields map[icd.FieldKey]field,
+	path []string,
+	keep func(error) bool,
+) error {
 	for j, b := range rm.DisabledBindings {
 		if !lo.ContainsBy(rm.Bindings, func(on icd.ReadBinding) bool {
 			return on.Field == b.Field
 		}) {
 			continue
 		}
-		if err := at(
+		if err := pass(keep, validate.PathedError(
 			validate.Errorf(
 				"field %s is enabled and disabled at the same time",
 				fields[b.Field].name,
 			),
-			"disabled_bindings", strconv.Itoa(j), "field",
-		); err != nil {
-			return icd.Message{}, false, err
+			slices.Concat(
+				path, []string{"disabled_bindings", strconv.Itoa(j), "field"},
+			)...,
+		)); err != nil {
+			return err
 		}
 	}
-	return msg, true, nil
+	return nil
+}
+
+// missingMessage reports that ic lacks the message of rm, the read at path that name
+// names, and claims each channel of its bindings. It returns the first validation error
+// that keep, when not nil, does not go on past.
+func (c Checker) missingMessage(
+	rm icd.ReadMessage,
+	ic icd.ICD,
+	name string,
+	path []string,
+	keep func(error) bool,
+) error {
+	err := validate.Errorf("the ICD %s does not have the message", ic.Name)
+	if name != "" {
+		err = errors.Wrap(err, name)
+	}
+	err = validate.PathedError(err, slices.Concat(path, []string{"message"})...)
+	if err = pass(keep, err); err != nil {
+		return err
+	}
+	w := writerOf("a field of a message that the ICD "+ic.Name+" does not have", name)
+	for j, b := range rm.Bindings {
+		bindingPath := slices.Concat(path, []string{"bindings", strconv.Itoa(j)})
+		if err = c.claimBinding(b, w, bindingPath, keep); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// writerOf names field, a field of the read that name names, in an error. A read with
+// no name leaves only field.
+func writerOf(field, name string) string {
+	if name == "" {
+		return field
+	}
+	return field + " (" + name + ")"
 }
 
 // claimBinding claims each channel of b, the binding at path of the field that writer
