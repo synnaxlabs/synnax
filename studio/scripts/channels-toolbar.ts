@@ -12,7 +12,8 @@ import { capture, fixtures } from "@/index";
 /**
  * Docs `client/channels/toolbar`: with an empty line plot open on live data, open the
  * Channels toolbar, double-click tank_pressure onto the plot, drag tank_temperature
- * onto it, browse a channel's context menu, and move both channels to a new folder "Tank".
+ * onto it, browse a channel's context menu, and move both channels to a new
+ * folder "Tank".
  */
 export default async (session: capture.CaptureSession): Promise<void> => {
   const fixture = await fixtures.sineTelemetry({ prefix: "tank" });
