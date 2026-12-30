@@ -365,7 +365,8 @@ describe("Channel.Chooser", () => {
 
     it("should say why it cannot list the channels when the Core refuses the read", async () => {
       const { key } = await createFolder("valve", 2);
-      const viewer = createTestClient();
+      // The client also reports the failure of its own background reads.
+      const viewer = createTestClient({ onInternalError: () => {} });
       const query = { where: { groups: [key] } };
       await PChannel.retrieveList(viewer, query);
       failRequests(viewer, "/channel/retrieve", new Error("the disk is gone"));
