@@ -235,6 +235,7 @@ furb
 fuzztime
 gaal
 gctx
+genpkey
 genproto
 genrule
 getaffinity
@@ -522,6 +523,7 @@ plottable
 pointee
 pointwise
 policyversions
+pqdsa
 preadv
 precheck
 prefault
