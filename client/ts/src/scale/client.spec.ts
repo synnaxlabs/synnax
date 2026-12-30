@@ -271,9 +271,7 @@ describe("scale.Client", () => {
       expect(err).toMatchObject({
         path: ["requests", "1"],
         error: expect.any(ValidationError),
-        message: expect.stringMatching(
-          /^requests\.1: \[key\]: the path names no editable field/,
-        ),
+        message: expect.stringMatching(/^\[key\]: the path names no editable field/),
       });
       for (const c of [client, createTestClient()])
         await expect(c.scales.retrieve(key)).rejects.toThrow(

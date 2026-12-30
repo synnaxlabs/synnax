@@ -13,6 +13,7 @@ import {
   type optional,
   primitive,
   record,
+  strings,
   TimeStamp,
   uuid,
 } from "@synnaxlabs/x";
@@ -213,7 +214,8 @@ export type Heading =
 /**
  * Turns any thrown value into an error status. The heading sets the message and name.
  * The heading's description, then the error's own message and its flattened cause
- * chain, form the description, and the details keep the error and its stack.
+ * chain as a sentence with a capital, form the description, and the details keep the
+ * error and its stack. The text of a `toStatus()` method stays as written.
  */
 export const fromException = (
   exc: unknown,
@@ -227,7 +229,9 @@ export const fromException = (
   // Probe the original (pre-coercion) value so a non-Error throwable with a custom
   // `toStatus()` method still contributes its status fields.
   const custom = safeToStatus(exc);
-  const reason = custom?.description ?? joinParts([err.message, causeChain(err)], ": ");
+  const reason =
+    custom?.description ??
+    strings.startSentence(joinParts([err.message, causeChain(err)], ": "));
   const lead = custom?.message === message ? undefined : custom?.message;
   return create<typeof exceptionDetailsSchema, "error">({
     variant: "error",
