@@ -39,7 +39,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
-	"github.com/synnaxlabs/synnax/pkg/service/text"
+	servicetext "github.com/synnaxlabs/synnax/pkg/service/text"
 	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -159,7 +159,7 @@ var _ = Describe("Tree files", func() {
 		}
 		b = MustSucceed(json.Marshal(body, json.Deterministic(true)))
 		paths := []string{trip.Key.String(), "Alarms.Trip"}
-		for _, s := range text.Builtins() {
+		for _, s := range servicetext.Builtins() {
 			paths = append(paths, s.Key.String(), s.Name)
 		}
 		return strings.NewReplacer(paths...).Replace(string(b))
