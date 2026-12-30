@@ -227,7 +227,7 @@ void State::drop_arrival() {
 }
 
 void State::split_arrival(const x::telem::Frame &frame) {
-    auto &found = this->clockless;
+    auto &found = this->unclocked;
     found.clear();
     for (size_t i = 0; i < frame.size(); i++)
         if ((*frame.series)[i].clock == 0) found.emplace_back((*frame.channels)[i], i);

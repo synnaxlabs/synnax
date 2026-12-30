@@ -310,7 +310,7 @@ class State {
     size_t next_cycle = 0;
     /// @brief the scratch space of split_arrival: the key and the index of each series
     /// with no clock.
-    std::vector<std::pair<types::ChannelKey, size_t>> clockless;
+    std::vector<std::pair<types::ChannelKey, size_t>> unclocked;
     /// @brief the last timestamp that the clock of this cycle gave to a node.
     x::telem::Timestamp reserved = x::telem::Timestamp(0);
     /// @brief the first body write error since the last take_write_error.

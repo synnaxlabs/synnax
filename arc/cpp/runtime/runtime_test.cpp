@@ -1205,8 +1205,13 @@ TEST(RuntimeComputeTest, LoopBudgetDiscardsWrites) {
 }
 
 /// @brief runs a program that copies channel 1 to channel 3 on frames, and sets copied
-/// to the values that it writes.
-void copy_frames(std::vector<x::telem::Frame> frames, std::vector<double> &copied) {
+/// to the values that it writes. When stored is true, channel 3 is a stored channel, so
+/// each output holds the time of its samples.
+void copy_frames(
+    std::vector<x::telem::Frame> frames,
+    std::vector<double> &copied,
+    const bool stored = false
+) {
     const auto param =
         [](const std::string &name, const types::Kind kind, const nlohmann::json &v) {
             types::Param p;
@@ -1237,10 +1242,13 @@ void copy_frames(std::vector<x::telem::Frame> frames, std::vector<double> &copie
     prog.nodes = {on, write};
     const std::vector<stl::channels::Digest> digests{
         {.key = 1, .data_type = x::telem::FLOAT64_T, .is_virtual = true},
-        {.key = 3, .data_type = x::telem::FLOAT64_T, .is_virtual = true},
+        {.key = 3, .data_type = x::telem::FLOAT64_T, .is_virtual = !stored},
     };
     const auto state = ASSERT_NIL_P(state::State::open(prog));
-    const auto channels = channel_state_of(digests);
+    const auto channels = std::make_shared<stl::channels::State>(
+        digests,
+        stl::channels::create_groups(digests, {3}, {})
+    );
     stl::channels::Module module(channels, nullptr);
     std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
     for (const auto &n: prog.nodes)
@@ -1269,11 +1277,13 @@ void copy_frames(std::vector<x::telem::Frame> frames, std::vector<double> &copie
     ASSERT_EVENTUALLY_GE(waits.load(), before + 2);
     ASSERT_TRUE(runtime.stop());
     Output out;
-    while (runtime.read(out))
+    while (runtime.read(out)) {
+        EXPECT_EQ(out.frame.has_times(), stored);
         for (const auto &[key, series]: out.frame)
             if (key == 3)
                 for (const auto v: series.values<double>())
                     copied.push_back(v);
+    }
 }
 
 /// @brief it should pass on every output of a calculation of two slow inputs, which
@@ -1320,8 +1330,11 @@ TEST(RuntimeSeriesTest, ReadsEachSeriesWithNoClock) {
     EXPECT_EQ(copied, std::vector<double>({1, 2, 3, 4, 5}));
 }
 
-/// @brief it should pass on more series of a frame than its output queue has room for.
-TEST(RuntimeSeriesTest, SendsTheSeriesOfAFrameTogether) {
+class RuntimeOutputQueueTest : public testing::TestWithParam<bool> {};
+
+/// @brief it should pass on more series of a frame than its output queue has room for,
+/// to a virtual and to a stored channel.
+TEST_P(RuntimeOutputQueueTest, SendsEachOutputOfALargeFrame) {
     const auto count = runtime_config().output_queue_capacity * 2;
     x::telem::Frame frame(count);
     std::vector<double> expected;
@@ -1334,7 +1347,9 @@ TEST(RuntimeSeriesTest, SendsTheSeriesOfAFrameTogether) {
     std::vector<x::telem::Frame> frames;
     frames.push_back(std::move(frame));
     std::vector<double> copied;
-    copy_frames(std::move(frames), copied);
+    copy_frames(std::move(frames), copied, GetParam());
     EXPECT_EQ(copied, expected);
 }
+
+INSTANTIATE_TEST_SUITE_P(Stored, RuntimeOutputQueueTest, testing::Bool());
 }

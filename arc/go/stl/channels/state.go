@@ -202,8 +202,8 @@ type ProgramState struct {
 	// arrival is the frame of the last IngestArrival, while IngestHeld has series of it
 	// to ingest.
 	arrival arrival
-	// clockless is the scratch space of splitArrival.
-	clockless []rawSeries
+	// unclocked is the scratch space of splitArrival.
+	unclocked []rawSeries
 }
 
 // NewProgramState creates a new ProgramState from channel digests and the groups of the
@@ -265,22 +265,22 @@ func (ps *ProgramState) IngestHeld() bool {
 // splitArrival returns the raw index of each series of fr that each cycle reads, or nil
 // when one cycle reads all of fr.
 func (ps *ProgramState) splitArrival(fr telem.Frame[uint32]) [][]int {
-	ps.clockless = ps.clockless[:0]
+	ps.unclocked = ps.unclocked[:0]
 	keys, series := fr.RawKeys(), fr.RawSeries()
 	for rawI, key := range keys {
 		if series[rawI].Clock == 0 && !fr.ShouldExcludeRaw(rawI) {
-			ps.clockless = append(ps.clockless, rawSeries{key: key, raw: rawI})
+			ps.unclocked = append(ps.unclocked, rawSeries{key: key, raw: rawI})
 		}
 	}
-	if len(ps.clockless) < 2 {
+	if len(ps.unclocked) < 2 {
 		return nil
 	}
-	slices.SortFunc(ps.clockless, func(a, b rawSeries) int {
+	slices.SortFunc(ps.unclocked, func(a, b rawSeries) int {
 		return cmp.Or(cmp.Compare(a.key, b.key), cmp.Compare(a.raw, b.raw))
 	})
 	most, run := 1, 1
-	for i, s := range ps.clockless[1:] {
-		if s.key != ps.clockless[i].key {
+	for i, s := range ps.unclocked[1:] {
+		if s.key != ps.unclocked[i].key {
 			run = 0
 		}
 		run++
@@ -291,8 +291,8 @@ func (ps *ProgramState) splitArrival(fr telem.Frame[uint32]) [][]int {
 	}
 	// The newest series of each channel goes to the last cycle, so count from the end.
 	cycles, left := make([][]int, most), most
-	for i, s := range slices.Backward(ps.clockless) {
-		if i+1 < len(ps.clockless) && s.key != ps.clockless[i+1].key {
+	for i, s := range slices.Backward(ps.unclocked) {
+		if i+1 < len(ps.unclocked) && s.key != ps.unclocked[i+1].key {
 			left = most
 		}
 		left--

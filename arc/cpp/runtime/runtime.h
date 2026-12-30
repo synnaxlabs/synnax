@@ -56,6 +56,15 @@ constexpr x::control::Authority DEFAULT_AUTHORITY = x::control::AUTHORITY_ABSOLU
 struct Output {
     x::telem::Frame frame;
     std::vector<state::AuthorityChange> authority_changes;
+    /// @brief the outputs of the later cycles that read the same input frame, in order.
+    /// They share one place in the output queue. Runtime::read gives each one alone, so
+    /// it is empty there.
+    std::vector<Output> rest;
+
+    /// @brief returns true when a cycle wrote nothing and changed no authority.
+    [[nodiscard]] bool empty() const {
+        return this->frame.empty() && this->authority_changes.empty();
+    }
 };
 
 struct Config {
@@ -141,6 +150,10 @@ class Runtime {
     x::telem::MonoClock clock;
     x::queue::SPSC<x::telem::Frame> inputs;
     x::queue::SPSC<Output> outputs;
+    /// @brief the rest of the last output that read took from outputs, and the position
+    /// of the next one to give. Only the thread that calls read uses them.
+    std::vector<Output> unread;
+    std::size_t next_unread = 0;
     /// @brief the used frames of outputs, which run_thread fills again.
     x::queue::SPSC<x::telem::Frame> used;
     /// @brief measures the elapsed time since run() started.
@@ -160,7 +173,7 @@ class Runtime {
     /// @brief moves out into the output queue, unless it is empty.
     /// @returns false when the queue is closed.
     bool send(Output &out) {
-        if (out.frame.empty() && out.authority_changes.empty()) return true;
+        if (out.empty()) return true;
         const auto pushed = this->outputs.push(std::move(out));
         out = Output{};
         if (pushed) return true;
@@ -299,18 +312,18 @@ public:
                     return;
                 }
                 deadline = this->scheduler->next_deadline();
-                // The cycles of one frame share an output, so that they do not fill the
-                // queue. A frame holds one time for each group, and the changes of an
-                // output apply before its frame.
-                auto changes = this->state->flush_authority_changes();
-                if ((out.frame.has_times() || !changes.empty()) && !this->send(out))
-                    break;
-                if (out.frame.series == nullptr && this->used.try_pop(out.frame))
-                    out.frame.clear();
-                if (!changes.empty()) out.authority_changes = std::move(changes);
+                Output written;
+                if (this->used.try_pop(written.frame)) written.frame.clear();
+                written.authority_changes = this->state->flush_authority_changes();
                 this->channels->clear_reads(cycle.now);
-                this->clock.advance(this->flush(out.frame, cycle.now));
+                this->clock.advance(this->flush(written.frame, cycle.now));
                 this->report_skips();
+                // A frame with many series must not fill the queue, so the outputs of
+                // its cycles go in together.
+                if (out.empty())
+                    out = std::move(written);
+                else if (!written.empty())
+                    out.rest.push_back(std::move(written));
                 if (!held && !this->send(out)) break;
                 // A consumer drains the closed outputs before it sees the close.
                 if (this->exited && this->exited()) {
@@ -336,6 +349,8 @@ public:
         if (this->breaker.running()) return false;
         this->inputs.reset();
         this->outputs.reset();
+        this->unread.clear();
+        this->next_unread = 0;
         this->mod->resume();
         this->breaker.start();
         this->run_thread = std::thread([this]() { this->run(); });
@@ -377,7 +392,18 @@ public:
         return x::errors::NIL;
     }
 
-    bool read(Output &out) { return this->outputs.pop(out); }
+    /// @brief waits for the output of the next cycle that wrote one.
+    /// @returns false when the runtime stopped and gave all of its outputs.
+    bool read(Output &out) {
+        if (this->next_unread < this->unread.size()) {
+            out = std::move(this->unread[this->next_unread++]);
+            return true;
+        }
+        if (!this->outputs.pop(out)) return false;
+        this->unread = std::exchange(out.rest, {});
+        this->next_unread = 0;
+        return true;
+    }
 
     /// @brief gives back the frame of an output that the caller is done with. The
     /// runtime thread then frees or fills it, so the allocator lock of its memory stays
