@@ -29,10 +29,12 @@ const base = Flux.createUpdate<CreateParams>({
       folder: { key, name },
     } = data;
     const { folders } = client.arcs;
-    await client.batch.send([
-      folders.createRequest({ parent: ancestorID.key, key, name }),
-      ...folders.moveRequests(arc.folder.resourceID(key), ...top),
-    ]);
+    await Arc.Folder.describeFailure(() =>
+      client.batch.send([
+        folders.createRequest({ parent: ancestorID.key, key, name }),
+        ...folders.moveRequests(arc.folder.resourceID(key), ...top),
+      ]),
+    );
     return data;
   },
 });
