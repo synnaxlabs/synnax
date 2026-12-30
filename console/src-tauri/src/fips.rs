@@ -194,7 +194,22 @@ pub fn load(module: &Module) -> io::Result<()> {
             )));
         }
     }
+    // A file that does not read counts as a system that NIST did not test.
+    if cfg!(target_os = "linux")
+        && !tested_on(&fs::read_to_string("/etc/os-release").unwrap_or_default())
+    {
+        eprintln!("NIST tested this module only on Ubuntu and Debian, not on this Linux system");
+    }
     Ok(())
+}
+
+/// Returns true when NIST tested the module on the Linux system whose os-release file has
+/// this content.
+fn tested_on(os_release: &str) -> bool {
+    os_release
+        .lines()
+        .find_map(|line| line.strip_prefix("ID="))
+        .is_some_and(|id| matches!(id.trim_matches(['"', '\'']), "ubuntu" | "debian"))
 }
 
 /// Returns the path as OpenSSL takes it.
@@ -293,5 +308,21 @@ pub fn active() -> bool {
         OSSL_PROVIDER_available(ptr::null_mut(), c"fips".as_ptr()) == 1
             && OSSL_PROVIDER_available(ptr::null_mut(), c"default".as_ptr()) == 0
             && openssl_sys::EVP_default_properties_is_fips_enabled(ptr::null_mut()) == 1
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn knows_the_linux_systems_that_nist_tested() {
+        assert!(tested_on("NAME=\"Ubuntu\"\nID=ubuntu\nID_LIKE=debian\n"));
+        assert!(tested_on("ID=\"debian\""));
+        assert!(!tested_on(
+            "NAME=\"Linux Mint\"\nID=linuxmint\nID_LIKE=ubuntu\n"
+        ));
+        assert!(!tested_on("ID=\"rhel\"\n"));
+        assert!(!tested_on(""));
     }
 }
