@@ -32,7 +32,8 @@ describe("session", () => {
       const sessions = await client.auth.sessions.retrieve();
       const own = sessions.find((s) => s.key === client.auth.session?.key);
       expect(own?.client).toEqual("Test bench");
-      expect(own?.address).toMatch(/^(127\.0\.0\.1|::1)$/);
+      // the exact address depends on the network between the client and the Core
+      expect(own?.address).toMatch(/^[\da-f.:]+$/);
       expect(own?.created.after(before)).toBe(true);
     });
 

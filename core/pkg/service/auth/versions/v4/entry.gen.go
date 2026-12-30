@@ -12,4 +12,4 @@
 package v4
 
 // GorpKey implements gorp.Entry.
-func (e EndedSession) GorpKey() SessionKey { return e.Key }
+func (s Session) GorpKey() SessionKey { return s.Key }

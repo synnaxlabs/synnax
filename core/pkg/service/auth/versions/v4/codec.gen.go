@@ -17,20 +17,28 @@ import (
 )
 
 // EncodeOrc writes the value to w in the Orc binary format.
-func (es EndedSession) EncodeOrc(w *orc.Writer) error {
-	w.Write(es.Key[:])
-	w.Bool(es.Hash != nil)
-	if es.Hash != nil {
-		w.WriteWithLen(es.Hash)
+func (s Session) EncodeOrc(w *orc.Writer) error {
+	w.Write(s.Key[:])
+	w.Bool(s.Hash != nil)
+	if s.Hash != nil {
+		w.WriteWithLen(s.Hash)
 	}
-	w.String(string(es.Reason))
-	w.Int64(int64(es.Time))
+	if err := s.Subject.EncodeOrc(w); err != nil {
+		return err
+	}
+	w.Write(s.Credential[:])
+	w.Int64(int64(s.CredentialVersion))
+	w.Int64(int64(s.LastActive))
+	w.Int64(int64(s.Created))
+	w.String(s.Client)
+	w.String(s.Address)
 	return nil
 }
 
 // DecodeOrc reads the value from r in the Orc binary format.
-func (es *EndedSession) DecodeOrc(r *orc.Reader) error {
-	if _, err := r.Read(es.Key[:]); err != nil {
+func (s *Session) DecodeOrc(r *orc.Reader) error {
+	var err error
+	if _, err := r.Read(s.Key[:]); err != nil {
 		return err
 	}
 	{
@@ -39,25 +47,44 @@ func (es *EndedSession) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 		if present {
-			es.Hash, err = r.ReadWithLen()
+			s.Hash, err = r.ReadWithLen()
 			if err != nil {
 				return err
 			}
 		}
 	}
-	{
-		rawV, err := r.String()
-		if err != nil {
-			return err
-		}
-		es.Reason = EndReason(rawV)
+	if err = s.Subject.DecodeOrc(r); err != nil {
+		return err
+	}
+	if _, err := r.Read(s.Credential[:]); err != nil {
+		return err
 	}
 	{
 		rawV, err := r.Int64()
 		if err != nil {
 			return err
 		}
-		es.Time = telem.TimeStamp(rawV)
+		s.CredentialVersion = telem.TimeStamp(rawV)
+	}
+	{
+		rawV, err := r.Int64()
+		if err != nil {
+			return err
+		}
+		s.LastActive = telem.TimeStamp(rawV)
+	}
+	{
+		rawV, err := r.Int64()
+		if err != nil {
+			return err
+		}
+		s.Created = telem.TimeStamp(rawV)
+	}
+	if s.Client, err = r.String(); err != nil {
+		return err
+	}
+	if s.Address, err = r.String(); err != nil {
+		return err
 	}
 	return nil
 }

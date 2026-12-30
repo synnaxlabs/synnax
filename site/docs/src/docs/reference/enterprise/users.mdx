@@ -400,9 +400,10 @@ List your sessions, or those of other users, and end the ones that you do not wa
   <Fragment slot="python">
 
 ```python
-for s in client.auth.sessions.retrieve([sy.user.resource_id(user.key)]):
+sessions = client.auth.sessions.retrieve([sy.user.resource_id(user.key)])
+for s in sessions:
     print(s.key, s.client, s.address, s.created, s.last_active)
-client.auth.sessions.delete(s.key)
+client.auth.sessions.delete(*[s.key for s in sessions])
 ```
 
   </Fragment>

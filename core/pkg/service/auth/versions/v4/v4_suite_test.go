@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package v5_test
+package v4_test
 
 import (
 	"testing"
@@ -18,10 +18,10 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-func TestAuthV5(t *testing.T) {
+func TestAuthV4(t *testing.T) {
 	RegisterFailHandler(Fail)
 	msgpack.RegisterUUID()
-	RunSpecs(t, "Service Auth v5 Suite", SuiteConfig())
+	RunSpecs(t, "Service Auth v4 Suite", SuiteConfig())
 }
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
