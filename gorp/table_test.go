@@ -60,7 +60,7 @@ var _ = Describe("Table", func() {
 				Expect(kvs.Set(ctx, key, []byte("damaged"))).To(Succeed())
 				var read []*entry
 				Expect(table.NewRetrieve().Entries(&read).Exec(ctx, db)).
-					ToNot(Succeed())
+					To(MatchError(ContainSubstring("failed to decode")))
 				Expect(table.Keys(db)).To(Equal([]int32{2, 300}))
 			})
 	})
