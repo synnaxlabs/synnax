@@ -175,11 +175,11 @@ func logIntents(e *store.Engine, d *state.Delete) ([]channel.Key, error) {
 	return d.EndedClocks, nil
 }
 
-// RemoveDeleted removes the files of each key with a live delete intent that no open
-// writer claims. The close of a writer asks for it again. A clock goes only once no
-// other key stores a segment on it and no channel names it as its index, so it keeps
-// its intent until then. A key whose removal failed waits for its next delete or the
-// next Open. RemoveDeleted returns when ctx ends.
+// RemoveDeleted removes the files of each key in Keys.Deleting with a live delete
+// intent that no open writer claims. The close of a writer asks for it again. A clock
+// goes only once no other key stores a segment on it and no channel names it as its
+// index, so it keeps its intent until then. A key whose removal failed waits for its
+// next delete or the next Open. RemoveDeleted returns when ctx ends.
 func RemoveDeleted(ctx context.Context, e *store.Engine) {
 	deleting, failed := e.Keys.Removals()
 	if len(deleting) == 0 {
