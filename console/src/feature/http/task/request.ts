@@ -363,7 +363,7 @@ export const fromCurl = (
   const { method, path } = command;
   if (!methods.includes(method))
     throw new Error(
-      `This endpoint sends ${METHOD_LIST.format(methods)}, and the command sends ${method}.`,
+      `This endpoint sends ${METHOD_LIST.format(methods)}, and the command sends ${method}`,
     );
   const held = httpOf(message);
   const keepsPath = path === Server.requestOf(message, bindings).path;

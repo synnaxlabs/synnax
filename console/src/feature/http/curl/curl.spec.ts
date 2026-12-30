@@ -273,7 +273,7 @@ describe("Curl.parse", () => {
         variant: "warning",
         message: "Left out end of cURL command",
         description:
-          "The shell runs `| jq .` apart from curl, so the endpoint does not send it.",
+          "The shell runs `| jq .` apart from curl, so the endpoint does not send it",
       },
     ]);
   });

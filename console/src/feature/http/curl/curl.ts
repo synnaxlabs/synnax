@@ -205,7 +205,7 @@ export const parse = (server: Server, command: string): Imported => {
     notes.push({
       variant: "warning",
       message: "Left out end of cURL command",
-      description: `The shell runs ${codeList([req.rest])} apart from curl, so the endpoint does not send it.`,
+      description: `The shell runs ${codeList([req.rest])} apart from curl, so the endpoint does not send it`,
     });
   let path = pathUnder(server, url);
   if (path == null) {

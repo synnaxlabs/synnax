@@ -1945,7 +1945,7 @@ describe("cURL", () => {
         expect.objectContaining({
           variant: "error",
           message: "Failed to import cURL command",
-          description: "This endpoint sends GET or POST, and the command sends PUT.",
+          description: "This endpoint sends GET or POST, and the command sends PUT",
         }),
       ),
     );
