@@ -342,6 +342,7 @@ keycaps
 keyout
 keyspace
 kfake
+kinfo
 kolkata
 krat
 kratos

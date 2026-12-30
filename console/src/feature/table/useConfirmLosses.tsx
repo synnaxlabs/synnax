@@ -87,6 +87,16 @@ const CHANGE: Words = {
 /** @returns a function that asks before a change of type removes content of cells. */
 export const useConfirmChange = (): Table.ConfirmLosses => useConfirm(CHANGE);
 
+const MERGE: Words = {
+  title: "Table.Cell.Merge",
+  message: "Merge cells?",
+  description: "Only the first cell with content keeps it.",
+  confirm: "Merge",
+};
+
+/** @returns a function that asks before a merge removes content of cells. */
+export const useConfirmMerge = (): Table.ConfirmLosses => useConfirm(MERGE);
+
 const REPLACE: Words = {
   title: "Table.Cell.Replace",
   message: "Replace cell content?",

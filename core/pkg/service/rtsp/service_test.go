@@ -295,10 +295,21 @@ var _ = Describe("Service", func() {
 			Entry("no camera", func(c *rtsp.ReadConfig) {
 				c.Device = nil
 			}, "device: choose a camera"),
-			Entry("no path", func(c *rtsp.ReadConfig) {
-				c.Path = ""
-			}, "path: enter the path of a stream"),
 		)
+
+		It("Should name the channel of a config with no path", func(ctx SpecContext) {
+			c := createCamera(ctx, createRack(ctx), 554, func(c *camera.Camera) {
+				c.Name = "Pad Camera 3"
+			})
+			t := createRead(ctx, c.Rack, rtsp.ReadConfig{Device: &c.Key})
+			found := MustSucceed(svc.RTSP.Read.Slots(ctx, db, t.Key))
+			Expect(found).To(HaveLen(1))
+			Expect(found[0].Name).To(Equal("Pad_Camera_3_video"))
+			Expect(found[0].NotReady).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("path: enter the path of a stream")),
+			))
+		})
 
 		DescribeTable("Should refuse a channel that cannot hold the video",
 			func(

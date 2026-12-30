@@ -68,9 +68,9 @@ TEST(OutputClaims, RefusesSecondTaskOnOutput) {
     OutputClaims claims;
     const auto press = task("press");
     auto first = ASSERT_NIL_P(
-        claims.claim(task("oven"), "42", "rig", {{"1000", "DAC0"}})
+        claims.claim(task("oven"), {{"42", "rig", "1000", "DAC0"}})
     );
-    const auto [refused, err] = claims.claim(press, "42", "rig", {{"1000", "DAC0"}});
+    const auto [refused, err] = claims.claim(press, {{"42", "rig", "1000", "DAC0"}});
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
     ASSERT_EQ(
         err.data(),
@@ -78,7 +78,7 @@ TEST(OutputClaims, RefusesSecondTaskOnOutput) {
     );
     first.clear();
     const auto second = ASSERT_NIL_P(
-        claims.claim(press, "42", "rig", {{"1000", "DAC0"}})
+        claims.claim(press, {{"42", "rig", "1000", "DAC0"}})
     );
 }
 
@@ -87,28 +87,32 @@ TEST(OutputClaims, RefusesSecondTaskOnOutput) {
 TEST(OutputClaims, HoldsEachOutputOfEachDeviceAlone) {
     OutputClaims claims;
     const auto oven = ASSERT_NIL_P(
-        claims.claim(task("oven"), "42", "rig", {{"1000", "DAC0"}})
+        claims.claim(task("oven"), {{"42", "rig", "1000", "DAC0"}})
     );
-    const auto press = ASSERT_NIL_P(
-        claims.claim(task("press"), "42", "rig", {{"1002", "DAC1"}, {"2000", "FIO0"}})
-    );
+    const auto press = ASSERT_NIL_P(claims.claim(
+        task("press"),
+        {{"42", "rig", "1002", "DAC1"}, {"42", "rig", "2000", "FIO0"}}
+    ));
     const auto mixer = ASSERT_NIL_P(
-        claims.claim(task("mixer"), "43", "spare", {{"1000", "DAC0"}})
+        claims.claim(task("mixer"), {{"43", "spare", "1000", "DAC0"}})
     );
 }
 
-/// @brief it should keep no output of a task that it refuses.
+/// @brief it should keep no output of a task that it refuses, on any device.
 TEST(OutputClaims, KeepsNoOutputOfARefusedTask) {
     OutputClaims claims;
     const auto oven = ASSERT_NIL_P(
-        claims.claim(task("oven"), "42", "rig", {{"1000", "DAC0"}})
+        claims.claim(task("oven"), {{"42", "rig", "1000", "DAC0"}})
     );
     ASSERT_OCCURRED_AS_P(
-        claims.claim(task("press"), "42", "rig", {{"1002", "DAC1"}, {"1000", "DAC0"}}),
+        claims.claim(
+            task("press"),
+            {{"43", "spare", "1002", "DAC1"}, {"42", "rig", "1000", "DAC0"}}
+        ),
         driver::errors::CONFIGURATION_ERROR
     );
     const auto mixer = ASSERT_NIL_P(
-        claims.claim(task("mixer"), "42", "rig", {{"1002", "DAC1"}})
+        claims.claim(task("mixer"), {{"43", "spare", "1002", "DAC1"}})
     );
 }
 
@@ -117,10 +121,10 @@ TEST(OutputClaims, SharesClaimsBetweenCopies) {
     OutputClaims claims;
     auto copy = claims;
     const auto oven = ASSERT_NIL_P(
-        claims.claim(task("oven"), "42", "rig", {{"1000", "DAC0"}})
+        claims.claim(task("oven"), {{"42", "rig", "1000", "DAC0"}})
     );
     ASSERT_OCCURRED_AS_P(
-        copy.claim(task("press"), "42", "rig", {{"1000", "DAC0"}}),
+        copy.claim(task("press"), {{"42", "rig", "1000", "DAC0"}}),
         driver::errors::CONFIGURATION_ERROR
     );
 }

@@ -37,6 +37,7 @@ import {
   STUB_REGISTRY,
 } from "@/feature/table/testutil";
 import { Command } from "@/platform/command";
+import { findLastButton } from "@/platform/modals/testutil";
 import {
   createControlRegistry,
   inPointer,
@@ -407,6 +408,90 @@ describe("Table cell menu", () => {
     });
   });
 
+  describe("Merge", () => {
+    const TITLE = ["a", "b", "c"];
+
+    const renderTitle = async (cells: Record<string, Cell>, selected = TITLE) => {
+      const handle = await renderMenu(selected, createGrid(cells));
+      const marks = async () =>
+        (await handle.cells(...TITLE)).map(({ merge }) => merge);
+      return { ...handle, marks };
+    };
+
+    it("should merge a title across the columns, in one step", async () => {
+      const { open, choose, marks, cells } = await renderTitle({
+        a: { config: { value: "Fuel" } },
+      });
+      await open("a");
+      await choose("Merge cells");
+      await waitFor(async () => {
+        const [first, ...others] = await marks();
+        expect(first).toBeDefined();
+        expect(others).toEqual([first, first]);
+      });
+      expect((await cells("a"))[0].config).toMatchObject({ value: "Fuel" });
+      await open("a");
+      await choose("Undo");
+      await waitFor(async () =>
+        expect(await marks()).toEqual([undefined, undefined, undefined]),
+      );
+    });
+
+    it("should ask before cells lose their content, and undo gives it back", async () => {
+      const { open, choose, marks, cells } = await renderTitle({
+        a: { config: { value: "Fuel" } },
+        c: { config: { value: "Ox" } },
+      });
+      const valueOfC = async () => (await cells("c"))[0].config;
+      await open("a");
+      await choose("Merge cells");
+      expect(await screen.findByText("Cell C1 loses its text.")).toBeDefined();
+      fireEvent.click(findLastButton("Cancel"));
+      await waitFor(() => expect(screen.queryByText("Merge cells?")).toBeNull());
+      expect(await marks()).toEqual([undefined, undefined, undefined]);
+      await open("a");
+      await choose("Merge cells");
+      await screen.findByText("Merge cells?");
+      fireEvent.click(findLastButton("Merge"));
+      await waitFor(async () => expect(await valueOfC()).toMatchObject({ value: "" }));
+      expect((await marks())[2]).toBeDefined();
+      await open("a");
+      await choose("Undo");
+      await waitFor(async () =>
+        expect(await valueOfC()).toMatchObject({ value: "Ox" }),
+      );
+      expect(await marks()).toEqual([undefined, undefined, undefined]);
+    });
+
+    it("should unmerge a merged cell and keep its text in the first cell", async () => {
+      const merge = "title";
+      const { open, choose, marks, cells } = await renderTitle({
+        a: { config: { value: "Fuel" }, merge },
+        b: { merge },
+        c: { merge },
+      });
+      await open("a");
+      expect(await screen.findByText("Unmerge cells")).toBeDefined();
+      expect(screen.queryByText("Merge cells")).toBeNull();
+      await choose("Unmerge cells");
+      await waitFor(async () =>
+        expect(await marks()).toEqual([undefined, undefined, undefined]),
+      );
+      expect((await cells("a"))[0].config).toMatchObject({ value: "Fuel" });
+    });
+
+    it.each([
+      ["one cell", ["a"]],
+      ["cells that fill no block", ["a", "e"]],
+    ])("should not be there for %s", async (_, selected) => {
+      const { open } = await renderTitle({}, selected);
+      await open("a");
+      expect(await screen.findByText("Arrange")).toBeDefined();
+      expect(screen.queryByText("Merge cells")).toBeNull();
+      expect(screen.queryByText("Unmerge cells")).toBeNull();
+    });
+  });
+
   describe("Freeze", () => {
     it("should freeze up to a whole column, after the items that insert", async () => {
       const { open, choose, retrieve } = await renderMenu(["a", "d"]);
@@ -465,6 +550,31 @@ describe("Table cell menu", () => {
           fillColor: RED,
           config: { value: "D", textColor: RED, level: "h2" },
         });
+      });
+    });
+
+    it("should copy the lines round a merged cell to a cell and to another one", async () => {
+      const box = { top: LINE, bottom: LINE };
+      const menu = await renderMenu(
+        ["a", "b"],
+        createGrid({
+          a: { merge: "title", borders: { ...box, left: LINE } },
+          b: { merge: "title", borders: { ...box, right: LINE } },
+          e: { merge: "label" },
+          f: { merge: "label" },
+        }),
+      );
+      await copyFrom(menu, "a", ["d", "e", "f"]);
+      await menu.open("d");
+      await openSubmenu("Paste properties");
+      await menu.choose("Style");
+      await waitFor(async () => {
+        const { rows } = await menu.retrieve();
+        const { Borders, Merge } = PTable;
+        const merges = Merge.mergesOf({ rows });
+        const drawn = (cells: string[]) =>
+          Borders.summarize(rows, merges, cells).has("outside");
+        expect([drawn(["d"]), drawn(["e", "f"])]).toEqual([true, true]);
       });
     });
 

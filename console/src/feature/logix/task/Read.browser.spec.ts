@@ -305,6 +305,15 @@ describe("Logix read task form", () => {
     });
   });
 
+  it("should name the new channel of a program tag after the program", async () => {
+    const controller = await createController(client);
+    const tag = uniqueName("Rate");
+    const channels = [createChannel(`Program:Main.${tag}`)];
+    const draft = await createDraft(client, controller.key, channels);
+    await renderRead(draft.key);
+    expect(await screen.findByText(`Main_${tag}`)).toBeTruthy();
+  });
+
   it("should not start with an enabled channel that has no tag", async () => {
     const controller = await createController(client);
     const draft = await createDraft(client, controller.key, [createChannel("")]);
@@ -333,9 +342,9 @@ describe("Logix read task form", () => {
       expect(config.channels[0].scale).toBe(s.key);
     });
     expect(toggle.getAttribute("aria-label")).toBe(`Scaling: ${s.name}`);
-    expect(screen.getAllByRole("region", { name: /^Scaling of/ })).toHaveLength(1);
+    expect(screen.getAllByRole("region", { name: "Scaling" })).toHaveLength(1);
     fireEvent.click(toggle);
-    expect(screen.queryByRole("region", { name: /^Scaling of/ })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Scaling" })).toBeNull();
   });
 
   it("should show the type and the scaling of an entry that names no type", async () => {
