@@ -390,6 +390,7 @@ type Transport struct {
 	NIDeviceRetrieve freighter.UnaryServer[nidevice.RetrieveRequest, nidevice.RetrieveResponse]
 	NIDeviceDispatch freighter.UnaryServer[nidevice.DispatchRequest, nidevice.DispatchResponse]
 	NIDeviceDelete   freighter.UnaryServer[nidevice.DeleteRequest, struct{}]
+	NIDeviceReplace  freighter.UnaryServer[nidevice.ReplaceRequest, struct{}]
 
 	// NI CHASSIS
 	NIChassisCreate   freighter.UnaryServer[nichassis.CreateRequest, nichassis.CreateResponse]
@@ -423,6 +424,7 @@ type Transport struct {
 	LabJackDeviceRetrieve freighter.UnaryServer[labjackdevice.RetrieveRequest, labjackdevice.RetrieveResponse]
 	LabJackDeviceDispatch freighter.UnaryServer[labjackdevice.DispatchRequest, labjackdevice.DispatchResponse]
 	LabJackDeviceDelete   freighter.UnaryServer[labjackdevice.DeleteRequest, struct{}]
+	LabJackDeviceReplace  freighter.UnaryServer[labjackdevice.ReplaceRequest, struct{}]
 
 	// ETHERCAT MASTER
 	EtherCATMasterCreate   freighter.UnaryServer[ethercatmaster.CreateRequest, ethercatmaster.CreateResponse]
@@ -435,6 +437,7 @@ type Transport struct {
 	EtherCATSlaveRetrieve freighter.UnaryServer[ethercatslave.RetrieveRequest, ethercatslave.RetrieveResponse]
 	EtherCATSlaveDispatch freighter.UnaryServer[ethercatslave.DispatchRequest, ethercatslave.DispatchResponse]
 	EtherCATSlaveDelete   freighter.UnaryServer[ethercatslave.DeleteRequest, struct{}]
+	EtherCATSlaveReplace  freighter.UnaryServer[ethercatslave.ReplaceRequest, struct{}]
 
 	// MQTT BROKER
 	MQTTBrokerCreate freighter.UnaryServer[
@@ -1001,6 +1004,7 @@ func (l *Layer) BindTo(t Transport) {
 		t.NIDeviceRetrieve,
 		t.NIDeviceDispatch,
 		t.NIDeviceDelete,
+		t.NIDeviceReplace,
 
 		// NI CHASSIS
 		t.NIChassisCreate,
@@ -1042,6 +1046,7 @@ func (l *Layer) BindTo(t Transport) {
 		t.LabJackDeviceRetrieve,
 		t.LabJackDeviceDispatch,
 		t.LabJackDeviceDelete,
+		t.LabJackDeviceReplace,
 		// MQTT BROKER
 		t.MQTTBrokerCreate,
 		t.MQTTBrokerRetrieve,
@@ -1058,6 +1063,7 @@ func (l *Layer) BindTo(t Transport) {
 		t.EtherCATSlaveRetrieve,
 		t.EtherCATSlaveDispatch,
 		t.EtherCATSlaveDelete,
+		t.EtherCATSlaveReplace,
 
 		// GIT REMOTE
 		t.GitRemoteCreate,
@@ -1508,6 +1514,7 @@ func (l *Layer) BindTo(t Transport) {
 	bind.Retrieve(l.binder, t.NIDeviceRetrieve, l.NIDevice.Retrieve)
 	t.NIDeviceDispatch.BindHandler(bind.Write(l.binder, l.NIDevice.Dispatch))
 	t.NIDeviceDelete.BindHandler(bind.Write(l.binder, l.NIDevice.Delete))
+	t.NIDeviceReplace.BindHandler(bind.Write(l.binder, l.NIDevice.Replace))
 
 	// NI CHASSIS
 	bind.Create(l.binder, t.NIChassisCreate, l.NIChassis.Create, l.NIChassis.Replay())
@@ -1583,6 +1590,7 @@ func (l *Layer) BindTo(t Transport) {
 		bind.Write(l.binder, l.LabJackDevice.Dispatch),
 	)
 	t.LabJackDeviceDelete.BindHandler(bind.Write(l.binder, l.LabJackDevice.Delete))
+	t.LabJackDeviceReplace.BindHandler(bind.Write(l.binder, l.LabJackDevice.Replace))
 	// MQTT BROKER
 	bind.Create(
 		l.binder,
@@ -1616,6 +1624,7 @@ func (l *Layer) BindTo(t Transport) {
 	bind.Retrieve(l.binder, t.EtherCATSlaveRetrieve, l.EtherCATSlave.Retrieve)
 	t.EtherCATSlaveDispatch.BindHandler(bind.Write(l.binder, l.EtherCATSlave.Dispatch))
 	t.EtherCATSlaveDelete.BindHandler(bind.Write(l.binder, l.EtherCATSlave.Delete))
+	t.EtherCATSlaveReplace.BindHandler(l.EtherCATSlave.ReplaceHandler(l.binder))
 
 	// GIT REMOTE
 	bind.Create(l.binder, t.GitRemoteCreate, l.GitRemote.Create, l.GitRemote.Replay())
@@ -1804,6 +1813,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 			auth.MirrorTables(),
 		),
 		Compound: calculation.CompoundTables(),
+		Shipped:  text.ShippedRecords(),
 		Vouched:  secret.Vouched(cfg.Service.Certificate),
 		Holders:  cfg.Service.TaskHolders,
 	}); err != nil {
@@ -1903,6 +1913,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Calculation:     cfg.Service.Calculation,
 		RBAC:            cfg.Service.RBAC,
 		Records:         cfg.Service.Signals.Records(),
+		Shipped:         text.ShippedRecords(),
 		Errors:          cfg.Errors,
 		User:            cfg.Service.User,
 		APIKey:          cfg.Service.APIKey,
@@ -2095,8 +2106,10 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		return nil, err
 	}
 	if l.EtherCATSlave, err = ethercatslave.NewService(ethercatslave.ServiceConfig{
-		Slave:  cfg.Service.EtherCAT.Slaves,
-		Status: cfg.Service.Status,
+		EtherCAT: cfg.Service.EtherCAT,
+		Task:     cfg.Service.Task,
+		Status:   cfg.Service.Status,
+		Stopper:  cfg.Service.TaskStopper,
 	}); err != nil {
 		return nil, err
 	}

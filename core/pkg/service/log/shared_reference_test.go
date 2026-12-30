@@ -17,8 +17,35 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	colortestutil "github.com/synnaxlabs/synnax/pkg/service/color/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
+	"github.com/synnaxlabs/synnax/pkg/service/text"
+	texttestutil "github.com/synnaxlabs/synnax/pkg/service/text/testutil"
 	"github.com/synnaxlabs/x/defaults"
 )
+
+var _ = Describe("Text style references", func() {
+	It("Should inline a deleted text style", func(ctx SpecContext) {
+		gone := texttestutil.Create(ctx, db, textSvc, text.Style{
+			Name: "Alarm", Size: 20, Weight: 700, Project: &proj.Key,
+		})
+		l := defaults.Fill(log.Log{
+			Project:   &proj.Key,
+			Name:      "styled",
+			TextStyle: texttestutil.Ref(gone),
+		})
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Create(ctx, &l)
+		})).To(Succeed())
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return textSvc.NewWriter(tx).Delete(ctx, gone.Key)
+		})).To(Succeed())
+		var res log.Log
+		Expect(svc.NewRetrieve().
+			Where(log.MatchKeys(l.Key)).
+			Entry(&res).
+			Exec(ctx, db)).To(Succeed())
+		Expect(res.TextStyle).To(Equal(texttestutil.Fixed(20, 700)))
+	})
+})
 
 var _ = Describe("Color references", func() {
 	It(

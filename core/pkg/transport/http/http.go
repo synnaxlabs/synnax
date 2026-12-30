@@ -846,6 +846,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/ni/device/delete",
 		),
+		NIDeviceReplace: unary[nidevice.ReplaceRequest, struct{}](
+			router,
+			"/api/v1/ni/device/replace",
+		),
 
 		// NI CHASSIS
 		NIChassisCreate: unary[nichassis.CreateRequest, nichassis.CreateResponse](
@@ -970,6 +974,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/labjack/device/delete",
 		),
+		LabJackDeviceReplace: unary[labjackdevice.ReplaceRequest, struct{}](
+			router,
+			"/api/v1/labjack/device/replace",
+		),
 		// MQTT BROKER
 		MQTTBrokerCreate: unary[
 			mqttbroker.CreateRequest,
@@ -1022,6 +1030,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 		EtherCATSlaveDelete: unary[ethercatslave.DeleteRequest, struct{}](
 			router,
 			"/api/v1/ethercat/slave/delete",
+		),
+		EtherCATSlaveReplace: unary[ethercatslave.ReplaceRequest, struct{}](
+			router,
+			"/api/v1/ethercat/slave/replace",
 		),
 		// GIT REMOTE
 		GitRemoteCreate: unary[
