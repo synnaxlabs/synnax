@@ -103,6 +103,11 @@ func (w Writer) Create(ctx context.Context, a *Arc) error {
 			"reads and writes: set by the Core at each compile",
 		)
 	}
+	if len(b.Units) > 0 {
+		return errors.Wrap(
+			validate.ErrValidation, "units: set by the Core when a unit changes",
+		)
+	}
 	if src, ok := b.Source.Variant.(TextSource); ok {
 		b.Source.Variant = withDocument(src)
 	}
@@ -435,30 +440,46 @@ func (w Writer) sync(ctx context.Context, a Arc, b Build) error {
 	return w.syncTask(ctx, a, b)
 }
 
-// syncKeys stores the channels that b found as the lists of the Arc with base. A build
-// that failed keeps the lists, and equal lists write nothing.
+// syncKeys stores the channels that b found as the lists of the Arc with base, without
+// the units of the channels that it no longer uses. A build that failed keeps the
+// lists, and equal lists write nothing.
 func (w Writer) syncKeys(ctx context.Context, base Base, b Build) error {
-	changed := !slices.Equal(base.Reads, b.reads) ||
-		!slices.Equal(base.Writes, b.writes)
-	if b.err == nil && changed {
-		return w.storeKeys(ctx, base.Key, b.reads, b.writes)
+	if b.err != nil ||
+		slices.Equal(base.Reads, b.reads) && slices.Equal(base.Writes, b.writes) {
+		return nil
 	}
-	return nil
+	return w.storeKeys(ctx, base.Key, b.reads, b.writes)
 }
 
-// storeKeys writes reads and writes as the channel lists of the Arc with key, and
-// attaches the change as an action so that every cache sees it.
+// storeKeys writes reads and writes as the channel lists of the Arc with key, drops the
+// units of the channels in neither, and attaches the change as an action so that every
+// cache sees it.
 func (w Writer) storeKeys(
 	ctx context.Context,
 	key Key,
 	reads, writes []channel.Key,
 ) error {
+	return w.storeBase(ctx, key, func(b *Base) {
+		b.Reads, b.Writes = reads, writes
+		b.Units = slices.DeleteFunc(
+			slices.Clone(b.Units),
+			func(u channel.UnitUse) bool {
+				return !slices.Contains(reads, u.Channel) &&
+					!slices.Contains(writes, u.Channel)
+			},
+		)
+	})
+}
+
+// storeBase changes what the Core keeps in the base of the Arc with key, and attaches
+// the change as an action so that every cache sees it.
+func (w Writer) storeBase(ctx context.Context, key Key, change func(*Base)) error {
 	var synced Arc
 	if err := w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, *Arc](key)).
 		Change(func(_ gorp.Context, a *Arc) *Arc {
 			next := a.Base()
-			next.Reads, next.Writes = reads, writes
+			change(&next)
 			a.SetBase(next)
 			synced = *a
 			return a
@@ -466,7 +487,7 @@ func (w Writer) storeKeys(
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
-	// No client action sets the lists, so every cache takes the Arc as a create.
+	// No client action sets these fields, so every cache takes the Arc as a create.
 	w.dispatcher.WithDispatchKey("").
 		Attach(w.tx, key, NewCreateAction(CreatePayload{Arc: synced}))
 	return nil

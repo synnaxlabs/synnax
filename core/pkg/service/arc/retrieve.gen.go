@@ -57,7 +57,7 @@ func newIndexes() indexes {
 		unitsChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Arc, channel.Key]{
 			Name:     "units.channel",
 			Table:    "channel",
-			OnDelete: gorp.Detach,
+			OnDelete: gorp.Weak,
 			Kind:     gorp.Use,
 			Targets: func(e *Arc) []channel.Key {
 				var targets []channel.Key

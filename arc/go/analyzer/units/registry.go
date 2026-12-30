@@ -49,6 +49,22 @@ var own = map[string]types.Unit{
 	"GB":  {Dimensions: types.DimData, Scale: 8 * 1024 * 1024 * 1024, Name: "GB"},
 }
 
+// bySymbol maps the symbol of a unit in the shared list to the name of the unit here.
+var bySymbol = newSymbols()
+
+func newSymbols() map[string]string {
+	symbols := make(map[string]string)
+	for _, names := range shared {
+		for _, name := range names {
+			symbol := lo.Must(unit.Find(name)).Symbol
+			if _, ok := symbols[symbol]; !ok {
+				symbols[symbol] = name
+			}
+		}
+	}
+	return symbols
+}
+
 // registry maps each unit name to its dimensions, its scale to the base unit of its
 // dimensions, and its display name.
 var registry = newRegistry()
@@ -78,4 +94,19 @@ func newRegistry() map[string]types.Unit {
 func Resolve(name string) (*types.Unit, bool) {
 	u, ok := registry[name]
 	return &u, ok
+}
+
+// Find returns the unit that has the meaning of text in the rest of Synnax, such as pct
+// for %. It returns nil when Arc has no such unit. A gauge pressure and a temperature
+// in °C have none, since their zero is not the zero of a unit of Arc.
+func Find(text string) *types.Unit {
+	u, ok := unit.Find(text)
+	if !ok {
+		return nil
+	}
+	name, ok := bySymbol[u.Symbol]
+	if !ok {
+		return nil
+	}
+	return new(registry[name])
 }

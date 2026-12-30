@@ -51,7 +51,7 @@ UnitUse struct {
     channel Key     {
         @doc value     "is the channel."
         @ref kind      use
-        @ref on_delete detach
+        @ref on_delete weak
     }
     unit    UnitKey {
         @doc value "is the unit, as its key in the units of the channel."

@@ -91,6 +91,31 @@ var _ = Describe("Registry", func() {
 		)
 	})
 
+	Describe("Find", func() {
+		DescribeTable(
+			"Should return the unit that means the same",
+			func(text, name string) {
+				want := MustBeOK(units.Resolve(name))
+				Expect(units.Find(text)).To(Equal(want))
+			},
+			Entry("its own symbol", "psi", "psi"),
+			Entry("another symbol", "%", "pct"),
+			Entry("a symbol with a sign", "µs", "us"),
+			Entry("an alias", "PSI", "psi"),
+			Entry("an absolute temperature", "K", "K"),
+		)
+		DescribeTable(
+			"Should return nil for a unit that it cannot hold",
+			func(text string) { Expect(units.Find(text)).To(BeNil()) },
+			Entry("a temperature with an offset", "°C"),
+			Entry("a gauge pressure", "psig"),
+			Entry("an absolute pressure", "psia"),
+			Entry("a unit of another size here", "ton"),
+			Entry("text that is no unit", "of max"),
+			Entry("no text", ""),
+		)
+	})
+
 	DescribeTable(
 		"Exact conversion factors",
 		func(from, to string, expected float64) {

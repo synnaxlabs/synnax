@@ -223,10 +223,11 @@ type Service struct {
 	// drifts stores what changed in each deployed automation since its deploy.
 	drifts *gorp.Table[drift.Key, *drift.Record]
 	// params returns the channel params of each standard flow function.
-	params func() channelParams
-	closer xio.MultiCloser
-	guard  lifetime.Guard
-	cfg    ServiceConfig
+	params      func() channelParams
+	channelRefs channelReferences
+	closer      xio.MultiCloser
+	guard       lifetime.Guard
+	cfg         ServiceConfig
 	// directories stores the directories below root.
 	directories *directory.Table
 	// root is the directory that holds every Arc.
@@ -266,19 +267,21 @@ func (s *Service) checkedRoot(
 	lookups *resolver.Lookups,
 	base Base,
 ) (*symbol.Symbol, *resolver.BareGuard, error) {
-	channels := readOnlyTimes{
-		Resolver: resolver.NewChecked(
-			s.cfg.Channel, snap, base.Project, lookups,
-		),
-		calculations: s.cfg.Calculation,
-		snap:         snap,
+	channels := func(units []channel.UnitUse) symbol.Resolver {
+		return readOnlyTimes{
+			Resolver: resolver.NewChecked(
+				s.cfg.Channel, snap, base.Project, lookups, units...,
+			),
+			calculations: s.cfg.Calculation,
+			snap:         snap,
+		}
 	}
 	guard, err := resolver.NewBareGuard(
 		ctx,
 		s.cfg.Channel,
 		snap,
 		lookups,
-		channels,
+		channels(base.Units),
 		slices.Concat(base.Reads, base.Writes),
 		nil,
 	)
@@ -287,8 +290,7 @@ func (s *Service) checkedRoot(
 	}
 	root := s.newRoot(
 		guard,
-		channels,
-		s.checkedModuleSource(snap, lookups, base.Project),
+		s.checkedModuleSource(snap, lookups, base.Project, channels),
 		nil,
 		true,
 	)
@@ -296,20 +298,19 @@ func (s *Service) checkedRoot(
 	return root, guard, nil
 }
 
-// newRoot builds a root that resolves its channel names with channels and the channel
-// names of each module it imports with modules. With hidden, its diagnostics name no
-// channel that its text does not, for a root whose channels are not only those that the
-// reader of the diagnostics may see.
+// newRoot builds a root that resolves its channel names with channels and reads the
+// modules that it imports from source. With hidden, its diagnostics name no channel
+// that its text does not, for a root whose channels are not only those that the reader
+// of the diagnostics may see.
 func (s *Service) newRoot(
-	channels, modules symbol.Resolver,
-	source func(context.Context, string) (arctext.Text, error),
+	channels symbol.Resolver,
+	source func(context.Context, string) (arctext.Module, error),
 	paths func(context.Context) ([]string, error),
 	hidden bool,
 ) *symbol.Symbol {
 	loader := arctext.NewLoader(arctext.LoaderConfig{
 		Source:             source,
 		Paths:              paths,
-		Channels:           modules,
 		Ambient:            standardSymbols,
 		ChannelNamesHidden: hidden,
 	})
@@ -457,22 +458,21 @@ func (s *Service) newLSPRoot(
 ) *symbol.Symbol {
 	access := newReadAccess(allowed)
 	channels := s.lspChannels(access, nil)
-	return s.lspRoot(access, channels, channels, nil)
+	return s.lspRoot(access, channels(nil), channels, nil)
 }
 
-// lspChannels returns a resolver of the channels that access allows and that a program
-// of the project reader can name.
-func (s *Service) lspChannels(
-	access *readAccess,
-	reader *project.Key,
-) arc.SymbolResolver {
-	return resolver.NewConsistent(readOnlyTimes{
-		Resolver: resolver.NewSubject(
-			s.cfg.Channel, s.cfg.DB, reader, access.predicate,
-		),
-		calculations: s.cfg.Calculation,
-		snap:         s.cfg.DB,
-	})
+// lspChannels returns the resolvers of the channels that access allows and that a
+// program of the project reader can name.
+func (s *Service) lspChannels(access *readAccess, reader *project.Key) unitChannels {
+	return func(units []channel.UnitUse) symbol.Resolver {
+		return resolver.NewConsistent(readOnlyTimes{
+			Resolver: resolver.NewSubject(
+				s.cfg.Channel, s.cfg.DB, reader, access.predicate, units...,
+			),
+			calculations: s.cfg.Calculation,
+			snap:         s.cfg.DB,
+		})
+	}
 }
 
 // lspRoot builds the root of an LSP analysis for access, which resolves channel names
@@ -480,13 +480,13 @@ func (s *Service) lspChannels(
 // modules that a program of the project reader sees.
 func (s *Service) lspRoot(
 	access *readAccess,
-	channels, modules symbol.Resolver,
+	channels symbol.Resolver,
+	modules unitChannels,
 	reader *project.Key,
 ) *symbol.Symbol {
 	return s.newRoot(
 		channels,
-		modules,
-		s.moduleSource(s.cfg.DB, reader, access.readable()),
+		s.moduleSource(s.cfg.DB, reader, modules, access.readable()),
 		s.modulePaths(reader, access.allows),
 		false,
 	)
@@ -511,7 +511,7 @@ func (s *Service) newDocumentRoot(
 	}
 	channels := s.lspChannels(access, edited.project)
 	if !ok {
-		return s.lspRoot(access, channels, channels, nil), nil, nil
+		return s.lspRoot(access, channels(nil), channels, nil), nil, nil
 	}
 	predicate, err := access.predicate(ctx)
 	if err != nil {
@@ -522,7 +522,7 @@ func (s *Service) newDocumentRoot(
 		s.cfg.Channel,
 		s.cfg.DB,
 		new(resolver.Lookups),
-		channels,
+		channels(edited.units),
 		edited.kept,
 		predicate,
 	)
@@ -539,6 +539,8 @@ func (s *Service) newDocumentRoot(
 type edited struct {
 	// kept holds the channels that the last compile of the record used.
 	kept []channel.Key
+	// units holds the units that the record names for its channels.
+	units []channel.UnitUse
 	// project is the project of an Arc, of the output of a calculation, or of the
 	// place.
 	project *project.Key
@@ -608,8 +610,8 @@ func documentResource(doc uri.URI) (resource.ID, bool) {
 	return id, err == nil
 }
 
-// retrieveEditedArc returns the reads and writes of the Arc with key, and its project.
-// It returns false when no Arc that access allows has the key.
+// retrieveEditedArc returns the reads, writes, and units of the Arc with key, and its
+// project. It returns false when no Arc that access allows has the key.
 func (s *Service) retrieveEditedArc(
 	ctx context.Context,
 	access *readAccess,
@@ -627,11 +629,13 @@ func (s *Service) retrieveEditedArc(
 	b := arcs[0].Base()
 	return edited{
 		kept:    slices.Concat(b.Reads, b.Writes),
+		units:   b.Units,
 		project: b.Project,
 	}, true, nil
 }
 
-// retrieveEditedCalculation returns the reads of the calculation whose output is the
+// retrieveEditedCalculation returns the reads and units of the calculation whose output
+// is the
 // channel with key, and the project of the output. It returns false when access refuses
 // a retrieve of it or no calculation has that output.
 func (s *Service) retrieveEditedCalculation(
@@ -660,7 +664,11 @@ func (s *Service) retrieveEditedCalculation(
 		Exec(ctx, s.cfg.DB); err != nil {
 		return edited{}, false, err
 	}
-	return edited{kept: calcs[0].Reads, project: ch.Project}, true, nil
+	return edited{
+		kept:    calcs[0].Reads,
+		units:   calcs[0].Units,
+		project: ch.Project,
+	}, true, nil
 }
 
 // readAccess reads the access of an LSP subject at the first lookup of one root.
@@ -953,6 +961,7 @@ func (s *Service) recordArc(
 		next := again.Base()
 		return againHash == hash && slices.Equal(next.Reads, base.Reads) &&
 			slices.Equal(next.Writes, base.Writes) &&
+			slices.Equal(next.Units, base.Units) &&
 			sameProject(next.Project, base.Project), nil
 	})
 }
@@ -1254,6 +1263,7 @@ func newService(cfg ServiceConfig) *Service {
 		state:         cfg.Table.state,
 		table:         cfg.Table.table,
 		indexes:       cfg.Table.indexes,
+		channelRefs:   cfg.Table.channelRefs,
 		directories:   cfg.Table.directories,
 		root:          cfg.Table.root,
 		drifts:        cfg.Table.drifts,

@@ -62,15 +62,14 @@ var modules = map[string]string{
 
 func newRoot() *symbol.Symbol {
 	loader := text.NewLoader(text.LoaderConfig{
-		Source: func(_ context.Context, path string) (text.Text, error) {
+		Source: func(_ context.Context, path string) (text.Module, error) {
 			src, ok := modules[path]
 			if !ok {
-				return text.Text{}, errors.Wrapf(symbol.ErrModuleNotFound, "%q", path)
+				return text.Module{}, errors.Wrapf(symbol.ErrModuleNotFound, "%q", path)
 			}
-			return text.Text{Raw: src}, nil
+			return text.Module{Text: text.Text{Raw: src}, Channels: channels}, nil
 		},
-		Channels: channels,
-		Ambient:  stl.NewSymbols,
+		Ambient: stl.NewSymbols,
 	})
 	return symbol.NewRoot(channels, stl.NewSymbols(), symbol.WithModules(loader))
 }
