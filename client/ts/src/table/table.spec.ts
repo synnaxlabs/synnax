@@ -14,7 +14,7 @@ import { NotFoundError } from "@/index";
 import { query } from "@/query";
 import { table } from "@/table";
 import { createTestClient, expectDeleted, waitForStreamLive } from "@/testutil";
-import { type text } from "@/text";
+import type { text } from "@/text";
 
 const client = createTestClient();
 
