@@ -87,12 +87,16 @@ var _ = Describe("Units", func() {
 			Exec(ctx, n.DB)).To(Succeed())
 		return stored
 	}
-	apply := func(ctx context.Context, acts ...channel.Action) {
+	applyTo := func(ctx context.Context, key channel.Key, acts ...channel.Action) {
 		GinkgoHelper()
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			_, err := cfg.Channel.NewWriter(tx).Apply(ctx, ch.Key(), acts...)
+			_, err := cfg.Channel.NewWriter(tx).Apply(ctx, key, acts...)
 			return err
 		})).To(Succeed())
+	}
+	apply := func(ctx context.Context, acts ...channel.Action) {
+		GinkgoHelper()
+		applyTo(ctx, ch.Key(), acts...)
 	}
 	label := func(key channel.UnitKey, text string) channel.Action {
 		return channel.NewLabelUnitAction(
@@ -314,6 +318,23 @@ var _ = Describe("Units", func() {
 			Expect(next().Unmarshal[float64]()).
 				To(HaveExactElements(about(2 * barInPSI)))
 		})
+
+		It("Should calculate into the unit that the output gets while it is streamed",
+			func(ctx SpecContext) {
+				output := calculate(ctx, fmt.Sprintf("return %s * 2", ch.Name))
+				next := stream(ctx, output)
+				write(ctx, 1, 1, "")
+				Expect(next().Unit).To(BeZero())
+				applyTo(ctx, output, channel.NewSetUnitAction(
+					channel.SetUnitPayload{Unit: "psi"},
+				))
+				second := telem.TimeStamp(1)
+				Eventually(func(g Gomega) {
+					second++
+					write(ctx, second, 1, "")
+					g.Expect(next().Unit).To(Equal(uint16(1)))
+				}).Should(Succeed())
+			})
 	})
 
 	Describe("FixUnits", func() {
