@@ -45,12 +45,16 @@ func Units(
 	count := e.Register()
 	defer e.Unregister(count)
 	var units []UnitRange
-	err := eachRange(e, key, tr, func(seg *state.Segment, next telem.TimeRange) {
-		if n := len(units); n > 0 && units[n-1].Unit == seg.Unit {
+	err := eachRange(e, key, tr, func(r state.Range, next telem.TimeRange) {
+		// The clock can go on to a first sample that comes after tr.
+		if r.Pointer.First >= tr.End {
+			return
+		}
+		if n := len(units); n > 0 && units[n-1].Unit == r.Segment.Unit {
 			units[n-1].TimeRange.End = next.End
 			return
 		}
-		units = append(units, UnitRange{Unit: seg.Unit, TimeRange: next})
+		units = append(units, UnitRange{Unit: r.Segment.Unit, TimeRange: next})
 	})
 	return units, err
 }

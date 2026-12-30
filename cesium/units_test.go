@@ -378,6 +378,24 @@ var _ = Describe("Units", func() {
 			Entry("in parts", true),
 		)
 
+		It(
+			"Should leave out a unit whose first sample comes after the time range",
+			func(
+				ctx SpecContext,
+			) {
+				expectUnits := func() {
+					GinkgoHelper()
+					Expect(r.db.Units(ctx, data, (10 * s).Range(13*s))).
+						To(Equal([]cesium.UnitRange{span(psi, 10, 13)}))
+					Expect(r.db.Units(ctx, data, (12*s + 1).Range(13*s))).To(BeEmpty())
+				}
+				expectUnits()
+				park(ctx)
+				r.reopen(ctx)
+				expectUnits()
+			},
+		)
+
 		It("Should return the error of a part that it cannot read", func(
 			ctx SpecContext,
 		) {

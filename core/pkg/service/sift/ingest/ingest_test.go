@@ -1846,11 +1846,14 @@ var _ = Describe("Engine", func() {
 				put(w, []int{2}, map[channel.Key]telem.Series{
 					ch.Key(): telem.NewSeriesV(3.0),
 				})
-				Eventually(points(ch)).Should(Equal([]fake.Point{
-					point(at(1), 200.0), point(at(2), 300.0),
-				}))
+				Eventually(func() []telem.TimeStamp { return sent.times(ch) }).
+					Should(Equal([]telem.TimeStamp{at(1), at(2)}))
 				Expect(w.Close()).To(Succeed())
 				Expect(stop()).To(Succeed())
+				Expect(points(ch)()).To(Equal([]fake.Point{
+					point(at(1), 200.0),
+					point(at(2), 300.0),
+				}))
 			})
 
 			It("Should send the samples that only storage holds before a live one",

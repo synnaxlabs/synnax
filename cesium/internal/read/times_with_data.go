@@ -38,7 +38,7 @@ func TimesWithData(
 	count := e.Register()
 	defer e.Unregister(count)
 	var ranges []telem.TimeRange
-	err := eachRange(e, key, tr, func(_ *state.Segment, next telem.TimeRange) {
+	err := eachRange(e, key, tr, func(_ state.Range, next telem.TimeRange) {
 		if n := len(ranges); n > 0 && next.Start <= ranges[n-1].End {
 			ranges[n-1].End = next.End
 			return
@@ -48,13 +48,13 @@ func TimesWithData(
 	return ranges, err
 }
 
-// eachRange calls f with each committed range of key in tr, in time order: its segment
-// and its time range in tr. It calls f for no range when it cannot read a part.
+// eachRange calls f with each committed range of key in tr, in time order, and the part
+// of its time range in tr. It calls f for no range when it cannot read a part.
 func eachRange(
 	e *store.Engine,
 	key channel.Key,
 	tr telem.TimeRange,
-	f func(seg *state.Segment, tr telem.TimeRange),
+	f func(r state.Range, tr telem.TimeRange),
 ) error {
 	m := checkpoint.Merge{Channel: e.LoadChannel(key)}
 	if m.Channel == nil {
@@ -72,7 +72,7 @@ func eachRange(
 		}
 	}
 	for r, ok := m.SeekGE(tr.Start); ok && r.Start < tr.End; r, ok = m.Next(r) {
-		f(r.Segment, r.TimeRange().Intersection(tr))
+		f(r, r.TimeRange().Intersection(tr))
 	}
 	return nil
 }
