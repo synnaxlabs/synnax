@@ -260,8 +260,8 @@ interface PersistParams<
     > {
   params: FormBeforeSaveParams<Query, Schema>;
   stored: RefObject<z.infer<Schema> | undefined>;
-  /** Holds the refusal of the last explicit save that a field showed. */
-  refusal: RefObject<Refusal | null>;
+  /** The refusals that fields showed since the last save that passed, by path. */
+  refusals: RefObject<Map<string, Refusal>>;
   setResult: Dispatch<SetStateAction<Result<undefined>>>;
   addStatus: Status.Adder;
   signal?: AbortSignal;
@@ -336,7 +336,7 @@ const persist = async <
   schema,
   params,
   stored,
-  refusal,
+  refusals,
   update,
   statusName,
   isNew,
@@ -389,7 +389,7 @@ const persist = async <
         ? markRefusedField(error, schema, params, written, textOf)
         : null;
     if (refused != null) {
-      refusal.current = refused;
+      refusals.current.set(refused.path, refused);
       setResult(successResult(`updated ${name}`, undefined));
       return undefined;
     }
@@ -558,39 +558,41 @@ export const createForm = <
       if (covers(pending, path)) return;
       noNotifySet(target, keepPending(form.value(), path, value, pending), options);
     };
-    const refusal = useRef<Refusal>(null);
+    const refusals = useRef(new Map<string, Refusal>());
     // A new value, or a status over it, takes a refusal off its field.
-    const shownRefusal = (): Refusal | null => {
-      const held = refusal.current;
-      const shown = form
-        .getStatuses()
-        .some(({ key, message }) => key === held?.path && message === held?.message);
-      return shown ? held : null;
+    const shownRefusals = (): Refusal[] => {
+      const statuses = form.getStatuses();
+      return [...refusals.current.values()].filter(({ path, message }) =>
+        statuses.some((s) => s.key === path && s.message === message),
+      );
     };
     // The Core can take a value that it refused before, such as once a channel exists.
-    const dropRefusal = () => {
-      const shown = shownRefusal();
-      refusal.current = null;
-      if (shown != null) form.clearStatus(deep.target(shown.path));
+    const dropRefusals = () => {
+      shownRefusals().forEach(({ path }) => form.clearStatus(deep.target(path)));
+      refusals.current.clear();
     };
     // The reset values become the baseline, so each pending edit stays touched. A value
     // that the reset leaves in place keeps its refusal.
     const resetKeeping = (pending: () => Set<string>) => (next?: z.infer<Schema>) => {
       const live = form.value();
       const kept = next == null ? new Set<string>() : pending();
-      const refused = next == null ? null : shownRefusal();
+      const refused = next == null ? [] : shownRefusals();
       form.reset(next);
-      // One batch, so an error that validation finds takes the place of the refusal.
+      // One batch, so an error that validation finds takes the place of a refusal.
       form.batch(() => {
         for (const p of kept) {
           const edit = readLive(live, p);
           if (edit === ABSENT || !deep.canSet(form.value(), p)) continue;
           form.set(deep.target(p), edit, { notifyOnChange: false });
         }
-        if (refused == null) return;
-        const value = readLive(live, refused.path);
-        if (value !== ABSENT && deep.equal(value, readLive(form.value(), refused.path)))
-          setRefusal(form, refused);
+        for (const refusal of refused) {
+          const { path } = refusal;
+          const value = readLive(live, path);
+          // The Core took an edit that its own record now holds.
+          if (covers(kept, path) && deep.equal(value, readLive(next, path))) continue;
+          if (deep.equal(value, readLive(form.value(), path)))
+            setRefusal(form, refusal);
+        }
       });
     };
     const listenerReset = (next?: z.infer<Schema>) => {
@@ -645,7 +647,7 @@ export const createForm = <
           },
         },
         stored,
-        refusal,
+        refusals,
         update,
         statusName,
         isNew,
@@ -662,7 +664,7 @@ export const createForm = <
       const saved = persisted != null;
       // The form re-pointed at another record while this save ran.
       if (!current()) return saved;
-      if (saved) dropRefusal();
+      if (saved) dropRefusals();
       if (!saved) sent.forEach((path) => unsaved.current.add(path));
       else if (stored.current === persisted.read) stored.current = persisted.written;
       // A listener reset landed during the save. It can be older than the write, so
