@@ -129,8 +129,8 @@ type Config struct {
 
 var (
 	_ config.Config[Config] = Config{}
-	// DefaultConfig is the default configuration of Run.
-	DefaultConfig = Config{
+	// defaultConfig is what a Config leaves zero.
+	defaultConfig = Config{
 		CommitInterval: 5 * telem.Second,
 		MaxPart:        2 * telem.Minute,
 	}
@@ -195,7 +195,7 @@ type Refused struct {
 // each part from its start. After an error, or when ctx ends, a new Run goes on: it
 // asks both Cores again. A channel that this Core refuses does not hold up the others.
 func Run(ctx context.Context, cfgs ...Config) (Refused, error) {
-	cfg, err := config.New(DefaultConfig, cfgs...)
+	cfg, err := config.New(defaultConfig, cfgs...)
 	if err != nil {
 		return Refused{}, err
 	}
