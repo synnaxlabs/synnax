@@ -12,7 +12,6 @@
 package analyzer
 
 import (
-	"cmp"
 	"slices"
 	"strconv"
 	"strings"
@@ -61,58 +60,9 @@ func AnalyzeProgram(ctx acontext.Context[parser.IProgramContext]) {
 		applyTypeSubstitutionsToSymbols(ctx, ctx.Scope)
 		substituteTypeMap(ctx)
 	}
-	checkSeriesNegations(ctx)
+	expression.CheckSeriesNegations(ctx)
 	constant.Check(ctx)
 	checkComputedReads(ctx)
-}
-
-// checkSeriesNegations rejects '-' on a series of an unsigned type. It runs after
-// unification, which can give a series literal its element type.
-func checkSeriesNegations(ctx acontext.Context[parser.IProgramContext]) {
-	var found []diagnostics.Diagnostic
-	for operand, typ := range ctx.TypeMap {
-		negation, ok := operand.GetParent().(parser.IUnaryExpressionContext)
-		if !ok || negation.MINUS() == nil {
-			continue
-		}
-		typ = typ.UnwrapChan()
-		if typ.Kind != types.KindSeries || !typ.Unwrap().IsUnsignedInteger() {
-			continue
-		}
-		// The inner '-' of '--x' has the error.
-		if inner, ok := operand.(parser.IUnaryExpressionContext); ok &&
-			inner.MINUS() != nil {
-			continue
-		}
-		found = append(found, codes.InvalidOperand.Atf(
-			negation, "operator - not supported for type %s", typ,
-		).WithNote(
-			"a series has no cast: negate each element as a signed type, such as -"+
-				widerSigned(typ.Unwrap()).String()+"(x[i])",
-		))
-	}
-	slices.SortFunc(found, func(a, b diagnostics.Diagnostic) int {
-		return cmp.Or(
-			cmp.Compare(a.Range.Start.Line, b.Range.Start.Line),
-			cmp.Compare(a.Range.Start.Character, b.Range.Start.Character),
-		)
-	})
-	for _, d := range found {
-		ctx.Diagnostics.Add(d)
-	}
-}
-
-// widerSigned returns the smallest signed type that holds each value of the unsigned
-// type t, or i64 for a u64.
-func widerSigned(t types.Type) types.Type {
-	switch t.Kind {
-	case types.KindU8:
-		return types.I16()
-	case types.KindU16:
-		return types.I32()
-	default:
-		return types.I64()
-	}
 }
 
 // checkComputedReads rejects a func that reads a computed top-level variable. It runs
