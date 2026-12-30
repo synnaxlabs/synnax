@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
+	. "github.com/synnaxlabs/synnax/pkg/service/auth/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
@@ -524,12 +525,12 @@ var _ = Describe("Service", func() {
 				Expect(gorp.WrapWriter[auth.SessionKey, *auth.Session](db).
 					Set(ctx, &session)).To(Succeed())
 				Expect(svc.Authenticate(ctx, token)).Error().
-					To(MatchError(ContainSubstring("password changed")))
+					To(HaveWireType("sy.auth.invalid_token.password_changed"))
 				Expect(svc.NewRetrieve().Where(auth.MatchKeys(session.Key)).
 					Exists(ctx, db)).To(BeFalse())
 				By("Telling the other holders of the token too")
 				Expect(svc.Authenticate(ctx, token)).Error().
-					To(MatchError(ContainSubstring("password changed")))
+					To(HaveWireType("sy.auth.invalid_token.password_changed"))
 			},
 		)
 		It(
@@ -639,8 +640,8 @@ var _ = Describe("Service", func() {
 				revoke(ctx, reason, session.Key)
 				for range 2 {
 					Expect(svc.Authenticate(ctx, token)).Error().To(SatisfyAll(
-						MatchError(ContainSubstring(expected)),
-						Not(MatchError(ContainSubstring(other))),
+						HaveWireType(expected),
+						Not(HaveWireType(other)),
 						MatchError(auth.ErrInvalidToken),
 					))
 				}
@@ -648,14 +649,14 @@ var _ = Describe("Service", func() {
 			Entry(
 				"revoked",
 				auth.EndReasonRevoked,
-				"session revoked",
-				"password changed",
+				"sy.auth.invalid_token.session_revoked",
+				"sy.auth.invalid_token.password_changed",
 			),
 			Entry(
 				"password changed",
 				auth.EndReasonPasswordChanged,
-				"password changed",
-				"session revoked",
+				"sy.auth.invalid_token.password_changed",
+				"sy.auth.invalid_token.session_revoked",
 			),
 		)
 		It("Should fail on a reason that it does not know", func(ctx SpecContext) {
@@ -671,7 +672,7 @@ var _ = Describe("Service", func() {
 			Expect(endSessions(ctx, session.Key)).To(Succeed())
 			Expect(svc.Authenticate(ctx, token)).Error().To(SatisfyAll(
 				MatchError(auth.ErrInvalidToken),
-				Not(MatchError(ContainSubstring("session revoked"))),
+				Not(HaveWireType("sy.auth.invalid_token.session_revoked")),
 			))
 		})
 		It("Should give no reason to a caller without the secret", func(
@@ -682,7 +683,7 @@ var _ = Describe("Service", func() {
 			forged, _ := MustSucceed2(auth.NewToken("sys_", session.Key))
 			Expect(svc.Authenticate(ctx, forged)).Error().To(SatisfyAll(
 				MatchError(auth.ErrInvalidToken),
-				Not(MatchError(ContainSubstring("session revoked"))),
+				Not(HaveWireType("sy.auth.invalid_token.session_revoked")),
 			))
 		})
 		It("Should keep the reason across a restart", func(ctx SpecContext) {
@@ -696,7 +697,7 @@ var _ = Describe("Service", func() {
 				Clock:          clock,
 			}))
 			Expect(restarted.Authenticate(ctx, token)).Error().
-				To(MatchError(ContainSubstring("session revoked")))
+				To(HaveWireType("sy.auth.invalid_token.session_revoked"))
 		})
 		It("Should forget the reason after the idle timeout", func(ctx SpecContext) {
 			session, token := logIn(ctx)
@@ -716,7 +717,7 @@ var _ = Describe("Service", func() {
 			Expect(count()).To(BeZero())
 			Expect(svc.Authenticate(ctx, token)).Error().To(SatisfyAll(
 				MatchError(auth.ErrInvalidToken),
-				Not(MatchError(ContainSubstring("session revoked"))),
+				Not(HaveWireType("sy.auth.invalid_token.session_revoked")),
 			))
 		})
 		It("Should give no reason for an idle end", func(ctx SpecContext) {
@@ -725,14 +726,14 @@ var _ = Describe("Service", func() {
 			Expect(svc.Sweep(ctx)).To(Succeed())
 			Expect(svc.Authenticate(ctx, token)).Error().To(SatisfyAll(
 				MatchError(auth.ErrInvalidToken),
-				Not(MatchError(ContainSubstring("session revoked"))),
+				Not(HaveWireType("sy.auth.invalid_token.session_revoked")),
 			))
 		})
 		It("Should tell a stream that opens as it ends", func(ctx SpecContext) {
 			session, _ := logIn(ctx)
 			revoke(ctx, auth.EndReasonRevoked, session.Key)
 			Expect(svc.Hold(ctx, session.Key)).Error().
-				To(MatchError(ContainSubstring("session revoked")))
+				To(HaveWireType("sy.auth.invalid_token.session_revoked"))
 		})
 		It("Should ignore an unknown key", func(ctx SpecContext) {
 			_, token := logIn(ctx)
@@ -780,7 +781,7 @@ var _ = Describe("Service", func() {
 				Expect(svc.NewRetrieve().Where(auth.MatchKeys(session.Key)).
 					Exists(ctx, db)).To(BeFalse())
 				Expect(svc.Authenticate(ctx, token)).Error().
-					To(MatchError(ContainSubstring("password changed")))
+					To(HaveWireType("sy.auth.invalid_token.password_changed"))
 			},
 		)
 		Context("With an API key that expires", func() {
@@ -1106,7 +1107,7 @@ var _ = Describe("Service", func() {
 					To(Succeed())
 				for _, token := range []string{firstToken, secondToken} {
 					Expect(svc.Authenticate(ctx, token)).Error().
-						To(MatchError(ContainSubstring("session revoked")))
+						To(HaveWireType("sy.auth.invalid_token.session_revoked"))
 				}
 			})
 			It("Should end the sessions of several credentials", func(ctx SpecContext) {
