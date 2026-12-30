@@ -8,13 +8,10 @@
 // included in the file licenses/APL.txt.
 
 // Package unit holds the units of measure that Synnax knows, and finds the one that a
-// text names. gen.go writes the same table for TypeScript.
+// text names.
 package unit
 
-//go:generate go run gen.go
-
 import (
-	"iter"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -22,63 +19,41 @@ import (
 	"github.com/synnaxlabs/x/set"
 )
 
-// Kind is a quantity, such as pressure. Only units of one kind convert into each other.
-type Kind string
+// minAnyCase is the fewest characters of a text that Find reads without regard to case.
+// A shorter one is too often something else, such as NA.
+const minAnyCase = 3
 
-// Unit is a unit of measure. Units are comparable.
-type Unit struct {
-	// Symbol is the unit as Synnax shows it, such as psi.
-	Symbol string
-	// Name is the unit in words, such as Pounds per square inch.
-	Name string
-	// Kind is the quantity that the unit measures.
-	Kind Kind
-	// Factor and Offset turn a value into the base unit of the kind, which is
-	// Factor * value + Offset. Factor is above zero.
-	Factor float64
-	Offset float64
-}
-
-// Entry is a unit with the other texts that people write for it.
-type Entry struct {
-	Unit
-
-	// Aliases name only this unit, such as degC for °C.
-	Aliases []string
-	// Loose are symbols of other units that people also write for this one, such as lb
-	// for a pound of force.
-	Loose []string
-}
-
-// All returns each unit that Synnax knows, grouped by kind.
-func All() iter.Seq[Entry] { return slices.Values(table) }
-
-// minCapitals is the fewest characters of a text in capitals that Find reads as a unit
-// in small letters. A shorter one is too often something else, such as NA.
-const minCapitals = 3
-
-// variants replaces the characters that people type in place of the ones in the table.
+// variants replaces the characters that people type in place of the ones in the list.
 var variants = strings.NewReplacer(
 	"\u03bc", "µ", // The Greek letter, for the micro sign.
 	"\u2126", "Ω", // The ohm sign, for the Greek letter.
+	"\u2206", "Δ", // The increment sign, for the Greek letter.
+	"\u22c5", "·", // The dot operator, for the middle dot.
+	"\u0130", "I", // The Turkish capital, which Go and TypeScript fold differently.
 	"^2", "²",
 	"^3", "³",
 )
 
-// Find returns the unit that text names, by its symbol or by an alias. Letters keep
-// their case, since mPa and MPa are two units. A text of three or more characters in
-// capitals, as many PLCs write units, also matches when only one unit fits. Find
-// returns false for text that names no unit, or that could name two, such as C.
+// Find returns the unit that text names, by its symbol, an alias, or its name. A text
+// of three or more characters matches in any case when only one unit fits. Its first m
+// or M must then be the first letter of the symbol, because it tells milli from mega,
+// unless the text is a name or is all in capitals. Find returns false for text that
+// names no unit, or that could name two, such as C.
 func Find(text string) (Unit, bool) {
 	text = variants.Replace(strings.TrimSpace(text))
 	if u, ok := index.exact[text]; ok {
 		return u, true
 	}
-	if utf8.RuneCountInString(text) < minCapitals || text != strings.ToUpper(text) {
+	folded := strings.ToLower(text)
+	u, ok := index.folded[folded]
+	if !ok || utf8.RuneCountInString(text) < minAnyCase {
 		return Unit{}, false
 	}
-	u, ok := index.capitals[text]
-	return u, ok
+	if folded[0] == 'm' && text[0] != u.Symbol[0] &&
+		text != strings.ToUpper(text) && folded != strings.ToLower(u.Name) {
+		return Unit{}, false
+	}
+	return u, true
 }
 
 // Differ reports whether a and b name two units in which one number means two things.
@@ -99,15 +74,16 @@ func Differ(a, b string) bool {
 func meanings(u Unit) []Unit { return append([]Unit{u}, index.loose[u.Symbol]...) }
 
 func (u Unit) equivalent(other Unit) bool {
-	return u.Kind == other.Kind && u.Factor == other.Factor && u.Offset == other.Offset
+	return u.Kind == other.Kind && u.Zero == other.Zero &&
+		u.Factor*other.Divisor == other.Factor*u.Divisor
 }
 
 type lookup struct {
 	// exact maps each symbol and alias to its unit.
 	exact map[string]Unit
-	// capitals maps each symbol and alias in capitals to its unit, without the ones
-	// that two units share.
-	capitals map[string]Unit
+	// folded maps each symbol, alias, and name in small letters to its unit, without
+	// the ones that two units share.
+	folded map[string]Unit
 	// loose maps a symbol to the other units that people write with it.
 	loose map[string][]Unit
 }
@@ -116,26 +92,29 @@ var index = newLookup()
 
 func newLookup() lookup {
 	l := lookup{
-		exact:    make(map[string]Unit),
-		capitals: make(map[string]Unit),
-		loose:    make(map[string][]Unit),
+		exact:  make(map[string]Unit),
+		folded: make(map[string]Unit),
+		loose:  make(map[string][]Unit),
 	}
 	shared := make(set.Set[string])
-	for e := range All() {
-		for _, text := range append([]string{e.Symbol}, e.Aliases...) {
-			l.exact[text] = e.Unit
-			upper := strings.ToUpper(text)
-			if other, ok := l.capitals[upper]; ok && other != e.Unit {
-				shared.Add(upper)
-			}
-			l.capitals[upper] = e.Unit
+	for _, u := range Units() {
+		texts := append([]string{u.Symbol}, u.Aliases...)
+		for _, text := range texts {
+			l.exact[text] = u
 		}
-		for _, symbol := range e.Loose {
-			l.loose[symbol] = append(l.loose[symbol], e.Unit)
+		for _, text := range append(texts, u.Name) {
+			folded := strings.ToLower(text)
+			if other, ok := l.folded[folded]; ok && other.Symbol != u.Symbol {
+				shared.Add(folded)
+			}
+			l.folded[folded] = u
+		}
+		for _, symbol := range u.Loose {
+			l.loose[symbol] = append(l.loose[symbol], u)
 		}
 	}
 	for text := range shared {
-		delete(l.capitals, text)
+		delete(l.folded, text)
 	}
 	return l
 }

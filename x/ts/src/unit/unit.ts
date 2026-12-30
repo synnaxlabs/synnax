@@ -7,50 +7,73 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type Entry, TABLE } from "@/unit/table.gen";
+import { UNITS } from "@/unit/constants.gen";
+import type { Unit } from "@/unit/types.gen";
 
-// The fewest characters of a text in capitals that find reads as a unit in small
-// letters. A shorter one is too often something else, such as NA.
-const MIN_CAPITALS = 3;
+// The fewest characters of a text that find reads without regard to case. A shorter one
+// is too often something else, such as NA.
+const MIN_ANY_CASE = 3;
 
-const EXACT = new Map<string, Entry>();
-// Without the texts that two units share.
-const CAPITALS = new Map<string, Entry>();
+const EXACT = new Map<string, Unit>();
+// Each symbol, alias, and name in small letters, without the ones that two units share.
+const FOLDED = new Map<string, Unit>();
 // The other units that people write with each symbol.
-const LOOSE = new Map<string, Entry[]>();
+const LOOSE = new Map<string, Unit[]>();
 
 const shared = new Set<string>();
-for (const unit of TABLE) {
-  for (const text of [unit.symbol, ...unit.aliases]) {
-    EXACT.set(text, unit);
-    const upper = text.toUpperCase();
-    if ((CAPITALS.get(upper) ?? unit) !== unit) shared.add(upper);
-    CAPITALS.set(upper, unit);
+for (const unit of UNITS) {
+  const texts = [unit.symbol, ...unit.aliases];
+  texts.forEach((text) => EXACT.set(text, unit));
+  for (const text of [...texts, unit.name]) {
+    const folded = text.toLowerCase();
+    if ((FOLDED.get(folded) ?? unit) !== unit) shared.add(folded);
+    FOLDED.set(folded, unit);
   }
   for (const symbol of unit.loose)
     LOOSE.set(symbol, [...(LOOSE.get(symbol) ?? []), unit]);
 }
-shared.forEach((text) => CAPITALS.delete(text));
+shared.forEach((text) => FOLDED.delete(text));
 
-/** @returns the unit that text names, or undefined when Synnax knows no such unit. */
-export const find = (text: string): Entry | undefined => {
+/**
+ * @returns the unit that text names, by its symbol, an alias, or its name. A text of
+ * three or more characters matches in any case when only one unit fits. Its first m or
+ * M must then be the first letter of the symbol, because it tells milli from mega,
+ * unless the text is a name or is all in capitals. It is undefined for text that names
+ * no unit, or that could name two, such as C.
+ */
+export const find = (text: string): Unit | undefined => {
   text = text
     .trim()
-    // The Greek letter and the ohm sign look the same as the characters in the table.
+    // The Greek mu, the ohm sign, the increment sign, and the dot operator look like
+    // characters in the list. Go and TypeScript fold the Turkish capital I differently.
     .replaceAll("\u03bc", "µ")
     .replaceAll("\u2126", "Ω")
+    .replaceAll("\u2206", "Δ")
+    .replaceAll("\u22c5", "·")
+    .replaceAll("\u0130", "I")
     .replaceAll("^2", "²")
     .replaceAll("^3", "³");
   const exact = EXACT.get(text);
   if (exact != null) return exact;
-  if ([...text].length < MIN_CAPITALS || text !== text.toUpperCase()) return undefined;
-  return CAPITALS.get(text);
+  const folded = text.toLowerCase();
+  const unit = FOLDED.get(folded);
+  if (unit == null || text.length < MIN_ANY_CASE) return undefined;
+  if (
+    folded.startsWith("m") &&
+    text[0] !== unit.symbol[0] &&
+    text !== text.toUpperCase() &&
+    folded !== unit.name.toLowerCase()
+  )
+    return undefined;
+  return unit;
 };
 
-const meanings = (unit: Entry): Entry[] => [unit, ...(LOOSE.get(unit.symbol) ?? [])];
+const meanings = (unit: Unit): Unit[] => [unit, ...(LOOSE.get(unit.symbol) ?? [])];
 
-const equivalent = (a: Entry, b: Entry): boolean =>
-  a.kind === b.kind && a.factor === b.factor && a.offset === b.offset;
+const equivalent = (a: Unit, b: Unit): boolean =>
+  a.kind === b.kind &&
+  a.zero === b.zero &&
+  a.factor * b.divisor === b.factor * a.divisor;
 
 /**
  * @returns whether a and b name two units in which one number means two things. It is

@@ -17,7 +17,7 @@
     "differ": false
   },
   { "name": "capitals that two units share", "a": "MPA", "b": "psi", "differ": false },
-  { "name": "two units of one size", "a": "KB", "b": "KiB", "differ": false },
+  { "name": "two units of one size", "a": "hPa", "b": "mbar", "differ": false },
   { "name": "two sizes", "a": "psi", "b": "bar", "differ": true },
   {
     "name": "two sizes that only case tells apart",
@@ -26,7 +26,19 @@
     "differ": true
   },
   { "name": "one size from two zeros", "a": "°C", "b": "K", "differ": true },
+  {
+    "name": "a temperature and a difference of temperature",
+    "a": "°C",
+    "b": "Δ°C",
+    "differ": true
+  },
   { "name": "one factor of two kinds", "a": "psia", "b": "psig", "differ": true },
+  {
+    "name": "a pressure that does not say its zero, and an absolute pressure",
+    "a": "bar",
+    "b": "bara",
+    "differ": false
+  },
   {
     "name": "a unit and text that names none",
     "a": "V",

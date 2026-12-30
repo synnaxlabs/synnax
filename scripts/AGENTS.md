@@ -105,9 +105,12 @@ the current year. Both scripts source the rule from `common/copyright.sh`.
 ## Codegen
 
 - `check_go_generate.sh <path>` — runs `go generate ./...` in `<path>` (repo-root
-  relative), and fails when that changes a file anywhere in the repo. It leaves your
-  index as it is. Verifies that generated output is checked in and current; not a
-  fix-up.
+  relative), then `git add --intent-to-add` so new generated files show up in
+  `git diff`. Verifies generated Go output is checked in and current; not a fix-up.
+
+- `python3 scripts/common_passwords.py` writes the list of common passwords that the
+  Core refuses, `core/pkg/service/auth/password/common.txt`. It downloads about 150 MB
+  from pinned commits.
 
 ## Agents
 

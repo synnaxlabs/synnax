@@ -471,6 +471,27 @@ entry to its `@patch` fields. A path that ends at the list or at one entry then 
 so only a declared action adds, removes, or replaces an entry. A struct with `@patch`
 fields that a document reaches outside a list fails generation.
 
+## Constants
+
+`Units const Unit[] = [{ symbol = "psi", ... }, ...]` declares a list of values that
+every language shares, such as the units and their factors. Use it for a table that more
+than one language reads, instead of a copy in each language or a generator of its own.
+Go gets a function, `func Units() []Unit`, that returns a new list on each call, so no
+caller can change another caller's list. TypeScript gets `UNITS`, a read-only array.
+Both go in `constants.gen.*` next to the types.
+
+- The value is a list of any length. It holds text, numbers, booleans, members of a
+  string enum, or structs of these and lists of these. The types are in the same file as
+  the constant. The analyzer refuses every other type, a struct with `extends`, and an
+  optional field.
+- The analyzer checks each value against its type. A struct value names every required
+  field, and Oracle writes the default of each field it leaves out.
+- Only Go and TypeScript have a generator. In a file with a `@py` or `@cpp` output, put
+  `@py omit` or `@cpp omit` on the constant.
+- A constant is not stored, so it goes in a live schema, never in a version file.
+- A float is written so that it reads back exactly. A spec SHOULD check the values
+  against a source other than the constant.
+
 ## Filters and sorted indexes
 
 A typed line of a `filter` calls `Match<Line>` in the Go package of its target, with the
@@ -503,18 +524,19 @@ declaration order of an enum is not a sort order. `@index then name` is then req
 it names the `@index sorted` text field that orders records with the same member. A
 status `variant` gives `OrderByVariant`, and its cursor holds the variant and the name.
 
-`@index sibling` on a record's `name` makes the name unique at the record's place. The
-values name the fields that hold the place: `@index sibling group project` is the group,
-or the project with no group, `@index sibling project` is the project, and a mark with
-no value is the whole Core. The name of a global record is also taken in each project.
-`@index exempt <field>` beside it leaves out each record whose `field` is set, such as
-the drafts of panels, and `@index exempt <field> "<value>"` each record whose string
-`field` has the value. One mark can name several fields. `@index space "<name>"` beside
-it shares the names with every type that has the same space: the device types share
-`"device"`, so an NI device and an OPC UA server in one project cannot have one name. Go
-gets an index and a `named` method that returns a `group.NamedTable`: the writer of the
-service creates records through it, and its service adds `NumberDuplicateNames` to the
-list in `core/pkg/service/layer.go`.
+`@index sibling` on a record's `name`, a `string` or an alias of it, makes the name
+unique at the record's place. The values name the fields that hold the place:
+`@index sibling group project` is the group, or the project with no group,
+`@index sibling project` is the project, and a mark with no value is the whole Core. The
+name of a global record is also taken in each project. `@index exempt <field>` beside it
+leaves out each record whose `field` is set, such as the drafts of panels, and
+`@index exempt <field> "<value>"` each record whose string `field` has the value. One
+mark can name several fields. `@index space "<name>"` beside it shares the names with
+every type that has the same space: the device types share `"device"`, so an NI device
+and an OPC UA server in one project cannot have one name. Go gets an index and a `named`
+method that returns a `group.NamedTable`: the writer of the service creates records
+through it, and its service adds `NumberDuplicateNames` to the list in
+`core/pkg/service/layer.go`.
 
 ## Owners of records
 

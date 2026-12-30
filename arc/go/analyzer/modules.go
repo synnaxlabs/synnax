@@ -23,6 +23,14 @@ func checkModuleRules(ctx acontext.Context[parser.IProgramContext]) {
 		if ctx.Module {
 			checkModuleItem(ctx, item)
 		}
+		if decl := item.StructDeclaration(); decl != nil && decl.EXPORT() != nil &&
+			!ctx.Module {
+			ctx.Diagnostics.Add(codes.ExportOutsideModule.Atf(
+				decl, "export is only valid in a module",
+			).WithEdits(
+				"Remove export", formatter.RemoveToken(decl.EXPORT().GetSymbol()),
+			))
+		}
 		if item.EXPORT() == nil {
 			continue
 		}
@@ -76,6 +84,11 @@ func checkModuleItem(
 // markExports flags the root symbol of every exported declaration.
 func markExports(ctx acontext.Context[parser.IProgramContext]) {
 	for _, item := range ctx.AST.AllTopLevelItem() {
+		if decl := item.StructDeclaration(); decl != nil && decl.EXPORT() != nil {
+			if sym := ctx.Scope.FindChild(decl.GetName().GetText()); sym != nil {
+				sym.Exported = true
+			}
+		}
 		if item.EXPORT() == nil {
 			continue
 		}
@@ -83,8 +96,17 @@ func markExports(ctx acontext.Context[parser.IProgramContext]) {
 		if name == nil {
 			continue
 		}
-		if sym := ctx.Scope.FindChild(name.GetText()); sym != nil {
-			sym.Exported = true
+		sym := ctx.Scope.FindChild(name.GetText())
+		if sym == nil {
+			continue
+		}
+		sym.Exported = true
+		if sym.HoldsStruct() {
+			for _, param := range sym.Struct.Type.Inputs {
+				if field := sym.Field(param.Name); field != nil {
+					field.Exported = true
+				}
+			}
 		}
 	}
 }
