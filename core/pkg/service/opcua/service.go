@@ -295,8 +295,7 @@ func validateReadConfig(c *ReadConfig) error {
 }
 
 // validateSavedRead checks no rate pair under array sampling, where the stream rate has
-// no
-// use and the Console hides it.
+// no use and the Console hides it.
 func validateSavedRead(c *ReadConfig) error {
 	if _, array := c.Sampling.Variant.(ArraySampling); array {
 		return nil

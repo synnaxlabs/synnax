@@ -234,9 +234,10 @@ interface StoreParams<
  * document at once and reaches the Core as a path action. Writes to one field coalesce
  * into one dispatch, and a field whose value fails its schema holds its edits until the
  * value passes. The writes to linked fields coalesce into one dispatch too, which waits
- * until their values pass the rule that links them. A batch and a list edit send at once, and the Core checks their values.
- * A write of the whole form is a write to each field it changes. Sends run in order, so
- * the Core applies edits in the order they were made.
+ * until their values pass the rule that links them. A batch and a list edit send at
+ * once, and the Core checks their values. A write of the whole form is a write to each
+ * field it changes. Sends run in order, so the Core applies edits in the order they
+ * were made.
  */
 class DocumentStore<
   Key extends record.Key,
