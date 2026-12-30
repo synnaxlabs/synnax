@@ -16,8 +16,8 @@ import {
   TimeStamp,
 } from "@synnaxlabs/x";
 
-import { type apiKey } from "@/auth/apikey";
-import { type Client, type SaveAPIKey } from "@/auth/auth";
+import type { apiKey } from "@/auth/apikey";
+import type { Client, SaveAPIKey } from "@/auth/auth";
 import { AuthError, BusyError, NotFoundError } from "@/errors";
 
 const DEFAULT_RENEW_LEAD = 0.2;
