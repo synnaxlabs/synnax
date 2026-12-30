@@ -40,8 +40,14 @@
     }
 }
 
-.console-shortcut-sheet__body {
+/* The message lies over the list, not in it, so it shows wherever the list is
+   scrolled. */
+.console-shortcut-sheet__list {
     position: relative;
+    min-height: 0;
+}
+
+.console-shortcut-sheet__body {
     overflow-y: auto;
     min-height: 0;
     padding: 0.5rem var(--pluto-modal-body-inset);

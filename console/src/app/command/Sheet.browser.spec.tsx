@@ -370,6 +370,20 @@ describe("Command.Sheet", () => {
       expect(Math.abs(y)).toBeLessThanOrEqual(1);
     });
 
+    it("should show the message in a list that is scrolled down", async () => {
+      await setSize(625, 425);
+      await renderSheet(<Schematic />);
+      toggleSheet();
+      searchFor("show keyboard");
+      const body = get(".console-shortcut-sheet__body");
+      expect(body.scrollTop).toBeGreaterThan(0);
+      searchFor("nosuchcommand");
+      const message = screen.getByText("No shortcuts match").getBoundingClientRect();
+      const box = body.getBoundingClientRect();
+      expect(message.top).toBeGreaterThanOrEqual(box.top);
+      expect(message.bottom).toBeLessThanOrEqual(box.bottom);
+    });
+
     it("should find a shortcut by the keys a person presses", async () => {
       await renderSheet(<Canvas />);
       toggleSheet();

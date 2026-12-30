@@ -144,16 +144,18 @@ const List = ({ sections, term, keys }: ListProps): ReactElement => {
     ref.current?.querySelector(MATCH_SELECTOR)?.scrollIntoView({ block: "nearest" });
   }, [searching, term, keys]);
   return (
-    <div ref={ref} className={CSS.BE("shortcut-sheet", "body")}>
-      <div
-        className={CSS.cls(
-          CSS.BE("shortcut-sheet", "columns"),
-          none && CSS.BEM("shortcut-sheet", "columns", "hidden"),
-        )}
-      >
-        {sections.map((section) => (
-          <SectionView key={section.name} section={section} isMatch={isMatch} />
-        ))}
+    <Flex.Box y empty className={CSS.BE("shortcut-sheet", "list")}>
+      <div ref={ref} className={CSS.BE("shortcut-sheet", "body")}>
+        <div
+          className={CSS.cls(
+            CSS.BE("shortcut-sheet", "columns"),
+            none && CSS.BEM("shortcut-sheet", "columns", "hidden"),
+          )}
+        >
+          {sections.map((section) => (
+            <SectionView key={section.name} section={section} isMatch={isMatch} />
+          ))}
+        </div>
       </div>
       {none && (
         <Empty.Action
@@ -162,7 +164,7 @@ const List = ({ sections, term, keys }: ListProps): ReactElement => {
           className={CSS.BE("shortcut-sheet", "empty")}
         />
       )}
-    </div>
+    </Flex.Box>
   );
 };
 
