@@ -383,16 +383,34 @@ describe("useModal", () => {
     expect(created.expires.equals(new TimeStamp(new Date(2099, 0, 1)))).toBe(true);
   });
 
+  it("should show the hours or minutes left on a key that expires soon", async () => {
+    const client = createTestClient();
+    const { key: role } = await createEmptyRole(client);
+    const subject = await client.users.create({ name: uniqueName("user"), role });
+    const id = user.resourceID(subject.key);
+    const soon = async (left: TimeSpan): Promise<void> => {
+      await client.auth.apiKeys.create({
+        subject: id,
+        name: uniqueName("key"),
+        expiry: { type: "lifetime", value: left },
+      });
+    };
+    await soon(TimeSpan.hours(5));
+    await soon(TimeSpan.minutes(30));
+    await openModal(Credential.useModal, { client, params: { subject: id } });
+    await screen.findByText("in 5 hours");
+    await screen.findByText("in 30 minutes");
+  });
+
   it("should mark a key expired when it expires while the table is open", async () => {
     const clock = createTestClock();
     const client = createTestClient();
     const { key: role } = await createEmptyRole(client);
     const subject = await client.users.create({ name: uniqueName("user"), role });
     const id = user.resourceID(subject.key);
-    const keyName = uniqueName("key");
     await client.auth.apiKeys.create({
       subject: id,
-      name: keyName,
+      name: uniqueName("key"),
       expiry: { type: "at", value: clock.now().add(TimeSpan.minutes(5)) },
     });
     await openModal(Credential.useModal, {
@@ -400,8 +418,7 @@ describe("useModal", () => {
       params: { subject: id },
       clock: clock.now,
     });
-    await screen.findByText(keyName);
-    expect(screen.queryByText("Expired")).toBeNull();
+    await screen.findByText("in 5 minutes");
     await clock.advance(TimeSpan.minutes(5));
     await screen.findByText("Expired");
   });

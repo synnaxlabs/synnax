@@ -20,6 +20,7 @@ import { createContext, type ReactElement, use, useEffect } from "react";
 
 import { Collection } from "@/platform/collection";
 import { ContextMenu } from "@/platform/context-menu";
+import { Expiry } from "@/platform/credential/apikey/expiry";
 import { useCreateModal } from "@/platform/credential/apikey/useCreateModal";
 import { Modals } from "@/platform/modals";
 
@@ -36,24 +37,28 @@ const keyName = (k: auth.apiKey.APIKey): string =>
 
 interface DateTextProps {
   time: TimeStamp;
+  children?: string;
 }
 
-const DateText = ({ time }: DateTextProps): ReactElement => (
+const DateText = ({
+  time,
+  children = Telem.Text.formatDate(time),
+}: DateTextProps): ReactElement => (
   <Text.Text
     color={9}
     variant="numeric"
     overflow="fade"
     title={time.toString("dateTime", "local")}
   >
-    {Telem.Text.formatDate(time)}
+    {children}
   </Text.Text>
 );
 
 const Expires = ({ expires }: Pick<auth.apiKey.APIKey, "expires">): ReactElement => {
-  const now = useNow((now) => (expires.after(now) ? expires : null));
+  const now = useNow((now) => Expiry.nextChange(expires, now));
   if (expires.equals(TimeStamp.MAX)) return <Text.Text>Never</Text.Text>;
   if (!expires.after(now)) return <Text.Text status="error">Expired</Text.Text>;
-  return <DateText time={expires} />;
+  return <DateText time={expires}>{Expiry.describe(expires, now)}</DateText>;
 };
 
 const LastUsed = ({ lastUsed }: Pick<auth.apiKey.APIKey, "lastUsed">): ReactElement =>

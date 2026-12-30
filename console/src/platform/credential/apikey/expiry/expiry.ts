@@ -14,6 +14,7 @@ import {
   TimeSpan,
   TimeStamp,
 } from "@synnaxlabs/client";
+import { Telem } from "@synnaxlabs/lyra/telem";
 
 const LIFETIMES = {
   "30d": TimeSpan.days(30),
@@ -70,4 +71,47 @@ export const resolve = (expiry: Expiry, custom: CrudeTimeStamp): auth.apiKey.Exp
   if (expiry === "longest") return { type: "longest" };
   if (expiry === "custom") return { type: "at", value: new TimeStamp(custom) };
   return { type: "lifetime", value: LIFETIMES[expiry] };
+};
+
+const RELATIVE = new Intl.RelativeTimeFormat("en", { numeric: "always" });
+
+const UNITS = [
+  { span: TimeSpan.HOUR, name: "hour" },
+  { span: TimeSpan.MINUTE, name: "minute" },
+] as const;
+
+// A label shows the time left, not the date, when no more than this is left.
+const NEAR = TimeSpan.DAY;
+
+// Rounds up, so the label changes a whole unit before the expiry.
+const count = (left: TimeSpan): { unit: (typeof UNITS)[number]; n: number } => {
+  const unit = UNITS.find((u) => left.greaterThan(u.span)) ?? UNITS[1];
+  return { unit, n: Math.ceil(Number(left.valueOf()) / Number(unit.span.valueOf())) };
+};
+
+/**
+ * @returns when a key that expires after now does so: "in 5 hours" or "in 30 minutes"
+ * within a day, else its local date, such as "Mar 30, 2027".
+ */
+export const describe = (expires: CrudeTimeStamp, now: CrudeTimeStamp): string => {
+  const left = new TimeStamp(now).span(expires);
+  if (left.greaterThan(NEAR)) return Telem.Text.formatDate(expires);
+  const { unit, n } = count(left);
+  return RELATIVE.format(n, unit.name);
+};
+
+/**
+ * @returns when the label of a key that expires at expires next changes, or null when
+ * the key never expires or has expired.
+ */
+export const nextChange = (
+  expires: CrudeTimeStamp,
+  now: CrudeTimeStamp,
+): TimeStamp | null => {
+  const end = new TimeStamp(expires);
+  if (end.equals(TimeStamp.MAX) || !end.after(now)) return null;
+  const left = new TimeStamp(now).span(end);
+  if (left.greaterThan(NEAR)) return end.sub(NEAR);
+  const { unit, n } = count(left);
+  return end.sub(unit.span.mult(n - 1));
 };
