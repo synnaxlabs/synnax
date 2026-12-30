@@ -119,11 +119,27 @@ Clock:
 	Expected: 5
 	Actual: 7`,
 			),
+			Entry("Mismatched Units",
+				telem.Series{
+					DataType: telem.Float64T,
+					Data:     telem.NewSeries([]float64{1, 2, 3}).Data,
+					Unit:     5,
+				},
+				telem.Series{
+					DataType: telem.Float64T,
+					Data:     telem.NewSeries([]float64{1, 2, 3}).Data,
+					Unit:     7,
+				},
+				`Series did not match:
+Unit:
+	Expected: 5
+	Actual: 7`,
+			),
 		)
-		It("Should ignore the clock of a written series", func() {
+		It("Should ignore the clock and the unit of a written series", func() {
 			expected := telem.NewSeriesV[uint8](1, 2, 3)
 			actual := expected
-			actual.Clock = 7
+			actual.Clock, actual.Unit = 7, 8
 			Expect(actual).To(MatchWrittenSeries(expected))
 		})
 	})

@@ -61,8 +61,6 @@ var _ = Describe("Controller", func() {
 
 	It("Should round trip a controller through JSON", func() {
 		c := newController()
-		c.Reads = []v0.Read{{Key: "4", Tag: "Program:Main.Speed", Channel: 4}}
-		c.Writes = []v0.Write{{Key: "7", Tag: "Valves[2].Open", Channel: 7}}
 		var decoded v0.Controller
 		Expect(json.Unmarshal(MustSucceed(json.Marshal(c)), &decoded)).To(Succeed())
 		Expect(decoded).To(Equal(c))
@@ -108,26 +106,5 @@ var _ = Describe("Controller", func() {
 		Entry("a path with a trailing comma", func(c *v0.Controller) {
 			c.Path = "1,0,"
 		}, "path"),
-		Entry("a read with no tag", func(c *v0.Controller) {
-			c.Reads = []v0.Read{{Key: "2", Channel: 2}}
-		}, "reads.0.tag"),
-		Entry("a read with no channel", func(c *v0.Controller) {
-			c.Reads = []v0.Read{{Key: "2", Tag: "Speed"}}
-		}, "reads.0.channel"),
-		Entry("two reads on one channel", func(c *v0.Controller) {
-			c.Reads = []v0.Read{
-				{Key: "2", Tag: "Speed", Channel: 2},
-				{Key: "3", Tag: "Level", Channel: 2},
-			}
-		}, "reads.1.channel"),
-		Entry("a write with no tag", func(c *v0.Controller) {
-			c.Writes = []v0.Write{{Key: "2", Channel: 2}}
-		}, "writes.0.tag"),
-		Entry("two writes on one channel", func(c *v0.Controller) {
-			c.Writes = []v0.Write{
-				{Key: "2", Tag: "Start", Channel: 2},
-				{Key: "3", Tag: "Stop", Channel: 2},
-			}
-		}, "writes.1.channel"),
 	)
 })

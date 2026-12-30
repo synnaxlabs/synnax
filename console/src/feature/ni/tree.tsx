@@ -37,6 +37,11 @@ const useRenameDevice = Tree.createUseRename({
 
 const ConfigureMenuItem = PlatformDevice.createConfigureMenuItem(Device.ADAPTER);
 
+const ReplaceMenuItem = PlatformDevice.createReplaceMenuItem({
+  adapter: Device.ADAPTER,
+  icon: Device.HARDWARE.icon,
+});
+
 const ChangeIdentifierMenuItem = PlatformDevice.createChangeIdentifierMenuItem({
   adapter: Device.ADAPTER,
   icon: "Logo.NI",
@@ -166,6 +171,7 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
             }
           />
           <ChangeIdentifierMenuItem {...props} />
+          <ReplaceMenuItem {...props} />
           <Menu.Divider />
         </>
       )}
@@ -216,7 +222,7 @@ const Content = ({ resource, icon: _icon, ...rest }: Tree.ContentProps) => {
           />
         )
       }
-      renamable
+      renameable
     />
   );
 };

@@ -9,14 +9,15 @@
 
 import type { schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { clipboard } from "@synnaxlabs/lyra/clipboard";
 import { uuid, xy } from "@synnaxlabs/x";
-import { act, renderHook, waitFor } from "@testing-library/react";
+import { act, render, renderHook, waitFor } from "@testing-library/react";
 import type { ClipboardEvent, FC, PropsWithChildren } from "react";
 import { afterEach, assert, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Schematic } from "@/schematic";
 import { Copy } from "@/schematic/copy";
-import { createAsyncSynnaxWrapper, renderResolved } from "@/testutil";
+import { createAsyncSynnaxWrapper, renderResolved, stubPasteRefused } from "@/testutil";
 
 // preventDefault is a vi.fn() mock here, so passing it to expect() loses no
 // `this` binding — the unbound-method warning does not apply.
@@ -429,6 +430,44 @@ describe("useClipboard", () => {
       expect(result.current.nodes).toHaveLength(3);
       act(() => result.current.clipboard.cut());
       await waitFor(() => expect(result.current.nodes).toHaveLength(2));
+    });
+
+    it("pastes in one schematic what another copied", async () => {
+      const Wrapper = await createAsyncSynnaxWrapper({ client });
+      const [from, to] = [await createSchematic(), await createSchematic()];
+      const container = { current: document.createElement("div") };
+      const clipboards = new Map<string, Copy.UseClipboardReturn>();
+      const Probe = ({ of }: { of: string }): null => {
+        const selected = { current: ["n1"] };
+        const params = { selected, onSelect: vi.fn(), sizeOf: () => null, container };
+        clipboards.set(of, Copy.useClipboard(params));
+        return null;
+      };
+      for (const { key } of [from, to]) await loadSchematic(Wrapper, key);
+      render(
+        <Wrapper>
+          <clipboard.Provider>
+            {[from.key, to.key].map((key) => (
+              <Schematic.Scope.Provider key={key} value={key}>
+                <Probe of={key} />
+              </Schematic.Scope.Provider>
+            ))}
+          </clipboard.Provider>
+        </Wrapper>,
+      );
+      container.current.addEventListener("paste", (e) =>
+        clipboards
+          .get(to.key)
+          ?.onPaste(e as unknown as ClipboardEvent<HTMLDivElement>, xy.ZERO),
+      );
+      clipboards
+        .get(from.key)
+        ?.onCopy(createClipboardEvent(createDataTransfer()), xy.ZERO);
+      stubPasteRefused();
+      await act(async () => clipboards.get(to.key)?.paste());
+      await expect
+        .poll(async () => (await client.schematics.retrieve({ key: to.key })).nodes)
+        .toHaveLength(4);
     });
   });
 });

@@ -133,7 +133,7 @@ export interface Item extends FC<ItemProps> {
   /** Renders its children with the handler that a double click on the item runs. */
   OnSelect: FC<OnSelectProps>;
   /** Whether the item renames its resource in place. */
-  renamable: boolean;
+  renameable: boolean;
   /** Renders its children with the handler that renames the resource in place. */
   OnRename: FC<OnRenameProps>;
 }
@@ -262,7 +262,7 @@ export const createItem = ({
   item.icon = resolveIcon;
   item.OnSelect = OnSelect;
   item.OnRename = OnRename;
-  item.renamable = useRename != null;
+  item.renameable = useRename != null;
   item.hasChildren = hasChildren;
   item.folder = folder;
   item.children = children;
