@@ -43,8 +43,6 @@ type step struct {
 	change  change
 }
 
-var floatTypes = config.FloatTypes()
-
 // Plan returns the slots of t, each with the name of the channel that the next Apply
 // makes for it as snap sees it, or no name when the slot keeps what it has.
 func (s *Service) Plan(
@@ -168,9 +166,10 @@ func checkKeys(steps []step) error {
 			if slices.Equal(other.slot.Position[:i+1], s.Position[:i+1]) {
 				continue
 			}
-			err := validate.Errorf(
+			err := errors.Wrapf(
+				validate.ErrValidation,
 				"%s and %s have the same key, so neither can get a new channel. Remove "+
-					"both, add them again with the channels they had, then deploy the task.",
+					"both, add them again with the channels they had, then deploy the task",
 				entryName(other),
 				entryName(st),
 			)
@@ -211,9 +210,10 @@ func checkShared(steps []step) error {
 			first[u] = s
 			continue
 		}
-		err := validate.Errorf(
+		err := errors.Wrapf(
+			validate.ErrValidation,
 			"%s and %s both use channel %s. Give each its own channel, or switch one "+
-				"off, then deploy the task.",
+				"off, then deploy the task",
 			other.Entry,
 			s.Entry,
 			st.channel.Name,
@@ -243,9 +243,10 @@ func checkTypes(steps []step) error {
 		if st.slot.Disabled || fits(st) {
 			continue
 		}
-		errs = append(errs, slotError(validate.Errorf(
-			"channel %s holds %s, but %s needs %s. Pick another channel or New channel, "+
-				"then deploy the task.",
+		errs = append(errs, slotError(errors.Wrapf(
+			validate.ErrValidation,
+			"channel %s holds %s, but %s needs %s. Pick another channel or Create channel, "+
+				"then deploy the task",
 			st.channel.Name,
 			st.channel.DataType,
 			st.slot.Entry,
@@ -277,8 +278,10 @@ func (p planner) settle(
 ) error {
 	if ch, ok := p.stored[st.slot.Channel]; ok {
 		st.channel = ch
-		if !st.slot.Disabled && !fits(*st) && bothNumbers(*st) {
+		if !st.slot.Disabled && !st.slot.KeepsType && !fits(*st) && bothNumbers(*st) {
 			st.channel.DataType, st.change = st.slot.DataType, changeType
+			// A later slot of the same channel starts from the new type.
+			p.stored[st.slot.Channel] = st.channel
 		}
 		return nil
 	}
@@ -330,13 +333,13 @@ func rawSlot(st *step, input channel.Channel) bool {
 	}
 	st.slot.Name = strings.TrimSuffix(input.Name, "_scaled") + "_raw"
 	st.slot.Virtual = input.Virtual
-	st.slot.Accepts = floatTypes
+	st.slot.Accepts = config.FloatTypes()
 	// Volts need the fraction that an integer drops.
 	st.slot.DataType = telem.Float64T
-	if slices.Contains(floatTypes, input.DataType) {
+	if slices.Contains(st.slot.Accepts, input.DataType) {
 		st.slot.DataType = input.DataType
 	} else {
-		st.slot.Accepts = append(slices.Clone(floatTypes), input.DataType)
+		st.slot.Accepts = append(st.slot.Accepts, input.DataType)
 	}
 	return true
 }

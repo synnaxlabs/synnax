@@ -11,7 +11,7 @@ import { capture } from "@/index";
 
 /**
  * Docs `console/workspaces/create`: open the Project Selector in the top-left
- * corner, click "New project", name it, and create it; the new project becomes
+ * corner, click "Create project", name it, and create it; the new project becomes
  * active in the selector.
  */
 export default async (session: capture.CaptureSession): Promise<void> => {
@@ -27,7 +27,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   await session.click(trigger, { zoom: false });
   const create = page
     .locator(".console-project-selector-dialog")
-    .getByText("New project", { exact: true })
+    .getByText("Create project", { exact: true })
     .first();
   await session.waitFor(create);
   await session.hold(900);

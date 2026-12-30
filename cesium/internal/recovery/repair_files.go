@@ -279,6 +279,7 @@ func segmentOfCopy(cr *log.Create, r *log.Replace) state.Segment {
 		Clock:    cr.Clock,
 		Version:  cr.Version,
 		DataType: cr.DataType,
+		Unit:     cr.Unit,
 		Length:   r.Length,
 		TailCRC:  r.TailCRC,
 	}

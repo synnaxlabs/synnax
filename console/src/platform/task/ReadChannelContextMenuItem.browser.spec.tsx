@@ -41,7 +41,6 @@ const Channels = () => {
   const { data, remove } = Form.useFieldList(channelsPath);
   return (
     <Task.ChannelList<Task.Channel>
-      resolve={null}
       data={data}
       remove={remove}
       path={channelsPath}

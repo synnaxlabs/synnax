@@ -115,7 +115,7 @@ text becomes a text message with a `Content-Type` header parameter whose default
 7. Click <Icon.Play /> (**Deploy and start**).
 
 The Console keeps the request in a message of the ICD, and the value of each header and
-query parameter on the endpoint. It creates a channel for each field that the task
+query parameter on the endpoint. The Core creates a channel for each field that the task
 reads. It names them after the server, the path, and the field. To change the name of a
 new channel, rename its field.
 
@@ -124,7 +124,8 @@ new channel, rename its field.
   </Fragment>
   <Fragment slot="python">
 
-Python does not create channels. Create the channels and the ICD first.
+Create the ICD first. When you configure the task, the Core creates each channel that a
+binding leaves out. To choose the name of a channel, create it first.
 
 ```python
 import synnax as sy
@@ -179,7 +180,8 @@ task.start()
   </Fragment>
   <Fragment slot="typescript">
 
-TypeScript does not create channels. Create the channels and the ICD first.
+Create the ICD first. When you configure the task, the Core creates each channel that a
+binding leaves out. To choose the name of a channel, create it first.
 
 ```typescript
 import { http, icd } from "@synnaxlabs/client";
