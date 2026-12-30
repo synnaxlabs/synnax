@@ -33,7 +33,7 @@ const roleZSchema = z.object({
   /** key is the unique identifier for this role. */
   key: keyZ.default(uuid.create),
   /** name is a human-readable name for the role (e.g., 'Administrator', 'Engineer'). */
-  name: z.string().min(1, "Name is required"),
+  name: resource.nameZ.min(1, "Name is required"),
   /**
    * description is an optional description explaining what permissions the role
    * provides.
@@ -76,7 +76,7 @@ const cursorZSchema = z.object({
   /** key is the key of the role at the position. */
   key: keyZ,
   /** name is the name of the role at the position, when the order sorts by it. */
-  name: z.string().optional(),
+  name: resource.nameZ.optional(),
 });
 type CursorZSchema = typeof cursorZSchema;
 export interface CursorZ extends CursorZSchema {}

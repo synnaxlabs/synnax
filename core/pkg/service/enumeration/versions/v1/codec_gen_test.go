@@ -38,30 +38,30 @@ var _ = Describe("Codec", func() {
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("fully populated", v1.Enumeration{
-				Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Name: "test_2",
+				Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				Name:    "test_2",
+				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
 				Entries: []v1.Entry{
 					{
-						Key:      "test_4",
-						Value:    5.5,
-						Name:     "test_6",
-						Abnormal: true,
-						Color:    new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809")}}),
+						Key:      "test_5",
+						Value:    6.5,
+						Name:     "test_7",
+						Abnormal: false,
+						Color:    new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a")}}),
 					},
 				},
-				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"))),
 			}),
 			Entry("zero values", v1.Enumeration{
 				Key:     uuid.Nil(),
 				Name:    "",
-				Entries: []v1.Entry{},
 				Project: nil,
+				Entries: []v1.Entry{},
 			}),
 			Entry("empty collections", v1.Enumeration{
 				Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 				Name:    "test_2",
+				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
 				Entries: []v1.Entry{},
-				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
 			}),
 		)
 		It("should keep the stored name", func() {
@@ -73,18 +73,18 @@ var _ = Describe("Codec", func() {
 
 func BenchmarkEncodeDecodeEnumeration(b *testing.B) {
 	seed := v1.Enumeration{
-		Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-		Name: "test_2",
+		Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+		Name:    "test_2",
+		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
 		Entries: []v1.Entry{
 			{
-				Key:      "test_4",
-				Value:    5.5,
-				Name:     "test_6",
-				Abnormal: true,
-				Color:    new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809")}}),
+				Key:      "test_5",
+				Value:    6.5,
+				Name:     "test_7",
+				Abnormal: false,
+				Color:    new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a")}}),
 			},
 		},
-		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -104,18 +104,18 @@ func BenchmarkEncodeDecodeEnumeration(b *testing.B) {
 func FuzzDecodeEnumeration(f *testing.F) {
 	{
 		seed := v1.Enumeration{
-			Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Name: "test_2",
+			Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			Name:    "test_2",
+			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
 			Entries: []v1.Entry{
 				{
-					Key:      "test_4",
-					Value:    5.5,
-					Name:     "test_6",
-					Abnormal: true,
-					Color:    new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809")}}),
+					Key:      "test_5",
+					Value:    6.5,
+					Name:     "test_7",
+					Abnormal: false,
+					Color:    new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a")}}),
 				},
 			},
-			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -127,8 +127,8 @@ func FuzzDecodeEnumeration(f *testing.F) {
 		seed := v1.Enumeration{
 			Key:     uuid.Nil(),
 			Name:    "",
-			Entries: []v1.Entry{},
 			Project: nil,
+			Entries: []v1.Entry{},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -140,8 +140,8 @@ func FuzzDecodeEnumeration(f *testing.F) {
 		seed := v1.Enumeration{
 			Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 			Name:    "test_2",
+			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
 			Entries: []v1.Entry{},
-			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

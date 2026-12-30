@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/gorp/migrate"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/certificate/versions/v0"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 )
 
 // MigrateBase lifts the base of a v0 certificate to v1, with no uses.
@@ -45,3 +46,15 @@ func NewMigration(rk rack.Key) gorp.Migration {
 		},
 	)
 }
+
+// NameMigration corrects the name of each stored certificate that breaks the rule of
+// resource.Name.
+var NameMigration = resource.NewNameMigration[Key](
+	"Certificate",
+	func(c *Certificate) string { return c.Base().Name },
+	func(c *Certificate, name string) {
+		base := c.Base()
+		base.Name = name
+		c.SetBase(base)
+	},
+)

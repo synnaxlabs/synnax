@@ -72,7 +72,7 @@ class Base(BaseModel):
     """
 
     key: Key = Field(default_factory=uuid4)
-    name: str = Field(min_length=1)
+    name: resource.Name = Field(min_length=1)
     uses: list[resource.ID] | None = None
 
     @_override
@@ -140,7 +140,7 @@ class Cursor(BaseModel):
     """
 
     key: Key
-    name: str | None = None
+    name: resource.Name | None = None
 
 
 class StoredCertificate(Base):

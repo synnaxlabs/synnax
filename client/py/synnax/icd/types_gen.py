@@ -376,7 +376,7 @@ class Cursor(BaseModel):
     """
 
     key: Key
-    name: str | None = None
+    name: resource.Name | None = None
 
 
 class BaseField(BaseModel):
@@ -967,20 +967,20 @@ class ICD(BaseModel):
     Attributes:
         key: Is the unique identifier for the ICD.
         name: Is a human-readable name for the ICD.
-        messages: Are the messages the ICD holds.
         framing: Is how a byte stream splits into the ICD's messages, or absent when
             each message arrives whole.
         uses: Are the tasks that use the ICD and that the caller can read, filled only
             when a retrieve request asks for them.
         project: Is the project that holds the ICD. Absent when global.
+        messages: Are the messages the ICD holds.
     """
 
     key: Key = Field(default_factory=uuid4)
-    name: str = Field(min_length=1)
-    messages: list[Message] = Field(default_factory=list)
+    name: resource.Name = Field(min_length=1)
     framing: Framing | None = None
     uses: list[resource.ID] | None = None
     project: project_.Key | None = None
+    messages: list[Message] = Field(default_factory=list)
 
     @_override
     def __hash__(self) -> int:

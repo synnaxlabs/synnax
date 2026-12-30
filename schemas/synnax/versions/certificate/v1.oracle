@@ -16,6 +16,10 @@ Key = v0.Key
 Details = v0.Details
 
 Base struct extends v0.Base {
+    name resource.Name  {
+        @doc value           "is a human-readable name for the certificate."
+        @validate min_length 1
+    }
     uses resource.ID[]? {
         @doc value  """
             are the resources that use the certificate and that the caller can read,

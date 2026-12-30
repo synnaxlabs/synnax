@@ -12,6 +12,7 @@
 package v1
 
 import (
+	"regexp"
 	"strconv"
 
 	v0 "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v0"
@@ -19,6 +20,8 @@ import (
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 )
+
+var validatePattern0 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
 
 // Key is the key of an enumeration.
 type Key = v0.Key
@@ -32,14 +35,14 @@ type Enumeration struct {
 	// Key is the key of the enumeration.
 	Key Key `json:"key" msgpack:"key"`
 	// Name is the name of the enumeration.
-	Name string `json:"name" msgpack:"name"`
+	Name resource.Name `json:"name" msgpack:"name"`
+	// Project is the project that holds the enumeration. Absent when global.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 	// Entries are the states of the enumeration.
 	Entries []Entry `json:"entries" msgpack:"entries"`
 	// Uses are the resources that use the enumeration and that the caller can read,
 	// filled only when a retrieve request asks for them.
 	Uses []resource.ID `json:"uses,omitzero" msgpack:"uses,omitempty"`
-	// Project is the project that holds the enumeration. Absent when global.
-	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -47,6 +50,9 @@ type Enumeration struct {
 func (e Enumeration) Validate() error {
 	v := validate.New()
 	v.NotEmptyString("name", e.Name)
+	if e.Name != "" {
+		v.Ternary("name", !validatePattern0.MatchString(string(e.Name)), "Name must contain text and must not start or end with a space")
+	}
 	for i := range e.Entries {
 		v.Exec(func() error { return validate.PathedError(e.Entries[i].Validate(), "entries", strconv.Itoa(i)) })
 	}

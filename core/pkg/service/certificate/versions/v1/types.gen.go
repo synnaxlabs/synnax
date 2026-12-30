@@ -14,6 +14,7 @@ package v1
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"regexp"
 
 	v0 "github.com/synnaxlabs/synnax/pkg/service/certificate/versions/v0"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
@@ -22,6 +23,8 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
 )
+
+var validatePattern0 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
 
 // Key is a unique identifier for a certificate.
 type Key = v0.Key
@@ -34,7 +37,7 @@ type Base struct {
 	// Key is the unique identifier for this certificate.
 	Key Key `json:"key" msgpack:"key"`
 	// Name is a human-readable name for the certificate.
-	Name string `json:"name" msgpack:"name"`
+	Name resource.Name `json:"name" msgpack:"name"`
 	// Uses are the resources that use the certificate and that the caller can read,
 	// filled only when a retrieve request asks for them.
 	Uses []resource.ID `json:"uses,omitzero" msgpack:"uses,omitempty"`
@@ -45,6 +48,9 @@ type Base struct {
 func (b Base) Validate() error {
 	v := validate.New()
 	v.NotEmptyString("name", b.Name)
+	if b.Name != "" {
+		v.Ternary("name", !validatePattern0.MatchString(string(b.Name)), "Name must contain text and must not start or end with a space")
+	}
 	return v.Error()
 }
 

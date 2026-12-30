@@ -171,10 +171,10 @@ type Enumeration struct {
 	// name is the name of the enumeration.
 	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
 	// entries are the states of the enumeration.
-	Entries []*Entry `protobuf:"bytes,3,rep,name=entries,proto3" json:"entries,omitempty"`
+	Entries []*Entry `protobuf:"bytes,4,rep,name=entries,proto3" json:"entries,omitempty"`
 	// uses are the resources that use the enumeration and that the caller can read,
 	// filled only when a retrieve request asks for them.
-	Uses          *ResourceIdList `protobuf:"bytes,4,opt,name=uses,proto3" json:"uses,omitempty"`
+	Uses          *ResourceIdList `protobuf:"bytes,5,opt,name=uses,proto3" json:"uses,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -480,8 +480,8 @@ const file_core_pkg_service_enumeration_pb_enumeration_proto_rawDesc = "" +
 	"\vEnumeration\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x127\n" +
-	"\aentries\x18\x03 \x03(\v2\x1d.service.enumeration.pb.EntryR\aentries\x12:\n" +
-	"\x04uses\x18\x04 \x01(\v2&.service.enumeration.pb.ResourceIdListR\x04usesJ\x04\b\x05\x10\x06\"B\n" +
+	"\aentries\x18\x04 \x03(\v2\x1d.service.enumeration.pb.EntryR\aentries\x12:\n" +
+	"\x04uses\x18\x05 \x01(\v2&.service.enumeration.pb.ResourceIdListR\x04usesJ\x04\b\x03\x10\x04\"B\n" +
 	"\tWhereList\x125\n" +
 	"\x06values\x18\x01 \x03(\v2\x1d.service.enumeration.pb.WhereR\x06values\"\"\n" +
 	"\bUuidList\x12\x16\n" +

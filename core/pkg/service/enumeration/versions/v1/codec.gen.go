@@ -20,6 +20,12 @@ import (
 func (e Enumeration) EncodeOrc(w *orc.Writer) error {
 	w.Write(e.Key[:])
 	w.String(e.Name)
+	if e.Project != nil {
+		w.Bool(true)
+		w.Write((*e.Project)[:])
+	} else {
+		w.Bool(false)
+	}
 	w.Bool(e.Entries != nil)
 	if e.Entries != nil {
 		w.Uint32(uint32(len(e.Entries)))
@@ -28,12 +34,6 @@ func (e Enumeration) EncodeOrc(w *orc.Writer) error {
 				return err
 			}
 		}
-	}
-	if e.Project != nil {
-		w.Bool(true)
-		w.Write((*e.Project)[:])
-	} else {
-		w.Bool(false)
 	}
 	return nil
 }
@@ -53,6 +53,19 @@ func (e *Enumeration) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 		if present {
+			var hv project.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			e.Project = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
 			n, err := r.CollectionLen()
 			if err != nil {
 				return err
@@ -63,19 +76,6 @@ func (e *Enumeration) DecodeOrc(r *orc.Reader) error {
 					return err
 				}
 			}
-		}
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			var hv project.Key
-			if _, err := r.Read(hv[:]); err != nil {
-				return err
-			}
-			e.Project = &hv
 		}
 	}
 	return nil

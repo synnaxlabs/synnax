@@ -57,7 +57,7 @@ class Policy(BaseModel):
     """
 
     key: Key = Field(default_factory=uuid4)
-    name: str = Field(min_length=1)
+    name: resource.Name = Field(min_length=1)
     objects: list[resource.ID] = Field(default_factory=list)
     actions: list[action.Action] = Field(default_factory=list)
     internal: bool = False
@@ -123,7 +123,7 @@ class Cursor(BaseModel):
     """
 
     key: Key
-    name: str | None = None
+    name: resource.Name | None = None
 
 
 class RetrieveResponse(BaseModel):

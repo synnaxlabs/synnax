@@ -8,14 +8,15 @@
 // included in the file licenses/APL.txt.
 
 // Package v0 holds the version 0 format of a role, which is the current format. Its
-// migrations re-key stored roles, re-encode them from MessagePack to Orc, and name
-// roles that have no name.
+// migrations re-key stored roles, re-encode them from MessagePack to Orc, name roles
+// that have no name, and trim names.
 package v0
 
 import (
 	"context"
 
 	"github.com/synnaxlabs/gorp/migrate"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 )
 
 // Migration re-encodes stored roles from MessagePack to Orc.
@@ -34,4 +35,12 @@ var NameMigration = migrate.NewEntry(
 		}
 		return r, nil
 	},
+)
+
+// TrimNameMigration corrects the name of each stored role that breaks the rule of
+// resource.Name.
+var TrimNameMigration = resource.NewNameMigration[Key](
+	"Role",
+	func(r *Role) string { return r.Name },
+	func(r *Role, name string) { r.Name = name },
 )

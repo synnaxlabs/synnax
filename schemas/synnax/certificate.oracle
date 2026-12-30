@@ -53,7 +53,7 @@ Base struct {
         @doc value "is the unique identifier for this certificate."
         @key
     }
-    name string         {
+    name resource.Name  {
         @doc value     "is a human-readable name for the certificate."
         @index sibling
         @index sorted

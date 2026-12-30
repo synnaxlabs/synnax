@@ -35,7 +35,7 @@ const namedZSchema = z.object({
   /** key is the key of the named color. */
   key: keyZ.default(uuid.create),
   /** name is the name of the color. */
-  name: z.string().min(1, "Name is required"),
+  name: resource.nameZ.min(1, "Name is required"),
   /** light is the color in the light theme. */
   light: color.colorZ,
   /** dark is the color in the dark theme. When absent, the theme derives it. */
@@ -90,7 +90,7 @@ const cursorZSchema = z.object({
   /** key is the key of the color at the position. */
   key: keyZ,
   /** name is the name of the color at the position, when the order sorts by it. */
-  name: z.string().optional(),
+  name: resource.nameZ.optional(),
 });
 type CursorZSchema = typeof cursorZSchema;
 export interface CursorZ extends CursorZSchema {}

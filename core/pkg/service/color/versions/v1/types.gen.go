@@ -12,12 +12,17 @@
 package v1
 
 import (
+	"regexp"
+
 	v0 "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	color "github.com/synnaxlabs/x/color/versions/v3"
 	"github.com/synnaxlabs/x/validate"
 )
+
+var validatePattern0 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
 
 // Key is the key of a named color.
 type Key = v0.Key
@@ -28,7 +33,7 @@ type Named struct {
 	// Key is the key of the named color.
 	Key Key `json:"key" msgpack:"key"`
 	// Name is the name of the color.
-	Name string `json:"name" msgpack:"name"`
+	Name resource.Name `json:"name" msgpack:"name"`
 	// Light is the color in the light theme.
 	Light color.Color `json:"light" msgpack:"light"`
 	// Dark is the color in the dark theme. When absent, the theme derives it.
@@ -48,6 +53,9 @@ type Named struct {
 func (n Named) Validate() error {
 	v := validate.New()
 	v.NotEmptyString("name", n.Name)
+	if n.Name != "" {
+		v.Ternary("name", !validatePattern0.MatchString(string(n.Name)), "Name must contain text and must not start or end with a space")
+	}
 	return v.Error()
 }
 

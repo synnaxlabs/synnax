@@ -507,11 +507,6 @@ inline std::pair<::service::icd::pb::ICD, x::errors::Error> ICD::to_proto() cons
     ::service::icd::pb::ICD pb;
     pb.set_key(this->key.to_string());
     pb.set_name(this->name);
-    for (const auto &item: this->messages) {
-        auto [v, err] = item.to_proto();
-        if (err) return {{}, err};
-        *pb.add_messages() = v;
-    }
     if (this->framing.has_value()) {
         auto [v, err] = ::synnax::icd::to_proto(*this->framing);
         if (err) return {{}, err};
@@ -525,6 +520,11 @@ inline std::pair<::service::icd::pb::ICD, x::errors::Error> ICD::to_proto() cons
             *wrapper->add_values() = v;
         }
     }
+    for (const auto &item: this->messages) {
+        auto [v, err] = item.to_proto();
+        if (err) return {{}, err};
+        *pb.add_messages() = v;
+    }
     return {pb, x::errors::NIL};
 }
 
@@ -537,8 +537,6 @@ ICD::from_proto(const ::service::icd::pb::ICD &pb) {
         cpp.key = v;
     }
     cpp.name = pb.name();
-    if (auto err = x::pb::from_proto_repeated<Message>(cpp.messages, pb.messages()))
-        return {{}, err};
     if (pb.has_framing()) {
         auto [v, err] = ::synnax::icd::framing_from_proto(pb.framing());
         if (err) return {{}, err};
@@ -552,6 +550,8 @@ ICD::from_proto(const ::service::icd::pb::ICD &pb) {
             ))
             return {{}, err};
     }
+    if (auto err = x::pb::from_proto_repeated<Message>(cpp.messages, pb.messages()))
+        return {{}, err};
     return {cpp, x::errors::NIL};
 }
 

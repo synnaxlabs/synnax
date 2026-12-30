@@ -54,7 +54,7 @@ const baseZSchema = z.object({
   /** key is the unique identifier for this certificate. */
   key: keyZ.default(uuid.create),
   /** name is a human-readable name for the certificate. */
-  name: z.string().min(1, "Name is required"),
+  name: resource.nameZ.min(1, "Name is required"),
   /**
    * uses are the resources that use the certificate and that the caller can read,
    * filled only when a retrieve request asks for them.
@@ -99,7 +99,7 @@ const cursorZSchema = z.object({
   /**
    * name is the name of the certificate at the position, when the order sorts by it.
    */
-  name: z.string().optional(),
+  name: resource.nameZ.optional(),
 });
 type CursorZSchema = typeof cursorZSchema;
 export interface CursorZ extends CursorZSchema {}

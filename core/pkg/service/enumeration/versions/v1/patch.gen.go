@@ -18,10 +18,10 @@ func (e *Enumeration) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "name":
 		return patch.Value(&e.Name, c.Next())
-	case "entries":
-		return patch.List(&e.Entries, c.Next())
 	case "project":
 		return patch.OptionalValue(&e.Project, c.Next())
+	case "entries":
+		return patch.List(&e.Entries, c.Next())
 	default:
 		return c.UnknownField()
 	}

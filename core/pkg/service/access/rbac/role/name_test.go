@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	v0 "github.com/synnaxlabs/synnax/pkg/service/access/rbac/role/versions/v0"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 )
 
@@ -33,6 +34,7 @@ var _ = svctestutil.DescribeNames(func(
 			return svc.NewWriter(tx, false).WithRenameIfTaken(rename).Create(ctx, e)
 		},
 		NumberDuplicateNames: svc.NumberDuplicateNames,
-		AnyName:              true,
+		NameMigration:        v0.TrimNameMigration,
+		EmptyName:            "Role",
 	}
 })

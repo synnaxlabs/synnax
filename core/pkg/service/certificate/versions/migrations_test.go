@@ -22,6 +22,6 @@ var _ = Describe("NewMigrations", func() {
 		Expect(lo.Map(
 			versions.NewMigrations(1),
 			func(m gorp.Migration, _ int) string { return m.Key() },
-		)).To(Equal([]string{"v63_file_rack"}))
+		)).To(Equal([]string{"v63_file_rack", "v63_trim_names"}))
 	})
 })

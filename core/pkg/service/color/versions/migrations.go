@@ -17,4 +17,4 @@ import (
 )
 
 // Migrations is the ordered migration chain for stored named colors.
-var Migrations = []gorp.Migration{v1.Migration}
+var Migrations = []gorp.Migration{v1.Migration, v1.NameMigration}

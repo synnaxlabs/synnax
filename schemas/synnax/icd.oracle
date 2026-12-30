@@ -710,14 +710,11 @@ ICD struct {
         @doc value "is the unique identifier for the ICD."
         @key
     }
-    name     string         {
+    name     resource.Name  {
         @doc value     "is a human-readable name for the ICD."
         @index sibling project
         @index sorted
         @search
-    }
-    messages Message[] = [] {
-        @doc value "are the messages the ICD holds."
     }
     framing  Framing?       {
         @doc value """
@@ -741,6 +738,9 @@ ICD struct {
         @ref kind      place
         @ref on_delete cascade
         @ref owner
+    }
+    messages Message[] = [] {
+        @doc value "are the messages the ICD holds."
     }
 
     action Create {

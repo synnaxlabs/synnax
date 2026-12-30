@@ -40,16 +40,16 @@ message ResourceIdList {
 // Enumeration is a set of states that maps exact values to names and colors. A record
 // that shows states holds its key, so an edit to the enumeration changes each user.
 message Enumeration {
-  reserved 5;
+  reserved 3;
   // key is the key of the enumeration.
   string key = 1;
   // name is the name of the enumeration.
   string name = 2;
   // entries are the states of the enumeration.
-  repeated Entry entries = 3;
+  repeated Entry entries = 4;
   // uses are the resources that use the enumeration and that the caller can read,
   // filled only when a retrieve request asks for them.
-  ResourceIdList uses = 4;
+  ResourceIdList uses = 5;
 }
 message WhereList {
   repeated Where values = 1;

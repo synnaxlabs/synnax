@@ -752,7 +752,7 @@ const cursorZSchema = z.object({
   /** key is the key of the icd at the position. */
   key: keyZ,
   /** name is the name of the icd at the position, when the order sorts by it. */
-  name: z.string().optional(),
+  name: resource.nameZ.optional(),
 });
 type CursorZSchema = typeof cursorZSchema;
 export interface CursorZ extends CursorZSchema {}
@@ -1461,9 +1461,7 @@ const icdZSchema = z.object({
   /** key is the unique identifier for the ICD. */
   key: keyZ.default(uuid.create),
   /** name is a human-readable name for the ICD. */
-  name: z.string().min(1, "Name is required"),
-  /** messages are the messages the ICD holds. */
-  messages: messageZ.array().default(() => []),
+  name: resource.nameZ.min(1, "Name is required"),
   /**
    * framing is how a byte stream splits into the ICD's messages, or absent when each
    * message arrives whole.
@@ -1476,6 +1474,8 @@ const icdZSchema = z.object({
   uses: zod.nullToUndefined(resource.idZ.array()),
   /** project is the project that holds the ICD. Absent when global. */
   project: project.keyZ.optional(),
+  /** messages are the messages the ICD holds. */
+  messages: messageZ.array().default(() => []),
 });
 type ICDZSchema = typeof icdZSchema;
 export interface ICDZ extends ICDZSchema {}

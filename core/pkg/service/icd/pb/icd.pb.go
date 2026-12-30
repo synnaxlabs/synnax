@@ -980,14 +980,14 @@ type ICD struct {
 	Key string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
 	// name is a human-readable name for the ICD.
 	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	// messages are the messages the ICD holds.
-	Messages []*Message `protobuf:"bytes,3,rep,name=messages,proto3" json:"messages,omitempty"`
 	// framing is how a byte stream splits into the ICD's messages, or absent when each
 	// message arrives whole.
-	Framing *Framing `protobuf:"bytes,4,opt,name=framing,proto3,oneof" json:"framing,omitempty"`
+	Framing *Framing `protobuf:"bytes,3,opt,name=framing,proto3,oneof" json:"framing,omitempty"`
 	// uses are the tasks that use the ICD and that the caller can read, filled only when
 	// a retrieve request asks for them.
-	Uses          *ResourceIdList `protobuf:"bytes,5,opt,name=uses,proto3" json:"uses,omitempty"`
+	Uses *ResourceIdList `protobuf:"bytes,4,opt,name=uses,proto3" json:"uses,omitempty"`
+	// messages are the messages the ICD holds.
+	Messages      []*Message `protobuf:"bytes,6,rep,name=messages,proto3" json:"messages,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1036,13 +1036,6 @@ func (x *ICD) GetName() string {
 	return ""
 }
 
-func (x *ICD) GetMessages() []*Message {
-	if x != nil {
-		return x.Messages
-	}
-	return nil
-}
-
 func (x *ICD) GetFraming() *Framing {
 	if x != nil {
 		return x.Framing
@@ -1053,6 +1046,13 @@ func (x *ICD) GetFraming() *Framing {
 func (x *ICD) GetUses() *ResourceIdList {
 	if x != nil {
 		return x.Uses
+	}
+	return nil
+}
+
+func (x *ICD) GetMessages() []*Message {
+	if x != nil {
+		return x.Messages
 	}
 	return nil
 }
@@ -4741,12 +4741,12 @@ const file_core_pkg_service_icd_pb_icd_proto_rawDesc = "" +
 	"\x06values\x18\x01 \x03(\v2\x17.service.resource.pb.IDR\x06values\"\xde\x01\n" +
 	"\x03ICD\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
-	"\x04name\x18\x02 \x01(\tR\x04name\x123\n" +
-	"\bmessages\x18\x03 \x03(\v2\x17.service.icd.pb.MessageR\bmessages\x126\n" +
-	"\aframing\x18\x04 \x01(\v2\x17.service.icd.pb.FramingH\x00R\aframing\x88\x01\x01\x122\n" +
-	"\x04uses\x18\x05 \x01(\v2\x1e.service.icd.pb.ResourceIdListR\x04usesB\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x126\n" +
+	"\aframing\x18\x03 \x01(\v2\x17.service.icd.pb.FramingH\x00R\aframing\x88\x01\x01\x122\n" +
+	"\x04uses\x18\x04 \x01(\v2\x1e.service.icd.pb.ResourceIdListR\x04uses\x123\n" +
+	"\bmessages\x18\x06 \x03(\v2\x17.service.icd.pb.MessageR\bmessagesB\n" +
 	"\n" +
-	"\b_framingJ\x04\b\x06\x10\a\":\n" +
+	"\b_framingJ\x04\b\x05\x10\x06\":\n" +
 	"\tWhereList\x12-\n" +
 	"\x06values\x18\x01 \x03(\v2\x15.service.icd.pb.WhereR\x06values\"\"\n" +
 	"\bUuidList\x12\x16\n" +
@@ -5110,9 +5110,9 @@ var file_core_pkg_service_icd_pb_icd_proto_depIdxs = []int32{
 	1,  // 5: service.icd.pb.Checksum.algorithm:type_name -> service.icd.pb.ChecksumAlgorithm
 	2,  // 6: service.icd.pb.Checksum.byte_order:type_name -> service.icd.pb.ByteOrder
 	72, // 7: service.icd.pb.ResourceIdList.values:type_name -> service.resource.pb.ID
-	10, // 8: service.icd.pb.ICD.messages:type_name -> service.icd.pb.Message
-	68, // 9: service.icd.pb.ICD.framing:type_name -> service.icd.pb.Framing
-	12, // 10: service.icd.pb.ICD.uses:type_name -> service.icd.pb.ResourceIdList
+	68, // 8: service.icd.pb.ICD.framing:type_name -> service.icd.pb.Framing
+	12, // 9: service.icd.pb.ICD.uses:type_name -> service.icd.pb.ResourceIdList
+	10, // 10: service.icd.pb.ICD.messages:type_name -> service.icd.pb.Message
 	17, // 11: service.icd.pb.WhereList.values:type_name -> service.icd.pb.Where
 	15, // 12: service.icd.pb.UuidSet.in:type_name -> service.icd.pb.UuidList
 	14, // 13: service.icd.pb.Where.and:type_name -> service.icd.pb.WhereList

@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
+	v1 "github.com/synnaxlabs/synnax/pkg/service/color/versions/v1"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	xcolor "github.com/synnaxlabs/x/color"
 	. "github.com/synnaxlabs/x/testutil"
@@ -63,6 +64,7 @@ var _ = svctestutil.DescribeNames(func(
 			return err
 		},
 		NumberDuplicateNames: svc.NumberDuplicateNames,
-		AnyName:              true,
+		NameMigration:        v1.NameMigration,
+		EmptyName:            "Color",
 	}
 })

@@ -21,6 +21,7 @@
 #include "client/cpp/enumeration/json.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "client/cpp/resource/id.h"
+#include "client/cpp/resource/types.gen.h"
 #include "client/cpp/scale/json.gen.h"
 #include "x/cpp/filter/json.gen.h"
 #include "x/cpp/json/json.gen.h"
@@ -202,17 +203,17 @@ inline x::json::json Checksum::to_json() const {
 inline ICD ICD::parse(x::json::Parser parser) {
     ICD result{
         .key = parser.field<Key>("key", x::uuid::create()),
-        .name = parser.field<std::string>("name"),
-        .messages = parser.field<std::vector<Message>>(
-            "messages",
-            std::vector<Message>{}
-        ),
+        .name = parser.field<::synnax::resource::Name>("name"),
         .framing = parser.has("framing") &&
                            !parser.field<x::json::json>("framing").is_null()
                      ? std::optional<Framing>(parse_framing(parser.child("framing")))
                      : std::nullopt,
         .uses = parser.field<std::optional<std::vector<::synnax::resource::ID>>>(
             "uses"
+        ),
+        .messages = parser.field<std::vector<Message>>(
+            "messages",
+            std::vector<Message>{}
         ),
     };
     if (!parser.field_has_err("name") && result.name.empty())
@@ -224,10 +225,10 @@ inline x::json::json ICD::to_json() const {
     x::json::json j = x::json::json::object();
     j["key"] = this->key.to_json();
     j["name"] = this->name;
-    j["messages"] = x::json::to_array(this->messages);
     if (this->framing.has_value())
         j["framing"] = ::synnax::icd::to_json(*this->framing);
     if (this->uses.has_value()) j["uses"] = x::json::to_array(*this->uses);
+    j["messages"] = x::json::to_array(this->messages);
     return j;
 }
 
@@ -446,7 +447,7 @@ inline x::json::json ShapesResponse::to_json() const {
 inline Cursor Cursor::parse(x::json::Parser parser) {
     return Cursor{
         .key = parser.field<Key>("key"),
-        .name = parser.field<std::optional<std::string>>("name"),
+        .name = parser.field<std::optional<::synnax::resource::Name>>("name"),
     };
 }
 

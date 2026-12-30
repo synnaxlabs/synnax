@@ -52,12 +52,21 @@ Enumeration struct {
         @doc value "is the key of the enumeration."
         @key
     }
-    name    string         {
+    name    resource.Name  {
         @doc value     "is the name of the enumeration."
         @index sibling project
         @index sorted
         @patch
         @search
+    }
+    project project.Key?   {
+        @cpp omit
+        @doc value     "is the project that holds the enumeration. Absent when global."
+        @patch
+        @pb omit
+        @ref kind      place
+        @ref on_delete cascade
+        @ref owner
     }
     entries Entry[] = [] {
         @doc value "are the states of the enumeration."
@@ -70,15 +79,6 @@ Enumeration struct {
         """
         @go marshal omit
         @include
-    }
-    project project.Key?   {
-        @cpp omit
-        @doc value     "is the project that holds the enumeration. Absent when global."
-        @patch
-        @pb omit
-        @ref kind      place
-        @ref on_delete cascade
-        @ref owner
     }
 
     action Create {

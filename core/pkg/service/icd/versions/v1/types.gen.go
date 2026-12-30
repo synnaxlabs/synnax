@@ -15,6 +15,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"reflect"
+	"regexp"
 	"strconv"
 	"uuid"
 
@@ -31,6 +32,8 @@ import (
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
+
+var validatePattern0 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
 
 // Key is a unique identifier for an ICD.
 type Key = v0.Key
@@ -2790,9 +2793,7 @@ type ICD struct {
 	// Key is the unique identifier for the ICD.
 	Key Key `json:"key" msgpack:"key"`
 	// Name is a human-readable name for the ICD.
-	Name string `json:"name" msgpack:"name"`
-	// Messages are the messages the ICD holds.
-	Messages []Message `json:"messages" msgpack:"messages"`
+	Name resource.Name `json:"name" msgpack:"name"`
 	// Framing is how a byte stream splits into the ICD's messages, or absent when each
 	// message arrives whole.
 	Framing *Framing `json:"framing,omitzero" msgpack:"framing,omitempty"`
@@ -2801,6 +2802,8 @@ type ICD struct {
 	Uses []resource.ID `json:"uses,omitzero" msgpack:"uses,omitempty"`
 	// Project is the project that holds the ICD. Absent when global.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
+	// Messages are the messages the ICD holds.
+	Messages []Message `json:"messages" msgpack:"messages"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -2808,11 +2811,14 @@ type ICD struct {
 func (ic ICD) Validate() error {
 	v := validate.New()
 	v.NotEmptyString("name", ic.Name)
-	for i := range ic.Messages {
-		v.Exec(func() error { return validate.PathedError(ic.Messages[i].Validate(), "messages", strconv.Itoa(i)) })
+	if ic.Name != "" {
+		v.Ternary("name", !validatePattern0.MatchString(string(ic.Name)), "Name must contain text and must not start or end with a space")
 	}
 	if ic.Framing != nil {
 		v.Exec(func() error { return validate.PathedError(ic.Framing.Validate(), "framing") })
+	}
+	for i := range ic.Messages {
+		v.Exec(func() error { return validate.PathedError(ic.Messages[i].Validate(), "messages", strconv.Itoa(i)) })
 	}
 	return v.Error()
 }

@@ -55,7 +55,9 @@ const enumerationZSchema = z.object({
   /** key is the key of the enumeration. */
   key: keyZ.default(uuid.create),
   /** name is the name of the enumeration. */
-  name: z.string().min(1, "Name is required"),
+  name: resource.nameZ.min(1, "Name is required"),
+  /** project is the project that holds the enumeration. Absent when global. */
+  project: zod.nullToUndefined(project.keyZ),
   /** entries are the states of the enumeration. */
   entries: entryZ.array().default(() => []),
   /**
@@ -63,8 +65,6 @@ const enumerationZSchema = z.object({
    * filled only when a retrieve request asks for them.
    */
   uses: zod.nullToUndefined(resource.idZ.array()),
-  /** project is the project that holds the enumeration. Absent when global. */
-  project: zod.nullToUndefined(project.keyZ),
 });
 type EnumerationZSchema = typeof enumerationZSchema;
 export interface EnumerationZ extends EnumerationZSchema {}
@@ -101,7 +101,7 @@ const cursorZSchema = z.object({
   /**
    * name is the name of the enumeration at the position, when the order sorts by it.
    */
-  name: z.string().optional(),
+  name: resource.nameZ.optional(),
 });
 type CursorZSchema = typeof cursorZSchema;
 export interface CursorZ extends CursorZSchema {}

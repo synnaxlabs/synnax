@@ -189,19 +189,19 @@ message ResourceIdList {
 // ICD is an interface control document: the messages a system sends and receives, and
 // how to parse each one.
 message ICD {
-  reserved 6;
+  reserved 5;
   // key is the unique identifier for the ICD.
   string key = 1;
   // name is a human-readable name for the ICD.
   string name = 2;
-  // messages are the messages the ICD holds.
-  repeated Message messages = 3;
   // framing is how a byte stream splits into the ICD's messages, or absent when each
   // message arrives whole.
-  optional Framing framing = 4;
+  optional Framing framing = 3;
   // uses are the tasks that use the ICD and that the caller can read, filled only when
   // a retrieve request asks for them.
-  ResourceIdList uses = 5;
+  ResourceIdList uses = 4;
+  // messages are the messages the ICD holds.
+  repeated Message messages = 6;
 }
 message WhereList {
   repeated Where values = 1;

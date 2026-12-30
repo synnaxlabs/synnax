@@ -21,6 +21,7 @@
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/enumeration/types.gen.h"
 #include "client/cpp/resource/id.h"
+#include "client/cpp/resource/types.gen.h"
 #include "client/cpp/scale/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
@@ -579,7 +580,7 @@ struct Cursor {
     /// @brief key is the key of the icd at the position.
     Key key;
     /// @brief name is the name of the icd at the position, when the order sorts by it.
-    std::optional<std::string> name;
+    std::optional<::synnax::resource::Name> name;
 
     static Cursor parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -1661,15 +1662,15 @@ struct ICD {
     /// @brief key is the unique identifier for the ICD.
     Key key;
     /// @brief name is a human-readable name for the ICD.
-    std::string name;
-    /// @brief messages are the messages the ICD holds.
-    std::vector<Message> messages = {};
+    ::synnax::resource::Name name;
     /// @brief framing is how a byte stream splits into the ICD's messages, or absent
     /// when each message arrives whole.
     std::optional<Framing> framing;
     /// @brief uses are the tasks that use the ICD and that the caller can read, filled
     /// only when a retrieve request asks for them.
     std::optional<std::vector<::synnax::resource::ID>> uses;
+    /// @brief messages are the messages the ICD holds.
+    std::vector<Message> messages = {};
 
     static ICD parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

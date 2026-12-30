@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
+	v1 "github.com/synnaxlabs/synnax/pkg/service/certificate/versions/v1"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -52,6 +53,7 @@ var _ = svctestutil.DescribeNames(func(
 			return e.svc.NewWriter(tx).Rename(ctx, c.Base().Key, name)
 		},
 		NumberDuplicateNames: e.svc.NumberDuplicateNames,
-		AnyName:              true,
+		NameMigration:        v1.NameMigration,
+		EmptyName:            "Certificate",
 	}
 })

@@ -20,4 +20,5 @@ var Migrations = []gorp.Migration{
 	v0.NormalizeKeys,
 	v0.Migration,
 	v0.NameMigration,
+	v0.TrimNameMigration,
 }

@@ -27,4 +27,5 @@ var Migrations = []gorp.Migration{
 	v2.Migration,
 	v2.RoleMigration,
 	v2.RangeAliasMigration,
+	v2.NameMigration,
 }
