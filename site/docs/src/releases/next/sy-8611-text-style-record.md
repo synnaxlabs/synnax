@@ -10,5 +10,4 @@ section: minor
   **Readout**, **Label**, and **Note**. You can change each one, restore it, and make
   your own. A Python or TypeScript script can make text styles too, with
   `client.text_styles` and `client.textStyles`.
-- Your line plots and logs keep the size and weight of their text. A large horizontal
-  label on a y-axis now gets its full width, so it no longer covers the axis numbers.
+- Your line plots and logs keep the size and weight of their text.

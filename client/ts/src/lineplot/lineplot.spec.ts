@@ -69,6 +69,24 @@ describe("LinePlot", () => {
       expect(client.linePlots.hasUndo(linePlot.key)).toBe(false);
     });
   });
+  it("should keep the edits that two people make to one title", async () => {
+    const proj = await client.projects.create({ name: `Line Plot ${id.create()}` });
+    const { key } = await client.linePlots.create({
+      project: proj.key,
+      name: "Line Plot",
+    });
+    const other = createTestClient();
+    await other.linePlots.retrieve(key);
+    const textStyle: text.Ref = { type: "fixed", size: 20, weight: 500 };
+    const textColor = color.toRef("#ff0000");
+    await Promise.all([
+      client.linePlots.dispatch(key, lineplot.setTitleStyle({ textStyle })),
+      other.linePlots.dispatch(key, lineplot.setTitleColor({ textColor })),
+    ]);
+    const { title } = await createTestClient().linePlots.retrieve(key);
+    expect(title).toMatchObject({ textStyle, textColor });
+  });
+
   describe("undo after a delete", () => {
     it("should write the last value of a deleted color", async () => {
       const proj = await client.projects.create({ name: `Line Plot ${id.create()}` });

@@ -136,8 +136,7 @@ export class Cache {
   private readonly tables: RegisteredTable[] = [];
   private readonly reactions: Listener[] = [];
   /** By table that inlines, returns what replaces a reference to a deleted record. */
-  private readonly inliners: Array<(key: record.Key) => record.Unknown | undefined> =
-    [];
+  private readonly inlines: Array<(key: record.Key) => record.Unknown | undefined> = [];
   private readonly spaces: SpaceLifecycle[] = [];
   private readonly detachers: destructor.Destructor[] = [];
   private readonly epochObserver = new observe.Observer<number>();
@@ -190,7 +189,7 @@ export class Cache {
     const table = new Table<Key, Value>({ ...params, name, onError: this.onError });
     this.register(table);
     if (inline != null)
-      this.inliners.push((key) => {
+      this.inlines.push((key) => {
         const deleted = table.getTombstone(key as Key);
         return deleted == null ? undefined : inline(deleted.corpse);
       });
@@ -249,7 +248,7 @@ export class Cache {
     if (!narrow.isPlainObject(value)) return value;
     const { type, key } = value;
     if (type === "named" && typeof key === "string")
-      for (const inline of this.inliners) {
+      for (const inline of this.inlines) {
         const inlined = inline(key);
         if (inlined != null) return inlined as T;
       }
