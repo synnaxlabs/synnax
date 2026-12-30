@@ -35,16 +35,16 @@ func ChassisToPB(r chassis.Chassis) (*Chassis, error) {
 		Model:        r.Model,
 		Key:          r.Key.String(),
 	}
-	if r.Group != nil {
-		v := r.Group.String()
-		pb.Group = &v
-	}
 	if r.Status != nil {
 		var err error
 		pb.Status, err = statuspb.StatusToPB(*r.Status, xpb.ToAny[chassis.StatusDetails])
 		if err != nil {
 			return nil, err
 		}
+	}
+	if r.Group != nil {
+		v := r.Group.String()
+		pb.Group = &v
 	}
 	return pb, nil
 }
@@ -69,19 +69,19 @@ func ChassisFromPB(pb *Chassis) (chassis.Chassis, error) {
 	r.Serial = pb.Serial
 	r.ResourceName = pb.ResourceName
 	r.Model = pb.Model
-	if pb.Group != nil {
-		v, err := uuid.Parse(*pb.Group)
-		if err != nil {
-			return chassis.Chassis{}, err
-		}
-		r.Group = &v
-	}
 	if pb.Status != nil {
 		val, err := statuspb.StatusFromPB(pb.Status, xpb.FromAny[chassis.StatusDetails])
 		if err != nil {
 			return chassis.Chassis{}, err
 		}
 		r.Status = &val
+	}
+	if pb.Group != nil {
+		v, err := uuid.Parse(*pb.Group)
+		if err != nil {
+			return chassis.Chassis{}, err
+		}
+		r.Group = &v
 	}
 	defaults.FillGroups(&r)
 	return r, nil

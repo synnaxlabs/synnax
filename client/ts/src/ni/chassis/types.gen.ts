@@ -139,12 +139,6 @@ const chassisZSchema = z.object({
   rack: rack.keyZ,
   /** name is a human-readable name for the chassis. */
   name: resource.nameZ.min(1, "Name is required"),
-  /** group is the group the chassis sits in, if any. */
-  group: zod.nullToUndefined(group.keyZ),
-  /**
-   * project is the project that holds the chassis. Absent when the chassis is global.
-   */
-  project: zod.nullToUndefined(project.keyZ),
   /** serial is the serial number of the chassis. Empty on simulated hardware. */
   serial: z.string().default(""),
   /**
@@ -156,6 +150,12 @@ const chassisZSchema = z.object({
   model: z.string().min(1, "Model is required"),
   /** status is the current operational status of the chassis. */
   status: statusZ.optional(),
+  /** group is the group the chassis sits in, if any. */
+  group: zod.nullToUndefined(group.keyZ),
+  /**
+   * project is the project that holds the chassis. Absent when the chassis is global.
+   */
+  project: zod.nullToUndefined(project.keyZ),
 });
 type ChassisZSchema = typeof chassisZSchema;
 export interface ChassisZ extends ChassisZSchema {}

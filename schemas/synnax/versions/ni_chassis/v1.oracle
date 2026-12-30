@@ -31,10 +31,6 @@ Status = status.Status<StatusDetails> {
 }
 
 Chassis struct extends v0.Chassis {
-    name    resource.Name {
-        @doc value           "is a human-readable name for the chassis."
-        @validate min_length 1
-    }
     group   group.Key?    {
         @doc value "is the group the chassis sits in, if any."
     }
@@ -42,5 +38,9 @@ Chassis struct extends v0.Chassis {
         @doc value """
             is the project that holds the chassis. Absent when the chassis is global.
         """
+    }
+    name    resource.Name {
+        @doc value           "is a human-readable name for the chassis."
+        @validate min_length 1
     }
 }

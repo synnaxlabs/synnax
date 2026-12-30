@@ -43,17 +43,17 @@ type Chassis struct {
 	Rack uint32 `protobuf:"varint,2,opt,name=rack,proto3" json:"rack,omitempty"`
 	// name is a human-readable name for the chassis.
 	Name string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
-	// group is the group the chassis sits in, if any.
-	Group *string `protobuf:"bytes,4,opt,name=group,proto3,oneof" json:"group,omitempty"`
 	// serial is the serial number of the chassis. Empty on simulated hardware.
-	Serial string `protobuf:"bytes,6,opt,name=serial,proto3" json:"serial,omitempty"`
+	Serial string `protobuf:"bytes,4,opt,name=serial,proto3" json:"serial,omitempty"`
 	// resource_name is the NI-MAX resource name of the chassis, a GUID that survives
 	// renames.
-	ResourceName string `protobuf:"bytes,7,opt,name=resource_name,json=resourceName,proto3" json:"resource_name,omitempty"`
+	ResourceName string `protobuf:"bytes,5,opt,name=resource_name,json=resourceName,proto3" json:"resource_name,omitempty"`
 	// model is the product name of the chassis.
-	Model string `protobuf:"bytes,8,opt,name=model,proto3" json:"model,omitempty"`
+	Model string `protobuf:"bytes,6,opt,name=model,proto3" json:"model,omitempty"`
 	// status is the current operational status of the chassis.
-	Status        *pb.Status `protobuf:"bytes,9,opt,name=status,proto3,oneof" json:"status,omitempty"`
+	Status *pb.Status `protobuf:"bytes,7,opt,name=status,proto3,oneof" json:"status,omitempty"`
+	// group is the group the chassis sits in, if any.
+	Group         *string `protobuf:"bytes,8,opt,name=group,proto3,oneof" json:"group,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -109,13 +109,6 @@ func (x *Chassis) GetName() string {
 	return ""
 }
 
-func (x *Chassis) GetGroup() string {
-	if x != nil && x.Group != nil {
-		return *x.Group
-	}
-	return ""
-}
-
 func (x *Chassis) GetSerial() string {
 	if x != nil {
 		return x.Serial
@@ -142,6 +135,13 @@ func (x *Chassis) GetStatus() *pb.Status {
 		return x.Status
 	}
 	return nil
+}
+
+func (x *Chassis) GetGroup() string {
+	if x != nil && x.Group != nil {
+		return *x.Group
+	}
+	return ""
 }
 
 type WhereList struct {
@@ -705,14 +705,15 @@ const file_core_pkg_service_ni_chassis_pb_ni_chassis_proto_rawDesc = "" +
 	"\aChassis\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04rack\x18\x02 \x01(\rR\x04rack\x12\x12\n" +
-	"\x04name\x18\x03 \x01(\tR\x04name\x12\x19\n" +
-	"\x05group\x18\x04 \x01(\tH\x00R\x05group\x88\x01\x01\x12\x16\n" +
-	"\x06serial\x18\x06 \x01(\tR\x06serial\x12#\n" +
-	"\rresource_name\x18\a \x01(\tR\fresourceName\x12\x14\n" +
-	"\x05model\x18\b \x01(\tR\x05model\x126\n" +
-	"\x06status\x18\t \x01(\v2\x19.service.status.pb.StatusH\x01R\x06status\x88\x01\x01B\b\n" +
-	"\x06_groupB\t\n" +
-	"\a_statusJ\x04\b\x05\x10\x06\"A\n" +
+	"\x04name\x18\x03 \x01(\tR\x04name\x12\x16\n" +
+	"\x06serial\x18\x04 \x01(\tR\x06serial\x12#\n" +
+	"\rresource_name\x18\x05 \x01(\tR\fresourceName\x12\x14\n" +
+	"\x05model\x18\x06 \x01(\tR\x05model\x126\n" +
+	"\x06status\x18\a \x01(\v2\x19.service.status.pb.StatusH\x00R\x06status\x88\x01\x01\x12\x19\n" +
+	"\x05group\x18\b \x01(\tH\x01R\x05group\x88\x01\x01B\t\n" +
+	"\a_statusB\b\n" +
+	"\x06_groupJ\x04\b\t\x10\n" +
+	"\"A\n" +
 	"\tWhereList\x124\n" +
 	"\x06values\x18\x01 \x03(\v2\x1c.service.ni_chassis.pb.WhereR\x06values\"\"\n" +
 	"\bUuidList\x12\x16\n" +

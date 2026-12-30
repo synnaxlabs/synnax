@@ -23,6 +23,9 @@ func (c Chassis) EncodeOrc(w *orc.Writer) error {
 	w.Write(c.Key[:])
 	w.Uint32(uint32(c.Rack))
 	w.String(c.Name)
+	w.String(c.Serial)
+	w.String(c.ResourceName)
+	w.String(c.Model)
 	if c.Group != nil {
 		w.Bool(true)
 		w.Write((*c.Group)[:])
@@ -35,9 +38,6 @@ func (c Chassis) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
-	w.String(c.Serial)
-	w.String(c.ResourceName)
-	w.String(c.Model)
 	return nil
 }
 
@@ -55,6 +55,15 @@ func (c *Chassis) DecodeOrc(r *orc.Reader) error {
 		c.Rack = rack.Key(rawV)
 	}
 	if c.Name, err = r.String(); err != nil {
+		return err
+	}
+	if c.Serial, err = r.String(); err != nil {
+		return err
+	}
+	if c.ResourceName, err = r.String(); err != nil {
+		return err
+	}
+	if c.Model, err = r.String(); err != nil {
 		return err
 	}
 	{
@@ -82,15 +91,6 @@ func (c *Chassis) DecodeOrc(r *orc.Reader) error {
 			}
 			c.Project = &hv
 		}
-	}
-	if c.Serial, err = r.String(); err != nil {
-		return err
-	}
-	if c.ResourceName, err = r.String(); err != nil {
-		return err
-	}
-	if c.Model, err = r.String(); err != nil {
-		return err
 	}
 	return nil
 }

@@ -47,10 +47,6 @@ type Chassis struct {
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 	// Name is a human-readable name for the chassis.
 	Name resource.Name `json:"name" msgpack:"name"`
-	// Group is the group the chassis sits in, if any.
-	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
-	// Project is the project that holds the chassis. Absent when the chassis is global.
-	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 	// Serial is the serial number of the chassis. Empty on simulated hardware.
 	Serial string `json:"serial" msgpack:"serial"`
 	// ResourceName is the NI-MAX resource name of the chassis, a GUID that survives
@@ -60,6 +56,10 @@ type Chassis struct {
 	Model string `json:"model" msgpack:"model"`
 	// Status is the current operational status of the chassis.
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
+	// Group is the group the chassis sits in, if any.
+	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
+	// Project is the project that holds the chassis. Absent when the chassis is global.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

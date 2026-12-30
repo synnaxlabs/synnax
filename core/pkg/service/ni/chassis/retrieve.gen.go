@@ -311,6 +311,36 @@ func MatchNames(vals ...resource.Name) Filter {
 	}
 }
 
+// MatchSerials returns a filter for
+// chassis whose Serial matches any of the
+// provided values.
+func MatchSerials(vals ...string) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Chassis] {
+		return r.indexes.serial.Filter(vals...)
+	}
+}
+
+// MatchResourceNames returns a filter for
+// chassis whose ResourceName matches any of the
+// provided values.
+func MatchResourceNames(vals ...string) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Chassis] {
+		return r.indexes.resourceName.Filter(vals...)
+	}
+}
+
+// MatchModels returns a filter for
+// chassis whose Model matches any of the
+// provided values.
+func MatchModels(vals ...string) Filter {
+	return func(Retrieve) gorp.Filter[Key, *Chassis] {
+		want := set.New(vals...)
+		return gorp.Match(func(_ gorp.Context, e *Chassis) (bool, error) {
+			return want.Contains(e.Model), nil
+		})
+	}
+}
+
 // MatchGroups returns a filter for chassis
 // whose Group matches any of the provided
 // values.
@@ -357,36 +387,6 @@ func MatchProjects(vals ...project.Key) Filter {
 func MatchHasProject(has bool) Filter {
 	return func(r Retrieve) gorp.Filter[Key, *Chassis] {
 		return r.indexes.project.FilterHolding(has)
-	}
-}
-
-// MatchSerials returns a filter for
-// chassis whose Serial matches any of the
-// provided values.
-func MatchSerials(vals ...string) Filter {
-	return func(r Retrieve) gorp.Filter[Key, *Chassis] {
-		return r.indexes.serial.Filter(vals...)
-	}
-}
-
-// MatchResourceNames returns a filter for
-// chassis whose ResourceName matches any of the
-// provided values.
-func MatchResourceNames(vals ...string) Filter {
-	return func(r Retrieve) gorp.Filter[Key, *Chassis] {
-		return r.indexes.resourceName.Filter(vals...)
-	}
-}
-
-// MatchModels returns a filter for
-// chassis whose Model matches any of the
-// provided values.
-func MatchModels(vals ...string) Filter {
-	return func(Retrieve) gorp.Filter[Key, *Chassis] {
-		want := set.New(vals...)
-		return gorp.Match(func(_ gorp.Context, e *Chassis) (bool, error) {
-			return want.Contains(e.Model), nil
-		})
 	}
 }
 
