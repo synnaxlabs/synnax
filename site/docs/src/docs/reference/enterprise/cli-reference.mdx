@@ -691,8 +691,8 @@ oidc-providers:
     client-secret: secret
 ```
 
-The first login of an account creates a user with the built-in Viewer role. The Core
-never links an account to an existing user because a name or email matches.
+By default, an account can log in only after a user links it, or redeems an invite with
+it. The Core never links an account to an existing user because a name or email matches.
 
 Register two redirect URIs for the client of the Core at the provider. The desktop
 Console returns to `http://127.0.0.1/callback` on a free port, so the provider must
@@ -721,9 +721,11 @@ Fields of a provider:
   The client secret of the Core. Set it only when the provider requires one.
 </Field.Item>
 
-<Field.Item name="user-creation-disabled" id="oidc-provider-user-creation-disabled">
-  Stops the first login of an account from creating a user. An account can then log in
-  only after its user links it.
+<Field.Item name="user-creation-enabled" id="oidc-provider-user-creation-enabled">
+  Lets the first login of an account create a user with the built-in Viewer role.
+  Default false. Every account that the provider accepts can then read all the data of
+  the Core. Do not set it for a public provider, such as Google, where anyone can create
+  an account.
 </Field.Item>
 
 <Field.Item name="pictures-disabled" id="oidc-provider-pictures-disabled">

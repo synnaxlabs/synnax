@@ -46,7 +46,7 @@ const (
 	FlagAuthMethods         = "auth-methods"
 	// FlagOIDCProviders is read from the config file only. It holds a list of
 	// providers, each with a name, issuer, client-id, optional client-secret, optional
-	// user-creation-disabled, and optional pictures-disabled.
+	// user-creation-enabled, and optional pictures-disabled.
 	FlagOIDCProviders = "oidc-providers"
 	// FlagConfigVersion is read from the config file only. It is the format of a
 	// service config file. A file with no version comes from an install that wrote

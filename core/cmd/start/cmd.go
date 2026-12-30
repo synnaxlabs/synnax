@@ -457,8 +457,8 @@ func parseOIDCProviders() ([]oidc.Provider, error) {
 				p.ClientID, err = asType[string](field, v)
 			case "client-secret":
 				p.ClientSecret, err = asType[string](field, v)
-			case "user-creation-disabled":
-				p.UserCreationDisabled, err = asType[bool](field, v)
+			case "user-creation-enabled":
+				p.UserCreationEnabled, err = asType[bool](field, v)
 			case "pictures-disabled":
 				p.PicturesDisabled, err = asType[bool](field, v)
 			default:

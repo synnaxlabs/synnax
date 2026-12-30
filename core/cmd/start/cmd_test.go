@@ -577,12 +577,12 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 	Describe("OIDC providers", func() {
 		It("Should map each setting to its provider field", func() {
 			viper.Set(start.FlagOIDCProviders, []any{map[string]any{
-				"name":                   "idp",
-				"issuer":                 "https://idp.example.com",
-				"client-id":              "synnax",
-				"client-secret":          "secret",
-				"user-creation-disabled": true,
-				"pictures-disabled":      true,
+				"name":                  "idp",
+				"issuer":                "https://idp.example.com",
+				"client-id":             "synnax",
+				"client-secret":         "secret",
+				"user-creation-enabled": true,
+				"pictures-disabled":     true,
 			}})
 			cfg := MustSucceed(
 				start.GetCoreConfigFromViper(alamos.Instrumentation{}, ""),
@@ -592,12 +592,12 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 			Expect(fmt.Sprintf("%+v", cfg)).To(ContainSubstring(fmt.Sprintf(
 				"oidcProviders:[%+v]",
 				oidc.Provider{
-					Name:                 "idp",
-					Issuer:               "https://idp.example.com",
-					ClientID:             "synnax",
-					ClientSecret:         "secret",
-					UserCreationDisabled: true,
-					PicturesDisabled:     true,
+					Name:                "idp",
+					Issuer:              "https://idp.example.com",
+					ClientID:            "synnax",
+					ClientSecret:        "secret",
+					UserCreationEnabled: true,
+					PicturesDisabled:    true,
 				},
 			)))
 		})
@@ -644,12 +644,12 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 
 		It("Should reject a setting of the wrong type", func() {
 			viper.Set(start.FlagOIDCProviders, []any{map[string]any{
-				"name":                   "idp",
-				"user-creation-disabled": "true",
+				"name":                  "idp",
+				"user-creation-enabled": "true",
 			}})
 			Expect(start.GetCoreConfigFromViper(alamos.Instrumentation{}, "")).Error().
 				To(MatchError(ContainSubstring(
-					"oidc-providers[0].user-creation-disabled must be a bool, not string",
+					"oidc-providers[0].user-creation-enabled must be a bool, not string",
 				)))
 		})
 
