@@ -231,19 +231,30 @@ x::telem::Frame stamped(
     return fr;
 }
 
-/// @brief it should give the Arc runtime the key, type, virtual flag, and name of a
-/// channel.
+/// @brief it should give the Arc runtime the key, type, virtual flag, name, and units
+/// of a channel.
 TEST(DigestOf, TakesEachFieldOfTheChannel) {
     synnax::channel::Channel ch;
     ch.key = 5;
     ch.data_type = x::telem::FLOAT64_T;
     ch.is_virtual = true;
     ch.name = "pressure";
+    ch.unit_key = 1;
+    ch.units = {{0, "psi"}, {1, "bar"}};
     const auto d = arc::digest_of(ch);
     EXPECT_EQ(d.key, 5);
     EXPECT_EQ(d.data_type, x::telem::FLOAT64_T);
     EXPECT_TRUE(d.is_virtual);
     EXPECT_EQ(d.name, "pressure");
+    EXPECT_EQ(d.unit, 1);
+    EXPECT_EQ(d.units, *ch.units);
+}
+
+/// @brief it should give the Arc runtime no unit for a channel that never had one.
+TEST(DigestOf, TakesAChannelWithNoUnit) {
+    const auto d = arc::digest_of(synnax::channel::Channel{});
+    EXPECT_EQ(d.unit, 0);
+    EXPECT_TRUE(d.units.empty());
 }
 
 TEST(TaskConfigParsing, DefaultLoopConfig) {
