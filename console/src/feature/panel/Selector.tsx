@@ -285,7 +285,7 @@ const TabContent = ({ tabKey, dwell, onAnchorChange }: TabProps): ReactElement =
     <>
       <Tabs.Tab
         ref={handleRef}
-        className={CSS.BE("panel-selector", "tab")}
+        className={CSS.cls(CSS.BE("panel-selector", "tab"), draft && CSS.M("draft"))}
         itemKey={tabKey}
         // A full strip hides the badge, also from a screen reader.
         aria-label={draft ? `${name}, Draft` : undefined}
