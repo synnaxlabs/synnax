@@ -684,7 +684,7 @@ var _ = Describe("Factory", func() {
 			},
 			Entry("RSA, signed with SHA-256 by an earlier version",
 				func() (crypto.Signer, error) {
-					return rsa.GenerateKey(rand.Reader, testutil.SmallKeySize)
+					return rsa.GenerateKey(rand.Reader, 2048)
 				}, x509.SHA256WithRSA, x509.SHA384WithRSA),
 			Entry("ECDSA P-256", func() (crypto.Signer, error) {
 				return ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
