@@ -818,6 +818,7 @@ vlat
 vmsgpack
 volname
 vsym
+vulns
 vxcan
 wago
 warningf
