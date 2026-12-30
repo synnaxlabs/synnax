@@ -61,8 +61,7 @@ func goExec(f func()) {
 
 // startGroup prepares log 1 of logSize and head 1 of snap on fs, opens a state with
 // bounds, a checkpoint owner, and the log, and runs them as runGroup does. ready
-// receives
-// each generation that the owner prepares.
+// receives each generation that the owner prepares.
 func startGroup(
 	fs xfs.FS,
 	logSize int64,
