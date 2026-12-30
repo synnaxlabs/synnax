@@ -674,6 +674,8 @@ export const kindOf = (actions: Action[]): string => {
       return `axis:${a.setAxisLabelColor.key}`;
     case "set_axis_bounds":
       return `axis:${a.setAxisBounds.key}`;
+    case "set_axis_units":
+      return `axis:${a.setAxisUnits.key}`;
     case "set_axis_tick_spacing":
       return `axis:${a.setAxisTickSpacing.key}`;
     case "set_range_color":

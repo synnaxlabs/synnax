@@ -74,9 +74,10 @@ export class Spans {
   private readonly streamed: Tallies;
   // The stamp of each point, by slot. It is fixed for a span, so a read only copies it.
   private readonly stamps: BigInt64Array;
-  // The unit of the samples in each span, by slot.
-  private readonly units: string[];
-  private readonly unitKeys: Uint16Array;
+  // The units of the samples so far.
+  private readonly units: Pick<Series, "unit" | "unitKey">[] = [];
+  // The position in units of the unit of each span, by slot. It keeps a read cheap.
+  private readonly unitOf: Uint16Array;
 
   constructor(private readonly props: SpansProps) {
     const { window, count } = props;
@@ -91,8 +92,7 @@ export class Spans {
     this.read = createTallies(this.slots, props.aggregation);
     this.streamed = createTallies(this.slots, props.aggregation);
     this.stamps = new BigInt64Array(this.slots * this.pointsPerSpan);
-    this.units = new Array<string>(this.slots).fill("");
-    this.unitKeys = new Uint16Array(this.slots);
+    this.unitOf = new Uint16Array(this.slots);
   }
 
   /** The points that one span with samples gives. */
@@ -163,20 +163,19 @@ export class Spans {
     if (window.variant === "dynamic")
       i = Math.max(i, this.indexOf(maxOf(end - BigInt(window.timeSpan), 0n)));
     let n = 0;
-    // The slot and the first point of each stretch of one unit.
-    const stretches: [slot: number, from: number][] = [];
+    // The unit and the first point of each stretch of one unit.
+    const stretches: [unit: number, from: number][] = [];
+    const { units, unitOf } = this;
+    let current = -1;
     for (; head != null && i <= head; i++) {
       const slot = i % slots;
       const reads = read.counts[slot];
       const streams = streamed.counts[slot];
       if (reads === 0 && streams === 0) continue;
-      const stretch = stretches.at(-1);
-      if (
-        stretch == null ||
-        this.units[stretch[0]] !== this.units[slot] ||
-        this.unitKeys[stretch[0]] !== this.unitKeys[slot]
-      )
-        stretches.push([slot, n]);
+      if (unitOf[slot] !== current) {
+        current = unitOf[slot];
+        stretches.push([current, n]);
+      }
       stamps[n] = this.stamps[slot * per];
       if (aggregation === "average") {
         const { values: sums } = reads >= streams ? read : streamed;
@@ -205,7 +204,7 @@ export class Spans {
       }
       stamps[n - 1 - j] = minOf(stamps[n - 1 - j], end - 1n);
     }
-    return stretches.map(([slot, from], at) => {
+    return stretches.map(([unit, from], at) => {
       const to = stretches.at(at + 1)?.[1] ?? n;
       const timeRange = new TimeRange(stamps[from], stamps[to - 1] + 1n);
       return {
@@ -213,8 +212,7 @@ export class Spans {
           data: values.subarray(from, to),
           dataType: DataType.FLOAT64,
           timeRange,
-          unit: this.units[slot],
-          unitKey: this.unitKeys[slot],
+          ...units[unit],
         }),
         time: new Series({
           data: stamps.subarray(from, to),
@@ -274,14 +272,16 @@ export class Spans {
   // another one replace what it has, and older ones do not enter.
   private takesUnit(index: number, { unit, unitKey }: Series, end: bigint): boolean {
     const slot = index % this.slots;
-    if (this.units[slot] === unit && this.unitKeys[slot] === unitKey) return true;
+    const { units, unitOf } = this;
+    let at = units.findIndex((u) => u.unit === unit && u.unitKey === unitKey);
+    if (at === -1) at = units.push({ unit, unitKey }) - 1;
+    if (unitOf[slot] === at) return true;
     if (!this.isEmpty(index)) {
       if (end < maxOf(this.read.ends[slot], this.streamed.ends[slot])) return false;
       this.clear(this.read, index);
       this.clear(this.streamed, index);
     }
-    this.units[slot] = unit;
-    this.unitKeys[slot] = unitKey;
+    unitOf[slot] = at;
     return true;
   }
 

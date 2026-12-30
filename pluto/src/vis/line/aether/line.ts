@@ -621,6 +621,9 @@ export class Line
   private yGroups(y: MultiSeries): [MultiSeries, unit.Conversion | undefined][] {
     if (y.series.length === 0) return [[y, undefined]];
     const { yConverter } = this.internal;
+    const first = yConverter.of(y.series[0]);
+    if (!first.mismatched && y.series.every((s) => yConverter.of(s) === first))
+      return [[y, first.conversion]];
     const groups = new Map<unit.Conversion | undefined, Series[]>();
     for (const s of y.series) {
       const { mismatched, conversion } = yConverter.of(s);
@@ -1059,9 +1062,11 @@ const reaches = (
 };
 
 // offsetScale returns the scale of the GL samples of op.
-const offsetScale = ({ x, y: axisY }: scale.XY, op: DrawOperation): scale.XY => {
+const offsetScale = (axis: scale.XY, op: DrawOperation): scale.XY => {
+  const { x, y: axisY } = axis;
   const y = convert.scale(axisY, op.conversion);
-  return new scale.XY(x, y).translate(
+  const recorded = y === axisY ? axis : new scale.XY(x, y);
+  return recorded.translate(
     x.dim(Number(render.glOffset(op.x))),
     y.dim(Number(render.glOffset(op.y))),
   );
