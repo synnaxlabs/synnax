@@ -229,6 +229,8 @@ var _ = Describe("Renew", func() {
 		Expect(res.User).ToNot(BeNil())
 		Expect(res.User.Key).To(Equal(root.Key))
 		expectLegacyUser(*res.User, creds.Username)
+		Expect(res.Session.LastActive).
+			To(BeNumerically(">", created.Session.LastActive))
 	})
 })
 

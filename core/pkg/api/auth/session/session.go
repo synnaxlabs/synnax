@@ -186,6 +186,7 @@ func (s *Service) Renew(
 	}); err != nil {
 		return RenewResponse{}, err
 	}
+	s.auth.LoadLastActive(&session)
 	u, err := s.userOf(ctx, session.Subject)
 	if err != nil {
 		return RenewResponse{}, err
