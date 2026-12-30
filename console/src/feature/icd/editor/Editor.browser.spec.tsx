@@ -661,7 +661,7 @@ describe("ICD editor", () => {
     await chooseFromContextMenu(await findMessageItem("A"), "Duplicate");
     await screen.findByDisplayValue("A copy");
     const problem = (other: string): string =>
-      `message "${other}" matches the same CAN ID 0x100, so a task cannot read both ` +
+      `Message "${other}" matches the same CAN ID 0x100, so a task cannot read both ` +
       "from one source";
     await expectRefused(await screen.findByLabelText(/^ID/), "0x100", problem("A"));
     await userEvent.click(await findMessageItem("A"));
@@ -812,7 +812,7 @@ describe("ICD editor", () => {
       const ic = await renderField("unsigned", 8);
       const value = await typeText(/^Value$/, "300");
       await expectStored(ic.key, { type: "unsigned", value: "300" });
-      await expectRefused(value, "300", 'value 300 does not fit the field "Mode"');
+      await expectRefused(value, "300", 'Value 300 does not fit the field "Mode"');
     });
 
     it("should store a value above any signed integer as unsigned in a signed field", async () => {
@@ -822,7 +822,7 @@ describe("ICD editor", () => {
       await expectRefused(
         value,
         "9223372036854775808",
-        'value 9223372036854775808 does not fit the field "Mode"',
+        'Value 9223372036854775808 does not fit the field "Mode"',
       );
     });
 
@@ -903,7 +903,7 @@ describe("ICD editor", () => {
           identifier: { id: 0x800 },
         }),
       );
-      await expectRefused(id, "0x800", "id 0x800 exceeds the maximum 0x7FF");
+      await expectRefused(id, "0x800", "ID 0x800 exceeds the maximum 0x7FF");
     });
 
     it("should clear the bound error when Extended ID turns on", async () => {
@@ -990,7 +990,7 @@ describe("ICD editor", () => {
 
     it("should let a person fix a J1939 message that another client saved with a standard ID", async () => {
       const ic = await renderCAN(false, "j1939");
-      await screen.findByText("a J1939 message needs an extended identifier");
+      await screen.findByText("A J1939 message needs an extended identifier");
       const extended = screen.getByLabelText<HTMLInputElement>("Extended ID");
       expect(extended.disabled).toBe(false);
       fireEvent.click(extended);
@@ -1002,7 +1002,7 @@ describe("ICD editor", () => {
       expect(extended.disabled).toBe(true);
       await waitFor(() =>
         expect(
-          screen.queryByText("a J1939 message needs an extended identifier"),
+          screen.queryByText("A J1939 message needs an extended identifier"),
         ).toBeNull(),
       );
     });
@@ -1268,7 +1268,7 @@ describe("ICD editor", () => {
       expect((await retrieveMessage(ic.key)).cycleTime).toBeUndefined(),
     );
     await commit("Scale", 2, "0");
-    expect(await screen.findByText(/^Field 2: scale must be non-zero/)).toBeTruthy();
+    expect(await screen.findByText(/^Field 2: Scale must be non-zero/)).toBeTruthy();
   });
 
   it.each([
@@ -1597,7 +1597,7 @@ describe("ICD editor", () => {
     const ic = await createICD([createMessage([createBinaryField("Rpm", 0)])]);
     await renderEditor(ic);
     await commit("Min", 1, "low");
-    expect(await screen.findByText("Field 1: min is not valid")).toBeTruthy();
+    expect(await screen.findByText("Field 1: Min is not valid")).toBeTruthy();
     expect(cell("Min", 1).value).toBe("low");
   });
 
@@ -1643,7 +1643,7 @@ describe("ICD editor", () => {
     const ic = await createICD([message]);
     await renderEditor(ic);
     await commit("Default", 1, "fast");
-    expect(await screen.findByText("Field 1: default is not valid")).toBeTruthy();
+    expect(await screen.findByText("Field 1: Default is not valid")).toBeTruthy();
     expect(cell("Default", 1).value).toBe("fast");
     expect((await retrieveMessage(ic.key)).payload.fields[0]).toMatchObject({
       default: "fast",
@@ -1699,7 +1699,7 @@ describe("ICD editor", () => {
     const ic = await createICD([createJSONMessage([createJSONField("Temp", "/temp")])]);
     await renderEditor(ic);
     await commit("Name", 1, "");
-    await screen.findByText(/^Field 1: name is required/);
+    await screen.findByText(/^Field 1: Name is required/);
     fireEvent.click(await screen.findByText("Float"));
     fireEvent.click(await screen.findByText("String"));
     await commit("Name", 1, "State");
@@ -2419,7 +2419,7 @@ describe("ICD editor", () => {
     ]);
     await renderEditor(ic);
     await commit("Scale", 2, "0");
-    expect(await screen.findByText(/^Field 2: scale must be non-zero/)).toBeTruthy();
+    expect(await screen.findByText(/^Field 2: Scale must be non-zero/)).toBeTruthy();
     await waitFor(async () =>
       expect((await retrieveMessage(ic.key)).payload.fields[1].scale).toBe(0),
     );
@@ -2431,7 +2431,7 @@ describe("ICD editor", () => {
     ]);
     await renderEditor(ic);
     await commit("Scale", 2, "0");
-    expect(await screen.findByText(/^Field 2: scale must be non-zero/)).toBeTruthy();
+    expect(await screen.findByText(/^Field 2: Scale must be non-zero/)).toBeTruthy();
   });
 
   it("should mark a blank name shortly after an edit", async () => {
@@ -2440,7 +2440,7 @@ describe("ICD editor", () => {
     ]);
     await renderEditor(ic);
     await commit("Name", 2, "");
-    expect(await screen.findByText(/^Field 2: name is required/)).toBeTruthy();
+    expect(await screen.findByText(/^Field 2: Name is required/)).toBeTruthy();
   });
 
   it("should clear the mark when an edit fixes the problem", async () => {
@@ -2449,10 +2449,10 @@ describe("ICD editor", () => {
     ]);
     await renderEditor(ic);
     await commit("Scale", 2, "0");
-    await screen.findByText(/^Field 2: scale must be non-zero/);
+    await screen.findByText(/^Field 2: Scale must be non-zero/);
     await commit("Scale", 2, "2");
     await waitFor(() =>
-      expect(screen.queryByText(/^Field 2: scale must be non-zero/)).toBeNull(),
+      expect(screen.queryByText(/^Field 2: Scale must be non-zero/)).toBeNull(),
     );
   });
 
@@ -2541,7 +2541,7 @@ describe("ICD editor", () => {
         { encoding: "tagged", name: "Field 1", tag: "" },
       ]),
     );
-    expect(await screen.findByText(/^Field 1: tag is required/)).toBeTruthy();
+    expect(await screen.findByText(/^Field 1: Tag is required/)).toBeTruthy();
   });
 
   it("should set the default of a text field in its grid", async () => {

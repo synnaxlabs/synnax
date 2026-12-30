@@ -906,7 +906,7 @@ func (c *checker) checkCANIdentifier(
 	if limit := MaxCANID(id); id.ID > limit {
 		c.addf(
 			pathOf(idPath, "id"),
-			"id 0x%X exceeds the maximum 0x%X",
+			"ID 0x%X exceeds the maximum 0x%X",
 			id.ID,
 			limit,
 		)
