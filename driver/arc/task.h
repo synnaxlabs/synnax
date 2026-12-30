@@ -930,7 +930,7 @@ class Task final : public task::Task {
         Signals signals;
 
     public:
-        Watch(Task &task, const Signals &signals): task(task), signals(signals) {}
+        Watch(Task &task, Signals signals): task(task), signals(std::move(signals)) {}
 
         x::errors::Error write(x::telem::Frame &frame) override {
             if (this->task.reloader->changes(frame, this->signals))
