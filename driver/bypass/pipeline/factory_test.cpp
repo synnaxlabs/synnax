@@ -621,7 +621,9 @@ TEST(Forwarder, StoresTheGroupsThatFitOfAFrameThatIsTooLongForTheCore) {
              .channels = keys,
              .data_types = std::vector(4, x::telem::STRING_T),
              .time_groups = {groups.begin(), groups.end()},
-         })}
+         }),
+         .read_stored = read_stored(client),
+         .read_times = read_times(client)}
     );
     ASSERT_NIL(forwarder.opened());
     // The second group is over the limit alone. The others are over it together.
