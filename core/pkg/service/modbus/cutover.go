@@ -208,7 +208,7 @@ func clampLimits(p *legacyProperties) []string {
 }
 
 // newServer converts the legacy device d with properties p into a server with no
-// bindings. It returns a reason when d has no address to connect to.
+// bindings. It returns an error when d has no address to connect to.
 func newServer(d device.Device, p legacyProperties) (server.Server, error) {
 	c, r := p.Connection, p.Requests
 	next := server.Server{Key: device.TypedKey(d.Key), Rack: d.Rack, Name: d.Name}
@@ -227,11 +227,11 @@ func newServer(d device.Device, p legacyProperties) (server.Server, error) {
 	switch c.Transport {
 	case "", "tcp":
 		if c.Host == "" || c.Port == 0 {
-			return next, errors.New("the device has no host or port")
+			return server.Server{}, errors.New("the device has no host or port")
 		}
 		host, err := device.NormalHost(c.Host)
 		if err != nil {
-			return next, err
+			return server.Server{}, err
 		}
 		tcp := server.TCPConnection{
 			BaseConnection: base,
@@ -252,7 +252,7 @@ func newServer(d device.Device, p legacyProperties) (server.Server, error) {
 			UnitID:         lo.FromPtrOr(c.UnitID, 1),
 		}
 	default:
-		return next, errors.New("the transport is unknown")
+		return server.Server{}, errors.New("the transport is unknown")
 	}
 	return next, nil
 }
