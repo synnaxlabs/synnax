@@ -1977,6 +1977,60 @@ var _ = Describe("Framer", func() {
 				To(MatchError(validate.ErrValidation))
 		})
 
+		It(
+			"Should give an iterator the unit that it names, and send it with the open ack",
+			func(ctx SpecContext) {
+				reqCtx := rootCtx(ctx)
+				client, server := freightertestutil.NewStreams[
+					apiframer.IteratorRequest,
+					apiframer.IteratorResponse,
+				](reqCtx)
+				done := make(chan error, 1)
+				go func() { done <- apiSvc.Iterate(reqCtx, server) }()
+				named := map[channel.Key]string{data.Key(): "psi"}
+				Expect(client.Send(apiframer.IteratorRequest{
+					Keys:   channel.Keys{data.Key()},
+					Bounds: telem.TimeRangeMax,
+					Units:  apiframer.UnitSelection{Texts: named},
+				})).To(Succeed())
+				Expect(MustSucceed(client.Receive()).Units.Texts).To(Equal(named))
+				Expect(client.CloseSend()).To(Succeed())
+				Eventually(done).WithTimeout(5 * time.Second).
+					Should(Receive(BeNil()))
+			},
+		)
+
+		It("Should add a unit that a client writer names to its channel", func(
+			ctx SpecContext,
+		) {
+			reqCtx := rootCtx(ctx)
+			client, server := freightertestutil.NewStreams[
+				apiframer.WriterRequest,
+				apiframer.WriterResponse,
+			](reqCtx)
+			done := make(chan error, 1)
+			go func() { done <- apiSvc.Write(reqCtx, server) }()
+			Expect(client.Send(apiframer.WriterRequest{
+				Config: apiframer.WriterConfig{
+					Start:          telem.SecondTS,
+					Keys:           channel.Keys{data.Key()},
+					ControlSubject: testWriter,
+					Units:          map[channel.Key]string{data.Key(): "psi"},
+				},
+			})).To(Succeed())
+			Expect(client.Receive()).
+				To(HaveField("Command", svcframer.WriterCommandOpen))
+			Expect(client.CloseSend()).To(Succeed())
+			Eventually(done).WithTimeout(5 * time.Second).Should(Receive(BeNil()))
+			var res channel.Channel
+			Expect(channelSvc.NewRetrieve().
+				Where(channel.MatchKeys(data.Key())).
+				Entry(&res).
+				Exec(ctx, nil)).To(Succeed())
+			Expect(res.Units).To(Equal(map[channel.UnitKey]string{1: "psi"}))
+			Expect(res.Unit).To(Equal(channel.UnlabeledUnit))
+		})
+
 		It("Should iterate the time of a channel for a subject that may read only the "+
 			"channel", func(ctx SpecContext) {
 			clock := write(ctx, telem.SecondTS)
