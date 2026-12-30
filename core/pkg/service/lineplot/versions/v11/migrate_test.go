@@ -21,10 +21,12 @@ import (
 	v11 "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/v11"
 	rangerv1 "github.com/synnaxlabs/synnax/pkg/service/ranger/versions/v1"
 	rangerv4 "github.com/synnaxlabs/synnax/pkg/service/ranger/versions/v4"
+	text "github.com/synnaxlabs/synnax/pkg/service/text/versions/v0"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	xtext "github.com/synnaxlabs/x/text/versions/v0"
 )
 
 var _ = Describe("Migration", func() {
@@ -68,6 +70,28 @@ var _ = Describe("Migration", func() {
 			Expect(stored.Channels.X1).To(BeNil())
 		},
 	)
+
+	It("Should give text the size and weight of its level", func(ctx SpecContext) {
+		lp := MustSucceed(v11.MigrateLinePlot(ctx, v10.LinePlot{
+			Title: v10.Title{Level: xtext.LevelH2, Visible: true},
+			Axes: v10.Axes{
+				X1: v10.Axis{LabelLevel: xtext.LevelH5},
+				Y1: v10.Axis{LabelLevel: xtext.LevelSmall},
+				Y2: v10.Axis{LabelLevel: "huge"},
+				Y4: v10.Axis{LabelLevel: xtext.LevelTiny},
+			},
+		}))
+		fixed := func(size uint8, weight uint16) text.Ref {
+			return text.Ref{Variant: text.FixedRef{Size: size, Weight: weight}}
+		}
+		Expect(lp.Title).To(Equal(v11.Title{TextStyle: fixed(27, 500), Visible: true}))
+		Expect(lp.Axes.X1.LabelStyle).To(Equal(fixed(14, 450)))
+		Expect(lp.Axes.X1.LabelColor).To(BeNil())
+		Expect(lp.Axes.Y1.LabelStyle).To(Equal(fixed(12, 400)))
+		By("Drawing a level that is not valid as a paragraph, as v0.62 did")
+		Expect(lp.Axes.Y2.LabelStyle).To(Equal(fixed(13, 400)))
+		Expect(lp.Axes.Y4.LabelStyle).To(Equal(fixed(11, 400)))
+	})
 
 	It("Should drop x2 and its lines and rules", func(ctx SpecContext) {
 		key := uuid.New()

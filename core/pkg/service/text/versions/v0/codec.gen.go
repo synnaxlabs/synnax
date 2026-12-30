@@ -15,7 +15,52 @@ import (
 	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v1"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	"github.com/synnaxlabs/x/encoding/orc"
+	"github.com/synnaxlabs/x/errors"
 )
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (rv Ref) EncodeOrc(w *orc.Writer) error {
+	switch v := rv.Variant.(type) {
+	case NamedRef:
+		w.String("named")
+		w.Write(v.Key[:])
+	case FixedRef:
+		w.String("fixed")
+		w.Uint8(uint8(v.Size))
+		w.Uint16(uint16(v.Weight))
+	default:
+		return errors.Newf("Ref: nil or unknown variant %T", rv.Variant)
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (rv *Ref) DecodeOrc(r *orc.Reader) error {
+	tag, err := r.StringBytes()
+	if err != nil {
+		return err
+	}
+	switch string(tag) {
+	case "named":
+		var v NamedRef
+		if _, err := r.Read(v.Key[:]); err != nil {
+			return err
+		}
+		rv.Variant = v
+	case "fixed":
+		var v FixedRef
+		if v.Size, err = r.Uint8(); err != nil {
+			return err
+		}
+		if v.Weight, err = r.Uint16(); err != nil {
+			return err
+		}
+		rv.Variant = v
+	default:
+		return errors.Newf("Ref: unknown variant %q", tag)
+	}
+	return nil
+}
 
 // EncodeOrc writes the value to w in the Orc binary format.
 func (s Style) EncodeOrc(w *orc.Writer) error {
