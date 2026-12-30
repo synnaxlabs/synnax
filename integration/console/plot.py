@@ -125,11 +125,7 @@ class Plot(ConsolePage):
         """
         click_past(self.page.get_by_role("tab", name="Properties", exact=True))
 
-        title_input = (
-            self.page.locator("label:has-text('Title')")
-            .locator("..")
-            .locator("input[role='textbox']")
-        )
+        title_input = self.page.get_by_role("textbox", name="Title", exact=True)
         title_input.fill(title, timeout=5000)
         self.layout.press_enter()
         self.page_name = title
