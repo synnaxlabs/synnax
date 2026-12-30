@@ -154,6 +154,8 @@ class Codec {
         /// @brief the agreed clock of each requested key, in key order. Zero is no
         /// clock.
         std::vector<std::uint32_t> clocks;
+        /// @brief the agreed unit of each requested key, in key order. Zero is no unit.
+        std::vector<std::uint16_t> units;
         /// @brief the declared clock keys, ascending.
         std::vector<channel::Key> declared;
         /// @brief the ascending union of the requested and the declared keys.

@@ -81,6 +81,42 @@ describe("Series", () => {
     });
   });
 
+  describe("unit", () => {
+    it("should default to zero", () => {
+      expect(new Series(new Float32Array([1])).unit).toEqual(0);
+    });
+
+    it("should carry the unit into a derived series", () => {
+      const s = new Series({ data: new Float32Array([1, 2, 3]), unit: 5 });
+      const derived = [
+        new Series(s),
+        s.slice(1),
+        s.sub(1, 2),
+        s.convert(DataType.FLOAT64),
+        s.reAlign(3n),
+        new Series({ data: ["a", "b"], unit: 5 }).slice(1),
+      ];
+      derived.forEach((d) => expect(d.unit).toEqual(5));
+    });
+
+    it("should carry the unit into a compacted series", () => {
+      const s = Series.alloc({ capacity: 4, dataType: DataType.FLOAT32, unit: 5 });
+      s.write(new Series({ data: new Float32Array([1, 2]) }));
+      const compacted = s.compact();
+      expect(compacted).not.toBe(s);
+      expect(compacted.unit).toEqual(5);
+    });
+
+    it("should carry the unit through its crude form", () => {
+      const s = Series.z.parse({
+        dataType: "float32",
+        data: new Uint8Array(4),
+        unit: 7,
+      });
+      expect(s.unit).toEqual(7);
+    });
+  });
+
   describe("construction", () => {
     const CRUDE_SPEC: Array<[CrudeSeries, number]> = [
       [1, 1],

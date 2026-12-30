@@ -48,6 +48,7 @@ interface BaseSeriesParams {
   alignment?: bigint;
   alignmentMultiple?: bigint;
   clock?: number;
+  unit?: number;
   scope?: symbol;
   key?: string;
 }
@@ -202,6 +203,11 @@ export class Series<T extends TelemValue = TelemValue> {
   /** The key of the clock that timed the samples. Zero means no clock. */
   readonly clock: number = 0;
   /**
+   * The key of the unit of the samples, among the units of their channel. Zero means no
+   * unit.
+   */
+  readonly unit: number = 0;
+  /**
    * Names the frame that the alignments hold in. Undefined when they name the same
    * samples in every frame. No payload holds it.
    */
@@ -242,6 +248,7 @@ export class Series<T extends TelemValue = TelemValue> {
     alignment: z.coerce.bigint().optional(),
     alignmentMultiple: z.coerce.bigint().optional(),
     clock: z.number().optional(),
+    unit: z.number().optional(),
     data: z
       .union([
         stringArrayZ,
@@ -282,6 +289,7 @@ export class Series<T extends TelemValue = TelemValue> {
       alignment = 0n,
       alignmentMultiple = 1n,
       clock = 0,
+      unit = 0,
       scope,
       key = id.create(),
       data,
@@ -297,6 +305,7 @@ export class Series<T extends TelemValue = TelemValue> {
       this.alignment = data_.alignment;
       this.alignmentMultiple = data_.alignmentMultiple;
       this.clock = data_.clock;
+      this.unit = data_.unit;
       this.scope = data_.scope;
       this.cachedMin = data_.cachedMin;
       this.cachedMax = data_.cachedMax;
@@ -417,6 +426,7 @@ export class Series<T extends TelemValue = TelemValue> {
     this.alignment = alignment;
     this.alignmentMultiple = alignmentMultiple;
     this.clock = clock;
+    this.unit = unit;
     this.scope = scope;
     this.sampleOffset = sampleOffset;
     this.timeRange = timeRange ?? TimeRange.ZERO;
@@ -679,6 +689,7 @@ export class Series<T extends TelemValue = TelemValue> {
       alignment: this.alignment,
       alignmentMultiple: this.alignmentMultiple,
       clock: this.clock,
+      unit: this.unit,
       scope: this.scope,
     });
   }
@@ -1109,6 +1120,7 @@ export class Series<T extends TelemValue = TelemValue> {
       alignment: this.alignment + BigInt(start) * this.alignmentMultiple,
       alignmentMultiple: this.alignmentMultiple,
       clock: this.clock,
+      unit: this.unit,
       scope: this.scope,
       trusted: true,
     });
@@ -1154,6 +1166,7 @@ export class Series<T extends TelemValue = TelemValue> {
       alignment: this.alignment,
       alignmentMultiple: this.alignmentMultiple,
       clock: this.clock,
+      unit: this.unit,
       scope: this.scope,
       trusted: true,
       key: this.key,
@@ -1173,6 +1186,7 @@ export class Series<T extends TelemValue = TelemValue> {
       alignment,
       alignmentMultiple: this.alignmentMultiple,
       clock: this.clock,
+      unit: this.unit,
       trusted: true,
     });
   }

@@ -507,6 +507,37 @@ class TestSeries:
         s1 = telem.Series([1, 2], data_type=telem.DataType.INT8, clock=5)
         assert telem.Series(s1, clock=7).clock == 7
 
+    def test_unit_defaults_to_zero(self) -> None:
+        """Should give a series no unit unless one is set"""
+        assert telem.Series([1, 2], data_type=telem.DataType.INT8).unit == 0
+
+    def test_unit_kept_by_derived_series(self) -> None:
+        """Should carry the unit into a copy, a slice, a conversion, and a payload"""
+        s1 = telem.Series([1, 2, 3], data_type=telem.DataType.INT8, unit=5)
+        multi = telem.MultiSeries([s1])
+        adapter = TypeAdapter(telem.Series)
+        derived = [
+            telem.Series(s1),
+            telem.Series(multi),
+            s1[1:],
+            s1.astype(telem.DataType.FLOAT64),
+            adapter.validate_python(adapter.dump_python(s1)),
+        ]
+        assert [d.unit for d in derived] == [5] * len(derived)
+
+    def test_unit_left_out_when_zero(self) -> None:
+        """Should leave the unit out of a payload when it is zero"""
+        adapter = TypeAdapter(telem.Series)
+        plain = telem.Series([1], data_type=telem.DataType.INT8)
+        assert "unit" not in adapter.dump_python(plain, mode="json")
+        united = telem.Series([1], data_type=telem.DataType.INT8, unit=5)
+        assert adapter.dump_python(united, mode="json")["unit"] == 5
+
+    def test_unit_argument_wins(self) -> None:
+        """Should prefer an explicit unit to the source's unit"""
+        s1 = telem.Series([1, 2], data_type=telem.DataType.INT8, unit=5)
+        assert telem.Series(s1, unit=7).unit == 7
+
     def test_alignment_preserved_from_series(self) -> None:
         """Should preserve alignment when constructing from another telem.Series"""
         s1 = telem.Series(

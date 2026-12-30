@@ -246,6 +246,7 @@ class _Payload(BaseModel):
     alignment: Alignment = Alignment(0, 0)
     alignment_multiple: int = 1
     clock: int = Field(default=0, exclude_if=lambda c: c == 0)
+    unit: int = Field(default=0, exclude_if=lambda u: u == 0)
 
 
 def _from_payload(p: _Payload) -> Series:
@@ -256,6 +257,7 @@ def _from_payload(p: _Payload) -> Series:
         alignment=p.alignment,
         alignment_multiple=p.alignment_multiple,
         clock=p.clock,
+        unit=p.unit,
     )
 
 
@@ -267,6 +269,7 @@ def _to_payload(s: Series) -> _Payload:
         alignment=s.alignment,
         alignment_multiple=s.alignment_multiple,
         clock=s.clock,
+        unit=s.unit,
     )
 
 
@@ -308,6 +311,9 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
     Core reduced the Series from a longer one."""
     clock: int
     """The key of the clock that timed the samples. Zero means no clock."""
+    unit: int
+    """The key of the unit of the samples, among the units of their channel. Zero means
+    no unit."""
     # _scope names the frame that the alignments hold in, or is None when they name the
     # same samples in every frame. No payload holds it.
     _scope: uuid.UUID | None
@@ -330,6 +336,7 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
         alignment: CrudeAlignment | None = None,
         alignment_multiple: int | None = None,
         clock: int | None = None,
+        unit: int | None = None,
     ):
         if data_type is not None:
             data_type = DataType(data_type)
@@ -358,6 +365,8 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
                 alignment_multiple = data.alignment_multiple
             if clock is None:
                 clock = data.clock
+            if unit is None:
+                unit = data.unit
             scope = data._scope if align == data.alignment else None
         elif isinstance(data, np.ndarray) or _is_pandas_series(data):
             arr: np.ndarray
@@ -409,6 +418,7 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
             1 if alignment_multiple is None else alignment_multiple
         )
         self.clock = 0 if clock is None else clock
+        self.unit = 0 if unit is None else unit
         self._scope = scope
         self._codec: Final[_Codec[T]] = _CODECS[data_type]
         self._len_cache = None
@@ -603,6 +613,7 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
             alignment=self.alignment,
             alignment_multiple=self.alignment_multiple,
             clock=self.clock,
+            unit=self.unit,
         )
         converted._scope = self._scope
         return converted

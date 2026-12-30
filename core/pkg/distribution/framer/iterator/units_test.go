@@ -20,7 +20,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/units"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
-	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -60,7 +59,7 @@ var _ = Describe("Units", func() {
 			Keys:           channel.Keys{pt1},
 			Start:          start * telem.SecondTS,
 			Sync:           new(true),
-			ControlSubject: control.Subject{Key: "pt_read"},
+			ControlSubject: testSubject,
 		}))
 		stamps := make([]telem.TimeStamp, len(values))
 		for i := range stamps {

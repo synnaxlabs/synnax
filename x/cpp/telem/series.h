@@ -150,6 +150,9 @@ public:
     std::uint32_t alignment_multiple = 0;
     /// @brief the key of the clock that timed the samples. Zero means no clock.
     std::uint32_t clock = 0;
+    /// @brief the key of the unit of the samples, among the units of their channel.
+    /// Zero means no unit.
+    std::uint16_t unit = 0;
 
 private:
     /// @brief validates that the count samples from index are within the series. A
@@ -187,7 +190,8 @@ private:
         time_range(other.time_range),
         alignment(other.alignment),
         alignment_multiple(other.alignment_multiple),
-        clock(other.clock) {
+        clock(other.clock),
+        unit(other.unit) {
         memcpy(this->buffer.get(), other.buffer.get(), other.byte_size());
     }
 
@@ -204,7 +208,8 @@ private:
         time_range(other.time_range),
         alignment(other.alignment),
         alignment_multiple(other.alignment_multiple),
-        clock(other.clock) {}
+        clock(other.clock),
+        unit(other.unit) {}
 
     /// @brief division that wraps a signed minimum divided by -1, which would
     /// otherwise raise SIGFPE on x86-64. The caller handles a zero divisor.
@@ -595,7 +600,8 @@ public:
         time_range(other.time_range),
         alignment(other.alignment),
         alignment_multiple(other.alignment_multiple),
-        clock(other.clock) {
+        clock(other.clock),
+        unit(other.unit) {
         other.buffer = nullptr;
     }
 
@@ -612,6 +618,7 @@ public:
             alignment = other.alignment;
             alignment_multiple = other.alignment_multiple;
             clock = other.clock;
+            unit = other.unit;
             other.buffer = nullptr;
         }
         return *this;
@@ -866,7 +873,8 @@ private:
         time_range(tr),
         alignment(pb.alignment()),
         alignment_multiple(pb.alignment_multiple()),
-        clock(pb.clock()) {
+        clock(pb.clock()),
+        unit(static_cast<std::uint16_t>(pb.unit())) {
         // Calculate size based on data type
         if (!this->type.is_variable()) {
             this->sample_count = pb.data().size() / this->type.density();
@@ -1768,8 +1776,8 @@ public:
     }
 
     /// @brief returns sample i as a series of one sample, with the alignment of the
-    /// sample and the time range and clock of this series. A negative i counts from the
-    /// end.
+    /// sample and the time range, clock, and unit of this series. A negative i counts
+    /// from the end.
     /// @throws std::runtime_error when i is out of bounds.
     [[nodiscard]] Series sample(const int i) const {
         const auto offset = this->validate_bounds(i);
@@ -1792,6 +1800,7 @@ public:
         out.time_range = this->time_range;
         out.alignment_multiple = this->alignment_multiple;
         out.clock = this->clock;
+        out.unit = this->unit;
         return out;
     }
 
@@ -1850,6 +1859,7 @@ public:
         this->alignment = src.alignment;
         this->alignment_multiple = src.alignment_multiple;
         this->clock = src.clock;
+        this->unit = src.unit;
     }
 
     void resize(size_t new_size) {
