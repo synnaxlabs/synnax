@@ -96,14 +96,20 @@ describe("Ranger.Select", () => {
       timeRange: TimeStamp.now().spanRange(TimeSpan.HOUR),
     });
     await client.ranges.editLabels(rng.key, { added: [label.key] });
+    const { innerWidth, innerHeight } = window;
     onTestFinished(async () => {
+      await page.viewport(innerWidth, innerHeight);
       await client.ranges.delete(rng.key);
       await client.labels.delete(label.key);
     });
     const onChange = vi.fn();
-    const c = await render(<Ranger.Select value={undefined} onChange={onChange} />, {
-      wrapper,
-    });
+    const Wrapper = wrapper;
+    await page.viewport(1000, 600);
+    const c = await renderThemed(
+      <Wrapper>
+        <Ranger.Select value={undefined} onChange={onChange} />
+      </Wrapper>,
+    );
     await c.getByRole("button").click();
     await c.getByPlaceholder("Search ranges...").fill(rng.name);
     await c
