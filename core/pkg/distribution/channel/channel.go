@@ -120,6 +120,9 @@ type Channel struct {
 	// Virtual is true if this channel does not persist data and is used only for
 	// streaming.
 	Virtual bool
+	// Unit is the key of the unit of new samples. Storage keeps it with the samples and
+	// never reads its meaning.
+	Unit uint16
 }
 
 // Key returns the key for the Channel.

@@ -428,7 +428,11 @@ when most types need it, declare it file-level and omit the exceptions.
   every language the type generates.
 - Go has no field-level omit. `@go marshal omit` keeps a field out of the codec;
   `@go wire omit` keeps it out of JSON and msgpack (`json:"-" msgpack:"-"`), so the API
-  can return a stored record without a secret. Both are version-owned.
+  can return a stored record without a secret. `@go imex omit` keeps a field in the
+  Core: an exported file leaves it out, at any depth of the exported type. Use it for a
+  field that the Driver or the Core writes, and for a link to a record that no file
+  holds, such as a range. It has an effect only in a type with a bare or `body`
+  `@go imex`, and in the types that such a type holds. All three are version-owned.
 
 ## Secrets
 
@@ -540,6 +544,12 @@ and an OPC UA server in one project cannot have one name. Go gets an index and a
 method that returns a `group.NamedTable`: the writer of the service creates records
 through it, and its service adds `NumberDuplicateNames` to the list in
 `core/pkg/service/layer.go`.
+
+The same marks on a record's required `handle` keep its handle unique, apart from its
+name: each field has its own place, exemptions, and space. Go gets a second index and a
+`handled` method that returns a `group.HandledTable`. The writer calls its `Take` before
+`Validate`, which makes a handle from the name when a create has none, and the service
+adds `FillHandles` to the handle migration in `core/pkg/service/layer.go`.
 
 ## Owners of records
 

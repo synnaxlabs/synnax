@@ -33,7 +33,9 @@ import {
   isRefusal,
   NotCachedError,
   NotFoundError,
+  ReversalTooLargeError,
   sizeChecked,
+  TooLargeError,
 } from "@/errors";
 import { query } from "@/query";
 
@@ -66,6 +68,10 @@ interface UndoState<Action> {
   /** The ticks of the remote touches of each target, in order. */
   remoteTouched: Record<string, number[]>;
 }
+
+// isStale reports whether another writer touched a target after the entry was made.
+const isStale = <A>(state: UndoState<A>, { targets, madeAt }: Entry<A>): boolean =>
+  targets.some((t) => (state.remoteTouched[t]?.at(-1) ?? 0) > madeAt);
 
 const ZERO_UNDO = <A>(): UndoState<A> => ({ undo: [], redo: [], remoteTouched: {} });
 
@@ -481,6 +487,11 @@ interface Queued<State, Action> {
   rollback: destructor.Destructor;
   /** Makes the edit again on the current document. Null when nothing is left to do. */
   remake: () => Made<State, Action> | null;
+  /**
+   * Runs when the edit is refused as too large on its own, after its rollback. Returns
+   * the error for the caller.
+   */
+  tooLarge?: (refusal: Error) => Error;
 }
 
 /** An edit to queue, and the cached doc before and after it. */
@@ -524,6 +535,11 @@ const revert = (batch: Batch<unknown, unknown>): void =>
 interface Prepared<Action> {
   actions: Action[];
   commit: (applied: Applied<Action>) => destructor.Destructor;
+  /**
+   * Runs when the actions are refused as too large on their own. Returns the error for
+   * the caller.
+   */
+  tooLarge?: (refusal: Error) => Error;
 }
 
 /**
@@ -811,12 +827,12 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       } catch (e) {
         const error = errors.fromUnknown(e);
         // Middleware can fail a different request after this dispatch committed.
-        const splittable =
+        const canSplit =
           sent == null &&
           !batch.confirmed &&
           error === responseError &&
           isRefusal(error);
-        this.fail(key, batch, queue, error, splittable);
+        this.fail(key, batch, queue, error, canSplit);
       }
     }
     this.queues.delete(key);
@@ -829,7 +845,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     failed: Batch<State, Action>,
     queue: Queue<State, Action>,
     error: Error,
-    splittable: boolean,
+    canSplit: boolean,
   ): void {
     const batches = [failed, ...queue.waiting];
     queue.sending = undefined;
@@ -837,9 +853,13 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     batches.toReversed().forEach(revert);
     const keys = batches.map(({ entry }) => entry.dispatchKey);
     this.discard(key, keys, () => {
+      let refusal = error;
+      // A batch of more edits can be too large when none of them is.
+      if (failed.members.length === 1 && TooLargeError.matches(error))
+        refusal = failed.members[0].edit.tooLarge?.(error) ?? error;
       for (const batch of batches)
         for (const member of batch.members) {
-          if (batch === failed && !splittable) member.result.reject(error);
+          if (batch === failed && !canSplit) member.result.reject(refusal);
           else
             this.remake(key, queue, member, batch === failed ? error : batch.refusal);
           member.after?.forEach((apply) => this.atBoundary(key, apply));
@@ -1188,10 +1208,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     if (entryKey != null) idx = stack.findLastIndex((e) => e.key === entryKey);
     else {
       const limit = Math.max(0, stack.length - STALE_AUTO_ADVANCE_CAP);
-      for (; idx >= limit; idx--) {
-        const { targets, madeAt } = stack[idx];
-        if (!targets.some((t) => (state.remoteTouched[t]?.at(-1) ?? 0) > madeAt)) break;
-      }
+      while (idx >= limit && isStale(state, stack[idx])) idx--;
       if (idx < limit && stack.length > 0) {
         this.updateUndo(key, (s) => ({ ...s, [side]: s[side].slice(0, limit) }));
         return null;
@@ -1254,11 +1271,21 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     const prepared = prepare(current);
     if (prepared == null) return null;
     const { actions } = prepared;
-    this.params.send?.check?.(key, actions);
+    try {
+      this.params.send?.check?.(key, actions);
+    } catch (e) {
+      const error = errors.fromUnknown(e);
+      throw TooLargeError.matches(e) ? (prepared.tooLarge?.(error) ?? error) : error;
+    }
     const { next, ...applied } = this.params.reduce(current, actions);
     const rollback = prepared.commit({ processed: actions, ...applied });
     return {
-      edit: { actions, rollback, remake: () => this.make(key, prepare) },
+      edit: {
+        actions,
+        rollback,
+        remake: () => this.make(key, prepare),
+        tooLarge: prepared.tooLarge,
+      },
       doc: { current, next },
     };
   }
@@ -1268,9 +1295,35 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     let entryKey: string | undefined;
     return this.applySend(key, () => {
       const prepared = this.prepareReversal(key, side, entryKey);
-      if (prepared != null) entryKey = prepared.entryKey;
-      return prepared;
+      if (prepared == null) return null;
+      const dropped = (entryKey = prepared.entryKey);
+      return {
+        ...prepared,
+        tooLarge: (refusal) => this.dropEntry(key, side, dropped, refusal),
+      };
     });
+  }
+
+  // Drops an entry that can never be sent, so that it does not block the others. The
+  // entries below it that share a target need it reversed first, so they go too.
+  private dropEntry(
+    key: Key,
+    side: "undo" | "redo",
+    entryKey: string,
+    refusal: Error,
+  ): Error {
+    const state = this.undos.get(key);
+    const stack = state?.[side] ?? [];
+    const idx = stack.findLastIndex((e) => e.key === entryKey);
+    if (state == null || idx === -1) return refusal;
+    const targets = new Set(stack[idx].targets);
+    const below = stack.slice(0, idx);
+    const kept = below.filter((e) => !e.targets.some((t) => targets.has(t)));
+    this.updateUndo(key, (s) => ({ ...s, [side]: kept }));
+    // An undo or redo skips a stale entry, so it counts neither as lost nor as left.
+    const live = (entries: typeof stack) =>
+      entries.filter((e) => !isStale(state, e)).length;
+    return new ReversalTooLargeError(refusal, live(below) > live(kept), live(kept) > 0);
   }
 
   /**
@@ -1342,6 +1395,10 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   /**
    * Apply and send the top live undo entry, moving it to the redo stack. Returns false
    * when nothing is undoable. Rolls back and rethrows on send failure.
+   * @throws {ReversalTooLargeError} if the entry is too large to send. The doc keeps
+   * the change, and the next undo skips the entry and those that touch the same parts.
+   * @throws {TooLargeError} if the entry is too large only with the edits it joined. It
+   * stays on the stack.
    */
   async undo(key: Key): Promise<boolean> {
     return await this.reverse(key, "undo");

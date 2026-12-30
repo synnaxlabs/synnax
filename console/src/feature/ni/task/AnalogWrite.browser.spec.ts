@@ -22,6 +22,7 @@ import {
 } from "@/feature/ni/task/testutil";
 import { awaitScaleOf, clickNewScale, createScale } from "@/platform/scale/testutil";
 import {
+  awaitChannelSlots,
   commitFieldInput,
   createWithHook,
   deployAndAwaitTask,
@@ -452,7 +453,8 @@ describe("AnalogWrite function generators", () => {
     await waitFor(() => expect(screen.queryByText("named_cmd")).toBeNull());
     await selectFromDropdown("Function generator", "Voltage");
     await screen.findByText("Scaling");
-    expect(screen.queryByText("named_cmd")).toBeNull();
+    // The last answer of the Core shows until the next one.
+    await waitFor(() => expect(screen.queryByText("named_cmd")).toBeNull());
   });
 });
 
@@ -601,6 +603,7 @@ describe("AnalogWrite scales", () => {
         createConfig([createChannel(type, 0, { range })]),
       );
       fireEvent.click(await findChannelListItem(`cmd_${type}_0`));
+      await awaitChannelSlots(client, draft.key);
       await clickNewScale();
       const s = await awaitScaleOf(client, draft.key);
       expect(s.name).toMatch(new RegExp(`^cmd_${type}_0`));

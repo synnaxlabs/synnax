@@ -6250,7 +6250,7 @@ var _ = Describe("Task", func() {
 					Entry(&stat).Exec(ctx, db)).To(Succeed())
 				Expect(stat.Variant).To(Equal(status.VariantError))
 				Expect(stat.Message).To(Equal("Failed to start task"))
-				Expect(stat.Description).To(ContainSubstring(
+				Expect(stat.Description).To(HaveSuffix(
 					"needs a batch capacity of at least 16 bytes, but it is 8",
 				))
 				Expect(stat.Details.Running).To(BeFalse())
@@ -6379,6 +6379,36 @@ var _ = Describe("Task", func() {
 				}).Should(Succeed())
 			},
 		)
+
+		It("Should report a period that is not positive", func(ctx SpecContext) {
+			out := createVirtualCh(ctx, "zero_live_period", telem.Uint8T)
+			// The start refuses a constant, and a variable that nothing writes is one.
+			svcTask := startText(ctx, arc.Text{Raw: fmt.Sprintf(`
+				import time
+				sequence main() {
+					d i64 ms := 0ms
+					stage run {
+						time.interval(period=d) -> %s
+					}
+					stage later {
+						5000ms -> d
+					}
+				}
+				1 => main()
+			`, out.Name)}, "test-zero-live-period")
+			Eventually(func(g Gomega) {
+				var stat task.Status
+				g.Expect(statusSvc.NewRetrieve[task.StatusDetails]().
+					Where(status.MatchOwners[task.StatusDetails](svcTask.ResourceID())).
+					Entry(&stat).Exec(ctx, db)).To(Succeed())
+				g.Expect(stat).To(And(
+					HaveField("Message", "Node failed"),
+					HaveField("Description", HaveSuffix(
+						"The interval period must be positive, not 0s",
+					)),
+				))
+			}).Should(Succeed())
+		})
 
 		It(
 			"Should report a sample out of range once a calculated channel that it "+

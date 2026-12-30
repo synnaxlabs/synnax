@@ -217,7 +217,7 @@ describe("Project.Selector", () => {
     // The zip takes the clicked project's name and carries its members.
     expect(downloads.anchors[0].download).toBe(`${target.name}.zip`);
     const archive = new TextDecoder().decode(await downloads.blobs[0].arrayBuffer());
-    expect(archive).toContain(`${logName}.json`);
+    expect(archive).toContain(`${logName.toLowerCase()}.json`);
   });
 
   it("closes the open project when it is deleted", async () => {

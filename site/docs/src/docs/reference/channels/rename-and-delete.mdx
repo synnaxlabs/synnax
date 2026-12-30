@@ -126,6 +126,44 @@ await client.channels.dispatch(tankPressure.key, [
 
 </Client.Tabs>
 
+Two actions change the [unit](/reference/channels/reference#properties) of a channel,
+and neither changes a number. `set_unit` gives a channel with no unit one for its new
+samples. `label_unit` corrects a unit of samples that the channel has, by its key in
+`units`. This example gives the stored samples of a channel their first unit. New
+samples take it too, because they have the same key.
+
+<Client.Tabs exclude={["console"]}>
+
+  <Fragment slot="python">
+
+```python
+client.channels.dispatch(
+    tank_pressure.key,
+    [
+        sy.channel.label_unit(
+            sy.channel.LabelUnitPayload(key=tank_pressure.unit_key, unit="psi")
+        ),
+    ],
+)
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+import { channel } from "@synnaxlabs/client";
+
+await client.channels.dispatch(
+  tankPressure.key,
+  channel.labelUnit({ key: tankPressure.unitKey, unit: "psi" }),
+);
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
 <Divider.Divider x />
 
 ## Delete channels

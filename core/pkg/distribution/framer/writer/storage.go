@@ -12,6 +12,7 @@ package writer
 import (
 	"cmp"
 	"context"
+	"maps"
 	"slices"
 
 	"github.com/synnaxlabs/cesium"
@@ -42,12 +43,12 @@ func (s *Service) newStorage(
 	gated Config,
 	leased leasedChannels,
 ) (StreamWriter, PickedClocks, error) {
-	releaseStored, err := s.claims.hold(ctx, cfg.Keys)
+	releaseStored, err := s.claims.hold(ctx, hold{cfg.ControlSubject, cfg.Keys})
 	if err != nil {
 		return nil, nil, err
 	}
-	// The hold waits out a delete claim, so the channels are read once held: a channel
-	// that a delete removed fails as not found.
+	// The hold waits out a claim, so the channels are read once held: a channel that a
+	// delete removed fails as not found, and a changed unit is the new one.
 	channels, err := s.storedRecords(ctx, cfg.Keys)
 	if err != nil {
 		releaseStored()
@@ -190,6 +191,7 @@ func (s *Service) clockWriters(
 				ready:   make(chan struct{}),
 			},
 			group:  &group{entry: s.controls.groupEntry(byKey[first]), source: source},
+			units:  unitsOf(keys[first], byKey),
 			lacked: make([]cesium.ChannelKey, 0, len(keys[first])),
 		}
 		c.entry = c.group.entry
@@ -213,6 +215,23 @@ func dataTypes(
 		types[ch.Key()] = cmp.Or(cfg.DataTypes[ch.Key()], ch.DataType)
 	}
 	return types
+}
+
+// unitsOf returns the unit of each of keys that has one, from their records in byKey.
+func unitsOf(
+	keys []cesium.ChannelKey,
+	byKey map[cesium.ChannelKey]channel.Channel,
+) map[cesium.ChannelKey]uint16 {
+	var units map[cesium.ChannelKey]uint16
+	for _, k := range keys {
+		if unit := byKey[k].Unit; unit != 0 {
+			if units == nil {
+				units = make(map[cesium.ChannelKey]uint16, len(keys))
+			}
+			units[k] = unit
+		}
+	}
+	return units
 }
 
 // storedRecords returns the record of each of keys, which holds no free key, in the
@@ -311,9 +330,11 @@ func (s *Service) openCesium(
 	var (
 		groups = make([]cesium.Group, len(ws))
 		types  = make(map[cesium.ChannelKey]telem.DataType, len(cfg.DataTypes))
+		units  = make(map[cesium.ChannelKey]uint16)
 	)
 	for i, c := range ws {
 		groups[i] = s.controls.storageGroup(cfg, c)
+		maps.Copy(units, c.units)
 	}
 	for key, dataType := range cfg.DataTypes {
 		types[cesium.ChannelKey(key)] = dataType
@@ -328,6 +349,7 @@ func (s *Service) openCesium(
 		SkipsLate:  *cfg.SkipsLate,
 		Holder:     cfg.ControlSubject,
 		Types:      types,
+		Units:      units,
 	})
 }
 

@@ -1084,7 +1084,7 @@ var _ = Describe("Framer", func() {
 			Expect(res.Err.Type).To(Equal("sy.validation"))
 			Expect(res.Err.Data).To(Equal(fmt.Sprintf(
 				`channel %q: has no time in the write. Add "time", or open the writer `+
-					`with arrival_timed`,
+					`with arrival_timed.`,
 				data.Name,
 			)))
 			Expect(client.CloseSend()).To(Succeed())

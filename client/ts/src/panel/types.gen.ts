@@ -227,7 +227,7 @@ const panelZSchema = z.object({
   /** key is the unique identifier for this panel. */
   key: keyZ.default(uuid.create),
   /** name is a human-readable name for the panel. */
-  name: resource.nameZ.min(1, "Name is required"),
+  name: resource.nameZ,
   /** root is the root of the panel tree. */
   root: nodeZ.prefault({ variant: "leaf", tabs: [] }),
   /**
