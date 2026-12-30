@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, DataType } from "@synnaxlabs/client";
+import { type channel, DataType, project, type Synnax } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
@@ -33,18 +33,24 @@ import {
   selectTestProject,
   type TestStore,
   uniqueToken,
+  withSelectedProject,
 } from "@/testutil";
 
 const client = createTestClient();
 const roles = new RoleClients(client);
 
-const renderChannelToolbar = async (): Promise<TestStore> => {
+// The window mounts the toolbar with a project open.
+const renderChannelToolbar = async (
+  viewer: Synnax = client,
+): Promise<{ store: TestStore; open: project.Key }> => {
+  const { key: open } = await client.projects.create({ name: uniqueName("open") });
   const { store } = await renderToolbar(Channel.TOOLBAR.content, {
-    client,
+    client: viewer,
     items: Channel.TREE_ITEMS,
+    preloadedState: withSelectedProject(open),
   });
   await screen.findByText("Channels");
-  return store;
+  return { store, open };
 };
 
 const createGroupedChannel = async (
@@ -70,8 +76,7 @@ describe("channel/Toolbar", () => {
   });
 
   it("opens the channel explorer from the toolbar action", async () => {
-    const store = await renderChannelToolbar();
-    await selectTestProject(store, client);
+    const { store } = await renderChannelToolbar();
     fireEvent.click(
       await screen.findByRole("button", { name: "Open channel explorer" }),
     );
@@ -91,13 +96,41 @@ describe("channel/Toolbar", () => {
   });
 });
 
+describe("channel/Toolbar folders", () => {
+  const createFolder = async (holder?: project.Key): Promise<string> => {
+    const { name } = await client.groups.create({
+      // The tree lists by name, so the folder stays ahead of those of other specs.
+      name: `00_${uniqueName("folder")}`,
+      scope: "channel",
+      ...(holder != null && { parent: project.resourceID(holder) }),
+    });
+    return name;
+  };
+
+  it("should list the folders of the open project and the global folders", async () => {
+    const { open } = await renderChannelToolbar();
+    const { key: other } = await client.projects.create({ name: uniqueName("other") });
+    const foreign = await createFolder(other);
+    const own = await createFolder(open);
+    const global = await createFolder();
+    expect(await findTreeRow(itemName(own))).toBeTruthy();
+    expect(await findTreeRow(itemName(global))).toBeTruthy();
+    expect(screen.queryByText(itemName(foreign))).toBeNull();
+  });
+
+  it("should list the folders of the project that the user opens next", async () => {
+    const { store, open } = await renderChannelToolbar();
+    const first = await createFolder(open);
+    expect(await findTreeRow(itemName(first))).toBeTruthy();
+    const second = await createFolder(await selectTestProject(store, client));
+    expect(await findTreeRow(itemName(second))).toBeTruthy();
+    expect(screen.queryByText(itemName(first))).toBeNull();
+  });
+});
+
 describe("channel/Toolbar permissions", () => {
   it("should withhold the create actions from a viewer", async () => {
-    await renderToolbar(Channel.TOOLBAR.content, {
-      client: await roles.get("Viewer"),
-      items: Channel.TREE_ITEMS,
-    });
-    await screen.findByText("Channels");
+    await renderChannelToolbar(await roles.get("Viewer"));
     // The tree can hold calculated channels, so only the header is checked.
     const header = document.querySelector(".console-toolbar__header");
     assertDefined(header);

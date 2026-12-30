@@ -184,7 +184,7 @@ protected:
                 .vendor_id = 0x1,
                 .product_code = 0x2,
                 .serial = 12345,
-                .name = "Test Module",
+                .name = " Test Module ",
                 .input_pdos = {
                     {.pdo_index = 0x1A00,
                      .index = 0x6000,
@@ -711,11 +711,11 @@ TEST_F(EtherCATScanTest, ScanTaskFailsToConfigureWithoutAPacketCaptureLibrary) {
 /// user knows.
 TEST_F(EtherCATScanStatusTest, NamesTheMasterAfterItsNetwork) {
     const auto network = make_unique_name("Ethernet");
-    this->master->set_name(network);
+    this->master->set_name(network + " ");
     ASSERT_NIL(this->scanner->scan({.count = 1}));
     const auto m = this->master_on();
     EXPECT_EQ(m.name, network);
-    EXPECT_EQ(m.network_name, network);
+    EXPECT_EQ(m.network_name, network + " ");
     EXPECT_EQ(this->slave_at(1).master, m.key);
 }
 

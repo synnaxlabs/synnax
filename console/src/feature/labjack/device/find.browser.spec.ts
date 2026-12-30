@@ -34,7 +34,6 @@ describe("LabJack.Device.HARDWARE find view", () => {
         serial: randomSerial(),
         connection: "LJM_ctUSB",
         model: "t7",
-        ports: { model: "t7" },
         identifier,
       });
     const dev = await create();

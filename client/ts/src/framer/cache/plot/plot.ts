@@ -606,8 +606,9 @@ export class Plot {
   // rawFrom is where raw samples start. A dynamic window no wider than two raw blocks
   // draws only raw samples, from the edge of its level's tile before its start. Other
   // windows draw them from the raw block edge before the commit point, or from the end
-  // of a static window once the end commits. Raw samples never start before the floor
-  // of the store.
+  // of a static window once the end commits. They keep the block before that edge while
+  // it holds the newest sample, since a tile would miss the samples of a writer that
+  // trails the commit point. Raw samples never start before the floor of the store.
   private rawFrom(home: TimeRange): TimeStamp {
     const committed = this.props.store.commitPoint(this.key);
     if (!this.dynamic && !home.end.after(committed)) return home.end;
@@ -618,10 +619,9 @@ export class Plot {
         grid.tileRange({ level, tile: grid.tileAt(home.start, level) }).start,
         floor,
       );
-    const edge = grid.tileRange({
-      level: block.RAW_LEVEL,
-      tile: block.rawTile(committed),
-    }).start;
+    let tile = block.rawTile(committed);
+    if (this.props.store.newestBlock(this.key) === tile - 1) tile--;
+    const edge = grid.tileRange({ level: block.RAW_LEVEL, tile }).start;
     return TimeStamp.max(home.start, edge, floor);
   }
 
