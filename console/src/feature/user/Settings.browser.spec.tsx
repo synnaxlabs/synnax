@@ -15,6 +15,7 @@ import {
   createTestUser,
 } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
+import { Telem } from "@synnaxlabs/lyra/telem";
 import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
@@ -361,8 +362,11 @@ describe("User.KeySettings", () => {
       .retrieve([key.subject])
       .then((keys) => keys.find((k) => k.key === key.key)!);
     expect(lastUsed).toBeDefined();
-    const used = lastUsed!.toString("ISODate", "local");
-    expect(within(screen.getByLabelText(key.name)).getByText(used)).toBeTruthy();
+    const used = Telem.Text.formatDate(lastUsed!);
+    const usedRow = within(screen.getByLabelText(key.name));
+    // The key was created on the same day, so the date shows more than once.
+    expect(usedRow.getAllByText(used).length).toBeGreaterThan(0);
+    expect(usedRow.queryByText("No recorded use")).toBeNull();
   });
 
   it("should delete an API key from its menu after confirming", async () => {

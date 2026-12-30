@@ -30,9 +30,5 @@ describe("apikey/expiry", () => {
       type: "at",
       value: expires,
     });
-    expect(Expiry.relative(expires.date(), NOW.date())).toBe("in 12 days");
-    expect(Expiry.nextChange(expires.date(), NOW.date())).toEqual(
-      expires.sub(TimeSpan.days(11)),
-    );
   });
 });

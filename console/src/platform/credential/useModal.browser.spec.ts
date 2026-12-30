@@ -25,6 +25,7 @@ import {
   TEST_USER_PASSWORD,
 } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
+import { Telem } from "@synnaxlabs/lyra/telem";
 import { treatment } from "@synnaxlabs/lyra/styletest";
 import { uuid } from "@synnaxlabs/x";
 import { expectAlways, uniqueName } from "@synnaxlabs/x/testutil";
@@ -188,7 +189,7 @@ describe("useModal", () => {
     const [created] = await client.auth.apiKeys.retrieve([id]);
     expect(created.expires.equals(created.created.add(TimeSpan.days(90)))).toBe(true);
     fireEvent.click(findButton("Done"));
-    await screen.findByText("in 90 days");
+    await screen.findByText(Telem.Text.formatDate(created.expires));
   });
 
   it("should start a custom expiry from the clock that the dialog reads", async () => {
@@ -354,7 +355,8 @@ describe("useModal", () => {
     fireEvent.click(findButton("Create"));
     await screen.findByText(/^syk_/);
     fireEvent.click(findButton("Done"));
-    await screen.findByText("in 30 days");
+    const [created] = await client.auth.apiKeys.retrieve([id]);
+    await screen.findByText(Telem.Text.formatDate(created.expires));
   });
 
   it("should create a key that expires at a custom time", async () => {
@@ -381,34 +383,16 @@ describe("useModal", () => {
     expect(created.expires.equals(new TimeStamp(new Date(2099, 0, 1)))).toBe(true);
   });
 
-  it("should show the hours or minutes left on a key that expires soon", async () => {
-    const client = createTestClient();
-    const { key: role } = await createEmptyRole(client);
-    const subject = await client.users.create({ name: uniqueName("user"), role });
-    const id = user.resourceID(subject.key);
-    const soon = async (left: TimeSpan): Promise<void> => {
-      await client.auth.apiKeys.create({
-        subject: id,
-        name: uniqueName("key"),
-        expiry: { type: "lifetime", value: left },
-      });
-    };
-    await soon(TimeSpan.hours(5));
-    await soon(TimeSpan.minutes(30));
-    await openModal(Credential.useModal, { client, params: { subject: id } });
-    await screen.findByText("in 5 hours");
-    await screen.findByText("in 30 minutes");
-  });
-
   it("should mark a key expired when it expires while the table is open", async () => {
     const clock = createTestClock();
     const client = createTestClient();
     const { key: role } = await createEmptyRole(client);
     const subject = await client.users.create({ name: uniqueName("user"), role });
     const id = user.resourceID(subject.key);
+    const keyName = uniqueName("key");
     await client.auth.apiKeys.create({
       subject: id,
-      name: uniqueName("key"),
+      name: keyName,
       expiry: { type: "at", value: clock.now().add(TimeSpan.minutes(5)) },
     });
     await openModal(Credential.useModal, {
@@ -416,7 +400,8 @@ describe("useModal", () => {
       params: { subject: id },
       clock: clock.now,
     });
-    await screen.findByText("in 5 minutes");
+    await screen.findByText(keyName);
+    expect(screen.queryByText("Expired")).toBeNull();
     await clock.advance(TimeSpan.minutes(5));
     await screen.findByText("Expired");
   });

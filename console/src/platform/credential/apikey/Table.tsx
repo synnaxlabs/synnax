@@ -13,13 +13,13 @@ import { useNow } from "@synnaxlabs/lyra/hooks";
 import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
+import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Access, Credential, User } from "@synnaxlabs/pluto";
 import { createContext, type ReactElement, use, useEffect } from "react";
 
 import { Collection } from "@/platform/collection";
 import { ContextMenu } from "@/platform/context-menu";
-import { Expiry } from "@/platform/credential/apikey/expiry";
 import { useCreateModal } from "@/platform/credential/apikey/useCreateModal";
 import { Modals } from "@/platform/modals";
 
@@ -27,39 +27,41 @@ const COLUMNS: List.Column[] = [
   { name: "Name", width: "minmax(24rem, 1fr)" },
   { name: "Created", width: "22rem" },
   { name: "Last used", width: "22rem" },
-  { name: "Expires", width: "24rem" },
+  { name: "Expires", width: "22rem" },
   { name: "Live sessions", width: "14rem" },
 ];
 
 const keyName = (k: auth.apiKey.APIKey): string =>
   k.name === "" ? "Unnamed key" : k.name;
 
-const Expires = ({ expires }: Pick<auth.apiKey.APIKey, "expires">): ReactElement => {
-  const now = useNow((now) => Expiry.nextChange(expires, now));
-  if (expires.equals(TimeStamp.MAX)) return <Text.Text>Never</Text.Text>;
-  if (!expires.after(now)) return <Text.Text status="error">Expired</Text.Text>;
-  return (
-    <Text.Text
-      color={9}
-      variant="numeric"
-      overflow="fade"
-      title={expires.toString("dateTime", "local")}
-    >
-      {Expiry.relative(expires, now)}
-    </Text.Text>
-  );
-};
+interface DateTextProps {
+  time: TimeStamp;
+}
 
-const LastUsed = ({ lastUsed }: Pick<auth.apiKey.APIKey, "lastUsed">): ReactElement => (
+const DateText = ({ time }: DateTextProps): ReactElement => (
   <Text.Text
     color={9}
     variant="numeric"
     overflow="fade"
-    title={lastUsed?.toString("dateTime", "local")}
+    title={time.toString("dateTime", "local")}
   >
-    {lastUsed?.toString("ISODate", "local") ?? "No recorded use"}
+    {Telem.Text.formatDate(time)}
   </Text.Text>
 );
+
+const Expires = ({ expires }: Pick<auth.apiKey.APIKey, "expires">): ReactElement => {
+  const now = useNow((now) => (expires.after(now) ? expires : null));
+  if (expires.equals(TimeStamp.MAX)) return <Text.Text>Never</Text.Text>;
+  if (!expires.after(now)) return <Text.Text status="error">Expired</Text.Text>;
+  return <DateText time={expires} />;
+};
+
+const LastUsed = ({ lastUsed }: Pick<auth.apiKey.APIKey, "lastUsed">): ReactElement =>
+  lastUsed == null ? (
+    <Text.Text color={9}>No recorded use</Text.Text>
+  ) : (
+    <DateText time={lastUsed} />
+  );
 
 interface KeyItemProps extends List.ItemProps<auth.apiKey.Key> {
   sessions: number | null;
@@ -82,9 +84,7 @@ const KeyItem = ({ sessions, ...rest }: KeyItemProps): ReactElement | null => {
           <Text.Text overflow="fade">{keyName(k)}</Text.Text>
         </List.Cell>
         <List.Cell>
-          <Text.Text color={9} overflow="fade">
-            {new TimeStamp(k.created).toString("dateTime", "local")}
-          </Text.Text>
+          <DateText time={k.created} />
         </List.Cell>
         <List.Cell>
           <LastUsed lastUsed={k.lastUsed} />

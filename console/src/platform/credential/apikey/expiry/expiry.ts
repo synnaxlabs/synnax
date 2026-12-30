@@ -71,37 +71,3 @@ export const resolve = (expiry: Expiry, custom: CrudeTimeStamp): auth.apiKey.Exp
   if (expiry === "custom") return { type: "at", value: new TimeStamp(custom) };
   return { type: "lifetime", value: LIFETIMES[expiry] };
 };
-
-const RELATIVE = new Intl.RelativeTimeFormat("en", { numeric: "always" });
-
-const UNITS = [
-  { span: TimeSpan.DAY, name: "day" },
-  { span: TimeSpan.HOUR, name: "hour" },
-  { span: TimeSpan.MINUTE, name: "minute" },
-] as const;
-
-// Rounds up, so the label changes a whole unit before the expiry.
-const count = (left: TimeSpan): { unit: (typeof UNITS)[number]; n: number } => {
-  const unit = UNITS.find((u) => left.greaterThan(u.span)) ?? UNITS[2];
-  return { unit, n: Math.ceil(Number(left.valueOf()) / Number(unit.span.valueOf())) };
-};
-
-/** @returns how long until expires, such as "in 12 days". */
-export const relative = (expires: CrudeTimeStamp, now: CrudeTimeStamp): string => {
-  const { unit, n } = count(new TimeStamp(now).span(expires));
-  return RELATIVE.format(n, unit.name);
-};
-
-/**
- * @returns when the label of a key that expires at expires next changes, or null when
- * the key never expires or has expired.
- */
-export const nextChange = (
-  expires: CrudeTimeStamp,
-  now: CrudeTimeStamp,
-): TimeStamp | null => {
-  const end = new TimeStamp(expires);
-  if (end.equals(TimeStamp.MAX) || !end.after(now)) return null;
-  const { unit, n } = count(new TimeStamp(now).span(end));
-  return end.sub(unit.span.mult(n - 1));
-};
