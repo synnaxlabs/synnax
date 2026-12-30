@@ -709,10 +709,10 @@ describe("queries", () => {
       act(() => result.current.form.set(cpath.primary, other.key));
       expect(await save(result)).toBe(false);
       const { description, error } = errorOf(result);
-      // The error names the path in the form, not in the request.
-      expect(description).toMatch(/^primary: /);
-      expect(PathError.matchExact(error.cause)).toBe(true);
-      expect((error.cause as PathError).path.slice(0, 1)).toEqual(["calculations"]);
+      if (!PathError.matchExact(error)) throw error;
+      expect(error.path).toEqual(["calculations", "0", "primary"]);
+      // The status shows the refusal once.
+      expect(description).toEqual(error.message);
     });
 
     it("should report a refused create with no field path as the refusal", async () => {
@@ -725,10 +725,7 @@ describe("queries", () => {
       );
       const result = openNew({ expression: "return 2" }, localWrapper);
       expect(await save(result)).toBe(false);
-      const { description, error } = errorOf(result);
-      expect(description).toMatch(/^the calculation reads itself/);
-      expect(error.message).toEqual(refusal.message);
-      expect(PathError.matchExact(error.cause)).toBe(true);
+      expect(errorOf(result).description).toEqual(refusal.message);
     });
 
     it("should refuse a primary input that the expression does not read", async () => {

@@ -400,10 +400,8 @@ const cachedCalculatedFormValues = (
 
 /**
  * Creates the calculation of values.
- * @throws {PathError} at the path of a refused value in the calculation, such as
- * ["primary"]. The Core names it under the index of the calculation in its request.
- * A refusal that names no field throws the Core's inner error. Either error keeps the
- * Core's error as its cause.
+ * @throws the Core's error. A refusal that names no field throws without its path, which
+ * holds only the place of the calculation in the request.
  */
 const createCalculation = async (
   client: Client,
@@ -421,12 +419,8 @@ const createCalculation = async (
       primary: primary === 0 ? undefined : primary,
     });
   } catch (e) {
-    if (PathError.matchExact(e) && e.path[0] === "calculations") {
-      const refused =
-        e.path.length > 2 ? new PathError(e.path.slice(2), e.error) : e.error;
-      refused.cause = e;
-      throw refused;
-    }
+    if (PathError.matchExact(e) && deep.equal(e.path, ["calculations", "0"]))
+      throw e.error;
     throw errors.fromUnknown(e);
   }
 };
