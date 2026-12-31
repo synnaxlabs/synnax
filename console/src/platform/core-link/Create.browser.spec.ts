@@ -7,7 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { PathError, type Synnax, ValidationError } from "@synnaxlabs/client";
+import {
+  NotFoundError,
+  PathError,
+  type Synnax,
+  ValidationError,
+} from "@synnaxlabs/client";
 import {
   CERTIFICATE,
   createTestClient,
@@ -410,9 +415,10 @@ describe("CoreLink.useCreateModal", () => {
     /**
      * Opens the dialog for a Core that this Console does not know, and chooses a CA
      * certificate for it. The Core answers through the TLS proxy only, without a name.
-     * @param sendsCA - Whether that Core sends the chosen CA certificate.
+     * @param sendsCA - Whether that Core sends the chosen CA certificate. Null when it
+     * does not answer.
      */
-    const chooseCA = async (sendsCA: boolean) => {
+    const chooseCA = async (sendsCA: boolean | null) => {
       // The client of an earlier spec can still try to log in to its own address.
       const host = `${id.create().toLowerCase()}.lan`;
       const { ca, name } = await client.certificates
@@ -428,6 +434,7 @@ describe("CoreLink.useCreateModal", () => {
       mockIPC((command, args) => {
         if (command !== "core_certificate") return undefined;
         expect(args).toMatchObject({ host, port: 9098, accepted: ca });
+        if (sendsCA == null) return new Promise(() => {});
         return { state: sendsCA ? "trusted" : "changed" };
       });
       const urls: string[] = [];
@@ -501,6 +508,39 @@ describe("CoreLink.useCreateModal", () => {
       );
       expect(urls).not.toEqual([]);
       expect(urls.filter((url) => url.startsWith(TLS_PROXY))).toEqual([]);
+    });
+
+    it("should count the read of its certificate in the limit of the login", async () => {
+      const { host } = await chooseCA(null);
+      logIn();
+      await screen.findByText(
+        new RegExp(`cannot reach a Core at ${host}:9098`),
+        {},
+        SILENCE_WAIT,
+      );
+    }, 30_000);
+
+    it("should log in without the chosen certificate when it cannot read it", async () => {
+      const { host, urls } = await chooseCA(true);
+      const read = vi
+        .spyOn(client.certificates, "retrieve")
+        .mockRejectedValue(new NotFoundError("no certificate"));
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      onTestFinished(() => {
+        read.mockRestore();
+        warn.mockRestore();
+      });
+      logIn();
+      await screen.findByText(
+        new RegExp(`cannot reach a Core at ${host}:9098`),
+        {},
+        CONNECT_WAIT,
+      );
+      expect(warn).toHaveBeenCalledWith(
+        "Failed to read the chosen CA certificate",
+        expect.any(NotFoundError),
+      );
+      expect(urls).toContain(`https://${host}:9098/api/v1/auth/session/create`);
     });
   });
 
