@@ -22,7 +22,6 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
-	"golang.org/x/text/unicode/norm"
 )
 
 // Dispatch applies acts to the channel with key in tx, as channel.Writer.Apply does,
@@ -99,7 +98,6 @@ func (s *Service) dispatchChannelPaths(
 	if err != nil {
 		return nil, err
 	}
-	next.Handle = norm.NFC.String(next.Handle)
 	next, _, err = s.cfg.Channel.Place(ctx, snap, prev, next)
 	if errors.Is(err, validate.ErrValidation) {
 		// The channel writer refuses the move with this error.

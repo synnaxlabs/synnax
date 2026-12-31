@@ -352,8 +352,8 @@ const listWhere = (lookups: Lookup[]): Where => {
 
 /**
  * @returns the payload that each of lookups finds, each payload once, at the first
- * lookup that finds it. A string finds a path in NFC, and prefers a payload that no key
- * of lookups names, since a key can name a channel of another project at that path.
+ * lookup that finds it. A string prefers a payload that no key of lookups names, since a
+ * key can name a channel of another project at that path.
  */
 const inLookupOrder = (lookups: Lookup[], payloads: Payload[]): Payload[] => {
   const byKey = new Map(payloads.map((p) => [p.key, p]));
@@ -363,7 +363,7 @@ const inLookupOrder = (lookups: Lookup[], payloads: Payload[]): Payload[] => {
     if (!byPath.has(p.path) || !named.has(p.key)) byPath.set(p.path, p);
   });
   const found = lookups.flatMap((l) => {
-    const p = typeof l === "number" ? byKey.get(l) : byPath.get(l.normalize("NFC"));
+    const p = typeof l === "number" ? byKey.get(l) : byPath.get(l);
     return p == null ? [] : [p];
   });
   return unique.by(found, ({ key }) => key);

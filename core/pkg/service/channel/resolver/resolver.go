@@ -129,9 +129,9 @@ func (r *symbolResolver) retrieve(ctx context.Context) (channel.Retrieve, error)
 	})), nil
 }
 
-// Resolve resolves a single cluster channel by path, which for a name with no '.' is
-// the channel of that name at the top level. Names compare in NFC. Digits are a name,
-// never a key. A resolved path is the name of its symbol.
+// Resolve resolves a single cluster channel by path, which with no '.' is the channel
+// with that handle at the top level. Digits are never a key. A resolved path is the
+// name of its symbol.
 func (r *symbolResolver) Resolve(
 	ctx context.Context,
 	name string,
