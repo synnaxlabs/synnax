@@ -143,7 +143,7 @@ export const retrieveReachParams = async (
     const ca = await retrieveFingerprint(here, transport.serverTrust.certificate);
     if (ca != null) {
       const chosen = { ...reach, ca };
-      const read = await Trust.retrieve(chosen);
+      const read = await Trust.inspect(chosen);
       if (read?.state === "trusted") return Session.Core.reachParamsOf(chosen);
     }
   }

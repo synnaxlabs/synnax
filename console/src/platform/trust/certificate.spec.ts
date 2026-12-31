@@ -12,7 +12,9 @@ import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted((): { engine: "web" | "tauri" } => ({ engine: "tauri" }));
+const mocks = vi.hoisted((): { engine: "web" | "tauri"; coreEmbedded?: boolean } => ({
+  engine: "tauri",
+}));
 
 vi.mock("@/session/runtime", async (importOriginal) => {
   const { mockRuntimeEngine } = await import("@/testutil/runtime");
@@ -41,6 +43,7 @@ const refuse = (): never => {
 
 beforeEach(() => {
   mocks.engine = "tauri";
+  mocks.coreEmbedded = undefined;
 });
 
 // Unmount first, so that a late effect does not call the cleared mock.
@@ -93,6 +96,24 @@ describe("Trust.retrieve", () => {
     const reads = answerCertificate(() => ({ state: "trusted" }));
     expect(await Trust.retrieve(REACH)).toBeUndefined();
     expect(reads).toEqual([]);
+  });
+});
+
+describe("in Synnax Desktop, which has a Core of its own", () => {
+  it("should not check the Core that this Console connects to", async () => {
+    mocks.coreEmbedded = true;
+    const reads = answerCertificate(() => ({ state: "trusted" }));
+    expect(await Trust.retrieve(REACH)).toBeUndefined();
+    const { result } = renderHook(() => Trust.use(REACH));
+    expect(result.current.pending).toBe(false);
+    expect(reads).toEqual([]);
+  });
+
+  it("should read the certificate of another Core", async () => {
+    mocks.coreEmbedded = true;
+    const reads = answerCertificate(() => ({ state: "trusted" }));
+    expect(await Trust.inspect({ ...REACH, ca: CA })).toEqual({ state: "trusted" });
+    expect(reads).toEqual([{ host: "core.lan", port: 9090, accepted: CA }]);
   });
 });
 
