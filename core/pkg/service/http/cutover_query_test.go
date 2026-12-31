@@ -332,7 +332,7 @@ var _ = Describe("DeviceMigration of a host with a query", func() {
 		at(ctx, "10.0.0.5?unit=hunter2&area=1&area=2")
 		store(ctx, []http.ReadEndpoint{read("/status", bind(1, value.Key()))}, nil)
 		s := move(ctx)
-		// The Driver sends the last value of a name in a health check.
+		// The Driver sends each value of a repeated name.
 		Expect(s.HealthCheck.QueryParams).To(Equal([]xhttp.QueryParam{
 			{Parameter: "unit", Value: "f"},
 			{Parameter: "unit", Value: "k"},

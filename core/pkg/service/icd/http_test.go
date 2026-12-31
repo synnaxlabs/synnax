@@ -133,6 +133,16 @@ var _ = Describe("HTTP checks", func() {
 			})).To(BeEmpty())
 		})
 
+		It("Should find no problem in a repeated query parameter", func() {
+			Expect(icd.CheckHTTPNames(icd.HTTPRequest{
+				Parameters: []icd.HTTPParameter{
+					parameter("webId", query),
+					parameter("time", query),
+					parameter("webId", query),
+				},
+			})).To(BeEmpty())
+		})
+
 		DescribeTable("Should find each problem of the names at its path",
 			func(r icd.HTTPRequest, at, message string) {
 				problems := icd.CheckHTTPNames(r)

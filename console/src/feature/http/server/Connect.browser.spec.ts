@@ -663,7 +663,10 @@ describe("HTTP.Server.useConnectModal", () => {
     const server = await createServer({
       healthCheck: {
         method: "POST",
-        queryParams: [{ parameter: "probe", value: "shallow" }],
+        queryParams: [
+          { parameter: "probe", value: "shallow" },
+          { parameter: "probe", value: "disk" },
+        ],
       },
     });
     const { result } = await renderModalOpener(
@@ -681,7 +684,10 @@ describe("HTTP.Server.useConnectModal", () => {
     expect(await result()).toBe(server.key);
     const stored = await client.http.servers.retrieve({ key: server.key });
     expect(stored.healthCheck).toMatchObject({
-      queryParams: [{ parameter: "probe", value: "deep" }],
+      queryParams: [
+        { parameter: "probe", value: "deep" },
+        { parameter: "probe", value: "disk" },
+      ],
       body: '{"check": "all"}',
     });
   });

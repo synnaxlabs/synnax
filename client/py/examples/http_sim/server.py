@@ -292,9 +292,11 @@ def create_app(auth_type: str = "none", delay_ms: int = 0) -> Flask:
 
     @app.route("/api/v1/query", methods=["GET"])
     def api_query() -> tuple[Response, int]:
-        """Echoes back all query parameters as JSON. Tests query param config."""
+        """Echoes back the first value of each query parameter as JSON, with the count
+        of all values. Tests query param config."""
         params = dict(request.args)
-        return jsonify({"params": params, "count": len(params)}), 200
+        count = sum(1 for _ in request.args.items(multi=True))
+        return jsonify({"params": params, "count": count}), 200
 
     # ─── Write Task Test Endpoints ───
     # These modify shared state visible via GET /api/v1/device.
