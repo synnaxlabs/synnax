@@ -102,6 +102,11 @@ func hostFunctionBodies(elem string) []string {
 			r := a / b`, elem, elem),
 		fmt.Sprintf(`s series %s psi := [5psi]
 			r series %s Pa := s`, elem, elem),
+		fmt.Sprintf(`a series %s psi := [5psi]
+			b series %s Pa := [1Pa]
+			r := a + b`, elem, elem),
+		fmt.Sprintf(`s %s psi := 5psi
+			r %s Pa := s`, elem, elem),
 	}
 	ops := []string{
 		"+", "-", "*", "/", "%", "^", "==", "!=", "<", "<=", ">", ">=", "and", "or",

@@ -10,10 +10,13 @@
 package expression_test
 
 import (
+	"math"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	ccontext "github.com/synnaxlabs/arc/compiler/context"
 	"github.com/synnaxlabs/arc/compiler/expression"
+	"github.com/synnaxlabs/arc/compiler/resolve"
 	. "github.com/synnaxlabs/arc/compiler/testutil"
 	. "github.com/synnaxlabs/arc/compiler/wasm"
 	"github.com/synnaxlabs/arc/parser"
@@ -3091,6 +3094,9 @@ var _ = Describe("CompileOperand", func() {
 	) ([]byte, expression.Operand, error) {
 		GinkgoHelper()
 		ctx := NewContext(bCtx)
+		for _, b := range []types.Type{types.I64(), types.U64(), types.F64()} {
+			ctx.Resolver.RegisterLocal(resolve.BoundName(b), 0)
+		}
 		operand := MustSucceed(parser.ParseExpression("x"))
 		ctx.TypeMap[operand] = analyzed
 		right, err := expression.CompileOperand(ctx, op, left, operand,
@@ -3167,7 +3173,14 @@ var _ = Describe("CompileOperand", func() {
 			OpLocalGet, 0, OpI64ExtendI32S),
 		Entry("a quotient by a 64-bit value in i64",
 			"/", narrow(ms), in(s), types.I64(),
-			OpI64ExtendI32S, OpLocalGet, 0, OpI64Const, int64(1000), OpI64Mul),
+			OpI64ExtendI32S, OpLocalGet, 0, OpI64Const, int64(1000),
+			OpI64Const, int64(-9223372036854775),
+			OpI64Const, int64(9223372036854775),
+			OpI64Const, int64(math.MinInt64), OpI64Const, int64(math.MaxInt64),
+			OpCall, uint32(0)),
+		Entry("a quotient of 64-bit series by a larger unit",
+			"/", types.Series(in(ms)), types.Series(in(s)), types.I64(),
+			OpLocalGet, 0, OpF64Const, float64(1000), OpCall, uint32(0)),
 		Entry("a quotient of a series by a larger unit in i64",
 			"/", types.Series(narrow(ms)), types.Series(narrow(s)), types.I64(),
 			OpCall, uint32(0), OpLocalGet, 0, OpCall, uint32(0),

@@ -272,6 +272,7 @@ bool State::take_unit_overflow() {
 
 void State::reset() {
     this->clear_transients();
+    this->series->reset();
     (*this->vars).reset();
     this->authority_changes.clear();
 }

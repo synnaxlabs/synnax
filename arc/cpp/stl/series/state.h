@@ -95,6 +95,13 @@ public:
         this->handles.clear();
         this->counter = 1;
     }
+
+    /// Clears all state, so that the next run reports a unit overflow again.
+    void reset() {
+        this->clear();
+        this->overflowed = false;
+        this->reported = false;
+    }
 };
 
 }

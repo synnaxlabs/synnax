@@ -232,7 +232,7 @@ An integer that converts to a unit in which it does not fit its type stops at th
 of the type: `s i8 s := a` with `a i8 min` of 3 holds 127, not 180. The program warns
 one time of this. An operator on two units uses the exact values, and its arithmetic
 result wraps: `a > s` compares 180 with `s`. A 64-bit integer stops at its bounds before
-an arithmetic operator uses it, but not before a comparison.
+`/` or `%` uses it, but not before a comparison.
 
 A series converts as a number does, element by element, in a write and in a calculation.
 The result is a new series:

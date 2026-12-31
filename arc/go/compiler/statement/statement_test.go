@@ -10,6 +10,7 @@
 package statement_test
 
 import (
+	"math"
 	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -248,6 +249,9 @@ var _ = Describe("Statement Compiler", func() {
 					aCtx.TypeMap,
 					resolve.NewResolver(),
 				)
+				for _, t := range []types.Type{types.I64(), types.U64(), types.F64()} {
+					ctx.Resolver.RegisterLocal(resolve.BoundName(t), 0)
+				}
 				diverged := MustSucceed(statement.CompileBlock(ctx.Child(block)))
 				Expect(diverged).To(BeFalse())
 				Expect(FinalizeContext(ctx)).To(MatchOpcodes(opcodes...))
@@ -256,7 +260,11 @@ var _ = Describe("Statement Compiler", func() {
 				"{\nx i64 s := 5s\nd i64 ms $= x\n}",
 				OpI64Const, int64(5), OpLocalSet, 0,
 				OpI32Const, int32(1),
-				OpLocalGet, 0, OpI64Const, int64(1000), OpI64Mul,
+				OpLocalGet, 0, OpI64Const, int64(1000),
+				OpI64Const, int64(-9223372036854775),
+				OpI64Const, int64(9223372036854775),
+				OpI64Const, int64(math.MinInt64), OpI64Const, int64(math.MaxInt64),
+				OpCall, uint32(1),
 				OpCall, uint32(0), OpLocalSet, 1,
 			),
 			Entry("an integer in a smaller unit",

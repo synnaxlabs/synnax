@@ -298,23 +298,14 @@ func width(t types.Type) int {
 }
 
 // emitUnitScale converts the value or series of type t on the stack to the unit to, as
-// an operand. An integer truncates toward zero. One that does not fit wraps, or stops
-// at
-// the bounds of a 64-bit type.
+// an operand. An integer truncates toward zero. One that does not fit wraps,
+// but a 64-bit one stops at its bounds for a factor that is not whole.
 func emitUnitScale[ASTNode antlr.ParserRuleContext](
 	ctx context.Context[ASTNode],
 	t types.Type,
 	to *types.Unit,
 ) error {
 	elem := t.Unwrap()
-	if elem.IsInteger() && elem.Is64Bit() && elem.Unit.Scale > to.Scale {
-		if t.Kind == types.KindSeries {
-			emitSeriesConvert(ctx, elem, to)
-		} else {
-			emitIntegerConversion(ctx, elem, types.WithUnit(elem, to))
-		}
-		return nil
-	}
 	if t.Kind != types.KindSeries && isNarrowInteger(elem) {
 		emitIntegerScale(ctx, elem, to)
 		ctx.Writer.WriteOpcode(wasm.OpI32WrapI64)

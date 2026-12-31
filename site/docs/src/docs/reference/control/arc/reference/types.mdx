@@ -310,8 +310,8 @@ element of a series converts as a number does.
 An integer stops at the limit of its type when the new unit takes it out of the range of
 the type. With `a i8 min := 3`, `s i8 s := a` gives `127`, not `180`, and the automation
 shows a warning. Cast to a wider type, such as `s := i64 s(a)`. An operator on two
-units, such as `a > s`, uses the exact values. Only math with 64-bit integers uses the
-limit.
+units, such as `a > s`, uses the exact values. Only `/` and `%` of 64-bit integers use
+the limit.
 
 A rate converts to a time span as its period, and an integer rounds. As an argument,
 only `period` of `time.interval` takes a rate. A time span does not convert to a rate,

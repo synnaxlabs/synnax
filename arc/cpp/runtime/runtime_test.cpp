@@ -1302,7 +1302,18 @@ TEST(RuntimeUnitOverflowTest, ReportsOnce) {
         ),
         1
     );
-    EXPECT_FALSE(state->take_unit_overflow());
+    // The next run warns again.
+    series->set_unit_overflow();
+    ASSERT_TRUE(rt.start());
+    ASSERT_NIL(rt.write(x::telem::Frame(1U, x::telem::Series(2.5F))));
+    const auto overflows = [&] {
+        const std::lock_guard lock(mu);
+        return std::ranges::count_if(reports, [](const auto &r) {
+            return r.first == UNIT_OVERFLOW;
+        });
+    };
+    ASSERT_EVENTUALLY_EQ(overflows(), 2);
+    ASSERT_TRUE(rt.stop());
 }
 
 /// @brief it should run cycles until one writes nothing, and return every write.
