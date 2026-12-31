@@ -80,7 +80,8 @@ export const normalize = (text: string): string => find(text)?.symbol ?? text.tr
  * Text, a boolean, and a timestamp measure nothing.
  */
 export const measures = (crudeDataType: CrudeDataType): boolean => {
-  const dataType = new DataType(crudeDataType);
+  const dataType =
+    crudeDataType instanceof DataType ? crudeDataType : new DataType(crudeDataType);
   return (
     dataType.isNumeric &&
     !dataType.equals(DataType.TIMESTAMP) &&
