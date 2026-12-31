@@ -7,12 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { ranger, view } from "@synnaxlabs/client";
+import { ranger, type view } from "@synnaxlabs/client";
 import { useNow } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Store } from "@synnaxlabs/lyra/store";
-import { Flux } from "@synnaxlabs/pluto";
+import { Access, Flux } from "@synnaxlabs/pluto";
 import { TimeSpan, type TimeStamp } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
@@ -109,28 +109,30 @@ const Section = ({ range, onCreate }: ChildrenProps): ReactElement => {
   );
 };
 
-interface AddChildProps {
-  rangeKey: ranger.Key;
-  onCreate: () => void;
-}
-
-const AddChild = ({ rangeKey, onCreate }: AddChildProps): ReactElement => (
-  <RecordPage.AddLine {...Tree.useDropTarget(rangeKey)} onClick={onCreate}>
-    Child range
-  </RecordPage.AddLine>
-);
+const Empty = ({ range, onCreate }: ChildrenProps): ReactElement | null => {
+  const drop = Tree.useDropTarget(range.key);
+  const canUpdate = Access.useUpdateGranted(ranger.TYPE_RESOURCE_ID);
+  if (onCreate != null)
+    return (
+      <RecordPage.AddLine {...drop} onClick={onCreate}>
+        Child range
+      </RecordPage.AddLine>
+    );
+  if (!canUpdate) return null;
+  return <RecordPage.EmptyLine {...drop}>No child ranges</RecordPage.EmptyLine>;
+};
 
 /**
- * The children of a range, or the line that adds the first one. A range dropped on
- * either becomes a child of the range, and one dropped on a child becomes a child of
- * that child.
+ * The children of a range, or one line when it has none. A range dropped on either
+ * becomes a child of the range, and one dropped on a child becomes a child of that
+ * child. A user who can neither create nor update ranges sees no line.
  */
 export const Children = ({ range, onCreate }: ChildrenProps): ReactElement => (
   <Tree.DropProvider>
     {range.hasChildren ? (
       <Section range={range} onCreate={onCreate} />
     ) : (
-      onCreate != null && <AddChild rangeKey={range.key} onCreate={onCreate} />
+      <Empty range={range} onCreate={onCreate} />
     )}
   </Tree.DropProvider>
 );

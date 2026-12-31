@@ -27,14 +27,21 @@
     }
 }
 
-/* The add lines of empty sections sit together, as one short list. */
-.console-record-page__add {
+/* The lines of empty sections sit together, as one short list. */
+.console-record-page__add,
+.console-record-page__empty {
     width: fit-content;
     margin-left: -1.5rem;
 
     & + & {
         margin-top: 0.5rem;
     }
+}
+
+/* A line with no action takes the size of an add line. */
+.console-record-page__empty {
+    height: var(--pluto-height-small);
+    padding: 0 1.5rem;
 }
 
 /* The actions share the top line with the parents, so the name takes the whole width. */

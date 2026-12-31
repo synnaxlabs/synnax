@@ -120,6 +120,21 @@ export const AddLine = ({ children, ...rest }: AddLineProps): ReactElement => (
   </Button.Button>
 );
 
+export interface EmptyLineProps extends Omit<
+  Text.TextProps,
+  "level" | "color" | "className"
+> {}
+
+/** Stands in for an empty section that the user cannot add an item to. */
+export const EmptyLine = (props: EmptyLineProps): ReactElement => (
+  <Text.Text
+    {...props}
+    level="small"
+    color={9}
+    className={CSS.BE("record-page", "empty")}
+  />
+);
+
 export interface FieldProps {
   name: ReactNode;
   children: ReactNode;

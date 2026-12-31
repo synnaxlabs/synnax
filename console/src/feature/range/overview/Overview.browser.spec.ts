@@ -638,6 +638,7 @@ describe("range/overview", () => {
         rng: ranger.Range,
         dragged: ranger.Range,
         as: Synnax = createTestClient(),
+        findLine: () => Promise<HTMLElement> = addLine,
       ): Promise<void> => {
         const Source = (): ReactElement => {
           const { startDrag } = Haul.useDrag({ type: "test-source" });
@@ -654,7 +655,7 @@ describe("range/overview", () => {
         const provider = ({ children }: PropsWithChildren): ReactElement =>
           createElement(HaulProvider, null, createElement(Source), children);
         await renderOverview(rng.key, as, { provider });
-        await addLine();
+        await findLine();
         fireEvent.dragStart(screen.getByRole("button", { name: "Drag range" }), {
           dataTransfer: new DataTransfer(),
         });
@@ -680,6 +681,24 @@ describe("range/overview", () => {
         await client.ranges.setParent(child.key, null);
         await addLine();
         expect(screen.queryByRole("group", { name: "Child ranges" })).toBeNull();
+      });
+
+      it("should take a drop from a user who can update but not create ranges", async () => {
+        const as = await createTestClientWithGrants(client, {
+          update: [ranger.TYPE_RESOURCE_ID],
+          retrieve: READS,
+        });
+        const rng = await createTestRange(client);
+        const dragged = await createTestRange(client);
+        const emptyLine = async (): Promise<HTMLElement> =>
+          await screen.findByText("No child ranges");
+        await renderWithSource(rng, dragged, as, emptyLine);
+        expect(screen.queryByRole("button", { name: "Child range" })).toBeNull();
+        const line = await emptyLine();
+        await waitFor(() => expect(line.hasAttribute("data-droppable")).toBe(true));
+        fireEvent.drop(line, { dataTransfer: new DataTransfer() });
+        await waitFor(async () => expect(await readParent(dragged)).toBe(rng.key));
+        await screen.findByRole("listitem", { name: dragged.name });
       });
 
       it("should refuse a range that the user cannot update", async () => {
@@ -833,6 +852,7 @@ describe("range/overview", () => {
       await renderAs({ create: [lineplot.TYPE_RESOURCE_ID] });
       await screen.findByRole("button", { name: "Plot" });
       expect(screen.queryByRole("button", { name: "Child range" })).toBeNull();
+      expect(screen.queryByText("No child ranges")).toBeNull();
     });
   });
 });
