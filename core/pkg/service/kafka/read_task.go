@@ -393,6 +393,9 @@ func (t *readTask) consumerOpts() []kgo.Opt {
 		kgo.AutoCommitMarks(),
 		kgo.FetchMaxWait(t.factoryCfg.FetchMaxWait.Duration()),
 		kgo.MetadataMinAge(t.factoryCfg.MetadataMinAge.Duration()),
+		// A poll reports a lost cluster, and Close returns without one, only once the
+		// client stops its retries, which takes up to 45 s by default.
+		kgo.RetryTimeout(t.factoryCfg.PingTimeout.Duration()),
 		kgo.OnPartitionsAssigned(
 			func(context.Context, *kgo.Client, map[string][]int32) {
 				t.reassigned.Store(true)

@@ -40,7 +40,13 @@ import {
   renderModalOpener,
 } from "@/platform/modals/testutil";
 import { createActiveState } from "@/platform/project/testutil";
-import { CaptureStatuses, getInputItem, MONACO_TIMEOUT, resizePage } from "@/testutil";
+import {
+  CaptureStatuses,
+  getBySelector,
+  getInputItem,
+  MONACO_TIMEOUT,
+  setViewport,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -141,8 +147,7 @@ const appendToExpression = async (): Promise<void> => await typeExpression("{End
 
 /** @returns the pixels of the form that its body hides below the fold. */
 const hiddenHeight = (): number => {
-  const body = editor().closest(".lyra-modal__body");
-  if (body == null) throw new Error("the modal has no body");
+  const body = getBySelector(document, ".lyra-modal__body");
   return body.scrollHeight - body.clientHeight;
 };
 
@@ -190,6 +195,18 @@ const openRename = async (expression = "return 2"): Promise<Rename> => {
 };
 
 describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
+  it.each([
+    [1280, 800],
+    [900, 700],
+    [480, 800],
+  ])("should show every field with no scroll at %i x %i", async (width, height) => {
+    await setViewport(width, height);
+    await openModal();
+    const body = getBySelector(document, ".lyra-modal__body");
+    expect(body.scrollHeight).toBe(body.clientHeight);
+    expect(body.scrollWidth).toBe(body.clientWidth);
+  });
+
   describe("operation selection", () => {
     it("should hide the window and reset-channel fields for the none operation", async () => {
       await openModal();
@@ -272,7 +289,7 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
 
   describe("size", () => {
     it("should show every field and error without a scroll in a default window", async () => {
-      await resizePage(1080, 810);
+      await setViewport(1080, 810);
       await openModal();
       expect(hiddenHeight()).toBe(0);
       await pressCreate();
@@ -285,7 +302,7 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
     });
 
     it("should scroll its fields in a small window", async () => {
-      await resizePage(1080, 500);
+      await setViewport(1080, 500);
       await openModal();
       expect(hiddenHeight()).toBeGreaterThan(0);
     });
