@@ -10,6 +10,7 @@
 import type { direction, xy } from "@synnaxlabs/x";
 import type { RefObject } from "react";
 
+import { useSingleDispatch } from "@/table/dispatch";
 import type { Indices, RowLayout } from "@/table/layout";
 import { Merge } from "@/table/merge";
 import {
@@ -46,7 +47,7 @@ export const use = ({
   onSelect,
 }: UseProps): Record<"rows" | "columns", UseDirectionReturn> => {
   const getCurrent = useRead();
-  const dispatch = Merge.useDispatch();
+  const dispatch = useSingleDispatch();
   // Cell keys travel with their row or column, so the keys read before the dispatch
   // name the cells at their new position.
   const finish = (cells: string[], dir: direction.Direction, move: Plan): void => {

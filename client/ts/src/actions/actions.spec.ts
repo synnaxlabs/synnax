@@ -691,6 +691,22 @@ describe("createReduceAll", () => {
     ]);
   });
 
+  it("Should copy the plain values of an action, and share the others", () => {
+    const own = new Map([["a", 1]]);
+    // A parsed text can hold a field with this name, which an assignment would lose.
+    const nested: unknown = JSON.parse('{"__proto__": {"list": [{"n": 1}]}}');
+    const action = { payload: { own, nested } };
+    let seen = action;
+    const reduce = actions.createReduceAll<object, typeof action>((_, given) => {
+      seen = given;
+      return actions.NO_OP_RESULT;
+    });
+    reduce({}, [action]);
+    expect(JSON.stringify(seen.payload.nested)).toBe(JSON.stringify(nested));
+    expect(seen.payload.nested).not.toBe(nested);
+    expect(seen.payload.own).toBe(own);
+  });
+
   it("Should leave the source state untouched after produce", () => {
     const before = JSON.parse(JSON.stringify(initial));
     reduceAll(initial, [
