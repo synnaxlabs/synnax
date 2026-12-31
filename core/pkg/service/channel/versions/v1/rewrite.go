@@ -214,6 +214,8 @@ type Rewriter struct {
 	Config parser.Config
 	// Ambient holds the global symbols beside the channels.
 	Ambient []*symbol.Symbol
+	// Modules resolves the modules that Ambient does not hold. May be nil.
+	Modules symbol.ModuleResolver
 	// OldNames holds each name that a PathRename keeps in every text, since the name no
 	// longer binds the channel that the text read (StagedOldNames).
 	OldNames set.Set[string]
@@ -954,7 +956,7 @@ func (w Rewriter) parse(
 	raw string,
 	names symbol.Resolver,
 ) (parsed, bool, error) {
-	root := symbol.NewRoot(names, w.Ambient)
+	root := symbol.NewRoot(names, w.Ambient, symbol.WithModules(w.Modules))
 	w.Config = w.stored()
 	switch src.Form {
 	case FormCalculation:

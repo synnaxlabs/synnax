@@ -103,6 +103,55 @@ type Casts struct {
 	Renames *Renames
 	// Ambient holds the global symbols beside the channels.
 	Ambient []*symbol.Symbol
+	// Modules returns a new resolver of the modules that one text imports. May be nil.
+	Modules func() symbol.ModuleResolver
+}
+
+// ModuleSource returns the text of the module at an import path, or an error when the
+// path holds none.
+type ModuleSource = func(ctx context.Context, path string) (string, error)
+
+// NewStoredCasts returns Casts for the texts that a v0.62 Core stored, whose modules
+// source reads. It rewrites the text of each module before it reads its members, since
+// the analysis refuses a module with a cast that Casts rewrites.
+func NewStoredCasts(
+	renames *Renames,
+	ambient []*symbol.Symbol,
+	source ModuleSource,
+) Casts {
+	c, rewritten := Casts{Renames: renames, Ambient: ambient}, map[string]string{}
+	load := func(ctx context.Context, path string) (text.Module, error) {
+		if _, ok := rewritten[path]; !ok {
+			raw, err := source(ctx, path)
+			if err != nil {
+				return text.Module{}, err
+			}
+			// A cycle of imports reads the stored text, and does not compile.
+			rewritten[path] = raw
+			res, err := c.rewrite(ctx, Source{Text: raw, Form: FormModule})
+			if err != nil {
+				return text.Module{}, err
+			}
+			rewritten[path] = res.Text
+		}
+		return text.Module{
+			Text:     text.Text{Raw: rewritten[path]},
+			Channels: names{renames: renames},
+		}, nil
+	}
+	c.Modules = func() symbol.ModuleResolver {
+		return text.NewLoader(text.LoaderConfig{
+			Source:  load,
+			Ambient: func() []*symbol.Symbol { return ambient },
+			Config:  Rewriter{}.stored(),
+		})
+	}
+	return c
+}
+
+// fromStore reports whether s is the import of a module that is not a built-in one.
+func fromStore(s *symbol.Symbol) bool {
+	return s.Kind == symbol.KindModuleAlias && (s.Target == nil || s.Target.AST != nil)
 }
 
 var _ TextRewriter = Casts{}
@@ -111,55 +160,63 @@ var _ TextRewriter = Casts{}
 func (c Casts) RewriteAll(ctx context.Context, srcs []Source) ([]Result, error) {
 	results := make([]Result, len(srcs))
 	for i, src := range srcs {
-		results[i] = Result{Text: src.Text, Parsed: true}
-		a, ok, err := Rewriter{Ambient: c.Ambient}.
-			Analyze(ctx, src, names{renames: c.Renames})
-		if err != nil {
+		var err error
+		if results[i], err = c.rewrite(ctx, src); err != nil {
 			return nil, err
 		}
-		if !ok {
-			results[i].Parsed = false
-			continue
-		}
-		w := newCastWriter(src.Text, a.Shift, newCastSharing(a))
-		loops := newCastLoops(src, a, c.Renames)
-		var (
-			// before holds the loops, which stand before the statement of their cast.
-			before, edits []text.Edit
-			warned        []Cast
-			// first holds the position in edits of the first edit of each of warned.
-			first []int
-		)
-		for _, cast := range a.Casts {
-			var (
-				own     []text.Edit
-				warning *Cast
-			)
-			if index := indexOf(cast); index != nil {
-				own, warning = w.element(cast, index)
-			} else if loop, name, element, ok := loops.write(w, cast); ok {
-				before = append(before, loop)
-				own, warning = w.replace(cast, name, element)
-			} else {
-				own, warning = w.rewrite(cast)
-			}
-			if warning != nil {
-				warned = append(warned, *warning)
-				first = append(first, len(edits))
-			}
-			edits = append(edits, own...)
-		}
-		// The rewrite of a cast holds the rewrite of each cast in its operand.
-		for j := range warned {
-			if warned[j].NewText == warned[j].Text {
-				warned[j].NewText = w.within(warned[j], edits[first[j]:])
-			}
-			warned[j] = w.below(warned[j], before)
-		}
-		results[i].Text = text.Rewrite(src.Text, joined(append(before, edits...)))
-		results[i].Casts = warned
 	}
 	return results, nil
+}
+
+func (c Casts) rewrite(ctx context.Context, src Source) (Result, error) {
+	r := Rewriter{Ambient: c.Ambient}
+	if c.Modules != nil {
+		r.Modules = c.Modules()
+	}
+	a, ok, err := r.Analyze(ctx, src, names{renames: c.Renames})
+	if err != nil || !ok {
+		return Result{Text: src.Text}, err
+	}
+	w := newCastWriter(src.Text, a.Shift, newCastSharing(a))
+	loops := newCastLoops(src, a, c.Renames)
+	var (
+		// before holds the loops, which stand before the statement of their cast.
+		before, edits []text.Edit
+		warned        []Cast
+		// first holds the position in edits of the first edit of each of warned.
+		first []int
+	)
+	for _, cast := range a.Casts {
+		var (
+			own     []text.Edit
+			warning *Cast
+		)
+		if index := indexOf(cast); index != nil {
+			own, warning = w.element(cast, index)
+		} else if loop, name, element, ok := loops.write(w, cast); ok {
+			before = append(before, loop)
+			own, warning = w.replace(cast, name, element)
+		} else {
+			own, warning = w.rewrite(cast)
+		}
+		if warning != nil {
+			warned = append(warned, *warning)
+			first = append(first, len(edits))
+		}
+		edits = append(edits, own...)
+	}
+	// The rewrite of a cast holds the rewrite of each cast in its operand.
+	for j := range warned {
+		if warned[j].NewText == warned[j].Text {
+			warned[j].NewText = w.within(warned[j], edits[first[j]:])
+		}
+		warned[j] = w.below(warned[j], before)
+	}
+	return Result{
+		Text:   text.Rewrite(src.Text, joined(append(before, edits...))),
+		Parsed: true,
+		Casts:  warned,
+	}, nil
 }
 
 // joined returns edits with one edit for each offset where several start. The first of

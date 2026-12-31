@@ -15,7 +15,6 @@ import (
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/analyzer/expression"
 	"github.com/synnaxlabs/arc/parser"
-	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -23,7 +22,7 @@ import (
 // where the text writes an element of one of the two, which changed both.
 type castSharing struct {
 	functions map[string]parser.IFunctionDeclarationContext
-	// modules holds the names of the modules whose text is not known.
+	// modules holds the names of the imported modules that are not built in.
 	modules set.Set[string]
 	uses    map[antlr.Tree]seriesUses
 	// checked holds the inputs that callWrites knows, and written the ones that their
@@ -40,7 +39,7 @@ func newCastSharing(a Analysis) castSharing {
 		written:   set.New[seriesParam](),
 	}
 	for _, child := range a.Scope.Children() {
-		if child.Kind == symbol.KindModuleAlias && child.Target == nil {
+		if fromStore(child) {
 			s.modules.Add(child.Name)
 		}
 	}
@@ -195,7 +194,7 @@ type seriesParam struct {
 }
 
 // callWrites reports whether the function that takes args can write an element of the
-// one at index. A function of a module whose text is not known can.
+// one at index. A function of a module that is not built in can.
 func (s castSharing) callWrites(args parser.IArgumentListContext, index int) bool {
 	postfix, ok := args.GetParent().GetParent().(parser.IPostfixExpressionContext)
 	if !ok || postfix.PrimaryExpression() == nil {

@@ -15,7 +15,6 @@ import (
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/analyzer/expression"
 	"github.com/synnaxlabs/arc/parser"
-	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/set"
@@ -49,8 +48,7 @@ func newCastLoops(src Source, a Analysis, renames *Renames) castLoops {
 		outside = outside || p.Type.Kind == types.KindSeries
 	}
 	for _, child := range a.Scope.Children() {
-		outside = outside ||
-			(child.Kind == symbol.KindModuleAlias && child.Target == nil)
+		outside = outside || fromStore(child)
 	}
 	if outside {
 		l.longest = 0

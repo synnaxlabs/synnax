@@ -10,18 +10,10 @@
 package service_test
 
 import (
-	"uuid"
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/arc/text"
-	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/access"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
-	"github.com/synnaxlabs/synnax/pkg/service/imex"
-	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -95,23 +87,40 @@ var _ = Describe("Cast upgrade", func() {
 	It("Should rewrite an imported file and warn", func(ctx SpecContext) {
 		n := testutil.NewNode(ctx)
 		l := MustOpenContext(layer.Open(ctx, n))
-		env := imex.Envelope{Version: 4, Type: "arc", Name: "cast"}
-		Expect(env.Encode(map[string]any{
-			"source": map[string]any{"mode": "text", "text": text.Text{Raw: raw}},
-		})).To(Succeed())
-		var id resource.ID
-		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
-			id, err = l.ImEx.Import(ctx, tx, WireRoundTrip(env), imex.ImportOptions{
-				Parent: resource.ID{Type: resource.TypeProject, Key: "parent"},
-				Allows: func(access.Action, resource.ID) bool { return true },
-			})
-			return err
-		})).To(Succeed())
-		key := MustSucceed(uuid.Parse(id.Key))
+		key := importArcText(ctx, n, l, "arc", "cast", raw)
 		Expect(sourceOf(ctx, n, key)).To(Equal(rewritten))
 		Expect(statusDescriptions(ctx, n, message)).To(ConsistOf(
 			`The text of Arc "cast" holds i64 ms(10hz) at line 2, column 16. ` + rest,
 		))
 		MustSucceed(l.Arc.CompileProgram(ctx, key))
+	})
+
+	Describe("The member of a module", func() {
+		const (
+			module   = "export func rate() i64 hz { return i64 hz(series i64([10])[0]) }"
+			importer = "import m\nfunc f() i64 { return i64(i64 ms(m.rate())) }"
+			expected = "import m\nfunc f() i64 { return i64(i64 ms(i64(m.rate()))) }"
+		)
+
+		It("Should rewrite its cast in a stored Arc", func(ctx SpecContext) {
+			n := testutil.NewNode(ctx)
+			storeV062(ctx, n, []string{"sensor"}, func([]channelv1.Channel) {})
+			storeModule(ctx, n, module)
+			arcs := storeArcs(ctx, n, []string{importer}, nil)
+			l := MustOpenContext(layer.Open(ctx, n))
+			Expect(sourceOf(ctx, n, arcs[0])).To(Equal(expected))
+			Expect(statusDescriptions(ctx, n, message)).To(HaveLen(1))
+			MustSucceed(l.Arc.CompileProgram(ctx, arcs[0]))
+		})
+
+		It("Should rewrite its cast in an imported file", func(ctx SpecContext) {
+			n := testutil.NewNode(ctx)
+			storeV062(ctx, n, []string{"sensor"}, func([]channelv1.Channel) {})
+			storeModule(ctx, n, module)
+			l := MustOpenContext(layer.Open(ctx, n))
+			key := importArcText(ctx, n, l, "arc", "cast", importer)
+			Expect(sourceOf(ctx, n, key)).To(Equal(expected))
+			MustSucceed(l.Arc.CompileProgram(ctx, key))
+		})
 	})
 })

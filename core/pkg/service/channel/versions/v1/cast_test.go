@@ -10,12 +10,15 @@
 package v1_test
 
 import (
+	"context"
+	"fmt"
 	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/stl"
+	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
@@ -442,6 +445,80 @@ var _ = Describe("Casts", func() {
 		})
 		Expect(res.Casts).To(HaveLen(1))
 		Expect(res.Casts[0].Text).To(Equal("series i8(series u8(a))"))
+	})
+
+	Describe("The member of a module", func() {
+		modules := map[string]string{
+			"lib":     "export RATE := 10hz\nexport func rate() i64 hz { return 10hz }",
+			"rig.lib": "export func rate() f64 hz { return 2.5hz }",
+			"kept": "export func rate() i64 hz { return 10hz }\n" +
+				"export func spans(xs series i64 s) series i64 ms {\n" +
+				"    return series i64 ms(xs)\n}",
+			"importer": "import lib\nexport func rate() i64 hz { return lib.rate() }",
+			"cycle":    "import cycle\nexport func rate() i64 hz { return 10hz }",
+			"numbers":  "export func make() series i64 { return [1, 2, 3] }",
+		}
+		rewriteStored := func(ctx SpecContext, src string) v1.Result {
+			GinkgoHelper()
+			db := DeferClose(gorp.Wrap(memkv.New()))
+			renames := MustSucceed(v1.DashRename(db, map[v1.Key]v1.TextChannel{}))
+			c := v1.NewStoredCasts(
+				renames,
+				stl.NewSymbols(),
+				func(_ context.Context, path string) (string, error) {
+					raw, ok := modules[path]
+					if !ok {
+						return "", symbol.ErrModuleNotFound
+					}
+					return raw, nil
+				},
+			)
+			return MustSucceed(
+				c.RewriteAll(ctx, []v1.Source{{Text: src, Form: v1.FormProgram}}),
+			)[0]
+		}
+
+		DescribeTable("Should keep the value of its cast and warn",
+			func(ctx SpecContext, imports, operand string) {
+				src := "import " + imports + "\nfunc f() i64 {\n    return i64(%s)\n}"
+				old := "i64 ms(" + operand + ")"
+				expected := "i64 ms(i64(" + operand + "))"
+				res := rewriteStored(ctx, fmt.Sprintf(src, old))
+				Expect(res.Text).To(Equal(fmt.Sprintf(src, expected)))
+				Expect(res.Casts).To(Equal([]v1.Cast{{
+					Text: old, NewText: expected, From: "hz", To: "ms", Rate: true,
+					Line: 3, Column: 15,
+				}}))
+			},
+			Entry("a function", "lib", "lib.rate()"),
+			Entry("a constant", "lib", "lib.RATE"),
+			Entry("a function of a module in a folder", "rig.lib", "lib.rate()"),
+			Entry("a function of a module that the rewrite changes",
+				"kept", "kept.rate()"),
+			Entry("a function of a module that imports a module",
+				"importer", "importer.rate()"),
+		)
+
+		DescribeTable("Should keep a cast of a member of unknown type",
+			func(ctx SpecContext, text string) {
+				Expect(rewriteStored(ctx, text)).
+					To(Equal(v1.Result{Text: text, Parsed: true}))
+			},
+			Entry("no module", "import other\nfunc f() { x := i64 ms(other.rate()) }"),
+			Entry("a cycle of imports",
+				"import cycle\nfunc f() { x := i64 ms(cycle.rate()) }"),
+		)
+
+		It("Should write no loop for a series, which can be longer than each literal",
+			func(ctx SpecContext) {
+				src := "import numbers\nfunc f() u64 {\n" +
+					"    a series i64 := numbers.make()\n" +
+					"    return (series u64(a) * 2)[0]\n}"
+				Expect(rewriteStored(ctx, src)).To(Equal(v1.Result{
+					Text: src, Parsed: true,
+					Casts: []v1.Cast{{Text: "series u64(a)", Line: 4, Column: 12}},
+				}))
+			})
 	})
 
 	DescribeTable("Should keep and warn about a cast that no text replaces",

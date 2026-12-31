@@ -16,6 +16,7 @@ import (
 	"uuid"
 
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -263,7 +264,11 @@ func (s *Service) upgradeText(
 	}
 	for _, w := range []channelv1.TextRewriter{
 		dashes,
-		channelv1.Casts{Renames: renames, Ambient: ambient},
+		channelv1.Casts{
+			Renames: renames,
+			Ambient: ambient,
+			Modules: func() symbol.ModuleResolver { return s.importLoader(tx) },
+		},
 	} {
 		if _, err = RewriteSource(ctx, w, a.Type(), &b.Source, report); err != nil {
 			return err
