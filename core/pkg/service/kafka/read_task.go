@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -33,7 +34,6 @@ import (
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
-	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"github.com/twmb/franz-go/pkg/kadm"
@@ -372,14 +372,14 @@ func (t *readTask) consumeAndFill(ctx context.Context) (err error) {
 		err = errors.Combine(err, errors.Combine(t.closeClient(), t.closeWriter()))
 	}()
 	if !t.cfg.DataSavingDisabled {
-		sCtx, stop := signal.WithCancel(
-			ctx, signal.WithInstrumentation(t.factoryCfg.Instrumentation),
-		)
+		fillCtx, stop := context.WithCancel(ctx)
+		f := newFiller(t)
+		var wg sync.WaitGroup
+		wg.Go(func() { f.run(fillCtx) })
 		defer func() {
 			stop()
-			err = errors.Combine(err, sCtx.Wait())
+			wg.Wait()
 		}()
-		sCtx.Go(newFiller(t).run, signal.RecoverWithErrOnPanic())
 	}
 	return t.consume(ctx)
 }
