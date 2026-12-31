@@ -170,22 +170,12 @@ article .lyra-tabs__selector {
     }
 }
 
-/* Prevent type tokens like `i64 ns` from wrapping mid-token in reference tables. */
-article table code {
-    white-space: nowrap;
-}
-
 /* Let code chips follow the state colors of the item that holds them. */
 .lyra-tree code,
-.docs-breadcrumb code,
-.on-this-page-item code {
+.docs-breadcrumb code {
     color: inherit;
     line-height: inherit;
     font-weight: inherit;
-}
-
-.lyra-tree code,
-.docs-breadcrumb code {
     font-size: inherit;
 }
 
@@ -193,27 +183,6 @@ article table code {
 .lyra-tree code {
     background: var(--pluto-gray-l3);
     border-color: var(--pluto-gray-l4);
-}
-
-/* Override Pluto's typography.css which sets font-family directly on td/th.
-   Use inherit so inline font-family on <table> (e.g. code font in blog)
-   cascades into cells. Set font-family on article table so the default
-   inheritance resolves to Inter, not the browser default. */
-article table {
-    font-family: var(--pluto-font-family);
-}
-
-article table td,
-article table th {
-    font-family: inherit;
-}
-
-article table td p,
-article table th p {
-    font-size: inherit;
-    line-height: inherit;
-    font-family: inherit;
-    margin: 0;
 }
 
 /* Dialog component. The backdrop blurs, so fixed overlays in the modal still place
