@@ -33,6 +33,7 @@ import {
   dragHandle,
   findDialogTriggerByText,
   findIconButton,
+  getBySelector,
   getIconButton,
   isPlutoDisabled,
   queryIcon,
@@ -211,6 +212,19 @@ describe("lineplot/toolbar/Lines", () => {
         key: series[2].key,
       });
     });
+  });
+
+  it("lists no color of another project", async () => {
+    const other = await client.projects.create({ name: uniqueName("project") });
+    const [shared, foreign] = await client.colors.create([
+      { name: uniqueName("color"), light: "#00FF00" },
+      { name: uniqueName("color"), light: "#0000FF", project: other.key },
+    ]);
+    const { result } = await renderLinesTab();
+    await screen.findByText("Min/max");
+    fireEvent.click(getBySelector(result.container, ".lyra-color-swatch"));
+    expect(await screen.findByRole("button", { name: shared.name })).toBeDefined();
+    expect(screen.queryByRole("button", { name: foreign.name })).toBeNull();
   });
 
   it("persists a detail change to the server", async () => {

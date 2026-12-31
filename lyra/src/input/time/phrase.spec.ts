@@ -440,6 +440,12 @@ describe("phrases", () => {
         "since 9am pacific",
         "2026-08-19T16:00:00Z",
       ],
+      [
+        "Asia/Tokyo",
+        "2026-08-20T03:00:00Z",
+        "2 hours before 1pm pacific",
+        "2026-08-19T18:00:00Z",
+      ],
     ])("should read, in %s at %s, the last %s", (zone, time, text, expected) => {
       vi.stubEnv("TZ", zone);
       expect(Input.suggestTimeRange(text, utc(time))?.start).toEqual(utc(expected));

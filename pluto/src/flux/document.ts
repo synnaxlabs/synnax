@@ -775,7 +775,7 @@ const UNDONE = "The change was undone.";
 /** Says why a send failed and what to do now. The raw error goes after it. */
 const describeFailure = (error: unknown): string => {
   if (!PathError.matchExact(error)) return UNDONE;
-  const plain = strings.capitalize(error.error.message.replace(/\.$/, ""));
+  const plain = strings.startSentence(error.error.message.replace(/\.$/, ""));
   return `${plain}. Fix it, then make the change again. ${UNDONE}`;
 };
 

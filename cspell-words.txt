@@ -310,6 +310,7 @@ hotspots
 hotwire
 hresult
 hstring
+hsts
 htmls
 httpapi
 httprequest
@@ -412,6 +413,7 @@ mbar
 Mbed
 mbedtls
 mbxprot
+mebibyte
 megasecond
 memkv
 memprofilerate
@@ -465,6 +467,7 @@ nisyscfgcdecl
 nisyscfgcfunc
 nlohmann
 nmake
+nmcli
 nmea
 noautostart
 nobrowse
