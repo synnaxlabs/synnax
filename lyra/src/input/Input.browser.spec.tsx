@@ -422,6 +422,37 @@ describe("Input", () => {
     expect(cut).toBe(true);
   });
 
+  it("should cancel a pending mark when it unmounts", async () => {
+    const { getByRole, unmount } = await renderThemed(
+      <Input.Text value="A long value" onChange={() => {}} />,
+    );
+    const input = getByRole("textbox").element();
+    assert(input instanceof HTMLElement);
+    input.style.width = "4rem";
+    await expect.poll(() => input.classList.contains(CSS.M("cut"))).toBe(true);
+    await scheduler.nextFrame();
+    let isResized = false;
+    const unmounted = new Promise<void>((resolve) => {
+      // This observer calls after the input's own, so the mark is pending.
+      const observer = new ResizeObserver(() => {
+        if (!isResized) return;
+        observer.disconnect();
+        void Promise.resolve(unmount()).then(resolve);
+      });
+      observer.observe(input);
+    });
+    await scheduler.nextFrame();
+    await scheduler.nextFrame();
+    isResized = true;
+    input.style.width = "5rem";
+    await unmounted;
+    await scheduler.nextFrame();
+    await scheduler.nextFrame();
+    // An element off the page measures as not cut, so a late mark removes the class.
+    expect(input.isConnected).toBe(false);
+    expect(input.classList.contains(CSS.M("cut"))).toBe(true);
+  });
+
   it("should keep the fade of a cut value through a render", async () => {
     const props = { value: "A long value", onChange: () => {} };
     const { getByRole, rerender } = await renderThemed(<Input.Text {...props} />);
