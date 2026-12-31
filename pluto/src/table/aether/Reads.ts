@@ -12,6 +12,7 @@ import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { telem } from "@/telem/aether";
+import { stateIndicator } from "@/vis/stateIndicator/aether";
 import { value } from "@/vis/value/aether";
 
 const readZ = z.object({
@@ -112,6 +113,6 @@ export class Reads
     if (names === undefined) return value.textOf(data, precision, notation);
     if (names == null) return null;
     // A value with no name shows as a plain number.
-    return names.find((n) => n.value === data)?.name ?? value.textOf(data);
+    return stateIndicator.optionOf(names, data)?.name ?? value.textOf(data);
   }
 }
