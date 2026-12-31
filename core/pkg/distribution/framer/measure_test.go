@@ -79,5 +79,6 @@ var _ = Describe("MEASURE", func() {
 		),
 		Entry("a tenth of the channels", SpecTimeout(8*time.Minute), 1_000, 100),
 		Entry("a tenth of the segments", SpecTimeout(8*time.Minute), 10_000, 10),
+		Entry("the whole size", SpecTimeout(6*time.Minute), 10_000, 100),
 	)
 })
