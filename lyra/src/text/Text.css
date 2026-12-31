@@ -122,19 +122,23 @@ span.lyra-text {
     }
 }
 
-/* Takes the type of the text around it, so it outranks the base rule for code. An
-   inline block moves to the next line whole, and only a token longer than the line
-   breaks inside it. WebKit snaps the baseline of an inline block in another font to
-   a half pixel, so a baseline aligned code grows its line. */
+/* An inline block moves to the next line whole, and only a token longer than the line
+   breaks inside it. The box keeps the font of the text around it, so its lines have the
+   height and the baseline of that text. */
 .lyra-text__code {
     display: inline-block;
-    vertical-align: top;
     max-width: 100%;
-    font-family: var(--pluto-code-font-family);
+    font-family: inherit;
     font-size: inherit;
     font-weight: inherit;
     line-height: inherit;
     overflow-wrap: anywhere;
+}
+
+/* The metrics of the code font differ from the text, so it must not size a line. */
+.lyra-text__code-text {
+    font-family: var(--pluto-code-font-family);
+    line-height: 0;
 }
 
 .lyra-text__mark {

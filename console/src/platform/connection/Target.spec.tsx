@@ -48,7 +48,8 @@ describe("Connection.Target", () => {
       objects: [label.resourceID("")],
       actions: ["retrieve"],
     });
-    await expect.poll(() => denied.connection.status.details.streamDenied).toBe(true);
+    // The Core can deny the stream before the first check answers.
+    await expect.poll(() => denied.connection.status.variant).toBe("warning");
     const { wrapper } = await createStatusConsoleWrapper({
       client: null,
       status: denied.connection.status,

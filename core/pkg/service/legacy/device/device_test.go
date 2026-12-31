@@ -97,6 +97,29 @@ var _ = Describe("Service", func() {
 		})
 	})
 
+	Describe("RetrieveMake", func() {
+		It("Should retrieve the devices of a make in any case", func(ctx SpecContext) {
+			upper := newDevice("upper", rackSvc.EmbeddedKey)
+			upper.Make = "NI"
+			store(ctx, upper)
+			lower := newDevice("lower", rackSvc.EmbeddedKey)
+			lower.Make = "ni"
+			store(ctx, lower)
+			store(ctx, newDevice("other", rackSvc.EmbeddedKey))
+			Expect(svc.RetrieveMake(ctx, tx, "ni")).To(ConsistOf(
+				HaveField("Key", upper.Key),
+				HaveField("Key", lower.Key),
+			))
+		})
+
+		It("Should return no devices when no device has the make",
+			func(ctx SpecContext) {
+				store(ctx, newDevice("other", rackSvc.EmbeddedKey))
+				Expect(svc.RetrieveMake(ctx, tx, "NI")).To(BeEmpty())
+			},
+		)
+	})
+
 	Describe("Delete", func() {
 		It("Should delete a device and the status it owns", func(ctx SpecContext) {
 			d := store(ctx, newDevice("deleted", rackSvc.EmbeddedKey))

@@ -15,14 +15,28 @@ import type { ReactElement } from "react";
 import { ColorField } from "@/platform/multiedit/Colors";
 
 /** The text of one element, and the color it paints when nothing sets one. */
-export interface TextValue extends Text.Item {
+export interface TextValue extends Text.StyledConfig {
   fallback: color.Crude;
 }
 
 /** Changes the text of one element, and keeps the rest of its config. */
 export interface EditText {
-  <I extends Text.Item>(item: I): I;
+  <C extends Text.StyledConfig>(config: C): C;
 }
+
+/** An element whose config holds a text style. */
+export interface Texted<C extends object> {
+  key: string;
+  config: Extract<C, Text.StyledConfig>;
+}
+
+const hasText = <C extends object>(
+  config: C,
+): config is Extract<C, Text.StyledConfig> => "textStyle" in config;
+
+/** @returns the elements whose config holds a text style, by key. */
+export const textedOf = <C extends object>(configs: Map<string, C>): Texted<C>[] =>
+  [...configs].flatMap(([key, config]) => (hasText(config) ? [{ key, config }] : []));
 
 export interface TextFieldsProps {
   /** The text of each element. Must not be empty. */
@@ -38,7 +52,7 @@ export const TextStyleField = ({ values, onChange }: TextFieldsProps): ReactElem
     <Input.Item label="Style" padHelpText={false}>
       <Text.Picker
         values={values.map((v) => v.textStyle)}
-        onChange={(change) => onChange((item) => apply(item, change))}
+        onChange={(change) => onChange((config) => apply(config, change))}
       />
     </Input.Item>
   );
@@ -57,7 +71,7 @@ export const TextColorField = ({ values, onChange }: TextFieldsProps): ReactElem
         value: textColor,
         fallback: resolve(textStyle).color ?? fallback,
       }))}
-      onChange={(textColor) => onChange((item) => ({ ...item, textColor }))}
+      onChange={(textColor) => onChange((config) => ({ ...config, textColor }))}
     />
   );
 };

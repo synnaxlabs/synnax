@@ -34,4 +34,6 @@ design.
 `question`, and `platform=windows` (`src/native/testutil/pretend.ts`).
 
 Specs that end in `.browser.spec.tsx` render in Chromium, which Windows uses, and
-WebKit, which macOS uses. `node scripts/icons.ts` draws the images of the icon.
+WebKit, which macOS uses. On macOS, `node scripts/icons.ts` draws the images of the
+icon, and the tile icons of the Core and the Driver. `icon.icon` repeats the colors of
+the Core tile, so change both.
