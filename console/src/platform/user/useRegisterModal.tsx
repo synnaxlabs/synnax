@@ -171,15 +171,15 @@ const Register = ({ close }: Modals.ContentProps<Record<never, never>, void>) =>
 export const useRegisterModal = Modals.create(Register);
 
 /**
- * Reports whether the subject may register a user. Registering creates the user. On a
- * Core that accepts passwords, the form can also give the user a password, which needs
- * update on the user, and deletes the user when the password fails, which needs delete.
+ * Reports whether the subject may register a user and give them a login. Registering
+ * creates the user. An invite or a password also needs update on the user. On a Core
+ * that accepts passwords, a password that fails deletes the user, which needs delete.
  */
 export const useRegisterGranted = (): boolean => {
   const client = Synnax.use();
-  const { password } = Core.useAcceptedMethods(client?.params);
+  const { password, oidc } = Core.useAcceptedMethods(client?.params);
   const create = Access.useCreateGranted(user.TYPE_RESOURCE_ID);
   const update = Access.useUpdateGranted(user.TYPE_RESOURCE_ID);
   const remove = Access.useDeleteGranted(user.TYPE_RESOURCE_ID);
-  return create && (!password || (update && remove));
+  return create && (update || !(password || oidc)) && (remove || !password);
 };

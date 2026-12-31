@@ -9,14 +9,20 @@
 
 import { auth, type Synnax, user } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { Access } from "@synnaxlabs/pluto";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, renderHook, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
+import { Core } from "@/platform/core";
 import { answerMethods } from "@/platform/core/testutil";
 import { findButton, openModal, pressEnterIn } from "@/platform/modals/testutil";
 import { User } from "@/platform/user";
-import { createConsoleWrapper, createTestClientWithGrants } from "@/testutil";
+import {
+  createConsoleWrapper,
+  createTestClientWithGrants,
+  type Grants,
+} from "@/testutil";
 
 const pickPassword = async (): Promise<void> =>
   void fireEvent.click(await screen.findByText("Set a password"));
@@ -277,22 +283,49 @@ describe("User.useRegisterModal", () => {
 });
 
 describe("User.useRegisterGranted", () => {
-  const renderGranted = async () => {
-    const client = await createTestClientWithGrants(createTestClient(), {
-      create: [user.TYPE_RESOURCE_ID],
-    });
+  const renderGranted = async (grants: Grants) => {
+    const client = await createTestClientWithGrants(createTestClient(), grants);
     const { wrapper } = await createConsoleWrapper({ client });
-    return renderHook(() => User.useRegisterGranted(), { wrapper });
+    return renderHook(
+      () => ({
+        granted: User.useRegisterGranted(),
+        // the answers that the grant rests on, so a spec can wait for them
+        create: Access.useCreateGranted(user.TYPE_RESOURCE_ID),
+        methods: Core.useAcceptedMethods(client.params),
+      }),
+      { wrapper },
+    );
   };
+  const create = [user.TYPE_RESOURCE_ID];
+  const update = [user.TYPE_RESOURCE_ID];
 
-  it("should let a create-only role register when the Core refuses passwords", async () => {
+  it("should let a create-only role register when the Core takes no login", async () => {
     answerMethods(["api_key"]);
-    const { result } = await renderGranted();
-    await waitFor(() => expect(result.current).toBe(true));
+    const { result } = await renderGranted({ create });
+    await waitFor(() => expect(result.current.granted).toBe(true));
   });
 
-  it("should need update and delete to register when the Core accepts passwords", async () => {
-    const { result } = await renderGranted();
-    await waitFor(() => expect(result.current).toBe(false));
+  it("should need update to register when the Core accepts only providers", async () => {
+    answerMethods(["oidc"]);
+    const { result } = await renderGranted({ create });
+    await waitFor(() =>
+      expect(result.current).toEqual({
+        granted: false,
+        create: true,
+        methods: { password: false, oidc: true },
+      }),
+    );
+  });
+
+  it("should let a role with create and update register an invited user", async () => {
+    answerMethods(["oidc"]);
+    const { result } = await renderGranted({ create, update });
+    await waitFor(() => expect(result.current.granted).toBe(true));
+  });
+
+  it("should need delete to register when the Core accepts passwords", async () => {
+    const { result } = await renderGranted({ create, update });
+    await waitFor(() => expect(result.current.create).toBe(true));
+    expect(result.current.granted).toBe(false);
   });
 });
