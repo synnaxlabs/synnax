@@ -93,6 +93,17 @@ class Client:
     def retrieve(
         self,
         *,
+        handle: str,
+        where: Where | None = ...,
+        search_term: str = ...,
+        include_status: bool = ...,
+        **fields: Any,
+    ) -> Chassis: ...
+
+    @overload
+    def retrieve(
+        self,
+        *,
         where: Where | None = ...,
         search_term: str = ...,
         include_status: bool = ...,
@@ -129,9 +140,9 @@ class Client:
     ) -> Chassis | list[Chassis]:
         """Retrieves NI chassis. With no arguments, retrieves every chassis.
 
-        Each filter field (``key``, ``name``, ``serial``, ``resource_name``, ``model``,
-        and ``rack``) takes a value, a list of values, or an operator, and a chassis
-        must match every field.
+        Each filter field (``key``, ``handle``, ``name``, ``serial``, ``resource_name``,
+        ``alias``, ``model``, and ``rack``) takes a value, a list of values, or an
+        operator, and a chassis must match every field.
 
         :param key: Retrieves the one chassis with this key.
         :param where: A filter tree that the chassis must also match.
@@ -141,8 +152,8 @@ class Client:
         :param after: Retrieves the chassis past this position in the order.
         :param include_status: Whether to populate the status of each chassis.
         :param one: Returns one chassis for any filter.
-        :returns: One chassis for a plain ``key`` or ``name`` or when ``one`` is set,
-            otherwise a list of chassis.
+        :returns: One chassis for a plain ``key``, ``handle``, or ``name`` or when
+            ``one`` is set, otherwise a list of chassis.
         :raises NotFoundError: If one chassis is wanted and none matches.
         :raises MultipleFoundError: If one chassis is wanted and more than one matches.
         """

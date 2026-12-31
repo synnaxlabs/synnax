@@ -123,6 +123,8 @@ class TestAuthRetry:
             ("sy.auth", sy.AuthError),
             ("sy.auth.invalid-credentials", sy.InvalidCredentials),
             ("sy.auth.invalid_token", sy.InvalidToken),
+            ("sy.auth.invalid_token.session_revoked", sy.SessionRevoked),
+            ("sy.auth.invalid_token.password_changed", sy.PasswordChanged),
             ("sy.auth.expired_token", sy.ExpiredToken),
             ("sy.auth.access_denied", sy.AccessDenied),
             ("sy.auth.session_ended", sy.SessionEnded),
@@ -268,6 +270,111 @@ class TestAuthRetryLimit:
         with pytest.raises(sy.ExpiredToken):
             await auth.async_middleware()(ctx, reject)
         assert len(login.requests) == 4
+
+
+def _failing_first(
+    auth: sy.auth.Client, *errors: Exception
+) -> tuple[MockUnaryClient, list[str]]:
+    """Returns a transport whose first requests fail with errors, and the token of each
+    request.
+    """
+    pending = list(errors)
+    tokens: list[str] = []
+
+    def fail(ctx: Context, _next: Next) -> Context:
+        tokens.append(ctx.params["Authorization"])
+        if pending:
+            raise pending.pop(0)
+        return _next(ctx)
+
+    client = MockUnaryClient(responses=[Empty()])
+    client.use(auth.middleware())
+    client.use(fail)
+    return client, tokens
+
+
+@pytest.mark.auth
+class TestAuthRevocation:
+    """Tests for a session that a person ended."""
+
+    REVOKED = (sy.SessionRevoked("ended"), sy.PasswordChanged("changed"))
+
+    @pytest.mark.parametrize("err", REVOKED)
+    def test_password_does_not_log_in_again(self, err: sy.AuthError) -> None:
+        """Should fail each request until the caller logs in, with a password."""
+        auth, login = _rejecting_auth(2)
+        client, tokens = _failing_first(auth, err)
+        for _ in range(2):
+            with pytest.raises(type(err)):
+                client.send("/channel/retrieve", Empty(), Empty)
+        assert len(login.requests) == 1
+        assert len(tokens) == 1
+        auth.authenticate()
+        assert client.send("/channel/retrieve", Empty(), Empty) == Empty()
+
+    @pytest.mark.asyncio
+    async def test_password_does_not_log_in_again_async(self) -> None:
+        """Should fail each async request until the caller logs in."""
+        auth, login = _rejecting_auth(2)
+
+        async def reject(_ctx: Context) -> Context:
+            raise sy.SessionRevoked("ended")
+
+        for _ in range(2):
+            ctx = Context(protocol="mock", target="/frame/stream", role="client")
+            with pytest.raises(sy.SessionRevoked):
+                await auth.async_middleware()(ctx, reject)
+        assert len(login.requests) == 1
+
+    @pytest.mark.parametrize("err", [*REVOKED, sy.SessionEnded("ended")])
+    def test_api_key_logs_in_again(self, err: sy.AuthError) -> None:
+        """Should log in again with an API key, which works until it is deleted."""
+        auth, login = _rejecting_auth(2)
+        auth.proof = sy.auth.APIKeyProof(key="syk_key")
+        client, _ = _failing_first(auth, err)
+        assert client.send("/channel/retrieve", Empty(), Empty) == Empty()
+        assert len(login.requests) == 2
+
+    def test_lost_password_change_logs_in_again(self) -> None:
+        """Should try a password whose change got no answer after the Core ended the
+        session for a password change.
+        """
+        auth, login = _rejecting_auth(2)
+        login.response_errors = [None, sy.AuthError("wrong password"), None]
+        auth._on_unanswered("other", None)
+        client, _ = _failing_first(auth, sy.PasswordChanged("changed"))
+        assert client.send("/channel/retrieve", Empty(), Empty) == Empty()
+        assert len(login.requests) == 3
+
+    @pytest.mark.parametrize(
+        ("err", "logins"),
+        [(sy.PasswordChanged("changed"), 3), (sy.SessionRevoked("ended"), 1)],
+    )
+    def test_lost_password_change_tries_once(
+        self, err: sy.AuthError, logins: int
+    ) -> None:
+        """Should raise why the session ended, and not log in on each request, when no
+        password works or a person ended the session.
+        """
+        auth, login = _rejecting_auth(5)
+        login.response_errors = [None, *[sy.AuthError("wrong password")] * 4]
+        auth._on_unanswered("other", None)
+        client, _ = _failing_first(auth, err)
+        for _ in range(2):
+            with pytest.raises(type(err)):
+                client.send("/channel/retrieve", Empty(), Empty)
+        assert len(login.requests) == logins
+
+    def test_ended_stream_asks_why(self) -> None:
+        """Should ask with the same token why a stream ended."""
+        auth, login = _rejecting_auth(2)
+        client, tokens = _failing_first(
+            auth, sy.SessionEnded("ended"), sy.SessionRevoked("ended")
+        )
+        with pytest.raises(sy.SessionRevoked):
+            client.send("/channel/retrieve", Empty(), Empty)
+        assert tokens == ["Bearer abc", "Bearer abc"]
+        assert len(login.requests) == 1
 
 
 def _slow_login(
