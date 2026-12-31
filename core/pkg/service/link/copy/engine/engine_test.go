@@ -460,7 +460,7 @@ var _ = Describe("Engine", func() {
 			held[keys[1]] = c
 			return held, err
 		}
-		// One delete is there when the Engine starts, and one comes while the copy waits.
+		// One delete is there at the start, and one comes while the copy waits.
 		Expect(from.Framer.DeleteTimeRange(ctx, keys, at(11).Range(at(12)))).
 			To(Succeed())
 		e, stop = start(ctx)
