@@ -31,7 +31,7 @@ var channels = []symbol.Symbol{
 	{Name: "ch", Kind: symbol.KindChannel, Type: types.Chan(types.F32()), ID: 10},
 	{Name: "ich", Kind: symbol.KindChannel, Type: types.Chan(types.I32()), ID: 11},
 	{Name: "sch", Kind: symbol.KindChannel, Type: chanIn("s"), ID: 12},
-	{Name: "pch", Kind: symbol.KindChannel, Type: chanIn("pK"), ID: 13},
+	{Name: "cold", Kind: symbol.KindChannel, Type: chanIn("pK"), ID: 13},
 }
 
 // chanIn returns an i8 channel in the unit name.
@@ -286,7 +286,7 @@ ch -> g(a=%s)`),
 		Entry("a write to a channel", "y i8 min := 3\nsch = y",
 			"3 min is 180 s, which overflows i8"),
 		Entry("a write to a channel of a value that is not known",
-			"y i8 K := 1\ny = 2\npch = y",
+			"y i8 K := 1\ny = 2\ncold = y",
 			"each value in K except 0 overflows i8 in pK"),
 	)
 
@@ -299,10 +299,9 @@ ch -> g(a=%s)`),
 		)
 	})
 
-	It("Should report a negated literal only as an error", func(bCtx SpecContext) {
+	It("Should leave a negated literal to the compiler", func(bCtx SpecContext) {
 		diags := analyze(bCtx, inFunc("x i8 s := -3min"))
-		Expect(diags).To(HaveLen(1), diags.String())
-		Expect(diags.Ok()).To(BeFalse())
+		Expect(diags).To(BeEmpty(), diags.String())
 	})
 
 	DescribeTable("each element of a series that fails",

@@ -841,15 +841,19 @@ func hasMultipleNamedOutputs(t basetypes.Type) bool {
 	return len(t.Outputs) > 1 || (len(t.Outputs) == 1 && !hasDefault)
 }
 
-// inDeclaredFunction reports whether scope is in the body of a func declaration. A flow
-// expression is also a function, but its variable reads become inputs.
+// inDeclaredFunction reports whether scope is in the body of a func declaration, or of
+// a function of a graph. A flow expression is also a function, but its variable reads
+// become inputs.
 func inDeclaredFunction(scope *symbol.Symbol) bool {
 	fn, err := scope.ClosestAncestorOfKind(symbol.KindFunction)
 	if err != nil {
 		return false
 	}
-	_, ok := fn.AST.(parser.IFunctionDeclarationContext)
-	return ok
+	switch fn.AST.(type) {
+	case parser.IFunctionDeclarationContext, parser.IBlockContext:
+		return true
+	}
+	return false
 }
 
 func analyzeNamedPrimary(

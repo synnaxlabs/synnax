@@ -87,24 +87,22 @@ func (w walker) walk(node antlr.Tree) {
 }
 
 // checkWrite warns when the value of write overflows its target in the unit of the
-// target, or when the value is not known and each value except 0 overflows.
+// target, or when the value is not known and each value except 0 overflows. It checks
+// each element of a series literal.
 func (w walker) checkWrite(write context.UnitWrite) {
 	source, target := write.Source.Unwrap(), write.Target.Unwrap()
-	// Analysis reports a literal that does not fit as an error.
-	if !isInteger(target) || write.Expr != nil && isSignedLiteral(write.Expr) {
+	if !isInteger(target) {
 		return
 	}
-	if write.Expr != nil {
-		if r := w.e.eval(write.Expr); r.failed {
-			return
-		} else if r.constant() && types.UnitsConvertible(r.typ.Unit, target.Unit) {
-			if r = in(write.AST, r, target); r.diag != nil {
-				w.diags.Add(*r.diag)
-			}
-			return
+	known := write.Expr != nil
+	if elems := elements(write.Expr); elems != nil {
+		for _, elem := range elems {
+			known = w.checkValue(elem, elem, target) && known
 		}
+	} else if known {
+		known = w.checkValue(write.AST, write.Expr, target)
 	}
-	if fits(convert(big.NewInt(1), source.Unit, target.Unit), target) {
+	if known || fits(convert(big.NewInt(1), source.Unit, target.Unit), target) {
 		return
 	}
 	w.diags.Add(codes.UnitPrecisionLoss.Atf(
@@ -112,6 +110,43 @@ func (w walker) checkWrite(write context.UnitWrite) {
 		"each value in %s except 0 overflows %s in %s",
 		source.Unit.Name, kindOf(target), target.Unit.Name,
 	))
+}
+
+// checkValue warns at node when expr has a known value that overflows target in the
+// unit
+// of target. It returns false when the value is not known.
+func (w walker) checkValue(
+	node antlr.ParserRuleContext,
+	expr parser.IExpressionContext,
+	target types.Type,
+) bool {
+	// A literal that does not fit is an error, from analysis or from the compiler.
+	if parser.IsLiteral(expr) && parser.GetLiteral(expr).SeriesLiteral() == nil {
+		return true
+	}
+	r := w.e.eval(expr)
+	if r.failed {
+		return true
+	}
+	if !r.constant() || !types.UnitsConvertible(r.typ.Unit, target.Unit) {
+		return false
+	}
+	if r = in(node, r, target); r.diag != nil {
+		w.diags.Add(*r.diag)
+	}
+	return true
+}
+
+// elements returns the elements of expr, which can be nil, when it is a series literal.
+func elements(expr parser.IExpressionContext) []parser.IExpressionContext {
+	if expr == nil || !parser.IsLiteral(expr) || parser.IsNegatedLiteral(expr) {
+		return nil
+	}
+	series := parser.GetLiteral(expr).SeriesLiteral()
+	if series == nil || series.ExpressionList() == nil {
+		return nil
+	}
+	return series.ExpressionList().AllExpression()
 }
 
 // result is a constant value, a failure, or neither when the expression is not a
@@ -540,8 +575,7 @@ func (e evaluator) variable(node parser.IPrimaryExpressionContext) result {
 
 // series evaluates a series literal whose elements are all constants. An element that
 // does not fit in the unit of the series keeps its own diagnostic, so the walker
-// reports
-// each of them.
+// reports each of them.
 func (e evaluator) series(node parser.ISeriesLiteralContext) result {
 	t, ok := e.typeMap[node]
 	if t = t.Unwrap(); !ok || !isInteger(t) || node.ExpressionList() == nil {
@@ -554,7 +588,7 @@ func (e evaluator) series(node parser.ISeriesLiteralContext) result {
 		r := e.eval(elem)
 		if r.scalar() && types.UnitsConvertible(r.typ.Unit, t.Unit) {
 			// Analysis reports a literal that does not fit as an error.
-			if r = in(elem, r, t); r.failed && !isSignedLiteral(elem) {
+			if r = in(elem, r, t); r.failed && !parser.IsLiteral(elem) {
 				e.results[elem] = r
 			}
 		}
@@ -575,11 +609,6 @@ func (e evaluator) series(node parser.ISeriesLiteralContext) result {
 		return result{}
 	}
 	return out
-}
-
-// isSignedLiteral reports whether expr is a literal, with or without a minus sign.
-func isSignedLiteral(expr parser.IExpressionContext) bool {
-	return parser.IsLiteral(expr) || parser.IsNegatedLiteral(expr)
 }
 
 // cast passes an inner constant through a cast only when the target type holds it
