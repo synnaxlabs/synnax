@@ -51,7 +51,11 @@ const reached = (e: Entry, stage: Stage): boolean =>
   STAGES.indexOf(e.stage) >= STAGES.indexOf(stage);
 
 const StageTag = ({ stage }: { stage: Stage }): ReactElement => (
-  <Tag.Tag icon={<Status.Indicator variant={STAGE_VARIANTS[stage]} />} size="small">
+  <Tag.Tag
+    icon={<Status.Indicator variant={STAGE_VARIANTS[stage]} />}
+    size="small"
+    className="portal-list__self-evident"
+  >
     {STAGE_LABELS[stage]}
   </Tag.Tag>
 );
@@ -125,7 +129,12 @@ const ReferralRow = ({
       <Text.Text level="p" color={9}>
         {clock.date(ref.createdAt)}
       </Text.Text>
-      <Flex.Box x justify="end" gap="tiny">
+      <Flex.Box
+        x
+        justify="end"
+        gap="tiny"
+        className="portal-list__actions portal-list__actions--icons"
+      >
         <Button.Copy
           variant="text"
           size="small"

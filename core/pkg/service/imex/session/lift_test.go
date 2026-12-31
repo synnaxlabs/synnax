@@ -270,6 +270,49 @@ var _ = Describe("Files of an older version", func() {
 		Expect(MustSucceed(plan(ctx, unit, session.UnitOptions{})).Lines).To(BeEmpty())
 	})
 
+	It("Should keep an edit in the Core of a file that leaves out a text style", func(
+		ctx SpecContext,
+	) {
+		p := c.createProject(ctx, "Stand 3")
+		const file = "lineplots/pressure.json"
+		unit := unitOf(p, map[string]string{
+			file: `{"version":11,"type":"lineplot","name":"Pressure"}`,
+		})
+		apply(ctx, unit)
+		var l lineplot.LinePlot
+		Expect(c.LinePlot.NewRetrieve().Entry(&l).Exec(ctx, c.db)).To(Succeed())
+		c.write(ctx, func(tx gorp.Tx) error {
+			_, err := c.LinePlot.NewWriter(tx).Apply(
+				ctx, l.Key, lineplot.NewSetTitleVisibleAction(
+					lineplot.SetTitleVisiblePayload{Visible: true},
+				),
+			)
+			return err
+		})
+		unit.Base, unit.BaseFiles = new(firstCommit), unit.Files
+		Expect(MustSucceed(plan(ctx, unit, session.UnitOptions{})).Lines).
+			To(ConsistOf(SatisfyAll(
+				HaveField("Path", file),
+				HaveField("Side", impact.UnitSideCore),
+				HaveField("Choice", HaveValue(Equal(impact.UnitChoiceKeep))),
+			)))
+	})
+
+	It("Should not take a text style that the subject cannot read for a change", func(
+		ctx SpecContext,
+	) {
+		p := c.createProject(ctx, "Stand 3")
+		unit := unitOf(p, map[string]string{
+			"logs/events.json": `{"version":6,"type":"log","name":"Events"}`,
+		})
+		apply(ctx, unit)
+		Expect(MustSucceed(plan(ctx, unit, session.UnitOptions{
+			Retrievable: func(id resource.ID) bool {
+				return id.Type != resource.TypeTextStyle
+			},
+		})).Lines).To(BeEmpty())
+	})
+
 	It("Should keep a link that the file leaves out", func(ctx SpecContext) {
 		p := c.createProject(ctx, "Stand 3")
 		red := c.createColor(ctx, "Alarm red", nil, nil)

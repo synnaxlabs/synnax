@@ -1446,7 +1446,7 @@
           }
         },
         "stream_rate": {
-          "description": "stream_rate is the rate at which samples are streamed to Synnax, in Hertz.",
+          "description": "stream_rate is the rate at which samples are streamed to Synnax, in Hertz. It must be at most the sample rate. When only one of the two rates is set, the default of the other one moves to fit it.",
           "type": "number",
           "default": 5,
           "minimum": 0,
@@ -5509,7 +5509,7 @@
           "maximum": 1000000000
         },
         "stream_rate": {
-          "description": "stream_rate is the rate at which samples are streamed to Synnax, in Hertz.",
+          "description": "stream_rate is the rate at which samples are streamed to Synnax, in Hertz. It must be at most the sample rate. When only one of the two rates is set, the default of the other one moves to fit it.",
           "type": "number",
           "default": 5,
           "minimum": 0,
@@ -6432,7 +6432,7 @@
           "maximum": 1000000000
         },
         "stream_rate": {
-          "description": "stream_rate is the rate at which samples are streamed to Synnax, in Hertz.",
+          "description": "stream_rate is the rate at which samples are streamed to Synnax, in Hertz. It must be at most the sample rate. When only one of the two rates is set, the default of the other one moves to fit it.",
           "type": "number",
           "default": 5,
           "minimum": 0,
@@ -7100,7 +7100,7 @@
           "maximum": 1000000000
         },
         "stream_rate": {
-          "description": "stream_rate is the rate at which samples are streamed to Synnax, in Hertz.",
+          "description": "stream_rate is the rate at which samples are streamed to Synnax, in Hertz. It must be at most the sample rate. When only one of the two rates is set, the default of the other one moves to fit it.",
           "type": "number",
           "default": 5,
           "minimum": 0,
@@ -10360,7 +10360,7 @@
           "maximum": 1000000000
         },
         "stream_rate": {
-          "description": "stream_rate is the rate at which samples are streamed to Synnax, in Hertz.",
+          "description": "stream_rate is the rate at which samples are streamed to Synnax, in Hertz. It must be at most the sample rate. When only one of the two rates is set, the default of the other one moves to fit it.",
           "type": "number",
           "default": 5,
           "minimum": 0,
@@ -11771,7 +11771,7 @@
           "maximum": 1000000000
         },
         "stream_rate": {
-          "description": "stream_rate is the rate at which samples are streamed to Synnax, in Hertz.",
+          "description": "stream_rate is the rate at which samples are streamed to Synnax, in Hertz. It must be at most the sample rate. When only one of the two rates is set, the default of the other one moves to fit it.",
           "type": "number",
           "default": 5,
           "minimum": 0,
@@ -11913,7 +11913,7 @@
           "maximum": 1000000000
         },
         "stream_rate": {
-          "description": "stream_rate is the rate at which samples are streamed to Synnax, in Hertz.",
+          "description": "stream_rate is the rate at which samples are streamed to Synnax, in Hertz. It must be at most the sample rate. When only one of the two rates is set, the default of the other one moves to fit it.",
           "type": "number",
           "default": 5,
           "minimum": 0,
@@ -12233,7 +12233,7 @@
           "description": "sampling is how the task samples each node."
         },
         "stream_rate": {
-          "description": "stream_rate is the rate at which samples are streamed to Synnax, in Hertz.",
+          "description": "stream_rate is the rate at which samples are streamed to Synnax, in Hertz. It must be at most the sample rate. When only one of the two rates is set, the default of the other one moves to fit it.",
           "type": "number",
           "default": 25,
           "minimum": 0,
