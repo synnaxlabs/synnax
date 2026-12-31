@@ -364,7 +364,7 @@ func (m *monitor) handleChange(
 			resource.TypeEtherCATMaster, resource.TypeEtherCATSlave,
 			resource.TypeHTTPServer, resource.TypeLabjackDevice,
 			resource.TypeModbusServer, resource.TypeNIChassis, resource.TypeNIDevice,
-			resource.TypeOPCUAServer, resource.TypeArcDirectory, resource.TypeSecret,
+			resource.TypeOPCUAServer, resource.TypeArcFolder, resource.TypeSecret,
 			resource.TypeCertificate, resource.TypeColor, resource.TypeICD,
 			resource.TypeCommit, resource.TypeCoreLink, resource.TypeSiftEnvironment,
 			resource.TypeGitRemote, resource.TypeRetentionRule,

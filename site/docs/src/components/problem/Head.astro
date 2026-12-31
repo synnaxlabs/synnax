@@ -110,5 +110,8 @@ const SEVERITIES = { error: "Error", warning: "Warning" };
         font-family: "Geist Mono", monospace;
         font-size: var(--pluto-small-size);
         font-weight: 500;
+
+        /* Geist Mono draws "..." as one glyph. */
+        font-feature-settings: "liga" 0;
     }
 </style>

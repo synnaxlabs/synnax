@@ -75,8 +75,6 @@ TYPE_NI_DEVICE: Literal["ni_device"] = "ni_device"
 
 TYPE_OPCUA_SERVER: Literal["opcua_server"] = "opcua_server"
 
-TYPE_ARC_DIRECTORY: Literal["arc_directory"] = "arc_directory"
-
 TYPE_SECRET: Literal["secret"] = "secret"
 
 TYPE_CERTIFICATE: Literal["certificate"] = "certificate"
@@ -119,9 +117,11 @@ TYPE_GIT_REMOTE: Literal["git_remote"] = "git_remote"
 
 TYPE_RETENTION_RULE: Literal["retention_rule"] = "retention_rule"
 
-TYPE_CORE_LINK: Literal["core_link"] = "core_link"
-
 TYPE_TEXT_STYLE: Literal["text_style"] = "text_style"
+
+TYPE_ARC_FOLDER: Literal["arc_folder"] = "arc_folder"
+
+TYPE_CORE_LINK: Literal["core_link"] = "core_link"
 
 TYPE_REPLICATION_RULE: Literal["replication_rule"] = "replication_rule"
 
@@ -162,7 +162,6 @@ Type = Literal[
     "ni_chassis",
     "ni_device",
     "opcua_server",
-    "arc_directory",
     "secret",
     "certificate",
     "color",
@@ -184,8 +183,9 @@ Type = Literal[
     "scale",
     "git_remote",
     "retention_rule",
-    "core_link",
     "text_style",
+    "arc_folder",
+    "core_link",
     "replication_rule",
     "replication_destination",
 ]

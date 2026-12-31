@@ -30,7 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	svcarc "github.com/synnaxlabs/synnax/pkg/service/arc"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	arcfolder "github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/runtime"
 	arcversions "github.com/synnaxlabs/synnax/pkg/service/arc/versions"
 	arcv4 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v4"
@@ -136,7 +136,7 @@ func folder(name string) groupv1.Group {
 }
 
 // storeArcs opens the Arc table of n once, as v0.62 did, and stores an Arc with each
-// text source and one with a graph function of each body, in its root directory. It
+// text source and one with a graph function of each body, in its root folder. It
 // returns the keys of the Arcs.
 func storeArcs(
 	ctx context.Context,
@@ -146,19 +146,19 @@ func storeArcs(
 	GinkgoHelper()
 	Expect(MustSucceed(svcarc.OpenTable(ctx, svcarc.TableConfig{DB: n.DB})).Close()).
 		To(Succeed())
-	isRoot := func(_ gorp.Context, d *directory.Directory) (bool, error) {
+	isRoot := func(_ gorp.Context, d *arcfolder.Folder) (bool, error) {
 		return d.Parent == nil, nil
 	}
-	var root directory.Directory
-	Expect(gorp.BindValue(gorp.NewRetrieve[directory.Key, *directory.Directory]().
+	var root arcfolder.Folder
+	Expect(gorp.BindValue(gorp.NewRetrieve[arcfolder.Key, *arcfolder.Folder]().
 		Where(gorp.Match(isRoot)), &root).
 		Exec(ctx, n.DB)).To(Succeed())
 	arcs := make([]svcarc.Arc, 0, len(texts)+len(bodies))
 	for _, raw := range texts {
 		arcs = append(arcs, svcarc.Arc{Variant: svcarc.AutomationArc{Base: svcarc.Base{
-			Key:       uuid.New(),
-			Name:      "text",
-			Directory: &root.Key,
+			Key:    uuid.New(),
+			Name:   "text",
+			Folder: &root.Key,
 			Source: svcarc.Source{Variant: svcarc.TextSource{
 				Text: text.Text{Doc: text.Create(raw)},
 			}},
@@ -166,9 +166,9 @@ func storeArcs(
 	}
 	for _, body := range bodies {
 		arcs = append(arcs, svcarc.Arc{Variant: svcarc.AutomationArc{Base: svcarc.Base{
-			Key:       uuid.New(),
-			Name:      "graph",
-			Directory: &root.Key,
+			Key:    uuid.New(),
+			Name:   "graph",
+			Folder: &root.Key,
 			Source: svcarc.Source{Variant: svcarc.GraphSource{Graph: graph.Graph{
 				Functions: ir.Functions{{Key: "f", Body: ir.Body{Raw: body}}},
 			}}},
@@ -220,7 +220,7 @@ func storeNamedArcV062(
 }
 
 // storeModule opens the Arc table of n once, as v0.62 did, and stores a module with
-// the text raw in its root directory. It returns the key of the module.
+// the text raw in its root folder. It returns the key of the module.
 func storeModule(ctx context.Context, n testutil.Node, raw string) svcarc.Key {
 	GinkgoHelper()
 	keys := storeArcs(ctx, n, []string{raw}, nil)

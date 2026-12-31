@@ -79,8 +79,8 @@ describe("ConnectFooter", () => {
     await renderModalOpener(useOpen, [
       { variant: "error", message: "Cannot reach `opc.tcp://host:4840`." },
     ]);
-    const code = await screen.findByText("opc.tcp://host:4840");
-    expect(code.tagName).toBe("CODE");
+    const code = await screen.findByRole("code");
+    expect(code.textContent).toBe("opc.tcp://host:4840");
   });
 
   it("should start the blocked reason and its description on the content edge of the body", async () => {

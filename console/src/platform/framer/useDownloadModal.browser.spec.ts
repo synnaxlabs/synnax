@@ -395,7 +395,7 @@ describe("useDownloadModal", () => {
         createTestRange(client, { timeRange: between(3, 6) }),
       ]);
       await open({ channels: [ch.key], ranges: ranges.map(({ key }) => key) });
-      expect(await screen.findByText("5s")).toBeTruthy();
+      expect(await screen.findByRole("heading", { name: "5s" })).toBeTruthy();
       expect(await screen.findByText("80 B of saved data")).toBeTruthy();
       expect(listedTimes()).toHaveLength(2);
       expect(await downloadSamples()).toEqual([1, 2, 3, 4, 5]);
@@ -558,7 +558,7 @@ describe("useDownloadModal", () => {
         new Error("the records are gone"),
       );
       await open({ channels: [ch.key], timeRanges: [between(3, 6)] });
-      expect(await screen.findByText("the records are gone")).toBeTruthy();
+      expect(await screen.findByText("The records are gone")).toBeTruthy();
       expect(isEnabled()).toBe(true);
       fails = false;
       fireEvent.click(findButton("Try again"));

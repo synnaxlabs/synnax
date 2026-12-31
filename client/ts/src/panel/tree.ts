@@ -66,11 +66,14 @@ export const findTab = (node: Node | undefined, key?: string): Tab | undefined =
  * findTabByResource returns the tab whose resource variant displays the given
  * resource ID, or null when no tab backs that resource. A resource may back at
  * most one tab per panel, so openers use this to select the existing tab
- * instead of inserting a duplicate.
+ * instead of inserting a duplicate. Two Cores can hold the same resource ID, so
+ * core names the cluster of the Core that has the resource, and is absent for the
+ * Core that stores the panel.
  */
 export const findTabByResource = (
   node: Node | undefined,
   id: resource.ID,
+  core?: string,
 ): Tab | undefined => {
   if (node == null) return undefined;
   if (node.variant === "leaf")
@@ -78,9 +81,12 @@ export const findTabByResource = (
       (t) =>
         t.variant === "resource" &&
         t.resource.type === id.type &&
-        t.resource.key === id.key,
+        t.resource.key === id.key &&
+        t.core === core,
     );
-  return findTabByResource(node.first, id) ?? findTabByResource(node.last, id);
+  return (
+    findTabByResource(node.first, id, core) ?? findTabByResource(node.last, id, core)
+  );
 };
 
 /**

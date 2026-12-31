@@ -246,7 +246,7 @@ func (s *Service) roleOf(
 		resource.TypeEtherCATMaster, resource.TypeEtherCATSlave,
 		resource.TypeHTTPServer, resource.TypeLabjackDevice, resource.TypeModbusServer,
 		resource.TypeNIChassis, resource.TypeNIDevice, resource.TypeOPCUAServer,
-		resource.TypeArcDirectory, resource.TypeSecret, resource.TypeCertificate,
+		resource.TypeArcFolder, resource.TypeSecret, resource.TypeCertificate,
 		resource.TypeCommit, resource.TypeCoreLink, resource.TypeSiftEnvironment,
 		resource.TypeGitRemote, resource.TypeRetentionRule,
 		resource.TypeReplicationRule, resource.TypeReplicationDestination,
@@ -267,7 +267,7 @@ func (s *Service) roleOf(
 	default:
 		return uuid.Nil(), errors.Wrapf(
 			validate.ErrValidation,
-			"%s cannot hold a role",
+			"subject %s cannot hold a role",
 			subject,
 		)
 	}

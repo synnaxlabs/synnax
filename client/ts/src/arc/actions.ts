@@ -20,7 +20,7 @@ import {
   reconnectEdge,
   removeEdge,
   removeNode,
-  setDirectory,
+  setFolder,
   setNode,
   setNodeInputs,
   setNodePosition,
@@ -44,7 +44,7 @@ const sameEndpoints = (a: ir.Edge, source: ir.Handle, target: ir.Handle): boolea
 
 const wrongMode = (state: Draft<Arc>, edit: string): Error =>
   new Error(
-    `${state.name} is a ${state.source.mode} Arc and cannot take a ${edit} edit`,
+    `"${state.name}" is a ${state.source.mode} Arc and cannot take a ${edit} edit`,
   );
 
 // graphSourceOf returns the source of a graph-mode Arc, throwing for a text-mode one.
@@ -208,11 +208,11 @@ const handlers: Handlers = {
     text.doc.deletes = text.doc.deletes.filter((d) => !forget.has(idToString(d.id)));
     return { inverse: [], targets: [] };
   },
-  setDirectory: (state, payload) => {
-    const oldDirectory = state.directory;
-    state.directory = payload.directory;
+  setFolder: (state, payload) => {
+    const oldFolder = state.folder;
+    state.folder = payload.folder;
     return {
-      inverse: oldDirectory == null ? [] : [setDirectory({ directory: oldDirectory })],
+      inverse: oldFolder == null ? [] : [setFolder({ folder: oldFolder })],
       targets: [state.key],
     };
   },

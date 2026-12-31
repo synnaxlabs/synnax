@@ -63,38 +63,38 @@ Source union on mode Mode {
 }
 
 Base struct {
-    key       Key = create {
+    key     Key = create {
         @doc value "is the unique identifier for this module."
         @key
     }
-    name      string        {
+    name    string        {
         @doc value         "is a human-readable name for the module."
         @filter
         @index sorted
         @search
         @validate required
     }
-    source    Source = text {
+    source  Source = text {
         @doc value "is the Arc's source code, written as text or drawn as a graph."
     }
-    directory uuid?         {
-        @doc value "is the key of the directory that holds the Arc."
+    folder  uuid?         {
+        @doc value "is the key of the folder that holds the Arc."
     }
-    reads     channel.Key[] = [] {
+    reads   channel.Key[] = [] {
         @doc value """
             are the channels that the Arc reads, as the last compile of its source that
             succeeded found them. A graph holds only the channels its functions read,
             since each node config holds its own.
         """
     }
-    writes    channel.Key[] = [] {
+    writes  channel.Key[] = [] {
         @doc value """
             are the channels that the Arc writes, as the last compile of its source that
             succeeded found them. A graph holds only the channels its functions write,
             since each node config holds its own.
         """
     }
-    project   project.Key?  {
+    project project.Key?  {
         @cpp omit
         @doc value     """
             is the project that holds the Arc. Absent when the Arc is global.
@@ -245,12 +245,12 @@ Arc union on type Type extends Base {
         """
     }
 
-    action SetDirectory {
-        directory uuid
+    action SetFolder {
+        folder uuid
 
         @doc value """
-            moves the Arc into the directory with the given key. The root Arcs directory
-            holds the Arcs at the top level.
+            moves the Arc into the folder with the given key. The root Arcs folder holds
+            the Arcs at the top level.
         """
     }
 
@@ -331,10 +331,10 @@ Type enum {
 Where filter Arc {
     key
     name
-    directories uuid[]        {
-        @doc value "matches the Arcs in any of the given directories."
+    folders  uuid[]        {
+        @doc value "matches the Arcs in any of the given folders."
     }
-    projects    project.Key[] {
+    projects project.Key[] {
         @cpp omit
         @doc value "matches the Arcs in any of the given projects."
         @pb omit

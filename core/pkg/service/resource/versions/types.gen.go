@@ -71,7 +71,6 @@ const (
 	TypeNIChassis      Type = v0.TypeNIChassis
 	TypeNIDevice       Type = v0.TypeNIDevice
 	TypeOPCUAServer    Type = v0.TypeOPCUAServer
-	TypeArcDirectory   Type = v0.TypeArcDirectory
 	// TypeSecret identifies a secret.
 	TypeSecret Type = v0.TypeSecret
 	// TypeCertificate identifies a certificate.
@@ -114,10 +113,12 @@ const (
 	TypeGitRemote Type = v0.TypeGitRemote
 	// TypeRetentionRule identifies a retention rule.
 	TypeRetentionRule Type = v0.TypeRetentionRule
-	// TypeCoreLink identifies a link to another Core.
-	TypeCoreLink Type = v0.TypeCoreLink
 	// TypeTextStyle identifies a text style.
 	TypeTextStyle Type = v0.TypeTextStyle
+	// TypeArcFolder identifies a folder of Arcs.
+	TypeArcFolder Type = v0.TypeArcFolder
+	// TypeCoreLink identifies a link to another Core.
+	TypeCoreLink Type = v0.TypeCoreLink
 	// TypeReplicationRule identifies a replication rule.
 	TypeReplicationRule Type = v0.TypeReplicationRule
 	// TypeReplicationDestination identifies what holds for all copies on a linked Core.

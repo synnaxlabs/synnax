@@ -116,7 +116,7 @@ describe("Status", () => {
       expect(code.getBoundingClientRect().left).toBeGreaterThan(
         description.getBoundingClientRect().left,
       );
-      expect(computed(code, "font-family")).toBe(
+      expect(computed(code.firstElementChild!, "font-family")).toBe(
         resolve("var(--pluto-code-font-family)", "font-family"),
       );
     });

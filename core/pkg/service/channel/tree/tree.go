@@ -311,7 +311,7 @@ func (s *Service) channelFolders(
 		if f.Scope != resource.TypeChannel {
 			return nil, nil, errors.Wrapf(
 				validate.ErrValidation,
-				"%s is not a channel folder",
+				"group %s is not a channel folder",
 				f.ResourceID(),
 			)
 		}

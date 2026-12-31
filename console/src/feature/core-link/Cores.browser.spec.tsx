@@ -41,6 +41,7 @@ import { createIdleLink, deleteMade } from "@/platform/core-link/testutil";
 import { Modals } from "@/platform/modals";
 import { findButton } from "@/platform/modals/testutil";
 import { Tree } from "@/platform/tree";
+import { Version } from "@/platform/version";
 import {
   awaitTextEditing,
   CaptureStatuses,
@@ -134,12 +135,13 @@ describe("CoreLink.Cores", () => {
     // It sorts before this Core by name.
     const { name } = await createLink(uniqueName("A Core"));
     const { version } = await renderCores();
+    assert(version != null, "the Core gave no version");
     await findLine(name);
     const [first] = screen.getAllByRole("option");
     expect(first).toBe(await findLine("Engine"));
     within(first).getByText("This Core");
     within(first).getByText("Connected");
-    within(first).getByText(`v${version}`);
+    within(first).getByText(Version.format(version));
   });
 
   it("should say since when a link is not connected", async () => {

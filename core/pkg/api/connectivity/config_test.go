@@ -30,6 +30,7 @@ var _ = Describe("ServiceConfig", func() {
 			Core:       &core.Service{},
 			License:    &license.Service{},
 			Replayable: func() []bind.Route { return nil },
+			Large:      func() []bind.LargeRoute { return nil },
 		}
 	}
 
@@ -75,6 +76,11 @@ var _ = Describe("ServiceConfig", func() {
 				func(c *apiconnectivity.ServiceConfig) { c.Replayable = nil },
 				"replayable: must be non-nil",
 			),
+			Entry(
+				"large",
+				func(c *apiconnectivity.ServiceConfig) { c.Large = nil },
+				"large: must be non-nil",
+			),
 		)
 	})
 
@@ -87,6 +93,7 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.Identity).To(Equal(cfg.Identity))
 			Expect(merged.License).To(BeIdenticalTo(cfg.License))
 			Expect(merged.Replayable).ToNot(BeNil())
+			Expect(merged.Large).ToNot(BeNil())
 		})
 
 		It("Should take the other config's instrumentation when set", func() {

@@ -59,3 +59,21 @@ describe("replication.reduceAll", () => {
     expect(replication.createOf(create)).toEqual(rule);
   });
 });
+
+describe("replication.encode", () => {
+  it("should send an edit that gives the same rule when the Core applies it", () => {
+    const prev = createRule();
+    const samples = { type: "reduced", every: 10, aggregation: "average" } as const;
+    const action = replication.encode(
+      prev,
+      replication.set({ path: ["samples"], value: samples }),
+    );
+    expect(action).toMatchObject({ set: { path: ["samples"], value: samples } });
+    expect(replication.reduceAll(prev, [action]).next.samples).toEqual(samples);
+  });
+
+  it("should leave the rule that a create carries as it is", () => {
+    const create = replication.create({ rule: createRule() });
+    expect(replication.encode(createRule(), create)).toBe(create);
+  });
+});

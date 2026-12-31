@@ -135,8 +135,6 @@ func TypeToPB(v resource.Type) (Type, error) {
 		return Type_TYPE_NI_DEVICE, nil
 	case resource.TypeOPCUAServer:
 		return Type_TYPE_OPCUA_SERVER, nil
-	case resource.TypeArcDirectory:
-		return Type_TYPE_ARC_DIRECTORY, nil
 	case resource.TypeSecret:
 		return Type_TYPE_SECRET, nil
 	case resource.TypeCertificate:
@@ -179,10 +177,12 @@ func TypeToPB(v resource.Type) (Type, error) {
 		return Type_TYPE_GIT_REMOTE, nil
 	case resource.TypeRetentionRule:
 		return Type_TYPE_RETENTION_RULE, nil
-	case resource.TypeCoreLink:
-		return Type_TYPE_CORE_LINK, nil
 	case resource.TypeTextStyle:
 		return Type_TYPE_TEXT_STYLE, nil
+	case resource.TypeArcFolder:
+		return Type_TYPE_ARC_FOLDER, nil
+	case resource.TypeCoreLink:
+		return Type_TYPE_CORE_LINK, nil
 	case resource.TypeReplicationRule:
 		return Type_TYPE_REPLICATION_RULE, nil
 	case resource.TypeReplicationDestination:
@@ -257,8 +257,6 @@ func TypeFromPB(v Type) (resource.Type, error) {
 		return resource.TypeNIDevice, nil
 	case Type_TYPE_OPCUA_SERVER:
 		return resource.TypeOPCUAServer, nil
-	case Type_TYPE_ARC_DIRECTORY:
-		return resource.TypeArcDirectory, nil
 	case Type_TYPE_SECRET:
 		return resource.TypeSecret, nil
 	case Type_TYPE_CERTIFICATE:
@@ -301,10 +299,12 @@ func TypeFromPB(v Type) (resource.Type, error) {
 		return resource.TypeGitRemote, nil
 	case Type_TYPE_RETENTION_RULE:
 		return resource.TypeRetentionRule, nil
-	case Type_TYPE_CORE_LINK:
-		return resource.TypeCoreLink, nil
 	case Type_TYPE_TEXT_STYLE:
 		return resource.TypeTextStyle, nil
+	case Type_TYPE_ARC_FOLDER:
+		return resource.TypeArcFolder, nil
+	case Type_TYPE_CORE_LINK:
+		return resource.TypeCoreLink, nil
 	case Type_TYPE_REPLICATION_RULE:
 		return resource.TypeReplicationRule, nil
 	case Type_TYPE_REPLICATION_DESTINATION:

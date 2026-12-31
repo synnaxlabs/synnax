@@ -351,7 +351,9 @@ func writeBinary(
 	want := Statement{File: file.Name(), Version: file.Version}
 	copy(want.SHA512[:], hash.Sum(nil))
 	if err := verify(cfg, signed, want); err != nil {
-		return errors.Combine(errors.Wrapf(err, "%s", want.File), os.Remove(dst))
+		return errors.Combine(
+			errors.Wrapf(err, "failed to verify %s", want.File), os.Remove(dst),
+		)
 	}
 	return nil
 }
@@ -402,7 +404,10 @@ func readStatements(src io.Reader, name string) ([]byte, error) {
 	}
 	if len(b) > maxStatementsSize {
 		return nil, errors.Wrapf(
-			ErrSignature, "%s is larger than %d bytes", name, maxStatementsSize,
+			ErrSignature,
+			"the file %s is larger than %d bytes",
+			name,
+			maxStatementsSize,
 		)
 	}
 	return b, nil
@@ -464,7 +469,7 @@ func fetchStatements(
 	if errors.Is(err, ErrNotFound) {
 		return nil, errors.Wrapf(
 			ErrSignature,
-			"%s has no %s signature; install it by hand with --file",
+			"the file %s has no %s signature; install it by hand with --file",
 			url,
 			kind,
 		)
@@ -503,7 +508,7 @@ func body(res *http.Response, url string) (io.ReadCloser, error) {
 	case http.StatusOK:
 		return res.Body, nil
 	case http.StatusNotFound:
-		err = errors.Wrapf(ErrNotFound, "%s", url)
+		err = errors.Wrapf(ErrNotFound, "failed to download %s", url)
 	default:
 		err = errors.Newf("failed to download %s: %s", url, res.Status)
 	}

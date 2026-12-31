@@ -43,7 +43,6 @@ export const TYPES = [
   "ni_chassis",
   "ni_device",
   "opcua_server",
-  "arc_directory",
   "secret",
   "certificate",
   "color",
@@ -65,8 +64,9 @@ export const TYPES = [
   "scale",
   "git_remote",
   "retention_rule",
-  "core_link",
   "text_style",
+  "arc_folder",
+  "core_link",
   "replication_rule",
   "replication_destination",
 ] as const;
