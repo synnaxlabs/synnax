@@ -7,7 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { table } from "@synnaxlabs/client";
+import {
+  type project,
+  query,
+  type Synnax as Client,
+  type table,
+} from "@synnaxlabs/client";
 import { clipboard } from "@synnaxlabs/lyra/clipboard";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Status } from "@synnaxlabs/lyra/status";
@@ -15,8 +20,12 @@ import { isInputOrContentEditable } from "@synnaxlabs/lyra/util";
 import { csv, runtime, type xy } from "@synnaxlabs/x";
 import type { ClipboardEvent, ClipboardEventHandler, RefObject } from "react";
 
+import { Clipboard } from "@/clipboard";
+import { Synnax } from "@/synnax";
 import { Borders } from "@/table/borders";
 import { Cell } from "@/table/cells";
+import { useSingleDispatch } from "@/table/dispatch";
+import { lookOf } from "@/table/format";
 import { growTo } from "@/table/insert";
 import { findCellPosition, layoutOf } from "@/table/layout";
 import { Merge } from "@/table/merge";
@@ -24,11 +33,9 @@ import { Paste } from "@/table/paste";
 import { type Copy, place } from "@/table/place";
 import { useRead } from "@/table/queries";
 import { Scope } from "@/table/scope";
+import { Text } from "@/text";
 
-// The "web " prefix is required: Chrome silently drops custom MIME types from
-// the clipboard without it.
-const MIME_PREFIX = "web application/synnax-";
-const MIME = `${MIME_PREFIX}table+json`;
+const MIME = `${Clipboard.MIME_PREFIX}table+json`;
 const VERSION = 3;
 const TEXT = "text/plain";
 
@@ -37,7 +44,18 @@ interface CellPayload extends Omit<table.Cell, "key">, Paste.BlockCell {}
 interface Payload {
   version: number;
   cells: CellPayload[];
+  /** What a paste draws for a text style that it cannot use. */
+  looks: Text.Looks;
 }
+
+// fit returns the cells as a table of the project can hold them: a text style that it
+// cannot use becomes its size and weight.
+const fit = (
+  client: Client,
+  { cells, looks }: Payload,
+  project?: project.Key,
+): CellPayload[] =>
+  query.mapNamed(cells, (ref) => Text.pasteRef(client, ref, project, looks) ?? ref);
 
 export interface UseClipboardParams extends Paste.UseTextParams {
   selected: string[];
@@ -101,7 +119,8 @@ const useClipboardBase = ({
   onCut,
   container,
 }: UseClipboardParams): UseClipboardReturn => {
-  const dispatch = Merge.useDispatch({ key });
+  const client = Synnax.use();
+  const dispatch = useSingleDispatch({ key });
   const selectedRef = useSyncedRef(selected);
   const getTable = useRead({ key });
   const pasteText = Paste.useText({ key, confirmLosses, chooseList, onPaste });
@@ -127,7 +146,7 @@ const useClipboardBase = ({
     const marked = window.getSelection()?.toString();
     if (marked != null && marked.length > 0) return [];
     const t = getTable();
-    if (t == null) return [];
+    if (client == null || t == null) return [];
     const rows = layoutOf(t);
     const shown = Borders.shown(t.rows);
     const held = Merge.heldIn(Merge.mergesOf(t), selectedRef.current);
@@ -136,11 +155,18 @@ const useClipboardBase = ({
     for (const cellKey of selectedRef.current) {
       const p = findCellPosition(rows, cellKey);
       if (p == null) continue;
-      const { config, fillColor, align } = t.rows[p.y].cells[p.x];
+      const cell = t.rows[p.y].cells[p.x];
       const borders = shown.get(cellKey) ?? {};
       const merge = held.get(cellKey)?.mark;
       keys.push(cellKey);
-      copied.push({ row: p.y, col: p.x, config, fillColor, align, borders, merge });
+      copied.push({
+        row: p.y,
+        col: p.x,
+        config: cell.config,
+        ...lookOf(cell),
+        borders,
+        merge,
+      });
     }
     if (copied.length === 0) return [];
     const minRow = Math.min(...copied.map(({ row }) => row));
@@ -150,7 +176,8 @@ const useClipboardBase = ({
       row: c.row - minRow,
       col: c.col - minCol,
     }));
-    const payload: Payload = { version: VERSION, cells };
+    const looks = Text.looksIn(client, cells);
+    const payload: Payload = { version: VERSION, cells, looks };
     const json = JSON.stringify(payload);
     const texts = cells.map(
       ({ config }, i) => Cell.textOf(config) ?? (textOf == null ? "" : textOf(keys[i])),
@@ -186,7 +213,8 @@ const useClipboardBase = ({
     const raw = e.clipboardData.getData(MIME);
     if (raw === "") {
       // The text of a copied schematic only describes it.
-      if (e.clipboardData.types.some((type) => type.startsWith(MIME_PREFIX))) return;
+      if (e.clipboardData.types.some((type) => type.startsWith(Clipboard.MIME_PREFIX)))
+        return;
       const text = e.clipboardData.getData(TEXT);
       if (text === "") return;
       e.preventDefault();
@@ -201,8 +229,9 @@ const useClipboardBase = ({
     }
     if (payload.version !== VERSION || payload.cells.length === 0) return;
     const t = getTable();
-    if (t == null) return;
-    const at = Paste.targetsOf(t, payload.cells, selectedRef.current);
+    if (client == null || t == null) return;
+    const cells = fit(client, payload, t.project);
+    const at = Paste.targetsOf(t, cells, selectedRef.current);
     if (at.length === 0) return;
     e.preventDefault();
 
@@ -214,11 +243,11 @@ const useClipboardBase = ({
     const targets = at.map(({ x, y }) => grown.rows[y].cells[x]);
     const marks = Merge.remark(
       at.map(({ cell: { merge: mark }, copy }) => ({ mark, copy })),
-      (mark) => payload.cells.filter(({ merge }) => merge === mark).length,
+      (mark) => cells.filter(({ merge }) => merge === mark).length,
     );
     const merges = Merge.mergesOf(grown);
     const copies = at.flatMap(({ x, y, cell }, i): Copy[] => {
-      const { config, fillColor, align, borders } = cell;
+      const { config, borders } = cell;
       const { minWidth = 0 } = Cell.REGISTRY[config.variant];
       const linesAt = (place: xy.XY): table.Borders => ({
         ...outerLinesOf(grown, place),
@@ -228,14 +257,13 @@ const useClipboardBase = ({
         x,
         y,
         config,
-        fillColor,
-        align,
+        ...lookOf(cell),
         borders: linesAt({ x, y }),
         merge: marks[i],
         width: config.variant === targets[i].config.variant ? 0 : minWidth,
       };
       const merged = merges.get(targets[i].key);
-      if (payload.cells.length > 1 || merged == null) return [copy];
+      if (cells.length > 1 || merged == null) return [copy];
       // One cell fills a merged cell, and its lines go round all of it.
       const [, ...covered] = Merge.placesIn(grown, merged);
       return [

@@ -13,7 +13,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Channel } from "@synnaxlabs/pluto";
-import { DataType, unit } from "@synnaxlabs/x";
+import { unit } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
 import type { PartProps } from "@/feature/channel/overview/Header";
@@ -67,20 +67,20 @@ const propose = (ch: channel.Channel, next: string): Proposal => {
 const spell = ({ symbol, name }: unit.Unit): string =>
   name.toLowerCase() === symbol.toLowerCase() ? "" : `${symbol}: ${name}. `;
 
-/** @returns whether a channel of the data type holds numbers, which can have a unit. */
-const holdsNumbers = (dataType: DataType): boolean =>
-  dataType.isNumeric &&
-  !dataType.equals(DataType.TIMESTAMP) &&
-  !dataType.equals(DataType.BOOLEAN);
-
 /** The unit of the numbers in the channel, which a person sets or corrects. */
 export const Unit = ({ ch, canEdit }: PartProps): ReactElement | null => {
   const [draft, setDraft] = useState<string | null>(null);
-  // A failed change keeps the text, so the user can try again.
-  const { update, variant } = Channel.useEdit({ afterSuccess: () => setDraft(null) });
-  if (!holdsNumbers(ch.dataType) || (!canEdit && ch.unit === "")) return null;
+  // A failed change keeps the text, so the user can try again. Text typed while the
+  // last change saves stays too.
+  const { update, variant } = Channel.useEdit({
+    afterSuccess: ({ data }) => {
+      const saved = data.unit ?? data.unitLabels?.[0]?.unit;
+      setDraft((prev) => (prev === saved ? null : prev));
+    },
+  });
+  if (!unit.measures(ch.dataType) || (!canEdit && ch.unit === "")) return null;
   const handleChange = (text: string): void => {
-    const typed = unit.find(text)?.symbol ?? text.trim();
+    const typed = unit.normalize(text);
     setDraft(typed === ch.unit ? null : typed);
   };
   // The cached channel takes the unit before the Core answers.

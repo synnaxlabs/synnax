@@ -96,6 +96,8 @@ class Where(BaseModel):
         devices: Matches the channels that tasks read or write on any of the given
             devices. Tasks the caller cannot retrieve count. A device the caller cannot
             retrieve matches no channel.
+        global_: Matches the channels in no project, or the channels in a project when
+            false.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -117,6 +119,7 @@ class Where(BaseModel):
     used: filter.Bool | None = None
     projects: list[project_.Key] | None = None
     devices: list[resource.ID] | None = None
+    global_: bool | None = Field(default=None, alias="global")
 
     @field_validator("groups", "within", "projects", "devices", mode="before")
     @classmethod
@@ -146,6 +149,7 @@ WhereInput = TypedDict(
         "used": filter.BoolInput,
         "projects": project_.Key | list[project_.Key],
         "devices": resource.ID | list[resource.ID],
+        "global": bool,
     },
     total=False,
 )
@@ -161,6 +165,28 @@ class Order(BaseModel):
 
     field: OrderField
     descending: bool = False
+
+
+class UnitSelection(BaseModel):
+    """Names the unit that a reader gets each channel in. A channel that it does not
+    name comes in the unit that the channel has when the reader opens.
+
+    Attributes:
+        stored: Is true to get each sample in the unit that it was recorded in.
+        texts: Are the units of channels as text, such as psi.
+        keys: Are the units of channels as keys of the units of each channel. A reader
+            that opens again names the keys that it got, so a new unit or a new label of
+            a channel does not change its numbers.
+    """
+
+    stored: bool = False
+    texts: dict[Annotated[Key, Field(ge=0, le=4294967295)], str] = Field(
+        default_factory=dict
+    )
+    keys: dict[
+        Annotated[Key, Field(ge=0, le=4294967295)],
+        Annotated[UnitKey, Field(ge=0, le=65535)],
+    ] = Field(default_factory=dict)
 
 
 class Cursor(BaseModel):

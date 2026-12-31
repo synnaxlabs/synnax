@@ -93,6 +93,8 @@ const TreeItem = Tree.createItem({
   haulItems: Device.haulItems,
   linkable: true,
   children: Device.listChannels,
+  canDrop: Device.canDropChannels,
+  useDrop: Device.useDropChannels,
   Content,
   ContextMenu: TreeContextMenu,
 });

@@ -70,7 +70,7 @@ const Form: FC = () => (
         <PForm.Field
           path={path.config.labels}
           label="Labels"
-          helpText="A range with one of these labels becomes a Sift run."
+          helpText="A range with one of these labels becomes a Sift run"
         >
           {({ value, onChange, preview }) => (
             <Label.SelectMultiple

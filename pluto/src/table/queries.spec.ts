@@ -227,7 +227,7 @@ describe("table queries", () => {
         expect(cell.variant).toEqual("text");
         if (cell.variant !== "text") continue;
         expect(cell.value).toEqual("");
-        expect(cell.level).toEqual("h5");
+        expect(cell.textStyle).toEqual(Table.Cell.defaultConfig("text").textStyle);
       }
     });
 

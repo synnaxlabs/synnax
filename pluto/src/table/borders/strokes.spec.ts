@@ -163,6 +163,17 @@ describe("Borders", () => {
   });
 
   describe("outline", () => {
+    it("should keep a lane for each edge when no cell is selected", () => {
+      const { x, y } = Borders.outline(createRows(), []);
+      const empty = [
+        [null, null],
+        [null, null],
+        [null, null],
+      ];
+      expect(x.map(isGrid)).toEqual(empty);
+      expect(y.map(isGrid)).toEqual(empty);
+    });
+
     it("should draw one line round neighbors", () => {
       const { x, y } = Borders.outline(createRows(), ["a1", "b1"]);
       expect(x.map(isGrid)).toEqual([

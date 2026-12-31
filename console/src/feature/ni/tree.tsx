@@ -233,6 +233,8 @@ const TreeItem = Tree.createItem({
   typeName: "NI device",
   haulItems: PlatformDevice.haulItems,
   children: PlatformDevice.listChannels,
+  canDrop: PlatformDevice.canDropChannels,
+  useDrop: PlatformDevice.useDropChannels,
   Content,
   ContextMenu: TreeContextMenu,
 });

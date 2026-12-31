@@ -74,17 +74,62 @@ const renderStatus = (entry: unknown): ReactElement | undefined => {
 
 const BASE_QUERY = { includeStatus: true } as const;
 
-const TYPE = "ethercat_slave";
+export interface SelectListProps extends Device.SelectListProps {
+  /** Keeps the slaves of one master. Defaults to the slaves of every master. */
+  master?: ethercat.master.Key;
+}
 
-// A task runs on one bus, so the list keeps the slaves of the master of the first
-// channel's slave.
-const SelectList = ({
+/** Selects an EtherCAT slave. */
+export const SelectList = ({
   value,
   onChange,
   resourceName = "EtherCAT slave",
   triggerProps,
+  master,
+  ...rest
+}: SelectListProps): ReactElement => {
+  const { data, getItem, subscribe, status, more, search } = Flux.useList<
+    ethercat.slave.RetrieveRequest,
+    ethercat.slave.Slave,
+    ethercat.slave.RetrieveSingleParams
+  >((client) => client.ethercat.slaves, {
+    name: "EtherCAT slaves",
+    query:
+      master == null
+        ? BASE_QUERY
+        : { ...BASE_QUERY, where: { master: { eq: master } } },
+    itemQuery: (key: ethercat.slave.Key) => ({ ...BASE_QUERY, key }),
+  });
+  return (
+    <Select.Single<ethercat.slave.Key, ethercat.slave.Slave | undefined>
+      {...rest}
+      resourceName={resourceName}
+      value={value}
+      onChange={onChange}
+      data={data}
+      getItem={getItem}
+      subscribe={subscribe}
+      onFetchMore={more}
+      onSearch={search}
+      status={status}
+      itemHeight={ITEM_HEIGHT}
+      dialogProps={DIALOG_PROPS}
+      triggerProps={{ renderEndContent: renderStatus, ...triggerProps }}
+    >
+      {({ key, ...p }) => <ListItem key={key} {...p} />}
+    </Select.Single>
+  );
+};
+
+const TYPE = "ethercat_slave";
+
+// A task runs on one bus, so the list keeps the slaves of the master of the first
+// channel's slave, and a drop takes only those slaves.
+const TaskSelectList = ({
+  triggerProps,
   ...rest
 }: Device.SelectListProps): ReactElement => {
+  const { value, onChange } = rest;
   const channels = Form.useFieldValue(root.config.channels, { optional: true }) ?? [];
   const first = channels.find(({ device }) => !primitive.isZero(device))?.device;
   const { data: firstSlave } = useRetrieve(first == null ? null : { key: first });
@@ -114,36 +159,12 @@ const SelectList = ({
     return dropped;
   };
   const busProps = master == null ? {} : { canDropItem, onDrop: handleDrop };
-  const { data, getItem, subscribe, status, more, search } = Flux.useList<
-    ethercat.slave.RetrieveRequest,
-    ethercat.slave.Slave,
-    ethercat.slave.RetrieveSingleParams
-  >((client) => client.ethercat.slaves, {
-    name: "EtherCAT slaves",
-    query:
-      master == null
-        ? BASE_QUERY
-        : { ...BASE_QUERY, where: { master: { eq: master } } },
-    itemQuery: (key: ethercat.slave.Key) => ({ ...BASE_QUERY, key }),
-  });
   return (
-    <Select.Single<ethercat.slave.Key, ethercat.slave.Slave | undefined>
+    <SelectList
       {...rest}
-      resourceName={resourceName}
-      value={value}
-      onChange={onChange}
-      data={data}
-      getItem={getItem}
-      subscribe={subscribe}
-      onFetchMore={more}
-      onSearch={search}
-      status={status}
-      itemHeight={ITEM_HEIGHT}
-      dialogProps={DIALOG_PROPS}
-      triggerProps={{ renderEndContent: renderStatus, ...busProps, ...triggerProps }}
-    >
-      {({ key, ...p }) => <ListItem key={key} {...p} />}
-    </Select.Single>
+      master={master}
+      triggerProps={{ ...busProps, ...triggerProps }}
+    />
   );
 };
 
@@ -151,7 +172,7 @@ const SelectList = ({
 export const SELECT_SOURCE: Device.SelectSource = {
   type: TYPE,
   typeName: "EtherCAT slave",
-  List: SelectList,
+  List: TaskSelectList,
   retrieve: async (client, key) => {
     const { rack, identifier } = await client.ethercat.slaves.retrieve({ key });
     return { rack, configured: identifier !== "" };
