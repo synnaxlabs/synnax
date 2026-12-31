@@ -243,7 +243,11 @@ computer with no internet access:
 
 ## Expiry
 
-1. **7 days before the expiry date** -> the Console warns: "license expires on ..."
+1. **30 days before the expiry date** -> the Console shows the notification "License
+   expires soon" to each user who can activate a license. It shows when the Console
+   starts, and then once a day. If you close it, it stays closed until the Console
+   starts again or the license expires. From 7 days before the expiry date, the Core
+   menu and the log of the Core warn too, if the Core started or got a key in that time.
 2. **Up to 14 days after the expiry date** -> the license still applies, with a warning
    that names the end of the grace period.
 3. **After the grace period** -> a license with a version cap still covers Core versions

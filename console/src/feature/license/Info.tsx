@@ -21,6 +21,7 @@ import type { ReactElement } from "react";
 
 import { Handoff } from "@/feature/license/Handoff";
 import { KeyInput } from "@/feature/license/KeyInput";
+import { type Expiry, useExpiry } from "@/feature/license/useExpiry";
 import { CSS } from "@/platform/css";
 import { License } from "@/platform/license";
 import { Portal } from "@/platform/portal";
@@ -32,10 +33,14 @@ interface Standing {
   variant: status.Variant;
 }
 
-const standingOf = ({ state, warning }: license.Info): Standing => {
+const standingOf = (
+  { state, warning }: license.Info,
+  expiry: Expiry | null,
+): Standing => {
   if (state === "expired") return { label: "Expired", variant: "error" };
   if (state === "missing") return { label: "Inactive", variant: "warning" };
-  if (warning !== "") return { label: "Expiring", variant: "warning" };
+  if (warning !== "" || expiry != null)
+    return { label: "Expiring", variant: "warning" };
   return { label: "Active", variant: "success" };
 };
 
@@ -113,8 +118,8 @@ interface HeadlineProps {
 }
 
 const Headline = ({ info }: HeadlineProps): ReactElement => {
-  const { label, variant } = standingOf(info);
   const lic = info.license;
+  const { label, variant } = standingOf(info, useExpiry(lic));
   const description =
     info.warning !== ""
       ? strings.capitalize(info.warning)

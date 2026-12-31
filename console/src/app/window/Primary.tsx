@@ -22,6 +22,7 @@ import { Notifications } from "@/app/notifications";
 import { Guard } from "@/app/window/guard";
 import { EtherCAT } from "@/feature/ethercat";
 import { LabJack } from "@/feature/labjack";
+import { License } from "@/feature/license";
 import { NI } from "@/feature/ni";
 import { Panel } from "@/feature/panel";
 import { Persist } from "@/feature/persist";
@@ -30,7 +31,7 @@ import { CSS } from "@/platform/css";
 import { Panel as PlatformPanel } from "@/platform/panel";
 import { Session } from "@/session";
 
-const SideEffect = (): null => {
+const SideEffect = (): ReactElement => {
   EtherCAT.Slave.useListenForChanges();
   NI.Device.useListenForChanges();
   LabJack.Device.useListenForChanges();
@@ -38,7 +39,7 @@ const SideEffect = (): null => {
   Link.useDeep();
   PlatformPanel.useOpenPending();
   Persist.useStoreStatus();
-  return null;
+  return <License.ExpiryNotice />;
 };
 
 // Mounts inside the guard: tear-off and the tab title read the required project

@@ -16,6 +16,7 @@ import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 
 import { Settings } from "@/app/settings";
+import { License } from "@/feature/license";
 import { Notifications } from "@/platform/notifications";
 import {
   createPanelWrapper,
@@ -58,25 +59,44 @@ const renderNotice = async (key: string) => {
 
 describe("Settings.NOTIFICATIONS", () => {
   it.each([
-    ["an update that it can install", Version.CORE_UPDATE_KEY_PREFIX, "Update"],
-    ["a version that it refuses", Version.CORE_REFUSED_KEY_PREFIX, "Open settings"],
-  ])("should open the Core page from the notice of %s", async (_, keyPrefix, name) => {
-    const { store, project } = await renderNotice(`${keyPrefix}-v9.9.9`);
-    fireEvent.click(screen.getByRole("button", { name }));
-    const { key: owner } = await client.users.current.retrieve();
-    await waitFor(async () => {
-      const drafts = await client.panels.retrieve({
-        projects: [project],
-        owners: [owner],
-      });
-      expect(drafts).toHaveLength(1);
-      expect(drafts[0].root).toMatchObject({ tabs: [{ type: "settings" }] });
-    });
-    const { windows } = store.getState()[Session.Nav.SLICE_NAME];
-    expect(Object.values(windows).map(({ settings }) => settings.section)).toEqual([
+    [
+      "an update that the Core can install",
+      Version.CORE_UPDATE_KEY_PREFIX,
+      "Update",
       Settings.SERVICE_SECTION,
-    ]);
-  });
+    ],
+    [
+      "a version that the Core refuses",
+      Version.CORE_REFUSED_KEY_PREFIX,
+      "Open settings",
+      Settings.SERVICE_SECTION,
+    ],
+    [
+      "a license that expires",
+      License.EXPIRY_KEY_PREFIX,
+      "Open license",
+      Settings.LICENSE_SECTION,
+    ],
+  ])(
+    "should open its page from the notice of %s",
+    async (_, keyPrefix, name, section) => {
+      const { store, project } = await renderNotice(`${keyPrefix}-v9.9.9`);
+      fireEvent.click(screen.getByRole("button", { name }));
+      const { key: owner } = await client.users.current.retrieve();
+      await waitFor(async () => {
+        const drafts = await client.panels.retrieve({
+          projects: [project],
+          owners: [owner],
+        });
+        expect(drafts).toHaveLength(1);
+        expect(drafts[0].root).toMatchObject({ tabs: [{ type: "settings" }] });
+      });
+      const { windows } = store.getState()[Session.Nav.SLICE_NAME];
+      expect(Object.values(windows).map(({ settings }) => settings.section)).toEqual([
+        section,
+      ]);
+    },
+  );
 
   it("should offer the button only while a project is open", async () => {
     const { store, project } = await renderNotice(

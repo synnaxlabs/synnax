@@ -9,8 +9,10 @@
 
 import { connection, type Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { ClockProvider } from "@synnaxlabs/lyra/hooks";
 import { treatment } from "@synnaxlabs/lyra/styletest";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
+import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -38,6 +40,27 @@ describe("License.Info", () => {
       await screen.findByText(`${PlatformLicense.editionLabel(lic)} license`),
     ).toBeTruthy();
     expect(treatment(screen.getByText(`License ${lic.jti}`))).toBe("prose");
+  });
+
+  it("should show a license near its expiry as expiring", async () => {
+    const info = await createTestClient().license.retrieve();
+    if (info.license == null) throw new Error("test Core has no license");
+    const client = createTestClient();
+    const exp = 1_803_859_200;
+    vi.spyOn(client.license, "retrieve").mockResolvedValue({
+      ...info,
+      warning: "",
+      license: { ...info.license, edition: "e", exp },
+    });
+    const { wrapper } = await createConsoleWrapper({ client });
+    const clock = (): TimeStamp => TimeStamp.seconds(exp).sub(TimeSpan.days(20));
+    render(
+      <ClockProvider value={clock}>
+        <License.Info />
+      </ClockProvider>,
+      { wrapper },
+    );
+    expect(await screen.findByText("Expiring")).toBeTruthy();
   });
 
   it("should show the Core and Console versions with a v prefix", async () => {

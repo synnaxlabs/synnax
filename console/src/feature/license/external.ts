@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/feature/license/Activate";
+export * from "@/feature/license/ExpiryNotice";
 export * from "@/feature/license/Guard";
 export * from "@/feature/license/Info";
 export * from "@/platform/license/external";
