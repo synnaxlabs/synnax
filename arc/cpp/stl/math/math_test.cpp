@@ -3174,6 +3174,7 @@ TEST(MathFilterTest, HigherOrderSkipsSamplesAndStartsOver) {
     write_source_f64(source, {2, 4, 5}, {0, ms, 5 * ms});
     ASSERT_NIL(node->next(ctx));
     std::vector<double> want;
+    want.reserve(3);
     auto checker = setup.make_target_node();
     for (int i = 0; i < 3; i++)
         want.push_back(checker.output(0)->at<double>(i));
