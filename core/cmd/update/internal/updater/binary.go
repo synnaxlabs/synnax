@@ -16,6 +16,7 @@ import (
 	"runtime"
 	"time"
 
+	"github.com/synnaxlabs/synnax/cmd/update/internal/held"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/x/errors"
 )
@@ -43,24 +44,28 @@ func writeBinary(path string, r io.Reader) error {
 	return os.Chmod(path, binaryMode)
 }
 
-const (
-	renameAttempts = 50
-	renameInterval = 100 * time.Millisecond
-)
+// whenFree calls op, which moves or removes a binary. Windows refuses that while the
+// process of the binary still ends, and while a virus scanner reads the binary, so
+// there whenFree tries for up to 5 seconds.
+func whenFree(op func() error) error {
+	return held.Retry(held.Config{
+		Held: func(err error) bool {
+			return runtime.GOOS == "windows" && !errors.Is(err, os.ErrNotExist)
+		},
+		Retries:  50,
+		Interval: 100 * time.Millisecond,
+	}, op)
+}
 
-// rename moves the binary at from to the path to. Windows refuses that while the
-// process of a Core that stopped still ends, and while a virus scanner reads the
-// binary, so there rename tries for some seconds.
+// rename moves the binary at from to the path to.
 func rename(from, to string) error {
-	err := os.Rename(from, to)
-	for range renameAttempts {
-		if err == nil || runtime.GOOS != "windows" || errors.Is(err, os.ErrNotExist) {
-			break
-		}
-		time.Sleep(renameInterval)
-		err = os.Rename(from, to)
-	}
-	return err
+	return whenFree(func() error { return os.Rename(from, to) })
+}
+
+// remove removes the binary at path, and does nothing when there is none.
+func remove(path string) error {
+	err := whenFree(func() error { return os.Remove(path) })
+	return errors.Skip(err, os.ErrNotExist)
 }
 
 // replace moves the binary of inst to inst.Old, then moves the binary at staged in its

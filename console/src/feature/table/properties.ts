@@ -101,21 +101,14 @@ export const useClipboard = (): Clipboard => {
       if (block == null) return;
       const { start, end } = block;
       const borders = Table.Borders.shown(current.rows);
-      if (shown.length === 1) {
-        // The lines at the end of a merged cell are on its last cell.
-        const last = merges.get(shown[0])?.cells.at(-1) ?? shown[0];
-        const { right, bottom } = borders.get(last) ?? {};
-        borders.set(shown[0], { ...borders.get(shown[0]), right, bottom });
-      }
+      if (shown.length === 1)
+        borders.set(shown[0], Table.Borders.around(current.rows, merges, shown[0]));
       const cells = current.rows.slice(start.y, end.y + 1).map((row) =>
-        row.cells
-          .slice(start.x, end.x + 1)
-          .map(({ key, config, fillColor, align }) => ({
-            config,
-            fillColor,
-            align,
-            borders: borders.get(key) ?? {},
-          })),
+        row.cells.slice(start.x, end.x + 1).map((cell) => ({
+          config: cell.config,
+          ...Table.lookOf(cell),
+          borders: borders.get(cell.key) ?? {},
+        })),
       );
       const looks = Text.looksIn(client, cells);
       sessionDispatch(Session.Table.copyProperties({ cells, looks }));
@@ -149,9 +142,9 @@ export const useClipboard = (): Clipboard => {
           row.cells.forEach((cell) => {
             const source = shown.get(cell.key);
             if (source == null) return;
-            actions.push(...Table.setCellFillColor(row.key, cell, source.fillColor));
-            if (isAlignable(source.config) && isAlignable(cell.config))
-              actions.push(...Table.setCellAlign(row.key, cell, source.align));
+            const aligns = isAlignable(source.config) && isAlignable(cell.config);
+            const look = aligns ? source : { ...source, align: cell.align };
+            actions.push(...Table.setCellLook(row.key, cell, look));
           }),
         );
         const borders = new Map([...sources].map(([k, c]) => [k, c.borders]));

@@ -18,6 +18,7 @@ import {
   createChannelGroup,
   createPanelProject,
   createTestClient,
+  holdRequests,
   newStoredChannel,
 } from "@synnaxlabs/client/testutil";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
@@ -31,11 +32,13 @@ import { createVirtualChannel, waitForDelete } from "@/feature/channel/testutil"
 import { createTestCalculatedChannel } from "@/platform/channel/testutil";
 import { findDownloadDialog } from "@/platform/framer/testutil";
 import { Panel } from "@/platform/panel";
+import { findOption } from "@/platform/picker/testutil";
 import { findModalButton, renderResourceMenu } from "@/platform/tree/testutil";
 import {
   createTestClientWithGrants,
   isPlutoDisabled,
   openSubmenu,
+  pickOption,
   resolveFocusedTab,
   resolvePendingOpen,
   selectTestProject,
@@ -69,6 +72,22 @@ describe("Channel.ContextMenu", () => {
       "Delete",
     ])
       expect(screen.getByText(item)).toBeTruthy();
+  });
+
+  it("should show before the Core tells what uses the channel", async () => {
+    const ch = await createChannel();
+    const subject = createTestClient();
+    const { sent } = holdRequests(
+      subject,
+      (target, req) =>
+        target === "/channel/retrieve" &&
+        (req as channel.RetrieveRequest).includeUses === true,
+    );
+    await renderResourceMenu(<Channel.ContextMenu keys={[ch.key]} />, {
+      client: subject,
+    });
+    expect(await screen.findByText("Delete")).toBeTruthy();
+    expect(sent()).toBe(1);
   });
 
   it("should leave Rename out for a built-in channel", async () => {
@@ -137,8 +156,7 @@ describe("Channel.ContextMenu", () => {
         createVirtualChannel(client),
       ]);
       const folders = await openFolders(channels);
-      search(folders, folder.name);
-      fireEvent.click(await within(folders).findByText(folder.name));
+      await pickOption(folder.name, "Search folders...", folders);
       await expectGroups(channels, folder.key);
     });
 
@@ -199,12 +217,8 @@ describe("Channel.ContextMenu", () => {
       const channels = [
         await createVirtualChannel(client, await createPanelProject(client)),
       ];
-      const folders = await openFolders(channels);
-      search(folders, folder.name);
-      const option = (
-        await within(folders).findByText(folder.name)
-      ).closest<HTMLElement>('[role="option"]');
-      assertDefined(option);
+      await openFolders(channels);
+      const option = await findOption("folder", folder.name);
       expect(await within(option).findByText("Global")).toBeVisible();
     });
 

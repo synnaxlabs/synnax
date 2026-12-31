@@ -356,10 +356,26 @@ var _ = Describe("Writer on the pointer log", func() {
 			first := (10 * telem.SecondTS).Range(11*telem.SecondTS + 1)
 			second := (11*telem.SecondTS + 1).Range(13*telem.SecondTS + 1)
 			Expect(changes).To(ConsistOf(
-				cesium.HistoryChange{Key: idx, TimeRange: first},
-				cesium.HistoryChange{Key: data, TimeRange: first},
-				cesium.HistoryChange{Key: idx, TimeRange: second},
-				cesium.HistoryChange{Key: data, TimeRange: second},
+				cesium.HistoryChange{
+					Key:       idx,
+					TimeRange: first,
+					Kind:      cesium.HistoryAdded,
+				},
+				cesium.HistoryChange{
+					Key:       data,
+					TimeRange: first,
+					Kind:      cesium.HistoryAdded,
+				},
+				cesium.HistoryChange{
+					Key:       idx,
+					TimeRange: second,
+					Kind:      cesium.HistoryAdded,
+				},
+				cesium.HistoryChange{
+					Key:       data,
+					TimeRange: second,
+					Kind:      cesium.HistoryAdded,
+				},
 			))
 		})
 
@@ -386,8 +402,8 @@ var _ = Describe("Writer on the pointer log", func() {
 			Expect(w.Close(ctx)).To(Succeed())
 			end := 12*telem.SecondTS + 1
 			Expect(changes).To(ConsistOf(
-				historyChange(data, 10*telem.SecondTS, end),
-				historyChange(idx, 11*telem.SecondTS+1, end),
+				historyChange(cesium.HistoryAdded, data, 10*telem.SecondTS, end),
+				historyChange(cesium.HistoryAdded, idx, 11*telem.SecondTS+1, end),
 			))
 		})
 
@@ -413,8 +429,16 @@ var _ = Describe("Writer on the pointer log", func() {
 				Expect(w.Close(ctx)).To(Succeed())
 				tr := (12 * telem.SecondTS).Range(13*telem.SecondTS + 1)
 				Expect(changes).To(ConsistOf(
-					cesium.HistoryChange{Key: idx, TimeRange: tr},
-					cesium.HistoryChange{Key: data, TimeRange: tr},
+					cesium.HistoryChange{
+						Key:       idx,
+						TimeRange: tr,
+						Kind:      cesium.HistoryAdded,
+					},
+					cesium.HistoryChange{
+						Key:       data,
+						TimeRange: tr,
+						Kind:      cesium.HistoryAdded,
+					},
 				))
 			})
 		It("Should commit every data channel that skip does not name, then the held "+
