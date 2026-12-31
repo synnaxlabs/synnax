@@ -79,7 +79,9 @@ var _ = Describe("Retrieve", Ordered, func() {
 			valve = virtualIn("ov_01", nil)
 			valve.Name = "Valve state"
 			pump = virtualIn("transfer_pump", nil)
-			Expect(x.createMany(ctx, tank, valve, pump)).To(Succeed())
+			for _, ch := range []*channel.Channel{&tank, &valve, &pump} {
+				Expect(x.create(ctx, ch)).To(Succeed())
+			}
 		})
 
 		It("Should order a channel with no name by its handle", func(ctx SpecContext) {

@@ -903,7 +903,11 @@ func (s *Symbol) ResolveName(
 	case n.Callee:
 		return s.ResolveCallee(ctx, n.Head, n.Tail, options...)
 	case n.Bare():
-		return s.Resolve(ctx, n.Head, options...)
+		sym, err := s.Resolve(ctx, n.Head, options...)
+		if undefined, ok := errors.AsType[*UndefinedSymbolError](err); ok {
+			undefined.dashed = n.Dashed
+		}
+		return sym, err
 	}
 	return s.resolvePath(ctx, n, opts)
 }
@@ -997,7 +1001,7 @@ func (s *Symbol) undefinedPathError(
 		scope:   s,
 		channel: true,
 		keyword: n.KeywordSegment(),
-		before:  n.Before,
+		dashed:  n.Dashed,
 	})
 }
 

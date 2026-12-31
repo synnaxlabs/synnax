@@ -221,14 +221,6 @@ var _ = Describe("Symbol Suggestions", func() {
 			),
 			Entry("a name in another letter case", "OX_PRESS", "ox_press", true),
 			Entry(
-				"a path whose folder has a space before it",
-				"Stand.pt_01", "Test Stand.pt_01", true,
-			),
-			Entry(
-				"a path whose folder has a dash before it",
-				"Stand.pt_01", "Test-Stand.pt_01", true,
-			),
-			Entry(
 				"a long name that ends with it inside a word",
 				"time", "Metrics.sy_node_1_metrics_time", false,
 			),

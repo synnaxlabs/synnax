@@ -243,7 +243,25 @@ func (x fixture) tryFolder(
 	name string,
 	parent *group.Key,
 ) (group.Group, error) {
-	g := group.Group{Name: name, Scope: resource.TypeChannel}
+	return x.createFolder(ctx, group.Group{Name: name}, parent)
+}
+
+// tryHandle creates a channel folder as tryFolder does, with the handle given and no
+// name, so that a taken handle fails.
+func (x fixture) tryHandle(
+	ctx context.Context,
+	handle string,
+	parent *group.Key,
+) (group.Group, error) {
+	return x.createFolder(ctx, group.Group{Handle: handle}, parent)
+}
+
+func (x fixture) createFolder(
+	ctx context.Context,
+	g group.Group,
+	parent *group.Key,
+) (group.Group, error) {
+	g.Scope = resource.TypeChannel
 	if parent != nil {
 		g.Parent = new(group.ResourceID(*parent))
 	}

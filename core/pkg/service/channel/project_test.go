@@ -49,7 +49,7 @@ var _ = Describe("Channels in projects", func() {
 	folder := func(ctx SpecContext, name string, parent *resource.ID) *group.Key {
 		GinkgoHelper()
 		g := group.Group{
-			Key: uuid.New(), Name: name, Scope: resource.TypeChannel, Parent: parent,
+			Key: uuid.New(), Handle: name, Scope: resource.TypeChannel, Parent: parent,
 		}
 		Expect(gorp.WrapWriter[group.Key, *group.Group](db).Set(ctx, &g)).To(Succeed())
 		return &g.Key

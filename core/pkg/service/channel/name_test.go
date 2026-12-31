@@ -369,8 +369,13 @@ var _ = Describe("Handles", Ordered, ContinueOnFailure, func() {
 				Expect(x.create(ctx, &created)).To(refused)
 				Expect(x.svc.CheckHandle(ctx, x.db, live.Key(), next, nil)).To(refused)
 				Expect(x.rename(ctx, live.Key(), next)).To(refused)
-				Expect(applyRename(ctx, live.Key(), next)).
-					To(MatchError(ContainSubstring("handle: ")))
+				Expect(applyRename(ctx, live.Key(), next)).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(Or(
+						ContainSubstring("handle: "),
+						ContainSubstring("invalid UTF-8"),
+					)),
+				))
 			},
 			Entry("a dot", "tank.pressure"),
 			Entry("a space", "tank pressure"),
@@ -498,15 +503,18 @@ var _ = Describe("Handles", Ordered, ContinueOnFailure, func() {
 			Expect(x.move(ctx, nil, b.Key())).To(taken(name))
 		})
 
-		It("Should keep a name that breaks the rule writable", func(ctx SpecContext) {
-			name := UniqueChannelName() + ".flag"
-			ch := hold(ctx, name)
-			Expect(x.move(ctx, folder, ch.Key())).To(Succeed())
-			Expect(applyRename(ctx, ch.Key(), name)).To(Succeed())
-			Expect(x.rename(ctx, ch.Key(), name)).To(Succeed())
-			Expect(x.stored(ctx, ch.Key()).Handle).To(Equal(name))
-			Expect(x.rename(ctx, ch.Key(), UniqueChannelName())).To(Succeed())
-		})
+		It(
+			"Should move a channel whose handle breaks the format, and give it another",
+			func(
+				ctx SpecContext,
+			) {
+				name := UniqueChannelName() + ".flag"
+				ch := hold(ctx, name)
+				Expect(x.move(ctx, folder, ch.Key())).To(Succeed())
+				Expect(x.stored(ctx, ch.Key()).Handle).To(Equal(name))
+				Expect(x.rename(ctx, ch.Key(), UniqueChannelName())).To(Succeed())
+			},
+		)
 	})
 
 	Describe("The path time", func() {

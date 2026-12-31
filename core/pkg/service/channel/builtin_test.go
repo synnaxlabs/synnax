@@ -391,14 +391,14 @@ var _ = Describe("Built-in channels", func() {
 		})
 	})
 
-	It("Should refuse to free a name that a built-in channel holds", func(
+	It("Should refuse to free a handle that a built-in channel holds", func(
 		ctx SpecContext,
 	) {
 		ch := newCommand()
 		Expect(declare(ctx, &ch)).To(Succeed())
 		Expect(x.write(ctx, func(w channel.Writer) error {
 			return w.Vacate(ctx, ch.Handle, "its metrics folder")
-		})).To(MatchError(`built-in channel "` + ch.Handle + `" holds the name`))
+		})).To(MatchError(`built-in channel "` + ch.Handle + `" holds the handle`))
 		Expect(keysOf(ctx, ch.Handle)).To(ConsistOf(ch.Key()))
 	})
 
@@ -485,27 +485,32 @@ var _ = Describe("Built-in channels", func() {
 	DescribeTable("Should refuse to change a built-in channel",
 		func(
 			ctx SpecContext,
-			verb string,
+			refusal string,
 			change func(SpecContext, channel.Key) error,
 		) {
 			ch := newCommand()
 			Expect(declare(ctx, &ch)).To(Succeed())
 			Expect(change(ctx, ch.Key())).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(
-					"can't "+verb+" built-in channel \""+ch.Handle+"\"",
-				)),
+				MatchError(ContainSubstring(refusal)),
+				MatchError(ContainSubstring(ch.Handle)),
 			))
 		},
-		Entry("with a delete", "delete", func(ctx SpecContext, k channel.Key) error {
+		Entry("a delete", "can't delete built-in channel", func(
+			ctx SpecContext, k channel.Key,
+		) error {
 			return x.write(ctx, func(w channel.Writer) error {
 				return w.Delete(ctx, k, false)
 			})
 		}),
-		Entry("with a rename", "rename", func(ctx SpecContext, k channel.Key) error {
+		Entry("a new handle", "cannot change the handle of built-in channel", func(
+			ctx SpecContext, k channel.Key,
+		) error {
 			return x.rename(ctx, k, "renamed")
 		}),
-		Entry("with a move", "move", func(ctx SpecContext, k channel.Key) error {
+		Entry("a move", "can't move built-in channel", func(
+			ctx SpecContext, k channel.Key,
+		) error {
 			return x.move(ctx, x.folder(ctx, "folder", nil), k)
 		}),
 	)

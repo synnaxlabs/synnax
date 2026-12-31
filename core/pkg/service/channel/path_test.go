@@ -585,7 +585,7 @@ var _ = Describe("Stored namesakes", func() {
 				Expect(x.write(ctx, func(w channel.Writer) error {
 					return w.CreateMany(ctx, &chs, channel.RetrieveIfExists())
 				})).To(MatchError(ContainSubstring(
-					"duplicate channel name 'pt_01' in request",
+					"duplicate channel handle pt_01 in request",
 				)))
 			},
 		)

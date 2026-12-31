@@ -499,7 +499,7 @@ func (m Moves[K, E, A, W]) createCoreWideGroup(ctx context.Context) group.Group 
 // createEntry creates an entry in Project and returns its key.
 func (m Moves[K, E, A, W]) createEntry(ctx context.Context) K {
 	ginkgo.GinkgoHelper()
-	e := m.New(uuid.New().String(), m.Project)
+	e := m.New("entry_"+uuid.New().String(), m.Project)
 	gomega.Expect(m.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		return m.NewWriter(tx).Create(ctx, e)
 	})).To(gomega.Succeed())
