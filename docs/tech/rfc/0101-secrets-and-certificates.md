@@ -157,12 +157,15 @@ rotation replaces both data keys.
   the file is missing or its key does not open the data, the command fails and changes
   nothing.
 - **New data keys**: The command makes both data keys new, and encrypts each secret and
-  password hash again. Someone who copied the old secrets key and the database can have
-  the old data keys. If a rotation kept them, they would still open the secrets that a
-  user saves later.
+  password hash again. A value that a reset cleared stays empty. Someone who copied the
+  old secrets key and the database can have the old data keys. If a rotation kept them,
+  they would still open the secrets that a user saves later.
 - **Pending update**: The command refuses to run while an update has not committed or a
   restore has not finished. The next start could put back a backup whose data keys are
   under the old key.
+- **Pending reset**: The command also refuses while a `--reset-secrets-key` has not
+  finished, because the values that it has not cleared have no data key. The operator
+  starts the Core once to finish the reset.
 - **Crash in the middle**: The command writes the new key to `secrets.key.new`, and
   syncs the file and its folder to disk. One transaction then stores the new data keys
   under the new secrets key, with each secret and password hash encrypted again. After
