@@ -154,13 +154,18 @@ describe("Category", () => {
     });
 
     it("should never change the type or the channels of a control", () => {
-      const source = create("button", { commandChannel: 1, onClickDelay: 500 });
+      const source = create("button", {
+        commandChannel: 1,
+        onClickDelay: 500,
+        confirmRequired: true,
+      });
       const target = create("button", { commandChannel: 2, label: "Open" });
       expect(paste(source, target, Category.KEYS)).toMatchObject({
         variant: "button",
         commandChannel: 2,
         label: "Open",
         onClickDelay: 500,
+        confirmRequired: true,
       });
     });
 
