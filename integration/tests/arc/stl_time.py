@@ -136,10 +136,10 @@ func count_intervals_f32() {
     interval_count_f32 = interval_count_f32 + 1
 }
 time.interval(period=rate_f32) -> count_intervals_f32()
-func count_intervals_fchan() {
-    interval_count_fchan = interval_count_fchan + 1
+func count_intervals_float_chan() {
+    interval_count_float_chan = interval_count_float_chan + 1
 }
-time.interval(period=f64 khz(interval_frate_in)) -> count_intervals_fchan()
+time.interval(period=f64 khz(interval_rate_float_in)) -> count_intervals_float_chan()
 // ──────────────────────────── time.wait ─────────────────────────────
 // wait{3s} must take about 3 s. 3 s is long enough to measure with wall-clock timers
 // and short enough to keep the test fast. The [2.5, 4.0] s window allows for OS
@@ -497,8 +497,8 @@ RATE_CHANNELS = (
     ("interval_count_chan", "interval_rate_in", 10, (0, -10)),
     # 1e-20 khz has a period past the highest time span.
     (
-        "interval_count_fchan",
-        "interval_frate_in",
+        "interval_count_float_chan",
+        "interval_rate_float_in",
         0.01,
         (0.0, -0.01, float("nan"), 1e-20),
     ),
@@ -561,7 +561,7 @@ class StlTime(ArcCase):
         "interval_count_float",
         "interval_count_expr",
         "interval_count_f32",
-        "interval_count_fchan",
+        "interval_count_float_chan",
         "toggle_cmd",
         "toggle_cmd_mod",
         "toggle_cmd_var_s",
@@ -615,8 +615,8 @@ class StlTime(ArcCase):
                 ("interval_count_float", sy.DataType.INT64),
                 ("interval_count_expr", sy.DataType.INT64),
                 ("interval_count_f32", sy.DataType.INT64),
-                ("interval_frate_in", sy.DataType.FLOAT64),
-                ("interval_count_fchan", sy.DataType.INT64),
+                ("interval_rate_float_in", sy.DataType.FLOAT64),
+                ("interval_count_float_chan", sy.DataType.INT64),
                 *((start_cmd, sy.DataType.UINT8) for start_cmd, _, _, _ in WAIT_CASES),
             ],
         )
