@@ -7026,7 +7026,7 @@ var _ = Describe("Task", func() {
 				By("Leaving out volts, which are no pressure")
 				setUnit("V")
 				writeNow(ctx, input, telem.NewSeriesV(60.0))
-				Consistently(responses, "200ms").ShouldNot(Receive())
+				Consistently(responses, 200*time.Millisecond).ShouldNot(Receive())
 				By("Reading psi again")
 				setUnit("psi")
 				Expect(trips(49)).To(BeFalse())

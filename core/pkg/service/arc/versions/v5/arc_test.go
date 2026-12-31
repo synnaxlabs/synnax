@@ -68,9 +68,9 @@ var _ = Describe("Arc", func() {
 
 		It("Should carry the units of the file", func() {
 			a := v5.Arc{Variant: v5.AutomationArc{Base: base}}
-			b := body(v5.File{Arc: a, FileUnits: v5.FileUnits{Units: []v5.FileUnit{
+			b := body(v5.File{Arc: a, Units: []v5.FileUnit{
 				{Channel: 1, Unit: "psi"}, {Channel: 2},
-			}}})
+			}})
 			Expect(b).To(HaveKeyWithValue("units", HaveExactElements(
 				map[string]any{"channel": 1.0, "unit": "psi"},
 				map[string]any{"channel": 2.0, "unit": ""},

@@ -383,9 +383,9 @@ var _ = Describe("Units", func() {
 			sets := MustSucceed(vis.ImportUnits(ctx, nil, texts, converts, held{
 				units: units{command: "psi", state: "kPa"},
 			}))
-			Expect(lo.Map(sets, func(s patch.Set, _ int) string {
-				return s.Value.(string)
-			})).To(Equal(append([]string{}, expected...)))
+			Expect(lo.Map(sets, func(s patch.Set, _ int) any {
+				return s.Value
+			})).To(Equal(lo.ToAnySlice(expected)))
 		},
 		Entry("leaves no text", "", true),
 		Entry("leaves a unit that converts", "bar", true),
