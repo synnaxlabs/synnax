@@ -137,7 +137,7 @@ class NotFinite(ArcCase):
 
     def _verify_transitions(self) -> None:
         self.wait_for_eq("nf_log", "run")
-        # Only the run stage gives nf_speed_seen, so it gives 21 only if 20 did not end it.
+        # Only the run stage gives nf_speed_seen, so 21 proves that 20 did not end it.
         for speed in (20, 21):
             self.log(f"[Fast] Writing {speed}: the stage must keep running")
             self.writer.write("nf_speed", speed)
