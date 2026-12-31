@@ -84,7 +84,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/video"
 	"github.com/synnaxlabs/synnax/pkg/api/view"
 	websocketserver "github.com/synnaxlabs/synnax/pkg/api/websocket/server"
-	svcreplication "github.com/synnaxlabs/synnax/pkg/service/link/replication"
 	"github.com/synnaxlabs/synnax/pkg/service/rack/update"
 	svcretention "github.com/synnaxlabs/synnax/pkg/service/retention"
 	"github.com/synnaxlabs/synnax/pkg/transport/http/framer"
@@ -1117,7 +1116,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1"+api.PathReplicationRuleDispatch,
 		),
-		ReplicationRulePreview: unary[replication.PreviewRequest, svcreplication.Preview](
+		ReplicationRulePreview: unary[replication.PreviewRequest, replication.PreviewResponse](
 			router,
 			"/api/v1/link/replication/rule/preview",
 		),

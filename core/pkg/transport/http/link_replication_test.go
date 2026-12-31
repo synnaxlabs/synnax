@@ -10,6 +10,7 @@
 package http_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"time"
@@ -21,9 +22,32 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication"
+	httptestutil "github.com/synnaxlabs/x/http/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
+
+// pass sends body to path of the Core that the link of c with key leads to, as the
+// administrator of c. A recorder cannot answer while it reads the call, which a link
+// needs.
+func (c linkedCore) pass(
+	ctx SpecContext,
+	key link.Key,
+	path string,
+	body any,
+) httptestutil.Response {
+	GinkgoHelper()
+	req := MustSucceed(http.NewRequestWithContext(
+		ctx,
+		http.MethodPost,
+		c.server.URL+"/api/v1/link/"+key.String()+"/"+path,
+		bytes.NewReader(MustSucceed(json.Marshal(body))),
+	))
+	req.Header.Set("Authorization", "Bearer "+c.token())
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	return MustSucceed(httptestutil.Send(c.server.Client().Do, req))
+}
 
 var _ = Describe("Replication over a link", func() {
 	It(
@@ -44,13 +68,13 @@ var _ = Describe("Replication over a link", func() {
 			engine.write(ctx, func(tx gorp.Tx) error {
 				return engine.Channel.NewWriter(tx).Create(ctx, &ch)
 			})
-			root := "/api/v1/link/" + toEngine.String() + "/link/replication/"
 
 			By("Finding which link of the other Core leads here")
 			Eventually(func(g Gomega) {
-				res := central.post(
-					root+"destination/retrieve",
-					"application/json",
+				res := central.pass(
+					ctx,
+					toEngine,
+					"link/replication/destination/retrieve",
 					apireplication.RetrieveDestinationsRequest{
 						Cluster: &central.cluster,
 					},
@@ -63,9 +87,10 @@ var _ = Describe("Replication over a link", func() {
 			}).WithTimeout(30 * time.Second).Should(Succeed())
 
 			By("Creating a rule there")
-			res := central.post(
-				root+"rule/create",
-				"application/json",
+			res := central.pass(
+				ctx,
+				toEngine,
+				"link/replication/rule/create",
 				apireplication.CreateRequest{Rules: []replication.Rule{{
 					Link:    toCentral,
 					Samples: replication.Samples{Variant: replication.AllSamples{}},

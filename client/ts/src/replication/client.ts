@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { array, telem } from "@synnaxlabs/x";
+import { array, type CrudeTimeRange, TimeRange } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { channel } from "@/channel";
@@ -40,9 +40,12 @@ const setDestinationReqZ = z.object({ destination: destinationZ });
 const copyAgainReqZ = z.object({ link: link.keyZ });
 const readBackReqZ = z.object({
   link: link.keyZ,
-  timeRange: telem.timeRangeZ.optional(),
+  timeRange: TimeRange.z.optional(),
 });
 const emptyResZ = z.object({});
+
+export const DESTINATION_SET_CHANNEL_NAME = "sy_replication_destination_set";
+export const DESTINATION_DELETE_CHANNEL_NAME = "sy_replication_destination_delete";
 
 /** Selects the links whose destinations to read. */
 export type RetrieveDestinationsParams = z.input<typeof retrieveDestinationsReqZ>;
@@ -76,8 +79,8 @@ export class Client {
    * Saves and copies nothing.
    * @throws {PathError} if the rule is not valid.
    * @throws {NotFoundError} if the link or the target does not exist.
-   * @throws {AccessDeniedError} if the caller may not read the link, or the samples that
-   * the rule copies.
+   * @throws {AccessDeniedError} if the caller may not read the link, or the samples
+   * that the rule copies.
    */
   async preview(rule: CreateInput): Promise<Preview> {
     return await this.cfg.unary.send(
@@ -167,10 +170,10 @@ export class Client {
    * Core it is.
    * @throws {AccessDeniedError} if the caller may not update what holds for the link.
    */
-  async readBack(link: link.Key, timeRange?: telem.TimeRange): Promise<void> {
+  async readBack(link: link.Key, timeRange?: CrudeTimeRange): Promise<void> {
     await this.cfg.unary.send(
       "/link/replication/read_back",
-      { link, timeRange },
+      { link, timeRange: timeRange && new TimeRange(timeRange) },
       readBackReqZ,
       emptyResZ,
     );

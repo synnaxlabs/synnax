@@ -78,7 +78,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/video"
 	"github.com/synnaxlabs/synnax/pkg/api/view"
 	apiwebsocketserver "github.com/synnaxlabs/synnax/pkg/api/websocket/server"
-	svcreplication "github.com/synnaxlabs/synnax/pkg/service/link/replication"
 	svcretention "github.com/synnaxlabs/synnax/pkg/service/retention"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/arc"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/auth/apikey"
@@ -406,7 +405,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.ReplicationRuleRetrieve = noop.UnaryServer[replication.RetrieveRequest, replication.RetrieveResponse]{}
 	t.ReplicationRuleDelete = noop.UnaryServer[replication.DeleteRequest, struct{}]{}
 	t.ReplicationRuleDispatch = noop.UnaryServer[replication.DispatchRequest, struct{}]{}
-	t.ReplicationRulePreview = noop.UnaryServer[replication.PreviewRequest, svcreplication.Preview]{}
+	t.ReplicationRulePreview = noop.UnaryServer[replication.PreviewRequest, replication.PreviewResponse]{}
 	t.ReplicationRuleApplied = noop.UnaryServer[replication.AppliedRequest, replication.AppliedResponse]{}
 	t.ReplicationDestinationRetrieve = noop.UnaryServer[replication.RetrieveDestinationsRequest, replication.RetrieveDestinationsResponse]{}
 	t.ReplicationDestinationSet = noop.UnaryServer[replication.SetDestinationRequest, struct{}]{}

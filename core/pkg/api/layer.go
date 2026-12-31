@@ -98,7 +98,6 @@ import (
 	websocketserver "github.com/synnaxlabs/synnax/pkg/api/websocket/server"
 	svcchannel "github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/git"
-	svcreplication "github.com/synnaxlabs/synnax/pkg/service/link/replication"
 	"github.com/synnaxlabs/synnax/pkg/service/rack/update"
 	svcretention "github.com/synnaxlabs/synnax/pkg/service/retention"
 	xconfig "github.com/synnaxlabs/x/config"
@@ -491,7 +490,7 @@ type Transport struct {
 	// ReplicationRuleDispatch applies path actions to a replication rule.
 	ReplicationRuleDispatch freighter.UnaryServer[replication.DispatchRequest, struct{}]
 	// ReplicationRulePreview returns what a replication rule would change.
-	ReplicationRulePreview freighter.UnaryServer[replication.PreviewRequest, svcreplication.Preview]
+	ReplicationRulePreview freighter.UnaryServer[replication.PreviewRequest, replication.PreviewResponse]
 	// ReplicationRuleApplied returns what the rules of each link do with channels.
 	ReplicationRuleApplied freighter.UnaryServer[replication.AppliedRequest, replication.AppliedResponse]
 	// ReplicationDestinationRetrieve returns what holds for other Cores as a whole.

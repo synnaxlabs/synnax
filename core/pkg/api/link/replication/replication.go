@@ -222,13 +222,16 @@ type PreviewRequest struct {
 	Rule replication.Rule `json:"rule"`
 }
 
+// PreviewResponse says what a replication rule would change and copy.
+type PreviewResponse = replication.Preview
+
 // Preview returns what the rule of req would change and copy. It changes nothing. The
 // subject needs retrieve on the link of the rule, and the same access to samples as for
 // Create.
 func (s *Service) Preview(
 	ctx context.Context,
 	req PreviewRequest,
-) (replication.Preview, error) {
+) (PreviewResponse, error) {
 	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		if err := s.cfg.RBAC.NewEnforcer(snap).Enforce(ctx, access.Request{
 			Subject: auth.GetSubject(ctx),
@@ -239,7 +242,7 @@ func (s *Service) Preview(
 		}
 		return s.enforceRead(ctx, snap, req.Rule)
 	}); err != nil {
-		return replication.Preview{}, err
+		return PreviewResponse{}, err
 	}
 	return s.cfg.Runtime.Preview(ctx, req.Rule)
 }

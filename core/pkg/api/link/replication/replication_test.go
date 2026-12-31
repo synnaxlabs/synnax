@@ -303,7 +303,7 @@ var _ = Describe("Service", func() {
 		) {
 			ch := createChannel(ctx)
 			r := store(ctx, line, channel.ResourceID(ch))
-			createLink(ctx, u)
+			createLink(ctx, CreateUser(ctx, db, svc))
 			appliedAs := func() []replication.Applied {
 				GinkgoHelper()
 				return MustSucceed(applied(
@@ -404,7 +404,7 @@ var _ = Describe("Service", func() {
 		It("Should give the defaults for a link with nothing set", func(
 			ctx SpecContext,
 		) {
-			createLink(ctx, u)
+			createLink(ctx, CreateUser(ctx, db, svc))
 			Expect(retrieveAs(ctx, apireplication.RetrieveDestinationsRequest{})).
 				To(Equal([]replication.Destination{{Link: line}}))
 		})
@@ -450,7 +450,7 @@ var _ = Describe("Service", func() {
 		It("Should refuse a link that the user cannot retrieve", func(
 			ctx SpecContext,
 		) {
-			hidden := createLink(ctx, u)
+			hidden := createLink(ctx, CreateUser(ctx, db, svc))
 			Expect(retrieveDestinations(
 				AuthedCtx(ctx, u),
 				apireplication.RetrieveDestinationsRequest{Links: []link.Key{hidden}},

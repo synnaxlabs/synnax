@@ -152,8 +152,8 @@ func (c linkedCore) statusOf[D any](ctx SpecContext, owner resource.ID) string {
 	return fmt.Sprintf("status of %s: %s: %s", owner, s.Message, s.Description)
 }
 
-// post sends body to path as the administrator of c.
-func (c linkedCore) post(path, accept string, body any) httptestutil.Response {
+// token logs in as the administrator of c.
+func (c linkedCore) token() string {
 	GinkgoHelper()
 	var login session.CreateResponse
 	res := postJSON(
@@ -165,8 +165,14 @@ func (c linkedCore) post(path, accept string, body any) httptestutil.Response {
 		}},
 	)
 	Expect(json.Unmarshal(res.Body, &login)).To(Succeed())
+	return login.Token
+}
+
+// post sends body to path as the administrator of c.
+func (c linkedCore) post(path, accept string, body any) httptestutil.Response {
+	GinkgoHelper()
 	return postJSON(c.server.Config.Handler, path, map[string]string{
-		"Authorization": "Bearer " + login.Token,
+		"Authorization": "Bearer " + c.token(),
 		"Accept":        accept,
 	}, body)
 }

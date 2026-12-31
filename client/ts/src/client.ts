@@ -333,7 +333,10 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
     certificate.DELETE_CHANNEL_NAME,
   ),
   channel: changes(channel.ACTION_CHANNEL_NAME, channel.DELETE_CHANNEL_NAME),
-  replication_destination: null,
+  replication_destination: changes(
+    replication.DESTINATION_SET_CHANNEL_NAME,
+    replication.DESTINATION_DELETE_CHANNEL_NAME,
+  ),
   replication_rule: changes(
     replication.ACTION_CHANNEL_NAME,
     replication.DELETE_CHANNEL_NAME,
