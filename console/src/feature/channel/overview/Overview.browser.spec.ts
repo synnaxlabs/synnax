@@ -871,7 +871,8 @@ describe("Channel.Overview", () => {
       expect(await queryInDetails(a.name)).toBeNull();
       await pick("It was always bar");
       await screen.findByText(/These automations, calculations, and tasks change:$/);
-      await findInDetails(a.name);
+      // The "Used by" section names the automation too.
+      await within(await findSection("Details")).findByText(a.name);
       await screen.findByText("Line 1: 50psi is 3.44738 bar");
     });
 

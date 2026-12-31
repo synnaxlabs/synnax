@@ -144,7 +144,7 @@ func (w Writer) Apply(
 			return task.Task{}, err
 		}
 	}
-	t, err := w.svc.retrieve(ctx, w.tx, key)
+	t, err := w.retrieve(ctx, key)
 	if err != nil {
 		return task.Task{}, err
 	}
@@ -162,7 +162,7 @@ func (w Writer) Apply(
 		}
 	}
 	// A new data type of a channel changes the config hash of the task too.
-	if t, err = w.svc.retrieve(ctx, w.tx, key); err != nil {
+	if t, err = w.retrieve(ctx, key); err != nil {
 		return task.Task{}, err
 	}
 	if err = w.checkFit(ctx, t); err != nil {
@@ -183,6 +183,10 @@ func (w Writer) checkFit(ctx context.Context, t task.Task) error {
 		return validate.PathedError(err, "config")
 	}
 	return err
+}
+
+func (w Writer) retrieve(ctx context.Context, key task.Key) (task.Task, error) {
+	return w.svc.retrieve(ctx, w.tx, key)
 }
 
 func (s *Service) retrieve(
