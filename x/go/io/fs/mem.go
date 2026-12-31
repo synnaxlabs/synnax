@@ -298,7 +298,10 @@ type memNode struct {
 		// end of its chunk are zeros that the node does not hold. Zeros written there
 		// change only size, so a file that a disk preallocates costs no memory.
 		chunks [][]byte
-		size   int64
+		// first is the storage of chunks for a file of one chunk, so that a write to a
+		// small file allocates only its bytes.
+		first [1][]byte
+		size  int64
 		sync.Mutex
 	}
 	refs  atomic.Int32
@@ -371,6 +374,9 @@ func (f *memNode) writeChunk(i, at int, p []byte) {
 	}
 	if at >= held && allZero(p) {
 		return
+	}
+	if f.mu.chunks == nil {
+		f.mu.chunks = f.mu.first[:0]
 	}
 	if n := i + 1 - len(f.mu.chunks); n > 0 {
 		f.mu.chunks = append(f.mu.chunks, make([][]byte, n)...)

@@ -184,6 +184,24 @@ var _ = Describe("Mem", func() {
 		Expect(growAllocs(1 << 16)).To(Equal(growAllocs(1 << 10)))
 	})
 
+	It("Should allocate once at most for each write that grows a small file", func() {
+		// AllocsPerRun calls the function once more before it counts.
+		const runs, writes = 100, 8
+		fsys, block := fs.NewMem(), bytes.Repeat([]byte{0xff}, 512)
+		files := make([]fs.File, runs+1)
+		for i := range files {
+			name := strconv.Itoa(i) + ".bin"
+			files[i] = MustOpen(fsys.Open(name, os.O_CREATE|os.O_RDWR))
+		}
+		for write := range writes {
+			next := 0
+			Expect(testing.AllocsPerRun(runs, func() {
+				MustSucceed(files[next].WriteAt(block, int64(write*len(block))))
+				next++
+			})).To(BeNumerically("<=", 1), "write %d", write)
+		}
+	})
+
 	It("Should not copy the held bytes of a file when it grows", func() {
 		const size = 64 << 20
 		f := MustOpen(fs.NewMem().Open("f.bin", os.O_CREATE|os.O_RDWR))
