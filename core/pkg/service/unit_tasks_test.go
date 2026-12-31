@@ -24,6 +24,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/sift"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
@@ -222,7 +223,9 @@ var _ = Describe("Units and tasks", func() {
 	) {
 		key := create(ctx, true).Key()
 		createModbus(ctx, "modbus_write", key)
-		Expect(apply(ctx, key, label("psi"), set("bar"))).To(MatchError(ContainSubstring(
+		Expect(
+			apply(ctx, key, label("psi"), set("bar")),
+		).To(MatchError(ContainSubstring(
 			"Remove the channel from each task that sends it out",
 		)))
 		Expect(unit(ctx, key)).To(BeEmpty())
@@ -237,6 +240,23 @@ var _ = Describe("Units and tasks", func() {
 		Expect(refusal(ctx, key)).To(Equal(service.UnitTasksError{
 			Running: []resource.ID{reads}, Outputs: []resource.ID{writes},
 		}))
+	})
+
+	It("Should change the unit under a Sift stream", func(ctx SpecContext) {
+		key := create(ctx, false).Key()
+		Expect(apply(ctx, key, set("psi"))).To(Succeed())
+		stream := task.Task{
+			Name: "stream",
+			Type: sift.StreamTaskType,
+			Config: msgpack.EncodedJSON{
+				"asset": "rig", "channels": []any{float64(key)},
+			},
+		}
+		inTx(ctx, func(tx gorp.Tx) error {
+			return l.Task.NewWriter(tx).Create(ctx, &stream)
+		})
+		setRunning(ctx, stream.ResourceID(), true)
+		Expect(apply(ctx, key, set("bar"))).To(Succeed())
 	})
 
 	It("Should change the unit under an automation that runs", func(ctx SpecContext) {
