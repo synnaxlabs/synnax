@@ -62,6 +62,7 @@ fn main() {
         release::updater_check_latest,
         release::updater_download,
         release::updater_install,
+        oidc::oidc_secrets,
         oidc::oidc_listen,
         oidc::oidc_wait,
         tls_proxy_failure,
@@ -73,6 +74,7 @@ fn main() {
         keychain::keychain_delete,
         #[cfg(target_os = "macos")]
         mouse::mouse_release,
+        oidc::oidc_secrets,
         oidc::oidc_listen,
         oidc::oidc_wait,
         tls_proxy_failure,

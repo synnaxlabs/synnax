@@ -7,15 +7,23 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-//! The loopback redirect of an OpenID Connect login: the Console listens on a port of
-//! 127.0.0.1 that only this machine reaches, and the browser returns the
-//! authorization code to it.
+//! The machine side of an OpenID Connect login: its random values, and its loopback
+//! redirect. The Console listens on a port of 127.0.0.1 that only this machine reaches,
+//! and the browser returns the authorization code to it.
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use desktop::background::Background;
+use openssl::error::ErrorStack;
+use openssl::hash::{MessageDigest, hash};
+use openssl::rand::rand_priv_bytes;
+use serde::Serialize;
 
 /// How long a login waits for the browser to return.
 const TIMEOUT: Duration = Duration::from_secs(300);
@@ -82,6 +90,54 @@ impl Loopback {
             .await
             .map_err(|e| e.to_string())?
     }
+}
+
+/// The random values of one login.
+#[derive(Serialize)]
+pub struct Secrets {
+    /// Proves to the provider that the Console that started the login finishes it.
+    verifier: String,
+    /// The S256 challenge of the verifier, which the login address carries.
+    challenge: String,
+    /// Ties the redirect to the login.
+    state: String,
+}
+
+impl Secrets {
+    /// Waits for the FIPS module, which makes the values.
+    async fn create(openssl: &Background<()>) -> Result<Self, String> {
+        openssl.get().await.map_err(|e| e.to_string())?;
+        Self::generate().map_err(|e| e.to_string())
+    }
+
+    fn generate() -> Result<Self, ErrorStack> {
+        let verifier = random()?;
+        Ok(Self {
+            challenge: challenge_of(&verifier)?,
+            verifier,
+            state: random()?,
+        })
+    }
+}
+
+/// Returns 32 random bytes as base64url.
+fn random() -> Result<String, ErrorStack> {
+    let mut bytes = [0; 32];
+    rand_priv_bytes(&mut bytes)?;
+    Ok(URL_SAFE_NO_PAD.encode(bytes))
+}
+
+/// Returns the S256 code challenge of the verifier, as RFC 7636 defines it.
+fn challenge_of(verifier: &str) -> Result<String, ErrorStack> {
+    let digest = hash(MessageDigest::sha256(), verifier.as_bytes())?;
+    Ok(URL_SAFE_NO_PAD.encode(digest))
+}
+
+/// Returns new random values for one login. Waits for the FIPS module, and fails with
+/// its error when it did not load.
+#[tauri::command]
+pub async fn oidc_secrets(openssl: tauri::State<'_, Background<()>>) -> Result<Secrets, String> {
+    Secrets::create(&openssl).await
 }
 
 /// Listens on a free port of 127.0.0.1 and returns it. A later call replaces the
@@ -219,6 +275,34 @@ mod tests {
     use super::*;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
+
+    #[test]
+    fn makes_the_challenge_of_rfc_7636() {
+        assert_eq!(
+            challenge_of("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk").unwrap(),
+            "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+        );
+    }
+
+    #[test]
+    fn makes_new_secrets_for_each_login() {
+        let openssl = Background::run(|| Ok(()));
+        let create = || tauri::async_runtime::block_on(Secrets::create(&openssl)).unwrap();
+        let (first, second) = (create(), create());
+        assert_eq!(first.challenge, challenge_of(&first.verifier).unwrap());
+        let values = [first.verifier, first.state, second.verifier, second.state];
+        for (i, value) in values.iter().enumerate() {
+            assert_eq!(URL_SAFE_NO_PAD.decode(value).unwrap().len(), 32);
+            assert!(!values[..i].contains(value));
+        }
+    }
+
+    #[test]
+    fn makes_no_secrets_without_the_fips_module() {
+        let openssl = Background::run(|| Err(std::io::Error::other("no module")));
+        let created = tauri::async_runtime::block_on(Secrets::create(&openssl));
+        assert_eq!(created.err().unwrap(), "no module");
+    }
 
     fn get(port: u16, target: &str) -> String {
         let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();

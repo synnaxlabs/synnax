@@ -68,6 +68,7 @@ import {
   serveOIDC,
   type ServeOIDCParams,
 } from "@/platform/core/server/testutil";
+import { OIDC_SECRETS } from "@/platform/core/testutil";
 import { findButton } from "@/platform/modals/testutil";
 import { Session } from "@/session";
 import { createCore } from "@/session/core/testutil";
@@ -267,6 +268,8 @@ const fakeDesktop = (
         if (keychainFails) throw new Error("no secret service");
         ipc.saved.set(account, secret);
         return undefined;
+      case "oidc_secrets":
+        return OIDC_SECRETS;
       case "oidc_listen":
         ipc.listens += 1;
         return 4242;
@@ -1356,6 +1359,8 @@ describe("Auth login", () => {
           case "keychain_set":
             saved.set(account, secret);
             return undefined;
+          case "oidc_secrets":
+            return OIDC_SECRETS;
           case "oidc_listen":
             return 4242;
           case "oidc_wait":
@@ -1416,6 +1421,8 @@ describe("Auth login", () => {
           case "keychain_set":
             saved.set(account, secret);
             return undefined;
+          case "oidc_secrets":
+            return OIDC_SECRETS;
           case "oidc_listen":
             replace?.();
             return 4242;

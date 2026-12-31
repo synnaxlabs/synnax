@@ -29,13 +29,15 @@ const randomString = (): string =>
     alphabet: "base64url",
   });
 
-// the verifier stays here, and the challenge goes to the provider
-interface PKCE {
+// The random values of one login. The verifier stays here until the login ends, and the
+// challenge and state go to the provider.
+interface Secrets {
   verifier: string;
   challenge: string;
+  state: string;
 }
 
-const createPKCE = async (): Promise<PKCE> => {
+const createBrowserSecrets = async (): Promise<Secrets> => {
   const verifier = randomString();
   const digest = await crypto.subtle.digest(
     "SHA-256",
@@ -44,6 +46,7 @@ const createPKCE = async (): Promise<PKCE> => {
   return {
     verifier,
     challenge: binary.encodeBase64(new Uint8Array(digest), { alphabet: "base64url" }),
+    state: randomString(),
   };
 };
 
@@ -118,8 +121,7 @@ const parseCallback = (query: string, state: string): string => {
 export const authorizeDesktop = async (
   login: auth.OIDCLogin,
 ): Promise<auth.OIDCCredentials> => {
-  const { verifier, challenge } = await createPKCE();
-  const state = randomString();
+  const { verifier, challenge, state } = await invoke<Secrets>("oidc_secrets");
   const port = await invoke<number>("oidc_listen");
   const redirectUri = `http://127.0.0.1:${port}/callback`;
   await Runtime.openExternal(authorizeURL({ login, redirectUri, challenge, state }));
@@ -269,8 +271,7 @@ const leaveForProvider = async (
   login: auth.OIDCLogin,
   start: PendingStart,
 ): Promise<void> => {
-  const { verifier, challenge } = await createPKCE();
-  const state = randomString();
+  const { verifier, challenge, state } = await createBrowserSecrets();
   const redirectUri = `${window.location.origin}/`;
   const url = authorizeURL({ login, redirectUri, challenge, state });
   const pending: z.infer<typeof pendingZ> = {
