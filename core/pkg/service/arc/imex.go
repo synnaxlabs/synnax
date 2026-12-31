@@ -84,7 +84,7 @@ func (s *Service) Export(
 	env := imex.Envelope{
 		Version: versions.Latest, Type: string(s.Type()), Name: a.Base().Name,
 	}
-	file := v5.File{Arc: a, FileUnits: v5.FileUnits{Units: units}}
+	file := v5.File{Arc: a, Units: units}
 	if err = env.Encode(file); err != nil {
 		return imex.Envelope{}, err
 	}

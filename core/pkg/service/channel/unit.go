@@ -116,21 +116,6 @@ func setUnit(c Channel, text string) (Channel, error) {
 	return c, nil
 }
 
-// MoveUnit returns c as a set_unit action with text leaves it, and the move of the
-// numbers beside c. The move is zero when they keep their unit, as with the first unit
-// of c. It returns an error wrapping validate.ErrValidation when the action does.
-func MoveUnit(c Channel, text string) (Channel, UnitMove, error) {
-	next, err := setUnit(c, text)
-	if err != nil {
-		return Channel{}, UnitMove{}, err
-	}
-	move, ok := unitMove(c, next)
-	if !ok {
-		return next, UnitMove{}, nil
-	}
-	return next, move, nil
-}
-
 // addUnit returns c with a new entry of c.Units for text, and the key of the entry. It
 // returns an error wrapping validate.ErrValidation when c has no entry left.
 func addUnit(c Channel, text string) (Channel, UnitKey, error) {
@@ -212,12 +197,15 @@ func labelChange(prev, next Channel) (UnitLabel, bool) {
 	return label, label.Old != label.New
 }
 
-// unitMove returns the change of the unit from prev to next, and false when numbers
-// beside the channel stay in the same entry, or were in none.
-func unitMove(prev, next Channel) (UnitMove, bool) {
+// UnitMoveOf returns the move of the numbers beside a channel when it changes from prev
+// to next. It returns the zero move and false when those numbers stay in the same
+// entry, or were in none, as with the first unit of a channel.
+func UnitMoveOf(prev, next Channel) (UnitMove, bool) {
 	from, to := unitEntry(prev), unitEntry(next)
-	move := UnitMove{Key: from, Old: next.Units[from], New: next.Units[to]}
-	return move, move.Old != "" && from != to
+	if from == to || next.Units[from] == "" {
+		return UnitMove{}, false
+	}
+	return UnitMove{Key: from, Old: next.Units[from], New: next.Units[to]}, true
 }
 
 // unitsChanged runs the hooks of the Service for a change of the units of a channel
@@ -229,7 +217,7 @@ func (w Writer) unitsChanged(ctx context.Context, prev, next Channel) error {
 			return err
 		}
 	}
-	move, ok := unitMove(prev, next)
+	move, ok := UnitMoveOf(prev, next)
 	if !ok || w.svc.cfg.UnitMoved == nil {
 		return nil
 	}

@@ -157,16 +157,15 @@ var _ = Describe("Unit", func() {
 				channel.UnitKey(1<<15)),
 		)
 
-		DescribeTable("MoveUnit",
+		DescribeTable("UnitMoveOf",
 			func(texts units, text string, key channel.UnitKey, move channel.UnitMove) {
 				ch := number
 				ch.Units = texts
-				next, got := MustSucceed2(channel.MoveUnit(ch, text))
-				Expect(next).To(Equal(MustSucceed(
-					channel.SetUnitPayload{Unit: text}.Handle(ch),
-				)))
+				next := MustSucceed(channel.SetUnitPayload{Unit: text}.Handle(ch))
 				Expect(next.Unit).To(Equal(key))
+				got, moved := channel.UnitMoveOf(ch, next)
 				Expect(got).To(Equal(move))
+				Expect(moved).To(Equal(move.Old != ""))
 			},
 			Entry("to another unit", units{0: "psi"}, "bar", laterBar,
 				channel.UnitMove{Old: "psi", New: "bar"}),
@@ -199,7 +198,6 @@ var _ = Describe("Unit", func() {
 				}, Equal([]string{"unit"})),
 			)
 			Expect(channel.SetUnitPayload{Unit: text}.Handle(ch)).Error().To(refusal)
-			Expect(channel.MoveUnit(ch, text)).Error().To(refusal)
 			Expect(channel.LabelUnit(ch, channel.UnlabeledUnit, text)).Error().
 				To(refusal)
 		},

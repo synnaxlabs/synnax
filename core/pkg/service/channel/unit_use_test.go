@@ -155,13 +155,13 @@ var _ = Describe("Units of a program", func() {
 			Entry("a program in the same unit", "psi", psi, telem.Int16T),
 		)
 
-		DescribeTable("SkippedSamples",
+		DescribeTable("SampleChanges with another unit",
 			func(prev, next string, before, after []channel.UnitUse, want string) {
 				var changes []channel.UnitChange
 				if want != "" {
 					changes = []channel.UnitChange{{Message: want}}
 				}
-				Expect(channel.SkippedSamples(in(prev), in(next), before, after)).
+				Expect(channel.SampleChanges(in(prev), in(next), before, after)).
 					To(Equal(changes))
 			},
 			Entry("a unit that does not convert", "psi", "V", follows, psi,
@@ -176,7 +176,7 @@ var _ = Describe("Units of a program", func() {
 				"skips each new sample, since V does not convert to psi"),
 		)
 
-		DescribeTable("RelabeledSamples",
+		DescribeTable("SampleChanges with a corrected unit",
 			func(has, corrected [2]string, uses []channel.UnitUse, want string) {
 				// The channel had the first text, and has the second one now.
 				in := func(texts [2]string) channel.Channel {
@@ -193,7 +193,7 @@ var _ = Describe("Units of a program", func() {
 				if want != "" {
 					changes = []channel.UnitChange{{Message: want}}
 				}
-				Expect(channel.RelabeledSamples(in(has), in(corrected), uses)).
+				Expect(channel.SampleChanges(in(has), in(corrected), uses, uses)).
 					To(Equal(changes))
 			},
 			Entry("another unit of the program", [2]string{"psi", "bar"},
@@ -236,7 +236,7 @@ var _ = Describe("Units of a program", func() {
 				volts.Unit: "V",
 			}
 			uses := []channel.UnitUse{{Channel: a, Unit: later}}
-			Expect(channel.SkippedSamples(none, volts, follows, uses)).To(BeNil())
+			Expect(channel.SampleChanges(none, volts, follows, uses)).To(BeNil())
 		})
 	})
 
@@ -300,10 +300,10 @@ var _ = Describe("Units of a program", func() {
 		})
 	})
 
-	Describe("KeepUnits", func() {
+	Describe("UsedUnits", func() {
 		It("Should drop the units of the channels that are not in use", func() {
 			uses := []channel.UnitUse{{Channel: a}, {Channel: b}}
-			Expect(channel.KeepUnits(uses, []channel.Key{b})).
+			Expect(channel.UsedUnits(uses, []channel.Key{b})).
 				To(Equal([]channel.UnitUse{{Channel: b}}))
 			Expect(uses).To(Equal([]channel.UnitUse{{Channel: a}, {Channel: b}}))
 		})

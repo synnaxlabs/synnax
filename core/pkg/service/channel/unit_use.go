@@ -65,45 +65,35 @@ func TypeOf(c Channel, uses []UnitUse) telem.DataType {
 	return DataTypeIn(c, key)
 }
 
-// SkippedSamples returns the change of a program that reads a channel when it takes the
-// new samples of prev with before, and skips those of next with after, because their
-// unit does not convert to the one that the program reads. It returns nil for any other
-// program.
-func SkippedSamples(prev, next Channel, before, after []UnitUse) []UnitChange {
-	if _, _, skipped := skipped(prev, before); skipped {
+// SampleChanges returns what changes in the samples that a program reads when its
+// channel changes from prev to next, and the units of the program from before to after.
+// The program can start to skip each new sample, because the unit does not convert to
+// the one that it reads. With a corrected text of a unit it can also convert the
+// samples in another way. The conversion to another unit that the new samples get is no
+// change, since the program keeps its numbers.
+func SampleChanges(prev, next Channel, before, after []UnitUse) []UnitChange {
+	_, _, wasSkipped := skipped(prev, before)
+	if gives, takes, skips := skipped(next, after); skips {
+		if wasSkipped {
+			return nil
+		}
+		return []UnitChange{{Message: fmt.Sprintf(
+			"skips each new sample, since %s does not convert to %s", gives, takes,
+		)}}
+	}
+	if prev.Unit != next.Unit {
 		return nil
 	}
-	gives, takes, ok := skipped(next, after)
-	if !ok {
-		return nil
-	}
-	return []UnitChange{{Message: fmt.Sprintf(
-		"skips each new sample, since %s does not convert to %s", gives, takes,
-	)}}
-}
-
-// RelabeledSamples returns the change of a program that reads a channel with uses when
-// the units of prev get the texts that those of next have. The program then converts
-// each new sample in another way, or skips it. It returns nil for any other program,
-// such as one that reads the unit of the channel.
-func RelabeledSamples(prev, next Channel, uses []UnitUse) []UnitChange {
-	if changes := SkippedSamples(prev, next, uses, uses); changes != nil {
-		return changes
-	}
-	var (
-		before, converted = conversionOf(prev, uses)
-		after, converts   = conversionOf(next, uses)
-		_, _, wasSkipped  = skipped(prev, uses)
-		_, _, skips       = skipped(next, uses)
-	)
+	from, converted := conversionOf(prev, before)
+	to, converts := conversionOf(next, after)
 	switch {
-	case skips || converted == converts && before == after && !wasSkipped:
+	case converted == converts && from == to && !wasSkipped:
 		return nil
 	case converts:
-		return []UnitChange{{Message: describeConversion(next, uses)}}
+		return []UnitChange{{Message: describeConversion(next, after)}}
 	case converted:
 		return []UnitChange{{
-			Message: describeConversion(prev, uses) + " until this change",
+			Message: describeConversion(prev, before) + " until this change",
 		}}
 	default:
 		return []UnitChange{{Message: "skips each new sample until this change"}}
@@ -186,8 +176,8 @@ func DropUnit(uses []UnitUse, key Key) []UnitUse {
 	})
 }
 
-// KeepUnits returns the entries of uses whose channel is in used.
-func KeepUnits(uses []UnitUse, used []Key) []UnitUse {
+// UsedUnits returns the entries of uses whose channel is in used.
+func UsedUnits(uses []UnitUse, used []Key) []UnitUse {
 	return slices.DeleteFunc(slices.Clone(uses), func(u UnitUse) bool {
 		return !slices.Contains(used, u.Channel)
 	})

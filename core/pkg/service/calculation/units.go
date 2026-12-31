@@ -181,72 +181,50 @@ func (w Writer) setUnits(ctx context.Context, key Key, units []channel.UnitUse) 
 // valuesChange is the message of a calculation that gives other numbers.
 const valuesChange = "the calculation gives other numbers"
 
-// LabelChanges returns the calculations that give other numbers when the units of ch
-// have the texts that ch holds, in place of the ones in snap. Those are calculations
-// that read ch, and the one that writes it. It only counts the ones that Denied refuses
-// with allowed. It compiles each calculation, so snap must not be an open snapshot,
-// which blocks every write.
-func (s *Service) LabelChanges(
+// ChannelChanges returns the calculations that give other numbers when a corrected unit
+// gives the channel of next, in place of the one in snap, the units that next holds.
+// Those are calculations that read the channel, and the one that writes it. With
+// another unit for its new samples, it returns the calculations that cannot take the
+// channel as they did. The others convert those samples, or keep the unit that they
+// had. It only counts the ones that Denied refuses with allowed. It compiles each
+// calculation, so snap must not be an open snapshot, which blocks every write.
+func (s *Service) ChannelChanges(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	ch channel.Channel,
+	next channel.Channel,
 	allowed func(resource.ID) bool,
 ) (effects []channel.UnitEffect, hidden int, err error) {
-	var stored channel.Channel
+	var prev channel.Channel
 	if err := s.channels.NewRetrieve().
-		Where(channel.MatchKeys(ch.Key())).
-		Entry(&stored).
+		Where(channel.MatchKeys(next.Key())).
+		Entry(&prev).
 		Exec(ctx, snap); err != nil {
 		return nil, 0, err
 	}
-	return s.unitEffects(ctx, snap, ch.Key(), allowed, func(
+	move, _ := channel.UnitMoveOf(prev, next)
+	corrects := prev.Unit == next.Unit
+	return s.unitEffects(ctx, snap, next.Key(), allowed, func(
 		c Calculation, output channel.Channel,
 	) (changes []channel.UnitChange, err error) {
-		if slices.Contains(c.Reads, ch.Key()) {
-			changes = channel.RelabeledSamples(stored, ch, c.Units)
+		reads := slices.Contains(c.Reads, next.Key())
+		uses := move.Uses(c.Units, next.Key())
+		if reads {
+			changes = channel.SampleChanges(prev, next, c.Units, uses)
 		}
-		same, refused, err := s.compare(ctx, snap, output, c, ch, c.Units)
-		if err != nil || len(refused) > 0 || same {
-			return append(changes, refused...), err
-		}
-		return append(changes, channel.UnitChange{Message: valuesChange}), nil
-	})
-}
-
-// MoveChanges returns the calculations that cannot take ch as they did once its new
-// samples are in the unit that text names: those that read ch, and the one that writes
-// it. The others convert those samples, or keep the unit that they had. It returns an
-// error wrapping validate.ErrValidation when text is not valid, and is otherwise like
-// LabelChanges.
-func (s *Service) MoveChanges(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	ch channel.Channel,
-	text string,
-	allowed func(resource.ID) bool,
-) (effects []channel.UnitEffect, hidden int, err error) {
-	next, move, err := channel.MoveUnit(ch, text)
-	if err != nil || next.Unit == ch.Unit {
-		return nil, 0, err
-	}
-	return s.unitEffects(ctx, snap, ch.Key(), allowed, func(
-		c Calculation, output channel.Channel,
-	) (changes []channel.UnitChange, err error) {
-		if !slices.Contains(c.Reads, ch.Key()) {
-			return nil, nil
-		}
-		uses := move.Uses(c.Units, ch.Key())
-		changes = channel.SkippedSamples(ch, next, c.Units, uses)
-		if channel.TypeOf(ch, c.Units) == channel.TypeOf(next, uses) {
+		retyped := channel.TypeOf(prev, c.Units) != channel.TypeOf(next, uses)
+		if !corrects && (!reads || !retyped) {
 			return changes, nil
 		}
-		_, refused, err := s.compare(ctx, snap, output, c, next, uses)
+		same, refused, err := s.compare(ctx, snap, output, c, next, uses)
+		if corrects && !same && len(refused) == 0 {
+			refused = []channel.UnitChange{{Message: valuesChange}}
+		}
 		return append(changes, refused...), err
 	})
 }
 
 // unitEffects returns the effect of each calculation that reads or writes the channel
-// with key and that changesOf returns a change for, by the rules of LabelChanges.
+// with key and that changesOf returns a change for, by the rules of ChannelChanges.
 // changesOf gets the calculation and the channel that it writes.
 func (s *Service) unitEffects(
 	ctx context.Context,

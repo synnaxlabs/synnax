@@ -333,99 +333,83 @@ func (s *Service) UnitChanges(
 	ctx context.Context,
 	key Key,
 ) ([]channel.UnitEffect, error) {
-	effect, err := s.changesOf(ctx, key, nil)
+	effect, err := s.changesOf(ctx, key, unitView{})
 	if err != nil || len(effect.Changes) == 0 {
 		return nil, err
 	}
 	return []channel.UnitEffect{effect}, nil
 }
 
-// LabelChanges returns the Arcs that take other numbers when the units of ch have the
-// texts that ch holds, in place of the ones that the channel has.
-func (s *Service) LabelChanges(
+// ChannelChanges returns the Arcs that take other numbers when a corrected unit gives
+// the channel of next the units that next holds. With another unit for its new samples,
+// it returns the Arcs that cannot take the channel as they did. The others convert
+// those samples, or keep the unit that they had. It changes nothing.
+func (s *Service) ChannelChanges(
 	ctx context.Context,
-	ch channel.Channel,
+	next channel.Channel,
 ) ([]channel.UnitEffect, error) {
-	arcs, err := s.users(ctx, s.cfg.DB, ch.Key())
+	stored, err := s.retrieveChannels(ctx, s.cfg.DB, []channel.Key{next.Key()})
+	if err != nil || len(stored) == 0 {
+		return nil, err
+	}
+	arcs, err := s.users(ctx, s.cfg.DB, next.Key())
 	if err != nil {
 		return nil, err
 	}
-	stored, err := s.retrieveChannels(ctx, s.cfg.DB, []channel.Key{ch.Key()})
-	if err != nil {
-		return nil, err
-	}
-	held := heldChannels{params: s.params}
 	var effects []channel.UnitEffect
 	for _, a := range arcs {
-		base := a.Base()
-		effect, err := s.changesOf(ctx, base.Key, &ch)
+		changes, err := s.channelChanges(ctx, a, stored[0], next)
 		if errors.Is(err, query.ErrNotFound) {
 			continue
 		}
 		if err != nil {
 			return nil, err
 		}
-		if len(stored) > 0 && slices.Contains(held.reads(&a), ch.Key()) {
-			effect.Changes = append(
-				effect.Changes,
-				channel.RelabeledSamples(stored[0], ch, base.Units)...,
-			)
-		}
-		if len(effect.Changes) > 0 {
-			effects = append(effects, effect)
-		}
-	}
-	return effects, nil
-}
-
-// MoveChanges returns the Arcs that cannot take ch as they did once its new samples are
-// in the unit that text names. The others convert those samples, or keep the unit that
-// they had. It returns an error wrapping validate.ErrValidation when text is not valid.
-func (s *Service) MoveChanges(
-	ctx context.Context,
-	ch channel.Channel,
-	text string,
-) ([]channel.UnitEffect, error) {
-	next, move, err := channel.MoveUnit(ch, text)
-	if err != nil || next.Unit == ch.Unit {
-		return nil, err
-	}
-	arcs, err := s.users(ctx, s.cfg.DB, ch.Key())
-	if err != nil {
-		return nil, err
-	}
-	held := heldChannels{params: s.params}
-	var effects []channel.UnitEffect
-	for _, a := range arcs {
-		base := a.Base()
-		var changes []channel.UnitChange
-		reads := slices.Contains(held.reads(&a), ch.Key())
-		uses := move.Uses(base.Units, ch.Key())
-		if reads {
-			changes = channel.SkippedSamples(ch, next, base.Units, uses)
-		}
-		if channel.TypeOf(ch, base.Units) != channel.TypeOf(next, uses) {
-			refused, err := s.refusals(
-				ctx, base.Key, unitView{relabeled: &next, move: move},
-			)
-			if errors.Is(err, query.ErrNotFound) {
-				continue
-			}
-			if err != nil {
-				return nil, err
-			}
-			changes = append(changes, refused...)
-			if reads && len(changes) == 0 && a.Type() == TypeAutomation {
-				changes = append(changes, channel.UnitChange{Message: decimalsChange})
-			}
-		}
-		if len(changes) > 0 {
+		if base := a.Base(); len(changes) > 0 {
 			effects = append(effects, channel.UnitEffect{
 				Record: ResourceID(base.Key), Name: base.Name, Changes: changes,
 			})
 		}
 	}
 	return effects, nil
+}
+
+// channelChanges returns what changes in a when its channel changes from prev to next.
+func (s *Service) channelChanges(
+	ctx context.Context,
+	a Arc,
+	prev, next channel.Channel,
+) ([]channel.UnitChange, error) {
+	var (
+		base    = a.Base()
+		held    = heldChannels{params: s.params}
+		reads   = slices.Contains(held.reads(&a), next.Key())
+		move, _ = channel.UnitMoveOf(prev, next)
+		uses    = move.Uses(base.Units, next.Key())
+		view    = unitView{relabeled: &next, move: move}
+		changes []channel.UnitChange
+	)
+	if reads {
+		changes = channel.SampleChanges(prev, next, base.Units, uses)
+	}
+	if prev.Unit == next.Unit {
+		effect, err := s.changesOf(ctx, base.Key, view)
+		return append(changes, effect.Changes...), err
+	}
+	// A program that keeps its unit compiles to the same code, unless the channel now
+	// gives it another data type.
+	if channel.TypeOf(prev, base.Units) == channel.TypeOf(next, uses) {
+		return changes, nil
+	}
+	refused, err := s.refusals(ctx, base.Key, view)
+	if err != nil {
+		return nil, err
+	}
+	changes = append(changes, refused...)
+	if reads && len(changes) == 0 && a.Type() == TypeAutomation {
+		changes = []channel.UnitChange{{Message: decimalsChange}}
+	}
+	return changes, nil
 }
 
 // refusals returns each reason why the Arc with key does not compile with view, and
@@ -481,13 +465,13 @@ func (s *Service) users(
 	return arcs, err
 }
 
-// changesOf returns the Arc with key and what changes in it with the new units of
-// relabeled. When relabeled is nil, the changes are those of the units that the Arc
-// ignores. The effect has no changes for an Arc that then does the same.
+// changesOf returns the Arc with key and what changes in it with the units of view.
+// When view is the zero value, the changes are those of the units that the Arc ignores.
+// The effect has no changes for an Arc that then does the same.
 func (s *Service) changesOf(
 	ctx context.Context,
 	key Key,
-	relabeled *channel.Channel,
+	view unitView,
 ) (channel.UnitEffect, error) {
 	return resolver.CompileConsistent(ctx, s.cfg.DB, func(
 		snap gorp.Snapshot,
@@ -501,15 +485,13 @@ func (s *Service) changesOf(
 		s.recordArc(lookups, key, hash, base)
 		next := base
 		effect := channel.UnitEffect{Record: ResourceID(key), Name: base.Name}
-		if relabeled == nil {
+		if view.relabeled == nil {
 			next.Units = channel.FollowUnits(base.Units)
 			if len(next.Units) == len(base.Units) {
 				return effect, nil
 			}
 		}
-		effect.Changes, err = s.compareUnits(
-			ctx, snap, lookups, a, next, unitView{relabeled: relabeled},
-		)
+		effect.Changes, err = s.compareUnits(ctx, snap, lookups, a, next, view)
 		return effect, err
 	})
 }

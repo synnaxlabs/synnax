@@ -82,7 +82,7 @@ func (s *Service) UnitChanges(
 	}
 	var (
 		allowed func(resource.ID) bool
-		ch      channel.Channel
+		next    channel.Channel
 	)
 	if err = s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
 		subject := auth.GetSubject(ctx)
@@ -95,7 +95,7 @@ func (s *Service) UnitChanges(
 			return access.Denied(subject, access.ActionRetrieve, named)
 		}
 		if req.Channel != 0 {
-			ch, err = s.labeledChannel(ctx, snap, req)
+			next, err = s.changedChannel(ctx, snap, req)
 		}
 		return err
 	}); err != nil {
@@ -103,7 +103,7 @@ func (s *Service) UnitChanges(
 	}
 	return resolver.RetryChanged(ctx, func() (UnitChangesResponse, error) {
 		if req.Channel != 0 {
-			return s.channelChanges(ctx, ch, req.Unit, allowed)
+			return s.channelChanges(ctx, next, allowed)
 		}
 		effects, err := s.internal.UnitChanges(ctx, req.Arc)
 		return visible(effects, allowed), err
@@ -127,8 +127,8 @@ func visible(
 	return res
 }
 
-// labeledChannel returns the channel of req with its labels.
-func (s *Service) labeledChannel(
+// changedChannel returns the channel of req with its labels and its unit.
+func (s *Service) changedChannel(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	req UnitChangesRequest,
@@ -146,37 +146,26 @@ func (s *Service) labeledChannel(
 			return channel.Channel{}, validate.PathedError(err, "labels")
 		}
 	}
-	return ch, nil
+	if req.Unit == nil {
+		return ch, nil
+	}
+	return channel.SetUnitPayload{Unit: *req.Unit}.Handle(ch)
 }
 
-// channelChanges returns the Arcs and the calculations that change when the new samples
-// of ch get the unit that text names, or with the labels of ch when text is nil.
+// channelChanges returns the Arcs and the calculations that change when their channel
+// becomes next.
 func (s *Service) channelChanges(
 	ctx context.Context,
-	ch channel.Channel,
-	text *string,
+	next channel.Channel,
 	allowed func(resource.ID) bool,
 ) (UnitChangesResponse, error) {
-	var (
-		arcs, calculations []channel.UnitEffect
-		hidden             int
-		err                error
-	)
-	if text == nil {
-		arcs, err = s.internal.LabelChanges(ctx, ch)
-	} else {
-		arcs, err = s.internal.MoveChanges(ctx, ch, *text)
-	}
+	arcs, err := s.internal.ChannelChanges(ctx, next)
 	if err != nil {
 		return UnitChangesResponse{}, err
 	}
-	if text == nil {
-		calculations, hidden, err = s.calculation.LabelChanges(ctx, s.db, ch, allowed)
-	} else {
-		calculations, hidden, err = s.calculation.MoveChanges(
-			ctx, s.db, ch, *text, allowed,
-		)
-	}
+	calculations, hidden, err := s.calculation.ChannelChanges(
+		ctx, s.db, next, allowed,
+	)
 	if err != nil {
 		return UnitChangesResponse{}, err
 	}

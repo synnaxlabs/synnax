@@ -37,8 +37,8 @@ interface Choice {
   confirm: string;
   edit: Pick<Channel.EditParams, "unit" | "unitLabels">;
   /**
-   * The query for the programs that the choice changes. Null for a unit of samples that
-   * have none, since the programs from before a first unit go on as they are.
+   * The query for the programs that the choice changes. Null for the first unit of the
+   * channel, since the programs from before it go on as they are.
    */
   query: arc.UnitChangesParams | null;
 }
@@ -64,16 +64,17 @@ const propose = (ch: channel.Channel, next: string): Choice[] => {
     all: next === "" ? "It never had a unit" : `It was always ${next}`,
   };
   if (now === "") {
+    // The numbers of a program can still be in a unit that the channel had.
+    const hadUnit = Object.values(units).some((text) => text !== "");
     const all: Choice = {
       key: "all",
       label: labels.all,
       note: "The numbers stay the same.",
       confirm: "Set unit",
       edit: { unitLabels },
-      query: null,
+      query: hadUnit ? { channel: channelKey, labels: unitLabels } : null,
     };
     if (virtual) return [all];
-    const hadUnit = Object.values(units).some((text) => text !== "");
     const stored = hadUnit ? "stored samples with no unit" : "stored samples";
     return [
       {
@@ -82,7 +83,6 @@ const propose = (ch: channel.Channel, next: string): Choice[] => {
         label: labels.new,
         note: `The ${stored} stay as they are.`,
         edit: { unit: next },
-        // The numbers of a program can still be in a unit that the channel had.
         query: hadUnit ? { channel: channelKey, unit: next } : null,
       },
       { ...all, note: `The ${stored} are in ${next} too. The numbers stay the same.` },

@@ -199,7 +199,7 @@ func (w Writer) unitsEdited(
 		if err = w.unitsChanged(ctx, prev, step); err != nil {
 			return err
 		}
-		_, left := unitMove(prev, step)
+		_, left := UnitMoveOf(prev, step)
 		moved = moved || left
 		prev = step
 	}

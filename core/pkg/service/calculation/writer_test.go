@@ -914,7 +914,7 @@ var _ = Describe("Writer", func() {
 			})
 		})
 
-		Describe("LabelChanges", func() {
+		Describe("ChannelChanges with a corrected unit", func() {
 			// changes returns what changes once the unit of ch has the label text.
 			changes := func(
 				ctx SpecContext, ch channel.Key, text string,
@@ -925,7 +925,7 @@ var _ = Describe("Writer", func() {
 					Where(channel.MatchKeys(ch)).
 					Entry(&stored).
 					Exec(ctx, node.DB)).To(Succeed())
-				effects, hidden := MustSucceed2(svc.LabelChanges(
+				effects, hidden := MustSucceed2(svc.ChannelChanges(
 					ctx,
 					node.DB,
 					MustSucceed(channel.LabelUnit(stored, stored.Unit, text)),
@@ -968,6 +968,26 @@ var _ = Describe("Writer", func() {
 				)))
 			})
 
+			It("Should name a calculation that skips samples of an unknown unit", func(
+				ctx SpecContext,
+			) {
+				label(ctx, in, "", "psi", nil)
+				MustSucceed(output(ctx, "plain", "return in + 50"))
+				unknown := in
+				Expect(channels.NewRetrieve().
+					Where(channel.MatchKeys(in.Key())).
+					Entry(&unknown).
+					Exec(ctx, node.DB)).To(Succeed())
+				unknown = MustSucceed(channel.SetUnitPayload{}.Handle(unknown))
+				Expect(gorp.WrapWriter[channel.Key, *channel.Channel](node.DB).
+					Set(ctx, &unknown)).To(Succeed())
+				Expect(changes(ctx, in.Key(), "V")).To(effect("plain", Equal(
+					channel.UnitChange{
+						Message: "skips each new sample, since V does not convert to psi",
+					},
+				)))
+			})
+
 			It("Should name a calculation that does not compile with the label", func(
 				ctx SpecContext,
 			) {
@@ -998,7 +1018,7 @@ var _ = Describe("Writer", func() {
 			})
 		})
 
-		Describe("MoveChanges", func() {
+		Describe("ChannelChanges with another unit", func() {
 			var whole channel.Channel
 			BeforeEach(func(ctx SpecContext) {
 				whole = createChannel(ctx, channel.Channel{
@@ -1008,14 +1028,19 @@ var _ = Describe("Writer", func() {
 					Units:    map[channel.UnitKey]string{0: "psi"},
 				})
 			})
+			// to returns ch with new samples in the unit that text names.
+			to := func(ch channel.Channel, text string) channel.Channel {
+				GinkgoHelper()
+				return MustSucceed(channel.SetUnitPayload{Unit: text}.Handle(ch))
+			}
 			// changes returns the changes of each calculation once the new samples of
 			// whole are in the unit that text names.
 			changes := func(
 				ctx SpecContext, text string, allowed bool,
 			) (map[string][]channel.UnitChange, int) {
 				GinkgoHelper()
-				effects, hidden := MustSucceed2(svc.MoveChanges(
-					ctx, node.DB, whole, text,
+				effects, hidden := MustSucceed2(svc.ChannelChanges(
+					ctx, node.DB, to(whole, text),
 					func(resource.ID) bool { return allowed },
 				))
 				byName := make(map[string][]channel.UnitChange, len(effects))
@@ -1042,8 +1067,8 @@ var _ = Describe("Writer", func() {
 						Name:     "back",
 						DataType: telem.Float32T,
 						Virtual:  true,
-						Unit:     1,
-						Units:    map[channel.UnitKey]string{0: "psi", 1: "V"},
+						Unit:     2,
+						Units:    map[channel.UnitKey]string{0: "psi", 1: "V", 2: ""},
 					})
 					MustSucceed(output(ctx, "kept", "return back"))
 					Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -1051,10 +1076,8 @@ var _ = Describe("Writer", func() {
 							Key: 1, Old: "V",
 						}, nil)
 					})).To(Succeed())
-					back.Unit = 2
-					back.Units = map[channel.UnitKey]string{0: "psi", 1: "V", 2: ""}
-					effects, _ := MustSucceed2(svc.MoveChanges(
-						ctx, node.DB, back, "psi",
+					effects, _ := MustSucceed2(svc.ChannelChanges(
+						ctx, node.DB, to(back, "psi"),
 						func(resource.ID) bool { return true },
 					))
 					Expect(effects).To(ConsistOf(HaveField("Changes", ConsistOf(
@@ -1075,8 +1098,8 @@ var _ = Describe("Writer", func() {
 				label(ctx, out, "", "psi", nil)
 				Expect(retrieve.Entry(&out).Exec(ctx, node.DB)).To(Succeed())
 				Expect(out.UnitText()).To(Equal("psi"))
-				effects, _ := MustSucceed2(svc.MoveChanges(
-					ctx, node.DB, out, "V",
+				effects, _ := MustSucceed2(svc.ChannelChanges(
+					ctx, node.DB, to(out, "V"),
 					func(resource.ID) bool { return true },
 				))
 				Expect(effects).To(BeEmpty())
