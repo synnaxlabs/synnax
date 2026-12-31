@@ -8,7 +8,7 @@ description:
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Field } from "@/components/field";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 This page lists the properties of an [ICD](/reference/hardware/icds), its messages, and
@@ -370,7 +370,13 @@ a message by the value at one pointer, or by a value that is present at a pointe
   as `StringJSONMatch`.
 </Field.Item>
 
-<Field.Item id="match-pointer" label="Pointer" field="pointer" type="string">
+<Field.Item
+  id="match-pointer"
+  label="Pointer"
+  field="pointer"
+  type="string"
+  default='""'
+>
   The JSON pointer to the value that the rule tests, such as `/type`.
 </Field.Item>
 

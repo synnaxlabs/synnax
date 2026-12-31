@@ -27,7 +27,7 @@ describe("Serial.Port commands", () => {
     });
     await openCommandPalette("Connect serial");
     await selectCommand("Connect serial device");
-    expect(await screen.findByLabelText(/^Port/)).toBeTruthy();
+    expect(await screen.findByLabelText(/^Serial port/)).toBeTruthy();
   });
 
   it("should offer the connect command to an engineer", async () => {
