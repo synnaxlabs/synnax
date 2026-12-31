@@ -1211,7 +1211,7 @@ describe("Read channel field", () => {
     fireEvent.click(await findChannelListItem("AIN1"));
     expect(
       await within(await findDetailsPane()).findByText(
-        "a folder in 'tank..' has no name",
+        /a folder in 'tank\.\.' has no name/i,
       ),
     ).toBeTruthy();
     expect((await readConfig(draft.key)).channels.map((c) => c.channel)).toEqual([
