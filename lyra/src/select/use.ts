@@ -166,12 +166,17 @@ export const useOrder = <K extends record.Key>(): SelectionOrder<K> => {
     const element = getElement(key);
     if (element != null) openContextMenu(element);
   };
+  const hasMenu = (key: K): boolean => {
+    const element = getElement(key);
+    return element != null && registry.hasMenu(element);
+  };
   return {
     getOrder,
     scrollTo,
     click,
     doubleClick,
     contextMenu,
+    hasMenu,
     subscribe: (listener) => {
       const stopRegistry = registry.subscribe(listener);
       const stopData = subscribeData(listener);
