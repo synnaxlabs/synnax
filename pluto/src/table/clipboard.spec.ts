@@ -861,7 +861,7 @@ describe("table clipboard", () => {
 
   it("widens a column that is too narrow for a new type of cell", async () => {
     const result = await renderClipboard(["b"]);
-    const { minWidth = 0 } = Table.Cell.REGISTRY.setpoint;
+    const minWidth = Table.Cell.minWidthOf(Table.Cell.defaultConfig("setpoint"));
     expect(minWidth).toBeGreaterThan(80);
     const config = table.cellConfigZ.parse({ variant: "setpoint" });
     const ev = pasteEvent([{ row: 0, col: 0, config, borders: {} }]);
@@ -877,7 +877,7 @@ describe("table clipboard", () => {
 
   it("keeps the width of a column whose cell keeps its type", async () => {
     const result = await renderClipboard(["b"]);
-    const { minWidth = 0 } = Table.Cell.REGISTRY.setpoint;
+    const minWidth = Table.Cell.minWidthOf(Table.Cell.defaultConfig("setpoint"));
     const paste = async (units: string) => {
       const config = table.cellConfigZ.parse({ variant: "setpoint", units });
       const ev = pasteEvent([{ row: 0, col: 0, config, borders: {} }]);

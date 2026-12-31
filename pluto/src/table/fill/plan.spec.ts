@@ -389,7 +389,7 @@ describe("a fill of a table", () => {
 
   describe("the width of a column", () => {
     const button = (): Content => ({ config: { variant: "button", label: "Vent" } });
-    const { minWidth = 0 } = Table.Cell.REGISTRY.button;
+    const minWidth = Table.Cell.minWidthOf(Table.Cell.defaultConfig("button"));
     const widths = (t: table.Table, direction: "x" | "y"): number[] =>
       fill(t, ["a1"], 1, { direction }).next.columns.map(({ size }) => size);
 

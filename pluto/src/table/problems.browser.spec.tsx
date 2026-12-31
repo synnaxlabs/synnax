@@ -346,7 +346,7 @@ describe("problems of a table", () => {
         },
         {
           held: [{ channel: command.key, key: "purge", name: "Purge sequence" }],
-          size: Cell.MIN_WIDTHS.setpoint,
+          size: Cell.minWidthOf(Cell.defaultConfig("setpoint")),
         },
       );
       await s.waitForCauses(1);
@@ -541,7 +541,7 @@ describe("problems of a table", () => {
         enumeration,
       },
     };
-    const size = Cell.MIN_WIDTHS.setpoint;
+    const size = Cell.minWidthOf(Cell.defaultConfig("setpoint"));
     const plain = await setup(cells, { explains: false, size });
     const explained = await setup(cells, { size });
     // The causes name a cell only after it started its reads. The plain table mounted

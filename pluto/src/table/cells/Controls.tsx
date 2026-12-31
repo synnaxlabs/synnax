@@ -16,7 +16,7 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Text } from "@synnaxlabs/lyra/text";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { box, color, location, primitive, TimeSpan } from "@synnaxlabs/x";
+import { box, color, location, primitive, type text, TimeSpan } from "@synnaxlabs/x";
 import {
   type CSSProperties,
   type PropsWithChildren,
@@ -66,13 +66,30 @@ const STATE_WEIGHT = 450;
 export const MIN_WIDTHS = {
   button: 100,
   switch: 100,
-  // Holds a typed 1000.5 whole at the default size, with Set and the state beside it.
-  setpoint: 240,
   select: 180,
-} as const satisfies Record<Variant, number>;
+} as const satisfies Partial<Record<Variant, number>>;
 
-// The least width in px of a setpoint that shows its units. Its state needs more.
-const UNITS_WIDTH = 150;
+interface SetpointWidths {
+  /** The least width that shows the units. */
+  units: number;
+  /** The least width that shows the units and the state. */
+  state: number;
+}
+
+/**
+ * The least widths in px of a setpoint, by the size of its text. Each one holds a
+ * number such as 1000.5 whole, also while a person types it beside Set.
+ */
+export const SETPOINT_WIDTHS: Record<text.Level, SetpointWidths> = {
+  tiny: { units: 140, state: 230 },
+  small: { units: 140, state: 230 },
+  p: { units: 170, state: 240 },
+  h5: { units: 170, state: 240 },
+  h4: { units: 180, state: 270 },
+  h3: { units: 210, state: 320 },
+  h2: { units: 240, state: 370 },
+  h1: { units: 270, state: 420 },
+};
 
 const COLOR = CSS.variable("symbol-color");
 
@@ -398,7 +415,8 @@ export const Setpoint = (
   const { units, level, onClickDelay } = props;
   const [fillColor] = Color.useValues([props.fillColor]);
   const { deleted, disabled, value, send } = useSettable("setpoint", props);
-  const hasState = showsState(props, MIN_WIDTHS.setpoint);
+  const widths = SETPOINT_WIDTHS[level];
+  const hasState = showsState(props, widths.state);
   return (
     <Frame
       {...props}
@@ -410,7 +428,7 @@ export const Setpoint = (
       <Command.NumberField
         value={value}
         onSend={send}
-        units={box.width(props.box) < UNITS_WIDTH ? undefined : units}
+        units={box.width(props.box) < widths.units ? undefined : units}
         fillColor={fillColor}
         size={Component.TEXT_LEVEL_SIZES[level]}
         level={level}

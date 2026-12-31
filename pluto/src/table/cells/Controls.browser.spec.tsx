@@ -25,6 +25,7 @@ import {
   Rate,
   scale,
   scheduler,
+  text,
   TimeSpan,
   TimeStamp,
   xy,
@@ -390,6 +391,9 @@ describe("Cell.Button", () => {
   });
 });
 
+// The least widths of a setpoint whose text has the default size.
+const WIDTHS = Cell.SETPOINT_WIDTHS[Cell.defaultConfig("setpoint").level];
+
 describe("Cell.Setpoint", () => {
   preloadMath();
   const SETPOINT = { variant: "setpoint", stateChannel: STATE, units: "psi" } as const;
@@ -477,16 +481,38 @@ describe("Cell.Setpoint", () => {
     },
   );
 
-  it("should show a typed number whole in the narrowest cell with a state", async () => {
-    const s = await setup(SETPOINT, {
-      values: { [COMMAND]: 70, [STATE]: 68 },
-      width: Cell.MIN_WIDTHS.setpoint,
-    });
-    await typeAndPressSet(s, "1000.5");
-    const { scrollWidth, clientWidth } = s.getByRole("textbox");
-    expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
-    expect(s.find(".pluto-table__control-state")).toBeTruthy();
-  });
+  const LEVELS = text.levelZ.options;
+
+  it.each(LEVELS)(
+    "should show a typed number whole beside the state in a narrow cell of size %s",
+    async (level) => {
+      const s = await setup(
+        { ...SETPOINT, level },
+        {
+          values: { [COMMAND]: 70, [STATE]: 68 },
+          width: Cell.SETPOINT_WIDTHS[level].state,
+        },
+      );
+      await typeAndPressSet(s, "1000.5");
+      const { scrollWidth, clientWidth } = s.getByRole("textbox");
+      expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
+      expect(s.find(".pluto-table__control-state")).toBeTruthy();
+    },
+  );
+
+  it.each(LEVELS)(
+    "should show a number whole beside its units in a narrow cell of size %s",
+    async (level) => {
+      const s = await setup(
+        { ...SETPOINT, level },
+        { values: { [COMMAND]: 1000.5 }, width: Cell.SETPOINT_WIDTHS[level].units },
+      );
+      const input = s.getByRole<HTMLInputElement>("textbox");
+      await expect.poll(() => input.value).toBe("1000.5");
+      expect(input.scrollWidth).toBeLessThanOrEqual(input.clientWidth);
+      expect(s.queryByText("psi")).not.toBeNull();
+    },
+  );
 
   it("should send the last commanded number again", async () => {
     const s = await setup(SETPOINT, { values: { [COMMAND]: 70, [STATE]: 68 } });
@@ -543,9 +569,9 @@ describe("Cell.Setpoint", () => {
   });
 
   it.each([
-    ["both", Cell.MIN_WIDTHS.setpoint, true, true],
-    ["only the units", Cell.MIN_WIDTHS.setpoint - 1, false, true],
-    ["neither", 100, false, false],
+    ["both", WIDTHS.state, true, true],
+    ["only the units", WIDTHS.state - 1, false, true],
+    ["neither", WIDTHS.units - 1, false, false],
   ])("should show %s in a cell of %d px", async (_, width, hasState, hasUnits) => {
     const s = await setup(SETPOINT, { width });
     const state = s.container.querySelector(".pluto-table__control-state");
@@ -706,8 +732,8 @@ describe("control cells", () => {
   // The worker gives the number that shows before a setpoint.
   it.each([
     ["switch", Cell.MIN_WIDTHS.switch, "On"],
-    ["setpoint", Cell.MIN_WIDTHS.setpoint, undefined],
-    ["setpoint", Cell.MIN_WIDTHS.setpoint - 1, "70"],
+    ["setpoint", WIDTHS.state, undefined],
+    ["setpoint", WIDTHS.state - 1, "70"],
     ["button", Cell.MIN_WIDTHS.button, undefined],
   ] as const)(
     "should give a copy of a %s %d px wide the text %s",
@@ -804,7 +830,7 @@ describe("control cells", () => {
   );
 
   it.each([
-    ["setpoint", Cell.MIN_WIDTHS.setpoint],
+    ["setpoint", WIDTHS.state],
     ["setpoint", 400],
     ["select", Cell.MIN_WIDTHS.select],
     ["select", 400],
