@@ -658,11 +658,12 @@ func (s *Service) report(p *peer, cause error) {
 	st := newStatus(*p.link.Load(), telem.NewTimeStamp(s.cfg.Clock.Now()), cause)
 	st.Details.Version, st.Details.Cluster = p.version, p.cluster
 	if st.Details.State == p.reported.Details.State {
-		if st.Description == p.reported.Description &&
+		if st.Variant == p.reported.Variant && st.Message == p.reported.Message &&
+			st.Description == p.reported.Description &&
 			reflect.DeepEqual(st.Details, p.reported.Details) {
 			return
 		}
-		// Only the reason or the last contact is new.
+		// Only the text or the last contact is new.
 		st.Time = p.reported.Time
 	}
 	if cause != nil {

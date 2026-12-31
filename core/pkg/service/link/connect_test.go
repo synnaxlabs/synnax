@@ -1891,6 +1891,19 @@ var _ = Describe("Connections", func() {
 			Expect(b.statusOf(ctx, key)).To(Equal(before))
 		})
 
+		It("Should correct the text of a stored status and keep since when it holds",
+			func(ctx SpecContext) {
+				key := a.answer(ctx)
+				stored := MustSucceed(a.statusOf(ctx, key))
+				stored.Message = "Away"
+				a.store(ctx, stored)
+				a.keep()
+				Eventually(a.statusOf).WithArguments(ctx, key).Should(SatisfyAll(
+					beDown("the other Core has not connected yet"),
+					HaveField("Time", stored.Time),
+				))
+			})
+
 		It("Should not say that another address shut down", func(ctx SpecContext) {
 			silent := MustOpen(net.Listen("tcp", "127.0.0.1:0"))
 			key := b.dial(ctx, a, "Core A", false)
