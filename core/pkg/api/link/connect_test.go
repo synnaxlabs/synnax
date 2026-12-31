@@ -134,7 +134,9 @@ var _ = Describe("Connect", func() {
 			if err := svc.APIKey.NewWriter(tx).Delete(ctx, key.Key); err != nil {
 				return err
 			}
-			return svc.Auth.NewWriter(tx).RevokeCredential(ctx, key.Key)
+			return svc.Auth.NewWriter(tx).RevokeCredential(
+				ctx, auth.EndReasonRevoked, key.Key,
+			)
 		}),
 		Entry("a user that is deleted", func(ctx SpecContext, tx gorp.Tx) error {
 			return svc.User.NewWriter(tx).Delete(ctx, visitor)

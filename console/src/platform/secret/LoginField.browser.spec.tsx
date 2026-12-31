@@ -7,15 +7,32 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { secret } from "@synnaxlabs/client";
+import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
 import { deep } from "@synnaxlabs/x";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { uniqueName } from "@synnaxlabs/x/testutil";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import * as z from "zod";
 
 import { Secret } from "@/platform/secret";
-import { createConsoleWrapper } from "@/testutil";
+import { createSecret } from "@/platform/secret/testutil";
+import {
+  createConsoleWrapper,
+  findDialogTriggerByText,
+  getInputBounds,
+} from "@/testutil";
+
+const client = createTestClient();
+
+const created: secret.Key[] = [];
+
+afterEach(async () => {
+  cleanup();
+  for (const key of created.splice(0)) await client.secrets.delete(key);
+});
 
 const schema = z.object({ username: z.string(), password: z.string() });
 
@@ -23,13 +40,53 @@ type Values = z.infer<typeof schema>;
 
 const path = deep.path<Values>();
 
+interface FixtureProps {
+  password: secret.Key;
+}
+
+const Fixture = ({ password }: FixtureProps): ReactElement => {
+  const form = Form.use({ schema, values: { username: "operator", password } });
+  return (
+    <div style={{ width: "140rem" }}>
+      <Form.Form<typeof schema> {...form}>
+        <Form.Sections>
+          <Form.Section title="Security">
+            <Secret.LoginField
+              username={path.username}
+              password={path.password}
+              name="Line 2"
+              rack={0}
+            />
+          </Form.Section>
+        </Form.Sections>
+      </Form.Form>
+    </div>
+  );
+};
+
+describe("Secret.LoginField", () => {
+  it("keeps the username and the password equally wide for a long secret name", async () => {
+    const { key, name } = await createSecret(
+      client,
+      created,
+      uniqueName("Plant floor broker password ".repeat(4)),
+    );
+    const { wrapper } = await createConsoleWrapper({ client });
+    render(<Fixture password={key} />, { wrapper });
+    const password = (await findDialogTriggerByText(name)).getBoundingClientRect();
+    const username = getInputBounds(screen.getByLabelText(/^Username/));
+    expect(password.top).toBeCloseTo(username.top, 0);
+    expect(password.width).toBeCloseTo(username.width, 0);
+  });
+});
+
 const PASSWORD_PROPS = { type: "password" } as const;
 
-interface FixtureProps {
+interface RowFixtureProps {
   onChange: (values: Values) => void;
 }
 
-const Fixture = ({ onChange }: FixtureProps): ReactElement => {
+const RowFixture = ({ onChange }: RowFixtureProps): ReactElement => {
   const form = Form.use({
     schema,
     values: { username: "", password: "" },
@@ -51,12 +108,12 @@ const Fixture = ({ onChange }: FixtureProps): ReactElement => {
     </Form.Form>
   );
 };
-Fixture.displayName = "Fixture";
+RowFixture.displayName = "RowFixture";
 
 const renderRow = async () => {
   const onChange = vi.fn<(values: Values) => void>();
   const { wrapper } = await createConsoleWrapper({ client: null });
-  render(<Fixture onChange={onChange} />, { wrapper });
+  render(<RowFixture onChange={onChange} />, { wrapper });
   const username = await screen.findByRole("textbox", { name: "Username" });
   const password = document.querySelector<HTMLInputElement>("input[type=password]");
   if (password == null) throw new Error("the password has no field");

@@ -12,6 +12,7 @@ package ingest
 import (
 	"context"
 	"fmt"
+	"maps"
 	"time"
 
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -35,6 +36,26 @@ type queuedFill struct {
 	channel channel.Channel
 	// next is the time before which the reader sent the fill.
 	next telem.TimeStamp
+}
+
+// moveBack moves back the positions that a delete or a loss made wrong, and those of
+// the sender.
+func (r *reader) moveBack(ctx context.Context) error {
+	back, taken := r.engine.cfg.Fills.TakeBack()
+	if len(back) == 0 {
+		return nil
+	}
+	Positions(back).lower(r.sent)
+	for key := range back {
+		// A sample can be stored before the next live one, which then must not
+		// continue the last one. An unsent end already stops that, and fillGap still
+		// needs it.
+		if !r.ends[key].unsent {
+			delete(r.ends, key)
+		}
+	}
+	maps.Copy(r.back, taken)
+	return r.emit(ctx, batch{back: back})
 }
 
 // takeFills queues the part of each pending fill behind the position of the reader, and

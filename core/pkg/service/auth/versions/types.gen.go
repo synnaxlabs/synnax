@@ -27,3 +27,15 @@ type Scope = v4.Scope
 // Session is a logged-in subject. It ends when it is revoked or when no request has
 // used it for the idle timeout.
 type Session = v4.Session
+
+// EndReason says why a session ended before it was idle.
+type EndReason = v4.EndReason
+
+const (
+	EndReasonRevoked         EndReason = v4.EndReasonRevoked
+	EndReasonPasswordChanged EndReason = v4.EndReasonPasswordChanged
+)
+
+// EndedSession records why a session ended, so the Core can tell the client that still
+// holds its token. The Core deletes it after the idle timeout.
+type EndedSession = v4.EndedSession

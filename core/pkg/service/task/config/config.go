@@ -42,28 +42,19 @@ import (
 // Store persists the configuration records of one task type. A record's key is the key
 // of its task, and deleting the task deletes the record.
 type Store interface {
+	preparer
 	channelReader
 	fitChecker
 	rewriter
 	// Type returns the task type whose records the store owns.
 	Type() string
-	// Prepare decodes data into the store's record type under key and validates it
-	// against snap, writing nothing. name is the name of the task that owns the record.
-	// It returns the record to write, or an error wrapping validate.ErrValidation when
-	// data does not decode or fails validation.
-	Prepare(
-		ctx context.Context,
-		snap gorp.Snapshot,
-		key uuid.UUID,
-		name string,
-		data msgpack.EncodedJSON,
-	) (Record, error)
 	// Edit applies the path actions at cursors to the record stored under key, removes
 	// each part that references a part of a record that no longer exists, as Detach
 	// does, then prepares the result as Prepare does. An error of a check against other
-	// records passes when the stored record had one at the same path, with the same
-	// value there, so an edit keeps a break that the record already had and refuses a
-	// new one. Each cursor is past the segment that names the config. Edit returns the
+	// records or of ServiceConfig.ValidateSave passes when the stored record had one at
+	// the same path, with the same value there and in each field that the rule links to
+	// it. So an edit keeps a break that the record already had and refuses a new one.
+	// Each cursor is past the segment that names the config. Edit returns the
 	// record to write, and whether it differs from the result of the actions alone,
 	// such as by a filled default or a removed part. It returns an error wrapping
 	// query.ErrNotFound when no record exists, or validate.ErrValidation when an action
@@ -128,6 +119,30 @@ type rewriter interface {
 	// rule refuses changes too. It returns false for a type that has no setting for
 	// the start.
 	DisableAutoStart(ctx context.Context, tx gorp.Tx, key uuid.UUID) (bool, error)
+}
+
+// preparer is the part of Store that builds the record of a whole config.
+type preparer interface {
+	// Prepare decodes data into the store's record type under key and validates it
+	// against snap, writing nothing. name is the name of the task that owns the record.
+	// It returns the record to write, or an error wrapping validate.ErrValidation when
+	// data does not decode or fails validation.
+	Prepare(
+		ctx context.Context,
+		snap gorp.Snapshot,
+		key uuid.UUID,
+		name string,
+		data msgpack.EncodedJSON,
+	) (Record, error)
+	// Convert is Prepare for a config that an older Core stored. It accepts one that
+	// breaks a rule of ServiceConfig.ValidateSave, so the user can open it and fix it.
+	Convert(
+		ctx context.Context,
+		snap gorp.Snapshot,
+		key uuid.UUID,
+		name string,
+		data msgpack.EncodedJSON,
+	) (Record, error)
 }
 
 // channelReader is the part of Store that reads the channels of a stored record.
@@ -376,6 +391,14 @@ type ServiceConfig[T any, E entry[T]] struct {
 	//
 	// [OPTIONAL] - nil when the entry type has no validation rules.
 	ValidateEntry func(E) error
+	// ValidateSave checks an entry that a create, an edit, or an import saves, after
+	// ValidateEntry, for the rules that a config from an older Core can break. Convert
+	// does not run it, and Edit keeps a break that the stored entry already had. An
+	// error of a rule on several fields must name the others, as
+	// validate.Validator.TernaryLinked does, or an edit of one of them passes too.
+	//
+	// [OPTIONAL] - nil when the entry type has no such rules.
+	ValidateSave func(E) error
 	// InlineReads returns the fields of an entry that hold a channel whose samples the
 	// task reads, and that no reference covers, since ResolveEntry moves them to a
 	// field that has one. An import moves them as it moves a reference.
@@ -427,6 +450,7 @@ func (c ServiceConfig[T, E]) Override(other ServiceConfig[T, E]) ServiceConfig[T
 	c.ReconcileEntry = override.Nil(c.ReconcileEntry, other.ReconcileEntry)
 	c.ImportEntry = override.Nil(c.ImportEntry, other.ImportEntry)
 	c.ValidateEntry = override.Nil(c.ValidateEntry, other.ValidateEntry)
+	c.ValidateSave = override.Nil(c.ValidateSave, other.ValidateSave)
 	c.InlineReads = override.Nil(c.InlineReads, other.InlineReads)
 	c.Rates = override.Nil(c.Rates, other.Rates)
 	c.Points = override.Nil(c.Points, other.Points)
@@ -583,19 +607,74 @@ func (s *Service[T, E]) Prepare(
 	name string,
 	data msgpack.EncodedJSON,
 ) (Record, error) {
+	e, err := s.decode(data)
+	if err != nil {
+		return Record{}, err
+	}
+	return s.save(ctx, snap, key, name, nil, e)
+}
+
+// Convert implements Store.
+func (s *Service[T, E]) Convert(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	key uuid.UUID,
+	name string,
+	data msgpack.EncodedJSON,
+) (Record, error) {
+	e, err := s.decode(data)
+	if err != nil {
+		return Record{}, err
+	}
+	return s.prepare(ctx, snap, key, name, nil, e)
+}
+
+func (s *Service[T, E]) decode(data msgpack.EncodedJSON) (E, error) {
 	b, err := json.Marshal(data)
 	if err != nil {
-		return Record{}, errors.Wrapf(
+		return nil, errors.Wrapf(
 			validate.ErrValidation, "encoding %s config: %s", s.cfg.Type, err,
 		)
 	}
 	e := E(new(T))
 	if err := json.Unmarshal(b, e); err != nil {
-		return Record{}, errors.Wrapf(
+		return nil, errors.Wrapf(
 			validate.ErrValidation, "decoding %s config: %s", s.cfg.Type, err,
 		)
 	}
-	return s.prepare(ctx, snap, key, name, nil, e)
+	return e, nil
+}
+
+// save is prepare for an entry that a user saves, which must pass ValidateSave too,
+// except for a break that stored already had.
+func (s *Service[T, E]) save(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	key uuid.UUID,
+	name string,
+	stored, e E,
+) (Record, error) {
+	rec, err := s.prepare(ctx, snap, key, name, stored, e)
+	if err != nil || s.cfg.ValidateSave == nil {
+		return rec, err
+	}
+	refused := s.cfg.ValidateSave(e)
+	if refused == nil {
+		return rec, nil
+	}
+	keep, err := Ratchet((*T)(stored), (*T)(e), func(stored *T, keep Keep) error {
+		if err := s.cfg.ValidateSave(stored); err != nil && !keep(err) {
+			return err
+		}
+		return nil
+	})
+	if err != nil {
+		return Record{}, err
+	}
+	if keep == nil || !keep(refused) {
+		return Record{}, refused
+	}
+	return rec, nil
 }
 
 // Edit implements Store.
@@ -630,7 +709,7 @@ func (s *Service[T, E]) Edit(
 	if err != nil {
 		return Record{}, false, err
 	}
-	rec, err := s.prepare(ctx, snap, key, name, stored, redecoded)
+	rec, err := s.save(ctx, snap, key, name, stored, redecoded)
 	if err != nil {
 		return Record{}, false, err
 	}

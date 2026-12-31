@@ -18,7 +18,7 @@ from synnax.project.types_gen import (
     RetrieveResponse,
     Where,
 )
-from synnax.util import parse_key
+from synnax.util import key_of, parse_key
 from x import filter
 
 Lookup: TypeAlias = Key | str | Project
@@ -31,10 +31,11 @@ def look_up_key(client: UnaryClient, project: Lookup) -> Key:
     project has it.
 
     :param project: The key or the name of the project, or the project.
+    :raises ValidationError: If the project has no key.
     :raises NotFoundError: If no project has the name.
     """
     if isinstance(project, Project):
-        return project.key
+        return key_of("project", project)
     if not isinstance(project, str):
         return project
     key = parse_key(project)

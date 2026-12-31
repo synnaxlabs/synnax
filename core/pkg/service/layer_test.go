@@ -45,6 +45,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
 	oidctestutil "github.com/synnaxlabs/synnax/pkg/service/auth/oidc/testutil"
+	. "github.com/synnaxlabs/synnax/pkg/service/auth/testutil"
 	authv0 "github.com/synnaxlabs/synnax/pkg/service/auth/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/avatar"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
@@ -1769,7 +1770,7 @@ var _ = Describe("Layer", func() {
 			Expect(second.Close(ctx)).To(Succeed())
 			third := open("second-password-2")
 			Expect(third.Auth.Authenticate(ctx, token)).Error().
-				To(MatchError(auth.ErrInvalidToken))
+				To(HaveWireType("sy.auth.invalid_token.password_changed"))
 			Expect(third.Close(ctx)).To(Succeed())
 		},
 	)
@@ -2701,9 +2702,10 @@ var _ = Describe("Auth methods", func() {
 			ctx,
 			node,
 			service.LayerConfig{OIDCProviders: []oidc.Provider{{
-				Name:     "idp",
-				Issuer:   idp.Issuer(),
-				ClientID: oidctestutil.ClientID,
+				Name:                "idp",
+				Issuer:              idp.Issuer(),
+				ClientID:            oidctestutil.ClientID,
+				UserCreationEnabled: true,
 			}}},
 		))
 		StartRun(layer.Run)

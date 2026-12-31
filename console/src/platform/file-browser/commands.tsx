@@ -27,6 +27,7 @@ export const COMMANDS = [
     aliases: ["previous"],
     icon: <Icon.Arrow.Left />,
     keys: ["Alt+ArrowLeft", "Mod+["],
+    job: "View",
   }),
   Command.create({
     key: FORWARD_COMMAND,
@@ -34,6 +35,7 @@ export const COMMANDS = [
     aliases: ["next"],
     icon: <Icon.Arrow.Right />,
     keys: ["Alt+ArrowRight", "Mod+]"],
+    job: "View",
   }),
   Command.create({
     key: UP_COMMAND,
@@ -41,6 +43,7 @@ export const COMMANDS = [
     aliases: ["parent", "up"],
     icon: <Icon.Arrow.Up />,
     keys: ["Alt+ArrowUp", "Mod+ArrowUp"],
+    job: "View",
   }),
   Command.create({
     key: EDIT_PATH_COMMAND,
@@ -48,6 +51,7 @@ export const COMMANDS = [
     aliases: ["address", "location"],
     icon: <Icon.Folder />,
     keys: ["Control+L", "Mod+Shift+G"],
+    job: "View",
   }),
   Command.create({
     key: FILTER_COMMAND,
@@ -55,6 +59,7 @@ export const COMMANDS = [
     aliases: ["search", "find"],
     icon: <Icon.Search />,
     keys: ["Mod+F"],
+    job: "View",
   }),
   Command.create({
     key: HIDDEN_FILES_COMMAND,
@@ -62,5 +67,6 @@ export const COMMANDS = [
     aliases: ["toggle", "dotfiles"],
     icon: <Icon.Hidden />,
     keys: ["Mod+Shift+."],
+    job: "View",
   }),
 ];
