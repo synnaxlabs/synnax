@@ -27,12 +27,12 @@ import (
 	"github.com/synnaxlabs/x/set"
 )
 
-// Check adds a diagnostic for each constant integer operation in ctx.AST, format
-// string placeholders included, that overflows its type or divides by zero. It warns of
-// each write in ctx.Values that overflows when its unit converts, and takes the writes
-// from there. It reads types from ctx.TypeMap, so run it after type unification. It
-// only reports: the runtime computes every value.
-func Check[T antlr.ParserRuleContext](ctx context.Context[T]) {
+// Check adds a diagnostic for each constant integer operation in nodes, format string
+// placeholders included, that overflows its type or divides by zero. It warns of each
+// write in ctx.Values that overflows when its unit converts, and takes the writes from
+// there, so nodes must hold the whole program. It reads types from ctx.TypeMap, so run
+// it after type unification. It only reports: the runtime computes every value.
+func Check[T antlr.ParserRuleContext](ctx context.Context[T], nodes ...antlr.Tree) {
 	w := walker{
 		diags:      ctx.Diagnostics,
 		fmtStrings: ctx.FmtStrings,
@@ -42,7 +42,9 @@ func Check[T antlr.ParserRuleContext](ctx context.Context[T]) {
 			results: make(map[antlr.Tree]result),
 		},
 	}
-	w.walk(ctx.AST)
+	for _, node := range nodes {
+		w.walk(node)
+	}
 	reported := make(set.Set[antlr.Tree])
 	for _, write := range ctx.Values.Writes {
 		if reported.Contains(write.AST) {
@@ -113,8 +115,7 @@ func (w walker) checkWrite(write context.UnitWrite) {
 }
 
 // checkValue warns at node when expr has a known value that overflows target in the
-// unit
-// of target. It returns false when the value is not known.
+// unit of target. It returns false when the value is not known.
 func (w walker) checkValue(
 	node antlr.ParserRuleContext,
 	expr parser.IExpressionContext,

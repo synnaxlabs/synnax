@@ -61,7 +61,7 @@ func AnalyzeProgram(ctx acontext.Context[parser.IProgramContext]) {
 		substituteTypeMap(ctx)
 	}
 	expression.CheckSeriesNegations(ctx)
-	constant.Check(ctx)
+	constant.Check(ctx, ctx.AST)
 	checkFieldValues(ctx)
 	checkComputedReads(ctx)
 }
