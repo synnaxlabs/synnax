@@ -345,6 +345,9 @@ type Layer struct {
 	RBAC *rbac.Service
 	// Password stores passwords and checks proofs of them.
 	Password *password.Service
+	// RootPasswordGenerated is true when OpenLayer generated the root password, so the
+	// RootPasswordFile of its config, if any, holds a new one.
+	RootPasswordGenerated bool
 	// APIKey stores API keys and checks proofs of them.
 	APIKey *apikey.Service
 	// Invite stores one-time invites that link a provider account to a user.
@@ -1277,6 +1280,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				if err = publishRootPassword(cfg, creds); !ok(err, nil) {
 					return nil, err
 				}
+				l.RootPasswordGenerated = true
 			}
 		}
 		if root, rootPasswordChanged, err = user.ProvisionRoot(
