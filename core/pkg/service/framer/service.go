@@ -404,9 +404,7 @@ func (s *Service) DeleteTimeRange(
 // checkExist returns an error for a key of keys that is not free and has no channel, as
 // a delete from the key does.
 func (s *Service) checkExist(ctx context.Context, keys channel.Keys) error {
-	stored := lo.Uniq(lo.Reject(keys, func(k channel.Key, _ int) bool {
-		return k.Free()
-	}))
+	stored := lo.Reject(keys, func(k channel.Key, _ int) bool { return k.Free() })
 	var channels []channel.Channel
 	if err := s.cfg.Channel.NewRetrieve().
 		Where(channel.MatchKeys(stored...)).

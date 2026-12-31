@@ -879,8 +879,7 @@ var _ = Describe("Picked clocks", func() {
 		)
 
 		// writeValues writes values on a picked clock as the data of idx, whose data
-		// type
-		// is now int64, at the seconds at.
+		// type is now int64, at the seconds at.
 		writeValues := func(ctx SpecContext, at []telem.TimeStamp, values ...int64) {
 			GinkgoHelper()
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
