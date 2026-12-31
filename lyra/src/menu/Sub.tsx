@@ -73,10 +73,10 @@ export interface SubProps extends PropsWithChildren {
  * surface. A menu opens one submenu at a time. ArrowLeft and Escape close one level. A
  * click inside the content keeps a context menu open unless it picks an item or an
  * option that leaves the menu. A context menu over the content acts in the content, so
- * it keeps its own clicks and keys. While its menu filters by text that its name does not
- * match, the items of a {@link Dialog} show in the menu, with the name of the submenu
- * before each label. Text typed outside a field of the submenu closes it and goes to
- * the filter of the menu.
+ * it keeps its own clicks and keys. While its menu filters by text that its name does
+ * not match, the items of a {@link Dialog} show in the menu, with the name of the
+ * submenu before each label. Text typed outside a field of the submenu closes it and
+ * goes to the filter of the menu.
  *
  * @example
  * <Menu.Menu>
