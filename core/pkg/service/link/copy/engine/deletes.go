@@ -129,7 +129,7 @@ func (d *Deletes) AddKept(
 	tr telem.TimeRange,
 	end telem.TimeStamp,
 ) bool {
-	return d.add(key, tr, end, true)
+	return d.add(key, tr, end, false)
 }
 
 func (d *Deletes) add(
