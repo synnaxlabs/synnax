@@ -55,6 +55,9 @@ unsafe extern "C" {
     fn EVP_SIGNATURE_get0_provider(m: *const c_void) -> *const c_void;
     fn EVP_CIPHER_fetch(c: *mut c_void, n: *const c_char, p: *const c_char) -> *mut c_void;
     fn EVP_CIPHER_get0_provider(m: *const c_void) -> *const c_void;
+    fn RAND_get0_private(c: *mut c_void) -> *mut c_void;
+    fn EVP_RAND_CTX_get0_rand(r: *mut c_void) -> *mut c_void;
+    fn EVP_RAND_get0_provider(r: *const c_void) -> *const c_void;
     fn OSSL_PROVIDER_get0_name(p: *const c_void) -> *const c_char;
 }
 
@@ -78,6 +81,10 @@ fn serves_each_algorithm_from_the_module() {
         let aes = EVP_CIPHER_fetch(ctx, c"AES-256-GCM".as_ptr(), props);
         assert!(!aes.is_null());
         assert_eq!(name(EVP_CIPHER_get0_provider(aes)), c"fips");
+        let rand = RAND_get0_private(ctx);
+        assert!(!rand.is_null());
+        let rand = EVP_RAND_CTX_get0_rand(rand);
+        assert_eq!(name(EVP_RAND_get0_provider(rand)), c"fips");
         // The program links MD5 and ChaCha20, but only the default provider has them.
         assert!(EVP_MD_fetch(ctx, c"MD5".as_ptr(), props).is_null());
         assert!(EVP_CIPHER_fetch(ctx, c"ChaCha20-Poly1305".as_ptr(), props).is_null());
