@@ -356,7 +356,7 @@ describe("writes to a json channel", () => {
   const SAMPLE = { valve: "open", limits: [1, 2] };
   const create = (
     key: channel.Key,
-    name: channel.Name,
+    name: channel.Path,
     dataType: DataType,
   ): channel.Payload =>
     channel.payloadZ.parse({ key, name, dataType, leaseholder: 1, virtual: true });

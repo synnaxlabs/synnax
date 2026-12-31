@@ -119,7 +119,7 @@ const createChangeWrite = async (
           channels.store.get(change.channels),
           (ch) => patchChannel(ch, { group: change.group }),
         );
-    case "rename_channel":
+    case "edit_channel":
       return (since) =>
         writeEach(
           channels.store,
@@ -127,12 +127,12 @@ const createChangeWrite = async (
           channels.store.get([change.channel]),
           (ch) =>
             patchChannel(ch, {
-              name: change.name,
-              description: change.description ?? ch.description,
+              handle: change.handle,
+              name: change.name ?? ch.name,
               dataType: change.dataType ?? ch.dataType,
             }),
         );
-    case "rename_group":
+    case "edit_group":
       return (since) =>
         writeEach(
           groups.store,
@@ -140,7 +140,7 @@ const createChangeWrite = async (
           groups.store.get([change.group]),
           (g) => ({
             ...g,
-            name: change.name,
+            handle: change.handle,
           }),
         );
     case "move_groups": {

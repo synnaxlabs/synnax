@@ -186,7 +186,7 @@ export const createStreamer = ({
     onLive?.();
     onOpen?.();
     const handleChange = (frame: framer.Frame) => {
-      const namesInFrame = frame.uniqueNames.sort(channelNameSort);
+      const namesInFrame = frame.uniquePaths.sort(channelNameSort);
       applied = applied.then(async () => {
         for (const name of namesInFrame) {
           const series = frame.get(name);

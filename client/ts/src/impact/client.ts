@@ -27,8 +27,8 @@ import {
   type Plan,
   planRequestZ,
   planZ,
-  type RenameChannelChange,
-  type RenameGroupChange,
+  type EditChannelChange,
+  type EditGroupChange,
   responseZ,
   type UngroupGroupsChange,
 } from "@/impact/types.gen";
@@ -261,30 +261,30 @@ export const moveChannels = (
   group: to,
 });
 
-/** The edits that a rename of a channel can make to it in the same write. */
-export interface RenameChannelEdits {
-  /** description is the new description of the channel. An empty one removes it. */
-  description?: RenameChannelChange["description"];
+/** The edits that a change of the handle of a channel can make in the same write. */
+export interface ChannelEdits {
+  /** name is the new name of the channel. An empty one removes it. */
+  name?: EditChannelChange["name"];
   /** dataType is the new data type of the channel. */
-  dataType?: RenameChannelChange["dataType"];
+  dataType?: EditChannelChange["dataType"];
 }
 
 /**
- * Returns the change that renames the channel with key to name, and heals the tombstone
- * at its new path. It also makes edits to the channel. When the Core refuses the name
- * or an edit, the channel keeps all its values.
+ * Returns the change that gives the channel with key a new handle, and heals the
+ * tombstone at its new path. It also makes edits to the channel. When the Core refuses
+ * the handle or an edit, the channel keeps all its values.
  */
-export const renameChannel = (
+export const editChannel = (
   key: channel.Key,
-  name: string,
-  edits: RenameChannelEdits = {},
-): RenameChannelChange => ({ type: "rename_channel", channel: key, name, ...edits });
+  handle: channel.Handle,
+  edits: ChannelEdits = {},
+): EditChannelChange => ({ type: "edit_channel", channel: key, handle, ...edits });
 
-/** Returns the change that renames the channel folder with key to name. */
-export const renameGroup = (key: group.Key, name: string): RenameGroupChange => ({
-  type: "rename_group",
+/** Returns the change that gives the channel folder with key a new handle. */
+export const editGroup = (key: group.Key, handle: string): EditGroupChange => ({
+  type: "edit_group",
   group: key,
-  name,
+  handle,
 });
 
 /**

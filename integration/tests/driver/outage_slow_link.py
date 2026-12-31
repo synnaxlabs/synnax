@@ -155,7 +155,7 @@ class OutageManyChannels(ModbusOutageCase):
             )
             for i in range(TEXT_CHANNEL_COUNT)
         ]
-        names.extend(text.handle for text in texts)
+        names.extend(text.name for text in texts)
         device = self.core.modbus.servers.create(
             ModbusSim.create_server(self.core, self.rack.key)
         )

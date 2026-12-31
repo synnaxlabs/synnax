@@ -31,8 +31,7 @@ export const unitParamsZ = z.union([
 
 /**
  * One unit for every channel of a call, such as "psi", or a map or a record of channel
- * to unit. A record makes each key a string, so a key that is also the name of another
- * channel of the call needs a map.
+ * to unit.
  */
 export type UnitParams = z.input<typeof unitParamsZ>;
 
@@ -67,7 +66,7 @@ const keyUnits = async (
     params instanceof Map
       ? [...params]
       : Object.entries(params).map(([property, unit]) => [
-          lookups.includes(property) ? property : channel.recordLookup(property),
+          channel.recordLookup(property),
           unit,
         ]);
   const found = await retrieveChannels(entries.map(([lookup]) => lookup));
@@ -89,8 +88,7 @@ const keyUnits = async (
 };
 
 /**
- * @param lookups - The channels of the write. A property of a record that holds only
- * digits names one of them by its name first, and is a key otherwise.
+ * @param lookups - The channels of the write.
  * @param payloads - The channel of each lookup.
  * @returns the unit of each key that params names. One unit for every channel leaves
  * out the channels that hold no numbers.
@@ -140,8 +138,7 @@ export class ReadUnits {
   }
 
   /**
-   * @param lookups - The channels of the reader. A property of a record that holds only
-   * digits names one of them by its name first, and is a key otherwise.
+   * @param lookups - The channels of the reader.
    * @param payloads - The channel of each lookup.
    * @throws {NotFoundError} if params names a channel that does not exist.
    * @throws {ValidationError} if params names a channel that is not in lookups, if it

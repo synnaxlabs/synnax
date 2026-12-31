@@ -119,7 +119,7 @@ export class Iterator {
   /**
    * Opens the iterator, configuring it to iterate over the telemetry in the channels
    * with the given keys within the provided time range.
-   * @param retrieveChannels - Resolves channel names to keys and data types.
+   * @param retrieveChannels - Resolves channel paths to keys and data types.
    * @param client - The stream client allowing streaming of iterated data.
    * @param opts - See {@link IteratorConfig}.
    */

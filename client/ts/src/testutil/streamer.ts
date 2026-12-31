@@ -76,7 +76,7 @@ export class PushStreamer implements framer.Streamer {
 
 /** Returns whether a JSON series of frame holds marker. */
 const holds = (frame: framer.Frame, marker: string): boolean =>
-  frame.uniqueNames.some((name) => {
+  frame.uniquePaths.some((name) => {
     const series = frame.get(name);
     return (
       series.dataType?.equals(DataType.JSON) === true &&

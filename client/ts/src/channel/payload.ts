@@ -12,8 +12,6 @@ import * as z from "zod";
 
 import {
   type Key,
-  type Name,
-  nameZ,
   type Payload,
   payloadZ,
 } from "@/channel/types.gen";
@@ -26,13 +24,13 @@ import { util } from "@/util";
  */
 export const newZ = z.strictObject(
   payloadZ.pick({
+    handle: true,
     name: true,
     leaseholder: true,
     dataType: true,
     virtual: true,
     concurrency: true,
     group: true,
-    description: true,
     project: true,
     unit: true,
   }).shape,
@@ -41,11 +39,17 @@ export const newZ = z.strictObject(
 /** The properties of a new channel. */
 export type New = z.input<typeof newZ>;
 
+/**
+ * The handles of a channel's folders from the top, then its own handle, joined by '.'.
+ * A channel in no folder has its handle alone, such as `pt_01`.
+ */
+export type Path = string;
+
 /** A channel as a caller names it: a key, or a path that the Core reads. */
-export type Lookup = Key | Name;
+export type Lookup = Key | Path;
 
 /** Zod schema for {@link Lookup}. A string stays a string for the Core to read. */
-export const lookupZ = z.union([z.uint32(), nameZ]);
+export const lookupZ = z.union([z.uint32(), z.string()]);
 
 /** One or many channels, each named by key or by path. */
 export type PrimitiveParams = Lookup | Lookup[];
@@ -78,7 +82,7 @@ const CHAR_REGEX = /[a-zA-Z0-9_]/;
 const IDENTIFIER_PATTERN = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
 
 /**
- * Rewrites text into an identifier, a channel name that Arc reads without quotes. It
+ * Rewrites text into an identifier, a handle that Arc reads without quotes. It
  * replaces every other character with an underscore, and adds one before a leading
  * digit.
  */
@@ -94,6 +98,10 @@ export const escapeInvalidName = (name: string, changeEmptyToUnderscore = false)
   if (result[0].match(/^\d/)) result = `_${result}`;
   return result;
 };
+
+/** @returns the text that names the channel to a person: its name, or its handle. */
+export const displayName = ({ name, handle }: Pick<Payload, "name" | "handle">) =>
+  name === "" ? handle : name;
 
 /**
  * @returns whether the caller can retrieve the calculation that writes the channel. The

@@ -237,12 +237,14 @@ APIChannel struct {
         @doc value """
             is the node that holds the lease for this channel. Mostly for internal use.
         """
+        @pb number 3
     }
     data_type   telem.DataType        {
         @doc value """
             is the data type of samples stored in this channel (e.g., float64, int32,
             timestamp).
         """
+        @pb number 4
     }
     virtual     bool = false {
         @cpp name  "is_virtual"
