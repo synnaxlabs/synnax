@@ -783,13 +783,8 @@ func (p *progress) follow(e *engine.Engine) (stop func(context.Context)) {
 	}
 }
 
-// save saves the progress and says in its status how far it is, or ends both when the
-// task is gone.
-func (p *progress) save(ctx context.Context) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	// A change during the save sets unsaved again.
-	p.unsaved.Store(false)
+// collectLocked puts what p and its engine hold now in the memory. p.mu must be held.
+func (p *progress) collectLocked() {
 	deletes, ends := p.deletes.All(), p.deletes.Ends()
 	if p.keepsDeleted {
 		// The positions hold all that these deletes change.
@@ -814,6 +809,16 @@ func (p *progress) save(ctx context.Context) {
 	)
 	p.memory.Deleted = slices.Sorted(maps.Keys(p.deleted))
 	p.memory.Lost = slices.Sorted(maps.Keys(p.lost))
+}
+
+// save saves the progress and says in its status how far it is, or ends both when the
+// task is gone.
+func (p *progress) save(ctx context.Context) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	// A change during the save sets unsaved again.
+	p.unsaved.Store(false)
+	p.collectLocked()
 	ended := false
 	if err := p.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		var t task.Task

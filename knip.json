@@ -20,6 +20,7 @@
       "entry": [
         "src/index.ts!",
         "src/installation/internal/index.ts!",
+        "src/link/internal/index.ts!",
         "src/testutil/index.ts",
         "smoke/browser.mjs"
       ],
