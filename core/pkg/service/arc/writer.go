@@ -16,6 +16,7 @@ import (
 	"slices"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
@@ -248,10 +249,9 @@ type TaskUpdate struct {
 	// AutoStart sets whether the task starts when its Driver starts.
 	AutoStart *bool
 	// Build is the arc's compile from Service.Build or Service.BuildWithUnits.
-	// UpdateTask
-	// compiles the arc in its transaction instead when Build is zero. When a write
-	// changed what Build read, UpdateTask still uses Build and schedules a resync that
-	// compiles it again.
+	// UpdateTask compiles the arc in its transaction instead when Build is zero. When a
+	// write changed what Build read, UpdateTask still uses Build and schedules a resync
+	// that compiles it again.
 	Build Build
 }
 
@@ -440,14 +440,14 @@ func (w Writer) sync(ctx context.Context, a Arc, b Build) error {
 	return w.syncTask(ctx, a, b)
 }
 
-// syncUnits stores the channels that b found, as syncKeys does. When b is settled, it
-// also makes the Arc with base stop ignoring units.
+// syncUnits stores the channels that b found, as syncKeys does. It also drops the
+// entries of units that b followed, and keeps one that a label added after the build.
 func (w Writer) syncUnits(ctx context.Context, base Base, b Build) error {
-	if err := w.syncKeys(ctx, base, b); err != nil || !b.settled {
+	if err := w.syncKeys(ctx, base, b); err != nil || len(b.followed) == 0 {
 		return err
 	}
-	return w.storeBase(ctx, base.Key, func(b *Base) {
-		b.Units = channel.FollowUnits(b.Units)
+	return w.storeBase(ctx, base.Key, func(stored *Base) {
+		stored.Units = lo.Without(stored.Units, b.followed...)
 	})
 }
 

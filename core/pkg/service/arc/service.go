@@ -20,6 +20,7 @@ import (
 	"sync"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/ir"
@@ -914,9 +915,10 @@ type Build struct {
 	err error
 	// reads and writes hold the channels that a compile that passed found, sorted.
 	reads, writes []channel.Key
-	// settled is true when the Arc must stop ignoring units: a resync found that they
-	// change nothing, or the build is from BuildWithUnits.
-	settled bool
+	// followed holds the entries of units that the Arc must drop, so that it stops
+	// ignoring those units: a resync found that they change nothing, or the build is
+	// from BuildWithUnits.
+	followed []channel.UnitUse
 	// entry is the Arc that the build compiled.
 	entry Arc
 	// lookups holds each read that the compile made, the read of the Arc included.
@@ -931,8 +933,8 @@ func (s *Service) Build(ctx context.Context, key Key) (Build, error) {
 	return s.build(ctx, key, nil)
 }
 
-// build is Build, and calls inspect with each build that passed, before its snapshot
-// closes. A nil inspect does nothing.
+// build is Build, and calls inspect with each build that passed, before it checks the
+// lookups of the build. A nil inspect does nothing.
 func (s *Service) build(
 	ctx context.Context,
 	key Key,
@@ -1012,7 +1014,7 @@ func (s *Service) buildArc(
 	b := Build{lookups: lookups}
 	if followed {
 		units := channel.FollowUnits(base.Units)
-		b.settled = len(units) < len(base.Units)
+		b.followed = lo.Without(base.Units, units...)
 		base.Units = units
 		a.SetBase(base)
 	}
