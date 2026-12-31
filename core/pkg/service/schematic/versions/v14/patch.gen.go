@@ -1176,6 +1176,8 @@ func (bnc *ButtonNodeConfig) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&bnc.ButtonSymbolConfig.ButtonConfig.Mode, c.Next(), func(def *ButtonNodeConfig) {
 			bnc.ButtonSymbolConfig.ButtonConfig.Mode = def.ButtonSymbolConfig.ButtonConfig.Mode
 		})
+	case "confirm_required":
+		return patch.Value(&bnc.ButtonSymbolConfig.ButtonConfig.ConfirmRequired, c.Next())
 	case "size":
 		return patch.Defaulted(&bnc.ButtonSymbolConfig.Size, c.Next(), func(def *ButtonNodeConfig) {
 			bnc.ButtonSymbolConfig.Size = def.ButtonSymbolConfig.Size
@@ -1187,8 +1189,6 @@ func (bnc *ButtonNodeConfig) Patch(c patch.Cursor) error {
 			})
 		}
 		return bnc.ButtonSymbolConfig.Control.Patch(c)
-	case "confirm_required":
-		return patch.Value(&bnc.ButtonSymbolConfig.ConfirmRequired, c.Next())
 	default:
 		return c.UnknownField()
 	}

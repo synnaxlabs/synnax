@@ -479,12 +479,6 @@ ButtonSymbolConfig struct extends LabeledConfig, vis.ButtonConfig {
     control ControlStateConfig = {} {
         @doc value "is the control state display configuration."
     }
-    confirm_required bool = false {
-        @doc value """
-            is true when a press asks for a confirm before the button writes. A
-            momentary button never asks.
-        """
-    }
 
     @doc value  "is a button on a schematic."
     @go marshal

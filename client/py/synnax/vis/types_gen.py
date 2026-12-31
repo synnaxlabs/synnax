@@ -81,9 +81,12 @@ class ButtonConfig(CommandConfig):
 
     Attributes:
         mode: Is the actuation behavior of the button.
+        confirm_required: Is true when a press asks for a confirm before the button
+            writes. A momentary button never asks.
     """
 
     mode: ButtonMode = "fire"
+    confirm_required: bool = False
 
 
 class ReadoutConfig(NumericTelemConfig, StalenessConfig):

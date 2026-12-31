@@ -1292,9 +1292,6 @@ type ButtonSymbolConfig struct {
 	Size ComponentSize `json:"size" msgpack:"size"`
 	// Control is the control state display configuration.
 	Control ControlStateConfig `json:"control" msgpack:"control"`
-	// ConfirmRequired is true when a press asks for a confirm before the button writes.
-	// A momentary button never asks.
-	ConfirmRequired bool `json:"confirm_required" msgpack:"confirm_required"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.

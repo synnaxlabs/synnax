@@ -140,9 +140,9 @@ var (
 			Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567818"),
 		}}),
 		Mode:            vis.ButtonMode("fire"),
+		ConfirmRequired: false,
 		Size:            v14.ComponentSize("tiny"),
-		Control:         v14.ControlStateConfig{Hidden: false},
-		ConfirmRequired: true,
+		Control:         v14.ControlStateConfig{Hidden: true},
 	}
 	fullyPopulatedGaugeSymbolConfig = v14.GaugeSymbolConfig{
 		Label: v14.LabelConfig{
@@ -404,9 +404,9 @@ var _ = Describe("Codec", func() {
 				OnClickDelay:    telem.TimeSpan(0),
 				FillColor:       nil,
 				Mode:            vis.ButtonMode(""),
+				ConfirmRequired: false,
 				Size:            v14.ComponentSize(""),
 				Control:         v14.ControlStateConfig{Hidden: false},
-				ConfirmRequired: false,
 			}),
 		)
 	})
@@ -2064,9 +2064,9 @@ func FuzzDecodeButtonSymbolConfig(f *testing.F) {
 			OnClickDelay:    telem.TimeSpan(0),
 			FillColor:       nil,
 			Mode:            vis.ButtonMode(""),
+			ConfirmRequired: false,
 			Size:            v14.ComponentSize(""),
 			Control:         v14.ControlStateConfig{Hidden: false},
-			ConfirmRequired: false,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

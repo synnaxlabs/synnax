@@ -388,6 +388,8 @@ func (bcc *ButtonCellConfig) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&bcc.ButtonConfig.Mode, c.Next(), func(def *ButtonCellConfig) {
 			bcc.ButtonConfig.Mode = def.ButtonConfig.Mode
 		})
+	case "confirm_required":
+		return patch.Value(&bcc.ButtonConfig.ConfirmRequired, c.Next())
 	case "label":
 		return patch.Value(&bcc.Label, c.Next())
 	default:

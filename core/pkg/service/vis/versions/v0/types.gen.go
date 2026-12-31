@@ -186,6 +186,9 @@ type ButtonConfig struct {
 	CommandConfig
 	// Mode is the actuation behavior of the button.
 	Mode ButtonMode `json:"mode" msgpack:"mode"`
+	// ConfirmRequired is true when a press asks for a confirm before the button writes.
+	// A momentary button never asks.
+	ConfirmRequired bool `json:"confirm_required" msgpack:"confirm_required"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.

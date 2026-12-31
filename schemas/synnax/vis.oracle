@@ -155,8 +155,14 @@ StalenessConfig struct {
 }
 
 ButtonConfig struct extends CommandConfig {
-    mode ButtonMode = ButtonModeFire {
+    mode             ButtonMode = ButtonModeFire {
         @doc value "is the actuation behavior of the button."
+    }
+    confirm_required bool = false {
+        @doc value """
+            is true when a press asks for a confirm before the button writes. A
+            momentary button never asks.
+        """
     }
 
     @doc value  "is a button that writes to a channel."

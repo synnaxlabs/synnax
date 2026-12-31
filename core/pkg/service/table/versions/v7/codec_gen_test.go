@@ -66,7 +66,8 @@ var (
 		FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
 			Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
 		}}),
-		Mode: vis.ButtonMode("fire"),
+		Mode:            vis.ButtonMode("fire"),
+		ConfirmRequired: false,
 	}
 	fullyPopulatedSettableConfig = vis.SettableConfig{
 		CommandChannel: channel.Key(2),

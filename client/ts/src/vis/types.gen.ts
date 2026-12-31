@@ -81,6 +81,7 @@ export interface StalenessConfig extends z.infer<typeof stalenessConfigZ> {}
 
 const buttonConfigZSchema = commandConfigZ.extend({
   mode: buttonModeZ.default("fire"),
+  confirmRequired: z.boolean().default(false),
 });
 type ButtonConfigZSchema = typeof buttonConfigZSchema;
 export interface ButtonConfigZ extends ButtonConfigZSchema {}

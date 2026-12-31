@@ -33,11 +33,13 @@ func (bc ButtonConfig) EncodeOrc(w *orc.Writer) error {
 		w.Bool(false)
 	}
 	w.String(string(bc.Mode))
+	w.Bool(bc.ConfirmRequired)
 	return nil
 }
 
 // DecodeOrc reads the value from r in the Orc binary format.
 func (bc *ButtonConfig) DecodeOrc(r *orc.Reader) error {
+	var err error
 	{
 		rawV, err := r.Uint32()
 		if err != nil {
@@ -71,6 +73,9 @@ func (bc *ButtonConfig) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 		bc.Mode = ButtonMode(rawV)
+	}
+	if bc.ConfirmRequired, err = r.Bool(); err != nil {
+		return err
 	}
 	return nil
 }
