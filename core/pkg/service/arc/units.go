@@ -303,10 +303,9 @@ func (s *Service) users(
 	return arcs, err
 }
 
-// changesOf returns the Arc with key and what changes in it with the units of
-// relabeled,
-// or, when relabeled is nil, with the unit of each channel that it ignores. It returns
-// nothing for an Arc that then does the same.
+// changesOf returns the Arc with key and what changes in it with the new units of
+// relabeled. When relabeled is nil, the changes are those of the units that the Arc
+// ignores. It returns nothing for an Arc that then does the same.
 func (s *Service) changesOf(
 	ctx context.Context,
 	key Key,

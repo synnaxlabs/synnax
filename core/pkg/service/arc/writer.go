@@ -455,10 +455,10 @@ func (w Writer) syncUnits(ctx context.Context, base Base, b Build) error {
 // the units of the channels that it no longer uses. A build that failed changes
 // nothing, and a build that found the same channels writes nothing.
 func (w Writer) syncKeys(ctx context.Context, base Base, b Build) error {
-	if b.err != nil {
-		return nil
+	next := base
+	if b.err == nil {
+		next = w.withKeys(base, b.reads, b.writes)
 	}
-	next := w.withKeys(base, b.reads, b.writes)
 	if slices.Equal(base.Reads, next.Reads) &&
 		slices.Equal(base.Writes, next.Writes) &&
 		len(base.Units) == len(next.Units) {

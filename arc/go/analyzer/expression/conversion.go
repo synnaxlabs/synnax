@@ -106,9 +106,7 @@ func numberIn(value antlr.ParserRuleContext, target *types.Unit) (string, bool) 
 	if lit == nil || lit.NumericLiteral() == nil {
 		return "", false
 	}
-	parsed, err := literal.ParseNumeric(
-		lit.NumericLiteral(), types.WithUnit(types.F64(), target),
-	)
+	parsed, err := literal.Parse(lit, types.WithUnit(types.F64(), target))
 	number, isFloat := parsed.Value.(float64)
 	if err != nil || !isFloat {
 		return "", false

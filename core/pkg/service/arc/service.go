@@ -914,9 +914,8 @@ type Build struct {
 	err error
 	// reads and writes hold the channels that a compile that passed found, sorted.
 	reads, writes []channel.Key
-	// settled is true when the Arc must stop ignoring units: a resync found that it
-	// does
-	// the same with them, or the build is from BuildWithUnits.
+	// settled is true when the Arc must stop ignoring units: a resync found that they
+	// change nothing, or the build is from BuildWithUnits.
 	settled bool
 	// entry is the Arc that the build compiled.
 	entry Arc

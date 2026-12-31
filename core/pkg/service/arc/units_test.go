@@ -336,9 +336,8 @@ var _ = Describe("Units", func() {
 
 	Describe("Resync", func() {
 		// settled creates an Arc that reads a channel, makes it ignore the first unit
-		// of the channel, psi, and returns its entries after a resync that began later.
-		// The
-		// resync is the one that stores the read of au_plain, which the edit adds.
+		// of the channel, psi, and returns its entries after a resync that began later:
+		// the one that stores the read of au_plain, which the edit adds.
 		settled := func(ctx SpecContext, t arc.Type, raw string) []channel.UnitUse {
 			GinkgoHelper()
 			ch := late(ctx, "au_first")
@@ -639,6 +638,27 @@ var _ = Describe("Units", func() {
 			Expect(client.Diagnostics()).To(ConsistOf(
 				warning("with the units of the channels, 1psi is 0.0689476 bar"),
 			))
+		})
+
+		It("Should show an error only while the record uses the unit", func(
+			ctx SpecContext,
+		) {
+			const raw = "ed_error > 50psi -> au_out"
+			refused := ContainElement(SatisfyAll(
+				HaveField("Severity", protocol.DiagnosticSeverityError),
+				WithTransform(DiagnosticMessage, ContainSubstring("incompatible")),
+			))
+			ch := late(ctx, "ed_error")
+			key := create(ctx, arc.TypeAutomation, "ed_error_arc", raw)
+			used(ctx, key, ch.Key())
+			label(ctx, &ch, "K")
+			_, client, _ := edit(ctx, key, raw)
+			Expect(client.Diagnostics()).To(refused)
+			adopt(ctx, first(ch), nil)
+			Eventually(client.Diagnostics).ShouldNot(refused)
+			By("Refusing the same text in a document of no record")
+			_, client = open(ctx, "arc://text/new", raw)
+			Expect(client.Diagnostics()).To(refused)
 		})
 
 		It("Should not warn for an Arc that follows its channels", func(

@@ -750,7 +750,10 @@ var _ = Describe("Writer", func() {
 					CreateOutput(ctx, &c, channel.Channel{Name: name})
 				return err
 			})
-			return c, err
+			if err != nil {
+				return calculation.Calculation{}, err
+			}
+			return c, nil
 		}
 		stored := func(ctx SpecContext, key calculation.Key) calculation.Calculation {
 			GinkgoHelper()
@@ -842,8 +845,8 @@ var _ = Describe("Writer", func() {
 		It("Should read a channel in its unit", func(ctx SpecContext) {
 			label(ctx, in, "", "K", nil)
 			MustSucceed(output(ctx, "fits", "return in + 5K"))
-			_, err := output(ctx, "refused", "return in + 50psi")
-			Expect(err).To(MatchError(ContainSubstring("incompatible dimensions")))
+			Expect(output(ctx, "refused", "return in + 50psi")).Error().
+				To(MatchError(ContainSubstring("incompatible dimensions")))
 		})
 
 		It("Should read an output in the unit of its channel", func(ctx SpecContext) {
@@ -857,8 +860,8 @@ var _ = Describe("Writer", func() {
 				Exec(ctx, node.DB)).To(Succeed())
 			label(ctx, out, "", "bar", nil)
 			MustSucceed(output(ctx, "after", "return out + 50psi"))
-			_, err := output(ctx, "refused", "return out + 5K")
-			Expect(err).To(MatchError(ContainSubstring("incompatible dimensions")))
+			Expect(output(ctx, "refused", "return out + 5K")).Error().
+				To(MatchError(ContainSubstring("incompatible dimensions")))
 		})
 
 		It(

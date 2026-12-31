@@ -72,7 +72,7 @@ var _ = Describe("New", func() {
 					Unit:     unit,
 					Units:    texts,
 				}
-				var uses []channel.UnitUse
+				uses := make([]channel.UnitUse, 0, len(named))
 				tx := db.OpenTx()
 				DeferClose(tx)
 				Expect(svc.NewWriter(tx).Create(ctx, ch)).To(Succeed())

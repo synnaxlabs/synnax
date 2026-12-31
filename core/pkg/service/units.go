@@ -15,6 +15,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
+	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/vis"
 )
@@ -50,6 +51,18 @@ func adoptUnits(
 		}
 	}
 	return nil
+}
+
+// newArcListMigration returns the migration that stores the channels of each Arc.
+// AdoptUnits finds an Arc by them, and a Driver can give a channel its first unit as
+// soon as the Core opens. The migration runs after each one that changes a stored Arc.
+func newArcListMigration(arcs *arc.Service) gorp.Migration {
+	return migrate.New(
+		"v63_list_arc_channels",
+		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
+			return arcs.StoreLists(ctx, tx)
+		},
+	)
 }
 
 // newUnitMigration returns the migration that keeps the numbers of adopters as they

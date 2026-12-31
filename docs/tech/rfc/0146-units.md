@@ -528,9 +528,10 @@ automation on a Driver still reads such a sample until phase 6, which gives it t
 warning of §3.3.
 
 - **Upgrade**: A channel, calculation, Arc, and plot from v0.62 get empty units.
-  Migration specs start from v0.62.2 data. A v0.62 client cannot decode a frame of this
-  Core, with or without a unit: the first one declares its data types, which that client
-  refuses.
+  Migration specs start from v0.62.2 data. The Core lists the channels of each Arc
+  before it opens, so that a first unit finds the Arc. A v0.62 client cannot decode a
+  frame of this Core, with or without a unit: the first one declares its data types,
+  which that client refuses.
 - **Specs**: Phase 1 reopens, rewrites, and repairs a store with three units. Phase 3
   switches a unit under an open reader and an open writer, reads across a boundary, and
   reads volts then psi. It fixes a label under an open reader, restarts the Core, and
