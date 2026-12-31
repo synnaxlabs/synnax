@@ -435,8 +435,9 @@ var _ = Describe("Files of an older version", func() {
 			var arcs []arc.Arc
 			Expect(c.Arc.NewRetrieve().Entries(&arcs).Exec(ctx, c.db)).To(Succeed())
 			Expect(arcs).To(HaveLen(1))
-			Expect(arcs[0].Base().Source.Variant).
-				To(HaveField("Text.Raw", ContainSubstring("x := 2")))
+			source, ok := arcs[0].Base().Source.Variant.(arc.TextSource)
+			Expect(ok).To(BeTrue())
+			Expect(source.Text.Materialize().Raw).To(ContainSubstring("x := 2"))
 		})
 
 		It("Should apply the file of a project with an older version", func(
