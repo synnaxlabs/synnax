@@ -77,8 +77,8 @@ class File:
     def load(self) -> None:
         """Loads the config file from disk. A missing file loads as an empty config.
 
-        :raises ConfigurationError: If the file cannot be read, or if it is not valid
-            JSON.
+        :raises ConfigurationError: If the file cannot be read, or if it does not hold
+            a JSON object.
         """
         for path in (self.config_file, self.legacy_file):
             if path is None:
@@ -96,6 +96,11 @@ class File:
                     f"{path} is not valid JSON: {e}. Delete it, then log in again "
                     "with `sy login`."
                 ) from e
+            if not isinstance(self.config, dict):
+                raise ConfigurationError(
+                    f"{path} does not hold a JSON object. Delete it, then log in again "
+                    "with `sy login`."
+                )
             return
         self.config = {}
 

@@ -8,7 +8,6 @@
 #  included in the file licenses/APL.txt.
 
 import socket
-import ssl
 from pathlib import Path
 
 from keyring.errors import KeyringError
@@ -18,7 +17,7 @@ from synnax import Synnax
 from synnax.auth import api_key_id
 from synnax.cli.prompt import Prompt
 from synnax.config import DEFAULT_PORT, Cluster, Clusters, PartialOptions
-from synnax.exceptions import AuthError, Busy, ConfigurationError
+from synnax.exceptions import AuthError, Busy, ConfigurationError, ValidationError
 from synnax.options import Options
 from x.exceptions import Error
 from x.net import host_port
@@ -144,10 +143,8 @@ def _connect(prompt: Prompt, *, opts: Options) -> Synnax | None:
     except AuthError:
         prompt.error("Invalid credentials")
         return None
-    except (FileNotFoundError, ssl.SSLError) as e:
-        if opts.ca_cert is None:
-            raise
-        prompt.error(f"Cannot load the CA certificate at {opts.ca_cert}: {e}")
+    except ValidationError as e:
+        prompt.error(str(e))
         return None
     prompt.info("Connection successful!")
     return client

@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, TypedDict
 
 import keyring
+from pydantic import ValidationError as PydanticValidationError
 
 from freighter.exceptions import Unreachable
 from synnax.config.clusters import (
@@ -135,7 +136,14 @@ def _run_helper(path: Path) -> subprocess.CompletedProcess[str]:
     )
 
 
-def _read_desktop_file(path: Path | None) -> dict[str, Any] | None:
+def _wrong_shape_msg(path: Path) -> str:
+    return (
+        f"{path} does not hold the options of Synnax Desktop. Restart Synnax Desktop, "
+        "which saves them again."
+    )
+
+
+def _read_desktop_file(path: Path | None) -> tuple[Path, dict[str, Any]] | None:
     paths = (
         [path]
         if path is not None
@@ -146,10 +154,12 @@ def _read_desktop_file(path: Path | None) -> dict[str, Any] | None:
         return None
     p, data = read
     try:
-        raw: dict[str, Any] = json.loads(data.decode("utf-8"))
+        raw: Any = json.loads(data.decode("utf-8"))
     except (json.JSONDecodeError, UnicodeDecodeError) as e:
         raise ConfigurationError(f"{p} is not valid JSON: {e}.") from e
-    return raw
+    if not isinstance(raw, dict):
+        raise ConfigurationError(_wrong_shape_msg(p))
+    return p, raw
 
 
 def _read_key(helper: Path, run: RunHelper, target: str) -> str:
@@ -186,20 +196,27 @@ def load_desktop_options(
     :param run: Runs the key helper.
     :returns: The options, or None if Synnax Desktop has saved none.
     :raises ConfigurationError: If the home directory is unknown, if the file exists
-        but cannot be read, if it names no key helper, if the key helper fails, or if
-        an older Synnax Desktop saved the key in the file.
+        but cannot be read or does not hold the options of a Core, if it names no key
+        helper, if the key helper fails, or if an older Synnax Desktop saved the key in
+        the file.
     :raises Unreachable: If the key helper is gone.
     """
-    raw = _read_desktop_file(path)
-    if raw is None:
+    read = _read_desktop_file(path)
+    if read is None:
         return None
+    file, raw = read
     if "api_key" in raw:
         raise ConfigurationError(OLD_DESKTOP_MSG)
     if not (helper := raw.get("api_key_helper")):
         raise ConfigurationError(NO_KEY_HELPER_MSG)
-    target = f"{raw.get('host')}:{raw.get('port')}"
-    api_key = _read_key(Path(helper), run, target)
-    return Options.model_validate({**from_stored(raw), "api_key": api_key})
+    if not isinstance(helper, str):
+        raise ConfigurationError(_wrong_shape_msg(file))
+    try:
+        opts = Options.model_validate(from_stored(raw))
+    except PydanticValidationError as e:
+        raise ConfigurationError(_wrong_shape_msg(file)) from e
+    api_key = _read_key(Path(helper), run, host_port(opts.host, opts.port))
+    return opts.model_copy(update={"api_key": api_key})
 
 
 _TRUE = ("1", "true", "yes")
@@ -366,16 +383,16 @@ def _saved_by_desktop(opts: Options, path: Path | None) -> bool:
     if not opts.api_key:
         return False
     try:
-        raw = _read_desktop_file(path)
+        read = _read_desktop_file(path)
     except ConfigurationError:
         # The file changes only the advice of errors, so a broken one must not break
         # a connection that names its Core.
         return False
     # The address alone tells the Core, so the check runs no key helper.
-    return raw is not None and (raw.get("host"), raw.get("port")) == (
-        opts.host,
-        opts.port,
-    )
+    if read is None:
+        return False
+    _, raw = read
+    return (raw.get("host"), raw.get("port")) == (opts.host, opts.port)
 
 
 NO_OPTIONS_MSG = (
