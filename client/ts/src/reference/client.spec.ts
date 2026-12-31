@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { DataType, uuid } from "@synnaxlabs/x";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import * as z from "zod";
 
 import { channel } from "@/channel";
@@ -48,10 +48,6 @@ const createReader = async (
     actions: ["retrieve", ...actions],
   });
   await reader.connect();
-  // A Core that refuses live updates can do so before the client knows its cluster.
-  await vi.waitFor(() =>
-    expect(reader.connection.status.details.clusterKey).not.toBe(""),
-  );
   return reader;
 };
 
