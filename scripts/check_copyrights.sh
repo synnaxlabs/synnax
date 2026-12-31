@@ -287,23 +287,23 @@ classify_file() {
     done
 
     # Scan header slice line-by-line for the "Copyright ... Synnax Labs" marker
-    # and the expected current year. Mirrors `grep -q` semantics (per-line).
+    # and a valid year. Mirrors `grep -q` semantics (per-line).
     local has_copyright=0
-    local has_current_year=0
-    # An Oracle output may keep a past year, because Oracle freezes the files in
+    local has_valid_year=0
+    # Last year stays valid, so that CI does not fail on every file at New Year. An
+    # Oracle output may keep any past year, because Oracle freezes the files in
     # versions/vN packages.
-    local oracle_output=0
-    is_oracle_output "$file" && oracle_output=1
+    local oldest_year=$((CURRENT_YEAR - 1))
+    is_oracle_output "$file" && oldest_year=0
     local year_re='Copyright ([0-9]{4}) Synnax Labs'
     for ((i = header_start_idx; i <= last_idx; i++)); do
         local line="${LINES[i]}"
         if [[ $line == *"Copyright"*"Synnax Labs"* ]]; then
             has_copyright=1
-            if [[ $line == *"Copyright $CURRENT_YEAR Synnax Labs"* ]]; then
-                has_current_year=1
-            elif [ "$oracle_output" = "1" ] && [[ $line =~ $year_re ]] \
+            if [[ $line =~ $year_re ]] \
+                && [ "${BASH_REMATCH[1]}" -ge "$oldest_year" ] \
                 && [ "${BASH_REMATCH[1]}" -le "$CURRENT_YEAR" ]; then
-                has_current_year=1
+                has_valid_year=1
                 local from="Copyright $CURRENT_YEAR " to="Copyright ${BASH_REMATCH[1]} "
                 expected_header="${expected_header//$from/$to}"
             fi
@@ -315,7 +315,7 @@ classify_file() {
         return
     fi
 
-    if [ "$has_current_year" = "0" ]; then
+    if [ "$has_valid_year" = "0" ]; then
         printf 'WRONG_YEAR\t%s\n' "$file"
         return
     fi
@@ -487,7 +487,7 @@ if [ $MISSING_HEADER -gt 0 ]; then
 fi
 
 if [ $WRONG_YEAR -gt 0 ]; then
-    echo "❌ $WRONG_YEAR file(s) with incorrect copyright year (expected $CURRENT_YEAR):"
+    echo "❌ $WRONG_YEAR file(s) with incorrect copyright year (expected $CURRENT_YEAR or $((CURRENT_YEAR - 1))):"
     for file in "${FILES_WRONG_YEAR[@]}"; do
         echo "  - $file"
     done
@@ -514,7 +514,7 @@ if [ $DUPLICATE_HEADER -gt 0 ]; then
 fi
 
 if [ $EXIT_CODE -eq 0 ]; then
-    echo "✅ All files have correct copyright headers with year $CURRENT_YEAR"
+    echo "✅ All files have correct copyright headers"
 else
     echo "Run 'scripts/fix.sh' to fix the files your branch changes, or"
     echo "'scripts/update_copyrights.sh' to fix all files."
