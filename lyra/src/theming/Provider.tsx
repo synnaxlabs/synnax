@@ -152,10 +152,10 @@ const setThemeClass = (el: HTMLElement, theme: baseTheme.Theme): void => {
 };
 
 // Colors that ease into the new theme would trail the crossfade.
-const finishTransitions = (): void =>
-  document.getAnimations().forEach((animation) => {
+const finishTransitions = (): void => {
+  for (const animation of document.getAnimations())
     if (animation instanceof CSSTransition) animation.finish();
-  });
+};
 
 /**
  * Provides the theme and applies its CSS variables to el, or to the document root when

@@ -84,7 +84,9 @@ export const useCombinedRefs = <T>(
       const cleanup = r(el);
       return typeof cleanup === "function" ? cleanup : () => r(null);
     });
-    return () => cleanups.forEach((cleanup) => cleanup?.());
+    return () => {
+      for (const cleanup of cleanups) cleanup?.();
+    };
   };
 };
 
