@@ -57,10 +57,10 @@ x::errors::Error SynnaxWriter::commit() {
     return x::errors::NIL;
 }
 
-x::errors::Error SynnaxWriter::start_commit(std::function<void()> on_commit) {
-    return this->internal.start_commit([on_commit = std::move(on_commit)](
-                                           const synnax::framer::CommitResult &
-                                       ) { on_commit(); });
+x::errors::Error SynnaxWriter::start_commit(const std::function<void()> &on_commit) {
+    return this->internal.start_commit(
+        [on_commit](const synnax::framer::CommitResult &) { on_commit(); }
+    );
 }
 
 x::errors::Error SynnaxWriter::close() {

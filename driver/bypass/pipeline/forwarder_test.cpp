@@ -742,9 +742,9 @@ class LateAnswerFactory final : public ::driver::pipeline::WriterFactory {
             return x::errors::NIL;
         }
 
-        x::errors::Error start_commit(std::function<void()> on_commit) override {
+        x::errors::Error start_commit(const std::function<void()> &on_commit) override {
             std::lock_guard lock(this->factory.mu);
-            this->factory.waiting.push_back(std::move(on_commit));
+            this->factory.waiting.push_back(on_commit);
             this->factory.written_at_commit = this->factory.written.load();
             this->factory.commits++;
             return x::errors::NIL;

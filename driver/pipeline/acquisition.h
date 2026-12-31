@@ -163,7 +163,7 @@ public:
     /// wait(), or before a call to the writer returns, and must not call the writer. It
     /// never runs when the commit fails or the stream ends first.
     [[nodiscard]] virtual x::errors::Error
-    start_commit(std::function<void()> on_commit) {
+    start_commit(const std::function<void()> &on_commit) {
         if (auto err = this->commit(); err && !err.matches(x::errors::UNAUTHORIZED))
             return err;
         on_commit();
@@ -281,7 +281,7 @@ public:
 
     /// @brief implements pipeline::Writer to start a commit of the writes to Synnax.
     [[nodiscard]] x::errors::Error
-    start_commit(std::function<void()> on_commit) override;
+    start_commit(const std::function<void()> &on_commit) override;
 
     /// @brief implements pipeline::Writer to report a full disk.
     [[nodiscard]] bool unsaved() const override { return this->last_unsaved; }
