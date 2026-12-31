@@ -39,11 +39,10 @@ type manifest struct {
 const (
 	releaseURL = "https://github.com/synnaxlabs/synnax/releases/download/" +
 		"console/v0.60.1/"
-	appFile        = "Synnax.app.tar.gz"
-	nsisFile       = "Synnax_0.60.1_x64-setup.exe"
-	msiFile        = "Synnax_0.60.1_x64_en-US.msi"
-	intelFile      = "Synnax_0.60.1_x64.app.tar.gz"
-	linuxSignature = "not_supported_and_tauri_requires_an_entry"
+	appFile   = "Synnax.app.tar.gz"
+	nsisFile  = "Synnax_0.60.1_x64-setup.exe"
+	msiFile   = "Synnax_0.60.1_x64_en-US.msi"
+	intelFile = "Synnax_0.60.1_x64.app.tar.gz"
 )
 
 // release has the shape of the latest.json of a Console release, plus an Intel macOS
@@ -65,7 +64,6 @@ var release = manifest{
 			MLDSASignature:   "intel-ml-dsa-signature",
 			URL:              releaseURL + intelFile,
 		},
-		"linux-x86_64": {Signature: linuxSignature, URL: releaseURL + appFile},
 		"windows-x86_64": {
 			Signature:        "nsis-signature",
 			Ed25519Signature: "nsis-ed25519-signature",
@@ -87,14 +85,19 @@ var release = manifest{
 	},
 }
 
-// withoutStatements returns m with no Ed25519 or ML-DSA statements, as in the manifest
-// of an old release.
-func withoutStatements(m manifest) manifest {
-	platforms := make(map[string]platform, len(m.Platforms))
+// createOldRelease returns release in the shape of the manifests through v0.62.2: no
+// Ed25519 or ML-DSA statements, and a placeholder entry for Linux.
+func createOldRelease() manifest {
+	m := release
+	platforms := make(map[string]platform, len(m.Platforms)+1)
 	for target, p := range m.Platforms {
 		p.Ed25519Signature = ""
 		p.MLDSASignature = ""
 		platforms[target] = p
+	}
+	platforms["linux-x86_64"] = platform{
+		Signature: "not_supported_and_tauri_requires_an_entry",
+		URL:       releaseURL + appFile,
 	}
 	m.Platforms = platforms
 	return m
@@ -190,7 +193,6 @@ var _ = Describe("Update", func() {
 				}
 				Expect(urls).To(Equal(map[string]string{
 					"darwin-aarch64":      base + appFile,
-					"linux-x86_64":        base + appFile,
 					"windows-x86_64":      base + nsisFile,
 					"windows-x86_64-nsis": base + nsisFile,
 					"windows-x86_64-msi":  base + msiFile,
@@ -233,7 +235,6 @@ var _ = Describe("Update", func() {
 			}
 			Expect(signatures).To(Equal(map[string]string{
 				"darwin-aarch64":      "app-signature",
-				"linux-x86_64":        linuxSignature,
 				"windows-x86_64":      "nsis-signature",
 				"windows-x86_64-nsis": "nsis-signature",
 				"windows-x86_64-msi":  "msi-signature",
@@ -248,7 +249,6 @@ var _ = Describe("Update", func() {
 			}
 			Expect(signatures).To(Equal(map[string]string{
 				"darwin-aarch64":      "app-ml-dsa-signature",
-				"linux-x86_64":        "",
 				"windows-x86_64":      "nsis-ml-dsa-signature",
 				"windows-x86_64-nsis": "nsis-ml-dsa-signature",
 				"windows-x86_64-msi":  "msi-ml-dsa-signature",
@@ -263,33 +263,21 @@ var _ = Describe("Update", func() {
 			}
 			Expect(signatures).To(Equal(map[string]string{
 				"darwin-aarch64":      "app-ed25519-signature",
-				"linux-x86_64":        "",
 				"windows-x86_64":      "nsis-ed25519-signature",
 				"windows-x86_64-nsis": "nsis-ed25519-signature",
 				"windows-x86_64-msi":  "msi-ed25519-signature",
 			}))
 		})
 
-		It("Should leave out the ML-DSA signature of a platform that has none", func() {
-			fields := getPlatformFields(open(updateFS))
-			Expect(fields["linux-x86_64"]).
-				To(ConsistOf("signature", "url"))
-			Expect(fields["darwin-aarch64"]).
-				To(ConsistOf(
-					"signature",
-					"ed25519_signature",
-					"ml_dsa_signature",
-					"url",
-				))
-		})
-
-		It("Should serve a manifest that has no ML-DSA signatures", func() {
+		It("Should leave out the statements that an old release does not have", func() {
+			old := createOldRelease()
 			updateFS["latest.json"] = &fstest.MapFile{
-				Data: MustSucceed(json.Marshal(withoutStatements(release))),
+				Data: MustSucceed(json.Marshal(old)),
 			}
 			app := open(updateFS)
 			fields := getPlatformFields(app)
-			Expect(fields).To(HaveLen(len(release.Platforms) - 1))
+			Expect(fields).To(HaveLen(len(old.Platforms) - 1))
+			Expect(fields).To(HaveKey("linux-x86_64"))
 			for _, names := range fields {
 				Expect(names).To(ConsistOf("signature", "url"))
 			}
