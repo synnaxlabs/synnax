@@ -17,7 +17,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
-	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	groupv2 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	"github.com/synnaxlabs/x/set"
 )
@@ -44,9 +44,9 @@ func migrateFolderNameRule(
 	tx gorp.Tx,
 	_ alamos.Instrumentation,
 ) error {
-	var groups []groupv1.Group
-	if err := gorp.BindValues(gorp.NewRetrieve[groupv1.Key, *groupv1.Group]().
-		Where(gorp.Match(func(_ gorp.Context, g *groupv1.Group) (bool, error) {
+	var groups []groupv2.Group
+	if err := gorp.BindValues(gorp.NewRetrieve[groupv2.Key, *groupv2.Group]().
+		Where(gorp.Match(func(_ gorp.Context, g *groupv2.Group) (bool, error) {
 			return g.Scope == resource.TypeChannel, nil
 		})), &groups).
 		Exec(ctx, tx); err != nil {
@@ -54,7 +54,7 @@ func migrateFolderNameRule(
 	}
 	slices.SortFunc(groups, claimFolderOrder)
 	moves, taken := markFolderMoves(groups)
-	var changed []groupv1.Group
+	var changed []groupv2.Group
 	for i, g := range groups {
 		if !moves[i] {
 			if nfc := normalizeName(g.Name); nfc != g.Name {
@@ -84,14 +84,14 @@ func migrateFolderNameRule(
 		g.Name = name
 		changed = append(changed, g)
 	}
-	return gorp.WrapWriter[groupv1.Key, *groupv1.Group](
+	return gorp.WrapWriter[groupv2.Key, *groupv2.Group](
 		tx,
 	).Set(ctx, lo.ToSlicePtr(changed)...)
 }
 
 // claimFolderOrder puts names in NFC first, then each by key, so each folder claims its
 // name before the folders after it.
-func claimFolderOrder(a, b groupv1.Group) int {
+func claimFolderOrder(a, b groupv2.Group) int {
 	// On a tie in NFC, the name that is in NFC keeps it.
 	if aNFC, bNFC := inNFC(a.Name), inNFC(b.Name); aNFC != bNFC {
 		if aNFC {
@@ -104,7 +104,7 @@ func claimFolderOrder(a, b groupv1.Group) int {
 
 // markFolderMoves reports which of groups, in claim order, take a new name, and returns
 // the names that the others keep in each parent.
-func markFolderMoves(groups []groupv1.Group) ([]bool, set.Set[folderSibling]) {
+func markFolderMoves(groups []groupv2.Group) ([]bool, set.Set[folderSibling]) {
 	var (
 		claimed = make(set.Set[folderSibling], len(groups))
 		moves   = make([]bool, len(groups))
@@ -133,7 +133,7 @@ func markFolderMoves(groups []groupv1.Group) ([]bool, set.Set[folderSibling]) {
 	return moves, taken
 }
 
-func folderParent(g groupv1.Group) resource.ID {
+func folderParent(g groupv2.Group) resource.ID {
 	if g.Parent == nil {
 		return resource.ID{}
 	}

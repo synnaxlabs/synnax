@@ -80,7 +80,7 @@ export type InstallMiddleware = (install: () => Promise<void>) => Promise<void>;
 const runInstall: InstallMiddleware = async (install) => await install();
 
 /**
- * Downloads update and checks its minisign and ML-DSA signatures.
+ * Downloads update and checks its Ed25519 and ML-DSA signatures.
  * @returns the resource id of the verified file.
  */
 const downloadVerified = async (
@@ -126,7 +126,7 @@ interface Installing {
 /**
  * Checks for an update now and every 30 seconds until it finds one, then adds a status.
  * The checks also stop when the Console blocks the update: a downgrade over an insecure
- * connection, or a release with no ML-DSA signature. A change of the Core, its version,
+ * connection, or a release that lacks a signature. A change of the Core, its version,
  * or the grant starts the checks again. The found update stays open for
  * {@link useCheck} until the checks start again or the Provider unmounts, and while
  * {@link useDownload} installs it. A status also tells a user who may take the Console

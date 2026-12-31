@@ -59,8 +59,8 @@ export interface Found {
   /** Whether the user turned the device off. */
   disabled?: boolean;
   /**
-   * Equal for two devices when one can take the place of the other, such as two of one
-   * model on one rack.
+   * Equal for two devices when one can take the place of the other, such as two on one
+   * rack. Their models can differ.
    */
   fit: string;
   status?: status.Status;

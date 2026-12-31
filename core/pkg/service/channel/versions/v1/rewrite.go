@@ -207,7 +207,7 @@ type TextRewriter interface {
 type Rewriter struct {
 	// Renames binds each name of v0.62 text to one channel.
 	Renames *Renames
-	// Config lexes and parses the text.
+	// Config lexes and parses the text. A parse always has free lines, as in v0.62.
 	Config parser.Config
 	// Ambient holds the global symbols beside the channels.
 	Ambient []*symbol.Symbol
@@ -779,11 +779,24 @@ type identifier struct {
 	quoted bool
 	// member is true for the head and each member of a qualified name.
 	member bool
+	// qualified is true for a member of a qualified name, but not for its head.
+	qualified bool
+	// reserved is true for the word struct where a v0.62 Core read it as a name.
+	reserved bool
 }
 
 // identifiers calls found with each identifier and each quoted name that the live lexer
 // finds in src with cfg, in code and in each placeholder of a format string, in order.
 func identifiers(src string, cfg parser.Config, found func(identifier)) {
+	words(src, cfg, func(id identifier) {
+		if !id.reserved {
+			found(id)
+		}
+	})
+}
+
+// words calls found as identifiers does, and with each reserved name too.
+func words(src string, cfg parser.Config, found func(identifier)) {
 	lexer := parser.NewLexer(src, cfg)
 	lexer.RemoveErrorListeners()
 	var code []antlr.Token
@@ -806,7 +819,21 @@ func identifiers(src string, cfg parser.Config, found func(identifier)) {
 		raw := src[at.start:at.end]
 		switch t.GetTokenType() {
 		case parser.ArcLexerIDENTIFIER:
-			found(identifier{span: at, name: raw, member: dot(i-1) || dot(i+1)})
+			found(identifier{
+				span:      at,
+				name:      raw,
+				member:    dot(i-1) || dot(i+1),
+				qualified: dot(i - 1),
+			})
+		case parser.ArcLexerSTRUCT:
+			if !declaresStruct(code, i) {
+				found(identifier{
+					span:     at,
+					name:     raw,
+					member:   dot(i-1) || dot(i+1),
+					reserved: true,
+				})
+			}
 		case parser.ArcLexerCHANNEL_PATH:
 			name := parser.QuotedName(raw).String()
 			found(identifier{span: at, name: name, quoted: true})
@@ -819,7 +846,7 @@ func identifiers(src string, cfg parser.Config, found func(identifier)) {
 	}
 }
 
-// placeholders calls identifiers on the source of each placeholder of the format string
+// placeholders calls words on the source of each placeholder of the format string
 // lit, with each span in lit.
 func placeholders(lit string, cfg parser.Config, found func(identifier)) {
 	body, flags, ok := literal.StripQuotes(lit)
@@ -836,7 +863,7 @@ func placeholders(lit string, cfg parser.Config, found func(identifier)) {
 		if !seg.IsPlaceholder {
 			continue
 		}
-		identifiers(seg.Text, cfg, func(id identifier) {
+		words(seg.Text, cfg, func(id identifier) {
 			escape := id.escape
 			id.start, id.end = open+seg.Offsets[id.start], open+seg.Offsets[id.end]
 			id.escape = func(expr string) (string, bool) {
@@ -929,6 +956,13 @@ func (p parsed) column(r Reference) int {
 	return r.Column
 }
 
+// stored returns w.Config with free lines, as a v0.62 Core parsed each text.
+func (w Rewriter) stored() parser.Config {
+	cfg := w.Config
+	cfg.FreeLines = true
+	return cfg
+}
+
 // parse parses raw, the text of src or a probe of it, as a v0.62 Core parsed src, and
 // binds the scope that holds it under a root that resolves channels with names. It
 // reports false when raw does not parse, or when a v0.62 Core could not bind the graph
@@ -940,6 +974,7 @@ func (w Rewriter) parse(
 	names symbol.Resolver,
 ) (parsed, bool, error) {
 	root := symbol.NewRoot(names, w.Ambient)
+	w.Config = w.stored()
 	switch src.Form {
 	case FormCalculation:
 		if block, diag := parser.ParseBlock("{"+raw+"}", w.Config); diag == nil {

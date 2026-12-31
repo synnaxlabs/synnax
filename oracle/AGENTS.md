@@ -177,7 +177,11 @@ or generator logic and schemas disagree.
   another resource exports, such as a task config inside a task file: no `Export`,
   several types may share a package, and each gets an exported `<Type>Ladder`
   (`imex.Ladder`) over body blobs. A version that redeclares a marked type must declare
-  its exported `Migrate<Type>` step.
+  its exported `Migrate<Type>` step. The versions root also gets `Links`, or the `Links`
+  of the ladder: the path and the resource type of each `@ref` field that the file
+  keeps, so a tree import reads a path there. A field that only some variants of a union
+  link also gets those variants. The `Links` of a resource leave out its top-level
+  places, such as its group, because its file does. A ladder keeps its places.
 - `@go entry` on a struct or union in a version file emits `entry.gen.go` in every
   `versions/vN` package that declares the type: `GorpKey` from its `@key` field, own or
   inherited (a union reads its shared base), and `ResourceID` when it has
