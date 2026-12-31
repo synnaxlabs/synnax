@@ -332,8 +332,10 @@ start. It offers MLKEM1024, not SecP384r1MLKEM1024, because rustls has no
 SecP384r1MLKEM1024. A `cnsa2` Core accepts both.
 
 The Console that the Core serves in a browser uses the TLS of the browser. Edge 146 or
-later offers MLKEM1024 with the `PreferSlowKexAlgorithms=cnsa2` policy. Safari offers no
-ML-KEM-1024 group.
+later offers MLKEM1024 with the `PreferSlowKexAlgorithms=cnsa2` policy. Firefox 154 or
+later, but not Firefox ESR, offers MLKEM1024 with the
+[`CNSA2KeyAgreementEnabled`](https://firefox-admin-docs.mozilla.org/reference/policies/cnsa2keyagreementenabled/)
+policy. Safari offers no ML-KEM-1024 group.
 
 <Divider.Divider x />
 
