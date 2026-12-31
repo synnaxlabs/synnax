@@ -107,6 +107,8 @@ export interface Loaded<T> {
   /** Why the newest load for the key now failed. After a refresh, value stays. */
   error?: Error;
   retry: () => void;
+  /** Takes a newer answer for the key now, which the caller read itself. */
+  update: (value: T) => void;
 }
 
 interface Answer<T> {
@@ -187,6 +189,13 @@ export const useLoaded = <T>(
     [key, attempt, version, revision],
   );
   const retry = () => setAttempt((n) => n + 1);
+  const update = (value: T) => {
+    const at = performance.now();
+    setState((prev) => {
+      if (prev == null || prev.key !== key) return prev;
+      return { key, version, at, took: prev.took, value, last: value };
+    });
+  };
   let delay: number | undefined;
   if (refresh instanceof TimeSpan) delay = refresh.milliseconds;
   else if (state != null)
@@ -197,7 +206,7 @@ export const useLoaded = <T>(
     const timer = setTimeout(() => setAttempt((n) => n + 1), Math.max(0, delay - age));
     return () => clearTimeout(timer);
   }, [state, delay]);
-  if (key == null || state == null) return { current: false, retry };
+  if (key == null || state == null) return { current: false, retry, update };
   const mine = state.key === key;
   return {
     value: state.value,
@@ -205,5 +214,6 @@ export const useLoaded = <T>(
     current: mine && (state.error == null || state.value !== undefined),
     error: mine ? state.error : undefined,
     retry,
+    update,
   };
 };
