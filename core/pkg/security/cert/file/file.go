@@ -32,8 +32,7 @@ const SourceType = "file"
 // NewSource builds a file source serving the PEM pair at certPath and keyPath, reading
 // them through fs. While changed files do not load, the source keeps the last pair that
 // did, and logs a warning to ins once for each change. The source is a cert.Reloader.
-// It
-// returns validate.ErrValidation if either path is empty.
+// It returns validate.ErrValidation if either path is empty.
 func NewSource(
 	ins alamos.Instrumentation,
 	fs xfs.FS,

@@ -346,7 +346,8 @@ the first 8 hex digits of the CA's SHA-256 fingerprint, and a listener status is
 certificate expires, then "Certificate expires soon", and then "Certificate expired".
 The description gives the date. When you replace the files of a listener and the new
 ones do not load, the status is "Failed to load new certificate", and the description
-gives the error.
+gives the error too. If the certificate that the listener keeps expires soon or has
+expired, the status keeps that message, and only the description tells about the files.
 
 A CA that the Core makes is valid for 20 years. A CA from a version before 0.63 is valid
 for one year, and the Core keeps it. The certificates that the Core signs are valid for
