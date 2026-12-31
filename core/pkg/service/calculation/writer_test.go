@@ -859,6 +859,38 @@ var _ = Describe("Writer", func() {
 				By("Taking the unit away")
 				Expect(move(ctx, c.Output, "bar", "")).To(Succeed())
 			})
+
+			It("Should refuse a unit that gives whole numbers a fraction", func(
+				ctx SpecContext,
+			) {
+				refusal := func(path string) types.GomegaMatcher {
+					return SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(ContainSubstring(
+							`the calculation of channel "counts" gives whole numbers in `+
+								"psi, and in bar they have a fraction",
+						)),
+						WithTransform(func(err error) []string {
+							return MustBeOK(errors.AsType[validate.PathError](err)).Path
+						}, Equal([]string{path})),
+					)
+				}
+				createChannel(ctx, channel.Channel{
+					Name: "whole", DataType: telem.Int16T, Virtual: true,
+				})
+				c := MustSucceed(output(ctx, "counts", "return whole + whole"))
+				Expect(move(ctx, c.Output, "", "psi")).To(Succeed())
+				Expect(move(ctx, c.Output, "psi", "bar")).To(refusal("unit"))
+				By("Giving decimals")
+				Expect(edit(ctx, c.Key, "return f64(whole + whole)")).To(Succeed())
+				Expect(move(ctx, c.Output, "psi", "bar")).To(Succeed())
+				By("Giving whole numbers again")
+				Expect(edit(ctx, c.Key, "return whole + whole")).
+					To(refusal("expression"))
+				By("Taking the unit away")
+				Expect(move(ctx, c.Output, "bar", "")).To(Succeed())
+				Expect(edit(ctx, c.Key, "return whole + whole")).To(Succeed())
+			})
 		})
 
 		Describe("LabelChanges", func() {

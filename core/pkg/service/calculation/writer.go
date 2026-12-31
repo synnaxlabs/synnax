@@ -394,6 +394,9 @@ func (w Writer) compileAnalyzed(
 		}
 		output.DataType = result.ChanDataType
 	}
+	if err := checkWhole(output, c.Units); err != nil {
+		return validate.PathedError(err, "expression")
+	}
 	clocks, err := w.svc.Clocks(ctx, w.tx, result.TextOrder)
 	if err != nil {
 		return err

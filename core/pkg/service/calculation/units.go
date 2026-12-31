@@ -78,7 +78,8 @@ func (s *Service) AdoptUnits(
 // unit for it, keep the unit that move leaves. So a calculation that reads the channel
 // gives the same results, and one that writes it gives the same numbers in the old
 // unit, which each reader converts. It returns an error wrapping validate.ErrValidation
-// when a calculation writes the channel in a unit that does not convert to the new one.
+// when a calculation writes the channel in a unit that does not convert to the new one,
+// or writes whole numbers, which the new unit makes fractions.
 // A calculation that keep accepts does not change, and nil keep accepts none.
 func (s *Service) KeepUnits(
 	ctx context.Context,
@@ -106,8 +107,10 @@ func (s *Service) KeepUnits(
 			if err != nil {
 				return err
 			}
-			if err = checkUnit(output, units); err != nil {
-				return err
+			if err = errors.Combine(
+				checkUnit(output, units), checkWhole(output, units),
+			); err != nil {
+				return validate.PathedError(err, "unit")
 			}
 		}
 		if slices.Equal(units, c.Units) {
@@ -130,13 +133,25 @@ func checkUnit(output channel.Channel, units []channel.UnitUse) error {
 		unit.Converts(gives, has) {
 		return nil
 	}
-	return validate.PathedError(
-		validate.Errorf(
-			"the calculation of channel %q gives its results in %s, which does not "+
-				"convert to %s. Change the calculation, or correct the unit",
-			output.Name, gives, has,
-		),
-		"unit",
+	return validate.Errorf(
+		"the calculation of channel %q gives its results in %s, which does not "+
+			"convert to %s. Change the calculation, or correct the unit",
+		output.Name, gives, has,
+	)
+}
+
+// checkWhole returns an error wrapping validate.ErrValidation when a calculation that
+// uses units gives whole numbers in another unit than output, its channel, has. Each
+// reader of output would cut off the fraction of a converted result.
+func checkWhole(output channel.Channel, units []channel.UnitUse) error {
+	if channel.TypeOf(output, units) == output.DataType {
+		return nil
+	}
+	key, _ := channel.UnitOf(output, units)
+	return validate.Errorf(
+		"the calculation of channel %q gives whole numbers in %s, and in %s they have "+
+			"a fraction. Make the expression give an f64, or correct the unit",
+		output.Name, output.Units[key], output.UnitText(),
 	)
 }
 
@@ -207,10 +222,11 @@ func (s *Service) MoveChanges(
 	return s.unitEffects(ctx, snap, ch.Key(), allowed, func(
 		c Calculation, output channel.Channel,
 	) (changes []channel.UnitChange, err error) {
-		uses := move.Uses(c.Units, ch.Key())
-		if slices.Contains(c.Reads, ch.Key()) {
-			changes = channel.SkippedSamples(ch, next, c.Units, uses)
+		if !slices.Contains(c.Reads, ch.Key()) {
+			return nil, nil
 		}
+		uses := move.Uses(c.Units, ch.Key())
+		changes = channel.SkippedSamples(ch, next, c.Units, uses)
 		if channel.TypeOf(ch, c.Units) == channel.TypeOf(next, uses) {
 			return changes, nil
 		}
