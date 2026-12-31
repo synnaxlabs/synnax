@@ -185,7 +185,7 @@ def changed(base: str, monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.usefixtures("changed")
 def test_main_fails_and_prints_each_issue(
-    pnpm: FakePnpm, capfd: pytest.CaptureFixture[str]
+    pnpm: FakePnpm, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """It should exit with 1 and print each issue on an added line."""
     issues = [
@@ -196,7 +196,7 @@ def test_main_fails_and_prints_each_issue(
     pnpm.answer("\n".join(["a.md:2:1 - Unknown word (bad old)", *issues]), 1)
     assert main() == 1
     assert pnpm.input == ["a.md", "b.md"]
-    *printed, error = capfd.readouterr().out.splitlines()
+    *printed, error = capsys.readouterr().out.splitlines()
     assert printed == issues
     assert error.startswith("::error::")
 
@@ -208,12 +208,12 @@ def test_main_fails_and_prints_each_issue(
     ids=["no issue", "an issue that was there"],
 )
 def test_main_passes(
-    pnpm: FakePnpm, capfd: pytest.CaptureFixture[str], output: str, status: int
+    pnpm: FakePnpm, capsys: pytest.CaptureFixture[str], output: str, status: int
 ) -> None:
     """It should exit with 0 and print nothing when no added line has an issue."""
     pnpm.answer(output, status)
     assert main() == 0
-    assert capfd.readouterr().out == ""
+    assert capsys.readouterr().out == ""
 
 
 @pytest.mark.usefixtures("changed")
