@@ -33,7 +33,9 @@ var _ = Describe("Stack", func() {
 		It("Should return stack trace for error with stack", func() {
 			err := errors.WithStack(errors.New("test error"))
 			stack := errors.GetStackTrace(err)
-			Expect(stack.Frames).To(HaveLen(4))
+			Expect(stack.Frames).ToNot(BeEmpty())
+			Expect(stack.Frames[len(stack.Frames)-1].Filename).
+				To(HaveSuffix("stack_test.go"))
 			Expect(stack.String()).ToNot(BeEmpty())
 			Expect(stack.String()).To(ContainSubstring(".go"))
 		})
@@ -45,7 +47,9 @@ var _ = Describe("Stack", func() {
 			err := errors.WithStack(baseErr)
 			Expect(errors.Is(err, baseErr)).To(BeTrue())
 			stack := errors.GetStackTrace(err)
-			Expect(stack.Frames).To(HaveLen(4))
+			Expect(stack.Frames).ToNot(BeEmpty())
+			Expect(stack.Frames[len(stack.Frames)-1].Filename).
+				To(HaveSuffix("stack_test.go"))
 			Expect(stack.String()).ToNot(BeEmpty())
 			Expect(stack.String()).To(ContainSubstring(".go"))
 			Expect(stack.String()).To(ContainSubstring("runNode"))
@@ -63,7 +67,9 @@ var _ = Describe("Stack", func() {
 			err := errors.WithStackDepth(baseErr, 1)
 			Expect(errors.Is(err, baseErr)).To(BeTrue())
 			stack := errors.GetStackTrace(err)
-			Expect(stack.Frames).To(HaveLen(3))
+			Expect(stack.Frames).ToNot(BeEmpty())
+			Expect(stack.Frames[len(stack.Frames)-1].Filename).
+				ToNot(HaveSuffix("stack_test.go"))
 			Expect(stack.String()).To(ContainSubstring("runNode"))
 		})
 
