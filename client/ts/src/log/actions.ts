@@ -7,8 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type patch, zod } from "@synnaxlabs/x";
-import type { Draft } from "immer";
+import { zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { actions } from "@/actions";
@@ -17,7 +16,6 @@ import {
   type Action,
   addChannel,
   createReduceAll,
-  type HandlerResult,
   type Handlers,
   removeChannel,
   setChannelAlias,
@@ -35,19 +33,17 @@ import {
   setTimeZone,
   swapChannel,
 } from "@/log/actions.gen";
-import { channelEntryZ, type Log } from "@/log/types.gen";
+import { channelEntryZ } from "@/log/types.gen";
 import { project } from "@/project";
 
 // The fields that path actions edit, as the Core's document holds them. The Core
 // sends a cleared group or project as null.
 const documentZ = z.object({
   name: z.string(),
+  handle: z.string(),
   group: zod.nullToUndefined(group.keyZ),
   project: zod.nullToUndefined(project.keyZ),
 });
-
-const applyPath = (state: Draft<Log>, action: patch.Action): HandlerResult =>
-  actions.applyField(state, action, documentZ);
 
 // Handlers report the narrowest resource each action touches as its target. Log-level
 // config (timestamp precision, display flags) targets the log key itself, and a path
@@ -225,7 +221,7 @@ const handlers: Handlers = {
       targets: [state.key],
     };
   },
-  ...actions.createPathHandlers(applyPath),
+  ...actions.createFieldHandlers(documentZ),
 };
 
 export const reduceAll = createReduceAll(handlers);

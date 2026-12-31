@@ -15,20 +15,21 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = svctestutil.DescribeHandles(func(
 	ctx SpecContext,
 ) svctestutil.Handles[certificate.Key, *certificate.Certificate] {
 	env := newEnv(ctx, telem.Hour)
+	tx := DeferClose(env.db.OpenTx())
 	return svctestutil.Handles[certificate.Key, *certificate.Certificate]{
-		DB: env.db,
+		Tx: tx,
 		New: func(name string, h handle.Handle) *certificate.Certificate {
 			return &certificate.Certificate{Variant: certificate.FileCertificate{
 				Base: certificate.Base{Key: uuid.New(), Name: name, Handle: h},
@@ -37,24 +38,17 @@ var _ = svctestutil.DescribeHandles(func(
 			}}
 		},
 		Handle: func(e *certificate.Certificate) handle.Handle { return e.Base().Handle },
-		Create: func(ctx context.Context, tx gorp.Tx, e *certificate.Certificate) error {
-			return env.svc.NewWriter(tx).Create(ctx, e, nil)
+		Create: func(ctx context.Context, e *certificate.Certificate, rename bool) error {
+			return env.svc.NewWriter(tx).WithRenameIfTaken(rename).Create(ctx, e, nil)
 		},
-		Stored: func(
-			ctx context.Context,
-			tx gorp.Tx,
-			key certificate.Key,
-		) (*certificate.Certificate, error) {
-			var e certificate.Certificate
-			err := env.svc.NewRetrieve().
-				Where(certificate.MatchKeys(key)).
-				Entry(&e).
-				Exec(ctx, tx)
-			return &e, err
+		SetHandle: func(ctx context.Context, key certificate.Key, h handle.Handle) error {
+			_, err := env.svc.NewWriter(tx).Apply(ctx, key, certificate.NewSetAction(
+				certificate.SetPayload{Path: []string{"handle"}, Value: h},
+			))
+			return err
 		},
 		Matched: func(
 			ctx context.Context,
-			tx gorp.Tx,
 			where filter.String,
 		) ([]*certificate.Certificate, error) {
 			match, err := certificate.MatchWhere(certificate.Where{Handle: &where})
