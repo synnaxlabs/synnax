@@ -315,7 +315,7 @@ describe("Cache", () => {
       const cache = makeEngine();
       const styles = cache.createTable<string, Doc>({
         name: "styles",
-        inline: ({ name }) => ({ type: "fixed", name }),
+        inline: ({ name }) => ({ value: { type: "fixed", name }, project: undefined }),
       });
       const docs = cache.createTable<string, Doc>({ name: "docs" });
       for (const table of [styles, docs]) {
@@ -349,6 +349,185 @@ describe("Cache", () => {
       docs.delete("deleted");
       const value = named("deleted");
       expect(cache.inlineDeleted(value)).toBe(value);
+    });
+  });
+
+  describe("references", () => {
+    interface Shared extends Doc {
+      project?: string;
+    }
+
+    const named = (key: string) => ({ type: "named", key });
+
+    const setup = () => {
+      const cache = makeEngine();
+      const createShared = (name: string, field: string) =>
+        cache.createTable<string, Shared>({
+          name,
+          inline: ({ name, project }) => ({
+            value: { type: "fixed", [field]: name },
+            project,
+          }),
+        });
+      const colors = createShared("colors", "value");
+      const styles = createShared("styles", "size");
+      for (const [table, kind] of [
+        [colors, "color"],
+        [styles, "style"],
+      ] as const) {
+        table.set(`${kind}-global`, { key: `${kind}-global`, name: "Global" });
+        table.set(`${kind}-of-a`, {
+          key: `${kind}-of-a`,
+          name: "Of A",
+          project: "a",
+        });
+        table.set(`${kind}-deleted`, { key: `${kind}-deleted`, name: "Deleted" });
+        table.delete(`${kind}-deleted`);
+      }
+      return cache;
+    };
+
+    describe.each([
+      { kind: "color", field: "value" },
+      { kind: "style", field: "size" },
+    ])("to a $kind", ({ kind, field }) => {
+      const fixed = (value: string) => ({ type: "fixed", [field]: value });
+      const carried = { [`${kind}-elsewhere`]: fixed("Carried") };
+
+      it.each([
+        {
+          name: "keep a reference to a global record",
+          key: "global",
+          project: "b",
+          expected: named(`${kind}-global`),
+        },
+        {
+          name: "keep a reference to a record of the same project",
+          key: "of-a",
+          project: "a",
+          expected: named(`${kind}-of-a`),
+        },
+        {
+          name: "inline a record of another project",
+          key: "of-a",
+          project: "b",
+          expected: fixed("Of A"),
+        },
+        {
+          name: "inline a record of a project for a document with none",
+          key: "of-a",
+          project: undefined,
+          expected: fixed("Of A"),
+        },
+        {
+          name: "inline a deleted record",
+          key: "deleted",
+          project: "a",
+          expected: fixed("Deleted"),
+        },
+        {
+          name: "inline what the copy carries for a record of another Core",
+          key: "elsewhere",
+          project: "a",
+          expected: fixed("Carried"),
+        },
+        {
+          name: "take out a reference that nothing knows",
+          key: "unknown",
+          project: "a",
+          expected: undefined,
+        },
+      ])("should $name", async ({ key, project, expected }) => {
+        const value = [{ look: named(`${kind}-${key}`), width: 2 }];
+        const fitted = await setup().fit(value, project, carried);
+        expect(fitted).toEqual([{ look: expected, width: 2 }]);
+      });
+
+      it("should prefer the last value it held over what the copy carries", async () => {
+        const key = `${kind}-deleted`;
+        const inlines = { [key]: fixed("Older") };
+        expect(await setup().fit(named(key), "a", inlines)).toEqual(fixed("Deleted"));
+      });
+    });
+
+    it("should return the value itself when the document can hold all of it", async () => {
+      const value = [{ fill: named("color-global"), style: named("style-of-a") }];
+      expect(await setup().fit(value, "a")).toBe(value);
+    });
+
+    describe("to a record that the client does not hold", () => {
+      const fixed = (value: string) => ({ type: "fixed", value });
+      const inlines = { global: fixed("Carried"), "of-b": fixed("Carried") };
+
+      type Fetch = (keys: string[]) => Promise<Shared[]>;
+
+      const setupFetch = (...fetches: Fetch[]) => {
+        const cache = makeEngine();
+        fetches.forEach((fetch, i) =>
+          cache.createTable<string, Shared>({
+            name: `shared-${i}`,
+            fetch,
+            inline: ({ name, project }) => ({ value: fixed(name), project }),
+          }),
+        );
+        return cache;
+      };
+
+      it("should ask the Core for it, in each table", async () => {
+        const cache = setupFetch(
+          async () => [
+            { key: "global", name: "Global" },
+            { key: "color-of-a", name: "Color of A", project: "a" },
+            { key: "of-b", name: "Of B", project: "b" },
+          ],
+          async () => [{ key: "style-of-a", name: "Style of A", project: "a" }],
+        );
+        const own = [named("global"), named("color-of-a"), named("style-of-a")];
+        const value = [...own, named("of-b"), named("unknown")];
+        const fitted = await cache.fit(value, "a", inlines);
+        expect(fitted).toEqual([...own, fixed("Of B"), undefined]);
+      });
+
+      it("should ask only once for a record that the Core gives", async () => {
+        const fetch = vi.fn(async () => [{ key: "global", name: "Global" }]);
+        const cache = setupFetch(fetch);
+        const value = [named("global"), named("global")];
+        expect(await cache.fit(value)).toBe(value);
+        expect(await cache.fit(value)).toBe(value);
+        expect(fetch).toHaveBeenCalledOnce();
+      });
+
+      it("should inline what the copy carries when the caller cannot read it", async () => {
+        const cache = setupFetch(async (keys) => {
+          if (keys.includes("of-b")) throw new AccessDeniedError("denied");
+          return [{ key: "global", name: "Global" }];
+        });
+        const value = [named("global"), named("of-b")];
+        expect(await cache.fit(value, "a", inlines)).toEqual([
+          named("global"),
+          fixed("Carried"),
+        ]);
+      });
+
+      it("should fail when the request fails", async () => {
+        const cache = setupFetch(async () => {
+          throw new Unreachable();
+        });
+        await expect(cache.fit(named("global"), "a", inlines)).rejects.toThrow(
+          Unreachable,
+        );
+      });
+    });
+
+    it("should collect what replaces each reference that it knows", () => {
+      const value = {
+        fill: named("color-of-a"),
+        labels: [{ style: named("style-deleted") }, { style: named("style-unknown") }],
+      };
+      expect(setup().inlinesIn(value)).toEqual({
+        "color-of-a": { type: "fixed", value: "Of A" },
+        "style-deleted": { type: "fixed", size: "Deleted" },
+      });
     });
   });
 

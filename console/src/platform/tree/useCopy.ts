@@ -48,7 +48,7 @@ export interface Copy {
  */
 export const useCopy = (): Copy => {
   const items = useItems();
-  const clusterKey = Session.Core.useSelectClusterKey();
+  const core = Session.Core.useSelectSelected();
   const addStatus = Status.useAdder();
   const handleError = Status.useErrorHandler();
 
@@ -59,11 +59,11 @@ export const useCopy = (): Copy => {
         const escaped = strings.escapeHTML(name);
         if (
           Session.Runtime.LINKS_DISABLED ||
-          clusterKey == null ||
+          core == null ||
           items[id.type]?.linkable !== true
         )
           return escaped;
-        const href = strings.escapeHTML(Link.create(clusterKey, id));
+        const href = strings.escapeHTML(Link.create(core, id));
         return `<a href="${href}">${escaped}</a>`;
       })
       .join("<br>");

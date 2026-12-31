@@ -572,13 +572,6 @@ func checkDeclaredValue[ASTNode antlr.ParserRuleContext](
 	expr parser.IExpressionContext,
 	varType, exprType types.Type,
 ) bool {
-	if _, ok := checkUnits(ctx, name, ctx.AST, expr, exprType, varType); !ok {
-		return false
-	}
-	// Check magnitude safety for unit conversions (warnings only)
-	if varType.Unit != nil && exprType.Unit != nil {
-		units.CheckAssignmentScaleSafety(ctx, exprType, varType, nil)
-	}
 	mismatch := func() diagnostics.Diagnostic {
 		return codes.TypeMismatch.Atf(
 			ctx.AST,
@@ -587,6 +580,19 @@ func checkDeclaredValue[ASTNode antlr.ParserRuleContext](
 			name,
 			varType,
 		)
+	}
+	if varType.Kind == types.KindChan {
+		// The name takes the channel and not a value, so nothing converts.
+		if !types.UnitsAssignable(varType.Unwrap().Unit, exprType.Unwrap().Unit) {
+			ctx.Diagnostics.Add(mismatch())
+			return false
+		}
+	} else if _, ok := checkUnits(ctx, name, ctx.AST, expr, exprType, varType); !ok {
+		return false
+	}
+	// Check magnitude safety for unit conversions (warnings only)
+	if varType.Unit != nil && exprType.Unit != nil {
+		units.CheckAssignmentScaleSafety(ctx, exprType, varType, nil)
 	}
 	return checkValueType(
 		ctx, varType, exprType, expr, "assignment type compatibility", mismatch,
@@ -1506,20 +1512,35 @@ func analyzeChannelAssignment(
 	}
 	expression.Analyze(ctx.Child(expr))
 
-	exprType := atypes.InferFromExpression(ctx.Child(expr))
+	exprType := atypes.InferFromExpression(ctx.Child(expr)).UnwrapChan()
 	chanValueType := channelSym.Type.Unwrap()
 
 	if !exprType.IsValid() || !chanValueType.IsValid() {
 		return
 	}
 
-	// Check magnitude safety for unit conversions (warnings only)
+	expected := chanValueType
 	if chanValueType.Unit != nil && exprType.Unit != nil {
+		converts, ok := expression.CheckUnits(ctx, expression.Write{
+			AST:           ctx.AST,
+			Expr:          expr,
+			Source:        exprType,
+			Target:        chanValueType,
+			Subject:       "'" + parser.AssignmentName(ctx.AST).String() + "'",
+			SameDimension: true,
+		})
+		if !ok {
+			return
+		}
+		if converts {
+			expected.Unit = exprType.Unit
+		}
+		// Check magnitude safety for unit conversions (warnings only)
 		units.CheckAssignmentScaleSafety(ctx, exprType, chanValueType, nil)
 	}
 
 	checkValueType(
-		ctx, chanValueType, exprType, expr, "channel write type compatibility",
+		ctx, expected, exprType, expr, "channel write type compatibility",
 		func() diagnostics.Diagnostic {
 			return codes.TypeMismatch.Atf(
 				ctx.AST, "type mismatch: cannot write %s to channel '%s' (type %s)",
@@ -1877,9 +1898,11 @@ func checkCompoundUnits[ASTNode antlr.ParserRuleContext](
 	expr parser.IExpressionContext,
 	source, target types.Type,
 ) bool {
-	if (op.STAR_ASSIGN() != nil || op.SLASH_ASSIGN() != nil) &&
-		!expression.CheckOperandUnits(ctx, target, source) {
-		return false
+	if op.STAR_ASSIGN() != nil || op.SLASH_ASSIGN() != nil {
+		if !expression.CheckOperandUnits(ctx, target, source) {
+			return false
+		}
+		expression.ReportConversion(ctx, expr, source, target)
 	}
 	_, ok := checkUnits(
 		ctx,

@@ -7,12 +7,13 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from collections.abc import Mapping
 from typing import Any, Literal, overload
 
 from pydantic import BaseModel
 
 from freighter import Empty, UnaryClient
-from synnax import group as group_
+from synnax import channel, group as group_, project as project_
 from synnax.group import member as group_member
 from synnax.labjack.device import actions_gen
 from synnax.labjack.device.actions_gen import Action
@@ -28,10 +29,10 @@ from synnax.labjack.device.types_gen import (
     WhereInput,
 )
 from synnax.rack import Key as RackKey
+from synnax.task.source import Refit, to_refit_request
 from synnax.util import (
     DeleteRequest,
     DispatchRequest,
-    ReplaceRequest,
     request_where,
     returns_one,
     sole,
@@ -53,9 +54,11 @@ class Client:
     """Creates, retrieves, updates, and deletes LabJack devices."""
 
     _client: UnaryClient
+    _channels: channel.Retriever
 
-    def __init__(self, *, client: UnaryClient) -> None:
+    def __init__(self, *, client: UnaryClient, channels: channel.Retriever) -> None:
         self._client = client
+        self._channels = channels
 
     @overload
     def create(self, devices: Device, *, rename_if_taken: bool = ...) -> Device: ...
@@ -118,22 +121,47 @@ class Client:
             "/labjack/device/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
         )
 
-    def replace(self, key: Key, replacement: Key) -> None:
+    def replace(
+        self,
+        key: Key,
+        replacement: Key,
+        *,
+        ports: Mapping[channel.Key | str, int | str | None] | None = None,
+        project: project_.Lookup | None = None,
+        dry_run: bool = False,
+    ) -> Refit:
         """Gives a device the hardware of another device, then deletes the other one.
 
         Use it when a new unit takes the place of a broken one. The device keeps its
         name, tasks, and channels. Start its tasks again to use the new hardware.
 
+        The new device can be another model. A channel that the model has a port for
+        stays at its port. Give each other channel a port in ports, or None to switch it
+        off. A dry run lists these channels in unfit.
+
         :param key: The key of the device to keep.
         :param replacement: The key of the device whose hardware moves to the first.
-        :raises NotFoundError: If either device does not exist.
-        :raises ValidationError: If the devices differ in model or rack, or a task uses
-            the replacement.
+        :param ports: The port of each channel that does not fit another model, such as
+            "AIN9", by the key or the path of the channel. None switches it off.
+        :param project: The project to read each path in: its key, its name, or the
+            project.
+        :param dry_run: Whether to return what would change, and change nothing.
+        :returns: What changed in the tasks of the device. It is empty when the devices
+            have the same model.
+        :raises NotFoundError: If either device or a channel does not exist.
+        :raises ValidationError: If the devices differ in rack, a task uses the
+            replacement, or a channel that does not fit is not in ports.
         """
-        self._client.send(
+        return self._client.send(
             "/labjack/device/replace",
-            ReplaceRequest[Key](key=key, replacement=replacement),
-            Empty,
+            to_refit_request(
+                self._channels.in_project(project),
+                key,
+                replacement,
+                ports or {},
+                dry_run=dry_run,
+            ),
+            Refit,
         )
 
     def set_group(self, keys: Key | list[Key], group: group_.Key | None = None) -> None:

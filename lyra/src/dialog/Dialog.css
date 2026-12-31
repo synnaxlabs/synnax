@@ -143,10 +143,13 @@
      */
     &.lyra--pending {
         visibility: hidden;
+    }
 
-        & > .lyra-dialog__dialog.lyra--modal.lyra--visible {
-            animation: none;
-        }
+    /* A modal that replaces another one, as the next step of a flow does, is already
+       in the page. */
+    &:is(.lyra--pending, .lyra--replacing)
+        > .lyra-dialog__dialog.lyra--modal.lyra--visible {
+        animation-name: none;
     }
 
     &::backdrop {

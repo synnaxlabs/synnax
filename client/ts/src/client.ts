@@ -74,6 +74,7 @@ import { project } from "@/project";
 import { query } from "@/query";
 import { rack } from "@/rack";
 import { ranger } from "@/ranger";
+import { reference } from "@/reference";
 import { resource } from "@/resource";
 import { retention } from "@/retention";
 import { rtsp } from "@/rtsp";
@@ -471,6 +472,11 @@ export default class Synnax extends framer.Client {
   readonly groups: group.Client;
   readonly batch: batch.Client;
   readonly imex: imex.Client;
+  /**
+   * Carries the items of a document into another one, of any project and Core.
+   * @internal
+   */
+  readonly references: reference.Client;
   private readonly cache: query.Cache;
   private readonly transport: Transport;
   private readonly conn: connection.Client;
@@ -803,10 +809,22 @@ export default class Synnax extends framer.Client {
       cache,
       statuses: this.statuses,
     });
+    const refit: task.RefitConfig = {
+      lookUpChannels: async (lookups, project) =>
+        await this.channels.lookUp(lookups, { project }),
+      refreshTasks: async (device) => {
+        await this.tasks.retrieve({ where: { devices: [device] } });
+      },
+    };
     this.ethercat = new ethercat.Client({ unary, cache, statuses: this.statuses });
     this.http = new http.Client({ unary, cache, statuses: this.statuses });
     this.kafka = new kafka.Client({ unary, cache, statuses: this.statuses });
-    this.labjack = new labjack.Client({ unary, cache, statuses: this.statuses });
+    this.labjack = new labjack.Client({
+      unary,
+      cache,
+      statuses: this.statuses,
+      ...refit,
+    });
     this.mqtt = new mqtt.Client({ unary, cache, statuses: this.statuses });
     this.sift = new sift.Client({
       unary,
@@ -814,7 +832,12 @@ export default class Synnax extends framer.Client {
       statuses: this.statuses,
       tasks: this.tasks,
     });
-    this.ni = new ni.Client({ unary, cache, statuses: this.statuses });
+    this.ni = new ni.Client({
+      unary,
+      cache,
+      statuses: this.statuses,
+      ...refit,
+    });
     this.logix = new logix.Client({ unary, cache, statuses: this.statuses });
     this.modbus = new modbus.Client({ unary, cache, statuses: this.statuses });
     this.opcua = new opcua.Client({ unary, cache, statuses: this.statuses });
@@ -865,6 +888,19 @@ export default class Synnax extends framer.Client {
     this.videos = new video.Client({ unary, cache });
     this.tables = new table.Client({ unary, cache });
     this.imex = new imex.Client({ file: this.transport.file });
+    this.references = new reference.Client({
+      named: cache,
+      connection: this.conn,
+      channels: this.channels,
+      enumerations: this.enumerations,
+      symbols: this.schematics.symbols,
+      pages: {
+        schematic: this.schematics,
+        lineplot: this.linePlots,
+        log: this.logs,
+        table: this.tables,
+      },
+    });
   }
 
   /**
