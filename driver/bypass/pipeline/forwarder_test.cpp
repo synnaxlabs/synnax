@@ -5549,11 +5549,11 @@ TEST_F(ForwarderSpoolTest, ShowsTheDropCountWithAFailedSpillClose) {
     server->uncontrolled = true;
     server->allow(frames);
     ASSERT_AWAITED(forwarder.dropped().uncontrolled > 0);
-    ASSERT_AWAITED(warned(
-        *warnings,
-        "Failed to store spooled frames",
-        "because the task lacked control"
-    ));
+    ASSERT_AWAITED(std::ranges::any_of(warnings->snapshot(), [](const auto &w) {
+        return w.first == "Failed to store spooled frames" &&
+               w.second.starts_with("Frames written while the queue was full") &&
+               w.second.contains("because the task lacked control");
+    }));
     static_cast<void>(forwarder.close());
 }
 
