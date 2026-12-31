@@ -181,8 +181,8 @@
       "transform=translate(26.5 388.5) path d=M-11.8 -7.4H11.8 | fill none stroke gray-l8 1px round round non-scaling-stroke",
       "transform=translate(26.5 388.5) path d=M-24.5 -2H24.5A1.5 1.5 0 0 1 26 -0.5V5.5A1.5 1.5 0 0 1 24.5 7H-24.5A1.5 1.5 0 0 1 -26 5.5V-0.5A1.5 1.5 0 0 1 -24.5 -2Z | fill gray-l2 stroke gray-l4 1px butt round non-scaling-stroke",
       "transform=translate(26.5 388.5) path d=M-8 -314C-17 -332 -12 -360 0 -388C12 -360 17 -332 8 -314Z | fill gray-l9 at 0.35 stroke none non-scaling-stroke hidden",
-      "transform=translate(26.5 388.5) path d=M-5 -314C-10 -326 -6 -344 0 -358C6 -344 10 -326 5 -314Z | fill gray-l10 at 0.45 stroke none non-scaling-stroke hidden",
-      "transform=translate(26.5 388.5) path d=M11 -308C9 -312 12 -317 13 -320C14 -317 17 -312 15 -308Z | fill gray-l10 at 0.6 stroke none non-scaling-stroke hidden",
+      "transform=translate(26.5 388.5) path d=M-5 -314C-10 -326 -6 -344 0 -358C6 -344 10 -326 5 -314Z | fill symbol-display at 0.45 stroke none non-scaling-stroke hidden",
+      "transform=translate(26.5 388.5) path d=M11 -308C9 -312 12 -317 13 -320C14 -317 17 -312 15 -308Z | fill symbol-display at 0.6 stroke none non-scaling-stroke hidden",
       "transform=translate(26.5 388.5) path d=M-8.5 -314H8.5A2.5 2.5 0 0 1 11 -311.5V-299.5A2.5 2.5 0 0 1 8.5 -297H-8.5A2.5 2.5 0 0 1 -11 -299.5V-311.5A2.5 2.5 0 0 1 -8.5 -314Z | fill gray-l4 stroke gray-l6 1px butt round non-scaling-stroke",
       "transform=translate(26.5 388.5) path d=M-9.8 -313.4H9.8 | fill none stroke gray-l8 1px round round non-scaling-stroke",
       "transform=translate(26.5 388.5) path d=M-9 -309H9 | fill none stroke gray-l6 1px round round non-scaling-stroke"
@@ -195,8 +195,8 @@
       "active 0": {},
       "active 1": {
         "6": "fill gray-l9 at 0.35 stroke none non-scaling-stroke",
-        "7": "fill gray-l10 at 0.45 stroke none non-scaling-stroke",
-        "8": "fill gray-l10 at 0.6 stroke none non-scaling-stroke"
+        "7": "fill symbol-display at 0.45 stroke none non-scaling-stroke",
+        "8": "fill symbol-display at 0.6 stroke none non-scaling-stroke"
       },
       "no data": {}
     },

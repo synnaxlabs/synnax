@@ -211,6 +211,24 @@ Select a different port for one of the channels, or disable one of them.
 </Problem.Fix>
 </Problem.Item>
 
+<Problem.Item
+  message={"POWER_LED changes the device itself. Select an output port."}
+>
+<Problem.Cause>
+
+The port of a channel is a register that changes the device and not an output, such as a
+power, network, flash, stream, or watchdog setting. A write task does not write these
+registers, except `LUA_RUN` and `WATCHDOG_STRICT_CLEAR`.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Select an output port, or disable the channel. Change the settings of the device in
+Kipling, the LabJack configuration software.
+
+</Problem.Fix>
+</Problem.Item>
+
 <Problem.Item message={"The task 'Valves' controls DIO4 on 'T7-8422'. Stop that task first."}>
 <Problem.Cause>
 
