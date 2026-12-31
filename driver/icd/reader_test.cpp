@@ -1125,6 +1125,51 @@ TEST(Reader, NamesSkippedFieldsWithNoValidValueYet) {
     ASSERT_EQ(r.unseen(), "");
 }
 
+/// @brief it should name a field once when it writes to two channels.
+TEST(Reader, NamesSkippedFieldOfTwoChannelsOnce) {
+    auto e = reading();
+    e.reads[0].bindings[0].invalid_skipped = true;
+    auto second = e.reads[0].bindings[0];
+    second.channel = 3;
+    e.reads[0].bindings.push_back(second);
+    e.channels.emplace(3, channel(3, x::telem::FLOAT64_T));
+    auto r = ASSERT_NIL_P(e.create());
+    x::telem::Frame fr(2);
+    ASSERT_NIL_P(r.read(bytes("{}"), RECEIVED, fr));
+    ASSERT_EQ(r.unseen(), "Waiting for the first valid value of /v");
+}
+
+/// @brief it should name the message of each skipped field when it reads two messages.
+TEST(Reader, NamesMessageOfSkippedField) {
+    auto e = matching("status");
+    e.join(matching("other", channel(3, x::telem::FLOAT64_T)));
+    for (auto &rm: e.reads)
+        rm.bindings[0].invalid_skipped = true;
+    auto r = ASSERT_NIL_P(e.create());
+    x::telem::Frame fr(2);
+    ASSERT_NIL_P(r.read(bytes(R"({"type": "status"})"), RECEIVED, fr));
+    ASSERT_NIL_P(r.read(bytes(R"({"type": "other"})"), RECEIVED, fr));
+    ASSERT_EQ(
+        r.unseen(),
+        "Waiting for the first valid value of /v of status, /v of other"
+    );
+}
+
+/// @brief it should forget the valid and the skipped values of before a reset.
+TEST(Reader, ForgetsSkippedFieldsOnReset) {
+    auto e = two_channels();
+    for (auto &b: e.reads[0].bindings)
+        b.invalid_skipped = true;
+    auto r = ASSERT_NIL_P(e.create());
+    x::telem::Frame fr(4);
+    ASSERT_NIL_P(r.read(bytes(R"({"v": 1})"), RECEIVED, fr, 2));
+    ASSERT_EQ(r.unseen(), "Waiting for the first valid value of /w");
+    r.reset_unseen();
+    ASSERT_EQ(r.unseen(), "");
+    ASSERT_NIL_P(r.read(bytes(R"({"w": 1})"), RECEIVED, fr, 2));
+    ASSERT_EQ(r.unseen(), "Waiting for the first valid value of /v");
+}
+
 /// @brief it should read a field with a scale as float64, whatever number type its
 /// channel holds.
 TEST(Reader, ReadsScaledFieldAsFloat64) {

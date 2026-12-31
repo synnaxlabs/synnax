@@ -1987,6 +1987,35 @@ TEST(HTTPReadTask, WritesValidValueOfSkippingField) {
     EXPECT_EQ(p.frame.at<double>(p.endpoint.channels[1].key, 0), 1.5);
 }
 
+/// @brief it should start each run with no note of the run before.
+TEST(HTTPReadTask, ForgetsSkippedFieldsOnRestart) {
+    testutil::Server server(
+        testutil::ServerConfig{.routes = {route("/api/data", R"({"value": "off"})")}}
+    );
+    ASSERT_NIL(server.start());
+    auto ep = local_endpoint("/api/data");
+    ep.endpoint.messages[0].bindings[0].invalid_skipped = true;
+    ReadTaskConfig cfg;
+    cfg.device = x::uuid::create();
+    cfg.rate = x::telem::Rate(10000);
+    cfg.endpoints = {ep.endpoint};
+    auto endpoints = ASSERT_NIL_P(build_endpoints(resources_of(ep), cfg.endpoints));
+    auto [source, processor] = make_source(
+        std::move(endpoints),
+        cfg,
+        server.base_url()
+    );
+    EXPECT_EQ(
+        read_from(*source).second.note,
+        "Waiting for the first valid value of /value (/api/data)"
+    );
+    ASSERT_NIL(source->stop());
+    server.stop();
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(source->start("", cancel));
+    EXPECT_EQ(read_from(*source).second.note, "");
+}
+
 /// @brief it should write no NaN when a request fails, so an outage can never look
 /// like a real reading.
 TEST(HTTPReadTask, FailedRequestWritesNothingWhenFilled) {

@@ -166,6 +166,22 @@ TEST_F(UDPTasks, NotesSkippedFieldWithNoValidValueYet) {
     ASSERT_EQ(this->ctx->last_status().variant, synnax::status::VARIANT_SUCCESS);
 }
 
+/// @brief it should note a field with no valid value in this run, though it had one in
+/// the run before.
+TEST_F(UDPTasks, NotesSkippedFieldAgainAfterRestart) {
+    this->create_read(true);
+    ASSERT_TRUE(this->reader->start("start", this->cancel));
+    this->peer.send("T,1\n", this->port);
+    ASSERT_EVENTUALLY_EQ(this->writes->writes->size(), 1);
+    ASSERT_TRUE(this->reader->stop("stop", true));
+    ASSERT_TRUE(this->reader->start("start again", this->cancel));
+    this->peer.send("T,off\n", this->port);
+    ASSERT_EVENTUALLY_EQ(
+        this->ctx->last_status().description,
+        "Waiting for the first valid value of v"
+    );
+}
+
 /// @brief it should send the message of a command to the remote.
 TEST_F(UDPTasks, SendsCommandedMessage) {
     this->writer = bus::testutil::setpoint_task(

@@ -84,6 +84,7 @@ x::errors::Error Source::start(const std::string &, x::breaker::Breaker &) {
     auto [sub, err] = this->subscribe();
     if (err) return err;
     this->sub = std::move(sub);
+    this->reader.reset_unseen();
     this->requester.reset();
     return x::errors::NIL;
 }
