@@ -114,6 +114,19 @@ var _ = Describe("Tabs of another project", func() {
 			To(foreignTab(plot))
 	})
 
+	It("Should not check the tab of a plot that another Core has", func(
+		ctx SpecContext,
+	) {
+		// This Core has a plot of the same key in another project, as a restored
+		// backup does. It is not the plot that the tab shows.
+		plot := createPlot(ctx, other.Key)
+		createPanel(ctx, panel.Tab{Variant: panel.ResourceTab{
+			Key:      uuid.New(),
+			Resource: lineplot.ResourceID(plot.Key),
+			Core:     new(uuid.New()),
+		}})
+	})
+
 	It("Should keep a tab whose plot moves into another project", func(
 		ctx SpecContext,
 	) {

@@ -33,6 +33,15 @@ func tab(key uuid.UUID) panel.Tab {
 	return panel.Tab{Variant: panel.ResourceTab{Key: key, Resource: tabResource(key)}}
 }
 
+// farTab constructs a Tab for the resource of key on the Core of the cluster core.
+func farTab(tabKey, key, core uuid.UUID) panel.Tab {
+	return panel.Tab{Variant: panel.ResourceTab{
+		Key:      tabKey,
+		Resource: tabResource(key),
+		Core:     &core,
+	}}
+}
+
 // viewTab constructs a view Tab with a fixed UUID and an inline view of the given type.
 func viewTab(key uuid.UUID, viewType string) panel.Tab {
 	return panel.Tab{Variant: panel.ViewTab{Key: key, Type: viewType}}
@@ -343,6 +352,25 @@ var _ = Describe("Actions", func() {
 				Tabs: []panel.Tab{tab(tab1)},
 			}.Handle(p))
 			Expect(tabKeys(next.Root)).To(Equal([]uuid.UUID{tab1, tab2}))
+		})
+
+		It("Should insert a tab for the same resource of another Core", func() {
+			p := panel.Panel{Root: leafNode(tab(tab1), farTab(tab2, tab1, uuid.New()))}
+			far := farTab(tab3, tab1, uuid.New())
+			next := MustSucceed(panel.InsertTabsPayload{
+				Tabs: []panel.Tab{far},
+			}.Handle(p))
+			Expect(MustBeOK(asLeaf(next.Root)).Tabs).
+				To(Equal(append(MustBeOK(asLeaf(p.Root)).Tabs, far)))
+		})
+
+		It("Should be a no-op when a tab shows the resource of the same Core", func() {
+			core := uuid.New()
+			p := panel.Panel{Root: leafNode(farTab(tab1, tab1, core))}
+			next := MustSucceed(panel.InsertTabsPayload{
+				Tabs: []panel.Tab{farTab(tab2, tab1, core)},
+			}.Handle(p))
+			Expect(next).To(Equal(p))
 		})
 
 		It("Should be a no-op when the resource already backs a different tab", func() {

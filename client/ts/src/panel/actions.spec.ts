@@ -291,6 +291,13 @@ describe("reduceAll", () => {
       expect(next).toBe(prev);
     });
 
+    it("should insert a tab for the same resource of another Core", () => {
+      const far: panel.Tab = { ...resourceTab(c, a), core: missing };
+      const prev = state({ variant: "leaf", tabs: [resourceTab(a)] });
+      const { next } = panel.reduceAll(prev, [panel.insertTabs({ tabs: [far] })]);
+      expect(panel.tabs(next?.root)).toEqual([resourceTab(a), far]);
+    });
+
     it("should no-op even when the duplicate insert carries a placement", () => {
       const prev = state({ variant: "leaf", tabs: [resourceTab(a), viewTab(b)] });
       const { next } = panel.reduceAll(prev, [

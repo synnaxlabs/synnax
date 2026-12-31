@@ -215,10 +215,10 @@ var _ = Describe("Migrations", func() {
 				DB:         db,
 				Migrations: []gorp.Migration{v0.Migration},
 			}))
-			docs := v2.Tab{Variant: v2.ViewTab{
+			docs := v2.ViewTab{
 				TabBase: v2.TabBase{Key: uuid.New()},
 				View:    v2.View{Type: "docs"},
-			}}
+			}
 			stored := v2.Panel{
 				Key:  uuid.New(),
 				Name: "Main",
@@ -231,7 +231,9 @@ var _ = Describe("Migrations", func() {
 							View:    v2.View{Type: "arc_explorer"},
 						}},
 					}}},
-					Last: v2.Node{Variant: v2.LeafNode{Tabs: []v2.Tab{docs}}},
+					Last: v2.Node{
+						Variant: v2.LeafNode{Tabs: []v2.Tab{{Variant: docs}}},
+					},
 				}},
 			}
 			recordComposition(
@@ -250,7 +252,10 @@ var _ = Describe("Migrations", func() {
 			Expect(first.Tabs).To(BeEmpty())
 			last, ok := root.Last.Variant.(versions.LeafNode)
 			Expect(ok).To(BeTrue())
-			Expect(last.Tabs).To(Equal([]versions.Tab{docs}))
+			Expect(last.Tabs).To(Equal([]versions.Tab{{Variant: versions.ViewTab{
+				TabBase: versions.TabBase{Key: docs.Key},
+				View:    versions.View{Type: "docs"},
+			}}}))
 		})
 	})
 
@@ -284,9 +289,11 @@ var _ = Describe("Migrations", func() {
 				To(Succeed())
 			openTable()
 			Expect(retrieve(stored.Key)).To(Equal(versions.Panel{
-				Key:     stored.Key,
-				Name:    "Grouped",
-				Root:    v1.Node{Variant: v1.LeafNode{Tabs: []v1.Tab{}}},
+				Key:  stored.Key,
+				Name: "Grouped",
+				Root: versions.Node{
+					Variant: versions.LeafNode{Tabs: []versions.Tab{}},
+				},
 				Project: &proj,
 			}))
 		})
