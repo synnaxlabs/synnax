@@ -89,13 +89,15 @@ func BenchmarkDispatch(b *testing.B) {
 func benchDispatch(b *testing.B, layer *service.Layer, db *gorp.DB, symbols int) {
 	b.Helper()
 	ctx := b.Context()
-	proj := project.Project{Name: b.Name()}
+	proj := project.Project{Name: "bench"}
 	doc := schematic.Schematic{Name: "bench", Nodes: make([]schematic.Node, symbols)}
 	for i := range doc.Nodes {
 		doc.Nodes[i] = schematic.Node{Key: fmt.Sprintf("n%d", i), Config: tankConfig()}
 	}
 	gomega.Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		if err := layer.Project.NewWriter(tx).Create(ctx, &proj); err != nil {
+		if err := layer.Project.NewWriter(tx).
+			WithRenameIfTaken(true).
+			Create(ctx, &proj); err != nil {
 			return err
 		}
 		doc.Project = &proj.Key

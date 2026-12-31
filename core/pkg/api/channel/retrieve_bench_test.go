@@ -13,10 +13,12 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -29,12 +31,9 @@ import (
 // a user that can retrieve 10 of them, and as one that can retrieve every channel.
 func BenchmarkRetrieveVisible(b *testing.B) {
 	const count = 100_000
-	ctx := b.Context()
 	db, layer := openBenchLayer(b)
-	retrieve := bind.Read(
-		NewBinder(db, layer),
-		openBenchService(b, db, layer).Retrieve,
-	)
+	svc := openBenchService(b, db, layer)
+	retrieve := bind.Read(NewBinder(db, layer), svc.Retrieve)
 	created := make([]channel.Channel, count)
 	for i := range created {
 		created[i] = channel.Channel{
@@ -43,8 +42,8 @@ func BenchmarkRetrieveVisible(b *testing.B) {
 			Virtual:  true,
 		}
 	}
-	if err := db.WithTx(ctx, func(tx gorp.Tx) error {
-		return layer.Channel.NewWriter(tx).CreateMany(ctx, &created)
+	if err := db.WithTx(b.Context(), func(tx gorp.Tx) error {
+		return layer.Channel.NewWriter(tx).CreateMany(b.Context(), &created)
 	}); err != nil {
 		b.Fatalf("failed to create the channels: %v", err)
 	}
@@ -52,43 +51,56 @@ func BenchmarkRetrieveVisible(b *testing.B) {
 	for i := range few {
 		few[i] = created[i*count/len(few)].ResourceID()
 	}
-	for _, c := range []struct {
-		name    string
-		objects []resource.ID
-		least   int
-	}{
-		{"visible=10", few, len(few)},
-		{"visible=all", []resource.ID{{Type: resource.TypeChannel}}, count},
-	} {
-		u, err := rbactestutil.CreateUser(
-			ctx, db, layer.RBAC, layer.User, user.User{Name: c.name},
-		)
-		if err != nil {
-			b.Fatalf("failed to create the user: %v", err)
-		}
-		if _, err = rbactestutil.Grant(
-			ctx,
-			db,
-			layer.RBAC,
-			layer.User,
-			u.Key,
-			[]access.Action{access.ActionRetrieve},
-			c.objects...,
-		); err != nil {
-			b.Fatalf("failed to grant: %v", err)
-		}
-		b.Run(c.name, func(b *testing.B) {
-			fCtx := AuthedCtx(b.Context(), u)
+	run := func(name string, visible func(got int) bool, objects ...resource.ID) {
+		fCtx := openBenchReader(b, db, layer, name, objects)
+		b.Run(name, func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
 				res, err := retrieve(fCtx, apichannel.RetrieveRequest{})
 				if err != nil {
 					b.Fatalf("failed to retrieve: %v", err)
 				}
-				if len(res.Channels) < c.least {
-					b.Fatalf("got %d channels, not %d", len(res.Channels), c.least)
+				if got := len(res.Channels); !visible(got) {
+					b.Fatalf("got %d channels", got)
 				}
 			}
 		})
 	}
+	run("visible=10", func(got int) bool { return got == len(few) }, few...)
+	// The Core has channels of its own too.
+	run(
+		"visible=all",
+		func(got int) bool { return got >= count },
+		resource.ID{Type: resource.TypeChannel},
+	)
+}
+
+// openBenchReader creates a user that can retrieve objects, and returns a context that
+// carries it.
+func openBenchReader(
+	b *testing.B,
+	db *gorp.DB,
+	layer *service.Layer,
+	name string,
+	objects []resource.ID,
+) freighter.Context {
+	b.Helper()
+	u, err := rbactestutil.CreateUser(
+		b.Context(), db, layer.RBAC, layer.User, user.User{Name: name},
+	)
+	if err != nil {
+		b.Fatalf("failed to create the user: %v", err)
+	}
+	if _, err = rbactestutil.Grant(
+		b.Context(),
+		db,
+		layer.RBAC,
+		layer.User,
+		u.Key,
+		[]access.Action{access.ActionRetrieve},
+		objects...,
+	); err != nil {
+		b.Fatalf("failed to grant: %v", err)
+	}
+	return AuthedCtx(b.Context(), u)
 }
