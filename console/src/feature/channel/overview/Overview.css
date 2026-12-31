@@ -158,8 +158,16 @@
     }
 }
 
+/* The last button ends on the edge of the code, and an error starts where the names of
+   the lines do. */
+.console-channel-overview__footer {
+    padding: 0.5rem 1.5rem 1.5rem 2.5rem;
+}
+
 .console-channel-overview__failure {
-    padding: 0 2.5rem 1.5rem;
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
 }
 
 .console-channel-overview__window {

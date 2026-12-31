@@ -9,6 +9,7 @@
 
 import { type calculation, channel, status } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
+import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
@@ -139,26 +140,7 @@ const Editor = ({ channelKey, onClose }: EditorProps): ReactElement => {
   const expression = Form.useFieldValue(path.expression, { ctx: form });
   const lines = Math.min(Math.max(expression.split("\n").length, MIN_LINES), MAX_LINES);
   return (
-    <RecordPage.Section
-      {...TITLE_PROPS}
-      actions={
-        <>
-          <Button.Button variant="text" size="small" onClick={onClose}>
-            Cancel
-          </Button.Button>
-          <Button.Button
-            variant="filled"
-            size="small"
-            command={Shortcut.SUBMIT_COMMAND}
-            shortcut
-            status={status.keepVariants(variant, "loading")}
-            onClick={() => save()}
-          >
-            Save
-          </Button.Button>
-        </>
-      }
-    >
+    <RecordPage.Section {...TITLE_PROPS}>
       <Form.Form<typeof PChannel.calculatedFormSchema> {...form}>
         <div
           className={CSS.BE("channel-overview", "code")}
@@ -184,13 +166,32 @@ const Editor = ({ channelKey, onClose }: EditorProps): ReactElement => {
         >
           <EditedOperation />
         </div>
-        {variant === "error" && (
-          <Status.Summary
-            status={stat}
-            center={false}
-            className={CSS.BE("channel-overview", "failure")}
-          />
-        )}
+        <Flex.Box
+          x
+          align="end"
+          justify="end"
+          className={CSS.BE("channel-overview", "footer")}
+        >
+          {variant === "error" && (
+            <Status.Summary
+              status={stat}
+              center={false}
+              className={CSS.BE("channel-overview", "failure")}
+            />
+          )}
+          <Button.Button variant="text" onClick={onClose}>
+            Cancel
+          </Button.Button>
+          <Button.Button
+            variant="filled"
+            command={Shortcut.SUBMIT_COMMAND}
+            shortcut
+            status={status.keepVariants(variant, "loading")}
+            onClick={() => save()}
+          >
+            Save
+          </Button.Button>
+        </Flex.Box>
       </Form.Form>
     </RecordPage.Section>
   );
