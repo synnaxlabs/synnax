@@ -336,4 +336,57 @@ var _ = Describe("Storage stream read failures", func() {
 		Entry("of an automatic span", iterator.AutoSpan),
 		Entry("of a fixed span", 10*telem.Second),
 	)
+
+	// runUntilRead runs an iterator until it answers a read that fails for bad. It
+	// returns the channel with the error of the run.
+	runUntilRead := func(ctx context.Context) (
+		confluence.Inlet[iterator.Request],
+		confluence.Outlet[iterator.Response],
+		<-chan error,
+	) {
+		GinkgoHelper()
+		stream := MustSucceed(dist.Framer.NewStreamIterator(ctx, iterator.Config{
+			Keys:   channel.Keys{good, bad},
+			Bounds: telem.TimeRangeMax,
+		}))
+		runner, ok := stream.(confluence.Runner)
+		Expect(ok).To(BeTrue())
+		requests, responses := confluencetestutil.Attach(stream, 3)
+		ended := make(chan error, 1)
+		go func() { ended <- runner.Run(ctx) }()
+		requests.Inlet() <- iterator.Request{Command: iterator.CommandSeekFirst}
+		requests.Inlet() <- iterator.Request{
+			Command: iterator.CommandNext,
+			Span:    iterator.AutoSpan,
+		}
+		for _, variant := range []iterator.ResponseVariant{
+			iterator.ResponseVariantAck,
+			iterator.ResponseVariantData,
+			iterator.ResponseVariantAck,
+		} {
+			Eventually(responses.Outlet()).
+				Should(Receive(HaveField("Variant", variant)))
+		}
+		return requests, responses, ended
+	}
+
+	It("Should return the error of a failed close from Run", func(ctx SpecContext) {
+		requests, responses, ended := runUntilRead(ctx)
+		requests.Close()
+		Eventually(ended).Should(Receive(MatchError(ContainSubstring("no such file"))))
+		Expect(responses.Outlet()).To(BeClosed())
+	})
+
+	It("Should return the error of a failed close before the end of the context",
+		func(ctx SpecContext) {
+			canceled, cancel := context.WithCancel(ctx)
+			defer cancel()
+			_, responses, ended := runUntilRead(canceled)
+			cancel()
+			Eventually(ended).Should(Receive(SatisfyAll(
+				MatchError(ContainSubstring("no such file")),
+				Not(MatchError(context.Canceled)),
+			)))
+			Expect(responses.Outlet()).To(BeClosed())
+		})
 })
