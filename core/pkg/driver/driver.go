@@ -565,12 +565,7 @@ func (d *Driver) start(ctx context.Context) error {
 		d.markLaunched()
 		return err
 	})
-	// A slow disk or a virus scanner can make the extraction of the binary longer than
-	// the whole start of the Driver.
-	select {
-	case <-d.launched:
-	case <-ctx.Done():
-	}
+	d.awaitLaunch(ctx)
 	ctx, stopTimer := context.WithTimeout(ctx, d.cfg.StartTimeout)
 	defer stopTimer()
 	// An unlicensed Driver cannot register its rack yet, so it never reports a start.
@@ -643,6 +638,16 @@ func (d *Driver) supervise(ctx context.Context, policy *restart.Policy) error {
 		default:
 			return errors.Newf("unknown restart action %d", action)
 		}
+	}
+}
+
+// awaitLaunch blocks until launched closes or ctx is canceled. It has no limit, because
+// a slow disk or a virus scanner can make the extraction of the binary longer than the
+// whole start of the Driver.
+func (d *Driver) awaitLaunch(ctx context.Context) {
+	select {
+	case <-d.launched:
+	case <-ctx.Done():
 	}
 }
 
