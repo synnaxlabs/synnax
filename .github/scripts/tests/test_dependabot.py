@@ -16,7 +16,7 @@ import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[3]
-LOCKFILES = {
+ECOSYSTEMS = {
     "Cargo.lock": "cargo",
     "go.sum": "gomod",
     "pnpm-lock.yaml": "npm",
@@ -27,7 +27,7 @@ LOCKFILES = {
 def locked_directories() -> list[tuple[str, str]]:
     """Returns the ecosystem and directory of each lockfile with outside packages."""
     paths = subprocess.run(
-        ["git", "ls-files", *(f":(glob)**/{name}" for name in LOCKFILES)],
+        ["git", "ls-files", *(f":(glob)**/{name}" for name in ECOSYSTEMS)],
         cwd=ROOT,
         check=True,
         capture_output=True,
@@ -39,7 +39,7 @@ def locked_directories() -> list[tuple[str, str]]:
             continue
         directory = path.parent.as_posix()
         found.append(
-            (LOCKFILES[path.name], "/" if directory == "." else f"/{directory}")
+            (ECOSYSTEMS[path.name], "/" if directory == "." else f"/{directory}")
         )
     return found
 
