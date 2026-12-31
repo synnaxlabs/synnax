@@ -120,12 +120,12 @@ func (k *keys) Retry(asked []channel.Key) (found bool) {
 	return found
 }
 
-// Removals reports whether no delete waits for Run, and returns the keys whose removal
-// failed.
-func (k *keys) Removals() (idle bool, failed set.Set[channel.Key]) {
+// Removals returns the keys whose delete Run has not finished, and the keys whose
+// removal failed.
+func (k *keys) Removals() (deleting, failed set.Set[channel.Key]) {
 	k.RLock()
 	defer k.RUnlock()
-	return len(k.Deleting) == 0, set.New(slices.Collect(maps.Keys(k.failed))...)
+	return k.Deleting.Copy(), set.New(slices.Collect(maps.Keys(k.failed))...)
 }
 
 // Hold keeps the keys that a removal pass left for other keys to go first.
@@ -398,8 +398,9 @@ func (e *Engine) ClockUsers() (map[channel.Key]set.Set[channel.Key], error) {
 	)
 }
 
-// ClockUsers returns, for each clock in s, the other keys that store a segment on it.
-func ClockUsers(s *state.Snapshot) map[channel.Key]set.Set[channel.Key] {
+// SnapshotClockUsers returns, for each clock in s, the other keys that store a segment
+// on it. It leaves out the keys that only a part names, which Engine.ClockUsers reads.
+func SnapshotClockUsers(s *state.Snapshot) map[channel.Key]set.Set[channel.Key] {
 	users := make(map[channel.Key]set.Set[channel.Key])
 	for _, ch := range s.Channels {
 		for seg := range ch.All() {

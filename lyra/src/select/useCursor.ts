@@ -14,7 +14,13 @@ import {
   TimeSpan,
   xy,
 } from "@synnaxlabs/x";
-import { type KeyboardEvent, useEffect, useRef, useSyncExternalStore } from "react";
+import {
+  type KeyboardEvent,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useSyncExternalStore,
+} from "react";
 
 import { Dialog } from "@/dialog";
 import { useDestructors, useInitializerRef, useSyncedRef } from "@/hooks";
@@ -53,9 +59,26 @@ export interface SelectionOrder<K extends record.Key> extends Order<K> {
   contextMenu: (key: K) => void;
 }
 
+/**
+ * Where the search for the options of a text stands. While it is `loading`, the options
+ * still answer an older text.
+ */
+export type SearchVariant = "loading" | "error" | "success";
+
 interface BaseProps<K extends record.Key> {
   /** Position in the order a hover starts on. Defaults to none. */
   initialHover?: number;
+  /**
+   * The text the user searches the options with. A change puts a hover back on
+   * `initialHover`. Other changes of the options leave it in place.
+   */
+  searchText?: string;
+  /**
+   * Where the search for `searchText` stands. While it loads, a hover stays in place,
+   * and one Enter waits for the options of the text. A failed search or another input
+   * cancels that Enter. Defaults to `success`.
+   */
+  searchVariant?: SearchVariant;
   /**
    * When to answer the keys. Defaults to the enclosing dialog's visibility for a hover,
    * and to always for the selection.
@@ -181,6 +204,8 @@ export const useCursor = <K extends record.Key>(
 ): UseCursorReturn<K> => {
   const {
     initialHover = -1,
+    searchText = "",
+    searchVariant = "success",
     keysActive,
     moveX,
     order: { getOrder, subscribe, scrollTo, click },
@@ -239,6 +264,13 @@ export const useCursor = <K extends record.Key>(
   useEffect(() => {
     if (hovering && !visible && movedRef.current != null) place(undefined);
   }, [hovering, visible, place]);
+  // Whether an Enter waits for the options of the text.
+  const enteredRef = useRef(false);
+  // Before paint, so the old highlight never shows beside the new text.
+  useLayoutEffect(() => {
+    enteredRef.current = false;
+    if (hovering && movedRef.current != null) place(undefined);
+  }, [searchText]);
 
   const moveTo = (key: K, direction: location.Y): void => {
     if (selection != null) movedFromRef.current = selection.selected;
@@ -301,6 +333,8 @@ export const useCursor = <K extends record.Key>(
   // The listener outlives the render that added it, so it reads the latest press.
   const pressRef = useSyncedRef(press);
   const hasTargetRef = useSyncedRef(hasTarget);
+  const loading = searchVariant === "loading";
+  const loadingRef = useSyncedRef(loading);
   // A hover answers keys anywhere in the window while its options show, unless an area
   // around it holds keys back, as the page does under a modal.
   const listening =
@@ -309,13 +343,20 @@ export const useCursor = <K extends record.Key>(
   useEffect(() => {
     if (!listening) return;
     const handleKeyDown = (e: globalThis.KeyboardEvent): void => {
+      if (e.key !== "Enter") enteredRef.current = false;
       if (isComposing(e) || e.altKey || e.ctrlKey || e.metaKey) return;
       const { key } = e;
       if (!isCursorKey(key) || (isX(key) && !movesX)) return;
       if (!areaKeysActive() || !holds(keysActiveRef.current) || inOption(e.target))
         return;
       if (CARET_KEYS.has(key) && isInputOrContentEditable(e)) return;
-      if (key === "Enter" && (takesEnter(e.target) || !hasTargetRef.current())) return;
+      if (key === "Enter" && takesEnter(e.target)) return;
+      if (loadingRef.current) {
+        if (key === "Enter" && !e.repeat) enteredRef.current = true;
+        e.preventDefault();
+        return;
+      }
+      if (key === "Enter" && !hasTargetRef.current()) return;
       // The arrows would also move a field's caret or scroll the page.
       e.preventDefault();
       // The cursor repeats a held key at its own pace.
@@ -328,10 +369,17 @@ export const useCursor = <K extends record.Key>(
     window.addEventListener("keydown", handleKeyDown);
     window.addEventListener("keyup", handleKeyUp);
     return () => {
+      enteredRef.current = false;
       window.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener("keyup", handleKeyUp);
     };
   }, [listening, movesX, release, areaKeysActive]);
+  useEffect(() => {
+    if (searchVariant === "loading" || !enteredRef.current) return;
+    enteredRef.current = false;
+    if (searchVariant === "error") return;
+    if (areaKeysActive() && holds(keysActiveRef.current)) pressRef.current("Enter");
+  }, [searchVariant]);
   // Keys typed into an element inside the list, such as a name being edited, keep their
   // own meaning.
   const answers = (e: KeyboardEvent<HTMLElement>): boolean =>
@@ -381,6 +429,7 @@ export const useCursor = <K extends record.Key>(
   }, [listening]);
   const setHover = (key: K): void => {
     if (
+      loading ||
       movedRef.current === key ||
       !pointerMovedRef.current ||
       !holds(keysActiveRef.current)
@@ -389,6 +438,7 @@ export const useCursor = <K extends record.Key>(
     place(key);
   };
   const setCursor = (key: K): void => {
+    enteredRef.current = false;
     if (selection == null) return;
     movedFromRef.current = selection.selected;
     place(key);

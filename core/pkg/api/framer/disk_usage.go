@@ -24,7 +24,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 )
 
-// DiskUsage returns the disk space of the samples of the channels of req.
+// DiskUsage returns the disk space of the samples of the channels of req, and the space
+// of the disk that holds them.
 func (s *Service) DiskUsage(
 	ctx context.Context,
 	req DiskUsageRequest,
@@ -41,14 +42,18 @@ func (s *Service) DiskUsage(
 	if err != nil {
 		return DiskUsage{}, err
 	}
-	return DiskUsage{
+	res := DiskUsage{
 		Channels: lo.Map(keys, func(key channel.Key, _ int) ChannelUsage {
 			return ChannelUsage{Key: key, Usage: newUsage(usage.Channels[uint32(key)])}
 		}),
 		Clocks:     newUsage(usage.Clocks),
 		TimeRanges: usage.TimeRanges,
 		Unread:     channel.KeysFromUint32(usage.Unread),
-	}, nil
+	}
+	if disk, ok := s.cfg.Framer.DiskSpace(); ok {
+		res.Disk = &DiskSpace{Size: disk.Size, Free: disk.Free, Reserve: disk.Reserve}
+	}
+	return res, nil
 }
 
 // measurable returns the keys of the channels of req. It fails when one does not exist

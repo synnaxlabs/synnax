@@ -23,11 +23,11 @@ const client = createTestClient();
 const createScale = async (): Promise<scale.Key> => {
   const { key } = await client.scales.create({
     name: `scale-${id.create()}`,
-    inputUnit: "V",
-    outputUnit: "psi",
+    rawUnit: "V",
+    scaledUnit: "psi",
     curve: {
       type: "map",
-      preScaled: { lower: 0.5, upper: 4.5 },
+      raw: { lower: 0.5, upper: 4.5 },
       scaled: { lower: 0, upper: 500 },
     },
   });
@@ -68,7 +68,7 @@ describe("Scale.InlineFields", () => {
         { wrapper },
       );
     });
-    return await screen.findByLabelText("Unit of the value");
+    return await screen.findByLabelText("Scaled unit");
   };
 
   it("should save the unit and the points of the scale", async () => {
@@ -76,18 +76,18 @@ describe("Scale.InlineFields", () => {
     const unit = await renderFields(key);
     for (const [el, value] of [
       [unit, "bar"],
-      [screen.getByLabelText("Value at point 2"), "35"],
+      [screen.getByLabelText("Scaled at point 2"), "35"],
     ] as const) {
       fireEvent.focus(el);
       fireEvent.change(el, { target: { value } });
       fireEvent.blur(el);
     }
     await waitFor(async () => {
-      const { outputUnit, curve } = await stored(key);
-      expect(outputUnit).toBe("bar");
+      const { scaledUnit, curve } = await stored(key);
+      expect(scaledUnit).toBe("bar");
       expect(curve).toEqual({
         type: "map",
-        preScaled: { lower: 0.5, upper: 4.5 },
+        raw: { lower: 0.5, upper: 4.5 },
         scaled: { lower: 0, upper: 35 },
       });
     });
@@ -108,9 +108,56 @@ describe("Scale.InlineFields", () => {
     );
   });
 
-  it("should leave out the unit of the reading, which the input gives", async () => {
+  it("should leave out the raw unit, which the input gives", async () => {
     await renderFields(await createScale());
-    expect(screen.queryByLabelText("Unit of the reading")).toBeNull();
+    expect(screen.queryByLabelText("Raw unit")).toBeNull();
+  });
+
+  it("should save the raw unit when nobody knows the unit of the input", async () => {
+    const key = await createScale();
+    await renderFields(key, { rawUnitUnknown: true });
+    const raw = screen.getByLabelText("Raw unit");
+    fireEvent.focus(raw);
+    fireEvent.change(raw, { target: { value: "mA" } });
+    fireEvent.blur(raw);
+    await waitFor(async () => {
+      const { rawUnit, scaledUnit } = await stored(key);
+      expect(rawUnit).toBe("mA");
+      expect(scaledUnit).toBe("psi");
+    });
+  });
+
+  it("should put each unit over its side of the points", async () => {
+    onTestFinished(() => {
+      document.body.style.removeProperty("width");
+    });
+    document.body.style.width = "1200px";
+    const scaled = await renderFields(await createScale(), { rawUnitUnknown: true });
+    const left = (el: HTMLElement): number => el.getBoundingClientRect().left;
+    expect(left(screen.getByLabelText("Raw unit"))).toBeCloseTo(
+      left(screen.getByLabelText("Raw at point 1")),
+    );
+    expect(left(scaled)).toBeCloseTo(left(screen.getByLabelText("Scaled at point 1")));
+  });
+
+  it("should wrap the units where it wraps the points", async () => {
+    onTestFinished(() => {
+      document.body.style.removeProperty("width");
+    });
+    document.body.style.width = "1200px";
+    const scaled = await renderFields(await createScale(), { rawUnitUnknown: true });
+    const isUnder = (el: HTMLElement, other: HTMLElement): boolean =>
+      el.getBoundingClientRect().top >= other.getBoundingClientRect().bottom;
+    const wrapped = (): boolean[] => [
+      isUnder(scaled, screen.getByLabelText("Raw unit")),
+      isUnder(
+        screen.getByLabelText("Scaled at point 1"),
+        screen.getByLabelText("Raw at point 1"),
+      ),
+    ];
+    expect(wrapped()).toEqual([false, false]);
+    document.body.style.width = "200px";
+    await waitFor(() => expect(wrapped()).toEqual([true, true]));
   });
 
   it("should put the unit under the kind before it is too narrow to read", async () => {
@@ -130,5 +177,10 @@ describe("Scale.InlineFields", () => {
   it("should focus the unit of a scale that the user just created", async () => {
     const unit = await renderFields(await createScale(), { autoFocus: true });
     expect(document.activeElement).toBe(unit);
+  });
+
+  it("should focus the raw unit first when nobody knows the unit of the input", async () => {
+    await renderFields(await createScale(), { autoFocus: true, rawUnitUnknown: true });
+    expect(document.activeElement).toBe(screen.getByLabelText("Raw unit"));
   });
 });

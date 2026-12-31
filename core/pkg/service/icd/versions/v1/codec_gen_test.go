@@ -616,12 +616,14 @@ var _ = Describe("Codec", func() {
 				Channel:  channel.Key(3),
 				DataType: new(telem.DataType("test_3")),
 				Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
+				Raw:      new(scale.RawReadings{Channel: channel.Key(7)}),
 			}),
 			Entry("zero values", v1.ReadBinding{
 				Field:    uuid.Nil(),
 				Channel:  channel.Key(0),
 				DataType: nil,
 				Scale:    nil,
+				Raw:      nil,
 			}),
 		)
 	})
@@ -645,18 +647,30 @@ var _ = Describe("Codec", func() {
 						Channel:  channel.Key(6),
 						DataType: new(telem.DataType("test_6")),
 						Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+						Raw:      new(scale.RawReadings{Channel: channel.Key(10)}),
+					},
+				},
+				DisabledBindings: []v1.ReadBinding{
+					{
+						Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"),
+						Channel:  channel.Key(13),
+						DataType: new(telem.DataType("test_13")),
+						Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
+						Raw:      new(scale.RawReadings{Channel: channel.Key(17)}),
 					},
 				},
 			}),
 			Entry("zero values", v1.ReadMessage{
-				Message:  uuid.Nil(),
-				Time:     nil,
-				Bindings: []v1.ReadBinding{},
+				Message:          uuid.Nil(),
+				Time:             nil,
+				Bindings:         []v1.ReadBinding{},
+				DisabledBindings: []v1.ReadBinding{},
 			}),
 			Entry("empty collections", v1.ReadMessage{
-				Message:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Time:     new(v1.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"))),
-				Bindings: []v1.ReadBinding{},
+				Message:          uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				Time:             new(v1.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"))),
+				Bindings:         []v1.ReadBinding{},
+				DisabledBindings: []v1.ReadBinding{},
 			}),
 		)
 	})
@@ -841,11 +855,23 @@ var _ = Describe("Codec", func() {
 						DataType:         new(telem.DataType("test_4")),
 					}},
 				},
+				DisabledBindings: []v1.WriteBinding{
+					{Variant: v1.ChannelWriteBinding{
+						WriteBaseBinding: fullyPopulatedWriteBaseBinding,
+						Channel:          channel.Key(7),
+						DataType:         new(telem.DataType("test_7")),
+					}},
+				},
 			}),
-			Entry("zero values", v1.WriteMessage{Message: uuid.Nil(), Bindings: []v1.WriteBinding{}}),
+			Entry("zero values", v1.WriteMessage{
+				Message:          uuid.Nil(),
+				Bindings:         []v1.WriteBinding{},
+				DisabledBindings: []v1.WriteBinding{},
+			}),
 			Entry("empty collections", v1.WriteMessage{
-				Message:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Bindings: []v1.WriteBinding{},
+				Message:          uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				Bindings:         []v1.WriteBinding{},
+				DisabledBindings: []v1.WriteBinding{},
 			}),
 		)
 	})
@@ -1236,6 +1262,7 @@ func BenchmarkEncodeDecodeReadBinding(b *testing.B) {
 		Channel:  channel.Key(3),
 		DataType: new(telem.DataType("test_3")),
 		Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
+		Raw:      new(scale.RawReadings{Channel: channel.Key(7)}),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -1262,6 +1289,16 @@ func BenchmarkEncodeDecodeReadMessage(b *testing.B) {
 				Channel:  channel.Key(6),
 				DataType: new(telem.DataType("test_6")),
 				Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+				Raw:      new(scale.RawReadings{Channel: channel.Key(10)}),
+			},
+		},
+		DisabledBindings: []v1.ReadBinding{
+			{
+				Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"),
+				Channel:  channel.Key(13),
+				DataType: new(telem.DataType("test_13")),
+				Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
+				Raw:      new(scale.RawReadings{Channel: channel.Key(17)}),
 			},
 		},
 	}
@@ -1450,6 +1487,13 @@ func BenchmarkEncodeDecodeWriteMessage(b *testing.B) {
 				WriteBaseBinding: fullyPopulatedWriteBaseBinding,
 				Channel:          channel.Key(4),
 				DataType:         new(telem.DataType("test_4")),
+			}},
+		},
+		DisabledBindings: []v1.WriteBinding{
+			{Variant: v1.ChannelWriteBinding{
+				WriteBaseBinding: fullyPopulatedWriteBaseBinding,
+				Channel:          channel.Key(7),
+				DataType:         new(telem.DataType("test_7")),
 			}},
 		},
 	}
@@ -2469,6 +2513,7 @@ func FuzzDecodeReadBinding(f *testing.F) {
 			Channel:  channel.Key(3),
 			DataType: new(telem.DataType("test_3")),
 			Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
+			Raw:      new(scale.RawReadings{Channel: channel.Key(7)}),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -2482,6 +2527,7 @@ func FuzzDecodeReadBinding(f *testing.F) {
 			Channel:  channel.Key(0),
 			DataType: nil,
 			Scale:    nil,
+			Raw:      nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -2522,6 +2568,16 @@ func FuzzDecodeReadMessage(f *testing.F) {
 					Channel:  channel.Key(6),
 					DataType: new(telem.DataType("test_6")),
 					Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+					Raw:      new(scale.RawReadings{Channel: channel.Key(10)}),
+				},
+			},
+			DisabledBindings: []v1.ReadBinding{
+				{
+					Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"),
+					Channel:  channel.Key(13),
+					DataType: new(telem.DataType("test_13")),
+					Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
+					Raw:      new(scale.RawReadings{Channel: channel.Key(17)}),
 				},
 			},
 		}
@@ -2533,9 +2589,10 @@ func FuzzDecodeReadMessage(f *testing.F) {
 	}
 	{
 		seed := v1.ReadMessage{
-			Message:  uuid.Nil(),
-			Time:     nil,
-			Bindings: []v1.ReadBinding{},
+			Message:          uuid.Nil(),
+			Time:             nil,
+			Bindings:         []v1.ReadBinding{},
+			DisabledBindings: []v1.ReadBinding{},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -2545,9 +2602,10 @@ func FuzzDecodeReadMessage(f *testing.F) {
 	}
 	{
 		seed := v1.ReadMessage{
-			Message:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Time:     new(v1.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"))),
-			Bindings: []v1.ReadBinding{},
+			Message:          uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			Time:             new(v1.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"))),
+			Bindings:         []v1.ReadBinding{},
+			DisabledBindings: []v1.ReadBinding{},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -2979,15 +3037,14 @@ func FuzzDecodeWriteMessage(f *testing.F) {
 					DataType:         new(telem.DataType("test_4")),
 				}},
 			},
+			DisabledBindings: []v1.WriteBinding{
+				{Variant: v1.ChannelWriteBinding{
+					WriteBaseBinding: fullyPopulatedWriteBaseBinding,
+					Channel:          channel.Key(7),
+					DataType:         new(telem.DataType("test_7")),
+				}},
+			},
 		}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v1.WriteMessage{Message: uuid.Nil(), Bindings: []v1.WriteBinding{}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -2996,8 +3053,21 @@ func FuzzDecodeWriteMessage(f *testing.F) {
 	}
 	{
 		seed := v1.WriteMessage{
-			Message:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Bindings: []v1.WriteBinding{},
+			Message:          uuid.Nil(),
+			Bindings:         []v1.WriteBinding{},
+			DisabledBindings: []v1.WriteBinding{},
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v1.WriteMessage{
+			Message:          uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			Bindings:         []v1.WriteBinding{},
+			DisabledBindings: []v1.WriteBinding{},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

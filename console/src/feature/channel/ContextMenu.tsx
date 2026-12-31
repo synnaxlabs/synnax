@@ -11,16 +11,17 @@ import { channel, impact } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Access, Channel as PChannel } from "@synnaxlabs/pluto";
-import { DataType, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import type { ReactElement, ReactNode } from "react";
 
 import { Copy } from "@/feature/channel/Copy";
 import { PlotItems } from "@/feature/channel/PlotItems";
 import { Channel } from "@/platform/channel";
 import { ContextMenu as Base } from "@/platform/context-menu";
+import { Device } from "@/platform/device";
 import { Framer } from "@/platform/framer";
 import { Impact } from "@/platform/impact";
 import { Panel } from "@/platform/panel";
+import { Retention } from "@/platform/retention";
 import { Tree } from "@/platform/tree";
 
 /** An item of the channel menu that a surface can replace with its own. */
@@ -35,18 +36,11 @@ export interface ContextMenuProps {
   replacedItems?: readonly MenuItemKey[];
   /** Edits the name of the channel. Without it, Rename is absent. */
   onRename?: (record: channel.Channel) => void;
-  /** Items the surface adds after Rename, such as Group selection in a tree. */
+  /** Items the surface adds after Rename, such as Move to new folder in a tree. */
   editMenuItems?: ReactNode;
   /** Items the surface adds among the copy and link items. */
   extraMenuItems?: ReactNode;
 }
-
-/** What the download starts from. The user sets the times in its dialog. */
-const DOWNLOAD_SPAN = TimeSpan.HOUR;
-
-/** @returns whether a file can hold the samples of the channel. */
-const isDownloadable = ({ virtual, calculated, dataType }: channel.Channel): boolean =>
-  (!virtual || calculated) && !dataType.equals(DataType.VIDEO);
 
 const NO_ITEMS: readonly MenuItemKey[] = [];
 
@@ -75,7 +69,6 @@ export const ContextMenu = ({
   const openInProject = Panel.useOpenInProject();
   const canOpenTab = Panel.useCanOpenTab() === true;
   const openDelete = Impact.useDialog();
-  const openDownload = Framer.useDownloadModal();
   // A click on empty space, or channels that still load, leave nothing to act on.
   if (channels.length === 0)
     return (
@@ -86,17 +79,8 @@ export const ContextMenu = ({
   const single = channels.length === 1 ? channels[0] : null;
   // The Core keeps its own channels in place.
   const movable = channels.filter(({ builtin }) => !builtin);
-  const downloadable = channels.filter(isDownloadable);
+  const downloadable = channels.filter(Framer.isDownloadable);
   const stored = channels.filter(({ virtual }) => !virtual);
-  const handleDownload = (): void => {
-    const now = TimeStamp.now();
-    openDownload({
-      timeRanges: [new TimeRange(now.sub(DOWNLOAD_SPAN), now)],
-      channels: downloadable.map(({ key }) => key),
-      name: single?.name ?? `${downloadable.length} channels`,
-      icon: <Icon.Channel />,
-    });
-  };
   return (
     <Base.Menu>
       {primaryMenuItems}
@@ -133,16 +117,25 @@ export const ContextMenu = ({
             <Base.RenameItem onClick={() => onRename(single)} shortcut={rename} />
           )}
           {movable.length > 0 && <Channel.MoveToFolder channels={movable} />}
+          <Impact.MoveToTierItem ids={ids} />
+          <Device.ChangeSourceMenuItem keys={keys} />
           {editMenuItems}
         </>
       )}
       <Menu.Divider />
       <Copy channels={channels} />
       {downloadable.length > 0 && (
-        <Menu.Item itemKey="download" onClick={handleDownload}>
-          <Icon.DownloadData />
-          Download data
-        </Menu.Item>
+        <Framer.DownloadDataMenuItem
+          channels={downloadable.map(({ key }) => key)}
+          name={single?.name ?? `${downloadable.length} channels`}
+          icon={<Icon.Channel />}
+        />
+      )}
+      {single != null && stored.length > 0 && (
+        <Retention.RuleMenuItem
+          id={channel.resourceID(single.key)}
+          name={single.name}
+        />
       )}
       {stored.length > 0 && (
         <Framer.DeleteDataMenuItem channels={stored.map(({ key }) => key)} />

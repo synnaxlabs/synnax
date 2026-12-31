@@ -133,7 +133,6 @@ var _ = Describe("Import plans", func() {
 				Serial:     470010001,
 				Connection: ljdevice.ConnectionUSB,
 				Model:      ljdevice.ModelT7,
-				Ports:      ljdevice.Ports{Variant: ljdevice.T7Ports{}},
 			}
 			return l.LabJack.Devices.NewWriter(tx).Create(ctx, &dev)
 		})).To(Succeed())
@@ -436,6 +435,7 @@ var _ = Describe("Import plans", func() {
 			ctx,
 			l.ImEx,
 			l.Channel,
+			l.Resource,
 			db,
 			f,
 			impact.PlanOptions{Picks: picks},
@@ -449,7 +449,15 @@ var _ = Describe("Import plans", func() {
 	) (p impact.Plan, err error) {
 		GinkgoHelper()
 		err = db.WithTx(ctx, func(tx gorp.Tx) error {
-			p, err = session.ApplyImport(ctx, l.ImEx, l.Channel, tx, f, opts)
+			p, err = session.ApplyImport(
+				ctx,
+				l.ImEx,
+				l.Channel,
+				l.Resource,
+				tx,
+				f,
+				opts,
+			)
 			return err
 		})
 		return p, err
@@ -536,6 +544,7 @@ var _ = Describe("Import plans", func() {
 				ctx,
 				l.ImEx,
 				l.Channel,
+				l.Resource,
 				db,
 				f,
 				impact.PlanOptions{Picks: map[resource.ID]impact.Effect{
@@ -616,6 +625,7 @@ var _ = Describe("Import plans", func() {
 			ctx,
 			l.ImEx,
 			l.Channel,
+			l.Resource,
 			db,
 			fileOf(k, text, readAll),
 			impact.PlanOptions{},
@@ -630,6 +640,7 @@ var _ = Describe("Import plans", func() {
 			ctx,
 			l.ImEx,
 			l.Channel,
+			l.Resource,
 			db,
 			fileOf(kinds["log"], "{", readAll),
 			impact.PlanOptions{},
@@ -657,6 +668,7 @@ var _ = Describe("Import plans", func() {
 			ctx,
 			l.ImEx,
 			l.Channel,
+			l.Resource,
 			db,
 			fileOf(k, exportRaw(ctx, k), readAll),
 			impact.PlanOptions{Picks: map[resource.ID]impact.Effect{

@@ -80,9 +80,20 @@ class NoCommitAttachWarning(BaseModel):
     project: project_.Key | None = None
 
 
-# Is a part of the configuration that an attach could not record.
+class CommitMissingAttachWarning(BaseModel):
+    """Means that the range records the commit of a unit, but the Core does not hold it,
+    so nobody can open that version from the range.
+    """
+
+    type: Literal["commit_missing"] = "commit_missing"
+    project: project_.Key | None = None
+    hash: str
+    reason: str
+
+
+# Is a part of the configuration that an attach could not record or keep.
 AttachWarning = Annotated[
-    NoCommitAttachWarning,
+    NoCommitAttachWarning | CommitMissingAttachWarning,
     Field(discriminator="type"),
 ]
 

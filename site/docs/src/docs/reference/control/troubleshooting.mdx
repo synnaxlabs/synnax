@@ -6,7 +6,7 @@ description:
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 import { Problem } from "@/components/problem";
 export const components = mdxOverrides;
 
@@ -179,15 +179,16 @@ See [how authority works](/reference/control/authority#how-authority-works).
 <Problem.Body>
 <Problem.Cause>
 
-On a data channel, a tie goes to the writer that got control first. A writer at 255 does
-not take control from another writer at 255. On a virtual channel, every writer at the
-controlling authority or above it writes.
+On a data channel, a tie goes to the writer that opened first. A writer at 255 does not
+take control from a writer at 255 that opened before it. On a virtual channel, every
+writer at the controlling authority or above it writes.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Give automations a lower authority, such as 100, so that operators can take over at 255.
-See [control authority](/reference/control/authority).
+Give automations a lower authority, such as 100, so that operators can take control at
+254 or less. Keep 255 for the abort stage. See
+[control authority](/reference/control/authority).
 
 </Problem.Fix>
 </Problem.Body>

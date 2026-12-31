@@ -27,11 +27,11 @@ func (rc *ReadConfig) Patch(c patch.Cursor) error {
 		return patch.Value(&rc.ReadConfig.PersistConfig.DataSavingDisabled, c.Next())
 	case "sample_rate":
 		return patch.Defaulted(&rc.ReadConfig.SampleRate, c.Next(), func(def *ReadConfig) {
-			rc.ReadConfig.SampleRate = def.ReadConfig.SampleRate
+			rc.ReadConfig.SampleRate = max(def.ReadConfig.SampleRate, rc.ReadConfig.StreamRate)
 		})
 	case "stream_rate":
 		return patch.Defaulted(&rc.ReadConfig.StreamRate, c.Next(), func(def *ReadConfig) {
-			rc.ReadConfig.StreamRate = def.ReadConfig.StreamRate
+			rc.ReadConfig.StreamRate = min(def.ReadConfig.StreamRate, rc.ReadConfig.SampleRate)
 		})
 	case "device":
 		return patch.OptionalValue(&rc.Device, c.Next())
@@ -231,6 +231,16 @@ func (arc *AnalogReadChannel) Patch(c patch.Cursor) error {
 		return patch.OptionalValue(&arc.NegChan, c.Next())
 	case "scale":
 		return patch.OptionalValue(&arc.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || arc.Raw == nil {
+			return patch.OptionalValue(&arc.Raw, c)
+		}
+		next := *arc.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		arc.Raw = &next
+		return nil
 	default:
 		return c.UnknownField()
 	}
@@ -254,6 +264,12 @@ func (arc *AnalogReadChannel) HashContent(h *content.Hash) {
 	} else {
 		h.Bool(true)
 		h.Bytes((*arc.Scale)[:])
+	}
+	if arc.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		arc.Raw.HashContent(h)
 	}
 }
 
@@ -322,6 +338,16 @@ func (trc *ThermocoupleReadChannel) Patch(c patch.Cursor) error {
 		})
 	case "scale":
 		return patch.OptionalValue(&trc.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || trc.Raw == nil {
+			return patch.OptionalValue(&trc.Raw, c)
+		}
+		next := *trc.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		trc.Raw = &next
+		return nil
 	default:
 		return c.UnknownField()
 	}
@@ -349,6 +375,12 @@ func (trc *ThermocoupleReadChannel) HashContent(h *content.Hash) {
 	} else {
 		h.Bool(true)
 		h.Bytes((*trc.Scale)[:])
+	}
+	if trc.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		trc.Raw.HashContent(h)
 	}
 }
 

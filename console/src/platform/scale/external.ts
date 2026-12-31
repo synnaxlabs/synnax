@@ -11,5 +11,6 @@ export * from "@/platform/scale/dataType";
 export * from "@/platform/scale/Drawer";
 export * from "@/platform/scale/keysOf";
 export * from "@/platform/scale/LoadPoints";
+export { LIBRARY_SECTION } from "@/platform/scale/OpenInLibrary";
 export * from "@/platform/scale/redeploy";
 export * from "@/platform/scale/Section";

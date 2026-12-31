@@ -15,13 +15,18 @@ import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Channel, Scale, Synnax } from "@synnaxlabs/pluto";
-import { type closedBounds, deep, strings } from "@synnaxlabs/x";
+import { type closedBounds, curve, DataType, deep, strings } from "@synnaxlabs/x";
 import { type ReactElement, useEffect, useState } from "react";
 
 import { CSS } from "@/platform/css";
 import { Editor } from "@/platform/scale/Editor";
-import { LiveValue } from "@/platform/scale/LiveValue";
+import {
+  LiveValue,
+  type LiveValueProps,
+  type NextScale,
+} from "@/platform/scale/LiveValue";
 import { OpenInLibrary } from "@/platform/scale/OpenInLibrary";
+import { Tare } from "@/platform/scale/Tare";
 import { Task } from "@/platform/task";
 
 const CLASS = "scale-section";
@@ -95,47 +100,108 @@ const Discard = ({ created, onDone }: DiscardProps): null => {
   return null;
 };
 
-export interface SectionProps {
+/** Where a task keeps what the section edits. */
+export interface Paths {
   /** The scale of the input or output. */
   path: deep.Target<scale.Key | undefined>;
-  /** The channel of the input, or the command channel of the output. 0 while none. */
-  channel: channel.Key;
+  /** Where the input saves its raw readings. Absent for an output. */
+  rawPath?: deep.Target<scale.RawReadings | undefined>;
+}
+
+/** Turns raw readings on, and names the channel that saves them. */
+const RawReadings = ({ rawPath }: Required<Pick<Paths, "rawPath">>): ReactElement => {
+  const { set, remove } = Form.useContext();
+  const raw = Form.useFieldValue(rawPath, { optional: true }) ?? undefined;
+  const isPreview = Task.useIsPreview();
+  // A box that is cleared and checked again keeps its channel.
+  const [last, setLast] = useState<scale.RawReadings>({ channel: 0 });
+  const handleChange = (save: boolean): void => {
+    if (save) return set(rawPath, last);
+    if (raw != null) setLast(raw);
+    remove(rawPath);
+  };
+  return (
+    <Input.Item label="Save raw reading" padHelpText={false}>
+      <Flex.Box x align="center" gap="medium" className={CSS.BE(CLASS, "raw")}>
+        <Input.Checkbox
+          value={raw != null}
+          onChange={handleChange}
+          preview={isPreview}
+        />
+        {raw != null && (
+          <Task.ChannelName
+            channel={raw.channel}
+            path={deep.present(rawPath).channel}
+            level="p"
+            color={10}
+          />
+        )}
+      </Flex.Box>
+    </Input.Item>
+  );
+};
+
+interface LiveInputProps
+  extends Omit<LiveValueProps, "raw">, Required<Pick<Paths, "rawPath">> {}
+
+/** The live value of an input, after its raw reading when the task saves it. */
+const LiveInput = ({ rawPath, ...rest }: LiveInputProps): ReactElement => {
+  const { channel: raw = 0 } = Form.useFieldValue(rawPath, { optional: true }) ?? {};
+  return <LiveValue key={raw} raw={raw === 0 ? undefined : raw} {...rest} />;
+};
+
+export interface SectionProps extends Paths {
+  /** Holds the channel of the input, or the command channel of the output. */
+  channelPath: deep.Target<channel.Key>;
   /** The channel that holds the state of an output. The header shows its value. */
   stateChannel?: channel.Key;
-  /** The name of the channel until it exists. A new scale takes the channel's name. */
-  defaultName: string;
   /** The unit of the signal before the scale, or empty when nobody knows it. */
   unit?: string;
   /** The values that the signal can take, for the two points of a new scale. */
   range?: closedBounds.ClosedBounds;
   /** The scale of each channel of the task that has one. */
   scales: scale.Key[];
-  /** Called when the user gives a scale to a channel that had none. */
-  onScaled?: () => void;
+  /** The task can tare its float channels. */
+  tareable?: boolean;
+  /** The task skips the channel, so the user can clear its tare but not take one. */
+  skipped?: boolean;
+  /**
+   * Where the task keeps the data type of a channel that a deploy creates. The first
+   * scale sets it to float64, so the channel keeps the fraction of its values.
+   */
+  dataTypePath?: deep.Target<string | undefined>;
 }
 
 /**
- * How the reading of an input becomes the value of its channel, or how a command
+ * How the raw reading of an input becomes the value of its channel, or how a command
  * becomes the signal of an output. The fields of the scale save to the scale itself.
- * The header shows the newest value while the task runs.
+ * The header shows the newest value while the task runs, and the raw reading behind it
+ * when the task saves it.
  */
 export const Section = ({
   path,
-  channel,
-  stateChannel = channel,
-  defaultName,
+  rawPath,
+  channelPath,
+  stateChannel,
   unit = "",
   range = DEFAULT_RANGE,
   scales,
-  onScaled,
+  tareable = false,
+  skipped = false,
+  dataTypePath,
 }: SectionProps): ReactElement => {
   const client = Synnax.use();
   const taskKey = Task.useKey();
   const { set, remove } = Form.useContext();
+  const channel = Form.useFieldValue(channelPath);
+  const planned = Task.usePlannedChannelName(channelPath);
   const picked = Form.useFieldValue(path, { optional: true }) ?? undefined;
   const isRunning = Task.useIsRunning();
   const isPreview = Task.useIsPreview();
   const isDrifted = Task.useDrifted();
+  const tare = Form.useFieldValue(Task.formPath.tares).find(
+    (t) => t.channel === channel,
+  );
   const { data: main } = Channel.useResult(channel === 0 ? null : { key: channel });
   const result = Scale.useResult(
     picked == null ? null : { key: picked, includeUses: true },
@@ -154,7 +220,8 @@ export const Section = ({
     if (next == null) remove(path);
     else {
       set(path, next);
-      if (picked == null) onScaled?.();
+      if (picked == null && dataTypePath != null)
+        set(dataTypePath, DataType.FLOAT64.toString());
     }
     if (created != null && created.key === picked) void discard(created);
   };
@@ -165,28 +232,51 @@ export const Section = ({
     },
   });
   const handleCreate = (term: string): void => {
-    const names = [term, main?.name ?? "", defaultName].map((name) => name.trim());
-    const name = names.find((name) => name !== "") ?? "Untitled";
+    const name = term.trim() || main?.name || planned || "Untitled";
     create(Scale.createDraft(name, unit, range));
   };
+  const isMismatched = current != null && !Scale.fits(current, unit);
   let problem: Pick<Input.ItemProps, "helpText" | "status"> = {};
   if (picked != null && result.variant === "error")
     problem = { status: "error", helpText: result.status.message };
-  else if (current != null && !Scale.fits(current, unit))
+  else if (isMismatched)
     problem = {
       status: "warning",
-      helpText: `${current.name} takes ${current.inputUnit}, but this signal is in ${unit}`,
+      helpText: `${current.name} takes ${current.rawUnit}, but this signal is in ${unit}`,
     };
   // Until a redeploy, the value can come from another scale, in another unit.
-  const valueUnit = isDrifted ? "" : (current?.outputUnit ?? unit);
+  const units = isDrifted
+    ? { unit: "" }
+    : {
+        unit: current?.scaledUnit ?? unit,
+        rawUnit: unit === "" ? current?.rawUnit : unit,
+      };
+  let next: NextScale | undefined;
+  if (isDrifted && picked == null) next = { unit };
+  else if (isDrifted && current != null && !isMismatched) {
+    // A curve that the user is still typing gives no value.
+    const { data } = curve.curveZ.safeParse(current.curve);
+    if (data != null) next = { curve: data, unit: current.scaledUnit };
+  }
+  const shown = stateChannel ?? channel;
+  const live = { channel: shown, ...units };
   return (
     <Form.Section
       title="Scaling"
       actions={
         isRunning &&
-        stateChannel !== 0 && (
-          <LiveValue key={stateChannel} channel={stateChannel} unit={valueUnit} />
-        )
+        shown !== 0 &&
+        (rawPath == null ? (
+          <LiveValue key={shown} {...live} />
+        ) : (
+          <LiveInput
+            key={shown}
+            rawPath={rawPath}
+            next={next}
+            tare={tare?.offset}
+            {...live}
+          />
+        ))
       }
     >
       <Input.Item label="Library scale" padHelpText={false} {...problem}>
@@ -195,7 +285,7 @@ export const Section = ({
             value={picked}
             onChange={handleChange}
             onCreate={handleCreate}
-            inputUnit={unit}
+            rawUnit={unit}
             preview={isPreview}
           />
           {picked != null && <OpenInLibrary scale={picked} />}
@@ -212,8 +302,13 @@ export const Section = ({
           key={current.key}
           scale={current.key}
           autoFocus={current.key === created?.key}
+          rawUnitUnknown={unit === ""}
         />
       )}
+      {tareable && main?.dataType.isFloat === true && (
+        <Tare channel={main.key} tare={tare} unit={units.unit} skipped={skipped} />
+      )}
+      {rawPath != null && <RawReadings key={channel} rawPath={rawPath} />}
       {discarded != null && (
         <Discard
           key={discarded.key}

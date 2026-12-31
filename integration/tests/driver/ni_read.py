@@ -107,14 +107,14 @@ class NIAnalogReadScaled(NIAnalogReadTaskCase):
         volts = spatial.ClosedBounds(lower=-10.0, upper=10.0)
         map_scale = client.scales.create(
             name="ni_scaled_map",
-            input_unit="V",
+            raw_unit="V",
             curve=sy.curve.map((-10, 10), (500, 700)),
             rename_if_taken=True,
         )
         # -10V → 600, 0V → 1200, +10V → 1800
         lin_scale = client.scales.create(
             name="ni_scaled_lin",
-            input_unit="V",
+            raw_unit="V",
             curve=sy.curve.linear(60, 1200),
             rename_if_taken=True,
         )
@@ -230,9 +230,7 @@ class NIAnalogReadScaled(NIAnalogReadTaskCase):
                 )
             )
 
-            # Execute tare on all channels (async — tare doesn't send an ACK)
-            self.tsk._internal.execute_command("tare", args={"keys": channel_keys})
-            self.log("  Tare command sent")
+            self.tsk.tare(channel_keys)
 
             largest = max(channel_keys, key=lambda k: abs(pre_avgs[k]))
             with self.client.open_streamer([largest]) as streamer:

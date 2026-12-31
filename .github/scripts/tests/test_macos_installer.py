@@ -109,12 +109,12 @@ class TestCheck:
         assert "Core 0.65.1 is installed" in result["message"]
         assert "this package has Core 0.64.0" in result["message"]
 
-    def test_should_warn_about_a_core_that_someone_starts_by_hand(self) -> None:
+    def test_should_warn_about_a_core_that_someone_starts_in_a_terminal(self) -> None:
         passed, result = check(files=(LINK,))
         assert not passed
         assert result["type"] == "Warn"
         assert LINK in result["title"]
-        assert "starts with none" in result["message"]
+        assert "/usr/local/synnax/config.yaml" in result["message"]
         assert "port 9090" in result["message"]
 
     def test_should_refuse_a_macos_that_the_core_does_not_support(self) -> None:
@@ -169,13 +169,15 @@ class Mac:
     installed: bool = False
     # An update that lost power can leave the service with no binary.
     binary: bool = True
+    # The config file of a Core that a person starts in a terminal.
+    old_config: bool = False
     person: int = 501
     fails: dict[str, str] = field(default_factory=dict)
     env: dict[str, str] = field(default_factory=dict)
 
     @property
     def tool(self) -> str:
-        return "/Applications/Synnax Core.app"
+        return "/Applications/Synnax Core Manager.app"
 
     def install(self) -> tuple[int, list[str], str]:
         """Returns the exit code, each command, and the output of the script."""
@@ -187,8 +189,15 @@ class Mac:
             service.touch()
             if self.binary:
                 binary.touch()
+        config = self.path / "config.yaml"
+        if self.old_config:
+            config.touch()
         script = (SOURCE / "postinstall").read_text()
-        for path, stand_in in ((SERVICE, service), (INSTALLED, binary)):
+        for path, stand_in in (
+            (SERVICE, service),
+            (INSTALLED, binary),
+            ("/usr/local/synnax/config.yaml", config),
+        ):
             assert path in script
             script = script.replace(path, f'"{stand_in}"')
         write_stub(scripts / "postinstall", script)
@@ -241,6 +250,16 @@ class TestPostinstall:
             f"open {mac.tool}",
         ]
         assert "did service install" in output
+
+    def test_should_take_the_config_and_the_data_of_an_old_core(self, mac: Mac) -> None:
+        mac.old_config = True
+        code, commands, _ = mac.install()
+        assert code == 0
+        config = mac.path / "config.yaml"
+        assert commands[:2] == [
+            f"synnax service install --config {config} --copy-data",
+            START,
+        ]
 
     def test_should_update_an_installed_service(self, mac: Mac) -> None:
         mac.installed = True

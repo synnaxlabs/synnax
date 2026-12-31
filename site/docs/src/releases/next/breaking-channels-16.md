@@ -12,7 +12,7 @@ topic: Channels
 - A one-shot `client.write` of a record or a table reads a label from 1 to 1048575, such
   as `2024`, as a name, because no channel has such a key. It reads a label from 1048576
   to 4294967295 as a key. The write fails when no channel has that key, or when the
-  label is also the name of a channel outside a group with another key. A `Frame` in
+  label is also the name of a channel outside a folder with another key. A `Frame` in
   Python fails for such a name too. A user who may not see the named channel gets no
   error for the name. To write to a channel with such a name, give the name in a list:
   `client.write(start, ["1048580"], [data])`. The check adds one request to a one-shot

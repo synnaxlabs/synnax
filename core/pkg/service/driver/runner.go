@@ -42,6 +42,9 @@ type RunnerConfig struct {
 	//
 	// [REQUIRED]
 	Channel *channel.Service
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 	// Task is the stored task this instance runs.
 	//
@@ -492,7 +495,7 @@ func (r *Runner) describe(ctx context.Context, err error) string {
 	if f, ok := errors.AsType[Failure](err); ok {
 		return f.Description
 	}
-	return r.cfg.Channel.NameErrors(ctx, err, nil).Error()
+	return task.ErrorText(r.cfg.Channel.NameErrors(ctx, err, nil))
 }
 
 // ReportError writes an error status for a run that keeps running. The status stays

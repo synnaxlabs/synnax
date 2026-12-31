@@ -7,7 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package remote keeps which Git repository the Core follows, and fetches it.
+// Package remote keeps which Git repository the Core follows, fetches it, and pushes to
+// it.
 package remote
 
 import (
@@ -35,6 +36,9 @@ import (
 
 // ServiceConfig is the configuration for opening a Service.
 type ServiceConfig struct {
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 	// DB stores the remote.
 	//

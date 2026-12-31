@@ -907,16 +907,6 @@ var _ = Describe("Video files", func() {
 			}
 			Expect(w.Close(ctx)).To(Succeed())
 		}
-		// filesOf returns the number of segment files of key.
-		filesOf := func(key cesium.ChannelKey) (n int) {
-			GinkgoHelper()
-			for _, e := range MustSucceed(fs.List(strconv.FormatUint(uint64(key), 10))) {
-				if strings.HasSuffix(e.Name(), ".seg") {
-					n++
-				}
-			}
-			return n
-		}
 		// without returns frames with those from first to before end left out.
 		without := func(frames []videoFrame, first, end int) (left []videoFrame) {
 			for _, f := range frames {
@@ -960,7 +950,7 @@ var _ = Describe("Video files", func() {
 					MustSucceed(w.EndDomain(ctx, nil))
 				}
 				Expect(w.Close(ctx)).To(Succeed())
-				Expect(filesOf(video)).To(Equal(1))
+				Expect(segments(fs, video)).To(HaveLen(1))
 				Expect(remove(ctx, db, 5, end, video)).To(Succeed())
 				Expect(stored(ctx, db, video)).
 					To(Equal(without(frames, 5, end/15*15)), "end %d", end)
@@ -977,8 +967,8 @@ var _ = Describe("Video files", func() {
 				fs = xfs.NewMem()
 				db, closeDB := open(ctx, fs, telem.Megabyte)
 				record(ctx, db, 1, frames)
-				Expect(filesOf(idx)).To(BeNumerically(">=", 5))
-				Expect(filesOf(video)).To(Equal(3))
+				Expect(len(segments(fs, idx))).To(BeNumerically(">=", 5))
+				Expect(segments(fs, video)).To(HaveLen(3))
 				Expect(remove(ctx, db, 5, end, video)).To(Succeed())
 				Expect(stored(ctx, db, video)).
 					To(Equal(without(frames, 5, end/15*15)), "end %d", end)
@@ -1098,13 +1088,7 @@ var _ = Describe("Video files", func() {
 			// sizes returns the bytes of each segment file of video, in rising order.
 			sizes := func() []int64 {
 				GinkgoHelper()
-				var out []int64
-				dir := strconv.FormatUint(uint64(video), 10)
-				for _, e := range MustSucceed(fs.List(dir)) {
-					if strings.HasSuffix(e.Name(), ".seg") {
-						out = append(out, e.Size())
-					}
-				}
+				out := segmentSizes(fs, video)
 				slices.Sort(out)
 				return out
 			}
@@ -1362,12 +1346,15 @@ var _ = Describe("Video files", func() {
 				Expect(changes).To(ConsistOf(
 					cesium.HistoryChange{
 						Key: video, TimeRange: stamp(3).Range(stamp(20)),
+						Kind: cesium.HistoryDeleted,
 					},
 					cesium.HistoryChange{
 						Key: other, TimeRange: stamp(3).Range(stamp(24)),
+						Kind: cesium.HistoryDeleted,
 					},
 					cesium.HistoryChange{
 						Key: sensor, TimeRange: stamp(3).Range(stamp(27)),
+						Kind: cesium.HistoryDeleted,
 					},
 				))
 			})
@@ -1386,6 +1373,7 @@ var _ = Describe("Video files", func() {
 				Expect(values(ctx, sensor)).To(Equal(numbers(22, 27)))
 				Expect(changes).To(ConsistOf(cesium.HistoryChange{
 					Key: sensor, TimeRange: stamp(22).Range(stamp(27)),
+					Kind: cesium.HistoryDeleted,
 				}))
 			})
 

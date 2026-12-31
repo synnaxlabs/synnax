@@ -30,7 +30,6 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/meta"
-	"github.com/synnaxlabs/cesium/internal/migrate"
 	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/state"
@@ -549,36 +548,33 @@ func (r *reader) channel(
 			meta.ErrInvalid,
 		)
 	}
-	sub, err := r.FS.Sub(names.Dir(key))
-	if err != nil {
-		return channel.Channel{}, "", false, err
-	}
-	s := migrate.Migrate(migrate.DBState{Channel: ch, FS: sub})
-	if s.ShouldIgnoreChannel || s.Channel.Virtual {
+	// Before version 2, a data channel could store a rate in place of a clock.
+	if ch.Virtual || ch.Version < channel.Version2 && !ch.IsIndex && ch.Index == 0 {
 		return channel.Channel{}, "", false, nil
 	}
-	switch err = s.Channel.Validate(); {
+	ch.Version = max(ch.Version, channel.Version3)
+	switch err = ch.Validate(); {
 	case err != nil:
 		return channel.Channel{}, "", false, errors.Mark(
 			errors.Wrapf(err, "%s", name),
 			meta.ErrInvalid,
 		)
-	case s.Channel.Key != key:
+	case ch.Key != key:
 		return channel.Channel{}, "", false, errors.Mark(
-			errors.Newf("%s holds key %d", name, s.Channel.Key),
+			errors.Newf("%s holds key %d", name, ch.Key),
 			meta.ErrInvalid,
 		)
-	case telem.CodeOf(s.Channel.DataType) == telem.DataTypeCodeUnknown:
+	case telem.CodeOf(ch.DataType) == telem.DataTypeCodeUnknown:
 		return channel.Channel{}, "", false, errors.Mark(
 			errors.Newf(
 				"%s has data type %s, which has no type code",
 				name,
-				s.Channel.DataType,
+				ch.DataType,
 			),
 			meta.ErrInvalid,
 		)
 	}
-	return s.Channel, n.Name, true, nil
+	return ch, n.Name, true, nil
 }
 
 // pointerSize is the size of a pointer in an old index.domain file.

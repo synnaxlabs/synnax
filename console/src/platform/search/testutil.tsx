@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { resource, Synnax as Client } from "@synnaxlabs/client";
+import type { resource, Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
@@ -31,7 +31,7 @@ import {
 } from "@/testutil";
 
 export interface RenderPanesParams extends Pick<RenderOptions, "onCaughtError"> {
-  client: Client;
+  client: Synnax;
   listItem: ListItem | undefined;
   items: resource.Resource[];
 }
@@ -102,7 +102,7 @@ export const renderPane = async ({
   (await renderPanes({ ...rest, items: [item] })).store;
 
 export interface RenderRowsParams {
-  client: Client;
+  client: Synnax;
   listItem: ListItem | undefined;
   items: resource.Resource[];
   /** The width of the list in pixels. The list fills its container when unset. */

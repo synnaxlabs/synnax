@@ -34,7 +34,7 @@ fi
 if [ "${MANAGER_ENABLED:-false}" = true ]; then
     archive=pkg/manager/assets/manager.tar.gz
     # The versionPath of pkg/manager.
-    version="Synnax Core.app/Contents/Resources/version"
+    version="Synnax Core Manager.app/Contents/Resources/version"
     if [ "$(go env GOOS)" = windows ]; then
         version=version
     fi

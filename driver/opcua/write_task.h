@@ -29,6 +29,7 @@
 #include "x/cpp/json/json.h"
 #include "x/cpp/strings/strings.h"
 
+#include "driver/common/claims.h"
 #include "driver/common/write_task.h"
 #include "driver/errors/errors.h"
 #include "driver/opcua/connection/connection.h"
@@ -66,16 +67,20 @@ struct WriteTaskConfig : ::synnax::task::PersistConfig {
         device_key(parser.field<std::string>("device", "")) {
         if (this->device_key.empty())
             parser.field_err("device", "this field is required");
+        common::ChannelClaims claims;
         parser.iter("channels", [&](x::json::Parser &cp) {
             const auto parsed = ::synnax::opcua::WriteChannel::parse(cp);
             if (parsed.disabled) return;
             auto chan = std::make_unique<OutputChan>(parsed, cp);
             if (parsed.cmd_channel == 0) return;
-            if (!channels.try_emplace(parsed.cmd_channel, std::move(chan)).second)
-                cp.field_err(
+            if (claims.claim(
+                    client->channels,
+                    cp,
                     "cmd_channel",
-                    "another channel in the task takes commands from it"
-                );
+                    parsed.cmd_channel,
+                    types::display_name(parsed)
+                ))
+                channels.emplace(parsed.cmd_channel, std::move(chan));
         });
         if (this->channels.empty()) {
             parser.field_err("channels", "task must have at least one enabled channel");
@@ -269,7 +274,7 @@ private:
             const auto id = ch.node.resolve(namespaces);
             if (!id.has_value()) {
                 problems.push_back(
-                    ch.ch.name + ": the server has no namespace " +
+                    "Channel " + ch.ch.name + ": the server has no namespace " +
                     ch.node.namespace_uri() + "."
                 );
                 continue;
@@ -280,7 +285,7 @@ private:
                     s,
                     target == this->targets.end() ? nullptr : target->second
                 )) {
-                problems.push_back(ch.ch.name + ": " + err.data() + ".");
+                problems.push_back("Channel " + ch.ch.name + ": " + err.data() + ".");
                 continue;
             }
             this->written_keys.push_back(key);
@@ -359,7 +364,7 @@ private:
             if (!UA_StatusCode_isBad(status)) continue;
             this->refuse(this->written_keys[i]);
             const auto &ch = this->cfg.channels.at(this->written_keys[i]);
-            problems.push_back(errors::channel_status(ch->ch.name, status));
+            problems.push_back(errors::value_status("Channel " + ch->ch.name, status));
         }
         if (!problems.empty())
             this->warn({

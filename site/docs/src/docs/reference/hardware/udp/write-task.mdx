@@ -7,9 +7,9 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
-import { Video } from "@/components/media/Media";
+import { Video } from "@synnaxlabs/site-common/media/Media";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 A UDP write task sends messages to a device in UDP datagrams from the values that you
@@ -66,8 +66,8 @@ Each field of the message sends a command from a command channel, a fixed value,
    can also run the "Create UDP write task" command.
 2. Click **Add target**. The target sends a new message with no fields. The message goes
    into the ICD that most targets send, or into a new ICD named after the device.
-3. Select the target. In **Message format**, select the message to send, or select **New
-   JSON message**, **New text message**, or **New binary message**.
+3. Select the target. In **Message format**, select the message to send, or select
+   **Create JSON message**, **Create text message**, or **Create binary message**.
 4. Click **Add field** for each value of the message.
 5. Select a field. Under **Source**, select **Channel** to send the commands of a
    channel, **Value** to send a fixed value, or **Default** to send the default of the
@@ -76,7 +76,7 @@ Each field of the message sends a command from a command channel, a fixed value,
    Leave it empty to send on each command.
 7. Click <Icon.Play /> (**Deploy and start**).
 
-The Console creates a command channel for each field on a channel. It names the channel
+The Core creates a command channel for each field on a channel. It names the channel
 after the device, the position of the target, and the field, such as
 `Controller_1_setpoint_cmd`. A message needs at least one field on a channel. When you
 select a message that has a cycle time, the Console sets **Period** to the cycle time.
@@ -86,7 +86,8 @@ select a message that has a cycle time, the Console sets **Period** to the cycle
   </Fragment>
   <Fragment slot="python">
 
-Python does not create channels. Create the command channel and the ICD first.
+Create the ICD first. When you configure the task, the Core creates each channel that a
+binding leaves out. To choose the name of a channel, create it first.
 
 ```python
 import synnax as sy
@@ -133,7 +134,8 @@ fixed value, bind the field with `sy.icd.ValueWriteBinding`, such as
   </Fragment>
   <Fragment slot="typescript">
 
-TypeScript does not create channels. Create the command channel and the ICD first.
+Create the ICD first. When you configure the task, the Core creates each channel that a
+binding leaves out. To choose the name of a channel, create it first.
 
 ```typescript
 import { icd, udp } from "@synnaxlabs/client";

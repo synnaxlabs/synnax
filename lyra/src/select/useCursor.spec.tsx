@@ -567,6 +567,32 @@ describe("Select.useCursor", () => {
     expect(click).toHaveBeenCalledExactlyOnceWith("alpha");
   });
 
+  it("should put a hover back on its start only when the search text changes", () => {
+    let options = OPTIONS;
+    const { result, rerender } = renderHook(
+      ({ searchText }: { searchText: string }) =>
+        Select.useCursor({
+          order: {
+            getOrder: () => options,
+            subscribe,
+            scrollTo: vi.fn(),
+            click: vi.fn(),
+          },
+          initialHover: 0,
+          searchText,
+          keysActive: true,
+        }),
+      { initialProps: { searchText: "" } },
+    );
+    fireEvent.keyDown(window, { key: "ArrowDown", code: "ArrowDown" });
+    fireEvent.keyUp(window, { key: "ArrowDown", code: "ArrowDown" });
+    options = ["zulu", ...OPTIONS];
+    rerender({ searchText: "" });
+    expect(result.current.hover).toBe("bravo");
+    rerender({ searchText: "a" });
+    expect(result.current.hover).toBe("zulu");
+  });
+
   it("should forget a pointer move after it stops tracking the pointer", () => {
     const { result, rerender } = renderHook(
       ({ keysActive }: { keysActive: boolean }) =>

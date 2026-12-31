@@ -97,6 +97,13 @@ describe("search", () => {
       expect(idx.search("pressure")).toEqual([2, 1]);
     });
 
+    it("should rank a text that is the term above an entry with fewer words", () => {
+      idx.set(1, "schematic_bring_forward", "Bring forward");
+      idx.set(2, "file_browser_go_forward", "Forward");
+      expect(idx.search("Forward")).toEqual([2, 1]);
+      expect(idx.search("forw")).toEqual([1, 2]);
+    });
+
     it("should keep the closest matches up to the limit", () => {
       idx.set(1, "pressure");
       idx.set(2, "pressure feed");

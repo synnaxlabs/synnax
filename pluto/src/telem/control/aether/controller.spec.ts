@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import {
-  type channel,
+  channel,
   framer,
   schematic,
   SessionEndedError,
@@ -24,8 +24,8 @@ import {
   rejectRequests,
   testClientParams,
 } from "@synnaxlabs/client/testutil";
-import { EOF, StreamClosed } from "@synnaxlabs/freighter";
-import { DataType, TimeRange, TimeStamp, uuid } from "@synnaxlabs/x";
+import { EOF, StreamClosed, Unreachable } from "@synnaxlabs/freighter";
+import { DataType, id, TimeRange, TimeStamp, uuid } from "@synnaxlabs/x";
 import { assert, describe, expect, it, type Mock, vi } from "vitest";
 import type { z } from "zod";
 
@@ -57,9 +57,10 @@ const text = (message: string, description: unknown) => ({
 const commandOn = (
   controller: control.Controller,
   channel: channel.Key,
+  units?: string,
 ): control.SetChannelValue => {
   const command = controller.create<control.SetChannelValue>(
-    control.setChannelValue({ channel }),
+    control.setChannelValue({ channel, units }),
   );
   assert(command != null);
   return command;
@@ -187,16 +188,35 @@ const captureEnds = (override: () => object = () => ({})) => {
   return { ends, openWriter };
 };
 
-/** Opens writers that close on the Core, then throw a `Kind` error from `close`. */
+/** Opens writers that close on the Core, then throw the created error from `close`. */
 const failClose =
-  (Kind: new (message: string) => Error): control.OpenWriter =>
+  (createError: () => Error): control.OpenWriter =>
   async (client, config) =>
     await openWrapped(client, config, (w) => ({
       close: async () => {
         await w.close();
-        throw new Kind("close failed");
+        throw createError();
       },
     }));
+
+/** Opens writers as `failClose` does. The first one also loses its connection when it
+ * writes. */
+const loseFirst = (createError: () => Error): Mock<control.OpenWriter> => {
+  const openWriter: Mock<control.OpenWriter> = vi.fn(async (client, config) => {
+    const lost = openWriter.mock.calls.length === 1;
+    return await openWrapped(client, config, (w) => ({
+      write: async (...args: Parameters<typeof w.write>) => {
+        if (lost) throw new StreamClosed();
+        await w.write(...args);
+      },
+      close: async () => {
+        await w.close();
+        throw createError();
+      },
+    }));
+  });
+  return openWriter;
+};
 
 /** Gives the first writer no time for the samples, so the Core refuses each write of it
  * to a stored channel. */
@@ -315,14 +335,28 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
   });
 
   it.each([
-    ["no status when the session of the writer ended", SessionEndedError, []],
+    [
+      "no status when the session of the writer ended",
+      () => new SessionEndedError("ended"),
+      [],
+    ],
+    [
+      "no status when the connection dropped, as in a Core restart",
+      () => new StreamClosed(),
+      [],
+    ],
+    [
+      "no status when the connection stalled",
+      () => new Unreachable({ message: "close failed" }),
+      [],
+    ],
     [
       "an error when the writer does not close",
-      Error,
-      [text("Failed to release control", "close failed")],
+      () => new Error("close failed"),
+      [text("Failed to release control", "Close failed")],
     ],
-  ])("should release with %s", async (_, Kind, expected) => {
-    const { controller, status, statuses } = await setupHeld(failClose(Kind));
+  ])("should release with %s", async (_, createError, expected) => {
+    const { controller, status, statuses } = await setupHeld(failClose(createError));
     controller.release();
     await expect.poll(status).toEqual("released");
     await expect.poll(statuses).toEqual(expected);
@@ -530,6 +564,21 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
     await controller.set({ [ch.key]: [1] });
     expect(write).toHaveBeenCalledTimes(2);
     expect(openWriter).toHaveBeenCalledTimes(2);
+  });
+
+  it("should replay the write when the lost writer also fails to close", async () => {
+    const openWriter = loseFirst(() => new StreamClosed());
+    const { controller, ch, stored } = await setupHeld(openWriter);
+    await controller.set({ [ch.key]: [1] });
+    expect(openWriter).toHaveBeenCalledTimes(2);
+    await expect.poll(stored).toEqual([1]);
+  });
+
+  it("should propagate another error from the close of a lost writer", async () => {
+    const openWriter = loseFirst(() => new Error("close failed"));
+    const { controller, ch } = await setupHeld(openWriter);
+    await expect(controller.set({ [ch.key]: [1] })).rejects.toThrow("close failed");
+    expect(openWriter).toHaveBeenCalledOnce();
   });
 
   it("should propagate a write error that is not retryable", async () => {
@@ -931,7 +980,9 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
       });
 
       it("should say that a return failed when the last writer does not close", async () => {
-        const { controller, a, messages, status } = await setupPair(failClose(Error));
+        const { controller, a, messages, status } = await setupPair(
+          failClose(() => new Error("close failed")),
+        );
         controller.takeChannels({ channels: [a.key] });
         await expect.poll(status).toEqual("acquired");
         controller.returnChannels([a.key]);
@@ -1004,6 +1055,80 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
 
   // A record makes each key a string, which the writer reads as the name of another
   // channel when the schematic holds one with those digits as its name.
+  describe("units", () => {
+    /** Mounts a controller that holds a new channel in a unit, with a command. */
+    const setupIn = async (
+      unit: string,
+      units?: string,
+      dataType = DataType.FLOAT64,
+    ) => {
+      const ch = await client.channels.create({ name: id.create(), dataType, unit });
+      const mounted = await setup([ch.key]);
+      const command = commandOn(mounted.controller, ch.key, units);
+      mounted.controller.acquire();
+      await expect.poll(mounted.status).toEqual("acquired");
+      const stored = async (): Promise<number[]> =>
+        (await valuesOf(ch.key)).map((v) => Math.round(Number(v) * 1e6) / 1e6);
+      return { ...mounted, ch, command, stored };
+    };
+
+    it("should write a command in the unit of the channel", async () => {
+      const { command, stored } = await setupIn("psi", "bar");
+      command.set(50);
+      await expect.poll(stored).toEqual([725.188689]);
+    });
+
+    it.each([
+      ["no unit", "psi", undefined],
+      ["the unit of the channel", "psi", "PSI"],
+      ["a text that names no unit", "psi", "of water"],
+      ["a unit, on a channel with none", "", "bar"],
+    ])("should write a command in %s as it is", async (_, unit, units) => {
+      const { command, stored } = await setupIn(unit, units);
+      command.set(50.5);
+      await expect.poll(stored).toEqual([50.5]);
+    });
+
+    it("should round a converted command for a whole-number channel", async () => {
+      const { command, stored } = await setupIn("psi", "bar", DataType.INT32);
+      command.set(50);
+      await expect.poll(stored).toEqual([725]);
+    });
+
+    it("should refuse a command whose unit does not convert, and write nothing", async () => {
+      const { ch, command, statuses, stored } = await setupIn("psi", "°C");
+      command.set(50);
+      await expect
+        .poll(() => statuses().at(-1))
+        .toMatchObject({
+          message: "Failed to command channel",
+          description: `${ch.name} takes psi, and °C does not convert to it.`,
+        });
+      expect(await stored()).toEqual([]);
+    });
+
+    it("should follow a corrected label of the unit that its writer opened in", async () => {
+      const { ch, command, controller, stored } = await setupIn("psi", "bar");
+      command.set(1);
+      await expect.poll(stored).toEqual([14.503774]);
+      const label = channel.labelUnit({ key: ch.unitKey, unit: "kPa" });
+      await client.channels.dispatch(ch.key, label);
+      await expect
+        .poll(async () => (await controller.client?.channels.retrieve(ch.key))?.unit)
+        .toEqual("kPa");
+      command.set(1);
+      await expect.poll(stored).toEqual([14.503774, 100]);
+    });
+
+    it("should take a new unit in place, and keep its writer", async () => {
+      const { ch, command, stored } = await setupIn("psi", "bar");
+      expect(command.update({ channel: ch.key, units: "psi" })).toBe(true);
+      command.set(3);
+      await expect.poll(stored).toEqual([3]);
+      expect(command.update({ channel: ch.key + 1, units: "psi" })).toBe(false);
+    });
+  });
+
   it("should command and take control of a channel whose key is another one's name", async () => {
     const keyed = await createStored();
     const named = await client.channels.create({

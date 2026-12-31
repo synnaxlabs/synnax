@@ -69,9 +69,9 @@ export const createNextAI = (
 ): AIChannel => {
   const source = Task.channelToCopy(channels, copy);
   const next: AIChannel = {
-    ...deep.copy(source ?? createAIChannel()),
+    ...Task.unbindRead(deep.copy(source ?? createAIChannel())),
     key: id.create(),
-    ...Task.READ_CHANNEL_OVERRIDE,
+    name: "",
   };
   if (device != null) next.device = device;
   const hardware = hardwareOf(devices, next.device);
@@ -122,9 +122,9 @@ export const createNextCI = (
   devices: Device.View[] = [],
 ): CIChannel => {
   const next: CIChannel = {
-    ...template(channels, createCIChannel(), copy),
+    ...Task.unbindRead(template(channels, createCIChannel(), copy)),
     key: id.create(),
-    ...Task.READ_CHANNEL_OVERRIDE,
+    name: "",
   };
   if (device != null) next.device = device;
   const hardware = hardwareOf(devices, next.device);

@@ -10,16 +10,12 @@
 package cesium_test
 
 import (
-	"bytes"
 	"context"
-	"encoding/binary"
 	"fmt"
 	"math/rand/v2"
 	"os"
-	"path"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -30,8 +26,8 @@ import (
 	"github.com/synnaxlabs/cesium/internal/segment"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/testutil"
-	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
@@ -49,102 +45,9 @@ func deleteKeys(db *cesium.DB, keys ...cesium.ChannelKey) {
 	Expect(db.WaitRemoved(ctx, keys)).To(Succeed())
 }
 
-// holdFS holds the write of a log frame that holds marker, until unhold.
-type holdFS struct {
-	xfs.FS
-	mu      sync.Mutex
-	marker  []byte
-	waiting chan struct{}
-	release chan struct{}
-}
-
-func (f *holdFS) Sub(name string) (xfs.FS, error) {
-	if name != "" {
-		return f.FS.Sub(name)
-	}
-	return f, nil
-}
-
-func (f *holdFS) Open(name string, flag int) (xfs.File, error) {
-	file, err := f.FS.Open(name, flag)
-	if err != nil || !strings.HasSuffix(name, ".log") {
-		return file, err
-	}
-	return &holdFile{File: file, fs: f}, nil
-}
-
-// hold makes the next log write that holds marker wait for unhold.
-func (f *holdFS) hold(marker []byte) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.marker = marker
-	f.waiting, f.release = make(chan struct{}, 1), make(chan struct{})
-}
-
-// unhold lets a held write go on. It does nothing when no hold is set.
-func (f *holdFS) unhold() {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.marker != nil {
-		f.marker = nil
-		close(f.release)
-	}
-}
-
-type holdFile struct {
-	xfs.File
-	fs *holdFS
-}
-
-func (f *holdFile) WriteAt(p []byte, off int64) (int, error) {
-	f.fs.mu.Lock()
-	marker, waiting, release := f.fs.marker, f.fs.waiting, f.fs.release
-	f.fs.mu.Unlock()
-	if marker != nil && bytes.Contains(p, marker) {
-		waiting <- struct{}{}
-		<-release
-	}
-	return f.File.WriteAt(p, off)
-}
-
-// errSyncRefused is the error of a sync that syncRefuseFS refuses.
-var errSyncRefused = errors.New("sync refused")
-
-// syncRefuseFS refuses the first sync of the directory synced after the removal of
-// target. A zero synced is the root.
-type syncRefuseFS struct {
-	xfs.FS
-	dir, target, synced string
-	removed             *atomic.Bool
-}
-
-func (f syncRefuseFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil {
-		return nil, err
-	}
-	f.FS, f.dir = sub, path.Join(f.dir, name)
-	return f, nil
-}
-
-func (f syncRefuseFS) Remove(name string) error {
-	err := f.FS.Remove(name)
-	if err == nil && path.Join(f.dir, name) == f.target {
-		f.removed.Store(true)
-	}
-	return err
-}
-
-func (f syncRefuseFS) SyncDir(name string) error {
-	if path.Join(f.dir, name) == f.synced && f.removed.Swap(false) {
-		return errSyncRefused
-	}
-	return f.FS.SyncDir(name)
-}
-
 var _ = Describe("Delete on the pointer log", func() {
 	var (
-		fs        *holdFS
+		fs        *fstestutil.Interceptor
 		db        *cesium.DB
 		stop      func()
 		idx, data cesium.ChannelKey
@@ -169,21 +72,14 @@ var _ = Describe("Delete on the pointer log", func() {
 		})
 	}
 	BeforeEach(func(ctx SpecContext) {
-		fs, changes = &holdFS{FS: xfs.NewMem()}, nil
+		fs, changes = fstestutil.Intercept(xfs.NewMem()), nil
 		open(ctx)
 		idx, data = GenerateChannelKey(), GenerateChannelKey()
 		keys = []cesium.ChannelKey{idx, data}
 		chs = withIndex(idx, data, telem.Int64T)
 	})
 	frame := func(seconds ...telem.TimeStamp) cesium.Frame {
-		values := make([]int64, len(seconds))
-		for i, s := range seconds {
-			values[i] = int64(s)
-		}
-		return telem.MultiFrame(keys, []telem.Series{
-			telem.NewSeriesSecondsTSV(seconds...),
-			telem.NewSeries(values),
-		})
+		return secondsFrame(keys, seconds...)
 	}
 	write := func(ctx context.Context, seconds ...telem.TimeStamp) {
 		GinkgoHelper()
@@ -644,26 +540,25 @@ var _ = Describe("Delete on the pointer log", func() {
 	})
 
 	Describe("A delete that waits for its log write", func() {
-		var deleted chan error
+		var (
+			held    *fstestutil.Gate
+			deleted chan error
+		)
 		BeforeEach(func() {
-			DeferCleanup(func() { deleted = nil })
+			DeferCleanup(func() { held, deleted = nil, nil })
 		})
 		BeforeEach(func(ctx SpecContext) {
 			write(ctx, 10, 11, 12)
 			tr := span(11, 12)
-			fs.hold(binary.LittleEndian.AppendUint64(
-				binary.LittleEndian.AppendUint64(nil, uint64(tr.Start)),
-				uint64(tr.End),
-			))
-			DeferCleanup(fs.unhold)
+			held = fs.Hold(tombstoneWrite(tr))
 			deleted = make(chan error, 1)
 			go func() { deleted <- db.DeleteTimeRange(ctx, keys, nil, tr) }()
-			Eventually(fs.waiting).Should(Receive())
+			Eventually(held.Held).Should(BeClosed())
 		})
 
 		It("Should let a read go on", func(ctx SpecContext) {
 			Expect(values(ctx, data)).To(Equal([]int64{10, 11, 12}))
-			fs.unhold()
+			held.Release()
 			Eventually(deleted).Should(Receive(BeNil()))
 			Expect(values(ctx, data)).To(Equal([]int64{10, 12}))
 		})
@@ -673,7 +568,7 @@ var _ = Describe("Delete on the pointer log", func() {
 			second := make(chan error, 1)
 			go func() { second <- db.DeleteTimeRange(ctx, keys, nil, span(12, 13)) }()
 			Consistently(second, 100*time.Millisecond).ShouldNot(Receive())
-			fs.unhold()
+			held.Release()
 			Eventually(deleted).Should(Receive(BeNil()))
 			Eventually(second).Should(Receive(BeNil()))
 			Expect(values(ctx, data)).To(Equal([]int64{10}))
@@ -1072,6 +967,7 @@ var _ = Describe("Delete on the pointer log", func() {
 				return nil
 			})).Error().To(MatchError(cesium.ErrChannelNotFound))
 			Expect(iter.Close()).To(MatchError(cesium.ErrChannelNotFound))
+			Expect(values(ctx, data)).To(Equal([]int64{30}))
 		})
 	})
 
@@ -1140,7 +1036,7 @@ var _ = Describe("Delete on the pointer log", func() {
 			// seals the first one, and the next session starts a new one.
 			crashed := xfs.NewMem()
 			Expect(xfs.CopyDir(fs, crashed, "")).To(Succeed())
-			fs = &holdFS{FS: crashed}
+			fs = fstestutil.Intercept(crashed)
 			open(ctx)
 			write(ctx, 20, 21, 22)
 			iter := MustOpen(db.OpenIterator(cesium.IteratorConfig{
@@ -1179,7 +1075,7 @@ var _ = Describe("Delete on the pointer log", func() {
 		write(ctx, 10, 11, 12)
 		Expect(db.DeleteTimeRange(ctx, keys, nil, span(10, 13))).To(Succeed())
 		// The switch to log 2 seals every open segment that no writer holds.
-		switchLog(ctx, db, fs, GenerateChannelKey(), minLogFileSize)
+		switchLog(ctx, db, fs, GenerateChannelKey())
 		// The close of a writer takes the segments that left the state, and each is
 		// unlinked once the log covers the record that took it out.
 		write(ctx, 20, 21)
@@ -1315,7 +1211,7 @@ var _ = Describe("Delete on the pointer log", func() {
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
 			disk := MustSucceed(fault.New(fault.Config{}))
-			fs = &holdFS{FS: disk}
+			fs = fstestutil.Intercept(disk)
 			open(ctx)
 			write(ctx, 10, 11)
 			iter = MustSucceed(db.OpenIterator(cesium.IteratorConfig{
@@ -1335,7 +1231,7 @@ var _ = Describe("Delete on the pointer log", func() {
 			})).To(BeTrue())
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
-			fs = &holdFS{FS: image}
+			fs = fstestutil.Intercept(image)
 			Expect(fs.Exists(dir)).To(BeTrue())
 		})
 
@@ -1392,9 +1288,10 @@ var _ = Describe("Delete on the pointer log", func() {
 			"fails, and send the failure to the error handler", func(ctx SpecContext) {
 			Expect(iter.Close()).To(Succeed())
 			errs := make(chan error, 10)
+			refuseSync(fs, ".", dir)
 			opened := DeferCloseContext(openDBOnFS(
 				ctx,
-				syncRefuseFS{FS: fs, target: dir, removed: &atomic.Bool{}},
+				fs,
 				cesium.WithErrorHandler(func(err error) { errs <- err }),
 			))
 			Eventually(errs).Should(Receive(SatisfyAll(
@@ -1418,23 +1315,19 @@ var _ = Describe("Delete on the pointer log", func() {
 				Start:    30 * telem.SecondTS,
 			}))
 			tr := span(12, 15)
-			fs.hold(binary.LittleEndian.AppendUint64(
-				binary.LittleEndian.AppendUint64(nil, uint64(tr.Start)),
-				uint64(tr.End),
-			))
-			DeferCleanup(fs.unhold)
+			held := fs.Hold(tombstoneWrite(tr))
 			deleted := make(chan error, 1)
 			go func() {
 				deleted <- db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, nil, tr)
 			}()
-			Eventually(fs.waiting).Should(Receive())
+			Eventually(held.Held).Should(BeClosed())
 			written := make(chan error, 1)
 			go func() {
 				_, _, err := w.Write(ctx, frame(14, 15, 16), nil)
 				written <- err
 			}()
 			Consistently(written, 50*time.Millisecond).ShouldNot(Receive())
-			fs.unhold()
+			held.Release()
 			Eventually(deleted).Should(Receive(BeNil()))
 			Eventually(written).Should(Receive(BeNil()))
 			MustSucceed2(w.Commit(ctx, nil))

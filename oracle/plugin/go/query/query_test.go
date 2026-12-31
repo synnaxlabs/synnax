@@ -29,19 +29,12 @@ var _ = Describe("Go Query Plugin", func() {
 		p = query.New(query.DefaultOptions())
 	})
 
-	Describe("Plugin Interface", func() {
-		It("Should have correct name", func() {
-			Expect(p.Name()).To(Equal("go/query"))
-		})
-
-		It("Should filter on go domain", func() {
-			Expect(p.Domains()).To(Equal([]string{"go"}))
-		})
-
-		It("Should require go/types", func() {
-			Expect(p.Requires()).To(Equal([]string{"go/types"}))
-		})
-	})
+	DescribePlugin(
+		query.New(query.DefaultOptions()),
+		"go/query",
+		[]string{"go"},
+		[]string{"go/types"},
+	)
 
 	Describe("Generate", func() {
 		Context("minimal struct with no filters or search", func() {
@@ -1910,6 +1903,48 @@ var _ = Describe("Go Query Plugin", func() {
 						)
 				},
 			)
+
+			It("Should sort by the members of an enum, then by text", func() {
+				source := `
+					@go output "core/pkg/service/event"
+
+					Level enum {
+						low  = "low"
+						high = "high"
+					}
+
+					Event struct {
+						key   uuid   { @key }
+						level Level  {
+							@filter scalar
+							@index {
+								sorted high low
+								then name
+							}
+						}
+						name  string { @index sorted }
+						@resource type "event"
+						@retrieve
+					}
+				`
+				resp := MustGenerate(source, "event", loader, p)
+				ExpectContent(resp, "retrieve.gen.go").
+					ToBeValidGoSource().
+					ToContain(
+						"level *gorp.SortedIndex[uuid.UUID, *Event, string]",
+						"return levelKey(e.Level, e.Name)",
+						"func levelKey(value Level, name string) string {",
+						`rank := "\x02"`,
+						"case LevelHigh:\n\t\trank = \"\\x00\"",
+						"case LevelLow:\n\t\trank = \"\\x01\"",
+						"return rank + compare.TextKey(string(name))",
+						"return r.indexes.level.Ordered(dir)",
+						"func OrderByLevelAfter(\n\tdir gorp.Direction,\n\tvalue Level,"+
+							"\n\tname string,\n\tkey uuid.UUID,\n) Order {",
+						"levelKey(value, name),",
+					).
+					ToNotContain("r.indexes.level.Filter(")
+			})
 
 			It("Should sort a generic type over any", func() {
 				source := `

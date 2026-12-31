@@ -11,6 +11,7 @@ package flow
 
 import (
 	"github.com/antlr4-go/antlr/v4"
+	"github.com/samber/lo"
 	acontext "github.com/synnaxlabs/arc/analyzer/context"
 	"github.com/synnaxlabs/arc/analyzer/expression"
 	atypes "github.com/synnaxlabs/arc/analyzer/types"
@@ -20,6 +21,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/diagnostics"
+	"github.com/synnaxlabs/x/set"
 )
 
 // AnalyzeSingleExpression converts an inline expression into a synthetic function
@@ -187,8 +189,8 @@ func analyzeExpressionCall(
 		panic(err)
 	}
 	blockCtx := ctx.WithScope(blockScope)
-	args := inputArguments(blockCtx, ctx.AST, freshType, "")
-	expression.AnalyzeCallSite(blockCtx, callee, name, freshType, args, ctx.AST)
+	freshType, args := inputArguments(blockCtx, ctx.AST, "func", name, freshType, "")
+	expression.AnalyzeCallSite(blockCtx, callee, name, freshType, args, args, ctx.AST)
 }
 
 // LiftVarReads lifts reassigned-variable reads in a synth expression into input
@@ -198,26 +200,20 @@ func LiftVarReads[T antlr.ParserRuleContext](
 	fn *symbol.Symbol,
 	expr parser.IExpressionContext,
 ) {
-	for _, pe := range parser.CollectNamedPrimaries(expr, ctx.FmtStrings) {
-		n := parser.PrimaryName(pe)
-		name := n.String()
+	lift := func(name string, sym *symbol.Symbol) {
 		if _, ok := fn.Type.Inputs.Get(name); ok {
-			continue
-		}
-		sym, err := fn.ResolveName(ctx, n)
-		if err != nil {
-			continue
+			return
 		}
 		exprRead := sym.IsReactive() && sym.SourceID == nil
 		if !sym.Reassigned && !exprRead && !sym.IsComputed() && !sym.IsSequenceInput() {
-			continue
+			return
 		}
 		// A channel-coupled var lifts as its value type. A channel parameter stays one.
 		t := sym.Type
 		if t.Kind == types.KindChan && !sym.IsSequenceInput() {
 			t = t.Unwrap()
 		}
-		if _, err = fn.Add(ctx, symbol.Symbol{
+		if _, err := fn.Add(ctx, symbol.Symbol{
 			Name:     name,
 			Kind:     symbol.KindInput,
 			Type:     t,
@@ -228,6 +224,76 @@ func LiftVarReads[T antlr.ParserRuleContext](
 		}
 		fn.Type.Inputs = append(fn.Type.Inputs, types.Param{Name: name, Type: t})
 	}
+	for _, pe := range parser.CollectNamedPrimaries(expr, ctx.FmtStrings) {
+		n := parser.PrimaryName(pe)
+		sym, err := fn.ResolveName(ctx, n)
+		if err != nil {
+			continue
+		}
+		if !sym.HoldsStruct() {
+			lift(n.String(), sym)
+			continue
+		}
+		// A call that takes the struct reads each field by the name of the field.
+		for _, field := range passedFields(ctx, fn, expr, n.String(), sym.Struct) {
+			if fieldSym := sym.Field(field.Name); fieldSym != nil {
+				lift(symbol.FieldName(n.String(), field.Name), fieldSym)
+			}
+		}
+	}
+}
+
+// passedFields returns the fields of decl that the calls in node take of holder.
+func passedFields[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	scope *symbol.Symbol,
+	node antlr.Tree,
+	holder string,
+	decl *symbol.Symbol,
+) types.Params {
+	var (
+		used  = make(set.Set[string])
+		known = true
+		visit func(antlr.Tree)
+	)
+	visit = func(n antlr.Tree) {
+		for _, child := range n.GetChildren() {
+			visit(child)
+		}
+		postfix, ok := n.(parser.IPostfixExpressionContext)
+		if !ok || len(postfix.AllFunctionCallSuffix()) == 0 {
+			return
+		}
+		args := postfix.FunctionCallSuffix(0).ArgumentList()
+		if args == nil {
+			return
+		}
+		callee, err := scope.ResolveName(
+			ctx,
+			parser.PrimaryName(postfix.PrimaryExpression()),
+			symbol.WithoutUsageTracking,
+		)
+		for i, arg := range args.AllExpression() {
+			if parser.ExpressionName(parser.Unparen(arg)).String() != holder {
+				continue
+			}
+			if err != nil || i >= len(callee.Type.Inputs) ||
+				callee.Type.Inputs[i].Type.Kind != types.KindStruct {
+				known = false
+				continue
+			}
+			for _, field := range callee.Type.Inputs[i].Type.Inputs {
+				used.Add(field.Name)
+			}
+		}
+	}
+	visit(node)
+	if !known || len(used) == 0 {
+		return decl.Type.Inputs
+	}
+	return lo.Filter(decl.Type.Inputs, func(f types.Param, _ int) bool {
+		return used.Contains(f.Name)
+	})
 }
 
 // BindOutput binds the output of the node registered for expr to t, the type of the

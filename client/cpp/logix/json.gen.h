@@ -30,7 +30,7 @@ inline BaseChannel BaseChannel::parse(x::json::Parser parser) {
         .name = parser.field<std::string>("name", ""),
         .disabled = parser.field<bool>("disabled", false),
         .tag = parser.field<std::string>("tag", ""),
-        .data_type = parser.field<std::string>("data_type", "float32"),
+        .data_type = parser.field<std::optional<std::string>>("data_type"),
     };
 }
 
@@ -40,7 +40,7 @@ inline x::json::json BaseChannel::to_json() const {
     j["name"] = this->name;
     j["disabled"] = this->disabled;
     j["tag"] = this->tag;
-    j["data_type"] = this->data_type;
+    if (this->data_type.has_value()) j["data_type"] = *this->data_type;
     return j;
 }
 
@@ -52,6 +52,7 @@ inline ReadChannel ReadChannel::parse(x::json::Parser parser) {
         ::synnax::channel::Key(0)
     );
     result.scale = parser.field<std::optional<::synnax::scale::Key>>("scale");
+    result.raw = parser.field<std::optional<::synnax::scale::RawReadings>>("raw");
     return result;
 }
 
@@ -61,6 +62,7 @@ inline x::json::json ReadChannel::to_json() const {
         j.update(parent);
     j["channel"] = this->channel;
     if (this->scale.has_value()) j["scale"] = this->scale->to_json();
+    if (this->raw.has_value()) j["raw"] = this->raw->to_json();
     return j;
 }
 
@@ -95,6 +97,12 @@ inline ReadConfig ReadConfig::parse(x::json::Parser parser) {
         std::vector<ReadChannel>{}
     );
     result.nan_fill_enabled = parser.field<bool>("nan_fill_enabled", false);
+    if (!parser.has("stream_rate") && !parser.field_has_err("stream_rate") &&
+        !parser.field_has_err("sample_rate") && result.stream_rate > result.sample_rate)
+        result.stream_rate = result.sample_rate;
+    if (!parser.has("sample_rate") && !parser.field_has_err("stream_rate") &&
+        !parser.field_has_err("sample_rate") && result.stream_rate > result.sample_rate)
+        result.sample_rate = result.stream_rate;
     if (!parser.field_has_err("sample_rate") && !parser.field_has_err("stream_rate") &&
         !parser.field_has_err("channels"))
         x::json::check_samples_per_read(

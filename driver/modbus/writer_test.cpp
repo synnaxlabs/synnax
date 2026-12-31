@@ -138,7 +138,6 @@ TEST(CoilWriter, LeavesGapsUntouched) {
     EXPECT_EQ(slave.get_coil(7), 0);
     EXPECT_EQ(slave.requests(MODBUS_FC_READ_COILS), 0);
     EXPECT_EQ(slave.requests(MODBUS_FC_WRITE_MULTIPLE_COILS), 2);
-    slave.stop();
 }
 
 /// @brief it should write coils on a device that rejects reading coils.
@@ -155,7 +154,6 @@ TEST(CoilWriter, WritesWithoutReadingCoils) {
     ASSERT_NIL(write_frame(writer, dev, fr));
     EXPECT_EQ(slave.get_coil(2), 0);
     EXPECT_EQ(slave.get_coil(5), 1);
-    slave.stop();
 }
 
 /// @brief it should turn a coil on for any non-zero command of any data type.
@@ -181,7 +179,6 @@ TEST(CoilWriter, NonZeroCommandOfAnyType) {
     wide.emplace(1, x::telem::Series(static_cast<uint16_t>(256)));
     ASSERT_NIL(write_frame(writer, dev, wide));
     EXPECT_EQ(slave.get_coil(0), 1);
-    slave.stop();
 }
 
 /// @brief it should write adjacent coils in one request and coils with a gap in
@@ -204,7 +201,6 @@ TEST(CoilWriter, MergesAdjacentCoils) {
     EXPECT_EQ(slave.get_coil(5), 0);
     EXPECT_EQ(slave.get_coil(6), 1);
     EXPECT_EQ(slave.requests(MODBUS_FC_WRITE_MULTIPLE_COILS), 2);
-    slave.stop();
 }
 
 /// @brief it should split adjacent coils into requests of at most the device's
@@ -226,7 +222,6 @@ TEST(CoilWriter, SplitsAtMaxWriteBits) {
     ASSERT_NIL(write_frame(writer, dev, fr));
     EXPECT_EQ(slave.get_coil(2), 1);
     EXPECT_EQ(slave.requests(MODBUS_FC_WRITE_MULTIPLE_COILS), 2);
-    slave.stop();
 }
 
 /// @brief it should split adjacent registers into requests of at most the device's
@@ -253,7 +248,6 @@ TEST(RegisterWriter, SplitsAtMaxWriteRegisters) {
     ASSERT_NIL(write_frame(writer, dev, fr));
     EXPECT_EQ(slave.get_holding_register(2), 3);
     EXPECT_EQ(slave.requests(MODBUS_FC_WRITE_MULTIPLE_REGISTERS), 2);
-    slave.stop();
 }
 
 /// @brief it should write adjacent registers in one request and leave the gap between
@@ -287,7 +281,6 @@ TEST(RegisterWriter, MergesAdjacentRegisters) {
     EXPECT_EQ(slave.get_holding_register(6), 7);
     EXPECT_EQ(slave.requests(MODBUS_FC_READ_HOLDING_REGISTERS), 0);
     EXPECT_EQ(slave.requests(MODBUS_FC_WRITE_MULTIPLE_REGISTERS), 2);
-    slave.stop();
 }
 
 /// @brief it should return a critical error that names the channel and addresses of a
@@ -304,8 +297,10 @@ TEST(RegisterWriter, IllegalAddressNamesChannel) {
     fr.emplace(1, x::telem::Series(static_cast<uint16_t>(1)));
     const auto err = write_frame(writer, dev, fr);
     ASSERT_OCCURRED_AS(err, device::CRITICAL_ERROR);
-    EXPECT_EQ(err.data(), "setpoint (holding registers 500): Illegal data address");
-    slave.stop();
+    EXPECT_EQ(
+        err.data(),
+        "Channel setpoint (holding registers 500): Illegal data address"
+    );
 }
 
 /// @brief it should write the other registers when the unit refuses one, and name the
@@ -335,11 +330,10 @@ TEST(RegisterWriter, RefusedRegisterKeepsOthers) {
     const auto refused = ASSERT_NIL_P(write_refusable(writer, dev, fr));
     EXPECT_EQ(
         refused.text,
-        "speed (holding registers 0): Slave device or server failure."
+        "Channel speed (holding registers 0): Slave device or server failure."
     );
     EXPECT_EQ(refused.channels, std::vector<synnax::channel::Key>{1});
     EXPECT_EQ(slave.get_holding_register(5), 2);
-    slave.stop();
 }
 
 /// @brief it should find the channel whose addresses overlap a new one.
@@ -380,7 +374,6 @@ TEST(RegisterBitWriter, KeepsOtherBits) {
     second.emplace(2, x::telem::Series(1.0f));
     ASSERT_NIL(write_frame(writer, dev, second));
     EXPECT_EQ(slave.get_holding_register(3), 0b1000'0000'0001'0001);
-    slave.stop();
 }
 
 /// @brief it should write the bits of the other registers when the unit refuses the
@@ -412,11 +405,10 @@ TEST(RegisterBitWriter, RefusedMaskWriteKeepsOthers) {
     const auto refused = ASSERT_NIL_P(write_refusable(writer, dev, fr));
     EXPECT_EQ(
         refused.text,
-        "pump (holding registers 2): Slave device or server failure."
+        "Channel pump (holding registers 2): Slave device or server failure."
     );
     EXPECT_EQ(refused.channels, std::vector<synnax::channel::Key>{1});
     EXPECT_EQ(slave.get_holding_register(9), 0b1'0000);
-    slave.stop();
 }
 
 /// @brief it should write each register with a commanded bit separately and leave
@@ -444,7 +436,6 @@ TEST(RegisterBitWriter, OneWritePerRegister) {
     EXPECT_EQ(slave.get_holding_register(2), 0xFFFF);
     EXPECT_EQ(slave.get_holding_register(9), 0x8000);
     EXPECT_EQ(slave.requests(MODBUS_FC_WRITE_MULTIPLE_REGISTERS), 2);
-    slave.stop();
 }
 
 /// @brief it should return a critical error that names the channel when the server
@@ -461,8 +452,10 @@ TEST(RegisterBitWriter, IllegalAddressNamesChannel) {
     fr.emplace(1, x::telem::Series(static_cast<uint8_t>(1)));
     const auto err = write_frame(writer, dev, fr);
     ASSERT_OCCURRED_AS(err, device::CRITICAL_ERROR);
-    EXPECT_EQ(err.data(), "alarm (holding registers 500): Illegal data address");
-    slave.stop();
+    EXPECT_EQ(
+        err.data(),
+        "Channel alarm (holding registers 500): Illegal data address"
+    );
 }
 
 /// @brief it should find a register value that covers the register of a bit.

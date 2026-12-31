@@ -10,6 +10,7 @@
 import {
   type Aggregation,
   DataType,
+  POINTS_PER_GROUP,
   Series,
   TimeRange,
   TimeSpan,
@@ -73,6 +74,10 @@ export class Spans {
   private readonly streamed: Tallies;
   // The stamp of each point, by slot. It is fixed for a span, so a read only copies it.
   private readonly stamps: BigInt64Array;
+  // The units of the samples so far.
+  private readonly units: Pick<Series, "unit" | "unitKey">[] = [];
+  // The position in units of the unit of each span, by slot. It keeps a read cheap.
+  private readonly unitOf: Uint16Array;
 
   constructor(private readonly props: SpansProps) {
     const { window, count } = props;
@@ -87,11 +92,12 @@ export class Spans {
     this.read = createTallies(this.slots, props.aggregation);
     this.streamed = createTallies(this.slots, props.aggregation);
     this.stamps = new BigInt64Array(this.slots * this.pointsPerSpan);
+    this.unitOf = new Uint16Array(this.slots);
   }
 
   /** The points that one span with samples gives. */
   get pointsPerSpan(): number {
-    return this.props.aggregation === "min_max" ? 2 : 1;
+    return POINTS_PER_GROUP[this.props.aggregation];
   }
 
   /** The time just after the newest sample, or null with no samples. */
@@ -143,8 +149,11 @@ export class Spans {
     reads.forEach((r) => this.fold(this.read, r));
   }
 
-  /** @returns the points of the window in time order. */
-  points(): Timed {
+  /**
+   * @returns the points of the window in time order, as one series for each stretch of
+   * one unit. A span that holds samples in two units gives the points of the newest.
+   */
+  points(): Timed[] {
     const { aggregation, window } = this.props;
     const { read, streamed, head, slots, pointsPerSpan: per } = this;
     const values = new Float64Array(slots * per);
@@ -154,11 +163,19 @@ export class Spans {
     if (window.variant === "dynamic")
       i = Math.max(i, this.indexOf(maxOf(end - BigInt(window.timeSpan), 0n)));
     let n = 0;
+    // The unit and the first point of each stretch of one unit.
+    const stretches: [unit: number, from: number][] = [];
+    const { units, unitOf } = this;
+    let current = -1;
     for (; head != null && i <= head; i++) {
       const slot = i % slots;
       const reads = read.counts[slot];
       const streams = streamed.counts[slot];
       if (reads === 0 && streams === 0) continue;
+      if (unitOf[slot] !== current) {
+        current = unitOf[slot];
+        stretches.push([current, n]);
+      }
       stamps[n] = this.stamps[slot * per];
       if (aggregation === "average") {
         const { values: sums } = reads >= streams ? read : streamed;
@@ -187,20 +204,23 @@ export class Spans {
       }
       stamps[n - 1 - j] = minOf(stamps[n - 1 - j], end - 1n);
     }
-    const timeRange =
-      n === 0 ? TimeRange.ZERO : new TimeRange(stamps[0], stamps[n - 1] + 1n);
-    return {
-      series: new Series({
-        data: values.subarray(0, n),
-        dataType: DataType.FLOAT64,
-        timeRange,
-      }),
-      time: new Series({
-        data: stamps.subarray(0, n),
-        dataType: DataType.TIMESTAMP,
-        timeRange,
-      }),
-    };
+    return stretches.map(([unit, from], at) => {
+      const to = stretches.at(at + 1)?.[1] ?? n;
+      const timeRange = new TimeRange(stamps[from], stamps[to - 1] + 1n);
+      return {
+        series: new Series({
+          data: values.subarray(from, to),
+          dataType: DataType.FLOAT64,
+          timeRange,
+          ...units[unit],
+        }),
+        time: new Series({
+          data: stamps.subarray(from, to),
+          dataType: DataType.TIMESTAMP,
+          timeRange,
+        }),
+      };
+    });
   }
 
   private indexOf(stamp: bigint): number {
@@ -248,8 +268,24 @@ export class Spans {
     this.head = index;
   }
 
+  // Gives a span the unit of its samples. A span holds one unit, so newer samples in
+  // another one replace what it has, and older ones do not enter.
+  private takesUnit(index: number, { unit, unitKey }: Series, end: bigint): boolean {
+    const slot = index % this.slots;
+    const { units, unitOf } = this;
+    let at = units.findIndex((u) => u.unit === unit && u.unitKey === unitKey);
+    if (at === -1) at = units.push({ unit, unitKey }) - 1;
+    if (unitOf[slot] === at) return true;
+    if (!this.isEmpty(index)) {
+      if (end < maxOf(this.read.ends[slot], this.streamed.ends[slot])) return false;
+      this.clear(this.read, index);
+      this.clear(this.streamed, index);
+    }
+    unitOf[slot] = at;
+    return true;
+  }
+
   private fold(side: Tallies, { series, time }: Timed): void {
-    const { data } = series;
     const stamps = time.data as BigInt64Array;
     const offset = Number(series.sampleOffset);
     const weight = Number(series.alignmentMultiple);
@@ -265,7 +301,7 @@ export class Spans {
       for (let i = from - (from % 2); i + 1 < series.length && i < end; i += 2) {
         const middle = (stamps[i] + stamps[i + 1]) / 2n;
         const at = this.indexOf(middle);
-        this.tally(at, side, data, i, i + 2, offset, 1, stamps[i + 1] + 1n);
+        this.tally(at, side, series, i, i + 2, offset, 1, stamps[i + 1] + 1n);
       }
       return;
     }
@@ -278,7 +314,7 @@ export class Spans {
         at === last
           ? end
           : Math.min(block.search(time, this.startOf(at + 1), from + 1), end);
-      this.tally(at, side, data, from, to, offset, weight, stamps[to - 1] + 1n);
+      this.tally(at, side, series, from, to, offset, weight, stamps[to - 1] + 1n);
       from = to;
     }
   }
@@ -288,7 +324,7 @@ export class Spans {
   private tally(
     index: number,
     side: Tallies,
-    data: Series["data"],
+    series: Series,
     from: number,
     to: number,
     offset: number,
@@ -297,6 +333,7 @@ export class Spans {
   ): void {
     if (this.head != null && index < this.tail) return;
     const { aggregation } = this.props;
+    const { data } = series;
     let added = 0;
     let sum = 0;
     let first = NaN;
@@ -313,6 +350,7 @@ export class Spans {
     }
     if (added === 0) return;
     if (this.head == null || index > this.head) this.advance(index);
+    if (!this.takesUnit(index, series, end)) return;
     if (this.isEmpty(index)) this.stamp(index);
     const slot = index % this.slots;
     const { counts, values, maxes, ends } = side;

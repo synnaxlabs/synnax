@@ -14,11 +14,13 @@ import { assert, describe, expect, it, vi } from "vitest";
 import { auth } from "@/auth";
 import { password } from "@/auth/password";
 import {
+  ExpiredTokenError,
   InvalidCredentialsError,
+  InvalidTokenError,
   NotFoundError,
   PasswordExistsError,
   RepeatedUsernameError,
-  SessionEndedError,
+  ValidationError,
 } from "@/index";
 import {
   createEmptyRole,
@@ -40,7 +42,7 @@ const createAuth = (username: string) => {
     insecure: true,
   });
   const client = new auth.Client(transport.unary, {
-    credentials: { username, password: "old" },
+    credentials: { username, password: "the-old-password" },
   });
   transport.use(client.middleware());
   return { transport, client };
@@ -55,7 +57,7 @@ describe("password", () => {
       const u = await createTestUser(admin, {
         role,
         username,
-        password: "old",
+        password: "the-old-password",
         name: "Set Password",
       });
       return { username, subject: user.resourceID(u.user.key) };
@@ -64,31 +66,65 @@ describe("password", () => {
     it("should let an owner set another user's password", async () => {
       const { username, subject } = await createUser();
       const owner = createTestAuthClient({ credentials: TEST_CREDENTIALS });
-      await owner.passwords.set({ subject, password: "new" });
+      await owner.passwords.set({ subject, password: "the-new-password" });
       await createTestAuthClient({
-        credentials: { username, password: "new" },
+        credentials: { username, password: "the-new-password" },
       }).sessions.retrieve();
       await expect(
         createTestAuthClient({
-          credentials: { username, password: "old" },
+          credentials: { username, password: "the-old-password" },
         }).sessions.retrieve(),
       ).rejects.toThrow(InvalidCredentialsError);
+    });
+
+    it.each([
+      ["short", "a".repeat(14), "Password must be at least 15 characters long"],
+      ["long", "a".repeat(257), "Password must be at most 256 characters long"],
+    ])("should refuse a %s password and never show it", async (_, value, message) => {
+      const err = await createTestClient()
+        .auth.passwords.set({ password: value, currentPassword: "p" })
+        .catch((e: unknown) => e);
+      const { message: text } = errors.fromUnknown(err);
+      expect(text).toContain(message);
+      expect(text).not.toContain(value);
+    });
+
+    it.each(["a".repeat(14), "a".repeat(257)])(
+      "should refuse a first password outside the limits",
+      async (value) => {
+        const { passwords } = createTestClient().auth;
+        await expect(
+          passwords.create({ username: id.create(), password: value }),
+        ).rejects.toThrow(/Password must be at (least 15|most 256) characters long/);
+      },
+    );
+
+    it("should name the field of a common password that the Core refuses", async () => {
+      const { subject } = await createUser();
+      const err = await createTestClient()
+        .auth.passwords.set({ subject, password: "ManchesterUnited" })
+        .catch((e: unknown) => e);
+      expect(ValidationError.matches(err)).toBe(true);
+      expect(errors.fromUnknown(err).message).toContain("password: is too common");
     });
 
     it("should switch to a new session when setting its own password", async () => {
       const { username } = await createUser();
       const successes: string[] = [];
       const self = createTestAuthClient(
-        { credentials: { username, password: "old" } },
+        { credentials: { username, password: "the-old-password" } },
         { onSuccess: (key) => successes.push(key) },
       );
-      await expect(self.passwords.set({ password: "new" })).rejects.toThrow(
-        "password: required",
-      );
+      await expect(
+        self.passwords.set({ password: "the-new-password" }),
+      ).rejects.toThrow("password: required");
       await self.sessions.retrieve();
       const old = self.session?.key;
       const before = successes.length;
-      await self.passwords.set({ password: "new", currentPassword: "old" });
+      await self.passwords.set({
+        password: "the-new-password",
+        currentPassword: "the-old-password",
+      });
       expect(successes).toHaveLength(before + 1);
       expect(self.session?.key).toBeDefined();
       expect(successes.at(-1)).toEqual(self.session?.key);
@@ -96,20 +132,25 @@ describe("password", () => {
       const sessions = await self.sessions.retrieve();
       expect(sessions.map((s) => s.key)).not.toContain(old);
       await createTestAuthClient({
-        credentials: { username, password: "new" },
+        credentials: { username, password: "the-new-password" },
       }).sessions.retrieve();
     });
 
     it("should end the replacement session when released", async () => {
       const { username } = await createUser();
-      const self = createTestAuthClient({ credentials: { username, password: "old" } });
+      const self = createTestAuthClient({
+        credentials: { username, password: "the-old-password" },
+      });
       await self.sessions.retrieve();
-      await self.passwords.set({ password: "new", currentPassword: "old" });
+      await self.passwords.set({
+        password: "the-new-password",
+        currentPassword: "the-old-password",
+      });
       const replacement = self.session?.key;
       expect(replacement).toBeDefined();
       await self.release();
       const observer = createTestAuthClient({
-        credentials: { username, password: "new" },
+        credentials: { username, password: "the-new-password" },
       });
       const sessions = await observer.sessions.retrieve();
       expect(sessions.map((s) => s.key)).not.toContain(replacement);
@@ -119,16 +160,22 @@ describe("password", () => {
       const first = await createUser();
       const second = await createUser();
       const client = createTestAuthClient({
-        credentials: { username: first.username, password: "old" },
+        credentials: { username: first.username, password: "the-old-password" },
       });
       await client.sessions.retrieve();
-      const change = client.passwords.set({ password: "new", currentPassword: "old" });
-      client.setCredentials({ username: second.username, password: "old" });
+      const change = client.passwords.set({
+        password: "the-new-password",
+        currentPassword: "the-old-password",
+      });
+      client.setCredentials({
+        username: second.username,
+        password: "the-old-password",
+      });
       await change;
       await client.sessions.retrieve();
       expect(client.subject?.key).toEqual(second.subject.key);
       const observer = createTestAuthClient({
-        credentials: { username: first.username, password: "new" },
+        credentials: { username: first.username, password: "the-new-password" },
       });
       const sessions = await observer.sessions.retrieve();
       expect(sessions.map((s) => s.key)).toEqual([observer.session?.key]);
@@ -147,8 +194,14 @@ describe("password", () => {
       await client.sessions.retrieve();
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
       failDelete = true;
-      const change = client.passwords.set({ password: "new", currentPassword: "old" });
-      client.setCredentials({ username: second.username, password: "old" });
+      const change = client.passwords.set({
+        password: "the-new-password",
+        currentPassword: "the-old-password",
+      });
+      client.setCredentials({
+        username: second.username,
+        password: "the-old-password",
+      });
       await expect(change).resolves.toBeUndefined();
       expect(warn).toHaveBeenCalledWith(
         "failed to end the session of a late password change",
@@ -157,20 +210,23 @@ describe("password", () => {
       warn.mockRestore();
       failDelete = false;
       await createTestAuthClient({
-        credentials: { username: first.username, password: "new" },
+        credentials: { username: first.username, password: "the-new-password" },
       }).sessions.retrieve();
     });
 
     it("should keep working after a resumed client sets its own password", async () => {
       const { username } = await createUser();
       const opener = createTestAuthClient({
-        credentials: { username, password: "old" },
+        credentials: { username, password: "the-old-password" },
       });
       await opener.sessions.retrieve();
       const token = opener.token;
       if (token == null) throw new Error("no token");
       const resumed = createTestAuthClient({ token });
-      await resumed.passwords.set({ password: "new", currentPassword: "old" });
+      await resumed.passwords.set({
+        password: "the-new-password",
+        currentPassword: "the-old-password",
+      });
       expect(resumed.token).not.toEqual(token);
       await resumed.sessions.retrieve();
       await expect(opener.sessions.retrieve()).rejects.toThrow(InvalidCredentialsError);
@@ -203,9 +259,12 @@ describe("password", () => {
       await self.sessions.retrieve();
       const old = self.session?.key;
       armed = true;
-      const change = self.passwords.set({ password: "new", currentPassword: "old" });
+      const change = self.passwords.set({
+        password: "the-new-password",
+        currentPassword: "the-old-password",
+      });
       await set.responded.promise;
-      // a stream that the Core closed with the old session reopens and logs in again
+      // a request whose session timed out logs in again
       const ctx: Context = {
         target: "test",
         role: "client",
@@ -215,7 +274,7 @@ describe("password", () => {
       let calls = 0;
       const reopen = self.middleware()(ctx, async (c) => {
         calls += 1;
-        if (calls === 1) throw new SessionEndedError();
+        if (calls === 1) throw new ExpiredTokenError();
         return c;
       });
       await login.responded.promise;
@@ -229,10 +288,56 @@ describe("password", () => {
       expect(self.session?.key).toEqual(replacement);
       await self.release();
       const observer = createTestAuthClient({
-        credentials: { username, password: "new" },
+        credentials: { username, password: "the-new-password" },
       });
       const sessions = await observer.sessions.retrieve();
       expect(sessions.map((s) => s.key)).not.toContain(replacement);
+    });
+
+    it("should wait for its own password change when the Core ended the old session", async () => {
+      const { username } = await createUser();
+      const { transport, client: self } = createAuth(username);
+      const responded = Promise.withResolvers<void>();
+      const released = Promise.withResolvers<void>();
+      let logins = 0;
+      transport.use(async (ctx, next) => {
+        if (ctx.target.endsWith("/auth/session/create")) logins++;
+        if (!ctx.target.endsWith("/auth/password/set")) return await next(ctx);
+        try {
+          return await next(ctx);
+        } finally {
+          responded.resolve();
+          await released.promise;
+        }
+      });
+      await self.sessions.retrieve();
+      const old = self.token;
+      const change = self.passwords.set({
+        password: "the-new-password",
+        currentPassword: "the-old-password",
+      });
+      await responded.promise;
+      const refused = Promise.withResolvers<void>();
+      const ctx: Context = {
+        target: "test",
+        role: "client",
+        protocol: "http",
+        params: {},
+      };
+      const tokens: unknown[] = [];
+      const late = self.middleware()(ctx, async (c) => {
+        tokens.push(c.params.Authorization);
+        if (tokens.length > 1) return c;
+        refused.resolve();
+        throw new InvalidTokenError();
+      });
+      await refused.promise;
+      released.resolve();
+      await change;
+      await late;
+      expect(tokens).toEqual([`Bearer ${old}`, `Bearer ${self.token}`]);
+      expect(logins).toBe(1);
+      await self.sessions.retrieve();
     });
 
     it("should stay logged out when a password change answers after a logout", async () => {
@@ -250,7 +355,10 @@ describe("password", () => {
         }
       });
       await self.sessions.retrieve();
-      const change = self.passwords.set({ password: "new", currentPassword: "old" });
+      const change = self.passwords.set({
+        password: "the-new-password",
+        currentPassword: "the-old-password",
+      });
       await responded.promise;
       await self.logOut();
       released.resolve();
@@ -260,7 +368,7 @@ describe("password", () => {
         "no credentials, API key, token, or cookie",
       );
       const observer = createTestAuthClient({
-        credentials: { username, password: "new" },
+        credentials: { username, password: "the-new-password" },
       });
       const sessions = await observer.sessions.retrieve();
       expect(sessions.map((s) => s.key)).toEqual([observer.session?.key]);
@@ -271,7 +379,7 @@ describe("password", () => {
       const owner = createTestAuthClient({ credentials: TEST_CREDENTIALS });
       await owner.sessions.retrieve();
       const before = owner.session?.key;
-      await owner.passwords.set({ subject, password: "new" });
+      await owner.passwords.set({ subject, password: "the-new-password" });
       expect(owner.session?.key).toEqual(before);
     });
   });
@@ -280,20 +388,23 @@ describe("password", () => {
     it("should not show the password when it refuses the username", async () => {
       const client = createTestClient();
       const err = await client.auth.passwords
-        .create({ username: "bad name", password: "made-up-value" })
+        .create({ username: "bad name", password: "made-up-password" })
         .catch(errors.fromUnknown);
       assert(err instanceof zod.ParseError);
       expect(err.message).toContain("Username must not contain spaces");
       const text = JSON.stringify([err.message, err.input, err.toStatus()]);
       expect(text).toContain("bad name");
-      expect(text).not.toContain("made-up-value");
-      expect(errors.encode(err).data).not.toContain("made-up-value");
+      expect(text).not.toContain("made-up-password");
+      expect(errors.encode(err).data).not.toContain("made-up-password");
     });
 
     it("should refuse a user that already has a password", async () => {
       const client = createTestClient();
       await expect(
-        client.auth.passwords.create({ username: id.create(), password: "p" }),
+        client.auth.passwords.create({
+          username: id.create(),
+          password: "synnax-password",
+        }),
       ).rejects.toThrow(PasswordExistsError);
     });
 
@@ -305,10 +416,10 @@ describe("password", () => {
       await owner.auth.passwords.create({
         subject: user.resourceID(u.key),
         username,
-        password: "first",
+        password: "the-first-password",
       });
       const client = createTestAuthClient({
-        credentials: { username, password: "first" },
+        credentials: { username, password: "the-first-password" },
       });
       await client.sessions.retrieve();
       expect(client.subject?.key).toEqual(u.key);
@@ -323,7 +434,7 @@ describe("password", () => {
         owner.auth.passwords.create({
           subject: user.resourceID(u.key),
           username,
-          password: "test",
+          password: "synnax-password",
         }),
       ).rejects.toThrow(RepeatedUsernameError);
     });

@@ -6,9 +6,9 @@ description:
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
-import { Note } from "@/components/note";
+import { Note } from "@synnaxlabs/site-common/note";
 import { Field } from "@/components/field";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 A standalone Driver reads its parameters from five sources. A source higher in the list
@@ -321,9 +321,9 @@ names.
   Ignored when an API key is set.
 </Field.Item>
 
-<Field.Item name="password" default="seldon">
+<Field.Item name="password">
   The password to log in with once, to register the Driver and create its API key.
-  Ignored when an API key is set.
+  Required when no API key is set or saved. Ignored when an API key is set.
 </Field.Item>
 
 <Field.Item name="insecure" default="false">
@@ -355,6 +355,12 @@ names.
   network delay hides a small difference, so a slow connection raises this limit by half
   of its round trip time. A plain number is in nanoseconds. In the configuration file,
   it goes in `connection`.
+</Field.Item>
+
+<Field.Item name="max_retries" default="3">
+  The most times that the Driver sends a request again when it does not reach the Core.
+  The Driver sends again only a request that the Core lists as safe to send again. In
+  the configuration file, it goes in `connection`.
 </Field.Item>
 
 <Field.Item name="keepalive_time" default="10">

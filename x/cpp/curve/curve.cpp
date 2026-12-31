@@ -22,12 +22,11 @@ namespace {
 /// holds the first or the last value outside of them.
 double interpolate(const std::vector<Breakpoint> &points, const double reading) {
     if (std::isnan(reading)) return reading;
-    if (reading <= points.front().pre_scaled) return points.front().scaled;
-    if (reading >= points.back().pre_scaled) return points.back().scaled;
-    const auto
-        hi = std::ranges::upper_bound(points, reading, {}, &Breakpoint::pre_scaled);
+    if (reading <= points.front().raw) return points.front().scaled;
+    if (reading >= points.back().raw) return points.back().scaled;
+    const auto hi = std::ranges::upper_bound(points, reading, {}, &Breakpoint::raw);
     const auto lo = hi - 1;
-    const double t = (reading - lo->pre_scaled) / (hi->pre_scaled - lo->pre_scaled);
+    const double t = (reading - lo->raw) / (hi->raw - lo->raw);
     return lo->scaled + t * (hi->scaled - lo->scaled);
 }
 
@@ -37,8 +36,8 @@ void evaluate_curve(const LinearCurve &c, const std::span<double> readings) {
 }
 
 void evaluate_curve(const MapCurve &c, const std::span<double> readings) {
-    const double from = c.pre_scaled.lower;
-    const double width = c.pre_scaled.upper - from;
+    const double from = c.raw.lower;
+    const double width = c.raw.upper - from;
     const double to = c.scaled.lower;
     const double rise = c.scaled.upper - to;
     for (auto &r: readings)

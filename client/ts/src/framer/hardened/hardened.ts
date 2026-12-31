@@ -30,7 +30,9 @@ import {
   ExpiredTokenError,
   InvalidTokenError,
   LicenseError,
+  PasswordChangedError,
   SessionEndedError,
+  SessionRevokedError,
 } from "@/errors";
 import type { Frame } from "@/framer/frame";
 import { isDefinitive } from "@/framer/retry";
@@ -38,7 +40,6 @@ import type {
   Streamer,
   StreamerConfig,
   StreamerUpdateOptions,
-  StreamOpener,
 } from "@/framer/streamer";
 
 type NormalizedStreamerConfig = Extract<StreamerConfig, { channels: unknown }>;
@@ -49,6 +50,11 @@ const normalizeConfig = (config: StreamerConfig): NormalizedStreamerConfig =>
   typeof config === "object" && !Array.isArray(config) && "channels" in config
     ? { ...config }
     : { channels: config };
+
+/** Opens a stream of a {@link HardenedStreamer} with the channels that it has now. */
+export type HardenedStreamOpener = (
+  config: NormalizedStreamerConfig,
+) => Promise<Streamer>;
 
 /** Options for {@link HardenedStreamer}. */
 export interface HardenedStreamerOptions {
@@ -82,7 +88,7 @@ export class HardenedStreamer implements Streamer {
 
   private current: Streamer | null = null;
   private readonly breaker: breaker.Breaker;
-  private readonly opener: StreamOpener;
+  private readonly opener: HardenedStreamOpener;
   private readonly config: NormalizedStreamerConfig;
   private readonly onReopen?: () => void;
   private readonly onDrop?: (error: Error) => void;
@@ -100,7 +106,7 @@ export class HardenedStreamer implements Streamer {
   private refusal: Error | null = null;
 
   constructor(
-    opener: StreamOpener,
+    opener: HardenedStreamOpener,
     config: StreamerConfig,
     {
       breaker: breakerConfig = {},
@@ -143,7 +149,7 @@ export class HardenedStreamer implements Streamer {
    * @returns A promise that resolves to a new hardened streamer
    */
   static async open(
-    opener: StreamOpener,
+    opener: HardenedStreamOpener,
     config: StreamerConfig,
     options?: HardenedStreamerOptions,
   ): Promise<HardenedStreamer> {
@@ -158,19 +164,19 @@ export class HardenedStreamer implements Streamer {
    * @throws the open failure when a retry cannot fix it or the breaker is exhausted.
    */
   async start(): Promise<void> {
-    await this.runStreamer(false);
+    await this.runStreamer("start");
   }
 
-  private async runStreamer(
-    notifyReopen: boolean = true,
-    refused: boolean = false,
-  ): Promise<void> {
+  private async runStreamer(cause: "start" | "drop" | "refusal"): Promise<void> {
     // A long-lived stream that dropped is a fresh incident, and one that ended on a
     // refused update had a good connection: reconnect immediately. Another short-lived
     // one is a failing cycle (e.g. a server that accepts streams and instantly ends
     // them): keep backing off, or the loop dials hot.
-    if (notifyReopen)
-      if (refused || TimeStamp.since(this.openedAt).greaterThan(this.stableAfter))
+    if (cause !== "start")
+      if (
+        cause === "refusal" ||
+        TimeStamp.since(this.openedAt).greaterThan(this.stableAfter)
+      )
         this.breaker.reset();
       else if (!(await this.breaker.wait())) throw new EOF();
     while (!this.closed)
@@ -186,7 +192,7 @@ export class HardenedStreamer implements Streamer {
         this.openedAt = TimeStamp.now();
         this.unanswered = false;
         this.refusal = null;
-        if (notifyReopen) this.onReopen?.();
+        if (cause !== "start") this.onReopen?.();
         return;
       } catch (e) {
         this.current = null;
@@ -194,12 +200,14 @@ export class HardenedStreamer implements Streamer {
         const err = errors.fromUnknown(e);
         // Retrying only fixes connectivity. Token errors are not definitive: the auth
         // middleware logs in again, and a busy Core checks the login later. Rejected
-        // credentials last until new ones are given, and a license refusal until
-        // activation.
+        // credentials and a revoked session last until new credentials are given, and a
+        // license refusal until activation.
         if (
           isDefinitive(err) ||
           (AuthError.matches(err) &&
-            !InvalidTokenError.matches(err) &&
+            (!InvalidTokenError.matches(err) ||
+              SessionRevokedError.matches(err) ||
+              PasswordChangedError.matches(err)) &&
             !ExpiredTokenError.matches(err) &&
             !SessionEndedError.matches(err) &&
             !BusyError.matches(err)) ||
@@ -228,8 +236,8 @@ export class HardenedStreamer implements Streamer {
       this.onDrop?.(error);
       this.current?.close();
       this.current = null;
-      const refused = this.unanswered && isDefinitive(error);
-      this.reconnecting = this.runStreamer(true, refused).finally(() => {
+      const cause = this.unanswered && isDefinitive(error) ? "refusal" : "drop";
+      this.reconnecting = this.runStreamer(cause).finally(() => {
         this.reconnecting = null;
       });
     }

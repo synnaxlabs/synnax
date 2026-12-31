@@ -11,12 +11,19 @@ import { license } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Access } from "@synnaxlabs/pluto";
 
-import { KEYBOARD_SECTION, LICENSE_SECTION, useOpen } from "@/app/settings/tab";
+import { useDiskSpaceVisible } from "@/app/settings/items";
+import {
+  DISK_SPACE_SECTION,
+  KEYBOARD_SECTION,
+  LICENSE_SECTION,
+  useOpen,
+} from "@/app/settings/tab";
 import { Command } from "@/platform/command";
 
 const OpenCommand = Command.create({
   key: "settings_open",
   name: "Open settings",
+  aliases: ["preferences", "options", "configure"],
   icon: <Icon.Settings />,
   useOnSelect: useOpen,
 });
@@ -33,6 +40,17 @@ const ShowLicenseCommand = Command.create({
   useOnSelect: useOpenLicense,
 });
 
+const useOpenDiskSpace = (): (() => void) => useOpen(DISK_SPACE_SECTION);
+
+const ShowDiskSpaceCommand = Command.create({
+  key: "disk_space_show",
+  name: "Show disk space",
+  aliases: ["storage", "usage"],
+  icon: <Icon.Database />,
+  useVisible: useDiskSpaceVisible,
+  useOnSelect: useOpenDiskSpace,
+});
+
 const useOpenKeyboard = (): (() => void) => useOpen(KEYBOARD_SECTION);
 
 /** Opens the keyboard settings, where a person changes the keys of each command. */
@@ -40,9 +58,15 @@ export const OPEN_KEYBOARD_COMMAND = "keyboard_settings_open";
 
 const OpenKeyboardCommand = Command.create({
   key: OPEN_KEYBOARD_COMMAND,
-  name: "Change keyboard shortcuts",
+  name: "Edit keyboard shortcuts",
+  aliases: ["hotkeys", "keybindings", "change"],
   icon: <Icon.Keyboard.Command />,
   useOnSelect: useOpenKeyboard,
 });
 
-export const COMMANDS = [OpenCommand, OpenKeyboardCommand, ShowLicenseCommand];
+export const COMMANDS = [
+  OpenCommand,
+  OpenKeyboardCommand,
+  ShowDiskSpaceCommand,
+  ShowLicenseCommand,
+];

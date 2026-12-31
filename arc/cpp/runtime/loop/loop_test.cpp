@@ -15,6 +15,12 @@
 #include <vector>
 
 #include "gtest/gtest.h"
+#if defined(__linux__)
+#include "absl/log/scoped_mock_log.h"
+#include "gmock/gmock.h"
+#include <sys/epoll.h>
+#include <sys/syscall.h>
+#endif
 
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/notify/notify.h"
@@ -23,6 +29,8 @@
 
 #include "arc/cpp/runtime/loop/loop.h"
 #if defined(__linux__)
+#include "x/cpp/testutil/syscall.h"
+
 #include "arc/cpp/runtime/loop/loop_linux.h"
 #elif defined(__APPLE__)
 #include "arc/cpp/runtime/loop/loop_darwin.h"
@@ -59,6 +67,27 @@ std::pair<std::unique_ptr<Loop>, x::errors::Error> create_and_start(
 ) {
     return create_and_start(create_config(mode, interval));
 }
+
+/// @brief a thread that waits once on a loop and records that the wait returned.
+class Waiter {
+public:
+    /// @brief true once the wait has returned.
+    std::atomic<bool> woke_up = false;
+
+    /// @brief starts a thread that waits once on loop.
+    explicit Waiter(Loop &loop):
+        thread([this, &loop] {
+            loop.wait(this->breaker);
+            this->woke_up = true;
+        }) {}
+
+    /// @brief blocks until the wait has returned.
+    void join() { this->thread.join(); }
+
+private:
+    x::breaker::Breaker breaker;
+    std::thread thread;
+};
 
 /// @brief Test timing constants.
 namespace test_timing {
@@ -139,20 +168,14 @@ TEST(LoopTest, CreateAndDestroy) {
 TEST(LoopTest, Wake_EventDriven) {
     const auto loop = ASSERT_NIL_P(create_and_start(ExecutionMode::EVENT_DRIVEN));
 
-    std::atomic<bool> woke_up{false};
-    x::breaker::Breaker breaker;
-
-    std::thread waiter([&]() {
-        loop->wait(breaker);
-        woke_up.store(true);
-    });
+    Waiter waiter(*loop);
 
     std::this_thread::sleep_for(test_timing::THREAD_STARTUP.chrono());
 
     loop->wake();
 
     waiter.join();
-    ASSERT_TRUE(woke_up.load());
+    ASSERT_TRUE(waiter.woke_up.load());
 }
 
 /// @brief Test that Loop wakes up on timer expiration.
@@ -256,19 +279,13 @@ TEST(LoopTest, HybridMode) {
 
     const auto loop = ASSERT_NIL_P(create_and_start(config));
 
-    std::atomic<bool> woke_up{false};
-    x::breaker::Breaker breaker;
-
-    std::thread waiter([&]() {
-        loop->wait(breaker);
-        woke_up.store(true);
-    });
+    Waiter waiter(*loop);
 
     std::this_thread::sleep_for((10 * x::telem::MICROSECOND).chrono());
     loop->wake();
 
     waiter.join();
-    ASSERT_TRUE(woke_up.load());
+    ASSERT_TRUE(waiter.woke_up.load());
 }
 
 /// @brief Test multiple create/destroy cycles.
@@ -478,21 +495,15 @@ TEST(WatchTest, WatchWakesWait_NotifierSignaled) {
     auto notifier = x::notify::create();
     ASSERT_TRUE(loop->watch(*notifier));
 
-    std::atomic<bool> woke_up{false};
-    x::breaker::Breaker breaker;
-
-    std::thread waiter([&]() {
-        loop->wait(breaker);
-        woke_up.store(true);
-    });
+    Waiter waiter(*loop);
 
     std::this_thread::sleep_for(test_timing::THREAD_STARTUP.chrono());
-    EXPECT_FALSE(woke_up.load());
+    EXPECT_FALSE(waiter.woke_up.load());
 
     notifier->signal();
     waiter.join();
 
-    EXPECT_TRUE(woke_up.load());
+    EXPECT_TRUE(waiter.woke_up.load());
 }
 
 /// @brief Both wake() and watched notifier should wake wait().
@@ -623,19 +634,13 @@ TEST(WatchTest, WatchSameNotifierTwice_StillWakes) {
     ASSERT_TRUE(loop->watch(*notifier));
     ASSERT_TRUE(loop->watch(*notifier));
 
-    std::atomic<bool> woke_up{false};
-    x::breaker::Breaker breaker;
-
-    std::thread waiter([&]() {
-        loop->wait(breaker);
-        woke_up.store(true);
-    });
+    Waiter waiter(*loop);
 
     std::this_thread::sleep_for(test_timing::THREAD_STARTUP.chrono());
     notifier->signal();
     waiter.join();
 
-    EXPECT_TRUE(woke_up.load());
+    EXPECT_TRUE(waiter.woke_up.load());
 }
 
 /// @brief Simulates runtime restart: watch, use, then watch again on same notifier.
@@ -752,22 +757,16 @@ TEST(BreakerCancellationTest, EventDriven_ReturnsWithinTimeout) {
 TEST(WakeTest, Wake_UnblocksWait) {
     const auto loop = ASSERT_NIL_P(create_and_start(ExecutionMode::EVENT_DRIVEN));
 
-    std::atomic<bool> woke_up{false};
-    x::breaker::Breaker breaker;
-
-    std::thread waiter([&]() {
-        loop->wait(breaker);
-        woke_up.store(true);
-    });
+    Waiter waiter(*loop);
 
     std::this_thread::sleep_for(test_timing::THREAD_STARTUP.chrono());
-    EXPECT_FALSE(woke_up.load());
+    EXPECT_FALSE(waiter.woke_up.load());
 
     const auto sw = x::telem::Stopwatch();
     loop->wake();
     waiter.join();
 
-    EXPECT_TRUE(woke_up.load());
+    EXPECT_TRUE(waiter.woke_up.load());
     EXPECT_LE(sw.elapsed(), test_timing::THREAD_STARTUP);
 }
 
@@ -1625,6 +1624,151 @@ TEST(DeadlineSpinTest, HybridReturnsAnInputThatComesWithTheBlockTimer) {
     EXPECT_EQ(loop.wait(breaker, test_timing::DEADLINE_DURATION), WakeReason::Input);
     breaker.stop();
 }
+
+/// @brief BUSY_WAIT on a real-time thread should still reach its deadline when the
+/// process may not hold the wake latency, and warn about it.
+TEST(DeadlineSpinTest, BusyWaitReachesTheDeadlineWithNoLatencyHold) {
+    absl::ScopedMockLog log(absl::MockLogDefault::kIgnoreUnexpected);
+    EXPECT_CALL(
+        log,
+        Log(absl::LogSeverity::kWarning,
+            testing::_,
+            testing::HasSubstr("can delay deadlines: Permission denied"))
+    );
+    log.StartCapturingLogs();
+    auto config = create_config(ExecutionMode::BUSY_WAIT);
+    config.cpu_affinity = CPU_AFFINITY_NONE;
+    FailingArmLoop loop(config);
+    ASSERT_NIL(loop.start());
+    x::breaker::Breaker breaker;
+    breaker.start();
+    EXPECT_EQ(loop.wait(breaker, test_timing::DEADLINE_DURATION), WakeReason::Timer);
+    breaker.stop();
+}
+
+/// @brief the OS calls of a thread that is not real-time, whatever its policy is.
+struct NormalThreadApi : EpollApi {
+    static bool realtime() { return false; }
+};
+
+/// @returns a loop of mode that does not pin its thread and waits on a timerfd.
+Linux<NormalThreadApi> create_normal_loop(const ExecutionMode mode) {
+    auto config = create_config(mode);
+    config.cpu_affinity = CPU_AFFINITY_NONE;
+    return Linux<NormalThreadApi>(config);
+}
+
+/// @brief A call that start makes, and the error when the system refuses it.
+struct RefusedStart {
+    x::testutil::Refusal refusal;
+    std::string message;
+};
+
+/// @brief A loop whose start the system refuses at the call of the parameter.
+class RefusedStartTest : public testing::TestWithParam<RefusedStart> {};
+
+/// @brief start should return which step failed and why, and a later start should open
+/// the loop.
+TEST_P(RefusedStartTest, ReturnsTheErrorAndCanStartAgain) {
+    auto loop = create_normal_loop(ExecutionMode::EVENT_DRIVEN);
+    x::breaker::Breaker breaker;
+    breaker.start();
+    x::testutil::with_refused({this->GetParam().refusal}, [&] {
+        const auto err = loop.start();
+        ASSERT_OCCURRED_AS(err, x::errors::INTERNAL);
+        EXPECT_EQ(err.data(), this->GetParam().message);
+        EXPECT_EQ(loop.wait(breaker), WakeReason::Shutdown);
+    });
+    ASSERT_NIL(loop.start());
+    EXPECT_EQ(loop.wait(breaker, test_timing::DEADLINE_DURATION), WakeReason::Timer);
+    breaker.stop();
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Calls,
+    RefusedStartTest,
+    testing::Values(
+        RefusedStart{
+            {.call = SYS_epoll_create1, .err = EMFILE},
+            "Failed to create epoll: Too many open files",
+        },
+        RefusedStart{
+            {.call = SYS_eventfd2, .err = EMFILE},
+            "Failed to create eventfd: Too many open files",
+        },
+        RefusedStart{
+            {.call = SYS_epoll_ctl, .err = ENOSPC},
+            "Failed to add eventfd to epoll: No space left on device",
+        },
+        RefusedStart{
+            {.call = SYS_timerfd_create, .err = EMFILE},
+            "Failed to create timerfd: Too many open files",
+        }
+    )
+);
+
+/// @brief watch should return false when epoll does not take the notifier, whether the
+/// loop watches it already or not.
+TEST(WatchTest, WatchReturnsFalse_EpollRefuses) {
+    const auto loop = ASSERT_NIL_P(create_and_start(ExecutionMode::EVENT_DRIVEN));
+    const auto watched = x::notify::create();
+    const auto unwatched = x::notify::create();
+    ASSERT_TRUE(loop->watch(*watched));
+    x::testutil::with_refused(
+        {
+            {.call = SYS_epoll_ctl, .err = ENOSPC, .arg = 1, .value = EPOLL_CTL_MOD},
+        },
+        [&] {
+            EXPECT_FALSE(loop->watch(*watched));
+            EXPECT_TRUE(loop->watch(*unwatched));
+        }
+    );
+    const auto other = x::notify::create();
+    x::testutil::with_refused({{.call = SYS_epoll_ctl, .err = ENOSPC}}, [&] {
+        EXPECT_FALSE(loop->watch(*other));
+    });
+    EXPECT_TRUE(loop->watch(*other));
+}
+
+/// @brief A started loop in the mode of the parameter.
+class RefusedWaitTest : public testing::TestWithParam<ExecutionMode> {};
+
+/// @brief A wait should log the error and return Shutdown when the system refuses it,
+/// so the runtime does not spin on a broken loop.
+TEST_P(RefusedWaitTest, ReturnsShutdown) {
+    absl::ScopedMockLog log(absl::MockLogDefault::kIgnoreUnexpected);
+    EXPECT_CALL(
+        log,
+        Log(absl::LogSeverity::kError,
+            testing::_,
+            testing::HasSubstr("epoll_wait error: Bad file descriptor"))
+    );
+    log.StartCapturingLogs();
+    auto loop = create_normal_loop(this->GetParam());
+    ASSERT_NIL(loop.start());
+    x::breaker::Breaker breaker;
+    breaker.start();
+    x::testutil::with_refused(
+        {
+#ifdef SYS_epoll_wait
+            {.call = SYS_epoll_wait, .err = EBADF},
+#endif
+            {.call = SYS_epoll_pwait, .err = EBADF},
+        },
+        [&] { EXPECT_EQ(loop.wait(breaker, x::telem::SECOND), WakeReason::Shutdown); }
+    );
+    breaker.stop();
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Modes,
+    RefusedWaitTest,
+    testing::Values(
+        ExecutionMode::BUSY_WAIT,
+        ExecutionMode::EVENT_DRIVEN,
+        ExecutionMode::HYBRID
+    )
+);
 #endif
 
 #if defined(_WIN32)

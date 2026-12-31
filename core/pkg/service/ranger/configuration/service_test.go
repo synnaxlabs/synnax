@@ -11,20 +11,24 @@ package configuration_test
 
 import (
 	"context"
+	"encoding/pem"
 	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/commit"
 	"github.com/synnaxlabs/synnax/pkg/service/git/remote"
+	"github.com/synnaxlabs/synnax/pkg/service/git/remote/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger/configuration"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -61,24 +65,37 @@ func setCommit(ctx context.Context, c commit.Commit) {
 	})).To(Succeed())
 }
 
-// follow makes the Core follow a repository that holds the configuration in folder.
-func follow(ctx context.Context, folder string) {
+// follow makes the Core follow the repository on s, which holds the configuration in
+// folder.
+func follow(ctx context.Context, s testutil.HTTPS, folder string) {
 	GinkgoHelper()
 	token := secret.Secret{Variant: secret.StoredSecret{
 		Base: secret.Base{Name: "Git token"},
 	}}
+	authority := certificate.Certificate{Variant: certificate.StoredCertificate{
+		Base: certificate.Base{Name: "Git host"},
+		Pem: string(pem.EncodeToMemory(&pem.Block{
+			Type:  "CERTIFICATE",
+			Bytes: s.Certificate().Raw,
+		})),
+	}}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return secretSvc.NewWriter(tx).Create(ctx, &token, []byte("token"))
+		return errors.Combine(
+			secretSvc.NewWriter(tx).Create(ctx, &token, []byte(testutil.Password)),
+			certSvc.NewWriter(tx).Create(ctx, &authority, nil),
+		)
 	})).To(Succeed())
 	r := remote.Remote{
-		URL:    "https://127.0.0.1:9/fridge/rig.git",
+		URL:    s.Repository().String(),
 		Branch: "main",
 		Folder: folder,
 		Auth: remote.Auth{Variant: remote.TokenAuth{
 			TLS: tls.TLS{ServerTrust: tls.ServerTrust{
-				Variant: tls.SystemRootsServerTrust{},
+				Variant: tls.CertificateAuthorityServerTrust{
+					Certificate: authority.Base().Key,
+				},
 			}},
-			Username: "rig",
+			Username: testutil.Username,
 			Token:    token.Base().Key,
 		}},
 	}
@@ -87,12 +104,22 @@ func follow(ctx context.Context, folder string) {
 	})).To(Succeed())
 }
 
-func attach(
+// attach prepares and attaches the configuration to the range with key.
+func attach(ctx context.Context, key ranger.Key) ([]ranger.AttachWarning, error) {
+	p, err := svc.Prepare(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return attachPrepared(ctx, key, p)
+}
+
+func attachPrepared(
 	ctx context.Context,
 	key ranger.Key,
+	p configuration.Prepared,
 ) (warnings []ranger.AttachWarning, err error) {
 	err = db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-		warnings, err = svc.Attach(ctx, tx, key)
+		warnings, err = svc.Attach(ctx, tx, key, p)
 		return err
 	})
 	return warnings, err
@@ -115,11 +142,14 @@ func noCommit(p *project.Key) ranger.AttachWarning {
 var _ = Describe("ServiceConfig", func() {
 	full := func() configuration.ServiceConfig {
 		return configuration.ServiceConfig{
-			Ranger:  rangerSvc,
-			Project: projectSvc,
-			Commit:  commitSvc,
-			Remote:  remoteSvc,
-			Clock:   clock,
+			DB:       db,
+			Ranger:   rangerSvc,
+			Project:  projectSvc,
+			Commit:   commitSvc,
+			Git:      gitSvc,
+			Remote:   remoteSvc,
+			MaxFetch: time.Second,
+			Clock:    clock,
 		}
 	}
 	Describe("Validate", func() {
@@ -133,6 +163,11 @@ var _ = Describe("ServiceConfig", func() {
 				drop(&cfg)
 				Expect(cfg.Validate()).To(MatchError(ContainSubstring(message)))
 			},
+			Entry(
+				"db",
+				func(c *configuration.ServiceConfig) { c.DB = nil },
+				"db: must be non-nil",
+			),
 			Entry(
 				"ranger",
 				func(c *configuration.ServiceConfig) { c.Ranger = nil },
@@ -149,9 +184,19 @@ var _ = Describe("ServiceConfig", func() {
 				"commit: must be non-nil",
 			),
 			Entry(
+				"git",
+				func(c *configuration.ServiceConfig) { c.Git = nil },
+				"git: must be non-nil",
+			),
+			Entry(
 				"remote",
 				func(c *configuration.ServiceConfig) { c.Remote = nil },
 				"remote: must be non-nil",
+			),
+			Entry(
+				"time for the Git host",
+				func(c *configuration.ServiceConfig) { c.MaxFetch = 0 },
+				"max_fetch: must be positive",
 			),
 			Entry(
 				"clock",
@@ -177,16 +222,18 @@ var _ = Describe("NewService", func() {
 	})
 	It("Should read the system clock by default", func(ctx SpecContext) {
 		defaulted := MustSucceed(configuration.NewService(configuration.ServiceConfig{
+			DB:      db,
 			Ranger:  rangerSvc,
 			Project: projectSvc,
 			Commit:  commitSvc,
+			Git:     gitSvc,
 			Remote:  remoteSvc,
 		}))
 		setCommit(ctx, commit.Commit{Hash: hashA})
 		key := createRange(ctx)
 		before := telem.NewTimeStamp(time.Now())
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			_, err := defaulted.Attach(ctx, tx, key)
+			_, err := defaulted.Attach(ctx, tx, key, configuration.Prepared{})
 			return err
 		})).To(Succeed())
 		Expect(configurationOf(ctx, key).Time).To(BeNumerically(">=", before))
@@ -242,7 +289,7 @@ var _ = Describe("Attach", func() {
 	It("Should store the folder of each unit from the root of the repository", func(
 		ctx SpecContext,
 	) {
-		follow(ctx, "synnax/config")
+		follow(ctx, testutil.NewRepository().ServeHTTPS(nil), "synnax/config")
 		stand3 := createProject(ctx, "Stand 3")
 		setCommit(ctx, commit.Commit{Hash: hashA})
 		setCommit(ctx, commit.Commit{
@@ -251,7 +298,7 @@ var _ = Describe("Attach", func() {
 			Path:    "projects/stand_3",
 		})
 		key := createRange(ctx)
-		Expect(attach(ctx, key)).To(BeEmpty())
+		MustSucceed(attach(ctx, key))
 		Expect(configurationOf(ctx, key).Commits).To(Equal([]ranger.UnitCommit{
 			{Hash: hashA, Path: "synnax/config"},
 			{Project: stand3, Hash: hashB, Path: "synnax/config/projects/stand_3"},

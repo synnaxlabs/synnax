@@ -37,6 +37,7 @@ class TestIsSpec:
             "client/py/synnax/testing.py",
             "client/py/tests/conftest.py",
             "console/src/range/slice.ts",
+            "console/src/feature/project/sample.desktop.browser.spec.ts",
             "test_data.json",
         ],
     )

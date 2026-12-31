@@ -40,7 +40,8 @@ type Group struct {
 	// Stamped is true when the time field of the read gives the timestamps of the
 	// group. Else they are the arrival time of each document.
 	Stamped bool
-	// Channels are the data channels of the group, in binding order.
+	// Channels are the data channels of the group, in binding order. The channel of
+	// the raw readings of a binding follows its own.
 	Channels channel.Keys
 	// DataTypes holds the data type of each channel.
 	DataTypes []telem.DataType
@@ -114,7 +115,7 @@ type group struct {
 	// stamp is the position in the codec bindings of the field that times the group, or
 	// -1.
 	stamp int
-	// bindings holds the position in the bindings of each channel of the group.
+	// bindings holds the position in the codec bindings of each channel of the group.
 	bindings []int
 	data     [][]byte
 }
@@ -135,7 +136,8 @@ type sourceRead struct {
 // ic link, and scaler the scales of the bindings. The fields of a message on stored
 // channels make one group for each selection of multiplexor values, since a payload
 // holds only the fields that its values select. The time field of a read times each of
-// these groups. Each field on a virtual channel is a group of its own, with no time.
+// these groups. Each field on a virtual channel is a group of its own, with no time. A
+// binding that saves its raw readings reads its field a second time, with no scale.
 func newSource(
 	rd Read,
 	ic icd.ICD,
@@ -238,10 +240,10 @@ func (m *codecMessages) decoder(format payload.Format) (decoder, error) {
 	}
 }
 
-// add groups the bindings of rm, read r of msg, and returns the codec binding of each,
-// and one more for a time field that times a group but writes no channel. It returns a
-// validation error at the path of a binding that has no channel, or whose channel or
-// scale does not exist.
+// add groups the channels of the bindings of rm, read r of msg, and returns the codec
+// binding of each, and one more for a time field that times a group but writes no
+// channel. It returns a validation error at the path of a binding that has no channel
+// for its values or its raw readings, or whose channel or scale does not exist.
 func (s *Source) add(
 	r int,
 	rm icd.ReadMessage,
@@ -249,67 +251,41 @@ func (s *Source) add(
 	channels map[channel.Key]icdv0.Channel,
 	scaler *scale.Scaler,
 ) ([]codec.Binding, error) {
-	rd := sourceRead{
-		groups:     make([]int, len(rm.Bindings)),
-		converters: make([]*scale.Converter, len(rm.Bindings)),
-		first:      len(s.groups),
-	}
+	rd := sourceRead{first: len(s.groups)}
 	bindings := make([]codec.Binding, 0, len(rm.Bindings)+1)
-	// timeAt is the position of the first binding of the time field, or -1.
+	fields := fieldsOf(msg.Payload)
+	// timeAt is the position of the first codec binding of the time field, or -1.
 	timeAt := -1
 	for i, b := range rm.Bindings {
-		ch, err := boundChannel(b, msg, channels)
+		outputs, err := outputsOf(b, "field "+fields[b.Field].name, channels, scaler)
 		if err != nil {
-			return nil, validate.PathedError(
-				err, "bindings", strconv.Itoa(i), "channel",
+			return nil, validate.PathedError(err, "bindings", strconv.Itoa(i))
+		}
+		if timeAt < 0 && rm.Time != nil && *rm.Time == b.Field {
+			timeAt = len(bindings)
+		}
+		for _, o := range outputs {
+			g := s.groupOf(rd.first, group{
+				Read:      r,
+				Message:   msg.Name,
+				Virtual:   o.channel.Virtual,
+				selection: selectionIn(msg.Payload, b.Field),
+				stamp:     -1,
+			})
+			grp := &s.groups[g]
+			grp.Channels = append(grp.Channels, o.key)
+			grp.DataTypes = append(grp.DataTypes, o.channel.DataType)
+			grp.bindings = append(grp.bindings, len(bindings))
+			rd.groups = append(rd.groups, g)
+			rd.converters = append(rd.converters, o.converter)
+			bindings = append(
+				bindings, codec.Binding{Field: b.Field, DataType: o.dataType},
 			)
 		}
-		binding := codec.Binding{Field: b.Field, DataType: ch.DataType}
-		if b.Scale != nil {
-			// A scaled field decodes as a float, whatever its channel holds.
-			binding.DataType = telem.Float64T
-			if rd.converters[i], err = scaler.Converter(
-				*b.Scale, ch.Name, ch.DataType,
-			); err != nil {
-				return nil, validate.PathedError(
-					err, "bindings", strconv.Itoa(i), "scale",
-				)
-			}
-		}
-		bindings = append(bindings, binding)
-		if timeAt < 0 && rm.Time != nil && *rm.Time == b.Field {
-			timeAt = i
-		}
-		g := s.groupOf(rd.first, group{
-			Read:      r,
-			Message:   msg.Name,
-			Virtual:   ch.Virtual,
-			selection: selectionIn(msg.Payload, b.Field),
-			stamp:     -1,
-		})
-		rd.groups[i] = g
-		grp := &s.groups[g]
-		grp.Channels = append(grp.Channels, b.Channel)
-		grp.DataTypes = append(grp.DataTypes, ch.DataType)
-		grp.bindings = append(grp.bindings, i)
 	}
 	rd.end = len(s.groups)
 	if rm.Time != nil {
-		for g := rd.first; g < rd.end; g++ {
-			grp := &s.groups[g]
-			if grp.Virtual {
-				continue
-			}
-			if timeAt < 0 {
-				timeAt = len(bindings)
-				bindings = append(
-					bindings,
-					codec.Binding{Field: *rm.Time, DataType: telem.TimestampT},
-				)
-				rd.groups = append(rd.groups, -1)
-			}
-			grp.Stamped, grp.stamp = true, timeAt
-		}
+		bindings = s.stampGroups(&rd, *rm.Time, timeAt, bindings)
 	}
 	for g := rd.first; g < rd.end; g++ {
 		s.groups[g].data = make([][]byte, len(s.groups[g].bindings))
@@ -318,21 +294,91 @@ func (s *Source) add(
 	return bindings, nil
 }
 
-// boundChannel returns the channel of b, a binding of msg, or a validation error when b
-// has no channel or its channel does not exist.
-func boundChannel(
+// output is a channel that a binding writes to.
+type output struct {
+	channel icdv0.Channel
+	// dataType is the data type that the field decodes as.
+	dataType telem.DataType
+	// converter converts the decoded values, or is nil for values with no scale.
+	converter *scale.Converter
+	key       channel.Key
+}
+
+// outputsOf returns the outputs of b, a binding of the field that name names: the
+// channel of its values, then the channel of its raw readings when it saves them. It
+// returns a validation error at the path of the channel or scale that does not exist.
+func outputsOf(
 	b icd.ReadBinding,
-	msg icd.Message,
+	name string,
+	channels map[channel.Key]icdv0.Channel,
+	scaler *scale.Scaler,
+) ([]output, error) {
+	ch, err := boundChannel(b.Channel, name, channels)
+	if err != nil {
+		return nil, validate.PathedError(err, "channel")
+	}
+	values := output{key: b.Channel, channel: ch, dataType: ch.DataType}
+	if b.Scale != nil {
+		// A scaled field decodes as a float, whatever its channel holds.
+		values.dataType = telem.Float64T
+		values.converter, err = scaler.Converter(*b.Scale, ch.Name, ch.DataType)
+		if err != nil {
+			return nil, validate.PathedError(err, "scale")
+		}
+	}
+	if b.Raw == nil {
+		return []output{values}, nil
+	}
+	raw, err := rawChannel(*b.Raw, name, channels)
+	if err != nil {
+		return nil, validate.PathedError(err, "raw", "channel")
+	}
+	return []output{
+		values,
+		{key: b.Raw.Channel, channel: raw, dataType: raw.DataType},
+	}, nil
+}
+
+// stampGroups makes the time field of rd time each stored group of rd. timeAt is the
+// position in bindings of the first binding of the field, or -1 for none. It returns
+// bindings, with a binding of the field added when a group needs one that is not there.
+func (s *Source) stampGroups(
+	rd *sourceRead,
+	field icd.FieldKey,
+	timeAt int,
+	bindings []codec.Binding,
+) []codec.Binding {
+	for g := rd.first; g < rd.end; g++ {
+		grp := &s.groups[g]
+		if grp.Virtual {
+			continue
+		}
+		if timeAt < 0 {
+			timeAt = len(bindings)
+			bindings = append(
+				bindings,
+				codec.Binding{Field: field, DataType: telem.TimestampT},
+			)
+			rd.groups = append(rd.groups, -1)
+		}
+		grp.Stamped, grp.stamp = true, timeAt
+	}
+	return bindings
+}
+
+// boundChannel returns the channel with key, which takes the values of the input that
+// name names, or a validation error when key is zero or the channel does not exist.
+func boundChannel(
+	key channel.Key,
+	name string,
 	channels map[channel.Key]icdv0.Channel,
 ) (icdv0.Channel, error) {
-	if b.Channel == 0 {
-		return icdv0.Channel{}, validate.Errorf(
-			"field %s has no channel", fieldsOf(msg.Payload)[b.Field].name,
-		)
+	if key == 0 {
+		return icdv0.Channel{}, validate.Errorf("%s has no channel", name)
 	}
-	ch, ok := channels[b.Channel]
+	ch, ok := channels[key]
 	if !ok {
-		return icdv0.Channel{}, validate.Errorf("channel %d does not exist", b.Channel)
+		return icdv0.Channel{}, validate.Errorf("channel %d does not exist", key)
 	}
 	return ch, nil
 }

@@ -17,7 +17,7 @@ func (s *Service) Resources() *resource.TableProvider[Key, *Range] {
 		Table:  s.table,
 		Search: s.indexes.search,
 		ID:     ResourceID,
-		Key:    keyFromResourceID,
+		Key:    resource.ParseUUIDKey,
 		Name:   func(r *Range) string { return r.Name },
 	})
 }
@@ -26,5 +26,3 @@ func (s *Service) Resources() *resource.TableProvider[Key, *Range] {
 func ResourceID(key Key) resource.ID {
 	return resource.ID{Type: resource.TypeRange, Key: key.String()}
 }
-
-func keyFromResourceID(id resource.ID) (Key, error) { return resource.ParseUUIDKey(id) }

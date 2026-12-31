@@ -165,7 +165,7 @@ func unusedClocks(
 	clocks []channel.Key,
 	gone set.Set[channel.Key],
 ) []channel.Key {
-	users := store.ClockUsers(snap)
+	users := store.SnapshotClockUsers(snap)
 	kills := lo.GroupBy(snap.Kills, func(k state.Kill) channel.Key { return k.Key })
 	var ended []channel.Key
 	for _, clock := range clocks {
@@ -211,7 +211,7 @@ func clocksOf(
 	}
 	for _, key := range lo.Uniq(keys) {
 		// A published Channel holds the part range that a snapshot leaves out.
-		ch := e.State.Channel(key)
+		ch := e.LoadChannel(key)
 		if ch == nil {
 			continue
 		}
@@ -280,7 +280,7 @@ func clocksLast(e *store.Engine, d *state.Delete) ([]channel.Key, error) {
 	clocks := make(map[channel.Key]set.Set[channel.Key], len(keys))
 	for _, key := range keys {
 		clocks[key] = nil
-		ch := e.State.Channel(key)
+		ch := e.LoadChannel(key)
 		if ch == nil {
 			continue
 		}
@@ -471,10 +471,11 @@ func (c *cutter) addKeys(
 				return nil, nil, err
 			}
 			if len(ts) > n {
-				deleted = append(
-					deleted,
-					store.HistoryChange{Key: key, TimeRange: ends.TimeRange},
-				)
+				deleted = append(deleted, store.HistoryChange{
+					Key:       key,
+					TimeRange: ends.TimeRange,
+					Kind:      store.HistoryDeleted,
+				})
 			}
 		}
 	}

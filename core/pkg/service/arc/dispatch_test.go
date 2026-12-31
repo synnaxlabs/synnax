@@ -222,14 +222,7 @@ var _ = Describe("Dispatch", func() {
 			a := newAutomation(
 				arc.Base{Name: "named", Source: arc.Source{Variant: arc.GraphSource{}}},
 			)
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &a)
-			})).To(Succeed())
-			DeferCleanup(func(ctx SpecContext) {
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Delete(ctx, a.Base().Key)
-				})).To(Succeed())
-			})
+			createScoped(ctx, &a)
 			Expect(dispatch(ctx, a.Base().Key, "client-xyz", []arc.Action{
 				arc.NewSetAction(arc.SetPayload{Path: []string{"name"}, Value: ""}),
 			})).To(MatchError(validate.ErrValidation))
@@ -260,34 +253,6 @@ var _ = Describe("Dispatch", func() {
 })
 
 var _ = Describe("Collaborative text", func() {
-	toInsertActions := func(inserts []crdt.Insert) []arc.Action {
-		out := make([]arc.Action, len(inserts))
-		for i, op := range inserts {
-			out[i] = arc.NewInsertCharAction(arc.InsertCharPayload{
-				ID:     op.ID,
-				Origin: op.Origin,
-				Side:   op.Side,
-				Char:   op.Char,
-			})
-		}
-		return out
-	}
-	toDeleteActions := func(deletes []crdt.Delete) []arc.Action {
-		out := make([]arc.Action, len(deletes))
-		for i, op := range deletes {
-			out[i] = arc.NewDeleteCharAction(arc.DeleteCharPayload{ID: op.ID})
-		}
-		return out
-	}
-	fetch := func(ctx SpecContext, key arc.Key) arc.Arc {
-		GinkgoHelper()
-		var got arc.Arc
-		Expect(
-			svc.NewRetrieve().Where(arc.MatchKeys(key)).Entry(&got).Exec(ctx, db),
-		).
-			To(Succeed())
-		return got
-	}
 	// createText creates an automation with the given name and text. It returns the
 	// automation and a client that holds the stored text.
 	createText := func(ctx SpecContext, name, raw string) (arc.Arc, *crdt.Text) {
@@ -299,7 +264,7 @@ var _ = Describe("Collaborative text", func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, &a)
 		})).To(Succeed())
-		doc := textOf(fetch(ctx, a.Base().Key).Base()).Doc
+		doc := textOf(retrieveArc(ctx, a.Base().Key).Base()).Doc
 		client := crdt.New(2)
 		client.Load(doc.Inserts, doc.Deletes)
 		return a, client
@@ -324,13 +289,13 @@ var _ = Describe("Collaborative text", func() {
 					ctx,
 					a.Base().Key,
 					"dk",
-					toInsertActions(client.Insert(0, "hello")),
+					insertCharActions(client.Insert(0, "hello")),
 				),
 			).
 				To(Succeed())
 
 			Expect(
-				textOf(fetch(ctx, a.Base().Key).Base()).Materialize().Raw,
+				textOf(retrieveArc(ctx, a.Base().Key).Base()).Materialize().Raw,
 			).To(Equal("hello"))
 		},
 	)
@@ -346,13 +311,13 @@ var _ = Describe("Collaborative text", func() {
 					ctx,
 					a.Base().Key,
 					"dk",
-					toInsertActions(client.Insert(0, "X")),
+					insertCharActions(client.Insert(0, "X")),
 				),
 			).
 				To(Succeed())
 
 			Expect(
-				textOf(fetch(ctx, a.Base().Key).Base()).Materialize().Raw,
+				textOf(retrieveArc(ctx, a.Base().Key).Base()).Materialize().Raw,
 			).To(Equal("Xbase"))
 		},
 	)
@@ -381,11 +346,13 @@ var _ = Describe("Collaborative text", func() {
 					ctx,
 					a.Base().Key,
 					"dk",
-					toDeleteActions(client.Delete(6, 5)),
+					deleteCharActions(client.Delete(6, 5)),
 				),
 			).
 				To(Succeed())
-			Expect(textOf(fetch(ctx, a.Base().Key).Base()).Doc.Deletes).To(HaveLen(5))
+			Expect(
+				textOf(retrieveArc(ctx, a.Base().Key).Base()).Doc.Deletes,
+			).To(HaveLen(5))
 
 			clock.Advance(2 * time.Second)
 			Expect(
@@ -393,11 +360,13 @@ var _ = Describe("Collaborative text", func() {
 					ctx,
 					a.Base().Key,
 					"dk",
-					toInsertActions(client.Insert(0, "X")),
+					insertCharActions(client.Insert(0, "X")),
 				),
 			).
 				To(Succeed())
-			Expect(textOf(fetch(ctx, a.Base().Key).Base()).Doc.Deletes).To(HaveLen(5))
+			Expect(
+				textOf(retrieveArc(ctx, a.Base().Key).Base()).Doc.Deletes,
+			).To(HaveLen(5))
 			Expect(forgottenCount()).To(Equal(0))
 
 			clock.Advance(10 * time.Second)
@@ -406,13 +375,13 @@ var _ = Describe("Collaborative text", func() {
 					ctx,
 					a.Base().Key,
 					"dk",
-					toInsertActions(client.Insert(0, "Y")),
+					insertCharActions(client.Insert(0, "Y")),
 				),
 			).
 				To(Succeed())
 
 			Expect(forgottenCount()).To(Equal(5))
-			swept := fetch(ctx, a.Base().Key)
+			swept := retrieveArc(ctx, a.Base().Key)
 			Expect(textOf(swept.Base()).Doc.Deletes).To(BeEmpty())
 			Expect(textOf(swept.Base()).Doc.Inserts).To(HaveLen(8))
 			Expect(textOf(swept.Base()).Materialize().Raw).To(Equal("YXhello "))
@@ -427,7 +396,7 @@ var _ = Describe("Collaborative text", func() {
 				ctx,
 				a.Base().Key,
 				"dk",
-				toDeleteActions(client.Delete(6, 5)),
+				deleteCharActions(client.Delete(6, 5)),
 			)).To(Succeed())
 			clock.Advance(2 * time.Second)
 			rollback := errors.New("rolled back")
@@ -441,9 +410,11 @@ var _ = Describe("Collaborative text", func() {
 				ctx,
 				a.Base().Key,
 				"dk",
-				toInsertActions(client.Insert(0, "X")),
+				insertCharActions(client.Insert(0, "X")),
 			)).To(Succeed())
-			Expect(textOf(fetch(ctx, a.Base().Key).Base()).Doc.Deletes).To(HaveLen(5))
+			Expect(
+				textOf(retrieveArc(ctx, a.Base().Key).Base()).Doc.Deletes,
+			).To(HaveLen(5))
 		},
 	)
 
@@ -462,7 +433,7 @@ var _ = Describe("Collaborative text", func() {
 			load := func() *crdt.Text {
 				GinkgoHelper()
 				c := crdt.New(2)
-				doc := textOf(fetch(ctx, a.Base().Key).Base()).Doc
+				doc := textOf(retrieveArc(ctx, a.Base().Key).Base()).Doc
 				c.Load(doc.Inserts, doc.Deletes)
 				return c
 			}
@@ -470,7 +441,7 @@ var _ = Describe("Collaborative text", func() {
 				ctx,
 				a.Base().Key,
 				"dk",
-				toDeleteActions(load().Delete(6, 5)),
+				deleteCharActions(load().Delete(6, 5)),
 			)).To(Succeed())
 			clock.Advance(10 * time.Second)
 			rollback := errors.New("rolled back")
@@ -478,7 +449,7 @@ var _ = Describe("Collaborative text", func() {
 				if err := svc.NewWriter(tx).Apply(
 					ctx,
 					a.Base().Key,
-					toInsertActions(load().Insert(0, "Z"))...,
+					insertCharActions(load().Insert(0, "Z"))...,
 				); err != nil {
 					return err
 				}
@@ -488,9 +459,11 @@ var _ = Describe("Collaborative text", func() {
 				ctx,
 				a.Base().Key,
 				"dk",
-				toInsertActions(load().Insert(0, "X")),
+				insertCharActions(load().Insert(0, "X")),
 			)).To(Succeed())
-			Expect(textOf(fetch(ctx, a.Base().Key).Base()).Doc.Deletes).To(BeEmpty())
+			Expect(
+				textOf(retrieveArc(ctx, a.Base().Key).Base()).Doc.Deletes,
+			).To(BeEmpty())
 		},
 	)
 
@@ -502,12 +475,12 @@ var _ = Describe("Collaborative text", func() {
 				ctx,
 				a.Base().Key,
 				"dk",
-				toDeleteActions(client.Delete(6, 5)),
+				deleteCharActions(client.Delete(6, 5)),
 			)).To(Succeed())
 			clock.Advance(12 * time.Second)
 			rec := &Recorder[arc.Key, arc.Action]{}
 			DeferCleanup(svc.OnAction(rec.Record))
-			edit := toInsertActions(client.Insert(0, "Y"))
+			edit := insertCharActions(client.Insert(0, "Y"))
 			Expect(dispatch(ctx, a.Base().Key, "dk", edit)).To(Succeed())
 			seen := rec.Snapshot()
 			Expect(seen).To(HaveLen(2))
@@ -532,7 +505,7 @@ var _ = Describe("Collaborative text", func() {
 			chars := []rune(`te{"Main"}`)
 			batches := make([][]arc.Action, len(chars))
 			for i, ch := range chars {
-				batches[i] = toInsertActions(client.Insert(11+i, string(ch)))
+				batches[i] = insertCharActions(client.Insert(11+i, string(ch)))
 			}
 			var wg sync.WaitGroup
 			for _, batch := range batches {
@@ -543,7 +516,7 @@ var _ = Describe("Collaborative text", func() {
 			}
 			wg.Wait()
 
-			Expect(textOf(fetch(ctx, a.Base().Key).Base()).Materialize().Raw).
+			Expect(textOf(retrieveArc(ctx, a.Base().Key).Base()).Materialize().Raw).
 				To(Equal(`ranges.create{"Main"}`))
 		},
 	)

@@ -34,6 +34,8 @@ const (
 	// recordTerminator ends the body. Its payload is empty when the read completed and
 	// a JSON error payload when it did not.
 	recordTerminator byte = 1
+	// recordUnits holds the unit of each channel, as the JSON of a unit selection.
+	recordUnits byte = 2
 )
 
 const recordHeaderSize = 5
@@ -43,10 +45,11 @@ const timeColumn = "time"
 
 // NewFrameEncoder returns an encoder that writes a read as a sequence of records, each
 // a one-byte kind, a four-byte little-endian length, and that many bytes of payload.
-// Data records hold the requested channels and the time of each timed one, encoded by
-// the frame codec. The last record is a terminator: empty when the read completed, a
-// JSON error payload when it did not. A body that ends without a terminator was cut
-// short in transit. errs encodes the error payload.
+// The first record holds the unit of each channel, when the request asks for it. Data
+// records hold the requested channels and the time of each timed one, encoded by the
+// frame codec. The last record is a terminator: empty when the read completed, a JSON
+// error payload when it did not. A body that ends without a terminator was cut short in
+// transit. errs encodes the error payload.
 func NewFrameEncoder(errs *errors.Codec) http.Encoder {
 	return frameEncoder{errs: errs}
 }
@@ -68,6 +71,11 @@ func (e frameEncoder) EncodeStream(ctx context.Context, w io.Writer, value any) 
 	if err != nil {
 		return err
 	}
+	if res.Units != nil {
+		if err = writeUnits(w, *res.Units); err != nil {
+			return errors.Combine(err, iter.Close())
+		}
+	}
 	c := codec.NewStatic(keys, dataTypes)
 	var buf bytes.Buffer
 	write := func(fr Frame) error {
@@ -88,6 +96,14 @@ func (e frameEncoder) EncodeStream(ctx context.Context, w io.Writer, value any) 
 	return writeRecord(w, recordTerminator, payload)
 }
 
+func writeUnits(w io.Writer, units svcframer.UnitSelection) error {
+	payload, err := json.Codec.Encode(units)
+	if err != nil {
+		return err
+	}
+	return writeRecord(w, recordUnits, payload)
+}
+
 func writeRecord(w io.Writer, kind byte, payload []byte) error {
 	var header [recordHeaderSize]byte
 	header[0] = kind
@@ -103,6 +119,8 @@ func writeRecord(w io.Writer, kind byte, payload []byte) error {
 // were one range.
 type rangeIterator struct {
 	iter *svcframer.Iterator
+	// keys are the channels of iter, and stored those of them that storage holds.
+	keys, stored channel.Keys
 	// name names the channels in the errors of iter.
 	name   func(error) error
 	ranges []telem.TimeRange
@@ -125,29 +143,34 @@ func openRanges(
 	if err != nil {
 		return nil, name(err)
 	}
-	return &rangeIterator{iter: iter, name: name, ranges: ranges}, nil
+	var stored channel.Keys
+	for _, ch := range res.Channels {
+		if !ch.Virtual && keys.Contains(ch.Key()) {
+			stored = append(stored, ch.Key())
+		}
+	}
+	return &rangeIterator{
+		iter:   iter,
+		keys:   keys,
+		stored: stored,
+		name:   name,
+		ranges: ranges,
+	}, nil
 }
 
 // SeekFirst seeks to the first sample of the ranges, and reports whether they hold one.
-func (r *rangeIterator) SeekFirst() bool { return r.seek(0, 1) }
-
-// SeekLast seeks to the last sample of the ranges, and reports whether they hold one.
-func (r *rangeIterator) SeekLast() bool { return r.seek(len(r.ranges)-1, -1) }
+func (r *rangeIterator) SeekFirst() bool { return r.seek(0) }
 
 // Next reads the next span of samples, moving on to the next range that holds samples
 // when the current one runs out. It reports whether it read any.
 func (r *rangeIterator) Next(span telem.TimeSpan) bool {
 	for !r.iter.Next(span) {
-		if !r.seek(r.current+1, 1) {
+		if !r.seek(r.current + 1) {
 			return false
 		}
 	}
 	return true
 }
-
-// Prev reads the previous span of samples in the current range. It reports whether it
-// read any.
-func (r *rangeIterator) Prev(span telem.TimeSpan) bool { return r.iter.Prev(span) }
 
 // Value returns the frame of the last read.
 func (r *rangeIterator) Value() Frame { return r.iter.Value() }
@@ -155,12 +178,11 @@ func (r *rangeIterator) Value() Frame { return r.iter.Value() }
 // Close closes the iterator and returns the error that stopped its reads.
 func (r *rangeIterator) Close() error { return r.name(r.iter.Close()) }
 
-// seek seeks to the nearest sample of the first range, from the i-th on in the
-// direction of step, that holds one, and reports whether one does. A step of 1 seeks to
-// the first sample of a range, and -1 to the last. It stops at the error that stopped
-// the iterator, and leaves it for Close to return.
-func (r *rangeIterator) seek(i, step int) bool {
-	for ; i >= 0 && i < len(r.ranges); i += step {
+// seek seeks to the first sample of the first range, from the i-th on, that holds one,
+// and reports whether one does. It stops at the error that stopped the iterator, and
+// leaves it for Close to return.
+func (r *rangeIterator) seek(i int) bool {
+	for ; i < len(r.ranges); i++ {
 		if i != r.current {
 			// Setting the bounds clears the error.
 			if r.iter.Error() != nil {
@@ -169,7 +191,7 @@ func (r *rangeIterator) seek(i, step int) bool {
 			r.iter.SetBounds(r.ranges[i])
 			r.current = i
 		}
-		if step > 0 && r.iter.SeekFirst() || step < 0 && r.iter.SeekLast() {
+		if r.iter.SeekFirst() {
 			return true
 		}
 	}
@@ -191,35 +213,38 @@ func drain(iter *rangeIterator, f func(Frame) error) error {
 	return errors.Combine(err, iter.Close())
 }
 
-// drainLatest seeks iter to the end of its ranges and calls f with the frame it reads
-// back, which holds up to the chunk size of iter for each channel. It always closes
+// drainLatest calls f, in time order, with the frames of the newest n samples of each
+// channel of iter, whose chunk size is n and which holds one range. It always closes
 // iter, and it returns the read error that Close reports.
-func drainLatest(iter *rangeIterator, f func(Frame) error) error {
-	var err error
-	if iter.SeekLast() && iter.Prev(IteratorAutoSpan) {
-		err = f(iter.Value())
-	}
-	return errors.Combine(err, iter.Close())
+func drainLatest(iter *rangeIterator, n int64, f func(Frame) error) error {
+	return drainFrames(iter, iter.iter.ReadNewest(n, iter.keys, iter.stored), f)
 }
 
-// drainEarliest seeks iter to its first sample and calls f with the frame it reads,
-// which holds up to the chunk size of iter for each channel. It always closes iter, and
-// it returns the read error that Close reports.
-func drainEarliest(iter *rangeIterator, f func(Frame) error) error {
-	var err error
-	if iter.SeekFirst() && iter.Next(IteratorAutoSpan) {
-		err = f(iter.Value())
+// drainEarliest does what drainLatest does for the oldest n samples of each channel.
+func drainEarliest(iter *rangeIterator, n int64, f func(Frame) error) error {
+	return drainFrames(iter, iter.iter.ReadOldest(n, iter.keys, iter.stored), f)
+}
+
+func drainFrames(iter *rangeIterator, frames []Frame, f func(Frame) error) error {
+	for _, fr := range frames {
+		if err := f(fr); err != nil {
+			return errors.Combine(err, iter.Close())
+		}
 	}
-	return errors.Combine(err, iter.Close())
+	return iter.Close()
 }
 
 // drainer returns the drain that reads the samples res asks for.
 func drainer(res ReadResponse) func(*rangeIterator, func(Frame) error) error {
 	switch {
 	case res.Latest > 0:
-		return drainLatest
+		return func(iter *rangeIterator, f func(Frame) error) error {
+			return drainLatest(iter, int64(res.Latest), f)
+		}
 	case res.Earliest > 0:
-		return drainEarliest
+		return func(iter *rangeIterator, f func(Frame) error) error {
+			return drainEarliest(iter, int64(res.Earliest), f)
+		}
 	default:
 		return drain
 	}
@@ -298,11 +323,15 @@ func newColumns(ctx context.Context, res ReadResponse) ([]column, error) {
 }
 
 // openColumns opens an iterator for every column over the rows of its channel. A column
-// whose channel has no sample in the rows gets no iterator and is done at once. On
+// whose channel has no sample in the rows gets no iterator and is done at once. It
+// returns a validation error when the samples of a channel are in two units. On
 // failure, it closes the iterators it opened.
 func openColumns(ctx context.Context, res ReadResponse, columns []*column) error {
 	ranges, err := rowRanges(ctx, res, columns)
 	if err != nil {
+		return err
+	}
+	if err = checkUnits(ctx, res, ranges); err != nil {
 		return err
 	}
 	for _, c := range columns {
@@ -316,6 +345,32 @@ func openColumns(ctx context.Context, res ReadResponse, columns []*column) error
 			return errors.Combine(err, closeColumns(columns))
 		}
 		c.iter, c.done = iter, !iter.SeekFirst()
+	}
+	return nil
+}
+
+// checkUnits returns a validation error when the samples of a channel of res in its
+// ranges are in two units, which one column of numbers cannot tell apart.
+func checkUnits(
+	ctx context.Context,
+	res ReadResponse,
+	ranges map[channel.Key][]telem.TimeRange,
+) error {
+	for _, ch := range res.Channels {
+		units, err := res.MixedUnits(ctx, ch, ranges[ch.Key()])
+		if err != nil {
+			return res.Name(ctx, err)
+		}
+		if len(units) > 0 {
+			return errors.Wrapf(
+				validate.ErrValidation,
+				"a CSV or TDMS read cannot hold samples of channel %s in %s and in %s: "+
+					"shorten the time range or remove the channel",
+				ch.Name,
+				units[0],
+				units[1],
+			)
+		}
 	}
 	return nil
 }

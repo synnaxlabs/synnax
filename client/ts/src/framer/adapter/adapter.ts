@@ -19,14 +19,18 @@ import {
 
 import { channel } from "@/channel";
 import { NotFoundError, ValidationError } from "@/errors";
+import { ReadUnits, type UnitParams, unitsOfWrite } from "@/framer/adapter/unit";
 import { Codec } from "@/framer/codec";
 import { addTime, checkNoTime, type CrudeFrame, Frame, TIME } from "@/framer/frame";
+import type { UnitSelection } from "@/framer/types.gen";
 import type { project } from "@/project";
+import { util } from "@/util";
 
 /**
  * Looks up the channel of each lookup, in order, a repeat included. No lookups return
  * no channels. With a project, each path is read from the top of the project and of the
- * Global tier. Without one, it is read in every project.
+ * Global tier. Without one, it is read in every project. With refresh, the channels
+ * come from the Core and not from the cache.
  * @throws {NotFoundError} if a lookup finds no channel.
  * @throws {MultipleFoundError} if several projects hold a channel at a path.
  * @throws {AccessDeniedError} if lookups holds a path, and a lookup finds a channel
@@ -34,7 +38,7 @@ import type { project } from "@/project";
  */
 export type ChannelRetriever = (
   lookups: channel.Lookup[],
-  project?: project.Lookup,
+  options?: Pick<channel.LookUpOptions, "project" | "refresh">,
 ) => Promise<channel.Payload[]>;
 
 /** @returns a retriever that reads each path in project, when the caller names one. */
@@ -44,7 +48,8 @@ export const inProject = (
 ): ChannelRetriever =>
   project == null
     ? retrieveChannels
-    : async (lookups) => await retrieveChannels(lookups, project);
+    : async (lookups, options) =>
+        await retrieveChannels(lookups, { ...options, project });
 
 /** @returns payloads with each repeated key dropped, in order. */
 const distinct = (payloads: channel.Payload[]): channel.Payload[] => [
@@ -65,35 +70,66 @@ export const scopeAlignments = (series: Series[]): void => {
 export class ReadAdapter {
   private adapter: Map<channel.Key, string> | null;
   private readonly retrieveChannels: ChannelRetriever;
+  private readonly readUnits: ReadUnits;
   keys: Set<channel.Key>;
   codec: Codec;
   private fetched: channel.Payload[] = [];
 
-  private constructor(retrieveChannels: ChannelRetriever) {
+  private constructor(retrieveChannels: ChannelRetriever, readUnits: ReadUnits) {
     this.retrieveChannels = retrieveChannels;
+    this.readUnits = readUnits;
     this.adapter = null;
     this.keys = new Set();
     this.codec = new Codec();
   }
 
+  /**
+   * @param unit - The unit to get the samples in. A channel that it does not name comes
+   * in its own unit.
+   * @throws {NotFoundError} if a channel, or a channel that unit names, does not exist.
+   * @throws {ValidationError} if unit names a channel that is not among channels, if it
+   * names "stored" for one channel, or if a unit is empty.
+   */
   static async open(
     retrieveChannels: ChannelRetriever,
     channels: channel.Params,
+    unit?: UnitParams,
   ): Promise<ReadAdapter> {
-    const adapter = new ReadAdapter(retrieveChannels);
-    await adapter.update(channels);
+    const lookups = channel.lookups(channels);
+    checkNoTime(lookups);
+    const fetched = await retrieveChannels(lookups);
+    const adapter = new ReadAdapter(
+      retrieveChannels,
+      await ReadUnits.open(unit, lookups, fetched, retrieveChannels),
+    );
+    adapter.set(lookups, fetched);
     adapter.advance();
     return adapter;
   }
 
   /**
-   * Resolves the channels into the keys of the next request.
-   * @returns true when the keys changed.
+   * Resolves the channels into the keys and the units of the next request. A channel
+   * that the adapter had keeps its unit.
+   * @param renewed - The channels that take the unit that the Core has for them now.
+   * @returns true when the keys changed, or when a channel took its unit again.
    */
-  async update(channels: channel.Params): Promise<boolean> {
+  async update(
+    channels: channel.Params,
+    renewed: channel.Key[] = [],
+  ): Promise<boolean> {
     const lookups = channel.lookups(channels);
     checkNoTime(lookups);
-    const fetched = await this.retrieveChannels(lookups);
+    if (renewed.length > 0) await this.retrieveChannels(renewed, { refresh: true });
+    const changed = this.set(lookups, await this.retrieveChannels(lookups), renewed);
+    return changed || renewed.length > 0;
+  }
+
+  private set(
+    lookups: channel.Lookup[],
+    fetched: channel.Payload[],
+    renewed: channel.Key[] = [],
+  ): boolean {
+    this.readUnits.update(fetched, renewed);
     const newKeys = new Set(fetched.map((c) => c.key));
     // A frame holds keys or text, never both, so the first lookup picks for every
     // column.
@@ -113,6 +149,22 @@ export class ReadAdapter {
   }
 
   /**
+   * @returns the units for the next request: those of the channels that no request
+   * named yet, or undefined for none. The Core keeps the unit of any other channel.
+   */
+  takeUnits(): UnitSelection | undefined {
+    return this.readUnits.take();
+  }
+
+  /**
+   * Asks the Core for each unit of the samples in frm that the adapter does not know.
+   * Call it before {@link adapt}.
+   */
+  async learnUnits(frm: Frame): Promise<void> {
+    await this.readUnits.learn(frm);
+  }
+
+  /**
    * Advances the codec to the keys, as the Core does for every request that names
    * channels. Call it once before each such request, or frames after it decode as
    * empty.
@@ -128,12 +180,13 @@ export class ReadAdapter {
   }
 
   /**
-   * Keeps the series of the requested channels, and adds the time series of each of
-   * their clocks. The first lookup picks how every column is keyed. A key keys
-   * every column by key. A path keys each column by the text that names it, and a key
-   * lookup by its channel's path.
+   * Keeps the series of the requested channels, gives each its unit, and adds the time
+   * series of each of their clocks. The first lookup picks how every column is keyed. A
+   * key keys every column by key. A path keys each column by the text that names it,
+   * and a key lookup by its channel's path.
    */
   adapt(frm: Frame): Frame {
+    this.readUnits.label(frm);
     const out = this.keep(frm);
     frm.forEach((k, s) => {
       if (s.clock === k) addTime(out, s);
@@ -286,6 +339,22 @@ export class WriteAdapter {
     return keys;
   }
 
+  /**
+   * @returns the unit of each key of the writer that params names. One unit for every
+   * channel leaves out the channels that hold no numbers.
+   * @throws {NotFoundError} if params names a channel that does not exist.
+   * @throws {ValidationError} if params names a channel that is not in the writer, or
+   * if a unit is empty.
+   */
+  async adaptUnits(params: UnitParams): Promise<Record<channel.Key, string>> {
+    return await unitsOfWrite(
+      params,
+      [...this.byLookup.keys()],
+      [...this.byKey.values()],
+      this.retrieveChannels,
+    );
+  }
+
   async update(channels: channel.Params): Promise<boolean> {
     const lookups = channel.lookups(channels);
     checkNoTime(lookups);
@@ -419,7 +488,7 @@ export class WriteAdapter {
     ch: channel.Key | channel.Name | channel.Payload,
   ): Promise<channel.Payload> {
     // The channel set is fixed between updates, so cached payloads cannot go stale.
-    const lookup = typeof ch === "object" ? ch.key : ch;
+    const lookup = typeof ch === "object" ? util.keyOf("channel", ch) : ch;
     const cached =
       typeof lookup === "number" ? this.byKey.get(lookup) : this.byLookup.get(lookup);
     if (cached != null) return cached;

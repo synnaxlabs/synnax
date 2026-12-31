@@ -27,11 +27,11 @@ func (rc *ReadConfig) Patch(c patch.Cursor) error {
 		return patch.Value(&rc.ReadConfig.PersistConfig.DataSavingDisabled, c.Next())
 	case "sample_rate":
 		return patch.Defaulted(&rc.ReadConfig.SampleRate, c.Next(), func(def *ReadConfig) {
-			rc.ReadConfig.SampleRate = def.ReadConfig.SampleRate
+			rc.ReadConfig.SampleRate = max(def.ReadConfig.SampleRate, rc.ReadConfig.StreamRate)
 		})
 	case "stream_rate":
 		return patch.Defaulted(&rc.ReadConfig.StreamRate, c.Next(), func(def *ReadConfig) {
-			rc.ReadConfig.StreamRate = def.ReadConfig.StreamRate
+			rc.ReadConfig.StreamRate = min(def.ReadConfig.StreamRate, rc.ReadConfig.SampleRate)
 		})
 	case "channels":
 		return patch.List(&rc.Channels, c.Next())
@@ -206,6 +206,16 @@ func (erc *EntryReadChannel) Patch(c patch.Cursor) error {
 		return patch.Value(&erc.Calibrated, c.Next())
 	case "scale":
 		return patch.OptionalValue(&erc.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || erc.Raw == nil {
+			return patch.OptionalValue(&erc.Raw, c)
+		}
+		next := *erc.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		erc.Raw = &next
+		return nil
 	default:
 		return c.UnknownField()
 	}
@@ -236,6 +246,12 @@ func (erc *EntryReadChannel) HashContent(h *content.Hash) {
 	} else {
 		h.Bool(true)
 		h.Bytes((*erc.Scale)[:])
+	}
+	if erc.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		erc.Raw.HashContent(h)
 	}
 }
 

@@ -118,6 +118,12 @@ inline ReadConfig ReadConfig::parse(x::json::Parser parser) {
             "ljm_scan_backlog_warn_on_count",
             "must be greater than or equal to 1"
         );
+    if (!parser.has("stream_rate") && !parser.field_has_err("stream_rate") &&
+        !parser.field_has_err("sample_rate") && result.stream_rate > result.sample_rate)
+        result.stream_rate = result.sample_rate;
+    if (!parser.has("sample_rate") && !parser.field_has_err("stream_rate") &&
+        !parser.field_has_err("sample_rate") && result.stream_rate > result.sample_rate)
+        result.sample_rate = result.stream_rate;
     if (!parser.field_has_err("sample_rate") && !parser.field_has_err("stream_rate") &&
         !parser.field_has_err("channels"))
         x::json::check_samples_per_read(
@@ -223,6 +229,7 @@ inline AnalogReadChannel AnalogReadChannel::parse(x::json::Parser parser) {
     result.range = parser.field<double>("range", 10);
     result.neg_chan = parser.field<std::optional<std::uint16_t>>("neg_chan");
     result.scale = parser.field<std::optional<::synnax::scale::Key>>("scale");
+    result.raw = parser.field<std::optional<::synnax::scale::RawReadings>>("raw");
     result.type = parser.field<std::string>("type");
     if (!parser.field_has_err("range") && result.range <= 0)
         parser.field_err("range", "must be greater than 0");
@@ -242,6 +249,7 @@ inline x::json::json AnalogReadChannel::to_json() const {
     j["range"] = this->range;
     if (this->neg_chan.has_value()) j["neg_chan"] = *this->neg_chan;
     if (this->scale.has_value()) j["scale"] = this->scale->to_json();
+    if (this->raw.has_value()) j["raw"] = this->raw->to_json();
     j["type"] = this->type;
     return j;
 }
@@ -274,6 +282,7 @@ inline ThermocoupleReadChannel ThermocoupleReadChannel::parse(x::json::Parser pa
     result.cjc_offset = parser.field<double>("cjc_offset", 0);
     result.units = parser.field<std::string>("units", "K");
     result.scale = parser.field<std::optional<::synnax::scale::Key>>("scale");
+    result.raw = parser.field<std::optional<::synnax::scale::RawReadings>>("raw");
     result.type = parser.field<std::string>("type");
     if (result.neg_chan.has_value() && !parser.field_has_err("neg_chan") &&
         *result.neg_chan > 127)
@@ -293,6 +302,7 @@ inline x::json::json ThermocoupleReadChannel::to_json() const {
     j["cjc_offset"] = this->cjc_offset;
     j["units"] = this->units;
     if (this->scale.has_value()) j["scale"] = this->scale->to_json();
+    if (this->raw.has_value()) j["raw"] = this->raw->to_json();
     j["type"] = this->type;
     return j;
 }

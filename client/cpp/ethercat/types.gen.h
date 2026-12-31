@@ -43,7 +43,7 @@ struct BaseReadChannel {
     std::string name = "";
     /// @brief disabled is true when the channel is excluded from acquisition.
     bool disabled = false;
-    /// @brief channel is the Synnax channel that raw samples are written to.
+    /// @brief channel is the Synnax channel that samples are written to.
     ::synnax::channel::Key channel = ::synnax::channel::Key(0);
     /// @brief device is the key of the slave the channel reads from, if any.
     std::optional<::synnax::ethercat::slave::Key> device;
@@ -117,6 +117,8 @@ struct EntryReadChannel : public BaseReadChannel {
     /// @brief scale is the key of the scale that turns the reading into the value of
     /// the channel, if any.
     std::optional<::synnax::scale::Key> scale;
+    /// @brief raw says where the task saves the readings, if it does.
+    std::optional<::synnax::scale::RawReadings> raw;
 
     static EntryReadChannel parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

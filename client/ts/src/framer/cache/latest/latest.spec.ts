@@ -27,7 +27,6 @@ import { framer } from "@/framer";
 import { block } from "@/framer/cache/block";
 import { join } from "@/framer/cache/join";
 import { latest as cacheLatest } from "@/framer/cache/latest";
-import { reader as cacheReader } from "@/framer/cache/reader";
 import { store as cacheStore } from "@/framer/cache/store";
 import { streamer as cacheStreamer } from "@/framer/cache/streamer";
 import { AccessDeniedError, UnsupportedError } from "@/index";
@@ -423,10 +422,9 @@ describe("Latest", () => {
         },
       });
       const latest = h.open({ count: 1000 });
-      const { message: description } = FAILED;
       await expect
         .poll(() => latest.value().status.description, POLL)
-        .toBe(description);
+        .toBe("Stream closed unexpectedly");
       h.core.advance(TENTH);
       await holds(latest, 10);
       expect(latest.value().status).toMatchObject({
@@ -602,7 +600,7 @@ describe("Latest", () => {
       const { key } = h.core.data[0];
       const end = h.core
         .now()
-        .sub(cacheReader.COMMIT_MARGIN)
+        .sub(h.store.commitMargin(key))
         .add(TimeSpan.milliseconds(1));
       h.open({ window: staticWindow(START.range(end)) });
       await streams(h.core, key);

@@ -632,6 +632,8 @@ struct ReadBinding {
     /// @brief scale is the key of the scale that turns the reading into the value of
     /// the channel, if any.
     std::optional<::synnax::scale::Key> scale;
+    /// @brief raw says where the task saves the readings, if it does.
+    std::optional<::synnax::scale::RawReadings> raw;
 
     static ReadBinding parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -991,6 +993,10 @@ struct ReadMessage {
     /// @brief bindings are the fields the task reads. A field with no binding is not
     /// read.
     std::vector<ReadBinding> bindings = {};
+    /// @brief disabled_bindings are the fields that a person switched off. The task
+    /// does not read them. Each keeps its channel and its other settings for when it is
+    /// switched on.
+    std::vector<ReadBinding> disabled_bindings = {};
 
     static ReadMessage parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -1046,8 +1052,8 @@ struct HTTPRequest {
     /// request.
     std::vector<HTTPParameter> parameters = {};
     /// @brief idempotent is true when the server takes a request sent twice as one, so
-    /// a task may send it again after the server may have acted on it. A GET, HEAD,
-    /// PUT, or DELETE request is idempotent whatever this value is.
+    /// a task may send it again after the server may have acted on it. A request of any
+    /// method but POST and PATCH is idempotent whatever this value is.
     bool idempotent = false;
 
     static HTTPRequest parse(x::json::Parser parser);
@@ -1545,6 +1551,9 @@ struct WriteMessage {
     /// @brief bindings are the fields that command channels or fixed values fill. Each
     /// other field sends its default.
     std::vector<WriteBinding> bindings = {};
+    /// @brief disabled_bindings are the fields that a person switched off. Each sends
+    /// its default, and keeps its channel or fixed value for when it is switched on.
+    std::vector<WriteBinding> disabled_bindings = {};
 
     static WriteMessage parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

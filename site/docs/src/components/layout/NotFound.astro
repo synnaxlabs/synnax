@@ -39,7 +39,7 @@ const similar = suggest(route, [...names.keys()]);
         </Flex.Box>
         {similar.length > 0 && (
             <div class="not-found__similar">
-                <Text.Text level="small" color={8}>
+                <Text.Text level="small" color="var(--site-muted-color)">
                     Similar pages
                 </Text.Text>
                 {similar.map((route) => (
@@ -136,7 +136,7 @@ const similar = suggest(route, [...names.keys()]);
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
-        color: var(--pluto-gray-l8);
+        color: var(--site-muted-color);
     }
 
     .not-found__arrow {

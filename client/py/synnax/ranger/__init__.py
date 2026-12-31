@@ -24,6 +24,7 @@ from synnax.ranger.client import Client, Range
 from synnax.ranger.retrieve import Retriever
 from synnax.ranger.types_gen import (
     AttachWarning,
+    CommitMissingAttachWarning,
     Configuration,
     Cursor,
     Key,
@@ -43,6 +44,7 @@ __all__ = [
     "Action",
     "AttachWarning",
     "Client",
+    "CommitMissingAttachWarning",
     "Configuration",
     "CreatePayload",
     "Cursor",

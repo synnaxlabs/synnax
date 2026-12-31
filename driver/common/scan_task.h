@@ -32,6 +32,7 @@
 #include "x/cpp/thread/thread.h"
 
 #include "driver/common/status.h"
+#include "driver/common/sync.h"
 #include "driver/errors/errors.h"
 #include "driver/pipeline/base.h"
 #include "driver/pipeline/control.h"
@@ -50,12 +51,6 @@ struct ScanTaskConfig : ::synnax::task::ScanConfig {
     explicit ScanTaskConfig(x::json::Parser &cfg):
         ::synnax::task::ScanConfig(::synnax::task::ScanConfig::parse(cfg)) {}
 };
-
-/// @brief returned by a scanner whose scan failed in part. The scan task reports the
-/// error as a warning.
-inline const x::errors::Error PARTIAL_SCAN_ERROR = driver::errors::BASE_ERROR.sub(
-    "partial_scan"
-);
 
 /// @brief reads the key of the server that a status is about.
 struct ServerKey {
@@ -367,7 +362,8 @@ class ScanTask final : public task::Task, public pipeline::Base {
                 const auto &series = frame.series->at(i);
 
                 if (const auto sig = this->scanner_signals.find(ch_key);
-                    sig != this->scanner_signals.end())
+                    sig != this->scanner_signals.end() &&
+                    task::holds_type_of(sig->second, series))
                     this->scanner->on_signal(sig->second, series);
             }
         } while (true);

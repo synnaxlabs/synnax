@@ -39,7 +39,7 @@ const { name, count, note, share } = Astro.props;
             {name}
         </Text.Text>
         {note != null && (
-            <Text.Text level="small" color={8}>
+            <Text.Text level="small" color="var(--site-muted-color)">
                 {note}
             </Text.Text>
         )}

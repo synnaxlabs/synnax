@@ -17,34 +17,28 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// progressionVersion is the format version of a sealed clock segment that holds its
-// stamps as progressions. Its pointers keep the offsets of raw stamps, so they end past
-// its length, and no rewrite takes it.
-const progressionVersion uint16 = 2
-
-// candidacy is what a rewrite of a segment does. The zero value is no candidate.
-type candidacy struct {
-	// encodable is true for a raw clock segment without a Kept mark that has 2 blocks
-	// or more live, which the rewrite tries to encode as progressions.
-	encodable bool
-	// reclaimable is true when a rewrite of the live bytes, padded to whole blocks,
-	// frees more than the threshold of the length of the segment.
-	reclaimable bool
-}
+const (
+	// progressionVersion is the format version of a sealed clock segment that holds its
+	// stamps as progressions. Its pointers keep the offsets of raw stamps, so they end
+	// past its length, and no rewrite takes it.
+	progressionVersion uint16 = 2
+	// packedVersion is the format version of a sealed segment that holds its samples in
+	// packed blocks. Its pointers keep the offsets of the raw samples, as those of
+	// version 2 do.
+	packedVersion uint16 = 5
+)
 
 // testCandidate adds s to the candidates of a rewrite when its durable view is sealed,
-// no part holds its record, it has the version of new segments of its data type, the
-// entry of its Replace fits in the entry limit, and it has a candidacy. It takes s out
-// of them when not. It reads only durable records and the parts of the last head, so
-// replay and the owner name the same candidates.
+// no part holds its record, it has the version of new segments of its data type or
+// packed blocks, the entry of its Replace fits in the entry limit, and it has a
+// candidacy. It takes s out of them when not. It reads only durable records and the
+// parts of the last head, so replay and the owner name the same candidates.
 func (c *core) testCandidate(s *segEntry) {
-	delete(c.candidates, s.vis.ID)
-	if !s.dur.sealed {
-		return
+	cand := candidacy{}
+	if s.dur.sealed {
+		cand = c.candidacyOf(s, s.dur.pointers, s.dur.length)
 	}
-	if cand := c.candidacyOf(s, s.dur.pointers, s.dur.length); cand != (candidacy{}) {
-		c.candidates[s.vis.ID] = cand
-	}
+	c.candidates.put(s.vis.ID, cand)
 }
 
 // candidacyOf returns the candidacy of s once it is sealed at length with pointers.
@@ -52,12 +46,23 @@ func (c *core) candidacyOf(s *segEntry, pointers Pointers, length uint32) candid
 	if s.vis.Part != 0 || !c.rewrites(&s.vis, pointers.Len()) {
 		return candidacy{}
 	}
-	n := int64(pointers.Size())
-	return candidacy{
-		encodable: c.block > 0 && s.key == s.vis.Clock && !s.vis.Kept &&
-			n >= 2*c.block,
-		reclaimable: c.reclaims(n, int64(length)),
+	cand := candidacy{
+		live:     int64(pointers.Size()),
+		pointers: pointers.Len(),
 	}
+	cand.encodable = !s.vis.Kept && c.encodable(s.key, &s.vis, cand.live)
+	cand.reclaimable = c.reclaims(&s.vis, cand.live, pointers.End(), int64(length))
+	if !cand.encodable && !cand.reclaimable {
+		return candidacy{}
+	}
+	return cand
+}
+
+// encodable reports whether a rewrite can encode seg, a segment of key with live bytes
+// of raw samples: a clock, or a segment of a type that packed blocks take.
+func (c *core) encodable(key uint32, seg *Segment, live int64) bool {
+	return c.block > 0 && !encoded(seg.Version) && live >= 2*c.block &&
+		(key == seg.Clock || c.packable != nil && c.packable(seg.DataType))
 }
 
 // oldCandidacy returns the candidacy of seg, a segment of key, as a version 0 segment
@@ -70,8 +75,7 @@ func (c *core) oldCandidacy(key uint32, seg *Segment) candidacy {
 		return candidacy{}
 	}
 	return candidacy{
-		encodable: c.block > 0 && key == seg.Clock &&
-			int64(seg.Pointers.Size()) >= 2*c.block,
+		encodable:   c.encodable(key, seg, int64(seg.Pointers.Size())),
 		reclaimable: true,
 	}
 }
@@ -91,23 +95,47 @@ func (s *State) OldCandidate(key uint32, seg Segment) (Candidate, bool) {
 // rewrites reports whether a rewrite takes seg once it holds pointers pointers.
 func (c *core) rewrites(seg *Segment, pointers int) bool {
 	return c.threshold > 0 && pointers <= c.pointers &&
-		seg.Version == c.version(seg.DataType)
+		(seg.Version == c.version(seg.DataType) || seg.Version == packedVersion)
 }
 
-// reclaims reports whether a rewrite of live bytes frees enough of a segment of length.
-func (c *core) reclaims(live, length int64) bool {
-	return float64(length-c.padded(live)) > float64(c.threshold)*float64(length)
+// reclaims reports whether a rewrite of the live bytes of seg, whose last one ends at
+// offset end, frees enough of its length. The space that each sample of a packed
+// segment takes is not known. So its rewrite frees enough when the dead share of the
+// bytes before end is over the threshold, or when the live bytes would free enough even
+// where packing saves nothing.
+func (c *core) reclaims(seg *Segment, live, end, length int64) bool {
+	enough := func(freed, of int64) bool {
+		return float64(freed) > float64(c.threshold)*float64(of)
+	}
+	if seg.Version == packedVersion {
+		return enough(end-live, end) || enough(length-c.maxPacked(live), length)
+	}
+	return enough(length-c.padded(live), length)
 }
 
-// RewrittenLength returns the stream length of the file of seg once live stream bytes
-// of it are left: the length of its copy when a rewrite then takes it, and its own
-// length otherwise. It reads seg as sealed, with its record in no part.
-func (s *State) RewrittenLength(seg *Segment, live int64) int64 {
+// RewrittenLength returns the stream length of the file of seg once live bytes of its
+// samples are left, the last of which ends at offset end: the length of its copy when a
+// rewrite then takes it, and its own length otherwise. It reads seg as sealed, with its
+// record in no part. For a packed segment, the length of the copy is an estimate: the
+// same share of the length as the live bytes are of those up to the last sample that
+// seg has now, and at most what live takes where packing saves nothing.
+func (s *State) RewrittenLength(seg *Segment, live, end int64) int64 {
 	length := int64(seg.Length)
-	if s.core.rewrites(seg, seg.Pointers.Len()) && s.core.reclaims(live, length) {
+	switch {
+	case !s.core.rewrites(seg, seg.Pointers.Len()) ||
+		!s.core.reclaims(seg, live, end, length):
+		return length
+	case seg.Version == packedVersion:
+		return min(
+			length,
+			s.core.maxPacked(live),
+			s.core.padded(int64(
+				float64(length)*float64(live)/float64(seg.Pointers.End()),
+			)),
+		)
+	default:
 		return s.core.padded(live)
 	}
-	return length
 }
 
 // shrinks reports whether a Seal of s, an open segment, at its committed length frees
@@ -132,9 +160,9 @@ func (c *core) keep(r *log.Kept) error {
 	switch {
 	case s == nil || !s.dur.sealed:
 		return refuse("kept of segment %d, which is not sealed", r.Segment)
-	case s.key != s.vis.Clock || s.vis.Version == progressionVersion || s.vis.Kept:
+	case encoded(s.vis.Version) || s.vis.Kept:
 		return refuse(
-			"kept of segment %d, which is no raw clock segment without a Kept mark",
+			"kept of segment %d, which is no raw segment without a Kept mark",
 			r.Segment,
 		)
 	case s.vis.Part != 0:
@@ -148,11 +176,16 @@ func (c *core) keep(r *log.Kept) error {
 	return nil
 }
 
+// encoded reports whether a segment of version holds its samples encoded. Its pointers
+// keep the offsets of the raw samples.
+func encoded(version uint16) bool {
+	return version == progressionVersion || version == packedVersion
+}
+
 // offsetLimit returns the offset at or before which each pointer of a segment of
-// version ends. Only the offset type bounds the pointers of version 2, which keep the
-// offsets of raw stamps.
+// version ends. Only the offset type bounds the pointers of an encoded segment.
 func offsetLimit(version uint16, length uint32) uint32 {
-	if version == progressionVersion {
+	if encoded(version) {
 		return math.MaxUint32
 	}
 	return length
@@ -179,6 +212,7 @@ func (c *core) replace(r *log.Replace) error {
 	old.dur.pointers, old.dur.span = Pointers{}, noSpan()
 	ch := c.channels[s.key]
 	// A part may hold the record of the old segment.
+	ch.tag(old, 0)
 	ch.kill(Kill{Key: s.key, Segment: r.Old, Generation: c.generation})
 	// Published Channels share the views of the key, so the swap goes in new arrays.
 	ch.split()
@@ -297,10 +331,11 @@ func (c *core) sealCopy(s *segEntry, r *log.Replace, sealed Pointers) {
 }
 
 // checkReplace returns an error that wraps ErrRefused when r breaks a rule: its old
-// segment is sealed, its new segment is a new one of the same key, clock, type, and
-// version, and its pointers copy those of the old segment. A new segment of version 2
-// may replace a raw clock segment with no Kept mark, and one of any version may replace
-// a version 0 segment.
+// segment is sealed, its new segment is a new one of the same key, clock, type, unit,
+// and version, and its pointers copy those of the old segment. A new segment of version
+// 2 may replace a raw clock segment with no Kept mark, one of version 5 a raw or packed
+// segment of a fixed-density type with no Kept mark, and one of any version a version 0
+// segment.
 func (c *core) checkReplace(r *log.Replace) error {
 	old, s := c.segments[r.Old], c.segments[r.New]
 	switch {
@@ -313,21 +348,28 @@ func (c *core) checkReplace(r *log.Replace) error {
 			r.New,
 		)
 	case s.key != old.key || s.vis.Clock != old.vis.Clock ||
-		s.vis.DataType != old.vis.DataType ||
-		(s.vis.Version != old.vis.Version && s.vis.Version != progressionVersion &&
+		s.vis.DataType != old.vis.DataType || s.vis.Unit != old.vis.Unit ||
+		(s.vis.Version != old.vis.Version && !encoded(s.vis.Version) &&
 			old.vis.Version != 0):
 		return refuse(
-			"replace of segment %d by %d, which differs in key, clock, type, or "+
-				"version",
+			"replace of segment %d by %d, which differs in key, clock, type, unit, "+
+				"or version",
 			r.Old,
 			r.New,
 		)
 	case s.vis.Version == progressionVersion &&
-		(old.key != old.vis.Clock || old.vis.Version == progressionVersion ||
-			old.vis.Kept):
+		(old.key != old.vis.Clock || encoded(old.vis.Version) || old.vis.Kept):
 		return refuse(
 			"replace of segment %d by the progressions of %d, which need a raw "+
 				"clock segment without a Kept mark",
+			r.Old,
+			r.New,
+		)
+	case s.vis.Version == packedVersion &&
+		(old.vis.Version == progressionVersion || old.vis.Kept || old.vis.variable()):
+		return refuse(
+			"replace of segment %d by the packed blocks of %d, which need a raw or "+
+				"packed segment of a fixed-density type without a Kept mark",
 			r.Old,
 			r.New,
 		)

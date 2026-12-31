@@ -35,16 +35,16 @@ class Breakpoint(BaseModel):
     """Is one point of a table curve.
 
     Attributes:
-        pre_scaled: Is the reading at the breakpoint.
-        scaled: Is the value at the breakpoint.
+        raw: Is the raw reading at the breakpoint.
+        scaled: Is the scaled value at the breakpoint.
     """
 
-    pre_scaled: float = Field(allow_inf_nan=False)
+    raw: float = Field(allow_inf_nan=False)
     scaled: float = Field(allow_inf_nan=False)
 
 
 class LinearCurve(BaseModel):
-    """Turns a reading into a value with a slope and an offset."""
+    """Turns a raw reading into a scaled value with a slope and an offset."""
 
     type: Literal["linear"] = "linear"
     slope: float = Field(default=1, allow_inf_nan=False)
@@ -55,7 +55,7 @@ class MapCurve(BaseModel):
     """Is the straight line through two points. The line goes on past both points."""
 
     type: Literal["map"] = "map"
-    pre_scaled: spatial.ClosedBounds = Field(
+    raw: spatial.ClosedBounds = Field(
         default_factory=lambda: spatial.ClosedBounds(lower=0, upper=1)
     )
     scaled: spatial.Endpoints = Field(
@@ -70,12 +70,12 @@ class TableCurve(BaseModel):
 
     type: Literal["table"] = "table"
     breakpoints: Annotated[
-        list[Breakpoint], AfterValidator(validate.increasing("pre_scaled"))
+        list[Breakpoint], AfterValidator(validate.increasing("raw"))
     ] = Field(min_length=2)
 
 
 class PolynomialCurve(BaseModel):
-    """Turns a reading into a value with a polynomial."""
+    """Turns a raw reading into a scaled value with a polynomial."""
 
     type: Literal["polynomial"] = "polynomial"
     coeffs: list[Annotated[Coefficient, Field(allow_inf_nan=False)]] = Field(
@@ -83,7 +83,7 @@ class PolynomialCurve(BaseModel):
     )
 
 
-# Turns the reading of an input into a value, such as volts into psi.
+# Turns a raw reading into a scaled value, such as volts into psi.
 Curve = Annotated[
     LinearCurve | MapCurve | TableCurve | PolynomialCurve,
     Field(discriminator="type"),

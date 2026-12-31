@@ -14,9 +14,10 @@
 #include <stdexcept>
 #include <vector>
 
+#include "wasmtime/wat.hh"
+
 #include "arc/cpp/program/program.h"
 #include "arc/cpp/runtime/wasm/module.h"
-#include "wasmtime/wat.hh"
 
 namespace arc::runtime::testutil {
 /// @brief returns the bytes of a WASM module that exports only its memory and loop

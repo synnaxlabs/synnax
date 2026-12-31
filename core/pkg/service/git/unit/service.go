@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 // Package unit says how far each project, and the Global tier, is behind the Git branch
-// that the Core follows.
+// that the Core follows, and records at which commit each one is after a push.
 package unit
 
 import (
@@ -24,6 +24,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/commit"
 	"github.com/synnaxlabs/synnax/pkg/service/git"
 	"github.com/synnaxlabs/synnax/pkg/service/git/remote"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/observe"
@@ -58,10 +60,18 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Remote *remote.Service
-	// Commit holds the commit that each unit last applied.
+	// Commit holds the commit that each unit last applied or pushed.
 	//
 	// [REQUIRED]
 	Commit *commit.Service
+	// Project names the projects, which a push finds in the repository by name.
+	//
+	// [REQUIRED]
+	Project *project.Service
+	// User names the author of a push.
+	//
+	// [REQUIRED]
+	User *user.Service
 	// Instrumentation is used for logging, tracing, and metrics.
 	//
 	// [OPTIONAL] - Defaults to noop instrumentation.
@@ -76,6 +86,8 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Git = override.Nil(c.Git, other.Git)
 	c.Remote = override.Nil(c.Remote, other.Remote)
 	c.Commit = override.Nil(c.Commit, other.Commit)
+	c.Project = override.Nil(c.Project, other.Project)
+	c.User = override.Nil(c.User, other.User)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	return c
 }
@@ -87,6 +99,8 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("git", c.Git)
 	v.NotNil("remote", c.Remote)
 	v.NotNil("commit", c.Commit)
+	v.NotNil("project", c.Project)
+	v.NotNil("user", c.User)
 	return v.Error()
 }
 
@@ -224,14 +238,7 @@ func (s *Service) compare(ctx context.Context) ([]Unit, error) {
 	}
 	folders := make([]git.Folder, len(commits))
 	for i, c := range commits {
-		folders[i] = git.Folder{
-			Commit: c.Hash,
-			Path:   path.Join(followed.Folder, c.Path),
-			Ignore: isNoRecord,
-		}
-		if c.Project == nil {
-			folders[i].Ignore = isNotGlobal
-		}
+		folders[i] = folderOf(c.Project == nil, c.Hash, followed.Folder, c.Path)
 	}
 	// The walk reads objects by hash, and those never change, so it holds no snapshot.
 	distances, err := s.cfg.Git.NewReader(s.cfg.DB).Behind(ctx, head, folders...)
@@ -243,6 +250,16 @@ func (s *Service) compare(ctx context.Context) ([]Unit, error) {
 		units[i] = Unit{Project: c.Project, State: stateOf(distances[i])}
 	}
 	return units, nil
+}
+
+// folderOf returns the folder of a unit at the commit hash. root is the folder of the
+// configuration in the repository, and at the folder of the unit in root.
+func folderOf(isGlobal bool, hash git.Hash, root, at string) git.Folder {
+	f := git.Folder{Commit: hash, Path: path.Join(root, at), Ignore: isNoRecord}
+	if isGlobal {
+		f.Ignore = isNotGlobal
+	}
+	return f
 }
 
 // isNoRecord reports whether an apply passes over an entry in the folder of a unit: a

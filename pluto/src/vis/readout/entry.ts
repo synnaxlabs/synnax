@@ -31,6 +31,8 @@ export interface UseEntryReturn {
   /** Set when the sample shows as a number, as no entry names it. */
   unnamed: boolean;
   stale: boolean;
+  /** Whether a sample has arrived. */
+  received: boolean;
 }
 
 /** @returns the entry that names the latest sample of a channel. */
@@ -42,7 +44,7 @@ export const useEntry = ({
   stalenessTimeout,
 }: UseEntryProps): UseEntryReturn => {
   const { states, loading: statesLoading } = Options.use(enumeration);
-  const { key, unmatched, stale } = StateIndicator.use({
+  const { key, unmatched, stale, received } = StateIndicator.use({
     aetherKey,
     source: telem.streamChannelValue({ channel }),
     options: states,
@@ -56,5 +58,6 @@ export const useEntry = ({
     // An enumeration with no entries names nothing, so each sample shows as a number.
     unnamed: ready && (unmatched || states.length === 0),
     stale,
+    received,
   };
 };

@@ -141,6 +141,8 @@ jobs:
       client_ts: ${{ steps.filter.outputs.client_ts }}
       console: ${{ steps.filter.outputs.console }}
       console_build: ${{ steps.filter.outputs.console_build }}
+      console_fips: ${{ steps.filter.outputs.console_fips }}
+      console_installer: ${{ steps.filter.outputs.console_installer }}
       core: ${{ steps.filter.outputs.core }}
       core_build: ${{ steps.filter.outputs.core_build }}
       core_image: ${{ steps.filter.outputs.core_image }}
@@ -155,7 +157,6 @@ jobs:
       eslint_config: ${{ steps.filter.outputs.eslint_config }}
       exports_go: ${{ steps.filter.outputs.exports_go }}
       exports_py: ${{ steps.filter.outputs.exports_py }}
-      foundation: ${{ steps.filter.outputs.foundation }}
       freighter_cpp: ${{ steps.filter.outputs.freighter_cpp }}
       freighter_go: ${{ steps.filter.outputs.freighter_go }}
       freighter_image: ${{ steps.filter.outputs.freighter_image }}
@@ -202,7 +203,7 @@ jobs:
       x_go: ${{ steps.filter.outputs.x_go }}
       x_py: ${{ steps.filter.outputs.x_py }}
       x_ts: ${{ steps.filter.outputs.x_ts }}
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -660,6 +661,8 @@ jobs:
       directory: console
       package: console
       shards: 5
+      # A slow runner can take 20 minutes for a shard that usually takes 12.
+      test_timeout: 30
       webkit: *full
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
@@ -819,7 +822,7 @@ jobs:
       inputs.full || needs.changes.outputs.dead_code_py == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'dead-code-py')
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -862,7 +865,9 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
         exclude:
-          - os: ${{ !inputs.full && 'windows-latest' }}
+          - os:
+              ${{ !inputs.full && needs.changes.outputs.console_fips != 'true' &&
+              'windows-latest' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -929,9 +934,9 @@ jobs:
           rust-src-dir: console/src-tauri
 
       - name: Install cargo-llvm-cov
-        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
-          tool: cargo-llvm-cov@0.9.2
+          tool: cargo-llvm-cov@0.9.4
 
       - name: Create an empty frontend
         # The Tauri context embeds the frontend directory, so it must exist.
@@ -952,7 +957,7 @@ jobs:
         run: cargo llvm-cov --features desktop --lcov --output-path lcov.info
 
       - name: Upload coverage
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         timeout-minutes: 10
         continue-on-error: ${{ github.event_name == 'merge_group' }}
         env:
@@ -975,7 +980,7 @@ jobs:
       matrix:
         package: [console, manager]
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -983,13 +988,27 @@ jobs:
           persist-credentials: false
 
       - name: Install cargo-audit
-        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: cargo-audit@0.23.0
 
       - name: Audit
         working-directory: ${{ matrix.package }}/src-tauri
         run: cargo audit
+
+      - name: Refuse ring and AWS-LC in the Console
+        # The Console takes its cryptography from the OpenSSL FIPS module. Tests can use
+        # another library.
+        if: matrix.package == 'console'
+        working-directory: console/src-tauri
+        run: |
+          TREE=$(cargo tree --locked --target all --all-features \
+            --edges normal,build --prefix none)
+          if grep -E '^(ring|aws-lc-[a-z-]+) ' <<< "$TREE"; then
+            echo "::error::The Console build has cryptography outside of its FIPS module." \
+              "Find what adds it with: cargo tree --target all --edges normal,build -i <crate>"
+            exit 1
+          fi
 
   docs:
     name: Docs
@@ -1129,7 +1148,7 @@ jobs:
       GOPROXY: https://proxy.golang.org|direct
       MODULES: >-
         alamos/go arc/go cesium core freighter/go freighter/integration gorp oracle x/go
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -1222,7 +1241,7 @@ jobs:
       inputs.full || needs.changes.outputs.exports_py == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'exports-py')
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -1244,7 +1263,7 @@ jobs:
       inputs.full || needs.changes.outputs.suppressions_py == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'suppressions-py')
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -1265,7 +1284,7 @@ jobs:
       inputs.full || needs.changes.outputs.release_notes == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'release-notes')
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -1279,38 +1298,6 @@ jobs:
     name: Format
     needs: changes
     uses: ./.github/workflows/test.format.yaml
-
-  foundation:
-    name: Foundation
-    needs: changes
-    if:
-      inputs.full || needs.changes.outputs.foundation == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'foundation')
-    uses: ./.github/workflows/test.ts.yaml
-    with:
-      coverage_flag: foundation
-      directory: site/foundation
-      macos: *full
-      package: foundation
-      windows: *full
-    secrets:
-      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
-      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
-      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
-
-  foundation-site:
-    name: Foundation build
-    needs: changes
-    if:
-      inputs.full || needs.changes.outputs.foundation == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'foundation-site')
-    permissions:
-      contents: read
-    uses: ./.github/workflows/build.site.yaml
-    with:
-      site: foundation
-    secrets:
-      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   freighter-cpp:
     name: Freighter (C++)
@@ -1509,7 +1496,7 @@ jobs:
       inputs.full || needs.changes.outputs.knip == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'knip')
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -1614,7 +1601,7 @@ jobs:
           rust-src-dir: manager/src-tauri
 
       - name: Install cargo-llvm-cov
-        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: cargo-llvm-cov@0.9.2
 
@@ -1637,7 +1624,7 @@ jobs:
         run: cargo llvm-cov --lcov --output-path lcov.info
 
       - name: Upload coverage
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         timeout-minutes: 10
         continue-on-error: ${{ github.event_name == 'merge_group' }}
         env:
@@ -1788,7 +1775,7 @@ jobs:
       inputs.full || needs.changes.outputs.spec0_py == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'spec0-py')
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -1870,7 +1857,7 @@ jobs:
     name: Spelling
     needs: changes
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -1909,7 +1896,7 @@ jobs:
       inputs.full || needs.changes.outputs.stylelint == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'stylelint')
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -1983,6 +1970,14 @@ jobs:
       inputs.full || needs.changes.outputs.macos_installer == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'macos-installer')
     uses: ./.github/workflows/test.macos-installer.yaml
+
+  console-installer:
+    name: Console installer
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.console_installer == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'console-installer')
+    uses: ./.github/workflows/test.console-installer.yaml
 
   windows-installer:
     name: Windows installer
@@ -2216,6 +2211,7 @@ jobs:
       - client-py-lowest
       - client-ts
       - console
+      - console-installer
       - copyright
       - core
       - core-cross
@@ -2234,8 +2230,6 @@ jobs:
       - exports-go
       - exports-py
       - format
-      - foundation
-      - foundation-site
       - freighter-cpp
       - freighter-go
       - freighter-image
@@ -2357,7 +2351,7 @@ jobs:
 
       - name: Send the Codecov statuses
         if: env.CODECOV_TOKEN != ''
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         timeout-minutes: 5
         continue-on-error: true
         env:

@@ -18,6 +18,21 @@ cc_library(
 )
 
 cc_library(
+    name = "registers",
+    hdrs = ["registers.h"],
+    deps = ["@abseil-cpp//absl/strings"],
+)
+
+cc_test(
+    name = "registers_test",
+    srcs = ["registers_test.cpp"],
+    deps = [
+        ":registers",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
     name = "labjack",
     srcs = [
         "factory.cpp",
@@ -35,6 +50,7 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         ":names",
+        ":registers",
         ":store",
         "//client/cpp:synnax",
         "//client/cpp/labjack",
@@ -42,6 +58,7 @@ cc_library(
         "//client/cpp/scale",
         "//client/cpp/task",
         "//driver/common",
+        "//driver/common:holders",
         "//driver/common:input",
         "//driver/common:output",
         "//driver/labjack/device",
@@ -119,6 +136,9 @@ cc_test(
     deps = [
         "//client/cpp/scale/testutil",
         "//client/cpp/testutil",
+        "//driver/common:holders",
+        "//driver/common:testutil",
+        "//driver/errors",
         "//driver/labjack",
         "//driver/labjack:store",
         "//driver/labjack:testutil",

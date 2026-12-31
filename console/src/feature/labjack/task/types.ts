@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { labjack, rack, type task } from "@synnaxlabs/client";
+import { labjack, rack, task } from "@synnaxlabs/client";
 import * as z from "zod";
 
 import { Device } from "@/feature/labjack/device";
@@ -81,7 +81,7 @@ const validateNegativeChannel = ({
 
 const deployReadChannelZ = z.discriminatedUnion("type", [
   labjack.analogReadChannelZ
-    .extend({ range: z.number().positive().default(10), port: deployAIPortZ })
+    .extend({ port: deployAIPortZ })
     .check(validateNegativeChannel),
   labjack.digitalReadChannelZ.extend({ port: deployDigitalPortZ }),
   labjack.thermocoupleReadChannelZ
@@ -99,12 +99,12 @@ export const deployReadConfigZ = labjack.readConfigZ
     device: deviceKeyZ,
     channels: z
       .array(deployReadChannelZ)
-      .check(Task.validateReadChannels)
+      .check(Task.validateReadChannels(({ port }) => port))
       .check(Task.validateEnabledChannel),
     sampleRate: z.number().positive().max(50000),
     streamRate: z.number().positive().max(50000),
   })
-  .check(Task.validateStreamRate);
+  .check(task.validateReadConfigStreamRate);
 
 export const READ_SCHEMAS = {
   type: z.literal(READ_TYPE),
@@ -127,7 +127,7 @@ export const deployWriteConfigZ = labjack.writeConfigZ.extend({
   device: deviceKeyZ,
   channels: z
     .array(deployWriteChannelZ)
-    .check(Task.validateWriteChannels)
+    .check(Task.validateWriteChannels(({ port }) => port))
     .check(Task.validateEnabledChannel),
   stateRate: z.number().positive().max(50000),
 });

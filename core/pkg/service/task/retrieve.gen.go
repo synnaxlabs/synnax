@@ -13,8 +13,11 @@ package task
 
 import (
 	"context"
+	"slices"
+	"strconv"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -30,11 +33,13 @@ const tableName = "task"
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name    *gorp.SortedIndex[Key, *Task, string]
-	rack    *gorp.KeyReference[Key, *Task, rack.Key]
-	project *gorp.KeyReference[Key, *Task, project.Key]
-	search  *gorp.SearchIndex[Key, *Task]
-	sibling *gorp.UniqueIndex[Key, *Task, group.Sibling]
+	name         *gorp.SortedIndex[Key, *Task, string]
+	rack         *gorp.KeyReference[Key, *Task, rack.Key]
+	project      *gorp.KeyReference[Key, *Task, project.Key]
+	channelGroup *gorp.KeyReference[Key, *Task, group.Key]
+	taresChannel *gorp.KeyReference[Key, *Task, channel.Key]
+	search       *gorp.SearchIndex[Key, *Task]
+	sibling      *gorp.UniqueIndex[Key, *Task, group.Sibling]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -97,6 +102,77 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
+		channelGroup: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Task, group.Key]{
+			Name:     "channel_group",
+			Table:    "group",
+			OnDelete: gorp.Detach,
+			Kind:     gorp.Use,
+			Targets: func(e *Task) []group.Key {
+				if e.ChannelGroup == nil {
+					return nil
+				}
+				return []group.Key{*e.ChannelGroup}
+			},
+			Detach: func(e *Task, _ group.Key) { e.ChannelGroup = nil },
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Task,
+				to map[group.Key]group.Key,
+			) error {
+				if e.ChannelGroup != nil {
+					if t, ok := to[*e.ChannelGroup]; ok {
+						*e.ChannelGroup = t
+					}
+				}
+				return nil
+			},
+		}),
+		taresChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Task, channel.Key]{
+			Name:     "tares.channel",
+			Table:    "channel",
+			OnDelete: gorp.Detach,
+			Kind:     gorp.Use,
+			Targets: func(e *Task) []channel.Key {
+				var targets []channel.Key
+				for _, v1 := range e.Tares {
+					if targets == nil {
+						targets = make([]channel.Key, 0, len(e.Tares))
+					}
+					targets = append(targets, v1.Channel)
+				}
+				return targets
+			},
+			Locate: func(e *Task, t channel.Key) []string {
+				for i4, v5 := range e.Tares {
+					if v5.Channel == t {
+						return []string{"tares", strconv.Itoa(i4), "channel"}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Task, t channel.Key) {
+				e.Tares = slices.DeleteFunc(e.Tares, func(v2 Tare) bool {
+					if v2.Channel == t {
+						return true
+					}
+					return false
+				})
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Task,
+				to map[channel.Key]channel.Key,
+			) error {
+				for i3 := range e.Tares {
+					if t, ok := to[e.Tares[i3].Channel]; ok {
+						e.Tares[i3].Channel = t
+					}
+				}
+				return nil
+			},
+		}),
 		search: gorp.NewSearchIndex[Key, *Task](
 			"search",
 			func(e *Task) []string {
@@ -149,6 +225,8 @@ func (i indexes) references() []gorp.Reference[Key, *Task] {
 	return []gorp.Reference[Key, *Task]{
 		i.rack,
 		i.project,
+		i.channelGroup,
+		i.taresChannel,
 	}
 }
 

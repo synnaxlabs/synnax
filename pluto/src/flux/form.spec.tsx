@@ -9,11 +9,18 @@
 
 import { label, PathError, query, ValidationError } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import type { Form } from "@synnaxlabs/lyra/form";
+import { Form } from "@synnaxlabs/lyra/form";
 import { Status } from "@synnaxlabs/lyra/status";
 import { color, deep, id, sleep, TimeSpan } from "@synnaxlabs/x";
 import { expectAlways } from "@synnaxlabs/x/testutil";
-import { act, render, renderHook, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as z from "zod";
@@ -30,6 +37,7 @@ const formSchema = z.object({
 });
 
 const path = deep.path<z.infer<typeof formSchema>>();
+const INITIAL: z.infer<typeof formSchema> = { key: "", name: "John Doe", age: 25 };
 const noted = deep.path<{ note?: string | null }>();
 
 type Params = {
@@ -65,11 +73,7 @@ describe("useForm", () => {
       const { result } = renderHook(
         () =>
           Flux.createForm<Params, typeof formSchema>({
-            initialValues: {
-              key: "",
-              name: "John Doe",
-              age: 25,
-            },
+            initialValues: INITIAL,
             schema: formSchema,
             name: "test",
             retrieve,
@@ -77,11 +81,7 @@ describe("useForm", () => {
           })({ query: null }),
         { wrapper: Wrapper },
       );
-      expect(result.current.form.value()).toEqual({
-        key: "",
-        name: "John Doe",
-        age: 25,
-      });
+      expect(result.current.form.value()).toEqual(INITIAL);
       await waitFor(() => {
         expect(retrieve).not.toHaveBeenCalled();
         expect(update).not.toHaveBeenCalled();
@@ -448,11 +448,7 @@ describe("useForm", () => {
     const { result } = renderHook(
       () =>
         Flux.createForm<Params, typeof formSchema>({
-          initialValues: {
-            key: "",
-            name: "John Doe",
-            age: 25,
-          },
+          initialValues: INITIAL,
           schema: formSchema,
           name: "test",
           retrieve,
@@ -511,7 +507,7 @@ describe("useForm", () => {
       const { result } = renderHook(
         () => ({
           ...Flux.createForm<Params, typeof formSchema>({
-            initialValues: { key: "", name: "John Doe", age: 25 },
+            initialValues: INITIAL,
             schema: formSchema,
             name: "test",
             update: async () => {
@@ -595,7 +591,7 @@ describe("useForm", () => {
       params: Partial<Flux.CreateFormParams<Params, typeof formSchema>> = {},
     ) =>
       Flux.createForm<Params, typeof formSchema>({
-        initialValues: { key: "", name: "John Doe", age: 25 },
+        initialValues: INITIAL,
         schema: formSchema,
         name: "test",
         update: refused,
@@ -614,7 +610,7 @@ describe("useForm", () => {
       expect(await result.current.saveAsync()).toBe(false);
       await waitFor(() =>
         expect(result.current.notifications).toMatchObject([
-          { message: "Failed to create test", description: "refused" },
+          { message: "Failed to create test", description: "Refused" },
         ]),
       );
     });
@@ -687,10 +683,12 @@ describe("useForm", () => {
   });
 
   describe("a save that the Core refuses at one value", () => {
-    const refusedSchema = z.object({
-      key: z.string(),
-      config: z.object({ displayName: z.string() }),
-    });
+    const refusedSchema = z
+      .object({ key: z.string(), config: z.object({ displayName: z.string() }) })
+      .refine(({ key, config }) => config.displayName !== key, {
+        path: ["config", "displayName"],
+        error: "Display name must not be the key",
+      });
     const refused = deep.path<z.infer<typeof refusedSchema>>();
 
     interface RefusedOptions {
@@ -704,6 +702,8 @@ describe("useForm", () => {
       { autoSave = false, held }: RefusedOptions = {},
     ) => {
       const entered = Promise.withResolvers<void>();
+      let refusal: Error | null = error;
+      let listenerReset!: (values: z.infer<typeof refusedSchema>) => void;
       const useForm = Flux.createForm<Params, typeof refusedSchema>({
         initialValues: { key: "", config: { displayName: "" } },
         schema: refusedSchema,
@@ -716,7 +716,11 @@ describe("useForm", () => {
         update: async () => {
           entered.resolve();
           await held;
-          throw error;
+          if (refusal != null) throw refusal;
+        },
+        mountListeners: ({ reset }) => {
+          listenerReset = reset;
+          return () => {};
         },
       });
       const { result, rerender } = await renderHookSuspended(
@@ -747,11 +751,41 @@ describe("useForm", () => {
           },
         };
       };
-      return { result, rerender, focused, save };
+      return {
+        result,
+        rerender,
+        focused,
+        save,
+        /** Sets the error of each later save. Null lets them pass. */
+        refuse: (next: Error | null) => {
+          refusal = next;
+        },
+        /** Resets the form as a change from another client does. */
+        remoteReset: (displayName: string, key: string = "1") =>
+          act(() => listenerReset({ key, config: { displayName } })),
+      };
     };
 
     const unique = () =>
       new PathError(["config", "display_name"], new ValidationError("must be unique"));
+
+    /** Renders a form that shows the refusals of two saves, each at its own value. */
+    const renderRefusedTwice = async () => {
+      const rendered = await renderRefused(unique());
+      const { result, refuse, save } = rendered;
+      act(() => {
+        result.current.form.addFocusHandler(refused.key, () => {});
+      });
+      expect(await save().settled()).toBe(false);
+      refuse(new PathError(["key"], new ValidationError("must exist")));
+      expect(await save().settled()).toBe(false);
+      return rendered;
+    };
+
+    const BOTH_REFUSALS = [
+      { key: "config.displayName", message: "Display name must be unique" },
+      { key: "key", message: "Key must exist" },
+    ];
 
     const expectToast = async (
       result: { current: { notifications: unknown[] } },
@@ -775,6 +809,72 @@ describe("useForm", () => {
       expect(result.current.notifications).toEqual([]);
     });
 
+    it("should open the closed section of the field", async () => {
+      const values = { key: "", config: { displayName: "Oven" } };
+      const useForm = Flux.createForm<Params, typeof refusedSchema>({
+        initialValues: values,
+        schema: refusedSchema,
+        name: "test",
+        update: async () => {
+          throw unique();
+        },
+      });
+      const Harness = (): ReactElement => {
+        const { form, save } = useForm({ query: null });
+        return (
+          <Form.Form<typeof refusedSchema> {...form}>
+            <Form.OptionalSection
+              title="Naming"
+              paths={[refused.config]}
+              summarize={(get) => get(refused.config.displayName).value}
+              defaults={values}
+            >
+              <Form.TextField path={refused.config.displayName} />
+            </Form.OptionalSection>
+            <button onClick={() => save()}>Save</button>
+          </Form.Form>
+        );
+      };
+      render(<Harness />, { wrapper: Wrapper });
+      expect(screen.queryByLabelText(/^Display name/)).toBeNull();
+      fireEvent.click(screen.getByText("Save"));
+      expect(await screen.findByLabelText(/^Display name/)).toBeTruthy();
+      expect(screen.getByText("Display name must be unique")).toBeTruthy();
+    });
+
+    it("should open the closed section of a field that the schema refuses", async () => {
+      const values = { key: "Oven", config: { displayName: "Oven" } };
+      const useForm = Flux.createForm<Params, typeof refusedSchema>({
+        initialValues: values,
+        schema: refusedSchema,
+        name: "test",
+        update: async () => {},
+      });
+      let notifications: Status.NotificationSpec[] = [];
+      const Harness = (): ReactElement => {
+        const { form, save } = useForm({ query: null });
+        notifications = Status.useNotifications().statuses;
+        return (
+          <Form.Form<typeof refusedSchema> {...form}>
+            <Form.OptionalSection
+              title="Naming"
+              paths={[refused.config.displayName]}
+              summarize={(get) => get(refused.config.displayName).value}
+              defaults={values}
+            >
+              <Form.TextField path={refused.config.displayName} />
+            </Form.OptionalSection>
+            <button onClick={() => save()}>Save</button>
+          </Form.Form>
+        );
+      };
+      render(<Harness />, { wrapper: Wrapper });
+      fireEvent.click(screen.getByText("Save"));
+      expect(await screen.findByLabelText(/^Display name/)).toBeTruthy();
+      expect(screen.getByText("Display name must not be the key")).toBeTruthy();
+      await expectAlways(() => expect(notifications).toEqual([]));
+    });
+
     it("should put the error of a create in a list of one on the field", async () => {
       const { result, focused, save } = await renderRefused(
         new PathError(
@@ -791,6 +891,54 @@ describe("useForm", () => {
       expect(result.current.notifications).toEqual([]);
     });
 
+    it.each([
+      ["a named list of one", ["records", "0", "config", "display_name"]],
+      [
+        "a batch that sends a named list of one first",
+        ["requests", "0", "records", "0", "config", "display_name"],
+      ],
+    ])("should put the error of a create in %s on the field", async (_, path) => {
+      const { result, focused, save } = await renderRefused(
+        new PathError(path, new ValidationError("must be unique")),
+      );
+      expect(await save().settled()).toBe(false);
+      expect(result.current.form.get(refused.config.displayName).status).toMatchObject({
+        variant: "error",
+        message: "Display name must be unique",
+      });
+      expect(focused).toHaveBeenCalledWith("config.displayName");
+      expect(result.current.notifications).toEqual([]);
+    });
+
+    it("should keep the name of a list that the record holds", async () => {
+      const listSchema = z.object({
+        name: z.string(),
+        scalePoints: z.object({ name: z.string() }).array(),
+      });
+      const listPath = deep.path<z.infer<typeof listSchema>>();
+      const useForm = Flux.createForm<Params, typeof listSchema>({
+        initialValues: { name: "Oven", scalePoints: [{ name: "low" }] },
+        schema: listSchema,
+        name: "test",
+        update: async () => {
+          throw new PathError(
+            ["scale_points", "0", "name"],
+            new ValidationError("must be unique"),
+          );
+        },
+      });
+      const { result } = renderHook(() => useForm({ query: null }), {
+        wrapper: Wrapper,
+      });
+      const focused = vi.fn();
+      act(() => {
+        result.current.form.addFocusHandler(listPath.scalePoints[0].name, focused);
+      });
+      await act(async () => expect(await result.current.saveAsync()).toBe(false));
+      expect(focused).toHaveBeenCalledWith("scalePoints.0.name");
+      expect(result.current.form.get(listPath.name).status.variant).toBe("success");
+    });
+
     it("should show the error of another record of a create in a toast", async () => {
       const { result, focused, save } = await renderRefused(
         new PathError(
@@ -799,7 +947,7 @@ describe("useForm", () => {
         ),
       );
       expect(await save().settled()).toBe(false);
-      await expectToast(result, "1.config.display_name: must be unique");
+      await expectToast(result, 'Field "1.config.display_name": must be unique');
       expect(focused).not.toHaveBeenCalled();
     });
 
@@ -813,7 +961,7 @@ describe("useForm", () => {
       });
       expect(await save().settled()).toBe(false);
       expect(result.current.variant).toBe("error");
-      await expectToast(result, "config.owner: must exist");
+      await expectToast(result, 'Field "config.owner": must exist');
       expect(above).not.toHaveBeenCalled();
     });
 
@@ -827,7 +975,7 @@ describe("useForm", () => {
       act(() => result.current.form.set(refused.config.displayName, "Kiln"));
       held.resolve();
       expect(await saving.settled()).toBe(false);
-      await expectToast(result, "config.display_name: must be unique");
+      await expectToast(result, 'Field "config.display_name": must be unique');
       expect(
         result.current.form.get(refused.config.displayName).status.variant,
       ).not.toBe("error");
@@ -846,11 +994,122 @@ describe("useForm", () => {
       });
       held.resolve();
       expect(await saving.settled()).toBe(false);
-      await expectToast(result, "config.display_name: must be unique");
+      await expectToast(result, 'Field "config.display_name": must be unique');
       expect(
         result.current.form.get(refused.config.displayName).status.variant,
       ).not.toBe("error");
       expect(focused).not.toHaveBeenCalled();
+    });
+
+    it("should clear the error of each refused save when a save passes", async () => {
+      const { result, refuse, save } = await renderRefusedTwice();
+      expect(result.current.form.getStatuses()).toMatchObject(BOTH_REFUSALS);
+      refuse(null);
+      expect(await save().settled()).toBe(true);
+      expect(result.current.form.getStatuses()).toEqual([]);
+    });
+
+    describe("a remote reset after the refusal", () => {
+      const renderRefusedEdit = async () => {
+        const rendered = await renderRefused(unique());
+        const { result, save } = rendered;
+        act(() => result.current.form.set(refused.config.displayName, "Kiln"));
+        expect(await save().settled()).toBe(false);
+        return {
+          ...rendered,
+          field: () => result.current.form.get(refused.config.displayName),
+        };
+      };
+
+      it("should keep the error of an edit that stays in the form", async () => {
+        const { field, remoteReset } = await renderRefusedEdit();
+        remoteReset("Oven");
+        expect(field()).toMatchObject({
+          value: "Kiln",
+          status: { variant: "error", message: "Display name must be unique" },
+        });
+      });
+
+      it("should keep the error of each refused save", async () => {
+        const { result, remoteReset } = await renderRefusedTwice();
+        remoteReset("Oven");
+        expect(result.current.form.getStatuses()).toMatchObject(BOTH_REFUSALS);
+      });
+
+      it("should clear the error of an edit that the reset brings", async () => {
+        const { field, remoteReset } = await renderRefusedEdit();
+        remoteReset("Kiln");
+        expect(field()).toMatchObject({
+          value: "Kiln",
+          status: { variant: "success" },
+        });
+      });
+
+      it("should not bring back an error that an edit cleared", async () => {
+        const { result, field, remoteReset } = await renderRefusedEdit();
+        act(() => result.current.form.set(refused.config.displayName, "Furnace"));
+        act(() => result.current.form.set(refused.config.displayName, "Kiln"));
+        remoteReset("Oven");
+        expect(field()).toMatchObject({
+          value: "Kiln",
+          status: { variant: "success" },
+        });
+      });
+
+      it("should show an error that validation finds in place of the kept one", async () => {
+        const { field, remoteReset } = await renderRefusedEdit();
+        remoteReset("Oven", "Kiln");
+        expect(field().status.message).toBe("Display name must not be the key");
+      });
+
+      it("should clear the error of a value that the reset replaces", async () => {
+        const { result, save, remoteReset } = await renderRefused(unique());
+        expect(await save().settled()).toBe(false);
+        remoteReset("Furnace");
+        expect(result.current.form.get(refused.config.displayName)).toMatchObject({
+          value: "Furnace",
+          status: { variant: "success" },
+        });
+      });
+
+      it("should clear the error of an edit in an entry that the reset removes", async () => {
+        const listSchema = z.object({
+          channels: z.object({ key: z.string(), port: z.number().optional() }).array(),
+        });
+        const { channels } = deep.path<z.infer<typeof listSchema>>();
+        let listenerReset!: (values: z.infer<typeof listSchema>) => void;
+        const useForm = Flux.createForm<Params, typeof listSchema>({
+          initialValues: { channels: [] },
+          schema: listSchema,
+          name: "test",
+          retrieve: async () => ({ channels: [{ key: "a", port: 1 }] }),
+          update: async () => {
+            throw new PathError(
+              ["channels", "a", "port"],
+              new ValidationError("must be free"),
+            );
+          },
+          mountListeners: ({ reset }) => {
+            listenerReset = reset;
+            return () => {};
+          },
+        });
+        const { result } = await renderHookSuspended(
+          () => useForm({ query: { key: "1" } }),
+          { wrapper: Wrapper },
+        );
+        act(() => {
+          result.current.form.addFocusHandler(channels.a.port, () => {});
+          // deep.get reads an undefined value and a removed entry alike.
+          result.current.form.set(channels.a.port, undefined);
+        });
+        await act(async () => expect(await result.current.saveAsync()).toBe(false));
+        expect(result.current.form.getStatuses()).toMatchObject([
+          { key: "channels.a.port", message: "Port must be free" },
+        ]);
+        act(() => listenerReset({ channels: [] }));
+        expect(result.current.form.getStatuses()).toEqual([]);
+      });
     });
 
     it("should leave the field alone when an autosave is refused", async () => {
@@ -870,11 +1129,7 @@ describe("useForm", () => {
       const { result } = renderHook(
         () =>
           Flux.createForm<Params, typeof formSchema>({
-            initialValues: {
-              key: "",
-              name: "John Doe",
-              age: 25,
-            },
+            initialValues: INITIAL,
             schema: formSchema,
             name: "test",
             retrieve: vi.fn().mockReturnValue(null),
@@ -895,11 +1150,7 @@ describe("useForm", () => {
       const { result } = renderHook(
         () =>
           Flux.createForm<Params, typeof formSchema>({
-            initialValues: {
-              key: "",
-              name: "John Doe",
-              age: 25,
-            },
+            initialValues: INITIAL,
             schema: formSchema,
             name: "test",
             retrieve: vi.fn().mockReturnValue(null),
@@ -944,11 +1195,7 @@ describe("useForm", () => {
       const { result } = renderHook(
         () =>
           Flux.createForm<Params, typeof formSchema>({
-            initialValues: {
-              key: "",
-              name: "John Doe",
-              age: 25,
-            },
+            initialValues: INITIAL,
             schema: formSchema,
             name: "test",
             retrieve,
@@ -956,11 +1203,7 @@ describe("useForm", () => {
           })({ query: null }),
         { wrapper: Wrapper },
       );
-      expect(result.current.form.value()).toEqual({
-        key: "",
-        name: "John Doe",
-        age: 25,
-      });
+      expect(result.current.form.value()).toEqual(INITIAL);
 
       act(() => {
         result.current.form.set(path.name, "Jane Doe");
@@ -983,11 +1226,7 @@ describe("useForm", () => {
     const { result } = renderHook(
       () =>
         Flux.createForm<Params, typeof formSchema>({
-          initialValues: {
-            key: "",
-            name: "John Doe",
-            age: 25,
-          },
+          initialValues: INITIAL,
           schema: formSchema,
           name: "test",
           retrieve,
@@ -1013,7 +1252,7 @@ describe("useForm", () => {
     const { result } = renderHook(
       () =>
         Flux.createForm<Params, typeof formSchema>({
-          initialValues: { key: "", name: "John Doe", age: 25 },
+          initialValues: INITIAL,
           schema: formSchema,
           name: "test",
           update: async () => {
@@ -1045,7 +1284,7 @@ describe("useForm", () => {
     const { result } = renderHook(
       () =>
         Flux.createForm<Params, typeof formSchema>({
-          initialValues: { key: "", name: "John Doe", age: 25 },
+          initialValues: INITIAL,
           schema: formSchema,
           name: "test",
           update: async ({ get }) => {
@@ -1258,11 +1497,7 @@ describe("useForm", () => {
       const { result } = renderHook(
         () =>
           Flux.createForm<Params, typeof formSchema>({
-            initialValues: {
-              key: "",
-              name: "John Doe",
-              age: 25,
-            },
+            initialValues: INITIAL,
             schema: formSchema,
             name: "test",
             retrieve,
@@ -1313,7 +1548,7 @@ describe("useForm", () => {
       const { result } = renderHook(
         () =>
           Flux.createForm<Params, typeof formSchema>({
-            initialValues: { key: "", name: "John Doe", age: 25 },
+            initialValues: INITIAL,
             schema: formSchema,
             name: "test",
             update: ({ get }) => update(get(path.name).value),
@@ -1337,7 +1572,7 @@ describe("useForm", () => {
       const rendered = renderHook(
         () =>
           Flux.createForm<Params, typeof formSchema>({
-            initialValues: { key: "", name: "John Doe", age: 25 },
+            initialValues: INITIAL,
             schema: formSchema,
             name: "test",
             update: ({ get }) => update(get(path.name).value),
@@ -1386,7 +1621,7 @@ describe("useForm", () => {
       const update = vi.fn();
       let abandon = (): void => {};
       const useForm = Flux.createForm<Params, typeof formSchema>({
-        initialValues: { key: "", name: "John Doe", age: 25 },
+        initialValues: INITIAL,
         schema: formSchema,
         name: "test",
         update: ({ get }) => update(get(path.name).value),

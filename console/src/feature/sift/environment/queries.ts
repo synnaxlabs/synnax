@@ -101,7 +101,7 @@ export const ZERO_FORM_VALUES: FormValues = {
   rack: 0,
   name: "",
   address: { host: "" },
-  transport: { type: "tls", serverTrust: { type: "system_roots" } },
+  transport: sift.environment.environmentZ.shape.transport.parse(undefined),
   apiKey: "",
 };
 

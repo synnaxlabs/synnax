@@ -10,25 +10,43 @@
 package labjack
 
 import (
+	"strings"
+
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 )
 
 // readPoints returns the port that c reads each channel from.
 func readPoints(c *ReadConfig) []config.Point {
 	dev := config.DeviceID(c.Device, device.ResourceID)
-	return lo.FilterMap(c.Channels, func(ch ReadChannel, _ int) (config.Point, bool) {
+	return lo.FlatMap(c.Channels, func(ch ReadChannel, _ int) []config.Point {
 		if ch.Variant == nil {
-			return config.Point{}, false
+			return nil
+		}
+		var (
+			raw   *scale.RawReadings
+			needs []string
+		)
+		switch v := ch.Variant.(type) {
+		case AnalogReadChannel:
+			raw = v.Raw
+		case ThermocoupleReadChannel:
+			raw = v.Raw
+			if strings.HasPrefix(v.CJCSource, string(portKindAnalogInput)) {
+				needs = []string{v.CJCSource}
+			}
+		case DigitalReadChannel:
 		}
 		base := ch.Base()
-		return config.Point{
-			Channel:  base.Channel,
+		return config.InputPoints(base.Channel, raw, config.Point{
+			Entry:    base.Key,
 			Device:   dev,
 			Address:  base.Port,
+			Needs:    needs,
 			Disabled: base.Disabled,
-		}, true
+		})
 	})
 }
 
@@ -42,6 +60,7 @@ func writePoints(c *WriteConfig) []config.Point {
 		}
 		base := ch.Base()
 		return config.CommandPoints(base.CmdChannel, base.StateChannel, config.Point{
+			Entry:    base.Key,
 			Device:   dev,
 			Address:  base.Port,
 			Disabled: base.Disabled,

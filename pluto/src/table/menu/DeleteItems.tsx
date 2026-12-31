@@ -16,6 +16,7 @@ import { ERASE_COMMAND } from "@/table/commands";
 import { Indicator } from "@/table/indicator";
 import { useContext } from "@/table/menu/context";
 import { targetsOf } from "@/table/menu/targets";
+import { Merge } from "@/table/merge";
 import { useColumns, useRows } from "@/table/queries";
 
 /**
@@ -26,6 +27,7 @@ export const DeleteItems = (): ReactElement | null => {
   const { editable, cells, remove, erase } = useContext();
   const rows = useRows();
   const columns = useColumns();
+  const { length: count } = Merge.useShown({ cellKeys: cells });
   if (!editable || cells.length === 0) return null;
   const targets = targetsOf(rows, cells);
   const rowName =
@@ -68,7 +70,7 @@ export const DeleteItems = (): ReactElement | null => {
       )}
       <Menu.Item itemKey="eraseCells" onClick={erase} shortcut={ERASE_COMMAND}>
         <Icon.Eraser />
-        {cells.length === 1 ? "Erase cell" : `Erase ${cells.length} cells`}
+        {count > 1 ? `Erase ${count} cells` : "Erase cell"}
       </Menu.Item>
     </>
   );

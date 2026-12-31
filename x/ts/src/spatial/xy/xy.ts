@@ -42,10 +42,12 @@ export type Crude = z.infer<typeof crudeZ>;
 /**
  * @constructs XY
  * @param x - A crude representation of the XY coordinate as a number, number couple,
- * dimensions, signed dimensions, or mouse event. If it's a mouse event, the clientX and
- * clientY coordinates are preferred over the x and y coordinates.
+ * dimensions, signed dimensions, or mouse event, or a direction. If it's a mouse event,
+ * the clientX and clientY coordinates are preferred over the x and y coordinates.
  * @param y - If x is a number, the y coordinate. If x is a number and this argument is
- * not given, the y coordinate is assumed to be the same as the x coordinate.
+ * not given, the y coordinate is assumed to be the same as the x coordinate. If x is a
+ * direction, the coordinate along that direction, with the other coordinate at 0.
+ * @throws {Error} if x is a direction and y is not given.
  */
 export const construct = (x: Crude | Direction, y?: number): XY => {
   if (typeof x === "string") {

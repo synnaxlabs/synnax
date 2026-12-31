@@ -17,6 +17,7 @@
 #include <utility>
 #include <vector>
 
+#include "client/cpp/channel/types.gen.h"
 #include "client/cpp/resource/id.h"
 #include "x/cpp/curve/types.gen.h"
 #include "x/cpp/errors/errors.h"
@@ -35,12 +36,14 @@ class RetrieveResponse;
 }
 
 namespace service::scale::pb {
+class RawReadings;
 class Scale;
 class Where;
 }
 
 namespace synnax::scale {
 
+struct RawReadings;
 struct Scale;
 struct Where;
 struct Cursor;
@@ -52,19 +55,37 @@ constexpr const char *ORDER_FIELD_NAME = "name";
 
 using Key = x::uuid::UUID;
 
-/// @brief Scale turns the reading of a sensor into a value in its engineering unit. An
-/// input holds its key, so one scale serves each input that reads the sensor. It also
-/// records the calibration of the sensor.
+/// @brief RawReadings says where a task saves the raw readings of an input, before the
+/// scale and the tare.
+struct RawReadings {
+    /// @brief channel is the channel that the raw readings are written to. Zero until
+    /// it exists.
+    ::synnax::channel::Key channel = ::synnax::channel::Key(0);
+
+    static RawReadings parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::scale::pb::RawReadings;
+    [[nodiscard]] std::pair<::service::scale::pb::RawReadings, x::errors::Error>
+    to_proto() const;
+    static std::pair<RawReadings, x::errors::Error>
+    from_proto(const ::service::scale::pb::RawReadings &pb);
+};
+
+/// @brief Scale turns the raw reading of a sensor into a scaled value in its
+/// engineering unit. An input holds its key, so one scale serves each input that reads
+/// the sensor. It also records the calibration of the sensor.
 struct Scale {
     /// @brief key is the key of the scale.
     Key key;
     /// @brief name is the name of the scale.
     std::string name;
-    /// @brief input_unit is the unit of the readings that the scale takes, such as V.
-    std::string input_unit = "";
-    /// @brief output_unit is the unit of the values that the scale gives, such as psi.
-    std::string output_unit = "";
-    /// @brief curve turns a reading into a value.
+    /// @brief raw_unit is the unit of the raw readings that the scale takes, such as V.
+    std::string raw_unit = "";
+    /// @brief scaled_unit is the unit of the scaled values that the scale gives, such
+    /// as psi.
+    std::string scaled_unit = "";
+    /// @brief curve turns a raw reading into a scaled value.
     ::x::curve::Curve curve;
     /// @brief serial_number is the serial number of the sensor. Empty when it has none.
     std::string serial_number = "";

@@ -12,6 +12,7 @@ package secret_test
 import (
 	"encoding/json/v2"
 	"fmt"
+	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -206,6 +207,31 @@ var _ = Describe("Service", func() {
 				retrieveSecret(ctx, s.Base().Key).Base().Name,
 			).To(Equal(s.Base().Name))
 		})
+		It("Should keep the handle of a secret, and make one when it is empty", func(
+			ctx SpecContext,
+		) {
+			u := createUser(ctx)
+			allow(ctx, u.ResourceID(), all, secretType)
+			id := strings.ReplaceAll(uuid.New().String(), "-", "")
+			res := MustSucceed(create(AuthedCtx(ctx, u),
+				apisecret.CreateRequest{Secrets: []apisecret.Input{
+					{
+						Source: secret.SourceStored,
+						Name:   "Historian password " + id,
+						Handle: "historian_" + id,
+						Value:  "a",
+					},
+					{
+						Source: secret.SourceStored,
+						Name:   "MQTT Password " + id,
+						Value:  "b",
+					},
+				}},
+			))
+			Expect(res.Secrets[0].Base().Handle).To(BeEquivalentTo("historian_" + id))
+			Expect(res.Secrets[1].Base().Handle).
+				To(BeEquivalentTo("mqtt_password_" + id))
+		})
 		It("Should read a file secret's filename from the legacy file_name key",
 			func(ctx SpecContext) {
 				u := createUser(ctx)
@@ -324,7 +350,7 @@ var _ = Describe("Service", func() {
 					Rack:     svc.Rack.EmbeddedKey,
 				}}},
 			)).Error().To(MatchError(
-				u.ResourceID().String() + " cannot retrieve " +
+				"subject " + u.ResourceID().String() + " cannot retrieve " +
 					svc.Rack.EmbeddedKey.ResourceID().String() +
 					": access denied: auth error",
 			))
@@ -917,6 +943,37 @@ var _ = Describe("Service", func() {
 					MatchError(access.ErrDenied),
 					Not(MatchError(ContainSubstring("Scanner"))),
 				))
+			},
+		)
+		It("Should need update access on the rack for a command that acts on it",
+			func(ctx SpecContext) {
+				scan := task.Task{
+					Type:   "opc_scan",
+					Rack:   new(rk),
+					Name:   "OPC UA scanner",
+					Config: msgpack.EncodedJSON{},
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.Task.NewWriter(tx).Create(ctx, &scan)
+				})).To(Succeed())
+				cmd = task.Command{
+					Task: scan.Key,
+					Type: "regenerate_certificate",
+					Key:  "cmd",
+				}
+				u := createUser(ctx)
+				allowGrants(ctx, u)
+				uCtx := SubjectCtx(ctx, u.ResourceID())
+				req := grantReq(createSecret(ctx, "v").Base().Key)
+				Expect(createGrant(uCtx, req)).Error().
+					To(MatchError(access.ErrDenied))
+				allow(
+					ctx,
+					u.ResourceID(),
+					[]access.Action{access.ActionUpdate},
+					rk.ResourceID(),
+				)
+				Expect(createGrant(uCtx, req)).Error().ToNot(HaveOccurred())
 			},
 		)
 		It("Should deny a grant to a rack", func(ctx SpecContext) {

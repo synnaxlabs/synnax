@@ -29,6 +29,7 @@
 #include "arc/cpp/program/program.h"
 #include "arc/cpp/runtime/errors/errors.h"
 #include "arc/cpp/stl/channels/state.h"
+#include "arc/cpp/stl/series/state.h"
 #include "arc/cpp/stl/stl.h"
 #include "arc/cpp/stl/strings/state.h"
 #include "arc/cpp/types/types.h"
@@ -264,7 +265,7 @@ sample_from_bits(const uint64_t bits, const types::Type &type) {
             return x::telem::SampleValue(d);
         }
         case types::Kind::String:
-            // String outputs are i32 handles in WASM
+        case types::Kind::Series:
             return x::telem::SampleValue(static_cast<int32_t>(bits));
         case types::Kind::Bool:
             return x::telem::SampleValue(static_cast<uint8_t>(bits != 0 ? 1 : 0));
@@ -297,6 +298,9 @@ struct ModuleConfig {
     program::Program program;
     std::vector<std::shared_ptr<stl::Module>> modules;
     std::shared_ptr<stl::strings::State> strings;
+    /// @brief the series that the function bodies make. It must be the state that the
+    /// host functions in modules use. The default suits functions that use no series.
+    std::shared_ptr<stl::series::State> series = std::make_shared<stl::series::State>();
     /// @brief the channels that the function bodies read and write. It must be the
     /// state that the host functions in modules use. The default suits functions that
     /// use no channels.
@@ -715,7 +719,7 @@ public:
                 if ((dirty_flags & 1ULL << i) == 0) continue;
                 const auto &output = this->outputs[i];
                 const uint32_t offset = this->offsets[i];
-                const size_t byte_size = output.type.kind == types::Kind::String
+                const size_t byte_size = types::is_handle(output.type)
                                            ? 4
                                            : output.type.density();
                 if (offset + byte_size > mem_size) continue;
@@ -780,8 +784,8 @@ public:
             uint32_t offset = base + 8;
             for (const auto &param: outputs) {
                 this->offsets.push_back(offset);
-                if (param.type.kind == types::Kind::String)
-                    offset += 4; // strings are i32 handles in WASM
+                if (types::is_handle(param.type))
+                    offset += 4;
                 else
                     offset += static_cast<uint32_t>(param.type.density());
             }
@@ -890,6 +894,10 @@ public:
 
     [[nodiscard]] std::shared_ptr<stl::strings::State> strings() const {
         return this->cfg.strings;
+    }
+
+    [[nodiscard]] std::shared_ptr<stl::series::State> series() const {
+        return this->cfg.series;
     }
 
     [[nodiscard]] std::shared_ptr<stl::channels::State> channels() const {

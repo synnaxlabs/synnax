@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, id, TimeStamp, uuid } from "@synnaxlabs/x";
+import { TimeStamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished } from "vitest";
 
@@ -242,76 +242,6 @@ describe("HTTP server", async () => {
       expect(retrieved.name).toBe(name);
       expect(retrieved.basePath).toBe("/v2");
       expect(retrieved.address).toEqual(s.address);
-    });
-
-    it("should insert a write into the server by its key", async () => {
-      const s = await create();
-      const cmd = await client.channels.create({
-        name: `http_valve_${id.create()}`,
-        dataType: DataType.FLOAT64,
-      });
-      const write = {
-        key: "valve",
-        request: { method: "POST", path: "/valve", query: [] },
-        channel: cmd.key,
-      };
-      await client.http.servers.dispatch(
-        s.key,
-        http.server.insert({ path: ["writes"], value: write }),
-      );
-      expect((await client.http.servers.retrieve({ key: s.key })).writes).toEqual([
-        write,
-      ]);
-    });
-
-    it("should keep the case of request paths and pointers", async () => {
-      const s = await create();
-      const createRead = async (path: string, pointer: string) => ({
-        key: id.create(),
-        request: { method: "GET", path, query: [] },
-        pointer,
-        channel: (
-          await client.channels.create({
-            name: `http_sensor_${id.create()}`,
-            dataType: DataType.FLOAT64,
-          })
-        ).key,
-      });
-      const reads = [
-        await createRead("/api/sensorData", "/sensorData/maxTemp"),
-        await createRead("/api/sensor_data", "/sensor_data/max_temp"),
-      ];
-      await waitForStreamLive(other.connection);
-      await client.http.servers.dispatch(
-        s.key,
-        http.server.set({ path: ["reads"], value: reads }),
-      );
-      const cached = expectLive(client.http.servers.watch(s.key).getCached());
-      expect(cached.reads).toEqual(reads);
-      await expect
-        .poll(async () => (await other.http.servers.retrieve({ key: s.key })).reads)
-        .toEqual(reads);
-    });
-
-    it("should cache the request path that the Core normalizes", async () => {
-      const s = await create();
-      const cmd = await client.channels.create({
-        name: `http_pump_${id.create()}`,
-        dataType: DataType.FLOAT64,
-      });
-      await client.http.servers.dispatch(
-        s.key,
-        http.server.insert({
-          path: ["writes"],
-          value: {
-            key: "pump",
-            request: { method: "POST", path: "pump", query: [] },
-            channel: cmd.key,
-          },
-        }),
-      );
-      const cached = expectLive(client.http.servers.watch(s.key).getCached());
-      expect(cached.writes[0].request.path).toBe("/pump");
     });
 
     it("should set a timeout in the string form that the Core stores", async () => {

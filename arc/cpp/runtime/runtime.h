@@ -125,6 +125,18 @@ skipped_samples(const std::string &reader, const stl::channels::Skip &skip) {
            name + ".";
 }
 
+/// @brief returns the description of a warning that reader did not use the samples of
+/// mix.
+inline std::string
+mixed_samples(const std::string &reader, const stl::channels::Mix &mix) {
+    return reader + " left out samples of the " + mix.channel +
+           ", because they are in " +
+           (mix.from.empty() ? "a unit that" : mix.from + ", which") +
+           " does not convert to " + mix.to +
+           ". The stored data is complete. Check the unit of the writer that sends "
+           "them.";
+}
+
 class Runtime {
     x::breaker::Breaker breaker;
     std::thread run_thread;
@@ -169,6 +181,12 @@ class Runtime {
             );
     }
 
+    /// @brief warns of each channel whose samples now do not convert to its unit.
+    void report_mixes() {
+        for (const auto &mix: this->channels->take_mixes())
+            this->report(SKIPPED_SAMPLES, mixed_samples("The automation", mix));
+    }
+
     /// @brief warns of each channel whose samples now lost their times.
     void report_skips() {
         for (const auto &skip: this->channels->take_skips())
@@ -178,8 +196,8 @@ class Runtime {
 public:
     std::vector<types::ChannelKey> read_channels;
     std::vector<types::ChannelKey> write_channels;
-    /// @brief the channels of each stored output group with no index, in group order.
-    /// The writer of the outputs declares them as its time groups.
+    /// @brief the channels of each stored output group, in group order. The writer of
+    /// the outputs declares them as its time groups.
     std::vector<std::vector<types::ChannelKey>> time_groups;
     /// @brief the type of each output, as the program was compiled for it. The writer
     /// of the outputs names these types.
@@ -257,6 +275,7 @@ public:
                 this->channels->ingest(frame);
                 this->channels->join_series();
                 this->report_truncations();
+                this->report_mixes();
                 const node::Cycle cycle{
                     .now = this->clock.now(),
                     .elapsed = elapsed,
@@ -381,6 +400,13 @@ public:
         return this->channels->take_skips();
     }
 
+    /// @brief returns and clears the channels whose samples do not convert to the unit
+    /// that the program reads, at most one for each unit until a stop. Call it only on
+    /// a runtime that is not started.
+    [[nodiscard]] std::vector<stl::channels::Mix> take_mixes() {
+        return this->channels->take_mixes();
+    }
+
     /// @brief keeps the times of frame for samples that come later, with no cycle. Call
     /// it only on a runtime that is not started.
     void hold(const x::telem::Frame &frame) { this->channels->hold(frame); }
@@ -503,7 +529,7 @@ inline std::pair<std::shared_ptr<Runtime>, x::errors::Error> load(
     std::vector<std::shared_ptr<stl::Module>> stl_modules = {
         std::make_shared<stl::channels::Module>(channel_st, str_st),
         std::make_shared<stl::stateful::Module>(var_st, series_st, str_st),
-        std::make_shared<stl::series::Module>(series_st),
+        std::make_shared<stl::series::Module>(series_st, str_st),
         std::make_shared<stl::strings::Module>(str_st),
         std::make_shared<stl::math::Module>(cfg.sample_time),
         time_module,
@@ -529,6 +555,7 @@ inline std::pair<std::shared_ptr<Runtime>, x::errors::Error> load(
         .program = cfg.program,
         .modules = stl_modules,
         .strings = str_st,
+        .series = series_st,
         .channels = channel_st,
         .loop_budget = cfg.loop_budget,
         .batch_capacity = cfg.batch_capacity,

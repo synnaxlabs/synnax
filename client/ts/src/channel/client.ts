@@ -55,10 +55,12 @@ import {
   retrieveRequestZ,
   retrieveResponseZ,
   TYPE_RESOURCE_ID,
+  type UnitKey,
   type Use,
   type Where,
 } from "@/channel/types.gen";
-import { checksUsed, createLines } from "@/channel/where";
+import { UNLABELED_UNIT } from "@/channel/unit";
+import { checksUses, createLines } from "@/channel/where";
 import {
   compareCursors,
   cursor,
@@ -147,6 +149,15 @@ export class Channel {
   readonly description: string;
   /** The project that holds the channel, if any. A global channel has none. */
   readonly project?: project.Key;
+  /** The unit of new samples and of reads, such as psi. Empty when it has none. */
+  readonly unit: string;
+  /**
+   * The text of each unit that the channel has had. {@link UNLABELED_UNIT} is for the
+   * samples from before it had one.
+   */
+  readonly units?: Record<UnitKey, string>;
+  /** The entry of {@link units} that new samples are in. */
+  readonly unitKey: UnitKey;
 
   constructor({
     dataType,
@@ -165,6 +176,9 @@ export class Channel {
     path,
     description = "",
     project: projectKey,
+    unit = "",
+    units,
+    unitKey = UNLABELED_UNIT,
   }: Omit<z.input<typeof payloadZ>, "uses"> & {
     frameClient?: framer.Client;
     channelClient?: Client;
@@ -184,6 +198,9 @@ export class Channel {
     this.path = path;
     this.description = description;
     this.project = projectKey;
+    this.unit = unit;
+    this.units = units ?? undefined;
+    this.unitKey = unitKey;
     this.frameClient = frameClient ?? null;
     this.channelClient = channelClient ?? null;
   }
@@ -216,6 +233,9 @@ export class Channel {
         uses: this.uses,
         description: this.description,
         project: this.project,
+        unit: this.unit,
+        units: this.units,
+        unitKey: this.unitKey,
       },
       { label: "channel payload" },
     );
@@ -267,6 +287,8 @@ export interface RetrieveOptions extends ProjectOptions, query.FetchOptions {}
 export interface LookUpOptions extends ProjectOptions {
   /** Asks for the path of each channel. */
   includePath?: boolean;
+  /** Reads the channels from the Core and not from the cache. */
+  refresh?: boolean;
 }
 
 /** Options for {@link Client.delete}. */
@@ -446,7 +468,7 @@ export class Client extends query.Retriever<
     const config: query.UsesConfig<Key, Channel, RetrieveRequest> &
       selection.Predicate<RetrieveRequest> = {
       [selection.membership]: (q, changed) => {
-        if (!("where" in q) || !checksUsed(q.where)) return false;
+        if (!("where" in q) || !checksUses(q.where)) return false;
         const key = q.where?.key?.eq;
         return changed == null || key == null || changed.has(String(key));
       },
@@ -458,7 +480,7 @@ export class Client extends query.Retriever<
         const { records: payloads, seq } = await this.execRetrieve(req);
         if (req.includePath === true) await this.paths.fill(payloads);
         const records = payloads.map(sugar);
-        if (!checksUsed(req.where)) return { records, seq };
+        if (!checksUses(req.where)) return { records, seq };
         // Keep membership and visible uses from the same reply.
         const byKey = new Map(payloads.map((p) => [p.key, p.uses]));
         return {
@@ -719,11 +741,12 @@ export class Client extends query.Retriever<
    */
   async lookUp(
     lookups: Lookup[],
-    { includePath = false, project }: LookUpOptions = {},
+    { includePath = false, project, refresh = false }: LookUpOptions = {},
   ): Promise<Channel[]> {
     if (lookups.length === 0) return [];
     const keys = lookups.filter((l): l is Key => typeof l === "number");
     if (keys.length === lookups.length) {
+      if (refresh) await this.store.retrieve(keys, { refresh });
       const retrieved = await this.retrieve(
         includePath ? { where: { key: { in: keys } }, includePath } : keys,
       );
@@ -742,7 +765,7 @@ export class Client extends query.Retriever<
       return found;
     }
     const unit = await this.projectKey(project);
-    const cached = this.lookUpCached(lookups, includePath, unit);
+    const cached = refresh ? null : this.lookUpCached(lookups, includePath, unit);
     if (cached != null) return cached;
     const payloads = await this.fetchWithPaths({
       where: lookupWhere(lookups),
@@ -914,7 +937,7 @@ export class Client extends query.Retriever<
     }: Pick<RetrieveRequest, "includeUses" | "includePath" | "where">,
   ): Channel {
     const payload =
-      includeUses === true && !checksUsed(where)
+      includeUses === true && !checksUses(where)
         ? { ...ch.payload, uses: this.uses.usesOf(ch.key) }
         : null;
     if (includePath !== true) return payload == null ? ch : this.sugar(payload);

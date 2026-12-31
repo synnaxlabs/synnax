@@ -51,7 +51,12 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-type Frame = framer.Frame
+type (
+	// Frame is a set of series by channel key.
+	Frame = framer.Frame
+	// UnitSelection names the unit in which a reader gets the samples of each channel.
+	UnitSelection = framer.UnitSelection
+)
 
 const (
 	frameSenderAddr    address.Address = "sender"
@@ -222,6 +227,12 @@ type ReadRequest struct {
 	// in fewer series, and their alignments are not those of a live stream or of
 	// another read, so the reader never joins by them. CSV and TDMS reads ignore it.
 	Contiguous bool `json:"contiguous"`
+	// Units is the unit that the read gives each channel in. A channel that it does not
+	// name comes in the unit that it has now.
+	Units framer.UnitSelection `json:"units"`
+	// UnitsRequested asks a read of frames to send the unit that it gives each channel
+	// in before its samples. CSV and TDMS reads ignore it.
+	UnitsRequested bool `json:"units_requested"`
 }
 
 // UnmarshalJSONFrom implements json.UnmarshalerFrom. It adds the time range in bounds,
@@ -262,6 +273,9 @@ type ReadResponse struct {
 	Earliest uint32
 	// Contiguous is the request's choice of alignments for calculated samples.
 	Contiguous bool
+	// Units names the unit that the read gives each channel in, or is nil when the
+	// request does not ask for it.
+	Units *framer.UnitSelection
 	// OpenIterator opens an iterator over keys within bounds and under the read's
 	// reduction. The iterator reads with no time the keys among keys that the read
 	// reads with no time. contiguous is as in the iterator's config. The caller must
@@ -275,6 +289,13 @@ type ReadResponse struct {
 	// StoredTypes returns the data types of the stored samples of a channel in
 	// TimeRanges, maybe with repeats. They can differ from the type of its record.
 	StoredTypes func(ctx context.Context, key channel.Key) ([]telem.DataType, error)
+	// MixedUnits returns two units, as text, when the samples of a channel in ranges do
+	// not come as numbers in one unit, and none otherwise.
+	MixedUnits func(
+		ctx context.Context,
+		ch channel.Channel,
+		ranges []telem.TimeRange,
+	) ([]string, error)
 	// Name returns err with each channel error in it naming its channel for the
 	// caller of the read. An encoder runs after the middleware that names errors
 	// returns, so it passes each error of its iterators through Name.
@@ -289,17 +310,18 @@ func (s *Service) Read(ctx context.Context, req ReadRequest) (ReadResponse, erro
 	if err != nil {
 		return ReadResponse{}, err
 	}
-	var channels []channel.Channel
-	if err = s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		if err := s.enforceRetrieve(ctx, snap, subject, req.Keys); err != nil {
-			return err
-		}
-		return s.cfg.Channel.NewRetrieve().
-			Entries(&channels).
-			Where(channel.MatchKeys(req.Keys...)).
-			Exec(ctx, snap)
-	}); err != nil {
+	channels, err := s.readableChannels(ctx, subject, req.Keys)
+	if err != nil {
 		return ReadResponse{}, err
+	}
+	// The read opens many iterators, and a channel can get another unit between two.
+	units, err := s.cfg.Framer.FixUnits(ctx, req.Units, req.Keys)
+	if err != nil {
+		return ReadResponse{}, err
+	}
+	var requested *framer.UnitSelection
+	if req.UnitsRequested {
+		requested = &units
 	}
 	return ReadResponse{
 		Channels:    channels,
@@ -309,6 +331,7 @@ func (s *Service) Read(ctx context.Context, req ReadRequest) (ReadResponse, erro
 		Latest:      req.Latest,
 		Earliest:    req.Earliest,
 		Contiguous:  req.Contiguous,
+		Units:       requested,
 		OpenIterator: func(
 			ctx context.Context,
 			keys channel.Keys,
@@ -322,6 +345,7 @@ func (s *Service) Read(ctx context.Context, req ReadRequest) (ReadResponse, erro
 				Reduction:   req.Reduction,
 				ChunkSize:   int64(max(req.Latest, req.Earliest)),
 				Contiguous:  contiguous,
+				Units:       units,
 			})
 		},
 		StoredTypes: func(
@@ -330,10 +354,39 @@ func (s *Service) Read(ctx context.Context, req ReadRequest) (ReadResponse, erro
 		) ([]telem.DataType, error) {
 			return s.storedTypes(ctx, key, ranges)
 		},
+		MixedUnits: func(
+			ctx context.Context,
+			ch channel.Channel,
+			ranges []telem.TimeRange,
+		) ([]string, error) {
+			return s.cfg.Framer.MixedUnits(ctx, units, ch, ranges)
+		},
 		Name: func(ctx context.Context, err error) error {
 			return s.cfg.Namer.Name(ctx, subject, err)
 		},
 	}, nil
+}
+
+// readableChannels returns the channels of keys. It returns an error wrapping
+// access.ErrDenied when subject may not retrieve all of them.
+func (s *Service) readableChannels(
+	ctx context.Context,
+	subject resource.ID,
+	keys channel.Keys,
+) ([]channel.Channel, error) {
+	var channels []channel.Channel
+	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		if err := s.enforceRetrieve(ctx, snap, subject, keys); err != nil {
+			return err
+		}
+		return s.cfg.Channel.NewRetrieve().
+			Entries(&channels).
+			Where(channel.MatchKeys(keys...)).
+			Exec(ctx, snap)
+	}); err != nil {
+		return nil, err
+	}
+	return channels, nil
 }
 
 // untimedIn returns the distinct keys of untimed that keys holds.
@@ -560,6 +613,10 @@ func (s *Service) openIterator(
 	}); err != nil {
 		return nil, err
 	}
+	units, err := s.cfg.Framer.FixUnits(ctx, req.Units, req.Keys)
+	if err != nil {
+		return nil, err
+	}
 	iter, err := s.cfg.Framer.NewStreamIterator(ctx, framer.IteratorConfig{
 		Bounds:      req.Bounds,
 		Keys:        req.Keys,
@@ -567,6 +624,7 @@ func (s *Service) openIterator(
 		ChunkSize:   req.ChunkSize,
 		Reduction:   req.Reduction,
 		Contiguous:  req.Contiguous,
+		Units:       units,
 	})
 	if err != nil {
 		return nil, err
@@ -574,6 +632,7 @@ func (s *Service) openIterator(
 	if err := stream.Send(IteratorResponse{
 		Variant: framer.IteratorResponseVariantAck,
 		Ack:     true,
+		Units:   units,
 	}); err != nil {
 		return nil, errors.Combine(err, release(iter))
 	}
@@ -727,8 +786,17 @@ type WriterConfig struct {
 	// that holds time.
 	ArrivalTimed bool `json:"arrival_timed"`
 	// DataTypes names the data type that the writer writes for a channel of Keys, by
-	// key. A channel with no entry takes its data type at the open.
+	// key. A channel with no entry takes its data type at the open. A built-in channel
+	// takes only its own data type.
 	DataTypes map[channel.Key]telem.DataType `json:"data_types"`
+	// Units names the unit of the samples that the writer writes to a channel of Keys,
+	// by key. A channel with no entry takes the unit that it has at the open. The units
+	// of a channel get an entry for a new unit, and the unit of the channel stays.
+	Units map[channel.Key]string `json:"units"`
+	// UnitKeys names the unit as Units does, by its key in the units of the channel. A
+	// label that is corrected keeps its key, so a writer that opens again with a key
+	// writes the unit that it wrote before.
+	UnitKeys map[channel.Key]uint16 `json:"unit_keys"`
 	// SkipsLate keeps the writer open when the time of a write does not fit. The write
 	// then leaves out the samples that do not fit, and stores and streams the rest. It
 	// also stores and does not stream each sample that is more than 1 s older than the
@@ -1018,6 +1086,8 @@ func (c WriterConfig) framerConfig(subject resource.ID) framer.WriterConfig {
 		TimeOf:                   c.TimeOf,
 		ArrivalTimed:             new(c.ArrivalTimed),
 		DataTypes:                c.DataTypes,
+		Units:                    c.Units,
+		UnitKeys:                 c.UnitKeys,
 		SkipsLate:                new(c.SkipsLate),
 	}
 }

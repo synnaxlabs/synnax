@@ -53,7 +53,10 @@ describe("ranger.Client", () => {
     it("should keep the attached configuration on the cached range", async () => {
       const range = createPayload();
       const project = uuid.create();
-      const warnings: ranger.AttachWarning[] = [{ type: "no_commit", project }];
+      const warnings: ranger.AttachWarning[] = [
+        { type: "no_commit", project },
+        { type: "commit_missing", hash: "3b4f".repeat(10), reason: "Try again later." },
+      ];
       const send = vi
         .fn()
         .mockResolvedValueOnce({ ranges: [range] })
@@ -64,6 +67,39 @@ describe("ranger.Client", () => {
       expect(await retrieved.attachConfiguration()).toEqual(warnings);
       expect((await ranges.retrieve(range.key)).configuration).toEqual(configuration);
       expect(send).toHaveBeenCalledTimes(2);
+    });
+
+    it("should keep a small edit that comes right after a large one", async () => {
+      const range = createPayload();
+      const send = vi.fn().mockResolvedValue({ ranges: [range] });
+      const { ranges, push } = await createStreamedClient(send);
+      await ranges.retrieve(range.key);
+      const large = Array.from({ length: 2000 }, (_, i) =>
+        ranger.set({ path: ["name"], value: `Hot fire ${i}` }),
+      );
+      const color = { type: "named", key: uuid.create() };
+      const frame = { key: range.key, dispatchKey: "remote" };
+      await push(
+        new framer.Frame({
+          [ranger.ACTION_CHANNEL_NAME]: new Series([
+            { ...frame, seq: 1, actions: large },
+          ]),
+        }),
+      );
+      await push(
+        new framer.Frame({
+          [ranger.ACTION_CHANNEL_NAME]: new Series([
+            {
+              ...frame,
+              seq: 2,
+              actions: [ranger.set({ path: ["color"], value: color })],
+            },
+          ]),
+        }),
+      );
+      const got = await ranges.retrieve(range.key);
+      expect(got.name).toBe("Hot fire 1999");
+      expect(got.color).toEqual(color);
     });
 
     it("should read a range again when another client attaches", async () => {
@@ -131,9 +167,9 @@ describe("ranger.Client", () => {
     });
   });
 
-  describe("kv", () => {
+  describe("metadata", () => {
     it("should keep a pair that another client sets during the first read", async () => {
-      const pair: ranger.kv.Pair = {
+      const pair: ranger.metadata.Pair = {
         range: uuid.create(),
         key: "operator",
         value: "old",
@@ -141,18 +177,18 @@ describe("ranger.Client", () => {
       const { promise: read, resolve: land } = Promise.withResolvers<unknown>();
       const send = vi.fn().mockReturnValueOnce(read);
       const { ranges, push } = await createStreamedClient(send);
-      const retrieved = ranges.kv.retrieve(pair.range);
+      const retrieved = ranges.metadata.retrieve(pair.range);
       await expect.poll(() => send.mock.calls.length).toBe(1);
       const changed = { ...pair, value: "new" };
       await push(
-        new framer.Frame({ [ranger.kv.SET_CHANNEL_NAME]: new Series([changed]) }),
+        new framer.Frame({ [ranger.metadata.SET_CHANNEL_NAME]: new Series([changed]) }),
       );
       land({ pairs: [pair] });
       expect(await retrieved).toEqual([changed]);
     });
 
     it("should read a pair that was deleted and then set again", async () => {
-      const pair: ranger.kv.Pair = {
+      const pair: ranger.metadata.Pair = {
         range: uuid.create(),
         key: "operator",
         value: "first",
@@ -163,13 +199,15 @@ describe("ranger.Client", () => {
         .mockResolvedValueOnce({ pairs: [pair] })
         .mockResolvedValue({ pairs: [again] });
       const { ranges, push } = await createStreamedClient(send);
-      expect(await ranges.kv.retrieve(pair.range)).toEqual([pair]);
+      expect(await ranges.metadata.retrieve(pair.range)).toEqual([pair]);
       await push(
         new framer.Frame({
-          [ranger.kv.DELETE_CHANNEL_NAME]: new Series([ranger.kv.createPairKey(pair)]),
+          [ranger.metadata.DELETE_CHANNEL_NAME]: new Series([
+            ranger.metadata.createPairKey(pair),
+          ]),
         }),
       );
-      expect(await ranges.kv.retrieve(pair.range)).toEqual([again]);
+      expect(await ranges.metadata.retrieve(pair.range)).toEqual([again]);
     });
   });
 });

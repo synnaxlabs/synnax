@@ -16,12 +16,13 @@ mod windows;
 
 #[cfg(target_os = "macos")]
 pub use macos::{
-    change, host, is_file_vault_on, is_firewall_open, observe, process_start, show, state_dir,
+    change, is_file_vault_on, is_firewall_open, observe, process_start, reveal, show,
+    show_settings, state_dir,
 };
 #[cfg(windows)]
 pub use windows::{
-    change, host, is_file_vault_on, is_firewall_open, is_taskbar_light, observe, process_start,
-    show, state_dir,
+    change, is_file_vault_on, is_firewall_open, is_taskbar_light, observe, process_start, reveal,
+    show, show_settings, state_dir,
 };
 
 use std::fs::File;
@@ -54,12 +55,15 @@ pub type Answer = Result<Vec<u8>, Refusal>;
 pub struct Input {
     /// The file that the person chose last.
     pub file: Option<PathBuf>,
+    /// The new folder for the data that the person chose last.
+    pub folder: Option<String>,
     pub password: Option<String>,
 }
 
-/// What a command reads from this tool. The command has more rights than this tool, so
+/// What a command reads from this tool. Such a command has more rights than this tool, so
 /// it gets the content of a file and never the path. A password never goes in the
-/// arguments, which every program can read.
+/// arguments, which every program can read. A path stays out of them too, so
+/// nothing must quote it.
 struct Content {
     source: Box<dyn Read>,
     /// The size as the command gets it, before the content.
@@ -72,6 +76,11 @@ impl Content {
             source: Box::new(source),
             size: size.to_be_bytes(),
         }
+    }
+
+    fn text(text: String) -> Self {
+        let size = text.len() as u64;
+        Self::new(Cursor::new(text), size)
     }
 
     /// Sends all that comes after the size.
@@ -90,18 +99,10 @@ fn open_content(change: Change, input: Input) -> Result<Option<Content>, Refusal
             let size = file.metadata()?.len();
             Content::new(file, size)
         }
-        Change::Setup => {
-            let password = input.password.ok_or_else(|| missing("password"))?;
-            let size = password.len() as u64;
-            Content::new(Cursor::new(password), size)
-        }
+        Change::Move => Content::text(input.folder.ok_or_else(|| missing("folder"))?),
+        Change::Setup => Content::text(input.password.ok_or_else(|| missing("password"))?),
         _ => return Ok(None),
     }))
-}
-
-/// Returns the value of a setting that is on or off, as the Core takes it.
-fn on_or_off(on: bool) -> &'static str {
-    if on { "on" } else { "off" }
 }
 
 /// Reads the answer of a `synnax` command, and returns the data in it. The first
@@ -128,23 +129,47 @@ fn read_answer(answer: &[u8]) -> Answer {
 
 #[cfg(test)]
 pub mod testutil {
+    use serde_json::json;
+
     use crate::snapshot::Change;
 
     /// Returns one of each change, in the order of the contract. A hold matters only for
     /// the start.
     pub fn changes() -> Vec<Change> {
         let version = "0.64.0".parse().unwrap();
-        vec![
-            Change::Start,
-            Change::Stop,
-            Change::Restart,
-            Change::SetPort { port: 9091 },
-            Change::SetEncryption { on: true },
-            Change::SetEncryption { on: false },
-            Change::SetOtherComputers { on: true },
-            Change::SetOtherComputers { on: false },
-            Change::SetConsoleUpdates { on: true },
-            Change::SetConsoleUpdates { on: false },
+        let settings = [
+            json!({ "port": 9091 }),
+            json!({ "encryption": true }),
+            json!({ "encryption": false }),
+            json!({ "networks": "none" }),
+            json!({ "networks": "all" }),
+            json!({ "networks": "192.168.1.0/24" }),
+            json!({ "networks": "fd00:1234::/64" }),
+            json!({ "disk_reserve": 2000 }),
+            json!({ "driver": true }),
+            json!({ "driver": false }),
+            json!({ "verbose": true }),
+            json!({ "verbose": false }),
+            json!({ "console_updates": true }),
+            json!({ "console_updates": false }),
+            // The longest request.
+            json!({
+                "port": u16::MAX,
+                "encryption": false,
+                "networks": "2001:db8:1234:5678:9abc:def0:1234:5678/128",
+                "disk_reserve": u32::MAX,
+                "driver": false,
+                "verbose": false,
+                "console_updates": false,
+            }),
+        ];
+        let mut changes = vec![Change::Start, Change::Stop, Change::Restart];
+        for settings in settings {
+            changes.push(Change::Set(serde_json::from_value(settings).unwrap()));
+        }
+        changes.extend([
+            Change::Move,
+            Change::CancelMove,
             Change::Log,
             Change::SupportFile,
             Change::Update {
@@ -164,7 +189,8 @@ pub mod testutil {
             Change::Setup,
             #[cfg(target_os = "macos")]
             Change::Uninstall,
-        ]
+        ]);
+        changes
     }
 
     /// Returns what this tool relies on. The specs of the Core read the same file.
@@ -213,19 +239,27 @@ mod tests {
     }
 
     #[test]
-    fn sends_the_size_and_the_bytes_of_a_password() {
-        for (password, size) in [("", 0), ("a b", 3), ("café", 5)] {
-            let input = Input {
-                password: Some(password.into()),
+    fn sends_the_size_and_the_bytes_of_a_text() {
+        for (text, size) in [("", 0), ("a b", 3), ("café", 5)] {
+            let password = Input {
+                password: Some(text.into()),
                 ..Input::default()
             };
-            let content = open_content(Change::Setup, input).unwrap().unwrap();
-            assert_eq!(content.size, [0, 0, 0, 0, 0, 0, 0, size]);
-            let mut sent = Vec::new();
-            content.send(&mut sent).unwrap();
-            assert_eq!(sent, password.as_bytes());
+            let folder = Input {
+                folder: Some(text.into()),
+                ..Input::default()
+            };
+            for (change, input) in [(Change::Setup, password), (Change::Move, folder)] {
+                let content = open_content(change, input).unwrap().unwrap();
+                assert_eq!(content.size, [0, 0, 0, 0, 0, 0, 0, size]);
+                let mut sent = Vec::new();
+                content.send(&mut sent).unwrap();
+                assert_eq!(sent, text.as_bytes());
+            }
         }
-        assert!(open_content(Change::Setup, Input::default()).is_err());
+        for change in [Change::Setup, Change::Move] {
+            assert!(open_content(change, Input::default()).is_err());
+        }
     }
 
     #[test]

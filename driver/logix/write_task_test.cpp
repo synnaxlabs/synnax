@@ -178,9 +178,20 @@ TEST_F(LogixWriteTest, WarnsAboutRefusals) {
     };
     ASSERT_EVENTUALLY_EQ(
         warning(),
-        missing.name +
+        "Channel " + missing.name +
             " (Missing): the controller has no tag or array element of this name."
     );
+}
+
+/// @brief it should accept the channel of another tag that is disabled.
+TEST_F(LogixWriteTest, AcceptsADisabledEntryOnASharedChannel) {
+    const auto rate = this->bind("Counts[3]");
+    this->bind("Counts[4]");
+    this->config["channels"][1]["cmd_channel"] = rate.key;
+    this->config["channels"][1]["disabled"] = true;
+    x::json::Parser parser(this->config);
+    const WriteTaskConfig cfg(this->client, parser);
+    ASSERT_NIL(parser.error());
 }
 
 /// @brief it should name the field of each mistake in a config.
@@ -201,7 +212,8 @@ TEST_F(LogixWriteTest, ConfigErrors) {
     this->config["channels"][1]["cmd_channel"] = rate.key;
     EXPECT_EQ(
         this->config_error("channels.1.cmd_channel"),
-        "another channel in the task takes commands from it"
+        "Counts[3] and Counts[4] both use channel " + rate.name +
+            ". Give each its own channel, or switch one off, then deploy the task."
     );
     this->config["channels"][1]["cmd_channel"] = 0;
     EXPECT_EQ(

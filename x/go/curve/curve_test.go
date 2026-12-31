@@ -38,7 +38,7 @@ var _ = Describe("Evaluate", func() {
 			Values   []*float64  `json:"values"`
 		}
 		Expect(json.Unmarshal(
-			MustSucceed(os.ReadFile("testdata/values.json")),
+			MustSucceed(os.ReadFile("../../testdata/curve/values.json")),
 			&cases,
 		)).To(Succeed())
 		Expect(cases).ToNot(BeEmpty())

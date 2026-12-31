@@ -47,9 +47,8 @@ type controls struct {
 	// groups holds, for each stored channel, its group in each session that writes it.
 	groups   map[cesium.ChannelKey][]*group
 	commands commands
-	// left counts the closes and the failed opens of shared writers. Each count comes
-	// after the claims of the writer are free, and before the session gives up the
-	// entries.
+	// left counts the closes and the failed opens of the sessions. Each count comes
+	// after the claims of the session are free, and before it gives up the entries.
 	left atomic.Uint64
 	mu   sync.Mutex
 }
@@ -71,7 +70,7 @@ func (cs *controls) groupEntry(ch channel.Channel) *groupEntry {
 	if ctl.entry == nil {
 		ctl.entry = &groupEntry{
 			first:   cesium.ChannelKey(ch.Key()),
-			members: make(map[string]*groupMember),
+			members: make(set.Set[*groupMember]),
 			ins:     cs.ins,
 		}
 	}
@@ -83,7 +82,7 @@ func (cs *controls) groupEntry(ch channel.Channel) *groupEntry {
 func (cs *controls) releaseGroups(ws []*clockWriter) {
 	for _, c := range ws {
 		cs.leaveGroup(c.group, c.member.keys)
-		cs.release(channel.Key(c.entry.first))
+		cs.release(channel.Key(c.group.entry.first))
 	}
 }
 
@@ -120,13 +119,12 @@ func (cs *controls) joinGroup(g *group, keys []cesium.ChannelKey) {
 	}
 }
 
-// storeGroups records the writer that stores each group of ws: the shared writer of the
-// session, or else the own writer of the handle.
-func (cs *controls) storeGroups(ws []*clockWriter, shared *cesium.Writer) {
+// storeGroups records w, the Cesium writer of the session, for each group of ws.
+func (cs *controls) storeGroups(ws []*clockWriter, w *cesium.Writer) {
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
 	for _, c := range ws {
-		c.group.w, c.group.clock = cmp.Or(shared, c.own), c.clock
+		c.group.w, c.group.clock = w, c.clock
 	}
 }
 

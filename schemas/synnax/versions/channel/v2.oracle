@@ -20,8 +20,6 @@ LocalKey = v0.LocalKey
 
 Name = v0.Name
 
-CommandStatePair = v1.CommandStatePair
-
 Channel struct extends v1.Channel {
     -internal
     -operations
@@ -103,6 +101,12 @@ Tombstone struct {
         @doc value """
             is the project of a channel deleted from the top of the project. Absent for
             a channel deleted from a group or from the top of the Global tier.
+        """
+    }
+    labeled bool         {
+        @doc value """
+            is true when the deleted channel had a unit. The unit on a display that
+            holds the channel is then a real one, not only text.
         """
     }
 

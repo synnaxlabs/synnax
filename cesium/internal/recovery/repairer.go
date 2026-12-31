@@ -65,6 +65,8 @@ type repairer struct {
 	files map[uint64]channel.Key
 	// fresh is the least alignment number that the repair gave a rebuilt pointer.
 	fresh uint64
+	// unitless holds each segment that the repair gave telem.UnknownUnit.
+	unitless []uint64
 	// aside holds the unrecovered segments whose files an earlier repair set aside,
 	// such as one that a crash stopped before its commit point.
 	aside set.Set[uint64]
@@ -345,10 +347,10 @@ func bury(s *state.Snapshot) []RepairSegment {
 	return out
 }
 
-// find reads the logs: it applies each entry before the first bad frame to the state,
-// and lists the bad frames and their records. With a bad part, the state lacks the
-// records of that part, which an entry can name, so find applies each record alone,
-// as after a bad frame, once it knows every later entry.
+// find reads the logs: it applies each entry before the first bad frame to the state
+// with replay, and lists the bad frames and their records. With a bad part, the state
+// lacks the records of that part, which an entry can name, so find applies each record
+// alone, as after a bad frame, once it knows every later entry.
 func (rp *repairer) find(ctx context.Context) error {
 	rp.gap, rp.all, rp.since = newLater(), newLater(), newLater()
 	strict := len(rp.rep.BadParts) == 0
@@ -363,7 +365,7 @@ func (rp *repairer) find(ctx context.Context) error {
 				if !strict {
 					return nil
 				}
-				return rp.state.Replay(sequence, records)
+				return rp.replay(sequence, records)
 			}
 			if gap == 1 {
 				rp.gap.add(records)
@@ -399,6 +401,32 @@ func (rp *repairer) find(ctx context.Context) error {
 			rp.rep.BadFiles,
 			BadFile{File: log.Name(l.generation), Reason: l.reason},
 		)
+	}
+	return nil
+}
+
+// replay applies the records of the entry of sequence, which no damage comes before, as
+// an open does, but skips and lists each Seal that the state refuses, since a Seal adds
+// no sample. It fails on any other refused record: without it, a later Commit can take
+// the wrong bytes, or a channel does not read.
+func (rp *repairer) replay(sequence uint64, records []log.Record) error {
+	skipped, err := rp.state.ReplayEach(sequence, records)
+	if err != nil {
+		return err
+	}
+	for _, s := range skipped {
+		rec := recordOf(sequence, s.Record)
+		if _, ok := s.Record.(*log.Seal); !ok {
+			return errors.Wrapf(
+				s.Reason,
+				"a repair cannot skip the %s of entry %d",
+				rec.Kind,
+				sequence,
+			)
+		}
+		rec.Reason = s.Reason.Error()
+		rp.rep.Skipped = append(rp.rep.Skipped, rec)
+		rp.rep.Refused = true
 	}
 	return nil
 }
@@ -510,7 +538,7 @@ func (r *Recovery) lostOf(bf BadFrame, off, at int64) ([]RepairRecord, error) {
 		return nil, err
 	}
 	count, entries, ok := log.DecodeUnchecked(b)
-	if block := (off + log.BlockSize - 1) &^ (log.BlockSize - 1); !ok && block < at {
+	if block := log.NextBlock(off); !ok && block < at {
 		count, entries, ok = log.DecodeUnchecked(b[block-off:])
 	}
 	if !ok {
@@ -582,6 +610,8 @@ func recordOf(sequence uint64, rec log.Record) RepairRecord {
 		}
 	case *log.Replace:
 		out.Kind = "Replace"
+	case *log.Kept:
+		out.Kind = "Kept"
 	case *log.Drop:
 		out.Kind, out.Key = "Drop", rec.Key
 	case *log.Restart:

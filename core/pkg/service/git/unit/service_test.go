@@ -50,6 +50,8 @@ var _ = Describe("Service", func() {
 		Entry("repository", func(c *unit.ServiceConfig) { c.Git = nil }, "git"),
 		Entry("remote", func(c *unit.ServiceConfig) { c.Remote = nil }, "remote"),
 		Entry("commits", func(c *unit.ServiceConfig) { c.Commit = nil }, "commit"),
+		Entry("projects", func(c *unit.ServiceConfig) { c.Project = nil }, "project"),
+		Entry("users", func(c *unit.ServiceConfig) { c.User = nil }, "user"),
 	)
 
 	Describe("Retrieve", func() {

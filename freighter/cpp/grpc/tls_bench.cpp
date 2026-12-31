@@ -12,7 +12,6 @@
 #include <vector>
 
 #include "benchmark/benchmark.h"
-
 #include "openssl/bio.h"
 #include "openssl/evp.h"
 #include "openssl/ssl.h"

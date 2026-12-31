@@ -33,6 +33,10 @@ service TaskDispatchService {
   rpc Exec(DispatchRequest) returns (google.protobuf.Empty);
 }
 
+service TaskTareService {
+  rpc Exec(TareRequest) returns (google.protobuf.Empty);
+}
+
 message CreateRequest {
   repeated service.task.pb.Task tasks = 1;
 }
@@ -58,4 +62,13 @@ message DispatchRequest {
   // actions holds the JSON encoding of each action, in the shape the HTTP dispatch
   // route takes, such as {"type": "set", "set": {...}}.
   repeated bytes actions = 3;
+}
+
+// TareRequest changes the tares of one task.
+message TareRequest {
+  string key = 1;
+  // tares holds the tares to store.
+  repeated service.task.pb.Tare tares = 2;
+  // clear holds the keys of the channels whose tares to remove.
+  repeated uint32 clear = 3;
 }

@@ -87,6 +87,7 @@ func (rp *repairer) repairGaps(ctx context.Context) error {
 	if err := rp.checkFiles(); err != nil {
 		return err
 	}
+	rp.listLostUnits()
 	rp.revive()
 	return nil
 }
@@ -137,6 +138,29 @@ func listedAgain(ranges []RepairExtent, spans []span) []RepairExtent {
 	})
 }
 
+// listLostUnits lists the channel of each segment that the repair gave the unknown unit
+// and that still holds a sample.
+func (rp *repairer) listLostUnits() {
+	for _, id := range rp.unitless {
+		if key, seg, ok := rp.state.ReplaySegment(id); ok && seg.Pointers.Len() > 0 {
+			rp.rep.LostUnits = append(rp.rep.LostUnits, key)
+		}
+	}
+	slices.Sort(rp.rep.LostUnits)
+	rp.rep.LostUnits = slices.Compact(rp.rep.LostUnits)
+}
+
+// unitOfCopy returns the unit of the copy that a later Replace makes of segment, and
+// false when none does.
+func (rp *repairer) unitOfCopy(segment uint64) (uint16, bool) {
+	r, ok := rp.after.replaced[segment]
+	if !ok {
+		return 0, false
+	}
+	cr, ok := rp.after.created[r.New]
+	return cr.Unit, ok
+}
+
 // apply puts p into the state in place of the lost entries up to sequence: limits above
 // every value of the later entries and of the files, the placed segments, a commit for
 // each clock write at a fresh alignment or at the alignment of its copy, and the end of
@@ -155,13 +179,22 @@ func (rp *repairer) apply(sequence uint64, placed []placement, p *plan) error {
 		},
 	}
 	for _, pl := range placed {
-		rb.Creates = append(rb.Creates, log.Create{
+		c := log.Create{
 			Segment:  pl.id,
 			Key:      pl.key,
 			Clock:    pl.cfg.Clock,
 			Version:  segment.VersionOf(pl.cfg.DataType),
 			DataType: pl.cfg.DataType,
-		})
+		}
+		// The checksums that place a file do not cover its unit. Stamps have none.
+		if pl.key != pl.cfg.Clock {
+			var ok bool
+			if c.Unit, ok = rp.unitOfCopy(pl.id); !ok {
+				c.Unit = telem.UnknownUnit
+				rp.unitless = append(rp.unitless, pl.id)
+			}
+		}
+		rb.Creates = append(rb.Creates, c)
 	}
 	ends := make(map[uint64]int64)
 	for _, g := range p.groups {
@@ -202,8 +235,8 @@ func (p *plan) refuse(pieces []state.Unplaced) {
 	for _, g := range p.groups {
 		var reason error
 		for _, s := range g.spans() {
-			if err := refused[s.cfg.ID]; err != nil && reason == nil {
-				reason = err
+			if reason = refused[s.cfg.ID]; reason != nil {
+				break
 			}
 		}
 		if reason == nil {
@@ -294,11 +327,11 @@ func (rp *repairer) fileLimit() (uint64, error) {
 	return limit, nil
 }
 
-// replayEach applies the records of the entry of sequence after a bad frame one at a
-// time. It lists those that break a rule, and lists as unplaced the bytes of each slot
-// of a Commit that the state leaves out, unless their file is gone, as when a later
-// delete took the whole segment. A Reserve below the limits of the rebuild is not
-// listed: the rebuild raised the limits above every later Reserve. Neither is a
+// replayEach applies the records of the entry of sequence after a bad frame, as
+// replayCopies does. It lists those that break a rule, and lists as unplaced the bytes
+// of each slot of a Commit that the state leaves out, unless their file is gone, as
+// when a later delete took the whole segment. A Reserve below the limits of the rebuild
+// is not listed: the rebuild raised the limits above every later Reserve. Neither is a
 // Tombstone of a key whose every segment is in a later part, which holds what it left.
 func (rp *repairer) replayEach(sequence uint64, records []log.Record) error {
 	records, stale, err := rp.retake(records)
@@ -505,7 +538,7 @@ func (rp *repairer) listCopies(
 					Key:       c.key,
 					Segment:   c.r.Old,
 					file:      c.old.File,
-					TimeRange: timeRangeOf(c.old.Pointers),
+					TimeRange: c.old.Pointers.TimeRange(),
 				})
 			}
 			continue

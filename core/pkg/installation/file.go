@@ -8,15 +8,14 @@
 // included in the file licenses/APL.txt.
 
 // Package installation holds what a Core that runs as a service tells its own
-// computer: its state in core.json, the hold of an administrator in hold.json, and the
-// last update in update.json. They are files in the state folder, which every user of
-// the computer can read and only administrators can write. No file holds a secret or a
-// sample. The package also gives an administrator the log of the Core and a support
-// file.
+// computer: its state in core.json, the hold of an administrator in hold.json, the last
+// update in update.json, the last move of its data in move.json, and copies of its log,
+// its crash log, and its config file. They are files in the state folder, which every
+// user of the computer can read and only administrators can write. No file holds a
+// secret or a sample. The package also gives the log of the Core and a support file.
 package installation
 
 import (
-	"bytes"
 	"encoding/json/v2"
 	"os"
 	"path/filepath"
@@ -31,11 +30,27 @@ const (
 	stateFile  = "core.json"
 	holdFile   = "hold.json"
 	updateFile = "update.json"
+	moveFile   = "move.json"
 )
 
 // ReadState returns the last state that the Core wrote to the state folder dir, or nil
 // when it holds none. The Core that wrote it can be gone: see State.Live.
 func ReadState(dir string) (*State, error) { return read[State](dir, stateFile) }
+
+// WriteConsoleUpdates sets the setting for updates from the Console in the last state
+// in the state folder dir, for a Core that does not run. A Core that runs writes its
+// state itself, so WriteConsoleUpdates then changes nothing.
+func WriteConsoleUpdates(dir string, on bool) error {
+	s, err := ReadState(dir)
+	if err != nil || s == nil || s.ConsoleUpdates == on {
+		return err
+	}
+	if live, err := s.Live(); err != nil || live {
+		return err
+	}
+	s.ConsoleUpdates = on
+	return secureAndWrite(dir, stateFile, *s)
+}
 
 // ReadHold returns the hold in the state folder dir, or nil when no administrator holds
 // the Core.
@@ -63,8 +78,27 @@ func WriteUpdate(dir string, u Update) error {
 	return secureAndWrite(dir, updateFile, u)
 }
 
+// ReadMove returns the last move of the data in the state folder dir, or nil when it
+// holds none. The process that wrote it can be gone: see Move.Live.
+func ReadMove(dir string) (*Move, error) { return read[Move](dir, moveFile) }
+
+// WriteMove stores m in the state folder dir, which it creates if it does not exist. It
+// names this process as the one that moves the data, and sets the time of the write.
+func WriteMove(dir string, m Move) error {
+	var err error
+	if m.Process, m.Started, err = thisProcess(); err != nil {
+		return err
+	}
+	m.Updated = telem.NewTimeStamp(time.Now())
+	return secureAndWrite(dir, moveFile, m)
+}
+
+// RemoveMove removes the last move of the data from the state folder dir. It does
+// nothing when dir holds none.
+func RemoveMove(dir string) error { return remove(dir, moveFile) }
+
 type content interface {
-	State | Hold | Update
+	State | Hold | Update | Move
 	Validate() error
 }
 
@@ -132,12 +166,7 @@ func write[T content](dir, name string, v T) error {
 	if err != nil {
 		return err
 	}
-	path := filepath.Join(dir, name)
-	if err = xfs.ReplaceFile(path, bytes.NewReader(data), filePerm); err != nil {
-		return err
-	}
-	// secureDir deletes a file that another account owns.
-	return xfs.OwnByAdmins(path)
+	return replace(filepath.Join(dir, name), data)
 }
 
 // overwrite writes v into the file name in dir, which needs no space for a second file.

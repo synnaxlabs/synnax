@@ -10,14 +10,18 @@
 import { color, label, panel, project, ranger, type Synnax } from "@synnaxlabs/client";
 import {
   createTestClient,
+  failRequests,
   holdRequests,
   holdResponses,
 } from "@synnaxlabs/client/testutil";
+import { Unreachable } from "@synnaxlabs/freighter";
 import { List } from "@synnaxlabs/lyra/list";
+import { scrollGaps } from "@synnaxlabs/lyra/styletest";
 import { color as xcolor, sleep, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { assert, describe, expect, it, onTestFinished } from "vitest";
+import { userEvent } from "vitest/browser";
 
 import { renderLinePlot } from "@/feature/lineplot/testutil";
 import { Toolbar } from "@/feature/lineplot/toolbar";
@@ -28,14 +32,20 @@ import { Modals } from "@/platform/modals";
 import { createTestRange, createTestRangeName } from "@/platform/range/testutil";
 import { Session } from "@/session";
 import {
+  centerOf,
   createConsoleWrapper,
   createTestClientWithGrants,
+  expectNear,
+  getCaret,
   type Grants,
+  guideLineOf,
+  guideLinesShown,
   HaulProvider,
   openContextMenu,
   resolveFocusedTab,
   selectTestProject,
   type TestStore,
+  textLeftOf,
 } from "@/testutil";
 
 const client = createTestClient();
@@ -146,7 +156,7 @@ const findLine = async (title: string, name: string): Promise<HTMLElement> =>
   );
 
 const draftInput = async (): Promise<HTMLInputElement> =>
-  await screen.findByPlaceholderText<HTMLInputElement>("Range name");
+  await screen.findByLabelText<HTMLInputElement>("Range name");
 
 const typeDraft = async (name: string): Promise<void> => {
   const input = await draftInput();
@@ -295,6 +305,29 @@ describe("range/Toolbar", () => {
       expect(screen.queryByText("Star a range to add it here")).toBeNull();
     });
 
+    it("should say why the lists are empty while the Core is down, and list the ranges once it is back", async () => {
+      const rng = await createRange(
+        uniqueName("known"),
+        TimeStamp.now().spanRange(TimeSpan.seconds(10)),
+      );
+      const viewer = createTestClient();
+      const core = { down: true };
+      failRequests(
+        viewer,
+        (target) => core.down && target === "/range/retrieve",
+        new Unreachable({ message: "Cannot reach Core" }),
+      );
+      const { remount } = await renderToolbar({ as: viewer, favorites: [rng] });
+      const recent = within(groupOf("Recent"));
+      expect(await recent.findByText("Failed to retrieve ranges")).toBeTruthy();
+      expect(recent.getByText("Cannot reach Core")).toBeTruthy();
+      expect(screen.queryByText("Star a range to add it here")).toBeNull();
+      core.down = false;
+      remount();
+      await waitForLine("Favorites", rng.name);
+      expect(screen.queryByText("Failed to retrieve ranges")).toBeNull();
+    });
+
     it("should show no start for a favorite with no start", async () => {
       const rng = await createRange(
         uniqueName("unscheduled"),
@@ -334,6 +367,25 @@ describe("range/Toolbar", () => {
       await waitFor(() => expect(queryLine("Recent", phase.name)).toBeNull());
       fireEvent.click(within(ended).getByRole("button", { name: "Expand" }));
       expect(await findLine("Recent", phase.name)).toBeTruthy();
+    });
+
+    it("should line up a heading with its lines, and a guide line with its caret", async () => {
+      const now = TimeStamp.now();
+      const ended = new TimeRange(now.sub(TimeSpan.seconds(5)), now);
+      const parent = await createRange(uniqueName("parent"), ended);
+      const child = await createRange(uniqueName("child"), ended, parent.key);
+      await renderToolbar();
+      const line = await findLine("Recent", parent.name);
+      const title = within(groupOf("Recent")).getByText("Recent");
+      const caret = centerOf(getCaret(line));
+      expectNear(centerOf(getCaret(title)), caret);
+      expectNear(textLeftOf(title), textLeftOf(within(line).getByText(parent.name)));
+      fireEvent.click(within(line).getByRole("button", { name: "Expand" }));
+      const childLine = await findLine("Recent", child.name);
+      expectNear(guideLineOf(childLine), caret);
+      expect(guideLinesShown(childLine)).toBe(false);
+      await userEvent.hover(childLine);
+      expect(guideLinesShown(childLine)).toBe(true);
     });
 
     it("should keep a collapsed group collapsed after a remount", async () => {
@@ -381,9 +433,7 @@ describe("range/Toolbar", () => {
       const input = await draftInput();
       fireEvent.change(input, { target: { value: name } });
       fireEvent.keyDown(input, { key: "Escape" });
-      await waitFor(() =>
-        expect(screen.queryByPlaceholderText("Range name")).toBeNull(),
-      );
+      await waitFor(() => expect(screen.queryByLabelText("Range name")).toBeNull());
       expect(await reader.ranges.retrieve([name])).toEqual([]);
     });
 
@@ -415,7 +465,7 @@ describe("range/Toolbar", () => {
       expect(child.parent).toBe(parent.key);
     });
 
-    it("should open the create form for a child of a range that is not running", async () => {
+    it("should create the child of an ended range with the time of its parent", async () => {
       const rng = await createRange(
         uniqueName("ended"),
         new TimeRange(TimeStamp.now().sub(TimeSpan.minutes(2)), TimeStamp.now()),
@@ -426,7 +476,14 @@ describe("range/Toolbar", () => {
       fireEvent.click(
         await screen.findByRole("menuitem", { name: "Start child range" }),
       );
-      expect(await screen.findByRole("button", { name: "Create" })).toBeTruthy();
+      const name = createTestRangeName(client, "child");
+      fireEvent.change(await screen.findByLabelText("Range name"), {
+        target: { value: name },
+      });
+      fireEvent.click(await screen.findByRole("button", { name: "Create" }));
+      const child = await waitFor(async () => await readRange(name));
+      expect(child.parent).toBe(rng.key);
+      expect(child.timeRange).toEqual(rng.timeRange);
     });
 
     it("should open a collapsed Running group to show the draft", async () => {
@@ -511,9 +568,7 @@ describe("range/Toolbar", () => {
         await within(line).findByRole("button", { name: "Stop and start next" }),
       );
       fireEvent.keyDown(await draftInput(), { key: "Escape" });
-      await waitFor(() =>
-        expect(screen.queryByPlaceholderText("Range name")).toBeNull(),
-      );
+      await waitFor(() => expect(screen.queryByLabelText("Range name")).toBeNull());
       expect(isRunning(await readRange(run.name))).toBe(true);
     });
 
@@ -524,10 +579,9 @@ describe("range/Toolbar", () => {
       );
       await draftInput();
       fireEvent.click(within(line).getByRole("button", { name: "Stop" }));
-      await waitFor(
-        () => expect(screen.queryByPlaceholderText("Range name")).toBeNull(),
-        { timeout: 5_000 },
-      );
+      await waitFor(() => expect(screen.queryByLabelText("Range name")).toBeNull(), {
+        timeout: 5_000,
+      });
     });
 
     it("should leave the range running when the next one fails to start", async () => {
@@ -576,7 +630,7 @@ describe("range/Toolbar", () => {
       // Long enough for the suggestion of the first draft to answer.
       await sleep.sleep(TimeSpan.milliseconds(500));
       expect(input.value).toBe("");
-      expect(screen.getByPlaceholderText<HTMLInputElement>("Range name")).toBe(input);
+      expect(screen.getByLabelText<HTMLInputElement>("Range name")).toBe(input);
     });
   });
 
@@ -667,6 +721,22 @@ describe("range/Toolbar", () => {
       fireEvent.click(await findLine("Favorites", rng.name));
       await expectFocusedRange(store, rng.key);
     });
+  });
+
+  it("should keep the place of its ranges when it starts to scroll", async () => {
+    const rng = await createRunning(uniqueName("scroll"));
+    await renderToolbar({ favorites: [rng] });
+    const line = await waitForLine("Favorites", rng.name);
+    const frame = line.closest(".console-range-toolbar__frame");
+    const header = groupOf("Favorites").querySelector(
+      ".console-range-toolbar__group-header",
+    );
+    assert(frame instanceof HTMLElement && header != null);
+    for (const el of [header, line]) {
+      const { fits, scrolls } = scrollGaps(el, frame);
+      expect(scrolls).toEqual(fits);
+      expect(fits.right).toBe(fits.left);
+    }
   });
 
   describe("header", () => {

@@ -23,7 +23,8 @@ env:
   # are far above each version that it compares with.
   OLD: 0.900.0
   NEW: 0.901.0
-  # The last stable release without a macOS installer. A person starts its Core by hand.
+  # The last stable release without a macOS installer. A person starts its Core in a
+  # terminal.
   STABLE: 0.62.1
 
 jobs:
@@ -97,7 +98,7 @@ jobs:
           TOOL: ${{ runner.temp }}/tool
         run: |
           package=github.com/synnaxlabs/synnax/pkg/version
-          contents="$TOOL/files/Synnax Core.app/Contents"
+          contents="$TOOL/files/Synnax Core Manager.app/Contents"
           mkdir "$TOOL/files"
           tar -xzf "$TOOL/manager.tar.gz" -C "$TOOL/files"
           for version in "$OLD" "$NEW"; do
@@ -106,7 +107,7 @@ jobs:
               "$contents/Info.plist"
             grep -F "<string>$version</string>" "$contents/Info.plist"
             tar -czf pkg/manager/assets/manager.tar.gz -C "$TOOL/files" \
-              "Synnax Core.app"
+              "Synnax Core Manager.app"
             ./go.sh build -ldflags="-w -s -X $package.version=$version" \
               -o "$OUT/synnax-v$version" .
           done

@@ -22,12 +22,16 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/text"
+	texttestutil "github.com/synnaxlabs/synnax/pkg/service/text/testutil"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/spatial"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Channel references", func() {
@@ -307,4 +311,72 @@ var _ = Describe("Color references", func() {
 			Expect(seen[0].Actions[0].Create.LinePlot).To(Equal(res))
 		},
 	)
+})
+
+var _ = Describe("Text style references", func() {
+	It(
+		"Should inline a deleted text style wherever the plot uses it",
+		func(ctx SpecContext) {
+			gone := texttestutil.Create(ctx, db, textSvc, text.Style{
+				Name: "Alarm", Size: 20, Weight: 700, Project: &proj.Key,
+			})
+			plot := defaults.Fill(lineplot.LinePlot{
+				Project: &proj.Key,
+				Name:    "styled",
+				Title:   lineplot.Title{TextStyle: texttestutil.Ref(gone)},
+				Axes: lineplot.Axes{
+					X1: lineplot.XAxis{LabelStyle: texttestutil.Ref(gone)},
+					Y2: lineplot.YAxis{LabelStyle: texttestutil.Ref(gone)},
+				},
+			})
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Create(ctx, &plot)
+			})).To(Succeed())
+			Expect(db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+				Expect(textSvc.Uses(ctx, snap, gone.Key)).
+					To(Equal([]resource.ID{plot.ResourceID()}))
+				return nil
+			})).To(Succeed())
+			rec := &Recorder[lineplot.Key, lineplot.Action]{}
+			DeferCleanup(svc.OnAction(rec.Record))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return textSvc.NewWriter(tx).Delete(ctx, gone.Key)
+			})).To(Succeed())
+			var res lineplot.LinePlot
+			Expect(svc.NewRetrieve().
+				Where(lineplot.MatchKeys(plot.Key)).
+				Entry(&res).
+				Exec(ctx, db)).To(Succeed())
+			fixed := texttestutil.Fixed(20, 700)
+			Expect(res.Title.TextStyle).To(Equal(fixed))
+			Expect(res.Axes.X1.LabelStyle).To(Equal(fixed))
+			Expect(res.Axes.Y2.LabelStyle).To(Equal(fixed))
+			Expect(res.Axes.Y1.LabelStyle).To(Equal(texttestutil.Builtin("Note")))
+			seen := rec.Snapshot()
+			Expect(seen).ToNot(BeEmpty())
+			last := seen[len(seen)-1]
+			Expect(last.Key).To(Equal(plot.Key))
+			Expect(last.Actions).To(HaveLen(1))
+			Expect(last.Actions[0].Create).ToNot(BeNil())
+			Expect(last.Actions[0].Create.LinePlot).To(Equal(res))
+		},
+	)
+
+	It("Should refuse a text style of another project", func(ctx SpecContext) {
+		other := project.Project{Name: "other"}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return projectSvc.NewWriter(tx).Create(ctx, &other)
+		})).To(Succeed())
+		style := texttestutil.Create(ctx, db, textSvc, text.Style{
+			Name: "Alarm", Size: 20, Weight: 700, Project: &other.Key,
+		})
+		plot := defaults.Fill(lineplot.LinePlot{
+			Project: &proj.Key,
+			Name:    "styled",
+			Title:   lineplot.Title{TextStyle: texttestutil.Ref(style)},
+		})
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Create(ctx, &plot)
+		})).To(MatchError(validate.ErrValidation))
+	})
 })

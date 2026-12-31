@@ -35,8 +35,12 @@ BaseChannel struct {
     node_name string = "" {
         @doc value "is the browse name of the OPC UA node."
     }
-    data_type telem.DataType = "float32" {
-        @doc value "is the data type of the Synnax channel."
+    data_type telem.DataType? {
+        @doc value """
+            is the data type of the values of the node. Absent takes the type of the
+            channel that the entry holds, or float32 for a new channel. With a scale, a
+            new channel is a float64.
+        """
         @ts type   "string"
     }
 
@@ -57,13 +61,16 @@ ReadChannel struct extends BaseChannel {
             and '&' escapes the next character. Empty reads the whole value.
         """
     }
-    scale   scale.Key?  {
+    scale   scale.Key?         {
         @doc value     """
             is the key of the scale that turns the reading into the value of the
             channel, if any.
         """
         @ref kind      use
         @ref on_delete restrict
+    }
+    raw     scale.RawReadings? {
+        @doc value "says where the task saves the readings, if it does."
     }
 
     @doc value  "is a single OPC UA node the task reads from."
@@ -106,7 +113,11 @@ ReadConfig struct extends task.ReadConfig {
         @ts type   "number"
     }
     stream_rate      telem.Rate = 25Hz {
-        @doc value "is the rate at which samples are streamed to Synnax, in Hertz."
+        @doc value """
+            is the rate at which samples are streamed to Synnax, in Hertz. It must be at
+            most the sample rate. When only one of the two rates is set, the default of
+            the other one moves to fit it.
+        """
         @ts type   "number"
     }
     device           opcua_server.Key? {

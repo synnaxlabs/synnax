@@ -108,6 +108,12 @@ inline ReadConfig ReadConfig::parse(x::json::Parser parser) {
             });
         return result;
     }();
+    if (!parser.has("stream_rate") && !parser.field_has_err("stream_rate") &&
+        !parser.field_has_err("sample_rate") && result.stream_rate > result.sample_rate)
+        result.stream_rate = result.sample_rate;
+    if (!parser.has("sample_rate") && !parser.field_has_err("stream_rate") &&
+        !parser.field_has_err("sample_rate") && result.stream_rate > result.sample_rate)
+        result.sample_rate = result.stream_rate;
     if (!parser.field_has_err("sample_rate") && !parser.field_has_err("stream_rate") &&
         !parser.field_has_err("channels"))
         x::json::check_samples_per_read(
@@ -258,6 +264,7 @@ HoldingRegisterReadChannel::parse(x::json::Parser parser) {
     static_cast<BaseReadChannel &>(result) = BaseReadChannel::parse(parser);
     static_cast<RegisterValue &>(result) = RegisterValue::parse(parser);
     result.scale = parser.field<std::optional<::synnax::scale::Key>>("scale");
+    result.raw = parser.field<std::optional<::synnax::scale::RawReadings>>("raw");
     result.type = parser.field<std::string>("type");
     return result;
 }
@@ -269,6 +276,7 @@ inline x::json::json HoldingRegisterReadChannel::to_json() const {
     if (const auto parent = RegisterValue::to_json(); parent.is_object())
         j.update(parent);
     if (this->scale.has_value()) j["scale"] = this->scale->to_json();
+    if (this->raw.has_value()) j["raw"] = this->raw->to_json();
     j["type"] = this->type;
     return j;
 }
@@ -279,6 +287,7 @@ InputRegisterReadChannel::parse(x::json::Parser parser) {
     static_cast<BaseReadChannel &>(result) = BaseReadChannel::parse(parser);
     static_cast<RegisterValue &>(result) = RegisterValue::parse(parser);
     result.scale = parser.field<std::optional<::synnax::scale::Key>>("scale");
+    result.raw = parser.field<std::optional<::synnax::scale::RawReadings>>("raw");
     result.type = parser.field<std::string>("type");
     return result;
 }
@@ -290,6 +299,7 @@ inline x::json::json InputRegisterReadChannel::to_json() const {
     if (const auto parent = RegisterValue::to_json(); parent.is_object())
         j.update(parent);
     if (this->scale.has_value()) j["scale"] = this->scale->to_json();
+    if (this->raw.has_value()) j["raw"] = this->raw->to_json();
     j["type"] = this->type;
     return j;
 }

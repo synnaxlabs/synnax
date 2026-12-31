@@ -13,7 +13,6 @@ import (
 	"context"
 	"encoding/binary"
 	"strconv"
-	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -359,16 +358,11 @@ var _ = Describe("Repair of a bad part", func() {
 	It("Should lose a record whose channel record is lost when two channel "+
 		"directories hold its file", func(ctx SpecContext) {
 		last, other := keys[len(keys)-1], keys[len(keys)-2]
-		dir := strconv.Itoa(int(last))
-		var name string
-		for _, info := range MustSucceed(fs.List(dir)) {
-			if strings.HasSuffix(info.Name(), ".seg") {
-				name = info.Name()
-			}
-		}
-		Expect(name).ToNot(BeEmpty())
-		data := MustSucceed(xfs.ReadFile(fs, dir+"/"+name))
-		copied := strconv.Itoa(int(keys[0])) + "/" + name
+		names := segmentNames(fs, last)
+		Expect(names).ToNot(BeEmpty())
+		name := names[len(names)-1]
+		data := MustSucceed(xfs.ReadFile(fs, channelKeyToPath(last)+"/"+name))
+		copied := channelKeyToPath(keys[0]) + "/" + name
 		Expect(xfs.WriteFile(fs, copied, data)).To(Succeed())
 		damage(func(b []byte) { b[segs+8] ^= 0xFF })
 		rep := repair(ctx)

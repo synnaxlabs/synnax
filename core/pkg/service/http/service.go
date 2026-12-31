@@ -73,6 +73,9 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL]
 	Signals *signals.Provider
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 }
 
@@ -225,8 +228,10 @@ func readServiceConfig(
 		HashEntry:        (*ReadConfig).HashContent,
 		HashReferences:   reads.hash,
 		CheckReferences:  reads.checkReferences,
+		CheckUnits:       reads.checkUnits,
 		DetachReferences: reads.detachReferences,
 		HashedTables:     hashedTables(),
+		Slots:            reads.slots,
 		ResolveEntry:     reads.resolve,
 		ImportEntry:      reads.importInline,
 		ValidateEntry:    (*ReadConfig).Validate,
@@ -257,6 +262,7 @@ func writeServiceConfig(
 		CheckReferences:  writes.checkReferences,
 		DetachReferences: writes.detachReferences,
 		HashedTables:     hashedTables(),
+		Slots:            writes.slots,
 		ResolveEntry:     writes.resolve,
 		ReconcileEntry:   reconcileWrite,
 		InlineReads:      inlineReads,

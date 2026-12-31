@@ -235,6 +235,10 @@ public:
     /// does for a tag whose external access is None. set lifts it.
     void deny(const std::string &name);
 
+    /// @brief makes the controller answer that it does not support a service. A refused
+    /// Service::MULTIPLE refuses the whole packet.
+    void refuse(Service service);
+
     /// @brief makes the controller take this long to answer each packet. Each
     /// connection waits for its own answers only.
     void set_delay(std::chrono::milliseconds delay);
@@ -329,6 +333,7 @@ private:
     std::uint32_t next_id = 1;
     std::size_t accept_count = 0;
     std::map<Service, std::size_t> request_counts;
+    std::set<Service> refused;
     std::vector<std::string> request_paths;
     std::chrono::milliseconds delay{0};
     bool silent = false;

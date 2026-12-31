@@ -34,9 +34,7 @@ var _ = Describe("Writer", func() {
 	Describe("Name Validation", func() {
 		DescribeTable("Should accept valid names", func(ctx SpecContext, name string) {
 			ch := channel.Channel{Name: name, DataType: telem.Float64T, Virtual: true}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &ch)
-			})).To(Succeed())
+			Create(ctx, db, svc, &ch)
 		},
 			Entry("only letters", "name_valid_temperature"),
 			Entry("mixed case", "name_valid_Pressure"),
@@ -96,11 +94,7 @@ var _ = Describe("Writer", func() {
 					for i, ch := range channels {
 						Expect(ch.Name).To(Equal(names[i]))
 						Expect(ch.Key().Free()).To(Equal(i%2 == 0))
-						var held channel.Channel
-						Expect(svc.NewRetrieve().
-							Where(channel.MatchKeys(ch.Key())).
-							Entry(&held).
-							Exec(ctx, db)).To(Succeed())
+						held := retrieveChannel(ctx, svc, db, ch.Key())
 						Expect(held.Name).To(Equal(names[i]))
 					}
 					Expect(channels[2].Key()).To(Equal(channels[0].Key() + 1))
@@ -185,9 +179,7 @@ var _ = Describe("Writer", func() {
 					}
 					return laterHookFails(tx)
 				})).To(MatchError(errRollback))
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Create(ctx, &again)
-				})).To(Succeed())
+				Create(ctx, db, svc, &again)
 			},
 		)
 		DescribeTable("Should create once, and then retrieve by its name,",
@@ -226,9 +218,7 @@ var _ = Describe("Writer", func() {
 						RawKey:   channel.FreeKey,
 						Virtual:  true,
 					}
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).Create(ctx, &calcCh)
-					})).To(Succeed())
+					Create(ctx, db, svc, &calcCh)
 					Expect(calcCh.Key().Free()).To(BeTrue())
 					Expect(svc.NewRetrieve().
 						Where(channel.MatchNames(name+"_time")).
@@ -245,14 +235,8 @@ var _ = Describe("Writer", func() {
 					DataType: telem.VideoT,
 					Virtual:  virtual,
 				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Create(ctx, &ch)
-				})).To(Succeed())
-				var stored channel.Channel
-				Expect(svc.NewRetrieve().
-					Where(channel.MatchKeys(ch.Key())).
-					Entry(&stored).
-					Exec(ctx, db)).To(Succeed())
+				Create(ctx, db, svc, &ch)
+				stored := retrieveChannel(ctx, svc, db, ch.Key())
 				Expect(stored.DataType).To(Equal(telem.VideoT))
 				Expect(stored.Virtual).To(Equal(virtual))
 			},
@@ -274,19 +258,13 @@ var _ = Describe("Writer", func() {
 					Name:     UniqueChannelName(),
 					DataType: telem.Float64T,
 				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Create(ctx, &ch)
-				})).To(Succeed())
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Create(ctx, &ch2)
-				})).To(Succeed())
+				Create(ctx, db, svc, &ch)
+				Create(ctx, db, svc, &ch2)
 			})
 			It("Should update the channel name without error", func(ctx SpecContext) {
 				newName := UniqueChannelName()
 				ch.Name = newName
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Create(ctx, &ch)
-				})).To(Succeed())
+				Create(ctx, db, svc, &ch)
 				Expect(ch.Name).To(Equal(newName))
 
 				var resChannels []channel.Channel
@@ -330,15 +308,11 @@ var _ = Describe("Writer", func() {
 						DataType: telem.Float64T,
 						Virtual:  false,
 					}
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).Create(ctx, &nonVirtualCh)
-					})).To(Succeed())
+					Create(ctx, db, svc, &nonVirtualCh)
 					originalKey := nonVirtualCh.Key()
 
 					nonVirtualCh.Name = second
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).Create(ctx, &nonVirtualCh)
-					})).To(Succeed())
+					Create(ctx, db, svc, &nonVirtualCh)
 
 					Expect(nonVirtualCh.Key()).ToNot(Equal(originalKey))
 
@@ -389,12 +363,13 @@ var _ = Describe("Writer", func() {
 					UniqueChannelName(),
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).RenameMany(
-						ctx,
-						keys,
-						names,
-						false,
-					)
+					w := svc.NewWriter(tx)
+					for i, k := range keys {
+						if err := w.Rename(ctx, k, names[i], false); err != nil {
+							return err
+						}
+					}
+					return nil
 				})).To(Succeed())
 				var resChannels []channel.Channel
 				Expect(
@@ -480,9 +455,7 @@ var _ = Describe("Writer", func() {
 				DataType: telem.Int64T,
 				Virtual:  true,
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &ch)
-			})).To(Succeed())
+			Create(ctx, db, svc, &ch)
 			return ch
 		}
 
@@ -526,11 +499,7 @@ var _ = Describe("Writer", func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).ChangeDataType(ctx, ch.Key(), telem.Float32T)
 			})).To(MatchError(hookErr))
-			var res channel.Channel
-			Expect(svc.NewRetrieve().
-				Where(channel.MatchKeys(ch.Key())).
-				Entry(&res).
-				Exec(ctx, db)).To(Succeed())
+			res := retrieveChannel(ctx, svc, db, ch.Key())
 			Expect(res.DataType).To(Equal(telem.Int64T))
 		})
 	})

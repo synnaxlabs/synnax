@@ -10,8 +10,8 @@ replace (
 
 require (
 	github.com/antlr4-go/antlr/v4 v4.13.1
-	github.com/onsi/ginkgo/v2 v2.38.0
-	github.com/onsi/gomega v1.46.0
+	github.com/onsi/ginkgo/v2 v2.39.1
+	github.com/onsi/gomega v1.47.1
 	github.com/samber/lo v1.53.0
 	github.com/synnaxlabs/alamos v0.0.0
 	github.com/synnaxlabs/freighter v0.0.0

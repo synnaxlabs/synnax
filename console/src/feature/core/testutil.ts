@@ -98,7 +98,6 @@ export const createInfo = ({
       disk_full: diskFull,
     },
     last_backup: { time: String(STARTED), version: backupVersion },
-    free_space: 120_500_000_000,
     update,
     update_blocks: updateBlocks,
     refused_version: refusedVersion,

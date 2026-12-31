@@ -20,7 +20,7 @@ export interface Step {
   /** The fragment that links to the step, kept from the page's earlier headings. */
   anchor: string;
   group: Group["key"];
-  /** The key that opens the part, such as "C", when it has one. */
+  /** The keys that open the part, such as "Alt+C", when it has some. */
   keys?: string;
   /** The still of the Console that shows the step. */
   still: string;
@@ -85,14 +85,14 @@ export const STEPS: Step[] = [
     modal: true,
   },
   part("toolbars", "Toolbars", "left"),
-  toolbar("channel", "Channels", "C"),
-  toolbar("range", "Ranges", "R"),
-  toolbar("workspace", "Projects", "W"),
-  toolbar("device", "Devices", "D"),
-  toolbar("task", "Tasks", "T"),
-  toolbar("arc", "Arcs", "A"),
-  toolbar("status", "Statuses", "S"),
-  toolbar("component", "Component toolbar", "V", "component"),
+  toolbar("channel", "Channels", "Alt+C"),
+  toolbar("range", "Ranges", "Alt+R"),
+  toolbar("workspace", "Projects", "Alt+W"),
+  toolbar("device", "Devices", "Alt+D"),
+  toolbar("task", "Tasks", "Alt+T"),
+  toolbar("arc", "Arcs", "Alt+A"),
+  toolbar("status", "Statuses", "Alt+S"),
+  toolbar("component", "Component toolbar", "Alt+B", "component"),
   part("panels", "Panel selector", "top"),
   {
     ...part("help", "Help and updates", "top", "getting-help"),

@@ -76,7 +76,7 @@ var _ = Describe("Clash checks", func() {
 		})
 		Expect(pathOf(err)).To(Equal([]string{"1", "name"}))
 		Expect(clashOf(err)).To(Equal(gorp.UniqueError{
-			Space:  group.SiblingSpace(resource.TypeChannel),
+			Space:  "namespace.channel",
 			Holder: gorp.NewTarget("channel", stored.Key()),
 			Value:  group.Sibling{Name: first.Name},
 			Held:   group.Sibling{Name: first.Name},
