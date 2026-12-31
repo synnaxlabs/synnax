@@ -43,7 +43,13 @@ const PanelName = ({ panelKey }: { panelKey: panel.Key }): ReactElement => {
   const icon = Panel.useIcon({ key: panelKey });
   const [color] = Color.useValues([Panel.useColor({ key: panelKey })]);
   return (
-    <Text.Text level="tiny" color={9} overflow="fade" className={CSS.BE(CARD, "panel")}>
+    <Text.Text
+      level="tiny"
+      weight="normal"
+      color={9}
+      overflow="fade"
+      className={CSS.BE(CARD, "panel")}
+    >
       {Appearance.renderIcon({ icon, color, fallback: Icon.Panel })}
       {name}
     </Text.Text>
