@@ -27,8 +27,20 @@ func add_slice() {n i32} f64 {
     return c[0]
 }
 
+func divide_i32() {x i32} i32 {
+    minus i32 := -1
+    return x / minus
+}
+
+func divide_i64() {x i64} i64 {
+    minus i64 := -1
+    return x / minus
+}
+
 rt_err_div_in -> divide() -> rt_err_div_out
 rt_err_len_in -> add_slice() -> rt_err_len_out
+rt_err_i32_in -> divide_i32() -> rt_err_i32_out
+rt_err_i64_in -> divide_i64() -> rt_err_i64_out
 """
 
 
@@ -72,14 +84,22 @@ CASES = [
 ]
 
 
+SIGNED = {"i32": sy.DataType.INT32, "i64": sy.DataType.INT64}
+
+
 class RuntimeErrors(ArcCase):
     """A node that fails gives no output for that cycle, and the task reports it. The
-    task keeps running, and the node gives output again on the next good input."""
+    task keeps running, and the node gives output again on the next good input. A signed
+    minimum divided by -1 is no failure: it wraps to the minimum."""
 
     arc_source = ARC_RUNTIME_ERRORS_SOURCE
     arc_name_prefix = "ArcRuntimeErrors"
     start_cmd_channel = "start_runtime_errors_cmd"
-    subscribe_channels = ["rt_err_div_out", "rt_err_len_out"]
+    subscribe_channels = [
+        "rt_err_div_out",
+        "rt_err_len_out",
+        *(f"rt_err_{t}_out" for t in SIGNED),
+    ]
     collect_task_status = True
 
     def setup(self) -> None:
@@ -87,6 +107,11 @@ class RuntimeErrors(ArcCase):
             create_virtual_channel(self.client, ch, data_type=sy.DataType.INT32)
         create_channel(self.client, "rt_err_div_out", data_type=sy.DataType.INT32)
         create_channel(self.client, "rt_err_len_out", data_type=sy.DataType.FLOAT64)
+        for t, data_type in SIGNED.items():
+            for end in ("in", "out"):
+                create_virtual_channel(
+                    self.client, f"rt_err_{t}_{end}", data_type=data_type
+                )
         super().setup()
 
     def verify_sequence_execution(self) -> None:
@@ -110,3 +135,9 @@ class RuntimeErrors(ArcCase):
             self.log(f"[{case.label}] Writing {case.recovered} to {case.in_ch}")
             self.writer.write(case.in_ch, case.recovered)
             self.wait_for_eq(case.out_ch, case.recovered_out)
+        for t in SIGNED:
+            minimum = -(2 ** (int(t[1:]) - 1))
+            for value, expected in ((7, -7), (minimum, minimum), (-7, 7)):
+                self.log(f"[Minimum] Writing {value} to rt_err_{t}_in")
+                self.writer.write(f"rt_err_{t}_in", value)
+                self.wait_for_eq(f"rt_err_{t}_out", expected)
