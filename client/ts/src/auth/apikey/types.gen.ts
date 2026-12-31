@@ -83,6 +83,10 @@ const apiKeyZSchema = z.object({
   subject: resource.idZ,
   /** name is a label that tells the subject's keys apart. */
   name: resource.nameZ,
+  /** created is when the key was created. */
+  created: telem.timeStampZ,
+  /** expires is when the key stops logging in. TimeStamp max means never. */
+  expires: telem.timeStampZ,
   /**
    * rotated is when the key's current secret was set: at its last rotation, or at its
    * creation when it has none.
@@ -98,10 +102,6 @@ const apiKeyZSchema = z.object({
    * it, when the creator was deleted, or when an earlier release created it.
    */
   createdBy: resource.idZ.optional(),
-  /** created is when the key was created. */
-  created: telem.timeStampZ,
-  /** expires is when the key stops logging in. TimeStamp max means never. */
-  expires: telem.timeStampZ,
 });
 type APIKeyZSchema = typeof apiKeyZSchema;
 export interface APIKeyZ extends APIKeyZSchema {}
