@@ -253,9 +253,11 @@ func (b *schemaBuilder) addPart(
 		return err
 	}
 	name := format.Definition + ".part"
-	b.root.Defs[name] = dropFields(def, func(field string) bool {
+	part := dropFields(def, func(field string) bool {
 		return slices.Contains(format.Absent, field) || p.Outside(field)
 	})
+	maps.Copy(part.Properties, format.Added)
+	b.root.Defs[name] = part
 	entry.Properties[p.Field] = &jsonschema.Schema{Ref: jsonschema.DefRef(name)}
 	list.Properties[p.VersionField()] = &jsonschema.Schema{
 		Description: p.VersionField() + " is the version of the form of each " +

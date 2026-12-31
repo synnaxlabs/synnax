@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/jsonschema"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -48,8 +49,11 @@ func (*Service) Format(string) imex.Format {
 		Type:       resource.TypeCalculation,
 		Version:    versions.Latest,
 		Definition: versions.Definition,
-		Absent:     []string{readsField},
-		Links:      versions.Links,
+		Absent:     []string{readsField, channelversions.UnitsField},
+		Added: map[string]*jsonschema.Schema{
+			channelversions.UnitsField: channelversions.FileUnitsSchema(),
+		},
+		Links: versions.Links,
 	}
 }
 

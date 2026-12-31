@@ -13,6 +13,7 @@ import (
 	"strconv"
 
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/jsonschema"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -27,6 +28,37 @@ type FileUnit struct {
 	Unit string `json:"unit"`
 }
 
+// UnitsField is the field of the file of a program that holds its units.
+const UnitsField = "units"
+
+// FileUnitsSchema returns the schema of the field UnitsField.
+func FileUnitsSchema() *jsonschema.Schema {
+	return &jsonschema.Schema{
+		Description: "units are the units that the numbers of the program are in, at " +
+			"most one for each channel. A channel with none here has the unit of its " +
+			"new samples.",
+		Types: jsonschema.Types{jsonschema.TypeArray},
+		Items: &jsonschema.Schema{
+			Types: jsonschema.Types{jsonschema.TypeObject},
+			Properties: map[string]*jsonschema.Schema{
+				"channel": {
+					Description: "channel is the channel.",
+					Types: jsonschema.Types{
+						jsonschema.TypeString, jsonschema.TypeInteger,
+					},
+				},
+				"unit": {
+					Description: "unit is the text of the unit. Empty means that the " +
+						"numbers are from before the channel had a unit.",
+					Types: jsonschema.Types{jsonschema.TypeString},
+				},
+			},
+			Required:             []string{"channel", "unit"},
+			AdditionalProperties: &jsonschema.Schema{Never: true},
+		},
+	}
+}
+
 // FileUnitsOf returns the form in a file of each entry of uses that ignores the unit of
 // a channel, or nil for none.
 func FileUnitsOf(uses []UnitUse) []FileUnit {
@@ -39,7 +71,7 @@ func FileUnitsOf(uses []UnitUse) []FileUnit {
 	return units
 }
 
-// UsesOf returns the entries that units, the field "units" of a file, stand for. It
+// UsesOf returns the entries that units, the field UnitsField of a file, stand for. It
 // leaves out one whose channel has no match here. A text is a path-scoped validation
 // error.
 func UsesOf(units []FileUnit) ([]UnitUse, error) {
@@ -51,7 +83,7 @@ func UsesOf(units []FileUnit) ([]UnitUse, error) {
 					validate.ErrValidation,
 					"unit %q needs a newer version of Synnax", u.Unit,
 				),
-				"units", strconv.Itoa(i), "unit",
+				UnitsField, strconv.Itoa(i), "unit",
 			)
 		}
 		if u.Channel != 0 {
