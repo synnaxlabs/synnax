@@ -38,17 +38,17 @@ func CheckNegations[T antlr.ParserRuleContext](ctx context.Context[T]) {
 type Negation struct {
 	// AST is the operator with its operand.
 	AST parser.IUnaryExpressionContext
-	// Type is the type of the operand. For a channel, it is the type of its values.
+	// Type is the type of the operand, which can be a channel.
 	Type types.Type
 	// Target is the type that the operand converts to before the operator applies. It
 	// is invalid when the operand is not a literal that takes the unit of its target.
 	Target types.Type
 }
 
-// UnsignedNegations returns each '-' on a value or a series of an unsigned type that
-// the analysis of ctx found, in the order of the source. '-' and an integer are one
-// signed literal, so the result does not have them. Analysis of the operand rejects a
-// channel of series.
+// UnsignedNegations returns each '-' on a value or a series of an unsigned type, or on
+// a
+// channel of either, that the analysis of ctx found, in the order of the source. '-'
+// and an integer are one signed literal, so the result does not have them.
 func UnsignedNegations[T antlr.ParserRuleContext](ctx context.Context[T]) []Negation {
 	var found []Negation
 	for node, typ := range ctx.TypeMap {
@@ -61,12 +61,12 @@ func UnsignedNegations[T antlr.ParserRuleContext](ctx context.Context[T]) []Nega
 			continue
 		}
 		typ = ctx.Constraints.ResolveExpression(typ)
-		if !typ.Unwrap().IsUnsignedInteger() || isInteger(operand) {
+		if !typ.UnwrapChan().Unwrap().IsUnsignedInteger() || isInteger(operand) {
 			continue
 		}
 		found = append(found, Negation{
 			AST:    negation,
-			Type:   typ.UnwrapChan(),
+			Type:   typ,
 			Target: literalTarget(ctx, operand),
 		})
 	}
@@ -138,9 +138,10 @@ func isInteger(operand parser.IUnaryExpressionContext) bool {
 
 // signedNote returns how to negate a value of the unsigned type t.
 func signedNote(t types.Type) string {
-	elem := t.Unwrap()
+	value := t.UnwrapChan()
+	elem := value.Unwrap()
 	signed := widerSigned(elem)
-	if t.Kind == types.KindSeries {
+	if value.Kind == types.KindSeries {
 		return "a series has no cast: negate each element as a signed type, such as -" +
 			signed.String() + "(x[i])"
 	}

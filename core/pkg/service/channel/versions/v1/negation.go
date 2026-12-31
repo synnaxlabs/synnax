@@ -51,7 +51,7 @@ func (n Negations) RewriteAll(ctx context.Context, srcs []Source) ([]Result, err
 		)
 		for _, negation := range a.Negations {
 			// A v0.62 Core could not compile the negation of a series.
-			if negation.Type.Kind == types.KindSeries {
+			if negation.Type.UnwrapChan().Kind == types.KindSeries {
 				continue
 			}
 			// A token of a placeholder has its position in the source, but not its

@@ -114,8 +114,9 @@ var _ = Describe("Negation of an unsigned value", func() {
 		Entry("a u64 parameter", "func f(x u64) {\ny := -x\n}",
 			"2:5", "u64", "-i64(x), if it is at most 9223372036854775807"),
 		Entry("a channel in a function", "func f() i64 {\nreturn i64(-count)\n}",
-			"2:11", "u8", "-i16(x)"),
-		Entry("a channel in a flow", "i64(-count) -> out", "1:4", "u8", "-i16(x)"),
+			"2:11", "chan u8", "-i16(x)"),
+		Entry("a channel in a flow", "i64(-count) -> out",
+			"1:4", "chan u8", "-i16(x)"),
 		Entry("an element of a series", "func f(xs series u8) {\ny := -xs[0]\n}",
 			"2:5", "u8", "-i16(x)"),
 		Entry("the result of a call",
@@ -193,6 +194,20 @@ var _ = Describe("Negation of an unsigned value", func() {
 		Entry("a cast of a negated literal", "func f() {\ny := u8(-5)\n}"),
 		Entry("a negated zero literal", "func f() {\ny u8 := -0\n}"),
 	)
+
+	It("UnsignedNegations should give the operator on a series channel", func(
+		bCtx SpecContext,
+	) {
+		ctx := context.NewRoot(
+			bCtx,
+			MustSucceed(parser.Parse("func f() i64 {\nreturn len(-samples)\n}")),
+			NewRoot(nil, channels...),
+		)
+		analyzer.AnalyzeProgram(ctx)
+		found := expression.UnsignedNegations(ctx)
+		Expect(found).To(HaveLen(1))
+		Expect(found[0].Type).To(Equal(types.Chan(types.Series(types.U8()))))
+	})
 
 	DescribeTable("UnsignedNegations should give the target of a literal that converts",
 		func(bCtx SpecContext, source, target string) {
