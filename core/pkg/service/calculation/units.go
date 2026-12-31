@@ -218,7 +218,7 @@ func (s *Service) ChannelChanges(
 		Exec(ctx, snap); err != nil {
 		return nil, 0, err
 	}
-	move, _ := channel.UnitMoveOf(prev, next)
+	move, moved := channel.UnitMoveOf(prev, next)
 	corrects := prev.Unit == next.Unit
 	return s.unitEffects(ctx, snap, next.Key(), allowed, func(
 		c Calculation, output channel.Channel,
@@ -229,7 +229,11 @@ func (s *Service) ChannelChanges(
 			changes = channel.SampleChanges(prev, next, c.Units, uses)
 		}
 		if c.Output == next.Key() {
-			if refused := outputRefusal(next, uses); len(refused) > 0 {
+			// KeepUnits refuses only a move.
+			if !moved {
+				writes := channel.WriteChanges(prev, next, c.Units, uses)
+				changes = append(changes, writes...)
+			} else if refused := outputRefusal(next, uses); len(refused) > 0 {
 				return append(changes, refused...), nil
 			}
 		}

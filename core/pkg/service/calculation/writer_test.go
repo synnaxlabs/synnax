@@ -1129,6 +1129,28 @@ var _ = Describe("Writer", func() {
 				Expect(changesTo("bar")).To(BeEmpty())
 			})
 
+			It("Should not refuse the correction of a unit", func(ctx SpecContext) {
+				c := MustSucceed(output(ctx, "corrected", "return f64(whole + whole)"))
+				retrieve := channels.NewRetrieve().Where(channel.MatchKeys(c.Output))
+				var out channel.Channel
+				Expect(retrieve.Entry(&out).Exec(ctx, node.DB)).To(Succeed())
+				label(ctx, out, "", "psi", nil)
+				Expect(move(ctx, c.Output, "psi", "bar")).To(Succeed())
+				Expect(retrieve.Entry(&out).Exec(ctx, node.DB)).To(Succeed())
+				Expect(out.UnitText()).To(Equal("bar"))
+				next := MustSucceed(channel.LabelUnitPayload{
+					Key: out.Unit, Unit: "V",
+				}.Handle(out))
+				effects, _ := MustSucceed2(svc.ChannelChanges(
+					ctx, node.DB, next, func(resource.ID) bool { return true },
+				))
+				Expect(effects).To(ConsistOf(HaveField("Changes", ConsistOf(
+					channel.UnitChange{
+						Message: "writes each sample in psi, which does not convert to V",
+					},
+				))))
+			})
+
 			It("Should name a calculation that takes only whole numbers", func(
 				ctx SpecContext,
 			) {

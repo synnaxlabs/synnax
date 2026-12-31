@@ -843,16 +843,23 @@ describe("Channel.Overview", () => {
       return a;
     };
 
+    // The "Used by" section can name the same automation, so these look only beside the
+    // unit.
+    const findInDetails = async (text: string): Promise<HTMLElement> =>
+      await within(await findSection("Details")).findByText(text);
+    const queryInDetails = async (text: string): Promise<HTMLElement | null> =>
+      within(await findSection("Details")).queryByText(text);
+
     it("should list the automations that a correction changes", async () => {
       const ch = await createWithUnit({ unit: "psi" });
       const a = await createReader(ch);
       await renderOverview(ch.key);
       await fill(await findUnit(), "bar");
       await screen.findByText(/^Automations, calculations, and screens keep/);
-      expect(screen.queryByText(a.name)).toBeNull();
+      expect(await queryInDetails(a.name)).toBeNull();
       await pick("It was always bar");
       await screen.findByText(/These automations and calculations change:$/);
-      await screen.findByText(a.name);
+      await findInDetails(a.name);
       await screen.findByText("Line 1: 50psi is 3.44738 bar");
     });
 
@@ -862,7 +869,7 @@ describe("Channel.Overview", () => {
       await renderOverview(ch.key);
       await fill(await findUnit(), "V");
       await screen.findByText(/These automations and calculations need attention:$/);
-      await screen.findByText(a.name);
+      await findInDetails(a.name);
       await screen.findByText("skips each new sample, since V does not convert to psi");
     });
 
@@ -905,7 +912,7 @@ describe("Channel.Overview", () => {
       await fill(await findUnit(), "bar");
       await pick("It was always bar");
       await screen.findByText("1 that you cannot open");
-      expect(screen.queryByText(a.name)).toBeNull();
+      expect(await queryInDetails(a.name)).toBeNull();
     });
 
     it("should say that it did not find the automations, and still save", async () => {
