@@ -10,6 +10,8 @@
 package analyzer_test
 
 import (
+	"strings"
+
 	"github.com/antlr4-go/antlr/v4"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -90,6 +92,50 @@ var _ = Describe("Analyzer Integration", func() {
 				).To(Equal("name conflict: name dog conflicts with existing function at line 2, col 4"))
 			},
 		)
+
+		DescribeTable(
+			"Should reject a declaration with the name of a built-in function",
+			func(bCtx SpecContext, source string, line int) {
+				for _, name := range []string{"select", "len"} {
+					prog := MustSucceed(parser.Parse(
+						strings.ReplaceAll(source, "NAME", name),
+					))
+					ctx := context.NewRoot(bCtx, prog, nil)
+					analyzer.AnalyzeProgram(ctx)
+					Expect(*ctx.Diagnostics).To(HaveLen(1))
+					d := (*ctx.Diagnostics)[0]
+					Expect(d.Message).To(Equal("name conflict: " + name +
+						" is the name of a built-in function, use another name"))
+					Expect(d.Range.Start.Line).To(BeEquivalentTo(line - 1))
+				}
+			},
+			Entry("a function", "func NAME() {}", 1),
+			Entry("a sequence", "sequence NAME() {\n}", 1),
+			Entry(
+				"a stage of a sequence",
+				"sequence run() {\n\tstage NAME {\n\t}\n}",
+				2,
+			),
+			Entry("a struct", "struct NAME {\n\tgain f64\n}", 1),
+			Entry("a top-level variable", "NAME := 1", 1),
+			Entry("a local variable", "func f() {\n\tNAME := 1\n}", 2),
+			Entry("a parameter", "func f(NAME i64) {}", 1),
+			Entry("a trigger input", "func f() {NAME i64} {}", 1),
+			Entry("a named output", "func f() (NAME i64) {\n\tNAME = 1\n}", 1),
+		)
+
+		It("Should accept a field with the name of a built-in function", func(
+			bCtx SpecContext,
+		) {
+			_ = analyzeAndExpect(bCtx, `
+				struct box {
+					len f64
+				}
+				func f(b box) f64 {
+					return b.len
+				}
+			`)
+		})
 
 		It(
 			"Should allow variable declaration from a function parameter",

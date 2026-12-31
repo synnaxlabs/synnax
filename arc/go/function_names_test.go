@@ -29,8 +29,8 @@ func runtimeNameEntries() []TableEntry {
 	}
 	for _, sym := range stl.NewSymbols() {
 		switch sym.Name {
-		case "and", "or", "not":
-			// Keywords, which no declaration can take.
+		case "and", "or", "not", "select", "len":
+			// No declaration can take a keyword or the name of a built-in function.
 		default:
 			if sym.Kind == symbol.KindFunction {
 				names = append(names, sym.Name)

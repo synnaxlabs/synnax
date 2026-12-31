@@ -73,6 +73,27 @@ var _ = Describe("Modules", func() {
 			Entry("the last line", "authority 255", ""),
 		)
 
+		DescribeTable("Should accept an export with the name of a built-in function",
+			func(bCtx SpecContext, source string) {
+				Expect(analyze(bCtx, source, true).Diagnostics).To(HaveNoDiagnostics())
+			},
+			Entry("select", "export func select() {v bool} bool { return not v }"),
+			Entry("len, which the module calls by its own signature",
+				"export func len(x i64) i64 { return x * 2 }\n"+
+					"func f() i64 { return len(21) }"),
+			Entry("len with no parameters",
+				"export func len() i64 { return 0 }\nfunc f() i64 { return len() }"),
+		)
+
+		It("Should reject a name of a built-in function with no export", func(
+			bCtx SpecContext,
+		) {
+			ctx := analyze(bCtx, "func len() i64 { return 0 }", true)
+			Expect(ctx.Diagnostics.String()).To(ContainSubstring(
+				"[E4005]: name conflict: len is the name of a built-in function",
+			))
+		})
+
 		It("Should reject a top-level flow in a module", func(bCtx SpecContext) {
 			ctx := analyze(bCtx, "in -> out", true)
 			Expect(ctx.Diagnostics.String()).To(

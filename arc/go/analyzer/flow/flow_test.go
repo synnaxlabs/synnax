@@ -3902,18 +3902,6 @@ var _ = Describe("Routing entry strictness", func() {
 		))
 	})
 
-	It("Should accept '=>' into a declared function named select",
-		func(bCtx SpecContext) {
-			ast := MustSucceed(parser.Parse(`
-			func select() {v bool} bool {
-			    return not v
-			}
-			flag => select() -> vlv_cmd`))
-			ctx := context.NewRoot(bCtx, ast, NewRoot(routingResolver))
-			analyzer.AnalyzeProgram(ctx)
-			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
-		})
-
 	It("Should report every '=>' feeding select", func(bCtx SpecContext) {
 		ast := MustSucceed(parser.Parse(`
 			flag -> select() -> {

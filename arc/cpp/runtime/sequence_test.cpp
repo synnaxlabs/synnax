@@ -5712,7 +5712,6 @@ INSTANTIATE_TEST_SUITE_P(
         "variable",
         "stateful_variable",
         "memory",
-        "select",
         "gt",
         "set",
         "create",

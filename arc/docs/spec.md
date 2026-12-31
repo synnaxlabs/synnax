@@ -1077,8 +1077,10 @@ error.
 ## Naming and scoping
 
 **Global namespace**: All functions, sequences, and external channels must have unique
-names. A function can take the name of a built-in function, such as `write` or `select`,
-and then hides it.
+names.
+
+**Built-in functions**: No declaration can have the name `select` or `len`, except an
+exported one of a module, because an importer reads it through the module.
 
 **Variable scoping**: Variables are function-scoped. Cannot shadow global names.
 

@@ -109,11 +109,6 @@ func rejectTransitionIntoBranch[T antlr.ParserRuleContext](ctx context.Context[T
 			if fn == nil || parser.FunctionName(fn) != "select" {
 				continue
 			}
-			// A declared function can take the name.
-			if sym, err := ctx.ResolveCallee("select", ""); err == nil &&
-				sym.AST != nil {
-				continue
-			}
 			ctx.Diagnostics.Add(codes.FlowOperator.Atf(op,
 				"'=>' cannot feed select(), use '->'",
 			).WithEdits("Change to `->`", fix))
