@@ -16,8 +16,7 @@ import { describe, expect, it } from "vitest";
 const sheets = readdirSync(import.meta.dirname).filter((f) => f.endsWith(".css"));
 
 describe("styles", () => {
-  // A smooth jump takes seconds on a long post, and the browser runs it even when the
-  // visitor asks for reduced motion.
+  // A smooth jump takes seconds on a long post.
   it.each(sheets)("should jump to a heading at once in %s", (sheet) => {
     const css = readFileSync(`${import.meta.dirname}/${sheet}`, "utf8");
     expect(css).not.toMatch(/scroll-behavior:\s*smooth/);
