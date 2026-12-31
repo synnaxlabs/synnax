@@ -1541,6 +1541,33 @@ var _ = Describe("Service", func() {
 			},
 		)
 
+		It("Should number a name past each path to one folder", func(ctx SpecContext) {
+			t := inProject(readTask(dev))
+			t.ChannelGroup = createFolder(ctx, unit)
+			at := retrieveFolder(ctx, t.ChannelGroup).Name
+			held := createChannel(ctx, channel.Channel{
+				Name: "level", Group: t.ChannelGroup,
+			})
+			t.Config["channels"] = []entry{
+				analog("a", "AIN0", entry{"name": at + ".temp"}),
+				analog("b", "AIN2", entry{"name": "temp"}),
+				analog("c", "AIN4", entry{"name": at + ".level_raw"}),
+				analog("d", "AIN6", entry{
+					"channel": held.Key(), "raw": entry{"channel": 0},
+				}),
+			}
+			Expect(create(ctx, &t)).To(Succeed())
+			made := lo.Map([]channel.Key{
+				keyAt(t, "a", "channel"),
+				keyAt(t, "b", "channel"),
+				keyAt(t, "c", "channel"),
+				keyAt(t, "d", "raw", "channel"),
+			}, func(k channel.Key, _ int) string { return path(ctx, k) })
+			Expect(made).To(Equal([]string{
+				at + ".temp", at + ".temp_2", at + ".level_raw", at + ".level_raw_2",
+			}))
+		})
+
 		It("Should put raw readings and both channels of an output there", func(
 			ctx SpecContext,
 		) {

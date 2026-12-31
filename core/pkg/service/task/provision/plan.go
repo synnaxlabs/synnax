@@ -14,7 +14,6 @@ import (
 	"context"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
@@ -134,11 +133,8 @@ func (s *Service) plan(
 		return nil, err
 	}
 	p := planner{
-		svc:  s,
-		task: t,
-		folderProject: sync.OnceValues(func() (*project.Key, error) {
-			return task.ChannelProject(ctx, snap, t)
-		}),
+		svc:     s,
+		task:    t,
 		stored:  stored,
 		folders: make(map[string]folder),
 		taken:   make(map[place]set.Set[string]),
@@ -316,9 +312,6 @@ func checkTypes(steps []step) error {
 type planner struct {
 	svc  *Service
 	task task.Task
-	// folderProject returns the project of the channel folder of task, or an error when
-	// a new channel cannot go into the folder.
-	folderProject func() (*project.Key, error)
 	// stored holds the channels that the slots hold.
 	stored map[channel.Key]channel.Channel
 	// folders holds the folders that earlier slots name, by prefix.
@@ -462,7 +455,7 @@ func (p planner) folderAt(
 	)
 	if prefix == "" {
 		f.group = p.task.ChannelGroup
-		f.project, err = p.folderProject()
+		f.project, err = task.ChannelProject(ctx, snap, p.task)
 	} else if at, err = p.svc.cfg.Channel.PlaceAt(
 		ctx, snap, lo.FromPtr(p.task.Project), prefix,
 	); err == nil {

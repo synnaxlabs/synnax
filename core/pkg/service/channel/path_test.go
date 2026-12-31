@@ -30,6 +30,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/query"
@@ -137,13 +138,16 @@ var _ = Describe("Paths", Ordered, func() {
 			Expect(at).To(Equal(channel.Place{Name: held + "_3"}))
 		})
 
-		It("Should return false when a folder on the path does not exist", func(
-			ctx SpecContext,
-		) {
-			at, ok := MustSucceed2(x.svc.VacantPlace(ctx, x.db, "no_folder.clock"))
-			Expect(ok).To(BeFalse())
-			Expect(at).To(BeZero())
-		})
+		DescribeTable("Should return false when a folder on the path does not exist",
+			func(ctx SpecContext, path string) {
+				at, ok := MustSucceed2(x.svc.VacantPlace(ctx, x.db, path))
+				Expect(ok).To(BeFalse())
+				Expect(at).To(BeZero())
+			},
+			Entry("with a valid name", "no_folder.clock"),
+			Entry("with a name that a new folder cannot have", "no\tfolder.clock"),
+			Entry("with no name", "no_folder..clock"),
+		)
 	})
 
 	Describe("PlaceAt", func() {
@@ -208,17 +212,45 @@ var _ = Describe("Paths", Ordered, func() {
 			).To(Equal(made))
 		})
 
-		It("Should refuse the path of a channel and an empty folder", func(
+		It("Should make the first folder at the top of the unit", func(
 			ctx SpecContext,
 		) {
+			projects := MustOpen(project.OpenService(
+				ctx, project.ServiceConfig{DB: x.db},
+			))
 			tx := DeferClose(x.db.OpenTx())
-			for _, path := range []string{
-				stand + "." + top.Name + ".pt_1", stand + "..pt_1",
-			} {
-				Expect(x.svc.NewWriter(tx).MakeFolders(ctx, uuid.Nil(), path)).Error().
-					To(MatchError(validate.ErrValidation))
+			p := project.Project{Name: UniqueChannelName()}
+			Expect(projects.NewWriter(tx).Create(ctx, &p)).To(Succeed())
+			parentOf := func(unit uuid.UUID) *resource.ID {
+				GinkgoHelper()
+				made := MustSucceed(x.svc.NewWriter(tx).MakeFolders(
+					ctx, unit, UniqueChannelName()+".pt_1",
+				))
+				var g group.Group
+				Expect(x.groups.NewRetrieve().
+					Where(group.MatchKeys(*made)).
+					Entry(&g).
+					Exec(ctx, tx)).To(Succeed())
+				return g.Parent
 			}
+			Expect(parentOf(uuid.Nil())).To(BeNil())
+			Expect(parentOf(p.Key)).To(HaveValue(Equal(p.ResourceID())))
 		})
+
+		DescribeTable("Should refuse a folder that it cannot make",
+			func(ctx SpecContext, name func() string, message string) {
+				tx := DeferClose(x.db.OpenTx())
+				Expect(x.svc.NewWriter(tx).MakeFolders(
+					ctx, uuid.Nil(), stand+"."+name()+".pt_1",
+				)).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(message)),
+				))
+			},
+			Entry("with the name of a channel",
+				func() string { return top.Name }, "already exists in the same group"),
+			Entry("with no name", func() string { return "" }, "has no name"),
+		)
 	})
 
 	Describe("FreeName", func() {

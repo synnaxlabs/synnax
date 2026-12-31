@@ -295,6 +295,14 @@ var _ = Describe("Provision", func() {
 			},
 		}
 	}
+	// readInto asks for a task that reads into a new channel at path.
+	readInto := func(path string) apitask.ProvisionRequest {
+		t := newTask()
+		t.Config["channels"] = []any{map[string]any{
+			"key": "a", "type": "analog", "port": "AIN0", "name": path,
+		}}
+		return apitask.ProvisionRequest{Task: t}
+	}
 	named := func(ctx SpecContext, name string) int {
 		GinkgoHelper()
 		return MustSucceed(svc.Channel.NewRetrieve().
@@ -380,19 +388,12 @@ var _ = Describe("Provision", func() {
 		grant(ctx, access.ActionCreate, u.ResourceID(), folders)
 		grant(ctx, access.ActionRetrieve, u.ResourceID(), folders)
 		name := "c" + uuid.New().String()[:8]
-		nested := func() apitask.ProvisionRequest {
-			t := newTask()
-			t.Config["channels"] = []any{map[string]any{
-				"key": "a", "type": "analog", "port": "AIN0",
-				"name": above.Name + ".fuel." + name,
-			}}
-			return apitask.ProvisionRequest{Task: t}
-		}
-		Expect(provision(AuthedCtx(ctx, u), nested())).Error().
-			To(MatchError(access.ErrDenied))
+		path := above.Name + ".fuel." + name
+		Expect(provision(AuthedCtx(ctx, u), readInto(path))).Error().
+			To(denied(u, access.ActionUpdate, above.ResourceID()))
 		Expect(named(ctx, name)).To(BeZero())
 		grant(ctx, access.ActionUpdate, u.ResourceID(), folders)
-		Expect(provision(AuthedCtx(ctx, u), nested())).Error().ToNot(HaveOccurred())
+		MustSucceed(provision(AuthedCtx(ctx, u), readInto(path)))
 		Expect(named(ctx, name)).To(Equal(1))
 	})
 
@@ -404,25 +405,13 @@ var _ = Describe("Provision", func() {
 			resource.TypeTask, resource.TypeChannel, resource.TypeStatus,
 			resource.TypeRack, resource.TypeLabjackDevice,
 		)
-		name, folder := "c"+uuid.New().String()[:8], "f"+uuid.New().String()[:8]
-		nested := func() apitask.ProvisionRequest {
-			t := newTask()
-			t.Config["channels"] = []any{
-				map[string]any{
-					"key":  "a",
-					"type": "analog",
-					"port": "AIN0",
-					"name": folder + "." + name,
-				},
-			}
-			return apitask.ProvisionRequest{Task: t}
-		}
-		Expect(provision(AuthedCtx(ctx, u), nested())).Error().
+		name := "c" + uuid.New().String()[:8]
+		path := "f" + uuid.New().String()[:8] + "." + name
+		Expect(provision(AuthedCtx(ctx, u), readInto(path))).Error().
 			To(MatchError(access.ErrDenied))
 		Expect(named(ctx, name)).To(BeZero())
 		allow(ctx, resource.TypeGroup)
-		Expect(provision(AuthedCtx(ctx, u), nested())).Error().
-			ToNot(HaveOccurred())
+		MustSucceed(provision(AuthedCtx(ctx, u), readInto(path)))
 		Expect(named(ctx, name)).To(Equal(1))
 	})
 

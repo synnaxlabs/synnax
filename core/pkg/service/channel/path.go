@@ -263,6 +263,10 @@ func (s *Service) VacantPlace(
 	path string,
 ) (Place, bool, error) {
 	p, err := s.PlaceAt(ctx, snap, uuid.Nil(), path)
+	if errors.Is(err, validate.ErrValidation) {
+		// PlaceAt refuses only the name of a folder that does not exist.
+		return Place{}, false, nil
+	}
 	if err != nil || len(p.Missing) > 0 {
 		return Place{}, false, err
 	}
