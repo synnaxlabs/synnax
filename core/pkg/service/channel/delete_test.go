@@ -571,7 +571,7 @@ func deleteNames(
 	w channel.Writer,
 	channels ...channel.Channel,
 ) error {
-	return w.DeleteManyByHandles(ctx, Names(channels), false)
+	return w.DeleteManyByHandles(ctx, Handles(channels), false)
 }
 
 // deleteEach deletes channels by their keys, in a delete each.

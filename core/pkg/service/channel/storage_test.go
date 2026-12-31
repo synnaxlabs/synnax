@@ -86,7 +86,7 @@ var _ = Describe("Storage", func() {
 				chs[i] = createTyped(ctx, node.DB, svc, telem.Float64T)
 				writeSamples(ctx, node.Storage.TS, chs[i].Key())
 			}
-			names := channeltestutil.Names(chs)
+			names := channeltestutil.Handles(chs)
 			stored := ContainElements(liveKey(chs[0].Key()), liveKey(chs[1].Key()))
 			neither := Not(ContainElement(
 				SatisfyAny(liveKey(chs[0].Key()), liveKey(chs[1].Key())),

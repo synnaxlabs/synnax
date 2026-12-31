@@ -119,7 +119,7 @@ var _ = Describe("Creator", Ordered, func() {
 					{Handle: names[0], Expression: "return " + input + " + 1"},
 					{Handle: names[1], Expression: "return " + input + " + 2"},
 				}))
-				Expect(channeltestutil.Names(outs)).To(Equal(names))
+				Expect(channeltestutil.Handles(outs)).To(Equal(names))
 				Expect(outs).To(HaveEach(HaveField("Virtual", BeTrue())))
 			},
 		)

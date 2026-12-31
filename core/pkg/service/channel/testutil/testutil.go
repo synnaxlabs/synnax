@@ -27,8 +27,8 @@ func UniqueChannelName() string {
 	return "test_ch_" + strings.ToLower(rand.Text())
 }
 
-// Names returns the handles of channels, in order.
-func Names(channels []channel.Channel) []channel.Handle {
+// Handles returns the handles of channels, in order.
+func Handles(channels []channel.Channel) []channel.Handle {
 	return lo.Map(
 		channels,
 		func(c channel.Channel, _ int) channel.Handle { return c.Handle },

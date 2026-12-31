@@ -124,6 +124,40 @@ describe("Where", () => {
     }
   });
 
+  it("should order a live list by name, or by handle for a channel with no name", async () => {
+    const client = createTestClient();
+    await client.connect();
+    await waitForStreamLive(client.connection);
+    const prefix = `where_order_${id.create()}`;
+    const create = async (handle: string, name: string) =>
+      await client.channels.create({
+        handle: `${prefix}_${handle}`,
+        name: name.length === 0 ? "" : `${prefix}_${name}`,
+        dataType: DataType.FLOAT32,
+        virtual: true,
+      });
+    const c = await create("a", "c");
+    const b = await create("b", "");
+    const a = await create("z", "a");
+    const params = {
+      where: { handle: { startsWith: prefix } },
+      order: { field: "name", descending: false },
+    } as const;
+    const list = client.channels.watch(params);
+    const close = list.onChange(() => {});
+    try {
+      await list.retrieve();
+      const keys = () => list.getCached()?.records.map(({ key }) => key);
+      expect(keys()).toEqual([a.key, b.key, c.key]);
+      await client.channels.dispatch(b.key, channel.rename({ name: `${prefix}_d` }));
+      await expect.poll(keys).toEqual([a.key, c.key, b.key]);
+      const fromCore = await createTestClient().channels.retrieve(params);
+      expect(fromCore.map(({ key }) => key)).toEqual([a.key, c.key, b.key]);
+    } finally {
+      close();
+    }
+  });
+
   it("should keep a channel outside the groups out of a live list of the channels within them", async () => {
     const client = createTestClient();
     await client.connect();
