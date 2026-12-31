@@ -17,6 +17,7 @@ import type {
 } from "react";
 
 import { CSS } from "@/css";
+import { Dialog } from "@/dialog";
 import { Flex } from "@/flex";
 import { useCombinedRefs, useWheelScrollX } from "@/hooks";
 import { Text } from "@/text";
@@ -48,7 +49,7 @@ export const Sections = ({
   const combinedRef = useCombinedRefs(ref, wheelRef);
   return (
     <Flex.Box
-      className={CSS.cls(CSS.B("form-sections"), className)}
+      className={CSS.cls(CSS.B("form-sections"), Dialog.STACK_CLASS, className)}
       direction={dir}
       ref={dir === "x" ? combinedRef : ref}
       empty
