@@ -11,7 +11,7 @@ import { DataType, type MultiSeries, Series, TimeRange, uuid } from "@synnaxlabs
 import { describe, expect, expectTypeOf, it, test } from "vitest";
 
 import { channel } from "@/channel";
-import { NotFoundError, ValidationError } from "@/errors";
+import { NotFoundError, ValidationError } from "@/index";
 import { framer } from "@/framer";
 
 // More series than a call takes as arguments.
