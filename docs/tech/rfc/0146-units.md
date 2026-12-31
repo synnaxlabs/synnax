@@ -304,10 +304,11 @@ with its own data type.
   is the limit that the person wrote, but they must not learn of it at a restart. So a
   label fix makes the list of §3.5 too. It lists each such comparison, and each
   automation or calculation that will not compile, as after a fix from psi to psig. It
-  also lists each automation, calculation, and output task that converts the channel
-  into or out of that entry, since the fix moves its bare numbers too, and each symbol,
-  cell, and axis whose unit it changes. A fix back is one more fix, so it also changes a
-  symbol that named the other unit on purpose. The person continues or cancels.
+  also lists each automation and calculation that kept an earlier unit, when the fix
+  changes how its new samples convert. It does not light Redeploy for those, since their
+  program stays the same. It leaves out symbols, cells, and axes: each shows its new
+  unit itself. A fix back is one more fix, so it also changes a symbol that named the
+  other unit on purpose.
 
 **Open writers**: A person who sets a new unit says what the next samples are in. A
 writer that named no unit would store them under the old one, so the Core refuses the
@@ -335,9 +336,9 @@ do not convert to. It also refuses one that gives a calculation of whole numbers
 fraction, since its channel does not hold it, until the expression gives an `f64`.
 
 **A first unit** on a channel with none converts nothing. The old data stays unlabeled,
-and the channel page offers to label it. It makes the list of §3.5 too, which lists each
-output task that states another unit, since its commands had no unit before and would
-now convert.
+and the channel page offers to label it. From phase 8 on, it makes the list of §3.5 too,
+which lists each output task that states another unit, since its commands had no unit
+before and would now convert.
 
 ### 3.5 What happens to the numbers people wrote
 
@@ -554,10 +555,10 @@ that nothing guards. A first unit and a label fix work from phase 2, and a perso
 clears the unit on the channel page then empties the label of each entry with that text.
 No automation reads a unit before phase 6. It lands in two PRs, for one release: the
 second one adds the list that a redeploy and a label fix show. Phase 6 lists the
-automations and calculations, and phase 7 the rest. Until phase 5, the Console draws a
-sample that does not convert as if it did, so phases 3 and 5 ship in one release. An
-automation on a Driver still reads such a sample until phase 6, which gives it the
-warning of §3.3.
+automations and calculations, and phase 8 the output tasks. Until phase 5, the Console
+draws a sample that does not convert as if it did, so phases 3 and 5 ship in one
+release. An automation on a Driver still reads such a sample until phase 6, which gives
+it the warning of §3.3.
 
 - **Upgrade**: A channel, calculation, Arc, and plot from v0.62 get empty units.
   Migration specs start from v0.62.2 data. The Core lists the channels of each Arc

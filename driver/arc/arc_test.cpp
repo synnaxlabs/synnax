@@ -55,6 +55,7 @@
 #include "driver/bypass/bypass.h"
 #include "driver/bypass/pipeline/streamer.h"
 #include "driver/bypass/pipeline/writer.h"
+#include "driver/common/units.h"
 #include "driver/control/state.h"
 #include "driver/journal/journal.h"
 #include "driver/outbox/outbox.h"
@@ -6903,6 +6904,103 @@ TEST_F(OutageTest, KeepsTheUnitsOfTheProgram) {
         this->mock_writer->config.units,
         (synnax::framer::Units{{out.key, {.key = 0, .text = "Pa", .first_text = "Pa"}}})
     );
+}
+
+/// @brief it should keep the limit of a running automation when a person changes the
+/// unit of its channel, for the samples of a task of the same Driver.
+TEST_F(OutageTest, KeepsALimitWhenAChannelOfTheDriverChangesUnits) {
+    const auto in = this->create_channel_in("in", "Pa");
+    const auto out = this->create_channel("out", x::telem::FLOAT32_T);
+    const auto high = this->create_channel("high", x::telem::BOOLEAN_T);
+    const auto task = this->create_task(
+        in.name + " -> " + out.name + "\n" + in.name + " > 50000 -> " + high.name
+    );
+    this->start(*task);
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    // write gives the automation value from a task that opened when the channel was as
+    // ch says.
+    const auto write = [&](const synnax::channel::Channel &ch, const float value) {
+        this->bus->publish(
+            x::telem::Frame(ch.key, x::telem::Series(value)),
+            bypass::Origin(ch.key, {}, {{ch.key, common::written_unit_of(ch)}})
+        );
+    };
+    const auto pa = ASSERT_NIL_P(this->client->channels.retrieve(in.key));
+    write(pa, 40000.0f);
+    ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 40000.0f));
+    ASSERT_EVENTUALLY_TRUE(this->wrote(high.key, false));
+    dispatch(in, {{"type", "set_unit"}, {"set_unit", {{"unit", "kPa"}}}});
+    const auto kpa = ASSERT_NIL_P(this->client->channels.retrieve(in.key));
+    ASSERT_EQ(kpa.unit, "kPa");
+    // Below the limit, though the number is above 50.
+    write(kpa, 45.0f);
+    ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 45000.0f));
+    // The task that opened before the change still sends Pa.
+    write(pa, 30000.0f);
+    ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 30000.0f));
+    EXPECT_FALSE(this->wrote(high.key, true));
+    write(kpa, 60.0f);
+    ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 60000.0f));
+    ASSERT_EVENTUALLY_TRUE(this->wrote(high.key, true));
+}
+
+/// @brief it should keep the limit of a running automation while a person changes the
+/// unit of its channel, for the samples that the Core streams. It should leave out the
+/// samples that do not convert.
+TEST_F(OutageTest, KeepsALimitWhenAStreamedChannelChangesUnits) {
+    const auto in = this->create_channel_in("in", "Pa");
+    const auto out = this->create_channel("out", x::telem::FLOAT32_T);
+    const auto high = this->create_channel("high", x::telem::BOOLEAN_T);
+    const auto task = this->create_task(
+        in.name + " -> " + out.name + "\n" + in.name + " > 50000 -> " + high.name,
+        ::arc::runtime::wasm::DEFAULT_LOOP_BUDGET,
+        nullptr,
+        std::make_shared<pipeline::SynnaxStreamerFactory>(this->client)
+    );
+    this->start(*task);
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    const auto set_unit = [&](const std::string &unit) {
+        dispatch(in, {{"type", "set_unit"}, {"set_unit", {{"unit", unit}}}});
+    };
+    // write writes value to in, in the unit that in has now.
+    const auto write = [&](const float value) {
+        auto writer = ASSERT_NIL_P(this->client->telem.open_writer(
+            synnax::framer::WriterConfig{
+                .channels = {in.key},
+                .start = x::telem::Timestamp::now(),
+                .subject = {.name = "unit_test_writer"},
+            }
+        ));
+        ASSERT_NIL(writer.write(x::telem::Frame(in.key, x::telem::Series(value))));
+        ASSERT_NIL(writer.close());
+    };
+    // The stream of the automation opens after its start.
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        [&] {
+            write(40000.0f);
+            return this->wrote(out.key, 40000.0f);
+        }(),
+        std::chrono::seconds(10),
+        std::chrono::milliseconds(50)
+    );
+    ASSERT_EVENTUALLY_TRUE(this->wrote(high.key, false));
+    set_unit("kPa");
+    write(45.0f);
+    ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 45000.0f));
+    set_unit("");
+    write(30000.0f);
+    ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 30000.0f));
+    set_unit("V");
+    write(70000.0f);
+    set_unit("Pa");
+    write(20000.0f);
+    ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 20000.0f));
+    EXPECT_FALSE(this->wrote(out.key, 70000.0f));
+    EXPECT_FALSE(this->wrote(high.key, true));
+    set_unit("kPa");
+    write(60.0f);
+    ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 60000.0f));
+    ASSERT_EVENTUALLY_TRUE(this->wrote(high.key, true));
 }
 
 /// @brief it should give a calculation in the unit of now the whole numbers of a
