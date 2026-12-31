@@ -90,7 +90,7 @@ TEST(UseUnits, GivesChannelsTheirFirstNamedUnit) {
 /// @brief it should clear the text of a unit that has none.
 TEST(UseUnits, ClearsTheTextOfAUnitWithNone) {
     std::vector channels{in_bar(5)};
-    channels[0].units->erase(0);
+    channels[0].units.value().erase(0);
     use_units(channels, {{.channel = 5, .unit = 0}});
     EXPECT_EQ(channels[0].unit_key, 0);
     EXPECT_EQ(channels[0].unit, "");
