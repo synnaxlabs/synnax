@@ -234,6 +234,20 @@ describe("useRuleModal", () => {
     });
   });
 
+  it("should say that the rule deletes once its start passes", async () => {
+    const { ch } = await createTestSavedData(client);
+    // The Core starts the rule a day after the preview, so a second later by this clock.
+    const ahead = TimeSpan.DAY.sub(TimeSpan.SECOND);
+    await open(targetOf(ch), { clock: () => TimeStamp.now().add(ahead) });
+    await pick(AGE, "30 days");
+    // The dialog names no start until the Core previews the rule.
+    await waitFor(() => expect(isDisabled(findButton("Create rule"))).toBe(false));
+    expect(
+      await screen.findByText("will be deleted in the next 24 hours"),
+    ).toBeTruthy();
+    expect(screen.getByText("160 B")).toBeTruthy();
+  });
+
   it("should keep data for a time that the user types", async () => {
     const { ch } = await createTestSavedData(client);
     const target = targetOf(ch);

@@ -172,7 +172,6 @@ const RetentionRule = ({
   const addStatus = Status.useAdder();
   const handleError = Status.useErrorHandler();
   const [opened] = useState(() => clock());
-  const now = useNow(Telem.Text.nextMidnight);
   const [edited, setEdited] = useState<Edited>();
   const [lit, setLit] = useState<Fate>();
   const [hovered, setHovered] = useState<ranger.Key>();
@@ -198,11 +197,17 @@ const RetentionRule = ({
     async () => await loadPlan(client!, target, scope!, current, opened),
   );
   const { starts: next } = plan.value ?? {};
-  const starts = next?.after(opened) === true ? next : undefined;
+  const now = useNow((now) => {
+    const midnight = Telem.Text.nextMidnight(now);
+    return next?.after(now) === true ? TimeStamp.min(next, midnight) : midnight;
+  });
+  const starts = next?.after(now) === true ? next : undefined;
   // The Core gives a new rule a day from each preview. The timeline must not follow
-  // that, or each change of the rule would move it.
+  // that, or each change of the rule would move it. It also stays when the start passes.
   const deletesAt =
-    starts == null ? opened : TimeStamp.min(starts, opened.add(TimeSpan.DAY));
+    next?.after(opened) === true
+      ? TimeStamp.min(next, opened.add(TimeSpan.DAY))
+      : opened;
   const at = Number(deletesAt.valueOf());
 
   // The data gets older until the rule deletes, so the time to show goes on to then.
