@@ -229,7 +229,7 @@ class TestTransport:
             url=URL(host=_HOST, port=1),
             instrumentation=NOOP,
             registry=create_registry(),
-            **({} if given is None else {"open_timeout": given}),
+            open_timeout=given,
         )
         assert timeouts["HTTPClient"].connect_timeout == connect
         assert timeouts["WebsocketClient"] == stream
