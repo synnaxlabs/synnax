@@ -61,9 +61,10 @@ export interface EntryProps {
 export interface Registration {
   /**
    * Records a change of the source. A change that grows the source's appended count, or
-   * comes from a source with no count, is an arrival. A change with no count, no time,
-   * and a status other than success carries no sample, as when a source fails to load.
-   * The sample's time dates it. A source that reports no time dates it from now.
+   * comes from a source with no count, is an arrival. A change with no time carries no
+   * sample when its count is 0, or when it has no count and a status other than
+   * success, as when a source fails to load or recovers from a failure. The sample's
+   * time dates it. A source that reports no time dates it from now.
    */
   received: () => void;
   /** Releases the registration. */
@@ -159,7 +160,11 @@ export class Provider extends aether.Composite<typeof providerStateZ> {
       source,
       received: () => {
         const { end, appended, status } = source.value();
-        if (appended == null && end == null && status.variant !== "success") return;
+        if (
+          end == null &&
+          (appended === 0 || (appended == null && status.variant !== "success"))
+        )
+          return;
         if (appended != null) {
           if (entry.appended != null && appended <= entry.appended) return;
           entry.appended = appended;

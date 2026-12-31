@@ -669,6 +669,19 @@ describe("staleness", () => {
       expect(leaf.transitions).toEqual([true]);
     });
 
+    it("should not count a recovery with a count of 0 as the first sample", () => {
+      const { leaf } = mount({ timeouts: [5] });
+      fail(leaf, { ...telem.LOADING_STATUS, variant: "error" });
+      leaf.received();
+      leaf.source.value = () => ({
+        data: null,
+        status: telem.LOADING_STATUS,
+        appended: 0,
+      });
+      leaf.received();
+      expect(leaf.state.received).toBe(false);
+    });
+
     it("should count a sample that arrives with a failure", () => {
       const { leaf } = mount({ timeouts: [5] });
       leaf.source.value = () => ({
