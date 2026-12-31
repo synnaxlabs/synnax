@@ -62,15 +62,10 @@ var _ = Describe("ChannelMigration", func() {
 			Channel: channels,
 			Framer:  n.Framer,
 		}))
-		svc := MustOpen(metadata.OpenService(ctx, metadata.ServiceConfig{
+		MustOpen(metadata.OpenService(ctx, metadata.ServiceConfig{
 			DB:      n.DB,
 			Signals: sigs,
 		}))
-		Expect(sigs.PublishActions(ctx, signals.ActionConfig[string, metadata.Action]{
-			Name:     metadata.ActionChannelName,
-			Actions:  svc.Actions(),
-			Resource: metadata.RangeOf,
-		})).To(Succeed())
 		for _, o := range old {
 			var res []channel.Channel
 			Expect(channels.NewRetrieve().

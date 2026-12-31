@@ -97,6 +97,13 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		}); !ok(err, nil) {
 			return nil, err
 		}
+		if err = cfg.Signals.PublishActions(ctx, signals.ActionConfig[string, Action]{
+			Name:     ActionChannelName,
+			Actions:  s.state,
+			Resource: RangeOf,
+		}); !ok(err, nil) {
+			return nil, err
+		}
 	}
 	return s, nil
 }
