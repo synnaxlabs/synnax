@@ -119,7 +119,7 @@ describe("Core.Badge", () => {
     const { container } = render(<Core.Badge />, { wrapper });
     hoverCoreBadge(container);
     const tooltip = await screen.findByRole("tooltip");
-    expect(within(tooltip).getByText("localhost:9090").tagName).toBe("CODE");
+    expect(within(tooltip).getByRole("code").textContent).toBe("localhost:9090");
   });
 
   it.each<[string, connection.Status]>([
