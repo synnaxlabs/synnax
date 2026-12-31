@@ -356,7 +356,15 @@ describe("User.KeySettings", () => {
     await createTestAuthClient({ apiKey: token }).sessions.retrieve();
     await renderAs(as, <User.KeySettings />);
     const row = await screen.findByLabelText(unused.name);
-    expect(within(row).getByTitle("No recorded use").textContent).toBe("-");
+    const missing = within(row).getByTitle("No recorded use");
+    expect(missing.textContent).toBe("-");
+    const text = document.createRange();
+    text.selectNodeContents(missing);
+    // The hyphen starts where the dates of the column start.
+    expect(text.getBoundingClientRect().left).toBeCloseTo(
+      missing.getBoundingClientRect().left,
+      0,
+    );
     const { lastUsed } = await client.auth.apiKeys
       .retrieve([key.subject])
       .then((keys) => keys.find((k) => k.key === key.key)!);

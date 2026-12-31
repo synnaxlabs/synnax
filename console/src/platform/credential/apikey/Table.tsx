@@ -65,7 +65,7 @@ const Expires = ({ expires }: Pick<auth.apiKey.APIKey, "expires">): ReactElement
 
 const LastUsed = ({ lastUsed }: Pick<auth.apiKey.APIKey, "lastUsed">): ReactElement =>
   lastUsed == null ? (
-    <Text.Text color={9} title="No recorded use">
+    <Text.Text color={9} square={false} title="No recorded use">
       -
     </Text.Text>
   ) : (
