@@ -129,6 +129,7 @@ var _ = Describe("Check", func() {
 			Core:            coreSvc,
 			License:         openLicense(ctx),
 			Replayable:      func() []bind.Route { return routes },
+			Large:           func() []bind.LargeRoute { return large },
 			Instrumentation: alamos.New("connectivity", alamos.WithLogger(logger)),
 		}))
 		res := MustSucceed(svc.Check(ctx, connectivity.CheckRequest{}))
@@ -193,7 +194,9 @@ var _ = Describe("Check", func() {
 		hash := func(limit int64) string {
 			GinkgoHelper()
 			svc := MustSucceed(connectivity.NewService(connectivity.ServiceConfig{
+				DB:         gorpDB,
 				Identity:   node.Identity,
+				Core:       coreSvc,
 				License:    lic,
 				Replayable: func() []bind.Route { return routes },
 				Large: func() []bind.LargeRoute {
