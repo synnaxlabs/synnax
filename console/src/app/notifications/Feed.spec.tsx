@@ -385,12 +385,13 @@ describe("Notifications.useForward", () => {
     const report = async (
       variant: "warning" | "error" | "success",
       description: string,
+      text: string = message,
     ): Promise<void> => {
       await client.statuses.set({
         owner: link.resourceID(key),
         name: "Central",
         variant,
-        message,
+        message: text,
         description,
         time: TimeStamp.now(),
       });
@@ -415,6 +416,9 @@ describe("Notifications.useForward", () => {
     await report("success", "");
     await report("error", "Nothing answers.");
     expect(screen.getByText(message)).toBeTruthy();
+    const changed = uniqueName("Needs an update");
+    await report("error", "Nothing answers.", changed);
+    expect(screen.getByText(changed)).toBeTruthy();
   });
 
   it.each([
