@@ -231,6 +231,7 @@
   under what to do to use it: "Edit a schematic and click its canvas to use:". Each
   command holds that text (`requires`), so change it when the condition of the keys
   changes. The text names a click ("Click a log", never "Open a log"), since only the
-  focused tab takes keys and an open log can sit beside it. When another command has the
-  keys, the heading names it: "Align left uses these keys here:". Rejected: a heading or
-  a note that says "not available", since it gives no reason, and a link to Settings.
+  focused tab takes keys and an open log can sit beside it. A key that works in every
+  view has no such text, so when another command has it here, the heading names that
+  command: "Align left uses these keys here:". Rejected: a heading or a note that says
+  "not available", since it gives no reason, and a link to Settings.
