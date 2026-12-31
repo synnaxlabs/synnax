@@ -35,6 +35,7 @@ export const MoveChannels = ({
   const handleError = Status.useErrorHandler();
   const home = Form.useFieldValue(formPath.project, { optional: true }) ?? undefined;
   const keys = channels.filter((key) => key !== 0);
+  const hasNew = keys.length < channels.length;
   const { data: existing = [] } = PChannel.useResultMultiple(
     keys.length === 0 ? null : { where: { key: { in: keys } } },
   );
@@ -47,8 +48,7 @@ export const MoveChannels = ({
         (below, { name }) => `${name}${Channel.SEPARATOR}${below}`,
         "",
       );
-      if (keys.length < channels.length)
-        onRename((name) => prefix + Channel.splitPath(name).name);
+      if (hasNew) onRename((name) => prefix + Channel.splitPath(name).name);
       if (keys.length > 0) move(await client.channels.retrieve(keys), folder);
     }, "Failed to move channels");
   const [first] = existing;
@@ -59,6 +59,8 @@ export const MoveChannels = ({
     <Channel.FolderMenu
       current={isShared ? (first.group ?? null) : undefined}
       home={home}
+      // The name of a new channel cannot reach a folder of another project.
+      inProject={hasNew}
       onMove={handleMove}
     />
   );

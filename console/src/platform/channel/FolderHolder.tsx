@@ -16,10 +16,10 @@ import { type ReactElement, useSyncExternalStore } from "react";
 
 import { CSS } from "@/platform/css";
 
-const GLOBAL = "global";
+export const GLOBAL = "global";
 
 /** @returns the project that holds the folder, "global", or null while it loads. */
-const useFolderHolder = (
+export const useFolderHolder = (
   folder: group.Group,
 ): project.Key | typeof GLOBAL | null => {
   const client = Synnax.use();

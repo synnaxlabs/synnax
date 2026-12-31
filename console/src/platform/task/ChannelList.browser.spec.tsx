@@ -243,7 +243,15 @@ describe("ChannelList", () => {
     const createHome = async (): Promise<project.Key> =>
       (await client.projects.create({ name: uniqueName("home") })).key;
 
-    const setup = async (inputs: Input[], home?: project.Key) => {
+    const createChannel = async (home: project.Key): Promise<channel.Channel> =>
+      await client.channels.create({
+        name: uniqueName("line"),
+        project: home,
+        dataType: DataType.FLOAT32,
+        virtual: true,
+      });
+
+    const setup = async (inputs: Task.Channel[], home?: project.Key) => {
       home ??= await createHome();
       const engine = await client.groups.create({
         name: uniqueName("engine"),
@@ -268,16 +276,20 @@ describe("ChannelList", () => {
       );
       const names = () =>
         form.current?.get(inputsPath.config.channels).value.map(({ name }) => name);
-      return { ox, inOx: `${engine.name}.${ox.name}`, names };
+      return { ox, inOx: `${engine.name}.${ox.name}`, names, form };
     };
 
-    const pickFolder = async (item: string, folder: string): Promise<void> => {
+    const findFolder = async (item: string, folder: string): Promise<HTMLElement> => {
       fireEvent.contextMenu(await screen.findByText(item));
       const folders = await openSubmenu("Move to folder");
       fireEvent.change(within(folders).getByPlaceholderText("Search folders..."), {
         target: { value: folder },
       });
-      fireEvent.click(await within(folders).findByText(folder));
+      return await within(folders).findByText(folder);
+    };
+
+    const pickFolder = async (item: string, folder: string): Promise<void> => {
+      fireEvent.click(await findFolder(item, folder));
     };
 
     it("should put the names of new channels in the picked folder", async () => {
@@ -292,6 +304,64 @@ describe("ChannelList", () => {
       );
     });
 
+    it("should change every name in one edit", async () => {
+      const { ox, inOx, names, form } = await setup([
+        newInput("a", "tank"),
+        newInput("b", "line"),
+      ]);
+      const handleEdit = vi.fn();
+      form.current?.bind(handleEdit);
+      await pickFolder("item-a", ox.name);
+      await waitFor(() => expect(names()).toEqual([`${inOx}.tank`, `${inOx}.line`]));
+      expect(handleEdit).toHaveBeenCalledOnce();
+    });
+
+    it("should put the command and the state of an output in the folder", async () => {
+      const output = {
+        key: "a",
+        disabled: false,
+        cmdChannel: 0,
+        cmdChannelName: "valve_cmd",
+        stateChannel: 0,
+        stateChannelName: "valves.valve_state",
+      };
+      const { ox, inOx, form } = await setup([output]);
+      await pickFolder("item-a", ox.name);
+      await waitFor(() =>
+        expect(form.current?.get(path.config.channels).value).toEqual([
+          {
+            ...output,
+            cmdChannelName: `${inOx}.valve_cmd`,
+            stateChannelName: `${inOx}.valve_state`,
+          },
+        ]),
+      );
+    });
+
+    it.each([
+      { rule: "disable", inputs: "a new channel", hasNew: true },
+      { rule: "offer", inputs: "channels that exist", hasNew: false },
+    ])("should $rule another project's folder for $inputs", async (moved) => {
+      const [home, other] = await Promise.all([createHome(), createHome()]);
+      const foreign = await client.groups.create({
+        name: uniqueName("foreign"),
+        scope: "channel",
+        parent: project.resourceID(other),
+      });
+      const existing = await createChannel(home);
+      await setup(
+        [
+          { ...newInput("a", ""), channel: existing.key },
+          ...(moved.hasNew ? [newInput("b", "tank")] : []),
+        ],
+        home,
+      );
+      const folder = await findFolder("item-a", foreign.name);
+      await waitFor(() =>
+        expect(folder.closest("[aria-disabled=true]") != null).toBe(moved.hasNew),
+      );
+    });
+
     it("should take the names of new channels out of their folder", async () => {
       const { names } = await setup([newInput("a", "valves.tank")]);
       fireEvent.contextMenu(await screen.findByText("item-a"));
@@ -302,12 +372,7 @@ describe("ChannelList", () => {
 
     it("should move a channel that exists together with a new one", async () => {
       const home = await createHome();
-      const existing = await client.channels.create({
-        name: uniqueName("line"),
-        project: home,
-        dataType: DataType.FLOAT32,
-        virtual: true,
-      });
+      const existing = await createChannel(home);
       const { ox, inOx, names } = await setup(
         [newInput("a", "tank"), { ...newInput("b", ""), channel: existing.key }],
         home,

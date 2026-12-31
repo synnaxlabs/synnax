@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { group, project, Synnax } from "@synnaxlabs/client";
-import { Group } from "@synnaxlabs/pluto";
+import type { group, project, Synnax as Client } from "@synnaxlabs/client";
+import { Group, Synnax } from "@synnaxlabs/pluto";
 
 /** Selects the folders of channels. */
 export const FOLDERS = { scope: { eq: "channel" } } as const;
@@ -36,20 +36,13 @@ export const splitPath = (path: string): PathParts => {
  * those of the project and the global ones. Undefined until they load.
  */
 export const useFolders = (projectKey?: project.Key): string[] | undefined => {
+  const client = Synnax.use();
   const { data } = Group.useResultList({ where: FOLDERS });
-  if (data == null) return undefined;
-  const byKey = new Map(data.map((g) => [g.key, g]));
-  const pathOf = (folder: group.Group): string | undefined => {
-    const names = [folder.name];
-    let { parent } = folder;
-    while (parent?.type === "group") {
-      const above = byKey.get(parent.key);
-      if (above == null) return undefined;
-      names.unshift(above.name);
-      ({ parent } = above);
-    }
-    if (parent != null && parent.key !== projectKey) return undefined;
-    return names.join(SEPARATOR);
+  if (client == null || data == null) return undefined;
+  const pathOf = ({ key }: group.Group): string | undefined => {
+    const { parent } = client.groups.getCachedChain(key).groups.at(-1) ?? {};
+    if (parent?.type === "project" && parent.key !== projectKey) return undefined;
+    return client.groups.getCachedPath(key)?.join(SEPARATOR);
   };
   const paths = new Set(data.map(pathOf).filter((path) => path != null));
   return [...paths].sort((a, b) => a.localeCompare(b));
@@ -68,7 +61,7 @@ export const newFolder = (
 
 /** @returns the folder, then each folder above it, nearest first. */
 export const retrieveChain = async (
-  client: Synnax,
+  client: Client,
   key: group.Key,
 ): Promise<group.Group[]> => {
   await Promise.all([
