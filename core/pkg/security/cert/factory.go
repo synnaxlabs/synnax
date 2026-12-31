@@ -333,8 +333,9 @@ func (f *Factory) wholePair(certPath, keyPath string) (bool, error) {
 // not exist, and replaces them when the existing certificate is not a leaf the CA
 // signed or does not cover every host in Hosts. It also renews a certificate that a
 // Factory made and that ends within RenewBefore, for the hosts of the old certificate
-// too. When it cannot, for example because the CA key is absent, it keeps the old pair
-// and logs a warning. Any other certificate is left untouched. Callers that do not own
+// too. When it cannot, for example because the CA key is absent or the CA ends first,
+// it keeps the old pair and logs a warning. Any other certificate is left untouched.
+// Callers that do not own
 // the files on disk must not use it.
 func (f *Factory) CreateNodePairIfStale() error {
 	exists, err := f.pairExists(f.cfg.NodeCertPath, f.cfg.NodeKeyPath)
@@ -397,25 +398,42 @@ func (f *Factory) renewNodePair(c *x509.Certificate) {
 		zap.Time("expires", c.NotAfter),
 		zap.String("cert", f.cfg.AbsoluteNodeCertPath()),
 	}
-	if err := f.signNodePairAgain(c); err != nil {
+	ca, err := f.signNodePairAgain(c)
+	if err != nil {
 		f.cfg.L.Warn(
 			"failed to renew the node certificate, the Core keeps the one that it has",
 			append(fields, zap.Error(err))...,
 		)
 		return
 	}
+	if ca.NotAfter.Before(f.cfg.Now().Add(nodeLifetime)) {
+		f.cfg.L.Warn(
+			"renewed the node certificate and key, but the CA expires before the new "+
+				"certificate. Replace the CA before then",
+			append(fields, zap.Time("ca_expires", ca.NotAfter))...,
+		)
+		return
+	}
 	f.cfg.L.Info("renewed the node certificate and key", fields...)
 }
 
-func (f *Factory) signNodePairAgain(c *x509.Certificate) error {
+// signNodePairAgain replaces the node pair for the hosts of c too, and returns the CA.
+func (f *Factory) signNodePairAgain(c *x509.Certificate) (*x509.Certificate, error) {
 	ca, _, err := f.Loader.LoadCAPair()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if err = c.CheckSignatureFrom(ca); err != nil {
-		return errors.Wrap(err, "the CA key did not sign the certificate")
+		return nil, errors.Wrap(err, "the CA key did not sign the certificate")
 	}
-	return f.replaceNodePair(lo.Uniq(slices.Concat(
+	// No client accepts a certificate after its CA ends, so a new one gives no time.
+	if !ca.NotAfter.After(c.NotAfter) {
+		return nil, errors.Newf(
+			"the CA expires at %s, so a new certificate does not help. Replace the CA",
+			ca.NotAfter.Format(time.RFC3339),
+		)
+	}
+	return ca, f.replaceNodePair(lo.Uniq(slices.Concat(
 		f.cfg.Hosts,
 		c.DNSNames,
 		lo.Map(c.IPAddresses, func(ip net.IP, _ int) string { return ip.String() }),

@@ -35,8 +35,7 @@ import (
 const SourceType = "auto"
 
 // retryAfter is how long the source keeps the certificate that it has after it failed
-// to
-// sign a new one.
+// to sign a new one.
 const retryAfter = time.Hour
 
 // Config is the configuration of an auto source.

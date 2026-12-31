@@ -676,6 +676,51 @@ var _ = Describe("Factory", func() {
 				Expect(xfs.WriteFile(fs, caPath, both)).To(Succeed())
 				expectKept(restartAfter(306, "synnaxlabs.com"), "did not sign")
 			})
+			// A CA from a version before 0.63 is valid for one year.
+			signWithCAThatEnds := func(notAfter time.Time) {
+				GinkgoHelper()
+				cfg := first.Config()
+				key := MustSucceed(cfg.KeyAlgorithm.GenerateKey(testutil.SmallKeySize))
+				tmpl := &x509.Certificate{
+					SerialNumber:          big.NewInt(1),
+					Subject:               pkix.Name{CommonName: "Synnax CA"},
+					NotBefore:             time.Now().Add(-time.Hour),
+					NotAfter:              notAfter,
+					KeyUsage:              x509.KeyUsageCertSign,
+					BasicConstraintsValid: true,
+					IsCA:                  true,
+				}
+				ca := MustSucceed(
+					x509.CreateCertificate(rand.Reader, tmpl, tmpl, key.Public(), key),
+				)
+				writePEM(fs, "/usr/local/synnax/certs/ca.crt", xpem.FromCertBytes(ca))
+				writePEM(
+					fs,
+					cfg.AbsoluteCAKeyPath(),
+					MustSucceed(xpem.FromPrivateKey(key)),
+				)
+				Expect(fs.Remove(cfg.AbsoluteNodeCertPath())).To(Succeed())
+				Expect(fs.Remove(cfg.AbsoluteNodeKeyPath())).To(Succeed())
+				Expect(first.CreateNodePair()).To(Succeed())
+			}
+			It("Should keep it and warn when the CA does not outlive it", func() {
+				signWithCAThatEnds(time.Now().AddDate(0, 0, 364))
+				expectKept(restartAfter(306, "synnaxlabs.com"), "Replace the CA")
+			})
+			It("Should renew it and warn when the CA ends before the new one", func() {
+				caEnd := time.Now().AddDate(0, 0, 400)
+				signWithCAThatEnds(caEnd)
+				f := restartAfter(306, "synnaxlabs.com")
+				before := serialOf(f)
+				Expect(f.CreateNodePairIfStale()).To(Succeed())
+				Expect(serialOf(f)).ToNot(Equal(before))
+				Expect(logs.All()).To(HaveLen(1))
+				Expect(logs.All()[0].Level).To(Equal(zap.WarnLevel))
+				Expect(logs.All()[0].Message).To(ContainSubstring("Replace the CA"))
+				Expect(logs.All()[0].ContextMap()).To(HaveKeyWithValue(
+					"ca_expires", BeTemporally("~", caEnd, time.Second),
+				))
+			})
 			It("Should keep a certificate that an operator signed with the CA", func() {
 				ca, caKey := MustSucceed2(first.Loader.LoadCAPair())
 				key := MustSucceed(

@@ -354,9 +354,11 @@ one year. An `auto` listener renews its certificate by itself.
 
 With `--auto-cert`, the Core renews a `node.crt` that it made when it starts in the last
 60 days of the certificate, or later. A Core that runs does not renew it, so restart the
-Core when the status is "Certificate expires soon". The renewal needs `ca.key`. Without
-it, the Core starts with the old certificate and logs a warning with the expiry. The
-Core never renews a certificate that you supplied.
+Core when the status is "Certificate expires soon". The renewal needs `ca.key`, and a CA
+that ends after the old certificate. Without them, the Core starts with the old
+certificate and logs a warning with the expiry. When the CA ends first, as a CA from a
+version before 0.63 can, [replace the CA](#replace-the-ca). The Core never renews a
+certificate that you supplied.
 
 ### Replace the CA
 
