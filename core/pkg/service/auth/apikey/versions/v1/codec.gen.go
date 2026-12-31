@@ -28,6 +28,12 @@ func (apik APIKey) EncodeOrc(w *orc.Writer) error {
 		w.WriteWithLen(apik.Hash)
 	}
 	w.String(apik.Name)
+	w.Int64(int64(apik.Created))
+	w.Int64(int64(apik.Expires))
+	w.Bool(apik.PreviousHash != nil)
+	if apik.PreviousHash != nil {
+		w.WriteWithLen(apik.PreviousHash)
+	}
 	w.Int64(int64(apik.Rotated))
 	if apik.LastUsed != nil {
 		w.Bool(true)
@@ -42,12 +48,6 @@ func (apik APIKey) EncodeOrc(w *orc.Writer) error {
 		}
 	} else {
 		w.Bool(false)
-	}
-	w.Int64(int64(apik.Created))
-	w.Int64(int64(apik.Expires))
-	w.Bool(apik.PreviousHash != nil)
-	if apik.PreviousHash != nil {
-		w.WriteWithLen(apik.PreviousHash)
 	}
 	return nil
 }
@@ -75,6 +75,32 @@ func (apik *APIKey) DecodeOrc(r *orc.Reader) error {
 	}
 	if apik.Name, err = r.String(); err != nil {
 		return err
+	}
+	{
+		rawV, err := r.Int64()
+		if err != nil {
+			return err
+		}
+		apik.Created = telem.TimeStamp(rawV)
+	}
+	{
+		rawV, err := r.Int64()
+		if err != nil {
+			return err
+		}
+		apik.Expires = telem.TimeStamp(rawV)
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			apik.PreviousHash, err = r.ReadWithLen()
+			if err != nil {
+				return err
+			}
+		}
 	}
 	{
 		rawV, err := r.Int64()
@@ -111,32 +137,6 @@ func (apik *APIKey) DecodeOrc(r *orc.Reader) error {
 				return err
 			}
 			apik.CreatedBy = &hv
-		}
-	}
-	{
-		rawV, err := r.Int64()
-		if err != nil {
-			return err
-		}
-		apik.Created = telem.TimeStamp(rawV)
-	}
-	{
-		rawV, err := r.Int64()
-		if err != nil {
-			return err
-		}
-		apik.Expires = telem.TimeStamp(rawV)
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			apik.PreviousHash, err = r.ReadWithLen()
-			if err != nil {
-				return err
-			}
 		}
 	}
 	return nil

@@ -95,6 +95,17 @@ describe("UDP.Socket.useConnectModal", () => {
     expect(socket.remote).toBeUndefined();
   });
 
+  it("should keep a space at an end while a person types and save without it", async () => {
+    const { result } = await openNew();
+    const name = uniqueName("udp");
+    const input = screen.getByPlaceholderText<HTMLInputElement>("Device name");
+    fireEvent.change(input, { target: { value: ` ${name} ` } });
+    expect(input.value).toBe(` ${name} `);
+    commitFieldInput(portInputs()[0], "5032");
+    const socket = await saveAndRetrieve(result);
+    expect(socket.name).toBe(name);
+  });
+
   it("should store a status that says nothing monitors the connection", async () => {
     const { result, rack } = await openNew();
     commitFieldInput(portInputs()[0], "5032");
