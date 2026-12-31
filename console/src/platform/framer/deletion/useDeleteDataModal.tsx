@@ -229,6 +229,7 @@ const DeleteData = ({
     if (!now.isZero && (growth == null || (growth === "size" && askedSize)))
       return remove(timeRange, now.toString("semantic"));
     loss.update(res.loss);
+    source.retry();
     if (growth == null) return setStop(undefined);
     setStop({
       of: asked,
@@ -327,12 +328,7 @@ const DeleteData = ({
               This cannot be undone.
             </Text.Text>
           ) : (
-            <Status.Summary
-              level="small"
-              center={false}
-              className={CSS.BE(B, "permanent")}
-              {...stopped.status}
-            />
+            <Status.Summary level="small" center={false} {...stopped.status} />
           )}
         </Nav.Bar.Start>
         <Nav.Bar.End x gap="medium">
@@ -343,7 +339,11 @@ const DeleteData = ({
             variant="filled"
             status={checking === asked ? "loading" : "error"}
             disabled={!loss.current || size == null}
-            onClick={() => void handleDelete()}
+            onClick={({ detail }) => {
+              // The second click of a double click can come after the check, and would
+              // answer a question that the user has not read.
+              if (detail <= 1) void handleDelete();
+            }}
             command={Shortcut.SUBMIT_COMMAND}
             shortcut
           >

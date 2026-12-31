@@ -636,6 +636,39 @@ describe("useDeleteDataModal", () => {
       expect(await samplesOf(ch)).toHaveLength(10);
     });
 
+    it("should read the timeline again when it asks once more", async () => {
+      const { viewer, ...data } = await setup();
+      const send = spyOnSend(viewer);
+      onTestFinished(() => send.mockRestore());
+      await write(data, 11, 10);
+      await clickDelete();
+      expect(await screen.findByText(/^There is more to delete than the/)).toBeTruthy();
+      // The bars go to the end of the data, so only their read asks for the new time.
+      const end = data.at(20).valueOf();
+      await waitFor(() => {
+        const reads = requestsTo(
+          send,
+          "/frame/disk-usage",
+        ) as framer.DiskUsageRequest[];
+        const times = reads.flatMap(({ timeRanges }) => timeRanges);
+        expect(times.some((tr) => tr.end.valueOf() > end)).toBe(true);
+      });
+    });
+
+    it("should not take the second click of a double click as the answer", async () => {
+      const { deleted, ...data } = await setup();
+      await write(data, 11, 10);
+      await clickDelete();
+      expect(await screen.findByText(/^There is more to delete than the/)).toBeTruthy();
+      fireEvent.click(await findSizedDelete(), { detail: 2 });
+      await client.channels.retrieve([data.ch.key]);
+      await act(async () => {});
+      expect(deleted).not.toHaveBeenCalled();
+      expect(isDisabled(findButton("Delete 320 B"))).toBe(false);
+      fireEvent.click(findButton("Delete 320 B"), { detail: 1 });
+      await expectSamples(data.ch, []);
+    });
+
     it("should forget what it asked when the user chooses another time", async () => {
       const { deleted, ...data } = await setup();
       await write(data, 11, 10);
