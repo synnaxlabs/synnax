@@ -33,16 +33,18 @@ def create_read_endpoint(
     method: http.Method = "GET",
     time: sy.icd.JSONField | None = None,
     parameters: list[tuple[sy.icd.HTTPParameter, str | None]] | None = None,
+    body: sy.icd.JSONPayload | None = None,
 ) -> sy.http.ReadEndpoint:
-    """Create an ICD with a request, named after method and path, that has no body, and
-    one JSON reply that holds the fields of bindings. Return an endpoint that sends the
-    request and reads its reply.
+    """Create an ICD with a request, named after method and path, and one JSON reply
+    that holds the fields of bindings. Return an endpoint that sends the request and
+    reads its reply.
 
     :param bindings: Each field of the reply, with the channel it writes to.
     :param time: The field of bindings that times the others. None stamps each sample
         with the time of the request.
     :param parameters: Each parameter of the request, with the value that the endpoint
         gives it. None sends the default of the parameter.
+    :param body: The body of the request. None sends no body.
     """
     fields = list({f.key: f for f, _ in bindings}.values())
     reply = sy.icd.Message(
@@ -52,7 +54,7 @@ def create_read_endpoint(
     params = parameters if parameters is not None else []
     request = sy.icd.Message(
         name=f"{method} {path}",
-        payload=sy.icd.TextPayload(),
+        payload=sy.icd.TextPayload() if body is None else body,
         replies=[reply.key],
         http=sy.icd.HTTPRequest(
             method=method, path=path, parameters=[p for p, _ in params]

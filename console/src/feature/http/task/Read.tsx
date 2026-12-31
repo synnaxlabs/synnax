@@ -67,7 +67,7 @@ const Properties = () => (
   </>
 );
 
-const READ_METHODS: readonly xhttp.Method[] = ["GET", "POST"];
+const READ_METHODS: readonly xhttp.Method[] = ["GET", "POST", "QUERY"];
 
 interface RequestSectionProps extends PropsWithChildren {
   /** The key of the endpoint. */
