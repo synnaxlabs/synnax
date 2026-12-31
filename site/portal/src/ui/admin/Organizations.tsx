@@ -48,6 +48,7 @@ export const Organizations = ({ teams, now }: OrganizationsProps): ReactElement 
       ) : (
         <>
           <Input.Text
+            aria-label="Search organizations"
             value={search}
             onChange={setSearch}
             placeholder={

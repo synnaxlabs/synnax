@@ -105,7 +105,7 @@ type CopierConfig struct {
 	//
 	// [REQUIRED]
 	Group *group.Service
-	// Arc stores the Arc directories of the new project.
+	// Arc stores the Arc folders of the new project.
 	//
 	// [REQUIRED]
 	Arc *arc.Service

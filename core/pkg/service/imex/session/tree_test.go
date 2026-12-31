@@ -642,7 +642,7 @@ var _ = Describe("Tree files", func() {
 		},
 		Entry("at a newer version",
 			func(b map[string]any) { b["version"] = 99 },
-			"version", "log version 99 is newer than this Core supports"),
+			"version", "and the file has version 99"),
 		Entry("with no name",
 			func(b map[string]any) { delete(b, "name") },
 			"name", "required"),

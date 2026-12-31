@@ -305,10 +305,10 @@ func validateKeys(s Schematic) error {
 		if held.Contains(key) {
 			return errors.Wrapf(
 				validate.ErrValidation,
-				"%s.%d.key: %s is the key of another element of the schematic",
+				"the key %q of %s.%d is the key of another element of the schematic",
+				key,
 				list,
 				i,
-				key,
 			)
 		}
 		held.Add(key)

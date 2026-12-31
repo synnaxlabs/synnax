@@ -13,8 +13,10 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/override"
@@ -263,6 +265,30 @@ func (s *Service) Names(
 		names[i] = byID[id]
 	}
 	return names, nil
+}
+
+// Named returns the IDs of the records of type t with the given name as snap sees them.
+// It reads each record of the type, with no subject, so use it for a type with few
+// records, and return no ID that the subject cannot retrieve. A type with no Provider
+// is a validation error.
+func (s *Service) Named(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	t Type,
+	name string,
+) ([]ID, error) {
+	v := validate.New()
+	s.validateType(v, "type", t)
+	if err := v.Error(); err != nil {
+		return nil, err
+	}
+	found, err := s.cfg.Providers[t].List(ctx, snap, math.MaxInt, nil)
+	if err != nil {
+		return nil, err
+	}
+	return lo.FilterMap(found, func(r Resource, _ int) (ID, bool) {
+		return r.ID, r.Name == name
+	}), nil
 }
 
 // Refuse returns the DeniedError of the first record of ids that a subject cannot read:
