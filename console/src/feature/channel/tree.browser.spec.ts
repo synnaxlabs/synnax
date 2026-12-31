@@ -7,14 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, DataType, impact, lineplot, panel } from "@synnaxlabs/client";
+import { channel, DataType, impact, panel } from "@synnaxlabs/client";
 import {
   createTestClient,
   newStoredChannel,
   RoleClients,
 } from "@synnaxlabs/client/testutil";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
-import { Access } from "@synnaxlabs/pluto";
 import { binary } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import {
@@ -25,7 +24,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { createElement, Fragment, type ReactElement } from "react";
+import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
@@ -35,12 +34,13 @@ import {
   createProgram,
   createVirtualChannel,
   expectGone,
+  findPlotLayout,
   hostChannels,
+  PLOT_LAYOUT,
   programText,
   readProgram,
   waitForDelete,
 } from "@/feature/channel/testutil";
-import { ProbeMosaic } from "@/feature/panel/testutil";
 import { createTestCalculatedChannel } from "@/platform/channel/testutil";
 import { ContextMenu } from "@/platform/context-menu";
 import { findLastButton } from "@/platform/modals/testutil";
@@ -58,7 +58,6 @@ import {
   awaitTextEditingElement,
   commitTextEdit,
   createTestClientWithGrants,
-  getBySelector,
   resolveFocusedTab,
 } from "@/testutil";
 
@@ -120,28 +119,11 @@ describe("channel/tree", () => {
   });
 
   describe("drag into the layout", () => {
-    // A drag carries the plot item only once the plot grant has loaded.
-    const PLOT_GRANTED = "plot granted";
-    const GrantProbe = (): ReactElement | null =>
-      Access.useCreateGranted(lineplot.TYPE_RESOURCE_ID)
-        ? createElement("span", null, PLOT_GRANTED)
-        : null;
-    const layoutWithGrant = createElement(
-      Fragment,
-      null,
-      createElement(GrantProbe),
-      createElement(ProbeMosaic, { types: ["lineplot"] }),
-    );
-
     it("should open a plot of a channel dropped on the layout", async () => {
       const ch = await createChannel();
-      const { store } = await renderChannelTree(hostChannels(ch), layoutWithGrant);
-      await screen.findByText("Create panel");
-      await screen.findByText(PLOT_GRANTED);
-      await userEvent.dragAndDrop(
-        await findTreeRow(ch.name),
-        getBySelector(document, ".console-mosaic--empty"),
-      );
+      const { store } = await renderChannelTree(hostChannels(ch), PLOT_LAYOUT);
+      const layout = await findPlotLayout();
+      await userEvent.dragAndDrop(await findTreeRow(ch.name), layout);
       const tab = await resolveFocusedTab(store, client);
       if (tab?.variant !== "resource") throw new Error("no plot tab");
       expect(tab.resource.type).toEqual("lineplot");
@@ -152,15 +134,11 @@ describe("channel/tree", () => {
     it("should open one plot of every selected channel", async () => {
       const a = await createChannel();
       const b = await createChannel();
-      const { store } = await renderChannelTree(hostChannels(a, b), layoutWithGrant);
-      await screen.findByText("Create panel");
-      await screen.findByText(PLOT_GRANTED);
+      const { store } = await renderChannelTree(hostChannels(a, b), PLOT_LAYOUT);
+      const layout = await findPlotLayout();
       fireEvent.click(await findTreeRow(a.name));
       fireEvent.click(await findTreeRow(b.name), { ctrlKey: true });
-      await userEvent.dragAndDrop(
-        await findTreeRow(b.name),
-        getBySelector(document, ".console-mosaic--empty"),
-      );
+      await userEvent.dragAndDrop(await findTreeRow(b.name), layout);
       const tab = await resolveFocusedTab(store, client);
       if (tab?.variant !== "resource") throw new Error("no plot tab");
       const plot = await client.linePlots.retrieve(tab.resource.key);
@@ -174,13 +152,9 @@ describe("channel/tree", () => {
 
     it("should open no plot of a channel a plot cannot draw", async () => {
       const ch = await createChannel({ dataType: DataType.STRING, virtual: true });
-      const { store } = await renderChannelTree(hostChannels(ch), layoutWithGrant);
-      await screen.findByText("Create panel");
-      await screen.findByText(PLOT_GRANTED);
-      await userEvent.dragAndDrop(
-        await findTreeRow(ch.name),
-        getBySelector(document, ".console-mosaic--empty"),
-      );
+      const { store } = await renderChannelTree(hostChannels(ch), PLOT_LAYOUT);
+      const layout = await findPlotLayout();
+      await userEvent.dragAndDrop(await findTreeRow(ch.name), layout);
       await expect(
         waitFor(
           () => expect(Session.Panel.selectSelected(store.getState())).toBeDefined(),
