@@ -27,6 +27,7 @@ import * as z from "zod";
 
 import { auth } from "@/auth";
 import { connection } from "@/connection";
+import { holdsCheck } from "@/connection/client";
 import { lifecycle } from "@/connection/lifecycle";
 import {
   AccessDeniedError,
@@ -241,6 +242,21 @@ const untilStatus = async (
   await observe.until(client, () => client.status, predicate);
 
 describe("connection", () => {
+  describe("holdsCheck", () => {
+    it.each([
+      ["/connectivity/check", true],
+      ["/auth/session/create", true],
+      ["/auth/session/renew", true],
+      ["/auth/password/set", true],
+      ["/auth/session/delete", true],
+      ["/auth/session/retrieve", false],
+      ["/license/activate", false],
+      ["/channel/retrieve", false],
+    ])("should tell whether the check loop can wait on %s", (target, expected) => {
+      expect(holdsCheck(target)).toBe(expected);
+    });
+  });
+
   describe("version compatibility", () => {
     // A Core built without an injected version reports 0.0.0, which pairs with
     // anything, so the mismatch cases carry their own node version.

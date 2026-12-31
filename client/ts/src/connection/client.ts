@@ -144,17 +144,13 @@ const hasIdempotencyKey = (params?: Record<string, string>): boolean =>
   Object.keys(params ?? {}).some((k) => k.toLowerCase() === IDEMPOTENCY_KEY);
 
 /**
- * Reports whether a target is a check, session, or license request, which the
- * connection needs to heal and to stay logged in.
+ * Reports whether the check loop can wait on a request to the target: the check itself,
+ * or a login or password change that the check waits for.
  */
-export const maintainsConnection = (target: string): boolean =>
-  [
-    CHECK_ENDPOINT,
-    ...auth.SESSION_ENDPOINTS,
-    license.RETRIEVE_ENDPOINT,
-    license.ACTIVATE_ENDPOINT,
-    license.DEACTIVATE_ENDPOINT,
-  ].some((endpoint) => target.endsWith(endpoint));
+export const holdsCheck = (target: string): boolean =>
+  [CHECK_ENDPOINT, ...auth.CHECK_WAITS_ON].some((endpoint) =>
+    target.endsWith(endpoint),
+  );
 
 /** Address parameters for a one-shot connectivity check. */
 export interface CheckParams {
@@ -457,9 +453,19 @@ export class Client implements Handle {
    * maintained.
    */
   middleware(): Middleware {
+    const EXEMPT = [
+      CHECK_ENDPOINT,
+      ...auth.SESSION_ENDPOINTS,
+      license.RETRIEVE_ENDPOINT,
+      license.ACTIVATE_ENDPOINT,
+      license.DEACTIVATE_ENDPOINT,
+    ];
     return async (ctx, next) => {
       const { variant, details } = this.current;
-      if (variant === "error" && !maintainsConnection(ctx.target)) {
+      if (
+        variant === "error" &&
+        !EXEMPT.some((target) => ctx.target.endsWith(target))
+      ) {
         if (details.reason === "unreachable")
           throw new DisconnectedError(
             `Cannot reach Core at ${this.address}`,
