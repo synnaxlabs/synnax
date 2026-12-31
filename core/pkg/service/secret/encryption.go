@@ -48,8 +48,8 @@ func NewEncryptionKey() EncryptionKey {
 }
 
 // Derive returns the key that HKDF with SHA-256 derives from k for info, which names
-// the
-// purpose. The same k and info always give the same key, and k does not follow from it.
+// the purpose. The same k and info always give the same key, and k does not follow
+// from it.
 func (k EncryptionKey) Derive(info string) (EncryptionKey, error) {
 	derived, err := hkdf.Key(sha256.New, k[:], nil, info, len(k))
 	if err != nil {
@@ -59,8 +59,7 @@ func (k EncryptionKey) Derive(info string) (EncryptionKey, error) {
 }
 
 // Cipher returns an AES-256-GCM AEAD under k that makes a random nonce for each Seal,
-// so
-// callers pass a nil nonce.
+// so callers pass a nil nonce.
 func (k EncryptionKey) Cipher() (cipher.AEAD, error) {
 	block, err := aes.NewCipher(k[:])
 	if err != nil {
