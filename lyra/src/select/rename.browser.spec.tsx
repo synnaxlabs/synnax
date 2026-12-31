@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { scheduler } from "@synnaxlabs/x";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { type ReactElement, type ReactNode, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -488,6 +489,29 @@ describe("Select rename", () => {
       await waitFor(() => expect(onRename).toHaveBeenCalledOnce());
       expect(onChange).not.toHaveBeenCalled();
       expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    it("should keep the edit when the name outgrows a narrow field", async () => {
+      await renderThemed(
+        <Shortcut.Provider>
+          <div style={{ display: "flex", width: 220 }}>
+            <Multiple />
+          </div>
+        </Shortcut.Provider>,
+      );
+      const name = await rename(screen.getByText("Second Item"));
+      // The group of tags fits a change of its text on the next frame.
+      for (const word of ["A name", " far wider", " than the", " whole field"]) {
+        await userEvent.keyboard(word);
+        await scheduler.nextFrame();
+        await scheduler.nextFrame();
+      }
+      expect(document.activeElement).toBe(name);
+      expect(name.textContent.replaceAll("\u00a0", " ")).toEqual(
+        "A name far wider than the whole field",
+      );
+      expect(onRename).not.toHaveBeenCalled();
+      await userEvent.keyboard("{Escape}");
     });
   });
 });
