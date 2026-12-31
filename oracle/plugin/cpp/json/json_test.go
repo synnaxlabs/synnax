@@ -35,19 +35,12 @@ var _ = Describe("C++ JSON Plugin", func() {
 		})
 	})
 
-	Describe("Plugin Interface", func() {
-		It("Should have correct name", func() {
-			Expect(jsonPlugin.Name()).To(Equal("cpp/json"))
-		})
-
-		It("Should filter on cpp domain", func() {
-			Expect(jsonPlugin.Domains()).To(Equal([]string{"cpp"}))
-		})
-
-		It("Should require cpp/types", func() {
-			Expect(jsonPlugin.Requires()).To(Equal([]string{"cpp/types"}))
-		})
-	})
+	DescribePlugin(
+		json.New(json.DefaultOptions()),
+		"cpp/json",
+		[]string{"cpp"},
+		[]string{"cpp/types"},
+	)
 
 	Describe("Generate", func() {
 		It("Should generate the recursive Where of a filter", func() {
