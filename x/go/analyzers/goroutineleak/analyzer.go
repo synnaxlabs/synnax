@@ -9,8 +9,8 @@
 
 // Package goroutineleak is a golangci-lint plugin that makes every Ginkgo suite check
 // for goroutine leaks. It requires the per-spec leak check and a leak check at the
-// start of each BeforeSuite and BeforeAll node, and reports a leak check in any place
-// where it does not cover the fixtures.
+// start of each BeforeSuite, SynchronizedBeforeSuite, and BeforeAll function, and
+// reports a leak check in any place where it does not cover the fixtures.
 package goroutineleak
 
 import (
@@ -23,8 +23,8 @@ import (
 )
 
 const (
-	// leakCheck is the per-scope goroutine-leak assertion that BeforeSuite and
-	// BeforeAll nodes must call first.
+	// leakCheck is the goroutine-leak assertion that the function of each of the
+	// setupNodes must call first.
 	leakCheck = "ShouldNotLeakGoroutines"
 	// perSpecCheck is the suite-wide per-spec goroutine-leak assertion that every suite
 	// must register at package scope.

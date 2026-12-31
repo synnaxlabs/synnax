@@ -218,9 +218,9 @@ A config field comment ends with a blank `//` line, then its `[REQUIRED]` or
 
 Suites in `*_suite_test.go`, tests in `*_test.go`, blackbox `package foo_test`. BDD
 structure: `Describe`/`Context`/`It`/`Specify`; `Ordered` for sequential execution;
-`Eventually`/`Consistently` for async; goroutine leak detection via
-`ShouldNotLeakGoroutines()`. Utilities from `github.com/synnaxlabs/x/testutil`:
-`MustSucceed`, `MustSucceed2`, `MustBeOK`, `MustOpen`, `DeferClose`.
+`Eventually`/`Consistently` for async; goroutine leak detection as in Rule 10. Utilities
+from `github.com/synnaxlabs/x/testutil`: `MustSucceed`, `MustSucceed2`, `MustBeOK`,
+`MustOpen`, `DeferClose`.
 
 These are SHOULD rules (root `AGENTS.md`, "How rules work"). When you break one, write
 the case in the plan or PR.
