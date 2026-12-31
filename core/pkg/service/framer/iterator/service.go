@@ -11,6 +11,7 @@ package iterator
 
 import (
 	"context"
+	"maps"
 	"slices"
 
 	"github.com/samber/lo"
@@ -320,7 +321,11 @@ func (s *Service) openCalculated(
 	) (channel.Key, bool) {
 		return ch.Key(), ch.DataType == telem.TimestampT && !keep.Contains(ch.Key())
 	})
-	inputUnits, outputUnits, err := s.newUnitReaders(ctx, cfg.Units, modules, keep)
+	inputUnits, err := s.newInputUnits(ctx, modules)
+	if err != nil {
+		return nil, nil, groupSizes{}, err
+	}
+	outputUnits, err := s.cfg.Framer.NewUnitReader(ctx, cfg.Units, keep.Slice())
 	if err != nil {
 		return nil, nil, groupSizes{}, err
 	}
@@ -348,32 +353,47 @@ func (s *Service) openCalculated(
 	return pc, sizer, sizes, nil
 }
 
-// newUnitReaders returns the reader of the inputs of modules, each in the unit that its
-// channel has now, and the reader of the outputs of the calculated channels with keys
-// in keep, each in the unit that s names.
-func (s *Service) newUnitReaders(
+// newInputUnits returns the reader of the inputs of each of modules, in the units that
+// the module takes them in. Modules that agree on the unit of each channel share one
+// reader.
+func (s *Service) newInputUnits(
 	ctx context.Context,
-	selection framer.UnitSelection,
 	modules []compiler.Module,
-	keep set.Set[channel.Key],
-) (inputs, outputs *framer.UnitReader, err error) {
-	reads := make(set.Set[channel.Key])
-	for _, m := range modules {
-		reads.Add(m.Dependencies.Reads.Slice()...)
-	}
-	inputs, err = s.cfg.Framer.NewUnitReader(
-		ctx,
-		framer.UnitSelection{},
-		reads.Slice(),
+) ([]*framer.UnitReader, error) {
+	var (
+		groups  []map[channel.Key]uint16
+		groupOf = make([]int, len(modules))
 	)
-	if err != nil {
-		return nil, nil, err
+	for i, m := range modules {
+		units, reads := m.Dependencies.Units, m.Dependencies.Reads
+		groupOf[i] = slices.IndexFunc(groups, func(g map[channel.Key]uint16) bool {
+			for key := range reads {
+				if unit, ok := g[key]; ok && unit != units[key] {
+					return false
+				}
+			}
+			return true
+		})
+		if groupOf[i] < 0 {
+			groupOf[i] = len(groups)
+			groups = append(groups, make(map[channel.Key]uint16, len(reads)))
+		}
+		for key := range reads {
+			groups[groupOf[i]][key] = units[key]
+		}
 	}
-	outputs, err = s.cfg.Framer.NewUnitReader(ctx, selection, keep.Slice())
-	if err != nil {
-		return nil, nil, err
+	readers := make([]*framer.UnitReader, len(groups))
+	for i, g := range groups {
+		var err error
+		if readers[i], err = s.cfg.Framer.NewUnitReader(
+			ctx,
+			framer.UnitSelection{Keys: g},
+			slices.Collect(maps.Keys(g)),
+		); err != nil {
+			return nil, err
+		}
 	}
-	return inputs, outputs, nil
+	return lo.Map(groupOf, func(g, _ int) *framer.UnitReader { return readers[g] }), nil
 }
 
 // retrieveBases returns the stored channels at the end of the chains of calcGraph. It

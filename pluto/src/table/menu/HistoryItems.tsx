@@ -10,8 +10,8 @@
 import { Menu } from "@synnaxlabs/lyra/menu";
 import type { ReactElement } from "react";
 
+import { useRedo, useUndo } from "@/table/dispatch";
 import { useContext } from "@/table/menu/context";
-import { useRedo, useUndo } from "@/table/queries";
 
 /** Undo and Redo, in edit mode. Renders nothing otherwise. */
 export const HistoryItems = (): ReactElement | null => {

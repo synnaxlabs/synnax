@@ -31,6 +31,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   client,
+  createChannelIn,
   createPreloadedState,
   renderLinePlot,
 } from "@/feature/lineplot/testutil";
@@ -375,6 +376,36 @@ describe("lineplot/toolbar/Toolbar", () => {
       expect(plot.title.visible).toBe(true);
     });
     expect(titleSwitch.checked).toBe(true);
+  });
+
+  it("converts the bounds and the rules of an axis to a picked unit", async () => {
+    const { key: bar } = await createChannelIn("bar");
+    const { key } = await renderToolbar({ channels: { y1: [bar] } });
+    await client.linePlots.dispatch(key, [
+      lineplot.setAxisBounds({
+        key: "y1",
+        bounds: { lower: 0, upper: 8 },
+        manualBounds: { lower: true, upper: true },
+      }),
+      lineplot.setRule({
+        rule: lineplot.ruleZ.parse({
+          key: "a",
+          label: "Limit",
+          axis: "y1",
+          position: 6,
+        }),
+      }),
+    ]);
+    fireEvent.click(await screen.findByText("Axes"));
+    fireEvent.click(await screen.findByText("Y1"));
+    fireEvent.click(await screen.findByRole("button", { name: /^Unit / }));
+    fireEvent.click(await screen.findByRole("option", { name: /^kPa/ }));
+    await expect
+      .poll(async () => {
+        const { axes, rules } = await client.linePlots.retrieve(key);
+        return [axes.y1.units, axes.y1.bounds, rules[0].position];
+      })
+      .toEqual(["kPa", { lower: 0, upper: 800 }, 600]);
   });
 
   it("toggles legend visibility from the properties tab", async () => {

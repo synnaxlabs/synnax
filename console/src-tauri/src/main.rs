@@ -18,6 +18,8 @@ mod keychain;
 #[cfg(target_os = "macos")]
 mod mouse;
 mod oidc;
+#[cfg(target_os = "macos")]
+mod relaunch;
 mod release;
 #[cfg(feature = "desktop")]
 mod supervisor;
@@ -62,6 +64,7 @@ fn main() {
         release::updater_check_latest,
         release::updater_download,
         release::updater_install,
+        oidc::oidc_secrets,
         oidc::oidc_listen,
         oidc::oidc_wait,
         tls_proxy_failure,
@@ -73,6 +76,7 @@ fn main() {
         keychain::keychain_delete,
         #[cfg(target_os = "macos")]
         mouse::mouse_release,
+        oidc::oidc_secrets,
         oidc::oidc_listen,
         oidc::oidc_wait,
         tls_proxy_failure,
@@ -99,7 +103,9 @@ fn main() {
     #[cfg(target_os = "linux")]
     let builder = builder.plugin(desktop::webkit::init());
     let builder = builder.plugin(tls_proxy::plugin(&proxy));
-    builder
+    #[cfg(target_os = "macos")]
+    let mut relaunch = relaunch::Relaunch::default();
+    let builder = builder
         .manage(oidc::Loopback::default())
         .manage(keychain::Lock::default())
         .plugin(prevent)
@@ -112,13 +118,15 @@ fn main() {
                 let _ = win.set_focus();
             }
         }))
-        .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_store::Builder::default().build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_os::init())
-        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_process::init());
+    #[cfg(feature = "desktop")]
+    let builder = builder.plugin(tauri_plugin_deep_link::init());
+    builder
         .setup(|app| {
             // It takes up to a second at the first start, so the window does not wait.
             let dir = app.path().app_local_data_dir();
@@ -137,13 +145,19 @@ fn main() {
             install::init(app.handle());
             #[cfg(feature = "desktop")]
             supervisor::commands::init(app.handle())?;
+            // tauri.conf.json holds the title of the Console. The Desktop config can
+            // only replace its whole list of windows, so the title changes here.
+            #[cfg(feature = "desktop")]
+            if let Some(win) = app.get_webview_window("main") {
+                win.set_title(&app.package_info().name)?;
+            }
             #[cfg(desktop)]
             app.handle()
                 .plugin(tauri_plugin_updater::Builder::new().build())?;
             // The .deb registers the app's scheme in its desktop file, but an AppImage
             // installs none, so it registers the scheme itself. A host without the
             // desktop tools only loses links to the app.
-            #[cfg(target_os = "linux")]
+            #[cfg(all(target_os = "linux", feature = "desktop"))]
             if std::env::var_os("APPIMAGE").is_some() {
                 use tauri_plugin_deep_link::DeepLinkExt;
                 if let Err(e) = app.deep_link().register_all() {
@@ -170,11 +184,11 @@ fn main() {
         })
         .build(context)
         .expect("error while building tauri application")
-        .run(|_app, _event| {
+        .run(move |_app, _event| {
             #[cfg(feature = "desktop")]
-            match _event {
+            match &_event {
                 tauri::RunEvent::ExitRequested { code, api, .. } => {
-                    supervisor::commands::exit_requested(_app, code, &api);
+                    supervisor::commands::exit_requested(_app, *code, api);
                 }
                 // Windows ends a session with `Exit` and no `ExitRequested` first.
                 tauri::RunEvent::Exit => supervisor::commands::shutdown(_app),
@@ -183,6 +197,8 @@ fn main() {
                 tauri::RunEvent::Reopen { .. } => supervisor::commands::relaunched(_app),
                 _ => {}
             }
+            #[cfg(target_os = "macos")]
+            relaunch.handle(_app, &_event);
         });
 }
 

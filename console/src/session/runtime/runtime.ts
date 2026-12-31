@@ -38,11 +38,14 @@ export const createDrift = <S extends StoreState, A extends Action = UnknownActi
       })
     : new NoopRuntime<S, A>();
 
-/** True when the app opens no `synnax://` links, so a copied link opens nothing. */
+/** True when nobody else can reach the app's Core, so a link to it opens nothing. */
 export const LINKS_DISABLED = DESKTOP;
 
 /** True when the app runs its own Core, so it has no login and no Core to pick. */
 export const CORE_EMBEDDED = DESKTOP;
+
+/** The name of this program in the menu bar and in the list of windows. */
+export const PROGRAM_NAME = CORE_EMBEDDED ? "Synnax Desktop" : "Synnax Console";
 
 /**
  * True when the user adds, edits, and switches between Cores: on desktop and on the

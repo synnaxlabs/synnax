@@ -1,0 +1,3 @@
+/* The file stays Synnax.app, so that an update replaces it. macOS shows this name. */
+CFBundleDisplayName = "Synnax Console";
+CFBundleName = "Synnax Console";

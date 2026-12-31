@@ -202,7 +202,7 @@ var _ = Describe("Service", func() {
 			"Should import a config at versions 1 to 3 and reject a later version",
 			func(ctx SpecContext, store func(*mqtt.Service) config.Store) {
 				s := store(svc)
-				Expect(s.Version()).To(BeEquivalentTo(3))
+				Expect(s.Format().Version).To(BeEquivalentTo(3))
 				MustSucceed(
 					MustSucceed(
 						s.Decode(ctx, 1, msgpack.EncodedJSON{}),
@@ -218,9 +218,9 @@ var _ = Describe("Service", func() {
 						s.Decode(ctx, 3, msgpack.EncodedJSON{}),
 					).Normalize(ctx, db),
 				)
-				newer := " version 4 is newer than this Core supports (latest: 3)"
+				newer := "this Core supports %q up to version 3, and the file has version 4"
 				Expect(s.Decode(ctx, 4, msgpack.EncodedJSON{})).Error().
-					To(MatchError(ContainSubstring(s.Type() + newer)))
+					To(MatchError(ContainSubstring(newer, s.Type())))
 			},
 			Entry("read", func(s *mqtt.Service) config.Store { return s.Read }),
 			Entry("write", func(s *mqtt.Service) config.Store { return s.Write }),
@@ -1834,13 +1834,13 @@ var _ = Describe("Service", func() {
 			"rate: must be less than or equal to 1e+09",
 		)))
 		current := MustSucceed(MustSucceed(svc.Scan.Decode(
-			ctx, svc.Scan.Version(), in,
+			ctx, svc.Scan.Format().Version, in,
 		)).Normalize(ctx, db))
 		Expect(svc.Scan.Prepare(ctx, db, uuid.New(), "", current)).
 			Error().To(MatchError(saveErr.Error()))
 		By("Lowering the rate of an older import to 1 GHz")
 		older := MustSucceed(MustSucceed(svc.Scan.Decode(
-			ctx, svc.Scan.Version()-1, in,
+			ctx, svc.Scan.Format().Version-1, in,
 		)).Normalize(ctx, db))
 		Expect(older["rate"]).To(BeNumerically("==", 1e9))
 	})

@@ -37,6 +37,13 @@ type Returns interface {
 	Returned() []resource.ID
 }
 
+// Rehearsal is a write request that can ask for its response alone.
+type Rehearsal interface {
+	// Rehearses returns whether the write stores nothing. Its checks and its errors
+	// stay the same.
+	Rehearses() bool
+}
+
 // Write returns a handler that runs apply in one write transaction, checks access on
 // what the transaction changed, and commits. A denial or an error from apply rolls back
 // every write and returns a zero response. The subject of the request needs:
@@ -56,6 +63,9 @@ type Returns interface {
 //   - retrieve on the target of each use link added. A rack is denied a new use of a
 //     record that ServiceConfig.Vouched reports, and a move onto a rack of a record
 //     that uses one or holds a record that uses one;
+//   - retrieve on each vouched record that the change redirects
+//     (ServiceConfig.Redirects), through the changed record or one that uses it. A rack
+//     needs none for a record that stays on it;
 //   - retrieve on each record that a request implementing Named names, before apply
 //     runs;
 //   - retrieve on each source of a request that implements Copy;
@@ -70,6 +80,9 @@ type Returns interface {
 // the subject cannot retrieve it and either Gorp made every write to it, as a heal, a
 // detach, or a cascade does, or a changed compound record (ServiceConfig.Compound)
 // links it.
+//
+// A request that implements Rehearsal and rehearses gets the response of the write, and
+// every write rolls back.
 func Write[RQ, RS freighter.Payload](
 	s *Service,
 	apply func(context.Context, gorp.Tx, RQ) (RS, error),
@@ -108,8 +121,11 @@ func write[RQ, RS freighter.Payload](
 				ctx,
 				tx,
 				append(slices.Clip(sources), unchanged(tx, res)...),
-			); err != nil || !rehearse {
+			); err != nil {
 				return err
+			}
+			if r, ok := any(req).(Rehearsal); !rehearse && (!ok || !r.Rehearses()) {
+				return nil
 			}
 			return errRehearsed
 		}); err != nil && !errors.Is(err, errRehearsed) {
@@ -215,7 +231,7 @@ func Redact(err error, visible Retrievable) error {
 	}
 	return errors.Wrapf(
 		access.ErrDenied,
-		"%s cannot %s a record that it cannot retrieve",
+		"subject %s cannot %s a record that it cannot retrieve",
 		denied.Subject,
 		denied.Action,
 	)
@@ -361,7 +377,114 @@ func (s *Service) check(ctx context.Context, tx gorp.Tx, sources []resource.ID) 
 			return hide(ctx, enforcer, subject, hidden, err)
 		}
 	}
+	if err := s.checkRedirects(
+		ctx, tx, enforcer, subject, changes, createdOrDeleted,
+	); err != nil {
+		return hide(ctx, enforcer, subject, hidden, err)
+	}
 	return nil
+}
+
+// checkRedirects returns an error wrapping access.ErrDenied when changes redirect a
+// vouched record that subject cannot retrieve by enforcer (ServiceConfig.Redirects). A
+// vouched record that the write creates or deletes needs nothing, and neither does one
+// that a record on subject, a rack, uses before and after, as the rack reads it.
+func (s *Service) checkRedirects(
+	ctx context.Context,
+	tx gorp.Tx,
+	enforcer *rbac.Enforcer,
+	subject resource.ID,
+	changes gorp.Changes,
+	createdOrDeleted set.Set[gorp.Target],
+) error {
+	if s.cfg.Redirects == nil || s.cfg.Vouched == nil {
+		return nil
+	}
+	for _, c := range changes {
+		if c.Kind != gorp.ChangeUpdate {
+			continue
+		}
+		holders, err := s.cfg.Redirects(ctx, tx, c.Record)
+		if err != nil {
+			return err
+		}
+		if len(holders) == 0 {
+			continue
+		}
+		allowed, err := enforcer.Allowed(ctx, subject, access.ActionRetrieve)
+		if err != nil {
+			return err
+		}
+		for _, holder := range holders {
+			links, err := gorp.LinksOf(ctx, tx, holder)
+			if err != nil {
+				return err
+			}
+			if placedIn(links, subject) &&
+				(holder != c.Record || placedIn(linksBefore(c), subject)) {
+				continue
+			}
+			target, found, err := s.deniedUse(ctx, tx, links, func(t gorp.Target) bool {
+				return t == c.Record || createdOrDeleted.Contains(t)
+			}, allowed)
+			if err != nil {
+				return err
+			}
+			if found {
+				return errRedirect(subject, c.Record, holder, target, allowed)
+			}
+		}
+	}
+	return nil
+}
+
+// deniedUse returns the first vouched record that links use and allowed reports false
+// for, and whether there is one. It passes over each target that skip reports.
+func (s *Service) deniedUse(
+	ctx context.Context,
+	tx gorp.Tx,
+	links []gorp.Link,
+	skip func(gorp.Target) bool,
+	allowed Retrievable,
+) (resource.ID, bool, error) {
+	for _, l := range links {
+		if skip(l.Target) {
+			continue
+		}
+		target, vouched, err := s.vouchedUse(ctx, tx, l)
+		if err != nil {
+			return resource.ID{}, false, err
+		}
+		if vouched && !allowed(target) {
+			return target, true, nil
+		}
+	}
+	return resource.ID{}, false, nil
+}
+
+// errRedirect returns the denial of a change by subject to changed, which redirects
+// target, a record that holder uses. It names holder and target only when holder is
+// changed or subject can retrieve it.
+func errRedirect(
+	subject resource.ID,
+	changed, holder gorp.Target,
+	target resource.ID,
+	visible Retrievable,
+) error {
+	id, ok := resourceOf(holder)
+	if holder != changed && (!ok || !visible(id)) {
+		return errors.Wrapf(
+			access.ErrDenied,
+			"%s cannot change where a record that uses %s sends its secrets",
+			subject,
+			resource.ID{Type: resource.Type(changed.Table), Key: changed.Key},
+		)
+	}
+	return errors.Wrapf(
+		access.Denied(subject, access.ActionRetrieve, target),
+		"cannot change where %s sends its secrets",
+		id,
+	)
 }
 
 // hide returns err, or for a denial on a record of hidden that subject cannot
@@ -519,8 +642,8 @@ func (s *Service) recordNeeds(
 }
 
 // linkNeeds adds the access that the links added and removed need to needs. A link to
-// owner, a link to a record that the write creates or deletes, a use of a record of
-// ServiceConfig.Shipped, and a place link into a record that subject owns need none.
+// owner, a link to a record that the write creates or deletes, and a place link into a
+// record that subject owns need none.
 func (s *Service) linkNeeds(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -544,8 +667,6 @@ func (s *Service) linkNeeds(
 			if owned && s.ownedPlace(l) {
 				action = access.ActionRetrieve
 			}
-		} else if id, ok := resourceOf(l.Target); ok && s.shipped(id) {
-			return nil
 		}
 		return needs.add(action, l.Target)
 	}
@@ -563,11 +684,6 @@ func (s *Service) linkNeeds(
 		}
 	}
 	return nil
-}
-
-// shipped reports whether id is a record of ServiceConfig.Shipped.
-func (s *Service) shipped(id resource.ID) bool {
-	return slices.Contains(s.cfg.Shipped, id)
 }
 
 // owned reports whether the change is to a record of an owned table that the subject
@@ -642,7 +758,7 @@ func (s *Service) checkVouched(
 		if added {
 			return errors.Wrapf(
 				access.ErrDenied,
-				"%s cannot make a record use %s",
+				"subject %s cannot make a record use %s",
 				subject,
 				target,
 			)
@@ -674,6 +790,14 @@ func (s *Service) checkVouched(
 	return nil
 }
 
+// placedIn reports whether links hold a place link to target.
+func placedIn(links []gorp.Link, target resource.ID) bool {
+	return slices.ContainsFunc(links, func(l gorp.Link) bool {
+		id, ok := resourceOf(l.Target)
+		return l.Kind == gorp.Place && ok && id == target
+	})
+}
+
 // vouchedUse returns the target of l, and whether l is a use of a record that
 // ServiceConfig.Vouched reports.
 func (s *Service) vouchedUse(
@@ -693,7 +817,7 @@ func (s *Service) vouchedUse(
 func errMove(subject, target resource.ID) error {
 	return errors.Wrapf(
 		access.ErrDenied,
-		"%s cannot move a record that uses %s onto a rack",
+		"subject %s cannot move a record that uses %s onto a rack",
 		subject,
 		target,
 	)

@@ -14,7 +14,9 @@
     height: 600px;
 
     .console-diagnostics__body {
-        padding: 3rem 4rem;
+        --pluto-modal-body-inset: 4rem;
+
+        padding-bottom: 3rem;
         min-height: 0;
     }
 
