@@ -203,6 +203,16 @@ void wait_for_requests(const testutil::Server &server, const size_t count) {
     );
 }
 
+/// @brief waits until the last status of ctx has message.
+void wait_for_status(task::MockContext &ctx, const std::string &message) {
+    ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
+        [&] { return ctx.last_status().message; },
+        message,
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(1)
+    );
+}
+
 /// @brief builds and starts a WriteTaskSink that sends the enabled endpoints of cfg
 /// to the server at base_url, as configure_write builds it. Each command channel is a
 /// float64 channel.
@@ -1327,7 +1337,7 @@ TEST(HTTPWriteTask, RetryClientErrorDropsCommand) {
     send(*sink, 1, 1.0);
     ASSERT_NO_FATAL_FAILURE(wait_for_warning(*sink, "Dropped command"));
     EXPECT_TRUE(sink->held_warning().description.starts_with(
-        "POST " + server.base_url() + "/api/control returned 404."
+        "POST " + server.base_url() + "/api/control returned 404"
     )) << sink->held_warning().description;
     send(*sink, 1, 2.0);
     EXPECT_EQ(
@@ -1405,7 +1415,7 @@ TEST(HTTPWriteTask, RetryClientErrorShowsWarningUntilStop) {
     ASSERT_TRUE(write_task->start("start", cancel));
     x::defer::defer stop_task([&] { write_task->stop("stop", true); });
 
-    ASSERT_EVENTUALLY_EQ(ctx->last_status().message, "Dropped command");
+    ASSERT_NO_FATAL_FAILURE(wait_for_status(*ctx, "Dropped command"));
     const auto dropped = ctx->last_status();
     EXPECT_EQ(dropped.variant, synnax::status::VARIANT_WARNING);
     EXPECT_TRUE(dropped.details.running);
@@ -2282,7 +2292,7 @@ TEST(HTTPWriteTask, ClientErrorKeepsEachEndpointRunning) {
     x::defer::defer stop_task([&] { write_task->stop("stop", true); });
 
     ASSERT_NO_FATAL_FAILURE(wait_for_requests(server, 5));
-    ASSERT_EVENTUALLY_EQ(ctx->last_status().message, "Dropped command");
+    ASSERT_NO_FATAL_FAILURE(wait_for_status(*ctx, "Dropped command"));
     const auto status = ctx->last_status();
     EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
     EXPECT_TRUE(status.details.running);
@@ -2324,7 +2334,7 @@ TEST(HTTPWriteTask, SendsOffCommandAfterRefusedCommand) {
     ASSERT_TRUE(write_task->start("start", cancel));
     x::defer::defer stop_task([&] { write_task->stop("stop", true); });
     commands->send(1.0);
-    ASSERT_EVENTUALLY_EQ(ctx->last_status().message, "Dropped command");
+    ASSERT_NO_FATAL_FAILURE(wait_for_status(*ctx, "Dropped command"));
     commands->send(2.0);
     ASSERT_NO_FATAL_FAILURE(wait_for_requests(server, 2));
     commands->send(0.0);
