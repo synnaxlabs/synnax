@@ -377,7 +377,7 @@ var _ = Describe("Graph upgrade", func() {
 				"a write that feeds another node",
 				"import ( status )\n\npressure -> write(channel=limit) -> "+
 					"status.set(key_or_name=\"a\", variant=\"error\", message=\"m\")\n",
-				"pressure -> {output: limit, output: one_f32() -> status.set",
+				"pressure -> pass_f32() -> {value: limit, value: one_f32() -> status.set",
 				"Check this Arc",
 				"The node after a write to `limit` now gets one 1 for each sample, not "+
 					"one for each batch",

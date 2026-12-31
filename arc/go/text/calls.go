@@ -77,6 +77,9 @@ func ReplaceStoredCalls(
 	for _, ref := range References(t.Raw, cfg) {
 		c.used.Add(ref.Name.Head)
 	}
+	for _, declared := range aCtx.Scope.Children() {
+		c.used.Add(declared.Name)
+	}
 	antlr.ParseTreeWalkerDefault.Walk(&c, t.AST)
 	c.out.Raw = Rewrite(t.Raw, c.edits)
 	if c.importsTime {
@@ -203,8 +206,14 @@ func (c *callReplacer) fanOut(
 		if !ok {
 			return false
 		}
-		key := c.outputOf(source)
-		open, end = "{"+key+": "+channel+", "+key+": ", "}"
+		key, named := c.outputOf(source)
+		if !named {
+			// A table must follow a function with a named output.
+			key = passOutput
+			open = c.declare("pass", typ) + "() -> "
+		}
+		open += "{" + key + ": " + channel + ", " + key + ": "
+		end = "}"
 	default:
 		return false
 	}
@@ -217,21 +226,25 @@ func (c *callReplacer) fanOut(
 	return true
 }
 
+// passOutput is the name of the output of the function that only passes its input on.
+const passOutput = "value"
+
 // outputOf returns the key of a table for the output of node that a flow with no table
-// takes.
-func (c *callReplacer) outputOf(node parser.IFlowNodeContext) string {
+// takes. It reports false when a table cannot follow node.
+func (c *callReplacer) outputOf(node parser.IFlowNodeContext) (string, bool) {
 	fn := node.Function()
 	if fn == nil {
-		return ir.DefaultOutputParam
+		return "", false
 	}
 	start := fn.GetStart()
 	head, tail := parser.FunctionNameParts(fn)
 	sym, err := symbol.ScopeAt(c.ctx.Scope, start.GetLine(), start.GetColumn()).
 		ResolveCallee(c.ctx, head, tail, symbol.WithoutUsageTracking)
 	if err != nil || len(sym.Type.Outputs) == 0 {
-		return ir.DefaultOutputParam
+		return "", false
 	}
-	return sym.Type.Outputs[0].Name
+	first := sym.Type.Outputs[0].Name
+	return first, len(sym.Type.Outputs) > 1 || first != ir.DefaultOutputParam
 }
 
 // useTime sets the name by which the new text reads the time module.
@@ -334,6 +347,13 @@ func (c *callReplacer) replacement(
 			return fmt.Sprintf(
 				"func %s(c chan %s) (v %s) {\n\tif %s.of(c) > 0 {\n\t\tv = c\n\t}\n}",
 				as, typ, typ, c.time,
+			)
+		}
+	case "pass":
+		return "pass" + suffix, func(as string) string {
+			return fmt.Sprintf(
+				"func %s() {v %s} (%s %s) {\n\t%s = v\n}",
+				as, typ, passOutput, typ, passOutput,
 			)
 		}
 	case "write":

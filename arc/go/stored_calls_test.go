@@ -100,6 +100,10 @@ func runCalls(
 	GinkgoHelper()
 	h := newProgramHarness(ctx, prog, callDigests...)
 	defer h.Close(ctx)
+	// An output has times only under a clock.
+	for _, key := range []uint32{callYKey, callKKey, callUKey} {
+		h.channelState.SetClock(key, key+100)
+	}
 	if len(arrivals) == 0 {
 		arrivals = []arrival{
 			{callXKey, []float64{1, 3, 5}},
@@ -232,13 +236,13 @@ var _ = Describe("Stored calls", func() {
 			}
 			return telem.NewSeries(stamps).Data
 		}
-		Expect(old[2]).To(HaveExactElements(SatisfyAll(
+		Expect(writtenTo(old, callYKey)[2]).To(HaveExactElements(SatisfyAll(
 			HaveField("Data", telem.NewSeriesV(5.0, 1.0, 4.0).Data),
 			HaveField("Times", at(2, 3, 4)),
 		)))
 		Expect(got[:2]).To(HaveEach(BeEmpty()))
 		// The value gets the time of the cycle, not that of its sample.
-		Expect(got[2]).To(HaveExactElements(SatisfyAll(
+		Expect(writtenTo(got, callYKey)[2]).To(HaveExactElements(SatisfyAll(
 			HaveField("Data", telem.NewSeriesV(4.0).Data),
 			HaveField("Times", Not(Equal(at(4)))),
 		)))

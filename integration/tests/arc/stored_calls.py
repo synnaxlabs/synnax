@@ -79,7 +79,7 @@ import time
 {self.x} -> {self.copy}
 
 // ──── a write that feeds another node ────
-{self.x} -> {{output: {self.written}, output: one_f64() -> {self.count}}}
+{self.x} -> pass_f64() -> {{value: {self.written}, value: one_f64() -> {self.count}}}
 
 // ──── a read that another node starts ────
 {self.start} -> newest_f64(c={self.x}) -> {self.newest}
@@ -87,6 +87,10 @@ import time
 
 // ──── comparisons ────
 {flows}
+
+func pass_f64() {{v f64}} (value f64) {{
+    value = v
+}}
 
 func one_f64() {{v f64}} u8 {{
     return 1

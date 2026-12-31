@@ -38,7 +38,8 @@ var _ = Describe("Stored calls", func() {
 			"\n\t\tv = c\n\t}\n}\n"
 		twoWay = "func split() {v f64} (high f64, low f64) {\n\tif v > 2.0 {\n\t\t" +
 			"high = v\n\t} else {\n\t\tlow = v\n\t}\n}\n"
-		oneF64 = "\n\nfunc one_f64() {v f64} u8 {\n\treturn 1\n}\n"
+		passF64 = "\n\nfunc pass_f64() {v f64} (value f64) {\n\tvalue = v\n}"
+		oneF64  = "\n\nfunc one_f64() {v f64} u8 {\n\treturn 1\n}\n"
 	)
 
 	replace := func(ctx SpecContext, raw string, module bool) text.StoredCalls {
@@ -120,18 +121,21 @@ var _ = Describe("Stored calls", func() {
 			}),
 		Entry("a write that feeds another node",
 			"x -> write(channel=y) -> u\n", text.StoredCalls{
-				Raw:    "x -> {output: y, output: one_f64() -> u}" + oneF64,
+				Raw: "x -> pass_f64() -> {value: y, value: one_f64() -> u}" +
+					passF64 + oneF64,
 				Counts: []string{"y"},
 			}),
 		Entry("two writes that feed a node, with one function",
 			"x -> write(y) -> u\nz -> write(y) -> u\n", text.StoredCalls{
-				Raw: "x -> {output: y, output: one_f64() -> u}\n" +
-					"z -> {output: y, output: one_f64() -> u}" + oneF64,
+				Raw: "x -> pass_f64() -> {value: y, value: one_f64() -> u}\n" +
+					"z -> pass_f64() -> {value: y, value: one_f64() -> u}" +
+					passF64 + oneF64,
 				Counts: []string{"y"},
 			}),
 		Entry("a write between two writes",
 			"x -> write(channel=y) -> write(channel=u)\n", text.StoredCalls{
-				Raw:    "x -> {output: y, output: one_f64() -> u}" + oneF64,
+				Raw: "x -> pass_f64() -> {value: y, value: one_f64() -> u}" +
+					passF64 + oneF64,
 				Counts: []string{"y"},
 			}),
 		Entry("a write after a function with a named output",
@@ -151,9 +155,9 @@ var _ = Describe("Stored calls", func() {
 		Entry("a write before a transition",
 			"sequence run {\n\tstage {\n\t\tx -> write(channel=y) => next\n\t}\n"+
 				"\tstage {\n\t\t1 -> u\n\t}\n}\nu => run\n", text.StoredCalls{
-				Raw: "sequence run {\n\tstage {\n\t\tx -> {output: y, output: " +
-					"one_f64() => next}\n\t}\n\tstage {\n\t\t1 -> u\n\t}\n}\nu => run" +
-					oneF64,
+				Raw: "sequence run {\n\tstage {\n\t\tx -> pass_f64() -> {value: y, " +
+					"value: one_f64() => next}\n\t}\n\tstage {\n\t\t1 -> u\n\t}\n}\n" +
+					"u => run" + passF64 + oneF64,
 				Counts: []string{"y"},
 			}),
 		Entry("a read in a program that imports time by another name",
