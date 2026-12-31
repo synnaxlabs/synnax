@@ -132,7 +132,8 @@ keeps the select.
   error is never only in a tooltip. The other controls of the row stay on the line of
   the input, and the text widens no input. Older rows, such as the password form, still
   show the error on hover. Do not copy them. A grid shows the errors of its cells in one
-  line under it: see "Table input".
+  line under it: see "Table input". A list with compact rows does the same at its
+  bottom: see "Record tables" in `lists.md`.
 - A control with a border gets a red border on an error, and the value typed in an input
   with a border keeps its normal color. A control with no border, such as a text select
   or a button group, gets red text.
