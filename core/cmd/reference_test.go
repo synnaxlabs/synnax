@@ -40,9 +40,9 @@ var (
 func otherPlatformFlags(goos string) []string {
 	switch goos {
 	case "windows":
-		return nil
+		return []string{"copy-data"}
 	case "linux":
-		return []string{"delayed-start", "encrypt", "hold"}
+		return []string{"copy-data", "delayed-start", "encrypt", "hold"}
 	}
 	return []string{"auto-start", "delayed-start"}
 }
