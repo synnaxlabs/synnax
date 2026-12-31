@@ -574,6 +574,8 @@ struct DeadlineNode final : public node::Node {
     x::telem::TimeSpan work;
     /// @brief the span of the timer that sets the deadline.
     x::telem::TimeSpan span;
+    /// @brief how many times the node ran.
+    std::atomic<int> runs{0};
     /// @brief how many runs were timer ticks.
     std::atomic<int> timer_ticks{0};
     /// @brief when positive, a timer tick on or after the deadline moves it this far
@@ -589,6 +591,7 @@ struct DeadlineNode final : public node::Node {
 
     x::errors::Error next(node::Context &ctx) override {
         ctx.mark_self_changed();
+        this->runs++;
         if (ctx.cycle.reason == node::RunReason::TimerTick) {
             this->timer_ticks++;
             const auto advance = this->advance_ns.load();
@@ -691,6 +694,21 @@ TEST(RuntimeDeadlineTest, DueTimerFiresOnAnInputWake) {
     x::defer::defer stop([&] { runtime->stop(); });
     ASSERT_EVENTUALLY_GE(node->timer_ticks.load(), 3);
     ASSERT_TRUE(runtime->stop());
+}
+
+/// @brief it should fire a due timer on each cycle of a frame with many series.
+TEST(RuntimeDeadlineTest, DueTimerFiresInsideAFrame) {
+    auto [runtime, loop, node] = DeadlineRuntimeFixture::create(x::telem::TimeSpan(0));
+    loop->wake_reason = loop::WakeReason::Input;
+    ASSERT_TRUE(runtime->start());
+    x::defer::defer stop([&, rt = runtime] { rt->stop(); });
+    x::telem::Frame frame(100);
+    for (int i = 0; i < 100; i++)
+        frame.emplace(1, x::telem::Series(1.0));
+    ASSERT_NIL(runtime->write(std::move(frame)));
+    ASSERT_EVENTUALLY_GE(node->runs.load(), 101);
+    ASSERT_TRUE(runtime->stop());
+    EXPECT_EQ(node->timer_ticks.load(), node->runs.load());
 }
 
 /// @brief A due deadline should give one timer tick, not one per input cycle after it,
@@ -1204,9 +1222,14 @@ TEST(RuntimeComputeTest, LoopBudgetDiscardsWrites) {
     EXPECT_EQ(node->runs, 2);
 }
 
-/// @brief it should pass on every output of a calculation of two slow inputs, which
-/// come in one frame as series whose alignments step by 2.
-TEST(RuntimeSeriesTest, ReadsEachOutputOfACalculationOfTwoSlowInputs) {
+/// @brief runs a program that copies channel 1 to channel 3 on frames, and sets copied
+/// to the values that it writes. When stored is true, channel 3 is a stored channel, so
+/// each output holds the time of its samples.
+void copy_frames(
+    std::vector<x::telem::Frame> frames,
+    std::vector<double> &copied,
+    const bool stored = false
+) {
     const auto param =
         [](const std::string &name, const types::Kind kind, const nlohmann::json &v) {
             types::Param p;
@@ -1237,10 +1260,13 @@ TEST(RuntimeSeriesTest, ReadsEachOutputOfACalculationOfTwoSlowInputs) {
     prog.nodes = {on, write};
     const std::vector<stl::channels::Digest> digests{
         {.key = 1, .data_type = x::telem::FLOAT64_T, .is_virtual = true},
-        {.key = 3, .data_type = x::telem::FLOAT64_T, .is_virtual = true},
+        {.key = 3, .data_type = x::telem::FLOAT64_T, .is_virtual = !stored},
     };
     const auto state = ASSERT_NIL_P(state::State::open(prog));
-    const auto channels = channel_state_of(digests);
+    const auto channels = std::make_shared<stl::channels::State>(
+        digests,
+        stl::channels::create_groups(digests, {3}, {})
+    );
     stl::channels::Module module(channels, nullptr);
     std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
     for (const auto &n: prog.nodes)
@@ -1262,7 +1288,26 @@ TEST(RuntimeSeriesTest, ReadsEachOutputOfACalculationOfTwoSlowInputs) {
     );
     ASSERT_TRUE(runtime.start());
     x::defer::defer stop([&] { runtime.stop(); });
-    const auto send = [&](const std::vector<int> &sums) {
+    for (auto &frame: frames)
+        ASSERT_NIL(runtime.write(std::move(frame)));
+    // The runtime waits only when it has taken all of its input.
+    const auto before = waits.load();
+    ASSERT_EVENTUALLY_GE(waits.load(), before + 2);
+    ASSERT_TRUE(runtime.stop());
+    Output out;
+    while (runtime.read(out)) {
+        EXPECT_EQ(out.frame.has_times(), stored);
+        for (const auto &[key, series]: out.frame)
+            if (key == 3)
+                for (const auto v: series.values<double>())
+                    copied.push_back(v);
+    }
+}
+
+/// @brief it should pass on every output of a calculation of two slow inputs, which
+/// come in one frame as series whose alignments step by 2.
+TEST(RuntimeSeriesTest, ReadsEachOutputOfACalculationOfTwoSlowInputs) {
+    const auto frame_of = [&](const std::vector<int> &sums) {
         x::telem::Frame frame(sums.size());
         for (const auto i: sums) {
             x::telem::Series data(11.0 * i);
@@ -1274,22 +1319,182 @@ TEST(RuntimeSeriesTest, ReadsEachOutputOfACalculationOfTwoSlowInputs) {
             frame.emplace(1, std::move(data));
             frame.emplace_time(x::telem::NO_GROUP, std::move(time));
         }
-        ASSERT_NIL(runtime.write(std::move(frame)));
+        return frame;
     };
-    send({1, 2, 3});
-    send({4, 5, 6});
-    send({7});
-    // The runtime waits only when it has taken all of its input.
-    const auto before = waits.load();
-    ASSERT_EVENTUALLY_GE(waits.load(), before + 2);
+    std::vector<x::telem::Frame> frames;
+    frames.push_back(frame_of({1, 2, 3}));
+    frames.push_back(frame_of({4, 5, 6}));
+    frames.push_back(frame_of({7}));
+    std::vector<double> copied;
+    copy_frames(std::move(frames), copied);
+    EXPECT_EQ(copied, std::vector<double>({11, 22, 33, 44, 55, 66, 77}));
+}
+
+/// @brief it should pass on every series of a frame that has no clock.
+TEST(RuntimeSeriesTest, ReadsEachSeriesWithNoClock) {
+    std::vector<x::telem::Frame> frames;
+    std::uint64_t alignment = 0;
+    for (const auto &values: {std::vector{1.0, 2.0, 3.0, 4.0}, std::vector{5.0}}) {
+        x::telem::Frame frame(values.size());
+        for (const auto v: values) {
+            x::telem::Series series(v);
+            series.alignment = x::telem::Alignment(alignment++);
+            frame.emplace(1, std::move(series));
+        }
+        frames.push_back(std::move(frame));
+    }
+    std::vector<double> copied;
+    copy_frames(std::move(frames), copied);
+    EXPECT_EQ(copied, std::vector<double>({1, 2, 3, 4, 5}));
+}
+
+class RuntimeOutputQueueTest : public testing::TestWithParam<bool> {};
+
+/// @brief it should pass on more series of a frame than its output queue has room for,
+/// to a virtual and to a stored channel.
+TEST_P(RuntimeOutputQueueTest, SendsEachOutputOfALargeFrame) {
+    const auto count = runtime_config().output_queue_capacity * 2;
+    x::telem::Frame frame(count);
+    std::vector<double> expected;
+    for (std::size_t i = 0; i < count; i++) {
+        x::telem::Series series(static_cast<double>(i));
+        series.alignment = x::telem::Alignment(i);
+        frame.emplace(1, std::move(series));
+        expected.push_back(static_cast<double>(i));
+    }
+    std::vector<x::telem::Frame> frames;
+    frames.push_back(std::move(frame));
+    std::vector<double> copied;
+    copy_frames(std::move(frames), copied, GetParam());
+    EXPECT_EQ(copied, expected);
+}
+
+INSTANTIATE_TEST_SUITE_P(Stored, RuntimeOutputQueueTest, testing::Bool());
+
+/// @brief a node that copies each new value of channel 1 to channel 3, and ends the
+/// program at the value 3: with the loop budget of mod when it has one, else with
+/// ended.
+struct EndNode final : public node::Node {
+    std::shared_ptr<stl::channels::State> channels;
+    std::shared_ptr<wasm::Module> mod;
+    std::atomic<bool> &ended;
+    double last = 0;
+
+    EndNode(
+        std::shared_ptr<stl::channels::State> channels,
+        std::shared_ptr<wasm::Module> mod,
+        std::atomic<bool> &ended
+    ):
+        channels(std::move(channels)), mod(std::move(mod)), ended(ended) {}
+
+    x::errors::Error next(node::Context &ctx) override {
+        ctx.mark_self_changed();
+        const auto *newest = this->channels->newest(1);
+        if (newest == nullptr || newest->at<double>(-1) == this->last)
+            return x::errors::NIL;
+        this->last = newest->at<double>(-1);
+        this->channels->write_value(
+            3,
+            x::mem::make_local_shared<x::telem::Series>(this->last)
+        );
+        if (this->last != 3) return x::errors::NIL;
+        if (this->mod != nullptr) {
+            auto [spin, err] = this->mod->func("spin");
+            if (err) return err;
+            std::vector<wasm::Module::Function::Result> results;
+            std::ignore = spin.call({}, results);
+        }
+        this->ended = true;
+        return x::errors::NIL;
+    }
+
+    [[nodiscard]] bool is_output_truthy(size_t) const override { return false; }
+};
+
+/// @brief creates a runtime with an EndNode as its only node. See EndNode.
+std::shared_ptr<Runtime> create_end_runtime(
+    const Config &cfg,
+    const std::shared_ptr<wasm::Module> &spin,
+    std::atomic<bool> &ended
+) {
+    auto prog = arc::ir::testutil::Builder().node("end").strata({{"end"}}).build();
+    const auto state = ASSERT_NIL_P(state::State::open(prog));
+    const auto channels = channel_state_of(
+        {{.key = 1, .data_type = x::telem::FLOAT64_T, .is_virtual = true},
+         {.key = 3, .data_type = x::telem::FLOAT64_T, .is_virtual = true}}
+    );
+    std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
+    node_impls["end"] = std::make_unique<EndNode>(channels, spin, ended);
+    return std::make_shared<Runtime>(
+        cfg,
+        spin == nullptr ? testutil::empty_module() : spin,
+        state,
+        channels,
+        std::make_unique<scheduler::Scheduler>(prog, node_impls),
+        std::make_unique<testutil::MockLoop>(),
+        make_time_module(),
+        std::vector<arc::types::ChannelKey>{1},
+        std::vector<arc::types::ChannelKey>{3}
+    );
+}
+
+/// @brief runs runtime, which holds an EndNode, on a frame with the values 1 to 5 of
+/// channel 1, each as its own series, until ended is true.
+void run_end_frame(Runtime &runtime, const std::atomic<bool> &ended) {
+    ASSERT_TRUE(runtime.start());
+    x::defer::defer stop([&] { runtime.stop(); });
+    x::telem::Frame frame(5);
+    for (const auto v: {1.0, 2.0, 3.0, 4.0, 5.0})
+        frame.emplace(1, x::telem::Series(v));
+    ASSERT_NIL(runtime.write(std::move(frame)));
+    ASSERT_EVENTUALLY_TRUE(ended.load());
     ASSERT_TRUE(runtime.stop());
+}
+
+/// @brief returns the values that a stopped runtime with an EndNode has yet to give.
+std::vector<double> read_rest(Runtime &runtime) {
     std::vector<double> values;
     Output out;
     while (runtime.read(out))
-        for (const auto &[key, series]: out.frame)
-            if (key == 3)
-                for (const auto v: series.values<double>())
-                    values.push_back(v);
-    EXPECT_EQ(values, std::vector<double>({11, 22, 33, 44, 55, 66, 77}));
+        for (const auto v: out.frame.series->at(0).values<double>())
+            values.push_back(v);
+    return values;
+}
+
+/// @brief it should send the outputs up to an exit in the middle of a frame, and read
+/// no later series.
+TEST(RuntimeSeriesTest, ExitEndsAFrame) {
+    std::atomic<bool> ended = false;
+    auto cfg = runtime_config();
+    cfg.exited = [&ended] { return ended.load(); };
+    const auto runtime = create_end_runtime(cfg, nullptr, ended);
+    run_end_frame(*runtime, ended);
+    EXPECT_EQ(read_rest(*runtime), std::vector<double>({1, 2, 3}));
+}
+
+/// @brief it should send the outputs before a cycle that uses the whole loop budget in
+/// the middle of a frame, and read no later series.
+TEST(RuntimeSeriesTest, LoopBudgetEndsAFrame) {
+    std::atomic<bool> ended = false;
+    const auto runtime = create_end_runtime(
+        runtime_config(),
+        testutil::spin_module(),
+        ended
+    );
+    run_end_frame(*runtime, ended);
+    EXPECT_EQ(read_rest(*runtime), std::vector<double>({1, 2}));
+}
+
+/// @brief it should drop the outputs of a frame that no one read before a restart.
+TEST(RuntimeSeriesTest, RestartDropsUnreadOutputs) {
+    std::atomic<bool> ended = false;
+    const auto runtime = create_end_runtime(runtime_config(), nullptr, ended);
+    run_end_frame(*runtime, ended);
+    Output out;
+    ASSERT_TRUE(runtime->read(out));
+    EXPECT_EQ(out.frame.at<double>(3, 0), 1);
+    ASSERT_TRUE(runtime->start());
+    ASSERT_TRUE(runtime->stop());
+    EXPECT_EQ(read_rest(*runtime), std::vector<double>{});
 }
 }

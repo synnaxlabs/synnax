@@ -4695,4 +4695,92 @@ TEST(JoinSeriesTest, LeavesSeriesWithNoClockApart) {
     EXPECT_EQ(on.next(changed), (std::pair<size_t, size_t>{1, 1}));
 }
 
+namespace {
+/// @brief returns the newest value of each key, or 0 for none, in each cycle that reads
+/// frame.
+std::vector<std::vector<float>> read_arrival(
+    State &state,
+    ::x::telem::Frame frame,
+    const std::vector<types::ChannelKey> &keys
+) {
+    std::vector<std::vector<float>> cycles;
+    state.ingest_arrival(frame);
+    while (true) {
+        std::vector<float> values;
+        for (const auto key: keys) {
+            const auto *ser = state.newest(key);
+            values.push_back(ser == nullptr ? 0 : ser->at<float>(-1));
+        }
+        cycles.push_back(std::move(values));
+        state.clear_reads(::x::telem::Timestamp(1));
+        if (!state.holds_series()) return cycles;
+        state.ingest_held();
+    }
+}
+
+/// @brief returns a frame of one sample for each entry of samples.
+::x::telem::Frame
+frame_of(const std::vector<std::pair<types::ChannelKey, float>> &samples) {
+    ::x::telem::Frame frame(samples.size());
+    for (const auto &[key, value]: samples)
+        frame.emplace(key, ::x::telem::Series(value));
+    return frame;
+}
+
+using Cycles = std::vector<std::vector<float>>;
+}
+
+/// @brief it should read a frame with one series of each channel in one cycle.
+TEST(IngestArrivalTest, ReadsOneSeriesOfEachChannelAtOnce) {
+    State state;
+    EXPECT_EQ(
+        read_arrival(state, frame_of({{1, 1}, {2, 2}}), {1, 2}),
+        (Cycles{{1, 2}})
+    );
+}
+
+/// @brief it should read channels in any order in one cycle.
+TEST(IngestArrivalTest, ReadsChannelsInAnyOrderAtOnce) {
+    State state;
+    EXPECT_EQ(
+        read_arrival(state, frame_of({{3, 3}, {1, 1}, {2, 2}}), {1, 2, 3}),
+        (Cycles{{1, 2, 3}})
+    );
+}
+
+/// @brief it should read the newest series of each channel in the last cycle.
+TEST(IngestArrivalTest, ReadsTheNewestSeriesLast) {
+    State state;
+    EXPECT_EQ(
+        read_arrival(
+            state,
+            frame_of({{1, 1}, {2, 5}, {1, 2}, {2, 6}, {1, 3}, {3, 9}}),
+            {1, 2, 3}
+        ),
+        (Cycles{{1, 0, 0}, {2, 5, 0}, {3, 6, 9}})
+    );
+}
+
+/// @brief it should read series with a clock in the last cycle, with their times.
+TEST(IngestArrivalTest, ReadsSeriesWithAClockLast) {
+    State state;
+    auto frame = frame_of({{2, 7}, {1, 1}, {1, 2}});
+    frame.series->at(0).clock = 4;
+    ::x::telem::Series time(::x::telem::Timestamp(30));
+    time.clock = 4;
+    frame.emplace_time(::x::telem::NO_GROUP, std::move(time));
+    EXPECT_EQ(read_arrival(state, std::move(frame), {1, 2}), (Cycles{{1, 0}, {2, 7}}));
+    EXPECT_EQ(state.read_stamp(2), ::x::telem::Timestamp(30));
+}
+
+/// @brief it should drop the rest of an arrival on a reset.
+TEST(IngestArrivalTest, DropsTheRestOnReset) {
+    State state;
+    auto frame = frame_of({{1, 1}, {1, 2}});
+    state.ingest_arrival(frame);
+    EXPECT_TRUE(state.holds_series());
+    state.reset();
+    EXPECT_FALSE(state.holds_series());
+}
+
 }

@@ -1191,11 +1191,7 @@ func (d *dataRuntime) ingest(ctx context.Context, fr framer.Frame) error {
 			d.warnMixed(ctx, m)
 		}
 	}
-	d.state.channel.Ingest(fr.ToStorage())
-	d.state.channel.JoinSeries()
-	for _, tr := range d.state.channel.TakeTruncations() {
-		d.warnTruncated(ctx, tr)
-	}
+	d.state.channel.IngestArrival(fr.ToStorage())
 	return nil
 }
 
@@ -1206,6 +1202,32 @@ func (d *dataRuntime) next(
 ) error {
 	if err := d.ingest(ctx, res.Frame); err != nil {
 		return err
+	}
+	for {
+		if err := d.cycle(ctx, reason); err != nil {
+			return err
+		}
+		if _, ok := d.state.exit.Requested(); ok || !d.state.channel.IngestHeld() {
+			return nil
+		}
+		reason = d.inputReason()
+	}
+}
+
+// inputReason returns the reason of a cycle that reads input. A due timer fires on this
+// cycle, not on a later timer wake.
+func (d *dataRuntime) inputReason() node.RunReason {
+	if d.elapsed() >= d.scheduler.NextDeadline() {
+		return node.ReasonTimerTick
+	}
+	return node.ReasonChannelInput
+}
+
+// cycle runs one cycle on the ingested reads and sends its writes.
+func (d *dataRuntime) cycle(ctx context.Context, reason node.RunReason) error {
+	d.state.channel.JoinSeries()
+	for _, tr := range d.state.channel.TakeTruncations() {
+		d.warnTruncated(ctx, tr)
 	}
 	cycle := node.Cycle{
 		Now:     d.clock.Now(),
@@ -1339,16 +1361,12 @@ func (r *tickerRuntime) run(ctx context.Context, t *timer.Timer) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-t.C:
-			runReason = node.ReasonTimerTick
+			res, runReason = framer.StreamerResponse{}, node.ReasonTimerTick
 		case res, ok = <-r.In.Outlet():
 			if !ok {
 				return nil
 			}
-			runReason = node.ReasonChannelInput
-			// A due timer fires on this cycle, not on a later timer wake.
-			if r.elapsed() >= r.scheduler.NextDeadline() {
-				runReason = node.ReasonTimerTick
-			}
+			runReason = r.inputReason()
 		}
 		if err := r.next(ctx, res, runReason); err != nil {
 			if errors.Is(err, runtime.ErrLoopBudget) {

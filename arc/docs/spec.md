@@ -1155,6 +1155,9 @@ The runtime executes nodes in stratified order for deterministic reactive schedu
 2. **Stage strata**: Active stage nodes execute in topological order
 3. **Convergence**: Stage transitions trigger re-evaluation until stable
 
+One arrival can hold several batches of a virtual channel. Each batch then gets a cycle
+of its own, in order, so a transition judges each one and a flow gets every sample.
+
 ### Compilation pipeline
 
 ```

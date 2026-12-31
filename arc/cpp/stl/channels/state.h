@@ -302,6 +302,15 @@ class State {
     std::uint64_t most = 0;
     /// @brief true from join_series to the next clear_reads.
     bool joins = false;
+    /// @brief the frame of the last ingest_arrival, while it holds series to ingest.
+    x::telem::Frame arrival;
+    /// @brief the index in arrival of each series that each of its cycles reads.
+    std::vector<std::vector<size_t>> arrival_cycles;
+    /// @brief the position in arrival_cycles that ingest_held reads next.
+    size_t next_cycle = 0;
+    /// @brief the scratch space of split_arrival: the key and the index of each series
+    /// with no clock.
+    std::vector<std::pair<types::ChannelKey, size_t>> unclocked;
     /// @brief the last timestamp that the clock of this cycle gave to a node.
     x::telem::Timestamp reserved = x::telem::Timestamp(0);
     /// @brief the first body write error since the last take_write_error.
@@ -319,6 +328,15 @@ class State {
     /// @brief returns the time of the clock of ser that holds its alignments, one with
     /// those alignments alone first, or null until each of its stamps came.
     [[nodiscard]] Series held_time(const x::telem::Series &ser);
+    /// @brief buffers the times of the clocks of frame.
+    void ingest_times(const x::telem::Frame &frame);
+    /// @brief buffers the series of frame at i, and moves it out of frame.
+    void ingest_series(const x::telem::Frame &frame, size_t i);
+    /// @brief sets arrival_cycles for frame. They stay empty when one cycle reads all
+    /// of it.
+    void split_arrival(const x::telem::Frame &frame);
+    /// @brief drops what ingest_held has not ingested.
+    void drop_arrival();
     /// @brief buffers a time of clock.
     void add_time(types::ChannelKey clock, Series time);
     /// @brief joins each time of clock that came since the last fold.
@@ -429,6 +447,21 @@ public:
     /// earlier or a later frame holds. It records a truncation for the first float
     /// series of each channel that the program reads as an integer.
     void ingest(const x::telem::Frame &frame);
+
+    /// @brief ingests what the next cycle reads of frame, and moves it out of frame. A
+    /// cycle reads one series with no clock of each channel, as if each came in a frame
+    /// of its own. When frame holds more, ingest_held ingests the rest. The last cycle
+    /// reads the newest series of each channel and every series with a clock.
+    void ingest_arrival(x::telem::Frame &frame);
+
+    /// @brief ingests what the next cycle reads of the last arrival. Call it after
+    /// clear_reads.
+    void ingest_held();
+
+    /// @brief reports whether ingest_held has series to ingest.
+    [[nodiscard]] bool holds_series() const {
+        return this->next_cycle < this->arrival_cycles.size();
+    }
 
     /// @brief returns and clears the truncations that ingest recorded, at most one for
     /// each channel until a reset.
@@ -555,7 +588,8 @@ public:
     /// clear_reads: one series with exactly the samples that it would give if each
     /// series had a cycle of its own. A frame has several series of a channel when
     /// their alignments do not follow each other, as the outputs of a calculation with
-    /// no leading input do not. Series with no clock still get one cycle each.
+    /// no leading input do not. Series with no clock still get one cycle each, which
+    /// ingest_arrival gives them.
     void join_series() { this->joins = true; }
     /// @brief reports whether join_series holds in this cycle.
     [[nodiscard]] bool joins_series() const { return this->joins; }

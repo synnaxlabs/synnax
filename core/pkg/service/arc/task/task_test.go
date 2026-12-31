@@ -1946,6 +1946,141 @@ var _ = Describe("Task", func() {
 		},
 	)
 
+	Describe("Frames with several series of a virtual channel", func() {
+		// writeSeries writes values to ch in one frame, with one series for each value.
+		writeSeries := func(ctx SpecContext, ch *channel.Channel, values ...uint16) {
+			GinkgoHelper()
+			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				ControlSubject: testSubject,
+				Keys:           []channel.Key{ch.Key()},
+				Start:          telem.Now(),
+			}))
+			var fr framer.Frame
+			for _, v := range values {
+				fr = fr.Append(ch.Key(), telem.NewSeriesV(v))
+			}
+			Expect(w.Write(fr)).To(BeTrue())
+			Expect(w.Close()).To(Succeed())
+		}
+		// collect returns a function that receives what is ready on responses, and
+		// returns every value of ch received so far.
+		collect := func(
+			responses <-chan framer.StreamerResponse,
+			ch *channel.Channel,
+		) func() []uint16 {
+			var values []uint16
+			return func() []uint16 {
+				for {
+					select {
+					case res := <-responses:
+						for _, ser := range res.Frame.Get(ch.Key()).Series {
+							values = append(values, ser.Unmarshal[uint16]()...)
+						}
+					default:
+						return values
+					}
+				}
+			}
+		}
+		start := func(ctx SpecContext, src string) {
+			GinkgoHelper()
+			t := newTask(ctx, newTextFactory(ctx, arc.Text{Raw: src}))
+			Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
+			DeferCleanup(func(ctx SpecContext) { Expect(t.Stop(ctx)).To(Succeed()) })
+		}
+
+		It("Should read each series", func(ctx SpecContext) {
+			in := createVirtualCh(ctx, "parts_in", telem.Uint16T)
+			out := createVirtualCh(ctx, "parts_out", telem.Uint16T)
+			responses, closeStreamer := openTestStreamer(
+				ctx,
+				channel.Keys{out.Key()},
+				10,
+			)
+			defer closeStreamer()
+			start(ctx, fmt.Sprintf("%s -> %s", in.Name, out.Name))
+			writeSeries(ctx, in, 1, 2, 3, 4)
+			Eventually(collect(responses, out)).Should(Equal([]uint16{1, 2, 3, 4}))
+		})
+
+		It("Should read no series after an exit", func(ctx SpecContext) {
+			in := createVirtualCh(ctx, "parts_exit_in", telem.Uint16T)
+			out := createVirtualCh(ctx, "parts_exit_out", telem.Uint16T)
+			responses, closeStreamer := openTestStreamer(
+				ctx,
+				channel.Keys{out.Key()},
+				10,
+			)
+			defer closeStreamer()
+			start(ctx, fmt.Sprintf(`
+				import program
+				%[1]s -> %[2]s
+				%[1]s == 9 => program.exit()
+			`, in.Name, out.Name))
+			writeSeries(ctx, in, 1, 9, 2, 3)
+			values := collect(responses, out)
+			Eventually(values).Should(Equal([]uint16{1, 9}))
+			Consistently(values).Should(Equal([]uint16{1, 9}))
+		})
+
+		It("Should fire a due timer between two series", func(ctx SpecContext) {
+			in := createVirtualCh(ctx, "parts_timer_in", telem.Uint16T)
+			out := createVirtualCh(ctx, "parts_timer_out", telem.Uint16T)
+			responses, closeStreamer := openTestStreamer(
+				ctx,
+				channel.Keys{out.Key()},
+				10,
+			)
+			defer closeStreamer()
+			start(ctx, fmt.Sprintf(`
+				func mark() {
+					%s = %s
+				}
+				interval(period=1ms) -> mark()
+			`, out.Name, in.Name))
+			values := make([]uint16, 20_000)
+			for i := range values {
+				values[i] = uint16(i + 1)
+			}
+			writeSeries(ctx, in, values...)
+			last := values[len(values)-1]
+			marks := collect(responses, out)
+			Eventually(marks).Should(ContainElement(last))
+			Expect(marks()).To(ContainElement(And(
+				BeNumerically(">", 1),
+				BeNumerically("<", last),
+			)))
+		})
+
+		It("Should not go back to an older series on a timer", func(ctx SpecContext) {
+			in := createVirtualCh(ctx, "parts_wake_in", telem.Uint16T)
+			out := createVirtualCh(ctx, "parts_wake_out", telem.Uint16T)
+			responses, closeStreamer := openTestStreamer(
+				ctx,
+				channel.Keys{out.Key()},
+				10,
+			)
+			defer closeStreamer()
+			start(ctx, fmt.Sprintf(`
+				func mark() {
+					%s = %s
+				}
+				interval(period=5ms) -> mark()
+			`, out.Name, in.Name))
+			writeSeries(ctx, in, 1, 2)
+			var fromLast []uint16
+			marks := collect(responses, out)
+			Eventually(func() int {
+				values := marks()
+				if i := slices.Index(values, 2); i >= 0 {
+					fromLast = values[i:]
+				}
+				return len(fromLast)
+			}).Should(BeNumerically(">=", 5))
+			Expect(fromLast).To(HaveEach(uint16(2)))
+		})
+	})
+
 	Describe("Alarm Flow", func() {
 		It("Should update alarm statuses based on telemetry", func(ctx SpecContext) {
 			ch := &channel.Channel{

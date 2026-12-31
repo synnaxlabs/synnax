@@ -10,6 +10,7 @@
 package channels
 
 import (
+	"cmp"
 	"slices"
 
 	"github.com/synnaxlabs/arc/ir"
@@ -146,6 +147,19 @@ const (
 // in the order they were ingested.
 func (b *buffer) first() uint64 { return b.ingested - uint64(len(b.Series)) }
 
+// rawSeries is the place of a series in a frame.
+type rawSeries struct {
+	key uint32
+	raw int
+}
+
+// arrival is a frame that takes several cycles to read.
+type arrival struct {
+	frame telem.Frame[uint32]
+	// cycles holds the raw index of each series that each later cycle reads.
+	cycles [][]int
+}
+
 // ProgramState manages channel I/O buffers and the time groups of the outputs.
 type ProgramState struct {
 	outputs
@@ -185,6 +199,11 @@ type ProgramState struct {
 	mostAdded uint64
 	// joins is true from JoinSeries to the next ClearReads.
 	joins bool
+	// arrival is the frame of the last IngestArrival, while IngestHeld has series of it
+	// to ingest.
+	arrival arrival
+	// unclocked is the scratch space of splitArrival.
+	unclocked []rawSeries
 }
 
 // NewProgramState creates a new ProgramState from channel digests and the groups of the
@@ -206,40 +225,131 @@ func NewProgramState(digests []Digest, groups []Group) *ProgramState {
 // Ingest adds external channel data to the read buffer. It records a Truncation for the
 // first float series of each channel that the program reads as an integer.
 func (ps *ProgramState) Ingest(fr telem.Frame[uint32]) {
+	series := fr.RawSeries()
 	for rawI, key := range fr.RawKeys() {
-		if fr.ShouldExcludeRaw(rawI) {
-			continue
-		}
-		b := ps.reads[key]
-		if b == nil {
-			b = &buffer{}
-			ps.reads[key] = b
-		}
-		ser := fr.RawSeriesAt(rawI)
-		b.MultiSeries = b.Append(ser)
-		if b.arrival != nil {
-			b.arrival = append(b.arrival, telem.Series{})
-		}
-		b.ingested++
-		d, named := ps.digests[key]
-		if named {
-			b.added++
-			ps.mostAdded = max(ps.mostAdded, b.added)
-		}
-		if !b.truncated && telem.Truncates(ser.DataType, d.DataType) {
-			b.truncated = true
-			ps.truncations = append(
-				ps.truncations,
-				Truncation{Key: key, Name: d.Name, From: ser.DataType, To: d.DataType},
-			)
-		}
-		if ser.Clock == 0 {
-			ps.arrivals = append(ps.arrivals, b)
-		} else if ser.Clock == key && len(ps.awaited) > 0 {
-			_, ok := ps.awaited[key]
-			ps.brought = ps.brought || ok
+		if !fr.ShouldExcludeRaw(rawI) {
+			ps.ingestSeries(key, &series[rawI])
 		}
 	}
+	ps.findTimes()
+}
+
+// IngestArrival ingests what the next cycle reads of fr. A cycle reads one series with
+// no clock of each channel, as if each came in a frame of its own. When fr holds more,
+// IngestHeld ingests the rest. The last cycle reads the newest series of each channel
+// and every series with a clock.
+func (ps *ProgramState) IngestArrival(fr telem.Frame[uint32]) {
+	ps.arrival = arrival{frame: fr, cycles: ps.splitArrival(fr)}
+	if !ps.IngestHeld() {
+		ps.arrival = arrival{}
+		ps.Ingest(fr)
+	}
+}
+
+// IngestHeld ingests what the next cycle reads of the last arrival. It returns false
+// when the cycles before read all of it. Call it after ClearReads.
+func (ps *ProgramState) IngestHeld() bool {
+	a := &ps.arrival
+	if len(a.cycles) == 0 {
+		return false
+	}
+	for _, rawI := range a.cycles[0] {
+		ps.ingestSeries(a.frame.RawKeyAt(rawI), &a.frame.RawSeries()[rawI])
+	}
+	if a.cycles = a.cycles[1:]; len(a.cycles) == 0 {
+		*a = arrival{}
+	}
+	ps.findTimes()
+	return true
+}
+
+// splitArrival returns the raw index of each series of fr that each cycle reads, or nil
+// when one cycle reads all of fr.
+func (ps *ProgramState) splitArrival(fr telem.Frame[uint32]) [][]int {
+	keys, series := fr.RawKeys(), fr.RawSeries()
+	// Channels in ascending order all differ, so each one has one series.
+	ascending := true
+	for i := 1; i < len(keys) && ascending; i++ {
+		ascending = keys[i-1] < keys[i]
+	}
+	if ascending {
+		return nil
+	}
+	ps.unclocked = ps.unclocked[:0]
+	for rawI, key := range keys {
+		if series[rawI].Clock == 0 && !fr.ShouldExcludeRaw(rawI) {
+			ps.unclocked = append(ps.unclocked, rawSeries{key: key, raw: rawI})
+		}
+	}
+	if len(ps.unclocked) < 2 {
+		return nil
+	}
+	slices.SortFunc(ps.unclocked, func(a, b rawSeries) int {
+		return cmp.Or(cmp.Compare(a.key, b.key), cmp.Compare(a.raw, b.raw))
+	})
+	most, run := 1, 1
+	for i, s := range ps.unclocked[1:] {
+		if s.key != ps.unclocked[i].key {
+			run = 0
+		}
+		run++
+		most = max(most, run)
+	}
+	if most == 1 {
+		return nil
+	}
+	// The newest series of each channel goes to the last cycle, so count from the end.
+	cycles, left := make([][]int, most), most
+	for i, s := range slices.Backward(ps.unclocked) {
+		if i+1 < len(ps.unclocked) && s.key != ps.unclocked[i+1].key {
+			left = most
+		}
+		left--
+		cycles[left] = append(cycles[left], s.raw)
+	}
+	for rawI := range keys {
+		if series[rawI].Clock != 0 && !fr.ShouldExcludeRaw(rawI) {
+			cycles[most-1] = append(cycles[most-1], rawI)
+		}
+	}
+	return cycles
+}
+
+// ingestSeries adds ser to the read buffer of the channel key. Call findTimes after the
+// last series of a cycle.
+func (ps *ProgramState) ingestSeries(key uint32, ser *telem.Series) {
+	b := ps.reads[key]
+	if b == nil {
+		b = &buffer{}
+		ps.reads[key] = b
+	}
+	b.MultiSeries = b.Append(*ser)
+	if b.arrival != nil {
+		b.arrival = append(b.arrival, telem.Series{})
+	}
+	b.ingested++
+	d, named := ps.digests[key]
+	if named {
+		b.added++
+		ps.mostAdded = max(ps.mostAdded, b.added)
+	}
+	if !b.truncated && telem.Truncates(ser.DataType, d.DataType) {
+		b.truncated = true
+		ps.truncations = append(
+			ps.truncations,
+			Truncation{Key: key, Name: d.Name, From: ser.DataType, To: d.DataType},
+		)
+	}
+	if ser.Clock == 0 {
+		ps.arrivals = append(ps.arrivals, b)
+	} else if ser.Clock == key && len(ps.awaited) > 0 {
+		_, ok := ps.awaited[key]
+		ps.brought = ps.brought || ok
+	}
+}
+
+// findTimes counts the series that the times ingested for this cycle make ready.
+func (ps *ProgramState) findTimes() {
 	if ps.brought {
 		ps.countReady()
 	}
@@ -274,7 +384,7 @@ func (ps *ProgramState) MostAdded() uint64 { return ps.mostAdded }
 // ClearReads: one series with exactly the samples that it would give if each series had
 // a cycle of its own. A frame has several series of a channel when their alignments do
 // not follow each other, as the outputs of a calculation with no leading input do not.
-// Series with no clock still get one cycle each.
+// Series with no clock still get one cycle each, which IngestArrival gives them.
 func (ps *ProgramState) JoinSeries() { ps.joins = true }
 
 // SetReserveStamps sets the function that takes timestamps from the clock of the cycle

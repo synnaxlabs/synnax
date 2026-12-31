@@ -650,6 +650,77 @@ var _ = Describe("ProgramState", func() {
 		})
 	})
 
+	Describe("IngestArrival", func() {
+		floats := func(v ...float32) telem.Series { return telem.NewSeries(v) }
+		// read returns the newest value of each channel, or 0 for none, in each cycle
+		// that reads fr.
+		read := func(fr telem.Frame[uint32], keys ...uint32) [][]float32 {
+			var cycles [][]float32
+			s.IngestArrival(fr)
+			for {
+				values := make([]float32, len(keys))
+				for i, key := range keys {
+					if ser, ok := s.ReadValue(key); ok {
+						values[i] = ser.ValueAt[float32](-1)
+					}
+				}
+				cycles = append(cycles, values)
+				s.ClearReads()
+				if !s.IngestHeld() {
+					return cycles
+				}
+			}
+		}
+
+		It("Should read a frame with one series of each channel in one cycle", func() {
+			fr := telem.UnaryFrame[uint32](1, floats(1)).Append(2, floats(2))
+			Expect(read(fr, 1, 2)).To(Equal([][]float32{{1, 2}}))
+		})
+
+		It("Should read channels in any order in one cycle", func() {
+			fr := telem.UnaryFrame[uint32](3, floats(3)).
+				Append(1, floats(1)).
+				Append(2, floats(2))
+			Expect(read(fr, 1, 2, 3)).To(Equal([][]float32{{1, 2, 3}}))
+		})
+
+		It("Should read one series with no clock of a channel each cycle", func() {
+			fr := telem.UnaryFrame[uint32](1, floats(1)).
+				Append(1, floats(2)).
+				Append(1, floats(3))
+			Expect(read(fr, 1)).To(Equal([][]float32{{1}, {2}, {3}}))
+		})
+
+		It("Should read the newest series of each channel in the last cycle", func() {
+			fr := telem.UnaryFrame[uint32](1, floats(1)).
+				Append(2, floats(5)).
+				Append(1, floats(2)).
+				Append(2, floats(6)).
+				Append(1, floats(3)).
+				Append(3, floats(9))
+			Expect(read(fr, 1, 2, 3)).
+				To(Equal([][]float32{{1, 0, 0}, {2, 5, 0}, {3, 6, 9}}))
+		})
+
+		It("Should read series with a clock in the last cycle", func() {
+			timed := floats(7)
+			timed.Clock = 4
+			fr := telem.UnaryFrame[uint32](2, timed).
+				Append(1, floats(1)).
+				Append(1, floats(2))
+			Expect(read(fr, 1, 2)).To(Equal([][]float32{{1, 0}, {2, 7}}))
+		})
+
+		It("Should drop the rest of an arrival when the next one comes", func() {
+			s.IngestArrival(
+				telem.UnaryFrame[uint32](1, floats(1)).Append(1, floats(2)),
+			)
+			s.ClearReads()
+			Expect(read(telem.UnaryFrame[uint32](1, floats(3)), 1)).
+				To(Equal([][]float32{{3}}))
+		})
+	})
+
 	Describe("Ingest", func() {
 		It("Should buffer ingested frame data for later reads", func() {
 			s.Ingest(telem.UnaryFrame[uint32](1, telem.NewSeriesV[float32](1.5, 2.5)))

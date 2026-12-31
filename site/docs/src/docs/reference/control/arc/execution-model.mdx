@@ -26,6 +26,10 @@ its first value. The whole flow runs in the same cycle, from the first channel t
 last. Every part of the cycle sees the same channel values. Values that the automation
 writes in a cycle are sent at the end of the cycle.
 
+When several batches of a virtual channel arrive together at an automation on the Core,
+each one gets a cycle of its own, in order. An automation on a Driver can get them as
+one batch.
+
 <Divider.Divider x />
 
 ## Steps of a sequence

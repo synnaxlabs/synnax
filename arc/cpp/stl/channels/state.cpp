@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <numeric>
 #include <ranges>
 #include <span>
@@ -146,48 +147,112 @@ clock_time(const x::telem::Frame &frame, const size_t i) {
 }
 
 void State::ingest(const x::telem::Frame &frame) {
-    if (frame.has_times())
-        for (const auto &t: *frame.times)
-            if (t.group == x::telem::NO_GROUP && t.series.clock != 0)
-                this->add_time(
-                    t.series.clock,
-                    x::mem::make_local_shared<x::telem::Series>(t.series.shallow_copy())
-                );
-    for (size_t i = 0; i < frame.size(); i++) {
-        const auto key = frame.channels->at(i);
-        auto &buffer = this->reads[key];
-        const auto digest = this->digests.find(key);
-        const auto digested = digest != this->digests.end();
-        if (!buffer.truncated && digested) {
-            const auto &from = frame.series->at(i).data_type();
-            if (x::telem::truncates(from, digest->second.data_type)) {
-                buffer.truncated = true;
-                this->truncations.push_back({
-                    .channel = this->channel_text(key),
-                    .from = from,
-                    .to = digest->second.data_type,
-                });
-            }
-        }
-        Buffered buffered;
-        const auto *time = clock_time(frame, i);
-        if (time == nullptr) {
-            time = group_time(frame, i);
-            if (time != nullptr) buffered.writer = frame.writer;
-        }
-        if (time != nullptr)
-            buffered.time = x::mem::make_local_shared<x::telem::Series>(
-                time->shallow_copy()
-            );
-        buffered.data = x::mem::make_local_shared<x::telem::Series>(
-            std::move(frame.series->at(i))
-        );
-        if (buffered.data->clock == key && key != 0) this->add_time(key, buffered.data);
-        buffer.series.push_back(std::move(buffered));
-        buffer.ingested++;
-        if (digested) this->most = std::max(this->most, ++buffer.added + buffer.ready);
-    }
+    this->ingest_times(frame);
+    for (size_t i = 0; i < frame.size(); i++)
+        this->ingest_series(frame, i);
     this->find_ready();
+}
+
+void State::ingest_times(const x::telem::Frame &frame) {
+    if (!frame.has_times()) return;
+    for (const auto &t: *frame.times)
+        if (t.group == x::telem::NO_GROUP && t.series.clock != 0)
+            this->add_time(
+                t.series.clock,
+                x::mem::make_local_shared<x::telem::Series>(t.series.shallow_copy())
+            );
+}
+
+void State::ingest_series(const x::telem::Frame &frame, const size_t i) {
+    const auto key = frame.channels->at(i);
+    auto &buffer = this->reads[key];
+    const auto digest = this->digests.find(key);
+    const auto digested = digest != this->digests.end();
+    if (!buffer.truncated && digested) {
+        const auto &from = frame.series->at(i).data_type();
+        if (x::telem::truncates(from, digest->second.data_type)) {
+            buffer.truncated = true;
+            this->truncations.push_back({
+                .channel = this->channel_text(key),
+                .from = from,
+                .to = digest->second.data_type,
+            });
+        }
+    }
+    Buffered buffered;
+    const auto *time = clock_time(frame, i);
+    if (time == nullptr) {
+        time = group_time(frame, i);
+        if (time != nullptr) buffered.writer = frame.writer;
+    }
+    if (time != nullptr)
+        buffered.time = x::mem::make_local_shared<x::telem::Series>(
+            time->shallow_copy()
+        );
+    buffered.data = x::mem::make_local_shared<x::telem::Series>(
+        std::move(frame.series->at(i))
+    );
+    if (buffered.data->clock == key && key != 0) this->add_time(key, buffered.data);
+    buffer.series.push_back(std::move(buffered));
+    buffer.ingested++;
+    if (digested) this->most = std::max(this->most, ++buffer.added + buffer.ready);
+}
+
+void State::ingest_arrival(x::telem::Frame &frame) {
+    this->arrival_cycles.clear();
+    this->split_arrival(frame);
+    if (this->arrival_cycles.empty()) {
+        this->ingest(frame);
+        return;
+    }
+    this->arrival = std::move(frame);
+    this->next_cycle = 0;
+    this->ingest_held();
+}
+
+void State::ingest_held() {
+    if (!this->holds_series()) return;
+    const auto &indexes = this->arrival_cycles[this->next_cycle++];
+    const auto last = !this->holds_series();
+    if (last) this->ingest_times(this->arrival);
+    for (const auto i: indexes)
+        this->ingest_series(this->arrival, i);
+    this->find_ready();
+    if (last) this->drop_arrival();
+}
+
+void State::drop_arrival() {
+    this->arrival = x::telem::Frame();
+    this->arrival_cycles.clear();
+    this->next_cycle = 0;
+}
+
+void State::split_arrival(const x::telem::Frame &frame) {
+    if (frame.size() < 2) return;
+    // Channels in ascending order all differ, so each one has one series.
+    if (std::ranges::adjacent_find(*frame.channels, std::ranges::greater_equal{}) ==
+        frame.channels->end())
+        return;
+    auto &found = this->unclocked;
+    found.clear();
+    for (size_t i = 0; i < frame.size(); i++)
+        if ((*frame.series)[i].clock == 0) found.emplace_back((*frame.channels)[i], i);
+    if (found.size() < 2) return;
+    std::ranges::sort(found);
+    size_t most = 1;
+    for (size_t i = 1, run = 1; i < found.size(); i++) {
+        run = found[i].first == found[i - 1].first ? run + 1 : 1;
+        most = std::max(most, run);
+    }
+    if (most == 1) return;
+    this->arrival_cycles.resize(most);
+    // The newest series of each channel goes to the last cycle, so count from the end.
+    for (size_t i = found.size(), left = most; i-- > 0;) {
+        if (i + 1 < found.size() && found[i].first != found[i + 1].first) left = most;
+        this->arrival_cycles[--left].push_back(found[i].second);
+    }
+    for (size_t i = 0; i < frame.size(); i++)
+        if ((*frame.series)[i].clock != 0) this->arrival_cycles.back().push_back(i);
 }
 
 void State::add_time(const types::ChannelKey clock, Series time) {
@@ -911,6 +976,7 @@ void State::reset() {
         buffer.truncated = false;
         buffer.skipped = false;
     }
+    this->drop_arrival();
     this->clocks.clear();
     this->waiting.clear();
     this->late.clear();
