@@ -166,7 +166,13 @@ export interface PickDirectoryParams {
 const pickDirectoryTauri = async ({
   title,
 }: PickDirectoryParams): Promise<PickedDirectory | null> => {
-  const result = await open({ title, directory: true, multiple: false });
+  const result = await open({
+    title,
+    directory: true,
+    multiple: false,
+    // Without this, the filesystem plugin refuses every path inside a subfolder.
+    recursive: true,
+  });
   if (result == null || Array.isArray(result)) return null;
   const dirPath = result;
   const separator = sep();
