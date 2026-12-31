@@ -629,7 +629,7 @@ var _ = Describe("Graph", func() {
 					for _, name := range []string{"hy_cycle_new", "hy_cycle_0"} {
 						Expect(s.db.WithTx(ctx, func(tx gorp.Tx) error {
 							return s.channel.NewWriter(tx).
-								Rename(ctx, outputs[0].Key(), name, false)
+								ChangeHandle(ctx, outputs[0].Key(), name, false)
 						})).To(Succeed())
 					}
 					Expect(s.db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -1539,7 +1539,7 @@ var _ = Describe("Graph", func() {
 				By("Renaming the channel so the graph re-inspects a still-valid node")
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return channelSvc.NewWriter(tx).
-						Rename(ctx, calc.Key(), "st_keep_renamed", false)
+						ChangeHandle(ctx, calc.Key(), "st_keep_renamed", false)
 				})).
 					To(Succeed())
 				expectRuntimeStatusHeld()
@@ -1668,14 +1668,14 @@ var _ = Describe("Graph", func() {
 				})
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return channelSvc.NewWriter(tx).
-						Rename(ctx, dep.Key(), "obs_repair_moved", false)
+						ChangeHandle(ctx, dep.Key(), "obs_repair_moved", false)
 				})).
 					To(Succeed())
 				expectStatus(ctx, calc.Key())
 
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return channelSvc.NewWriter(tx).
-						Rename(ctx, dep.Key(), "obs_repair_dep", false)
+						ChangeHandle(ctx, dep.Key(), "obs_repair_dep", false)
 				})).
 					To(Succeed())
 

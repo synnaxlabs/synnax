@@ -701,7 +701,7 @@ var _ = Describe("History", func() {
 			next()
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).
-					Rename(ctx, calc.Key(), UniqueChannelName(), false)
+					ChangeHandle(ctx, calc.Key(), UniqueChannelName(), false)
 			})).To(Succeed())
 			Consistently(clock.Pending).Should(BeZero())
 		})

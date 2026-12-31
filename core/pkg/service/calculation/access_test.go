@@ -419,7 +419,7 @@ var _ = Describe("Access", func() {
 					return err
 				}
 				return channels.NewWriter(tx).
-					Rename(ctx, renamed.Key(), "announce_renamed_2", false)
+					ChangeHandle(ctx, renamed.Key(), "announce_renamed_2", false)
 			})
 			lookup := svc.ChannelBatchChecks(commit)
 			var announce, rename func(func(resource.ID) bool) bool
@@ -443,7 +443,7 @@ var _ = Describe("Access", func() {
 			ch := virtual(ctx, "announce_none")
 			commit := commitOf(ctx, func(tx gorp.Tx) error {
 				return channels.NewWriter(tx).
-					Rename(ctx, ch.Key(), "announce_none_2", false)
+					ChangeHandle(ctx, ch.Key(), "announce_none_2", false)
 			})
 			batches := channels.Actions().Of(commit)
 			Expect(batches).To(HaveLen(1))

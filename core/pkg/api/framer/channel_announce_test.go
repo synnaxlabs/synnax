@@ -145,7 +145,7 @@ var _ = Describe("Calculation edits on the channel action stream", func() {
 		GinkgoHelper()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Channel.NewWriter(tx).
-				Rename(ctx, witness.Key(), UniqueChannelName(), false)
+				ChangeHandle(ctx, witness.Key(), UniqueChannelName(), false)
 		})).To(Succeed())
 	}
 	// calculationOf returns the key of the calculation that writes output.

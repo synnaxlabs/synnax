@@ -81,7 +81,7 @@ var _ = Describe("CompileConsistent", func() {
 				if compiles == 1 {
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return svc.NewWriter(tx).
-							Rename(ctx, ch.Key(), "checked_read_after", false)
+							ChangeHandle(ctx, ch.Key(), "checked_read_after", false)
 					})).To(Succeed())
 				}
 				return n, err

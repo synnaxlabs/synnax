@@ -116,7 +116,7 @@ var _ = Describe("Calculation announcements", func() {
 		GinkgoHelper()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return channelSvc.NewWriter(tx).
-				Rename(ctx, witness.Key(), UniqueChannelName(), false)
+				ChangeHandle(ctx, witness.Key(), UniqueChannelName(), false)
 		})).To(Succeed())
 	}
 	// until returns the batches that the stream receives before the rename of witness.
@@ -250,7 +250,7 @@ var _ = Describe("Calculation announcements", func() {
 					return err
 				}
 				return channelSvc.NewWriter(tx).
-					Rename(ctx, open2.Key(), UniqueChannelName(), false)
+					ChangeHandle(ctx, open2.Key(), UniqueChannelName(), false)
 			})).To(Succeed())
 			rename(ctx, witness)
 			received := until(witness)

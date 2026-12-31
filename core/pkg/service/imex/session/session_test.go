@@ -106,7 +106,7 @@ var _ = Describe("Session", func() {
 				env := MustSucceed(exp.Export(log.ResourceID(lg.Key)))
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return l.Channel.NewWriter(tx).
-						Rename(ctx, ch.Key(), "renamed", false)
+						ChangeHandle(ctx, ch.Key(), "renamed", false)
 				})).To(Succeed())
 				Expect(string(MustSucceed(json.Marshal(env)))).
 					To(ContainSubstring(fmt.Sprintf(`"channel":%q`, ch.Handle)))

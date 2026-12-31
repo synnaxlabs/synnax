@@ -321,7 +321,7 @@ var _ = Describe(
 				// The move then lands on the tombstone of dead.
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return layer.Channel.NewWriter(tx).
-						Rename(ctx, live.Key(), name, false)
+						ChangeHandle(ctx, live.Key(), name, false)
 				})).To(Succeed())
 				Expect(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
 					Change: moveTo(g, live),

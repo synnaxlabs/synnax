@@ -217,11 +217,11 @@ var _ = Describe("Calculation", func() {
 			Expect(output.Group).To(Equal(&g.Key))
 		})
 
-		It("Should give a made output its description", func(ctx SpecContext) {
+		It("Should give a made output its name", func(ctx SpecContext) {
 			res := MustSucceed(createInput(ctx, apicalculation.Input{
 				Calculation: calculation.Calculation{Expression: "return 2"},
-				Name:        "made_" + uuid.New().String()[:8],
-				Description: "Twice one",
+				Handle:      "made_" + uuid.New().String()[:8],
+				Name:        "Twice one",
 			}))
 			output := retrieveChannel(ctx, res.Calculations[0].Output)
 			Expect(output.Name).To(Equal("Twice one"))

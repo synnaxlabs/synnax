@@ -131,7 +131,7 @@ var _ = Describe("Compile keys breaker 3", Ordered, ContinueOnFailure, func() {
 		// The channel is made again under its path, so a compile binds a new key.
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return channelSvc.NewWriter(tx).
-				Rename(ctx, first.Key(), "kb3_move_was", false)
+				ChangeHandle(ctx, first.Key(), "kb3_move_was", false)
 		})).To(Succeed())
 		again := newChannel(ctx, "kb3_move_in")
 		MustSucceed(svc.DeployProgram(ctx, key, testRack.Key))

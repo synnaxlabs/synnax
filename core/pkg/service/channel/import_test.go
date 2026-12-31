@@ -51,10 +51,10 @@ var _ = Describe("ImportFactsOf", func() {
 			removed, data.Key(), plain.Key(),
 		})).To(Equal(map[channel.Key]channel.IndexFact{
 			removed: {
-				Key: removed, Name: "daq.daq_time", Index: removed, IsIndex: true,
+				Key: removed, Handle: "daq.daq_time", Index: removed, IsIndex: true,
 			},
-			data.Key():  {Key: data.Key(), Name: "ai_0", Index: removed},
-			plain.Key(): {Key: plain.Key(), Name: "note"},
+			data.Key():  {Key: data.Key(), Handle: "ai_0", Index: removed},
+			plain.Key(): {Key: plain.Key(), Handle: "note"},
 		}))
 	})
 	It("Should return the index fact of a channel that stays and times none now", func(
@@ -84,7 +84,7 @@ var _ = Describe("ImportFactsOf", func() {
 				IsIndex: true,
 				Virtual: true,
 			},
-			plain.Key(): {Key: plain.Key(), Name: "note", Index: stays.Key()},
+			plain.Key(): {Key: plain.Key(), Handle: "note", Index: stays.Key()},
 		}))
 	})
 	It("Should leave out a deleted channel and an unknown one", func(ctx SpecContext) {

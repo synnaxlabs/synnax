@@ -708,7 +708,7 @@ var _ = Describe("Check", func() {
 		)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return channelSvc.NewWriter(tx).
-				Rename(ctx, target.Key(), target.Handle+"x", false)
+				ChangeHandle(ctx, target.Key(), target.Handle+"x", false)
 		})).To(Succeed())
 		Expect(compiler.Check(ctx, db, result, compiler.Config{
 			ChannelService: channelSvc,
