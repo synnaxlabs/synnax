@@ -138,6 +138,7 @@ export const Form = (): ReactElement => {
               size="small"
               textColor={8}
               aria-label="Close"
+              tooltip="Close"
               onClick={close}
             >
               <Icon.Close />
