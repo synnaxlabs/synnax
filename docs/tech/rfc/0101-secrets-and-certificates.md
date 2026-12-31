@@ -153,9 +153,10 @@ rotation replaces both data keys.
   reads its settings as `synnax update` does, so on an installed Core it uses the
   service config file. It runs as the owner of the data folder, and refuses while the
   service runs. It finds the current key as a start does: the `secrets-key` setting,
-  then `secrets-key-file`, then `<data>/secrets.key`. It never makes a current key: when
-  the file is missing or its key does not open the data, the command fails and changes
-  nothing.
+  then `secrets-key-file`, then `<data>/secrets.key`. When a rotation left a
+  `secrets.key.new`, the command first finishes that rotation, as the crash rule below
+  says. It never makes a current key: when no key then opens the data, the command fails
+  and changes nothing.
 - **New data keys**: The command makes both data keys new, and encrypts each secret and
   password hash again. A value that a reset cleared stays empty. Someone who copied the
   old secrets key and the database can have the old data keys. If a rotation kept them,
