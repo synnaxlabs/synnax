@@ -11,13 +11,13 @@ import { type channel, query, type Synnax as Client } from "@synnaxlabs/client";
 import { Group, Synnax } from "@synnaxlabs/pluto";
 
 import { Channel } from "@/platform/channel";
-import type { Channel as Entry } from "@/platform/task/types";
 
 /**
  * An entry of a task, with the fields that can hold its channels. A read entry carries
  * a name. A write entry carries two names.
  */
-export interface NamedEntry extends Entry {
+export interface NamedEntry {
+  key?: string;
   channel?: channel.Key;
   name?: string;
   cmdChannel?: channel.Key;

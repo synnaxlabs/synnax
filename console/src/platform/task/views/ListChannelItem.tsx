@@ -26,6 +26,7 @@ import { getChannelNameID } from "@/platform/task/getChannelNameID";
 import type { NamedEntry } from "@/platform/task/nameFields";
 import { Port } from "@/platform/task/port";
 import { TareButton } from "@/platform/task/TareButton";
+import type { Channel } from "@/platform/task/types";
 
 /** The channel column that follows a task's own columns. */
 export const LIST_CHANNEL_COLUMNS: List.Column[] = [
@@ -38,7 +39,7 @@ export const LIST_WRITE_CHANNEL_COLUMNS: List.Column[] = [
   { name: "State", width: "minmax(24rem, 1fr)" },
 ];
 
-interface ItemChannel extends NamedEntry {
+interface ItemChannel extends Channel, Omit<NamedEntry, "key"> {
   raw?: scale.RawReadings;
 }
 
