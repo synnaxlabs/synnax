@@ -139,7 +139,7 @@ var _ = Describe("Resource", func() {
 				Expect(search(AuthedCtx(ctx, u), apiresource.SearchRequest{
 					Types: []resource.Type{resource.TypeLabel, resource.TypeRack},
 				})).To(Equal(apiresource.SearchResponse{Resources: []resource.Match{
-					{Resource: resource.Resource{ID: rck.ResourceID(), Name: rck.Name}},
+					{ID: rck.ResourceID(), Name: rck.Name},
 				}}))
 			},
 		)
