@@ -21,6 +21,7 @@ import { CellMenu } from "@/feature/table/menu/CellMenu";
 import { Problems, type ProblemsProps } from "@/feature/table/Problems";
 import { PropertiesCommands } from "@/feature/table/PropertiesCommands";
 import { useChangeVariant } from "@/feature/table/useChangeVariant";
+import { useChooseList } from "@/feature/table/useChooseList";
 import { useConfirmReplace } from "@/feature/table/useConfirmLosses";
 import { useView } from "@/feature/table/view";
 import { CSS } from "@/platform/css";
@@ -36,6 +37,7 @@ const Internal: Panel.Content = () => {
   const visible = Session.Panel.useSelectIsTabVisible();
   const changeVariant = useChangeVariant();
   const confirmReplace = useConfirmReplace();
+  const chooseList = useChooseList();
   const tableRef = useRef<HTMLDivElement>(null);
   const [freeSpace, setFreeSpace] = useState<ProblemsProps["freeSpace"]>(null);
 
@@ -56,6 +58,7 @@ const Internal: Panel.Content = () => {
         onSelectionChange={handleSelectionChange}
         onChangeVariant={changeVariant}
         confirmLosses={confirmReplace}
+        chooseList={chooseList}
         editable={editing}
         visible={visible}
         onFreeSpaceChange={setFreeSpace}

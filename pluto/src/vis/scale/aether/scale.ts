@@ -18,7 +18,6 @@ import {
   location,
   notation,
   scale,
-  text,
   xy,
 } from "@synnaxlabs/x";
 import * as z from "zod";
@@ -26,6 +25,7 @@ import * as z from "zod";
 import { aether } from "@/aether/aether";
 import { color as aetherColor } from "@/color/aether";
 import { telem } from "@/telem/aether";
+import { text } from "@/text/aether";
 import { axis } from "@/vis/axis";
 import { draw2d } from "@/vis/draw2d";
 import { fade } from "@/vis/fade/aether";
@@ -42,8 +42,6 @@ export const scaleStateZ = live.stateZ.extend({
   backgroundColor: color.colorZ.optional(),
   // Colors the bar outline, the spine, and the tick marks. Absent uses the theme.
   axisColor: color.colorZ.optional(),
-  // Colors the tick labels. Absent uses the theme.
-  textColor: color.colorZ.optional(),
   direction: direction.directionZ.default("y"),
   // Fills the bar up to the value. Independent of the caret, so a symbol can show
   // either, both, or neither.
@@ -76,7 +74,8 @@ export const scaleStateZ = live.stateZ.extend({
   showSurface: z.boolean().default(false),
   // Colors the surface line. Absent derives it from the fill color.
   surfaceColor: color.colorZ.optional(),
-  level: text.levelZ.default("small"),
+  // How the tick labels and the readout draw. With no color, they use the theme.
+  look: text.lookZ.default(text.UNLOADED),
 });
 
 // The fill goes on the lower canvas so a symbol's own container paints over it. Both
@@ -232,20 +231,18 @@ export class Scale
     const { internal: i } = this;
     i.live = new live.Live(ctx, i.live, this, { source: this.state.telem });
     const { theme } = i.live;
-    const { axisColor, textColor, backgroundColor, faded } = this.state;
+    const { axisColor, look, backgroundColor, faded } = this.state;
     const fill =
       this.state.color ?? levelColorFallback(theme, aetherColor.useSeries(ctx));
     const surface = this.state.surfaceColor ?? surfaceColor(fill);
     i.fillColor = fade.ink(fill, faded);
     i.surfaceColor = fade.ink(surface, faded);
     i.axisColor = fade.ink(axisColor ?? axisColorFallback(theme), faded);
-    i.textColor = fade.ink(textColor ?? textColorFallback(theme), faded);
+    i.textColor = fade.ink(look.color ?? textColorFallback(theme), faded);
     i.backgroundColor =
       backgroundColor == null ? undefined : fade.ink(backgroundColor, faded);
-    i.tickFont = baseTheme.fontString(theme, {
-      level: this.state.level,
-      variant: "numeric",
-    });
+    const { size, weight } = look;
+    i.tickFont = baseTheme.fontString(theme, { size, weight, variant: "numeric" });
 
     const bar = this.barRegion;
     i.ticks = this.state.showScale ? this.ticksOf(bar) : null;

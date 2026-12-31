@@ -124,10 +124,6 @@ var headRefusals = []headRefusal{
 		b[at(b, 5, 2, 27)] = 8
 		return b
 	}, place.ErrCorrupt, "segment 3 has unknown flags"},
-	{"segment reserved byte", func(b []byte) []byte {
-		b[at(b, 5, 2, 30)] = 1
-		return b
-	}, place.ErrCorrupt, "segment 3 has unknown flags or a set reserved byte"},
 	{"segments out of order", func(b []byte) []byte {
 		put64(b, at(b, 5, 0, 0), 13)
 		return b

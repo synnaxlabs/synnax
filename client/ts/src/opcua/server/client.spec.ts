@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, id, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished } from "vitest";
 
@@ -250,29 +250,6 @@ describe("OPC UA server", async () => {
       expect(retrieved.name).toBe(name);
       expect(retrieved.connection.endpoint).toBe("opc.tcp://other:4840");
       expect(retrieved.rack).toBe(s.rack);
-    });
-
-    it("should park a binding whose namespace is an index", async () => {
-      const s = await create();
-      const ch = await client.channels.create({
-        name: `opcua_valve_${id.create()}`,
-        dataType: DataType.UINT8,
-        virtual: true,
-      });
-      const unresolved = [
-        {
-          kind: "write",
-          key: ch.key.toString(),
-          node: "ns=2;s=Valve",
-          channel: ch.key,
-        },
-      ];
-      await client.opcua.servers.dispatch(
-        s.key,
-        opcua.server.set({ path: ["unresolved"], value: unresolved }),
-      );
-      const retrieved = await client.opcua.servers.retrieve({ key: s.key });
-      expect(retrieved.unresolved).toEqual(unresolved);
     });
 
     it("should throw a NotFoundError for a missing server", async () => {

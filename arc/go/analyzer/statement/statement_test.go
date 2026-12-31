@@ -3511,7 +3511,7 @@ var _ = Describe("A variable that names a member of a copy of a body", func() {
 			Expect(d.Notes).To(HaveLen(1))
 			Expect(d.Notes[0].Message).To(Equal(
 				"a variable names a whole stage or sequence. Use " + name +
-					" in the line",
+					" in the line.",
 			))
 			Expect(d.Range.Start.Line).To(BeEquivalentTo(line))
 		},
@@ -3634,6 +3634,33 @@ var _ = Describe("Unit checks", func() {
 			}), float64(250)),
 		Entry("a cast with no unit", "i64(5)", types.I64(), int64(5)),
 		Entry("a cast of a value that is not a literal", "i64(x)", types.I64(), nil),
+	)
+
+	DescribeTable("Should say why a literal gives no constant of a type",
+		func(source string, t types.Type, want string) {
+			expr := MustSucceed(parser.ParseExpression(source))
+			Expect(statement.ConstantError(expr, t)).
+				To(MatchError(ContainSubstring(want)))
+		},
+		Entry("a literal", "300", types.I8(), "out of range for i8"),
+		Entry("a cast of a literal", "i8(300)", types.I8(), "out of range for i8"),
+		Entry("a cast that does not fit in the unit of the target", "i8 s(1)",
+			types.WithUnit(types.I8(), &types.Unit{
+				Dimensions: types.DimTime, Scale: 1e6, Name: "ms",
+			}), "out of range"),
+		Entry("a cast of a calculation", "i8(2 * 3)", types.I8(),
+			"not a compile-time constant"),
+		Entry("a calculation", "2 * 3", types.I8(), "not a compile-time constant"),
+	)
+
+	DescribeTable("Should give no reason for a constant",
+		func(source string) {
+			expr := MustSucceed(parser.ParseExpression(source))
+			Expect(statement.ConstantError(expr, types.I8())).To(Succeed())
+		},
+		Entry("a literal", "5"),
+		Entry("a negative literal", "-128"),
+		Entry("a cast of a literal", "i8(5)"),
 	)
 })
 
@@ -3844,7 +3871,7 @@ var _ = Describe("A variable that declares its stage or sequence", func() {
 			Expect(d.Notes).To(HaveLen(1))
 			Expect(d.Notes[0].Message).To(Equal(
 				"to run it in this stage, write " + use + ". To go to it by name, " +
-					"declare 'v' at the top level",
+					"declare 'v' at the top level.",
 			))
 		},
 		Entry("a call of a stage", "v := vent()", "stage",

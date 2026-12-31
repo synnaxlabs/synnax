@@ -17,7 +17,7 @@ import (
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
-	apislave "github.com/synnaxlabs/synnax/pkg/api/ethercat/slave"
+	apiethercatslave "github.com/synnaxlabs/synnax/pkg/api/ethercat/slave"
 	apitestutil "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
@@ -37,14 +37,15 @@ var _ = ShouldNotLeakGoroutinesPerSpec()
 var (
 	db     *gorp.DB
 	svc    *service.Layer
-	apiSvc *apislave.Service
+	apiSvc *apiethercatslave.Service
+	binder *bind.Service
 	// These handlers run their routes as the API layer binds them.
-	create   freighter.UnaryHandler[apislave.CreateRequest, apislave.CreateResponse]
-	dispatch freighter.UnaryHandler[apislave.DispatchRequest, apislave.DispatchResponse]
-	del      freighter.UnaryHandler[apislave.DeleteRequest, struct{}]
+	create   freighter.UnaryHandler[apiethercatslave.CreateRequest, apiethercatslave.CreateResponse]
+	dispatch freighter.UnaryHandler[apiethercatslave.DispatchRequest, apiethercatslave.DispatchResponse]
+	del      freighter.UnaryHandler[apiethercatslave.DeleteRequest, struct{}]
 	retrieve freighter.UnaryHandler[
-		apislave.RetrieveRequest,
-		apislave.RetrieveResponse,
+		apiethercatslave.RetrieveRequest,
+		apiethercatslave.RetrieveResponse,
 	]
 )
 
@@ -53,11 +54,13 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	node := testutil.NewNode(ctx)
 	db = node.DB
 	svc = layer.Start(ctx, node)
-	apiSvc = MustSucceed(apislave.NewService(apislave.ServiceConfig{
-		Slave:  svc.EtherCAT.Slaves,
-		Status: svc.Status,
+	apiSvc = MustSucceed(apiethercatslave.NewService(apiethercatslave.ServiceConfig{
+		EtherCAT: svc.EtherCAT,
+		Task:     svc.Task,
+		Status:   svc.Status,
+		Stopper:  svc.TaskStopper,
 	}))
-	binder := apitestutil.NewBinder(node.DB, svc)
+	binder = apitestutil.NewBinder(node.DB, svc)
 	create = apitestutil.BindCreate(binder, apiSvc.Create, apiSvc.Replay())
 	dispatch = bind.Write(binder, apiSvc.Dispatch)
 	del = bind.Write(binder, apiSvc.Delete)

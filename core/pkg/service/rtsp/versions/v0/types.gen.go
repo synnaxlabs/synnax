@@ -15,12 +15,16 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"reflect"
+	"regexp"
 
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
 	camera "github.com/synnaxlabs/synnax/pkg/service/rtsp/camera/versions/v0"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v5"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
+
+var validatePattern0 = regexp.MustCompile("^(/[!$-~]*)?$")
 
 // ScanConfig configures an RTSP scan task, which checks the cameras of its rack.
 type ScanConfig struct {
@@ -65,7 +69,17 @@ type ReadConfig struct {
 	task.PersistConfig
 	// Device is the key of the RTSP camera to read from, if any.
 	Device *camera.Key `json:"device,omitzero" msgpack:"device,omitempty"`
-	// Path is the path of the stream to read. The camera binds it to the channel that
-	// receives the video.
+	// Path is the path of one stream of the camera, with its query, such as
+	// /Streaming/Channels/101.
 	Path string `json:"path" msgpack:"path"`
+	// Channel is the channel that holds the frames of the stream.
+	Channel channel.Key `json:"channel" msgpack:"channel"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (r ReadConfig) Validate() error {
+	v := validate.New()
+	v.Ternary("path", !validatePattern0.MatchString(string(r.Path)), "Path must start with / and hold only ASCII characters, with no space, double quote, or #")
+	return v.Error()
 }

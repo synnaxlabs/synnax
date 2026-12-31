@@ -111,6 +111,13 @@ const selectMounted = (state: StoreState): panel.Key[] => {
 export const useSelectMounted = (): panel.Key[] =>
   useSelector(selectMounted, shallowEqual);
 
+const selectFlashing = (state: StoreState): WindowState["flashing"] =>
+  selectWindowState(state).flashing;
+
+/** @returns the flash of a tab in the active window, if any. */
+export const useSelectFlashing = (): WindowState["flashing"] =>
+  useSelector(selectFlashing);
+
 const selectOverlaid = (state: StoreState): boolean =>
   selectWindowState(state).isOverlaid;
 

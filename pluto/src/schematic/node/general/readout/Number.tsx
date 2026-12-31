@@ -34,6 +34,7 @@ export const Number = ({
 }: KindProps): ReactElement => {
   const {
     nodeKey,
+    look,
     config: {
       channel,
       rollingAverage,
@@ -41,8 +42,6 @@ export const Number = ({
       notation,
       redline,
       stalenessTimeout,
-      level,
-      textColor,
       strokeColor,
       fillColor,
       inlineSize,
@@ -61,9 +60,8 @@ export const Number = ({
   const { width, groupWidth, stale, received } = Value.use({
     aetherKey: nodeKey,
     faded,
-    color: resolve(textColor),
+    look,
     fill: resolve(fillColor),
-    level,
     box: loading ? box.ZERO : content,
     telem: source,
     precision,

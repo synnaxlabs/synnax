@@ -10,14 +10,13 @@
 import threading
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
-from typing import Any, assert_type, override
+from typing import Any, assert_type
 from uuid import UUID, uuid4
 
 import pytest
 from pydantic import BaseModel, Field
 
 import synnax as sy
-from freighter import UnaryClient
 from synnax import task
 from tests.channel import create_stored
 from tests.conftest import HOST, PORT
@@ -1564,7 +1563,7 @@ class TestTaskClient:
             config={"routing_key": str(create_routing_key())},
         )
         client.tasks.configure(tsk)
-        assert tsk.rack == client.racks.retrieve_embedded_rack("pagerduty").key
+        assert tsk.rack == client.racks.retrieve_embedded("pagerduty").key
 
     def test_configure_rejects_task_no_embedded_rack_runs(
         self, client: sy.Synnax
@@ -1624,7 +1623,7 @@ class TestTaskClient:
         created = client.tasks.create(
             name=f"test {uuid4()}",
             type="tcp_read",
-            rack=client.racks.retrieve_embedded_rack().key,
+            rack=client.racks.retrieve_embedded().key,
             config={"device": str(server.key)},
         )
         tsk = client.tasks.retrieve(key=created.key)
@@ -1663,27 +1662,6 @@ class TestTaskClient:
         client.tasks.configure(tsk)
         client.tasks.configure(tsk)
         assert client.tasks.retrieve(key=tsk.key).rack == rack.key
-
-    def test_configure_writes_bindings_before_save(
-        self, client: sy.Synnax, create_routing_key: Callable[[], UUID]
-    ) -> None:
-        """Should run the binding hook of the task before it saves the config, on create
-        and on update."""
-        routing_keys = [str(create_routing_key()), str(create_routing_key())]
-
-        class _Bound(sy.Task):
-            @override
-            def write_bindings(self, client: UnaryClient) -> None:
-                self.config = {"routing_key": routing_keys.pop(0)}
-
-        tsk = _Bound(name="test", type="pagerduty_alert")
-        client.tasks.configure(tsk)
-        res = client.tasks.retrieve(key=tsk.key)
-        assert res.config["routing_key"] == tsk.config["routing_key"]
-        client.tasks.configure(tsk)
-        assert not routing_keys
-        res = client.tasks.retrieve(key=tsk.key)
-        assert res.config["routing_key"] == tsk.config["routing_key"]
 
     def test_configure_rejects_missing_device(self, client: sy.Synnax) -> None:
         """Should raise when the config names a device that does not exist."""

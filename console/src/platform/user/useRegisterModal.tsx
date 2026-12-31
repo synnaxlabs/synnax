@@ -18,7 +18,7 @@ import { Nav } from "@synnaxlabs/lyra/nav";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Access, Synnax, User } from "@synnaxlabs/pluto";
-import { useEffect, useRef, useState } from "react";
+import { type SubmitEvent, useEffect, useId, useRef, useState } from "react";
 
 import { Core } from "@/platform/core";
 import { Credential } from "@/platform/credential";
@@ -36,12 +36,17 @@ const NAME_INPUT_PROPS: Partial<Input.TextProps> = {
 
 const USERNAME_INPUT_PROPS: Partial<Input.TextProps> = {
   placeholder: "None",
+  name: "username",
+  autoComplete: "username",
   full: "x",
 };
 
 const PASSWORD_INPUT_PROPS: Partial<Input.TextProps> = {
   placeholder: "None",
   type: "password",
+  name: "password",
+  // never the viewer's own saved password
+  autoComplete: "new-password",
   full: "x",
 };
 
@@ -78,7 +83,9 @@ const Register = ({ close }: Modals.ContentProps<Record<never, never>, void>) =>
     },
   });
   Modals.useBusy(variant === "loading");
-  const handleSave = () => {
+  const formID = useId();
+  const handleSubmit = (e: SubmitEvent<HTMLFormElement>) => {
+    e.preventDefault();
     // Hidden fields must not fail validation.
     if (!passwordShown) {
       form.set(path.username, "");
@@ -123,26 +130,30 @@ const Register = ({ close }: Modals.ContentProps<Record<never, never>, void>) =>
                 </Select.Buttons>
               </Input.Item>
             )}
-            <Form.TextField
-              path={path.username}
-              label="Username"
-              visible={passwordShown}
-              inputProps={USERNAME_INPUT_PROPS}
-            />
-            <Form.TextField
-              path={path.password}
-              label="Password"
-              helpText={Credential.Password.RULE}
-              visible={passwordShown}
-              inputProps={PASSWORD_INPUT_PROPS}
-            />
+            {/* the selects stay out, because their buttons would submit the form */}
+            <form id={formID} onSubmit={handleSubmit} style={{ display: "contents" }}>
+              <Form.TextField
+                path={path.username}
+                label="Username"
+                visible={passwordShown}
+                inputProps={USERNAME_INPUT_PROPS}
+              />
+              <Form.TextField
+                path={path.password}
+                label="Password"
+                helpText={Credential.Password.RULE}
+                visible={passwordShown}
+                inputProps={PASSWORD_INPUT_PROPS}
+              />
+            </form>
           </Flex.Box>
         </Form.Form>
       </Modal.Body>
       <Modal.Footer>
         <Nav.Bar.End>
           <Button.Button
-            onClick={handleSave}
+            type="submit"
+            form={formID}
             status={status.keepVariants(variant, "loading")}
             disabled={client == null}
             command={Shortcut.SUBMIT_COMMAND}

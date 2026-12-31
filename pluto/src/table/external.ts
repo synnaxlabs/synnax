@@ -10,7 +10,13 @@
 export { useAlign } from "@/table/align";
 export { Borders } from "@/table/borders";
 export * from "@/table/cells";
-export { type ConfirmLosses, type Loss, useChangeVariant } from "@/table/change";
+export {
+  type ChooseList,
+  type ConfirmLosses,
+  type Loss,
+  type NameList,
+  useChangeVariant,
+} from "@/table/change";
 export * from "@/table/clipboard";
 export * from "@/table/commands";
 export { useFit } from "@/table/fit";
@@ -22,9 +28,12 @@ export {
   setFillColor,
   setGridlines,
 } from "@/table/format";
+export { useFreeze } from "@/table/freeze";
 export * from "@/table/Icons";
 export * from "@/table/layout";
 export { Menu } from "@/table/menu";
+export { Merge } from "@/table/merge";
+export { useMergeCells, type UseMergeCellsReturn } from "@/table/mergeCells";
 export * from "@/table/queries";
 export { Scope } from "@/table/scope";
 export type { Sized } from "@/table/sizing";

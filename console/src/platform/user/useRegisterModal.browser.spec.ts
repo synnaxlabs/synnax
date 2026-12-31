@@ -14,7 +14,7 @@ import { fireEvent, renderHook, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { answerMethods } from "@/platform/core/testutil";
-import { findButton, openModal } from "@/platform/modals/testutil";
+import { findButton, openModal, pressEnterIn } from "@/platform/modals/testutil";
 import { User } from "@/platform/user";
 import { createConsoleWrapper, createTestClientWithGrants } from "@/testutil";
 
@@ -81,6 +81,50 @@ describe("User.useRegisterModal", () => {
     expect(screen.getByLabelText<HTMLInputElement>(/^Name/).placeholder).toEqual(
       "Full name",
     );
+  });
+
+  it("should keep a password manager from filling the viewer's own login", async () => {
+    await openModal(User.useRegisterModal, { client: createTestClient() });
+    await pickPassword();
+    const username = await screen.findByLabelText<HTMLInputElement>(/^Username/);
+    const password = screen.getByLabelText<HTMLInputElement>(/^Password/);
+    expect([username.name, username.autocomplete]).toEqual(["username", "username"]);
+    expect([password.name, password.autocomplete]).toEqual([
+      "password",
+      "new-password",
+    ]);
+    expect(username.form).not.toBeNull();
+    expect(password.form).toBe(username.form);
+  });
+
+  it("should open the role list without submitting the form", async () => {
+    await openModal(User.useRegisterModal, { client: createTestClient() });
+    await pickPassword();
+    await screen.findByText("Username");
+    fireEvent.click(await screen.findByText("Select role"));
+    await screen.findByText("Owner");
+    expect(screen.queryByText("Name is required")).toBeNull();
+  });
+
+  it.each(["Username", "Password"])(
+    "should submit when Enter is pressed in %s",
+    async (label) => {
+      await openModal(User.useRegisterModal, { client: createTestClient() });
+      await pickPassword();
+      const field = await screen.findByLabelText(new RegExp(`^${label}`));
+      await waitFor(() =>
+        expect(findButton("Register").className).not.toContain("lyra--disabled"),
+      );
+      await pressEnterIn(field);
+      await screen.findByText("Name is required");
+    },
+  );
+
+  it("should not submit on Enter when no Core is connected", async () => {
+    await openModal(User.useRegisterModal);
+    await pickPassword();
+    await pressEnterIn(await screen.findByLabelText(/^Username/));
+    expect(screen.queryByText("Name is required")).toBeNull();
   });
 
   it("should mark only the name and the role as required", async () => {

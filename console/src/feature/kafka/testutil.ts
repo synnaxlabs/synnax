@@ -15,20 +15,14 @@ import { onTestFinished } from "vitest";
 
 import { Cluster } from "@/feature/kafka/cluster";
 
-export interface CreateKafkaClusterOptions {
-  reads?: kafka.cluster.Read[];
-}
-
 /** Creates a Kafka cluster on a new rack that runs Kafka, on the live Core. */
 export const createKafkaCluster = async (
   client: Synnax,
-  { reads }: CreateKafkaClusterOptions = {},
 ): Promise<kafka.cluster.Cluster> =>
   await client.kafka.clusters.create({
     rack: (await createRack(client)).key,
     name: uniqueName("kafka_cluster"),
     brokers: [{ host: "localhost", port: 9092 }],
-    reads,
   });
 
 /** Creates a Kafka scan task on the rack of a cluster, with a heartbeat. */

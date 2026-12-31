@@ -10,15 +10,16 @@
 import type { channel, scale } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Channel } from "@synnaxlabs/pluto";
 import { type deep, primitive } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
+import { ChannelNameField } from "@/platform/task/ChannelNameField";
 import {
+  numberedHelpText,
   useChannelSlot,
-  useOtherChannels,
+  useHeldChannels,
   usePlannedChannelName,
 } from "@/platform/task/channelSlots";
 import { useKey } from "@/platform/task/useKey";
@@ -30,8 +31,11 @@ const NEW: channel.Key = 0;
 export interface ChannelPaths {
   /** Holds the key of the channel, or 0 before deploying creates it. */
   path: deep.Target<channel.Key>;
-  /** Holds the name that deploying gives a new channel. */
-  namePath: deep.Target<string | undefined>;
+  /**
+   * Holds the name that deploying gives a new channel. Without it, the Core names a new
+   * channel.
+   */
+  namePath?: deep.Target<string | undefined>;
   /** Where an input saves its raw readings, which belong to the channel. */
   rawPath?: deep.Target<scale.RawReadings | undefined>;
 }
@@ -41,8 +45,13 @@ export interface ChannelSelectProps
     ChannelPaths,
     Pick<
       Channel.SelectSingleProps,
-      "dialogProps" | "triggerProps" | "preview" | "full"
-    > {}
+      "dialogProps" | "triggerProps" | "preview" | "full" | "initialVisible"
+    > {
+  /** Stores a pick, for a form that does not keep the bare key at path. */
+  onPick?: (channel: channel.Key) => void;
+  /** Offers a channel that another entry of the task holds, since they can share it. */
+  shared?: boolean;
+}
 
 /**
  * Selects the channel of an input or an output of a task: one that deploying creates,
@@ -52,19 +61,28 @@ export const ChannelSelect = ({
   path,
   namePath,
   rawPath,
+  onPick,
+  shared = false,
   ...rest
 }: ChannelSelectProps): ReactElement => {
   const { batch, get, set } = Form.useContext();
-  const value = Form.useFieldValue(path);
+  const value = Form.useFieldValue(path, { optional: true }) ?? NEW;
   const taskKey = useKey();
   const slot = useChannelSlot(path);
-  const held = useOtherChannels(path);
+  const held = useHeldChannels();
   const handleChange = (next: channel.Key | null): void => {
     if (next == null || next === value) return;
+    if (onPick != null) {
+      onPick(next);
+      return;
+    }
     // One edit, so an undo brings back the channel with its raw readings.
     batch(() => {
       set(path, next);
-      if (primitive.isNonZero(get(namePath, { optional: true })?.value))
+      if (
+        namePath != null &&
+        primitive.isNonZero(get(namePath, { optional: true })?.value)
+      )
         set(namePath, "");
       if (rawPath != null && get(rawPath, { optional: true })?.value != null)
         set(rawPath, { channel: NEW });
@@ -72,7 +90,7 @@ export const ChannelSelect = ({
   };
   const isOpen = ({ key, uses = [] }: channel.Channel): boolean =>
     key === value ||
-    (!held.has(key) &&
+    ((shared || !held.has(key)) &&
       !uses.some(
         ({ id, direction }) =>
           direction === "write" && id.type === "task" && id.key !== taskKey,
@@ -90,7 +108,7 @@ export const ChannelSelect = ({
           ? null
           : {
               where: {
-                dataType: { in: slot.dataTypes },
+                dataType: { in: slot.accepts },
                 virtual: false,
                 calculated: false,
               },
@@ -100,53 +118,78 @@ export const ChannelSelect = ({
       }
       filter={isOpen}
       footer={
-        <>
-          <Menu.Divider />
-          <Select.Item<channel.Key> itemKey={NEW} textValue="New channel">
-            <Icon.Add />
-            New channel
-          </Select.Item>
-        </>
+        <Select.Item<channel.Key>
+          itemKey={NEW}
+          textValue="Create channel"
+          label={
+            <>
+              <Icon.Add />
+              New channel
+            </>
+          }
+        >
+          <Icon.Add />
+          Create channel
+        </Select.Item>
       }
     />
   );
 };
 
-export interface ChannelFieldProps extends ChannelPaths {
-  /** The name of a new channel that the user does not name, if no channel has it. */
-  defaultName: string;
+export interface ChannelFieldProps
+  extends ChannelPaths, Pick<ChannelSelectProps, "shared"> {
+  /** Deploying the task does not create the channel, because it is disabled. */
+  skipped?: boolean;
 }
 
-/** The channel of an input or an output, with the name of a new one below it. */
+/**
+ * The channel of an input or an output, with the name of a new one below it. Without a
+ * namePath, the name shows below every channel, and renames one that exists.
+ */
 export const ChannelField = ({
-  defaultName,
-  ...paths
+  skipped,
+  namePath,
+  ...rest
 }: ChannelFieldProps): ReactElement => {
-  const isNew = Form.useFieldValue(paths.path) === NEW;
+  const value = Form.useFieldValue(rest.path);
+  const paths = { ...rest, namePath };
   return (
     <>
       <Form.Field path={paths.path} label="Channel" padHelpText={false}>
         {({ preview }) => <ChannelSelect {...paths} preview={preview} full="x" />}
       </Form.Field>
-      {isNew && <NameField {...paths} defaultName={defaultName} />}
+      {namePath == null ? (
+        <ChannelNameField
+          label="Name"
+          channel={value}
+          path={rest.path}
+          skipped={skipped}
+        />
+      ) : (
+        value === NEW && <NameField path={rest.path} namePath={namePath} />
+      )}
     </>
   );
 };
 
-const NameField = ({ path, namePath, defaultName }: ChannelFieldProps) => {
+interface NameFieldProps extends Pick<ChannelFieldProps, "path"> {
+  namePath: deep.Target<string | undefined>;
+}
+
+const NameField = ({ path, namePath }: NameFieldProps) => {
   const name = Form.useFieldValue(namePath, { optional: true }) ?? "";
-  const planned = usePlannedChannelName(path, name === "" ? defaultName : name);
-  const numbered = name !== "" && planned !== name;
+  const planned = usePlannedChannelName(path);
+  const helpText = numberedHelpText(name, planned);
   return (
     <Form.TextField
       path={namePath}
       label="Name"
       padHelpText={false}
-      {...(numbered && { helpText: `Saves as ${planned}` })}
+      {...(helpText != null && { helpText })}
       inputProps={{
         // The task has a Name field too.
         "aria-label": "Channel name",
-        placeholder: name === "" ? planned : defaultName,
+        placeholder: planned ?? "Channel name",
       }}
     />
   );

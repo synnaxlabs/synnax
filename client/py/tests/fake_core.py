@@ -111,6 +111,33 @@ class FakeCore:
         return self._ws
 
 
+async def end_open(
+    core: FakeCore,
+    opening: asyncio.Task[Any],
+    *,
+    invalid: bool = False,
+    hangs: bool = True,
+) -> None:
+    """Ends opening once it reaches core: answers it with a payload that is not valid
+    when invalid, else cancels it. Checks that it ends at once, even when hangs makes
+    the Core hang, and that the connection closes.
+    """
+    async with asyncio.timeout(5):
+        await core.opened.wait()
+    if invalid:
+        await core.send({})
+    if hangs:
+        core.stall()
+    if not invalid:
+        opening.cancel()
+    # Less than the time that the closing handshake waits for the Core.
+    _, waiting = await asyncio.wait([opening], timeout=5)
+    core.resume()
+    assert not waiting
+    async with asyncio.timeout(5):
+        await core.closed.wait()
+
+
 @asynccontextmanager
 async def connect(
     core: FakeCore, unary: UnaryClient | None = None

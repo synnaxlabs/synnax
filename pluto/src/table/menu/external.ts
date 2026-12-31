@@ -12,6 +12,7 @@ export { Context, type ContextValue, useContext } from "@/table/menu/context";
 export * from "@/table/menu/ControlItems";
 export * from "@/table/menu/DeleteItems";
 export * from "@/table/menu/EditTextItem";
+export * from "@/table/menu/FreezeItems";
 export * from "@/table/menu/HistoryItems";
 export * from "@/table/menu/InsertItems";
 export * from "@/table/menu/SelectItems";

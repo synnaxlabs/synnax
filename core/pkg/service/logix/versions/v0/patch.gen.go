@@ -28,9 +28,7 @@ func (rc *ReadChannel) Patch(c patch.Cursor) error {
 	case "tag":
 		return patch.Value(&rc.BaseChannel.Tag, c.Next())
 	case "data_type":
-		return patch.Defaulted(&rc.BaseChannel.DataType, c.Next(), func(def *ReadChannel) {
-			rc.BaseChannel.DataType = def.BaseChannel.DataType
-		})
+		return patch.OptionalValue(&rc.BaseChannel.DataType, c.Next())
 	case "channel":
 		return patch.Value(&rc.Channel, c.Next())
 	case "scale":
@@ -58,7 +56,12 @@ func (rc *ReadChannel) HashContent(h *content.Hash) {
 	h.String(rc.BaseChannel.Name)
 	h.Bool(rc.BaseChannel.Disabled)
 	h.String(rc.BaseChannel.Tag)
-	h.String(string(rc.BaseChannel.DataType))
+	if rc.BaseChannel.DataType == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.String(string(*rc.BaseChannel.DataType))
+	}
 	h.Uint(uint64(rc.Channel))
 	if rc.Scale == nil {
 		h.Bool(false)
@@ -85,11 +88,11 @@ func (rc *ReadConfig) Patch(c patch.Cursor) error {
 		return patch.Value(&rc.ReadConfig.PersistConfig.DataSavingDisabled, c.Next())
 	case "sample_rate":
 		return patch.Defaulted(&rc.ReadConfig.SampleRate, c.Next(), func(def *ReadConfig) {
-			rc.ReadConfig.SampleRate = def.ReadConfig.SampleRate
+			rc.ReadConfig.SampleRate = max(def.ReadConfig.SampleRate, rc.ReadConfig.StreamRate)
 		})
 	case "stream_rate":
 		return patch.Defaulted(&rc.ReadConfig.StreamRate, c.Next(), func(def *ReadConfig) {
-			rc.ReadConfig.StreamRate = def.ReadConfig.StreamRate
+			rc.ReadConfig.StreamRate = min(def.ReadConfig.StreamRate, rc.ReadConfig.SampleRate)
 		})
 	case "device":
 		return patch.OptionalValue(&rc.Device, c.Next())
@@ -155,9 +158,7 @@ func (wc *WriteChannel) Patch(c patch.Cursor) error {
 	case "tag":
 		return patch.Value(&wc.BaseChannel.Tag, c.Next())
 	case "data_type":
-		return patch.Defaulted(&wc.BaseChannel.DataType, c.Next(), func(def *WriteChannel) {
-			wc.BaseChannel.DataType = def.BaseChannel.DataType
-		})
+		return patch.OptionalValue(&wc.BaseChannel.DataType, c.Next())
 	case "cmd_channel":
 		return patch.Value(&wc.CmdChannel, c.Next())
 	default:
@@ -173,7 +174,12 @@ func (wc *WriteChannel) HashContent(h *content.Hash) {
 	h.String(wc.BaseChannel.Name)
 	h.Bool(wc.BaseChannel.Disabled)
 	h.String(wc.BaseChannel.Tag)
-	h.String(string(wc.BaseChannel.DataType))
+	if wc.BaseChannel.DataType == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.String(string(*wc.BaseChannel.DataType))
+	}
 	h.Uint(uint64(wc.CmdChannel))
 }
 

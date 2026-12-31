@@ -613,43 +613,6 @@ var _ = Describe("Timed read", func() {
 		),
 	)
 
-	It("Should give the stamps of the samples that a timed read loaded before a "+
-		"delete removed them during the read", func(ctx SpecContext) {
-		fs := newReadGateFS(xfs.NewMem())
-		db := mustOpenDBOnFS(ctx, fs)
-		createTimed(ctx, db, 10, 10)
-		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
-			Bounds:   telem.TimeRangeMax,
-			Channels: []cesium.ChannelKey{timedData},
-			Timed:    []cesium.ChannelKey{timedData},
-		}))
-		Expect(iter.SeekFirst(ctx)).To(BeTrue())
-		fs.arm(strconv.Itoa(int(timedData)) + "/")
-		next := make(chan bool, 1)
-		go func() { next <- iter.Next(ctx, wholeSpan) }()
-		Eventually(fs.g.entered).Should(BeClosed())
-		Expect(db.DeleteTimeRange(
-			ctx,
-			[]cesium.ChannelKey{timedIdx, timedData, timedOther},
-			nil,
-			telem.TimeRangeMax,
-		)).To(Succeed())
-		close(fs.g.release)
-		Eventually(next).Should(Receive(BeTrue()))
-		fr := iter.Value()
-		Expect(iter.Error()).To(Succeed())
-		Expect(fr.Get(timedData).Series).To(HaveLen(1))
-		Expect(fr.Get(timedData).Series[0]).
-			To(MatchSeriesDataV[int64](0, 1, 2, 3, 4, 5, 6, 7, 8, 9))
-		Expect(fr.Get(timedIdx).Series).To(HaveLen(1))
-		Expect(fr.Get(timedIdx).Series[0]).To(
-			MatchSeriesData(
-				telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15, 16, 17, 18, 19),
-			),
-		)
-		Expect(iter.Close()).To(Succeed())
-	})
-
 	It("Should give the samples of the state at the start of the call when a commit "+
 		"extends the clock domain during a Next of a timed read, and the new samples "+
 		"at the next seek", func(ctx SpecContext) {
@@ -701,108 +664,93 @@ var _ = Describe("Timed read", func() {
 		Expect(iter.Close()).To(Succeed())
 	})
 
-	It("Should give the stamps of a chunk that a timed read loaded before a delete "+
-		"cut the start of its clock domain during the read", func(ctx SpecContext) {
-		fs := newReadGateFS(xfs.NewMem())
-		db := mustOpenDBOnFS(ctx, fs)
-		createTimed(ctx, db, 10, 10)
-		// The delete removes the stamp of the first sample of the chunk from the clock.
-		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
-			Bounds:        telem.TimeRangeMax,
-			Channels:      []cesium.ChannelKey{timedData},
-			Timed:         []cesium.ChannelKey{timedData},
-			AutoChunkSize: 4,
-		}))
-		Expect(iter.SeekFirst(ctx)).To(BeTrue())
-		fs.arm(strconv.Itoa(int(timedData)) + "/")
-		next := make(chan bool, 1)
-		go func() { next <- iter.Next(ctx, cesium.AutoSpan) }()
-		Eventually(fs.g.entered).Should(BeClosed())
-		Expect(db.DeleteTimeRange(
-			ctx,
-			[]cesium.ChannelKey{timedIdx, timedData, timedOther},
-			nil,
-			(10 * telem.SecondTS).Range(11*telem.SecondTS),
-		)).To(Succeed())
-		close(fs.g.release)
-		Eventually(next).Should(Receive(BeTrue()))
-		fr := iter.Value()
-		Expect(iter.Error()).To(Succeed())
-		Expect(fr.Get(timedData).Series).To(HaveLen(1))
-		Expect(fr.Get(timedData).Series[0]).To(MatchSeriesDataV[int64](0, 1, 2, 3))
-		Expect(fr.Get(timedIdx).Series).To(HaveLen(1))
-		Expect(fr.Get(timedIdx).Series[0]).
-			To(MatchSeriesData(telem.NewSeriesSecondsTSV(10, 11, 12, 13)))
-		Expect(iter.Close()).To(Succeed())
-	})
-
-	DescribeTable("Should give the stamps that a timed read loaded when a delete and "+
-		"a rewrite of its clock land during the read", func(
-		ctx SpecContext,
-		reduction telem.Reduction,
-		count int,
-		step telem.TimeSpan,
-	) {
-		fs := newReadGateFS(xfs.NewMem())
-		db := mustOpenDBOnFS(ctx, fs)
-		createTimed(ctx, db, 10, 10)
-		cfg := cesium.IteratorConfig{
-			Bounds:    telem.TimeRangeMax,
-			Channels:  []cesium.ChannelKey{timedData},
-			Timed:     []cesium.ChannelKey{timedData},
-			Reduction: reduction,
-		}
-		data := readSpan(ctx, db, cfg, false).Get(timedData).Series
-		clock := readSpan(ctx, db, cesium.IteratorConfig{
-			Channels:  []cesium.ChannelKey{timedIdx},
-			Reduction: reduction,
-		}, false)
-		iter := MustSucceed(db.OpenIterator(cfg))
-		Expect(iter.SeekFirst(ctx)).To(BeTrue())
-		fs.arm(strconv.Itoa(int(timedData)) + "/")
-		next := make(chan bool, 1)
-		go func() { next <- iter.Next(ctx, wholeSpan) }()
-		Eventually(fs.g.entered).Should(BeClosed())
-		Expect(db.DeleteTimeRange(
-			ctx,
-			[]cesium.ChannelKey{timedIdx, timedData, timedOther},
-			nil,
-			telem.TimeRangeMax,
-		)).To(Succeed())
-		// The rewritten domain covers the old one, so only its count of stamps differs.
-		stamps := make([]telem.TimeStamp, count)
-		for i := range stamps {
-			stamps[i] = (10 * telem.SecondTS).Add(telem.TimeSpan(i) * step)
-		}
-		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Types:    timedTypes(),
-			Channels: []cesium.ChannelKey{timedIdx},
-			Clock:    timedIdx,
-			Start:    stamps[0],
-		}))
-		MustSucceed2(w.Write(
-			ctx,
-			telem.UnaryFrame(timedIdx, telem.NewSeries(stamps)),
-			nil,
-		))
-		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close(ctx)).To(Succeed())
-		close(fs.g.release)
-		Eventually(next).Should(Receive(BeTrue()))
-		fr := iter.Value()
-		Expect(iter.Error()).To(Succeed())
-		Expect(fr.Get(timedData).Series).To(HaveLen(len(data)))
-		for i, s := range fr.Get(timedData).Series {
-			Expect(s).To(MatchSeriesData(data[i]))
-		}
-		expectStamps(fr, timedData, clock)
-		Expect(iter.Close()).To(Succeed())
-	},
-		Entry("with fewer stamps than the read", telem.Reduction{}, 3, 5*telem.Second),
-		Entry("with more stamps than the read", telem.Reduction{}, 20, telem.Second/2),
-		Entry("with fewer stamps than an averaged read",
+	DescribeTable(
+		"Should give the samples and the stamps that a timed read loaded when, during "+
+			"the read, a delete removes",
+		func(
+			ctx SpecContext,
+			deleted telem.TimeRange,
+			chunk int64,
+			reduction telem.Reduction,
+			count int,
+			step telem.TimeSpan,
+		) {
+			fs := newReadGateFS(xfs.NewMem())
+			db := mustOpenDBOnFS(ctx, fs)
+			createTimed(ctx, db, 10, 10)
+			cfg := cesium.IteratorConfig{
+				Bounds:        telem.TimeRangeMax,
+				Channels:      []cesium.ChannelKey{timedData},
+				Timed:         []cesium.ChannelKey{timedData},
+				AutoChunkSize: chunk,
+				Reduction:     reduction,
+			}
+			span := wholeSpan
+			if chunk > 0 {
+				span = cesium.AutoSpan
+			}
+			// first returns the first step of an untimed read of key.
+			first := func(key cesium.ChannelKey) cesium.Frame {
+				GinkgoHelper()
+				cfg := cfg
+				cfg.Channels, cfg.Timed = []cesium.ChannelKey{key}, nil
+				iter := MustOpen(db.OpenIterator(cfg))
+				Expect(iter.SeekFirst(ctx)).To(BeTrue())
+				Expect(iter.Next(ctx, span)).To(BeTrue())
+				return iter.Value()
+			}
+			data, clock := first(timedData).Get(timedData).Series, first(timedIdx)
+			iter := MustSucceed(db.OpenIterator(cfg))
+			Expect(iter.SeekFirst(ctx)).To(BeTrue())
+			fs.arm(strconv.Itoa(int(timedData)) + "/")
+			next := make(chan bool, 1)
+			go func() { next <- iter.Next(ctx, span) }()
+			Eventually(fs.g.entered).Should(BeClosed())
+			Expect(db.DeleteTimeRange(
+				ctx,
+				[]cesium.ChannelKey{timedIdx, timedData, timedOther},
+				nil,
+				deleted,
+			)).To(Succeed())
+			// The rewritten domain covers the old one, so only its count of stamps
+			// differs.
+			if count > 0 {
+				stamps := make([]telem.TimeStamp, count)
+				for i := range stamps {
+					stamps[i] = (10 * telem.SecondTS).Add(telem.TimeSpan(i) * step)
+				}
+				Expect(commitOn(
+					ctx, db, timedIdx, stamps[0], timedTypes(),
+					telem.UnaryFrame(timedIdx, telem.NewSeries(stamps)),
+				)).To(Succeed())
+			}
+			close(fs.g.release)
+			Eventually(next).Should(Receive(BeTrue()))
+			fr := iter.Value()
+			Expect(iter.Error()).To(Succeed())
+			Expect(fr.Get(timedData).Series).To(HaveLen(len(data)))
+			for i, s := range fr.Get(timedData).Series {
+				Expect(s).To(MatchSeriesData(data[i]))
+			}
+			expectStamps(fr, timedData, clock)
+			Expect(iter.Close()).To(Succeed())
+		},
+		Entry("all its samples", telem.TimeRangeMax, int64(0),
+			telem.Reduction{}, 0, telem.TimeSpan(0)),
+		Entry("the first sample of its chunk",
+			(10*telem.SecondTS).Range(11*telem.SecondTS), int64(4),
+			telem.Reduction{}, 0, telem.TimeSpan(0)),
+		Entry("all its samples, and a commit gives its clock fewer stamps",
+			telem.TimeRangeMax, int64(0), telem.Reduction{}, 3, 5*telem.Second),
+		Entry("all its samples, and a commit gives its clock more stamps",
+			telem.TimeRangeMax, int64(0), telem.Reduction{}, 20, telem.Second/2),
+		Entry("all samples of an averaged read, and a commit gives its clock fewer "+
+			"stamps",
+			telem.TimeRangeMax, int64(0),
 			limitTo(3, telem.AggregationAverage), 3, 5*telem.Second),
-		Entry("with fewer stamps than a decimated read",
+		Entry("all samples of a decimated read, and a commit gives its clock fewer "+
+			"stamps",
+			telem.TimeRangeMax, int64(0),
 			limitTo(3, telem.AggregationDecimate), 3, 5*telem.Second),
 	)
 })

@@ -11,11 +11,14 @@ package versions
 
 import (
 	"context"
+	"strings"
 	"uuid"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
 	"go.uber.org/zap"
@@ -29,6 +32,24 @@ type Output struct {
 	Command channel.Key
 	// Disabled is whether the task skips the output.
 	Disabled bool
+}
+
+// replaced returns the position of each enabled output of outputs that has the command
+// channel of a later enabled output.
+func replaced(outputs []Output) []int {
+	last := make(map[channel.Key]int, len(outputs))
+	for i, o := range outputs {
+		if !o.Disabled && o.Command != 0 {
+			last[o.Command] = i
+		}
+	}
+	var positions []int
+	for i, o := range outputs {
+		if j, ok := last[o.Command]; ok && !o.Disabled && i != j {
+			positions = append(positions, i)
+		}
+	}
+	return positions
 }
 
 // DisableReplaced switches off each enabled output of the stored configs of type C that
@@ -47,27 +68,18 @@ func DisableReplaced[C any, E interface {
 	outputs func(E) []Output,
 	disable func(c E, i int),
 ) error {
-	replaced := make(map[v4.Key][]string)
+	disabled := make(map[v4.Key][]string)
 	if err := config.RewriteStored(ctx, tx, func(c E) bool {
-		outs := outputs(c)
-		last := make(map[channel.Key]int, len(outs))
-		for i, o := range outs {
-			if !o.Disabled && o.Command != 0 {
-				last[o.Command] = i
-			}
+		names := disableAll(c, outputs, disable)
+		if len(names) == 0 {
+			return false
 		}
-		key := c.GorpKey()
-		for i, o := range outs {
-			if j, ok := last[o.Command]; ok && !o.Disabled && i != j {
-				disable(c, i)
-				replaced[key] = append(replaced[key], o.Name)
-			}
-		}
-		return len(replaced[key]) > 0
+		disabled[c.GorpKey()] = names
+		return true
 	}); err != nil {
 		return err
 	}
-	for key, names := range replaced {
+	for key, names := range disabled {
 		var tasks []v4.Task
 		if err := gorp.BindValues(gorp.NewRetrieve[v4.Key, *v4.Task]().
 			Where(gorp.MatchKeys[v4.Key, *v4.Task](key)).
@@ -85,4 +97,58 @@ func DisableReplaced[C any, E interface {
 		)
 	}
 	return nil
+}
+
+// disableAll switches off each output of c that replaced returns, and returns their
+// names.
+func disableAll[E any](
+	c E,
+	outputs func(E) []Output,
+	disable func(c E, i int),
+) []string {
+	outs := outputs(c)
+	off := replaced(outs)
+	names := make([]string, 0, len(off))
+	for _, i := range off {
+		disable(c, i)
+		names = append(names, outs[i].Name)
+	}
+	return names
+}
+
+// ImportReplaced returns the ImportEntry of the config service of a write task. It
+// changes a file of an older version as DisableReplaced changes a stored config, and
+// tells the person which outputs it switched off. A file of the latest version keeps
+// its outputs, so its deploy fails as that of any new config does.
+func ImportReplaced[E any](
+	statuses *status.Service,
+	ins alamos.Instrumentation,
+	outputs func(E) []Output,
+	disable func(c E, i int),
+) func(context.Context, gorp.Tx, string, imex.ImportOptions, bool, E) error {
+	return func(
+		ctx context.Context,
+		tx gorp.Tx,
+		name string,
+		opts imex.ImportOptions,
+		older bool,
+		c E,
+	) error {
+		if !older {
+			return nil
+		}
+		names := disableAll(c, outputs, disable)
+		if len(names) == 0 {
+			return nil
+		}
+		return opts.Report(ctx, tx, statuses, ins, status.Status[any]{
+			Name:    name,
+			Variant: status.VariantWarning,
+			Message: "Imported a task with some outputs disabled",
+			Description: "Two outputs of a task can no longer have the same command " +
+				"channel. In the file, a later output has the command channel of each " +
+				"of these, so they are disabled: " + strings.Join(names, ", ") +
+				". To use one, give it its own command channel.",
+		})
+	}
 }

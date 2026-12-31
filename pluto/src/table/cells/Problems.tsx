@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import type { channel } from "@synnaxlabs/client";
-import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
 import { primitive } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
@@ -49,7 +48,7 @@ export const Problems = ({
   // A deleted channel explains the rest, so the cell never gives two causes for it.
   const read = deleted || primitive.isZero(channel) ? NONE : [channel];
   const missing = Problem.useMissing(received || unreadable ? NONE : read);
-  const report = useMemoDeepEqual<Problem.Report>({
+  Problem.useReport(cellKey, {
     name: "",
     stale: stale ? read : NONE,
     missing,
@@ -57,6 +56,5 @@ export const Problems = ({
     unreadable: unreadable ? read : NONE,
     deleted,
   });
-  Problem.useReport(cellKey, Problem.isShown(report) || deleted ? report : null);
   return stale && !deleted ? <StaleBadge side={side} /> : null;
 };
