@@ -436,7 +436,8 @@ export class Controller
    * Writes values to a channel, and takes the channel back first if it is free.
    * @param units - The unit of the values. Empty, or text that names no unit, writes
    * them as they are.
-   * @throws ValidationError when the values do not convert to the unit of the writer.
+   * @throws ValidationError when the values do not convert to the unit of the writer,
+   * or when control is released before they are sent.
    */
   async command(
     key: channel.Key,
@@ -696,7 +697,10 @@ export class Controller
     }
   }
 
-  /** Writes to the channels of the controller, as {@link framer.Writer.write} does. */
+  /**
+   * Writes to the channels of the controller, as {@link framer.Writer.write} does.
+   * @throws ValidationError when control is released before the write is sent.
+   */
   async set(
     channelsOrData:
       | channel.Params
@@ -710,6 +714,7 @@ export class Controller
   /**
    * Sets the authority of the controller on some channels.
    * @param message - What the status says when no writer opens for it.
+   * @throws ValidationError when control is released before the change is sent.
    */
   async setAuthority(
     channels: channel.Key[],
