@@ -10,6 +10,7 @@
 import "@synnaxlabs/site-common/lostSignal.css";
 
 import { Button } from "@synnaxlabs/lyra/button";
+import { treatment } from "@synnaxlabs/lyra/styletest";
 import type { CSSProperties } from "react";
 import { describe, expect, it } from "vitest";
 import { render } from "vitest-browser-react";
@@ -20,6 +21,17 @@ import { contrast } from "@/testutil/contrast";
 const WEBSITE = { "--site-muted-color": "var(--pluto-gray-l8)" } as CSSProperties;
 
 describe("lost signal", () => {
+  it("should draw its ticks as numbers in the text font", async () => {
+    const { getByText } = await render(
+      <figure className="lost-signal">
+        <div className="lost-signal__axis">
+          <span>20</span>
+        </div>
+      </figure>,
+    );
+    expect(treatment(getByText("20").element())).toBe("numeric");
+  });
+
   it("should keep the Live button readable on a paused plot", async () => {
     const { container } = await render(
       <figure className="lost-signal lost-signal--paused" style={WEBSITE}>
