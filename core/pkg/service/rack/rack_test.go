@@ -1483,6 +1483,7 @@ var _ = Describe("Rack", Ordered, func() {
 				})).To(Succeed())
 				done := make(chan error, 1)
 				onSecond = func() {
+					GinkgoHelper()
 					defer GinkgoRecover()
 					// The commit returns only once the monitor handles it, which can
 					// wait for this check.
