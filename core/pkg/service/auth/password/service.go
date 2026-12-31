@@ -143,7 +143,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 		indexes: newIndexes(),
 		folded: gorp.NewLookupIndex[Key, *Password, string](
 			"folded_username",
-			func(p *Password) string { return foldUsername(p.Username) },
+			func(p *Password) string { return FoldUsername(p.Username) },
 		),
 		slots:  make(chan struct{}, cfg.MaxConcurrentHashes),
 		queued: make(chan struct{}, 1),
@@ -294,7 +294,7 @@ func (s *Service) Find(
 		return p, err
 	}
 	var matches []Password
-	if key := foldUsername(username); key != "" {
+	if key := FoldUsername(username); key != "" {
 		if err = s.NewRetrieve().
 			Where(s.matchFolded(key)).
 			Entries(&matches).
