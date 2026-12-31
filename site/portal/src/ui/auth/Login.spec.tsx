@@ -82,6 +82,15 @@ describe("Login", () => {
     expect(clerk.client.signIn.create).toHaveBeenCalledTimes(1);
   });
 
+  it("should focus the first field with an error", async () => {
+    render(<Auth.Login target="/" invited={INVITED} />);
+    fireEvent.click(screen.getByText("Log in", { selector: "button" }));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByLabelText("Password")),
+    );
+    expect(clerk.client.signIn.create).not.toHaveBeenCalled();
+  });
+
   describe("second step", () => {
     const logIn = async (): Promise<ReturnType<typeof vi.fn>> => {
       const prepareSecondFactor = vi.fn(async () => ({}));

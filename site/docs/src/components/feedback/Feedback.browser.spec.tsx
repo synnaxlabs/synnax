@@ -71,6 +71,7 @@ describe("feedback", () => {
     fill("Gaal", "not-an-email", "Rename undone on deploy");
     fireEvent.click(send);
     expect(screen.getByText("Enter a valid email")).toBeDefined();
+    expect(document.activeElement).toBe(screen.getByLabelText("Email"));
     expect(fetch).not.toHaveBeenCalled();
   });
 

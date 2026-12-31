@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { Text } from "@synnaxlabs/lyra/text";
+import { validate } from "@synnaxlabs/site-common/util/validate";
 import { type ReactElement, useState } from "react";
 
 import { Card } from "@/ui/auth/Card";
@@ -63,7 +64,7 @@ export const useTwoStep = (target: string): TwoStep => {
   };
 
   const verifyAction = useAction(async () => {
-    if (clerk?.client == null || factor == null || !codeMethods.validate()) return;
+    if (clerk?.client == null || factor == null || !validate(codeMethods)) return;
     const res = await clerk.client.signIn.attemptSecondFactor({
       strategy: factor.strategy,
       code: codeMethods.value().code,

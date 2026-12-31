@@ -16,6 +16,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Text } from "@synnaxlabs/lyra/text";
+import { validate } from "@synnaxlabs/site-common/util/validate";
 import { deep } from "@synnaxlabs/x";
 import { type ReactElement, type SubmitEvent, useEffect, useState } from "react";
 import * as z from "zod";
@@ -83,7 +84,7 @@ export const Form = (): ReactElement => {
 
   const submit = () => {
     const post = async (): Promise<void> => {
-      if (!methods.validate()) return;
+      if (!validate(methods)) return;
       const data = new FormData();
       const value = methods.value();
       data.append("name", value.name);

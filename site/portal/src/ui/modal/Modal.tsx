@@ -15,6 +15,7 @@ import { Nav } from "@synnaxlabs/lyra/nav";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
+import { validate } from "@synnaxlabs/site-common/util/validate";
 import type { PropsWithChildren, ReactElement, ReactNode } from "react";
 import type { z } from "zod";
 
@@ -121,7 +122,7 @@ export const Form = <Z extends z.ZodType>({
 }: FormProps<Z>): ReactElement => {
   const { close } = Dialog.useContext();
   const action = useAction(async () => {
-    if (!methods.validate()) return;
+    if (!validate(methods)) return;
     await onSubmit(methods.value());
     close();
   });

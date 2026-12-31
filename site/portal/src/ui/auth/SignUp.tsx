@@ -10,6 +10,7 @@
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Text } from "@synnaxlabs/lyra/text";
+import { validate } from "@synnaxlabs/site-common/util/validate";
 import { deep } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 import * as z from "zod";
@@ -63,7 +64,7 @@ export const SignUp = ({ target, invited }: SignUpProps): ReactElement => {
   const codeMethods = useCodeForm();
 
   const create = useAction(async () => {
-    if (clerk?.client == null || !methods.validate()) return;
+    if (clerk?.client == null || !validate(methods)) return;
     const { firstName, lastName, email, password } = methods.value();
     await clerk.client.signUp.create({
       firstName,
@@ -78,7 +79,7 @@ export const SignUp = ({ target, invited }: SignUpProps): ReactElement => {
   });
 
   const verify = useAction(async () => {
-    if (clerk?.client == null || !codeMethods.validate()) return;
+    if (clerk?.client == null || !validate(codeMethods)) return;
     const res = await clerk.client.signUp.attemptEmailAddressVerification({
       code: codeMethods.value().code,
     });
