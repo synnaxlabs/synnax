@@ -53,7 +53,7 @@ cs_in -> batch(cs_in) -> cs_batch
 // ──── readers at three rates ────
 time.interval(200ms) -> copy(cs_in, cs_slow, cs_slow_n)
 cs_tick -> copy(cs_in, STORED, cs_tick_n)
-cs_tock -> copy(cs_in, cs_tock_out, cs_tock_n)
+cs_rare -> copy(cs_in, cs_rare_out, cs_rare_n)
 
 // ──── a struct field, a variable, and strings ────
 cs_tick -> copy_link(link{from = cs_in, to = cs_link})
@@ -86,7 +86,7 @@ INPUTS = [
     ("cs_in", F64),
     ("cs_text_in", STR),
     ("cs_tick", U8),
-    ("cs_tock", U8),
+    ("cs_rare", U8),
     ("cs_stage_tick", U8),
     ("cs_pause", U8),
     ("cs_resume", U8),
@@ -96,8 +96,8 @@ OUTPUTS = [
     ("cs_slow", F64),
     ("cs_slow_n", I64),
     ("cs_tick_n", I64),
-    ("cs_tock_out", F64),
-    ("cs_tock_n", I64),
+    ("cs_rare_out", F64),
+    ("cs_rare_n", I64),
     ("cs_link", F64),
     ("cs_variable", F64),
     ("cs_text_out", STR),
@@ -114,7 +114,7 @@ class ChanSeries(ArcCase):
     no two batches of ``cs_in`` wait at once.
 
     1. Each batch gives one run of ``batch``, with the last sample and the length.
-    2. Readers at an interval, at each tick, and at each tock all get every sample, and
+    2. Readers at an interval, at each tick, and at a rare trigger all get every sample, and
        so do a struct field and a variable. A read with no new sample is empty, and a
        write of it writes nothing.
     3. A write to a stored channel stamps its samples 1 ns apart.
@@ -156,7 +156,7 @@ class ChanSeries(ArcCase):
     def _verify_first_runs(self) -> None:
         self.log("Running each reader one time, so that it gets all samples after it")
         self._run("cs_tick", "cs_tick_n", [0])
-        self._run("cs_tock", "cs_tock_n", [0])
+        self._run("cs_rare", "cs_rare_n", [0])
         self._run("cs_stage_tick", "cs_stage_n", [0])
         self._read_until("cs_slow_n", 1)
 
@@ -169,7 +169,7 @@ class ChanSeries(ArcCase):
         self._send(4)
         self._send(5, 6)
         self._run("cs_tick", "cs_tick_n", [0, 3, 0, 3])
-        self._run("cs_tock", "cs_tock_n", [0, 6])
+        self._run("cs_rare", "cs_rare_n", [0, 6])
 
     def _verify_stage(self) -> None:
         self.log("Stopping the stage; it must forget the samples that it did not read")
@@ -189,8 +189,8 @@ class ChanSeries(ArcCase):
     def _verify_every_sample(self) -> None:
         self.log("Each reader must have each sample one time")
         self._run("cs_tick", "cs_tick_n", [0, 3, 0, 3, 4])
-        self._run("cs_tock", "cs_tock_n", [0, 6, 4])
-        readers = [self._stored, "cs_tock_out", "cs_link", "cs_variable", "cs_slow"]
+        self._run("cs_rare", "cs_rare_n", [0, 6, 4])
+        readers = [self._stored, "cs_rare_out", "cs_link", "cs_variable", "cs_slow"]
         for reader in readers:
             self._read_until(reader, len(self._sent))
         self._read_until("cs_text_out", 3)
