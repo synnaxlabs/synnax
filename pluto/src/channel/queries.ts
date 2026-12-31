@@ -17,6 +17,7 @@ import {
   group,
   project,
   query,
+  resource,
   type status as _status,
   type Synnax as Client,
 } from "@synnaxlabs/client";
@@ -28,7 +29,6 @@ import {
   scheduler,
   TimeSpan,
   verbs,
-  zod,
 } from "@synnaxlabs/x";
 import { useEffect } from "react";
 import * as z from "zod";
@@ -67,7 +67,7 @@ export const formSchema = channel.payloadZ
     description: true,
   })
   .extend({
-    name: zod.trimmed(channel.nameZ),
+    name: resource.nameZ,
     description: descriptionZ,
     dataType: DataType.z.transform((v) => v.toString()),
     requires: channel.keyZ.array().optional(),
@@ -92,7 +92,7 @@ export const calculatedFormSchema = z.object({
   /** The key of the output channel, zero until the Core creates it. */
   key: channel.keyZ,
   calculation: calculation.keyZ.optional(),
-  name: zod.trimmed(channel.nameZ),
+  name: resource.nameZ,
   group: group.keyZ.optional(),
   project: project.keyZ.optional(),
   description: descriptionZ,
