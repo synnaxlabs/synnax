@@ -41,16 +41,21 @@ export interface AboveProps extends PropsWithChildren {
  */
 export const Above = ({ element, children }: AboveProps): ReactElement => {
   const [host] = useState(createDetachedElement);
+  // Stays last in element while a modal holds the content. When a last child goes away,
+  // WebKit restyles everything in the one before it, which would be the whole page.
+  const [place] = useState(createDetachedElement);
   useLayoutEffect(() => {
     const attach = (): void => {
-      (topModal() ?? element).appendChild(host);
+      if (element.lastElementChild !== place) element.appendChild(place);
+      (topModal() ?? place).appendChild(host);
     };
     attach();
     document.addEventListener(MODAL_CHANGE_EVENT, attach);
     return () => {
       document.removeEventListener(MODAL_CHANGE_EVENT, attach);
       host.remove();
+      place.remove();
     };
-  }, [element, host]);
+  }, [element, host, place]);
   return createPortal(children, host);
 };

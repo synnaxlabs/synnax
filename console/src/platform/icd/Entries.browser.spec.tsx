@@ -739,11 +739,14 @@ describe("ICD.Entries", () => {
 
     it("should keep bytes that do not parse, with their error, and add no request", async () => {
       const key = await renderEntry();
+      const bytes = await screen.findByLabelText(/^Add request bytes/);
+      const { width } = bytes.getBoundingClientRect();
       await expectRefused(
         await typeText(/^Add request bytes/, "01 0"),
         "01 0",
         BYTES_ERROR,
       );
+      expect(bytes.getBoundingClientRect().width).toBe(width);
       expect((await retrieveEntries(key))[0].requests).toEqual([]);
     });
 
@@ -925,13 +928,14 @@ describe("ICD.Entries", () => {
       );
     });
 
-    it("should show the error of a rate only on hover", async () => {
+    it("should show the error of a rate under it", async () => {
       await renderEntry();
       await typeText(/^Add request bytes/, "01");
+      const bytes = await screen.findByLabelText(/^Request 1 bytes/);
+      const { width } = bytes.getBoundingClientRect();
       const rate = await typeText(/^Request 1 rate/, "0");
-      await waitFor(() => expect(rate.getAttribute("aria-invalid")).toBe("true"));
-      expect(screen.queryByText(RATE_ERROR)).toBeNull();
       await expectRefused(rate, "0", RATE_ERROR);
+      expect(bytes.getBoundingClientRect().width).toBe(width);
     });
 
     it("should make a text start request with escapes, which names no reply", async () => {

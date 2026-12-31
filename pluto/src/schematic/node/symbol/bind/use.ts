@@ -13,6 +13,7 @@ import { Channel } from "@/channel";
 import type { Custom } from "@/schematic/node/common/custom";
 import {
   channels,
+  type ChannelTarget,
   commanded,
   read,
   sinks,
@@ -27,29 +28,30 @@ export interface UseProps extends Pick<
 > {
   states: Sourced[];
   /** commands are the channels that the commands of the symbol write. */
-  commands?: channel.Key[];
+  commands?: ChannelTarget[];
 }
 
 export interface UseReturn extends Pick<SymbolNode.UseReturn, "set"> {
   readings: Custom.Readings;
-  /** commanded holds the newest value on each command channel, by its key. */
+  /** commanded holds the newest value of each command target, by its key. */
   commanded: Record<string, number>;
   /** deleted holds the channels of the symbol that the Core deleted. */
   deleted: channel.Key[];
 }
 
-const NO_COMMANDS: channel.Key[] = [];
+const NO_COMMANDS: ChannelTarget[] = [];
 
 /** @returns what the channels bound to a symbol read, and a write to its commands. */
 export const use = ({
   states,
-  commands = NO_COMMANDS,
+  commands: bindings = NO_COMMANDS,
   ...rest
 }: UseProps): UseReturn => {
+  const commands = bindings.map(({ channel }) => channel);
   const { readings, set } = SymbolNode.use({
     ...rest,
-    sources: sources(channels(states)),
-    sinks: sinks(commands),
+    sources: sources(states),
+    sinks: sinks(bindings),
   });
   const deleted = Channel.useDeletedKeys([...channels(states), ...commands]);
   return {

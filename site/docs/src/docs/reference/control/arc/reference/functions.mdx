@@ -5,7 +5,7 @@ description:
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 A function declares inputs in parentheses, triggers in braces, and an optional output.
@@ -48,6 +48,9 @@ with defaults come last in their parentheses or braces. Otherwise the compiler f
 with
 `invalid parameter order: required input parameter b cannot follow optional input parameters`
 or `invalid parameter order: required parameter b cannot follow optional parameters`.
+
+A `chan` parameter takes the name of a channel. A number, such as the key of a channel,
+is an error.
 
 A body reads a `chan` parameter, or any channel by name, to get its latest value. It
 assigns to the channel to write it. See
