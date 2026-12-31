@@ -131,6 +131,17 @@ export interface History extends z.infer<typeof historyZ> {}
 export const retrieveHistory = async (): Promise<History> =>
   historyZ.parse(await invoke("supervisor_history"));
 
+/**
+ * @returns Why the FIPS module of the Desktop shell did not load, or null when it did.
+ * It resolves once one of them is sure.
+ */
+export const retrieveModuleFailure = async (): Promise<string | null> =>
+  z
+    .string()
+    .nullish()
+    .transform((failure) => failure ?? null)
+    .parse(await invoke("supervisor_module_failure"));
+
 /** What the embedded Cores of this launch have done, and where their files are. */
 const diagnosticsZ = z.object({
   version: z.string(),
