@@ -336,6 +336,7 @@ func processStructDecl(
 	}
 	if !sd.Skip && !sd.IsAlias {
 		setBase(typ, &sd, table, data)
+		addAtMostValidators(typ, &sd, table, data)
 		addLessThanValidators(typ, &sd, table, data)
 		addSamplesPerReadValidator(typ, &sd, data)
 	}
@@ -706,6 +707,55 @@ func constraintToPython(
 // only a required key yields a __hash__.
 func hashableKey(field resolution.Field) bool {
 	return key.HasKey(field) && !field.Optional
+}
+
+// addAtMostValidators appends to sd the methods of the lte rules on the fields of typ:
+// a
+// Pydantic validator that fits the default of an absent field to each rule, and a
+// validate_save method that checks them. When typ has a parent class, that class holds
+// the methods of its own rules, which see the defaults of typ.
+func addAtMostValidators(
+	typ resolution.Type,
+	sd *structData,
+	table *resolution.Table,
+	data *templateData,
+) {
+	rules := validation.AtMosts(typ, table)
+	if sd.HasExtends {
+		rules = validation.OwnAtMosts(typ, table)
+	}
+	if len(rules) == 0 {
+		return
+	}
+	data.imports.addPydantic("model_validator")
+	data.imports.addTyping("Self")
+	invalid := data.imports.addModuleImport("synnax.exceptions", "ValidationError")
+	if sd.Validators != "" {
+		sd.Validators += "\n\n"
+	}
+	var checks strings.Builder
+	for _, a := range rules {
+		name, bound := fieldName(a.Field), fieldName(a.Max)
+		sd.Validators += fmt.Sprintf(`    @model_validator(mode="after")
+    def _fit_%[1]s(self) -> Self:
+        if self.%[1]s > self.%[2]s:
+            if "%[1]s" not in self.model_fields_set:
+                self.%[1]s = self.%[2]s
+            elif "%[2]s" not in self.model_fields_set:
+                self.%[2]s = self.%[1]s
+        return self
+
+`, name, bound)
+		fmt.Fprintf(&checks, `
+        if self.%s > self.%s:
+            raise %s(%s)`,
+			name, bound, invalid, strconv.Quote(a.Field+": "+a.Message()))
+	}
+	sd.Validators += `    def validate_save(self) -> None:
+        """Checks the rules that a stored value can break.
+
+        :raises ValidationError: If a field is above the field that bounds it.
+        """` + checks.String()
 }
 
 // addLessThanValidators appends to sd a Pydantic validator for each `@py validate lt`

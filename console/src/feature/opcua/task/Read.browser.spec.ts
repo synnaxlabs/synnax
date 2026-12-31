@@ -638,6 +638,28 @@ describe("Read", () => {
     expect(screen.queryByText("Array size")).toBeNull();
   });
 
+  it("should fit the stream rate to a low sample rate in scalar mode", async () => {
+    const dev = await createOPCServer(client);
+    const ch = createReadChannel();
+    const draft = await createDraft(client, {
+      ...createReadConfig(dev.key, [ch]),
+      sampleRate: 2,
+      streamRate: 25,
+      sampling: { type: "array", size: 1 },
+    });
+    await renderRead({ client, taskKey: draft.key });
+    await screen.findByText("Array size");
+
+    fireEvent.click(screen.getByText("Scalar"));
+    await waitFor(async () =>
+      expect(await retrieveConfig(draft.key)).toMatchObject({
+        sampleRate: 2,
+        streamRate: 2,
+        sampling: { type: "unary" },
+      }),
+    );
+  });
+
   it("should save NaN fill when its switch is turned on", async () => {
     const dev = await createOPCServer(client);
     const ch = createReadChannel();
