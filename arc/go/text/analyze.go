@@ -3785,6 +3785,7 @@ func (p *flowChainProcessor) connect(
 	if !checkEdge(p.ctx.Child(flowNode), from, p.edgeKind()) {
 		return false
 	}
+	takeSeries(from, node)
 	if scale, ok := sinkScale(from, node, isSink, p.kg); ok {
 		p.edges = append(p.edges, ir.Edge{
 			Source: p.prevOutput,
@@ -3800,6 +3801,14 @@ func (p *flowChainProcessor) connect(
 		Kind:   p.edgeKind(),
 	})
 	return true
+}
+
+// takeSeries makes node take a whole series when it writes a channel and the edge to it
+// carries values of type from, a series.
+func takeSeries(from types.Type, node nodeResult) {
+	if from.Kind == types.KindSeries && node.node.Type == "write" {
+		node.node.Inputs[0].Type = from
+	}
 }
 
 // checkEdge reports whether an edge of kind can carry a value of type t to the node at
@@ -4513,6 +4522,7 @@ func (c *routeChain) add(
 	kind ir.EdgeKind,
 	kg *keyGenerator,
 ) {
+	takeSeries(c.outputType, node)
 	if scale, ok := sinkScale(c.outputType, node, isSink, kg); ok {
 		c.connect(scale.input, kind)
 		c.nodes = append(c.nodes, scale.node)

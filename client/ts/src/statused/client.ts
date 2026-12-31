@@ -411,6 +411,14 @@ export class Client<
       z.object({ key: keyZ, replacement: keyZ }),
       z.object({}),
     );
+    await this.cacheReplaced(key, replacement);
+  }
+
+  /**
+   * Caches the answer of a replace: the resource under replacement is gone, and the one
+   * under key has its hardware.
+   */
+  protected async cacheReplaced(key: Key, replacement: Key): Promise<void> {
     this.store.delete([replacement]);
     await this.fetchThrough({ ...query.keysRequest([key]), includeStatus: true });
   }
