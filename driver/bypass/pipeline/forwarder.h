@@ -347,10 +347,9 @@ struct ForwarderConfig {
     /// writer then starts at the first frame after the segment, so the drainer can
     /// write the segment in the gap.
     size_t read_attempts = 3;
-    /// @brief reads the stored range of a replayed frame, or of a time group of one,
-    /// that the Core refused, so the replay skips and counts the spooled frames or
-    /// groups in that range with one reopen. Null, or a failed read, skips one per
-    /// reopen.
+    /// @brief reads the stored range of a replayed frame that the Core refused, so the
+    /// replay skips and counts the spooled frames in that range with one reopen. Null,
+    /// or a failed read, skips one frame per reopen.
     ReadStored read_stored;
     /// @brief reads the stored times of a channel, so the forwarder skips only the
     /// spooled frames that the Core stores after the Core refuses a replay as an
@@ -718,9 +717,7 @@ class Forwarder {
     /// @brief ends the first open, which opened() waits on. Null after it.
     std::shared_ptr<freighter::Canceler> open_canceler;
     // The members below are off the live path, so they sit after the ones it uses.
-    /// @brief the last stored range of each time group that the Core refused in a split
-    /// frame or in a run of missing samples. A replay and the search of skip_held drop
-    /// the group from the later frames in its range.
+    /// @brief the last range that refuse_range recorded for each time group.
     std::vector<std::pair<std::uint32_t, x::telem::TimeRange>> refused_ranges;
     /// @brief the read offset after the last frame that refuse_group counted, by
     /// segment and group, so a frame that goes again counts each group once.
@@ -1706,8 +1703,7 @@ class Forwarder {
 
     /// @brief a replayed frame of several time groups that the Core refused. The next
     /// writers send it one group at a time, each with its own commit, so the Core
-    /// refuses only the groups that are not valid. After an overlap, the search of
-    /// skip_held sends the groups that are not done.
+    /// refuses only the groups that are not valid.
     struct Split {
         /// @brief the segment of the frame.
         std::uint64_t key;
@@ -2460,9 +2456,9 @@ class Forwarder {
     /// @brief sends the samples that the Core lacks of the first frames of sent, a
     /// replay of the segment key, with one writer for the channels of a time group that
     /// lack the same ones, and drops and counts the frames with samples that the Core
-    /// refuses. Leaves out and counts the groups that strip_refused removes, and
-    /// records the stored range of each group that the Core refuses as not valid. Sends
-    /// at most count frames, and stops after MAX_MISSING_BYTES of them.
+    /// refuses. Calls refuse_range for samples of one frame that the Core refuses alone
+    /// as not valid. Sends at most count frames, and stops after MAX_MISSING_BYTES of
+    /// them.
     /// @param ordered stops before a frame that another forwarder or the drainer has
     /// earlier spooled frames for. When that is the first one, the backlog waits for
     /// its turn.
