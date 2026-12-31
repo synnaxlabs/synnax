@@ -504,6 +504,11 @@ describe("Input.DateTime", () => {
       expect(committed).toBe(at(new TimeStamp(TimeSpan.DAY)));
     });
 
+    it("should read nothing in an epoch that no timestamp holds", () => {
+      expect(edit("9223372036854775808").readings).toEqual([]);
+      expect(edit("9999999999999999999").readings).toEqual([]);
+    });
+
     it("should commit a typed epoch to the nanosecond", () => {
       expect(edit("86400000001600").committed).toBe("86400000001600");
     });
