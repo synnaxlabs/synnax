@@ -239,8 +239,9 @@ void bind_scale(
 template<typename T>
 class UnitOrder {
     using Limits = std::numeric_limits<T>;
+    static constexpr T HALF = Limits::max() / 2 + 1;
     /// @brief 2 to the number of value bits of T, the first number above its range.
-    static constexpr double PAST = static_cast<double>(Limits::max() / 2 + 1) * 2.0;
+    static constexpr double PAST = static_cast<double>(HALF) * 2.0;
 
     double factor;
     bool whole;
@@ -323,7 +324,7 @@ void bind_order(
     const std::shared_ptr<State> &ss,
     const std::string &suffix
 ) {
-    using W = typename WasmType<T>::type;
+    using W = WasmType<T>::type;
     linker
         .func_wrap(
             MODULE_NAME,
@@ -389,9 +390,7 @@ void bind_convert(
                 const auto *s = ss->get(handle);
                 if (s == nullptr) return 0;
                 const auto *samples = samples_of<From>(*s);
-                std::vector<To> out(s->size());
-                for (size_t i = 0; i < out.size(); i++)
-                    out[i] = static_cast<To>(samples[i]);
+                const std::vector<To> out(samples, samples + s->size());
                 return ss->store(x::telem::Series(out));
             }
         )

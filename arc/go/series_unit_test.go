@@ -336,7 +336,7 @@ var _ = Describe("Units of a series", func() {
 					return i64(`+value+`)
 				}
 				x -> check() -> out`, telem.Int64T).Unmarshal[int64]()
-				Expect(got).To(Equal([]int64{int64(expected)}), value)
+				Expect(got).To(Equal([]int64{int64(expected)}), "%s", value)
 			}
 		},
 		Entry(nil, "i8", "3 min", "+", "1 s", -75),
@@ -387,7 +387,7 @@ var _ = Describe("Units of a series", func() {
 					return i64(`+result+`)
 				}
 				x -> check() -> out`, telem.Int64T).Unmarshal[int64]()
-				Expect(got).To(Equal([]int64{int64(expected)}), target+op+form[1])
+				Expect(got).To(Equal([]int64{int64(expected)}), "%s", target+op+form[1])
 			}
 		},
 		Entry(nil, "i8", "+=", 24),
