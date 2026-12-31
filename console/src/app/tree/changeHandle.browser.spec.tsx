@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, rack, type resource, type Synnax } from "@synnaxlabs/client";
+import { arc, channel, rack, type resource, type Synnax } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, screen } from "@testing-library/react";
@@ -65,6 +65,16 @@ describe("Change handle in the tree menus", () => {
           name: uniqueName("folder"),
         });
         return Tree.toResource("group")({ key, name });
+      },
+    ],
+    [
+      "an Arc folder",
+      arc.TYPE_RESOURCE_ID,
+      async () => {
+        const { key: parent } = await client.arcs.folders.retrieveRoot();
+        return Tree.toResource("arc_folder")(
+          await client.arcs.folders.create({ parent, name: uniqueName("folder") }),
+        );
       },
     ],
     [
