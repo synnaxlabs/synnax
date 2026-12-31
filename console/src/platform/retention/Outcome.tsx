@@ -104,24 +104,17 @@ export const Outcome = ({
             </Text.Text>
           )
         }
+        lines={losses.map(({ range: { key, name, timeRange }, size }) => ({
+          key,
+          name,
+          timeRange,
+          color: null,
+          loss: SavedData.nameSize(size.valueOf() * share),
+        }))}
+        hovered={hovered}
         onHover={onHover}
       >
         {losses.length === 0 && "No range loses data."}
-        {losses.map(({ range: { key, name, timeRange }, size }) => (
-          <SavedData.RangeLine
-            key={key}
-            rangeKey={key}
-            name={name}
-            timeRange={timeRange}
-            color={null}
-            hovered={key === hovered}
-            onHover={onHover}
-          >
-            <Text.Text level="small" color={11}>
-              {SavedData.nameSize(size.valueOf() * share)}
-            </Text.Text>
-          </SavedData.RangeLine>
-        ))}
       </SavedData.RangeLosses>
     </SavedData.Outcome>
   );
