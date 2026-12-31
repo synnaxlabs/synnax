@@ -57,6 +57,7 @@ import {
   createTestClientWithGrants,
   fakePickedFile,
   findDialogTriggerByText,
+  getBySelector,
   getIconButton,
   interceptFilePicker,
   queryIconButton,
@@ -79,9 +80,11 @@ const DER = Uint8Array.from(
   (c) => c.charCodeAt(0),
 );
 
-const createStored = async (): Promise<certificate.StoredCertificate> => {
+const createStored = async (
+  name: string = uniqueName("certificate"),
+): Promise<certificate.StoredCertificate> => {
   const c = await client.certificates.create({
-    name: uniqueName("certificate"),
+    name,
     source: "stored",
     pem: CERTIFICATE.pem,
   });
@@ -147,11 +150,19 @@ interface RenderOptions {
   rack?: rack.Key;
   allowNone?: boolean;
   privateKeyRequired?: boolean;
+  width?: string;
 }
 
 const renderField = async (
   value: string = "",
-  { as = client, mode, rack = 0, allowNone, privateKeyRequired }: RenderOptions = {},
+  {
+    as = client,
+    mode,
+    rack = 0,
+    allowNone,
+    privateKeyRequired,
+    width,
+  }: RenderOptions = {},
 ): Promise<RenderedField> => {
   const defaultName = uniqueName("default");
   const onChange = vi.fn<(key: string) => void>();
@@ -160,15 +171,17 @@ const renderField = async (
   const content = (fieldRack: rack.Key): ReactElement => (
     <Haul.Provider>
       <FileDragSource />
-      <Fixture
-        value={value}
-        defaultName={defaultName}
-        rack={fieldRack}
-        onChange={onChange}
-        mode={mode}
-        allowNone={allowNone}
-        privateKeyRequired={privateKeyRequired}
-      />
+      <div style={{ width }}>
+        <Fixture
+          value={value}
+          defaultName={defaultName}
+          rack={fieldRack}
+          onChange={onChange}
+          mode={mode}
+          allowNone={allowNone}
+          privateKeyRequired={privateKeyRequired}
+        />
+      </div>
       <Modals.Stack />
       <CaptureStatuses
         onStatuses={(next) => statuses.splice(0, statuses.length, ...next)}
@@ -235,12 +248,50 @@ const showDetails = async (): Promise<void> => {
 const openDownload = async (): Promise<void> => {
   await showDetails();
   fireEvent.click(getIconButton(document.body, "download"));
+  await screen.findByRole("dialog", { name: "Download certificate" });
 };
 
 const summaryOf = (c: certificate.Certificate): string => {
   const summary = Secret.Validity.summarizeCertificate(c, TimeStamp.now());
   if (summary == null) throw new Error(`${c.name} has no details`);
   return summary.text;
+};
+
+interface TriggerLayout {
+  name: HTMLElement;
+  /** The space between the parts of the trigger. */
+  gap: number;
+  /** The space between the name and the expiry. */
+  beforeExpiry: number;
+  /** The space between the expiry and the caret. */
+  afterExpiry: number;
+  /** The space between the caret and the inside edge of the trigger. */
+  afterCaret: number;
+}
+
+const measureTrigger = async (
+  c: certificate.StoredCertificate,
+): Promise<TriggerLayout> => {
+  const trigger = await findDialogTriggerByText(c.name);
+  const name = within(trigger).getByText(c.name);
+  const expiry = within(trigger).getByText(summaryOf(c)).getBoundingClientRect();
+  const caret = getBySelector(trigger, ".lyra-caret-animated");
+  const { left, width } = caret.getBoundingClientRect();
+  // The caret is drawn smaller than its box, around the same center.
+  const center = left + width / 2;
+  const half = parseFloat(getComputedStyle(caret).width) / 2;
+  const { columnGap, paddingRight, borderRightWidth } = getComputedStyle(trigger);
+  const inside =
+    trigger.getBoundingClientRect().right -
+    parseFloat(paddingRight) -
+    parseFloat(borderRightWidth);
+  return {
+    name,
+    gap: parseFloat(columnGap),
+    beforeExpiry: expiry.left - name.getBoundingClientRect().right,
+    afterExpiry: center - half - expiry.right,
+    afterCaret: inside - (center + half),
+  };
 };
 
 const fingerprintOf = (c: certificate.Certificate): string => {
@@ -254,6 +305,9 @@ describe("Certificate.Field", () => {
     await renderField();
     await open("Select a certificate");
     const option = await findOption("certificate", c.name);
+    const name = "Options for Certificate";
+    expect(screen.getByRole("dialog", { name })).toBeTruthy();
+    expect(screen.getByRole("listbox", { name })).toBeTruthy();
     within(option).getByText(
       Secret.Validity.describeCertificate(c, TimeStamp.now()).text,
     );
@@ -293,6 +347,31 @@ describe("Certificate.Field", () => {
     const trigger = await findDialogTriggerByText(c.name);
     const badge = within(trigger).getByText(summaryOf(c));
     expect(screen.getAllByText(summaryOf(c))).toEqual([badge]);
+  });
+
+  it.each([
+    { name: "a wide select", width: "120rem", allowNone: false },
+    { name: "a select with a clear button", width: "120rem", allowNone: true },
+  ])("shows the expiry beside the caret in $name", async ({ width, allowNone }) => {
+    const c = await createStored();
+    await renderField(c.key, { width, allowNone });
+    const { gap, afterExpiry, afterCaret } = await measureTrigger(c);
+    expect(afterExpiry).toBeCloseTo(gap, 0);
+    expect(afterCaret).toBeCloseTo(0, 0);
+  });
+
+  it.each([
+    { name: "a wide select", width: "120rem" },
+    { name: "a narrow select", width: "48rem" },
+  ])("cuts a long name before the expiry in $name", async ({ width }) => {
+    const c = await createStored(uniqueName("Plant floor certificate ".repeat(8)));
+    await renderField(c.key, { width });
+    const { name, gap, beforeExpiry, afterExpiry, afterCaret } =
+      await measureTrigger(c);
+    expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
+    expect(beforeExpiry).toBeCloseTo(gap, 0);
+    expect(afterExpiry).toBeCloseTo(gap, 0);
+    expect(afterCaret).toBeCloseTo(0, 0);
   });
 
   it("shows the details of the certificate only while they are open", async () => {

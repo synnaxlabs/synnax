@@ -142,6 +142,7 @@ struct WriteTaskConfig : ::synnax::ni::WriteConfig {
             const auto it = this->channels.find(c.key);
             if (it == this->channels.end()) continue;
             it->second->cmd_ch_name = c.name;
+            it->second->cmd_ch_unit = common::unit_of(c);
             if (const auto &scale = it->second->scale; scale.has_value())
                 scaled.push_back({c, *scale, it->second->range()});
         }
@@ -158,7 +159,13 @@ struct WriteTaskConfig : ::synnax::ni::WriteConfig {
         std::vector<common::Sink::Output> outs;
         outs.reserve(this->channels.size());
         for (const auto &[_, ch]: this->channels)
-            outs.push_back({ch->cmd_ch_key, ch->state_ch, data_type, ch->cmd_ch_name});
+            outs.push_back(
+                {ch->cmd_ch_key,
+                 ch->state_ch,
+                 data_type,
+                 ch->cmd_ch_name,
+                 ch->cmd_ch_unit}
+            );
         return outs;
     }
 

@@ -229,33 +229,54 @@ func emitSetElement(
 	ctx.Writer.WriteOpcode(wasm.OpDrop)
 }
 
-// compileCompoundValue compiles the value that op joins to the target on the stack.
+// compileCompoundValue compiles the value that op joins to the target on the stack. It
+// returns the type of the value, and the type that op calculates in.
 func compileCompoundValue(
 	ctx context.Context[parser.IAssignmentContext],
 	op string,
 	target types.Type,
-) (types.Type, error) {
+) (exprType, calc types.Type, err error) {
 	var (
-		expr     = ctx.AST.Expression()
-		elem     = target.Unwrap()
-		exprType types.Type
-		err      error
+		expr = ctx.AST.Expression()
+		elem = target.Unwrap()
 	)
 	if op == "*" || op == "/" {
-		exprType, _, err = expression.CompileOperand(
-			ctx, target, expr, expression.Compile,
+		right, err := expression.CompileOperand(
+			ctx, op, target, expr, expression.Compile,
 		)
-		elem.Unit = exprType.Unwrap().Unit
+		if err != nil {
+			return types.Type{}, types.Type{}, err
+		}
+		if right.Calculation.Kind != elem.Kind {
+			return right.Type, right.Calculation, nil
+		}
+		exprType, elem.Unit = right.Type, right.Type.Unwrap().Unit
 	} else {
+		if op == "%" && target.Kind != types.KindSeries {
+			calc, ok, err := expression.CompileRemainder(ctx, target, expr)
+			if err != nil {
+				return types.Type{}, types.Type{}, err
+			}
+			if ok {
+				return elem, calc, nil
+			}
+		}
 		exprType, err = expression.CompileWrite(ctx.Child(expr).WithHint(elem), target)
+		if err != nil {
+			return types.Type{}, types.Type{}, err
+		}
 	}
-	if err != nil || types.Equal(elem, exprType) {
-		return exprType, err
+	if types.Equal(elem, exprType) {
+		return exprType, elem, nil
 	}
+	to := elem
 	if exprType.Kind == types.KindSeries {
-		elem = types.Series(elem)
+		to = types.Series(elem)
 	}
-	return exprType, expression.EmitCast(ctx, exprType, elem)
+	if err = expression.EmitCast(ctx, exprType, to); err != nil {
+		return types.Type{}, types.Type{}, err
+	}
+	return exprType, elem, nil
 }
 
 // compileIndexedCompoundAssignment handles indexed compound assignment statements
@@ -288,7 +309,7 @@ func compileIndexedCompoundAssignment(
 	ctx.Resolver.EmitSeriesIndex(ctx.Writer, ctx.WriterID, elemType)
 	// Stack: [handle, index, current_value]
 
-	_, err := compileCompoundValue(ctx, op, elemType)
+	_, calc, err := compileCompoundValue(ctx, op, elemType)
 	if err != nil {
 		return errors.Wrap(err, "failed to compile value expression")
 	}
@@ -297,8 +318,8 @@ func compileIndexedCompoundAssignment(
 	if elemType.Kind == types.KindString && op == "+" {
 		ctx.Resolver.EmitStringConcat(ctx.Writer, ctx.WriterID)
 	} else {
-		if err = ctx.Resolver.EmitArithmetic(
-			ctx.Writer, ctx.WriterID, op, elemType,
+		if err = expression.EmitScalarArithmetic(
+			ctx, op, calc, elemType,
 		); err != nil {
 			return err
 		}
@@ -327,7 +348,7 @@ func compileSeriesCompoundAssignment(
 
 	ctx.Writer.WriteLocalGet(scope.ID)
 
-	exprType, err := compileCompoundValue(ctx, op, varType)
+	exprType, _, err := compileCompoundValue(ctx, op, varType)
 	if err != nil {
 		return errors.Wrap(err, "failed to compile value expression")
 	}
@@ -381,7 +402,7 @@ func compileCompoundAssignment(
 	op := compoundOpToString(compoundOp)
 	ctx.Writer.WriteLocalGet(scope.ID)
 
-	_, err := compileCompoundValue(ctx, op, varType)
+	_, calc, err := compileCompoundValue(ctx, op, varType)
 	if err != nil {
 		return err
 	}
@@ -389,9 +410,7 @@ func compileCompoundAssignment(
 	if varType.Kind == types.KindString && op == "+" {
 		ctx.Resolver.EmitStringConcat(ctx.Writer, ctx.WriterID)
 	} else {
-		if err = ctx.Resolver.EmitArithmetic(
-			ctx.Writer, ctx.WriterID, op, varType,
-		); err != nil {
+		if err = expression.EmitScalarArithmetic(ctx, op, calc, varType); err != nil {
 			return err
 		}
 	}

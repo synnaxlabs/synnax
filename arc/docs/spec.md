@@ -150,6 +150,8 @@ TypeCast ::= Type '(' Expression ')'
 - Float → Integer truncates toward zero, saturates on overflow
 - Integer overflow uses two's-complement wrapping. An expression made only of integer
   literals that overflows its type is a compile error (`E2007`).
+- `-` on a series of an unsigned type is a compile error (`E2004`). A series has no
+  cast, so negate each element as a signed type: `-i16(x[i])`.
 - Numeric → `bool` is `x != 0`; `bool` → numeric is `1` or `0`
 - Numeric or `bool` → `str` renders text (`"3.14"`, `"true"`); no casts from `str`
 
@@ -223,9 +225,8 @@ timeout = 1s + 5 // holds 6000
 
 An integer that converts to a unit in which it does not fit its type wraps, as integer
 math does: `s i8 s := a` with `a i8 min` of 3 holds -76, not 180. An operator on two
-units uses the values before they wrap, and its arithmetic result wraps. A factor above
-the `i32` range, such as `min` to `ns`, converts an integer of 32 bits or less through a
-float, so the value stops at the limit of the type.
+units uses the values before they wrap, and its arithmetic result wraps: `a > s`
+compares 180 with `s`.
 
 A series converts as a number does, element by element, in a write and in a calculation.
 The result is a new series:

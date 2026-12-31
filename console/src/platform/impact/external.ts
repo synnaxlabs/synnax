@@ -8,5 +8,6 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/platform/impact/Dialog";
+export * from "@/platform/impact/MoveToTierItem";
 export * from "@/platform/impact/useMove";
 export * from "@/platform/impact/useRename";
