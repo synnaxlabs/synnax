@@ -471,11 +471,11 @@ describe("Notifications.useForward", () => {
         await settleWrites(client);
       };
       await report("The disk is full.");
-      expect(screen.getByText(message)).toBeTruthy();
+      expect(await screen.findByText(message)).toBeTruthy();
       act(() => void vi.advanceTimersByTime(TimeSpan.seconds(7).milliseconds));
       expect(screen.queryByText(message)).toBeNull();
       await report("The channel is deleted.");
-      expect(screen.getByText(message)).toBeTruthy();
+      expect(await screen.findByText(message)).toBeTruthy();
     },
   );
 
