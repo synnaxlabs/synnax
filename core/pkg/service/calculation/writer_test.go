@@ -914,8 +914,8 @@ var _ = Describe("Writer", func() {
 				c := MustSucceed(output(ctx, "calc", expression))
 				label(ctx, in, "", "bar", nil)
 				Expect(stored(ctx, c.Key).Units).To(BeEmpty())
-				_, err := output(ctx, "refused", "return in + 5K")
-				Expect(err).To(MatchError(ContainSubstring("incompatible dimensions")))
+				Expect(output(ctx, "refused", "return in + 5K")).Error().
+					To(MatchError(ContainSubstring("incompatible dimensions")))
 			},
 			Entry("in a number with no unit", "return in * 2.0"),
 			Entry("in a comparison with a number with no unit",

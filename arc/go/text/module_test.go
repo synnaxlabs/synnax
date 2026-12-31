@@ -424,8 +424,9 @@ export waiter := starter(` + argument + `)
 	It("Should let editor requests resolve a module's name for a channel at once", func(
 		ctx SpecContext,
 	) {
-		sources["m"] = "export limit := trig"
-		i, _ := analyzeIR(ctx, "import m\nfunc f() f64 { return 1.0 }")
+		sources["m"] = "export limit := trig\nexport fire := trig"
+		i, diag := analyzeIR(ctx, "import m\nfunc f() u8 { return m.fire }")
+		Expect(diag).To(HaveNoDiagnostics())
 		var requests sync.WaitGroup
 		for range 8 {
 			requests.Go(func() {

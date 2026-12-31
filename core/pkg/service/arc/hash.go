@@ -73,7 +73,7 @@ func Hash(a Base) (string, error) {
 // edit to a module at any depth moves the hash of each importer. A unit moves the hash
 // only when it changes what the program does.
 func HashProgram(p arc.Program) (string, error) {
-	p.IR = p.IR.WithRuntimeUnits()
+	p.IR = p.WithRuntimeUnits()
 	b, err := json.Marshal(p, json.Deterministic(true))
 	if err != nil {
 		return "", errors.Wrap(err, "failed to hash program")

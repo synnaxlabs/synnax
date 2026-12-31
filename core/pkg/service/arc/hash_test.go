@@ -212,7 +212,11 @@ var _ = Describe("Hash", func() {
 						),
 					))
 				}
-				Expect(withUnit(text) == withUnit("")).To(Equal(same))
+				if same {
+					Expect(withUnit(text)).To(Equal(withUnit("")))
+				} else {
+					Expect(withUnit(text)).ToNot(Equal(withUnit("")))
+				}
 			},
 			Entry(
 				"keeps the hash for a number with no unit",
