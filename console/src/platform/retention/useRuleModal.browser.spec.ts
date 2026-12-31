@@ -19,6 +19,7 @@ import {
   type Synnax,
 } from "@synnaxlabs/client";
 import {
+  createRequestHold,
   createTestClient,
   failRequests,
   holdRequests,
@@ -28,7 +29,7 @@ import { sleep, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { createElement } from "react";
-import { beforeEach, describe, expect, it, onTestFinished } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { createTestLabel, createTestLabelName } from "@/platform/label/testutil";
 import {
@@ -899,6 +900,34 @@ describe("useRuleModal", () => {
     expect(await screen.findByText("160 B")).toBeTruthy();
     await createTestRange(client, { timeRange: between(3, 5) });
     expect(await screen.findByText("128 B")).toBeTruthy();
+  });
+
+  it("should show the size after a range changes once the Core saves it", async () => {
+    const { ch, between } = await createTestSavedData(client);
+    const range = await createTestRange(client, { timeRange: between(3, 5) });
+    const hold = createRequestHold((t) => t.endsWith("/range/dispatch"));
+    const previewed = vi.fn();
+    const slow = createTestClient({
+      middleware: [
+        hold.middleware,
+        async (ctx, next) => {
+          const res = await next(ctx);
+          if (ctx.target.endsWith("/retention/rule/preview")) previewed();
+          return res;
+        },
+      ],
+    });
+    await open(targetOf(ch), { client: slow });
+    await pick(AGE, "30 days");
+    expect(await screen.findByText("128 B")).toBeTruthy();
+    hold.engage();
+    previewed.mockClear();
+    const resized = slow.ranges.setTimeRange(range.key, between(3, 7));
+    // The dialog reads the size that the Core held before.
+    await waitFor(() => expect(previewed).toHaveBeenCalled());
+    hold.release();
+    await resized;
+    expect(await screen.findByText("96 B")).toBeTruthy();
   });
 
   it("should follow a change to the rule of the folder that the user picked", async () => {

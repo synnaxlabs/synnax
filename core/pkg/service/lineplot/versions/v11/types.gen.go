@@ -637,7 +637,7 @@ func (l Line) Validate() error {
 	return v.Error()
 }
 
-// Rule is a horizontal or vertical annotation line drawn over the plot.
+// Rule is a horizontal or vertical line drawn over the plot.
 type Rule struct {
 	// Key is the unique rule identifier within the line plot.
 	Key string `json:"key" msgpack:"key"`
@@ -716,7 +716,7 @@ type LinePlot struct {
 	// Lines holds per-line styling and reduction configuration. Each entry styles one
 	// y-channel across every range the plot shows.
 	Lines []Line `json:"lines" msgpack:"lines"`
-	// Rules holds annotation rules drawn over the plot.
+	// Rules holds the rules drawn over the plot.
 	Rules []Rule `json:"rules" msgpack:"rules"`
 	// Group is the group the line plot sits in, if any.
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`

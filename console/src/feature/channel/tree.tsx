@@ -233,33 +233,32 @@ export const GROUP_MEMBER: Group.Member = {
 };
 
 /**
- * Lists the top level of the channel tree: the folders of the open project, the global
- * folders, and the channels in no folder.
+ * Lists the top level of the channels of a tier: its folders and its channels in no
+ * folder.
  */
-export const listTreeRoot = (
-  client: Synnax,
-  projectKey?: project.Key,
-): Tree.Source[] => [
-  ...(projectKey == null
-    ? []
-    : [
-        Tree.createSource(
-          client.groups,
-          { scope: "channel", parents: [project.resourceID(projectKey)] },
-          Tree.toResource("group"),
-        ),
-      ]),
-  Tree.createSource(
-    client.groups,
-    { scope: "channel", nested: false },
-    Tree.toResource("group"),
-  ),
-  Tree.createSource(
-    client.channels,
-    { where: { grouped: false, builtin: { eq: false } } },
-    toResource,
-  ),
-];
+export const createListTier =
+  (tier: Tree.Tier) =>
+  (client: Synnax): Tree.Source[] => [
+    Tree.createSource(
+      client.groups,
+      tier == null
+        ? { scope: "channel", nested: false }
+        : { scope: "channel", parents: [project.resourceID(tier)] },
+      Tree.toResource("group"),
+    ),
+    Tree.createSource(
+      client.channels,
+      {
+        where: {
+          grouped: false,
+          ...(tier == null
+            ? { global: true, builtin: { eq: false } }
+            : { projects: [tier] }),
+        },
+      },
+      toResource,
+    ),
+  ];
 
 const TreeItem = Tree.createItem({
   linkable: true,
