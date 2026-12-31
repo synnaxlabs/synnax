@@ -44,6 +44,7 @@ import {
   getInputBounds,
   getInputItem,
   isPlutoDisabled,
+  openSection,
   pickOption,
   setViewport,
 } from "@/testutil";
@@ -283,6 +284,18 @@ describe("OPCUA.Server.useConnectModal", () => {
     expect(server.connection.endpoint).toBe("opc.tcp://plc:4840");
   });
 
+  it("should say what the closed section of a server holds", async () => {
+    await openStored(async () => ({
+      ...STORED,
+      clientTimeout: TimeSpan.seconds(2).nanoseconds,
+      sessionTimeout: TimeSpan.minutes(30).nanoseconds,
+      secureChannelLifetime: TimeSpan.minutes(5).nanoseconds,
+    }));
+    screen.getByRole("button", {
+      name: "Timing 2s request, 30min session, 5min channel 3 changed",
+    });
+  });
+
   it("should start the cursor on the name", async () => {
     await renderModalOpener(OPCUA.Server.useConnectModal, [{}], { client });
     expect(await screen.findByLabelText("Name")).toHaveFocus();
@@ -458,6 +471,7 @@ describe("OPCUA.Server.useConnectModal", () => {
 
   it("should read a request timeout typed alone as seconds", async () => {
     const { scan, result } = await openOnRunningRack();
+    await openSection("Timing");
     const field = screen.getByDisplayValue("5s");
     fireEvent.focus(field);
     fireEvent.change(field, { target: { value: "10" } });
@@ -1093,6 +1107,7 @@ describe("OPCUA.Server.useConnectModal", () => {
 
   it("should wait twice the request timeout and a margin for the connection test", async () => {
     await openOnRunningRack();
+    await openSection("Timing");
     commitFieldInput(await screen.findByDisplayValue<HTMLInputElement>("5s"), "100ms");
     pressSubmit();
     const message = `timed out after ${TimeSpan.milliseconds(2200).toString()}`;

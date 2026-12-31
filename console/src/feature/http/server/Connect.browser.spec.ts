@@ -21,7 +21,7 @@ import {
   commitFieldInput,
   selectFromDropdown,
 } from "@/platform/task/testutil";
-import { findDialogTriggerByText, getInputItem } from "@/testutil";
+import { findDialogTriggerByText, getInputItem, openSection } from "@/testutil";
 
 const client = createTestClient();
 
@@ -56,6 +56,18 @@ describe("HTTP.Server.useConnectModal", () => {
     expect(screen.getByDisplayValue("api.example.com")).toBeTruthy();
     expect(screen.getByDisplayValue("8443")).toBeTruthy();
     expect(screen.getByDisplayValue("/v2")).toBeTruthy();
+  });
+
+  it("should say what the closed sections of a server hold", async () => {
+    const server = await createServer({
+      timeout: TimeSpan.milliseconds(100),
+      maxConcurrentRequests: 1,
+    });
+    await renderModalOpener(HTTP.Server.useConnectModal, [{ deviceKey: server.key }], {
+      client,
+    });
+    await screen.findByRole("button", { name: "Timing 100ms timeout 1 changed" });
+    screen.getByRole("button", { name: "Requests 1 at once 1 changed" });
   });
 
   it("should start the cursor on the name", async () => {
@@ -129,6 +141,7 @@ describe("HTTP.Server.useConnectModal", () => {
       { client },
     );
     await screen.findByDisplayValue(server.name);
+    await openSection("Timing");
     commitFieldInput(screen.getByLabelText<HTMLInputElement>("Timeout"), "30");
     pressSubmit();
     expect(await result()).toBe(server.key);

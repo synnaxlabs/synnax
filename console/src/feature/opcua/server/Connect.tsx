@@ -52,6 +52,19 @@ const REQUIRED = { variant: "error", message: "Certificate is required" } as con
 const USERNAME = deep.variant(path.connection.auth, "type", "username");
 const CERTIFICATE_LOGIN = deep.variant(path.connection.auth, "type", "certificate");
 
+const TIMING_PATHS = [
+  path.connection.clientTimeout,
+  path.connection.sessionTimeout,
+  path.connection.secureChannelLifetime,
+];
+
+const summarizeTiming: Form.OptionalSectionProps["summarize"] = (get) => {
+  const [request, session, channel] = TIMING_PATHS.map((path) =>
+    new TimeSpan(get(path).value).toString(),
+  );
+  return `${request} request, ${session} session, ${channel} channel`;
+};
+
 type FormParams = Flux.FormBeforeSaveParams<FormQuery, typeof formSchema>;
 
 // The certificate fields hold an empty key for none: a saved client or pinned
@@ -228,7 +241,12 @@ const Connect = ({
           rejection={shown?.rejection ?? null}
         />
       </Form.Section>
-      <Form.Section title="Timing">
+      <Form.OptionalSection
+        title="Timing"
+        paths={TIMING_PATHS}
+        summarize={summarizeTiming}
+        defaults={ZERO_FORM_VALUES}
+      >
         <TimeoutField
           path={path.connection.clientTimeout}
           label="Request timeout"
@@ -244,7 +262,7 @@ const Connect = ({
           label="Channel lifetime"
           lower={TimeSpan.SECOND}
         />
-      </Form.Section>
+      </Form.OptionalSection>
     </Device.ConnectForm>
   );
 };

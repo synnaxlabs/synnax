@@ -18,7 +18,7 @@ import { createTestSink } from "@/platform/analytics/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { createSecret } from "@/platform/secret/testutil";
 import { commitFieldInput } from "@/platform/task/testutil";
-import { getInputItem } from "@/testutil";
+import { getInputItem, openSection } from "@/testutil";
 
 const client = createTestClient();
 
@@ -60,8 +60,14 @@ describe("WebSocket.Server.useConnectModal", () => {
     expect(screen.getByDisplayValue("feed.example.com")).toBeTruthy();
     expect(screen.getByDisplayValue("8443")).toBeTruthy();
     expect(screen.getByDisplayValue("/stream")).toBeTruthy();
+    screen.getByRole("button", {
+      name: "Headers and query parameters 1 header, 1 query parameter 2 changed",
+    });
+    screen.getByRole("button", { name: "Messages up to 65536 bytes 1 changed" });
+    await openSection("Headers and query parameters");
     expect(screen.getByDisplayValue("temps")).toBeTruthy();
     expect(screen.getByDisplayValue("graphql-transport-ws")).toBeTruthy();
+    await openSection("Messages");
     expect(screen.getByDisplayValue("65536")).toBeTruthy();
   });
 
@@ -235,6 +241,7 @@ describe("WebSocket.Server.useConnectModal", () => {
       [{ deviceKey: server.key }],
       { client },
     );
+    await openSection("Headers and query parameters");
     fireEvent.change(await screen.findByDisplayValue("temps"), {
       target: { value: "pressures" },
     });
@@ -257,6 +264,7 @@ describe("WebSocket.Server.useConnectModal", () => {
       [{ deviceKey: server.key }],
       { client },
     );
+    await openSection("Messages");
     commitFieldInput(
       await screen.findByDisplayValue<HTMLInputElement>(String(16 * 1024 * 1024)),
       "512 KiB",
@@ -270,6 +278,7 @@ describe("WebSocket.Server.useConnectModal", () => {
 
   it("should clamp a maximum message size to its bounds", async () => {
     await renderModalOpener(WebSocket.Server.useConnectModal, [{}], { client });
+    await openSection("Messages");
     const input = await screen.findByDisplayValue<HTMLInputElement>(
       String(16 * 1024 * 1024),
     );

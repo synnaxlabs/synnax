@@ -263,6 +263,12 @@ export const getInputItem = (labelText: string): HTMLElement => {
   return item;
 };
 
+/** Opens the closed section of a form whose title is the text. */
+export const openSection = async (title: string): Promise<void> => {
+  const name = new RegExp(`^${title}`);
+  fireEvent.click(await screen.findByRole("button", { name, expanded: false }));
+};
+
 /** The bounds of the box that the user sees around a text input. */
 export const getInputBounds = (input: HTMLElement): DOMRect => {
   const box = input.closest(".lyra-input");

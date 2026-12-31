@@ -49,8 +49,8 @@ Synnax, an HTTP server is one base address with its authentication and health ch
 7. Under **Security**, set the [authentication](#authentication). Set **Encryption** to
    **None** if the server uses plain HTTP. Most devices on a local network do. For
    HTTPS, keep **TLS** and set the [trust](#tls).
-8. If the server is slow or limits its requests, change the settings in the **Timing**
-   and **Requests** sections. See [connection options](#connection-options).
+8. If the server is slow or limits its requests, open the **Timing** or **Requests**
+   section and change its settings. See [connection options](#connection-options).
 9. Click **Connect**.
 
 Before it saves, the Console has the Driver send the health check once. If the check
@@ -237,7 +237,7 @@ than the **Timeout** (1 s by default) can cause it.
    **None**.
 4. For a server with a certificate from a private authority, set **Trust** to
    **Certificate authority**. See [TLS](#tls).
-5. For a slow server, increase **Timeout** in the **Timing** section.
+5. For a slow server, open **Timing** and increase **Timeout**.
 6. [Redeploy](/reference/hardware/start-and-stop-tasks#apply-edits-to-a-running-task)
    each running task on the server.
 

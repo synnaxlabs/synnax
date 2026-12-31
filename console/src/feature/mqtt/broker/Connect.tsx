@@ -171,6 +171,24 @@ const KeepAliveInput = (props: Input.Control<number>): ReactElement => (
 
 const renderKeepAlive = Component.renderProp(KeepAliveInput);
 
+const CLIENT_ID_PATHS = [path.clientId];
+
+const summarizeClientID: Form.OptionalSectionProps["summarize"] = (get) =>
+  get(path.clientId, { optional: true })?.value ?? "auto";
+
+const TIMING_PATHS = [path.keepAlive];
+
+const summarizeTiming: Form.OptionalSectionProps["summarize"] = (get) =>
+  `${new TimeSpan(get(path.keepAlive).value).toString()} keep alive`;
+
+const SPARKPLUG_PATHS = [path.sparkplug.mode, path.sparkplug.groups];
+
+const summarizeSparkplug: Form.OptionalSectionProps["summarize"] = (get) => {
+  const { mode, groups } = get(path.sparkplug).value;
+  const role = mode.type === "primary" ? "primary host" : "passive";
+  return `${role}, ${groups.length === 0 ? "all groups" : groups.join(", ")}`;
+};
+
 const useConnectForm = Device.createUseConnectForm({
   useForm,
   integration: INTEGRATION_KEY,
@@ -197,7 +215,12 @@ const Connect = (props: Device.ConnectProps): ReactElement => {
       <Form.Section title="Security">
         <SecurityFields />
       </Form.Section>
-      <Form.Section title="Client ID">
+      <Form.OptionalSection
+        title="Client ID"
+        paths={CLIENT_ID_PATHS}
+        summarize={summarizeClientID}
+        defaults={ZERO_FORM_VALUES}
+      >
         <Form.Field<string | undefined>
           path={path.clientId}
           label="ID"
@@ -205,8 +228,13 @@ const Connect = (props: Device.ConnectProps): ReactElement => {
         >
           {renderClientID}
         </Form.Field>
-      </Form.Section>
-      <Form.Section title="Timing">
+      </Form.OptionalSection>
+      <Form.OptionalSection
+        title="Timing"
+        paths={TIMING_PATHS}
+        summarize={summarizeTiming}
+        defaults={ZERO_FORM_VALUES}
+      >
         <Form.Field<number>
           path={path.keepAlive}
           label="Keep alive"
@@ -214,10 +242,15 @@ const Connect = (props: Device.ConnectProps): ReactElement => {
         >
           {renderKeepAlive}
         </Form.Field>
-      </Form.Section>
-      <Form.Section title="Sparkplug B">
+      </Form.OptionalSection>
+      <Form.OptionalSection
+        title="Sparkplug B"
+        paths={SPARKPLUG_PATHS}
+        summarize={summarizeSparkplug}
+        defaults={ZERO_FORM_VALUES}
+      >
         <SparkplugFields />
-      </Form.Section>
+      </Form.OptionalSection>
     </Device.ConnectForm>
   );
 };

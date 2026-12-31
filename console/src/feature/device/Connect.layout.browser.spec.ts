@@ -27,14 +27,46 @@ const open = async (integration: string): Promise<HTMLElement> => {
   return getBySelector<HTMLElement>(screen.getByRole("dialog"), ".lyra-modal__body");
 };
 
+const openSections = (body: HTMLElement): void =>
+  body
+    .querySelectorAll(".lyra-form-section__header[aria-expanded='false']")
+    .forEach((header) => fireEvent.click(header));
+
 const overlap = (a: DOMRect, b: DOMRect): boolean =>
   a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 
 describe("the layout of the connect forms", () => {
+  it.each(FORMS)("should show all of %s with no scroll when it opens", async (key) => {
+    await setViewport(1280, 800);
+    const body = await open(key);
+    expect(body.scrollHeight).toBeLessThanOrEqual(body.clientHeight);
+  });
+
+  it.each([
+    ["http", ["Timing 1s timeout", "Requests 6 at once"]],
+    [
+      "modbus",
+      [
+        "Timing 1s timeout, 1 retry, no delay",
+        "Requests 125 registers, gaps up to 125, multiple writes",
+      ],
+    ],
+    [
+      "mqtt",
+      ["Client ID auto", "Timing 30s keep alive", "Sparkplug B passive, all groups"],
+    ],
+    ["opc", ["Timing 5s request, 20min session, 10min channel"]],
+    ["websocket", ["Headers and query parameters none", "Messages up to 16 MiB"]],
+  ])("should say what the closed sections of a new %s hold", async (key, sections) => {
+    await open(key);
+    sections.forEach((name) => screen.getByRole("button", { name }));
+  });
+
   describe.each([1280, 900, 480])("in a window %i px wide", (width) => {
     it.each(FORMS)("should fit every field of %s in the width", async (integration) => {
       await setViewport(width, 800);
       const body = await open(integration);
+      openSections(body);
       expect(body.scrollWidth).toBeLessThanOrEqual(body.clientWidth);
       const labels = [...body.querySelectorAll(".lyra-input-label")].map((l) => ({
         text: l.textContent,
@@ -78,6 +110,23 @@ describe("the layout of the connect forms", () => {
         ],
       );
       expect(required.map((input) => input.placeholder).join("")).toBe("");
+    },
+  );
+
+  it.each(["http", "modbus", "mqtt", "opc", "websocket"])(
+    "should move no field of %s sideways when its closed sections open",
+    async (integration) => {
+      // Tall enough for every section, because a scroll bar narrows the fields.
+      await setViewport(1280, 2000);
+      const body = await open(integration);
+      const inputs = [...body.querySelectorAll("input, .lyra-select-btns")];
+      const place = () => inputs.map((el) => el.getBoundingClientRect().left);
+      const before = place();
+      openSections(body);
+      expect(body.querySelectorAll("input").length).toBeGreaterThan(
+        inputs.filter((el) => el.matches("input")).length,
+      );
+      expect(place()).toEqual(before);
     },
   );
 

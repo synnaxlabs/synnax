@@ -10,6 +10,7 @@
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import type { Flux } from "@synnaxlabs/pluto";
+import { strings } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import {
@@ -40,6 +41,27 @@ const useConnectForm = Device.createUseConnectForm({
   initialValues: INITIAL_VALUES,
   beforeValidate,
 });
+
+const REQUEST_PATHS = [formPath.headers, formPath.query];
+
+const summarizeRequest: Form.OptionalSectionProps["summarize"] = (get) => {
+  const headers = get(formPath.headers).value.length;
+  const query = get(formPath.query).value.length;
+  const parts: string[] = [];
+  if (headers > 0) parts.push(strings.count(headers, "header"));
+  if (query > 0) parts.push(strings.count(query, "query parameter"));
+  return parts.length === 0 ? "none" : parts.join(", ");
+};
+
+const MESSAGE_PATHS = [formPath.maxMessageSize];
+
+const MEBIBYTE = 1024 * 1024;
+
+const summarizeMessages: Form.OptionalSectionProps["summarize"] = (get) => {
+  const size = get(formPath.maxMessageSize).value;
+  if (size % MEBIBYTE === 0) return `up to ${size / MEBIBYTE} MiB`;
+  return `up to ${strings.count(size, "byte")}`;
+};
 
 const AddressField = (): ReactElement => {
   const transport = Form.useFieldValue(formPath.transport.type);
@@ -88,7 +110,12 @@ const Connect = (props: Device.ConnectProps): ReactElement => {
       <Form.Section title="Security">
         <SecurityFields />
       </Form.Section>
-      <Form.Section title="Headers and query parameters">
+      <Form.OptionalSection
+        title="Headers and query parameters"
+        paths={REQUEST_PATHS}
+        summarize={summarizeRequest}
+        defaults={INITIAL_VALUES}
+      >
         <PlatformForm.KeyValueEditor
           path={formPath.headers}
           resourceName="header"
@@ -101,15 +128,20 @@ const Connect = (props: Device.ConnectProps): ReactElement => {
           label="Query parameters"
           keyField="parameter"
         />
-      </Form.Section>
-      <Form.Section title="Messages">
+      </Form.OptionalSection>
+      <Form.OptionalSection
+        title="Messages"
+        paths={MESSAGE_PATHS}
+        summarize={summarizeMessages}
+        defaults={INITIAL_VALUES}
+      >
         <Form.NumericField
           path={formPath.maxMessageSize}
           label="Max size"
           padHelpText={false}
           inputProps={MAX_MESSAGE_SIZE_INPUT_PROPS}
         />
-      </Form.Section>
+      </Form.OptionalSection>
     </Device.ConnectForm>
   );
 };
@@ -126,7 +158,7 @@ const TLS_PORT = 443;
 const PATH_INPUT_PROPS = { placeholder: "/" } as const;
 
 const MAX_MESSAGE_SIZE_INPUT_PROPS = {
-  bounds: { lower: 1, upper: 256 * 1024 * 1024 },
+  bounds: { lower: 1, upper: 256 * MEBIBYTE },
   integer: true,
   unit: "B",
   endContent: "bytes",

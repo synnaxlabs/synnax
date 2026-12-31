@@ -15,7 +15,7 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import type { Flux } from "@synnaxlabs/pluto";
-import { deep, Density } from "@synnaxlabs/x";
+import { deep, Density, strings } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Device } from "@/feature/modbus/device";
@@ -142,6 +142,37 @@ const ConnectionSections = (): ReactElement => {
   );
 };
 
+const TIMING_PATHS = [connectionPath.timeout, connectionPath.retries, policyPath.delay];
+
+const summarizeTiming: Form.OptionalSectionProps["summarize"] = (get) => {
+  const { timeout, retries } = get(connectionPath).value;
+  const delay = new TimeSpan(get(policyPath.delay).value);
+  return [
+    `${new TimeSpan(timeout).toString()} timeout`,
+    strings.count(retries, "retry", "retries"),
+    `${delay.isZero ? "no" : delay.toString()} delay`,
+  ].join(", ");
+};
+
+const REQUEST_PATHS = [
+  policyPath.maxReadRegisters,
+  policyPath.maxGap,
+  policyPath.writeFunction,
+  policyPath.maskWriteSupported,
+];
+
+const summarizeRequests: Form.OptionalSectionProps["summarize"] = (get) => {
+  const { maxReadRegisters, maxGap, writeFunction, maskWriteSupported } =
+    get(policyPath).value;
+  const parts = [
+    `${maxReadRegisters} registers`,
+    `gaps up to ${maxGap}`,
+    `${writeFunction} writes`,
+  ];
+  if (maskWriteSupported) parts.push("mask writes");
+  return parts.join(", ");
+};
+
 const Connect = (props: PlatformDevice.ConnectProps): ReactElement => {
   const result = useConnectForm({ ...props, beforeSave: testConnection });
   return (
@@ -160,7 +191,12 @@ const Connect = (props: PlatformDevice.ConnectProps): ReactElement => {
           <Diagnostics />
         </Form.Section>
       )}
-      <Form.Section title="Timing">
+      <Form.OptionalSection
+        title="Timing"
+        paths={TIMING_PATHS}
+        summarize={summarizeTiming}
+        defaults={INITIAL_VALUES}
+      >
         <Form.Pair>
           <SpanField
             path={connectionPath.timeout}
@@ -175,8 +211,13 @@ const Connect = (props: PlatformDevice.ConnectProps): ReactElement => {
           />
         </Form.Pair>
         <SpanField path={policyPath.delay} label="Request delay" check={checkDelay} />
-      </Form.Section>
-      <Form.Section title="Requests">
+      </Form.OptionalSection>
+      <Form.OptionalSection
+        title="Requests"
+        paths={REQUEST_PATHS}
+        summarize={summarizeRequests}
+        defaults={INITIAL_VALUES}
+      >
         <Form.Pair>
           <Form.NumericField
             path={policyPath.maxReadRegisters}
@@ -203,7 +244,7 @@ const Connect = (props: PlatformDevice.ConnectProps): ReactElement => {
           label="Mask write (FC22)"
           padHelpText={false}
         />
-      </Form.Section>
+      </Form.OptionalSection>
     </PlatformDevice.ConnectForm>
   );
 };
