@@ -16,12 +16,11 @@ import { assert, describe, expect, it, vi } from "vitest";
 import Reliability from "@/pages/reliability.astro";
 import { createContainer } from "@/testutil/container";
 import { createReleases } from "@/testutil/releases";
-import type * as reliability from "@/util/reliability";
 import { ROOT } from "@/util/version";
 
 // The data of a release can hold no such run, so each list gets one.
-vi.mock("@/util/reliability", async (importOriginal) => {
-  const data = await importOriginal<typeof reliability>();
+vi.mock(import("@/util/reliability"), async (importOriginal) => {
+  const data = await importOriginal();
   const [run] = data.runs;
   return {
     ...data,
