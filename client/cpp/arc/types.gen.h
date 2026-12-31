@@ -92,6 +92,9 @@ struct Calculation {
     ::synnax::channel::Key primary = 0;
     /// @brief program is the compiled module that computes the channel.
     ::arc::program::Program program;
+    /// @brief program_units is the unit that program reads and writes each of its
+    /// channels in, as program_units of an automation.
+    std::vector<::synnax::channel::UnitUse> program_units;
     /// @brief cumulative is true when a value of the channel depends on every sample
     /// since the calculation started, so a read of stored samples cannot give a live
     /// value.
@@ -280,6 +283,10 @@ struct Base {
     /// source that succeeded found them. A graph holds only the channels its functions
     /// write, since each node config holds its own.
     std::vector<::synnax::channel::Key> writes = {};
+    /// @brief units are the units that the numbers of the Arc are in, at most one for
+    /// each channel. 65535 is no unit: the numbers are from before the channel had one.
+    /// A channel of reads or writes with none here has the unit of its new samples.
+    std::vector<::synnax::channel::UnitUse> units = {};
 
     static Base parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -358,6 +365,11 @@ struct AutomationArc : public Base {
     /// @brief program is the compiled module output including IR and WebAssembly
     /// bytecode.
     std::optional<::arc::program::Program> program;
+    /// @brief program_units is the unit that program reads and writes each of its
+    /// channels in, and is empty without program. A stream or a writer of the program
+    /// names these units, so a later unit of a channel does not change the numbers of a
+    /// running program.
+    std::vector<::synnax::channel::UnitUse> program_units;
     /// @brief changes is what changed in the automation since its task was deployed.
     std::vector<Change> changes;
 

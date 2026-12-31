@@ -545,6 +545,65 @@ class TestArcTask:
         with pytest.raises(sy.NotFoundError):
             client.tasks.retrieve(key=task.key)
 
+    def test_update_task_uses_units(self, client: sy.Synnax) -> None:
+        """Should make an automation from before a unit read its channel in the unit."""
+        pressure = client.channels.create(
+            name=f"p_{uuid4().hex}", data_type=sy.DataType.FLOAT32, virtual=True
+        )
+        high = client.channels.create(
+            name=f"high_{uuid4().hex}", data_type=sy.DataType.BOOLEAN, virtual=True
+        )
+        arc = client.arcs.create(
+            name=f"test-arc-units-{uuid4()}",
+            mode="text",
+            text=sy.Text(raw=f"{pressure.name} > 50psi -> {high.name}"),
+        )
+        rack = client.racks.create(name=f"test-arc-units-{uuid4()}")
+        client.arcs.update_task(arc.key, rack=rack.key)
+        client.channels.dispatch(
+            pressure.key,
+            [sy.channel.label_unit(sy.channel.LabelUnitPayload(key=0, unit="bar"))],
+        )
+        assert len(client.arcs.retrieve(key=arc.key).units) == 1
+        changes = client.arcs.retrieve_unit_changes(arc=arc.key)
+        assert changes.hidden == 0
+        assert [(e.name, e.changes) for e in changes.effects] == [
+            (
+                arc.name,
+                [sy.channel.UnitChange(line=1, message="50psi is 3.44738 bar")],
+            )
+        ]
+        client.arcs.update_task(arc.key, use_units=True)
+        assert client.arcs.retrieve(key=arc.key).units == []
+
+    def test_retrieve_unit_changes_of_label(self, client: sy.Synnax) -> None:
+        """Should name the automation whose numbers a corrected label changes."""
+        pressure = client.channels.create(
+            name=f"p_{uuid4().hex}",
+            data_type=sy.DataType.FLOAT32,
+            virtual=True,
+            unit="psi",
+        )
+        high = client.channels.create(
+            name=f"high_{uuid4().hex}", data_type=sy.DataType.BOOLEAN, virtual=True
+        )
+        arc = client.arcs.create(
+            name=f"test-arc-label-{uuid4()}",
+            mode="text",
+            text=sy.Text(raw=f"{pressure.name} > 60psi -> {high.name}"),
+        )
+        labels = [sy.channel.LabelUnitPayload(key=0, unit="bar")]
+        while not client.arcs.retrieve(key=arc.key).reads:
+            sy.sleep(0.05)
+        changes = client.arcs.retrieve_unit_changes(channel=pressure.key, labels=labels)
+        assert [e.record.key for e in changes.effects] == [str(arc.key)]
+        assert changes.effects[0].changes[0].message == "60psi is 4.13685 bar"
+
+    def test_retrieve_unit_changes_of_missing_arc(self, client: sy.Synnax) -> None:
+        """Should raise when the Arc does not exist."""
+        with pytest.raises(sy.NotFoundError):
+            client.arcs.retrieve_unit_changes(arc=uuid4())
+
     def test_update_task_sets_auto_start(self, client: sy.Synnax) -> None:
         """Should turn on auto start and keep the performance level."""
         arc = client.arcs.create(name=f"test-arc-auto-start-{uuid4()}", mode="text")

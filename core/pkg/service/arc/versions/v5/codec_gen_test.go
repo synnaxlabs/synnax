@@ -19,7 +19,7 @@ import (
 	. "github.com/onsi/gomega"
 	text "github.com/synnaxlabs/arc/text/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions/v5"
-	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	crdt "github.com/synnaxlabs/x/crdt/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
@@ -36,7 +36,8 @@ var (
 		Handle:  "test_7",
 		Reads:   []channel.Key{channel.Key(9)},
 		Writes:  []channel.Key{channel.Key(10)},
-		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"))),
+		Units:   []channel.UnitUse{{Channel: channel.Key(12), Unit: channel.UnitKey(13)}},
+		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
 	}
 )
 
@@ -84,6 +85,7 @@ var _ = Describe("Codec", func() {
 				Handle:  "",
 				Reads:   []channel.Key{},
 				Writes:  []channel.Key{},
+				Units:   []channel.UnitUse{},
 				Project: nil,
 			}),
 			Entry("empty collections", v5.Base{
@@ -98,7 +100,8 @@ var _ = Describe("Codec", func() {
 				Handle:  "test_9",
 				Reads:   []channel.Key{},
 				Writes:  []channel.Key{},
-				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
+				Units:   []channel.UnitUse{},
+				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
 			}),
 		)
 	})
@@ -199,6 +202,7 @@ func FuzzDecodeBase(f *testing.F) {
 			Handle:  "",
 			Reads:   []channel.Key{},
 			Writes:  []channel.Key{},
+			Units:   []channel.UnitUse{},
 			Project: nil,
 		}
 		w := orc.NewWriter(0)
@@ -220,7 +224,8 @@ func FuzzDecodeBase(f *testing.F) {
 			Handle:  "test_9",
 			Reads:   []channel.Key{},
 			Writes:  []channel.Key{},
-			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
+			Units:   []channel.UnitUse{},
+			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

@@ -100,7 +100,7 @@ func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 	return migrate.New(
 		"v63_http_typed_servers",
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
-			devices, err := legacyServers(ctx, tx, legacy)
+			devices, err := legacy.RetrieveMake(ctx, tx, "http")
 			if err != nil {
 				return err
 			}

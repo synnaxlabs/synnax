@@ -20,7 +20,7 @@ import (
 
 	"github.com/synnaxlabs/arc/program"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v4"
-	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	"github.com/synnaxlabs/x/errors"
@@ -85,6 +85,10 @@ type Base struct {
 	// that succeeded found them. A graph holds only the channels its functions write,
 	// since each node config holds its own.
 	Writes []channel.Key `json:"writes" msgpack:"writes"`
+	// Units are the units that the numbers of the Arc are in, at most one for each
+	// channel. 65535 is no unit: the numbers are from before the channel had one. A
+	// channel of reads or writes with none here has the unit of its new samples.
+	Units []channel.UnitUse `json:"units" msgpack:"units"`
 	// Project is the project that holds the Arc. Absent when the Arc is global.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 }
@@ -157,6 +161,11 @@ type AutomationArc struct {
 	Base
 	// Program is the compiled module output including IR and WebAssembly bytecode.
 	Program *program.Program `json:"program,omitzero" msgpack:"program,omitempty"`
+	// ProgramUnits is the unit that program reads and writes each of its channels in,
+	// and is empty without program. A stream or a writer of the program names these
+	// units, so a later unit of a channel does not change the numbers of a running
+	// program.
+	ProgramUnits []channel.UnitUse `json:"program_units" msgpack:"program_units"`
 	// Changes is what changed in the automation since its task was deployed.
 	Changes []Change `json:"changes" msgpack:"changes"`
 }

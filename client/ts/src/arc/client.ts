@@ -54,6 +54,7 @@ import {
   shortcutZ,
 } from "@/arc/where.gen";
 import type { batch } from "@/batch";
+import { channel } from "@/channel";
 import { ValidationError } from "@/errors";
 import { query } from "@/query";
 import { rack } from "@/rack";
@@ -118,8 +119,40 @@ const updateTaskReqZ = z.object({
   unbind: z.boolean().optional(),
   performance: arcTask.performanceZ.optional(),
   autoStart: z.boolean().optional(),
+  useUnits: z.boolean().optional(),
 });
 const updateTaskResZ = z.object({ task: task.payloadZ().nullish() });
+
+const unitChangesReqZ = z.union([
+  z.strictObject({ arc: keyZ }),
+  z.strictObject({
+    channel: channel.keyZ,
+    labels: channel.labelUnitPayloadZ.array(),
+  }),
+]);
+
+/** An Arc that ignores the units of its channels, or a channel with new labels. */
+export type UnitChangesParams = z.input<typeof unitChangesReqZ>;
+
+const unitChangesZ = z.object({
+  effects: channel.unitEffectZ.array(),
+  hidden: z.number(),
+});
+
+/**
+ * @returns whether the Arc ignores the unit of a channel, because the channel got it
+ * after the Arc first used the channel, and the unit would change what the Arc does.
+ */
+export const ignoresUnits = ({ units }: Pick<Arc, "units">): boolean =>
+  units.some(({ unit }) => unit === channel.IGNORED_UNIT);
+
+/** The records whose programs take other numbers when a unit changes. */
+export interface UnitChanges {
+  /** The records that change. */
+  effects: channel.UnitEffect[];
+  /** The number of records that change and that the user cannot retrieve. */
+  hidden: number;
+}
 
 /** The fields of an Arc's task to change. A field left out stays as it is. */
 export interface UpdateTaskParams {
@@ -134,6 +167,11 @@ export interface UpdateTaskParams {
   performance?: arcTask.Performance;
   /** Sets whether the task starts when its Driver starts. */
   autoStart?: boolean;
+  /**
+   * Makes the Arc read each channel in the unit of the channel, also one that got its
+   * unit after the Arc first used it.
+   */
+  useUnits?: boolean;
 }
 
 export interface ClientConfig {
@@ -291,8 +329,8 @@ export class Client extends query.Retriever<
   /**
    * Changes the Arc's task. Returns the task, or null after an unbind.
    * @throws {ValidationError} when unbinding while the task is running, when
-   * unbinding and setting another field, or when setting a task setting of an Arc
-   * with no rack.
+   * unbinding and setting another field, when setting a task setting of an Arc with
+   * no rack, or when the Arc does not compile with the units that it must use.
    */
   async updateTask(key: Key, params: UpdateTaskParams): Promise<task.Task | null> {
     // Drops an unbound task from the cache so it is not served until the delete
@@ -497,6 +535,20 @@ export class Client extends query.Retriever<
     util.checkForMultipleOrNoResults("Arc", { where }, arcs, true);
     const a = arcs[0];
     return a.type === "automation" ? a.changes : [];
+  }
+
+  /**
+   * The records whose programs take other numbers, or do not compile, once an Arc
+   * reads its channels in their units, or once a channel has the labels. Changes
+   * nothing.
+   */
+  async retrieveUnitChanges(params: UnitChangesParams): Promise<UnitChanges> {
+    return await this.cfg.unary.send(
+      "/arc/unit-changes",
+      params,
+      unitChangesReqZ,
+      unitChangesZ,
+    );
   }
 
   private async execRetrieve(
