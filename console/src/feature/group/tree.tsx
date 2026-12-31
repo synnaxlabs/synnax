@@ -22,32 +22,11 @@ import { Link } from "@/platform/link";
 import { Retention } from "@/platform/retention";
 import { Tree } from "@/platform/tree";
 
-const useRenameInPlace = Tree.createUseRename({
+const useRename = Tree.createUseRename({
   useUpdate: Group.useRename,
   resourceID: group.resourceID,
   convertKey: String,
 });
-
-// A channel group's name is part of each channel path in it, so its rename and its
-// moves plan through the Core first, which edits the text that names those paths.
-const useRenameUnder = () => {
-  const renameInPlace = useRenameInPlace();
-  const renameThroughPlan = Impact.useRename();
-  return (resource: Tree.Resource, root: resource.ID) => {
-    if (root.type !== "channel") {
-      renameInPlace(resource);
-      return;
-    }
-    const { key } = resource.id;
-    renameThroughPlan({ resource, changeOf: (name) => impact.renameGroup(key, name) });
-  };
-};
-
-const useRename = () => {
-  const root = Tree.useRoot();
-  const rename = useRenameUnder();
-  return (resource: Tree.Resource) => rename(resource, root);
-};
 
 const useDrop = (): Tree.Drop => {
   const root = Tree.useRoot();
@@ -161,7 +140,7 @@ export const createTreeItems = (
     const keys = ids.map(({ key }) => key);
     const resources = Tree.useResources(state, ids);
     const first = resources[0];
-    const rename = useRenameUnder();
+    const rename = useRename();
     const isSingle = ids.length === 1;
     // A closed group has unknown children, so it shows "Delete folder only".
     const isDelete = ids.every(
@@ -184,10 +163,17 @@ export const createTreeItems = (
         {isSingle && hasUpdatePermission && (
           <>
             <ContextMenu.RenameItem
-              onClick={() => rename(first, rootID)}
+              onClick={() => rename(first)}
               shortcut={ContextMenu.RENAME_COMMAND}
             />
-            <Handle.ChangeMenuItem id={firstID} />
+            <Handle.ChangeMenuItem
+              id={firstID}
+              changeOf={
+                rootID.type === "channel"
+                  ? (handle) => impact.editGroup(firstID.key, handle)
+                  : undefined
+              }
+            />
           </>
         )}
         <Menu.Divider />

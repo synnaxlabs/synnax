@@ -37,6 +37,7 @@ import { Errors } from "@/platform/errors";
 import type { Group } from "@/platform/group";
 import { Link } from "@/platform/link";
 import { Modals } from "@/platform/modals";
+import { Channel } from "@/platform/channel";
 import { Tree } from "@/platform/tree";
 import { Session } from "@/session";
 import { createCore, createCoreState } from "@/session/core/testutil";
@@ -172,9 +173,7 @@ const listMembers = (client: Synnax, key: group.Key): Tree.Source[] => [
     { parents: [group.resourceID(key)] },
     Tree.toResource("group"),
   ),
-  Tree.createSource(client.channels, { where: { groups: [key] } }, (ch) =>
-    Tree.toResource("channel")(ch.payload),
-  ),
+  Channel.createTreeSource(client, { where: { groups: [key] } }),
 ];
 
 /** The items of a tree and the lister of its root. */

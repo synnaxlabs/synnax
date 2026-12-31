@@ -13,7 +13,6 @@ import {
   channel,
   DataType,
   group,
-  impact,
   project,
   type resource,
   status,
@@ -30,16 +29,14 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Arc, Channel, Code, Synnax } from "@synnaxlabs/pluto";
+import { Arc, Channel, Code } from "@synnaxlabs/pluto";
 import { primitive } from "@synnaxlabs/x";
 import { useEffect, useRef, useState } from "react";
 
 import { Analytics } from "@/platform/analytics";
-import { DescriptionField } from "@/platform/channel/DescriptionField";
 import { FolderSelect } from "@/platform/channel/FolderSelect";
 import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
-import { Impact } from "@/platform/impact";
 import { Modals } from "@/platform/modals";
 import { Session } from "@/session";
 
@@ -82,7 +79,7 @@ const ExpressionEditor = ({
 }: ExpressionEditorProps) => {
   const editor = useRef<Code.EditorHandle>(null);
   // The editor reads its value only on mount, so it takes each value the form sets,
-  // such as the stored expression after a rename of a channel that it reads.
+  // such as the stored expression after a new handle of a channel that it reads.
   useEffect(() => {
     editor.current?.setValue(value);
   }, [value]);
@@ -92,7 +89,7 @@ const ExpressionEditor = ({
         ref={editor}
         initialValue={value}
         language={Arc.NAME}
-        // The Core edits the stored expression on a channel rename, and the form brings
+        // The Core edits the stored expression on a new handle, and the form brings
         // that text here, so the language server must not edit it too.
         stored={stored}
         onValueChange={onChange}
@@ -125,25 +122,19 @@ const Calculated = ({
   const isEdit = primitive.isNonZero(channelKey);
   const { capture } = Analytics.use();
   const nameRef = useRef<HTMLInputElement>(null);
-  const client = Synnax.use();
-  const planRename = Impact.useDialog();
-  const handleError = Status.useErrorHandler();
   const open = Session.Project.useSelectOptionalSelected();
   const initialValues = { ...Channel.ZERO_CALCULATED_FORM_VALUES, project: open };
   const {
     form,
     variant,
     save,
-    saveAsync,
     status: stat,
   } = Channel.useCalculatedForm({
     query: primitive.isZero(channelKey) ? null : { key: channelKey },
     initialValues: { ...initialValues, group: initialFolder },
     afterSave: ({ reset, get }) => {
-      // handleSave closes the editor of an edit, which can wait for a rename to apply.
-      if (isEdit) return;
-      capture("channel_created", { calculated: true });
-      if (!createMore) {
+      if (!isEdit) capture("channel_created", { calculated: true });
+      if (isEdit || !createMore) {
         close();
         return;
       }
@@ -161,28 +152,6 @@ const Calculated = ({
   const name = Form.useFieldValue(path.name, { ctx: form });
   const folder = Form.useFieldValue(path.group, { optional: true, ctx: form });
   const resource = editorResource(channelKey, folder, open);
-  // A rename edits the text that names the channel, so it plans first. On Rename, the
-  // other edits save before the rename, so an edit that the Core refuses renames
-  // nothing.
-  const handleSave = () => {
-    if (channelKey == null || !isEdit || client == null) {
-      save();
-      return;
-    }
-    handleError(async () => {
-      const { name: current } = await client.channels.retrieve(channelKey);
-      if (name !== current && (await form.validateAsync())) {
-        const applied = await planRename({
-          change: impact.renameChannel(channelKey, name),
-          names: [current],
-          beforeApply: saveAsync,
-        });
-        if (applied != null) close();
-        return;
-      }
-      if (await saveAsync()) close();
-    }, "Failed to save calculated channel");
-  };
   return (
     <Modal.Frame className={CSS.B("channel", "edit", "calculated")}>
       <Modal.Header icon={<Icon.Channel />}>
@@ -264,7 +233,6 @@ const Calculated = ({
               </>
             )}
           </Flex.Box>
-          <DescriptionField />
         </Form.Form>
       </Modal.Body>
       <Modal.Footer>
@@ -284,7 +252,7 @@ const Calculated = ({
               command={Shortcut.SUBMIT_COMMAND}
               shortcut
               variant="filled"
-              onClick={handleSave}
+              onClick={() => save()}
             >
               {isEdit ? "Save" : "Create"}
             </Button.Button>

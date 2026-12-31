@@ -69,7 +69,7 @@ export const createFailedCalculation = async (
   const source = await createVirtualChannel(client);
   const calc = await client.calculations.create({
     name: uniqueName("calc"),
-    expression: `return ${source.name} * 2`,
+    expression: `return ${source.handle} * 2`,
   });
   await client.channels.delete(source.key);
   const description = await waitFor(async () => {
@@ -194,7 +194,7 @@ export const findDeleteItem = async (
   await renderTreeContextMenu(menu, {
     client,
     resources: channels.map((ch) =>
-      createResource(channel.resourceID(ch.key), ch.name),
+      createResource(channel.resourceID(ch.key), channel.displayName(ch)),
     ),
     extra,
   });
@@ -258,9 +258,5 @@ export const expectGone = async (retrieve: () => Promise<unknown>): Promise<void
 /** Returns tree items that host channels under the host root, outside any group. */
 export const hostChannels = (...channels: { key: channel.Key }[]) =>
   createHostItems((c) => [
-    Tree.createSource(
-      c.channels,
-      query.keysRequest(channels.map((ch) => ch.key)),
-      (ch) => Tree.toResource("channel")(ch.payload),
-    ),
+    Channel.createTreeSource(c, query.keysRequest(channels.map((ch) => ch.key))),
   ]);

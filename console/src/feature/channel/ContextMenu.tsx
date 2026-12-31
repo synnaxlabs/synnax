@@ -18,6 +18,7 @@ import { PlotItems } from "@/feature/channel/PlotItems";
 import { Channel } from "@/platform/channel";
 import { ContextMenu as Base } from "@/platform/context-menu";
 import { Framer } from "@/platform/framer";
+import { Handle } from "@/platform/handle";
 import { Impact } from "@/platform/impact";
 import { Panel } from "@/platform/panel";
 import { Retention } from "@/platform/retention";
@@ -115,6 +116,12 @@ export const ContextMenu = ({
           {single != null && onRename != null && !single.builtin && (
             <Base.RenameItem onClick={() => onRename(single)} shortcut={rename} />
           )}
+          {single != null && !single.builtin && (
+            <Handle.ChangeMenuItem
+              id={channel.resourceID(single.key)}
+              changeOf={(handle) => impact.editChannel(single.key, handle)}
+            />
+          )}
           {movable.length > 0 && <Channel.MoveToFolder channels={movable} />}
           <Impact.MoveToTierItem ids={ids} />
           {editMenuItems}
@@ -125,14 +132,18 @@ export const ContextMenu = ({
       {downloadable.length > 0 && (
         <Framer.DownloadDataMenuItem
           channels={downloadable.map(({ key }) => key)}
-          name={single?.name ?? `${downloadable.length} channels`}
+          name={
+            single == null
+              ? `${downloadable.length} channels`
+              : channel.displayName(single)
+          }
           icon={<Icon.Channel />}
         />
       )}
       {single != null && stored.length > 0 && (
         <Retention.RuleMenuItem
           id={channel.resourceID(single.key)}
-          name={single.name}
+          name={channel.displayName(single)}
         />
       )}
       {stored.length > 0 && (
@@ -145,7 +156,7 @@ export const ContextMenu = ({
           onClick={() =>
             void openDelete({
               change: impact.deleteChannels(keys),
-              names: channels.map((ch) => ch.name),
+              names: channels.map(channel.displayName),
             })
           }
         />

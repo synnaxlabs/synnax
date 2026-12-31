@@ -7,39 +7,67 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { resource } from "@synnaxlabs/client";
+import type { impact, resource } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Resource, Synnax } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
+import { Impact } from "@/platform/impact";
 import { Modals } from "@/platform/modals";
 
-const ARC_TYPES: resource.ID["type"][] = ["arc", "arc_directory"];
+const ARC_TYPES: resource.ID["type"][] = ["arc", "arc_folder"];
 
 export interface ChangeMenuItemProps {
   id: resource.ID;
+  /**
+   * Returns the change that gives the record a handle. With it, the change dialog shows
+   * the records that change with the handle before it applies.
+   */
+  changeOf?: (handle: string) => impact.Change;
 }
 
 /**
  * Changes the handle of a record. Render it under the Rename item, under the same
  * condition.
  */
-export const ChangeMenuItem = ({ id }: ChangeMenuItemProps): ReactElement => {
+export const ChangeMenuItem = ({
+  id,
+  changeOf,
+}: ChangeMenuItemProps): ReactElement => {
   const client = Synnax.use();
   const handleError = Status.useErrorHandler();
   const prompt = Modals.useRename();
+  const plan = Impact.useDialog();
   const handleClick = () =>
     handleError(async () => {
       if (client == null) return;
+      const current = await Resource.retrieveHandle(client, id);
+      const save = async (handle: string): Promise<boolean> => {
+        if (changeOf == null) {
+          await Resource.changeHandle(client, id, handle);
+          return true;
+        }
+        let refusal: Error | undefined;
+        const applied = await plan({
+          change: changeOf(handle),
+          names: [current],
+          onRefused: (error) => {
+            refusal = Resource.handleRefusal(error);
+            return true;
+          },
+        });
+        if (refusal != null) throw refusal;
+        return applied != null;
+      };
       await prompt({
-        initialValue: await Resource.retrieveHandle(client, id),
+        initialValue: current,
         label: "Handle",
         title: "Handle",
         icon: <Icon.Handle />,
         description: `Files and ${ARC_TYPES.includes(id.type) ? "Arc imports" : "scripts"} name it by this handle. The old one stops working.`,
-        save: async (handle) => await Resource.changeHandle(client, id, handle),
+        save,
       });
     }, "Failed to change handle");
   return (

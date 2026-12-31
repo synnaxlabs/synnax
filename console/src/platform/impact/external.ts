@@ -10,4 +10,3 @@
 export * from "@/platform/impact/Dialog";
 export * from "@/platform/impact/MoveToTierItem";
 export * from "@/platform/impact/useMove";
-export * from "@/platform/impact/useRename";

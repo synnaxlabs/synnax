@@ -45,12 +45,15 @@ export const useMoveToFolder = (): ((
   return (channels, folder) => {
     const moved = channels.filter((ch) => (ch.group ?? undefined) !== folder);
     if (moved.length === 0) return;
-    const what = moved.length === 1 ? moved[0].name : `${moved.length} channels`;
+    const what = moved.length === 1 ? channel.displayName(moved[0]) : `${moved.length} channels`;
     handleError(async () => {
       if (client == null) throw new DisconnectedError();
       const chain = folder == null ? [] : await retrieveChain(client, folder);
       await move({
-        items: moved.map((ch) => ({ id: channel.resourceID(ch.key), name: ch.name })),
+        items: moved.map((ch) => ({
+          id: channel.resourceID(ch.key),
+          name: channel.displayName(ch),
+        })),
         into: chain.map((g) => ({ id: group.resourceID(g.key), name: g.name })),
       });
     }, `Failed to move ${what}`);

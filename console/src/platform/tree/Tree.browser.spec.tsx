@@ -594,11 +594,7 @@ describe("Tree.Tree", () => {
         { parents: [group.resourceID(groupKey)] },
         Tree.toResource("group"),
       ),
-      Tree.createSource(
-        c.channels,
-        { where: { groups: [groupKey] } },
-        Tree.toResource("channel"),
-      ),
+      Channel.createTreeSource(c, { where: { groups: [groupKey] } }),
     ];
 
     beforeAll(async () => {

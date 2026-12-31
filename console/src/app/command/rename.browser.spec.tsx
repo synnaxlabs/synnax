@@ -159,9 +159,7 @@ describe("Mod+E", () => {
     const [ch] = await client.channels.retrieve({ builtin: true, limit: 1 });
     assertDefined(ch);
     const host = createHostItems((c) => [
-      Tree.createSource(c.channels, query.keysRequest([ch.key]), (r) =>
-        Tree.toResource("channel")(r.payload),
-      ),
+      Channel.createTreeSource(c, query.keysRequest([ch.key])),
     ]);
     let statuses: Status.NotificationSpec[] = [];
     const { store } = await renderLiveTree({

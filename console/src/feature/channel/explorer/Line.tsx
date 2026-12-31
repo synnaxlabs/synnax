@@ -9,7 +9,7 @@
 
 import "@/feature/channel/explorer/Line.css";
 
-import { channel, impact, status, type view } from "@synnaxlabs/client";
+import { channel, status, type view } from "@synnaxlabs/client";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
@@ -27,7 +27,6 @@ import {
 } from "@/feature/channel/explorer/groups";
 import { Channel } from "@/platform/channel";
 import { CSS } from "@/platform/css";
-import { Impact } from "@/platform/impact";
 import { Panel } from "@/platform/panel";
 import { View } from "@/platform/view";
 
@@ -73,18 +72,11 @@ const Fault = ({ channel: { payload } }: KindProps): ReactElement | null => {
   );
 };
 
-const useRename = ({ key: itemKey, channel: ch }: LineEntry) => {
-  const { key, name, builtin } = ch;
+const useRename = ({ key, builtin }: channel.Channel) => {
   const canRename = Access.useUpdateGranted(channel.resourceID(key));
-  const plan = Impact.useDialog();
-  const handleError = Status.useErrorHandler();
+  const { updateAsync } = PChannel.useRename();
   if (!canRename || builtin) return undefined;
-  return (next: string) =>
-    handleError(async () => {
-      const change = impact.renameChannel(key, next);
-      const applied = await plan({ change, names: [name] });
-      if (applied == null) Text.revert(List.itemNameID(itemKey), next);
-    }, `Failed to rename ${name}`);
+  return async (name: string) => await updateAsync({ key, name });
 };
 
 /** Drags the line, and every other selected channel when the line is selected. */
@@ -117,7 +109,7 @@ const Content = ({ line, grouping, item }: ContentProps): ReactElement => {
   const { key, channel: ch, folder, places } = line;
   const { term } = View.useSearch();
   const highlight = term === "" ? undefined : term;
-  const rename = useRename(line);
+  const rename = useRename(ch);
   const drag = useDrag(ch);
   const openTab = Panel.useOpenTab();
   const canOpenTab = Panel.useCanOpenTab() === true;
@@ -129,7 +121,7 @@ const Content = ({ line, grouping, item }: ContentProps): ReactElement => {
       {...item}
       {...drag}
       role="listitem"
-      aria-label={ch.name}
+      aria-label={channel.displayName(ch)}
       checkable
       onActivate={canOpenTab ? open : undefined}
       className={CSS.BE(B, "line")}
@@ -138,7 +130,7 @@ const Content = ({ line, grouping, item }: ContentProps): ReactElement => {
       <span className={CSS.BE(B, "title")}>
         <Text.MaybeEditable
           id={List.itemNameID(key)}
-          value={ch.name}
+          value={channel.displayName(ch)}
           onChange={rename}
           allowDoubleClick={false}
           overflow="fade"

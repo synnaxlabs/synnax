@@ -26,7 +26,6 @@ import { useSettled } from "@/feature/channel/useSettled";
 import { Channel } from "@/platform/channel";
 import { Code } from "@/platform/code";
 import { CSS } from "@/platform/css";
-import { Impact } from "@/platform/impact";
 import { Palette } from "@/platform/palette";
 import { Panel } from "@/platform/panel";
 import { Search } from "@/platform/search";
@@ -54,12 +53,7 @@ const useActions = (item: resource.Resource): Palette.Action[] => {
   const focused = Panel.useFocusedResource();
   const open = Open.use();
   const editCalculation = Channel.useCalculatedModal();
-  const plan = Impact.useDialog();
-  const planRename: Search.Rename<channel.Key> = {
-    update: ({ key, name }) =>
-      void plan({ change: impact.renameChannel(key, name), names: [item.name] }),
-  };
-  const rename = Search.useRenameAction(item, planRename, "Channel", Number);
+  const rename = Search.useRenameAction(item, PChannel.useRename(), "Channel", Number);
   const canUpdate = Access.useUpdateGranted(item.id);
   const focusedEditable = Access.useUpdateGranted(focused ?? item.id);
   const selected = Session.Project.useSelectOptionalSelected();
@@ -103,7 +97,6 @@ const Content = ({ item, ...rest }: Search.ContentProps): ReactElement => {
       name={item.name}
       icon={ICON}
       folder={ch == null ? null : <PChannel.Folder channel={ch} />}
-      description={ch?.description}
     >
       {kind != null && (
         <Text.Text level="small" color={9}>
@@ -144,9 +137,6 @@ const Facts = ({ channel: ch }: FactsProps): ReactElement => {
   const settled = useSettled();
   return (
     <div className={CSS.BE("channel-pane", "facts")}>
-      {ch.description !== "" && (
-        <Search.Description>{ch.description}</Search.Description>
-      )}
       {calculation != null && (
         <Code.Preview code={calculation.expression} language={Arc.NAME} />
       )}

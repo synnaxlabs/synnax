@@ -7,14 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, impact } from "@synnaxlabs/client";
+import { channel } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Channel as PChannel, Project } from "@synnaxlabs/pluto";
 import { type ReactElement, useState } from "react";
@@ -24,8 +23,6 @@ import { Open } from "@/feature/channel/open";
 import { Channel } from "@/platform/channel";
 import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
-import { Errors } from "@/platform/errors";
-import { Impact } from "@/platform/impact";
 import { RecordPage } from "@/platform/record-page";
 
 export interface PartProps {
@@ -33,36 +30,19 @@ export interface PartProps {
   canEdit: boolean;
 }
 
+const nameZ = channel.payloadZ.shape.name;
+
 const Name = ({ ch, canEdit }: PartProps): ReactElement => {
-  const plan = Impact.useDialog();
-  const handleError = Status.useErrorHandler();
+  const shown = channel.displayName(ch);
   // The refused text stays in the input, so the user can correct it.
   const [refused, setRefused] = useState<{ name: string; message: string } | null>(
     null,
   );
+  const { update } = PChannel.useRename();
   const handleChange = (name: string): void => {
-    if (name === ch.name) {
-      setRefused(null);
-      return;
-    }
-    const issue = channel.nameZ.safeParse(name).error?.issues[0]?.message;
-    if (issue != null) {
-      setRefused({ name, message: issue });
-      return;
-    }
-    handleError(async () => {
-      setRefused(null);
-      await plan({
-        change: impact.renameChannel(ch.key, name),
-        names: [ch.name],
-        onRefused: (error) => {
-          const message = Errors.nameRefusal(error);
-          if (message == null) return false;
-          setRefused({ name, message });
-          return true;
-        },
-      });
-    }, `Failed to rename ${ch.name}`);
+    const message = nameZ.safeParse(name).error?.issues[0]?.message;
+    setRefused(message == null ? null : { name, message });
+    if (message == null && name !== shown) update({ key: ch.key, name });
   };
   return (
     <Input.Item
@@ -75,52 +55,11 @@ const Name = ({ ch, canEdit }: PartProps): ReactElement => {
         level="h1"
         placeholder="Name"
         aria-label="Name"
-        value={refused?.name ?? ch.name}
+        value={refused?.name ?? shown}
         onChange={handleChange}
         disabled={!canEdit}
         onlyChangeOnBlur
         resetOnBlurIfEmpty
-      />
-    </Input.Item>
-  );
-};
-
-const Description = ({ ch, canEdit }: PartProps): ReactElement | null => {
-  const stored = ch.payload.description ?? "";
-  // The text stays in the input until the Core stores it, so a failure loses no edit.
-  const [draft, setDraft] = useState<{ text: string; message?: string } | null>(null);
-  const { update } = PChannel.useEdit({
-    afterSuccess: ({ data }) =>
-      setDraft((prev) => (prev?.text === data.description ? null : prev)),
-    afterFailure: ({ data }) =>
-      setDraft((prev) =>
-        prev != null && prev.text === data.description
-          ? { ...prev, message: "Not saved. Edit the description to try again." }
-          : prev,
-      ),
-  });
-  const handleChange = (text: string): void => {
-    if (text === stored) {
-      setDraft(null);
-      return;
-    }
-    const message = PChannel.descriptionZ.safeParse(text).error?.issues[0]?.message;
-    setDraft({ text, message });
-    if (message == null) update({ key: ch.key, description: text });
-  };
-  if (!canEdit) return stored === "" ? null : <Text.Text color={9}>{stored}</Text.Text>;
-  return (
-    <Input.Item
-      helpText={draft?.message}
-      status={draft?.message != null ? "error" : "success"}
-    >
-      <Channel.DescriptionInput
-        variant="text"
-        placeholder="Add a description"
-        value={draft?.text ?? stored}
-        onChange={handleChange}
-        onlyChangeOnBlur
-        className={CSS.BE("channel-overview", "description")}
       />
     </Input.Item>
   );
@@ -223,7 +162,7 @@ export const Header = ({ ch, canEdit }: PartProps): ReactElement => {
             variant="outlined"
             gap="small"
             onClick={() =>
-              open({ key: String(ch.key), id, name: ch.name }, { newView: true })
+              open({ key: String(ch.key), id, name: channel.displayName(ch) }, { newView: true })
             }
           >
             {view.icon}
@@ -231,7 +170,7 @@ export const Header = ({ ch, canEdit }: PartProps): ReactElement => {
           </Button.Button>
           <Divider.Divider y />
           <Core.CopyLinkToolbarButton
-            name={ch.name}
+            name={channel.displayName(ch)}
             resourceID={id}
             tooltip="Copy link"
             tooltipLocation="bottom"
@@ -242,7 +181,6 @@ export const Header = ({ ch, canEdit }: PartProps): ReactElement => {
       }
     >
       <Name ch={ch} canEdit={canEdit} />
-      <Description ch={ch} canEdit={canEdit} />
     </RecordPage.Header>
   );
 };

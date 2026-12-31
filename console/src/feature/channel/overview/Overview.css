@@ -34,15 +34,6 @@
     max-width: 100%;
 }
 
-/* The text of the input starts at its inset, so pull it to the edge of the name. */
-.console-channel-overview__description {
-    margin-left: -1.5rem;
-
-    & textarea {
-        min-height: 0;
-    }
-}
-
 .console-channel-overview__entries {
     padding: 1rem;
 }

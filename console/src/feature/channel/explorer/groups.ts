@@ -87,9 +87,9 @@ export const recordIDs = (channels: readonly channel.Channel[]): resource.ID[] =
   return [...ids.values()];
 };
 
-const folderOf = ({ group, path, name }: channel.Channel): string | undefined =>
-  // A path ends with the name of the channel, which can hold dots.
-  group == null || path == null ? undefined : path.slice(0, -name.length - 1);
+const folderOf = ({ group, path, handle }: channel.Channel): string | undefined =>
+  // A path ends with the handle of the channel.
+  group == null || path == null ? undefined : path.slice(0, -handle.length - 1);
 
 export const toLines = (
   channels: readonly channel.Channel[],
@@ -111,10 +111,11 @@ export const toLines = (
   }));
 };
 
-const textOf = ({ channel: { name }, folder, places }: Line): string =>
+const textOf = ({ channel: { name, handle }, folder, places }: Line): string =>
   [
     folder,
     name,
+    handle,
     ...places.flatMap(({ device, address, source }) => [
       device?.name,
       address,

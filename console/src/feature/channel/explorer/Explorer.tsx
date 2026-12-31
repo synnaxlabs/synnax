@@ -57,8 +57,6 @@ const B = "channel-explorer";
 // A checkable line holds its checkbox 12 px from its top and bottom edges.
 const ITEM_HEIGHT = 40;
 
-const BY_NAME: channel.Order = { field: "name", descending: false };
-
 const WHERE_PATH = deep.path<{ where?: channel.Where }>().where;
 
 /**
@@ -346,7 +344,7 @@ const Internal = (): ReactElement => {
   const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set());
   const result = PChannel.useResultList({
     where,
-    order: BY_NAME,
+    order: Channel.BY_HANDLE,
     includeUses: true,
     includePath: true,
   });

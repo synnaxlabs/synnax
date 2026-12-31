@@ -72,7 +72,7 @@ export const expectRawChannel = async (
   if (raw == null) throw new Error("the input saves no raw readings");
   const main = await client.channels.retrieve(channel);
   const saved = await client.channels.retrieve(raw.channel);
-  expect(saved.name).toBe(`${main.name.replace(/_scaled$/, "")}_raw`);
+  expect(saved.handle).toBe(`${main.handle.replace(/_scaled$/, "")}_raw`);
   expect(saved.group).toBe(main.group);
 };
 

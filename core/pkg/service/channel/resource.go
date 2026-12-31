@@ -15,14 +15,19 @@ import (
 )
 
 // Resources returns the resource.Provider of channels. Searches and lists leave out
-// built-in channels.
+// built-in channels. The name of a channel with no name is its handle.
 func (s *Service) Resources() *resource.TableProvider[Key, *Channel] {
 	return resource.NewTableProvider(resource.TableProviderConfig[Key, *Channel]{
 		Table:     s.table,
 		Search:    s.indexes.search,
 		ID:        ResourceID,
 		Key:       func(id resource.ID) (Key, error) { return ParseKey(id.Key) },
-		Name:      func(c *Channel) string { return c.Handle },
+		Name: func(c *Channel) string {
+			if c.Name == "" {
+				return c.Handle
+			}
+			return c.Name
+		},
 		HiddenKey: s.IsBuiltin,
 	})
 }

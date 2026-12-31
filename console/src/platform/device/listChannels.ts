@@ -52,15 +52,11 @@ const createLineUp = (): ((resources: Tree.Resource[]) => Tree.Resource[]) => {
 
 /** Lists the channels that tasks use on a device, each at its place there. */
 export const listChannels: Tree.Children = ({ client, id }) => [
-  Tree.createSource(
-    client.channels,
+  Channel.createTreeSource(
+    client,
     { where: { devices: [id] }, includeUses: true },
     (ch) =>
-      Tree.placeIn(
-        id,
-        Tree.toResource("channel")(ch.payload),
-        placeOn(id, ch.uses ?? []),
-      ),
+      Tree.placeIn(id, Channel.toTreeResource(ch), placeOn(id, ch.uses ?? [])),
     { paged: false, arrange: createLineUp() },
   ),
 ];

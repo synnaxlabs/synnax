@@ -43,8 +43,8 @@ export interface RenameParams {
    * shows the reason and stays open. */
   validate?: (name: string) => string | undefined;
   /** Saves the name before the prompt closes. The prompt shows the message of an error
-   * and stays open. */
-  save?: (name: string) => Promise<void>;
+   * and stays open. It also stays open when save resolves false, as after a cancel. */
+  save?: (name: string) => Promise<boolean>;
 }
 
 const Rename = ({
@@ -66,16 +66,17 @@ const Rename = ({
   const blank = trimmed === "";
   const [saving, setSaving] = useState(false);
   useBusy(saving);
-  const handleSave = async (save: (value: string) => Promise<void>) => {
+  const handleSave = async (save: (value: string) => Promise<boolean>) => {
     setSaving(true);
     let reason: string | undefined;
+    let saved = false;
     try {
-      await save(trimmed);
+      saved = await save(trimmed);
     } catch (e) {
       reason = errors.fromUnknown(e).message;
     }
     setSaving(false);
-    if (reason == null) close(trimmed);
+    if (saved) close(trimmed);
     else setError(reason);
   };
   const handleClick = () => {

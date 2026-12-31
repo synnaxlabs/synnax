@@ -9,7 +9,13 @@
 
 import "@/platform/scale/Section.css";
 
-import { type channel, resource, type scale, task } from "@synnaxlabs/client";
+import {
+  type channel,
+  channel as clientChannel,
+  resource,
+  type scale,
+  task,
+} from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
@@ -232,7 +238,8 @@ export const Section = ({
     },
   });
   const handleCreate = (term: string): void => {
-    const name = term.trim() || main?.name || planned || "Untitled";
+    const mainName = main == null ? "" : clientChannel.displayName(main);
+    const name = term.trim() || mainName || planned || "Untitled";
     create(Scale.createDraft(name, unit, range));
   };
   const isMismatched = current != null && !Scale.fits(current, unit);

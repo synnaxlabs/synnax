@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import {
-  type channel,
+  channel,
   group,
   project,
   resource,
@@ -83,11 +83,12 @@ const createTree = (
   folders.forEach(({ key, name, parent }) => add(group.resourceID(key), name, parent));
   cutCircles(nodes);
   projects.forEach(({ key, name }) => add(project.resourceID(key), name));
-  channels.forEach(({ key, name, group: folder, project: owner }) => {
+  channels.forEach((ch) => {
+    const { key, group: folder, project: owner } = ch;
     let parent: resource.ID | undefined;
     if (folder != null) parent = group.resourceID(folder);
     else if (owner != null) parent = project.resourceID(owner);
-    add({ type: "channel", key: key.toString() }, name, parent);
+    add({ type: "channel", key: key.toString() }, channel.displayName(ch), parent);
   });
   return {
     channels,

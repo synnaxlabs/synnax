@@ -34,12 +34,15 @@ interface HandledClient {
 /** The client of each type. A null type has no handle, or no menu that changes it. */
 const CLIENTS: Record<resource.Type, ((client: Synnax) => HandledClient) | null> = {
   arc: (client) => client.arcs,
-  arc_directory: (client) => client.arcs.directories,
+  arc_folder: (client) => client.arcs.folders,
   builtin: null,
   calculation: null,
   can_bus: (client) => client.can.buses,
   certificate: (client) => client.certificates,
-  channel: null,
+  channel: ({ channels }) => ({
+    retrieve: async (key) => await channels.retrieve(Number(key)),
+    dispatch: async (key, action) => await channels.dispatch(Number(key), action),
+  }),
   color: null,
   commit: null,
   device: null,
@@ -105,6 +108,13 @@ export const retrieveHandle = async (
   id: resource.ID,
 ): Promise<string> => (await clientOf(client, id).retrieve(id.key)).handle;
 
+/** Returns why the Core refused a handle, as an error whose message is a sentence. */
+export const handleRefusal = (error: unknown): Error => {
+  const cause = PathError.matchExact(error) ? error.error : error;
+  const { description = "" } = status.fromException(cause, "");
+  return new Error(strings.startSentence(description), { cause: error });
+};
+
 /**
  * Changes the handle of a record. The change is no undo entry of its document.
  * @throws {Error} if the Core refuses the handle. The message is the Core's reason, as
@@ -123,8 +133,6 @@ export const changeHandle = async (
       { unrecorded: true },
     );
   } catch (e) {
-    const cause = PathError.matchExact(e) ? e.error : e;
-    const { description = "" } = status.fromException(cause, "");
-    throw new Error(strings.startSentence(description), { cause: e });
+    throw handleRefusal(e);
   }
 };
