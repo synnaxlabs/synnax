@@ -161,6 +161,20 @@ describe("MQTT Edge form", () => {
     );
   });
 
+  it("should keep folders out of the names of tags", async () => {
+    const { draft } = await renderEdge([createTag("t1", { name: "oven.temp" })]);
+    await openTagMenu();
+    await screen.findByText("Add command channel");
+    expect(screen.queryByText("Move to folder")).toBeNull();
+    fireEvent.click(screen.getByText("Add tag"));
+    await waitFor(async () =>
+      expect(await retrieveTags(draft.key)).toMatchObject([
+        { name: "oven.temp" },
+        { name: "" },
+      ]),
+    );
+  });
+
   const selectChannel = async (name: string): Promise<void> => {
     fireEvent.click(await findDialogTriggerByText("Channel"));
     await pickOption(name, "Search channels...");

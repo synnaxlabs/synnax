@@ -52,7 +52,10 @@ const Footer = ({ label, onAdd }: FooterProps) => {
   return <Button.CreateListItem onClick={onAdd}>{label}</Button.CreateListItem>;
 };
 
-export interface UseAddProps<C extends Channel> {
+export interface UseAddProps<C extends Channel> extends Pick<
+  BaseProps<C>,
+  "foreignNames"
+> {
   path: deep.Path<C[]>;
   createChannel?: ChannelListProps<C>["createChannel"];
   /** The key of the channel that the new one copies. */
@@ -71,16 +74,19 @@ export const useAdd = <C extends Channel>({
   createChannel,
   onSelect,
   checkable = false,
+  foreignNames = false,
   copy,
 }: UseAddProps<C>): (() => void) | undefined => {
   const ctx = Form.useContext();
+  const { push } = Form.useFieldListUtils(path);
   const addChannels = useAddChannels(path);
   if (createChannel == null) return undefined;
   return () => {
     const channels = ctx.get(path).value;
     const channel = createChannel(channels, copy);
     if (channel == null) return;
-    addChannels([channel], copy);
+    if (foreignNames) push(channel);
+    else addChannels([channel], copy);
     if (!checkable) onSelect([channel.key]);
   };
 };
@@ -123,12 +129,13 @@ export const ChannelList = <C extends Channel>({
   ...rest
 }: ChannelListProps<C>) => {
   const { data, push, remove } = Form.useFieldList(path);
-  const { onSelect, checkable = false } = rest;
+  const { onSelect, checkable = false, foreignNames } = rest;
   const handleAdd = useAdd({
     path,
     createChannel,
     onSelect,
     checkable,
+    foreignNames,
     copy: rest.selected[0],
   });
   const handleDuplicate =

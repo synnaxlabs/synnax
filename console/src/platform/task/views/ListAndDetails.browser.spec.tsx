@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, DataType } from "@synnaxlabs/client";
+import { type channel, DataType, type Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Select } from "@synnaxlabs/lyra/select";
@@ -213,6 +213,13 @@ describe("layouts.ListAndDetails", () => {
       name: string;
     }
 
+    interface Output extends Task.Channel {
+      cmdChannel: channel.Key;
+      cmdChannelName: string;
+      stateChannel: channel.Key;
+      stateChannelName: string;
+    }
+
     const inputsPath = deep.path<{ config: { channels: Input[] } }>();
 
     const client = createTestClient();
@@ -224,7 +231,7 @@ describe("layouts.ListAndDetails", () => {
       name,
     });
 
-    const renderInputs = async (inputs: Input[]) => {
+    const renderInputs = async (inputs: Input[], as: Synnax = client) => {
       const { container, form } = await renderInTaskFormWithClient(
         <Task.Views.ListAndDetails<Task.Channel>
           path={path.config.channels}
@@ -232,7 +239,7 @@ describe("layouts.ListAndDetails", () => {
           listItem={listItem}
           details={details}
         />,
-        { client, values: { config: { channels: inputs } } },
+        { client: as, values: { config: { channels: inputs } } },
       );
       const awaitName = async (name: string): Promise<void> =>
         await waitFor(() =>
@@ -254,6 +261,35 @@ describe("layouts.ListAndDetails", () => {
       await awaitName("engine.ox.");
     });
 
+    it("should go to the command and the state of an added output", async () => {
+      const createOutput = (key: string, cmd: string, state: string): Output => ({
+        key,
+        disabled: false,
+        cmdChannel: 0,
+        cmdChannelName: cmd,
+        stateChannel: 0,
+        stateChannelName: state,
+      });
+      const first = createOutput("a", "engine.valve_cmd", "engine.valve_state");
+      const { container, form } = await renderInTaskFormWithClient(
+        <Task.Views.ListAndDetails<Task.Channel>
+          path={path.config.channels}
+          createChannel={() => createOutput("new", "", "")}
+          listItem={listItem}
+          details={details}
+        />,
+        { client, values: { config: { channels: [first] } } },
+      );
+      fireEvent.click(await screen.findByText("item-a"));
+      fireEvent.click(getIconButton(container, "add"));
+      await waitFor(() =>
+        expect(form.current?.get(path.config.channels).value).toEqual([
+          first,
+          createOutput("new", "engine.", "engine."),
+        ]),
+      );
+    });
+
     it("should be the folder of the copied channel for a duplicate", async () => {
       const { awaitName } = await renderInputs(inputs);
       fireEvent.contextMenu(await screen.findByText("item-b"));
@@ -272,9 +308,17 @@ describe("layouts.ListAndDetails", () => {
         virtual: true,
         group: folder.key,
       });
-      const { container, awaitName } = await renderInputs([
-        input("a", "", existing.key),
-      ]);
+      // A client that did not see the folder change holds only what the form reads. The
+      // line of an input reads the channel alone.
+      const later = createTestClient();
+      await later.channels.retrieve(existing.key);
+      const { container, awaitName } = await renderInputs(
+        [input("a", "", existing.key)],
+        later,
+      );
+      await waitFor(() =>
+        expect(later.groups.getCachedPath(folder.key)).toEqual([folder.name]),
+      );
       fireEvent.click(await screen.findByText("item-a"));
       fireEvent.click(getIconButton(container, "add"));
       await awaitName(`${folder.name}.`);

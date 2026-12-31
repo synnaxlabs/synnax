@@ -8,11 +8,14 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, query, type Synnax as Client } from "@synnaxlabs/client";
-import { Synnax } from "@synnaxlabs/pluto";
+import { Group, Synnax } from "@synnaxlabs/pluto";
 
 import { Channel } from "@/platform/channel";
 
-/** An entry of a task, with the fields that can hold its channels. */
+/**
+ * An entry of a task, with the fields that can hold its channels. A read entry carries
+ * a name. A write entry carries two names.
+ */
 export interface NamedEntry {
   key?: string;
   channel?: channel.Key;
@@ -72,6 +75,8 @@ type InheritFolder = <E extends NamedEntry>(added: E, copied?: E) => E;
  */
 export const useInheritFolder = (): InheritFolder => {
   const client = Synnax.use();
+  // Holds the folders in the cache, where folderOf looks up that of a channel.
+  Group.useResultList({ where: Channel.FOLDERS });
   return (added, copied) => {
     const folder = copied == null ? "" : folderOf(client, copied);
     if (folder === "") return added;
