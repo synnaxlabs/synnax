@@ -497,8 +497,9 @@ func (r *run) write(
 				return r.cfg.Copies[key].Key
 			})
 		}),
-		Name: r.cfg.Name,
-		Mode: framer.WriterModePersistOnly,
+		GiveUnits: r.takeUnits,
+		Name:      r.cfg.Name,
+		Mode:      framer.WriterModePersistOnly,
 		// A new Run asks both Cores again, so there is nothing to note.
 		OnSkip:   func([]late.Fill) {},
 		OnStore:  func([]late.Fill) {},
@@ -556,19 +557,23 @@ func (r *run) maybeCommit(w *writer.Writer) error {
 	return nil
 }
 
-// look takes the clocks of fr, and gives the channels here the units of its samples.
-func (r *run) look(ctx context.Context, fr framer.Frame) error {
-	taken := make(map[channel.Key][]channel.UnitKey)
+// look takes the clocks of fr.
+func (r *run) look(fr framer.Frame) {
 	for i, key := range fr.RawKeys() {
-		c, ok := r.here[key]
-		if !ok {
-			continue
+		if c, ok := r.here[key]; ok {
+			r.clocks[c.Key] = fr.RawSeriesAt(i).Clock
 		}
-		s := fr.RawSeriesAt(i)
-		r.clocks[c.Key] = s.Clock
-		if u := (stored{channel: c.Key, unit: s.Unit}); !r.units.Contains(u) {
+	}
+}
+
+// takeUnits gives the channel here of each copy the unit that its next samples have.
+func (r *run) takeUnits(ctx context.Context, units map[channel.Key]uint16) error {
+	taken := make(map[channel.Key][]channel.UnitKey)
+	for copied, unit := range units {
+		key := r.here[copied].Key
+		if u := (stored{channel: key, unit: unit}); !r.units.Contains(u) {
 			r.units.Add(u)
-			taken[c.Key] = append(taken[c.Key], channel.UnitKey(s.Unit))
+			taken[key] = append(taken[key], channel.UnitKey(unit))
 		}
 	}
 	if len(taken) == 0 {
@@ -609,9 +614,7 @@ func (r *run) download(
 		if err != nil {
 			return err
 		}
-		if err = r.look(ctx, fr); err != nil {
-			return err
-		}
+		r.look(fr)
 		// A new stretch of a clock stores what w wrote before it.
 		if err = r.checkDeletes(); err != nil {
 			return err
