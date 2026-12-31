@@ -357,7 +357,7 @@ var _ = Describe("Every edit", Ordered, func() {
 		Entry("a move of a folder to a tier", folderToTop,
 			func(ctx SpecContext, s site) (resource.ID, string) {
 				holder := e.createNamedFolder(ctx, s.g.Name, nil)
-				return holder.ResourceID(), "name: a group named " + s.g.Name +
+				return holder.ResourceID(), "name: a folder named " + s.g.Name +
 					" already exists"
 			}),
 	)

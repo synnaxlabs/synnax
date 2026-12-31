@@ -61,7 +61,7 @@ var _ = Describe("Sibling renames", Ordered, ContinueOnFailure, func() {
 		return err
 	}
 	taken := MatchError(
-		MatchRegexp("a (folder|group|palette|channel) named .* already exists"),
+		MatchRegexp("a (folder|palette|channel) named .* already exists"),
 	)
 
 	It("Should refuse two root folders of the channel scope with one name", func(
@@ -75,12 +75,12 @@ var _ = Describe("Sibling renames", Ordered, ContinueOnFailure, func() {
 		).To(MatchError(validate.ErrValidation))
 	})
 
-	It("Should call a group of symbols a group", func(ctx SpecContext) {
+	It("Should call a group of symbols a folder", func(ctx SpecContext) {
 		held := MustSucceed(
 			create(ctx, unique("held"), resource.TypeSchematicSymbol, nil),
 		)
 		Expect(createErr(ctx, held.Name, resource.TypeSchematicSymbol)).To(
-			MatchError("name: a group named " + held.Name + " already exists"),
+			MatchError("name: a folder named " + held.Name + " already exists"),
 		)
 	})
 

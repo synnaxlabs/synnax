@@ -128,7 +128,7 @@ var _ = Describe("NamedTable", func() {
 				))
 			},
 			Entry("in one folder", view{Group: folder}, view{Group: folder},
-				"name: a schematic named Overview already exists in the same group"),
+				"name: a schematic named Overview already exists in the same folder"),
 			Entry(
 				"in one folder, whatever the projects",
 				view{
@@ -136,7 +136,7 @@ var _ = Describe("NamedTable", func() {
 					Project: stand3,
 				},
 				view{Group: folder, Project: stand4},
-				"name: a schematic named Overview already exists in the same group",
+				"name: a schematic named Overview already exists in the same folder",
 			),
 			Entry("in one project", view{Project: stand3}, view{Project: stand3},
 				"name: a schematic named Overview already exists"),

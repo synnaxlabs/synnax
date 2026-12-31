@@ -154,22 +154,18 @@ var vowelTypes = set.New(
 	resource.TypeRTSPCamera,
 )
 
-// groupNoun returns the word for a group that holds the names of the clash. The Console
-// calls a group of channels a folder.
+// groupNoun returns the word of the Console for a group that holds the names of the
+// clash: a palette for named colors, else a folder.
 func groupNoun(clash gorp.UniqueError) string {
-	if clash.Space == siblingSpace(resource.TypeChannel) {
-		return "folder"
+	if clash.Space == siblingSpace(resource.TypeColor) {
+		return "palette"
 	}
-	return resource.Noun(resource.TypeGroup)
+	return "folder"
 }
 
 // holderKind returns the words for the holder of the clashing name, with their article.
-// A group of named colors is a palette.
 func holderKind(clash gorp.UniqueError) string {
 	t := resource.Type(clash.Holder.Table)
-	if t == resource.TypeGroup && clash.Space == siblingSpace(resource.TypeColor) {
-		return "a palette"
-	}
 	if t == resource.TypeGroup {
 		return "a " + groupNoun(clash)
 	}

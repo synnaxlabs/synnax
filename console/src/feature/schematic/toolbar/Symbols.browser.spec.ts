@@ -748,7 +748,7 @@ describe("Schematic toolbar Symbols", () => {
     ).toBe(created.key);
   });
 
-  it("should show a taken group name in the Create folder dialog, not in a toast", async () => {
+  it("should show a taken folder name in the Create folder dialog, not in a toast", async () => {
     const { grp } = await createRemoteSymbolGroup([]);
     let statuses: Status.NotificationSpec[] = [];
     const Toolbar = (): ReactElement =>
@@ -766,7 +766,7 @@ describe("Schematic toolbar Symbols", () => {
     const input = await screen.findByPlaceholderText<HTMLInputElement>("Name");
     fireEvent.change(input, { target: { value: grp.name } });
     fireEvent.click(screen.getByRole("button", { name: "Create" }));
-    await screen.findByText(`A group named ${grp.name} already exists`);
+    await screen.findByText(`A folder named ${grp.name} already exists`);
     expect(input.value).toBe(grp.name);
     expect(statuses.filter(({ variant }) => variant === "error")).toEqual([]);
   });
