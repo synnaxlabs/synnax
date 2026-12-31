@@ -12,6 +12,7 @@
 #include <atomic>
 #include <cctype>
 #include <condition_variable>
+#include <csignal>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -385,6 +386,11 @@ HangupServer::~HangupServer() {
 
 x::errors::Error HangupServer::start() {
     if (this->impl->running) return x::errors::NIL;
+#ifndef _WIN32
+    // OpenSSL raises SIGPIPE when a client closes during the TLS handshake, which would
+    // end the test.
+    std::signal(SIGPIPE, SIG_IGN);
+#endif
     if (const auto &cfg = this->impl->config; !cfg.cert_path.empty()) {
         this->impl->tls.reset(SSL_CTX_new(TLS_server_method()));
         auto *ctx = this->impl->tls.get();
