@@ -2210,10 +2210,7 @@ func BenchmarkBatches(b *testing.B) {
 				)
 				name = fmt.Sprintf("%s/%d", kind.name, count)
 			)
-			encoded, err := cd.Encode(b.Context(), fr)
-			if err != nil {
-				b.Fatalf("failed to encode: %v", err)
-			}
+			encoded := steadyFrame(b, cd, fr)
 			b.Run("Encode/"+name, func(b *testing.B) {
 				b.ReportAllocs()
 				for b.Loop() {
