@@ -138,7 +138,8 @@ var _ = Describe("Units", func() {
 			func(ctx SpecContext, change func(*lineplot.LinePlot), expected string) {
 				key := createChannel(ctx, "bar")
 				plot := create(ctx, "", key)
-				plot.Key, plot.Name = lineplot.Key{}, uuid.New().String()
+				plot.Key, plot.Handle = lineplot.Key{}, ""
+				plot.Name = uuid.New().String()
 				change(&plot)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.NewWriter(tx).Create(ctx, &plot)
