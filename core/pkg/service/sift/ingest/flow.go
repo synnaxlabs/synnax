@@ -73,9 +73,9 @@ func (f flow) config() *ingestionconfigsv2.FlowConfig {
 	return cfg
 }
 
-// laterUnit returns the unit of ch, or "" while ch is in its first one. Sift keeps the
-// samples of two units of one name apart, and a channel that gets its first unit must
-// stay the channel that Sift has.
+// laterUnit returns the unit of ch, or "" while ch is in its first one. Sift documents
+// that data goes to the same channel only while its name, data type, and unit stay the
+// same, so a channel that gets its first unit must not state it.
 func laterUnit(ch channel.Channel) string {
 	if channel.IsFirstUnit(ch, ch.Unit) {
 		return ""

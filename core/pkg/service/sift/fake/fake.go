@@ -159,7 +159,8 @@ func (s *Server) Points(asset, channel string) []Point {
 }
 
 // PointsIn returns the values Sift stores for the channel of the asset with the unit,
-// in time order. Sift keeps the samples of one name apart by unit.
+// in time order. The Server keeps the samples of one name apart by unit, since Sift
+// documents one channel only for an equal name, data type, and unit.
 func (s *Server) PointsIn(asset, channel, unit string) []Point {
 	s.mu.Lock()
 	defer s.mu.Unlock()

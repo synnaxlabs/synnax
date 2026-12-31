@@ -141,8 +141,8 @@ func checkUnit(output channel.Channel, units []channel.UnitUse) error {
 }
 
 // checkWhole returns an error wrapping validate.ErrValidation when a calculation that
-// uses units gives whole numbers in another unit than output, its channel, has. Each
-// reader of output would cut off the fraction of a converted result.
+// uses units gives whole numbers in another unit than output, its channel, has. Its
+// results would then be float64, which output does not hold.
 func checkWhole(output channel.Channel, units []channel.UnitUse) error {
 	if channel.TypeOf(output, units) == output.DataType {
 		return nil
