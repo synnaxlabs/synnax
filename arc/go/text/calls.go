@@ -44,9 +44,15 @@ type StoredCalls struct {
 	// call of a declared function that gives one 1 for each sample, where the write
 	// gave one for each batch.
 	Counts []string
-	// Kept holds the name of each function that Raw still calls, once each. A program
-	// with one does not compile, also when its missing channels exist again.
+	// Kept holds the name of each function that Raw still calls because its values have
+	// no type, once each. A program with one does not compile, also when its missing
+	// channels exist again.
 	Kept []string
+	// Unsplit holds each channel, as the text names it, whose write Raw still calls
+	// because the flow cannot split there: the write feeds a routing table, or stands
+	// after another node in an entry of one or after another such write. A program with
+	// one does not compile.
+	Unsplit []string
 }
 
 // ReplaceStoredCalls returns the text of t, which a release before v0.63 stored,
@@ -151,8 +157,12 @@ func (c *callReplacer) EnterFunction(fn *parser.FunctionContext) {
 		return
 	}
 	typ := flow.CallInputType(c.ctx, fn, sym, "channel").Unwrap()
-	if typ.Kind == types.KindVariable || writes && !c.fanOut(fn, name, typ) {
+	if typ.Kind == types.KindVariable {
 		addOnce(&c.out.Kept, sym.Name)
+		return
+	}
+	if writes && !c.fanOut(fn, name, typ) {
+		addOnce(&c.out.Unsplit, name)
 		return
 	}
 	if writes {

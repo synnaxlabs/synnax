@@ -88,6 +88,16 @@ var _ = Describe("Import of a call that only the compiler can write", func() {
 				ContainSubstring("one value for each batch, not one for each sample"),
 			),
 		),
+		Entry(
+			"a write where the flow cannot split",
+			arc.Calls{Unsplit: []string{"y"}},
+			"Change this Arc by hand",
+			And(
+				ContainSubstring("Its text calls `write` for `y`"),
+				ContainSubstring("Write two flows"),
+				Not(ContainSubstring("no type")),
+			),
+		),
 		Entry("both kinds, with two channels",
 			arc.Calls{Newest: []string{"a", "b"}, Counts: []string{"c"}},
 			"Check this Arc",

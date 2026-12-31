@@ -396,6 +396,13 @@ var _ = Describe("Graph upgrade", func() {
 				"Change this Arc by hand",
 				"Its text calls `gt`, which Arc no longer has",
 				true),
+			Entry("a write that feeds a routing table",
+				"pressure -> write(channel=limit) -> {output: limit}\n",
+				"pressure -> write(channel=limit) -> {output: limit}",
+				"Change this Arc by hand",
+				"Its text calls `write` for `limit` in a place where the Core cannot "+
+					"split the flow",
+				true),
 		)
 
 		It("Should wait for a person on a Driver when it was a graph",

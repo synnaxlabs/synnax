@@ -43,10 +43,14 @@ type Calls struct {
 	// Newest and Counts hold the channels whose read or write has no equal text, so
 	// that the Arc now does something else (text.StoredCalls).
 	Newest, Counts []string
-	// Kept holds the name of each function that the text still calls
-	// (text.StoredCalls). An Arc with one does not compile.
-	Kept []string
+	// Kept holds the name of each function that the text still calls because its values
+	// have no type, and Unsplit each channel whose write stays because the flow cannot
+	// split there (text.StoredCalls). An Arc with either does not compile.
+	Kept, Unsplit []string
 }
+
+// Broken reports whether the text still has a call, so that the Arc does not compile.
+func (c Calls) Broken() bool { return len(c.Kept) > 0 || len(c.Unsplit) > 0 }
 
 // Warning returns the message and the description of a warning about what a person must
 // know after the conversion. Both are empty when the Arc does the same as before.
@@ -55,19 +59,36 @@ func (c Calls) Warning() (message, description string) {
 	if description != "" {
 		message = "Check this Arc"
 	}
-	if len(c.Kept) == 0 {
+	if !c.Broken() {
 		return message, description
 	}
-	kept := fmt.Sprintf(
-		"The Arc does not compile, so it does not start. Its text calls %s, which Arc no "+
-			"longer has, and the Core found no type for the values, so it kept the "+
-			"text. Make sure that each channel in the text exists. In place of `on` or "+
-			"`write`, use the name of the channel. In place of a comparison, declare a "+
-			"function that compares its input, and call it. An operator in a flow gives "+
-			"only one value for each batch, not one for each sample.",
-		codeList(c.Kept),
-	)
-	return "Change this Arc by hand", strings.TrimSpace(kept + " " + description)
+	return "Change this Arc by hand", strings.TrimSpace(c.kept() + " " + description)
+}
+
+// kept returns why the text still has calls, and what to write in place of them.
+func (c Calls) kept() string {
+	parts := []string{"The Arc does not compile, so it does not start."}
+	if len(c.Kept) > 0 {
+		parts = append(parts, fmt.Sprintf(
+			"Its text calls %s, which Arc no longer has, and the Core found no type for "+
+				"the values, so it kept the text. Make sure that each channel in the text "+
+				"exists. In place of `on` or `write`, use the name of the channel. In "+
+				"place of a comparison, declare a function that compares its input, and "+
+				"call it. An operator in a flow gives only one value for each batch, not "+
+				"one for each sample.",
+			codeList(c.Kept),
+		))
+	}
+	if len(c.Unsplit) > 0 {
+		parts = append(parts, fmt.Sprintf(
+			"Its text calls `write` for %s in a place where the Core cannot split the "+
+				"flow, and Arc no longer has `write`. Write two flows: one that ends "+
+				"with the name of the channel, and one that goes on to the next node "+
+				"through a function that returns 1.",
+			codeList(c.Unsplit),
+		))
+	}
+	return strings.Join(parts, " ")
 }
 
 // description returns what the Arc does in another way since the conversion. It is
@@ -143,7 +164,8 @@ func (s *Service) ConvertCalls(
 	}
 	// A program that does not compile yet can still start once its channels exist.
 	calls.Compares = calls.Compares || res.Compares
-	calls.Newest, calls.Counts, calls.Kept = res.Newest, res.Counts, res.Kept
+	calls.Newest, calls.Counts = res.Newest, res.Counts
+	calls.Kept, calls.Unsplit = res.Kept, res.Unsplit
 	if res.Raw == stored.Raw {
 		return calls, nil
 	}

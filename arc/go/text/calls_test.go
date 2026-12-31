@@ -200,11 +200,17 @@ var _ = Describe("Stored calls", func() {
 			"z -> on(channel=gone) -> gone\n", []string{"on"}),
 		Entry("a write to no channel that feeds another node",
 			"gone -> write(channel=gone) -> u\n", []string{"write"}),
-		Entry("a write that feeds a table",
-			"x -> write(channel=y) -> {output: u}\n", []string{"write"}),
-		Entry("a write after a node in a table entry",
-			twoWay+"x -> split() -> {high: split() -> write(channel=y) -> u}\n",
-			[]string{"write"}),
+	)
+
+	DescribeTable(
+		"Should keep a write where the flow cannot split, and name its channel",
+		func(ctx SpecContext, stored string) {
+			Expect(replace(ctx, stored, false)).
+				To(Equal(text.StoredCalls{Raw: stored, Unsplit: []string{"y"}}))
+		},
+		Entry("before a table", "x -> write(channel=y) -> {output: u}\n"),
+		Entry("after a node in a table entry",
+			twoWay+"x -> split() -> {high: split() -> write(channel=y) -> u}\n"),
 	)
 
 	It("Should write a comparison before a channel that does not exist", func(

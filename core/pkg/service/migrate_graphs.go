@@ -166,7 +166,7 @@ func callStatus(
 		if err != nil {
 			return nil, err
 		}
-		if held && len(calls.Kept) == 0 {
+		if held && !calls.Broken() {
 			message = "Start this Arc by hand"
 			description = strings.TrimSpace(heldDescription + " " + description)
 		}
