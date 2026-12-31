@@ -9,7 +9,7 @@
 
 import type { Version } from "@/util/version";
 
-const TIMEOUT_MS = 10_000;
+const TIMEOUT_MS = 5_000;
 
 const LOCATION = /<loc>(.*?)<\/loc>/g;
 
