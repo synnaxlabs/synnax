@@ -130,9 +130,9 @@ and resolve, and add `certificate/refresh` (§3.5).
 
 The Core encrypts each value with AES-256-GCM under a random data key, with the secret's
 key as associated data so a value cannot move to another record. The Core stores the
-data key encrypted under the secrets key. A new secrets key, or one that a key service
-such as Vault holds later, can encrypt the data key again and leave the values as they
-are. §3.2.0 gives the full steps.
+data key encrypted under the secrets key, so a key service such as Vault can hold the
+secrets key later and never see a value. A rotation of the secrets key also makes a new
+data key and encrypts every value again (§3.2.0).
 
 At first start, the Core writes a random secrets key to `<data>/secrets.key` with mode
 0600, beside the embedded Driver key (`core/pkg/driver/driver.go:59`).
@@ -141,8 +141,8 @@ base64. A memory-mode Core keeps a key in memory. The Core refuses to start when
 secrets key cannot decrypt the data key, so a wrong key fails once instead of in every
 task.
 
-The password hashes have a data key of their own, stored in the same way (RFC 0133), so
-a new secrets key must encrypt both data keys again.
+The password hashes have a data key of their own, stored in the same way (RFC 0133). A
+rotation replaces both data keys.
 
 #### 3.2.0 Rotation
 
@@ -156,15 +156,20 @@ a new secrets key must encrypt both data keys again.
   then `secrets-key-file`, then `<data>/secrets.key`. It never makes a current key: when
   the file is missing or its key does not open the data, the command fails and changes
   nothing.
+- **New data keys**: The command makes both data keys new, and encrypts each secret and
+  password hash again. Someone who copied the old secrets key and the database can have
+  the old data keys. If a rotation kept them, they would still open the secrets that a
+  user saves later.
 - **Pending update**: The command refuses to run while an update has not committed or a
   restore has not finished. The next start could put back a backup whose data keys are
   under the old key.
 - **Crash in the middle**: The command writes the new key to `secrets.key.new`, and
-  syncs the file and its folder to disk. It then encrypts both data keys again in one
-  transaction, renames the new file over `secrets.key`, and syncs the folder. Before the
-  transaction commits, only the old key opens the data, and after it, only the new one.
-  When both files exist, the next start or the next rotation keeps the one that opens
-  the data and deletes the other. So no crash leaves a Core without its key.
+  syncs the file and its folder to disk. One transaction then stores the new data keys
+  under the new secrets key, with each secret and password hash encrypted again. After
+  it, the command renames the new file over `secrets.key`, and syncs the folder. Before
+  the transaction commits, only the old key opens the data, and after it, only the new
+  one. When both files exist, the next start or the next rotation keeps the one that
+  opens the data and deletes the other. So no crash leaves a Core without its key.
 - **Key file setting**: A `--secrets-key-file` key rotates in the same way, with the new
   file beside it.
 - **Key that the Core cannot change**: This is the `secrets-key` setting, from
@@ -208,11 +213,6 @@ a new secrets key must encrypt both data keys again.
   operator rotates the key, moves it out of the data folder with `--secrets-key-file`,
   changes each secret at its equipment, resets the passwords, and deletes or locks away
   the old backups.
-
-**Open**: That person also has the old data key, which this rotation keeps. With a newer
-copy of the data, they could read the new values too. The recommendation is that the
-command also makes new data keys, and encrypts each secret and password hash again in
-the same transaction. There are few of them, and the crash recovery stays the same.
 
 ### 3.3 Who reads a secret
 
