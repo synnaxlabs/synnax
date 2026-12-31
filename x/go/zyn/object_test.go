@@ -325,7 +325,7 @@ var _ = Describe("Object", func() {
 				"ID": zyn.Number(),
 			})
 			Expect(schema.Dump(TestStruct{ID: "not-a-number"})).Error().
-				To(MatchError(ContainSubstring("ID")))
+				To(MatchError(ContainSubstring("id: ")))
 		})
 		Specify("already dumped map[string]any", func() {
 			type TestStruct struct {

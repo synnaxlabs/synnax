@@ -32,8 +32,6 @@ const (
 	NumberT DataType = "number"
 	// ObjectT represents an object/struct type in the schema.
 	ObjectT DataType = "object"
-	// UUIDT represents a UUID type in the schema.
-	UUIDT DataType = "uuid"
 	// IntT represents an int type in the schema.
 	IntT DataType = "int"
 	// Int8T represents an int8 type in the schema.
@@ -90,7 +88,7 @@ var (
 		IntegerTypes,
 		FloatingPointTypes,
 	)
-	PrimitiveTypes = slices.Concat([]DataType{StringT, BoolT, UUIDT}, NumericTypes)
+	PrimitiveTypes = slices.Concat([]DataType{StringT, BoolT}, NumericTypes)
 	DataTypes      = slices.Concat(
 		[]DataType{ObjectT, ArrayT, MapT, UnionT, DiscriminatedUnionT},
 		PrimitiveTypes,
