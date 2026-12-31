@@ -70,7 +70,7 @@ export const ContactForm = (): ReactElement => {
           id="contact-form"
           direction="y"
           style={{ width: "100%" }}
-          gap="medium"
+          gap={2.5}
           onSubmit={handleSubmit}
         >
           <div className="contact-form-row">
