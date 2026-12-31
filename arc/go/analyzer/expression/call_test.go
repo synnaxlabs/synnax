@@ -13,6 +13,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/analyzer"
+	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/analyzer/context"
 	"github.com/synnaxlabs/arc/analyzer/expression"
 	"github.com/synnaxlabs/arc/ir"
@@ -129,6 +130,31 @@ var _ = Describe("AnalyzeCall", func() {
 				Expect(d.Notes[0].Message).To(Equal("hint: change `x` to `f32(x)`"))
 				Expect(d.Notes[1].Message).To(HavePrefix("signature: "))
 			},
+		)
+
+		DescribeTable("a value for a channel parameter",
+			func(ctx SpecContext, body string) {
+				ast := MustSucceed(parser.Parse(`
+				func set(c chan f64) { c = 5.0 }
+				func main() {
+					` + body + `
+				}
+			`))
+				aCtx := context.NewRoot(ctx, ast, NewRoot(nil))
+				analyzer.AnalyzeProgram(aCtx)
+				Expect(*aCtx.Diagnostics).To(HaveLen(1), aCtx.Diagnostics.String())
+				d := (*aCtx.Diagnostics)[0]
+				Expect(d.Code).To(Equal(codes.ChannelExpected.Code))
+				Expect(d.Message).To(ContainSubstring(
+					"argument for parameter 'c' of func 'set' must be a channel",
+				))
+				Expect(d.Notes).To(HaveLen(1))
+				Expect(d.Notes[0].Message).To(Equal(codes.ChannelNameNote))
+			},
+			Entry("a whole number", `set(100)`),
+			Entry("a float", `set(1.0)`),
+			Entry("a variable", "x f64 := 1.0\n set(x)"),
+			Entry("an expression", `set(1.0 + 2.0)`),
 		)
 
 		It("should give no fix for a mismatch that a cast does not fix",

@@ -22,6 +22,7 @@ import { rack } from "@/rack";
 const documentZ = z.object({
   rack: rack.keyZ,
   name: z.string(),
+  handle: z.string(),
   connection: connectionZ,
   requestPolicy: requestPolicyZ,
   group: zod.nullToUndefined(z.string()),

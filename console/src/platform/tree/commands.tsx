@@ -19,6 +19,7 @@ const RenameCommand = Command.create({
   useVisible: Command.useHidden,
   keys: ["Mod+E"],
   job: "Edit",
+  requires: "Click an item in a toolbar",
 });
 
 export const COMMANDS = [RenameCommand];

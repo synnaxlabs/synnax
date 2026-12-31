@@ -11,6 +11,7 @@ import "schemas/synnax/project"
 import "schemas/synnax/rack"
 import "schemas/synnax/status"
 import "schemas/x/filter"
+import "schemas/x/handle"
 import "schemas/x/patch"
 
 @cpp output "client/cpp/can/bus"
@@ -123,14 +124,24 @@ Bus struct {
         @doc value "uniquely identifies the bus."
         @key
     }
-    rack        rack.Key     {
+    handle      handle.Handle = "" {
+        @doc value     """
+            names the bus in files, links, and scripts. It is unique among the devices
+            of its project.
+        """
+        @index sibling project
+        @index space   "device"
+        @patch
+        @search
+    }
+    rack        rack.Key      {
         @doc value         "is the key of the rack whose Driver opens the bus."
         @patch
         @ref kind          place
         @ref on_delete     restrict
         @validate required
     }
-    name        string       {
+    name        string        {
         @doc value         "is a human-readable name for the bus."
         @filter
         @go validate       pattern "[^[:space:]]" "Name must contain a character that is not a space"
@@ -141,7 +152,7 @@ Bus struct {
         @search
         @validate required
     }
-    adapter     Adapter      {
+    adapter     Adapter       {
         @doc value "is the CAN adapter that the Driver opens to reach the bus."
         @patch
     }
@@ -150,7 +161,7 @@ Bus struct {
         @patch
         @validate gt 0
     }
-    fd          FD?          {
+    fd          FD?           {
         @doc value "configures CAN FD. Absent when the bus carries only classic frames."
         @patch
     }
@@ -161,12 +172,12 @@ Bus struct {
         """
         @patch
     }
-    status      Status?      {
+    status      Status?       {
         @doc value  "is the current status of the bus."
         @go marshal omit
         @include
     }
-    project     project.Key? {
+    project     project.Key?  {
         @cpp omit
         @doc value     """
             is the project that holds the bus. Absent when the bus is global.
@@ -206,6 +217,7 @@ Bus struct {
 
 Where filter Bus {
     key
+    handle
     name
     rack
     projects project.Key[] {

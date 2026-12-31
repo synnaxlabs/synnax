@@ -78,15 +78,20 @@ const Number = ({
     `${layout} ${slot}`,
   );
   const faded = Lens.useFaded(nodeKey);
-  const { width, groupWidth } = Value.use({
+  const { unit } = BaseReadout.useUnit(channel, units);
+  const {
+    width,
+    groupWidth,
+    units: shown = unit,
+  } = Value.use({
     faded,
     aetherKey: `${nodeKey}-readout`,
     look: NUMBER_LOOK,
     box,
     // A number with no names has units beside it. Another takes the place of a name.
-    group: names == null ? { units, range } : undefined,
+    group: names == null ? { units: unit, range } : undefined,
     location: location.CENTER,
-    telem: telem.streamChannelValue({ channel }),
+    telem: telem.streamChannelValue({ channel, units }),
     precision,
     notation,
     minWidth: 0,
@@ -101,7 +106,7 @@ const Number = ({
       look={NAME_LOOK}
       width={width}
       minWidth={groupWidth}
-      units={units}
+      units={names == null ? shown : undefined}
       names={names}
     />
   );

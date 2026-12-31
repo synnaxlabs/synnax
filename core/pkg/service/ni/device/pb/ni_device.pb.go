@@ -336,32 +336,35 @@ type Device struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// key uniquely identifies the device.
 	Key string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	// handle names the device in files, links, and scripts. It is unique among the
+	// devices of its project.
+	Handle string `protobuf:"bytes,2,opt,name=handle,proto3" json:"handle,omitempty"`
 	// rack is the key of the rack the device is connected to.
-	Rack uint32 `protobuf:"varint,2,opt,name=rack,proto3" json:"rack,omitempty"`
+	Rack uint32 `protobuf:"varint,3,opt,name=rack,proto3" json:"rack,omitempty"`
 	// name is a human-readable name for the device.
-	Name string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
+	Name string `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`
 	// serial is the serial number of the device. Absent on simulated hardware.
-	Serial *string `protobuf:"bytes,4,opt,name=serial,proto3,oneof" json:"serial,omitempty"`
+	Serial *string `protobuf:"bytes,5,opt,name=serial,proto3,oneof" json:"serial,omitempty"`
 	// resource_name is the NI-MAX resource name of the device, a GUID that survives
 	// renames.
-	ResourceName string `protobuf:"bytes,5,opt,name=resource_name,json=resourceName,proto3" json:"resource_name,omitempty"`
+	ResourceName string `protobuf:"bytes,6,opt,name=resource_name,json=resourceName,proto3" json:"resource_name,omitempty"`
 	// alias is the NI-MAX alias of the device, such as cDAQ1Mod1. The scanner sets it on
 	// every scan, so it follows a rename.
-	Alias string `protobuf:"bytes,6,opt,name=alias,proto3" json:"alias,omitempty"`
+	Alias string `protobuf:"bytes,7,opt,name=alias,proto3" json:"alias,omitempty"`
 	// model is the product name of the device.
-	Model string `protobuf:"bytes,7,opt,name=model,proto3" json:"model,omitempty"`
+	Model string `protobuf:"bytes,8,opt,name=model,proto3" json:"model,omitempty"`
 	// chassis is the chassis that holds the device. Absent for a standalone device.
-	Chassis *string `protobuf:"bytes,8,opt,name=chassis,proto3,oneof" json:"chassis,omitempty"`
+	Chassis *string `protobuf:"bytes,9,opt,name=chassis,proto3,oneof" json:"chassis,omitempty"`
 	// hardware is what the Driver read from DAQmx about the device. Absent until the
 	// Driver reads it.
-	Hardware *Hardware `protobuf:"bytes,9,opt,name=hardware,proto3,oneof" json:"hardware,omitempty"`
+	Hardware *Hardware `protobuf:"bytes,10,opt,name=hardware,proto3,oneof" json:"hardware,omitempty"`
 	// identifier is the prefix of the device's channel names. Absent while the device is
 	// unconfigured.
-	Identifier *string `protobuf:"bytes,10,opt,name=identifier,proto3,oneof" json:"identifier,omitempty"`
+	Identifier *string `protobuf:"bytes,11,opt,name=identifier,proto3,oneof" json:"identifier,omitempty"`
 	// status is the current operational status of the device.
-	Status *pb.Status `protobuf:"bytes,11,opt,name=status,proto3,oneof" json:"status,omitempty"`
+	Status *pb.Status `protobuf:"bytes,12,opt,name=status,proto3,oneof" json:"status,omitempty"`
 	// group is the group the device sits in, if any.
-	Group         *string `protobuf:"bytes,12,opt,name=group,proto3,oneof" json:"group,omitempty"`
+	Group         *string `protobuf:"bytes,13,opt,name=group,proto3,oneof" json:"group,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -399,6 +402,13 @@ func (*Device) Descriptor() ([]byte, []int) {
 func (x *Device) GetKey() string {
 	if x != nil {
 		return x.Key
+	}
+	return ""
+}
+
+func (x *Device) GetHandle() string {
+	if x != nil {
+		return x.Handle
 	}
 	return ""
 }
@@ -779,26 +789,28 @@ type Where struct {
 	Not *Where `protobuf:"bytes,3,opt,name=not,proto3,oneof" json:"not,omitempty"`
 	// key selects by key.
 	Key *UuidSet `protobuf:"bytes,4,opt,name=key,proto3,oneof" json:"key,omitempty"`
+	// handle selects by handle.
+	Handle *pb1.String `protobuf:"bytes,5,opt,name=handle,proto3,oneof" json:"handle,omitempty"`
 	// name selects by name.
-	Name *pb1.String `protobuf:"bytes,5,opt,name=name,proto3,oneof" json:"name,omitempty"`
+	Name *pb1.String `protobuf:"bytes,6,opt,name=name,proto3,oneof" json:"name,omitempty"`
 	// serial selects by serial.
-	Serial *pb1.String `protobuf:"bytes,6,opt,name=serial,proto3,oneof" json:"serial,omitempty"`
+	Serial *pb1.String `protobuf:"bytes,7,opt,name=serial,proto3,oneof" json:"serial,omitempty"`
 	// resource_name selects by resource_name.
-	ResourceName *pb1.String `protobuf:"bytes,7,opt,name=resource_name,json=resourceName,proto3,oneof" json:"resource_name,omitempty"`
+	ResourceName *pb1.String `protobuf:"bytes,8,opt,name=resource_name,json=resourceName,proto3,oneof" json:"resource_name,omitempty"`
 	// alias selects by alias.
-	Alias *pb1.String `protobuf:"bytes,8,opt,name=alias,proto3,oneof" json:"alias,omitempty"`
+	Alias *pb1.String `protobuf:"bytes,9,opt,name=alias,proto3,oneof" json:"alias,omitempty"`
 	// model selects by model.
-	Model *pb1.String `protobuf:"bytes,9,opt,name=model,proto3,oneof" json:"model,omitempty"`
+	Model *pb1.String `protobuf:"bytes,10,opt,name=model,proto3,oneof" json:"model,omitempty"`
 	// rack selects by rack.
-	Rack *RackKeySet `protobuf:"bytes,10,opt,name=rack,proto3,oneof" json:"rack,omitempty"`
+	Rack *RackKeySet `protobuf:"bytes,11,opt,name=rack,proto3,oneof" json:"rack,omitempty"`
 	// chassis selects by chassis.
-	Chassis *UuidSet `protobuf:"bytes,11,opt,name=chassis,proto3,oneof" json:"chassis,omitempty"`
+	Chassis *UuidSet `protobuf:"bytes,12,opt,name=chassis,proto3,oneof" json:"chassis,omitempty"`
 	// nested matches the devices in a chassis, or standalone devices when false.
-	Nested *bool `protobuf:"varint,12,opt,name=nested,proto3,oneof" json:"nested,omitempty"`
+	Nested *bool `protobuf:"varint,13,opt,name=nested,proto3,oneof" json:"nested,omitempty"`
 	// groups matches the devices in any of the given groups.
-	Groups *GroupKeyList `protobuf:"bytes,13,opt,name=groups,proto3" json:"groups,omitempty"`
+	Groups *GroupKeyList `protobuf:"bytes,14,opt,name=groups,proto3" json:"groups,omitempty"`
 	// grouped matches the devices in a group, or in no group when false.
-	Grouped       *bool `protobuf:"varint,14,opt,name=grouped,proto3,oneof" json:"grouped,omitempty"`
+	Grouped       *bool `protobuf:"varint,15,opt,name=grouped,proto3,oneof" json:"grouped,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -857,6 +869,13 @@ func (x *Where) GetNot() *Where {
 func (x *Where) GetKey() *UuidSet {
 	if x != nil {
 		return x.Key
+	}
+	return nil
+}
+
+func (x *Where) GetHandle() *pb1.String {
+	if x != nil {
+		return x.Handle
 	}
 	return nil
 }
@@ -1601,30 +1620,31 @@ var File_core_pkg_service_ni_device_pb_ni_device_proto protoreflect.FileDescript
 
 const file_core_pkg_service_ni_device_pb_ni_device_proto_rawDesc = "" +
 	"\n" +
-	"-core/pkg/service/ni/device/pb/ni_device.proto\x12\x14service.ni_device.pb\x1a'core/pkg/service/status/pb/status.proto\x1a\x1bx/go/filter/pb/filter.proto\x1a\x1dx/go/spatial/pb/spatial.proto\"\xd6\x03\n" +
+	"-core/pkg/service/ni/device/pb/ni_device.proto\x12\x14service.ni_device.pb\x1a'core/pkg/service/status/pb/status.proto\x1a\x1bx/go/filter/pb/filter.proto\x1a\x1dx/go/spatial/pb/spatial.proto\"\xee\x03\n" +
 	"\x06Device\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
-	"\x04rack\x18\x02 \x01(\rR\x04rack\x12\x12\n" +
-	"\x04name\x18\x03 \x01(\tR\x04name\x12\x1b\n" +
-	"\x06serial\x18\x04 \x01(\tH\x00R\x06serial\x88\x01\x01\x12#\n" +
-	"\rresource_name\x18\x05 \x01(\tR\fresourceName\x12\x14\n" +
-	"\x05alias\x18\x06 \x01(\tR\x05alias\x12\x14\n" +
-	"\x05model\x18\a \x01(\tR\x05model\x12\x1d\n" +
-	"\achassis\x18\b \x01(\tH\x01R\achassis\x88\x01\x01\x12?\n" +
-	"\bhardware\x18\t \x01(\v2\x1e.service.ni_device.pb.HardwareH\x02R\bhardware\x88\x01\x01\x12#\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x16\n" +
+	"\x06handle\x18\x02 \x01(\tR\x06handle\x12\x12\n" +
+	"\x04rack\x18\x03 \x01(\rR\x04rack\x12\x12\n" +
+	"\x04name\x18\x04 \x01(\tR\x04name\x12\x1b\n" +
+	"\x06serial\x18\x05 \x01(\tH\x00R\x06serial\x88\x01\x01\x12#\n" +
+	"\rresource_name\x18\x06 \x01(\tR\fresourceName\x12\x14\n" +
+	"\x05alias\x18\a \x01(\tR\x05alias\x12\x14\n" +
+	"\x05model\x18\b \x01(\tR\x05model\x12\x1d\n" +
+	"\achassis\x18\t \x01(\tH\x01R\achassis\x88\x01\x01\x12?\n" +
+	"\bhardware\x18\n" +
+	" \x01(\v2\x1e.service.ni_device.pb.HardwareH\x02R\bhardware\x88\x01\x01\x12#\n" +
 	"\n" +
-	"identifier\x18\n" +
-	" \x01(\tH\x03R\n" +
+	"identifier\x18\v \x01(\tH\x03R\n" +
 	"identifier\x88\x01\x01\x126\n" +
-	"\x06status\x18\v \x01(\v2\x19.service.status.pb.StatusH\x04R\x06status\x88\x01\x01\x12\x19\n" +
-	"\x05group\x18\f \x01(\tH\x05R\x05group\x88\x01\x01B\t\n" +
+	"\x06status\x18\f \x01(\v2\x19.service.status.pb.StatusH\x04R\x06status\x88\x01\x01\x12\x19\n" +
+	"\x05group\x18\r \x01(\tH\x05R\x05group\x88\x01\x01B\t\n" +
 	"\a_serialB\n" +
 	"\n" +
 	"\b_chassisB\v\n" +
 	"\t_hardwareB\r\n" +
 	"\v_identifierB\t\n" +
 	"\a_statusB\b\n" +
-	"\x06_groupJ\x04\b\r\x10\x0e\"@\n" +
+	"\x06_groupJ\x04\b\x0e\x10\x0f\"@\n" +
 	"\tWhereList\x123\n" +
 	"\x06values\x18\x01 \x03(\v2\x1b.service.ni_device.pb.WhereR\x06values\"\"\n" +
 	"\bUuidList\x12\x16\n" +
@@ -1641,26 +1661,28 @@ const file_core_pkg_service_ni_device_pb_ni_device_proto_rawDesc = "" +
 	"\x02in\x18\x02 \x01(\v2!.service.ni_device.pb.RackKeyListR\x02inB\x05\n" +
 	"\x03_eq\"&\n" +
 	"\fGroupKeyList\x12\x16\n" +
-	"\x06values\x18\x01 \x03(\tR\x06values\"\xc1\x06\n" +
+	"\x06values\x18\x01 \x03(\tR\x06values\"\xfe\x06\n" +
 	"\x05Where\x121\n" +
 	"\x03and\x18\x01 \x01(\v2\x1f.service.ni_device.pb.WhereListR\x03and\x12/\n" +
 	"\x02or\x18\x02 \x01(\v2\x1f.service.ni_device.pb.WhereListR\x02or\x122\n" +
 	"\x03not\x18\x03 \x01(\v2\x1b.service.ni_device.pb.WhereH\x00R\x03not\x88\x01\x01\x124\n" +
-	"\x03key\x18\x04 \x01(\v2\x1d.service.ni_device.pb.UuidSetH\x01R\x03key\x88\x01\x01\x12,\n" +
-	"\x04name\x18\x05 \x01(\v2\x13.x.filter.pb.StringH\x02R\x04name\x88\x01\x01\x120\n" +
-	"\x06serial\x18\x06 \x01(\v2\x13.x.filter.pb.StringH\x03R\x06serial\x88\x01\x01\x12=\n" +
-	"\rresource_name\x18\a \x01(\v2\x13.x.filter.pb.StringH\x04R\fresourceName\x88\x01\x01\x12.\n" +
-	"\x05alias\x18\b \x01(\v2\x13.x.filter.pb.StringH\x05R\x05alias\x88\x01\x01\x12.\n" +
-	"\x05model\x18\t \x01(\v2\x13.x.filter.pb.StringH\x06R\x05model\x88\x01\x01\x129\n" +
-	"\x04rack\x18\n" +
-	" \x01(\v2 .service.ni_device.pb.RackKeySetH\aR\x04rack\x88\x01\x01\x12<\n" +
-	"\achassis\x18\v \x01(\v2\x1d.service.ni_device.pb.UuidSetH\bR\achassis\x88\x01\x01\x12\x1b\n" +
-	"\x06nested\x18\f \x01(\bH\tR\x06nested\x88\x01\x01\x12:\n" +
-	"\x06groups\x18\r \x01(\v2\".service.ni_device.pb.GroupKeyListR\x06groups\x12\x1d\n" +
-	"\agrouped\x18\x0e \x01(\bH\n" +
-	"R\agrouped\x88\x01\x01B\x06\n" +
+	"\x03key\x18\x04 \x01(\v2\x1d.service.ni_device.pb.UuidSetH\x01R\x03key\x88\x01\x01\x120\n" +
+	"\x06handle\x18\x05 \x01(\v2\x13.x.filter.pb.StringH\x02R\x06handle\x88\x01\x01\x12,\n" +
+	"\x04name\x18\x06 \x01(\v2\x13.x.filter.pb.StringH\x03R\x04name\x88\x01\x01\x120\n" +
+	"\x06serial\x18\a \x01(\v2\x13.x.filter.pb.StringH\x04R\x06serial\x88\x01\x01\x12=\n" +
+	"\rresource_name\x18\b \x01(\v2\x13.x.filter.pb.StringH\x05R\fresourceName\x88\x01\x01\x12.\n" +
+	"\x05alias\x18\t \x01(\v2\x13.x.filter.pb.StringH\x06R\x05alias\x88\x01\x01\x12.\n" +
+	"\x05model\x18\n" +
+	" \x01(\v2\x13.x.filter.pb.StringH\aR\x05model\x88\x01\x01\x129\n" +
+	"\x04rack\x18\v \x01(\v2 .service.ni_device.pb.RackKeySetH\bR\x04rack\x88\x01\x01\x12<\n" +
+	"\achassis\x18\f \x01(\v2\x1d.service.ni_device.pb.UuidSetH\tR\achassis\x88\x01\x01\x12\x1b\n" +
+	"\x06nested\x18\r \x01(\bH\n" +
+	"R\x06nested\x88\x01\x01\x12:\n" +
+	"\x06groups\x18\x0e \x01(\v2\".service.ni_device.pb.GroupKeyListR\x06groups\x12\x1d\n" +
+	"\agrouped\x18\x0f \x01(\bH\vR\agrouped\x88\x01\x01B\x06\n" +
 	"\x04_notB\x06\n" +
-	"\x04_keyB\a\n" +
+	"\x04_keyB\t\n" +
+	"\a_handleB\a\n" +
 	"\x05_nameB\t\n" +
 	"\a_serialB\x10\n" +
 	"\x0e_resource_nameB\b\n" +
@@ -1671,7 +1693,7 @@ const file_core_pkg_service_ni_device_pb_ni_device_proto_rawDesc = "" +
 	"\b_chassisB\t\n" +
 	"\a_nestedB\n" +
 	"\n" +
-	"\b_groupedJ\x04\b\x0f\x10\x10\"Y\n" +
+	"\b_groupedJ\x04\b\x10\x10\x11\"Y\n" +
 	"\rStatusDetails\x12\x12\n" +
 	"\x04rack\x18\x01 \x01(\rR\x04rack\x12\x16\n" +
 	"\x06device\x18\x02 \x01(\tR\x06device\x12\x1c\n" +
@@ -1835,35 +1857,36 @@ var file_core_pkg_service_ni_device_pb_ni_device_proto_depIdxs = []int32{
 	5,  // 6: service.ni_device.pb.Where.or:type_name -> service.ni_device.pb.WhereList
 	11, // 7: service.ni_device.pb.Where.not:type_name -> service.ni_device.pb.Where
 	7,  // 8: service.ni_device.pb.Where.key:type_name -> service.ni_device.pb.UuidSet
-	21, // 9: service.ni_device.pb.Where.name:type_name -> x.filter.pb.String
-	21, // 10: service.ni_device.pb.Where.serial:type_name -> x.filter.pb.String
-	21, // 11: service.ni_device.pb.Where.resource_name:type_name -> x.filter.pb.String
-	21, // 12: service.ni_device.pb.Where.alias:type_name -> x.filter.pb.String
-	21, // 13: service.ni_device.pb.Where.model:type_name -> x.filter.pb.String
-	9,  // 14: service.ni_device.pb.Where.rack:type_name -> service.ni_device.pb.RackKeySet
-	7,  // 15: service.ni_device.pb.Where.chassis:type_name -> service.ni_device.pb.UuidSet
-	10, // 16: service.ni_device.pb.Where.groups:type_name -> service.ni_device.pb.GroupKeyList
-	19, // 17: service.ni_device.pb.Identity.hardware:type_name -> service.ni_device.pb.Hardware
-	0,  // 18: service.ni_device.pb.AnalogInputPort.terminal_configs:type_name -> service.ni_device.pb.TerminalConfig
-	0,  // 19: service.ni_device.pb.AnalogInputPort.default_terminal_config:type_name -> service.ni_device.pb.TerminalConfig
-	1,  // 20: service.ni_device.pb.AnalogInputPort.types:type_name -> service.ni_device.pb.AIChannelType
-	0,  // 21: service.ni_device.pb.AnalogOutputPort.terminal_configs:type_name -> service.ni_device.pb.TerminalConfig
-	2,  // 22: service.ni_device.pb.AnalogOutputPort.types:type_name -> service.ni_device.pb.AOChannelType
-	3,  // 23: service.ni_device.pb.CounterPort.types:type_name -> service.ni_device.pb.CIChannelType
-	15, // 24: service.ni_device.pb.Hardware.analog_inputs:type_name -> service.ni_device.pb.AnalogInputPort
-	16, // 25: service.ni_device.pb.Hardware.analog_outputs:type_name -> service.ni_device.pb.AnalogOutputPort
-	17, // 26: service.ni_device.pb.Hardware.counter_inputs:type_name -> service.ni_device.pb.CounterPort
-	17, // 27: service.ni_device.pb.Hardware.counter_outputs:type_name -> service.ni_device.pb.CounterPort
-	18, // 28: service.ni_device.pb.Hardware.digital_ports:type_name -> service.ni_device.pb.DigitalPort
-	22, // 29: service.ni_device.pb.Hardware.ai_voltage_ranges:type_name -> x.spatial.pb.ClosedBounds
-	22, // 30: service.ni_device.pb.Hardware.ai_current_ranges:type_name -> x.spatial.pb.ClosedBounds
-	22, // 31: service.ni_device.pb.Hardware.ao_voltage_ranges:type_name -> x.spatial.pb.ClosedBounds
-	22, // 32: service.ni_device.pb.Hardware.ao_current_ranges:type_name -> x.spatial.pb.ClosedBounds
-	33, // [33:33] is the sub-list for method output_type
-	33, // [33:33] is the sub-list for method input_type
-	33, // [33:33] is the sub-list for extension type_name
-	33, // [33:33] is the sub-list for extension extendee
-	0,  // [0:33] is the sub-list for field type_name
+	21, // 9: service.ni_device.pb.Where.handle:type_name -> x.filter.pb.String
+	21, // 10: service.ni_device.pb.Where.name:type_name -> x.filter.pb.String
+	21, // 11: service.ni_device.pb.Where.serial:type_name -> x.filter.pb.String
+	21, // 12: service.ni_device.pb.Where.resource_name:type_name -> x.filter.pb.String
+	21, // 13: service.ni_device.pb.Where.alias:type_name -> x.filter.pb.String
+	21, // 14: service.ni_device.pb.Where.model:type_name -> x.filter.pb.String
+	9,  // 15: service.ni_device.pb.Where.rack:type_name -> service.ni_device.pb.RackKeySet
+	7,  // 16: service.ni_device.pb.Where.chassis:type_name -> service.ni_device.pb.UuidSet
+	10, // 17: service.ni_device.pb.Where.groups:type_name -> service.ni_device.pb.GroupKeyList
+	19, // 18: service.ni_device.pb.Identity.hardware:type_name -> service.ni_device.pb.Hardware
+	0,  // 19: service.ni_device.pb.AnalogInputPort.terminal_configs:type_name -> service.ni_device.pb.TerminalConfig
+	0,  // 20: service.ni_device.pb.AnalogInputPort.default_terminal_config:type_name -> service.ni_device.pb.TerminalConfig
+	1,  // 21: service.ni_device.pb.AnalogInputPort.types:type_name -> service.ni_device.pb.AIChannelType
+	0,  // 22: service.ni_device.pb.AnalogOutputPort.terminal_configs:type_name -> service.ni_device.pb.TerminalConfig
+	2,  // 23: service.ni_device.pb.AnalogOutputPort.types:type_name -> service.ni_device.pb.AOChannelType
+	3,  // 24: service.ni_device.pb.CounterPort.types:type_name -> service.ni_device.pb.CIChannelType
+	15, // 25: service.ni_device.pb.Hardware.analog_inputs:type_name -> service.ni_device.pb.AnalogInputPort
+	16, // 26: service.ni_device.pb.Hardware.analog_outputs:type_name -> service.ni_device.pb.AnalogOutputPort
+	17, // 27: service.ni_device.pb.Hardware.counter_inputs:type_name -> service.ni_device.pb.CounterPort
+	17, // 28: service.ni_device.pb.Hardware.counter_outputs:type_name -> service.ni_device.pb.CounterPort
+	18, // 29: service.ni_device.pb.Hardware.digital_ports:type_name -> service.ni_device.pb.DigitalPort
+	22, // 30: service.ni_device.pb.Hardware.ai_voltage_ranges:type_name -> x.spatial.pb.ClosedBounds
+	22, // 31: service.ni_device.pb.Hardware.ai_current_ranges:type_name -> x.spatial.pb.ClosedBounds
+	22, // 32: service.ni_device.pb.Hardware.ao_voltage_ranges:type_name -> x.spatial.pb.ClosedBounds
+	22, // 33: service.ni_device.pb.Hardware.ao_current_ranges:type_name -> x.spatial.pb.ClosedBounds
+	34, // [34:34] is the sub-list for method output_type
+	34, // [34:34] is the sub-list for method input_type
+	34, // [34:34] is the sub-list for extension type_name
+	34, // [34:34] is the sub-list for extension extendee
+	0,  // [0:34] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_service_ni_device_pb_ni_device_proto_init() }

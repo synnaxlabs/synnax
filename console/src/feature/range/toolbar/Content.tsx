@@ -370,7 +370,8 @@ const Draft = ({
         level="p"
         value={name}
         onChange={setName}
-        placeholder="Range name"
+        placeholder="Name"
+        aria-label="Range name"
         className={CSS.BE(B, "draft-input")}
         onKeyDown={handleKeyDown}
       />
