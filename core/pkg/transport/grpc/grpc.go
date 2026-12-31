@@ -158,6 +158,10 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		apitask.ProvisionRequest,
 		apitask.ProvisionResponse,
 	]{}
+	t.TaskChangeSource = noop.UnaryServer[
+		apitask.ChangeSourceRequest,
+		apitask.ChangeSourceResponse,
+	]{}
 
 	// DEVICE REPLACE
 	t.NIDeviceReplace = noop.UnaryServer[apinidevice.ReplaceRequest, struct{}]{}
