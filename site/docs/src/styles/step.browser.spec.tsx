@@ -10,7 +10,9 @@
 import "@synnaxlabs/site-common/article/article.css";
 
 import { resolve, treatment } from "@synnaxlabs/lyra/styletest";
+import { Diagram } from "@synnaxlabs/site-common/diagram";
 import outline from "@synnaxlabs/site-common/outline/Outline.astro?raw";
+import rule from "@synnaxlabs/site-common/rule/Item.astro?raw";
 import step from "@synnaxlabs/site-common/text/Step.astro?raw";
 import { describe, expect, it } from "vitest";
 import { render } from "vitest-browser-react";
@@ -49,5 +51,32 @@ describe("steps", () => {
     const marker = getComputedStyle(container.querySelector("li")!, "::before");
     expect(marker.content).toContain("counter");
     expect(marker.fontFamily).toBe(resolve("var(--pluto-font-family)", "font-family"));
+  });
+
+  it("should number the rules of a list in the text font", async () => {
+    const { container } = await render(
+      <>
+        <AstroStyle source={rule} />
+        <a href="#name" className="rule-item__number" aria-hidden />
+      </>,
+    );
+    const number = container.querySelector(".rule-item__number")!;
+    expect(treatment(number)).toBe("numeric");
+  });
+
+  it("should show the numbers of a handoff diagram in the text font", async () => {
+    const { container } = await render(
+      <Diagram.Handoff
+        title="Handoff"
+        writers={[{ name: "A", authority: [100] }]}
+        events={[{ label: "A opens", reason: "A is alone." }]}
+      />,
+    );
+    for (const part of ["badge", "bar", "number"]) {
+      const element = container.querySelector(`.handoff-diagram__${part}`)!;
+      expect(treatment(element)).toBe("numeric");
+    }
+    const legend = container.querySelector(".handoff-diagram__legend-value")!;
+    expect(treatment(legend)).toBe("prose");
   });
 });

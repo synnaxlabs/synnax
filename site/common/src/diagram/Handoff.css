@@ -60,9 +60,7 @@
     border: 1px solid var(--pluto-gray-l3);
     border-radius: var(--pluto-border-radius-small);
     background: var(--pluto-gray-l2);
-    font:
-        500 11px/1 "Geist Mono",
-        monospace;
+    font: 500 11px/1 var(--pluto-font-family);
     font-variant-numeric: tabular-nums;
     color: var(--pluto-gray-l9);
 }
@@ -100,9 +98,7 @@
     border-radius: 7px;
     overflow: hidden;
     white-space: nowrap;
-    font:
-        500 12px/1 "Geist Mono",
-        monospace;
+    font: 500 12px/1 var(--pluto-font-family);
     font-variant-numeric: tabular-nums;
 }
 
@@ -170,9 +166,7 @@
 }
 
 .handoff-diagram__legend-value {
-    font:
-        500 11px/1 "Geist Mono",
-        monospace;
+    font: 500 11px/1 var(--pluto-font-family);
     color: var(--pluto-gray-l9);
 }
 
