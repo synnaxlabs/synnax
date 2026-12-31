@@ -217,6 +217,13 @@ jobs:
             echo "specific=true" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Record the free disk space
+        if: runner.os == 'Linux'
+        run: |
+          nohup bash -c 'while true; do
+            df --output=avail -B1M / | tail -1; sleep 2
+          done' > "$RUNNER_TEMP/free.log" 2> /dev/null &
+
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -383,9 +390,12 @@ jobs:
             lint --new-from-merge-base= "${packages[@]}"
           fi
 
-      - name: Show the free disk space
+      - name: Show the lowest free disk space
         if: always() && runner.os == 'Linux'
-        run: df -h /
+        run: |
+          df -h /
+          echo "samples: $(wc -l < "$RUNNER_TEMP/free.log")"
+          echo "lowest free MB: $(sort -n "$RUNNER_TEMP/free.log" | head -1)"
 
       # Each save holds every entry it restored, so stale builds pile up until their
       # extraction fills the disk. An entry with an mtime from before the build did not
@@ -436,6 +446,13 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+
+      - name: Record the free disk space
+        if: runner.os == 'Linux'
+        run: |
+          nohup bash -c 'while true; do
+            df --output=avail -B1M / | tail -1; sleep 2
+          done' > "$RUNNER_TEMP/free.log" 2> /dev/null &
 
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -493,9 +510,12 @@ jobs:
           GOOS: ${{ matrix.goos }}
         run: go fix -diff ./...
 
-      - name: Show the free disk space
+      - name: Show the lowest free disk space
         if: always() && runner.os == 'Linux'
-        run: df -h /
+        run: |
+          df -h /
+          echo "samples: $(wc -l < "$RUNNER_TEMP/free.log")"
+          echo "lowest free MB: $(sort -n "$RUNNER_TEMP/free.log" | head -1)"
 
       # An entry with an mtime from before the build did not serve this run, and go fix
       # uses no golangci-lint entry.
@@ -599,6 +619,13 @@ jobs:
           Add-Content $env:GITHUB_ENV "GOCACHE=$env:RUNNER_TEMP\gocache"
           Add-Content $env:GITHUB_ENV "GOMODCACHE=$env:RUNNER_TEMP\gomod"
           Add-Content $env:GITHUB_ENV "GOTMPDIR=$env:RUNNER_TEMP\gotmp"
+
+      - name: Record the free disk space
+        if: runner.os == 'Linux'
+        run: |
+          nohup bash -c 'while true; do
+            df --output=avail -B1M / | tail -1; sleep 2
+          done' > "$RUNNER_TEMP/free.log" 2> /dev/null &
 
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -1006,9 +1033,12 @@ jobs:
           path: ${{ runner.temp }}/specs
           retention-days: 1
 
-      - name: Show the free disk space
+      - name: Show the lowest free disk space
         if: always() && runner.os == 'Linux'
-        run: df -h /
+        run: |
+          df -h /
+          echo "samples: $(wc -l < "$RUNNER_TEMP/free.log")"
+          echo "lowest free MB: $(sort -n "$RUNNER_TEMP/free.log" | head -1)"
 
       # Each save holds every entry it restored, so stale builds pile up until their
       # extraction fills the disk. An entry with an mtime from before the build did not
