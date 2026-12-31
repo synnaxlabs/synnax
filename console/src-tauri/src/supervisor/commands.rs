@@ -18,9 +18,9 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, ExitRequestApi, Manager, RESTART_EXIT_CODE, Runtime, State};
 use tokio::sync::Mutex;
 
-use desktop::discovery;
+use desktop::{background::Background, discovery};
 
-use super::{Config, History, Status, Supervisor, diagnostics};
+use super::{Config, History, Status, Supervisor, diagnostics, launch};
 use crate::install;
 
 /// The event every window receives on each status change.
@@ -148,7 +148,8 @@ pub fn init<R: Runtime>(app: &AppHandle<R>) -> Result<(), Box<dyn std::error::Er
         app.path().config_dir()?
     };
     let discovery_path = discovery::path(&discovery_dir);
-    let cfg = Config::new(program, local, data_dir.clone(), log_dir.clone());
+    let password = app.state::<Background<()>>().then(|()| launch::password());
+    let cfg = Config::new(program, local, data_dir.clone(), log_dir.clone(), password);
     // Supervisor::open spawns onto the current runtime, which setup does not enter.
     let supervisor = tauri::async_runtime::block_on(async { Supervisor::open(cfg) })?;
     let mut status = supervisor.subscribe();

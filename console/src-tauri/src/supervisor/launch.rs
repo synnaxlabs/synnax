@@ -25,10 +25,11 @@ pub const USERNAME: &str = "synnax";
 /// The environment variable the Core reads its root password from.
 pub const PASSWORD_ENV: &str = "SYNNAX_PASSWORD";
 
-/// Returns a new random root password: 32 bytes, hex encoded.
+/// Returns a new random root password: 32 bytes, hex encoded. It comes from the FIPS
+/// module, so load that first.
 pub fn password() -> io::Result<String> {
     let mut bytes = [0u8; 32];
-    getrandom::fill(&mut bytes).map_err(|err| io::Error::other(err.to_string()))?;
+    openssl::rand::rand_priv_bytes(&mut bytes)?;
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 

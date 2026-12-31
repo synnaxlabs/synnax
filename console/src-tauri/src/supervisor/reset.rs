@@ -71,6 +71,8 @@ fn retire(dir: &Path) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use desktop::background::Background;
+
     use super::*;
 
     fn cfg(root: &Path) -> Config {
@@ -79,6 +81,7 @@ mod tests {
             root.join("work"),
             root.join("work").join("core"),
             root.join("logs"),
+            Background::run(|| Ok(String::new())),
         )
     }
 
