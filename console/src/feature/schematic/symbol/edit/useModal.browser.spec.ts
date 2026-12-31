@@ -784,7 +784,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       await openEditModal();
       const line = getInspectorSection("Look");
       const box = getInspectorBody();
-      const name = screen.getByPlaceholderText("Part name");
+      const name = within(getInspector()).getByDisplayValue("Part 1");
       const { top } = name.getBoundingClientRect();
       const { fits, scrolls } = scrollGaps(line, box);
       expect(scrolls).toEqual(fits);
