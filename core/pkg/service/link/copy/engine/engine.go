@@ -66,6 +66,9 @@ type Copy struct {
 	// Aggregation is what the copy holds of each group. The first sample of a group
 	// goes out at once, and any other value once this Core stored the group.
 	Aggregation telem.Aggregation
+	// Waits is true for a copy that takes no samples yet. The Engine sends it nothing,
+	// and keeps what it owes for a later Engine.
+	Waits bool
 }
 
 // Config is the configuration of an Engine.
@@ -103,6 +106,11 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Copies func(context.Context) (map[channel.Key]Copy, error)
+	// GiveUnits is writer.Config.GiveUnits. The writers of the Engine can call it at
+	// the same time.
+	//
+	// [REQUIRED]
+	GiveUnits func(context.Context, map[channel.Key]uint16) error
 	// Positions holds, for each channel here, the time before which the other Core has
 	// each sample that Fills does not hold. It must hold each channel of Copies, and no
 	// time before Start.
@@ -171,6 +179,7 @@ func (c Config) Override(other Config) Config {
 	c.Deletes = override.Nil(c.Deletes, other.Deletes)
 	c.KeepsDeleted = c.KeepsDeleted || other.KeepsDeleted
 	c.Copies = override.Nil(c.Copies, other.Copies)
+	c.GiveUnits = override.Nil(c.GiveUnits, other.GiveUnits)
 	c.Positions = override.Nil(c.Positions, other.Positions)
 	c.Start = override.Numeric(c.Start, other.Start)
 	c.Name = override.String(c.Name, other.Name)
@@ -191,6 +200,7 @@ func (c Config) Validate() error {
 	v.NotNil("fills", c.Fills)
 	v.NotNil("deletes", c.Deletes)
 	v.NotNil("copies", c.Copies)
+	v.NotNil("give_units", c.GiveUnits)
 	v.NotEmptyString("name", c.Name)
 	v.Ternary(
 		"scan_interval", c.ScanInterval <= c.MaxLag, "must be above the longest lag",
@@ -336,14 +346,17 @@ func (e *Engine) attempt(ctx context.Context) (err error) {
 	if err != nil {
 		return err
 	}
+	held := set.New(lo.Keys(copies)...)
+	copies = lo.OmitBy(copies, func(_ channel.Key, c Copy) bool { return c.Waits })
 	if len(copies) == 0 {
-		e.update(func(s *State) { s.Counted = true })
+		// The attempts that failed copied what waits now.
+		e.update(func(s *State) { s.Err, s.Counted = nil, true })
 		<-ctx.Done()
 		return ctx.Err()
 	}
 	samples, groups := bySetting(copies)
 	e.cfg.Fills.Restart()
-	e.cfg.Deletes.keep(set.New(lo.Keys(copies)...))
+	e.cfg.Deletes.keep(held)
 	e.taken, e.uncounted = nil, len(groups)
 	sCtx, cancel := signal.WithCancel(
 		ctx, signal.WithInstrumentation(e.cfg.Instrumentation),
@@ -418,12 +431,13 @@ func (e *Engine) writerConfig(
 	groups []channel.Keys,
 ) writer.Config {
 	return writer.Config{
-		Stream:   e.cfg.Remote.Stream,
-		Copies:   copies,
-		Groups:   groups,
-		Name:     e.cfg.Name,
-		Mode:     mode,
-		OnRefuse: e.onRefuse,
+		Stream:    e.cfg.Remote.Stream,
+		Copies:    copies,
+		Groups:    groups,
+		GiveUnits: e.cfg.GiveUnits,
+		Name:      e.cfg.Name,
+		Mode:      mode,
+		OnRefuse:  e.onRefuse,
 	}
 }
 

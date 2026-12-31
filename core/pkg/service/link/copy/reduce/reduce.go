@@ -72,7 +72,7 @@ func New(aggregation telem.Aggregation, size uint32) *Reducer {
 // missing, and around one without its first samples: a point can come between it and
 // the group before it later. No two parts of a group have the same place. A point of a
 // clock can come twice. Add leaves out samples of a type that has no such values, and
-// when the type changes inside a group, those of the old type.
+// when the type or the unit changes inside a group, those from before the change.
 func (r *Reducer) Add(fr framer.Frame) (points framer.Frame) {
 	for clock, cuts := range r.cuts {
 		p, isOpen := r.open[channel.Key(clock)]
@@ -143,7 +143,7 @@ func (r *Reducer) add(key channel.Key, s telem.Series) (ended []telem.Series) {
 	if isOpen && !goesOn {
 		ended = append(ended, r.end(p))
 	}
-	if goesOn && p.points.DataType == s.DataType {
+	if goesOn && p.points.DataType == s.DataType && p.points.Unit == s.Unit {
 		var whole telem.Group
 		points, _, whole = points.AbsorbPrev(p.points, p.group, *head)
 		head, first = &whole, p.first

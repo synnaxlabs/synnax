@@ -376,6 +376,9 @@ type progress struct {
 	lost set.Set[channel.Key]
 	// left holds the channels of positions that the last start did not copy.
 	left set.Set[channel.Key]
+	// refusedUnits holds why the other Core refused the units of channels here. Nothing
+	// of them is sent.
+	refusedUnits map[channel.Key]string
 	// keepsDeleted is true when the other Core makes no deletes. The deletes then only
 	// move the positions back.
 	keepsDeleted bool
@@ -945,6 +948,20 @@ func (p *progress) describeLocked() string {
 // the task keeps up to date. p.mu must be held.
 func (p *progress) copiesLocked(key channel.Key) bool {
 	return !p.deleted.Contains(key) && !p.lost.Contains(key) && !p.left.Contains(key)
+}
+
+// refuseUnits replaces why the other Core refused the units of channels.
+func (p *progress) refuseUnits(refused map[channel.Key]string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.refusedUnits = refused
+}
+
+// refusals returns what refuseUnits got last. The caller must not change it.
+func (p *progress) refusals() map[channel.Key]string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.refusedUnits
 }
 
 // deletedThere returns how many channels a person deleted on the other Core.

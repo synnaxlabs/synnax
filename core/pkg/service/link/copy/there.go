@@ -13,6 +13,7 @@ import (
 	"context"
 	"io"
 	"slices"
+	"sync"
 	"uuid"
 
 	"github.com/samber/lo"
@@ -32,6 +33,7 @@ import (
 	"github.com/synnaxlabs/x/http"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
+	"golang.org/x/sync/errgroup"
 )
 
 const (
@@ -59,6 +61,9 @@ type (
 		Project     *project.Key    `json:"project,omitempty"`
 		Origin      *channel.Origin `json:"origin,omitempty"`
 		Reduced     bool            `json:"reduced"`
+		// UnitKey and Units are the unit and the units of the channel, by key.
+		UnitKey channel.UnitKey            `json:"unit_key"`
+		Units   map[channel.UnitKey]string `json:"units,omitzero"`
 	}
 	channelRetrieveRequest struct {
 		Where      *channel.Where `json:"where,omitempty"`
@@ -92,6 +97,33 @@ type (
 		Bounds telem.TimeRange `json:"bounds"`
 	}
 )
+
+// hasLostUnit reports whether here, the channel of ch, lost its unit. No channel goes
+// back to having none, so this Core was then rebuilt from a backup without the unit.
+func (ch thereChannel) hasLostUnit(here channel.Channel) bool {
+	return here.Unit == channel.UnlabeledUnit && here.UnitText() == "" &&
+		ch.UnitKey != channel.UnlabeledUnit
+}
+
+// mirror returns what gives ch the units of here, and false when ch has them. A copy
+// keeps its unit when here lost it.
+func (ch thereChannel) mirror(
+	here channel.Channel,
+) (units channel.MirrorUnitsPayload, needed bool) {
+	units = channel.MirrorUnitsPayload{Unit: here.Unit, Units: here.Units}
+	if ch.hasLostUnit(here) {
+		units.Unit = ch.UnitKey
+		units.Units = lo.Assign(
+			map[channel.UnitKey]string{ch.UnitKey: ch.Units[ch.UnitKey]}, here.Units,
+		)
+	}
+	for key, text := range units.Units {
+		if held, ok := ch.Units[key]; !ok || held != text {
+			return units, true
+		}
+	}
+	return units, ch.UnitKey != units.Unit
+}
 
 // place returns the place of ch.
 func (ch thereChannel) place() group.Sibling {
@@ -453,6 +485,43 @@ func (t *there) update(
 		}
 	}
 	return nil
+}
+
+// mirrorUnits gives the copy of each of channels its units, so that it can hold samples
+// in each of them. A copy that has them gets no call. It returns why the other Core
+// refused the units, by the channel here.
+func (t *there) mirrorUnits(
+	ctx context.Context,
+	channels []channel.Channel,
+	copies map[channel.Key]thereChannel,
+) (map[channel.Key]string, error) {
+	var (
+		mu      sync.Mutex
+		refused = make(map[channel.Key]string)
+	)
+	edits, ctx := errgroup.WithContext(ctx)
+	edits.SetLimit(engine.MaxAsks)
+	for _, ch := range channels {
+		held, ok := copies[ch.Key()]
+		if !ok {
+			continue
+		}
+		units, needed := held.mirror(ch)
+		if !needed {
+			continue
+		}
+		edits.Go(func() error {
+			err := t.edit(ctx, held.Key, channel.NewMirrorUnitsAction(units))
+			if !errors.IsAny(err, validate.ErrValidation, access.ErrDenied) {
+				return err
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			refused[ch.Key()] = err.Error()
+			return nil
+		})
+	}
+	return refused, edits.Wait()
 }
 
 func (t *there) edit(

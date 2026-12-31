@@ -53,7 +53,9 @@ type sender struct {
 	factory *linkcopy.Factory
 	// saveInterval is that of the next factory.
 	saveInterval telem.TimeSpan
-	close        func()
+	// isSlow makes the next factory follow changes and try again only after an hour.
+	isSlow bool
+	close  func()
 }
 
 func serveSender(ctx context.Context, name string) *sender {
@@ -108,6 +110,10 @@ func (s *sender) reopen(ctx context.Context) {
 		// One factory at a time can hold the progress of a Core.
 		Expect(s.LinkCopyFactory.Close()).To(Succeed())
 	}
+	follow, retry := 50*telem.Millisecond, 10*time.Millisecond
+	if s.isSlow {
+		follow, retry = telem.Hour, time.Hour
+	}
 	s.factory = MustSucceed(linkcopy.OpenFactory(ctx, linkcopy.FactoryConfig{
 		DB:         s.DB,
 		Status:     s.Status,
@@ -126,8 +132,10 @@ func (s *sender) reopen(ctx context.Context) {
 		MetricsFolder:  s.Metrics.Folder,
 		IsMetric:       s.Metrics.IsMetric,
 		SaveInterval:   s.saveInterval,
-		FollowInterval: 50 * telem.Millisecond,
-		Retry:          breaker.Config{BaseInterval: 10 * time.Millisecond},
+		FollowInterval: follow,
+		Retry: breaker.Config{
+			BaseInterval: retry, MaxInterval: max(retry, 10*time.Second),
+		},
 	}))
 	f := s.factory
 	stop := StartRun(f.Run)
@@ -911,6 +919,216 @@ var _ = Describe("Copy", func() {
 					"Take what cannot be copied out of the task."),
 			))
 		here.arrive(ctx, other, keys, 1)
+	})
+
+	Describe("Units", func() {
+		type units = map[channel.UnitKey]string
+		var (
+			keys   channel.Keys
+			setPSI = channel.NewSetUnitAction(channel.SetUnitPayload{Unit: "psi"})
+			// labelBar gives the samples from before setPSI the unit that they had.
+			labelBar = channel.NewLabelUnitAction(channel.LabelUnitPayload{
+				Key: channel.UnlabeledUnit, Unit: "bar",
+			})
+		)
+		BeforeEach(func(ctx SpecContext) {
+			keys = here.channels(ctx, nil, "p_01")
+		})
+		// unitsOf returns the units of what the copy of keys[0] stores in the time from
+		// second start to second end.
+		unitsOf := func(ctx context.Context, start, end int64) []channel.UnitKey {
+			GinkgoHelper()
+			held := MustSucceed(here.copyOf(ctx, other, keys[0]))
+			return MustSucceed(
+				other.Channel.StoredUnits(ctx, held.Key(), telem.TimeRange{
+					Start: telem.TimeStamp(start) * telem.SecondTS,
+					End:   telem.TimeStamp(end) * telem.SecondTS,
+				}),
+			)
+		}
+
+		It("Should give a copy the units that its channel gets while it copies", func(
+			ctx SpecContext,
+		) {
+			here.store(ctx, keys, 1)
+			DeferCleanup(here.start(ctx, here.newTask(ctx, "Copy", everything())))
+			here.arrive(ctx, other, keys, 1)
+			here.ApplyTo(ctx, keys[0], setPSI)
+			here.store(ctx, keys, 5)
+			here.arrive(ctx, other, keys, 1, 5)
+			Expect(here.copyOf(ctx, other, keys[0])).To(SatisfyAll(
+				HaveField("Unit", firstPSI),
+				HaveField("Units", units{firstPSI: "psi"}),
+			))
+			Expect(unitsOf(ctx, 0, 3)).To(Equal([]channel.UnitKey{0}))
+			Expect(unitsOf(ctx, 3, 9)).To(Equal([]channel.UnitKey{firstPSI}))
+			here.ApplyTo(ctx, keys[0], labelBar)
+			Eventually(here.copyOf).WithArguments(ctx, other, keys[0]).
+				WithTimeout(10 * time.Second).
+				Should(HaveField("Units", units{0: "bar", firstPSI: "psi"}))
+		})
+
+		It("Should go on when a channel gets a unit, with no new attempt", func(
+			ctx SpecContext,
+		) {
+			// An attempt that ends, or a wait for the next look, now ends the spec.
+			here.isSlow = true
+			here.reopen(ctx)
+			keys = append(keys, here.channels(ctx, nil, "p_02")...)
+			here.store(ctx, keys, 1)
+			t := here.newTask(ctx, "Copy", everything())
+			DeferCleanup(here.start(ctx, t))
+			here.arrive(ctx, other, keys, 1)
+			here.ApplyTo(ctx, keys[0], setPSI, labelBar)
+			here.store(ctx, keys, 5)
+			here.arrive(ctx, other, keys, 1, 5)
+			here.store(ctx, keys, 6)
+			here.arrive(ctx, other, keys, 1, 5, 6)
+			Expect(here.copyOf(ctx, other, keys[0])).
+				To(HaveField("Units", units{0: "bar", firstPSI: "psi"}))
+			Expect(unitsOf(ctx, 0, 3)).To(Equal([]channel.UnitKey{0}))
+			Expect(unitsOf(ctx, 3, 9)).To(Equal([]channel.UnitKey{firstPSI}))
+			Expect(here.statusOf(ctx, t)).
+				To(HaveField("Variant", status.VariantSuccess))
+		})
+
+		It("Should keep the unit that a person gives a copy of a channel without one",
+			func(ctx SpecContext) {
+				here.store(ctx, keys, 1)
+				DeferCleanup(here.start(ctx, here.newTask(ctx, "Copy", everything())))
+				here.arrive(ctx, other, keys, 1)
+				held := MustSucceed(here.copyOf(ctx, other, keys[0]))
+				other.ApplyTo(ctx, held.Key(), labelBar)
+				here.rename(ctx, keys[0], "p_02")
+				Eventually(here.copyOf).WithArguments(ctx, other, keys[0]).
+					WithTimeout(10 * time.Second).
+					Should(HaveField("Name", "p_02"))
+				here.store(ctx, keys, 5)
+				here.arrive(ctx, other, keys, 1, 5)
+				Expect(here.copyOf(ctx, other, keys[0])).To(SatisfyAll(
+					HaveField("Unit", channel.UnlabeledUnit),
+					HaveField("Units", units{0: "bar"}),
+				))
+				Expect(unitsOf(ctx, 0, 9)).To(Equal([]channel.UnitKey{0}))
+			},
+		)
+
+		It("Should leave out only the channel whose units the other Core refuses", func(
+			ctx SpecContext,
+		) {
+			rest := here.channels(ctx, nil, "p_02")
+			here.store(ctx, keys, 1)
+			here.store(ctx, rest, 1)
+			t := here.newTask(ctx, "Copy", everything())
+			DeferCleanup(here.start(ctx, t))
+			here.arrive(ctx, other, keys, 1)
+			here.arrive(ctx, other, rest, 1)
+			held := MustSucceed(here.copyOf(ctx, other, keys[0]))
+			script := MustSucceed(other.Framer.OpenWriter(
+				context.WithoutCancel(ctx), framer.WriterConfig{
+					Keys:           channel.Keys{held.Key()},
+					ControlSubject: control.Subject{Name: "Script"},
+				},
+			))
+			here.ApplyTo(ctx, keys[0], setPSI)
+			here.store(ctx, keys, 5)
+			here.store(ctx, rest, 5)
+			here.arrive(ctx, other, rest, 1, 5)
+			Eventually(here.statusOf).WithArguments(ctx, t).
+				WithTimeout(10 * time.Second).
+				Should(SatisfyAll(
+					HaveField("Variant", status.VariantWarning),
+					HaveField("Message", "1 channel not copied to Core B"),
+					HaveField("Description", SatisfyAll(
+						ContainSubstring("Core B refused the units of `p_01`"),
+						ContainSubstring("Script"),
+					)),
+				))
+			here.arrive(ctx, other, keys, 1)
+
+			By("Going on once the writer there closes")
+			Expect(script.Close()).To(Succeed())
+			here.arrive(ctx, other, keys, 1, 5)
+			Expect(unitsOf(ctx, 3, 9)).To(Equal([]channel.UnitKey{firstPSI}))
+			Eventually(here.statusOf).WithArguments(ctx, t).
+				WithTimeout(10 * time.Second).
+				Should(HaveField("Variant", status.VariantSuccess))
+		})
+
+		It("Should wait for the units of its only channel, with what it owes", func(
+			ctx SpecContext,
+		) {
+			here.store(ctx, keys, 1, 2)
+			t := here.newTask(ctx, "Copy", everything())
+			stop := here.start(ctx, t)
+			here.arrive(ctx, other, keys, 1, 2)
+			held := MustSucceed(here.copyOf(ctx, other, keys[0]))
+			script := MustSucceed(other.Framer.OpenWriter(
+				context.WithoutCancel(ctx), framer.WriterConfig{
+					Keys:           channel.Keys{held.Key()},
+					ControlSubject: control.Subject{Name: "Script"},
+				},
+			))
+			here.ApplyTo(ctx, keys[0], setPSI)
+			here.store(ctx, keys, 5)
+			waits := func() {
+				GinkgoHelper()
+				Eventually(here.statusOf).WithArguments(ctx, t).
+					WithTimeout(10 * time.Second).
+					Should(SatisfyAll(
+						HaveField("Message", "1 channel not copied to Core B"),
+						HaveField("Description", ContainSubstring("Script")),
+					))
+			}
+			waits()
+
+			By("Keeping a delete over a restart of the task")
+			Expect(here.Framer.DeleteTimeRange(
+				ctx, keys, (2 * telem.SecondTS).Range(3*telem.SecondTS),
+			)).To(Succeed())
+			stop()
+			DeferCleanup(here.start(ctx, t))
+			waits()
+			Expect(script.Close()).To(Succeed())
+			here.arrive(ctx, other, keys, 1, 5)
+		})
+
+		It("Should send each sample in the unit that this Core stores it in", func(
+			ctx SpecContext,
+		) {
+			here.store(ctx, keys, 1, 2)
+			here.ApplyTo(ctx, keys[0], setPSI, labelBar)
+			here.store(ctx, keys, 5, 6)
+			DeferCleanup(here.start(ctx, here.newTask(ctx, "Copy", everything())))
+			here.arrive(ctx, other, keys, 1, 2, 5, 6)
+			Expect(unitsOf(ctx, 0, 4)).To(Equal([]channel.UnitKey{0}))
+			Expect(unitsOf(ctx, 4, 9)).To(Equal([]channel.UnitKey{firstPSI}))
+
+			By("Taking late samples of the old unit")
+			w := MustOpen(here.Framer.OpenWriter(ctx, framer.WriterConfig{
+				Keys: keys, Mode: framer.WriterModePersistOnly,
+				ControlSubject: control.Subject{Name: "Import"},
+				UnitKeys:       map[channel.Key]uint16{keys[0]: 0},
+			}))
+			MustSucceed(w.Write(secondsFrame(w, keys, 4)))
+			Expect(w.Close()).To(Succeed())
+			here.arrive(ctx, other, keys, 1, 2, 4, 5, 6)
+			Expect(unitsOf(ctx, 4, 5)).To(Equal([]channel.UnitKey{0}))
+		})
+
+		It("Should send averages in the unit of their samples", func(ctx SpecContext) {
+			here.store(ctx, keys, 1, 3)
+			here.ApplyTo(ctx, keys[0], setPSI, labelBar)
+			// Sample 9 starts the third group, so the second one goes out.
+			here.store(ctx, keys, 5, 7, 9)
+			cfg := everything()
+			cfg.Sources[0].Every = 2
+			cfg.Sources[0].Aggregation = telem.AggregationAverage
+			DeferCleanup(here.start(ctx, here.newTask(ctx, "Copy", cfg)))
+			here.arrive(ctx, other, keys, 2, 6)
+			Expect(unitsOf(ctx, 0, 4)).To(Equal([]channel.UnitKey{0}))
+			Expect(unitsOf(ctx, 4, 9)).To(Equal([]channel.UnitKey{firstPSI}))
+		})
 	})
 
 	Describe("A channel that was deleted there", func() {

@@ -50,8 +50,9 @@ type UnitLabel struct {
 
 // setUnit returns c with the unit that text names for its new samples. The samples that
 // c has keep theirs. It returns an error wrapping validate.ErrValidation when c has
-// another unit, because no automation can keep reading in the old one yet, when c has
-// no entry left for the unit, and when text is not one short line.
+// another unit, because no automation can keep reading in the old one yet, when c is a
+// copy, whose unit is that of its origin, when c has no entry left for the unit, and
+// when text is not one short line.
 func setUnit(c Channel, text string) (Channel, error) {
 	text, err := parseUnit(text)
 	if err != nil {
@@ -60,6 +61,15 @@ func setUnit(c Channel, text string) (Channel, error) {
 	has := c.UnitText()
 	if text == has {
 		return c, nil
+	}
+	if c.Origin != nil {
+		return Channel{}, validate.PathedError(
+			validate.Errorf(
+				"channel %q is a copy: set the unit on the Core that it comes from",
+				c.Name,
+			),
+			"unit",
+		)
 	}
 	if has != "" {
 		return Channel{}, validate.PathedError(
@@ -158,6 +168,55 @@ func (w Writer) unitsLabeled(
 	return nil
 }
 
+// RestoreUnits gives each channel the entries of units that it lacks, with their keys,
+// such as those that this Core lost when it was rebuilt. An entry that a channel has
+// keeps its text, and the new samples of the channel keep their unit. It never adds
+// UnlabeledUnit, which would also label the samples that came since. It returns an
+// error wrapping query.ErrNotFound when no channel has a key, and one wrapping
+// validate.ErrValidation, at the key of the channel, when an entry is not one that a
+// channel can have.
+func (w Writer) RestoreUnits(
+	ctx context.Context,
+	units map[Key]map[UnitKey]string,
+) error {
+	var channels []Channel
+	if err := gorp.BindValues(w.svc.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Channel](slices.Sorted(maps.Keys(units))...)),
+		&channels).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	labels := make(map[Key]UnitLabel)
+	for _, c := range channels {
+		prev := c
+		var acts []Action
+		for _, key := range slices.Sorted(maps.Keys(units[c.Key()])) {
+			if _, ok := c.Units[key]; ok || key == UnlabeledUnit {
+				continue
+			}
+			text, err := parseEntry(key, units[c.Key()][key])
+			if err != nil {
+				return validate.PathedError(err, c.Key().String())
+			}
+			c.Units = withUnit(c.Units, key, text)
+			acts = append(acts, NewLabelUnitAction(
+				LabelUnitPayload{Key: key, Unit: text},
+			))
+		}
+		if len(acts) == 0 {
+			continue
+		}
+		if err := w.svc.table.NewCreate().Entry(&c).Exec(ctx, w.tx); err != nil {
+			return err
+		}
+		w.dispatcher.Attach(w.tx, c.Key(), acts...)
+		if label, ok := labelChange(prev, c); ok {
+			labels[c.Key()] = label
+		}
+	}
+	return w.unitsLabeled(ctx, labels, nil)
+}
+
 // UnitTexts returns the text of the unit of each channel of keys, as snap holds them,
 // without the channels that have no unit or do not exist. A channel with samples in a
 // unit, but no unit for its new ones, gives the one with the lowest key.
@@ -247,6 +306,61 @@ func LabelUnit(c Channel, key UnitKey, text string) (Channel, error) {
 	}
 	c.Units = withUnit(c.Units, key, text)
 	return c, nil
+}
+
+// MirrorUnits returns c, a copy, with current and units, the Channel.Unit and
+// Channel.Units of its origin. The samples of c hold the keys that they have there, so
+// each text keeps its key. An entry that only c has stays, since samples of c can be in
+// it. MirrorUnits returns an error wrapping validate.ErrValidation when c is not a
+// copy, when units has no entry for current, and when an entry is not one that a
+// channel can have.
+func MirrorUnits(
+	c Channel,
+	current UnitKey,
+	units map[UnitKey]string,
+) (Channel, error) {
+	if c.Origin == nil {
+		return Channel{}, validate.PathedError(
+			validate.Errorf(
+				"channel %q is not a copy, so it has no units to mirror",
+				c.Name,
+			),
+			"units",
+		)
+	}
+	if _, ok := units[current]; !ok && current != UnlabeledUnit {
+		return Channel{}, validate.PathedError(
+			validate.Errorf("must have an entry for the current unit %d", current),
+			"units",
+		)
+	}
+	for _, key := range slices.Sorted(maps.Keys(units)) {
+		text, err := parseEntry(key, units[key])
+		if err != nil {
+			return Channel{}, err
+		}
+		if held, ok := c.Units[key]; !ok || held != text {
+			c.Units = withUnit(c.Units, key, text)
+		}
+	}
+	c.Unit = current
+	return c, nil
+}
+
+// parseEntry returns the form of text that the Core stores for the entry of
+// Channel.Units with key. It returns an error wrapping validate.ErrValidation, at
+// units, when no channel can have the entry.
+func parseEntry(key UnitKey, text string) (string, error) {
+	if key > maxUnit {
+		return "", validate.PathedError(
+			validate.Errorf("must not have the key %d", key), "units",
+		)
+	}
+	text, err := parseUnit(text)
+	if err != nil {
+		return "", validate.PathedError(err, "units")
+	}
+	return text, nil
 }
 
 // parseUnit returns the form of text that the Core stores. It returns an error wrapping

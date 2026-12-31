@@ -1433,6 +1433,36 @@ describe("channel.Client", () => {
       expect(channels.store.get(CREATED_KEY)?.payload.origin).toEqual(origin);
     });
 
+    it("should give a copy the units of its origin and keep its own entries", async () => {
+      const { stream, channels } = await createStreamedClient();
+      stream.push(
+        createdFrame(1, {
+          ...CREATED,
+          origin: { core: G1, channel: 7 },
+          unit: 2,
+          units: { 1: "V", 2: "bar" },
+        }),
+      );
+      await expect.poll(() => channels.store.get(CREATED_KEY)?.unit).toEqual("bar");
+      stream.push(
+        new framer.Frame({
+          [channel.ACTION_CHANNEL_NAME]: new Series([
+            {
+              key: CREATED_KEY,
+              dispatchKey: "mirror-2",
+              seq: 2,
+              actions: [
+                { type: "mirror_units", mirrorUnits: { unit: 1, units: { 1: "psi" } } },
+              ],
+            },
+          ]),
+        }),
+      );
+      await expect.poll(() => channels.store.get(CREATED_KEY)?.unit).toEqual("psi");
+      expect(channels.store.get(CREATED_KEY)?.unitKey).toEqual(1);
+      expect(channels.store.get(CREATED_KEY)?.units).toEqual({ 1: "psi", 2: "bar" });
+    });
+
     it("should cache that a copy holds averages, once a change says so", async () => {
       const { stream, channels } = await createStreamedClient();
       const origin = { core: G1, channel: 7 };

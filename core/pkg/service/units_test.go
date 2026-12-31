@@ -228,6 +228,14 @@ var _ = Describe("Units on screens", func() {
 		)
 	}
 	setPSI := channel.NewSetUnitAction(channel.SetUnitPayload{Unit: "psi"})
+	// restore gives the channel a unit that it lost, as a read-back from a copy does.
+	restore := func(ctx context.Context, text string) error {
+		return node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return l.Channel.NewWriter(tx).RestoreUnits(
+				ctx, map[channel.Key]map[channel.UnitKey]string{key: {7: text}},
+			)
+		})
+	}
 
 	DescribeTable("Should keep each number when its channel gets its first unit",
 		func(ctx SpecContext, act channel.Action, unit string) {
@@ -255,6 +263,15 @@ var _ = Describe("Units on screens", func() {
 		expectScreens(ctx, "psi")
 	})
 
+	It("Should keep each number when a read-back gives a unit again", func(
+		ctx SpecContext,
+	) {
+		Expect(restore(ctx, "psi")).To(Succeed())
+		Expect(units(ctx)).To(Equal(map[channel.Key]string{key: "psi"}))
+		expectScreens(ctx, "psi")
+		expectAxis(ctx, "")
+	})
+
 	It("Should change the screens as derived writes of the change", func(
 		ctx SpecContext,
 	) {
@@ -277,62 +294,70 @@ var _ = Describe("Units on screens", func() {
 		})).To(Succeed())
 	})
 
-	It("Should keep what each program does when its channel gets its first unit", func(
-		ctx SpecContext,
-	) {
-		ignored := []channel.UnitUse{{
-			Channel: key, Unit: channel.UnitKey(telem.UnknownUnit),
-		}}
-		a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
-			Name: "over",
-			Source: arc.Source{Variant: arc.TextSource{Text: text.Text{
-				Raw: name + " > 50psi -> over_out",
-			}}},
-		}}}
-		calc := calculation.Calculation{Expression: "return " + name + " + 50psi"}
-		inTx(ctx, func(tx gorp.Tx) error {
-			if err := l.Channel.NewWriter(tx).Create(ctx, &channel.Channel{
-				Name: "over_out", DataType: telem.BooleanT, Virtual: true,
-			}); err != nil {
+	DescribeTable(
+		"Should keep what each program does when its channel gets a unit",
+		func(
+			ctx SpecContext,
+			give func(ctx context.Context, unit string) error,
+		) {
+			ignored := []channel.UnitUse{{
+				Channel: key, Unit: channel.UnitKey(telem.UnknownUnit),
+			}}
+			a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+				Name: "over",
+				Source: arc.Source{Variant: arc.TextSource{Text: text.Text{
+					Raw: name + " > 50psi -> over_out",
+				}}},
+			}}}
+			calc := calculation.Calculation{Expression: "return " + name + " + 50psi"}
+			inTx(ctx, func(tx gorp.Tx) error {
+				if err := l.Channel.NewWriter(tx).Create(ctx, &channel.Channel{
+					Name: "over_out", DataType: telem.BooleanT, Virtual: true,
+				}); err != nil {
+					return err
+				}
+				if err := l.Arc.NewWriter(tx).Create(ctx, &a); err != nil {
+					return err
+				}
+				_, err := l.Calculation.NewWriter(tx).
+					CreateOutput(ctx, &calc, channel.Channel{Name: "over_calculated"})
 				return err
+			})
+			automation := func() arc.Base {
+				GinkgoHelper()
+				var stored arc.Arc
+				Expect(l.Arc.NewRetrieve().
+					Where(arc.MatchKeys(a.Base().Key)).
+					Entry(&stored).
+					Exec(ctx, node.DB)).To(Succeed())
+				return stored.Base()
 			}
-			if err := l.Arc.NewWriter(tx).Create(ctx, &a); err != nil {
-				return err
+			// hash is the one that marks a running automation as out of date.
+			hash := func() string {
+				GinkgoHelper()
+				compiled := MustSucceed(l.Arc.CompileProgram(ctx, a.Base().Key))
+				return MustSucceed(arc.HashProgram(*compiled.Program))
 			}
-			_, err := l.Calculation.NewWriter(tx).
-				CreateOutput(ctx, &calc, channel.Channel{Name: "over_calculated"})
-			return err
-		})
-		automation := func() arc.Base {
-			GinkgoHelper()
-			var stored arc.Arc
-			Expect(l.Arc.NewRetrieve().
-				Where(arc.MatchKeys(a.Base().Key)).
-				Entry(&stored).
+			// The Core stores the channels that a program reads a moment after a save.
+			StartRun(l.Arc.Run)
+			Eventually(func() []channel.Key { return automation().Reads }).
+				WithTimeout(10 * time.Second).
+				Should(ConsistOf(key))
+			before := hash()
+			Expect(give(ctx, "K")).To(Succeed())
+			Expect(automation().Units).To(Equal(ignored))
+			Expect(hash()).To(Equal(before))
+			Expect(l.Calculation.NewRetrieve().
+				Where(calculation.MatchKeys(calc.Key)).
+				Entry(&calc).
 				Exec(ctx, node.DB)).To(Succeed())
-			return stored.Base()
-		}
-		// hash is the one that marks a running automation as out of date.
-		hash := func() string {
-			GinkgoHelper()
-			compiled := MustSucceed(l.Arc.CompileProgram(ctx, a.Base().Key))
-			return MustSucceed(arc.HashProgram(*compiled.Program))
-		}
-		// The Core stores the channels that a program reads a moment after a save.
-		StartRun(l.Arc.Run)
-		Eventually(func() []channel.Key { return automation().Reads }).
-			WithTimeout(10 * time.Second).
-			Should(ConsistOf(key))
-		before := hash()
-		Expect(dispatch(ctx, label("K"))).To(Succeed())
-		Expect(automation().Units).To(Equal(ignored))
-		Expect(hash()).To(Equal(before))
-		Expect(l.Calculation.NewRetrieve().
-			Where(calculation.MatchKeys(calc.Key)).
-			Entry(&calc).
-			Exec(ctx, node.DB)).To(Succeed())
-		Expect(calc.Units).To(Equal(ignored))
-	})
+			Expect(calc.Units).To(Equal(ignored))
+		},
+		Entry("from a label", func(ctx context.Context, unit string) error {
+			return dispatch(ctx, label(unit))
+		}),
+		Entry("from a read-back", restore),
+	)
 
 	It("Should change neither the channel nor the screens when the change fails", func(
 		ctx SpecContext,

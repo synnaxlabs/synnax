@@ -58,6 +58,18 @@ export const labelUnitPayloadZ = z.object({ key: unitKeyZ, unit: z.string() });
 
 export type LabelUnitPayload = z.infer<typeof labelUnitPayloadZ>;
 
+/**
+ * MirrorUnits gives a copy the units of its origin on another Core, with the same keys.
+ * An entry that only the copy has stays. Sent by a linked Core; clients never dispatch
+ * it.
+ */
+export const mirrorUnitsPayloadZ = z.object({
+  unit: unitKeyZ,
+  units: z.record(unitKeyZ, z.string()),
+});
+
+export type MirrorUnitsPayload = z.infer<typeof mirrorUnitsPayloadZ>;
+
 /** Action is an edit of a channel, in the form the Core takes. */
 export type Action =
   | { type: "create"; create: CreatePayload }
@@ -67,7 +79,8 @@ export type Action =
   | { type: "move"; move: patch.Move }
   | { type: "rename"; rename: RenamePayload }
   | { type: "set_unit"; setUnit: SetUnitPayload }
-  | { type: "label_unit"; labelUnit: LabelUnitPayload };
+  | { type: "label_unit"; labelUnit: LabelUnitPayload }
+  | { type: "mirror_units"; mirrorUnits: MirrorUnitsPayload };
 
 export const actionZ: z.ZodType<Action> = z.discriminatedUnion("type", [
   z.object({ type: z.literal("create"), create: createPayloadZ }),
@@ -78,6 +91,7 @@ export const actionZ: z.ZodType<Action> = z.discriminatedUnion("type", [
   z.object({ type: z.literal("rename"), rename: renamePayloadZ }),
   z.object({ type: z.literal("set_unit"), setUnit: setUnitPayloadZ }),
   z.object({ type: z.literal("label_unit"), labelUnit: labelUnitPayloadZ }),
+  z.object({ type: z.literal("mirror_units"), mirrorUnits: mirrorUnitsPayloadZ }),
 ]);
 
 const build = actions.createBuilder("channel", actionZ);

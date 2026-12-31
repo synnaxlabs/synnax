@@ -74,6 +74,7 @@ func (s *localStream) exec(req Request) (err error) {
 			Keys:             req.Config.Keys,
 			TimeGroups:       req.Config.TimeGroups,
 			DataTypes:        req.Config.DataTypes,
+			UnitKeys:         req.Config.UnitKeys,
 			Mode:             req.Config.Mode,
 			EnableAutoCommit: new(false),
 			Sync:             new(true),

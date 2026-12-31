@@ -164,7 +164,9 @@ var _ = Describe("Run", func() {
 		keys, copies channel.Keys
 		from         *lab
 		deletes      *engine.Deletes
-		cfg          readback.Config
+		// taken holds what TakeUnits got.
+		taken map[channel.Key][]channel.UnitKey
+		cfg   readback.Config
 	)
 	BeforeEach(func(ctx SpecContext) {
 		here, other = testutil.Serve(ctx, "Engine"), testutil.Serve(ctx, "Lab")
@@ -173,6 +175,7 @@ var _ = Describe("Run", func() {
 		DeferCleanup(from.Close)
 		deletes = engine.NewDeletes()
 		deletes.Track(keys)
+		taken = make(map[channel.Key][]channel.UnitKey)
 		cfg = readback.Config{
 			Remote:      from,
 			CheckRemote: func(context.Context) error { return nil },
@@ -181,6 +184,14 @@ var _ = Describe("Run", func() {
 			Copies: map[channel.Key]readback.Copy{
 				keys[0]: {Key: copies[0], DataType: telem.Int64T},
 				keys[1]: {Key: copies[1], DataType: telem.Int64T},
+			},
+			TakeUnits: func(
+				_ context.Context, units map[channel.Key][]channel.UnitKey,
+			) error {
+				for key, own := range units {
+					taken[key] = append(taken[key], own...)
+				}
+				return nil
 			},
 			Deletes:   deletes,
 			Name:      "Samples from Lab",
@@ -198,6 +209,48 @@ var _ = Describe("Run", func() {
 				int64(1), int64(2), int64(3), int64(60), int64(61),
 			))
 		}
+	})
+
+	It("Should bring back each sample in the unit that it had", func(ctx SpecContext) {
+		// firstPSI is the key that a channel gives to psi as its first unit.
+		const firstPSI channel.UnitKey = 7483
+		acts := []channel.Action{
+			channel.NewSetUnitAction(channel.SetUnitPayload{Unit: "psi"}),
+			channel.NewLabelUnitAction(channel.LabelUnitPayload{
+				Key: channel.UnlabeledUnit, Unit: "bar",
+			}),
+		}
+		store(ctx, other, copies, 1, 1, 2)
+		other.ApplyTo(ctx, copies[0], acts...)
+		here.ApplyTo(ctx, keys[0], acts...)
+		store(ctx, other, copies, 5, 5, 6)
+		Expect(readback.Run(ctx, cfg)).To(BeZero())
+		Expect(here.Stored(ctx, keys[0])).To(HaveExactElements(
+			int64(1), int64(2), int64(5), int64(6),
+		))
+		Expect(here.Channel.StoredUnits(
+			ctx, keys[0], telem.TimeStamp(0).Range(4*telem.SecondTS),
+		)).To(Equal([]channel.UnitKey{0}))
+		Expect(here.Channel.StoredUnits(
+			ctx, keys[0], (4 * telem.SecondTS).Range(9*telem.SecondTS),
+		)).To(Equal([]channel.UnitKey{firstPSI}))
+		By("Asking once for each unit of a channel, before its samples")
+		Expect(taken[keys[0]]).To(ConsistOf(channel.UnitKey(0), firstPSI))
+		Expect(taken[keys[1]]).To(Equal([]channel.UnitKey{0}))
+	})
+
+	It("Should store nothing when the units of the samples cannot come", func(
+		ctx SpecContext,
+	) {
+		store(ctx, other, copies, 1, 1, 2)
+		failure := errors.New("no units")
+		cfg.TakeUnits = func(
+			context.Context, map[channel.Key][]channel.UnitKey,
+		) error {
+			return failure
+		}
+		Expect(readback.Run(ctx, cfg)).Error().To(MatchError(failure))
+		Expect(here.Stored(ctx, keys[0])).To(BeEmpty())
 	})
 
 	// storeInOnePart stores samples from 1 to 3 and from 40 to 42 on other, which one
@@ -605,6 +658,8 @@ var _ = Describe("Run", func() {
 			func(c *readback.Config) { c.Channel = nil }, "channel"),
 		Entry("the copies",
 			func(c *readback.Config) { c.Copies = nil }, "copies"),
+		Entry("the function that takes units",
+			func(c *readback.Config) { c.TakeUnits = nil }, "take_units"),
 		Entry("the deletes",
 			func(c *readback.Config) { c.Deletes = nil }, "deletes"),
 		Entry("the commit interval",

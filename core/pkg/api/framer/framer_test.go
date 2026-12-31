@@ -2123,6 +2123,58 @@ var _ = Describe("Framer", func() {
 			Expect(res.Unit).To(Equal(channel.UnlabeledUnit))
 		})
 
+		Describe("Samples whose unit is lost", func() {
+			// open opens a client writer that names the unit of the samples of ch as
+			// lost, and returns the error of the writer once it ends.
+			open := func(ctx SpecContext, ch channel.Channel) error {
+				GinkgoHelper()
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, &ch)
+				})).To(Succeed())
+				reqCtx := rootCtx(ctx)
+				client, server := freightertestutil.NewStreams[
+					apiframer.WriterRequest,
+					apiframer.WriterResponse,
+				](reqCtx)
+				done := make(chan error, 1)
+				go func() { done <- apiSvc.Write(reqCtx, server) }()
+				Expect(client.Send(apiframer.WriterRequest{
+					Config: apiframer.WriterConfig{
+						Start:          telem.SecondTS,
+						Keys:           channel.Keys{ch.Key()},
+						ControlSubject: testWriter,
+						UnitKeys: map[channel.Key]uint16{
+							ch.Key(): telem.UnknownUnit,
+						},
+					},
+				})).To(Succeed())
+				Expect(client.CloseSend()).To(Succeed())
+				var err error
+				Eventually(done).WithTimeout(5 * time.Second).Should(Receive(&err))
+				return err
+			}
+
+			It("Should take them for a copy", func(ctx SpecContext) {
+				Expect(open(ctx, channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.Float64T,
+					Origin:   &channel.Origin{Core: uuid.New(), Channel: 7},
+				})).To(Succeed())
+			})
+
+			It("Should refuse them for a channel that is no copy", func(
+				ctx SpecContext,
+			) {
+				Expect(open(ctx, channel.Channel{
+					Name: UniqueChannelName(), DataType: telem.Float64T,
+				})).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("unit_keys: ")),
+					MatchError(ContainSubstring("is not a copy")),
+				))
+			})
+		})
+
 		It("Should iterate the time of a channel for a subject that may read only the "+
 			"channel", func(ctx SpecContext) {
 			clock := write(ctx, telem.SecondTS)
