@@ -704,6 +704,10 @@ describe("Table cell menu", () => {
         createGrid({ a: { config: { textStyle } } }),
       );
       await copyFrom(menu, "a", ["d"]);
+      const { copied } = menu.store.getState()[Session.Table.SLICE_NAME];
+      expect(copied?.inlines).toMatchObject({
+        [style.key]: { type: "fixed", size: 31, weight: 650 },
+      });
       await client.textStyles.delete(style.key);
       await menu.open("d");
       await openSubmenu("Paste properties");
@@ -727,15 +731,11 @@ describe("Table cell menu", () => {
       const config = table.cellConfigZ.parse({ variant: "text", textStyle });
       const other = createTestClient();
       const menu = await renderMenu(["d"], createGrid(), { as: other });
-      // The window loads the styles after it draws, and pastes the look until then.
-      await waitFor(() =>
-        expect(other.textStyles.watch(key).getCached()).toBeDefined(),
-      );
       act(() => {
         menu.store.dispatch(
           Session.Table.copyProperties({
             cells: [[{ config, borders: {} }]],
-            looks: { [key]: { type: "fixed", size, weight } },
+            inlines: { [key]: { type: "fixed", size, weight } },
           }),
         );
       });
@@ -745,6 +745,34 @@ describe("Table cell menu", () => {
       await waitFor(async () => {
         const [d] = await menu.cells("d");
         expect(d).toMatchObject({ config: { textStyle } });
+      });
+    });
+
+    it("should paste the value of a copied color of another project", async () => {
+      const other = await client.projects.create({ name: uniqueName("project") });
+      const { key, light } = await client.colors.create({
+        name: uniqueName("color"),
+        light: "#00FF00",
+        project: other.key,
+      });
+      const owned: clientColor.Ref = { type: "named", key };
+      const config = table.cellConfigZ.parse({ variant: "text", textColor: owned });
+      const menu = await renderMenu(["d"]);
+      act(() => {
+        menu.store.dispatch(
+          Session.Table.copyProperties({
+            cells: [[{ config, fillColor: owned, borders: {} }]],
+            inlines: {},
+          }),
+        );
+      });
+      await menu.open("d");
+      await openSubmenu("Paste properties");
+      await menu.choose("Style");
+      const fixed = { type: "fixed", value: light };
+      await waitFor(async () => {
+        const [d] = await menu.cells("d");
+        expect(d).toMatchObject({ fillColor: fixed, config: { textColor: fixed } });
       });
     });
 

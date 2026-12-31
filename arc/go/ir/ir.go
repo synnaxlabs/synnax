@@ -49,6 +49,7 @@ import (
 	"strings"
 
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/tree"
 )
 
@@ -69,6 +70,23 @@ const (
 	// transition on it can complete a step whose node has no outputs.
 	DoneParam = "$done"
 )
+
+// WithRuntimeUnits returns a copy of i with only the units that a runtime reads, as
+// types.ParamsWithRuntimeUnits does. Two programs that differ only in the other units
+// do the same.
+func (i IR) WithRuntimeUnits() IR {
+	i.Functions = lo.Map(i.Functions, func(f Function, _ int) Function {
+		f.Inputs = types.ParamsWithRuntimeUnits(f.Inputs)
+		f.Outputs = types.ParamsWithRuntimeUnits(f.Outputs)
+		return f
+	})
+	i.Nodes = lo.Map(i.Nodes, func(n Node, _ int) Node {
+		n.Inputs = types.ParamsWithRuntimeUnits(n.Inputs)
+		n.Outputs = types.ParamsWithRuntimeUnits(n.Outputs)
+		return n
+	})
+	return i
+}
 
 func (i *IR) IsZero() bool {
 	return len(i.Functions) == 0 &&

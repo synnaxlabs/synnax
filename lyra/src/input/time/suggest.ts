@@ -18,6 +18,7 @@ import {
 import { parseAmount } from "@/input/time/amounts";
 import {
   type Anchors,
+  isHeld,
   parseTimeSpan,
   parseTimeStamp,
   type Reading,
@@ -70,13 +71,13 @@ const onDayOf = (value: TimeStamp, day: TimeStamp): TimeStamp => {
   return new TimeStamp(moved).add(new TimeSpan(value.valueOf() % 1000000n));
 };
 
-/** Keeps the first reading of each distinct value, up to the cap. */
-const distinct = <S extends { value: { valueOf(): bigint } }>(items: S[]): S[] => {
+/** Keeps the first reading of each distinct value a timestamp holds, up to the cap. */
+const distinct = (items: Suggestion<TimeStamp>[]): Suggestion<TimeStamp>[] => {
   const seen = new Set<bigint>();
-  const out: S[] = [];
+  const out: Suggestion<TimeStamp>[] = [];
   for (const item of items) {
     const ns = item.value.valueOf();
-    if (seen.has(ns)) continue;
+    if (seen.has(ns) || !isHeld(item.value)) continue;
     seen.add(ns);
     out.push(item);
     if (out.length === MAX_SUGGESTIONS) break;
@@ -255,5 +256,6 @@ export const suggestTimeRange = (
     end = start.add(INSTANT_LENGTH);
     if (end.after(now)) end = now;
   }
+  if (!isHeld(start) || !isHeld(end)) return null;
   return end.after(start) ? new TimeRange(start, end) : null;
 };

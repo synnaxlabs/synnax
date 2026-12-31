@@ -69,20 +69,19 @@ const changeActions = (
   cellKeys: string[],
   variant: Cell.Variant,
 ): table.Action[] => {
-  const changed = find(current, cellKeys).filter(
-    ({ config }) => config.variant !== variant,
-  );
-  const { minWidth: width = 0 } = Cell.REGISTRY[variant];
+  const changed = find(current, cellKeys)
+    .filter(({ config }) => config.variant !== variant)
+    .map((cell) => ({ ...cell, config: Cell.changeConfig(cell.config, variant) }));
   const { columns } = current;
   const merges = Merge.mergesOf(current);
   return [
     ...widen(
       columns,
-      changed.map(({ key, x }) => Merge.needOf(merges, columns, key, { x, width })),
+      changed.map(({ key, x, config }) =>
+        Merge.needOf(merges, columns, key, { x, width: Cell.minWidthOf(config) }),
+      ),
     ),
-    ...changed.map(({ key, config }) =>
-      table.setCell({ cell: { key, config: Cell.changeConfig(config, variant) } }),
-    ),
+    ...changed.map(({ key, config }) => table.setCell({ cell: { key, config } })),
   ];
 };
 

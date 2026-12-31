@@ -17,7 +17,6 @@
 package patch
 
 import (
-	"bytes"
 	"fmt"
 	"maps"
 	"slices"
@@ -731,11 +730,7 @@ func render(pkg string, nodes []*node, table *resolution.Table) ([]byte, error) 
 			data.Structs = append(data.Structs, sd)
 		}
 	}
-	var buf bytes.Buffer
-	if err := fileTemplate.Execute(&buf, data); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return plugin.Render(fileTemplate, data)
 }
 
 func structView(

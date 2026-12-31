@@ -317,7 +317,7 @@ describe("video subscriptions", () => {
     await expect.poll(() => sub.value(KEY).status.variant, POLL).toBe("error");
     expect(sub.value(KEY).status).toMatchObject({
       message: "Failed to stream channel",
-      description: "channel 1 not found",
+      description: "Channel 1 not found",
     });
   });
 
@@ -327,7 +327,7 @@ describe("video subscriptions", () => {
     const sub = h.feed.subscribe({ keys: [KEY], limit: { variant: "video" } });
     await expect.poll(() => sub.value(KEY).status.variant, POLL).toBe("error");
     expect(sub.value(KEY).status.description).toBe(
-      "channel 1 holds float32, not video",
+      "Channel 1 holds float32, not video",
     );
     h.dataType = DataType.VIDEO;
     await h.outlastRetry();
@@ -342,7 +342,7 @@ describe("video subscriptions", () => {
     );
     await expect.poll(() => sub.value(KEY).status.variant, POLL).toBe("error");
     expect(sub.value(KEY).status.description).toBe(
-      "channel 1 holds float32, not video",
+      "Channel 1 holds float32, not video",
     );
     expect(h.opened[0].closed()).toBe(true);
     await h.outlastRetry();
