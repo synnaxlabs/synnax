@@ -10,12 +10,14 @@
 package credentials_test
 
 import (
+	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/credentials"
+	authtestutil "github.com/synnaxlabs/synnax/pkg/api/auth/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
@@ -153,6 +155,55 @@ var _ = Describe("Reset", func() {
 			Where(password.MatchSubjects(bob.ResourceID())).
 			Entries(&passwords).Exec(ctx, db)).To(Succeed())
 		Expect(passwords).To(BeEmpty())
+	})
+
+	It("Should wait for a free hash slot", func(ctx SpecContext) {
+		held := authtestutil.NewHeldAEAD()
+		core := authtestutil.Open(ctx, creds, password.ServiceConfig{
+			Cipher:              held,
+			MaxConcurrentHashes: 1,
+			HashWait:            time.Millisecond,
+		})
+		logins := core.OpenAuth(ctx, nil)
+		svc := MustSucceed(credentials.NewService(credentials.ServiceConfig{
+			DB:       core.DB,
+			Auth:     logins,
+			Password: core.Password,
+			APIKey:   core.APIKey,
+			OIDC:     oidcSvc,
+			Invite:   inviteSvc,
+			User:     core.User,
+			RBAC:     core.RBAC,
+		}))
+		bob := core.CreateUser(ctx, "bob", oldPassword)
+		_, token := MustSucceed2(logins.LogIn(
+			ctx,
+			keyProof(core.CreateKey(ctx, core.Root.ResourceID())),
+			auth.Origin{},
+		))
+		root := authtestutil.Authed(ctx, logins, token)
+		login, resets := make(chan error, 1), make(chan error, 1)
+		go func() {
+			defer GinkgoRecover()
+			_, err := core.Password.Authenticate(
+				ctx,
+				passwordProof("bob", oldPassword),
+			)
+			login <- err
+		}()
+		Eventually(held.Entered).Should(BeClosed())
+		go func() {
+			defer GinkgoRecover()
+			_, err := svc.PrepareReset(root, credentials.ResetRequest{
+				User: bob.Key, Password: newPassword,
+			})
+			resets <- err
+		}()
+		Expect(core.Password.Hash(ctx, newPassword)).Error().
+			To(MatchError(auth.ErrBusy))
+		close(held.Release)
+		Eventually(login).Should(Receive(MatchError(ContainSubstring("held"))))
+		Eventually(resets).Should(Receive(BeNil()))
 	})
 
 	Describe("With a password that changes after the check", func() {

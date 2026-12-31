@@ -159,8 +159,7 @@ func assertPassword(given string, exists bool) error {
 // PrepareReset hashes the new password of req. It returns access.ErrDenied when the
 // caller cannot update and delete the user, an error wrapping query.ErrNotFound when
 // the user does not exist, and a validation error when the user is the caller, or when
-// the password is missing, not wanted, or breaks the password rules. It returns
-// auth.ErrBusy when no hash slot frees in time.
+// the password is missing, not wanted, or breaks the password rules.
 func (s *Service) PrepareReset(
 	ctx context.Context,
 	req ResetRequest,
@@ -208,7 +207,7 @@ func (s *Service) PrepareReset(
 	if req.Password == "" {
 		return password.Hash{}, nil
 	}
-	return s.cfg.Password.Hash(ctx, req.Password)
+	return s.cfg.Password.HashQueued(ctx, req.Password)
 }
 
 // Reset replaces the password of the user with the one that PrepareReset hashed,
