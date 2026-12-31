@@ -82,6 +82,13 @@ describe("ConnectFooter", () => {
     expect(screen.queryByText("Back")).toBeNull();
   });
 
+  it("should show one spinner during a connection test, on Connect", async () => {
+    await renderModalOpener(useOpen, [{ variant: "loading", testing: true }]);
+    const spinners = screen.getByRole("dialog").querySelectorAll(".lyra-icon--loading");
+    expect(spinners).toHaveLength(1);
+    expect(findButton("Connect").contains(spinners[0])).toBe(true);
+  });
+
   it("should offer Save anyway between Cancel and Connect", async () => {
     const onSaveAnyway = vi.fn();
     await renderModalOpener(useOpen, [{ variant: "error", onSaveAnyway }]);
