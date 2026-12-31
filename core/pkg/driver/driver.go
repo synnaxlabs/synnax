@@ -171,8 +171,8 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	DisabledIntegrations []string `json:"disabled_integrations"`
-	// StartTimeout sets the maximum acceptable time to wait for the Driver to bootup
-	// successfully before timing out and returning a failed startup error.
+	// StartTimeout is the longest time from the first launch of the Driver process to
+	// its successful start. The time to extract the binary does not count.
 	//
 	// [OPTIONAL] - Defaults to 10s.
 	StartTimeout time.Duration `json:"start_timeout"`
@@ -434,9 +434,10 @@ const restartScale = 1.1
 // stderr through PipeToLogger, wait for it to exit, and stop it on a restart request.
 // All run under an isolated signal context. Open blocks until the subprocess prints
 // "started successfully" (when unlicensed, its first log line), the supervisor stops
-// retrying, or the StartTimeout expires. If startup fails, Open cleans up the process
-// and returns (nil, err). When the Core changes from unlicensed to licensed, the Driver
-// restarts at once, and the restart does not count toward the restart limit.
+// retrying, ctx is canceled, or the StartTimeout expires, which counts from the first
+// launch of the subprocess. If startup fails, Open cleans up the process and returns
+// (nil, err). When the Core changes from unlicensed to licensed, the Driver restarts at
+// once, and the restart does not count toward the restart limit.
 //
 // On shutdown, Close cancels the supervisor context. The subprocess is launched via
 // exec.CommandContext, so the cancellation asks it to stop gracefully (a STOP write via
@@ -467,6 +468,10 @@ type Driver struct {
 	// closeErr stores the result of the single close() invocation for subsequent Close
 	// calls to return.
 	closeErr error
+	// launched is closed once the first Driver process launches, or once the supervisor
+	// ends without a launch.
+	launched     chan struct{}
+	launchedOnce sync.Once
 	// running is closed once a Driver process prints its first log line, which shows
 	// that it loaded.
 	running     chan struct{}
@@ -491,11 +496,12 @@ func Open(ctx context.Context, cfgs ...Config) (*Driver, error) {
 		return nil, err
 	}
 	d := &Driver{
-		cfg:     cfg,
-		started: make(chan struct{}),
-		running: make(chan struct{}),
-		failed:  make(chan error, 1),
-		restart: make(chan struct{}, 1),
+		cfg:      cfg,
+		started:  make(chan struct{}),
+		launched: make(chan struct{}),
+		running:  make(chan struct{}),
+		failed:   make(chan error, 1),
+		restart:  make(chan struct{}, 1),
 	}
 	if !d.enabled() {
 		if !*cfg.Enabled {
@@ -518,8 +524,6 @@ func Open(ctx context.Context, cfgs ...Config) (*Driver, error) {
 			zap.String("platform", runtime.GOOS),
 		)
 	}
-	ctx, cancel := context.WithTimeout(ctx, cfg.StartTimeout)
-	defer cancel()
 	if err := d.start(ctx); err != nil {
 		return nil, err
 	}
@@ -558,8 +562,17 @@ func (d *Driver) start(ctx context.Context) error {
 	sCtx.Go(func(ctx context.Context) error {
 		err := d.supervise(ctx, policy)
 		d.failed <- err
+		d.markLaunched()
 		return err
 	})
+	// A slow disk or a virus scanner can make the extraction of the binary longer than
+	// the whole start of the Driver.
+	select {
+	case <-d.launched:
+	case <-ctx.Done():
+	}
+	ctx, stopTimer := context.WithTimeout(ctx, d.cfg.StartTimeout)
+	defer stopTimer()
 	// An unlicensed Driver cannot register its rack yet, so it never reports a start.
 	// Open waits only until it runs, which a Driver that cannot load never does.
 	ready := d.started
@@ -633,6 +646,8 @@ func (d *Driver) supervise(ctx context.Context, policy *restart.Policy) error {
 	}
 }
 
+func (d *Driver) markLaunched() { d.launchedOnce.Do(func() { close(d.launched) }) }
+
 func (d *Driver) markRunning() { d.runningOnce.Do(func() { close(d.running) }) }
 
 func (d *Driver) loaded() bool {
@@ -693,6 +708,7 @@ func (d *Driver) runOnce(
 		return restart.Stop, err
 	}
 	startedAt := time.Now()
+	d.markLaunched()
 	d.cfg.L.Info(
 		"started Driver process",
 		zap.Int("pid", cmd.Process.Pid),
