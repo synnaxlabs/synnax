@@ -11,11 +11,11 @@ package marshal
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"maps"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 	"text/template"
 
@@ -168,7 +168,9 @@ func renderEncoderCodecFile(
 
 // addFlex adds the flex methods for distinct scalar types, in sorted order.
 func (fo *encoderFileOutput) addFlex(flex []flexCodec) error {
-	sort.Slice(flex, func(i, j int) bool { return flex[i].GoName < flex[j].GoName })
+	slices.SortFunc(flex, func(a, b flexCodec) int {
+		return cmp.Compare(a.GoName, b.GoName)
+	})
 	var flexBuf strings.Builder
 	for _, fc := range flex {
 		methods, err := generateFlexMethods(fc)
