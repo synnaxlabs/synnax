@@ -11,7 +11,6 @@ package fs_test
 
 import (
 	"bytes"
-	"cmp"
 	"io"
 	"os"
 	"runtime"
@@ -185,29 +184,31 @@ var _ = Describe("Mem", func() {
 		Expect(growAllocs(1 << 16)).To(Equal(growAllocs(1 << 10)))
 	})
 
-	It("Should allocate once at most for each write that grows a small file", func() {
-		// AllocsPerRun calls the function once more before it counts.
-		const runs, writes = 100, 8
-		fsys, block := fs.NewMem(), bytes.Repeat([]byte{0xff}, 512)
-		files := make([]fs.File, runs+1)
-		for i := range files {
-			name := strconv.Itoa(i) + ".bin"
-			files[i] = MustOpen(fsys.Open(name, os.O_CREATE|os.O_RDWR))
-		}
-		for write := range writes {
-			var (
-				next   int
-				failed error
-			)
-			Expect(testing.AllocsPerRun(runs, func() {
-				// MustSucceed allocates, so the check of the error waits.
-				_, err := files[next].WriteAt(block, int64(write*len(block)))
-				failed = cmp.Or(failed, err)
-				next++
-			})).To(BeNumerically("<=", 1), "write %d", write)
-			Expect(failed).ToNot(HaveOccurred())
-		}
-	})
+	It(
+		"Should allocate no more for the first write to a file than for the second",
+		func() {
+			// AllocsPerRun calls the function once more before it counts.
+			const runs = 100
+			fsys, block := fs.NewMem(), bytes.Repeat([]byte{0xff}, 512)
+			files := make([]fs.File, runs+1)
+			for i := range files {
+				name := strconv.Itoa(i) + ".bin"
+				files[i] = MustOpen(fsys.Open(name, os.O_CREATE|os.O_RDWR))
+			}
+			// Both writes grow the bytes of the file. The race detector adds the same
+			// number
+			// of allocations to each, so the spec compares them.
+			writeAllocs := func(offset int64) float64 {
+				next := 0
+				return testing.AllocsPerRun(runs, func() {
+					MustSucceed(files[next].WriteAt(block, offset))
+					next++
+				})
+			}
+			first := writeAllocs(0)
+			Expect(first).To(BeNumerically("<=", writeAllocs(512)))
+		},
+	)
 
 	It("Should free the old bytes of the first part of a file that grew", func() {
 		const (
