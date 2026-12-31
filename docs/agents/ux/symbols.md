@@ -369,7 +369,10 @@
 - A setpoint and a select show the last command in the field, and the state that the
   device reports beside it. A command never shows as the state.
 - A cell too narrow for the state or the units leaves them out, because a cut number can
-  read as another number. A change of type widens a column that is too narrow.
+  read as another number. A setpoint shows its state only where a typed number of six
+  characters also fits whole beside Set, and its units only where that number fits whole
+  beside them. Both widths follow the size of its text. A change of type widens a column
+  that is too narrow.
 - Units step aside while a person types, so the number has the room.
 - Set shows only while an edit waits, also an edit that repeats the last command, so a
   person can send it again. It sends the number that the person typed or saw at the
