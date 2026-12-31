@@ -93,16 +93,14 @@ func OpenService(
 	}); !ok(err, s.table) {
 		return nil, err
 	}
-	if cfg.Signals != nil {
-		if err = cfg.Signals.PublishTable(
-			ctx,
-			signals.TableConfig[Key, *Role]{
-				Changes:  s.table.Changes,
-				Resource: ResourceID,
-			},
-		); !ok(err, nil) {
-			return nil, err
-		}
+	if err = cfg.Signals.PublishEntries(
+		ctx,
+		"sy_role_action_set",
+		s.table.Changes,
+		s.state,
+		ResourceID,
+	); !ok(err, nil) {
+		return nil, err
 	}
 	return s, nil
 }
