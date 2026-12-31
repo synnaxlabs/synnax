@@ -78,6 +78,32 @@ const Sectioned = (): ReactElement => {
   );
 };
 
+/** A line whose content loads after it shows. */
+const Loading = (): ReactElement => {
+  const [loaded, setLoaded] = useState(false);
+  return (
+    <div data-testid="added" style={LINE}>
+      <button onClick={() => setLoaded(true)}>Load</button>
+      {loaded && <span>Loaded</span>}
+    </div>
+  );
+};
+
+const ExpandingLoading = (): ReactElement => {
+  const [open, setOpen] = useState(false);
+  return (
+    <Modal.Frame>
+      <Modal.Body justify="start">
+        <button style={LINE} onClick={() => setOpen(!open)}>
+          Toggle
+        </button>
+        {open && <Loading />}
+        <Line name="below" />
+      </Modal.Body>
+    </Modal.Frame>
+  );
+};
+
 /** A modal of one height, with room around its lines. */
 const Roomy = (): ReactElement => {
   const [open, setOpen] = useState(false);
@@ -314,6 +340,20 @@ describe("useModalMotion", () => {
       seek(moves(), 0.999);
       expect(topOf("toggle")).toBeGreaterThan(before);
       expect(topOf("added") - topOf("toggle")).toBeCloseTo(distance, 0);
+    });
+  });
+
+  it("should keep a new line covered when its content loads during the motion", async () => {
+    await withModal(<ExpandingLoading />, async (moves) => {
+      await click("Toggle");
+      await expect.poll(() => moves().length).toBeGreaterThan(1);
+      const opening = moves();
+      seek(opening, 0.1);
+      clickCovered("Load");
+      await expect
+        .poll(() => moves().some((move) => !opening.includes(move)))
+        .toBe(true);
+      expect(isAddedShown()).toBe(false);
     });
   });
 

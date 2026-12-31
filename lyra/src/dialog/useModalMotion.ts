@@ -142,10 +142,9 @@ const animate = (surface: HTMLElement, from?: number): (() => ModalPlace) => {
     // Read before the old moves stop, so a change in the middle of one starts from what
     // is on the screen.
     const moving = isMoving();
-    const before = new Map<HTMLElement, Line>();
-    last.lines.forEach(({ y, height }, el) => {
-      if (!el.isConnected) return;
-      before.set(el, { y: y - last.scroll + (moving ? getShift(el) : 0), height });
+    const before = new Map<HTMLElement, number>();
+    last.lines.forEach(({ y }, el) => {
+      if (el.isConnected) before.set(el, y - last.scroll + (moving ? getShift(el) : 0));
     });
     const { height } = moving ? getPlace(surface) : last;
     settle();
@@ -155,7 +154,7 @@ const animate = (surface: HTMLElement, from?: number): (() => ModalPlace) => {
     const kept = [...last.lines]
       .flatMap(([el, { y }]) => {
         const old = before.get(el);
-        return old == null ? [] : [{ y, shift: old.y - (y - last.scroll) }];
+        return old == null ? [] : [{ y, shift: old - (y - last.scroll) }];
       })
       .sort((a, b) => a.y - b.y);
     // A second change starts at speed, so the motion does not stop and start again.
@@ -167,24 +166,21 @@ const animate = (surface: HTMLElement, from?: number): (() => ModalPlace) => {
       const shift =
         old == null
           ? (kept.findLast(({ y }) => y <= line.y)?.shift ?? 0)
-          : old.y - (line.y - last.scroll);
+          : old - (line.y - last.scroll);
       const frames: Keyframe[] = [
         { transform: `translateY(${shift}px)` },
         { transform: "none" },
       ];
-      const moved = Math.abs(shift) >= MIN_MOVE;
       const bottom = line.y + line.height;
       const below = kept.find(({ y }) => y >= bottom - MIN_MOVE);
-      // The line below uncovers a line that is new or got taller.
-      const covered =
-        below != null &&
-        shift - below.shift >= MIN_MOVE &&
-        (old == null || line.height - old.height >= MIN_MOVE);
-      if (covered)
-        [bottom + shift - below.y - below.shift, bottom - below.y].forEach((cut, i) => {
+      // How much of the line the line below starts on top of, and uncovers as it moves.
+      const covered = below == null ? 0 : bottom + shift - below.y - below.shift;
+      if (below != null && covered >= MIN_MOVE)
+        [covered, bottom - below.y].forEach((cut, i) => {
           frames[i].clipPath = `inset(${-RING}px ${-RING}px ${cut}px ${-RING}px)`;
         });
-      if (moved || covered) moves.push(el.animate(frames, options));
+      if (Math.abs(shift) >= MIN_MOVE || covered >= MIN_MOVE)
+        moves.push(el.animate(frames, options));
     });
   };
 
