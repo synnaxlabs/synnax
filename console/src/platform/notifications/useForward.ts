@@ -283,7 +283,6 @@ const createForwarder = ({
     const { name, message } = problem.status;
     const silent =
       owner.rule.descriptionsSilent === true &&
-      problem.shown &&
       name === stat.name &&
       message === stat.message;
     const changed =

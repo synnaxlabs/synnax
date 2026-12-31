@@ -97,6 +97,7 @@ const advance = (span: TimeSpan): void =>
 const REPLY: Notifications.Rule = { kind: () => "reply" };
 const STATE: Notifications.Rule = { kind: () => "state" };
 const DELAYED: Notifications.Rule = { kind: () => "state", warningsDelayed: true };
+const SILENT: Notifications.Rule = { ...DELAYED, descriptionsSilent: true };
 
 describe("Notifications.useForward", () => {
   afterEach(() => {
@@ -811,6 +812,45 @@ describe("Notifications.useForward", () => {
       await client.statuses.delete(warning.key);
       advance(TimeSpan.seconds(5));
       expect(screen.queryByText(warning.message)).toBeNull();
+    });
+  });
+
+  describe("silent descriptions", () => {
+    it("should notify a held warning with its newest description", async () => {
+      fakeTimers();
+      await renderForward(client, { channel: SILENT });
+      const owner = await createOwner();
+      const message = uniqueName("message");
+      const first = uniqueName("first reason");
+      const newest = uniqueName("newest reason");
+      await write({ owner, variant: "warning", message, description: first });
+      await settleWrites(client);
+      advance(TimeSpan.seconds(2));
+      await write({ owner, variant: "warning", message, description: newest });
+      await settleWrites(client);
+      expect(screen.queryByText(message)).toBeNull();
+      advance(TimeSpan.seconds(3));
+      expect(screen.getByText(message)).toBeTruthy();
+      expect(screen.getByText(newest)).toBeTruthy();
+      expect(screen.queryByText(first)).toBeNull();
+    });
+
+    it("should notify a problem again only when its name changes, not its description", async () => {
+      fakeTimers();
+      await renderForward(client, { channel: SILENT });
+      const owner = await createOwner();
+      const message = uniqueName("message");
+      const report = async (name: string, description: string): Promise<void> => {
+        await write({ owner, variant: "error", name, message, description });
+        await settleWrites(client);
+      };
+      await report("Central", "The connection was lost.");
+      expect(screen.getByText(message)).toBeTruthy();
+      advance(TimeSpan.seconds(7));
+      await report("Central", "Nothing answers.");
+      expect(screen.queryByText(message)).toBeNull();
+      await report("Engine", "Nothing answers.");
+      expect(screen.getByText(message)).toBeTruthy();
     });
   });
 });

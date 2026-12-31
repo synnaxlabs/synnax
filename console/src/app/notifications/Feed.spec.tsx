@@ -446,6 +446,39 @@ describe("Notifications.useForward", () => {
     },
   );
 
+  it.each([
+    ["channels", CoreLink.Task.PROGRESS_KEY_PREFIX],
+    ["ranges", CoreLink.Task.RANGES_PROGRESS_KEY_PREFIX],
+  ])(
+    "should notify a failed copy of %s again when only its reason changes",
+    async (_, prefix) => {
+      vi.useFakeTimers({
+        toFake: ["setTimeout", "clearTimeout", "Date", "Temporal"],
+        shouldAdvanceTime: true,
+      });
+      await renderForward();
+      const key = `${prefix}${uniqueName("core")}`;
+      const message = uniqueName("Copy failed");
+      const report = async (description: string): Promise<void> => {
+        await client.statuses.set({
+          key,
+          name: "",
+          variant: "error",
+          message,
+          description,
+          time: TimeStamp.now(),
+        });
+        await settleWrites(client);
+      };
+      await report("The disk is full.");
+      expect(screen.getByText(message)).toBeTruthy();
+      act(() => void vi.advanceTimersByTime(TimeSpan.seconds(7).milliseconds));
+      expect(screen.queryByText(message)).toBeNull();
+      await report("The channel is deleted.");
+      expect(screen.getByText(message)).toBeTruthy();
+    },
+  );
+
   it("should notify a Sift upload only on an error", async () => {
     await renderForward();
     const key = `${Sift.Range.KEY_PREFIX}${uniqueName("upload")}`;
