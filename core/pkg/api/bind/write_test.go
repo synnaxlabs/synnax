@@ -63,12 +63,12 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// copyRequest is a request that copies its sources.
-type copyRequest struct{ sources []resource.ID }
+// readsRequest is a request that reads its sources.
+type readsRequest struct{ sources []resource.ID }
 
-var _ bind.Copy = copyRequest{}
+var _ bind.Reads = readsRequest{}
 
-func (r copyRequest) Sources() []resource.ID { return r.sources }
+func (r readsRequest) Sources() []resource.ID { return r.sources }
 
 // namedRequest is a write request that names records.
 type namedRequest struct{ records []resource.ID }
@@ -203,10 +203,10 @@ func writeAs(
 ) error {
 	_, err := bind.Write(
 		binder,
-		func(ctx context.Context, tx gorp.Tx, _ copyRequest) (struct{}, error) {
+		func(ctx context.Context, tx gorp.Tx, _ readsRequest) (struct{}, error) {
 			return struct{}{}, f(ctx, tx)
 		},
-	)(SubjectCtx(ctx, subject), copyRequest{sources: sources})
+	)(SubjectCtx(ctx, subject), readsRequest{sources: sources})
 	return err
 }
 

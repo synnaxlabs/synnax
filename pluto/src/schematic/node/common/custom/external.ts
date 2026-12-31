@@ -10,6 +10,7 @@
 export * from "@/schematic/node/common/custom/builtin";
 export * from "@/schematic/node/common/custom/definition";
 export * from "@/schematic/node/common/custom/Drawing";
+export { type LevelIssue, levelIssues } from "@/schematic/node/common/custom/motion";
 export {
   MotionProvider,
   useMotionContext,
