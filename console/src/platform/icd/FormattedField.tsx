@@ -7,11 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "@/platform/icd/FormattedField.css";
+
 import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
-import type { Status } from "@synnaxlabs/lyra/status";
+import { Status } from "@synnaxlabs/lyra/status";
 import type { deep } from "@synnaxlabs/x";
-import { type ReactElement, useState } from "react";
+import { type ReactElement, useId, useState } from "react";
+
+import { CSS } from "@/platform/css";
 
 /** What the text of a field holds: a value, or a sentence on why it holds none. */
 export type Parsed<V> = { value: V } | { error: string };
@@ -29,6 +33,8 @@ export interface FormattedInputProps<V> {
   label: string;
   /** Whether the label shows above the input. A hidden label names the input. */
   showLabel?: boolean;
+  /** Whether the space of the error shows while there is none. */
+  padHelpText?: boolean;
   /** The value, or undefined for none. */
   value?: V;
   /** Called with a value that the text parses to, or undefined when it is cleared. */
@@ -42,19 +48,20 @@ export interface FormattedInputProps<V> {
   /** The status of the value, shown while the text parses. */
   status?: Status.Crude;
   preview?: boolean;
+  className?: string;
   format: (value: V) => string;
   parse: (text: string) => Parsed<V>;
 }
 
 /**
- * A text input for a value the user writes in a format, such as a hexadecimal ID, in a
- * row of fields. The text commits on blur or Enter. Text that does not parse stays in
- * the input with its error until the next edit, and the value stays as it was. The
- * input shows an error, and hover shows its message.
+ * A text input for a value the user writes in a format, such as a hexadecimal ID. The
+ * text commits on blur or Enter. Text that does not parse stays in the input, with its
+ * error under it, until the next edit, and the value stays as it was.
  */
 export const FormattedInput = <V,>({
   label,
   showLabel = true,
+  padHelpText = true,
   value,
   onChange,
   placeholder,
@@ -62,6 +69,7 @@ export const FormattedInput = <V,>({
   optional = false,
   status,
   preview = false,
+  className,
   format,
   parse,
 }: FormattedInputProps<V>): ReactElement => {
@@ -73,13 +81,15 @@ export const FormattedInput = <V,>({
     if ("error" in parsed) setRefused({ text, error: parsed.error });
     else onChange(parsed.value);
   };
+  const variant = refused == null ? status?.variant : "error";
+  const error = refused?.error ?? status?.message;
+  const errorID = useId();
   return (
     <Input.Item
       label={label}
       showLabel={showLabel}
-      showHelpText={false}
-      helpText={refused?.error ?? status?.message}
-      status={refused == null ? status?.variant : "error"}
+      status={variant}
+      className={className}
     >
       <Input.Text
         aria-label={showLabel ? undefined : label}
@@ -92,7 +102,18 @@ export const FormattedInput = <V,>({
         endContent={unit}
         onlyChangeOnBlur
         preview={preview}
+        status={Status.removeVariants(variant, "success")}
+        aria-describedby={error ? errorID : undefined}
       />
+      {(padHelpText || error) && (
+        <Input.HelpText
+          id={errorID}
+          variant={variant}
+          className={CSS.BE("icd-formatted-field", "error")}
+        >
+          {error}
+        </Input.HelpText>
+      )}
     </Input.Item>
   );
 };

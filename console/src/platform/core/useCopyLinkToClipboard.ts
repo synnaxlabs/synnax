@@ -23,6 +23,6 @@ export interface CopyLinkToClipboard {
 
 export const useCopyLinkToClipboard = (): CopyLinkToClipboard => {
   const copyLink = Link.useCopyToClipboard();
-  const clusterKey = Session.Core.useSelectClusterKey();
-  return (params) => copyLink({ ...params, clusterKey });
+  const core = Session.Core.useSelectSelected();
+  return (params) => copyLink({ ...params, core });
 };

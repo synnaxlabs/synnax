@@ -325,7 +325,7 @@ describe("auth guard", () => {
       ]);
       const core = store.getState()[Session.Core.SLICE_NAME].cores[CORE_KEY];
       expect(core.oidc).toBeUndefined();
-      expect(Session.Core.selectSelectedKey(store.getState())).toBe(CORE_KEY);
+      expect(Session.Core.selectSelected(store.getState())?.key).toBe(CORE_KEY);
       expect(window.location.search).toBe("");
       expect(screen.getByText("authenticated content")).toBeTruthy();
       expect(screen.getByText(`Settings section: ${SECTION}`)).toBeTruthy();
@@ -366,7 +366,7 @@ describe("auth guard", () => {
       );
       expect(statuses()).not.toContain("Failed to link account");
       expect(server.linked).toEqual([]);
-      expect(Session.Core.selectSelectedKey(store.getState())).toBe(CORE_KEY);
+      expect(Session.Core.selectSelected(store.getState())?.key).toBe(CORE_KEY);
       expect(screen.getByText("authenticated content")).toBeTruthy();
       expect(screen.getByText(`Settings section: ${SECTION}`)).toBeTruthy();
     });
@@ -580,7 +580,7 @@ describe("auth guard", () => {
       const server = await serveOIDC();
       const { store } = await renderReturn(server);
       await waitFor(() =>
-        expect(Session.Core.selectSelectedKey(store.getState())).toBe(CORE_KEY),
+        expect(Session.Core.selectSelected(store.getState())?.key).toBe(CORE_KEY),
       );
       expect(server.redeemed).toEqual([
         expect.objectContaining({
@@ -605,7 +605,7 @@ describe("auth guard", () => {
       );
       const { store } = await renderReturn(server);
       await waitFor(() =>
-        expect(Session.Core.selectSelectedKey(store.getState())).toBe(CORE_KEY),
+        expect(Session.Core.selectSelected(store.getState())?.key).toBe(CORE_KEY),
       );
       expect(server.redeemed[0].cookie).toBe(true);
       const record = store.getState()[Session.Core.SLICE_NAME].cores[CORE_KEY];
@@ -642,7 +642,7 @@ describe("auth guard", () => {
       });
       hold.release();
       await waitFor(() =>
-        expect(Session.Core.selectSelectedKey(store.getState())).toBe(CORE_KEY),
+        expect(Session.Core.selectSelected(store.getState())?.key).toBe(CORE_KEY),
       );
       const record = store.getState()[Session.Core.SLICE_NAME].cores[CORE_KEY];
       expect(record.name).toBe("Renamed");
@@ -673,7 +673,7 @@ describe("auth guard", () => {
       );
       const { cores } = store.getState()[Session.Core.SLICE_NAME];
       expect(cores[CORE_KEY]).toEqual(changed);
-      expect(Session.Core.selectSelectedKey(store.getState())).toBeUndefined();
+      expect(store.getState().core.selected).toBeUndefined();
     });
 
     it("should say on the card that the provider refused the login", async () => {
@@ -698,7 +698,7 @@ describe("auth guard", () => {
           }),
         ),
       );
-      expect(Session.Core.selectSelectedKey(store.getState())).toBeUndefined();
+      expect(store.getState().core.selected).toBeUndefined();
       const record = store.getState()[Session.Core.SLICE_NAME].cores[CORE_KEY];
       expect(record.token).toBeUndefined();
     });
@@ -749,13 +749,13 @@ describe("auth guard", () => {
     // A session sees one served Core, so every login lands on that one entry rather
     // than minting another.
     await waitFor(() =>
-      expect(Session.Core.selectSelectedKey(store.getState())).toBe(
+      expect(Session.Core.selectSelected(store.getState())?.key).toBe(
         Session.Core.SERVED_KEY,
       ),
     );
     expect(await screen.findByText("authenticated content")).toBeTruthy();
     const state = store.getState();
-    const key = Session.Core.selectSelectedKey(state);
+    const key = Session.Core.selectSelected(state)?.key;
     if (key == null) throw new Error("no Core selected");
     const core = Session.Core.selectState(state, key);
     expect(core?.username).toBe("synnax");
@@ -777,9 +777,9 @@ describe("auth guard", () => {
     );
     submitCredentials("synnax", uniqueName("wrong"));
     await waitFor(() =>
-      expect(Session.Core.selectSelectedKey(store.getState())).toBeDefined(),
+      expect(Session.Core.selectSelected(store.getState())?.key).toBeDefined(),
     );
-    const key = Session.Core.selectSelectedKey(store.getState());
+    const key = Session.Core.selectSelected(store.getState())?.key;
     expect(await screen.findByText("Incorrect username or password.")).toBeTruthy();
     expect(screen.getAllByText("Log in").length).toBeGreaterThan(0);
     expect(screen.queryByText("authenticated content")).toBeNull();
@@ -796,7 +796,7 @@ describe("auth guard", () => {
     expect(screen.queryByText("Incorrect username or password.")).toBeNull();
     // A retry after a rejected login reuses the served entry rather than minting a
     // duplicate.
-    const selected = Session.Core.selectSelectedKey(store.getState());
+    const selected = Session.Core.selectSelected(store.getState())?.key;
     expect(selected).toBe(key);
     const added = Object.values(store.getState()[Session.Core.SLICE_NAME].cores)
       .map(({ key: k }) => k)

@@ -30,6 +30,7 @@ import { type ReactElement, type RefObject, useRef, useState } from "react";
 import { Controls } from "@/feature/lineplot/Controls";
 import { Download } from "@/feature/lineplot/download";
 import { Hold } from "@/feature/lineplot/hold";
+import { RangeMenu } from "@/feature/lineplot/RangeMenu";
 import { T0 } from "@/feature/lineplot/t0";
 import { Visibility } from "@/feature/lineplot/visibility";
 import { Zoom } from "@/feature/lineplot/zoom";
@@ -45,33 +46,22 @@ const CLEAR_OVERSCAN: xy.XY = { x: 5, y: 5 };
 const VIEWPORT_DEBOUNCE = TimeSpan.milliseconds(100);
 
 interface RangeAnnotationContextMenuProps {
-  lines: Download.Line[];
   range: Base.Range.MenuProps;
 }
 
 const RangeAnnotationContextMenu = ({
-  lines,
   range,
-}: RangeAnnotationContextMenuProps): ReactElement => {
-  const download = Download.use();
-  return (
-    <Range.ContextMenu
-      keys={[range.key]}
-      primaryMenuItems={
-        <Menu.Item itemKey="zoom" onClick={range.onZoom}>
-          {range.zoomed ? <Icon.Expand /> : <Icon.Zoom />}
-          {range.zoomed ? "Zoom out" : "Zoom to range"}
-        </Menu.Item>
-      }
-      onDownload={(ranges) =>
-        download({ ranges: ranges.map((r) => r.key), lines, name: range.name })
-      }
-      extraMenuItems={
-        <Sift.Range.UploadMenuItem rangeKey={range.key} rangeName={range.name} />
-      }
-    />
-  );
-};
+}: RangeAnnotationContextMenuProps): ReactElement => (
+  <RangeMenu
+    rangeKey={range.key}
+    primaryMenuItems={
+      <Menu.Item itemKey="zoom" onClick={range.onZoom}>
+        {range.zoomed ? <Icon.Expand /> : <Icon.Zoom />}
+        {range.zoomed ? "Zoom out" : "Zoom to range"}
+      </Menu.Item>
+    }
+  />
+);
 
 interface BreaksMenuItemsProps {
   linePlotRef: RefObject<Base.FrameRef | null>;
@@ -400,7 +390,6 @@ const Internal = (): ReactElement => {
   const relative = Base.isRelative(x1);
 
   const derived = Base.useLines();
-  const xChannel = Base.useXAxisChannel({ axisKey: "x1" });
   const scope: Visibility.Scope = {
     ranges: ranges.filter((r) => r.zero != null).map((r) => r.key),
     lines: derived.map((d) => d.key),
@@ -446,10 +435,7 @@ const Internal = (): ReactElement => {
   const handleHoveredChange = (h: Base.Hovered | null) => {
     hoveredRef.current = h;
   };
-  const downloadLines = Download.useLines(
-    xChannel ?? 0,
-    derived.map((d) => d.yChannel),
-  );
+  const downloadLines = Download.useLines(key);
 
   const { enableTooltip, clickMode, hold } = Session.LinePlot.useSelectControlState();
   const breaksHidden = Session.LinePlot.useSelectBreaksHidden();
@@ -517,9 +503,7 @@ const Internal = (): ReactElement => {
   const rangeProviderProps = {
     visible: vis.annotations.visible,
     onHasAnnotationsChange: setHasAnnotations,
-    menu: (p: Base.Range.MenuProps) => (
-      <RangeAnnotationContextMenu lines={downloadLines} range={p} />
-    ),
+    menu: (p: Base.Range.MenuProps) => <RangeAnnotationContextMenu range={p} />,
   };
 
   const [breaks, setBreaks] = useState<pLineplot.BreakCounts>({ open: 0, closed: 0 });
