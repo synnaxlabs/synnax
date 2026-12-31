@@ -35,7 +35,7 @@ var _ = Describe("ChannelMigration", func() {
 		renames := map[string]string{
 			"sy_range_kv_set":        "sy_range_metadata_set",
 			"sy_range_kv_delete":     "sy_range_metadata_delete",
-			"sy_range_kv_action_set": metadata.ActionChannelName,
+			"sy_range_kv_action_set": "sy_range_metadata_action_set",
 		}
 		old := []channel.Channel{
 			{Name: "sy_range_kv_set", DataType: telem.JSONT},

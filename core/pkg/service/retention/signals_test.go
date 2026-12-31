@@ -37,7 +37,7 @@ var _ = Describe("Signals", func() {
 		sets := env.OpenStreamer(ctx, "sy_retention_rule_set")
 		deletes := env.OpenStreamer(ctx, "sy_retention_rule_delete")
 		acts := env.OpenStreamer(ctx, "sy_retention_rule_action_set")
-		r := retention.Rule{Keep: new(24 * telem.Hour)}
+		r := retention.Rule{Keep: new(48 * telem.Hour)}
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return rules.NewWriter(tx).Create(ctx, &r)
 		})).To(Succeed())
@@ -48,7 +48,27 @@ var _ = Describe("Signals", func() {
 			),
 		).To(SatisfyAll(
 			HaveField("Key", r.Key),
-			HaveField("Actions", HaveExactElements(HaveField("Type", "create"))),
+			HaveField("Actions", HaveExactElements(SatisfyAll(
+				HaveField("Type", "create"),
+				HaveField("Create.Rule.Key", r.Key),
+				HaveField("Create.Rule.Keep", r.Keep),
+			))),
+		))
+		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return rules.NewWriter(tx).
+				WithDispatchKey("dk").
+				Apply(ctx, r.Key, set("keep", 24*telem.Hour))
+		})).To(Succeed())
+		Expect(
+			svctestutil.ReceiveJSON[actions.Scoped[retention.Key, retention.Action]](
+				acts,
+			),
+		).To(SatisfyAll(
+			HaveField("Key", r.Key),
+			HaveField("DispatchKey", "dk"),
+			HaveField("Actions", HaveExactElements(
+				HaveField("Set.Path", Equal([]string{"keep"})),
+			)),
 		))
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return rules.NewWriter(tx).Delete(ctx, r.Key)

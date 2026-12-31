@@ -129,14 +129,6 @@ func newCoreIndex() *gorp.UniqueIndex[Key, *Rule, bool] {
 // Close releases the resources of the service.
 func (s *Service) Close() error { return s.closer.Close() }
 
-// Changes returns the changes that c made to rules.
-func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, *Rule] {
-	return s.table.Changes(c)
-}
-
-// Actions returns the action batches that Writer attaches to its transactions.
-func (s *Service) Actions() *actions.State[Key, Action] { return s.state }
-
 // Idempotency returns the idempotency index of rules.
 func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
 
