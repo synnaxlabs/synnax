@@ -1157,7 +1157,7 @@ describe("Panel.Mosaic", () => {
           resolveDroppedTab,
         });
         expect(
-          await utils.findByText("Failed to open tab: no room for it"),
+          await utils.findByText("Failed to open tab: No room for it"),
         ).toBeTruthy();
         expect(onSelect).not.toHaveBeenCalled();
         expect(await tabsOf(p.key)).toHaveLength(1);
