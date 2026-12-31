@@ -1,6 +1,6 @@
 ---
 title: "Devices"
-description: "Connect a device, set its identifier, and read its status."
+description: "Connect or replace a device, move its channels, and read its status."
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -116,6 +116,72 @@ In code, `client.ni.devices` and `client.ethercat.slaves` have the same method.
 
 <Divider.Divider x />
 
+## Change the source of a channel
+
+When you wire a sensor to another port or another device, change the source of its
+channel. When a valve moves, change the output of its command channel. The channel keeps
+its name and its data, so your plots and schematics keep working. This works between
+devices of the same type: LabJack, NI, EtherCAT, Modbus, OPC UA, and Allen-Bradley.
+
+<Client.Tabs>
+  <Fragment slot="console">
+
+1. In the devices toolbar or the channels toolbar, right-click the channel and select
+   **Change source**, or **Change output** for a command channel. To change several at
+   once, select them first. You can also drag channels onto another device of the same
+   type.
+2. Select the device and the new place on it: a port, an EtherCAT entry, a Modbus
+   address, an OPC UA node ID, or a tag. Each port or entry in the list shows the
+   channel that uses it.
+3. Click **Change source**, or click **Change and deploy** to also restart the running
+   tasks. Until a task restarts, it uses the old source.
+
+  </Fragment>
+  <Fragment slot="python">
+
+Pass the path of the channel and its new address:
+
+```python
+client.tasks.change_source("engine.ox_pt_1", 9)
+client.tasks.change_source("engine.ox_pt_1", "AIN9", device="DAQ right", deploy=True)
+```
+
+To change several channels at once, pass a list of `sy.task.SourceChange`. Set `dry_run`
+to see what would change. When several projects have a channel at the same path, set
+`project` to the name of the project.
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+Pass the path of the channel and its new address:
+
+```typescript
+await client.tasks.changeSource({ channel: "engine.ox_pt_1", address: 9 });
+await client.tasks.changeSource(
+  { channel: "engine.ox_pt_1", address: "AIN9", device: "DAQ right" },
+  { deploy: true },
+);
+```
+
+To change several channels at once, pass a list of changes. Set `dryRun` to see what
+would change. When several projects have a channel at the same path, set `project` to
+the name of the project.
+
+  </Fragment>
+</Client.Tabs>
+
+- If another channel of the task is at the new address, the two channels swap. An output
+  also swaps with an output of another task. In code, set `swap` to allow this. Without
+  it, an address in use is an error.
+- An output moves together with its state channel.
+- On another device, the channel joins the task that uses the device. If several do,
+  select one. If none does, the task changes its device when all its channels move.
+  Otherwise, the channel gets a new task with the same settings.
+- A thermocouple keeps the port of its cold junction, and a counter keeps the terminals
+  that you set. Check them after a change to another device.
+
+<Divider.Divider x />
+
 ## Devices toolbar
 
 To open the devices toolbar, click <Icon.Device /> in the left bar or press **Alt+D**
@@ -126,7 +192,9 @@ location, and a status dot.
 Click a device to show the channels that tasks read from it or write to it. The channels
 are in the order of their ports, and each one shows its port, its name, and its newest
 value. A channel that tasks use on two devices shows under both. Right-click a channel
-to plot, rename, or delete it, or drag it onto a line plot, a log, or a schematic.
+to plot, rename, or delete it, or to
+[change its source](#change-the-source-of-a-channel). You can also drag it onto a line
+plot, a log, a schematic, or another device.
 
 An open LabJack or NI device also shows how many of its ports your tasks use, such as
 "4/16". Click the count to list the free ports.

@@ -46,6 +46,8 @@ import (
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/patch"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -1276,6 +1278,26 @@ var _ = Describe("Service", func() {
 	)
 
 	Describe("Points", func() {
+		DescribeTable("Should name the input that a cold junction reads",
+			func(ctx SpecContext, source string, needs []string) {
+				key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+					"device": dev.Key,
+					"channels": []any{map[string]any{
+						"key": "a", "type": "thermocouple", "port": "AIN2",
+						"channel": MustSucceed(
+							channeltestutil.CreateVirtual(ctx, db, channelSvc, 1),
+						)[0],
+						"cjc_source": source,
+					}},
+				}))
+				points := MustSucceed(svc.Read.Points(ctx, db, key))
+				Expect(points).To(HaveLen(1))
+				Expect(points[0].Needs).To(Equal(needs))
+			},
+			Entry("an analog input", "AIN5", []string{"AIN5"}),
+			Entry("the sensor of the device", "TEMPERATURE_DEVICE_K", nil),
+		)
+
 		var channels channel.Keys
 		BeforeEach(func(ctx SpecContext) {
 			channels = MustSucceed(
@@ -1290,34 +1312,40 @@ var _ = Describe("Service", func() {
 				"device": dev.Key,
 				"channels": []any{
 					map[string]any{
+						"key":     "a",
 						"type":    "analog",
 						"port":    "AIN0",
 						"channel": channels[0],
 						"raw":     map[string]any{"channel": channels[3]},
 					},
 					map[string]any{
+						"key":     "b",
 						"type":    "thermocouple",
 						"port":    "AIN2",
 						"channel": channels[1],
 						"raw":     map[string]any{"channel": channels[4]},
 					},
 					map[string]any{
+						"key":      "c",
 						"type":     "digital",
 						"port":     "DIO4",
 						"channel":  channels[2],
 						"disabled": true,
 					},
-					map[string]any{"type": "digital", "port": "DIO5"},
+					map[string]any{"key": "d", "type": "digital", "port": "DIO5"},
 				},
 			}))
 			id := device.ResourceID(dev.Key)
 			Expect(svc.Read.Points(ctx, db, key)).To(Equal([]config.Point{
-				{Channel: channels[0], Device: id, Address: "AIN0"},
-				{Channel: channels[3], Device: id, Address: "AIN0"},
-				{Channel: channels[1], Device: id, Address: "AIN2"},
-				{Channel: channels[4], Device: id, Address: "AIN2"},
-				{Channel: channels[2], Device: id, Address: "DIO4", Disabled: true},
-				{Device: id, Address: "DIO5"},
+				{Entry: "a", Channel: channels[0], Device: id, Address: "AIN0"},
+				{Entry: "a", Channel: channels[3], Device: id, Address: "AIN0"},
+				{Entry: "b", Channel: channels[1], Device: id, Address: "AIN2"},
+				{Entry: "b", Channel: channels[4], Device: id, Address: "AIN2"},
+				{
+					Entry: "c", Channel: channels[2], Device: id, Address: "DIO4",
+					Disabled: true,
+				},
+				{Entry: "d", Device: id, Address: "DIO5"},
 			}))
 		})
 
@@ -1327,12 +1355,14 @@ var _ = Describe("Service", func() {
 				"device": dev.Key,
 				"channels": []any{
 					map[string]any{
+						"key":           "a",
 						"type":          "analog",
 						"port":          "DAC0",
 						"cmd_channel":   channels[0],
 						"state_channel": channels[1],
 					},
 					map[string]any{
+						"key":           "b",
 						"type":          "digital",
 						"port":          "DIO4",
 						"cmd_channel":   channels[2],
@@ -1343,11 +1373,240 @@ var _ = Describe("Service", func() {
 			}))
 			id := device.ResourceID(dev.Key)
 			Expect(svc.Write.Points(ctx, db, key)).To(Equal([]config.Point{
-				{Channel: channels[0], Device: id, Address: "DAC0"},
-				{Channel: channels[1], Device: id, Address: "DAC0"},
-				{Channel: channels[2], Device: id, Address: "DIO4", Disabled: true},
-				{Channel: channels[3], Device: id, Address: "DIO4", Disabled: true},
+				{Entry: "a", Channel: channels[0], Device: id, Address: "DAC0"},
+				{Entry: "a", Channel: channels[1], Device: id, Address: "DAC0"},
+				{
+					Entry: "b", Channel: channels[2], Device: id, Address: "DIO4",
+					Disabled: true,
+				},
+				{
+					Entry: "b", Channel: channels[3], Device: id, Address: "DIO4",
+					Disabled: true,
+				},
 			}))
+		})
+
+		Describe("Place", func() {
+			port := func(value string) patch.Set {
+				return patch.Set{Path: []string{"port"}, Value: value}
+			}
+			read := func(ctx SpecContext) uuid.UUID {
+				GinkgoHelper()
+				return MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+					"device": dev.Key,
+					"channels": []any{
+						map[string]any{
+							"key":  "volts",
+							"type": "analog",
+							"port": "AIN0",
+						},
+						map[string]any{
+							"key":      "pair",
+							"type":     "analog",
+							"port":     "AIN2",
+							"neg_chan": 3,
+						},
+						map[string]any{
+							"key": "tc", "type": "thermocouple", "port": "AIN4",
+							"neg_chan": 5,
+						},
+						map[string]any{
+							"key":  "switch",
+							"type": "digital",
+							"port": "DIO4",
+						},
+					},
+				}))
+			}
+			write := func(ctx SpecContext) uuid.UUID {
+				GinkgoHelper()
+				return MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+					"device": dev.Key,
+					"channels": []any{
+						map[string]any{
+							"key":  "volts",
+							"type": "analog",
+							"port": "DAC0",
+						},
+						map[string]any{
+							"key":  "valve",
+							"type": "digital",
+							"port": "DIO5",
+						},
+					},
+				}))
+			}
+
+			DescribeTable("Should return the edits that move an input",
+				func(ctx SpecContext, entry, to string, edits ...patch.Set) {
+					Expect(svc.Read.Place(ctx, db, read(ctx), config.Point{
+						Entry: entry, Address: to,
+					})).To(Equal(edits))
+				},
+				Entry("an analog input", "volts", "AIN9", port("AIN9")),
+				Entry("a digital input", "switch", "DIO7", port("DIO7")),
+				Entry("a number alone", "volts", "9", port("AIN9")),
+				Entry("a number alone of a digital input", "switch", "7", port("DIO7")),
+				Entry("a number with a zero in front", "volts", "AIN09", port("AIN9")),
+				Entry(
+					"a differential input, with its pair", "pair", "AIN6", port("AIN6"),
+					patch.Set{Path: []string{"neg_chan"}, Value: uint16(7)},
+				),
+				Entry(
+					"a differential thermocouple, with its pair", "tc", "AIN8",
+					port("AIN8"),
+					patch.Set{Path: []string{"neg_chan"}, Value: uint16(9)},
+				),
+			)
+
+			on := func(model string) resource.ID {
+				return device.ResourceID(legacy.TypedKey(legacyKeys[model]))
+			}
+
+			DescribeTable("Should move an input to a port that the model has",
+				func(ctx SpecContext, model, entry, to string) {
+					Expect(MustSucceed(svc.Read.Place(ctx, db, read(ctx), config.Point{
+						Entry: entry, Address: to, Device: on(model),
+					}))).To(Or(BeEmpty(), ContainElement(port(to))))
+				},
+				Entry("the last analog input of a T4", "T4", "volts", "AIN11"),
+				Entry("the first digital port of a T4", "T4", "switch", "DIO4"),
+				Entry("a port of a T7 on a Mux80", "T7", "volts", "AIN127"),
+				Entry("the last digital port of a T7", "T7", "switch", "DIO22"),
+				Entry("the last analog input of a T8", "T8", "volts", "AIN7"),
+				Entry("a pair of a T7", "T7", "pair", "AIN48"),
+				Entry("a thermocouple on a T7", "T7", "tc", "AIN6"),
+			)
+
+			DescribeTable("Should refuse an input that the model cannot take",
+				func(ctx SpecContext, model, entry, to, message string) {
+					Expect(svc.Read.Place(ctx, db, read(ctx), config.Point{
+						Entry: entry, Address: to, Device: on(model),
+					})).Error().To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(ContainSubstring(message)),
+					))
+				},
+				Entry("past the analog inputs of a T4", "T4", "volts", "12",
+					"a T4 has no port AIN12"),
+				Entry("below the digital ports of a T4", "T4", "switch", "DIO0",
+					"a T4 has no port DIO0"),
+				Entry("between the analog inputs of a T7", "T7", "volts", "AIN20",
+					"a T7 has no port AIN20"),
+				Entry("past the analog inputs of a T8", "T8", "volts", "AIN8",
+					"a T8 has no port AIN8"),
+				Entry("a thermocouple on the same port of a T4", "T4", "tc", "AIN4",
+					"a T4 reads no thermocouples"),
+				Entry("a differential input on a T8", "T8", "pair", "AIN2",
+					"the ports of a T8 have no pairs"),
+			)
+
+			It("Should refuse an output that the model has no port for", func(
+				ctx SpecContext,
+			) {
+				Expect(svc.Write.Place(ctx, db, write(ctx), config.Point{
+					Entry: "volts", Address: "DAC2", Device: on("T7"),
+				})).Error().To(MatchError(ContainSubstring("a T7 has no port DAC2")))
+			})
+
+			DescribeTable("SameTerminal should return the other port on the terminal",
+				func(ctx SpecContext, model, address string, expected ...string) {
+					at := config.Point{Device: on(model), Address: address}
+					Expect(svc.Read.SameTerminal(ctx, db, at)).
+						To(HaveExactElements(expected))
+					Expect(svc.Write.SameTerminal(ctx, db, at)).
+						To(HaveExactElements(expected))
+				},
+				Entry("the digital port of an analog input", "T4", "AIN4", "DIO4"),
+				Entry("the analog input of a digital port", "T4", "DIO11", "AIN11"),
+				Entry("an analog input with its own terminal", "T4", "AIN3"),
+				Entry("a digital port with its own terminal", "T4", "DIO12"),
+				Entry("an address that is no port", "T4", "AIN"),
+				Entry("another model", "T7", "AIN4"),
+			)
+
+			DescribeTable("Should return the edit that moves an output",
+				func(ctx SpecContext, entry, to string) {
+					Expect(svc.Write.Place(ctx, db, write(ctx), config.Point{
+						Entry: entry, Address: to,
+					})).To(Equal([]patch.Set{port(to)}))
+				},
+				Entry("an analog output", "volts", "DAC1"),
+				Entry("a digital output", "valve", "DIO6"),
+			)
+
+			It("Should return no edits for an entry that is already on its port", func(
+				ctx SpecContext,
+			) {
+				for store, key := range map[config.Store]uuid.UUID{
+					svc.Read: read(ctx), svc.Write: write(ctx),
+				} {
+					for _, p := range MustSucceed(store.Points(ctx, db, key)) {
+						Expect(store.Place(ctx, db, key, p)).To(BeEmpty())
+					}
+				}
+			})
+
+			DescribeTable(
+				"Should refuse a port that an input cannot use",
+				func(ctx SpecContext, entry, to, message string) {
+					Expect(svc.Read.Place(ctx, db, read(ctx), config.Point{
+						Entry: entry, Address: to,
+					})).Error().To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(ContainSubstring(message)),
+					))
+				},
+				Entry(
+					"an analog input on a digital port",
+					"volts",
+					"DIO4",
+					"AIN ports",
+				),
+				Entry(
+					"a digital input on an analog port",
+					"switch",
+					"AIN0",
+					"DIO ports",
+				),
+				Entry("a port with no number", "volts", "AIN", "AIN ports"),
+				Entry("no port", "volts", "", "AIN ports"),
+				Entry(
+					"a differential input on a port with no pair", "pair", "AIN1",
+					"AIN1 has no differential pair",
+				),
+			)
+
+			DescribeTable(
+				"Should refuse a port that an output cannot use",
+				func(ctx SpecContext, entry, to, message string) {
+					Expect(svc.Write.Place(ctx, db, write(ctx), config.Point{
+						Entry: entry, Address: to,
+					})).Error().To(MatchError(ContainSubstring(message)))
+				},
+				Entry(
+					"an analog output on a digital port",
+					"volts",
+					"DIO5",
+					"DAC ports",
+				),
+				Entry(
+					"a digital output on an analog port",
+					"valve",
+					"DAC0",
+					"DIO ports",
+				),
+			)
+
+			It("Should return an error for an entry that the config lacks", func(
+				ctx SpecContext,
+			) {
+				at := config.Point{Entry: "gone", Address: "AIN9"}
+				Expect(svc.Read.Place(ctx, db, read(ctx), at)).Error().
+					To(MatchError(query.ErrNotFound))
+				Expect(svc.Write.Place(ctx, db, write(ctx), at)).Error().
+					To(MatchError(query.ErrNotFound))
+			})
 		})
 	})
 })

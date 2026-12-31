@@ -55,6 +55,15 @@ import {
   type StatusOpener,
 } from "@/task/hold";
 import {
+  changedTasks,
+  type ChangeSourceOptions,
+  changeSourceReq,
+  changeSourceReqZ,
+  type SourceChange,
+  type SourceChanges,
+  sourceChangesZ,
+} from "@/task/source";
+import {
   type ChannelSlot,
   type Command,
   commandZ,
@@ -505,6 +514,11 @@ export interface ClientConfig {
   cache: query.Cache;
   channels: query.Table<channel.Key, channel.Channel>;
   statuses: status.Client;
+  /** Finds the channel of each lookup, in order. Reads each path in the project. */
+  lookUpChannels: (
+    lookups: channel.Lookup[],
+    project?: project.Lookup,
+  ) => Promise<channel.Payload[]>;
   /** Aborts once the client closes, which drops each start that waits for a Driver. */
   closing?: AbortSignal;
   /** Finds a Driver on another minor than the Core. Without it, none is found. */
@@ -816,6 +830,72 @@ export class Client extends query.Retriever<
     const encoded = array.toArray(acts).map((action) => encode(payload, action));
     await this.sendProvision({ key, actions: encoded }, provisionReqZ);
     return await this.retrieve(key);
+  }
+
+  /**
+   * Changes where channels get their values, or where outputs send them: to another
+   * place on the same device, or on another device of the same type. A channel keeps
+   * its name, its data, and every plot and schematic that shows it. The Core makes all
+   * the changes or none, so channels can take the places of each other. A running
+   * task uses the old source until its next start.
+   *
+   * On another device, a channel joins the task that uses the device. When no task
+   * does, it gets a new task with the same settings, or its task changes its device if
+   * all the channels of the task go there.
+   * @returns the entries that moved, and the tasks that the Core made or emptied.
+   * @throws {NotFoundError} if a channel does not exist.
+   * @throws {MultipleFoundError} if several projects hold a channel at a path, and no
+   * project is given.
+   * @throws {PathError} at `changes.<index>` if an address is in use or does not fit
+   * the channel, or if no device has the name.
+   */
+  async changeSource(
+    changes: SourceChange | SourceChange[],
+    options: ChangeSourceOptions = {},
+  ): Promise<SourceChanges> {
+    const all = array.toArray(changes);
+    const channels = await this.cfg.lookUpChannels(
+      all.map((c) => c.channel),
+      options.project,
+    );
+    const res = await this.cfg.unary.send(
+      "/task/change-source",
+      changeSourceReq(
+        all,
+        channels.map(({ key }) => key),
+        options,
+      ),
+      changeSourceReqZ,
+      sourceChangesZ,
+    );
+    if (options.dryRun === true) return res;
+    await this.store.retrieve(changedTasks(res), { refresh: true });
+    if (options.deploy === true) await this.redeploy(res);
+    return res;
+  }
+
+  /**
+   * Restarts the running tasks that a change of source touches, so that it takes
+   * effect.
+   * @throws if a Driver refuses a stop or a start, or does not answer in time.
+   */
+  async redeploy({
+    stop,
+    deploy,
+  }: Pick<SourceChanges, "stop" | "deploy">): Promise<void> {
+    // One after the other: a task lets go of a channel before the next one takes it.
+    const commands = [
+      ...stop.map((task) => ({ task, type: "stop" })),
+      ...deploy.map((task) => ({ task, type: "start" })),
+    ];
+    for (const command of commands)
+      throwIfFailed(
+        await this.executeCommandSync({
+          ...command,
+          timeout: COMMAND_DEADLINE,
+          statusDataZ: z.unknown(),
+        }),
+      );
   }
 
   /** Sends a provision, then reads the stored task into the cache. */
