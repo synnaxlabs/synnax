@@ -101,7 +101,7 @@ describe("channel/search pane", { timeout: MONACO_TIMEOUT }, () => {
     // The type shows once the channel loads, and the labels depend on the channel.
     expect(await screen.findByText(ch.dataType.toString())).toBeTruthy();
     expect(screen.getByText("Plot")).toBeTruthy();
-    expect(screen.getByText("New plot")).toBeTruthy();
+    expect(screen.getByText("Create plot")).toBeTruthy();
   });
 
   it("should add the channel to the focused line plot", async () => {
@@ -298,7 +298,7 @@ describe("channel/search preview", () => {
         virtual: true,
       }),
     ]);
-    await screen.findByText("New log");
+    await screen.findByText("Create log");
     expect(document.querySelector(".console-channel-preview")).toBeNull();
   });
 });

@@ -7,8 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { certificate, secret } from "@synnaxlabs/client";
+import { certificate, secret, UnexpectedError } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
+import { Form } from "@synnaxlabs/lyra/form";
 import { useNow } from "@synnaxlabs/lyra/hooks";
 import { Input } from "@synnaxlabs/lyra/input";
 import { List } from "@synnaxlabs/lyra/list";
@@ -50,44 +51,56 @@ const SECRET_COLUMNS: List.Column[] = [
   { name: "Used by", width: "14rem" },
 ];
 
+const path = Secret.createFormPath;
+
 const CreateSecret = (): ReactElement => {
   const { created } = Collection.useCreate();
-  const [name, setName] = useState("");
-  const [value, setValue] = useState("");
-  const { update, variant } = Secret.useCreate({
-    afterSuccess: ({ data }) => created(data.key),
+  const { form, save, variant } = Secret.useCreateForm({
+    query: null,
+    afterSave: ({ value }) => {
+      const { key } = value();
+      if (key == null) throw new UnexpectedError("Secret key is null");
+      created(key);
+    },
   });
-  const save = (): void => {
-    if (name.trim() === "" || variant === "loading") return;
-    update({ name: name.trim(), source: "stored", value });
+  const handleSave = (): void => {
+    if (variant !== "loading") save();
   };
-  const onKeyDown = Collection.useCreateKeyDown(save);
+  const onKeyDown = Collection.useCreateKeyDown(handleSave);
   return (
     <Collection.CreateFrame>
-      <List.Cell>
-        <Input.Text
-          value={name}
-          onChange={setName}
-          onKeyDown={onKeyDown}
-          placeholder="Secret name"
-          aria-label="Secret name"
-          autoFocus
-        />
-      </List.Cell>
-      <List.Cell>
-        <Input.Text
-          value={value}
-          onChange={setValue}
-          onKeyDown={onKeyDown}
-          type="password"
-          autoComplete="off"
-          placeholder="Value"
-          aria-label="Value"
-        />
-      </List.Cell>
-      <List.Cell>
-        <Collection.CreateActions onSave={save} status={variant} />
-      </List.Cell>
+      <Form.Form<typeof Secret.createFormSchema> {...form}>
+        <List.Cell>
+          <Form.Field path={path.name} showLabel={false} padHelpText={false}>
+            {(p) => (
+              <Input.Text
+                placeholder="Name"
+                aria-label="Secret name"
+                autoFocus
+                onKeyDown={onKeyDown}
+                {...p}
+              />
+            )}
+          </Form.Field>
+        </List.Cell>
+        <List.Cell>
+          <Form.Field path={path.value} showLabel={false} padHelpText={false}>
+            {(p) => (
+              <Input.Text
+                type="password"
+                autoComplete="off"
+                placeholder="Value"
+                aria-label="Value"
+                onKeyDown={onKeyDown}
+                {...p}
+              />
+            )}
+          </Form.Field>
+        </List.Cell>
+        <List.Cell>
+          <Collection.CreateActions onSave={handleSave} status={variant} />
+        </List.Cell>
+      </Form.Form>
     </Collection.CreateFrame>
   );
 };

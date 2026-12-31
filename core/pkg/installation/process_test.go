@@ -50,4 +50,25 @@ var _ = Describe("Live", func() {
 		state.Process = uint32(cmd.Process.Pid)
 		Expect(state.Live()).To(BeFalse())
 	})
+
+	It("Should be false while the process ends", func(ctx SpecContext) {
+		state := own()
+		program := MustSucceed(os.Executable())
+		for range 20 {
+			cmd := exec.CommandContext(ctx, program, "-test.run=^$")
+			Expect(cmd.Start()).To(Succeed())
+			state.Process = uint32(cmd.Process.Pid)
+			ended := make(chan error, 1)
+			go func() { ended <- cmd.Wait() }()
+			for running := true; running; {
+				Expect(state.Live()).To(BeFalse())
+				select {
+				case err := <-ended:
+					Expect(err).ToNot(HaveOccurred())
+					running = false
+				default:
+				}
+			}
+		}
+	})
 })

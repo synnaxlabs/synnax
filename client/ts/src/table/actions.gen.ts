@@ -45,8 +45,8 @@ export const addRowPayloadZ = z.object({
 export type AddRowPayload = z.infer<typeof addRowPayloadZ>;
 
 /**
- * RemoveRow removes the row with the given key and its cells. No-op if no row has the
- * key.
+ * RemoveRow removes the row with the given key and its cells. When it is the last
+ * frozen row, the row above it becomes the last one. No-op if no row has the key.
  */
 export const removeRowPayloadZ = z.object({
   key: z.string(),
@@ -74,8 +74,9 @@ export const addColPayloadZ = z.object({
 export type AddColPayload = z.infer<typeof addColPayloadZ>;
 
 /**
- * RemoveCol removes the column with the given key and its cell in every row. No-op if
- * no column has the key.
+ * RemoveCol removes the column with the given key and its cell in every row. When it is
+ * the last frozen column, the one to its left becomes the last one. No-op if no column
+ * has the key.
  */
 export const removeColPayloadZ = z.object({
   key: z.string(),
@@ -101,7 +102,8 @@ export type ResizeColPayload = z.infer<typeof resizeColPayloadZ>;
 
 /**
  * MoveRow moves the row with the given key so that it ends up at index to, shifting the
- * rows in between by one. The row keeps its size and cells. No-op if no row has the
+ * rows in between by one. The row keeps its size and cells. A row that moves in among
+ * the frozen rows is frozen too, and one that moves out is not. No-op if no row has the
  * key; to clamps to the last row.
  */
 export const moveRowPayloadZ = z.object({
@@ -113,8 +115,9 @@ export type MoveRowPayload = z.infer<typeof moveRowPayloadZ>;
 
 /**
  * MoveCol moves the column with the given key so that it ends up at index to, shifting
- * the columns in between by one. The column keeps its size and its cell in every row.
- * No-op if no column has the key; to clamps to the last column.
+ * the columns in between by one. The column keeps its size and its cell in every row. A
+ * column that moves in among the frozen columns is frozen too, and one that moves out
+ * is not. No-op if no column has the key; to clamps to the last column.
  */
 export const moveColPayloadZ = z.object({
   key: z.string(),
@@ -124,8 +127,8 @@ export const moveColPayloadZ = z.object({
 export type MoveColPayload = z.infer<typeof moveColPayloadZ>;
 
 /**
- * SetCell replaces the config of the cell with the key cell.key, and keeps its fill and
- * borders. No-op if no row holds a cell with that key.
+ * SetCell replaces the config of the cell with the key cell.key, and keeps its format.
+ * No-op if no row holds a cell with that key.
  */
 export const setCellPayloadZ = z.object({
   cell: cellZ,
@@ -136,8 +139,8 @@ export type SetCellPayload = z.infer<typeof setCellPayloadZ>;
 /**
  * EraseCells erases the cells whose keys are in cells. Any row whose every cell is in
  * the selection is removed entirely; same for columns. Cells that survive that
- * row/column removal have their config replaced with the template, keeping their keys,
- * fills, and borders. Keys that no row holds are skipped.
+ * row/column removal have their config replaced with the template, keeping their keys
+ * and format. Keys that no row holds are skipped.
  */
 export const eraseCellsPayloadZ = z.object({
   cells: z
@@ -150,16 +153,18 @@ export const eraseCellsPayloadZ = z.object({
 export type EraseCellsPayload = z.infer<typeof eraseCellsPayloadZ>;
 
 /**
- * Set replaces the value at a path in the table's name, group, project, or gridlines,
- * or in the config, fill, or borders of a cell. No-op when no row holds the cell.
+ * Set replaces the value at a path in the table's name, group, project, gridlines, or
+ * frozen row or column, or in the config, fill, borders, alignment, or merge of a cell.
+ * No-op when no row holds the cell.
  */
 export const setPayloadZ = patch.setZ;
 
 export type SetPayload = patch.Set;
 
 /**
- * Remove removes the table's group, project, or gridlines, or an entry or field in the
- * config, fill, or borders of a cell. No-op when no row holds the cell.
+ * Remove removes the table's group, project, gridlines, or frozen row or column, or an
+ * entry or field in the config, fill, borders, alignment, or merge of a cell. No-op
+ * when no row holds the cell.
  */
 export const removePayloadZ = patch.removeZ;
 

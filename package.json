@@ -101,6 +101,8 @@
     "install-browsers:manager": "pnpm --filter @synnaxlabs/manager install-browsers",
     "install-browsers:pluto": "pnpm --filter @synnaxlabs/pluto install-browsers",
     "install-browsers:portal": "pnpm --filter @synnaxlabs/portal install-browsers",
+    "install-browsers:site-common": "pnpm --filter @synnaxlabs/site-common install-browsers",
+    "install-browsers:www": "pnpm --filter @synnaxlabs/www install-browsers",
     "lint": "turbo lint --continue",
     "lint:alamos": "turbo lint --filter @synnaxlabs/alamos",
     "lint:arc": "turbo lint --filter @synnaxlabs/arc",

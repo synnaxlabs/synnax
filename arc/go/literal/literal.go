@@ -49,12 +49,12 @@ func Parse(
 	targetType types.Type,
 ) (ParsedValue, error) {
 	if num := literal.NumericLiteral(); num != nil {
-		return ParseNumeric(num, targetType)
+		return ParseNumericSigned(num, num.MINUS() != nil, targetType)
 	}
 	if str := parser.StringTerminal(literal); str != nil {
 		return ParseString(str.GetText(), targetType)
 	}
-	if series := literal.SeriesLiteral(); series != nil {
+	if literal.SeriesLiteral() != nil {
 		return ParsedValue{}, codes.InvalidLiteral.Errorf(
 			"series literals not supported for default values",
 		)
@@ -142,26 +142,27 @@ func IsConstant(expr parser.IExpressionContext) bool {
 	return err == nil && !FmtStrHasPlaceholder(segments)
 }
 
-// ParseNumeric parses a numeric literal (integer or float, with optional unit suffix)
-// and returns its value and type.
-// It validates that the value fits within the target type's range and rejects lossy
-// conversions.
-// If a unit suffix is present (e.g., "300ms"), unit conversion is applied.
-func ParseNumeric(
-	numLit parser.INumericLiteralContext,
-	targetType types.Type,
-) (ParsedValue, error) {
-	return ParseNumericSigned(numLit, numLit.MINUS() != nil, targetType)
-}
-
-// ParseNumericSigned parses numLit's magnitude and applies negate before the range
-// check and unit scaling, so type minimums like -128 for i8 fit and negated units keep
-// sign.
+// ParseNumericSigned parses the magnitude of a numeric literal (integer or float, with
+// an optional unit suffix), and applies negate before the range check and unit scaling,
+// so type minimums like -128 for i8 fit and negated units keep their sign. It rejects a
+// value outside the range of targetType, a lossy conversion, and a series, channel,
+// string, or bool target.
 func ParseNumericSigned(
 	numLit parser.INumericLiteralContext,
 	negate bool,
 	targetType types.Type,
 ) (ParsedValue, error) {
+	if !takesNumber(targetType) {
+		source := "integer"
+		if numLit.FLOAT_LITERAL() != nil {
+			source = "float"
+		}
+		return ParsedValue{}, codes.TypeMismatch.Errorf(
+			"cannot assign %s to %s",
+			source,
+			targetType,
+		)
+	}
 	if intLit := numLit.INTEGER_LITERAL(); intLit != nil {
 		return parseIntegerMagnitude(numLit, intLit.GetText(), negate, targetType)
 	}
@@ -169,6 +170,12 @@ func ParseNumericSigned(
 		return parseFloatMagnitude(numLit, floatLit.GetText(), negate, targetType)
 	}
 	return ParsedValue{}, codes.InvalidLiteral.Errorf("unknown numeric literal")
+}
+
+// takesNumber reports whether a numeric literal can be a value of t.
+func takesNumber(t types.Type) bool {
+	return t.Kind != types.KindSeries && t.Kind != types.KindChan &&
+		t.Kind != types.KindString && t.Kind != types.KindBool
 }
 
 func parseIntegerMagnitude(
@@ -470,7 +477,7 @@ func parseIntegerLiteral(intValue int64, targetType types.Type) (ParsedValue, er
 		types.KindVariable, types.KindNumericConstant, types.KindIntegerConstant,
 		types.KindFloatConstant, types.KindExactIntegerFloatConstant,
 		types.KindFunction, types.KindSequence, types.KindStage, types.KindVarRef,
-		types.KindBool:
+		types.KindBool, types.KindStruct:
 	default:
 		panic("unknown type kind " + targetType.Kind.String())
 	}
@@ -537,7 +544,7 @@ func parseFloatLiteral(value float64, targetType types.Type) (ParsedValue, error
 		types.KindVariable, types.KindNumericConstant, types.KindIntegerConstant,
 		types.KindFloatConstant, types.KindExactIntegerFloatConstant,
 		types.KindFunction, types.KindSequence, types.KindStage, types.KindVarRef,
-		types.KindBool:
+		types.KindBool, types.KindStruct:
 	default:
 		panic("unknown type kind " + targetType.Kind.String())
 	}
@@ -589,7 +596,7 @@ func convertToTargetKind(
 		types.KindVariable, types.KindNumericConstant, types.KindIntegerConstant,
 		types.KindFloatConstant, types.KindExactIntegerFloatConstant,
 		types.KindFunction, types.KindSequence, types.KindStage, types.KindVarRef,
-		types.KindBool:
+		types.KindBool, types.KindStruct:
 	default:
 		panic("unknown type kind " + targetType.Kind.String())
 	}
@@ -629,7 +636,7 @@ func toIntegerKind(value float64, t types.Type) (ParsedValue, bool) {
 		types.KindChan, types.KindSeries, types.KindVariable, types.KindNumericConstant,
 		types.KindIntegerConstant, types.KindFloatConstant,
 		types.KindExactIntegerFloatConstant, types.KindFunction, types.KindSequence,
-		types.KindStage, types.KindVarRef, types.KindBool:
+		types.KindStage, types.KindVarRef, types.KindBool, types.KindStruct:
 		fallthrough
 	default:
 		panic(t.String() + " is not an integer type")

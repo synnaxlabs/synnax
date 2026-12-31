@@ -44,6 +44,11 @@ const (
 	// reserveName is the name of the setting that holds the free space, in megabytes,
 	// at which the Core stops saving.
 	reserveName = start.FlagDiskReserve
+	// compressionName is the name of the setting that compresses stored telemetry.
+	compressionName = "compression"
+	// rateName is the name of the setting that holds the most megabytes a second that
+	// the background work on stored telemetry reads.
+	rateName = start.FlagBackgroundDiskRate
 	// driverName is the name of the setting that starts the built-in Driver.
 	driverName = "driver"
 	// verboseName is the name of the setting that writes more to the log.
@@ -60,9 +65,8 @@ const (
 	// allNetworks lets each computer connect.
 	allNetworks = "all"
 
-	// defaultReserve lets the Core pick the free space to keep from the size of the
-	// disk.
-	defaultReserve = "default"
+	// defaultNumber lets the Core pick the number of a setting.
+	defaultNumber = "default"
 )
 
 // Changes are new values for one or more settings.
@@ -145,7 +149,13 @@ func parseChange(name, value string) (change, error) {
 	case networksName:
 		return parseNetworks(value)
 	case reserveName:
-		return parseReserve(value)
+		return parseMegabytes(reserveName, value, 0)
+	case compressionName:
+		return parseSwitch(compressionName, value, func(isOn bool) editor {
+			return setInverted(start.FlagNoCompression, isOn)
+		})
+	case rateName:
+		return parseMegabytes(rateName, value, 1)
 	case driverName:
 		return parseSwitch(driverName, value, func(isOn bool) editor {
 			return setInverted(start.FlagNoDriver, isOn)
@@ -158,8 +168,8 @@ func parseChange(name, value string) (change, error) {
 		return change{}, validate.Errorf(
 			"the setting is not known. The settings are %s",
 			strings.Join([]string{
-				portName, encryptionName, networksName, reserveName, driverName,
-				verboseName, "and " + consoleUpdatesName,
+				portName, encryptionName, networksName, reserveName, compressionName,
+				rateName, driverName, verboseName, "and " + consoleUpdatesName,
 			}, ", "),
 		)
 	}
@@ -186,18 +196,23 @@ func parseNetworks(value string) (change, error) {
 	return change{name: networksName, value: value, edit: setNetworks(value)}, nil
 }
 
-func parseReserve(value string) (change, error) {
-	if value != defaultReserve {
+// parseMegabytes returns the change of name, a key of the config file, to value: a
+// number of megabytes that is least or more, or defaultNumber.
+func parseMegabytes(name, value string, least uint64) (change, error) {
+	if value != defaultNumber {
 		// 32 bits keep the number of bytes in the range of a telem.Size.
 		size, err := strconv.ParseUint(value, 10, 32)
-		if err != nil {
+		if err != nil || size < least {
 			return change{}, validate.Errorf(
-				reserveName + " is a number of megabytes, or " + defaultReserve,
+				"%s is a number of megabytes from %d, or %s",
+				name,
+				least,
+				defaultNumber,
 			)
 		}
 		value = strconv.FormatUint(size, 10)
 	}
-	return change{name: reserveName, value: value, edit: setReserve(value)}, nil
+	return change{name: name, value: value, edit: setNumber(name, value)}, nil
 }
 
 func switchValue(isOn bool) string {

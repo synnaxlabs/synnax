@@ -20,6 +20,7 @@ import { createPortal } from "react-dom";
 import { context } from "@/context";
 import { useContext } from "@/portal/Context";
 import { createDetachedElement } from "@/portal/detached";
+import { ScrollKeeper } from "@/portal/scroll";
 
 export interface InProps {
   /**
@@ -45,9 +46,9 @@ const [AttachmentContext, useAttachment] = context.create<Attachment>({
 });
 
 /**
- * Returns true while an {@link Out} hosts the content of the enclosing {@link In}, and
- * false while the content waits detached. Returns true outside an In. Detached content
- * cannot take focus, so focus an element once this turns true.
+ * Returns true while an {@link Out} on the page hosts the content of the enclosing
+ * {@link In}, and false while the content waits detached. Returns true outside an In.
+ * Detached content cannot take focus, so focus an element once this turns true.
  */
 export const useAttached = (): boolean => {
   const { subscribe, get } = useAttachment();
@@ -59,11 +60,13 @@ export const useAttached = (): boolean => {
  * {@link Context}. The content stays mounted at the In's position in the React tree for
  * the In's whole lifetime, while {@link Out} parts with the same key host it in the
  * DOM. Because the element is moved rather than recreated when its host changes, the
- * content keeps its state (DOM, WebGL contexts) across moves.
+ * content keeps its state (DOM, scroll offsets, WebGL contexts) across moves.
  */
 export const In = ({ itemKey, children }: InProps): ReactElement => {
   const registry = useContext("Portal.In");
+  const { subscribe: subscribeOuter } = useAttachment();
   const [el] = useState(createDetachedElement);
+  const [scroll] = useState(() => new ScrollKeeper(el));
   useLayoutEffect(() => {
     registry.register(itemKey, el);
     return () => {
@@ -71,10 +74,24 @@ export const In = ({ itemKey, children }: InProps): ReactElement => {
       el.remove();
     };
   }, [registry, itemKey, el]);
-  const attachment: Attachment = {
-    subscribe: (listener) => registry.subscribeHosted(listener, itemKey),
-    get: () => el.isConnected,
+  // An Out can host this content inside an outer In that is itself detached, so the
+  // content also leaves and joins the page with each outer In.
+  const subscribe: Attachment["subscribe"] = (listener) => {
+    const unsubscribe = registry.subscribeHosted(listener, itemKey);
+    const unsubscribeOuter = subscribeOuter(listener);
+    return () => {
+      unsubscribe();
+      unsubscribeOuter();
+    };
   };
+  useLayoutEffect(
+    () =>
+      subscribe(() => {
+        if (el.isConnected) scroll.restore();
+      }),
+    [subscribe, el, scroll],
+  );
+  const attachment: Attachment = { subscribe, get: () => el.isConnected };
   return createPortal(
     <AttachmentContext value={attachment}>{children}</AttachmentContext>,
     el,

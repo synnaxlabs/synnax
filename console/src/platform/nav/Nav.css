@@ -53,6 +53,12 @@
             border-top-right-radius: 0.5rem;
             border-bottom-right-radius: 0.5rem;
         }
+
+        /* Above a drawer that shows on hover, so the key badge of an item floats over
+           the edge of the drawer. */
+        .lyra-navbar__content {
+            z-index: 201;
+        }
     }
 
     .lyra-navbar__content {

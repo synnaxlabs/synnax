@@ -35,7 +35,9 @@
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "driver/bypass/bypass.h"
 #include "driver/common/tare.h"
+#include "driver/control/state.h"
 #include "driver/errors/errors.h"
 #include "driver/http/device/device.h"
 #include "driver/http/errors/errors.h"
@@ -43,6 +45,8 @@
 #include "driver/http/testutil/server.h"
 #include "driver/http/testutil/testutil.h"
 #include "driver/secret/testutil/testutil.h"
+#include "driver/task/status_cache.h"
+#include "driver/task/task.h"
 
 namespace driver::http {
 using ::synnax::http::ReadEndpoint;
@@ -2317,6 +2321,98 @@ TEST(HTTPReadTask, StartReadsLoginFileAgain) {
         EXPECT_EQ(headers.find("Authorization")->second, "Bearer " + value);
         peer.clear_requests();
     }
+}
+
+/// @brief it should store the samples of every endpoint when the responses of one read
+/// fit in a message to the Core alone and not together, also when the channels of the
+/// endpoints took one time in an earlier write.
+TEST(HTTPReadTask, StoresResponsesThatAreTooLargeTogether) {
+    // Three texts of this length are over the 32 MiB that the Core receives.
+    constexpr std::size_t length = 12'000'000;
+    const std::vector<std::string> paths{"/a", "/b", "/c"};
+    std::vector<testutil::Route> routes;
+    for (const auto &path: paths) {
+        std::string value;
+        value.resize(length, path[1]);
+        routes.push_back(route(path, R"({"value": ")" + value + R"("})"));
+    }
+    testutil::Server peer({.routes = std::move(routes)});
+    ASSERT_NIL(peer.start());
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto rack = ASSERT_NIL_P(
+        client->racks.create(make_unique_channel_name("http_read_test_rack"))
+    );
+    const auto server = ASSERT_NIL_P(
+        testutil::create_server(*client, rack.key, peer.base_url())
+    );
+    std::vector<synnax::channel::Channel> channels;
+    std::vector<synnax::channel::Key> keys;
+    auto endpoints = x::json::json::array();
+    for (const auto &path: paths) {
+        const auto ep = create_endpoint(
+            *client,
+            path,
+            {{field<synnax::icd::StringJSONField>("/value"), x::telem::STRING_T}}
+        );
+        endpoints.push_back(ep.endpoint.to_json());
+        channels.push_back(ep.channels[0]);
+        keys.push_back(ep.channels[0].key);
+    }
+    const auto start = x::telem::Timestamp::now();
+    auto writer = ASSERT_NIL_P(
+        client->telem.open_writer(timed_writer_config(keys, start - x::telem::MINUTE))
+    );
+    x::telem::Frame shared;
+    for (const auto key: keys)
+        shared.emplace(key, x::telem::Series(std::string("shared")));
+    shared.emplace_time(0, x::telem::Series(start - x::telem::MINUTE));
+    ASSERT_NIL(writer.write(shared));
+    ASSERT_NIL_P(writer.commit());
+    ASSERT_NIL(writer.close());
+
+    const auto res = ASSERT_NIL_P(configure_read(
+        std::make_shared<task::SynnaxContext>(
+            client,
+            std::make_shared<task::StatusCache>(client->statuses),
+            std::make_shared<task::DeviceStatusCache>(client, 0),
+            std::pair<std::shared_ptr<::driver::outbox::Outbox>, x::errors::Error>{
+                nullptr,
+                x::errors::NIL
+            },
+            std::make_shared<bypass::Bus>(),
+            std::make_shared<control::States>()
+        ),
+        create_task(endpoints, server.key.to_string()),
+        std::make_shared<Processor>(),
+        secret::Reader(client, secret::Config{})
+    ));
+    // Returns the first text that the Core stored on ch since the start.
+    const auto stored = [&](const synnax::channel::Channel &ch) {
+        std::string text;
+        auto iter = ASSERT_NIL_P(client->telem.open_iterator({
+            .channels = {ch.key},
+            .bounds = {start, x::telem::TIMESTAMP_MAX},
+        }));
+        if (ASSERT_NIL_P(iter.seek_ge(start)) && ASSERT_NIL_P(iter.next()))
+            for (const auto &[key, series]: iter.value)
+                if (key == ch.key && !series.empty()) text = series.strings()[0];
+        EXPECT_NIL(iter.close());
+        return text;
+    };
+    x::breaker::Breaker cancel;
+    synnax::task::Command cmd{.type = synnax::task::START_CMD_TYPE, .key = "start"};
+    res.task->exec(cmd, cancel);
+    for (std::size_t i = 0; i < channels.size(); i++) {
+        SCOPED_TRACE(paths[i]);
+        ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
+            stored(channels[i]).size(),
+            length,
+            std::chrono::seconds(20),
+            std::chrono::milliseconds(100)
+        );
+        EXPECT_EQ(stored(channels[i]).front(), paths[i][1]);
+    }
+    res.task->stop(false);
 }
 
 /// @brief it should fail a deploy and a start while the login file is missing.

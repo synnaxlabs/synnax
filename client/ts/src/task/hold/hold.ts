@@ -7,12 +7,20 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type destructor, errors, primitive, timer, TimeSpan } from "@synnaxlabs/x";
+import {
+  type destructor,
+  errors,
+  primitive,
+  timer,
+  TimeSpan,
+  unique,
+} from "@synnaxlabs/x";
 
 import { DisconnectedError, SynnaxError } from "@/errors";
 import { rack } from "@/rack";
 import { resource } from "@/resource";
 import type { status } from "@/status";
+import type { MismatchFinder } from "@/task/hold/mismatch";
 import type { Command, Key } from "@/task/types.gen";
 
 /** The handlers that a {@link StatusOpener} calls. */
@@ -39,14 +47,6 @@ export class StartSupersededError
 /** The longest time from the call of a start to its send. */
 const START_HOLD_LIMIT = TimeSpan.seconds(5);
 
-// A Driver whose Core moved to another minor keeps its tasks running, so its status has
-// no other mark, but it reads no command until it restarts.
-const NEEDS_UPDATE_MESSAGE = "Driver needs an update";
-
-/** @returns whether the Driver that wrote the status of a rack takes commands. */
-export const takesCommands = ({ details, message }: rack.Status): boolean =>
-  details.running && message !== NEEDS_UPDATE_MESSAGE;
-
 /**
  * @returns whether the status is that of a rack whose Driver is starting. Such a Driver
  * loses each command.
@@ -63,6 +63,7 @@ interface StartHoldsConfig {
   openStatuses: StatusOpener;
   /** Returns the current statuses that the resources own. */
   retrieveOwned: (owners: resource.ID[]) => Promise<status.Status[]>;
+  findMismatch: MismatchFinder;
   /** Shows that a start of the task waits, until the returned function runs. */
   show: (task: Key) => destructor.Destructor;
   /** Whether {@link StartHolds.onCommand} gets the commands that the Core streams. */
@@ -221,7 +222,7 @@ export class StartCall {
    * any other rack does not wait, but a newer command still drops it until its write.
    */
   async findStarting(): Promise<rack.Key[]> {
-    const racks = [...new Set(this.starts.flatMap((s) => s.rack ?? []))];
+    const racks = unique.unique(this.starts.flatMap((s) => s.rack ?? []));
     if (racks.length === 0) return [];
     const { retrieveOwned, show } = this.holds.cfg;
     const statuses = await retrieveOwned(racks.map((r) => rack.resourceID(r))).catch(
@@ -252,10 +253,11 @@ export class StartCall {
   /**
    * Waits until the Driver of the rack takes commands, or until each held start on the
    * rack is dropped.
-   * @throws once the limit passes, or once the connection to the Core drops.
+   * @throws once the limit passes, once the connection to the Core drops, or once a
+   * Driver on another minor than the Core runs.
    */
   async untilRunning(key: rack.Key): Promise<void> {
-    const { openStatuses, retrieveOwned, timer } = this.holds.cfg;
+    const { openStatuses, retrieveOwned, findMismatch, timer } = this.holds.cfg;
     const { promise, resolve, reject } = Promise.withResolvers<void>();
     const waiting = this.starts.filter((s) => s.waits && s.rack === key);
     const onDrop = () => {
@@ -269,9 +271,13 @@ export class StartCall {
     const expiry = timer(left.lessThan(TimeSpan.ZERO) ? TimeSpan.ZERO : left);
     void expiry.expired.then(() => reject(this.createLimitError()));
     const owner = ownerKey(key);
+    let mismatch: Promise<Error | undefined> | undefined;
     const onStatus = (decoded: unknown): void => {
       const { data } = rack.statusZ.safeParse(decoded);
-      if (data != null && ownerOf(data) === owner && takesCommands(data)) resolve();
+      if (data == null || ownerOf(data) !== owner || !data.details.running) return;
+      // The version of a Driver that runs does not change.
+      mismatch ??= findMismatch(key);
+      mismatch.then((error) => (error == null ? resolve() : reject(error)), reject);
     };
     const opening = openStatuses({ onStatus, onError: reject });
     // The Driver can start before the statuses open.

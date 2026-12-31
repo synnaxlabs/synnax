@@ -20,6 +20,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -29,6 +30,8 @@ import (
 	"github.com/synnaxlabs/x/confluence/plumber"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/unit"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -136,7 +139,8 @@ func subjectKey(cfg Config) string {
 }
 
 // NewTimedStream opens a StreamWriter as NewStream does, and also returns what the open
-// settled. It sets the key of the control subject itself, whatever cfg holds.
+// settled. It sets the key of the control subject itself, whatever cfg holds. A unit of
+// cfg.Units that its channel never had gets an entry in the units of the channel.
 func (s *Service) NewTimedStream(
 	ctx context.Context,
 	cfg Config,
@@ -170,6 +174,12 @@ func (s *Service) NewTimedStream(
 	for _, ch := range channels {
 		channelMap[ch.Key()] = ch
 	}
+	if err := s.checkBuiltinTypes(channels, cfg.DataTypes); err != nil {
+		return nil, Opened{}, err
+	}
+	if err := s.addUnits(ctx, cfg.Units, channels); err != nil {
+		return nil, Opened{}, err
+	}
 	dist, picked, err := s.cfg.Framer.NewTimedStreamWriter(ctx, cfg)
 	if err != nil {
 		return nil, Opened{}, err
@@ -190,6 +200,64 @@ func (s *Service) NewTimedStream(
 	lo.Must0(seg.RouteInletTo(validatorAddr))
 	lo.Must0(seg.RouteOutletFrom(distributionAddr))
 	return seg, Opened{Clocks: picked, SubjectKey: cfg.ControlSubject.Key}, nil
+}
+
+// checkBuiltinTypes returns a path error on data_types, wrapping
+// validate.ErrValidation, when named holds another data type for a built-in channel of
+// channels. The data type of a built-in channel never changes, so its readers handle
+// one type. Any other channel takes a named type, so that a writer that opened before a
+// type change can write on. The distribution writer refuses an empty or unknown type.
+func (s *Service) checkBuiltinTypes(
+	channels []channel.Channel,
+	named map[channel.Key]telem.DataType,
+) error {
+	for _, ch := range channels {
+		dt, ok := named[ch.Key()]
+		if !ok || dt == ch.DataType || telem.CodeOf(dt) == telem.DataTypeCodeUnknown ||
+			!s.cfg.Channel.IsBuiltin(ch.Key()) {
+			continue
+		}
+		return validate.PathedError(distchannel.Error{
+			Key: ch.Key(),
+			Err: errors.Wrapf(
+				validate.ErrValidation,
+				"built-in channel %q holds %s, not %s",
+				ch.Name,
+				ch.DataType,
+				dt,
+			),
+		}, "data_types")
+	}
+	return nil
+}
+
+// addUnits gives each of channels an entry for the unit that units names for it, when
+// the channel never had that unit. Only then does it take the write lock of the store.
+func (s *Service) addUnits(
+	ctx context.Context,
+	units map[channel.Key]string,
+	channels []channel.Channel,
+) error {
+	if len(units) == 0 {
+		return nil
+	}
+	added := make(map[channel.Key]string)
+	for _, ch := range channels {
+		text := unit.Normalize(units[ch.Key()])
+		if text == "" {
+			continue
+		}
+		if _, ok := ch.Distribution().FindUnit(text); !ok {
+			added[ch.Key()] = text
+		}
+	}
+	if len(added) == 0 {
+		return nil
+	}
+	return s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		err := s.cfg.Channel.NewWriter(tx).AddUnits(ctx, added)
+		return validate.PathedError(err, "units")
+	})
 }
 
 // Open opens a buffered Writer for the channels in cfg starting at cfg.Start. The

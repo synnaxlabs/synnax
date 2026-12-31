@@ -10,15 +10,17 @@
 import "@/feature/video/Toolbar.css";
 
 import { type channel, type ranger, video } from "@synnaxlabs/client";
+import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
-import { Menu } from "@synnaxlabs/lyra/menu";
+import type { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Access, Channel, Panel as PPanel, Ranger, Video } from "@synnaxlabs/pluto";
 import { DataType, primitive } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
+import { Sift } from "@/feature/sift";
 import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
 import { Export } from "@/platform/export";
@@ -35,14 +37,29 @@ const RANGE_QUERY: ranger.RetrieveMultipleParams = { order: Range.NEWEST };
 /** Selects live video. As the zero key, it names no range for the select to read. */
 const LIVE = "";
 const LIVE_FOOTER = (
-  <>
-    <Menu.Divider />
-    <Select.Item<ranger.Key> itemKey={LIVE} label="Live" textValue="Live">
-      <Icon.None />
-      Live
-    </Select.Item>
-  </>
+  <Select.Item<ranger.Key> itemKey={LIVE} label="Live" textValue="Live">
+    <Icon.None />
+    Live
+  </Select.Item>
 );
+
+const RangeMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => {
+  const range = Ranger.useResult({ key: keys[0] }).data;
+  return (
+    <Range.ContextMenu
+      keys={keys}
+      extraMenuItems={
+        range != null && (
+          <Sift.Range.UploadMenuItem rangeKey={range.key} rangeName={range.name} />
+        )
+      }
+    />
+  );
+};
+
+const rangeMenu = Component.renderProp(RangeMenu);
+
+const RANGE_TRIGGER_PROPS: Select.SingleTriggerProps = { menu: rangeMenu };
 
 const Internal = (): ReactElement => {
   const key = Video.useKey();
@@ -92,6 +109,9 @@ const Internal = (): ReactElement => {
               query={RANGE_QUERY}
               footer={LIVE_FOOTER}
               disabled={!editable}
+              menu={rangeMenu}
+              closeOnMenuItem
+              triggerProps={RANGE_TRIGGER_PROPS}
             />
           </Input.Item>
         </Flex.Box>

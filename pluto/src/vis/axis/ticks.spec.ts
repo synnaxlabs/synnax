@@ -366,6 +366,53 @@ describe("LinearTickFactory", () => {
     ]);
   });
 
+  it.each([
+    { lower: 0, upper: 5.5e-31, size: 100, expected: ["0", "5e-31"] },
+    { lower: 0, upper: 1.1e-34, size: 200, expected: ["0", "5e-35", "1e-34"] },
+    {
+      lower: -3.2e-31,
+      upper: 0,
+      size: 225,
+      expected: ["-3e-31", "-2e-31", "-1e-31", "0"],
+    },
+  ])(
+    "should label the ticks from $lower to $upper without float noise",
+    ({ lower, upper, size, expected }) => {
+      expect(linear(lower, upper, size).map((t) => t.label)).toEqual(expected);
+    },
+  );
+
+  it("should label no tick with float noise at any power of ten", () => {
+    // toExponential gives as many digits as the number needs.
+    const digits = (label: string): number =>
+      Number(label).toExponential().replace(/e.*/, "").replace(/\D/g, "").length;
+    for (let e = -300; e <= 300; e++)
+      for (const m of [1.1, 2.3, 5.5, 8.7])
+        linear(0, Number(`${m}e${e}`), 600).forEach(({ label }) =>
+          expect(digits(label)).toBeLessThanOrEqual(3),
+        );
+  });
+
+  it("should keep every digit that tells close ticks apart", () => {
+    const start = 1234567890123456;
+    expect(linear(start, start + 4, 300).map((t) => t.label)).toEqual([
+      "1234567890123456",
+      "1234567890123457",
+      "1234567890123458",
+      "1234567890123459",
+      "1234567890123460",
+    ]);
+  });
+
+  it("should keep the digits of the only tick of a short axis", () => {
+    expect(linear(18, 32, 75).map((t) => t.label)).toEqual(["20", "30"]);
+    expect(linear(20.2, 29.8, 75).map((t) => t.label)).toEqual(["25"]);
+  });
+
+  it("should label the one value of an empty domain", () => {
+    expect(linear(2.5, 2.5, 300).map((t) => t.label)).toEqual(["2.5"]);
+  });
+
   it("should label a domain crossing zero", () => {
     const result = linear(-50, 50, 750).map((t) => t.label);
     expect(result).toContain("-40");

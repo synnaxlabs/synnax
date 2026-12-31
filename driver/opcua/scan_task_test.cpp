@@ -308,6 +308,24 @@ protected:
         return ctx->statuses.back();
     }
 
+    /// @brief browses the generated nodes of server, expects the browse to end within
+    /// the 10 s that the Console waits and say that it stopped early, and sets data to
+    /// the data of its status.
+    void
+    browse_until_deadline(const testutil::Server &server, x::json::json &data) const {
+        const auto start = std::chrono::steady_clock::now();
+        const auto status = this->run_command(
+            BROWSE_CMD_TYPE,
+            server.endpoint(),
+            {{"node_id", "NS=1;S=Generated"}}
+        );
+        EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(10));
+        ASSERT_EQ(status.variant, synnax::status::VARIANT_SUCCESS)
+            << status.description;
+        data = status.details.data.value();
+        EXPECT_TRUE(data.at("truncated").get<bool>());
+    }
+
     /// @brief starts a server that takes one node in each Read, and waits delay before
     /// it handles each request once conn_pool holds a connection to it.
     [[nodiscard]] std::unique_ptr<testutil::Server>
@@ -879,7 +897,7 @@ TEST_F(TestScanTask, testAutomaticTrustWarnsUntilConfirmed) {
             << status.description;
         EXPECT_TRUE(status.details.connected);
     }
-    ASSERT_NIL_P(client->opcua.servers.dispatch(
+    ASSERT_NIL(client->opcua.servers.dispatch(
         server.key,
         {srv::pin({
             .endpoint = secured_endpoint,
@@ -929,9 +947,9 @@ TEST_F(TestScanTask, testPinRefused) {
     const auto server = create_server(secured_connection());
     const auto refuse = [&](const freighter::Context &context, freighter::Next &next) {
         const auto &servers = this->client->opcua.servers;
-        ASSERT_NIL_P(servers.dispatch(server.key, {srv::disable_validation({})}));
+        EXPECT_NIL(servers.dispatch(server.key, {srv::disable_validation({})}));
         auto res = next(context);
-        ASSERT_NIL_P(servers.dispatch(server.key, {srv::reset_trust({})}));
+        EXPECT_NIL(servers.dispatch(server.key, {srv::reset_trust({})}));
         return res;
     };
     expect_second_scan_pins(
@@ -957,7 +975,7 @@ TEST_F(TestScanTask, testServerCertificateChangesBeforePin) {
     EXPECT_EQ(scan(scanner, server).message, "Failed to save server certificate");
     secured_server->stop();
     const auto new_id = start_new_secured_server();
-    ASSERT_NIL_P(client->opcua.servers.dispatch(
+    ASSERT_NIL(client->opcua.servers.dispatch(
         server.key,
         {srv::set({.path = {"connection", "endpoint"}, .value = secured_endpoint})}
     ));
@@ -1585,150 +1603,10 @@ TEST_F(TestScanTask, testRecordsFailureIsPartialScan) {
     ASSERT_OCCURRED_AS(err, common::PARTIAL_SCAN_ERROR);
     ASSERT_EQ(
         err.data(),
-        "Failed to save the Driver certificate in the Core: rack:" +
+        "Failed to save the Driver certificate in the Core: subject rack:" +
             std::to_string(other.key) + " cannot delete certificate:" +
             file.key.to_string() + ": access denied: auth error"
     );
-}
-
-/// @brief it should move each parked binding to the node ID that names its namespace
-/// by URI, and keep the binding of a namespace the server does not list parked.
-TEST_F(TestScanTask, testHealthCheckResolvesParkedBindings) {
-    Scanner scanner(ctx, task, conn_pool, store, reader);
-    const auto read_ch = ASSERT_NIL_P(
-        client->channels.create(make_unique_channel_name("read"), x::telem::FLOAT64_T)
-    );
-    const auto write_ch = ASSERT_NIL_P(
-        client->channels.create(make_unique_channel_name("write"), x::telem::FLOAT64_T)
-    );
-    const auto missing_ch = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("missing"),
-        x::telem::FLOAT64_T
-    ));
-    srv::Server server{
-        .rack = rack.key,
-        .name = make_unique_name("Parked Server"),
-        .connection = {.endpoint = this->server->endpoint()},
-    };
-    srv::ReadUnresolved read;
-    read.key = std::to_string(read_ch.key);
-    read.node = "ns=1;s=TestDouble";
-    read.channel = read_ch.key;
-    srv::WriteUnresolved write;
-    write.key = std::to_string(write_ch.key);
-    write.node = "ns=1;s=TestFloat";
-    write.channel = write_ch.key;
-    srv::ReadUnresolved missing;
-    missing.key = std::to_string(missing_ch.key);
-    missing.node = "ns=9;s=Gone";
-    missing.channel = missing_ch.key;
-    server.unresolved = {read, write, missing};
-    ASSERT_NIL(client->opcua.servers.create(server));
-
-    const auto status = scan(scanner, server);
-    EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
-    EXPECT_EQ(status.message, "Failed to resolve node IDs");
-    EXPECT_EQ(
-        status.description,
-        "Node ns=9;s=Gone stays unresolved: the server lists no namespace with its "
-        "index."
-    );
-    EXPECT_TRUE(status.details.connected);
-    const auto stored = ASSERT_NIL_P(client->opcua.servers.retrieve(server.key));
-    ASSERT_EQ(stored.reads.size(), 1);
-    EXPECT_EQ(
-        stored.reads[0].node,
-        "nsu=urn:open62541.server.application;s=TestDouble"
-    );
-    EXPECT_EQ(stored.reads[0].channel, read_ch.key);
-    ASSERT_EQ(stored.writes.size(), 1);
-    EXPECT_EQ(
-        stored.writes[0].node,
-        "nsu=urn:open62541.server.application;s=TestFloat"
-    );
-    ASSERT_EQ(stored.unresolved.size(), 1);
-    EXPECT_EQ(std::get<srv::ReadUnresolved>(stored.unresolved[0]).node, "ns=9;s=Gone");
-}
-
-/// @brief it should keep a parked binding parked, with the error of the Core, when the
-/// Core refuses its resolve.
-TEST_F(TestScanTask, testHealthCheckKeepsRefusedResolveParked) {
-    Scanner scanner(ctx, task, conn_pool, store, reader);
-    const auto read_ch = ASSERT_NIL_P(
-        client->channels.create(make_unique_channel_name("read"), x::telem::FLOAT64_T)
-    );
-    const auto parked_ch = ASSERT_NIL_P(
-        client->channels.create(make_unique_channel_name("parked"), x::telem::FLOAT64_T)
-    );
-    srv::Server server{
-        .rack = rack.key,
-        .name = make_unique_name("Duplicate Server"),
-        .connection = {.endpoint = this->server->endpoint()},
-    };
-    srv::Read read;
-    read.key = std::to_string(read_ch.key);
-    read.node = "nsu=urn:open62541.server.application;s=TestDouble";
-    read.channel = read_ch.key;
-    server.reads = {read};
-    srv::ReadUnresolved parked;
-    parked.key = std::to_string(parked_ch.key);
-    parked.node = "ns=1;s=TestDouble";
-    parked.channel = parked_ch.key;
-    server.unresolved = {parked};
-    ASSERT_NIL(client->opcua.servers.create(server));
-
-    const auto status = scan(scanner, server);
-    EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
-    EXPECT_EQ(status.message, "Failed to resolve node IDs");
-    EXPECT_TRUE(
-        status.description.starts_with("Node ns=1;s=TestDouble stays unresolved: ")
-    );
-    const auto stored = ASSERT_NIL_P(client->opcua.servers.retrieve(server.key));
-    ASSERT_EQ(stored.reads.size(), 1);
-    EXPECT_EQ(stored.reads[0].channel, read_ch.key);
-    ASSERT_EQ(stored.unresolved.size(), 1);
-    EXPECT_EQ(
-        std::get<srv::ReadUnresolved>(stored.unresolved[0]).node,
-        "ns=1;s=TestDouble"
-    );
-}
-
-/// @brief it should keep a binding parked when the URI of its namespace is not valid
-/// UTF-8, and change nothing in the stored server.
-TEST_F(TestScanTask, testHealthCheckParksInvalidNamespaceURI) {
-    auto cfg = testutil::ServerConfig::create_default();
-    cfg.namespaces = {"urn:\xFF"};
-    testutil::Server bad_server(cfg);
-    bad_server.start();
-    ASSERT_TRUE(bad_server.wait_until_ready());
-    Scanner scanner(ctx, task, conn_pool, store, reader);
-    const auto ch = ASSERT_NIL_P(
-        client->channels.create(make_unique_channel_name("read"), x::telem::FLOAT64_T)
-    );
-    srv::Server server{
-        .rack = rack.key,
-        .name = make_unique_name("Invalid Namespace Server"),
-        .connection = {.endpoint = bad_server.endpoint()},
-    };
-    srv::ReadUnresolved read;
-    read.key = std::to_string(ch.key);
-    read.node = "ns=2;s=Tank1";
-    read.channel = ch.key;
-    server.unresolved = {read};
-    ASSERT_NIL(client->opcua.servers.create(server));
-
-    const auto status = scan(scanner, server);
-    EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
-    EXPECT_EQ(status.message, "Failed to resolve node IDs");
-    EXPECT_EQ(
-        status.description,
-        "Node ns=2;s=Tank1 stays unresolved: the URI of its namespace is not valid "
-        "UTF-8."
-    );
-    const auto stored = ASSERT_NIL_P(client->opcua.servers.retrieve(server.key));
-    EXPECT_TRUE(stored.reads.empty());
-    ASSERT_EQ(stored.unresolved.size(), 1);
-    EXPECT_EQ(std::get<srv::ReadUnresolved>(stored.unresolved[0]).node, "ns=2;s=Tank1");
 }
 
 /// @brief browses the node at path in the server at endpoint, and returns the status.
@@ -2120,16 +1998,8 @@ std::unique_ptr<testutil::Server> start_slow_server(
 /// waits, and say that it stopped early.
 TEST_F(TestScanTask, testBrowseStopsAtDeadline) {
     const auto slow = start_slow_server(300);
-    const auto start = std::chrono::steady_clock::now();
-    const auto status = this->run_command(
-        BROWSE_CMD_TYPE,
-        slow->endpoint(),
-        {{"node_id", "NS=1;S=Generated"}}
-    );
-    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(10));
-    ASSERT_EQ(status.variant, synnax::status::VARIANT_SUCCESS) << status.description;
-    const x::json::json data = status.details.data.value();
-    EXPECT_TRUE(data.at("truncated").get<bool>());
+    x::json::json data;
+    ASSERT_NO_FATAL_FAILURE(this->browse_until_deadline(*slow, data));
     EXPECT_GT(data.at("channels").size(), 0);
     EXPECT_LT(data.at("channels").size(), 301);
 }
@@ -2138,16 +2008,8 @@ TEST_F(TestScanTask, testBrowseStopsAtDeadline) {
 /// server reports no limit, and say that it stopped early.
 TEST_F(TestScanTask, testBrowseStopsAtDeadlineAtHiddenLimit) {
     const auto slow = start_slow_server(300, true);
-    const auto start = std::chrono::steady_clock::now();
-    const auto status = this->run_command(
-        BROWSE_CMD_TYPE,
-        slow->endpoint(),
-        {{"node_id", "NS=1;S=Generated"}}
-    );
-    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(10));
-    ASSERT_EQ(status.variant, synnax::status::VARIANT_SUCCESS) << status.description;
-    const x::json::json data = status.details.data.value();
-    EXPECT_TRUE(data.at("truncated").get<bool>());
+    x::json::json data;
+    ASSERT_NO_FATAL_FAILURE(this->browse_until_deadline(*slow, data));
     EXPECT_GT(data.at("channels").size(), 0);
     EXPECT_LT(data.at("channels").size(), 301);
 }
@@ -2156,16 +2018,8 @@ TEST_F(TestScanTask, testBrowseStopsAtDeadlineAtHiddenLimit) {
 /// deadline passes before it reads the first type and the server reports no limit.
 TEST_F(TestScanTask, testBrowseReadsOneStepAfterDeadlineAtHiddenLimit) {
     const auto slow = start_slow_server(300, true, 1);
-    const auto start = std::chrono::steady_clock::now();
-    const auto status = this->run_command(
-        BROWSE_CMD_TYPE,
-        slow->endpoint(),
-        {{"node_id", "NS=1;S=Generated"}}
-    );
-    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(10));
-    ASSERT_EQ(status.variant, synnax::status::VARIANT_SUCCESS) << status.description;
-    const x::json::json data = status.details.data.value();
-    EXPECT_TRUE(data.at("truncated").get<bool>());
+    x::json::json data;
+    ASSERT_NO_FATAL_FAILURE(this->browse_until_deadline(*slow, data));
     EXPECT_EQ(data.at("channels").size(), 1);
 }
 

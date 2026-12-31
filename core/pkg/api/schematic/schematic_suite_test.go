@@ -40,6 +40,7 @@ import (
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
+	"github.com/synnaxlabs/synnax/pkg/service/text"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
@@ -118,11 +119,12 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 			ctx,
 			userSvc,
 			passwordSvc,
-			auth.Credentials{Username: "suite-root", Password: "p"},
+			auth.Credentials{Username: "suite-root", Password: "synnax-password"},
 			rbacSvc.Builtin.OwnerKey,
 		),
 	)
 	enumSvc := MustOpen(enumeration.OpenService(ctx, enumeration.ServiceConfig{DB: db}))
+	MustOpen(text.OpenService(ctx, text.ServiceConfig{DB: db}))
 	imexSvc := imex.NewService()
 	schematicSvc = MustOpen(schematic.OpenService(ctx, schematic.ServiceConfig{
 		DB:          db,

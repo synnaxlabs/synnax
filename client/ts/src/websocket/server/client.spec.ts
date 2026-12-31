@@ -315,23 +315,6 @@ describe("WebSocket server", async () => {
       });
     });
 
-    it("should replace the reads and writes that deploys made", async () => {
-      const [y, cmd] = await client.channels.create([
-        { name: `websocket_y_${id.create()}`, dataType: "float64", virtual: true },
-        { name: `websocket_cmd_${id.create()}`, dataType: "float64", virtual: true },
-      ]);
-      const s = await create();
-      const reads = { "a#m": { channels: { "/y": y.key } } };
-      const writes = { "t#f": { channel: cmd.key } };
-      await client.websocket.servers.dispatch(s.key, [
-        websocket.server.set({ path: ["reads"], value: reads }),
-        websocket.server.set({ path: ["writes"], value: writes }),
-      ]);
-      await expect
-        .poll(async () => await other.websocket.servers.retrieve({ key: s.key }))
-        .toMatchObject({ reads, writes });
-    });
-
     it("should throw a NotFoundError for a missing server", async () => {
       await expect(
         client.websocket.servers.dispatch(

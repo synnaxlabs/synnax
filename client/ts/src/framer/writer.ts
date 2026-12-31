@@ -25,11 +25,13 @@ import {
   type ChannelRetriever,
   type CrudeSamples,
   inProject,
+  unitParamsZ,
   WriteAdapter,
 } from "@/framer/adapter";
 import { WSWriterCodec } from "@/framer/codec";
 import { type CrudeFrame, frameZ } from "@/framer/frame";
 import { WriterCommand } from "@/framer/types.gen";
+import { util } from "@/util";
 
 /** Whether a writer persists its samples, streams them to subscribers, or both. */
 export enum WriterMode {
@@ -120,6 +122,7 @@ const netWriterConfigZ = baseWriterConfigZ.extend({
   keys: channel.keyZ.array().optional(),
   timeGroups: channel.keyZ.array().array().optional(),
   timeOf: channel.keyZ.optional(),
+  units: z.record(channel.keyZ, z.string()).optional(),
 });
 
 export type NetWriterConfig = z.input<typeof netWriterConfigZ>;
@@ -142,6 +145,12 @@ const intermediateWriterConfigZ = baseWriterConfigZ.extend({
    * Core is full, a write fails with a DiskFullError.
    */
   timeOf: channel.lookupZ.optional(),
+  /**
+   * unit is the unit that the samples are in, such as "psi": see {@link UnitParams}. A
+   * channel that it does not name takes samples in its own unit. The unit does not
+   * change that of the channel: a read converts the samples.
+   */
+  unit: unitParamsZ.optional(),
 });
 
 /** Zod schema for {@link WriterConfig}. A bare channel list parses as a config. */
@@ -199,7 +208,7 @@ export interface CommitResult {
 const authorityParamsZ = z
   .tuple([
     z.union([
-      channel.payloadZ.transform((p) => p.key),
+      channel.payloadZ.transform((p) => util.keyOf("channel", p)),
       z.map(channel.lookupZ, control.authorityZ),
       z.record(channel.lookupZ, control.authorityZ),
       channel.lookupZ,
@@ -299,17 +308,18 @@ export class Writer {
       cfg.channels,
     );
     client = client.withCodec(new WSWriterCodec(adapter.codec));
-    const [timeGroups, timeOf] = await Promise.all([
+    const [timeGroups, timeOf, units] = await Promise.all([
       cfg.timeGroups == null
         ? undefined
         : Promise.all(cfg.timeGroups.map(async (g) => await adapter.adaptParams(g))),
       cfg.timeOf == null ? [] : adapter.adaptParams(cfg.timeOf),
+      cfg.unit == null ? undefined : adapter.adaptUnits(cfg.unit),
     ]);
     const stream = await client.stream("/frame/write", reqZ, resZ);
     const writer = new Writer(stream, adapter);
     const { clocks, subjectKey } = await writer.execute({
       command: WriterCommand.Open,
-      config: { ...cfg, keys: adapter.keys, timeGroups, timeOf: timeOf[0] },
+      config: { ...cfg, keys: adapter.keys, timeGroups, timeOf: timeOf[0], units },
     });
     adapter.setClocks(clocks ?? [], timeGroups);
     writer.openedSubjectKey = subjectKey ?? "";

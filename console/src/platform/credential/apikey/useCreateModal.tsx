@@ -64,8 +64,8 @@ const label = (expiry: Expiry.Expiry, max: TimeSpan | null): string => {
 
 const longestHelp = (max: TimeSpan | null): string =>
   max == null
-    ? "The key works until you delete it."
-    : `The key works for ${max.toString()}, the longest that the Core allows.`;
+    ? "The key works until you delete it"
+    : `The key works for ${max.toString()}, the longest that the Core allows`;
 
 const Name = ({ subject, close, onCreated }: NameProps): ReactElement => {
   const [name, setName] = useState("");
@@ -205,25 +205,29 @@ interface TokenProps extends CloseProps {
   created: Credential.APIKey.CreateResult;
 }
 
-const Token = ({ created, close }: TokenProps): ReactElement => (
-  <>
-    <Modal.Body className={CSS.BE("create-key", "token")}>
-      <Text.Text level="h4">{`Copy the key for ${created.key.name}`}</Text.Text>
-      <Text.Text color={9}>
-        The Core shows it only once. Store it somewhere safe, such as a password
-        manager.
-      </Text.Text>
-      <Code.Snippet label="API key" code={[[created.token]]} primary />
-    </Modal.Body>
-    <Modal.Footer>
-      <Nav.Bar.End x align="center">
-        <Button.Button variant="outlined" onClick={() => close(created.key.key)}>
-          Done
-        </Button.Button>
-      </Nav.Bar.End>
-    </Modal.Footer>
-  </>
-);
+const Token = ({ created, close }: TokenProps): ReactElement => {
+  // Only Done closes the modal, because no other place shows the key again.
+  Modals.useBusy(true);
+  return (
+    <>
+      <Modal.Body className={CSS.BE("create-key", "token")}>
+        <Text.Text level="h4">{`Copy the key for ${created.key.name}`}</Text.Text>
+        <Text.Text color={9}>
+          The Core shows it only once. Store it somewhere safe, such as a password
+          manager.
+        </Text.Text>
+        <Code.Snippet label="API key" code={[[created.token]]} primary />
+      </Modal.Body>
+      <Modal.Footer>
+        <Nav.Bar.End x align="center">
+          <Button.Button variant="outlined" onClick={() => close(created.key.key)}>
+            Done
+          </Button.Button>
+        </Nav.Bar.End>
+      </Modal.Footer>
+    </>
+  );
+};
 
 const Content = ({
   subject,
@@ -232,7 +236,9 @@ const Content = ({
   const [created, setCreated] = useState<Credential.APIKey.CreateResult | null>(null);
   return (
     <Modal.Frame className={CSS.B("create-key")}>
-      <Modal.Header icon={<Icon.APIKey />}>Create API key</Modal.Header>
+      <Modal.Header icon={<Icon.APIKey />} closeHidden={created != null}>
+        Create API key
+      </Modal.Header>
       {created == null ? (
         <Name subject={subject} close={close} onCreated={setCreated} />
       ) : (

@@ -73,6 +73,8 @@ const (
 	KindVarRef Kind = v0.KindVarRef
 	// KindBool is a boolean.
 	KindBool Kind = v0.KindBool
+	// KindStruct is a struct, a group of named fields.
+	KindStruct Kind = v0.KindStruct
 )
 
 // ChanDirection indicates read/write direction for channel-typed parameters.

@@ -36,6 +36,9 @@ type Status = versions.Status
 // value at one time reads zero.
 type Tare = versions.Tare
 
+// ChannelSlot is a place in the config of a task that holds the key of a channel.
+type ChannelSlot = versions.ChannelSlot
+
 // Task is an executable unit of work in the Driver system. Tasks represent specific
 // hardware operations such as reading sensor data, writing control signals, or scanning
 // for devices.

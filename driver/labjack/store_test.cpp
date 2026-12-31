@@ -47,7 +47,6 @@ Device found_device(const synnax::rack::Key rack, const std::uint32_t serial) {
         .serial = serial,
         .connection = synnax::labjack::device::CONNECTION_USB,
         .model = synnax::labjack::device::MODEL_T_7,
-        .ports = synnax::labjack::device::T7Ports{},
     };
 }
 

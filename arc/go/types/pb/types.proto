@@ -43,6 +43,7 @@ enum Kind {
   KIND_STAGE = 22;
   KIND_VAR_REF = 23;
   KIND_BOOL = 24;
+  KIND_STRUCT = 25;
 }
 
 // ChanDirection indicates read/write direction for channel-typed parameters.
@@ -126,7 +127,8 @@ message Dimensions {
 message Unit {
   // dimensions contains physical dimension exponents.
   Dimensions dimensions = 1;
-  // scale is the scale factor relative to SI base units.
+  // scale is the scale factor relative to SI base units, or zero for a unit that
+  // converts to no other, such as °C.
   double scale = 2;
   // name is the unit name (e.g., 'psi', 'ns', 'm/s').
   string name = 3;

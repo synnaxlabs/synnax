@@ -9,10 +9,9 @@
 
 import "@/components/releases/labels.css";
 
+import { contrast } from "@synnaxlabs/site-common/testutil/contrast";
 import { describe, expect, it } from "vitest";
 import { render } from "vitest-browser-react";
-
-import { contrast } from "@/testutil/contrast";
 
 describe("release labels", () => {
   it.each(["breaking-changes", "no-breaking-changes"])(

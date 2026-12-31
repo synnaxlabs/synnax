@@ -8,9 +8,9 @@
 // included in the file licenses/APL.txt.
 
 export interface AtKeysResult<V = unknown> {
-  /** True if every key in the path resolved to a property that is present on its
-   * container (via `in`), false if any segment was missing. A key with an explicit
-   * `undefined` or `null` value is still considered present. */
+  /** True if every key in the path resolved to an own property of its container,
+   * false if any segment was missing. A key with an explicit `undefined` or `null`
+   * value is still considered present. */
   present: boolean;
   /** The value at the path. Undefined when `present` is false. */
   value: V | undefined;
@@ -27,7 +27,8 @@ export interface AtKeysResult<V = unknown> {
  * 2. Uses plain positional key lookup (`container[key]`) without the fallback of
  *    `deep.get` that searches arrays for items with matching `.key`.
  * 3. Distinguishes "key missing from container" from "key present with
- *    `null`/`undefined` value" by using the `in` operator, which `has` does not.
+ *    `null`/`undefined` value" by checking for an own property, which `has` does
+ *    not.
  *
  * Intended for consumers that receive paths as `PropertyKey[]` (e.g. zod issues,
  * JSON-pointer-like walkers) and need to render the exact state of the input,
@@ -42,7 +43,7 @@ export const atKeys = <V = unknown>(
     if (cur == null || typeof cur !== "object")
       return { present: false, value: undefined };
     const container = cur as Record<PropertyKey, unknown>;
-    if (!(key in container)) return { present: false, value: undefined };
+    if (!Object.hasOwn(container, key)) return { present: false, value: undefined };
     cur = container[key];
   }
   return { present: true, value: cur as V };

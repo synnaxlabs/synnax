@@ -11,6 +11,16 @@ import type { channel, Synnax } from "@synnaxlabs/client";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen } from "@testing-library/react";
 
+import { FOLDERS } from "@/platform/channel/folders";
+
+/**
+ * Caches the list of folders that a chooser reads. Nobody watches it, so it misses each
+ * change after it, as the list of a chooser that closed a while ago does.
+ */
+export const cacheFolders = async (client: Synnax): Promise<void> => {
+  await client.groups.watch({ where: FOLDERS }).retrieve();
+};
+
 /** Creates a calculated channel that holds a constant. */
 export const createTestCalculatedChannel = async (
   client: Synnax,

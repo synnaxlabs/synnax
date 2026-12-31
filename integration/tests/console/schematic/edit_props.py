@@ -121,7 +121,7 @@ class EditProps(ConsoleCase):
             "notation": "standard",
             "precision": 2,
             "averaging_window": 1,
-            "stale_timeout": 5,
+            "stale_timeout": 30,
         }
         assert_symbol_properties(value, default_props)
 

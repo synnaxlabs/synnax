@@ -9,12 +9,12 @@
 
 // @vitest-environment node
 
+import { elements, text } from "@synnaxlabs/site-common/testutil/hast";
 import { fromHtml } from "hast-util-from-html";
 import { describe, expect, it } from "vitest";
 
 import Node from "@/components/reliability/Node.astro";
 import { createContainer } from "@/testutil/container";
-import { elements, text } from "@/testutil/hast";
 
 describe("Node", () => {
   it("should write its note in the color of body text", async () => {

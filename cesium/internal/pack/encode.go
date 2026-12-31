@@ -27,6 +27,8 @@ type Encoder struct {
 	slots [2 * maxList]uint16
 	// indexes holds the index of the value of each sample.
 	indexes []uint16
+	// list holds the values of a list, for any density.
+	list [maxList]uint64
 }
 
 // Encode packs src, a block of at most MaxBytes of samples of density bytes each. It
@@ -124,7 +126,7 @@ func distinct[T sample](e *Encoder, src []T, limit int) []T {
 	limit = min(limit, maxList)
 	clear(e.slots[:])
 	e.indexes = e.indexes[:0]
-	var list []T
+	list := unsafe.CastSlice[uint64, T](e.list[:])[:0]
 	for _, v := range src {
 		slot := uint64(v) * hash >> (64 - maxListWidth - 1)
 		for e.slots[slot] != 0 && list[e.slots[slot]-1] != v {

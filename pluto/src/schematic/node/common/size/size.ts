@@ -21,15 +21,3 @@ export const LEVELS: Record<Component.Size, text.Level> = {
   large: "h3",
   huge: "h2",
 };
-
-/** The rung for each text level. Unoffered levels map to medium. */
-export const BY_LEVEL: Record<text.Level, Component.Size> = {
-  h1: "medium",
-  h2: "huge",
-  h3: "large",
-  h4: "medium",
-  h5: "small",
-  p: "medium",
-  small: "tiny",
-  tiny: "medium",
-};

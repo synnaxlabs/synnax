@@ -332,8 +332,48 @@ var _ = Describe("Packed", func() {
 				Entry("with no samples", 0, int64(math.MaxInt64), false),
 			)
 
+			DescribeTable("NewClockPacker should fit only stamps that rise",
+				func(edit func(stamps []int64), want bool) {
+					stamps := irregular(3*segment.BlockSize/segment.StampSize-1, 9)
+					edit(stamps)
+					h := MustOpen(MustSucceed(segment.NewBudget(4, 4, goExec)).
+						Create(makeFS(), "9.seg"))
+					w := MustSucceed(segment.NewWriter(h, packedCfg(telem.TimestampT)))
+					p := MustSucceed(segment.NewClockPacker(w, math.MaxInt64))
+					Expect(p.Add(stampBytes(stamps))).To(Succeed())
+					Expect(p.Close()).To(Equal(want))
+					Expect(p.Fits()).To(Equal(want))
+				},
+				Entry("that rise", func([]int64) {}, true),
+				Entry("the first of which is the least", func(stamps []int64) {
+					stamps[0] = math.MinInt64
+				}, true),
+				Entry("that repeat in a block", func(stamps []int64) {
+					stamps[10] = stamps[9]
+				}, false),
+				Entry("that repeat across blocks", func(stamps []int64) {
+					first := segment.BlockSize / segment.StampSize
+					stamps[first] = stamps[first-1]
+				}, false),
+				Entry("that repeat in the last block", func(stamps []int64) {
+					stamps[len(stamps)-1] = stamps[len(stamps)-2]
+				}, false),
+				Entry("that fall", func(stamps []int64) {
+					stamps[10] = stamps[8]
+				}, false),
+			)
+
+			It("NewClockPacker should refuse a type that no method packs", func() {
+				h := MustOpen(MustSucceed(segment.NewBudget(4, 4, goExec)).
+					Create(makeFS(), "9.seg"))
+				w := MustSucceed(segment.NewWriter(h, packedCfg(telem.UUIDT)))
+				Expect(segment.NewClockPacker(w, math.MaxInt64)).Error().
+					To(MatchError(validate.ErrValidation))
+			})
+
 			DescribeTable("NewPacker should refuse a type that no method packs",
 				func(dt telem.DataType) {
+					Expect(segment.Packable(uint8(telem.CodeOf(dt)))).To(BeFalse())
 					h := MustOpen(MustSucceed(segment.NewBudget(4, 4, goExec)).
 						Create(makeFS(), "9.seg"))
 					w := MustSucceed(segment.NewWriter(h, packedCfg(dt)))
@@ -342,6 +382,33 @@ var _ = Describe("Packed", func() {
 				},
 				Entry("of 16 bytes", telem.UUIDT),
 				Entry("of variable density", telem.StringT),
+				Entry("of video, which is compressed already", telem.VideoT),
+			)
+
+			DescribeTable("Packable should take a type of 1, 2, 4, or 8 bytes",
+				func(dt telem.DataType) {
+					Expect(segment.Packable(uint8(telem.CodeOf(dt)))).To(BeTrue())
+				},
+				Entry("of 1 byte", telem.Uint8T),
+				Entry("of 2 bytes", telem.Int16T),
+				Entry("of 4 bytes", telem.Float32T),
+				Entry("of 8 bytes", telem.TimestampT),
+			)
+
+			DescribeTable("MaxPackedSize should be the limit that any samples fit",
+				func(n int) {
+					raw := make([]byte, n)
+					for i := range raw {
+						raw[i] = byte(rand.Uint32())
+					}
+					limit := segment.MaxPackedSize(int64(n))
+					_, c, fits := packTo(makeFS(), telem.Int64T, raw, 4096, limit)
+					Expect(fits).To(BeTrue())
+					Expect(c.Length).To(Equal(limit))
+				},
+				Entry("of one sample", 8),
+				Entry("of one block", segment.BlockSize),
+				Entry("of some blocks and a part", 5*segment.BlockSize+16),
 			)
 
 			It("Should refuse part of a sample", func() {

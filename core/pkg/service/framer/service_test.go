@@ -46,9 +46,7 @@ var _ = Describe("Service", func() {
 	createStored := func(ctx SpecContext) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{Name: UniqueChannelName(), DataType: telem.Float32T}
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		Create(ctx, node.DB, channelSvc, &ch)
 		return ch
 	}
 
@@ -429,9 +427,7 @@ var _ = Describe("Service", func() {
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, &ch)
-			})).To(Succeed())
+			Create(ctx, node.DB, channelSvc, &ch)
 			keys := []channel.Key{ch.Key()}
 			w := MustOpen(framerSvc.OpenWriter(ctx, framer.WriterConfig{
 				Start:          telem.Now(),
@@ -477,9 +473,7 @@ var _ = Describe("Service", func() {
 					Name:     UniqueChannelName(),
 					DataType: telem.Float32T,
 				}
-				Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return cfg.Channel.NewWriter(tx).Create(ctx, &ch)
-				})).To(Succeed())
+				Create(ctx, n.DB, cfg.Channel, &ch)
 				return ch
 			}
 			fast, slow := create(), create()
@@ -640,7 +634,9 @@ var _ = Describe("Service", func() {
 				write(ctx, ch, 5)
 				tr := (10 * telem.SecondTS).Range(12*telem.SecondTS + 1)
 				Expect(changes).To(ConsistOf(
-					framer.HistoryChange{Key: ch.Key(), TimeRange: tr},
+					framer.HistoryChange{
+						Key: ch.Key(), TimeRange: tr, Kind: framer.HistoryAdded,
+					},
 				))
 			})
 	})

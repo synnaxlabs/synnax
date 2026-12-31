@@ -13,12 +13,23 @@ import { type ReactElement, useEffect, useState } from "react";
 
 import { Control } from "@/schematic/control";
 import { Node } from "@/schematic/node";
-import { Problem } from "@/schematic/problem";
 import { useElementConfig } from "@/schematic/queries";
 import { Tooltip } from "@/schematic/tooltip";
 import { Diagram } from "@/vis/diagram";
+import { Problem } from "@/vis/problem";
 
 const CONTROL_ICON_SELECTOR = `.${Control.ICON_CLASS}`;
+
+type ConfigTooltipProps = Omit<Tooltip.PanelProps, "stateChannels" | "commandChannels">;
+
+const ConfigTooltip = ({ config, ...rest }: ConfigTooltipProps): ReactElement => (
+  <Tooltip.Panel
+    {...rest}
+    config={config}
+    stateChannels={Node.channelsOf(config)}
+    commandChannels={Node.useCommandChannels(config)}
+  />
+);
 
 interface SymbolTooltipProps {
   anchor: HTMLElement;
@@ -30,18 +41,19 @@ const SymbolTooltip = ({
   nodeKey,
 }: SymbolTooltipProps): ReactElement | null => {
   const config = useElementConfig({ elKey: nodeKey });
-  const causes = Problem.useCauses().filter(({ symbols }) =>
-    symbols.some(({ key }) => key === nodeKey),
+  const causes = Problem.useCauses().filter(({ parts }) =>
+    parts.some(({ key }) => key === nodeKey),
   );
   if (config == null || !Node.isConfig(config)) return null;
   const reasons = causes.map((cause) => (
-    <Problem.Reason key={cause.key} cause={cause} nodeKey={nodeKey} />
+    <Problem.Reason key={cause.key} cause={cause} part={nodeKey} />
   ));
   return (
-    <Tooltip.Panel
+    <ConfigTooltip
       anchor={anchor}
       config={config}
       header={reasons.length > 0 ? <Flex.Box y>{reasons}</Flex.Box> : null}
+      deletedExplained={causes.some(({ kind }) => kind === "deleted")}
     />
   );
 };

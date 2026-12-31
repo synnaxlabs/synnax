@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- The Console was "Synnax" up to 0.62, and the template of Tauri finds the folder and
+     the shortcuts of an old install by its name. -->
+<!-- cspell:words DESKTOPSHORTCUTEXISTS HKMU OLDDESKTOPSHORTCUT OLDINSTALLDIR -->
+<!-- cspell:words OLDNAMEDETECTED -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <!-- WIX_UPGRADE_DETECTED is also true for an install with the new name. A "Synnax"
+         shortcut then belongs to another program. -->
+    <Upgrade Id="0B34E031-4C5B-5EC5-9E73-89E725BA745F">
+      <UpgradeVersion
+                Minimum="0.0.0"
+                Maximum="0.63.0"
+                OnlyDetect="yes"
+                Property="OLDNAMEDETECTED"
+            />
+    </Upgrade>
+
+    <!-- The last match wins: the folder of an MSI, else the folder of a setup file. -->
+    <Property Id="OLDINSTALLDIR">
+      <RegistrySearch
+                Id="OldInstallDirNoName"
+                Root="HKCU"
+                Key="Software\synnaxlabs\Synnax"
+                Type="raw"
+            />
+      <RegistrySearch
+                Id="OldInstallDirWithName"
+                Root="HKCU"
+                Key="Software\synnaxlabs\Synnax"
+                Name="InstallDir"
+                Type="raw"
+            />
+    </Property>
+    <SetProperty
+            Id="INSTALLDIR"
+            Value="[OLDINSTALLDIR]"
+            After="AppSearch"
+            Sequence="first"
+        >OLDINSTALLDIR AND NOT INSTALLDIR</SetProperty>
+
+    <!-- The template makes the new desktop shortcut in an upgrade only with this. -->
+    <Property Id="OLDDESKTOPSHORTCUT">
+      <DirectorySearch Id="OldDesktopShortcutSearch" Path="[DesktopFolder]" Depth="0">
+        <FileSearch Id="OldDesktopShortcutFile" Name="Synnax.lnk" />
+      </DirectorySearch>
+    </Property>
+    <SetProperty
+            Id="DESKTOPSHORTCUTEXISTS"
+            Value="[OLDDESKTOPSHORTCUT]"
+            After="AppSearch"
+            Sequence="first"
+        >OLDDESKTOPSHORTCUT AND OLDNAMEDETECTED</SetProperty>
+
+    <!-- The MSI of 0.62 leaves its shortcuts in an upgrade. -->
+    <DirectoryRef Id="PerMachineProgramMenuFolder">
+      <Directory Id="OldProgramsFolder" Name="Synnax" />
+    </DirectoryRef>
+    <DirectoryRef Id="INSTALLDIR">
+      <Component Id="OldShortcuts" Guid="*">
+        <Condition>OLDNAMEDETECTED</Condition>
+        <RegistryValue
+                    Root="HKMU"
+                    Key="Software\synnaxlabs\Synnax Console"
+                    Name="Old Shortcuts Removed"
+                    Type="integer"
+                    Value="1"
+                    KeyPath="yes"
+                />
+        <RemoveFile
+                    Id="OldDesktopShortcut"
+                    Directory="PerMachineDesktopFolder"
+                    Name="Synnax.lnk"
+                    On="install"
+                />
+        <RemoveFile
+                    Id="OldStartMenuShortcut"
+                    Directory="OldProgramsFolder"
+                    Name="Synnax.lnk"
+                    On="install"
+                />
+        <RemoveFolder
+                    Id="OldProgramsFolder"
+                    Directory="OldProgramsFolder"
+                    On="install"
+                />
+        <RemoveFile
+                    Id="OldUninstallShortcut"
+                    Directory="INSTALLDIR"
+                    Name="Uninstall Synnax.lnk"
+                    On="install"
+                />
+      </Component>
+    </DirectoryRef>
+  </Fragment>
+</Wix>

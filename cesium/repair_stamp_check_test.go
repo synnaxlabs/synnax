@@ -12,8 +12,6 @@ package cesium_test
 import (
 	"encoding/binary"
 	"math/bits"
-	"os"
-	"strconv"
 	"strings"
 	"sync"
 
@@ -151,15 +149,7 @@ var _ = Describe("Repair stamp check", func() {
 			telem.NewSeries(stamps),
 			telem.NewSeries(values),
 		}))
-		dir := MustSucceed(fs.Sub(strconv.Itoa(int(data))))
-		var names []string
-		for _, info := range MustSucceed(dir.List("")) {
-			if strings.HasSuffix(info.Name(), ".seg") {
-				names = append(names, info.Name())
-			}
-		}
-		Expect(names).To(HaveLen(1))
-		f := MustSucceed(dir.Open(names[0], os.O_RDWR))
+		f := openSegment(fs, data)
 		last := MustSucceed(f.Stat()).Size() - 1
 		Expect(f.Truncate(last)).To(Succeed())
 		Expect(f.Close()).To(Succeed())

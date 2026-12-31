@@ -39,6 +39,8 @@ type Range struct {
 	Offsets []int64
 	// DataType is the data type of the samples, or empty for the type of the channel.
 	DataType telem.DataType
+	// Unit is the key of the unit of the samples.
+	Unit uint16
 	// Data is the bytes of the range.
 	Data []byte
 }
@@ -164,6 +166,8 @@ func (r *ranges) Samples() int64 { return r.at.Samples }
 func (r *ranges) Seekable() bool { return r.at.Offsets != nil }
 
 func (r *ranges) DataType() telem.DataType { return r.at.DataType }
+
+func (r *ranges) Unit() uint16 { return r.at.Unit }
 
 func (r *ranges) Location() domain.Location {
 	if r.at.TimeRange.IsZero() {

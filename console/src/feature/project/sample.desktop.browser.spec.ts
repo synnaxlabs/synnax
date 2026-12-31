@@ -12,15 +12,19 @@ import {
   type lineplot,
   type panel,
   project,
-  rack,
+  type rack,
   type schematic,
   task,
   TimeStamp,
 } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import {
+  createTestClient,
+  type RackReport,
+  startRackHeartbeat,
+} from "@synnaxlabs/client/testutil";
 import { id, type timer } from "@synnaxlabs/x";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, inject, it } from "vitest";
 
 import { renderPalette } from "@/feature/command/testutil";
 import { Project } from "@/feature/project";
@@ -28,6 +32,13 @@ import { createSample, deleteSample, sampleExists } from "@/feature/project/test
 import { Session } from "@/session";
 import { documentIn } from "@/session/window/testutil";
 import { MemoryKV, type TestStore } from "@/testutil";
+
+declare module "vitest" {
+  export interface ProvidedContext {
+    /** Whether the test Core must run its embedded Driver. */
+    synnaxTestDriver: boolean;
+  }
+}
 
 const client = createTestClient();
 
@@ -72,6 +83,23 @@ const retrieveSequence = async (sample: Sample): Promise<arc.Arc> => {
   return sequence;
 };
 
+/**
+ * Checks that the embedded Driver runs the Arc programs. The Core can also run them
+ * itself, so without this check a Core with no Driver passes every spec.
+ */
+const expectOnEmbeddedDriver = async (sample: Sample): Promise<void> => {
+  // Only the Driver has the Modbus integration. The Core's own rack does not.
+  const drivers = await client.racks.retrieve({
+    where: {
+      embedded: { eq: true },
+      integrations: { any: ["modbus"] },
+    },
+  });
+  expect(drivers, "embedded Drivers of the test Core").toHaveLength(1);
+  const tasks = await client.tasks.retrieve({ arcs: sample.arcs });
+  expect(tasks.map((t) => t.rack)).toEqual([drivers[0].key, drivers[0].key]);
+};
+
 describe("Sample project", () => {
   let created: Sample | undefined;
 
@@ -107,6 +135,7 @@ describe("Sample project", () => {
       );
     await open();
     const sample = await waitForSample(palette.store);
+    if (inject("synnaxTestDriver")) await expectOnEmbeddedDriver(sample);
     return { store: palette.store, sample, open, waitForOpened };
   };
 
@@ -322,7 +351,7 @@ describe("Sample project", () => {
     }
   });
 
-  it("should move the schematic out of its group on a reset", async () => {
+  it("should move the schematic out of its folder on a reset", async () => {
     const { sample, open, waitForOpened } = await openFromPalette();
     const folder = await client.groups.create({
       parent: project.resourceID(sample.project),
@@ -405,18 +434,17 @@ const openDriver = async (integrations: rack.Integration[] = ["arc"]) => {
   };
   // The read fails once the spec closes the stream.
   const done = run().catch(() => {});
-  /** Writes the status of the rack, as a heartbeat does. */
+  let stopReports = async (): Promise<void> => {};
+  /** Reports the status of the rack until the next report or the close. */
   const report = async (
-    stat: Partial<rack.Status> & { details: rack.StatusDetails },
+    stat: Partial<RackReport> & Pick<RackReport, "details">,
   ): Promise<void> => {
+    await stopReports();
     running = stat.details.running;
-    await client.statuses.set({
-      name: r.name,
+    stopReports = await startRackHeartbeat(client, r, {
       variant: "success",
       message: "Driver is running",
-      time: TimeStamp.now(),
       ...stat,
-      owner: rack.resourceID(r.key),
     });
   };
   return {
@@ -428,6 +456,7 @@ const openDriver = async (integrations: rack.Integration[] = ["arc"]) => {
     close: async () => {
       commands.close();
       await done;
+      await stopReports();
     },
   };
 };

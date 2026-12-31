@@ -33,6 +33,9 @@ var _ = Describe("Vars", func() {
 	call := func(ctx SpecContext, fn string, args ...uint64) []uint64 {
 		return rt.Call(ctx, "stateful", fn, args...)
 	}
+	store := func(ctx SpecContext, fn string, args ...uint64) {
+		rt.CallVoid(ctx, "stateful", fn, args...)
+	}
 	callU32 := func(ctx SpecContext, fn string, args ...uint64) uint32 {
 		return testutil.AsU32(call(ctx, fn, args...)[0])
 	}
@@ -67,13 +70,7 @@ var _ = Describe("Vars", func() {
 			Expect(
 				callU32(ctx, "load_i32", testutil.U32(0), testutil.U32(99)),
 			).To(Equal(uint32(42)))
-			rt.CallVoid(
-				ctx,
-				"stateful",
-				"store_i32",
-				testutil.U32(0),
-				testutil.U32(100),
-			)
+			store(ctx, "store_i32", testutil.U32(0), testutil.U32(100))
 			Expect(
 				callU32(ctx, "load_i32", testutil.U32(0), testutil.U32(99)),
 			).To(Equal(uint32(100)))
@@ -81,8 +78,8 @@ var _ = Describe("Vars", func() {
 
 		It("Should keep different varIDs independent", func(ctx SpecContext) {
 			mod.SetNodeKey("node1")
-			rt.CallVoid(ctx, "stateful", "store_u8", testutil.U32(0), testutil.U32(10))
-			rt.CallVoid(ctx, "stateful", "store_u8", testutil.U32(1), testutil.U32(20))
+			store(ctx, "store_u8", testutil.U32(0), testutil.U32(10))
+			store(ctx, "store_u8", testutil.U32(1), testutil.U32(20))
 			Expect(
 				callU32(ctx, "load_u8", testutil.U32(0), testutil.U32(0)),
 			).To(Equal(uint32(10)))
@@ -93,9 +90,9 @@ var _ = Describe("Vars", func() {
 
 		It("Should return latest value after overwrite", func(ctx SpecContext) {
 			mod.SetNodeKey("node1")
-			rt.CallVoid(ctx, "stateful", "store_i32", testutil.U32(0), testutil.U32(10))
-			rt.CallVoid(ctx, "stateful", "store_i32", testutil.U32(0), testutil.U32(20))
-			rt.CallVoid(ctx, "stateful", "store_i32", testutil.U32(0), testutil.U32(30))
+			store(ctx, "store_i32", testutil.U32(0), testutil.U32(10))
+			store(ctx, "store_i32", testutil.U32(0), testutil.U32(20))
+			store(ctx, "store_i32", testutil.U32(0), testutil.U32(30))
 			Expect(
 				callU32(ctx, "load_i32", testutil.U32(0), testutil.U32(0)),
 			).To(Equal(uint32(30)))
@@ -108,13 +105,7 @@ var _ = Describe("Vars", func() {
 				Expect(
 					callU32(ctx, "load_i32", testutil.U32(0), testutil.U32(42)),
 				).To(Equal(uint32(42)))
-				rt.CallVoid(
-					ctx,
-					"stateful",
-					"store_i32",
-					testutil.U32(0),
-					testutil.U32(100),
-				)
+				store(ctx, "store_i32", testutil.U32(0), testutil.U32(100))
 				Expect(
 					callU32(ctx, "load_i32", testutil.U32(0), testutil.U32(99)),
 				).To(Equal(uint32(100)))
@@ -128,13 +119,7 @@ var _ = Describe("Vars", func() {
 			Expect(
 				callU64(ctx, "load_u64", testutil.U32(0), testutil.U64(1000)),
 			).To(Equal(uint64(1000)))
-			rt.CallVoid(
-				ctx,
-				"stateful",
-				"store_u64",
-				testutil.U32(0),
-				testutil.U64(2000),
-			)
+			store(ctx, "store_u64", testutil.U32(0), testutil.U64(2000))
 			Expect(
 				callU64(ctx, "load_u64", testutil.U32(0), testutil.U64(0)),
 			).To(Equal(uint64(2000)))
@@ -144,13 +129,7 @@ var _ = Describe("Vars", func() {
 			"Should create inner map on store to a fresh node key",
 			func(ctx SpecContext) {
 				mod.SetNodeKey("fresh")
-				rt.CallVoid(
-					ctx,
-					"stateful",
-					"store_i64",
-					testutil.U32(0),
-					testutil.I64(999),
-				)
+				store(ctx, "store_i64", testutil.U32(0), testutil.I64(999))
 				Expect(
 					callU64(ctx, "load_i64", testutil.U32(0), testutil.I64(0)),
 				).To(Equal(uint64(999)))
@@ -164,13 +143,7 @@ var _ = Describe("Vars", func() {
 			Expect(
 				loadF32(ctx, testutil.U32(0), testutil.F32(3.14)),
 			).To(Equal(float32(3.14)))
-			rt.CallVoid(
-				ctx,
-				"stateful",
-				"store_f32",
-				testutil.U32(0),
-				testutil.F32(2.718),
-			)
+			store(ctx, "store_f32", testutil.U32(0), testutil.F32(2.718))
 			Expect(
 				loadF32(ctx, testutil.U32(0), testutil.F32(0)),
 			).To(Equal(float32(2.718)))
@@ -180,13 +153,7 @@ var _ = Describe("Vars", func() {
 			"Should create inner map on f32 store to a fresh node key",
 			func(ctx SpecContext) {
 				mod.SetNodeKey("fresh")
-				rt.CallVoid(
-					ctx,
-					"stateful",
-					"store_f32",
-					testutil.U32(0),
-					testutil.F32(1.5),
-				)
+				store(ctx, "store_f32", testutil.U32(0), testutil.F32(1.5))
 				Expect(
 					loadF32(ctx, testutil.U32(0), testutil.F32(0)),
 				).To(Equal(float32(1.5)))
@@ -198,13 +165,7 @@ var _ = Describe("Vars", func() {
 			Expect(
 				loadF64(ctx, testutil.U32(0), testutil.F64(3.14159)),
 			).To(Equal(3.14159))
-			rt.CallVoid(
-				ctx,
-				"stateful",
-				"store_f64",
-				testutil.U32(0),
-				testutil.F64(2.71828),
-			)
+			store(ctx, "store_f64", testutil.U32(0), testutil.F64(2.71828))
 			Expect(
 				loadF64(ctx, testutil.U32(0), testutil.F64(0)),
 			).To(Equal(2.71828))
@@ -214,13 +175,7 @@ var _ = Describe("Vars", func() {
 			"Should create inner map on f64 store to a fresh node key",
 			func(ctx SpecContext) {
 				mod.SetNodeKey("fresh")
-				rt.CallVoid(
-					ctx,
-					"stateful",
-					"store_f64",
-					testutil.U32(0),
-					testutil.F64(9.99),
-				)
+				store(ctx, "store_f64", testutil.U32(0), testutil.F64(9.99))
 				Expect(
 					loadF64(ctx, testutil.U32(0), testutil.F64(0)),
 				).To(Equal(9.99))
@@ -237,7 +192,7 @@ var _ = Describe("Vars", func() {
 			Expect(
 				callU32(ctx, "load_bool", testutil.U32(0), testutil.U32(0)),
 			).To(Equal(uint32(1)))
-			rt.CallVoid(ctx, "stateful", "store_bool", testutil.U32(0), testutil.U32(0))
+			store(ctx, "store_bool", testutil.U32(0), testutil.U32(0))
 			Expect(
 				callU32(ctx, "load_bool", testutil.U32(0), testutil.U32(1)),
 			).To(Equal(uint32(0)))
@@ -247,21 +202,9 @@ var _ = Describe("Vars", func() {
 	Describe("node key isolation", func() {
 		It("Should isolate state between different node keys", func(ctx SpecContext) {
 			mod.SetNodeKey("node1")
-			rt.CallVoid(
-				ctx,
-				"stateful",
-				"store_i32",
-				testutil.U32(0),
-				testutil.U32(100),
-			)
+			store(ctx, "store_i32", testutil.U32(0), testutil.U32(100))
 			mod.SetNodeKey("node2")
-			rt.CallVoid(
-				ctx,
-				"stateful",
-				"store_i32",
-				testutil.U32(0),
-				testutil.U32(200),
-			)
+			store(ctx, "store_i32", testutil.U32(0), testutil.U32(200))
 			mod.SetNodeKey("node1")
 			Expect(
 				callU32(ctx, "load_i32", testutil.U32(0), testutil.U32(0)),
@@ -281,13 +224,7 @@ var _ = Describe("Vars", func() {
 			Expect(rh).To(Equal(initH))
 			Expect(MustBeOK(strS.Get(rh))).To(Equal("initial"))
 			newH := strS.Create("updated")
-			rt.CallVoid(
-				ctx,
-				"stateful",
-				"store_str",
-				testutil.U32(0),
-				testutil.U32(newH),
-			)
+			store(ctx, "store_str", testutil.U32(0), testutil.U32(newH))
 			rh2 := callU32(ctx, "load_str", testutil.U32(0), testutil.U32(0))
 			Expect(MustBeOK(strS.Get(rh2))).To(Equal("updated"))
 		})
@@ -297,7 +234,7 @@ var _ = Describe("Vars", func() {
 		) {
 			mod.SetNodeKey("node1")
 			h := strS.Create(stdstrings.Repeat("a", 1<<20))
-			rt.CallVoid(ctx, "stateful", "store_str", testutil.U32(0), testutil.U32(h))
+			store(ctx, "store_str", testutil.U32(0), testutil.U32(h))
 			for range 100_000 {
 				callU32(ctx, "load_str", testutil.U32(0), testutil.U32(0))
 			}
@@ -308,13 +245,7 @@ var _ = Describe("Vars", func() {
 			func(ctx SpecContext) {
 				mod.SetNodeKey("node1")
 				h := strS.Create("persisted")
-				rt.CallVoid(
-					ctx,
-					"stateful",
-					"store_str",
-					testutil.U32(0),
-					testutil.U32(h),
-				)
+				store(ctx, "store_str", testutil.U32(0), testutil.U32(h))
 				rh := callU32(ctx, "load_str", testutil.U32(0), testutil.U32(0))
 				Expect(MustBeOK(strS.Get(rh))).To(Equal("persisted"))
 			},
@@ -322,13 +253,7 @@ var _ = Describe("Vars", func() {
 
 		It("Should silently ignore store with invalid handle", func(ctx SpecContext) {
 			mod.SetNodeKey("node1")
-			rt.CallVoid(
-				ctx,
-				"stateful",
-				"store_str",
-				testutil.U32(0),
-				testutil.U32(9999),
-			)
+			store(ctx, "store_str", testutil.U32(0), testutil.U32(9999))
 			fallbackH := strS.Create("fallback")
 			Expect(
 				MustBeOK(
@@ -366,13 +291,7 @@ var _ = Describe("Vars", func() {
 		) {
 			mod.SetNodeKey("node1")
 			h := seriesS.Store(telem.MakeSeries(telem.Float64T, 1<<17))
-			rt.CallVoid(
-				ctx,
-				"stateful",
-				"store_series_f64",
-				testutil.U32(0),
-				testutil.U32(h),
-			)
+			store(ctx, "store_series_f64", testutil.U32(0), testutil.U32(h))
 			for range 100_000 {
 				callU32(ctx, "load_series_f64", testutil.U32(0), testutil.U32(0))
 			}
@@ -384,9 +303,8 @@ var _ = Describe("Vars", func() {
 			rh := callU32(ctx, "load_series_f64", testutil.U32(0), testutil.U32(initH))
 			Expect(rh).To(Equal(initH))
 			Expect(MustBeOK(seriesS.Get(rh)).Len()).To(Equal(int64(3)))
-			rt.CallVoid(
+			store(
 				ctx,
-				"stateful",
 				"store_series_f64",
 				testutil.U32(0),
 				testutil.U32(seriesS.Store(telem.NewSeriesV(10.0, 20.0))),
@@ -406,9 +324,8 @@ var _ = Describe("Vars", func() {
 			rh := callU32(ctx, "load_series_bool", testutil.U32(0), testutil.U32(initH))
 			Expect(rh).To(Equal(initH))
 			Expect(MustBeOK(seriesS.Get(rh)).Len()).To(Equal(int64(3)))
-			rt.CallVoid(
+			store(
 				ctx,
-				"stateful",
 				"store_series_bool",
 				testutil.U32(0),
 				testutil.U32(seriesS.Store(telem.NewSeriesV(false, true))),
@@ -466,6 +383,44 @@ var _ = Describe("Vars", func() {
 			Expect(stored.ValueAt[bool](1)).To(BeFalse())
 		})
 
+		It("Should set an element of a str series", func(ctx SpecContext) {
+			mod.SetNodeKey("node1")
+			set := func(handle uint32, index int32, value uint32) {
+				GinkgoHelper()
+				Expect(callU32(
+					ctx,
+					"set_series_element_str",
+					testutil.U32(0),
+					testutil.U32(handle),
+					testutil.I32(index),
+					testutil.U32(value),
+				)).To(Equal(handle))
+			}
+			load := func(init uint32) uint32 {
+				return callU32(
+					ctx, "load_series_str", testutil.U32(0), testutil.U32(init),
+				)
+			}
+			read := func(handle uint32) []string {
+				GinkgoHelper()
+				return MustBeOK(seriesS.Get(handle)).Unmarshal[string]()
+			}
+			initH := seriesS.Store(telem.NewSeriesV("a", "b"))
+			load(initH)
+			set(initH, -1, strS.Create("long"))
+			Expect(read(initH)).To(Equal([]string{"a", "long"}))
+
+			By("Writing through a view of the state")
+			view := load(0)
+			set(view, 0, 0)
+			Expect(read(view)).To(Equal([]string{"", "long"}))
+			Expect(read(load(0))).To(Equal([]string{"", "long"}))
+
+			By("Ignoring an unknown string")
+			set(view, 0, 9999)
+			Expect(read(load(0))).To(Equal([]string{"", "long"}))
+		})
+
 		It("Should panic on an element outside the series", func(ctx SpecContext) {
 			mod.SetNodeKey("node1")
 			initH := seriesS.Store(telem.NewSeriesV[float64](1, 2))
@@ -511,9 +466,8 @@ var _ = Describe("Vars", func() {
 			func(ctx SpecContext) {
 				mod.SetNodeKey("node1")
 				ser := telem.NewSeriesV[int32](10, 20, 30)
-				rt.CallVoid(
+				store(
 					ctx,
-					"stateful",
 					"store_series_i32",
 					testutil.U32(0),
 					testutil.U32(seriesS.Store(ser)),
@@ -537,17 +491,15 @@ var _ = Describe("Vars", func() {
 			"Should isolate series state between different node keys",
 			func(ctx SpecContext) {
 				mod.SetNodeKey("node1")
-				rt.CallVoid(
+				store(
 					ctx,
-					"stateful",
 					"store_series_f64",
 					testutil.U32(0),
 					testutil.U32(seriesS.Store(telem.NewSeriesV(1.0, 2.0))),
 				)
 				mod.SetNodeKey("node2")
-				rt.CallVoid(
+				store(
 					ctx,
-					"stateful",
 					"store_series_f64",
 					testutil.U32(0),
 					testutil.U32(seriesS.Store(telem.NewSeriesV(100.0, 200.0, 300.0))),
@@ -587,13 +539,7 @@ var _ = Describe("Vars", func() {
 			"Should re-initialize a scalar variable on the next load",
 			func(ctx SpecContext) {
 				mod.SetNodeKey("node1")
-				rt.CallVoid(
-					ctx,
-					"stateful",
-					"store_i32",
-					testutil.U32(0),
-					testutil.U32(100),
-				)
+				store(ctx, "store_i32", testutil.U32(0), testutil.U32(100))
 				Expect(
 					callU32(ctx, "load_i32", testutil.U32(0), testutil.U32(7)),
 				).To(Equal(uint32(100)))
@@ -606,29 +552,17 @@ var _ = Describe("Vars", func() {
 
 		It("Should clear every scalar type held for the node", func(ctx SpecContext) {
 			mod.SetNodeKey("node1")
-			rt.CallVoid(ctx, "stateful", "store_u8", testutil.U32(0), testutil.U32(1))
-			rt.CallVoid(ctx, "stateful", "store_u16", testutil.U32(0), testutil.U32(2))
-			rt.CallVoid(ctx, "stateful", "store_u32", testutil.U32(0), testutil.U32(3))
-			rt.CallVoid(ctx, "stateful", "store_u64", testutil.U32(0), testutil.U64(4))
-			rt.CallVoid(ctx, "stateful", "store_i8", testutil.U32(0), testutil.U32(5))
-			rt.CallVoid(ctx, "stateful", "store_i16", testutil.U32(0), testutil.U32(6))
-			rt.CallVoid(ctx, "stateful", "store_i32", testutil.U32(0), testutil.U32(7))
-			rt.CallVoid(ctx, "stateful", "store_i64", testutil.U32(0), testutil.I64(8))
-			rt.CallVoid(
-				ctx,
-				"stateful",
-				"store_f32",
-				testutil.U32(0),
-				testutil.F32(9.5),
-			)
-			rt.CallVoid(
-				ctx,
-				"stateful",
-				"store_f64",
-				testutil.U32(0),
-				testutil.F64(10.5),
-			)
-			rt.CallVoid(ctx, "stateful", "store_bool", testutil.U32(0), testutil.U32(1))
+			store(ctx, "store_u8", testutil.U32(0), testutil.U32(1))
+			store(ctx, "store_u16", testutil.U32(0), testutil.U32(2))
+			store(ctx, "store_u32", testutil.U32(0), testutil.U32(3))
+			store(ctx, "store_u64", testutil.U32(0), testutil.U64(4))
+			store(ctx, "store_i8", testutil.U32(0), testutil.U32(5))
+			store(ctx, "store_i16", testutil.U32(0), testutil.U32(6))
+			store(ctx, "store_i32", testutil.U32(0), testutil.U32(7))
+			store(ctx, "store_i64", testutil.U32(0), testutil.I64(8))
+			store(ctx, "store_f32", testutil.U32(0), testutil.F32(9.5))
+			store(ctx, "store_f64", testutil.U32(0), testutil.F64(10.5))
+			store(ctx, "store_bool", testutil.U32(0), testutil.U32(1))
 
 			mod.ClearNode("node1")
 
@@ -669,9 +603,9 @@ var _ = Describe("Vars", func() {
 
 		It("Should clear every varID held for the node", func(ctx SpecContext) {
 			mod.SetNodeKey("node1")
-			rt.CallVoid(ctx, "stateful", "store_i32", testutil.U32(0), testutil.U32(10))
-			rt.CallVoid(ctx, "stateful", "store_i32", testutil.U32(1), testutil.U32(20))
-			rt.CallVoid(ctx, "stateful", "store_i32", testutil.U32(2), testutil.U32(30))
+			store(ctx, "store_i32", testutil.U32(0), testutil.U32(10))
+			store(ctx, "store_i32", testutil.U32(1), testutil.U32(20))
+			store(ctx, "store_i32", testutil.U32(2), testutil.U32(30))
 			mod.ClearNode("node1")
 			Expect(
 				callU32(ctx, "load_i32", testutil.U32(0), testutil.U32(0)),
@@ -688,21 +622,9 @@ var _ = Describe("Vars", func() {
 			"Should leave state held for other node keys untouched",
 			func(ctx SpecContext) {
 				mod.SetNodeKey("node1")
-				rt.CallVoid(
-					ctx,
-					"stateful",
-					"store_i32",
-					testutil.U32(0),
-					testutil.U32(100),
-				)
+				store(ctx, "store_i32", testutil.U32(0), testutil.U32(100))
 				mod.SetNodeKey("node2")
-				rt.CallVoid(
-					ctx,
-					"stateful",
-					"store_i32",
-					testutil.U32(0),
-					testutil.U32(200),
-				)
+				store(ctx, "store_i32", testutil.U32(0), testutil.U32(200))
 
 				mod.ClearNode("node1")
 
@@ -719,9 +641,8 @@ var _ = Describe("Vars", func() {
 
 		It("Should clear string state", func(ctx SpecContext) {
 			mod.SetNodeKey("node1")
-			rt.CallVoid(
+			store(
 				ctx,
-				"stateful",
 				"store_str",
 				testutil.U32(0),
 				testutil.U32(strS.Create("persisted")),
@@ -755,9 +676,8 @@ var _ = Describe("Vars", func() {
 
 		It("Should clear series state", func(ctx SpecContext) {
 			mod.SetNodeKey("node1")
-			rt.CallVoid(
+			store(
 				ctx,
-				"stateful",
 				"store_series_f64",
 				testutil.U32(0),
 				testutil.U32(seriesS.Store(telem.NewSeriesV(1.0, 2.0, 3.0))),
@@ -785,21 +705,9 @@ var _ = Describe("Vars", func() {
 			"Should allow state to be re-established after a clear",
 			func(ctx SpecContext) {
 				mod.SetNodeKey("node1")
-				rt.CallVoid(
-					ctx,
-					"stateful",
-					"store_i32",
-					testutil.U32(0),
-					testutil.U32(100),
-				)
+				store(ctx, "store_i32", testutil.U32(0), testutil.U32(100))
 				mod.ClearNode("node1")
-				rt.CallVoid(
-					ctx,
-					"stateful",
-					"store_i32",
-					testutil.U32(0),
-					testutil.U32(300),
-				)
+				store(ctx, "store_i32", testutil.U32(0), testutil.U32(300))
 				Expect(
 					callU32(ctx, "load_i32", testutil.U32(0), testutil.U32(0)),
 				).To(Equal(uint32(300)))
@@ -808,13 +716,7 @@ var _ = Describe("Vars", func() {
 
 		It("Should be idempotent", func(ctx SpecContext) {
 			mod.SetNodeKey("node1")
-			rt.CallVoid(
-				ctx,
-				"stateful",
-				"store_i32",
-				testutil.U32(0),
-				testutil.U32(100),
-			)
+			store(ctx, "store_i32", testutil.U32(0), testutil.U32(100))
 			mod.ClearNode("node1")
 			mod.ClearNode("node1")
 			Expect(
@@ -826,13 +728,7 @@ var _ = Describe("Vars", func() {
 			"Should be a no-op for a node key that holds no state",
 			func(ctx SpecContext) {
 				mod.SetNodeKey("node1")
-				rt.CallVoid(
-					ctx,
-					"stateful",
-					"store_i32",
-					testutil.U32(0),
-					testutil.U32(100),
-				)
+				store(ctx, "store_i32", testutil.U32(0), testutil.U32(100))
 				mod.ClearNode("never-seen")
 				Expect(
 					callU32(ctx, "load_i32", testutil.U32(0), testutil.U32(0)),

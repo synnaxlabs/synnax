@@ -432,7 +432,6 @@ jobs:
       console: true
       console_tauri: true
       sign_binaries: true
-      use_simple_artifact_names: true
       version: ${{ needs.resolve.outputs.console_version }}
       release_tag: ${{ needs.resolve.outputs.console_tag }}
       updater_channel: ${{ inputs.prerelease && 'next' || 'stable' }}
@@ -614,7 +613,6 @@ jobs:
       driver: true
       nilinuxrt: true
       sign_binaries: true
-      use_simple_artifact_names: true
       version: ${{ needs.resolve.outputs.driver_version }}
       release_tag: ${{ needs.resolve.outputs.driver_tag }}
     secrets:
@@ -1131,7 +1129,6 @@ jobs:
       core: true
       manager: true
       sign_binaries: true
-      use_simple_artifact_names: true
       version: ${{ needs.resolve.outputs.core_version }}
       release_tag: ${{ needs.resolve.outputs.core_tag }}
       console_release: console/v${{ needs.resolve.outputs.core_console_version }}
@@ -1190,7 +1187,7 @@ jobs:
       - name: Download Core binary
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: synnax-core-windows
+          name: synnax-core-tag-v${{ env.VERSION }}-windows
           path: .github/scripts/
 
       - name: Set up artifact-signing-cli
@@ -1242,7 +1239,7 @@ jobs:
       - name: Download Core binary
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: synnax-core-macos
+          name: synnax-core-tag-v${{ env.VERSION }}-macos
 
       - name: Import Apple installer certificate
         env:

@@ -29,3 +29,23 @@ export const SubcategorySection = ({
     <Flex.Box>{children}</Flex.Box>
   </Flex.Box>
 );
+
+export const LEVELS = [1, 2, 3] as const;
+
+/** A bordered box on a background level, titled with the level. */
+export const LevelBox = ({
+  level,
+  label,
+  children,
+}: {
+  level: (typeof LEVELS)[number];
+  label?: string;
+  children: React.ReactNode;
+}) => (
+  <Flex.Box y background={level} style={{ padding: "2rem" }} bordered rounded={1}>
+    <Text.Text level="small" weight={500} style={{ marginBottom: "1rem" }}>
+      {label ?? `Level ${level}`}
+    </Text.Text>
+    {children}
+  </Flex.Box>
+);

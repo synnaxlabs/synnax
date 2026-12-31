@@ -327,6 +327,7 @@ const Strip = ({ onContextMenu, icon, onAnchorChange }: StripProps): ReactElemen
     <Tabs.Selector
       ref={ref}
       aria-label="Views"
+      className={CSS.BE("view", "strip")}
       variant="text"
       size="medium"
       sizing="content"

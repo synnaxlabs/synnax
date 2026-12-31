@@ -265,6 +265,7 @@ func exactParse(src string, rule func(*parser.ArcParser) antlr.ParseTree) (
 	stream := antlr.NewCommonTokenStream(lexer, 0)
 	stream.Fill()
 	markCallParens(stream.GetAllTokens())
+	parser.MarkStructBraces(stream.GetAllTokens())
 	sll := &syntaxErrors{}
 	p := parser.NewArcParser(stream)
 	p.RemoveErrorListeners()
@@ -342,6 +343,14 @@ func expectSameAsExact(e entry, src string) {
 	tree, diag := e.parse(src)
 	// A space before a paren ends the parse before the fast parse and the exact one.
 	if diag != nil && (*diag)[0].Code == codes.ParenSpacing.Code {
+		return
+	}
+	if diag != nil && (*diag)[0].Code == codes.BraceSpacing.Code {
+		return
+	}
+	// A reserved word that is a name has an error in place of the ones of the grammar.
+	if diag != nil && strings.Contains((*diag)[0].Message, "is a reserved word") {
+		Expect(wantErrs).ToNot(BeEmpty(), "%s: %q", e.name, src)
 		return
 	}
 	if diag != nil {

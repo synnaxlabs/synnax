@@ -1537,7 +1537,7 @@ func (b *testValueBuilder) mapExpr(keyRef, valRef resolution.TypeRef) (string, e
 func (b *testValueBuilder) goTypeName(typ resolution.Type) (string, error) {
 	if prim, ok := typ.Form.(resolution.PrimitiveForm); ok {
 		// The template imports uuid itself.
-		if typemap.IsUUID(prim.Name) {
+		if prim.Name == "uuid" {
 			b.needsUUID = true
 			return goPrimitives.Map(prim.Name).TargetType, nil
 		}

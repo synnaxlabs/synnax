@@ -15,6 +15,7 @@ import {
   schematic,
   task,
 } from "@synnaxlabs/client";
+import { createRunningRack } from "@synnaxlabs/client/testutil";
 import { Schematic as PSchematic } from "@synnaxlabs/pluto";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, screen, waitFor, within } from "@testing-library/react";
@@ -29,7 +30,6 @@ import {
   renderSchematic,
   STUB_REGISTRY,
 } from "@/feature/schematic/testutil";
-import { createRunningRack } from "@/platform/device/testutil";
 import { Session } from "@/session";
 
 const { Content } = Schematic.TABS[schematic.TYPE_RESOURCE_ID.type];
@@ -98,7 +98,7 @@ const findLine = async (name: string): Promise<HTMLElement> =>
   await screen.findByRole("button", { name: new RegExp(name) });
 
 const queryDialog = (): HTMLElement | null =>
-  document.querySelector(".console-schematic-problems__dialog");
+  document.querySelector(".console-problems__dialog");
 
 const isFaded = (key: string): boolean =>
   getElement(key).matches(`.${FADED}, :has(.${FADED})`);
@@ -115,6 +115,9 @@ describe("Problems", () => {
     expect(queryDialog()).toBeNull();
     await userEvent.hover(count);
     const failed = await findLine(writer.name);
+    expect(screen.getByRole("dialog", { name: "Data problems" })).toContainElement(
+      failed,
+    );
     expect(failed.textContent).toContain("Lost connection");
     expect(within(failed).getByText("1")).toBeTruthy();
     expect((await findLine("No data yet")).textContent).toContain("PT-2");
@@ -129,7 +132,7 @@ describe("Problems", () => {
     await findLine(writer.name);
     await userEvent.hover(getElement("PT-1"));
     // The tooltip opens later than a list that no click holds open would close.
-    await screen.findByText("Sample age");
+    await screen.findByText("Stale timeout");
     expect(queryDialog()).not.toBeNull();
     (await findLine(writer.name)).focus();
     await userEvent.keyboard("{Escape}");
@@ -170,8 +173,12 @@ describe("Problems", () => {
     const toolbar = controls.getBoundingClientRect();
     expect(count.top).toBeGreaterThan(toolbar.bottom);
     expect(Math.abs(count.right - toolbar.right)).toBeLessThan(1);
+    // The pointer is off the view, so its toolbar has faded out.
+    result.container.classList.add("lyra-tabs__content");
+    await expect.poll(() => getComputedStyle(controls.children[0]).opacity).toBe("0");
     const pinned = (await findCount()).closest(".console-controls--pinned");
-    expect(pinned).not.toBeNull();
+    if (pinned == null) throw new Error("the count is not pinned");
+    expect(getComputedStyle(pinned).opacity).toBe("1");
   });
 
   it("should not open its list by itself when the problems come back", async () => {
@@ -233,6 +240,55 @@ describe("Problems", () => {
     const cause = await findLine("No data yet");
     expect(within(cause).getByText("1")).toBeTruthy();
     expect(cause.textContent).toContain(unfed.name);
+  });
+
+  describe("symbols with no channel", () => {
+    const createGauge = (key: string, y: number): schematic.Node =>
+      schematic.nodeZ.parse({
+        key,
+        name: key,
+        position: { x: 0, y },
+        config: PSchematic.Node.createConfig({ variant: "gauge" }),
+      });
+
+    const renderGauges = async (...nodes: schematic.Node[]): Promise<void> => {
+      await renderSchematic(Content, {
+        schematic: { nodes: [createGauge("PT-3", 200), ...nodes] },
+        additionalRegistry: STUB_REGISTRY,
+        sessionState: { editable: false },
+        visible: true,
+        connectionStatus: CONNECTED,
+      });
+    };
+
+    const findCountOf = async (name: string): Promise<HTMLElement> =>
+      await screen.findByRole("button", { name }, { timeout: 5000 });
+
+    it("should count in gray while no data is lost", async () => {
+      await renderGauges(createGauge("PT-4", 400));
+      const count = await findCountOf("1 data problem");
+      expect(count.classList).not.toContain("lyra--status-warning");
+      await userEvent.hover(count);
+      const line = await findLine("No channel set");
+      expect(within(line).getByText("2")).toBeTruthy();
+      expect(line.querySelector(".lyra--status-warning")).toBeNull();
+    });
+
+    it("should come after lost data, and leave the count yellow", async () => {
+      await renderGauges(
+        createGauge("PT-4", 400),
+        createReadout("PT-1", await createSensor(), 0),
+      );
+      const count = await findCountOf("2 data problems");
+      expect(count.classList).toContain("lyra--status-warning");
+      await userEvent.hover(count);
+      await findLine("No channel set");
+      const lines = within(queryDialog()!).getAllByRole("button");
+      expect(lines.map(({ textContent }) => textContent)).toEqual([
+        expect.stringContaining("No data yet"),
+        expect.stringContaining("No channel set"),
+      ]);
+    });
   });
 
   it("should show no count while a person edits the schematic", async () => {

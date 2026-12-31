@@ -44,10 +44,10 @@ func openStreamer(
 	b.Helper()
 	gomega.RegisterTestingT(b)
 	writes := confluence.NewStream[relay.Response](benchWindow)
-	r := xtestutil.MustSucceed(relay.Open(relay.Config{
+	r := openRelay(relay.Config{
 		Writes:             writes,
 		StreamerBufferSize: 2 * benchWindow,
-	}))
+	})
 	stopRelay := xtestutil.GoRun(b.Context(), r.Run)
 	streamer := xtestutil.MustSucceed(r.NewStreamer(relay.StreamerConfig{
 		Keys:        channel.Keys{key},

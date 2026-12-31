@@ -45,8 +45,15 @@ const config: Config = {
       [
         "/(^|[\\s>+~,&])(\\*|:[\\w-]+(\\([^()]*\\))?)*(:(is|not|where)\\()?" +
           ":(nth-last-(child|of-type)|(last|only)-of-type)/",
+        // With this in any loaded sheet, Chromium restyles all that a parent holds when
+        // an element joins it. A large table then freezes.
+        "/\\*\\s*\\+\\s*\\*/",
       ],
-      { message: "Name an element or a class before this pseudo-class, not :is()" },
+      {
+        message:
+          "Name an element or a class before this pseudo-class, not :is(), and write " +
+          "* + * as :where(:not(:first-child))",
+      },
     ],
     // Safari needs these two prefixed, and the dev server does not add prefixes.
     "property-no-vendor-prefix": [

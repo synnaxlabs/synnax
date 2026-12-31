@@ -9,11 +9,11 @@
 
 import "@/styles/main.css";
 
+import { blend, contrast } from "@synnaxlabs/site-common/testutil/contrast";
 import { describe, expect, it } from "vitest";
 import { render } from "vitest-browser-react";
 
 import { Edition } from "@/components/edition";
-import { blend, contrast } from "@/testutil/contrast";
 
 describe("Badge", () => {
   it("should keep the name of the Enterprise edition readable on its tint", async () => {

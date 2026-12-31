@@ -10,6 +10,7 @@
 import {
   createTestClient,
   newStoredChannel,
+  SyntheticCore,
   testClientParams,
 } from "@synnaxlabs/client/testutil";
 import {
@@ -67,6 +68,12 @@ class StubLine extends aether.Leaf<typeof stubLineStateZ> {
   get fetching(): boolean {
     return this.state.fetching;
   }
+
+  findLost(): null {
+    return null;
+  }
+
+  reportLost(): void {}
 
   override afterUpdate(ctx: aether.Context): void {
     const { request, priority } = this.state;
@@ -844,7 +851,7 @@ describe("LinePlot break hits", () => {
     expect(p.plot.pick({ x: seamX(p), y: y.label })).toBeNull();
     p.setPlot({ openBreaks: [gap] });
     p.render();
-    const props = { hold: false, breaksHidden: false, viewport: box.DECIMAL };
+    const props = { ...p.plot.state, viewport: box.DECIMAL };
     const coordinates = p.xAxis("x1").coordinates({ ...props, openBreaks: [gap] });
     const r = p.region();
     const x = box.left(r) + coordinates.mark(coordinates.gaps[0]) * box.width(r);
@@ -929,6 +936,9 @@ describe("LinePlot trace spans", () => {
     plot: box.construct(0, 0, 1000, 500),
     container: box.construct(0, 0, 1000, 500),
     viewport: box.DECIMAL,
+    resets: 0,
+    open: null,
+    yFrame: 0,
     hold: false,
     breaksHidden: true,
     openBreaks: [],
@@ -983,10 +993,15 @@ describe("LinePlot against a Core", () => {
     return { data, home: new TimeRange(start, start.add(DURATION)) };
   };
 
-  const mount = (props: telem.ChannelDataProps) => {
+  // mount mounts a plot of one line that reads the test Core, or core when given.
+  const mount = (
+    props: telem.ChannelDataProps,
+    core?: SyntheticCore,
+    open: lineplot.HeldView | null = null,
+  ) => {
     const stack = buildStack({
       registry: {
-        [telem.PROVIDER_TYPE]: telem.Provider,
+        ...(core == null && { [telem.PROVIDER_TYPE]: telem.Provider }),
         [lineTest.Host.TYPE]: lineTest.Host,
         [lineplot.LinePlot.TYPE]: lineplot.LinePlot,
         [lineplot.XAxis.TYPE]: lineplot.XAxis,
@@ -994,7 +1009,8 @@ describe("LinePlot against a Core", () => {
         [line.Line.TYPE]: line.Line,
         [measure.Measure.TYPE]: measure.Measure,
       },
-      synnax: { props: testClientParams() },
+      synnax: { props: core == null ? testClientParams() : null },
+      telem: { factories: core && [telemTest.createRemoteFactory(core)] },
       render: true,
     });
     const gl = [...stack.basePath, "gl"];
@@ -1004,9 +1020,13 @@ describe("LinePlot against a Core", () => {
       stack.driver.update(base, lineplot.LinePlot.TYPE, {
         container: box.construct(0, 0, 1000, 500),
         viewport,
+        open,
       });
     setViewport(box.DECIMAL);
-    stack.driver.update([...base, "x1"], lineplot.XAxis.TYPE, { location: "bottom" });
+    stack.driver.update([...base, "x1"], lineplot.XAxis.TYPE, {
+      location: "bottom",
+      type: "time",
+    });
     stack.driver.update([...base, "x1", "y1"], lineplot.YAxis.TYPE, {
       location: "left",
     });
@@ -1128,6 +1148,59 @@ describe("LinePlot against a Core", () => {
     } finally {
       await writer.close();
     }
+  });
+
+  it("should keep the samples of a zoom that the live window leaves", async () => {
+    // The clock of this Core moves only with its samples. On a real clock, the samples
+    // of a slow writer can trail the live window, which then stops.
+    const now = TimeStamp.seconds(2_000_000);
+    const start = now.sub(TimeSpan.seconds(10));
+    const core = new SyntheticCore({ rate: RATE, start, now });
+    const span = TimeSpan.milliseconds(500);
+    const props = { channel: core.data[0].key, window: dynamicWindow(span) };
+    const { plot, render, xBounds, find, setViewport } = mount(props, core);
+    // Draws until the live window ends at the newest sample and every read landed.
+    const settle = async (): Promise<void> => {
+      const newest = core.now().sub(TimeSpan.milliseconds(1));
+      await expect
+        .poll(
+          () => {
+            render();
+            return { loading: plot.state.loading, upper: xBounds().upper };
+          },
+          { interval: 1 },
+        )
+        .toEqual({ loading: false, upper: Number(newest.valueOf() + 1n) });
+    };
+    await settle();
+    const zoom = { lower: 0.2, upper: 0.6 };
+    const before = plot.getXBounds(zoom).x1;
+    setViewport(box.construct(0.2, 0, 0.4, 1));
+    await settle();
+    for (let i = 0; i < 25; i++) {
+      core.advance(TimeSpan.milliseconds(100));
+      await settle();
+    }
+    expect(xBounds().lower).toBeGreaterThan(before.upper);
+    const targets = [0.1, 0.4, 0.6, 0.9].map(
+      (f) => before.lower + f * (before.upper - before.lower),
+    );
+    await expect
+      .poll(() => Math.max(...gaps(find, targets)))
+      .toBeLessThan(Number(TimeSpan.milliseconds(20).valueOf()));
+    // The box of the zoom still holds the same times.
+    expect(plot.getXBounds(zoom).x1).toEqual(before);
+    // A new mount opens on the same times and loads their samples.
+    const held = lineplot.heldOf(plot.getPersistedView(box.construct(0.2, 0, 0.4, 1)));
+    expect(held).not.toBeNull();
+    const reopened = mount(props, core, held);
+    await expect
+      .poll(() => Math.max(...gaps(reopened.find, targets)))
+      .toBeLessThan(Number(TimeSpan.milliseconds(20).valueOf()));
+    const shown = reopened.plot.getXBounds(bounds.DECIMAL).x1;
+    expect(reopened.xBounds().lower).toBeGreaterThan(shown.upper);
+    expect(shown.lower).toBeCloseTo(before.lower, -4);
+    expect(shown.upper).toBeCloseTo(before.upper, -4);
   });
 });
 
@@ -1292,29 +1365,34 @@ describe("LinePlot tracks", () => {
     });
     p.render();
     p.render();
-    // Fifteen ticks fit the plot, so they step by 0.5. Fourteen fit once a strip takes
-    // 28 pixels, so they step by 1, and the labels narrow by a character.
+    // Fourteen ticks fit beside a strip of 28 pixels, so they step by 1. Fifteen fit
+    // once the strip goes, so they step by 0.5, and the labels widen by two characters.
     const tickSpacing = Math.floor(box.height(p.region()) / 15);
+    strip.mockImplementation(stripOf(28));
+    p.plot.requestRender("layout");
+    p.render();
+    p.render();
     p.set(["x1", "y1"], lineplot.YAxis.TYPE, {
       location: "left",
-      bounds: { lower: 0, upper: 10 },
+      bounds: { lower: 100, upper: 110 },
       manualBounds: { lower: true, upper: true },
       tickSpacing,
     });
     p.render();
     p.render();
-    const wide = p.plot.state.tracks[Y1].ticks;
-    strip.mockImplementation(stripOf(28));
+    const narrow = p.plot.state.tracks[Y1].ticks;
+    expect(p.plot.state.tracks[STRIP].size).toBe(28);
+    strip.mockImplementation(stripOf(0));
     p.plot.requestRender("tool");
     p.render();
     expect(p.asked()).toEqual(["layout"]);
     p.render();
     expect(p.asked()).toEqual(["layout"]);
-    expect(p.plot.state.tracks[Y1].ticks).toBe(wide);
+    expect(p.plot.state.tracks[Y1].ticks).toBe(narrow);
     p.render();
     expect(p.asked()).toEqual([]);
-    expect(p.plot.state.tracks[Y1].ticks).toBe(wide - canvasTest.GLYPH_WIDTH);
-    expect(p.plot.state.tracks[STRIP].size).toBe(28);
+    expect(p.plot.state.tracks[Y1].ticks).toBe(narrow + 2 * canvasTest.GLYPH_WIDTH);
+    expect(p.plot.state.tracks[STRIP].size).toBe(0);
   });
 
   it("should keep the tracks in a frame that draws only tools", () => {

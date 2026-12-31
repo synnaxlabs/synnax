@@ -10,10 +10,9 @@
 import "@/styles/main.css";
 
 import { Button } from "@synnaxlabs/lyra/button";
+import { contrast } from "@synnaxlabs/site-common/testutil/contrast";
 import { describe, expect, it } from "vitest";
 import { render } from "vitest-browser-react";
-
-import { contrast } from "@/testutil/contrast";
 
 describe("blue text and buttons", () => {
   // The page, a code block, and a chip of code.

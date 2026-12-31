@@ -43,6 +43,22 @@ const std::string_view BOOL_WAT = R"wat(
 )
 )wat";
 
+const std::string_view STR_SERIES_WAT = R"wat(
+(module
+  (import "stateful" "load_series_str" (func $load (param i32 i32) (result i32)))
+  (import "stateful" "store_series_str" (func $store (param i32 i32)))
+  (import "stateful" "set_series_element_str"
+    (func $set (param i32 i32 i32 i32) (result i32)))
+
+  (func (export "load") (param i32 i32) (result i32)
+    (call $load (local.get 0) (local.get 1)))
+  (func (export "store") (param i32 i32)
+    (call $store (local.get 0) (local.get 1)))
+  (func (export "set") (param i32 i32 i32 i32) (result i32)
+    (call $set (local.get 0) (local.get 1) (local.get 2) (local.get 3)))
+)
+)wat";
+
 struct Fixture {
     std::shared_ptr<Variables> vars;
     std::shared_ptr<series::State> series_state;
@@ -176,4 +192,39 @@ TEST(StatefulModule, ClearNodeResetsBoolState) {
     f.vars->clear_node("node1");
     EXPECT_EQ(f.call2("load_bool", 0, 0), 0);
 }
+/// @brief it should set a sample of the str series of a handle and of the state.
+TEST(StatefulModule, SetStrSeriesElementReachesTheState) {
+    using Strs = std::vector<std::string>;
+    Fixture f{std::string(STR_SERIES_WAT)};
+    f.vars->set_current_node_key("node1");
+    const auto read = [&](const int32_t handle) {
+        return f.series_state->get(handle)->strings();
+    };
+    const auto init = static_cast<int32_t>(
+        f.series_state->store(x::telem::Series(Strs{"a", "b"}))
+    );
+    EXPECT_EQ(f.call2("load", 0, init), init);
+    const auto value = static_cast<int32_t>(f.str_state->create("long"));
+    EXPECT_EQ(f.call4("set", 0, init, -1, value).unwrap()[0].i32(), init);
+    EXPECT_EQ(read(init), Strs({"a", "long"}));
+    EXPECT_EQ(read(f.call2("load", 0, 0)), Strs({"a", "long"}));
+
+    // An unknown string writes nothing.
+    (void) f.call4("set", 0, init, 0, 9999).unwrap();
+    EXPECT_EQ(read(f.call2("load", 0, 0)), Strs({"a", "long"}));
+
+    const auto next = static_cast<int32_t>(
+        f.series_state->store(x::telem::Series(Strs{"c"}))
+    );
+    f.call2_void("store", 0, next);
+    EXPECT_EQ(read(f.call2("load", 0, 0)), Strs({"c"}));
+
+    const auto result = f.call4("set", 0, next, 1, value);
+    ASSERT_FALSE(static_cast<bool>(result));
+    EXPECT_NE(
+        result.err_ref().message().find("index 1 out of bounds for series of size 1"),
+        std::string::npos
+    );
+}
+
 }
