@@ -1,6 +1,6 @@
 ---
 title: "Rename and delete channels"
-description: "Rename channels, or delete them and their data."
+description: "Rename channels, change their handles, or delete them and their data."
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -11,8 +11,9 @@ import { Video } from "@/components/media/Media";
 import { mdxOverrides } from "@/components/mdxOverrides";
 export const components = mdxOverrides;
 
-Rename a [channel](/reference/channels) to give it a clearer name. Delete a channel to
-remove it and all of its data.
+Rename a [channel](/reference/channels) to change the text that people read. Change its
+handle to change how scripts and Arc refer to it. Delete a channel to remove it and all
+of its data.
 
 <Divider.Divider x />
 
@@ -23,9 +24,8 @@ remove it and all of its data.
   <Fragment slot="console">
 
 Right-click the channel in the channels toolbar and select **Rename**. Type the new name
-and press **Enter**. When the rename changes other records, such as the text of an Arc
-automation, a dialog lists them. Click **Rename** to apply the change. You can also
-rename the channel on its page: right-click it and select **Open**.
+and press **Enter**. You can also rename the channel on its page: right-click it and
+select **Open**.
 
 <Video id="client/channels/rename" label="Rename a channel in the channels toolbar" />
 
@@ -35,12 +35,12 @@ rename the channel on its page: right-click it and select **Open**.
 
 ```python
 # One channel
-client.channels.rename(tank_pressure.key, "ox_tank_pressure")
+client.channels.rename(tank_pressure.key, "Ox tank pressure")
 
 # Many channels
 client.channels.rename(
     [tank_pressure.key, tank_temperature.key],
-    ["ox_tank_pressure", "ox_tank_temperature"],
+    ["Ox tank pressure", "Ox tank temperature"],
 )
 ```
 
@@ -50,12 +50,12 @@ client.channels.rename(
 
 ```typescript
 // One channel
-await client.channels.rename(tankPressure.key, "ox_tank_pressure");
+await client.channels.rename(tankPressure.key, "Ox tank pressure");
 
 // Many channels
 await client.channels.rename(
   [tankPressure.key, tankTemperature.key],
-  ["ox_tank_pressure", "ox_tank_temperature"],
+  ["Ox tank pressure", "Ox tank temperature"],
 );
 ```
 
@@ -63,35 +63,83 @@ await client.channels.rename(
 
 </Client.Tabs>
 
-The new name must follow the [name rules](/reference/channels#names). A rename does not
-change the data of the channel.
+A rename changes the [name](/reference/channels#handles-and-names) only. The handle and
+the data stay the same, so scripts, Arc automations, and calculated channels continue to
+work.
 
-### What a rename changes
+<Divider.Divider x />
 
-Plots, schematics, and tasks refer to channels by key. They continue to work after a
-rename.
+## Change a handle
 
-Calculated channels and Arc automations refer to channels by name or path. After a
-rename, Synnax changes the expression of each calculated channel and the text of each
-Arc automation in the text editor that uses the old name, also when the text has a
-syntax error. Synnax puts the new name in single quotes where Arc needs them (see
-[folders and paths](/reference/channels#folders-and-paths)). A raw format string
-(`rf"..."`) cannot hold a name with a `"`. That text keeps the old name and shows an
-error. Edit it to use the new name. A script that uses the old name no longer finds the
-channel. Update it to the new name.
+<Client.Tabs>
+
+  <Fragment slot="console">
+
+Right-click the channel in the channels toolbar and select **Change handle**. Type the
+new handle and click **Save**. A dialog lists the other records that the change edits,
+such as the text of an Arc automation. Click **Change handle** to apply it.
+
+  </Fragment>
+
+  <Fragment slot="python">
+
+```python
+client.channels.dispatch(
+    tank_pressure.key,
+    [
+        sy.channel.set(
+            sy.channel.SetPayload(path=["handle"], value="ox_tank_pressure")
+        ),
+    ],
+)
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+import { channel } from "@synnaxlabs/client";
+
+await client.channels.dispatch(
+  tankPressure.key,
+  channel.set({ path: ["handle"], value: "ox_tank_pressure" }),
+);
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+The new handle must follow the
+[handle rules](/reference/channels/reference#handle-rules). A folder also has a handle,
+and you change it in the same way.
+
+### What a new handle changes
+
+Plots, schematics, and tasks refer to channels by key. They continue to work.
+
+Calculated channels and Arc automations refer to channels by handle or path. Synnax
+changes the expression of each calculated channel and the text of each Arc automation in
+the text editor that uses the old handle, also when the text has a syntax error. Synnax
+puts the new handle in single quotes where Arc needs them (see
+[folders and paths](/reference/channels#folders-and-paths)). A script that uses the old
+handle no longer finds the channel. Update it to the new handle.
 
 <Note.Note variant="info">
-  In an Arc editor, **Rename symbol** on a channel name renames the channel in Synnax.
-  Synnax then changes the other Arc automations and calculated channels that use the
-  channel.
+  In an Arc editor, **Rename symbol** on a channel changes the handle of the channel in
+  Synnax. Synnax then changes the other Arc automations and calculated channels that use
+  the channel.
 </Note.Note>
 
-### Edit a channel with dispatch
+<Divider.Divider x />
+
+## Edit a channel with dispatch
 
 To make more than one change to a channel, send actions to `dispatch`. The Core applies
 the actions in order, in one transaction. If the Core refuses one action, it applies
-none of them. A `set` action can change only the folder (`group`), the description, and
-the data type (`data_type`) of a channel.
+none of them. A `set` action can change only the handle, the name, the folder (`group`),
+and the data type (`data_type`) of a channel.
 
 <Client.Tabs exclude={["console"]}>
 
@@ -101,9 +149,9 @@ the data type (`data_type`) of a channel.
 client.channels.dispatch(
     tank_pressure.key,
     [
-        sy.channel.rename(sy.channel.RenamePayload(name="ox_tank_pressure")),
+        sy.channel.rename(sy.channel.RenamePayload(name="Ox tank pressure")),
         sy.channel.set(
-            sy.channel.SetPayload(path=["description"], value="Ox tank pressure")
+            sy.channel.SetPayload(path=["handle"], value="ox_tank_pressure")
         ),
     ],
 )
@@ -117,8 +165,8 @@ client.channels.dispatch(
 import { channel } from "@synnaxlabs/client";
 
 await client.channels.dispatch(tankPressure.key, [
-  channel.rename({ name: "ox_tank_pressure" }),
-  channel.set({ path: ["description"], value: "Ox tank pressure" }),
+  channel.rename({ name: "Ox tank pressure" }),
+  channel.set({ path: ["handle"], value: "ox_tank_pressure" }),
 ]);
 ```
 
@@ -178,7 +226,7 @@ await client.channels.dispatch(
 
 Select one or more channels in the channels toolbar. Right-click the selection and
 select **Delete**. A dialog lists the records that the delete touches, such as the
-channels that it deletes too and the text that still names the channel. Click **Delete**
+channels that it deletes too and the text that still uses the channel. Click **Delete**
 to apply the change.
 
 A task that blocks the delete shows under **Blocks the delete**. Select **Remove from
@@ -199,16 +247,16 @@ Use one of these four calls.
 client.channels.delete(tank_pressure.key)
 client.channels.delete([tank_pressure.key, tank_temperature.key])
 
-# By name
+# By handle
 client.channels.delete("tank_pressure")
 client.channels.delete(["tank_pressure", "tank_temperature"])
 ```
 
-A name with no `.` matches the channel of that name at the top level. For a channel in a
-folder, pass its path, such as `engine.tank_pressure`. To delete the channels that a
+A handle matches the channel of that handle at the top level. For a channel in a folder,
+pass its path, such as `engine.tank_pressure`. To delete the channels that a
 [pattern](/reference/channels/find#by-pattern) matches, retrieve them first and delete
-their keys. `delete` raises a `NotFoundError` when a name matches no channel. A key that
-matches no channel raises no error.
+their keys. `delete` raises a `NotFoundError` when a handle or a path matches no
+channel. A key that matches no channel raises no error.
 
   </Fragment>
 
@@ -221,16 +269,16 @@ Use one of these four calls.
 await client.channels.delete(tankPressure.key);
 await client.channels.delete([tankPressure.key, tankTemperature.key]);
 
-// By name
+// By handle
 await client.channels.delete("tank_pressure");
 await client.channels.delete(["tank_pressure", "tank_temperature"]);
 ```
 
-A name with no `.` matches the channel of that name at the top level. For a channel in a
-folder, pass its path, such as `engine.tank_pressure`. To delete the channels that a
+A handle matches the channel of that handle at the top level. For a channel in a folder,
+pass its path, such as `engine.tank_pressure`. To delete the channels that a
 [pattern](/reference/channels/find#by-pattern) matches, retrieve them first and delete
-their keys. `delete` throws a `NotFoundError` when a name matches no channel. A key that
-matches no channel throws no error.
+their keys. `delete` throws a `NotFoundError` when a handle or a path matches no
+channel. A key that matches no channel throws no error.
 
   </Fragment>
 

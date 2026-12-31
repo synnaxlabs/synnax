@@ -368,7 +368,7 @@ error in it, which the links of its last good compile can miss.
   channel in bar, and offers bar. On a symbol, cell, or axis, a new unit converts the
   numbers of that item in the same edit. In an automation or calculation, the person
   checks each number, since Synnax cannot tell which ones are pressures.
-- **The plan**: `rename_channel` in `impact`, which also sets the data type, gets the
+- **The plan**: `edit_channel` in `impact`, which also sets the data type, gets the
   unit, and the plan gets a `keep_unit` effect. A dialog opens only when an output stops
   the change, an automation will not start again or will get samples that it cannot
   convert, or a comparison changes (§3.8). Else the change goes through and says how

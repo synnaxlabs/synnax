@@ -49,8 +49,8 @@ with
 `invalid parameter order: required input parameter b cannot follow optional input parameters`
 or `invalid parameter order: required parameter b cannot follow optional parameters`.
 
-A body reads a `chan` parameter, or any channel by name, to get its latest value. It
-assigns to the channel to write it. See
+A body reads a `chan` parameter, or any channel by its handle, to get its latest value.
+It assigns to the channel to write it. See
 [writes](/reference/control/arc/execution-model#writes).
 
 ```arc channels="tank_pt, press_vlv_cmd" bodies="bang_bang"

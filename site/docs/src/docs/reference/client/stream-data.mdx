@@ -320,7 +320,7 @@ declared with `await using` closes when its block ends.
 <Field.List>
 
 <Field.Item name="channels" id="python-channels" type="list[str] | list[int]">
-  The names or keys of the channels to stream.
+  The paths or keys of the channels to stream.
 </Field.Item>
 
 <Field.Item
@@ -352,8 +352,8 @@ declared with `await using` closes when its block ends.
 </Field.Item>
 
 <Field.Item name="project" id="python-project" type="str | Project">
-  The project to find each channel name in: its key, its name, or the `Project`. A name
-  starts at the top of the project or of Global. Without it, a name that several
+  The project to find each channel path in: its key, its name, or the `Project`. A path
+  starts at the top of the project or of Global. Without it, a path that several
   projects hold fails with a `MultipleFoundError`. A channel key needs no project. See
   [channels in a project](/reference/channels#channels-in-a-project).
 </Field.Item>
@@ -371,8 +371,8 @@ declared with `await using` closes when its block ends.
   id="typescript-channels"
   type="Channel | string | number | (Channel | string | number)[]"
 >
-  The channels to stream, as channel objects, names, or keys. One list can mix them.
-  When the first entry is a name, each frame uses channel names. Otherwise, it uses
+  The channels to stream, as channel objects, paths, or keys. One list can mix them.
+  When the first entry is a path, each frame uses channel paths. Otherwise, it uses
   channel keys.
 </Field.Item>
 
@@ -412,8 +412,8 @@ declared with `await using` closes when its block ends.
 </Field.Item>
 
 <Field.Item name="project" id="typescript-project" type="string | Project">
-  The project to find each channel name in: its key, its name, or the `Project`. A name
-  starts at the top of the project or of Global. Without it, a name that several
+  The project to find each channel path in: its key, its name, or the `Project`. A path
+  starts at the top of the project or of Global. Without it, a path that several
   projects hold fails with a `MultipleFoundError`. A channel key needs no project. See
   [channels in a project](/reference/channels#channels-in-a-project).
 </Field.Item>

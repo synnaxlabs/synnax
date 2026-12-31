@@ -12,7 +12,7 @@ import { mdxOverrides } from "@/components/mdxOverrides";
 export const components = mdxOverrides;
 
 A series holds the samples of one [channel](/reference/channels) as a typed array. A
-frame holds the series of one or more channels, keyed by channel name or key. Reads and
+frame holds the series of one or more channels, keyed by channel path or key. Reads and
 streamers return series and frames, and writers accept them.
 
 <Divider.Divider x />
@@ -220,7 +220,7 @@ These calls return a frame:
 import pandas as pd
 import synnax as sy
 
-# Key the series by channel name, or by channel key.
+# Key the series by channel path, or by channel key.
 frame = sy.Frame({
     "tank_pressure": sy.Series([20.0, 20.5, 21.0]),
     "tank_temperature": sy.Series([290.0, 290.2, 290.4]),
@@ -246,7 +246,7 @@ frame = sy.Frame(pd.DataFrame({"tank_pressure": [20.0, 20.5, 21.0]}))
 ```typescript
 import { Frame, Series } from "@synnaxlabs/client";
 
-// Key the series by channel name, or by channel key.
+// Key the series by channel path, or by channel key.
 const frame = new Frame({
   tank_pressure: new Series([20.0, 20.5, 21.0]),
   tank_temperature: new Series([290.0, 290.2, 290.4]),
