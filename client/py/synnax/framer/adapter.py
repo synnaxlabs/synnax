@@ -765,7 +765,12 @@ class WriteFrameAdapter:
         if data_type not in (DataType.JSON, DataType.VIDEO) or isinstance(
             data, (Series, MultiSeries, bytes)
         ):
-            return Series(data)
+            try:
+                return Series(data)
+            except OverflowError:
+                # An integer that int64 cannot hold can fit the type of the channel.
+                if data_type is None or not data_type.has_np:
+                    raise
         return Series(data, data_type=data_type)
 
     def _is_json(self, key: channel.Key | str) -> bool:
