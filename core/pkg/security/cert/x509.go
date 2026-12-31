@@ -27,6 +27,14 @@ const caYears = 20
 // that is valid for more than 825 days.
 const nodeLifetime = 365 * 24 * time.Hour
 
+// RenewBefore is how long before its end the Core replaces a certificate that it signed
+// for itself. It is longer than the time in which the Core warns that a certificate
+// expires.
+const RenewBefore = 60 * 24 * time.Hour
+
+// nodeSubject marks a certificate that the Core signed for itself.
+var nodeSubject = pkix.Name{CommonName: "Synnax Node"}
+
 // newBasex509 returns the common fields of a certificate that is valid from the day
 // before now, for a client whose clock is behind.
 func newBasex509(now time.Time) (*x509.Certificate, error) {

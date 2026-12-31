@@ -49,7 +49,8 @@ func BuildCertFactoryConfig(
 
 // GenerateAuto generates a CA certificate and a certificate for the Core, replacing an
 // existing Core certificate that the CA did not sign, whose subject matches its issuer,
-// or that does not cover every configured listener.
+// or that does not cover every configured listener. It also renews one that an earlier
+// call made and that ends soon.
 func GenerateAuto(cfg cert.FactoryConfig) error {
 	factory, err := cert.NewFactory(cfg)
 	if err != nil {
