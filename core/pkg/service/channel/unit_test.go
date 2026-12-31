@@ -819,6 +819,24 @@ var _ = Describe("Unit", func() {
 			Expect(add(ctx, texts{key: "kPa"})).To(Succeed())
 			Expect(svc.UnitTexts(ctx, db, key)).To(Equal(texts{key: "bar"}))
 		})
+
+		It("Should return each move from the first unit", func(ctx SpecContext) {
+			none := create(ctx, nil)
+			first := create(ctx, units{0: "psi"})
+			// A person emptied the label of the first unit.
+			later := create(ctx, units{0: "", laterBar: "bar"})
+			moved := create(ctx, units{0: "psi"})
+			Expect(apply(ctx, moved, set("bar"))).To(Succeed())
+			// The numbers beside a channel stay in its last unit.
+			cleared := create(ctx, units{0: "psi"})
+			Expect(apply(ctx, cleared, set(""))).To(Succeed())
+			missing := channel.Key(1<<20 | 999_999)
+			Expect(svc.UnitMoves(
+				ctx, db, none, first, later, moved, cleared, missing,
+			)).To(Equal(map[channel.Key]channel.UnitMove{
+				moved: {Key: 0, Old: "psi", New: "bar"},
+			}))
+		})
 	})
 
 	Describe("UnitMove", func() {

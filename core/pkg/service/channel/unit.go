@@ -336,6 +336,33 @@ func (s *Service) AllUnitTexts(
 	))
 }
 
+// UnitMoves returns the move of each channel of keys from its first unit to the one of
+// UnitTexts, as snap holds them, without the channels where both are the same. It keeps
+// the numbers of a record that names no unit and can be older than the moves, such as
+// one from a file.
+func (s *Service) UnitMoves(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	keys ...Key,
+) (map[Key]UnitMove, error) {
+	var channels []Channel
+	if err := gorp.BindValues(s.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Channel](keys...)).
+		SkipMissingKeys(), &channels).
+		Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	moves := make(map[Key]UnitMove)
+	for _, c := range channels {
+		if first := channel.FirstUnit(c.Units); first != unitEntry(c) {
+			moves[c.Key()] = UnitMove{
+				Key: first, Old: c.Units[first], New: unitText(c),
+			}
+		}
+	}
+	return moves, nil
+}
+
 func (s *Service) unitTexts(
 	ctx context.Context,
 	snap gorp.Snapshot,

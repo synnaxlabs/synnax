@@ -177,7 +177,11 @@ var _ = Describe("Units of a program", func() {
 			none := in("")
 			volts := none
 			volts.Unit = later + 1
-			volts.Units = map[channel.UnitKey]string{0: "psi", later: "", volts.Unit: "V"}
+			volts.Units = map[channel.UnitKey]string{
+				0:          "psi",
+				later:      "",
+				volts.Unit: "V",
+			}
 			uses := []channel.UnitUse{{Channel: a, Unit: later}}
 			Expect(channel.SkippedSamples(none, volts, follows, uses)).To(BeNil())
 		})

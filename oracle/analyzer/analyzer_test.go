@@ -763,7 +763,7 @@ Node union on variant {
 			_, diag := Analyze(source, "test", loader)
 			Expect(diag.Ok()).To(BeFalse())
 			Expect(diag.String()).To(ContainSubstring(
-				"malformed @go imex; the marker takes no argument, body, or hand",
+				"malformed @go imex; the marker takes no argument, body, hand, or prepare",
 			))
 		})
 

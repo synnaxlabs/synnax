@@ -64,11 +64,11 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Enumeration *enumeration.Service
-	// Units returns the units of channels. An import of a file from before a unit on
-	// a symbol converted its number reads it, and so does Service.AdoptUnits.
+	// Units gives the units of channels. An export names the unit of each number with
+	// it, and an import and Service.AdoptUnits keep the numbers as they are.
 	//
 	// [OPTIONAL] - Defaults to no channel having a unit.
-	Units vis.UnitsFunc
+	Units vis.Units
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}

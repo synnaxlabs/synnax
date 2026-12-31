@@ -13,6 +13,8 @@ package vis
 
 import (
 	"context"
+	"maps"
+	"slices"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -32,13 +34,23 @@ type UnitText struct {
 	Channels []channel.Key
 }
 
-// UnitsFunc returns the text of the unit of each channel of keys, as snap holds them,
-// without the channels that have no unit.
-type UnitsFunc func(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	keys ...channel.Key,
-) (map[channel.Key]string, error)
+// Units gives the units of channels, as a channel.Service does.
+type Units interface {
+	// UnitTexts returns the text of the unit of each channel of keys, as snap holds
+	// them, without the channels that have no unit.
+	UnitTexts(
+		ctx context.Context,
+		snap gorp.Snapshot,
+		keys ...channel.Key,
+	) (map[channel.Key]string, error)
+	// UnitMoves returns the move of each channel of keys from its first unit to the one
+	// that UnitTexts returns, without the channels where both are the same.
+	UnitMoves(
+		ctx context.Context,
+		snap gorp.Snapshot,
+		keys ...channel.Key,
+	) (map[channel.Key]channel.UnitMove, error)
+}
 
 // AdoptUnits returns the sets that keep each number, limit, and command of a document
 // with texts as it is while the units of channels get labels. Each text that Follows
@@ -50,7 +62,7 @@ func AdoptUnits(
 	snap gorp.Snapshot,
 	texts []UnitText,
 	labels map[channel.Key]channel.UnitLabel,
-	units UnitsFunc,
+	units Units,
 ) ([]patch.Set, error) {
 	others, err := otherUnits(
 		ctx,
@@ -68,29 +80,28 @@ func AdoptUnits(
 }
 
 // KeepUnits returns the sets that keep each number, limit, and command of a document
-// with texts as it is while the channel with key moves to another unit. Each text that
-// names no unit for the channel becomes the unit that move leaves. units returns the
-// units of the other channels.
+// with texts as it is while channels move to other units. Each text that names no unit
+// for a channel of moves becomes the unit that its move leaves. units returns the units
+// of the other channels.
 func KeepUnits(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	texts []UnitText,
-	key channel.Key,
-	move channel.UnitMove,
-	units UnitsFunc,
+	moves map[channel.Key]channel.UnitMove,
+	units Units,
 ) ([]patch.Set, error) {
 	others, err := otherUnits(
 		ctx,
 		snap,
 		texts,
-		func(k channel.Key) bool { return k == key },
+		func(key channel.Key) bool { _, ok := moves[key]; return ok },
 		units,
 	)
 	if err != nil {
 		return nil, err
 	}
 	return setTexts(texts, func(t UnitText) (string, bool) {
-		return kept(t, key, move, others)
+		return kept(t, moves, others)
 	}), nil
 }
 
@@ -106,26 +117,86 @@ func setTexts(texts []UnitText, change func(UnitText) (string, bool)) []patch.Se
 	return sets
 }
 
-// AdoptAllUnits returns what AdoptUnits returns when every channel of texts that has a
-// unit gets it now. It is for a document from before its texts converted numbers.
-func AdoptAllUnits(
+// ExportUnits returns the sets that name the unit of each number, limit, and command of
+// a document with texts, for a file. Each empty text becomes the unit of its channel,
+// so
+// the file means the same after the channel moves to another unit.
+func ExportUnits(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	texts []UnitText,
-	units UnitsFunc,
+	units Units,
 ) ([]patch.Set, error) {
+	keys := channelsOf(texts)
+	if units == nil || len(keys) == 0 {
+		return nil, nil
+	}
+	has, err := units.UnitTexts(ctx, snap, keys...)
+	if err != nil {
+		return nil, err
+	}
+	return setTexts(texts, func(t UnitText) (string, bool) {
+		at := slices.IndexFunc(t.Channels, func(key channel.Key) bool {
+			return has[key] != ""
+		})
+		if t.Text != "" || at < 0 {
+			return "", false
+		}
+		return has[t.Channels[at]], true
+	}), nil
+}
+
+// ImportUnits returns the sets that keep each number, limit, and command of a document
+// from a file with texts as it was in the file. A text that names no unit for its
+// channel stands for the first unit of the channel, because every older file leaves the
+// unit out. converts is false for a file from before its texts converted numbers: a
+// text that would now convert or refuse them becomes that first unit too.
+func ImportUnits(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	texts []UnitText,
+	converts bool,
+	units Units,
+) ([]patch.Set, error) {
+	keys := channelsOf(texts)
+	if units == nil || len(keys) == 0 {
+		return nil, nil
+	}
+	has, err := units.UnitTexts(ctx, snap, keys...)
+	if err != nil {
+		return nil, err
+	}
+	moves, err := units.UnitMoves(ctx, snap, keys...)
+	if err != nil {
+		return nil, err
+	}
+	first := maps.Clone(has)
+	for key, move := range moves {
+		first[key] = move.Old
+	}
+	labels := FirstLabels(first)
+	return setTexts(texts, func(t UnitText) (string, bool) {
+		changed := false
+		if !converts {
+			var text string
+			if text, changed = adopted(t, labels, nil); changed {
+				t.Text = text
+			}
+		}
+		if text, ok := kept(t, moves, has); ok {
+			return text, true
+		}
+		return t.Text, changed
+	}), nil
+}
+
+// channelsOf returns the channels of texts.
+func channelsOf(texts []UnitText) []channel.Key {
 	var keys []channel.Key
 	for _, t := range texts {
 		keys = append(keys, t.Channels...)
 	}
-	if units == nil || len(keys) == 0 {
-		return nil, nil
-	}
-	has, err := units(ctx, snap, keys...)
-	if err != nil {
-		return nil, err
-	}
-	return AdoptUnits(ctx, snap, texts, FirstLabels(has), nil)
+	return keys
 }
 
 // FirstLabels returns the labels that give each channel of units its first unit.
@@ -156,7 +227,7 @@ func otherUnits(
 	snap gorp.Snapshot,
 	texts []UnitText,
 	changed func(channel.Key) bool,
-	units UnitsFunc,
+	units Units,
 ) (map[channel.Key]string, error) {
 	var keys []channel.Key
 	for _, t := range texts {
@@ -172,7 +243,7 @@ func otherUnits(
 	if units == nil || len(keys) == 0 {
 		return nil, nil
 	}
-	return units(ctx, snap, keys...)
+	return units.UnitTexts(ctx, snap, keys...)
 }
 
 // adopted returns the unit that t must have, and false when t keeps its text.
@@ -197,24 +268,24 @@ func adopted(
 	return "", false
 }
 
-// kept returns the unit that t must have to keep its numbers when the channel with key
-// moves to another unit, and false when t keeps its text.
+// kept returns the unit that t must have to keep its numbers through moves, and false
+// when t keeps its text. others holds the units of the channels that do not move.
 func kept(
 	t UnitText,
-	key channel.Key,
-	move channel.UnitMove,
+	moves map[channel.Key]channel.UnitMove,
 	others map[channel.Key]string,
 ) (string, bool) {
-	for _, k := range t.Channels {
-		has := others[k]
-		if k == key {
+	for _, key := range t.Channels {
+		move, moved := moves[key]
+		has := others[key]
+		if moved {
 			has = move.Old
 		}
 		// The numbers of the first channel that the text fits depend on it.
 		if fits, _ := show(has, t.Text); has != "" && fits {
 			// A number beside a text that its unit converts to shows in the unit of the
 			// text, whatever unit it comes in.
-			return has, k == key && !unit.Converts(has, t.Text)
+			return has, moved && !unit.Converts(has, t.Text)
 		}
 	}
 	return "", false

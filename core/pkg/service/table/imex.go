@@ -72,10 +72,8 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		if _, err = s.table.DropDangling(ctx, tx, &t); err != nil {
 			return resource.ID{}, err
 		}
-		if env.Version < v7.Version {
-			if err = s.adoptAllUnits(ctx, tx, &t); err != nil {
-				return resource.ID{}, err
-			}
+		if err = s.prepareImport(ctx, tx, &t, env.Version >= v7.Version); err != nil {
+			return resource.ID{}, err
 		}
 		t.Group, t.Project = opts.Group, &proj
 		w := s.NewWriter(tx).WithRenameIfTaken(opts.RenameIfTaken)

@@ -856,7 +856,7 @@ Schematic struct {
         handles, and dynamic state visualization.
     """
     @go entry
-    @go imex
+    @go imex       prepare
     @go marshal
     @go migrate
     @resource type "schematic"

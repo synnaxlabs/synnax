@@ -1126,4 +1126,6 @@ Schematic struct extends v13.Schematic {
             draws plain ends.
         """
     }
+
+    @go imex prepare
 }

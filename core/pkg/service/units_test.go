@@ -14,6 +14,7 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"time"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -27,8 +28,11 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/table"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
@@ -97,15 +101,14 @@ var _ = Describe("Units on screens", func() {
 		GinkgoHelper()
 		Expect(node.DB.WithTx(ctx, f)).To(Succeed())
 	}
-	// pickBar gives each number on the schematic and the table the unit bar, as a pick
-	// by a person does.
-	pickBar := func(ctx context.Context) {
+	// pick gives each number on the schematic and the table a unit, as a person does.
+	pick := func(ctx context.Context, unit string) {
 		GinkgoHelper()
 		inTx(ctx, func(tx gorp.Tx) error {
 			set := func(path ...string) schematic.Action {
 				return schematic.NewSetAction(schematic.SetPayload{
 					Path:  append([]string{"nodes"}, append(path, "units")...),
-					Value: "bar",
+					Value: unit,
 				})
 			}
 			if _, err := l.Schematic.NewWriter(tx).Apply(ctx, sch.Key,
@@ -118,7 +121,7 @@ var _ = Describe("Units on screens", func() {
 			cell := func(key string) table.Action {
 				return table.NewSetAction(table.SetPayload{
 					Path:  []string{"rows", "r", "cells", key, "config", "units"},
-					Value: "bar",
+					Value: unit,
 				})
 			}
 			_, err := l.Table.NewWriter(tx).
@@ -190,8 +193,11 @@ var _ = Describe("Units on screens", func() {
 			Where(table.MatchKeys(tbl.Key)).
 			Entry(&t).
 			Exec(ctx, node.DB)).To(Succeed())
-		Expect(s.Nodes).To(Equal(nodes(unit)))
-		Expect(t.Rows).To(Equal(cells(unit)))
+		// JSON holds an absent list, as nodes gives it, and an empty one the same way.
+		Expect(MustSucceed(json.Marshal(s.Nodes))).
+			To(MatchJSON(MustSucceed(json.Marshal(nodes(unit)))))
+		Expect(MustSucceed(json.Marshal(t.Rows))).
+			To(MatchJSON(MustSucceed(json.Marshal(cells(unit)))))
 	}
 	// expectAxis expects the plot to change only in the unit of its axis.
 	expectAxis := func(ctx context.Context, unit string) {
@@ -242,6 +248,59 @@ var _ = Describe("Units on screens", func() {
 		Entry("from a label", label("psi"), "psi"),
 		Entry("of another quantity than the screens name", label("V"), "V"),
 		Entry("that Synnax does not know", label("widgets"), "widgets"),
+	)
+
+	DescribeTable("Should keep the numbers of files with no typed unit",
+		func(ctx SpecContext, before, after []channel.Action, unit string) {
+			if len(before) > 0 {
+				Expect(dispatch(ctx, before...)).To(Succeed())
+			}
+			pick(ctx, "")
+			setAxisUnits(ctx, "")
+			ids := []resource.ID{
+				schematic.ResourceID(sch.Key),
+				table.ResourceID(tbl.Key),
+				lineplot.ResourceID(plot.Key),
+			}
+			files := make([]imex.Envelope, len(ids))
+			for i, id := range ids {
+				files[i] = WireRoundTrip(MustSucceed(l.ImEx.Export(ctx, node.DB, id)))
+			}
+			if len(after) > 0 {
+				Expect(dispatch(ctx, after...)).To(Succeed())
+			}
+			inTx(ctx, func(tx gorp.Tx) error {
+				for i, file := range files {
+					var err error
+					if ids[i], err = l.ImEx.Import(ctx, tx, file, imex.ImportOptions{
+						Parent:        project.ResourceID(*sch.Project),
+						RenameIfTaken: true,
+					}); err != nil {
+						return err
+					}
+				}
+				return nil
+			})
+			sch.Key = MustSucceed(uuid.Parse(ids[0].Key))
+			tbl.Key = MustSucceed(uuid.Parse(ids[1].Key))
+			expectScreens(ctx, unit)
+			var p lineplot.LinePlot
+			Expect(l.LinePlot.NewRetrieve().
+				Where(lineplot.MatchKeys(MustSucceed(uuid.Parse(ids[2].Key)))).
+				Entry(&p).
+				Exec(ctx, node.DB)).To(Succeed())
+			Expect(p.Axes.Y1.Units).To(Equal(unit))
+			Expect(p.Rules).To(Equal(plot.Rules))
+		},
+		Entry("from before the channel moved",
+			[]channel.Action{setPSI}, []channel.Action{set("bar")}, "psi"),
+		Entry("from before the channel had a unit",
+			nil, []channel.Action{setPSI, set("bar")}, "psi"),
+		Entry("from between two moves",
+			[]channel.Action{setPSI, set("bar")}, []channel.Action{set("kPa")}, "bar"),
+		Entry("from after the channel moved",
+			[]channel.Action{setPSI, set("bar")}, nil, "bar"),
+		Entry("of a channel with no unit", nil, nil, ""),
 	)
 
 	It("Should keep each number when a writer names the first unit", func(
@@ -392,7 +451,7 @@ var _ = Describe("Units on screens", func() {
 		ctx SpecContext,
 	) {
 		Expect(dispatch(ctx, label("psi"))).To(Succeed())
-		pickBar(ctx)
+		pick(ctx, "bar")
 		setAxisUnits(ctx, "bar")
 		Expect(dispatch(ctx, label("kPa"))).To(Succeed())
 		expectScreens(ctx, "bar")
@@ -438,7 +497,7 @@ var _ = Describe("Units on screens", func() {
 				Expect(dispatch(ctx, label(before))).To(Succeed())
 			}
 			if expected == "bar" {
-				pickBar(ctx)
+				pick(ctx, "bar")
 			}
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return l.Channel.NewWriter(tx).Delete(ctx, key, false)
@@ -556,12 +615,12 @@ var _ = Describe("Units on screens", func() {
 		}
 		Expect(dispatch(ctx, setPSI)).To(Succeed())
 		// The unit came while a unit on a screen was only text.
-		pickBar(ctx)
+		pick(ctx, "bar")
 		forgetApplied(ctx, node.DB, "v63_adopt_channel_units")
 		reopen()
 		expectScreens(ctx, "psi")
 		By("Picking another unit, which converts from now on")
-		pickBar(ctx)
+		pick(ctx, "bar")
 		reopen()
 		expectScreens(ctx, "bar")
 	})

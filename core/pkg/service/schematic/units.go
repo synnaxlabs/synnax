@@ -40,7 +40,8 @@ func (s *Service) AdoptUnits(
 	})
 }
 
-// KeepUnits gives each symbol and line that shows the channel with key the unit that move
+// KeepUnits gives each symbol and line that shows the channel with key the unit that
+// move
 // leaves where it names none, so no number, limit, or command changes, as vis.KeepUnits
 // says. Like AdoptUnits, it checks nothing else.
 func (s *Service) KeepUnits(
@@ -56,11 +57,13 @@ func (s *Service) KeepUnits(
 	return s.editUnits(ctx, tx, []channel.Key{key}, keep, func(
 		texts []vis.UnitText,
 	) ([]patch.Set, error) {
-		return vis.KeepUnits(ctx, tx, texts, key, move, s.cfg.Units)
+		moves := map[channel.Key]channel.UnitMove{key: move}
+		return vis.KeepUnits(ctx, tx, texts, moves, s.cfg.Units)
 	})
 }
 
-// editUnits applies the sets that edit returns for the units of each schematic that uses a
+// editUnits applies the sets that edit returns for the units of each schematic that
+// uses a
 // channel of keys, except for one that keep accepts.
 func (s *Service) editUnits(
 	ctx context.Context,
@@ -110,18 +113,38 @@ func (s *Service) editUnits(
 	return nil
 }
 
-// adoptAllUnits gives sch, from a file whose typed units are only text, the units of
-// its channels, as vis.AdoptAllUnits does.
-func (s *Service) adoptAllUnits(
+// prepareExport names the unit of each number of sch, as vis.ExportUnits does.
+func (s *Service) prepareExport(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	sch *Schematic,
 ) error {
-	sets, err := vis.AdoptAllUnits(ctx, snap, unitTexts(*sch), s.cfg.Units)
+	sets, err := vis.ExportUnits(ctx, snap, unitTexts(*sch), s.cfg.Units)
 	if err != nil {
 		return err
 	}
+	return setUnits(sch, sets)
+}
+
+// prepareImport gives each number of sch, from a file, its unit, as vis.ImportUnits
+// does. converts is false for a file whose typed units are only text.
+func (s *Service) prepareImport(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	sch *Schematic,
+	converts bool,
+) error {
+	sets, err := vis.ImportUnits(ctx, snap, unitTexts(*sch), converts, s.cfg.Units)
+	if err != nil {
+		return err
+	}
+	return setUnits(sch, sets)
+}
+
+// setUnits applies sets, which hold units, to sch.
+func setUnits(sch *Schematic, sets []patch.Set) error {
 	for _, set := range sets {
+		var err error
 		if *sch, err = apply(*sch, set); err != nil {
 			return err
 		}

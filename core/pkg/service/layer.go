@@ -1522,7 +1522,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Signals:         l.Signals,
 		ImEx:            l.ImEx,
 		Enumeration:     l.Enumeration,
-		Units:           l.Channel.UnitTexts,
+		Units:           l.Channel,
 	}); !ok(err, l.Schematic) {
 		return nil, err
 	}
@@ -1604,7 +1604,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		DB:              cfg.Distribution.DB,
 		Signals:         l.Signals,
 		ImEx:            l.ImEx,
-		Units:           l.Channel.UnitTexts,
+		Units:           l.Channel,
 	}); !ok(err, l.Table) {
 		return nil, err
 	}

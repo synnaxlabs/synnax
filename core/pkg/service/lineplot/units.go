@@ -130,7 +130,8 @@ func (s *Service) adoptedUnits(
 	return acts, nil
 }
 
-// keptUnits returns the edits that give each axis of p with a number, and no unit of its
+// keptUnits returns the edits that give each axis of p with a number, and no unit of
+// its
 // own, the unit that the channel with key leaves with move.
 func (s *Service) keptUnits(
 	ctx context.Context,
@@ -156,6 +157,63 @@ func (s *Service) keptUnits(
 		}
 	}
 	return acts, nil
+}
+
+// prepareExport names the unit of each axis of p with a number, so the file means the
+// same after its channel moves to another unit.
+func (s *Service) prepareExport(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	p *LinePlot,
+) error {
+	var acts []Action
+	for _, a := range axisUnits(*p) {
+		if a.units != "" || !hasNumber(*p, a) {
+			continue
+		}
+		units, err := s.cfg.Channel.UnitTexts(ctx, snap, a.channels...)
+		if err != nil {
+			return err
+		}
+		at := slices.IndexFunc(a.channels, func(key channel.Key) bool {
+			return units[key] != ""
+		})
+		if at >= 0 {
+			acts = append(acts, NewSetAxisUnitsAction(
+				SetAxisUnitsPayload{Key: a.key, Units: units[a.channels[at]]},
+			))
+		}
+	}
+	var err error
+	*p, err = Reduce(*p, acts...)
+	return err
+}
+
+// prepareImport gives each axis of p, from a file, with a number and no unit the first
+// unit of its channel, because every older file leaves the unit out.
+func (s *Service) prepareImport(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	p *LinePlot,
+) error {
+	var keys []channel.Key
+	for _, a := range axisUnits(*p) {
+		keys = append(keys, a.channels...)
+	}
+	moves, err := s.cfg.Channel.UnitMoves(ctx, snap, keys...)
+	if err != nil {
+		return err
+	}
+	var acts []Action
+	for key, move := range moves {
+		kept, err := s.keptUnits(ctx, snap, *p, key, move)
+		if err != nil {
+			return err
+		}
+		acts = append(acts, kept...)
+	}
+	*p, err = Reduce(*p, acts...)
+	return err
 }
 
 // axisUnit is the unit of an axis, and what gives it one.
