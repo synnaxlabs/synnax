@@ -75,34 +75,47 @@ func (w *worker) readBack(
 	for {
 		refused, reduced, err := w.tryReadBack(ctx, there, to, tr)
 		if err == nil {
-			text := "The samples of this copy are back."
-			if reduced > 0 {
-				text += fmt.Sprintf(
-					" This leaves out %s whose copy holds, or once held, averages, "+
-						"minimums, or maximums.", count(reduced, "channel"),
-				)
-			}
-			if n := len(refused.Channels); n > 0 {
-				text = fmt.Sprintf(
-					"Samples of %s are not back, since this Core refused them: %s. "+
-						"Read them back again once no writer holds their time.",
-					count(n, "channel"), w.nameErr(ctx, refused.Err),
-				)
-			}
-			to.progress.endBack(ctx, text)
+			to.progress.endBack(ctx, w.backResult(ctx, refused, reduced))
 			return
 		}
-		text := "The samples to read back wait for the link."
+		back := backState{text: "The samples to read back wait for the link."}
 		if !link.IsDisconnected(err) {
-			text = fmt.Sprintf(
+			back = backState{misses: true, text: fmt.Sprintf(
 				"Failed to read samples back: %s. It tries again.", w.nameErr(ctx, err),
-			)
+			)}
 		}
-		to.progress.sayBack(ctx, text)
+		to.progress.sayBack(ctx, back)
 		if !brk.Wait(ctx) {
 			return
 		}
 	}
+}
+
+// backResult says how a read-back went that is over. reduced is how many copies it left
+// out, since they hold other values than samples.
+func (w *worker) backResult(
+	ctx context.Context,
+	refused readback.Refused,
+	reduced int,
+) backState {
+	n := len(refused.Channels)
+	back := backState{
+		text: "The samples of this copy are back.", misses: n > 0 || reduced > 0,
+	}
+	if n > 0 {
+		back.text = fmt.Sprintf(
+			"Samples of %s are not back, since this Core refused them: %s. Read them "+
+				"back again once no writer holds their time.",
+			count(n, "channel"), w.nameErr(ctx, refused.Err),
+		)
+	}
+	if reduced > 0 {
+		back.text += fmt.Sprintf(
+			" The read-back leaves out %s whose copy holds, or once held, averages, "+
+				"minimums, or maximums.", count(reduced, "channel"),
+		)
+	}
+	return back
 }
 
 // nameErr returns the text of err, which names each channel in it.
@@ -172,18 +185,19 @@ func (w *worker) tryReadBack(
 		) error {
 			return w.takeUnits(ctx, held, keys)
 		},
-		Deletes:   to.progress.backDeletes(),
+		Deletes:   to.progress.backDeletes(to.destination),
 		Name:      engineName,
 		TimeRange: tr,
 		OnState: func(s readback.State) {
-			text := fmt.Sprintf(
+			back := backState{text: fmt.Sprintf(
 				"Samples come back from the other Core, newest first: %d%% done.",
 				int(s.Done*100),
-			)
+			)}
 			if s.NoRoom {
-				text = "The samples to read back wait for free disk space on this Core."
+				back = backState{misses: true, text: "The samples to read back wait " +
+					"for free disk space on this Core."}
 			}
-			to.progress.sayBack(ctx, text)
+			to.progress.sayBack(ctx, back)
 		},
 	})
 	return refused, reduced, err

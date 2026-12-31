@@ -57,6 +57,10 @@ class _ReadBackRequest(BaseModel):
     time_range: TimeRange | None
 
 
+class _StopReadBackRequest(BaseModel):
+    link: link.Key
+
+
 class Client:
     """Client for telling a Core what to copy to the Cores that its links lead to.
 
@@ -107,8 +111,8 @@ class Client:
             that the rule leaves out when ``rule`` is omitted.
         :param samples: In what detail the samples are copied when ``rule`` is omitted.
             None copies every sample.
-        :raises ValidationError: If the rule does not set its target or is not valid.
-        :raises NotFoundError: If the link or the target does not exist.
+        :raises ValidationError: If the rule does not set its target or is not valid, or
+            if its link or its target does not exist. A save fails with the same error.
         :raises AccessDeniedError: If the caller may not read the link, or the samples
             that the rule copies.
         """
@@ -188,7 +192,8 @@ class Client:
         :param link: The key of the link.
         :raises LinkDown: If the link is down and only the other Core can tell which
             Core it is.
-        :raises ValidationError: If another link copies to the same Core.
+        :raises ValidationError: If the link leads back to this Core, or if another link
+            copies to the same Core.
         :raises AccessDeniedError: If the caller may not update what holds for the
             link.
         """
@@ -202,8 +207,9 @@ class Client:
         is.
 
         :param link: The key of the link to the Core that holds the copies.
-        :param time_range: The time of the samples. None ends a read-back.
-        :raises ValidationError: If the time range is empty.
+        :param time_range: The time of the samples. None is all time.
+        :raises ValidationError: If the time range is empty, if the link leads back to
+            this Core, or if another link copies to the same Core.
         :raises LinkDown: If the link is down and only the other Core can tell which
             Core it is.
         :raises AccessDeniedError: If the caller may not update what holds for the
@@ -213,4 +219,16 @@ class Client:
             "/link/replication/read_back",
             _ReadBackRequest(link=link, time_range=time_range),
             Empty,
+        )
+
+    def stop_read_back(self, link: link.Key) -> None:
+        """Ends what ``read_back`` started. The samples that came back stay. It does
+        nothing when no samples come back.
+
+        :param link: The key of the link.
+        :raises AccessDeniedError: If the caller may not update what holds for the
+            link.
+        """
+        self._client.send(
+            "/link/replication/stop_read_back", _StopReadBackRequest(link=link), Empty
         )

@@ -13,13 +13,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 
 import { channel } from "@/channel";
 import { group } from "@/group";
-import {
-  AccessDeniedError,
-  LinkDownError,
-  NotFoundError,
-  PathError,
-  ValidationError,
-} from "@/index";
+import { AccessDeniedError, LinkDownError, NotFoundError, PathError } from "@/index";
 import type { link } from "@/link";
 import { replication } from "@/replication";
 import type { resource } from "@/resource";
@@ -174,10 +168,22 @@ describe("replication", () => {
       await expect(outcomeOf()).resolves.toEqual({ type: "copied", rule: key });
     });
 
-    it("should refuse the preview of a rule for no link", async () => {
-      await expect(
-        client.replication.preview({ link: uuid.create(), target: null }),
-      ).rejects.toThrow(NotFoundError);
+    it.each([
+      ["link", async () => ({ link: uuid.create(), target: null })],
+      [
+        "target",
+        async () => ({
+          link: await createLink(),
+          target: group.resourceID(uuid.create()),
+        }),
+      ],
+    ])("should refuse a %s that does not exist, as a save does", async (path, make) => {
+      const rule = await make();
+      const refusal = { path: [path] };
+      await expect(client.replication.preview(rule)).rejects.toMatchObject(refusal);
+      await expect(client.replication.rules.create(rule)).rejects.toMatchObject(
+        refusal,
+      );
     });
   });
 
@@ -208,7 +214,7 @@ describe("replication", () => {
           link,
           projects: [{ there: uuid.create() }, { there: uuid.create() }],
         }),
-      ).rejects.toThrow(ValidationError);
+      ).rejects.toThrow(PathError);
     });
   });
 
@@ -222,11 +228,12 @@ describe("replication", () => {
           new TimeRange(TimeStamp.seconds(1), TimeStamp.seconds(2)),
         ),
       ).rejects.toThrow(LinkDownError);
+      await expect(client.replication.readBack(link)).rejects.toThrow(LinkDownError);
     });
 
-    it("should end no read-back without an error", async () => {
+    it("should stop no read-back without an error", async () => {
       await expect(
-        client.replication.readBack(await createLink()),
+        client.replication.stopReadBack(await createLink()),
       ).resolves.toBeUndefined();
     });
   });

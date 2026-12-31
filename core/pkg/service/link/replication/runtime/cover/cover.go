@@ -20,10 +20,22 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
+// Policies is what the policies of a link say of deletes, as one snapshot holds it.
+type Policies struct {
+	// Seq is the number of the commit of the snapshot.
+	Seq uint64
+	// Covered holds the channels that a policy covers.
+	Covered set.Set[channel.Key]
+	// KeepsDeleted is true when the other Core keeps what a person deletes here.
+	KeepsDeleted bool
+}
+
 // Coverage puts the samples that leave this Core in the deletes of an engine. A delete
-// goes to the other Core only for a channel that a policy covers when it happens. A
-// writer and a commit wait for a Coverage, so none of its methods does I/O. It is safe
-// for concurrent use.
+// goes to the other Core only when the policies allow that at the moment it happens:
+// one
+// covers the channel, and the other Core does not keep what is deleted here. A writer
+// and a commit wait for a Coverage, so none of its methods does I/O. It is safe for
+// concurrent use.
 type Coverage struct {
 	deletes *engine.Deletes
 	mu      sync.Mutex
@@ -31,10 +43,9 @@ type Coverage struct {
 	tracked set.Set[channel.Key]
 	// copying holds the channels that an engine copies now.
 	copying set.Set[channel.Key]
-	// covered holds the channels that a policy covers, as of the commit read.
-	covered set.Set[channel.Key]
-	isRead  bool
-	read    uint64
+	// policies holds what the last Set read, and is valid only while isRead is true.
+	policies Policies
+	isRead   bool
 	// doubted is the last commit that changed a policy.
 	doubted uint64
 	// ends holds the lowest end that each channel, which no engine copies and no
@@ -48,7 +59,6 @@ func New(deletes *engine.Deletes) *Coverage {
 		deletes: deletes,
 		tracked: make(set.Set[channel.Key]),
 		copying: make(set.Set[channel.Key]),
-		covered: make(set.Set[channel.Key]),
 		ends:    make(map[channel.Key]telem.TimeStamp),
 	}
 }
@@ -73,15 +83,22 @@ func (c *Coverage) Doubt(seq uint64) {
 	c.doubted = max(c.doubted, seq)
 }
 
-// Set makes covered the channels that a policy covers, as read from a snapshot of the
-// commit with number seq. It ignores a snapshot older than that of an earlier Set.
-func (c *Coverage) Set(seq uint64, covered set.Set[channel.Key]) {
+// Set makes p the policies. It ignores a snapshot older than that of an earlier Set.
+func (c *Coverage) Set(p Policies) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.isRead && seq < c.read {
+	if c.isRead && p.Seq < c.policies.Seq {
 		return
 	}
-	c.covered, c.read, c.isRead = covered, seq, true
+	c.policies, c.isRead = p, true
+}
+
+// Forget drops the policies. Until the next Set, which can be of another link, no
+// channel is covered.
+func (c *Coverage) Forget() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.policies, c.isRead = Policies{}, false
 }
 
 // StartCopy notes that an engine copies the channels of copying from now on, so that
@@ -117,9 +134,10 @@ func (c *Coverage) Lose(
 	if !c.tracked.Contains(key) {
 		return false
 	}
-	covers := c.covered.Contains(key)
+	covers := c.policies.Covered.Contains(key)
+	isCurrent := c.isRead && c.doubted <= c.policies.Seq
 	switch {
-	case covers && crosses && c.isRead && c.doubted <= c.read:
+	case covers && crosses && isCurrent && !c.policies.KeepsDeleted:
 		return c.deletes.Add(key, tr, end)
 	case covers || c.copying.Contains(key):
 		return c.deletes.AddKept(key, tr, end)

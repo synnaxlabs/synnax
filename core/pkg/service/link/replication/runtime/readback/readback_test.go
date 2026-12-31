@@ -193,7 +193,7 @@ var _ = Describe("Run", func() {
 				}
 				return nil
 			},
-			Deletes:   deletes,
+			Deletes:   []*engine.Deletes{deletes},
 			Name:      "Samples from Lab",
 			TimeRange: telem.TimeStamp(0).Range(100 * telem.SecondTS),
 			OnState:   func(readback.State) {},

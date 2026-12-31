@@ -34,6 +34,21 @@ func StatusKey(key link.Key) status.Key { return "replication:" + key.String() }
 // problem is what keeps something from being copied. Its texts are for a person.
 type problem struct{ message, description string }
 
+// backState says how a read-back goes. The zero value is no read-back.
+type backState struct {
+	text string
+	// misses is true when samples are not back, for a reason that a person must know.
+	misses bool
+}
+
+// status returns the variant and the texts of a status that says only b.
+func (b backState) status() (status.Variant, problem) {
+	if b.misses {
+		return status.VariantWarning, problem{"Some samples are not back", b.text}
+	}
+	return status.VariantSuccess, problem{"Read samples back", b.text}
+}
+
 // shown is what a status says, without its time and the name of its link.
 type shown struct {
 	variant status.Variant
@@ -103,10 +118,9 @@ func (r *reporter) end() {
 	// The ctx of the worker has ended.
 	ctx := context.Background()
 	if p, ok := r.progress.of(r.link); ok {
-		if back := p.backText(); back != "" {
-			r.set(ctx, status.VariantSuccess, problem{
-				message: "Read samples back", description: back,
-			}, p.details())
+		if back := p.backState(); back.text != "" {
+			variant, text := back.status()
+			r.set(ctx, variant, text, p.details())
 			return
 		}
 	}
@@ -137,7 +151,7 @@ func (r *reporter) stop(ctx context.Context, variant status.Variant, p problem) 
 	var details Details
 	if known, ok := r.progress.of(r.link); ok {
 		details = known.details()
-		p.description = joinTexts(p.description, known.backText())
+		p.description = joinTexts(p.description, known.backState().text)
 	}
 	r.set(ctx, variant, p, details)
 }
@@ -166,10 +180,15 @@ func (r *reporter) show(
 ) {
 	details := to.progress.details()
 	details.Ranges = uint32(rs.Waiting)
-	back := to.progress.backText()
+	back := to.progress.backState()
 	if p, ok := worst(to, s, rs); ok {
-		p.description = joinTexts(p.description, back)
+		p.description = joinTexts(p.description, back.text)
 		r.set(ctx, status.VariantWarning, p, details)
+		return
+	}
+	if back.misses {
+		variant, p := back.status()
+		r.set(ctx, variant, p, details)
 		return
 	}
 	p := problem{message: "Every sample is copied"}
@@ -187,7 +206,7 @@ func (r *reporter) show(
 		p.message = "Copying older samples"
 		p.description = count(int(details.Owing), "channel") + " still miss some."
 	}
-	p.description = joinTexts(p.description, back)
+	p.description = joinTexts(p.description, back.text)
 	r.set(ctx, status.VariantSuccess, p, details)
 }
 

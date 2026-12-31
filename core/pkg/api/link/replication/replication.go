@@ -448,13 +448,26 @@ type SetDestinationRequest struct {
 	Destination replication.Destination `json:"destination"`
 }
 
-// SetDestination stores the destination of req. It returns a validation error when its
-// link does not exist, or when two of its entries hold the same project.
+// SetDestination stores the destination of req. An earlier start copies more samples,
+// so
+// the subject needs the same access to those of the rules of the link as for Create. It
+// returns a validation error when its link does not exist, or when two of its entries
+// hold the same project.
 func (s *Service) SetDestination(
 	ctx context.Context,
 	tx gorp.Tx,
 	req SetDestinationRequest,
 ) (struct{}, error) {
+	var rules []replication.Rule
+	if err := s.cfg.Replication.NewRetrieve().
+		Where(replication.MatchLinks(req.Destination.Link)).
+		Entries(&rules).
+		Exec(ctx, tx); err != nil {
+		return struct{}{}, err
+	}
+	if err := s.enforceRead(ctx, tx, rules...); err != nil {
+		return struct{}{}, err
+	}
 	return struct{}{}, s.cfg.Replication.NewWriter(tx).
 		SetDestination(ctx, req.Destination)
 }
@@ -496,7 +509,7 @@ func (s *Service) CopyAgain(
 type ReadBackRequest struct {
 	// Link is the link to the Core that holds the copies.
 	Link link.Key `json:"link"`
-	// TimeRange holds the samples to bring back. Absent to end a read-back.
+	// TimeRange holds the samples to bring back. Absent for all time.
 	TimeRange *telem.TimeRange `json:"time_range,omitzero"`
 }
 
@@ -512,4 +525,23 @@ func (s *Service) ReadBack(
 		return struct{}{}, err
 	}
 	return struct{}{}, s.cfg.Runtime.ReadBack(ctx, req.Link, req.TimeRange)
+}
+
+// StopReadBackRequest is a request to end a read-back.
+type StopReadBackRequest struct {
+	// Link is the link to the Core that holds the copies.
+	Link link.Key `json:"link"`
+}
+
+// StopReadBack ends the read-back over the link, if any. The samples that came back
+// stay. The subject needs update on the destination of the link.
+func (s *Service) StopReadBack(
+	ctx context.Context,
+	req StopReadBackRequest,
+) (struct{}, error) {
+	if err := s.enforceDestination(ctx, req.Link); err != nil {
+		return struct{}{}, err
+	}
+	s.cfg.Runtime.StopReadBack(ctx, req.Link)
+	return struct{}{}, nil
 }

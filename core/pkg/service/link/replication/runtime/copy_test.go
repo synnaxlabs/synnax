@@ -19,6 +19,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/gleak"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -162,6 +163,20 @@ func (s *sender) apply(ctx context.Context, p policies) {
 		rules := slices.Clone(p.rules)
 		return w.CreateMany(ctx, &rules)
 	})).To(Succeed())
+}
+
+// awaitPolicies waits until the runtime of s has read the policies of now. The look
+// that drops the status of a link comes after a whole look, which saw them.
+func (s *sender) awaitPolicies(ctx context.Context) {
+	GinkgoHelper()
+	spare := s.LinkDown(ctx, "Core Z")
+	s.apply(ctx, wholeCore(spare))
+	Eventually(func() error {
+		_, err := s.statusOf(ctx, spare)
+		return err
+	}).WithTimeout(10 * time.Second).Should(Succeed())
+	s.apply(ctx, policies{Link: spare})
+	s.loseStatus(ctx, spare)
 }
 
 // reopen closes the runtime of s and opens a new one, as a restart of the Core does.
@@ -1212,6 +1227,14 @@ var _ = Describe("Copy", func() {
 			))
 		})
 
+		It("Should refuse a link that leads back to this Core", func(ctx SpecContext) {
+			myself := here.linkTo(ctx, here.Core, "Myself")
+			Expect(here.runtime.CopyAgain(ctx, myself)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("The link leads back to this Core")),
+			))
+		})
+
 		It("Should not come back with a save that starts while it forgets", func(
 			ctx SpecContext,
 		) {
@@ -1223,7 +1246,7 @@ var _ = Describe("Copy", func() {
 			here.apply(ctx, policies{Link: line})
 			here.loseStatus(ctx, line)
 			Expect(here.memories(ctx)).ToNot(BeZero())
-			saved := make(chan error, 1)
+			saved := make(chan struct{})
 			var once sync.Once
 			// CopyAgain waits for this listener after it deleted the records.
 			DeferCleanup(here.DB.Observe().OnChange(
@@ -1232,7 +1255,10 @@ var _ = Describe("Copy", func() {
 						return
 					}
 					once.Do(func() {
-						go func() { saved <- here.runtime.ReadBack(ctx, line, nil) }()
+						go func() {
+							here.runtime.StopReadBack(ctx, line)
+							close(saved)
+						}()
 						// The commit of the save waits too, but its record is stored.
 						for range 100 {
 							if here.memories(ctx) != 0 {
@@ -1244,7 +1270,7 @@ var _ = Describe("Copy", func() {
 				},
 			))
 			Expect(here.runtime.CopyAgain(ctx, line)).To(Succeed())
-			Eventually(saved).WithTimeout(10 * time.Second).Should(Receive(BeNil()))
+			Eventually(saved).WithTimeout(10 * time.Second).Should(BeClosed())
 			Expect(here.memories(ctx)).To(BeZero())
 		})
 
@@ -1290,7 +1316,7 @@ var _ = Describe("Copy", func() {
 			Expect(here.runtime.Preview(ctx, replication.Rule{
 				Link:    uuid.New(),
 				Samples: replication.Samples{Variant: replication.AllSamples{}},
-			})).Error().To(MatchError(query.ErrNotFound))
+			})).Error().To(MatchError(validate.ErrValidation))
 		})
 	})
 
@@ -1301,19 +1327,22 @@ var _ = Describe("Copy", func() {
 		here.store(ctx, keys, 1)
 		here.apply(ctx, everything())
 		here.arrive(ctx, other, keys, 1)
-		saved, deleted := make(chan error, 1), make(chan error, 1)
+		saved, deleted := make(chan struct{}), make(chan error, 1)
 		go func() {
 			defer GinkgoRecover()
 			deleted <- here.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				go func() { saved <- here.runtime.ReadBack(ctx, line, nil) }()
+				go func() {
+					here.runtime.StopReadBack(ctx, line)
+					close(saved)
+				}()
 				// The save now waits for this transaction.
 				Consistently(saved).WithTimeout(500 * time.Millisecond).
-					ShouldNot(Receive())
+					ShouldNot(BeClosed())
 				return here.Link.NewWriter(tx).Delete(ctx, line)
 			})
 		}()
 		Eventually(deleted).WithTimeout(10 * time.Second).Should(Receive(BeNil()))
-		Eventually(saved).WithTimeout(10 * time.Second).Should(Receive(BeNil()))
+		Eventually(saved).WithTimeout(10 * time.Second).Should(BeClosed())
 		Eventually(here.memories).WithArguments(ctx).
 			WithTimeout(10 * time.Second).
 			Should(BeZero())
@@ -1540,6 +1569,24 @@ var _ = Describe("Copy", func() {
 			Should(HaveField("Variant", status.VariantSuccess))
 	})
 
+	It("Should copy over a second link once the first leads to another Core", func(
+		ctx SpecContext,
+	) {
+		keys := here.channels(ctx, nil, "p_01")
+		here.store(ctx, keys, 1)
+		first := here.LinkTo(ctx, other, "Lab")
+		here.apply(ctx, wholeCore(first))
+		here.arrive(ctx, other, keys, 1)
+		here.settle(ctx, keys, 1)
+		third := testutil.Serve(ctx, "Core C")
+		here.PointTo(ctx, first, third)
+		here.arrive(ctx, third, keys, 1)
+		here.apply(ctx, wholeCore(here.linkTo(ctx, other, "Lab again")))
+		here.store(ctx, keys, 2)
+		here.arrive(ctx, other, keys, 1, 2)
+		here.arrive(ctx, third, keys, 1, 2)
+	})
+
 	DescribeTable("Should copy nothing over a link whose progress it cannot read",
 		func(
 			ctx SpecContext,
@@ -1676,6 +1723,24 @@ var _ = Describe("Copy", func() {
 				"Details.Newest", BeNumerically(">=", 5*telem.SecondTS),
 			))
 	})
+
+	It(
+		"Should delete the status of a link whose last policy went right before the Core "+
+			"stopped",
+		func(ctx SpecContext) {
+			keys := here.channels(ctx, nil, "p_01")
+			here.store(ctx, keys, 1)
+			here.apply(ctx, everything())
+			here.arrive(ctx, other, keys, 1)
+			Eventually(here.statusOf).WithArguments(ctx, line).
+				WithTimeout(10 * time.Second).
+				Should(HaveField("Message", "Every sample is copied"))
+			here.close()
+			here.apply(ctx, policies{Link: line})
+			here.reopen(ctx)
+			here.loseStatus(ctx, line)
+		},
+	)
 
 	Describe("A link that is not connected", func() {
 		notConnected := SatisfyAll(
@@ -2054,6 +2119,34 @@ var _ = Describe("Copy", func() {
 			Entry("after the Core started again", true),
 		)
 
+		DescribeTable("Should keep there what was deleted here while deletes were kept",
+			func(ctx SpecContext, reopens bool) {
+				keys := here.channels(ctx, nil, "p_01")
+				here.store(ctx, keys, 1, 2, 3)
+				cfg := everything()
+				cfg.KeepDeleted = reopens
+				here.apply(ctx, cfg)
+				here.arrive(ctx, other, keys, 1, 2, 3)
+				here.settle(ctx, keys, 3)
+				here.cut(line)
+				if reopens {
+					here.reopen(ctx)
+				} else {
+					cfg.KeepDeleted = true
+					here.apply(ctx, cfg)
+				}
+				here.awaitPolicies(ctx)
+				remove(ctx, keys)
+				cfg.KeepDeleted = false
+				here.apply(ctx, cfg)
+				here.restore(line)
+				here.store(ctx, keys, 9)
+				here.arrive(ctx, other, keys, 1, 2, 3, 9)
+			},
+			Entry("after the Core started again without the link", true),
+			Entry("after a person set it without the link", false),
+		)
+
 		DescribeTable(
 			"Should never cross for samples that go while no policy covers them",
 			func(
@@ -2135,18 +2228,78 @@ var _ = Describe("Copy", func() {
 		here.arrive(ctx, other, keys, 2, 3, 4)
 	})
 
-	It("Should copy a sample that came late while the link was down", func(
+	It("Should copy every sample once policies made again start earlier", func(
+		ctx SpecContext,
+	) {
+		keys := here.channels(ctx, nil, "p_01")
+		here.store(ctx, keys, 1, 2)
+		here.store(ctx, keys, 10)
+		p := everything()
+		p.From = 5 * telem.SecondTS
+		here.apply(ctx, p)
+		here.arrive(ctx, other, keys, 10)
+		here.settle(ctx, keys, 10)
+		here.apply(ctx, policies{Link: line, From: p.From})
+		here.loseStatus(ctx, line)
+		here.store(ctx, keys, 6)
+		here.apply(ctx, everything())
+		here.arrive(ctx, other, keys, 1, 2, 6, 10)
+	})
+
+	DescribeTable("Should copy a sample that came late",
+		func(ctx SpecContext, whileAway func(SpecContext)) {
+			keys := here.channels(ctx, nil, "p_01")
+			here.store(ctx, keys, 1)
+			here.store(ctx, keys, 9)
+			here.apply(ctx, everything())
+			here.arrive(ctx, other, keys, 1, 9)
+			here.settle(ctx, keys, 9)
+			here.cut(line)
+			here.store(ctx, keys, 5)
+			whileAway(ctx)
+			here.restore(line)
+			here.arrive(ctx, other, keys, 1, 5, 9)
+		},
+		Entry("while the link was down", func(SpecContext) {}),
+		Entry("before the Core started again", func(ctx SpecContext) {
+			here.reopen(ctx)
+		}),
+	)
+
+	It("Should let this Core write after a save meets a look at the policies", func(
 		ctx SpecContext,
 	) {
 		keys := here.channels(ctx, nil, "p_01")
 		here.store(ctx, keys, 1)
-		here.store(ctx, keys, 9)
 		here.apply(ctx, everything())
-		here.arrive(ctx, other, keys, 1, 9)
-		here.cut(line)
-		here.store(ctx, keys, 5)
-		here.restore(line)
-		here.arrive(ctx, other, keys, 1, 5, 9)
+		here.arrive(ctx, other, keys, 1)
+		Eventually(here.statusOf).WithArguments(ctx, line).
+			WithTimeout(10 * time.Second).
+			Should(HaveField("Message", "Every sample is copied"))
+		// Without a policy, no worker saves.
+		here.apply(ctx, policies{Link: line})
+		here.loseStatus(ctx, line)
+		waitsIn := func(outer, inner string) {
+			GinkgoHelper()
+			Eventually(gleak.Goroutines).WithTimeout(10 * time.Second).
+				Should(ContainElement(HaveField("Backtrace", SatisfyAll(
+					ContainSubstring(outer), ContainSubstring(inner),
+				))))
+		}
+		tx := DeferClose(here.DB.OpenTx())
+
+		By("Looking at the policies, which waits for the transaction")
+		Expect(here.runtime.CopyAgain(ctx, uuid.New())).
+			To(MatchError(link.ErrDown))
+		waitsIn("(*Runtime).cover", "(*DB).WithSnapshot")
+
+		By("Saving the progress, which waits for it too")
+		saved := make(chan error, 1)
+		go func() { saved <- here.runtime.ReadBack(ctx, line, nil) }()
+		waitsIn("(*progress).save", "(*DB).OpenTx")
+
+		Expect(tx.Close()).To(Succeed())
+		Eventually(saved).WithTimeout(10 * time.Second).Should(Receive(BeNil()))
 	})
 
 	Describe("Owed", func() {
@@ -2203,6 +2356,35 @@ var _ = Describe("Copy", func() {
 				Link: "Core C", Channel: keys[0],
 				TimeRange: p.From.Range(telem.TimeStampMax),
 			}))
+		})
+
+		It("Should follow the start of the copies, also without the link", func(
+			ctx SpecContext,
+		) {
+			keys := here.channels(ctx, nil, "p_01")
+			here.store(ctx, keys, 1, 2, 5, 6)
+			cfg := everything()
+			cfg.From = 5 * telem.SecondTS
+			here.apply(ctx, cfg)
+			here.arrive(ctx, other, keys, 5, 6)
+			here.settle(ctx, keys, 6)
+			here.cut(line)
+			holds := func(at telem.TimeStamp) bool {
+				GinkgoHelper()
+				return lo.SomeBy(
+					MustSucceed(here.runtime.Owed(ctx)),
+					func(o runtime.Owed) bool { return o.TimeRange.ContainsStamp(at) },
+				)
+			}
+			Expect(holds(telem.SecondTS)).To(BeFalse())
+			cfg.From = 0
+			here.apply(ctx, cfg)
+			Expect(holds(telem.SecondTS)).To(BeTrue())
+			Expect(holds(5 * telem.SecondTS)).To(BeFalse())
+			cfg.From = 20 * telem.SecondTS
+			here.apply(ctx, cfg)
+			Expect(holds(19 * telem.SecondTS)).To(BeFalse())
+			Expect(holds(20 * telem.SecondTS)).To(BeTrue())
 		})
 
 		It("Should hold nothing of a channel that no policy covers", func(

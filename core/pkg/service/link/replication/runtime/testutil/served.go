@@ -136,14 +136,7 @@ func (c *Core) LinkAs(
 	as user.Key,
 ) link.Key {
 	GinkgoHelper()
-	var apiKey string
-	Expect(to.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
-		_, apiKey, err = to.APIKey.NewWriter(tx).Create(
-			ctx, user.ResourceID(as), "link", apikey.Expiry{},
-		)
-		return err
-	})).To(Succeed())
-	key := c.createLink(ctx, name, to.address, apiKey)
+	key := c.createLink(ctx, name, to.address, to.createAPIKey(ctx, as))
 	Eventually(func() error {
 		session, err := c.Link.Session(ctx, key)
 		if err != nil {
@@ -153,6 +146,37 @@ func (c *Core) LinkAs(
 		return nil
 	}).Should(Succeed())
 	return key
+}
+
+func (c *Core) createAPIKey(ctx context.Context, as user.Key) (key string) {
+	GinkgoHelper()
+	Expect(c.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
+		_, key, err = c.APIKey.NewWriter(tx).Create(
+			ctx, user.ResourceID(as), "link", apikey.Expiry{},
+		)
+		return err
+	})).To(Succeed())
+	return key
+}
+
+// PointTo makes the link of c with the given key lead to the Core to, on which c then
+// acts as a new user with every right.
+func (c *Core) PointTo(ctx context.Context, key link.Key, to Core) {
+	GinkgoHelper()
+	apiKey := to.createAPIKey(ctx, to.CreateUser(ctx))
+	Expect(c.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		s, err := c.createSecret(ctx, tx, apiKey)
+		if err != nil {
+			return err
+		}
+		return c.Link.NewWriter(tx).Apply(
+			ctx, key,
+			link.NewSetAction(link.SetPayload{
+				Path: []string{"route", "address"}, Value: to.address,
+			}),
+			link.NewSetAction(link.SetPayload{Path: []string{"secret"}, Value: s}),
+		)
+	})).To(Succeed())
 }
 
 // LinkDown opens a link with the given name from c to an address where no Core answers.
@@ -176,16 +200,23 @@ func (c *Core) createLink(
 		Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
 	}}}
 	Expect(c.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		s := secret.Secret{Variant: secret.StoredSecret{
-			Base: secret.Base{Name: uuid.New().String()},
-		}}
-		if err := c.Secret.NewWriter(tx).Create(
-			ctx, &s, []byte(apiKey),
-		); err != nil {
+		var err error
+		if l.Secret, err = c.createSecret(ctx, tx, apiKey); err != nil {
 			return err
 		}
-		l.Secret = s.Base().Key
 		return c.Link.NewWriter(tx).Create(ctx, &l)
 	})).To(Succeed())
 	return l.Key
+}
+
+func (c *Core) createSecret(
+	ctx context.Context,
+	tx gorp.Tx,
+	value string,
+) (secret.Key, error) {
+	s := secret.Secret{Variant: secret.StoredSecret{
+		Base: secret.Base{Name: uuid.New().String()},
+	}}
+	err := c.Secret.NewWriter(tx).Create(ctx, &s, []byte(value))
+	return s.Base().Key, err
 }

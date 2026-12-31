@@ -251,10 +251,7 @@ func (r *Runtime) onCommit(ctx context.Context, c gorp.Commit) {
 // changesCopies reports whether c changed a record that decides what is copied, or
 // where to.
 func (c Config) changesCopies(commit gorp.Commit) bool {
-	for range c.Replication.Changes(commit) {
-		return true
-	}
-	for range c.Replication.DestinationChanges(commit) {
+	if c.changesPolicies(commit) {
 		return true
 	}
 	for range c.Link.Changes(commit) {
@@ -267,6 +264,17 @@ func (c Config) changesCopies(commit gorp.Commit) bool {
 		return true
 	}
 	for range c.Project.Changes(commit) {
+		return true
+	}
+	return false
+}
+
+// changesPolicies reports whether c changed a rule or a destination.
+func (c Config) changesPolicies(commit gorp.Commit) bool {
+	for range c.Replication.Changes(commit) {
+		return true
+	}
+	for range c.Replication.DestinationChanges(commit) {
 		return true
 	}
 	return false
@@ -315,6 +323,9 @@ func (r *Runtime) Run(ctx context.Context) error {
 // keepWorkers keeps one worker open for each link that needs one, until ctx ends.
 func (r *Runtime) keepWorkers(ctx context.Context) error {
 	defer r.closeWorkers(make(set.Set[link.Key]))
+	if err := r.endStatuses(ctx); err != nil && ctx.Err() == nil {
+		r.cfg.L.Error("failed to delete the statuses of old copies", zap.Error(err))
+	}
 	retry := time.NewTicker(r.cfg.FollowInterval.Duration())
 	defer retry.Stop()
 	failed := false
@@ -341,6 +352,25 @@ func (r *Runtime) keepWorkers(ctx context.Context) error {
 	}
 }
 
+// endStatuses deletes the status of each link that has no policy and no read-back. A
+// Core that stops right after the last policy went leaves one.
+func (r *Runtime) endStatuses(ctx context.Context) error {
+	keep, err := r.links(ctx)
+	if err != nil {
+		return err
+	}
+	var stored []link.Link
+	if err = r.cfg.Link.NewRetrieve().Entries(&stored).Exec(ctx, r.cfg.DB); err != nil {
+		return err
+	}
+	for _, l := range stored {
+		if !keep.Contains(l.Key) {
+			newReporter(r.cfg, l.Key, r.progress).end()
+		}
+	}
+	return nil
+}
+
 // updateWorkers closes the workers that no link needs, and opens the missing ones.
 func (r *Runtime) updateWorkers(ctx context.Context) error {
 	r.workersMu.Lock()
@@ -356,26 +386,20 @@ func (r *Runtime) updateWorkers(ctx context.Context) error {
 	return r.cover(ctx)
 }
 
-// cover tells each progress which channels the policies of its link cover, also while
-// the link is down: a delete here crosses only for these.
+// cover tells each progress the policies of its link, also while the link is down: they
+// decide which deletes here cross.
 func (r *Runtime) cover(ctx context.Context) error {
 	for _, p := range r.progress.all() {
-		if p.isFree() {
+		// A placement takes a snapshot, in which nothing can wait for a progress.
+		from, err := r.cfg.newPlacement(ctx, p.linkKey())
+		if errors.Is(err, query.ErrNotFound) {
+			// The progress has no link, or the link is gone since the last save.
 			continue
 		}
-		if err := r.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-			res, err := r.cfg.Replication.Resolve(ctx, snap, p.linkKey())
-			if err != nil {
-				return err
-			}
-			p.coverage.Set(gorp.SeqOf(snap), set.New(lo.Map(
-				res.Copied,
-				func(c replication.Copied, _ int) channel.Key { return c.Key() },
-			)...))
-			return nil
-		}); err != nil {
+		if err != nil {
 			return err
 		}
+		p.cover(from)
 	}
 	return nil
 }
@@ -460,35 +484,55 @@ func (r *Runtime) openWorkers(ctx context.Context, links set.Set[link.Key]) {
 
 // ReadBack brings back the samples in tr that the Core at the other end of the link
 // with key holds and this Core does not, also without a policy. It takes each copy
-// there of a channel of this Core, and goes on after a restart. A nil tr ends a
-// read-back. It returns an error that wraps link.ErrDown when this Core has copied
-// nothing over the link yet and the link is down, and validate.ErrValidation when tr is
-// empty.
+// there of a channel of this Core, and goes on after a restart. A nil tr is all time.
+// It takes the place of a read-back that still works. It returns an error that wraps
+// link.ErrDown when this Core has copied nothing over the link yet and the link is
+// down, and validate.ErrValidation when tr is empty, when the link leads back to this
+// Core, or when another link copies to the same Core.
 func (r *Runtime) ReadBack(
 	ctx context.Context,
 	key link.Key,
 	tr *telem.TimeRange,
 ) error {
-	if tr != nil && tr.Start >= tr.End {
+	if tr == nil {
+		tr = new(telem.TimeRangeMax)
+	}
+	if tr.Start >= tr.End {
 		return validate.PathedError(
 			errors.Wrap(validate.ErrValidation, "must end after its start"),
 			"time_range",
 		)
 	}
 	p, ok := r.progress.of(key)
-	if !ok && tr == nil {
-		return nil
-	}
 	if !ok {
 		var err error
 		if p, err = r.meet(ctx, key); err != nil {
-			return err
+			return refusal(err)
 		}
 	}
 	p.askBack(tr)
 	p.save(ctx)
 	r.look()
 	return nil
+}
+
+// StopReadBack ends the read-back over the link with key, if any. The samples that came
+// back stay.
+func (r *Runtime) StopReadBack(ctx context.Context, key link.Key) {
+	if p, ok := r.progress.of(key); ok {
+		p.askBack(nil)
+		p.save(ctx)
+		r.look()
+	}
+}
+
+// refusal returns err as a validation error when its text is for a person, so that the
+// text reaches the person behind a call.
+func refusal(err error) error {
+	if f, ok := errors.AsType[failure](err); ok {
+		return errors.Wrap(validate.ErrValidation, f.Error())
+	}
+	return err
 }
 
 // meet returns a new progress for the link with key, which has none.
@@ -534,6 +578,9 @@ func (r *Runtime) CopyAgain(ctx context.Context, key link.Key) error {
 		if there, err = r.identify(ctx, key); err != nil {
 			return err
 		}
+		if there == r.cfg.ClusterKey {
+			return refusal(errSelf)
+		}
 		if other, held := r.progress.find(there); held {
 			// The link of the progress can be gone since the last save.
 			other.save(ctx)
@@ -578,7 +625,7 @@ func (r *Runtime) Owed(ctx context.Context) ([]Owed, error) {
 		here := lo.Map(p.here, func(c copied, _ int) channel.Key { return c.Key() })
 		times := make(map[channel.Key][]telem.TimeRange, len(here))
 		if known, ok := r.progress.of(key); ok {
-			times = known.owed(here)
+			times = known.owed(here, p.destination.From)
 		} else {
 			for _, ch := range here {
 				times[ch] = []telem.TimeRange{

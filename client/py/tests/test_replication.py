@@ -94,7 +94,8 @@ class TestReplication:
             rule.key,
             replication.set(
                 replication.SetPayload(
-                    path=["samples"], value={"type": "reduced", "every": 10}
+                    path=["samples"],
+                    value={"type": "reduced", "every": 10, "aggregation": "decimate"},
                 )
             ),
         )
@@ -146,4 +147,22 @@ class TestReplication:
             client.replication.copy_again(to.key)
         with pytest.raises(sy.LinkDown):
             client.replication.read_back(to.key, sy.TimeRange(1, 2))
-        client.replication.read_back(to.key)
+        with pytest.raises(sy.LinkDown):
+            client.replication.read_back(to.key)
+
+    def test_stop_read_back(self, client: sy.Synnax, to: link.Link) -> None:
+        """Should do nothing when no samples come back."""
+        client.replication.stop_read_back(to.key)
+
+    def test_missing_link_and_target(self, client: sy.Synnax, to: link.Link) -> None:
+        """Should refuse to preview a missing link or target, as a save does."""
+        for rule, path in (
+            (replication.Rule(link=uuid4(), target=None), "link"),
+            (
+                replication.Rule(link=to.key, target=group.resource_id(uuid4())),
+                "target",
+            ),
+        ):
+            for call in (client.replication.preview, client.replication.rules.create):
+                with pytest.raises(sy.ValidationError, match=path):
+                    call(rule)

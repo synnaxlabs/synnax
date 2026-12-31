@@ -1156,6 +1156,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/link/replication/read_back",
 		),
+		ReplicationStopReadBack: unary[replication.StopReadBackRequest, struct{}](
+			router,
+			"/api/v1/link/replication/stop_read_back",
+		),
 		LinkConnect: linkConnect,
 		LinkPass:    linkPass,
 

@@ -506,6 +506,8 @@ type Transport struct {
 	ReplicationCopyAgain freighter.UnaryServer[replication.CopyAgainRequest, struct{}]
 	// ReplicationReadBack brings back samples from their copies.
 	ReplicationReadBack freighter.UnaryServer[replication.ReadBackRequest, struct{}]
+	// ReplicationStopReadBack ends what ReplicationReadBack started.
+	ReplicationStopReadBack freighter.UnaryServer[replication.StopReadBackRequest, struct{}]
 	// LinkConnect is the route over which another Core opens a link. The transport
 	// binds its handler, which needs the request itself.
 	LinkConnect freighter.Transport
@@ -1167,6 +1169,7 @@ func (l *Layer) BindTo(t Transport) {
 		t.ReplicationDestinationSet,
 		t.ReplicationCopyAgain,
 		t.ReplicationReadBack,
+		t.ReplicationStopReadBack,
 		t.LinkConnect,
 		t.LinkPass,
 
@@ -1769,6 +1772,7 @@ func (l *Layer) BindTo(t Transport) {
 	)
 	t.ReplicationCopyAgain.BindHandler(l.Replication.CopyAgain)
 	t.ReplicationReadBack.BindHandler(l.Replication.ReadBack)
+	t.ReplicationStopReadBack.BindHandler(l.Replication.StopReadBack)
 
 	// GIT REMOTE
 	bind.Create(l.binder, t.GitRemoteCreate, l.GitRemote.Create, l.GitRemote.Replay())

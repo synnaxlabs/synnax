@@ -10,6 +10,7 @@
 package replication_test
 
 import (
+	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -93,6 +94,28 @@ var _ = Describe("Resolve", func() {
 			Expect(copied(ctx)).To(Equal(map[channel.Key]replication.Samples{
 				inRig: every(), inMotor: every(), global: every(), inEngine: every(),
 			}))
+		})
+
+		It("Should leave out a metric that a person moved out of its folder", func(
+			ctx SpecContext,
+		) {
+			var metrics []channel.Channel
+			Expect(core.Channel.NewRetrieve().
+				Where(channel.MatchGroups(core.Metrics.Folder())).
+				Entries(&metrics).
+				Exec(ctx, tx)).To(Succeed())
+			// A calculation reads the two sizes, so they cannot move into a project.
+			moved := MustBeOK(lo.Find(metrics, func(ch channel.Channel) bool {
+				return strings.HasSuffix(ch.Name, "_cpu_percentage")
+			}))
+			Expect(core.Channel.NewWriter(tx).SetGroup(ctx, &rig, moved.Key())).
+				To(Succeed())
+			create(ctx, plant, new(group.ResourceID(rig)), every())
+			Expect(lo.Keys(copied(ctx))).To(ConsistOf(inRig, inMotor))
+			Expect(svc.NewWriter(tx).Create(ctx, &replication.Rule{
+				Link: plant, Target: new(channel.ResourceID(moved.Key())),
+				Samples: every(),
+			})).To(beInvalid(moved.Name + " cannot be copied. It is a metric"))
 		})
 
 		It("Should use the rule nearest to each channel", func(ctx SpecContext) {
@@ -333,14 +356,14 @@ var _ = Describe("Resolve", func() {
 			Expect(keys).To(BeEmpty())
 		})
 
-		DescribeTable("Should refuse",
+		DescribeTable("Should refuse, as a save does,",
 			func(ctx SpecContext, r func() replication.Rule, path string) {
+				refusal := SatisfyAll(beInvalid(path), beInvalid("does not exist"))
 				p, keys, err := svc.Draft(ctx, tx, r())
-				Expect(err).To(SatisfyAll(
-					MatchError(query.ErrNotFound), MatchError(ContainSubstring(path)),
-				))
+				Expect(err).To(refusal)
 				Expect(p).To(BeZero())
 				Expect(keys).To(BeEmpty())
+				Expect(svc.NewWriter(tx).Create(ctx, new(r()))).To(refusal)
 			},
 			Entry("a link that does not exist", func() replication.Rule {
 				return replication.Rule{Link: uuid.New(), Samples: every()}

@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/link/backup"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/storage"
@@ -164,6 +165,37 @@ var _ = Describe("Task", func() {
 			}),
 		})
 	}
+
+	DescribeTable("Should store the task on the rack of the Core itself",
+		func(ctx SpecContext, given func() *rack.Key) {
+			var own rack.Rack
+			Expect(b.Rack.NewRetrieve().
+				Where(rack.MatchNames(
+					fmt.Sprintf("Node %d", b.Rack.EmbeddedKey.Node()),
+				)).
+				Entry(&own).
+				Exec(ctx, b.db)).To(Succeed())
+			Expect(own.Key).ToNot(Equal(b.Rack.EmbeddedKey))
+			t := task.Task{
+				Name:   "Backups of Core A",
+				Type:   "link_backup",
+				Rack:   given(),
+				Config: MustSucceed(msgpack.NewEncodedJSON(cfg)),
+			}
+			Expect(b.db.WithTx(ctx, func(tx gorp.Tx) error {
+				return b.Task.NewWriter(tx).Create(ctx, &t)
+			})).To(Succeed())
+			Expect(b.Task.NewRetrieve().
+				Where(task.MatchKeys(t.Key)).
+				Entry(&stored).
+				Exec(ctx, b.db)).To(Succeed())
+			Expect(stored.Rack).To(HaveValue(Equal(own.Key)))
+		},
+		Entry("when a client names the rack of the Driver", func() *rack.Key {
+			return new(b.Rack.EmbeddedKey)
+		}),
+		Entry("when a client names no rack", func() *rack.Key { return nil }),
+	)
 
 	It("Should make the first backup at once", func(ctx SpecContext) {
 		begin(ctx, true)

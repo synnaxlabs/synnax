@@ -40,11 +40,15 @@ var _ = Describe("Coverage", func() {
 		Expect(c.Lose(key, tr, 5, crosses)).To(BeTrue())
 		return deletes.All()[before:]
 	}
+	// read makes the policies cover keys, as of the commit with number seq.
+	read := func(seq uint64, keys ...channel.Key) {
+		c.Set(cover.Policies{Seq: seq, Covered: set.New(keys...)})
+	}
 	crossed := HaveExactElements(HaveField("Kept", false))
 	kept := HaveExactElements(HaveField("Kept", true))
 
 	Describe("Lose", func() {
-		BeforeEach(func() { c.Set(4, set.New(covered)) })
+		BeforeEach(func() { read(4, covered) })
 
 		It("Should let a delete of a covered channel cross", func() {
 			Expect(lose(covered, true)).To(crossed)
@@ -68,9 +72,9 @@ var _ = Describe("Coverage", func() {
 		})
 
 		It("Should note nothing of a channel that the other Core never got", func() {
-			c.Set(5, set.New(covered, unknown))
+			read(5, covered, unknown)
 			Expect(c.Lose(unknown, tr, 5, true)).To(BeFalse())
-			c.Set(6, set.New(covered))
+			read(6, covered)
 			Expect(c.Lose(unknown, tr, 5, true)).To(BeFalse())
 			Expect(deletes.All()).To(BeEmpty())
 			Expect(c.TakeEnds()).To(BeEmpty())
@@ -87,15 +91,15 @@ var _ = Describe("Coverage", func() {
 
 	Describe("Doubt", func() {
 		It("Should keep there what is deleted right after a policy changed", func() {
-			c.Set(4, set.New(covered))
+			read(4, covered)
 			c.Doubt(5)
 			Expect(lose(covered, true)).To(kept)
-			c.Set(5, set.New(covered))
+			read(5, covered)
 			Expect(lose(covered, true)).To(crossed)
 		})
 
 		It("Should change nothing once a set has read its commit", func() {
-			c.Set(5, set.New(covered))
+			read(5, covered)
 			c.Doubt(5)
 			Expect(lose(covered, true)).To(crossed)
 		})
@@ -104,23 +108,48 @@ var _ = Describe("Coverage", func() {
 	Describe("Set", func() {
 		It("Should let nothing cross before the first one", func() {
 			Expect(lose(uncovered, true)).To(BeEmpty())
-			c.Set(0, set.New(uncovered))
+			read(0, uncovered)
 			Expect(lose(uncovered, true)).To(crossed)
 		})
 
+		It(
+			"Should keep there what is deleted while the other Core keeps deletes",
+			func() {
+				c.Set(cover.Policies{
+					Seq: 4, Covered: set.New(covered), KeepsDeleted: true,
+				})
+				Expect(lose(covered, true)).To(kept)
+				read(5, covered)
+				Expect(lose(covered, true)).To(crossed)
+			},
+		)
+
 		It("Should not end the doubt of a commit that it did not read", func() {
 			c.Doubt(5)
-			c.Set(4, set.New(covered))
+			read(4, covered)
 			Expect(lose(covered, true)).To(kept)
 		})
 
 		It("Should ignore a snapshot older than the last one", func() {
 			c.Doubt(5)
-			c.Set(5, set.New(covered))
-			c.Set(4, set.New(uncovered))
+			read(5, covered)
+			read(4, uncovered)
 			Expect(lose(uncovered, true)).To(BeEmpty())
 			Expect(lose(covered, true)).To(crossed)
 		})
+	})
+
+	Describe("Forget", func() {
+		It(
+			"Should cover no channel until the next set, also of an older commit",
+			func() {
+				read(5, covered)
+				c.Forget()
+				Expect(lose(covered, true)).To(BeEmpty())
+				read(4, covered)
+				Expect(lose(covered, true)).To(crossed)
+			},
+		)
 	})
 
 	Describe("StartCopy", func() {
@@ -133,7 +162,7 @@ var _ = Describe("Coverage", func() {
 		})
 
 		It("Should put each loss after it in the deletes, and keep it there", func() {
-			c.Set(4, set.New(covered))
+			read(4, covered)
 			c.StartCopy(set.New(covered, uncovered))
 			Expect(lose(uncovered, true)).To(kept)
 			Expect(c.TakeEnds()).To(BeEmpty())

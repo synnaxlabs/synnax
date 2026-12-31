@@ -427,6 +427,20 @@ var _ = Describe("Service", func() {
 			})).To(Equal([]replication.Destination{d}))
 		})
 
+		It("Should refuse to set it for a user who cannot retrieve the samples that "+
+			"the rules of the link copy", func(ctx SpecContext) {
+			target := channel.ResourceID(createChannel(ctx))
+			store(ctx, line, target)
+			d := replication.Destination{Link: line, From: 5 * telem.SecondTS}
+			req := apireplication.SetDestinationRequest{Destination: d}
+			grant(ctx, access.ActionCreate, u.ResourceID(),
+				replication.DestinationID(line))
+			Expect(setDestination(AuthedCtx(ctx, u), req)).Error().
+				To(Denied(u, access.ActionRetrieve, samplesOf(target)))
+			grant(ctx, access.ActionRetrieve, u.ResourceID(), samplesOf(target))
+			MustSucceed(setDestination(AuthedCtx(ctx, u), req))
+		})
+
 		It("Should find each link that leads to a Core", func(ctx SpecContext) {
 			cluster := uuid.New()
 			req := apireplication.RetrieveDestinationsRequest{Cluster: &cluster}
@@ -483,6 +497,18 @@ var _ = Describe("Service", func() {
 				replication.DestinationID(line))
 			Expect(apiSvc.ReadBack(AuthedCtx(ctx, u), req)).Error().
 				To(MatchError(link.ErrDown))
+		})
+	})
+
+	Describe("StopReadBack", func() {
+		It("Should need update on the destination", func(ctx SpecContext) {
+			req := apireplication.StopReadBackRequest{Link: line}
+			Expect(apiSvc.StopReadBack(AuthedCtx(ctx, u), req)).Error().To(Denied(
+				u, access.ActionUpdate, replication.DestinationID(line),
+			))
+			grant(ctx, access.ActionUpdate, u.ResourceID(),
+				replication.DestinationID(line))
+			MustSucceed(apiSvc.StopReadBack(AuthedCtx(ctx, u), req))
 		})
 	})
 })

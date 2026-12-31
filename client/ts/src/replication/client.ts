@@ -42,6 +42,7 @@ const readBackReqZ = z.object({
   link: link.keyZ,
   timeRange: TimeRange.z.optional(),
 });
+const stopReadBackReqZ = z.object({ link: link.keyZ });
 const emptyResZ = z.object({});
 
 export const DESTINATION_SET_CHANNEL_NAME = "sy_replication_destination_set";
@@ -77,8 +78,8 @@ export class Client {
    * Returns what a rule would copy, and what it would change. The rule need not be
    * saved: it takes the place of the rule that its link has for its target, if any.
    * Saves and copies nothing.
-   * @throws {PathError} if the rule is not valid.
-   * @throws {NotFoundError} if the link or the target does not exist.
+   * @throws {PathError} if the rule is not valid, or if its link or its target does not
+   * exist. A save fails with the same error.
    * @throws {AccessDeniedError} if the caller may not read the link, or the samples
    * that the rule copies.
    */
@@ -130,7 +131,7 @@ export class Client {
 
   /**
    * Sets what holds for all copies over a link, in place of what the link has.
-   * @throws {ValidationError} if the link does not exist, or if two entries hold the
+   * @throws {PathError} if the link does not exist, or if two entries hold the
    * same project.
    * @throws {AccessDeniedError} if the caller may not set it.
    */
@@ -148,7 +149,8 @@ export class Client {
    * hold, also what a person deleted there.
    * @throws {LinkDownError} if the link is down and only the other Core can tell which
    * Core it is.
-   * @throws {ValidationError} if another link copies to the same Core.
+   * @throws {ValidationError} if the link leads back to this Core, or if another link
+   * copies to the same Core.
    * @throws {AccessDeniedError} if the caller may not update what holds for the link.
    */
   async copyAgain(link: link.Key): Promise<void> {
@@ -164,8 +166,9 @@ export class Client {
    * Starts to bring back the samples that the other Core holds a copy of and this Core
    * does not have. It needs no rule. The status of the copies shows how far it is.
    * @param link - The key of the link to the Core that holds the copies.
-   * @param timeRange - The time of the samples. Absent to end a read-back.
-   * @throws {ValidationError} if the time range is empty.
+   * @param timeRange - The time of the samples. Absent for all time.
+   * @throws {ValidationError} if the time range is empty, if the link leads back to this
+   * Core, or if another link copies to the same Core.
    * @throws {LinkDownError} if the link is down and only the other Core can tell which
    * Core it is.
    * @throws {AccessDeniedError} if the caller may not update what holds for the link.
@@ -175,6 +178,20 @@ export class Client {
       "/link/replication/read_back",
       { link, timeRange: timeRange && new TimeRange(timeRange) },
       readBackReqZ,
+      emptyResZ,
+    );
+  }
+
+  /**
+   * Ends what {@link readBack} started. The samples that came back stay. Does nothing
+   * when no samples come back.
+   * @throws {AccessDeniedError} if the caller may not update what holds for the link.
+   */
+  async stopReadBack(link: link.Key): Promise<void> {
+    await this.cfg.unary.send(
+      "/link/replication/stop_read_back",
+      { link },
+      stopReadBackReqZ,
       emptyResZ,
     );
   }

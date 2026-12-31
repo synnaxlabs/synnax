@@ -22,6 +22,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -270,8 +272,7 @@ func (s *Service) Covers(
 // Draft returns what a save of r would change, as seen by snap, without the sizes, and
 // the channels that r would copy. It stores nothing. r takes the place of the rule that
 // its link has for its target. Draft returns the validation errors that a save of r
-// returns, and a path error that wraps query.ErrNotFound when the link or the target
-// does not exist.
+// returns.
 func (s *Service) Draft(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -346,10 +347,21 @@ func (s *Service) checkDraft(
 		return err
 	}
 	if _, err := retrieve[link.Key, link.Link](ctx, snap, r.Link); err != nil {
-		return validate.PathedError(err, "link")
+		return validate.PathedError(refused(err, link.ResourceID(r.Link)), "link")
 	}
 	_, err := targetName(ctx, snap, r.Target)
-	return validate.PathedError(err, "target")
+	return validate.PathedError(refused(err, lo.FromPtr(r.Target)), "target")
+}
+
+// refused returns err as the store returns it from a save when err says that the record
+// with id does not exist.
+func refused(err error, id resource.ID) error {
+	if !errors.Is(err, query.ErrNotFound) {
+		return err
+	}
+	return errors.Wrapf(
+		validate.ErrValidation, "%s %s does not exist", id.Type, id.Key,
+	)
 }
 
 // nearer returns the keys of those of rules whose target is inside target. The zero

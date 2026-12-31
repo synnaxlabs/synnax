@@ -419,6 +419,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.ReplicationDestinationSet = noop.UnaryServer[replication.SetDestinationRequest, struct{}]{}
 	t.ReplicationCopyAgain = noop.UnaryServer[replication.CopyAgainRequest, struct{}]{}
 	t.ReplicationReadBack = noop.UnaryServer[replication.ReadBackRequest, struct{}]{}
+	t.ReplicationStopReadBack = noop.UnaryServer[replication.StopReadBackRequest, struct{}]{}
 	t.LinkConnect = noop.UnaryServer[struct{}, struct{}]{}
 	t.LinkPass = noop.UnaryServer[struct{}, struct{}]{}
 

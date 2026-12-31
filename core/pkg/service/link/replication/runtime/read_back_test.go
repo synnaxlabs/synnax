@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -260,7 +261,45 @@ var _ = Describe("Read back", func() {
 		here.regain(ctx, keys[1:], 1, 2)
 		Eventually(here.statusOf).WithArguments(ctx, to).
 			WithTimeout(10 * time.Second).
-			Should(describes("Samples of 1 channel are not back"))
+			Should(SatisfyAll(
+				HaveField("Variant", status.VariantWarning),
+				HaveField("Message", "Some samples are not back"),
+				describes("Samples of 1 channel are not back"),
+			))
+	})
+
+	It("Should name both reasons when a writer holds one channel, and the copy of "+
+		"another holds averages", func(ctx SpecContext) {
+		keys := here.channels(ctx, nil, "held", "mean")
+		here.store(ctx, keys[:1], 1, 2)
+		here.store(ctx, keys[1:], 1, 2, 3)
+		to := here.linkTo(ctx, other, "Lab")
+		here.apply(ctx, wholeCore(to).with(
+			channel.ResourceID(keys[1]), reduced(2, telem.AggregationAverage),
+		))
+		here.arrive(ctx, other, keys[:1], 1, 2)
+		here.arrive(ctx, other, keys[1:], 1)
+		here.lose(ctx, keys)
+		w := MustOpen(here.openWriter(ctx, keys[:1]))
+		MustSucceed(w.Write(secondsFrame(w, keys[:1], 1)))
+		here.readBack(ctx, to, all)
+		Eventually(here.statusOf).WithArguments(ctx, to).
+			WithTimeout(10 * time.Second).
+			Should(SatisfyAll(
+				HaveField("Variant", status.VariantWarning),
+				describes("Samples of 1 channel are not back"),
+				describes("leaves out 1 channel whose copy holds"),
+			))
+
+		By("Saying it also once no policy is left")
+		here.apply(ctx, policies{Link: to})
+		Eventually(here.statusOf).WithArguments(ctx, to).
+			WithTimeout(10 * time.Second).
+			Should(SatisfyAll(
+				HaveField("Variant", status.VariantWarning),
+				HaveField("Message", "Some samples are not back"),
+				HaveField("Description", HavePrefix("Samples of 1 channel")),
+			))
 	})
 
 	It("Should send what comes back to another Core with a copy", func(
@@ -358,7 +397,21 @@ var _ = Describe("Read back", func() {
 		setRate(0)
 	})
 
-	It("Should stop when a person asks for nothing", func(ctx SpecContext) {
+	It("Should bring back every sample when a person names no time", func(
+		ctx SpecContext,
+	) {
+		to := here.linkTo(ctx, other, "Lab")
+		keys := here.channels(ctx, nil, "p_01")
+		here.store(ctx, keys, 1, 2)
+		here.store(ctx, keys, 5_000_000_000)
+		here.apply(ctx, wholeCore(to))
+		here.arrive(ctx, other, keys, 1, 2, 5_000_000_000)
+		here.lose(ctx, keys)
+		here.readBack(ctx, to, nil)
+		here.regain(ctx, keys, 1, 2, 5_000_000_000)
+	})
+
+	It("Should stop when a person ends it", func(ctx SpecContext) {
 		to := here.linkTo(ctx, other, "Lab")
 		keys := here.channels(ctx, nil, "p_01")
 		here.store(ctx, keys, 1, 2)
@@ -370,7 +423,7 @@ var _ = Describe("Read back", func() {
 		Eventually(here.statusOf).WithArguments(ctx, to).
 			WithTimeout(20 * time.Second).
 			Should(HaveField("Details.ReadsBack", BeTrue()))
-		here.readBack(ctx, to, nil)
+		here.runtime.StopReadBack(ctx, to)
 		Eventually(here.statusOf).WithArguments(ctx, to).
 			WithTimeout(20 * time.Second).
 			Should(HaveField("Details.ReadsBack", BeFalse()))
@@ -401,8 +454,13 @@ var _ = Describe("Read back", func() {
 		here.regain(ctx, keys[:1], 1, 2, 3, 4, 5, 9)
 		Eventually(here.statusOf).WithArguments(ctx, to).
 			WithTimeout(10 * time.Second).
-			Should(describes("This leaves out 1 channel whose copy holds, or once " +
-				"held, averages, minimums, or maximums."))
+			Should(SatisfyAll(
+				HaveField("Variant", status.VariantWarning),
+				describes(
+					"The read-back leaves out 1 channel whose copy holds, or once "+
+						"held, averages, minimums, or maximums.",
+				),
+			))
 		Expect(here.Stored(ctx, keys[1])).To(HaveExactElements(int64(9)))
 	})
 
@@ -453,7 +511,7 @@ var _ = Describe("Read back", func() {
 		Eventually(here.statusOf).WithArguments(ctx, to).
 			WithTimeout(10 * time.Second).
 			Should(HaveField("Message", "The link is not connected"))
-		here.readBack(ctx, to, nil)
+		here.runtime.StopReadBack(ctx, to)
 		Eventually(here.statusOf).WithArguments(ctx, to).
 			WithTimeout(20 * time.Second).
 			Should(HaveField("Details.ReadsBack", BeFalse()))
@@ -498,6 +556,42 @@ var _ = Describe("Read back", func() {
 		here.regain(ctx, keys, 1, 2, 3, 4)
 	})
 
+	DescribeTable("Should not bring back what a person deletes meanwhile, once",
+		func(ctx SpecContext, kept bool) {
+			to := here.linkTo(ctx, other, "Lab")
+			keys := here.channels(ctx, nil, "p_01")
+			here.store(ctx, keys, 1, 2, 3)
+			cfg := wholeCore(to)
+			cfg.KeepDeleted = kept
+			here.apply(ctx, cfg)
+			here.arrive(ctx, other, keys, 1, 2, 3)
+			here.lose(ctx, keys)
+			here.store(ctx, keys, 5, 6)
+			here.arrive(ctx, other, keys, 1, 2, 3, 5, 6)
+			here.cut(to)
+			if !kept {
+				here.apply(ctx, policies{Link: to})
+			}
+			here.readBack(ctx, to, all)
+			Eventually(here.statusOf).WithArguments(ctx, to).
+				WithTimeout(20 * time.Second).
+				Should(HaveField("Details.ReadsBack", BeTrue()))
+			here.awaitPolicies(ctx)
+			Expect(here.Framer.DeleteTimeRange(
+				ctx, keys, (5 * telem.SecondTS).SpanRange(1),
+			)).To(Succeed())
+			if kept {
+				cfg.KeepDeleted = false
+				here.apply(ctx, cfg)
+			}
+			here.restore(to)
+			here.regain(ctx, keys, 1, 2, 3, 6)
+			here.arrive(ctx, other, keys, 1, 2, 3, 5, 6)
+		},
+		Entry("the other Core no longer keeps what is deleted", true),
+		Entry("no policy covers the channel", false),
+	)
+
 	It("Should bring back samples of a link with no policy", func(ctx SpecContext) {
 		keys := here.channels(ctx, nil, "p_01", "p_02")
 		here.store(ctx, keys, 1, 2)
@@ -539,6 +633,11 @@ var _ = Describe("Read back", func() {
 		here.regain(ctx, keys, 1, 2)
 	})
 
+	It("Should do nothing on a stop with no read-back", func(ctx SpecContext) {
+		here.runtime.StopReadBack(ctx, here.LinkDown(ctx, "Core C"))
+		Expect(here.memories(ctx)).To(BeZero())
+	})
+
 	DescribeTable("Should refuse", func(
 		ctx SpecContext,
 		to func(context.Context) link.Key,
@@ -555,7 +654,10 @@ var _ = Describe("Read back", func() {
 			func(ctx context.Context) link.Key {
 				return here.linkTo(ctx, here.Core, "Myself")
 			},
-			*all, MatchError(ContainSubstring("The link leads back to this Core")),
+			*all, SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("The link leads back to this Core")),
+			),
 		),
 		Entry("a time range that does not end after its start",
 			func(ctx context.Context) link.Key { return here.LinkDown(ctx, "Core C") },

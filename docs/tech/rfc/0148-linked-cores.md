@@ -198,7 +198,8 @@ Destination struct {
   nothing.
 - **What it leaves out**: Virtual channels, the metrics of the Core, and copies. So data
   never goes in a loop, and data from Core A reaches Core C only over a link between the
-  two. A calculated channel stays on its Core, and a person can stream it through the
+  two. A channel that Synnax made for its own work is copied only by a rule that names
+  it. A calculated channel stays on its Core, and a person can stream it through the
   link.
 - **Origin**: A copy stores the cluster key of the Core that made it and the key there.
   The pair is unique, so the Core finds its copies by it, and people can move them.
@@ -223,10 +224,11 @@ Destination struct {
 - **Same gaps**: The copy ends a domain where the original ends one. Without that,
   samples written later into an old gap would never arrive.
 - **Deletes**: A delete by a person crosses, unless `keep_deleted` is set or no rule
-  covers the channel at that moment. So a person can stop a copy and clean up here
-  without a loss there. A delete by a retention rule does not cross, and neither does a
-  loss in storage. For this, `framer.HistoryChange` says why samples went. A channel
-  that a person deleted there stays deleted.
+  covers the channel. Both must allow it when the person deletes, and again when the
+  delete goes out. So a person can stop a copy and clean up here without a loss there. A
+  delete by a retention rule does not cross, and neither does a loss in storage. For
+  this, `framer.HistoryChange` says why samples went. A channel that a person deleted
+  there stays deleted.
 - **Hold**: A retention rule keeps what a copy still has to send, also when nothing of
   the channel crossed yet. The status names the hold and its reason. A full disk does
   not hold, and the status names the time that the copy lacks.
@@ -269,10 +271,10 @@ folder.
   of a lost one, and its samples would go to the wrong copy.
 - The first start turns off the auto start of every task.
 - **Samples come back**: On the rebuilt Core, a person starts a read-back, for all time
-  or for a part of it. It needs no rule. The samples go into the original channels. A
-  copy that holds averages or extremes (Phase 17) gives nothing back. The Core asks once
-  what the other Core holds, takes away what is here, and reads the rest, newest part
-  first.
+  or for a part of it, and can stop it. It needs no rule. The samples go into the
+  original channels. A copy that holds averages or extremes (Phase 17) gives nothing
+  back. The Core asks once what the other Core holds, takes away what is here, and reads
+  the rest, newest part first.
 - **A receiving Core that was rebuilt**: The connectivity check returns the key of its
   data store. A Core that finds another store there sends again what that Core lost.
 
@@ -322,6 +324,10 @@ creates at its start.
   at a time inside that kept stretch does not reach the other Core, and no status says
   so. A person then deletes the whole stretch on the other Core and copies again. To
   delete only the time of the new sample there is not enough.
+- For about 1 s after a change of any rule, or of the settings of a link such as
+  `keep_deleted`, the Core does not yet know which deletes cross. Samples that a person
+  deletes here in that time stay on the other Core. A person then deletes them there
+  too.
 - When the session on the other Core ends in the moment between its check and the
   handshake of a stream, the client gets the reason of the other Core, and does not log
   in again by itself.

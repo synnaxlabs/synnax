@@ -106,11 +106,11 @@ type Config struct {
 	//
 	// [REQUIRED]
 	TakeUnits func(context.Context, map[channel.Key][]channel.UnitKey) error
-	// Deletes holds the deletes here that the other Core has not made yet. Their
-	// samples stay deleted, but those that the other Core keeps come back.
+	// Deletes holds the deletes here whose samples do not come back, except those that
+	// it says the other Core keeps.
 	//
 	// [REQUIRED]
-	Deletes *engine.Deletes
+	Deletes []*engine.Deletes
 	// Name is the name of the writers of Run.
 	//
 	// [REQUIRED]
@@ -152,7 +152,7 @@ func (c Config) Override(other Config) Config {
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Copies = override.Nil(c.Copies, other.Copies)
 	c.TakeUnits = override.Nil(c.TakeUnits, other.TakeUnits)
-	c.Deletes = override.Nil(c.Deletes, other.Deletes)
+	c.Deletes = override.Slice(c.Deletes, other.Deletes)
 	c.Name = override.String(c.Name, other.Name)
 	c.TimeRange = override.Zero(c.TimeRange, other.TimeRange)
 	c.OnState = override.Nil(c.OnState, other.OnState)
@@ -170,7 +170,7 @@ func (c Config) Validate() error {
 	v.NotNil("channel", c.Channel)
 	v.NotNil("copies", c.Copies)
 	v.NotNil("take_units", c.TakeUnits)
-	v.NotNil("deletes", c.Deletes)
+	v.NotEmptySlice("deletes", c.Deletes)
 	v.NotEmptyString("name", c.Name)
 	v.Ternary(
 		"time_range", c.TimeRange.Start >= c.TimeRange.End, "must end after its start",
@@ -427,22 +427,24 @@ func (r *run) groups(keys channel.Keys) []channel.Keys {
 
 // missing returns the copies of keys to read in part, by the time to read. A channel
 // that lacks anything in part gives all of its times that this Core does not hold, so
-// that channels which hold nothing here share one download. The times of a delete that
-// the other Core has not made yet are not missing.
+// that channels which hold nothing here share one download. The times of a delete in
+// Config.Deletes are not missing.
 func (r *run) missing(
 	ctx context.Context,
 	part telem.TimeRange,
 	keys channel.Keys,
 ) (map[telem.TimeRange]channel.Keys, error) {
 	// The count comes first: a delete after it ends the part before the next commit.
-	r.deletes = r.cfg.Deletes.Count()
+	r.deletes = r.countDeletes()
 	deleted := make(map[channel.Key][]telem.TimeRange)
-	for _, d := range r.cfg.Deletes.All() {
-		if d.Kept {
-			continue
-		}
-		for _, key := range d.Channels {
-			deleted[key] = append(deleted[key], d.TimeRange)
+	for _, deletes := range r.cfg.Deletes {
+		for _, d := range deletes.All() {
+			if d.Kept {
+				continue
+			}
+			for _, key := range d.Channels {
+				deleted[key] = append(deleted[key], d.TimeRange)
+			}
 		}
 	}
 	reads := make(map[telem.TimeRange]channel.Keys)
@@ -526,10 +528,15 @@ func (r *run) write(
 // checkDeletes returns errPartEnds when a person deleted samples since the part looked
 // at the deletes. Call it before each step of a Writer that can store samples.
 func (r *run) checkDeletes() error {
-	if r.cfg.Deletes.Count() != r.deletes {
+	if r.countDeletes() != r.deletes {
 		return errPartEnds
 	}
 	return nil
+}
+
+// countDeletes returns how many deletes the Deletes of r took.
+func (r *run) countDeletes() uint64 {
+	return lo.SumBy(r.cfg.Deletes, (*engine.Deletes).Count)
 }
 
 // commit stores what w wrote.
