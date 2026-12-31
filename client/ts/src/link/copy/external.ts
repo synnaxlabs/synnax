@@ -8,5 +8,4 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/link/copy/client";
-export { linkCopyRanges as ranges } from "@/link/copy/ranges";
 export * from "@/link/copy/types.gen";

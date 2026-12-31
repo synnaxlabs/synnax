@@ -14,6 +14,7 @@ import { expectAlways } from "@synnaxlabs/x/testutil";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren } from "react";
 import { beforeAll, describe, expect, it } from "vitest";
+import * as z from "zod";
 
 import { Flux } from "@/flux";
 import { Status } from "@/status";
@@ -210,6 +211,47 @@ describe("Status queries", () => {
 
       await waitFor(() => expect(result.current?.name).toEqual("Updated"));
       expect(result.current?.variant).toEqual("warning");
+    });
+  });
+
+  describe("createRetrieve", () => {
+    const detailsZ = z.object({ newest: TimeStamp.z });
+    const { useResult } = Status.createRetrieve(detailsZ);
+    // A status of another client comes back as the Core sends it.
+    const writer = createTestClient();
+    const setDetails = async (key: string, details: unknown) =>
+      await writer.statuses.set<z.ZodUnknown>({
+        name: "Copy",
+        key,
+        variant: "success",
+        message: "Copying",
+        time: TimeStamp.now(),
+        details,
+      });
+
+    it("should parse the details of a status that changes", async () => {
+      const key = uuid.create();
+      await setDetails(key, { newest: TimeStamp.seconds(5) });
+      const { result, rerender } = renderHook(() => useResult({ key }), { wrapper });
+      await waitFor(() =>
+        expect(result.current.data?.details.newest).toEqual(TimeStamp.seconds(5)),
+      );
+      await setDetails(key, { newest: TimeStamp.seconds(8) });
+      await waitFor(() =>
+        expect(result.current.data?.details.newest).toEqual(TimeStamp.seconds(8)),
+      );
+      const { data } = result.current;
+      rerender();
+      expect(result.current.data).toBe(data);
+    });
+
+    it("should fail when a status changes to details that do not fit", async () => {
+      const key = uuid.create();
+      await setDetails(key, { newest: TimeStamp.seconds(5) });
+      const { result } = renderHook(() => useResult({ key }), { wrapper });
+      await waitFor(() => expect(result.current.variant).toEqual("success"));
+      await setDetails(key, { other: "text" });
+      await waitFor(() => expect(result.current.variant).toEqual("error"));
     });
   });
 

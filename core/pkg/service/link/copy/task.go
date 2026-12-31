@@ -69,6 +69,20 @@ func refuse(description string) error {
 	}}
 }
 
+// unreadError is the failure of each copy while this Core cannot read, because of err,
+// what it knows of the other Cores. Once each copy task is deleted, registry.clear ends
+// that.
+func unreadError(err error) error {
+	return driver.Failure{
+		Message: "Cannot read the progress of the copy",
+		Description: "This Core cannot read what it knows of the other Cores, so its " +
+			"copy tasks copy nothing. Meanwhile, retention rules can delete samples " +
+			"here that are not copied yet. To copy again, delete each copy task of " +
+			"this Core and make it again. That also copies again what was deleted on " +
+			"the other Core. The error is: " + err.Error(),
+	}
+}
+
 // takenError refuses a second task that copies to the Core with the name there.
 func takenError(there, first string) error {
 	return refuse(first + " already copies to " + there + ". Add the channels to " +
@@ -120,12 +134,16 @@ func newCopyTask(
 	return ct, nil
 }
 
-// open refuses only a task without sources. What a source names and no task can copy is
-// a warning, since a channel can change that way after the deploy, and the others go
-// on. The link can be down at a start, so the run reaches the other Core.
-func (t *copyTask) open(context.Context) (func(context.Context) error, error) {
+// open refuses only a task without sources, and each task while this Core cannot read
+// the progress. What a source names and no task can copy is a warning, since a channel
+// can change that way after the deploy, and the others go on. The link can be down at a
+// start, so the run reaches the other Core.
+func (t *copyTask) open(ctx context.Context) (func(context.Context) error, error) {
 	if len(t.cfg.Sources) == 0 {
 		return nil, errNoSources
+	}
+	if err := t.progress.readable(ctx); err != nil {
+		return nil, err
 	}
 	return t.run, nil
 }
@@ -258,8 +276,8 @@ func (t *copyTask) copyRanges(
 	onChange func(),
 ) (stop func()) {
 	return t.ranges.Start(ctx, ranges.Target{
-		Core: there.Core, Identity: to.id, Name: to.name, Task: t.task,
-		Link: t.cfg.Link, From: t.cfg.From, OnChange: onChange,
+		Core: there.Core, Identity: to.id, Task: t.task, Link: t.cfg.Link,
+		From: t.cfg.From, OnChange: onChange,
 	})
 }
 
@@ -529,8 +547,8 @@ func (t *copyTask) show(ctx context.Context, to target, s engine.State) {
 				"itself when you make one.")
 	case deleted > 0:
 		warn(countWere(deleted, "channel")+" deleted on "+to.name,
-			"The task does not copy them. To copy them again, stop the task, delete "+
-				"its status \""+progressMessage(to.name)+"\", and start the task.")
+			"The task does not copy them. To copy them again, delete the task and "+
+				"make it again.")
 	case refused > 0:
 		warn(count(refused, "range")+" left out",
 			"See the status \""+ranges.Message(to.name)+"\".")
