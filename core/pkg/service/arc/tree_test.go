@@ -140,7 +140,7 @@ var _ = Describe("Files of a tree", func() {
 			opts := inProject()
 			opts.Directory = proj.ResourceID()
 			Expect(write(ctx, file("arc-automation", "x := 1", ""), opts)).Error().
-				To(MatchError(ContainSubstring("directory: must be an Arc directory")))
+				To(MatchError(ContainSubstring("directory: must be an Arc folder")))
 		})
 
 		// An import of an older file moves a space before a paren, and a line
@@ -223,7 +223,7 @@ var _ = Describe("Files of a tree", func() {
 			opts := update(MustSucceed(write(ctx, content, inProject())))
 			opts.Directory = proj.ResourceID()
 			Expect(write(ctx, content, opts)).Error().
-				To(MatchError(ContainSubstring("directory: must be an Arc directory")))
+				To(MatchError(ContainSubstring("directory: must be an Arc folder")))
 		})
 
 		It("Should take a file from before trees, and keep the task", func(
