@@ -12,6 +12,9 @@ package store
 import (
 	"context"
 	"sync"
+	"sync/atomic"
+
+	"github.com/synnaxlabs/x/set"
 )
 
 // AppendGate tracks active seeks, reads, writer syncs, writer closes and range deletes.
@@ -21,14 +24,14 @@ type AppendGate struct {
 	// close starts to wait.
 	mu     sync.Mutex
 	active sync.WaitGroup
-	// closing ends when close starts, by a call of end.
-	closing context.Context
-	end     context.CancelFunc
+	// closing is true once close starts.
+	closing atomic.Bool
+	// bound holds the end of each ctx of Bind that is not released. mu guards it.
+	bound set.Set[*context.CancelFunc]
 }
 
 func newAppendGate() *AppendGate {
-	closing, end := context.WithCancel(context.Background())
-	return &AppendGate{closing: closing, end: end}
+	return &AppendGate{bound: make(set.Set[*context.CancelFunc])}
 }
 
 // Enter starts a call, and returns false once close starts. A call that enters calls
@@ -50,21 +53,32 @@ func (g *AppendGate) Exit() { g.active.Done() }
 // calls in progress to end.
 func (g *AppendGate) close() {
 	g.mu.Lock()
-	g.end()
+	g.closing.Store(true)
+	for end := range g.bound {
+		(*end)()
+	}
 	g.mu.Unlock()
 	g.active.Wait()
 }
 
-// Bind returns ctx, which also ends a moment after close starts, and the function that
-// releases it. Use it only to end a wait, and read ClosingStarted for the cause.
+// Bind returns ctx, which also ends when close starts, and the function that releases
+// it. Use it only to end a wait, and read ClosingStarted for the cause.
 func (g *AppendGate) Bind(ctx context.Context) (context.Context, context.CancelFunc) {
 	ctx, cancel := context.WithCancel(ctx)
-	stop := context.AfterFunc(g.closing, cancel)
-	return ctx, func() {
-		stop()
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.ClosingStarted() {
 		cancel()
+		return ctx, cancel
+	}
+	g.bound.Add(&cancel)
+	return ctx, func() {
+		cancel()
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		g.bound.Remove(&cancel)
 	}
 }
 
 // ClosingStarted reports whether close started, after which Enter refuses each call.
-func (g *AppendGate) ClosingStarted() bool { return g.closing.Err() != nil }
+func (g *AppendGate) ClosingStarted() bool { return g.closing.Load() }

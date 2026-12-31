@@ -11,7 +11,6 @@ package state
 
 import (
 	"cmp"
-	"context"
 	"fmt"
 	"iter"
 	"slices"
@@ -1339,7 +1338,7 @@ func (s *State) beginDelete(
 		d.intents = r.keys
 	}
 	r.d = d
-	if err := s.retry(context.Background(), func() (<-chan struct{}, error) {
+	if err := s.retry(func() (<-chan struct{}, error) {
 		r.released = nil
 		err := s.preloaded(&d.pre, func() error {
 			if err := s.enqueue(&r); err != nil {

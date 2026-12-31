@@ -37,12 +37,9 @@ func (w *Writer) ask(f func() error) error {
 }
 
 // retry calls try until it returns no released channel, and returns its error. It waits
-// for each released channel to close before the next call. When ctx ends during a wait,
-// it returns the error of ctx. Once the owner stops, the next call gets its error.
-func (s *State) retry(
-	ctx context.Context,
-	try func() (<-chan struct{}, error),
-) error {
+// for each released channel to close before the next call. Once the owner stops, the
+// next call gets its error.
+func (s *State) retry(try func() (<-chan struct{}, error)) error {
 	for {
 		released, err := try()
 		if err != nil || released == nil {
@@ -51,22 +48,21 @@ func (s *State) retry(
 		select {
 		case <-released:
 		case <-s.exit:
-		case <-ctx.Done():
-			return ctx.Err()
 		}
 	}
 }
 
 // admitted runs f on the owner until it returns no released channel of a delete claim,
 // as retry does, and answers on done. With a pre, it loads the records that f lacks.
-// When ctx ends before the owner takes f, f never runs.
+// When ctx ends before the owner takes f, f never runs, and when it ends during a wait,
+// admitted returns its error.
 func (s *State) admitted(
 	ctx context.Context,
 	pre *preloads,
 	done chan error,
 	f func() (<-chan struct{}, error),
 ) error {
-	return s.retry(ctx, func() (released <-chan struct{}, err error) {
+	return s.retry(func() (released <-chan struct{}, err error) {
 		step := func() error {
 			return waitFor(ctx, s, &askRequest{done: done, f: func() (err error) {
 				released, err = f()
@@ -78,6 +74,15 @@ func (s *State) admitted(
 		} else {
 			err = s.preloaded(pre, step)
 		}
-		return released, err
+		if err != nil || released == nil {
+			return nil, err
+		}
+		select {
+		case <-released:
+		case <-s.exit:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		return released, nil
 	})
 }
