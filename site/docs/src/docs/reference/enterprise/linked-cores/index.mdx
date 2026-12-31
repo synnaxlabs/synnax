@@ -82,9 +82,8 @@ your own role and the user of the link allow.
 A link alone copies no data. A replication policy says which data a Core copies to
 another one.
 
-Nothing starts, stops, or deploys over a link by itself. A task on another Core starts
-only when a person or an automation of that Core starts it, and a person starts each
-update.
+A link by itself starts, stops, deploys, and updates nothing on another Core. Over a
+link, only a person or a script does that.
 
 <Divider.Divider x />
 
@@ -93,9 +92,9 @@ update.
 Each Core goes on alone. Its tasks and automations run, it stores its data, and people
 who connect to it notice nothing.
 
-What needs the other Core waits. You cannot use the other Core through the link until it
-is back, and a command that you send then fails. Synnax does not send it later. The link
-opens again by itself.
+What needs the other Core does not work until it is back. A command that you send fails,
+and Synnax does not send it later. A copy goes on where it stopped. The link opens again
+by itself.
 
 <Divider.Divider x />
 

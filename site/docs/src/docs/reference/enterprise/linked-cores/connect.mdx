@@ -18,14 +18,15 @@ by itself each time both are on.
 
 ## Before you link
 
-- **Your role** -> you must be an Owner of this Core. To log in to the other Core with a
-  password, you must be an Owner there too. Without that role, ask an Owner of the other
+- **Your role** -> you must be an Owner of this Core. To log in to the other Core as
+  yourself, you must be an Owner there too. Without that role, ask an Owner of the other
   Core for an API key.
 - **The release** -> both Cores need the same minor release: the first two numbers of
   their versions are equal.
 - **The network** -> one Core must reach the port of the other one. Only one direction
   is needed, so link from the Core that is behind a firewall. The line needs 2 Mbit/s,
-  or 3 Mbit/s when both Cores can open each other.
+  or 3 Mbit/s with **Remote viewing**. To log in as yourself, the computer of your
+  Console must reach the other Core too. If it cannot, use an API key.
 - **TLS** -> use TLS on both Cores. Plain text sends the login of the link and all data
   readable over the network. See [Set up TLS](/reference/enterprise/tls).
 
@@ -41,7 +42,7 @@ a line with a long delay, such as a satellite line, it can close often.
 3. Enter the **Host** and **Port** of the other Core. Without a port, the link
    uses 9090.
 4. Under **Transport**, choose **TLS** or **Plain text**. For a Core with a self-signed
-   certificate, set **Server trust** to a certificate authority and select its
+   certificate, set **Server trust** to **Certificate authority** and select its
    certificate.
 5. Under **Log in with**, choose how to log in:
    - **This login** -> the login that this Console already has for the other Core. It
@@ -72,11 +73,12 @@ of yours does not end the link.
 Viewer. Turn it off if people there must not see this Core.
 
 With **API key**, this Core can do what the user of the key can, and the other Core
-cannot open this one. Use a key of its own for each link.
+cannot open this one. Make a user of its own for each Core that links there, because the
+other Core refuses a second Core with the same user.
 
 A person never gets more through a link than the role on their own Core allows. A Viewer
 here only views there. To change what a link allows, change the role of its user in
-**Settings** > **Users** on the other Core.
+**Settings** > **Users** on the Core that it opens.
 
 <Divider.Divider x />
 
@@ -104,7 +106,8 @@ Right-click the Core in the list:
   has this item. If the link does not connect there, it gets its old address back.
 - **Replace API key** -> the old key expired or was deleted.
 - **Delete** -> ends the link. The dialog lists what else it deletes on this Core. The
-  user that the link had on the other Core stays, so delete it there too.
+  user that the link had on the other Core stays, so delete it there too. With **Remote
+  viewing**, the other Core also keeps its link to this one.
 
 <Divider.Divider x />
 
@@ -145,13 +148,29 @@ await cell.close();
 </Client.Tabs>
 
 When the link is down, a call raises `LinkDown` in Python and `LinkDownError` in
-TypeScript. The other Core did not get that call, so you can send it again.
+TypeScript. The other Core did not get that call, so you can send it again. When the
+link ends during a call, the error says that the other Core may have acted on it. Check
+there before you send that call again.
 
 <Divider.Divider x />
 
 ## Troubleshooting
 
 <Problem.List>
+
+<Problem.Item message="This Console cannot reach a Core at <address>. If this Core can reach it, log in with an API key.">
+<Problem.Cause>
+
+With **This login** or **Password**, your Console logs in to the other Core directly,
+and it got no answer.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Check the address. If only this Core can reach the other one, link with **API key**.
+
+</Problem.Fix>
+</Problem.Item>
 
 <Problem.Item message="This Core cannot reach <name> at <address>. Check the address, and that <name> is on.">
 <Problem.Cause>
@@ -176,8 +195,9 @@ authority.
 </Problem.Cause>
 <Problem.Fix>
 
-Right-click the Core, select **Edit connection**, and select the CA certificate of the
-other Core.
+Set **Server trust** to **Certificate authority**, and select the CA certificate of the
+other Core. For a link that you already have, right-click the Core and select **Edit
+connection** to find this setting.
 
 </Problem.Fix>
 </Problem.Item>
@@ -191,8 +211,8 @@ instead of a hostname.
 </Problem.Cause>
 <Problem.Fix>
 
-Right-click the Core, select **Edit connection**, and enter an address that the
-certificate lists.
+Enter an address that the certificate lists. For a link that you already have,
+right-click the Core and select **Edit connection** to change the address.
 
 </Problem.Fix>
 </Problem.Item>
@@ -224,7 +244,7 @@ Ask an Owner of the other Core for an API key, and link with **API key**.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message="<name> runs <version> and this Core runs <version>. Between two minor releases, a link passes only an update.">
+<Problem.Item message="<name> runs <version> and this Core runs <version>. Between two minor releases, a link passes only an update. Update the Core that has the older release.">
 <Problem.Cause>
 
 One of the two Cores was updated to a new minor release.
