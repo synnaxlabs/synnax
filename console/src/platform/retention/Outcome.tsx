@@ -69,12 +69,15 @@ export const Outcome = ({
         </SavedData.Total>
       </SavedData.Outcome>
     );
-  const { sizes, losses } = effect;
+  const { sizes } = effect;
   const goes = sizes.get("goes") ?? Size.ZERO;
   const size = (starts == null ? undefined : first) ?? goes;
   // The size from the Core leaves out timestamps that other channels still use, and the
   // sizes of the ranges do not.
   const share = goes.isZero ? 1 : Math.min(1, size.valueOf() / goes.valueOf());
+  // The Core rounds the limit of a rule down, so data that is old enough to go can stay
+  // for now.
+  const losses = size.isZero ? [] : effect.losses;
   const later = `data is deleted when it gets older than ${nameKeep(keep)}.`;
   const when = starts == null ? "in the next 24 hours" : nameStart(starts, now);
   const lost = math.sum(losses.map(({ size }) => size.valueOf()));
