@@ -26,22 +26,10 @@ const {
     nextGroup,
     prevGroup,
     showBreadcrumb = true,
-    published,
-    author,
-    authorImage,
-    authorLink,
     edition,
 } = Astro.props;
 
 const visibleTitleLength = String(title ?? "").replace(/`/g, "").length;
-const publishedLabel =
-    published &&
-    new Date(published).toLocaleDateString("en-US", {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-        timeZone: "UTC",
-    });
 ---
 
 <article class="docs-article" data-edition={edition}>
@@ -50,11 +38,6 @@ const publishedLabel =
             <Breadcrumb url={url} title={title} />
         )}
         {edition && <Edition.Badge edition={edition} />}
-        {published && (
-            <time class="blog-published" datetime={published}>
-                {publishedLabel}
-            </time>
-        )}
     </div>
     <Text.Text
         className="article-title"
@@ -66,21 +49,6 @@ const publishedLabel =
         </span>
     </Text.Text>
     <p class="article-description">{description}</p>
-    {author && (
-        <a
-            class="blog-author"
-            href={authorLink}
-            target="_blank"
-            rel="noopener noreferrer"
-        >
-            {authorImage && (
-                <img class="blog-author__photo" src={authorImage} alt={author} />
-            )}
-            <span class="blog-author__name">
-                Written by <strong>{author}</strong>
-            </span>
-        </a>
-    )}
     <slot />
     <NextPrev
         prev={prev}

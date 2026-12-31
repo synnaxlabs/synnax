@@ -90,13 +90,19 @@ describe("Header", () => {
   });
 
   it("should send the pages no version owns to the root", async () => {
-    expect(hrefs(await render(resolve("next", ["0.60"], null)), "Blog")).toEqual([
-      `${ROOT}/blog/`,
-      `${ROOT}/blog/`,
+    expect(hrefs(await render(resolve("next", ["0.60"], null)), "Releases")).toEqual([
+      `${ROOT}/releases/`,
+      `${ROOT}/releases/`,
     ]);
-    expect(hrefs(await render(resolve("0.60", ["0.60"], "0.60.1")), "Blog")).toEqual([
-      "/blog/",
-      "/blog/",
+    expect(
+      hrefs(await render(resolve("0.60", ["0.60"], "0.60.1")), "Releases"),
+    ).toEqual(["/releases/", "/releases/"]);
+  });
+
+  it("should link to the blog on the website", async () => {
+    expect(hrefs(await render(), "Blog")).toEqual([
+      "https://www.synnaxlabs.com/blog",
+      "https://www.synnaxlabs.com/blog",
     ]);
   });
 
