@@ -32,6 +32,32 @@ export class ValidationError extends /* @__PURE__ */ SynnaxError.sub("validation
  */
 export class TooLargeError extends /* @__PURE__ */ ValidationError.sub("too_large") {}
 
+/**
+ * Thrown when an undo or a redo is too large to send. The change left its undo or redo
+ * stack, so the next undo or redo goes to another change.
+ */
+export class ReversalTooLargeError
+  extends /* @__PURE__ */ TooLargeError.sub("reversal")
+{
+  /**
+   * Whether other changes to the same parts left the stack too, because they needed
+   * this one reversed first.
+   */
+  readonly droppedOthers: boolean;
+  /** Whether the stack still holds a change to undo or redo. */
+  readonly othersLeft: boolean;
+
+  constructor(cause: Error, droppedOthers: boolean, othersLeft: boolean) {
+    super(cause.message, { cause });
+    this.droppedOthers = droppedOthers;
+    this.othersLeft = othersLeft;
+  }
+
+  static override matchExact(e: unknown): e is ReversalTooLargeError {
+    return e instanceof Error && "type" in e && e.type === ReversalTooLargeError.TYPE;
+  }
+}
+
 type Subject = "change" | "file";
 
 const tooLargeOf = (subject: Subject, { size, limit }: RequestTooLarge): string => {

@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/stringer"
 	"github.com/synnaxlabs/x/telem"
 	"go.uber.org/zap"
 )
@@ -55,7 +56,7 @@ func (s *Service) deleteStorage(ctx context.Context, d PendingDrop) {
 				"Storage did not delete the data of channels %s. The Core tries again "+
 					"at its next start. %s",
 				strings.Join(keys, ", "),
-				err.Error(),
+				stringer.Sentence(err.Error()),
 			),
 			Time: telem.Now(),
 		})
@@ -81,6 +82,27 @@ func (s *Service) DataTypes(
 	tr telem.TimeRange,
 ) ([]telem.DataType, error) {
 	return s.cfg.TS.Types(ctx, cesium.ChannelKey(key), tr)
+}
+
+// StoredUnits returns the key in Channel.Units of each unit of the stored samples of
+// the channel key in tr, with no repeats. It returns none for a channel with no stored
+// samples in tr.
+func (s *Service) StoredUnits(
+	ctx context.Context,
+	key Key,
+	tr telem.TimeRange,
+) ([]UnitKey, error) {
+	ranges, err := s.cfg.TS.Units(ctx, cesium.ChannelKey(key), tr)
+	if err != nil {
+		return nil, err
+	}
+	var units []UnitKey
+	for _, r := range ranges {
+		if u := UnitKey(r.Unit); !slices.Contains(units, u) {
+			units = append(units, u)
+		}
+	}
+	return units, nil
 }
 
 // TimesWithData returns the parts of tr that storage holds samples of the channel key

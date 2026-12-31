@@ -9,7 +9,11 @@
 
 import "@/feature/core/Service.css";
 
-import { DisconnectedError, type Synnax as Client } from "@synnaxlabs/client";
+import {
+  AccessDeniedError,
+  DisconnectedError,
+  type Synnax as Client,
+} from "@synnaxlabs/client";
 import { installation } from "@synnaxlabs/client/installation/internal";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
@@ -17,7 +21,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Access, Synnax } from "@synnaxlabs/pluto";
+import { Synnax } from "@synnaxlabs/pluto";
 import { semver, TimeStamp, url } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
@@ -265,8 +269,14 @@ const Log = ({ state }: StateProps): ReactElement => {
   );
 };
 
-const Content = (): ReactElement | null => {
+/**
+ * The service that runs the Core, for its administrators: its state, its log, a support
+ * file, an update, and a restart. Shows nothing for a Core that does not run as a
+ * service, or to a user who may not see it.
+ */
+export const Service = (): ReactElement | null => {
   const { data: info, error, refresh } = Core.usePoll(retrieveInfo);
+  if (AccessDeniedError.matches(error)) return null;
   const failure = (
     <ReadFailure message="Failed to read the state of the Core" error={error} />
   );
@@ -282,12 +292,3 @@ const Content = (): ReactElement | null => {
     </>
   );
 };
-
-/**
- * The service that runs the Core, for its administrators: its state, its log, a support
- * file, an update, and a restart. Shows nothing for a Core that does not run as a
- * service, or to a user who may not see it.
- */
-export const Service = (): ReactElement | null =>
-  // The Core refuses each read of a user without this grant.
-  Access.useUpdateGranted(installation.RESOURCE_ID) ? <Content /> : null;

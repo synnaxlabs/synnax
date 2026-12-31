@@ -10,6 +10,7 @@
 import {
   countRecordings,
   describeLeftStopped,
+  describePause,
   type Prompt,
 } from "@/installation/internal/prompt";
 import type { Activity, Update, UpdateStep } from "@/installation/types.gen";
@@ -33,10 +34,15 @@ export const describeUpdate = (
   to: string,
   activities: Activity[],
   name?: string,
-): Prompt => ({
-  message: `Update${name == null ? "" : ` ${name}`} from ${from} to ${to}?`,
-  detail: `${describeInterruption(activities)}The Core backs up its settings, users, and channels first. If the update fails, ${from} comes back by itself. The backup does not include recorded data, which stays where it is.`,
-});
+): Prompt => {
+  let cost = describeInterruption(activities);
+  // Without a name, the Core can be one that is stopped already.
+  if (cost === "" && name != null) cost = `${describePause(name)} `;
+  return {
+    message: `Update${name == null ? "" : ` ${name}`} from ${from} to ${to}?`,
+    detail: `${cost}The Core backs up its settings, users, and channels first. If the update fails, ${from} comes back by itself. The backup does not include recorded data, which stays where it is.`,
+  };
+};
 
 /** @returns what an update waits for while the activities record. */
 export const describeWait = ([first, second, ...rest]: Activity[]): string => {

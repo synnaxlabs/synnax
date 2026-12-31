@@ -26,6 +26,7 @@ const needOf = ({ problems, error, status }: Reading): Need => {
   // A Core that a person shut down is away too, but that is no problem.
   if (status?.details.state === "disconnected") return { rank: 0, since: status.time };
   if (error != null) return { rank: 0 };
+  if (status?.details.state === "other_release") return { rank: 1 };
   if (problems != null && problems.length > 0)
     return { rank: 1, since: problems[0].since };
   return NONE;

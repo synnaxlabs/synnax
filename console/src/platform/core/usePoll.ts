@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { Synnax as Client } from "@synnaxlabs/client";
+import { AccessDeniedError, type Synnax as Client } from "@synnaxlabs/client";
 import { Synnax } from "@synnaxlabs/pluto";
 import { errors, TimeSpan } from "@synnaxlabs/x";
 import { useEffect, useState } from "react";
@@ -43,7 +43,8 @@ interface UsePollReturn<Data> extends Poll<Data> {
 /**
  * Reads from the Core again and again while the Console is connected and the tab, if
  * any, shows. A Flux query loses its answer when a read fails. This keeps the last one,
- * so that the page stays, until the Console connects to another Core.
+ * so that the page stays, until the Console connects to another Core. A read that the
+ * Core refuses for want of rights is the last one until the next connect or refresh.
  * @param read - Reads the answer. It must be the same function in each render.
  */
 export const usePoll = <Data>(
@@ -72,6 +73,8 @@ export const usePoll = <Data>(
           client,
           error,
         }));
+        // The Core refuses the next read too, until the rights of the user change.
+        if (AccessDeniedError.matches(error)) return;
       }
       next = setTimeout(() => void refresh(), INTERVAL.milliseconds);
     };

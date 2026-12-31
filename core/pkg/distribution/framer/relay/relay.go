@@ -15,6 +15,7 @@ import (
 	"context"
 	"slices"
 	"sync"
+	"sync/atomic"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
@@ -93,6 +94,8 @@ func (c Config) Validate() error {
 type Relay struct {
 	cfg   Config
 	guard lifetime.Guard
+	// resolver finds the units of the channels of a streamer.
+	resolver atomic.Pointer[channel.Resolver]
 	// running closes when Run starts.
 	running chan struct{}
 	// stopped closes when Run returns, or on a Close without a Run.
@@ -129,6 +132,12 @@ func Open(configs ...Config) (*Relay, error) {
 		r.dropStreamers()
 	})
 	return r, nil
+}
+
+// SetChannelResolver injects the resolver that finds the units of channels. It must be
+// called before a streamer that converts to one unit runs.
+func (r *Relay) SetChannelResolver(resolver channel.Resolver) {
+	r.resolver.Store(&resolver)
 }
 
 // Run moves frames to streamers until ctx ends. It then drops every streamer and
