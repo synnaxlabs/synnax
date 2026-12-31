@@ -22,7 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
+	arcfolder "github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	labjack "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
@@ -135,7 +135,7 @@ var _ = Describe("Handles of an older release", func() {
 			for _, a := range arcs {
 				handles[a.Base().Name] = a.Base().Handle
 			}
-			for _, d := range retrieveAll[folder.Key, *folder.Folder](
+			for _, d := range retrieveAll[arcfolder.Key, *arcfolder.Folder](
 				ctx,
 				n.DB,
 			) {
@@ -145,10 +145,10 @@ var _ = Describe("Handles of an older release", func() {
 			}
 		}
 		start(ctx, func(l *service.Layer) {
-			var root folder.Folder
+			var root arcfolder.Folder
 			Expect(l.Arc.NewFolderRetrieve().Entry(&root).Exec(ctx, n.DB)).
 				To(Succeed())
-			lib := folder.Folder{Name: "Tank_Lib", Handle: "other"}
+			lib := arcfolder.Folder{Name: "Tank_Lib", Handle: "other"}
 			text := arc.Source{Variant: arc.TextSource{}}
 			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				w := l.Arc.NewWriter(tx)
@@ -172,7 +172,7 @@ var _ = Describe("Handles of an older release", func() {
 			a.SetBase(b)
 			storeOld(ctx, n.DB, a)
 		}
-		for _, d := range retrieveAll[folder.Key, *folder.Folder](ctx, n.DB) {
+		for _, d := range retrieveAll[arcfolder.Key, *arcfolder.Folder](ctx, n.DB) {
 			d.Handle = ""
 			storeOld(ctx, n.DB, d)
 		}
